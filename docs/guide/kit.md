@@ -54,7 +54,7 @@ When Kit cannot check a whole column, its heading says why once, for example **N
 
 In a bundle's heading row, a large dot marks the sphere's own bundle and a ring marks a bundle that the sphere also uses.
 
-Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere: the state's mark and the sphere's name. The state is also in the chip's label and tip. Under the chips, one line states each cause that a mark does not explain, and names the spheres, for example "client-data denies it in ops, research, clients". A Shelf item shows one line, and a chip for each sphere that can take it. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill only from a folder directly in the bundle's skills folder: not from a `SKILL.md` in the skills folder itself, and not from the folders inside a skill.
+Open an item to see why a sphere does not get it. **Who gets it** has a chip for each sphere: the state's mark and the sphere's name. The state is also in the chip's label and tip. Under the chips, one line states each cause that a mark does not explain, and names the spheres unless all have the same cause, for example "client-data denies it in ops, research, clients". A Shelf item shows one line, and a chip for each sphere that can take it. **No sphere** beside **Who gets it** means that omp loads the item in none of them. Like omp, Kit reads a skill only from a folder directly in the bundle's skills folder: not from a `SKILL.md` in the skills folder itself, and not from the folders inside a skill.
 
 When the file itself is the cause, the line says so and the item shows with the faults:
 

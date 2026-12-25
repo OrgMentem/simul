@@ -275,7 +275,7 @@ interface FeedApi {
 	getActiveTools?(): unknown;
 	setActiveTools?(names: string[]): Promise<void> | void;
 	sendMessage?(message: { customType: string; content: string; display: boolean }, options?: { triggerTurn?: boolean; deliverAs?: "aside" }): void;
-	// omp 19: `deliverAs: "aside"` starts a turn when idle (not after the user's stop) and joins a running one after its tool calls;
+	// omp 19: `deliverAs: "aside"` starts a turn when idle and joins a running one after its tool calls;
 	// `attribution: "agent"` records another agent, not the user, as the author.
 	sendUserMessage?(content: string, options?: { deliverAs?: "aside"; attribution?: "agent" }): Promise<void> | void;
 	logger?: { warn?(message: string, data?: unknown): void; debug?(message: string, data?: unknown): void };
@@ -3733,8 +3733,8 @@ class Feed {
 	// message omp or an agent injected without an envelope is a hidden
 	// message, and so is a message that omp took into a running turn: the turn
 	// keeps its prompt, its sender and its hands, and the message counts as
-	// delivered (`turn.steers`). After you stop omp, it only adds such a message
-	// to its context: it waits (`owed`) for the turn that gives it to the model.
+	// delivered (`turn.steers`). When your stop comes before the model read such
+	// a message, omp only adds it to its context: it waits (`owed`) for the turn that gives it to the model.
 	// That is a message after your stop (omp emits it before `agent_end`), and,
 	// live, also one with no run.
 	#foldUser(message: Obj, at: number, live: boolean): void {
@@ -5988,7 +5988,7 @@ export default function simulFeed(pi: FeedApi) {
 	// The inbox (FEED.md §9): messages to this session arrive as files. The
 	// reader builds each prompt from the message's fields (messageText) and
 	// gives it to omp as another agent's message (`attribution: "agent"`) and
-	// an aside: omp starts a turn when idle (not after your stop) and adds it to a running turn
+	// an aside: omp starts a turn when idle and adds it to a running turn
 	// after the running tool calls (also after an `ask` form closes), without
 	// the steer that omp frames as the user's priority interjection. Nothing
 	// reaches the editor or an open form. One message per tick, oldest first,

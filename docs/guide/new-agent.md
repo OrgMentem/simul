@@ -133,8 +133,8 @@ Each form starts with the `default` role and `auto` thinking.
   in the folder itself.
 - **git init** starts on when you name a new project. It tells Simul to
   initialise a Git repository in that project.
-- The model control cycles through `default` and your configured roles. Its
-  picker searches role and model names and selectors, and groups models by
+- The model control cycles through `default`, the roles of omp's role cycle
+  (`cycleOrder`) and `plan`. Its picker lists every role and searches role and model names and selectors, and groups models by
   provider. A model you choose by name becomes the session's `temporary`
   model. You can still cycle through your roles in omp, including `default`.
 - Thinking cycles through `auto`, `off`, `low`, `medium`, `high`, `xhigh`

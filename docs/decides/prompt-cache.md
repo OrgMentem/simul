@@ -52,7 +52,8 @@ in two steps:
 - **While the cache is warm**, on a timer: server compaction, handoff and soft
   compaction, which need the cached context. With a one-hour cache the timer
   fires about six minutes before expiry; with a shorter cache, after the delay
-  you set. omp sets the timer only when the first method that the model can
+  you set. A five-minute cache has expired when the default delay of 300 seconds
+  ends, so the summary then pays the full input price: set a shorter delay. omp sets the timer only when the first method that the model can
   run is one of these.
 - **Once the cache is cold**, before your next send: Spotlight, Shake,
   Smolscan and Snapcompact. Spotlight and Smolscan use your message to choose
@@ -63,12 +64,12 @@ skips a method that the model cannot run: server compaction where the
 provider has none, Snapcompact on a model without image input. omp's default
 order, `spotlight, shake`, has no timer step.
 
-Idle compaction is off by default; the threshold defaults to 200,000 tokens
+Idle compaction is on by default; the threshold defaults to 200,000 tokens
 and the delay to 300 seconds. Running agents pick up a change made in omp's
 `/settings` › **Context** › **Compaction** or from a shell:
 
 ```sh
-omp config set compaction.idleEnabled true
+omp config set compaction.idleEnabled false
 omp config set compaction.idleThresholdTokens 200000
 omp config set compaction.idleTimeoutSeconds 300
 omp config set compaction.idleMethodOrder '["remote","smolscan","snapcompact","shake"]'

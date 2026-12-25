@@ -295,11 +295,11 @@ until it restarts.
 
 ![The second of four guesses as the empty field's hint](../assets/screenshots/reply-guesses.png)
 
-Each guess costs one more billed request over the whole conversation, so omp
-makes it a setting:
+Each guess costs one more billed request over the whole conversation. omp makes
+guesses by default. To stop them:
 
 ```sh
-omp config set composer.predictions true
+omp config set composer.predictions false
 ```
 
 ![omp's suggested reply in the reply field](../assets/screenshots/reply-guess.png)

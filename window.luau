@@ -2319,6 +2319,15 @@ local function poll(cx: WindowCx)
 	local ok_daemon, raw_daemon = pcall(tern.kv.get, require("./lib/daemon_panes").KEY)
 	local watched, away, held = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
 	local times, changed = simul.track(stored, states, now, watched, held, away ~= nil)
+	-- What you did on a parked card while Tern did not list its pane.
+	local taken: { [number]: number } = {}
+	if since_read then
+		local Background = require("./lib/background")
+		local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
+		local marked
+		times, marked, taken = Background.take_marks(times, states, if ok_done then done else nil)
+		changed = changed or marked
+	end
 	if since_read or Cross.since_good ~= nil then
 		Cross.since_good = times
 	end
@@ -2336,6 +2345,16 @@ local function poll(cx: WindowCx)
 	end
 	if changed then
 		Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, times)
+	end
+	-- Only once `since` holds them.
+	if next(taken) ~= nil then
+		local Background = require("./lib/background")
+		pcall(Cross.change, Background.DONE_KEY, function(raw)
+			for pane, at in taken do
+				raw = Background.unmark_done(raw, pane, now, at)
+			end
+			return raw
+		end)
 	end
 	Perf.mark(perf, "since")
 	-- From here on the poll only reads `times`. A wait at a safe point can let

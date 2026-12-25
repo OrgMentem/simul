@@ -211,6 +211,67 @@ local function emptied(api)
 	T.turns, T.store = nil, {}
 end
 
+-- A parked pane's dismissal, snooze and read stay when Tern lists it again.
+local function relisted(api)
+	local t = os.time()
+	local parked = { cwd = "/work/p", file = "/s/10.jsonl", working = false, needs = true, since = t - 30, seen = t - 60, title = "PARKED TEN" }
+	local row = { pane = 10, program = "omp", state = "idle" }
+	local hidden, shown = full_cx({}, {}), full_cx({ [10] = { pane = 10, tab = 1, kind = "agent" } }, { row })
+	local function poll(cx)
+		T.ms = (T.ms or 10000) + 3000
+		api.poll(cx)
+		for _, agent in api.agents() do
+			if agent.pane == 10 then return agent end
+		end
+		error("no card for pane 10")
+	end
+	-- Listed at work, then parked, where its turn ends and you act on its card.
+	local function park(mode, turn_at)
+		T.store = { parked = { panes = { ["10"] = parked } } }
+		other_wrote("since", { ["10"] = { state = "working", at = t - 90, seen = t - 60 } })
+		other_wrote("background_done", {})
+		T.turns = nil
+		poll(hidden)
+		if mode == "read" then
+			assert(api.ctx(hidden, 1).mark_read(hidden, 10, parked.since, "parked"))
+		else
+			api.dismiss(hidden, 10, mode, if mode == "snooze" then "5" else nil)
+		end
+		if turn_at then T.turns = { panes = { ["10"] = { at = os.time(), turn_at = turn_at, turn = "r" } } } end
+		return poll(shown)
+	end
+
+	local done = park(nil, t - 30)
+	check("a dismissal stays when Tern lists the pane again", done.dismissed == true and done.placed_lane ~= "needs")
+	check("it moves to since, so no mark is left to apply again", T.store.since["10"].dismissed == true and T.store.background_done["10"] == nil)
+	local wrote, set = 0, T.tern.kv.set
+	T.tern.kv.set = function(k, v) if k == "background_done" or k == "since" then wrote += 1 end set(k, v) end
+	check("and stays at the next poll, with no write", poll(shown).dismissed == true and wrote == 0, wrote)
+	T.tern.kv.set = set
+	api.dismiss(shown, 10, "wake")
+	check("a Return made then holds", poll(shown).dismissed == nil)
+	check("also once Tern lists it no longer", poll(hidden).dismissed == nil)
+
+	local snoozed = park("snooze", t - 30)
+	check("a snooze stays, with its wake time", snoozed.snoozed == true and snoozed.snooze_alert == "5" and type(snoozed.snoozed_at) == "number")
+	check("and on the card once the pane is unlisted again", poll(hidden).snoozed == true)
+
+	local read = park("read", t - 30)
+	check("a read stays", read.read == true and read.dismissed == nil)
+
+	local newer = park(nil, os.time() + 10)
+	check("a turn that ended after the dismissal needs you", newer.dismissed == nil and newer.placed_lane == "needs")
+
+	-- A dismissal from before the work a window saw is not of this turn.
+	T.turns = nil
+	T.store = {}
+	other_wrote("since", { ["10"] = { state = "working", at = t - 90, seen = t } })
+	other_wrote("background_done", { ["10"] = t - 100 })
+	check("a mark older than the turn's work does not hide it", poll(shown).dismissed == nil)
+
+	T.turns, T.store = nil, {}
+end
+
 -- Surface reads within the poll's budget, and the meter of a hibernated agent.
 function reads(api)
 	local n = 20
@@ -383,6 +444,7 @@ function T.run(api, half)
 
 	polls(api)
 	emptied(api)
+	relisted(api)
 	reads(api)
 
 	-- `wake` for an act on an agent that may sleep, before the host half found

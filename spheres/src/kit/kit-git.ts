@@ -1350,7 +1350,7 @@ function checkReserved(root: string, rel: string, allowed: Buffer[]) {
 
 function readmeText(ctx: LocalState) {
 	const home = os.homedir(), file = under(ctx.policy, home) ? `~/${path.relative(home, ctx.policy)}` : ctx.policy;
-	return `# Spheres file snapshot\n\nKit commits a copy of the spheres file here after each change, so its history is in Git.\nNo program reads this copy. Edit ${file}; to go back to an older version, use Restore in Kit.\n`;
+	return `# Spheres file snapshot\n\nKit commits a copy of the spheres file here after each change, so its history is in Git.\nEdit ${file}, not this copy, which Kit replaces and reads when another host uses this folder.\nTo go back to an older version, use Restore in Kit.\n`;
 }
 
 /** Keep spheres file history: commit the live file as the snapshot under its lock, then set the host flag. The
@@ -1369,7 +1369,11 @@ function startHistory(ctx: LocalState, root: string) {
 			const secrets = hits.map(hit => ({ path: hit.path, line: hit.line, category: hit.category }));
 			throw new GitRefusal(`${secretMessage(secrets)}; Kit keeps no history of a spheres file with a plaintext secret`, { secrets }, ["Open in editor"]);
 		}
-		const readme = Buffer.from(readmeText(ctx)), target = targetOf(root);
+		// A README that is there is committed as it is and never rewritten: it can be the user's, or an older Kit's.
+		const onDisk = fs.lstatSync(path.join(root, README), { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(path.join(root, README)) : undefined;
+		if (onDisk && scanBlobs([{ path: README, text: onDisk.toString("utf8") }]).length)
+			refuse(`${README} holds a plaintext secret; Kit commits nothing`, "Open in editor");
+		const readme = onDisk ?? Buffer.from(readmeText(ctx)), target = targetOf(root);
 		const kept = snapshotAt(root, target.old)?.equals(bytes) && run(root, ["cat-file", "-e", `${target.old}:${README}`]).code === 0;
 		// Start replaces the worktree snapshot (the README only when it is missing). An entry there that is neither the
 		// committed snapshot nor the bytes Start writes (an untracked file, an unstaged edit) would be lost.

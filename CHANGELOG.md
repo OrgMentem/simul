@@ -1,5 +1,28 @@
 # Simul and Spheres changelog
 
+## Changes in 0.482.0
+
+- A project folder on a slow network drive no longer freezes the Agents list through its Run commands.
+- A message taken back to the field keeps its "may have arrived" warning, so the next send asks first; the warning also stays through a command, an edit that you cancel, and a reload. A quick reply goes beside such a text with no question, and the text keeps its own warning.
+- An image, a long paste or a quote that you add while a step runs before your message stays with the message; the old text no longer goes without it.
+- A waiting message or quick reply that another one replaces says that it was not sent, and so does one that a step you pick replaces. A send on the cold cache that you stop no longer marks the field "not confirmed" later.
+- A failed row no longer hides **Edit this message** or **Rewind**. **Back to the field** waits while another send of that field is on its way, and **Back to the options** keeps a reply that is still on its way or that was in the field, also after you changed it.
+- A new agent that ends before it takes its first message, or that Tern cannot reach, gives the message back on the clipboard, and a toast says so. Before, the text was lost.
+- Links and pictures in an answer work when the project folder has a space, a parenthesis or a quote in its name. An answer with a very long run of link marks no longer makes the view slow.
+- Text typed for a closed console no longer joins a message that you edit; it waits in a row above the field.
+- A test run in the background no longer shows as passed before it ends or when it fails. Restart the omp session to get this.
+- Without the classifier, Simul no longer reads words such as "should improve" as a question, and it sees a final question in bold or after a long code block.
+- **Move folder** is off while another folder move is open, and says which one. Before, the button did nothing. A session whose folder moved says where to open it.
+- **Land** from a worker's tab shows the lead when the lead's cold cache asks first.
+- When you start an agent in a project that the shown spheres hide, a notice says that it started.
+- A layer's button that writes a message says that it runs, and says so if it gave no message.
+- Spheres: A deny, allow or other list of the wrong type in the spheres file is now reported, and an edit no longer writes over it. A list whose `restricted` is not true or false is reported too; it counts as open.
+- Spheres: For a classic age key, Kit gives advice that keeps your stored secrets readable; the guide has the steps. After an update, a waiting source update returns at the next automatic check.
+- Spheres: In Kit, a draft that you set aside says that it holds the table. A source's button beside picks says to clear them. The sheet of a refused Undo closes beside a draft that you set aside.
+- The removal steps name the Spheres plugin.
+- What you dismiss just after a window opens again stays dismissed.
+- The docs say what Simul does now for the rewind files, resumed cards, queued messages, layer providers in a folder move and the Undo steps of **Edit spheres**.
+
 ## Changes in 0.481.1
 
 - Simul no longer waits for the ovnfs folder when no agent works in it. Before, a slow ovnfs could freeze the window.

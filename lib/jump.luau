@@ -89,10 +89,9 @@ end
 -- sessions to follow, so the Mac's window goes there too. Runs in the block;
 -- `failed` gets the reason when Tern does not do it.
 function Jump.follow(api: any, pane: number, window: string, failed: (why: string) -> ())
-	local ok, raw = pcall(api.kv.get, "cli")
-	local cli = if ok and type(raw) == "table" and type(raw.path) == "string" and raw.path ~= "" then raw.path else nil
-	if cli == nil then
-		return failed("Simul has not found the Tern command yet")
+	local ok, cli = pcall(require("./inspect").cli, api)
+	if not ok or cli == nil then
+		return failed("Simul cannot find the Tern command")
 	end
 	local id = Jump.cli_pane(pane)
 	if id == nil then
@@ -103,7 +102,7 @@ function Jump.follow(api: any, pane: number, window: string, failed: (why: strin
 			failed("Tern did not answer")
 		elseif result.status ~= 0 then
 			local line = string.match(result.stderr or "", "[^\r\n]+")
-			failed(line or "Tern refused")
+			failed(if line ~= nil then (string.gsub(line, "^tern focus: ", "")) else "Tern refused")
 		end
 	end)
 	if not started then

@@ -872,10 +872,10 @@ function Cases.boundaries(R)
 	do
 		-- A tap in the Mac's window goes by the link, one on the phone by Tern's `focus`.
 		local clients=require("../../lib/return_key").clients
-		local was,run,cli=clients.kinds,H.tern.process.run,H.values.cli
+		local was,run,cli=clients.kinds,H.tern.process.run,H.values.tern
 		local runs,answer={},{status=0,stdout="",stderr=""}
 		H.tern.process.run=function(argv,_,done) table.insert(runs,table.concat(argv," ")); done(answer,H.cx) end
-		H.values.cli={path="/opt/tern"}; clients.kinds={[1]="window",[7]="remote"}
+		H.values.tern="/opt/tern"; clients.kinds={[1]="window",[7]="remote"}
 		r=H.block.init(H.cx,{},nil)
 		local function jumps() -- the panes of the jump links; an action opens a link of its own
 			local out={}
@@ -924,7 +924,7 @@ function Cases.boundaries(R)
 		ran,links=enter(7)
 		check("⏎ after a tap on the phone focuses the pane",ran==1 and links=="",ran.." "..links)
 		H.cx.cols,H.cx.rows,clients.phone=cols,rows,phone
-		clients.kinds,H.tern.process.run,H.values.cli=was,run,cli
+		clients.kinds,H.tern.process.run,H.values.tern=was,run,cli
 	end
 	r,u=fresh(); u.open=101
 	u.view="projects"

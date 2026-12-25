@@ -103,7 +103,9 @@ end
 do
 	local function api(opts: any): any
 		local a = { runs = {} }
-		a.kv = { get = function(key: string) return if key == "cli" then opts.cli else nil end }
+		a.kv = { get = function(key: string) return if key == "tern" then opts.cli else nil end }
+		a.fs = { exists = function() return false end }
+		a.getenv = function() return "/home" end
 		a.process = { run = function(argv, options, done)
 			if opts.no_start then error("no such file", 0) end
 			table.insert(a.runs, table.concat(argv, " ") .. " " .. tostring(options.timeout_ms))
@@ -116,10 +118,10 @@ do
 		Jump.follow(a, AGENT, opts.window or "", function(why: string) table.insert(said, why) end)
 		return a, said
 	end
-	local CLI = { path = "/opt/tern" }
+	local CLI = "/opt/tern"
 	local a, said = follow({ cli = CLI, window = "2" })
 	check("the phone's jump has Tern focus the pane in its window", #a.runs == 1 and a.runs[1] == "/opt/tern focus " .. tostring(AGENT) .. " --window 2 5000" and #said == 0, a.runs[1])
-	_, said = follow({ cli = CLI, result = { status = 1, stderr = "block 5 is in no tab\nmore" } })
+	_, said = follow({ cli = CLI, result = { status = 1, stderr = "tern focus: block 5 is in no tab\nmore" } })
 	check("Tern's refusal is said, in its first line", #said == 1 and said[1] == "block 5 is in no tab")
 	_, said = follow({ cli = CLI, result = { status = -1, stderr = "", timed_out = true } })
 	check("no answer is said", #said == 1 and said[1] == "Tern did not answer")

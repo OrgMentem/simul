@@ -353,6 +353,33 @@ return { run = function(R)
 	assert(kept == true, "a lead that takes a worker is held")
 	print("ok crew follow: a lead that takes a worker is held")
 
+	-- Stop following Focus brings back spheres that hide the lead.
+	local function focus(mode, view)
+		return function(list)
+			list.focus = { mode = mode, view = view, mapped = view }
+			for _, agent in list.agents do agent.spheres = { "dev" } end
+			by(list, 108).spheres = { "pim" }
+			list.focus_spheres_file = '{"version":2,"spheres":[{"name":"dev","modes":["Work","Both"]},{"name":"pim","modes":["Personal","Both"]}]}'
+		end
+	end
+	local before = H.values.settings
+	H.values.settings = {}
+	r = R.init(H.cx, nil)
+	r.ui.view, r.ui.lane = "agents", "needs"
+	R.adopt(r, make({ [101] = 108 }, focus("Personal", { "pim" })), os.time())
+	R.perform(r, "focus-sphere", "dev", nil, nil)
+	R.perform(r, "focus-sphere", "pim", nil, nil)
+	step(R, r, { [101] = 108 }, focus("Both", { "dev", "pim" }))
+	assert(r.focus_ended ~= nil, "the Focus change ended the choice")
+	R.perform(r, "head", "108", nil, nil)
+	R.perform(r, "crew-pick", "108:101", nil, nil)
+	R.ctx(r)
+	check("a crew card in both spheres", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+	R.perform(r, "focus-stop", nil, nil, nil)
+	R.ctx(r)
+	check("Stop following Focus hides the lead: the card stays with its member", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
+	H.values.settings = before
+
 	-- Hyper+A for the lead of the card you follow shows the lead.
 	local Queue = require("../../lib/queue_open")
 	r = start(R, {}, 101, "needs", false)

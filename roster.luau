@@ -1394,7 +1394,9 @@ end
 
 function refilter(roster: Roster, prepare_folders: boolean?)
 	local prev, open = roster.order, roster.ui.open
-	local seen = Route.Crew.seen(roster.ui, Search.current(roster, os.time()))
+	-- The list on the screen: a change of the view already hides a crew's lead
+	-- from Search.current.
+	local seen = Route.Crew.seen(roster.ui, roster.focus_scope or roster.list)
 	derive_search(roster, prepare_folders)
 	local followed = repair(roster, prev, seen)
 	if followed ~= nil then

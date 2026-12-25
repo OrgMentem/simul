@@ -759,6 +759,12 @@ function V.popped(ui: any, pane: number): boolean
 	return state(ui).pop[pane] == true
 end
 
+-- The send that asks now, or nil: what a sheet "Before your message" shows.
+function V.asking(ui: any, pane: number): any?
+	local pending = state(ui).held[pane]
+	return if pending ~= nil and pending.stage == "offer" then pending else nil
+end
+
 -- The recommendation for a send Simul holds to ask (Cold.offer's
 -- `default`, the judge's verdict when it gave one) and its reason, else nil.
 function V.recommended(ui: any, pane: number): (string?, string?)
@@ -772,12 +778,13 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 	local s, pane = state(roster.ui), C.open_pane(roster.ui)
 	local pending = if pane ~= nil then s.held[pane] else nil
 	if pending ~= nil and pane ~= nil then
-		-- A send held to ask takes Return and esc only while its sheet is on the
-		-- screen (roster.luau `view`). In its own field Return then does
-		-- nothing: the send would take the recommendation (V.hold).
-		if pending.stage == "offer" and roster.compact_drawn ~= pane then
-			if key.name == "escape" then return false end
-			if ReturnKey.submit(key, true) then return roster.ui.editing == pane end
+		-- A send held to ask takes esc only while a sheet of its card is on the
+		-- screen, and Return only while that sheet asks about it (roster.luau
+		-- `view`). In its own field Return then does nothing: the send would
+		-- take the recommendation (V.hold).
+		if pending.stage == "offer" then
+			if key.name == "escape" and roster.compact_drawn ~= pane then return false end
+			if ReturnKey.submit(key, true) and roster.compact_asks ~= pending then return roster.ui.editing == pane end
 		end
 		if key.name == "escape" then V.cancel(roster, pane); edit(pane); redraw(roster); return true end
 		-- Return with the drawer holding the message takes the recommendation.

@@ -514,7 +514,7 @@ local function cold_held(R)
 		end
 	end
 	-- A held send that asks in the sheet, the reply field left.
-	local function asked()
+	local function asked(menu)
 		local r = R.init(H.cx, nil)
 		R.adopt(r, pair("working"), os.time())
 		r.ui.view = "agents"
@@ -528,6 +528,11 @@ local function cold_held(R)
 		R.adopt(r, pair("idle"), os.time())
 		looks(r)
 		assert(V.held(r.ui, 101) or V.waiting(r.ui, 101), "the cold cache holds no send")
+		-- The menu's sheet, opened while the judge is out.
+		if menu ~= nil then
+			R.perform(r, "compact-open", menu)
+			H.block.view(r, H.cx)
+		end
 		-- The judge's answer does not come: the sheet asks.
 		judged()
 		assert(V.popped(r.ui, 101), "the sheet does not ask")
@@ -634,6 +639,38 @@ local function cold_held(R)
 	Asks.popover = popover
 	check("Return in the field sends nothing while the sheet is not drawn", sends(r) == 0 and V.popped(r.ui, 101)
 		and draft.buf.text == "Go on with the release.", sends(r))
+
+	-- "Compact context…" opened while the judge is out: the choice comes due,
+	-- but the sheet on the screen does not ask about the send.
+	r = asked("101:now")
+	check("the sheet on the screen is Compact context", sheet_text(r):find("Compact context", 1, true) ~= nil)
+	key(R, r, { name = "enter" })
+	r.ui.editing = 101
+	key(R, r, { name = "enter" })
+	check("Return sends nothing from a sheet that does not ask", sends(r) == 0 and V.popped(r.ui, 101), sends(r))
+
+	-- A hold that ends inside a key, with no draw, leaves no dead keys.
+	r = drawn()
+	R.adopt(r, pair("working"), os.time())
+	local render = H.cx.render
+	H.cx.render = function() H.block.view(r, H.cx) end
+	char(R, r, "x")
+	H.cx.render = render
+	assert(not V.popped(r.ui, 101), "the hold did not end")
+	char(R, r, "?")
+	check("after a hold that ended in a key, the next key acts", r.ui.sheet ~= nil and r.ui.sheet.kind == "keys")
+
+	-- The folder move sheet covers the send: a letter cancels nothing.
+	r = drawn()
+	R.perform(r, "reply", "101")
+	local Move = require("../../lib/v_move")
+	local owned, sheet = Move.owned_sheet, Move.sheet
+	Move.owned_sheet = function() return { generation = 1 } end
+	Move.sheet = function() return Fake.ui.node("col", nil, {}) end
+	H.block.view(r, H.cx)
+	char(R, r, "x")
+	Move.owned_sheet, Move.sheet = owned, sheet
+	check("a letter under the folder move sheet cancels no held send", V.popped(r.ui, 101), V.popped(r.ui, 101))
 	H.values[Cold.SETTINGS_KEY] = nil
 end
 
@@ -931,7 +968,15 @@ local function folder_move(R)
 	local passed = H.block.key(r, { name = "t", meta = true }, H.cx) == false
 	R.select(r, 102)
 	H.block.event(r, { ev = "action", act = require("../../lib/queue_open").DISMISS_ACT, id = "x" }, H.cx)
+	local Setup = require("../../lib/project_setup")
+	local editor_key, got = Setup.editor_key, {}
+	Setup.editor_key = function(_, k) table.insert(got, k.name) return true end
+	Move.owned_sheet = function() return { generation = 1 } end
+	H.block.key(r, { name = "x", text = "x" }, H.cx)
+	H.block.key(r, { name = "enter" }, H.cx)
+	Setup.editor_key = editor_key
 	Move.owned_sheet, Move.sheet = owned, sheet
+	check("no key reaches the Spheres setup behind the folder move sheet", #got == 0, table.concat(got, " "))
 	check("the dock shows no hints over the folder move sheet", #shown == 0, table.concat(shown, " | "))
 	check("Tern's chords pass under the folder move sheet", passed)
 	check("the global dismiss chord does not act behind it", next(r.leaving_at) == nil, #r.outbox)

@@ -711,10 +711,11 @@ local function body(ctx: any, v: View, f: Facts, open: boolean): { any }
 	}
 end
 
--- The sheet in the roster's layer and its pane, or nil. `open`: the open card's
--- agent. A send that Simul holds to ask (V.popped) opens it before your
--- message. Nil also clears a sheet whose agent has gone.
-function M.layer(ctx: any, open: any): (any?, number?)
+-- The sheet in the roster's layer, its pane and, for "Before your message",
+-- the send it asks about, or nil. `open`: the open card's agent. A send that
+-- Simul holds to ask (V.popped) opens it before your message. Nil also clears
+-- a sheet whose agent has gone.
+function M.layer(ctx: any, open: any): (any?, number?, any?)
 	local ui = ctx.ui_root or ctx.ui
 	local s = state(ui)
 	local sheet = s.sheet
@@ -734,7 +735,7 @@ function M.layer(ctx: any, open: any): (any?, number?)
 	end
 	local view, known = v :: View, f :: Facts
 	local props: any = { key = "compactsheet", role = "ar.coldpop", anchor = "center", size = "md", head = "", modal = true, actions = { outside = "compact-close=" .. sheet.pane } }
-	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane
+	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane, if view.mode == "send" then VCold.asking(ui, sheet.pane) else nil
 end
 
 local function find(nodes: { any }, key: string): number?

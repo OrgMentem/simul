@@ -9259,7 +9259,7 @@ tern.block.define("roster", {
 		-- The pane whose compaction sheet this draw shows: only a sheet on the
 		-- screen takes keys (lib/modal.luau). Every other draw clears it.
 		local drawn: any = roster
-		drawn.compact_drawn = nil
+		drawn.compact_drawn, drawn.compact_asks = nil, nil
 		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
 		C.note_size(roster.ui, cx.cols, cx.rows, tern.now())
 		if roster.excess then
@@ -9465,7 +9465,7 @@ tern.block.define("roster", {
 		end
 		-- The compaction sheet (lib/compact_sheet.luau) when no sheet or pop-out is up.
 		if layer == nil and ui.sheet == nil then
-			layer, drawn.compact_drawn = require("./lib/compact_sheet").layer(ctx, open_agent)
+			layer, drawn.compact_drawn, drawn.compact_asks = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
 		extra.modal = require("./lib/modal")(roster)
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
@@ -9669,17 +9669,16 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
-		do
-			local move = require("./lib/v_move")
-			local open = move.owned_sheet(move.owner(roster))
-			-- Its other keys are the modal layer's (below): Tern's chords pass.
-			if open and type(key) == "table" and key.name == "escape" then
-				move.run.cancel(open.generation)
-				cx:render()
-				return true
-			end
+		local move = require("./lib/v_move")
+		local moving = move.owned_sheet(move.owner(roster))
+		-- Its other keys are the modal layer's (below): Tern's chords pass, and
+		-- the Spheres setup under it gets none.
+		if moving and type(key) == "table" and key.name == "escape" then
+			move.run.cancel(moving.generation)
+			cx:render()
+			return true
 		end
-		if require("./lib/project_setup").editor_key(require("./lib/spheres_editor").setup(roster.ui), key) then
+		if not moving and require("./lib/project_setup").editor_key(require("./lib/spheres_editor").setup(roster.ui), key) then
 			cx:render()
 			return true
 		end
@@ -9687,13 +9686,18 @@ tern.block.define("roster", {
 		-- compaction sheet keeps Return, and typing in its field cancels it.
 		if require("./lib/modal")(roster) then
 			local VCold, pane = require("./lib/v_cold"), C.open_pane(roster.ui)
-			if pane ~= nil and VCold.popped(roster.ui, pane) then
+			local held: any = roster
+			if pane ~= nil and held.compact_drawn == pane and VCold.popped(roster.ui, pane) then
 				if VCold.key(roster, key, function(p) do_reply(roster, p) end) then return true end
 				-- Typing in its field cancelled the send: the sheet goes with it.
-				if not VCold.popped(roster.ui, pane) then (roster :: any).compact_drawn = nil end
+				if not VCold.popped(roster.ui, pane) then held.compact_drawn = nil end
 			end
 			if require("./lib/modal")(roster) then
-				if Route.key(Route.state(ctx_of(roster)), key) ~= nil then return true end
+				if Route.key(Route.state(ctx_of(roster)), key) ~= nil then
+					-- A hold that ended just now, with no draw, takes its sheet with it.
+					if held.compact_drawn ~= nil and not require("./lib/compact_sheet").up(roster.ui, roster.list) then cx:render() end
+					return true
+				end
 				require("./lib/slow_render").drop_key()
 				return false
 			end

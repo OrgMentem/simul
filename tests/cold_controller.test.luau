@@ -447,7 +447,8 @@ do
 	local function run(act: string, value: string?) V.act(roster, act, value, function() end) end
 	check("Esc closes the held sheet and cancels the send", Sheet.key(roster, { name = "escape" }, run) and not drawer(roster, agent) and not V.held(roster.ui, 7) and #sent == 0)
 	local roster2, _, calls2 = judged(0.35, nil)
-	roster2.ui.open, roster2.compact_drawn = 7, 7
+	roster2.ui.open = 7
+	roster2.compact_drawn, roster2.compact_asks = 7, V.asking(roster2.ui, 7) -- the draw showed what it asks
 	check("⏎ takes the recommendation", V.key(roster2, { name = "enter" }, function() end) and calls2[1] == UNCOMPACT .. " snapcompact")
 	check("Esc with no sheet is not the sheet's", not Sheet.key(roster, { name = "escape" }, run) and #calls == 0)
 end

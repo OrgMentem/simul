@@ -766,13 +766,15 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs, listed,
 				if ok_closed and type(closed) == "table" then closed else nil)
 			-- The line follows the view, as the lanes do (Search.refresh put
-			-- the rows' folders in the map).
+			-- the rows' folders in the map). A row whose folder is not there yet
+			-- waits for the next look.
 			local view = Search.Focus.view(roster)
 			if view ~= nil then
 				local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else {}
 				local shown = {}
 				for _, row in rows do
-					if C.in_view(folders[row.cwd], view) then
+					local spheres = folders[row.cwd]
+					if row.cwd == "" or (spheres ~= nil and C.in_view(spheres, view)) then
 						table.insert(shown, row)
 					end
 				end

@@ -341,3 +341,18 @@ test("a repository Git passes over does not take the remotes of the one above it
 		expect(plan.changes.filter(change => change.kind === "remote")).toEqual([]);
 	} finally { fs.chmodSync(objects, 0o755); }
 });
+
+test("plan keeps a placement while the folder rules would give other allows or another display", () => {
+	f = fixture();
+	const { from, to, spheres } = f;
+	const move = (allow: string) => {
+		put(spheres, { version: 2, owner: "tools", lists: { a: { restricted: true, items: [] }, b: { restricted: true, items: [] } },
+			spheres: [{ name: "one", projects_folder: path.dirname(to), allow: ["a"] }, { name: "two", projects_folder: path.dirname(to), allow: [allow] }],
+			placements: { [from]: "one" } });
+		const change = f!.plan().changes.find(c => c.kind === "spheres_file")!;
+		return { placements: change.desired.placements, drops: change.drops };
+	};
+	// The tie gives both spheres' allows; only the placement holds the project to one's.
+	expect(move("b")).toEqual({ placements: { [to]: "one" }, drops: [] });
+	expect(move("a")).toEqual({ placements: {}, drops: [{ path: to, sphere: "one" }] });
+});

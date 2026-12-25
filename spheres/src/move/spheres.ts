@@ -261,7 +261,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		for (const nextKey of movedKeys.values()) {
 			const value = nextPlacements[nextKey];
 			const p = normalize(nextKey, h)!;
-			if (typeof value === "string" && which([p], parsed, h).in_sphere === value) {
+			if (typeof value === "string" && redundant(parsed, p, value, h)) {
 				delete nextPlacements[nextKey];
 				drops.push({ path: p, sphere: value });
 			}
@@ -315,6 +315,17 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		catch (error) { budget.mark(file); change.conflict = error instanceof Error ? error.message : String(error); }
 		return change;
 	} catch { budget.mark(folder); return null; }
+}
+
+/**
+ * Whether the folder rules alone give a placed project what its placement gives. The sphere it shows is not
+ * enough: a placement also leaves out the allows of the spheres that tie with it on a folder.
+ */
+function redundant(policy: ReturnType<typeof spheresFileFrom>, p: string, sphere: string, h: string): boolean {
+	const bare = which([p], { ...policy, placements: {} }, h);
+	const placed = which([p], { ...policy, placements: { [p]: sphere } }, h);
+	const same = (a: string[], b: string[]) => equal([...a].sort(), [...b].sort());
+	return bare.in_sphere === sphere && same(bare.allow, placed.allow) && same(bare.deny, placed.deny);
 }
 
 /** A startup reads the same Kit through its verified physical root or the
@@ -472,7 +483,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			if (change.drops.length) {
 				const policy = canonicalSpheresFile(spheresFileFrom({ ...next, placements: {} }, home()));
 				for (const drop of change.drops) {
-					if (which([drop.path], policy, home()).in_sphere !== drop.sphere)
+					if (!redundant(policy, drop.path, drop.sphere, home()))
 						throw new Error(`${drop.path} no longer has the planned display sphere`);
 				}
 			}

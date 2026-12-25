@@ -23,7 +23,8 @@ import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, ChezmoiOwnerRefusal, deployedLink, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle, KitItem } from "../types";
-import { itemSettings, profileConfig, type ItemSettings } from "../scan";
+import { profileConfig, projectKit, type ItemSettings } from "../scan";
+import { offSettings } from "../project-sources";
 import { managedSourceAt } from "../../source-generation";
 import { refusePlaintextWrites, scanBlobs } from "../secrets";
 import { PlaintextSecret } from "../secret-steps";
@@ -185,27 +186,37 @@ function renameSurprises(scan: Scan, item: Item, name: string): string[] {
 	}
 	return out;
 }
-/** omp's "off" settings name an item, and a rename leaves them as they are: where one holds the old name and not the
- * new one, or the other way round, among the global settings, a sphere's `settings` and a checked project's own. */
-function renameSettingSurprises(scan: Scan, item: Item, name: string, projects: readonly string[]): string[] {
-	const found: [string, (id: keyof ItemSettings) => readonly string[]][] = [["global", id => scan.baseline?.[id] ?? []]];
-	const policy = scan.policy;
-	if (policy.present) for (const sphere of policy.spheres) {
-		const { writes } = sphereStartup(policy, scan.home, sphere.name, () => true);
-		found.push([`sphere ${sphere.name}`, id => writes.find(write => write.id === id)?.value as string[] | undefined ?? []]);
-	}
-	for (const dir of projects) {
-		const own = itemSettings(profileConfig(path.join(dir, ".omp"), []));
-		found.push([portablePath(dir, scan.home), id => own[id]]);
-	}
-	const was: string[] = [], is: string[] = [];
-	for (const [where, read] of found) {
-		const filters = { disabled: [...read("disabledExtensions")], ignoredSkills: [...read("skills.ignoredSkills")], disabledAgents: [...read("task.disabledAgents")] };
+/** omp's "off" settings name an item, and a rename leaves them as they are. In each place that gets the item (no
+ * sphere, each sphere, each checked project): the settings a session there reads, lists left out, and whether they
+ * turn off one name and not the other. */
+function renameSettingSurprises(scan: Scan, item: Item, name: string, rows: readonly ProjectReach[]): string[] {
+	const root = item.bundle && scan.bundles.find(bundle => bundle.path === item.bundle)?.kind === "sphere" ? canonicalPath(item.bundle) : undefined;
+	const reaches = (bundles: readonly string[]) => !root || bundles.some(bundle => canonicalPath(bundle) === root);
+	const was: string[] = [], is: string[] = [], unread: string[] = [];
+	const look = (where: string, files: ReturnType<typeof offSettings>, own: StartupPlan["sources"]["settings"]) => {
+		if (!files) return void unread.push(where);
+		const read = (id: keyof typeof files) => [...files[id], ...own.flatMap(entry => entry.id === id && Array.isArray(entry.value)
+			? entry.value.filter((value): value is string => typeof value === "string") : [])];
+		const filters = { disabled: read("disabledExtensions"), ignoredSkills: read("skills.ignoredSkills"), disabledAgents: read("task.disabledAgents") };
 		const old = blockedAtStart(filters, item.kind, item.name);
 		if (old !== blockedAtStart(filters, item.kind, name)) (old ? was : is).push(where);
+	};
+	const user = offSettings(scan.agentDir), policy = scan.policy;
+	if (!root) look("global", user, []);
+	if (policy.present) for (const sphere of policy.spheres) {
+		const plan = sphereStartup(policy, scan.home, sphere.name, () => true);
+		if (reaches(plan.bundles)) look(`sphere ${sphere.name}`, user, plan.sources.settings);
 	}
-	const line = (off: string, on: string, where: string[]) => `omp settings turn off ${item.kind}:${off} but not ${item.kind}:${on} (${where.join(", ")})`;
-	return [...was.length ? [line(item.name, name, was)] : [], ...is.length ? [line(name, item.name, is)] : []];
+	for (const row of rows) if (reaches(row.bundles))
+		look(portablePath(row.path, scan.home), offSettings(scan.agentDir, row.path), projectKit(scan, row.path).plan.sources.settings);
+	// What holds everywhere is said once: the global settings, else the spheres, else the projects of no named sphere.
+	const places = (found: string[]) => found.includes("global") ? "global" : [...new Set(found.filter(where => {
+		const row = rows.find(row => portablePath(row.path, scan.home) === where);
+		return !row?.spheres.some(sphere => found.includes(`sphere ${sphere}`));
+	}))].join(", ");
+	const line = (off: string, on: string, found: string[]) => `omp settings turn off ${item.kind}:${off} but not ${item.kind}:${on} (${places(found)})`;
+	return [...was.length ? [line(item.name, name, was)] : [], ...is.length ? [line(name, item.name, is)] : [],
+		...unread.length ? [`Kit cannot read omp's settings (${places(unread)})`] : []];
 }
 function renameTarget(item: Item, name: string) {
 	const root = itemRoot(item);
@@ -1857,7 +1868,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 			editSurprises.push(...enableSurprises(plan, request));
 			if (request.fields!.enabled !== false) editSurprises.push(...nameCollisions(scan, itemAt(scan, request)));
 		}
-		if (renamed) editSurprises.push(...renameSettingSurprises(scan, itemAt(scan, request), renamed.name, before.projects.map(row => row.path)));
+		if (renamed) editSurprises.push(...renameSettingSurprises(scan, itemAt(scan, request), renamed.name, before.projects));
 		plan.surprises = [...new Set([...plan.warnings.filter(warning => !p.routine.has(warning)), ...editSurprises])];
 	} else if (direct) {
 		const list = p.reach?.list;

@@ -237,7 +237,7 @@ function* configuredPackages(config: Record<string, unknown> | undefined, home: 
 	}
 }
 
-export function itemSettings(config?: Record<string, unknown>, base?: ItemSettings): ItemSettings {
+function itemSettings(config?: Record<string, unknown>, base?: ItemSettings): ItemSettings {
 	const strings = (value: unknown, previous?: string[]) => Array.isArray(value)
 		? value.filter((entry): entry is string => typeof entry === "string") : previous ?? [];
 	return {

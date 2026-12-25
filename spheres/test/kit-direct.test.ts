@@ -78,6 +78,36 @@ test("a rename that omp's off settings name is a surprise, either way", () => {
 	} finally { f.close(); }
 });
 
+test("a rename asks about omp's off settings only where they change what a session with the item gets", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "old"), initial = JSON.parse(read(f.policy));
+		const surprises = (edit?: (raw: typeof initial) => void) => {
+			const raw = structuredClone(initial);
+			edit?.(raw);
+			json(f.policy, raw);
+			return f.plan({ op: "edit", path: file, name: "old", kind: "skill", fields: { name: "new" } }).surprises;
+		};
+		const off = { disabledExtensions: ["skill:old"] };
+		const line = `omp settings turn off skill:old but not skill:new`;
+		// Sphere b does not get the bundle of sphere a.
+		expect(surprises(raw => { raw.spheres[1].settings = off; })).toEqual([]);
+		// A list alone says its own line, and no omp setting does.
+		expect(surprises(raw => { raw.lists = { quiet: { items: ["skill:old"] } }; raw.spheres[0].deny = ["quiet"]; }))
+			.toEqual(["List quiet matches skill:old but not skill:new"]);
+		// Off under both names: the global settings turn both off, and the sphere the old one again.
+		const config = write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), "disabledExtensions: ['skill:old', 'skill:new']\n");
+		expect(surprises(raw => { raw.spheres[0].settings = off; })).toEqual([]);
+		fs.rmSync(config);
+		const project = write(path.join(f.aProject, ".omp/settings.json"), JSON.stringify(off));
+		expect(surprises()).toEqual([expect.stringContaining(line)]);
+		fs.rmSync(project);
+		write(path.join(f.aProject, ".omp/config.yml"), "disabledExtensions: [");
+		expect(surprises()).toEqual([expect.stringMatching(/^Kit cannot read omp's settings /)]);
+	} finally { f.close(); }
+});
+
 test("Delete sends a bundle skill straight to the Trash and Undo restores its folder", () => {
 	const f = fixture();
 	try {

@@ -154,12 +154,13 @@ local ASIDE = "Not sent: set aside for a question"
 local SWAPPED = "Not sent: swapped for the text you took back"
 local CONSOLE = "Not sent: typed for a console"
 local CARRIED = "Not sent: came with the agent from its old pane"
+local RELOADED = "Not sent: Simul reloaded while you edited a sent message"
 
 -- Whether a field's or a row's state is a send's warning, which stays with its
 -- text.
 local function warns(state: string, detail: string?): boolean
 	return state ~= "draft" and state ~= "sent" and state ~= "done" and not IN_FLIGHT[state]
-		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED
+		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED and detail ~= RELOADED
 end
 
 -- Whether the last send of `from` (a draft, or what the pen kept of one) went
@@ -1271,11 +1272,26 @@ local function own_text(draft: C.Draft): (string?, any)
 	return typed, from
 end
 
+-- The rows of `draft`, with one for the reply that an edit of a sent message
+-- set aside.
+local function rows_of(draft: C.Draft): { C.Flight }?
+	local earlier = Reply.put_above(draft)
+	if earlier == nil then return draft.flights end
+	local saved: any = { flights = table.clone(draft.flights or {}) }
+	-- One id at each save, and none that a row of an earlier load has.
+	local n = 0
+	while flight_of(draft, "edit:" .. tostring(draft.at) .. ":" .. n) ~= nil do n += 1 end
+	set_row(saved, "edit:" .. tostring(draft.at) .. ":" .. n, earlier, nil, RELOADED, (draft.resend :: C.Resend).before)
+	saved.flights[#saved.flights].at = draft.at
+	return saved.flights
+end
+
 -- The notice for what a draft whose agent goes had not sent, or nil: the text
 -- you typed, else its newest row, with the count of the others.
 function Reply.unsent(draft: C.Draft, why: string): string?
 	local typed, from = own_text(draft)
-	local flights = draft.flights or {}
+	-- `own_text` can give that reply itself.
+	local flights = (if from ~= draft then draft.flights else rows_of(draft)) or {}
 	local newest: any = flights[1]
 	for _, flight in flights do
 		if flight.at >= newest.at then newest = flight end
@@ -1304,7 +1320,7 @@ function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, go
 	for _, draft in ui.drafts do
 		local flights, pane = draft.flights, draft.pane
 		local typed = own_text(draft)
-		if flights == nil and typed == nil then continue end
+		if flights == nil and typed == nil and Reply.put_above(draft) == nil then continue end
 		local listed = false
 		for _, agent in list.agents do
 			if agent.pane == pane then listed = true; break end
@@ -1507,6 +1523,9 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 	local id = draft.identity
 	-- A form's password is never saved.
 	local secret = draft.secret
+	-- An edit of a sent message is not saved: the reply it was put above
+	-- waits in a row after the load.
+	local flights = rows_of(draft)
 	return {
 		pane = draft.pane,
 		text = if secret then "" else draft.buf.text,
@@ -1536,7 +1555,7 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		-- The field's message waits in Simul: `restore` says that it did not go.
 		waited = if draft.after_turn or waits then true else nil,
 		held_session = draft.held_session,
-		flights = draft.flights,
+		flights = flights,
 		doubt = if not secret and draft.doubt ~= nil and draft.doubt.text == draft.buf.text then draft.doubt else nil,
 		outcome_at = draft.outcome_at,
 		at = draft.at,

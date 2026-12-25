@@ -8906,7 +8906,7 @@ local function dump(roster: Roster): any
 	local ui = roster.ui
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
-		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil then
+		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil or Reply.put_above(draft) ~= nil then
 			table.insert(drafts, Reply.dump(draft, require("./lib/v_cold").own(roster.ui, draft.pane)))
 		end
 	end

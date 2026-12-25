@@ -132,6 +132,9 @@ do
 	open.ui.drafts[1] = "reply"
 	check("a typed reply holds an update", holds(open))
 	open = window()
+	open.ui.drafts[1] = { resend = {} }
+	check("an emptied edit of a sent message holds an update", Auto.holds({ open }, function() return "" end, function() return nil end))
+	open = window()
 	open.forms[1] = { fields = { { pane = {} } } }
 	check("a form store with no answer of the user does not hold an update", not holds(open))
 	open.forms[1].fields[2] = { pane = {}, edit = {} }

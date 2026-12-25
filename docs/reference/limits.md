@@ -598,7 +598,7 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   characters or fewer, and only while omp's queue is empty. Use omp's pane
   for an older or longer prompt.
 - An edit for a resend is not kept when Simul reloads: the field keeps its
-  text as a plain draft.
+  text as a plain draft, and a reply that you had there before waits in a row.
 - With omp 19.5, the card has no **Undo** for a rewind made in omp's pane
   or on omp's page: use omp's own **Undo** (the "Rewound … · Undo" notice in
   its pane, shown right after the rewind) or its rewind page (`esc` twice in

@@ -758,6 +758,26 @@ do
 	check("resend: the message goes above your text", asked.buf.text == "Fix the parser\nmine", asked.buf.text)
 	Resend.cancel(asked)
 	check("resend: Cancel gives the field back", asked.buf.text == "mine" and asked.resend == nil, asked.buf.text)
+	Resend.start(asked, "Fix the parser", "turn-1")
+	asked.buf.text = "Fix the parser now"
+	local loaded = Reply.restore(Reply.dump(asked)) :: any
+	local row = loaded.flights and loaded.flights[1]
+	check("resend: a reload keeps the reply the edit set aside in a row", loaded.buf.text == "Fix the parser now" and #(loaded.flights or {}) == 1 and row.text == "mine" and row.state == "not_sent", row and row.text)
+	loaded.buf.text = "second"
+	Resend.start(loaded, "Fix the parser", "turn-1")
+	loaded.buf.text = "third"
+	local twice = Reply.restore(Reply.dump(loaded)) :: any
+	check("resend: the row of a second reload has its own id", #twice.flights == 2 and twice.flights[1].id ~= twice.flights[2].id
+		and twice.flights[2].text == "second" and Reply.dump(loaded).flights[2].id == twice.flights[2].id)
+	check("resend: the save changes nothing in the field's own draft", asked.flights == nil and asked.resend ~= nil)
+	for _, case in { { "", "Not sent, it closed: mine" }, { "Fix the parser", "Not sent, it closed: mine" },
+		{ "Fix it now", "Not sent, it closed: Fix it now (and 1 more)" }, { "Fix the parser\nmine", "Not sent, it closed: mine" } } do
+		asked.buf.text = case[1]
+		check("resend: a close names the reply under the edit once: " .. case[1], Reply.unsent(asked, "it closed") == case[2], Reply.unsent(asked, "it closed"))
+	end
+	asked.buf.text = "Fix the parser\nmine"
+	check("resend: a reply the edit still holds makes no row", Reply.dump(asked).flights == nil)
+	Resend.cancel(asked)
 	Resend.start(asked, "Fix the parser", "1.000")
 	typed(asked, " now")
 	Reply.draft(ui, rewound(44, "Fix the parser"), 1001)

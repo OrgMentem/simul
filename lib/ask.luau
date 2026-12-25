@@ -109,6 +109,8 @@
 --       `minimize` and `kill` (`actions.click` "minimize", "kill"). Keys
 --       typed into the pane (`cx:run`) go to the program: "overwrite" then
 --       "\r" answered a `read`. action kill on the button kills it.
+--       omp 19.8.11 names the parts: the command's text is head/command, role
+--       omp.console.command, and the buttons are in head/actions, no footer.
 --   minimized (Minimize)  in the dock, a row role omp.hud.job under col
 --       role omp.hud.jobs, id …/console:<console id>, `actions.click`
 --       "console.show=<console id>", its menu also "console.kill=<id>";
@@ -1191,7 +1193,7 @@ local function read_console(root: any): Read?
 		end
 		if input == nil and node.k == "col" and type(p.ref) == "string" and string.match(p.ref, "^console%-%d+$") ~= nil then
 			input, body = p.ref, node.id
-		elseif command == nil and node.k == "text" and string.match(node.id, "/head/0$") ~= nil then
+		elseif command == nil and node.k == "text" and (p.role == "omp.console.command" or string.match(node.id, "/head/0$") ~= nil) then
 			command = trim(spans_text(p.spans or p.text))
 		elseif screen == nil and node.k == "ansi" then
 			screen = Ask.screen_text(str(p.text) or "")

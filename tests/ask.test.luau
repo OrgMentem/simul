@@ -790,6 +790,12 @@ do
 		(Ask.dialog(taking).live :: C.Live).input == "console-3" and input_ev ~= nil and input_ev.id == "layer/0/0" and input_ev.act == "input=console-3" and input_ev.value == "y\r"
 			and Ask.console_input(taking, "console-4", "y\r") == nil and Ask.console_input(taking, "console-3", "") == nil)
 
+	local newer = Ask.read(sample("shown_19_8"))
+	local newer_live = if newer ~= nil then Ask.dialog(newer).live :: C.Live else nil
+	check("a console of omp 19.8.11 and later shows too", newer ~= nil and newer.question == "Console: printf 'Password: '; read -r -s x; echo LEN=${#x}"
+		and newer_live ~= nil and newer_live.step == "console" and newer_live.screen == "Password:" and newer_live.input == nil,
+		if newer_live ~= nil then tostring(newer_live.screen) else "no console")
+
 	-- A finished program: no Force kill, so no question.
 	local done = sample("shown")
 	local footer = done.main.c[1].c[1].c[3]

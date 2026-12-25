@@ -499,6 +499,49 @@ test("A host without a source's fetch lists it, attaches, updates and undoes", (
 	} finally { f.close(); }
 });
 
+test("A host that did not add a source offers its updates and applies none by itself", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		// Pinned and off where it was added. The other host has the Kit record and files, and no state or journal of that.
+		f.source("pin", { id: before.id });
+		f.source("configure", { id: before.id, setting: "off" });
+		for (const part of ["kit-sources/status", "kit-sources/fetches", `kit-journal/${before.undo}.json`])
+			fs.rmSync(f.rel("state/simul", part), { recursive: true, force: true });
+		const next = remote.markdown();
+		// The second check reads what the first one saved.
+		for (const { row } of [f.check(before.id), f.check(before.id)]) {
+			expect(row).toMatchObject({ setting: "tell", commit: remote.initial });
+			expect(row.pending?.commit).toBe(next);
+		}
+		expect(read(skillFile(f.current(before.id)))).toBe(remote.base);
+		f.source("configure", { id: before.id, setting: "text" });
+		remote.markdown("Chosen here.");
+		expect(f.check(before.id).row.commit).not.toBe(remote.initial);
+	} finally { f.close(); }
+});
+
+// An older Kit saved no status at Add, and no setting in the status that its checks saved.
+for (const { title, status } of [{ title: "no status", status: undefined }, { title: "a status without a setting", status: `{"checkedAt":1}` }]) {
+	test(`With ${title}, only the host that added a source applies a text update`, () => {
+		const f = sourceFixture();
+		try {
+			const remote = f.remote(), before = f.install(remote.url);
+			const file = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+			const older = () => status ? write(file, status) : fs.rmSync(file, { force: true });
+			older();
+			const next = remote.markdown();
+			const added = f.check(before.id).row;
+			expect(added).toMatchObject({ setting: "text", commit: next });
+			older();
+			// The other host has no journal of the Add.
+			fs.rmSync(f.rel("state/simul/kit-journal", `${before.undo}.json`));
+			remote.markdown("Elsewhere.");
+			expect(f.check(before.id).row).toMatchObject({ setting: "tell", commit: next });
+		} finally { f.close(); }
+	});
+}
+
 test("Without its fetch and its remote a source still lists, and Remove and its Undo work", () => {
 	const f = sourceFixture();
 	try {
@@ -690,11 +733,35 @@ test("A check keeps an old generation with local edits and names it, and removes
 		const third = f.check(before.id);
 		expect(read(skillFile(before))).toContain("LATE SAVE");
 		expect(fs.existsSync(row.generation)).toBe(false);
-		expect(third.notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringContaining(path.basename(before.generation)) }));
+		expect(third.notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringMatching(new RegExp(`^Local changes are kept in .*${path.basename(before.generation)}`)) }));
+		// An older Kit saved the kept names alone: the next check compares again where this host has the proof.
+		const saved = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+		const { changed: _, ...older } = JSON.parse(read(saved));
+		write(saved, JSON.stringify(older));
+		expect(f.check(before.id).notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringMatching(/^Local changes are kept in /) }));
 		fs.rmSync(before.generation, { recursive: true });
 		expect(f.check(before.id).notices.some(notice => notice.kind === "kept")).toBe(false);
 	} finally { f.close(); }
 }, 120_000);
+
+test("A host without the journals of an old version keeps it and claims no local changes", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		remote.markdown();
+		const { row } = f.check(before.id);
+		for (const part of ["kit-sources/status", `kit-journal/${before.undo}.json`, `kit-journal/${row.undo}.json`])
+			fs.rmSync(f.rel("state/simul", part), { recursive: true, force: true });
+		// The second check lists the folder from the saved status.
+		for (const { notices } of [f.check(before.id), f.check(before.id)]) {
+			const kept = notices.filter(notice => notice.kind === "kept");
+			expect(kept).toHaveLength(1);
+			expect(kept[0]!.message).toStartWith("Kit cannot check an older version");
+			expect(kept[0]!.message).toContain(path.basename(before.generation));
+		}
+		expect(fs.existsSync(before.generation)).toBe(true);
+	} finally { f.close(); }
+});
 
 test("A check after Undo of an update keeps the generation with a later local edit", () => {
 	const f = sourceFixture();

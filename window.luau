@@ -508,8 +508,9 @@ local Cross: {
 	published: number,
 	-- When (`os.time()`) a script's `idle_check` last refused a background
 	-- pane: its row works until a look stored after that (`read_background`).
-	background_refused: { [number]: number },
-	background_works: (number) -> (),
+	-- `unchecked`: it could not check, which says nothing of a `stale` row.
+	background_refused: { [number]: { at: number, unchecked: boolean } },
+	background_works: (number, string) -> (),
 	IDLE_CHECK: string,
 	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
 	-- a list build that waited stops when it moved meanwhile.
@@ -826,7 +827,22 @@ end
 -- longer runs stops beating, and its agents leave this window's rosters after
 -- `TIME.list_stale_s`; the host half's look finds those of a closed window).
 -- A list is stored only on a change, so its age is the newer of its own `at`
--- and its window's summary beat (`Model.beat`).
+-- and its window's summary beat (`Model.beat`). A closed window's last list and
+-- summary stay fresh for a while: the host half's look names it.
+-- Also when that look was.
+function Cross.closed_windows(): ({ [string]: boolean }, number)
+	local closed: { [string]: boolean } = {}
+	local ok, raw = pcall(tern.kv.get, "background")
+	if ok and type(raw) == "table" and type(raw.closed) == "table" then
+		for _, key in raw.closed do
+			if type(key) == "string" then
+				closed[Contracts.window_name(key)] = true
+			end
+		end
+	end
+	return closed, if ok and type(raw) == "table" and type(raw.at) == "number" then raw.at else math.huge
+end
+
 function Cross.read(window: string, now: number): { Contracts.List }
 	local out: { Contracts.List } = {}
 	Cross.owner = {}
@@ -836,6 +852,7 @@ function Cross.read(window: string, now: number): { Contracts.List }
 		end
 	else
 		local Model = require("./lib/model")
+		local closed, looked = Cross.closed_windows()
 		for _, name in Contracts.WINDOW_NAMES do
 			if name ~= window then
 				local ok, raw = pcall(require("./lib/store").get, tern, Contracts.win_list_key(name))
@@ -846,7 +863,8 @@ function Cross.read(window: string, now: number): { Contracts.List }
 					if beat ~= nil and beat > list.at then
 						list.at = beat
 					end
-					if now - list.at < TIME.list_stale_s then
+					-- One open again since the look beats past it.
+					if now - list.at < TIME.list_stale_s and not (closed[name] and list.at <= looked) then
 						table.insert(out, list)
 					end
 				end
@@ -1562,7 +1580,8 @@ end
 -- in the same shape). A row under this window's own key is left out (this
 -- window is open, so that look is old), and so is one this window brought here
 -- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed. A
--- row a script did not find idle works for as long (`Cross.background_works`).
+-- row a script did not find idle works for as long (`Cross.background_works`),
+-- but not a `stale` one whose pane that script could not check.
 local function read_background(own: string, now: number, raw: any): { Contracts.Background }
 	local out: { Contracts.Background } = {}
 	if type(raw) ~= "table" or type(raw.panes) ~= "table" then
@@ -1581,7 +1600,7 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 		end
 	end
 	for pane, refused in Cross.background_refused do
-		if read(pane) > refused or now - refused >= BACKGROUND_HIDE_S then
+		if read(pane) > refused.at or now - refused.at >= BACKGROUND_HIDE_S then
 			Cross.background_refused[pane] = nil
 		end
 	end
@@ -1599,6 +1618,8 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 			local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
 			local project = (project_of(cwd, true))
 			local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
+			local look = Cross.background_refused[pane]
+			local refused = look ~= nil and not (look.unchecked and type(entry.stale) == "number")
 			table.insert(out, {
 				pane = pane,
 				window = entry.window,
@@ -1606,8 +1627,8 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 				project = project,
 				cwd = cwd,
 				file = entry.file,
-				working = entry.working == true or Cross.background_refused[pane] ~= nil,
-				needs = entry.working ~= true and entry.needs == true and Cross.background_refused[pane] == nil,
+				working = entry.working == true or refused,
+				needs = entry.working ~= true and entry.needs == true and not refused,
 				since = if type(entry.since) == "number" then entry.since else now,
 				stale = if type(entry.stale) == "number" then entry.stale else nil,
 			})
@@ -1729,12 +1750,12 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				agent.re_question = if facts.turn_started ~= nil then facts.re_question else nil
 				agent.omp_session = if type(facts.omp_session) == "string" then facts.omp_session else nil
 				agent.forked_from = Contracts.read_forked_from(facts.forked_from)
+				agent.guessed = facts.guessed
 				agent.lineage = Contracts.read_lineage(facts.lineage)
 				-- Your leave or join choice (one kv key per spawned session).
 				local choice: Contracts.Report? = nil
 				if agent.lineage ~= nil and agent.omp_session ~= nil then
-					local ok, raw = pcall(tern.kv.get, Contracts.report_key(agent.omp_session :: string))
-					choice = if ok then Contracts.read_report(raw) else nil
+					choice = Contracts.choice(tern.kv.get, agent.omp_session :: string, agent.forked_from)
 				end
 				agent.reports_to, agent.cancelled = Contracts.reports_to(agent.lineage, choice)
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil
@@ -1928,14 +1949,7 @@ local function read_others(window: string, now: number): { Contracts.Other }
 		local ok_lease, raw_lease = pcall(tern.kv.get, LEASE_KEY)
 		local held = if ok_lease then simul.lease(raw_lease) else nil
 		holder = if held ~= nil then held.owner else nil
-		local ok_closed, raw_closed = pcall(tern.kv.get, BACKGROUND_KEY)
-		if ok_closed and type(raw_closed) == "table" and type(raw_closed.closed) == "table" then
-			for _, key in raw_closed.closed do
-				if type(key) == "string" then
-					closed[Contracts.window_name(key)] = true
-				end
-			end
-		end
+		closed = Cross.closed_windows()
 	end
 	local out: { Contracts.Other } = {}
 	for _, name in Contracts.WINDOW_NAMES do
@@ -2116,7 +2130,7 @@ local function export_step(window: string, now: number, focused: number?)
 		end
 		elsewhere = #simul.cards(simul.attention(hidden, now), agents)
 	end
-	local step = simul.lease_step(held, OWNER, now, #queue, listed)
+	local step = simul.lease_step(held, OWNER, now, #queue, math.max(listed, #queue))
 	if step == "yield" then
 		exporting, exported_key = false, nil
 		return
@@ -2305,6 +2319,15 @@ local function poll(cx: WindowCx)
 	local ok_daemon, raw_daemon = pcall(tern.kv.get, require("./lib/daemon_panes").KEY)
 	local watched, away, held = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
 	local times, changed = simul.track(stored, states, now, watched, held, away ~= nil)
+	-- What you did on a parked card while Tern did not list its pane.
+	local taken: { [number]: number } = {}
+	if since_read then
+		local Background = require("./lib/background")
+		local ok_done, done = pcall(tern.kv.get, Background.DONE_KEY)
+		local marked
+		times, marked, taken = Background.take_marks(times, states, if ok_done then done else nil)
+		changed = changed or marked
+	end
 	if since_read or Cross.since_good ~= nil then
 		Cross.since_good = times
 	end
@@ -2322,6 +2345,16 @@ local function poll(cx: WindowCx)
 	end
 	if changed then
 		Perf.timed(perf, "set.since", require("./lib/kv").shared, tern, SINCE_KEY, times)
+	end
+	-- Only once `since` holds them.
+	if next(taken) ~= nil then
+		local Background = require("./lib/background")
+		pcall(Cross.change, Background.DONE_KEY, function(raw)
+			for pane, at in taken do
+				raw = Background.unmark_done(raw, pane, now, at)
+			end
+			return raw
+		end)
 	end
 	Perf.mark(perf, "since")
 	-- From here on the poll only reads `times`. A wait at a safe point can let
@@ -3525,10 +3558,11 @@ end
 
 -- A script's `idle_check` did not show the pane idle: its row works until the
 -- host half's next look, asked for now, says otherwise.
-function Cross.background_works(pane: number)
-	Cross.background_refused[pane] = os.time()
+function Cross.background_works(pane: number, why: string)
+	local unchecked = string.find(why, "cannot check", 1, true) ~= nil
+	Cross.background_refused[pane] = { at = os.time(), unchecked = unchecked }
 	for _, row in background do
-		if row.pane == pane then row.working = true end
+		if row.pane == pane and not (unchecked and row.stale ~= nil) then row.working, row.needs = true, false end
 	end
 	dirty = true
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
@@ -4621,7 +4655,7 @@ local real_verbs = {
 	end,
 	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
 	-- until the host half lists the parked panes again, or toasts why not.
-	close_parked = function(_cx: any, pane: number): (boolean, string?)
+	close_parked = function(_cx: any, pane: number, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
@@ -4633,6 +4667,7 @@ local real_verbs = {
 			if result.status == 0 then
 				unparked[pane] = os.time()
 				dirty = true
+				done(true, nil, now_cx)
 				return
 			end
 			local reason = simul.clip(result.stderr or "", 120)
@@ -4641,6 +4676,7 @@ local real_verbs = {
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
+			done(false, reason, now_cx)
 			tern.log.warn("simul: cannot close a parked pane", tostring(pane), reason)
 			if now_cx then
 				now_cx:toast("error", "Simul could not close " .. name, reason)
@@ -4678,7 +4714,7 @@ local real_verbs = {
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
 				if idle and result.status == 5 and not result.timed_out then
-					Cross.background_works(pane)
+					Cross.background_works(pane, result.stderr or "")
 				end
 				local label = window_label(window)
 				local limit_s = BRING_TIMEOUT_MS // 1000
@@ -4729,7 +4765,7 @@ local real_verbs = {
 	-- A background agent's pane closed in its closed window
 	-- (CLOSE_BACKGROUND_SCRIPT, started here), or a toast says why not.
 	-- `idle`: as for `bring`, the pane closes only while it is not working.
-	close_background = function(_cx: any, pane: number, window: string, idle: boolean?): (boolean, string?)
+	close_background = function(_cx: any, pane: number, window: string, idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
@@ -4740,11 +4776,12 @@ local real_verbs = {
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = limit }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
+				done(true, nil, now_cx)
 				return
 			end
 			local title = "Simul could not close it in "
 			if idle and result.status == 5 and not result.timed_out then
-				Cross.background_works(pane)
+				Cross.background_works(pane, result.stderr or "")
 				title = "Simul did not close it in "
 			end
 			local reason = simul.clip(result.stderr or "", 120)
@@ -4755,6 +4792,7 @@ local real_verbs = {
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
+			done(false, reason, now_cx)
 			tern.log.warn("simul: cannot close a background pane", tostring(pane), reason)
 			if now_cx then
 				now_cx:toast("error", title .. window_label(window), reason)
@@ -4817,6 +4855,17 @@ local real_verbs = {
 			if not started then return false, "cannot run /bin/sh: " .. plain_error(err) end
 			return true, nil
 		end)
+	end,
+	can_worktree = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		-- What `open_omp` would refuse in any case comes first.
+		local away = Jump.away(cx)
+		if away ~= nil then return false, away end
+		local Worktree = require("./lib/new_worktree")
+		Worktree.ask(tern, cwd, function(code, why: string?, now_cx: WindowCx?)
+			local refusal = Worktree.refusal(code, why)
+			done(refusal == nil, refusal, now_cx)
+		end)
+		return true, nil
 	end,
 	-- One of omp's own screens (/extensions, /context, /model, /settings) in
 	-- `cwd`, as a card over the roster in pane `home` (lib/omp_card.luau).
@@ -5232,16 +5281,18 @@ local fixture_verbs = {
 		end
 		return ok, err
 	end,
-	close_background = function(_cx: any, pane: number, _window: string, _idle: boolean?): (boolean, string?)
+	close_background = function(_cx: any, pane: number, _window: string, _idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local ok, err = fixture.verbs.close_background(pane)
 		if ok then
 			background_done(pane)
+			done(true)
 		end
 		return ok, err
 	end,
 	-- The fixture has no `tern close`: the parked agent exits, as a stop does.
-	close_parked = function(_cx: any, pane: number): (boolean, string?)
+	close_parked = function(_cx: any, pane: number, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		fixture.verbs.stop(pane)
+		done(true)
 		return true, nil
 	end,
 	open = function(_cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)
@@ -5291,6 +5342,10 @@ local fixture_verbs = {
 	end,
 	init_repo = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		return real_verbs.init_repo(cx, cwd, done)
+	end,
+	-- The fixture's folders are not on disk (`gone`): only a real one is refused.
+	can_worktree = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		return real_verbs.can_worktree(cx, cwd, done)
 	end,
 	omp_screen = function(cx: any, cwd: string, screen: string, home: number, renew: boolean?): (number?, string?)
 		return real_verbs.omp_screen(cx, cwd, screen, home, renew) -- a real folder only: the fixture's are not on disk
@@ -5526,7 +5581,7 @@ function Cross.restart_reader(named: { [number]: string }, polled: boolean?)
 		return if fresh == nil then nil else { state = fresh.state, new_work = Cross.new_work(pane, named[pane]) }
 	end
 end
-local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?)
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?): { number }
 	local idle_only = restart_reason == "feed" or idle == true
 	local named: { [number]: string } = {}
 	safe_poll(cx)
@@ -5534,7 +5589,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		error("cannot restart from a stale roster: " .. last_error, 0)
 	end
 	local ready: { Agent } = {}
-	local left_out = 0
+	local left_out: { number } = {}
 	local first_reason: string? = nil
 	for _, target in targets do
 		local fresh, failure = active_verbs.agent(cx, target.pane)
@@ -5561,18 +5616,17 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		if reason == nil and agent ~= nil then
 			table.insert(ready, agent)
 		else
-			left_out += 1
+			table.insert(left_out, target.pane)
 			first_reason = first_reason or reason
 		end
 	end
 	if #ready == 0 then
 		error("none of these agents can restart now" .. (if first_reason ~= nil then ": " .. first_reason else ""), 0)
 	end
-	if left_out > 0 then
-		cx:toast("info", string.format("%d agents changed and were left out of the restart", left_out), first_reason) -- c11-ok: partial result.
-	end
 	restart(cx, ready, nil, if idle_only then Cross.restart_reader(named) else nil)
 	dirty = true
+	-- The roster says so (`ack.skipped`), and lights the others.
+	return left_out
 end
 
 -- Brings a parked agent back as the last tab of the current session. A
@@ -5667,9 +5721,16 @@ end
 
 -- Start every settings write from one fresh read. An appearance patch owns
 -- only the fields edited in one project, even if another page edited that project too.
-local function change_setting(_cx: WindowCx, name: string, value: any)
+local function change_setting(_cx: WindowCx, name: string, value: any, base: string?)
 	local kept = load_shared(true)
 	local saved = if type(kept) == "table" then table.clone(kept) else {}
+	-- A whole list built on another one than the stored would drop what
+	-- another window or Simul tab saved. An older block names no base.
+	local stored: string? = nil
+	if base ~= nil and (name == "actions" or name == "pins" or name == "primary") then
+		stored = Contracts.built_on(name, if name == "actions" then Contracts.read_actions(kept)
+			else (Contracts :: any)["read_" .. name](if type(kept) == "table" then kept[name] else nil))
+	end
 	if name == "actions" then
 		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
 			error(string.format("the quick actions must be a list of at most %d", Contracts.LIMIT.actions), 0)
@@ -5734,6 +5795,11 @@ local function change_setting(_cx: WindowCx, name: string, value: any)
 		if value == nil or value ~= current then
 			settings = simul.toggle(settings, name)
 		end
+	end
+	if stored ~= nil and stored ~= base then
+		-- What it would write is there already (the same change twice).
+		if stored == Contracts.built_on(name, saved[name]) then return end
+		error("the list changed in another window", 0)
 	end
 	-- Keep unrelated keys, including ones this version does not know.
 	for key, current in settings do

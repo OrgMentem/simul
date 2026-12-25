@@ -325,7 +325,9 @@ function Contracts.classifier_after(prev: ClassifierFailure?, model: string, kin
 	return { kind = kind, why = why, model = model, at = began, pause_until = pause_until, recheck = again }, true
 end
 -- Leave crew and join crew, one key per child session (`report_key`): only a
--- tap writes it, one session's row, so two windows never write one value.
+-- tap writes it, one session's row, so two windows never write one value. A
+-- session with no key of its own takes the choice of the nearest session it
+-- continues (`choice`).
 function Contracts.report_key(session: string): string
 	return "reports_v1." .. session
 end
@@ -494,6 +496,7 @@ Contracts.LIMIT = {
 	todo_text = 120,
 	tools = 8, -- last tool calls of the open card only
 	tool_full = 600, -- a tool call's whole input, shown when its line is tapped
+	edit_files = 50, -- the files one edit call is read to name
 	say = 400, -- omp's newest text of the current turn, on the open card
 	subagents = 8, -- subagent rows the open card draws; the counts take all of them
 	-- The open working card's stream (lib/v_stream.luau): the current turn's
@@ -648,6 +651,7 @@ Contracts.TIME = {
 	-- agent's pane counts until your next tap or key, at most own_jump_ms.
 	own_move_ms = 60000,
 	own_jump_ms = 600000,
+	way_back_s = 1800, -- a message in a pane you opened on the phone brings you back to Simul this long (lib/way_back.luau)
 	ask_text_s = 2, -- an ask call the host read is the dialog the list shows when the waiting began within this of the call
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
@@ -1130,7 +1134,8 @@ export type Progress = {
 -- result), `full` (the whole input, cut at LIMIT.tool_full), `failed` (its
 -- result was an error) and `running` (the feed saw it start and not end; a
 -- call read from the transcript alone never says so).
-export type Tool = { name: string, target: string?, id: string?, full: string?, failed: boolean?, running: boolean? }
+-- `more`: the other files of an edit call that names several; `target` is the first.
+export type Tool = { name: string, target: string?, more: { string }?, id: string?, full: string?, failed: boolean?, running: boolean? }
 
 -- What a working card says beside its step (lib/steps.luau `Steps.facts`):
 -- a fresh thought heading or message (`lead`), when the running call began
@@ -1185,9 +1190,14 @@ export type StreamItem = {
 	id: string?,
 	name: string?,
 	target: string?,
+	-- The other files of an edit call that names several.
+	more: { string }?,
 	full: string?,
 	out: string?,
 	failed: boolean?,
+	-- omp ended the call, which is no failure: "skipped" (it never ran) or
+	-- "stopped" (cut while it ran).
+	halt: string?,
 	started: number?,
 	ended: number?,
 	-- How many agents a `task` call starts, when more than one.
@@ -1305,6 +1315,8 @@ export type Agent = {
 	program: string?, -- the pane's program; only omp expands its reply shortcuts
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
 	forked_from: { string }?, -- the omp sessions it continues, nearest first (Contracts.read_forked_from)
+	cleared: boolean?, -- `/clear` emptied its session and nothing followed (Feed.cleared_at); the host's ledger only
+	guessed: boolean?, -- `omp_session` was matched by the pane's folder alone (TurnFacts.guessed)
 	lineage: Lineage?,
 	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
 	cancelled: { string }?, -- the lead's messages your leave cancelled (Links.edge_key), kept after a join
@@ -1715,7 +1727,7 @@ export type Status =
 	"done"
 	| "refused" -- the identity or the state no longer allows it
 	| "failed"
-	| "making" -- a start waits for `git init` in the folder it made; its final ack follows
+	| "making" -- a start waits for `git init`, or a close for its process; the final ack follows
 	| "sending"
 	| "queued"
 	| "confirming"
@@ -1802,7 +1814,7 @@ export type AnswerCheck = { pane: number, sig: string, at: number, since: number
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check)
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any?, skipped: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `skipped`: the panes a restart left alone, since they changed
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 
@@ -2229,6 +2241,8 @@ export type Ui = {
 	vm_sort_at: number?,
 	vm_drag_ids: { string }?,
 	layer_edit: string?,
+	-- Messages of new-agent forms closed without a start (lib/new_kept.luau).
+	new_kept: { any }?,
 	-- The spheres over find (lib/find_spheres.luau): shown, or folded into
 	-- find's eye. Never saved.
 	find_spheres: any?,
@@ -2314,7 +2328,7 @@ export type Ui = {
 	mark_flip: { [string]: string }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
-	checks: { [string]: { question: string, picked: { boolean } } }?,
+	checks: { [string]: { question: string, ask: string?, picked: { boolean } } }?,
 	-- What a reply asks, marked on it (lib/asks.luau): the tray's state by
 	-- pane, and the pop-out open by a mark. Not saved.
 	asks: { [string]: AskUi }?,
@@ -2383,6 +2397,9 @@ export type Settings = {
 	-- then "works! make it default"); base.css, root class `is-barless`. On
 	-- by default since 0.169.0.
 	bar_hide: boolean?,
+	-- On the phone, your first message in a pane you opened from Simul brings
+	-- the phone back to Simul (lib/way_back.luau). On by default.
+	phone_return: boolean?,
 	-- Whether a roster starts at "Follow Focus" and the window's export and
 	-- jumps take the Focus's spheres (0.234.0; user, 2026-11-25: "build the
 	-- follow mac focus setting, on by default"). Off: Simul still reads the
@@ -2549,6 +2566,35 @@ function Contracts.read_report(row: any): Report?
 	return { reports_to = row.reports_to, at = row.at, cancelled = cancelled }
 end
 
+-- When omp session `id` began, in seconds: a UUIDv7 starts with that time.
+local function began(id: string): number?
+	local high, low = string.match(id, "^(%x%x%x%x%x%x%x%x)%-(%x%x%x%x)%-7%x%x%x%-")
+	return if high ~= nil then (tonumber((high :: string) .. (low :: string), 16) :: number) / 1000 else nil
+end
+
+-- The choice that holds for `session`: its own key, else that of the nearest
+-- session in `forked_from` that has one you made before the next session of
+-- that chain began, so an edit of your prompt, a rewind or a fork keeps it and
+-- a later tap on the original does not move a fork. `get` is `tern.kv.get`; a
+-- read that fails gives none.
+function Contracts.choice(get: (string) -> any, session: string, forked_from: { string }?): Report?
+	local id: string?, child: string?, i = session, nil, 0
+	while id ~= nil do
+		local ok, raw = pcall(get, Contracts.report_key(id))
+		if not ok then return nil end
+		local choice = Contracts.read_report(raw)
+		if choice ~= nil then
+			if child == nil then return choice end
+			-- `at` is the tap's second rounded up (crew_choice).
+			local start = began(child)
+			if start ~= nil and choice.at - 1 <= start then return choice end
+		end
+		i += 1
+		child, id = id, if forked_from ~= nil then forked_from[i] else nil
+	end
+	return nil
+end
+
 -- Whom an agent reports to now, and the lead's messages your leave
 -- cancelled: your choice when it is newer than the lineage, else the
 -- lineage. The cancelled messages stay with a newer lineage that reports to
@@ -2692,7 +2738,7 @@ function Contracts.action(label: string, prompt: string, when: { any }?, mode: a
 	end
 	return {
 		label = trim(clip(l, Contracts.LIMIT.action_label)),
-		prompt = clip(p, Contracts.LIMIT.action_prompt),
+		prompt = trim(clip(p, Contracts.LIMIT.action_prompt)),
 		when = states,
 		mode = if mode == "after" then "after" else nil,
 	}
@@ -2704,6 +2750,31 @@ function Contracts.copy_actions(list: { QuickAction }): { QuickAction }
 		table.insert(out, { label = a.label, prompt = a.prompt, when = table.clone(a.when), mode = a.mode })
 	end
 	return out
+end
+
+-- A short name for the value of a whole-list setting (`actions`, `pins`,
+-- `primary`, each as read from the settings): a save carries the one of the
+-- list it was built on, and the window refuses it over another.
+function Contracts.built_on(name: string, value: any): string
+	local parts: { string } = {}
+	if name == "actions" then
+		for _, a in value do
+			table.insert(parts, a.label .. "\0" .. a.prompt .. "\0" .. table.concat(a.when, ",") .. "\0" .. (a.mode or ""))
+		end
+	else
+		for project, mark in value do
+			table.insert(parts, project .. "\0" .. tostring(mark))
+		end
+		table.sort(parts)
+	end
+	local text = table.concat(parts, "\1")
+	local a, b = 5381, 52711
+	for i = 1, #text do
+		local byte = string.byte(text, i)
+		a = (a * 33 + byte) % 2147483647
+		b = (b * 31 + byte) % 2147483629
+	end
+	return string.format("%d.%08x%08x", #text, a, b)
 end
 
 -- Read the saved actions in order; only an absent list uses the defaults.

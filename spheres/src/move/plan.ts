@@ -1,11 +1,11 @@
 import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, markerAt, markerName, ompPaths, ordered, rebase, sameIdentity, text, markerRefusal } from "./common.ts";
+import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, markerAt, markerName, ompPaths, ordered, rebase, sameIdentity, text, markerRefusal, type Refusal } from "./common.ts";
 import { remoteFindings, worktreeChanges, pointerRows } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
-import { protectedStore, sphereChange } from "./spheres.ts";
+import { protectedStore, rulesOnly, sphereChange } from "./spheres.ts";
 import { unfinishedMove } from "./apply.ts";
 import { syncRows, syncthingConfigs } from "./sync.ts";
 import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./providers.ts";
@@ -43,10 +43,11 @@ function mergeProviders(plan: Plan, reply: ProviderPlan) {
 	const collisions = new Set<string>();
 	const mandatory = new Set<string>();
 	for (const change of plan.changes) if (change.kind === "spheres_file" && change.kit) {
-		mandatory.add(change.id);
+		// A provider that claims the spheres file takes over a repair of placements and folder rules alone.
+		if (!rulesOnly(change)) mandatory.add(change.id);
 		for (const id of change.kit.links) mandatory.add(id);
-		// The fence ends only after each worktree names the new checkout: its project denies depend on it.
-		if (change.expected.projects) for (const row of plan.changes) if (row.kind === "worktree") mandatory.add(row.id);
+		// The fence ends only after each worktree names the new checkout: its denies depend on it.
+		if (change.expected.projects || change.kit.rules) for (const row of plan.changes) if (row.kind === "worktree") mandatory.add(row.id);
 	}
 	plan.changes = plan.changes.filter(change => {
 		let keep = true;
@@ -178,6 +179,9 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		if (!plan.changes_complete) {
 			plan.refuse = "changes_incomplete";
 			plan.refuse_at = discovery.incomplete.values().next().value!;
+		} else if (spheres?.conflict) {
+			// The repair cannot write this change, so the folder must not move.
+			plan.refuse = spheres.conflict as Refusal;
 		} else if (spheres && !spheres.kit?.readOnlyPolicy) {
 			// The repair would refuse to rewrite this file, after the folder moved.
 			const twice = duplicateKey(text(spheres.target.path) ?? "{}");

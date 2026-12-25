@@ -179,6 +179,49 @@ function Field.answered(ui: C.Ui, pane: number, id: string)
 	if reply ~= nil then Reply.end_edit(reply, id) end
 end
 
+-- What you typed on a form's card and its question took to its end (`words`)
+-- waits as a field's text does.
+local function keep(ui: C.Ui, pane: number, agent: any, words: string, status: C.Status)
+	local now = os.time()
+	local who = agent or { pane = pane, cwd = "", state = "idle", since = now }
+	local reply = ui.drafts[tostring(pane)] or Reply.blank(who, now)
+	ui.drafts[tostring(pane)] = reply
+	local typed = Reply.blank(who, now)
+	typed.buf.text, typed.state = words, status
+	Reply.keep_answer(reply, typed)
+end
+
+-- The question of a form with answers on the card ended (lib/form_answers.luau
+-- `sync`, `restore` with the saved `words`), or its agent closed. Unsent text becomes a row; a Submit on its way
+-- tells first (`form_ack`). Whether a row was made.
+function Field.form_ended(roster: any, pane: number, state: any, agent: any): boolean
+	local words = if state.went then nil else state.words or require("./form_answers").words(state)
+	if words == nil then return false end
+	if state.sent_id ~= nil then
+		roster.forms_out = roster.forms_out or {}
+		roster.forms_out[state.sent_id] = { pane = pane, agent = agent, words = words }
+		return false
+	end
+	keep(roster.ui, pane, agent, words, if state.unsure then "unconfirmed" else "draft")
+	roster.rows_seen[pane] = true
+	return true
+end
+
+-- The outcome of a form's Submit, the record `id`.
+function Field.form_ack(roster: any, pane: number, id: string, status: string)
+	if Reply.in_flight({ state = status } :: any) then return end
+	local state = roster.forms[pane]
+	if state ~= nil and state.sent_id == id then
+		state.sent_id, state.went = nil, if status == "done" then true else nil
+	end
+	local out = if roster.forms_out ~= nil then roster.forms_out[id] else nil
+	if out == nil then return end
+	roster.forms_out[id] = nil
+	if status == "done" then return end
+	keep(roster.ui, pane, out.agent, out.words, if status == "unconfirmed" then "unconfirmed" else "draft")
+	roster.rows_seen[pane] = true
+end
+
 -- For the saved state: no password. An empty field is saved too: what is typed
 -- in it after a reload is told by the text it opened with (`seed`).
 function Field.dump(ui: C.Ui): { any }

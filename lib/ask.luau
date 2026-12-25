@@ -1673,42 +1673,44 @@ local function pill_shows(typed: string, own: string, settled: boolean): boolean
 		and (string.sub(own, 1, #head) == head or string.sub(full, 1, #head) == head)
 end
 
--- Whether the card shows option `n` of a form field. One past
--- LIMIT.field_options is the pane's alone: no answer changes it.
-local function on_card(n: number?): boolean
-	return n ~= nil and n <= LIMIT.field_options
+-- The card's changed picks, by option number: true to tick, false to untick.
+local function changed(want: any): { [number]: boolean }
+	local out: { [number]: boolean } = {}
+	for _, n in want.off or {} do
+		out[n] = false
+	end
+	for _, n in want.picks or {} do
+		out[n] = true
+	end
+	return out
 end
 
 -- omp 19's folded choice (see the header): its pills pick and check without
--- opening it. What they cannot show opens it: Other's text, notes, and options
--- past the pills (`settled`: it was open once, so only what they show counts).
--- Whether the pane's tick on `n` (0: Other) is one the card could not see and
--- did not change: it stays.
-local function unseen(want: any, n: number): boolean
-	return type(want.unknown) == "table" and table.find(want.unknown, n) ~= nil
-end
-
+-- opening it. A change they cannot show opens it: Other's text, a note, and
+-- an option past the pills (`settled`: it was open once, so only what they
+-- show counts).
 local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
-	local picks: { [number]: boolean } = {}
-	for _, n in want.picks or {} do
-		picks[n] = true
-	end
-	local own = if type(want.own) == "string" then want.own else ""
-	local typed = ""
+	local pills: { [number]: Item } = {}
+	local typed, ticked = "", 0
 	for _, item in have.items do
+		if item.picked then
+			ticked += 1
+		end
 		if item.kind == "other" then
 			typed = item.detail or ""
+		elseif item.n ~= nil then
+			pills[item.n] = item
 		end
 	end
-	local open = not pill_shows(typed, own, settled)
-	if not settled then
-		open = open or have.partial == true
-		for _, note in (if type(want.notes) == "table" then want.notes else {}) :: { [string]: any } do
-			if type(note) == "string" and string.find(note, "%S") ~= nil then
-				open = true
-			end
-		end
+	-- A tick that the pills leave out (lib/form_answers.luau `read_pane`).
+	local hidden = have.partial == true and ticked >= LIMIT.pills
+	local on = changed(want)
+	local own: string? = want.own
+	local open = own ~= nil and (not pill_shows(typed, own, settled) or (own == "" and hidden and not settled))
+	for n, tick in on do
+		open = open or (pills[n] == nil and not settled and (tick or hidden))
 	end
+	open = open or (not settled and type(want.notes) == "table" and next(want.notes) ~= nil)
 	if open then
 		if out.open == nil and have.fold ~= nil and have.open_act ~= nil then
 			out.open = { ev = "action", id = have.fold, act = have.open_act }
@@ -1716,19 +1718,22 @@ local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks
 		return
 	end
 	for _, item in have.items do
-		if item.kind == "option" and on_card(item.n) and item.act ~= nil and (picks[item.n :: number] == true) ~= item.picked then
-			if picks[item.n] or (want.multi and not unseen(want, item.n)) then
-				table.insert(out.picks, { ev = "action", id = item.id, act = item.act } :: Event)
-			end
+		local tick = if item.n ~= nil then on[item.n] else nil
+		if item.kind == "option" and item.act ~= nil and tick ~= nil and tick ~= item.picked then
+			table.insert(out.picks, { ev = "action", id = item.id, act = item.act } :: Event)
 		end
 	end
 end
 
 -- Apply edits before picks, then open at most one field or note. Its editor
--- only exists after the opening event draws it.
+-- only exists after the opening event draws it. Only what the card changed
+-- (`want`) is touched.
 local function field_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
 	if want.kind == "text" then
-		local text = if type(want.text) == "string" then want.text else ""
+		local text: any = want.text
+		if type(text) ~= "string" then
+			return
+		end
 		if have.fold ~= nil then
 			-- A summary can confirm an edit only after this action applied
 			-- it or read an equal full value in the open editor.
@@ -1750,23 +1755,18 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 		fold_steps(have, want, out, settled)
 		return
 	end
-	local picks: { [number]: boolean } = {}
-	for _, n in want.picks or {} do
-		picks[n] = true
-	end
-	local own = if type(want.own) == "string" then want.own else ""
+	local on = changed(want)
 	local other: Item? = nil
 	for _, item in have.items do
 		if item.kind == "other" then
 			other = item
-		elseif on_card(item.n) and (picks[item.n :: number] == true) ~= item.picked then
+		elseif item.n ~= nil and on[item.n] ~= nil and on[item.n] ~= item.picked then
 			-- A radio's pick replaces the others; a check toggles.
-			if picks[item.n] or (want.multi and not unseen(want, item.n :: number)) then
-				table.insert(out.picks, { ev = "select", id = have.list, item = item.id } :: Event)
-			end
+			table.insert(out.picks, { ev = "select", id = have.list, item = item.id } :: Event)
 		end
 	end
-	if other ~= nil and not (own == "" and unseen(want, 0)) then
+	local own: string? = want.own
+	if other ~= nil and own ~= nil then
 		-- Other's open input holds omp's text as it is; its row's label shows
 		-- that text trimmed, each line break as a space.
 		local typed = if not other.picked then "" elseif have.editor ~= nil then have.text or "" else other.detail or ""
@@ -1782,9 +1782,9 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 		end
 	end
 	for _, item in have.items do
-		if item.kind == "option" and on_card(item.n) and out.open == nil then
-			local note = if type(want.notes) == "table" then want.notes[tostring(item.n)] else nil
-			if (item.note or "") ~= trim(string.gsub(note or "", "%s+", " ")) then
+		if item.kind == "option" and item.n ~= nil and out.open == nil then
+			local note: any = if type(want.notes) == "table" then want.notes[tostring(item.n)] else nil
+			if note ~= nil and (item.note or "") ~= trim(string.gsub(note, "%s+", " ")) then
 				out.open = { ev = "action", id = item.id, act = "note" }
 			end
 		end
@@ -1804,15 +1804,17 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		end
 		return {}, "refused", "the question is gone"
 	end
-	if type(target) ~= "table" or type(target.fields) ~= "table" then
-		return {}, "refused", "nothing to answer"
+	if type(target) ~= "table" or type(target.changes) ~= "table" then
+		-- A roster from before a reload sends whole fields: applied as
+		-- changes, they would leave ticks you removed.
+		return {}, "refused", "reload Simul, then send again"
 	end
 	if read.form ~= true and read.step ~= "note" then
 		return {}, "refused", if progress.submitted then "omp did not take the form" else "the pane shows no form"
 	end
 	-- Filter and sort the fields without reordering the caller's target.
 	local mine: { any } = {}
-	for _, want in target.fields do
+	for _, want in target.changes do
 		if type(want) == "table" then
 			table.insert(mine, want)
 		end
@@ -1823,10 +1825,10 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		for _, want in mine do
 			for n, label in want.labels or {} do
 				local hit = if at ~= nil then want.f == at.f and n == at.n else label == read.note_for
-				if hit and on_card(n) and read.field ~= nil then
-					local note = if type(want.notes) == "table" then want.notes[tostring(n)] or "" else ""
+				if hit and read.field ~= nil then
+					local note: any = if type(want.notes) == "table" then want.notes[tostring(n)] else nil
 					local save = action(read, "save-note")
-					if (read.text or "") ~= note and save ~= nil then
+					if note ~= nil and (read.text or "") ~= note and save ~= nil then
 						return { edit(read.field, read.text or "", note), save }, "wait", nil
 					end
 				end
@@ -1865,10 +1867,6 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 			local have = if read.fields ~= nil then read.fields[want.j] else nil
 			if have == nil or (have.kind == "text") ~= (want.kind == "text") then
 				return {}, "refused", "the form changed"
-			end
-			if want.multi and have.partial and type(want.unknown) ~= "table" then
-				-- A roster from before a reload: it would untick what it cannot see.
-				return {}, "refused", "reload Simul, then send again"
 			end
 			local opened = out.open
 			field_steps(have, want, out, settled[want.j] == true)

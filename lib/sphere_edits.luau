@@ -571,7 +571,8 @@ local function has_twin(tree: any, name: string): boolean
 	return false
 end
 
-local function rename(tree: any, from: string, to: string, maintain_last: boolean, repair_from: Slot?, repair_keys: { Slot }?, repair_refs: References?): (Op?, string?)
+local function rename(tree: any, from: string, to: string, maintain_last: boolean, repair_from: Slot?, repair_keys: { Slot }?, repair_refs: References?,
+	repair_denies: { Spheres.DenyRow }?): (Op?, string?)
 	local node = Spheres.find(tree, from)
 	if node == nil then return nil, missing(from) end
 	if from == to then return nil, nil end
@@ -589,8 +590,11 @@ local function rename(tree: any, from: string, to: string, maintain_last: boolea
 			if entry.key == "last" and J.get(mine, "last") ~= from then table.insert(keys, slot(mine, "last")) end
 		end
 	end
+	-- Rows that the new name had go with the rename; Undo puts them back.
+	local stale = Spheres.denies(tree, to)
 	local err = Spheres.rename(tree, from, to)
 	if err then return nil, err end
+	if repair_denies then Spheres.put_denies(tree, from, repair_denies) end
 	if maintain_last and J.get(mine, "last") == from then J.set(mine, "last", to) end
 	if repair_from then put(node, repair_from) end
 	if repair_keys and J.is_obj(mine) then put_all(mine, repair_keys, true) end
@@ -616,7 +620,7 @@ local function rename(tree: any, from: string, to: string, maintain_last: boolea
 		for _, entry in expected_keys do
 			if not same(J.get(editor(latest), entry.key), entry.value) then return nil, changed end
 		end
-		return rename(latest, to, from, maintain_last, was_from, sort_slots(keys), refs)
+		return rename(latest, to, from, maintain_last, was_from, sort_slots(keys), refs, stale)
 	end), nil
 end
 
@@ -752,7 +756,7 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 			adjusted.source = source
 			uses[i] = adjusted
 		end
-		local err, skipped = Spheres.insert(latest, J.copy(node), at, { placements = refs.placements, uses = uses })
+		local err, skipped = Spheres.insert(latest, J.copy(node), at, { placements = refs.placements, uses = uses, denies = refs.denies, adopted = refs.adopted })
 		if err then return nil, err end
 		-- Each source is unique and holds the exact expected list.
 		assert(skipped == 0)

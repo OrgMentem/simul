@@ -199,6 +199,62 @@ function Background.was_read(done: any, pane: number, entry: any): boolean
 		and not (type(entry.since) == "number" and after(entry.since, read.turn))
 end
 
+-- The marks above are made while Tern does not list a parked pane. Once it is
+-- listed and idle again, its `since` spell takes each one made for the turn it
+-- shows: not before that turn's work (`from_at`), nor before a turn that ended
+-- at `turn_at`. `rows` are the states `simul.track` read. Returns the new map,
+-- whether it changed, and by pane the time of each dismissal or snooze mark
+-- the spell covers now: the caller removes those (`unmark_done`), so that a
+-- later Return stays. A read mark stays: nothing takes a read back.
+function Background.take_marks(since: any, rows: { any }, done: any): (any, boolean, { [number]: number })
+	local out, changed = since, false
+	local taken: { [number]: number } = {}
+	if type(done) ~= "table" or next(done) == nil then
+		return out, changed, taken
+	end
+	for _, row in rows do
+		local key = tostring(row.pane)
+		local entry = since[key]
+		if row.remote or row.state ~= "idle" or entry == nil or entry.state ~= "idle" then
+			continue
+		end
+		local began = entry.from_at or entry.at
+		local turn_at = if row.guessed then nil else row.turn_at
+		local function holds(made: number, turn: number): boolean
+			return made >= began and not (turn_at ~= nil and after(turn_at, turn))
+		end
+		local snooze = Background.snooze_of(done, row.pane)
+		local at: number? = if snooze ~= nil then snooze.at else Background.done_at(done, row.pane, nil)
+		local read = done[key .. ":read"]
+		local marked: any = nil
+		if at ~= nil and holds(at, at) then
+			taken[row.pane] = at
+			if at > (entry.dismissed_at or 0) then
+				marked = table.clone(entry)
+				marked.dismissed, marked.dismissed_at, marked.auto = true, at, nil
+				marked.dismissed_alert = if snooze ~= nil then snooze.setting else nil
+				marked.snoozed = if snooze ~= nil then true else nil
+				marked.snoozed_at = if snooze ~= nil then at else nil
+				marked.snooze_alert = if snooze ~= nil then snooze.alert else nil
+				marked.snooze_group = if snooze ~= nil then snooze.group else nil
+				marked.snooze_panes = if snooze ~= nil then snooze.panes else nil
+			end
+		end
+		if entry.read ~= true and type(read) == "table" and type(read.turn) == "number" and type(read.at) == "number"
+			and holds(read.at, read.turn) then
+			marked = marked or table.clone(entry)
+			marked.read = true
+		end
+		if marked ~= nil then
+			if not changed then
+				out, changed = table.clone(since), true
+			end
+			out[key] = marked
+		end
+	end
+	return out, changed, taken
+end
+
 -- kv `background_done` without `pane`'s mark: `snooze_return` at `back`, or
 -- a wake, returned its card (window `dismiss_pane`). A mark the host half
 -- has not applied yet then never moves `seen`, so the card keeps needing

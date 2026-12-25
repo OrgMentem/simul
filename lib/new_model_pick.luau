@@ -31,11 +31,6 @@ local function sheet_of(roster: any): any?
 	return if sheet ~= nil and sheet.kind == "new" then sheet else nil
 end
 
-function M.open_on(roster: any): boolean
-	local sheet = sheet_of(roster)
-	return sheet ~= nil and sheet.mpick ~= nil
-end
-
 local function provider(selector: string): string
 	return string.match(selector, "^([^/]+)/") or "omp"
 end

@@ -70,8 +70,13 @@ local function array(value: any, maximum: number, valid: (any) -> boolean): bool
 	return count == #value
 end
 
+-- An edit's other files (`more`).
+local function files(value: any): boolean
+	return array(value, C.LIMIT.edit_files, function(path: any): boolean return text(path) end)
+end
+
 local function tool(value: any): boolean
-	return type(value) == "table" and text(value.name)
+	return type(value) == "table" and text(value.name) and optional(value.more, files)
 		and optional(value.target, text) and optional(value.id, text) and optional(value.full, text)
 		and boolean(value.failed) and optional(value.started_at, number) and optional(value.ended_at, number)
 end
@@ -122,6 +127,7 @@ local function stream_item(value: any): boolean
 		and optional(value.failed, boolean) and optional(value.started, number) and optional(value.ended, number)
 		and optional(value.bg, text) and optional(value.job_end, number)
 		and optional(value.agents, integer)
+		and optional(value.more, files) and (value.halt == nil or value.halt == "skipped" or value.halt == "stopped")
 end
 
 -- What came before a later reply: omp's kinds of hidden message (Contracts.AFTER).
@@ -182,7 +188,7 @@ local function subagent(value: any): boolean
 		and optional(value.spawned_at, number) and optional(value.started_at, number)
 		and optional(value.ended_at, number) and optional(value.updated_at, number)) then return false end
 	local t = value.tool
-	return t == nil or (type(t) == "table" and text(t.name) and optional(t.target, text))
+	return t == nil or (type(t) == "table" and text(t.name) and optional(t.target, text) and optional(t.more, files))
 end
 
 -- omp's model roles as a feed carries them (`roles`: role -> selector), or
@@ -374,6 +380,10 @@ function Feed.validate(value: any, path: string): Value?
 	if value.composer ~= nil and (type(value.composer) ~= "table" or not boolean(value.composer.empty)
 		or not number(value.composer.at)) then value.composer = nil end
 	if not array(value.subagents, 16, subagent) then return nil end
+	-- A halted call also says `failed`, for a reader that knows no `halt`.
+	for _, item in turn.items or {} do
+		if item.halt ~= nil then item.failed = nil end
+	end
 	return value
 end
 
@@ -596,6 +606,17 @@ function Feed.stops(value: any, now: number, pane: number?): string?
 	return "Its " .. table.concat(parts, " and ") .. (if total == 1 then " stops: " else " stop: ")
 		.. table.concat(table.move(subs, 1, #subs, #jobs + 1, table.clone(jobs)), ", ") 
 		.. (if maybe then ", and maybe more" elseif more_jobs + more_subs > 0 then ", and " .. (more_jobs + more_subs) .. " more" else "")
+end
+
+-- What closing the pane of an omp that Tern shows idle ends: its open wait
+-- for you, and what `Feed.stops` names; nil for nothing, or when unknown.
+function Feed.ends(value: any, now: number, pane: number?): string?
+	if type(value) ~= "table" then return nil end
+	local work = Feed.stops(value, now, pane)
+	if value.state == "waiting-for-input" and Feed.fresh(value, now) and (pane == nil or value.pane == nil or value.pane == pane) then
+		return "Its question closes" .. (if work ~= nil then ". " .. work else "")
+	end
+	return work
 end
 
 -- omp's guesses at your next message (FEED.md §4.15), most likely first,

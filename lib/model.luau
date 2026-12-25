@@ -431,7 +431,14 @@ local function read_tool(v: any): C.Tool?
 	if name == nil then
 		return nil
 	end
-	return { name = name, target = str(t.target) }
+	local more: { string }? = nil
+	for _, path in tbl(t.more) or {} do
+		if str(path) ~= nil then
+			more = more or {}
+			table.insert(more :: { string }, path)
+		end
+	end
+	return { name = name, target = str(t.target), more = more }
 end
 
 local function read_waits(v: any): C.Waits?
@@ -585,6 +592,7 @@ local function read_agent(v: any): C.Agent?
 		re_question = if type(t.re_question) == "boolean" then t.re_question else nil,
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		forked_from = C.read_forked_from(t.forked_from),
+		guessed = if t.guessed == true then true else nil,
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
 		cancelled = (C.read_report({ reports_to = "user", at = 0, cancelled = t.cancelled }) :: C.Report).cancelled,
@@ -805,14 +813,7 @@ function Model.read(raw: any): C.List?
 	end
 	local f = raw_facts
 	local counts = C.lane_counts(agents)
-	local in_crews = { needs = 0, working = 0, idle = 0 }
 	local crews = read_crews(t.crews, agents)
-	local crew_lanes: { [number]: C.Lane } = {}
-	for _, crew in crews do crew_lanes[crew.root] = crew.lane end
-	for _, a in agents do
-		local own = a.own_lane or a.lane
-		if a.crew and crew_lanes[a.crew] and own ~= crew_lanes[a.crew] then in_crews[own] += 1 end
-	end
 	return {
 		schema = C.SCHEMA,
 		window = window,
@@ -827,7 +828,7 @@ function Model.read(raw: any): C.List?
 		folder_spheres = if t.focus ~= nil then read_folder_spheres(t.folder_spheres) else nil,
 		facts = {
 			counts = counts,
-			in_crews = in_crews,
+			in_crews = C.in_crews(agents),
 			next_cold_s = num(f.next_cold_s),
 			context_warm = num(f.context_warm) or 0,
 			context_hot = num(f.context_hot) or 0,

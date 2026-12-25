@@ -279,6 +279,18 @@ test("Start cost uses the requested budget and labels an estimate with no probe"
 	} finally { f.close(); }
 });
 
+test("A skill that an ignored-skills glob turns off costs nothing", () => {
+	const f = fixture();
+	try {
+		skill(f.a, "quiet-one", "x".repeat(400));
+		skill(f.a, "heard", "tiny");
+		write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), "skills:\n  ignoredSkills: [quiet-*]\n");
+		const p = run(f, ["scan"]);
+		expect(p.status).toBe(0);
+		expect(JSON.parse(p.stdout).contextCosts).toContainEqual(expect.objectContaining({ sphere: "a", skills: 1 }));
+	} finally { f.close(); }
+});
+
 test("The heavy items are the fewest heaviest that bring a session under the budget, at most three", () => {
 	const weights = [{ kind: "skill", name: "a", path: "/a", tokens: 10 }, { kind: "rule", name: "b", path: "/b", tokens: 30 },
 		{ kind: "skill", name: "c", path: "/c", tokens: 5 }, { kind: "skill", name: "d", path: "/d", tokens: 20 }];

@@ -40,12 +40,13 @@ function Resend.counts(stream: C.Stream, work: C.Work?): (number?, number, boole
 		steps = (steps :: number) + 1
 		local name = string.lower(item.name or "")
 		if Steps.EDITS[name] then seen += 1 end
-		if not Steps.edit_call({ name = name, target = item.target }) then continue end
+		if item.halt == "skipped" or not Steps.edit_call({ name = name, target = item.target }) then continue end
 		-- A replayed call has no times, and it ended.
-		if item.failed or (item.started ~= nil and item.ended == nil) then
+		if item.failed or item.halt ~= nil or (item.started ~= nil and item.ended == nil) then
 			unsure = true
 		else
-			edits += 1
+			-- One call can edit several files: each is a file edit.
+			edits += 1 + #(item.more or {})
 		end
 	end
 	if stream.omitted > 0 or not stream.whole then

@@ -8,7 +8,7 @@ import { type Identity, type LinkChange, type Plan, type SpheresChange, digest, 
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { projectedRelays } from "./search.ts";
-import { applySpheres, kitStartupViews, protectedStore, sphereContextMatches } from "./spheres.ts";
+import { applySpheres, kitStartupViews, protectedStore, rulesOnly, sphereContextMatches } from "./spheres.ts";
 import { readForWrite, Refused, withLock } from "../write.ts";
 import { duplicateKey } from "../json-text.ts";
 import { ProviderPhases, type ProviderCall } from "./provider_journal.ts";
@@ -245,8 +245,7 @@ function kitRoute(plan: Plan, change: SpheresChange) {
 
 function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target: string) {
 	const kit = change.kit!;
-	if (change.conflict) throw new KitRefusal(change.conflict);
-	if (change.target.path !== target || kit.root && !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy)
+	if (change.target.path !== target || kit.root && !sameInode(kit.root, kit.identity) || !rulesOnly(change) && !matches(evidence(target), kit.policy)
 		|| !equal(moveParents(plan.from, plan.to), kit.parents))
 		throw new KitRefusal("The Kit folder or spheres file changed since the move plan");
 	if (!kit.readOnlyPolicy) readForWrite(target);
@@ -428,14 +427,16 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 	const omp = ompPaths();
 	const sessions = plannedSessions(plan);
 	let twice: string | undefined;
+	// A plan of an older version can hold a conflict and still not refuse the move.
+	const conflict = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file")?.conflict;
 	if (marker) {
 		// Nothing was asked of omp yet, so the agents can start again at the old path.
 		journal.outcome = "refused";
 		journal.refused = markerRefusal(marker);
 		journal.marker = marker;
-	} else if (plan.refuse || current.refuse || current.from !== from || current.to !== to || !sameIdentity(source, current.source) || !sameIdentity(parent, current.parent)) {
+	} else if (plan.refuse || conflict || current.refuse || current.from !== from || current.to !== to || !sameIdentity(source, current.source) || !sameIdentity(parent, current.parent)) {
 		journal.outcome = "refused";
-		journal.refused = plan.refuse ?? current.refuse ?? "The folder identities changed since the plan";
+		journal.refused = plan.refuse ?? conflict ?? current.refuse ?? "The folder identities changed since the plan";
 	} else if (omp.dir !== plan.omp_profile || omp.sessions !== sessions || (plan.omp_env && !equal(omp.env, plan.omp_env))
 		|| [omp.dir, sessions].some(p => isUnder(p, from) || isUnder(p, to))) {
 		journal.outcome = "refused";
@@ -651,8 +652,8 @@ export function unfinishedMove(from: string, to: string, except?: string): `Fini
 
 function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
 	const kit = change.kit!, ctx = localState(plan.omp_profile), route = kitRoute(plan, change);
-	// A worktree still names the old checkout until its repair; the fence keeps the moved project denies at both paths.
-	if (change.expected.projects) for (const row of plan.changes)
+	// A worktree still names the old checkout until its repair; the fence keeps the moved denies at both paths.
+	if (change.expected.projects || kit.rules) for (const row of plan.changes)
 		if (row.kind === "worktree" && !j.done.includes(row.id)) throw new Error(`Repair the worktree first: ${row.path}`);
 	withJournal(ctx, () => {
 		if (kit.root && !sameInode(at(kit.root), kit.identity)) throw new Error("The destination no longer proves the Kit folder");

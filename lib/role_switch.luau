@@ -190,6 +190,15 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	local level_from: string? = nil
 	-- The omp session the pick was for: no key goes to another one.
 	local session: string? = nil
+	local what = if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: "
+	-- A list without the pane proves nothing (a window's first list can be
+	-- partial): the change waits for it, STEP_S from `since`, then says so.
+	local function lost(since: number): boolean
+		if deps.now() - since <= RoleSwitch.STEP_S then return false end
+		running[pane], waking[pane] = nil, nil
+		deps.refuse(what .. "the agent left the list", true)
+		return true
+	end
 	local function step()
 		local agent = deps.agent()
 		if agent == nil then
@@ -266,7 +275,13 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		local function wait()
 			local now_agent = deps.agent()
 			if now_agent == nil then
-				running[pane] = nil
+				-- With no session named, nothing tells who comes back.
+				if session == nil then
+					running[pane] = nil
+					deps.refuse(what .. "the agent left the list", true)
+				elseif not lost(since) then
+					deps.after(300, wait)
+				end
 			elseif look(now_agent) ~= before and now_agent.current_model ~= nil then
 				-- No model: the feed ended (a /resume), and `omp_session` can
 				-- still be the old one until the pane's new file is known.
@@ -313,7 +328,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		local function live()
 			local agent = deps.agent()
 			if agent == nil then
-				running[pane], waking[pane] = nil, nil
+				if not lost(since) then deps.after(300, live) end
 			elseif agent.omp_session ~= nil and agent.omp_session ~= session then
 				-- You opened another session in the pane meanwhile.
 				give_up("its session changed")

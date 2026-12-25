@@ -28,6 +28,25 @@ local Route = {}
 Route.Crew = Crew
 Route.Field = require("./field") -- roster.luau has no local left for it
 
+-- What `FormAnswers.sync` and `restore` call for a form whose question ended.
+function Route.form_ended(roster: any): (pane: number, state: any, agent: any) -> ()
+	return function(pane: number, state: any, agent: any)
+		if Route.Field.form_ended(roster, pane, state, agent) and agent ~= nil and require("./focus_view").on_screen(roster, pane) then
+			roster.ui.notice = { text = "The question ended: your text waits above the reply field", expires = os.time() + 4 }
+		end
+	end
+end
+
+-- The lane's cards that the keys can go to: not one that folds out after your
+-- send or close, which is not seen.
+function Route.standing(roster: any, lane: string): { number }
+	local out: { number } = {}
+	for _, pane in roster.order[lane] or {} do
+		if roster.leaving_at[pane] == nil then table.insert(out, pane) end
+	end
+	return out
+end
+
 -- `act` names a block action (a KEYS `act`, or one of the step and sheet acts
 -- below); `n` is a direction or a number, `key` the key an editor field gets.
 export type Command = { act: string, value: string?, n: number?, key: any? }
@@ -84,6 +103,8 @@ export type Extra = {
 	searching: boolean?,
 	row: boolean?,
 	moved: string?,
+	-- The work that Bring here stops.
+	stops: string?,
 	nudge: number?,
 	nudge_at: number?,
 	step: number?,
@@ -336,6 +357,35 @@ end
 -- whose background jobs or subagents the restart would stop.
 function Route.restart_at_once(targets: { Target }): boolean
 	return #targets == 1 and targets[1].identity.state == "idle" and targets[1].stops == nil
+end
+
+-- A restart's payload for each window that holds some of its targets (`false`:
+-- the roster's own): only that window can restart them.
+function Route.restart_by_window(payload: { [string]: any }, window_of: (number) -> string?): { { window: string?, payload: { [string]: any } } }
+	local out, by = {}, {} :: { [any]: any }
+	for _, target in payload.targets do
+		local window = window_of(target.pane)
+		local key: any = window or false
+		if by[key] == nil then
+			by[key] = table.clone(payload)
+			by[key].targets = {}
+			table.insert(out, { window = window, payload = by[key] })
+		end
+		table.insert(by[key].targets, target)
+	end
+	return out
+end
+
+-- Sends a restart's records, one for each such window (`send`). The first
+-- one; nil when it could not be stored (a later one has its own notice).
+function Route.send_restart(payload: { [string]: any }, window_of: (number) -> string?, send: ({ [string]: any }, string?) -> C.Action?): C.Action?
+	local first: C.Action? = nil
+	for _, part in Route.restart_by_window(payload, window_of) do
+		local record = send(part.payload, part.window)
+		first = first or record
+		if first == nil then break end
+	end
+	return first
 end
 
 -- Count idle restart targets from other windows in a merged roster, but
@@ -823,7 +873,8 @@ function Route.sheet_key(state: State, key: any): Command?
 			if (state.new_step or 1) == 1 and state.new_naming then
 				return { act = "new-name-off" }
 			end
-			return { act = if (state.new_step or 1) == 1 and state.new_filter then "new-filter-clear" else "sheet-cancel" }
+			if (state.new_step or 1) == 1 and state.new_filter then return { act = "new-filter-clear", value = "esc" } end
+			return { act = "sheet-cancel" }
 		end
 		-- ⌃⌥: the two other ways to start, chords no editor takes.
 		local chord = key.alt == true and key.ctrl == true and not key.meta

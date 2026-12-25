@@ -468,7 +468,11 @@ function NewAgent.option(sheet: C.Sheet, name: string, direction: number?)
 	local options = extra.options
 	if name == "worktree" then
 		-- A new project's folder has no commit and a temp one no git: no worktree there.
-		if extra.form.fresh == nil then options.worktree = not options.worktree end
+		if extra.form.fresh == nil then
+			options.worktree = not options.worktree
+			-- A start refused for its worktree said to turn it off.
+			extra.error = nil
+		end
 	elseif name == "model" then
 		options.model = cycle(StartOptions.roles(extra.model_roles, extra.model_cycle), options.model, direction or 1)
 	elseif name == "thinking" then
@@ -575,6 +579,8 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 		if project.cwd == extra.form.cwd then sheet.sel = i; break end
 	end
 	extra.field = "prompt"
+	-- The folder that the start would make went with `fresh`.
+	if fresh ~= nil then extra.form.cwd = "" end
 	if fresh ~= nil and fresh.kind == "project" then
 		extra.bx_folder, extra.bx_base = nil, nil
 		extra.naming = true

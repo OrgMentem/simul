@@ -16,6 +16,8 @@ local FIELDS: { [string]: string } = {
 	-- Edit spheres to open again after Spheres installed (roster.luau `sph:open`).
 	spheres_reopen = "boolean",
 	folds = "table", checks = "table",
+	-- Messages of new-agent forms closed without a start (lib/new_kept.luau).
+	new_kept = "table",
 	-- The one row (0.84.0, lib/v_row.luau): the agents opened last, which
 	-- the lane toggle's hold lists.
 	recent = "table",
@@ -64,6 +66,9 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	end
 	choices.search = buffer(ui.search)
 	choices.crew_pick = pane_map(ui.crew_pick, false)
+	-- The followed tab is not a pick: it is saved only with its open card.
+	local follow = ui.crew_follow
+	if follow ~= nil and follow.root == ui.open then choices.crew_follow = copy(follow) end
 	choices.picks = pane_map(ui.picks, false)
 	-- An open password field does not come back: its text is not saved, and
 	-- the text it opened with may be the password.
@@ -151,8 +156,15 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 	elseif type(choices.answer_input) == "table" and type(choices.answer_input.question) == "string" then
 		ui.old_input = copy(choices.answer_input)
 	end
+	-- State saved by an earlier release can hold the Projects mark in Agents.
+	if ui.view ~= "projects" then ui.open_in_projects = nil end
+	ui.new_kept = require("./new_kept").read(ui.new_kept)
 	ui.search = buffer(choices.search)
 	ui.crew_pick = pane_map(choices.crew_pick, true)
+	local follow = choices.crew_follow
+	if type(follow) == "table" and type(follow.root) == "number" and type(follow.pane) == "number" then
+		ui.crew_follow = { root = follow.root, pane = follow.pane }
+	end
 	ui.picks = pane_map(choices.picks, true)
 	local sheet = choices.sheet
 	if type(sheet) == "table" and SHEETS[sheet.kind] and type(sheet.sel) == "number" then
@@ -208,6 +220,11 @@ function ViewState.adopt(state: State, ui: any, list: any): boolean
 		ui.open, ui.open_in_projects, ui.editing, ui.choosing = nil, nil, nil, nil
 	elseif agent ~= nil and ui.view == "agents" then
 		if ui.cursor[ui.lane] == ui.open then ui.lane = agent.lane end
+		-- Its old lane's cursor goes: the roster would take it for a card that
+		-- left while it was open, and open another one.
+		for _, lane in require("./contracts").LANES do
+			if ui.cursor[lane] == agent.pane then ui.cursor[lane] = nil end
+		end
 		ui.cursor[agent.lane] = agent.pane
 	end
 	return true

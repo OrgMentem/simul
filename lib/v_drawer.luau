@@ -244,7 +244,7 @@ local function done_tabs(store: any): { [number]: boolean }?
 		for _, fi in tab.fields do
 			local field = store.spec.fields[fi]
 			local entry = store.fields[fi]
-			local value = entry.edit or entry.pane
+			local value = require("./form_answers").value(field, entry)
 			local answered = false
 			if field.kind == "text" then
 				answered = string.find(value.text, "%S") ~= nil
@@ -935,6 +935,11 @@ local function answered(lf: C.FormField, sf: any?): boolean
 			return lf.error == nil -- only omp can judge its folded summary
 		end
 		return sf == nil or sf.kind ~= "text" or require("./form_answers").text_error(sf, value) == nil
+	end
+	-- A tick past the card's options, or one it cannot see, counts as the
+	-- pane counts it.
+	if lf.unseen or lf.beyond ~= nil then
+		return true
 	end
 	for _, on in lf.picked do
 		if on then

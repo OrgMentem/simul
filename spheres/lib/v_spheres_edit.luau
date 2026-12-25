@@ -703,6 +703,9 @@ local function edit_body(st, ctx, sheet, body)
 		table.insert(body, U.div("sph-list", kids, "list-" .. Mode.segment(name)))
 	end
 	if #names == 0 then table.insert(body, U.text("ar-faint", "No lists", "no-lists")) end
+	-- The refusal of an item typed for a list that the file no longer has.
+	local gone = st.error and string.match(st.error.control, "^item:(.+)$")
+	if gone and not st.snap.reg.lists[gone] then table.insert(body, error_node(st, st.error.control)) end
 end
 
 local function access_names(st, ctx, keys)

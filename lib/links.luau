@@ -3,10 +3,13 @@
 local C = require("./contracts")
 local Kv = require("./kv")
 local Primary = require("./primary")
+local Feed = require("./feed")
 local L = { GRACE = 60, KEEP = 86400, SAME_TURN = 1 }
 -- `delivered`: the sender's receipt says the receiver's turn took it (Hand.delivered).
 -- `moved`: Links.move carried the edge to a pane an agent moved to.
-export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean?, moved: boolean? }
+-- `from_session`, `to_session`: the omp sessions that had the message.
+export type SavedEdge = C.Edge & { from_turn: number?, to_turn: number?, queued_turn: number?, conversation: boolean?, root: number?, delivered: boolean?, moved: boolean?,
+	from_session: string?, to_session: string? }
 export type Placement = { lane: C.Lane, under: number?, kind: C.ReasonKind?, target: number? }
 type Agents = { [number]: C.Agent }
 
@@ -115,6 +118,31 @@ local function dismissed_over(s: any, at: number): boolean
 	return s ~= nil and s.dismissed == true and (type(s.dismissed_at) ~= "number" or at < s.dismissed_at + 1)
 end
 
+-- The session `a`'s pane runs, when its link to it is exact: a transcript
+-- matched by the pane's folder alone (`guessed`) may be another pane's.
+local function running(a: C.Agent): string?
+	return if a.guessed then nil else a.omp_session
+end
+
+local function continues(a: C.Agent, session: string): boolean
+	return a.forked_from ~= nil and table.find(a.forked_from :: { string }, session) ~= nil
+end
+
+-- Whether `a`'s pane went on from session `session` to another one that does
+-- not continue it (`/new`, `/resume`). An unknown session says nothing.
+local function left(a: C.Agent, session: string?): boolean
+	local now = running(a)
+	return session ~= nil and now ~= nil and now ~= session and not continues(a, session)
+end
+
+-- The session an edge holds for the end that `a` is: the one that runs when it
+-- holds none or that one continues it, else the one it holds.
+local function bind(a: C.Agent?, session: string?): string?
+	local now = if a ~= nil then running(a) else nil
+	if now == nil or (session ~= nil and not continues(a :: C.Agent, session)) then return session end
+	return now
+end
+
 -- The two tests of a message's age. They alone make a merge depend on the
 -- time: lib/merged.luau builds again when one of them flips.
 function L.fresh(at: number, now: number): boolean
@@ -127,8 +155,23 @@ end
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
 	if not live(a) or not live(r) or dismissed_over(a, e.at) or dismissed_over(r, e.at) or L.expired(e.at, now) then return "closed" end
+	if a.cleared or left(a, e.from_session) then return "closed" end
+	-- The receiver's conversation that took the message is gone. A message it
+	-- did not take waits in that session's inbox, so another session never
+	-- takes it. A shell message is typed into the pane, whatever runs there.
+	-- The turn that names the message has it, whatever session was stored. A
+	-- receipt is no such proof: a spawned omp's says only that it took the file.
+	if e.id ~= nil and took(r, e.id, e.from) == nil then
+		local other = left(r, e.to_session)
+		if (other or r.cleared) and e.to_turn ~= nil then return "closed" end
+		if other then return if L.fresh(e.at, now) then "pending" else "not_taken" end
+		-- Delivered, and no turn read holds it: the receiver went on since. One
+		-- at work can still be on it, when the turn that took it was never read.
+		if e.delivered and e.to_turn == nil and not busy(r) and r.turn_started ~= nil and r.turn_started > e.at then return "closed" end
+	end
+	-- A prompt of yours whose own turn took the message ends no edge.
 	if (a.user_prompt_at and a.user_prompt_at > e.at)
-		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or e.to_turn ~= nil)) then return "closed" end
+		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or (e.to_turn ~= nil and r.user_prompt_at > e.to_turn))) then return "closed" end
 	if e.id then
 		if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then return "closed" end
 		if took(r, e.id, e.from) or (e.to_turn and e.to_turn == r.turn_started) then return "taken" end
@@ -188,6 +231,9 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 	local out: { SavedEdge } = {}
 	for _, e in all do
 		local a, r = agents[e.from], agents[e.to]
+		e.from_session = bind(a, e.from_session)
+		-- The session whose turn took the message is the one that has it.
+		e.to_session = if r and e.id and took(r, e.id, e.from) then running(r) or e.to_session else bind(r, e.to_session)
 		if e.from == e.to or L.edge(e, agents, now) == "closed" then continue end
 		if L.cancelled(e, agents) then continue end
 		if e.id then
@@ -318,6 +364,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 			if res == nil and a.prompt_sender then
 				local receiver = agents[a.prompt_sender]
 				local want, known = request(a)
+				if a.reported ~= nil then res = { lane = "idle" } end
 				for _, hand in a.hands or {} do
 					if hand.to ~= a.prompt_sender then continue end
 					-- Kept in the ledger, so also where this list lacks the sender
@@ -654,18 +701,26 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 	-- two places differs by milliseconds (a transcript read or a feed replay
 	-- takes the prompt entry's time, the live feed its clock at omp's
 	-- message_end): a flip must not drop the mark (2026-12-11: a worker's
-	-- report its lead took went back to needs you). The mark still names a
-	-- hand of this turn's own `hands`, which each turn's start clears.
+	-- report its lead took went back to needs you).
 	for pane, a in agents do
 		a.reported, a.reported_to = nil, nil
 		local sender, started = a.prompt_sender, a.turn_started
 		if sender == nil or started == nil then continue end
 		local want, known = request(a)
-		if not known then continue end
 		local prev, receiver = old[tostring(pane)], agents[sender]
 		local kept = if type(prev) == "table" and type(prev.started) == "number" and math.abs(prev.started - started) < L.SAME_TURN
 			then prev.reported else nil
 		local kept_to = if kept ~= nil then prev.reported_to else nil
+		-- Once the feed has gone (a hibernated or quit omp), a transcript read
+		-- has no automatic report among the hands and does not know the
+		-- request: the mark set while the feed lived stands.
+		local listed = false
+		for _, hand in a.hands or {} do listed = listed or hand.id == kept end
+		if kept ~= nil and not (known and listed) then
+			a.reported, a.reported_to = kept, kept_to
+			turns[tostring(pane)].reported, turns[tostring(pane)].reported_to = kept, kept_to
+		end
+		if not known then continue end
 		for _, hand in a.hands or {} do
 			if hand.id ~= nil and hand.to == sender and reports_on(hand, want)
 				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
@@ -806,6 +861,8 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = if failed then nil else f.reason,
 			turn_reason = if failed then "failed" elseif f.reason then f.reason.kind else "done",
+			cleared = Feed.cleared_at(f) ~= nil,
+			guessed = f.guessed,
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
 			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,
@@ -820,8 +877,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 	end
 	for _, a in agents do
 		if a.lineage ~= nil and a.omp_session ~= nil then
-			local ok, raw = pcall(t.kv.get, C.report_key(a.omp_session :: string))
-			a.reports_to, a.cancelled = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
+			a.reports_to, a.cancelled = C.reports_to(a.lineage, C.choice(t.kv.get, a.omp_session :: string, a.forked_from))
 		end
 	end
 	local edges = L.reconcile(agents, retained, now)

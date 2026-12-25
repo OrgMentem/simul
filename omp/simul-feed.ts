@@ -616,16 +616,17 @@ export type OutlineRow =
 export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
 
 // What a call changed, by lib/steps.luau's rules: an edit, nothing, or not
-// known. `failed`: its result's error flag, undefined while it has none.
-function editOf(part: Obj, failed: boolean | undefined, running: boolean): "edit" | "none" | "unsure" {
+// known. `failed`: its result's error flag, or how omp ended it, undefined
+// while it has no result.
+function editOf(part: Obj, failed: boolean | Halt | undefined, running: boolean): "edit" | "none" | "unsure" {
 	const name = part.name;
 	if (typeof name !== "string" || !Object.hasOwn(EDIT_TOOLS, name)) return "none";
 	const path = str(obj(part.arguments)?.path);
 	// A write to agent:// is a message, one to proc:// stops or feeds a job.
-	if (name === "write" && path !== null && /^(agent|proc):\/\//.test(path)) return "none";
+	if (failed === "skipped" || (name === "write" && path !== null && /^(agent|proc):\/\//.test(path))) return "none";
 	// A failed call may have landed: a part of an `edit`, a `write` stopped
 	// after the file was written.
-	return failed === true || (failed === undefined && running) ? "unsure" : "edit";
+	return failed === true || failed === "stopped" || (failed === undefined && running) ? "unsure" : "edit";
 }
 
 function isUserEntry(entry: Obj | undefined): boolean {
@@ -701,13 +702,13 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	let before = { steps: 0, edits: 0, unsure: 0 };
 	let beforeLast = { steps: 0, edits: 0, unsure: 0 };
 	// Each call's result, and the newest reply: only its calls can still run.
-	const results = new Map<string, boolean>();
+	const results = new Map<string, boolean | Halt>();
 	let newest: Obj | undefined;
 	for (const item of branch) {
 		const message = obj(obj(item)?.message);
 		if (message?.role === "assistant") newest = obj(item);
 		const id = message?.role === "toolResult" ? str(message.toolCallId) : null;
-		if (id !== null) results.set(id, message?.isError === true);
+		if (id !== null) results.set(id, message?.isError === true ? haltOf(message.details, message.content) ?? true : false);
 	}
 	// The answer row of the turn's part so far (its id, or null for none),
 	// and a fresh count for the next part.
@@ -804,8 +805,10 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 				steps += 1;
 				const id = str(part.id);
 				const edit = editOf(part, id === null ? undefined : results.get(id), entry === newest);
-				if (edit !== "none") edits += 1;
-				if (edit === "unsure") unsure += 1;
+				// One call can edit several files: each is a file edit.
+				const files = edit === "none" ? 0 : Math.max(1, inputPaths(part.arguments).length);
+				edits += files;
+				if (edit === "unsure") unsure += files;
 			}
 		}
 	}
@@ -914,19 +917,53 @@ function readKv(): Obj | undefined {
 	if (file === undefined) return undefined;
 	try { return obj(JSON.parse(fs.readFileSync(file, "utf8"))); } catch { return undefined; }
 }
+// The pane an agent runs in now, and the session it had when it moved: a
+// restart moved it out of `pane` (kv `moves_v1`, lib/moves.luau, whose rule
+// this is: a move counts for a day). The caller checks what the pane runs.
+function movedPane(pane: number, kv = readKv()): { pane: number; session?: string } {
+	const rows = obj(obj(kv?.moves_v1)?.panes);
+	let now: { pane: number; session?: string } = { pane };
+	for (let i = 0; i < 16; i += 1) {
+		const row = obj(rows?.[String(now.pane)]), to = num(row?.to), at = num(row?.at);
+		if (to === null || at === null || !Number.isSafeInteger(to) || to <= 0 || nowS() - at >= 86400) break;
+		now = { pane: to, session: str(row?.session) ?? undefined };
+	}
+	return now;
+}
 // Whom a session reports to now, and the parent's requests a leave cancelled
 // (`Links.edge_key`, kept after a join): your leave or join choice in Simul's
 // kv (`reports_v1.<session>`) when it is newer than the lineage, else the
 // lineage.
 // The cancelled requests stay with a newer lineage that reports to you (a
 // leave by your prompt), so none comes back; a new spawn's lineage drops them.
-function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
-	const row = obj(kv?.[`reports_v1.${session}`]);
+function reportsTo(lineage: Lineage, session: string, forked: readonly string[], kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
+	const row = choiceOf(kv, session, forked);
 	const cancelled = Array.isArray(row?.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
-	if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
-		return { to: row.reports_to, cancelled };
+	if (row && typeof row.at === "number" && row.at >= lineage.at) {
+		return { to: row.reports_to as "parent" | "user", cancelled };
 	}
 	return { to: lineage.reports_to, cancelled: lineage.reports_to === "user" ? cancelled : [] };
+}
+// When omp session `id` began, in seconds: a UUIDv7 starts with that time.
+function began(id: string): number | undefined {
+	const time = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-/i.exec(id);
+	return time === null ? undefined : parseInt(`${time[1]}${time[2]}`, 16) / 1000;
+}
+// Your leave or join choice for `session`: its own, else that of the nearest
+// session it continues (`forked`) that has one you made before the next
+// session of that chain began, so an edit of your prompt, a rewind or a fork
+// keeps it and a later tap on the original does not move a fork
+// (Contracts.choice).
+function choiceOf(kv: Obj | undefined, session: string, forked: readonly string[]): Obj | undefined {
+	const chain = [session, ...forked];
+	for (let i = 0; i < chain.length; i++) {
+		const row = obj(kv?.[`reports_v1.${chain[i]}`]);
+		if (!row || (row.reports_to !== "parent" && row.reports_to !== "user") || typeof row.at !== "number") continue;
+		// `at` is the tap's second rounded up (Simul).
+		const start = i === 0 ? undefined : began(chain[i - 1]!);
+		if (i === 0 || (start !== undefined && row.at - 1 <= start)) return row;
+	}
+	return undefined;
 }
 // The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
 function sessionOfFile(file: string): string | undefined {
@@ -1082,21 +1119,21 @@ function leads(session: string | undefined, parent: string): boolean {
 }
 // The live children of `session` (spawned by it or by a session it
 // continues, pid alive), from the feeds: their sessions, lineages and states.
-function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string }> {
+function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string; forkedFrom: string[] }> {
 	const feeds = liveFeeds();
-	const out: Array<{ session: string; lineage: Lineage; state: string }> = [];
+	const out: Array<{ session: string; lineage: Lineage; state: string; forkedFrom: string[] }> = [];
 	for (const feed of feeds) {
 		const lineage = feed.lineage;
 		if (lineage === null || feed.session === session) continue;
 		if (lineage.parent_session !== session && standsFor(feeds, lineage.parent_session) !== session) continue;
-		out.push({ session: feed.session, lineage, state: feed.state });
+		out.push({ session: feed.session, lineage, state: feed.state, forkedFrom: feed.forkedFrom });
 	}
 	return out;
 }
 // The workers that report to `session` now.
 function openWorkers(session: string): Array<{ session: string; state: string }> {
 	const kv = readKv();
-	return liveChildren(session).filter(child => reportsTo(child.lineage, child.session, kv).to === "parent");
+	return liveChildren(session).filter(child => reportsTo(child.lineage, child.session, child.forkedFrom, kv).to === "parent");
 }
 // A pane's name in a note: NAME of a "NAME: task" title, else the title.
 function paneName(pane: Obj): string {
@@ -1492,8 +1529,66 @@ function isEmpty(content: unknown): boolean {
 	return true;
 }
 
+// The most files one edit call is read to name (Contracts.LIMIT.edit_files).
+const EDIT_FILES = 50;
+
+// transcript.luau edit_paths: the files an edit's `input` names in its
+// headers, each once: sloppy mode's `@@:open path` (the path may be a JSON
+// string), else apply_patch's `*** … File:`, else hashline's `[path#TAG]`.
+function editPaths(input: string): string[] {
+	const paths = new Set<string>();
+	const sloppy = /^\s*@@:open[ \r\n]/.test(input);
+	if (sloppy) {
+		for (const match of input.matchAll(/(?:^|\n)@@:open ([^\n]*)/g)) {
+			const path = match[1].trim();
+			// As omp reads it: `… all` is no path, a quoted one is a JSON string.
+			if (/(?:^|\s)all$/i.test(path)) continue;
+			if (!path.startsWith('"')) paths.add(path);
+			else try {
+				const decoded = JSON.parse(path);
+				if (typeof decoded === "string") paths.add(decoded);
+			} catch {}
+		}
+	} else {
+		// apply_patch: a header may be indented, but not inside an update's body,
+		// where such a line is context.
+		let updating = false;
+		for (const match of input.matchAll(/(?:^|\n)([ \t]*)\*\*\* ([A-Za-z]+) File: ([^\r\n]+)/g)) {
+			if (match[1] && updating) continue;
+			updating = match[2] === "Update";
+			paths.add(match[3].trim());
+		}
+		if (paths.size === 0) for (const match of input.matchAll(/(?:^|\n)\[([^\]\n]*?)#[0-9A-Fa-f]+\]/g)) paths.add(match[1]);
+	}
+	paths.delete("");
+	return [...paths].slice(0, EDIT_FILES);
+}
+
+// The files of a call that names them only in its `input`, else none.
+function inputPaths(value: unknown): string[] {
+	const args = obj(value);
+	if (!args || typeof args.input !== "string" || ["path", "file_path", "pattern", "query", "url"].some(key => typeof args[key] === "string")) return [];
+	return editPaths(args.input);
+}
+
+// transcript.luau target_of's second result: the other files of an edit that
+// names several.
+function moreOf(value: unknown): string[] | undefined {
+	const paths = inputPaths(value);
+	return paths.length > 1 ? paths.slice(1).map(path => line(path, LIMIT.tool)) : undefined;
+}
+
+// transcript.luau halt_of: how omp ended a call that is no failure.
+type Halt = "skipped" | "stopped";
+function haltOf(details: unknown, content: unknown): Halt | undefined {
+	const d = obj(details);
+	if (d?.__synthetic === true && d.executed === false) return "skipped";
+	if (d?.__interrupted === true) return "stopped";
+	return textOf(content).startsWith("Tool was not executed because the run was aborted") ? "skipped" : undefined;
+}
+
 // transcript.luau target_of: a command's first line, else a path, pattern,
-// query or URL, else the file an edit's input names.
+// query or URL, else the first file an edit's input names.
 function targetOf(value: unknown): string | null {
 	const args = obj(value);
 	if (!args) return null;
@@ -1510,11 +1605,7 @@ function targetOf(value: unknown): string | null {
 		const v = args[key];
 		if (found === null && typeof v === "string") found = v;
 	}
-	if (found === null && typeof args.input === "string") {
-		const a = /\[([^\]\n]*?)#[0-9A-Fa-f]+\]/.exec(args.input);
-		const b = a ? null : /\*\*\* [A-Za-z]+ File: ([^\n]+)/.exec(args.input);
-		found = a ? a[1] : b ? b[1] : null;
-	}
+	if (found === null && typeof args.input === "string") found = editPaths(args.input)[0] ?? null;
 	if (found === null || found === "") return null;
 	return line(found, LIMIT.tool);
 }
@@ -2407,6 +2498,7 @@ type ToolRow = {
 	id: string | null;
 	name: string;
 	target: string | null;
+	more?: string[];
 	full: string | null;
 	failed: boolean;
 	started_at: number | null;
@@ -2417,6 +2509,9 @@ type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: 
 type StreamItem = {
 	k: "text" | "think" | "call";
 	text?: string; title?: string; id?: string; name?: string; target?: string;
+	// The other files of an edit that names several, and how omp ended a call
+	// that is no failure.
+	more?: string[]; halt?: Halt;
 	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
 	// How many agents a `task` call starts, when more than one.
 	agents?: number;
@@ -2486,7 +2581,7 @@ type SubRow = {
 	parent_id: string | null;
 	depth: number | null;
 	state: "starting" | "running" | "done";
-	tool: { name: string; target: string | null } | null;
+	tool: { name: string; target: string | null; more?: string[] } | null;
 	spawned_at: number | null;
 	started_at: number | null;
 	ended_at: number | null;
@@ -2983,7 +3078,7 @@ class Feed {
 	// The `eval` cells omp moved to the background, by call id, with their
 	// job: the call has a result, but an ask the cell made can still be open.
 	cellJobs = new Map<string, string>();
-	tool: { name: string; target: string | null } | null = null;
+	tool: { name: string; target: string | null; more?: string[] } | null = null;
 	tools: ToolRow[] = [];
 	work: Work | null = null; // omitted until a prompt proves the whole turn is known
 	workKinds = new Map<string, { name: string; n: number }>();
@@ -3817,6 +3912,7 @@ class Feed {
 		this.dialog = null;
 		this.askId = null;
 		this.working = true;
+		this.tool = null;
 		this.tools = [];
 		this.work = { kinds: [], calls: 0, failed: 0, thoughts: 0 };
 		this.workKinds.clear();
@@ -4056,13 +4152,15 @@ class Feed {
 				if (name && name.toLowerCase() !== "todo" && name.toLowerCase() !== "ask") {
 					const agents = name.toLowerCase() === "task" && Array.isArray(args?.tasks) ? args.tasks.length : 1;
 					this.#addItem({ k: "call", id: str(part.id) ?? undefined, name,
-						target: target ?? undefined, full: fullOf(args) ?? undefined, agents: agents > 1 ? agents : undefined });
+						target: target ?? undefined, more: moreOf(args), full: fullOf(args) ?? undefined, agents: agents > 1 ? agents : undefined });
 				}
-				this.tool = { name, target };
+				const more = moreOf(args);
+				this.tool = { name, target, more };
 				this.tools.push({
 					id: str(part.id),
 					name,
 					target,
+					more,
 					full: fullOf(args),
 					failed: false,
 					started_at: null,
@@ -4193,18 +4291,21 @@ class Feed {
 		// A cell omp moved to the background still waits for it.
 		if (message.toolName === "ask" || (typeof message.toolCallId === "string" && this.askCalls.has(message.toolCallId)
 			&& backgroundJob(message.details) === null)) this.heard();
+		const halt = message.isError === true ? haltOf(message.details, message.content) : undefined;
 		this.streamCall(message.toolCallId, item => {
 			const out = outputTail(message.content);
 			if (out !== undefined) item.out = out;
+			// `failed` too: a reader that knows no `halt` still claims no pass.
+			if (halt !== undefined) item.halt = halt;
 			if (message.isError === true) item.failed = true;
 		});
 		this.markBackground(message.toolCallId, message.details);
 		if (message.isError === true && typeof message.toolCallId === "string") {
 			const attempted = this.bashHands.get(message.toolCallId);
 			if (attempted) this.hands = this.hands.filter(hand => !attempted.includes(hand));
-			this.countFailure(message.toolCallId);
+			if (halt === undefined) this.countFailure(message.toolCallId);
 			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
-				if (this.tools[i].id === message.toolCallId) {
+				if (halt === undefined && this.tools[i].id === message.toolCallId) {
 					this.tools[i].failed = true;
 					break;
 				}
@@ -5125,6 +5226,11 @@ class Feed {
 		return this.#forked;
 	}
 
+	// The sessions `session`, the one this omp runs, continues.
+	continues(session: string): string[] {
+		return this.#forkedFor(session, str(this.ctx.sessionManager?.getSessionFile?.())).from;
+	}
+
 	// The document without the write's own fields (`updated_at`, `seq`, `rev`,
 	// `changed_at`), so an unchanged session is not written again (except by
 	// the heartbeat).
@@ -5228,6 +5334,7 @@ class Feed {
 				? {
 						name: this.tool.name,
 						target: this.tool.target,
+						more: this.tool.more,
 						started_at: round3(lastTool?.started_at),
 						ended_at: round3(lastTool?.ended_at),
 						failed: lastTool?.failed ?? false,
@@ -5237,6 +5344,7 @@ class Feed {
 				id: t.id,
 				name: t.name,
 				target: t.target,
+				more: t.more,
 				full: t.full,
 				failed: t.failed,
 				started_at: round3(t.started_at),
@@ -5304,7 +5412,13 @@ class Feed {
 			() => { if (doc.turn.last) delete doc.turn.last.by_user; },
 			() => { for (const item of doc.turn.items) delete item.out; },
 			() => { for (const item of doc.turn.items) if (item.k === "think") delete item.text; },
-			() => { for (const item of doc.turn.items) delete item.full; },
+			() => {
+				// The other files of an edit, up to 49 paths in each call.
+				for (const item of doc.turn.items) { delete item.full; delete item.more; }
+				for (const t of doc.tools) delete t.more;
+				if (doc.tool) delete doc.tool.more;
+				for (const row of doc.subagents) if (row.tool) delete row.tool.more;
+			},
 			() => {
 				while (doc.turn.items.length > 0 && Buffer.byteLength(JSON.stringify(doc)) > MAX_BYTES) {
 					doc.turn.items.shift();
@@ -5379,7 +5493,8 @@ type FeedDoc = {
 	seq: number;
 	rev: number;
 	changed_at: number | null;
-	tools: Array<{ full: string | null }>;
+	tool: { more?: string[] } | null;
+	tools: Array<{ full: string | null; more?: string[] }>;
 	tools_full_omitted: boolean;
 	turn: {
 		last: { final_tail: string | null } | null;
@@ -5397,7 +5512,7 @@ type FeedDoc = {
 	};
 	jobs?: Job[];
 	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
-	subagents: unknown[];
+	subagents: Array<{ tool: { more?: string[] } | null }>;
 	dialog: Dialog | null;
 	commands: unknown;
 	models: unknown;
@@ -5624,6 +5739,13 @@ export default function simulFeed(pi: FeedApi) {
 			if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid simul_message reply_to id.");
 			const panes = await inspect(true, signal);
 			const target = panes.find(pane => String(pane.pane) === params.to);
+			if (target === undefined) {
+				// A restart moved the agent: name its new pane while it runs the session it had.
+				const moved = movedPane(Number(params.to));
+				const now = moved.session === undefined ? undefined : panes.find(pane => num(pane.pane) === moved.pane);
+				if (now !== undefined && isOmp(now) && leads(sessionOfFile(str(now.omp_session_file) ?? ""), moved.session!))
+					throw new Error(`Pane ${params.to}'s agent runs in pane ${moved.pane} now, so the message was not sent. Send it to pane ${moved.pane}.`);
+			}
 			if (target && target.exited != null && str(target.omp_session_file)) {
 				const ended = str(target.omp_session_file)!;
 				const session = str(sessionHeader(ended)?.id) ?? sessionOfFile(ended);
@@ -6470,22 +6592,26 @@ export default function simulFeed(pi: FeedApi) {
 			if (sendMessage === undefined) return skip("no simul_message tool");
 			if (last === null) return skip("no ended turn");
 			if (session === null) return skip("no session id");
+			const forked = f.continues(session);
 			const failed = last.stop === "error";
 			const key = failed ? `${env.id}:failed` : env.id;
 			// The request the report answers: the request the turn began on (`turnTask`, fixed then),
 			// or, once this turn answered that, the parent's newest steer that still waits for a reply,
 			// else `Feed.task`. Open while no hand has answered it yet (`Feed.asks`).
+			// The parent's pane: another one than the envelope names once a restart moved it.
+			const lead = movedPane(env.from_pane).pane;
 			const reportTask = (): string | undefined => {
 				const began = f.turnTask;
-				const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(env.from_pane);
+				const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(lead) ?? f.openSteer(env.from_pane);
 				return open ?? f.task();
 			};
 			// A message to the parent since its newest steer stands in for the report only when it
 			// leaves no request open, or when the worker waits for the parent's answer to a question:
 			// a status message that leaves the request open is no reply, and placement would find
 			// the worker silent.
-			const toldParent = (task: string | undefined) => f.messaged(env.from_pane, failureReports)
-				&& (task === undefined || f.asking(env.from_pane, task) || !f.asks.some(item => item.id === task));
+			const toldParent = (task: string | undefined) => (lead === env.from_pane || f.openSteer(lead) === undefined || f.messaged(lead, failureReports))
+				&& [env.from_pane, lead].some(pane => f.messaged(pane, failureReports)
+					&& (task === undefined || f.asking(pane, task) || !f.asks.some(item => item.id === task)));
 			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent
 			// since the parent's newest steer. Returns why the report is stale, else undefined.
 			const stale = (): string | undefined => {
@@ -6513,20 +6639,21 @@ export default function simulFeed(pi: FeedApi) {
 				const later = stale();
 				if (later !== undefined) return skip(later);
 			}
-			const choice = reportsTo(lineage, session);
+			const choice = reportsTo(lineage, session, forked);
 			if (choice.to !== "parent") return skip("reports to the user");
 			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
 			// Say here that the lead did not get it.
 			const lost = (err: unknown) => {
 				pi.sendMessage?.({ customType: "simul-report", display: true,
-					content: simulNote(`Your report to pane ${env.from_pane} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
+					content: simulNote(`Your report to pane ${lead} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
 			};
-			const sender = (await inspect(true).catch(err => {
+			const panes = await inspect(true).catch(err => {
 				// A turn that went on keeps its report for its new end.
 				if (stale() === undefined) lost(err);
 				throw err;
-			})).find(pane => num(pane.pane) === env.from_pane);
+			});
+			const sender = panes.find(pane => num(pane.pane) === lead);
 			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
 			if (!leads(sessionOfFile(sender.omp_session_file), lineage.parent_session)) return skip("sender pane runs another session");
 			const checked = stale();
@@ -6542,7 +6669,7 @@ export default function simulFeed(pi: FeedApi) {
 			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
 			// A cancelled request leaves nothing open for the report to answer.
 			if (replyTo === undefined && toldParent(undefined)) return skip("already messaged the parent");
-			const to = String(env.from_pane);
+			const to = String(lead);
 			// The last check, right before the message goes (the delivery reads the pane list again):
 			// the lead's pane still runs the lead, the report still answers the same request, your
 			// leave or join choice still sends it to the lead, and the turn counts as reported and its
@@ -6562,7 +6689,7 @@ export default function simulFeed(pi: FeedApi) {
 				const why = stale();
 				if (why !== undefined) return why;
 				if (reportTask() !== task) return "request changed";
-				const now = reportsTo(lineage, session);
+				const now = reportsTo(lineage, session, forked);
 				if (now.to !== "parent") return "reports to the user";
 				if (now.cancelled.includes(`id:${env.id}`) || (replyTo !== undefined && now.cancelled.includes(`id:${replyTo}`))) return "request cancelled";
 				if (failed && f.retryCancelled) return "retry cancelled";
@@ -6654,7 +6781,7 @@ export default function simulFeed(pi: FeedApi) {
 			const kv = mtime === 0 ? {} : readKv();
 			if (kv === undefined) return;
 			const changed: Array<{ worker: string; lead: string; to: To }> = [];
-			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, kv).to;
+			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, f.continues(session), kv).to;
 			// What this worker had heard before the pane list's wait: a prompt that
 			// shows a note meanwhile sets it, and this look must not undo that.
 			const heard = told.self;
@@ -6662,9 +6789,11 @@ export default function simulFeed(pi: FeedApi) {
 				changed.push({ worker: session, lead: f.lineage.parent_session, to: self as To });
 			const kids = new Map<string, To>();
 			for (const child of liveChildren(session)) {
-				const now = reportsTo(child.lineage, child.session, kv).to;
+				const now = reportsTo(child.lineage, child.session, child.forkedFrom, kv).to;
 				kids.set(child.session, now);
-				if (!first && now !== (told.kids.get(child.session) ?? child.lineage.reports_to)) changed.push({ worker: child.session, lead: session, to: now });
+				// A worker that was forked since was heard of by the session it continues.
+				const heardOf = [child.session, ...child.forkedFrom].map(id => told.kids.get(id)).find(to => to !== undefined);
+				if (!first && now !== (heardOf ?? child.lineage.reports_to)) changed.push({ worker: child.session, lead: session, to: now });
 			}
 			if (changed.length > 0) {
 				if (f.ctx.isIdle?.() === false) return;
@@ -6726,7 +6855,8 @@ export default function simulFeed(pi: FeedApi) {
 		if (lineage === null) return undefined;
 		const kv = readKv();
 		if (kv === undefined) return undefined;
-		let to = reportsTo(lineage, session, kv).to;
+		const forked = f.continues(session);
+		let to = reportsTo(lineage, session, forked, kv).to;
 		let left = false;
 		let panes: Obj[] | undefined;
 		const mark = obj(obj(obj(kv.links_v1)?.released)?.[session]);
@@ -6753,7 +6883,7 @@ export default function simulFeed(pi: FeedApi) {
 			if (free) {
 				// After a choice Simul stamped ahead of the clock (os.time() + 1); a
 				// Join in that same second then waits for the next one.
-				const chosen = num(obj(kv[`reports_v1.${session}`])?.at) ?? 0;
+				const chosen = num(choiceOf(kv, session, forked)?.at) ?? 0;
 				const leave: Lineage = { ...lineage, reports_to: "user", at: Math.max(nowS(), chosen + 0.001) };
 				pi.appendEntry(LINEAGE, leave);
 				f.lineage = leave;
@@ -6775,7 +6905,7 @@ export default function simulFeed(pi: FeedApi) {
 		if (!left) {
 			// A choice you made while the pane list loaded: the crew notices tell it.
 			const now = readKv();
-			if (now === undefined || reportsTo(lineage, session, now).to !== to) return undefined;
+			if (now === undefined || reportsTo(lineage, session, forked, now).to !== to) return undefined;
 			return { to, text: selfNote(to, pane) };
 		}
 		const name = pane === undefined ? "your lead" : paneName(pane);
@@ -6925,7 +7055,7 @@ export default function simulFeed(pi: FeedApi) {
 		} else if (r === "sub") {
 			const name = str(event.toolName);
 			sub(row => {
-				row.tool = name !== null ? { name: line(name, LIMIT.tool), target: targetOf(event.args) } : null;
+				row.tool = name !== null ? { name: line(name, LIMIT.tool), target: targetOf(event.args), more: moreOf(event.args) } : null;
 			});
 		}
 	});
@@ -6939,15 +7069,18 @@ export default function simulFeed(pi: FeedApi) {
 		if (r !== "main" || feed === undefined || feed.closed) return;
 		const f = feed;
 		const at = nowS();
-		if (event.isError === true) f.countFailure(event.toolCallId);
+		const halt = event.isError === true ? haltOf(obj(event.result)?.details, obj(event.result)?.content) : undefined;
+		const failed = event.isError === true && halt === undefined;
+		if (failed) f.countFailure(event.toolCallId);
 		f.toolTimes(event.toolCallId, row => {
 			row.ended_at = at;
-			if (event.isError === true) row.failed = true;
+			if (failed) row.failed = true;
 		});
 		f.streamCall(event.toolCallId, item => {
 			item.ended = at;
 			const out = outputTail(obj(event.result)?.content);
 			if (out !== undefined) item.out = out;
+			if (halt !== undefined) item.halt = halt;
 			if (event.isError === true) item.failed = true;
 		});
 		// omp gives a cell it moves to the background a result while the cell

@@ -73,6 +73,7 @@ Sheets.SETTINGS = {
 	{ name = "key_hints", label = "Key hints", hint = "Learning hides key hints as you use the keys", default = "learn", page = 3, head = "Keys" },
 	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
+	{ name = "phone_return", label = "Return after a message", hint = "On the phone, your first message in a pane you opened from Simul brings you back to Simul", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
 	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session; a sphere can choose None or Folders. Off stops them all", default = "off", page = 4 },
 	{ name = "return_key", label = "Return key", hint = "Auto sends on the Mac; on a phone, or in a small pane while a phone is connected, it adds a line", default = "auto", page = 2 },
@@ -182,18 +183,8 @@ function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: ()
 		local edit = extra.edit
 		local a = edit.was
 		local why = extra.qa_error or "try again"
-		-- The draft goes with the action as listed now: the same one, else one
-		-- with its texts (another window changed its states). With neither,
-		-- its text waits as a new action's.
-		if a ~= nil then
-			local exact, texts = FormDrafts.quick_key(a), nil
-			local found = nil
-			for _, x in ctx.settings.actions do
-				if FormDrafts.quick_key(x) == exact then found = x; break end
-				if texts == nil and x.label == a.label and x.prompt == a.prompt then texts = x end
-			end
-			a = found or texts
-		end
+		-- The draft goes with the action as listed now.
+		a = FormDrafts.quick_target(ctx.settings.actions, a)
 		FormDrafts.put(ctx.ui, FormDrafts.quick_key(a), {
 			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,
 		})
@@ -683,8 +674,9 @@ local function background_line(ctx: C.ViewCtx, row: C.Background): any
 	}, "agent")
 end
 
--- Brings a working background agent here (its row's arrow or a tap on it;
--- an idle one comes at once, roster.luau `bg-here`): its turn stops, its
+-- Brings a background agent here whose turn, question, jobs or subagents
+-- stop with it (its row's arrow or a tap on it; one with none of these
+-- comes at once, roster.luau `bg-here`): its
 -- pane in the closed window closes, and omp resumes its session in a new tab
 -- here. A restart of Tern keeps it as it is instead.
 local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
@@ -697,6 +689,8 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		if row.working then
 			table.insert(body, U.text("ar-sheet-p", "It is working: its turn stops", "working"))
 		end
+		local stops = Route.extra(sheet).stops
+		if stops ~= nil then table.insert(body, U.text("ar-sheet-p", stops, "stops")) end
 		table.insert(body, U.text("ar-sheet-p", "To keep it as it is, restart Tern instead: closed windows open again", "restart"))
 	end
 	return Sheets.panel(ctx, "bring", "log-in", "Bring " .. title_of(ctx.list, sheet) .. " here?",

@@ -646,7 +646,12 @@ function Mode.sync(st, ctx)
 		st.next_probe = ctx.now_ms + Store.PATH_MS
 		want(st)
 	end
-	if st.sheet and st.sheet.kind == "edit" then Mode.rebase(st, st.sheet) end
+	local sheet = st.sheet
+	if sheet and sheet.kind == "edit" then
+		-- The fields are back with their text, so that warning is over.
+		if sheet.unsaved and not st.reason then sheet.unsaved, st.error = nil, nil end
+		Mode.rebase(st, sheet)
+	end
 end
 
 function Mode.open(ctx, source, render, focus, cwd, name, current)
@@ -928,7 +933,8 @@ end
 local function can_lift(st, before, after)
 	local incomplete = st.inventory and #st.inventory.gaps > 0
 	local first = st.snap.projects[1] or (if incomplete then { id = "inventory", root = st.home, key = st.home } else nil)
-	return first ~= nil and Access.opened(before, after, { unknown_project(first) }, st.home, true).status ~= "safe"
+	-- With no project at all, the check still has the folders of the project entries.
+	return Access.opened(before, after, if first then { unknown_project(first) } else {}, st.home, true).status ~= "safe"
 end
 
 local PREFLIGHT_MS = 2500
@@ -1111,13 +1117,19 @@ local function settle(st, sheet, op)
 	if add and st.draft and same(st.draft.add, add) then Text.set(sheet.auto, "") end
 end
 
+-- A write starts. A queued one keeps the error that another field still has.
+local function start(st, control)
+	st.busy = control
+	if st.error and st.error.control == control then st.error = nil end
+end
+
 -- Recompute access for every CAS attempt, including after an approval.
 local function apply(st, job, confirmed)
 	if st.reason then err(st, job.control, st.reason); return end
 	local guard = st.source.write_guard
 	local held = guard and guard()
 	if held then err(st, job.control, held); return end
-	st.busy, st.error = job.control, nil
+	start(st, job.control)
 	local prepared, inverse, ask, request
 	local link_input, link_result, edited, diverted
 	local deadline = st.io.now() + PREFLIGHT_MS
@@ -1224,7 +1236,8 @@ local function apply(st, job, confirmed)
 			-- Only now: a refused write or a closed question leaves no draft behind the sheet.
 			if job.draft then draft(st, job.draft) end
 			if typed_since then settle(st, job.back, job.op) end
-			if job.typed then Text.set(job.typed, "") end
+			-- The field takes text while the write runs: only what was sent goes.
+			if job.typed and job.typed.text == job.sent then Text.set(job.typed, "") end
 			if job.back and job.back.field and not st.sheet then st.focus("main.app") end
 			if job.clear then clear(st) end
 			if job.rename then
@@ -1258,7 +1271,7 @@ end
 local function write(st, job, confirmed)
 	if st.reason then err(st, job.control, st.reason); return end
 	if not st.authorize then apply(st, job, confirmed); return end
-	st.busy, st.error = job.control, nil
+	start(st, job.control)
 	st.authorize(function(status)
 		if states[st.ui] ~= st then return end
 		st.busy = nil
@@ -1610,6 +1623,7 @@ end
 local function edit_write(st, sheet, op, control, label, extra)
 	local job = { op = op, verb = "Allow again", label = label, control = control, back = sheet, keep = true }
 	for key, value in extra or {} do job[key] = value end
+	if job.typed then job.sent = job.typed.text end
 	write(st, job)
 end
 
@@ -1932,6 +1946,24 @@ local SHEET_ACTS = {
 	confirm = { ["sph:confirm"] = true },
 }
 
+-- What was typed in the sheet and is not in the file, field by field. A read-only
+-- sheet shows the file in place of its fields.
+local function unsaved(sheet)
+	local out, lists = {}, {}
+	local function typed(label, buf, was)
+		local text = trim(buf.text)
+		if text ~= "" and text ~= was then table.insert(out, label .. " \"" .. text .. "\"") end
+	end
+	typed("name", sheet.field, sheet.name)
+	typed("projects folder", sheet.folder, sheet.base.projects_folder or "")
+	typed("logo", sheet.logo, sheet.base.logo or "")
+	typed("auto-add", sheet.auto, "")
+	for list in sheet.items do table.insert(lists, list) end
+	table.sort(lists)
+	for _, list in lists do typed("item for " .. list, sheet.items[list], "") end
+	return table.concat(out, ", ")
+end
+
 function Mode.act(st, act, value, ev)
 	local sheet, v = st.sheet, value or ""
 	if st.busy then return end
@@ -1953,6 +1985,18 @@ function Mode.act(st, act, value, ev)
 		if sheet and sheet.kind == "edit" and not st.save_draft and not st.reason then
 			close_edit(st, sheet)
 			return
+		end
+		-- A file that turned read only since a field was typed cannot take it: the
+		-- first close says so, and the same text closes the second time.
+		if sheet and sheet.kind == "edit" and not st.save_draft then
+			drop_declined(sheet)
+			local text = unsaved(sheet)
+			if text ~= "" and sheet.unsaved ~= text then
+				sheet.unsaved, sheet.focus = text, nil
+				st.focus("main.app")
+				err(st, "name", "Not saved: " .. text .. ". " .. string.gsub(st.reason, "%.$", "") .. ". Close again to drop it.")
+				return
+			end
 		end
 		if sheet and sheet.kind == "confirm" and sheet.job.back and sheet.job.control ~= "undo" then
 			decline(st, sheet.job.back, sheet.job.op)
@@ -2260,6 +2304,8 @@ function Mode.key(st, key)
 	local buf = if sheet and sheet.kind == "edit" then sheet_buf(sheet, sheet.focus or "field")
 		elseif sheet then sheet[sheet.focus or "field"] elseif st.find then st.query else nil
 	if buf then
+		-- A read-only sheet draws no fields: a key must not change one unseen.
+		if st.reason and sheet and sheet.kind == "edit" and not st.save_draft then return true end
 		-- While the close writes, a key is not text of the field it left.
 		if st.busy and sheet and sheet.left then return true end
 		local was = buf.text

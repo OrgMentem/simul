@@ -737,7 +737,7 @@ end
 local function checks_of(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live): { boolean }
 	local checks = ctx.ui.checks
 	local held = if checks ~= nil then checks[tostring(agent.pane)] else nil
-	if held ~= nil and held.question == dialog.question then
+	if held ~= nil and held.question == dialog.question and (held.ask == nil or held.ask == AskKeys.id(dialog, live)) then
 		return held.picked
 	end
 	return live.picked

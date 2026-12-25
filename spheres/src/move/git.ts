@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { type Budget, type Manual, type RemoteChange, type WorktreeChange, dirIdentity, equal, envPath, gitEnv, home, identity, lstat, rebase, requireParent, requireRegular, run, sameIdentity, syncFile, text } from "./common.ts";
+import { type Budget, type Manual, type RemoteChange, type WorktreeChange, type WorktreeFile, dirIdentity, equal, envPath, gitEnv, home, identity, lstat, rebase, requireParent, requireRegular, run, sameIdentity, syncFile, text } from "./common.ts";
 import { writeTextAtomic } from "../write.ts";
 import { evidence } from "./manual.ts";
 
@@ -99,6 +99,12 @@ function namesOldRepository(change: WorktreeChange, at: (file: string) => string
 	return actual === null && lstat(admin) !== undefined;
 }
 
+/** The place that a worktree pointer names: `git worktree repair` writes the same place in other words than the plan. */
+function pointed(value: string, file: string, slot: WorktreeFile["slot"]) {
+	const match = value.match(slot === "gitfile" ? /^gitdir: *([^\r\n]+)(?:\r?\n)?$/ : /^([^\r\n]+)(?:\r?\n)?$/);
+	return match && gitPath(match[1], path.dirname(file));
+}
+
 export function applyWorktree(change: WorktreeChange, at: (file: string) => string, effect: (id: string, fn: () => void) => void) {
 	const wt = at(change.path);
 	// A removed worktree leaves nothing to repair. A refusal here would keep the move, and its denies, open for ever.
@@ -109,13 +115,13 @@ export function applyWorktree(change: WorktreeChange, at: (file: string) => stri
 		requireParent(file, parent);
 		requireRegular(file);
 		const actual = fs.readFileSync(file, "utf8");
-		if (actual !== change.expected[i] && actual !== change.desired[i]) throw new Error(`${file} has a different Git pointer`);
-		return { file, parent, i, slot };
+		const repaired = actual === change.desired[i] || pointed(actual, file, slot) === pointed(change.desired[i], file, slot);
+		if (!repaired && actual !== change.expected[i]) throw new Error(`${file} has a different Git pointer`);
+		return { file, parent, i, slot, repaired };
 	});
 	// Git's repair command edits every sibling in one call. Repair only the checked pointers in this change.
-	for (const { file, parent, i, slot } of operands) {
-		const actual = fs.readFileSync(file, "utf8");
-		if (actual === change.desired[i]) continue;
+	for (const { file, parent, i, slot, repaired } of operands) {
+		if (repaired) continue;
 		effect(`${change.id}:${slot}`, () => {
 			requireParent(file, parent);
 			requireRegular(file);

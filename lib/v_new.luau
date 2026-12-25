@@ -394,8 +394,18 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	-- A new folder has no commit (and a temp one no git), so omp's worktree
 	-- cannot be made there: no pill.
 	if fresh == nil then
-		table.insert(pills, option("worktree", "branch", "Worktree",
-			"New agent in a worktree that omp makes, if the folder is in a Git checkout with a commit · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
+		local cause = require("./new_worktree").cause(ctx.ui)
+		local on = selected.worktree == true
+		local pill = option("worktree", "branch", if cause == nil then "Worktree" elseif on then "Worktree: " .. string.lower(string.sub(cause, 1, 1)) .. string.sub(cause, 2) else cause,
+			(if cause == nil then "New agent in a worktree that omp makes, if the folder is in a Git checkout with a commit"
+				elseif on then "omp makes no worktree here. Turn Worktree off to start in the folder itself"
+				else "omp makes no worktree here: the agent works in the folder itself") .. " · " .. chord_text(state, "new-option=worktree"), on, inert)
+		if cause ~= nil then
+			-- Without the class, the narrow bar keeps the label (new-agent.css).
+			pill.p.class = "ar-naf-opt" .. (if on then " is-on" else "")
+			if not on then pill.p.attrs = { ["aria-disabled"] = "true" } end
+		end
+		table.insert(pills, pill)
 	end
 	for _, button in chip({
 		role = role, model = model, selector = if type(record[role]) == "string" then record[role] else nil, thinking = thinking, inert = inert,
@@ -438,6 +448,14 @@ local function carry(ctx: C.ViewCtx, extra: any): any
 		U.icon("arrow-up"),
 		U.text("ar-naf-carry-t", line, "t"),
 	}, if nudged then "carry" .. tostring(extra.nudge) else "carry")
+end
+
+-- The line on step 1's pages while the form holds a message.
+local function goes_along(): any
+	return U.div("ar-naf-carry", {
+		U.icon("corner-down-right"),
+		U.text("ar-naf-carry-t", "Your message goes with it", "t"),
+	}, "along")
 end
 
 -- New project and temp, right above the search. Each carries a field, so a
@@ -536,10 +554,7 @@ function V.form(ctx: C.ViewCtx): any
 	if step == 1 and extra.naming == true then
 		table.insert(body, U.div("ar-naf-scroll", { making(ctx, extra, root) }, "cols"))
 		if form.prompt.text ~= "" then
-			table.insert(body, U.div("ar-naf-carry", {
-				U.icon("corner-down-right"),
-				U.text("ar-naf-carry-t", "Your message goes with it", "t"),
-			}, "carry"))
+			table.insert(body, goes_along())
 		end
 		if not in_row then
 			table.insert(body, search_row(extra, active, inert, true, root))
@@ -567,6 +582,9 @@ function V.form(ctx: C.ViewCtx): any
 		table.insert(body, U.node("scroll", { key = "cols", role = "ar-naf-list", stick = if turned then "end" else nil }, inner))
 		if New.carrying(ctx, extra.filter.text) then
 			table.insert(body, carry(ctx, extra))
+		end
+		if form.prompt.text ~= "" then
+			table.insert(body, goes_along())
 		end
 		table.insert(body, also(inert, Route.state(ctx), root))
 		-- On a touch screen the pill looks idle until a tap searches: the
@@ -632,7 +650,10 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		-- Back and the project's tile lead the bar, where step 1's back is.
 		local lead: { any } = { U.icon("arrow-left") }
-		if mark_node ~= nil then
+		-- The × of a message takes the tile's room in the narrow bar: the model
+		-- chip keeps its chevron, and the project's head shows the tile too.
+		local clears = not inert and extra.pending == nil and string.find(form.prompt.text, "%S") ~= nil
+		if mark_node ~= nil and not (clears and in_row) then
 			table.insert(lead, mark_node)
 		end
 		table.insert(kids, U.div("ar-naf-bar" .. (if waiting > 0 then " has-updates" else ""), {
@@ -644,6 +665,7 @@ function V.form(ctx: C.ViewCtx): any
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
+			if clears then U.ibutton("clear", "x", "Clear the message", "new-clear") else nil,
 			if waiting > 0 then U.button("send", "Start anyway", if ready then "sheet-do" else nil,
 				{ class = "ar-naf-send is-labelled " .. (if extra.pending ~= nil then "is-primary is-flying" elseif ready then "is-primary" else "is-off"),
 					title = if extra.pending ~= nil then "Opening the new agent" else "Start anyway" })

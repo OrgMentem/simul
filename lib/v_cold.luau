@@ -19,6 +19,8 @@ local U = require("./ui")
 local Reply = require("./reply")
 local Kv = require("./kv")
 local Bridge = require("./cold_window")
+local Gone = require("./gone")
+local Moves = require("./moves")
 local ReturnKey = require("./return_key")
 local C = require("./contracts")
 local ModelRole = require("./model_role")
@@ -122,7 +124,7 @@ function V.cancel(roster: any, pane: number, why: string?)
 		if why ~= nil and not pending.own and (draft == nil or draft.buf.text ~= pending.text) then
 			roster.ui.notice = { text = Reply.lost(pending.text, why, roster.ui.drafts[tostring(pane)]), expires = os.time() + 4 }
 		end
-		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
+		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft, nil, Reply.absent(roster.list, pane)) end
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 		-- The drawer that held the message closes with it.
@@ -159,7 +161,7 @@ local function stop(roster: any, pane: number, reason: string?)
 	local draft = roster.ui.drafts[tostring(pane)]
 	if told and agent_of(roster, pane) == nil then
 		-- Its card is gone too.
-		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list", draft), expires = os.time() + 4 }
+		roster.ui.notice = { text = Reply.lost(pending.text, Reply.absent(roster.list, pane), draft), expires = os.time() + 4 }
 		if draft ~= nil and draft.buf.text == pending.text then draft.told = pending.text end
 		return
 	end
@@ -253,6 +255,13 @@ function V.sync(roster: any)
 	local s = state(roster.ui)
 	for pane, pending in s.held do
 		if pending.stage ~= "offer" then continue end
+		-- A pane the list lacks keeps its hold until it is gone, or until its
+		-- agent has another pane: its draft moves only with no hold.
+		if agent_of(roster, pane) == nil then
+			local ok, raw = pcall(tern.kv.get, Moves.KEY)
+			local moved = ok and (Moves.read(raw, os.time()))[pane] ~= nil
+			if not moved and not Gone.is(roster.absent, roster.list, pane, os.time(), tern) then continue end
+		end
 		if not valid(roster, pane, pending) then stop(roster, pane); continue end
 		local agent = agent_of(roster, pane)
 		local f = facts(context(roster), agent)

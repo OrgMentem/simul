@@ -49,11 +49,6 @@ function Shapes.stop_id(layer: string, cwd: string): string
 	return "layer:" .. layer .. ":" .. cwd
 end
 
--- Whether `id` is such a stop (not a past session's file).
-function Shapes.is_stop(id: string?): boolean
-	return id ~= nil and string.sub(id, 1, 6) == "layer:"
-end
-
 -- A table row's menu entry for its project page, and the folder a table
 -- row's id names (`<length>:<stop><act>`, table_body).
 Shapes.PAGE_MENU = "Open the project page"

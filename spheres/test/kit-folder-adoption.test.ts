@@ -541,6 +541,8 @@ test("adoption Undo follows the own bundle source after Edit spheres renames its
 		const raw = JSON.parse(read(f.policy));
 		raw.spheres[1].also_use = ["a"];
 		raw.placements = { [f.aProject]: "a" };
+		// Skills refused for a source, with a leftover row under the name that the sphere gets.
+		((raw.editors ??= {}).simul ??= {}).source_skill_denies = { source: { renamed: ["stale"], a: ["review"], other: ["kept"] }, unmoved: { a: ["review"] } };
 		json(f.policy, raw);
 		const draft = adopt(f), original = read(f.file), before = JSON.parse(read(f.policy));
 		f.applyPlan(draft);
@@ -548,6 +550,8 @@ test("adoption Undo follows the own bundle source after Edit spheres renames its
 			doc.spheres[0].name = "renamed";
 			doc.spheres[1].also_use = ["renamed"];
 			doc.placements[f.aProject] = "renamed";
+			// An older Simul's rename left the rows of `unmoved` under the old name: Undo takes them as they are.
+			doc.editors.simul.source_skill_denies = { source: { renamed: ["review"], other: ["kept"] }, unmoved: { a: ["review"] } };
 			if (doc.editors.simul.adopted_bundles) doc.editors.simul.adopted_bundles.a.sphere = "renamed";
 			return doc;
 		};
@@ -642,5 +646,37 @@ test.each([
 		f.refuse(["undo", draft.id, "--yes"], refusal);
 		expect(read(f.policy)).toBe(policy);
 		expect(fs.existsSync(path.join(f.destination, "skills/item/SKILL.md"))).toBe(true);
+	} finally { f.close(); }
+});
+
+test.each(["changed projects folder", "linked own folder"])("an adoption keeps the spheres file valid for Kit: %s", state => {
+	const f = layout(), linked = state === "linked own folder";
+	try {
+		let source = f.own;
+		if (linked) {
+			source = f.rel("dot/agents");
+			fs.mkdirSync(path.dirname(source));
+			fs.renameSync(f.own, source);
+			fs.symlinkSync(source, f.own);
+			f.grant(source);
+			const raw = JSON.parse(read(f.policy));
+			raw.spheres[1].bundles.push(source);
+			json(f.policy, raw);
+		}
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		const first = f.plan({ op: "adopt-bundle", path: source });
+		f.applyPlan(first);
+		if (!linked) {
+			const raw = JSON.parse(read(f.policy));
+			raw.spheres[0].projects_folder = f.rel("moved");
+			fs.mkdirSync(f.rel("moved"));
+			json(f.policy, raw);
+		}
+		skill(f.b, "other");
+		f.grant(f.b);
+		const second = f.plan({ op: "adopt-bundle", path: f.b });
+		f.applyPlan(second);
+		f.undo(second);
+		expect(Object.keys(JSON.parse(read(f.policy)).editors.simul.adopted_bundles)).toEqual(["a"]);
 	} finally { f.close(); }
 });

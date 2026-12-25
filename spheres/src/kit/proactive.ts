@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors";
 import { whichExplain } from "../which";
 import { projectsFolderOf } from "../spheres-file";
-import { itemDecision } from "../plan";
+import { itemDecision, skillMatches } from "../plan";
 import type { projectKit, KitScan } from "./scan";
 import type { KitBundle, KitNotice } from "./types";
 
@@ -65,7 +65,7 @@ export function contextCosts(scan: KitScan, project: typeof projectKit, startBud
 				selected.filters.disabled.includes(`${item.kind}:${item.name}`)) continue;
 			if (!itemDecision(scan.policy, selected.plan.allow, selected.plan.deny, { kind: item.kind, id: item.name }).open) continue;
 			if (item.kind === "skill") {
-				if (selected.filters.ignoredSkills.includes(item.name)) continue;
+				if (selected.filters.ignoredSkills.some(glob => skillMatches(glob, item.name))) continue;
 				const source = item.bundle ? sources.get(canonicalPath(item.bundle)) : undefined;
 				if (source?.path && !fs.existsSync(path.join(source.path, path.basename(path.dirname(item.path)), "SKILL.md"))) continue;
 				const order = source?.index ?? Infinity, winner = skills.get(item.name);

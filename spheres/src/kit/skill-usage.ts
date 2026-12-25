@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors";
 import { SPHERES_BUNDLE } from "../bundle";
 import { ompPaths } from "../move/common";
-import { itemDecision } from "../plan";
+import { itemDecision, skillMatches } from "../plan";
 import { GENERATION_ID, sourceGeneration } from "../source-generation";
 import { isMap } from "../spheres-file";
 import { whichExplain } from "../which";
@@ -304,7 +304,7 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 			// Spheres ships its own skill for the rare task that needs it; a month without a read is expected.
 			if (item.kind !== "skill" || !item.bundle || item.bundle === SPHERES_BUNDLE || item.disabled || item.hidden ||
 				names.get(item.name) !== 1 ||
-				project.filters.ignoredSkills.includes(item.name) || project.filters.disabled.includes(`skill:${item.name}`) ||
+				project.filters.ignoredSkills.some(glob => skillMatches(glob, item.name)) || project.filters.disabled.includes(`skill:${item.name}`) ||
 				!itemDecision(policy, project.plan.allow, project.plan.deny, { kind: "skill", id: item.name }).open) continue;
 			const generation = exposed.get(canonicalPath(item.bundle));
 			if (generation && !fs.existsSync(path.join(generation, path.basename(path.dirname(item.path)), "SKILL.md"))) continue;

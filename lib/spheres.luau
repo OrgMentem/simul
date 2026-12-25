@@ -37,6 +37,8 @@ export type SpheresFile = {
 	owner: string,
 	spheres: { Sphere },
 	placements: { [string]: any },
+	-- The lists that a project entry denies in its folder, in file order.
+	projects: { { folder: string, deny: { string } } },
 	lists: { [string]: List },
 	problems: { Problem },
 	tree: any,
@@ -227,7 +229,7 @@ local list_keys = {
 local function absent(home: string, why: string?, code: string?, at: string?): SpheresFile
 	return {
 		present = false, state = if why then "unavailable" else "missing", why = why,
-		owner = "hand", spheres = {}, placements = {}, lists = {}, tree = nil, home = home,
+		owner = "hand", spheres = {}, placements = {}, projects = {}, lists = {}, tree = nil, home = home,
 		problems = if code then { { code = code, at = at or "" } } else {},
 		has_remotes = false, markers = {},
 	}
@@ -374,6 +376,15 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 			if reg.placements[normal] == nil then reg.placements[normal] = name end
 		else problem("unknown_sphere", at) end
 	end
+	-- Read for the access check alone: Simul does not edit the entries, so a broken one is left out.
+	local projects = J.get(tree, "projects")
+	for _, path in keys(projects) do
+		local folder, deny = folder_path(path, base), {}
+		for _, name in items(J.get(J.get(projects, path), "deny")) do
+			if reg.lists[name] then table.insert(deny, name) end
+		end
+		if folder and #deny > 0 then table.insert(reg.projects, { folder = folder, deny = deny }) end
+	end
 	return reg
 end
 
@@ -401,6 +412,10 @@ function Spheres.canonical(reg: SpheresFile, resolve: (string) -> string?): Sphe
 			end
 		end
 		out.spheres[i] = entry
+	end
+	out.projects = {}
+	for i, entry in reg.projects do
+		out.projects[i] = { folder = resolve(entry.folder) or entry.folder, deny = entry.deny }
 	end
 	out.placements = {}
 	for _, key in keys(J.get(reg.tree, "placements")) do
@@ -803,7 +818,11 @@ function Spheres.merge(tree: any, entries: { any }, source: string, home: string
 			if source == "import" and J.get(found, "from") == "seed" then
 				local name = J.get(entry, "name")
 				if Spheres.valid_name(name) and not taken_names(out, found)[name] then
-					Spheres.rename(out, J.get(found, "name"), name)
+					local old = J.get(found, "name")
+					-- As the editor's rename and seed.ts: the sphere last shown keeps being it.
+					if Spheres.rename(out, old, name) == nil and Spheres.editor_value(out, "last") == old then
+						Spheres.set_editor(out, "last", name)
+					end
 				end
 				J.del(found, "from")
 			end
@@ -886,6 +905,47 @@ function Spheres.add(tree: any, path: string, home: string, name: string?, from:
 	return free, nil
 end
 
+-- J.set, at a place the key had.
+local function set_at(obj: any, key: string, value: any, at: number)
+	table.insert(obj.keys, math.min(at, #obj.keys + 1), key)
+	obj.map[key] = value
+end
+
+-- A skill that Kit keeps off for one source in one sphere (source_skill_denies.<id>.<sphere>).
+export type DenyRow = { id: string, at: number, value: any }
+
+function Spheres.denies(tree: any, name: string): { DenyRow }
+	local all = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "source_skill_denies")
+	local out: { DenyRow } = {}
+	for _, id in keys(all) do
+		local rows = J.get(all, id)
+		local at = table.find(keys(rows), name)
+		if at then table.insert(out, { id = id, at = at, value = J.get(rows, name) }) end
+	end
+	return out
+end
+
+-- Puts them back under `name`, each at its old place; a row that is there now stays.
+function Spheres.put_denies(tree: any, name: string, denies: { DenyRow })
+	if #denies == 0 then return end
+	local mine = Spheres.editor(tree)
+	local all = J.get(mine, "source_skill_denies")
+	if not J.is_obj(all) then
+		all = J.obj()
+		J.set(mine, "source_skill_denies", all)
+	end
+	for _, row in denies do
+		local rows = J.get(all, row.id)
+		if not J.is_obj(rows) then
+			rows = J.obj()
+			J.set(all, row.id, rows)
+		end
+		if J.get(rows, name) == nil then
+			set_at(rows, name, J.copy(row.value), row.at)
+		end
+	end
+end
+
 local function rename_editor_references(tree: any, old: string, new: string?)
 	local editor = J.get(J.get(tree, "editors"), Spheres.EDITOR)
 	local key = "pattern-kept:" .. old
@@ -893,6 +953,22 @@ local function rename_editor_references(tree: any, old: string, new: string?)
 	if value ~= nil then
 		J.del(editor, key)
 		if new then J.set(editor, "pattern-kept:" .. new, value) end
+	end
+	-- A skill refused in the sphere stays refused under its new name, and goes with a removed sphere: a later one of
+	-- that name starts without it. A row that the new name had belongs to no sphere.
+	local denies = J.get(editor, "source_skill_denies")
+	for _, id in keys(denies) do
+		local rows = J.get(denies, id)
+		if not J.is_obj(rows) then continue end
+		if new then
+			J.del(rows, new)
+			local at = table.find(rows.keys, old)
+			if at then
+				rows.keys[at], rows.map[new], rows.map[old] = new, rows.map[old], nil
+			end
+		else
+			J.del(rows, old)
+		end
 	end
 	-- Keep the adopted bundle's sphere through a rename or its inverse.
 	local adopted = J.get(editor, "adopted_bundles")
@@ -940,7 +1016,9 @@ local function rename_references(tree: any, old: string, new: string?)
 end
 
 type InboundUse = { source: any, indices: { number }, remaining: any, duplicate: boolean, ambiguous: boolean, named: number }
-export type RemovedReferences = { placements: { string }, uses: { InboundUse } }
+export type RemovedReferences = { placements: { string }, uses: { InboundUse }, denies: { DenyRow }?,
+	-- The adopted bundles that named it, each with the place of its `sphere` key.
+	adopted: { { bundle: string, at: number } }? }
 
 local function same_source(node: any, source: any): boolean
 	if not J.is_arr(J.get(node, "also_use")) or #node.keys ~= #source.keys + 1 then return false end
@@ -962,11 +1040,20 @@ local function same_remaining(uses: any, remaining: any, removed: string): boole
 end
 
 local function references(tree: any, name: string, removed_at: number): RemovedReferences
-	local refs: RemovedReferences = { placements = {}, uses = {} }
+	local refs: RemovedReferences = { placements = {}, uses = {}, denies = Spheres.denies(tree, name) }
 	local placements = J.get(tree, "placements")
 	for _, path in keys(placements) do
 		if J.get(placements, path) == name then table.insert(refs.placements, path) end
 	end
+	local adopted = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "adopted_bundles")
+	local held: { { bundle: string, at: number } } = {}
+	for _, bundle in keys(adopted) do
+		local record = J.get(adopted, bundle)
+		if J.is_obj(record) and J.get(record, "sphere") == name then
+			table.insert(held, { bundle = bundle, at = table.find(record.keys, "sphere") :: number })
+		end
+	end
+	refs.adopted = held
 	local nodes = sphere_nodes(tree)
 	for at, node in nodes do
 		if at ~= removed_at then
@@ -1064,6 +1151,12 @@ function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferenc
 			elseif not table.find(uses.items, name) then
 				for _, i in ref.indices do table.insert(uses.items, math.min(i, #uses.items + 1), name) end
 			end
+		end
+		if refs.denies then Spheres.put_denies(tree, name, refs.denies) end
+		local adopted = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "adopted_bundles")
+		for _, held in refs.adopted or {} do
+			local record = J.get(adopted, held.bundle)
+			if J.is_obj(record) and J.get(record, "sphere") == nil then set_at(record, "sphere", name, held.at) end
 		end
 	end
 	table.insert(items, insert_at, node)

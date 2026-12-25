@@ -328,6 +328,46 @@ local function moved_to(st, key)
 	return moved_from(st, key, st.prior_keys) or moved_from(st, key, st.full_keys)
 end
 
+-- An item renamed in its file keeps its path: the one item of its kind there. An MCP server does not, since
+-- its name is its key in a file that holds several.
+local function renamed_in_place(st, key)
+	if st.model.by_key[key] then return nil end
+	local parts = string.split(key, "\0")
+	local kind, path = parts[1], parts[2]
+	if kind == "mcp" then return nil end
+	local found
+	for _, item in st.model.items do
+		if item.kind == kind and item.path == path then
+			if found then return nil end
+			found = item.key
+		end
+	end
+	-- An item that was listed beside this key is another item, not its new name.
+	if found and st.prior_keys and st.prior_keys[found] and (not st.full_keys or st.full_keys[found]) then return nil end
+	return found
+end
+
+-- The field text that no field shows: the last full check did not list its item, or the file did not offer its
+-- field (`draft.hidden`). A scan never drops it: it comes back, or goes when the reader discards it.
+function Kit.kept_text(st)
+	local out = {}
+	if not st.model or st.provisional or st.write_busy or st.recover_id then return out end
+	for key, drafts in st.field_drafts do
+		local unlisted, fields = not st.model.by_key[key], {}
+		for field, draft in drafts do
+			if unlisted or draft.hidden then
+				table.insert(fields, { field = field, text = draft.text or draft.texts and table.concat(draft.texts, " | ") })
+			end
+		end
+		if #fields == 0 then continue end
+		table.sort(fields, function(a, b) return a.field < b.field end)
+		local parts = string.split(key, "\0")
+		table.insert(out, { key = key, name = parts[#parts], fields = fields })
+	end
+	table.sort(out, function(a, b) return a.key < b.key end)
+	return out
+end
+
 -- `mode`: "full" or "light" for a scan; "cache" for the last full reply from
 -- disk and "paint" for a light reply before the first full one. Those two only
 -- show rows: they start no other check and change no state of their own.
@@ -363,7 +403,8 @@ local function receive(st, data, mode)
 		st.undo = nil
 		if st.callbacks.save then st.callbacks.save() end
 	end
-	-- What the reader typed follows a move; drafts of items that a full scan no longer finds go with them.
+	-- What the reader typed follows a move or a rename. A scan that does not list its item keeps field text
+	-- (`Kit.kept_text`); the project folder of an item that a full scan no longer finds goes.
 	-- While a write or a recovery runs, the scan can show a new name before the reply has moved the text to it.
 	if not shown and not (st.write_busy or st.recover_id) then
 		local either = mode == "full" and st.either
@@ -382,14 +423,12 @@ local function receive(st, data, mode)
 			for key in drafts do held[key] = true end
 		end
 		for key in held do
-			local to = moved_to(st, key)
+			local to = moved_to(st, key) or renamed_in_place(st, key)
 			local item = to and st.model.items[st.model.by_key[to]]
 			if item then Write.moved(st, key, to, item.name, item.kind, item.path) end
 		end
-		for _, drafts in if mode == "full" then { st.field_drafts, st.project_drafts } else {} do
-			for key in drafts do
-				if not st.model.by_key[key] then drafts[key] = nil end
-			end
+		for key in if mode == "full" then st.project_drafts else {} do
+			if not st.model.by_key[key] then st.project_drafts[key] = nil end
 		end
 	end
 	st.fingerprint, st.reach, st.lists = data.fingerprint, data.reach, data.lists or {}
@@ -412,6 +451,8 @@ local function receive(st, data, mode)
 	st.stamp += 1
 	-- A failed first full scan keeps its error under estimates: no full scan runs then.
 	if not (light and st.provisional) then st.error = nil end
+	-- A sheet with nothing left to show closes: it does not open by itself when text is kept again.
+	if st.drafts_ask and #Kit.kept_text(st) == 0 then st.drafts_ask = nil end
 	settle(st)
 	run_queued(st)
 	-- Cells clicked during a change apply only after a full check: a light reply can keep old cells.
@@ -791,6 +832,7 @@ end
 
 function Kit.leave(st)
 	if not st then return end
+	st.drafts_ask = nil
 	-- Text in a field that did not save waits in its draft (kit_write `note_draft`) and is back in the field on
 	-- the next visit, not saved on the way out. Undo stays until the next change.
 	Sources.leave(st)
@@ -1368,6 +1410,19 @@ function Kit.act(st, act, value)
 	elseif act == "kit-start-budget" and st.display and st.callbacks.set_budget then
 		if StartBudget.valid(value) and value ~= st.callbacks.budget() then st.callbacks.set_budget(value); scan(st) end
 	elseif act == "kit-refresh" then scan(st)
+	elseif act == "kit-drafts-review" then st.drafts_ask = true
+	elseif act == "kit-drafts-keep" then st.drafts_ask = nil
+	elseif act == "kit-drafts-discard" then
+		-- Only what the sheet showed: a scan since then can have changed the list.
+		if not st.drafts_ask or tonumber(value) ~= st.stamp then return true end
+		for _, kept in Kit.kept_text(st) do
+			local drafts = st.field_drafts[kept.key]
+			for _, row in kept.fields do drafts[row.field] = nil end
+			if not next(drafts) then st.field_drafts[kept.key] = nil end
+		end
+		st.drafts_ask = nil
+		if st.callbacks.save then st.callbacks.save() end
+		mark(st)
 	elseif act == "kit-find" then
 		-- Find alone takes the typing: the Projects path keeps its text and lets go of the keys.
 		st.find, st.display, st.project_focus = true, nil, nil; st.callbacks.focus(FIND)
@@ -1724,6 +1779,8 @@ function Kit.key(st, key, bound)
 	end
 	-- Manage this Kit here? closes on esc like every Kit sheet; on the phone esc is its pull.
 	if plain and name == "escape" and st.owner_claim then Kit.act(st, "kit-owner-claim-no"); return true end
+	-- Esc is the sheet's only while it shows: a form or Recent changes over it takes its own.
+	if plain and name == "escape" and st.drafts_shown then Kit.act(st, "kit-drafts-keep"); return true end
 	-- Recent changes closes on esc; no key in it undoes.
 	if st.history then
 		if plain and name == "escape" then st.history = nil end

@@ -143,6 +143,7 @@ export type Agent = {
 	re_question: boolean?, -- TurnFacts.re_question
 	omp_session: string?,
 	forked_from: { string }?, -- Contracts.Agent.forked_from
+	guessed: boolean?, -- Contracts.Agent.guessed
 	lineage: Contracts.Lineage?,
 	-- Whom it reports to now and the lead's messages your leave cancelled
 	-- (Contracts.reports_to, from its lineage and your kv choice).
@@ -1430,7 +1431,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, dismissed_at = a.dismissed_at, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
-			omp_session = a.omp_session, forked_from = a.forked_from, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
+			omp_session = a.omp_session, forked_from = a.forked_from, guessed = a.guessed, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
 			remote = a.remote,
 			reason = if simul.mid_turn(a) then a.midturn
 				elseif a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" }
@@ -1674,6 +1675,8 @@ export type Settings = {
 	-- 0.168.0: on the phone, Tern's own top bar goes while the roster is on
 	-- screen (base.css, root class `is-barless`); on by default since 0.169.0.
 	bar_hide: boolean,
+	-- Contracts.Settings, lib/way_back.luau; on by default.
+	phone_return: boolean,
 	-- 0.234.0 (Contracts.Settings): views follow the Focus; on by default.
 	follow_focus: boolean,
 	-- 0.173.0 (Contracts.Settings): where Simul's arrival banner shows
@@ -1696,7 +1699,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, bar_hide = true, phone_return = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1742,6 +1745,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
+	if type(raw.phone_return) == "boolean" then
+		out.phone_return = raw.phone_return
+	end
 	if type(raw.follow_focus) == "boolean" then
 		out.follow_focus = raw.follow_focus
 	end
@@ -1768,6 +1774,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.keep_awake = not settings.keep_awake
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
+	elseif name == "phone_return" then
+		out.phone_return = not settings.phone_return
 	elseif name == "follow_focus" then
 		out.follow_focus = not settings.follow_focus
 	end
@@ -2568,7 +2576,7 @@ end
 -- agents in its queue) or "yield" (another window holds it with as many or
 -- more). A window lists only the agents of its own sessions: an empty second
 -- window that held the lease wrote an empty queue, and the bar stayed blank
--- while agents needed the user. So a window that lists no agents never takes
+-- while agents needed the user. So a window that has no agent (listed or parked) never takes
 -- the lease, not even a stale one: the window with the agents takes it back
 -- when it polls again. A holder that loses its agents keeps the lease and
 -- writes the empty queue. A lease without a count, written by an older

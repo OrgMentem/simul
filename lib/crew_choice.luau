@@ -39,7 +39,8 @@ function CrewChoice.save(api: any, list: C.List?, agent: C.Agent, leaving: boole
 		notice("Could not read the crew choice, try again")
 		return false
 	end
-	local old = C.read_report(raw)
+	-- With none of its own yet, the one it took from a session it continues.
+	local old = C.read_report(raw) or C.choice(api.kv.get, agent.omp_session :: string, agent.forked_from)
 	local cancelled: { string } = if old ~= nil and old.cancelled ~= nil then table.clone(old.cancelled) else {}
 	if leaving then
 		-- Every open message to the worker: the host's ledger (the parent

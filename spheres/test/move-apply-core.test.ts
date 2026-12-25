@@ -105,6 +105,7 @@ test("source replacement and concurrent changes never overwrite unexpected value
 	fs.rmdirSync(f.from); fs.renameSync(path.join(f.root, "taken-away"), f.from);
 	git(other, "remote", "set-url", "--push", "origin", "/unrelated");
 	put(path.join(wt, ".git"), "gitdir: /do/not/overwrite\n");
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "conflicts"], p, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
 	const data = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
 	data.placements[f.from] = null;
 	put(f.spheres, data);
@@ -572,4 +573,103 @@ test.each(["a missing plan", "a new parent folder"])("an unknown move that recov
 		fs.mkdirSync(from);
 	}
 	expect(onward()).toBeNull();
+});
+
+test.each(["hand-owned file", "old placement"])("a spheres repair that cannot be written refuses the move before the rename: %s", state => {
+	f = fixture();
+	const { from, to, spheres } = f, hand = state === "hand-owned file";
+	const policy = { version: 2, owner: hand ? "hand" : "tools", lists: { S: { items: ["tool:edit"] } }, spheres: [{ name: "work", deny: ["S"] }],
+		placements: { [from]: "work", ...(!hand && { [to]: "work" }) } };
+	put(spheres, policy);
+	const plan = f.plan(), why = hand ? `${spheres} has owner "hand"; programs do not write it` : `A placement already names ${to}`;
+	expect(plan.refuse as string).toBe(why);
+	expect(f.apply(plan)).toMatchObject({ outcome: "refused", moved: false, refused: why });
+	// A plan of an older version holds the conflict and no refusal.
+	plan.refuse = null;
+	plan.id = digest(plan);
+	expect(f.apply(plan, "older")).toMatchObject({ outcome: "refused", moved: false, refused: why });
+	expect([fs.existsSync(from), f.callsCount()]).toEqual([true, 0]);
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(policy);
+});
+
+test("Retry ends a move whose spheres conflict someone corrected by hand", () => {
+	f = fixture();
+	const { from, to, spheres, moves } = f;
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } };
+	put(spheres, policy);
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "older"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	// An older version moved the folder with a conflict in its plan.
+	const why = `${spheres} has owner "hand"; programs do not write it`;
+	const file = path.join(moves, "older.plan"), plan = JSON.parse(fs.readFileSync(file, "utf8")) as Plan;
+	plan.changes.find(row => row.kind === "spheres_file")!.conflict = why;
+	plan.id = digest(plan);
+	put(file, plan);
+	const journal = path.join(moves, "older.json");
+	put(journal, { ...JSON.parse(fs.readFileSync(journal, "utf8")), id: plan.id });
+	const retry = () => f!.json<Result & { resume: { state: string } }>(["apply", "--exec-id", "older", "--only", "spheres"]);
+	put(spheres, { ...policy, owner: "hand" });
+	expect(retry().failed).toContainEqual({ id: "spheres", why });
+	const corrected = { ...policy, owner: "hand", placements: { [to]: "work" } };
+	put(spheres, corrected);
+	expect(retry()).toMatchObject({ failed: [], done: expect.arrayContaining(["spheres"]), resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(corrected);
+});
+
+test.each(["placement", "projects folder", "folder rule"])("a session that starts before the spheres repair keeps the deny of a moved %s", kind => {
+	f = fixture();
+	const { from, to, spheres, root } = f, wt = path.join(root, "linked");
+	repo(from);
+	git(from, "worktree", "add", "-qb", "linked", wt);
+	const rules = (folder: string) => ({ version: 2, owner: "tools", lists: { Private: { items: ["tool:edit"] } },
+		spheres: [{ name: "work", deny: ["Private"], ...(kind === "projects folder" && { projects_folder: folder }),
+			...(kind === "folder rule" && { auto_adds: [{ kind: "folder", value: folder }] }) }],
+		...(kind === "placement" && { placements: { [folder]: "work" } }) });
+	put(spheres, rules(from));
+	const deny = (dir: string) => JSON.parse(Bun.spawnSync([process.execPath, cli, "which", dir, "--json"], { env: f!.env }).stdout.toString()).deny;
+	const plan = f.plan();
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "stopped"], plan, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	expect(deny(to)).toEqual(["Private"]);
+	// The linked worktree names the old checkout until its repair.
+	expect(deny(wt)).toEqual(["Private"]);
+	// A worktree that the move cannot repair holds the spheres repair, so the deny stays.
+	fs.renameSync(wt, `${wt}-away`);
+	const held = f.json<Result & { resume: { state: string } }>(["recover", "--exec-id", "stopped"]);
+	expect(held.failed).toContainEqual({ id: "spheres", why: `Repair the worktree first: ${wt}` });
+	expect(held.resume.state).toBe("blocked");
+	fs.renameSync(`${wt}-away`, wt);
+	expect(deny(wt)).toEqual(["Private"]);
+	for (const id of [`wt:${wt}`, "spheres"]) f.json(["apply", "--exec-id", "stopped", "--only", id]);
+	expect(f.json<{ journal: Journal }>(["status", "--exec-id", "stopped"]).journal).toMatchObject({ outcome: "success", failed: [] });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(rules(to));
+	expect([deny(to), deny(wt)]).toEqual([["Private"], ["Private"]]);
+});
+
+test("a move journal of an older version, with no fence for its placement, still recovers", () => {
+	f = fixture();
+	const { from, to, spheres, moves } = f;
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } });
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "older"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	// That version planned a plain spheres repair and published no fence.
+	const file = path.join(moves, "older.plan"), plan = JSON.parse(fs.readFileSync(file, "utf8")) as Plan;
+	delete plan.changes.find(row => row.kind === "spheres_file")!.kit;
+	plan.id = digest(plan);
+	put(file, plan);
+	const journal = path.join(moves, "older.json"), saved = JSON.parse(fs.readFileSync(journal, "utf8"));
+	put(journal, { ...saved, id: plan.id });
+	fs.unlinkSync(path.join(f.env.XDG_STATE_HOME!, "simul", "kit-journal", ".folder-move"));
+	expect(f.json<Result>(["recover", "--exec-id", "older"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({ [to]: "work" });
+});
+
+test("Recover accepts a worktree pointer that git worktree repair wrote", () => {
+	f = fixture();
+	const { from, to, spheres, root } = f, wt = path.join(root, "linked");
+	repo(from);
+	git(from, "worktree", "add", "-qb", "linked", wt);
+	put(path.join(wt, ".git"), `gitdir: ${path.relative(wt, path.join(from, ".git", "worktrees", "linked"))}\n`);
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } });
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "repaired"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	git(to, "worktree", "repair", wt);
+	expect(f.json<Result>(["recover", "--exec-id", "repaired"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({ [to]: "work" });
 });

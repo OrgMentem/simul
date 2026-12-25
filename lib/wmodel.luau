@@ -335,7 +335,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 			progress = cut_progress(facts.progress)
 		end
 		if facts.tool ~= nil then
-			local cut: C.Tool = { name = simul.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
+			local cut: C.Tool = { name = simul.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool), more = facts.tool.more }
 			tool = cut
 		end
 		if facts.step ~= nil then
@@ -453,7 +453,7 @@ end
 -- handed work to a partner that never took it, the classified reason of this
 -- idle spell's turn, else a plain finished turn. A turn written long before the
 -- spell began is an older turn's, and its reason does not apply.
-local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
+local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?, unlinked: boolean?): C.Reason
 	if agent.undrawn == true then
 		return { kind = "undrawn", source = "signal", open_todos = open_todos(facts) }
 	end
@@ -481,7 +481,7 @@ local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?,
 	if agent.result == "failed" or (facts ~= nil and facts.stop == "error" and of_spell(agent, facts)
 		and (facts.turn_started == nil or (facts.turn_at :: number) >= facts.turn_started)) then
 		return { kind = "failed", source = "signal", open_todos = open }
-	elseif agent.link_reason then
+	elseif agent.link_reason and not unlinked then
 		return agent.link_reason
 	end
 	if facts ~= nil then
@@ -734,6 +734,7 @@ function WModel.build(input: Input): C.List?
 			omp_session = agent.omp_session,
 			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
+			guessed = agent.guessed,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,
 			cancelled = agent.cancelled,
@@ -874,7 +875,8 @@ function WModel.build(input: Input): C.List?
 		if lane == "needs" then
 			row.reason = reason_of(agent, facts, d.need, live)
 		end
-		row.turn_reason = (row.reason or reason_of(agent, facts, nil, nil)).kind
+		-- How the turn itself ended: what a message left open is not that.
+		row.turn_reason = (if row.reason ~= nil and row.reason ~= agent.link_reason then row.reason else reason_of(agent, facts, nil, nil, true)).kind
 		if agent.state == "waiting_input" then
 			row.dialog = live or d.dialog
 			-- A prompt without a readable dialog can still have a question in
@@ -1110,7 +1112,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "")
 		end
 		local tool = agent.tool
-		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) else "")
+		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) .. "\1" .. tostring(if tool.more ~= nil then #tool.more else 0) else "")
 		local step = agent.step
 		local waits = if step ~= nil then step.waits else nil
 		local waited: { string } = {}
@@ -1126,7 +1128,7 @@ function WModel.key(list: C.List): string
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
 		table.insert(parts, field(agent.released) .. "\1" .. field(agent.unreported) .. "\1" .. field(agent.cwd_gone))
-		table.insert(parts, field(agent.omp_session) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
+		table.insert(parts, field(agent.omp_session) .. "\1" .. field(agent.guessed) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
@@ -1258,11 +1260,15 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	local placed = Links.place_all(by_pane, now, edges)
 	for _, a in agents do
 		a.lane = placed[a.pane].lane
-		if placed[a.pane].kind then
+		-- A failed turn stays the reason (as `reason_of` ranks it).
+		if placed[a.pane].kind and not (a.reason ~= nil and a.reason.kind == "failed") then
 			local p = placed[a.pane]
 			local target = if p.target then by_pane[p.target] else nil
 			local name = if target then select(2, simul.title_parts(target.title)) or target.title else "Agent"
 			a.reason = { kind = p.kind :: C.ReasonKind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
+		elseif a.lane ~= "needs" and a.reason ~= nil and (a.reason.kind == "unanswered" or a.reason.kind == "not_taken") then
+			-- What its own window could not see it waits for.
+			a.reason = nil
 		end
 	end
 	facts.projects += added_projects
@@ -1327,6 +1333,14 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		background = own.background,
 		background_more = own.background_more,
 	}
+	-- A window that closed and one that lists the pane again: one row apiece.
+	if own.background ~= nil then
+		local left: { C.Background } = {}
+		for _, row in own.background do
+			if not listed[row.pane] then table.insert(left, row) end
+		end
+		list.background = left
+	end
 	Links.project(list, edges)
 	return list
 end

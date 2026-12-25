@@ -53,6 +53,11 @@ function operands(raw: Raw, from: string, to: string, knownKeys: Set<string>, na
 	return { placements, folders, ...(Object.keys(projects).length && { projects }), ...(Object.keys(adopted).length && { adopted }), ...(typeof kit_folder === "string" && { kit_folder }) };
 }
 
+/** A fence for placements and folder rules alone. Only what moves must match the plan: other edits of the spheres
+ * file do not change it. */
+export const rulesOnly = ({ kit, expected }: SpheresChange) =>
+	Boolean(kit?.rules && !kit.root && !kit.receipts.length && !expected.projects);
+
 export function sphereContextMatches(plan: Plan, lockedFile: string, ctx: LocalState): boolean {
 	const repair = plan.changes.find((change): change is SpheresChange => change.kind === "spheres_file");
 	if (!repair && plan.sphere === null && !lstat(lockedFile)) return true;
@@ -62,10 +67,12 @@ export function sphereContextMatches(plan: Plan, lockedFile: string, ctx: LocalS
 		const budget = new Budget(3000);
 		const links = new Map(plan.changes.flatMap(change => change.kind === "link" ? [[change.path, change] as const] : []));
 		const liveRepair = sphereChange(plan.from, plan.to, budget, ctx, links);
-		if (budget.incomplete.size) return false;
+		if (budget.incomplete.size || repair && liveRepair?.conflict) return false;
 		if (!equal(liveRepair, repair ?? null)) {
-			if (repair?.kit || liveRepair?.kit) return false;
-			if (repair) {
+			if (repair && liveRepair && rulesOnly(repair) && rulesOnly(liveRepair)) {
+				if (!equal(liveRepair.expected, repair.expected) || !equal(liveRepair.bundlePaths, repair.bundlePaths)) return false;
+			} else if (repair?.kit || liveRepair?.kit && (repair || !rulesOnly(liveRepair))) return false;
+			else if (repair) {
 				// The policy writer checks changes to already reviewed operands.
 				// Do not start a move that would need a repair of a new operand.
 				if (!equal(liveRepair?.bundlePaths, repair.bundlePaths)) return false;
@@ -176,6 +183,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			return aliasPaths[file] = next;
 		}
 		const bindings = basedOn(raw), sources = bundleSources(raw), bundlePaths: NonNullable<SpheresChange["bundlePaths"]> = [];
+		let movedRules = false;
 		for (const sphere of raw.spheres) {
 			if (!budget.left) { budget.mark(folder); return null; }
 			if (!isMap(sphere) || typeof sphere.name !== "string") { nextSpheres.push(sphere); continue; }
@@ -200,6 +208,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				const value = folderPath(add.value);
 				return value === add.value ? add : { ...add, value };
 			}) : sphere.auto_adds;
+			movedRules ||= projects_folder !== sphere.projects_folder || !equal(auto_adds, sphere.auto_adds);
 			const bundles = Array.isArray(sphere.bundles)
 				? sphere.bundles.map(value => typeof value === "string" ? bundlePath(value) : value)
 				: sphere.bundles;
@@ -222,6 +231,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			delete nextPlacements[key];
 			nextPlacements[nextKey] = value;
 		}
+		movedRules ||= movedKeys.size > 0;
 		// A project entry follows its folder, so its deny stays in force there.
 		const projectEntries = isMap(raw.projects) ? raw.projects : undefined, nextProjects = { ...projectEntries };
 		const movedProjects = new Map<string, string>();
@@ -276,8 +286,8 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		if (writesPolicy && raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		const parents = moveParents(from, to);
 		const receipts = kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops, folderPath, bundlePath });
-		// A moved project entry goes through the fenced path: startups read the before or after policy for the folder's
-		// actual place until the repair, and a conflict refuses before the rename.
+		// A moved project entry, placement or folder rule goes through the fenced path: startups read the before or
+		// after policy for the folder's actual place until the repair, so a sphere's deny holds there too.
 		// A receipt whose steps or access reach into the Kit folder (or a consent record) keeps its checks. A
 		// receipt that only writes the spheres file, such as a project deny, does not depend on the Kit folder:
 		// the policy text it keeps can name the folder without using it.
@@ -289,7 +299,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		};
 		const rootRepair = kitMoving || (declared !== undefined && policyEntryMoves(file, target, from)) || kitLinks.length > 0
 			|| receipts.some(row => rootReceipt(row.key));
-		const needsKit = rootRepair || receipts.length > 0 || movedProjects.size > 0;
+		const needsKit = rootRepair || receipts.length > 0 || movedProjects.size > 0 || movedRules;
 		if (!writesPolicy && !needsKit) return null;
 		const policy = needsKit ? evidence(target) : null;
 		// The Kit folder can be offline when the move does not reach it.
@@ -300,6 +310,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			identity: { dev: String(kitStat.dev), ino: String(kitStat.ino), birth: String(kitStat.birthtimeNs) } } : {}, { parents, policy,
 			receipts, files: kitReceiptPaths(ctx, receipts), links: kitLinks.sort(),
 			...(!writesPolicy && { readOnlyPolicy: true as const }),
+			...(movedRules && { rules: true as const }),
 			...(Object.keys(folderPaths).length ? { folderPaths } : {}),
 			...(Object.keys(aliasPaths).length ? { aliasPaths } : {}) }) : undefined;
 		const change: SpheresChange = { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
@@ -315,10 +326,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, to: string, h: string, bridgeRoot?: string) {
 	const root = change.kit!.root;
 	const after = change.kit!.readOnlyPolicy ? structuredClone(raw) : patchMovePolicy(structuredClone(raw), change);
-	// A linked worktree outside the move names the old primary checkout until its Git repair: the after view
-	// keeps each moved project entry at the old path too, so that worktree keeps the deny.
-	if (change.expected.projects && isMap(after.projects))
-		for (const [key, entry] of Object.entries(change.expected.projects)) if (!Object.hasOwn(after.projects, key)) after.projects[key] = entry;
+	keepOldPaths(after, change);
 	if (!root) return { configured: change.file, from, to, before: raw, after };
 	const next = rebase(root, from, to), before = structuredClone(raw);
 	function project(view: Raw, activeRoot: string) {
@@ -343,6 +351,29 @@ export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, t
 	project(before, bridgeRoot ?? root);
 	project(after, bridgeRoot ?? next);
 	return { configured: change.file, from, to, before, after };
+}
+
+/** A linked worktree outside the move names the old primary checkout until its Git repair, and only project
+ * entries reach it then. So the after view keeps each moved project entry at the old path too, and gives the old
+ * path of each moved placement and folder rule its sphere's denies. */
+function keepOldPaths(after: Raw, change: SpheresChange) {
+	const projects: Raw = isMap(after.projects) ? after.projects : {};
+	for (const [key, entry] of Object.entries(change.expected.projects ?? {})) if (!Object.hasOwn(projects, key)) projects[key] = entry;
+	const spheres = array(after.spheres).filter(isMap);
+	const keep = (folder: string, name: unknown) => {
+		const deny = array(spheres.find(sphere => sphere.name === name)?.deny);
+		if (!deny.length) return;
+		const entry = projects[folder];
+		projects[folder] = { deny: [...new Set([...array(isMap(entry) ? entry.deny : undefined), ...deny])] };
+	};
+	for (const [key, name] of Object.entries(change.expected.placements)) if (!Object.hasOwn(change.desired.placements, key)) keep(key, name);
+	const rules = (part: Raw) => [...(typeof part.projects_folder === "string" ? [part.projects_folder] : []),
+		...array(part.auto_adds).flatMap(add => isMap(add) && add.kind === "folder" && typeof add.value === "string" ? [add.value] : [])];
+	for (const [name, part] of Object.entries(change.expected.folders)) {
+		const now = rules(change.desired.folders[name]);
+		for (const folder of rules(part)) if (!now.includes(folder)) keep(folder, name);
+	}
+	if (Object.keys(projects).length) after.projects = projects;
 }
 
 function patchBundlePaths(raw: Raw, change: SpheresChange) {
@@ -421,7 +452,6 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		arrived(file: string): boolean;
 		/** False: the file no longer holds `base`, and nothing was written. */
 		publish(file: string, raw: Raw, base: string): boolean; finish(file: string): void }) {
-	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
 	const knownKeys = new Set([change.expected, change.desired].flatMap(side => [...Object.keys(side.placements), ...Object.keys(side.projects ?? {})]));
 	const names = new Set(Object.keys(change.expected.folders)), records = new Set(Object.keys(change.expected.adopted ?? {}));
@@ -433,6 +463,15 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			const current = linkTarget(kit.policyEntry.entry);
 			if (current !== kit.policyEntry.stage && current !== file) throw new Error(`${kit.policyEntry.entry} no longer names the Kit policy`);
 		} else if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
+		if (change.conflict) {
+			// The plan cannot write this change. A file that someone gave the planned values needs no write.
+			kit?.arrived(file);
+			const raw = parseWriterJson(text(file) ?? "null");
+			if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names, records), change.desired)
+				|| patchBundlePaths(raw, change) || leftBehind(raw, from, to)) throw new Error(change.conflict);
+			kit?.finish(file);
+			return;
+		}
 		if (change.kit?.readOnlyPolicy) {
 			if (kit!.arrived(file)) {
 				const raw = parseWriterJson(text(file) ?? "null");

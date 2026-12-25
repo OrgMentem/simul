@@ -245,10 +245,18 @@ local Proc = {
 	last_read = nil :: number?, -- the pane whose transcript was read last (next_extract)
 	info = {} :: { [number]: any },
 	due = {} :: { [number]: number },
+	unanswered = {} :: { [number]: number }, -- by pane: the looks in a row that gave no answer
 	looked = {} :: { [number]: number },
 	program = {} :: { [number]: string },
+	-- The panes whose link went and whose transcript memos are not yet
+	-- forgotten: when it went (tern.now()), or true once a later look shows
+	-- that no omp is there (`Proc.confirm_unlinked`).
+	unlinked = {} :: { [number]: number | boolean },
 	latest = nil :: string?,
 	bin = nil :: string?,
+	-- A window's request not yet answered by a stored look, by kind
+	-- (`Proc.requested`).
+	owed = {} :: { [string]: { at: number, left: number } },
 	-- The session files the windows last reported (kv `omp_files`), and whether
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
@@ -538,8 +546,11 @@ local function relink()
 		-- A link that goes keeps its facts a while; drop_pane adds its reason
 		-- (lib/moves.luau).
 		for pane, link in links do
-			if out[pane] == nil and link.facts ~= nil and link.via ~= "remote" then
-				Proc.parted[pane] = { facts = link.facts, at = os.time() }
+			if out[pane] == nil and link.via ~= "remote" then
+				Proc.unlinked[pane] = tern.now()
+				if link.facts ~= nil then
+					Proc.parted[pane] = { facts = link.facts, at = os.time() }
+				end
 			end
 		end
 		-- Tern's inspect sees this machine's panes only: a remote pane's link
@@ -548,6 +559,9 @@ local function relink()
 			if link.via == "remote" and out[pane] == nil then
 				out[pane] = link
 			end
+		end
+		for pane in out do
+			Proc.unlinked[pane] = nil
 		end
 		links = out
 		-- A link that went or came changes what `turns_v2` and `versions` hold.
@@ -695,6 +709,22 @@ local function note_programs(info: any)
 	Proc.program = seen
 end
 
+-- A link can be missing for one look. A later `tern inspect`, asked after the
+-- link went, that lists the pane with no session file says the omp is gone:
+-- `step_turns` then forgets its transcript. An exited or hibernated omp's card
+-- still shows what it said.
+function Proc.confirm_unlinked(rows: { any }, asked: number)
+	for _, row in rows do
+		if type(row) == "table" then
+			local went = Proc.unlinked[row.pane]
+			if type(went) == "number" and went < asked and (row.omp_session_file == nil or row.omp_session_file == "")
+				and row.exited == nil and row.hibernated ~= true then
+				Proc.unlinked[row.pane] = true
+			end
+		end
+	end
+end
+
 -- The first window's inspect answer with the other open windows' panes: its
 -- own word wins for a pane that moved to it since their answers.
 function Proc.every_pane(info: any): any
@@ -737,6 +767,9 @@ local function run_inspect()
 		local all = info
 		if info ~= nil then
 			Proc.first = info
+			if type(info.panes) == "table" then
+				Proc.confirm_unlinked(info.panes, started)
+			end
 			local open = simul.open_windows(info)
 			if open ~= nil then
 				for window in Proc.others do
@@ -1061,7 +1094,7 @@ local turns_stamp = 0
 -- later reminder points back to (Reasons.earlier).
 local settled: { [number]: { turn: string, reason: Contracts.Reason, session: string?, forked: { string }?, cleared: boolean?, at: number? } } = {}
 local attempted: { [number]: string } = {}
-local pending: { [number]: { turn: string, at: number, wait: boolean? } } = {}
+local pending: { [number]: { turn: string, at: number, wait: Link? } } = {}
 -- The turn whose classifier input fell back to the feed's reply ends, by pane
 -- (logged once per turn).
 local logged_turn: { [number]: string } = {}
@@ -1782,9 +1815,11 @@ kick_classify = function()
 			return
 		end
 		local best_pane = 0
-		local best: { turn: string, at: number, wait: boolean? }? = nil
+		local best: { turn: string, at: number, wait: Link? }? = nil
 		for pane, job in pending do
-			if not job.wait and not classifying[pane] and not Classify.mid.running[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
+			-- `wait` is the link whose read the job is for: a link that replaced it
+			-- reads nothing for the job.
+			if (job.wait == nil or job.wait ~= sources()[pane]) and not classifying[pane] and not Classify.mid.running[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
 				best_pane, best = pane, job
 			end
 		end
@@ -1802,7 +1837,7 @@ kick_classify = function()
 		local model = classify_model()
 		if link ~= nil and facts ~= nil and facts.turn == best.turn and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
 			link.want_blocks, link.xseen = best.turn, nil
-			best.wait = true
+			best.wait = link
 			kick_extract()
 			if not extracting[lane_of(link)] then
 				-- Nothing started (no read to wait for): go on with what is known.
@@ -1812,6 +1847,9 @@ kick_classify = function()
 			continue
 		end
 		pending[best_pane] = nil
+		-- A link that has no facts yet (it was replaced): `settle` queues the turn
+		-- again once they are back.
+		if facts == nil and attempted[best_pane] == best.turn then attempted[best_pane] = nil end
 		if facts ~= nil and facts.turn == best.turn and replies ~= nil then
 			local from_agent = facts.start_irc ~= nil or facts.prompt_env ~= nil or facts.prompt_from ~= nil
 			local input = if model ~= nil then Transcript.classify_input(best_pane, Reasons.who(from_agent)) else nil
@@ -1848,8 +1886,7 @@ end
 local function lead_reply(facts: Contracts.TurnFacts): string
 	local choice: Contracts.Report? = nil
 	if facts.omp_session ~= nil then
-		local ok, raw = pcall(tern.kv.get, Contracts.report_key(facts.omp_session :: string))
-		if ok then choice = Contracts.read_report(raw) end
+		choice = Contracts.choice(tern.kv.get, facts.omp_session :: string, facts.forked_from)
 	end
 	local hand = Links.answered_lead(facts, choice)
 	if hand == nil then return "classify" end
@@ -2240,6 +2277,7 @@ local function drop_pane(pane: number)
 		Proc.parted[pane] = { facts = facts, settled = reason, at = os.time() }
 	end
 	Transcript.forget(pane)
+	Proc.unlinked[pane] = nil
 	settled[pane] = nil
 	attempted[pane] = nil
 	pending[pane] = nil
@@ -2259,6 +2297,11 @@ local function step_turns()
 	local current = sources()
 	for pane in attempted do
 		if current[pane] == nil then
+			drop_pane(pane)
+		end
+	end
+	for pane, gone in Proc.unlinked do
+		if gone == true then
 			drop_pane(pane)
 		end
 	end
@@ -2604,6 +2647,7 @@ local function publish_versions(now: number, asked: boolean)
 		value.at = now
 		require("./lib/store").set(host_api, VERSIONS_KEY, value)
 		versions_published = signature
+		if asked then Proc.owed.versions = nil end
 	end
 	Proc.dirty = false
 end
@@ -2640,12 +2684,19 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 					elseif key ~= nil then
 						local pane = tonumber(key)
 						if pane ~= nil then
-							-- No answer: the pane runs no process `tern process` can name.
 							local decoded, info = false, nil
 							if rest ~= nil and rest ~= "" then
 								decoded, info = pcall(tern.json.decode, rest)
 							end
-							Proc.info[pane] = if decoded and type(info) == "table" then info else nil
+							if decoded and type(info) == "table" then
+								Proc.info[pane], Proc.unanswered[pane] = info, nil
+							else
+								-- No answer for this pane: what was known stands. Asked
+								-- again three times, then with the heartbeat only.
+								local tries = (Proc.unanswered[pane] or 0) + 1
+								Proc.unanswered[pane] = tries
+								if tries <= 3 then Proc.due[pane] = tern.now() + 30000 end
+							end
 						end
 					end
 				end
@@ -2660,6 +2711,21 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 		versions_busy = false
 		warn_once("versions-spawn", "cannot run /bin/sh", tostring(err))
 	end
+end
+
+-- Whether a window's request of `kind` asks for a look now: a `new` one does,
+-- and one whose look stored nothing asks again 30 s later, three looks in all.
+-- What stores the look clears `Proc.owed[kind]`.
+function Proc.requested(kind: string, new: boolean, clock: number): boolean
+	if new then
+		Proc.owed[kind] = { at = clock, left = 3 }
+	end
+	local owed = Proc.owed[kind]
+	if owed == nil or owed.left == 0 or clock < owed.at then
+		return false
+	end
+	owed.at, owed.left = clock + 30000, owed.left - 1
+	return true
 end
 
 -- Looks at a pane's process when it is new here, when an event may have
@@ -2678,10 +2744,11 @@ local function check_versions()
 	local request = tern.kv.get(VERSIONS_REQUEST_KEY)
 	-- A number from a window; anything else (including nil) asks for nothing.
 	local stamp = tonumber(request)
-	local requested = stamp ~= nil and stamp > versions_request
-	if requested then
+	local new = stamp ~= nil and stamp > versions_request
+	if new then
 		versions_request = stamp :: number
 	end
+	local requested = Proc.requested("versions", new, clock)
 	local heartbeat = clock - versions_at >= VERSIONS_MS
 	if heartbeat then
 		versions_at = clock
@@ -2735,6 +2802,9 @@ local function check_versions()
 		if not current[pane] then
 			Proc.due[pane] = nil
 		end
+	end
+	for pane in Proc.unanswered do
+		if not current[pane] then Proc.unanswered[pane] = nil end
 	end
 	for pane in Proc.looked do
 		if not current[pane] then
@@ -2897,7 +2967,7 @@ function Proc.look_closed(info: any, started_s: number)
 		table.insert(args, key)
 	end
 	Proc.closed_busy = true
-	local others_at = os.time()
+	local others_at, asked = os.time(), tern.now()
 	local started = pcall(function()
 		require("./lib/deadline").run(tern, args, { timeout_ms = Proc.look_ms(#args - 5) }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
@@ -2916,6 +2986,7 @@ function Proc.look_closed(info: any, started_s: number)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
 					Proc.others[window :: string] = other.panes
+					Proc.confirm_unlinked(other.panes, asked)
 					add(other.panes, window :: string, others_at)
 					got += 1
 				end
@@ -3130,6 +3201,7 @@ local function run_background(asked: boolean)
 			end
 			local published, failure = pcall(publish_background, found, closed, gone, now, asked)
 			if published then
+				if asked then Proc.owed.background = nil end
 				Proc.background_ok = math.max(Proc.background_ok, launched)
 				Proc.background_gen += 1
 				Proc.background_answered = answered
@@ -3191,10 +3263,11 @@ local function check_background()
 	local request = tern.kv.get(BACKGROUND_REQUEST_KEY)
 	-- A number from a window; anything else (including nil) asks for nothing.
 	local stamp = tonumber(request)
-	local asked = stamp ~= nil and stamp > background_request
-	if asked then
+	local new = stamp ~= nil and stamp > background_request
+	if new then
 		background_request = stamp :: number
 	end
+	local asked = Proc.requested("background", new, tern.now())
 	if asked or tern.now() - background_at >= BACKGROUND_MS then
 		run_background(asked)
 	end
@@ -5232,10 +5305,11 @@ local function step()
 	-- while that pane runs the agent's session.
 	local Moves = require("./lib/moves")
 	local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
-	local moves, others = Moves.read(if ok_moves then raw_moves else nil, now, function(pane: number): string?
+	local moves, others = Moves.read(if ok_moves then raw_moves else nil, now, function(pane: number): (string?, { string }?)
 		local link = sources()[pane]
 		local facts = if link ~= nil and link.facts ~= nil then link.facts else carried_turns[pane]
-		return if facts ~= nil then facts.omp_session else nil
+		if facts == nil then return nil, nil end
+		return facts.omp_session, facts.forked_from
 	end)
 	if not Moves.same(moves, Proc.moves) then
 		Proc.moves = moves
@@ -5255,8 +5329,11 @@ local function step()
 	for pane, facts in carried_turns do
 		if facts.remote == nil then crew_facts[pane] = Moves.facts(facts, Proc.moves) end
 	end
+	-- Marked as `turns_v2` is when only the folder matched the transcript.
 	for pane, link in sources() do
-		if link.facts and link.via ~= "remote" then crew_facts[pane] = Moves.facts(link.facts, Proc.moves) end
+		if link.facts and link.via ~= "remote" then
+			crew_facts[pane] = Moves.facts(Feed.kept(link.facts, link.path, link.via), Proc.moves)
+		end
 	end
 	local present = seen
 	local function hold(pane: number, gone: any)

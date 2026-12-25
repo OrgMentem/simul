@@ -514,7 +514,7 @@ end
 -- pane (a resume), or LAND_S after the close when the host's rows never have
 -- it. Clear takes the landings that are no longer held: each then hides its
 -- host row in this roster (`cleared`) while the host keeps it.
--- The window answers a close of a closed window's row when its script starts,
+-- The window answers a close of a closed window's row when its script ends,
 -- and `tern close` can still fail or refuse. Such a landing is `sent` while the
 -- row is listed, and goes if the row still is LISTED_S after the send (longer
 -- than the script's limit). A row also leaves the list when no look answers or

@@ -40,8 +40,10 @@ interface Pending {
 }
 interface Status {
 	setting?: Setting; login?: boolean; ref?: Ref; checkedAt?: number; health?: Health; pending?: Pending; skipped?: string; seen?: string;
-	/** Old generations that stay because their files are not all Kit's. */
+	/** Old generations that stay because this host cannot show that their files are all Kit's. */
 	kept?: string[];
+	/** Those of them where it found a difference; of the others it knows nothing. */
+	changed?: string[];
 }
 interface Managed { bundle: string; record: Record; status: Status }
 interface Notice {
@@ -81,6 +83,26 @@ function readOptional<T>(file: string): T | undefined {
 
 function statusOf(ctx: LocalState, id: string): Status {
 	return readOptional<Status>(statusPath(ctx, id)) ?? {};
+}
+
+const addedSources = new WeakMap<Scan, Set<string>>();
+
+/**
+ * The setting in force. One that nobody chose is Text only just where the journals show that this host added the
+ * source: the choices made on that host are not in the Kit folder, so no other host applies by itself. Never saved.
+ */
+function settingOf(ctx: LocalState, scan: Scan, id: string, { setting }: Status): Setting {
+	if (setting) return setting;
+	let added = addedSources.get(scan);
+	if (!added) {
+		added = new Set();
+		// An unreadable journal throws here, so it can never make a source Text only.
+		// Any phase counts: Kit writes this journal only for an Add that this host drafted.
+		for (const { plan } of entries(ctx)) if (plan.source
+			&& (plan.op === "source-add" || plan.op === "source-adopt" && !plan.source.previousGeneration)) added.add(plan.source.id);
+		addedSources.set(scan, added);
+	}
+	return added.has(id) ? "text" : "tell";
 }
 
 function putStatus(ctx: LocalState, id: string, value: Status) {
@@ -238,7 +260,7 @@ function sourceInfo(ctx: LocalState, scan: Scan, source: Managed) {
 	const pending = status.pending;
 	return { id, bundle, name, remote, ref, commit, generation, skills: shownSkills(ctx, source), spheres: reachSpheres(scan, bundle),
 		attached: directSpheres(scan, bundle),
-		setting: status.setting ?? "text", login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
+		setting: settingOf(ctx, scan, id, status), login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
 		pending: pending && { commit: pending.commit, changes: pending.changes, conflicts: pending.conflicts },
 		undo: journal?.phase === "done" && !journal.undo && !journal.closed && !undoGone(journal) ? receipt : undefined,
 		log: updatedAt && { at: updatedAt, files: changedFiles, unread: status.seen !== record.generation } };
@@ -273,7 +295,8 @@ function notices(ctx: LocalState, scan: Scan, sources: Managed[], waiting = fals
 		for (const name of status.kept ?? []) {
 			const folder = generationRoot(bundle, name);
 			if (stat(folder)) rows.push({ kind: "kept", bundle, sphere: null, urgency: "warning",
-				message: `Local changes are kept in ${portablePath(folder, scan.home)}`, action: { verb: "open", label: "Source details", request: { id } } });
+				message: status.changed?.includes(name) ? `Local changes are kept in ${portablePath(folder, scan.home)}`
+					: `Kit cannot check an older version, so it keeps it in ${portablePath(folder, scan.home)}`, action: { verb: "open", label: "Source details", request: { id } } });
 		}
 		if (health && health.kind !== "renamed" && health.kind !== "ref-moved") {
 			const { kind, message } = health;
@@ -876,42 +899,52 @@ function collect(ctx: LocalState, source: Managed) {
 		if (draft.generation) keep.add(draft.generation);
 		if (draft.previousGeneration) keep.add(draft.previousGeneration);
 	}
-	const parent = path.join(bundle, "generations"), removed: string[] = [], kept: string[] = [];
+	const parent = path.join(bundle, "generations"), removed: string[] = [], kept: string[] = [], changed: string[] = [];
 	const status = statusOf(ctx, id), known = new Set(status.kept);
 	for (const name of fs.readdirSync(plainPath(parent))) {
 		if (keep.has(name) || !GENERATION_ID.test(name)) continue;
-		// Once kept it stays until the user deletes it, so later checks do not read its files again.
-		if (known.has(name)) { kept.push(name); continue; }
+		// Once kept it stays until the user deletes it. One not yet known to differ is compared again where this host has
+		// its proof: an older Kit saved only the names.
+		if (known.has(name)) {
+			kept.push(name);
+			const digests = installed.get(name);
+			if (status.changed?.includes(name) || digests && difference(path.join(parent, name), digests) === "changed") changed.push(name);
+			continue;
+		}
 		const old = path.join(parent, name), fd = leaseGeneration(old, true);
 		if (fd === undefined) continue;
 		try {
-			if (!unchanged(old, installed.get(name))) kept.push(name);
-			else { fs.rmSync(old, { recursive: true }); sync(parent); removed.push(old); }
+			const found = difference(old, installed.get(name));
+			if (found === "none") { fs.rmSync(old, { recursive: true }); sync(parent); removed.push(old); continue; }
+			kept.push(name);
+			if (found === "changed") changed.push(name);
 		} finally { fs.closeSync(fd); }
 	}
-	if (!equal(kept, status.kept ?? [])) putStatus(ctx, id, { ...status, kept: kept.length ? kept : undefined });
+	if (!equal(kept, status.kept ?? []) || !equal(changed, status.changed ?? [])) putStatus(ctx, id, { ...status, kept: kept.length ? kept : undefined,
+		changed: changed.length ? changed : undefined });
 	// Kit's own removal is no outside change: the Kit folder's history records it.
 	if (removed.length) commitRemoved(ctx, removed, `Kit: remove old generations of ${source.record.name}\n`);
 }
 
-/** Whether a generation holds only what Kit installed, by the digests its journals recorded; anything unproven is not.
+/** Whether a generation differs from what Kit installed, by the digests its journals recorded. Without a proof, as for
+ * a version that another host installed, the answer is "unknown".
  * What a session or the Finder leaves there is no edit: a view of links, a Python cache, a `.DS_Store`. */
-function unchanged(root: string, digests: Set<string> | undefined) {
+function difference(root: string, digests: Set<string> | undefined): "none" | "changed" | "unknown" {
 	try {
 		if (fs.readdirSync(root, { withFileTypes: true }).some(row => row.name !== "skills" && row.name !== ".lease" && row.name !== ".DS_Store"
 			// scopedSourceSkills writes these for a sphere that denies a skill; a stopped write leaves the `.view-` one.
 			&& !(/^(?:view-[0-9a-f]{64}|\.view-[0-9a-f-]{36})$/.test(row.name) && row.isDirectory()
-				&& fs.readdirSync(path.join(root, row.name), { withFileTypes: true }).every(link => link.isSymbolicLink())))) return false;
+				&& fs.readdirSync(path.join(root, row.name), { withFileTypes: true }).every(link => link.isSymbolicLink())))) return "changed";
 		const skills = path.join(root, "skills");
-		if (!exists(skills)) return true;
-		if (!digests) return false;
+		if (!exists(skills)) return "none";
+		if (!digests) return "unknown";
 		const files = diskSkills(skills);
-		if (digests.has(fingerprint(files))) return true;
+		if (digests.has(fingerprint(files))) return "none";
 		let dropped = false;
 		for (const file of files.keys()) if (path.basename(file) === ".DS_Store" || /(?:^|\/)__pycache__\/.*\.pyc$/.test(file))
 			dropped = files.delete(file);
-		return dropped && digests.has(fingerprint(files));
-	} catch { return false; }
+		return dropped && digests.has(fingerprint(files)) ? "none" : "changed";
+	} catch { return "unknown"; }
 }
 
 function collectFetches(ctx: LocalState, scan: Scan) {
@@ -976,7 +1009,7 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 						changes: merge.changes.length, conflicts: merge.unresolved };
 					putStatus(ctx, record.id, status);
 					keep = true;
-					if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
+					if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || merge.textOnly && !missing && settingOf(ctx, scan, record.id, status) === "text")) {
 						const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
 						bridge.apply(draft);
 						delete status.pending;

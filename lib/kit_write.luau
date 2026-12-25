@@ -2329,6 +2329,7 @@ function Write.load_fields(st, item)
 			local drafts = item_drafts(st, item.key)
 			for key, draft in drafts or {} do
 				local buf = sheet.buffers[key]
+				draft.hidden = nil
 				if draft.rebase then draft.value, draft.present, draft.rebase = sheet.values[key], sheet.presence[key] == true, nil end
 				if key == "alwaysApply" and sheet.rule then
 					if draft.on == (sheet.values.alwaysApply == true) then drafts[key] = nil
@@ -2352,7 +2353,9 @@ function Write.load_fields(st, item)
 						sheet.values[key], sheet.presence[key] = draft.value, draft.present == true
 						if draft.error then sheet.errors[key] = draft.error end
 					end
-				else drafts[key] = nil end
+				elseif key == "try" or key == "alwaysApply" then drafts[key] = nil
+				-- Text for a field that the file does not offer now waits: the field can come back.
+				else draft.hidden = true end
 			end
 			if drafts and next(drafts) == nil then st.field_drafts[item.key] = nil end
 			if shown then
@@ -3213,23 +3216,36 @@ function Write.act(st, act, value, row_item)
 		elseif source_op(st.undo.op) then Write.undo_source(st, st.undo.id)
 		else change(st, "undo", st.undo.id) end
 	elseif act == "kit-w-recover" and st.recover_id then
-		request(st, "recover", { st.recover_id }, nil, function(raw)
+		request(st, "recover", { st.recover_id }, nil, function(raw, why)
 			if raw and raw.missing then st.recovery, st.recover_id, st.recover_op = nil, nil, nil
+			elseif why then
+				-- The journal was read and its recovery refused, which can repeat: the page lets go, under the
+				-- reason. Recent changes still offers what is unfinished.
+				if raw and raw.phase then st.recovery, st.recover_id, st.recover_op = nil, nil, nil end
 			elseif raw and raw.actions and #raw.actions > 0 then st.recovery = raw
-			elseif raw and raw.phase == "done" and st.recover_op == "undo" and raw.id == (st.undo and st.undo.id) and type(raw.undo) ~= "string" then
+			elseif raw and raw.phase == "done" and st.recover_op == "undo" and raw.id == st.recover_id and not raw.parent
+				and type(raw.undo) ~= "string" then
 				st.recover_id, st.recover_op = nil, nil
+				Write.drop_waiting(st)
 				st.write.error = "Undo did not start. Review the error before you try again."
 			elseif raw and raw.phase == "done" then
 				if type(raw.undo) == "string" and st.recover_op == "undo" then
 					st.recover_id = raw.undo
 					Write.act(st, "kit-w-recover")
 				else st.recovery = { id = raw.id, actions = { "finish" } } end
-			elseif raw and raw.phase == "undone" and st.recover_op == "undo" and st.undo and raw.id == st.undo.id then
-				-- The Undo ran, and only its reply was lost.
+			elseif raw and raw.phase == "undone" and st.recover_op == "undo" and raw.id == st.recover_id and not raw.parent then
+				-- The Undo ran, and only its reply was lost. One from Recent changes leaves the last change's Undo.
 				follow_rename(st, raw)
-				st.undo, st.recover_id, st.recover_op = nil, nil, nil
-			elseif raw and raw.phase then st.recover_id, st.recover_op = nil, nil; st.write.error = "There is no unfinished change to recover" end
+				if st.undo and st.undo.id == raw.id then st.undo = nil end
+				st.recover_id, st.recover_op = nil, nil
+			elseif raw and raw.phase then
+				st.recover_id, st.recover_op = nil, nil
+				Write.drop_waiting(st)
+				st.write.error = "There is no unfinished change to recover"
+			end
 			persist(st)
+			-- A scan that answered meanwhile did not count, and what waits runs only after one.
+			if not st.recover_id then st.write_scan() end
 		end)
 	elseif act == "kit-w-recover-choice" and st.recovery then change(st, "recover", st.recovery.id, if value == "finish Undo" then "finish" else value)
 	elseif act == "kit-w-copy-edit" and st.write.manual then

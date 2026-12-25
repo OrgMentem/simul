@@ -100,7 +100,7 @@ function Auto.holds(rosters: any, typed: (any) -> string, spheres: (any) -> any)
 		-- takes the form away (lib/form_answers.luau).
 		for _, store in open.forms do
 			for _, field in store.fields do
-				if field.edit ~= nil then return true end
+				if field.ch ~= nil then return true end
 			end
 		end
 		local edit = spheres(ui)

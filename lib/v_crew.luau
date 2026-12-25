@@ -52,17 +52,9 @@ function Crew.shown(ui: C.Ui, crew: C.Crew): C.Crew
 	return out
 end
 
-function Crew.picked(ui: C.Ui, crew: C.Crew): number
-	crew = Crew.shown(ui, crew)
-	local follow = ui.crew_follow
-	if follow ~= nil and follow.root == crew.root and ui.open == crew.root and table.find(crew.members, follow.pane) ~= nil then return follow.pane end
-	local pane = if ui.crew_pick ~= nil then ui.crew_pick[crew.root] else nil
-	if pane ~= nil and table.find(crew.members, pane) ~= nil then return pane end
-	-- While a field of the open card is open (a key, the pen, a quote), its
-	-- member stays: another that starts to need you does not take the card
-	-- from the text you type.
-	local editing = ui.editing
-	if ui.view == "agents" and ui.open == crew.root and editing ~= nil and table.find(crew.members, editing) ~= nil then return editing end
+-- The member a closed card shows: the first that needs you and has no answer
+-- or send of yours on its way, else the first; nil when none needs you.
+function Crew.need(ui: C.Ui, crew: C.Crew): number?
 	for _, need in crew.needs do
 		local key = tostring(need)
 		local draft = ui.drafts[key]
@@ -70,7 +62,25 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 		sending = sending or require("./field").sending(ui, need)
 		if (ui.answers == nil or ui.answers[key] == nil) and not sending then return need end
 	end
-	return crew.needs[1] or crew.root
+	return crew.needs[1]
+end
+
+-- The member the card shows and its keys act on. A closed card draws no tab,
+-- so the tab picked or followed counts only while the card is open.
+function Crew.picked(ui: C.Ui, crew: C.Crew): number
+	crew = Crew.shown(ui, crew)
+	if ui.open == crew.root then
+		local follow = ui.crew_follow
+		if follow ~= nil and follow.root == crew.root and table.find(crew.members, follow.pane) ~= nil then return follow.pane end
+		local pane = if ui.crew_pick ~= nil then ui.crew_pick[crew.root] else nil
+		if pane ~= nil and table.find(crew.members, pane) ~= nil then return pane end
+		-- While a field of the open card is open (a key, the pen, a quote), its
+		-- member stays: another that starts to need you does not take the card
+		-- from the text you type.
+		local editing = ui.editing
+		if ui.view == "agents" and editing ~= nil and table.find(crew.members, editing) ~= nil then return editing end
+	end
+	return Crew.need(ui, crew) or crew.root
 end
 
 -- The agent the open card shows: its crew card's picked member, else the
@@ -264,8 +274,9 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		heading = U.div("ar-crew-heading", row, "head")
 		table.insert(head, heading)
 	end
-	if not open and crew.needs[1] ~= nil then
-		local need = Crew.agent(ctx.list, crew.needs[1])
+	local asking = if open then nil else Crew.need(ctx.ui, crew)
+	if asking ~= nil then
+		local need = Crew.agent(ctx.list, asking)
 		if need ~= nil then
 			local ask = if need.dialog ~= nil then need.dialog.question elseif need.reason ~= nil then need.reason.need else nil
 			local preview = { U.text("ar-crew-ask", (names[need.pane] or Crew.short(need)) .. ": " .. (ask or need.text or "Needs you"), "ask") }

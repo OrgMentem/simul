@@ -59,6 +59,8 @@ local function bare(command: string): string
 	local out = command
 	local patterns = {
 		"^%s*set%s+[%+%-]%a+%f[%A]%s*[;&]+%s*(.*)$",
+		"^%s*set%s+%-%a*o%s+pipefail%f[%A][ \t]*[;&\n]+%s*(.*)$",
+		"^%s*set%s+%-%a+%s+%-%a*o%s+pipefail%f[%A][ \t]*[;&\n]+%s*(.*)$",
 		"^%s*cd%s[^;&|]*&&%s*(.*)$",
 		"^%s*cd%s[^;&|]*;%s*(.*)$",
 		"^%s*export%s[^;&|]*[;&]+%s*(.*)$",
@@ -119,6 +121,59 @@ end
 -- The program a word names: `tools/tern-release` is `tern-release`.
 local function program(word: string): string
 	return string.lower(string.match(word, "([^/]+)$") or word)
+end
+
+-- The words that make a runner's command a test run, whole: `inspect.py` and
+-- `latest.sh` are none.
+local TESTS: { [string]: boolean } = { test = true, tests = true, spec = true, specs = true, pytest = true, vitest = true, jest = true, unittest = true, nextest = true, xctest = true, runtests = true }
+
+local function runs_tests(lower: string): boolean
+	for word in string.gmatch(lower, "[%a%d]+") do
+		-- `test1`, `test2`: a number names which.
+		if TESTS[string.match(word, "^(.-)%d*$") :: string] then
+			return true
+		end
+	end
+	return false
+end
+
+-- Stages that fail only when their input's writer did: they pass it on.
+local PASSES: { [string]: boolean } = { tail = true, cat = true, tee = true }
+
+-- A `set -o pipefail` of its own among what `bare` took from before the test.
+local function sets_pipefail(command: string): boolean
+	local before = "\n" .. string.sub(command, 1, #command - #bare(command))
+	return string.find(before, "[;&\n]%s*set%s+%-%a*o%s+pipefail%f[%A]") ~= nil
+		or string.find(before, "[;&\n]%s*set%s+%-%a+%s+%-%a*o%s+pipefail%f[%A]") ~= nil
+end
+
+local function passes_on(pipeline: string): boolean
+	for stage in string.gmatch(pipeline, "|%s*([^%s|]*)") do
+		if not PASSES[program(stage)] then
+			return false
+		end
+	end
+	return true
+end
+
+-- Whether a test command's exit status is that of its tests, so that the card
+-- may say how they went: not behind a pipe without pipefail, not before
+-- another command (`;`, `||`), not in the background, and not when the input
+-- was cut. A failed `a && b` may be b's failure.
+local function tests_status(command: string, failed: boolean?): boolean
+	if string.sub(command, -3) == "…" then
+		return false
+	end
+	local rest = string.gsub(bare(command), "\\\n", " ")
+	rest = string.gsub(rest, "[%s;]+$", "")
+	rest = string.gsub(rest, "%d*>&[%d%-]+", " ")
+	rest = string.gsub(rest, "&>", ">")
+	if string.find(rest, "||", 1, true) or string.find(rest, "[;\n]")
+		or (string.find(rest, "|", 1, true) and not sets_pipefail(command))
+		or (failed and (string.find(rest, "&&", 1, true) or not passes_on(rest))) then
+		return false
+	end
+	return string.find((string.gsub(rest, "&&", " ")), "&", 1, true) == nil
 end
 
 -- A shell command in plain words. Only its first part counts: `a | b` and
@@ -198,7 +253,7 @@ function Steps.command_words(command: string): string
 		return "Checking the code"
 	end
 	if RUNNERS[name] or string.find(lower, "^%./") then
-		if string.find(lower, "test") or string.find(lower, "spec") then
+		if runs_tests(lower) then
 			return "Running tests"
 		end
 		if string.find(lower, "build") or string.find(lower, "archive") or name == "make" or name == "tsc" then
@@ -296,7 +351,7 @@ function Steps.count_kind(tool: { name: string, target: string? }): string
 end
 
 -- A tool call in plain words (the step line and the stream's call lines).
-function Steps.words(tool: { name: string, target: string?, full: string? }): string
+function Steps.words(tool: { name: string, target: string?, full: string?, more: { string }? }): string
 	local name = string.lower(tool.name)
 	local input = tool.full or tool.target
 	if name == "bash" then
@@ -314,7 +369,11 @@ function Steps.words(tool: { name: string, target: string?, full: string? }): st
 	if name == "read" then
 		return if target ~= nil then "Reading " .. short_path(target) else "Reading files"
 	elseif name == "edit" or name == "ast_edit" then
-		return if target ~= nil then "Editing " .. short_path(target) else "Editing files"
+		if target == nil then
+			return "Editing files"
+		end
+		local more = if tool.more ~= nil then " and " .. #tool.more .. " more" else ""
+		return "Editing " .. short_path(target) .. more
 	elseif name == "write" then
 		return if target ~= nil then "Writing " .. short_path(target) else "Writing a file"
 	elseif name == "grep" or name == "find" or name == "glob" or name == "search" or name == "ast_grep" then
@@ -388,8 +447,10 @@ end
 -- The first sentence of a message.
 local function first_sentence(text: string): string
 	local flat = string.gsub(text, "%s+", " ")
+	-- "e.g. " and "i.e. " end no sentence.
+	flat = string.gsub(flat, "%f[%a]([ei]%.[ge]%.) ", "%1\1")
 	local sentence = string.match(flat, "^%s*(.-[%.!?])%s") or flat
-	return one_line(sentence, LEAD)
+	return one_line((string.gsub(sentence, "\1", " ")), LEAD)
 end
 
 -- `facts.step` from the turn's stream items, oldest first, or nil when they
@@ -400,7 +461,10 @@ end
 --   fails  failed runs of the last call's input this turn, when 2 or more
 --   files  distinct files edited or written
 --   tests  "pass" or "fail": the last test run; nil while that run is in the
---          background and its end is unknown (`item.bg`)
+--          background and its end is unknown (`item.bg`), when it was cut
+--          while it ran, when its exit status is not the tests', and for a
+--          pass that a later edit followed
+-- A call omp never ran (`item.halt` "skipped") changed and tested nothing.
 function Steps.facts(items: { C.StreamItem }?): C.Step?
 	if items == nil or #items == 0 then
 		return nil
@@ -438,20 +502,31 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 	local edited: { [string]: boolean } = {}
 	local files, fails = 0, 0
 	for _, item in items do
-		if item.k ~= "call" or item.name == nil then
+		if item.k ~= "call" or item.name == nil or item.halt == "skipped" then
 			continue
 		end
 		local name = string.lower(item.name :: string)
 		local running = item == last and item.ended == nil and not item.failed
-		if not running and not item.failed and item.target ~= nil and Steps.edit_call({ name = name, target = item.target }) then
-			local file = short_path(item.target :: string)
-			if not edited[file] then
-				edited[file] = true
-				files += 1
+		local edits = item.target ~= nil and Steps.edit_call({ name = name, target = item.target })
+		if edits and not running and not item.failed and item.halt == nil then
+			local function changed(path: string)
+				local file = short_path(path)
+				if not edited[file] then
+					edited[file] = true
+					files += 1
+				end
+			end
+			changed(item.target :: string)
+			for _, path in item.more or {} do
+				changed(path)
 			end
 		end
+		if edits and out.tests == "pass" then
+			out.tests = nil
+		end
 		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then
-			out.tests = if item.bg ~= nil then nil elseif item.failed then "fail" else "pass"
+			local known = item.bg == nil and item.halt == nil and tests_status(item.full or item.target or "", item.failed)
+			out.tests = if not known then nil elseif item.failed then "fail" else "pass"
 		end
 		-- The target too: a message's input is its text, the same text can go to several agents.
 		if last ~= nil and item.failed and item.full ~= nil and item.full == last.full and item.name == last.name and item.target == last.target then
@@ -532,7 +607,7 @@ end
 function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 	local subs: { C.WaitSub } = {}
 	local jobs: { C.WaitJob } = {}
-	local done, stopped = 0, 0 -- `stopped`: failed or cancelled subagents
+	local done, stopped = 0, 0 -- `stopped`: failed or cancelled ones
 	local failed: string? = nil
 	for _, sub in waits.subagents do
 		if sub.state == "running" then
@@ -550,9 +625,13 @@ function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 		if job.status == "running" then
 			table.insert(jobs, job)
 		else
-			done += 1
-			if job.status == "failed" and failed == nil then
-				failed = job.label
+			if job.status == "failed" or job.status == "cancelled" then
+				stopped += 1
+				if job.status == "failed" and failed == nil then
+					failed = job.label
+				end
+			else
+				done += 1
 			end
 		end
 	end

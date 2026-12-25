@@ -1288,6 +1288,15 @@ function Reply.unsent(draft: C.Draft, why: string): string?
 	return if count > 1 then words .. " (and " .. (count - 1) .. " more)" else words
 end
 
+-- Why `pane`, which `list` does not list, takes no text: its window closed and
+-- the list has its row, or it left the list.
+function Reply.absent(list: C.List, pane: number): string
+	for _, row in list.background or {} do
+		if row.pane == pane then return "the agent's window was closed" end
+	end
+	return "the agent left the list"
+end
+
 -- A message that did not reach omp shows on its card, and so does text typed
 -- and never sent. Once that card's pane is gone for good (`gone`), no view
 -- shows it: the notice for one such draft, by the field's text, else its
@@ -1313,17 +1322,18 @@ function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, go
 		end
 		if waits then continue end
 		seen[pane] = nil
-		return Reply.unsent(draft, "the agent left the list")
+		return Reply.unsent(draft, Reply.absent(list, pane))
 	end
 	return nil
 end
 
 -- Ends a hold that can no longer send, with why (nothing where there is
 -- none): its text stays in the field and does not read as never sent.
--- `agent`: its row, when the list still has one (it exited, or is parked).
-function Reply.unhold(draft: C.Draft, agent: C.Agent?)
+-- `agent`: its row, when the list still has one (it exited, or is parked);
+-- else `absent` says why it has none (Reply.absent).
+function Reply.unhold(draft: C.Draft, agent: C.Agent?, absent: string?)
 	Reply.release(draft)
-	local why = if agent == nil then "the agent left the list" elseif agent.state == "parked" then "the agent is parked" else "the agent has exited"
+	local why = if agent == nil then absent or "the agent left the list" elseif agent.state == "parked" then "the agent is parked" else "the agent has exited"
 	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: " .. why, os.time()
 end
 

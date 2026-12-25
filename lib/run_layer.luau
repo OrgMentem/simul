@@ -45,7 +45,6 @@ export type Io = {
 	decode: (text: string) -> any,
 }
 
-local SERVE: { [string]: boolean } = { dev = true, start = true, serve = true, preview = true, docs = true, storybook = true, watch = true }
 local RANK: { [string]: number } = { dev = 1, start = 2, serve = 3, docs = 4, preview = 5, test = 6, build = 7 }
 
 -- Where a command came from, by its key.

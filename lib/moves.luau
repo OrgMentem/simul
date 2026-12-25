@@ -86,10 +86,11 @@ end
 -- leads to its last pane; a cycle leads nowhere and is left out. With
 -- `session_of` (the omp session a pane runs now, when known), a move whose
 -- last pane runs another session than the move recorded (a `/new` or
--- `/resume` there) is left out too: that pane is another agent now. The
--- second value holds those panes, whose carried ledger edges go
--- (`Links.publish`).
-function Moves.read(raw: any, now: number, session_of: ((number) -> string?)?): (Map, { [number]: boolean })
+-- `/resume` there) is left out too: that pane is another agent now. A session
+-- that continues the recorded one (`session_of`'s second value, `forked_from`:
+-- an edit of a sent message or a rewind) is the same agent. The second value
+-- holds those panes, whose carried ledger edges go (`Links.publish`).
+function Moves.read(raw: any, now: number, session_of: ((number) -> (string?, { string }?))?): (Map, { [number]: boolean })
 	local stored = entries(raw, now)
 	local out: Map = {}
 	local other: { [number]: boolean } = {}
@@ -106,11 +107,14 @@ function Moves.read(raw: any, now: number, session_of: ((number) -> string?)?): 
 			at = stored[at].to
 		end
 		if stored[at] == nil then
-			local running = if session_of ~= nil then session_of(at) else nil
+			local running: string?, before: { string }? = nil, nil
+			if session_of ~= nil then
+				running, before = session_of(at)
+			end
 			local same = true
 			if running ~= nil then
 				for _, session in sessions do
-					if session ~= running then
+					if session ~= running and (before == nil or table.find(before, session) == nil) then
 						same = false
 					end
 				end

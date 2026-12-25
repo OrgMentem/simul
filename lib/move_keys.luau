@@ -58,6 +58,19 @@ local function project(api, dir, move)
 	end)
 end
 
+-- A project's image can be stored as `~/…` (lib/contracts.luau
+-- `logo_path`): the full path, and the value after the move, short again when
+-- it was and still can be.
+local function image_full(api, value)
+	local home = if api.getenv ~= nil then api.getenv("HOME") else nil
+	return if type(home) == "string" and type(value) == "string" and value:sub(1, 2) == "~/" then home .. value:sub(2) else value, home
+end
+local function image_moved(api, value, r)
+	local full, home = image_full(api, value)
+	local to = Keys.path(full, r.from, r.to)
+	return if to ~= nil and full ~= value and to:sub(1, #home + 1) == home .. "/" then "~" .. to:sub(#home + 1) else to
+end
+
 local FIELDS = { "primary", "logos", "pins", "colors", "display_names", "mark_kinds", "mark_icons" }
 
 -- A repository's disambiguated key starts with its original name and an
@@ -84,7 +97,7 @@ local function scoped_rows(api, r, fields)
 	end
 	for _, field in { "primary", "logos" } do
 		for name, value in fields[field] or {} do
-			if Keys.under(value, r.from) then names[family(name)] = true end
+			if Keys.under(if field == "logos" then image_full(api, value) else value, r.from) then names[family(name)] = true end
 		end
 	end
 	for _, row in candidates do
@@ -168,7 +181,7 @@ local function settings(api, raw, r, issues)
 		for old, value in expected do
 			if conflicts[old] then continue end
 			local dest = names[old] or old
-			local path = if field == "primary" or field == "logos" then Keys.path(value, r.from, r.to) else nil
+			local path = if field == "primary" then Keys.path(value, r.from, r.to) elseif field == "logos" then image_moved(api, value, r) else nil
 			if dest ~= old or path then moves[old] = { dest, path or value } end
 		end
 		local again = true

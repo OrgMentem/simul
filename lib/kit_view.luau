@@ -346,6 +346,19 @@ local function status(st)
 	end
 	local git = Git.state(st)
 	if git then table.insert(out, { text = git.text, label = git.label, act = git.act, title = git.title, joined = true }) end
+	local kept = Kit.kept_text(st)
+	if #kept > 0 then
+		local names = {}
+		for _, item in kept do table.insert(names, item.name) end
+		-- Short, so the verb stays in view on a phone: the title names every item.
+		local shown = #names .. " items"
+		if #names == 1 then
+			local cut = utf8.offset(names[1], 19)
+			shown = if cut and cut <= #names[1] then string.sub(names[1], 1, cut - 1) .. "…" else names[1]
+		end
+		table.insert(out, { text = "Unsaved text: " .. shown, label = "Review", act = "kit-drafts-review", joined = true,
+			title = "Kit does not show the text typed for " .. table.concat(names, ", ") .. " now. Review it, or discard it." })
+	end
 	-- Rows from the last check (on disk, or before this visit) or estimates
 	-- stay in view while the full scan runs.
 	if st.pending == "full" then
@@ -2499,6 +2512,18 @@ local function sheet_tree(st)
 		), {
 			button("claim", "Manage here", if busy then nil else "kit-owner-claim-yes", "is-primary") })
 	end
+	local kept = if st.drafts_ask then Kit.kept_text(st) else {}
+	if #kept > 0 then
+		local rows = { U.text("kit-ro", "Kit does not show this text now. It comes back with its item or field.", "why") }
+		for i, item in kept do
+			for _, row in item.fields do
+				table.insert(rows, U.text("kit-ro", item.name .. " · " .. row.field .. (if row.text then ": " .. row.text else ""), "kept-" .. i .. "-" .. row.field))
+			end
+		end
+		st.drafts_shown = true
+		return overlay("kit-drafts", "Unsaved text", "pen", "kit-drafts-keep", { U.div("kit-sheet-body kit-draft-lines", rows, "b") },
+			{ button("discard", "Discard this text", "kit-drafts-discard=" .. st.stamp, "is-danger") })
+	end
 	-- A quiet Use in draws no sheet and hides none: Kit stays in use while it runs.
 	if st.sources.form and not st.sources.form.quiet then return SourceView.sheet(st) end
 	if st.git.form then return Git.sheet(st, button, overlay) end
@@ -2567,6 +2592,7 @@ end
 
 function V.sheet(st)
 	if not st then return nil end
+	st.drafts_shown = nil
 	local tree = sheet_tree(st)
 	V.walk(st, tree)
 	return tree

@@ -122,7 +122,8 @@ function layer(file: string, parse: (text: string) => unknown): Layer {
 	// A dangling link reads as null too; it names no config.
 	if (typeof text !== "string") return { exists: text === null && fs.existsSync(file) };
 	try {
-		const config = parse(text);
+		// An empty or comment-only file sets nothing.
+		const config = parse(text) ?? {};
 		return { exists: true, config: isMap(config) ? config : undefined };
 	} catch { return { exists: true }; }
 }
@@ -142,6 +143,21 @@ function configured(layers: Layer[], userYaml: Layer, read: (config: Record<stri
 		if (entry === userYaml) return [];
 	}
 	return [];
+}
+
+/** omp's three "off" item settings as its files give them, for a session in `folder` or, without one, anywhere.
+ * `undefined` when a file that could hold one cannot be read. */
+export function offSettings(agentDir: string, folder?: string) {
+	const yaml = (text: string) => Bun.YAML.parse(text), json = (text: string) => JSON.parse(text);
+	let userYaml = layer(path.join(agentDir, "config.yml"), yaml);
+	if (!userYaml.exists) userYaml = layer(path.join(agentDir, "config.yaml"), yaml);
+	const layers = [...folder ? [layer(path.join(folder, ".omp", "config.yml"), yaml), layer(path.join(folder, ".omp", "settings.json"), json)] : [],
+		userYaml, layer(path.join(agentDir, "settings.json"), json)];
+	const disabledExtensions = configured(layers, userYaml, config => config.disabledExtensions);
+	const ignoredSkills = configured(layers, userYaml, config => isMap(config.skills) ? config.skills.ignoredSkills : undefined);
+	const disabledAgents = configured(layers, userYaml, config => isMap(config.task) ? config.task.disabledAgents : undefined);
+	if (disabledExtensions && ignoredSkills && disabledAgents)
+		return { "disabledExtensions": disabledExtensions, "skills.ignoredSkills": ignoredSkills, "task.disabledAgents": disabledAgents };
 }
 
 /**

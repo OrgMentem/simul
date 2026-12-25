@@ -43,6 +43,9 @@ local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
 -- cx.layout:new_tab for `open`; cx.layout:move_to_new_tab; the listed agent's
 -- `delivery_error`), or from fixture.verbs in the fixture. A call that raises
 -- returns false and the error.
+-- A close that a process does, at its end; `cx`: a window to act in.
+export type CloseDone = (ok: boolean, why: string?, cx: any?) -> ()
+
 export type Verbs = {
 	-- `rewound`: the prompt a rewind gave back to omp's composer that the
 	-- text stands for (lib/rewound.luau `Rewound.key`), which then does not
@@ -120,8 +123,9 @@ export type Verbs = {
 	-- but no window call reaches (move, unpark, arrange, close and the agents
 	-- API all refuse one another window parked, and Tern can leave one so
 	-- after a daemon replacement). It starts the close and returns at once;
-	-- a close that then fails says so in a toast.
-	close_parked: (cx: any, pane: number) -> (boolean, string?),
+	-- `done` gets its end, and only that tells the roster that the agent is
+	-- closed.
+	close_parked: (cx: any, pane: number, done: CloseDone) -> (boolean, string?),
 	-- omp at its idle prompt in `cwd`, a full path to a folder, with no first
 	-- message, as a new tab of the session the user is in, without moving his
 	-- focus (`start` then gives it its first message); with `file`, omp
@@ -148,6 +152,10 @@ export type Verbs = {
 	-- (and the callback's fresh `cx`) when it ends. False and why when it did
 	-- not start.
 	init_repo: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
+	-- Starts the check whether omp can make a worktree for `cwd`
+	-- (lib/new_worktree.luau) and returns at once; `done` gets the outcome as
+	-- `init_repo`'s does: false and why when it cannot, or when that is not known.
+	can_worktree: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
 	-- Open a shell tab in `cwd` and focus it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
 	-- One of omp's own screens (`screen`: "extensions", "context", "model" or
@@ -207,10 +215,11 @@ export type Verbs = {
 	-- waits for its omp to exit (one omp writes a session file), then opens
 	-- `omp --resume <file>` in `cwd` as a new tab here, as `open` does;
 	-- `close_background` only closes the pane. Both start and return at once;
-	-- a failure later says so in a toast. `idle`: the pane closes only while
+	-- `bring` says a later failure in a toast, `close_background` calls `done`
+	-- at its end. `idle`: the pane closes only while
 	-- a fresh look shows it not working.
 	bring: (cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?) -> (boolean, string?),
-	close_background: (cx: any, pane: number, window: string, idle: boolean?) -> (boolean, string?),
+	close_background: (cx: any, pane: number, window: string, idle: boolean?, done: CloseDone) -> (boolean, string?),
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
 	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
 	-- restart target, except on the pane `start` has just opened.
@@ -249,7 +258,7 @@ export type Ctx = {
 	mark_read: (cx: any, pane: number, at: number, state: string?, request: number?) -> boolean,
 	-- Each target is a { pane, identity } the restart sheet froze when it opened.
 	-- `idle`: one tap's restart, which stops no turn (as a feed update).
-	restart: (cx: any, targets: { { pane: number, identity: C.Identity, stops: string? } }, reason: "feed"?, idle: boolean?) -> (),
+	restart: (cx: any, targets: { { pane: number, identity: C.Identity, stops: string? } }, reason: "feed"?, idle: boolean?) -> { number }?, -- the panes it left alone
 	unpark: (cx: any, pane: number) -> boolean,
 	settings: (cx: any, name: string, value: any) -> (),
 	-- One error toast (text, then the cause as the sub line); optional.
@@ -319,11 +328,25 @@ local memo: { [string]: C.Ack } = {}
 -- failure). An entry whose record left the outbox is dropped (`handle`).
 type Making = {
 	owner: number, cwd: string, prompt: string, options: any, git: boolean, session: number?,
+	-- A start in an existing folder that asks for a worktree: the check whether omp can make one.
+	worktree: boolean?,
 	-- A temp start's stamp; `cwd` is the folder `make_temp` made, once it ended.
 	temp: string?,
 	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
+	-- When (`ctx.now`) a pass began the next step. It stays only if Tern stopped
+	-- the pass in it (`cut_short`), which nothing else tells.
+	began: number?,
 }
 local making: { [string]: Making } = {}
+-- When (`ctx.now`) this half began each start and resume (by record id), until
+-- it returned: one that stays was stopped by Tern, as `Making.began`.
+local begun: { [string]: number } = {}
+-- How long after that it counts as stopped.
+local CUT_S = 10
+-- The closes whose process has not ended, by record id; and how long one may
+-- take before it counts as not confirmed.
+local closes: { [string]: { pane: number, result: { ok: boolean, why: string? }? } } = {}
+local CLOSE_WAIT_S = 90
 -- When (`ctx.now`) each answer's text that waits for omp's field first waited.
 local waits: { [string]: number } = {}
 type FormFocus = { original: number, expected: number, previous: number? }
@@ -351,7 +374,9 @@ Actions.START_WATCH_S = 120
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
+	table.clear(begun)
 	asked, dispatched, pending_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}
+	closes = {}
 	fills_dirty = false
 end
 
@@ -766,6 +791,7 @@ function Actions.forget(roster_pane: number)
 	prune(dispatched, {}, mine)
 	prune(pending_text, {}, mine)
 	prune(waits, {}, mine)
+	prune(closes, {}, mine)
 	prune(wakes, {}, mine)
 end
 
@@ -912,6 +938,27 @@ local function start_failed(ctx: Ctx, why: string): C.Ack
 	return make_ack(ctx, "failed", why)
 end
 
+-- Tern stopped this half while it opened an agent (a busy Mac: a hook has 50 ms
+-- of its own), so the tab may be there. Trying again could open a second one.
+local function cut_short(ctx: Ctx): C.Ack
+	local ack = make_ack(ctx, "failed", "Tern stopped Simul while it opened the agent. Look for the agent before you try again.");
+	(ack :: any).unknown = true
+	return ack
+end
+
+-- Runs a start or a resume (`run`) once: a record that an earlier pass began and
+-- did not end opens nothing more. Nil: that pass may still run.
+local function once(cx: any, record: C.Action, ctx: Ctx, run: (any, C.Action, Ctx) -> C.Ack): C.Ack?
+	local at = begun[record.id]
+	if at ~= nil then
+		return if ctx.now - at > CUT_S then cut_short(ctx) else nil
+	end
+	begun[record.id] = ctx.now
+	local ack = run(cx, record, ctx)
+	begun[record.id] = nil
+	return ack
+end
+
 -- omp opens in the folder, gets the first message through `ask`, and its tab
 -- moves to the project's session (`to_project`). A temp agent's folder
 -- belongs to no project: `temp` holds the session its start came from (nil
@@ -962,6 +1009,12 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 		return make_ack(ctx, "making", nil)
 	end
 	local ended = wait.stage
+	if wait.worktree then
+		if ended == "start" then
+			return process(ctx.verbs.can_worktree, wait.cwd, "worktree", "the Git check did not start")
+		end
+		return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, nil)
+	end
 	if wait.temp ~= nil then
 		if ended == "start" then
 			return process(ctx.verbs.make_temp, wait.temp, "temp", "the temp folder was not started")
@@ -1003,7 +1056,8 @@ end
 -- takes a process: the ack is `making`, and `Actions.dispatch` ends the start
 -- when the process has ended. With `make.temp` (the stamp), `payload.cwd` is
 -- only what the form shows: a process makes a new folder in this user's own
--- temporary folder and omp opens there.
+-- temporary folder and omp opens there. A start in an existing folder that asks
+-- for a worktree waits in the same way for `can_worktree`.
 local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local typed = if payload ~= nil then payload.cwd else nil
@@ -1021,9 +1075,13 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if cwd == nil then
 		return start_failed(ctx, "not a full path: " .. typed)
 	end
-	if make ~= nil then
+	-- omp makes no worktree, and says nothing, where it cannot: the start asks
+	-- first, so no agent runs in the folder itself by surprise.
+	local worktree = make == nil and type(options) == "table" and options.worktree == true
+	if make ~= nil or worktree then
 		local wait: Making = {
-			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
+			worktree = worktree or nil,
+			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and make ~= nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
 			session = if temp ~= nil and ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
 		}
 		making[record.id] = wait
@@ -1227,6 +1285,34 @@ local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, numb
 	return verb_ack(ctx, worked, err)
 end
 
+-- A close that a process does (`start` begins it): `done` only once the
+-- process has ended well. Until then the ack is `making`, which `dispatch`
+-- ends, so the card keeps its text; a second close of the pane waits for none.
+local function late_close(ctx: Ctx, record: C.Action, start: (done: CloseDone) -> (boolean, string?)): C.Ack
+	local pane = record.pane :: number
+	for _, other in closes do
+		if other.pane == pane and other.result == nil then
+			return make_ack(ctx, "refused", "it is being closed")
+		end
+	end
+	local wait: { pane: number, result: { ok: boolean, why: string? }? } = { pane = pane }
+	local worked, err = start(function(ok: boolean, why: string?, done_cx: any?)
+		wait.result = { ok = ok, why = why }
+		if done_cx ~= nil and ctx.wake ~= nil then
+			ctx.wake(done_cx)
+		end
+	end)
+	if not worked then
+		return verb_ack(ctx, false, err)
+	end
+	local result = wait.result
+	if result ~= nil then
+		return verb_ack(ctx, result.ok, result.why)
+	end
+	closes[record.id] = wait
+	return make_ack(ctx, "making", "close")
+end
+
 -- Close for a parked agent. The window cannot read a pane in no tab that
 -- another window parked (`cx.agents:get` raises), so there is no fresh read:
 -- the agent must still be in the list as parked, in the directory the block
@@ -1249,8 +1335,9 @@ local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if agent.parked_state == "working" and agent.since ~= identity.since then
 		return make_ack(ctx, "refused", "its state changed")
 	end
-	local worked, err = ctx.verbs.close_parked(cx, record.pane :: number)
-	return verb_ack(ctx, worked, err)
+	return late_close(ctx, record, function(done: CloseDone)
+		return ctx.verbs.close_parked(cx, record.pane :: number, done)
+	end)
 end
 
 -- A background agent the block named: still listed, in the window and with
@@ -1303,8 +1390,9 @@ local function act_close_background(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if idle and row.working then
 		return make_ack(ctx, "refused", "it started working")
 	end
-	local worked, err = ctx.verbs.close_background(cx, row.pane, row.window, idle)
-	return verb_ack(ctx, worked, err)
+	return late_close(ctx, record, function(done: CloseDone)
+		return ctx.verbs.close_background(cx, row.pane, row.window, idle, done)
+	end)
 end
 
 -- An answer to the ask dialog open in the agent's pane (lib/ask.luau): to an
@@ -1586,6 +1674,7 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		return make_ack(ctx, "failed", "no agents named")
 	end
 	local ready: { { pane: number, identity: C.Identity, stops: string? } } = {}
+	local skipped: { number } = {}
 	for _, target in targets do
 		local identity = if type(target) == "table" then target.identity else nil
 		if type(identity) == "table" and type(target.pane) == "number" and identity.pane == target.pane then
@@ -1595,18 +1684,24 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 			end
 			if ok then
 				table.insert(ready, { pane = target.pane, identity = identity, stops = if type(target.stops) == "string" then target.stops else nil })
+			else
+				table.insert(skipped, target.pane)
 			end
 		end
 	end
 	if #ready == 0 then
 		return make_ack(ctx, "refused", "the agents changed")
 	end
+	local left_out = 0
 	local ack = call(ctx, function()
-		ctx.restart(cx, ready, if record.payload ~= nil and record.payload.reason == "feed" then "feed" else nil,
+		local left = ctx.restart(cx, ready, if record.payload ~= nil and record.payload.reason == "feed" then "feed" else nil,
 			record.payload ~= nil and record.payload.idle == true)
+		for _, pane in left or {} do table.insert(skipped, pane) end
+		left_out = #(left or {})
 	end)
-	if ack.status == "done" and #ready < #targets then
-		ack.detail = string.format("skipped %d", #targets - #ready)
+	if ack.status == "done" and #targets - #ready + left_out > 0 then
+		ack.detail = string.format("skipped %d", #targets - #ready + left_out)
+		ack.skipped = skipped
 	end
 	return ack
 end
@@ -1947,9 +2042,9 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "text" then
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then
-		return act_start(cx, record, ctx)
+		return once(cx, record, ctx, act_start)
 	elseif kind == "resume" then
-		return act_resume(cx, record, ctx)
+		return once(cx, record, ctx, act_resume)
 	elseif kind == "omp-screen" then
 		return act_omp_screen(cx, record, ctx)
 	elseif kind == "omp-card-close" then
@@ -1989,8 +2084,9 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			return make_ack(ctx, "failed", "no setting named")
 		end
 		local value = if payload ~= nil then payload.value else nil
+		local base = if payload ~= nil then payload.base else nil
 		return call(ctx, function()
-			ctx.settings(cx, name, value)
+			ctx.settings(cx, name, value, base)
 		end)
 	elseif kind == "restart" then
 		return act_restart(cx, record, ctx)
@@ -2198,6 +2294,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		end
 	end
 	prune(memo, live, mine)
+	prune(begun, live, mine)
 	-- A start that waited for a process is forgotten with its record: this
 	-- roster's only (`live` holds this roster's records; the other rosters'
 	-- starts, and their finished acks, are theirs to keep).
@@ -2207,6 +2304,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		end
 	end
 	prune(asked, live_drafts, mine)
+	prune(closes, live, mine)
 	prune(dispatched, live_drafts, mine)
 	prune(pending_text, live_drafts, mine)
 	prune(wakes, live, mine)
@@ -2263,9 +2361,10 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		local ack: C.Ack?
 		-- A long text waits in a file beside the outbox (lib/spill.luau).
 		local full, gone = Spill.load(record, ctx.read, ctx.data or "")
-		-- A record already at work (a wait, a form, a wake) has its own limits.
+		-- A record already at work (a wait, a form, a wake, an open that Tern
+		-- stopped: `once`) has its own limits.
 		local late = late_after(record)
-		if late ~= nil and (ctx.now - record.at <= late or waits[record.id] ~= nil or forms[record.id] ~= nil or wakes[record.id] ~= nil) then
+		if late ~= nil and (ctx.now - record.at <= late or waits[record.id] ~= nil or forms[record.id] ~= nil or wakes[record.id] ~= nil or begun[record.id] ~= nil) then
 			late = nil
 		end
 		-- An expired resume is late too: its message goes to the clipboard.
@@ -2728,7 +2827,15 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 		local wait = making[id]
 		local ack = out.acks[id]
 		local final: C.Ack? = nil
-		if wait ~= nil and wait.final ~= nil then
+		if ack.detail == "close" then
+			local close = closes[id]
+			local result = if close ~= nil then close.result else nil
+			if result ~= nil then
+				final = verb_ack(ctx, result.ok, result.why)
+			elseif close == nil or ack.gen ~= ctx.gen or ctx.now - ack.at > CLOSE_WAIT_S then
+				final = make_ack(ctx, "failed", "the close is not confirmed")
+			end
+		elseif wait ~= nil and wait.final ~= nil then
 			final = wait.final
 		elseif wait == nil or ack.gen ~= ctx.gen then
 			-- This half forgot the start: the roster dropped the record
@@ -2751,7 +2858,9 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 				if wait.stage == "temp" then
 					wait.cwd = result.cwd :: string
 				end
+				wait.began = ctx.now
 				local next_ack = proceed(cx, ctx, id, wait)
+				wait.began = nil
 				if next_ack.status ~= "making" then
 					final = next_ack
 				end
@@ -2759,6 +2868,10 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			if final ~= nil then
 				wait.final = final
 			end
+		elseif wait.began ~= nil and ctx.now - wait.began > CUT_S then
+			-- The start would wait for ever, and its form with it.
+			final = cut_short(ctx)
+			wait.final = final
 		end
 		if final ~= nil then
 			out.acks[id] = final

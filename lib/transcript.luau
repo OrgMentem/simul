@@ -35,6 +35,7 @@
 
 local C = require("./contracts")
 local Progress = require("./progress")
+local J = require("./ojson")
 local Subagents = require("./subagents")
 local Feed = require("./feed")
 local Failure = require("./failure")
@@ -623,10 +624,55 @@ local function empty(content: any): boolean
 	return true
 end
 
+-- The files an edit's `input` names in its headers, each once: sloppy mode's
+-- `@@:open path` (the path may be a JSON string), else apply_patch's
+-- `*** … File:`, else hashline's `[path#TAG]`.
+local function edit_paths(input: string): { string }
+	local paths: { string } = {}
+	local seen: { [string]: boolean } = {}
+	local text = "\n" .. input
+	local function add(path: string?)
+		if path ~= nil and path ~= "" and not seen[path] and #paths < C.LIMIT.edit_files then
+			seen[path] = true
+			table.insert(paths, path)
+		end
+	end
+	if string.match(input, "^%s*@@:open[ \r\n]") then
+		for raw in string.gmatch(text, "\n@@:open ([^\n]*)") do
+			-- As omp reads it: `… all` is no path, a quoted one is a JSON string.
+			local path = trim(raw)
+			if string.lower(path) ~= "all" and not string.match(path, "%s[Aa][Ll][Ll]$") then
+				if string.sub(path, 1, 1) == '"' then
+					local decoded = J.decode(path)
+					add(if type(decoded) == "string" then decoded else nil)
+				else
+					add(path)
+				end
+			end
+		end
+		return paths
+	end
+	-- apply_patch: a header may be indented, but not inside an update's body,
+	-- where such a line is context.
+	local updating = false
+	for indent, kind, path in string.gmatch(text, "\n([ \t]*)%*%*%* (%a+) File: ([^\r\n]+)") do
+		if indent == "" or not updating then
+			updating = kind == "Update"
+			add(trim(path))
+		end
+	end
+	if #paths == 0 then
+		for path in string.gmatch(text, "\n%[([^%]\n]-)#%x+%]") do
+			add(path)
+		end
+	end
+	return paths
+end
+
 -- What a tool call shows as its target: a bash command's first line, else a
 -- path (an edit's `input` names its files in its headers), a pattern, a query
--- or a URL.
-local function target_of(args: any): string?
+-- or a URL. The second result is the other files of an edit that names several.
+local function target_of(args: any): (string?, { string }?)
 	if type(args) ~= "table" then
 		return nil
 	end
@@ -644,13 +690,22 @@ local function target_of(args: any): string?
 			found = args[key]
 		end
 	end
+	local more: { string }? = nil
 	if found == nil and type(args.input) == "string" then
-		found = string.match(args.input, "%[([^%]\n]-)#%x+%]") or string.match(args.input, "%*%*%* %a+ File: ([^\n]+)")
+		local paths = edit_paths(args.input)
+		found = paths[1]
+		if #paths > 1 then
+			local rest: { string } = {}
+			for i = 2, #paths do
+				table.insert(rest, Progress.line(paths[i], C.LIMIT.tool))
+			end
+			more = rest
+		end
 	end
 	if found == nil or found == "" then
 		return nil
 	end
-	return Progress.line(found, C.LIMIT.tool)
+	return Progress.line(found, C.LIMIT.tool), more
 end
 
 -- A tool call's whole input for the open card, when its line is tapped: a
@@ -1172,6 +1227,24 @@ local function count_failure(memo: Memo, id: string)
 	end
 end
 
+-- How omp ended a call that is no failure (its agent-loop.ts): "skipped",
+-- one it never ran (a queued message, your abort, a turn that ended first),
+-- or "stopped", one it cut while it ran.
+local function halt_of(message: any): string?
+	local details = message.details
+	if type(details) == "table" then
+		if details.__synthetic == true and details.executed == false then
+			return "skipped"
+		elseif details.__interrupted == true then
+			return "stopped"
+		end
+	end
+	if string.find(text_of(message.content), "^Tool was not executed because the run was aborted") then
+		return "skipped"
+	end
+	return nil
+end
+
 local function stream_of(memo: Memo): C.Stream
 	if memo.stream == nil then memo.stream = { items = {}, omitted = 0, whole = false } end
 	return memo.stream :: C.Stream
@@ -1364,7 +1437,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		end
 		-- Running: the feed saw the call start (tool_execution_start) and not end.
 		local running = tool.started_at ~= nil and tool.ended_at == nil and turn.working
-		table.insert(memo.tools, { id = tool.id, name = tool.name, target = tool.target, full = full, failed = tool.failed, running = running })
+		table.insert(memo.tools, { id = tool.id, name = tool.name, target = tool.target, more = tool.more, full = full, failed = tool.failed, running = running })
 	end
 	if #memo.tools == 0 and value.tool ~= nil and detail ~= nil then
 		memo.tools = detail.tools
@@ -1852,7 +1925,7 @@ local function overlay(stream: C.Stream, feed: any)
 		local tool = tools[i]
 		local name = if type(tool.name) == "string" then string.lower(tool.name) else nil
 		if type(tool.id) == "string" and tool.started_at ~= nil and name ~= nil and name ~= "todo" and name ~= "ask" then
-			table.insert(stream.items, { k = "call", id = tool.id, name = tool.name, target = tool.target, full = tool.full,
+			table.insert(stream.items, { k = "call", id = tool.id, name = tool.name, target = tool.target, more = tool.more, full = tool.full,
 				started = tool.started_at, ended = tool.ended_at, failed = if tool.failed == true then true else nil })
 		end
 	end
@@ -2140,7 +2213,8 @@ function Transcript.last_tool(entries: { any }): (C.Tool?, boolean, number?)
 			for k = #message.content, 1, -1 do
 				local part = message.content[k]
 				if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
-					return { name = Progress.line(part.name, C.LIMIT.tool), target = target_of(part.arguments), full = full_of(part.arguments) }, ended == true, if ended == true then at else nil
+					local target, more = target_of(part.arguments)
+					return { name = Progress.line(part.name, C.LIMIT.tool), target = target, more = more, full = full_of(part.arguments) }, ended == true, if ended == true then at else nil
 				end
 			end
 			if ended == nil then
@@ -2282,6 +2356,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		asked[pane] = nil
 		posts[pane] = nil
 		memo.working = true
+		facts.tool = nil
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
 		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at, start_irc = irc, guest = guest,
@@ -2335,6 +2410,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		table.clear(memo.pending_hands)
 		facts.dialog = nil
 		memo.ask = nil
+		facts.tool = nil
 		memo.tools = {}
 		memo.started = nil
 		memo.prompt = nil
@@ -2359,7 +2435,6 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	local function cleared()
 		forget()
 		memo.working = false
-		facts.tool = nil
 		facts.reason = nil
 		facts.midturn = nil
 		facts.cleared = ""
@@ -2619,17 +2694,18 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						calls += 1
 						local name = part.name :: string
 						count_call(memo, name, part.id)
-						local target = target_of(part.arguments)
+						local target, more = target_of(part.arguments)
 						local lower = string.lower(name)
 						if lower ~= "todo" and lower ~= "ask" then
 							add_item(memo, { k = "call", id = if type(part.id) == "string" then part.id else nil,
-								name = Progress.line(name, C.LIMIT.tool), target = target, full = full_of(part.arguments), started = stamped,
+								name = Progress.line(name, C.LIMIT.tool), target = target, more = more, full = full_of(part.arguments), started = stamped,
 								agents = if name == "task" then agents_of(part.arguments) else nil })
 						end
-						facts.tool = { name = Progress.line(name, C.LIMIT.tool), target = target }
+						facts.tool = { name = Progress.line(name, C.LIMIT.tool), target = target, more = more }
 						table.insert(memo.tools, {
 							name = Progress.line(name, C.LIMIT.tool),
 							target = target,
+							more = more,
 							id = if type(part.id) == "string" then part.id else nil,
 							full = full_of(part.arguments),
 						})
@@ -2806,12 +2882,15 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 			end
 			if message.isError == true and type(message.toolCallId) == "string" then
-				count_failure(memo, message.toolCallId)
+				local halt = halt_of(message)
+				if halt == nil then count_failure(memo, message.toolCallId) end
 				for _, item in stream_of(memo).items do
-					if item.k == "call" and item.id == message.toolCallId then item.failed = true end
+					if item.k == "call" and item.id == message.toolCallId then
+						if halt == nil then item.failed = true else item.halt = halt end
+					end
 				end
 				for i = #memo.tools, 1, -1 do
-					if memo.tools[i].id == message.toolCallId then
+					if halt == nil and memo.tools[i].id == message.toolCallId then
 						memo.tools[i].failed = true
 						break
 					end

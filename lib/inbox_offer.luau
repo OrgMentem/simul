@@ -253,13 +253,13 @@ function O.perform(ui: any, value: string?, hooks: any)
 		if agent ~= nil then
 			-- A field opens only over nothing, on the card that is still open:
 			-- never away from the one you type in.
-			if ui.editing == nil and ui.sheet == nil and require("./contracts").open_pane(ui) == agent.pane then
+			if ui.editing == nil and not ui.search_open and require("./contracts").card_on_screen(ui, agent.pane) then
 				hooks.open_field(agent)
 			end
 			if ui.editing == agent.pane then
 				hooks.reveal(agent)
 			else
-				hooks.notice("The inbox image" .. (if #moved > 1 then "s went" else " went") .. " to " .. require("./v_crew").short(agent) .. "'s reply")
+				hooks.notice("The inbox image" .. (if #moved > 1 then "s went" else " went") .. " to " .. require("./simul").short_title(agent.title) .. "’s reply")
 			end
 		end
 		if said ~= nil then hooks.notice(said) end

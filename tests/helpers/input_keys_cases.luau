@@ -1400,6 +1400,19 @@ local function inbox_takes(R)
 	check("its image is in the card you tapped, and a notice says so", string.find(draft.buf.text, "look ", 1, true) == 1 and #draft.buf.images == 1
 		and r.ui.notice ~= nil and string.find(r.ui.notice.text, "inbox image went to", 1, true) ~= nil, r.ui.notice and r.ui.notice.text)
 
+	for name, go in {
+		["a project page"] = function() R.perform(r, "view-projects"); R.perform(r, "page-open", "ledger-app") end,
+		Kit = function() R.perform(r, "view-kit") end,
+		["an open find"] = function() R.perform(r, "search") end,
+	} do
+		r, draft = tapped()
+		go()
+		r.ui.notice = nil
+		came(0)
+		check("a late take opens no field under " .. name, r.ui.editing == nil and #draft.buf.images == 1
+			and r.ui.notice ~= nil and string.find(r.ui.notice.text, "inbox image went to", 1, true) ~= nil, tostring(r.ui.editing))
+	end
+
 	r, draft = tapped()
 	came(1, "/test/inbox is not a folder of this user (or is a link)\n")
 	check("a failed take says why", r.ui.notice ~= nil and string.find(r.ui.notice.text, "is not a folder of this user", 1, true) ~= nil,

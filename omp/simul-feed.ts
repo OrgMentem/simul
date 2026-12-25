@@ -333,7 +333,9 @@ function needsYouAction(args: Obj | undefined): string | null {
 // same type (leave crew, join crew) replaces it: the newest one counts.
 const SPAWN_ENV = "SIMUL_SPAWN";
 const LINEAGE = "tern-radar-lineage";
-// A worker's report answered this request (`reply_to`): a replay keeps it answered.
+// A worker's report (FEED.md §4.3): its id, its receiver, the request it answered (`reply_to`)
+// and the turn it reports on. A replay keeps the request answered; Simul's transcript reader
+// takes the report from here once omp has ended.
 const REPORTED = "simul-answered";
 // omp's entry for a to-do list changed outside the `todo` tool.
 const TODO_EDIT = "user_todo_edit";
@@ -6448,7 +6450,9 @@ export default function simulFeed(pi: FeedApi) {
 					answered = { at, ask: f.asks[at] };
 					f.asks = f.asks.toSpliced(at, 1);
 				}
-				entry = { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) };
+				entry = { id, to: lead, ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
+					turn: { env: f.promptEnv, started_at: round3(f.turnStarted), ...(f.turnTask !== undefined ? { task: f.turnTask } : {}),
+						...(f.turnReQuestion !== undefined ? { re_question: f.turnReQuestion } : {}) } };
 				// A woken lead may still not get the report: its entry waits for the receipt.
 				if (!woken) writeReported();
 				return true;

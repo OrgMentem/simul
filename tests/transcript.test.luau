@@ -525,6 +525,54 @@ do
 	check("failed shell result retracts hand across reads", facts.handoffs == nil)
 end
 
+-- The report that the writer sent when a turn ended, from its session entry:
+-- a worker whose omp ended still counts as the one that reported.
+do
+	local Links = require("../lib/links")
+	local STAMP = "2026-12-25T12:00:09.000Z"
+	local function said(id, reply, re)
+		return { type = "message", message = { role = "user", content = "[simul_message id: " .. id .. "; from: 16; title: LEAD; reply: " .. reply .. "; re: " .. re .. "]\nGo" } }
+	end
+	local function told(data)
+		return { type = "custom", customType = "simul-answered", data = data, timestamp = STAMP }
+	end
+	local function turn(id, reply, re, task, question)
+		return { env = { id = id, from_pane = 16, from_title = "LEAD", expects_reply = reply, reply_to = re }, started_at = 50, task = task, re_question = question }
+	end
+	local lineage = { parent_session = "lead", parent_pane = 16, reports_to = "parent", spawn_id = "s", at = 1 }
+	local n = 5400
+	local function read(entries, prev)
+		n += 1
+		local facts = Transcript.parse(n, entries, prev, 100)
+		facts.lineage = lineage
+		local hand = Links.answered_lead(facts)
+		return if hand ~= nil then hand.id else nil, facts
+	end
+	for _, case in {
+		{ "an older entry answers the prompt's request", { said("t1", "yes", "-"), told({ id = "r1", reply_to = "t1" }) }, "r1" },
+		{ "an older entry tells the request that an answered question was about", { said("a1", "no", "q1"), told({ id = "r1", reply_to = "t0" }) }, "r1" },
+		{ "an older entry with no request leaves it unknown", { said("a1", "no", "q1"), told({ id = "r1" }) }, nil },
+		{ "an older second report keeps the request", { said("a1", "no", "q1"), told({ id = "r1", reply_to = "t0" }), told({ id = "r2" }) }, "r1" },
+		{ "an entry gives the turn's request", { said("a1", "no", "q1"), told({ id = "r1", to = 16, reply_to = "t0", turn = turn("a1", false, "q1", "t0", true) }) }, "r1" },
+		{ "a follow-up to a report asks nothing", { said("a1", "no", "r0"), told({ id = "r1", to = 16, turn = turn("a1", false, "r0", nil, false) }) }, "r1" },
+		{ "the lead's answer with no known request stays unknown", { said("a1", "no", "q1"), told({ id = "r1", to = 16, turn = turn("a1", false, "q1", nil, true) }) }, nil },
+		{ "a prompt out of reach comes from the entry", { told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, "r1" },
+		{ "an older entry with no prompt in reach says nothing", { told({ id = "r1", reply_to = "t1" }) }, nil },
+		{ "an entry of the turn before is not this turn's", { said("t2", "yes", "-"), told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, nil },
+		{ "nor one after your own prompt", { { type = "message", message = { role = "user", content = "Mine" } }, told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, nil },
+		{ "nor one after /clear", { { type = "reset_boundary" }, told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, nil },
+		{ "a later prompt ends it", { said("t1", "yes", "-"), told({ id = "r1", reply_to = "t1" }), said("t2", "yes", "-") }, nil },
+		{ "a malformed entry says nothing", { said("t1", "yes", "-"), told({ id = "bad id", reply_to = "t1" }), told("x"), told({ id = "r1", to = -1, reply_to = "t1" }), told({ id = "r1", turn = {} }) }, nil },
+	} do
+		local got = read(case[2])
+		check("report entry: " .. case[1], got == case[3], tostring(got))
+	end
+	local _, facts = read({ said("t1", "yes", "-"), told({ id = "r1", reply_to = "t1" }) })
+	check("report entry: its hand", #facts.handoffs == 1 and facts.handoffs[1].to == 16 and facts.handoffs[1].at == 1798200009 and facts.handoffs[1].expects_reply == false)
+	facts = Transcript.parse(n, { told({ id = "r1", reply_to = "t1" }) }, facts, 101)
+	check("report entry: read twice, it is one hand", #facts.handoffs == 1)
+end
+
 -- A transcript read keeps a hand's receipt (`delivered`): the lead's turn
 -- took it, so the report counts while the feed is away.
 do

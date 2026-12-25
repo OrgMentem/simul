@@ -2587,7 +2587,12 @@ try {
 	emit("agent_end", {});
 	await until(() => reports("lead-session", mark).length > 0);
 	assert.deepEqual(brief(reports("lead-session", mark)[0]), { kind: "report", reply_to: "task9", body: "Summary written, plain tone." });
-	assert.deepEqual(appended.at(-1), { customType: "simul-answered", data: { id: reports("lead-session", mark)[0].id, reply_to: "task9" } });
+	const told = appended.at(-1)!, told9 = reports("lead-session", mark)[0].id;
+	assert.equal(told.customType, "simul-answered");
+	const { started_at: toldStart, ...toldTurn } = record(record(told.data).turn);
+	assert.equal(typeof toldStart, "number");
+	assert.deepEqual({ ...record(told.data), turn: toldTurn }, { id: told9, to: 16, reply_to: "task9",
+		turn: { env: { id: "a9", from_pane: 16, from_title: "LEAD", expects_reply: false, reply_to: "q9" }, task: "task9", re_question: true } });
 	assert.equal(flush().turn.task, "task9", "the answer's turn works on the task its question was about, also after its report answered it");
 	emit("session_tree");
 	flush();

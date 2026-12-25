@@ -104,6 +104,12 @@ printf '%s\n' "$S" "$PR" "$PR_LONG" > "$tmp/refusal.jsonl"
 reader "$tmp/refusal.jsonl" -1 - $big 65536 262144
 check "a refusal is an error stub with the id the feed gives it (else its entry id), its time and words; words too long to keep whole are left out" 'body_is "$PR_STUB" "$PR_LONG_STUB"'
 
+# The writer's entry for a worker's report passes whole; one over the line cap goes.
+RE='{"type":"custom","customType":"simul-answered","data":{"id":"r1","to":16,"reply_to":"t1"},"id":"9","parentId":"8","timestamp":"2026-12-25T12:00:00.000Z"}'
+printf '%s\n' "$S" "$RE" '{"type":"custom","customType":"simul-answered","data":{"id":"'"$long_words"'"}}' > "$tmp/report.jsonl"
+reader "$tmp/report.jsonl" -1 - $big 2000 262144
+check "a report's entry passes whole, an overlong one does not" 'body_is "$RE"'
+
 # A continuing read: only the new bytes.
 printf '%s\n' "$U" "$R" >> "$f"
 reader "$f" "$old_next" "$old_id" $big 65536 262144

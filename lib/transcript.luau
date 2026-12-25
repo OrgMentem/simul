@@ -2327,6 +2327,33 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		table.insert(facts.handoffs, hand)
 	end
 
+	-- The report that the writer sent for the agent when its turn ended
+	-- (omp/FEED.md §4.3): no tool result shows it. `turn` is what the feed said
+	-- of that turn, so the read knows it also when the prompt is out of its
+	-- reach; an entry that came after the next prompt names another turn. An
+	-- older writer's entry has the id and `reply_to` alone.
+	local function reported(data: any, at: number)
+		if type(data) ~= "table" then return end
+		local turn, to = data.turn, data.to
+		if type(turn) == "table" then
+			if not Feed.prompt_env(turn.env) or type(turn.started_at) ~= "number" then return end
+			if facts.prompt_env == nil and facts.turn_started == nil and facts.cleared == nil then
+				facts.prompt_env, facts.turn_started = turn.env, turn.started_at
+			end
+		end
+		local env = facts.prompt_env
+		if env == nil or (type(turn) == "table" and turn.env.id ~= env.id) then return end
+		local hand = { id = data.id, to = to or env.from_pane, at = at, expects_reply = false, reply_to = data.reply_to, recalled = true }
+		if hand.id == nil or not Feed.hand(hand) then return end
+		if type(turn) == "table" then
+			facts.task = if Feed.message_id(turn.task) then turn.task else nil
+			facts.re_question = if type(turn.re_question) == "boolean" then turn.re_question else nil
+		else
+			facts.task = hand.reply_to or facts.task
+		end
+		handed(hand)
+	end
+
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
 	-- Neither an omp message nor a guest's prompt is read as an envelope.
 	-- What waited goes to the model with the current turn.
@@ -2499,6 +2526,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		end
 		if entry.type == "custom" and entry.customType == "user_todo_edit" then
 			listed(entry.data)
+			continue
+		end
+		if entry.type == "custom" and entry.customType == "simul-answered" then
+			reported(entry.data, entry_time(entry, entry) or now)
 			continue
 		end
 		if entry.type == "tool_start" then

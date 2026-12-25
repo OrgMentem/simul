@@ -632,7 +632,9 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		local closed: { [string]: boolean }? = nil
 		for _, h in a.hands or {} do
 			if h.id then
-				if known[h.id] ~= nil and not open[h.id] then
+				-- A recalled one that this pane never sent is an old one: the session
+				-- was resumed here, or Simul did not run when it went.
+				if (known[h.id] ~= nil or h.recalled) and not open[h.id] then
 					if closed == nil then closed = {} end
 					closed[h.id] = true
 					continue
@@ -712,8 +714,8 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 			then prev.reported else nil
 		local kept_to = if kept ~= nil then prev.reported_to else nil
 		-- Once the feed has gone (a hibernated or quit omp), a transcript read
-		-- has no automatic report among the hands and does not know the
-		-- request: the mark set while the feed lived stands.
+		-- can lack the report or not know the request (an older writer's
+		-- session): the mark set while the feed lived stands.
 		local listed = false
 		for _, hand in a.hands or {} do listed = listed or hand.id == kept end
 		if kept ~= nil and not (known and listed) then

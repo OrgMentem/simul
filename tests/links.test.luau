@@ -671,6 +671,48 @@ do
 	check("the next turn of the worker does not inherit the old report", placed[2].lane == "needs" and placed[2].kind == "unanswered")
 end
 
+-- The worker reported to a lead that works on and has not read it yet; then its
+-- omp ends, and only its session tells of the report: the writer's entry, or
+-- the tool result of a message that it sent itself. A compaction since keeps both.
+do
+	local function line(role, text) return { type = "message", timestamp = "2026-12-25T12:00:00.000Z", message = { role = role, content = text, stopReason = "stop" } } end
+	local prompt = line("user", "[simul_message id: t1; from: 1; title: LEAD; reply: yes; re: -]\nDo it")
+	local squeezed = { type = "compaction", id = "c", summary = "s" }
+	local entry = { type = "custom", customType = "simul-answered", timestamp = "2026-12-25T12:00:01.000Z", data = { id = "r1", to = 1, reply_to = "t1",
+		turn = { env = { id = "t1", from_pane = 1, from_title = "LEAD", expects_reply = true }, started_at = 1798200000, task = "t1" } } }
+	local older = { type = "custom", customType = "simul-answered", timestamp = "2026-12-25T12:00:01.000Z", data = { id = "r1", reply_to = "t1" } }
+	local own = { type = "message", timestamp = "2026-12-25T12:00:01.000Z", message = { role = "toolResult", toolName = "simul_message", toolCallId = "x", isError = false,
+		details = { id = "r1", to = 1, expects_reply = false, reply_to = "t1" } } }
+	local START = 1798200000
+	for i, case in {
+		{ "its entry", { prompt, line("assistant", "Done."), entry }, true },
+		{ "its entry, compacted after it", { prompt, line("assistant", "Done."), entry, squeezed }, true },
+		{ "its entry, compacted before it", { prompt, squeezed, line("assistant", "Done."), entry }, true },
+		{ "its entry alone in the read", { entry }, true },
+		{ "an older entry", { prompt, line("assistant", "Done."), older }, true },
+		{ "its own message", { prompt, own, line("assistant", "Done.") }, true },
+		{ "nothing (an older writer)", { prompt, line("assistant", "Done.") }, false },
+	} do
+		local facts = Transcript.parse(6100 + i, case[2], nil, START + 5)
+		local lead = agent(1, "working", START - 50, "LEAD", { { to = 2, at = START - 1, id = "t1", expects_reply = true } })
+		local worker = spawned(agent(2, "idle", START, "WORKER", { { to = 1, at = START + 1, id = "r1", expects_reply = false, reply_to = "t1" } }, "done"), 1)
+		worker.prompt_env, worker.task = { id = "t1", from_pane = 1, from_title = "LEAD", expects_reply = true }, "t1"
+		local agents = { lead, worker }
+		local saved, live = step(agents, nil, START + 2)
+		worker.hands, worker.prompt_env, worker.task, worker.re_question, worker.turn_started = facts.handoffs or {}, facts.prompt_env, facts.task, facts.re_question, facts.turn_started
+		local ended
+		saved, ended = step(agents, saved, START + 200)
+		check("an unread report whose omp ended, from " .. case[1], (ended[2].lane == live[2].lane) == case[3] and live[2].lane ~= "needs", tostring(ended[2].lane) .. " " .. tostring(ended[2].kind))
+		-- The same session in a new pane, long after: no new message to the lead.
+		if case[2][#case[2]] == entry or case[2][1] == entry then
+			local moved = spawned(agent(3, "idle", facts.turn_started, "WORKER", facts.handoffs, nil), 1)
+			moved.prompt_env, moved.task = facts.prompt_env, facts.task
+			local fresh, placed = step({ [1] = agent(1, "idle", START + 900, "LEAD"), [3] = moved }, nil, START + 1000)
+			check("an old report in a new pane is no open message", #L.read(fresh) == 0 and placed[3].kind ~= "not_taken", tostring(placed[3].kind))
+		end
+	end
+end
+
 -- One turn's start read from two places (the transcript entry's time, the
 -- live feed's clock) differs by milliseconds: the report the lead took stays
 -- kept, after the lead moved on (2026-12-11: HOST sat in needs you).

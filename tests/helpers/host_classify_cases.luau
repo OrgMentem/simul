@@ -181,6 +181,35 @@ function Cases.run()
 	local own = write(function(value) value.pane, value.bound_at = 7, now end)
 	assert(own.feed_value ~= nil and own.feed_value.pane == 7, "the pane's own omp shows at once")
 	print("ok   host: a pane reads only its own omp's feed")
+
+	-- The feed ends (omp hibernated or quit): the transcript read still knows
+	-- the automatic report and the turn's request, from the writer's entry.
+	second = false
+	local began = now + 1
+	local envelope = "[simul_message id: rep-2; from: 1; title: Lead; reply: no; re: rep-1]\nOne more thing."
+	local stamp = os.date("!%Y-%m-%dT%H:%M:%S.000Z", began)
+	transcript ..= '{"type":"message","id":"follow","timestamp":' .. json.quote(stamp) .. ',"message":{"role":"user","attribution":"agent","content":' .. json.quote(envelope) .. '}}\n'
+		.. assistant("reported", "All done.")
+		.. '{"type":"custom","customType":"simul-answered","data":{"id":"auto","to":1,"turn":{"env":{"id":"rep-2","from_pane":1,"from_title":"Lead","expects_reply":false,"reply_to":"rep-1"},"started_at":' .. began .. ',"re_question":false}},"timestamp":' .. json.quote(stamp) .. '}\n'
+	write(function(value)
+		value.pane, value.state = 7, "idle"
+		value.turn = { started_at = began, working = false, items = {}, steers = {}, answers = {}, re_question = false,
+			start_env = { id = "rep-2", from_pane = 1, from_title = "Lead", expects_reply = false, reply_to = "rep-1" },
+			hands = { { to = 1, at = began + 1, id = "auto", expects_reply = false } },
+			last = { id = "reported", at = began + 1, stop = "stop", text = "All done.", final_tail = "All done.", final_chars = 9 } }
+	end)
+	H.files[FEED] = nil
+	for _ = 1, 6 do
+		now += 1
+		H.clock += 1000
+		host.tick()
+	end
+	local after = host.links()[7]
+	assert(after.feed_value == nil and after.facts.feed == nil and after.facts.turn_started ~= nil, "setup: the transcript gives the facts")
+	local hand = (after.facts.handoffs or {})[1]
+	assert(hand ~= nil and hand.id == "auto" and #after.facts.handoffs == 1 and after.facts.re_question == false,
+		"a turn keeps the report and the request its feed told of")
+	print("ok   host: a worker's report stays known when its feed ends")
 end
 
 return Cases

@@ -245,7 +245,6 @@ function kitRoute(plan: Plan, change: SpheresChange) {
 
 function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target: string) {
 	const kit = change.kit!;
-	if (change.conflict) throw new KitRefusal(change.conflict);
 	if (change.target.path !== target || kit.root && !sameInode(kit.root, kit.identity) || !matches(evidence(target), kit.policy)
 		|| !equal(moveParents(plan.from, plan.to), kit.parents))
 		throw new KitRefusal("The Kit folder or spheres file changed since the move plan");
@@ -428,14 +427,16 @@ function launchLockedOmp(plan: Plan, journal: Journal, file: string, lockedSpher
 	const omp = ompPaths();
 	const sessions = plannedSessions(plan);
 	let twice: string | undefined;
+	// A plan of an older version can hold a conflict and still not refuse the move.
+	const conflict = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file")?.conflict;
 	if (marker) {
 		// Nothing was asked of omp yet, so the agents can start again at the old path.
 		journal.outcome = "refused";
 		journal.refused = markerRefusal(marker);
 		journal.marker = marker;
-	} else if (plan.refuse || current.refuse || current.from !== from || current.to !== to || !sameIdentity(source, current.source) || !sameIdentity(parent, current.parent)) {
+	} else if (plan.refuse || conflict || current.refuse || current.from !== from || current.to !== to || !sameIdentity(source, current.source) || !sameIdentity(parent, current.parent)) {
 		journal.outcome = "refused";
-		journal.refused = plan.refuse ?? current.refuse ?? "The folder identities changed since the plan";
+		journal.refused = plan.refuse ?? conflict ?? current.refuse ?? "The folder identities changed since the plan";
 	} else if (omp.dir !== plan.omp_profile || omp.sessions !== sessions || (plan.omp_env && !equal(omp.env, plan.omp_env))
 		|| [omp.dir, sessions].some(p => isUnder(p, from) || isUnder(p, to))) {
 		journal.outcome = "refused";

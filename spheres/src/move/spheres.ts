@@ -62,7 +62,7 @@ export function sphereContextMatches(plan: Plan, lockedFile: string, ctx: LocalS
 		const budget = new Budget(3000);
 		const links = new Map(plan.changes.flatMap(change => change.kind === "link" ? [[change.path, change] as const] : []));
 		const liveRepair = sphereChange(plan.from, plan.to, budget, ctx, links);
-		if (budget.incomplete.size) return false;
+		if (budget.incomplete.size || repair && liveRepair?.conflict) return false;
 		if (!equal(liveRepair, repair ?? null)) {
 			if (repair?.kit || liveRepair?.kit) return false;
 			if (repair) {
@@ -421,7 +421,6 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		arrived(file: string): boolean;
 		/** False: the file no longer holds `base`, and nothing was written. */
 		publish(file: string, raw: Raw, base: string): boolean; finish(file: string): void }) {
-	if (change.conflict) throw new Error(change.conflict);
 	const file = at(change.target.path);
 	const knownKeys = new Set([change.expected, change.desired].flatMap(side => [...Object.keys(side.placements), ...Object.keys(side.projects ?? {})]));
 	const names = new Set(Object.keys(change.expected.folders)), records = new Set(Object.keys(change.expected.adopted ?? {}));
@@ -433,6 +432,15 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			const current = linkTarget(kit.policyEntry.entry);
 			if (current !== kit.policyEntry.stage && current !== file) throw new Error(`${kit.policyEntry.entry} no longer names the Kit policy`);
 		} else if (linkTarget(at(change.file)) !== file) throw new Error(`${change.file} no longer names ${file}`);
+		if (change.conflict) {
+			// The plan cannot write this change. A file that someone gave the planned values needs no write.
+			kit?.arrived(file);
+			const raw = parseWriterJson(text(file) ?? "null");
+			if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names, records), change.desired)
+				|| patchBundlePaths(raw, change) || leftBehind(raw, from, to)) throw new Error(change.conflict);
+			kit?.finish(file);
+			return;
+		}
 		if (change.kit?.readOnlyPolicy) {
 			if (kit!.arrived(file)) {
 				const raw = parseWriterJson(text(file) ?? "null");

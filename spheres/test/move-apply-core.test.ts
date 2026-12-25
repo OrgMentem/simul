@@ -573,3 +573,43 @@ test.each(["a missing plan", "a new parent folder"])("an unknown move that recov
 	}
 	expect(onward()).toBeNull();
 });
+
+test.each(["hand-owned file", "old placement"])("a spheres repair that cannot be written refuses the move before the rename: %s", state => {
+	f = fixture();
+	const { from, to, spheres } = f, hand = state === "hand-owned file";
+	const policy = { version: 2, owner: hand ? "hand" : "tools", lists: { S: { items: ["tool:edit"] } }, spheres: [{ name: "work", deny: ["S"] }],
+		placements: { [from]: "work", ...(!hand && { [to]: "work" }) } };
+	put(spheres, policy);
+	const plan = f.plan(), why = hand ? `${spheres} has owner "hand"; programs do not write it` : `A placement already names ${to}`;
+	expect(plan.refuse as string).toBe(why);
+	expect(f.apply(plan)).toMatchObject({ outcome: "refused", moved: false, refused: why });
+	// A plan of an older version holds the conflict and no refusal.
+	plan.refuse = null;
+	plan.id = digest(plan);
+	expect(f.apply(plan, "older")).toMatchObject({ outcome: "refused", moved: false, refused: why });
+	expect([fs.existsSync(from), f.callsCount()]).toEqual([true, 0]);
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(policy);
+});
+
+test("Retry ends a move whose spheres conflict someone corrected by hand", () => {
+	f = fixture();
+	const { from, to, spheres, moves } = f;
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } };
+	put(spheres, policy);
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "older"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	// An older version moved the folder with a conflict in its plan.
+	const why = `${spheres} has owner "hand"; programs do not write it`;
+	const file = path.join(moves, "older.plan"), plan = JSON.parse(fs.readFileSync(file, "utf8")) as Plan;
+	plan.changes.find(row => row.kind === "spheres_file")!.conflict = why;
+	plan.id = digest(plan);
+	put(file, plan);
+	const journal = path.join(moves, "older.json");
+	put(journal, { ...JSON.parse(fs.readFileSync(journal, "utf8")), id: plan.id });
+	const retry = () => f!.json<Result & { resume: { state: string } }>(["apply", "--exec-id", "older", "--only", "spheres"]);
+	put(spheres, { ...policy, owner: "hand" });
+	expect(retry().failed).toContainEqual({ id: "spheres", why });
+	const corrected = { ...policy, owner: "hand", placements: { [to]: "work" } };
+	put(spheres, corrected);
+	expect(retry()).toMatchObject({ failed: [], done: expect.arrayContaining(["spheres"]), resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(corrected);
+});

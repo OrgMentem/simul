@@ -1,7 +1,7 @@
 import * as path from "node:path";
 import { canonicalPath } from "../anchors.ts";
 import { isUnder } from "../paths.ts";
-import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, markerAt, markerName, ompPaths, ordered, rebase, sameIdentity, text, markerRefusal } from "./common.ts";
+import { Budget, type Change, type LinkChange, type Manual, type Plan, type ProviderChange, type SphereContext, cmp, digest, dirIdentity, endpoints, envPath, insideSummary, layerManual, lstat, markerAt, markerName, ompPaths, ordered, rebase, sameIdentity, text, markerRefusal, type Refusal } from "./common.ts";
 import { remoteFindings, worktreeChanges, pointerRows } from "./git.ts";
 import { externalManual, localFacts, localManual, type LocalFacts } from "./manual.ts";
 import { linkChange, scanEditRoots, searchReferences, searchRoots, walk } from "./search.ts";
@@ -178,6 +178,9 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 		if (!plan.changes_complete) {
 			plan.refuse = "changes_incomplete";
 			plan.refuse_at = discovery.incomplete.values().next().value!;
+		} else if (spheres?.conflict) {
+			// The repair cannot write this change, so the folder must not move.
+			plan.refuse = spheres.conflict as Refusal;
 		} else if (spheres && !spheres.kit?.readOnlyPolicy) {
 			// The repair would refuse to rewrite this file, after the folder moved.
 			const twice = duplicateKey(text(spheres.target.path) ?? "{}");

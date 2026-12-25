@@ -1564,13 +1564,19 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 		return out
 	end
 	local at = if type(raw.at) == "number" then raw.at else 0
+	-- A row the host kept while its window gives no answer is as old as that
+	-- answer (`stale`), however new the value it is stored in.
+	local function read(pane: number): number
+		local entry = raw.panes[tostring(pane)]
+		return if type(entry) == "table" and type(entry.stale) == "number" then entry.stale else at
+	end
 	for pane, acted in background_acted do
-		if at > acted or now - acted >= BACKGROUND_HIDE_S then
+		if read(pane) > acted or now - acted >= BACKGROUND_HIDE_S then
 			background_acted[pane] = nil
 		end
 	end
 	for pane, refused in Cross.background_refused do
-		if at > refused or now - refused >= BACKGROUND_HIDE_S then
+		if read(pane) > refused or now - refused >= BACKGROUND_HIDE_S then
 			Cross.background_refused[pane] = nil
 		end
 	end
@@ -1598,6 +1604,7 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 				working = entry.working == true or Cross.background_refused[pane] ~= nil,
 				needs = entry.working ~= true and entry.needs == true and Cross.background_refused[pane] == nil,
 				since = if type(entry.since) == "number" then entry.since else now,
+				stale = if type(entry.stale) == "number" then entry.stale else nil,
 			})
 		end
 	end

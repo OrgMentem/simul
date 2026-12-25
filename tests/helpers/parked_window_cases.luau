@@ -437,6 +437,14 @@ function T.run(api, half)
 	check("a poll of the look from before the refusal keeps the row working", row.working == true and row.needs == false)
 	row = api.read_background("", os.time(), look(os.time() + 1))[1]
 	check("a newer look decides again", row.working == false)
+	-- A row the host kept while its window gives no answer (`stale`) is as old
+	-- as that answer, however new the value it is stored in.
+	close(true)
+	done({ status = 5, stdout = "", stderr = "it started working" }, cx)
+	local silent = look(os.time() + 1)
+	silent.panes["9"].stale = stored
+	row = api.read_background("", os.time(), silent)[1]
+	check("a newer value does not decide for a row no look read", row.working == true and row.stale == stored, tostring(row.working))
 	check("no refusal or timeout counts as a close", T.store.background_closed_v1 == nil)
 	close(true)
 	done({ status = 0, stdout = "", stderr = "" }, cx)

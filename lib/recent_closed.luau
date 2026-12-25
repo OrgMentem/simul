@@ -47,13 +47,14 @@ export type Row = { id: number, file: string, title: string, cwd: string, at: nu
 -- A close this roster made, from the close to the host's row (RecentClosed.land).
 export type LandingState = "held" | "sent" | "closed"
 export type Landing = { file: string, title: string, cwd: string, pane: number, at: number, state: LandingState, cleared: boolean?, hosted: boolean?, row: boolean? }
--- `window`: the closed window it ran in, when the background look saw it last
--- (nil: an open window's inspect did).
+-- `window`: the window whose look saw it last, open or closed (nil: a value
+-- from before this was kept).
 export type Live = { pane: number, title: string, cwd: string, idle_at: number?, window: string? }
 export type Marks = { seen: number, cleared: number }
 -- One pane of an inspect answer (Tern's `omp_session_file`, `exited`, `title`
 -- and `cwd`), or of the background look (a running omp of a closed window).
--- `background` and `window`: from the background look of that closed window.
+-- `window`: the key of the window that answered with it; `background`: from the
+-- background look of that window, which had closed.
 export type Pane = { pane: number, file: string?, exited: boolean, title: string, cwd: string, background: boolean?, window: string? }
 -- The background looks: `gen` counts the ones that finished well; `answered`
 -- the window keys the last one got an answer for (sessions, or "no window").
@@ -237,7 +238,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 					gone[file] = { n = n, gen = bg.gen }
 					-- A closed window's pane missed once: the next background look
 					-- confirms it (RecentClosed.take_ask), not the five-minute one.
-					if k.window ~= nil and n == 1 and (was == nil or was.n == 0) then
+					if k.window ~= nil and not bg.inspected[k.window] and n == 1 and (was == nil or was.n == 0) then
 						m.ask = true
 					end
 				end
@@ -257,7 +258,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 	m.gone = gone
 	for file, p in running do
 		local title = string.sub(p.title, 1, TITLE_MAX)
-		local window = if p.background then p.window else nil
+		local window = p.window
 		local was = m.live[file]
 		if was == nil or was.pane ~= p.pane or was.title ~= title or was.cwd ~= p.cwd or was.idle_at ~= nil or was.window ~= window then
 			changed = true

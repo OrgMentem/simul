@@ -116,7 +116,8 @@ See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres).
 - If omp exits and its pane stays open, the session shows about 30 seconds
   later.
 - A session in a window you closed shows within about 5 minutes after it
-  ends, because Simul looks at closed windows less often.
+  ends, because Simul looks at closed windows less often. While a closed window
+  does not answer, its sessions do not show as closed.
 - `j` and `k` do not step to the closed sessions.
 
 ## Folder moves

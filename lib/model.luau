@@ -715,6 +715,7 @@ local function read_background(raw: any): { C.Background }
 				working = bool(row.working) == true,
 				needs = bool(row.needs) == true,
 				since = num(row.since) or 0,
+				stale = num(row.stale),
 			})
 		end
 	end

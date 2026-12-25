@@ -2910,6 +2910,10 @@ do
 	check("its arrow and row bring it here, and its x closes it", has_act(working, "bg-here=4294967298") and has_act(working, "bg-close=4294967298") and Fake.act(Fake.by_key(working, "main")) == "bg-here=4294967298")
 	check("only a background row that needs you offers done", has_act(needs, "bg-done=4294967303") and not has_act(working, "bg-done=4294967298") and not has_act(idle, "bg-done=4294967302"))
 	check("an idle row shows its quiet age, a working row does not", string.find(text_of(idle), "40m", 1, true) ~= nil and Fake.by_key(working, "time") == nil)
+	ctx.list.background[2].stale = ctx.now - 720
+	local silent = Fake.path(app_of(ctx), "main.app.body.lanes.b.idle.body.inner.g4294967302")
+	check("a row its window no longer answers for says so, not how long it is quiet", string.find(text_of(silent), "no answer 12m", 1, true) ~= nil and string.find(text_of(silent), "40m", 1, true) == nil, text_of(silent))
+	ctx.list.background[2].stale = nil
 	local counts = Top.counts(ctx.list, Top.background(ctx, ctx.list))
 	check("counts include the supplied background rows by lane", counts.needs == 5 and counts.working == 4 and counts.idle == 4)
 	check("counts without background count only the listed agents", Top.counts(ctx.list).needs == 4 and Top.counts(ctx.list).working == 3 and Top.counts(ctx.list).idle == 3)

@@ -399,7 +399,8 @@ Contracts.RECENT_CLOSED_KEY = "recent_closed_v1"
 Contracts.RECENT_CLOSED_SEEN_KEY = "recent_closed_seen_v1"
 Contracts.RECENT_CLOSED_CLEARED_KEY = "recent_closed_cleared_v1"
 -- When a window's script closed each pane of a closed window, by the pane's id
--- as text (window.luau `background_done`, read for RecentClosed.merge).
+-- as text (window.luau `background_done`, read for RecentClosed.merge, and by
+-- the host half, which keeps no old row of such a pane).
 Contracts.BACKGROUND_CLOSED_KEY = "background_closed_v1"
 
 -- The layer choices of the Simul pane where you last changed one
@@ -1537,6 +1538,7 @@ export type Background = {
 	working: boolean,
 	since: number, -- epoch s it went quiet; for a working one, when it was seen working
 	needs: boolean, -- quiet since a turn that ended after `seen` (lib/background.luau)
+	stale: number?, -- epoch s its window last answered a look, when the latest got no answer from it
 }
 
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token

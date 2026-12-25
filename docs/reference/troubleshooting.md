@@ -105,6 +105,11 @@ not exist. If omp stays alive after its pane
 closes, Simul reports the closure and the row leaves. Resume from the
 project's past sessions.
 
+If a closed window does not answer a check, its rows stay as the last answer
+left them. Such a row shows **no answer** and the time since that answer. It
+leaves when the window answers without that agent, when Tern no longer has the
+window, or when you open the window again.
+
 Simul checks closed windows every five minutes and whenever a window opens
 or closes. It can tell when an agent goes quiet at the end of a turn, but
 cannot read its request. These rows have no open card or card keys and stay

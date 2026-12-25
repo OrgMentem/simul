@@ -468,8 +468,10 @@ function Cases.layer_review(R)
 			switching.ui.cursor_file == nil)
 	end
 	do
-		local function restored(saved, on)
-			local r = R.init(H.cx, {view_state = {schema = 1, choices = {pivot = "layer", cursor_file = saved}}})
+		local function restored(saved, on, pivot)
+			local kept = {view_state = {schema = 1, choices = {pivot = pivot or "layer", cursor_file = saved}}}
+			-- Only a block's own roster has the tick.
+			local r = if pivot ~= nil then H.block.init(H.cx, {}, kept) else R.init(H.cx, kept)
 			r.ui.view, r.ui.layers = "projects", on
 			r.ui.layers_off = {agents = true, run = not on.run or nil}
 			r.ui.layer_views = {[id] = {row = {"-own"}, shape = "list"}}
@@ -525,6 +527,31 @@ function Cases.layer_review(R)
 		finish_history(r)
 		review.check("layer navigation: the arriving Run row keeps the saved cursor",
 			r.ui.cursor_file == saved and Projects.order(R.ctx(r))[1].file == saved)
+		-- The folder's own commands: their first read can end after the history.
+		for _, answers in { true, false } do
+			runs.set({}, {}, {})
+			Past.reset()
+			r = restored(saved, {run = true}, "project")
+			finish_history(r)
+			review.check("layer navigation: a Run cursor waits for its folder's first read", r.ui.cursor_file == saved)
+			local text = '{"scripts":{"test":"x"}}'
+			local old_run, old_decode = H.tern.process.run, H.tern.json.decode
+			H.tern.json.decode = function() return {scripts = {test = "x"}} end
+			H.tern.process.run = function(argv, opts, done)
+				local from = table.find(argv, runs.READER)
+				if from == nil then return old_run(argv, opts, done) end
+				local out = ""
+				for i = from + 2, #argv do
+					out ..= if argv[i] == cwd then "f " .. #text .. " package.json\n" .. text .. "e\n" else "e\n"
+				end
+				done({status = 0, stdout = if answers then out else ""}, H.cx)
+			end
+			-- The tick reads, one folder that fails at a time, and ends the wait.
+			for _ = 1, 48 do R.tick() end
+			H.tern.process.run, H.tern.json.decode = old_run, old_decode
+			review.check("layer navigation: " .. (if answers then "the Run row that comes keeps the cursor" else "a folder that cannot be read lets it go"),
+				(r.ui.cursor_file == saved) == answers)
+		end
 		runs.set({}, {}, {})
 
 		Past.reset()

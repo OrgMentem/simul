@@ -114,6 +114,7 @@ type Roster = {
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
 	project_lines: { any }?, -- the projects view's lines, by file or pane (`project_order`)
+	run_hold: boolean?, -- the cursor waits on a Run row for its folder's first read (`repair_projects`)
 	ask_shown: string?, -- where the dialog keys' cursor was last scrolled to
 	command_role: string?, -- the last rendered dock's scope for Tern's palette
 	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
@@ -1265,12 +1266,20 @@ end
 
 local function repair_projects(roster: Roster)
 	local ui = roster.ui
+	roster.run_hold = nil
 	-- Cards by layer keep an agent's cursor for the way back; a cursor on a
 	-- layer's line that is gone (its layer turned off) moves to the nearest.
 	if ui.view ~= "projects" or (Projects.pivot(ctx_of(roster)) == "layer" and string.sub(ui.cursor_file or "", 1, 6) ~= "layer:") then
 		return
 	end
 	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
+	-- After a reload a Run row comes with the first read of its folder; the
+	-- tick repairs again until then.
+	local run_cwd = string.match(ui.cursor_file or "", "^layer:run:(.+)$")
+	if run_cwd ~= nil and require("./lib/run_layer").unread(run_cwd) then
+		roster.run_hold = true
+		return
+	end
 	if Search.Focus.keep_project(roster) then return end
 	local prev = roster.project_lines or {}
 	local order = project_order(roster)
@@ -3606,6 +3615,10 @@ local function tick()
 			if flash ~= nil and tern.now() >= flash.until_ms then
 				roster.scroll_flash = nil
 				asked = true
+			end
+			if roster.run_hold then
+				repair_projects(roster)
+				if not roster.run_hold then asked = true end
 			end
 			-- End caret follow even if nothing else needs a render after typing.
 			local scroll = roster.composer_scroll

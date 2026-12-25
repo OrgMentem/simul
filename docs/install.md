@@ -88,8 +88,8 @@ interval.
 [**Settings › Alerts › Updates**](guide/settings.md#alerts) shows the last
 check time if you have the newest version or GitHub did not answer. When
 an update is available and you have not skipped it, the row can show up to
-three changelog lines instead. A dot marks an update on the settings icon,
-or on the view switch in a phone-sized pane. **Release notes** opens the
+three changelog lines instead. With **Check for updates** on, a dot marks an
+update on the settings icon, or on the view switch in a phone-sized pane. **Release notes** opens the
 GitHub release page for that version.
 **Skip** hides the dot for that version but leaves **Update** available.
 A newer version brings the dot back.
@@ -98,7 +98,8 @@ A newer version brings the dot back.
   **Update**.
 - A copy installed from a Git address, pinned to a version or missing its
   release clone also offers **Update**. It installs from the release clone at
-  `~/.local/share/simul-release` and makes it when it is missing. **Copy**
+  `~/.local/share/simul-release` and makes it when it is missing. If that
+  folder holds a pinned version, the update moves it to the release branch. **Copy**
   gives the shell command to run the same steps in a terminal. These copies
   never install updates automatically.
 - A copy that a release tool made on this Mac, or a folder linked from

@@ -133,6 +133,15 @@ release_clone() {
 	[ "$(top_field id <"$1/plugin.toml")" = simul ]
 }
 
+# A clone of one version (`git clone --branch v1.2.3`): no branch at all, and
+# exactly at a version tag. **Update** on it asks to leave that version.
+pinned_clone() {
+	[ -f "$1/plugin.toml" ] && [ "$(phys "$1")" = "$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" ] || return 1
+	! git -C "$1" symbolic-ref -q HEAD >/dev/null || return 1
+	[ -z "$(git -C "$1" for-each-ref refs/heads)" ] || return 1
+	git -C "$1" describe --tags --exact-match --match 'v[0-9]*' HEAD >/dev/null 2>&1
+}
+
 # A release folder an earlier version left half made: only a .git with no
 # commit and no ref (a warning about a broken one counts). It has no index
 # (nothing was staged) and no remote (`git clone` writes one before it
@@ -282,6 +291,7 @@ run() {
 	run_state=
 	export_dir=
 	fresh=0
+	pinned=0
 	new_clone=
 	backup=
 	pending() { if [ -e "$feedmark" ]; then echo 1; else echo 0; fi; }
@@ -350,6 +360,9 @@ run() {
 		else
 			[ "$fresh" = 0 ] || [ "$run_state" = done ] || rm -rf "$src"
 		fi
+		# A pinned clone stays pinned unless the update finished.
+		[ "$pinned" = 0 ] || [ "$run_state" = done ] ||
+			{ git -C "$src" checkout --quiet --detach && git -C "$src" branch --quiet -D release; } 2>/dev/null
 		rm -rf "$lock"
 	' EXIT
 	trap 'exit 1' HUP INT TERM
@@ -399,6 +412,10 @@ run() {
 		src=$(phys "$src") || fail start "Cannot locate the release folder"
 		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
 			fail start "Cannot record the release folder"
+	fi
+	if [ "$kind" = install ] && [ "$auto" = 0 ] && pinned_clone "$src"; then
+		pinned=1
+		git -C "$src" checkout --quiet -b release 2>"$err" || fail start "Cannot use the release folder: $(last "$err")"
 	fi
 	release_clone "$src" || fail start "$src is not a clone of Simul's release branch"
 	[ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || fail start "The release folder has local changes: update it by hand"

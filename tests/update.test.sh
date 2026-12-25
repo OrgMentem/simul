@@ -384,6 +384,24 @@ check "a copy without its release clone is manual" has "$out" "kind=manual"
 sh "$script" run manual "$tmp/nowhere" "$data" "$cli" 1.6.0
 check "a manual copy never runs" test "$(field "$run" state)" = failed
 
+# A clone of one version in the release folder: the check calls the copy
+# manual, and Update (`run install`) moves it to the release branch.
+pin=$tmp/pinned/simul-release
+q clone --branch v1.2.3 "$remote" "$pin"
+out=$(SIMUL_RELEASE_DIR=$pin sh "$script" check "$copy" "$cli" "$data")
+check "a copy with a pinned clone is manual" has "$out" "kind=manual"
+pinned_run() { sh "$script" run install "$pin" "$tmp/pin-data" "$cli" 1.6.0 >/dev/null; }
+branch_of() { git -C "$pin" symbolic-ref --short -q HEAD || echo none; }
+mkdir -p "$tmp/pin-data"
+SIMUL_UPDATE_AUTO=1 pinned_run
+check "an automatic run leaves a pinned clone" test "$(field "$tmp/pin-data/update-run.txt" state):$(branch_of)" = failed:none
+STUB_FAIL=1 pinned_run
+check "a failed update leaves the clone pinned" \
+	test "$(field "$tmp/pin-data/update-run.txt" state):$(branch_of):$(git -C "$pin" describe --tags):$(git -C "$pin" for-each-ref refs/heads)" = failed:none:v1.2.3:
+pinned_run
+check "an update of a pinned clone installs and follows the release branch" \
+	test "$(field "$tmp/pin-data/update-run.txt" state):$(branch_of):$(sed -n 's/^version = //p' "$pin/plugin.toml")" = 'done:release:"1.6.0"'
+
 # A copy of a tern-release folder from another Mac: its source folder is not
 # here, and neither is a release clone.
 git -C "$src" show v1.2.3:plugin.toml >"$copy/plugin.toml"

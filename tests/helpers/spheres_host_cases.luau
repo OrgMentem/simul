@@ -28,6 +28,30 @@ function Cases.run()
 	T.check("A sphere can be chosen", H.block.save(box).scope.b)
 	choose()
 	T.check("Turning off the last chosen sphere shows all of them", H.block.save(box).scope == nil)
+	do
+		local scans, run = 0, H.tern.process.run
+		H.tern.process.run = function(argv, opts, cb)
+			if table.find(argv, "scan") then scans += 1 end
+			return run(argv, opts, cb)
+		end
+		local function fire()
+			local due = H.timers
+			H.timers = {}
+			for _, timer in due do timer.fn() end
+		end
+		local kit = H.block.init(H.cx, { "kit" }, {})
+		H.block.view(kit, H.cx)
+		scans = 0
+		fire()
+		T.check("An open Kit page scans on its timer", scans > 0)
+		H.block.unmount(kit, H.cx)
+		fire()
+		scans = 0
+		fire()
+		fire()
+		T.check("A closed Kit page stops scanning", scans == 0)
+		H.tern.process.run = run
+	end
 	T.done()
 end
 

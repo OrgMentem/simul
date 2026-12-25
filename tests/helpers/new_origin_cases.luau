@@ -579,6 +579,16 @@ function Cases.run(R)
 	tap("new-filter-clear", "esc")
 	check("esc clears a mistyped project name as before", ui.sheet ~= nil and form().filter.text == "")
 
+	TextEdit.set(form().filter, "Überprüfungs’")
+	tap("new-filter-clear", "esc")
+	check("one with an accent too", ui.sheet ~= nil and form().filter.text == "")
+	TextEdit.set(form().filter, "修复项目列表的同步错误")
+	tap("new-filter-clear", "esc")
+	settle()
+	check("a message in a script without spaces is kept", ui.sheet == nil and #ui.new_kept == 1)
+	ui.new_kept = nil
+	tap("sheet-new")
+
 	-- ‹ from a temp start: its folder does not come back as a project.
 	tap("new-temp")
 	TextEdit.set(form().form.prompt, "try an idea")

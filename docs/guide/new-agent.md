@@ -39,7 +39,8 @@ unless a project is that folder. `~` alone is your home folder, first in the lis
 already exist. To create it,
 use **New project**. In **Find a project**, `esc` first clears the query, then
 closes the list. If the query is [a message](#keep-a-message-you-typed-early) of
-two words or more, `esc` closes the list and keeps it. On the phone, tap **Find a project** if the keyboard stays
+two words or more, `esc` closes the list and keeps it. In a script without
+spaces, such as Chinese or Thai, nine characters count as a message. On the phone, tap **Find a project** if the keyboard stays
 closed.
 
 ### Keep a message you typed early

@@ -350,8 +350,13 @@ local function status(st)
 	if #kept > 0 then
 		local names = {}
 		for _, item in kept do table.insert(names, item.name) end
-		local shown = if #names > 2 then names[1] .. ", " .. names[2] .. " and " .. (#names - 2) .. " more" else table.concat(names, ", ")
-		table.insert(out, { text = "Unsaved text kept: " .. shown, label = "Review", act = "kit-drafts-review", joined = true,
+		-- Short, so the verb stays in view on a phone: the title names every item.
+		local shown = #names .. " items"
+		if #names == 1 then
+			local cut = utf8.offset(names[1], 19)
+			shown = if cut and cut <= #names[1] then string.sub(names[1], 1, cut - 1) .. "…" else names[1]
+		end
+		table.insert(out, { text = "Unsaved text: " .. shown, label = "Review", act = "kit-drafts-review", joined = true,
 			title = "Kit does not show the text typed for " .. table.concat(names, ", ") .. " now. Review it, or discard it." })
 	end
 	-- Rows from the last check (on disk, or before this visit) or estimates
@@ -2516,7 +2521,7 @@ local function sheet_tree(st)
 			end
 		end
 		st.drafts_shown = true
-		return overlay("kit-drafts", "Unsaved text", "pen", "kit-drafts-keep", rows,
+		return overlay("kit-drafts", "Unsaved text", "pen", "kit-drafts-keep", { U.div("kit-sheet-body kit-draft-lines", rows, "b") },
 			{ button("discard", "Discard this text", "kit-drafts-discard=" .. st.stamp, "is-danger") })
 	end
 	-- A quiet Use in draws no sheet and hides none: Kit stays in use while it runs.

@@ -6021,11 +6021,16 @@ do
 	full(gone)
 	check("an item that is not listed keeps its field text; its project folder goes",
 		page.field_drafts[key] ~= nil and page.project_drafts[key] == nil)
-	check("and one notice names it, on the phone too", visible(View.body(page), "Unsaved text kept: publish-manual")
-		and visible(phone_body(), "Unsaved text kept: publish-manual"))
+	check("and one notice names it, on the phone too", visible(View.body(page), "Unsaved text: publish-manual")
+		and visible(phone_body(), "Unsaved text: publish-manual"))
 	Kit.act(page, "kit-drafts-review")
 	check("the first press only shows the text", page.field_drafts[key] ~= nil
 		and visible(View.sheet(page), "publish-manual · description: A long description I typed"))
+	local sheet = View.sheet(page)
+	Kit.key(page, { name = "enter", meta = true })
+	check("no key discards the text, and the button shows none", page.field_drafts[key] ~= nil and page.drafts_ask == true
+		and not visible(sheet, "⌘"))
+	check("the sheet keeps its entries apart", any_node(sheet, function(p) return p.class == "kit-sheet-body kit-draft-lines" end))
 	local old_stamp = page.stamp
 	full(gone)
 	Kit.act(page, "kit-drafts-discard", tostring(old_stamp))
@@ -6048,7 +6053,7 @@ do
 	check("and a closed sheet drops nothing", page.field_drafts[key] ~= nil and View.sheet(page) == nil)
 	full(scan(1))
 	check("the text is under the item again, and the notice goes", page.field_drafts[key].description.text == "A long description I typed"
-		and not visible(View.body(page), "Unsaved text kept"))
+		and not visible(View.body(page), "Unsaved text:"))
 
 	local renamed = scan(1)
 	renamed.items[1].name = "publish-guide"
@@ -6068,7 +6073,7 @@ do
 		and next(page.field_drafts, next(page.field_drafts)) == nil)
 	Kit.act(page, "kit-drafts-review")
 	Kit.act(page, "kit-drafts-discard", tostring(page.stamp))
-	check("the second press drops the text", next(page.field_drafts) == nil and not visible(View.body(page), "Unsaved text kept"))
+	check("the second press drops the text", next(page.field_drafts) == nil and not visible(View.body(page), "Unsaved text:"))
 
 	-- A field that the file does not offer for a while keeps its text, and the notice names it.
 	full(scan(1))
@@ -6076,6 +6081,16 @@ do
 	Kit.act(page, "kit-row", page.stamp .. ":1")
 	answer_fields({ { key = "name", value = "publish-manual", present = true } })
 	check("a read without the field keeps its draft and names it", page.field_drafts[key] and page.field_drafts[key].description ~= nil
-		and visible(View.body(page), "Unsaved text kept: publish-manual"))
+		and visible(View.body(page), "Unsaved text: publish-manual"))
+
+	page.field_drafts = {}
+	for _, name in { "weekly-storefront-release-notes", "second", "third" } do
+		page.field_drafts[Model.key({ kind = "skill", name = name, path = "/gone/" .. name })] = draft()
+		if name == "weekly-storefront-release-notes" then
+			check("one long name is cut", visible(phone_body(), "Unsaved text: weekly-storefront-…"))
+		end
+	end
+	check("several items are counted, so the verb keeps its place", visible(phone_body(), "Unsaved text: 3 items")
+		and visible(View.body(page), "Unsaved text: 3 items"))
 	Kit.leave(page)
 end

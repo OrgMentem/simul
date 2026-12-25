@@ -217,6 +217,8 @@ function Walk.draw(st, walk, now)
 		local class = entry.node.p.class
 		-- Another host manages this Kit: no key takes it over.
 		if entry.act == "kit-owner-claim-yes" then continue end
+		-- No key discards typed text: the reader presses the button, or walks to it.
+		if entry.act and string.find(entry.act, "^kit%-drafts%-discard") then continue end
 		if has(class, "is-primary") and (not walk.main or entry.node.p.key == "apply") then walk.main = entry
 		elseif has(class, "is-danger") then walk.danger = entry end
 	end

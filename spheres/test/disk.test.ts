@@ -5,8 +5,7 @@ import * as path from "node:path";
 import {
 	anchorsFor, canonicalSpheresFile, readForWrite, readSpheresFile, Refused, spheresFileFrom, seedMerge, updateSpheresFile,
 	which, withLock, writeFocus, writeMode, type Raw,
-	projectFacts, whichExplain,
-} from "../src/index.ts";
+	projectFacts, whichExplain, parseSpheresFile } from "../src/index.ts";
 import { writeTextAtomic } from "../src/write.ts";
 import { replaceFile } from "../src/kit/engine/disk.ts";
 import seedF from "../../tests/fixtures/spheres/seed.json";
@@ -707,4 +706,10 @@ test("import keeps auto_adds that are not a list", () => {
 	const raw = { version: 2, owner: "tools", spheres: [{ name: "m", projects_folder: "~/m", auto_adds: "~/kept" }] };
 	const added = [{ kind: "folder", value: "~/x" }];
 	expect((seedMerge(raw, "import", [{ name: "m", projects_folder: "~/m", auto_adds: added }], "/Users/u").raw.spheres as { auto_adds: unknown }[])[0].auto_adds).toBe("~/kept");
+});
+
+test("explain names the placement entry that matched, not the folder asked about", () => {
+	const file = parseSpheresFile(JSON.stringify({ version: 2, spheres: [{ name: "work" }], placements: { "/r": "work" } }), "/Users/u");
+	const hit = whichExplain({ anchors: ["/w"], project_keys: ["/w", "/r"], remotes: [] }, file, "/Users/u").hits[0];
+	expect(hit.anchor).toBe("/r");
 });

@@ -368,6 +368,15 @@ do
 	local restored = Reply.restore(Reply.dump(failed))
 	check("a failed send restores with its detail", restored ~= nil and restored.state == "unconfirmed" and restored.detail == "Delivery not confirmed" and Reply.text(restored) == "go")
 
+	for _, state in { "draft", "unconfirmed", "sending" } do
+		local held = Reply.draft(new_ui(), agent(7), 1000)
+		typed(held, "go on")
+		held.state, held.id = state, "a"
+		local cold = Reply.restore(Reply.dump(held, true)) :: any
+		check("a reload while the cold cache holds the field's " .. state .. " message", cold.buf.text == "go on" and cold.state == (if state == "draft" then "failed" else state), cold.state)
+		check("a field that nothing holds restores as it was (" .. state .. ")", (Reply.restore(Reply.dump(held)) :: any).state == state)
+	end
+
 	check("a string is not a draft", Reply.restore("x") == nil)
 	check("nil is not a draft", Reply.restore(nil) == nil)
 	check("a draft without text is not valid", Reply.restore({ pane = 1, identity = { pane = 1, cwd = "", state = "idle", since = 1 }, state = "draft" }) == nil)
@@ -481,6 +490,7 @@ do
 	check("a held command is never replaced by a guess", held.buf.text == "/handoff")
 	local back = Reply.restore(Reply.dump(held))
 	check("a reload keeps a held command's text, unsent", back ~= nil and back.after_turn == nil and back.buf.text == "/handoff")
+	check("and says why it did not go", back ~= nil and back.state == "failed" and back.detail == "Not sent: Simul reloaded while it waited", back and back.detail)
 	Reply.clear(held)
 	check("the × drops a held command", held.after_turn == nil and held.buf.text == "")
 

@@ -8673,7 +8673,7 @@ local function dump(roster: Roster): any
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
 		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil then
-			table.insert(drafts, Reply.dump(draft))
+			table.insert(drafts, Reply.dump(draft, require("./lib/v_cold").own(roster.ui, draft.pane)))
 		end
 	end
 	-- The folded project cards, by name (at most LIMIT.folded, in name order).

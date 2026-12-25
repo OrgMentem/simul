@@ -1370,7 +1370,7 @@ function Reply.console_refusal(draft: C.Draft?, shown: string?): string?
 end
 
 -- A plain table for the block's `save`.
-function Reply.dump(draft: C.Draft): { [string]: any }
+function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 	local id = draft.identity
 	-- A form's password is never saved.
 	local secret = draft.secret
@@ -1399,6 +1399,8 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		from_rewind = draft.from_rewind,
 		mode = draft.mode,
 		stopping = draft.stopping,
+		-- The field's message waits in Simul: `restore` says that it did not go.
+		waited = if draft.after_turn or waits then true else nil,
 		held_session = draft.held_session,
 		flights = draft.flights,
 		doubt = if not secret and draft.doubt ~= nil and draft.doubt.text == draft.buf.text then draft.doubt else nil,
@@ -1492,6 +1494,10 @@ function Reply.restore(raw: any): C.Draft?
 		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
 			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
+	if raw.waited == true and not IN_FLIGHT[restored.state] and restored.state ~= "unconfirmed" and not blank(restored.buf.text) then
+		Reply.keep_guess(restored)
+		restored.state, restored.detail = "failed", "Not sent: Simul reloaded while it waited"
+	end
 	return restored
 end
 

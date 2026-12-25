@@ -98,6 +98,12 @@ local function restore_text(roster: any, pane: number, text: string)
 	if draft ~= nil and draft.buf.text == "" then Reply.replace(draft, text) end
 end
 
+-- Whether the field's own message waits there.
+function V.own(ui: any, pane: number): boolean
+	local pending = state(ui).held[pane]
+	return pending ~= nil and pending.own == true
+end
+
 -- Whether a send of `pane`'s card waits on the cold cache.
 function V.pending(ui: any, pane: number): boolean
 	return state(ui).held[pane] ~= nil

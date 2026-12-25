@@ -1370,7 +1370,9 @@ function V.shell_route(link, cx)
 	for _, r in R.state().records do
 		if path and r.to == path and r.phase == "finished" and r.disk and r.disk.outcome == "success"
 			and not R.fenced(path) and tern.fs.exists(path .. "/.") then
-			if not cx.layout:new_tab({ cwd = path }, { focus = true }) then cx:toast("error", "Could not open a shell in this folder") end
+			local away = require("./move_panes").away(cx)
+			if away then cx:toast("error", "Could not open a shell in this folder", away)
+			elseif not cx.layout:new_tab({ cwd = path }, { focus = true }) then cx:toast("error", "Could not open a shell in this folder") end
 			return { handled = true }
 		end
 	end
@@ -1392,7 +1394,9 @@ function V.simul_route(link, cx)
 		cx.session:event(pane.pane, { ev = "action", id = "main.app", act = "move-checkout", value = path })
 		return { handled = true }
 	end
-	if not cx:new_block("simul.roster", { "move-checkout", path }, "tab") then cx:toast("error", "Open the folder move in Simul") end
+	local away = require("./move_panes").away(cx)
+	if away then cx:toast("error", "Simul cannot open the folder move", away)
+	elseif not cx:new_block("simul.roster", { "move-checkout", path }, "tab") then cx:toast("error", "Open the folder move in Simul") end
 	return { handled = true }
 end
 

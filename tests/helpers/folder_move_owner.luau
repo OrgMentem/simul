@@ -15,7 +15,9 @@ return function(pkg: any, seed: number, case: string, note: (string) -> (), tran
 	local Move, Window = pkg.move, pkg.window
 	serial += 1
 	local window = "new"
-	local left = if case == "timeout" or case == "already-open" then window else "original"
+	local left = if case == "timeout" or case == "already-open" or case == "remote-panes" or case == "no-hosts" then window else "original"
+	-- Whether the window shows another host, and the panes that host lists.
+	local away, local_panes, remote_panes = case == "away", {}, {}
 	local from, to, inode = "/fixture/from", "/fixture/to", "1:41"
 	local profile, session = "/fixture/profile", "session-41"
 	local file = profile .. "/sessions/2026_" .. session .. ".jsonl"
@@ -77,7 +79,11 @@ return function(pkg: any, seed: number, case: string, note: (string) -> (), tran
 	end
 	local cx = { window_key = function() return window end,
 		session = { pane = find_pane, panes = function() return inspect(window).panes end },
-		agents = { list = function() return {} end }, hosts = { list = function() return {} end },
+		agents = { list = function() return {} end },
+		hosts = { list = function()
+			if case == "no-hosts" then error("no host list", 0) end
+			return { { kind = "local", current = not away, panes = local_panes }, { kind = "remote", current = away, panes = remote_panes } }
+		end },
 		layout = { split = function(_, _, _, opts) return split(opts) end, new_tab = function(_, opts) return split(opts) end,
 			close = function(_, id) if id == entry.pane then original = nil end end } }
 	cx.procs = { list = function() return { next = function(_, done) done({ more = 0, ["local"] = true, processes = {} }, nil, cx) end } end }
@@ -99,6 +105,7 @@ return function(pkg: any, seed: number, case: string, note: (string) -> (), tran
 			end
 			entry.resume, entry.resume_token, entry.replacement, entry.resume_starter = "intent", proof.resume_token, nil, nil
 			record.revision += 1
+			if case == "away-late" then away = true end
 			answer.record = { gate = { "pane-fixture", "start-resume", record.id, proof.resume_token } }
 			note(if reclaim then "reclaim exited starter" else "save pane claim")
 		elseif request.op == "verified-resume" then
@@ -178,10 +185,33 @@ return function(pkg: any, seed: number, case: string, note: (string) -> (), tran
 		end
 		error("fixture owner command did not reply", 0)
 	end
+	if case == "remote-panes" or case == "no-hosts" then
+		cx.agents.list = function()
+			return { { pane = 61, model = "m", cwd = from, state = "idle" }, { pane = 62, model = "m", cwd = from, state = "idle" } }
+		end
+		rows[61] = { pane = 61, cwd = from }
+		rows[62] = { pane = 62, cwd = from }
+		-- Pane numbers can repeat across hosts.
+		local_panes, remote_panes = { 61 }, { 61, 62 }
+		now += 6000
+		Window.tick(cx)
+		local listed = {}
+		for _, row in kv[INVENTORY][window].agents do table.insert(listed, row.pane) end
+		return table.concat(listed, ",")
+	end
 	local reply = issue()
 	if case == "already-open" then
 		assert(splits == 0, "the owner launched a session that was already open")
 		return reply.value, reply.why
+	elseif case == "away" then
+		assert(reply.value == "blocked" and string.find(reply.why, "another host", 1, true) and splits == 0 and entry.resume == "checking"
+			and original ~= nil, "a window that shows another host launched or claimed: " .. tostring(reply.value))
+		away = false
+		reply = issue()
+		assert(reply.value == true and launches == 1 and entry.resume == "done", "the agent was not resumable afterwards")
+	elseif case == "away-late" then
+		assert(reply.value == false and string.find(reply.why, "Resume its session yourself: " .. file, 1, true) and splits == 0 and original ~= nil,
+			"a host switch during the claim opened a tab")
 	elseif case == "deleted" then
 		assert(reply.value == false and entry.resume == "failed" and entry.resume_why == "The original pane is gone" and splits == 0,
 			"deleted original pane did not reach a terminal failure")

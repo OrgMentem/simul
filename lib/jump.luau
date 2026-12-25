@@ -39,18 +39,8 @@ function Jump.switch_session(cx: any, wanted: number): boolean
 	end)
 end
 
--- Why a tab opened now would not be on this machine, or nil: Tern opens a new
--- tab on the host the window shows (Tern 1.0.3 `new_tab_with`), with a folder
--- and a command of this machine. Nil when Tern cannot say.
-function Jump.away(cx: any): string?
-	local ok, hosts = pcall(function() return cx.hosts:list() end)
-	for _, host in if ok and type(hosts) == "table" then hosts else {} do
-		if host.current and host.kind ~= "local" then
-			return "Tern shows another host, and the tab would open there. Show a session of this Mac, then try again"
-		end
-	end
-	return nil
-end
+-- Why a tab opened now would not be on this machine, or nil.
+Jump.away = require("./move_panes").away
 
 -- Switches this window to the host and the session that hold `pane`; false
 -- when Tern takes neither the session's id nor its name.

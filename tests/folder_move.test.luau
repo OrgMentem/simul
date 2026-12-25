@@ -2280,6 +2280,46 @@ do
 	end
 end
 
+-- A window that shows another host opens no tab there, and lists none of its panes.
+do
+	local owner = require("./helpers/folder_move_owner")
+	local packages = { { name = "Simul", move = Move, window = Window },
+		{ name = "Spheres", move = require("../spheres/lib/folder_move"), window = require("../spheres/lib/folder_move_window") } }
+	for _, pkg in packages do
+		owner(pkg, 1, "away", function() end)
+		owner(pkg, 2, "away-late", function() end)
+	end
+	local listed = owner(packages[1], 3, "remote-panes", function() end)
+	assert(listed == "61", "the inventory is not the local panes: " .. tostring(listed))
+	for seed, pkg in packages do
+		listed = owner(pkg, 3 + seed, "no-hosts", function() end)
+		assert(listed == "61,62", pkg.name .. ": an unreadable host list dropped a pane: " .. tostring(listed))
+	end
+	local Page = require("../lib/v_move")
+	for _, away in { true, false } do
+		local tabs, toasts = 0, {}
+		local cx = { hosts = { list = function() return { { kind = if away then "remote" else "local", current = true } } end },
+			session = { panes = function() return {} end },
+			new_block = function() tabs += 1; return 1 end,
+			toast = function(_, _, title) table.insert(toasts, title) end }
+		Page.simul_route({ url = "tern-simul-move:///tmp/project" }, cx)
+		assert(tabs == (if away then 0 else 1) and (#toasts == 1) == away, "the folder move link opened a tab on another host")
+		-- The shell link of a finished move.
+		cx.layout = { new_tab = function() tabs += 1; return 1 end }
+		local was, stored = getfenv(Move.state).tern, {}
+		local api = { fs = { exists = function(path) return path == TO .. "/." end }, now = function() return 0 end,
+			plugin = { data = "/fixture/data" },
+			kv = { get = function(key) return if key == Move.KEY then { records = {{ id = "m", to = TO, phase = "finished",
+				disk = { outcome = "success" } }} } else stored[key] end, set = function(key, value) stored[key] = value end } }
+		getfenv(Move.state).tern, getfenv(Page.shell_route).tern = api, api
+		tabs, toasts = 0, {}
+		Page.shell_route({ url = "tern-spheres-move-shell://" .. TO }, cx)
+		getfenv(Move.state).tern, getfenv(Page.shell_route).tern = was, was
+		assert(tabs == (if away then 0 else 1) and toasts[1] == (if away then "Could not open a shell in this folder" else nil),
+			"the shell link opened a tab on another host: " .. tostring(toasts[1]))
+	end
+end
+
 print("folder move: consent, pane phases, reload, outcomes, retry and keys pass")
 
 -- The remembered places of a window: a move rekeys them on top of a write that

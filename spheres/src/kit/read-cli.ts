@@ -6,7 +6,7 @@ import { canonicalPath, projectFacts } from "../anchors.ts";
 import { takeOpt, Usage } from "../cli-args.ts";
 import { isMap, projectOwnLists, readSpheresFile, type SpheresFile } from "../spheres-file.ts";
 import { itemMatches, type ItemKind } from "../plan.ts";
-import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS, startDiscoveryBatch, type DiscoveryBatch } from "./discover.ts";
+import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS, startDiscoveryBatch, type DiscoveryBatch, NEEDS_COMPILED } from "./discover.ts";
 import { installedOmp, installedOmpVersion, ompAbsence, ompState, type OmpHost } from "./omp-host.ts";
 import { ompProfileName } from "../move/common.ts";
 import { kitLocation, kitPolicy, projectKit, scanKit, type KitScan } from "./scan.ts";
@@ -349,7 +349,11 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
 		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
 		policyFile: scan.policyFile,
-		lists: otherListChoices(policy), omp: omp === undefined ? undefined : absent ?? ompState(omp ?? undefined), columns };
+		lists: otherListChoices(policy), omp: omp === undefined ? undefined : absent ??
+			// The version ran outside the sandbox; only a check shows that omp cannot run in it.
+			(omp && columns.some(col => col.reason?.endsWith(NEEDS_COMPILED))
+				? { status: "unusable" as const, version: null, reason: `Kit cannot run omp at ${omp.executable}. ${NEEDS_COMPILED}` }
+				: ompState(omp ?? undefined)), columns };
 	const projectEntries = markProjectDenies(policy, items, table =>
 		OUTPUT_LIMIT - Buffer.byteLength(JSON.stringify({ ...reply, projectEntries: table })));
 	return projectEntries ? { ...reply, projectEntries } : reply;

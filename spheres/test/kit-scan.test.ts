@@ -639,6 +639,17 @@ test("without omp, discovery returns unchecked cells and the scan names the miss
 	expect(JSON.parse(result.stdout.toString()).omp).toEqual({ status: "missing", version: null, reason: "Kit cannot find omp on this host" });
 });
 
+test.if(process.platform === "darwin")("a shell wrapper for omp shows that omp cannot run", () => {
+	const f = fixture("omp-wrapper");
+	const omp = put(f.p("wrapper/omp"), "#!/bin/sh\necho omp/9.9.9\n", 0o755);
+	startOnce(omp);
+	const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", "--reach", "--json"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: `${path.dirname(omp)}:/usr/bin:/bin` } });
+	if (!run.success) throw new Error(run.stderr.toString());
+	expect(JSON.parse(run.stdout.toString()).omp).toEqual({ status: "unusable", version: null,
+		reason: `Kit cannot run omp at ${fs.realpathSync(omp)}. Kit needs the compiled omp, not a script that starts it` });
+});
+
 test("the omp version and omp's own project sources are part of the fingerprint, and a light refresh agrees with a check", () => {
 	const f = fixture("omp-version");
 	const kit = (version: string, args: string[]) => {

@@ -1306,6 +1306,14 @@ do
 	local beside = Fake.text(Fake.by_key(Fake.by_key(open_card_of(parallel), "body"), "g3"))
 	check("stream: calls that run together count each second once", string.find(beside, "Worked 42s", 1, true) == 1, beside)
 	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
+	local crew = open_ctx()
+	crew.detail.stream.items = {
+		{ k = "call", name = "task", agents = 2, started = NOW - 9, ended = NOW - 9 },
+		{ k = "call", name = "task", started = NOW - 8, ended = NOW - 8 },
+		{ k = "text", text = "Started." },
+	}
+	local crew_fold = Fake.text(Fake.by_key(Fake.by_key(open_card_of(crew), "body"), "g1"))
+	check("stream: a fold counts the agents that task calls start", crew_fold == "Worked 0s · 3\u{a0}subagents", crew_fold)
 	local scroller = Fake.by_key(body, "inner")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)
 	local stream_children = Fake.by_key(body, "inner").c

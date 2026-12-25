@@ -2383,6 +2383,8 @@ type StreamItem = {
 	k: "text" | "think" | "call";
 	text?: string; title?: string; id?: string; name?: string; target?: string;
 	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
+	// How many agents a `task` call starts, when more than one.
+	agents?: number;
 	// The job of a command omp moved to the background, until its end is known.
 	bg?: string;
 	// When that job ended; `ended` stays the time the call left the turn.
@@ -3958,8 +3960,9 @@ class Feed {
 				const args = obj(part.arguments);
 				const target = targetOf(args);
 				if (name && name.toLowerCase() !== "todo" && name.toLowerCase() !== "ask") {
+					const agents = name.toLowerCase() === "task" && Array.isArray(args?.tasks) ? args.tasks.length : 1;
 					this.#addItem({ k: "call", id: str(part.id) ?? undefined, name,
-						target: target ?? undefined, full: fullOf(args) ?? undefined });
+						target: target ?? undefined, full: fullOf(args) ?? undefined, agents: agents > 1 ? agents : undefined });
 				}
 				this.tool = { name, target };
 				this.tools.push({

@@ -1023,6 +1023,16 @@ try {
 	assert.equal(flush().tools.at(-1)?.full, null, "a message with no text has no input, never its address");
 	console.log("ok   writer: a message to a subagent keeps its text as the call's input, not its address");
 
+	message("user", "Start some agents");
+	message("assistant", [
+		{ type: "toolCall", id: "two", name: "task", arguments: { tasks: [{ name: "A", task: "a" }, { name: "B", task: "b" }] } },
+		{ type: "toolCall", id: "one", name: "task", arguments: { agent: "task", task: "c" } },
+	], { stopReason: "toolUse" });
+	value = flush();
+	assert.deepEqual(value.turn.items.filter(item => item.k === "call").map(item => item.agents), [2, undefined]);
+	assert.deepEqual(value.turn.work, { kinds: [{ name: "task", n: 2 }], calls: 2, failed: 0, thoughts: 0 });
+	console.log("ok   writer: a task call's item counts its agents; the tally counts calls");
+
 	message("user", "Next turn");
 	value = flush();
 	assert.deepEqual(value.turn.work, { kinds: [], calls: 0, failed: 0, thoughts: 0 });

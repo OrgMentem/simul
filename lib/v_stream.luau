@@ -200,7 +200,7 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 				by[name] = 0
 				table.insert(order, name)
 			end
-			by[name] += 1
+			by[name] += item.agents or 1
 			if item.started ~= nil then
 				table.insert(spans, { item.started, math.max(item.started, item.ended or now) })
 			end

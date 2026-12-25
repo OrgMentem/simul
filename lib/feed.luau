@@ -121,6 +121,7 @@ local function stream_item(value: any): boolean
 		and (value.out == nil or bounded(value.out, C.LIMIT.call_out))
 		and optional(value.failed, boolean) and optional(value.started, number) and optional(value.ended, number)
 		and optional(value.bg, text) and optional(value.job_end, number)
+		and optional(value.agents, integer)
 end
 
 -- What came before a later reply: omp's kinds of hidden message (Contracts.AFTER).

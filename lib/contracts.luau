@@ -1169,6 +1169,8 @@ export type StreamItem = {
 	failed: boolean?,
 	started: number?,
 	ended: number?,
+	-- How many agents a `task` call starts, when more than one.
+	agents: number?,
 	bg: string?,
 	job_end: number?,
 }

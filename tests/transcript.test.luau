@@ -1448,6 +1448,8 @@ do
 	local tools = Transcript.tools(pane) or {}
 	check("a failed result marks its call", tools[1] ~= nil and tools[1].failed == true and tools[1].full == "npm test" and tools[2].failed == nil, show(tools))
 	local subs = Transcript.subagents(pane) or {}
+	local items = (Transcript.stream(pane) or { items = {} }).items
+	check("a task call's stream item says how many agents it starts", items[#items].name == "task" and items[#items].agents == 2 and items[#items - 1].agents == nil, show(items))
 	check("a task call lists its named subagents, running, with the task's first line", #subs == 1 and subs[1].name == "MapReader" and subs[1].task == "Find where the reader drops results" and subs[1].state == "running", show(subs))
 	local facts = Transcript.parse(pane, { msg("assistant", { { type = "text", text = "Done." } }, { stopReason = "stop" }) }, Transcript.parse(pane, {}, nil, 1), 2)
 	check("a finished turn says nothing more", Transcript.say(pane) == nil and facts.turn ~= nil)

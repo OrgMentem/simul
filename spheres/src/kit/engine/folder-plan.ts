@@ -439,7 +439,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		const dest = path.join(existing, "bundles", name);
 		localSafety(ctx, record.source);
 		if (overlap(record.source, existing) || overlap(record.source, kit.path)) refuse(`A bundle source overlaps the Kit folder: ${record.source}`);
-		if (record.sphere && !policy.spheres.some(s => s.name === record.sphere && s.projects_folder && path.join(s.projects_folder, ".agents") === record.source))
+		if (record.sphere && !policy.spheres.some(s => s.name === record.sphere && s.projects_folder && real(path.join(s.projects_folder, ".agents")) === real(record.source)))
 			refuse(`The own bundle path differs on this host: ${record.source}`, "Open in editor");
 		const attachment = kitAttachmentPath(existing, name, record.attachmentBase ?? record.source);
 		if (attachment !== dest && exists(dest)) add(attachment, dest);

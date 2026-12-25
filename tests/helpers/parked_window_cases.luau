@@ -182,6 +182,35 @@ function polls(api)
 	T.store = {}
 end
 
+-- `/clear` or `/new` from outside while Tern's alert of the old turn stands.
+local function emptied(api)
+	local t = os.time()
+	local row = { pane = 1, program = "omp", state = "idle", alert = true }
+	T.store = { since = { ["1"] = { state = "idle", at = t - 30, seen = t, from = "working", session = "a" } } }
+	local cx = full_cx({ [1] = { pane = 1, tab = 1, kind = "agent" } }, { row })
+	-- What the host read in the feed: `cleared`, an empty conversation; else a
+	-- turn whose last message was written at `turn_at`.
+	local function poll(session, cleared, turn_at)
+		T.turns = { panes = { ["1"] = { at = t + 5, omp_session = session, cleared = cleared, turn_at = turn_at,
+			turn = if turn_at then "r" else nil, feed = { pane = 1, session_id = session, state = "idle", updated_at = t, turn = {} } } } }
+		T.ms = (T.ms or 10000) + 3000
+		api.poll(cx)
+		for _, agent in api.agents() do
+			if agent.pane == 1 then return agent end
+		end
+		error("no card for pane 1")
+	end
+	check("the alert's finished turn needs you", poll("a", nil, t - 31).placed_lane == "needs")
+	local cleared = poll("a", "")
+	check("after /clear the old turn's alert keeps no card", cleared.placed_lane == "idle" and cleared.alert == false, cleared.placed_lane)
+	local new = poll("b", "")
+	check("nor after /new", new.placed_lane == "idle" and new.alert == false, new.placed_lane)
+	-- A turn no poll saw work, too soon to date a new spell: its alert is all.
+	local short = poll("b", nil, t)
+	check("a short turn after it needs you by its alert", short.placed_lane == "needs" and short.alert == true, short.placed_lane)
+	T.turns, T.store = nil, {}
+end
+
 -- Surface reads within the poll's budget, and the meter of a hibernated agent.
 function reads(api)
 	local n = 20
@@ -337,6 +366,7 @@ function T.run(api, half)
 	check("when the window cannot read its panes, the stored list stands", unread[7] == true and unread[8] == true)
 
 	polls(api)
+	emptied(api)
 	reads(api)
 
 	-- `wake` for an act on an agent that may sleep, before the host half found

@@ -247,6 +247,10 @@ local Proc = {
 	due = {} :: { [number]: number },
 	looked = {} :: { [number]: number },
 	program = {} :: { [number]: string },
+	-- The panes whose link went and whose transcript memos are not yet
+	-- forgotten: when it went (tern.now()), or true once a later look shows
+	-- that no omp is there (`Proc.confirm_unlinked`).
+	unlinked = {} :: { [number]: number | boolean },
 	latest = nil :: string?,
 	bin = nil :: string?,
 	-- The session files the windows last reported (kv `omp_files`), and whether
@@ -538,8 +542,11 @@ local function relink()
 		-- A link that goes keeps its facts a while; drop_pane adds its reason
 		-- (lib/moves.luau).
 		for pane, link in links do
-			if out[pane] == nil and link.facts ~= nil and link.via ~= "remote" then
-				Proc.parted[pane] = { facts = link.facts, at = os.time() }
+			if out[pane] == nil and link.via ~= "remote" then
+				Proc.unlinked[pane] = tern.now()
+				if link.facts ~= nil then
+					Proc.parted[pane] = { facts = link.facts, at = os.time() }
+				end
 			end
 		end
 		-- Tern's inspect sees this machine's panes only: a remote pane's link
@@ -548,6 +555,9 @@ local function relink()
 			if link.via == "remote" and out[pane] == nil then
 				out[pane] = link
 			end
+		end
+		for pane in out do
+			Proc.unlinked[pane] = nil
 		end
 		links = out
 		-- A link that went or came changes what `turns_v2` and `versions` hold.
@@ -695,6 +705,22 @@ local function note_programs(info: any)
 	Proc.program = seen
 end
 
+-- A link can be missing for one look. A later `tern inspect`, asked after the
+-- link went, that lists the pane with no session file says the omp is gone:
+-- `step_turns` then forgets its transcript. An exited or hibernated omp's card
+-- still shows what it said.
+function Proc.confirm_unlinked(rows: { any }, asked: number)
+	for _, row in rows do
+		if type(row) == "table" then
+			local went = Proc.unlinked[row.pane]
+			if type(went) == "number" and went < asked and (row.omp_session_file == nil or row.omp_session_file == "")
+				and row.exited == nil and row.hibernated ~= true then
+				Proc.unlinked[row.pane] = true
+			end
+		end
+	end
+end
+
 -- The first window's inspect answer with the other open windows' panes: its
 -- own word wins for a pane that moved to it since their answers.
 function Proc.every_pane(info: any): any
@@ -737,6 +763,9 @@ local function run_inspect()
 		local all = info
 		if info ~= nil then
 			Proc.first = info
+			if type(info.panes) == "table" then
+				Proc.confirm_unlinked(info.panes, started)
+			end
 			local open = simul.open_windows(info)
 			if open ~= nil then
 				for window in Proc.others do
@@ -2239,6 +2268,7 @@ local function drop_pane(pane: number)
 		Proc.parted[pane] = { facts = facts, settled = reason, at = os.time() }
 	end
 	Transcript.forget(pane)
+	Proc.unlinked[pane] = nil
 	settled[pane] = nil
 	attempted[pane] = nil
 	pending[pane] = nil
@@ -2258,6 +2288,11 @@ local function step_turns()
 	local current = sources()
 	for pane in attempted do
 		if current[pane] == nil then
+			drop_pane(pane)
+		end
+	end
+	for pane, gone in Proc.unlinked do
+		if gone == true then
 			drop_pane(pane)
 		end
 	end
@@ -2896,7 +2931,7 @@ function Proc.look_closed(info: any, started_s: number)
 		table.insert(args, key)
 	end
 	Proc.closed_busy = true
-	local others_at = os.time()
+	local others_at, asked = os.time(), tern.now()
 	local started = pcall(function()
 		require("./lib/deadline").run(tern, args, { timeout_ms = Proc.look_ms(#args - 5) }, function(result: ProcessResult, _cx: any)
 			Proc.closed_busy = false
@@ -2915,6 +2950,7 @@ function Proc.look_closed(info: any, started_s: number)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
 					Proc.others[window :: string] = other.panes
+					Proc.confirm_unlinked(other.panes, asked)
 					add(other.panes, window :: string, others_at)
 					got += 1
 				end

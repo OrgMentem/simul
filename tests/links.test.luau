@@ -1309,6 +1309,10 @@ do
 	pub = host()
 	pub(21, lead(), feed("c", "working", 18, nil, env, nil, { "p" }))
 	check("`/clear` in a forked session ends the edge", pub(30, lead("idle"), feed("c", "idle", nil, nil, nil, nil, { "p" })) == nil)
+	-- A delivered message that no turn read holds: the receiver went on.
+	pub = host()
+	pub(21, lead(), feed("c", "idle", 5))
+	check("a delivered message ends once the receiver began a later turn", pub(30, lead("idle"), feed("c", "idle", 25, nil, nil, { id = "y", at = 28, stop = "stop", text = "ok" })) == nil)
 	-- The stored session follows one that continues it, so a later read that
 	-- lacks the ancestry keeps the edge.
 	pub = host()

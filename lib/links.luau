@@ -165,6 +165,8 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 		local other = left(r, e.to_session)
 		if (other or r.cleared) and e.to_turn ~= nil then return "closed" end
 		if other then return if L.fresh(e.at, now) then "pending" else "not_taken" end
+		-- Delivered, and no turn read holds it: the receiver went on since.
+		if e.delivered and e.to_turn == nil and r.turn_started ~= nil and r.turn_started > e.at then return "closed" end
 	end
 	-- A prompt of yours whose own turn took the message ends no edge.
 	if (a.user_prompt_at and a.user_prompt_at > e.at)

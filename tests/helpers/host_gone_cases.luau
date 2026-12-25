@@ -22,16 +22,18 @@ function Cases.run()
 	local dir = root .. "/--w-app--"
 	H.files[dir] = ""
 	local path = dir .. "/2026-12-01T00-00-00-000Z_a.jsonl"
+	local broken = false
 	H.tern.process.run = function(argv, _opts, callback)
-		local out = ""
+		local out, status = "", 0
 		if argv[2] == "inspect" then
 			out = '{"clients":[{"kind":"window","window":""}],"panes":[]}'
 		elseif argv[1] == "/bin/sh" and string.find(argv[3], "inspect --window", 1, true) then
 			for i = 6, #argv do out ..= "@@- [" .. argv[i] .. "]\n" end
+			if broken then status = 1 end
 		elseif argv[1] == "/bin/sh" and string.find(argv[3], "ls -t", 1, true) then
 			out = dir .. "\t" .. path .. "\t/w/app\n"
 		end
-		if callback then callback({ status = 0, stdout = out, stderr = "" }, H.cx) end
+		if callback then callback({ status = status, stdout = out, stderr = "" }, H.cx) end
 	end
 	H.values["omp_v1:2"] = { ["7"] = "/w/app" }
 	local host = require("../../host")
@@ -43,6 +45,19 @@ function Cases.run()
 	check("the look records the key no window has",
 		background ~= nil and table.find(background.gone or {}, "2") ~= nil)
 	check("and that window's map links nothing", host.links()[7] == nil)
+
+	-- A window asks for a look that then fails: a later one answers it, though
+	-- nothing it stores changed.
+	local before = H.values.background.at
+	broken = true
+	H.values.background_request = H.clock
+	host.tick()
+	broken = false
+	for _ = 1, 4 do
+		H.clock += 11000
+		host.tick()
+	end
+	check("a request whose look failed is answered later", H.values.background.at > before)
 end
 
 return Cases

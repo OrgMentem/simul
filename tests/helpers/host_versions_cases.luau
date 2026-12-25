@@ -38,14 +38,17 @@ function Cases.run()
 	local session = root .. "/--w-app--/2026-12-01T00-00-00-000Z_a.jsonl"
 	-- What `tern inspect` answers: nil for a look that fails.
 	local inspected: string? = nil
+	-- The version look: it can fail, or give a pane no `tern process` answer.
+	local broken, silent = false, false
 	H.tern.process.run = function(argv, _opts, callback)
 		local out, status = "", 0
 		if argv[2] == "inspect" then
 			if inspected == nil then status = 1 else out = inspected end
 		elseif argv[1] == "/bin/sh" and string.find(argv[3], "@@ latest", 1, true) then
+			if broken then status = 1 end
 			out = "@@ latest omp/19.9.0\n"
 			for i = 7, #argv do
-				out ..= "@@ " .. argv[i] .. ' {"foreground":{"pid":111,"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
+				out ..= "@@ " .. argv[i] .. if silent then " \n" else ' {"foreground":{"pid":111,"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
 			end
 		end
 		if callback then callback({ status = status, stdout = out, stderr = "" }, H.cx) end
@@ -73,6 +76,28 @@ function Cases.run()
 	inspected = '{"panes":[{"pane":7,"program":"zsh","omp_session_file":"' .. session .. '"}]}'
 	panes = look()
 	check("a live omp is looked at", panes["7"] ~= nil and panes["7"].pid == 111)
+	silent = true
+	panes = look()
+	check("an empty answer for a pane keeps what was known of it", panes["7"] ~= nil and panes["7"].pid == 111, encode(panes))
+	silent = false
+	-- A window asks while the look fails: a later look answers the request,
+	-- though nothing it stores changed.
+	local function tick()
+		H.clock += 11000
+		host.tick()
+	end
+	local function stored_at(): number
+		return Store.get(H.tern, "versions").at
+	end
+	for _ = 1, 4 do tick() end
+	local before = stored_at()
+	broken = true
+	H.values.versions_request = H.clock
+	tick()
+	check("a failed look stores nothing", stored_at() == before)
+	broken = false
+	for _ = 1, 4 do tick() end
+	check("and the window's request is answered by the next look", stored_at() > before)
 	inspected = '{"panes":[{"pane":7,"program":"claude"}]}'
 	panes = look()
 	check("an omp that quit for another agent in its pane loses its version", panes["7"] == nil, encode(panes))

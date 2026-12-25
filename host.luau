@@ -253,6 +253,9 @@ local Proc = {
 	unlinked = {} :: { [number]: number | boolean },
 	latest = nil :: string?,
 	bin = nil :: string?,
+	-- A window's request not yet answered by a stored look, by kind
+	-- (`Proc.requested`).
+	owed = {} :: { [string]: { at: number, left: number } },
 	-- The session files the windows last reported (kv `omp_files`), and whether
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
@@ -1090,7 +1093,7 @@ local turns_stamp = 0
 -- later reminder points back to (Reasons.earlier).
 local settled: { [number]: { turn: string, reason: Contracts.Reason, session: string?, forked: { string }?, cleared: boolean?, at: number? } } = {}
 local attempted: { [number]: string } = {}
-local pending: { [number]: { turn: string, at: number, wait: boolean? } } = {}
+local pending: { [number]: { turn: string, at: number, wait: Link? } } = {}
 -- The turn whose classifier input fell back to the feed's reply ends, by pane
 -- (logged once per turn).
 local logged_turn: { [number]: string } = {}
@@ -1811,9 +1814,11 @@ kick_classify = function()
 			return
 		end
 		local best_pane = 0
-		local best: { turn: string, at: number, wait: boolean? }? = nil
+		local best: { turn: string, at: number, wait: Link? }? = nil
 		for pane, job in pending do
-			if not job.wait and not classifying[pane] and not Classify.mid.running[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
+			-- `wait` is the link whose read the job is for: a link that replaced it
+			-- reads nothing for the job.
+			if (job.wait == nil or job.wait ~= sources()[pane]) and not classifying[pane] and not Classify.mid.running[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
 				best_pane, best = pane, job
 			end
 		end
@@ -1831,7 +1836,7 @@ kick_classify = function()
 		local model = classify_model()
 		if link ~= nil and facts ~= nil and facts.turn == best.turn and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
 			link.want_blocks, link.xseen = best.turn, nil
-			best.wait = true
+			best.wait = link
 			kick_extract()
 			if not extracting[lane_of(link)] then
 				-- Nothing started (no read to wait for): go on with what is known.
@@ -2638,6 +2643,7 @@ local function publish_versions(now: number, asked: boolean)
 		value.at = now
 		require("./lib/store").set(host_api, VERSIONS_KEY, value)
 		versions_published = signature
+		if asked then Proc.owed.versions = nil end
 	end
 	Proc.dirty = false
 end
@@ -2674,12 +2680,16 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 					elseif key ~= nil then
 						local pane = tonumber(key)
 						if pane ~= nil then
-							-- No answer: the pane runs no process `tern process` can name.
 							local decoded, info = false, nil
 							if rest ~= nil and rest ~= "" then
 								decoded, info = pcall(tern.json.decode, rest)
 							end
-							Proc.info[pane] = if decoded and type(info) == "table" then info else nil
+							if decoded and type(info) == "table" then
+								Proc.info[pane] = info
+							else
+								-- No answer for this pane: what was known stands.
+								Proc.due[pane] = tern.now() + 30000
+							end
 						end
 					end
 				end
@@ -2694,6 +2704,21 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 		versions_busy = false
 		warn_once("versions-spawn", "cannot run /bin/sh", tostring(err))
 	end
+end
+
+-- Whether a window's request of `kind` asks for a look now: a `new` one does,
+-- and one whose look stored nothing asks again 30 s later, three looks in all.
+-- What stores the look clears `Proc.owed[kind]`.
+function Proc.requested(kind: string, new: boolean, clock: number): boolean
+	if new then
+		Proc.owed[kind] = { at = clock, left = 3 }
+	end
+	local owed = Proc.owed[kind]
+	if owed == nil or owed.left == 0 or clock < owed.at then
+		return false
+	end
+	owed.at, owed.left = clock + 30000, owed.left - 1
+	return true
 end
 
 -- Looks at a pane's process when it is new here, when an event may have
@@ -2712,10 +2737,11 @@ local function check_versions()
 	local request = tern.kv.get(VERSIONS_REQUEST_KEY)
 	-- A number from a window; anything else (including nil) asks for nothing.
 	local stamp = tonumber(request)
-	local requested = stamp ~= nil and stamp > versions_request
-	if requested then
+	local new = stamp ~= nil and stamp > versions_request
+	if new then
 		versions_request = stamp :: number
 	end
+	local requested = Proc.requested("versions", new, clock)
 	local heartbeat = clock - versions_at >= VERSIONS_MS
 	if heartbeat then
 		versions_at = clock
@@ -3165,6 +3191,7 @@ local function run_background(asked: boolean)
 			end
 			local published, failure = pcall(publish_background, found, closed, gone, now, asked)
 			if published then
+				if asked then Proc.owed.background = nil end
 				Proc.background_ok = math.max(Proc.background_ok, launched)
 				Proc.background_gen += 1
 				Proc.background_answered = answered
@@ -3226,10 +3253,11 @@ local function check_background()
 	local request = tern.kv.get(BACKGROUND_REQUEST_KEY)
 	-- A number from a window; anything else (including nil) asks for nothing.
 	local stamp = tonumber(request)
-	local asked = stamp ~= nil and stamp > background_request
-	if asked then
+	local new = stamp ~= nil and stamp > background_request
+	if new then
 		background_request = stamp :: number
 	end
+	local asked = Proc.requested("background", new, tern.now())
 	if asked or tern.now() - background_at >= BACKGROUND_MS then
 		run_background(asked)
 	end

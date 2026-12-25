@@ -21,6 +21,15 @@ local function no(_agent: any): boolean
 	return false
 end
 
+-- What `due` said, and `due` with a pane the list lacks gone by default.
+local said: { string } = {}
+local function due(ui: any, agents: any, room: any, gone: boolean?): any
+	said = {}
+	return AfterDialog.due(ui, agents, room, function(_pane: number): boolean
+		return gone ~= false
+	end, said)
+end
+
 local function picked(session: string?): any
 	local ui: any = { drafts = {} }
 	AfterDialog.put(ui, agent(5, "waiting_input", session or "s1"), "cmd", "5:compact", 100)
@@ -34,18 +43,18 @@ check("a dialog whose session the list does not name takes no pick", not AfterDi
 
 do
 	local ui = picked()
-	check("it holds while the dialog is open", AfterDialog.due(ui, { agent(5, "waiting_input", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
-	check("it holds while the turn the answer resumed runs", AfterDialog.due(ui, { agent(5, "working", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the dialog is open", due(ui, { agent(5, "waiting_input", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the turn the answer resumed runs", due(ui, { agent(5, "working", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
 	ui.drafts["5"] = { state = "sending" }
-	check("it holds while a send of the card's is on its way", AfterDialog.due(ui, { agent(5, "idle", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while a send of the card's is on its way", due(ui, { agent(5, "idle", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
 	ui.drafts["5"] = { state = "unconfirmed" }
-	check("it holds while a send of the card's may have arrived", AfterDialog.due(ui, { agent(5, "idle", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while a send of the card's may have arrived", due(ui, { agent(5, "idle", "s1") }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
 	ui.drafts["5"] = nil
-	check("it holds while the outbox has no room", AfterDialog.due(ui, { agent(5, "idle", "s1") }, no) == nil and AfterDialog.of(ui, 5) ~= nil)
-	check("it holds while the list names no session", AfterDialog.due(ui, { agent(5, "idle", nil) }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
-	local due = AfterDialog.due(ui, { agent(5, "idle", "s1") }, yes)
-	check("it runs once, at the prompt", due ~= nil and due.act == "cmd" and due.value == "5:compact"
-		and AfterDialog.due(ui, { agent(5, "idle", "s1") }, yes) == nil)
+	check("it holds while the outbox has no room", due(ui, { agent(5, "idle", "s1") }, no) == nil and AfterDialog.of(ui, 5) ~= nil)
+	check("it holds while the list names no session", due(ui, { agent(5, "idle", nil) }, yes) == nil and AfterDialog.of(ui, 5) ~= nil)
+	local ready = due(ui, { agent(5, "idle", "s1") }, yes)
+	check("it runs once, at the prompt", ready ~= nil and ready.act == "cmd" and ready.value == "5:compact"
+		and due(ui, { agent(5, "idle", "s1") }, yes) == nil)
 end
 
 do
@@ -53,10 +62,10 @@ do
 	AfterDialog.put(ui, agent(5, "waiting_input", "s1"), "cmd", "5:compact", 100)
 	AfterDialog.put(ui, agent(6, "waiting_input", "s6"), "cmd", "6:compact", 100)
 	local agents = { agent(5, "idle", "s1"), agent(6, "idle", "s6") }
-	local first = AfterDialog.due(ui, agents, yes)
-	local second = AfterDialog.due(ui, agents, yes)
+	local first = due(ui, agents, yes)
+	local second = due(ui, agents, yes)
 	check("two ready picks go one a pass", first ~= nil and second ~= nil and first.value ~= second.value
-		and AfterDialog.due(ui, agents, yes) == nil)
+		and due(ui, agents, yes) == nil)
 end
 
 do
@@ -65,10 +74,10 @@ do
 	AfterDialog.put(ui, agent(5, "waiting_input", "s1"), "cmd", "5:compact", 100)
 	AfterDialog.put(ui, agent(6, "waiting_input", "s6"), "cmd", "6:compact", 100)
 	local agents = { agent(5, "idle", "s1"), agent(6, "idle", "s6") }
-	local due = AfterDialog.due(ui, agents, function(a: any): boolean
+	local ready = due(ui, agents, function(a: any): boolean
 		return a.pane == 6
 	end)
-	check("room is asked for each pick's own record", due ~= nil and due.value == "6:compact" and AfterDialog.of(ui, 5) ~= nil)
+	check("room is asked for each pick's own record", ready ~= nil and ready.value == "6:compact" and AfterDialog.of(ui, 5) ~= nil)
 end
 
 do
@@ -76,21 +85,25 @@ do
 	AfterDialog.put(ui, agent(5, "waiting_input", "s1"), "role-switch", "5:slow", 101)
 	ui.drafts["5"] = { state = "unconfirmed" }
 	check("a role switch does not wait on a send in doubt: it types keys, not text",
-		AfterDialog.due(ui, { agent(5, "idle", "s1") }, yes) ~= nil)
+		due(ui, { agent(5, "idle", "s1") }, yes) ~= nil)
 end
 
 do
 	local ui = picked()
-	check("another session drops it", AfterDialog.due(ui, { agent(5, "idle", "s2") }, yes) == nil and AfterDialog.of(ui, 5) == nil)
+	check("another session drops it", due(ui, { agent(5, "idle", "s2") }, yes) == nil and AfterDialog.of(ui, 5) == nil)
 	ui = picked()
-	check("a gone agent drops it", AfterDialog.due(ui, {}, yes) == nil and AfterDialog.of(ui, 5) == nil)
+	check("a list that lacks the agent keeps it, unsaid", due(ui, {}, yes, false) == nil and AfterDialog.of(ui, 5) ~= nil and #said == 0)
+	check("it runs once the agent is listed again", due(ui, { agent(5, "idle", "s1") }, yes) ~= nil)
 	ui = picked()
-	check("an exited agent drops it", AfterDialog.due(ui, { agent(5, "exited", "s1") }, yes) == nil and AfterDialog.of(ui, 5) == nil)
+	check("a gone agent drops it and says so", due(ui, {}, yes) == nil and AfterDialog.of(ui, 5) == nil
+		and said[1] == "Compact context not run: the agent left the list")
+	ui = picked()
+	check("an exited agent drops it", due(ui, { agent(5, "exited", "s1") }, yes) == nil and AfterDialog.of(ui, 5) == nil)
 	ui = picked()
 	AfterDialog.drop(ui, 5)
-	check("the × drops it", AfterDialog.due(ui, { agent(5, "idle", "s1") }, yes) == nil)
+	check("the × drops it", due(ui, { agent(5, "idle", "s1") }, yes) == nil)
 	ui = picked()
-	check("another session drops it with no room too", AfterDialog.due(ui, { agent(5, "idle", "s2") }, no) == nil and AfterDialog.of(ui, 5) == nil)
+	check("another session drops it with no room too", due(ui, { agent(5, "idle", "s2") }, no) == nil and AfterDialog.of(ui, 5) == nil)
 end
 
 do

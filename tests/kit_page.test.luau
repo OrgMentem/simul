@@ -6161,10 +6161,38 @@ do
 		if table.find(requests[1].argv, "source") then finish(listing(true, changed)) else finish(scan(1)) end
 	end
 
+	-- Tern fails the whole view on two siblings with one key.
+	local function unique_foot()
+		local tree, seen = sheet(), {}
+		local foot = node(tree, function(p) return p.key == "foot" end)
+		local function walk(root)
+			if root.p == foot then
+				for _, child in root.c do
+					local key = child.p and child.p.key
+					if key and seen[key] then return false end
+					if key then seen[key] = true end
+				end
+				return next(seen) ~= nil
+			end
+			for _, child in root.c or {} do
+				local found = walk(child)
+				if found ~= nil then return found end
+			end
+			return nil
+		end
+		return walk(tree)
+	end
 	details(true, changed)
 	tap_switch()
+	check("the sheet has one node of each key while the list loads", unique_foot())
+	local reading = table.remove(requests, 1)
 	press("Turn off")
 	check("Turn off works while the list loads", sent("configure") and inputs.request.login == false and inputs.request.helpers == nil)
+	check("and while it turns off", unique_foot())
+	inputs.reply = { version = 1, refused = "Kit cannot read the system Git config" }
+	reading.done({ status = 0, stdout = "reply" })
+	finish({ version = 1, source = {} })
+	check("a list that fails after Turn off sets no error", page.sources.form.screen == "detail" and page.sources.form.error == nil)
 
 	details(true, changed)
 	tap_switch()

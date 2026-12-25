@@ -647,7 +647,10 @@ function S.act(st, act, value)
 			-- A grant whose helper list changed is not in force: a tap asks again instead of turning it off.
 			if source.login and not (source.health and source.health.kind == "login-changed") then configure({ login = false })
 			else ask_login(st, form, "login", { id = source.id }) end
-		elseif verb == "login-off" and form.screen == "login" and source.login then configure({ login = false })
+		elseif verb == "login-off" and form.screen == "login" and source.login then
+			-- Drops the read in flight: its spinner goes, and a late failure says nothing.
+			form.asking = nil
+			configure({ login = false })
 		elseif verb == "login-confirm" and form.screen == "login" and form.consent then
 			configure({ login = true, helpers = form.consent.approve })
 		elseif verb == "use" and form.screen == "detail" and value then

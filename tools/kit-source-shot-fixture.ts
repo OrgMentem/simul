@@ -133,6 +133,8 @@ function run(args: string[]) {
         case 'review': return update(req, source);
         case 'clash': return draft('source-clash', { ...source, spheres: [req.sphere], files: [], unresolved: 0 });
         case 'open': if (req.id === 'kiln') { edits.kilnRead = true; fs.writeFileSync(stateFile, JSON.stringify(edits)); } return { source };
+        case 'helpers': return { helpers: ['osxkeychain', '!gh auth git-credential'], approve: 'fixture' };
+        case 'configure': return { source };
         case 'close': return { closed: true };
         default: throw new Error(`Unexpected screenshot request: ${args.join(' ')}`);
     }

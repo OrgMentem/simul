@@ -411,18 +411,19 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		return file;
 	}
 	const newLinks: string[] = [];
+	const configured = place(kit.path);
 	const add = (file: string, target: string) => {
 		// The one write at the Kit path itself: the configured path, absent, as this host's alias to the copy.
-		if (elsewhere && !(file === kit.path && target === existing) && insideKit(file)) {
+		if (elsewhere && !(file === configured && target === existing) && insideKit(file)) {
 			if (!(real(file) === real(target) && stat(file)?.isSymbolicLink())) need(file);
 			return;
 		}
 		if (link(file, target)) newLinks.push(file);
 	};
 	// A configured path that already reaches this folder needs no link.
-	if (real(kit.path) !== phys) {
-		localSafety(ctx, kit.path);
-		add(kit.path, existing);
+	if (real(configured) !== phys) {
+		localSafety(ctx, configured);
+		add(configured, existing);
 	}
 	if (!present && cloned === snapshot) {
 		plainPath(path.dirname(ctx.policy));

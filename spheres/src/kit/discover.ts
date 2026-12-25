@@ -94,7 +94,7 @@ export const NEEDS_COMPILED = "Kit needs the compiled omp, not a script that sta
 export function discoveryFailure(version: string | null, error: unknown): string {
 	const detail = error instanceof Error ? error.message : "";
 	const omp = version ? `omp ${version}` : "omp";
-	if (/sandbox-exec: execvp\(\) of .* failed/.test(detail)) return `Not checked with ${omp}: ${NEEDS_COMPILED}`;
+	if (/sandbox-exec: execvp\(\) of .* failed: Operation not permitted/.test(detail)) return `Not checked with ${omp}: ${NEEDS_COMPILED}`;
 	if (detail.startsWith(DISCOVERY_TIMEOUT)) return `Not checked with ${omp}: ${detail}`;
 	if (detail.startsWith("Discovery command failed") || detail === NO_SANDBOX) return `Not checked with ${omp}: ${detail}`;
 	return `Not checked with ${omp}: discovery worker failed or reached its limit`;

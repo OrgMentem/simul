@@ -35,7 +35,9 @@ export function problemText({ code, at }: Problem): string {
 	if (code === "unreadable") return "Kit cannot read the spheres file";
 	if (code === "invalid_file") return "Fix the spheres file: it is not valid JSON, or it has no spheres list";
 	if (code === "wrong_version") return "Fix the spheres file: its version is not 2";
-	return `${code === "based_on_cycle" ? "Sphere links form a cycle at" : "The spheres file has an invalid value at"} ${at}`;
+	const what = code === "based_on_cycle" ? "Sphere links form a cycle at"
+		: code === "invalid_based_on" ? "A sphere link is not valid at" : "The spheres file has an invalid value at";
+	return `${what} ${at}`;
 }
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; links: Record<string, BasedOnState>; problems: Problem[]; issues: Issue[] })

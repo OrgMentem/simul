@@ -178,6 +178,21 @@ test.each(["linked", "real"])("init --existing takes a path through a linked par
 	} finally { f.close(); }
 });
 
+test("init --existing puts the configured Kit link below a linked parent folder", () => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		const clone = f.rel("clone"), configured = f.rel("linked/kit");
+		fs.mkdirSync(path.join(clone, "shelf"), { recursive: true });
+		fs.mkdirSync(path.join(clone, "bundles"));
+		fs.mkdirSync(f.rel("dot"));
+		fs.symlinkSync(f.rel("dot"), f.rel("linked"));
+		json(path.join(clone, "spheres.json"), { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: configured } } });
+		f.ok(["init", "--existing", clone]);
+		expect(fs.realpathSync(configured)).toBe(fs.realpathSync(clone));
+	} finally { f.close(); }
+});
+
 test("Another host links the clone without granting consent or writing its policy", () => {
 	const f = fixture();
 	try {

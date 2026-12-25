@@ -439,7 +439,8 @@ end
 --   files  distinct files edited or written
 --   tests  "pass" or "fail": the last test run; nil while that run is in the
 --          background and its end is unknown (`item.bg`), when it was cut
---          while it ran, and when its exit status is not the tests'
+--          while it ran, when its exit status is not the tests', and for a
+--          pass that a later edit followed
 -- A call omp never ran (`item.halt` "skipped") changed and tested nothing.
 function Steps.facts(items: { C.StreamItem }?): C.Step?
 	if items == nil or #items == 0 then
@@ -496,6 +497,9 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 			for _, path in item.more or {} do
 				changed(path)
 			end
+		end
+		if edits and out.tests == "pass" then
+			out.tests = nil
 		end
 		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then
 			local known = item.bg == nil and item.halt == nil and tests_status(item.full or item.target or "", item.failed)

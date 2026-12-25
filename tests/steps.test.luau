@@ -158,6 +158,16 @@ check("no claim: a chain that failed after its tests", tests_of("bun test && ./d
 
 do
 	local tested = call("bash", "bun test", nil, 1, 2)
+	local wrote = call("write", "a.ts", nil, 3, 4)
+	wrote.target = "a.ts"
+	local after = Steps.facts({ tested, wrote })
+	check("an edit after the tests drops the pass", after ~= nil and after.files == 1 and after.tests == nil, after and after.tests)
+	local broke = Steps.facts({ call("bash", "bun test", true, 1, 2), wrote })
+	check("a failure stays after an edit", broke ~= nil and broke.tests == "fail")
+end
+
+do
+	local tested = call("bash", "bun test", nil, 1, 2)
 	local skipped = call("write", "a.ts", nil, 3, 4)
 	skipped.target, skipped.halt = "a.ts", "skipped"
 	local kept = Steps.facts({ tested, skipped })

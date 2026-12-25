@@ -80,6 +80,9 @@ check("a done replaces the snooze", Background.snooze_of(Background.mark_done(sn
 check("a wake judged before the snooze keeps it", Background.snooze_of(Background.unmark_done(snoozed, 5, 1200, 1090), 5) ~= nil)
 check("a wake of the snooze drops it", Background.snooze_of(Background.unmark_done(snoozed, 5, 1200, 1100), 5) == nil)
 check("a day-old snooze goes", Background.snooze_of(Background.mark_done(snoozed, 3, 1100 + 86400), 5) == nil)
+local was_read = Background.mark_read(nil, 5, 900, 1000)
+check("another card's mark a day later keeps a read", Background.was_read(Background.mark_done(was_read, 3, 1000 + 2 * 86400), 5, { since = 900 }))
+check("a month-old read goes", not Background.was_read(Background.mark_done(was_read, 3, 1000 + 30 * 86400), 5, { since = 900 }))
 check("a working pane is not snoozed", Background.snoozed(snoozed, 5, { working = true }) == nil)
 Background.reset()
 

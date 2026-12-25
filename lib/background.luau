@@ -132,14 +132,18 @@ local function snooze_key(pane: number): string
 	return tostring(pane) .. ":snooze"
 end
 
--- kv `background_done` without its day-old and malformed entries (the host
--- half has applied them).
+-- A read has no other record, so it stays as long as its card can.
+local READ_KEEP_S = 30 * 86400
+
+-- kv `background_done` without its malformed entries, its day-old marks (the
+-- host half has applied them; a snooze ends with the cache) and old reads.
 local function kept(raw: any, now: number): { [string]: any }
 	local done: { [string]: any } = {}
 	if type(raw) == "table" then
 		for key, value in raw do
 			local at = if type(value) == "table" then value.at else value
-			if type(key) == "string" and type(at) == "number" and now - at < 86400 then
+			if type(key) == "string" and type(at) == "number"
+				and now - at < (if string.find(key, ":read", 1, true) then READ_KEEP_S else 86400) then
 				done[key] = value
 			end
 		end

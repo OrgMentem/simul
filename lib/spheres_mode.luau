@@ -494,7 +494,14 @@ local function probe_record(st, path, entry, reg, roots, resolve, marker_cache, 
 	end
 	local cwd = observe(path) or path
 	local primary = if entry.primary then observe(entry.primary) or entry.primary else nil
-	local facts, marker_paths = Spheres.project_facts(cwd, primary, st.io.fs, reg, roots, resolve_marker, true)
+	local fs = st.io.facts_fs or st.io.fs
+	local misses = fs.misses
+	local facts, marker_paths = Spheres.project_facts(cwd, primary, fs, reg, roots, resolve_marker, true)
+	-- A checkout whose files are not read yet: no write counts on this card.
+	if fs.misses ~= misses then
+		unknown = true
+		fs.wait(st.paths_changed)
+	end
 	local function resolve_derived(array)
 		for i, raw in array do
 			if raw ~= path and raw ~= entry.primary then array[i] = observe(raw) or raw end

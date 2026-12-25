@@ -263,6 +263,25 @@ do
 	local inner = at("/u/checkouts/fix/wt")
 	check("a worktree copied inside a checkout names its own source before the primary checkout",
 		table.concat(inner.project_keys, " ") == "/u/checkouts/fix/wt /u/work/app/wt /u/work/app", shape(inner))
+	do
+		-- Facts from files that lib/mount_fs.luau has not read yet are not kept for the next folder.
+		local unread = { misses = 0, exists = fs.exists }
+		unread.read = function(path)
+			if path == "/u/checkouts/fix/.git" then unread.misses += 1; error("not read yet") end
+			return fs.read(path)
+		end
+		local kept = {}
+		Spheres.project_facts("/u/checkouts/fix", nil, unread, reg, kept)
+		check("root facts of an unread checkout are not kept", next(kept) == nil)
+		unread.read = fs.read
+		Spheres.project_facts("/u/checkouts/fix", nil, unread, reg, kept)
+		check("and are kept once it is read", kept["/u/checkouts/fix"] ~= nil)
+		local forgot = {}
+		unread.forget = function(path) forgot[path] = true end
+		state("/u/linked")
+		Spheres.project_facts("/u/checkouts/fix", nil, unread, reg, {})
+		check("a checkout name with another source is read again, the others are not", forgot["/u/checkouts/fix"] and not forgot["/u/checkouts/notes"])
+	end
 	state("/u/gone")
 	check("a checkout whose source folder is gone is an ordinary folder", shape(at("/u/checkouts/fix")) == "/u/checkouts/fix | /u/checkouts/fix")
 end

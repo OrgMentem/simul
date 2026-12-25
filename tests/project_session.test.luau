@@ -150,4 +150,28 @@ check(
 )
 check("temp: a lookalike folder name is a plain project", PS.move(w.cx, 300, "omp-scratch-notes", "/u/omp-scratch-notes", "/u"))
 
+-- The project of an unread checkout: nothing moves by a stand-in name.
+do
+	w = window({ { id = 10, name = "tern-plugins", host = 1 }, { id = 20, name = "side", host = 1 } })
+	local timers, failed, project = {}, {}, nil
+	local function timer(ms, fn) table.insert(timers, fn) end
+	local function look() return project end
+	local function fail(reason) table.insert(failed, reason) end
+	local function tick(cx) local fn = table.remove(timers, 1); if fn then fn(cx) end end
+	ok = PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side/spheres", "/u", fail)
+	tick(w.cx)
+	check("unread checkout: nothing is made or moved", ok and #w.calls == 0 and #failed == 0 and #timers == 1)
+	project = "side"
+	tick(w.cx)
+	check("then it moves to its project's session", table.concat(w.calls, "|") == "move 300 20 false" and #timers == 0 and #failed == 0, table.concat(w.calls, "|"))
+	w = window({ { id = 10, name = "tern-plugins", host = 1 } })
+	project = nil
+	PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side", "/u", fail)
+	for _ = 1, PS.LOOKS + 5 do tick(w.cx) end
+	check("no answer in time: it stays where it opened, and the log says so", #w.calls == 0 and #timers == 0 and #failed == 1, tostring(#failed))
+	PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side", "/u", fail)
+	tick(nil)
+	check("a closed window ends it", #timers == 0 and #failed == 2)
+end
+
 T.done()

@@ -282,15 +282,18 @@ local function plain_error(err: any): string
 	return simul.clip((string.gsub(tostring(err), "^.-:%d+: ", "")), 120)
 end
 
+-- `tern.fs`, but a stalled ovnfs mount cannot hold it (lib/mount_fs.luau).
+local mount_fs = require("./lib/mount_fs").of(tern)
+
 local function has_git(dir: string): boolean
-	local ok, yes = pcall(tern.fs.exists, dir .. "/.git")
+	local ok, yes = pcall(mount_fs.exists, dir .. "/.git")
 	return ok and yes == true
 end
 
 -- The text of `dir/.git` when it is a file (a linked worktree's `gitdir:`
 -- line), else nil: a folder or a missing file does not read.
 local function git_file(dir: string): string?
-	local ok, text = pcall(tern.fs.read, dir .. "/.git", 1024)
+	local ok, text = pcall(mount_fs.read, dir .. "/.git", 1024)
 	return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
 end
 
@@ -340,15 +343,19 @@ end
 -- `.git` checks read this machine only, so a remote agent's project is the
 -- name of its directory. The second result: `cwd` in the main checkout when
 -- `cwd` is in a linked worktree (an omp `worktree.onStart` start), else nil.
-local function project_of(cwd: string, is_local: boolean): (string, string?)
+-- The third result: false while the files of a checkout are not read yet. The
+-- checkout's name then stands in, or for a folder in no checkout its own.
+local function project_of(cwd: string, is_local: boolean): (string, string?, boolean)
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
 	if known == nil then
+		local misses = mount_fs.misses
 		local name, home = simul.repo(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
+		if mount_fs.misses ~= misses then return mount_fs.checkout(cwd) or name, nil, false end
 		known = { name = name, home = home }
 		projects[key] = known
 	end
-	return known.name, known.home
+	return known.name, known.home, true
 end
 
 -- The persisted entry times, shared by every window through `tern.kv`.
@@ -497,6 +504,7 @@ local Cross: {
 	visible: () -> { Agent },
 	matches: (number) -> boolean,
 	folders: () -> (),
+	to_session: (cx: any, pane: number, cwd: string, what: string) -> (boolean, string?),
 	-- Counts the calls of `publish_rosters` and the changes to what it reads
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
@@ -609,6 +617,15 @@ function Cross.folders()
 	Cross.Focus.folders(places, background, function(cwd: string): string?
 		local _, home = project_of(cwd, true)
 		return home
+	end)
+end
+-- Moves pane `pane`, just opened for `cwd`, to its project's session; a failure is logged.
+function Cross.to_session(cx: any, pane: number, cwd: string, what: string): (boolean, string?)
+	return require("./lib/project_session").move_known(tern.timer, cx, pane, function(now_cx: any): string?
+		local project, _, known = project_of(cwd, pane_is_local(now_cx, pane))
+		return if known then project else nil
+	end, cwd, tern.getenv("HOME"), function(why: string)
+		tern.log.warn("simul: cannot move " .. what .. " to its project's session", tostring(pane), plain_error(why))
 	end)
 end
 Cross.Focus = require("./lib/focus")
@@ -985,8 +1002,9 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		-- (prototype/fixture.luau `cwd_gone`).
 		gone = if fixture.enabled then fixture.cwd_gone else function(pane: number, cwd: string): boolean
 			if cwd == "" or not pane_is_local(cx, pane) then return false end
-			local ok, found = pcall(tern.fs.exists, cwd .. "/.")
-			return ok and found == false
+			local misses = mount_fs.misses
+			local ok, found = pcall(mount_fs.exists, cwd .. "/.")
+			return ok and found == false and mount_fs.misses == misses
 		end,
 		-- A safe point after each agent: a wait takes the next call's cx, and
 		-- a publish or a dismissal that came meanwhile stops this one.
@@ -2022,8 +2040,10 @@ local PLACE_IO: Places.Io = {
 		return (project_of(cwd, true))
 	end,
 	folder = function(dir: string): boolean
-		local ok, yes = pcall(tern.fs.exists, dir .. "/.")
-		return ok and yes == true
+		local misses = mount_fs.misses
+		local ok, yes = pcall(mount_fs.exists, dir .. "/.")
+		-- A remembered folder stays until it is known to be gone.
+		return ok and (yes == true or mount_fs.misses ~= misses)
 	end,
 	repo = has_git,
 }
@@ -2058,8 +2078,15 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 		place_memory_sig = Places.signature(stored)
 		memory = stored
 	end
+	local misses = mount_fs.misses
 	local found, kept = Places.derive(rows, memory :: Places.Memory, PLACE_IO)
-	places, place_memory = found, kept
+	places = found
+	-- With a checkout whose files are not read yet, look again soon and remember nothing.
+	if mount_fs.misses ~= misses then
+		places_at = now - TIME.places_s + 1
+		return
+	end
+	place_memory = kept
 	local sig = Places.signature(kept)
 	if sig ~= place_memory_sig then
 		place_memory_sig = sig
@@ -4689,10 +4716,7 @@ local real_verbs = {
 				now_cx:toast("error", "Simul closed it in " .. window_label(window) .. " but could not resume it here", why)
 				return
 			end
-			local ok, moved, why = pcall(require("./lib/project_session").move, now_cx, opened, (project_of(cwd, pane_is_local(now_cx, opened))), cwd, tern.getenv("HOME"))
-			if not ok or moved ~= true then
-				tern.log.warn("simul: cannot move a brought agent to its project's session", tostring(opened), if ok then tostring(why) else plain_error(moved))
-			end
+			Cross.to_session(now_cx, opened, cwd, "a brought agent")
 		end)
 		if not started then
 			return false, "cannot run /bin/sh: " .. plain_error(err)
@@ -4830,11 +4854,13 @@ local real_verbs = {
 		-- refuses a folder outside a repository. Check here so the error
 		-- arrives before the view jumps to the agent.
 		local repo: string? = cwd
+		local misses = mount_fs.misses
 		while repo ~= nil and not has_git(repo) do
 			local up = string.match(repo, "^(.*)/[^/]+$")
 			repo = if up ~= nil and up ~= "" then up else nil
 		end
-		if repo == nil then
+		if repo == nil or mount_fs.misses ~= misses then
+			if mount_fs.misses ~= misses then return false, "Simul is still reading " .. cwd .. ". Try again" end
 			return false, "no git repository in " .. cwd
 		end
 		local infos = pane_infos(cx)
@@ -4904,14 +4930,7 @@ local real_verbs = {
 	-- none is named like the project (lib/project_session.luau), without
 	-- switching your view. A failure is logged; the agent runs on where it opened.
 	to_project = function(cx: any, pane: number, cwd: string): (boolean, string?)
-		local ok, moved, why = pcall(require("./lib/project_session").move, cx, pane, (project_of(cwd, pane_is_local(cx, pane))), cwd, tern.getenv("HOME"))
-		if not ok then
-			moved, why = false, plain_error(moved)
-		end
-		if moved ~= true then
-			tern.log.warn("simul: cannot move a new agent to its project's session", tostring(pane), tostring(why))
-		end
-		return moved == true, why
+		return Cross.to_session(cx, pane, cwd, "a new agent")
 	end,
 	-- `cx.agents:get` gives only a handle (`pane`, `tocarly`; Tern 0.9.12), so
 	-- the listing is the one place that carries `delivery_error`.

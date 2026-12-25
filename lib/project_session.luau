@@ -137,4 +137,33 @@ function ProjectSession.move(cx: any, pane: number, project: string, cwd: string
 	return moved, err
 end
 
+-- `move` once the folder's project is known: `look` gives nil while its files
+-- are not read yet (lib/mount_fs.luau). A stand-in name could make a session
+-- that nothing removes, so without an answer in time the agent stays where it
+-- opened. `failed` gets each reason, also a late one. False and why when it
+-- is certain at once that nothing moves.
+ProjectSession.LOOK_MS, ProjectSession.LOOKS = 500, 20
+
+function ProjectSession.move_known(timer: any, cx: any, pane: number, look: (cx: any) -> string?, cwd: string, home: string?,
+	failed: (why: string) -> (), left: number?): (boolean, string?)
+	local project = look(cx)
+	if project ~= nil then
+		local ok, moved, why = pcall(ProjectSession.move, cx, pane, project, cwd, home)
+		if ok and moved == true then return true, nil end
+		local reason = tostring(if ok then why else moved)
+		failed(reason)
+		return false, reason
+	end
+	local looks = left or ProjectSession.LOOKS
+	if looks == 0 then
+		failed("its folder did not answer")
+		return false, "its folder did not answer"
+	end
+	timer(ProjectSession.LOOK_MS, function(late: any)
+		if late == nil then return failed("no window to move it in") end
+		ProjectSession.move_known(timer, late, pane, look, cwd, home, failed, looks - 1)
+	end)
+	return true, nil
+end
+
 return ProjectSession

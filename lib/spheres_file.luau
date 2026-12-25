@@ -18,6 +18,7 @@ Store.SCRIPT = "tools/spheres-write.sh"
 export type Io = {
 	getenv: (string) -> string?,
 	fs: any, -- tern.fs: exists, read, write, mkdir, remove
+	facts_fs: any?, -- for Spheres.project_facts and a caller that compares `misses` (lib/mount_fs.luau)
 	run: (argv: { string }, opts: any, cb: (result: any) -> ()) -> (),
 	now: () -> number, -- milliseconds
 	plugin_dir: string,
@@ -709,6 +710,7 @@ function Store.io(): Io
 			return t.getenv(name)
 		end,
 		fs = t.fs,
+		facts_fs = require("./mount_fs").of(t),
 		run = function(argv: { string }, opts: any, cb: (any) -> ())
 			t.process.run(argv, opts, cb)
 		end,

@@ -86,8 +86,17 @@ function Cases.run(R)
 		assert(text == "daemon plugin list")
 		return { plugins = installed }
 	end
+	local mount_answers = false
 	H.tern.process.run = function(argv, opts, done)
-		if argv[2] == "plugin" and argv[3] == "list" and argv[4] == "--json" then
+		if argv[4] == "--" and argv[1] == "/usr/bin/perl" then
+			-- lib/mount_fs.luau's reader; without `mount_answers` the mount stands still.
+			local out = {}
+			for i = 5, #argv do
+				local text = H.files[string.match(argv[i], "^%d+:(.*)$")]
+				table.insert(out, if text then "f " .. #text .. " " .. #text .. "\n" .. text else "- 0 0\n")
+			end
+			done({ status = if mount_answers then 0 else 211, stdout = if mount_answers then table.concat(out) else "" })
+		elseif argv[2] == "plugin" and argv[3] == "list" and argv[4] == "--json" then
 			done({ status = 0, stdout = "daemon plugin list" })
 		elseif argv[3] == "--folders" or argv[3] == "--markers" then
 			local parts = {}
@@ -1075,7 +1084,21 @@ function Cases.run(R)
 	draw()
 	flush_probes()
 	local side
-	for _, card in st.snap.cards do if card.root == copy then side = card end end
+	local function card_of_copy()
+		side = nil
+		for _, card in st.snap.cards do if card.path == copy then side = card end end
+		return side
+	end
+	check("a card of a checkout that is not read yet takes no write", card_of_copy() and side.path_unknown and side.incomplete == true)
+	mount_answers = true
+	-- The retry after a stall waits for its pause; only then does the card change by itself.
+	H.clock += 6000
+	for at = #H.timers, 1, -1 do
+		if H.timers[at].ms == 5000 then table.remove(H.timers, at).fn() end
+	end
+	for _ = 1, 4 do flush_probes(); finish_paths() end
+	card_of_copy()
+	check("the card is complete once the checkout is read", side and not side.path_unknown and not side.incomplete)
 	check("an ovnfs checkout's card is keyed by the primary checkout of its source", side.root == copy
 		and side.primary == main_root and side.group == "client")
 	H.tern.json.decode = decode

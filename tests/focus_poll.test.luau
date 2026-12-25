@@ -369,4 +369,61 @@ do
 	fake.fs.exists, fake.fs.read, fake.run = exists, read, run
 	assert(calls == 0, "polls with no agent in a checkout stay out of the ovnfs mount: " .. calls)
 	print("ok   a poll stays out of the ovnfs mount without an agent there")
+
+	-- With an agent in a checkout, the poll itself still makes no call into the
+	-- mount: a child reads it (lib/mount_fs.luau), and its answers outlast a stall.
+	local timers, asks, stalled = {}, {}, true
+	fake.fs.exists = function(path) assert(not in_mount(path), "a poll asked the mount: " .. path); return exists(path) end
+	fake.fs.read = function(path, ...) assert(not in_mount(path), "a poll read in the mount: " .. path); return read(path, ...) end
+	local guarded = table.clone(fake)
+	guarded.fs = require("../lib/mount_fs").of({ fs = fake.fs, getenv = io.getenv, now = io.now,
+		runtime = { os = "macos" }, timer = function(_, fn) table.insert(timers, fn) end,
+		process = { run = function(argv, _, done) table.insert(asks, { argv = argv, done = done }) end } })
+	local function child()
+		local due = timers
+		timers = {}
+		for _, fn in due do fn() end
+		local running = asks
+		asks = {}
+		for _, ask in running do
+			local out = {}
+			for i = table.find(ask.argv, "--") + 1, #ask.argv do
+				local text = files[string.match(ask.argv[i], "^%d+:(.*)$")]
+				table.insert(out, if text then "f " .. #text .. " " .. #text .. "\n" .. text else "- 0 0\n")
+			end
+			ask.done({ status = if stalled then 211 else 0, stdout = if stalled then "" else table.concat(out) })
+		end
+	end
+	local checkout = home .. "/checkouts/side"
+	files[config] = [[{"version":2,"spheres":[{"name":"work","projects_folder":"/disk/repo"},{"name":"hand"}],"placements":{"/disk/repo":"hand"}}]]
+	files[checkout .. "/.git"] = "gitdir: " .. home .. "/.local/state/ovnfs/git/side\n"
+	files[state] = '{"bases":[{"id":"b","dir":"/disk/repo"}],"checkouts":[{"name":"side","base":"b"}]}'
+	files["/disk/repo"] = ""
+	active[5], spare = { pane = 5, cwd = checkout .. "/src" }, checkout .. "/lib"
+	Store.reset()
+	Store.io = function() return guarded end
+	clock += Store.PATH_MS
+	F.poll(active, guarded)
+	F.folders({ { cwd = spare } }, {}, function() return nil end)
+	child()
+	F.poll(active, guarded)
+	assert(F.current.spheres[5][1] == nil, "a checkout that nothing has read yet is in no sphere, so no focus hides its card")
+	stalled = false
+	for _ = 1, 4 do clock += 6000; child(); F.poll(active, guarded); F.folders({ { cwd = spare } }, {}, function() return nil end) end
+	assert(F.current.spheres[5][1] == "hand" and F.current.folder_spheres[spare][1] == "hand",
+		"the answer arrives without another change, and no early guess was kept: " .. tostring(F.current.spheres[5][1]))
+	stalled = true
+	for _ = 1, 6 do clock += 20000; child(); F.poll(active, guarded); F.folders({ { cwd = spare } }, {}, function() return nil end) end
+	assert(F.current.spheres[5][1] == "hand" and F.current.folder_spheres[spare][1] == "hand", "the last answers outlast a stall")
+	-- The roster's own folder cache: an unread folder has no sphere, is asked again soon, and then keeps its answer.
+	local past, reply = checkout .. "/past", nil
+	roster = { focus_view = {}, list = { focus_spheres_file = files[config], focus_home = home, agents = {} } }
+	View.prepare(roster, { [past] = true }, nil)
+	reply = roster.focus_folders
+	assert(#reply.folders[past] == 0 and reply.check_at <= clock + 1000, "a past folder that is not read yet has no sphere")
+	stalled = false
+	for _ = 1, 8 do clock += 20000; child(); View.refresh_folders(roster, clock) end
+	assert(roster.focus_folders.folders[past][1] == "hand", "a past folder gets its sphere when the mount answers")
+	fake.fs.exists, fake.fs.read, Store.io = exists, read, get_io
+	print("ok   a poll with an agent in a stalled checkout makes no call into the mount")
 end

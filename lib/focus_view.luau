@@ -380,8 +380,8 @@ function V.prepare(roster: any, past: any, layers: any)
 	cache.past, cache.layers = past, layers
 	local spheres = table.clone(list.folder_spheres or {})
 	local t: any = tern
-	local fs = if t then t.fs else nil
 	local io = if t then Store.io() else nil
+	local fs = if io then io.facts_fs or io.fs else nil
 	local now = if io then io.now() else 0
 	local roots: { [string]: Spheres.RootFacts } = {}
 	local paths: { string } = {}
@@ -422,10 +422,16 @@ function V.prepare(roster: any, past: any, layers: any)
 		local key = cwd .. "\0" .. (anchor or "") .. "\0" .. (source or "")
 		local hit = if dynamic then nil else cache.spheres[key]
 		if hit == nil then
+			local misses = fs and fs.misses
 			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil,
 				nil, if #reg.spheres > 0 then resolve else nil)
-			hit = Spheres.display_names(facts, reg, cache.home or "")
-			if not dynamic then cache.spheres[key] = hit end
+			-- A checkout whose files are not read yet (lib/mount_fs.luau) has no sphere, and is asked again.
+			if fs and fs.misses ~= misses then
+				hit, check_at = {}, math.min(check_at or math.huge, now + 1000)
+			else
+				hit = Spheres.display_names(facts, reg, cache.home or "")
+				if not dynamic then cache.spheres[key] = hit end
+			end
 		end
 		spheres[cwd] = hit
 	end

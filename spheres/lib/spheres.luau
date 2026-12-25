@@ -1499,6 +1499,18 @@ local function real_mount(mount: string, real_folder: ((string) -> string?)?): s
 	return real_mounts[mount] or mount
 end
 
+-- The folder that holds the ovnfs checkouts, as configured; nil without a home.
+function Spheres.mount_dir(home: string, getenv: ((string) -> string?)?): string?
+	local set = if getenv then getenv("OVNFS_MOUNT") else nil
+	if home == "" then return nil end
+	return Spheres.norm(if set and set ~= "" then set else "~/checkouts", home)
+end
+
+-- The same folder behind links, as far as `real_mount` knows it.
+function Spheres.known_mount(mount: string): string
+	return real_mounts[mount] or mount
+end
+
 -- Whether a path is in an ovnfs mount that `checkout_source` knows, as spelled or behind links.
 function Spheres.in_mount(path: string): boolean
 	for mount in mounts do
@@ -1522,7 +1534,7 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 			return if value ~= "" then value else nil
 		end
 		known = {
-			mount = Spheres.norm(env("OVNFS_MOUNT") or "~/checkouts", home) or "",
+			mount = Spheres.mount_dir(home, env) or "",
 			file = (env("OVNFS_STATE") or (env("XDG_STATE_HOME") or home .. "/.local/state") .. "/ovnfs") .. "/state.json",
 		}
 		if by_root then ovnfs_of[by_root] = known end
@@ -1539,7 +1551,17 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 		local text = read_text(fs, ovnfs.file, 4 * 1024 * 1024)
 		if text ~= ovnfs_text then
 			ovnfs_text = text
+			local old = ovnfs_last
 			ovnfs_last = if text then Spheres.ovnfs_sources(text, if host and host.json then host.json.decode else nil) else {}
+			-- What lib/mount_fs.luau knows of a checkout does not hold for another one with its name.
+			if fs.forget then
+				for name, dir in old do
+					if ovnfs_last[name] ~= dir then
+						fs.forget(ovnfs.mount .. "/" .. name)
+						fs.forget(Spheres.known_mount(ovnfs.mount) .. "/" .. name)
+					end
+				end
+			end
 		end
 		ovnfs.sources = ovnfs_last
 	end
@@ -1563,6 +1585,7 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 		return { anchors = anchors, project_keys = { path } }, nil
 	end
 	local root, dot_git = path, nil
+	local misses = fs.misses
 	local dir: string? = path
 	while dir do
 		local candidate = (if dir == "/" then "" else dir) .. "/.git"
@@ -1616,7 +1639,8 @@ function Spheres.project_facts(cwd: string, counterpart: string?, fs: any, reg: 
 			local config = read_text(fs, root .. "/.kata.toml", 64 * 1024)
 			if config then known.kata_project = Spheres.kata_project(config) end
 		end
-		if by_root then by_root[root] = known end
+		-- Not from a checkout whose files are not read yet (lib/mount_fs.luau).
+		if by_root and fs.misses == misses then by_root[root] = known end
 	end
 	local root_facts = known :: RootFacts
 	local primary = root_facts.primary

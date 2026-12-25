@@ -214,9 +214,9 @@ local function money(n: number?): string
 end
 
 -- The sheet drew `rows` (lib/compact_sheet.luau), their prices on screen
--- while `open`. A plan keeps the price drawn here; a held send's press
+-- while `priced`. A plan keeps the price drawn here; a held send's press
 -- answers this drawing, and a change in it starts the pause before one acts.
-function V.drew(ui: any, pane: number, rows: { any }, open: boolean)
+function V.drew(ui: any, pane: number, rows: { any }, priced: boolean)
 	local s = state(ui)
 	local prices: { [string]: number } = {}
 	for _, r in rows do prices[r.id] = r.cost end
@@ -228,11 +228,11 @@ function V.drew(ui: any, pane: number, rows: { any }, open: boolean)
 	-- its first drawing starts the pause, as a change does.
 	local changed = words ~= pending.words
 	pending.appeared = pending.words == nil or pending.appeared and not changed
-	if open and pending.seen ~= nil then
+	if priced and pending.seen ~= nil then
 		for id, price in prices do changed = changed or money(price) ~= money(pending.seen[id]) end
 	end
 	if changed then pending.changed_at = tern.now() end
-	pending.words, pending.seen = words, if open then prices else nil
+	pending.words, pending.seen = words, if priced then prices else nil
 end
 
 -- Why a press of the held send's sheet was refused: the sheet says so.
@@ -473,7 +473,8 @@ end
 -- `still`: the send was drawn for one turn (roster.luau do_send); it is
 -- checked again before the held message goes or comes back to the field.
 -- `own`: the message is the field's own text, not a quick reply beside it.
-function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> (), still: (() -> boolean)?, own: boolean?): boolean
+-- `later`: no press of yours starts it now, so its sheet appears by itself.
+function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> (), still: (() -> boolean)?, own: boolean?, later: boolean?): boolean
 	local s, pane = state(roster.ui), agent.pane
 	if s.bypass[pane] == text then s.bypass[pane] = nil; return false end
 	if C.is_command(text) or string.find(text, "%S") == nil or agent.state ~= "idle" then return false end
@@ -541,7 +542,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		if not lapsed then count(0, 0, 1) end
 		if not follow then
 			if not lapsed then count(1, 0, 0) end
-			pending.words = said(pending.offer)
+			if not later then pending.words = said(pending.offer) end
 			pending.stage = "offer"
 			s.pop[pane] = true
 		elseif pending.offer.rule == "keep" then

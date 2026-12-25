@@ -739,7 +739,7 @@ function M.layer(ctx: any, open: any): (any?, number?, any?)
 	end
 	local view, known = v :: View, f :: Facts
 	if view.mode == "send" then
-		VCold.drew(ui, sheet.pane, view.rows, s.more[sheet.pane] == true)
+		VCold.drew(ui, sheet.pane, view.rows, s.more[sheet.pane] == true or Info.open(ui, INFO))
 		local refused = VCold.refused(ui, sheet.pane)
 		if refused ~= nil then table.insert(view.notes, 1, refused) end
 	end

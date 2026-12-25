@@ -546,6 +546,33 @@ do
 	enter(roster7)
 	check("and a change that the sheet does not show refuses nothing", calls7[1] == UNCOMPACT .. " snapcompact", calls7[1])
 
+	-- With the choices closed, the ⓘ panel shows the same prices.
+	local roster9, agent9, calls9, advance9, _, _, store9 = make()
+	store9[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
+	V.hold(roster9, agent9, message, function() end, receipts(roster9, agent9, calls9))
+	store9[Bridge.result_key(roster9.pane)] = { id = store9[Bridge.request_key(roster9.pane)].id, decision = Cold.decide(agent9.compaction, message, nil) }
+	advance9(100)
+	roster9.ui.open, roster9.compact_drawn, roster9.compact_asks = 7, 7, V.asking(roster9.ui, 7)
+	require("../lib/info").act(roster9.ui, "info", "compact")
+	sheet(roster9, agent9)
+	advance9(700)
+	sheet(roster9, agent9)
+	agent9.model_key, agent9.current_model = SONNET, SONNET
+	enter(roster9)
+	check("a price that the ⓘ panel shows and that changed refuses ⏎", #calls9 == 0 and V.popped(roster9.ui, 7), calls9[1])
+
+	-- A held text that no press of yours sends now (roster.luau `later`).
+	local roster10, agent10, calls10, advance10 = make()
+	agent10.cache.undo_until = os.time() + 3000
+	V.hold(roster10, agent10, "Go on with the fetch.", function() end, receipts(roster10, agent10, calls10), nil, true, true)
+	roster10.ui.open, roster10.compact_drawn, roster10.compact_asks = 7, 7, V.asking(roster10.ui, 7)
+	sheet(roster10, agent10)
+	enter(roster10)
+	check("a cached sheet that opens by itself takes no press at once", #calls10 == 0 and V.popped(roster10.ui, 7), calls10[1])
+	advance10(600)
+	enter(roster10)
+	check("and takes it after a moment", calls10[1] == UNCOMPACT .. " full", calls10[1])
+
 	-- A plan saves the price the sheet last drew.
 	local roster8, agent8, calls8 = make()
 	agent8.cache.undo_until = os.time() + 3000

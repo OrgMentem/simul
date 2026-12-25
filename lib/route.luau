@@ -148,6 +148,7 @@ export type State = {
 	can_send: boolean,
 	working: boolean,
 	choosing: boolean, -- the focused draft's send waits for how a working omp takes it
+	composer: boolean?, -- false: the focused agent has no omp composer, so no steer and no follow-up
 	parked: boolean,
 	outdated: boolean, -- some agent runs an older omp
 	restartable: boolean?, -- the selected agent is idle on an older omp: `r` restarts it at once
@@ -452,6 +453,7 @@ function Route.state(ctx: C.ViewCtx): State
 		held = ctx.held ~= nil and next(ctx.held) ~= nil,
 		can_send = verbs ~= nil and Model.can_send(verbs),
 		working = focus ~= nil and focus.state == "working",
+		composer = focus == nil or Model.has_composer(focus),
 		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and draft.resend == nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		parked = verbs ~= nil and verbs.state == "parked",
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
@@ -552,6 +554,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.can_send and not state.working
 	elseif when == "choosing" then
 		return state.choosing
+	elseif when == "choosing-omp" then
+		return state.choosing and state.composer ~= false
 	elseif when == "draft" then
 		-- While a working agent's send waits for its mode, the modes replace send.
 		return state.draft and not state.choosing

@@ -2399,7 +2399,8 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		-- turn's end) the field's mark is the waiting text's, which goes soon
 		-- and takes this send's state: the notice is the only place for it.
 		local held = ui.drafts[tostring(record.pane)]
-		local waits = held ~= nil and (held.stopping or held.after_turn) == true and (failed or status == "unconfirmed")
+		-- (A row above the field keeps its own reason.)
+		local waits = held ~= nil and held.id == id and (held.stopping or held.after_turn) == true and (failed or status == "unconfirmed")
 		if record.act == "send" and record.pane ~= nil and (waits or failed and not C.card_on_screen(ui, record.pane) and not shown) then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane)
 			local line = Reply.failure(status, detail) or "Not sent"

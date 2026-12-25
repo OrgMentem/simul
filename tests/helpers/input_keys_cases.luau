@@ -1288,6 +1288,21 @@ local function working_sends(R)
 	check("a send refused beside the waiting command says why", r.ui.notice ~= nil and string.find(r.ui.notice.text, "did not start the side question", 1, true) ~= nil,
 		r.ui.notice and r.ui.notice.text)
 
+	-- A row above the field keeps its own reason: no notice repeats it.
+	r, agent, list = card("omp")
+	type_(r, "use the other file")
+	R.send(r, 105, nil, "steer")
+	record = sends(r)[1]
+	R.absorb(r, record.id, { status = "queued", gen = record.gen, at = os.time(), dispatch = { draft = record.id } })
+	R.perform(r, "reply", "105")
+	type_(r, "/compact")
+	R.send(r, 105)
+	draft = r.ui.drafts["105"]
+	assert(draft.after_turn == true and draft.flights ~= nil, "no row beside the command")
+	r.ui.notice = nil
+	R.absorb(r, record.id, { status = "not_sent", detail = "omp put it back", gen = record.gen, at = os.time() + 1, dispatch = { draft = record.id } })
+	check("a failed row speaks alone", r.ui.notice == nil and draft.flights[1].state == "not_sent", r.ui.notice and r.ui.notice.text)
+
 	r, agent, list = card("omp")
 	type_(r, "/compact")
 	R.send(r, 105)
@@ -1314,6 +1329,9 @@ local function working_sends(R)
 		local modes = Fake.by_key(tree, "modes")
 		check("another program's send offers only interrupt and send: " .. text, #sends(r) == 0 and modes ~= nil and #modes.c == 1
 			and modes.c[1].p.key == "interrupt", modes and #modes.c)
+		local Route = require("../../lib/route")
+		local state = Route.state(R.ctx(r))
+		check("nor does the dock list the other two: " .. text, Route.holds(state, "choosing") and not Route.holds(state, "choosing-omp"))
 		r.ui.notice = nil
 		R.perform(r, "send-mode", nil, 1)
 		check("and the steer key says why it does nothing: " .. text, #sends(r) == 0 and r.ui.notice ~= nil

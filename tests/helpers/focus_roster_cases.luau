@@ -1293,19 +1293,19 @@ function Cases.form_states(R)
 	r,state=folded_editor()
 	R.perform(r,"drawer-hide","104")
 	check("leaving an untouched folded field closes it without staging or sending its summary",
-		r.ui.answer_input==nil and #F.target(state).fields==0 and #r.outbox==0)
+		r.ui.answer_input==nil and #F.target(state).changes==0 and #r.outbox==0)
 	r,state=folded_editor()
 	R.send(r,104)
 	local target=F.target(state)
 	check("saving the same folded text explicitly stages the full replacement",
-		r.ui.answer_input==nil and #target.fields==1 and target.fields[1].text=="line one line two" and #r.outbox==0)
+		r.ui.answer_input==nil and #target.changes==1 and target.changes[1].text=="line one line two" and #r.outbox==0)
 	local draft
 	r,state,draft=folded_editor()
 	TextEdit.insert(draft.buf," edited")
 	R.perform(r,"drawer-hide","104")
 	target=F.target(state)
 	check("leaving an edited folded field stages only the typed replacement",
-		r.ui.answer_input==nil and #target.fields==1 and target.fields[1].text=="line one line two edited" and #r.outbox==0)
+		r.ui.answer_input==nil and #target.changes==1 and target.changes[1].text=="line one line two edited" and #r.outbox==0)
 	F.source=source
 end
 

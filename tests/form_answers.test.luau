@@ -39,7 +39,7 @@ do
 	FormAnswers.apply(state, { field = 2, pick = 2 })
 	FormAnswers.apply(state, { field = 2, pick = 1 })
 	local target = FormAnswers.target(state)
-	check("a check toggles without changing another check", target.changes[2].picks[1] == 2 and #target.changes[2].picks == 1)
+	check("a check toggles without changing another check", #target.changes == 1 and target.changes[1].picks[1] == 2 and #target.changes[1].picks == 1)
 
 	local agent: any = { pane = 5, state = "waiting_input", dialog = pane }
 	local list: any = { agents = { agent } }
@@ -90,8 +90,8 @@ do
 	FormAnswers.apply(reverted, { field = 1, pick = 2 })
 	FormAnswers.apply(reverted, { field = 1, pick = 1 })
 	sync(beta)
-	check("a deliberate revert still overrides a later pane change",
-		field_at(agent.dialog, 1).picked[1] and #FormAnswers.target(reverted).changes == 1)
+	check("a change taken back leaves the next pane change alone",
+		field_at(agent.dialog, 1).picked[2] and #FormAnswers.target(reverted).changes == 0)
 
 	local min_html = string.gsub(HTML, 'name="comment"', 'name="comment" minlength="6"')
 	FormAnswers.source = function() return Form.parse(min_html) end
@@ -201,7 +201,7 @@ do
 		FormAnswers.apply(blank, { field = 1, text = "nightly" })
 		FormAnswers.apply(blank, { field = 1, text = "" })
 		local sent = FormAnswers.target(blank).changes[1]
-		check("other: erasing Other keeps the note on an option", sent ~= nil and sent.notes["1"] == "after the freeze" and sent.picks[1] == 1)
+		check("other: erasing Other keeps the note on an option", sent ~= nil and sent.notes["1"] == "after the freeze")
 	else
 		check("other: a store starts", false)
 	end
@@ -358,13 +358,13 @@ do
 	check("pills: a tick after the fourth option starts the card's answers", state ~= nil)
 	if state ~= nil then
 		FormAnswers.apply(state, { field = 1, pick = 1 })
-		check("pills: each pill is the option of its number", picks(state) == "1,7", picks(state))
+		check("pills: each pill is the option of its number", picks(state) == "1" and field_at(FormAnswers.dialog(state), 1).picked[7] == true, picks(state))
 	end
 	-- Labels that omp cuts to one text.
 	local long = string.rep("x", 30)
 	local same = start(form(long), folded({ 1, 2, 3, 7 }, { 7 }, string.rep("x", 19) .. "…"))
 	if same ~= nil then FormAnswers.apply(same, { field = 1, pick = 1 }) end
-	check("pills: equal cut labels send no wrong option", same ~= nil and picks(same) == "1,7", same ~= nil and picks(same) or "no store")
+	check("pills: equal cut labels send no wrong option", same ~= nil and picks(same) == "1" and field_at(FormAnswers.dialog(same), 1).picked[7] == true, same ~= nil and picks(same) or "no store")
 
 	-- Fewer than 4 ticked pills: every tick shows, so the rest are unticked.
 	local few = assert(start(form("opt"), folded({ 1, 2, 3, 4 }, {})))
@@ -443,10 +443,23 @@ do
 	check("changes: a long Other set in the pane stays", after(r4, long_other) == "c/f0/o1", after(r4, long_other))
 	-- A change that the pane already has, and one you take back.
 	local had = changed(open({}), { field = 1, pick = 3 })
-	check("changes: a tick the pane already has is not toggled", after(had, open({ 3 })) == "action", after(had, open({ 3 })))
+	check("changes: a tick the pane already has is not toggled", after(had, open({ 3 })) == "submit", after(had, open({ 3 })))
 	local back = changed(open({ 2 }), { field = 1, pick = 3 })
 	FormAnswers.apply(back, { field = 1, pick = 3 })
-	check("changes: a change you take back is gone", after(back, open({ 2, 3 })) == "action", after(back, open({ 2, 3 })))
+	check("changes: a change you take back is gone", after(back, open({ 2, 3 })) == "submit", after(back, open({ 2, 3 })))
+	-- A change taken back after a Submit that omp refused: omp may hold it.
+	local refused = changed(open({}), { field = 1, pick = 8 })
+	assert(FormAnswers.apply(refused, { go = true }) == "ready")
+	FormAnswers.apply(refused, { field = 1, pick = 8 })
+	check("changes: a take-back after a Submit is sent", after(refused, open({ 8 })) == "c/f0/o7", after(refused, open({ 8 })))
+	-- A whole answer an earlier Simul saved, its Other cut by omp's pill.
+	local old = { { pane = 5, key = changed(open({}), { field = 1, pick = 1 }).key, session = "s", since = 1, tab = 1,
+		edits = { { f = 1, picks = { 2 }, other = true, own = "a long answ…", text = "", notes = {} } } } }
+	local upgraded: { [number]: FormAnswers.State } = {}
+	FormAnswers.source = function() return spec10 end
+	local ago = { pane = 5, state = "waiting_input", omp_session = "s", since = 1, dialog = Ask.dialog(open({})) } :: any
+	FormAnswers.restore(upgraded, old, { agents = { ago } } :: any, function() return ago end, function() return false end)
+	check("changes: an old saved answer adds its ticks, not a cut Other", upgraded[5] ~= nil and after(upgraded[5], open({})) == "c/f0/o1", upgraded[5] ~= nil and after(upgraded[5], open({})) or "no store")
 	-- Mixed halves of a reload: an old roster's target, and an old window's read of this one.
 	local _, status = Ask.converge(open({}), { tabs = { "" }, fields = { { t = 1, j = 1, f = 0, kind = "many", multi = true, picks = {}, own = "", text = "", notes = {}, labels = {} } } }, { submitted = false })
 	check("changes: an old roster's whole fields are refused", status == "refused", status)

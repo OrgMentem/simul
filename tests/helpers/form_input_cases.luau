@@ -59,7 +59,7 @@ function Cases.run(R)
 	end
 	local function stored()
 		local store = roster.forms[101]
-		local edit = if store ~= nil then store.fields[3].edit else nil
+		local edit = if store ~= nil then store.fields[3].ch else nil
 		return if edit ~= nil then edit.text else nil
 	end
 	local function record()
@@ -70,7 +70,7 @@ function Cases.run(R)
 	end
 	local function sent()
 		local r = record()
-		for _, field in if r ~= nil then r.payload.form.fields else {} do
+		for _, field in if r ~= nil then r.payload.form.changes else {} do
 			if field.kind == "text" then return field.text end
 		end
 		return nil
@@ -129,7 +129,7 @@ function Cases.run(R)
 
 	open("")
 	R.perform(roster, "drawer-submit", "101")
-	check("an untouched field is no edit", record() ~= nil and #record().payload.form.fields == 0)
+	check("an untouched field is no edit", record() ~= nil and #record().payload.form.changes == 0)
 
 	open("kept on refusal")
 	R.perform(roster, "drawer-submit", "101")
@@ -283,8 +283,8 @@ function Cases.run(R)
 	R.adopt(again, copy(asked), os.time())
 	local back = again.forms[101]
 	check("and so do the files their texts name", back ~= nil and back.pictures ~= nil and back.pictures["/tmp/shot.png"] == true)
-	check("answers on the card come back after a reload", back ~= nil and back.fields[1].edit.picks[2]
-		and back.fields[2].edit.picks[1] and back.fields[3].edit.text == "after the backup")
+	check("answers on the card come back after a reload", back ~= nil and back.fields[1].ch.picks[2]
+		and back.fields[2].ch.picks[1] and back.fields[3].ch.text == "after the backup")
 	check("a reload sends nothing by itself", #again.outbox == 0)
 
 	local other = copy(asked)
@@ -317,13 +317,13 @@ function Cases.run(R)
 	R.perform(secret, "answer-field", "101:2:1")
 	local store = secret.forms[101]
 	kept = keep()
-	check("a password answer is in the store and not in the saved state", store.fields[3].edit.text == "hunter2"
+	check("a password answer is in the store and not in the saved state", store.fields[3].ch.text == "hunter2"
 		and not holds(kept, "hunter2") and #kept.forms == 1)
 	table.insert(kept.forms[1].edits, { f = 3, picks = {}, other = false, own = "", text = "planted", notes = {} })
 	local reloaded = restart()
 	R.adopt(reloaded, copy(asked), os.time())
 	check("the other answers come back beside it, and no password does", reloaded.forms[101] ~= nil
-		and reloaded.forms[101].fields[1].edit.picks[2] and reloaded.forms[101].fields[3].edit == nil)
+		and reloaded.forms[101].fields[1].ch.picks[2] and reloaded.forms[101].fields[3].ch == nil)
 
 	-- Another omp session, or a later wait, is another ask.
 	for _, field in { "omp_session", "since" } do
@@ -344,7 +344,7 @@ function Cases.run(R)
 	FA.source = source
 	check("answers wait for the form's text", late.forms[101] == nil)
 	R.look(late)
-	check("and go back on it with no new list", late.forms[101] ~= nil and late.forms[101].fields[1].edit.picks[2])
+	check("and go back on it with no new list", late.forms[101] ~= nil and late.forms[101].fields[1].ch.picks[2])
 
 	-- A first list on the note step keeps them for the next one.
 	local noting = copy(asked)
@@ -354,7 +354,7 @@ function Cases.run(R)
 	local after = reload()
 	R.adopt(after, noting, os.time())
 	R.adopt(after, copy(asked), os.time())
-	check("answers come back after a note step", after.forms[101] ~= nil and after.forms[101].fields[1].edit.picks[2])
+	check("answers come back after a note step", after.forms[101] ~= nil and after.forms[101].fields[1].ch.picks[2])
 
 	local ended, held = block(secret_html)
 	open_field(ended, "hunter2")
@@ -414,7 +414,7 @@ function Cases.run(R)
 	R.adopt(one, copy(away), os.time())
 	check("answers stay over a list without their pane", one.forms[101] ~= nil and #save_one().forms == 1)
 	R.adopt(one, copy(asked), os.time())
-	check("and are on the card when it comes back", one.forms[101] ~= nil and one.forms[101].fields[1].edit.picks[2])
+	check("and are on the card when it comes back", one.forms[101] ~= nil and one.forms[101].fields[1].ch.picks[2])
 	R.adopt(one, copy(away), os.time())
 	one.absent[101] = os.time() - Gone.LIMIT_S
 	R.adopt(one, copy(away), os.time())
@@ -446,7 +446,7 @@ function Cases.run(R)
 	two = reload_two()
 	R.adopt(two, copy(away), os.time())
 	R.adopt(two, copy(asked), os.time())
-	check("saved answers wait over a list without their pane", two.forms[101] ~= nil and two.forms[101].fields[1].edit.picks[2])
+	check("saved answers wait over a list without their pane", two.forms[101] ~= nil and two.forms[101].fields[1].ch.picks[2])
 
 	-- A question's field has its own text: the reply stays as it is, whatever it
 	-- waits for, and comes back when the question ends.

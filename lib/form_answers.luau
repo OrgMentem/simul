@@ -83,6 +83,9 @@ export type State = {
 	session: string?,
 	since: number?,
 	missed: boolean?,
+	-- A Submit went out: the pane may hold what it sent before a list shows
+	-- it, so a change taken back is sent, not dropped.
+	sent: boolean?,
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
 	flat: boolean?,
 }
@@ -200,6 +203,8 @@ local function view(field: Form.Field, entry: FieldState): Value
 	end
 	return { picks = picks, other = other, own = own, text = ch.text or pane.text, notes = notes }
 end
+
+FormAnswers.value = view
 
 local function review_answer(field: Form.Field, value: Value): string
 	local answer = trim(answer_text(field, value))
@@ -737,6 +742,7 @@ local function submit(state: State): string
 			end
 		end
 	end
+	state.sent = true
 	return "ready"
 end
 
@@ -800,16 +806,18 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 	local entry = state.fields[fi]
 	local before = view(field, entry)
 	local pane = entry.pane
+	-- Whether the pane's read can stand for a change (`State.sent`).
+	local known = entry.known and not state.sent
 	if type(change.note) == "number" and type(change.text) == "string" then
 		if field.kind == "text" or field.options[change.note] == nil then
 			return nil
 		end
 		local key = tostring(change.note)
 		local note = if trim(change.text) ~= "" then change.text else ""
-		changes_of(entry).notes[key] = if note == (pane.notes[key] or "") then nil else note
+		changes_of(entry).notes[key] = if not state.sent and note == (pane.notes[key] or "") then nil else note
 	elseif type(change.text) == "string" then
 		if field.kind == "text" then
-			local back = entry.known and not entry.summary and change.text == pane.text
+			local back = known and not entry.summary and change.text == pane.text
 			changes_of(entry).text = if back then nil else change.text
 		elseif field.other then
 			local other = string.find(change.text, "%S") ~= nil
@@ -822,9 +830,9 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			if field.kind == "one" then
 				-- omp cannot clear a radio: a blank takes your change back.
 				table.clear(ch.picks)
-				ch.own = if other and not (entry.known and pane.other and own == pane.own) then own else nil
+				ch.own = if other and not (known and pane.other and own == pane.own) then own else nil
 			else
-				ch.own = if entry.known and own == pane.own then nil else own
+				ch.own = if known and own == pane.own then nil else own
 			end
 		else
 			return nil
@@ -848,12 +856,12 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			local ch = changes_of(entry)
 			table.clear(ch.picks)
 			ch.own = nil
-			if not (entry.known and pane.picks[pick] and not pane.other) then
+			if not (known and pane.picks[pick] and not pane.other) then
 				ch.picks[pick] = true
 			end
 		else
 			local on = not before.picks[pick]
-			changes_of(entry).picks[pick] = if entry.known and on == (pane.picks[pick] == true) then nil else on
+			changes_of(entry).picks[pick] = if known and on == (pane.picks[pick] == true) then nil else on
 		end
 	else
 		return nil
@@ -1022,7 +1030,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		if #edits > 0 then
 			-- `pictures`: the files its texts name, so a Submit after a reload
 			-- still knows them.
-			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, edits = edits, pictures = (state :: any).pictures })
+			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures })
 		end
 	end
 	return out
@@ -1087,7 +1095,8 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 				for _, i in if type(edit.picks) == "table" then edit.picks else {} do
 					if field.options[i] ~= nil and not entry.pane.picks[i] then ch.picks[i] = true end
 				end
-				if edit.other == true and type(edit.own) == "string" and edit.own ~= entry.pane.own then ch.own = edit.own end
+				-- A cut pill's text ("…") is no answer to send.
+				if edit.other == true and type(edit.own) == "string" and edit.own ~= entry.pane.own and OmpWords.cut_head(edit.own) == nil then ch.own = edit.own end
 				if field.kind == "text" and type(edit.text) == "string" and edit.text ~= entry.pane.text then ch.text = edit.text end
 			end
 			for i, note in if type(saved.notes) == "table" then saved.notes else {} do
@@ -1097,7 +1106,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			tidy(entry)
 			update_review(state, edit.f)
 		end
-		state.session, state.since = item.session, item.since
+		state.session, state.since, state.sent = item.session, item.since, item.sent == true or nil
 		if type(item.pictures) == "table" then (state :: any).pictures = item.pictures end
 		if type(item.tab) == "number" and item.tab >= 1 and item.tab <= tab_count(state) + 1 then state.tab = item.tab end
 		states[item.pane] = state

@@ -244,7 +244,7 @@ local function done_tabs(store: any): { [number]: boolean }?
 		for _, fi in tab.fields do
 			local field = store.spec.fields[fi]
 			local entry = store.fields[fi]
-			local value = entry.edit or entry.pane
+			local value = require("./form_answers").value(field, entry)
 			local answered = false
 			if field.kind == "text" then
 				answered = string.find(value.text, "%S") ~= nil

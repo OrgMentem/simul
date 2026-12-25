@@ -137,7 +137,12 @@ do
 	open = window()
 	open.forms[1] = { fields = { { pane = {} } } }
 	check("a form store with no answer of the user does not hold an update", not holds(open))
-	open.forms[1].fields[2] = { pane = {}, edit = {} }
+	local FormAnswers = require("../lib/form_answers")
+	local spec = require("../lib/form").parse('<form><label><input type="checkbox" name="a" value="x"> X</label><label><input type="checkbox" name="a" value="y"> Y</label></form>')
+	local store: any = { spec = { tabs = { { label = "", fields = { 1 }, texts = {} } }, fields = spec.fields }, tab = 1,
+		fields = { { pane = { picks = {}, other = false, own = "", text = "", notes = {} }, known = true } } }
+	assert(FormAnswers.apply(store, { field = 1, pick = 1 }) == "changed")
+	open.forms[1] = store
 	check("an answer on a card form holds an update", holds(open))
 	open = window()
 	edit = { picks = {} }

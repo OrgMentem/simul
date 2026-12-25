@@ -141,6 +141,8 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		end
 	end
 	visible.background = background
+	visible.facts = table.clone(list.facts)
+	visible.facts.in_crews = C.in_crews(visible.agents)
 	-- Closed sessions: every match but a closed window's agent's own file.
 	local skip: { [string]: boolean } = {}
 	for _, row in list.background or {} do

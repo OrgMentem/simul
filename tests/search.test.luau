@@ -172,4 +172,21 @@ check("closed: a folder out of view is left out", #r.closed.all == 1)
 ui.closed_on = nil
 Archive.reset()
 
+-- `+N in crews` counts the crews Find shows.
+do
+	local list = table.clone(sample.list)
+	local root, member, other = table.clone(sample.list.agents[1]), table.clone(sample.list.agents[2]), table.clone(sample.list.agents[3])
+	root.title, root.crew, root.own_lane, root.lane = "Lead zzz", root.pane, "needs", "needs"
+	member.title, member.crew, member.hidden_in_crew, member.own_lane, member.lane = "Member", root.pane, true, nil, "working"
+	other.title, other.crew, other.own_lane, other.lane = "Quokka task", nil, nil, "idle"
+	list.agents = { root, member, other }
+	list.crews = { { root = root.pane, members = { root.pane, member.pane }, edges = {}, lane = "needs", needs = { root.pane } } }
+	list.facts = table.clone(list.facts)
+	list.facts.in_crews = { needs = 0, working = 1, idle = 0 }
+	local found = { view = "agents", lane = "needs", cursor = {}, drafts = {} }
+	TextEdit.set(Search.buffer(found), "quokka")
+	local shown = assert(Search.derive(list, {}, found, sample.now)).list
+	check("a crew Find filtered out adds nothing to the working count", #shown.agents == 1 and shown.facts.in_crews.working == 0 and list.facts.in_crews.working == 1)
+end
+
 T.done()

@@ -806,14 +806,7 @@ function Model.read(raw: any): C.List?
 	end
 	local f = raw_facts
 	local counts = C.lane_counts(agents)
-	local in_crews = { needs = 0, working = 0, idle = 0 }
 	local crews = read_crews(t.crews, agents)
-	local crew_lanes: { [number]: C.Lane } = {}
-	for _, crew in crews do crew_lanes[crew.root] = crew.lane end
-	for _, a in agents do
-		local own = a.own_lane or a.lane
-		if a.crew and crew_lanes[a.crew] and own ~= crew_lanes[a.crew] then in_crews[own] += 1 end
-	end
 	return {
 		schema = C.SCHEMA,
 		window = window,
@@ -828,7 +821,7 @@ function Model.read(raw: any): C.List?
 		folder_spheres = if t.focus ~= nil then read_folder_spheres(t.folder_spheres) else nil,
 		facts = {
 			counts = counts,
-			in_crews = in_crews,
+			in_crews = C.in_crews(agents),
 			next_cold_s = num(f.next_cold_s),
 			context_warm = num(f.context_warm) or 0,
 			context_hot = num(f.context_hot) or 0,

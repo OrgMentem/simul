@@ -81,6 +81,75 @@ function Cases.run(R)
 		check("Land shows the lead whose cold cache holds it", (#cold.outbox == 0 or cold.outbox[1].act ~= "send") and VCold.waiting(cold.ui, 101) and C.open_pane(cold.ui) == 101, C.open_pane(cold.ui))
 	end
 
+	-- A crew close that waits for `tern close`: what you type to the lead
+	-- meanwhile is told of; a second close leaves the first one's card folded;
+	-- and a reload keeps the answer's due.
+	do
+		local function confirm(roster)
+			R.perform(roster, "crew-close", "101")
+			roster.ui.sheet.cancel = false
+			R.perform(roster, "sheet-confirm")
+		end
+		local function ack(roster, record, status)
+			R.absorb(roster, record.id, { status = status, gen = record.gen, at = os.time() })
+		end
+		local function closes(roster)
+			local out = {}
+			for _, record in roster.outbox do
+				if record.act == "close" then table.insert(out, record) end
+			end
+			return out
+		end
+		local Reply = require("../../lib/reply")
+		local roster = crew()
+		roster.outbox = {}
+		confirm(roster)
+		Reply.replace(Reply.draft(roster.ui, agent_of(roster, 101), os.time()), "one more thing")
+		ack(roster, closes(roster)[1], "done")
+		local lead = closes(roster)[#closes(roster)]
+		assert(lead.pane == 101, "the lead's close did not follow")
+		ack(roster, lead, "done")
+		local said = table.concat(roster.lost_said, " ") .. (if roster.ui.notice then roster.ui.notice.text else "")
+		check("text typed to the lead while its crew closes is told of", string.find(said, "one more thing", 1, true) ~= nil, said)
+
+		roster = crew()
+		roster.outbox = {}
+		confirm(roster)
+		local first = closes(roster)[1]
+		local second = table.clone(first)
+		second.id = first.id .. "x"
+		table.insert(roster.outbox, second)
+		roster.closing[second.id] = { pane = first.pane, asked = true }
+		local folded = roster.leaving_at[first.pane]
+		ack(roster, second, "refused")
+		check("a refused second close leaves the card folded for the first", folded ~= nil and roster.leaving_at[first.pane] == folded)
+
+		roster = crew()
+		roster.outbox = {}
+		confirm(roster)
+		first = closes(roster)[1]
+		Reply.replace(Reply.draft(roster.ui, agent_of(roster, first.pane), os.time()), "typed before the reload")
+		R.flush(roster)
+		roster.outbox, roster.closing = {}, {}
+		R.adopt_outbox(roster)
+		ack(roster, first, "done")
+		check("a close that ends after a reload still takes the draft and says so",
+			roster.ui.drafts[tostring(first.pane)] == nil and #roster.lost_said == 1, tostring(#roster.lost_said))
+
+		-- One the window never served before the reload ends with the reason.
+		roster = crew()
+		roster.outbox = {}
+		confirm(roster)
+		first = closes(roster)[1]
+		R.flush(roster)
+		roster.outbox, roster.closing, roster.ui.notice = {}, {}, nil
+		roster.ui.gen = roster.ui.gen .. "x"
+		R.adopt_outbox(roster)
+		R.acks(roster, first.at + 100)
+		check("an unserved close ends after a reload and says why", next(roster.closing) == nil and roster.ui.notice ~= nil
+			and string.find(roster.ui.notice.text, "Simul reloaded", 1, true) ~= nil, roster.ui.notice and roster.ui.notice.text)
+	end
+
 	-- "Dismiss all that need you" on the project: a working lead stands in its
 	-- worker's lane, but does not need you.
 	do

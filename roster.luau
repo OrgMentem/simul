@@ -530,7 +530,10 @@ local function sync_settings(roster: Roster, now: number, rollback: boolean?): b
 	local effective = read_settings(roster.settings_source)
 	local values: any = effective
 	for name, pending in roster.pending do
-		if now >= pending.expires then
+		-- A typed quick action save waits for its answer however long: the
+		-- next save sends the whole list, which must not lose this one. The
+		-- window refuses a record it reads too late, and the text comes back.
+		if now >= pending.expires and not (name == "actions" and next(roster.quick_typed) ~= nil) then
 			roster.pending[name] = nil
 		elseif name == "actions" then
 			local saved = C.read_actions({ actions = pending.value })
@@ -2495,7 +2498,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- What was not sent is told of, unless the close sheet did.
 				Route.Field.leave(ui, pane, true)
 				local draft = ui.drafts[tostring(pane)]
-				local lost = if draft ~= nil and not closing.asked then Reply.unsent(draft, "the agent is closed") else nil
+				local lost = if draft ~= nil and (not closing.asked or closing.told ~= nil and Reply.typed(draft) ~= closing.told) then Reply.unsent(draft, "the agent is closed") else nil
 				if lost ~= nil then table.insert(roster.lost_said, lost) end
 				ui.drafts[tostring(pane)] = nil
 				if roster.leaving_at[pane] ~= nil then
@@ -2505,7 +2508,14 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- Its row in the idle lane's closed sessions resumes it now.
 				require("./lib/recent_closed").landed(roster.rc_landing, pane, "closed")
 			elseif pane ~= nil then
-				-- Not closed: the folded card shows again, and its closed row goes.
+				-- Another close of it still runs: the card stays as that one left
+				-- it. Else, not closed: the folded card shows again, and its closed
+				-- row goes.
+				for _, other in roster.closing do
+					if other.pane == pane then pane = nil end
+				end
+			end
+			if status ~= "done" and pane ~= nil then
 				roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
 				require("./lib/recent_closed").landed(roster.rc_landing, pane, nil)
 				require("./lib/close_undo").refused(roster, pane)
@@ -2714,7 +2724,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 				end
 			end
 			-- A take-back's id is no draft's: `absorb` finds its row.
-			if unanswered or record.act == "recall" or record.act == "start" or record.act == "resume" then
+			if unanswered or record.act == "recall" or record.act == "start" or record.act == "resume" or record.act == "close" then
 				-- The same bookkeeping as for the window's own failure: the
 				-- notice, the draft, the answer's card, a start's message.
 				absorb(roster, record.id, ack)
@@ -4956,7 +4966,15 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 					end
 				end
 			end
-			roster.closing[record.id] = { pane = pane, after = after, asked = held == nil and Route.extra(sheet).background == nil or Route.extra(sheet).members ~= nil }
+			-- What the fields held when you confirmed, a crew's all at once:
+			-- only that did the sheet tell you goes.
+			local told: { [number]: string } = Route.extra(sheet).told
+			if told == nil then
+				told = {}
+				for _, draft in ui.drafts do told[draft.pane] = Reply.typed(draft) end
+				Route.extra(sheet).told = told
+			end
+			roster.closing[record.id] = { pane = pane, after = after, asked = held == nil and Route.extra(sheet).background == nil or Route.extra(sheet).members ~= nil, told = told[pane] or "" }
 		end
 		-- Fold the card now. Only the window's acknowledgement drops its draft.
 		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
@@ -8979,7 +8997,12 @@ local function adopt_outbox(roster: Roster)
 	if ok and type(raw) == "table" and raw.schema == C.SCHEMA and type(raw.records) == "table" then
 		for _, record in raw.records do
 			if type(record) == "table" and type(record.id) == "string" and type(record.gen) == "string" and type(record.act) == "string" and type(record.at) == "number" then
-				local keep = record.act == "start"
+				-- A close that waits for its process ends after the reload: its
+				-- answer still takes the draft, or says why it stays.
+				if record.act == "close" and type(record.pane) == "number" then
+					roster.closing[record.id] = { pane = record.pane, asked = false }
+				end
+				local keep = record.act == "start" or record.act == "close"
 					or (record.act == "resume" and type(record.payload) == "table" and (record.payload.text ~= nil or record.payload.spill ~= nil))
 				for _, draft in Route.Field.all(roster.ui) do
 					-- A take-back names the queued send it is for.

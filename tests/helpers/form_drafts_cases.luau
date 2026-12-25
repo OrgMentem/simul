@@ -328,6 +328,22 @@ function Cases.run(R)
 	tap("sheet-change")
 	answered()
 
+	-- A window that is silent for long does not make the second save drop
+	-- the first.
+	store(stored)
+	r.outbox = {}
+	save(2, "Slow")
+	r.pending.actions.expires = 0
+	R.sync(r, os.time(), true)
+	local n = #r.outbox
+	save(3, "Next")
+	check("a save waits for one that has no answer yet, however long", #r.outbox == n and r.settings.actions[2] ~= nil
+		and r.settings.actions[2].label == "Slow", tostring(#r.outbox - n))
+	TextEdit.set(edit().label, "")
+	TextEdit.set(edit().prompt, "")
+	tap("sheet-change")
+	answered()
+
 	-- You type on in the action just sent, and its save is refused.
 	store(stored)
 	r.outbox = {}

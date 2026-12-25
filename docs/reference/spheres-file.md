@@ -228,9 +228,11 @@ the spheres file on a host that lacks the capability. A lift of a
 project's own list must not change a list that a sphere or another
 project uses.
 
-A folder move takes the entry of each moved folder to its new path. Until
-the move repairs the spheres file, a session that starts in the folder
-reads the entry at the folder's current place. If the new path already
+A folder move takes each entry, placement, projects folder and folder rule of
+the moved folder to its new path. Until the move repairs the spheres file, a
+session that starts in the folder reads them at the folder's current place, and
+a linked worktree keeps their denies. The repair waits until each worktree of
+the folder is repaired. If the new path already
 has an entry, the move stops before it moves the folder. It also stops first
 when it cannot write its repair: the file has `owner: "hand"`, or a placement
 already names the new path. The preview gives the reason.

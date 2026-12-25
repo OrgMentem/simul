@@ -31,6 +31,8 @@ export type KitRelocation = {
 	parents: MoveParents;
 	receipts: KitReceipt[];
 	readOnlyPolicy?: true;
+	/** A placement, a projects folder or a folder rule moves. A plan of an older version does not say so. */
+	rules?: true;
 	folderPaths?: Record<string, string>;
 	/** Bundle, logo and adopted-source paths that named the folder by another path and no longer reach it. */
 	aliasPaths?: Record<string, string>;

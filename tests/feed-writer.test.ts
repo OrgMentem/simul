@@ -1307,6 +1307,16 @@ try {
 	beats[0].callback();
 	assert.equal(record(contextOf()).percent, 31.7, "the heartbeat writes the context omp has now");
 	assert.equal(record(contextOf()).thresholds, null, "older omp keeps thresholds unknown");
+	{
+		const doc = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
+		beats[0].callback();
+		const before = doc();
+		const real = Date.now;
+		Date.now = () => real() + 60000;
+		try { beats[0].callback(); } finally { Date.now = real; }
+		assert.equal(doc().seq, Number(before.seq) + 1, "a heartbeat writes");
+		assert.equal(doc().rev, before.rev, "a heartbeat with the same usage moves no revision");
+	}
 	// omp 19.5.1 reports more than 100 % after a large tool result: the feed clamps it.
 	usage = { tokens: 131700, contextWindow: 100000, percent: 131.7 };
 	beats[0].callback();
@@ -4041,7 +4051,13 @@ try {
 	flush();
 	assert.equal(record(coldFeed().compaction).user_since, 1);
 	assert.equal(record(coldFeed().compaction).undo, "none");
-	// An undo would drop a guest's prompt as it would yours.
+	// An undo would drop a guest's prompt as it would yours, one that arrives now too.
+	resetCold([...pre, remote]);
+	assert.equal(record(coldFeed().compaction).undo, "ok");
+	persist({ type: "custom_message", customType: "collab-prompt", content: "go on", details: { from: "Gus" }, attribution: "user" });
+	coldEmit("message_end", { message: { role: "custom", customType: "collab-prompt", content: "go on", details: { from: "Gus" }, attribution: "user" } });
+	flush();
+	assert.equal(record(coldFeed().compaction).undo, "none", "a live guest prompt ends the undo");
 	resetCold([...pre, remote, { type: "custom_message", id: "guest", parentId: "cold", customType: "collab-prompt",
 		content: "go on", details: { from: "Gus" }, attribution: "user" }]);
 	assert.equal(record(coldFeed().compaction).user_since, 1);

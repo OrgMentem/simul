@@ -4696,7 +4696,9 @@ class Feed {
 		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
 		if (this.#contextDirty) {
 			this.#contextDirty = false;
-			this.#context = this.#readContext();
+			// The same usage keeps the time it was first read, so a heartbeat with no change moves no revision.
+			const old = this.#context, read = this.#readContext();
+			this.#context = old !== null && read !== null && JSON.stringify({ ...read, at: old.at }) === JSON.stringify(old) ? old : read;
 		}
 		const body = this.#body(sessionId, sessionFile);
 		const target = path.join(FEED_DIR, `${sessionId}.json`);
@@ -6883,8 +6885,8 @@ export default function simulFeed(pi: FeedApi) {
 				crew.self = crew.carried.to;
 				crew.carried = undefined;
 			}
+			if (message?.role === "user" || guestOf(message) !== undefined) feed.compactionChanged();
 			if (message?.role === "user") {
-				feed.compactionChanged();
 				// The task's prompt is in the history now: the side turn that names the session sees it.
 				if (namingTask !== null && textOf(message.content).startsWith(`[simul_message id: ${namingTask};`)) {
 					namingTask = null;

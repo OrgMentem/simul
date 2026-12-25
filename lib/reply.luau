@@ -206,11 +206,12 @@ local function set_row(draft: C.Draft, id: string, buf: any, console: string?, w
 		detail = if warned then detail else why, at = os.time() } :: any)
 end
 
--- Before an edit of a sent message takes the field: text typed for a console
--- waits in a row, with its console. Under the message it would go to the agent.
+-- Before an edit of a sent message, a quote or a marked answer takes the field:
+-- text typed for a console waits in a row, with its console. Beside the new
+-- text it would go to the agent.
 function Reply.park_console(draft: C.Draft)
 	local console = Reply.console(draft)
-	if console == nil then return end
+	if console == nil or (IN_FLIGHT[draft.state] and not working(draft)) then return end
 	set_row(draft, "console:" .. #(draft.flights or {}) .. ":" .. tostring(os.time()), draft.buf, console, CONSOLE)
 	TextEdit.set(draft.buf, "")
 	draft.buf.images, draft.buf.pastes, draft.console = nil, nil, nil

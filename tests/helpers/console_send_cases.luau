@@ -333,8 +333,64 @@ local function undone(R)
 	check("text typed just before the console showed is not said", said == "Not sent, the agent is closed: your text", said)
 end
 
+-- A quote or a marked answer after the console ended: what you typed for the
+-- console waits in a row above, and only the new text goes.
+local function parted(R)
+	for _, how in { "a quote", "a marked answer" } do
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list_with("console-3"), os.time())
+		r.ui.view, r.ui.open, r.ui.editing = "agents", 101, 101
+		type_text(r, "hunter2")
+		local list = list_with(nil)
+		for _, a in list.agents do
+			if a.pane == 101 then
+				a.reason = { kind = "asks", source = "classifier", need = "Ship it?", requests = { { quote = "Ship it?", kind = "decide", need = "ship it", answer = "yes_no", required = true, only_user = true } } }
+			end
+		end
+		R.adopt(r, list, os.time())
+		R.ctx(r)
+		if how == "a quote" then
+			require("../../lib/quote").take(r, 101, "> the log line\n\n")
+		else
+			local agent
+			for _, a in r.list.agents do
+				if a.pane == 101 then agent = a end
+			end
+			R.perform(r, "ask-pick", "101:1:yes:" .. require("../../lib/asks").turn_key(agent))
+		end
+		local draft = r.ui.drafts["101"]
+		check(how .. " parts from the console's text", string.find(draft.buf.text, "hunter2", 1, true) == nil and draft.buf.text ~= ""
+			and draft.flights ~= nil and draft.flights[1].text == "hunter2" and draft.flights[1].console ~= nil
+			and draft.flights[1].detail == "Not sent: typed for a console", draft.buf.text)
+		r.outbox = {}
+		R.send(r, 101)
+		check("and goes without it: " .. how, #r.outbox == 1 and string.find(r.outbox[1].payload.text, "hunter2", 1, true) == nil, #r.outbox)
+	end
+
+	-- While the console's answer is on its way nothing joins it.
+	local r = R.init(H.cx, nil)
+	R.adopt(r, list_with("console-3"), os.time())
+	r.ui.view, r.ui.open, r.ui.editing = "agents", 101, 101
+	type_text(r, "hunter2")
+	r.outbox = {}
+	R.send(r, 101)
+	assert(#r.outbox == 1 and r.outbox[1].act == "answer", "no answer goes")
+	R.adopt(r, list_with(nil), os.time())
+	r.ui.notice = nil
+	local take = require("../../lib/quote").take
+	take(r, 101, "> the log line\n\n")
+	check("a quote waits for the answer's end and says so", r.ui.drafts["101"].buf.text == "hunter2" and r.ui.notice ~= nil
+		and string.find(r.ui.notice.text, "Not quoted", 1, true) ~= nil, r.ui.notice and r.ui.notice.text)
+	R.absorb(r, r.outbox[1].id, { status = "done", gen = "window", at = os.time() })
+	take(r, 101, "> the log line\n\n")
+	r.outbox = {}
+	R.send(r, 101)
+	check("then it goes alone", #r.outbox == 1 and r.outbox[1].act == "send" and string.find(r.outbox[1].payload.text, "hunter2", 1, true) == nil, #r.outbox)
+end
+
 function Cases.run(R)
 	never_said(R)
+	parted(R)
 	undone(R)
 	local roster = R.init(H.cx, nil)
 	local pane = 101

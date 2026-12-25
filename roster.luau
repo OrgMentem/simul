@@ -7332,6 +7332,14 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				value = pick
 			end
 			local draft = Reply.draft(ui, agent, os.time())
+			if (act == "ask-pick" or act == "ask-all") and Reply.console(draft) ~= nil then
+				-- What you typed for a console is no part of this answer.
+				Reply.park_console(draft)
+				if Reply.console(draft) ~= nil then
+					notice(roster, "The last send is still on its way")
+					return
+				end
+			end
 			local effect = Asks.act(ui, agent, act, value, Reply.typed(draft), Asks.text(build_detail(roster), agent))
 			if effect.text ~= nil then
 				Reply.replace(draft, effect.text)
@@ -9307,6 +9315,9 @@ require("./lib/quote").wire({
 		-- would go without your words, or behind a command.
 		if draft.stopping or draft.after_turn then return false end
 		require("./lib/v_cold").cancel(roster, agent.pane, "the draft changed")
+		Reply.park_console(draft)
+		-- A console's answer still on its way stands alone.
+		if Reply.console(draft) ~= nil then return false end
 		Reply.insert(draft, text)
 		if stay then return true end
 		roster.ui.editing = agent.pane

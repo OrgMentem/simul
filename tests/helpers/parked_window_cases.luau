@@ -340,6 +340,22 @@ function T.run(api, half)
 	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
 	check("a wake of a since snooze runs past a newer mark and keeps it", T.store.since["10"].dismissed == nil and T.store.background_done["10"] == t - 5)
 	T.store.since, T.store.background_done = nil, nil
+	-- A read of an unlisted card: Tern has no `since` spell for it, so it is
+	-- kept beside the snooze and holds until a later turn ends.
+	local stored_entry = T.store.parked.panes["10"]
+	T.store.parked.panes["10"] = { cwd = "/work/p", file = "/s/10.jsonl", working = false, since = 100, needs = true, title = "AGENT 10" }
+	local window = full_cx({}, {})
+	local unread = api.parked(cx_of(infos), rows)[1]
+	api.set_agents({ unread })
+	check("a read of an unlisted card is taken", api.ctx(window, 1).mark_read(window, 10, unread.since, "parked") == true)
+	check("and shows at the next poll", api.parked(cx_of(infos), rows)[1].read == true)
+	T.store.parked.panes["10"].since = 200
+	check("a later turn's end is unread", api.parked(cx_of(infos), rows)[1].read == nil)
+	T.store.parked.panes["10"].since, T.store.parked.panes["10"].working = 100, true
+	check("so is a pane that works again", api.parked(cx_of(infos), rows)[1].read == nil)
+	T.store.parked.panes["10"], T.store.background_done = stored_entry, nil
+	api.set_agents({ card })
+
 	-- A Return with a failed read of `since` writes nothing and says why.
 	local get = T.tern.kv.get
 	card.dismissed, card.dismissed_at = true, t - 20

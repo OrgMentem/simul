@@ -1541,6 +1541,7 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					snoozed_at = if snooze ~= nil then snooze.at else nil,
 					snooze_group = if snooze ~= nil then snooze.group else nil,
 					snooze_panes = if snooze ~= nil then snooze.panes else nil,
+					read = if ok_done and Background.was_read(done, pane, entry) then true else nil,
 					parked = true,
 					unlisted = true,
 					parked_state = if entry.working == true then "working" else "idle",
@@ -5757,6 +5758,12 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 			end
 			if fixture.enabled then
 				fixture.read(read_pane)
+			elseif agent.unlisted then
+				-- No `since` spell, as for its dismissal (`dismiss_pane`).
+				local Background = require("./lib/background")
+				if not pcall(Cross.change, Background.DONE_KEY, function(raw) return Background.mark_read(raw, read_pane, at, os.time()) end) then
+					return false
+				end
 			else
 				local found, changed = false, false
 				local stored = pcall(Cross.change_since, function(since)

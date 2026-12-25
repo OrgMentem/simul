@@ -20,8 +20,9 @@
 -- look again, so the card leaves needs you.
 --
 -- A snooze of an unlisted parked card is in the same value, beside the
--- numbers, under "<pane>:snooze". Only rosters read it: `seen` does not move,
--- so the card needs you again when it wakes.
+-- numbers, under "<pane>:snooze", and a read of its card under "<pane>:read".
+-- Only rosters read them: `seen` does not move, so the card needs you again
+-- when it wakes, and a read card stays in needs you.
 --
 -- Pure: no `tern` call.
 
@@ -176,6 +177,22 @@ function Background.snoozed(done: any, pane: number, entry: any): Snooze?
 		return nil
 	end
 	return snooze
+end
+
+-- kv `background_done` with the card of `pane` read: `turn` is when the turn
+-- it showed ended.
+function Background.mark_read(raw: any, pane: number, turn: number, now: number): { [string]: any }
+	local done = kept(raw, now)
+	done[tostring(pane) .. ":read"] = { at = now, turn = turn }
+	return done
+end
+
+-- Whether the read of the parked `entry` the host half stored still holds: not
+-- once the pane works again or a later turn ended.
+function Background.was_read(done: any, pane: number, entry: any): boolean
+	local read = if type(done) == "table" then done[tostring(pane) .. ":read"] else nil
+	return type(read) == "table" and type(read.turn) == "number" and entry.working ~= true
+		and not (type(entry.since) == "number" and after(entry.since, read.turn))
 end
 
 -- kv `background_done` without `pane`'s mark: `snooze_return` at `back`, or

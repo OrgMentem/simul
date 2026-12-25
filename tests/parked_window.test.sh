@@ -28,7 +28,7 @@ return { close_background = real_verbs.close_background, read_background = read_
 		session_rows, places_at, places, place_memory = keep, at, found, nil
 		if not ok then error(why, 0) end
 	end, wake = real_verbs.wake, parked = parked_agents, dismiss = dismiss_agent, report_omp = report_omp, rows = agent_rows, versions = attach_versions, poll = poll, contexts = refresh_contexts, Cross = Cross,
-	agents = function() return agents end, set_agents = function(list) agents = list end }
+	ctx = make_ctx, agents = function() return agents end, set_agents = function(list) agents = list end }
 end
 T.run(entry(T.tern), function() return entry(T.tern) end)
 LUA

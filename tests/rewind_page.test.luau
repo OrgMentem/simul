@@ -420,6 +420,10 @@ do
 	check("an agent of another window offers no page", not RewindPage.can({ pane = 1, program = "omp", state = "idle", window = "w2" } :: any, nil))
 	check("a send on its way offers no page", not RewindPage.can(agent(), { state = "sending" } :: any))
 	check("an idle omp offers it", RewindPage.can(agent(), nil))
+	local function row(state: string): any
+		return { state = "draft", flights = { { id = "a", text = "one", state = state, at = 1 } } }
+	end
+	check("a row that omp holds offers no page, one that will not go does", not RewindPage.can(agent(), row("queued")) and RewindPage.can(agent(), row("not_sent")) and RewindPage.can(agent(), row("failed")))
 	check("a hibernated omp offers it", RewindPage.can({ pane = 1, program = "omp", state = "idle", sleep = "asleep" } :: any, nil))
 end
 

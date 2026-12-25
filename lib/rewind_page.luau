@@ -750,7 +750,7 @@ function RewindPage.can(agent: C.Agent?, draft: C.Draft?): boolean
 		or (agent.state ~= "idle" and agent.state ~= "working") then
 		return false
 	end
-	return draft == nil or not (PENDING[draft.state] or draft.flights ~= nil or draft.stopping or draft.after_turn
+	return draft == nil or not (PENDING[draft.state] or require("./reply").newest_held(draft) ~= nil or draft.stopping or draft.after_turn
 		or (draft.resend ~= nil and draft.resend.going ~= nil))
 end
 

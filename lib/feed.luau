@@ -646,8 +646,15 @@ end
 
 function Feed.obs(value: Value): any
 	local cache = value.cache
-	return if cache then { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider,
-		model = cache.model, reset = cache.reset } else nil
+	if not cache then return nil end
+	-- The feed's compaction reset hides a later model switch, and the cache is
+	-- per model: the context from before the compaction is not cached there.
+	local reset = cache.reset
+	if reset == "compaction" and value.model ~= nil and value.model ~= cache.model
+		and value.model ~= (cache.provider or "") .. "/" .. (cache.model or "") then
+		reset = "model"
+	end
+	return { at = cache.at, ttl = cache.ttl_measured, provider = cache.provider, model = cache.model, reset = reset }
 end
 
 -- A to-do list every task of which closed before this turn's prompt belongs

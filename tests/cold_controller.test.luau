@@ -489,11 +489,56 @@ do
 	V.act(roster2, "cold-pick", "7:full", function() end)
 	check("a tap drawn at the cached price does not restore at the full price", #calls2 == 0 and #sent2 == 0 and V.popped(roster2.ui, 7), calls2[1])
 
-	local roster3, agent3, calls3 = asked()
+	local roster3, agent3, calls3, sent3 = asked()
 	sheet(roster3, agent3)
-	agent3.model_key, agent3.current_model, agent3.cache.undo_until = SONNET, SONNET, nil
+	-- As the feed gives it: the compaction reset, and another model's name.
+	local Cache, Feed = require("../lib/cache"), require("../lib/feed")
+	local now = os.time()
+	local obs = Feed.obs({ model = SONNET, cache = { at = now - 600, provider = "anthropic", model = "claude-opus-5-5", reset = "compaction" } } :: any)
+	agent3.model_key, agent3.current_model = SONNET, SONNET
+	agent3.cache.undo_until = Cache.state({ last = obs.at, ttl = 3600, reset = obs.reset, source = "measured" }, now).undo_until
 	enter(roster3)
-	check("a model change while the sheet is open runs no old recommendation", #calls3 == 0, calls3[1])
+	check("a model change while the sheet is open runs no old recommendation", #calls3 == 0 and #sent3 == 0, calls3[1])
+	local after = words(sheet(roster3, agent3))
+	check("and no cached price is offered on the new model", string.find(words(choices(roster3, agent3)), "(cached)", 1, true) == nil, after)
+
+	-- A refused press says so in the sheet and leaves the choices open; a
+	-- price that no open row shows refuses nothing.
+	local roster5, agent5, calls5 = asked()
+	Sheet.act(roster5, "compact-more", "7", function() end)
+	sheet(roster5, agent5)
+	agent5.cache.undo_until = os.time() - 1
+	Sheet.act(roster5, "compact-pick", "7:full", function(act: string, value: string?) V.act(roster5, act, value, function() end) end)
+	local refused = words(sheet(roster5, agent5))
+	check("a refused pick says so in the sheet and keeps the choices open", #calls5 == 0
+		and string.find(refused, "Nothing was sent", 1, true) ~= nil and string.find(refused, "context after", 1, true) ~= nil, refused)
+	local message = "Use the earlier decision and preserve the field names in the agreed plan."
+	-- The judge answers under an open "Compact context" sheet: the sheet that
+	-- asks takes its place, and ⏎ takes what it says.
+	local roster7, agent7, calls7, advance7, _, _, store7 = make()
+	store7[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
+	local sent7 = {}
+	V.hold(roster7, agent7, message, function(text) table.insert(sent7, text) end, receipts(roster7, agent7, calls7))
+	Sheet.act(roster7, "compact-open", "7:now", function() end)
+	store7[Bridge.result_key(roster7.pane)] = { id = store7[Bridge.request_key(roster7.pane)].id, decision = Cold.decide(agent7.compaction, message, nil) }
+	advance7(100)
+	roster7.ui.open, roster7.compact_drawn = 7, 7
+	check("a held send's sheet takes the place of an open Compact context", string.find(words(sheet(roster7, agent7)), "Before your message", 1, true) ~= nil)
+	agent7.model_key, agent7.current_model = SONNET, SONNET
+	V.sync(roster7)
+	sheet(roster7, agent7)
+	enter(roster7)
+	check("and a change that the sheet does not show refuses nothing", calls7[1] == UNCOMPACT .. " snapcompact", calls7[1])
+
+	-- A plan saves the price the sheet last drew.
+	local roster8, agent8, calls8 = make()
+	agent8.cache.undo_until = os.time() + 3000
+	Sheet.act(roster8, "compact-open", "7:send", function() end)
+	sheet(roster8, agent8)
+	agent8.cache.undo_until = os.time() - 1
+	V.act(roster8, "cold-pick", "7:full", function() end)
+	V.hold(roster8, agent8, "Go on with the fetch.", function() end, receipts(roster8, agent8, calls8))
+	check("a pick on an old drawing saves the drawn price, so the send asks", #calls8 == 0 and V.popped(roster8.ui, 7), calls8[1])
 
 	-- A plan picked at the cached price, sent after the cache has gone: ask.
 	local roster4, agent4, calls4 = make()

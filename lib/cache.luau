@@ -322,7 +322,7 @@ function cache.observe(entries: { any }): Obs?
 		key = last.provider
 	end
 	return { at = last.at, ttl = ttls[key], provider = last.provider, model = last.model,
-		reset = reset or (if switched then "model" else nil) }
+		reset = if switched then "model" else reset }
 end
 
 -- Bounded transcript tail, newest `keep` ordinary cache records plus their

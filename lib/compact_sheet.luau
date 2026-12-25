@@ -719,7 +719,11 @@ function M.layer(ctx: any, open: any): (any?, number?, any?)
 	local ui = ctx.ui_root or ctx.ui
 	local s = state(ui)
 	local sheet = s.sheet
-	if sheet == nil and open ~= nil and VCold.popped(ui, open.pane) then sheet = { pane = open.pane, mode = "send" } end
+	-- A send held to ask takes the place of the open card's other sheet:
+	-- Return answers it (lib/v_cold.luau V.key).
+	if open ~= nil and VCold.popped(ui, open.pane) and (sheet == nil or sheet.pane == open.pane) then
+		s.sheet, sheet = nil, { pane = open.pane, mode = "send" }
+	end
 	-- No sheet: the next one starts with its choices closed (a held send can
 	-- end with no act of the sheet's: lib/v_cold.luau V.sync).
 	if sheet == nil then
@@ -734,6 +738,10 @@ function M.layer(ctx: any, open: any): (any?, number?, any?)
 		return nil
 	end
 	local view, known = v :: View, f :: Facts
+	if view.mode == "send" then
+		VCold.drew(ui, sheet.pane, view.rows, s.more[sheet.pane] == true)
+		if VCold.refused(ui, sheet.pane) then table.insert(view.notes, 1, "The price or recommendation changed. Nothing was sent.") end
+	end
 	local props: any = { key = "compactsheet", role = "ar.coldpop", anchor = "center", size = "md", head = "", modal = true, actions = { outside = "compact-close=" .. sheet.pane } }
 	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane, if view.mode == "send" then VCold.asking(ui, sheet.pane) else nil
 end
@@ -786,6 +794,7 @@ function M.act(roster: any, act: string, value: string?, run: (string, string?) 
 		return true
 	end
 	-- The choices close with the sheet.
+	local was_open = s.more[pane]
 	s.more[pane] = nil
 	local id: string = rest_text or ""
 	local at = tostring(pane)
@@ -815,6 +824,8 @@ function M.act(roster: any, act: string, value: string?, run: (string, string?) 
 		end
 	else
 		run("cold-pick", at .. ":" .. id)
+		-- A refused pick: the send still asks, its choices open as before.
+		if VCold.popped(ui, pane) then s.more[pane] = was_open end
 	end
 	return true
 end

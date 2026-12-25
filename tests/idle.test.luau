@@ -201,6 +201,25 @@ end)())
 local st = cache.state({ last = 1000, ttl = 3600, reset = "compaction", source = "measured" }, now)
 check("cache.state gives the undo window, not a deadline", st.deadline == nil and st.undo_until == 4600)
 
+-- The cache is per model: after a compaction another model has no undo
+-- window, and the model that wrote the cache has it again.
+do
+	local function turns(...: any): any
+		local out: { any } = { { type = "message", message = { role = "assistant", provider = "anthropic", model = "claude-opus-5-5",
+			timestamp = 1000, usage = { cacheWrite = 1 } } }, { type = "compaction" } }
+		for _, model in { ... } do table.insert(out, { type = "model_change", model = model }) end
+		return cache.observe(out)
+	end
+	check("a transcript's model switch after a compaction ends the undo window", turns("anthropic/claude-sonnet-5-5").reset == "model")
+	check("a switch back has it again", turns("anthropic/claude-sonnet-5-5", "anthropic/claude-opus-5-5").reset == "compaction")
+	local Feed = require("../lib/feed")
+	local function fed(model: string): string?
+		return Feed.obs({ model = model, cache = { at = 1000, provider = "anthropic", model = "claude-opus-5-5", reset = "compaction" } } :: any).reset
+	end
+	check("the feed's compaction reset is a model reset under another model", fed("anthropic/claude-sonnet-5-5") == "model")
+	check("and stays a compaction reset under the cache's model", fed("anthropic/claude-opus-5-5") == "compaction")
+end
+
 -- The line in the meter's own parts and mark (lib/ui.luau).
 local U = require("../lib/ui")
 U.use({

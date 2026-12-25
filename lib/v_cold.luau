@@ -27,7 +27,7 @@ local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
 local function state(ui: any): any
-	if states[ui] == nil then states[ui] = { pop = {}, held = {}, bypass = {}, full_failed = {}, plan = {}, choice = {}, sequence = 0 } end
+	if states[ui] == nil then states[ui] = { pop = {}, held = {}, bypass = {}, full_failed = {}, plan = {}, choice = {}, prices = {}, sequence = 0 } end
 	return states[ui]
 end
 
@@ -204,18 +204,44 @@ local function recommend(s: any, pane: number, f: Cold.Facts, pending: any): Col
 	return decision
 end
 
--- What the sheet of a held send says: its recommendation, the reason, the
--- model and the prices.
+-- The words of a held send's verdict: its recommendation and the reason.
 local function said(offer: any): string
-	local function money(n: number?): string return if n ~= nil then Cold.money(n) else "?" end
-	return table.concat({ offer.rule, offer.reason, offer.model, money(offer.price.keep), money(offer.price.snap), money(offer.price.full) }, "\1")
+	return offer.rule .. "\1" .. offer.reason
+end
+
+local function money(n: number?): string
+	return if n ~= nil then Cold.money(n) else "?"
+end
+
+-- The sheet drew `rows` (lib/compact_sheet.luau), their prices on screen
+-- while `open`. A plan keeps the price drawn here; a held send's press
+-- answers this drawing, and a change in it starts the pause before one acts.
+function V.drew(ui: any, pane: number, rows: { any }, open: boolean)
+	local s = state(ui)
+	local prices: { [string]: number } = {}
+	for _, r in rows do prices[r.id] = r.cost end
+	s.prices[pane] = prices
+	local pending = s.held[pane]
+	if pending == nil or pending.stage ~= "offer" then return end
+	local words = said(pending.offer)
+	local changed = words ~= pending.words
+	if open and pending.seen ~= nil then
+		for id, price in prices do changed = changed or money(price) ~= money(pending.seen[id]) end
+	end
+	if changed then pending.changed_at = tern.now() end
+	pending.words, pending.seen = words, if open then prices else nil
+end
+
+-- Whether a press of the held send's sheet was refused: the sheet says so.
+function V.refused(ui: any, pane: number): boolean
+	local pending = state(ui).held[pane]
+	return pending ~= nil and pending.refused == true
 end
 
 -- A held send's sheet can stay open while the cache expires or the model
 -- changes: its recommendation follows the facts.
 local function refresh(s: any, pane: number, f: Cold.Facts, agent: any, pending: any)
 	local offer = Cold.offer(f, agent, recommend(s, pane, f, pending))
-	if said(offer) == said(pending.offer) then return end
 	offer.offer_shown = true
 	pending.offer = offer
 end
@@ -372,10 +398,11 @@ end
 
 -- A choice's plan: the way, its summary, and the command of a way other
 -- than keep, snap and full.
-local function plan_for(f: Cold.Facts, way: string): any
+-- `drawn`: the way's price as the sheet showed it.
+local function plan_for(f: Cold.Facts, way: string, drawn: number?): any
 	local cmd = nil
 	for _, w in f.here.ways do if w.id == way then cmd = w.cmd end end
-	return { way = way, summary = (f.summary :: Cold.Compaction).id, cmd = cmd, price = price_of(f, way) }
+	return { way = way, summary = (f.summary :: Cold.Compaction).id, cmd = cmd, price = drawn or price_of(f, way) }
 end
 
 -- A pick before the send of a cold card without the idle summary
@@ -422,10 +449,12 @@ local function pick_held(roster: any, pane: number, way: string)
 	local f = if agent ~= nil then facts(context(roster), agent) else nil
 	if f == nil or f.summary == nil then stop(roster, pane); redraw(roster); return end
 	refresh(s, pane, f, agent, pending)
-	-- A press never runs what the sheet has not shown, nor what it changed to
-	-- a moment ago: the press was for the words before.
-	if pending.drawn ~= said(pending.offer) or pending.drawn_at ~= nil and tern.now() - pending.drawn_at < C.LIMIT.approval_arm_ms then
-		roster.ui.notice = { text = "Not sent: the recommendation just changed. Read it first", expires = os.time() + 4 }
+	-- A press never runs words or a price the sheet has not shown, nor ones it
+	-- changed to a moment ago: the press was for those before.
+	local seen = if pending.seen ~= nil then pending.seen[way] else nil
+	if pending.words ~= said(pending.offer) or seen ~= nil and money(seen) ~= money(price_of(f, way))
+		or pending.changed_at ~= nil and tern.now() - pending.changed_at < C.LIMIT.approval_arm_ms then
+		pending.refused = true
 		redraw(roster)
 		return
 	end
@@ -508,7 +537,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		if not lapsed then count(0, 0, 1) end
 		if not follow then
 			if not lapsed then count(1, 0, 0) end
-			pending.drawn = said(pending.offer)
+			pending.words = said(pending.offer)
 			pending.stage = "offer"
 			s.pop[pane] = true
 		elseif pending.offer.rule == "keep" then
@@ -591,7 +620,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			run_plan(roster, pane, pending, plan_for(now_facts, decision.rule))
 		else
 			count(1, 0, 0)
-			pending.drawn = said(pending.offer)
+			pending.words = said(pending.offer)
 			pending.stage = "offer"
 			s.pop[pane] = true
 			redraw(roster)
@@ -794,7 +823,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		-- A send still waiting for the judge gives way to the plan: its message
 		-- goes back to the field, to be sent with the plan.
 		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane, "you picked a step") end
-		s.plan[pane] = plan_for(f, way)
+		s.plan[pane] = plan_for(f, way, (s.prices[pane] or {})[way])
 		s.pop[pane] = nil
 	elseif act == "cold-set" then
 		local name, choice = string.match(value or "", "^(%a+):(.+)$")
@@ -833,9 +862,6 @@ end
 function V.recommended(ui: any, pane: number): (string?, string?)
 	local pending = state(ui).held[pane]
 	if pending == nil or pending.stage ~= "offer" or pending.offer == nil then return nil, nil end
-	-- The draw reads it here: a change starts the pause before a press takes it.
-	local words = said(pending.offer)
-	if pending.drawn ~= words then pending.drawn, pending.drawn_at = words, tern.now() end
 	return pending.offer.default, pending.offer.reason
 end
 

@@ -258,8 +258,10 @@ takes the waiting message's place: its text stays in the field, which says
 that it did not go.
 
 The recommendation follows the facts while the sheet is open, for example when
-the full context's cache expires or the model changes. A `⏎` or tap just after
-such a change does nothing: read the new recommendation, then press again.
+the full context's cache expires or the model changes. The cache is per model,
+so another model has no cached full context. A `⏎` or tap just after the words
+or a price on the sheet change sends nothing, and the sheet says so: read it,
+then press again.
 
 ## Cold agents without a summary
 

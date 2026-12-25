@@ -21,7 +21,7 @@
 --
 -- A snooze of an unlisted parked card is in the same value, beside the
 -- numbers, under "<pane>:snooze", and a read of its card under "<pane>:read".
--- Only rosters read them: `seen` does not move, so the card needs you again
+-- Only the window half reads them, not the host half: `seen` does not move, so the card needs you again
 -- when it wakes, and a read card stays in needs you.
 --
 -- Pure: no `tern` call.

@@ -169,7 +169,8 @@ export type Verbs = {
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	-- Optional: moves a pane just opened for `cwd` into its project's session
 	-- (lib/project_session.luau), made when none is named like the project,
-	-- without a switch of the view. False and why when nothing moved.
+	-- without a switch of the view. False and why when it is certain at once
+	-- that nothing moves; a later failure goes to the log.
 	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- What became of a prompt Tern holds: "failed" (and its delivery error),

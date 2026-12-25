@@ -106,7 +106,8 @@ closes, Simul reports the closure and the row leaves. Resume from the
 project's past sessions.
 
 If a closed window does not answer a check, its rows stay as the last answer
-left them. Such a row shows **no answer** and the time since that answer. It
+left them. Such a row shows **no answer** and the time since that answer, or no time
+after a reload of Simul. It
 leaves when the window answers without that agent, when Tern no longer has the
 window, or when you open the window again.
 

@@ -206,7 +206,7 @@ function Contracts.runs_key(window_key: string?): string
 end
 -- Your own commands by folder, `{ [cwd]: { { label, cmd } } }`: every window
 -- writes it (`Kv.shared`). Your pins by folder, `{ [cwd]: { key } }` in
--- your order: the rosters write it, and a window after a folder move.
+-- your order: the windows write it (`Kv.shared`), also after a folder move.
 Contracts.RUN_CMDS_KEY = "run_cmds_v1"
 Contracts.RUN_PINS_KEY = "run_pins_v1"
 -- One run (lib/runs.luau): a shell pane in the deck, running `cmd` in `cwd`.

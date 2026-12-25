@@ -128,7 +128,8 @@ move the pick there. The arrows in the row, or `j` and `k`, move it too. Message
 answers show in full. The pick gets a dashed edge, and what the
 rewind takes out dims. A dashed line at the pick says how many messages and
 steps go, that a working turn stops, and how many file edits stay on disk
-(without a number when the rewind does not show all of them).
+(without a number when an edit failed or still runs, or when the rewind does
+not show all of them).
 
 A compaction shows where it happened, as a band with how much context it
 compacted and the summary's first goal. It is two points you can pick:

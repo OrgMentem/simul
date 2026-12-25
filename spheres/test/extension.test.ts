@@ -507,6 +507,16 @@ test("an isolated task in an ovnfs checkout takes the parent folder's denies and
 		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
 		await child.emit("tool_call", { toolName: "read", input: { path: touched } });
 		expect(await parent.emit("tool_call", { toolName: "write", input: { path: path.join(cwd, "new.txt"), content: "" } })).toBeUndefined();
+		// A deny added after the parent started: only the task's own plan holds it.
+		const policy = JSON.parse(fs.readFileSync(file, "utf8"));
+		policy.lists["no-find"] = { items: ["tool:find"] };
+		policy.spheres[0].deny.push("no-find");
+		fs.writeFileSync(file, JSON.stringify(policy));
+		const later = host(copy, { child: true, settingsCwd: cwd });
+		await later.bind();
+		await later.emit("session_start");
+		expect(await later.emit("tool_call", { toolName: "find", input: {} })).toMatchObject({ block: true });
+		expect(await child.emit("tool_call", { toolName: "find", input: {} })).toBeUndefined();
 	} finally {
 		worktreesRoot = "/no-task-copies";
 		await parent.emit("session_shutdown");

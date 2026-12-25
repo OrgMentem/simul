@@ -482,11 +482,15 @@ test("an unfinished move refuses another over its folders until recover settles 
 	const { from, to, root, search } = f, third = path.join(root, "third"), link = path.join(search, "link");
 	fs.symlinkSync(from, link);
 	const first = f.plan();
+	// Approved before the first move started: only the check at apply can refuse it.
+	const early = f.json<Plan>(["plan", "--from", path.dirname(to), "--to", path.join(root, "elsewhere")]);
+	expect(early.refuse).toBeNull();
 	const onward = () => f!.json<Plan>(["plan", "--from", to, "--to", third]);
 	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "first"], first, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
 	const refusal = "Finish move first first: run `simul move recover --exec-id first`";
 	expect(onward().refuse).toBe(refusal);
 	expect(f.apply(onward(), "second")).toMatchObject({ outcome: "refused", refused: refusal, moved: false });
+	expect(f.apply(early, "early")).toMatchObject({ outcome: "refused", refused: refusal, moved: false });
 	expect(f.json<Result>(["recover", "--exec-id", "first"])).toMatchObject({ outcome: "success", failed: [] });
 	expect(f.apply(onward(), "third")).toMatchObject({ outcome: "success", failed: [] });
 	expect(fs.readlinkSync(link)).toBe(third);

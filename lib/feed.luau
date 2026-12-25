@@ -369,7 +369,7 @@ function Feed.validate(value: any, path: string): Value?
 		value.context = nil
 		context = nil
 	end
-	-- 0.392.0 fields: a bad value reads as absent, never rejects the feed.
+	-- 0.395.0 fields: a bad value reads as absent, never rejects the feed.
 	if context ~= nil and not number(context.at) then context.at = nil end
 	if value.composer ~= nil and (type(value.composer) ~= "table" or not boolean(value.composer.empty)
 		or not number(value.composer.at)) then value.composer = nil end
@@ -404,7 +404,7 @@ end
 -- became of it: `held` (queued, or about to be taken), `taken` (it is in the
 -- conversation) or `back` (omp is free and did not take it: it is in omp's
 -- composer, or omp refused it).
--- `via` says how it left `held` (from 0.392.0): `message`, `free` or
+-- `via` says how it left `held` (from 0.395.0): `message`, `free` or
 -- `composer`. `loose` is the fingerprint of the text's words alone (FEED.md
 -- §4.11; none without words, or from an older writer).
 export type Receipt = { fp: string, loose: string?, at: number, state: string, done_at: number?, via: string? }
@@ -460,7 +460,7 @@ end
 -- The rows `key` of a decoded feed file for session `session`, and when the
 -- writer wrote the file (`updated_at`). Nil, nil when the file is not that
 -- session's fresh feed; nil and the write time when its writer keeps no such
--- rows (an extension from before 0.392.0). Another pane's omp on the same
+-- rows (an extension from before 0.395.0). Another pane's omp on the same
 -- session holds none of `pane`'s: an empty list.
 local function runs(value: any, key: string, session: string, now: number, pane: number?): (any, number?)
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
@@ -537,7 +537,7 @@ end
 
 -- Whether omp's composer is empty (FEED.md §4.14): true when it holds no
 -- text, false when it does, nil when unknown (a stale feed, a writer before
--- 0.392.0, omp's editor method missing, or a malformed value).
+-- 0.395.0, omp's editor method missing, or a malformed value).
 function Feed.composer(value: any, now: number): boolean?
 	if not Feed.fresh(value, now) then return nil end
 	local c = value.composer
@@ -784,7 +784,7 @@ function Feed.compact(n: number): string
 end
 
 -- `window` is omp's raw window; `polled` says the writer polls usage
--- (`context.at`, 0.392.0), so a `/shake` reaches it without an event.
+-- (`context.at`, 0.395.0), so a `/shake` reaches it without an event.
 function Feed.context(value: any, now: number): { value: number, label: string?, total: string?, thresholds: C.ContextThresholds?, window: number?, polled: boolean }?
 	if not Feed.fresh(value, now) or type(value.context) ~= "table" then return nil end
 	local context = value.context

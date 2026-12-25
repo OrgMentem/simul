@@ -73,7 +73,8 @@ _Avoid_: participant
 **Report**:
 The result of a child's turn, sent to whoever the child reports to. When a
 worker sends its parent no message in that turn after the parent's newest
-message, its last message is the report; a turn that failed reports the
+message, or only one that leaves the parent's request open (a question that
+still waits is the exception), its last message is the report; a turn that failed reports the
 failure, so its parent decides what comes next.
 _Avoid_: reply (a reply answers a message), result, summary
 
@@ -101,7 +102,7 @@ _Avoid_: take over, co-opt, adopt, claim, detach
 
 **Join crew**:
 A child that reports to you starting to report to its parent, which then
-becomes its lead. Any child can join: one that left a crew, or one spawned to
+becomes its lead. Any child whose parent still runs can join: one that left a crew, or one spawned to
 report to you. The child and its new lead each get a notice in their stream.
 _Avoid_: give back, hand back, hand over (close to omp's `/handoff`), attach, assign
 
@@ -128,9 +129,9 @@ you to wait)
 
 **Cancelled message**:
 A message that expected a reply from a worker that has since left the
-sender's crew. The sender is told the cause in words ("W2 left the crew"),
+sender's crew. The sender is told the cause in words ("W2 (pane 12) left your crew …"),
 not by a state name.
-_Avoid_: not taken (Simul's label for a message whose receiver never started
+_Avoid_: not started (Simul's label for a message whose receiver never started
 on it), dropped, withdrawn
 
 ## Cleanup
@@ -184,7 +185,7 @@ _Avoid_: integration, plugin, provider (only for the programs you install)
 **Run** (a run):
 A command that Simul started for you from the Run layer: a shell in the
 project's folder, parked in Tern's deck, that Simul keeps track of until
-you close it. A command is what you can run; a run is one start of it.
+you close it or start the same command there again. A command is what you can run; a run is one start of it.
 _Avoid_: process, job (omp's background jobs), task (omp's tool), service
 
 **Fact**:
@@ -208,8 +209,9 @@ urgent, worst
 
 **Quiet**:
 A layer's own call that its facts about one folder need no look from you
-now. Cards by layer put the quiet folders together on one line; the layer
-decides, not Simul.
+now. Cards by layer put the quiet folders together on one line, with the
+folders that have nothing to show on a list card. The layer decides what is
+quiet, not Simul.
 _Avoid_: hidden, muted, snoozed (you snooze agents)
 
 **Layer view**:
@@ -253,7 +255,7 @@ _Avoid_: pinned (you pin a command), locked, override, manual
 
 **Other**:
 The projects in no sphere. A project in Other by hand gets no bundle, but
-it keeps the denies of every sphere whose automatic match still holds it.
+it keeps its own denies and the denies of every sphere whose automatic match still holds it.
 _Avoid_: no area, unplaced, uncategorized
 
 **Project**:
@@ -264,11 +266,13 @@ _Avoid_: repo (a project need not be one), workspace, directory
 **Discovery**:
 The setting for which folders Simul shows as projects besides those where
 agents ran: repositories active in the last 7 or 30 days, or none.
+A sphere can choose its own: none, Git repositories, or each folder directly
+in its projects folder at any age.
 _Avoid_: repository cards (the old row's name), autodiscovery, scan
 
 **Repository card**:
-The card of a project that only Discovery shows: a repository where no agent
-runs. In Other these cards fold behind "N repositories".
+The card of a project that only Discovery shows: a repository, or a folder of
+a sphere set to Folders, where no agent runs. In Other these cards fold behind "N repositories".
 _Avoid_: repo card, suggestion
 
 **Edit spheres**:
@@ -284,12 +288,13 @@ _Avoid_: place, assign, file, move folder (that is the disk)
 
 **Folder move**:
 Moving a project's folder on disk with `omp mv`, with its sessions. Every
-button that does it names the folder ("Move folder to …"); Undo cannot
+button that does it says "Move folder" ("Move folder to …", "Move folder when
+it finishes"); Undo cannot
 take it back.
 _Avoid_: move (alone), relocate, rename
 
 **Bundle**:
-A folder of agent items (skills, subagents, rules, MCP servers) that sessions
+A folder of agent items (skills, subagents, rules, commands, MCP servers, extensions) that sessions
 load. Every sphere that holds a project gives its own bundle and the
 bundles that it also uses.
 _Avoid_: pack, profile, plugin
@@ -346,8 +351,8 @@ the allows of the first sphere in match order and any spheres tied with it.
 _Avoid_: grant, enable, permit
 
 **Deny**:
-A sphere's choice that its agents cannot use what a list takes. A project
-gets the denies of every sphere that holds it, and a deny always wins over
+A sphere's or a project's choice that agents there cannot use what a list
+takes. A project gets its own denies and those of every sphere that holds it, and a deny always wins over
 an allow.
 _Avoid_: limit, block ("blocked" is an agent's reason), remove (the old file's key)
 

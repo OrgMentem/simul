@@ -123,7 +123,7 @@ CONTEXT_ONLY = {
     ("Agent wait", "link"): "web links and Tern's link route",
     ("Agent wait", "bind"): "key bindings",
     ("Agent wait", "wait"): "the wait group and an agent that waits",
-    ("Cancelled message", "not taken"): "Simul's label for a message nobody started on",
+    ("Cancelled message", "not started"): "Simul's label for a message nobody started on",
     ("Cancelled message", "dropped"): "a common word",
     ("Land", "finish"): "a turn finishes",
     ("Land", "wrap up"): "the wrap up quick action",

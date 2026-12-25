@@ -1371,8 +1371,8 @@ function startHistory(ctx: LocalState, root: string) {
 		}
 		// A README that is there is committed as it is and never rewritten: it can be the user's, or an older Kit's.
 		const onDisk = fs.lstatSync(path.join(root, README), { throwIfNoEntry: false })?.isFile() ? fs.readFileSync(path.join(root, README)) : undefined;
-		if (onDisk && scanBlobs([{ path: README, text: onDisk.toString("utf8") }]).length)
-			refuse(`${README} holds a plaintext secret; Kit commits nothing`, "Open in editor");
+		const found = onDisk ? scanBlobs([{ path: README, text: onDisk.toString("utf8") }]) : [];
+		if (found.length) throw new GitRefusal(`${secretMessage(found)}; Kit commits nothing`, { secrets: found }, ["Open in editor"]);
 		const readme = onDisk ?? Buffer.from(readmeText(ctx)), target = targetOf(root);
 		const kept = snapshotAt(root, target.old)?.equals(bytes) && run(root, ["cat-file", "-e", `${target.old}:${README}`]).code === 0;
 		// Start replaces the worktree snapshot (the README only when it is missing). An entry there that is neither the

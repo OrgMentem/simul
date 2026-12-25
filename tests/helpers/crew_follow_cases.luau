@@ -137,4 +137,75 @@ return { run = function(R)
 	R.perform(r, "crew-pick", "105:105", nil, nil)
 	step(R, r, { [101] = 105, [106] = 108, [105] = 108 })
 	check("a crew joins another crew", r, "lane=needs open=108 shows=105 editing=nil text=nil@nil")
+
+	-- The crew ends, or the shown member leaves it: the card of its own opens.
+	local ends = {
+		{ name = "the lead hibernates", change = parked(108), after = {} },
+		{ name = "the lead exits", change = gone(108), after = {} },
+		{ name = "the member leaves", after = {} },
+		{ name = "the member moves to another lead", after = { [101] = 105 }, to = 105 },
+	}
+	for _, case in ends do
+		for _, typing in { false, true } do
+			for _, picked in { false, true } do
+				local r = start(R, { [101] = 108 }, 108, "needs", false)
+				if picked then
+					R.perform(r, "crew-pick", "108:101", nil, nil)
+				end
+				if typing then
+					R.perform(r, "reply", "101", nil, nil)
+					local d = r.ui.drafts["101"]
+					TextEdit.set(d.buf, "half a repl")
+					d.buf.cursor = 4
+				end
+				focused()
+				table.clear(H.frames)
+				step(R, r, case.after, case.change)
+				local card = case.to or 101
+				local name = `{case.name}{typing and " while typing" or ""}{picked and ", tab picked" or ""}`
+				check(name, r, `lane=needs open={card} shows=101 `
+					.. (typing and "editing=101 text=half a repl@4" or "editing=nil text=nil@nil"))
+				if typing then
+					local field = C.path_card("needs", card) .. ".reply.editor"
+					local got = focused()
+					assert(got == field, name .. `: the keys stay in the field: {got} (want {field})`)
+				end
+			end
+		end
+	end
+
+	-- A working lead: the card leaves with the member, not with the lead.
+	r = start(R, { [101] = 105 }, 105, "needs", false)
+	step(R, r, {})
+	check("a crew with a working lead ends", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
+
+	-- The lead is on the tab you read: the card stays with the lead.
+	r = start(R, { [101] = 105 }, 105, "needs", false)
+	R.perform(r, "crew-pick", "105:105", nil, nil)
+	step(R, r, {})
+	check("a crew ends on the lead's tab", r, "lane=working open=105 shows=105 editing=nil text=nil@nil")
+
+	-- Your close of the lead ends the crew: on to the nearest card.
+	r = start(R, { [101] = 108 }, 108, "needs", false)
+	r.acted_at[108] = { lane = "needs", till = math.huge }
+	step(R, r, {}, gone(108))
+	check("your close ends the crew", r, "lane=needs open=104 shows=104 editing=nil text=nil@nil")
+
+	-- A sphere filter hides the lead: the member's own card opens.
+	local function spheres(list)
+		list.focus = { mode = "Work", view = { "dev" }, mapped = { "dev" } }
+		for _, agent in list.agents do agent.spheres = { "dev" } end
+		list.focus_spheres_file = '{"version":2,"spheres":[{"name":"dev","modes":["Work"]},{"name":"pim","modes":["Personal"]}]}'
+	end
+	local function lead_hidden(list)
+		spheres(list)
+		by(list, 108).spheres = { "pim" }
+	end
+	r = start(R, { [101] = 108 }, 108, "needs", false, spheres)
+	step(R, r, { [101] = 108 }, lead_hidden)
+	check("a filter hides the lead", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
+	r = start(R, { [101] = 108 }, 108, "needs", false, spheres)
+	R.perform(r, "reply", "101", nil, nil)
+	step(R, r, { [101] = 108 }, lead_hidden)
+	check("your reply keeps the hidden lead's crew", r, "lane=needs open=108 shows=101 editing=101 text=@0")
 end }

@@ -43,8 +43,9 @@ For phone gestures, see [Phone](phone.md#browse-and-open-cards).
 The open card stays with its agent when the agent moves to another lane by
 itself. For example, a message from another agent can start its next turn
 while you read. The card then moves with the agent and stays open.
-When the agent joins a [crew](crews.md), the crew's card opens on the
-agent's tab, with the reply you type.
+When the agent joins or leaves a [crew](crews.md), or the crew ends, the
+card that holds the agent opens, with the reply you type. On a crew card, this
+is the agent of the tab on screen.
 
 When your own act moves the agent, the next card of the lane opens. If the
 lane has no other card, no card is open. Your acts include a reply, an

@@ -1234,8 +1234,10 @@ end
 
 -- A later list: a selected agent that left (or moved to another lane) hands
 -- the cursor to its lane's nearest card, and the open card follows it,
--- unless the open card goes along to its agent's new lane (below).
-local function repair(roster: Roster, prev: { [string]: { number } })
+-- unless the open card goes along to its agent's new lane (below). `seen`:
+-- the agent the open card showed (Crew.seen, read from the list before).
+-- True when the card that holds it now opened.
+local function repair(roster: Roster, prev: { [string]: { number } }, seen: number?): boolean
 	local ui = roster.ui
 	local OwnMoves = require("./lib/own_moves")
 	local lane_was, open_was = ui.lane, ui.open
@@ -1273,11 +1275,13 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 		end
 	end
 	-- The agent the open card showed is on another card now: it joined a
-	-- crew, whose card opens on its tab, with the field you type in (as the
-	-- card goes along to a new lane, above).
-	if ui.view == "agents" and open_was ~= nil and ui.open_in_projects ~= true and table.find(prev[lane_was] or {}, open_was) ~= nil then
+	-- crew or left one, or the crew ended. The card that holds it opens, on
+	-- its tab, with the field you type in (as the card goes along to a new
+	-- lane, above).
+	local followed = false
+	if ui.view == "agents" and seen ~= nil and open_was ~= nil and ui.open_in_projects ~= true and table.find(prev[lane_was] or {}, open_was) ~= nil then
 		local shown = Search.current(roster, os.time())
-		local moved = Model.by_pane(if shown ~= nil then shown.agents else nil, open_was)
+		local moved = Model.by_pane(if shown ~= nil then shown.agents else nil, seen)
 		-- A crew's card stands in the crew's lane, which its root carries.
 		local card = if moved ~= nil then Model.by_pane((shown :: C.List).agents, moved.crew or moved.pane) else nil
 		local function yours(pane: number): boolean
@@ -1285,6 +1289,7 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 		end
 		if moved ~= nil and card ~= nil and card.pane ~= open_was and not moved.dismissed and contains(roster.order[card.lane], card.pane)
 			and (ui.editing == moved.pane or not (yours(moved.pane) or yours(open_was))) then
+			followed = true
 			ui.lane, ui.open = card.lane, card.pane
 			set_cursor(ui, card.lane, card.pane)
 			if moved.crew ~= nil then
@@ -1316,6 +1321,7 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 		leave_editor(roster)
 	end
 	keep_open_selected(roster)
+	return followed
 end
 
 -- The projects view's lines now. Each caller moves or keeps the cursor on
@@ -1383,8 +1389,11 @@ end
 
 function refilter(roster: Roster, prepare_folders: boolean?)
 	local prev, open = roster.order, roster.ui.open
+	local seen = Route.Crew.seen(roster.ui, Search.current(roster, os.time()))
 	derive_search(roster, prepare_folders)
-	repair(roster, prev)
+	if repair(roster, prev, seen) then
+		open = roster.ui.open
+	end
 	-- A filtered-out card closes rather than opening a different agent.
 	if open ~= nil and not Search.Focus.hidden(roster, open) and roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, open) == nil then
 		roster.ui.open, roster.ui.open_in_projects = nil, nil
@@ -1748,6 +1757,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
 	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
+	-- Read now: the crews of the list before decide which agent its card showed.
+	local seen = Route.Crew.seen(ui, roster.focus_scope or roster.list)
+	local kept = open_was
 	local previous, previous_view = roster.list, Search.Focus.view(roster)
 	-- The focus's view as it was drawn: derived again from `previous`, a card
 	-- kept in its lane for its rewind (lib/rewind_card.luau `keep_lane`)
@@ -1916,7 +1928,10 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			first_select(roster)
 		end
 	else
-		repair(roster, prev)
+		if repair(roster, prev, seen) then
+			-- Its old card's new place is nothing to reveal.
+			kept, moved_path = ui.open, nil
+		end
 		-- The first card into a needs-you lane left with none opens, as a
 		-- close hands the open card on (lib/arrival.luau first).
 		local first = require("./lib/arrival").first(roster, prev)
@@ -1924,7 +1939,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			select_pane(roster, first, "start")
 		end
 	end
-	if open_was ~= nil and not Search.Focus.hidden(roster, open_was) and roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, open_was) == nil then
+	if kept ~= nil and not Search.Focus.hidden(roster, kept) and roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, kept) == nil then
 		ui.open, ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)

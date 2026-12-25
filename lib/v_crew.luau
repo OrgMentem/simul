@@ -70,6 +70,15 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 	return crew.needs[1] or crew.root
 end
 
+-- The agent the open card shows: its crew card's picked member, else the
+-- card's own; nil with no card open. Read before a new list drops the crew
+-- (roster.luau `repair`).
+function Crew.seen(ui: C.Ui, list: C.List?): number?
+	local crew = Crew.find(list, ui.open)
+	local active = ui.crew_active
+	return if crew ~= nil and active ~= nil and table.find(crew.members, active) ~= nil then active else ui.open
+end
+
 -- The agent a card's node `.a<pane>.` stands for: a crew card's nodes carry
 -- its root for every member.
 function Crew.of_card(ui: C.Ui, list: C.List?, pane: number): number

@@ -1310,10 +1310,12 @@ do
 	crew.detail.stream.items = {
 		{ k = "call", name = "task", agents = 2, started = NOW - 9, ended = NOW - 9 },
 		{ k = "call", name = "task", started = NOW - 8, ended = NOW - 8 },
+		{ k = "call", name = "task", agents = 3, failed = true, started = NOW - 7, ended = NOW - 7 },
 		{ k = "text", text = "Started." },
 	}
 	local crew_fold = Fake.text(Fake.by_key(Fake.by_key(open_card_of(crew), "body"), "g1"))
-	check("stream: a fold counts the agents that task calls start", crew_fold == "Worked 0s · 3\u{a0}subagents", crew_fold)
+	check("stream: a fold counts the agents that task calls start, and a refused call once",
+		crew_fold == "Worked 0s · 4\u{a0}subagents · 1\u{a0}failed", crew_fold)
 	local scroller = Fake.by_key(body, "inner")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)
 	local stream_children = Fake.by_key(body, "inner").c

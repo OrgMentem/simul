@@ -178,7 +178,7 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 	if agent == nil then
 		return false
 	end
-	local draft = Reply.draft(ui, agent, os.time())
+	local draft = require("./field").of(ui, agent, os.time())
 	-- A console's field takes text as typed: a pasted path stays a path, not
 	-- an image mention, and a long paste stays text. So does a form's password
 	-- field: no copy of it goes to a file.

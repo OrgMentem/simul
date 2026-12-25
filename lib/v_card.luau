@@ -117,11 +117,12 @@ local function has_text(text: string): boolean
 	return string.find(text, "%S") ~= nil
 end
 
--- The text typed into the agent's draft; a prediction the field holds unedited
+-- The text typed for the agent, a reply or an answer; a prediction the field holds unedited
 -- is not a draft (no ✎ mark).
 local function draft_text(ctx: C.ViewCtx, pane: number): string
 	local draft = ctx.ui.drafts[tostring(pane)]
-	return if draft ~= nil then Reply.typed(draft) else ""
+	local reply = if draft ~= nil then Reply.typed(draft) else ""
+	return if has_text(reply) then reply else require("./field").typed(ctx.ui, pane)
 end
 
 -- Nodes with a muted dot between them; nil entries are skipped.
@@ -659,7 +660,7 @@ end
 -- `quiet`: a form's field, whose Next or Submit is the card's one primary
 -- (kit C6), so its own send is a plain button.
 local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeholder: string, active: boolean, preview: string?, option: any?, quiet: boolean?): any
-	local draft = Reply.draft(ctx.ui, agent, ctx.now)
+	local draft: any = if active then (require("./field").of(ctx.ui, agent, ctx.now)) else nil
 	local editing = active and ctx.ui.editing == agent.pane
 	local note = string.match(key, "^note%d+$") ~= nil
 	local text = if active then Reply.text(draft) else preview or ""

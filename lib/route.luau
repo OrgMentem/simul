@@ -26,6 +26,7 @@ local require = require("./once")(function(path: string): any return (require(pa
 
 local Route = {}
 Route.Crew = Crew
+Route.Field = require("./field") -- roster.luau has no local left for it
 
 -- `act` names a block action (a KEYS `act`, or one of the step and sheet acts
 -- below); `n` is a direction or a number, `key` the key an editor field gets.
@@ -392,7 +393,7 @@ function Route.state(ctx: C.ViewCtx): State
 	local verbs = if agent ~= nil and (ui.view == "agents" or open == agent.pane) then agent else nil
 	-- While an editor has the focus, its draft is the one that counts.
 	local focus = if editing then edited else verbs
-	local draft = if focus ~= nil then ui.drafts[tostring(focus.pane)] else nil
+	local draft = if focus ~= nil then require("./field").get(ui, focus) else nil
 	local projects = ui.view == "projects"
 	local cwd = if projects then Route.cursor_cwd(ctx) else nil
 	local sessions = if cwd ~= nil and ctx.past ~= nil then ctx.past[cwd] else nil

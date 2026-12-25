@@ -1028,7 +1028,7 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	refresh_segments()
 	-- The widget's view (lib/widget.luau): the queue's head and its cache clock,
 	-- one entry per needs-you card (simul.cards).
-	local widget_ok, widget_err = pcall(Cross.Widget.update, simul.cards(simul.attention(Cross.visible(), now)), lanes, now)
+	local widget_ok, widget_err = pcall(Cross.Widget.update, simul.cards(simul.attention(Cross.visible(), now), Cross.visible()), lanes, now)
 	if not widget_ok then
 		tern.log.warn("simul widget: " .. tostring(widget_err))
 	end
@@ -2122,7 +2122,7 @@ local function export_step(window: string, now: number, focused: number?)
 		for _, agent in agents do
 			if not Cross.matches(agent.pane) then table.insert(hidden, agent) end
 		end
-		elsewhere = #simul.cards(simul.attention(hidden, now))
+		elsewhere = #simul.cards(simul.attention(hidden, now), agents)
 	end
 	local step = simul.lease_step(held, OWNER, now, #queue, listed)
 	if step == "yield" then
@@ -3220,7 +3220,7 @@ local function jump_marker(cx: WindowCx, n: number)
 		end
 	end
 	if marker == nil and why == "absent" then
-		local target = simul.cards(simul.attention(Cross.visible(), os.time()))[n]
+		local target = simul.cards(simul.attention(Cross.visible(), os.time()), Cross.visible())[n]
 		if target == nil then
 			cx:toast("info", string.format("No agent at marker %d", n))
 		elseif target.pane ~= cx.session:focused() then

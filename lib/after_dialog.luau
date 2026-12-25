@@ -91,7 +91,7 @@ function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: (C.Agent) -> bool
 		if agent == nil or agent.state == "exited" or agent.state == "parked" or agent.undrawn == true
 			or (agent.omp_session ~= nil and agent.omp_session ~= entry.session) then
 			held[key] = nil
-		elseif found == nil and agent.state == "idle" and agent.omp_session == entry.session and Model.can_send(agent)
+		elseif found == nil and not require("./field").sending(ui, agent.pane) and agent.state == "idle" and agent.omp_session == entry.session and Model.can_send(agent)
 			and (draft == nil or (not Reply.in_flight(draft) and (entry.act ~= "cmd" or draft.state ~= "unconfirmed")))
 			and room(agent) then
 			held[key] = nil

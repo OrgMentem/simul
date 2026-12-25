@@ -535,6 +535,7 @@ local function read_agent(v: any): C.Agent?
 		project = project,
 		home = str(t.home),
 		spheres = read_spheres(t.spheres),
+		parked_state = if type(t.parked_state) == "string" and STATES[t.parked_state] then t.parked_state :: C.State else nil,
 		sphere_local = if t.sphere_local == true then true else nil,
 		sphere_policy = C.read_sphere_policy(t.sphere_policy),
 		cwd = cwd,
@@ -635,7 +636,7 @@ function Model.read_focus_agents(raw: any): { C.FocusRow }?
 	local out: { C.FocusRow } = {}
 	for _, row in raw do
 		if type(row) == "table" and LANES[row.lane] then
-			table.insert(out, { spheres = read_spheres(row.spheres) or {}, lane = row.lane :: C.Lane, crew = num(row.crew) } :: C.FocusRow)
+			table.insert(out, { spheres = read_spheres(row.spheres) or {}, lane = row.lane :: C.Lane, pane = num(row.pane), up = num(row.up) } :: C.FocusRow)
 		end
 	end
 	return out
@@ -1738,7 +1739,7 @@ end
 -- (`FormAnswers.dialog` marks it). A look with no store yet words the question
 -- as omp does, so there the card tells a form's field; the form is checked at
 -- the commit (roster.luau `form_text`).
-local function holds(held: { question: string, form: string?, card: string? }, dialog: C.Dialog): boolean
+function Model.holds(held: { question: string, form: string?, card: string? }, dialog: C.Dialog): boolean
 	local tree = dialog.tree
 	local same_card = held.form ~= nil and dialog.form == nil and held.card ~= nil
 		and tree ~= nil and held.card == tostring((tree :: any).id)
@@ -1753,7 +1754,7 @@ end
 function Model.form_field_open(ui: C.Ui, agent: C.Agent): boolean
 	local dialog, live = Model.live(agent)
 	local held = ui.answer_input
-	if dialog == nil or live == nil or live.form ~= true or live.step ~= "question" or held == nil or held.pane ~= agent.pane or not holds(held, dialog) then
+	if dialog == nil or live == nil or live.form ~= true or live.step ~= "question" or held == nil or held.pane ~= agent.pane or not Model.holds(held, dialog) then
 		return false
 	end
 	return string.match(held.key, "^f%d+$") ~= nil or (held.group ~= nil and string.match(held.key, "^note%d+$") ~= nil)
@@ -1792,7 +1793,7 @@ end
 function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
 	local held = ui.answer_input
 	local dialog, live = Model.live(agent)
-	if held ~= nil and held.pane == agent.pane and dialog ~= nil and live ~= nil and holds(held, dialog) then
+	if held ~= nil and held.pane == agent.pane and dialog ~= nil and live ~= nil and Model.holds(held, dialog) then
 		return held.key
 	end
 	return "other"

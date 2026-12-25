@@ -92,8 +92,9 @@ function Auto.holds(rosters: any, typed: (any) -> string, spheres: (any) -> any)
 		-- A send on its way, such as a form's between its Submit and the answer.
 		-- A roster past the limit reads no acks: its outbox says nothing.
 		if not open.excess and #open.outbox > 0 then return true end
-		for _, draft in ui.drafts do
-			if typed(draft) ~= "" then return true end
+		for _, draft in require("./field").all(ui) do
+			-- An emptied edit of a sent message too: it has your earlier reply under it.
+			if typed(draft) ~= "" or draft.resend ~= nil then return true end
 		end
 		-- Picks, checks and saved fields of a card form, until its Submit
 		-- takes the form away (lib/form_answers.luau).

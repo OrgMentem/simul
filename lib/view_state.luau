@@ -9,7 +9,7 @@ local SCHEMA = 1
 local FIELDS: { [string]: string } = {
 	open = "number", open_in_projects = "boolean", cursor_file = "string",
 	editing = "number", choosing = "number", search_open = "boolean",
-	crew_active = "number", answer_input = "table",
+	crew_active = "number",
 	-- The projects view's pivot, `project` or `layer` (lib/v_projects.luau).
 	pivot = "string",
 	arena_kit = "boolean",
@@ -67,8 +67,9 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	choices.picks = pane_map(ui.picks, false)
 	-- An open password field does not come back: its text is not saved, and
 	-- the text it opened with may be the password.
-	-- It says so itself: its seed stays after the draft forgot the text.
-	if ui.answer_input ~= nil and ui.answer_input.secret then choices.answer_input = nil end
+	-- Its own name: a Simul up to 0.485.0 reads `answer_input` as the field that
+	-- the reply's text is in.
+	if ui.answer_input ~= nil and not ui.answer_input.secret then choices.question_field = copy(ui.answer_input) end
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		choices.sheet = copy(sheet)
@@ -92,8 +93,7 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	end
 	local selections: any = {}
 	for key, draft in ui.drafts do
-		-- A selection holds the field's text: never a password's.
-		if draft.buf.anchor ~= nil and not draft.secret then
+		if draft.buf.anchor ~= nil then
 			selections[key] = { text = draft.buf.text, anchor = draft.buf.anchor }
 		end
 	end
@@ -145,6 +145,11 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 	local choices = raw.choices
 	for name, kind in FIELDS do
 		if type(choices[name]) == kind then ui[name] = copy(choices[name]) end
+	end
+	if type(choices.question_field) == "table" then
+		ui.answer_input = copy(choices.question_field)
+	elseif type(choices.answer_input) == "table" and type(choices.answer_input.question) == "string" then
+		ui.old_input = copy(choices.answer_input)
 	end
 	ui.search = buffer(choices.search)
 	ui.crew_pick = pane_map(choices.crew_pick, true)

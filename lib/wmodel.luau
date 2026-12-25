@@ -770,6 +770,7 @@ function WModel.build(input: Input): C.List?
 			failure = d.failure,
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
+			parked_state = agent.parked_state :: C.State?,
 		}
 		if input.spheres ~= nil then
 			row.spheres = input.spheres[agent.pane] or {}
@@ -1004,7 +1005,7 @@ function WModel.key(list: C.List): string
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.sleep), field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview), field(agent.markdown),
-			field(agent.queue), field(agent.parked), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
+			field(agent.queue), field(agent.parked), field(agent.parked_state), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), if agent.guesses ~= nil then table.concat(agent.guesses, "\1") else "", field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.rewound_undo), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
@@ -1136,7 +1137,7 @@ function WModel.key(list: C.List): string
 	for _, other in facts.others do
 		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
 		if list.focus ~= nil then
-			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",") .. ":" .. field(row.crew)) end
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",") .. ":" .. field(row.pane) .. ":" .. field(row.up)) end
 		end
 	end
 	table.insert(
@@ -1334,11 +1335,12 @@ function WModel.summary(list: C.List): C.Summary
 	}
 	if list.focus ~= nil then
 		-- One row per agent by its own lane: a view splits a crew, so who in
-		-- it needs you decides the count (Contracts.count_rows).
+		-- it needs you, under which lead, decides the count
+		-- (Contracts.count_rows).
 		local rows: { C.FocusRow } = {}
+		local parent = Links.parents(list.agents)
 		for _, agent in list.agents do
-			local own = agent.own_lane or agent.lane
-			table.insert(rows, { spheres = agent.spheres or {}, lane = own, crew = if own == "needs" then agent.crew else nil } :: C.FocusRow)
+			table.insert(rows, { spheres = agent.spheres or {}, lane = agent.own_lane or agent.lane, pane = agent.pane, up = parent[agent.pane] } :: C.FocusRow)
 		end
 		summary.needs, summary.working, summary.idle = 0, 0, 0
 		C.count_rows(summary, rows, list.focus.view)

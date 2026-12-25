@@ -3,6 +3,7 @@
 -- independently of search and engagement. No file reads, writes or UI nodes.
 local C = require("./contracts")
 local Model = require("./model")
+local Links = require("./links")
 local Counts = {}
 
 export type Row = {
@@ -32,15 +33,22 @@ function Counts.build(roster: any, now: number, repos: { C.LayerRepo }?): State
 		table.insert(out.spheres, entry)
 	end
 	-- The view splits a crew: each side counts it once, by a member of that
-	-- side that itself needs you, in that member's display sphere.
+	-- side that itself needs you, in that member's display sphere. In view it
+	-- also splits at a lead it leaves out, as the lanes do.
+	local shown: { [number]: boolean } = {}
+	for _, agent in list.agents do
+		if C.in_view(agent.spheres, view) then shown[agent.pane] = true end
+	end
+	local roots = C.crew_roots(Links.parents(list.agents), shown)
 	local shown_crews: { [number]: boolean }, hidden_crews: { [number]: boolean } = {}, {}
 	for _, agent in list.agents do
 		local hidden = not C.in_view(agent.spheres, view)
 		local need = (agent.own_lane or agent.lane) == "needs"
-		if need and agent.crew ~= nil then
+		local crew = if hidden then agent.crew else roots[agent.pane]
+		if need and crew ~= nil then
 			local crews = if hidden then hidden_crews else shown_crews
-			need = not crews[agent.crew]
-			crews[agent.crew] = true
+			need = not crews[crew]
+			crews[crew] = true
 		end
 		local name = if agent.spheres ~= nil then agent.spheres[1] else nil
 		local entry = (if name ~= nil then by[name] else nil) or out.other

@@ -359,3 +359,20 @@ JSON
 jq -e '[.repos[].primary | select(test("/odd/")) | sub(".*/odd/"; "")] | sort == ["good", "spaced"]' "$root/odd.json" >/dev/null
 jq -e '.gaps == ["Git checkout relationships"]' "$root/odd.json" >/dev/null
 printf 'ok a FIFO for a git link file blocks no look\n'
+
+# Files and hidden folders in a projects folder do not count toward its 64 folders.
+mkdir "$root/many"
+for i in $(seq 100); do : > "$root/many/a$i"; mkdir "$root/many/.h$i"; done
+for i in $(seq 64); do mkdir "$root/many/d$i"; done
+many() {
+  env -i HOME="$HOME" PATH="$PATH" XDG_DATA_HOME="$XDG_DATA_HOME" OMP_SESSION_DIRS="$OMP_SESSION_DIRS" \
+    bun spheres/tools/project-inventory.ts <<JSON
+{"v":1,"deep":true,"panes":[],"roots":[{"path":"$root/many","folders":true}],"fixed":[]}
+JSON
+}
+many > "$root/many.json"
+jq -e '([.rows[] | select(.path | test("/many/"))] | length) == 64 and (.gaps | index("Discovery folder limit") | not)' "$root/many.json" >/dev/null
+mkdir "$root/many/d65"
+many > "$root/many.json"
+jq -e '([.rows[] | select(.path | test("/many/"))] | length) == 64 and (.gaps | index("Discovery folder limit") != null)' "$root/many.json" >/dev/null
+printf 'ok only folders count toward the 64 of a projects folder\n'

@@ -5341,7 +5341,11 @@ function Cross.jump(cx: WindowCx, pane: number, window: string)
 	if cli == nil then
 		error("the host half has not found the Tern CLI", 0)
 	end
-	local args = { cli, "focus", tostring(pane), "--window", Contracts.window_arg(window) }
+	local id = Jump.cli_pane(pane)
+	if id == nil then
+		error("the agent is on another host", 0)
+	end
+	local args = { cli, "focus", id, "--window", Contracts.window_arg(window) }
 	local started, err = pcall(tern.process.run, args, { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
 		if result.status ~= 0 and now_cx ~= nil then
 			now_cx:toast("error", "Simul cannot jump", plain_error(result.stderr))

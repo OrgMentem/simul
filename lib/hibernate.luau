@@ -67,7 +67,9 @@ end
 -- (its program is still starting then), or why it did not. Tern's palette
 -- action wakes the focused pane only, so this goes through the CLI.
 function Hibernate.wake(api: any, window: string, cli: string, pane: number, done: (string?) -> ())
-	api.process.run({ cli, "wake", tostring(pane), "--window", window, "--json" }, { timeout_ms = 5000 }, function(result: any)
+	local id = require("./jump").cli_pane(pane)
+	if id == nil then return done("the agent is on another host") end
+	api.process.run({ cli, "wake", id, "--window", window, "--json" }, { timeout_ms = 5000 }, function(result: any)
 		if result.status == 0 then return done(nil) end
 		local reason = if type(result.stderr) == "string" then string.match(result.stderr, "[^\r\n]+") else nil
 		done(if result.timed_out then "Tern did not answer" elseif reason ~= nil then (string.gsub(reason, "^tern wake: ", "")) else "Tern could not wake the pane")

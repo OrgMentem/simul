@@ -90,6 +90,9 @@ do
 	Hibernate.wake(waker, "w2", "/bin/tern", 9, function(reason) why = reason end)
 	check("inspect: a wake names the pane and its window, and gives Tern's reason", table.concat(waker.ran[1].argv, " ") == "/bin/tern wake 9 --window w2 --json"
 		and why == "Nothing resumes its program")
+	local high = fake({ answer = { status = 0, stdout = "{}", stderr = "" } })
+	Hibernate.wake(high, "", "/bin/tern", 2 ^ 52 + 0x100000 * 2 ^ 20 + 1, function() end)
+	check("inspect: a wake gives Tern the daemon's own number of a pane past connection 2^20", high.ran[1].argv[3] == "4503599627370497", high.ran[1].argv[3])
 end
 
 -- The wake for an act that needs a live omp: Tern takes it, the pane's program

@@ -127,8 +127,9 @@ end
 function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	local a, r = agents[e.from], agents[e.to]
 	if not live(a) or not live(r) or dismissed_over(a, e.at) or dismissed_over(r, e.at) or L.expired(e.at, now) then return "closed" end
+	-- A prompt of yours whose own turn took the message ends no edge.
 	if (a.user_prompt_at and a.user_prompt_at > e.at)
-		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or e.to_turn ~= nil)) then return "closed" end
+		or (r.user_prompt_at and r.user_prompt_at > e.at and (e.id == nil or (e.to_turn ~= nil and r.user_prompt_at > e.to_turn))) then return "closed" end
 	if e.id then
 		if e.to_turn and r.turn_started ~= e.to_turn and not e.awaits then return "closed" end
 		if took(r, e.id, e.from) or (e.to_turn and e.to_turn == r.turn_started) then return "taken" end

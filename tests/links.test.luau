@@ -341,6 +341,23 @@ do
 		exact(later, "exact-ask").to_turn == 22 and agents[2].user_prompt_at == 11)
 end
 
+-- A message to an agent you stopped waits: your next prompt's turn takes it.
+do
+	local agents = {
+		agent(1, "idle", 10, "LEAD", { { to = 2, at = 20, id = "ask", expects_reply = true } }, "awaits"),
+		spawned(agent(2, "idle", 11, "WORKER"), 1),
+	}
+	local ledger = step(agents, nil, 21)
+	agents[2].state, agents[2].lane, agents[2].turn_started = "working", "working", 30
+	agents[2].steers = { envelope("ask", 1, true) }
+	ledger = step(agents, ledger, 31)
+	local edge = exact(ledger, "ask")
+	check("your prompt's turn that takes a waiting message keeps its edge", edge ~= nil and agents[2].user_prompt_at == 30
+		and L.edge(edge, agents, 31) == "taken")
+	agents[2].turn_started, agents[2].steers = 40, nil
+	check("your next prompt ends it", exact(step(agents, ledger, 41), "ask") == nil)
+end
+
 -- Exact provenance beats both a misleading sender prefix and a nearer timestamp.
 do
 	local agents = {

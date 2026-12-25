@@ -5,7 +5,9 @@ import * as path from "node:path";
 import {
 	anchorsFor, canonicalSpheresFile, readForWrite, readSpheresFile, Refused, spheresFileFrom, seedMerge, updateSpheresFile,
 	which, withLock, writeFocus, writeMode, type Raw,
-	projectFacts, whichExplain, parseSpheresFile } from "../src/index.ts";
+	projectFacts, whichExplain, parseSpheresFile,
+} from "../src/index.ts";
+import { canonicalPath } from "../src/anchors.ts";
 import { writeTextAtomic } from "../src/write.ts";
 import { replaceFile } from "../src/kit/engine/disk.ts";
 import seedF from "../../tests/fixtures/spheres/seed.json";

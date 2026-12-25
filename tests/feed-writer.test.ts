@@ -3136,7 +3136,7 @@ try {
 		const turnNow = () => record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 		const ids = () => (turnNow().steers as Array<Record<string, unknown>>).map(steer => steer.id);
 		const cut = (content: unknown[] = [{ type: "text", text: "Half" }]) =>
-			message("assistant", content, { stopReason: "aborted", errorMessage: OMP_USER_INTERRUPT });
+			message("assistant", content, { stopReason: "aborted", errorMessage: "Interrupted by user" });
 		const stop = () => {
 			cut();
 			emit("agent_end", {});
@@ -3164,13 +3164,13 @@ try {
 		flush();
 		assert.equal(turnNow().working, false, "no turn works");
 		assert.equal(turnNow().started_at, started);
-		assert.deepEqual(ids(), [], "it is not taken yet");
+		assert.deepEqual(ids(), ["early0"], "it is not taken yet");
 		// A replay reads the same: nothing followed it.
 		emit("session_switch");
 		flush();
 		assert.equal(turnNow().working, false);
 		assert.equal(turnNow().prompt, "Run the suite.");
-		assert.deepEqual(ids(), []);
+		assert.deepEqual(ids(), ["early0"]);
 		// Your next prompt takes it with it.
 		emit("agent_start");
 		message("user", "Go on.");

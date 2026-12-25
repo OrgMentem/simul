@@ -3225,11 +3225,11 @@ function Contracts.full_message(ui: Ui, agent: { pane: number, since: number, te
 end
 
 -- Whether `pane`'s open card is what the view on screen draws: its open
--- card, with no project page and no sheet (the new-agent form hides the
--- roster; the others cover it) over it. A line on that card (a send's
+-- card, with no project page, no Kit and no sheet (the new-agent form hides
+-- the roster; the others cover it) over it. A line on that card (a send's
 -- outcome, omp's errors on a form) needs no notice to repeat it.
 function Contracts.card_on_screen(ui: Ui, pane: number): boolean
-	return ui.page == nil and ui.sheet == nil and Contracts.open_pane(ui) == pane
+	return ui.page == nil and ui.sheet == nil and not (ui.view == "projects" and (ui :: any).arena_kit == true) and Contracts.open_pane(ui) == pane
 end
 
 -- A sheet row's node path. `group` is the key of a list the row sits in

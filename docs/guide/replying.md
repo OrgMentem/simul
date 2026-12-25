@@ -42,6 +42,9 @@ into another agent's field. An agent that waits for an answer takes no quote
 until you answer it, and a parked or exited agent takes none; Simul says so.
 
 The quote stays in the field as a draft. It follows the same send rules as any other draft text.
+Simul leaves Projects, a project page or Kit to show that field. When a sheet is
+open, or an edit in Projects, that stays: the quote goes into the draft, and
+Simul says so.
 
 ## Return in the reply field
 

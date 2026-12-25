@@ -82,7 +82,7 @@ while #timers > 0 do fire() end
 check("only the newest quote arrives", #events == 1 and events[1].value == "11:> new\n\n")
 
 -- The roster's half: a quote waits for the list that holds its agent.
-local inserted, replies, notices, renders, clock, stayed, held = {}, {}, {}, 0, 100, false, false
+local inserted, replies, notices, renders, clock, stayed, held, covered = {}, {}, {}, 0, 100, false, false, false
 local roster: any = {}
 Quote.wire({
   rosters = { [7] = roster },
@@ -93,6 +93,7 @@ Quote.wire({
     return true
   end,
   reply = function(_, pane) table.insert(replies, pane) end,
+  card = function() return not covered end,
   notice = function(_, text) table.insert(notices, text) end,
   show = function() renders += 1 end,
   now = function() return clock end,
@@ -141,4 +142,9 @@ held = true
 Quote.take(roster, 11, "held")
 check("a reply that waits to be sent takes no quote and says so",
   #inserted == 2 and notices[5] == "Not quoted: the text in this reply is waiting to be sent")
+held, covered = false, true
+Quote.take(roster, 11, "behind a sheet")
+Quote.take(roster, 11, nil)
+check("a quote under a sheet goes into the draft and says so; no field opens",
+  inserted[3] == "11:behind a sheet" and stayed == true and notices[6] == "Quoted into ALPHA’s reply" and #replies == 1)
 T.done()

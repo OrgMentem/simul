@@ -9179,6 +9179,23 @@ require("./lib/quote").wire({
 		return true
 	end,
 	reply = do_reply,
+	-- As Hyper+A opens a card: a project page, Kit or the find goes, an edit or
+	-- a sheet stays. So does a sheet of Kit's own (its tour is none): leaving
+	-- Kit would drop its form.
+	card = function(roster: Roster, pane: number): boolean
+		local ui = roster.ui
+		if ui.sheet ~= nil or require("./lib/modal")(roster) or SphereView.mode.get(ui) ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then return false end
+		if ui.view == "projects" and (ui :: any).arena_kit then
+			local kit = require("./lib/kit_state").get(ui)
+			if (kit == nil or kit.tour == nil) and require("./lib/kit_arena").layer(ui) ~= nil then return false end
+		end
+		if ui.view ~= "agents" or ui.search_open or not C.card_on_screen(ui, pane) then
+			perform(roster, "row-open", tostring(pane), nil, nil)
+			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+			if ui.view == "agents" and agent ~= nil and agent.crew ~= nil then Route.Crew.choose(ui, roster.list, agent.crew, pane) end
+		end
+		return ui.view == "agents" and C.card_on_screen(ui, pane)
+	end,
 	notice = notice,
 	show = function(roster: Roster)
 		require("./lib/drawer").after(roster)

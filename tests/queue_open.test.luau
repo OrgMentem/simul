@@ -240,10 +240,13 @@ do
 	r.ui.open = nil
 	Q.dismiss(r)
 	check("no open card: a notice", #m.acts == 1 and #m.notices == 2)
-	r.ui.open = 4
+	r.ui.open, r.busy = 4, true
+	Q.dismiss(r)
+	check("a card behind Edit spheres stays, with a notice", #m.acts == 1 and #m.notices == 3)
+	r.busy = false
 	r.ui.sheet = { kind = "settings" }
 	Q.dismiss(r)
-	check("not under a sheet", #m.acts == 1 and #m.notices == 2)
+	check("not under a sheet", #m.acts == 1 and #m.notices == 3)
 end
 
 T.done()

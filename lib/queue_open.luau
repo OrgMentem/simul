@@ -220,7 +220,7 @@ function Q.dismiss(roster: any)
 	end
 	local pane = C.open_pane(ui)
 	local agent = if pane ~= nil then Model.by_pane(agents(roster), pane) else nil
-	if agent == nil or agent.lane ~= "needs" then
+	if agent == nil or agent.lane ~= "needs" or w.busy(roster) or not C.card_on_screen(ui, agent.pane) then
 		w.notice(roster, "No card that needs you is open")
 		return
 	end

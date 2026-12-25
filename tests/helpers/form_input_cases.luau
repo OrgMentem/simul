@@ -1084,7 +1084,13 @@ function Cases.run(R)
 			if want == "old" then
 				R.absorb(roster, id, { status = "not_sent", gen = roster.ui.gen, at = os.time(), detail = "its session changed" })
 				to = sent_to()
-				check("and the next one goes", to == "any", to)
+				check("and the next one goes", to == "new", to)
+				R.absorb(roster, id, { status = "sent", gen = roster.ui.gen, at = os.time() })
+				R.adopt(roster, copy(bare), os.time())
+				shown(roster).state = "draft"
+				TextEdit.insert(shown(roster).buf, "again")
+				to = sent_to()
+				check("and so does the one after it", to == "new", to)
 			end
 		end
 		-- A quick reply: its second press goes too, another one's first does not.

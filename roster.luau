@@ -2220,6 +2220,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			if status == "not_sent" and ack.detail == "its session changed" then
 				local record = record_of(roster, id)
 				if record ~= nil and record.payload ~= nil then draft.left_session, draft.left_text = record.payload.omp_session, record.payload.text end
+				-- The session that the card kept is over: with no facts of the
+				-- new one (a remote omp without a feed), Tern's name counts.
+				if roster.shown_sessions ~= nil then roster.shown_sessions[draft.pane] = nil end
 			elseif status == "sent" then
 				draft.left_session, draft.left_text = nil, nil
 			end

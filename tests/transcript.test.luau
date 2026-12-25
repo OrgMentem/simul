@@ -561,6 +561,11 @@ do
 		{ "an entry of the turn before is not this turn's", { said("t2", "yes", "-"), told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, nil },
 		{ "nor one after your own prompt", { { type = "message", message = { role = "user", content = "Mine" } }, told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, nil },
 		{ "nor one after /clear", { { type = "reset_boundary" }, told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, nil },
+		{ "a native message that woke omp since ends it", { said("t1", "yes", "-"), { type = "message", message = { role = "assistant", stopReason = "stop", content = "Done." } },
+			told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }), { type = "custom_message", customType = "irc:incoming", details = { id = "irc1" } },
+			{ type = "message", message = { role = "assistant", stopReason = "stop", content = "Which key may I use?" } } }, nil },
+		{ "a native message in the working turn does not", { said("t1", "yes", "-"), { type = "custom_message", customType = "irc:incoming", details = { id = "irc1" } },
+			{ type = "message", message = { role = "assistant", stopReason = "stop", content = "Done." } }, told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, "r1" },
 		{ "a later prompt ends it", { said("t1", "yes", "-"), told({ id = "r1", reply_to = "t1" }), said("t2", "yes", "-") }, nil },
 		{ "a malformed entry says nothing", { said("t1", "yes", "-"), told({ id = "bad id", reply_to = "t1" }), told("x"), told({ id = "r1", to = -1, reply_to = "t1" }), told({ id = "r1", turn = {} }) }, nil },
 	} do

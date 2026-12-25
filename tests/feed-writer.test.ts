@@ -2576,6 +2576,22 @@ try {
 			assert.equal(flush().turn.task ?? null, steered ? null : id);
 			message("assistant", [{ type: "text", text: "Done." }], { stopReason: "aborted" });
 		}
+		// A replay reads Simul's kv once, however many of its hands go to other panes.
+		message("user", "[simul_message id: many; from: 735; title: LEAD; reply: yes; re: -]\nAsk around.");
+		for (let i = 0; i < 5; i += 1) message("toolResult", [], { toolName: "simul_message", details: { id: `other${i}`, to: 40 + i, expects_reply: false } });
+		message("assistant", [{ type: "text", text: "Asked them." }], { stopReason: "aborted" });
+		flush();
+		const parse = JSON.parse;
+		let reads = 0;
+		JSON.parse = (text: string, ...rest: []) => {
+			if (text.includes("moves_v1")) reads += 1;
+			return parse(text, ...rest);
+		};
+		try {
+			emit("session_tree");
+			assert.equal(flush().turn.hands.length, 5);
+		} finally { JSON.parse = parse; }
+		assert.equal(reads, 1, "one read of kv.json for a replay");
 		movedAs("another-session");
 		await assert.rejects(messageTool!.execute("moved", { to: "735", text: "Which tone?" }), /not a running omp/, "but not once that pane is another agent");
 		fs.writeFileSync(kvFile, stored);

@@ -2583,6 +2583,15 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- request to you (simul-feed.ts #heard).
 			if entry.customType == "irc:incoming" then
 				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
+				-- With no turn working it woke omp: what the agent said since is
+				-- not in the report of the turn before (`reported`).
+				if not memo.working and facts.handoffs ~= nil then
+					local kept: { C.Hand } = {}
+					for _, hand in facts.handoffs do
+						if not hand.recalled then table.insert(kept, hand) end
+					end
+					facts.handoffs = if #kept > 0 then kept else nil
+				end
 			end
 			if entry.customType == "async-result" and type(entry.details) == "table" and type(entry.details.jobs) == "table" then
 				jobs_ended(memo, entry.details.jobs, entry_time(entry, entry))

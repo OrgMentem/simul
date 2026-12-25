@@ -713,6 +713,26 @@ do
 	end
 end
 
+-- The lead took the report in the pane a restart gave it; the worker's omp
+-- ends, and a day later the move no longer counts: the report stays taken.
+do
+	local Moves = require("../lib/moves")
+	local env = { id = "t1", from_pane = 9, from_title = "LEAD", expects_reply = true }
+	local facts = { turn_started = 100, prompt_env = env, task = "t1", handoffs = { { to = 1, at = 101, id = "r1", expects_reply = false, reply_to = "t1" } } }
+	local function worker(now)
+		local a = spawned(agent(2, "idle", 100, "WORKER", now.handoffs, "done"), 1)
+		a.prompt_env, a.task = now.prompt_env, now.task
+		return a
+	end
+	local lead = agent(1, "working", 110, "LEAD")
+	lead.prompt_env = { id = "r1", from_pane = 2, from_title = "WORKER", expects_reply = false, reply_to = "t1" }
+	local saved, placed = step({ lead, worker(Moves.facts(facts :: any, { [9] = 1 })) }, nil, 112)
+	check("setup: a restarted lead takes the report", placed[2].lane ~= "needs" and saved.turns["2"].reported == "r1")
+	facts.handoffs[1].recalled = true
+	saved, placed = step({ agent(1, "idle", 500, "LEAD"), worker(facts) }, saved, 87000)
+	check("a taken report stays taken after the lead's move no longer counts", placed[2].lane == "idle" and saved.turns["2"].reported == "r1", tostring(placed[2].lane) .. " " .. tostring(placed[2].kind))
+end
+
 -- One turn's start read from two places (the transcript entry's time, the
 -- live feed's clock) differs by milliseconds: the report the lead took stays
 -- kept, after the lead moved on (2026-12-11: HOST sat in needs you).

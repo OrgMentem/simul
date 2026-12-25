@@ -4055,6 +4055,9 @@ class Feed {
 		this.answersCancelled = true;
 	}
 
+	// While the session replays: Simul's kv, read at most once for all its hands.
+	#replayKv: (() => Obj) | undefined;
+
 	recordHand(value: unknown, at: number): void {
 		const hand = obj(value);
 		if (!hand || typeof hand.id !== "string" || !ENVELOPE_ID.test(hand.id)
@@ -4086,7 +4089,7 @@ class Feed {
 		// where each agent runs now.
 		const sender = this.promptEnv?.from_pane, task = this.task();
 		if (sender !== undefined && task !== undefined) {
-			const kv = hand.to === sender && this.steers.length === 0 ? {} : readKv() ?? {};
+			const kv = hand.to === sender && this.steers.length === 0 ? {} : this.#replayKv?.() ?? readKv() ?? {};
 			const lead = movedPane(sender, kv).pane;
 			if (movedPane(hand.to, kv).pane === lead && !this.steers.some(steer => movedPane(steer.from_pane, kv).pane === lead)) {
 				this.topics.set(hand.id, task);
@@ -4787,7 +4790,9 @@ class Feed {
 	#replayIfNeeded(): void {
 		if (!this.#needsReplay) return;
 		this.#needsReplay = false;
-		this.#replay();
+		let kv: Obj | undefined;
+		this.#replayKv = () => kv ??= readKv() ?? {};
+		try { this.#replay(); } finally { this.#replayKv = undefined; }
 	}
 
 	// Rebuilds the folded facts from the session's own entries: after a

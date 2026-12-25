@@ -724,7 +724,9 @@ function L.prepare(agents: Agents, ledger: any): { [string]: any }
 		end
 		if not known then continue end
 		for _, hand in a.hands or {} do
-			if hand.id ~= nil and hand.to == sender and reports_on(hand, want)
+			-- The kept one also once the lead's move, which `to` can name, no
+			-- longer counts (Moves.KEEP_S).
+			if hand.id ~= nil and (hand.to == sender or hand.id == kept) and reports_on(hand, want)
 				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
 				-- The taker's session: it may resume in another pane, and this
 				-- pane may go to another session.

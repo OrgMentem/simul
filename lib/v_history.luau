@@ -232,6 +232,13 @@ local function have(st: St, turns: { Turn }): boolean
 	end
 	return all
 end
+-- Whether units of these turns are still on their way from another host.
+local function coming(st: St, turns: { Turn }): boolean
+	for _, turn in turns do
+		if st.src ~= nil and History.turn(st.src :: any, turn.n) == nil and History.comes(st.src :: any, turn.n) then return true end
+	end
+	return false
+end
 -- The entry of the item at `place`, nil while the index has none.
 local function id_at(st: St, place: number): string?
 	local n, i = split(place)
@@ -313,10 +320,13 @@ function V.new(): St
 	} :: any
 end
 
--- Whether a card shows its conversation: of an omp on this machine that runs or sleeps.
+-- Whether a card shows its conversation: of an omp that runs or sleeps, here or
+-- on a host whose Simul sends it.
 function V.can(agent: C.Agent): boolean
-	return agent.state ~= "parked" and agent.parked ~= true and agent.remote == nil and agent.window == nil
-		and (agent.program == nil or agent.program == "omp")
+	if agent.state == "parked" or agent.parked == true or agent.window ~= nil then return false end
+	-- That host names the program that Tern started, often a shell with an omp in it.
+	if agent.remote ~= nil then return agent.remote.history == true and not require("./move_panes").other_agent(agent.program) end
+	return agent.program == nil or agent.program == "omp"
 end
 local function session_of(agent: C.Agent): string? return (require("./rewind_card") :: any).session_of(agent) end
 
@@ -484,7 +494,7 @@ end
 -- (lib/v_prompt.luau). omp's outline names that of yours, also while the index has
 -- it not yet.
 function V.offers(ctx: C.ViewCtx, agent: C.Agent): boolean
-	if not V.can(agent) then return false end
+	if not V.can(agent) or agent.remote ~= nil then return false end
 	local st = state(ctx, agent)
 	if st.index ~= nil and st.index.turns[st.n] ~= nil then return target_of(st, place_of(st.n, 1)) ~= nil end
 	return by_you(own_stream(ctx, agent))
@@ -637,7 +647,7 @@ local function message(d: Draw, unit: any, i: number, long: boolean): any
 	end
 	d.size += #text
 	local theirs = unit.who ~= "you"
-	local bubble = U.div("ar-prompt-b" .. (if string.find(text, "%S") == nil then " is-empty" else ""), { U.md(text, "md", d.agent.cwd, cuttable and not isopen) }, "b")
+	local bubble = U.div("ar-prompt-b" .. (if string.find(text, "%S") == nil then " is-empty" else ""), { U.agent_md(d.agent, text, "md", cuttable and not isopen) }, "b")
 	local rewind = button(st, pane, place)
 	-- Tern's own copy takes the node that has the menu.
 	bubble.p.actions = { menu = {
@@ -699,7 +709,7 @@ local function work(d: Draw, units: { any }, at: { number }): any
 					put(message(d, unit, at[k], true), k, true)
 				elseif unit.text ~= nil then
 					d.size += #unit.text
-					put(U.div("ar-s-msg", { U.md(unit.text, "md", d.agent.cwd) }, "t" .. at[k]), k)
+					put(U.div("ar-s-msg", { U.agent_md(d.agent, unit.text, "md") }, "t" .. at[k]), k)
 				end
 			end
 		end
@@ -743,7 +753,9 @@ local function turn_nodes(d: Draw): { any }
 	if units == nil then
 		-- Its page did not read: what the index says of it.
 		if turn.head ~= "" then table.insert(out, U.div("ar-prompt" .. (if turn.who ~= "you" then " is-agent" else ""), { U.div("ar-prompt-b", { U.text("", turn.head, "t") }, "b"), meta(who_of(turn), d.words(turn.at), nil, nil) }, "p1")) end
-		table.insert(out, U.text("ar-card-note", "This turn did not read", "bad"))
+		table.insert(out, if st.src ~= nil and History.comes(st.src :: any, turn.n)
+			then U.div("ar-card-note", { U.wait_spinner("Reading this turn"), U.text("", "Reading this turn", "t") }, "wait")
+			else U.text("ar-card-note", "This turn did not read", "bad"))
 		return out
 	end
 	local lines = 0
@@ -763,7 +775,7 @@ local function turn_nodes(d: Draw): { any }
 		elseif unit.full then
 			flush()
 			d.size += #(unit.text or "")
-			local reply = U.div("ar-hist-reply", { U.md(unit.text or "", "md", d.agent.cwd) }, "t" .. i)
+			local reply = U.div("ar-hist-reply", { U.agent_md(d.agent, unit.text or "", "md") }, "t" .. i)
 			reply.p.actions = { menu = { { id = "copy", label = "Copy reply" } } }
 			table.insert(out, mark(st, pane, reply, place_of(turn.n, i)))
 		elseif unit.k == "answers" then
@@ -1731,6 +1743,12 @@ function V.after(h: Hands, path: string?, body: any)
 		local last = if st.upto ~= nil then reach(st, math.floor(st.upto), 1) else 0
 		first = math.min(first, st.first)
 		load(st, h, first, if st.upto ~= nil then last else st.first)
+		-- From another host they come later: then a draw comes here again. (A
+		-- text that grows after its report would count as the newest turn.)
+		if coming(st, drawn_of(st, first, if st.upto ~= nil then last else st.first)) then
+			st.more, st.waits = true, false
+			return
+		end
 		if st.upto ~= nil then
 			st.upto = last + 0.5
 			if st.content ~= nil then st.grew = "under" end
@@ -2019,9 +2037,16 @@ local function reader(roster: any): History.Hands
 			changed = function()
 				-- (`tick` reads after it, and its caller draws.)
 				if roster.history_ticks then return end
+				local agent = if wired ~= nil then wired.agent(roster) else nil
+				local st = if agent ~= nil and agent.remote ~= nil then store(roster.ui).cards[agent.pane] else nil
+				-- What came late grows a text that is on the screen already.
+				local late = st ~= nil and st.content ~= nil and not have(st, drawn_of(st, st.first, if st.upto ~= nil then math.floor(st.upto) else total_of(st)))
 				ready(roster)
+				if late then (st :: St).grew = if (st :: St).upto ~= nil then "under" else "over" end
 				draw_again(roster)
 			end,
+			-- As the roster's own acts do (lib/jump.luau).
+			wake = function() pcall(function() roster.cx:open(C.act_url(roster.pane)) end) end,
 		}
 		roster.history_reader = have_it
 	end
@@ -2085,7 +2110,7 @@ function V.tick(roster: any)
 	roster.history_ticks = true
 	local who = if agent ~= nil and V.can(agent) then {
 		omp_session = session_of(agent), session_file = agent.session_file or (agent :: any).omp_session_file,
-		turn_started = agent.turn_started, state = agent.state, compaction = agent.compaction,
+		turn_started = agent.turn_started, state = agent.state, compaction = agent.compaction, remote = agent.remote, pane = agent.pane,
 	} else nil
 	local ok, err = pcall(History.follow, src, who, reader(roster))
 	roster.history_ticks = nil

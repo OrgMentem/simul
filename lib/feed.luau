@@ -129,6 +129,7 @@ local function stream_item(value: any): boolean
 		and optional(value.agents, integer)
 		and optional(value.more, files) and (value.halt == nil or value.halt == "skipped" or value.halt == "stopped")
 end
+Feed.stream_item = stream_item
 
 -- What came before a later reply: omp's kinds of hidden message (Contracts.AFTER).
 local function kinds(value: any): boolean

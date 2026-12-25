@@ -6358,6 +6358,7 @@ function Cross.act_now(cx: WindowCx, pane: number)
 	end
 	serving[pane] = true
 	gone_at[pane] = nil
+	pcall(require("./lib/remote_window").nudge, tern, cx)
 	local began = tern.now()
 	act_for(cx, pane)
 	if not dirty then return end

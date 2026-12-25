@@ -1,7 +1,7 @@
 #!/bin/sh
 # Writes the part of Simul that another host needs for its omps to show whole
-# cards in this machine's window: the read-only service (lib/remote_service.luau)
-# and omp's feed extension. The plugin keeps Simul's id, because a window's
+# cards in this machine's window: the service (lib/remote_service.luau) with the
+# script it runs, and omp's feed extension. The plugin keeps Simul's id, because a window's
 # message reaches only the plugin of the same id. It has no styles: Tern loads
 # an attached host's styles into the window, where another version's would
 # change this Simul.
@@ -20,14 +20,14 @@ schema = 1
 id = "simul"
 name = "Simul for a remote host"
 version = "$version"
-description = "Lets Simul on another machine show the omps of this host. It only reads."
+description = "Lets Simul on another machine show the omps of this host. It writes only the turns of a conversation you open, beside omp's feed."
 host = "host.luau"
 TOML
 cat > "$out/host.luau" <<'LUA'
 --!strict
 require("./lib/remote_service").install(tern)
 LUA
-cp "$root/lib/remote_service.luau" "$root/lib/transcript_reader.luau" "$root/lib/deadline.luau" "$out/lib/"
-cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/install.sh" "$out/omp/"
+for module in remote_service transcript_reader deadline history_run omp_binary; do cp "$root/lib/$module.luau" "$out/lib/"; done
+cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/history.ts" "$root/omp/install.sh" "$out/omp/"
 cp "$root/tools/omp-agent-dir.sh" "$out/tools/"
 echo "wrote $out (Simul $version)"

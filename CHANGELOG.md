@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.489.0
+
+- The card of an omp on another host holds the whole conversation too: scroll up, or use the pill, to read your older turns. The other host reads its session itself and sends the parts you look at.
+- Update the part of Simul on that host to get this: see [Show agents on another host](docs/install.md#show-agents-on-another-host). Until then its cards show the newest turn alone, as before.
+- That part now also writes: the turns of a conversation you open go to a folder beside omp's feed on that host, and leave with the session. A rewind from such a card is still not possible.
+
 ## Changes in 0.488.0
 
 - An open card of an omp on this computer holds the whole conversation of its session, back to the last `/clear`. It opens at your newest message, as before; your older messages and omp's replies stand above it in the same text. While you read an older turn, a small pill goes from turn to turn (`⇧⌥↑` `⇧⌥↓`), lists all your turns, and goes back (`esc`).

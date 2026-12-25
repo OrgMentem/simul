@@ -1886,8 +1886,8 @@ export type TurnFacts = {
 -- An agent on another host (lib/remote_window.luau): the host's name, and how
 -- the feed that host sends for it does: `ready`, or why the card shows less
 -- or something older (`offline`, `silent`, `mute`, `missing`, `old`, `tern`, `here`,
--- `nofeed`, `clock`).
-export type Remote = { host: string, state: string }
+-- `nofeed`, `clock`). `history`: it sends the conversation, too.
+export type Remote = { host: string, state: string, history: boolean? }
 
 -- The feed's own words for the session's model, role, thinking level, chords
 -- and context size (omp/FEED.md). Only for showing: an act reads the live feed.
@@ -2625,7 +2625,7 @@ end
 
 function Contracts.read_remote(v: any): Remote?
 	if type(v) ~= "table" or type(v.host) ~= "string" or type(v.state) ~= "string" then return nil end
-	return { host = v.host, state = v.state }
+	return { host = v.host, state = v.state, history = if v.history == true then true else nil }
 end
 
 -- The agent that stands for omp session `session` among those `ok` takes:

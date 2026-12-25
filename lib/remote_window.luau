@@ -20,6 +20,8 @@ local Window = {
 	OFFLINE_MS = 10000,
 	SEND_MS = 5000,
 	READ_MS = 10000,
+	-- The script there has 20 s (lib/history_run.luau).
+	HISTORY_MS = 24000,
 	-- Answers lost in a row before the card says so.
 	LOST = 3,
 	SKEW_S = 30,
@@ -28,6 +30,9 @@ local Window = {
 type Relay = {
 	key: string, name: string, state: string, answered: boolean?, busy_until: number, due: number, lost: number,
 	request: any?, reading: string?, clock: RemoteClock.Clock, gone: { [string]: boolean },
+	-- That host's id while it is connected, whether it sends conversations,
+	-- and until when a request for one can be on its way.
+	id: any?, history: boolean?, pulling: number,
 }
 type Known = { relay: Relay, session: string }
 
@@ -68,17 +73,17 @@ end
 
 -- The host of a remote omp and how its feed does (Contracts.Remote); nil for
 -- a local pane.
-function Window.status(pane: number): { host: string, state: string }?
+function Window.status(pane: number): { host: string, state: string, history: boolean? }?
 	local row = known[pane]
 	if row == nil then return nil end
 	local relay = row.relay
-	return { host = relay.name, state = if relay.state == "ready" and relay.gone[row.session] then "nofeed" else relay.state }
+	return { host = relay.name, state = if relay.state == "ready" and relay.gone[row.session] then "nofeed" else relay.state, history = relay.history }
 end
 
 -- The same for any agent: one the relay does not know (yet), or that is no
 -- omp, still is another host's when that host lists its pane and this machine
 -- does not. A pane that nobody lists just opened: nil.
-function Window.where(cx: any, pane: number): { host: string, state: string }?
+function Window.where(cx: any, pane: number): { host: string, state: string, history: boolean? }?
 	local status = Window.status(pane)
 	if status ~= nil then return status end
 	local ok, hosts = pcall(function() return cx.hosts:list() end)
@@ -143,6 +148,7 @@ local function take(relay: Relay, answer: any, asked: { [string]: string }): any
 		relay.state = "old"
 		return nil
 	end
+	relay.history = if answer.history == Service.HISTORY then true else nil
 	RemoteClock.note(relay.clock, os.time() - answer.now)
 	relay.state = if math.abs(relay.clock.value or 0) > Window.SKEW_S then "clock" else "ready"
 	local rows: { [string]: any } = {}
@@ -179,6 +185,31 @@ local function fetch(cx: any, id: any, relay: Relay, read: any)
 	end)
 end
 
+-- Brings the host half's requests for a conversation (lib/remote_history.luau)
+-- to that host, one after the other: each answer gets the next request back.
+local function pull(api: any, cx: any, relay: Relay, token: any?, answer: any?)
+	relay.pulling = api.now() + Window.SEND_MS
+	cx.hosts:send("local", { op = "remote_pull", host = relay.key, token = token, answer = answer }, { timeout_ms = Window.SEND_MS }):next(function(reply: any, err: any, cx2: any)
+		local request = if err == nil and type(reply) == "table" then reply.request else nil
+		if type(request) ~= "table" or relay.id == nil then
+			relay.pulling = 0
+			return
+		end
+		relay.pulling = api.now() + Window.HISTORY_MS + Window.SEND_MS
+		cx2.hosts:send(relay.id, { op = "remote_history", v = Service.VERSION, session = request.session, run = request.run, unit = request.unit, files = request.files },
+			{ timeout_ms = Window.HISTORY_MS }):next(function(got: any, lost: any, cx3: any)
+			pull(api, cx3, relay, request.token, if lost == nil then got else nil)
+		end)
+	end)
+end
+
+-- Looks for such requests now: a card that opened does not wait for the next round.
+function Window.nudge(api: any, cx: any)
+	for _, relay in relays do
+		if relay.history and relay.id ~= nil and api.now() >= relay.pulling then pull(api, cx, relay) end
+	end
+end
+
 -- One round for one host: ask it, hand the answer over, keep the next request.
 local function round(api: any, cx: any, id: any, relay: Relay, panes: { [string]: string }, every: number)
 	-- From this round's start, less half a step: the loop's steps are never
@@ -196,6 +227,7 @@ local function round(api: any, cx: any, id: any, relay: Relay, panes: { [string]
 				if cursor ~= "" then relay.answered = true end
 			end
 			if relay.request ~= nil and id ~= nil then fetch(cx3, id, relay, relay.request.read) end
+			if relay.request ~= nil and relay.request.pull and relay.history and id ~= nil and api.now() >= relay.pulling then pull(api, cx3, relay) end
 			local soon = first and relay.request ~= nil and id ~= nil
 			finish(if soon then 0
 				elseif id == nil then Window.OFFLINE_MS
@@ -263,7 +295,7 @@ function Window.step(api: any, cx: any, agents: { any }, asks: boolean?)
 			local session = if here[agent.pane] and agent.state ~= "exited" and type(file) == "string" then Feed.session_id(file) else nil
 			if session == nil then continue end
 			if relay == nil then
-				relay = { key = key, name = tostring(host.name), state = "ready", busy_until = 0, due = 0, lost = 0, clock = RemoteClock.new(), gone = {} }
+				relay = { key = key, name = tostring(host.name), state = "ready", busy_until = 0, due = 0, lost = 0, clock = RemoteClock.new(), gone = {}, pulling = 0 } :: any
 				relays[key] = relay
 			end
 			panes[tostring(agent.pane)] = file
@@ -279,6 +311,7 @@ function Window.step(api: any, cx: any, agents: { any }, asks: boolean?)
 			continue
 		end
 		local up = host.state == "connected"
+		relay.id = if up then host.id else nil
 		if not up then
 			relay.state, relay.request, relay.reading = "offline", nil, nil
 		elseif relay.state == "offline" then

@@ -1,12 +1,16 @@
 --!strict
 -- The host's side of the remote feed (omp/FEED.md §10): answers the Simul
--- window of another machine that shows this host's panes. Read-only. A
--- request names omp sessions by id and never a path: the files are the
--- session's own feed, its open form and the transcript that feed names.
+-- window of another machine that shows this host's panes. A request names omp
+-- sessions by id and never a path: the files are the session's own feed, its
+-- open form, the transcript that feed names, and the conversation that
+-- omp/history.ts makes of it in a folder beside the feed. That folder is all
+-- it writes.
 -- Kept small: `tools/remote-package` ships it to hosts without the rest of
 -- Simul.
 local Deadline = require("./deadline")
 local Reader = require("./transcript_reader")
+local Run = require("./history_run")
+local omp_binary = require("./omp_binary")
 
 local Service = {
 	VERSION = 1,
@@ -22,6 +26,14 @@ local Service = {
 	-- trusts it for Feed.LIVE_S.
 	LIVE_S = 30,
 	READ_TIMEOUT_MS = 8000,
+	-- What an answer says besides `VERSION`: this host sends conversations, in
+	-- this schema of omp/history.ts (`History.SCHEMA`).
+	HISTORY = 2,
+	-- The bytes of a conversation's files in one answer, how many files, and
+	-- the largest one it reads.
+	HISTORY_BYTES = 524288,
+	HISTORY_FILES = 400,
+	HISTORY_FILE_BYTES = 8388608,
 }
 
 local function whole(v: any): boolean
@@ -52,8 +64,15 @@ function Service.transcript(value: any, session: string): string?
 	return file
 end
 
+-- At most `room` bytes of `raw` after the first `from`, no half character.
+function Service.slice(raw: string, from: number, room: number): string
+	local to = math.min(#raw, from + room)
+	while to > from and to < #raw and bit32.band(string.byte(raw, to + 1), 0xC0) == 0x80 do to -= 1 end
+	return string.sub(raw, from + 1, to)
+end
+
 function Service.install(api: any): boolean
-	local dir = api.getenv("SIMUL_FEED_DIR") or ((api.getenv("HOME") or "") .. "/.omp/run/simul")
+	local dir = Run.feed_dir(api)
 	local alive: { [number]: { at: number, live: boolean } } = {}
 
 	local function load(session: string): (string?, any)
@@ -112,7 +131,7 @@ function Service.install(api: any): boolean
 				local seen = alive[pid]
 				if seen ~= nil then rows[session].live = seen.live end
 			end
-			return { v = Service.VERSION, now = os.time(), sessions = rows }
+			return { v = Service.VERSION, now = os.time(), history = Service.HISTORY, sessions = rows }
 		end
 		if #pids == 0 then return answer() end
 		local started = pcall(api.process.run, { "/bin/ps", "-p", table.concat(pids, ","), "-o", "pid=" }, { timeout_ms = 2000 }, function(result: any)
@@ -146,10 +165,52 @@ function Service.install(api: any): boolean
 		return if started then nil else failed
 	end
 
+	-- Files of a session's conversation, each from the byte the other side
+	-- has; what does not fit is left out, and the next request asks again.
+	-- `run`: bring them up to date first; `unit`: write that one, too.
+	local function history(ev: any, data: any): any
+		local function failed(why: string): any return { v = Service.VERSION, status = 1, error = why, files = {} } end
+		if not session_ok(data.session) or type(data.files) ~= "table"
+			or (data.unit ~= nil and (type(data.unit) ~= "string" or #data.unit > 200 or string.match(data.unit, "^%w[^%c/]*$") == nil)) then
+			return failed("not a request")
+		end
+		local function answer(): any
+			local files: { [string]: any } = {}
+			local room, count = Service.HISTORY_BYTES, 0
+			for name, from in data.files do
+				count += 1
+				if room <= 0 or count > Service.HISTORY_FILES then break end
+				if type(name) ~= "string" or #name > 300 or not whole(from) or from < 0
+					or (name ~= "index.json" and string.match(name, "^[pu]%-[%w_.%-]+%.json$") == nil) then continue end
+				local ok, raw = pcall(api.fs.read, Run.folder(api, data.session) .. "/" .. name, Service.HISTORY_FILE_BYTES)
+				if not ok or type(raw) ~= "string" then
+					files[name] = { gone = true }
+					continue
+				end
+				local text = Service.slice(raw, from, room)
+				room -= #text
+				files[name] = { from = from, size = #raw, text = text }
+			end
+			return { v = Service.VERSION, status = 0, files = files }
+		end
+		if data.run ~= true and data.unit == nil then return answer() end
+		local _, value = load(data.session)
+		local path = Service.transcript(value, data.session)
+		if path == nil then return failed("the session has no feed") end
+		local bin = omp_binary(api)
+		if bin == nil then return failed("omp was not found") end
+		local started, err = Run.start(api, bin, data.session, path, data.unit, function(result: any)
+			ev:reply(if result.status == 0 then answer()
+				else failed(if result.timed_out then "timed out" else string.sub(result.stderr or "", 1, 200)))
+		end)
+		return if started then nil else failed(err)
+	end
+
 	return (pcall(api.on, "message", function(ev: any): any
 		local data = ev.data
-		if type(data) ~= "table" or (data.op ~= "remote_feed" and data.op ~= "remote_read") then return nil end
+		if type(data) ~= "table" or (data.op ~= "remote_feed" and data.op ~= "remote_read" and data.op ~= "remote_history") then return nil end
 		if data.v ~= Service.VERSION then return { v = Service.VERSION, error = "version" } end
+		if data.op == "remote_history" then return history(ev, data) end
 		if data.op == "remote_read" then return read(ev, data) end
 		return feeds(ev, if type(data.sessions) == "table" then data.sessions else {})
 	end))

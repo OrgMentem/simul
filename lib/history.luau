@@ -9,12 +9,17 @@
 -- the last one left: the script keeps the pages of the index before. A draw
 -- reads no file: it asks for a page, and `fetch` reads it outside the draw.
 --
+-- The conversation of an omp on another host is read there: `src.far`
+-- (lib/remote_history.luau) stands for the folder, and what is asked of it
+-- comes later. So `fetch` finds a page then only once it came.
+--
 -- `api` is the `tern` global of the VM that calls it (tests pass a fake).
+local Far = require("./remote_history")
+local Run = require("./history_run")
 
 local History = {}
 
 History.SCHEMA = 2
-History.TIMEOUT_MS = 20000
 -- A failed run is tried again with the agent's next turn, or after this; a run
 -- that fails again waits twice as long, up to five minutes.
 History.RETRY_S = 10
@@ -53,19 +58,22 @@ export type Unit = {
 -- What the module needs of an agent (Contracts.Agent has all of it).
 export type Who = {
 	omp_session: string?, session_file: string?, turn_started: number?, state: string?, remote: any?,
-	compaction: any?, -- the last one (`id`)
+	compaction: any?, -- the last one (`id`); of an agent on another host: `Far.compacted`
+	pane: number?, -- needed of an agent on another host
 	opened_by_agent: boolean?,
 }
 export type Hands = {
 	api: any,
 	bin: () -> string?, -- omp's path
 	now: () -> number, -- epoch s
-	changed: () -> (), -- there is another index
+	changed: () -> (), -- there is another index, or pages came from another host
+	wake: (() -> ())?, -- has a window look for requests to other hosts at once
 }
 
 export type Source = {
 	session: string?,
 	file: string?,
+	far: Far.Store?, -- its omp is on another host
 	stamp: string?, -- the agent's turns when the last run started
 	index: Index?,
 	pages: { [string]: { Unit } }, -- decoded, those of the index only
@@ -90,17 +98,9 @@ function History.new(): Source
 	return { session = nil, file = nil, stamp = nil, index = nil, pages = {}, wanted = {}, ran = false, running = false, due = false, failed_at = nil, fails = 0, epoch = 0 }
 end
 
-local function feed_dir(api: any): string
-	return api.getenv("SIMUL_FEED_DIR") or ((api.getenv("HOME") or "") .. "/.omp/run/simul")
-end
-
 -- A session id is a folder's name here, so nothing else passes.
 local function plain(session: any): boolean
 	return type(session) == "string" and string.match(session, "^[A-Za-z0-9][A-Za-z0-9._%-]*$") ~= nil
-end
-
-local function folder(api: any, session: string): string
-	return feed_dir(api) .. "/history/" .. session
 end
 
 local function read_json(api: any, path: string, limit: number): any
@@ -113,30 +113,15 @@ end
 -- The folders of sessions that have no feed any more: their omp ended, and a
 -- card that opens on one of them again reads its session file again.
 local function prune(api: any, keep: string)
-	local root = feed_dir(api) .. "/history"
+	local root = Run.feed_dir(api) .. "/history"
 	local ok, names = pcall(api.fs.list, root)
 	if not ok or type(names) ~= "table" then return end
 	for _, name in names do
 		if name ~= keep and plain(name) then
-			local known, live = pcall(api.fs.exists, feed_dir(api) .. "/" .. name .. ".json")
+			local known, live = pcall(api.fs.exists, Run.feed_dir(api) .. "/" .. name .. ".json")
 			if known and live == false then pcall(api.fs.remove, root .. "/" .. name) end
 		end
 	end
-end
-
--- Runs the script for a conversation; `done` gets the process's result. Only
--- the outline knows a rewind that nothing followed yet, so every run names it.
-local function launch(api: any, bin: string, session: string, file: string, extra: { string }, done: (result: any) -> ()): (boolean, string)
-	local argv = { bin, api.plugin.dir .. "/omp/history.ts", file, folder(api, session) }
-	for _, arg in extra do table.insert(argv, arg) end
-	local outline = feed_dir(api) .. "/" .. session .. ".outline"
-	local known, there = pcall(api.fs.exists, outline)
-	if known and there then
-		table.insert(argv, "--outline")
-		table.insert(argv, outline)
-	end
-	local started, err = pcall(api.process.run, argv, { env = { BUN_BE_BUN = "1" }, timeout_ms = History.TIMEOUT_MS }, done)
-	return started, tostring(err)
 end
 
 local function why_of(result: any): string
@@ -153,10 +138,12 @@ end
 -- What stands for a turn that the index leaves out, so that each turn is at its number.
 local GONE: Turn = { n = 0, who = "you", head = "", steps = 0, edits = 0, page = "" }
 
--- The index on disk, and only its pages from the ones already read.
-local function adopt(src: Source, h: Hands): boolean
-	local index = read_json(h.api, folder(h.api, src.session :: string) .. "/index.json", History.INDEX_BYTES)
+-- The index on disk, or the one that came (`given`), and only its pages from
+-- the ones already read.
+local function adopt(src: Source, h: Hands, given: any?): boolean
+	local index = if src.far ~= nil then given else read_json(h.api, Run.folder(h.api, src.session :: string) .. "/index.json", History.INDEX_BYTES)
 	if index == nil or index.schema ~= History.SCHEMA or type(index.turns) ~= "table" or type(index.pages) ~= "table" then return false end
+	if src.far ~= nil then Far.keep(src.far, index.pages) end
 	local pages: { [string]: { Unit } } = {}
 	local wanted: { [string]: boolean } = {}
 	for _, page in index.pages do
@@ -170,24 +157,35 @@ local function adopt(src: Source, h: Hands): boolean
 end
 
 function start(src: Source, h: Hands)
-	local bin = h.bin()
+	local bin = if src.far == nil then h.bin() else nil
 	src.due = false
-	if bin == nil then return failed(src, h, "omp was not found") end
+	if bin == nil and src.far == nil then return failed(src, h, "omp was not found") end
 	local epoch = src.epoch
 	src.running = true
-	local started, err = launch(h.api, bin, src.session :: string, src.file :: string, {}, function(result: any)
+	local function ended(result: any)
 		if src.epoch ~= epoch then return end
 		src.running = false
 		if result.status ~= 0 then
 			failed(src, h, why_of(result))
-		elseif adopt(src, h) then
+		elseif adopt(src, h, result.index) then
 			src.failed_at, src.fails, src.ran = nil, 0, not src.due
 			h.changed()
 		else
 			failed(src, h, "no index")
 		end
 		if src.due then start(src, h) end
-	end)
+	end
+	local far = src.far
+	if far ~= nil then
+		return Far.run(far, h, function(result: any)
+			-- The turns on the screen keep their old pages until the new ones are here.
+			local index, old = result.index, src.index
+			local need = if src.epoch == epoch and index ~= nil and old ~= nil then Far.renewed(far, src.pages, old.pages, index.pages) else {}
+			if #need == 0 then return ended(result) end
+			Far.pages(far, h, (index :: any).pages, src.pages, need, function() ended(result) end)
+		end)
+	end
+	local started, err = Run.start(h.api, bin :: string, src.session :: string, src.file :: string, nil, ended)
 	if not started then
 		src.running = false
 		failed(src, h, err)
@@ -197,25 +195,38 @@ end
 -- The open card's agent, on every new list (nil: no card is open). Starts a
 -- run when it is another conversation or its turns changed since the last one.
 function History.follow(src: Source, agent: Who?, h: Hands)
-	-- An agent on another host (`remote`) has its session file there: a run here
-	-- would find nothing, or an old copy of that session.
-	local session = if agent ~= nil and agent.remote == nil then agent.omp_session else nil
-	if agent == nil or not plain(session) then
+	local session = if agent ~= nil then agent.omp_session else nil
+	if agent == nil or not plain(session) or (agent.remote ~= nil and agent.pane == nil) then
 		if src.session ~= nil then History.leave(src) end
 		return
 	end
-	if session ~= src.session then
+	-- Two hosts, or this one and another, can have copies of one session.
+	local pane = if agent.remote ~= nil then agent.pane else nil
+	if session ~= src.session or pane ~= (if src.far ~= nil then src.far.pane else nil) then
 		History.leave(src)
-		src.session, following = session, session
-		prune(h.api, session :: string)
-		-- What an earlier run left shows at once; the run below brings it up to date.
-		if adopt(src, h) then h.changed() end
+		src.session = session
+		if pane ~= nil then
+			src.far = Far.new(pane, session :: string)
+		else
+			following = session
+			prune(h.api, session :: string)
+			-- What an earlier run left shows at once; the run below brings it up to date.
+			if adopt(src, h) then h.changed() end
+		end
 	end
 	-- A pane Tern hibernated has no feed that names the file: the script finds
 	-- it by the session's id.
 	src.file = agent.session_file or src.file or session
-	local stamp = tostring(agent.turn_started) .. "|" .. tostring(agent.state) .. "|" .. (if agent.compaction ~= nil then tostring(agent.compaction.id) else "")
+	local compacted = if pane ~= nil then Far.compacted[pane] elseif agent.compaction ~= nil then agent.compaction.id else nil
+	local stamp = tostring(agent.turn_started) .. "|" .. tostring(agent.state) .. "|" .. tostring(compacted or "")
 	local again = src.failed_at ~= nil and h.now() - (src.failed_at :: number) >= History.RETRY_S * 2 ^ math.min(src.fails - 1, 5)
+	-- What failed while the host was away does not wait on when it is back.
+	local far = src.far
+	if far ~= nil then
+		local up = type(agent.remote) == "table" and agent.remote.state == "ready"
+		again = again or (src.failed_at ~= nil and up and not far.up)
+		far.up = up
+	end
 	if stamp == src.stamp and not again then return end
 	src.stamp, src.failed_at, src.ran = stamp, nil, false
 	if src.running then
@@ -227,9 +238,11 @@ end
 
 function History.leave(src: Source)
 	if following == src.session then following = nil end
-	src.session, src.file, src.stamp, src.index, src.failed_at, src.lost_at = nil, nil, nil, nil, nil, nil
+	local far = src.far
+	src.session, src.file, src.far, src.stamp, src.index, src.failed_at, src.lost_at = nil, nil, nil, nil, nil, nil, nil
 	src.pages, src.wanted, src.ran, src.running, src.due, src.fails = {}, {}, false, false, false, 0
 	src.epoch += 1
+	if far ~= nil then Far.leave(far) end
 end
 
 -- The newest turn that waits for a warm run, when none is on its way.
@@ -249,7 +262,7 @@ local function warm_next(api: any, h: Hands)
 	local session = best.omp_session :: string
 	warmed[session] = best.turn_started :: number
 	warming = true
-	local started, err = launch(api, bin, session, best.session_file or session, {}, function(result: any)
+	local started, err = Run.start(api, bin, session, best.session_file or session, nil, function(result: any)
 		warming = false
 		if result.status ~= 0 then api.log.warn("simul: cannot read a conversation ahead", why_of(result)) end
 		warm_next(api, h)
@@ -315,6 +328,7 @@ end
 -- The units of a page. Nil means not here yet, never empty: `fetch` reads it.
 function History.page(src: Source, id: string): { Unit }?
 	local have = src.pages[id]
+	if src.far ~= nil then src.far.used[id] = true end
 	if have == nil and src.session ~= nil then src.wanted[id] = true end
 	return have
 end
@@ -363,18 +377,66 @@ function History.turn(src: Source, n: number): { Unit }?
 	return if whole then out else nil
 end
 
+-- Whether the units of turn `n`, which are not here, are still on their way
+-- from another host. (A page on this one is here at once, or it did not read.)
+function History.comes(src: Source, n: number): boolean
+	local far, index = src.far, src.index
+	if far == nil or index == nil then return false end
+	for i = first_page(index.pages, n), #index.pages do
+		local page = index.pages[i]
+		if page.first > n then break end
+		if far.bad[page.id] then return false end
+	end
+	return true
+end
+
+-- As `fetch`, for a conversation on another host: true for what came before.
+local function fetch_far(src: Source, h: Hands, far: Far.Store): boolean
+	local came = false
+	local ask: { string } = {}
+	local wanted = src.wanted
+	src.wanted = {}
+	for id in wanted do
+		if far.bad[id] or far.asked[id] then continue end
+		if far.raw[id] == nil then
+			table.insert(ask, id)
+			continue
+		end
+		local units, parts = Far.units(h.api, far.raw[id])
+		far.raw[id] = nil
+		if units ~= nil and src.index ~= nil and Far.room(far, src.index.pages, src.pages, id, parts) then src.pages[id] = units else far.bad[id] = true end
+		came = true
+	end
+	table.clear(far.used)
+	if #ask > 0 and src.index ~= nil then
+		local epoch = src.epoch
+		Far.pages(far, h, src.index.pages, src.pages, ask, function(whole: boolean)
+			if src.epoch ~= epoch then return end
+			if not whole and (src.lost_at == nil or h.now() - src.lost_at >= History.RETRY_S) then
+				src.lost_at, src.stamp = h.now(), nil
+			end
+			h.changed()
+		end)
+	end
+	return came
+end
+
 -- Reads the pages that draws asked for, outside a draw; true when one came. A
 -- page that is gone (another window's run replaced it) or does not read makes the
 -- next list read the session again, but not each one: the page can stay bad.
 function History.fetch(src: Source, h: Hands): boolean
 	local session = src.session
-	if session == nil or next(src.wanted) == nil then return false end
+	if session == nil or next(src.wanted) == nil then
+		if src.far ~= nil then table.clear(src.far.used) end
+		return false
+	end
+	if src.far ~= nil then return fetch_far(src, h, src.far) end
 	local came = false
 	local lost: { string } = {}
 	local wanted = src.wanted
 	src.wanted = {}
 	for id in wanted do
-		local path = folder(h.api, session) .. "/p-" .. id .. ".json"
+		local path = Run.folder(h.api, session) .. "/p-" .. id .. ".json"
 		local units = read_json(h.api, path, History.PAGE_BYTES)
 		if units == nil then
 			table.insert(lost, path)
@@ -394,13 +456,19 @@ end
 -- The whole of one unit (a cut prompt's text, a work line's items), or nil.
 -- `left`: the card closed meanwhile.
 function History.unit(src: Source, id: string, h: Hands, done: (value: any, left: boolean?) -> ())
-	local bin, session, file, epoch = h.bin(), src.session, src.file, src.epoch
+	local epoch = src.epoch
+	if src.far ~= nil then
+		return Far.unit(src.far, h, id, function(value: any)
+			if src.epoch ~= epoch then return done(nil, true) end
+			done(value)
+		end)
+	end
+	local bin, session, file = h.bin(), src.session, src.file
 	if bin == nil or session == nil or file == nil then return done(nil) end
-	local dir = folder(h.api, session)
-	local started = launch(h.api, bin, session, file, { "--unit", id }, function(result: any)
+	local path = Run.folder(h.api, session) .. "/" .. Run.unit_file(id)
+	local started = Run.start(h.api, bin, session, file, id, function(result: any)
 		if src.epoch ~= epoch then return done(nil, true) end
-		local name = string.gsub(id, "[^A-Za-z0-9_.%-]", "_")
-		done(if result.status == 0 then read_json(h.api, dir .. "/u-" .. name .. ".json", History.PAGE_BYTES) else nil)
+		done(if result.status == 0 then read_json(h.api, path, History.PAGE_BYTES) else nil)
 	end)
 	if not started then done(nil) end
 end

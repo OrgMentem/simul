@@ -9,6 +9,7 @@
 -- one does. A path from it becomes `remote:<path>`, which opens nothing here.
 -- Its pane numbers belong to that host's Tern and can equal a local pane's,
 -- so every one is removed (Remote.clean): a remote agent joins no crew.
+local Far = require("./remote_history")
 local Feed = require("./feed")
 local Kv = require("./kv")
 local Progress = require("./progress")
@@ -40,7 +41,7 @@ type Host = {
 	reader: any,
 	read: Read?,
 }
-export type Row = { path: string, host: string, session: string }
+export type Row = { path: string, host: string, session: string, pane: number }
 
 local function set(names: string): { [string]: boolean }
 	local out: { [string]: boolean } = {}
@@ -89,7 +90,9 @@ function Remote.clean(value: any, array: (any) -> any): any
 		end
 		value.role_overrides = own
 	end
+	local last = value.compaction
 	only(value, KEEP)
+	value.compacted = if type(last) == "table" and type(last.id) == "string" and #last.id <= Remote.NAME_BYTES then last.id else nil
 	for _, name in { "cache", "usage" } do
 		local held = value[name]
 		if type(held) == "table" then
@@ -179,6 +182,7 @@ function Remote.new(api: any): any
 		local out: { [number]: Row } = {}
 		local said: { [number]: number } = {}
 		local now = api.now()
+		Far.expire(now)
 		local clash: { [number]: boolean } = {}
 		for key, host in hosts do
 			local wanted: { [string]: boolean } = {}
@@ -194,7 +198,7 @@ function Remote.new(api: any): any
 					if held ~= nil and held.host ~= key then clash[pane] = true end
 					if held ~= nil and held.host == key and said[pane] >= window.at then continue end
 					said[pane] = window.at
-					out[pane] = { path = Remote.PREFIX .. file, host = key, session = session }
+					out[pane] = { path = Remote.PREFIX .. file, host = key, session = session, pane = pane }
 				end
 			end
 			for session in host.sessions do
@@ -207,6 +211,9 @@ function Remote.new(api: any): any
 			end
 		end
 		for pane in clash do out[pane] = nil end
+		for pane in Far.compacted do
+			if out[pane] == nil then Far.compacted[pane] = nil end
+		end
 		return out
 	end
 
@@ -240,6 +247,7 @@ function Remote.new(api: any): any
 		if host == nil or math.abs(skew(host)) > Remote.SKEW_S then return nil, nil end
 		local value, key = host.reader:read(row.path, host_now(host, now))
 		if value == nil then return nil, nil end
+		Far.compacted[row.pane] = value.compacted
 		local out: any = Kv.shallow(value)
 		out.updated_at = math.min(now, value.updated_at + skew(host))
 		if type(value.state_since) == "number" then out.state_since = math.min(now, value.state_since + skew(host)) end
@@ -324,10 +332,21 @@ function Remote.new(api: any): any
 	-- cursors live here: a reload of this half asks for every feed again.
 	function self.message(ev: any): any
 		local data = ev.data
-		if type(data) ~= "table" or (data.op ~= "remote_sync" and data.op ~= "remote_read_done") then return nil end
+		if type(data) ~= "table" or (data.op ~= "remote_sync" and data.op ~= "remote_read_done" and data.op ~= "remote_pull") then return nil end
 		if type(data.host) ~= "string" or data.host == "" or #data.host > 300 then return { sessions = {} } end
 		local now = os.time()
 		local host = hosts[data.host]
+		local window = tostring(ev.window or "")
+		-- Whether this window shows that session there (lib/remote_history.luau).
+		local function owns(pane: number, session: string): boolean
+			local held = if host ~= nil then host.windows[window] else nil
+			local file = if held ~= nil then held.panes[pane] else nil
+			return file ~= nil and Feed.session_id(file) == session
+		end
+		if data.op == "remote_pull" then
+			if data.token ~= nil then Far.finish(window, data.token, data.answer) end
+			return { request = Far.take(window, owns, api.now()) }
+		end
 		if data.op == "remote_read_done" then
 			local read = if host ~= nil then host.read else nil
 			if host ~= nil and read ~= nil and read.token == data.token then
@@ -348,7 +367,8 @@ function Remote.new(api: any): any
 			local pane = tonumber(key)
 			if pane ~= nil and type(file) == "string" and #file <= 4096 and Feed.session_id(file) ~= nil then panes[pane] = file end
 		end
-		local name = tostring(ev.window or "")
+		local name = window
+		if data.up == false then Far.refuse(name, owns) end
 		host.windows[name] = if next(panes) ~= nil then { at = api.now(), panes = panes } else nil
 		take(host, data.answer, now)
 		local sessions: { [string]: string } = {}
@@ -371,7 +391,7 @@ function Remote.new(api: any): any
 				read.window, read.deadline = name, api.now() + Remote.READ_MS
 			end
 		end
-		return { sessions = sessions, read = if read ~= nil
+		return { sessions = sessions, pull = if data.up ~= false and Far.waits(name, owns) then true else nil, read = if read ~= nil
 			then { token = read.token, session = read.session, offset = read.offset, id = read.id } else nil }
 	end
 

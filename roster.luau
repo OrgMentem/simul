@@ -3970,6 +3970,12 @@ local function set_view(roster: Roster, view: C.View)
 		end
 		Route.Crew.sync(ui, shown)
 		keep_open_selected(roster)
+		-- The open card takes your keys, so its lane shows, also when the
+		-- Projects cursor was on an agent of another lane.
+		local card = Model.by_pane(agents, ui.open)
+		if card ~= nil and contains(roster.order[card.lane], card.pane) then
+			ui.lane = card.lane
+		end
 	end
 	queue_frame(roster, reveal_paths(roster), nil)
 	-- The lanes are drawn anew, scrolled to the top: the open card takes its

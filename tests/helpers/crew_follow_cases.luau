@@ -448,6 +448,14 @@ return { run = function(R)
 	check("a member opened in Projects opens its crew card", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
 	assert(r.ui.cursor.needs == 108, `the cursor is on the crew card: {r.ui.cursor.needs}`)
 
+	-- The open card keeps the keys: its lane shows after the Projects view,
+	-- also when the cursor there was on an agent of another lane.
+	r = start(R, {}, 101, "needs", false)
+	R.perform(r, "view-projects", nil, nil, nil)
+	r.ui.cursor.projects = 106
+	R.perform(r, "view-agents", nil, nil, nil)
+	check("the open card's lane shows after Projects", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
+
 	-- The lead you dismissed earlier: the card you type on still follows its
 	-- crew, and so does one you read in Idle.
 	local function crew_idle(dismiss, works)

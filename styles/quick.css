@@ -1,15 +1,20 @@
 /* Quick actions (lib/v_quick.luau): the card's row, which scrolls sideways,
    and the Replies page. */
 .ar-quicks.ar-qa-row {
-	display: flex; flex-wrap: nowrap; padding: 0 0 4px; min-width: 0;
+	display: flex;
+	flex-wrap: nowrap;
+	padding: 0 0 4px;
+	min-width: 0;
 	/* A held send's cold step runs (lib/v_cold.luau): no second send. */
 	&.is-off { opacity: 0.45; pointer-events: none; }
+	&.has-asks { position: relative; z-index: 3; }
+	/* No replies: the button alone, in the row's flow. */
+	&.is-asks-only { display: flex; justify-content: flex-end; }
 }
 .ar-crew-hint {
 	flex: none; color: var(--t2); font-size: 12px; line-height: 1.25;
 	white-space: normal; text-align: right; padding: 4px var(--_c) 6px;
 }
-.ar-qa-row > .ar-crew-hint { align-self: center; max-width: 48%; width: 166px; padding: 0 var(--_c) 0 0; }
 /* In two narrow columns, keep the reply labels in view as on the phone. */
 @media (max-width: 900px) {
 	.ar-qa-row:has(> .ar-crew-hint) .ar-quick .kbds { display: none; }
@@ -24,25 +29,44 @@
 	overflow-x: auto; overflow-y: hidden; padding: 9px 14px 6px 12px;
 }
 .sf-region.sf-region {
-& .ar-qa-scroll > .ar-quick { flex: none; }
-& .ar-quick.has-corner { position: relative; overflow: visible; }
+& .ar-qa-scroll > .ar-quick {
+	flex: none;
 
-/* The ask button: the ask tray's open and fold control on every screen
-   (lib/v_quick.luau; user, 2026-11-14, prototype askpin A/5, and
-   2026-11-17, prototype ask-emerge: "the numbered button is the open/close
-   fold"): a circle as tall as the quick replies, its face the count of
-   asks not answered yet (0.186.0: decide, tell and sign in, optional ones
-   too; steps never count) in the asks' palette tone (`is-t-<tone>`, as
-   their marks), a check once all are answered. It sits over the row's
-   right end; the replies scroll under it and fade out before they reach
-   it, and the scroller's right padding lets the last one scroll clear.
-   While the tray shows (`is-open`), a ring in the tray's edge colour joins
-   it to the tray's tail. The row draws over the ask bubble's rail
-   (cards.css). min-width beats the phone's 56 px for quick replies
-   (cards.css). */
-	& .ar-quick.ar-qa-asks {
-		display: inline-flex; position: absolute; top: 9px; right: 12px; z-index: 1;
-		width: 34px; min-width: 34px; height: 34px; min-height: 34px; padding: 0; justify-content: center; border-radius: 50%;
+	/* The options of a turn's one pick lead the row (0.128.0; lib/v_quick.luau):
+	   each button is cut at a width, so two fit. A phone shows a labelled
+	   option by its label alone ("★ 1", "2"): the reply's own list says what
+	   each one is, and three fit in the row. */
+	&.ar-ao-q { max-width: 240px; min-width: 0; }
+}
+& .ar-quick {
+	&.has-corner { position: relative; overflow: visible; }
+
+	/* The ask button: the ask tray's open and fold control on every screen
+	   (lib/v_quick.luau; user, 2026-11-14, prototype askpin A/5, and
+	   2026-11-17, prototype ask-emerge: "the numbered button is the open/close
+	   fold"): a circle as tall as the quick replies, its face the count of
+	   asks not answered yet (0.186.0: decide, tell and sign in, optional ones
+	   too; steps never count) in the asks' palette tone (`is-t-<tone>`, as
+	   their marks), a check once all are answered. It sits over the row's
+	   right end; the replies scroll under it and fade out before they reach
+	   it, and the scroller's right padding lets the last one scroll clear.
+	   While the tray shows (`is-open`), a ring in the tray's edge colour joins
+	   it to the tray's tail. The row draws over the ask bubble's rail
+	   (cards.css). min-width beats the phone's 56 px for quick replies
+	   (cards.css). */
+	&.ar-qa-asks {
+		display: inline-flex;
+		position: absolute;
+		top: 9px;
+		right: 12px;
+		z-index: 1;
+		width: 34px;
+		min-width: 34px;
+		height: 34px;
+		min-height: 34px;
+		padding: 0;
+		justify-content: center;
+		border-radius: 50%;
 		color: var(--_i, var(--warn));
 		/* The tint has alpha: lay it on the card's colour, so a reply under the
 		   button never shows through it. */
@@ -51,16 +75,17 @@
 		&.is-open { box-shadow: 0 0 0 1px rgb(from var(--pt, var(--warn)) r g b / 45%); }
 	}
 }
-.ar-qa-asks-c { font: 600 14px/1 var(--mono); }
-.ar-quicks.ar-qa-row.has-asks { position: relative; z-index: 3; }
-.ar-qa-row.has-asks > .ar-qa-scroll {
-	padding-right: 60px;
-	mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
+& .ar-qa-row.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
 }
-/* No replies: the button alone, in the row's flow. */
-.ar-quicks.ar-qa-row.is-asks-only { display: flex; justify-content: flex-end; }
-.ar-qa-row.is-asks-only > .ar-qa-scroll { display: none; }
-.sf-region.sf-region .ar-qa-row.is-asks-only > .ar-quick.ar-qa-asks { position: relative; top: 0; right: 0; margin: 9px 12px 6px 0; }
+.ar-qa-asks-c { font: 600 14px/1 var(--mono); }
+.ar-qa-row {
+	& > .ar-crew-hint { align-self: center; max-width: 48%; width: 166px; padding: 0 var(--_c) 0 0; }
+	&.has-asks > .ar-qa-scroll {
+		padding-right: 60px;
+		mask-image: linear-gradient(to left, transparent 0, transparent 50px, #000 84px);
+	}
+	&.is-asks-only > .ar-qa-scroll { display: none; }
+}
 
 /* The chip: lowercase, mono, a pill on the button's top-right corner. */
 .ar-qa-chip {
@@ -80,17 +105,34 @@
 /* Settings: one line per action (its own padding and the line being
    edited: the roster-prefixed block below). */
 .ar-qa-set {
-	& .ar-qa-fields.is-closed { display: flex; flex-direction: row; align-items: center; gap: 10px; flex: auto; min-width: 0; }
-	& .ar-qa-f.is-label { flex: none; }
-	& .ar-qa-f.is-prompt { flex: auto; min-width: 0; }
 	& .ar-qa-fields.is-closed {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 10px;
+		flex: auto;
+		min-width: 0;
 		& .ar-pref-field:not(.is-active) .sf-editor { inset: 0; }
 		& .ar-qa-p-prompt {
 			min-height: 0; padding: 0; border: 0; background: transparent; color: var(--t3);
 			font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 		}
 	}
+	& .ar-qa-f {
+		&.is-label { flex: none; }
+		&.is-prompt { flex: auto; min-width: 0; }
+	}
 	& .ar-qa-preview { cursor: text; }
+
+	/* The line being edited (its padding: above). */
+	&.is-editing .ar-set-r.is-wide.is-fields.ar-qa-edit {
+		flex: auto;
+		width: 100%;
+		flex-direction: row;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
 }
 .ar-qa-side { display: flex; align-items: center; gap: 4px; flex: none; }
 .ar-qa-pill-t {
@@ -135,11 +177,6 @@
 	}
 	& .ar-qa-f.is-prompt { display: none; }
 }
-
-/* The line being edited (its padding: above). */
-.ar-qa-set.is-editing .ar-set-r.is-wide.is-fields.ar-qa-edit {
-	flex: auto; width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px;
-}
 .ar-qa-edit {
 	& > * { flex: 1 1 100%; min-width: 0; }
 	& > .ar-qa-edit-pv { flex: none; display: flex; padding-top: 6px; }
@@ -161,9 +198,14 @@
 }
 
 /* The page's first line: the order, "defaults"; after a removal, "undo". */
-.ar-qa-head { display: flex; align-items: center; gap: 8px; padding: 2px 10px 6px; }
+.ar-qa-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 2px 10px 6px;
+	&.is-undo .ar-qa-head-t { color: var(--t2); }
+}
 .ar-qa-head-t { flex: auto; font: 11.5px/1.35 var(--sans); color: var(--t3); }
-.ar-qa-head.is-undo .ar-qa-head-t { color: var(--t2); }
 
 /* What a card shows in each state, over the list. */
 .ar-qa-prev {
@@ -171,11 +213,32 @@
 	border: 1px solid var(--l2); border-radius: 12px; background: var(--bg-1);
 }
 /* Its heading folds the states (lib/v_quick.luau `qa-prev`): the whole line is the tap. */
-.sf-region.sf-region .ar-qa-prev-h {
-	display: flex; align-items: center; gap: 4px; align-self: stretch; min-height: 24px; padding: 0; border: 0;
-	background: none; font: 11.5px var(--sans); color: var(--t3); text-align: left; cursor: pointer;
+.sf-region.sf-region {
+& .ar-qa-prev-h, & .ar-qa-mini { align-items: center; gap: 4px; border: 0; cursor: pointer; }
+& .ar-qa-prev-h {
+	display: flex;
+	align-self: stretch;
+	min-height: 24px;
+	padding: 0;
+	background: none;
+	font: 11.5px var(--sans);
+	color: var(--t3);
+	text-align: left;
 
 	&:hover { color: var(--t1); }
+}
+& .ar-qa-mini {
+	display: inline-flex;
+	height: 22px;
+	padding: 0 7px;
+	border-radius: 7px;
+	background: var(--fill-2);
+	color: var(--t1);
+	font: 12px var(--sans);
+	white-space: nowrap;
+
+	&:hover { background: var(--sf-shade); }
+}
 }
 .ar-qa-prev-rows { display: flex; flex-direction: column; gap: 3px; }
 .ar-qa-prev-s { flex: none; display: flex; align-items: center; gap: 2px; width: 120px; font: 12px var(--sans); color: var(--t2); }
@@ -183,12 +246,6 @@
 /* The buttons and, under them, how your sends went while the state held
    (lib/send_counts.luau, `ar-lquiet`): the line never squeezes the name. */
 .ar-qa-prev-b { flex: 1; min-width: 0; }
-.sf-region.sf-region .ar-qa-mini {
-	display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px; border: 0; border-radius: 7px;
-	background: var(--fill-2); color: var(--t1); font: 12px var(--sans); white-space: nowrap; cursor: pointer;
-
-	&:hover { background: var(--sf-shade); }
-}
 .ar-qa-mini-k { font: 10.5px var(--mono); color: var(--t3); }
 .ar-qa-mini-none { font: 12px var(--sans); color: var(--t3); font-style: italic; }
 
@@ -209,12 +266,6 @@
 	/* The right edge fades, so a cut chip reads as more to scroll to. */
 	.ar-qa-minis { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-right: 20px; mask-image: linear-gradient(90deg, #000 calc(100% - 20px), transparent); }
 }
-
-/* The options of a turn's one pick lead the row (0.128.0; lib/v_quick.luau):
-   each button is cut at a width, so two fit. A phone shows a labelled
-   option by its label alone ("★ 1", "2"): the reply's own list says what
-   each one is, and three fit in the row. */
-.sf-region.sf-region .ar-qa-scroll > .ar-quick.ar-ao-q { max-width: 240px; min-width: 0; }
 .ar-quick.ar-ao-q .ar-ao-l { display: block; }
 .ar-ao-tag { flex: none; font-weight: 600; }
 @media (max-width: 520px) {

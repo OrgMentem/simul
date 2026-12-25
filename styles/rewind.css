@@ -5,80 +5,109 @@
    one row on the Mac, two on a phone. */
 .ar-app.has-rewind > .ar-row { display: none; }
 .sf-main[data-surface='plugin.simul.roster'] {
-	& .ar-rwt { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; min-width: 0; }
-	& .ar-rwt-head {
-		display: flex; align-items: center; gap: 8px; flex: none; height: 44px; padding: 4px 12px;
-		& > .sf-icon { color: var(--accent); }
+& .ar-rwt { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; min-width: 0; }
+& .ar-rwt-head, & .ar-rw-note, & .ar-rwt-bar, & .ar-rw-take, & .ar-rwt-pad, & .ar-rwt-acts { display: flex; align-items: center; }
+& .ar-rwt-head {
+	gap: 8px;
+	flex: none;
+	height: 44px;
+	padding: 4px 12px;
+	& > .sf-icon { color: var(--accent); }
+}
+& .ar-rwt-title { font: 600 16px var(--sans); color: var(--t1); }
+& .ar-rwt-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 14px var(--sans); color: var(--t3); }
+& .ar-rwt-scroll { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; }
+& .ar-rwt-list {
+	display: flex;
+	flex-direction: column;
+	gap: var(--sf-block-gap, 20px);
+	box-sizing: border-box;
+	width: 100%;
+	max-width: 880px;
+	margin: 0 auto;
+	padding: 12px 20px 24px;
+	/* A move on its way to omp: the page waits, still (C11). */
+	&.is-moving { opacity: 0.72; transition: opacity 160ms ease-out 120ms; }
+	/* omp's tools row under a message (copy, pen, time) does nothing here. */
+	& [data-role='omp.user.tools'] { display: none; }
+	/* Your messages as omp's own page draws them: a plain bubble, not
+	   the warm user tone a plugin surface gives a card. */
+	& .sf-card[data-role='omp.user'] {
+		background: none;
+		box-shadow: none;
+		& > .sf-card-body { background: rgb(from var(--t1) r g b / 7%); border-radius: 12px; }
 	}
-	& .ar-rwt-title { font: 600 16px var(--sans); color: var(--t1); }
-	& .ar-rwt-sub { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 14px var(--sans); color: var(--t3); }
-	& .ar-rwt-scroll { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; overflow-y: auto; }
-	& .ar-rwt-list {
-		display: flex; flex-direction: column; gap: var(--sf-block-gap, 20px); box-sizing: border-box;
-		width: 100%; max-width: 880px; margin: 0 auto; padding: 12px 20px 24px;
-		/* A move on its way to omp: the page waits, still (C11). */
-		&.is-moving { opacity: 0.72; transition: opacity 160ms ease-out 120ms; }
-		/* omp's tools row under a message (copy, pen, time) does nothing here. */
-		& [data-role='omp.user.tools'] { display: none; }
-		/* Your messages as omp's own page draws them: a plain bubble, not
-		   the warm user tone a plugin surface gives a card. */
-		& .sf-card[data-role='omp.user'] { background: none; box-shadow: none; }
-		& .sf-card[data-role='omp.user'] > .sf-card-body { background: rgb(from var(--t1) r g b / 7%); border-radius: 12px; }
-		/* omp's pick, as its own page draws it: a dashed accent edge. */
-		& [data-mark='pick'] {
-			background: none; box-shadow: none;
-			outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; border-radius: 12px;
+	/* omp's pick, as its own page draws it: a dashed accent edge. */
+	& [data-mark='pick'] {
+		background: none; box-shadow: none;
+		outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; border-radius: 12px;
+	}
+	& .sf-card[data-role='omp.user'][data-mark='pick'] {
+		outline: none;
+		& > .sf-card-body {
+			outline: 1.5px dashed rgb(from var(--accent) r g b / 80%);
+			outline-offset: 3px;
 		}
-		& .sf-card[data-role='omp.user'][data-mark='pick'] { outline: none; }
-		& .sf-card[data-role='omp.user'][data-mark='pick'] > .sf-card-body {
-			outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px;
-		}
-		& [data-role='omp.rewind.strip'] { overflow-x: auto; }
-		& [data-role='omp.rewind.fork'] { cursor: pointer; }
 	}
-	& .ar-rw-more { align-self: center; &.is-off { opacity: 0.45; } }
-	& .ar-rw-note {
-		display: flex; align-items: center; gap: 8px; min-width: 0; font: 13px/1.4 var(--sans); color: var(--t2);
-		&.is-bad { color: var(--sf-c-error); }
-		&.ar-rw-later { align-self: center; color: var(--t3); }
-	}
-	& .ar-rwt-bar {
-		display: flex; align-items: center; gap: 8px 12px; flex: none; flex-wrap: wrap;
-		width: calc(100% - 20px); max-width: 880px; box-sizing: border-box; margin: 4px auto 10px; padding: 8px 12px;
-		border: 1px solid var(--l2); border-radius: 22px; background: var(--bg-6);
-		& > .ar-rw-note, & > .ar-rwt-takes { flex: 1 0 100%; }
-	}
-	& .ar-rwt-takes { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 2px 4px 0; }
-	& .ar-rw-take {
-		display: flex; align-items: center; gap: 6px; font: 12.5px/1.4 var(--sans); color: var(--t3);
-		& > .sf-icon { width: 13px; height: 13px; }
-		&.is-warn { color: var(--sf-c-warning, var(--t2)); }
-	}
-	& .ar-rwt-pad { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
-	& .ar-rwt-steps { display: flex; flex: none; }
-	& .ar-rwt-step { width: 40px; height: 40px; border-radius: 10px; color: var(--t2); }
-	& .ar-rwt-at {
-		flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px var(--sans); color: var(--t3);
-		font-variant-numeric: tabular-nums;
-		&.is-moving { animation: ar-h 1600ms ease-in-out infinite; }
-	}
-	& .ar-rwt-seg {
-		display: flex; flex: none; margin-left: auto; padding: 2px; gap: 2px;
-		border: 1px solid var(--l2); border-radius: 12px;
-	}
-	& .ar-rwt-opt {
-		height: 36px; padding: 0 14px; border-radius: 10px; font: 14px var(--sans); color: var(--t3);
-		&.is-on { background: var(--l1, rgb(255 255 255 / 8%)); color: var(--t1); }
-	}
-	& .ar-rwt-acts { display: flex; align-items: center; gap: 10px; flex: none; }
-	& .ar-rwt-fill { flex: none; }
-	& .ar-rwt-cancel { color: var(--t2); }
-	& .ar-rwt-go {
-		gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 12px; font-weight: 600;
-		& > .sf-icon { width: 16px; height: 16px; }
-		&.is-off { opacity: 0.45; }
-		&.is-flying { pointer-events: none; animation: ar-h 1600ms ease-in-out infinite; }
-	}
+	& [data-role='omp.rewind.strip'] { overflow-x: auto; }
+	& [data-role='omp.rewind.fork'] { cursor: pointer; }
+}
+& .ar-rw-more { align-self: center; &.is-off { opacity: 0.45; } }
+& .ar-rw-note {
+	gap: 8px;
+	min-width: 0;
+	font: 13px/1.4 var(--sans);
+	color: var(--t2);
+	&.is-bad { color: var(--sf-c-error); }
+	&.ar-rw-later { align-self: center; color: var(--t3); }
+}
+& .ar-rwt-bar {
+	gap: 8px 12px;
+	flex: none;
+	flex-wrap: wrap;
+	width: calc(100% - 20px);
+	max-width: 880px;
+	box-sizing: border-box;
+	margin: 4px auto 10px;
+	padding: 8px 12px;
+	border: 1px solid var(--l2);
+	border-radius: 22px;
+	background: var(--bg-6);
+	& > .ar-rw-note, & > .ar-rwt-takes { flex: 1 0 100%; }
+}
+& .ar-rwt-takes { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 2px 4px 0; }
+& .ar-rw-take {
+	gap: 6px;
+	font: 12.5px/1.4 var(--sans);
+	color: var(--t3);
+	& > .sf-icon { width: 13px; height: 13px; }
+	&.is-warn { color: var(--sf-c-warning, var(--t2)); }
+}
+& .ar-rwt-pad { gap: 8px; flex: 1 1 auto; min-width: 0; }
+& .ar-rwt-steps { display: flex; flex: none; }
+& .ar-rwt-step { width: 40px; height: 40px; border-radius: 10px; color: var(--t2); }
+& .ar-rwt-at {
+	flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 13px var(--sans); color: var(--t3);
+	font-variant-numeric: tabular-nums;
+	&.is-moving { animation: ar-h 1600ms ease-in-out infinite; }
+}
+& .ar-rwt-seg {
+	display: flex; flex: none; margin-left: auto; padding: 2px; gap: 2px;
+	border: 1px solid var(--l2); border-radius: 12px;
+}
+& .ar-rwt-opt {
+	height: 36px; padding: 0 14px; border-radius: 10px; font: 14px var(--sans); color: var(--t3);
+	&.is-on { background: var(--l1, rgb(255 255 255 / 8%)); color: var(--t1); }
+}
+& .ar-rwt-acts { gap: 10px; flex: none; }
+& .ar-rwt-fill { flex: none; }
+& .ar-rwt-cancel { color: var(--t2); }
+& .ar-rwt-go {
+	gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 12px; font-weight: 600;
+	& > .sf-icon { width: 16px; height: 16px; }
+	&.is-off { opacity: 0.45; }
+	&.is-flying { pointer-events: none; animation: ar-h 1600ms ease-in-out infinite; }
+}
 }
 @media (prefers-reduced-motion: reduce) {
 	.sf-main[data-surface='plugin.simul.roster'] :is(.ar-rwt-go.is-flying, .ar-rwt-at.is-moving, .ar-rwc-go.is-flying) { animation: none; opacity: 0.6; }
@@ -109,8 +138,7 @@
 }
 @media (max-height: 500px) {
 	.sf-main[data-surface='plugin.simul.roster'] {
-		& .ar-rwt-head { display: none; }
-		& .ar-rwt-takes { display: none; }
+	& .ar-rwt-head, & .ar-rwt-takes { display: none; }
 	}
 }
 /* The rewind on the card (lib/rewind_card.luau): the rows in the card's text

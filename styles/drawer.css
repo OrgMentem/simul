@@ -11,6 +11,10 @@
 	/* Inset the ask card so its rounded corners clear the agent card's edges. */
 	& .sf-col[data-role='omp.ask.card'] {
 		margin: 0 12px;
+
+		& .sf-col[data-role='omp.ask.open'] .sf-list[data-role='omp.ask.options'] {
+			margin: 0 -12px;
+		}
 	}
 
 	/* Keep the open question flat inside the ask card, without a second panel. */
@@ -20,10 +24,6 @@
 		border-radius: 0;
 		background: none;
 		box-shadow: none;
-	}
-
-	& .sf-col[data-role='omp.ask.card'] .sf-col[data-role='omp.ask.open'] .sf-list[data-role='omp.ask.options'] {
-		margin: 0 -12px;
 	}
 
 	& > .sf-col {
@@ -45,12 +45,12 @@
 			margin: 0 12px 8px;
 			padding-top: 20px;
 			background: light-dark(var(--bg-6), var(--bg-5));
-		}
 
-		/* What Tern gives a form under `omp.editor.ask` (omp 18.22's HTML forms). */
-		&[data-role='ar.dw.ask'] .sf-col[data-role='omp.ask.form'] {
-			gap: 24px;
-			padding: 6px 12px 4px;
+			/* What Tern gives a form under `omp.editor.ask` (omp 18.22's HTML forms). */
+			& .sf-col[data-role='omp.ask.form'] {
+				gap: 24px;
+				padding: 6px 12px 4px;
+			}
 		}
 
 		&:is([data-role='ar.dw.ask'], [data-role='omp.overlay.hook-editor']) > .sf-row[data-role='omp.actions']:last-child {
@@ -81,7 +81,8 @@
 
 /* omp's buttons: the chips Tern draws in a pane. */
 .sf-region.sf-region {
-	& .ar-dw .sf-button[data-role='omp.btn'] {
+& .ar-dw {
+	& .sf-button[data-role='omp.btn'] {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -104,35 +105,52 @@
 			box-shadow: none;
 		}
 	}
+
+	/* Other…'s field keeps to its row: its editor took 72 px in omp's drawer
+	   (Tern's editor height won over base.css), which ran the transparent field
+	   35 px past the row, over the top of Cancel, Next and Note, so a tap on
+	   Next could land on it and raise the keyboard (user, 2026-11-18: "the
+	   ios keyboard pops up on next, even when not text input"). */
+	& .ar-dw-opts > .ar-keep-tap.ar-dw-other {
+		overflow: hidden;
+	}
+
+	& .sf-col[data-role] .ar-dw-opts > .ar-keep-tap.ar-dw-other > .sf-editor {
+		height: 100%;
+		min-height: 0;
+		max-height: 100%;
+	}
+	& :is(.ar-dw-held, .ar-dw-restart.is-pending) {
+		animation: ar-h 1600ms ease-in-out infinite;
+	}
+}
+
+/* omp's tab not drawn yet: the last copy shows, dimmed and inert, until it is. */
+& .ar-dw-stale {
+	opacity: 0.55;
+	pointer-events: none;
+}
+
+/* Hide's icon shows on the phone only (below); the Mac keeps its word. */
+& .ar-dw-group .ar-ask-field button.is-primary,
+& .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-ic {
+	display: none;
+}
 }
 
 /* A deck's Undo or Start over held until the answer on its way lands
    (lib/drawer.luau `hold_undo`): it fades in place, as a held send does.
    Start over keeps to the row's left, away from Cancel. Tern's `button`
    takes no class, so the wrappers carry these (lib/v_drawer.luau). */
-.ar-dw-held,
-.ar-dw-restart {
+
+/* Note's tap field lies over the button (base.css `.ar-keep-tap`); the
+   wrapper keeps the button's width (a shrunk wrapper let Submit cover Note). */
+.ar-dw-held, .ar-dw-restart, .ar-dw-tapped {
 	display: flex;
 	flex: none;
 }
 .ar-dw-restart {
 	margin-right: auto;
-}
-.sf-region.sf-region .ar-dw :is(.ar-dw-held, .ar-dw-restart.is-pending) {
-	animation: ar-h 1600ms ease-in-out infinite;
-}
-
-/* Note's tap field lies over the button (base.css `.ar-keep-tap`); the
-   wrapper keeps the button's width (a shrunk wrapper let Submit cover Note). */
-.ar-dw-tapped {
-	display: flex;
-	flex: none;
-}
-
-/* omp's tab not drawn yet: the last copy shows, dimmed and inert, until it is. */
-.sf-region.sf-region .ar-dw-stale {
-	opacity: 0.55;
-	pointer-events: none;
 }
 
 /* Simul's own fields in the drawer (a text field, Other's answer, a note):
@@ -145,10 +163,6 @@
 	& > .ar-reply.ar-ask-field {
 		padding: 0;
 	}
-}
-
-.sf-region.sf-region .ar-dw-group .ar-ask-field button.is-primary {
-	display: none;
 }
 
 /* A one-line field (omp's well, omp 19's input) keeps one line's height, as
@@ -178,34 +192,10 @@
 	}
 }
 
-/* Other…'s field keeps to its row: its editor took 72 px in omp's drawer
-   (Tern's editor height won over base.css), which ran the transparent field
-   35 px past the row, over the top of Cancel, Next and Note, so a tap on
-   Next could land on it and raise the keyboard (user, 2026-11-18: "the
-   ios keyboard pops up on next, even when not text input"). */
-.sf-region.sf-region {
-	& .ar-dw {
-		& .ar-dw-opts > .ar-keep-tap.ar-dw-other {
-			overflow: hidden;
-		}
-
-		& .sf-col[data-role] .ar-dw-opts > .ar-keep-tap.ar-dw-other > .sf-editor {
-			height: 100%;
-			min-height: 0;
-			max-height: 100%;
-		}
-	}
-}
-
 /* A form field's options reach 12 px past the field on each side (Tern). */
 [data-role='omp.ask.field'] > .ar-dw-opts > .ar-keep-tap.ar-dw-other {
 	left: -12px;
 	right: -12px;
-}
-
-/* Hide's icon shows on the phone only (below); the Mac keeps its word. */
-.sf-region.sf-region .ar-dw .sf-button[data-role='omp.btn'][data-id$='_hide'] > .sf-btn-ic {
-	display: none;
 }
 
 /* 40px touch targets, as the card's own dialog buttons. Five of them (Hide,

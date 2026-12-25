@@ -47,13 +47,15 @@
 	font-weight: 400;
 	opacity: 0.65;
 }
-.ar-reason.is-t-stuck {
-	color: var(--sf-c-error);
-}
-/* A class selector: Tern's CSS ignores `[class*=…]`, so until 0.190.3 every
-   projects glyph took base.css's warning colour. */
-.ar-reason > .ar-reason-i {
-	color: var(--_i);
+.ar-reason {
+	&.is-t-stuck {
+		color: var(--sf-c-error);
+	}
+	/* A class selector: Tern's CSS ignores `[class*=…]`, so until 0.190.3 every
+	   projects glyph took base.css's warning colour. */
+	& > .ar-reason-i {
+		color: var(--_i);
+	}
 }
 
 /* A reminder's earlier requests, after the message (lib/v_card.luau). */
@@ -62,6 +64,12 @@
 	flex-direction: column;
 	gap: 3px;
 	margin-top: 4px;
+
+	&.is-earlier {
+		margin-top: 12px;
+		padding-top: 8px;
+		border-top: 1px solid var(--l1);
+	}
 }
 .ar-req {
 	display: flex;
@@ -78,18 +86,9 @@
 	min-width: 0;
 }
 
-.ar-card-reqs.is-earlier {
-	margin-top: 12px;
-	padding-top: 8px;
-	border-top: 1px solid var(--l1);
-}
-
 /* The rail (design C): a pip per card in the lane's gutter; open card's bar wider. */
-.ar-lane.has-rail {
+.ar-lane.has-rail, .ar-rail-pip.is-warm > .ar-rail-bar {
 	position: relative;
-}
-.ar-app .ar-lane.has-rail .ar-lane-body.ar-lane-body {
-	scrollbar-width: none;
 }
 .ar-rail {
 	position: absolute;
@@ -103,41 +102,48 @@
 	overflow: hidden;
 	z-index: 6;
 }
-/* Auto margins centre without pushing pips above the top. */
-.ar-app .ar-rail.ar-rail {
-	& > .ar-rail-pip:first-child {
-		margin-top: auto;
-	}
-	& > .ar-rail-pip:last-child {
-		margin-bottom: auto;
-	}
-}
-/* Pip padding fills the gap so taps always land. */
 .ar-app {
-	& .ar-rail-pip.ar-rail-pip {
-		display: flex;
-		flex: 1 1 0;
-		justify-content: center;
-		width: 14px;
-		min-height: 6px;
-		max-height: 56px;
-		padding: 1.5px 0;
-		margin: 0;
-		background: none;
+	& .ar-lane.has-rail .ar-lane-body.ar-lane-body {
+		scrollbar-width: none;
 	}
-	/* The first pip after the warm/cold edge (lib/rail_tiers.luau): a small
-	   gap where a sleeve ends or starts. The bar gives it up inside its own
-	   pip, 4 px off its top, so the edge adds no height and a full rail keeps
-	   every pip in view (0.393.3; a margin on the pip pushed the last one
-	   past the rail's clip). In a full rail (6 px pips) the gap gives way to
-	   the bar's 3 px, the height every bar has there. The pip holds its
-	   sleeve (`position: relative`). */
-	& .ar-rail-pip.ar-rail-pip {
-		position: relative;
-		&.is-tier-start > :is(.ar-rail-bar, .ar-ld-pin) {
-			align-self: flex-end;
-			height: calc(100% - 4px);
-			min-height: 3px;
+	/* Auto margins centre without pushing pips above the top. */
+	& .ar-rail.ar-rail {
+		& > .ar-rail-pip {
+			&:first-child {
+				margin-top: auto;
+			}
+			&:last-child {
+				margin-bottom: auto;
+			}
+		}
+	}
+	/* Pip padding fills the gap so taps always land. */
+	& .ar-rail-pip {
+		&.ar-rail-pip {
+			display: flex;
+			flex: 1 1 0;
+			justify-content: center;
+			width: 14px;
+			min-height: 6px;
+			max-height: 56px;
+			padding: 1.5px 0;
+			margin: 0;
+			background: none;
+		}
+		/* The first pip after the warm/cold edge (lib/rail_tiers.luau): a small
+		   gap where a sleeve ends or starts. The bar gives it up inside its own
+		   pip, 4 px off its top, so the edge adds no height and a full rail keeps
+		   every pip in view (0.393.3; a margin on the pip pushed the last one
+		   past the rail's clip). In a full rail (6 px pips) the gap gives way to
+		   the bar's 3 px, the height every bar has there. The pip holds its
+		   sleeve (`position: relative`). */
+		&.ar-rail-pip {
+			position: relative;
+			&.is-tier-start > :is(.ar-rail-bar, .ar-ld-pin) {
+				align-self: flex-end;
+				height: calc(100% - 4px);
+				min-height: 3px;
+			}
 		}
 	}
 }
@@ -157,40 +163,41 @@
 	border-left-width: 3px;
 	border-right-width: 3px;
 }
-.ar-rail-pip.is-run-first > .ar-rail-trk {
-	top: -1px;
-	border-top-width: 2.5px;
-	border-top-left-radius: 4.5px;
-	border-top-right-radius: 4.5px;
-}
-.ar-rail-pip.is-run-last > .ar-rail-trk {
-	bottom: -1px;
-	border-bottom-width: 2.5px;
-	border-bottom-left-radius: 4.5px;
-	border-bottom-right-radius: 4.5px;
+.ar-rail-pip {
+	&.is-run-first > .ar-rail-trk {
+		top: -1px;
+		border-top-width: 2.5px;
+		border-top-left-radius: 4.5px;
+		border-top-right-radius: 4.5px;
+	}
+	&.is-run-last > .ar-rail-trk {
+		bottom: -1px;
+		border-bottom-width: 2.5px;
+		border-bottom-left-radius: 4.5px;
+		border-bottom-right-radius: 4.5px;
+	}
+	/* The open card's 6 px bar: the clear middle widens to its width, so the
+	   bar shows over the gutter while it grows in (ar-a6) too. */
+	&.is-open > .ar-rail-trk {
+		border-left-width: 1.5px;
+		border-right-width: 1.5px;
+	}
 }
 /* A warm run that starts at the edge: its 2.5 px cap ends where the bar
    starts, as on any run's first pip. The bar sits at the pip's foot
    (above), so the sleeve is the bar (pip - 7 px, at least 3 px) + the cap
    + 1.5 px of padding below; 1 px more when the run also ends there
    (`bottom: -1px`). */
-.ar-rail-pip.is-tier-start.is-run-first > .ar-rail-trk {
-	top: auto;
-	height: calc(100% - 3px);
-	min-height: 7px;
-}
-.ar-rail-pip.is-tier-start.is-run-first.is-run-last > .ar-rail-trk {
-	height: calc(100% - 2px);
-	min-height: 8px;
-}
-/* The open card's 6 px bar: the clear middle widens to its width, so the
-   bar shows over the gutter while it grows in (ar-a6) too. */
-.ar-rail-pip.is-open > .ar-rail-trk {
-	border-left-width: 1.5px;
-	border-right-width: 1.5px;
-}
-.ar-rail-pip.is-warm > .ar-rail-bar {
-	position: relative;
+.ar-rail-pip.is-tier-start.is-run-first {
+	& > .ar-rail-trk {
+		top: auto;
+		height: calc(100% - 3px);
+		min-height: 7px;
+	}
+	&.is-run-last > .ar-rail-trk {
+		height: calc(100% - 2px);
+		min-height: 8px;
+	}
 }
 .ar-rail-bar {
 	width: 3px;
@@ -201,20 +208,21 @@
 }
 /* A muted pip takes the text colour if it is unseen or open, so it
    stands out from the dim grey bars around it. */
-.ar-rail-pip.is-t-mute.is-unseen,
-.ar-rail-pip.is-t-mute.is-open {
-	--pt: var(--t1);
-}
-/* An unseen, warm, due or open pip is at full strength. */
-.ar-rail-pip:is(.is-unseen, .is-t-warm, .is-t-due, .is-open) .ar-rail-bar {
-	opacity: 1;
-}
-/* The open card's segment: a wider bar at full strength in its own kind
-   colour, part of the line (0.159.2; user, 2026-11-18: "the rail in Simul
-   should probably keep the kind colour when its the active card"). */
-.ar-rail-pip.is-open .ar-rail-bar {
-	width: 6px;
-	animation: ar-a6 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+.ar-rail-pip {
+	&.is-t-mute.is-unseen, &.is-t-mute.is-open {
+		--pt: var(--t1);
+	}
+	/* An unseen, warm, due or open pip is at full strength. */
+	&:is(.is-unseen, .is-t-warm, .is-t-due, .is-open) .ar-rail-bar {
+		opacity: 1;
+	}
+	/* The open card's segment: a wider bar at full strength in its own kind
+	   colour, part of the line (0.159.2; user, 2026-11-18: "the rail in Simul
+	   should probably keep the kind colour when its the active card"). */
+	&.is-open .ar-rail-bar {
+		width: 6px;
+		animation: ar-a6 260ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+	}
 }
 @keyframes ar-a6 {
 	from {
@@ -282,9 +290,16 @@
 @media (max-width: 520px) {
 	/* + short: tools/short_css.py */
 	.ar-app {
-		& .ar-rail-pip.ar-rail-pip {
-			justify-content: flex-end;
-			padding: 1.5px 3px 1.5px 0;
+		& .ar-rail-pip {
+			&.ar-rail-pip {
+				justify-content: flex-end;
+				padding: 1.5px 3px 1.5px 0;
+			}
+			/* The open 6 px bar sits 3 px off the edge: clear its width. */
+			&.is-open > .ar-rail-trk {
+				border-left-width: 0;
+				border-right-width: 3px;
+			}
 		}
 		&.ar-app.is-thumb-left .ar-rail-pip {
 			width: 100%;
@@ -297,27 +312,31 @@
 			right: 0;
 			width: 9px;
 		}
-		&.is-thumb-left .ar-rail-trk {
-			left: 0;
-			right: auto;
-		}
-		/* The open 6 px bar sits 3 px off the edge: clear its width. */
-		& .ar-rail-pip.is-open > .ar-rail-trk {
-			border-left-width: 0;
-			border-right-width: 3px;
-		}
-		&.is-thumb-left .ar-rail-pip.is-open > .ar-rail-trk {
-			border-left-width: 3px;
-			border-right-width: 0;
+		&.is-thumb-left {
+			& .ar-rail-trk {
+				left: 0;
+				right: auto;
+			}
+			& .ar-rail-pip.is-open > .ar-rail-trk {
+				border-left-width: 3px;
+				border-right-width: 0;
+			}
 		}
 	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app {
-		& .ar-rail-pip.ar-rail-pip {
-			justify-content: flex-end;
-			padding: 1.5px 3px 1.5px 0;
+		& .ar-rail-pip {
+			&.ar-rail-pip {
+				justify-content: flex-end;
+				padding: 1.5px 3px 1.5px 0;
+			}
+			/* The open 6 px bar sits 3 px off the edge: clear its width. */
+			&.is-open > .ar-rail-trk {
+				border-left-width: 0;
+				border-right-width: 3px;
+			}
 		}
 		&.ar-app.is-thumb-left .ar-rail-pip {
 			width: 100%;
@@ -330,18 +349,15 @@
 			right: 0;
 			width: 9px;
 		}
-		&.is-thumb-left .ar-rail-trk {
-			left: 0;
-			right: auto;
-		}
-		/* The open 6 px bar sits 3 px off the edge: clear its width. */
-		& .ar-rail-pip.is-open > .ar-rail-trk {
-			border-left-width: 0;
-			border-right-width: 3px;
-		}
-		&.is-thumb-left .ar-rail-pip.is-open > .ar-rail-trk {
-			border-left-width: 3px;
-			border-right-width: 0;
+		&.is-thumb-left {
+			& .ar-rail-trk {
+				left: 0;
+				right: auto;
+			}
+			& .ar-rail-pip.is-open > .ar-rail-trk {
+				border-left-width: 3px;
+				border-right-width: 0;
+			}
 		}
 	}
 }

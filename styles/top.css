@@ -16,11 +16,13 @@
 		&.is-off { opacity: 0.45; }
 		&:hover { background: var(--sf-shade); }
 		&.is-primary {
-			border: 0; background: var(--accent-fill); color: var(--on-accent, white);
+			border: 0;
+			background: var(--accent-fill);
+			color: var(--on-accent, white);
 			&:hover { background: rgb(from var(--accent-fill) r g b / 85%); }
-			&.is-off { background: var(--fill-2); color: inherit; }
-			& .kbds { color: inherit; }
-			& .kbd { border-color: rgb(from var(--on-accent, white) r g b / 45%); background: rgb(from var(--on-accent, white) r g b / 16%); color: inherit; }
+			&.is-off, & .kbds, & .kbd { color: inherit; }
+			&.is-off { background: var(--fill-2); }
+			& .kbd { border-color: rgb(from var(--on-accent, white) r g b / 45%); background: rgb(from var(--on-accent, white) r g b / 16%); }
 		}
 	}
 	& .ar-ibtn { justify-content: center; width: 32px; height: 32px; border-radius: var(--_f); color: var(--t2); }
@@ -51,12 +53,12 @@
    too); on the phone the card's home-bar padding then shows as a second strip
    below it. Every sheet of both plugins, Spheres' non-Kit sheets included. */
 :is(.sf-layer[data-surface='plugin.simul.roster'], .sf-layer[data-surface^='plugin.spheres.page']) .ar-sheet-layer .sf-ov-foot { --ov-face: transparent; }
+.ar-hints, .ar-hint, .ar-fc-eye, .ar-layers { align-items: center; }
 
 /* A notice keeps its words (sheets.css); hints scroll; low-priority hints go at 1100px. */
 .ar-hints {
 	display: flex;
 	flex-wrap: nowrap;
-	align-items: center;
 	flex: 0 1 auto;
 	min-width: 0;
 	gap: 16px;
@@ -65,7 +67,6 @@
 
 .ar-hint {
 	display: inline-flex;
-	align-items: center;
 	flex: none;
 	gap: 6px;
 	white-space: nowrap;
@@ -73,15 +74,6 @@
 .ar-hint-t {
 	font: 12px/1 var(--sans);
 	color: var(--t2);
-}
-.sf-region.sf-region {
-& .ar-hint.is-tap {
-	border-radius: 6px;
-	cursor: pointer;
-}
-& .ar-hint.is-tap:hover .ar-hint-t {
-	color: var(--t1);
-}
 }
 
 /* A toggle's lit pill (U.pill): the lit segment's first child, under its
@@ -94,13 +86,15 @@
 }
 :where(.ar-pill) ~ * { position: relative; }
 /* Design D: the scope belongs to find, never a new main-row control. */
-.ar-app .ar-fc-scope.ar-fc-scope { position: relative; z-index: 2; display: flex; flex: 0 1 auto; align-items: center; align-self: stretch; gap: 6px; min-width: 0; margin: 3px 0 3px 4px; padding: 0 8px; border-radius: 6px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
+.ar-app .ar-fc-scope {
+	&.ar-fc-scope { position: relative; z-index: 2; display: flex; flex: 0 1 auto; align-items: center; align-self: stretch; gap: 6px; min-width: 0; margin: 3px 0 3px 4px; padding: 0 8px; border-radius: 6px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap; }
+	& > .sf-icon { width: 11px; height: 11px; color: var(--t3); }
+}
 .ar-fc-scope {
 	&::after { content: ''; position: absolute; right: -2px; top: 6px; bottom: 6px; width: 1px; background: var(--l2); }
 	&:hover, &.is-on { background: var(--sf-shade); }
 }
-.ar-fc-eye { display: flex; flex: none; align-items: center; gap: 3px; }
-.ar-app .ar-fc-scope > .sf-icon { width: 11px; height: 11px; color: var(--t3); }
+.ar-fc-eye { display: flex; flex: none; gap: 3px; }
 .ar-app .ar-row .has-focus {
 	& .ar-row-look, & .ar-row-field:not(.is-closed) .sf-input { padding-left: 10px; }
 }
@@ -151,18 +145,25 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .ar-note-l.is-bar {
 	color: var(--t3);
 }
-/* A closed window's line: a tap finds its agents (lib/v_top.luau). */
 .sf-region.sf-region {
+& .ar-hint.is-tap {
+	border-radius: 6px;
+	cursor: pointer;
+	&:hover .ar-hint-t {
+		color: var(--t1);
+	}
+}
+/* A closed window's line: a tap finds its agents (lib/v_top.luau). */
 & .ar-note-l.is-closed {
 	padding: 0;
 	background: none;
 	color: var(--t2);
 	font: inherit;
 	text-align: left;
-}
-& .ar-note-l.is-closed:hover {
-	color: var(--t1);
-	text-decoration: underline;
+	&:hover {
+		color: var(--t1);
+		text-decoration: underline;
+	}
 }
 }
 
@@ -172,16 +173,15 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	display: flex;
 	flex: 0 1 auto;
 	flex-wrap: nowrap;
-	align-items: center;
 	gap: 6px;
 	min-width: 0;
 	overflow-x: auto;
+	/* The pivot (cards by project, cards by layer): one toggle in the view
+	   tabs' look (lib/v_top.luau); the one row's projects toggle is the same
+	   pair on a narrow screen, with the view switch's dot. The layers live in
+	   find's view menu (view-menu.css). */
+	& > .ar-row-pivot { margin-right: 2px; }
 }
-/* The pivot (cards by project, cards by layer): one toggle in the view
-   tabs' look (lib/v_top.luau); the one row's projects toggle is the same
-   pair on a narrow screen, with the view switch's dot. The layers live in
-   find's view menu (view-menu.css). */
-.ar-layers > .ar-row-pivot { margin-right: 2px; }
 .ar-row-pt.has-dot { position: relative; }
 /* The dots: the view switch's on the projects toggle, and the settings
    icon's (an update notice, lib/update.luau; a tap opens Updates). */
@@ -197,46 +197,51 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
    14px, a transparency mask as the card text under the header, so it sinks
    into the row on any pane, glass too. The new-agent form has no fade: its
    buttons sit at its foot. */
-.ar-app:not(.has-new-form) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent); }
+.ar-app:not(.has-new-form) > .ar-body {
+	mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent);
+	/* The lane's panel runs down into that fade, its scroller stops above it:
+	   the open card's foot, or the next card's header at rest, ends whole
+	   (user, 2026-12-08: "the bottom border of the active card is slightly
+	   blurred in desktop windows"). The upright phone (its own fade, below)
+	   and a short window (the row hides to give room) keep the scroller at the
+	   foot. */
+	& > .ar-lanes .ar-lane { padding-bottom: 14px; }
+}
 /* The fade belongs to the row: a short window hides the row while a field
    types or a page shows (below), and then the content's foot, the reply
    field's edge, stays whole (user, 2026-12-05: "the mask gradient remains
    and obscures the bottom of the composer"). The upright phone's own rule
    is in its block below. Same selectors as the hiding rule. */
 @media (max-height: 500px) {
-	.ar-app:has(.ar-card .sf-editor.focused) > .ar-body,
-	.ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-body,
-	.ar-app:is(.is-replying, .has-page, .is-new-step2) > .ar-body { mask-image: none; }
+	.ar-app {
+		&:has(.ar-card .sf-editor.focused) > .ar-body,
+		&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-body,
+		&:is(.is-replying, .has-page, .is-new-step2) > .ar-body { mask-image: none; }
+		&:not(.has-new-form) > .ar-body > .ar-lanes .ar-lane { padding-bottom: 0; }
+		&:where(html.tn-touch *, :not(.is-kit)) {
+			&:has(.ar-card .sf-editor.focused) > .ar-row,
+			&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-row { display: none; }
+		}
+	}
 }
 .ar-app > .ar-body > .ar-lanes { padding-bottom: 0; }
-/* The lane's panel runs down into that fade, its scroller stops above it:
-   the open card's foot, or the next card's header at rest, ends whole
-   (user, 2026-12-08: "the bottom border of the active card is slightly
-   blurred in desktop windows"). The upright phone (its own fade, below)
-   and a short window (the row hides to give room) keep the scroller at the
-   foot. */
-.ar-app:not(.has-new-form) > .ar-body > .ar-lanes .ar-lane { padding-bottom: 14px; }
-@media (max-width: 640px) {
-	.ar-app:not(.has-new-form) > .ar-body > .ar-lanes .ar-lane { padding-bottom: 0; }
-}
-@media (max-height: 500px) {
-	.ar-app:not(.has-new-form) > .ar-body > .ar-lanes .ar-lane { padding-bottom: 0; }
-}
-/* Upright phone: the row floats over the content's foot (58px: 6 + 44 + 8),
-   and the content fades to clear over the row's top 24px, so cards pass
-   under it. The fade starts at the row's top edge: the next card's header,
-   at rest just above the row, stays whole (0.282.0; user, 2026-11-27: "the
-   bottom border of the next cards header is blurred under the navbar").
-   Each scroller's foot padding grows by the same 58px (lane 0 → 58,
-   projects 24 → 82), so its content box, and every card sized in % of it,
-   stays where it was. Only while the row shows: a hidden row (typing, a
-   reply, a page) leaves no mask and no extra padding, or the room the row
-   left stays empty over the keyboard (0.285.0). The new-agent form keeps
-   the row below its foot: step 1's search sits in the row, and a row over
-   the form covered its New project and Temp buttons (0.286.1). A phone on
-   its side keeps the row below. */
 @media (max-width: 640px) {
 	.ar-app:not(.has-new-form) {
+		& > .ar-body > .ar-lanes .ar-lane { padding-bottom: 0; }
+		/* Upright phone: the row floats over the content's foot (58px: 6 + 44 + 8),
+		   and the content fades to clear over the row's top 24px, so cards pass
+		   under it. The fade starts at the row's top edge: the next card's header,
+		   at rest just above the row, stays whole (0.282.0; user, 2026-11-27: "the
+		   bottom border of the next cards header is blurred under the navbar").
+		   Each scroller's foot padding grows by the same 58px (lane 0 → 58,
+		   projects 24 → 82), so its content box, and every card sized in % of it,
+		   stays where it was. Only while the row shows: a hidden row (typing, a
+		   reply, a page) leaves no mask and no extra padding, or the room the row
+		   left stays empty over the keyboard (0.285.0). The new-agent form keeps
+		   the row below its foot: step 1's search sits in the row, and a row over
+		   the form covered its New project and Temp buttons (0.286.1). A phone on
+		   its side keeps the row below. */
+
 		& > .ar-row { position: relative; z-index: 4; margin-top: -58px; }
 		/* The same weight as the 14px fade above, so this one wins (user, 2026-12-05: the iPhone still faded the card's foot while typing). */
 		& > .ar-body { mask-image: none; }
@@ -253,83 +258,123 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
    screen (cards.css, "A phone width while a reply is typed"). Tern's media
    queries have no min-height, so this undoes the block above. */
 @media (max-width: 640px) and (max-height: 640px) {
-	.ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready):not(.has-page):not(.has-new-form):not(.is-kit) > .ar-body,
-	.ar-app.ar-app:has(.ar-card .sf-editor.focused):not(.has-page):not(.has-new-form):not(.is-kit) > .ar-body { mask-image: none; }
+	.ar-app {
+		&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready):not(.has-page):not(.has-new-form):not(.is-kit) > .ar-body,
+		&.ar-app:has(.ar-card .sf-editor.focused):not(.has-page):not(.has-new-form):not(.is-kit) > .ar-body { mask-image: none; }
+		&:where(html.tn-touch *, :not(.is-kit)) {
+			&:has(.ar-card .sf-editor.focused) > .ar-row,
+			&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-row { display: none; }
+		}
+	}
 	.sf-region.sf-region .ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready):not(.has-page):not(.has-new-form),
 	.sf-region.sf-region .ar-app.ar-app:has(.ar-card .sf-editor.focused):not(.has-page):not(.has-new-form) {
 		& .ar-lane .ar-lane-body { padding-bottom: 0; scroll-padding-bottom: 0; }
 		& .ar-body .ar-projects { padding-bottom: 24px; scroll-padding-bottom: 24px; }
 	}
-	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
-		&:has(.ar-card .sf-editor.focused) > .ar-row,
-		&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-row { display: none; }
-	}
 }
-@media (max-height: 500px) {
-	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
-		&:has(.ar-card .sf-editor.focused) > .ar-row,
-		&.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready) > .ar-row { display: none; }
-	}
+.ar-app.has-new-form {
+	& > .ar-row { display: none; }
+	/* Step 1's search in the row (a narrow pane, even in a wide window). */
+	&.has-row-field > .ar-row { display: flex; }
 }
-.ar-app.has-new-form > .ar-row { display: none; }
-/* Step 1's search in the row (a narrow pane, even in a wide window). */
-.ar-app.has-new-form.has-row-field > .ar-row { display: flex; }
 .sf-region.sf-region {
-	& .ar-row .sf-icon { width: 17px; height: 17px; }
-	& .ar-row-btn, & .ar-row-find { position: relative; display: flex; align-items: center; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--_a); }
-	& .ar-row-btn { flex: none; justify-content: center; width: 34px; color: var(--t1); }
-	/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
-	& .ar-row-find { flex: 9 1 0; min-width: 0; max-width: 420px; }
-	/* A filter kept after the field closed keeps the accent; typing (`.is-open`) takes the shared active edge (base.css). */
-	& .ar-row-find.is-active { border-color: color-mix(in srgb, var(--accent) 60%, var(--l2)); }
-	& .ar-row-look { display: flex; flex: 1 1 0; align-items: center; gap: 7px; min-width: 0; padding: 0 12px; color: var(--t3); font: 13px/1 var(--sans); }
-	& .ar-row-find.is-active .ar-row-look .sf-icon { color: var(--t2); }
-	& .ar-row-still { width: 1.2em; color: var(--t3); font: 15px/1 var(--sans); text-align: center; }
-	& .ar-row-find.is-active:not(.is-open) .ar-row-look { padding: 0 2px 0 12px; }
-	& .ar-row-ph { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-	& .ar-row-ph.is-q { color: var(--t1); }
-	& .ar-row-field {
-		display: flex; flex: 1 1 0; min-width: 0; height: 100%;
-		& .sf-input { flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: 7px 14px; border: 0; border-radius: 17px; background: none; color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none; }
-		&.is-closed { position: absolute; inset: 0; opacity: 0; z-index: 1; }
-		&.is-closed .sf-input { padding: 0; }
+& .ar-row .sf-icon { width: 17px; height: 17px; }
+& .ar-row-btn, & .ar-row-find { position: relative; display: flex; align-items: center; height: 34px; box-sizing: border-box; border: 1px solid var(--l2); border-radius: 17px; background: var(--_a); }
+& .ar-row-btn { flex: none; justify-content: center; width: 34px; color: var(--t1); }
+/* Closed, the field lies over the pill so iOS raises the keyboard (phone.md). */
+& .ar-row-find { flex: 9 1 0; min-width: 0; max-width: 420px; }
+/* A filter kept after the field closed keeps the accent; typing (`.is-open`) takes the shared active edge (base.css). */
+& .ar-row-find.is-active {
+	border-color: color-mix(in srgb, var(--accent) 60%, var(--l2));
+	& .ar-row-look .sf-icon { color: var(--t2); }
+	&:not(.is-open) {
+		& .ar-row-look { padding: 0 2px 0 12px; }
+		& .ar-row-x { width: 30px; margin-right: 3px; }
 	}
-	& .ar-row-x { position: relative; z-index: 2; display: flex; flex: none; align-items: center; justify-content: center; width: 30px; height: 30px; color: var(--t3); }
-	& .ar-row-find.is-active:not(.is-open) .ar-row-x { width: 30px; margin-right: 3px; }
-	/* The lane toggle: the lane shown, lit, and the one a tap goes to. */
-	& .ar-row-lane { display: flex; flex: none; align-items: stretch; height: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); }
-	& .ar-row-half {
-		position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; min-width: 40px; padding: 0 10px; border-radius: 18px; color: var(--t2); font: 500 13px/1 var(--sans); white-space: nowrap;
-		/* The lit half's fill is its pill (base.css `.ar-pill`), which slides. */
-		&.is-on { color: var(--t1); font-weight: 600; }
-		& .sf-icon { width: 15px; height: 15px; }
+}
+& .ar-row-look, & .ar-row-x { display: flex; align-items: center; color: var(--t3); }
+& .ar-row-look { flex: 1 1 0; gap: 7px; min-width: 0; padding: 0 12px; font: 13px/1 var(--sans); }
+& .ar-row-still { width: 1.2em; color: var(--t3); font: 15px/1 var(--sans); text-align: center; }
+& .ar-row-ph {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	&.is-q { color: var(--t1); }
+}
+& .ar-row-field {
+	display: flex;
+	flex: 1 1 0;
+	min-width: 0;
+	height: 100%;
+	& .sf-input { flex: 1 1 0; min-width: 0; height: 100%; box-sizing: border-box; padding: 7px 14px; border: 0; border-radius: 17px; background: none; color: var(--t1); font: 13px/1.4 var(--sans); outline: none; box-shadow: none; }
+	&.is-closed {
+		position: absolute;
+		inset: 0;
+		opacity: 0;
+		z-index: 1;
+		& .sf-input { padding: 0; }
 	}
-	& .ar-row-n { color: var(--t2); font-weight: 600; font-variant-numeric: tabular-nums; }
-	& .is-needs.is-hot .ar-row-n { color: var(--sf-c-warning); }
-	& .is-working:not(.is-zero) .ar-row-n { color: var(--sf-c-accent); }
-	& .is-idle.is-due .ar-row-n { color: var(--sf-c-error); }
-	& .is-zero .ar-row-n { color: var(--t3); }
+}
+& .ar-row-x, & .ar-row-half { position: relative; justify-content: center; }
+& .ar-row-x { z-index: 2; flex: none; width: 30px; height: 30px; }
+/* The lane toggle: the lane shown, lit, and the one a tap goes to. */
+& .ar-row-lane { display: flex; flex: none; align-items: stretch; height: 44px; box-sizing: border-box; padding: 3px; border: 1px solid var(--l2); border-radius: 22px; background: var(--_a); }
+& .ar-row-half {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 40px;
+	padding: 0 10px;
+	border-radius: 18px;
+	color: var(--t2);
+	font: 500 13px/1 var(--sans);
+	white-space: nowrap;
+	/* The lit half's fill is its pill (base.css `.ar-pill`), which slides. */
+	&.is-on { color: var(--t1); font-weight: 600; }
+	& .sf-icon { width: 15px; height: 15px; }
+}
+& .is-needs.is-hot .ar-row-n { color: var(--sf-c-warning); }
+& .is-working:not(.is-zero) .ar-row-n { color: var(--sf-c-accent); }
+& .is-idle.is-due .ar-row-n { color: var(--sf-c-error); }
+& .is-zero .ar-row-n { color: var(--t3); }
+& .ar-row-n {
+	color: var(--t2);
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
 	/* A lane's count that went up pops once. The count keeps its key, so the
 	   pop takes turns between two names by the count's parity: a second rise
 	   before the first `is-up` goes still starts it again. */
-	& .ar-row-n.is-up { animation: ar-a 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both; }
-	& .ar-row-n.is-up.is-even { animation-name: ar-b; }
+	&.is-up {
+		animation: ar-a 520ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+		&.is-even { animation-name: ar-b; }
+	}
+}
 }
 /* The Mac's set. */
 /* .ar-pv-s: the pivot's short word, for a phone (lib/v_top.luau). */
 .ar-app .ar-row :is(.ar-row-lt, .ar-row-back), .ar-pv-s { display: none; }
 .ar-app .ar-row {
-	& .ar-row-cfg { border-color: transparent; background: none; color: var(--t2); }
-	& .ar-row-cfg:hover { background: var(--sf-shade); color: var(--t1); }
+	& .ar-row-cfg {
+		border-color: transparent;
+		background: none;
+		color: var(--t2);
+		&:hover { background: var(--sf-shade); color: var(--t1); }
+	}
 	& .ar-row-new { width: auto; gap: 7px; padding: 0 10px 0 11px; font: 500 13px/1 var(--sans); white-space: nowrap; }
 	& .ar-row-tabs { height: 34px; padding: 2px; border-radius: 17px; }
-	& .ar-row-tab { height: auto; gap: 7px; padding: 0 11px; border-radius: 15px; background: none; font-size: 13px; }
-	& .ar-row-tab:hover { color: var(--t1); }
+	& .ar-row-tab {
+		height: auto;
+		gap: 7px;
+		padding: 0 11px;
+		border-radius: 15px;
+		background: none;
+		font-size: 13px;
+		&:hover { color: var(--t1); }
+	}
 }
 .ar-row-tab .ar-row-n { font-weight: 400; color: var(--t3); }
 .ar-row-wk { display: flex; flex: none; padding-right: 12px; }
 .ar-row-wk .kbds, .ar-row-tab .kbds { color: var(--t3); font-size: 11px; }
-.ar-app .ar-row .ar-layers { flex: 0 1 auto; }
 /* The dock's hints in the row's free middle (lib/v_dock.luau `Dock.row`;
    user, 2026-12-04: the row moved up a line when Find unfolded the dock).
    One line, at its end: a hint with no room wraps to the next line, out of
@@ -338,8 +383,13 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
    height) keeps the first line empty when even the first hint is wider
    than the middle. */
 .ar-row-fill {
-	& > .ar-hints { flex-wrap: wrap; justify-content: flex-end; height: 34px; overflow: hidden; }
-	& > .ar-hints::before { content: ''; width: 100%; height: 34px; margin-right: -100%; }
+	& > .ar-hints {
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		height: 34px;
+		overflow: hidden;
+		&::before { content: ''; width: 100%; height: 34px; margin-right: -100%; }
+	}
 }
 /* The projects view's row (its pivot) keeps the find field legible at the
    narrow desk width: New agent drops its words, and keeps its icon and
@@ -359,7 +409,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
-		& > .ar-note { display: none; }
+		& > .ar-note, &:is(.has-page, .is-new-step2) > .ar-row { display: none; }
 		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 		/* The eye's cell fills find's 44 px pill, its border included. It
 		   sits in this file, after the base rule it overrides: Spheres loads
@@ -368,17 +418,13 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   start alignment beat this rule in focus.css. The eye sat 4 px low
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-		&:is(.has-page, .is-new-step2) > .ar-row { display: none; }
 		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 		/* "By project" needs about 400 px of phone; "Project" fits down to 360
 		   (the long word carries .ar-row-wl, hidden below). The short word is a
 		   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
 		   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
-		& .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
-		& .ar-pv-s { display: block; }
-		& .ar-row-fill, & .ar-row-fill > .ar-hints, & .ar-row-wl, & .ar-row-wk,
-		& .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), & .ar-row.is-open > .ar-row-lt { display: none; }
 		& .ar-row {
+			& :is(.ar-row-lt, .ar-row-back) { display: flex; }
 			& :is(.ar-row-tabs, .ar-layers), & .ar-row-cfg:where(html.tn-touch *) { display: none; }
 			& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
 			& .ar-row-btn { width: 44px; }
@@ -388,12 +434,15 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 			& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
 			& .ar-row-x { width: 40px; height: 40px; }
 		}
+		& .ar-pv-s { display: block; }
+		& .ar-row-fill, & .ar-row-fill > .ar-hints, & .ar-row-wl, & .ar-row-wk,
+		& .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), & .ar-row.is-open > .ar-row-lt { display: none; }
 	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
-		& > .ar-note { display: none; }
+		& > .ar-note, &:is(.has-page, .is-new-step2) > .ar-row { display: none; }
 		& > .ar-row { padding: 6px 6px 8px; border-top: 0; }
 		/* The eye's cell fills find's 44 px pill, its border included. It
 		   sits in this file, after the base rule it overrides: Spheres loads
@@ -402,17 +451,13 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   start alignment beat this rule in focus.css. The eye sat 4 px low
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-		&:is(.has-page, .is-new-step2) > .ar-row { display: none; }
 		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
 		/* "By project" needs about 400 px of phone; "Project" fits down to 360
 		   (the long word carries .ar-row-wl, hidden below). The short word is a
 		   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
 		   (user, 2026-12-04: "Project/Layer toggle labels are not centred"). */
-		& .ar-row :is(.ar-row-lt, .ar-row-back) { display: flex; }
-		& .ar-pv-s { display: block; }
-		& .ar-row-fill, & .ar-row-fill > .ar-hints, & .ar-row-wl, & .ar-row-wk,
-		& .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), & .ar-row.is-open > .ar-row-lt { display: none; }
 		& .ar-row {
+			& :is(.ar-row-lt, .ar-row-back) { display: flex; }
 			& :is(.ar-row-tabs, .ar-layers), & .ar-row-cfg:where(html.tn-touch *) { display: none; }
 			& .ar-row-btn, & .ar-row-find { height: 44px; border-radius: 22px; }
 			& .ar-row-btn { width: 44px; }
@@ -422,6 +467,9 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 			& .ar-row-field .sf-input { padding: 11px 16px; border-radius: 22px; font-size: 14.5px; }
 			& .ar-row-x { width: 40px; height: 40px; }
 		}
+		& .ar-pv-s { display: block; }
+		& .ar-row-fill, & .ar-row-fill > .ar-hints, & .ar-row-wl, & .ar-row-wk,
+		& .ar-row.is-open > .ar-row-plus:not(:has(> .ar-row-find)), & .ar-row.is-open > .ar-row-lt { display: none; }
 	}
 }
 /* end short copy */
@@ -430,48 +478,54 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
-		& .ar-row.is-find-idle {
-			& > .ar-row-find { flex: none; width: 44px; }
-			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
-			& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
-			& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
-			& .ar-row-ph { display: none; }
-			& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
+		& .ar-row {
+			&.is-find-idle {
+				& > .ar-row-find { flex: none; width: 44px; }
+				& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
+				& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
+				& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
+				& .ar-row-ph { display: none; }
+				& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
+			}
+			/* The row never runs past the pane's edge (user, 2026-11-21: the lane
+			   toggle was clipped at the phone's edge with wide counts). The fill
+			   gives back the gap it adds (the margin above). Both toggles shrink,
+			   but never below their halves' 40 px (88 px with the toggle's padding
+			   and border): a lit word (Needs, Layer) gives way to its icon
+			   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
+			   (0.223.2), then the projects toggle's icons went off the edge while
+			   the lane toggle showed Needs (user, 2026-11-24). */
+			& .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
 		}
-		/* The row never runs past the pane's edge (user, 2026-11-21: the lane
-		   toggle was clipped at the phone's edge with wide counts). The fill
-		   gives back the gap it adds (the margin above). Both toggles shrink,
-		   but never below their halves' 40 px (88 px with the toggle's padding
-		   and border): a lit word (Needs, Layer) gives way to its icon
-		   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
-		   (0.223.2), then the projects toggle's icons went off the edge while
-		   the lane toggle showed Needs (user, 2026-11-24). */
-		& .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
 	}
 }
 /* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
 	.ar-app:where(html.tn-touch *, :not(.is-kit)) {
-		& .ar-row.is-find-idle {
-			& > .ar-row-find { flex: none; width: 44px; }
-			& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
-			& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
-			& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
-			& .ar-row-ph { display: none; }
-			& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
+		& .ar-row {
+			&.is-find-idle {
+				& > .ar-row-find { flex: none; width: 44px; }
+				& .ar-row-look { justify-content: center; padding: 0; color: var(--t1); }
+				& > .ar-row-find.has-focus { flex: 0 4 auto; width: auto; min-width: 66px; }
+				& .has-focus .ar-row-look { flex: 0 1 auto; width: 40px; padding: 0; }
+				& .ar-row-ph { display: none; }
+				& > .ar-row-fill { display: flex; flex: 1; margin-left: -8px; }
+			}
+			/* The row never runs past the pane's edge (user, 2026-11-21: the lane
+			   toggle was clipped at the phone's edge with wide counts). The fill
+			   gives back the gap it adds (the margin above). Both toggles shrink,
+			   but never below their halves' 40 px (88 px with the toggle's padding
+			   and border): a lit word (Needs, Layer) gives way to its icon
+			   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
+			   (0.223.2), then the projects toggle's icons went off the edge while
+			   the lane toggle showed Needs (user, 2026-11-24). */
+			& .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
 		}
-		/* The row never runs past the pane's edge (user, 2026-11-21: the lane
-		   toggle was clipped at the phone's edge with wide counts). The fill
-		   gives back the gap it adds (the margin above). Both toggles shrink,
-		   but never below their halves' 40 px (88 px with the toggle's padding
-		   and border): a lit word (Needs, Layer) gives way to its icon
-		   (`.ar-row-fit` below), and its icons stay. With a floor of 0, ✱ ran into ＋
-		   (0.223.2), then the projects toggle's icons went off the edge while
-		   the lane toggle showed Needs (user, 2026-11-24). */
-		& .ar-row .ar-row-lt { flex: 0 1 auto; min-width: 88px; }
 	}
 }
 /* end short copy */
+
+.ar-row-fit, .ar-row-fi { display: flex; align-items: center; height: 17px; }
 
 /* A lit half's word, or its icon when the word has no room (lib/v_top.luau
    Top.fit; user, 2026-12-04, over "Projec…"). One line high, wrapping: the
@@ -481,9 +535,15 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
    next; lines pack to the end, so that last line, the icon centred, is the
    one in view. The word moves whole, never cut, and only after the half's
    side room is gone (its spacers give way 999 times faster). */
-.ar-row-fit { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-content: flex-end; align-items: center; min-width: 0; height: 17px; overflow: hidden; }
-.ar-row-fit > .ar-row-l { flex: 1 0 auto; text-align: center; }
-.ar-row-fi { display: flex; align-items: center; justify-content: center; width: 100%; height: 17px; margin-right: -100%; }
+.ar-row-fit {
+	flex: 0 1 auto;
+	flex-wrap: wrap;
+	align-content: flex-end;
+	min-width: 0;
+	overflow: hidden;
+	& > .ar-row-l { flex: 1 0 auto; text-align: center; }
+}
+.ar-row-fi { justify-content: center; width: 100%; margin-right: -100%; }
 .ar-row .ar-row-half .ar-row-fi > .ar-row-still { color: inherit; }
 
 @keyframes ar-a {
@@ -511,12 +571,24 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 /* Find's closed sessions (0.134.0, lib/v_row.luau closed_chip): a chip in the open field before ×, "+6 closed" off, lit "6 closed" on; narrow and short keep icon and number (no new row). The closed pill's funnel gets a history mark while on. */
 .sf-region.sf-region .ar-app {
 	& .ar-row-closed {
-		position: relative; z-index: 2; display: flex; flex: none; align-items: center; gap: 5px;
-		height: 26px; margin: 0 2px 0 4px; padding: 0 9px 0 8px; box-sizing: border-box;
-		border: 1px solid var(--l2); border-radius: 13px; background: none;
-		color: var(--t3); font: 500 12px/1 var(--sans); white-space: nowrap;
+		position: relative;
+		z-index: 2;
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 5px;
+		height: 26px;
+		margin: 0 2px 0 4px;
+		padding: 0 9px 0 8px;
+		box-sizing: border-box;
+		border: 1px solid var(--l2);
+		border-radius: 13px;
+		background: none;
+		color: var(--t3);
+		font: 500 12px/1 var(--sans);
+		white-space: nowrap;
+		&:hover { background: var(--sf-shade); color: var(--t2); }
 	}
-	& .ar-row-closed:hover { background: var(--sf-shade); color: var(--t2); }
 }
 
 /* Quiet support glyphs share a size; touch controls can override it. */
@@ -534,8 +606,26 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 }
 .ar-row-closed-n { font-variant-numeric: tabular-nums; font-weight: 600; }
 .ar-app .ar-row {
-	& .ar-row-hist { display: flex; flex: none; align-items: center; color: var(--sf-c-accent); }
+	& .ar-layers { flex: 0 1 auto; }
+	& .ar-row-hist, & .ar-un-pill { display: flex; align-items: center; color: var(--sf-c-accent); }
+	& .ar-row-hist { flex: none; }
 	& .ar-row-find.is-open:has(.ar-row-closed) .ar-row-field .sf-input { padding-right: 4px; }
+	& .ar-un-pill {
+		position: relative;
+		gap: 6px;
+		min-width: 0;
+		max-width: 320px;
+		height: 34px;
+		box-sizing: border-box;
+		padding: 0 13px 0 11px;
+		overflow: hidden;
+		border: 1px solid var(--accent);
+		border-radius: 22px;
+		background: var(--accent-tint-strong);
+		font: 600 13px/1 var(--sans);
+		white-space: nowrap;
+		animation: ar-bd .3s ease-out both;
+	}
 }
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
@@ -558,27 +648,31 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
    one turning, and a mask until it passes the bottom (no animatable conic
    angle). The discs reach past the longest half, the half's capsule clips
    them, and the face leaves 2.5 px of them. */
-.ar-row-plus { display: flex; flex: none; align-items: center; gap: 8px; min-width: 0; }
-.ar-row-plus:has(> .ar-row-find) { flex: 1 1 0; }
-.ar-app .ar-row .ar-un-pill {
-	position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 320px; height: 34px;
-	box-sizing: border-box; padding: 0 13px 0 11px; overflow: hidden; border: 1px solid var(--accent); border-radius: 22px;
-	background: var(--accent-tint-strong); color: var(--sf-c-accent); font: 600 13px/1 var(--sans); white-space: nowrap;
-	animation: ar-bd .3s ease-out both;
+.ar-row-plus {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	&:has(> .ar-row-find) { flex: 1 1 0; }
 }
 .ar-un-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--t2); font-weight: 400; }
-.ar-un-n { position: absolute; top: 0; right: 10px; z-index: 5; min-width: 14px; padding: 0 3px; border: 1.5px solid var(--_a); border-radius: 8px; background: var(--accent); color: var(--_a); font: 700 10px/11px var(--sans); text-align: center; }
-.ar-un-drain { position: absolute; left: 16px; right: 16px; bottom: 0; height: 2px; background: var(--accent); transform-origin: left; animation: ar-ac 6s linear both; }
+.ar-un-n, .ar-un-drain { position: absolute; background: var(--accent); }
+.ar-un-n { top: 0; right: 10px; z-index: 5; min-width: 14px; padding: 0 3px; border: 1.5px solid var(--_a); border-radius: 8px; color: var(--_a); font: 700 10px/11px var(--sans); text-align: center; }
+.ar-un-drain { left: 16px; right: 16px; bottom: 0; height: 2px; transform-origin: left; animation: ar-ac 6s linear both; }
 /* The countdown's own delays: Tern ends every animation under a page it
    brought back (`.sf-back *`, a delay of -60s !important), and this one tells
    the time left (0.464.0). */
-.ar-app .ar-un-drain, .ar-app .ar-un-dial > * { animation-delay: 0s !important; }
-.ar-app.ar-app .ar-row .ar-row-half.is-undo {
-	cursor: pointer;
-	/* Its own word and an inline count keep their room, unseen; the phone's
-	   corner badge stays (view-menu.css). */
-	& > :is(.ar-row-fit, .ar-arena-label, .ar-arena-icon, .ar-row-n) { opacity: 0; }
-	& > .ar-un-face { position: absolute; }
+.ar-app {
+	& .ar-un-drain, & .ar-un-dial > * { animation-delay: 0s !important; }
+	& .ar-row .ar-row-half .ar-un-w { display: flex; align-items: center; justify-content: center; gap: 4px; height: 17px; & .sf-icon { width: 14px; height: 14px; } }
+	&.ar-app .ar-row .ar-row-half.is-undo {
+		cursor: pointer;
+		/* Its own word and an inline count keep their room, unseen; the phone's
+		   corner badge stays (view-menu.css). */
+		& > :is(.ar-row-fit, .ar-arena-label, .ar-arena-icon, .ar-row-n) { opacity: 0; }
+		& > .ar-un-face { position: absolute; }
+	}
 }
 .ar-un-dial, .ar-un-face { position: absolute; overflow: hidden; border-radius: 18px; }
 .ar-un-dial {
@@ -589,20 +683,21 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	& > .ar-un-rm { --_uc: var(--accent); animation-direction: reverse; }
 }
 .ar-un-face { inset: 2.5px; z-index: 2; display: flex; align-items: center; justify-content: center; padding: 0 3px; border-radius: 16px; background: linear-gradient(var(--_j), var(--_j)), var(--_a); color: var(--sf-c-accent); font: 600 13px/1 var(--sans); }
-.ar-app .ar-row .ar-row-half .ar-un-w { display: flex; align-items: center; justify-content: center; gap: 4px; height: 17px; & .sf-icon { width: 14px; height: 14px; } }
 .ar-un-c { font-variant-numeric: tabular-nums; }
 /* A half that takes over a running clock, half a second a step. */
-.ar-app .ar-un-dial.is-s1 > * { animation-delay: -0.5s !important; }
-.ar-app .ar-un-dial.is-s2 > * { animation-delay: -1s !important; }
-.ar-app .ar-un-dial.is-s3 > * { animation-delay: -1.5s !important; }
-.ar-app .ar-un-dial.is-s4 > * { animation-delay: -2s !important; }
-.ar-app .ar-un-dial.is-s5 > * { animation-delay: -2.5s !important; }
-.ar-app .ar-un-dial.is-s6 > * { animation-delay: -3s !important; }
-.ar-app .ar-un-dial.is-s7 > * { animation-delay: -3.5s !important; }
-.ar-app .ar-un-dial.is-s8 > * { animation-delay: -4s !important; }
-.ar-app .ar-un-dial.is-s9 > * { animation-delay: -4.5s !important; }
-.ar-app .ar-un-dial.is-s10 > * { animation-delay: -5s !important; }
-.ar-app .ar-un-dial.is-s11 > * { animation-delay: -5.5s !important; }
+.ar-app .ar-un-dial {
+	&.is-s1 > * { animation-delay: -0.5s !important; }
+	&.is-s2 > * { animation-delay: -1s !important; }
+	&.is-s3 > * { animation-delay: -1.5s !important; }
+	&.is-s4 > * { animation-delay: -2s !important; }
+	&.is-s5 > * { animation-delay: -2.5s !important; }
+	&.is-s6 > * { animation-delay: -3s !important; }
+	&.is-s7 > * { animation-delay: -3.5s !important; }
+	&.is-s8 > * { animation-delay: -4s !important; }
+	&.is-s9 > * { animation-delay: -4.5s !important; }
+	&.is-s10 > * { animation-delay: -5s !important; }
+	&.is-s11 > * { animation-delay: -5.5s !important; }
+}
 @keyframes ar-bd { 0% { opacity: 0; transform: scale(0.6); } }
 @keyframes ar-ac { to { transform: scaleX(0); } }
 @keyframes ar-be { to { transform: rotate(360deg); } }
@@ -637,6 +732,8 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 /* end pane copy */
 
 @media (max-height: 500px) {
-	.ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
-	.ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+	.ar-row .ar-arena-half:not(.is-on) {
+		& .ar-arena-label { display: none; }
+		& .ar-arena-icon { display: flex; }
+	}
 }

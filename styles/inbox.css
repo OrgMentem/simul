@@ -38,8 +38,10 @@
 	}
 	&:is(.has-send, .has-stop) > .ar-inbox-chip { margin-right: 36px; }
 	&.has-next > .ar-inbox-chip { margin-right: 62px; }
-	&.has-inbox .sf-editor { padding-right: 64px; }
-	&.has-inbox:is(.has-send, .has-stop) .sf-editor { padding-right: 96px; }
+	&.has-inbox {
+		& .sf-editor { padding-right: 64px; }
+		&:is(.has-send, .has-stop) .sf-editor { padding-right: 96px; }
+	}
 }
 /* The phone's send, stop and next are 34 px high and send 34 px wide, 3 px
    from the edge (cards.css): the chip keeps an 8 px gap from them (user,

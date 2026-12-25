@@ -78,7 +78,7 @@
    --_x    --cs-ilast              last open idle card height
    --_y    --cs-imid               middle open idle card height
    --_z    --cs-last               last open card height
-   
+
    Keyframes:
    ar-a    ar-count-up             counter rise A
    ar-a0   ar-naf-down             new-agent form closes
@@ -158,7 +158,6 @@
 	}
 }
 
-
 /* Tern's banners and its link error card clear the status bar. Tern 0.9.43's
    phone.css puts both at `top: 6px` with no `--tn-top`: `#banners.tn-bn-stack`
    and `.lk-fail` ("Disconnected from …", "No answer for …"), which sits in
@@ -234,9 +233,10 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) {
 	   `sleep 15; false` in another tab (g-failed, `shell`) shown; all shown
 	   from a shell tab and with the setting at show. */
 	& #needs.tn-nd.stage {
-		& .tn-nd-card:has(.tn-dk-c:is([data-program='omp'], [data-program='claude'], [data-program='codex'], [data-program='gemini'], [data-program='copilot'], [data-program='cursor-agent'], [data-program='opencode'], [data-program='hermes'], [data-program='agent'])) { display: none; }
+
 		/* A stack with agent cards only: its gap would stay (`:has()` cannot
-		   nest, so "no icon of another program"). */
+				   nest, so "no icon of another program"). */
+		& .tn-nd-card:has(.tn-dk-c:is([data-program='omp'], [data-program='claude'], [data-program='codex'], [data-program='gemini'], [data-program='copilot'], [data-program='cursor-agent'], [data-program='opencode'], [data-program='hermes'], [data-program='agent'])),
 		& .tn-nd-stack:has(.tn-dk-c):not(:has(.tn-dk-c:not(:is([data-program='omp'], [data-program='claude'], [data-program='codex'], [data-program='gemini'], [data-program='copilot'], [data-program='cursor-agent'], [data-program='opencode'], [data-program='hermes'], [data-program='agent'])))) { display: none; }
 		& .tn-nd-cards:has(> .tn-nd-card.front .tn-dk-c:is([data-program='omp'], [data-program='claude'], [data-program='codex'], [data-program='gemini'], [data-program='copilot'], [data-program='cursor-agent'], [data-program='opencode'], [data-program='hermes'], [data-program='agent'])) > .tn-nd-card:is(.e1, .e2, .far) {
 			position: relative;
@@ -319,23 +319,24 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) {
    filter kept after its field closes keeps its accent edge (top.css): it is a
    state, not the typing. */
 .sf-region.sf-region {
-	& .ar-reply.is-active .sf-editor,
-	& .ar-field.is-active .sf-editor,
-	& .ar-row .ar-row-find.is-open,
-	& .ar-naf-field.is-filter.is-active .sf-input,
-	& .ar-naf-field.is-message.is-active {
-		border-color: var(--_fo);
-	}
-	/* The editor always draws a caret: only the active field shows it. Never set
-	   `visibility: visible` here: Tern hides its caret in a `.hosted` field, where
-	   iOS draws its own (user, 2026-12-23: two carets, one blue, one white), and
-	   in a `.selecting` one. */
-	& :is(.ar-reply, .ar-field, .ar-naf-field).is-active .sf-caret {
+& .ar-reply.is-active .sf-editor,
+& .ar-field.is-active .sf-editor,
+& .ar-row .ar-row-find.is-open,
+& .ar-naf-field.is-filter.is-active .sf-input,
+& .ar-naf-field.is-message.is-active {
+	border-color: var(--_fo);
+}
+/* The editor always draws a caret: only the active field shows it. Never set
+   `visibility: visible` here: Tern hides its caret in a `.hosted` field, where
+   iOS draws its own (user, 2026-12-23: two carets, one blue, one white), and
+   in a `.selecting` one. */
+& :is(.ar-reply, .ar-field, .ar-naf-field) {
+	&.is-active .sf-caret {
 		opacity: 1;
 		background: var(--t1);
 		animation: sf-blink 1.06s steps(2) infinite;
 	}
-	& :is(.ar-reply, .ar-field, .ar-naf-field):not(.is-active) .sf-caret {
+	&:not(.is-active) .sf-caret {
 		visibility: hidden;
 	}
 	/* Tern rings every focused editor and input with an inset accent line (0,2,0:
@@ -343,10 +344,11 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) {
 	   Inside the field's own edge it showed as a faint blue second edge (user,
 	   2026-11-18, 0.158.0). The find field's input drops it in top.css, with its
 	   other resets. */
-	& :is(.ar-reply, .ar-field, .ar-naf-field) :is(.sf-editor, .sf-input).focused {
+	& :is(.sf-editor, .sf-input).focused {
 		outline: none;
 		box-shadow: none;
 	}
+}
 }
 
 /* Project colour slots; each view owns the tile's wash. */
@@ -374,7 +376,8 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) {
 	font-variant-numeric: tabular-nums;
 }
 
-.sf-region[data-surface='plugin.simul.roster'] button {
+.sf-region[data-surface='plugin.simul.roster'] {
+& button {
 	border: 0;
 	background: none;
 	margin: 0;
@@ -383,6 +386,12 @@ html:has(.tn-pane.on:not(.off) .ar-app.is-tern-quiet) {
 	color: inherit;
 	cursor: pointer;
 	text-align: left;
+}
+& .sf-icon, & svg.ico {
+	width: 14px;
+	height: 14px;
+	flex: none;
+}
 }
 /* Tern 0.9.9+ draws every button as a ringed chip; ours stay borderless (user, 2026-11-01: "additional borders are worse"). (0,0,2): above Tern's (0,0,1), below any class rule. */
 div:where(.sf-region[data-surface='plugin.simul.roster']) button {
@@ -397,14 +406,6 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	box-shadow: none;
 	transform: none;
 	transition: none;
-}
-
-.sf-region[data-surface='plugin.simul.roster'] {
-	& .sf-icon, & svg.ico {
-		width: 14px;
-		height: 14px;
-		flex: none;
-	}
 }
 
 /* ------------------------------------------------------------------ root */
@@ -489,30 +490,29 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 }
 
 .sf-region[data-surface='plugin.simul.roster'] {
-	/* omp's primary actions take the shared button fill, not Tern's glow. */
-	& .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] {
-		border: 0;
-		background: var(--accent-fill);
-		box-shadow: none;
-		color: var(--on-accent, white);
-	}
-	& .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent']:hover {
+/* omp's primary actions take the shared button fill, not Tern's glow. */
+& .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] {
+	border: 0;
+	background: var(--accent-fill);
+	box-shadow: none;
+	color: var(--on-accent, white);
+	&:hover {
 		background: rgb(from var(--accent-fill) r g b / 85%);
 	}
-	& .ar-dw .sf-button[data-role='omp.btn'][data-tone='accent'] .kbd {
+	& .kbd {
 		border-color: rgb(from var(--on-accent, white) r g b / 45%);
 		background: rgb(from var(--on-accent, white) r g b / 16%);
 		color: inherit;
 	}
-	& button:focus-visible {
-		outline: 2px solid var(--accent);
-		outline-offset: 2px;
-	}
-	& .sf-list .sf-item.sel::after, & .pk-selbar::before {
-		display: none;
-	}
 }
-
+& button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+& .sf-list .sf-item.sel::after, & .pk-selbar::before {
+	display: none;
+}
+}
 
 /* A state lamp: idle agents show their project dot, a working one Tern's
    spinner (U.lamp). */
@@ -640,24 +640,44 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
    dev/limits-evidence.md). So on touch only the open card's message is
    selectable; its time line and all else on a card or a project line open
    their menu. Tern makes each `md` selectable itself. */
-html.tn-touch .ar-app :is(.ar-projects, .ar-card, .ar-card:not(.is-open) .sf-md, .ar-prompt-meta) { user-select: none; }
-html.tn-touch .ar-app .ar-card.is-open > :is(.ar-card-body, .ar-card-scroll) { user-select: text; }
-.ar-keep-inner { position: relative; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; gap: inherit; }
+html.tn-touch .ar-app {
+	& :is(.ar-projects, .ar-card, .ar-card:not(.is-open) .sf-md, .ar-prompt-meta) { user-select: none; }
+	& .ar-card.is-open > :is(.ar-card-body, .ar-card-scroll) { user-select: text; }
+}
+.ar-keep-inner {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	flex: 1 0 auto;
+	min-height: 100%;
+	gap: inherit;
+	& > :not(.ar-keep-back) { position: relative; z-index: 1; }
+	& button, & .sf-editor, & .sf-input, & a, & .sf-act { pointer-events: auto; }
+}
 /* U.picture_wake: links only for Tern to ask about, never seen. */
 .ar-pw, .ar-app .ar-md.is-away .md-img { display: none; }
 .ar-keep-back { display: none; z-index: 0; }
-.ar-keep-active > .ar-keep-inner > .ar-keep-back { display: block; }
-.ar-keep-inner > :not(.ar-keep-back) { position: relative; z-index: 1; }
-.ar-keep-active > .ar-keep-inner > :not(.ar-keep-back) { pointer-events: none; }
-.ar-keep-inner {
-	& button, & .sf-editor, & .sf-input, & a, & .sf-act { pointer-events: auto; }
+.ar-keep-active > .ar-keep-inner {
+	& > .ar-keep-back { display: block; }
+	& > :not(.ar-keep-back) { pointer-events: none; }
 }
-.ar-lane-body > .ar-keep-inner { height: 100%; min-height: 100%; flex-direction: inherit; flex-wrap: inherit; align-content: inherit; }
-.ar-pref-scroll > .ar-keep-inner > * { flex-shrink: 0; }
-/* Definite height for percentage-sized carousel cards. */
-.ar-lane-body > .ar-keep-inner > .ar-keep-back {
-	position: sticky; inset: auto; bottom: 0; height: 0; min-height: 0;
-	flex: none; margin: auto -12px 0; width: calc(100% + 24px);
+.ar-lane-body > .ar-keep-inner {
+	height: 100%;
+	min-height: 100%;
+	flex-direction: inherit;
+	flex-wrap: inherit;
+	align-content: inherit;
+	/* Definite height for percentage-sized carousel cards. */
+	& > .ar-keep-back {
+		position: sticky;
+		inset: auto;
+		bottom: 0;
+		height: 0;
+		min-height: 0;
+		flex: none;
+		margin: auto -12px 0;
+		width: calc(100% + 24px);
+	}
 }
 .sf-region.sf-region .ar-lane-body > .ar-keep-inner > .ar-keep-back > .sf-editor {
 	position: absolute; bottom: 0; height: 100vh;
@@ -668,6 +688,12 @@ html.tn-touch .ar-app .ar-card.is-open > :is(.ar-card-body, .ar-card-scroll) { u
 	width: 100%; min-width: 0;
 	& > .ar-keep-back { left: -10px; right: -10px; bottom: -24px; }
 }
-.ar-pref-scroll > .ar-keep-inner > .ar-keep-back {
-	top: -12px; left: -16px; right: -16px; bottom: -28px;
+.ar-pref-scroll > .ar-keep-inner {
+	& > * { flex-shrink: 0; }
+	& > .ar-keep-back {
+		top: -12px;
+		left: -16px;
+		right: -16px;
+		bottom: -28px;
+	}
 }

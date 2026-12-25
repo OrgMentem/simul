@@ -10,110 +10,123 @@
    and omp 19.8.11. */
 .ar-omp-card{position:absolute;width:0;height:0;pointer-events:none}
 /* Simul blurs and dims the moment you tap, and clears as the card goes. */
-.ar-omp-back{position:absolute;inset:0;pointer-events:auto;backdrop-filter:blur(10px);animation:ar-omp-blur .38s ease-out}
-.ar-omp-back.is-out{pointer-events:none;backdrop-filter:none;animation:ar-omp-clear .26s ease-out}
-.tn-pane:has(.ar-omp-card) .tn-veil{transition:opacity .3s ease-out}
-.tn-pane:has(.ar-omp-card.is-up){--tn-dim:35%}
-.tn-pane:has(.ar-omp-card.is-up) .tn-veil{opacity:.35}
-
-/* `.off`: Tern keeps a hidden tab's panes, and another tab's floats are not ours. */
-.tn-stage:has(.tn-pane:not(.off) .ar-omp-card)::before {
-	content:'';
+.ar-omp-back {
 	position:absolute;
-	left:6%;
-	top:6%;
-	width:88%;
-	height:84%;
-	z-index:25; /* under a focused float (26) */
-	box-sizing:border-box;
-	border-radius:var(--pip-r);
-	background:linear-gradient(var(--bg-3),var(--bg-3)),var(--bg-6);
-	box-shadow:var(--modal-shadow);
-	-stencil-rim:var(--rim);
-	opacity:0;
-	scale:.97;
-	pointer-events:none;
-	transition:opacity .18s ease-out,scale .18s ease-out;
-}
-.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up)::before {
-	opacity:1;
-	scale:1;
+	inset:0;
 	pointer-events:auto;
-	animation:ar-omp-in .46s cubic-bezier(.2,1.15,.35,1) backwards;
+	backdrop-filter:blur(10px);
+	animation:ar-omp-blur .38s ease-out;
+	&.is-out {pointer-events:none;backdrop-filter:none;animation:ar-omp-clear .26s ease-out}
 }
-.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up)::after {
-	content:'';
-	position:absolute;
-	left:50%;
-	top:48%;
-	z-index:25;
-	width:22px;
-	height:22px;
-	margin:-11px 0 0 -11px;
-	box-sizing:border-box;
-	border:2px solid var(--l2);
-	border-top-color:var(--accent);
-	border-radius:50%;
-	pointer-events:none;
-	/* The wait: no ring between the end of a dialog and that of the card. */
-	transition:opacity .2s .6s;
-	animation:ar-omp-ring .3s ease-out backwards,ar-omp-turn .8s linear infinite;
+.tn-pane:has(.ar-omp-card) .tn-veil{transition:opacity .3s ease-out}
+.tn-pane:has(.ar-omp-card.is-up) {
+	--tn-dim:35%;
+	& .tn-veil {opacity:.35}
 }
-.tn-stage:has(.tn-pane.pip .sf-layer > .sf)::after,.tn-stage:has(.ar-omp-card.is-shown)::after,.tn-stage:has(.ar-omp-card.is-plain)::after {
-	opacity:0 !important;
-	transition:opacity .12s;
-}
-/* Its dialog closed: the card goes before the window says so. The delay is for
-   omp's change from one dialog to another. */
-.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-shown):not(:has(.tn-pane.pip .sf-layer > .sf))::before {
-	opacity:0;
-	scale:.97;
-	transition-delay:.12s;
-}
-
-/* `.agent`: a screen whose focus is elsewhere draws it as a glance. */
-.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up) .tn-pane.pip:is(.pip-focus,.agent) {
-	left:6% !important;
-	top:6% !important;
-	width:88% !important;
-	height:84% !important;
-	transform:none !important;
-	background:transparent;
-	box-shadow:none;
-	-stencil-rim:none;
-	&::after{display:none}
-	& .pk-dim,& .sf-ov-dim{display:none}
-	& .sf-layer > .sf{animation:ar-omp-rise .3s cubic-bezier(.2,.9,.3,1) backwards}
-	& .sf-overlay{padding:0}
-	& .sf-prefs{background:transparent;backdrop-filter:none} /* a window's own dim */
-	& .pk-sheet,& .sf-ov-card,& .sf-prefs > .pf {
+.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up) {
+	&::before {
+		opacity:1;
+		scale:1;
+		pointer-events:auto;
+		animation:ar-omp-in .46s cubic-bezier(.2,1.15,.35,1) backwards;
+	}
+	&::after {
+		content:'';
 		position:absolute;
-		inset:0;
-		width:auto;
-		height:auto;
-		max-width:none;
-		max-height:none;
-		margin:0;
-		animation:none;
-		border-radius:0;
-		box-shadow:none;
+		left:50%;
+		top:48%;
+		z-index:25;
+		width:22px;
+		height:22px;
+		margin:-11px 0 0 -11px;
+		box-sizing:border-box;
+		border:2px solid var(--l2);
+		border-top-color:var(--accent);
+		border-radius:50%;
+		pointer-events:none;
+		/* The wait: no ring between the end of a dialog and that of the card. */
+		transition:opacity .2s .6s;
+		animation:ar-omp-ring .3s ease-out backwards,ar-omp-turn .8s linear infinite;
+	}
+
+	/* `.agent`: a screen whose focus is elsewhere draws it as a glance. */
+	& .tn-pane.pip:is(.pip-focus,.agent) {
+		left:6% !important;
+		top:6% !important;
+		width:88% !important;
+		height:84% !important;
+		transform:none !important;
 		background:transparent;
-		backdrop-filter:none;
+		box-shadow:none;
 		-stencil-rim:none;
-		&::after{display:none}
+		&::after, & .pk-dim, & .sf-ov-dim {display:none}
+		& .sf-layer > .sf{animation:ar-omp-rise .3s cubic-bezier(.2,.9,.3,1) backwards}
+		& .sf-overlay{padding:0}
+		& .sf-prefs{background:transparent;backdrop-filter:none} /* a window's own dim */
+		& .pk-sheet,& .sf-ov-card,& .sf-prefs > .pf {
+			position:absolute;
+			inset:0;
+			width:auto;
+			height:auto;
+			max-width:none;
+			max-height:none;
+			margin:0;
+			animation:none;
+			border-radius:0;
+			box-shadow:none;
+			background:transparent;
+			backdrop-filter:none;
+			-stencil-rim:none;
+			&::after{display:none}
+		}
+	}
+	/* omp itself does not show, only its dialog, unless it has none (`is-plain`). */
+	&:not(:has(.ar-omp-card.is-plain)) .tn-pane.pip:is(.pip-focus,.agent) {
+		& .tn-head,& .tn-pip-grip{display:none}
+		& .tn-body > :not(.tv),& .tv > :not(.tv-grid,.tv-layer,.tv-input),& .tv-grid > :not(.tv-layer,.tv-input),& .tv-cursor{visibility:hidden}
 	}
 }
-/* omp itself does not show, only its dialog, unless it has none (`is-plain`). */
-.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up):not(:has(.ar-omp-card.is-plain)) .tn-pane.pip:is(.pip-focus,.agent) {
-	& .tn-head,& .tn-pip-grip{display:none}
-	& .tn-body > :not(.tv),& .tv > :not(.tv-grid,.tv-layer,.tv-input),& .tv-grid > :not(.tv-layer,.tv-input),& .tv-cursor{visibility:hidden}
+/* Its focus can go a moment after its mark. */
+.tn-stage {
+	&:has(.tn-pane:not(.off) .ar-omp-card.is-ending):not(:has(.ar-omp-card.is-up)) .tn-pane.pip.agent.pip-focus {animation:ar-omp-hide .3s}
+
+	/* `.off`: Tern keeps a hidden tab's panes, and another tab's floats are not ours. */
+	&:has(.tn-pane:not(.off) .ar-omp-card)::before {
+		content:'';
+		position:absolute;
+		left:6%;
+		top:6%;
+		width:88%;
+		height:84%;
+		z-index:25; /* under a focused float (26) */
+		box-sizing:border-box;
+		border-radius:var(--pip-r);
+		background:linear-gradient(var(--bg-3),var(--bg-3)),var(--bg-6);
+		box-shadow:var(--modal-shadow);
+		-stencil-rim:var(--rim);
+		opacity:0;
+		scale:.97;
+		pointer-events:none;
+		transition:opacity .18s ease-out,scale .18s ease-out;
+	}
+	&:has(.tn-pane.pip .sf-layer > .sf)::after,
+	&:has(.ar-omp-card.is-shown)::after,
+	&:has(.ar-omp-card.is-plain)::after {
+		opacity:0 !important;
+		transition:opacity .12s;
+	}
+	/* Its dialog closed: the card goes before the window says so. The delay is for
+	   omp's change from one dialog to another. */
+	&:has(.tn-pane:not(.off) .ar-omp-card.is-shown):not(:has(.tn-pane.pip .sf-layer > .sf))::before {
+		opacity:0;
+		scale:.97;
+		transition-delay:.12s;
+	}
 }
 /* Your other floats wait behind the card. */
 .tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-up):has(.tn-pane.pip-focus) .tn-pane.pip.agent:not(.pip-focus),
 /* A closed card: its omp runs on for 6 s to save (SETTLE_MS), not drawn. */
 .tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-ending) .tn-pane.pip.agent:not(.pip-focus){visibility:hidden;pointer-events:none}
-/* Its focus can go a moment after its mark. */
-.tn-stage:has(.tn-pane:not(.off) .ar-omp-card.is-ending):not(:has(.ar-omp-card.is-up)) .tn-pane.pip.agent.pip-focus{animation:ar-omp-hide .3s}
 @keyframes ar-omp-hide{from,to{visibility:hidden}}
 @keyframes ar-omp-blur{from{backdrop-filter:blur(0)}}
 @keyframes ar-omp-clear{from{backdrop-filter:blur(10px)}}

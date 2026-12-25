@@ -4,14 +4,78 @@
    parts: the verdict, its button, the choices and the ⓘ's panel. */
 
 .cpx-pop { gap: 12px; }
+.cpx-pop button {
+	&.cpx-go.cpx-go {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		min-height: 32px;
+		padding: 0 14px;
+		border: 0;
+		border-radius: 9px;
+		box-shadow: none;
+		font: 600 12.5px/16px var(--sans);
+		cursor: pointer;
+		white-space: nowrap;
+		font-variant-numeric: tabular-nums;
+		background: color-mix(in srgb, var(--t1) 9%, transparent);
+		color: var(--t1);
+
+		&:hover { background: color-mix(in srgb, var(--t1) 14%, transparent); }
+		&.is-primary {
+			background: var(--accent-fill, var(--accent));
+			color: var(--on-accent, white);
+			&:hover { background: rgb(from var(--accent-fill, var(--accent)) r g b / 85%); }
+		}
+	}
+	&.cpx-more.cpx-more {
+		display: inline-flex;
+		flex: none;
+		align-items: center;
+		gap: 4px;
+		min-height: 32px;
+		padding: 0 8px;
+		border: 0;
+		border-radius: 9px;
+		box-shadow: none;
+		background: none;
+		color: var(--t2);
+		cursor: pointer;
+
+		&:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }
+	}
+	&.cpx-row.cpx-row {
+		display: flex;
+		flex: none;
+		align-items: center;
+		gap: 10px;
+		min-height: 36px;
+		height: auto;
+		padding: 5px 12px;
+		border: 0;
+		border-radius: 9px;
+		box-shadow: none;
+		text-align: left;
+		cursor: pointer;
+		background: none;
+		color: var(--t1);
+
+		&:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); }
+		&.is-base { background: color-mix(in srgb, var(--t1) 5%, transparent); }
+		&.is-on { background: var(--accent-tint-strong); box-shadow: inset 0 0 0 1px var(--accent-ring); }
+		&.is-off { opacity: 0.45; cursor: default; }
+	}
+}
 /* The ⓘ at the sheet's edge, on the title's line (info.css makes it a
    30 px circle). No ×: a tap outside, esc and the phone's pull close the
    sheet. */
 .sf-layer[data-surface='plugin.simul.roster'] .cpx-pop .ar-cold-head {
 	gap: 2px;
 
-	& button.ar-info-b { width: 32px; height: 32px; margin: -4px -4px -4px 0; border-radius: 8px; }
-	& button .sf-icon { width: 15px; height: 15px; }
+	& button {
+		&.ar-info-b { width: 32px; height: 32px; margin: -4px -4px -4px 0; border-radius: 8px; }
+		& .sf-icon { width: 15px; height: 15px; }
+	}
 }
 /* What does not fit scrolls under the title: the sheet takes the height
    Tern's card leaves it (cold.css), never the window's. */
@@ -23,27 +87,13 @@
 .cpx-v-h { font: 600 15px/21px var(--sans); color: var(--t1); font-variant-numeric: tabular-nums; }
 .cpx-v-s { font: 12px/17px var(--sans); color: var(--t2); font-variant-numeric: tabular-nums; }
 .cpx-v-n { font: 11.5px/16px var(--sans); color: var(--t3); font-variant-numeric: tabular-nums; }
+.cpx-foot, .cpx-on, .cpx-top, .cpx-bar, .cpx-key { display: flex; align-items: center; }
 
 /* The verdict's button, or the tick of a choice that already stands; then
    the way to the other choices. */
-.cpx-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.cpx-pop button.cpx-go.cpx-go {
-	display: inline-flex; flex: none; align-items: center; min-height: 32px; padding: 0 14px; border: 0; border-radius: 9px; box-shadow: none;
-	font: 600 12.5px/16px var(--sans); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums;
-	background: color-mix(in srgb, var(--t1) 9%, transparent); color: var(--t1);
-
-	&:hover { background: color-mix(in srgb, var(--t1) 14%, transparent); }
-	&.is-primary { background: var(--accent-fill, var(--accent)); color: var(--on-accent, white); }
-	&.is-primary:hover { background: rgb(from var(--accent-fill, var(--accent)) r g b / 85%); }
-}
-.cpx-on { display: flex; flex: none; align-items: center; gap: 6px; min-height: 32px; color: var(--sf-c-accent); }
+.cpx-foot { flex: none; flex-wrap: wrap; gap: 6px 10px; }
+.cpx-on { flex: none; gap: 6px; min-height: 32px; color: var(--sf-c-accent); }
 .cpx-on-t { font: 600 12.5px/16px var(--sans); }
-.cpx-pop button.cpx-more.cpx-more {
-	display: inline-flex; flex: none; align-items: center; gap: 4px; min-height: 32px; padding: 0 8px; border: 0; border-radius: 9px;
-	box-shadow: none; background: none; color: var(--t2); cursor: pointer;
-
-	&:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); color: var(--t1); }
-}
 .cpx-more-t { font: 12.5px/16px var(--sans); }
 
 /* The choices: a row each with its name, a bar and a size for the context
@@ -66,17 +116,8 @@
 	&.is-c { width: 100px; text-align: right; }
 }
 .cpx-rows { display: flex; flex: none; flex-direction: column; gap: 3px; }
-.cpx-pop button.cpx-row.cpx-row {
-	display: flex; flex: none; align-items: center; gap: 10px; min-height: 36px; height: auto; padding: 5px 12px;
-	border: 0; border-radius: 9px; box-shadow: none; text-align: left; cursor: pointer; background: none; color: var(--t1);
-
-	&:hover { background: color-mix(in srgb, var(--t1) 8%, transparent); }
-	&.is-base { background: color-mix(in srgb, var(--t1) 5%, transparent); }
-	&.is-on { background: var(--accent-tint-strong); box-shadow: inset 0 0 0 1px var(--accent-ring); }
-	&.is-off { opacity: 0.45; cursor: default; }
-}
 /* A badge that does not fit beside the name goes under it, never cuts it. */
-.cpx-top { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.cpx-top { flex: 1 1 0; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
 .cpx-l { font: 600 13px/17px var(--sans); color: var(--t1); }
 .cpx-badge {
 	flex: none; padding: 0 7px; border-radius: 999px; font: 600 10.5px/17px var(--sans);
@@ -85,7 +126,7 @@
 	&.is-omp { color: var(--t2); background: color-mix(in srgb, var(--t1) 9%, transparent); }
 }
 .cpx-bar {
-	display: flex; flex: 0 0 76px; align-items: center;
+	flex: 0 0 76px;
 
 	& .sf-meter { flex: auto; }
 	&.is-c1 .sf-meter { --mt: var(--cpx-c1); }
@@ -97,7 +138,7 @@
 .cpx-tick { display: flex; flex: none; width: 16px; color: var(--sf-c-accent); & .sf-icon { width: 15px; height: 15px; } }
 .cpx-legend { display: flex; flex: none; flex-wrap: wrap; gap: 4px 14px; padding: 0 12px; }
 .cpx-key {
-	display: flex; align-items: center; gap: 6px;
+	gap: 6px;
 
 	&.is-c1 .cpx-dot { background: var(--cpx-c1); }
 	&.is-c2 .cpx-dot { background: var(--cpx-c2); }
@@ -121,16 +162,17 @@
 
 @media (max-width: 520px) {
 	.sf-layer[data-surface='plugin.simul.roster'] .cpx-pop .ar-cold-head {
-		& button.ar-info-b { width: 44px; height: 44px; margin: -10px -10px -10px 0; border-radius: 10px; }
-		& button .sf-icon { width: 17px; height: 17px; }
+		& button {
+			&.ar-info-b { width: 44px; height: 44px; margin: -10px -10px -10px 0; border-radius: 10px; }
+			& .sf-icon { width: 17px; height: 17px; }
+		}
 	}
 	.cpx-pop button.cpx-go.cpx-go, .cpx-pop button.cpx-more.cpx-more, .cpx-on { min-height: 44px; }
 	.cpx-pop button.cpx-row.cpx-row { min-height: 44px; gap: 6px; padding: 5px 8px; }
 	.cpx-bar { flex-basis: 44px; }
 	.cpx-after { width: 40px; }
-	.cpx-now { width: 84px; }
 	.cpx-cols { gap: 6px; padding: 0 8px; &.is-send { padding-right: 30px; } }
 	.cpx-col.is-a { width: 90px; }
-	.cpx-col.is-c { width: 84px; }
+	.cpx-now, .cpx-col.is-c { width: 84px; }
 	.cpx-plot .sf-chart { --ph: 128px; }
 }

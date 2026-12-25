@@ -3,7 +3,28 @@
    callout sits beside it, with a notch that points at the ⓘ. Long text
    scrolls inside the callout. */
 .ar-info { position: relative; display: inline-flex; flex: none; align-items: center; }
-.ar-info.is-open { z-index: 30; }
+.ar-info.is-open {
+	z-index: 30;
+	/* The notch: a square turned on its corner, centred under the ⓘ, on the
+	   callout's top edge. The ⓘ's button draws it, since the callout clips its
+	   own children (it scrolls long text) and may take its place from a box
+	   further up (view-menu.css). */
+	& > .ar-info-b::after {
+		content: '';
+		position: absolute;
+		top: calc(100% + 3px);
+		left: calc(50% - 5px);
+		z-index: 31;
+		width: 10px;
+		height: 10px;
+		border-top: 1px solid var(--l2);
+		border-left: 1px solid var(--l2);
+		background: var(--pop-fill);
+		backdrop-filter: glass(frosted, var(--glass-tint));
+		clip-path: polygon(0 0, 100% 0, 0 100%);
+		transform: rotate(45deg);
+	}
+}
 /* Every box that holds an open ⓘ rises over its siblings so the tip can
    cover nearby settings rows or Focus table columns. */
 :is(.sf-region, .sf-layer):is([data-surface='plugin.simul.roster'], [data-surface^='plugin.spheres.page']) {
@@ -61,15 +82,17 @@
 			max-width: calc(100vw - 68px);
 			max-height: min(320px, 40vh);
 		}
-		& .ar-info:not(.is-below) .ar-info-pop {
-			top: auto;
-			bottom: calc(100% + 8px);
-			--_iy: 4px;
-		}
-		& .ar-info.is-open:not(.is-below) > .ar-info-b::after {
-			top: auto;
-			bottom: calc(100% + 3px);
-			transform: rotate(225deg);
+		& .ar-info {
+			&:not(.is-below) .ar-info-pop {
+				top: auto;
+				bottom: calc(100% + 8px);
+				--_iy: 4px;
+			}
+			&.is-open:not(.is-below) > .ar-info-b::after {
+				top: auto;
+				bottom: calc(100% + 3px);
+				transform: rotate(225deg);
+			}
 		}
 		& :is(.sf-ov-body, .ar-pref-scroll):has(.ar-info.is-open) { scroll-padding-top: 8px; }
 	}
@@ -79,25 +102,6 @@
 	&.is-end { right: -4px; }
 	&.is-start { left: -4px; }
 }
-/* The notch: a square turned on its corner, centred under the ⓘ, on the
-   callout's top edge. The ⓘ's button draws it, since the callout clips its
-   own children (it scrolls long text) and may take its place from a box
-   further up (view-menu.css). */
-.ar-info.is-open > .ar-info-b::after {
-	content: '';
-	position: absolute;
-	top: calc(100% + 3px);
-	left: calc(50% - 5px);
-	z-index: 31;
-	width: 10px;
-	height: 10px;
-	border-top: 1px solid var(--l2);
-	border-left: 1px solid var(--l2);
-	background: var(--pop-fill);
-	backdrop-filter: glass(frosted, var(--glass-tint));
-	clip-path: polygon(0 0, 100% 0, 0 100%);
-	transform: rotate(45deg);
-}
 .ar-info-p { display: block; }
 .ar-info-act { align-self: flex-start; }
 @keyframes ar-i {
@@ -105,7 +109,9 @@
 	to { opacity: 1; transform: none; }
 }
 @media (max-width: 520px) {
-	:is(.sf-region, .sf-layer):is([data-surface='plugin.simul.roster'], [data-surface^='plugin.spheres.page']) .ar-info-b { width: 44px; height: 44px; border-radius: 22px; }
+	:is(.sf-region, .sf-layer):is([data-surface='plugin.simul.roster'], [data-surface^='plugin.spheres.page']) {
+		& .ar-info-b { width: 44px; height: 44px; border-radius: 22px; }
+		& .ar-info-pop { width: min(320px, calc(100vw - 40px)); font-size: 14px; }
+	}
 	.ar-info-b .sf-icon { width: 17px; height: 17px; }
-	:is(.sf-region, .sf-layer):is([data-surface='plugin.simul.roster'], [data-surface^='plugin.spheres.page']) .ar-info-pop { width: min(320px, calc(100vw - 40px)); font-size: 14px; }
 }

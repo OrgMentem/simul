@@ -3,8 +3,8 @@
 /* ------------------------------------------------------------------ wide */
 
 /* Masonry columns avoid holes under short cards (user, 2026-11-01); Luau places cards (Projects.COLUMNS). */
+.ar-projects, .ar-pbox, .ar-phead, .ar-ptile { display: flex; box-sizing: border-box; }
 .ar-projects {
-	display: flex;
 	flex-flow: row wrap;
 	align-items: flex-start;
 	align-content: flex-start;
@@ -17,7 +17,6 @@
 	/* Keep the last project clear of the dock's faded scroll edge. */
 	mask-image: var(--_o);
 	scroll-padding-bottom: 24px;
-	box-sizing: border-box;
 	/* A tapped line, its open card or the new-agent field comes to the top under its
 	   sticky header. */
 	scroll-padding-top: 40px;
@@ -29,33 +28,42 @@
 	flex: 1 1 0;
 	min-width: 0;
 }
-.ar-pband { display: flex; flex: none; width: 100%; min-width: 0; flex-flow: inherit; align-items: inherit; align-content: inherit; gap: 14px 10px; order: 99; }
+.ar-pband, .ar-pbox, .ar-phead { width: 100%; min-width: 0; }
+.ar-pband { display: flex; flex: none; flex-flow: inherit; align-items: inherit; align-content: inherit; gap: 14px 10px; order: 99; }
 
 /* Plain band (user, 2026-11-01: "not sold on the colour"). */
 .ar-pbox {
 	position: relative;
-	display: flex;
 	flex-direction: column;
 	flex: none;
-	width: 100%;
-	min-width: 0;
-	box-sizing: border-box;
 	border-radius: var(--_m);
 	background: var(--bg-1);
 	/* clip, not hidden: hidden would make the box the header's scroller. */
 	overflow: clip;
 	order: 99;
-}
-/* Edge as a layer, not a border: a border sits outside the clip where the stuck header cannot cover it. */
-.ar-pbox::after {
-	content: '';
-	position: absolute;
-	inset: 0;
-	z-index: 1;
-	box-sizing: border-box;
-	border: 1px solid var(--l1);
-	border-radius: var(--_m);
-	pointer-events: none;
+	/* Edge as a layer, not a border: a border sits outside the clip where the stuck header cannot cover it. */
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		box-sizing: border-box;
+		border: 1px solid var(--l1);
+		border-radius: var(--_m);
+		pointer-events: none;
+	}
+	/* A folded card is its header alone: the header's edge closes at the bottom. */
+	&:is(.is-folded,.is-bare) .ar-phead::before {
+		border-bottom: 1px solid var(--l1);
+		border-radius: var(--_m);
+	}
+	&:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8,.is-c9,.is-c10,.is-c11,.is-c12) .ar-ptile:not(.is-logo) {
+		background: color-mix(in srgb, var(--_g) 32%, transparent);
+	}
+	&.is-unknown .ar-pname {
+		color: var(--t2);
+		font-weight: 400;
+	}
 }
 
 /* Ordinals restart inside each masonry band (LayerCards.BAND). */
@@ -126,13 +134,9 @@
 	position: sticky;
 	top: 0;
 	z-index: 2;
-	display: flex;
 	align-items: center;
 	gap: 8px;
-	width: 100%;
-	min-width: 0;
 	min-height: 40px;
-	box-sizing: border-box;
 	padding: 6px 12px;
 	background-color: var(--_a);
 	background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--bg-1), var(--bg-1));
@@ -148,24 +152,16 @@
 		box-shadow: 0 -4px 0 4px var(--_a);
 		pointer-events: none;
 	}
+	&:hover {
+		background-image: linear-gradient(color-mix(in srgb, var(--t1) 10%, transparent), color-mix(in srgb, var(--t1) 10%, transparent)), linear-gradient(var(--bg-1), var(--bg-1));
+	}
 }
-/* A folded card is its header alone: the header's edge closes at the bottom. */
-.ar-pbox:is(.is-folded,.is-bare) .ar-phead::before {
-	border-bottom: 1px solid var(--l1);
-	border-radius: var(--_m);
-}
-.ar-phead:hover {
-	background-image: linear-gradient(color-mix(in srgb, var(--t1) 10%, transparent), color-mix(in srgb, var(--t1) 10%, transparent)), linear-gradient(var(--bg-1), var(--bg-1));
-}
+.ar-ptile, .ar-picon { align-items: center; justify-content: center; }
 /* Initials and icons use the project's colour. Files keep their own pixels. */
 .ar-ptile {
 	flex: none;
-	display: flex;
-	align-items: center;
-	justify-content: center;
 	width: 20px;
 	height: 20px;
-	box-sizing: border-box;
 	border-radius: var(--_4);
 	background: color-mix(in srgb, var(--t1) 12%, transparent);
 	color: var(--t1);
@@ -175,6 +171,18 @@
 	overflow: hidden;
 	padding: 0;
 	& > .ar-ptile-letter { display: block; flex: none; text-align: center; line-height: 1; }
+	/* A logo passes the tap to its control, not Tern's zoom. */
+	& .sf-image, & .sf-img-frame, & .sf-img-svg {
+		width: 100%;
+		height: 100%;
+		border-radius: inherit;
+		box-shadow: none;
+		pointer-events: none;
+	}
+	&.is-logo {
+		background: none;
+		&.is-missing { background: var(--fill-2); color: var(--t2); border: 1px dashed var(--t3); }
+	}
 }
 .ar-mark-glyph { display: inline-flex; flex: none; position: relative; width: 18px; height: 18px; }
 .ar-mark-glyph::before, .ar-mark-glyph::after, .ar-mark-stroke::before, .ar-mark-stroke::after { content: ""; position: absolute; }
@@ -193,35 +201,9 @@
 	&::before { right: 21%; top: 34%; height: 58%; border-left: 1.5px solid currentColor; transform: rotate(-28deg); }
 	&::after { left: 12%; top: 88%; width: 76%; border-bottom: 1.5px solid currentColor; }
 }
-.ar-app .ar-ptile:is(.is-symbol,.is-missing) > :is(.sf-icon,.ar-mark-glyph) { width: 65%; height: 65%; }
-.ar-ptile.is-logo {
-	background: none;
-	&.is-missing { background: var(--fill-2); color: var(--t2); border: 1px dashed var(--t3); }
-}
-.ar-pbox:is(.is-c1,.is-c2,.is-c3,.is-c4,.is-c5,.is-c6,.is-c7,.is-c8,.is-c9,.is-c10,.is-c11,.is-c12) .ar-ptile:not(.is-logo) {
-	background: color-mix(in srgb, var(--_g) 32%, transparent);
-}
-/* A logo passes the tap to its control, not Tern's zoom. */
-.ar-ptile {
-	& .sf-image, & .sf-img-frame, & .sf-img-svg {
-		width: 100%;
-		height: 100%;
-		border-radius: inherit;
-		box-shadow: none;
-		pointer-events: none;
-	}
-}
+.ar-pname, .ar-ptitle { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-pname {
-	flex: 1 1 0;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 	font-weight: 600;
-}
-.ar-pbox.is-unknown .ar-pname {
-	color: var(--t2);
-	font-weight: 400;
 }
 .ar-phead {
 	& .ar-ibtn.is-plus:hover {
@@ -233,8 +215,6 @@
 	& > .ar-pname { flex: 0 1 auto; }
 	& > .ar-ibtn.is-plus { margin-left: auto; margin-right: -8px; }
 }
-/* Agents' `New agent` line, after the agent lines. */
-.ar-app .ar-pnewline.ar-prow { color: var(--t2); }
 
 /* One line per agent, floating on the card with no rule between lines
    (0.219.0, cards by layer too in 0.220.0; user, 2026-11-23: "the banded
@@ -250,14 +230,10 @@
 	padding: 4px 8px;
 	border-radius: 8px;
 }
-.ar-app {
-	& .ar-pbox > :is(.ar-prow, .ar-pres, .ar-lblock) { margin: 0 4px; }
-	& .ar-prow.ar-prow {
-		gap: 8px;
-		&:hover { background: var(--_h); }
-		&.is-cursor { background: var(--_j); }
-	}
-}
+/* Agents' `New agent` line, after the agent lines. */
+
+/* Last line: the last closed session (0.22), history icon for a lamp; a tap resumes. */
+.ar-app .ar-pnewline.ar-prow, .ar-ppast .ar-ptitle, .ar-pstate, .ar-pres { color: var(--t2); }
 html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	background: var(--_h);
 }
@@ -267,13 +243,6 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	& > .ar-lamp { margin: 0 4px; }
 	& > .ar-picon { margin: 0 1px; }
 	&.is-needs .ar-ptitle { font-weight: 600; }
-}
-.ar-ptitle {
-	flex: 1 1 0;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 .ar-pstate, .ar-prow .ar-reason {
 	flex: 0 1 auto;
@@ -285,7 +254,6 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	font-size: 11.5px;
-	color: var(--t2);
 }
 
 /* Hidden editor over the plus raises the phone keyboard. */
@@ -316,33 +284,35 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 /* A session being resumed: spinner and title until its agent appears. */
 .ar-pres {
 	gap: 8px;
-	color: var(--t2);
 	& .sf-spinner { flex: none; }
-}
-
-/* Last line: the last closed session (0.22), history icon for a lamp; a tap resumes. */
-.ar-ppast .ar-ptitle {
-	color: var(--t2);
 }
 .sf-region.sf-region .ar-ppast:hover .ar-ptitle {
 	color: var(--t1);
 }
 .ar-picon {
 	display: inline-flex;
-	align-items: center;
-	justify-content: center;
 	flex: none;
 	width: 14px;
 	height: 14px;
 	color: var(--t3);
 }
-/* `N older ›` chip (0.53.0) opens the session explorer. */
-.ar-app .ar-pold.ar-pold {
-	gap: 3px;
-	padding: 0 6px 0 9px;
-	background: var(--fill-3);
-	color: var(--t1);
-	&:hover { background: var(--_j); }
+.ar-app {
+	& .ar-ptile:is(.is-symbol,.is-missing) > :is(.sf-icon,.ar-mark-glyph) { width: 65%; height: 65%; }
+	& .ar-pbox > :is(.ar-prow, .ar-pres, .ar-lblock) { margin: 0 4px; }
+	& .ar-prow.ar-prow {
+		gap: 8px;
+		&:hover { background: var(--_h); }
+		&.is-cursor { background: var(--_j); }
+	}
+	& .is-layer > .ar-litem.ar-litem { padding-left: 32px; }
+	/* `N older ›` chip (0.53.0) opens the session explorer. */
+	& .ar-pold.ar-pold {
+		gap: 3px;
+		padding: 0 6px 0 9px;
+		background: var(--fill-3);
+		color: var(--t1);
+		&:hover { background: var(--_j); }
+	}
 }
 .ar-pold .sf-icon {
 	flex: none;
@@ -351,9 +321,24 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 }
 
 /* A card opened in place of its line, inside the project card. */
-.ar-pbox > .ar-card {
-	margin: 4px 6px;
-	flex: none;
+.ar-pbox {
+	& > .ar-card {
+		margin: 4px 6px;
+		flex: none;
+	}
+
+	/* A card's lines end 6px above its edge, under 4px of air below its band. On
+	   a project card the layers' rows are a second section under one hairline
+	   (`is-layer`: a layer's row with its items); items hang on a guide. */
+	&:not(.is-folded):not(.is-bare) {
+		padding-bottom: 6px;
+		& > .ar-phead { margin-bottom: 4px; }
+	}
+	& > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .is-layer) {
+		position: relative;
+		margin-top: 9px;
+		&::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; border-top: 1px solid var(--l1); }
+	}
 }
 
 /* No model yet, or no agent: one centred line, and the start button. */
@@ -366,22 +351,6 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	padding: 40px 12px;
 	color: var(--t2);
 }
-
-/* A card's lines end 6px above its edge, under 4px of air below its band. On
-   a project card the layers' rows are a second section under one hairline
-   (`is-layer`: a layer's row with its items); items hang on a guide. */
-.ar-pbox {
-	&:not(.is-folded):not(.is-bare) {
-		padding-bottom: 6px;
-		& > .ar-phead { margin-bottom: 4px; }
-	}
-	& > :is(.ar-prow, .ar-pres):not(.ar-lrow) + :is(.ar-lrow, .is-layer) {
-		position: relative;
-		margin-top: 9px;
-		&::before { content: ''; position: absolute; top: -5px; left: 8px; right: 8px; border-top: 1px solid var(--l1); }
-	}
-}
-.ar-app .is-layer > .ar-litem.ar-litem { padding-left: 32px; }
 .ar-lblock > .ar-litem::before { content: ''; position: absolute; top: 2px; bottom: 2px; left: 16px; border-left: 1px solid var(--l2); }
 
 /* ---------------------------------------------- narrow (max-width 1100px) */
@@ -503,21 +472,38 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 }
 
 /* Picked facts share one line. Only the overflow gets a disclosure. */
-.ar-phead:has(.ar-pfact-preview) .ar-pname { flex: none; max-width: 36%; }
-/* Agents' dots under the name (lib/v_projects.luau dots_node): the name and
-   the dots stack in the name's place, inside the header's 40px (user,
-   2026-11-27: "without expanding the header"). One dot per agent, coloured
-   as its lamp: needs you warning, working accent, idle muted, parked a
-   dashed ring. */
-/* The tile and the widgets centre in the header, on the name and its dots
-   together (user, 2026-11-27: "the logo vertically centred in the
-   header, even when dots are below"). */
 .ar-phead {
-	& > .ar-pnamecol { display: flex; flex: 0 1 auto; flex-direction: column; justify-content: center; gap: 3px; min-width: 0; }
-	&:has(.ar-pfact-preview) > .ar-pnamecol { flex: none; max-width: 36%; }
-	& > .ar-pnamecol > .ar-pname.ar-pname { flex: none; max-width: 100%; line-height: 16px; }
+	&:has(.ar-pfact-preview) {
+		& .ar-pname, & > .ar-pnamecol { flex: none; max-width: 36%; }
+	}
+	/* Agents' dots under the name (lib/v_projects.luau dots_node): the name and
+	   the dots stack in the name's place, inside the header's 40px (user,
+	   2026-11-27: "without expanding the header"). One dot per agent, coloured
+	   as its lamp: needs you warning, working accent, idle muted, parked a
+	   dashed ring. */
+	/* The tile and the widgets centre in the header, on the name and its dots
+	   together (user, 2026-11-27: "the logo vertically centred in the
+	   header, even when dots are below"). */
+	& > .ar-pnamecol {
+		display: flex;
+		flex: 0 1 auto;
+		flex-direction: column;
+		justify-content: center;
+		gap: 3px;
+		min-width: 0;
+		& > .ar-pname.ar-pname { flex: none; max-width: 100%; line-height: 16px; }
+	}
 }
-.ar-pdots { display: flex; align-items: center; gap: 3px; height: 6px; min-width: 0; overflow: hidden; }
+.ar-pdots,
+.ar-pfact-preview,
+.ar-pfacts,
+.ar-hs-line,
+.ar-lbits,
+.ar-pgroup,
+.ar-pgtitle,
+.ar-pgbody,
+.ar-pgcols { display: flex; min-width: 0; }
+.ar-pdots { align-items: center; gap: 3px; height: 6px; overflow: hidden; }
 .ar-pdot {
 	flex: none;
 	width: 6px;
@@ -531,9 +517,7 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 .ar-pdots-more { flex: none; font-size: 9px; line-height: 6px; color: var(--t3); }
 .ar-app .ar-pfact-count.ar-pfact-count { flex: none; margin-left: auto; padding: 2px 5px; border: 0; border-radius: var(--_f); background: var(--fill-2); white-space: nowrap; color: var(--t2); font-size: 11.5px; }
 .ar-pfact-preview {
-	display: flex;
 	flex: 1 1 0;
-	min-width: 0;
 	align-items: center;
 	justify-content: flex-end;
 	gap: 6px;
@@ -547,33 +531,42 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	& .ar-lb { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 }
 .ar-pfacts {
-	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 4px 12px;
-	min-width: 0;
 	font-size: 11.5px;
 }
-.ar-hwidget { display: flex; max-width: 100%; align-items: center; gap: 5px; }
-.ar-hwidget .ar-lbits { flex: auto; gap: 5px; }
+.ar-hwidget {
+	display: flex;
+	max-width: 100%;
+	align-items: center;
+	gap: 5px;
+	/* A widget with a tap of its own (git: the git block); the space after the
+	   widgets folds the card. */
+	&.is-go {
+		padding: 0 4px;
+		margin: 0 -4px;
+		border-radius: var(--_f);
+		cursor: pointer;
+		&:hover { background: var(--sf-shade); }
+	}
+	& .ar-lbits { flex: auto; gap: 5px; }
+}
 /* A widget's facts in pairs of like length, one over the other (lib/
    v_projects.luau stacked_bits); a solo fact (the branch) and an odd one
    stand alone, centred on the pairs. A pair keeps the line of a fact the
    folder lacks. */
 .ar-lbits.is-hs-stack { flex-wrap: nowrap; align-items: center; gap: 6px; }
-.ar-hs-pair { display: flex; flex: none; flex-direction: column; align-items: flex-start; gap: 1px; }
-.ar-hs-line { display: flex; flex: 0 1 auto; align-items: center; min-width: 0; max-width: 100%; }
-.ar-hs-pair > .ar-hs-line { min-height: 13px; }
-.ar-hs-pair .ar-lb { line-height: 13px; }
-/* A widget with a tap of its own (git: the git block); the space after the
-   widgets folds the card. */
-.ar-hwidget.is-go {
-	padding: 0 4px;
-	margin: 0 -4px;
-	border-radius: var(--_f);
-	cursor: pointer;
-	&:hover { background: var(--sf-shade); }
+.ar-hs-pair {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1px;
+	& > .ar-hs-line { min-height: 13px; }
+	& .ar-lb { line-height: 13px; }
 }
+.ar-hs-line { flex: 0 1 auto; align-items: center; max-width: 100%; }
 /* A thin rule between the layers' widgets in the header, and a one-fact
    layer's icon above its number (lib/v_projects.luau header_widget; user,
    2026-11-30). */
@@ -587,13 +580,6 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	& .ar-lbits.is-hs-stack { flex: none; }
 	& .ar-lb { line-height: 13px; }
 }
-.ar-lb {
-	max-width: 100%;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	color: var(--t2);
-}
 .ar-lb.is-branch {
 	max-width: 160px;
 	font-family: var(--mono);
@@ -604,38 +590,47 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
    so do the tones of the layers' lines and their leads (`.ar-tt`,
    lib/v_layer_shapes.luau; their `ok` sits with `.ar-chip.is-ok` in
    base.css, their `bad` below, not bold). */
-.ar-lb.is-strong, .ar-tt.is-strong { color: var(--t1); }
-.ar-lb.is-warn, .ar-tt.is-warn { color: var(--sf-c-warning); }
-.ar-lb.is-accent, .ar-tt.is-accent { color: var(--sf-c-accent); }
+
 /* Git's counts and the PR count are quiet: amber and the accent mean
    needs you and working (user, 2026-11-27). Changes no agent works on
    take the main text colour. Git's counts are Tern's `files` and `push`
    icons with the number. */
-.ar-lb.is-dirty.is-warn { color: var(--t1); }
-.ar-lb:is(.is-dirty, .is-push) { display: inline-flex; align-items: center; gap: 3px; }
-.ar-lb.is-bad { color: var(--sf-c-error); font-weight: 600; }
+.ar-lb.is-strong, .ar-tt.is-strong, .ar-lb.is-dirty.is-warn { color: var(--t1); }
+.ar-lb.is-warn, .ar-tt.is-warn { color: var(--sf-c-warning); }
+.ar-lb.is-accent, .ar-tt.is-accent { color: var(--sf-c-accent); }
+.ar-lb, .ar-lquiet-names, .ar-pother .ar-pfolder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-lb {
+	max-width: 100%;
+	color: var(--t2);
+	&:is(.is-dirty, .is-push) { display: inline-flex; align-items: center; gap: 3px; }
+	&.is-bad { color: var(--sf-c-error); font-weight: 600; }
+}
 .ar-tt.is-bad { color: var(--sf-c-error); }
 .ar-lbits {
-	display: flex;
 	flex: auto;
 	align-items: center;
 	gap: 10px;
-	min-width: 0;
 	flex-wrap: wrap;
+	&.is-go { flex: 0 1 auto; }
 }
 /* Cards by layer (lib/v_layer_cards.luau): a line per folder, its facts
    in the card's columns (layers.css `.ar-lc-*`); the facts of a layer with
    a tap of its own (git) are a button; the name opens the project's page;
    the quiet folders share one line. A fact with a page of its own (a forge
    count) is a link inside that button. The name's 45% is a bar line's. */
-.ar-projects.is-layers .ar-lline > .ar-pname { flex: 0 1 auto; max-width: 45%; }
-.ar-lbits.is-go { flex: 0 1 auto; }
+.ar-projects {
+	&.is-layers .ar-lline > .ar-pname { flex: 0 1 auto; max-width: 45%; }
+
+	/* Each sphere stacks masonry bands without flex wrapping: Tern omits a
+	   wrapped row from the sphere's height. Other folders follows the last band. */
+	&.is-grouped { flex-flow: column nowrap; align-items: stretch; gap: 24px; }
+}
 .ar-lbits.is-go, .ar-pname.is-go { padding: 2px 4px; margin: -2px -4px; }
 .ar-lbits.is-go, .ar-pname.is-go, .ar-lb.is-link { border-radius: var(--_f); cursor: pointer; }
 .ar-lbits.is-go:hover, .ar-pname.is-go:hover, .ar-lb.is-link:hover { background: var(--sf-shade); }
 /* A layer's line or row with no act of its own does nothing: no hover. */
 .ar-app .ar-prow.ar-prow.is-still:hover { background: none; }
-.ar-lquiet-names { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ar-lquiet-names { flex: 1 1 0; min-width: 0; }
 .ar-phead.is-static:hover { background-image: linear-gradient(var(--_h), var(--_h)), linear-gradient(var(--bg-1), var(--bg-1)); }
 .ar-pbox.is-other { order: 9999; }
 .ar-ptile.is-repos, .ar-pbox.is-other .ar-ptile { color: var(--t2); }
@@ -659,25 +654,38 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 }
 /* end short copy */
 
-/* Each sphere stacks masonry bands without flex wrapping: Tern omits a
-   wrapped row from the sphere's height. Other folders follows the last band. */
-.ar-projects.is-grouped { flex-flow: column nowrap; align-items: stretch; gap: 24px; }
 .ar-pgroup {
-	display: flex;
 	flex: none;
 	align-items: flex-start;
-	min-width: 0;
 	gap: 10px;
 	& + .ar-pgroup { padding-top: 14px; border-top: 1px solid var(--l1); }
 }
-.ar-pghead { position: sticky; top: 4px; display: flex; flex: none; flex-direction: column; gap: 3px; box-sizing: border-box; width: 120px; padding: 13px 12px 0 2px; }
+.ar-pghead {
+	position: sticky;
+	top: 4px;
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: 3px;
+	box-sizing: border-box;
+	width: 120px;
+	padding: 13px 12px 0 2px;
+	&.is-none .ar-pgname { color: var(--t3); }
+}
 .ar-pgname { font: 600 13px/1.3 var(--sans); color: var(--t2); overflow-wrap: anywhere; }
-.ar-pghead.is-none .ar-pgname { color: var(--t3); }
-.ar-pgtitle { display: flex; align-items: baseline; gap: 6px; min-width: 0; & > .ar-ptile { align-self: center; } }
+.ar-pgtitle {
+	align-items: baseline;
+	gap: 6px;
+	& > .ar-ptile { align-self: center; }
+}
 .ar-pgcount { font: 400 12px/1.3 var(--sans); color: var(--t3); }
-.ar-pgbody { display: flex; flex: 1 1 0; flex-direction: column; gap: 14px; min-width: 0; }
-.ar-pgcols { display: flex; flex: none; align-items: flex-start; gap: 14px 10px; min-width: 0; }
-.ar-pgbody > .ar-pbox.is-other { flex: none; width: 100%; }
+.ar-pgbody {
+	flex: 1 1 0;
+	flex-direction: column;
+	gap: 14px;
+	& > .ar-pbox.is-other { flex: none; width: 100%; }
+}
+.ar-pgcols { flex: none; align-items: flex-start; gap: 14px 10px; }
 
 /* Dissolve each band's columns into a list in project order. */
 @media (max-width: 1100px) {
@@ -713,13 +721,23 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 }
 
 /* Find's "Other folders" card (0.134.0, lib/v_projects.luau other_card): closed sessions in folders with no project card. */
-.ar-pother .ar-pfolder { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--t3); font-size: 11.5px; }
+.ar-pother .ar-pfolder { flex: none; max-width: 40%; color: var(--t3); font-size: 11.5px; }
 
 /* Kit in the Arena without a matching Spheres (lib/kit_view.luau V.body):
    Spheres' kit.css is absent or older here, so Simul styles this state. */
-.sf-region .kit-a.ar-kit-out { display: flex; flex: auto; flex-direction: column; }
-.sf-region .ar-kit-out > .kit-mx { display: flex; flex: auto; flex-direction: column; align-items: center; justify-content: center; }
-.ar-kit-need { display: flex; flex-direction: column; align-items: center; gap: 12px; max-width: 520px; padding: 24px 16px; text-align: center; }
+.sf-region {
+	& .kit-a.ar-kit-out { display: flex; flex: auto; flex-direction: column; }
+	& .ar-kit-out > .kit-mx { display: flex; flex: auto; flex-direction: column; align-items: center; justify-content: center; }
+}
+.ar-kit-need {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 12px;
+	max-width: 520px;
+	padding: 24px 16px;
+	text-align: center;
+	& > .ar-draft-state { color: var(--t2); font-size: 13px; text-align: left; }
+}
 .ar-kit-need-t { color: var(--t2); font-size: 14px; }
 .ar-kit-need-a { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
-.ar-kit-need > .ar-draft-state { color: var(--t2); font-size: 13px; text-align: left; }

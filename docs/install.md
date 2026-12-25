@@ -152,8 +152,10 @@ and 2 once for each profile.
    `sh "$release_dir/omp/install.sh" --remove`, then restart omp. Without
    this step, omp keeps writing status files.
 3. Run `tern plugin remove simul` for an installed copy or
-   `tern plugin unlink simul` for a linked copy.
-4. Run `tern plugin list` to check that Simul no longer appears.
+   `tern plugin unlink simul` for a linked copy. Do the same for `spheres`,
+   which Simul installs as a second plugin, unless you want to keep it.
+4. Run `tern plugin list` to check that the plugins you removed no longer
+   appear.
 5. Undo the setup that you did by hand:
     - [SketchyBar](guide/bar-and-hotkey.md#set-up-sketchybar): remove the
       `source` line, delete the two `simul.sh` files and reload.

@@ -122,7 +122,8 @@ function layer(file: string, parse: (text: string) => unknown): Layer {
 	// A dangling link reads as null too; it names no config.
 	if (typeof text !== "string") return { exists: text === null && fs.existsSync(file) };
 	try {
-		const config = parse(text);
+		// An empty or comment-only file sets nothing.
+		const config = parse(text) ?? {};
 		return { exists: true, config: isMap(config) ? config : undefined };
 	} catch { return { exists: true }; }
 }

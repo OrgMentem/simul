@@ -103,6 +103,11 @@ test("a rename asks about omp's off settings only where they change what a sessi
 		const project = write(path.join(f.aProject, ".omp/settings.json"), JSON.stringify(off));
 		expect(surprises()).toEqual([expect.stringContaining(line)]);
 		fs.rmSync(project);
+		// An empty and a comment-only config set nothing.
+		write(config, "");
+		write(path.join(f.aProject, ".omp/config.yml"), "# nothing here\n");
+		expect(surprises()).toEqual([]);
+		fs.rmSync(config);
 		write(path.join(f.aProject, ".omp/config.yml"), "disabledExtensions: [");
 		expect(surprises()).toEqual([expect.stringMatching(/^Kit cannot read omp's settings /)]);
 	} finally { f.close(); }

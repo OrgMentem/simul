@@ -1323,7 +1323,8 @@ do
 	check("the count of left-out rows is read back", read ~= nil and read.background_more ~= nil and read.background_more.idle == 5)
 end
 
--- A pane the merged list holds has no closed-window row beside it.
+-- A pane the merged list holds has no closed-window row beside it, and a lead
+-- the merge finds at work loses the reason its own window placed.
 do
 	local own = build({ mk(1, "idle", NOW - 50) }, nil, { window = "main", gen = "g-main",
 		background = { { pane = 11, window = "2", title = "t", project = "p", cwd = "/p", file = "/s.jsonl", working = true, needs = false, since = NOW - 50 },
@@ -1331,6 +1332,15 @@ do
 	local reopened = build({ mk(11, "working", NOW - 60) }, nil, { window = "2", gen = "g-2" })
 	local left = WModel.merge(own, { reopened }, NOW).background or {}
 	check("merge: a background row whose pane a window lists goes", #left == 1 and left[1].pane == 12)
+	local lead = build({ finished(1, NOW - 90) }, { [1] = tf({ turn_started = NOW - 200, turn_at = NOW - 90,
+		handoffs = { { to = 2, at = NOW - 120, id = "m", expects_reply = true } } }) })
+	local alone = find(lead, 1)
+	alone.lane, alone.reason = "needs", { kind = "unanswered", source = "signal" }
+	local worker = build({ mk(2, "working", NOW - 100, { turn_started = NOW - 110, prompt_env = { id = "m", from_pane = 1, from_title = "x", expects_reply = true } }) },
+		nil, { window = "2", gen = "g-2" })
+	local merged = find(WModel.merge(lead, { worker }, NOW), 1)
+	check("merge: a lead at work again keeps no link reason", merged.lane == "working" and merged.reason == nil and merged.turn_reason ~= "unanswered",
+		merged.lane .. " " .. tostring(merged.reason and merged.reason.kind) .. " " .. tostring(merged.turn_reason))
 end
 
 T.done()

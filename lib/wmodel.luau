@@ -453,7 +453,7 @@ end
 -- handed work to a partner that never took it, the classified reason of this
 -- idle spell's turn, else a plain finished turn. A turn written long before the
 -- spell began is an older turn's, and its reason does not apply.
-local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?): C.Reason
+local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?, unlinked: boolean?): C.Reason
 	if agent.undrawn == true then
 		return { kind = "undrawn", source = "signal", open_todos = open_todos(facts) }
 	end
@@ -481,7 +481,7 @@ local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?,
 	if agent.result == "failed" or (facts ~= nil and facts.stop == "error" and of_spell(agent, facts)
 		and (facts.turn_started == nil or (facts.turn_at :: number) >= facts.turn_started)) then
 		return { kind = "failed", source = "signal", open_todos = open }
-	elseif agent.link_reason then
+	elseif agent.link_reason and not unlinked then
 		return agent.link_reason
 	end
 	if facts ~= nil then
@@ -875,7 +875,8 @@ function WModel.build(input: Input): C.List?
 		if lane == "needs" then
 			row.reason = reason_of(agent, facts, d.need, live)
 		end
-		row.turn_reason = (row.reason or reason_of(agent, facts, nil, nil)).kind
+		-- How the turn itself ended: what a message left open is not that.
+		row.turn_reason = (if row.reason ~= nil and row.reason ~= agent.link_reason then row.reason else reason_of(agent, facts, nil, nil, true)).kind
 		if agent.state == "waiting_input" then
 			row.dialog = live or d.dialog
 			-- A prompt without a readable dialog can still have a question in
@@ -1265,6 +1266,9 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 			local target = if p.target then by_pane[p.target] else nil
 			local name = if target then select(2, simul.title_parts(target.title)) or target.title else "Agent"
 			a.reason = { kind = p.kind :: C.ReasonKind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
+		elseif a.lane ~= "needs" and a.reason ~= nil and (a.reason.kind == "unanswered" or a.reason.kind == "not_taken") then
+			-- What its own window could not see it waits for.
+			a.reason = nil
 		end
 	end
 	facts.projects += added_projects

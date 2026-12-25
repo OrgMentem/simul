@@ -5258,7 +5258,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
 	if composer and C.is_command(wanted) then
-		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent))
+		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent) and Model.has_composer(agent))
 		if verdict == "refuse" then
 			-- A held command edited into one omp refuses: its wait ends.
 			if after_stop and draft.after_turn then
@@ -5308,7 +5308,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	elseif literal then
 		notice(roster, "Wait for the turn to end before sending this answer")
 		return
-	elseif mode == nil and C.is_slash(wanted) then
+	elseif mode == nil and C.is_slash(wanted) and Model.has_composer(agent) then
 		-- A slash command runs in omp at once, beside the turn: there is no
 		-- queue to pick (user, 2026-11-04: "sending a /btw message is async
 		-- so the queueing options shouldn't apply"). Code picks a way like a
@@ -5322,6 +5322,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	elseif mode == nil then
 		ui.choosing = pane
 		if not later or C.open_pane(ui) == pane then reveal_reply(roster, agent) end
+		return
+	end
+	-- Another program has no omp composer: a working one takes only a stop and
+	-- send.
+	if answer == nil and mode ~= nil and mode ~= "interrupt" and not Model.has_composer(agent) then
+		notice(roster, "Only omp takes a message while it works: use interrupt and send")
 		return
 	end
 	if mode == "interrupt" then

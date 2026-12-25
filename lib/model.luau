@@ -1578,6 +1578,14 @@ function Model.can_send(agent: C.Agent): boolean
 	return agent.state == "working" or agent.state == "idle"
 end
 
+-- Whether omp's composer can be in the agent's pane: a working agent's steer
+-- and follow-up go through it. Another program (Claude Code, Codex) has none;
+-- an agent with no program, or with an omp session, is taken for omp.
+function Model.has_composer(agent: C.Agent): boolean
+	local program = agent.program
+	return agent.omp_session ~= nil or type(program) ~= "string" or program == "omp"
+end
+
 -- Whether a reply to the agent reaches it mid-turn, so its send asks how omp
 -- takes it (C.Mode), and quick replies (answers to a finished turn) stay off.
 function Model.steers(agent: C.Agent): boolean

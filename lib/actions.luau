@@ -2053,11 +2053,7 @@ end
 -- as `feed` (sandbox, omp 19.5.1, 2026-12-12).
 local function not_omp(ctx: Ctx, pane: number): boolean
 	local agent = Model.by_pane(ctx.agents, pane)
-	if agent == nil or agent.omp_session ~= nil then
-		return false
-	end
-	local program = agent.program
-	return type(program) == "string" and program ~= "omp"
+	return agent ~= nil and not Model.has_composer(agent)
 end
 
 -- What omp runs at once in its pane instead of sending it as a message (a

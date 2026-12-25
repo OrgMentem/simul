@@ -163,7 +163,9 @@ fork, for a rewind to a step inside a turn.
 ## Send to a working agent
 
 A working agent is in the middle of a turn, so the send button offers a choice
-of when the message lands. **steer** and **after the turn** need omp.
+of when the message lands. **steer** and **after the turn** need omp. Another
+agent, such as Claude Code, offers only **interrupt and send**, and shows no
+quick actions while it works.
 
 | Choice | Keys | What happens |
 | --- | --- | --- |

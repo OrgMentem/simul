@@ -1216,6 +1216,7 @@ local MODES: { { mode: C.Mode, label: string, icon: string, title: string } } = 
 local function mode_row(agent: C.Agent): any
 	local kids: { any } = {}
 	for _, choice in MODES do
+		if choice.mode ~= "interrupt" and not Model.has_composer(agent) then continue end
 		table.insert(kids, U.el("button", {
 			key = choice.mode,
 			class = "ar-btn" .. (if choice.mode == "steer" then " is-on" elseif choice.mode == "interrupt" then " is-danger" else ""),

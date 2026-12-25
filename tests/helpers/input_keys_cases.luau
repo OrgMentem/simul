@@ -1241,10 +1241,12 @@ local function crew_switch(R)
 	end
 end
 
--- Sends from a working agent's card: a refusal beside a waiting text, and a
--- held command edited into a refused one.
+-- Sends from a working agent's card: a refusal beside a waiting text, a held
+-- command edited into a refused one, and another program than omp.
 local function working_sends(R)
 	local V = require("../../lib/composer_mark")
+	local Quick = require("../../lib/quick")
+	local Fake = require("./fake_ui")
 	local function card(program)
 		local list = list_with(nil)
 		for _, a in list.agents do
@@ -1302,6 +1304,21 @@ local function working_sends(R)
 	check("a waiting command edited into a refused one ends its wait with why", draft.after_turn == nil and draft.state == "failed"
 		and string.find(draft.detail or "", "/model", 1, true) ~= nil and draft.buf.text == "/model opus", tostring(draft.after_turn) .. " " .. draft.state .. " " .. tostring(draft.detail))
 
+	r, agent = card("claude")
+	check("another program's working card has no quick actions", #Quick.items(r.settings.actions, agent) == 0)
+	for _, text in { "look at the logs", "/compact" } do
+		r, agent = card("claude")
+		type_(r, text)
+		R.send(r, 105)
+		local tree = R.render(r, R.ctx(r))
+		local modes = Fake.by_key(tree, "modes")
+		check("another program's send offers only interrupt and send: " .. text, #sends(r) == 0 and modes ~= nil and #modes.c == 1
+			and modes.c[1].p.key == "interrupt", modes and #modes.c)
+		r.ui.notice = nil
+		R.perform(r, "send-mode", nil, 1)
+		check("and the steer key says why it does nothing: " .. text, #sends(r) == 0 and r.ui.notice ~= nil
+			and string.find(r.ui.notice.text, "interrupt and send", 1, true) ~= nil, r.ui.notice and r.ui.notice.text)
+	end
 end
 
 function Cases.run(R)

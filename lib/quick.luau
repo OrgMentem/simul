@@ -15,6 +15,7 @@
 
 local C = require("./contracts")
 local Commands = require("./commands")
+local Model = require("./model")
 
 local Quick = {}
 
@@ -196,6 +197,11 @@ function Quick.items(actions: { C.QuickAction }, agent: C.Agent, no_plain: boole
 	local q = single(agent)
 	local starred = q ~= nil and q.answer == "choice" and q.options ~= nil and q.recommended ~= nil
 	local out: { Item } = {}
+	-- A working agent takes an action as a steer or a follow-up, which only
+	-- omp's composer does.
+	if Model.steers(agent) and not Model.has_composer(agent) then
+		return out
+	end
 	for n, a in actions do
 		local pick_only = #a.when > 0
 		for _, w in a.when do

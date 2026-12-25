@@ -684,6 +684,15 @@ local function field_rules(R)
 		for c in string.gmatch("fix", ".") do char(R, r, c) end
 		return r, r.ui.drafts["105"]
 	end
+	local function row() return { id = "f", text = "queued words", state = "not_sent", detail = "Not sent: it failed", at = 1 } end
+
+	local r, draft = card()
+	draft.flights = { row() }
+	draft.resend = { prompt = "Go", turn = "t", before = { buf = { text = "" } } }
+	R.send(r, 105)
+	check("a failed row does not block the send of an edit", r.ui.notice ~= nil and not string.find(r.ui.notice.text, "Wait for the current send", 1, true),
+		r.ui.notice and r.ui.notice.text)
+
 	-- A step runs before the message: what is put in the field ends the hold.
 	local function stepping()
 		local held, field = card(function(a)
@@ -698,7 +707,7 @@ local function field_rules(R)
 	end
 	local Pastes = require("../../lib/pastes")
 	Pastes.set_dir("/tmp/simul")
-	local r, draft = stepping()
+	r, draft = stepping()
 	R.perform(r, "reply", "105")
 	key(R, r, { name = "paste", text = string.rep("the error line\n", 80) })
 	check("a long paste ends the hold at once", not V.held(r.ui, 105) and #Pastes.tokens(draft.buf.text) == 1 and string.sub(draft.buf.text, 1, 3) == "fix", draft.buf.text)

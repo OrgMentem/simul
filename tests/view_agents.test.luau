@@ -1538,6 +1538,19 @@ do
 	local by_you = open_ctx()
 	by_you.detail.stream.prompt = "Look at the tests."
 	check("prompt: yours has the pen", Fake.by_key(Fake.by_key(open_card_of(by_you), "p-prompt"), "edit") ~= nil)
+	-- A row that will never go leaves the pen; one that omp holds takes it.
+	local function penned(state: string): boolean
+		local ctx = open_ctx()
+		ctx.detail.stream.prompt = "Look at the tests."
+		for _, agent in sample.list.agents do
+			if agent.pane == ctx.detail.pane then
+				Reply.draft(ctx.ui, agent, NOW).flights = { { id = "f", text = "words", state = state, mode = "steer", at = 1 } }
+			end
+		end
+		return Fake.by_key(Fake.by_key(open_card_of(ctx), "p-prompt"), "edit") ~= nil
+	end
+	check("prompt: a failed row leaves the pen", penned("not_sent"))
+	check("prompt: a queued row takes it", not penned("queued"))
 	local by_guest = open_ctx()
 	by_guest.images = { ["/tmp/simul-test.png"] = { blob = "fixture-image" } }
 	by_guest.detail.stream.prompt = "[LEAD session] Look at @/tmp/simul-test.png."

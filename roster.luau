@@ -8187,7 +8187,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local Resend = require("./lib/resend")
 			if draft.resend ~= nil then
 				Resend.cancel(draft)
-			elseif not (Reply.in_flight(draft) or draft.flights ~= nil or draft.stopping or draft.after_turn or draft.rewinding ~= nil) then
+			elseif not (Reply.in_flight(draft) or Reply.newest_held(draft) ~= nil or draft.stopping or draft.after_turn or draft.rewinding ~= nil) then
 				Resend.start(draft, prompt, turn_text)
 				ui.editing = agent.pane
 				queue_frame(roster, nil, card_path(roster, agent) .. ".reply.editor")

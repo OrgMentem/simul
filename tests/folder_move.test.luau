@@ -1172,6 +1172,17 @@ for _, form in { "table", "packed" } do
 	assert(probes("probes_v1")[FROM] == nil and probes("probes_v1")[TO].at == 4)
 	assert(probes("probe_history_v1")[TO][1].items["f:" .. TO .. "/AGENTS.md"] == 20)
 	assert(data.settings.primary.one == TO .. "/sub" and data.settings.logos.one == TO .. "/logo.svg")
+	-- An image picked in the mark menu is stored as `~/…`.
+	do
+		local home = assert(string.match(FROM, "^(/[^/]+)/"), "setup: a folder above")
+		local stored = { logos = { one = "~" .. FROM:sub(#home + 1) .. "/docs/logo.svg", other = "~/elsewhere.svg" } }
+		local short = { json = json, getenv = function(k) return if k == "HOME" then home else nil end, fs = api.fs,
+			kv = { get = function(k) return if k == "settings" then copy(stored) else nil end, set = function(k, v) if k == "settings" then stored = copy(v) end end } }
+		assert(#Keys.apply(short, { from = FROM, to = TO, project = "one", agents = {} }) == 0)
+		local want = if TO:sub(1, #home + 1) == home .. "/" then "~" .. TO:sub(#home + 1) else TO
+		assert(stored.logos.one == want .. "/docs/logo.svg", stored.logos.one)
+		assert(stored.logos.other == "~/elsewhere.svg")
+	end
 	Keys.apply(api, move)
 	assert(probes("probe_history_v1")[TO][1].at == 3)
 	assert(type(data.probes_v1) == "string" and type(data.probe_history_v1) == "string")

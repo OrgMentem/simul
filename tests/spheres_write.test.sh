@@ -9,8 +9,7 @@
 # as it was before (or still absent).
 set -u
 cd "$(dirname "$0")/.."
-package=${1:-$PWD}
-SCRIPT=$package/tools/spheres-write.sh
+SCRIPT=$PWD/tools/spheres-write.sh
 fail=0
 check() { if [ "$2" = 0 ]; then echo "ok   $1"; else echo "FAIL $1"; fail=1; fi; }
 
@@ -130,7 +129,7 @@ check "two writers on the same read: one writes, the other is told the file chan
 # Prepare requests through the production Luau writer, then execute its real
 # lock/compare/rename script. The CLI has no filesystem API, so only IO is fake.
 mkdir -p "$tmp/lib"
-cp "$package/lib/spheres.luau" "$package/lib/spheres_file.luau" "$package/lib/ojson.luau" "$package/lib/once.luau" "$package/lib/trim.luau" "$tmp/lib/"
+cp lib/spheres.luau lib/spheres_file.luau lib/ojson.luau lib/once.luau lib/trim.luau "$tmp/lib/"
 cat >"$tmp/mode-requests.luau" <<'LUA'
 local J = require("./lib/ojson")
 local Spheres = require("./lib/spheres")

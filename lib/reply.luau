@@ -1235,6 +1235,13 @@ function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, go
 	for _, draft in ui.drafts do
 		local flights, pane = draft.flights, draft.pane
 		local typed: string? = Reply.typed(draft)
+		-- Under the pen, a message not changed went before: only the reply it
+		-- was put above is unsent (lib/resend.luau).
+		local resend = draft.resend
+		if resend ~= nil and resend.going == nil then
+			local own = if resend.before.predicted == nil then resend.before.buf.text else ""
+			if typed == resend.prompt or typed == resend.prompt .. "\n" .. own then typed = own end
+		end
 		if blank(typed :: string) or draft.secret or draft.told == typed or Reply.console(draft) ~= nil then typed = nil end
 		if flights == nil and typed == nil then continue end
 		local listed = false

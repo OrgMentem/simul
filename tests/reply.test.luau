@@ -1634,6 +1634,20 @@ do
 		local said = lost(setup)
 		check("never told: " .. name, said == nil, said)
 	end
+	-- The pen: the message went before; your reply under it did not.
+	local Resend = require("../lib/resend")
+	for name, case in {
+		["alone"] = { "", "", nil },
+		["above a reply"] = { "and the docs", "", "and the docs" },
+		["changed"] = { "", " today", "Fix the parser today" },
+	} :: { [string]: any } do
+		local said = lost(function(draft)
+			typed(draft, case[1])
+			Resend.start(draft, "Fix the parser", "1.000")
+			typed(draft, case[2])
+		end)
+		check("a sent message under the pen, " .. name, said == (if case[3] ~= nil then "Not sent, the agent left the list: " .. case[3] else nil), said)
+	end
 end
 
 T.done()

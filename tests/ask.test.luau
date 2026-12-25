@@ -126,7 +126,7 @@ do
 	check("the card is found past 600 transcript nodes", Ask.read_card(surface) ~= nil)
 
 	local function want(j: number, extra: any): any
-		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, own = "", text = "", notes = {}, labels = {} }
+		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, off = {}, notes = {}, labels = {} }
 		for k, v in extra do
 			f[k] = v
 		end
@@ -134,7 +134,7 @@ do
 	end
 	local function step(read: Ask.Read?, fields: { any }, progress: Ask.Progress?): (string, string, string?, Ask.Progress)
 		local p = progress or { submitted = false }
-		local ev, status, why = Ask.converge(read, { tabs = { "" }, fields = fields }, p)
+		local ev, status, why = Ask.converge(read, { tabs = { "" }, changes = fields }, p)
 		return show(ev), status, why, p
 	end
 	local ev, status = step(start, { want(4, { picks = { 2 } }), want(2, { kind = "many", multi = true, picks = { 1, 2 } }) })
@@ -250,14 +250,14 @@ do
 		return found
 	end
 	local function want(j: number, extra: any): any
-		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, own = "", text = "", notes = {}, labels = {} }
+		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, off = {}, notes = {}, labels = {} }
 		for k, v in extra do
 			f[k] = v
 		end
 		return f
 	end
 	local function step(read: Ask.Read, fields: { any }): string
-		local events = Ask.converge(read, { tabs = { "" }, fields = fields }, { submitted = false })
+		local events = Ask.converge(read, { tabs = { "" }, changes = fields }, { submitted = false })
 		return show(events)
 	end
 	local editor = "main/9/body/g0/q0/f0/note0/input"

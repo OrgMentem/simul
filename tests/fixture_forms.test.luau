@@ -126,7 +126,7 @@ end
 -- then Submit sends it; the agent works.
 do
 	local target = FormAnswers.target(state)
-	check("only the fields the card changed go", #target.fields == 3, tostring(#target.fields))
+	check("only the fields the card changed go", #target.changes == 3, tostring(#target.changes))
 	local review: { [string]: string }? = nil
 	local status, why, steps = converge(target, function(ev: Ask.Event)
 		if ev.act == "submit" then

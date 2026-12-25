@@ -39,7 +39,7 @@ do
 	FormAnswers.apply(state, { field = 2, pick = 2 })
 	FormAnswers.apply(state, { field = 2, pick = 1 })
 	local target = FormAnswers.target(state)
-	check("a check toggles without changing another check", target.fields[2].picks[1] == 2 and #target.fields[2].picks == 1)
+	check("a check toggles without changing another check", target.changes[2].picks[1] == 2 and #target.changes[2].picks == 1)
 
 	local agent: any = { pane = 5, state = "waiting_input", dialog = pane }
 	local list: any = { agents = { agent } }
@@ -84,14 +84,14 @@ do
 	FormAnswers.apply(noop, { field = 1, pick = 1 })
 	sync(beta)
 	check("tapping the selected radio leaves the next pane change alone",
-		field_at(agent.dialog, 1).picked[2] and #FormAnswers.target(noop).fields == 0)
+		field_at(agent.dialog, 1).picked[2] and #FormAnswers.target(noop).changes == 0)
 	local reverted = assert(FormAnswers.start(spec, pane, live_of(pane)))
 	states[5] = reverted
 	FormAnswers.apply(reverted, { field = 1, pick = 2 })
 	FormAnswers.apply(reverted, { field = 1, pick = 1 })
 	sync(beta)
 	check("a deliberate revert still overrides a later pane change",
-		field_at(agent.dialog, 1).picked[1] and #FormAnswers.target(reverted).fields == 1)
+		field_at(agent.dialog, 1).picked[1] and #FormAnswers.target(reverted).changes == 1)
 
 	local min_html = string.gsub(HTML, 'name="comment"', 'name="comment" minlength="6"')
 	FormAnswers.source = function() return Form.parse(min_html) end
@@ -108,13 +108,13 @@ do
 	sync(summary)
 	check("a new folded summary leaves validation to omp without editing the value",
 		field_at(agent.dialog, 3).value == "world" and field_at(agent.dialog, 3).folded == true
-			and FormAnswers.apply(validation, { submit = true }) == "ready" and #FormAnswers.target(validation).fields == 0)
+			and FormAnswers.apply(validation, { submit = true }) == "ready" and #FormAnswers.target(validation).changes == 0)
 	field_at(full, 3).value = "world"
 	sync(full)
 	check("reopening the editor restores validation of the full value", FormAnswers.apply(validation, { submit = true }) == "errors")
 	FormAnswers.apply(validation, { field = 3, text = "world\n\n" })
 	check("an explicit text edit supplies the full replacement",
-		FormAnswers.apply(validation, { submit = true }) == "ready" and FormAnswers.target(validation).fields[1].text == "world\n\n")
+		FormAnswers.apply(validation, { submit = true }) == "ready" and FormAnswers.target(validation).changes[1].text == "world\n\n")
 end
 
 -- omp 19's card (tests/samples/cards.luau): no tabs, so the store holds every
@@ -144,7 +144,7 @@ do
 		FormAnswers.apply(state, { field = 3, text = "hi" })
 		local target = FormAnswers.target(state)
 		check("card: Submit sends a changed field by its place in the whole form",
-			#target.fields == 1 and target.fields[1].t == 1 and target.fields[1].j == 3 and target.fields[1].f == 2)
+			#target.changes == 1 and target.changes[1].t == 1 and target.changes[1].j == 3 and target.changes[1].f == 2)
 	end
 	-- omp clips a long pill itself, shorter than the card's clip: the store
 	-- still starts (2026-11-19: it did not, and every pick reverted).
@@ -172,7 +172,7 @@ do
 		check("other: a second tap changes nothing", FormAnswers.apply(other_state, { field = 1, other = true }) == nil)
 		FormAnswers.apply(other_state, { field = 1, other = false })
 		check("other: its field closing blank puts Stable back", channel().picked[1] == true and channel().other_on == nil)
-		check("other: previewing and closing Other stages no Submit edit", #FormAnswers.target(other_state).fields == 0)
+		check("other: previewing and closing Other stages no Submit edit", #FormAnswers.target(other_state).changes == 0)
 		FormAnswers.apply(other_state, { field = 1, other = true })
 		FormAnswers.apply(other_state, { field = 1, text = "  " })
 		check("other: blank text sent puts Stable back too", channel().picked[1] == true and channel().other_on == nil)
@@ -200,7 +200,7 @@ do
 		FormAnswers.apply(blank, { field = 1, note = 1, text = "after the freeze" })
 		FormAnswers.apply(blank, { field = 1, text = "nightly" })
 		FormAnswers.apply(blank, { field = 1, text = "" })
-		local sent = FormAnswers.target(blank).fields[1]
+		local sent = FormAnswers.target(blank).changes[1]
 		check("other: erasing Other keeps the note on an option", sent ~= nil and sent.notes["1"] == "after the freeze" and sent.picks[1] == 1)
 	else
 		check("other: a store starts", false)
@@ -350,7 +350,7 @@ do
 		return table.concat(out, ",")
 	end
 	local function picks(state: FormAnswers.State): string
-		return table.concat(FormAnswers.target(state).fields[1].picks, ",")
+		return table.concat(FormAnswers.target(state).changes[1].picks, ",")
 	end
 
 	local late = folded({ 1, 2, 3, 7 }, { 7 })
@@ -389,6 +389,70 @@ do
 	local events = Ask.converge(open({ 1, 2, 3, 4, 5, 6 }), target, { submitted = false, settled = {} })
 	check("pills: ticks that the card cannot see stay, its own changes go", sent(events) == "c/f0/o1,c/f0/o7", sent(opening) .. " / " .. sent(events))
 
+	-- Submit applies what you changed on the card to the pane as it then is.
+	local spec10 = form("opt")
+	local function changed(first: Ask.Read, change: { [string]: any }): FormAnswers.State
+		local state = assert(start(spec10, first))
+		FormAnswers.apply(state, change)
+		return state
+	end
+	local function after(state: FormAnswers.State, now: Ask.Read): string
+		return sent((Ask.converge(now, FormAnswers.target(state), { submitted = false })))
+	end
+	local function follow(state: FormAnswers.State, now: Ask.Read): C.FormField
+		FormAnswers.source = function() return state.spec end
+		local seen = { pane = 5, state = "waiting_input", dialog = Ask.dialog(now) } :: any
+		FormAnswers.sync({ [5] = state }, { agents = { seen } } :: any, function() return seen end)
+		return field_at(seen.dialog, 1)
+	end
+	local all = { 1, 2, 3, 4, 5, 6 }
+	-- R1: the field opens in the pane between the change and Submit.
+	local r1 = changed(six, { field = 1, pick = 8 })
+	local shown = follow(r1, open(all))
+	check("changes: an unfolded field's ticks show, with yours on top", shown.picked[5] == true and shown.picked[8] == true and shown.unseen == nil)
+	check("changes: they are not unticked", after(r1, open(all)) == "c/f0/o7", after(r1, open(all)))
+	-- A reload in between.
+	local reloaded = changed(six, { field = 1, pick = 8 })
+	reloaded.session, reloaded.since = "s", 1
+	local waiting = { pane = 5, state = "waiting_input", omp_session = "s", since = 1, dialog = Ask.dialog(open(all)) } :: any
+	local saved = json.decode(json.encode(FormAnswers.dump({ [5] = reloaded }, {}, { agents = { waiting } } :: any, function() return waiting end)))
+	local states: { [number]: FormAnswers.State } = {}
+	FormAnswers.source = function() return spec10 end
+	FormAnswers.restore(states, saved, { agents = { waiting } } :: any, function() return waiting end, function() return false end)
+	check("changes: a reload keeps your change and unticks nothing", states[5] ~= nil and after(states[5], open(all)) == "c/f0/o7", states[5] ~= nil and after(states[5], open(all)) or "no store")
+	-- R2: a pill you untick in the pane.
+	local r2 = changed(six, { field = 1, pick = 8 })
+	local without = { 2, 3, 4, 5, 6 }
+	shown = follow(r2, folded({ 2, 3, 4, 5 }, without))
+	check("changes: the card shows the pill you unticked", shown.picked[1] ~= true)
+	check("changes: it is not ticked again", after(r2, open(without)) == "c/f0/o7", after(r2, open(without)))
+	-- R3: a note you wrote in the pane on a folded field.
+	local r3 = changed(folded({ 2, 1, 3, 4 }, { 2 }), { field = 1, pick = 1 })
+	local noted = open({ 2 })
+	;(noted.fields :: any)[1].items[2].note = "keep me"
+	check("changes: a note set in the pane stays", after(r3, noted) == "c/f0/o0", after(r3, noted))
+	-- R4: a long Other answer that omp's pill cuts.
+	local cut = folded({ 1, 2, 3, 4 }, { 1 })
+	table.insert((cut.fields :: any)[1].items, { id = "c/po", kind = "other", label = "Other: a long answ…", picked = true, recommended = false, detail = "a long answ…" })
+	local r4 = changed(cut, { field = 1, pick = 2 })
+	local long_other = open({ 1 })
+	local row = (long_other.fields :: any)[1].items[11]
+	row.picked, row.detail = true, "a long answer of my own that omp cuts"
+	;(long_other.fields :: any)[1].editor = "ed"
+	;(long_other.fields :: any)[1].text = row.detail
+	check("changes: a long Other set in the pane stays", after(r4, long_other) == "c/f0/o1", after(r4, long_other))
+	-- A change that the pane already has, and one you take back.
+	local had = changed(open({}), { field = 1, pick = 3 })
+	check("changes: a tick the pane already has is not toggled", after(had, open({ 3 })) == "action", after(had, open({ 3 })))
+	local back = changed(open({ 2 }), { field = 1, pick = 3 })
+	FormAnswers.apply(back, { field = 1, pick = 3 })
+	check("changes: a change you take back is gone", after(back, open({ 2, 3 })) == "action", after(back, open({ 2, 3 })))
+	-- Mixed halves of a reload: an old roster's target, and an old window's read of this one.
+	local _, status = Ask.converge(open({}), { tabs = { "" }, fields = { { t = 1, j = 1, f = 0, kind = "many", multi = true, picks = {}, own = "", text = "", notes = {}, labels = {} } } }, { submitted = false })
+	check("changes: an old roster's whole fields are refused", status == "refused", status)
+	local made = FormAnswers.target(had) :: any
+	check("changes: an old window finds no list to apply", made.fields == nil)
+
 	-- A window that publishes no option numbers: no store, so nothing is sent.
 	local bare = Ask.dialog(late)
 	local live = live_of(bare)
@@ -397,13 +461,6 @@ do
 	fields[1].at = nil
 	live.fields = fields
 	check("pills: pills with no numbers are refused", FormAnswers.start(form("opt"), bare, live) == nil)
-	-- A roster that does not say which ticks it cannot see.
-	local older = table.clone(target) :: any
-	older.fields = { table.clone(target.fields[1]) }
-	older.fields[1].unknown = nil
-	local _, status = Ask.converge(six, older, { submitted = false })
-	check("pills: an answer that does not name them is refused", status == "refused", status)
-
 	-- A tick past the card's 20 options that comes after the card's edit.
 	local many = ""
 	for n = 1, 22 do many ..= string.format('<label><input type="checkbox" name="f" value="%d"> opt%d</label>', n, n) end

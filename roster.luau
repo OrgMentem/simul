@@ -5063,8 +5063,8 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local target = require("./lib/form_answers").target(state)
 	local images: boolean? = nil
 	for path in state.pictures or {} do
-		for _, field in target.fields do
-			local words = field.text .. "\n" .. field.own
+		for _, field in target.changes do
+			local words = (field.text or "") .. "\n" .. (field.own or "")
 			for _, note in field.notes do words ..= "\n" .. note end
 			if string.find(words, path, 1, true) ~= nil then images = true end
 		end

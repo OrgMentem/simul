@@ -3,13 +3,15 @@
 -- Simul validates the answers locally and sends them together at Submit.
 --
 -- A store per pane (`State`) holds every field of the form as the `ask`
--- call's `html` sets it (lib/form.luau). Each field keeps what omp shows
--- separately from an explicit card edit. The card shows the edit, if any.
+-- call's `html` sets it (lib/form.luau). Each field keeps the pane's latest
+-- read and, apart from it, only what you changed on the card (`Changes`): per
+-- option on or off, per note, Other's text, a text field's text. The card
+-- shows the changes on the read.
 -- The card shows the store (`FormAnswers.dialog`) in place of the dialog the
 -- list read, and nothing goes to omp per change. At Submit the card checks
--- the form as omp does (`check`); with no error it sends the fields it
--- changed (`target`) as one `answer` record, and the window brings omp's form
--- to them and presses Submit (lib/ask.luau `Ask.converge`). omp's Submit is
+-- the form as omp does (`check`); with no error it sends your changes
+-- (`target`) as one `answer` record, and the window applies them to omp's
+-- form as it then is, touches nothing else, and presses Submit (lib/ask.luau `Ask.converge`). omp's Submit is
 -- the last check: a refusal with errors on omp's fields drops the store, and
 -- the card shows omp's form, which then holds the card's answers. Any other
 -- refusal keeps the store for another Submit.
@@ -40,18 +42,26 @@ export type Value = {
 	notes: { [string]: string },
 }
 
+-- What you changed on the card: `picks` by option number (true on, false
+-- off), Other's text ("" turns Other off), a text field's text, and notes by
+-- option number as a string ("" removes one). A change you take back (the
+-- card then shows what the pane has) is dropped.
+type Changes = {
+	picks: { [number]: boolean },
+	own: string?,
+	text: string?,
+	notes: { [string]: string },
+}
+
 type FieldState = {
-	pane: Value,
+	pane: Value, -- the pane's latest read
 	known: boolean,
 	summary: boolean?, -- the pane showed folded text instead of its full value
+	unseen: boolean?, -- so many ticks that omp's pills may leave one out
 	pane_error: string?,
-	edit: Value?, -- only explicit edits go to omp
+	ch: Changes?,
 	error: string?, -- the card's own Submit check
-	pending_other: boolean?, -- opening Other previews a pick, but is not an edit
-	-- Picks omp's pills left out, so the card does not know them (0: Other),
-	-- and those the card changed.
-	unknown: { number }?,
-	touched: { [number]: boolean }?,
+	pending_other: boolean?, -- opening Other previews a pick, but is not a change
 }
 
 type Review = {
@@ -77,12 +87,11 @@ export type State = {
 	flat: boolean?,
 }
 
--- The fields of the Submit record (`FormAnswers.target`), one per field the
--- card changed. `t`: its tab; `j`: its place in the tab; `f`: its index in the
--- whole form (0-based, as omp's `edit:<f>`); `picks`: the option numbers;
--- `own`: Other's text ("" for none); `text`: a text field's; `notes`: by
--- option number as a string; `labels`: the options' labels (omp's note says
--- "Note for <label>").
+-- One changed field of the Submit record (`FormAnswers.target`). `t`: its
+-- tab; `j`: its place in the tab; `f`: its index in the whole form (0-based,
+-- as omp's `edit:<f>`); `picks` and `off`: the option numbers to tick and to
+-- untick; `own`, `text`, `notes`: as `Changes`; `labels`: the options' labels
+-- (omp's note says "Note for <label>").
 export type TargetField = {
 	t: number,
 	j: number,
@@ -90,13 +99,15 @@ export type TargetField = {
 	kind: string,
 	multi: boolean,
 	picks: { number },
-	own: string,
-	text: string,
+	off: { number },
+	own: string?,
+	text: string?,
 	notes: { [string]: string },
 	labels: { string },
-	unknown: { number }, -- picks to leave as the pane has them (FieldState)
 }
-export type Target = { ask: string?, tabs: { string }, fields: { TargetField } }
+-- `changes`, not `fields`: a window or roster from before a reload finds no
+-- list it knows and refuses.
+export type Target = { ask: string?, tabs: { string }, changes: { TargetField } }
 
 -- The whole form of a pane's open ask, or nil (set by the roster).
 FormAnswers.source = function(_pane: number): Form.Spec?
@@ -161,6 +172,35 @@ local function answer_text(field: Form.Field, value: Value): string
 	return table.concat(parts, ", ")
 end
 
+-- What the card shows of a field: your changes on the pane's read.
+local function view(field: Form.Field, entry: FieldState): Value
+	local ch, pane = entry.ch, entry.pane
+	if ch == nil then
+		return pane
+	end
+	local one = field.kind == "one"
+	local picked = next(ch.picks) ~= nil
+	local picks = if one and picked then {} else table.clone(pane.picks)
+	for n, on in ch.picks do
+		picks[n] = on or nil
+	end
+	local own, other = pane.own, pane.other
+	if ch.own ~= nil then
+		own = ch.own
+		other = string.find(own, "%S") ~= nil
+		if one and other then
+			table.clear(picks)
+		end
+	elseif one and picked then
+		own, other = "", false
+	end
+	local notes = table.clone(pane.notes)
+	for i, note in ch.notes do
+		notes[i] = if note == "" then nil else note
+	end
+	return { picks = picks, other = other, own = own, text = ch.text or pane.text, notes = notes }
+end
+
 local function review_answer(field: Form.Field, value: Value): string
 	local answer = trim(answer_text(field, value))
 	return if answer == "" then "—" else simul.clip(answer, LIMIT.answer)
@@ -175,7 +215,7 @@ local function update_review(state: State, fi: number)
 	if i ~= nil then
 		local row = review.answers[i]
 		local entry = state.fields[fi]
-		local shown = review_answer(state.spec.fields[fi], entry.edit or entry.pane)
+		local shown = review_answer(state.spec.fields[fi], view(state.spec.fields[fi], entry))
 		if row.v ~= shown then
 			review.answers[i] = { k = row.k, v = shown }
 		end
@@ -200,7 +240,7 @@ local function read_review(state: State, live: C.Live)
 				if entry.known and row.v ~= review_answer(field, entry.pane) then
 					-- The pane has a newer answer, but Review has no full value.
 					entry.known = false
-					if entry.edit == nil then
+					if entry.ch == nil then
 						entry.error = nil
 					end
 				end
@@ -209,7 +249,7 @@ local function read_review(state: State, live: C.Live)
 	end
 	state.review = { answers = answers, notice = live.notice, rows = rows }
 	for fi, entry in state.fields do
-		if entry.edit ~= nil then
+		if entry.ch ~= nil then
 			update_review(state, fi)
 		end
 	end
@@ -292,33 +332,24 @@ function FormAnswers.text_error(field: Form.Field, text: string): string?
 	return (check(field, { picks = {}, other = false, own = "", text = text, notes = {} }, nil))
 end
 
--- Check edits first, then pane values. omp checks what the card cannot tell.
+-- Check the pane's value with your changes on it. A tick the card cannot see
+-- counts as an answer; omp checks what the card cannot tell.
 local function check_entry(field: Form.Field, entry: FieldState): (string?, boolean)
-	if entry.edit ~= nil then
-		return check(field, entry.edit, nil)
-	end
-	if entry.known then
-		return check(field, entry.pane, entry.summary)
-	end
-	return nil, false
-end
-
--- The picks the card does not know and did not change.
-local function unknown_of(entry: FieldState): { number }
-	local out: { number } = {}
-	local touched = entry.touched
-	for _, n in entry.unknown or {} do
-		if touched == nil or not touched[n] then
-			table.insert(out, n)
+	local ch = entry.ch
+	if field.kind ~= "text" then
+		if entry.unseen then
+			return nil, true
 		end
+	elseif ch == nil or ch.text == nil then
+		if entry.known then
+			return check(field, entry.pane, entry.summary)
+		end
+		return nil, false
 	end
-	return out
-end
-
-local function touch(entry: FieldState, n: number)
-	local touched = entry.touched or {}
-	touched[n] = true
-	entry.touched = touched
+	if ch == nil and not entry.known then
+		return nil, false
+	end
+	return check(field, view(field, entry), nil)
 end
 
 -- Shape local edits with Ask.dialog, the same way it shapes the pane's read.
@@ -361,7 +392,7 @@ local function read_of(state: State): Ask.Read
 				end
 			end
 			if seen == nil and field.name ~= "" then
-				local answer = answer_text(field, entry.edit or entry.pane)
+				local answer = answer_text(field, view(field, entry))
 				table.insert(read.answers, { k = field.question, v = if answer ~= "" then answer else "—" })
 			end
 		end
@@ -378,8 +409,8 @@ local function read_of(state: State): Ask.Read
 	for _, fi in tab.fields do
 		local field = spec.fields[fi]
 		local entry = state.fields[fi]
-		local value = entry.edit or entry.pane
-		local error = (if entry.edit == nil then entry.pane_error else nil) or entry.error
+		local value = view(field, entry)
+		local error = (if entry.ch == nil then entry.pane_error else nil) or entry.error
 		if field.kind == "text" then
 			table.insert(fields, {
 				label = field_label(field),
@@ -387,21 +418,19 @@ local function read_of(state: State): Ask.Read
 				items = {},
 				multi = false,
 				value = value.text,
-				fold = if entry.edit == nil and entry.summary then "card" else nil,
+				fold = if (entry.ch == nil or entry.ch.text == nil) and entry.summary then "card" else nil,
 				error = error,
 			} :: Ask.Field)
 		else
 			local items: { Ask.Item } = {}
 			local pending = entry.pending_other == true
 			for i, option in field.options do
-				-- The card never changes a pick past its options: the pane's counts.
-				local picks = if i > LIMIT.field_options and field.kind == "many" then entry.pane.picks else value.picks
 				table.insert(items, {
 					id = "card/o" .. tostring(i - 1),
 					kind = "option",
 					n = i,
 					label = option.label,
-					picked = picks[i] == true and (not pending or field.kind ~= "one"),
+					picked = value.picks[i] == true and (not pending or field.kind ~= "one"),
 					recommended = false,
 					note = value.notes[tostring(i)],
 				} :: Ask.Item)
@@ -424,7 +453,7 @@ local function read_of(state: State): Ask.Read
 				items = items,
 				multi = field.kind == "many",
 				error = error,
-				unseen = #unknown_of(entry) > 0 or nil,
+				unseen = entry.unseen,
 			} :: Ask.Field)
 		end
 	end
@@ -584,37 +613,23 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 		else
 			local picks: { boolean } = seen.picked
 			local at = if seen.folded then seen.at else nil
-			-- omp keeps room for every ticked pill up to LIMIT.pills: with
-			-- fewer ticked, or no "+N", every tick shows.
+			table.clear(value.picks)
 			local ticked = (if seen.beyond ~= nil then #seen.beyond else 0) + (if seen.own ~= nil then 1 else 0)
-			for _, picked in picks do
+			for i, picked in picks do
 				if picked then
+					value.picks[if at ~= nil then at[i] else i] = true
 					ticked += 1
 				end
-			end
-			local whole = not (seen.folded and seen.partial and ticked >= LIMIT.pills)
-			if initial or whole then
-				table.clear(value.picks)
-			end
-			for i, picked in picks do
-				value.picks[if at ~= nil then at[i] else i] = if picked then true else nil
 			end
 			-- The pane's picks past the card's options count as answers.
 			for _, i in seen.beyond or {} do
 				value.picks[i] = true
 			end
+			-- omp keeps room for every ticked pill up to LIMIT.pills: with
+			-- fewer ticked, or no "+N", every tick shows.
+			entry.unseen = if field.kind == "many" and seen.folded and seen.partial and ticked >= LIMIT.pills then true else nil
 			value.own = seen.own or ""
 			value.other = value.own ~= ""
-			entry.unknown = nil
-			if not whole and field.kind == "many" then
-				local unknown: { number } = if field.other and seen.own == nil then { 0 } else {}
-				for n = 1, #field.options do
-					if (at == nil or table.find(at, n) == nil) and (seen.beyond == nil or table.find(seen.beyond, n) == nil) then
-						table.insert(unknown, n)
-					end
-				end
-				entry.unknown = unknown
-			end
 			if not seen.folded then
 				table.clear(value.notes)
 				local notes: { [string]: string }? = seen.notes
@@ -628,12 +643,10 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 		entry.pane_error = seen.error
 		-- A fresh read must not erase a card validation error while the
 		-- pane's value still fails the same check.
-		if entry.error ~= nil and entry.edit == nil then
+		if entry.error ~= nil and entry.ch == nil then
 			entry.error = (check_entry(field, entry))
 		end
-		if entry.edit == nil then
-			update_review(state, fi)
-		end
+		update_review(state, fi)
 	end
 	return true
 end
@@ -727,18 +740,18 @@ local function submit(state: State): string
 	return "ready"
 end
 
-local function edit_for(entry: FieldState, choice: boolean): Value
-	local existing = entry.edit
-	if existing ~= nil then
-		return existing
+local function changes_of(entry: FieldState): Changes
+	local ch: Changes = entry.ch or { picks = {}, notes = {} }
+	entry.ch = ch
+	return ch
+end
+
+-- Drops a field's changes once none is left.
+local function tidy(entry: FieldState)
+	local ch = entry.ch
+	if ch ~= nil and next(ch.picks) == nil and next(ch.notes) == nil and ch.own == nil and ch.text == nil then
+		entry.ch = nil
 	end
-	local value = table.clone(entry.pane)
-	if choice then
-		value.picks = table.clone(value.picks)
-		value.notes = table.clone(value.notes)
-	end
-	entry.edit = value
-	return value
 end
 
 -- One change the card makes (roster.luau, lib/form_answers' callers):
@@ -785,30 +798,33 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 	end
 	local field = state.spec.fields[fi]
 	local entry = state.fields[fi]
-	local before = entry.edit or entry.pane
+	local before = view(field, entry)
+	local pane = entry.pane
 	if type(change.note) == "number" and type(change.text) == "string" then
 		if field.kind == "text" or field.options[change.note] == nil then
 			return nil
 		end
-		local value = edit_for(entry, true)
-		value.notes[tostring(change.note)] = if trim(change.text) ~= "" then change.text else nil
+		local key = tostring(change.note)
+		local note = if trim(change.text) ~= "" then change.text else ""
+		changes_of(entry).notes[key] = if note == (pane.notes[key] or "") then nil else note
 	elseif type(change.text) == "string" then
 		if field.kind == "text" then
-			edit_for(entry, false).text = change.text
+			local back = entry.known and not entry.summary and change.text == pane.text
+			changes_of(entry).text = if back then nil else change.text
 		elseif field.other then
 			local other = string.find(change.text, "%S") ~= nil
 			entry.pending_other = nil
 			if not other and not before.other then
 				return "unchanged" -- closing an empty Other editor is not an answer
 			end
-			local value = edit_for(entry, true)
-			touch(entry, 0)
-			value.own, value.other = change.text, other
-			if field.kind == "one" and other then
-				table.clear(value.picks)
-			elseif field.kind == "one" and next(value.picks) == nil and not entry.pane.other then
-				-- omp cannot clear a radio: the card shows the pick omp keeps.
-				value.picks = table.clone(entry.pane.picks)
+			local ch = changes_of(entry)
+			local own = if other then change.text else ""
+			if field.kind == "one" then
+				-- omp cannot clear a radio: a blank takes your change back.
+				table.clear(ch.picks)
+				ch.own = if other and not (entry.known and pane.other and own == pane.own) then own else nil
+			else
+				ch.own = if entry.known and own == pane.own then nil else own
 			end
 		else
 			return nil
@@ -829,62 +845,66 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			if before.picks[pick] and not before.other and before.own == "" then
 				return "unchanged"
 			end
-			local value = edit_for(entry, true)
-			table.clear(value.picks)
-			value.picks[pick] = true
-			value.other, value.own = false, ""
+			local ch = changes_of(entry)
+			table.clear(ch.picks)
+			ch.own = nil
+			if not (entry.known and pane.picks[pick] and not pane.other) then
+				ch.picks[pick] = true
+			end
 		else
-			local value = edit_for(entry, true)
-			touch(entry, pick)
-			value.picks[pick] = if value.picks[pick] then nil else true
+			local on = not before.picks[pick]
+			changes_of(entry).picks[pick] = if entry.known and on == (pane.picks[pick] == true) then nil else on
 		end
 	else
 		return nil
 	end
+	tidy(entry)
 	entry.error = nil
 	update_review(state, fi)
 	return "changed"
 end
 
--- The fields the card changed, for the Submit record (lib/ask.luau
--- `Ask.converge`), and the tabs' labels to tell the form by.
+-- What you changed, for the Submit record (lib/ask.luau `Ask.converge`), and
+-- the tabs' labels to tell the form by.
 function FormAnswers.target(state: State): Target
 	local spec = state.spec
 	local tabs: { string } = {}
 	for _, tab in spec.tabs do
 		table.insert(tabs, tab.label)
 	end
-	local fields: { TargetField } = {}
+	local changes: { TargetField } = {}
 	for t, tab in spec.tabs do
 		for j, fi in tab.fields do
-			local value = state.fields[fi].edit
-			if value ~= nil then
+			local ch = state.fields[fi].ch
+			if ch ~= nil then
 				local field = spec.fields[fi]
 				local picks: { number } = {}
+				local off: { number } = {}
 				local labels: { string } = {}
 				for i, option in field.options do
 					table.insert(labels, option.label)
-					if value.picks[i] then
-						table.insert(picks, i)
+					local on = ch.picks[i]
+					if on ~= nil then
+						table.insert(if on then picks else off, i)
 					end
 				end
-				table.insert(fields, {
+				table.insert(changes, {
 					t = t,
 					j = j,
 					f = fi - 1,
 					kind = field.kind,
 					multi = field.kind == "many",
 					picks = picks,
-					own = if field.other and value.other then trim(value.own) else "",
-					text = value.text,
-					notes = table.clone(value.notes),
+					off = off,
+					own = if ch.own ~= nil then trim(ch.own) else nil,
+					text = ch.text,
+					notes = table.clone(ch.notes),
 					labels = labels,
-					unknown = unknown_of(state.fields[fi]),
 				})
 			end
 		end
 	end
-	return { ask = ask_of(state.truth), tabs = tabs, fields = fields }
+	return { ask = ask_of(state.truth), tabs = tabs, changes = changes }
 end
 
 -- The card shows the store on `agent`'s card now (after a change).
@@ -990,13 +1010,14 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		if since == nil or (answer ~= nil and answer.done) then continue end
 		local edits: { any } = {}
 		for fi, field in state.spec.fields do
-			local value = state.fields[fi].edit
-			if value == nil or field.password then continue end
-			local picks: { number } = {}
-			for i in field.options do
-				if value.picks[i] then table.insert(picks, i) end
+			local ch = state.fields[fi].ch
+			if ch == nil or field.password then continue end
+			-- String keys: the saved JSON loses a sparse array's.
+			local picks: { [string]: boolean } = {}
+			for n, on in ch.picks do
+				picks[tostring(n)] = on
 			end
-			table.insert(edits, { f = fi, picks = picks, other = value.other, own = value.own, text = value.text, notes = table.clone(value.notes), touched = state.fields[fi].touched })
+			table.insert(edits, { f = fi, changes = { picks = picks, own = ch.own, text = ch.text, notes = table.clone(ch.notes) } })
 		end
 		if #edits > 0 then
 			-- `pictures`: the files its texts name, so a Submit after a reload
@@ -1048,18 +1069,32 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 		if state.key ~= item.key then continue end
 		for _, edit in item.edits do
 			local field = if type(edit) == "table" then state.spec.fields[edit.f] else nil
-			if field == nil or field.password or type(edit.text) ~= "string" or type(edit.own) ~= "string" then continue end
-			local value: Value = { picks = {}, other = edit.other == true, own = edit.own, text = edit.text, notes = {} }
-			for _, i in if type(edit.picks) == "table" then edit.picks else {} do
-				if type(i) == "number" and field.options[i] ~= nil then value.picks[i] = true end
+			if field == nil or field.password then continue end
+			local entry = state.fields[edit.f]
+			local saved = edit.changes
+			local ch: Changes = { picks = {}, notes = {} }
+			if type(saved) == "table" then
+				for n, on in if type(saved.picks) == "table" then saved.picks else {} do
+					local at = tonumber(n)
+					if at ~= nil and field.options[at] ~= nil and type(on) == "boolean" then ch.picks[at] = on end
+				end
+				ch.own = if type(saved.own) == "string" then saved.own else nil
+				ch.text = if type(saved.text) == "string" then saved.text else nil
+			else
+				-- Answers an earlier Simul saved as whole values: take only what
+				-- they add to the pane, and untick nothing.
+				saved = edit
+				for _, i in if type(edit.picks) == "table" then edit.picks else {} do
+					if field.options[i] ~= nil and not entry.pane.picks[i] then ch.picks[i] = true end
+				end
+				if edit.other == true and type(edit.own) == "string" and edit.own ~= entry.pane.own then ch.own = edit.own end
+				if field.kind == "text" and type(edit.text) == "string" and edit.text ~= entry.pane.text then ch.text = edit.text end
 			end
-			for i, note in if type(edit.notes) == "table" then edit.notes else {} do
-				if type(note) == "string" then value.notes[tostring(i)] = note end
+			for i, note in if type(saved.notes) == "table" then saved.notes else {} do
+				if type(note) == "string" then ch.notes[tostring(i)] = note end
 			end
-			for n, on in if type(edit.touched) == "table" then edit.touched else {} do
-				if on == true and tonumber(n) ~= nil then touch(state.fields[edit.f], tonumber(n) :: number) end
-			end
-			state.fields[edit.f].edit = value
+			entry.ch = ch
+			tidy(entry)
 			update_review(state, edit.f)
 		end
 		state.session, state.since = item.session, item.since

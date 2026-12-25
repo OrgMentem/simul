@@ -481,11 +481,12 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   receipt by the agent. Simul sends code to other agents as plain text;
   commands need the pane.
 - A card shows 8 options of a question, and 20 options of each form field.
-  It says how many more are in the pane. A form's card does not change what
-  you tick or note on those.
+  It says how many more are in the pane.
+- Submit on a form's card applies only what you changed on the card. All else
+  stays as the pane has it then. A change that you take back on the card is
+  dropped. A radio's **Other** cannot be cleared from the card.
 - omp shows 4 of a folded field's picks at most. With 4 ticked, the card
-  cannot see the rest. It says that more may be ticked, and leaves them as the
-  pane has them unless you change them on the card.
+  cannot see the rest and says that more may be ticked.
 - For those agents, a reply to a pane that is not ready (one that wakes, for
   example) stays queued until Tern types it. It then reads as sent when the
   agent reports that it works, or is idle again. An agent that reports no

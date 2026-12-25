@@ -2919,10 +2919,10 @@ do
 		return table.concat(out, " | ")
 	end
 	local choice = form("start")
-	local function target(fields)
-		return { form = { ask = "v", tabs = { "" }, fields = fields }, question = "q", step = "question" }
+	local function target(changes)
+		return { form = { ask = "v", tabs = { "" }, changes = changes }, question = "q", step = "question" }
 	end
-	local beta = { t = 1, j = 1, f = 0, kind = "one", multi = false, picks = { 2 }, own = "", text = "", notes = {}, labels = { "Stable", "Beta" } }
+	local beta = { t = 1, j = 1, f = 0, kind = "one", multi = false, picks = { 2 }, off = {}, notes = {}, labels = { "Stable", "Beta" } }
 
 	Actions.reset()
 	local world = new_world()
@@ -2985,7 +2985,7 @@ do
 		return read
 	end
 	local form_text = {
-		form = { ask = "v", tabs = { "" }, fields = {
+		form = { ask = "v", tabs = { "" }, changes = {
 			{ t = 1, j = 2, f = 1, kind = "text", text = "line one line two" },
 		} },
 	}

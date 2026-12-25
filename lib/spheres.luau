@@ -37,6 +37,8 @@ export type SpheresFile = {
 	owner: string,
 	spheres: { Sphere },
 	placements: { [string]: any },
+	-- The lists that a project entry denies in its folder, in file order.
+	projects: { { folder: string, deny: { string } } },
 	lists: { [string]: List },
 	problems: { Problem },
 	tree: any,
@@ -227,7 +229,7 @@ local list_keys = {
 local function absent(home: string, why: string?, code: string?, at: string?): SpheresFile
 	return {
 		present = false, state = if why then "unavailable" else "missing", why = why,
-		owner = "hand", spheres = {}, placements = {}, lists = {}, tree = nil, home = home,
+		owner = "hand", spheres = {}, placements = {}, projects = {}, lists = {}, tree = nil, home = home,
 		problems = if code then { { code = code, at = at or "" } } else {},
 		has_remotes = false, markers = {},
 	}
@@ -374,6 +376,15 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 			if reg.placements[normal] == nil then reg.placements[normal] = name end
 		else problem("unknown_sphere", at) end
 	end
+	-- Read for the access check alone: Simul does not edit the entries, so a broken one is left out.
+	local projects = J.get(tree, "projects")
+	for _, path in keys(projects) do
+		local folder, deny = folder_path(path, base), {}
+		for _, name in items(J.get(J.get(projects, path), "deny")) do
+			if reg.lists[name] then table.insert(deny, name) end
+		end
+		if folder and #deny > 0 then table.insert(reg.projects, { folder = folder, deny = deny }) end
+	end
 	return reg
 end
 
@@ -401,6 +412,10 @@ function Spheres.canonical(reg: SpheresFile, resolve: (string) -> string?): Sphe
 			end
 		end
 		out.spheres[i] = entry
+	end
+	out.projects = {}
+	for i, entry in reg.projects do
+		out.projects[i] = { folder = resolve(entry.folder) or entry.folder, deny = entry.deny }
 	end
 	out.placements = {}
 	for _, key in keys(J.get(reg.tree, "placements")) do

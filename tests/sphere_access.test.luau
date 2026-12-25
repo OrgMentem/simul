@@ -61,4 +61,25 @@ for _, case in J.get(fixture, "cases").items do
 	T.check(name .. ": " .. status, result.status == status, result.status)
 end
 
+-- A project entry denies in its folder, without a sphere. An edit that takes that deny away asks.
+local function entry(items: string)
+	return Spheres.read([[{"version":2,"spheres":[{"name":"w","projects_folder":"/work"}],
+		"lists":{"L":{"items":]] .. items .. [[}},"projects":{"/link/p":{"deny":["L"]}}}]], home)
+end
+local function resolved(reg)
+	return Spheres.canonical(reg, function(path) return (string.gsub(path, "^/link", "/work")) end)
+end
+local function opened(known: boolean): string
+	local anchors = { "/work/p/sub" }
+	local project = { id = "p", root = "/work/p/sub", key = "p", incomplete = not known, identity_incomplete = not known,
+		facts = { anchors = anchors, project_keys = anchors } }
+	local result = Access.opened(resolved(entry('["tool:bash"]')), resolved(entry("[]")), { project }, home)
+	local list = result.lists[1]
+	local unknown = result.unknown[1]
+	return result.status .. " " .. (if list then list.list .. " " .. list.items[1].text
+		elseif unknown then unknown.lists[1].list .. " " .. unknown.lists[1].patterns[1] else "")
+end
+T.check("a project entry's deny that an edit takes away is asked about", opened(true) == "opened L tool:bash", opened(true))
+T.check("so it is for a checkout whose facts are unknown", opened(false) == "uncertain L tool:bash", opened(false))
+
 T.done()

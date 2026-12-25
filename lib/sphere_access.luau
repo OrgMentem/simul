@@ -201,20 +201,33 @@ local function in_force(p: Policy, facts: Spheres.ProjectFacts, home: string): (
 	local deny, allow = {}, {}
 	local denied, allowed: Names = {}, {}
 	local top = which.holding[1]
-	for _, hit in which.holding do
-		local sphere = p.reg.spheres[hit.at]
-		for _, name in sphere.deny do
+	local function close(names: { string })
+		for _, name in names do
 			if not denied[name] then
 				for _, rule in p.lists[name] do table.insert(deny, rule) end
 				denied[name] = true
 			end
 		end
+	end
+	for _, hit in which.holding do
+		local sphere = p.reg.spheres[hit.at]
+		close(sphere.deny)
 		if not which.other_by_hand and hit.rank == top.rank and hit.depth == top.depth then
 			for _, name in sphere.allow do
 				if not allowed[name] then
 					for _, rule in p.lists[name] do table.insert(allow, rule) end
 					allowed[name] = true
 				end
+			end
+		end
+	end
+	-- A project entry denies in its whole folder, in any sphere and in none.
+	for _, entry in p.reg.projects do
+		for _, anchor in facts.anchors do
+			local normal = Spheres.norm(anchor, home)
+			if normal and Spheres.under(normal, entry.folder) then
+				close(entry.deny)
+				break
 			end
 		end
 	end
@@ -249,6 +262,9 @@ local function denies_by_signal(p: Policy, paths: boolean, placements: boolean, 
 			local folder = Spheres.projects_folder(sphere, home)
 			if folder then index_denies(out, p, "folder\0" .. folder, sphere.deny) end
 		end
+	end
+	if paths then
+		for _, entry in p.reg.projects do index_denies(out, p, "folder\0" .. entry.folder, entry.deny) end
 	end
 	if placements then
 		for path, sphere in p.reg.placements do
@@ -386,12 +402,13 @@ function Access.opened(before: Spheres.SpheresFile, after: Spheres.SpheresFile,
 	local result: Result = { status = "safe", lists = {}, unknown = {} }
 	if #projects == 0 then return result end
 	local has_deny = false
-	for _, sphere in before.spheres do
-		for _, name in sphere.deny do
-			if #before.lists[name].items > 0 then has_deny = true; break end
+	local function holds(names: { string })
+		for _, name in names do
+			if #before.lists[name].items > 0 then has_deny = true end
 		end
-		if has_deny then break end
 	end
+	for _, sphere in before.spheres do holds(sphere.deny) end
+	for _, entry in before.projects do holds(entry.deny) end
 	if not has_deny then return result end
 
 	local items: { [string]: Item } = {}

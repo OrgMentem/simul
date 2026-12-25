@@ -278,6 +278,33 @@ do
 	check("not a worker whose lead works", ledger.released ~= nil and ledger.released.w1 == nil and ledger.released.w2.why == "closed")
 end
 
+-- A lead whose turn failed, or left a message nobody took, has not finished
+-- with its workers: the host's ledger says as the card does.
+do
+	local ledger = nil
+	local lease_kv = {}
+	local api = { kv = {
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value) if key == C.LINKS_KEY then ledger = value else lease_kv[key] = value end end,
+	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
+	local lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "s", at = 1 }
+	local facts = {
+		[1] = { at = 30, turn = "end", turn_at = 29, turn_started = 10, stop = "error", omp_session = "lead" },
+		[2] = { at = 30, turn_at = 25, turn_started = 21, omp_session = "w1", lineage = lineage },
+	}
+	local states = { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "idle", at = 25 } }
+	L.publish(api, facts, states, { true, true }, 30)
+	check("a lead whose turn failed releases nobody in the ledger", ledger ~= nil and ledger.released == nil)
+	facts[1] = { at = 130, turn = "end", turn_at = 29, turn_started = 10, reason = { kind = "done", source = "rules" }, omp_session = "lead",
+		handoffs = { { to = 3, at = 15, id = "m", expects_reply = true } } }
+	facts[3] = { at = 130, turn_at = 120, turn_started = 100, omp_session = "other" }
+	states["3"] = { state = "idle", at = 120 }
+	L.publish(api, facts, states, { true, true, true }, 130)
+	check("nor one whose message was not taken", ledger.released == nil)
+end
+
 local function envelope(id, from, expects_reply, reply_to)
 	return { id = id, from_pane = from, from_title = "sender renamed", expects_reply = expects_reply, reply_to = reply_to }
 end

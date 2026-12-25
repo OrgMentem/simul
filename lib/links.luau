@@ -795,13 +795,16 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 		local feed = f.feed
 		local state = if feed then (if feed.state == "waiting-for-input" then "waiting_input" else feed.state)
 			elseif s.state then s.state elseif f.dialog then "waiting_input" elseif f.turn_at and f.turn_started and f.turn_at >= f.turn_started then "idle" else "working"
+		-- A turn that ended in an error (lib/wmodel.luau `reason_of`): the
+		-- agent did not finish, and no reason of an earlier turn says it did.
+		local failed = f.stop == "error" and f.turn_at ~= nil and (f.turn_started == nil or f.turn_at >= f.turn_started)
 		agents[pane] = {
 			pane = pane, title = if titles then titles[pane] or "" else "", project = "", cwd = "", state = state,
 			lane = if state == "working" then "working" elseif f.turn then "needs" else "idle",
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, dismissed_at = s.dismissed_at, alert = false,
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
-			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = f.reason,
-			turn_reason = if f.reason then f.reason.kind else "done",
+			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = if failed then nil else f.reason,
+			turn_reason = if failed then "failed" elseif f.reason then f.reason.kind else "done",
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
 			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,
@@ -821,6 +824,11 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 		end
 	end
 	local edges = L.reconcile(agents, retained, now)
+	-- A lead whose message nobody took or answered has not finished either, as
+	-- its card says.
+	for pane, p in L.place_all(agents, now, edges) do
+		if p.kind ~= nil then agents[pane].reason, agents[pane].turn_reason = nil, p.kind end
+	end
 	store(t, edges, turns, previous, L.released_sessions(agents, edges))
 end
 

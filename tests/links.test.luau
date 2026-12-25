@@ -1314,4 +1314,32 @@ do
 	check("also one read without its ancestry", pub(25, lead("idle"), feed("c2", "working", 18, nil, env)) ~= nil)
 end
 
+-- Your leave or join follows a session that continues another one.
+do
+	local kv = {}
+	local api = { kv = { get = function(k) return kv[k] end, set = function(k, v) kv[k] = v end } }
+	local function choice(to, at, cancelled) return { reports_to = to, at = at, cancelled = cancelled } end
+	local function read(session, forked) local c = C.choice(api.kv.get, session, forked); return c and c.reports_to end
+	kv[C.report_key("old")] = choice("user", 9)
+	check("a continued session takes the choice", read("new", { "old" }) == "user")
+	check("from further up too", read("new", { "mid", "gone", "old" }) == "user")
+	kv[C.report_key("mid")] = choice("parent", 8)
+	check("the nearest choice counts", read("new", { "mid", "old" }) == "parent")
+	kv[C.report_key("new")] = choice("user", 7)
+	check("its own choice counts first", read("new", { "mid", "old" }) == "user")
+	check("a session that continues none has only its own", read("other", nil) == nil)
+	-- Links.publish reads the same rule: a worker you let leave stays out after a fork.
+	local ledger
+	local lease = { [C.report_key("w")] = choice("user", 9) }
+	local host = { kv = { get = function(k) return if k == C.LINKS_KEY then ledger else lease[k] end,
+		set = function(k, v) if k == C.LINKS_KEY then ledger = v else lease[k] = v end end } }
+	local primary = Primary.new(host, "a")
+	primary.tick(20); primary.tick(24)
+	local lead = { at = 30, turn = "l", turn_at = 29, turn_started = 20, omp_session = "lead" }
+	local worker = { at = 30, turn = "w", turn_at = 28, turn_started = 21, omp_session = "w2", forked_from = { "w" },
+		lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp", at = 1 } }
+	L.publish(host, { [1] = lead, [2] = worker }, { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "idle", at = 28 } }, { [1] = true, [2] = true }, 30)
+	check("the host does not release a forked worker that left", ledger.released == nil)
+end
+
 T.done()

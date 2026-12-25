@@ -84,6 +84,8 @@ Touch and hold or right-click the worker's tab to open its
 [menu](../reference/menus.md#crew-cards).
 **Leave crew (reports to you)** lists the worker separately and makes it
 report to you.
+Your Leave crew or Join crew stays with the worker when you use **Edit & resend**,
+**Rewind to here**, `/branch` or `/fork` in it.
 When the lead finished with an idle worker or closed, a message you send the
 worker does the same, from Simul or typed in its omp pane. The crew card
 shows this note above the reply field: **After you reply, this worker reports

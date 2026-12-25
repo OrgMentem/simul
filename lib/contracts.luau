@@ -325,7 +325,9 @@ function Contracts.classifier_after(prev: ClassifierFailure?, model: string, kin
 	return { kind = kind, why = why, model = model, at = began, pause_until = pause_until, recheck = again }, true
 end
 -- Leave crew and join crew, one key per child session (`report_key`): only a
--- tap writes it, one session's row, so two windows never write one value.
+-- tap writes it, one session's row, so two windows never write one value. A
+-- session with no key of its own takes the choice of the nearest session it
+-- continues (`choice`).
 function Contracts.report_key(session: string): string
 	return "reports_v1." .. session
 end
@@ -2553,6 +2555,22 @@ function Contracts.read_report(row: any): Report?
 		cancelled = if #keys > 0 then keys else nil
 	end
 	return { reports_to = row.reports_to, at = row.at, cancelled = cancelled }
+end
+
+-- The choice that holds for `session`: its own key, else that of the nearest
+-- session in `forked_from` that has one, so an edit of your prompt, a rewind
+-- or a fork keeps it. `get` is `tern.kv.get`; a read that fails gives none.
+function Contracts.choice(get: (string) -> any, session: string, forked_from: { string }?): Report?
+	local id: string?, i = session, 0
+	while id ~= nil do
+		local ok, raw = pcall(get, Contracts.report_key(id))
+		if not ok then return nil end
+		local choice = Contracts.read_report(raw)
+		if choice ~= nil then return choice end
+		i += 1
+		id = if forked_from ~= nil then forked_from[i] else nil
+	end
+	return nil
 end
 
 -- Whom an agent reports to now, and the lead's messages your leave

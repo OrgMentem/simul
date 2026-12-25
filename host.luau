@@ -1848,8 +1848,7 @@ end
 local function lead_reply(facts: Contracts.TurnFacts): string
 	local choice: Contracts.Report? = nil
 	if facts.omp_session ~= nil then
-		local ok, raw = pcall(tern.kv.get, Contracts.report_key(facts.omp_session :: string))
-		if ok then choice = Contracts.read_report(raw) end
+		choice = Contracts.choice(tern.kv.get, facts.omp_session :: string, facts.forked_from)
 	end
 	local hand = Links.answered_lead(facts, choice)
 	if hand == nil then return "classify" end

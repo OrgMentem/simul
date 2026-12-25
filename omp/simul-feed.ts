@@ -933,13 +933,23 @@ function movedPane(pane: number, kv = readKv()): { pane: number; session?: strin
 // lineage.
 // The cancelled requests stay with a newer lineage that reports to you (a
 // leave by your prompt), so none comes back; a new spawn's lineage drops them.
-function reportsTo(lineage: Lineage, session: string, kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
-	const row = obj(kv?.[`reports_v1.${session}`]);
+function reportsTo(lineage: Lineage, session: string, forked: readonly string[], kv = readKv()): { to: "parent" | "user"; cancelled: string[] } {
+	const row = choiceOf(kv, session, forked);
 	const cancelled = Array.isArray(row?.cancelled) ? row.cancelled.filter((key): key is string => typeof key === "string") : [];
-	if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number" && row.at >= lineage.at) {
-		return { to: row.reports_to, cancelled };
+	if (row && typeof row.at === "number" && row.at >= lineage.at) {
+		return { to: row.reports_to as "parent" | "user", cancelled };
 	}
 	return { to: lineage.reports_to, cancelled: lineage.reports_to === "user" ? cancelled : [] };
+}
+// Your leave or join choice for `session`: its own, else that of the nearest
+// session it continues (`forked`), so an edit of your prompt, a rewind or a
+// fork keeps it (Contracts.choice).
+function choiceOf(kv: Obj | undefined, session: string, forked: readonly string[]): Obj | undefined {
+	for (const id of [session, ...forked]) {
+		const row = obj(kv?.[`reports_v1.${id}`]);
+		if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number") return row;
+	}
+	return undefined;
 }
 // The omp session id of a pane's session file (`<stamp>_<id>.jsonl`).
 function sessionOfFile(file: string): string | undefined {
@@ -1097,19 +1107,19 @@ function leads(session: string | undefined, parent: string): boolean {
 // continues, pid alive), from the feeds: their sessions, lineages and states.
 function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string }> {
 	const feeds = liveFeeds();
-	const out: Array<{ session: string; lineage: Lineage; state: string }> = [];
+	const out: Array<{ session: string; lineage: Lineage; state: string; forkedFrom: string[] }> = [];
 	for (const feed of feeds) {
 		const lineage = feed.lineage;
 		if (lineage === null || feed.session === session) continue;
 		if (lineage.parent_session !== session && standsFor(feeds, lineage.parent_session) !== session) continue;
-		out.push({ session: feed.session, lineage, state: feed.state });
+		out.push({ session: feed.session, lineage, state: feed.state, forkedFrom: feed.forkedFrom });
 	}
 	return out;
 }
 // The workers that report to `session` now.
 function openWorkers(session: string): Array<{ session: string; state: string }> {
 	const kv = readKv();
-	return liveChildren(session).filter(child => reportsTo(child.lineage, child.session, kv).to === "parent");
+	return liveChildren(session).filter(child => reportsTo(child.lineage, child.session, child.forkedFrom, kv).to === "parent");
 }
 // A pane's name in a note: NAME of a "NAME: task" title, else the title.
 function paneName(pane: Obj): string {
@@ -5138,6 +5148,11 @@ class Feed {
 		return this.#forked;
 	}
 
+	// The sessions `session`, the one this omp runs, continues.
+	continues(session: string): string[] {
+		return this.#forkedFor(session, str(this.ctx.sessionManager?.getSessionFile?.())).from;
+	}
+
 	// The document without the write's own fields (`updated_at`, `seq`, `rev`,
 	// `changed_at`), so an unchanged session is not written again (except by
 	// the heartbeat).
@@ -6490,6 +6505,7 @@ export default function simulFeed(pi: FeedApi) {
 			if (sendMessage === undefined) return skip("no simul_message tool");
 			if (last === null) return skip("no ended turn");
 			if (session === null) return skip("no session id");
+			const forked = f.continues(session);
 			const failed = last.stop === "error";
 			const key = failed ? `${env.id}:failed` : env.id;
 			// The request the report answers: the request the turn began on (`turnTask`, fixed then),
@@ -6536,7 +6552,7 @@ export default function simulFeed(pi: FeedApi) {
 				const later = stale();
 				if (later !== undefined) return skip(later);
 			}
-			const choice = reportsTo(lineage, session);
+			const choice = reportsTo(lineage, session, forked);
 			if (choice.to !== "parent") return skip("reports to the user");
 			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
 			// Say here that the lead did not get it.
@@ -6586,7 +6602,7 @@ export default function simulFeed(pi: FeedApi) {
 				const why = stale();
 				if (why !== undefined) return why;
 				if (reportTask() !== task) return "request changed";
-				const now = reportsTo(lineage, session);
+				const now = reportsTo(lineage, session, forked);
 				if (now.to !== "parent") return "reports to the user";
 				if (now.cancelled.includes(`id:${env.id}`) || (replyTo !== undefined && now.cancelled.includes(`id:${replyTo}`))) return "request cancelled";
 				if (failed && f.retryCancelled) return "retry cancelled";
@@ -6678,7 +6694,7 @@ export default function simulFeed(pi: FeedApi) {
 			const kv = mtime === 0 ? {} : readKv();
 			if (kv === undefined) return;
 			const changed: Array<{ worker: string; lead: string; to: To }> = [];
-			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, kv).to;
+			const self = f.lineage === null ? undefined : reportsTo(f.lineage, session, f.continues(session), kv).to;
 			// What this worker had heard before the pane list's wait: a prompt that
 			// shows a note meanwhile sets it, and this look must not undo that.
 			const heard = told.self;
@@ -6686,7 +6702,7 @@ export default function simulFeed(pi: FeedApi) {
 				changed.push({ worker: session, lead: f.lineage.parent_session, to: self as To });
 			const kids = new Map<string, To>();
 			for (const child of liveChildren(session)) {
-				const now = reportsTo(child.lineage, child.session, kv).to;
+				const now = reportsTo(child.lineage, child.session, child.forkedFrom, kv).to;
 				kids.set(child.session, now);
 				if (!first && now !== (told.kids.get(child.session) ?? child.lineage.reports_to)) changed.push({ worker: child.session, lead: session, to: now });
 			}
@@ -6750,7 +6766,8 @@ export default function simulFeed(pi: FeedApi) {
 		if (lineage === null) return undefined;
 		const kv = readKv();
 		if (kv === undefined) return undefined;
-		let to = reportsTo(lineage, session, kv).to;
+		const forked = f.continues(session);
+		let to = reportsTo(lineage, session, forked, kv).to;
 		let left = false;
 		let panes: Obj[] | undefined;
 		const mark = obj(obj(obj(kv.links_v1)?.released)?.[session]);
@@ -6777,7 +6794,7 @@ export default function simulFeed(pi: FeedApi) {
 			if (free) {
 				// After a choice Simul stamped ahead of the clock (os.time() + 1); a
 				// Join in that same second then waits for the next one.
-				const chosen = num(obj(kv[`reports_v1.${session}`])?.at) ?? 0;
+				const chosen = num(choiceOf(kv, session, forked)?.at) ?? 0;
 				const leave: Lineage = { ...lineage, reports_to: "user", at: Math.max(nowS(), chosen + 0.001) };
 				pi.appendEntry(LINEAGE, leave);
 				f.lineage = leave;
@@ -6799,7 +6816,7 @@ export default function simulFeed(pi: FeedApi) {
 		if (!left) {
 			// A choice you made while the pane list loaded: the crew notices tell it.
 			const now = readKv();
-			if (now === undefined || reportsTo(lineage, session, now).to !== to) return undefined;
+			if (now === undefined || reportsTo(lineage, session, forked, now).to !== to) return undefined;
 			return { to, text: selfNote(to, pane) };
 		}
 		const name = pane === undefined ? "your lead" : paneName(pane);

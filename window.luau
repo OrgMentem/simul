@@ -1736,8 +1736,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				-- Your leave or join choice (one kv key per spawned session).
 				local choice: Contracts.Report? = nil
 				if agent.lineage ~= nil and agent.omp_session ~= nil then
-					local ok, raw = pcall(tern.kv.get, Contracts.report_key(agent.omp_session :: string))
-					choice = if ok then Contracts.read_report(raw) else nil
+					choice = Contracts.choice(tern.kv.get, agent.omp_session :: string, agent.forked_from)
 				end
 				agent.reports_to, agent.cancelled = Contracts.reports_to(agent.lineage, choice)
 				agent.reason_kind = if facts.reason then facts.reason.kind else nil

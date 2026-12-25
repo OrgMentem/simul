@@ -875,8 +875,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 	end
 	for _, a in agents do
 		if a.lineage ~= nil and a.omp_session ~= nil then
-			local ok, raw = pcall(t.kv.get, C.report_key(a.omp_session :: string))
-			a.reports_to, a.cancelled = C.reports_to(a.lineage, if ok then C.read_report(raw) else nil)
+			a.reports_to, a.cancelled = C.reports_to(a.lineage, C.choice(t.kv.get, a.omp_session :: string, a.forked_from))
 		end
 	end
 	local edges = L.reconcile(agents, retained, now)

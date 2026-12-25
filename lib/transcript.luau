@@ -798,7 +798,7 @@ local function dialog_of(args: any): C.Dialog?
 end
 
 -- The names of an `ask` form's password fields (its call's `html`), whose
--- answers the card masks as omp's own result does. simul-feed.ts
+-- answers the card masks as omp's own result does. omp/turns.ts
 -- passwordNames is the same.
 local function password_names(args: any): { [string]: boolean }
 	local names: { [string]: boolean } = {}
@@ -821,7 +821,7 @@ end
 -- `answers` of `{ name, question, answer }`), or from an omp before HTML
 -- forms (`{ question, selectedOptions, customInput }`, or `results` of
 -- those). Password answers are masked; nil when nothing is shaped like an
--- answer. simul-feed.ts answersOf is the same.
+-- answer. omp/turns.ts answerRows reads the same shapes.
 local function answers_of(details: any, passwords: { [string]: boolean }): { C.Answer }?
 	if type(details) ~= "table" then
 		return nil

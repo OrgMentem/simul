@@ -712,6 +712,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	Slow.mark("ctx past")
 	return {
 		list = list,
+		history = (roster :: any).history,
 		raw_list = roster.list,
 		focus_view = roster.focus_view,
 		focus_ended = roster.focus_ended,
@@ -5306,6 +5307,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		leave_editor(roster)
 		return true
 	end
+	-- Your own send brings the card back to your newest message, also one that
+	-- waits (for the turn's end, a stop, a pick for a cold cache).
+	local function back()
+		if not later then require("./lib/v_history").sent(ui, pane) end
+	end
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		notice(roster, "That agent is gone")
@@ -5467,6 +5473,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			end
 			save_now(roster)
 			leave()
+			back()
 			return
 		elseif verdict == "hold" then
 			-- Nothing holds this one: the field keeps its own text.
@@ -5540,6 +5547,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		ui.choosing = nil
 		save_now(roster)
 		leave_editor(roster)
+		back()
 		return
 	end
 	-- A send that may have arrived asks once more: it could land twice. The
@@ -5567,6 +5575,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt == nil then Reply.release(draft) end
 		save_now(roster)
 		leave()
+		back()
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
@@ -5577,6 +5586,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
+	back()
 	if literal and record.payload ~= nil then record.payload.literal = true end
 	-- The omp session the card showed: the window sends to no other.
 	if record.payload ~= nil then record.payload.omp_session = agent.exact_session end
@@ -6962,6 +6972,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		notice(roster, value or "Cannot reach Simul's reply field")
 		return
 	end
+	-- The open card's conversation (lib/v_history.luau).
+	if string.sub(act, 1, 5) == "hist-" then
+		require("./lib/v_history").act(act, value, n, require("./lib/v_history").hands(roster))
+		return
+	end
 	-- The rewind page (lib/rewind_page.luau); roster.luau is at Luau's local
 	-- limit, so its hooks live on the roster.
 	if string.sub(act, 1, 4) == "rwp-" then
@@ -6991,21 +7006,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				note = function(url: string) pcall(function() roster.cx:open(url) end) end,
 				render_later = function(ms: number) require("./lib/fx").render_later(roster, ms) end,
 				now = os.time,
-				-- A crew member's box is keyed by the member (Card.box_key),
-				-- as card_path finds its crew card.
-				box_path = function(pane: number): string?
-					local list = Search.current(roster, os.time())
-					local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
-					if agent == nil then return nil end
-					local crewed = roster.ui.view == "agents" and agent.crew ~= nil
-						and Route.Crew.find(list, agent.crew) ~= nil
-					return card_path(roster, agent) .. "." .. require("./lib/v_card").box_key(agent, crewed) .. ".inner"
-				end,
 				-- Where a tap puts the card: the agents view's card (a crew's
 				-- card for its member) at "start" (Carousel.align); in the
 				-- projects view the line before it, so the card above stays
-				-- one tap away (select_pane), only when the rows came in.
-				place = function(pane: number, opening: boolean)
+				-- one tap away (select_pane).
+				place = function(pane: number)
 					local list = Search.current(roster, os.time())
 					local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 					if agent == nil then return end
@@ -7013,7 +7018,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 						queue_frame(roster, { card_path(roster, agent) }, nil, "start")
 						return
 					end
-					if not opening then return end
 					local before: Projects.Entry? = nil
 					for _, entry in Projects.order(ctx_of(roster)) do
 						if entry.pane == pane then
@@ -7023,6 +7027,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 						end
 						before = entry
 					end
+				end,
+				text = function(what: string, pane: number, step: number?): boolean?
+					local History: any = require("./lib/v_history")
+					if what ~= "move" then return History[what](roster.ui, pane) end
+					History.move(roster.ui, pane, step or 1, History.hands(roster))
+					return nil
 				end,
 				fill = function(agent: C.Agent, text: string, linked: boolean, attached: boolean?): boolean
 					local now = os.time()
@@ -7512,7 +7522,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				local crewed = roster.ui.view == "agents" and agent.crew ~= nil
 					and Route.Crew.find(Search.current(roster, os.time()), agent.crew) ~= nil
 				local box = require("./lib/v_card").box_key(agent, crewed)
-				queue_frame(roster, { card_path(roster, agent) .. "." .. box .. ".inner.text" .. effect.reveal }, nil)
+				queue_frame(roster, { card_path(roster, agent) .. require("./lib/v_history").path(roster.ui, agent.pane, box) .. ".text" .. effect.reveal }, nil)
 			end
 		end
 	elseif act == "crew-pick" or act == "crew-step" then
@@ -8967,17 +8977,17 @@ local function on_focus(roster: Roster, id: string)
 	local list = Search.current(roster, os.time())
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
 	-- `ask`, a form's under its field's group; Model.editor_suffix).
-	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.(%w+)%.editor$")
+	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.(%w+)%.editor$")
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.(note%d+)%.target%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.g%d+%.(f%d+)%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.g%d+%.(f%d+)%.editor$")
 	end
 	-- A form option's pencil, under its field's group g<n>: that field's note.
 	local note_group: string? = nil
 	if dialog_pane == nil then
-		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll%.inner%.ask%.g(%d+)%.(note%d+)%.target%.editor$")
+		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.g(%d+)%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane ~= nil then
 		local pane = Route.Crew.of_card(ui, list, tonumber(dialog_pane) :: number)
@@ -9371,6 +9381,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		or (if hold ~= nil then hold.body elseif ui.view == "projects" then Projects.render(ctx) else Lanes.render(ctx))
 	require("./lib/slow_render").mark((if kit then "kit" elseif page ~= nil then "page" elseif covered ~= nil then "kept" else ui.view) .. " body")
 	if not kit then roster.body = body end
+	(roster :: any).on_screen = body
 	-- What the body drew from: a new list or new layer facts draw it again
 	-- even under the form, so a card that left its lane and came back while
 	-- the form was open gets new nodes (a fresh scroller), as with no form.
@@ -9457,6 +9468,15 @@ require("./lib/v_cold").calls = function(pane: number): number?
 	local work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane)
 	return if work ~= nil then work.calls else nil
 end
+
+-- What the open card's conversation asks of its roster (lib/v_history.luau).
+require("./lib/v_history").wire({
+	perform = perform,
+	agent = function(roster) return Route.Crew.agent(Search.current(roster, os.time()), C.open_pane(roster.ui)) end,
+	frame = queue_frame,
+	place = place_open,
+	fixture = if fixture.enabled then fixture.history else nil,
+})
 
 -- What the controls of omp's drawer in the open card call (lib/drawer.luau).
 require("./lib/drawer").wire({
@@ -9825,6 +9845,8 @@ tern.block.define("roster", {
 		-- A card that opened shows its response first, its prompt above it
 		-- (lib/v_prompt.luau): this render's text boxes only.
 		if not covered then require("./lib/v_prompt").begin() end
+		-- (The projects view tells it after its draw: lib/v_projects.luau `order`.)
+		ctx.open_path = if agent ~= nil and ui.view == "agents" then card_path(roster, agent, ctx) else nil
 		require("./lib/slow_render").mark("before")
 		require("./lib/new_kit_waiting").sync(roster)
 		require("./lib/new_worktree").sync(roster, tern, function(text: string) notice(roster, text) end)
@@ -9851,12 +9873,15 @@ tern.block.define("roster", {
 			if prompt_at ~= nil and not deck_held then
 				roster.frame.scroll = { path = prompt_at, edge = edge, pane = (agent :: C.Agent).pane }
 				queue_frame(roster, nil, nil)
-			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane then
+			elseif memory ~= nil and memory.replaced and agent ~= nil and box ~= nil and box.pane == agent.pane and not require("./lib/v_history").can(agent) then
 				-- A crew's root by its own lane, as its tab draws it (Crew.agent).
 				local own = Route.Crew.agent(ctx.list, agent.pane) or agent
 				roster.frame.scroll = { path = card_path(roster, agent) .. box.suffix, edge = if own.lane == "working" then "end" else "start", pane = agent.pane }
 				queue_frame(roster, nil, nil)
 			end
+			-- The turns before the open card's join its text (lib/v_history.luau).
+			require("./lib/v_history").after(require("./lib/v_history").hands(roster),
+				ctx.open_path or (if agent ~= nil then card_path(roster, agent, ctx) else nil), (roster :: any).on_screen)
 			-- On a phone the entered deck's top comes into view once, and after
 			-- each answer (lib/deck_fill.luau): a "start" reveal of the drawer.
 			local deck_pane, deck_done = require("./lib/deck_fill").reveal(roster, ui, ctx.list)
@@ -9868,7 +9893,7 @@ tern.block.define("roster", {
 				else
 					-- An end scroll still queued for this box would undo it.
 					if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
-					queue_frame(roster, { card_path(roster, agent) .. ".scroll.inner.ask" }, nil, "start")
+					queue_frame(roster, { card_path(roster, agent) .. "." .. C.ask_box(ui, agent.pane) .. ".inner.ask" }, nil, "start")
 				end
 			end
 		end
@@ -10238,6 +10263,11 @@ tern.block.define("roster", {
 			end
 			return true
 		end
+		-- Esc goes back to your newest turn before it closes the card.
+		if command.act == "close-card" and require("./lib/v_history").escape(roster.ui, C.open_pane(roster.ui) or 0) then
+			cx:render()
+			return true
+		end
 		perform(roster, command.act, command.value, command.n, command.key)
 		require("./lib/drawer").after(roster)
 		if command.act == "view-kit" or command.act == "view-projects" or command.act == "view-agents" then cx:save() end
@@ -10258,6 +10288,8 @@ tern.block.define("roster", {
 			end
 			return
 		end
+		-- The open card's text came to rest (lib/v_history.luau): not input either.
+		if (ev :: any).ev == "scroll" and not roster.excess and require("./lib/v_history").event(roster, ev) then return end
 		-- What became of the omp screen over Simul (lib/omp_card.luau): not input either.
 		if ev.ev == "action" and ev.act == C.OMP_CARD_ACT then
 			-- `omp_card`: a card is up ("shown": with its dialog, "plain": omp

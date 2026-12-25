@@ -10,7 +10,7 @@
 -- A new omp release can change any of them without notice.
 -- Two canaries check them against a real omp (dev/notes/omp-canary.md):
 -- tools/omp-canary.ts reads USER_INTERRUPT at run time and checks omp's
--- session file, and that omp/simul-feed.ts keeps the same copies;
+-- session file, and that omp/turns.ts keeps the same copies;
 -- tools/omp-canary-screen/run records omp's screen in a Tern sandbox and
 -- runs every other entry, and ASK_CANCELLED, against it.
 -- Screen roles, node ids, styles and action names are no words: they stay
@@ -48,8 +48,8 @@ OmpWords.RESUME_NOTICE = "Previous OMP process exited before completing the turn
 -- Checked: omp version not dated, 2026-12-09; tools/omp-canary.ts check 6.
 -- Used by: lib/transcript.luau `Transcript.parse` (`TurnFacts.stop`).
 -- Structured source: the feed's `turn.last.by_user` (omp/FEED.md §4.3),
--- which omp/simul-feed.ts takes from the same words: omp gives no cause
--- field.
+-- which omp/simul-feed.ts takes from the same words (omp/turns.ts): omp gives
+-- no cause field.
 OmpWords.USER_INTERRUPT = "Interrupted by user"
 
 -- omp's `ask` tool result when you cancelled the question. An omp that exits
@@ -58,8 +58,8 @@ OmpWords.USER_INTERRUPT = "Interrupted by user"
 -- Checked: omp 19.5.1, 2026-12-12 (tools/omp-canary-screen/run: the card's Cancel; tools/omp-canary.ts check 9b keeps the TS copy equal).
 -- Used by: lib/transcript.luau `Transcript.parse` (an ask's answers `{}`).
 -- Structured source: the feed's `turn.answers_cancelled` (omp/FEED.md §4.3),
--- which omp/simul-feed.ts takes from the same words: omp gives no cause
--- field.
+-- which omp/simul-feed.ts takes from the same words (omp/turns.ts): omp gives
+-- no cause field.
 OmpWords.ASK_CANCELLED = "Ask tool was cancelled by the user"
 
 -- Composer -------------------------------------------------------------------

@@ -1,0 +1,2106 @@
+--!strict
+-- The whole conversation of an agent, in its open card's text.
+--
+--   At rest the card is as it was: the newest turn, and nothing more. Your older
+--   turns stand over it in the same text, one scroll up.
+--   Away from rest a pill on the text's lower edge steps from turn to turn,
+--   lists them, and goes back to the newest.
+--   A rewind is on the item it goes back to: your message, another agent's, what
+--   woke omp, a compaction. A press marks that item and dims what goes, and
+--   nothing moves. The reply field's place says what it takes out, and decides.
+--
+-- The turns are yours. What other agents sent, and omp's replies to them, belong
+-- to the turn they came after, on one line that opens in its place. So a message
+-- from an agent never takes the place of your own newest one: the text rests at
+-- that one, what came since stands at its end, the newest of it in full, and
+-- while that is out of view a note tells of it.
+--
+-- The text comes from omp's session file, which omp/history.ts leaves in pages
+-- (lib/history.luau). A draw reads no file: `V.tick` does it, after each act and
+-- each new list (lib/drawer.luau `after`), and `V.after` for what a draw missed.
+--
+-- The pill knows its turn by style alone. Each old turn holds a copy of it that
+-- sticks to the text's lower edge while the turn is at the upper edge
+-- (history.css `.ar-hist-hold`), so its number and its acts are right on each
+-- window at once, with no word from here. In a rewind and under the list the
+-- turn is known here: one pill over the text's corner, in the same place.
+--
+-- No jump finds a turn: the text begins at it, in a new box, and the turns
+-- before it join above, which moves nothing (`begin`, `V.after`, `V.scrolled`).
+
+local C = require("./contracts")
+local U = require("./ui")
+local History = require("./history")
+local Model = require("./model")
+local Prompt = require("./v_prompt")
+local Steps = require("./steps")
+local Stream = require("./v_stream")
+local TurnCopy = require("./turn_copy")
+
+local V = {}
+
+type Turn = History.Turn
+type Unit = History.Unit
+
+local function ms(): number return if tern ~= nil then tern.now() else 0 end
+-- A turn of yours, and the turns that other agents opened after it.
+export type Group = { turn: Turn, after: { Turn } }
+-- What was read of a run of steps or of a long message: nil while it is on its way.
+type Read = { items: { C.StreamItem }?, omitted: number?, text: string?, failed: boolean? }
+type Shown = { at: number?, msg: string?, agent: C.Agent, detail: C.Detail?, over: boolean }
+
+export type St = {
+	-- What the last render knew: your turns before the newest one; the newest one,
+	-- nil while the card's own nodes draw it; what other agents opened since, the
+	-- card's own turn last. `n`: the number of the card's own turn. `known`: the
+	-- index once held it, so nothing before it is missing.
+	index: History.Index?, src: History.Source?, known: boolean, n: number, opened_at: number,
+	total: number?, indexed: boolean?, -- your turns, and whether an index told them, at the last draw
+	old: { Group }, own: Group?, side: { Turn }, session: string?,
+	own_at: number?, own_msg: string?, -- the card's own turn: when it began, and the omp message that opened it
+	told: number?, -- that date once the session was read after the turn's end
+	-- What the card drew its own turn from, and the same for those that are over: what
+	-- you read keeps its form when another turn takes the card's own place.
+	last: Shown?, over: { Shown },
+	-- What is open, what was read for that, and what a draw missed of it.
+	open: { [string]: boolean }, reads: { [string]: Read }, wants: { [string]: boolean }, waiting: boolean?,
+	folded: number, -- how many of `side` are on its line: what the text began with, so nothing you read folds away
+	-- The box: the key Simul gives it, the key it has, the key on the screen, how
+	-- many times it was new, and its card's path. `pin`: at rest it keeps to its end
+	-- (a turn that runs, a short reply), else it opens at the newest turn's start.
+	base: string?, box: string?, seen: string?, gen: number, path: string?, asks: boolean, runs: boolean, pin: boolean, wants_pin: boolean,
+	began: boolean, -- the text began at a turn, not at rest
+	-- The turn it began at; one past the old ones: your newest; a half more: what
+	-- other agents sent after it.
+	from: number,
+	-- The old turns that are drawn: `from` and the next few, then more on both
+	-- sides as you come near them (`upto` nil: to the end). `waits`: some are on
+	-- their way; `room`: down to this one, with a line of room for them.
+	first: number, upto: number?, waits: boolean, room: number?, more: boolean?, joined: boolean?,
+	opener: boolean?, -- your message of the card's own turn stands over your answers in it
+	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
+	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
+	at: number?, -- the turn a step went to, until you scroll
+	at_end: number?, rest: number?, from_end: number?, -- how far that turn, the place of rest and you are from the text's end
+	content: number?, grew: string?, -- its height, and what changed it, when not the newest turn: "over" or "under" what you read
+	sizes: { [number]: number }, -- the old turns drawn, by their text
+	off: boolean?, free: boolean?, -- the box is not at its end; it lets go of it
+	away: boolean, touched: boolean?,
+	list: boolean, opened: boolean?, listed: boolean?, closed: number?, around: number?, -- the list; it just came; it told `at`; when a press beside it closed it; the turn it is drawn around
+	-- A rewind: the place of its cut; where it opens, and whether that may be out
+	-- of view; it was opened at rest; its cut went to another turn; it was made.
+	-- `aimed`: the cut as the last draw showed it; `cut_id`: the entry it is on;
+	-- `lost`: that is not in the conversation any more; `cut_of`: the card's own turn
+	-- as it was sent; `held`: it was made, and the text stands as it was until the
+	-- card has the turn that is left.
+	cut: number?, aimed: number?, cut_id: string?, lost: boolean?, want: number?, want_id: string?, far: boolean?, rested: boolean?, moved: boolean?, went: boolean?,
+	cut_of: { at: number?, msg: string? }?, held: Held?,
+	cold: any, -- the context line's press area (lib/compact_sheet.luau)
+	can: boolean?, -- omp can rewind now
+	size: number, -- the text drawn, in bytes, for lib/scroll_memory.luau
+	last_text: any?, -- the text as the last render drew it, for the box a card keeps when you leave it
+	nest: string?, -- where in it the card's own nodes are
+}
+-- The card's own turn when a rewind was made (`at`, `msg`), whether that turn is
+-- gone as a whole, and all that the text shows at rest; the index of then; how long
+-- to wait. `still`: the box stands as it was; else the card came to another place.
+type Held = { at: number?, msg: string?, whole: boolean, all: boolean, index: History.Index?, till: number, still: boolean, timed: boolean? }
+
+-- A place in the text: turn `n`, and unit `i` of it (1: what opened it).
+local UNITS = 2 ^ 20
+local function place_of(n: number, i: number): number return n + (i - 1) / UNITS end
+local function split(place: number): (number, number)
+	local n = math.floor(place)
+	return n, math.round((place - n) * UNITS) + 1
+end
+local function place_text(place: number): string
+	local n, i = split(place)
+	return n .. ":" .. i
+end
+local function read_place(text: string): number?
+	local n, i = string.match(text, "^(%d+):(%d+)$")
+	return if n ~= nil then place_of(tonumber(n) :: number, tonumber(i) :: number) else nil
+end
+
+-- A scrolled line is not higher than this.
+local LINE = 20
+-- How long the text stands after a rewind, at most, for the turn that is left.
+local HELD_MS = 5000
+-- How many turns a step draws at once; the rest comes when you stay.
+local SOON = 2
+-- How many turns join above at a time, and how many bytes of pages at most.
+V.JOIN, V.JOIN_BYTES = 24, 160 * 1024
+-- The list draws this many turns before and after the one it opens at.
+V.ROWS = 60
+
+-- The state of a roster's cards. A crew member draws from a copy of the ctx,
+-- whose `ui_root` is the roster's own.
+-- `shown`: the open card of the last draw; `kept`: the draw that last kept a
+-- card's box (`V.kept`); `drew`: this draw has the open card; `body`: what the last
+-- draw put on the screen; `out`: something else was there since the open card was.
+type Store = { cards: { [number]: St }, shown: number?, renders: number, kept: { [number]: number }, drew: boolean?, body: any, out: boolean? }
+local function store(ui: any): Store
+	local all = ui.history
+	if all == nil then
+		all = { cards = {}, shown = nil, renders = 0, kept = {}, body = nil }
+		ui.history = all
+	end
+	return all
+end
+local function owner(ctx: C.ViewCtx): any return (ctx :: any).ui_root or ctx.ui end
+
+-- Turns ------------------------------------------------------------------------------------
+
+local function yours(turn: Turn): boolean
+	return turn.who ~= "agent" or (turn.answers or 0) > 0
+end
+
+-- The first `count` turns of the index as your turns, each with those that other
+-- agents opened after it. Turns before your first one, and all of a worker's,
+-- which are its lead's, stand for themselves. (`skip`: turns that the index leaves out.)
+local grouped: { [any]: { [number]: { Group } } } = setmetatable({}, { __mode = "k" }) :: any
+function V.groups(index: History.Index, count: number): { Group }
+	local have = grouped[index]
+	if have == nil then
+		have = {}
+		grouped[index] = have
+	end
+	if have[count] ~= nil then return have[count] end
+	local out: { Group } = {}
+	for n = (index.skip or 0) + 1, math.min(count, #index.turns) do
+		local turn = index.turns[n]
+		local last = out[#out]
+		if yours(turn) or last == nil or not yours(last.turn) then
+			table.insert(out, { turn = turn, after = {} })
+		else
+			table.insert(last.after, turn)
+		end
+	end
+	have[count] = out
+	return out
+end
+
+-- How a text begins: its first line of prose, for the note.
+local function first_line(text: string): string
+	if string.find(text, "%S") == nil then return "" end
+	local prose = string.gsub(text, "```.-```", "")
+	for line in string.gmatch(prose, "[^\n]+") do
+		if string.match(line, "^%s*[|#%-]") == nil and string.find(line, "%S") ~= nil then
+			local plain = string.gsub(string.gsub(line, "%*%*", ""), "`", "")
+			return U.clip((string.gsub(string.gsub(plain, "^%s*%d+%.%s+", ""), ":%s*$", "")), 200)
+		end
+	end
+	return if string.find(text, "|", 1, true) ~= nil then "A table" else "A code block"
+end
+
+-- The card's own turn when another agent opened it, as the index would tell it.
+-- Nil for yours, and for one in which you answered omp's question.
+local function opener_of(stream: C.Stream): string?
+	if stream.guest ~= nil or (stream.answers ~= nil and #stream.answers > 0) then return nil end
+	local irc = stream.start_irc
+	return if irc ~= nil then irc.label or ("Agent " .. irc.from) else (TurnCopy.body(stream.prompt or ""))
+end
+-- Whether a message of yours opened it. omp's outline names that one, also while
+-- the index has it not yet.
+local function by_you(stream: C.Stream?): boolean
+	return stream ~= nil and stream.guest == nil and stream.start_irc == nil and (TurnCopy.body(stream.prompt or "")) == nil
+end
+local function own_detail(ctx: C.ViewCtx, agent: C.Agent): C.Detail?
+	local detail = ctx.detail
+	return if detail ~= nil and detail.pane == agent.pane then detail else nil
+end
+local function own_stream(ctx: C.ViewCtx, agent: C.Agent): C.Stream?
+	local detail = own_detail(ctx, agent)
+	return if detail ~= nil then detail.stream else nil
+end
+local function other_turn(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, n: number, index: History.Index?): Turn?
+	local from = opener_of(stream)
+	if from == nil then return nil end
+	local known: any = if index ~= nil then index.turns[n] else nil
+	local turn: any = if known ~= nil then table.clone(known) else { n = n, head = "", steps = 0, edits = 0, page = "" }
+	turn.who, turn.from, turn.at = "agent", from, stream.started
+	turn.live, turn.busy, turn.said = true, agent.state == "working", first_line((ctx.detail :: C.Detail).text or "")
+	return turn
+end
+
+-- Whether the units of these turns are here. What is missing is wanted then
+-- (`History.fetch` reads it, never in a draw).
+local function have(st: St, turns: { Turn }): boolean
+	local all = true
+	for _, turn in turns do
+		if st.src == nil or History.turn(st.src :: any, turn.n) == nil then all = false end
+	end
+	return all
+end
+-- The entry of the item at `place`, nil while the index has none.
+local function id_at(st: St, place: number): string?
+	local n, i = split(place)
+	local turn = if st.index ~= nil then st.index.turns[n] else nil
+	if turn == nil or i == 1 then return if turn ~= nil then turn.id else nil end
+	local units = History.turn(st.src :: any, n)
+	return if units ~= nil and units[i] ~= nil then units[i].id else nil
+end
+-- Puts the cut on the item at `place`; or a rewind that opens now is to open there.
+local function cut_at(st: St, place: number) st.cut, st.cut_id = place, id_at(st, place) end
+local function open_at(st: St, place: number) st.want, st.want_id = place, id_at(st, place) end
+
+local function refresh(ctx: C.ViewCtx, st: St, agent: C.Agent)
+	local src: History.Source? = (ctx :: any).history
+	local index = if src ~= nil and src.session ~= nil and src.session == st.session then src.index else nil
+	local stream = own_stream(ctx, agent)
+	local started = if stream ~= nil then stream.started else nil
+	local msg = if stream ~= nil and stream.start_irc ~= nil then stream.start_irc.id else nil
+	-- An index from before the card's own turn can miss turns: until one held it, the card has none.
+	if index ~= nil and not st.known then
+		if stream ~= nil and History.fresh(src :: any, started, msg) then st.known = true else index = nil end
+	end
+	local count = if index ~= nil then History.old(index, started, msg) else 0
+	local had, n, at, by = st.index, st.n, st.own_at, st.own_msg
+	st.src, st.index, st.n, st.own_at, st.own_msg = src, index, count + 1, started, msg
+	if agent.state ~= "idle" then st.told = nil elseif src ~= nil and src.ran then st.told = started end
+	-- The place of an item in the new index, and whether it is not there any more.
+	local function stays(place: number, id: string?): (number, boolean)
+		local on, i = split(place)
+		if index ~= nil and index ~= had then
+			-- The turn that was the card's own can have another number now: an index that
+			-- comes, or has more, tells of turns before it.
+			if on == n then on = History.old(index, at, by) + 1 end
+			place = place_of(on, i)
+			-- omp can be on another branch now, without that item.
+			local now = id_at(st, place)
+			return place, id ~= nil and now ~= id and (now ~= nil or index.turns[on] == nil or have(st, { index.turns[on] }))
+		end
+		-- (Another turn came, and no index tells which number that one has now.)
+		return place, id == nil and on == n and at ~= nil and started ~= nil and not History.same(at, by, started, msg)
+	end
+	local gone = false
+	if st.cut ~= nil then st.cut, gone = stays(st.cut, st.cut_id) end
+	if gone then st.lost = true end
+	if st.want ~= nil then st.want, gone = stays(st.want, st.want_id) end
+	if gone then st.lost = true end
+	local groups = if index ~= nil then V.groups(index, count) else {}
+	st.old, st.own, st.side = groups, nil, {}
+	-- An open question is the newest thing, whoever's turn it is in.
+	local asks = agent.state ~= "idle" and agent.state ~= "working"
+	local last = groups[#groups]
+	local other = if stream ~= nil and not asks and last ~= nil and yours(last.turn) then other_turn(ctx, agent, stream, count + 1, index) else nil
+	if other ~= nil then
+		st.old, st.own = table.move(groups, 1, #groups - 1, 1, {} :: { Group }), last
+		st.side = table.clone(last.after)
+		table.insert(st.side, other)
+	end
+end
+
+local function total_of(st: St): number return #st.old + 1 end
+local function group_at(st: St, g: number): Group? return st.old[g] or (if g == total_of(st) then st.own else nil) end
+-- The number of your turn that holds turn `n`.
+local function number_of(st: St, n: number): number
+	for g = #st.old, 1, -1 do
+		if st.old[g].turn.n <= n then
+			local own = st.own
+			local newest = if own ~= nil then own.turn.n else st.n
+			return if n >= newest then #st.old + 1 else g
+		end
+	end
+	return total_of(st)
+end
+
+function V.new(): St
+	return {
+		known = false, n = 1, opened_at = ms(), old = {}, side = {}, over = {}, open = {}, reads = {}, wants = {}, folded = 0,
+		gen = 0, asks = false, runs = false, pin = false, wants_pin = false, began = false, from = 0, first = 0,
+		waits = false, dir = 0, begun = 0, away = false, list = false, sizes = {}, size = 0,
+	} :: any
+end
+
+-- Whether a card shows its conversation: of an omp on this machine that runs or sleeps.
+function V.can(agent: C.Agent): boolean
+	return agent.state ~= "parked" and agent.parked ~= true and agent.remote == nil and agent.window == nil
+		and (agent.program == nil or agent.program == "omp")
+end
+local function session_of(agent: C.Agent): string? return (require("./rewind_card") :: any).session_of(agent) end
+
+-- A key that the box on the screen does not have, so it is a new one: Simul's own,
+-- or that with a number. (A question's fields have the key in their paths: `C.ask_box`.)
+local gens = 0
+local function other_key(st: St)
+	local base = st.base
+	if base == nil then return end
+	gens += 1
+	st.box = if st.seen == base then base .. "-g" .. gens else base
+end
+
+-- A card's state from the start; `had`: the key its box has on the screen.
+local function start_of(all: Store, pane: number, session: string?, had: string?): St
+	local st = V.new()
+	st.session = session
+	st.box, st.seen = had, had
+	all.cards[pane] = st
+	return st
+end
+local function state(ctx: C.ViewCtx, agent: C.Agent, look: boolean?): St
+	local all = store(owner(ctx))
+	local st, session = all.cards[agent.pane], session_of(agent)
+	if st == nil or st.session ~= session then
+		local cut = st ~= nil and st.cut ~= nil
+		st = start_of(all, agent.pane, session, if st ~= nil then st.box else nil)
+		look, st.lost = true, cut or nil -- (Its rewind was in the other session.)
+	end
+	if look then refresh(ctx, st, agent) end
+	return st
+end
+
+-- A new box, whose text begins at turn `at` (nil: at rest).
+local function renew(st: St, at: number?)
+	local total = total_of(st)
+	st.gen += 1
+	other_key(st)
+	-- The newest turn's start is its place of rest, but not while it runs.
+	if at ~= nil and ((at == total and not st.runs) or (at > total and #st.side == 0)) then at = nil end
+	st.at, st.began, st.away = at, at ~= nil, at ~= nil and at <= total
+	if at == nil then st.pin = st.wants_pin end
+	st.from = at or total
+	st.folded = #st.side - 1
+	st.first, st.upto = math.ceil(st.from), if at == nil or at >= total then nil else math.floor(at) + SOON + 0.5
+	st.waits, st.room, st.more, st.joined, st.top, st.at_end, st.content, st.grew, st.off, st.free = false, nil, nil, nil, nil, nil, nil, nil, nil, nil
+	st.list, st.listed, st.touched, st.held = false, nil, nil, nil
+	st.over = {}
+end
+-- The same where the card stands in another place on the screen, or comes back to
+-- it: Tern makes a new scroller there, at its top.
+local current: (st: St) -> (number, boolean)
+local function anew(st: St)
+	if st.cut ~= nil then renew(st, number_of(st, (split(st.cut))))
+	elseif not st.began and not st.away then renew(st, nil)
+	else renew(st, if st.at ~= nil and not st.listed then st.at else math.floor((current(st)))) end
+end
+-- The same for a step; `dir`: which way it went, for its motion.
+local function begin(st: St, at: number?, dir: number?)
+	renew(st, at)
+	local now = ms()
+	st.dir, st.begun = dir or 0, now
+	st.quick = st.dir ~= 0 and st.stepped ~= nil and now - (st.stepped :: number) < 450 or nil
+	st.stepped = if st.dir ~= 0 then now else nil
+end
+
+-- Reading ----------------------------------------------------------------------------------
+
+-- The turns whose units the groups from `a` to `b` draw.
+local function drawn_of(st: St, a: number, b: number): { Turn }
+	local out: { Turn } = {}
+	for g = math.max(1, a), math.min(b, total_of(st)) do
+		local group = group_at(st, g)
+		if group == nil then continue end
+		table.insert(out, group.turn)
+		for _, turn in group.after do
+			-- A closed line shows only the compactions in what it holds.
+			if st.open[g .. "-s"] or (turn.compactions or 0) > 0 then table.insert(out, turn) end
+		end
+	end
+	return out
+end
+-- Reads them now (not in a draw).
+local function load(st: St, h: { reader: History.Hands }, a: number, b: number)
+	if not have(st, drawn_of(st, a, b)) then History.fetch(st.src :: any, h.reader) end
+end
+-- How far the text draws on from turn `g`, back (-1) or forward: some turns, or
+-- fewer when they are long.
+local weights: { [any]: { number } } = setmetatable({}, { __mode = "k" }) :: any
+local function reach(st: St, g: number, step: number): number
+	local index = st.index
+	if index == nil then return g end
+	local weight = weights[index]
+	if weight == nil then
+		-- A page's bytes, over the turns that lie on it.
+		weight = table.create(#index.turns, 0)
+		for _, page in index.pages do
+			local share = page.bytes / math.max(1, page.last - page.first + 1)
+			for n = page.first, math.min(page.last, #weight) do weight[n] += share end
+		end
+		weights[index] = weight
+	end
+	local bytes, to = 0, g
+	while st.old[to + step] ~= nil and math.abs(to - g) < V.JOIN do
+		bytes += weight[st.old[to + step].turn.n] or 0
+		if bytes > V.JOIN_BYTES and to ~= g then break end
+		to += step
+	end
+	return to
+end
+
+-- The pill ---------------------------------------------------------------------------------
+
+local function key_of(node: any): string?
+	return if type(node) == "table" and node.p ~= nil then node.p.key else nil
+end
+local function class_has(node: any, word: string): boolean
+	return type(node) == "table" and node.p ~= nil and string.find(node.p.class or "", word, 1, true) ~= nil
+end
+
+local function seg(key: string, icon: string?, words: string?, title: string, act: string?, class: string?): any
+	return U.el("button", {
+		key = key, class = "ar-s-seg ar-hist-seg" .. (class or "") .. (if act == nil then " is-off" else ""), title = title,
+		attrs = { ["aria-label"] = title }, actions = if act ~= nil then { click = act } else nil,
+	}, { if icon ~= nil then U.icon(icon) else nil, if words ~= nil then U.text("ar-s-seg-n", words, "n") else nil })
+end
+
+-- The pill for turn `g`; `up` and `down`: where its arrows go. The stepper is
+-- last, in the corner, so it keeps its place when a rewind drops the other.
+local function pill(st: St, pane: number, g: number, up: number?, down: number?, newest: boolean?): any
+	local kids: { any } = {}
+	if newest then table.insert(kids, seg("new", nil, "Newest", "Back to your newest turn", "hist-new=" .. pane)) end
+	table.insert(kids, seg("up", "chev-up", nil, "Your turn before", if up ~= nil and up >= 1 then "hist-to=" .. pane .. ":" .. up else nil, " is-step"))
+	table.insert(kids, seg("num", nil, g .. "/" .. total_of(st), "All your turns", "hist-list=" .. pane .. ":" .. g, " is-num" .. (if st.list then " is-on" else "")))
+	table.insert(kids, seg("down", "chev", nil, "Your turn after", if down ~= nil then "hist-to=" .. pane .. ":" .. down else nil, " is-step"))
+	return U.div("ar-s-pill ar-hist-pill", kids, "pill")
+end
+-- The pill of an old turn, or of the newest one while it runs.
+local function turn_pill(st: St, pane: number, g: number, up: number): any
+	return pill(st, pane, g, up, if g < total_of(st) then g + 1 else nil, true)
+end
+
+-- A rewind ---------------------------------------------------------------------------------
+
+-- Where omp goes for a rewind to `place`, and whether its text comes back: that
+-- of a message of yours. omp goes before a user-role message, and to any other
+-- entry: so an item of another kind names the entry before it (`to`, false when
+-- there is none to go to).
+local function target_of(st: St, place: number): (string?, boolean)
+	local n, i = split(place)
+	local index = st.index
+	local turn: any = if index ~= nil then index.turns[n] else nil
+	if turn == nil then return nil, false end
+	if i == 1 then
+		if turn.to == false then return nil, false end
+		return turn.to or turn.id, turn.who == "you" and turn.to == nil
+	end
+	local units = if st.src ~= nil then History.turn(st.src :: any, n) else nil
+	local unit: any = if units ~= nil then units[i] else nil
+	if unit == nil or unit.to == false then return nil, false end
+	return unit.to or (if unit.k == "prompt" then unit.id else nil), false
+end
+
+-- Whether omp can go to before the message of the card's own turn
+-- (lib/v_prompt.luau). omp's outline names that of yours, also while the index has
+-- it not yet.
+function V.offers(ctx: C.ViewCtx, agent: C.Agent): boolean
+	if not V.can(agent) then return false end
+	local st = state(ctx, agent)
+	if st.index ~= nil and st.index.turns[st.n] ~= nil then return target_of(st, place_of(st.n, 1)) ~= nil end
+	return by_you(own_stream(ctx, agent))
+end
+
+-- The rewind's button on the item at `place`, nil where omp cannot go. On the
+-- item of the cut it closes the rewind again.
+local function button(st: St, pane: number, place: number): any?
+	local cut = st.cut
+	if cut ~= place and ((cut == nil and not st.can) or target_of(st, place) == nil) then return nil end
+	local act = if cut == place then "rwp-cancel" else (if cut ~= nil then "hist-cut=" else "hist-rewind=") .. pane .. ":" .. place_text(place)
+	return U.ibutton("rw", "rewind", "Rewind to before this", act, "ar-qbtn" .. (if cut == place then " is-on" else ""))
+end
+-- What the cut makes of `node` at `place`: what comes before stays as it is,
+-- what comes after is dim. `item`: a rewind can be to it, so it is marked at the
+-- cut, and a press takes the cut to it.
+local function mark(st: St, pane: number, node: any, place: number, item: boolean?): any
+	local cut = st.cut
+	if cut == nil or type(node) ~= "table" or node.p == nil then return node end
+	local out, p = table.clone(node), table.clone(node.p)
+	local class = p.class or ""
+	if item and place == cut then
+		class ..= " is-pick"
+	else
+		if place >= cut then class ..= " is-goes" end
+		if item and target_of(st, place) ~= nil then
+			class ..= " is-spot"
+			p.actions = { click = "hist-cut=" .. pane .. ":" .. place_text(place) }
+		end
+	end
+	p.class = class
+	out.p = p
+	return out
+end
+-- An old turn ------------------------------------------------------------------------------
+
+-- When it was: "42m ago", "06:55", "Yesterday 18:20", "Wed 09:32", "3 Dec 09:32".
+local function day_of(at: number): number
+	local d: any = os.date("*t", at)
+	return (os.time({ year = d.year, month = d.month, day = d.day, hour = 12 }) :: number) // 86400
+end
+local function clock(at: number): string return os.date("%H:%M", at) :: any end
+function V.when(at: number?, now: number): string
+	if at == nil then return "" end
+	if now - at < 3600 then return Model.age(math.max(0, now - at), true) end
+	local days = day_of(now) - day_of(at)
+	if days <= 0 then return clock(at) end
+	if days == 1 then return "Yesterday " .. clock(at) end
+	if days < 7 then return (os.date("%a", at) :: any) .. " " .. clock(at) end
+	return tonumber(os.date("%d", at) :: any) .. " " .. (os.date("%b", at) :: any) .. " " .. clock(at)
+end
+local function day_words(at: number, now: number): string
+	local days = day_of(now) - day_of(at)
+	return if days <= 0 then "Today" elseif days == 1 then "Yesterday" elseif days < 7 then os.date("%A", at) :: any
+		else tonumber(os.date("%d", at) :: any) .. " " .. (os.date("%B", at) :: any)
+end
+
+local function who_of(turn: Turn): string
+	return if turn.who == "you" then "You" elseif turn.who == "guest" then (turn.from or "Guest") .. " (guest)" else turn.from or "Another agent"
+end
+
+-- The line under a message, as the newest one has it: who, when, its rewind.
+local function meta(who: string, words: string, chev: any?, rewind: any?): any
+	return U.el("span", { class = "ar-prompt-meta", key = "meta" }, {
+		U.el("span", { class = "ar-prompt-who", key = "who", title = who, text = who }),
+		U.text("ar-prompt-when", if words == "" then "" else "· " .. words, "t"),
+		chev, rewind,
+	})
+end
+
+-- The parts of the text that are the card's own turn, for its menus
+-- (lib/v_card.luau `hold_text`): its nodes, and its message, which stands before
+-- them when another agent wrote it.
+function V.own_parts(nodes: { any }): { any }
+	local out: { any } = {}
+	local function walk(list: { any }, now: boolean)
+		for _, node in list do
+			if class_has(node, "ar-hist-from") then
+				walk(node.c or {}, now)
+			elseif class_has(node, "ar-hist-mine") or class_has(node, "ar-hist-since") or class_has(node, "ar-hist-lead") then
+				walk(node.c or {}, class_has(node, "is-now"))
+			elseif not class_has(node, "ar-hist-") and (now or (key_of(node) == "p-prompt" and not class_has(node, "is-over"))) then
+				table.insert(out, node)
+			end
+		end
+	end
+	walk(nodes, true)
+	return out
+end
+
+local KIT: any = {
+	todo_nodes = function(): any return nil end,
+	tool_summary = function(tool: any): (string, string) return (require("./v_card") :: any).tool_summary(tool) end,
+}
+
+-- While you type, a press in the text keeps your field (lib/v_card.luau
+-- `keep_stream`). `nodes` are new ones, not yet drawn.
+local function typing(ctx: C.ViewCtx): boolean return ctx.ui.editing ~= nil or ctx.ui.search_open == true end
+local function keep(nodes: { any })
+	for _, node in nodes do
+		if type(node) ~= "table" then continue end
+		if node.c ~= nil then keep(node.c) end
+		local act = if node.p ~= nil and node.p.actions ~= nil then node.p.actions.click else nil
+		if type(act) == "string" and (string.match(act, "^hist%-") ~= nil or string.match(act, "^stream%-") ~= nil) then U.keep_tap(node, act) end
+	end
+end
+
+-- What the card had of `turn` when it was its own. Nil also when two turns began
+-- too near to each other to tell which one it was.
+local function over_of(st: St, turn: Turn): Shown?
+	local turns = (st.index :: History.Index).turns
+	for i = #st.over, 1, -1 do
+		local was = st.over[i]
+		local function is(one: Turn?): boolean return one ~= nil and History.same(one.at, one.msg, was.at, was.msg) end
+		if is(turn) then return if is(turns[turn.n - 1]) or is(turns[turn.n + 1]) then nil else was end
+	end
+	return nil
+end
+-- The nodes it drew from that, drawn again.
+local function shown_again(ctx: C.ViewCtx, was: Shown): { any }
+	return (require("./v_card") :: any).turn_over(ctx, was.agent, was.detail)
+end
+
+local message_over: (ctx: C.ViewCtx, st: St, agent: C.Agent, n: number) -> any?
+
+-- What was read of unit `id`: the steps of a run, or a long message's text. What
+-- is not here yet is read after the draw (`V.after`).
+local function read_of(st: St, id: string): Read?
+	local read = st.reads[id]
+	if read == nil then st.wants[id] = true end
+	if read == nil or not (read.failed or read.items ~= nil or read.text ~= nil) then
+		st.waiting = true
+		return nil
+	end
+	return read
+end
+
+type Draw = { ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn, words: (number?) -> string, size: number }
+
+local function message(d: Draw, unit: any, i: number, long: boolean): any
+	local st, pane, n = d.st, d.agent.pane, d.turn.n
+	local place = place_of(n, i)
+	local text = unit.text or ""
+	local id = n .. "." .. i .. "p"
+	local cuttable = long and Prompt.text_lines(text, 40) > Prompt.CLAMP_LINES
+	local isopen = st.open[id] == true
+	if isopen and unit.more ~= nil then
+		local read = read_of(st, unit.id)
+		if read ~= nil and read.text ~= nil then text = read.text end
+	end
+	d.size += #text
+	local theirs = unit.who ~= "you"
+	local bubble = U.div("ar-prompt-b" .. (if string.find(text, "%S") == nil then " is-empty" else ""), { U.md(text, "md", d.agent.cwd, cuttable and not isopen) }, "b")
+	local rewind = button(st, pane, place)
+	-- Tern's own copy takes the node that has the menu.
+	bubble.p.actions = { menu = {
+		{ id = "copy", label = "Copy message" },
+		if rewind ~= nil and st.cut == nil then { id = rewind.p.actions.click, label = "Rewind to before this…" } else nil,
+	} }
+	local kids: { any } = { bubble }
+	if (unit.images or 0) > 0 then
+		table.insert(kids, U.text("ar-hist-images", U.plural(unit.images, "image", "images"), "img"))
+	end
+	table.insert(kids, meta(who_of(unit), d.words(unit.at), if cuttable then U.icon(if isopen then "chev" else "chev-r") else nil, rewind))
+	local node = U.div("ar-prompt" .. (if theirs then " is-agent" else "") .. (if cuttable then (if isopen then " is-cuttable is-open" else " is-cuttable is-cut") else ""), kids, "p" .. i)
+	if cuttable then node.p.actions = { click = "hist-fold=" .. pane .. ":" .. id } end
+	return node
+end
+
+-- A stretch of work: one line, which opens to what omp did and said in it, and
+-- a run of steps in it to the steps themselves.
+local function run_words(units: { any }): (string, number)
+	local kinds: { any } = {}
+	local secs: number?, thoughts, failed = nil, 0, 0
+	for _, unit in units do
+		if unit.k ~= "work" then continue end
+		for _, one in unit.kinds or {} do table.insert(kinds, one) end
+		if unit.took ~= nil then secs = (secs or 0) + unit.took end
+		thoughts += unit.thoughts or 0
+		failed += unit.failed or 0
+	end
+	return Stream.words(kinds, secs, thoughts, false), failed
+end
+local function run_inside(d: Draw, unit: any): { any }
+	local read = read_of(d.st, unit.id)
+	if read == nil then return { U.div("ar-card-note", { U.wait_spinner("Reading the steps"), U.text("", "Reading the steps", "t") }, "wait") } end
+	if read.items == nil then return { U.text("ar-card-note", "These steps did not read", "bad") } end
+	local out: { any } = {}
+	if (read.omitted or 0) > 0 then table.insert(out, U.text("ar-card-note", U.plural(read.omitted :: number, "earlier step", "earlier steps") .. " not shown", "omitted")) end
+	for _, node in Stream.run(owner(d.ctx), d.agent.pane, read.items, "h" .. unit.id, KIT) do table.insert(out, node) end
+	return out
+end
+local function work(d: Draw, units: { any }, at: { number }): any
+	local st, pane, n = d.st, d.agent.pane, d.turn.n
+	local id = n .. "." .. at[1] .. "w"
+	local words, failed = run_words(units)
+	local inner: { any }? = nil
+	local function put(node: any, k: number, item: boolean?)
+		table.insert(inner :: { any }, mark(st, pane, node, place_of(n, at[k]), item))
+	end
+	if st.open[id] then
+		inner = {}
+		if #units == 1 and units[1].k == "work" then
+			inner = run_inside(d, units[1])
+		else
+			for k, unit in units do
+				if unit.k == "work" then
+					local own = n .. "." .. at[k] .. "r"
+					local line, bad = run_words({ unit })
+					put(Stream.fold("hist-fold=" .. pane .. ":" .. own, line, bad, if st.open[own] then run_inside(d, unit) else nil, "r" .. at[k]), k)
+				elseif unit.k == "prompt" then
+					put(message(d, unit, at[k], true), k, true)
+				elseif unit.text ~= nil then
+					d.size += #unit.text
+					put(U.div("ar-s-msg", { U.md(unit.text, "md", d.agent.cwd) }, "t" .. at[k]), k)
+				end
+			end
+		end
+	end
+	return U.div("ar-hist-work", { Stream.fold("hist-fold=" .. pane .. ":" .. id, words, failed, inner, "f") }, "w" .. at[1])
+end
+
+-- A compaction, or what woke omp again after a reply: a quiet line, with the
+-- rewind to before it. (Those of several turns can stand side by side.)
+local function landmark(d: Draw, unit: any, i: number): any
+	local place = place_of(d.turn.n, i)
+	local rewind = button(d.st, d.agent.pane, place)
+	local node: any
+	if unit.k == "compaction" then
+		local tokens = unit.tokens or 0
+		node = U.el("div", { class = "ar-hist-line", key = "c" .. d.turn.n .. "." .. i, title = unit.title }, {
+			U.icon("history"), U.text("", "Compacted" .. (if tokens >= 1000 then " " .. math.round(tokens / 1000) .. "k tokens" else ""), "t"), rewind,
+		})
+	else
+		node = U.div("ar-hist-line is-after", { U.text("", "After " .. C.after_label(unit.kinds or {}), "t"), rewind }, "a" .. d.turn.n .. "." .. i)
+	end
+	return mark(d.st, d.agent.pane, node, place, true)
+end
+
+local function answers(d: Draw, unit: any, i: number): any
+	local place = place_of(d.turn.n, i)
+	local line = meta(if unit.timed_out then "Timed out" else "You answered", d.words(unit.at), nil, button(d.st, d.agent.pane, place))
+	local rows: { C.Answer } = {}
+	for _, item in unit.items or {} do table.insert(rows, { question = item.q, answer = table.concat(item.a, ", ") }) end
+	local node = if unit.cancelled then Prompt.cancelled_bubble(line) else Prompt.answers_bubble(rows, unit.timed_out == true, line)
+	node.p.key = "q" .. i
+	return mark(d.st, d.agent.pane, node, place, true)
+end
+
+-- What a turn draws, oldest first: each message and each text to read in full,
+-- and a line for the work between them.
+local function turn_nodes(d: Draw): { any }
+	local st, pane, turn = d.st, d.agent.pane, d.turn
+	local units: { any }? = if st.src ~= nil then History.turn(st.src :: any, turn.n) :: any else nil
+	local out: { any } = {}
+	if units == nil then
+		-- Its page did not read: what the index says of it.
+		if turn.head ~= "" then table.insert(out, U.div("ar-prompt" .. (if turn.who ~= "you" then " is-agent" else ""), { U.div("ar-prompt-b", { U.text("", turn.head, "t") }, "b"), meta(who_of(turn), d.words(turn.at), nil, nil) }, "p1")) end
+		table.insert(out, U.text("ar-card-note", "This turn did not read", "bad"))
+		return out
+	end
+	local lines = 0
+	for _, unit in units do
+		if unit.full then lines += Prompt.text_lines(unit.text or "") end
+	end
+	local long = lines > Prompt.LONG_LINES
+	local inner: { any }, at: { number } = {}, {}
+	local function flush()
+		if #inner == 0 then return end
+		table.insert(out, mark(st, pane, work(d, inner, at), place_of(turn.n, at[1])))
+		inner, at = {}, {}
+	end
+	for i, unit in units do
+		if unit.k == "prompt" and i == 1 then
+			table.insert(out, mark(st, pane, message(d, unit, i, long), place_of(turn.n, i), true))
+		elseif unit.full then
+			flush()
+			d.size += #(unit.text or "")
+			local reply = U.div("ar-hist-reply", { U.md(unit.text or "", "md", d.agent.cwd) }, "t" .. i)
+			reply.p.actions = { menu = { { id = "copy", label = "Copy reply" } } }
+			table.insert(out, mark(st, pane, reply, place_of(turn.n, i)))
+		elseif unit.k == "answers" then
+			flush()
+			table.insert(out, answers(d, unit, i))
+		elseif unit.k == "compaction" or unit.k == "after" then
+			flush()
+			table.insert(out, landmark(d, unit, i))
+		else
+			table.insert(inner, unit)
+			table.insert(at, i)
+		end
+	end
+	flush()
+	if turn.ended ~= nil then
+		table.insert(out, mark(st, pane, U.text("ar-card-note", if turn.ended == "aborted" then "You stopped this turn" else "This turn ended with an error", "ended"), place_of(turn.n, #units + 1)))
+	end
+	return out
+end
+
+-- "W1, W2 · 3 messages": who sent what, `from` to `to` of `list`.
+local function came_words(list: { Turn }, to: number, from: number, earlier: boolean?): string
+	local names: { string }, more, messages = {}, 0, 0
+	for i = from, to do
+		messages += 1 + (list[i].joined or 0)
+		local name = who_of(list[i])
+		if table.find(names, name) == nil then
+			if #names < 3 then table.insert(names, name) else more += 1 end
+		end
+	end
+	local before = if earlier then "earlier " else ""
+	return table.concat(names, ", ") .. (if more > 0 then " and others" else "") .. " · " .. U.plural(messages, before .. "message", before .. "messages")
+end
+
+local function draw(ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn): Draw
+	return { ctx = ctx, st = st, agent = agent, turn = turn, size = 0, words = function(at: number?): string return V.when(at, ctx.now) end }
+end
+
+-- A turn that another agent opened after yours: smaller, on a line of its own at its left.
+local function exchange(ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn): (any, number)
+	local d = draw(ctx, st, agent, turn)
+	return U.div("ar-hist-x", turn_nodes(d), "x" .. turn.n), d.size
+end
+-- The card's own nodes of a turn that is over, among that turn's units: the unit
+-- each one is, and the compactions, which the card does not draw. Nil: the
+-- session does not tell yet, or another thing than the card shows.
+local function units_of(st: St, nodes: { any }, n: number): ({ number }?, { number })
+	local units: { any }? = if st.index ~= nil and st.index.turns[n] ~= nil then History.turn(st.src :: any, n) :: any else nil
+	if units == nil then return nil, {} end
+	local woke: { number }, bands: { number }, given = {}, {}, 1
+	for i, unit in units do
+		if unit.k == "after" then table.insert(woke, i) elseif unit.k == "compaction" then table.insert(bands, i) elseif unit.k == "answers" then given = i end
+	end
+	local at: { number }, lines = {}, 0
+	-- A reply is the last text to read in full before the next line, or the end.
+	local function reply(): number
+		local last = (woke[lines + 1] or #units + 1) - 1
+		for i = last, (woke[lines] or 0) + 1, -1 do
+			if units[i].full then return i end
+		end
+		return last + 0.5
+	end
+	for k, node in nodes do
+		if class_has(node, "ar-prompt") then
+			at[k] = if class_has(node, "is-answers") or class_has(node, "is-cancelled") then given else 1
+		elseif class_has(node, "ar-card-after") then
+			lines += 1
+			local unit: any = if woke[lines] ~= nil then units[woke[lines]] else nil
+			-- (The card drops replies of a very long turn.)
+			if unit == nil or node.p.text ~= "After " .. C.after_label(unit.kinds or {}) then return nil, {} end
+			at[k] = woke[lines]
+		else
+			at[k] = reply()
+		end
+	end
+	return if lines == #woke then at else nil, bands
+end
+
+-- The same as `mark` for nodes that the card draws from its own `detail`, of turn
+-- `n`. A message's buttons are Simul's for its newest turn: in a rewind, and in a
+-- turn that is over (`over`), only the rewind stays, as on every other message.
+-- Your answers in the turn have a place of their own, and so has what omp wrote
+-- after them; a turn that is over has the session's landmarks too.
+local function own_nodes(ctx: C.ViewCtx, st: St, agent: C.Agent, nodes: { any }, n: number, over: boolean): { any }
+	local pane = agent.pane
+	local out: { any } = {}
+	local place = place_of(n, 1)
+	local at: { number }?, bands: { number } = nil, {}
+	if over or (st.told ~= nil and st.told == st.own_at) then at, bands = units_of(st, nodes, n) end
+	local d: Draw? = if at ~= nil then draw(ctx, st, agent, (st.index :: History.Index).turns[n]) else nil
+	local units: { any } = if d ~= nil then History.turn(st.src :: any, n) :: any else {}
+	local band = 1
+	local function landmarks(before: number)
+		while at ~= nil and bands[band] ~= nil and bands[band] < before do
+			local node = landmark(d :: Draw, units[bands[band]], bands[band])
+			if typing(ctx) then keep({ node }) end
+			table.insert(out, node)
+			band += 1
+		end
+	end
+	for k, node in nodes do
+		if at ~= nil then
+			landmarks(at[k])
+			place = math.max(place, place_of(n, at[k]))
+		end
+		if at ~= nil and class_has(node, "ar-card-after") then
+			-- (The card has it under your answers, also when it came before them.)
+			local here = place_of(n, at[k])
+			local line = U.div("ar-card-after ar-hist-woke", { U.text("", node.p.text, "t"), button(st, pane, here) }, node.p.key)
+			if typing(ctx) then keep({ line }) end
+			table.insert(out, mark(st, pane, line, here, true))
+			continue
+		end
+		if not class_has(node, "ar-prompt") then
+			-- (Tern's own copy takes the node that has the menu.)
+			if over and node.p ~= nil then node.p.actions = { click = if node.p.actions ~= nil then node.p.actions.click else nil, menu = { { id = "copy", label = "Copy reply" } } } end
+			table.insert(out, mark(st, pane, node, place))
+			continue
+		end
+		local given = class_has(node, "is-answers") or class_has(node, "is-cancelled")
+		local here: number? = place
+		if given then
+			here = nil
+			local of: { any }? = if st.index ~= nil and st.index.turns[n] ~= nil then History.turn(st.src :: any, n) :: any else nil
+			for i = #(of or {}), 1, -1 do
+				if (of :: { any })[i].k == "answers" then here = place_of(n, i); break end
+			end
+		end
+		if over then node.p.class ..= " is-over" end
+		if st.cut ~= nil or over or given then
+			local rewind = if here ~= nil then button(st, pane, here) else nil
+			for _, part in node.c do
+				if class_has(part, "ar-prompt-b") and over then
+					part.p.actions = { menu = {
+						{ id = "copy", label = if given then "Copy answers" else "Copy message" },
+						if rewind ~= nil and st.cut == nil then { id = rewind.p.actions.click, label = "Rewind to before this…" } else nil,
+					} }
+				elseif class_has(part, "ar-prompt-meta") then
+					local kids: { any } = {}
+					for _, kid in part.c do
+						local key = key_of(kid)
+						if key ~= "rw" and not (st.cut ~= nil and (key == "edit" or key == "edited" or key == "copy")) then table.insert(kids, kid) end
+					end
+					if rewind ~= nil then table.insert(kids, rewind) end
+					part.c = kids
+				end
+			end
+		end
+		table.insert(out, mark(st, pane, node, here or place, here ~= nil))
+		-- What omp wrote after your answers goes with them.
+		if here ~= nil and given then place = math.max(place, here + 0.5 / UNITS) end
+	end
+	landmarks(math.huge)
+	return out
+end
+
+-- What other agents sent after your turn `g`, on one line that opens in its
+-- place. `count`: the first ones of the list.
+local function side_line(ctx: C.ViewCtx, st: St, agent: C.Agent, g: number, list: { Turn }, count: number, earlier: boolean, out: { any }): number
+	local pane, size = agent.pane, 0
+	local isopen = st.open[g .. "-s"] == true
+	table.insert(out, mark(st, pane, Stream.fold("hist-side=" .. pane .. ":" .. g, came_words(list, count, 1, earlier), 0, if isopen then {} else nil, "side"), place_of(list[1].n, 1)))
+	for i = 1, count do
+		if isopen then
+			local node, bytes = exchange(ctx, st, agent, list[i])
+			table.insert(out, node)
+			size += bytes
+		elseif (list[i].compactions or 0) > 0 then
+			-- A compaction is a landmark of the whole conversation.
+			local d = draw(ctx, st, agent, list[i])
+			for k, unit in (if st.src ~= nil then History.turn(st.src :: any, list[i].n) else nil) or {} do
+				if unit.k == "compaction" then table.insert(out, landmark(d, unit, k)) end
+			end
+		end
+	end
+	return size
+end
+
+-- What a card can draw again as it is: old turns do not change. `size`: their text.
+local built: { [string]: { nodes: { any }, size: number, blocks: { [string]: any } } } = {}
+local held = 0
+-- What is open in the turns of group `g`, which makes it another drawing.
+local function opened_in(st: St, ui: any, agent: C.Agent, group: Group, g: number): string
+	if next(st.open) == nil then return "" end
+	local turns: { [string]: boolean } = { [tostring(group.turn.n)] = true }
+	local side = st.open[g .. "-s"] == true
+	if side then
+		for _, turn in group.after do turns[tostring(turn.n)] = true end
+	end
+	local words: { string } = { if side then "s" else "" }
+	for id in st.open do
+		if turns[string.match(id, "^(%d+)%.") or ""] then table.insert(words, id) end
+	end
+	if #words == 1 then return words[1] end
+	-- What was read for them, and the steps that are open in it (`Stream.toggle`).
+	for id, read in st.reads do
+		if read.items ~= nil or read.text ~= nil or read.failed then table.insert(words, id .. (if read.failed then "!" else "")) end
+	end
+	local prefix = agent.pane .. ":"
+	for key, on in ui.folds or {} do
+		if on and string.sub(key, 1, #prefix) == prefix and string.find(key, "^%ah", #prefix + 1) ~= nil then table.insert(words, key) end
+	end
+	table.sort(words)
+	return table.concat(words, ",")
+end
+
+-- The nodes of your turn `g`, and of what other agents sent after it: all of it,
+-- the turn alone ("o") or what came after alone ("s").
+local function content(ctx: C.ViewCtx, st: St, agent: C.Agent, group: Group, g: number, part: string, newest: boolean?): { nodes: { any }, size: number, blocks: { [string]: any } }
+	local turn, after, cut, now = group.turn, if part == "o" then {} else group.after, st.cut, ctx.now
+	local index = st.index :: History.Index
+	local last = after[#after] or turn
+	-- All of it stays, all of it goes, or the cut is in it.
+	local how = if cut == nil then "" elseif cut >= last.n + 1 then "stays" elseif cut < turn.n then "goes" else tostring(cut)
+	local pages: { string } = { History.pages(index, turn.n) }
+	for _, other in after do table.insert(pages, other.n .. ":" .. History.pages(index, other.n)) end
+	local fresh = now - (last.at or 0) < 7200
+	local id = table.concat({ agent.pane, turn.n, part, table.concat(pages, ","), if fresh or newest then now // 60 else day_of(now), if newest then "n" else "", how, (if st.can then "r" else "") .. (if typing(ctx) then "t" else ""), opened_in(st, owner(ctx), agent, group, g) }, "|")
+	local found = built[id]
+	if found ~= nil then return found end
+	-- Times and folds make new ones; the old ones go now and then.
+	held += 1
+	if held > 800 then table.clear(built); held = 1 end
+	local nodes: { any }, size = {}, 0
+	st.waiting = nil
+	if part ~= "s" then
+		local d = draw(ctx, st, agent, turn)
+		-- Your newest turn tells its age as the card's own does.
+		if newest then d.words = function(at: number?): string return if at == nil then "" else Model.age(math.max(0, now - at), true) end end
+		nodes = turn_nodes(d)
+		size = d.size
+	end
+	if #after > 0 then size += side_line(ctx, st, agent, g, after, #after, false, nodes) end
+	if typing(ctx) then keep(nodes) end
+	local one = { nodes = nodes, size = size, blocks = {} }
+	-- What is not here yet is drawn anew when it comes.
+	local shown: { Turn } = if part ~= "s" then { turn } else {}
+	for _, other in after do
+		if st.open[g .. "-s"] or (other.compactions or 0) > 0 then table.insert(shown, other) end
+	end
+	if have(st, shown) and not st.waiting then built[id] = one end
+	return one
+end
+
+-- What the index of a very long conversation leaves out.
+local function skipped(st: St): string?
+	local skip = if st.index ~= nil then st.index.skip or 0 else 0
+	return if skip > 0 then U.plural(skip, "earlier turn", "earlier turns") .. " not shown" else nil
+end
+
+-- The old turns from place `a` to place `b`, each in a block of its own, with
+-- its pill; a half is what came after the turn.
+local function blocks(ctx: C.ViewCtx, st: St, agent: C.Agent, a: number, b: number): { any }
+	local pane, total = agent.pane, total_of(st)
+	local out: { any } = {}
+	for g = math.floor(a), math.min(math.floor(b), #st.old) do
+		local group = st.old[g]
+		local mine, side = g >= a, #group.after > 0 and g + 0.5 <= b
+		if not mine and not side then continue end
+		-- A block that has only a part of its turn is another one than the whole.
+		local part = if not mine then "s" elseif #group.after > 0 and not side then "o" else ""
+		local one = content(ctx, st, agent, group, g, part)
+		st.size += one.size
+		-- About how high it is, for a key that asks which turn is in view.
+		st.sizes[g] = (st.sizes[g] or 0) + 40 + #one.nodes * 40 + one.size / 52 * 20
+		local key = g .. "/" .. total .. (if st.cut ~= nil then "c" else "")
+		if one.blocks[key] == nil then
+			local kids = table.clone(one.nodes)
+			if g == 1 and mine then
+				local words = skipped(st)
+				if words ~= nil then table.insert(kids, 1, U.div("ar-hist-line", { U.text("", words, "t") }, "skip")) end
+			end
+			if st.cut == nil then
+				-- At the turn's start, up is the turn before; further down, its start.
+				local holds = {
+					U.div("ar-hist-hold is-start", { U.div("ar-hist-dock", { turn_pill(st, pane, g, if mine then g - 1 else g) }, "d") }, "hs"),
+					U.div("ar-hist-hold is-rest", { U.div("ar-hist-dock", { turn_pill(st, pane, g, g) }, "d") }, "hr"),
+				}
+				if typing(ctx) then keep(holds) end
+				table.move(holds, 1, 2, #kids + 1, kids)
+			end
+			one.blocks[key] = U.div("ar-hist-turn", kids, "t" .. group.turn.n .. part)
+		end
+		table.insert(out, one.blocks[key])
+	end
+	return out
+end
+
+-- Your message of your newest turn, number `n`, in a block as an old turn's, but
+-- with no pill: it is a part of that turn.
+function message_over(ctx: C.ViewCtx, st: St, agent: C.Agent, n: number): any?
+	local units: { any }? = History.turn(st.src :: any, n) :: any
+	local unit = if units ~= nil then units[1] else nil
+	if unit == nil or unit.k ~= "prompt" then return nil end
+	local d = draw(ctx, st, agent, (st.index :: any).turns[n])
+	local kids: { any } = { mark(st, agent.pane, message(d, unit, 1, false), place_of(n, 1), true) }
+	st.size += d.size
+	if typing(ctx) then keep(kids) end
+	return U.div("ar-hist-turn is-own", kids, "own-message")
+end
+
+-- What came since your newest turn ------------------------------------------------------------
+
+-- The note of it on the text's lower edge, while its end is out of view. It
+-- sticks as an old turn's pill does, and begins where that ends. `from`: the
+-- first message below what it lies over.
+local function note(ctx: C.ViewCtx, st: St, pane: number, from: number): any
+	local list = st.side
+	local last: any = list[#list]
+	return U.div("ar-hist-hold is-note", { U.div("ar-hist-dock is-note", {
+		U.el("button", { key = "note", class = "ar-hist-note", title = "Go to what came since your message", actions = { click = "hist-since=" .. pane } }, {
+			U.div("ar-hist-note-l", {
+				U.text("ar-hist-note-h", came_words(list, #list, from) .. (if last.at ~= nil then " · " .. V.when(last.at, ctx.now) else ""), "h"),
+				if last.busy then U.div("ar-hist-busy", { U.busy_spinner(), U.text("", "Working", "t") }, "busy")
+					else U.text("ar-hist-note-t", last.said or "", "t"),
+			}, "l"),
+			U.icon("chev"),
+		}),
+	}, "d") }, "came")
+end
+
+-- The line of the first ones, then the others in full. In parts that begin at a
+-- reply of omp's, but for the first (`lead`): so the note can end where the
+-- newest reply begins, and what comes later is a part more, below what you read.
+-- `nodes`: the card's own.
+local function since(ctx: C.ViewCtx, st: St, agent: C.Agent, nodes: { any }): (any, { any })
+	local list, g, pane = st.side, total_of(st), agent.pane
+	local lead: { any }, parts: { any } = {}, {}
+	local folded = math.clamp(st.folded, 0, #list - 1)
+	if folded > 0 then st.size += side_line(ctx, st, agent, g, list, folded, true, lead) end
+	local into = lead
+	for i = folded + 1, #list do
+		local turn: any = list[i]
+		local noted = i > folded + 1 and st.cut == nil
+		if noted then table.insert(into, note(ctx, st, pane, i)) end
+		local was = over_of(st, turn)
+		local kids: { any }
+		if turn.live then
+			kids = own_nodes(ctx, st, agent, nodes, turn.n, false)
+		elseif was ~= nil then
+			kids = own_nodes(ctx, st, agent, shown_again(ctx, was), turn.n, true)
+		else
+			local d = draw(ctx, st, agent, turn)
+			kids = turn_nodes(d)
+			st.size += d.size
+		end
+		local reply: { any } = {}
+		for _, node in kids do
+			-- The message ends the part before it (its note stays last there).
+			local item = #reply == 0 and class_has(node, "ar-prompt")
+			if item then table.insert(into, if noted then #into else #into + 1, node) else table.insert(reply, node) end
+		end
+		into = reply
+		table.insert(parts, U.div("ar-hist-since" .. (if i == #list then " is-end" else "") .. (if turn.live then " is-now" else ""), reply, "s" .. turn.n))
+	end
+	if st.cut == nil then table.insert(into, U.div("ar-hist-hold is-back", { U.div("ar-hist-dock", { pill(st, pane, g, g) }, "d") }, "hb")) end
+	return U.div("ar-hist-lead", lead, "lead"), parts
+end
+
+-- What a rewind takes out ------------------------------------------------------------------------
+
+export type Takes = { compactions: number, messages: number, answers: number, others: number, steps: number, edits: number, unsure: boolean }
+
+-- Of the turns from `place` on. `units`: those of the turn that holds it.
+-- `live`: the card's own turn, where the index has it not whole, or not yet;
+-- `other`: another agent opened it.
+export type Live = { n: number, steps: number?, edits: number, unsure: boolean, other: boolean? }
+function V.takes_of(index: History.Index?, place: number, units: { any }?, live: Live?): Takes
+	local t: Takes = { compactions = 0, messages = 0, answers = 0, others = 0, steps = 0, edits = 0, unsure = false }
+	local n, i = split(place)
+	local turns: { Turn } = if index ~= nil then index.turns else {}
+	if live ~= nil and turns[live.n] == nil then
+		if live.other then t.others += 1 else t.messages += 1 end
+		t.steps, t.edits, t.unsure = live.steps or 0, live.edits, live.unsure or live.steps == nil
+	end
+	for k = n, #turns do
+		local turn: any = turns[k]
+		local steps, edits, unsure = turn.steps, turn.edits, turn.unsure == true
+		if live ~= nil and live.n == k then
+			steps, edits = math.max(steps, live.steps or 0), math.max(edits, live.edits)
+			unsure = unsure or live.unsure or live.steps == nil
+		end
+		if k > n or i == 1 then
+			if turn.id ~= nil then
+				if turn.who == "agent" then t.others += 1 else t.messages += 1 end
+			end
+			t.answers += turn.answers or 0
+			t.others += turn.joined or 0
+			t.compactions += turn.compactions or 0
+		else
+			local from: any = if units ~= nil then units[i] else nil
+			steps -= if from ~= nil then from.steps or 0 else 0
+			edits -= if from ~= nil then from.edits or 0 else 0
+			for j = i, #(units or {}) do
+				local unit = (units :: { any })[j]
+				if unit.k == "compaction" then t.compactions += 1
+				elseif unit.k == "prompt" then t.others += 1
+				elseif unit.k == "answers" and not unit.cancelled then t.answers += 1 end
+			end
+		end
+		t.steps += math.max(0, steps)
+		t.edits += math.max(0, edits)
+		t.unsure = t.unsure or (unsure and steps > 0)
+	end
+	return t
+end
+
+function V.takes_words(t: Takes): string
+	local parts: { string } = {}
+	if t.compactions > 0 then table.insert(parts, if t.compactions == 1 then "the compaction" else t.compactions .. " compactions") end
+	for _, kind in { { t.messages, "message" }, { t.answers, "answer" }, { t.others, "agent message" }, { t.steps, "step" } } :: { any } do
+		if kind[1] > 0 then table.insert(parts, U.plural(kind[1], kind[2], kind[2] .. "s")) end
+	end
+	local tail = table.remove(parts)
+	return "Takes out " .. (if #parts > 0 then table.concat(parts, ", ") .. " and " else "") .. (tail or "what came after")
+end
+
+-- The words over the rewind's buttons: what it takes out and what it leaves, or
+-- why it cannot go.
+local function takes(ctx: C.ViewCtx, st: St, agent: C.Agent): any
+	local trouble = (require("./rewind_card") :: any).trouble(ctx.ui.sheet, agent)
+	if trouble ~= nil then
+		return U.div("ar-hist-takes" .. (if trouble.bad then " is-bad" else ""), { if trouble.wait then U.wait_spinner(trouble.words) else nil, U.text("", U.sentence(trouble.words), "t") }, "takes")
+	end
+	local cut, index = st.cut or 0, st.index
+	local live: Live? = nil
+	local stream = own_stream(ctx, agent)
+	if stream ~= nil and (agent.state == "working" or index == nil or index.turns[st.n] == nil) then
+		local steps, edits, unsure = require("./resend").counts(stream, (ctx.detail :: C.Detail).work)
+		live = { n = st.n, steps = steps, edits = edits, unsure = unsure, other = opener_of(stream) ~= nil } :: Live
+	end
+	local t = V.takes_of(index, cut, if index ~= nil then History.turn(st.src :: any, (split(cut))) :: any else nil, live)
+	local lines: { any } = { U.text("", V.takes_words(t), "t") }
+	if t.compactions > 0 then table.insert(lines, U.text("ar-hist-takes-s", "omp has the full context again", "full")) end
+	if agent.state == "working" then table.insert(lines, U.text("ar-hist-takes-w", "Stops the turn that runs now", "stop")) end
+	local stay = Steps.edits_stay(t.edits, t.unsure)
+	if stay ~= nil then table.insert(lines, U.text("ar-hist-takes-s", stay, "keep")) end
+	return U.el("div", { class = "ar-hist-takes", key = "takes", title = "omp keeps a copy; Undo after the rewind goes back" }, lines)
+end
+
+-- The card's text ---------------------------------------------------------------------------------
+
+-- What a draw finds changed since the last one: the index came, or a turn of yours.
+local function turned(st: St, total: number)
+	local had, comes = st.total, st.indexed == false and st.index ~= nil
+	if st.held ~= nil then
+		st.from, st.first, st.total = total, total, total -- (It is at rest, with no old turns.)
+		return
+	end
+	if st.cut ~= nil and not comes then return end -- (Nothing moves in a rewind.)
+	st.total, st.indexed = total, st.index ~= nil
+	if had == nil then return end
+	if comes then
+		-- The turns before join over what the card shows, which stays.
+		if #st.side == 0 then
+			st.from, st.first = total, total
+		elseif st.cut == nil and not st.touched and ms() - st.opened_at < 1500 then
+			renew(st, nil)
+		else
+			st.from, st.first, st.began, st.folded = total + 0.5, total + 1, true, #st.side - 1
+		end
+	elseif total < had or (total > had and not st.away and st.at == nil) then
+		renew(st, nil)
+	elseif total > had then
+		st.rest = nil -- you read an old turn: your place stays
+	end
+end
+
+-- Before it goes in its box (lib/v_card.luau `body_parts`), after your newest
+-- message came over it (lib/v_prompt.luau). `long`: the reply is longer than
+-- about a box; `top`: your answers stand between its replies.
+function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, top: boolean)
+	if not V.can(agent) then return end
+	local st = state(ctx, agent)
+	if st.held ~= nil and st.held.still and st.last_text ~= nil then
+		child.p.key, child.p.class, child.c = st.last_text.key, st.last_text.class, st.last_text.c
+		return
+	end
+	local total = total_of(st)
+	local base, class = child.p.key, child.p.class or ""
+	local nodes: { any } = child.c or {}
+	local sides = #st.side > 0
+	local asks = base == "scroll" and st.own == nil
+	st.runs = st.own == nil and not sides and string.find(class, "ar-s-body", 1, true) ~= nil
+	turned(st, total)
+	local drafts = ctx.ui.drafts
+	st.can = require("./rewind_page").can(agent, if drafts ~= nil then drafts[tostring(agent.pane)] else nil)
+	-- The turn that was the card's own keeps its form when another comes.
+	local was, detail = st.last, own_detail(ctx, agent)
+	if was ~= nil and was.over and sides and not History.same(was.at, was.msg, st.own_at, st.own_msg) then table.insert(st.over, was) end
+	-- (Without its whole reply it is drawn from the session.)
+	st.last = { at = st.own_at, msg = st.own_msg, agent = agent, detail = detail, over = agent.state == "idle" and detail ~= nil and detail.text ~= nil }
+	-- At rest a long reply and a question open at their start, and so does a turn
+	-- that others wrote after; a turn that runs, and a short one, keep to their end.
+	st.wants_pin = not asks and not sides and (st.runs or not (long or top))
+	-- (A crew takes the card, or lets it go: the text is the same.)
+	local moved = st.base ~= nil and st.base ~= base and st.asks == asks
+	if st.base ~= base or st.asks ~= asks or (st.pin ~= st.wants_pin and not st.began and not st.away and not st.touched) then
+		-- Another box (a question came, the turn ended) opens anew.
+		local had = st.box
+		st.asks, st.rest = asks, nil
+		if st.base ~= base then
+			st.base = base
+			other_key(st)
+			-- (The question's fields are drawn already, with Simul's own key in their paths.)
+			if base == "scroll" then st.box = base end
+		end
+		local over, box, held = st.over, st.box, st.held
+		if moved or st.cut ~= nil then anew(st) else renew(st, nil) end
+		st.held = held
+		-- What came since an agent wrote stays as it was drawn.
+		if sides then st.over = over end
+		-- (Another base is a new box already.)
+		if box ~= had then st.box = box end
+	end
+	child.p.key = st.box
+	-- A step's motion is for what it brought, not for what joins later.
+	local moves = if st.dir ~= 0 and ms() - st.begun < 300 then (if st.dir < 0 then " is-from-up" else " is-from-down") .. (if st.quick then " is-quick" else "") else ""
+	child.p.class = class .. " ar-hist-e" .. (if asks then " is-ask" else "") .. (if st.held ~= nil then " is-held" else "") .. moves
+
+	st.size = 0
+	local pane = agent.pane
+	table.clear(st.sizes)
+	-- Your newest turn: the card's own nodes, or those it had; nil: the session's.
+	local own = st.own
+	local kept = if own ~= nil then over_of(st, own.turn) else nil
+	local mine_n = if own ~= nil then own.turn.n else st.n
+	local mine_nodes: { any }? = if own == nil then nodes elseif kept ~= nil then shown_again(ctx, kept) else nil
+	-- Where your answers stand in the place of your message, that is over them, with
+	-- the old turns.
+	local opener: any? = nil
+	if mine_nodes ~= nil and st.index ~= nil and st.index.turns[mine_n] ~= nil then
+		for _, node in mine_nodes do
+			if class_has(node, "is-answers") or class_has(node, "is-cancelled") then opener = message_over(ctx, st, agent, mine_n) end
+		end
+	end
+	local out: { any } = {}
+	local from, joined = st.from, st.first < math.ceil(st.from) or (st.from % 1 ~= 0 and st.first <= total)
+	-- (It joins as they do, and stands in the text that began at one of them.)
+	st.opener = opener ~= nil
+	if from >= total and not st.joined then opener = nil end
+	local ends = total - 0.5 -- the last place of the old turns
+	if st.upto ~= nil and st.upto >= ends then st.upto = nil end
+	local to = st.upto or ends
+	-- What the text began with can stand at the upper edge, however short it is: from
+	-- there on the text is in a part as high as its box at least. (Round a question a
+	-- part would give its fields other paths: there a mark reaches as far down.)
+	local began: { any } = if asks then out else {}
+	local function start()
+		table.insert(out, if asks then U.div("ar-hist-start", { U.div("ar-hist-reach", nil, "r") }, "start") else U.div("ar-hist-from", began, "from"))
+	end
+	local function part(list: { any }, a: number, b: number, key: string)
+		local over = if b == ends then opener else nil
+		if (total == 1 or b < a) and over == nil then return end
+		local turns = blocks(ctx, st, agent, a, b)
+		if over ~= nil then table.insert(turns, over) end
+		table.insert(list, U.div("ar-hist-old" .. (if b < ends then " is-mid" else ""), turns, key))
+	end
+	-- Your newest turn, with the note of what came since. The messages of that
+	-- are in it, up to omp's newest reply: there the note ends.
+	local lead: any, replies: { any } = nil, {}
+	if sides then lead, replies = since(ctx, st, agent, nodes) end
+	local function mine(list: { any }, whole: boolean)
+		if asks then
+			for _, node in own_nodes(ctx, st, agent, nodes, st.n, false) do table.insert(list, node) end
+			return
+		end
+		local kids: { any } = {}
+		if mine_nodes ~= nil then
+			kids = own_nodes(ctx, st, agent, mine_nodes, mine_n, own ~= nil)
+		else
+			local one = content(ctx, st, agent, own :: Group, total, "o", true)
+			st.size += one.size
+			table.insert(kids, U.div("ar-hist-turn", one.nodes, "own"))
+		end
+		if sides and whole then
+			table.insert(kids, lead)
+			if st.cut == nil then table.insert(kids, note(ctx, st, pane, 1)) end
+		end
+		table.insert(list, U.div("ar-hist-mine" .. (if own == nil then " is-now" else "") .. (if whole then "" else " is-part"), kids, "mine"))
+	end
+	-- One line of room for the scroll by one line (`V.after`): together they move nothing.
+	if st.room ~= nil then table.insert(out, U.div("ar-hist-room", nil, "room")) end
+	if from > total then
+		-- It began at what came since.
+		if joined then
+			part(out, st.first, ends, "join")
+			mine(out, false)
+		end
+		start()
+		table.insert(began, lead)
+	elseif from == total then
+		if joined or opener ~= nil then part(out, st.first, ends, "join") end
+		start()
+		mine(began, true)
+	else
+		if joined then part(out, st.first, from - 0.5, "join") end
+		start()
+		part(began, from, to, "old")
+		if to == ends then mine(began, true) end
+	end
+	if from >= total or to == ends then table.move(replies, 1, #replies, #began + 1, began) end
+	-- (The old turns keep their own, `content`; what is new in this draw is here.)
+	if typing(ctx) then
+		if sides then keep({ lead }); keep(replies) end
+		for _, node in out do
+			if key_of(node) == "dock" then keep({ node }) end
+		end
+	end
+	-- The context line's press area reaches over the text. In the text it lies
+	-- under the pill, whose presses it took from outside.
+	if st.cold ~= nil then table.insert(out, U.div("ar-hist-cold", { st.cold }, "cold")) end
+	-- A turn that runs has a pill too, away from its end: under the old turns'.
+	if st.runs and st.cut == nil and st.away and total > 1 and (st.at == nil or st.at == total) then
+		table.insert(out, U.div("ar-hist-dock is-base", { turn_pill(st, pane, total, if st.at == nil then total else total - 1) }, "dock"))
+	end
+	child.c = out
+	st.last_text, st.seen = { key = child.p.key, class = child.p.class, c = out }, child.p.key
+	st.nest = if asks then "" elseif sides then ".from.s" .. st.n else ".from.mine"
+end
+
+-- The path under its card of the open card's own texts, for a reveal. `box`:
+-- the key Simul gives their box.
+function V.path(ui: any, pane: number, box: string): string
+	local st = store(ui).cards[pane]
+	if st == nil or st.box == nil or st.base ~= box then return "." .. box .. ".inner" end
+	return "." .. st.box .. ".inner" .. (st.nest or "")
+end
+
+-- The scroller of that text (lib/v_card.luau `text_box`): it reports where it
+-- comes to rest, and keeps to its end only where the text rests there.
+function V.boxed(ctx: C.ViewCtx, agent: C.Agent, wrapped: any)
+	local st = store(owner(ctx)).cards[agent.pane]
+	if st == nil or st.box == nil or not V.can(agent) then return end
+	local inner = wrapped.c[1].p
+	inner.report = true
+	inner.stick = nil
+	if st.pin and st.cut == nil and st.held == nil and st.upto == nil and not (st.waits and st.top == nil) then
+		-- Away from rest it holds what you read; back at its end it follows again.
+		inner.stick = "end"
+		if st.began or st.free then inner.pinned = false end
+	end
+end
+
+-- A card you left keeps its text box, hidden, and so your place in it
+-- (lib/scroll_memory.luau): with the same text, old turns and all. At rest there
+-- is no place to keep: a new box opens there.
+local function has_place(st: St): boolean
+	if st.asks or st.last_text == nil or st.runs then return false end
+	if st.began or st.away or next(st.open) ~= nil then return true end
+	if st.pin then return st.off == true end
+	return st.from_end ~= nil and st.rest ~= nil and math.abs(st.from_end - st.rest) > 24
+end
+-- Whether `child` is that box now. Nil: this view draws no such card.
+function V.kept(ctx: C.ViewCtx, agent: C.Agent, child: any): boolean?
+	if not V.can(agent) then return nil end
+	local all = store(owner(ctx))
+	local st = all.cards[agent.pane]
+	if st == nil or st.session ~= session_of(agent) or not has_place(st) then return false end
+	all.kept[agent.pane] = all.renders
+	local text = st.last_text :: any
+	child.p.key, child.p.class, child.c = text.key, text.class, text.c
+	return true
+end
+-- What its text weighs there, in bytes: `size` for the newest turn, and the old ones.
+function V.kept_size(ui: any, agent: C.Agent, size: number): number
+	if not V.can(agent) then return size end
+	local st = store(ui).cards[agent.pane]
+	return if st ~= nil and has_place(st) then size + st.size else 0
+end
+
+-- The parts of the card around the text ------------------------------------------------------------------
+
+-- The list of your turns, over the pill: the time, your message, how omp's reply
+-- began, and a thin line for what others sent after it. In a rewind a line moves
+-- the cut, and the thin ones are not there.
+local function popover(ctx: C.ViewCtx, st: St, agent: C.Agent, class: string): any
+	local now, pane, total = ctx.now, agent.pane, total_of(st)
+	local cut = st.cut
+	local cur = if cut ~= nil then number_of(st, (split(cut))) else math.floor(st.at or 0)
+	local rows: { any } = {}
+	local day: string? = nil
+	local function thin(g: number, list: { Turn }, act: string)
+		if #list == 0 or cut ~= nil then return end
+		table.insert(rows, U.el("button", { key = "side" .. g, class = "ar-hist-row is-side", actions = { click = act } }, { U.text("ar-hist-row-s", came_words(list, #list, 1), "s") }))
+	end
+	local function row(g: number, turn: Turn)
+		local at = turn.at
+		if at ~= nil then
+			local label = day_words(at, now)
+			if label ~= day then
+				day = label
+				table.insert(rows, U.div("ar-hist-day", { U.text("", label, "t") }, "d" .. g))
+			end
+		end
+		table.insert(rows, U.el("button", { key = "row" .. g, class = "ar-hist-row" .. (if g == cur then " is-cur" else ""), actions = { click = "hist-to=" .. pane .. ":" .. g } }, {
+			U.text("ar-hist-row-at", if at ~= nil then clock(at) else "", "at"),
+			U.div("ar-hist-row-l", {
+				U.text("ar-hist-row-t", (if turn.who ~= "you" then who_of(turn) .. ": " else "") .. (if turn.head ~= "" then turn.head elseif turn.id == nil then "Before the first message" else "No text"), "t"),
+				U.text("ar-hist-row-s", turn.said or "", "s"),
+			}, "l"),
+		}))
+	end
+	local middle = st.around or (if cur > 0 then cur else total)
+	local a, b = math.max(1, middle - V.ROWS), math.min(#st.old, middle + V.ROWS)
+	local words = skipped(st)
+	if a == 1 and words ~= nil then table.insert(rows, U.div("ar-hist-day", { U.text("", words, "t") }, "skip")) end
+	if a > 1 then table.insert(rows, U.el("button", { key = "earlier", class = "ar-hist-row is-side", actions = { click = "hist-around=" .. pane .. ":" .. a } }, { U.text("ar-hist-row-s", U.plural(a - 1, "earlier turn", "earlier turns"), "s") })) end
+	for g = a, b do
+		row(g, st.old[g].turn)
+		thin(g, st.old[g].after, "hist-to=" .. pane .. ":" .. g .. ".5")
+	end
+	if b < #st.old then
+		table.insert(rows, U.el("button", { key = "later", class = "ar-hist-row is-side", actions = { click = "hist-around=" .. pane .. ":" .. b } }, { U.text("ar-hist-row-s", U.plural(#st.old - b, "later turn", "later turns"), "s") }))
+	elseif st.own ~= nil then
+		row(total, (st.own :: Group).turn)
+		thin(total, st.side, "hist-since=" .. pane)
+	else
+		table.insert(rows, U.el("button", { key = "newest", class = "ar-hist-row is-newest" .. (if cur == total then " is-cur" else ""), actions = { click = "hist-to=" .. pane .. ":" .. total } }, {
+			U.text("ar-hist-row-at", "Now", "at"), U.div("ar-hist-row-l", { U.text("ar-hist-row-t", "Your newest turn", "t") }, "l"),
+		}))
+	end
+	return U.div("ar-s-box ar-hist-listbox" .. class, {
+		U.el("div", { key = "hc", class = "ar-s-hc ar-hist-pop", actions = { outside = "hist-list-close=" .. pane } }, {
+			U.node("scroll", { key = "rows", role = "ar-hist-rows", stick = if cur == 0 or cur > total - 5 then "end" else nil }, rows),
+		}),
+	}, "histlist")
+end
+
+-- Before the card's parts are drawn: a rewind that opened or closed since the
+-- last render, and which entry omp goes to for its cut.
+function V.before(ctx: C.ViewCtx, agent: C.Agent)
+	local all = store(owner(ctx))
+	if not V.can(agent) then all.shown = nil; return end
+	if all.shown ~= agent.pane then
+		-- (What a card you left keeps no box for goes, but for the last one: it can come later in this draw.)
+		for pane in all.cards do
+			if pane ~= agent.pane and pane ~= all.shown and (all.kept[pane] or 0) < all.renders - 1 then all.cards[pane], all.kept[pane] = nil, nil end
+		end
+		all.shown = agent.pane
+		all.out = nil
+		local st = all.cards[agent.pane]
+		local here = st ~= nil and all.kept[agent.pane] == all.renders - 1
+		local memory = (ctx :: any).scroll_memory
+		if st ~= nil and here and not (memory ~= nil and memory.replaced) then
+			-- It comes back from its kept box, where you left it.
+			st.waits, st.room, st.more, st.dir, st.list, st.listed = false, nil, nil, 0, false, nil
+		else
+			-- Another turn took over the kept box: that is a new one too.
+			start_of(all, agent.pane, session_of(agent), if st ~= nil and here then st.box else nil)
+		end
+	end
+	local st, path = state(ctx, agent, true), ctx.open_path
+	local placed = false
+	if all.out or (st.path ~= nil and path ~= nil and path ~= st.path) then
+		local held = st.held
+		if held ~= nil then
+			renew(st, nil)
+			if held.all then st.held, held.still = held, false end
+		else
+			anew(st)
+			placed = true
+		end
+	end
+	st.path, all.out, all.drew = path or st.path, nil, true
+	local Rewind = require("./rewind_card") :: any
+	local sheet = ctx.ui.sheet
+	local on = Rewind.is(sheet) and (sheet :: any).pane == agent.pane
+	if on and st.lost then
+		-- There is no such rewind now.
+		owner(ctx).sheet, ctx.ui.sheet, on = nil, nil, false
+	end
+	st.lost = nil
+	local held, src = st.held, st.src
+	if held ~= nil and ((agent.state ~= "idle" and agent.state ~= "working") or ms() >= held.till or held.at ~= st.own_at or held.msg ~= st.own_msg
+		or (not held.whole and src ~= nil and src.ran and src.index ~= held.index)) then
+		begin(st, nil, -1)
+		st.total = nil -- (A new box as it is; no turn comes or goes in it.)
+	end
+	if on and st.cut == nil then
+		-- It opens in the text as it stands; only an item that may be out of view comes to the top.
+		local own = st.own
+		local cut = st.want or place_of(if own ~= nil then own.turn.n else st.n, 1)
+		cut_at(st, cut)
+		st.rested = st.at == nil and not st.away
+		if st.far then begin(st, number_of(st, (split(cut))), -1) end
+	elseif not on and st.cut ~= nil then
+		-- Cancel leaves the text as it stands. One that was opened at rest and
+		-- went to another turn goes back there, and so does one that was made, once
+		-- the card has the turn that omp is at now: until then what it took out is dim.
+		local own, place = st.cut_of, st.cut :: number
+		st.cut, st.cut_id = nil, nil
+		local all = place <= place_of(if st.own ~= nil then st.own.turn.n else st.n, 1)
+		if st.went and own ~= nil and own.at == st.own_at and own.msg == st.own_msg and (all or not placed) then
+			if placed then renew(st, nil) end
+			st.held = { at = own.at, msg = own.msg, whole = place <= place_of(st.n, 1), all = all, index = st.index, till = ms() + HELD_MS, still = not placed }
+		elseif st.went or (st.rested and st.moved) then
+			begin(st, nil, if st.went then -1 else 1)
+		elseif st.off then
+			st.free = true -- (The box keeps to its end again, but only if it is there: `V.boxed`.)
+		end
+		st.rested, st.moved, st.went = nil, nil, nil
+	end
+	st.want, st.far, st.aimed = nil, nil, st.cut
+	if st.cut ~= nil then
+		cut_at(st, st.cut)
+		local to, mine = target_of(st, st.cut :: number)
+		-- omp goes only while its newest message is the newest one that this text shows. One
+		-- that is too new for the index is in omp's outline, for a rewind to that one alone.
+		local index = st.index
+		if sheet.going == nil then st.cut_of = { at = st.own_at, msg = st.own_msg } end
+		local new = st.cut == place_of(st.n, 1) and (index == nil or index.turns[st.n] == nil) and by_you(own_stream(ctx, agent))
+		Rewind.aim(sheet, to, mine, if new then nil elseif index ~= nil then index.last else "",
+			to == nil and not new and index ~= nil and index.turns[(split(st.cut :: number))] ~= nil, st.own_at)
+	end
+end
+
+-- The open card's parts, once they are drawn.
+function V.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
+	if not V.can(agent) then return kids end
+	local st = state(ctx, agent)
+	local cut, pane = st.cut, agent.pane
+	local bar: any = if cut ~= nil then (require("./rewind_card") :: any).bar(ctx.ui.sheet, agent) else nil
+	local words: any = if cut ~= nil then takes(ctx, st, agent) else nil
+	local out: { any } = {}
+	local asks = false
+	st.cold = nil
+	for _, node in kids do
+		local key = key_of(node)
+		asks = asks or key == "scroll"
+		if key == "cold" and type(node.c) == "table" then
+			-- With a question it stays over the text until the pill comes: a short
+			-- question ends higher than its box, and would have it over its buttons.
+			if asks then
+				if cut == nil and not st.away and st.at == nil then table.insert(out, node) end
+			elseif cut == nil then
+				st.cold = node.c[1]
+			end
+			continue
+		end
+		local quick = key == "quick" or class_has(node, "ar-quicks")
+		if cut ~= nil then
+			if class_has(node, "ar-reply-note") then continue end
+			if quick then
+				-- In the quick replies' own row, so nothing moves.
+				node.p.class = (node.p.class or "") .. " is-hist-takes"
+				table.insert(node.c, words)
+				words = nil
+			elseif key == "reply" then
+				if words ~= nil then table.insert(out, words) end
+				words = nil
+				-- In the field's own box, for the same reason.
+				node.p.class, node.p.actions = (node.p.class or "") .. " is-hist-bar", nil
+				table.insert(node.c, bar)
+				bar = nil
+			end
+		end
+		if (quick and cut == nil and (st.away or st.list)) or (cut ~= nil and key == "pillbox") then node.p.class = (node.p.class or "") .. " is-hist-off" end
+		table.insert(out, node)
+		local over = cut == nil and st.at ~= nil and st.at > total_of(st)
+		if (key == "body" or key == "scroll") and (over or (total_of(st) > 1 and (cut ~= nil or st.list))) then
+			local g = if cut ~= nil then number_of(st, (split(cut))) else math.floor(st.at or total_of(st))
+			local high = if class_has(node, "has-pill") then " is-up" else ""
+			local at_start = cut ~= nil and cut == place_of((group_at(st, g) or { turn = { n = st.n } } :: any).turn.n, 1)
+			local up = if cut ~= nil then (if at_start then g - 1 else g) elseif st.listed or (st.at ~= nil and st.at > g) then g else g - 1
+			table.insert(out, U.div("ar-s-box ar-hist-over" .. high, { pill(st, pane, g, up, if g < total_of(st) then g + 1 else nil, cut == nil and not over) }, "histover"))
+			if st.list then table.insert(out, popover(ctx, st, agent, high)) end
+		end
+	end
+	if words ~= nil then table.insert(out, words) end
+	if bar ~= nil then table.insert(out, bar) end
+	return out
+end
+
+-- Scrolling -------------------------------------------------------------------------------------------------
+
+-- What the roster does for this view.
+export type Hands = {
+	ui: any, agent: C.Agent?,
+	frame: (ops: { any }) -> (), reveal: (path: string, align: string) -> (), place: () -> (), render: () -> (),
+	perform: (act: string, value: string) -> (),
+	reader: History.Hands,
+}
+
+-- Reads the whole of a unit.
+local function read_unit(st: St, h: Hands, id: string)
+	local src = st.src :: any
+	if src == nil or st.reads[id] ~= nil then return end
+	st.reads[id] = {}
+	local function done(value: any, left: boolean?)
+		-- (You left the card meanwhile: its next draw asks again.)
+		st.reads[id] = if left then nil elseif type(value) == "table" and (value.items ~= nil or value.text ~= nil) then value else { failed = true }
+		h.render()
+	end
+	if src.units ~= nil then done(src.units[id]) else History.unit(src, id, h.reader, done) end
+end
+
+-- After a draw. The turns around those the text began with join it, and what you
+-- see stays. A box at its very top does not hold its place while text comes in
+-- above. So it goes one line down, with one line of room at the text's top, and
+-- nothing moves; its report says that it did; the text comes in the room's place.
+-- `path`: the open card's; `body`: what the draw put on the screen, the last one
+-- when it drew none.
+function V.after(h: Hands, path: string?, body: any)
+	local all = store(h.ui)
+	all.renders += 1
+	if body ~= all.body and not all.drew then all.out = true end
+	all.body, all.drew = body, nil
+	local agent = h.agent
+	if agent == nil then all.shown = nil; return end
+	local st = all.cards[agent.pane]
+	if st == nil or path == nil or not V.can(agent) then return end
+	if st.path ~= path then
+		-- (The projects view knows the path only now: its cards stand in another order.)
+		local moved = st.path ~= nil
+		st.path = path
+		if moved then
+			anew(st)
+			tern.timer(0, h.render)
+			return
+		end
+	end
+	if st.opened then
+		st.opened = nil
+		local cur = if st.cut ~= nil then number_of(st, (split(st.cut))) else st.at
+		if cur ~= nil and cur <= total_of(st) - 5 then
+			h.reveal(path .. ".histlist.hc.rows.row" .. math.max(1, math.floor(cur) - 2), "start")
+			h.place()
+		end
+	end
+	local held = st.held
+	if held ~= nil then
+		if not held.timed then
+			held.timed = true
+			tern.timer(math.max(50, held.till - ms()), h.render)
+		end
+		return
+	end
+	local src, wants = st.src, st.wants
+	if src ~= nil and next(src.wanted) ~= nil then
+		tern.timer(0, function() if History.fetch(src, h.reader) then h.render() end end)
+	end
+	if next(wants) ~= nil then
+		st.wants = {}
+		tern.timer(0, function()
+			for id in wants do read_unit(st, h, id) end
+		end)
+	end
+	-- A new box gets more on its own once; then only as you come near an end of it.
+	local behind = st.first > 1 or (st.opener == true and not st.joined and st.from >= total_of(st))
+	if st.waits or not (st.more or (not st.joined and (behind or st.upto ~= nil))) then return end
+	st.waits = true
+	local gen = st.gen
+	local function over(): boolean return st.gen ~= gen or all.cards[agent.pane] ~= st end
+	local function ask(n: number)
+		pcall(h.frame, { { "scroll", (st.path or "") .. "." .. (st.box or "body") .. ".inner", "line-down" } })
+		-- No report: a busy Mac lost it, or you still scroll.
+		tern.timer(900, function() if n < 20 and not over() and st.room ~= nil then ask(n + 1) end end)
+	end
+	-- (A step's motion ends first.)
+	tern.timer(if not st.joined and st.dir ~= 0 then 220 else 60, function()
+		if over() then return end
+		st.more = nil
+		local first = reach(st, math.min(st.first, #st.old + 1), -1)
+		local last = if st.upto ~= nil then reach(st, math.floor(st.upto), 1) else 0
+		first = math.min(first, st.first)
+		load(st, h, first, if st.upto ~= nil then last else st.first)
+		if st.upto ~= nil then
+			st.upto = last + 0.5
+			if st.content ~= nil then st.grew = "under" end
+		end
+		if not behind then
+			st.joined, st.waits = true, false
+			h.render()
+		elseif (st.top or 0) < 1 then
+			st.room = first
+			h.render()
+			ask(1)
+		else
+			-- It is not at its top, so it holds its place itself.
+			st.first, st.joined, st.waits, st.grew = first, true, false, st.grew or "over"
+			h.render()
+		end
+	end)
+end
+
+-- The text of box `id` came to rest. Whether it is this view's, and whether to draw again.
+function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, boolean)
+	local st = store(ui).cards[agent.pane]
+	-- (The report of a card you left can come after the next one opened.)
+	local own = if st ~= nil and st.box ~= nil and st.path ~= nil then st.path .. "." .. st.box .. ".inner" else nil
+	if st == nil or own == nil or string.sub(id, -#own) ~= own then return false, false end
+	local top, height, high = value.top, value.content.h, value.view.h
+	if st.room ~= nil then
+		if top <= 0 then return true, false end
+		if st.top == nil and st.upto == nil then
+			local to_end = height - math.min(top, LINE)
+			if st.began then st.at_end = to_end else st.rest = to_end end
+		end
+		st.first, st.joined, st.room, st.waits, st.top, st.content = st.room, true, nil, false, top, nil
+		return true, true
+	end
+	-- With no turn over it, the newest one is the whole text.
+	if st.rest == nil and not st.began and st.first >= math.ceil(st.from) then st.rest = height end
+	-- What grew since is the newest turn, but for a fold of an old one and turns that joined.
+	if st.content ~= nil then
+		local more = height - st.content
+		if st.grew == "under" then
+			if st.at_end ~= nil then st.at_end += more end
+		elseif st.grew == nil and st.rest ~= nil then
+			st.rest += more
+		end
+	end
+	st.top, st.high, st.from_end, st.content, st.grew = top, high, height - top, height, nil
+	st.off = height - top > high + 1
+	local at, away = st.at, st.away
+	if at ~= nil and not st.listed then
+		if st.at_end == nil then st.at_end = st.from_end elseif math.abs((st.from_end :: number) - st.at_end) > 24 then st.at = nil end
+	end
+	if st.at == nil and st.off then st.touched = true end
+	-- As the styles show the pill.
+	st.away = if st.at ~= nil then st.at <= total_of(st) else st.upto ~= nil or (st.from_end :: number) > (if st.pin then high else st.rest or high) + (if st.runs then 40 else 90)
+	-- Near an end of what is drawn, more turns come before you are there.
+	st.more = (st.first > 1 and top < 3 * high) or (st.upto ~= nil and height - top < 4 * high) or nil
+	return true, st.away ~= away or st.at ~= at or (st.more == true and not st.waits)
+end
+
+-- Steps -----------------------------------------------------------------------------------------------------
+
+-- The turn in view for a key, which does not say one: known after a step and at
+-- rest, else by the length of the texts. And whether you are at its start. (One
+-- that runs rests at its end: its start is over the box once it is higher.)
+function current(st: St): (number, boolean)
+	local total = total_of(st)
+	if st.at ~= nil then return st.at, true end
+	if not st.away or st.from_end == nil or st.content == nil then
+		return total, not st.runs or st.rest == nil or st.high == nil or st.rest <= st.high + LINE
+	end
+	local last = math.min(#st.old, math.floor(st.upto or #st.old))
+	local newest, sum = if st.upto ~= nil then 0 else st.rest or 0, 0
+	for g = st.first, last do sum += st.sizes[g] or 0 end
+	local scale = math.max(1, st.content - newest) / math.max(1, sum)
+	local left = st.from_end - newest
+	for g = last, st.first, -1 do
+		left -= (st.sizes[g] or 0) * scale
+		if left <= 20 then return g, left > -64 end
+	end
+	return math.max(1, math.min(st.first, total)), true
+end
+
+local function unlist(st: St)
+	if st.listed then st.at = nil end
+	st.list, st.listed, st.around = false, nil, nil
+end
+
+-- A question's own field lies in the text, so a step to another place takes it
+-- off the screen: you leave it, and your words stay in it.
+local function leave_question(h: Hands)
+	local agent = h.agent
+	if agent ~= nil and h.ui.editing == agent.pane and Model.answer_field(h.ui, agent) then h.perform("leave-editor", "") end
+end
+
+-- Goes to your turn `g` (a half more: to what agents sent after it), or moves the
+-- cut to it.
+local function go(st: St, h: Hands, g: number)
+	local total = total_of(st)
+	g = math.clamp(g, 1, if #st.side > 0 then total + 0.5 else total)
+	if st.cut ~= nil then
+		local group = group_at(st, math.floor(g))
+		local cut = place_of(if group ~= nil then group.turn.n else st.n, 1)
+		unlist(st)
+		if cut == st.cut then return end
+		local dir = if cut > st.cut then 1 else -1
+		cut_at(st, cut)
+		st.moved = true
+		load(st, h, math.floor(g), math.floor(g) + SOON)
+		begin(st, math.floor(g), dir)
+		return
+	end
+	local here, start = current(st)
+	if g == total and not st.away and st.at == nil and start then unlist(st); return end -- it rests there
+	leave_question(h)
+	-- A line of the list opens what it goes to.
+	if g < total and g % 1 ~= 0 then st.open[math.floor(g) .. "-s"] = true end
+	load(st, h, math.floor(g), math.floor(g) + SOON)
+	begin(st, g, if g > here then 1 else -1)
+end
+
+-- The conversation is read again, also when its newest turn is still the same
+-- one: what others sent into that turn since, and where omp is after a rewind.
+function V.again(ui: any, pane: number)
+	local st = store(ui).cards[pane]
+	if st ~= nil and st.src ~= nil then st.src.stamp = nil end
+end
+-- A rewind (lib/rewind_card.luau): it opens at the item whose button was pressed,
+-- else (its key) at the turn in view, whose message may be above that.
+function V.opening(ui: any, pane: number)
+	V.again(ui, pane)
+	local st = store(ui).cards[pane]
+	if st == nil or st.want ~= nil then return end
+	local g, start = current(st)
+	if g > total_of(st) then
+		open_at(st, place_of(st.side[math.clamp(st.folded, 0, #st.side - 1) + 1].n, 1)) -- of what came since, the first in full
+	else
+		local group = group_at(st, math.floor(g))
+		open_at(st, place_of(if group ~= nil then group.turn.n else st.n, 1))
+		st.far = not start or (st.away and st.at == nil)
+	end
+end
+-- Whether the card still shows what a rewind took out: no other one opens on it.
+function V.late(ui: any, pane: number): boolean
+	local st = store(ui).cards[pane]
+	return st ~= nil and st.held ~= nil
+end
+-- Whether the card shows the cut where it is now. A key can come before the draw
+-- of the one before it, and a rewind goes only to what you see.
+function V.shown(ui: any, pane: number): boolean
+	local st = store(ui).cards[pane]
+	return st ~= nil and st.cut ~= nil and st.cut == st.aimed
+end
+-- It was made: the text goes back to rest when it closes.
+function V.went(ui: any, pane: number)
+	V.again(ui, pane)
+	local st = store(ui).cards[pane]
+	if st == nil then return end
+	if st.cut ~= nil then st.went = true elseif st.began or st.away then begin(st, nil, -1) end
+end
+-- Its Undo was made: the turns are back.
+function V.undone(ui: any, pane: number)
+	V.again(ui, pane)
+	local all = store(ui)
+	local st = all.cards[pane]
+	if st ~= nil then start_of(all, pane, st.session, st.box) end
+end
+-- The keys of a rewind: from turn to turn. Up is first the start of the turn the cut is in.
+function V.move(ui: any, pane: number, step: number, h: Hands?)
+	local st = store(ui).cards[pane]
+	if st == nil or st.cut == nil or h == nil then return end
+	local g = number_of(st, (split(st.cut)))
+	local group = group_at(st, g)
+	local start = place_of(if group ~= nil then group.turn.n else st.n, 1)
+	local to = if step > 0 then g + 1 elseif st.cut == start then g - 1 else g
+	if to >= 1 and to <= total_of(st) then go(st, h, to) end
+end
+
+-- You sent something: the newest turn is what matters now.
+function V.sent(ui: any, pane: number)
+	local st = store(ui).cards[pane]
+	if st ~= nil and st.cut == nil and st.held == nil and (st.began or st.away) then begin(st, nil, 1) end
+end
+
+-- Esc closes the list, then goes back to your newest turn.
+function V.escape(ui: any, pane: number): boolean
+	local st = store(ui).cards[pane]
+	if st == nil or st.cut ~= nil then return false end
+	if st.list then unlist(st); return true end
+	if not st.away and not st.began then return false end
+	begin(st, nil, if (current(st)) > total_of(st) then -1 else 1)
+	return true
+end
+
+-- Acts ------------------------------------------------------------------------------------------------------
+
+-- `hist-<what>=<pane>[:<rest>]`.
+function V.act(act: string, value: string?, n: number?, h: Hands)
+	local agent = h.agent
+	if agent == nil then return end
+	-- Nothing acts behind a sheet or a page; the rewind is this card's own.
+	local sheet: any = h.ui.sheet
+	if not C.card_on_screen(h.ui, agent.pane) and not ((require("./rewind_card") :: any).is(sheet) and sheet.pane == agent.pane) then return end
+	-- (A key names no card: it is for the open one.)
+	local pane, rest = string.match(value or tostring(agent.pane), "^(%d+):?(.*)$")
+	if pane == nil or rest == nil or tonumber(pane) ~= agent.pane then return end
+	local st = store(h.ui).cards[agent.pane]
+	-- The mark stays where it is while its rewind is on its way.
+	if st ~= nil and st.cut ~= nil and sheet ~= nil and sheet.going ~= nil and (act == "hist-rewind" or act == "hist-cut" or act == "hist-to") then return end
+	-- (After one, what it took out is there to read only.)
+	if st ~= nil and st.held ~= nil and act ~= "hist-step" and act ~= "hist-new" then return end
+	if act == "hist-rewind" then
+		local at = read_place(rest)
+		if st ~= nil then
+			if at == nil then at = place_of(st.n, 1) end
+			if st.cut ~= nil then cut_at(st, at); return end
+			open_at(st, at)
+		end
+		h.perform("rwp-open", pane)
+		return
+	end
+	if st == nil or st.box == nil then return end
+	if act == "hist-fold" or act == "hist-side" then
+		local id = if act == "hist-side" then rest .. "-s" else rest
+		local on = not st.open[id]
+		st.open[id] = if on then true else nil
+		local g = tonumber(rest) or number_of(st, tonumber(string.match(rest, "^%d+")) or st.n)
+		if on and act == "hist-side" then load(st, h, g, g) end
+		-- What did not read is read again when you open it again.
+		for unit, read in st.reads do
+			if read.failed then st.reads[unit] = nil end
+		end
+		-- What you open stays under the pointer. (What came since your newest turn is below its start.)
+		st.free, st.at_end, st.touched = true, nil, true
+		st.grew = if g == total_of(st) then nil else "over"
+	elseif act == "hist-to" then
+		go(st, h, tonumber(rest) or 1)
+	elseif act == "hist-step" then
+		if total_of(st) == 1 and #st.side == 0 then return end
+		local g, start = current(st)
+		if (n or 1) < 0 then go(st, h, if start then math.ceil(g) - 1 else math.floor(g))
+		else go(st, h, if g >= total_of(st) then g + 0.5 else math.floor(g) + 1) end
+	elseif act == "hist-since" then
+		go(st, h, total_of(st) + 0.5)
+	elseif act == "hist-new" then
+		leave_question(h)
+		begin(st, nil, 1)
+	elseif act == "hist-list" then
+		-- The press on the number that has the list open closed it already.
+		if st.closed ~= nil and ms() - st.closed < 500 then st.closed = nil; return end
+		if st.list then unlist(st); return end
+		st.list, st.opened = true, true
+		-- The pill of the turn that was pressed stands while the list is open.
+		if st.cut == nil and st.at == nil then st.at, st.listed = tonumber(rest), true end
+	elseif act == "hist-list-close" then
+		if st.list then st.closed = ms() end
+		unlist(st)
+	elseif act == "hist-around" then
+		st.around, st.opened = tonumber(rest), nil
+	elseif act == "hist-cut" then
+		if st.cut ~= nil then cut_at(st, read_place(rest) or st.cut) end
+	end
+end
+
+-- The roster's side -------------------------------------------------------------------------------------------
+
+-- The functions of a roster that this view calls (roster.luau, after `perform`).
+type Wired = {
+	perform: (roster: any, act: string, value: string?, n: number?, key: any?) -> (),
+	agent: (roster: any) -> C.Agent?, -- the open card's
+	frame: (roster: any, reveals: { string }?, focus: string?, align: string?) -> (),
+	place: (roster: any) -> (),
+	fixture: ((pane: number) -> any)?, -- a fixture run's conversations
+}
+local wired: Wired? = nil
+function V.wire(given: Wired) wired = given end
+
+local function draw_again(roster: any) pcall(function() roster.cx:render() end) end
+
+local ready: (roster: any) -> ()
+local function reader(roster: any): History.Hands
+	local have_it = roster.history_reader
+	if have_it == nil then
+		have_it = {
+			api = tern, bin = require("./model_pick").omp_bin, now = os.time,
+			changed = function()
+				-- (`tick` reads after it, and its caller draws.)
+				if roster.history_ticks then return end
+				ready(roster)
+				draw_again(roster)
+			end,
+		}
+		roster.history_reader = have_it
+	end
+	return have_it
+end
+
+function V.hands(roster: any): Hands
+	local w = wired :: Wired
+	return {
+		ui = roster.ui, agent = w.agent(roster),
+		frame = function(ops: { any }) roster.cx:frame(ops) end,
+		reveal = function(path: string, align: string) w.frame(roster, { path }, nil, align) end,
+		place = function() w.place(roster) end,
+		render = function() draw_again(roster) end,
+		perform = function(act: string, value: string) w.perform(roster, act, value) end,
+		reader = reader(roster),
+	}
+end
+
+-- The pages that the open card's next draw needs: what it draws now, your newest
+-- turn, what came since with a compaction in it, and the last one.
+function ready(roster: any)
+	local w = wired
+	local src: History.Source? = roster.history
+	local index = if src ~= nil then src.index else nil
+	local agent = if w ~= nil then w.agent(roster) else nil
+	if index == nil or agent == nil or #index.turns == 0 then return end
+	local last = #index.turns
+	local want: { [number]: boolean } = { [last] = true }
+	local groups = V.groups(index, last)
+	local own = groups[#groups]
+	want[own.turn.n] = true
+	for _, turn in own.after do
+		if (turn.compactions or 0) > 0 then want[turn.n] = true end
+	end
+	local st = store(roster.ui).cards[agent.pane]
+	if st ~= nil and st.index ~= nil and st.box ~= nil then
+		for _, turn in drawn_of(st, st.first, if st.upto ~= nil then math.floor(st.upto) else total_of(st)) do want[turn.n] = true end
+	end
+	for n in want do History.turn(src :: any, n) end
+	History.fetch(src :: any, reader(roster))
+end
+
+-- After each act and each new list, before the draw (lib/drawer.luau `after`):
+-- the open card's conversation is the one that is read.
+function V.tick(roster: any)
+	local w = wired
+	if w == nil or roster.excess then return end
+	local agent = w.agent(roster)
+	if w.fixture ~= nil then
+		local source = if agent ~= nil and V.can(agent) then w.fixture(agent.pane) else nil
+		if source ~= nil then source.session = session_of(agent :: C.Agent) or source.session end
+		roster.history = source
+		return
+	end
+	local src = roster.history
+	if src == nil then
+		src = History.new()
+		roster.history = src
+	end
+	roster.history_ticks = true
+	local who = if agent ~= nil and V.can(agent) then {
+		omp_session = session_of(agent), session_file = agent.session_file or (agent :: any).omp_session_file,
+		turn_started = agent.turn_started, state = agent.state, compaction = agent.compaction,
+	} else nil
+	local ok, err = pcall(History.follow, src, who, reader(roster))
+	roster.history_ticks = nil
+	if not ok then tern.log.warn("simul: the conversation did not follow", tostring(err)) end
+	ready(roster)
+end
+
+-- A scroll report. True: it is of this view's text.
+function V.event(roster: any, ev: any): boolean
+	if wired == nil or ev.ev ~= "scroll" or type(ev.value) ~= "table" or type(ev.id) ~= "string" then return false end
+	local agent = (wired :: Wired).agent(roster)
+	if agent == nil then return false end
+	local ours, again = V.scrolled(roster.ui, agent, ev.value, ev.id)
+	if again then draw_again(roster) end
+	return ours
+end
+
+return V

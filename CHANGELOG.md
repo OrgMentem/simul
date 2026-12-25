@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.488.0
+
+- An open card of an omp on this computer holds the whole conversation of its session, back to the last `/clear`. It opens at your newest message, as before; your older messages and omp's replies stand above it in the same text. While you read an older turn, a small pill goes from turn to turn (`⇧⌥↑` `⇧⌥↓`), lists all your turns, and goes back (`esc`).
+- The card stays on your newest message when other agents write to that agent. What they sent follows it, and a note at the lower edge says who wrote and how the newest reply begins.
+- Each message has its own rewind button: yours, another agent's, a compaction, and what started omp again after a background job. A press marks the message and dims what the rewind takes out; nothing moves. Under the text, the card says what goes and offers **Rewind here**. The list of 60 turns that the rewind had is gone. Your answers to a question have no button: go to them with **Every step**, and omp asks the question again.
+- Simul reads the conversation from omp's session file on this computer and keeps it in its feed folder while that omp runs. It works with omps that run already.
+- Cards of Claude Code, Codex and agents on another host show their newest turn, as before.
+
 ## Changes in 0.487.0
 
 - After a reload, the open card stays with its agent when that agent moved to another lane; before, another card could open and take the keys.

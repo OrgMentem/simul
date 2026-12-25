@@ -1819,17 +1819,18 @@ function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 	if not Model.answer_field(ui, agent) then
 		return ".reply"
 	end
+	local ask = "." .. C.ask_box(ui, agent.pane) .. ".inner.ask."
 	local key = Model.answer_input_key(ui, agent)
 	-- A form's field sits in its field's group (v_card.luau `form_nodes`).
 	local group = string.match(key, "^f(%d+)$")
 	if group ~= nil then
-		return ".scroll.inner.ask.g" .. group .. "." .. key
+		return ask .. "g" .. group .. "." .. key
 	end
 	local note_group = Model.answer_input_group(ui, agent)
 	if note_group ~= nil then
-		return ".scroll.inner.ask.g" .. note_group .. "." .. key .. ".target"
+		return ask .. "g" .. note_group .. "." .. key .. ".target"
 	end
-	return ".scroll.inner.ask." .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
+	return ask .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
 end
 
 -- The option label the card's field takes a note for (Model.answer_field),

@@ -61,7 +61,7 @@ Scenarios:
      turn, which ends the ask with "Ask input was cancelled". Only the
      card that omp draws in Tern has the Cancel that gives ASK_CANCELLED.
   8  omp/simul-feed.ts has no session_before_compact handler (no omp run)
-  9  omp/simul-feed.ts's copies OMP_USER_INTERRUPT and ASK_CANCELLED equal
+  9  omp/turns.ts's copies OMP_USER_INTERRUPT and ASK_CANCELLED equal
      lib/omp_words.luau USER_INTERRUPT and ASK_CANCELLED (no omp run)
 
 A scenario that finds omp busy (a turn, an open ask) presses Esc twice, and
@@ -454,13 +454,13 @@ async function main() {
 	});
 
 	await scenario(9, "TypeScript copies of omp's words", {
-		"9a": `omp/simul-feed.ts OMP_USER_INTERRUPT equals ${OMP_WORDS} USER_INTERRUPT`,
-		"9b": `omp/simul-feed.ts ASK_CANCELLED equals ${OMP_WORDS} ASK_CANCELLED`,
+		"9a": `omp/turns.ts OMP_USER_INTERRUPT equals ${OMP_WORDS} USER_INTERRUPT`,
+		"9b": `omp/turns.ts ASK_CANCELLED equals ${OMP_WORDS} ASK_CANCELLED`,
 	}, async check => {
-		// The extension cannot require the Luau file, so it keeps its own copies.
-		const source = fs.readFileSync(EXTENSION, "utf8");
+		// The extension cannot require the Luau file, so omp/turns.ts keeps its own copies.
+		const source = fs.readFileSync(path.join(ROOT, "omp", "turns.ts"), "utf8");
 		const copy = (name: string): string | null => {
-			const m = source.match(new RegExp(`^const ${name}\\s*=\\s*("(?:[^"\\\\\\n]|\\\\.)*")\\s*;`, "m"));
+			const m = source.match(new RegExp(`^export const ${name}\\s*=\\s*("(?:[^"\\\\\\n]|\\\\.)*")\\s*;`, "m"));
 			return m ? JSON.parse(m[1]) : null;
 		};
 		for (const [id, name, word, value] of [
@@ -469,7 +469,7 @@ async function main() {
 		] as const) {
 			const ts = copy(name);
 			check(id, ts !== null && value !== null && ts === value,
-				`omp/simul-feed.ts ${name} ${ts === null ? "(no const line)" : JSON.stringify(ts)}; ${OMP_WORDS} OmpWords.${word} ${value === null ? "(none)" : JSON.stringify(value)}`);
+				`omp/turns.ts ${name} ${ts === null ? "(no const line)" : JSON.stringify(ts)}; ${OMP_WORDS} OmpWords.${word} ${value === null ? "(none)" : JSON.stringify(value)}`);
 		}
 	});
 

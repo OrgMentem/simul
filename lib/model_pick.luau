@@ -105,6 +105,7 @@ local function omp_bin(): string?
 	local bin = if ok and type(raw) == "table" then raw.bin else nil
 	return if type(bin) == "string" and string.match(bin, "^/[^%c]+$") ~= nil then bin else nil
 end
+Pick.omp_bin = omp_bin
 
 local function cooling(now: number): boolean
 	local retry_at = cat.retry_at

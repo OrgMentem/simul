@@ -532,7 +532,7 @@ function Route.state(ctx: C.ViewCtx): State
 		field_back = answer_line and (step == "note" or step == "custom" or field_pending or (edited ~= nil and Model.form_field_open(ui, edited))),
 		deck = deck ~= nil,
 		resend = editing and draft ~= nil and draft.resend ~= nil and draft.resend.going == nil,
-		rewindable = verbs ~= nil and open == verbs.pane and require("./rewind_page").can(verbs, ui.drafts[tostring(verbs.pane)]),
+		rewindable = verbs ~= nil and open == verbs.pane and require("./v_history").can(verbs) and require("./rewind_page").can(verbs, ui.drafts[tostring(verbs.pane)]),
 		deck_done = deck ~= nil and deck.done,
 	}
 end
@@ -955,8 +955,8 @@ function Route.sheet_key(state: State, key: any): Command?
 	elseif kind == "sessions" then
 		-- The session explorer's rows take j k ↑ ↓ and ⏎ below.
 	elseif kind == "rewind" then
-		-- The rewind page (lib/rewind_page.luau): j k ↑ ↓ move omp's pick,
-		-- ⏎ rewinds there.
+		-- The rewind (lib/rewind_page.luau): j k ↑ ↓ move omp's pick, or the cut
+		-- in the card's text; ⏎ rewinds there.
 		if not is_plain then
 			return nil
 		end
@@ -1258,6 +1258,10 @@ function Route.key(state: State, key: any): Command?
 	end
 	if state.editing then
 		return editor_key(state, key)
+	end
+	-- From turn to turn of yours in the open card's text (lib/v_history.luau).
+	if state.open and state.card and key.alt and key.shift and not key.ctrl and not key.meta and (key.name == "up" or key.name == "down") then
+		return { act = "hist-step", n = if key.name == "up" then -1 else 1 }
 	end
 	-- Scroll only the open card, never a focused text field or a sheet.
 	if state.open and state.card and not key.shift and not key.meta then

@@ -479,6 +479,43 @@ return { run = function(R)
 			`lane=working open=108 shows=101 ` .. (typing and "editing=101 text=half a repl@4" or "editing=nil text=nil@nil"))
 	end
 
+	-- A closed crew card names one member: its preview and keys skip an
+	-- answered need, and no tab pick counts until the card opens again.
+	local Route = require("../../lib/route")
+	local function preview(r)
+		local found = nil
+		local function walk(node)
+			if type(node) ~= "table" then return end
+			local text = node.p and node.p.text
+			if node.k == nil then for _, child in node do walk(child) end return end
+			if node.p and node.p.class == "ar-crew-ask" then found = text end
+			for _, child in node.c or {} do walk(child) end
+		end
+		walk(R.render(r, R.ctx(r)))
+		return found
+	end
+	r = start(R, { [101] = 105, [102] = 105, [106] = 105 }, 105, "needs", false)
+	R.perform(r, "crew-pick", "105:106", nil, nil)
+	R.perform(r, "close-card", nil, nil, nil)
+	local order = require("../../lib/v_crew").find(r.list, 105).needs
+	local function named(want)
+		local shown = Route.selected(R.ctx(r)).pane
+		assert(shown == want, `the keys name the card's member: {shown} (want {want})`)
+		local line, title = preview(r), require("../../lib/v_crew").names(r.list, require("../../lib/v_crew").find(r.list, 105))[want]
+		assert(line ~= nil and string.sub(line, 1, #title + 1) == title .. ":", `the preview names {want}: {line}`)
+	end
+	named(order[1])
+	r.ui.answers = { [tostring(order[1])] = {} }
+	named(order[2])
+	R.perform(r, "head", "105", nil, nil)
+	check("the pick applies when the card opens again", r, "lane=needs open=105 shows=106 editing=nil text=nil@nil")
+	-- A reply to the lead from its closed card opens the lead's tab.
+	r = start(R, { [106] = 105 }, 105, "working", false)
+	R.perform(r, "crew-pick", "105:106", nil, nil)
+	R.perform(r, "close-card", nil, nil, nil)
+	R.perform(r, "reply", nil, nil, nil)
+	check("a reply from a closed crew card goes to the tab it shows", r, "lane=working open=105 shows=105 editing=105 text=@0")
+
 	-- A reload brings back the followed tab with its open card, and no longer.
 	local ViewState = require("../../lib/view_state")
 	r = start(R, {}, 106, "working", false)

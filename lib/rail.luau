@@ -58,8 +58,7 @@ function Rail.subject(ctx: C.ViewCtx, list: C.List, agent: C.Agent): C.Agent
 	if crew == nil then
 		return agent
 	end
-	local pane = if ctx.ui.open == agent.pane then Crew.picked(ctx.ui, crew) else crew.needs[1] or agent.pane
-	return Crew.agent(list, pane) or agent
+	return Crew.agent(list, Crew.picked(ctx.ui, crew)) or agent
 end
 
 -- The agent whose cache a lane card's line shows: for a crew the member that

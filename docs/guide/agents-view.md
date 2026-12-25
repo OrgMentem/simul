@@ -47,6 +47,11 @@ When the agent joins or leaves a [crew](crews.md), or the crew ends, the
 card that holds the agent opens, with the reply you type. On a crew card, this
 is the agent of the tab on screen.
 
+A closed crew card stands for the agent that its preview line names: the first
+that needs you and has no answer on its way. If none needs you, it stands for
+the lead. Keys act on that agent. The tab you picked applies when the card
+opens again.
+
 When your own act moves the agent, the next card of the lane opens. If the
 lane has no other card, no card is open. Your acts include a reply, an
 answer, a send to an idle card, an interrupt, and a prompt that you type in

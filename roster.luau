@@ -1073,7 +1073,10 @@ end
 -- view the card always goes to the carousel's place, under the header of the
 -- card before it ("start", carousel.css). A step to another card of the open
 -- card's stack rolls it (lib/carousel.luau).
-local function select_pane(roster: Roster, pane: number, align: string?)
+-- `own`: the act is aimed at this agent, not at its card, so a lead opens on
+-- its own tab. "field": its field opens, which holds the tab by itself, so
+-- only a tab picked or followed elsewhere is in the way.
+local function select_pane(roster: Roster, pane: number, align: string?, own: ("field" | "ask")?)
 	local ui = roster.ui
 	roster.picks += 1
 	local list = Search.current(roster, os.time())
@@ -1152,6 +1155,17 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, "start")
 	end
 	ui.open, ui.open_in_projects = pane, nil
+	local crew = if own ~= nil and ui.view == "agents" then Route.Crew.find(list, pane) else nil
+	if crew ~= nil then
+		local picks, follow = ui.crew_pick or {}, ui.crew_follow
+		local shows = if own == "ask" then Route.Crew.picked(ui, crew)
+			elseif follow ~= nil and follow.root == pane then follow.pane
+			else picks[pane] or pane
+		if shows ~= pane then
+			picks[pane] = pane
+			ui.crew_pick, ui.crew_follow = picks, nil
+		end
+	end
 	Route.Crew.sync(ui, list)
 	if ui.editing ~= nil and ui.editing ~= pane then
 		leave_editor(roster)
@@ -5883,7 +5897,7 @@ local function answer_go(roster: Roster, value: string?)
 	if held ~= nil then
 		local asked, shown = Model.live(held)
 		if asked ~= nil and shown ~= nil and require("./lib/drawer").unfold(roster.ui, held, asked, shown) then
-			select_pane(roster, held.pane)
+			select_pane(roster, held.pane, nil, "ask")
 			return
 		end
 		if shown ~= nil and shown.form == true and (shown.step == "question" or shown.step == "review") then
@@ -5924,7 +5938,7 @@ end
 -- The card opens with its field in focus, for the text omp's own field takes.
 local function open_field(roster: Roster, agent: C.Agent)
 	local ui = roster.ui
-	select_pane(roster, agent.pane)
+	select_pane(roster, agent.pane, nil, "field")
 	Route.Field.of(ui, agent, os.time())
 	ui.editing = agent.pane
 	local editor = (require("./lib/v_drawer").field_base(ui, agent) or (card_path(roster, agent) .. Model.editor_suffix(ui, agent))) .. ".editor"
@@ -6158,7 +6172,7 @@ local function ask_focus(roster: Roster)
 	if dialog == nil or live == nil then
 		return
 	end
-	select_pane(roster, agent.pane)
+	select_pane(roster, agent.pane, nil, "ask")
 	if require("./lib/drawer").unfold(roster.ui, agent, dialog, live) then
 		return
 	end
@@ -6277,7 +6291,7 @@ local function do_reply(roster: Roster, pane: number)
 		return
 	end
 	local ui = roster.ui
-	select_pane(roster, pane)
+	select_pane(roster, pane, nil, "field")
 	Reply.draft(ui, agent, os.time())
 	ui.editing = pane
 	-- Reveal the editor itself (a long open question pushes it below the fold),
@@ -9370,7 +9384,7 @@ require("./lib/drawer").wire({
 	-- that said why names its agent.
 	blocked = function(roster, agent)
 		local said = roster.ui.notice
-		select_pane(roster, agent.pane)
+		select_pane(roster, agent.pane, nil, "ask")
 		if said ~= nil then
 			notice(roster, said.text .. " (" .. agent.title .. ")")
 		end
@@ -9394,7 +9408,7 @@ require("./lib/drawer").wire({
 require("./lib/quote").wire({
 	rosters = rosters,
 	insert = function(roster: Roster, agent: C.Agent, text: string, stay: boolean): boolean
-		if not stay then select_pane(roster, agent.pane) end
+		if not stay then select_pane(roster, agent.pane, nil, "field") end
 		local draft = Reply.draft(roster.ui, agent, os.time())
 		-- `send_stopped` sends the whole field once the turn ends: a quote in it
 		-- would go without your words, or behind a command.

@@ -200,6 +200,27 @@ folder first.
 To remove the feed, run the same script with `--remove` to unlink the
 extension, then restart omp.
 
+### Show agents on another host
+
+Tern shows another host's panes in your window. For the prompt, to-dos,
+tools and whole reply of an omp there, that host needs a small part of Simul.
+It only reads, and it adds nothing to Tern's window.
+
+1. Run `"$release_dir/tools/remote-package" remote-simul` in the shell where
+   you set `release_dir`. This writes the package to the folder
+   `remote-simul`.
+2. Copy that folder to the other host, to a place where it can stay.
+3. On the other host, run `tern plugin install remote-simul`, then
+   `sh remote-simul/omp/install.sh`.
+4. Restart the omp sessions there.
+
+This needs Tern 1.0.3 or later on the computer that shows the cards.
+
+When a card asks for an update after a Simul update, delete the old
+`remote-simul` folder on both computers. Then repeat all steps, with
+`tern plugin install remote-simul --force` in step 3. If the full Simul is
+installed on that host, update that instead: it needs only the omp feed.
+
 ### Add spheres to omp
 
 With omp, the optional spheres extension gives each session the tools and

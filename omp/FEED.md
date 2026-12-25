@@ -1160,3 +1160,47 @@ find the feed link in the active agent folder or that folder's config
 disables the feed. It checks `config.yml` first, then `config.yaml`.
 The `simul_spawn` tool needs the extension in the child anyway: its first
 prompt waits in the inbox.
+
+## 10. The feed of an omp on another host
+
+A window can show panes of another host. Their feeds are on that host, and
+only a window half can call another host's host half (`cx.hosts:send`). So
+each window relays:
+
+```text
+window -> its own host half   remote_sync       its panes there, and the host's last answer
+       <-                     { sessions, read? }   the next request
+window -> the other host      remote_feed       that request
+       <-                     { v, now, sessions }
+```
+
+The cursors live in this machine's host half: a reload of it asks for every
+feed again. The window never decodes a feed on the way. It asks each second
+while an agent there works or waits, else every 3 seconds. A pane number that
+two hosts list names no remote agent. One window fetches each `read`.
+
+| Message | Request | Answer |
+| --- | --- | --- |
+| `remote_feed` | `v`, `sessions`: session ID to the cursor held, or `""`. At most 64. | `v`, `now` (the host's `os.time()`), and per session: `gone`, `later` (no room in this answer), or `cursor`, `live` (the pid check of §3) and, when the cursor moved, `feed` (the file as one string) and `ask` (§4.10). |
+| `remote_read` | `v`, `session`, `offset`, `id`: where the last read stopped. | `v`, `status`, `timed_out`, `stdout`: the reader's output for the transcript that the feed names (lib/transcript_reader.luau). |
+
+A cursor is `pid:bound_at:seq`. `seq` counts a heartbeat, so a quiet agent
+stays fresh. A request with another `v` gets `{ v, error = "version" }`.
+
+**The other host** reads only the files of a session it is asked for by ID:
+the feed, the form and the transcript, and the transcript only when the
+feed's `session_file` ends in that ID. It writes nothing.
+
+**This machine** trusts nothing it gets. It takes only the fields that
+`KEEP` in lib/remote_feed.luau names, so a new field of the feed needs an entry
+there, and refuses a feed nested over 16 levels. The feed passes the same validation
+as a local one. Its paths get the prefix `remote:`, so none opens a file here.
+Its pane numbers mean other panes here, so `pane`, `lineage`, the envelopes,
+`hands` and `steers` go; an envelope's sender keeps its name as
+`prompt_from`. `compaction` and `restore` go too: they run this machine's omp.
+
+**Clocks.** `updated_at`, `state_since`, `tree.at` and the times of `sends`,
+`compactions` and `side_runs` move by the difference of the two clocks. The
+turn's times stay the host's in the host half, as in its transcript; the
+window moves them (`TurnFacts.remote`). A difference over 30
+seconds is refused.

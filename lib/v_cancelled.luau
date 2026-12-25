@@ -147,7 +147,7 @@ function VCancelled.block(ctx: C.ViewCtx, agent: C.Agent, cancelled: C.Cancelled
 			U.text("ar-cxl-l", "Question cancelled", "l"),
 			U.text("ar-cxl-when", when, "when"),
 		}, "h"),
-		U.div("ar-cxl-b", { U.md(text, "md", agent.cwd) }, "b"),
+		U.div("ar-cxl-b", { U.agent_md(agent, text, "md") }, "b"),
 	}, "cxl")
 end
 

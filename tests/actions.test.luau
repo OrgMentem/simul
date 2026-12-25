@@ -1534,6 +1534,19 @@ do
 	local back = ack_of(tick(acks, ctx), id)
 	check("receipt: back in omp's composer fails it", back.status == "failed" and back.detail == "omp put it back in its composer", show(back))
 
+	-- An omp on another host: its receipts come in this machine's time, and the
+	-- clocks' difference can move while a send waits (lib/remote_window.luau).
+	world, ctx, acks, id = setup("go on", "working")
+	local receipt = world.sends[5][1]
+	receipt.key, receipt.at = receipt.at - 5, receipt.at
+	acks = tick(acks, ctx)
+	local waits = ack_of(acks, id)
+	check("receipt: a remote one is claimed by its own host's time", waits.status == "queued" and waits.dispatch.receipt == receipt.key, show(waits))
+	receipt.at += 1
+	settle(world, 5, "taken")
+	local took = ack_of(tick(acks, ctx), id)
+	check("receipt: and still tells that omp took it after the clocks moved", took.status == "sent", show(took))
+
 	world, ctx, acks, id = setup("/frob two")
 	settle(world, 5, "taken", "message")
 	local typed = ack_of(tick(acks, ctx), id)
@@ -1938,6 +1951,23 @@ do
 	ctx.now = NOW + 1
 	acks = tick(acks, ctx)
 	check("send: with no feed at the send, a receipt from before is not its own", ack_of(acks, "900.b1.1").status ~= "sent", show(ack_of(acks, "900.b1.1")))
+end
+
+-- The same for an omp on another host, whose clock differs: `key` is its time.
+for _, case in { { name = "2 s behind", key = NOW - 1, at = NOW + 1, sent = true }, { name = "20 s ahead", key = NOW + 10, at = NOW - 10, sent = false } } do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local receipts = ctx.verbs.receipts
+	ctx.verbs.receipts = function() return nil end
+	local acks = roundtrip(Actions.handle(nil, roundtrip(box({ send_rec("900.b1.1", 5, "continue") })), nil, ctx))
+	ctx.verbs.receipts = receipts
+	world.unreceipted = true
+	acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
+	world.sends[5] = { { fp = Actions.fingerprint("continue"), key = case.key, at = case.at, state = "taken", via = "message" } }
+	ctx.now = NOW + 2
+	acks = tick(acks, ctx)
+	check("send: with no feed at the send, a host " .. case.name .. " is judged by this machine's time", (ack_of(acks, "900.b1.1").status == "sent") == case.sent, show(ack_of(acks, "900.b1.1")))
 end
 
 -- An agent that is not omp (Claude Code) has no transcript in Tern: a send
@@ -4325,6 +4355,24 @@ do
 	acks = tick(tick(acks, ctx), ctx)
 	local a, b = ack_of(acks, "900.b1.1").status, ack_of(acks, "900.b1.2").status
 	check("one receipt claimed by its words stands for one send", (a == "queued") ~= (b == "queued"), a .. " " .. b)
+	-- An omp on another host, 5 s behind: `key` is the receipt's own time there.
+	for _, came in { false, true } do
+		Actions.reset()
+		world = new_world()
+		world.unreceipted = true
+		world.sends[5] = { { fp = "11:0000000000000001", loose = words, key = NOW - 8, at = NOW - 3, state = "taken", via = "message" } }
+		ctx = make_ctx(world)
+		acks = cycle(box({ send_rec("900.b1.1", 5, "ship it :)"), send_rec("900.b1.2", 5, "ship it ;)") }), nil, ctx)
+		if came then table.insert(world.sends[5], { fp = "11:0000000000000000", loose = words, key = NOW - 4, at = NOW + 1, state = "held" }) end
+		ctx.now = NOW + C.TIME.receipt_timeout_s + 1
+		acks = tick(tick(acks, ctx), ctx)
+		a, b = ack_of(acks, "900.b1.1").status, ack_of(acks, "900.b1.2").status
+		if came then
+			check("a remote receipt claimed by its words stands for one send", (a == "queued") ~= (b == "queued"), a .. " " .. b)
+		else
+			check("a remote receipt from before the send does not claim it by its words", a == "unconfirmed" and b == "unconfirmed", a .. " " .. b)
+		end
+	end
 end
 
 -- omp's Edit & resend from the card: only an omp the block saw, at its

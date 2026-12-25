@@ -4,6 +4,7 @@
 
 Simul needs Tern 1.0.1 or later on each device where you install it.
 Earlier versions cannot load the plugin.
+To show [agents on another host](../install.md#show-agents-on-another-host) with their prompt, to-dos and tools, it needs Tern 1.0.3 or later.
 
 ## omp
 

@@ -314,7 +314,9 @@ function Images.strip(ctx: C.ViewCtx, buf: any, field: string): any?
 end
 
 -- Every image path a field's buffer holds (its tokens' and its mentions').
-function Images.paths(buf: any): { string }
+-- `away`: the field of an agent on another host. A mention there can come
+-- from its prompt and names a file of that host, so only the tokens' count.
+function Images.paths(buf: any, away: boolean?): { string }
 	local out: { string } = {}
 	local images = buf.images or {}
 	for _, n in Images.tokens(buf.text) do
@@ -322,7 +324,7 @@ function Images.paths(buf: any): { string }
 			table.insert(out, images[n])
 		end
 	end
-	for _, path in Images.mentioned(buf.text) do
+	for _, path in if away then {} else Images.mentioned(buf.text) do
 		if not table.find(out, path) then
 			table.insert(out, path)
 		end

@@ -146,6 +146,15 @@ do
 			and #U.md("See [a](/a.md) and ![b](https://x.io/b.png)", nil, "/repo", true).c == 1)
 end
 
+do
+	local TEXT = "```sh\nls\n```\n![s](/s.png) `vec![vec![0; n]; m]`"
+	local home = U.agent_md({ cwd = "/repo" } :: any, TEXT, "md", false)
+	local away = U.agent_md({ cwd = "/repo", remote = { host = "server", state = "ready" } } :: any, TEXT, "md", false)
+	check("Run stays with this machine's agents", home.c[1].p.cwd == "/repo" and home.c[1].p.run ~= false and away.c[1].p.run == false)
+	check("the pictures of another host's agent are marked to hide, with no link that wakes one", away.p.class == "ar-md is-away" and #away.c == 1 and home.p.class == "ar-md" and #home.c == 2)
+	check("its text and code stay as written, in its own folder", away.c[1].p.cwd == "/repo" and string.find(away.c[1].p.text, "`vec![vec![0; n]; m]`", 1, true) ~= nil)
+end
+
 local function all(list: { string }, pred: (string) -> boolean): boolean
 	for _, s in list do
 		if not pred(s) then return false end

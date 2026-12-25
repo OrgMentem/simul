@@ -80,6 +80,20 @@ local function find(list: C.List, pane: number): C.Agent
 	error("no agent " .. pane)
 end
 
+-- An agent on another host: its host and how that host's feed does.
+do
+	local Model = require("../lib/model")
+	local function away(state: string): C.List
+		return build({ mk(1, "idle", NOW, { remote = { host = "server", state = state } }), mk(2, "idle", NOW) })
+	end
+	local list = away("offline")
+	local read = Model.read(list)
+	local row = if read ~= nil then find(read, 1) else nil
+	check("a remote agent's row names its host", row ~= nil and row.remote ~= nil and row.remote.host == "server" and row.remote.state == "offline")
+	check("a local one's does not", find(list, 2).remote == nil)
+	check("a change of the host's state is a new list", WModel.key(list) ~= WModel.key(away("ready")))
+end
+
 -- What a restart stops: from the feed to the row the roster reads.
 do
 	local list = build({ mk(1, "idle", 100, { omp_session = "old", omp_session_file = "/s/1_new.jsonl" }), mk(2, "idle", 100) })
@@ -255,6 +269,20 @@ do
 		and asleep.effort_configured == "auto" and asleep.context_tokens == 12000 and asleep.context_window == 200000 and asleep.compact_server == true)
 	check("a hibernated agent keeps its context meter from what it last ran on", asleep.context == 0.06 and asleep.context_total == "200K")
 	check("an awake one without its feed shows none", awake.current_model == nil and awake.effort_configured == nil and awake.context_tokens == nil)
+end
+
+-- The window's idle-compaction setting comes from an omp of this machine.
+do
+	local function idle_of(remote: any): any
+		local feed = { updated_at = NOW, model = "a/m", turn = {}, session_file = "remote:/x/1_a.jsonl",
+			idle_compaction = { enabled = true, threshold = 1, timeout_s = 60, order = { "remote" }, warm = {}, plan = { timer = {}, cold = {}, persistent = false, server = true } } }
+		local list = build({ mk(8, "idle", NOW - 100, { remote = remote }) }, { [8] = tf({ feed = feed }) })
+		return list.facts.idle, find(list, 8)
+	end
+	check("a local omp's idle setting is the window's", idle_of(nil) ~= nil)
+	local idle, row = idle_of({ host = "server", state = "ready" })
+	check("one on another host keeps its own", idle == nil and row.compact_server == true)
+	check("and its files get no path here", row.session_file == nil)
 end
 
 -- A finished turn stays in needs whatever its reason (plan acceptance 16).

@@ -644,7 +644,7 @@ html.tn-touch .ar-app :is(.ar-projects, .ar-card, .ar-card:not(.is-open) .sf-md,
 html.tn-touch .ar-app .ar-card.is-open > :is(.ar-card-body, .ar-card-scroll) { user-select: text; }
 .ar-keep-inner { position: relative; display: flex; flex-direction: column; flex: 1 0 auto; min-height: 100%; gap: inherit; }
 /* U.picture_wake: links only for Tern to ask about, never seen. */
-.ar-pw { display: none; }
+.ar-pw, .ar-app .ar-md.is-away .md-img { display: none; }
 .ar-keep-back { display: none; z-index: 0; }
 .ar-keep-active > .ar-keep-inner > .ar-keep-back { display: block; }
 .ar-keep-inner > :not(.ar-keep-back) { position: relative; z-index: 1; }

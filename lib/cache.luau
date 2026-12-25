@@ -508,8 +508,10 @@ cache.GRACE = 1
 export type Link = {
 	-- "exact" (the process that has the transcript open), "cwd" (the newest
 	-- transcript of the pane's directory) or "ambiguous" (several agents share
-	-- the directory and no process link settles it).
+	-- the directory and no process link settles it), or "remote" (the feed of
+	-- `session`, an omp on another host: lib/remote_feed.luau).
 	via: string,
+	session: string?,
 	at: number?,
 	ttl: number?,
 	provider: string?,
@@ -535,6 +537,7 @@ function cache.links(raw: any): { [number]: Link }
 		if pane ~= nil and type(entry) == "table" and type(entry.via) == "string" then
 			out[pane] = {
 				via = entry.via,
+				session = text_or_nil(entry.session),
 				at = number_or_nil(entry.at),
 				ttl = number_or_nil(entry.ttl),
 				provider = text_or_nil(entry.provider),
@@ -565,7 +568,8 @@ function cache.sessions(info: any): { [number]: string }
 end
 
 -- The facts for one agent, or nil when its cache cannot be told:
---   * an omp agent, or any agent Tern names a transcript for ("exact"), needs
+--   * an omp agent, or any agent Tern names a transcript for ("exact",
+--     "remote"), needs
 --     its transcript: a link that says which one (exactly, or the only one in
 --     its directory), read after the agent stopped, with a request in it;
 --     lifetime measured, else the sourced rule for its provider and model,
@@ -579,8 +583,8 @@ function cache.facts(subject: Subject, link: Link?, override: number?): Facts?
 	local source: string
 	local reset: string? = nil
 	local rule: Rule? = nil
-	if subject.program == "omp" or (link ~= nil and link.via == "exact") then
-		if link == nil or (link.via ~= "exact" and link.via ~= "cwd") or link.at == nil then
+	if subject.program == "omp" or (link ~= nil and (link.via == "exact" or link.via == "remote")) then
+		if link == nil or (link.via ~= "exact" and link.via ~= "cwd" and link.via ~= "remote") or link.at == nil then
 			return nil
 		end
 		if link.checked == nil or link.checked < subject.since + cache.GRACE then

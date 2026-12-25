@@ -357,7 +357,11 @@ See [Simul keys](keys.md) for lane navigation and
 
 ## Remote hosts and context
 
-- A remote project takes its name from its folder. Simul cannot check its Git repository or transcript, so the cache time uses the model's lifetime.
+- A remote project takes its name from its folder. Simul cannot check its Git repository. Without its feed, the cache time uses the model's lifetime.
+- An omp on another host shows its prompt, to-dos, tools and whole reply only if [a part of Simul is installed there](../install.md#show-agents-on-another-host) and the clocks differ by at most 30 seconds.
+- The window brings that data. While no window that shows the host is open, those cards do not change.
+- An agent on another host joins no crew. The rewind on its card, a cold return with a summary and **Changed by** do not work there.
+- The card of an agent on another host offers no **Run** and shows no pictures. A link to a file opens the file of that path on this computer.
 - More than one window can announce the same remote pane.
 - An image goes to an agent as the path of a file on this Mac, so a message with an image does not go to an agent on another host. Nor does a long paste set to **File**: choose another way for it. The text stays in the field.
 - Tern opens a new tab on the host that its window shows. While that is another host, Simul starts no agent, shell or command, and says so. A folder move that needs a new tab for an agent then leaves that agent stopped. Show a session of this computer in the agent's original window, or, if that window is closed, in the window that runs the move. Then retry.

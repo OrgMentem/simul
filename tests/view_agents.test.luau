@@ -1314,6 +1314,13 @@ do
 	local messages = Fake.all(Fake.by_key(body, "i2"), function(n) return n.k == "md" end)
 	check("stream: a whole message uses its agent's folder in one node", #messages == 1 and messages[1].p.text == LONG
 		and messages[1].p.cwd == by_pane(c.list, 105).cwd and messages[1].p.run ~= false)
+	-- On another host the folder and its commands are that host's.
+	local away = open_ctx()
+	by_pane(away.list, 105).remote = { host = "server", state = "ready" }
+	local texts = Fake.all(open_card_of(away), function(n) return n.k == "md" end)
+	local quiet = #texts >= 2
+	for _, node in texts do quiet = quiet and node.p.run == false end
+	check("stream: nothing in a card of another host runs here", quiet, tostring(#texts))
 	local clipped = open_ctx()
 	clipped.detail.stream.items[2].text = string.rep("é", C.LIMIT.stream_text - 1) .. "…"
 	local clipped_md = Fake.find(Fake.by_key(open_card_of(clipped), "i2"), function(n) return n.k == "md" end)
@@ -1988,6 +1995,20 @@ do
 	local card = card_of(root, by_pane(open.list, 101))
 	local sphere = Fake.by_key(card, "undrawn")
 	local restart = if sphere ~= nil then Fake.by_key(sphere, "restart") else nil
+	-- An agent on another host: why its card shows less, or something older.
+	-- Tern names an omp a shell line started by the line's first word.
+	local function away(state)
+		local ctx = lost({ open = 101 })
+		local agent = by_pane(ctx.list, 101)
+		agent.undrawn, agent.reason, agent.program = nil, { kind = "done", source = "rules" }, "clear;"
+		agent.remote = { host = "ser%dver", state = state }
+		return Fake.by_key(card_of(app_of(ctx), agent), "remote")
+	end
+	for state, words in { offline = "ser%dver is offline", silent = "does not answer", missing = "Install Simul on ser%dver", old = "Update Simul", nofeed = "Restart omp", mute = "Install or update it there", here = "Update Tern on this computer", clock = "clock on ser%dver" } do
+		local note = away(state)
+		check("a card of another host says why: " .. state, note ~= nil and string.find(text_of(note), words, 1, true) ~= nil)
+	end
+	check("and nothing while its feed comes", away("ready") == nil)
 	check("the open undrawn card says why its pane looks blank", sphere ~= nil and string.find(text_of(sphere), "Tern stopped drawing this agent", 1, true) ~= nil)
 	local cut_off = by_pane(open.list, 101)
 	cut_off.state, cut_off.markdown = "working", "**Half** done"

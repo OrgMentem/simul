@@ -859,6 +859,8 @@ do
 		check("a parent alive in another window keeps its worker", not L.released(wk, alone, {}, { ld = true }))
 		check("a parent no window has: released", L.released(wk, alone, {}, {}))
 		check("without the machine's sessions the mark stands as it came", L.released(wk, alone, {}, nil, true) and not L.released(wk, alone, {}, nil, false))
+		local held = L.sessions({ ["9"] = { at = T0, omp_session = "here" }, ["90"] = { at = T0, omp_session = "copy", forked_from = { "s1" }, remote = { skew = 0 } } } :: any)
+		check("a session on another host is none of this machine's", held.here == true and held.copy == nil and held.s1 == nil)
 	end
 	-- Leave crew cancels the lead's messages to the worker that were open at
 	-- the tap (by id, or by time for a legacy one), also after a join, in

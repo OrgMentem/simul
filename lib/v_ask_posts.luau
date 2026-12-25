@@ -108,14 +108,14 @@ function VAskPosts.nodes(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail): { an
 				if post.at ~= nil then
 					table.insert(items, U.text("ar-aposts-at", Model.age(ctx.now - post.at, true), "at"))
 				end
-				table.insert(items, U.md(post.text, "md", agent.cwd, false))
+				table.insert(items, U.agent_md(agent, post.text, "md", false))
 				table.insert(kids, U.div("ar-apost", items, "p" .. i))
 			end
 		end
 		table.insert(out, U.div("ar-aposts" .. (if open then " is-open" else ""), kids, "posts"))
 	end
 	if keep then
-		table.insert(out, U.md(last.text, "text", agent.cwd, false))
+		table.insert(out, U.agent_md(agent, last.text, "text", false))
 	end
 	return out
 end

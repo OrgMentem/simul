@@ -459,6 +459,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		text_fp = d.text_fp,
 		loose_fp = d.loose_fp,
 		floor = d.floor,
+		floor_here = d.floor_here,
 		receipt = d.receipt,
 		lost = d.lost,
 		deadline = d.deadline,
@@ -522,6 +523,11 @@ local function live_facts_for(cx: any, ctx: Ctx, pane: number): { model: string?
 	return ctx.verbs.live_facts(cx, session, pane)
 end
 
+-- What names a receipt or a run: when omp got it, by the clock that wrote it.
+local function stamp(row: { at: number, key: number? }): number
+	return row.key or row.at
+end
+
 -- When omp got the newest submission of a receipt list (0 for none), or nil
 -- for no list: a send's receipt comes after it.
 local function newest(list: { Feed.Receipt }?): number?
@@ -530,7 +536,7 @@ local function newest(list: { Feed.Receipt }?): number?
 	end
 	local at = 0
 	for _, receipt in list do
-		at = math.max(at, receipt.at)
+		at = math.max(at, stamp(receipt))
 	end
 	return at
 end
@@ -546,7 +552,7 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 	local loose = d.loose_fp
 	if d.receipt ~= nil then
 		for _, receipt in list do
-			if receipt.at == d.receipt and (receipt.fp == d.text_fp or (loose ~= nil and receipt.loose == loose)) then
+			if stamp(receipt) == d.receipt and (receipt.fp == d.text_fp or (loose ~= nil and receipt.loose == loose)) then
 				return receipt
 			end
 		end
@@ -556,7 +562,7 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 	-- one millisecond, so a time alone takes no other text's receipt.
 	local claimed: { [number]: { C.Dispatch } } = {}
 	local function taken(receipt: Feed.Receipt): boolean
-		for _, other in claimed[receipt.at] or {} do
+		for _, other in claimed[stamp(receipt)] or {} do
 			if receipt.fp == other.text_fp or (other.loose_fp ~= nil and receipt.loose == other.loose_fp) then
 				return true
 			end
@@ -577,14 +583,17 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 		end
 	end
 	local floor = d.floor or -1
+	local function later(receipt: Feed.Receipt): boolean
+		return (if d.floor_here then receipt.at else stamp(receipt)) > floor
+	end
 	for _, receipt in list do
-		if receipt.fp == d.text_fp and receipt.at > floor and not taken(receipt) then
+		if receipt.fp == d.text_fp and later(receipt) and not taken(receipt) then
 			return receipt
 		end
 	end
 	if loose ~= nil then
 		for _, receipt in list do
-			if receipt.loose == loose and receipt.at > floor and not taken(receipt) and not awaited[receipt.fp] then
+			if receipt.loose == loose and later(receipt) and not taken(receipt) and not awaited[receipt.fp] then
 				return receipt
 			end
 		end
@@ -832,6 +841,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	local literal = payload ~= nil and payload.literal == true
 	if not literal then text = C.reply_text(agent.program, text) end
+	local before = newest(receipts_for(cx, ctx, record.pane))
 	local dispatch: C.Dispatch = {
 		draft = draft,
 		pane = record.pane,
@@ -840,7 +850,8 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		loose_fp = Actions.loose(text),
 		-- omp's receipts so far: the send's own comes after them. With no
 		-- feed to read, an older receipt of the same text is not the send's.
-		floor = newest(receipts_for(cx, ctx, record.pane)) or (ctx.now - 1),
+		floor = before or (ctx.now - 1),
+		floor_here = if before == nil then true else nil,
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",
@@ -2388,7 +2399,7 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 	local command = assert(d.command)
 	if command.run ~= nil then
 		for _, run in list do
-			if run.at == command.run then
+			if stamp(run) == command.run then
 				return run
 			end
 		end
@@ -2415,12 +2426,13 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 			end
 		end
 	end
-	-- No floor: the feed was missing at the send.
-	local floor = command.floor or (command.at - 1)
+	-- No floor: the feed was missing at the send, so this machine's clock tells.
+	local floor = command.floor
 	local eligible: { any } = {}
 	local by_qfp = false
 	for _, run in list do
-		if run.at > floor and run.at < command.at + RUN_LATE_S and not claimed[run.at] and (side or run.asked == asked) then
+		local later = if floor ~= nil then stamp(run) > floor else run.at > command.at - 1
+		if later and run.at < command.at + RUN_LATE_S and not claimed[stamp(run)] and (side or run.asked == asked) then
 			table.insert(eligible, run)
 			by_qfp = by_qfp or (side and command.qfp ~= nil and run.qfp ~= nil)
 		end
@@ -2458,13 +2470,13 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 	return found
 end
 
--- Keeps the run a send claimed (`run.at`) in its command record, so a later
+-- Keeps the run a send claimed (`stamp`) in its command record, so a later
 -- look finds the same run and other sends leave it.
 local function keep_run(d: C.Dispatch, run: any?)
 	local command = assert(d.command)
-	if run ~= nil and command.run ~= run.at then
+	if run ~= nil and command.run ~= stamp(run) then
 		local claimed = table.clone(command)
-		claimed.run = run.at
+		claimed.run = stamp(run)
 		d.command = claimed
 	end
 end
@@ -2599,7 +2611,7 @@ local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 	local list = receipts_for(cx, ctx, d.pane)
 	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
 	if receipt ~= nil then
-		d.receipt = receipt.at
+		d.receipt = stamp(receipt)
 		if receipt.state == "taken" and receipt.via == "message" then
 			return "sent", if C.is_slash(command.text)
 				then "omp has no /" .. (Commands.parse(command.text) or command.name) .. " command: it sent the text to the model"
@@ -2836,7 +2848,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					if list ~= nil then
 						floor = 0
 						for _, run in list do
-							floor = math.max(floor :: number, run.at)
+							floor = math.max(floor :: number, stamp(run))
 						end
 					end
 					-- A /switch with arguments goes by the feed's model and
@@ -3197,7 +3209,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	if type(err) == "string" then
 		d.state, detail = "not_delivered", err
 	elseif receipt ~= nil then
-		d.receipt, d.lost = receipt.at, nil
+		d.receipt, d.lost = stamp(receipt), nil
 		-- /new and /resume drop omp's queue, and a free omp then counts what
 		-- it held as taken: that is no delivery. A held one stays queued (an
 		-- in-place /fork keeps omp's queue).

@@ -2003,6 +2003,15 @@ do
 	local agents = { lead, worker(2, 10), worker(3, 20), agent(4, "waiting_input", 30, { omp_session = "s4" }) }
 	simul.place(agents, 40)
 	check("place names each worker's lead", lead.crew_up == nil and agents[2].crew_up == 1 and agents[3].crew_up == 1 and agents[4].crew_up == nil)
+	-- The lead's session, copied to another host and resumed there, or forked.
+	local away = table.clone(lead) :: any
+	away.pane, away.crew_up, away.remote = 90, nil, { host = "server", state = "ready" }
+	check("a copy of the lead on another host does not stand for it",
+		require("../lib/contracts").stands_for({ away, lead } :: any, "s1", function() return true end) == lead :: any)
+	away.forked_from, away.omp_session = { "s1" }, "forked"
+	simul.place({ away, agents[2], agents[3] }, 40)
+	check("a fork there leads no worker of a closed lead", agents[2].crew_up ~= 90 and away.crew_up == nil)
+	simul.place(agents, 40)
 	check("the queue keeps both workers", #simul.attention(agents, 40) == 3)
 	local panes = {}
 	for _, entry in simul.queue_entries(agents, 40) do table.insert(panes, entry.pane) end

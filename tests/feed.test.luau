@@ -39,6 +39,16 @@ end
 
 check("complete schema validates", Feed.validate(sample(), PATH) ~= nil)
 
+do
+	local function facts(bound_at, name, remote)
+		return { feed = { updated_at = NOW, bound_at = bound_at, session_id = name, roles = { default = name }, keys = { of = name }, cycle = { name }, remote = remote } }
+	end
+	local roles, keys, cycle = Feed.machine_settings({ a = facts(10, "old"), b = facts(20, "new"), c = facts(30, "server", true) }, NOW)
+	check("the newest omp of this machine gives the roles, keys and cycle, never one on another host",
+		roles.default == "new" and keys.of == "new" and cycle[1] == "new")
+	check("an omp on another host alone gives none", Feed.machine_settings({ c = facts(30, "server", true) }, NOW) == nil)
+end
+
 -- The newest text's time and the open needs_you request are additive detail:
 -- a bad value reads as absent and keeps the feed.
 for _, case in {

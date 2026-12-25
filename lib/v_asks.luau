@@ -475,7 +475,7 @@ function VAsks.reply(ctx: C.ViewCtx, agent: C.Agent, key: string): any?
 	local cut = detail == nil or detail.pane ~= agent.pane or detail.cut == true
 	for _, part in layout.parts do
 		if part.md ~= nil then
-			table.insert(kids, U.md(part.md, part.key, agent.cwd, cut))
+			table.insert(kids, U.agent_md(agent, part.md, part.key, cut))
 		elseif part.table ~= nil then
 			table.insert(kids, draw_table(part.table :: Asks.Table, part.key))
 		else

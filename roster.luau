@@ -6154,7 +6154,9 @@ local function attach_token(roster: Roster, buf: any, draft: C.Draft?, path: str
 	if token == nil then
 		return
 	elseif draft ~= nil then
-		-- An attachment is an edit: text typed for a console stays its answer.
+		-- An attachment is an edit: it ends a cold hold, as a typed key does,
+		-- and text typed for a console stays its answer.
+		require("./lib/v_cold").cancel(roster, draft.pane, "the draft changed")
 		local before, was = draft.buf.text, Reply.console(draft)
 		Reply.insert(draft, token)
 		local owner = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
@@ -6179,11 +6181,7 @@ local function paste_into(roster: Roster, key: any): boolean
 	if buf == nil then
 		return false
 	end
-	if draft ~= nil then
-		require("./lib/text_leave").typed(roster, draft.pane, tern.now())
-		-- A paste is your edit: it ends a cold hold, as a typed key does.
-		require("./lib/v_cold").cancel(roster, draft.pane)
-	end
+	if draft ~= nil then require("./lib/text_leave").typed(roster, draft.pane, tern.now()) end
 	-- A console's field takes a paste as typed text (lib/native.luau): a
 	-- path stays a path, and a clipboard image goes nowhere. So does a form's
 	-- password field: a long one must not go to a file.
@@ -8425,7 +8423,7 @@ end
 local function on_focus(roster: Roster, id: string)
 	local ui = roster.ui
 	local cold_pane = tonumber(string.match(id, "%.a(%d+)%.reply%."))
-	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(ui, Search.current(roster, os.time()), cold_pane)) end
+	if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(ui, Search.current(roster, os.time()), cold_pane), "you went to the draft") end
 	-- A tap in a reply field closes the choice after a send (lib/v_card.luau
 	-- `mode_row`); the field keeps the text and the arrow comes back.
 	if ui.choosing ~= nil and string.find(id, "%.reply%.editor$") ~= nil then
@@ -9069,7 +9067,7 @@ require("./lib/quote").wire({
 		-- `send_stopped` sends the whole field once the turn ends: a quote in it
 		-- would go without your words, or behind a command.
 		if draft.stopping or draft.after_turn then return false end
-		require("./lib/v_cold").cancel(roster, agent.pane)
+		require("./lib/v_cold").cancel(roster, agent.pane, "the draft changed")
 		Reply.insert(draft, text)
 		if stay then return true end
 		roster.ui.editing = agent.pane
@@ -9982,7 +9980,7 @@ tern.block.define("roster", {
 			end
 		elseif ev.ev == "edit" then
 			local cold_pane = tonumber(string.match(ev.id or "", "%.a(%d+)%.reply%."))
-			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, Search.current(roster, os.time()), cold_pane)) end
+			if cold_pane ~= nil then require("./lib/v_cold").cancel(roster, Route.Crew.of_card(roster.ui, Search.current(roster, os.time()), cold_pane), "the draft changed") end
 			if not require("./lib/model_pick").edit(roster.ui.sheet, ev) and not require("./lib/focus_controls").native(ctx_of(roster), ev,
 				function(a, v, direction, input) perform(roster, a, v, direction, input) end,
 				function(_) focus_search(roster) end)

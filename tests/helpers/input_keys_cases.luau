@@ -729,6 +729,10 @@ local function field_rules(R)
 	local Lib = require("../../lib/quote")
 	Lib.take(r, 105, "a quoted line")
 	check("a quote ends the hold at once", not V.held(r.ui, 105) and string.find(draft.buf.text, "a quoted line", 1, true) ~= nil, draft.buf.text)
+	r, draft = stepping()
+	R.perform(r, "reply", "105")
+	key(R, r, { name = "paste", text = "" })
+	check("a paste that brings no image leaves the hold", V.held(r.ui, 105) and draft.buf.text == "fix", draft.buf.text)
 end
 
 function Cases.run(R)

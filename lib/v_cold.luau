@@ -103,7 +103,8 @@ function V.pending(ui: any, pane: number): boolean
 	return state(ui).held[pane] ~= nil
 end
 
-function V.cancel(roster: any, pane: number)
+-- `why`: a quick reply that waited and is not in the field says it did not go.
+function V.cancel(roster: any, pane: number, why: string?)
 	local s = state(roster.ui)
 	local pending = s.held[pane]
 	if pending ~= nil and pending.offer ~= nil and not pending.chosen then log(roster, pending.offer, "choice", "cancel") end
@@ -112,6 +113,9 @@ function V.cancel(roster: any, pane: number)
 		-- reply's option or a sign-in's done) leaves no text behind.
 		if pending.still == nil or pending.still() then restore_text(roster, pane, pending.text) end
 		local draft = roster.ui.drafts[tostring(pane)]
+		if why ~= nil and not pending.own and (draft == nil or draft.buf.text ~= pending.text) then
+			roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
+		end
 		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
@@ -145,7 +149,7 @@ end
 local function stop(roster: any, pane: number, reason: string?)
 	local pending = state(roster.ui).held[pane]
 	local told = pending ~= nil and (pending.still == nil or pending.still()) and draft_text(roster.ui, pane) == pending.draft_text
-	V.cancel(roster, pane)
+	V.cancel(roster, pane, if pending ~= nil and draft_text(roster.ui, pane) ~= pending.draft_text then "the draft changed" else nil)
 	local draft = roster.ui.drafts[tostring(pane)]
 	if told and agent_of(roster, pane) == nil then
 		-- Its card is gone too.
@@ -181,8 +185,16 @@ local function deliver(roster: any, pane: number, pending: any)
 	-- leaves neither its text nor a bypass behind. So does a field that
 	-- changed with no key of V.key's (an image, a long paste, a quote): it
 	-- ends the hold as your own edit does, and keeps all.
-	if draft_text(roster.ui, pane) ~= pending.draft_text or pending.still ~= nil and not pending.still() then
-		V.cancel(roster, pane)
+	local draft = roster.ui.drafts[tostring(pane)]
+	-- An image on its way into the field: it ends the hold if it comes
+	-- (roster.luau `attach_token`).
+	if draft ~= nil and roster.pasting ~= nil and roster.pasting[draft.buf] ~= nil then
+		tern.timer(150, function() deliver(roster, pane, pending) end)
+		return
+	end
+	local changed = draft_text(roster.ui, pane) ~= pending.draft_text
+	if changed or pending.still ~= nil and not pending.still() then
+		V.cancel(roster, pane, if changed then "the draft changed" else nil)
 		redraw(roster)
 		return
 	end
@@ -382,7 +394,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	local pending = s.held[pane]
 	if pending ~= nil then
 		if pending.text ~= text then
-			if pending.own and not own then stop(roster, pane, "another message went first") else V.cancel(roster, pane) end
+			if pending.own and not own then stop(roster, pane, "another message went first") else V.cancel(roster, pane, "another message went first") end
 		elseif pending.stage == "offer" then pick_held(roster, pane, pending.offer.default); return true
 		else return true end
 	end
@@ -761,7 +773,7 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 			if pending.stage == "offer" then pick_held(roster, pane, pending.offer.default) end
 			return true
 		end
-		if roster.ui.editing == pane and (key.text ~= nil or key.name == "backspace" or key.name == "delete" or key.name == "paste") then V.cancel(roster, pane) end
+		if roster.ui.editing == pane and (key.text ~= nil or key.name == "backspace" or key.name == "delete" or key.name == "paste") then V.cancel(roster, pane, "the draft changed") end
 	end
 	return false
 end

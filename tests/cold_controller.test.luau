@@ -674,4 +674,28 @@ for _, own in { true, false } do
 	end
 end
 
+-- A waiting quick reply that does not go says so, unless its text is in the
+-- field.
+do
+	local function held(words: string): (any, any, any)
+		local roster, agent = make()
+		roster.ui.open, roster.ui.view, roster.ui.editing = 7, "agents", 7
+		local draft = Reply.draft(roster.ui, agent, 1)
+		Reply.replace(draft, words)
+		V.hold(roster, agent, "continue", function() end, function() end, nil, false)
+		return roster, agent, draft
+	end
+	local roster, agent = held("my own words")
+	V.hold(roster, agent, "rerun", function() end, function() end, nil, false)
+	check("another quick reply takes its place and says so", roster.ui.notice ~= nil and roster.ui.notice.text == "Not sent, another message went first: continue",
+		tostring(roster.ui.notice and roster.ui.notice.text))
+	roster = held("my own words")
+	V.key(roster, { name = "a", text = "a" }, function() end)
+	check("typing in the draft drops it and says so", roster.ui.notice ~= nil and roster.ui.notice.text == "Not sent, the draft changed: continue",
+		tostring(roster.ui.notice and roster.ui.notice.text))
+	roster = held("")
+	V.key(roster, { name = "a", text = "a" }, function() end)
+	check("with an empty field its text waits there, with no notice", roster.ui.notice == nil and roster.ui.drafts["7"].buf.text == "continue")
+end
+
 T.done()

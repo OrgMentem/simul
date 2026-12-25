@@ -6152,7 +6152,7 @@ do
 		control("Use my Git login").actions == nil and control("Turn off") == nil)
 	finish({ version = 1, helpers = { "osxkeychain", "!gh auth git-credential" }, approve = "mark-1" })
 	check("the sheet shows each helper and what it can read", shown("osxkeychain") and shown("!gh auth git-credential")
-		and shown("These helpers run with your home folder and can read the files in it."))
+		and shown("These credential helpers run with your home folder and can read the files in it."))
 	press("Use my Git login")
 	check("approve sends the mark of the shown list", sent("configure") and inputs.request.login == true
 		and inputs.request.helpers == "mark-1" and inputs.request.id == id)

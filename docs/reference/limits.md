@@ -162,24 +162,26 @@ lists what you change after the move.
 ## Kit's Git login
 
 **Use my Git login** works only for HTTPS sources. Git itself runs with an empty
-home folder, so it does not read your `.netrc`, hooks or Git settings. Each
-credential helper on the sheet runs with your home folder and your
+home folder, so it does not read your `.netrc`, hooks or Git settings.
+Each credential helper on the sheet runs with your home folder and your
 `XDG_CONFIG_HOME`, and can read the files in them.
 
-- Kit reads helpers from the system Git config and then from your Git config.
-  It does not read files that these include, `GIT_CONFIG_GLOBAL` or the config of
+- Kit reads credential helpers from the system Git config and then from your Git
+  config. It does not read files that these include, `GIT_CONFIG_GLOBAL` or the config of
   a repository.
 - Kit does not read a `credential` entry with a partial URL, such as
   `github.com`, `https://` or `/o/r.git`, not even an empty value that resets
   the list.
-- A helper gets no Git config. A helper that keeps its own settings there can
-  fail.
+- A credential helper gets no Git config. It can fail if it keeps its own
+  settings there.
 - A login through `gh` works. A login through `osxkeychain` is not confirmed:
   macOS can ask for permission first, and a check waits at most 30 seconds.
-- Kit does not pass `credential.username` or `credential.useHttpPath` to a helper.
-- As with your own Git, Git can tell a helper to save or delete a login.
-- When the list of helpers changes, Kit runs none of them until you turn on
-  **Use my Git login** again. This also applies to a source that an earlier
+- Kit does not pass `credential.username` or `credential.useHttpPath` to a
+  credential helper.
+- As with your own Git, Git can tell a credential helper to save or
+  delete a login.
+- When the list of credential helpers changes, Kit runs none of them until you
+  turn on **Use my Git login** again. This also applies to a source that an earlier
   version approved.
 
 ## Spheres in omp

@@ -63,7 +63,7 @@ local function helper_rows(form, body)
 		return
 	end
 	table.insert(body, section("helpers", "Credential helpers", rows))
-	table.insert(body, U.text("kit-ro", "These helpers run with your home folder and can read the files in it.", "home"))
+	table.insert(body, U.text("kit-ro", "These credential helpers run with your home folder and can read the files in it.", "home"))
 end
 
 local function short(sha)
@@ -566,7 +566,7 @@ function V.sheet(st, launch)
 		local foot = { back }
 		-- A grant can always go: with no list, or a list that the user does not approve.
 		if saved and source.login then table.insert(foot, button("off", "Turn off", if not busy then act("login-off") else nil)) end
-		if form.asking then table.insert(foot, U.wait_spinner("Read helpers")) end
+		if form.asking then table.insert(foot, U.wait_spinner("Read credential helpers")) end
 		table.insert(foot, button("confirm", "Use my Git login",
 			if ready then act(if saved then "login-confirm" else "resolve-confirm") else nil, "is-primary"))
 		return sheet(st, "Use my Git login?", "lock", body, foot, true, if saved then source.name else nil)

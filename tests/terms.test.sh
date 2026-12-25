@@ -33,7 +33,8 @@ RULES = [
     dict(covers=[("Reports to", "report line")], pattern=r"\breport lines?\b"),
     dict(covers=[("Reports to", "supervisor"), ("Lead", "supervisor"), ("Lead", "coordinator"), ("Lead", "orchestrator")],
          pattern=r"\b(?:supervisor|coordinator|orchestrator)s?\b"),
-    dict(covers=[("Worker", "helper"), ("Worker", "subordinate")], pattern=r"\b(?:helper|subordinate)s?\b"),
+    # A credential helper is Git's own term, always written in full.
+    dict(covers=[("Worker", "helper"), ("Worker", "subordinate")], pattern=r"\b(?:(?<!credential )helper|subordinate)s?\b"),
     dict(covers=[("Crew", "team"), ("Crew", "cluster")], pattern=r"\b(?:teams?|clusters?)\b"),
     dict(covers=[("Crew member", "participant")], pattern=r"\bparticipants?\b"),
     dict(covers=[("Released worker", "loose child"), ("Released worker", "loose crew"), ("Released worker", "orphan"), ("Released worker", "stale crew")],

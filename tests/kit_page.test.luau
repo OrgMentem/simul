@@ -2855,7 +2855,10 @@ do
 	page.write.picked = { "a" }
 	Kit.act(page, "kit-s-detail", "any")
 	check("a source's button beside picks says to clear them", page.sources.form == nil and page.write.error == "Clear the picks first")
-	page.write.picked, page.write.error = nil, nil
+	page.write.error, page.write.parked = nil, { kind = "new-bundle" }
+	Kit.act(page, "kit-s-detail", "any")
+	check("beside a draft set aside it adds no error that cannot close", page.write.error == nil)
+	page.write.picked, page.write.parked = nil, nil
 	click("kit-s-new")
 	check("Add source reopens with the typed Source and the caret at its end",
 		source_text() == typed and page.sources.form.input.cursor == #typed)

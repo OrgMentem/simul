@@ -515,8 +515,9 @@ function S.act(st, act, value)
 		-- it closes, and its Apply says why it waits.
 		if form and form.screen == "attach" and verb == "apply" then form.error = USE_IN_WAITS end
 		if not (form and form.screen == "attach" and verb == "close") then
-			-- The picks' bar says why a source's button did nothing.
-			if not form and st.write.picked and not st.write_busy then st.write.error = "Clear the picks first" end
+			-- The picks' bar says why a source's button did nothing. Beside a draft set
+			-- aside the bar says it already, and the error's sheet could not close.
+			if not form and st.write.picked and not st.write.parked and not st.write_busy then st.write.error = "Clear the picks first" end
 			return true
 		end
 	end

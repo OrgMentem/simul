@@ -196,6 +196,14 @@ printf '%s\n' "$LONG" "$OPEN" > "$f"
 reader "$f" -1 - $big 700 262144
 check "hidden provider data: a line still over the cap or not whole is cut as before" 'body_is "$(printf %s "$LONG" | head -c 701)" "$(printf %s "$OPEN" | head -c 701)"'
 
+# Thinking text goes too when the line is still over the cap without that
+# data: the reply and how the turn ended are what the card needs.
+THINK='{"type":"message","id":"p3","message":{"role":"assistant","content":[{"type":"thinking","thinking":"'"$hidden"'","thinkingSignature":"'"$hidden"'"},{"type":"text","text":"Delete the branch?"}],"stopReason":"stop"}}'
+THOUGHTLESS='{"type":"message","id":"p3","message":{"role":"assistant","content":[{"type":"thinking","thinking":null,"thinkingSignature":null},{"type":"text","text":"Delete the branch?"}],"stopReason":"stop"}}'
+printf '%s\n' "$THINK" > "$f"
+reader "$f" -1 - $big 700 262144
+check "long thinking text: left out of a line that stays over the cap, the reply kept" 'body_is "$THOUGHTLESS"'
+
 # Lines of very many quotes: the reader takes that data out only until the
 # read has split 300,000 of them, then cuts as before.
 quotes=$(head -c 55000 /dev/zero | tr '\0' q | sed 's/q/"",/g')

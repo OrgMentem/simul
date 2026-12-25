@@ -34,7 +34,8 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- assistant entry that holds an ask call (`ask_cap`) may take the output cap,
 -- so the card can show the form even if it shares a large entry with
 -- thinking text. Before the cut, the reader sets the provider's data on a
--- long assistant entry to null (`slim`), which no card shows. A stub leaves
+-- long assistant entry to null (`slim`), which no card shows, and its
+-- thinking text too when the entry is still over the cap. A stub leaves
 -- only the clipped fields omp shows. When
 -- the candidates exceed the output cap, the reader drops the oldest but
 -- keeps the last todo result if it read one.
@@ -189,15 +190,17 @@ index($0, "{\"type\":\"custom\",\"customType\":\"provider_refusal\"") == 1 {
 # omp keeps data of the provider on an assistant entry that no card shows,
 # and it can make a short reply longer than the cap: `providerPayload` on the
 # message, and on a content block its signatures, `summary` and the streamed
-# `partialArgs`. `slim` returns the line with those values as null; a line
-# that is not one whole object, or that stays over the cap, comes back as it
+# `partialArgs`. `slim` returns the line with those values as null. A line
+# still over the cap then loses the `thinking` text too, so that its reply
+# and how the turn ended are read. A line that is not one whole object, or
+# that stays over the cap, comes back as it
 # is. The line is split at its quotes: after an odd number of backslashes a
 # quote is part of a string, else it opens or closes one. Only the pieces
 # outside strings, short in real entries, are read a character at a time.
 # `spent` counts the quotes over the whole read: past the limit the lines are
 # left alone, so the read stays within its time. (No `gsub` over the line: macOS awk takes quadratic time for
 # many matches.) `path[d]` is the key that opened depth d.
-function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, cuts, k, size, out, done, str, more, value) {
+function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, cuts, k, size, out, done, str, more, value, think, over) {
   if (spent > 300000) return line
   n = split(line, seg, "\"")
   spent += n
@@ -226,6 +229,9 @@ function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, 
         from[++cuts] = at + 1; done = d
       }
     }
+    if (s == ":" && d == 4 && key == "thinking" && path[2] == "message" && path[3] == "content") {
+      from[++cuts] = at + 1; value = 1; think[cuts] = 1
+    }
     for (j = 1; j <= len; j++) {
       ch = substr(s, j, 1)
       if (ch == "{" || ch == "[") path[++d] = (j == 2 && substr(s, 1, 1) == ":") ? key : ""
@@ -235,10 +241,14 @@ function slim(line, cap,  seg, n, i, s, len, at, d, key, path, j, ch, from, to, 
   }
   # The last piece is outside every string, after the last brace.
   if (!str || d != 0 || done >= 0) return line
-  for (k = 1; k <= cuts; k++) size -= to[k] - from[k] - 4
+  for (k = 1; k <= cuts; k++) if (!(k in think)) size -= to[k] - from[k] - 4
+  if (size > cap) {
+    over = 1
+    for (k in think) size -= to[k] - from[k] - 4
+  }
   if (size > cap) return line
   at = 1
-  for (k = 1; k <= cuts; k++) { out = out substr(line, at, from[k] - at) "null"; at = to[k] }
+  for (k = 1; k <= cuts; k++) if (over || !(k in think)) { out = out substr(line, at, from[k] - at) "null"; at = to[k] }
   return out substr(line, at)
 }
 # omp\047s to-do list changed outside the tool, and `/clear`.

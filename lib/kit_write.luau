@@ -3258,11 +3258,11 @@ function Write.secret_finding(st, path, line, field)
 end
 
 -- The value of an action on one finding. Fields of compact JSON share a line, so it names the field too;
--- `%` and `:` in a name are encoded.
+-- `%`, `:` and `/` in a name are encoded.
 function Write.secret_value(finding)
 	local value = finding.path .. ":" .. tostring(finding.line)
 	if not (finding.server and finding["in"] and finding.key) then return value end
-	local function part(name) return (name:gsub("[%%:]", function(c) return string.format("%%%02X", string.byte(c)) end)) end
+	local function part(name) return (name:gsub("[%%:/]", function(c) return string.format("%%%02X", string.byte(c)) end)) end
 	return value .. ":" .. finding["in"] .. ":" .. part(finding.server) .. ":" .. part(finding.key)
 end
 

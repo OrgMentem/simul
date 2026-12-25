@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { fixture, json, read, write } from "./kit-engine-fixture";
-import { scanBlobs } from "../src/kit/secrets";
+import { mcpFindings, scanBlobs } from "../src/kit/secrets";
 import { installedOmp, ompNativesDir } from "../src/kit/omp-host";
 import { toolProblem } from "../src/kit/secret-steps";
 
@@ -457,6 +457,12 @@ test.skipIf(!tools)(`Two servers with one field name each have their own line an
 				expect(findings).toContainEqual(expect.objectContaining({ path: h.mcp, server, key: "GITHUB_TOKEN", line }));
 		}
 	} finally { h.close(); }
+});
+
+test("A file in single quotes, which the token reader cannot follow, is still scanned", () => {
+	const text = `{'mcpServers':{'a':{'env':{'TOK':'${TOKEN}'}}}}\n`;
+	expect(mcpFindings("mcp.json", text)).toEqual([{ path: "mcp.json", line: 1, category: "credential-token", server: "a", in: "env", key: "TOK" }]);
+	expect(scanBlobs([{ path: "mcp.json", text }])).toEqual([{ path: "mcp.json", line: 1, category: "credential-token" }]);
 });
 
 test("An age or sops too old for post-quantum keys counts as not installed", () => {

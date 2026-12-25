@@ -483,6 +483,7 @@ test("a secret hit on a line that two MCP fields share names one of them", () =>
 	const f = repo();
 	try {
 		const env = { GH_TOKEN: TOKEN };
+		// Either server is a right answer: the hit must name one that holds the token, and the order of the walk is no contract.
 		write(path.join(f.kit, "mcp.json"), JSON.stringify({ mcpServers: { one: { command: "gh-mcp", env }, two: { command: "gh-mcp", env } } }) + "\n");
 		const refused = f.kitGit("outside", f.gitOk("outside").token!, "--yes");
 		expect((refused.reply as unknown as Reply).secrets).toEqual([expect.objectContaining({ path: "mcp.json", line: 1, server: expect.stringMatching(/^(one|two)$/), in: "env", key: "GH_TOKEN" })]);

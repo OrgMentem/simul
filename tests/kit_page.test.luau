@@ -3408,14 +3408,14 @@ do
 
 	-- Compact JSON: two servers with one field name on one line. Each notice acts on its own server.
 	local findings = page.secrets.status.findings
-	for _, name in { "first", "second:x" } do
+	for _, name in { "first", "io.github.user/second:x" } do
 		table.insert(findings, { path = mcp, line = 30, category = "credential-token", server = name, ["in"] = "env", key = "TOKEN" })
 	end
 	local second = Write.secret_value(findings[#findings])
 	Kit.act(page, "kit-w-secret-review", second)
-	check("its panel names the server", has(sheet_or_item(page, wide), "second:x · TOKEN"))
+	check("its panel names the server", has(sheet_or_item(page, wide), "io.github.user/second:x · TOKEN"))
 	Kit.act(page, "kit-w-secret-move", second)
-	check("Move to secrets acts on the server of the notice", verb() == "move" and decoded.sent.item.server == "second:x")
+	check("Move to secrets acts on the server of the notice", verb() == "move" and decoded.sent.item.server == "io.github.user/second:x")
 	reply({ version = 1, refused = "Fixture stop", code = "changed" })
 	Kit.act(page, "kit-w-clear")
 	table.remove(findings)

@@ -277,9 +277,15 @@ function lineOf(lines: string[], key: string | number | undefined) {
 	return at < 0 ? 1 : at + 1;
 }
 
+/** `keyLines`, or none for a text that the token reader cannot follow: Bun also parses single quotes. A line number must
+ * never stop the detector. */
+function linesByPath(text: string) {
+	try { return keyLines(text); } catch { return undefined; }
+}
+
 /** The line of a value by its key path. YAML has no token reader here, so it takes the first line with the key's name. */
 function lineFinder(text: string, json: boolean): (keys: readonly (string | number)[]) => number {
-	const byPath = json ? keyLines(text) : undefined, lines = byPath ? [] : text.split("\n");
+	const byPath = json ? linesByPath(text) : undefined, lines = byPath ? [] : text.split("\n");
 	return keys => byPath ? byPath.get(JSON.stringify(keys)) ?? 1 : lineOf(lines, keys.at(-1));
 }
 
@@ -324,7 +330,7 @@ export function refusePlaintextWrites(steps: readonly Step[]) {
 		const baseline = stat(step.path)?.isFile() ? readText(step.path) : "";
 		const [old] = step.format === "mcp" ? mcpFindings(step.path, baseline) : scanBlobs([{ path: step.path, text: baseline }]);
 		if (old) throw new PlaintextSecret(old);
-		const paths = step.format === "mcp" ? keyLines(baseline || "{}") : undefined;
+		const paths = step.format === "mcp" ? linesByPath(baseline || "{}") : undefined;
 		const lines = baseline.split("\n");
 		for (const edit of step.edits) {
 			const key = edit.keys.at(-1), name = typeof key === "string" ? key : undefined;

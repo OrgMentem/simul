@@ -691,11 +691,13 @@ local function ctx_of(roster: Roster): C.ViewCtx
 	Route.Crew.sync(roster.ui, list)
 	if (roster :: any).focus_order then
 		(roster :: any).focus_order = nil
-		roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else list)
+		roster.order = require("./lib/close_undo").order(roster, lane_orders(if roster.filtered ~= nil then roster.filtered.list else list))
 		want_layers(roster)
 		Slow.mark("ctx order")
 	end
 	local filtered = roster.filtered
+	Search.Focus.dialogs(list, roster.list)
+	if filtered ~= nil then Search.Focus.dialogs(filtered.list, roster.list) end
 	Model.colors = roster.settings.colors or {}
 	local focus = (roster :: any).focus_folders
 	local sheet = roster.ui.sheet
@@ -1412,21 +1414,7 @@ end
 
 local function derive_search(roster: Roster, prepare_folders: boolean?)
 	Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), prepare_folders ~= false)
-	roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else Search.current(roster, os.time()))
-	-- A card the view leaves out for its close, held or sent, is out of the
-	-- keyboard order: j and k never land on it (lib/close_undo.luau).
-	local hidden = if (roster :: any).close_undo ~= nil then require("./lib/close_undo").view(roster) else nil
-	if hidden ~= nil then
-		for lane, panes in roster.order do
-			local kept: { number } = {}
-			for _, pane in panes do
-				if not hidden[pane] then
-					table.insert(kept, pane)
-				end
-			end
-			roster.order[lane] = kept
-		end
-	end
+	roster.order = require("./lib/close_undo").order(roster, lane_orders(if roster.filtered ~= nil then roster.filtered.list else Search.current(roster, os.time())))
 end
 
 function refilter(roster: Roster, prepare_folders: boolean?)
@@ -2360,7 +2348,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end
 			else
 				local row: C.Flight? = nil
-				if draft ~= nil and agent ~= nil and C.card_on_screen(ui, agent.pane) and Model.can_send(agent) and not Model.answer_field(ui, agent) then
+				if draft ~= nil and agent ~= nil and Search.Focus.on_screen(roster, agent.pane) and Model.can_send(agent) and not Model.answer_field(ui, agent) then
 					for _, flight in draft.flights or {} do
 						if flight.id == fid and Reply.held(flight) then
 							row = flight
@@ -2385,7 +2373,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				local resend = draft.resend :: C.Resend
 				draft.rewinding, resend.going, resend.record, resend.text, resend.ready = nil, nil, nil, nil, nil
 			end
-			if draft ~= nil and owned and C.card_on_screen(ui, record.pane) and not Reply.in_flight(draft) then
+			if draft ~= nil and owned and Search.Focus.on_screen(roster, record.pane) and not Reply.in_flight(draft) then
 				draft.state, draft.detail, draft.failed_at = "failed", why, os.time()
 			else
 				notice(roster, why)
@@ -2466,7 +2454,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		local waits = held ~= nil and held.id == id and (held.stopping or held.after_turn) == true and (failed or status == "unconfirmed")
 		local agent = if record.act == "send" then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane) else nil
 		-- A card that asks shows no reply field, so none of its marks.
-		local covered = not C.card_on_screen(ui, record.pane :: number) or (agent ~= nil and agent.state == "waiting_input")
+		local covered = record.pane ~= nil and not Search.Focus.on_screen(roster, record.pane) or (agent ~= nil and agent.state == "waiting_input")
 		if record.act == "send" and record.pane ~= nil and (waits or failed and covered and not shown) then
 			local line = Reply.failure(status, detail) or "Not sent"
 			notice(roster, if agent ~= nil then line .. " (" .. agent.title .. ")" else line)
@@ -3911,8 +3899,12 @@ local function step_card(roster: Roster, step: number)
 		end
 		return
 	end
-	local panes = roster.order[ui.lane] or {}
 	local current = ui.cursor[ui.lane]
+	-- Not on a card that folds out after your send or close: it is not seen.
+	local panes: { number } = {}
+	for _, pane in roster.order[ui.lane] or {} do
+		if pane == current or roster.leaving_at[pane] == nil then table.insert(panes, pane) end
+	end
 	if #panes == 0 then
 		return
 	end
@@ -3964,6 +3956,8 @@ end
 local function set_view(roster: Roster, view: C.View)
 	local ui = roster.ui
 	if ui.view == view then
+		-- A project page opened from Agents would cover the card you go to.
+		if view == "agents" then ui.page = nil end
 		return
 	end
 	if view == "agents" and (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, true) end
@@ -5434,7 +5428,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if held then draft.after_turn, draft.held_source, draft.armed = nil, nil, nil end
 		if Reply.arm(draft, gate, said) then
 			if held then save_now(roster) end
-			if not C.card_on_screen(ui, pane) then
+			if not Search.Focus.on_screen(roster, pane) then
 				notice(roster, said)
 			end
 			return
@@ -5451,7 +5445,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 				Reply.release(draft)
 				draft.state, draft.detail, draft.failed_at = "failed", why or "omp would not run this", os.time()
 				save_now(roster)
-				if C.card_on_screen(ui, pane) then return end
+				if Search.Focus.on_screen(roster, pane) then return end
 			end
 			notice(roster, why or "omp would not run this")
 			return
@@ -5552,7 +5546,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local doubt = if prompt == nil then draft.doubt else nil
 	if answer == nil and (draft.state == "unconfirmed" and (if prompt == nil then not Reply.foreign(draft, draft.buf.text) else prompt == draft.sent_text)
 		or doubt ~= nil and doubt.state == "unconfirmed" and doubt.text == draft.buf.text) and Reply.arm(draft, if pasted ~= nil then pasted else text, "May have arrived: send again to confirm") then
-		if not C.card_on_screen(ui, pane) then
+		if not Search.Focus.on_screen(roster, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
 		end
 		return
@@ -6867,7 +6861,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					if same then
 						roster.ui.role_refused = { pane = pane, text = text, at = os.time(), seen = RoleSwitch.seen(agent) }
 					end
-					local on_card = same and C.card_on_screen(roster.ui, pane) and agent.undrawn ~= true
+					local on_card = same and Search.Focus.on_screen(roster, pane) and agent.undrawn ~= true
 						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
 					if toast or not on_card then notice(roster, text) end
 					pcall(function() roster.cx:render() end)

@@ -289,6 +289,21 @@ function CloseUndo.refused(roster: any, pane: number)
 	mirror(roster, s)
 end
 
+-- The lanes' keyboard order without the cards that the view leaves out for
+-- their close, held or sent: j and k never land on one.
+function CloseUndo.order(roster: any, order: { [string]: { number } }): { [string]: { number } }
+	local hidden = if roster.close_undo ~= nil then CloseUndo.view(roster) else nil
+	if hidden == nil then return order end
+	for lane, panes in order do
+		local kept: { number } = {}
+		for _, pane in panes do
+			if hidden[pane] == nil then table.insert(kept, pane) end
+		end
+		order[lane] = kept
+	end
+	return order
+end
+
 -- What the view leaves out (ctx.held): the held closes, and the sent ones
 -- the list still holds within SENT_MS, by pane; nil with none. Each render
 -- calls it, so `ui.close_held` follows the sent ones as they go.

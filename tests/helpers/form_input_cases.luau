@@ -1192,6 +1192,92 @@ function Cases.run(R)
 		and Reply.console(edited) == "c1" and edited.flights[1].text == "the edit", edited.buf.text)
 
 	FA.source = function() return Form.parse(HTML) end
+
+	-- A sphere view: its list holds copies of the agents, and it hides some.
+	local QueueOpen = require("../../lib/queue_open")
+	local FocusView = require("../../lib/focus_view")
+	local function in_sphere(source, change)
+		local out = copy(source)
+		out.at, out.rev = os.time() + 1, (out.rev or 0) + 1
+		out.focus = { mode = "Work", view = { "dev" }, mapped = { "dev" } }
+		out.focus_home = "/test"
+		out.focus_spheres_file = '{"version":2,"spheres":[{"name":"dev","projects_folder":"/work","modes":["Work"]},{"name":"pim","projects_folder":"/personal","modes":["Personal"]}]}'
+		for _, agent in out.agents do
+			agent.spheres = { "dev" }
+			change(agent)
+		end
+		return out
+	end
+	local function three(agent)
+		agent.crew, agent.lineage = nil, nil
+		if agent.pane == 101 or agent.pane == 102 or agent.pane == 103 then agent.state, agent.lane, agent.dialog = "idle", "needs", nil
+		else agent.state, agent.lane, agent.dialog = "working", "working", nil end
+	end
+	do
+		local roster = block(HTML)
+		R.adopt(roster, in_sphere(asked, function() end), os.time())
+		local ctx = R.ctx(roster)
+		check("the view draws copies", ctx.list ~= roster.list)
+		R.perform(roster, "answer-field", "101:1:2")
+		local drawn = Model.by_pane(R.ctx(roster).list.agents, 101).dialog
+		check("a tap on a form shows at once in a sphere view", drawn.live.fields[1].picked[2] == true and drawn.live.fields[1].picked[1] == false)
+	end
+	do
+		local roster = block(HTML)
+		R.adopt(roster, in_sphere(idle_list, three), os.time())
+		R.ctx(roster)
+		roster.ui.view, roster.ui.lane, roster.ui.open, roster.ui.cursor = "agents", "needs", 102, { needs = 102 }
+		assert(require("../../lib/close_undo").hold(roster, { kind = "close", pane = 101, title = "x" }, 101, { api = H.tern, confirm = function() end, refresh = R.refilter }))
+		roster.focus_order = true
+		roster.ui.sheet = nil
+		roster.focus_pin = -1
+		R.ctx(roster)
+		check("no key lands on a card held for its close, in a sphere view too", table.find(roster.order.needs, 101) == nil and table.find(roster.order.needs, 103) ~= nil,
+			table.concat(roster.order.needs, ","))
+	end
+	do
+		local roster = block(HTML)
+		R.adopt(roster, copy(in_sphere(idle_list, three)), os.time())
+		R.ctx(roster)
+		roster.ui.view, roster.ui.lane = "agents", "needs"
+		local panes = table.clone(roster.order.needs)
+		roster.ui.open, roster.ui.cursor.needs = panes[1], panes[1]
+		roster.leaving_at[panes[2]] = H.clock
+		H.block.key(roster, { name = "j", text = "j" }, H.cx)
+		check("j passes a card that folds out", roster.ui.open == panes[3], tostring(roster.ui.open))
+		H.block.key(roster, { name = "k", text = "k" }, H.cx)
+		check("and so does k", roster.ui.open == panes[1], tostring(roster.ui.open))
+	end
+	do
+		local roster = block(HTML)
+		R.adopt(roster, in_sphere(idle_list, three), os.time())
+		R.ctx(roster)
+		roster.ui.view, roster.ui.lane, roster.ui.open, roster.ui.cursor.needs = "agents", "needs", 101, 101
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, "go on")
+		R.send(roster, 101, nil)
+		local id
+		for _, r in roster.outbox do if r.act == "send" then id = r.id end end
+		local hides = in_sphere(idle_list, function(agent)
+			three(agent)
+			if agent.pane == 101 then agent.spheres = { "pim" } end
+		end)
+		R.adopt(roster, hides, os.time())
+		roster.ui.open, roster.ui.sheet, roster.ui.notice = 101, nil, nil
+		R.ctx(roster)
+		check("the view hides it", FocusView.hidden(roster, 101))
+		R.absorb(roster, id, { status = "not_sent", gen = roster.ui.gen, at = os.time(), detail = "its state changed" })
+		check("a failed send of a hidden card says so", roster.ui.notice ~= nil and string.find(roster.ui.notice.text, "Not sent: its state changed", 1, true) == 1, roster.ui.notice and roster.ui.notice.text)
+		roster.ui.open, roster.ui.notice, roster.outbox = 101, nil, {}
+		QueueOpen.dismiss(roster)
+		check("the dismiss chord leaves a hidden card alone", #roster.outbox == 0 and roster.ui.notice ~= nil and roster.ui.notice.text == "No card that needs you is open", roster.ui.notice and roster.ui.notice.text)
+	end
+	for _, act in { "row-open", "view-agents", "lane" } do
+		local roster = block(HTML)
+		roster.ui.page = { name = "simul" }
+		R.perform(roster, act, if act == "lane" then "needs" else "101")
+		check("a project page does not cover the card you go to: " .. act, roster.ui.page == nil)
+	end
 end
 
 return Cases

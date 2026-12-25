@@ -258,6 +258,27 @@ function V.change(roster: any, act: string, name: string?): boolean
 	return true
 end
 
+-- What `C.card_on_screen` says of a card, for a pane of the roster: an open
+-- card that the view hides is not on screen.
+function V.on_screen(roster: any, pane: number): boolean
+	return C.card_on_screen(roster.ui, pane) and not V.hidden(roster, pane)
+end
+
+-- The view's list holds copies of the agents (`V.list`). What you answer on a
+-- card changes the dialog of the list's own agent, so each draw takes it from
+-- there.
+function V.dialogs(list: C.List?, raw: C.List?)
+	if list == nil or raw == nil or list == raw then return end
+	local dialogs: { [number]: C.Dialog } = {}
+	for _, agent in raw.agents do
+		if agent.dialog ~= nil then dialogs[agent.pane] = agent.dialog end
+	end
+	for _, agent in list.agents do
+		local dialog = dialogs[agent.pane]
+		if dialog ~= nil then agent.dialog = dialog end
+	end
+end
+
 function V.hidden(roster: any, pane: number?): boolean
 	local list, view = roster.list, V.view(roster)
 	if view == nil or pane == nil or list == nil then return false end

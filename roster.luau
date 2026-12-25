@@ -6175,7 +6175,11 @@ local function paste_into(roster: Roster, key: any): boolean
 	if buf == nil then
 		return false
 	end
-	if draft ~= nil then require("./lib/text_leave").typed(roster, draft.pane, tern.now()) end
+	if draft ~= nil then
+		require("./lib/text_leave").typed(roster, draft.pane, tern.now())
+		-- A paste is your edit: it ends a cold hold, as a typed key does.
+		require("./lib/v_cold").cancel(roster, draft.pane)
+	end
 	-- A console's field takes a paste as typed text (lib/native.luau): a
 	-- path stays a path, and a clipboard image goes nowhere. So does a form's
 	-- password field: a long one must not go to a file.
@@ -9057,6 +9061,7 @@ require("./lib/quote").wire({
 		-- `send_stopped` sends the whole field once the turn ends: a quote in it
 		-- would go without your words, or behind a command.
 		if draft.stopping or draft.after_turn then return false end
+		require("./lib/v_cold").cancel(roster, agent.pane)
 		Reply.insert(draft, text)
 		if stay then return true end
 		roster.ui.editing = agent.pane

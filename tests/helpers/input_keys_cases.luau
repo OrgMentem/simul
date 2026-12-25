@@ -665,6 +665,49 @@ local function held_agent_ends(R)
 	end
 end
 
+-- The reply field under a send, a row and a cold step.
+local function field_rules(R)
+	local V = require("../../lib/v_cold")
+	local function card(shape)
+		local list = list_with(nil)
+		for _, a in list.agents do
+			if a.pane == 105 then
+				a.state, a.lane, a.program = "idle", "idle", "omp"
+				if shape ~= nil then shape(a) end
+			end
+		end
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list, os.time())
+		r.ui.view = "agents"
+		R.select(r, 105)
+		R.perform(r, "reply", "105")
+		for c in string.gmatch("fix", ".") do char(R, r, c) end
+		return r, r.ui.drafts["105"]
+	end
+	-- A step runs before the message: what is put in the field ends the hold.
+	local function stepping()
+		local held, field = card(function(a)
+			a.omp_session, a.exact_session, a.session_file = "s105", "s105", "/tmp/s105.jsonl"
+			a.cache = { deadline = os.time() - 100, ttl = 300, tone = "cold" }
+			a.context_tokens, a.context_window = 369000, 1000000
+		end)
+		H.block.event(held, { ev = "action", act = "cold-pick", value = "105:summary", id = "x" }, H.cx)
+		R.send(held, 105)
+		assert(V.held(held.ui, 105), "the send is not held for its step")
+		return held, field
+	end
+	local Pastes = require("../../lib/pastes")
+	Pastes.set_dir("/tmp/simul")
+	local r, draft = stepping()
+	R.perform(r, "reply", "105")
+	key(R, r, { name = "paste", text = string.rep("the error line\n", 80) })
+	check("a long paste ends the hold at once", not V.held(r.ui, 105) and #Pastes.tokens(draft.buf.text) == 1 and string.sub(draft.buf.text, 1, 3) == "fix", draft.buf.text)
+	r, draft = stepping()
+	local Lib = require("../../lib/quote")
+	Lib.take(r, 105, "a quoted line")
+	check("a quote ends the hold at once", not V.held(r.ui, 105) and string.find(draft.buf.text, "a quoted line", 1, true) ~= nil, draft.buf.text)
+end
+
 function Cases.run(R)
 	held_agent_ends(R)
 	closes(R)
@@ -679,6 +722,7 @@ function Cases.run(R)
 	held_keys(R)
 	under_omp_card(R)
 	cold_held(R)
+	field_rules(R)
 end
 
 return Cases

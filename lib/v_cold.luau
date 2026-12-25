@@ -175,8 +175,10 @@ local function deliver(roster: any, pane: number, pending: any)
 	local s = state(roster.ui)
 	if s.held[pane] ~= pending then return end
 	-- The card asks something else now (`still`): the send goes nowhere and
-	-- leaves neither its text nor a bypass behind.
-	if pending.still ~= nil and not pending.still() then
+	-- leaves neither its text nor a bypass behind. So does a field that
+	-- changed with no key of V.key's (an image, a long paste, a quote): it
+	-- ends the hold as your own edit does, and keeps all.
+	if draft_text(roster.ui, pane) ~= pending.draft_text or pending.still ~= nil and not pending.still() then
 		V.cancel(roster, pane)
 		redraw(roster)
 		return

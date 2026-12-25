@@ -251,7 +251,8 @@ fails, the send stops, the draft stays and the card says why.
 
 When a send waits on the choice, a button takes the verdict's choice and
 sends. `⏎` in the reply field does the same; a tap outside, `esc` or a draft
-edit cancels the send and keeps the draft.
+edit cancels the send and keeps the draft. So does an image, a long paste or a
+quote that goes into the field.
 
 ## Cold agents without a summary
 

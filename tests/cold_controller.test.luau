@@ -618,4 +618,15 @@ do
 	check("an ended hold shakes nothing and shows nothing", #calls == 1 and #sent == 0 and draft.state ~= "unconfirmed", #calls .. " " .. draft.state)
 end
 
+-- The field changed while the step ran (an image, a paste, a quote): the old
+-- text does not go.
+do
+	local roster, agent, _, sent, advance = stepping()
+	local draft = Reply.draft(roster.ui, agent, 1)
+	Reply.insert(draft, " and this")
+	draft.state, draft.last_sent = "sent", "/compact remote"
+	advance(1000)
+	check("a field that changed keeps all and sends nothing", #sent == 0 and not V.held(roster.ui, 7) and draft.buf.text == "Go on. and this", tostring(sent[1]))
+end
+
 T.done()

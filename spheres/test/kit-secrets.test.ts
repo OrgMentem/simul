@@ -402,6 +402,17 @@ test.skipIf(!tools)(`The advice for a classic key keeps it while the store holds
 		expect(sops("-d", "--extract", '["token"]', "secrets.sops.yaml")).toBe("old-value");
 		expect(h.ok(["secret", "status", "-"], {}).problem).toBeUndefined();
 		h.ok(["secret", "store", "-"], { name: "two", value: "b-value" });
+
+		// A classic key that the store does not name opens nothing there, so it need not stay.
+		fs.rmSync(key);
+		classicKey(key);
+		expect(h.ok(["secret", "status", "-"], {}).problem).toContain(`Move ${key} away`);
+		// Without a store, a `.sops.yaml` that also lists another host stays.
+		fs.rmSync(h.store);
+		const mine = /^# public key: (.+)$/m.exec(read(key))![1];
+		write(h.config, read(h.config).replace('age: "', `age: "${mine},`));
+		const problem = h.ok(["secret", "status", "-"], {}).problem;
+		expect(problem).toContain(`Move ${key} away, then set up secrets again, then replace this host's recipient`);
 	} finally { h.close(); }
 });
 

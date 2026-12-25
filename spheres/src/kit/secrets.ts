@@ -60,13 +60,28 @@ function keyView(files: SecretFiles) {
 	const recipient = recipientOf(files.key);
 	return { path: files.key, present: recipient !== null, recipient };
 }
-/** The advice for a classic key. While the store holds secrets every reference reads with it, so it must stay. */
+/** The advice for a classic key. It must stay while the store holds secrets that it opens: every reference reads with it. */
 function classicKey(files: SecretFiles) {
 	const lead = "This host's Kit key is a classic age key, and Kit uses post-quantum keys only.";
-	const stored = current(files.store);
-	if (stored !== null && storeNames(stored).length) return `${lead} Do not move ${files.key}: your secrets read with it. Add an \`age-keygen -pq\` key above it in that file, replace the recipient in .sops.yaml, then run \`sops updatekeys\` and \`sops rotate\` (Kit guide, Move a classic key)`;
-	// An empty store still names the classic recipient, which would refuse the new key's first write.
-	return `${lead} Move ${[files.key, ...[files.store, files.config].filter(exists)].join(" and ")} away, then set up secrets again`;
+	const ours = recipientOf(files.key)!, stored = current(files.store);
+	const holds = stored !== null && storeNames(stored).length > 0;
+	const sealed = stored === null ? [] : storeRecipients(stored);
+	if (holds && sealed.includes(ours)) return `${lead} Do not move ${files.key}: your secrets read with it. Follow "Move a classic key" in the Kit guide`;
+	const away = [files.key];
+	let replace = "";
+	// Files with no secrets that still name this key would refuse the new key's first write. Another host's recipient stays.
+	if (!holds) {
+		if (sealed.includes(ours)) away.push(files.store);
+		const config = current(files.config);
+		let listed: string[] = [];
+		try { listed = config === null ? [] : configRecipients(config); }
+		catch (error) { if (!(error instanceof SecretRefusal)) throw error; }
+		if (listed.includes(ours)) {
+			if (listed.every(recipient => recipient === ours)) away.push(files.config);
+			else replace = ", then replace this host's recipient in .sops.yaml";
+		}
+	}
+	return `${lead} Move ${away.join(" and ")} away, then set up secrets again${replace}`;
 }
 function requireKey(files: SecretFiles) {
 	const recipient = recipientOf(files.key) ?? secretRefuse("no-key", "This host has no Kit key", "Make a Kit key");

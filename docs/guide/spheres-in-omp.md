@@ -94,7 +94,8 @@ has and adds the path's denies. A touch cannot add an allow or take away a deny.
 Missing paths do not change the policy. Paths outside all spheres and
 paths inside an attached bundle do not change it either, except where a
 [project entry](../reference/spheres-file.md#project-entries) covers the
-path: its denies apply. Normal subagents share the parent
+path: its denies apply. A search tool on a folder above a sphere's folder
+counts as a touch of that sphere. Normal subagents share the parent
 session's policy. Isolated tasks keep their startup policy.
 If omp cannot switch to an allowed model at a touch, it refuses the call.
 See [Known limits](../reference/limits.md#spheres-in-omp) for exceptions.

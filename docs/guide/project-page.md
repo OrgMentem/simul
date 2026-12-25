@@ -95,7 +95,9 @@ define a filter driver, as `git lfs install --local` does. For a worktree, run
 is not checked, so look before you delete it.
 
 A linked checkout with uncommitted changes stays, a new file
-included, when Git's settings hide new files too. For a checkout whose folder
+included, also when `status.showUntrackedFiles` hides new files. Files that Git
+ignores, such as an `.env` in `.gitignore`, do not count as changes: the
+removal deletes them with the folder, for a task clone too. For a checkout whose folder
 is gone, or has no `.git` any more, Simul removes the record of that checkout
 only, and no file in the folder. The record stays when it is locked, when it
 keeps a submodule repository, when its index differs from its HEAD, or when its

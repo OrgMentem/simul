@@ -202,7 +202,10 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - An absolute or home-relative path in the input to a custom tool or an MCP tool can count as a touch.
 - Text you paste does not count as a touch.
 - A path outside every sphere changes what the session can use only if a
-  project entry with a deny holds it.
+  project entry with a deny holds it, or if a search tool searches a folder
+  above a sphere's or an entry's folder.
+- In a shell command, the extension does not see relative paths, the matches of
+  a wildcard or the folders that a recursive search such as `grep -r` enters.
   A sphere with no allows for that folder can take away allows on a touch.
 - A write to a new path adds no denies, even if the same call reads it.
 - Simul reads the kata project name in `.kata.toml` line by line. From a layout that it does not read, such as an inline table with more keys, or a name after another multi-line string, it takes no name. omp and the CLI read it.
@@ -271,7 +274,7 @@ See [Simul keys](keys.md) for lane navigation and
   the field does not offer omp's guess as a hint, and `⇥` does not take it.
   Remove the attachments to see the hint again.
 - An inbox image that you remove with its **×** goes back to the inbox as a
-  copy. One whose text you delete from the field does not. The attached file
+  copy, until Simul reloads. One whose text you delete from the field does not. The attached file
   stays in Simul's paste folder until macOS clears it.
 - Simul looks in the inbox folder once a second, so a new image can take up to
   two seconds to show on the chip. Simul checks the ages once a minute, so an
@@ -354,7 +357,8 @@ for history outside the project's folder.
 
 - A project card's history omits sessions in subfolders and worktrees.
 - A session open outside Tern can appear closed. Resuming it opens another omp, which can write later turns to a new file.
-- A folder without a card has its history only in Find.
+- A folder without a card has its history in Find. **New agent** also shows it
+  for a sphere's projects folder.
 - The time on a history line shows the last write to the session, which can precede the close.
 - On the phone, a new agent's tab opens on the Mac. The same applies when
   you [resume a past session](../guide/find-sessions.md#resume-a-past-session).

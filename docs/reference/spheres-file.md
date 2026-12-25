@@ -209,8 +209,9 @@ applies too. In an ovnfs checkout, so does the entry of its source folder. The d
 holds the folder. A project entry has no `allow`.
 
 A session applies the entry when it starts in the folder. It also applies
-the entry when a tool reads a path in the folder, or searches a folder
-above it.
+the entry when a tool reads a path in the folder, or when omp's search tools
+search a folder above it. [Known limits](limits.md) lists the paths in a shell
+command that it does not see.
 
 Readers report an unknown list or an invalid entry. If the entry holds the
 start folder, the session starts with the policy state `degraded`. If
@@ -420,7 +421,8 @@ The live spheres file stays at its path. Git never writes it.
   Simul, omp and the CLI read only the live file.
 - A hand edit or another tool's write shows as **Spheres file: changed outside Kit**
   in **Commit outside changes**. Review the diff there and commit it.
-- Kit makes no copy of a file that holds a plaintext secret.
+- Kit makes no copy of a file in which it recognises a plaintext secret. It can
+  miss a short password or a token in a format that it does not know.
   Remove the value from the live file, then review again.
 - **Stop history** turns history off. The past commits stay in Git.
 

@@ -2576,7 +2576,7 @@ end
 -- agents in its queue) or "yield" (another window holds it with as many or
 -- more). A window lists only the agents of its own sessions: an empty second
 -- window that held the lease wrote an empty queue, and the bar stayed blank
--- while agents needed the user. So a window that lists no agents never takes
+-- while agents needed the user. So a window that has no agent (listed or parked) never takes
 -- the lease, not even a stale one: the window with the agents takes it back
 -- when it polls again. A holder that loses its agents keeps the lease and
 -- writes the empty queue. A lease without a count, written by an older

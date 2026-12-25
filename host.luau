@@ -1846,6 +1846,9 @@ kick_classify = function()
 			continue
 		end
 		pending[best_pane] = nil
+		-- A link that has no facts yet (it was replaced): `settle` queues the turn
+		-- again once they are back.
+		if facts == nil and attempted[best_pane] == best.turn then attempted[best_pane] = nil end
 		if facts ~= nil and facts.turn == best.turn and replies ~= nil then
 			local from_agent = facts.start_irc ~= nil or facts.prompt_env ~= nil or facts.prompt_from ~= nil
 			local input = if model ~= nil then Transcript.classify_input(best_pane, Reasons.who(from_agent)) else nil

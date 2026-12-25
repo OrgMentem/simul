@@ -275,8 +275,14 @@ match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"devel
 }
 index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
   id = substr($0, RSTART, RLENGTH)
-  # The message\047s own mark follows its `details`, which can hold one too.
-  err = (index($0, "\"isError\":true") && last_of($0, "\"isError\":(true|false)") == "\"isError\":true") ? "\"isError\":true," : ""
+  # The message\047s own mark follows its `details`, which can hold many: it is
+  # looked for at the line\047s end first.
+  err = ""
+  if (index($0, "\"isError\":true")) {
+    err = last_of(substr($0, length($0) > 400 ? length($0) - 399 : 1), "\"isError\":(true|false)")
+    if (err == "") err = last_of($0, "\"isError\":(true|false)")
+    err = err == "\"isError\":true" ? err "," : ""
+  }
   # The call runs on in the background: this is not its end.
   bg = ""
   if (index($0, "\"async\":{\"state\":\"running\"")) {

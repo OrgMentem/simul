@@ -29,6 +29,8 @@ do
 	check("a move holds while its new pane runs the session it recorded", held[20] == 21)
 	check("a new pane that runs another session now is another agent", held[30] == nil)
 	check("a new pane whose session is not known yet keeps the move", Moves.read(raw2, 101, function() return nil end)[30] == 31)
+	local forked, gone = Moves.read(raw2, 101, function(pane) return sessions[pane], if pane == 31 then { "s2", "s3" } else nil end)
+	check("a new pane whose session continues the recorded one is the same agent", forked[30] == 31 and gone[31] == nil)
 	local _, other = Moves.read(raw2, 101, function(pane) return sessions[pane] end)
 	check("the pane that runs another session is named, so its carried edges go", other[31] == true and other[21] == nil)
 end

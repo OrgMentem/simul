@@ -5305,10 +5305,11 @@ local function step()
 	-- while that pane runs the agent's session.
 	local Moves = require("./lib/moves")
 	local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
-	local moves, others = Moves.read(if ok_moves then raw_moves else nil, now, function(pane: number): string?
+	local moves, others = Moves.read(if ok_moves then raw_moves else nil, now, function(pane: number): (string?, { string }?)
 		local link = sources()[pane]
 		local facts = if link ~= nil and link.facts ~= nil then link.facts else carried_turns[pane]
-		return if facts ~= nil then facts.omp_session else nil
+		if facts == nil then return nil, nil end
+		return facts.omp_session, facts.forked_from
 	end)
 	if not Moves.same(moves, Proc.moves) then
 		Proc.moves = moves

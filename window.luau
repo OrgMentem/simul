@@ -4849,7 +4849,8 @@ local real_verbs = {
 				end
 			end
 			-- An agent of another window has no pane here: a new tab, then.
-			local near = if beside ~= nil and infos[beside] ~= nil then beside else nil
+			-- So does a parked one, which Tern's focus would unpark.
+			local near = if beside ~= nil and infos[beside] ~= nil and cx.session:tab_of(beside) ~= nil then beside else nil
 			if near ~= nil then
 				Jump.switch_to(cx, near, nil)
 				cx.layout:focus(near)

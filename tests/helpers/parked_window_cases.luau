@@ -450,6 +450,19 @@ function T.run(api, half)
 	done({ status = 0, stdout = "", stderr = "" }, cx)
 	check("a close that ran is told to the rosters", type(T.store.background_closed_v1["9"]) == "number")
 	T.tern.process.run, T.store.cli = function() end, nil
+	-- Open in git block beside a parked pane (in no tab): Tern's focus would
+	-- unpark it, so the block opens in a new tab.
+	local exists, focused, how = T.tern.fs.exists, nil, nil
+	T.tern.fs.exists = function(path) return path == "/work/p/.git" end
+	local parked_cx = {
+		session = { panes = function() return { { pane = 9 } } end, tab_of = function() return nil end },
+		layout = { focus = function(_, pane) focused = pane end },
+		hosts = { list = function() return {} end },
+		git = { open = function(_, _, opts) how = opts.how; return { next = function() end } end },
+	}
+	assert(api.git(parked_cx, "/work/p", 9))
+	check("the git block of a parked agent leaves it parked", focused == nil and how == "tab")
+	T.tern.fs.exists = exists
 	check("a missing CLI does not stop an act on an omp that runs", wake(true) == "ready")
 	for _, sleep in { "", "asleep" } do
 		local status, why = wake(false, if sleep ~= "" then sleep else nil)

@@ -3935,8 +3935,8 @@ local function open_omp(cx: any, cwd: string, file: string?, options: { worktree
 	if Cross.FolderMove.fenced(cwd) then return nil, "This folder is moving" end
 	local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 	if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
-		-- A session closed before its folder moved has its new file on the project's page.
-		return nil, if file ~= nil then "Its folder moved or is gone: " .. cwd .. ". If it moved, open the session from its project's page" else "no such directory: " .. cwd
+		-- A session closed before its folder moved is on the project's card with its new file.
+		return nil, if file ~= nil then "Its folder moved or is gone: " .. cwd .. ". If it moved, open the session from its project's card in Projects" else "no such directory: " .. cwd
 	end
 	local blocked = if file ~= nil then simul.resume_blocker(file) else nil
 	if blocked ~= nil then

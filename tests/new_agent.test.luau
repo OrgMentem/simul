@@ -67,6 +67,7 @@ do
 	check("a Focus hides the folder of a sphere it hides", #shown == 1 and shown[1].name == "personal")
 	local found = NewAgent.rows(focused, "wor")
 	check("a search finds it anyway", #found == 1 and found[1].cwd == "/home/me/work")
+	check("a start in a hidden project is known to show no card", NewAgent.hides(focused, "/home/me/work") and not NewAgent.hides(focused, "/home/me/personal") and not NewAgent.hides(roots, "/home/me/work"))
 	check("a message never names a sphere folder", NewAgent.named(roots, "tidy the work queue") == nil)
 	local home = NewAgent.rows(roots, "~")
 	check("~ offers the home folder first", home[1].custom and home[1].cwd == "~")

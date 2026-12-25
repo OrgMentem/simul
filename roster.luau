@@ -2397,7 +2397,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.cx:toast("error", if unknown then "Simul does not know if the new agent opened" else "Simul could not open the new agent", said)
 			end
 			-- The new agent's card drops in where it lands: the feedback of a
-			-- start (user, 2026-11-09, C11), so no notice says so.
+			-- start (user, 2026-11-09, C11), so no notice says so, except when
+			-- the shown spheres hide the card.
+			if status == "done" and record.payload ~= nil and type(record.payload.cwd) == "string"
+				and require("./lib/new_agent").hides(ctx_of(roster), record.payload.cwd) then
+				notice(roster, "The new agent started. The shown spheres hide its card")
+			end
 			if status == "done" and tonumber(detail) ~= nil then
 				require("./lib/fx").started(roster, tonumber(detail) :: number)
 			end

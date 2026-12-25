@@ -3987,7 +3987,7 @@ class Feed {
 			const failed = snapshot.recent.filter(value => obj(value)?.status === "failed").length;
 			const room = LIMIT.jobs - Math.min(failed, LIMIT.jobs_failed);
 			const other = snapshot.running.filter(value => obj(value)?.type !== "task").length;
-			const recent = failed > 0 ? snapshot.recent.toSorted((a, b) => Number(obj(b)?.status === "failed") - Number(obj(a)?.status === "failed")) : snapshot.recent;
+			const recent = failed > 0 && snapshot.running.length + snapshot.recent.length > LIMIT.jobs ? snapshot.recent.toSorted((a, b) => Number(obj(b)?.status === "failed") - Number(obj(a)?.status === "failed")) : snapshot.recent;
 			for (const list of [snapshot.running, recent]) {
 				for (const value of list) {
 					if (jobs.length >= (list === snapshot.running ? room : LIMIT.jobs)) break;

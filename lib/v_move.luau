@@ -702,8 +702,12 @@ function V.checks(reg, cwd, project, ui, records)
 	local from, to = short(offer.from), short(offer.to)
 	local idle, working, asking = agents(offer.agents)
 	local label, sub = "Move folder to " .. to, from .. " · placed by hand"
-	local enabled = not offer.exists and #asking == 0
+	-- One folder moves at a time (`V.page_act`, lib/folder_move.luau).
+	local other = R.state().active
+	if other and other.from == offer.from then other = nil end
+	local enabled = not offer.exists and #asking == 0 and other == nil
 	if offer.exists then sub = to .. " already exists"
+	elseif other then sub = "Finish or stop the move of " .. short(other.from) .. " first"
 	elseif #asking > 0 then sub = "Answer its question first: " .. names(asking)
 	elseif #working > 0 then
 		sub = "Still working: " .. names(working)

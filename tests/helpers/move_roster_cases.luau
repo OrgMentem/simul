@@ -147,6 +147,11 @@ function Cases.run(R)
 	has(page(), to .. " already exists")
 	has_button(page(), "f1", nil)
 	H.files[to] = nil
+	-- One folder moves at a time: the button of another project is off and says why.
+	state.active = { from = "/elsewhere/pilot", to = "/other/pilot", phase = "waiting" }
+	has(page(), "Finish or stop the move of /elsewhere/pilot first")
+	has_button(page(), "f1", nil)
+	state.active = nil
 	list = {{ state = "waiting_input", title = "LEAD: Ask me" }}
 	has(page(), "Answer its question first: Ask me")
 	has_button(page(), "f1", nil)

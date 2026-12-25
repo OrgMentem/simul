@@ -867,6 +867,12 @@ function V.asking(ui: any, pane: number): any?
 	return if pending ~= nil and pending.stage == "offer" then pending else nil
 end
 
+-- Whether a restore of this summary went unconfirmed: then neither the send
+-- nor the sheet weighs the full context again.
+function V.restore_failed(ui: any, pane: number, summary: string?): boolean
+	return summary ~= nil and state(ui).full_failed[pane] == summary
+end
+
 -- The recommendation for a send Simul holds to ask (Cold.offer's
 -- `default`, the judge's verdict when it gave one) and its reason, else nil.
 function V.recommended(ui: any, pane: number): (string?, string?)

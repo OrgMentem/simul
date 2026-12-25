@@ -444,12 +444,17 @@ do
 	check("a new held send's sheet starts with its choices closed", wide ~= nil and #Fake.by_class(wide, "cpx-row") == 3 and gone == nil
 		and again ~= nil and #Fake.by_class(again, "cpx-row") == 0)
 	V.cancel(roster, 7)
-	local roster2, agent2, calls2, _, _, _, store2 = make()
+	local roster2, agent2, calls2, advance2, _, _, store2 = make()
 	store2[Cold.SETTINGS_KEY] = { cost = 1, ask = "follow" }
 	agent2.cache.undo_until = os.time() + 3000
 	V.calls = function() return 2 end
 	V.hold(roster2, agent2, "Go on with the fetch.", function() end, receipts(roster2, agent2, calls2))
 	check("\"Never\" after a short last turn restores the full context", calls2[1] == UNCOMPACT .. " full" and not drawer(roster2, agent2))
+	advance2(1000000)
+	Sheet.act(roster2, "compact-open", "7:send", function() end)
+	local refused = sheet(roster2, agent2)
+	check("after a restore that went unconfirmed the sheet leaves the full context out, as a send does",
+		refused ~= nil and string.find(Fake.text(refused), "the last task took 2 turns", 1, true) == nil)
 	-- The sheet opened by hand counts the same calls as the send.
 	local roster3, agent3 = make()
 	agent3.cache.undo_until = os.time() + 3000

@@ -424,8 +424,9 @@ end
 
 -- Before your message: what runs before the next send of a cold card.
 -- `held`, `reason`: the recommendation of a send Simul holds to ask (the
--- judge's verdict), and why.
-local function send_view(f: Facts, pane: number, choice: string?, held: string?, reason: string?): View
+-- judge's verdict), and why. `failed`: a restore of this summary went
+-- unconfirmed.
+local function send_view(f: Facts, pane: number, choice: string?, held: string?, reason: string?, failed: boolean): View
 	local cf = f.cf :: Cold.Facts
 	-- A pick is for the card it was made on: a plan's way after omp's idle
 	-- summary, any other way without it. A send ignores the rest
@@ -440,7 +441,7 @@ local function send_view(f: Facts, pane: number, choice: string?, held: string?,
 	local sub: string? = nil
 	if cf.summary ~= nil then
 		local summary = cf.summary :: Cold.Compaction
-		local decision = Cold.decide_warm(cf, f.draft, VCold.calls(f.agent.pane)) or Cold.decide(summary, f.draft, nil)
+		local decision = (if failed then nil else Cold.decide_warm(cf, f.draft, VCold.calls(pane))) or Cold.decide(summary, f.draft, nil)
 		default = held or decision.rule
 		local why = if held ~= nil then reason else decision.reason
 		local keep = row("keep", cf.here.price, cf.tokens)
@@ -549,7 +550,9 @@ local function view_of(ctx: any, agent: any, mode: string): (View?, Facts?)
 		if f.cf == nil then return nil, nil end
 		local ui = ctx.ui_root or ctx.ui
 		local held, reason = VCold.recommended(ui, agent.pane)
-		return send_view(f, agent.pane, VCold.choice(ui, agent), held, reason), f
+		local summary = f.cf.summary
+		return send_view(f, agent.pane, VCold.choice(ui, agent), held, reason,
+			summary ~= nil and VCold.restore_failed(ui, agent.pane, summary.id)), f
 	end
 	return now_view(f, agent.pane), f
 end

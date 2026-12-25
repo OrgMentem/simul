@@ -194,6 +194,32 @@ function Cases.run(R)
 	check("a working undrawn agent gets the review", roster.ui.sheet ~= nil and roster.ui.sheet.kind == "restart"
 		and #Route.extra(roster.ui.sheet).targets == 1 and count(roster, "restart") == 1)
 
+	-- With all windows shown, each window restarts its own agents, and a card
+	-- that the window left alone does not light.
+	roster = fresh(function(list)
+		for _, agent in list.agents do
+			if agent.pane == 105 then
+				agent.window, agent.state, agent.lane = "2", "idle", "idle"
+			end
+			if agent.pane == 105 or agent.pane == 107 then agent.omp = { version = "0.60.0", latest = "0.70.0", outdated = true } end
+		end
+	end)
+	R.perform(roster, "restart", "105", nil, nil)
+	check("another window's agent restarts through its window", last(roster, "restart").window == "2" and #last(roster, "restart").payload.targets == 1)
+	local sent = count(roster, "restart")
+	R.perform(roster, "sheet-restart", nil, nil, nil)
+	R.perform(roster, "sheet-confirm", nil, nil, nil)
+	local windows, own = {}, nil
+	for _, made in roster.outbox do
+		if made.act == "restart" and #windows < count(roster, "restart") then table.insert(windows, made.window or "own") end
+		if made.act == "restart" and made.window == nil then own = made end
+	end
+	check("a review over two windows gives each window its own", count(roster, "restart") == sent + 2 and windows[2] ~= windows[3], table.concat(windows, ","))
+	local pane = own.payload.targets[1].pane
+	R.absorb(roster, own.id, { status = "done", gen = "window", at = os.time(), detail = "skipped 1", skipped = { pane } })
+	check("a skipped agent's card does not light, and a notice says so", roster.arrived_at[pane] == nil
+		and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, "not restarted", 1, true) ~= nil)
+
 	-- A background agent: idle, it comes here at once; working, the sheet
 	-- says its turn stops.
 	local function background(list)
@@ -208,6 +234,33 @@ function Cases.run(R)
 	check("an idle background agent comes here at once", roster.ui.sheet == nil and record ~= nil and record.act == "bring" and record.pane == 301
 		and record.payload.window == "2" and record.payload.file == "/s/a.jsonl")
 	check("it asks the window to close its pane only while it is still idle", record.payload.idle == true)
+	-- What Tern's flag does not tell, its omp's feed does.
+	local Feed = require("../../lib/feed")
+	local read_file = Feed.read_file
+	local function feed(state, jobs)
+		Feed.read_file = function(_, session)
+			return if session ~= "a1" then nil else { schema = 1, writer = "tern-radar-feed", session_id = "a1", pid = 1, updated_at = os.time(), heartbeat_s = 60, state = state, jobs = jobs, subagents = {} }
+		end
+	end
+	for _, case in {
+		{ "a running job", "idle", { { status = "running", kind = "bash", label = "tests" } }, "Its background job stops: tests" },
+		{ "an open question", "waiting-for-input", {}, "Its question closes" },
+	} do
+		feed(case[2], case[3])
+		roster = fresh(function(list)
+			background(list)
+			list.background[1].file = "/s/x_a1.jsonl"
+		end)
+		R.perform(roster, "bg-here", "301", nil, nil)
+		check("an idle one with " .. case[1] .. " gets the sheet, which says so", roster.ui.sheet ~= nil and roster.ui.sheet.kind == "bring"
+			and Route.extra(roster.ui.sheet).stops == case[4] and count(roster, "bring") == 0, tostring(roster.ui.sheet ~= nil and Route.extra(roster.ui.sheet).stops))
+		R.perform(roster, "sheet-confirm", nil, nil, nil)
+		check("and comes after your confirmation", count(roster, "bring") == 1)
+	end
+	Feed.read_file = read_file
+
+	roster = fresh(background)
+	R.perform(roster, "bg-here", "301", nil, nil)
 	R.perform(roster, "bg-here", "302", nil, nil)
 	check("a working one gets the sheet", roster.ui.sheet ~= nil and roster.ui.sheet.kind == "bring" and count(roster, "bring") == 1)
 	R.perform(roster, "sheet-confirm", nil, nil, nil)

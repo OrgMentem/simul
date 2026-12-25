@@ -4621,7 +4621,7 @@ local real_verbs = {
 	end,
 	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
 	-- until the host half lists the parked panes again, or toasts why not.
-	close_parked = function(_cx: any, pane: number): (boolean, string?)
+	close_parked = function(_cx: any, pane: number, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
@@ -4633,6 +4633,7 @@ local real_verbs = {
 			if result.status == 0 then
 				unparked[pane] = os.time()
 				dirty = true
+				done(true, nil, now_cx)
 				return
 			end
 			local reason = simul.clip(result.stderr or "", 120)
@@ -4641,6 +4642,7 @@ local real_verbs = {
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
+			done(false, reason, now_cx)
 			tern.log.warn("simul: cannot close a parked pane", tostring(pane), reason)
 			if now_cx then
 				now_cx:toast("error", "Simul could not close " .. name, reason)
@@ -4729,7 +4731,7 @@ local real_verbs = {
 	-- A background agent's pane closed in its closed window
 	-- (CLOSE_BACKGROUND_SCRIPT, started here), or a toast says why not.
 	-- `idle`: as for `bring`, the pane closes only while it is not working.
-	close_background = function(_cx: any, pane: number, window: string, idle: boolean?): (boolean, string?)
+	close_background = function(_cx: any, pane: number, window: string, idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
@@ -4740,6 +4742,7 @@ local real_verbs = {
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = limit }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
+				done(true, nil, now_cx)
 				return
 			end
 			local title = "Simul could not close it in "
@@ -4755,6 +4758,7 @@ local real_verbs = {
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
+			done(false, reason, now_cx)
 			tern.log.warn("simul: cannot close a background pane", tostring(pane), reason)
 			if now_cx then
 				now_cx:toast("error", title .. window_label(window), reason)
@@ -5232,16 +5236,18 @@ local fixture_verbs = {
 		end
 		return ok, err
 	end,
-	close_background = function(_cx: any, pane: number, _window: string, _idle: boolean?): (boolean, string?)
+	close_background = function(_cx: any, pane: number, _window: string, _idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local ok, err = fixture.verbs.close_background(pane)
 		if ok then
 			background_done(pane)
+			done(true)
 		end
 		return ok, err
 	end,
 	-- The fixture has no `tern close`: the parked agent exits, as a stop does.
-	close_parked = function(_cx: any, pane: number): (boolean, string?)
+	close_parked = function(_cx: any, pane: number, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		fixture.verbs.stop(pane)
+		done(true)
 		return true, nil
 	end,
 	open = function(_cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)

@@ -410,13 +410,15 @@ function T.run(api, half)
 	-- A closed window's row: the close script's `idle` argument and its answers.
 	T.store.cli = { path = "/bin/tern" }
 	local ran, done, toast
+	local ended = {}
 	T.tern.process.run = function(argv, options, callback)
 		ran, done = { argv = argv, timeout = options.timeout_ms }, callback
 	end
 	local cx = { toast = function(_, _, title, body) toast = title .. " | " .. body end }
 	local function close(idle)
 		T.store.background_request, T.store["background_request~w"], toast = nil, nil, nil
-		assert(api.close_background(cx, 9, "2", idle))
+		ended = {}
+		assert(api.close_background(cx, 9, "2", idle, function(ok, why) table.insert(ended, { ok = ok, why = why }) end))
 	end
 	local function look(at)
 		return { at = at, panes = { ["9"] = { window = "2", file = "/s/9.jsonl", cwd = "/work/p", working = false, needs = true } } }
@@ -424,7 +426,9 @@ function T.run(api, half)
 	local stored = os.time() - 1
 	close(false)
 	check("a confirmed close takes no look and keeps its limit", ran.argv[#ran.argv] == "" and ran.timeout == 10000)
+	check("a close that only started says nothing to the roster", #ended == 0)
 	done({ status = 1, stdout = "", stderr = "boom" }, cx)
+	check("its failure is the close's end, with why", #ended == 1 and ended[1].ok == false and ended[1].why == "boom")
 	check("a failed close says why and marks nothing", toast == "Simul could not close it in window 2 | boom" and api.read_background("", os.time(), look(stored))[1].working == false)
 	close(true)
 	check("a conditional close asks for the look and has more time", ran.argv[#ran.argv] == "idle" and ran.timeout == 20000)
@@ -451,6 +455,7 @@ function T.run(api, half)
 	done({ status = 0, stdout = "", stderr = "" }, cx)
 	check("a close that ran is told to the rosters", type(T.store.background_closed_v1["9"]) == "number")
 	check("and an old mark goes", T.store.background_closed_v1["8"] == nil)
+	check("a close that ended well ends it done", #ended == 1 and ended[1].ok == true)
 	T.tern.process.run, T.store.cli = function() end, nil
 	-- Open in git block beside a parked pane (in no tab): Tern's focus would
 	-- unpark it, so the block opens in a new tab.

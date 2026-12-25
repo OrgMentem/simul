@@ -43,6 +43,9 @@ local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
 -- cx.layout:new_tab for `open`; cx.layout:move_to_new_tab; the listed agent's
 -- `delivery_error`), or from fixture.verbs in the fixture. A call that raises
 -- returns false and the error.
+-- A close that a process does, at its end; `cx`: a window to act in.
+export type CloseDone = (ok: boolean, why: string?, cx: any?) -> ()
+
 export type Verbs = {
 	-- `rewound`: the prompt a rewind gave back to omp's composer that the
 	-- text stands for (lib/rewound.luau `Rewound.key`), which then does not
@@ -120,8 +123,9 @@ export type Verbs = {
 	-- but no window call reaches (move, unpark, arrange, close and the agents
 	-- API all refuse one another window parked, and Tern can leave one so
 	-- after a daemon replacement). It starts the close and returns at once;
-	-- a close that then fails says so in a toast.
-	close_parked: (cx: any, pane: number) -> (boolean, string?),
+	-- `done` gets its end, and only that tells the roster that the agent is
+	-- closed.
+	close_parked: (cx: any, pane: number, done: CloseDone) -> (boolean, string?),
 	-- omp at its idle prompt in `cwd`, a full path to a folder, with no first
 	-- message, as a new tab of the session the user is in, without moving his
 	-- focus (`start` then gives it its first message); with `file`, omp
@@ -210,7 +214,7 @@ export type Verbs = {
 	-- a failure later says so in a toast. `idle`: the pane closes only while
 	-- a fresh look shows it not working.
 	bring: (cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?) -> (boolean, string?),
-	close_background: (cx: any, pane: number, window: string, idle: boolean?) -> (boolean, string?),
+	close_background: (cx: any, pane: number, window: string, idle: boolean?, done: CloseDone) -> (boolean, string?),
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
 	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
 	-- restart target, except on the pane `start` has just opened.
@@ -324,6 +328,10 @@ type Making = {
 	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
 }
 local making: { [string]: Making } = {}
+-- The closes whose process has not ended, by record id; and how long one may
+-- take before it counts as not confirmed.
+local closes: { [string]: { pane: number, result: { ok: boolean, why: string? }? } } = {}
+local CLOSE_WAIT_S = 90
 -- When (`ctx.now`) each answer's text that waits for omp's field first waited.
 local waits: { [string]: number } = {}
 type FormFocus = { original: number, expected: number, previous: number? }
@@ -352,6 +360,7 @@ Actions.START_WATCH_S = 120
 -- Forgets everything, as a reload does.
 function Actions.reset()
 	asked, dispatched, pending_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}
+	closes = {}
 	fills_dirty = false
 end
 
@@ -1227,6 +1236,34 @@ local function act_guarded(cx: any, record: C.Action, ctx: Ctx, verb: (any, numb
 	return verb_ack(ctx, worked, err)
 end
 
+-- A close that a process does (`start` begins it): `done` only once the
+-- process has ended well. Until then the ack is `making`, which `dispatch`
+-- ends, so the card keeps its text; a second close of the pane waits for none.
+local function late_close(ctx: Ctx, record: C.Action, start: (done: CloseDone) -> (boolean, string?)): C.Ack
+	local pane = record.pane :: number
+	for _, other in closes do
+		if other.pane == pane and other.result == nil then
+			return make_ack(ctx, "refused", "it is being closed")
+		end
+	end
+	local wait: { pane: number, result: { ok: boolean, why: string? }? } = { pane = pane }
+	local worked, err = start(function(ok: boolean, why: string?, done_cx: any?)
+		wait.result = { ok = ok, why = why }
+		if done_cx ~= nil and ctx.wake ~= nil then
+			ctx.wake(done_cx)
+		end
+	end)
+	if not worked then
+		return verb_ack(ctx, false, err)
+	end
+	local result = wait.result
+	if result ~= nil then
+		return verb_ack(ctx, result.ok, result.why)
+	end
+	closes[record.id] = wait
+	return make_ack(ctx, "making", "close")
+end
+
 -- Close for a parked agent. The window cannot read a pane in no tab that
 -- another window parked (`cx.agents:get` raises), so there is no fresh read:
 -- the agent must still be in the list as parked, in the directory the block
@@ -1249,8 +1286,9 @@ local function act_close_parked(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if agent.parked_state == "working" and agent.since ~= identity.since then
 		return make_ack(ctx, "refused", "its state changed")
 	end
-	local worked, err = ctx.verbs.close_parked(cx, record.pane :: number)
-	return verb_ack(ctx, worked, err)
+	return late_close(ctx, record, function(done: CloseDone)
+		return ctx.verbs.close_parked(cx, record.pane :: number, done)
+	end)
 end
 
 -- A background agent the block named: still listed, in the window and with
@@ -1303,8 +1341,9 @@ local function act_close_background(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if idle and row.working then
 		return make_ack(ctx, "refused", "it started working")
 	end
-	local worked, err = ctx.verbs.close_background(cx, row.pane, row.window, idle)
-	return verb_ack(ctx, worked, err)
+	return late_close(ctx, record, function(done: CloseDone)
+		return ctx.verbs.close_background(cx, row.pane, row.window, idle, done)
+	end)
 end
 
 -- An answer to the ask dialog open in the agent's pane (lib/ask.luau): to an
@@ -2207,6 +2246,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		end
 	end
 	prune(asked, live_drafts, mine)
+	prune(closes, live, mine)
 	prune(dispatched, live_drafts, mine)
 	prune(pending_text, live_drafts, mine)
 	prune(wakes, live, mine)
@@ -2728,7 +2768,15 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 		local wait = making[id]
 		local ack = out.acks[id]
 		local final: C.Ack? = nil
-		if wait ~= nil and wait.final ~= nil then
+		if ack.detail == "close" then
+			local close = closes[id]
+			local result = if close ~= nil then close.result else nil
+			if result ~= nil then
+				final = verb_ack(ctx, result.ok, result.why)
+			elseif close == nil or ack.gen ~= ctx.gen or ctx.now - ack.at > CLOSE_WAIT_S then
+				final = make_ack(ctx, "failed", "the close is not confirmed")
+			end
+		elseif wait ~= nil and wait.final ~= nil then
 			final = wait.final
 		elseif wait == nil or ack.gen ~= ctx.gen then
 			-- This half forgot the start: the roster dropped the record

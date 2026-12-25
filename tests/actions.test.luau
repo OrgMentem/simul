@@ -294,11 +294,12 @@ local function make_verbs(world)
 		seen = function(_cx, pane)
 			log("seen", pane)
 		end,
-		close_parked = function(_cx, pane)
+		close_parked = function(_cx, pane, done)
 			log("close_parked", pane)
 			if world.close_error ~= nil then
 				return false, world.close_error
 			end
+			if world.hold_close then world.close_done = done else done(true) end
 			return true, nil
 		end,
 		bring = function(_cx, pane, window, cwd, file, idle)
@@ -308,8 +309,9 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
-		close_background = function(_cx, pane, window, idle)
+		close_background = function(_cx, pane, window, idle, done)
 			log("close_background", pane, { window = window, idle = idle })
+			if world.hold_close then world.close_done = done else done(true) end
 			return true, nil
 		end,
 		open = function(_cx, cwd, file, options)
@@ -2529,6 +2531,30 @@ do
 	check("close parked: no fresh read and no stop", count(world, "agent") == 0 and count(world, "stop") == 0, show(world.calls))
 	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), acks, ctx)
 	check("close parked: a handled record is not run again", count(world, "close_parked") == 1)
+
+	-- `tern close` that has not ended is no close: `making` until its end, then
+	-- its word, and no second close goes beside it.
+	for _, case in { { true, "done" }, { false, "failed" }, { "reload", "failed" }, { "late", "failed" } } do
+		Actions.reset()
+		world = new_world()
+		world.hold_close = true
+		ctx = make_ctx(world, { row(9, "parked", 100) })
+		local one = rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) })
+		local two = rec("900.b1.2", "close", { pane = 9, identity = identity(9, "parked", 100) })
+		acks = cycle(box({ one }), nil, ctx)
+		check("close parked: no `done` while tern close runs (" .. case[2] .. ")", ack_of(acks, "900.b1.1").status == "making", show(acks))
+		acks = cycle(box({ one, two }), acks, ctx)
+		check("close parked: no second close beside it", count(world, "close_parked") == 1 and ack_of(acks, "900.b1.2").status == "refused", show(acks))
+		if case[1] == "reload" then
+			Actions.reset()
+		elseif case[1] == "late" then
+			ctx.now += 120
+		else
+			world.close_done(case[1], if case[1] then nil else "no such pane")
+		end
+		acks = cycle(box({ one }), acks, ctx)
+		check("close parked: then its end says " .. case[2] .. " (" .. tostring(case[1]) .. ")", ack_of(acks, "900.b1.1").status == case[2], show(acks))
+	end
 
 	-- A parked agent the block saw at work closes: you confirmed it.
 	Actions.reset()

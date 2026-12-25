@@ -448,6 +448,9 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 - Tern can announce the old process's exit as a failed command with status `143`.
 - A parked card shows no last message or context. **Bring back** opens its pane in the current session so you can restart it.
 - If Simul cannot bring back a parked pane, try the window that parked it or use Tern. **Close** can still work in Simul.
+- For a parked agent, or one in a closed window, Simul says that it is closed
+  only after Tern has closed its pane. Until then its card can show again, with
+  its text. If the close fails or Simul cannot confirm it, the text stays.
 - **Dismissed cards** set to **Return** does not bring back a parked card that Tern does not list. After you dismiss it, it stays in **Idle** until its agent ends another turn.
 - While the Mac is locked, Tern can report a new pane as having no tab even though Simul shows it in its lane.
 - The `simul_spawn` tool opens panes one at a time. Opening a tab another way can still overlap a spawn and leave a pane without a tab.

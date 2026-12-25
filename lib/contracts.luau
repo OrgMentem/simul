@@ -1715,7 +1715,7 @@ export type Status =
 	"done"
 	| "refused" -- the identity or the state no longer allows it
 	| "failed"
-	| "making" -- a start waits for `git init` in the folder it made; its final ack follows
+	| "making" -- a start waits for `git init`, or a close for its process; the final ack follows
 	| "sending"
 	| "queued"
 	| "confirming"

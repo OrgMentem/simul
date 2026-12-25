@@ -4359,7 +4359,7 @@ local function save_actions(roster: Roster, list: { C.QuickAction }, quiet: bool
 		if not quiet then notice(roster, why) end
 		return false, why
 	end
-	local record = make_action(roster, "settings", nil, nil, { name = "actions", value = list }, quiet)
+	local record = make_action(roster, "settings", nil, nil, { name = "actions", value = list, base = C.built_on("actions", roster.settings.actions) }, quiet)
 	if record == nil then
 		return false, if stale_now(roster) then "Not saved: Simul is not updating, try again later" else "Not saved: busy, try again"
 	end
@@ -4630,7 +4630,8 @@ local function commit_map(roster: Roster, name: string, value: any): boolean
 	elseif name ~= "pins" and name ~= "primary" then
 		return false
 	end
-	local record = make_action(roster, "settings", nil, nil, { name = name, value = appearance or value })
+	local base = if appearance then nil else C.built_on(name, (roster.settings :: any)[name] or {})
+	local record = make_action(roster, "settings", nil, nil, { name = name, value = appearance or value, base = base })
 	if not record then return false end
 	local expires = os.time() + PENDING_S
 	local renamed = false

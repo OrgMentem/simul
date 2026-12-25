@@ -368,3 +368,8 @@ If another window moved the quick action that you edit, your edit saves to
 it. If another window changed its button text or message, or removed it,
 your text waits in **Add action**. If it changed only the states or how the
 action goes, your text waits on that action.
+
+Simul does not write over a list of quick actions, pinned projects or
+primary folders that another window or Simul tab saved first. It says that
+the list changed; make the change again. A typed quick action stays in its
+field.

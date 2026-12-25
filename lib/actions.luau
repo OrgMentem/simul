@@ -2037,8 +2037,9 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 			return make_ack(ctx, "failed", "no setting named")
 		end
 		local value = if payload ~= nil then payload.value else nil
+		local base = if payload ~= nil then payload.base else nil
 		return call(ctx, function()
-			ctx.settings(cx, name, value)
+			ctx.settings(cx, name, value, base)
 		end)
 	elseif kind == "restart" then
 		return act_restart(cx, record, ctx)

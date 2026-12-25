@@ -575,8 +575,8 @@ local function make_ctx(world, agents, gen: string?)
 		log("unpark", pane)
 		return ctx.unpark_ok
 	end
-	ctx.settings = function(_cx, name, value)
-		log("settings", nil, { name = name, value = value })
+	ctx.settings = function(_cx, name, value, base)
+		log("settings", nil, { name = name, value = value, base = base })
 		if ctx.raise ~= nil then
 			error(ctx.raise)
 		end
@@ -3887,7 +3887,7 @@ do
 		rec("900.b1.2", "dismiss", { pane = 6 }),
 		rec("900.b1.3", "unpark", { pane = 5 }),
 		rec("900.b1.4", "restart", { payload = { targets = { { pane = 5, identity = identity(5) }, { pane = 6, identity = identity(6) } } } }),
-		rec("900.b1.5", "settings", { payload = { name = "sound", value = false } }),
+		rec("900.b1.5", "settings", { payload = { name = "sound", value = false, base = "b" } }),
 	}), nil, ctx)
 	local all_done = true
 	for id = 2, 5 do
@@ -3896,7 +3896,7 @@ do
 	check("acts: every act acks done", all_done, show(acks))
 	check("acts: dismiss and unpark get their pane", last_call(world, "dismiss").pane == 6 and last_call(world, "unpark").pane == 5)
 	check("acts: restart gets the frozen targets", #last_call(world, "restart").targets == 2 and last_call(world, "restart").targets[2].pane == 6)
-	check("acts: settings get name and a false value", last_call(world, "settings").name == "sound" and last_call(world, "settings").value == false)
+	check("acts: settings get name and a false value", last_call(world, "settings").name == "sound" and last_call(world, "settings").value == false and last_call(world, "settings").base == "b")
 
 	ctx.unpark_ok = false
 	ctx.raise = "unknown setting"

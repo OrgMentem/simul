@@ -2750,6 +2750,31 @@ function Contracts.copy_actions(list: { QuickAction }): { QuickAction }
 	return out
 end
 
+-- A short name for the value of a whole-list setting (`actions`, `pins`,
+-- `primary`, each as read from the settings): a save carries the one of the
+-- list it was built on, and the window refuses it over another.
+function Contracts.built_on(name: string, value: any): string
+	local parts: { string } = {}
+	if name == "actions" then
+		for _, a in value do
+			table.insert(parts, a.label .. "\0" .. a.prompt .. "\0" .. table.concat(a.when, ",") .. "\0" .. (a.mode or ""))
+		end
+	else
+		for project, mark in value do
+			table.insert(parts, project .. "\0" .. tostring(mark))
+		end
+		table.sort(parts)
+	end
+	local text = table.concat(parts, "\1")
+	local a, b = 5381, 52711
+	for i = 1, #text do
+		local byte = string.byte(text, i)
+		a = (a * 33 + byte) % 2147483647
+		b = (b * 31 + byte) % 2147483629
+	end
+	return string.format("%d.%08x%08x", #text, a, b)
+end
+
 -- Read the saved actions in order; only an absent list uses the defaults.
 function Contracts.read_actions(raw: any): { QuickAction }
 	if type(raw) ~= "table" or type(raw.actions) ~= "table" then

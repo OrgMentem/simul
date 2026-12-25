@@ -491,6 +491,25 @@ function T.run(api)
  for _,name in {"display_names","logos","colors","mark_kinds","mark_icons"} do
   assert(not pcall(api.change_setting,cx,name,{}) and writes==3,"refuse stale whole-map write: "..name)
  end
+ -- A whole list built on another one than the stored is refused; its own two
+ -- saves in a row, and a block that names no base, are not.
+ do
+  local C=require("../lib/contracts")
+  local before=writes
+  local base=C.built_on("actions",C.read_actions(T.store.settings))
+  local mine={{label="Mac",prompt="from the Mac",when={"turn"}}}
+  api.change_setting(cx,"actions",mine,base)
+  local ok,err=pcall(api.change_setting,cx,"actions",{{label="Phone",prompt="from the phone",when={"turn"}}},base)
+  assert(not ok and err=="the list changed in another window" and T.store.settings.actions[1].label=="Mac","a save on an old list is refused")
+  api.change_setting(cx,"actions",{mine[1],{label="Next",prompt="next",when={"turn"},mode="after"}},C.built_on("actions",C.read_actions({actions=mine})))
+  assert(T.store.settings.actions[2].label=="Next","the next save on the new list goes")
+  local pins=C.built_on("pins",C.read_pins(T.store.settings.pins))
+  api.change_setting(cx,"pins",{first=true,second=true},pins)
+  assert(not pcall(api.change_setting,cx,"pins",{third=true},pins) and T.store.settings.pins.first,"old pins are refused")
+  api.change_setting(cx,"pins",{second=true})
+  api.change_setting(cx,"actions",{})
+  writes=before
+ end
  api.change_setting(cx,"appearance",reset)
  saved=T.store.settings
  assert(saved.display_names.first==nil and saved.logos.first==nil and saved.mark_kinds.first=="initial"

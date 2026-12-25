@@ -5706,9 +5706,18 @@ end
 
 -- Start every settings write from one fresh read. An appearance patch owns
 -- only the fields edited in one project, even if another page edited that project too.
-local function change_setting(_cx: WindowCx, name: string, value: any)
+local function change_setting(_cx: WindowCx, name: string, value: any, base: string?)
 	local kept = load_shared(true)
 	local saved = if type(kept) == "table" then table.clone(kept) else {}
+	-- A whole list built on another one than the stored would drop what
+	-- another window or Simul tab saved. An older block names no base.
+	if base ~= nil and (name == "actions" or name == "pins" or name == "primary") then
+		local stored: any = if name == "actions" then Contracts.read_actions(kept)
+			else (Contracts :: any)["read_" .. name](if type(kept) == "table" then kept[name] else nil)
+		if Contracts.built_on(name, stored) ~= base then
+			error("the list changed in another window", 0)
+		end
+	end
 	if name == "actions" then
 		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
 			error(string.format("the quick actions must be a list of at most %d", Contracts.LIMIT.actions), 0)

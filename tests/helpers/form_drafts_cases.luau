@@ -420,6 +420,33 @@ function Cases.run(R)
 	tap("sheet-change")
 	check("a list filled meanwhile keeps the typed action open", edit() ~= nil and edit().label.text == "One more"
 		and Route.extra(ui.sheet).qa_error ~= nil, edit() and edit().label.text)
+
+	-- Each save names the list it was built on: this block's next one the list
+	-- its last one sends, another block's the list it saw (window.luau refuses
+	-- that once the first is stored).
+	local other = H.block.init(H.cx, {}, nil)
+	local listed = copy(sample.list)
+	listed.at = os.time()
+	R.adopt(other, listed, os.time())
+	local start = C.copy_actions(r.settings.actions)
+	other.settings.actions, other.outbox = C.copy_actions(start), {}
+	ui.sheet, r.outbox, r.quick_typed = nil, {}, {}
+	replies()
+	tap("qa-del", "1")
+	tap("qa-del", "1")
+	R.perform(other, "sheet-settings")
+	R.perform(other, "settings-page", "2")
+	R.perform(other, "qa-del", "2")
+	local function saves(block)
+		local out = {}
+		for _, record in block.outbox do
+			if record.act == "settings" then table.insert(out, record.payload) end
+		end
+		return out
+	end
+	local one, two, theirs = saves(r)[1], saves(r)[2], saves(other)[1]
+	check("a save names the list it was built on", one.base == C.built_on("actions", start) and theirs.base == one.base)
+	check("and the next one the list the last one sends", two.base == C.built_on("actions", one.value) and two.base ~= one.base)
 end
 
 return Cases

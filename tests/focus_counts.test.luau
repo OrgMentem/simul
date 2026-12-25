@@ -44,6 +44,13 @@ local merged=W.merge(list,{remote},sample.now)
 r.list=merged; r.focus_override=nil; s=refresh()
 check("all windows deduplicates panes",#merged.agents==4)
 check("all windows keeps a remote no-sphere agent in view",s.hidden==1 and s.need==1 and sum(s)==1 and s.other.once_need==0 and s.other.agents==2)
+-- A closed window's row a sphere hides: the lanes show those with all windows.
+r.list=copy(list); r.list.agents={}; r.list.folder_spheres["/oss/bg"]={"oss"}
+r.list.background={{pane=901,window="closed",title="t",project="p",cwd="/oss/bg",needs=true,working=false,since=sample.now}}
+r.settings.all_windows=true; s=refresh()
+check("a hidden closed window's row counts as hidden",s.hidden==1 and s.need==1 and s.spheres[3].once_need==1 and s.spheres[3].hidden==1 and sum(s)==1)
+r.settings.all_windows=false; s=refresh()
+check("without all windows the lanes show no such row, so none is hidden",s.hidden==0 and s.need==0)
 -- A crew needs you once: by the member that needs you, not by a lead that only shows the crew's lane.
 r.list=copy(list); r.list.agents[2].own_lane="working"; r.list.agents[2].crew=r.list.agents[2].pane
 local member=copy(list.agents[2]); member.pane=777; member.crew=r.list.agents[2].pane; member.hidden_in_crew=true; member.own_lane="needs"

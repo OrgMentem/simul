@@ -21,10 +21,12 @@
 --   * A row goes when its session runs again anywhere (a resume), after
 --     KEEP_S, past MAX, or when you clear the rows.
 -- Each row has an `id` from `seq`. The rosters read the value (`rows`); what
--- you did with the line in any Simul pane is two shared keys, each a high
--- water mark: Contracts.RECENT_CLOSED_SEEN_KEY, the highest id an open fold
--- drew (a higher one is new, and the line is louder), and
--- Contracts.RECENT_CLOSED_CLEARED_KEY, the highest id Clear took away.
+-- you did with the line in any Simul pane is in shared keys: the rows an open
+-- fold drew are seen (another one is new, and the line is louder), and the rows
+-- Clear took are cleared. A line lists the shown spheres alone, so each is a
+-- high water mark (Contracts.RECENT_CLOSED_SEEN_KEY, _CLEARED_KEY: every row
+-- up to it) and the ids above it (_SEEN_IDS_KEY, _CLEARED_IDS_KEY): the mark
+-- stays under a row that no line has listed (`mark_rows`).
 --
 -- No `tern` call: the host and the rosters pass values in; `mark` writes a
 -- mark through the api it gets.
@@ -51,7 +53,8 @@ export type Landing = { file: string, title: string, cwd: string, pane: number, 
 -- `window`: the window whose look saw it last, open or closed (nil: a value
 -- from before this was kept).
 export type Live = { pane: number, title: string, cwd: string, idle_at: number?, window: string? }
-export type Marks = { seen: number, cleared: number }
+-- `key` changes when any of the four stored values does.
+export type Marks = { seen: number, cleared: number, seen_ids: { [number]: boolean }, cleared_ids: { [number]: boolean }, key: string }
 -- One pane of an inspect answer (Tern's `omp_session_file`, `exited`, `title`
 -- and `cwd`), or of the background look (a running omp of a closed window).
 -- `window`: the key of the window that answered with it; `background`: from the
@@ -106,9 +109,42 @@ local function read_rows(raw: any, now: number): { Row }
 	return out
 end
 
--- The marks from the stored values of their two keys (none: zero).
-function RecentClosed.marks(seen: any, cleared: any): Marks
-	return { seen = if finite(seen) then seen else 0, cleared = if finite(cleared) then cleared else 0 }
+-- A stored list of ids as a set, added to `into` (not a list: nothing).
+local function id_set(raw: any, into: { [number]: boolean }): { [number]: boolean }
+	if type(raw) == "table" then
+		for _, id in raw do
+			if finite(id) then
+				into[id] = true
+			end
+		end
+	end
+	return into
+end
+
+local function sorted_ids(set: { [number]: boolean }): { number }
+	local out: { number } = {}
+	for id in set do
+		table.insert(out, id)
+	end
+	table.sort(out)
+	return out
+end
+
+-- The marks from the stored values of their keys (none: zero, no ids).
+function RecentClosed.marks(seen: any, cleared: any, seen_ids: any, cleared_ids: any): Marks
+	local s: number = if finite(seen) then seen else 0
+	local c: number = if finite(cleared) then cleared else 0
+	local sids, cids = id_set(seen_ids, {}), id_set(cleared_ids, {})
+	return { seen = s, cleared = c, seen_ids = sids, cleared_ids = cids,
+		key = s .. ":" .. c .. ":" .. table.concat(sorted_ids(sids), ",") .. ":" .. table.concat(sorted_ids(cids), ",") }
+end
+
+function RecentClosed.seen(marks: Marks, id: number): boolean
+	return id <= marks.seen or marks.seen_ids[id] == true
+end
+
+local function is_cleared(marks: Marks, id: number): boolean
+	return id <= marks.cleared or marks.cleared_ids[id] == true
 end
 
 -- The host ----------------------------------------------------------------------
@@ -300,7 +336,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 	-- and past MAX.
 	for i = #m.rows, 1, -1 do
 		local r = m.rows[i]
-		if running[r.file] ~= nil or r.id <= marks.cleared or now - r.at > RecentClosed.KEEP_S or i > RecentClosed.MAX then
+		if running[r.file] ~= nil or is_cleared(marks, r.id) or now - r.at > RecentClosed.KEEP_S or i > RecentClosed.MAX then
 			table.remove(m.rows, i)
 			changed = true
 		end
@@ -324,11 +360,56 @@ function RecentClosed.mark(api: any, key: string, id: number): boolean
 	return (pcall(Kv.shared, api, key, id))
 end
 
--- The marks as stored (a key that cannot be read: zero).
+-- Marks the rows `ids` (those one line listed) seen or cleared. The mark
+-- (`key`) rises to the highest of them under every row that is not one, so a
+-- row of a hidden sphere stays as it was; the ids above it go in `ids_key`,
+-- less those of rows that are gone. Whether kv took it.
+function RecentClosed.mark_rows(api: any, key: string, ids_key: string, ids: { number }, now: number): boolean
+	if #ids == 0 then
+		return true
+	end
+	local ok_rows, raw = pcall(api.kv.get, C.RECENT_CLOSED_KEY)
+	local ok_high, high = pcall(api.kv.get, key)
+	local ok_list, list = pcall(api.kv.get, ids_key)
+	if not (ok_rows and ok_high and ok_list) then
+		return false
+	end
+	local mark: number = if finite(high) then high else 0
+	local set = id_set(ids, id_set(list, {}))
+	local rows = read_rows(raw, now)
+	local floor = math.huge
+	for _, r in rows do
+		if r.id > mark and not set[r.id] then
+			floor = math.min(floor, r.id)
+		end
+	end
+	local top = mark
+	for id in set do
+		if id < floor then
+			top = math.max(top, id)
+		end
+	end
+	local above: { [number]: boolean } = {}
+	for _, r in rows do
+		if r.id > top and set[r.id] then
+			above[r.id] = true
+		end
+	end
+	local keep = sorted_ids(above)
+	if table.concat(keep, ",") ~= table.concat(sorted_ids(id_set(list, {})), ",") and not pcall(Kv.shared, api, ids_key, keep) then
+		return false
+	end
+	return top == mark or RecentClosed.mark(api, key, top)
+end
+
+-- The marks as stored (a key that cannot be read: zero, no ids).
 function RecentClosed.read_marks(api: any): Marks
-	local ok_seen, seen = pcall(api.kv.get, C.RECENT_CLOSED_SEEN_KEY)
-	local ok_cleared, cleared = pcall(api.kv.get, C.RECENT_CLOSED_CLEARED_KEY)
-	return RecentClosed.marks(if ok_seen then seen else nil, if ok_cleared then cleared else nil)
+	local function get(key: string): any
+		local ok, value = pcall(api.kv.get, key)
+		return if ok then value else nil
+	end
+	return RecentClosed.marks(get(C.RECENT_CLOSED_SEEN_KEY), get(C.RECENT_CLOSED_CLEARED_KEY),
+		get(C.RECENT_CLOSED_SEEN_IDS_KEY), get(C.RECENT_CLOSED_CLEARED_IDS_KEY))
 end
 
 -- The rows a roster shows at `now`: the stored rows Clear did not take,
@@ -336,7 +417,7 @@ end
 function RecentClosed.rows(raw: any, marks: Marks, now: number): { Row }
 	local out: { Row } = {}
 	for _, r in read_rows(raw, now) do
-		if r.id > marks.cleared then
+		if not is_cleared(marks, r.id) then
 			table.insert(out, r)
 		end
 	end
@@ -438,10 +519,11 @@ function RecentClosed.landed(lands: { [string]: Landing }, pane: number, state: 
 	end
 end
 
--- Clear: the landings that are no longer held hide from now on.
-function RecentClosed.clear(lands: { [string]: Landing })
+-- Clear: the landings the line listed (`panes`) that are no longer held hide
+-- from now on.
+function RecentClosed.clear(lands: { [string]: Landing }, panes: { [number]: boolean })
 	for _, l in lands do
-		if l.state ~= "held" then
+		if l.state ~= "held" and panes[l.pane] then
 			l.cleared = true
 		end
 	end

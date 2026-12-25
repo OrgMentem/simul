@@ -1844,6 +1844,73 @@ function Cases.held_sends(R)
 	R.perform(r, "quick", pane .. ":1")
 	check("a held quick action beside a draft says why it does nothing", sent(r) == "" and d.buf.text == "half a note"
 		and not d.after_turn and r.ui.notice ~= nil and r.ui.notice.text == "omp refuses this while it works: choose it again when the turn ends")
+	do
+		-- The idle lane's closed sessions follow the view, as the lanes do.
+		local V = require("../../lib/v_recent_closed")
+		local RecentClosed = require("../../lib/recent_closed")
+		local at = os.time()
+		local function closed(id, file, cwd) return { id = id, file = file, title = file, cwd = cwd, at = at - 100 + id } end
+		H.values[C.RECENT_CLOSED_KEY] = { schema = C.SCHEMA, rev = 1, seq = 4, live = {}, rows = {
+			-- "/personal/gone" and "/work/gone" are in no list: the roster looks them up.
+			closed(4, "/s/pim-gone", "/personal/gone"), closed(3, "/s/dev-gone", "/work/gone"),
+			closed(2, "/s/pim", "/personal/empty-pim"), closed(1, "/s/dev", "/work/empty-dev") } }
+		H.values[C.RECENT_CLOSED_SEEN_KEY], H.values[C.RECENT_CLOSED_CLEARED_KEY] = 3, nil
+		local function shown(r)
+			local rc = R.ctx(r).recent_closed
+			local out = {}
+			for _, row in rc.rows do table.insert(out, row.file) end
+			return table.concat(out, ","), rc
+		end
+		local function roster(mode)
+			local r = R.init(H.cx, nil)
+			R.adopt(r, scene(mode), os.time())
+			r.ui.view, r.ui.lane = "agents", "idle"
+			return r
+		end
+		local function act(r, name)
+			local nodes = V.nodes(R.ctx(r), "idle")
+			local function find(node)
+				if type(node) ~= "table" then return nil end
+				local click = node.actions and node.actions.click
+				if click and string.match(click, "^" .. name) then return click end
+				for _, child in node do
+					local found = find(child)
+					if found then return found end
+				end
+				return nil
+			end
+			local click = assert(find(nodes), name)
+			local a, value = string.match(click, "^([^=]+)=?(.*)$")
+			H.block.event(r, { ev = "action", act = a, value = if value ~= "" then value else nil, id = "x" }, H.cx)
+		end
+		local work = roster("Work")
+		local files, rc = shown(work)
+		check("closed line lists the shown spheres only", files == "/s/dev-gone,/s/dev", files)
+		check("closed line is not new for a hidden sphere's close", not rc.new)
+		act(work, "rc%-fold")
+		R.look(work)
+		act(work, "rc%-clear")
+		check("Clear empties the line it cleared", shown(work) == "", (shown(work)))
+		local personal = roster("Personal")
+		files, rc = shown(personal)
+		check("Clear keeps a hidden sphere's closes", files == "/s/pim-gone,/s/pim", files)
+		check("a close that no fold drew stays new", rc.new)
+		act(personal, "rc%-fold")
+		V.nodes(R.ctx(personal), "idle") -- the frame with the fold open
+		R.look(personal)
+		check("an open fold marks its own closes seen", not select(2, shown(personal)).new)
+		check("a window with no focus shows what was not cleared", shown(roster(nil)) == "/s/pim-gone,/s/pim", (shown(roster(nil))))
+		check("the host drops the cleared rows and keeps the rest", (function()
+			RecentClosed.restore(H.values[C.RECENT_CLOSED_KEY], at)
+			RecentClosed.note({}, RecentClosed.read_marks(H.tern), at, true, { gen = 1, answered = {}, inspected = {} })
+			local ids = {}
+			for _, row in RecentClosed.value().rows do table.insert(ids, row.id) end
+			RecentClosed.unload()
+			return table.concat(ids, ",") == "4,2"
+		end)())
+		H.values[C.RECENT_CLOSED_KEY], H.values[C.RECENT_CLOSED_SEEN_KEY], H.values[C.RECENT_CLOSED_CLEARED_KEY] = nil, nil, nil
+		H.values.recent_closed_seen_ids_v1, H.values.recent_closed_cleared_ids_v1 = nil, nil
+	end
 end
 
 return Cases

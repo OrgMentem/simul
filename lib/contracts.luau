@@ -398,6 +398,10 @@ Contracts.RECENT_CLOSED_KEY = "recent_closed_v1"
 -- only grows. Writers: the rosters (`Kv.shared`); the host prunes by cleared.
 Contracts.RECENT_CLOSED_SEEN_KEY = "recent_closed_seen_v1"
 Contracts.RECENT_CLOSED_CLEARED_KEY = "recent_closed_cleared_v1"
+-- The ids above each of those marks that are seen or cleared too
+-- (RecentClosed.mark_rows).
+Contracts.RECENT_CLOSED_SEEN_IDS_KEY = "recent_closed_seen_ids_v1"
+Contracts.RECENT_CLOSED_CLEARED_IDS_KEY = "recent_closed_cleared_ids_v1"
 -- When a window's script closed each pane of a closed window, by the pane's id
 -- as text (window.luau `background_done`, read for RecentClosed.merge, and by
 -- the host half, which keeps no old row of such a pane).
@@ -2066,7 +2070,7 @@ export type Ui = {
 	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
 	closed_all: boolean?, -- the open fold shows every closed session, not the first five
 	loading_until: number?, -- when the first "Loading the question" a card drew lapses (lib/v_card.luau); the look draws again
-	closed_drawn: number?, -- the newest row id the open fold drew (lib/v_recent_closed.luau); the look marks it seen
+	closed_drawn: { number }?, -- the row ids the open fold drew, with those older (lib/v_recent_closed.luau); the look marks it seen
 	-- When the pane took the phone's size it has (tern.now() ms; nil while
 	-- the size is not a phone's): Contracts.note_size. Never saved.
 	touch_since: number?,

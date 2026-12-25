@@ -750,7 +750,6 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			local ok_rows, raw = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 			local marks = RecentClosed.read_marks(tern)
 			local rows = RecentClosed.rows(if ok_rows then raw else nil, marks, now)
-			local new = RecentClosed.top(rows, #rows) > marks.seen
 			-- This roster's own closes first, from the moment of the close
 			-- (landings); one is new while the fold is shut.
 			local runs: { [string]: number } = {}
@@ -766,6 +765,26 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			local ok_closed, closed = pcall(tern.kv.get, C.BACKGROUND_CLOSED_KEY)
 			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs, listed,
 				if ok_closed and type(closed) == "table" then closed else nil)
+			-- The line follows the view, as the lanes do.
+			local view = Search.Focus.view(roster)
+			if view ~= nil then
+				local cwds: { string } = {}
+				for _, row in rows do
+					table.insert(cwds, row.cwd)
+				end
+				local folders = Search.Focus.cover(roster, cwds)
+				local shown = {}
+				for _, row in rows do
+					if C.in_view(if folders ~= nil then folders[row.cwd] else nil, view) then
+						table.insert(shown, row)
+					end
+				end
+				rows = shown
+			end
+			local new = false
+			for _, row in rows do
+				new = new or (row.id > 0 and not RecentClosed.seen(marks, row.id))
+			end
 			local open = roster.ui.closed_fold == true
 			return { rows = rows, new = new or (not open and rows[1] ~= nil and rows[1].landing ~= nil),
 				open = open, all = roster.ui.closed_all == true }
@@ -3113,11 +3132,15 @@ local function look(roster: Roster): boolean
 	local RecentClosed = require("./lib/recent_closed")
 	local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 	local marks = RecentClosed.read_marks(tern)
-	local drawn = roster.ui.closed_drawn
-	if roster.ui.closed_fold and drawn ~= nil and drawn > marks.seen then
-		RecentClosed.mark(tern, C.RECENT_CLOSED_SEEN_KEY, drawn)
+	if roster.ui.closed_fold then
+		for _, id in roster.ui.closed_drawn or {} do
+			if not RecentClosed.seen(marks, id) then
+				RecentClosed.mark_rows(tern, C.RECENT_CLOSED_SEEN_KEY, C.RECENT_CLOSED_SEEN_IDS_KEY, roster.ui.closed_drawn, now)
+				break
+			end
+		end
 	end
-	local rc_key = tostring(if ok_rc and type(raw_rc) == "table" then raw_rc.rev else nil) .. ":" .. marks.seen .. ":" .. marks.cleared
+	local rc_key = tostring(if ok_rc and type(raw_rc) == "table" then raw_rc.rev else nil) .. ":" .. marks.key
 	if rc_key ~= roster.rc_key then
 		roster.rc_key = rc_key
 		due = true
@@ -10004,25 +10027,34 @@ tern.block.define("roster", {
 		end
 		-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau):
 		-- a tap opens or folds it (an open fold marks the rows it drew seen, in
-		-- `look`), "N more" shows them all, and Clear takes away the rows up to
-		-- the newest the frame drew (its value), not a close that came after. A
-		-- Clear kv did not take leaves the fold open and says so.
+		-- `look`), "N more" shows them all, and Clear takes away the rows the
+		-- frame listed (its value: ids, and the panes of landings), not a close
+		-- that came after or one of a hidden sphere. A Clear kv did not take
+		-- leaves the fold open and says so.
 		if ev.ev == "action" and (ev.act == "rc-fold" or ev.act == "rc-more" or ev.act == "rc-clear") then
 			local RecentClosed = require("./lib/recent_closed")
 			local ui = roster.ui
-			local top = if ev.act == "rc-clear" then tonumber(ev.value) else nil
+			local clear = ev.act == "rc-clear"
+			local ids: { number }, panes: { [number]: boolean } = {}, {}
+			for _, part in string.split(if clear then ev.value or "" else "", ",") do
+				local pane = tonumber(string.match(part, "^p(%d+)$"))
+				if pane ~= nil then
+					panes[pane] = true
+				else
+					table.insert(ids, tonumber(part))
+				end
+			end
 			if ev.act == "rc-more" then
 				ui.closed_all = true
-			elseif top ~= nil and not RecentClosed.mark(tern, C.RECENT_CLOSED_CLEARED_KEY, top) then
+			elseif clear and not RecentClosed.mark_rows(tern, C.RECENT_CLOSED_CLEARED_KEY, C.RECENT_CLOSED_CLEARED_IDS_KEY, ids, os.time()) then
 				notice(roster, "Simul could not clear the closed sessions")
 			else
 				-- Folding keeps what the fold drew seen, before the look could.
-				local seen = math.max(ui.closed_drawn or 0, top or 0)
-				if seen > 0 then
-					RecentClosed.mark(tern, C.RECENT_CLOSED_SEEN_KEY, seen)
-				end
-				if top ~= nil then
-					RecentClosed.clear(roster.rc_landing)
+				local seen = table.clone(ui.closed_drawn or {})
+				table.move(ids, 1, #ids, #seen + 1, seen)
+				RecentClosed.mark_rows(tern, C.RECENT_CLOSED_SEEN_KEY, C.RECENT_CLOSED_SEEN_IDS_KEY, seen, os.time())
+				if clear then
+					RecentClosed.clear(roster.rc_landing, panes)
 				end
 				ui.closed_fold = if ev.act == "rc-fold" and not ui.closed_fold then true else nil
 				ui.closed_all, ui.closed_drawn = nil, nil

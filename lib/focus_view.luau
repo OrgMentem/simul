@@ -445,6 +445,7 @@ function V.prepare(roster: any, past: any, layers: any)
 		if a.home ~= nil then folder(a.home, nil) end
 	end
 	for cwd in past do folder(cwd, nil) end
+	for cwd in cache.extra or {} do folder(cwd, nil) end
 	for _, repo in if layers ~= nil then layers.repos or {} else {} do folder(repo.c, nil) end
 	cache.folders = spheres
 	cache.check_at = check_at
@@ -456,6 +457,23 @@ function V.prepare(roster: any, past: any, layers: any)
 			cache.spheres, cache.dirty = {}, true
 		end)
 	end
+end
+
+-- The folder map with each of `cwds` in it. A folder that no list holds (a
+-- session that just closed) is looked up and stays in the map's later builds.
+function V.cover(roster: any, cwds: { string }): any
+	local cache = roster.focus_folders
+	if cache == nil then return nil end
+	local missing = false
+	for _, cwd in cwds do
+		if cwd ~= "" and cache.folders[cwd] == nil then
+			cache.extra = cache.extra or {}
+			cache.extra[cwd] = true
+			missing = true
+		end
+	end
+	if missing then V.prepare(roster, cache.past, cache.layers) end
+	return roster.focus_folders.folders
 end
 
 -- Refresh the folder cache without changing the roster's projection. The

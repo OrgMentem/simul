@@ -11,7 +11,7 @@ local RecentClosed = require("../lib/recent_closed")
 local T = require("./helpers/check")
 local check = T.check
 
-local NONE = { seen = 0, cleared = 0 }
+local NONE = RecentClosed.marks()
 local function pane(p, file, exited)
 	return { pane = p, file = file, exited = exited or false, title = "T" .. p, cwd = "/w/p" .. p }
 end
@@ -173,8 +173,8 @@ _, raw = looks(omp(2, 3), 12)
 rows = RecentClosed.rows(raw, NONE, 12)
 check("top gives the newest id", RecentClosed.top(rows, #rows) == 1 and RecentClosed.top({}, 5) == 0)
 _, raw = looks(omp(3), 12)
-check("Clear takes the rows up to its id, not a later one in the same second", files(raw, { seen = 1, cleared = 1 }, 12) == "/s/2")
-_, raw = look(omp(3), 14, { seen = 1, cleared = 1 })
+check("Clear takes the rows up to its id, not a later one in the same second", files(raw, RecentClosed.marks(1, 1), 12) == "/s/2")
+_, raw = look(omp(3), 14, RecentClosed.marks(1, 1))
 check("and the host drops them", #raw.rows == 1 and raw.rows[1].file == "/s/2")
 check("marks of garbled values are zeros", RecentClosed.marks("x", nil).seen == 0 and RecentClosed.marks(nil, {}).cleared == 0)
 check("marks of numbers are those", RecentClosed.marks(3, 2).seen == 3 and RecentClosed.marks(3, 2).cleared == 2)
@@ -274,7 +274,7 @@ check("a resume in another pane takes it away", names(RecentClosed.merge(lands, 
 lands = {}
 RecentClosed.land(lands, nil, 4, agent, "closed", 100)
 RecentClosed.land(lands, nil, 5, { session_file = "/s/b", title = "b", cwd = "/" }, "held", 101)
-RecentClosed.clear(lands)
+RecentClosed.clear(lands, { [4] = true, [5] = true })
 check("Clear takes the closed landing, not the held one", names(RecentClosed.merge(lands, {}, 102, {})) == "/s/b:held" and RecentClosed.landing(lands, "/s/a") == nil)
 hosted = { { id = 4, file = "/s/a", title = "Host", cwd = "/w/a", at = 120 } }
 check("its host row stays hidden", names(RecentClosed.merge(lands, hosted, 120, {})) == "/s/b:held")

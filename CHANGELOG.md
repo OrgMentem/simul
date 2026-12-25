@@ -15,7 +15,7 @@
 - The send arrow moves only for your own text. When a quick reply goes first, its button or a mark shows it, and Send says why it waits.
 - **Edit this message**, the rewind page and the card's rewind count only the file edits that were made, not messages to agents, and the warning about file edits no longer disappears in a long turn.
 - **Show in Files pane** is no longer in a parked agent's menu, and **Open in git block** no longer unparks it.
-- A message to an agent that you stopped no longer counts as started: it reads as not taken until the agent's next turn. Restart the omp session to get this.
+- A message that a stopped turn had not read no longer counts as started: it reads as not taken until the agent's next turn. A message sent after the stop starts a turn, as before. Restart the omp session to get this.
 - One to-do and a crew whose workers all close read in the singular.
 - A parked card that you read stays read.
 - On the phone, **Open pane** and **Answer in its pane** now show the agent's pane, also without a copy of Simul on the iPhone. The Mac's window goes to the pane too.

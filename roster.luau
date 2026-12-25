@@ -9319,7 +9319,7 @@ require("./lib/quote").wire({
 		-- A console's answer still on its way stands alone.
 		if Reply.console(draft) ~= nil then return false end
 		-- omp's guess is not your text: the quote takes its place.
-		if draft.predicted ~= nil then Reply.replace(draft, "") end
+		if draft.predicted ~= nil and draft.buf.text == draft.predicted then Reply.replace(draft, "") end
 		Reply.insert(draft, text)
 		if stay then return true end
 		roster.ui.editing = agent.pane

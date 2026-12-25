@@ -28,10 +28,13 @@ end
 local parent = [[{"name":"dev","projects_folder":"/oracle/dev","allow":["private"],"bundles":["/oracle/a","/oracle/b"]}]]
 local alternate = [[{"name":"other","projects_folder":"/oracle/other"}]]
 local function random(seed)
-	return function(size)
+	local function pick(size)
 		seed = (seed * 1664525 + 1013904223) % 4294967296
 		return math.floor(seed / 4294967296 * size)
 	end
+	-- The first number hardly changes from one seed to the next.
+	pick(1)
+	return pick
 end
 
 local function encode(t)
@@ -52,6 +55,7 @@ local function decode(text)
 	return t
 end
 
+local templates = {}
 local function run(host, seed, trace)
 	local pick = random(seed)
 	local Setup, Spheres = host.setup, host.spheres
@@ -59,6 +63,7 @@ local function run(host, seed, trace)
 	local reg = Spheres.read(doc(parent .. "," .. alternate), HOME)
 	local request, serial, applied, finished, replacement = nil, 0, 0, nil, nil
 	local template = if pick(2) == 0 then "dev" else "other"
+	templates[template] = true
 	local denied = if pick(2) == 0 then "private" else "local-block"
 	local cut = 1 + pick(2)
 	local without_template = doc(if template == "dev" then alternate else parent)
@@ -279,4 +284,5 @@ for _, host in hosts do
 	setfenv(host.setup.adjust, previous)
 	T.check(host.name .. " based-on oracle " .. passed .. "/" .. count, passed == count)
 end
+T.check("the seeds choose both templates", count < 8 or scope ~= "all" or (templates.dev and templates.other) == true)
 T.done()

@@ -1395,7 +1395,11 @@ function Cases.override_surfaces(R)
 		local tree=U.div("ar-app",{U.div("ar-app",{U.div("ar-body",{Projects.render(ctx)},"body")},"app")},"main")
 		local text=Fake.text(tree)
 		check(kind.." groups",(string.find(text,"pim",1,true)~=nil)==(kind~="follow") and (string.find(text,"dev",1,true)~=nil)==(kind~="choose"))
-		for _,entry in Projects.order(ctx) do
+		r.ui.layers={agents=true}; r.ui.layer_views={agents={row={"needs","working","idle"}}}; ctx=R.ctx(r)
+		tree=U.div("ar-app",{U.div("ar-app",{U.div("ar-body",{Projects.render(ctx)},"body")},"app")},"main")
+		local stops=Projects.order(ctx)
+		check(kind.." project navigation has agents to stop at",#stops>0 and stops[1].pane~=nil)
+		for _,entry in stops do
 			check(kind.." project navigation reveals a drawn path",Fake.path(tree,entry.path)~=nil)
 			if entry.pane then check(kind.." project order uses resolved view",not Search.Focus.hidden(r,entry.pane)) end
 		end

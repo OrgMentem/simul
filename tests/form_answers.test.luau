@@ -399,6 +399,27 @@ do
 	older.fields[1].unknown = nil
 	local _, status = Ask.converge(six, older, { submitted = false })
 	check("pills: an answer that does not name them is refused", status == "refused", status)
+
+	-- A tick past the card's 20 options that comes after the card's edit.
+	local many = ""
+	for n = 1, 22 do many ..= string.format('<label><input type="checkbox" name="f" value="%d"> opt%d</label>', n, n) end
+	local wide = assert(Form.parse("<form><fieldset><legend>Pick</legend>" .. many .. "</fieldset></form>"))
+	local function wide_read(on: number?): Ask.Read
+		local made = open({})
+		local items = (made.fields :: any)[1].items
+		for n = 1, 22 do
+			items[n] = { id = "c/f0/o" .. (n - 1), kind = "option", n = n, label = "opt" .. n, picked = n == on, recommended = false }
+		end
+		items[23] = { id = "c/f0/other", kind = "other", label = "Other…", picked = false, recommended = false }
+		return made
+	end
+	local edited = assert(start(wide, wide_read(nil)))
+	FormAnswers.apply(edited, { field = 1, pick = 1 })
+	agent = { pane = 5, state = "waiting_input", dialog = Ask.dialog(wide_read(22)) }
+	FormAnswers.source = function() return wide end
+	FormAnswers.sync({ [5] = edited }, { agents = { agent } } :: any, function() return agent end)
+	local beyond = field_at(agent.dialog, 1).beyond
+	check("past the card's options: a later tick is counted", beyond ~= nil and beyond[1] == 22)
 end
 
 T.done()

@@ -472,6 +472,15 @@ do
 				rows += 1
 			end
 		end
+		local outside = true
+		for _, entry in (if drawn_long ~= nil then paths(drawn_long, LONG) else {}) do
+			if entry.node.p.class == "ar-dw-opts" then
+				for _, kid in entry.node.c do
+					outside = outside and kid.p.text ~= "2 more options in its pane"
+				end
+			end
+		end
+		check("card: the count is not under the phone's tap field", outside)
 		-- 20 of the 22, and Other.
 		check("card: a long field shows 20 options and counts the rest", said and rows == 21, tostring(rows))
 		FormAnswers.source = function(_pane: number): any

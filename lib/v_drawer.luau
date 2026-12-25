@@ -428,10 +428,6 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 	-- starts on text, a tab or a button.
 	p.actions = act(m, "select")
 	local kids: { any } = { U.node("list", p, rows) }
-	local left = if lf ~= nil then require("./ask").more_line(lf) else nil
-	if left ~= nil then
-		table.insert(kids, U.text("ar-card-note", left, "more"))
-	end
 	if lf ~= nil and lf.other and not m.busy and editing_key(m) ~= "f" .. j then
 		table.insert(kids, other_tap(string.format("%d:%d", m.pane, j), tall))
 	end
@@ -463,6 +459,11 @@ local function form_field(node: any, m: Ctx, path: string, at: number?): any
 		local role = role_of(kid)
 		if kid.k == "list" and role == "omp.ask.options" then
 			table.insert(kids, form_options(kid, m, mine, lf, j))
+			-- Outside the options' wrapper: its tap field sits on its last row.
+			local left = if lf ~= nil then require("./ask").more_line(lf) else nil
+			if left ~= nil then
+				table.insert(kids, U.text("ar-card-note", left, "more"))
+			end
 		elseif role == "omp.ask.label" then
 			local made = convert(kid, m, mine, nil)
 			if made ~= nil then

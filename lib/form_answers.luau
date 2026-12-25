@@ -395,12 +395,14 @@ local function read_of(state: State): Ask.Read
 			local items: { Ask.Item } = {}
 			local pending = entry.pending_other == true
 			for i, option in field.options do
+				-- The card never changes a pick past its options: the pane's counts.
+				local picks = if i > LIMIT.field_options and field.kind == "many" then entry.pane.picks else value.picks
 				table.insert(items, {
 					id = "card/o" .. tostring(i - 1),
 					kind = "option",
 					n = i,
 					label = option.label,
-					picked = value.picks[i] == true and (not pending or field.kind ~= "one"),
+					picked = picks[i] == true and (not pending or field.kind ~= "one"),
 					recommended = false,
 					note = value.notes[tostring(i)],
 				} :: Ask.Item)

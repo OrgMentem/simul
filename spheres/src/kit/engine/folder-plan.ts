@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { canonicalExisting } from "../../anchors";
 import { moduleFileProblem } from "../../bundle";
 import { linkTarget, portablePath } from "../../paths";
-import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
+import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile, problemText } from "../../spheres-file";
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
@@ -39,7 +39,11 @@ const strictDirectory = (file: string) => {
 	if (!disk(file)) refuse(`No folder at ${file}`);
 };
 function policyEdit(p: FolderPlanner, keys: Key[], next: unknown, parents?: number[]) {
-	if (!p.scan.policy.present) refuse("Set up the spheres file first");
+	const { policy } = p.scan;
+	if (!policy.present) {
+		if (policy.reason === "no file") refuse("Set up the spheres file first");
+		refuse(problemText(policy.problems[0]), "Open in editor");
+	}
 	return { keys, before: get(p.scan.policy.raw, keys), after: value(next), parents };
 }
 function localSafety(ctx: LocalState, file: string) {

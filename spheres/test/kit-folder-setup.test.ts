@@ -51,6 +51,17 @@ test("Kit journals do not depend on the hostname, and a journal for another host
 	} finally { f.close(); }
 });
 
+test("A spheres file that is not JSON is named as the thing to fix", () => {
+	const f = fixture();
+	try {
+		fs.writeFileSync(f.policy, "{ // a comment\n}");
+		f.refuse(["plan", "-"], /Fix the spheres file: it is not valid JSON/, { op: "setup-folder" });
+		const run = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "../../bin/simul"), "kit", "scan", "--json"], { env: f.env });
+		if (!run.success) throw new Error(run.stderr.toString());
+		expect(JSON.parse(run.stdout.toString()).notices).toContainEqual(expect.objectContaining({ message: expect.stringMatching(/^Fix the spheres file/) }));
+	} finally { f.close(); }
+});
+
 test("Before setup, Kit shows the Shelf the writer uses", () => {
 	const f = fixture();
 	try {

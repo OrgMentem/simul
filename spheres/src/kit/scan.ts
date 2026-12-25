@@ -6,7 +6,7 @@ import { bundleModules, moduleName, SPHERES_BUNDLE, SPHERES_SKILLS } from "../bu
 import { ompProfile } from "../move/common.ts";
 import { files, isUnder, linkedEntries, linkFolder, policyAddress } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
-import { array, isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectsFolderOf, type SpheresFile } from "../spheres-file.ts";
+import { array, isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectsFolderOf, type SpheresFile, problemText } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { deployedLink, ownerIndex } from "./scan-owners.ts";
@@ -263,7 +263,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	const policy = canonicalSpheresFile(selected.policy);
 	const state = localState(agentDir, policyFile, home);
 	const notices: KitNotice[] = [
-		...policy.problems.map(({ code, at }) => ({ path: state.policy, message: `${code}${at ? ` at ${at}` : ""}` })),
+		...policy.problems.map(problem => ({ path: state.policy, message: problemText(problem) })),
 		...selected.warnings.map(message => ({ path: state.policy, message })),
 	];
 	const configured = kitFolderOf(policy, home);

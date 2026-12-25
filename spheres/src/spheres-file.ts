@@ -30,6 +30,13 @@ export interface MarkerRoots { copy: string; kit: string }
 export interface ProjectPolicy { deny: string[] }
 export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; projects: Record<string, ProjectPolicy>; lists: Record<string, SphereList>; movingKit?: { id: string; markers?: MarkerRoots } }
 export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
+/** A problem in words for a person, with the wording of Edit spheres. */
+export function problemText({ code, at }: Problem): string {
+	if (code === "unreadable") return "Kit cannot read the spheres file";
+	if (code === "invalid_file") return "Fix the spheres file: it is not valid JSON, or it has no spheres list";
+	if (code === "wrong_version") return "Fix the spheres file: its version is not 2";
+	return `${code === "based_on_cycle" ? "Sphere links form a cycle at" : "The spheres file has an invalid value at"} ${at}`;
+}
 export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; links: Record<string, BasedOnState>; problems: Problem[]; issues: Issue[] })
 	| { present: false; reason: FileReason | "no file"; problems: Problem[] };

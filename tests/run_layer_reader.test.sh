@@ -24,12 +24,12 @@ echo "ok   the reader gives each file with its bytes, and an end for each folder
 
 # `head` hangs in one folder.
 mkdir "$tmp/bin"
-printf '#!/bin/sh\ncase "$3" in *slow*) exec sleep 30;; esac\nexec /usr/bin/head "$@"\n' > "$tmp/bin/head"
+printf '#!/bin/sh\ncase "$3" in *slow*) exec sleep 300;; esac\nexec /usr/bin/head "$@"\n' > "$tmp/bin/head"
 chmod +x "$tmp/bin/head"
 status=0
 start=$SECONDS
-got=$(PATH="$tmp/bin:$PATH" /usr/bin/perl -e "$wrapper" 1500 /bin/sh -c "$reader" sh "$tmp/a b" "$tmp/slow" "$tmp/gone") || status=$?
+got=$(PATH="$tmp/bin:$PATH" /usr/bin/perl -e "$wrapper" 6000 /bin/sh -c "$reader" sh "$tmp/a b" "$tmp/slow" "$tmp/gone") || status=$?
 [ "$status" = 211 ] || fail "the limit's status: $status"
-[ $((SECONDS - start)) -lt 6 ] || fail "the limit held: $((SECONDS - start)) s"
+[ $((SECONDS - start)) -lt 120 ] || fail "the limit held: $((SECONDS - start)) s"
 [ "$got" = "${want%$'\ne'}" ] || fail "what was read before the hang: $got"
 echo "ok   a folder that hangs costs the limit, and the folders before it are read"

@@ -22,6 +22,8 @@ now=$(date +%s)
 iso() { jq -n -r --argjson s "$1" '$s | todate | sub("Z$"; ".123456+00:00")'; }
 stamp() { date -r "$1" +%Y%m%d%H%M.%S; }
 
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 # Folders. simul is a Git repo, wt its linked worktree under another name
 # (both project:simul, one root); Big is a plain folder (project:big); a/app
 # and b/app are two folders with one tag (project:app); ran has no memories

@@ -282,6 +282,14 @@ function Reply.empty(draft: C.Draft)
 	end
 end
 
+-- The field's text that is on its way: a send in flight, or an edited message
+-- that waits for omp's rewind (lib/resend.luau).
+local function on_way(draft: C.Draft): string?
+	local resend = draft.resend
+	if resend ~= nil and resend.going ~= nil then return resend.text end
+	return if IN_FLIGHT[draft.state] then draft.sent_text else nil
+end
+
 -- A change of the text after a failed or finished send makes it a plain draft
 -- again, and an edited prediction is your own text from then on: the guess
 -- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
@@ -314,10 +322,12 @@ local function touched(draft: C.Draft, start: number?)
 		draft.held_source = "typed"
 	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
+		-- A send that went is over: its ack again finds no draft.
+		if draft.state == "sent" or draft.state == "done" then draft.id = nil end
 		draft.state, draft.detail = "draft", nil
 	end
-	local sent = draft.sent_text
-	if start ~= nil and sent ~= nil and IN_FLIGHT[draft.state] and not draft.sent_edited
+	local sent = on_way(draft)
+	if start ~= nil and sent ~= nil and not draft.sent_edited
 		and (math.min(start, draft.buf.cursor) < (utf8.len(sent) or #sent) or string.sub(draft.buf.text, 1, #sent) ~= sent) then
 		draft.sent_edited = true
 	end
@@ -326,7 +336,7 @@ end
 -- Where an edit of the field starts (characters: the selection's start, or
 -- the caret), only while `touched` needs it for a send in flight.
 local function edit_at(draft: C.Draft): number?
-	if draft.sent_text == nil or draft.sent_edited or not IN_FLIGHT[draft.state] then
+	if draft.sent_edited or on_way(draft) == nil then
 		return nil
 	end
 	return TextEdit.selection(draft.buf) or draft.buf.cursor
@@ -851,7 +861,10 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 		Reply.doubt(draft)
 	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
-	draft.sent_edited, draft.unsure_seen = nil, nil
+	-- A text held until now (`submitted`), and a step before it, keep the mark
+	-- of an edit meanwhile.
+	if sent == draft.buf.text or (text == nil and submitted == nil) then draft.sent_edited = nil end
+	draft.unsure_seen = nil
 	draft.beside = if text ~= nil and sent ~= draft.buf.text then true else nil
 	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
 	draft.sent_pastes = pastes
@@ -1501,9 +1514,9 @@ function Reply.restore(raw: any): C.Draft?
 	if raw.waited == true and not blank(restored.buf.text) then
 		local why = "Not sent: Simul reloaded while it waited"
 		if IN_FLIGHT[restored.state] then
-			-- A step or a command beside it is on its way: the field says why
-			-- once that ends (`on_ack`). Its own send says its own.
-			if Reply.foreign(restored, restored.buf.text) then
+			-- A step or a command is on its way, beside it or before it: the
+			-- field says why once that ends (`on_ack`). Its own send says its own.
+			if Reply.foreign(restored, restored.buf.text) or working(restored) then
 				Reply.keep_guess(restored)
 				restored.doubt = restored.doubt or { text = restored.buf.text, state = "failed", detail = why } :: any
 			end

@@ -1452,6 +1452,63 @@ for _, first in { "sent", "unconfirmed" } do
 	check("a second ack after " .. first .. " leaves the new text", draft.buf.text == "ok, now the tests", draft.buf.text)
 end
 
+-- An edited message waits for omp's rewind: a new text in the field meanwhile
+-- stays whole, and words typed after the edit stay alone.
+for _, how in { "replaced", "typed on", "replaced, then a step" } do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(37), 1000)
+	typed(draft, "fix the bug")
+	draft.resend = { prompt = "fix it", turn = "1.000", going = 1000, record = "r", text = "fix the bug", before = { buf = { text = "" }, state = "draft" } } :: any
+	local new = "fix the bug list in the docs"
+	if how ~= "typed on" then Reply.native(draft, { ev = "edit", from = 0, to = 11, len = 11, text = new, cursor = #new })
+	else typed(draft, " and the docs") end
+	draft.resend = nil
+	if how == "replaced, then a step" then
+		local step = Reply.action(ui, draft, 9, 1001, "/compact") :: any
+		Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1001, dispatch = { draft = step.id } })
+	end
+	draft.resending, draft.from_rewind = true, "k"
+	local sent = Reply.action(ui, draft, 9, 1001, nil, nil, nil, "fix the bug") :: any
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1002, dispatch = { draft = sent.id } })
+	check("a field " .. how .. " during a rewind", sent.payload.text == "fix the bug" and draft.buf.text == (if how ~= "typed on" then new else "and the docs"), draft.buf.text)
+end
+
+-- The same words typed again after a send that went: its ack again, as after a
+-- reload, does not take them.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(38), 1000)
+	typed(draft, "continue")
+	local sent = Reply.action(ui, draft, 9, 1000)
+	local function ack()
+		Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+	end
+	ack()
+	ack()
+	check("a repeated ack changes nothing", draft.state == "sent" and draft.buf.text == "")
+	typed(draft, "continue")
+	draft = Reply.restore(Reply.dump(draft)) :: any
+	ack()
+	check("the same words typed again stay", draft.buf.text == "continue" and draft.state == "draft", draft.buf.text)
+end
+
+-- A command held behind one that runs says after a reload that it did not go.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(39, "working"), 1000)
+	typed(draft, "/switch opus")
+	local sent = Reply.action(ui, draft, 9, 1000)
+	local function ack(status: string)
+		Reply.on_ack(draft, { status = status, gen = "g1", at = 1001, dispatch = { draft = sent.id, command = { name = "switch", text = "/switch opus", at = 1000 } } } :: any)
+	end
+	ack("confirming")
+	typed(draft, "/compact")
+	draft.after_turn = true
+	draft = Reply.restore(Reply.dump(draft)) :: any
+	ack("sent")
+	check("a command held behind another says why after a reload", draft.buf.text == "/compact" and draft.state == "failed" and draft.detail == "Not sent: Simul reloaded while it waited", draft.state)
+end
+
 -- A command's text left the field when omp began it: the next text stays whole,
 -- also when it is the same command.
 do

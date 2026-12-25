@@ -5066,7 +5066,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 				-- The wait for omp's answer counts from the end of a wake.
 				local from = os.time() + (if agent.sleep == "asleep" then require("./lib/rewind_card").WAKE_S else 0)
 				resend.going, resend.record, resend.text, draft.rewinding = from, record.id, draft.buf.text, from
-				draft.state, draft.detail = "draft", nil
+				draft.state, draft.detail, draft.sent_edited = "draft", nil, nil
 				if ui.choosing == pane then
 					ui.choosing = nil
 				end

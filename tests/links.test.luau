@@ -1259,4 +1259,59 @@ do
 	check("a receiver that cleared drops the edge it took", exact(ledger, "r") == nil)
 end
 
+-- The host's reads through Feed.facts, where a session the host holds can be
+-- old or guessed, and a receipt comes before the turn.
+do
+	local Feed = require("../lib/feed")
+	local env = { id = "r", from_pane = 1, from_title = "A", expects_reply = true }
+	local function feed(sid, state, started, hands, start_env, last, forked)
+		return { schema = 1, writer = "tern-radar-feed", session_id = sid, updated_at = 0, state = state, jobs = {}, tools = {}, forked_from = forked,
+			turn = { items = {}, steers = {}, hands = hands or {}, started_at = started, start_env = start_env, last = last }, run = {}, step = {} }
+	end
+	local function host()
+		local kv = {}
+		local api = { kv = { get = function(k) return kv[k] end, set = function(k, v) kv[k] = v end } }
+		local primary = Primary.new(api, "a")
+		primary.tick(12); primary.tick(16)
+		local held = {}
+		return function(now, a, b, via)
+			held[1] = Feed.facts(a, now, held[1])
+			held[2] = Feed.facts(b, now, held[2])
+			primary.tick(now)
+			L.publish(api, { [1] = held[1], [2] = if via then Feed.kept(held[2], "/s/x_" .. b.session_id .. ".jsonl", via) else held[2] },
+				{ ["1"] = { state = a.state, at = 10 }, ["2"] = { state = b.state, at = 20 } }, { [1] = true, [2] = true }, now)
+			return exact(kv[C.LINKS_KEY], "r"), kv
+		end
+	end
+	local hands = { { to = 2, at = 20, id = "r", expects_reply = true, delivered = true } }
+	local function lead(state) return feed("a", state or "working", 10, hands, nil, if state == "idle" then { id = "x", at = 24, stop = "stop", text = "wait" } else nil) end
+	-- A spawn: the child took its prompt's file and has no turn yet.
+	local pub = host()
+	check("a spawned child with no turn yet keeps the lead's edge", pub(21, lead(), feed("c", "idle")) ~= nil)
+	local edge = pub(23, lead("idle"), feed("c", "working", 22, nil, env))
+	check("and its turn takes it", edge ~= nil and edge.to_session == "c" and edge.to_turn == 22)
+	-- `/new` in the receiver a moment before the send: the host still holds the old session.
+	pub = host()
+	pub(21, lead(), feed("old", "idle", 5))
+	edge = pub(25, lead("idle"), feed("new", "working", 21, nil, env))
+	check("the session that takes the message has the edge", edge ~= nil and edge.to_session == "new" and edge.to_turn == 21)
+	-- A pane first linked by its folder to a closed session, then exactly.
+	pub = host()
+	edge = pub(21, lead(), feed("closed", "idle", 5), "cwd")
+	check("a guessed session is not stored", edge ~= nil and edge.to_session == nil)
+	edge = pub(25, lead("idle"), feed("child", "idle"), "exact")
+	check("the exact one is", edge ~= nil and edge.to_session == "child")
+	-- A rewind to before the first message leaves an empty session that names its parent.
+	pub = host()
+	pub(21, lead(), feed("c", "working", 18, nil, env))
+	check("a rewound receiver is not a cleared one", pub(30, lead("idle"), feed("c2", "idle", nil, nil, nil, nil, { "c" })) ~= nil)
+	-- The stored session follows one that continues it, so a later read that
+	-- lacks the ancestry keeps the edge.
+	pub = host()
+	pub(21, lead(), feed("c", "working", 18, nil, env))
+	edge = pub(23, lead(), feed("c2", "working", 18, nil, env, nil, { "c" }))
+	check("the stored session moves to the one that continues it", edge ~= nil and edge.to_session == "c2")
+	check("also one read without its ancestry", pub(25, lead("idle"), feed("c2", "working", 18, nil, env)) ~= nil)
+end
+
 T.done()

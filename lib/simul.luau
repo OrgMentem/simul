@@ -143,6 +143,7 @@ export type Agent = {
 	re_question: boolean?, -- TurnFacts.re_question
 	omp_session: string?,
 	forked_from: { string }?, -- Contracts.Agent.forked_from
+	guessed: boolean?, -- Contracts.Agent.guessed
 	lineage: Contracts.Lineage?,
 	-- Whom it reports to now and the lead's messages your leave cancelled
 	-- (Contracts.reports_to, from its lineage and your kv choice).
@@ -1430,7 +1431,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, dismissed_at = a.dismissed_at, alert = a.alert,
 			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question,
-			omp_session = a.omp_session, forked_from = a.forked_from, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
+			omp_session = a.omp_session, forked_from = a.forked_from, guessed = a.guessed, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
 			remote = a.remote,
 			reason = if simul.mid_turn(a) then a.midturn
 				elseif a.intent_kind or a.reason_kind then { kind = (a.intent_kind or a.reason_kind) :: Contracts.ReasonKind, source = "signal" }

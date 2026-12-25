@@ -5255,8 +5255,11 @@ local function step()
 	for pane, facts in carried_turns do
 		if facts.remote == nil then crew_facts[pane] = Moves.facts(facts, Proc.moves) end
 	end
+	-- Marked as `turns_v2` is when only the folder matched the transcript.
 	for pane, link in sources() do
-		if link.facts and link.via ~= "remote" then crew_facts[pane] = Moves.facts(link.facts, Proc.moves) end
+		if link.facts and link.via ~= "remote" then
+			crew_facts[pane] = Moves.facts(Feed.kept(link.facts, link.path, link.via), Proc.moves)
+		end
 	end
 	local present = seen
 	local function hold(pane: number, gone: any)

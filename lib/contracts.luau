@@ -1307,6 +1307,7 @@ export type Agent = {
 	omp_session: string?, -- the omp session id (the feed's `session_id`)
 	forked_from: { string }?, -- the omp sessions it continues, nearest first (Contracts.read_forked_from)
 	cleared: boolean?, -- `/clear` emptied its session and nothing followed (Feed.cleared_at); the host's ledger only
+	guessed: boolean?, -- `omp_session` was matched by the pane's folder alone (TurnFacts.guessed)
 	lineage: Lineage?,
 	reports_to: ReportsTo?, -- whom it reports to now (Contracts.reports_to); nil: you, with no lineage
 	cancelled: { string }?, -- the lead's messages your leave cancelled (Links.edge_key), kept after a join

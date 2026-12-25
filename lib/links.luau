@@ -118,12 +118,29 @@ local function dismissed_over(s: any, at: number): boolean
 	return s ~= nil and s.dismissed == true and (type(s.dismissed_at) ~= "number" or at < s.dismissed_at + 1)
 end
 
+-- The session `a`'s pane runs, when its link to it is exact: a transcript
+-- matched by the pane's folder alone (`guessed`) may be another pane's.
+local function running(a: C.Agent): string?
+	return if a.guessed then nil else a.omp_session
+end
+
+local function continues(a: C.Agent, session: string): boolean
+	return a.forked_from ~= nil and table.find(a.forked_from :: { string }, session) ~= nil
+end
+
 -- Whether `a`'s pane went on from session `session` to another one that does
 -- not continue it (`/new`, `/resume`). An unknown session says nothing.
 local function left(a: C.Agent, session: string?): boolean
-	local now = a.omp_session
-	return session ~= nil and now ~= nil and now ~= session
-		and (a.forked_from == nil or table.find(a.forked_from :: { string }, session) == nil)
+	local now = running(a)
+	return session ~= nil and now ~= nil and now ~= session and not continues(a, session)
+end
+
+-- The session an edge holds for the end that `a` is: the one that runs when it
+-- holds none or that one continues it, else the one it holds.
+local function bind(a: C.Agent?, session: string?): string?
+	local now = if a ~= nil then running(a) else nil
+	if now == nil or (session ~= nil and not continues(a :: C.Agent, session)) then return session end
+	return now
 end
 
 -- The two tests of a message's age. They alone make a merge depend on the
@@ -142,9 +159,11 @@ function L.edge(e: SavedEdge, agents: Agents, now: number): string
 	-- The receiver's conversation that took the message is gone. A message it
 	-- did not take waits in that session's inbox, so another session never
 	-- takes it. A shell message is typed into the pane, whatever runs there.
-	if e.id ~= nil then
+	-- The turn that names the message has it, whatever session was stored. A
+	-- receipt is no such proof: a spawned omp's says only that it took the file.
+	if e.id ~= nil and took(r, e.id, e.from) == nil then
 		local other = left(r, e.to_session)
-		if (other or r.cleared) and (e.to_turn ~= nil or e.delivered) then return "closed" end
+		if (other or r.cleared) and e.to_turn ~= nil then return "closed" end
 		if other then return if L.fresh(e.at, now) then "pending" else "not_taken" end
 	end
 	-- A prompt of yours whose own turn took the message ends no edge.
@@ -209,9 +228,9 @@ function L.reconcile(agents: Agents, retained: { SavedEdge }?, now: number): { S
 	local out: { SavedEdge } = {}
 	for _, e in all do
 		local a, r = agents[e.from], agents[e.to]
-		-- Set once: a new message, or a ledger saved without them.
-		if a then e.from_session = e.from_session or a.omp_session end
-		if r then e.to_session = e.to_session or r.omp_session end
+		e.from_session = bind(a, e.from_session)
+		-- The session whose turn took the message is the one that has it.
+		e.to_session = if r and e.id and took(r, e.id, e.from) then running(r) or e.to_session else bind(r, e.to_session)
 		if e.from == e.to or L.edge(e, agents, now) == "closed" then continue end
 		if L.cancelled(e, agents) then continue end
 		if e.id then
@@ -839,7 +858,9 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = if failed then nil else f.reason,
 			turn_reason = if failed then "failed" elseif f.reason then f.reason.kind else "done",
-			cleared = Feed.cleared_at(f) ~= nil,
+			-- A rewind to before the first message is empty too, and names its parent.
+			cleared = Feed.cleared_at(f) ~= nil and f.forked_from == nil,
+			guessed = f.guessed,
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,
 			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,

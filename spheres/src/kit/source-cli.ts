@@ -200,8 +200,9 @@ export function reachSpheres(scan: Scan, bundle: string) {
 
 export function hasPrevious(journal: Journal) {
 	const draft = journal.plan.source;
-	// The generation that Undo puts back in use: an update's previous one, or the one that Stop using or Remove let go.
-	const needed = journal.plan.op === "source-detach" || journal.plan.op === "source-remove" ? draft?.applyGeneration : draft?.previousGeneration;
+	// The generation that Undo puts back in use: an update's previous one, or the one that Remove let go. Stop using
+	// wrote no source file, so its Undo needs none, and updates since then are free to collect that one.
+	const needed = journal.plan.op === "source-remove" ? draft?.applyGeneration : draft?.previousGeneration;
 	return !draft || !needed || stat(path.join(generationRoot(draft.bundle, needed), "skills"))?.isDirectory();
 }
 

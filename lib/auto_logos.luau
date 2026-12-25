@@ -76,6 +76,7 @@ export type State = {
 	queued: { [string]: boolean },
 	busy: boolean,
 	changed: (path: string) -> (),
+	stale: { [string]: boolean }, -- pictures to read again; the old image stays until then
 	folders: { list: any, repos: any, primary: any, by_name: { [string]: string } }?, -- as `folders_of` made them
 }
 
@@ -92,7 +93,7 @@ end
 
 -- `changed` runs after a search that found an image or lost one, with its path.
 function Auto.new(api: any, changed: (path: string) -> ()): State
-	return { api = api, entries = read(api), queue = {}, queued = {}, busy = false, changed = changed }
+	return { api = api, entries = read(api), queue = {}, queued = {}, busy = false, changed = changed, stale = {} }
 end
 
 -- Another window's roster writes the file too: the later search of a folder
@@ -145,7 +146,19 @@ local function run(state: State)
 		if shown ~= nil then state.changed(shown) end
 	end
 	local names: { string } = { job.name, string.match(cwd, "([^/]+)$") or job.name }
-	local ok = pcall(api.process.run, LogoFiles.argv({ cwd }, names), { timeout_ms = LogoFiles.TIMEOUT_MS }, finish)
+	-- The pictures are read here: not while an ovnfs mount stands still (lib/mount_fs.luau).
+	local mount = require("./mount_fs").of(api)
+	-- A stall that just ended is noticed after at most MountFs.PAUSE_MAX_MS.
+	local function read_when_ready(result: any, tries: number)
+		-- With nothing found there is nothing to read.
+		if mount == nil or result == nil or result.stdout == "" or mount.ready(cwd) then return finish(result) end
+		if tries == 0 then return finish(nil) end
+		api.timer(1000, function() read_when_ready(result, tries - 1) end)
+	end
+	if mount ~= nil then mount.ready(cwd) end
+	local ok = pcall(api.process.run, LogoFiles.argv({ cwd }, names), { timeout_ms = LogoFiles.TIMEOUT_MS }, function(result: any)
+		read_when_ready(result, 35)
+	end)
 	if not ok then finish(nil) end
 end
 
@@ -209,7 +222,7 @@ function Auto.fill(roster: any, cx: any, ctx: any, out: { [string]: string }): (
 	local state: State = roster.auto_logos
 	if state == nil then
 		state = Auto.new(tern, function(path: string)
-			blobs[path] = nil -- the file can be a new one
+			roster.auto_logos.stale[path] = true -- the file can be a new one
 			pcall(function() roster.cx:render() end)
 		end)
 		roster.auto_logos = state
@@ -220,8 +233,9 @@ function Auto.fill(roster: any, cx: any, ctx: any, out: { [string]: string }): (
 		if Mark.kind(ctx.settings, name) ~= "auto" then return nil, nil end
 		local path = Auto.want(state, cwd, name)
 		if path == nil then return nil, nil end
-		if blobs[path] == nil then
-			if left == 0 then return nil, nil end
+		if blobs[path] == nil or state.stale[path] then
+			if left == 0 or not LogoImage.ready(cx, path) then return blobs[path] or nil, path end
+			state.stale[path] = nil
 			left -= 1
 			if left == 0 then state.api.timer(0, function() pcall(function() roster.cx:render() end) end) end
 			blobs[path] = LogoImage.load(cx, path) or false

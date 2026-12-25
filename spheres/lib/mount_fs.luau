@@ -20,8 +20,9 @@ local MountFs = {}
 
 MountFs.FRESH_MS = 10000 -- an older answer is asked again when somebody needs it
 MountFs.KEEP_MS = 600000 -- an answer that nobody needed for this long goes
-MountFs.GONE_MS = 60000 -- "not there" goes sooner: a checkout can come back under its name
+MountFs.GONE_MS = 60000 -- "no such folder" goes sooner: a checkout can come back under its name
 MountFs.READ_MS = 3000
+MountFs.LOST_MS = 30000 -- Tern can stop a hook: a child or timer that is this late does not come any more
 MountFs.BATCH = 256
 -- After a child that gave nothing: the next one waits this long, doubled up to PAUSE_MAX_MS.
 MountFs.PAUSE_MS, MountFs.PAUSE_MAX_MS = 5000, 30000
@@ -88,7 +89,7 @@ function MountFs.of(api: any): any
 	local mount = Spheres.mount_dir((api.getenv and api.getenv("HOME")) or "", api.getenv)
 	local entries: { [string]: Entry } = {}
 	local waiting: { () -> () } = {}
-	local reading = false
+	local reading: number? = nil -- when the running child started
 	local planned: number? = nil -- when the next child may start
 	local pause, paused_until, swept = 0, 0, 0
 	-- `news`: called after a child that gave the first answer to a question.
@@ -101,10 +102,14 @@ function MountFs.of(api: any): any
 		return real ~= mount and Spheres.under(path, real)
 	end
 
+	local function busy(now: number): boolean
+		return reading ~= nil and now - reading < MountFs.LOST_MS
+	end
+
 	local plan: (number) -> ()
 	local function start()
-		if reading then return end
 		local now = api.now()
+		if busy(now) then return end
 		if now < paused_until then return plan(paused_until - now) end
 		if now - swept > MountFs.KEEP_MS then
 			swept = now
@@ -138,11 +143,12 @@ function MountFs.of(api: any): any
 			entry.failed += 1
 			entry.again = at + math.min(MountFs.PAUSE_MS * 2 ^ (entry.failed - 1), MountFs.PAUSE_MAX_MS)
 		end
-		reading = true
+		reading = now
+		local started = now
 		-- The user's Perl settings could stop the reader or change what it prints.
 		local env = { PERL5LIB = "", PERL5OPT = "", PERL_UNICODE = "0" }
 		local ok = pcall(require("./deadline").run, api, argv, { timeout_ms = MountFs.READ_MS, cwd = "/", env = env }, function(result: any)
-			reading = false
+			if reading == started then reading = nil end
 			local at = api.now()
 			local got = MountFs.answers(if type(result.stdout) == "string" then result.stdout else "")
 			local first = false
@@ -183,14 +189,14 @@ function MountFs.of(api: any): any
 			if stuck ~= nil or more then plan(0) end
 		end)
 		if not ok then
-			reading = false
+			reading = nil
 			paused_until = now + MountFs.PAUSE_MAX_MS
 		end
 	end
 	-- The questions of one poll or render go to the child together, after it.
 	plan = function(ms: number)
 		local at = api.now() + ms
-		if planned ~= nil and planned <= at then return end
+		if planned ~= nil and planned <= at and api.now() - planned < MountFs.LOST_MS then return end
 		planned = at
 		local ok = pcall(function()
 			api.timer(ms, function()
@@ -210,7 +216,7 @@ function MountFs.of(api: any): any
 			entry = { size = 0, limit = limit, at = 0, again = 0, used = now, failed = 0 }
 			entries[path] = entry
 		end
-		if now - entry.used > (if entry.kind == "-" then MountFs.GONE_MS else MountFs.KEEP_MS) then
+		if now - entry.used > (if entry.kind == "-" and string.sub(path, -2) == "/." then MountFs.GONE_MS else MountFs.KEEP_MS) then
 			entry.kind, entry.text, entry.again = nil, nil, 0
 		end
 		entry.used = now
@@ -218,7 +224,7 @@ function MountFs.of(api: any): any
 			entry.limit = limit
 			if entry.kind == "f" and entry.text == nil then entry.again = 0 end
 		end
-		if not reading and (now >= entry.again or entry.kind == nil) then
+		if not busy(now) and (now >= entry.again or entry.kind == nil) then
 			plan(math.max(entry.again, paused_until, now) - now)
 		end
 		return entry
@@ -244,6 +250,25 @@ function MountFs.of(api: any): any
 		error("cannot read " .. path, 0)
 	end
 
+	-- Whether a direct file call on `path` is fair now: outside the mount, or when
+	-- the mount answered a question about it a moment ago. For a file that a
+	-- draw reads once and that is too big to keep here, such as a picture.
+	-- Without an answer, `fn` runs after the next one.
+	function out.ready(path: string, fn: (() -> ())?): boolean
+		if not inside(path) then return true end
+		local entry = ask(path, 0)
+		if entry.kind ~= nil and api.now() - entry.at <= MountFs.FRESH_MS then return true end
+		-- The answer can be old and its next question not due yet.
+		if entry.kind ~= nil then
+			local now = api.now()
+			-- After an error its own wait stays.
+			if entry.failed == 0 then entry.again = math.min(entry.again, now) end
+			if not busy(now) then plan(math.max(entry.again, paused_until, now) - now) end
+		end
+		if fn ~= nil then out.wait(fn) end
+		return false
+	end
+
 	-- The name of the checkout that holds `path`; nil outside the mount. It is
 	-- also the project's name, except below a repository inside the checkout
 	-- and in a checkout without Git.
@@ -259,6 +284,27 @@ function MountFs.of(api: any): any
 		for path in entries do
 			if Spheres.under(path, folder) then entries[path] = nil end
 		end
+	end
+
+	-- `repo` (lib/simul.luau `repo`) of a folder: the project's name, the same
+	-- place in the main checkout, whether this is known, and whether it can be
+	-- kept. Until it is known, the checkout's name stands in. "No .git" can be
+	-- some seconds old, from before the checkout was made: only a .git in the
+	-- checkout itself is kept, not none and not one of a folder above the mount.
+	function out.repo(cwd: string, repo: (string, (string) -> boolean, (string) -> string?) -> (string, string?)): (string, string?, boolean, boolean)
+		local misses, own = out.misses, false
+		local checkout, root = out.checkout(cwd)
+		local name, home = repo(cwd, function(dir: string): boolean
+			local ok, found = pcall(out.exists, dir .. "/.git")
+			own = ok and found == true and (root == nil or #dir >= #root)
+			return ok and found == true
+		end, function(dir: string): string?
+			-- A linked worktree's `gitdir:` line; a folder or a missing file does not read.
+			local ok, text = pcall(out.read, dir .. "/.git", 1024)
+			return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
+		end)
+		if out.misses ~= misses then return checkout or name, nil, false, false end
+		return name, home, true, root == nil or own
 	end
 
 	function out.forget_checkout(path: string)

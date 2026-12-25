@@ -342,19 +342,15 @@ local function project_of(cwd: string, is_local: boolean): (string, string?, boo
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
 	if known == nil then
-		local misses, found = mount_fs.misses, false
-		local name, home = simul.repo(cwd, if is_local then function(dir: string): boolean
-			found = has_git(dir)
-			return found
-		end else nil, if is_local then function(dir: string): string?
-			-- A linked worktree's `gitdir:` line; a folder or a missing file does not read.
-			local ok, text = pcall(mount_fs.read, dir .. "/.git", 1024)
-			return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
-		end else nil)
-		if mount_fs.misses ~= misses then return mount_fs.checkout(cwd) or name, nil, false end
+		if not is_local then
+			known = { name = (simul.repo(cwd)) }
+			projects[key] = known
+			return known.name, nil, true
+		end
+		local name, home, sure, lasting = mount_fs.repo(cwd, simul.repo)
+		if not lasting then return name, home, sure end
 		known = { name = name, home = home }
-		-- "No .git" of a checkout can be some seconds old, from before it was made.
-		if found or not is_local or mount_fs.checkout(cwd) == nil then projects[key] = known end
+		projects[key] = known
 	end
 	return known.name, known.home, true
 end

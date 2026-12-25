@@ -385,7 +385,7 @@ function Files.choices(search: Search?, used: { Used }, current: Used?, home: st
 		end
 	end
 	for _, logo in used do add(Files.key(logo.path, home), logo.blob, logo.label) end
-	local left, more = LOADS, false
+	local left, more, waiting = LOADS, false, false
 	for _, files in if search and load then search.found else {} do
 		if more or #out >= Files.CHOICES then break end
 		-- The saved logo stands for its picture; another file, for a damaged one.
@@ -400,8 +400,12 @@ function Files.choices(search: Search?, used: { Used }, current: Used?, home: st
 			local blob = (search :: Search).blobs[path]
 			if blob == nil then
 				if left == 0 then more = true; break end
+				local made, later = (load :: any)(path)
+				-- In an ovnfs checkout that does not answer now. The answer draws
+				-- again, so this asks for no draw itself.
+				if later then waiting = true; break end
 				left -= 1
-				blob = (load :: any)(path) or false
+				blob = made or false
 				;(search :: Search).blobs[path] = blob
 			end
 			if blob then add(path, blob, Spheres.short(path, home)); break end
@@ -412,7 +416,7 @@ function Files.choices(search: Search?, used: { Used }, current: Used?, home: st
 		add(lit, current.blob, current.label)
 	end
 	if more then (search :: Search).later() end
-	return out, more
+	return out, more or waiting
 end
 
 return Files

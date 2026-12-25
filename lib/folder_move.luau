@@ -1409,7 +1409,8 @@ function Move.state(api, sheet_owner)
 	return { sheet = sheet, records = records, active = active, rejected = Requests.rejections(api) }
 end
 
-function Move.offer(ctx)
+-- `fs`: for a draw, one that does not wait (lib/mount_fs.luau).
+function Move.offer(ctx, fs)
 	if not ctx or not Keys.path(ctx.from, ctx.from, ctx.to) or Keys.under(ctx.from, ctx.to) or Keys.under(ctx.to, ctx.from) then return nil end
 	local offer = Kv.shallow(ctx)
 	local last = if tern then map(tern.kv.get("folder_move_inventory_v1")) else {}
@@ -1424,7 +1425,7 @@ function Move.offer(ctx)
 			end
 		end
 	end
-	offer.exists = if tern then tern.fs.exists(ctx.to) else false
+	offer.exists = if tern then (fs or tern.fs).exists(ctx.to) else false
 	return offer
 end
 

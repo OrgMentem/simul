@@ -115,12 +115,14 @@ do
 	w.files["/u/checkouts/fix/."] = ""
 	for _ = 1, 3 do w.now += 1000; w.fs.exists("/u/checkouts/fix/."); w.tick(); if #w.runs > 0 then w.answer() end end
 	check("and is back within 3 s", w.fs.exists("/u/checkouts/fix/."))
-	w.fs.exists("/u/checkouts/late")
+	w.fs.exists("/u/checkouts/late/.")
+	w.fs.exists("/u/checkouts/late/.git")
 	w.tick()
 	w.answer()
 	w.now += MountFs.GONE_MS + 1
 	before = w.fs.misses
-	check("an old 'not there' that nobody asked again is no answer", not w.fs.exists("/u/checkouts/late") and w.fs.misses == before + 1)
+	check("an old 'not there' that nobody asked again is no answer", not w.fs.exists("/u/checkouts/late/.") and w.fs.misses == before + 1)
+	check("but one about .git in a subfolder stays, so an idle page keeps its folder", not w.fs.exists("/u/checkouts/late/.git") and w.fs.misses == before + 1)
 	w.fs.forget_checkout("/u/checkouts/fix/src/deep")
 	before = w.fs.misses
 	check("a checkout starts again", not w.fs.exists("/u/checkouts/fix/.") and w.fs.misses == before + 1)
@@ -213,6 +215,100 @@ do
 	w.tick()
 	check("a path that nobody needs any more is not asked", #w.runs == 1 and #w.runs[1].argv == 5)
 	check("the reader runs without the user's Perl settings", w.runs[1].opts.env.PERL5LIB == "" and w.runs[1].opts.env.PERL_UNICODE == "0")
+end
+
+do
+	-- A project's name, with the real `repo`, below a home folder that is a repository itself.
+	local repo = require("../lib/simul").repo
+	local w = world()
+	w.files["/u/.git"] = "dir"
+	local function look(cwd)
+		local name, home, sure, lasting = w.fs.repo(cwd, repo)
+		return name .. " " .. tostring(home) .. " " .. tostring(sure) .. " " .. tostring(lasting)
+	end
+	local function answer() w.tick(); while #w.runs > 0 do w.answer(); w.tick() end end
+	-- Somebody asked before the checkout was there.
+	w.fs.exists("/u/checkouts/fix/.git")
+	answer()
+	w.files["/u/checkouts/fix/.git"] = "gitdir: /u/.local/state/ovnfs/git/fix\n"
+	check("an unread checkout: its name stands in", look("/u/checkouts/fix/pkg") == "fix nil false false", look("/u/checkouts/fix/pkg"))
+	answer()
+	check("an old 'not there' names the repository above, and nobody keeps it", look("/u/checkouts/fix/pkg") == "u nil true false", look("/u/checkouts/fix/pkg"))
+	w.now += MountFs.FRESH_MS + 1
+	look("/u/checkouts/fix/pkg")
+	answer()
+	check("the checkout's own .git is kept", look("/u/checkouts/fix/pkg") == "fix nil true true", look("/u/checkouts/fix/pkg"))
+	w.files["/u/checkouts/linked/.git"] = "gitdir: /u/work/app/.git/worktrees/linked\n"
+	look("/u/checkouts/linked/src")
+	answer()
+	check("a linked worktree has its main checkout", look("/u/checkouts/linked/src") == "app /u/work/app/src true true", look("/u/checkouts/linked/src"))
+	w.files["/u/work/app/.git"] = "dir"
+	check("outside the mount every answer is kept", look("/u/work/app/src") == "app nil true true" and look("/u/none") == "u nil true true", look("/u/none"))
+end
+
+do
+	-- A picture in a checkout is read directly, but only just after the mount answered.
+	local w = world()
+	local path, drawn = "/u/checkouts/fix/logo.png", 0
+	local function draw() drawn += 1 end
+	check("outside the mount a file is always ready", w.fs.ready("/u/work/logo.png", draw) and #w.timers == 0)
+	check("a picture waits for the first answer", not w.fs.ready(path, draw) and not w.fs.ready(path, draw))
+	w.tick()
+	w.answer()
+	check("then it is ready, with one more draw", w.fs.ready(path, draw) and drawn == 1)
+	w.now += MountFs.FRESH_MS + 1
+	check("an old answer is not enough", not w.fs.ready(path, draw))
+	local most = 0
+	for _ = 1, 300 do
+		w.now += 1000
+		assert(not w.fs.ready(path, draw), "ready in a stall")
+		w.tick()
+		if #w.runs > 0 then w.answer(0) end
+		most = math.max(most, #w.timers)
+	end
+	check("a stall keeps few timers and draws nothing", most <= 2 and drawn == 1, most .. " " .. drawn)
+	local ready_then = false
+	for _ = 1, 31 do
+		w.now += 1000
+		w.tick()
+		if #w.runs > 0 then w.answer(); ready_then = drawn == 2 and w.fs.ready(path, draw) end
+	end
+	check("and draws once it ends", drawn == 2 and ready_then, tostring(drawn))
+end
+
+do
+	-- An error for a picture that had an answer: no child and no draw for each frame.
+	local w = world()
+	local path, draws, children = "/u/checkouts/fix/logo.png", 0, 0
+	w.files[path] = "png"
+	w.fs.ready(path)
+	w.tick()
+	w.answer()
+	w.files[path] = "?"
+	w.now += MountFs.FRESH_MS + 1
+	local function draw() draws += 1; w.fs.ready(path, draw) end
+	w.fs.ready(path, draw)
+	for _ = 1, 600 do w.now += 16; w.tick(); if #w.runs > 0 then children += 1; w.answer() end end
+	check("an error keeps its wait", children <= 3 and draws <= 3, children .. " " .. draws)
+end
+
+do
+	-- Tern stopped the hook that planned or ran a child: the questions still get their answer.
+	local w = world()
+	w.files["/u/checkouts/a"], w.files["/u/checkouts/b"] = "a", "b"
+	w.fs.exists("/u/checkouts/a")
+	table.clear(w.timers)
+	w.now += MountFs.LOST_MS + 1
+	w.fs.exists("/u/checkouts/a")
+	w.tick()
+	check("a lost timer is planned again", #w.runs == 1)
+	table.clear(w.runs)
+	w.now += MountFs.LOST_MS + 1
+	w.fs.exists("/u/checkouts/a")
+	w.tick()
+	check("a lost child is started again", #w.runs == 1)
+	w.answer()
+	check("and answers", w.fs.exists("/u/checkouts/a"))
 end
 
 check("half an answer is none", #MountFs.answers("- 0 0\nf 5 5\nab") == 1 and #MountFs.answers("f 2 2\nab- 0") == 1)

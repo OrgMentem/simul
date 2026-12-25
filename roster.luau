@@ -787,6 +787,7 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	local function id_of(name: string, path: string): string?
 		local id = roster.logo_blobs[path]
 		if id == nil then
+			if not LogoImage.ready(cx, path, tern.getenv("HOME")) then return nil end
 			id = LogoImage.load(cx, path, tern.getenv("HOME")) or false
 			if id == false then
 				warn_once("logo:" .. path, "no logo image for", name, "at", path)
@@ -831,11 +832,13 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	local edit = if page then page.edit else nil
 	if edit and edit.kind == "file" then
 		local path = string.match(edit.path.text, "^%s*(.-)%s*$") or ""
-		if path ~= edit.checkedPath then
+		if path ~= edit.checkedPath and LogoImage.ready(cx, path, tern.getenv("HOME")) then
 			edit.checkedPath, edit.blob = path, LogoImage.load(cx, path, tern.getenv("HOME"))
 		end
 	end
-	ctx.logo_image = function(path: string): string?
+	-- The second result: whether the file can only be read later.
+	ctx.logo_image = function(path: string): (string?, boolean?)
+		if not LogoImage.ready(cx, path, tern.getenv("HOME")) then return nil, true end
 		return LogoImage.load(cx, path, tern.getenv("HOME"))
 	end
 	ctx.logos, ctx.found_logos, ctx.closed_logos = out, found, closed
@@ -846,6 +849,7 @@ end
 local function image_of(roster: Roster, cx: BlockCx, path: string): { blob: string, size: string?, fresh: boolean? }?
 	local shown = roster.image_blobs[path]
 	if shown == nil then
+		if not LogoImage.ready(cx, path) then return nil end
 		shown = false
 		local mime = Images.mime(path)
 		local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)

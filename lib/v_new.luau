@@ -395,7 +395,7 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	-- cannot be made there: no pill.
 	if fresh == nil then
 		table.insert(pills, option("worktree", "branch", "Worktree",
-			"New agent in a worktree that omp makes · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
+			"New agent in a worktree that omp makes, if the folder is in a Git checkout with a commit · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
 	end
 	for _, button in chip({
 		role = role, model = model, selector = if type(record[role]) == "string" then record[role] else nil, thinking = thinking, inert = inert,

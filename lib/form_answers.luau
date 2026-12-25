@@ -65,6 +65,11 @@ export type State = {
 	review: Review?,
 	truth: C.Dialog?, -- the dialog the list read from the pane
 	key: string, -- the form's key (`key_of`): a new ask's form has another
+	-- The agent's omp session and when its wait began, and whether a list
+	-- lacked its pane since (`sync`).
+	session: string?,
+	since: number?,
+	missed: boolean?,
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
 	flat: boolean?,
 }
@@ -866,11 +871,16 @@ end
 -- After each list: each store stands in for its pane's dialog while the pane
 -- still shows its form (also omp's note on it, or its Review); it goes once
 -- the agent no longer waits, the pane shows no dialog or another one, or the
--- ask's form is a new one. True when a store goes.
-function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.List?, number?) -> C.Agent?): boolean
+-- ask's form is a new one. A store whose pane the list lacks stays until
+-- `gone` (lib/gone.luau; absent: at once). True when a store goes.
+function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.List?, number?) -> C.Agent?, gone: ((number) -> boolean)?): boolean
 	local changed = false
 	for pane, state in table.clone(states) do
 		local agent = find(list, pane)
+		if agent == nil and gone ~= nil and not gone(pane) then
+			state.missed = true
+			continue
+		end
 		local shown = if agent ~= nil then agent.dialog else nil
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
@@ -881,6 +891,9 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
 			and source ~= nil and (source == state.spec or key_of(source) == state.key)
+			-- Back after a list without it: a restarted omp numbers its
+			-- drawers again, so only the same session and wait is the same ask.
+			and (not state.missed or (agent ~= nil and agent.omp_session == state.session and agent.since == state.since))
 		if agent == nil or agent.state ~= "waiting_input" or not same then
 			states[pane] = nil
 			if agent ~= nil and FormAnswers.mine(shown) then
@@ -892,6 +905,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 				read_pane(state, truth, live, false)
 			end
 			state.truth = truth
+			state.session, state.since, state.missed = agent.omp_session, agent.since, nil
 			agent.dialog = FormAnswers.dialog(state)
 		end
 	end
@@ -908,7 +922,9 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 	for pane, state in states do
 		local agent = find(list, pane)
 		local answer = if sent ~= nil then sent[tostring(pane)] else nil
-		if agent == nil or (answer ~= nil and answer.done) then continue end
+		local session, since = state.session, state.since
+		if agent ~= nil then session, since = agent.omp_session, agent.since end
+		if since == nil or (answer ~= nil and answer.done) then continue end
 		local edits: { any } = {}
 		for fi, field in state.spec.fields do
 			local value = state.fields[fi].edit
@@ -920,7 +936,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			table.insert(edits, { f = fi, picks = picks, other = value.other, own = value.own, text = value.text, notes = table.clone(value.notes) })
 		end
 		if #edits > 0 then
-			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = agent.omp_session, since = agent.since, tab = state.tab, edits = edits })
+			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, edits = edits })
 		end
 	end
 	return out
@@ -939,14 +955,14 @@ end
 
 -- Puts saved answers back on the forms `list` shows; returns those whose form
 -- it cannot read yet. Answers to another ask, and of an agent that is gone or
--- no longer waits, go.
-function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list: C.List, find: (C.List?, number?) -> C.Agent?): { any }
+-- no longer waits, go; a pane the list lacks keeps its answers until `gone`.
+function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list: C.List, find: (C.List?, number?) -> C.Agent?, gone: (number) -> boolean): { any }
 	local left: { any } = {}
 	for _, item in waiting do
 		if states[item.pane] ~= nil then continue end
 		local agent = find(list, item.pane)
 		if agent == nil then
-			if #list.agents == 0 then table.insert(left, item) end
+			if not gone(item.pane) then table.insert(left, item) end
 			continue
 		end
 		if agent.state ~= "waiting_input" or agent.omp_session ~= item.session or agent.since ~= item.since then continue end
@@ -978,6 +994,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			state.fields[edit.f].edit = value
 			update_review(state, edit.f)
 		end
+		state.session, state.since = item.session, item.since
 		if type(item.tab) == "number" and item.tab >= 1 and item.tab <= tab_count(state) + 1 then state.tab = item.tab end
 		states[item.pane] = state
 	end

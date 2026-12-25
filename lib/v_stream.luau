@@ -189,8 +189,8 @@ end
 local function fold_text(g: Group, live: boolean, now: number): (string, number)
 	local order: { string } = {}
 	local by: { [string]: number } = {}
-	local secs, thoughts, failed = 0, 0, 0
-	local timed = false
+	local thoughts, failed = 0, 0
+	local spans: { { number } } = {}
 	for _, item in g.items do
 		if item.k == "think" then
 			thoughts += 1
@@ -202,15 +202,21 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 			end
 			by[name] += 1
 			if item.started ~= nil then
-				timed = true
-				secs += math.max(0, (item.ended or now) - item.started)
+				table.insert(spans, { item.started, math.max(item.started, item.ended or now) })
 			end
 			if item.failed then
 				failed += 1
 			end
 		end
 	end
-	local parts: { string } = { (if live then "Working" else "Worked") .. (if timed then " " .. span(secs) else "") }
+	-- omp runs the calls of one message together: a second counts once.
+	table.sort(spans, function(a, b) return a[1] < b[1] end)
+	local secs, upto = 0, -math.huge
+	for _, s in spans do
+		secs += math.max(0, s[2] - math.max(s[1], upto))
+		upto = math.max(upto, s[2])
+	end
+	local parts: { string } = { (if live then "Working" else "Worked") .. (if #spans > 0 then " " .. span(secs) else "") }
 	-- Counts in plain words ("3 commands", "2 edits"; lib/steps.luau).
 	for _, name in order do
 		table.insert(parts, Steps.count_words(name, by[name]) or (if by[name] > 1 then name .. "\u{a0}×" .. tostring(by[name]) else name))

@@ -210,7 +210,9 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- when that restart came during a finished turn (see `simul.settle_restarts`).
 -- `alerted` once Tern raised its alert during an idle spell (`simul.track`),
 -- and `returned` when the spell came back after an exit or began with another
--- agent in the pane (Tern's alerts during it are not kept). `session` is the
+-- agent in the pane (Tern's alerts during it are not kept). `unstarted` on an
+-- idle spell that Tern still lists as working: omp never began that prompt
+-- (lib/feed.luau `Feed.settle`). `session` is the
 -- omp session and `program` the agent program the spell belongs to, when known
 -- (`replaced`). `guess` is the session a folder match last named for it
 -- (`row.guessed`), which only says whether a dismissal's turn went on. `result` is how the last finished turn ended
@@ -221,6 +223,12 @@ export type Spell = {
 	state: string,
 	at: number,
 	seen: number,
+	-- When a window last kept this entry only because the daemon holds the
+	-- pane: no window had listed it for a while.
+	kept: number?,
+	-- When a window listed a `kept` working or waiting pane again but had no
+	-- feed yet to say whether its state is the one this entry holds.
+	unsure: number?,
 	from: string?,
 	from_at: number?,
 	looked: boolean?,
@@ -239,6 +247,7 @@ export type Spell = {
 	turn: boolean?,
 	alerted: boolean?,
 	returned: boolean?,
+	unstarted: boolean?,
 	result: string?,
 	session: string?,
 	guess: string?,
@@ -265,6 +274,13 @@ local TURN_UNSEEN = 2
 -- (lib/wmodel.luau).
 local TURN_LATE = 60
 local KEEP_UNSEEN = 120
+-- How old `kept` is before a window writes it again: short of KEEP_UNSEEN, so
+-- a daemon that lists nothing for a moment drops no entry.
+local KEEP_RENEW = 90
+-- How long a window that lists a kept pane again waits for its feed: the host
+-- has no facts of a closed window's panes and reads them anew (6 to 18 s in a
+-- sandbox, 2026-12-25).
+local FEED_LATE = 30
 
 export type Counts = { working: number, waiting: number, idle: number }
 
@@ -303,6 +319,8 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		state = entry.state,
 		at = entry.at,
 		seen = if type(entry.seen) == "number" then entry.seen else entry.at,
+		kept = if type(entry.kept) == "number" then entry.kept else nil,
+		unsure = if type(entry.unsure) == "number" then entry.unsure else nil,
 		from = if type(entry.from) == "string" then entry.from else nil,
 		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 		looked = if entry.looked == true then true else nil,
@@ -321,6 +339,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		turn = if entry.turn == true then true else nil,
 		alerted = if entry.alerted == true then true else nil,
 		returned = if entry.returned == true then true else nil,
+		unstarted = if entry.unstarted == true then true else nil,
 		result = if type(entry.result) == "string" then entry.result else nil,
 		session = if type(entry.session) == "string" then entry.session else nil,
 		guess = if type(entry.guess) == "string" then entry.guess else nil,
@@ -405,13 +424,25 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 -- dismissal that saw the same guess. Keeps the time of a pane whose state did not change, stamps `now` on a
 -- new or changed one, marks a pane `looked` once it is focused, and drops
 -- entries that no window has listed for `KEEP_UNSEEN` seconds (another window
--- may still list a pane this one does not). `watching` is when this window
--- began to list panes, and `away` are its daemon's panes while it can list
--- none of them (lib/daemon_panes.luau), which all stay: an entry also stays `KEEP_UNSEEN` seconds past it, as
+-- may still list a pane this one does not). `daemon` are the daemon's panes
+-- (lib/daemon_panes.luau): a true one, which this window does not show, keeps
+-- its entry however long no window lists it, as a closed window's agents
+-- still run; it goes `KEEP_UNSEEN` seconds after the daemon last had it. A
+-- false one is shown here, so this window knows its agent is gone. `watching`
+-- is when this window began to list panes: an entry also stays `KEEP_UNSEEN` seconds past it, as
 -- a window that opens after none ran finds every `seen` old and lists some
 -- agents only from its second poll on (a relaunched sandbox window listed 2
 -- of 5 omps at first). Dropped there, an agent loses its spell (`from`,
--- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. Returns the
+-- `turn`, `dismissed`, `looked`), and a finished turn leaves the queue. A kept
+-- working or waiting spell that no window saw for `KEEP_UNSEEN` seconds may
+-- stand for a later turn or question: a plain new one starts if the feed's
+-- `state_since` is later, or, without one for `FEED_LATE` seconds, if the
+-- entry was `kept`, as a closed window's is; what you dismissed meanwhile
+-- stays dismissed. `kept` marks an entry that would have gone without the
+-- daemon's list, so it is not written while the window is `away`: after a
+-- sleep, a relaunch or a silent daemon, an absent feed resets nothing in a
+-- window that polls again within that time of the first one.
+-- `state_since` has fractions and `seen` whole seconds. Returns the
 -- new map and whether it changed. The `result` of a finished turn stays while
 -- the pane is idle or exited and goes when it works or waits for input.
 --
@@ -438,10 +469,11 @@ local DISMISSAL = { "dismissed", "dismissed_alert", "auto", "snoozed", "snooze_a
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } },
+		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number? } },
 	now: number,
 	watching: number?,
-	away: { [number]: boolean }?
+	daemon: { [number]: boolean }?,
+	away: boolean?
 ): (Since, boolean)
 	local out: Since = {}
 	local changed = false
@@ -478,6 +510,16 @@ function simul.track(
 		local emptied = last ~= nil and row.state == "idle" and last.state == "idle" and not row.guessed
 			and (last.from ~= nil or last.alerted == true or last.turn == true)
 			and row.cleared_at ~= nil and row.cleared_at >= last.at + TURN_UNSEEN
+		-- The entry, when its working or waiting state can be another one than
+		-- the pane's now, and since when a window waits for the feed to tell.
+		local doubt: Spell?, unsure: number? = nil, nil
+		if entry ~= nil and entry.state == row.state and (row.state == "working" or row.state == "waiting_input")
+			and now - entry.seen >= KEEP_UNSEEN then
+			local kept = entry.kept or 0
+			unsure = if entry.unsure ~= nil and entry.unsure >= kept then entry.unsure else nil
+			local other = if row.state_since ~= nil then math.floor(row.state_since) > entry.seen else kept > entry.seen
+			if other and not (unsure ~= nil and entry.dismissed_at ~= nil and entry.dismissed_at >= unsure) then doubt = entry end
+		end
 		if last ~= nil and row.state ~= "exited" and (emptied or replaced(last, program, session, row.forked_from, turn_at)) then
 			local fresh: Spell = {
 				state = row.state,
@@ -485,6 +527,7 @@ function simul.track(
 				seen = now,
 				looked = if row.focused == true then true else nil,
 				returned = if row.state == "idle" then true else nil,
+				unstarted = row.unstarted,
 				session = session,
 				guess = guess,
 				program = program,
@@ -509,6 +552,27 @@ function simul.track(
 				from_at = at,
 				looked = if row.focused == true then true else nil,
 				alerted = if row.alert == true then true else nil,
+				unstarted = row.unstarted,
+				session = session or entry.session,
+				guess = guess or entry.guess,
+				program = program or entry.program,
+			}
+			changed = true
+		elseif doubt ~= nil and row.state_since == nil and (unsure == nil or now - unsure < FEED_LATE) then
+			if unsure ~= nil then
+				out[key] = doubt
+			else
+				local waits = table.clone(doubt)
+				waits.unsure = now
+				out[key] = waits
+				changed = true
+			end
+		elseif doubt ~= nil then
+			out[key] = {
+				state = row.state,
+				at = if row.state_since ~= nil then math.min(math.floor(row.state_since), now) else now,
+				seen = now,
+				looked = if row.focused == true then true else nil,
 				session = session or entry.session,
 				guess = guess or entry.guess,
 				program = program or entry.program,
@@ -520,11 +584,14 @@ function simul.track(
 				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and entry.returned ~= true)
 			local renamed = row.state ~= "exited" and ((session ~= nil and session ~= entry.session) or (program ~= nil and program ~= entry.program)
 				or (guess ~= nil and guess ~= entry.guess and entry.dismissed ~= true))
-			if now - entry.seen >= renew_s or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) or renamed then
+			if now - entry.seen >= renew_s or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) or renamed
+				or row.unstarted ~= entry.unstarted then
 				local renewed = table.clone(entry)
 				renewed.seen = now
 				renewed.looked = if looked then true else nil
 				renewed.alerted = if marked then true else nil
+				renewed.unstarted = row.unstarted
+				renewed.unsure = nil
 				if renamed then
 					renewed.session = session or entry.session
 					renewed.program = program or entry.program
@@ -541,6 +608,7 @@ function simul.track(
 			back.seen = now
 			back.looked = if back.looked or row.focused == true then true else nil
 			back.returned = true
+			back.unstarted = row.unstarted
 			out[key] = back
 			changed = true
 		else
@@ -563,6 +631,7 @@ function simul.track(
 				from_at = if entry then entry.at else nil,
 				looked = if row.focused == true then true else nil,
 				alerted = if row.state == "idle" and row.alert == true and before ~= "exited" then true else nil,
+				unstarted = row.unstarted,
 				result = if entry ~= nil and (row.state == "idle" or row.state == "exited") then entry.result else nil,
 				session = session or (if entry ~= nil then entry.session else nil),
 				guess = guess or (if entry ~= nil then entry.guess else nil),
@@ -576,7 +645,15 @@ function simul.track(
 		if out[key] == nil then
 			local last = if watching ~= nil and watching > entry.seen then watching else entry.seen
 			local pane = tonumber(key)
-			if now - last < KEEP_UNSEEN or (away ~= nil and pane ~= nil and away[pane]) then
+			local holds: boolean? = nil
+			if daemon ~= nil and pane ~= nil then holds = daemon[pane] end
+			local kept = entry.kept or 0
+			if holds == true and not away and now - last >= KEEP_UNSEEN and now - kept >= KEEP_RENEW then
+				local renewed = table.clone(entry)
+				renewed.kept = now
+				out[key] = renewed
+				changed = true
+			elseif holds == true or now - (if holds == false then last else math.max(last, kept)) < KEEP_UNSEEN then
 				out[key] = entry
 			else
 				changed = true

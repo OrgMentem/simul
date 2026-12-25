@@ -138,6 +138,7 @@ const LIMIT = {
 	blocked: 8,
 	sub_rows: 16,
 	sub_keep_s: 600, // a finished subagent row stays this long
+	session_files: 16, // the newest files of one session whose subagents still count
 	spawn_wait_s: 120, // a spawn with no child session by then is dropped
 	task_lines: 64,
 };
@@ -2468,6 +2469,13 @@ type Usage = {
 	stop: string | null;
 };
 
+// A subagent's turn runs.
+function subRuns(row: SubRow, at: number): void {
+	row.state = "running";
+	row.started_at ??= at;
+	row.ended_at = null;
+}
+
 let MAIN: Feed | undefined;
 let swept = false;
 
@@ -2956,6 +2964,9 @@ class Feed {
 	taskLines = new Map<string, string | null>();
 	subs = new Map<string, SubRow>();
 	spawns: SubRow[] = [];
+	// The session files this session has had: omp can give it a new one and
+	// keep a subagent in the folder of an old one.
+	#sessionFiles = new Set<string>();
 
 	// `writtenPath`: the file a retired binding of this process wrote, so a
 	// session change still removes it.
@@ -3437,7 +3448,10 @@ class Feed {
 		this.retryCancelled = false;
 		this.runFresh = null;
 		this.firstRunMessage = false;
-		if (!jobsKept) this.subs.clear();
+		if (!jobsKept) {
+			this.subs.clear();
+			this.#sessionFiles.clear();
+		}
 		// A child that has not bound yet ends no row of its own: a starting row
 		// stays only while omp still runs its job (Edit and Retry cancel it).
 		this.spawns = jobsKept ? this.spawns.filter(spawn => this.#jobRuns(spawn.key)) : [];
@@ -4445,18 +4459,20 @@ class Feed {
 	}
 
 	// A subagent session bound: pair it with the oldest spawn of its agent.
-	subStarted(ctx: FeedCtx): string | undefined {
+	// A bind starts no turn (omp also binds a parked subagent that you only
+	// open), so `agent_start` sets `running`, or a bind in the middle of one.
+	// Without a spawn to announce it, the row is not listed until then.
+	subStarted(ctx: FeedCtx): SubRow | undefined {
 		const agent = ctx.agent;
 		const id = str(agent?.id);
 		if (id === null) return undefined;
 		const at = nowS();
+		// Only an extension reload binds during a turn.
+		const busy = ctx.isIdle?.() === false;
 		const known = this.subs.get(id);
 		if (known) {
-			known.state = "running";
-			known.ended_at = null;
-			known.updated_at = at;
-			this.dirty();
-			return id;
+			if (busy) this.subUpdate(known, subRuns, true);
+			return known;
 		}
 		const name = str(agent?.name);
 		let tan = false;
@@ -4476,31 +4492,52 @@ class Feed {
 		try {
 			file = str(ctx.sessionManager?.getSessionFile?.());
 		} catch {}
-		this.subs.set(id, {
+		const row: SubRow = {
 			id,
 			agent: tan ? "tan" : spawn?.agent ?? name,
 			invocation: spawn?.invocation ?? null,
 			file,
 			parent_id: str(agent?.parentId),
 			depth: num(agent?.depth),
-			state: "running",
+			state: spawn ? "starting" : "done",
 			tool: null,
 			spawned_at: spawn?.spawned_at ?? null,
-			started_at: at,
+			started_at: null,
 			ended_at: null,
 			updated_at: at,
-		});
-		this.dirty();
-		return id;
+		};
+		if (spawn) {
+			this.subs.set(id, row);
+			this.dirty();
+		}
+		if (busy) this.subUpdate(row, subRuns, true);
+		return row;
 	}
 
-	subUpdate(id: string, change: (row: SubRow, at: number) => void): void {
-		const row = this.subs.get(id);
-		if (!row) return;
+	// `row` is the binding's own: its session outlives the listed row, which a
+	// finished subagent leaves after `sub_keep_s`. Only a turn (`runs`) lists
+	// it again: a session change also empties the list, and a subagent of the
+	// old session can still send events.
+	subUpdate(row: SubRow, change: (row: SubRow, at: number) => void, runs = false): void {
+		if (row.id === null) return;
+		if (this.subs.get(row.id) !== row) {
+			if (!runs || !this.#ownsSub(row.file)) return;
+			this.subs.set(row.id, row);
+		}
 		const at = nowS();
 		change(row, at);
 		row.updated_at = at;
 		this.dirty();
+	}
+
+	// As omp's tray (`isSessionTreeRef`): a subagent belongs to the session in
+	// whose folder its file is, and to any while either file is unknown. The
+	// folders of the session's earlier files count too.
+	#ownsSub(file: string | null): boolean {
+		const root = str(this.ctx.sessionManager?.getSessionFile?.());
+		if (file === null || root === null || !root.endsWith(".jsonl")) return true;
+		const inside = (session: string) => session.endsWith(".jsonl") && file.startsWith(`${session.slice(0, -6)}/`);
+		return inside(root) || [...this.#sessionFiles].some(inside);
 	}
 
 	// Write ------------------------------------------------------------------
@@ -4891,9 +4928,15 @@ class Feed {
 
 	#subRows(sessionFile: string | null): unknown[] {
 		const now = nowS();
+		if (sessionFile !== null) {
+			this.#sessionFiles.add(sessionFile);
+			if (this.#sessionFiles.size > LIMIT.session_files) this.#sessionFiles.delete(this.#sessionFiles.values().next().value!);
+		}
 		this.spawns = this.spawns.filter(s => now - (s.spawned_at ?? now) <= LIMIT.spawn_wait_s);
 		for (const [id, row] of this.subs) {
-			if (row.state === "done" && now - (row.ended_at ?? row.updated_at) > LIMIT.sub_keep_s) this.subs.delete(id);
+			// A bound session whose first turn never came (its prompt failed) goes as a spawn does.
+			if (row.state === "done" ? now - (row.ended_at ?? row.updated_at) > LIMIT.sub_keep_s
+				: row.state === "starting" && now - row.updated_at > LIMIT.spawn_wait_s) this.subs.delete(id);
 		}
 		const dir = sessionFile !== null && sessionFile.endsWith(".jsonl") ? `${sessionFile.slice(0, -6)}/` : null;
 		const rows = [...this.subs.values(), ...this.spawns];
@@ -5721,7 +5764,7 @@ export default function simulFeed(pi: FeedApi) {
 	// session of a process whose main session writes one, or neither.
 	let role: "main" | "sub" | "off" | undefined;
 	let feed: Feed | undefined;
-	let subId: string | undefined;
+	let subRow: SubRow | undefined;
 	// The outer call that made this tool call, when a session tool runs it from
 	// inside another call: an eval cell (`tool.simul_spawn(…)`) or a `bash` tool
 	// command. omp reports only the outer call's end, not the nested tool's.
@@ -5772,7 +5815,7 @@ export default function simulFeed(pi: FeedApi) {
 		// the main feed: with a live main feed, no agent identity is "off".
 		if (kind === "sub" || (kind === undefined && MAIN !== undefined && !MAIN.closed)) {
 			role = kind === "sub" && MAIN !== undefined && !MAIN.closed ? "sub" : "off";
-			if (role === "sub") subId = MAIN?.subStarted(ctx);
+			if (role === "sub") subRow = MAIN?.subStarted(ctx);
 			return role;
 		}
 		if ((ctx.mode !== "tui" && !(ctx.mode === "rpc" && process.env.SIMUL_FEED_DIR))
@@ -5907,8 +5950,8 @@ export default function simulFeed(pi: FeedApi) {
 	};
 
 	// The subagent binding only: change its row in the main feed.
-	const sub = (change: (row: SubRow, at: number) => void) => {
-		if (subId !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subId, change);
+	const sub = (change: (row: SubRow, at: number) => void, runs = false) => {
+		if (subRow !== undefined && MAIN !== undefined && !MAIN.closed) MAIN.subUpdate(subRow, change, runs);
 	};
 
 	// Session lifecycle ------------------------------------------------------
@@ -6203,6 +6246,7 @@ export default function simulFeed(pi: FeedApi) {
 				row.ended_at = row.ended_at ?? at;
 				row.tool = null;
 			});
+			subRow = undefined;
 		}
 	});
 
@@ -6219,10 +6263,7 @@ export default function simulFeed(pi: FeedApi) {
 			feed.setState();
 			feed.dirty();
 		} else if (r === "sub") {
-			sub(row => {
-				row.state = "running";
-				row.ended_at = null;
-			});
+			sub(subRuns, true);
 		}
 	});
 

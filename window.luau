@@ -48,13 +48,13 @@ if tern.runtime.os == "ios" then
 			end
 		end,
 	})
-	tern.route.link(Jump.route(function(cx: WindowCx, pane: number, session: number?)
-		Jump.switch_to(cx, pane, session)
-		cx.layout:focus(pane)
-	end))
+	tern.route.link(Jump.route(Jump.on_phone))
 	return
 end
 
+-- Before the rest loads: its hooks go to Tern through lib/step.luau, which
+-- names the step when Tern stops one.
+local tern = require("./lib/step").install(tern)
 local cache = require("./lib/cache")
 local publish = require("./lib/publish")
 local simul = require("./lib/simul")
@@ -506,6 +506,7 @@ local Cross: {
 	acted: boolean?, -- an act of yours publishes now: its list does not wait (`act_now`)
 	-- The block's action link: handles that roster's outbox at once.
 	act_now: (cx: WindowCx, pane: number) -> (),
+	publish_act: (result: nil, err: string?, cx: WindowCx?) -> (),
 	-- Checks a roster's rewind on the card every 100 ms while it waits
 	-- (lib/rewind_card.luau).
 	rewind_fast: (cx: WindowCx, pane: number) -> (),
@@ -570,6 +571,7 @@ local Cross: {
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
+Cross.MoveWindow.next = require("./lib/step").next
 
 -- Changes a shared key (lib/kv.luau `change`); raises when it cannot be read
 -- or written, as a failed write alone did: nothing is built on an empty value.
@@ -1722,17 +1724,7 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 			end
 		end
 	end
-	-- Every window's omp sessions and the sessions each one continues (the
-	-- host's facts cover the machine): a parent only another window lists is
-	-- alive (Links.released).
-	local sessions: { [string]: boolean } = {}
-	for _, facts in turns.panes do
-		if type(facts) == "table" and type(facts.omp_session) == "string" then
-			sessions[facts.omp_session] = true
-			for _, old in Contracts.read_forked_from(facts.forked_from) or {} do sessions[old] = true end
-		end
-	end
-	return { schema = turns.schema, at = turns.at, panes = panes, sessions = sessions }
+	return { schema = turns.schema, at = turns.at, panes = panes, sessions = require("./lib/links").sessions(turns.panes) }
 end
 
 -- The fixture's facts by pane, kept while their content stays the same (the
@@ -2246,11 +2238,15 @@ local function poll(cx: WindowCx)
 	local turns = read_turns()
 	Perf.mark(perf, "turns")
 	part()
+	-- A failed read is not an empty map: the poll then goes on with this VM's
+	-- last good times and writes nothing, so no dismissal or snooze is lost.
+	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
+	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil and (locals == nil or locals[item.pane]) then turns.panes[tostring(item.pane)] else nil
-		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now)
+		local state = Feed.settle(item.pane, if facts ~= nil then facts.feed else nil, str(item.state), now, stored[tostring(item.pane)])
 		if state ~= item.state then
 			local updated: any = table.clone(item)
 			updated.state = state
@@ -2263,20 +2259,19 @@ local function poll(cx: WindowCx)
 			guessed = if facts ~= nil then facts.guessed else nil,
 			cleared_at = if facts ~= nil then Feed.cleared_at(facts) else nil,
 			remote = locals ~= nil and not locals[item.pane],
+			unstarted = if Feed.unstarted(item.pane) then true else nil,
+			state_since = if facts ~= nil then Feed.state_since(facts.feed, str(item.state) or "unknown", now) else nil,
 			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
-	-- A failed read is not an empty map: the poll then goes on with this VM's
-	-- last good times and writes nothing, so no dismissal or snooze is lost.
-	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
-	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
 	if prev == nil and since_read then
 		prev = simul.stored_states(stored)
 	end
-	-- `away`: the daemon's panes while this window shows none of them. Their
-	-- spells stay, and an empty list says nothing about its agents.
+	-- `held`: the daemon's panes, whose spells stay. `away`: the same while
+	-- this window shows none of them; an empty list then says nothing about
+	-- its agents.
 	local ok_daemon, raw_daemon = pcall(tern.kv.get, require("./lib/daemon_panes").KEY)
-	local watched, away = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
-	local times, changed = simul.track(stored, states, now, watched, away)
+	local watched, away, held = require("./lib/daemon_panes").look(watching, ok_daemon, raw_daemon, infos, now)
+	local times, changed = simul.track(stored, states, now, watched, held, away ~= nil)
 	if since_read or Cross.since_good ~= nil then
 		Cross.since_good = times
 	end
@@ -2740,13 +2735,13 @@ end
 -- spawn at load counts against the 500 ms a window load gets.
 local watch_started = tern.runtime.os == "windows"
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
-	tern.sleep(SLEEP_MS):next(sleep_loop)
+	require("./lib/step").next(tern.sleep(SLEEP_MS), sleep_loop)
 	-- The move tick gets an `await` call of its own: at p90 30 ms beside a
 	-- drive of up to 48 ms, one call ran past Tern's 50 ms (tern.log,
 	-- 2026-12-15 perf lines: sleep.move max 55 ms).
-	if cx ~= nil then tern.sleep(0):next(Cross.move_tick) end
+	if cx ~= nil then require("./lib/step").next(tern.sleep(0), Cross.move_tick) end
 	if Cross.paused.timer ~= nil then
-		tern.sleep(0):next(Cross.sleep_drive)
+		require("./lib/step").next(tern.sleep(0), Cross.sleep_drive)
 		Perf.call(perf, "sleep.act", act_step, cx)
 	else
 		Perf.call(perf, "sleep", drive, 2, cx)
@@ -2962,7 +2957,7 @@ local function bring_back(cx: WindowCx, pane: number): boolean
 	end
 	if not moved then
 		-- Short: the dock's notice gives way to the key hints on a narrow window.
-		error("out of reach · X closes it", 0)
+		error("out of reach · x closes it", 0)
 	end
 	unparked[pane] = os.time()
 	reveal(cx, pane)
@@ -4804,7 +4799,7 @@ local real_verbs = {
 				Jump.switch_to(cx, near, nil)
 				cx.layout:focus(near)
 			end
-			cx.git:open(cwd, { how = if near ~= nil then "beside" else "tab" }):next(function(_pane: any, failure: any, now_cx: any)
+			require("./lib/step").next(cx.git:open(cwd, { how = if near ~= nil then "beside" else "tab" }), function(_pane: any, failure: any, now_cx: any)
 				if failure ~= nil and now_cx ~= nil then
 					now_cx:toast("error", "Simul could not open the git block", plain_error(failure))
 				end
@@ -5518,7 +5513,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 			end
 			local in_first, key = pcall(function() return cx:window_key() end)
 			if not in_first or key ~= "" then
-				error("out of reach here · b in the first window, or X closes it", 0)
+				error("out of reach here · b in the first window, or x closes it", 0)
 			end
 			if entry.working == true then
 				error("out of reach while it works · b again when it is idle", 0)
@@ -5543,7 +5538,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 						end
 					end
 					local why = if live == nil or live.file ~= file then "it is no longer the parked agent"
-						elseif exited then "its omp has exited · X closes it"
+						elseif exited then "its omp has exited · x closes it"
 						elseif live.working then "it started working · b again when it is idle"
 						elseif now_cx == nil then "no window to resume it in"
 						else nil
@@ -5860,6 +5855,7 @@ end
 local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	-- The action link can run before the first timer step: the waiting
 	-- messages of the last load come back first, so a save never skips them.
+	Perf.step(perf, "act read")
 	Cross.load_fills(cx)
 	local name = Contracts.window_name(cx:window_key())
 	local key = if remote == true then Contracts.window_ack_key(pane, name) else Contracts.ack_key(pane)
@@ -5908,6 +5904,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	end
 	local Actions = require("./lib/actions")
 	local ctx = make_ctx(cx, pane, remote)
+	Perf.step(perf, "act handle")
 	local acks, changed, outbox_ids = Actions.handle(cx, outbox, held, ctx)
 	-- A resume's message is kept before its ack can let the roster drop it.
 	Cross.save_fills(cx)
@@ -5915,6 +5912,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if changed then
 		require("./lib/kv").set(tern, key, acks)
 	end
+	Perf.step(perf, "act dispatch")
 	acks, changed = Actions.dispatch(cx, acks, ctx, outbox_ids)
 	if changed then
 		wrote = true
@@ -5924,6 +5922,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	if wrote and remote ~= true then
 		Cross.wake_roster(cx, pane)
 	end
+	Perf.step(perf, "act receipts")
 	acks = tick_receipts(cx, key, acks, ctx)
 	require("./lib/handoffs").note(key, acks)
 	Actions.watch_starts(cx, ctx)
@@ -6117,6 +6116,7 @@ function act_step(cx: WindowCx?)
 		Cross.save_fills(cx)
 		if dirty then
 			dirty = false
+			Perf.step(perf, "act publish")
 			publish_rosters(cx)
 		end
 		if failure ~= nil then
@@ -6172,14 +6172,28 @@ function Cross.act_now(cx: WindowCx, pane: number)
 	end
 	serving[pane] = true
 	gone_at[pane] = nil
+	local began = tern.now()
 	act_for(cx, pane)
-	if dirty then
-		dirty = false
-		Cross.acted = true
-		local ok, err = pcall(publish_rosters, cx)
-		Cross.acted = nil
-		if not ok then error(err, 0) end
+	if not dirty then return end
+	-- A link call past its budget pauses the link route, and Tern drops each
+	-- jump you tap meanwhile. So when the act took long, its list goes out in a
+	-- call of its own, at once after this one; until then `dirty` stays set,
+	-- for the action loop to publish if that call does not come. Not while
+	-- Tern holds such calls (a paused `await`): the list would wait with them.
+	if tern.now() - began >= Cross.Slice.MS and Cross.paused.await == nil then
+		require("./lib/step").next(tern.sleep(0), Cross.publish_act)
+	else
+		Cross.publish_act(nil, nil, cx)
 	end
+end
+
+function Cross.publish_act(_: nil, _err: string?, cx: WindowCx?)
+	if cx == nil or not dirty then return end
+	dirty = false
+	Cross.acted = true
+	local ok, err = pcall(Perf.call, perf, "act_list", publish_rosters, cx)
+	Cross.acted = nil
+	if not ok then error(err, 0) end
 end
 
 -- Another window's roster: its records that name agents here, now (an
@@ -6266,7 +6280,7 @@ end)
 -- A reload need not emit window_start, so the drivers start at load; the
 -- sleep loop's first call starts the watch loop.
 start_chains()
-tern.sleep(SLEEP_MS // 2):next(sleep_loop)
+require("./lib/step").next(tern.sleep(SLEEP_MS // 2), sleep_loop)
 tern.timer(500, function(cx: WindowCx?)
 	pcall(migrate, cx)
 end)

@@ -789,6 +789,13 @@ function Feed.state(value: any, reported: string?, now: number): string
 	return reported or "unknown"
 end
 
+-- When the feed's state began, if the feed is fresh and reports `state`: a
+-- dialog it does not name leaves it `working` while Tern says `waiting_input`,
+-- and its time then is the turn's, not the question's.
+function Feed.state_since(value: any, state: string, now: number): number?
+	return if Feed.state(value, nil, now) == state and number(value.state_since) then value.state_since else nil
+end
+
 -- Tern's `working` that omp never began. Tern lists an agent as working from
 -- the moment it hands omp a prompt until omp ends a turn, so a prompt omp
 -- refuses before any turn starts leaves the agent working in Tern's list for
@@ -801,7 +808,10 @@ end
 -- after it, shows that no turn started: the agent is idle. A turn that ends
 -- and starts again (`state_since` after the start) and a compaction or retry
 -- keep Tern's word. The start is when this VM first saw the working, so after
--- a reload the correction waits for the feed's next write.
+-- a reload the correction waits for the feed's next write. A corrected idle
+-- is stored as `unstarted` (`simul.track`): a new VM (a move, a reload, a
+-- reopened window) that gets that spell as `stored` keeps it while the feed
+-- has been idle since before it, so a dismissal of it stays.
 --
 -- Tern still lists the agent as working, and an `ask` to a pane that Tern
 -- holds a prompt for is refused (Tern 0.9.10, docs/guide/replying.md: steer and follow-up), so
@@ -811,7 +821,7 @@ Feed.UNSTARTED_S = 30
 type Spell = { from: number, unstarted: boolean }
 local spells: { [number]: Spell } = {}
 
-function Feed.settle(pane: number, value: any, reported: string?, now: number): string
+function Feed.settle(pane: number, value: any, reported: string?, now: number, stored: { state: string, at: number, unstarted: boolean? }?): string
 	if reported ~= "working" then
 		spells[pane] = nil
 		return Feed.state(value, reported, now)
@@ -820,6 +830,10 @@ function Feed.settle(pane: number, value: any, reported: string?, now: number): 
 	if spell == nil then
 		spell = { from = now, unstarted = false }
 		spells[pane] = spell
+	end
+	if stored ~= nil and stored.state == "idle" and stored.unstarted and Feed.fresh(value, now)
+		and number(value.state_since) and value.state_since <= stored.at then
+		spell.from = math.min(spell.from, value.state_since)
 	end
 	spell.unstarted = Feed.fresh(value, now) and value.state == "idle" and not value.compacting and not value.retrying
 		and number(value.state_since) and value.state_since <= spell.from and value.updated_at >= spell.from + Feed.UNSTARTED_S

@@ -11,6 +11,8 @@ local Requests = require("./move_requests")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Window = { FENCE = "folder_move_host_fence_v1" }
+-- Hands `fn` to an awaitable; Simul's window puts lib/step.luau's here.
+function Window.next(awaitable, fn) awaitable:next(fn) end
 local INVENTORY, COMMAND, LEADER = "folder_move_inventory_v1", "folder_move_command_v1", "folder_move_leader_v1"
 local second, owner_busy, coordinator, window_name = -math.huge, nil, nil, nil
 local pane_store
@@ -241,7 +243,7 @@ local function procs(cx, root, done)
 	if not cx then return done(nil, PLACEHOLDER, cx) end
 	local ok, task = pcall(function() return cx.procs:list({ cwd = canon(root), limit = 5000 }) end)
 	if not ok then return done(nil, tostring(task), cx) end
-	task:next(Window.protect_job(done, function(list, err, fresh)
+	Window.next(task, Window.protect_job(done, function(list, err, fresh)
 		if not list or list.more ~= 0 or not list["local"] then return done(nil, err or controller() .. " cannot verify the local processes", fresh) end
 		local found = {}
 		for _, p in list.processes do if under(p.cwd, root) then found[p.pid] = p end end
@@ -369,7 +371,7 @@ local session_file
 
 local function wait_exit(cx, entry, started, done)
 	if not cx then return done("uncertain", PLACEHOLDER) end
-	cx.procs:find(entry.pid):next(function(p, err, fresh)
+	Window.next(cx.procs:find(entry.pid), function(p, err, fresh)
 		if err then return done("uncertain", err) end
 		if not p or p.started ~= entry.started then
 			return session_file(entry, entry.cwd, false, function(file)

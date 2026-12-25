@@ -8,7 +8,7 @@ export interface ProjectFacts {
 	root_entries?: readonly string[];
 	markerExists?(relative: string, bridge?: MarkerRoots): boolean;
 	kata_project: string | null;
-	/** Anchors that only match project entries (Anchors.denyAnchor). */
+	/** Anchors that only match project entries (Anchors.denyAnchors). */
 	deny_anchors?: readonly string[];
 }
 export interface Which {

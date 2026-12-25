@@ -152,7 +152,7 @@ local F = {}
 F.current = nil :: any
 local spheres_file_key: string? = nil
 local which_cache: { [string]: { string } } = {}
-type FolderHit = { names: { string }, counterpart: string? }
+type FolderHit = { names: { string }, counterpart: string?, source: string? }
 local folder_cache: { [string]: FolderHit } = {}
 local runtime_io: any = nil
 local focus_text: string? = nil
@@ -251,7 +251,9 @@ function F.memberships(agents: { any }, io: any?, locals: { [number]: boolean }?
 				collect(reg, agent.cwd, now, awaiting)
 				collect(reg, agent.home, now, awaiting)
 			end
-			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "")
+			local source = if #reg.spheres > 0 then Spheres.checkout_source(aliases.values[agent.cwd or ""] or agent.cwd or "", io.fs, reg.home, roots,
+				if runtime then folder_resolver(now, awaiting) else nil) else nil
+			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "") .. "\0" .. (source or "")
 			local hit = used[anchor] or (if dynamic then nil else which_cache[anchor])
 			if hit == nil then
 				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots, marker_path,
@@ -344,6 +346,10 @@ function F.folder_memberships(snapshot: any, places: { any }, background: { any 
 			local cwd = row.cwd or row.c
 			if type(cwd) == "string" and out[cwd] == nil then
 				local hit = if snapshot.dynamic then nil else folder_cache[cwd]
+				local source = if snapshot.dynamic or #snapshot.reg.spheres == 0 then nil
+					else Spheres.checkout_source(aliases.values[cwd] or cwd, snapshot.fs, snapshot.reg.home, snapshot.roots,
+						if snapshot.real then folder_resolver(snapshot.now, snapshot.paths) else nil)
+				if hit and hit.source ~= source then hit = nil end
 				local counterpart = if hit then hit.counterpart else anchor(cwd)
 				if snapshot.real then
 					collect(snapshot.reg, cwd, snapshot.now, snapshot.paths)
@@ -355,7 +361,7 @@ function F.folder_memberships(snapshot: any, places: { any }, background: { any 
 					out[cwd] = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots, marker_path,
 						if snapshot.real then folder_resolver(snapshot.now, snapshot.paths) else nil)
 				end
-				if not snapshot.dynamic then used[cwd] = hit or { names = out[cwd], counterpart = counterpart } end
+				if not snapshot.dynamic then used[cwd] = hit or { names = out[cwd], counterpart = counterpart, source = source } end
 			end
 		end
 	end

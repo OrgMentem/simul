@@ -380,7 +380,8 @@ function indexInfo(root: string, rows: Change[]) {
 }
 
 /** The secret scan over the blobs a commit or push adds. A current hit (no `commit`) on an MCP field also names that
- * field, so Move to secrets acts on exactly it. */
+ * field, so Move to secrets acts on exactly it. Fields that share a line make one hit, which names one of them;
+ * the next scan names the next. */
 function scanChanges(root: string, changes: Change[], objects?: Store, commit?: string): SecretHit[] {
 	const blobs: { path: string; text: string }[] = [];
 	for (const change of changes) {
@@ -394,7 +395,7 @@ function scanChanges(root: string, changes: Change[], objects?: Store, commit?: 
 	if (!commit) for (const blob of blobs) if (/\.json$/.test(blob.path)) fields.set(blob.path, mcpFindings(blob.path, blob.text).filter(row => row.server));
 	return scanBlobs(blobs).map(hit => {
 		const field = fields.get(hit.path)?.filter(row => row.line === hit.line && row.category === hit.category);
-		const one = field?.length === 1 ? field[0] : undefined;
+		const one = field?.[0];
 		return { path: hit.path, line: hit.line, category: hit.category, ...(commit && { commit }), ...(one && { server: one.server, in: one.in, key: one.key }) };
 	});
 }

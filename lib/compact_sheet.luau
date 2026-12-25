@@ -229,10 +229,12 @@ local function estimate(f: Facts, id: string): Estimate.Estimate
 end
 
 -- What the next send meets: a cold card that omp compacts first, that
--- carries omp's idle summary, or whose send passes the cold warning.
+-- carries omp's idle summary, or whose send passes the cold warning. An agent
+-- that waits for an answer takes no message first: an answer runs no pick
+-- (lib/v_cold.luau `V.hold`), so a command for later is all it can take.
 local function sends_cold(f: Facts): boolean
 	local cf = f.cf
-	if cf == nil or f.agent.state == "working" then return false end
+	if cf == nil or f.agent.state == "working" or f.agent.state == "waiting_input" then return false end
 	return f.omp_runs or cf.summary ~= nil or Cold.warns(cf, f.d.settings)
 end
 

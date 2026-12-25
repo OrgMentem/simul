@@ -748,3 +748,102 @@ test("recover does not call the requested journal missing when only its linked U
 		expect(result.reply?.missing).toBeUndefined();
 	} finally { f.close(); }
 });
+
+for (const kind of ["a patch", "a new file"]) test(`Finish still works after a second death while it writes ${kind}`, () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item"), mcp = json(path.join(f.a, "mcp.json"), { mcpServers: { item: { command: "true" } } });
+		const draft = f.plan(kind === "a patch" ? { op: "edit", path: file, fields: { description: "Kit value" } } : { op: "delete", path: mcp, name: "item", kind: "mcp" });
+		const i = draft.steps.findIndex(step => step.type === (kind === "a patch" ? "patch" : "file"));
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `staged:${i}`).crash).toBe("SIGKILL");
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, `scratch-allocated:${i}`).crash).toBe("SIGKILL");
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(f.undo(draft).phase).toBe("done");
+	} finally { f.close(); }
+}, 120_000);
+
+test("Keep puts no MCP server in the Trash that the change never took out", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a); f.grant(f.b);
+		const server = (arg: string) => ({ mcpServers: { one: { command: "/bin/sh", args: [arg] } } });
+		const from = json(path.join(f.a, "mcp.json"), server("first"));
+		const draft = f.plan({ op: "move", path: from, name: "one", kind: "mcp", destination: f.b });
+		const i = draft.steps.findIndex(step => step.type === "patch");
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `intent:${i}`).crash).toBe("SIGKILL");
+		json(from, server("edited"));
+		const kept = f.ok(["recover", draft.id, "keep", "--yes"]) as unknown as { phase: string; kept?: string[] };
+		expect(kept.phase).toBe("kept");
+		expect(kept.kept).toBeUndefined();
+		expect(fs.readdirSync(f.rel(".Trash"))).toEqual([]);
+	} finally { f.close(); }
+}, 120_000);
+
+test("Keep ends a Replace when the Trash takes nothing, and names the journal that holds the server", () => {
+	const f = fixture();
+	try {
+		const server = (arg: string) => ({ mcpServers: { one: { command: "/bin/sh", args: [arg] } } });
+		const shelf = json(path.join(f.shelf, "mcp.json"), server("SHELF"));
+		json(path.join(f.b, "mcp.json"), server("REPLACED"));
+		f.grant(f.b);
+		const draft = f.plan({ op: "replace", path: shelf, name: "one", kind: "mcp", destination: f.b });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "intent:1").crash).toBe("SIGKILL");
+		// A file where each platform's Trash folder goes.
+		fs.rmSync(f.rel(".Trash"), { recursive: true });
+		write(f.rel(".Trash"), "");
+		write(f.rel("data/Trash"), "");
+		const kept = f.ok(["recover", draft.id, "keep", "--yes"]) as unknown as { phase: string; kept: string[] };
+		expect(kept.phase).toBe("kept");
+		expect(kept.kept).toEqual([f.rel("state/simul/kit-journal", `${draft.id}.json`)]);
+		expect(read(kept.kept[0])).toContain("REPLACED");
+	} finally { f.close(); }
+}, 120_000);
+
+for (const choice of ["put-back", "keep"]) test(`${choice} after an interrupted Replace from the Shelf does not lose the replaced server`, () => {
+	const f = fixture();
+	try {
+		const server = (arg: string) => ({ mcpServers: { one: { command: "/bin/sh", args: [arg] } } });
+		const shelf = json(path.join(f.shelf, "mcp.json"), server("SHELF")), live = json(path.join(f.b, "mcp.json"), server("REPLACED"));
+		f.grant(f.b);
+		const draft = f.plan({ op: "replace", path: shelf, name: "one", kind: "mcp", destination: f.b });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "intent:1").crash).toBe("SIGKILL");
+		// An edit of the second file before the user recovers: Finish can no longer run.
+		json(shelf, server("EDITED"));
+		if (choice === "put-back") {
+			expect(f.ok(["recover", draft.id]).actions).toContain("put-back");
+			f.ok(["recover", draft.id, "put-back", "--yes"]);
+			expect(read(live)).toContain("REPLACED");
+		} else {
+			const kept = f.ok(["recover", draft.id, "keep", "--yes"]) as unknown as { phase: string; kept: string[] };
+			expect(kept.phase).toBe("kept");
+			expect(kept.kept).toHaveLength(1);
+			expect(JSON.parse(read(kept.kept[0])).mcpServers.one.args).toEqual(["REPLACED"]);
+		}
+	} finally { f.close(); }
+}, 120_000);
+
+test("Keep removes the scratch file of an interrupted edit", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item"), draft = f.plan({ op: "edit", path: file, fields: { description: "Kit value" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		f.ok(["recover", draft.id, "keep", "--yes"]);
+		expect(fs.readdirSync(path.dirname(file))).toEqual(["SKILL.md"]);
+	} finally { f.close(); }
+}, 120_000);
+
+test("Keep ends a change whose item folder is now a file, and names what it could not reach", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item"), draft = f.plan({ op: "edit", path: file, fields: { description: "Kit value" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		fs.rmSync(path.dirname(file), { recursive: true });
+		write(path.dirname(file), "not a folder");
+		const kept = f.ok(["recover", draft.id, "keep", "--yes"]) as unknown as { phase: string; kept: string[] };
+		expect(kept.phase).toBe("kept");
+		expect(kept.kept).toEqual([expect.stringContaining(".kit-write-")]);
+	} finally { f.close(); }
+}, 120_000);

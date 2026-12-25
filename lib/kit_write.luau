@@ -18,7 +18,7 @@ labels["attach-bundle"] = "Also use"
 labels["move-learned"] = "Move learned skill"
 labels["restore-policy"] = "Restore spheres file"
 labels["secret-store"], labels["secret-move"], labels["secret-keychain"], labels["secret-add-recipient"] =
-	"Store as secret", "Move to secrets", "Use Keychain entry", "Add this host"
+	"Store as secret", "Move to secrets", "Use Keychain entry", "Add a host"
 Write.labels = labels
 
 local function buffer(value)
@@ -942,9 +942,16 @@ end
 
 local function kept_notice(st, raw)
 	if not raw or not raw.kept or #raw.kept == 0 then return end
-	st.write.error = "Kept changed files at " .. table.concat(raw.kept, ", ")
+	-- `retained` says what each path is: a hidden copy, or an entry that Kit put in the Trash.
+	local said, lines, other = {}, {}, {}
+	for _, notice in raw.retained or {} do said[notice.path] = notice.message end
+	for _, file in raw.kept do
+		if said[file] then table.insert(lines, said[file]) else table.insert(other, file) end
+	end
+	if #other > 0 then table.insert(lines, "Kept changed files at " .. table.concat(other, ", ")) end
+	st.write.error = table.concat(lines, " · ")
 	if st.model then
-		for _, file in raw.kept do table.insert(st.model.notices, { path = file, message = "Kit kept the original" }) end
+		for _, file in raw.kept do table.insert(st.model.notices, { path = file, message = said[file] or "Kit kept the original" }) end
 	end
 end
 
@@ -3202,12 +3209,13 @@ Write.SECRET_REASONS = {
 	["no-sops"] = "This host needs sops 3.12 or later. Install or update sops.",
 	["no-store"] = "The Kit folder has no secrets file.",
 	["missing-name"] = "The secrets file has no entry with this name.",
-	["not-recipient"] = "This host's key cannot read the secrets file. Add this host from a host that has a key.",
+	["not-recipient"] = "This host's key cannot read the secrets file. On a host that has a key, select Add a host.",
 	["not-mac"] = "Keychain entries are only on a Mac.",
 	["no-entry"] = "The Keychain entry does not exist.",
 }
 local SECRET_RANK = { set = 1, keychain = 1, ["not-readable"] = 2 }
 local SECRET_FIELDS = { store = { "name", "key", "value" }, keychain = { "service", "account" }, ["add-host"] = { "recipient" } }
+Write.SECRET_FIELDS = SECRET_FIELDS
 
 local function secrets(st)
 	st.secrets = st.secrets or {}
@@ -3235,13 +3243,27 @@ function Write.secret_problem(st)
 	return sec and (sec.error or sec.status and sec.status.problem)
 end
 
--- Detector findings of the status: by file and line, or all of an MCP server.
-function Write.secret_finding(st, path, line)
+-- Whether a finding is the field that `field` names; a `field` without a server names none, so any matches.
+local function same_field(finding, field)
+	return not (field and field.server) or finding.server == field.server and finding["in"] == field["in"] and finding.key == field.key
+end
+
+-- Detector findings of the status: by file, line and field, or all of an MCP server.
+function Write.secret_finding(st, path, line, field)
 	local status = st.secrets and st.secrets.status
 	for _, finding in (status and status.findings) or {} do
-		if finding.path == path and finding.line == line then return finding end
+		if finding.path == path and finding.line == line and same_field(finding, field) then return finding end
 	end
 	return nil
+end
+
+-- The value of an action on one finding. Fields of compact JSON share a line, so it names the field too;
+-- `%`, `:` and `/` in a name are encoded.
+function Write.secret_value(finding)
+	local value = finding.path .. ":" .. tostring(finding.line)
+	if not (finding.server and finding["in"] and finding.key) then return value end
+	local function part(name) return (name:gsub("[%%:/]", function(c) return string.format("%%%02X", string.byte(c)) end)) end
+	return value .. ":" .. finding["in"] .. ":" .. part(finding.server) .. ":" .. part(finding.key)
 end
 
 function Write.secret_findings(st, item)
@@ -3292,17 +3314,22 @@ end
 
 -- The status finding, or the plaintext-secret refusal of the open draft:
 -- that one names the server field when the value is already in the file.
-function Write.secret_target(st, path, line)
-	local finding = Write.secret_finding(st, path, line)
+function Write.secret_target(st, path, line, field)
+	local finding = Write.secret_finding(st, path, line, field)
 	if finding and finding.server then return finding end
 	local plaintext = st.write.plaintext
-	if plaintext and plaintext.path == path and plaintext.line == line and plaintext.server then return plaintext end
+	if plaintext and plaintext.path == path and plaintext.line == line and plaintext.server and same_field(plaintext, field) then return plaintext end
 	return finding
 end
 
 local function finding_value(st, value)
-	local path, line = (value or ""):match("^(/.*):(%d+)$")
-	return path and Write.secret_target(st, path, tonumber(line))
+	local path, line, group, server, key = (value or ""):match("^(/.*):(%d+):(%a+):([^:/]*):([^:/]*)$")
+	if not path then
+		path, line = (value or ""):match("^(/.*):(%d+)$")
+		return path and Write.secret_target(st, path, tonumber(line))
+	end
+	local function name(part) return (part:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)) end
+	return Write.secret_target(st, path, tonumber(line), { server = name(server), ["in"] = group, key = name(key) })
 end
 
 local function open_form(st, kind, extra)
@@ -3342,7 +3369,10 @@ function Write.secret_act(st, act, value, row_item)
 		st.callbacks.focus("main.app")
 	elseif act == "kit-w-secret-review" then
 		local finding = finding_value(st, value)
-		if finding then st.proactive_panel = { kind = "rule-secret", path = finding.path, line = finding.line, category = finding.category } end
+		if finding then
+			st.proactive_panel = { kind = "rule-secret", path = finding.path, line = finding.line, category = finding.category,
+				server = finding.server, ["in"] = finding["in"], key = finding.key }
+		end
 	elseif act == "kit-w-secret-move" then
 		local ref = finding_ref(finding_value(st, value))
 		if ref then
@@ -3350,8 +3380,9 @@ function Write.secret_act(st, act, value, row_item)
 			secret_draft(st, "move", { item = ref })
 		end
 	elseif act == "kit-w-secret-keychain" then
-		local ref = finding_ref(finding_value(st, value))
-		if ref then open_form(st, "keychain", { item = ref, line = tonumber(value:match(":(%d+)$")) }) end
+		local finding = finding_value(st, value)
+		local ref = finding_ref(finding)
+		if ref then open_form(st, "keychain", { item = ref, line = finding.line }) end
 	elseif act == "kit-w-secret-store" then
 		local item = row_item or Write.item(st, st.selected)
 		if item and item.kind == "mcp" and Write.can_item(item) then

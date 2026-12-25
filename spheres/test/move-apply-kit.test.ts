@@ -9,6 +9,9 @@ import { digest, type Plan } from "../src/move/common.ts";
 import { skill } from "./kit-engine-fixture.ts";
 import { planStartup } from "../src/plan.ts";
 import { readSpheresFile } from "../src/spheres-file.ts";
+import { relocation } from "../src/kit/relocate.ts";
+import { toolProblem } from "../src/kit/secret-steps.ts";
+import { randomUUID } from "node:crypto";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -488,4 +491,70 @@ test.each(["parent alias", "link to the bundle"])("Undo detaches a bundle after 
 	expect(other.bundles).toEqual([]);
 	// The link moves with its target, so its text stays; the alias names nothing now.
 	expect(work.bundles).toEqual([spelling === "parent alias" ? path.join(d.to, ".agents") : linked]);
+});
+
+const secretTools = !(["sops", "age", "age-keygen"] as const).some(toolProblem);
+
+test.skipIf(!secretTools)("Undo of Move to secrets still works after its folder moves", () => {
+	f = fixture();
+	const kit = kitCommand(f), src = path.join(f.from, ".agents"), mcp = path.join(src, "mcp.json");
+	const token = "ghp_" + "S8kitFixtureT0ken9w8e7r6t5y4u3i2";
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	skill(src, "one");
+	put(mcp, { mcpServers: { tool: { command: "/bin/sh", env: { GITHUB_TOKEN: token } } } });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	kit(["consent", "grant", "-", "--yes"], { target: src });
+	kit(["secret", "init-key", "-"], {});
+	const { draft } = kit(["secret", "move", "-"], { item: { path: mcp, server: "tool", in: "env", key: "GITHUB_TOKEN" } });
+	kit(["apply", draft.id, draft.effect, "--yes"]);
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+	expect(kit(["undo", draft.id, "--yes"]).phase).toBe("done");
+	expect(fs.readFileSync(path.join(f.to, ".agents", "mcp.json"), "utf8")).toContain(token);
+}, 60_000);
+
+test("Undo of one Allow for two folders still works after one of them moves", () => {
+	f = fixture();
+	const kit = kitCommand(f), one = path.join(f.root, "one"), two = path.join(f.from, ".agents");
+	fs.mkdirSync(one);
+	fs.mkdirSync(two);
+	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });
+	const operation = randomUUID();
+	kit(["consent", "grant", "-", "--yes"], { target: one, with: [two], operation });
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+	expect(kit(["consent", "undo", operation, "--yes"])).toMatchObject({ undone: true });
+}, 60_000);
+
+test("a folder move relocates the paths of every Kit step type", () => {
+	// The union is the list: a new step type needs a sample here, and a case in relocate.ts.
+	const declared = [["engine/steps.ts", "Step"], ["engine/steps.ts", "SourceMarker"], ["engine/folder-steps.ts", "FolderStep"], ["secret-steps.ts", "SecretStep"]]
+		.flatMap(([file, name]) => {
+			const source = fs.readFileSync(path.join(import.meta.dir, "../src/kit", file), "utf8");
+			const block = source.match(new RegExp(`^(?:export )?type ${name} =[\\s\\S]*?\\n(?:\\n|(?=export|type|interface))`, "m"))![0];
+			return [...block.matchAll(/\btype: "([a-z-]+)"/g)].map(match => match[1]);
+		});
+	const at = (name: string) => `/home/test/from/${name}`;
+	const move = { from: at("a"), to: at("b") }, staged = { ...move, stage: at("s") };
+	const side = { kind: "plain", mac: "m", key: at("key"), source: { sops: { name: "n", store: at("store") } } };
+	const chez = { target: at("t"), source: at("s"), backup: at("k"), config: {} };
+	const samples: Record<string, object> = {
+		move, copy: staged, publish: staged, retire: { ...staged, tomb: at("tomb") }, "stage-tree": staged, "publish-bundle": move,
+		"hold-original": { ...move, copy: at("c") }, "restore-original": { ...staged, copy: at("c") },
+		"check-staged": { root: at("r"), stagedRoot: at("t"), entries: [{ source: at("s"), copy: at("c") }] },
+		"drop-copy": { path: at("p"), stage: at("s") }, mkdir: { path: at("p"), stage: at("s") }, rmdir: { path: at("p") },
+		"source-proof": { path: at("p") }, "source-marker": { path: at("p") }, file: { path: at("p") },
+		"hold-folders": { ...move, folders: [{ path: at("p") }] }, "return-folder": move,
+		patch: { path: at("p"), format: "json", edits: [] }, deploy: { source: at("s"), target: at("t"), config: {}, before: "d" },
+		backup: { source: at("s"), target: at("t") }, "chez-add": chez, "chez-forget": chez,
+		link: { path: at("p"), target: at("t") }, "stow-check": { config: {}, links: [{ path: at("p"), target: at("t") }] },
+		"secret-file": { path: at("p") }, "secret-ref": { path: at("p"), before: side, after: { kind: "absent" } },
+	};
+	expect(Object.keys(samples).sort()).toEqual([...new Set(declared)].sort());
+	const { journal } = relocation({ from: "/home/test/from", to: "/home/test/to", home: "/home/test", policy: "/home/test/spheres.json",
+		parents: {} as never, links: [], drops: [] });
+	for (const [type, sample] of Object.entries(samples)) {
+		const record = { plan: { steps: [{ type, ...structuredClone(sample) }], access: [] }, inverse: [] };
+		journal(record as never);
+		expect(`${type} ${JSON.stringify(record.plan.steps)}`).not.toContain("/home/test/from/");
+	}
 });

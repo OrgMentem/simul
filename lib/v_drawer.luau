@@ -329,6 +329,11 @@ local function highlight(m: Ctx, j: number): (number | string)?
 	if stop ~= nil and stop.kind == "other" and j == 0 then
 		return "other"
 	end
+	-- A choice's own answer in a form (lib/ask_keys.luau): its Other… row. A
+	-- text field has no list; its group takes the mark.
+	if stop ~= nil and stop.kind == "field" and stop.fi == j then
+		return "other"
+	end
 	return m.s.touched[j]
 end
 
@@ -480,7 +485,8 @@ local function form_field(node: any, m: Ctx, path: string, at: number?): any
 				elseif sf ~= nil then sf.question .. "…"
 				elseif lf.label ~= "" then lf.label .. "…"
 				else "Your answer…"
-			table.insert(kids, U.div("ar-dw-group" .. (if line then " is-line" else ""), {
+			table.insert(kids, U.div("ar-dw-group" .. (if line then " is-line" else "")
+				.. (if m.stop ~= nil and m.stop.kind == "field" and m.stop.fi == j then " is-keyed" else ""), {
 				m.field(m.ctx, m.agent, fkey, hint, open == fkey, lf.value),
 			}, gkey))
 		end
@@ -1431,6 +1437,25 @@ function V.field_base(ui: C.Ui, agent: C.Agent): string?
 	local key = Model.answer_input_key(ui, agent)
 	local group = Model.answer_input_group(ui, agent)
 	return if group ~= nil then s.fields[key .. "@" .. group] or s.fields[key] else s.fields[key]
+end
+
+-- The node path of the dialog keys' stop in the card at `card`, for the
+-- roster's reveal: the drawer's row or field, else the card's own row.
+function V.stop_path(ui: C.Ui, agent: C.Agent, live: C.Live, stop: AskKeys.Stop, card: string): string?
+	local s = state_of(ui, agent.pane)
+	if s ~= nil and s.card ~= nil and next(s.nodes) ~= nil then
+		for path, node in s.nodes do
+			if node.kind == "row" and node.field == stop.fi and (if stop.n ~= nil then node.n == stop.n else node.other == true) then
+				return path
+			end
+		end
+		return if stop.fi ~= nil then s.fields["f" .. stop.fi] else nil
+	end
+	local ask = card .. ".scroll.inner.ask."
+	if stop.fi ~= nil then
+		return ask .. "g" .. stop.fi .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
+	end
+	return ask .. (if stop.n == nil then "other" elseif live.bare then "o" .. stop.n else "note" .. stop.n)
 end
 
 -- What a focus on `id` in the roster of `ui` opens: the pane, the card's field

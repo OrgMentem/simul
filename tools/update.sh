@@ -216,6 +216,17 @@ check() {
 	fi
 }
 
+# When process $1 started, as text that stays the same for as long as it runs. Linux keeps that as ticks since
+# this boot, where `ps` works it out from a wall clock that a time correction moves. Elsewhere `ps` has it.
+started() {
+	if [ -r "/proc/$1/stat" ] && boot=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null); then
+		# Field 22; the command name before it can hold spaces and parentheses.
+		tr '\n' ' ' <"/proc/$1/stat" | sed 's/.*) //' | awk -v boot="$boot" '{ print boot ":" $20 }'
+	else
+		LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null
+	fi
+}
+
 # The data folder's advisory lock serializes acquire and stale recovery.
 # Keep the PID lock so a script from the outgoing release still sees us.
 take_lock() (
@@ -225,14 +236,20 @@ take_lock() (
 		holder=$(cat "$lock/pid" 2>/dev/null) || holder=
 		if [ -n "$holder" ]; then
 			case $holder in 0* | *[!0-9]*) exit 3 ;; esac
-			! kill -0 "$holder" 2>/dev/null || exit 3
+			if kill -0 "$holder" 2>/dev/null; then
+				# Another process can have a dead holder's PID: its start time then differs. A lock without one, or
+				# a system that cannot give it, counts the PID as the holder.
+				was=$(cat "$lock/start" 2>/dev/null) && is=$(started "$holder") &&
+					[ -n "$was" ] && [ -n "$is" ] && [ "$was" != "$is" ] || exit 3
+			fi
 		else
 			# The outgoing script might still be about to publish its PID.
 			[ -n "$(find "$lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || exit 3
 		fi
 		mv "$lock" "$lock.stale.$$" 2>/dev/null && rm -rf "$lock.stale.$$" && mkdir "$lock" 2>/dev/null || exit 3
 	fi
-	# A process must publish its PID before doing work under this lock.
+	# A process must publish its PID before doing work under this lock; its start time goes first.
+	started $$ >"$lock/start" || :
 	echo $$ >"$lock/pid" || { rm -rf "$lock"; exit 1; }
 )
 

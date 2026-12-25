@@ -66,8 +66,9 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- out; `next offset` is -1 when no line boundary was seen in a read that began
 -- mid-file. Candidates are the lines the facts need: todo and ask results,
 -- assistant entries (tool calls and final text), user and guest prompts, hidden
--- messages as stubs of their kind, and an ask call's start as a stub
--- (`tool_start`: omp's restore runs a pending ask again). A candidate longer
+-- messages as stubs of their kind, and the start of an ask or of an `eval`
+-- cell as a stub (`tool_start`: omp's restore runs a pending ask again, and
+-- /retry a cell that asked). A candidate longer
 -- than the line cap is cut to cap + 1 bytes (`advance` stubs it); an
 -- assistant entry that holds an ask call (`ask_cap`) may take the output cap,
 -- so the card can show the form even if it shares a large entry with
@@ -134,8 +135,9 @@ if [ "$skip" = 1 ]; then first_line=2; fi
 awk -v cap="$line_cap" -v ask_cap="$out_cap" -v first_line="$first_line" -v last_line="$n" '
 NR > last_line { exit }
 NR < first_line { next }
-index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 && index($0, "\"toolName\":\"ask\"") && match($0, /"toolCallId":"[^"]*"/) {
-  print "{\"type\":\"tool_start\",\"toolName\":\"ask\"," substr($0, RSTART, RLENGTH) "}"
+index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 && match($0, /"toolName":"(ask|eval)"/) {
+  tool = substr($0, RSTART, RLENGTH)
+  if (match($0, /"toolCallId":"[^"]*"/)) print "{\"type\":\"tool_start\"," tool "," substr($0, RSTART, RLENGTH) "}"
   next
 }
 # The opening id comes from details, not from the id of the entry.
@@ -2662,15 +2664,16 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		end
 		if entry.type == "tool_start" then
 			-- omp's restore ran the last ask call again after its process exit
-			-- ended it ("Ask input was cancelled"): the call waits once more,
-			-- with its form and its dialog. A start of a call that still waits,
-			-- or of another call, changes nothing.
+			-- ended it ("Ask input was cancelled"), or /retry ran the `eval`
+			-- cell that asked: the call waits once more, with its form and its
+			-- dialog. A start of a call that still waits, or of another call,
+			-- changes nothing.
 			local seen = asked[pane]
-			if entry.toolName == "ask" and ended_asks[pane] == entry.toolCallId then
+			if ended_asks[pane] == entry.toolCallId then
 				ended_asks[pane] = nil
 			end
 			local last = if seen ~= nil then seen.last else nil
-			if entry.toolName == "ask" and seen ~= nil and last ~= nil and seen.call == nil and entry.toolCallId == last.call then
+			if seen ~= nil and last ~= nil and seen.call == nil and entry.toolCallId == last.call then
 				seen.call, seen.html, seen.file, seen.form = last.call, last.html, last.file, nil
 				if last.dialog ~= nil then
 					facts.dialog = last.dialog
@@ -3026,8 +3029,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			if message.toolName == "todo" then
 				listed(message.details)
-			elseif message.toolName == "ask" or (message.toolName == "eval" and not runs_on and asked[pane] ~= nil and asked[pane].call ~= nil
+			elseif message.toolName == "ask" or (not runs_on and asked[pane] ~= nil and asked[pane].call ~= nil
 				and message.toolCallId == asked[pane].call) then
+				-- The reader's stub of an `eval` cell's result names no tool.
 				-- Its posts were what it asked about; later ones go with the next call.
 				posts[pane] = nil
 				-- Only a call this turn showed: its form says which answers to mask.

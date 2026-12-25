@@ -473,6 +473,160 @@ test("A daily check that refuses a newer commit keeps the waiting update", () =>
 	} finally { f.close(); }
 });
 
+test("A host without a source's fetch lists it, attaches, updates and undoes", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		// What another host, or one that lost Kit's state, has: the Kit record and the installed files, no fetch.
+		const fetches = f.rel("state/simul/kit-sources/fetches");
+		const forget = () => fs.rmSync(fetches, { recursive: true, force: true });
+		forget();
+		expect(f.current(before.id).skills.map(entry => entry.name)).toEqual([skillName]);
+		expect(fs.existsSync(fetches)).toBe(false);
+		f.apply(f.source<{ draft: SourceDraft }>("attach", { id: before.id, spheres: ["b"] }).draft);
+		expect(fs.existsSync(fetches)).toBe(false);
+		f.source("configure", { id: before.id, setting: "tell" });
+		const next = remote.markdown();
+		expect(f.check(before.id).row.pending?.commit).toBe(next);
+		forget();
+		// The waiting update's own fetch is gone too, so Check makes it again.
+		f.source("pin", { id: before.id, ref: "main" });
+		f.check(before.id);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		const applied = f.current(before.id);
+		expect(applied.commit).toBe(next);
+		f.undo(applied.undo!);
+		expect(f.current(before.id).commit).toBe(remote.initial);
+		expect(read(skillFile(f.current(before.id)))).toBe(remote.base);
+	} finally { f.close(); }
+});
+
+test("Without its fetch and its remote a source still lists, and Remove and its Undo work", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches"), { recursive: true, force: true });
+		fs.renameSync(remote.bare, `${remote.bare}.gone`);
+		expect(f.current(before.id).skills.map(entry => entry.name)).toEqual([skillName]);
+		expect(f.check(before.id).row.health).toMatchObject({ kind: "unreachable" });
+		const { draft } = f.source<{ draft: SourceDraft }>("remove", { id: before.id });
+		f.apply(draft);
+		expect(f.list().sources).toEqual([]);
+		f.undo(draft.id);
+		expect(read(skillFile(f.current(before.id)))).toBe(remote.base);
+	} finally { f.close(); }
+});
+
+test("A commit that upstream no longer has gives a reason for that source alone", () => {
+	const f = sourceFixture();
+	try {
+		const gone = f.remote("gone"), good = f.remote("good");
+		const broken = f.install(gone.url), healthy = f.install(good.url);
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches"), { recursive: true, force: true });
+		write(gone.file("SKILL.md"), gone.base.replace("Original first paragraph.", "Replaced history."));
+		gone.save("Replace");
+		const root = f.git(gone.cwd, "commit-tree", "HEAD^{tree}", "-m", "Unrelated root");
+		f.git(gone.cwd, "push", "-q", "--force", "origin", `${root}:refs/heads/main`);
+		f.git(gone.bare, "reflog", "expire", "--expire=now", "--all");
+		f.git(gone.bare, "gc", "-q", "--prune=now");
+		const daily = f.source<{ sources: { id: string }[]; notices: { bundle: string; message: string }[] }>("check");
+		expect(daily.sources.map(row => row.id).sort()).toEqual([broken.id, healthy.id].sort());
+		expect(daily.notices).toContainEqual(expect.objectContaining({ bundle: broken.bundle, message: expect.stringContaining("cannot get the installed commit") }));
+	} finally { f.close(); }
+});
+
+test("Kit gets the installed commit again from a branch other than the default one", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote();
+		write(remote.file("SKILL.md"), remote.base.replace("Original first paragraph.", "On a side branch."));
+		const side = remote.save("Side");
+		f.git(remote.cwd, "push", "-q", "origin", `${side}:refs/heads/side`);
+		const before = f.install(`${remote.url}#side`);
+		f.source("configure", { id: before.id, setting: "tell" });
+		// The branch moves on, so no ref names the installed commit any more.
+		write(remote.file("SKILL.md"), remote.base.replace("Original first paragraph.", "Later on the side branch."));
+		const next = remote.save("Later side");
+		f.git(remote.cwd, "push", "-q", "origin", `${next}:refs/heads/side`);
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches"), { recursive: true, force: true });
+		expect(f.check(before.id).row.pending?.commit).toBe(next);
+	} finally { f.close(); }
+});
+
+test("A waiting update made against an older record is gone until a check makes it again", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		const first = remote.markdown("First.");
+		f.check(before.id);
+		const file = f.rel("state/simul/kit-sources/status", `${before.id}.json`), firstHost = read(file);
+		// A pending of an earlier Kit names no record commit: stale too, and the next check makes it again at the same tip.
+		const earlier = JSON.parse(firstHost);
+		delete earlier.pending.base;
+		write(file, JSON.stringify({ ...earlier, skipped: before.commit }));
+		expect(f.current(before.id).pending).toBeUndefined();
+		expect(f.check(before.id).row.pending?.commit).toBe(first);
+
+		// Another host updates further and the Kit folder syncs back; this host still holds the first update.
+		const second = remote.markdown("Second.");
+		f.check(before.id);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id: before.id }).draft);
+		write(file, firstHost);
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches"), { recursive: true, force: true });
+		expect(f.current(before.id).pending).toBeUndefined();
+		expect(f.list().notices.filter(row => row.kind === "update")).toEqual([]);
+		expect(f.ok(["waiting-updates", "--project", f.aProject, "--json"])).toEqual({ count: 0, notices: [] });
+		expect(f.run(["source", "review", "-", "--json"], { id: before.id }).stdout).toContain("no matching update");
+		expect(f.check(before.id).row).toMatchObject({ commit: second });
+		expect(f.current(before.id).pending).toBeUndefined();
+	} finally { f.close(); }
+});
+
+test("A gesture that Kit refuses leaves the draft before it", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), lost = f.prepare(remote.url);
+		const resolved = f.source<{ candidate: string }>("resolve", { input: remote.url });
+		expect(f.run(["source", "add", "-", "--json"], { candidate: resolved.candidate, skills: ["skills/none"], spheres: ["a"] }).status).toBe(1);
+		f.apply(lost);
+		const id = lost.source.id;
+		const { draft } = f.source<{ draft: SourceDraft }>("attach", { id, spheres: ["b"] });
+		expect(f.run(["source", "attach", "-", "--json"], { id, spheres: ["a"] }).status).toBe(1);
+		f.apply(draft);
+	} finally { f.close(); }
+});
+
+test("A new gesture closes a draft that nobody applied", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote();
+		// Add whose reply was lost.
+		const lost = f.prepare(remote.url);
+		const added = f.prepare(remote.url);
+		expect(f.run(["apply", lost.id, lost.effect, "--yes", "--json"]).stdout).toContain("closed");
+		f.apply(added);
+		const id = added.source.id;
+		for (const gesture of [["attach", { spheres: ["b"] }], ["remove", {}]] as const) {
+			const stale = f.source<{ draft: SourceDraft }>(gesture[0], { id, ...gesture[1] }).draft;
+			f.source(gesture[0], { id, ...gesture[1] });
+			expect(f.run(["apply", stale.id, stale.effect, "--yes", "--json"]).stdout).toContain("closed");
+		}
+		f.source("pin", { id });
+		f.source("pin", { id, ref: "main" });
+
+		// A stopped Check leaves its own draft planned; the next one does not wait for it.
+		f.source("configure", { id, setting: "tell" });
+		remote.markdown();
+		f.check(id);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id });
+		const journal = f.rel("state/simul/kit-journal", `${draft.id}.json`), saved = JSON.parse(read(journal));
+		saved.plan.source.auto = true;
+		write(journal, JSON.stringify(saved));
+		expect(f.check(id).checked).toContain(id);
+	} finally { f.close(); }
+});
+
 test("A source's add and update commit their generation in the Kit folder's Git, and Undo and cleanup leave it clean", () => {
 	const f = sourceFixture();
 	try {

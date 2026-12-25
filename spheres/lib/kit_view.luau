@@ -1409,7 +1409,7 @@ local function needs_you(st, col, clashes)
 	for _, item in model.items do
 		for n, secret in Write.secret_findings(st, item) do
 			table.insert(lines, notice_line("ny-secret-" .. item.index .. "-" .. n, line_name(item), "Possible secret · Line " .. tostring(secret.line)
-				.. (if secret.key then " · " .. secret.key else ""), "warn", "Review", "kit-w-secret-review=" .. secret.path .. ":" .. tostring(secret.line), true))
+				.. (if secret.key then " · " .. secret.key else ""), "warn", "Review", "kit-w-secret-review=" .. Write.secret_value(secret), true))
 		end
 		local source = clashes and st.sources.by_bundle[item.group.path]
 		if source and item.kind == "skill" and item.group.kind ~= "shelf" and not Model.out(model, item, col) then
@@ -1620,7 +1620,7 @@ local function grid(st, cols, head)
 			for i, finding in Write.secret_findings(st, item) do
 				notice("secret-" .. item.index .. "-" .. i, "Possible secret",
 					"Line " .. tostring(finding.line) .. (if finding.key then " · " .. finding.key else ""), "warn", "Review",
-					"kit-w-secret-review=" .. finding.path .. ":" .. tostring(finding.line))
+					"kit-w-secret-review=" .. Write.secret_value(finding))
 			end
 			local source = st.sources.by_bundle[item.group.path]
 			if source and item.kind == "skill" then
@@ -2059,10 +2059,10 @@ local TOUR = {
 -- or headers; without a Kit key, the first step is to set one up.
 local function secret_actions(st, panel, foot)
 	if panel.kind ~= "rule-secret" then return foot end
-	local finding = Write.secret_finding(st, panel.path, panel.line)
+	local finding = Write.secret_finding(st, panel.path, panel.line, panel)
 	if not (finding and finding.server) then return foot end
 	local key = Write.secret_key(st)
-	local value = finding.path .. ":" .. tostring(finding.line)
+	local value = Write.secret_value(finding)
 	if key and not key.present then
 		table.insert(foot, button("setup", "Set up secrets on this host", if not st.write_busy then "kit-w-secret-setup" else nil, "is-primary"))
 	elseif not st.model.managed_on then
@@ -2408,7 +2408,7 @@ item_detail = function(st)
 			table.insert(links, button("secret-setup", "Set up secrets on this host", if not busy then "kit-w-secret-setup" else nil, "kit-link"))
 		elseif not model.managed_on then
 			table.insert(links, button("secret-store", "Store as secret", if not busy then "kit-w-secret-store" else nil, "kit-link"))
-			table.insert(links, button("secret-host", "Add this host", if not busy then "kit-w-secret-host" else nil, "kit-link"))
+			table.insert(links, button("secret-host", "Add a host", if not busy then "kit-w-secret-host" else nil, "kit-link"))
 		end
 	end
 	if #links > 0 then table.insert(children, U.div("kit-acts kit-links", links, "links")) end
@@ -2531,6 +2531,8 @@ local function sheet_tree(st)
 			if rule then "warn" else "x-circle", "kit-proactive-close", nodes(
 				field("File", Model.short(panel.path, st.model.home), "path", true),
 				if rule and panel.line then field("Line", tostring(panel.line), "line") else nil,
+				-- Two servers can hold one field name, on one line in compact JSON.
+				if rule and panel.server then field("Server", panel.server .. " · " .. panel.key, "server") else nil,
 				if not rule and panel.name then field("Server", panel.name, "name")
 					elseif panel.category then field("Category", U.sentence(panel.category:gsub("-", " ")), "category") else nil
 			), secret_actions(st, panel, nodes(if rule then button("open", "Open in editor", "kit-proactive-file") else nil)), true)

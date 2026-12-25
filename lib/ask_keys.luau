@@ -65,12 +65,20 @@ function AskKeys.active(ui: C.Ui, agent: C.Agent?): boolean
 	return held ~= nil and agent ~= nil and held.pane == agent.pane and agent.dialog ~= nil and C.open_pane(ui) == agent.pane
 end
 
--- What the cursor's stop belongs to: a form's tab by its number (the card's
--- copy of a form may word its question otherwise than omp, and a note on it
--- swaps the copy for omp's dialog), else the question, with the call an
--- approval is for.
+-- A question that is no form, with the call an approval is for.
+local function asked(dialog: C.Dialog, live: C.Live): string
+	return if live.key ~= nil then dialog.question .. "\n" .. live.key else dialog.question
+end
+
+-- What the cursor's stop belongs to: a form's tab by its number, or a form
+-- without tabs by its card in omp (the card's copy of a form may word its
+-- question otherwise than omp, and a note on it swaps the copy for omp's
+-- dialog, whose note step has no fields), else the question, with the call an approval is for.
 local function place(dialog: C.Dialog, live: C.Live): string
-	return if live.form and live.at ~= nil then "tab " .. live.at elseif live.key ~= nil then dialog.question .. "\n" .. live.key else dialog.question
+	if live.form or live.step == "note" then
+		return if live.at ~= nil then "tab " .. live.at else "form " .. (if type(dialog.tree) == "table" then tostring((dialog.tree :: any).id) else "")
+	end
+	return asked(dialog, live)
 end
 
 -- The cursor's stop number on the dialog the card shows, or nil when the
@@ -80,13 +88,29 @@ function AskKeys.at(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): n
 	if not AskKeys.active(ui, agent) then
 		return nil
 	end
-	local count = #AskKeys.stops(dialog, live)
-	if count == 0 then
+	local stops = AskKeys.stops(dialog, live)
+	if #stops == 0 then
 		return nil
 	end
 	local held = ui.ask_keys :: C.AskKeys
-	local at = if held.question == place(dialog, live) then held.at else start(live)
-	return math.clamp(at, 1, count)
+	if held.question ~= place(dialog, live) then
+		return math.clamp(start(live), 1, #stops)
+	end
+	local row = held.row
+	if row ~= nil then
+		for at, stop in stops do
+			if stop.kind == row.kind and stop.n == row.n and stop.fi == row.fi then
+				return at
+			end
+		end
+	end
+	return math.clamp(held.at, 1, #stops)
+end
+
+-- The cursor's place as text: the card, its question and the stop.
+function AskKeys.where(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): string?
+	local at = AskKeys.at(ui, agent, dialog, live)
+	return if at ~= nil then agent.pane .. ":" .. at .. ":" .. place(dialog, live) else nil
 end
 
 -- Which question an option or button was drawn for: an approval's call key,
@@ -109,11 +133,12 @@ end
 -- call to approve (or more or less of the same one), or a question that no
 -- answer of the card's (`answered`: one is on its way) led to. The caller takes
 -- them back, so a key pressed for the old rows never lands on the new ones. A
--- form's tabs are the card's own.
+-- form's tabs are the card's own. A note's step does not say whether its question
+-- is a form, so it keeps keys given to either.
 function AskKeys.stale(ui: C.Ui, dialog: C.Dialog, answered: boolean): boolean
 	local held, live = ui.ask_keys, dialog.live
 	return held ~= nil and live ~= nil and (live.key ~= nil or (not live.form and not answered))
-		and held.question ~= place(dialog, live)
+		and held.question ~= place(dialog, live) and not (live.step == "note" and held.question == asked(dialog, live))
 end
 
 -- The cursor moved by `delta` stops (it stops at the ends), kept for the
@@ -123,8 +148,9 @@ function AskKeys.move(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live, 
 	if at == nil then
 		return
 	end
-	local count = #AskKeys.stops(dialog, live)
-	ui.ask_keys = { pane = agent.pane, question = place(dialog, live), at = math.clamp(at + delta, 1, count) }
+	local stops = AskKeys.stops(dialog, live)
+	local to = math.clamp(at + delta, 1, #stops)
+	ui.ask_keys = { pane = agent.pane, question = place(dialog, live), at = to, row = stops[to] }
 end
 
 -- The keys go to the dialog of `agent`, the cursor at its start.

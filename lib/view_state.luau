@@ -113,7 +113,17 @@ end
 -- Keep the settings destination when a release changes the row order. If a
 -- row is gone, open the first row of its old tab.
 local function migrate_settings(sheet: any, rows: string): any
-	local old = string.split(sheet.rows, ",")[sheet.sel]
+	local before = string.split(sheet.rows, ",")
+	local old = before[sheet.sel]
+	-- A quick action being edited sits after the settings rows: it moves with
+	-- their count, its unsaved text in it, to the last tab (Replies).
+	if old == nil and sheet.edit ~= nil then
+		local after = string.split(rows, ",")
+		local moved = table.clone(sheet)
+		moved.sel = #after + (sheet.sel - #before)
+		moved.page = tonumber(string.match(after[#after], ":(%d+)$")) or sheet.page
+		return moved
+	end
 	local name = if old ~= nil then string.match(old, "^([^:]+):") else nil
 	local page = sheet.page or 1
 	local first, first_page = nil, nil

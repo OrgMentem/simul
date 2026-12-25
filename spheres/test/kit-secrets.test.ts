@@ -4,7 +4,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { expect, test } from "bun:test";
 import { fixture, json, read, write } from "./kit-engine-fixture";
-import { scanBlobs } from "../src/kit/secrets";
+import { mcpFindings, scanBlobs } from "../src/kit/secrets";
 import { installedOmp, ompNativesDir } from "../src/kit/omp-host";
 import { toolProblem } from "../src/kit/secret-steps";
 
@@ -440,6 +440,31 @@ test.skipIf(!tools)(`A .sops.yaml that Kit cannot read stops writes, not the sta
 	} finally { h.close(); }
 });
 
+test.skipIf(!tools)(`Two servers with one field name each have their own line and Move${toolNote}`, () => {
+	const h = harness();
+	const other = `${TOKEN}b`;
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const servers = { one: { command: "/bin/sh", env: { GITHUB_TOKEN: TOKEN } }, two: { command: "/bin/sh", env: { GITHUB_TOKEN: other } } };
+		for (const [text, lines] of [
+			[JSON.stringify({ mcpServers: servers }, null, 2), { one: 6, two: 12 }],
+			// Compact JSON holds both fields on one line.
+			[JSON.stringify({ mcpServers: servers }), { one: 1, two: 1 }],
+		] as const) {
+			write(h.mcp, text + "\n");
+			const { findings } = h.ok(["secret", "status", "-"], {});
+			for (const [server, line] of Object.entries(lines))
+				expect(findings).toContainEqual(expect.objectContaining({ path: h.mcp, server, key: "GITHUB_TOKEN", line }));
+		}
+	} finally { h.close(); }
+});
+
+test("A file in single quotes, which the token reader cannot follow, is still scanned", () => {
+	const text = `{'mcpServers':{'a':{'env':{'TOK':'${TOKEN}'}}}}\n`;
+	expect(mcpFindings("mcp.json", text)).toEqual([{ path: "mcp.json", line: 1, category: "credential-token", server: "a", in: "env", key: "TOK" }]);
+	expect(scanBlobs([{ path: "mcp.json", text }])).toEqual([{ path: "mcp.json", line: 1, category: "credential-token" }]);
+});
+
 test("An age or sops too old for post-quantum keys counts as not installed", () => {
 	const h = harness();
 	try {
@@ -588,3 +613,14 @@ test("The outgoing scan finds a credential under a quoted key in YAML and JSON, 
 	]);
 	expect(JSON.stringify(rows)).not.toContain("Payl04d");
 });
+
+test.skipIf(!tools)(`Finish still works after a second death while it writes a secret step${toolNote}`, () => {
+	const h = harness();
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const { draft } = h.ok(["secret", "move", "-"], { item: h.item }) as unknown as { draft: { id: string; effect: string } };
+		expect(h.run(["apply", draft.id, draft.effect, "--yes"], undefined, { crash: "scratch-written:0" }).crash).toBe("SIGKILL");
+		expect(h.run(["recover", draft.id, "finish", "--yes"], undefined, { crash: "scratch-allocated:0" }).crash).toBe("SIGKILL");
+		expect(h.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+	} finally { h.close(); }
+}, 120_000);

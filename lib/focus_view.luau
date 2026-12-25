@@ -413,13 +413,14 @@ function V.prepare(roster: any, past: any, layers: any)
 	local dynamic = reg.has_remotes or next(reg.markers) ~= nil
 	local function folder(cwd: string, anchor: string?)
 		if spheres[cwd] ~= nil then return end
-		local key = cwd .. "\0" .. (anchor or "")
-		local hit = if dynamic then nil else cache.spheres[key]
-		local cwd_real, anchor_real = cwd, anchor
+		local cwd_real, anchor_real, source = cwd, anchor, nil
 		if #reg.spheres > 0 then
 			cwd_real = resolve(cwd) or cwd
 			if anchor ~= nil then anchor_real = resolve(anchor) or anchor end
+			source = Spheres.checkout_source(cwd_real, fs, reg.home, roots, resolve)
 		end
+		local key = cwd .. "\0" .. (anchor or "") .. "\0" .. (source or "")
+		local hit = if dynamic then nil else cache.spheres[key]
 		if hit == nil then
 			local facts = Spheres.project_facts(cwd_real, anchor_real, fs, reg, roots, if io then marker_path else nil,
 				nil, if #reg.spheres > 0 then resolve else nil)

@@ -269,6 +269,23 @@ describe("class of a path", () => {
 		expect(one(`${W}/clients/omp-s-ae5e40/f.ts`).map(c => [c.spheres[0], c.deny])).toContainEqual(["clients", ["student"]]);
 		const [own] = one(`${W}/checkouts/omp-mine-123abc/deep/x/f.ts`);
 		expect([own.anchors[0], own.unchanged]).toEqual([`${W}/checkouts/omp-mine-123abc/deep/x/f.ts`, "no sphere"]);
+		// ovnfs's state names the source of a checkout: a read in it is a touch of the source's spheres.
+		const keep = Object.fromEntries(["OVNFS_MOUNT", "OVNFS_STATE"].map(k => [k, process.env[k]]));
+		try {
+			process.env.OVNFS_MOUNT = `${W}/checkouts`;
+			process.env.OVNFS_STATE = `${W}/ovnfs`;
+			fs.mkdirSync(`${W}/ovnfs`);
+			fs.writeFileSync(`${W}/ovnfs/state.json`, JSON.stringify({ bases: [{ id: "a", dir: `${W}/dev/pub/r` }, { id: "b", dir: `${W}/clients` }],
+				checkouts: [{ name: "omp-mine-123abc", base: "a" }, { name: "omp-s-ae5e40", base: "b" }] }));
+			const [manual] = one(`${W}/checkouts/omp-mine-123abc/deep/x/f.ts`);
+			expect([manual.kind, manual.spheres[0], manual.allow]).toEqual(["inSphere", "deep", ["extra"]]);
+			// A search of the checkout finds a sphere folder below its source.
+			expect(one(`${W}/checkouts/omp-mine-123abc`, true).map(c => c.spheres[0])).toEqual(["oss", "deep"]);
+			// A task copy of another repository joins the denies of its true source.
+			expect(one(`${W}/checkouts/omp-s-ae5e40/deep/x/f.ts`).map(c => [c.spheres[0], c.deny])).toEqual([["deep", []], ["clients", ["student"]]]);
+		} finally {
+			for (const [k, v] of Object.entries(keep)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+		}
 	});
 
 	test("an sphere with a deny", () => {

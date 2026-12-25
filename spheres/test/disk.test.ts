@@ -415,6 +415,85 @@ describe("anchors", () => {
 		fs.cpSync(repo, path.join(dir, "copy"), { recursive: true });
 		expect(anchorsFor(path.join(dir, "copy/src")).anchors).toEqual([path.join(dir, "copy/src")]);
 	});
+	test("an ovnfs checkout is in the spheres of its source folder, by ovnfs's state only", () => {
+		const keep = Object.fromEntries(["OVNFS_MOUNT", "OVNFS_STATE"].map(k => [k, process.env[k]]));
+		const mount = path.join(dir, "mount"), state = path.join(dir, "state");
+		const repo = path.join(dir, "work/app"), linked = path.join(dir, "linked"), plain = path.join(dir, "work/notes");
+		const git = (cwd: string, ...args: string[]) => {
+			const r = Bun.spawnSync(["git", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args], { cwd });
+			if (r.exitCode) throw new Error(r.stderr.toString());
+		};
+		const save = (sources: Record<string, string>) => {
+			fs.writeFileSync(path.join(state, "next"), JSON.stringify({
+				bases: Object.entries(sources).map(([name, dir]) => ({ id: `b_${name}`, dir })),
+				checkouts: Object.keys(sources).map(name => ({ name, base: `b_${name}` })),
+			}));
+			fs.renameSync(path.join(state, "next"), path.join(state, "state.json"));
+		};
+		for (const d of [repo, plain, state, ...["fix", "side", "notes", "other"].map(n => path.join(mount, n, "src"))]) fs.mkdirSync(d, { recursive: true });
+		git(repo, "init", "-q");
+		git(repo, "commit", "--allow-empty", "-qm", "x");
+		git(repo, "worktree", "add", "-q", linked);
+		// ovnfs gives a Git checkout its own git folder outside it.
+		for (const n of ["fix", "side", "other"]) git(mount, "init", "-q", "--separate-git-dir", path.join(state, n), path.join(mount, n));
+		const reg = canonicalSpheresFile(spheresFileFrom({ version: 2,
+			spheres: [{ name: "work", projects_folder: path.join(dir, "work"), allow: ["A"], deny: ["D"] }],
+			projects: { [repo]: { deny: ["P"] } }, lists: { A: { restricted: true, items: [] }, D: { items: [] }, P: { items: [] } } }, dir));
+		const at = (p: string) => { const { spheres, allow, deny } = which(projectFacts(p), reg, dir); return { spheres, allow, deny }; };
+		const none = { spheres: [], allow: [], deny: [] };
+		try {
+			process.env.OVNFS_MOUNT = mount;
+			process.env.OVNFS_STATE = state;
+			expect(at(path.join(mount, "fix/src"))).toEqual(none);
+			save({ fix: repo, side: linked, notes: plain });
+			const fix = projectFacts(path.join(mount, "fix/src"));
+			expect([fix.anchors, fix.project_keys]).toEqual([[path.join(mount, "fix/src"), path.join(repo, "src")], [path.join(mount, "fix"), repo]]);
+			expect(at(path.join(mount, "fix/src"))).toEqual({ spheres: ["work"], allow: ["A"], deny: ["D", "P"] });
+			// The source is a linked worktree: its primary checkout counts too.
+			expect(projectFacts(path.join(mount, "side")).project_keys).toEqual([path.join(mount, "side"), linked, repo]);
+			expect(at(path.join(mount, "side/src")).deny).toEqual(["D", "P"]);
+			expect(at(path.join(mount, "notes/src"))).toEqual({ spheres: ["work"], allow: ["A"], deny: ["D"] });
+			expect(at(path.join(mount, "other/src"))).toEqual(none);
+			// A repository around the mount is the project root of a checkout without Git.
+			git(dir, "init", "-q");
+			const above = projectFacts(path.join(mount, "notes"));
+			expect([above.anchors, above.project_keys]).toEqual([[path.join(mount, "notes"), plain], [dir]]);
+			fs.rmSync(path.join(dir, ".git"), { recursive: true });
+			git(mount, "init", "-q");
+			fs.writeFileSync(path.join(mount, "notes/a.md"), "");
+			fs.writeFileSync(path.join(plain, "a.md"), "");
+			// A placement of the source still applies, also to a file in it.
+			fs.writeFileSync(path.join(mount, "notes/new.md"), "");
+			for (const p of ["notes", "notes/a.md", "notes/new.md"]) expect(projectFacts(path.join(mount, p)).project_keys).toEqual([mount, plain]);
+			fs.rmSync(path.join(mount, ".git"), { recursive: true });
+			// The name comes back with another source; then the source folder goes away.
+			save({ fix: linked });
+			expect(projectFacts(path.join(mount, "fix")).anchors).toEqual([path.join(mount, "fix"), linked, repo]);
+			// Also with the facts that a session keeps.
+			const cache = new Map();
+			save({ fix: repo });
+			expect(projectFacts(path.join(mount, "fix"), cache).project_keys).toEqual([path.join(mount, "fix"), repo]);
+			save({ fix: plain });
+			expect(projectFacts(path.join(mount, "fix"), cache).project_keys).toEqual([path.join(mount, "fix"), plain]);
+			// A worktree below the source: the copy's .git file names the primary checkout, and the worktree itself comes first.
+			const inner = path.join(repo, "wt");
+			git(repo, "worktree", "add", "-q", inner);
+			fs.cpSync(inner, path.join(mount, "fix/wt"), { recursive: true });
+			save({ fix: repo });
+			expect(projectFacts(path.join(mount, "fix/wt")).project_keys).toEqual([path.join(mount, "fix/wt"), inner, repo]);
+			save({ fix: path.join(dir, "gone") });
+			expect(at(path.join(mount, "fix/src"))).toEqual(none);
+			// A state that cannot be read leaves the checkout its own spheres; it never throws.
+			save({ fix: repo });
+			process.env.OVNFS_STATE = path.join(state, "state.json");
+			expect(at(path.join(mount, "fix/src"))).toEqual(none);
+			process.env.OVNFS_STATE = state;
+			fs.chmodSync(state, 0);
+			try { expect(at(path.join(mount, "fix/src"))).toEqual(none); } finally { fs.chmodSync(state, 0o700); }
+		} finally {
+			for (const [k, v] of Object.entries(keep)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+		}
+	});
 	test("a linked checkout reads common remotes and active checkout markers", () => {
 		const repo = path.join(dir, "repo"), worktree = path.join(dir, "linked");
 		fs.mkdirSync(repo);

@@ -418,26 +418,33 @@ export type Pause = { gen: string, hook: string, paused_until: number, at: numbe
 -- The jump link -----------------------------------------------------------------
 
 -- A block cannot move a window's view, so the roster jumps by opening this link
--- (`cx:open`): Tern hands it to the `tern.route.link` of the windows of the
--- roster's pane, and each shows the agent (lib/jump.luau). A roster that runs
--- on the Mac reaches the Mac's window, also for a tap on the phone. `session`
--- is the agent's Tern session when the list knows it.
-function Contracts.jump_url(pane: number, session: number?): string
+-- (`cx:open`): Tern hands it to the `tern.route.link` of the window whose tap
+-- or key it is, the phone's too, and that window shows the agent
+-- (lib/jump.luau). Opened without one, it goes to every window that shows the
+-- roster's pane. `session` is the agent's Tern session when the list knows it.
+-- `roster`: the roster's pane, for a jump you tapped there; the phone follows
+-- no other.
+function Contracts.jump_url(pane: number, session: number?, roster: number?): string
 	local url = "simul:jump?pane=" .. tostring(pane)
 	if session ~= nil then
 		url ..= "&session=" .. tostring(session)
 	end
+	if roster ~= nil then
+		url ..= "&roster=" .. tostring(roster)
+	end
 	return url
 end
 
--- The pane and the session a jump link names; nil for any other URL.
-function Contracts.parse_jump(url: string): (number?, number?)
+-- The pane, the session and the roster a jump link names; nil for any other
+-- URL.
+function Contracts.parse_jump(url: string): (number?, number?, number?)
 	local pane = string.match(url, "^simul:jump%?pane=(%d+)")
 	if pane == nil then
-		return nil, nil
+		return nil, nil, nil
 	end
 	local session = string.match(url, "&session=(%d+)")
-	return tonumber(pane), if session ~= nil then tonumber(session) else nil
+	local roster = string.match(url, "&roster=(%d+)")
+	return tonumber(pane), if session ~= nil then tonumber(session) else nil, if roster ~= nil then tonumber(roster) else nil
 end
 
 -- The roster's wake-up after it stored a new outbox record: Tern hands this
@@ -1912,6 +1919,9 @@ export type Draft = {
 	stop_at: number?,
 	-- A command such as /compact remote waits in the field until the turn ends
 	-- when lib/commands.luau `check` returns "hold".
+	missed: boolean?, -- a hold's agent was missing from a list (roster.luau `send_stopped`)
+	waits_at: number?, -- epoch s a hold began to wait for another send of this draft
+	before_field: string?, -- the reply that was in the field when omp opened its own (not saved)
 	after_turn: boolean?,
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
@@ -1950,7 +1960,7 @@ export type Draft = {
 -- queued or confirming while omp holds it; not_delivered, unconfirmed or
 -- failed when it did not go through (the text can come back to the field).
 -- `refusal`: why omp did not give a held one back (its row says it).
-export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string? } -- pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved)
+export type Flight = { id: string, text: string, images: { string }?, pastes: { Paste }?, mode: Mode?, state: Status, detail: string?, at: number, pinned: number?, failed_at: number?, refusal: string?, console: { id: string, text: string }? } -- console: as Draft.console, on a row;  pinned: epoch s it left the field; failed_at: epoch s it failed; refusal (none saved)
 -- A long text pasted into a field (lib/pastes.luau): its file, its size,
 -- its first line, and how the send puts it in (`inline`, `wrapped`, `file`).
 export type Paste = { path: string, lines: number, chars: number, head: string, mode: string }
@@ -2005,8 +2015,9 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- when the field shows.
 export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, back_to: Dialog?, cancel: boolean?, key: string?, since: number? }
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
--- stop `at` belongs to.
-export type AskKeys = { pane: number, question: string, at: number }
+-- stop `at` belongs to, and that stop (`row`), which keeps its place when a
+-- row above it comes or goes.
+export type AskKeys = { pane: number, question: string, at: number, row: { kind: string, n: number?, fi: number? }? }
 -- A note sent from the card on a plain ask, shown under its option until
 -- omp's list shows it (lib/saving.luau): the send's record `id`, the
 -- question, option `n`, the note as the list shows it, the last options step

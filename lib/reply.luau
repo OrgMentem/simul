@@ -113,6 +113,115 @@ local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
 end
 
+-- Ends a hold's wait (a stop's, or the turn's end): it sends only the text
+-- you pressed Send for, as you edit it. A Send of the field, a send taken
+-- back into it, emptying it or a dialog's own text there ends it.
+function Reply.release(draft: C.Draft)
+	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+	draft.settle_at, draft.waits_at, draft.missed = nil, nil, nil
+end
+
+-- Whether omp works on the command this draft sent and the command has left
+-- the field, so what the field holds is yours.
+local function working(draft: C.Draft): boolean
+	local sent = draft.sent_text
+	return draft.state == "confirming" and sent ~= nil and C.is_command(C.reply_text("omp", sent))
+		and string.sub(draft.buf.text, 1, #sent) ~= sent
+end
+
+-- Whether the card's own Edit & resend is under way: it ends by its own rule
+-- (roster.luau `send_stopped`), with its text in the field.
+function Reply.resending(draft: C.Draft): boolean
+	local resend = draft.resend
+	return resend ~= nil and (resend.going ~= nil or resend.ready == true)
+end
+
+-- The reply an unstarted edit was put above, when the edit no longer holds
+-- it: what Cancel would give back, for whoever ends the edit without Cancel.
+function Reply.put_above(draft: C.Draft): any?
+	local resend = draft.resend
+	if resend == nil then return nil end
+	local before = resend.before
+	if before.predicted ~= nil or string.find(before.buf.text, "%S") == nil
+		or string.find(draft.buf.text, before.buf.text, 1, true) ~= nil then
+		return nil
+	end
+	return before.buf
+end
+
+-- Puts `buf`'s text in a row of `draft`, bound to console `console` when it
+-- was typed for one. A warning a send left on the field goes with it, else the
+-- row says `why`.
+local function set_row(draft: C.Draft, id: string, buf: any, console: string?, why: string)
+	if string.find(buf.text, "%S") == nil then return end
+	local state = draft.state
+	local warned = state ~= "draft" and state ~= "sent" and state ~= "done" and not IN_FLIGHT[state]
+	local flights = draft.flights or {}
+	draft.flights = flights
+	table.insert(flights, { id = id, text = buf.text, images = buf.images, pastes = buf.pastes,
+		console = if console ~= nil then { id = console, text = buf.text } else nil,
+		state = if warned then state else "not_sent",
+		detail = if warned then draft.detail else why, at = os.time() } :: any)
+end
+
+local ASIDE = "Not sent: set aside for a question"
+
+-- Ends an edit of a sent message that has not started: the reply it was put
+-- above, when the edit no longer holds it, waits in a row.
+function Reply.end_edit(draft: C.Draft, id: string)
+	if draft.resend == nil or Reply.resending(draft) then return end
+	local earlier = Reply.put_above(draft)
+	draft.resend = nil
+	if earlier ~= nil then set_row(draft, id, earlier, nil, ASIDE) end
+end
+
+-- The field's text is gone without an edit of yours: what told of that text
+-- goes with it.
+local function unlink(draft: C.Draft)
+	draft.rewound_off = draft.rewound or draft.rewound_off
+	draft.rewound, draft.rewound_fill, draft.from_rewind, draft.console, draft.armed = nil, nil, nil, nil, nil
+end
+
+-- Before a dialog's field takes the reply field: your reply waits in a row
+-- above it, which never goes by itself, with its attachments, its console and
+-- any warning a send left on it. An edit of a sent message that has not
+-- started ends, with its text and the reply it was put above. A password, a
+-- guess, a send on its way and the text a dialog's field opened with (`seed`)
+-- are no reply of yours.
+function Reply.set_aside(draft: C.Draft, id: string, seed: string?)
+	Reply.release(draft)
+	local text, command = draft.buf.text, working(draft)
+	if draft.secret or draft.predicted ~= nil or (IN_FLIGHT[draft.state] and not command) or Reply.resending(draft) or text == seed then
+		return
+	end
+	local console = Reply.console(draft)
+	Reply.end_edit(draft, id .. "-before")
+	if string.find(text, "%S") == nil then return end
+	set_row(draft, id, draft.buf, console, ASIDE)
+	-- The command's state stays: its outcome is still to come.
+	if not command then draft.state, draft.detail = "draft", nil end
+	unlink(draft)
+	TextEdit.set(draft.buf, "")
+	draft.buf.images, draft.buf.pastes = nil, nil
+end
+
+-- Whether a dialog's field must wait for the reply field: a send on its way
+-- may fail and needs its text there, and a resend under way sends it. The
+-- window ends every send it takes.
+function Reply.field_waits(draft: C.Draft?): boolean
+	if draft == nil then return false end
+	return Reply.resending(draft) or (IN_FLIGHT[draft.state] == true and not working(draft) and string.find(draft.buf.text, "%S") ~= nil)
+end
+
+-- Empties the field after a dialog's answer: what waited there is gone. A
+-- resend under way keeps its text.
+function Reply.empty(draft: C.Draft)
+	Reply.release(draft)
+	if Reply.resending(draft) then return end
+	unlink(draft)
+	TextEdit.set(draft.buf, "")
+end
+
 -- A change of the text after a failed or finished send makes it a plain draft
 -- again, and an edited prediction is your own text from then on: the guess
 -- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
@@ -136,7 +245,9 @@ local function touched(draft: C.Draft, start: number?)
 		draft.from_rewind = nil
 	end
 	draft.armed, draft.unsure_seen = nil, nil
-	if draft.held_source ~= nil or draft.after_turn or draft.stopping then
+	if blank(draft.buf.text) then
+		Reply.release(draft)
+	elseif draft.held_source ~= nil or draft.after_turn or draft.stopping then
 		draft.held_source = "typed"
 	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
@@ -942,7 +1053,16 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	local flight, index = flight_of(draft, id)
 	if flight == nil then return false end
 	table.remove(draft.flights :: { C.Flight }, index :: number)
-	if #(draft.flights :: { C.Flight }) == 0 then
+	-- Text typed for a console and other text never join: the field's takes a
+	-- row, and the row's takes the field. (A send on its way keeps the field.)
+	local bound = (flight :: any).console
+	local held = if bound ~= nil then bound.id else nil
+	if not blank(Reply.typed(draft)) and Reply.console(draft) ~= held and not IN_FLIGHT[draft.state] then
+		set_row(draft, flight.id .. "-swap", draft.buf, Reply.console(draft), "Not sent: swapped for the text you took back")
+		TextEdit.set(draft.buf, "")
+		draft.buf.images, draft.buf.pastes = nil, nil
+	end
+	if draft.flights ~= nil and #(draft.flights :: { C.Flight }) == 0 then
 		draft.flights = nil
 	end
 	local own = draft.buf.images or {}
@@ -964,21 +1084,36 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	for _, entry in flight.pastes or {} do
 		table.insert(pastes, entry)
 	end
-	local rest = draft.buf.text
+	-- omp's guess in the field is not your text.
+	local rest = Reply.typed(draft)
+	local console = held or (if blank(rest) then nil else Reply.console(draft))
 	local joined = if blank(rest) then text else text .. "\n" .. rest
+	Reply.release(draft)
 	TextEdit.set(draft.buf, joined)
 	draft.buf.cursor = utf8.len(text) or #text
 	draft.buf.images = if #images > 0 then images else nil
 	draft.buf.pastes = if #pastes > 0 then pastes else nil
 	touched(draft)
+	draft.console = if console ~= nil then { id = console, text = joined } else nil
 	return true
+end
+
+-- The notice for a message that did not go, where no card can say so: why,
+-- and how its text begins.
+function Reply.lost(text: string, why: string): string
+	local words = string.gsub(string.match(text, "^%s*([^\n]*)") or "", "%s+$", "")
+	local cut = utf8.offset(words, 41)
+	if cut ~= nil and cut <= #words then words = string.sub(words, 1, cut - 1) .. "…" end
+	return "Not sent, " .. why .. ": " .. words
 end
 
 -- Ends a hold that can no longer send, with why (nothing where there is
 -- none): its text stays in the field and does not read as never sent.
-function Reply.unhold(draft: C.Draft)
-	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source, draft.settle_at = nil, nil, nil, nil, nil
-	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent left the list", os.time()
+-- `agent`: its row, when the list still has one (it exited, or is parked).
+function Reply.unhold(draft: C.Draft, agent: C.Agent?)
+	Reply.release(draft)
+	local why = if agent == nil then "the agent left the list" elseif agent.state == "parked" then "the agent is parked" else "the agent has exited"
+	draft.state, draft.detail, draft.failed_at = "failed", "Not sent: " .. why, os.time()
 end
 
 -- Moves each draft whose pane left the list to the pane its agent runs in now
@@ -1024,14 +1159,35 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 			local flights = here.flights or {}
 			for _, flight in draft.flights or {} do table.insert(flights, flight) end
 			local id = "carried:" .. key
+			-- The edit does not move into another field: its earlier reply does.
+			local earlier = Reply.put_above(draft)
+			if earlier ~= nil then
+				table.insert(flights, { id = id .. "-before", text = earlier.text, images = earlier.images, pastes = earlier.pastes, state = "not_sent", at = draft.at } :: any)
+			end
 			if not blank(Reply.typed(draft)) then
-				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes, state = "not_sent", at = draft.at } :: any)
+				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes, console = draft.console, state = "not_sent", at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil
-			-- The old text keeps its warning: a send that failed or may have
-			-- arrived.
-			if Reply.take(here, id) and draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done" then
-				here.state, here.detail, here.failed_at = draft.state, draft.detail, draft.failed_at
+			local function warns(state: string): boolean
+				return state ~= "draft" and state ~= "sent" and state ~= "done"
+			end
+			local row = flights[#flights]
+			if not blank(Reply.typed(here)) and Reply.console(draft) ~= Reply.console(here) then
+				-- Text for another console, or for none, stays a row above the
+				-- new card's, with its own warning.
+				if row ~= nil and row.id == id and warns(draft.state) then
+					row.state, row.detail = draft.state :: any, draft.detail
+				end
+			else
+				-- Either text keeps its warning: a send that failed or may have
+				-- arrived. The latter goes first: another send of it asks.
+				local state, detail, failed_at = here.state, here.detail, here.failed_at
+				if warns(draft.state) and state ~= "unconfirmed" then
+					state, detail, failed_at = draft.state, draft.detail, draft.failed_at
+				end
+				if Reply.take(here, id) and warns(state) then
+					here.state, here.detail, here.failed_at = state, detail, failed_at
+				end
 			end
 		end
 		moved = true
@@ -1182,6 +1338,8 @@ local function read_flights(raw: any): { C.Flight }?
 				state = f.state,
 				detail = if type(f.detail) == "string" then f.detail else nil,
 				at = if type(f.at) == "number" then f.at else 0,
+				console = if type(f.console) == "table" and type(f.console.id) == "string" and f.console.text == f.text
+					then { id = f.console.id, text = f.text } else nil,
 			} :: any)
 		end
 	end

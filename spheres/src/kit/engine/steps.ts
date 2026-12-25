@@ -15,6 +15,7 @@ import { copyTree, dropAccessList, equal, evidence, exists, hash, matches, mode,
 import { duplicateKey } from "../../json-text";
 import { checkRuleEdit, compare, document, get, parseKitJson, patch, set, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
+import type { DisposalEntry } from "./disposal";
 import { diskSkills, fingerprint } from "../source-files";
 import type { SourceDraft } from "../source-plan";
 import { runSecretStep, type SecretStep } from "../secret-steps";
@@ -177,7 +178,7 @@ export type Step = FolderStep
 	| ({ type: "move" } & Move)
 	| ({ type: "copy"; stage: string } & Move)
 	| ({ type: "publish"; stage: string; staged?: NodeEvidence } & Move)
-	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence } & Move)
+	| ({ type: "retire"; stage: string; tomb: string; published?: NodeEvidence; disposalEntries?: DisposalEntry[] } & Move)
 	| { type: "mkdir"; path: string; stage: string; created?: NodeEvidence }
 	| ({ type: "rmdir" } & CreatedFolder)
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
@@ -653,7 +654,11 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 								if (issue) refuse(issue);
 							}
 						}
-						if (resumed) clearWriteScratch(temp, step);
+						if (resumed) {
+							clearWriteScratch(temp, step);
+							// Forget the old scratch first: a death before the new one is recorded then leaves an empty file.
+							if (step.staged || step.scratch) prepare({ ...step, staged: undefined, scratch: undefined });
+						}
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
 							staged("scratch-written");
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
@@ -738,7 +743,10 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			const approved = before !== undefined && (step.type === "source-marker"
 				? sameSourceRecord(before, step.text) : before === step.text && step.created && matches(evidence(step.path), step.created));
 			if (step.create && before === undefined) {
-				if (resumed) clearWriteScratch(temp, step);
+				if (resumed) {
+					clearWriteScratch(temp, step);
+					if (step.created || step.scratch) prepare(step = { ...step, created: undefined, scratch: undefined });
+				}
 				publishText(step.path, temp, step.text, undefined, 0o600, stagedFile => {
 					if (!step.scratch || !sameInode(stagedFile, step.scratch)) changed(stagedFile);
 					step = { ...step, created: evidence(stagedFile)! };

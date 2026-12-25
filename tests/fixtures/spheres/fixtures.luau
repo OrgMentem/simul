@@ -9210,7 +9210,8 @@ return {
     },
     {
       "text": "d = \"\"\"\n[project]\nname = \"x\"\n\"\"\"\n[project]\nname = \"a\"",
-      "name": "a"
+      "name": "a",
+      "luau": null
     },
     {
       "text": "d = '''\n[project]\nname = 'x'\n'''\n",
@@ -9229,6 +9230,34 @@ return {
       "text": "[project]\nname = \"\"\"\na\"\"\"",
       "name": "a",
       "luau": null
+    },
+    {
+      "text": "[x]\na = [\n[\"project\"],\n]\nname = \"wrong\"",
+      "name": null
+    },
+    {
+      "text": "a = '\"\"\"'\nd = \"\"\"\n[project]\nname = \"wrong\"\n\"\"\"",
+      "name": null
+    },
+    {
+      "text": "a = \"#\" \nb = [\"#\", \"\"\"\n[project]\nname = \"wrong\"\n\"\"\"]",
+      "name": null
+    },
+    {
+      "text": "a = [\"\"\"x\"\"\", \"\"\"\n[project]\nname = \"wrong\"\n\"\"\"]",
+      "name": null
+    },
+    {
+      "text": "d = \"\"\"\n\\\"\"\"\n[project]\nname = \"wrong\"\n\"\"\"",
+      "name": null
+    },
+    {
+      "text": "[project]\n[[items]]\nname = \"wrong\"",
+      "name": null
+    },
+    {
+      "text": "[ \"project\" ] # c\r\nname = \"a\"\r\n",
+      "name": "a"
     }
   ],
   "git": [
@@ -9265,6 +9294,12 @@ return {
     {
       "text": "[core] url = no",
       "urls": []
+    },
+    {
+      "text": "[remote \"x] url = evil\"]\n url = good",
+      "urls": [
+        "good"
+      ]
     }
   ]
 }

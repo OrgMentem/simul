@@ -140,6 +140,15 @@ same("a kata section", { " ", "\t", "project", "'", '"' },
 	function(s) return if s ~= "" and old_kata(s) then "tools" else nil end,
 	function(s) return Spheres.kata_project("[" .. s .. ']\nname = "tools"') end, 5)
 fast("a kata section", function() Spheres.kata_project("[" .. gap .. "]") end)
+fast("a kata name", function()
+	Spheres.kata_project('[project]\nname = "' .. gap .. '"')
+	Spheres.kata_project('[project]\n"x" = "' .. gap .. '"')
+	Spheres.kata_project('project.name = "' .. gap .. '"')
+end)
+fast("a Git remote", function()
+	Spheres.git_remotes('[remote "o"] url = ' .. gap)
+	Spheres.git_remotes('[remote "o"]\n url = "' .. gap .. '"')
+end)
 
 local RESERVED = { set = true, import = true, export = true, alias = true, mod = true }
 same("justfile recipes", { "@", "a", "b", "-", "_", "1", " ", ":", "#", "=" }, function(line)

@@ -1251,7 +1251,7 @@ local function unquote_git(raw: string): string
 			table.insert(value, c)
 		end
 	end
-	return string.match(table.concat(value), "^%s*(.-)%s*$") :: string
+	return trim(table.concat(value))
 end
 
 -- Both scanners read a few layouts of a file that the TypeScript reader parses
@@ -1261,18 +1261,38 @@ local function without_bom(text: string): string
 	return (string.gsub(text, "^\239\187\191", ""))
 end
 
+-- Whether a section header names a remote, and what follows it on the line. A
+-- quoted name can hold `]`.
+local function git_header(line: string): (boolean?, string)
+	local plain, rest = string.match(line, '^%s*%[([^%]"]+)%](.*)$')
+	if plain then return string.match(string.lower(plain), "^remote%.") ~= nil, rest :: string end
+	local section, at = string.match(line, '^%s*%[([%w%.%-]+)%s+"()')
+	if not section then return nil, line end
+	local i = at :: any
+	while i <= #line do
+		local c = string.sub(line, i, i)
+		if c == "\\" then
+			i += 2
+		elseif c == '"' then
+			if string.sub(line, i + 1, i + 1) ~= "]" then break end
+			return string.lower(section) == "remote", string.sub(line, i + 2)
+		else
+			i += 1
+		end
+	end
+	return false, ""
+end
+
 function Spheres.git_remotes(text: string): { string }
 	local remotes: { string } = {}
 	local remote = false
 	for _, line in string.split((string.gsub(without_bom(text), "\\\r?\n", "")), "\n") do
-		local section, rest = string.match(line, "^%s*%[([^%]]+)%](.*)$")
-		if section then
-			remote = string.match(string.lower(section), '^remote%s+"') ~= nil or string.match(string.lower(section), "^remote%.") ~= nil
-			line = rest :: string
-		end
+		local named, rest = git_header(line)
+		if named ~= nil then remote = named end
 		if remote then
-			local key, value = string.match(line, "^%s*([%w%-]+)%s*=%s*(.-)%s*$")
-			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(value :: string)) end
+			-- unquote_git trims: a lazy pattern here is quadratic on a long run of spaces.
+			local key, value = string.match(rest, "^%s*([%w%-]+)%s*=(.*)$")
+			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(trim(value :: string))) end
 		end
 	end
 	return remotes
@@ -1293,48 +1313,45 @@ local function toml_string(rhs: string): string?
 	return if type(decoded) == "string" then decoded else nil
 end
 
--- The quote of a multi-line string that `line` opens and does not close.
-local function opens_string(line: string): string?
-	local basic, literal = string.find(line, '"""', 1, true), string.find(line, "'''", 1, true)
-	local at = if basic and (not literal or basic < literal) then basic else literal
-	if not at or string.find(string.sub(line, 1, at - 1), "#", 1, true) then return nil end
-	local quote = string.sub(line, at, at + 2)
-	return if string.find(line, quote, at + 3, true) then nil else quote
+-- A `.kata.toml` comes from the repository and is read in the window's poll, so
+-- each pattern stays linear: `(.*)$`, never a lazy match before `%s*$`.
+local function kata_value(line: string, project: boolean, top: boolean): string?
+	if project then
+		local rhs = string.match(line, "^%s*name%s*=%s*(.*)$") or string.match(line, "^%s*'name'%s*=%s*(.*)$")
+		if rhs then return rhs end
+		local key, value = string.match(line, '^%s*(".-")%s*=%s*(.*)$')
+		if key and J.decode((string.gsub(key, "\\U0000(%x%x%x%x)", "\\u%1"))) == "name" then return value end
+		return nil
+	end
+	return if top then string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.*)$") else nil
 end
 
 function Spheres.kata_project(text: string): string?
-	local project, top = false, true
-	local open: string? = nil
-	for _, line in string.split(without_bom(text), "\n") do
-		if open then
-			-- A header or a name inside a string is not one.
-			if string.find(line, open, 1, true) then open = nil end
-			continue
+	local lines = string.split(without_bom(text), "\n")
+	-- A multi-line string can hold what reads as a header or a name. The only
+	-- one these lines may hold is a complete `name` value.
+	for _, line in lines do
+		if string.find(line, '"""', 1, true) or string.find(line, "'''", 1, true) then
+			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$") or string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.*)$")
+			if not rhs or toml_string(rhs) == nil then return nil end
 		end
-		open = opens_string(line)
-		local section = string.match(line, "^%s*%[([^%]]+)%]")
-		if section then
-			section = trim(section)
+	end
+	local project, top = false, true
+	for _, line in lines do
+		if string.match(line, "^%s*%[") then
+			-- Only a comment may follow a header. Any other line that starts
+			-- with `[` leaves the table unknown.
+			local section = string.match(line, "^%s*%[([^%[%]]+)%]%s*$") or string.match(line, "^%s*%[([^%[%]]+)%]%s*#")
+			section = if section then trim(section) else nil
 			project, top = section == "project" or section == '"project"' or section == "'project'", false
 			continue
 		end
-		local rhs: string? = nil
-		if project then
-			rhs = string.match(line, "^%s*name%s*=%s*(.-)%s*$")
-				or string.match(line, "^%s*'name'%s*=%s*(.-)%s*$")
-			if rhs == nil then
-				local key, value = string.match(line, '^%s*(".-")%s*=%s*(.-)%s*$')
-				if key then
-					key = string.gsub(key, "\\U0000(%x%x%x%x)", "\\u%1")
-					if J.decode(key) == "name" then rhs = value end
-				end
-			end
-		elseif top then
-			rhs = string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.-)%s*$")
+		if top then
 			local inline = string.match(line, '^%s*project%s*=%s*{%s*name%s*=%s*"([^"\\]*)"%s*}%s*$')
 				or string.match(line, "^%s*project%s*=%s*{%s*name%s*=%s*'([^']*)'%s*}%s*$")
 			if inline then return inline end
 		end
+		local rhs = kata_value(line, project, top)
 		if rhs then return toml_string(rhs) end
 	end
 	return nil

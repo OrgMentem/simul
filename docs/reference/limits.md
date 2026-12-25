@@ -204,7 +204,7 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - A path outside every sphere does not change what the session can use.
   A sphere with no allows for that folder can take away allows on a touch.
 - A write to a new path adds no denies, even if the same call reads it.
-- Simul reads the kata project name in `.kata.toml` line by line. From a layout that it does not read, such as an inline table with more keys or a name on several lines, it takes no name. omp and the CLI read it.
+- Simul reads the kata project name in `.kata.toml` line by line. From a layout that it does not read, such as an inline table with more keys, or a file with another multi-line string, it takes no name. omp and the CLI read it.
 - A session in an ovnfs checkout has the spheres of its source folder too. If ovnfs's folders are set in `~/.o2/ovnfs.yml` and not in the environment, or the source folder is gone, only the checkout's own path, remotes and markers count.
 - If a Git repository holds the checkouts folder and has a placement, that placement comes before the source folder's for a checkout without Git.
 - A normal subagent that starts in another folder than the session counts as a touch of that folder.

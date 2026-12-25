@@ -431,7 +431,14 @@ local function read_tool(v: any): C.Tool?
 	if name == nil then
 		return nil
 	end
-	return { name = name, target = str(t.target) }
+	local more: { string }? = nil
+	for _, path in tbl(t.more) or {} do
+		if str(path) ~= nil then
+			more = more or {}
+			table.insert(more :: { string }, path)
+		end
+	end
+	return { name = name, target = str(t.target), more = more }
 end
 
 local function read_waits(v: any): C.Waits?

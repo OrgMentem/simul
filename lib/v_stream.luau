@@ -170,7 +170,7 @@ end
 local HALT: { [string]: string } = { skipped = "Skipped", stopped = "Stopped" }
 
 local function as_tool(item: C.StreamItem): C.Tool
-	return { name = item.name or "", target = item.target, full = item.full, failed = item.failed }
+	return { name = item.name or "", target = item.target, more = item.more, full = item.full, failed = item.failed }
 end
 
 local function is_message(item: C.StreamItem): boolean

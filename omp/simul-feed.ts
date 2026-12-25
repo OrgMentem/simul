@@ -805,8 +805,10 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 				steps += 1;
 				const id = str(part.id);
 				const edit = editOf(part, id === null ? undefined : results.get(id), entry === newest);
-				if (edit !== "none") edits += 1;
-				if (edit === "unsure") unsure += 1;
+				// One call can edit several files: each is a file edit.
+				const files = edit === "none" ? 0 : Math.max(1, inputPaths(part.arguments).length);
+				edits += files;
+				if (edit === "unsure") unsure += files;
 			}
 		}
 	}
@@ -1527,6 +1529,44 @@ function isEmpty(content: unknown): boolean {
 	return true;
 }
 
+// The most files one edit call is read to name (Contracts.LIMIT.edit_files).
+const EDIT_FILES = 50;
+
+// transcript.luau edit_paths: the files an edit's `input` names in its
+// headers, each once: sloppy mode's `@@:open path` (the path may be a JSON
+// string), else apply_patch's `*** … File:`, else hashline's `[path#TAG]`.
+function editPaths(input: string): string[] {
+	const paths = new Set<string>();
+	const sloppy = /^\s*@@:open[ \r\n]/.test(input);
+	if (sloppy) {
+		for (const match of input.matchAll(/(?:^|\n)@@:open ([^\n]*)/g)) {
+			const path = match[1].trim();
+			const quoted = /^"(.*)"$/.exec(path);
+			if (quoted) paths.add(quoted[1].replace(/\\(.)/g, "$1"));
+			else if (!/(?:^|\s)all$/i.test(path)) paths.add(path);
+		}
+	} else {
+		for (const match of input.matchAll(/(?:^|\n)\*\*\* [A-Za-z]+ File: ([^\r\n]+)/g)) paths.add(match[1]);
+		if (paths.size === 0) for (const match of input.matchAll(/(?:^|\n)\[([^\]\n]*?)#[0-9A-Fa-f]+\]/g)) paths.add(match[1]);
+	}
+	paths.delete("");
+	return [...paths].slice(0, EDIT_FILES);
+}
+
+// The files of a call that names them only in its `input`, else none.
+function inputPaths(value: unknown): string[] {
+	const args = obj(value);
+	if (!args || typeof args.input !== "string" || ["path", "file_path", "pattern", "query", "url"].some(key => typeof args[key] === "string")) return [];
+	return editPaths(args.input);
+}
+
+// transcript.luau target_of's second result: the other files of an edit that
+// names several.
+function moreOf(value: unknown): string[] | undefined {
+	const paths = inputPaths(value);
+	return paths.length > 1 ? paths.slice(1).map(path => line(path, LIMIT.tool)) : undefined;
+}
+
 // transcript.luau halt_of: how omp ended a call that is no failure.
 type Halt = "skipped" | "stopped";
 function haltOf(details: unknown, content: unknown): Halt | undefined {
@@ -1537,7 +1577,7 @@ function haltOf(details: unknown, content: unknown): Halt | undefined {
 }
 
 // transcript.luau target_of: a command's first line, else a path, pattern,
-// query or URL, else the file an edit's input names.
+// query or URL, else the first file an edit's input names.
 function targetOf(value: unknown): string | null {
 	const args = obj(value);
 	if (!args) return null;
@@ -1554,11 +1594,7 @@ function targetOf(value: unknown): string | null {
 		const v = args[key];
 		if (found === null && typeof v === "string") found = v;
 	}
-	if (found === null && typeof args.input === "string") {
-		const a = /\[([^\]\n]*?)#[0-9A-Fa-f]+\]/.exec(args.input);
-		const b = a ? null : /\*\*\* [A-Za-z]+ File: ([^\n]+)/.exec(args.input);
-		found = a ? a[1] : b ? b[1] : null;
-	}
+	if (found === null && typeof args.input === "string") found = editPaths(args.input)[0] ?? null;
 	if (found === null || found === "") return null;
 	return line(found, LIMIT.tool);
 }
@@ -2451,6 +2487,7 @@ type ToolRow = {
 	id: string | null;
 	name: string;
 	target: string | null;
+	more?: string[];
 	full: string | null;
 	failed: boolean;
 	started_at: number | null;
@@ -2461,8 +2498,9 @@ type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: 
 type StreamItem = {
 	k: "text" | "think" | "call";
 	text?: string; title?: string; id?: string; name?: string; target?: string;
-	// How omp ended a call that is no failure.
-	halt?: Halt;
+	// The other files of an edit that names several, and how omp ended a call
+	// that is no failure.
+	more?: string[]; halt?: Halt;
 	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
 	// How many agents a `task` call starts, when more than one.
 	agents?: number;
@@ -2532,7 +2570,7 @@ type SubRow = {
 	parent_id: string | null;
 	depth: number | null;
 	state: "starting" | "running" | "done";
-	tool: { name: string; target: string | null } | null;
+	tool: { name: string; target: string | null; more?: string[] } | null;
 	spawned_at: number | null;
 	started_at: number | null;
 	ended_at: number | null;
@@ -3029,7 +3067,7 @@ class Feed {
 	// The `eval` cells omp moved to the background, by call id, with their
 	// job: the call has a result, but an ask the cell made can still be open.
 	cellJobs = new Map<string, string>();
-	tool: { name: string; target: string | null } | null = null;
+	tool: { name: string; target: string | null; more?: string[] } | null = null;
 	tools: ToolRow[] = [];
 	work: Work | null = null; // omitted until a prompt proves the whole turn is known
 	workKinds = new Map<string, { name: string; n: number }>();
@@ -4102,13 +4140,15 @@ class Feed {
 				if (name && name.toLowerCase() !== "todo" && name.toLowerCase() !== "ask") {
 					const agents = name.toLowerCase() === "task" && Array.isArray(args?.tasks) ? args.tasks.length : 1;
 					this.#addItem({ k: "call", id: str(part.id) ?? undefined, name,
-						target: target ?? undefined, full: fullOf(args) ?? undefined, agents: agents > 1 ? agents : undefined });
+						target: target ?? undefined, more: moreOf(args), full: fullOf(args) ?? undefined, agents: agents > 1 ? agents : undefined });
 				}
-				this.tool = { name, target };
+				const more = moreOf(args);
+				this.tool = { name, target, more };
 				this.tools.push({
 					id: str(part.id),
 					name,
 					target,
+					more,
 					full: fullOf(args),
 					failed: false,
 					started_at: null,
@@ -5281,6 +5321,7 @@ class Feed {
 				? {
 						name: this.tool.name,
 						target: this.tool.target,
+						more: this.tool.more,
 						started_at: round3(lastTool?.started_at),
 						ended_at: round3(lastTool?.ended_at),
 						failed: lastTool?.failed ?? false,
@@ -5290,6 +5331,7 @@ class Feed {
 				id: t.id,
 				name: t.name,
 				target: t.target,
+				more: t.more,
 				full: t.full,
 				failed: t.failed,
 				started_at: round3(t.started_at),
@@ -6993,7 +7035,7 @@ export default function simulFeed(pi: FeedApi) {
 		} else if (r === "sub") {
 			const name = str(event.toolName);
 			sub(row => {
-				row.tool = name !== null ? { name: line(name, LIMIT.tool), target: targetOf(event.args) } : null;
+				row.tool = name !== null ? { name: line(name, LIMIT.tool), target: targetOf(event.args), more: moreOf(event.args) } : null;
 			});
 		}
 	});

@@ -3046,6 +3046,29 @@ do
 	check("a cancelled job leaves the tests unknown", cancelled == nil, show(cancelled))
 end
 
+-- One edit call names its files in its input's headers: all of them count.
+do
+	local Steps = require("../lib/steps")
+	local function edit(pane: number, input: string): any
+		local facts = Transcript.parse(pane, {
+			{ type = "message", id = "u1", message = { role = "user", content = "Fix it." } },
+			{ type = "message", id = "a1", timestamp = "2026-12-25T10:00:01.000Z", message = { role = "assistant", stopReason = "toolUse", content = {
+				{ type = "toolCall", id = "c1", name = "edit", arguments = { input = input } } } } },
+			{ type = "message", timestamp = "2026-12-25T10:00:02.000Z", message = { role = "toolResult", toolCallId = "c1" } },
+		}, nil, 100)
+		return { facts.step and facts.step.files, Steps.words(facts.tool :: any) }
+	end
+	for i, case in {
+		{ "@@:open src/a.ts\n@@:find\nx\n@@:rep\ny", 1, "Editing a.ts" },
+		{ "@@:open src/a.ts\n@@:find\n\\@@:open no.ts\n@@:rep\ny\n@@:open \"my file.ts\"\n@@:find\nx\n@@:rep\ny\n@@:open src/a.ts", 2, "Editing a.ts and 1 more" },
+		{ "*** Begin Patch\n*** Update File: a.ts\n*** Move to: b.ts\n*** Delete File: c.ts\n*** Add File: d.ts\n+x\n*** End Patch", 3, "Editing a.ts and 2 more" },
+		{ "[src/a.ts#1A2B]\nREM\n[b.ts#3C4D]\nMV c.ts", 2, "Editing a.ts and 1 more" },
+	} :: { { any } } do
+		local got = edit(9500 + i, case[1])
+		check("edit files " .. i, got[1] == case[2] and got[2] == case[3], show(got))
+	end
+end
+
 -- A result omp made for a call that never ran, or cut, is no failure.
 do
 	local Steps = require("../lib/steps")

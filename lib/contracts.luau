@@ -496,6 +496,7 @@ Contracts.LIMIT = {
 	todo_text = 120,
 	tools = 8, -- last tool calls of the open card only
 	tool_full = 600, -- a tool call's whole input, shown when its line is tapped
+	edit_files = 50, -- the files one edit call is read to name
 	say = 400, -- omp's newest text of the current turn, on the open card
 	subagents = 8, -- subagent rows the open card draws; the counts take all of them
 	-- The open working card's stream (lib/v_stream.luau): the current turn's
@@ -1133,7 +1134,8 @@ export type Progress = {
 -- result), `full` (the whole input, cut at LIMIT.tool_full), `failed` (its
 -- result was an error) and `running` (the feed saw it start and not end; a
 -- call read from the transcript alone never says so).
-export type Tool = { name: string, target: string?, id: string?, full: string?, failed: boolean?, running: boolean? }
+-- `more`: the other files of an edit call that names several; `target` is the first.
+export type Tool = { name: string, target: string?, more: { string }?, id: string?, full: string?, failed: boolean?, running: boolean? }
 
 -- What a working card says beside its step (lib/steps.luau `Steps.facts`):
 -- a fresh thought heading or message (`lead`), when the running call began
@@ -1188,6 +1190,8 @@ export type StreamItem = {
 	id: string?,
 	name: string?,
 	target: string?,
+	-- The other files of an edit call that names several.
+	more: { string }?,
 	full: string?,
 	out: string?,
 	failed: boolean?,

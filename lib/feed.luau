@@ -70,8 +70,13 @@ local function array(value: any, maximum: number, valid: (any) -> boolean): bool
 	return count == #value
 end
 
+-- An edit's other files (`more`).
+local function files(value: any): boolean
+	return array(value, C.LIMIT.edit_files, function(path: any): boolean return text(path) end)
+end
+
 local function tool(value: any): boolean
-	return type(value) == "table" and text(value.name)
+	return type(value) == "table" and text(value.name) and optional(value.more, files)
 		and optional(value.target, text) and optional(value.id, text) and optional(value.full, text)
 		and boolean(value.failed) and optional(value.started_at, number) and optional(value.ended_at, number)
 end
@@ -122,7 +127,7 @@ local function stream_item(value: any): boolean
 		and optional(value.failed, boolean) and optional(value.started, number) and optional(value.ended, number)
 		and optional(value.bg, text) and optional(value.job_end, number)
 		and optional(value.agents, integer)
-		and (value.halt == nil or value.halt == "skipped" or value.halt == "stopped")
+		and optional(value.more, files) and (value.halt == nil or value.halt == "skipped" or value.halt == "stopped")
 end
 
 -- What came before a later reply: omp's kinds of hidden message (Contracts.AFTER).
@@ -183,7 +188,7 @@ local function subagent(value: any): boolean
 		and optional(value.spawned_at, number) and optional(value.started_at, number)
 		and optional(value.ended_at, number) and optional(value.updated_at, number)) then return false end
 	local t = value.tool
-	return t == nil or (type(t) == "table" and text(t.name) and optional(t.target, text))
+	return t == nil or (type(t) == "table" and text(t.name) and optional(t.target, text) and optional(t.more, files))
 end
 
 -- omp's model roles as a feed carries them (`roles`: role -> selector), or

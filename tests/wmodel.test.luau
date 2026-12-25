@@ -754,6 +754,10 @@ do
 	check("a need sentence is cut", one.reason ~= nil and one.reason.need ~= nil and length(one.reason.need) <= C.LIMIT.need)
 	local progress = one.progress :: C.Progress
 	check("progress is cut and drops its tasks", length(progress.phase) <= C.LIMIT.step and length(progress.current) <= C.LIMIT.step and progress.tasks == nil and progress.done == 1 and progress.total == 3)
+	local edited = find(build({ agents[2] }, { [2] = tf({ tool = { name = "edit", target = "a.ts", more = { "b.ts" } } }) }), 2)
+	local read_back: any = require("../lib/model").read(build({ agents[2] }, { [2] = tf({ tool = { name = "edit", target = "a.ts", more = { "b.ts" } } }) }))
+	check("a tool keeps its other files, also read back", (edited.tool :: any).more ~= nil and #(edited.tool :: any).more == 1
+		and read_back ~= nil and (find(read_back, 2).tool :: any).more ~= nil)
 	local tool = one.tool :: C.Tool
 	check("a tool is cut", length(tool.name) <= C.LIMIT.tool and length(tool.target) <= C.LIMIT.tool)
 	local dialog = three.dialog :: C.Dialog

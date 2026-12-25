@@ -45,7 +45,8 @@ function Resend.counts(stream: C.Stream, work: C.Work?): (number?, number, boole
 		if item.failed or item.halt ~= nil or (item.started ~= nil and item.ended == nil) then
 			unsure = true
 		else
-			edits += 1
+			-- One call can edit several files: each is a file edit.
+			edits += 1 + #(item.more or {})
 		end
 	end
 	if stream.omitted > 0 or not stream.whole then

@@ -1043,8 +1043,9 @@ try {
 	assert.equal(value.turn.work.kinds[0].name, "edit");
 	console.log("ok   writer: prompt resets counts and failure ids");
 
-	message("user", "Run tests omp skips");
+	message("user", "Edit two files, then test");
 	message("assistant", [
+		{ type: "toolCall", id: "multi", name: "edit", arguments: { input: "@@:open a.ts\n@@:find\nx\n@@:rep\ny\n@@:open \"b c.ts\"\n@@:find\nx\n@@:rep\ny" } },
 		call("never", "bash"), call("cut", "bash"),
 	], { stopReason: "toolUse" });
 	const never = { __synthetic: true, source: "interrupt_skipped", executed: false };
@@ -1052,9 +1053,10 @@ try {
 	message("toolResult", [], { toolCallId: "never", isError: true, details: never });
 	message("toolResult", [], { toolCallId: "cut", isError: true, details: { __interrupted: true, source: "interrupt_skipped", execution: "started" } });
 	value = flush();
-	assert.deepEqual(value.turn.items.map(item => [item.halt, item.failed]), [["skipped", undefined], ["stopped", undefined]]);
+	assert.deepEqual(value.turn.items.map(item => [item.target, item.more, item.halt, item.failed])[0], ["a.ts", ["b c.ts"], undefined, undefined]);
+	assert.deepEqual(value.turn.items.slice(1).map(item => [item.halt, item.failed]), [["skipped", undefined], ["stopped", undefined]]);
 	assert.equal(value.turn.work.failed, 0, "a call omp skipped or cut is no failure");
-	console.log("ok   writer: a skipped or cut call is no failure");
+	console.log("ok   writer: an edit names every file; a skipped or cut call is no failure");
 
 	message("user", "Run the tests in the background");
 	message("assistant", [call("bg-pass", "bash"), call("bg-fail", "bash")], { stopReason: "toolUse" });

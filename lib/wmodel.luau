@@ -335,7 +335,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 			progress = cut_progress(facts.progress)
 		end
 		if facts.tool ~= nil then
-			local cut: C.Tool = { name = simul.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool) }
+			local cut: C.Tool = { name = simul.clip(facts.tool.name, LIMIT.tool), target = clip_opt(facts.tool.target, LIMIT.tool), more = facts.tool.more }
 			tool = cut
 		end
 		if facts.step ~= nil then
@@ -1112,7 +1112,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "")
 		end
 		local tool = agent.tool
-		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) else "")
+		table.insert(parts, if tool ~= nil then tool.name .. "\1" .. field(tool.target) .. "\1" .. tostring(if tool.more ~= nil then #tool.more else 0) else "")
 		local step = agent.step
 		local waits = if step ~= nil then step.waits else nil
 		local waited: { string } = {}

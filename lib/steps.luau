@@ -330,7 +330,7 @@ function Steps.count_kind(tool: { name: string, target: string? }): string
 end
 
 -- A tool call in plain words (the step line and the stream's call lines).
-function Steps.words(tool: { name: string, target: string?, full: string? }): string
+function Steps.words(tool: { name: string, target: string?, full: string?, more: { string }? }): string
 	local name = string.lower(tool.name)
 	local input = tool.full or tool.target
 	if name == "bash" then
@@ -348,7 +348,11 @@ function Steps.words(tool: { name: string, target: string?, full: string? }): st
 	if name == "read" then
 		return if target ~= nil then "Reading " .. short_path(target) else "Reading files"
 	elseif name == "edit" or name == "ast_edit" then
-		return if target ~= nil then "Editing " .. short_path(target) else "Editing files"
+		if target == nil then
+			return "Editing files"
+		end
+		local more = if tool.more ~= nil then " and " .. #tool.more .. " more" else ""
+		return "Editing " .. short_path(target) .. more
 	elseif name == "write" then
 		return if target ~= nil then "Writing " .. short_path(target) else "Writing a file"
 	elseif name == "grep" or name == "find" or name == "glob" or name == "search" or name == "ast_grep" then
@@ -481,10 +485,16 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 		local running = item == last and item.ended == nil and not item.failed
 		local edits = item.target ~= nil and Steps.edit_call({ name = name, target = item.target })
 		if edits and not running and not item.failed and item.halt == nil then
-			local file = short_path(item.target :: string)
-			if not edited[file] then
-				edited[file] = true
-				files += 1
+			local function changed(path: string)
+				local file = short_path(path)
+				if not edited[file] then
+					edited[file] = true
+					files += 1
+				end
+			end
+			changed(item.target :: string)
+			for _, path in item.more or {} do
+				changed(path)
 			end
 		end
 		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then

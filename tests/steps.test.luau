@@ -168,13 +168,21 @@ do
 	check("a stopped test run leaves the tests unknown", stopped == nil or stopped.tests == nil)
 end
 
+-- One call that edits several files.
+do
+	local edit: any = { k = "call", name = "edit", target = "src/a.ts", more = { "src/b.ts", "notes.md" }, started = 1, ended = 2 }
+	local step = Steps.facts({ edit })
+	check("every file of one call counts", step ~= nil and step.files == 3, step and step.files)
+	check("the line names the first and how many more", Steps.words(edit) == "Editing a.ts and 2 more", Steps.words(edit))
+end
+
 do
 	local Resend = require("../lib/resend")
-	local function edit(halt: string?): any
-		return { k = "call", name = "edit", target = "a.ts", halt = halt, started = 1, ended = 2 }
+	local function edit(halt: string?, more: { string }?): any
+		return { k = "call", name = "edit", target = "a.ts", more = more, halt = halt, started = 1, ended = 2 }
 	end
-	local _, edits, unsure = Resend.counts({ items = { edit(nil), edit("skipped") }, omitted = 0, whole = true }, nil)
-	check("a rewind counts no skipped edit", edits == 1 and not unsure, tostring(edits))
+	local _, edits, unsure = Resend.counts({ items = { edit(nil, { "b.ts" }), edit("skipped") }, omitted = 0, whole = true }, nil)
+	check("a rewind counts every file of an edit, and no skipped one", edits == 2 and not unsure, tostring(edits))
 	local _, _, cut = Resend.counts({ items = { edit("stopped") }, omitted = 0, whole = true }, nil)
 	check("a rewind is unsure of a cut edit", cut)
 end

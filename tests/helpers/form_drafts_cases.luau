@@ -39,6 +39,12 @@ function Cases.run(R)
 		tap("settings-page", "2")
 	end
 	local function edit() return Route.extra(ui.sheet).edit end
+	-- The window answers every save: a typed one waits for the one before.
+	local function answered()
+		for _, record in table.clone(r.outbox) do
+			if record.act == "settings" then R.absorb(r, record.id, { status = "done", gen = record.gen, at = os.time() }) end
+		end
+	end
 
 	-- A quick action: esc while typing closes the sheet and saves the text.
 	replies()
@@ -48,6 +54,7 @@ function Cases.run(R)
 	check("esc while typing closes the sheet", ui.sheet == nil)
 	check("esc saves the quick action", r.settings.actions[1].prompt == "Tag v2.4.1 and push.", r.settings.actions[1].prompt)
 	check("a saved field leaves no draft", FormDrafts.take(ui, FormDrafts.quick_key(r.settings.actions[1])) == nil)
+	answered()
 
 	-- A tap outside saves too.
 	replies()
@@ -55,6 +62,7 @@ function Cases.run(R)
 	TextEdit.set(edit().label, "Ship it")
 	outside()
 	check("a tap outside closes the sheet and saves the field", ui.sheet == nil and r.settings.actions[2].label == "Ship it", r.settings.actions[2].label)
+	answered()
 
 	-- A tap on another action's field saves the open one first.
 	replies()
@@ -64,11 +72,13 @@ function Cases.run(R)
 	check("another action's field saves the open edit", r.settings.actions[1].label == "Release" and ui.sheet.sel == #Sheets.SETTINGS + 2
 		and edit().label.text == "Ship it", r.settings.actions[1].label)
 	key("escape")
+	answered()
 
 	-- A value that cannot be saved (a full outbox: Simul is busy). It stays
 	-- as the field's draft, the notice says why, and the field opens on it
 	-- with its error.
 	local function fill()
+		answered()
 		r.outbox = {}
 		for i = 1, C.LIMIT.out_records do
 			table.insert(r.outbox, { id = "fill." .. i, gen = ui.gen, act = "read", at = os.time() })
@@ -91,11 +101,13 @@ function Cases.run(R)
 	tap("sheet-change")
 	check("⏎ on a value that cannot be saved keeps the edit open", Route.extra(ui.sheet).field == "quick" and edit().prompt.text == "Held back.")
 	-- The window took the outbox.
+	answered()
 	r.outbox = {}
 	tap("sheet-change")
 	check("⏎ saves once it can, and the error goes", r.settings.actions[1].prompt == "Held back." and Route.extra(ui.sheet).field == nil
 		and Route.extra(ui.sheet).qa_error == nil)
 	key("escape")
+	answered()
 
 	-- Another window moves the quick actions while this one has the first
 	-- open: an untouched edit writes nothing, and a changed one goes to its
@@ -113,6 +125,7 @@ function Cases.run(R)
 		r.settings.actions = moved
 		return moved
 	end
+	answered()
 	r.outbox = {}
 	replies()
 	tap("qa-edit", "1")
@@ -134,6 +147,7 @@ function Cases.run(R)
 	TextEdit.set(edit().label, "Moved")
 	fill()
 	key("escape")
+	answered()
 	r.outbox = {}
 	swapped()
 	replies()
@@ -149,6 +163,7 @@ function Cases.run(R)
 	local changed = C.copy_actions(r.settings.actions)
 	changed[1].prompt = "Changed elsewhere."
 	r.settings.actions = changed
+	answered()
 	r.outbox = {}
 	ui.notice = nil
 	key("escape")
@@ -173,6 +188,7 @@ function Cases.run(R)
 	TextEdit.set(edit().label, "First edited")
 	fill()
 	key("escape")
+	answered()
 	r.outbox = {}
 	replies()
 	tap("qa-edit", "2")
@@ -190,6 +206,7 @@ function Cases.run(R)
 	check("a states-only change elsewhere keeps the draft on its line", edit().label.text == "Kept", edit().label.text)
 	TextEdit.set(edit().label, "Go")
 	key("escape")
+	answered()
 	r.outbox = {}
 	r.settings.actions = saved_actions
 
@@ -229,6 +246,164 @@ function Cases.run(R)
 	model()
 	key("escape")
 	check("opening the row and leaving it changes nothing", r.settings.classify_model == "@review")
+
+	-- A save the window refuses keeps the typed action: in its own editor,
+	-- with the reason, never over newer typing and never in another action's.
+	local stored = { C.action("Go", "go on", { "turn" }) }
+	local function store(actions)
+		H.values.settings = { actions = C.copy_actions(actions) }
+		r.settings.actions = C.copy_actions(actions)
+	end
+	store(stored)
+	r.outbox, r.quick_typed = {}, {}
+	replies()
+	local function save(n, label)
+		tap("qa-edit", tostring(n))
+		TextEdit.set(edit().label, label)
+		TextEdit.set(edit().prompt, label .. " now")
+		tap("sheet-change")
+		return r.outbox[#r.outbox]
+	end
+	local function refuse(record)
+		R.absorb(r, record.id, { status = "failed", detail = "could not read the saved settings", gen = record.gen, at = os.time() })
+		store(stored)
+	end
+	refuse(save(2, "Release"))
+	tap("qa-edit", "1")
+	check("another action's editor keeps its own text", edit().label.text == "Go", edit().label.text)
+	tap("qa-edit", "2")
+	check("a refused new action is back in its editor, with why", edit().label.text == "Release" and edit().prompt.text == "Release now"
+		and Route.extra(ui.sheet).qa_error == "Not saved: could not read the saved settings", edit().label.text)
+	TextEdit.set(edit().label, "")
+	TextEdit.set(edit().prompt, "")
+	tap("sheet-change")
+	store(stored)
+	refuse(save(1, "Went"))
+	tap("qa-edit", "1")
+	check("so is a refused edit of an action", edit().label.text == "Went" and edit().prompt.text == "Went now", edit().label.text)
+	TextEdit.set(edit().label, "Go")
+	TextEdit.set(edit().prompt, "go on")
+	tap("sheet-change")
+
+	-- Newer typing that waits for the editor stays.
+	local older = save(2, "Older")
+	FormDrafts.put(ui, FormDrafts.quick_key(nil), { label = "Newer", prompt = "newer", when = { turn = true }, mode = "now" })
+	refuse(older)
+	tap("qa-edit", "2")
+	check("a refusal does not write over newer typing", edit().label.text == "Newer", edit().label.text)
+	TextEdit.set(edit().label, "")
+	TextEdit.set(edit().prompt, "")
+	tap("sheet-change")
+	store(stored)
+
+	-- The editor still open on what was sent takes the refusal itself.
+	local record = save(2, "Held")
+	tap("qa-edit", "2")
+	refuse(record)
+	check("an open editor on the refused action keeps it and says why", edit() ~= nil and edit().label.text == "Held"
+		and Route.extra(ui.sheet).qa_error ~= nil and edit().was == nil, edit() and edit().label.text)
+	tap("sheet-change")
+	check("and its ⏎ saves it", r.settings.actions[2] ~= nil and r.settings.actions[2].label == "Held")
+
+	answered()
+
+	-- Two saves out at once: the second waits in its editor, so a refusal
+	-- loses neither and ⏎ adds nothing twice.
+	store(stored)
+	r.outbox = {}
+	local first = save(2, "X")
+	local second = save(2 + 1, "Y")
+	check("a second typed save waits for the first's answer", second == first and edit() ~= nil and edit().label.text == "Y"
+		and string.find(Route.extra(ui.sheet).qa_error or "", "still being saved", 1, true) ~= nil, edit() and edit().label.text)
+	refuse(first)
+	tap("sheet-change")
+	check("and saves once the first is refused", r.settings.actions[2] ~= nil and r.settings.actions[2].label == "Y"
+		and #r.settings.actions == 2, tostring(#r.settings.actions))
+	answered()
+	store(stored)
+	tap("qa-edit", "2")
+	check("the first still waits for its editor", edit().label.text == "X", edit().label.text)
+	TextEdit.set(edit().label, "")
+	TextEdit.set(edit().prompt, "")
+	tap("sheet-change")
+	answered()
+
+	-- You type on in the action just sent, and its save is refused.
+	store(stored)
+	r.outbox = {}
+	local sent = save(1, "A")
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "A more")
+	refuse(sent)
+	tap("sheet-change")
+	check("typing on in the refused action saves onto it", r.settings.actions[1].label == "A more" and #r.settings.actions == 1,
+		r.settings.actions[1].label)
+	answered()
+
+	-- Two edits of one action, both refused: the newer text stays in reach.
+	store(stored)
+	r.outbox = {}
+	local one = save(1, "A")
+	save(1, "B")
+	refuse(one)
+	tap("sheet-change")
+	check("a second edit waits and then saves onto the action", r.settings.actions[1].label == "B" and #r.settings.actions == 1,
+		r.settings.actions[1].label)
+	refuse(r.outbox[#r.outbox])
+	tap("qa-edit", "1")
+	check("and comes back when its own save is refused", edit().label.text == "B", edit().label.text)
+	TextEdit.set(edit().label, "Go")
+	TextEdit.set(edit().prompt, "go on")
+	tap("sheet-change")
+	answered()
+
+	-- The same, but you leave the second edit before the first is refused.
+	store(stored)
+	r.outbox = {}
+	local left = save(1, "A")
+	tap("qa-edit", "1")
+	TextEdit.set(edit().label, "B")
+	key("escape")
+	refuse(left)
+	replies()
+	tap("qa-edit", "1")
+	check("an edit you left on the refused action stays in reach", edit().label.text == "B", edit().label.text)
+	TextEdit.set(edit().label, "Go")
+	TextEdit.set(edit().prompt, "go on")
+	tap("sheet-change")
+	answered()
+
+	-- Another window changes the action's states, or removes it, while this
+	-- save fails: the text waits where you can still reach it.
+	for name, case in {
+		["changes its states"] = { row = 1, theirs = { { label = "Go", prompt = "go on", when = { "working" }, mode = "after" } } },
+		["removes it"] = { row = 2, theirs = { { label = "Other", prompt = "other", when = { "turn" }, mode = "now" } } },
+	} do
+		store(stored)
+		r.outbox = {}
+		ui.sheet = nil
+		replies()
+		local late = save(1, "Mine")
+		H.values.settings = { actions = C.copy_actions(case.theirs) }
+		R.absorb(r, late.id, { status = "failed", detail = "no", gen = late.gen, at = os.time() })
+		tap("qa-edit", tostring(case.row))
+		check("a refused edit is reachable when another window " .. name, edit().label.text == "Mine", edit().label.text)
+		TextEdit.set(edit().label, "")
+		TextEdit.set(edit().prompt, "")
+		tap("sheet-change")
+		answered()
+	end
+
+	-- A full list: the new action stays in its field.
+	local full = {}
+	for i = 1, C.LIMIT.actions - 1 do table.insert(full, { label = "A" .. i, prompt = "p" .. i, when = { "turn" }, mode = "now" }) end
+	r.settings.actions = full
+	tap("qa-edit", tostring(C.LIMIT.actions))
+	TextEdit.set(edit().label, "One more")
+	table.insert(r.settings.actions, { label = "Theirs", prompt = "theirs", when = { "turn" }, mode = "now" })
+	tap("sheet-change")
+	check("a list filled meanwhile keeps the typed action open", edit() ~= nil and edit().label.text == "One more"
+		and Route.extra(ui.sheet).qa_error ~= nil, edit() and edit().label.text)
 end
 
 return Cases

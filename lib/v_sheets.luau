@@ -182,18 +182,8 @@ function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: ()
 		local edit = extra.edit
 		local a = edit.was
 		local why = extra.qa_error or "try again"
-		-- The draft goes with the action as listed now: the same one, else one
-		-- with its texts (another window changed its states). With neither,
-		-- its text waits as a new action's.
-		if a ~= nil then
-			local exact, texts = FormDrafts.quick_key(a), nil
-			local found = nil
-			for _, x in ctx.settings.actions do
-				if FormDrafts.quick_key(x) == exact then found = x; break end
-				if texts == nil and x.label == a.label and x.prompt == a.prompt then texts = x end
-			end
-			a = found or texts
-		end
+		-- The draft goes with the action as listed now.
+		a = FormDrafts.quick_target(ctx.settings.actions, a)
 		FormDrafts.put(ctx.ui, FormDrafts.quick_key(a), {
 			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,
 		})

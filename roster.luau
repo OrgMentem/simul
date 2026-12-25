@@ -145,6 +145,9 @@ type Roster = {
 	pending: { [string]: { value: any, expires: number } },
 	settings_source: any?, -- last successful shared read, before optimistic edits
 	pending_appearance: { { id: string, value: C.Appearance, done: boolean?, expires: number } },
+	-- What you typed for each quick action save that has no answer yet, by
+	-- record id (lib/form_drafts.luau `quick_refused`).
+	quick_typed: { [string]: any },
 	page_hooks: any?, -- the project page's hooks, kept so a leave can save a typed name (lib/page_appearance.luau `flush`)
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
@@ -2270,6 +2273,14 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			elseif status ~= "done" and type(name) == "string" then
 				roster.pending[name] = nil
 			end
+			local typed = roster.quick_typed[id]
+			roster.quick_typed[id] = nil
+			if typed ~= nil and status ~= "done" then
+				-- The list as stored, without what was refused.
+				sync_settings(roster, os.time(), true)
+				local sheet = ui.sheet
+				require("./lib/form_drafts").quick_refused(ui, if sheet ~= nil then Route.extra(sheet) else nil, roster.settings.actions, typed, "Not saved: " .. (detail or status))
+			end
 		end
 		-- A read (lib/read.luau) shows nothing; one that did not land gives
 		-- its pip back to the list's word.
@@ -4252,7 +4263,7 @@ end
 -- the window's value agrees.
 -- `quiet`: the caller shows why at the field (commit_quick), so no notice;
 -- the second value says why it failed.
-local function save_actions(roster: Roster, list: { C.QuickAction }, quiet: boolean?): (boolean, string?)
+local function save_actions(roster: Roster, list: { C.QuickAction }, quiet: boolean?, typed: any?): (boolean, string?)
 	-- The whole list goes through the outbox (LIMIT.out_bytes), so it keeps
 	-- to LIMIT.actions_bytes encoded.
 	local bytes = #tern.json.encode(list)
@@ -4261,9 +4272,11 @@ local function save_actions(roster: Roster, list: { C.QuickAction }, quiet: bool
 		if not quiet then notice(roster, why) end
 		return false, why
 	end
-	if make_action(roster, "settings", nil, nil, { name = "actions", value = list }, quiet) == nil then
+	local record = make_action(roster, "settings", nil, nil, { name = "actions", value = list }, quiet)
+	if record == nil then
 		return false, if stale_now(roster) then "Not saved: Simul is not updating, try again later" else "Not saved: busy, try again"
 	end
+	roster.quick_typed[record.id] = typed
 	roster.pending.actions = { value = list, expires = os.time() + PENDING_S }
 	roster.settings.actions = list
 	roster.settings_sig = settings_sig(roster.settings)
@@ -4363,6 +4376,11 @@ function commit_quick(roster: Roster): boolean
 		close()
 		return true
 	end
+	-- One typed save at a time: a second sends the first's change too, and
+	-- neither could tell the other's text back.
+	if roster.pending.actions ~= nil and next(roster.quick_typed) ~= nil then
+		return failed("Not saved: the last change is still being saved. Try again")
+	end
 	-- Its place holds another action now (a move or a save in another
 	-- window): the edit goes where its action is, never onto another.
 	if was ~= nil and not same(list[n], was) then
@@ -4383,13 +4401,13 @@ function commit_quick(roster: Roster): boolean
 		return true
 	end
 	if was == nil and #list >= C.LIMIT.actions then
-		close()
-		return true
+		return failed("Not saved: the list is full. Remove an action first")
 	end
 	-- A new action goes at the end, after any that another window added.
 	if was ~= nil then list[n] = a else table.insert(list, a) end
 	-- A save that fails (too long, or a full outbox) keeps the edit open.
-	local saved, why = save_actions(roster, list, true)
+	local saved, why = save_actions(roster, list, true,
+		{ sent = a, was = was, label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when or {}), mode = edit.mode })
 	if not saved then
 		return failed(why)
 	end
@@ -9052,6 +9070,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		focus_restored = Search.Focus.load(saved),
 		pending = {},
 		pending_appearance = {},
+		quick_typed = {},
 		stamps = {},
 		outbox = {},
 		out_dirty = false,

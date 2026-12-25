@@ -266,8 +266,8 @@ end
 -- another leftover into its place must not act on that one. The removal asks
 -- for a second tap first, on the same folder: the ask is bound to the
 -- project's folder and the leftover's path (`page.confirm`), not to the fix's
--- place in the list, and the button names the leftover. While it asks, an
--- ovnfs checkout's row says what the removal deletes (`fix.warn`).
+-- place in the list, and the button names the leftover. While it asks, the
+-- row says which work the removal deletes (`fix.warn`).
 local function check_row(page: C.PageUi, check: any, i: number, cwd: string?, copy_stamp: number?): any
 	local acts: { any } = {}
 	local warn: string? = nil
@@ -558,7 +558,7 @@ function Page.request(roster: any, cwd: string)
 end
 
 -- Whether the probe of `cwd` in `probes` offers to remove the leftover at `path`.
--- An ovnfs checkout's removal also needs the same look at it (`stamp`).
+-- What the first tap showed must be the same too (`stamp`, Probe.shown).
 local function offers_removal(probes: any, cwd: string, path: string, stamp: string?): boolean
 	local probe: any = if type(probes) == "table" then probes[cwd] else nil
 	for _, check in Page.checks(probe, cwd) do
@@ -592,7 +592,7 @@ function Page.poll(roster: any): boolean
 				-- time and note still draws the buttons again.
 				local leftovers: { string } = {}
 				for _, orphan in if type(probe.orphans) == "table" then probe.orphans else {} do
-					table.insert(leftovers, if type(orphan) == "table" then tostring(orphan.path) else "")
+					table.insert(leftovers, if type(orphan) == "table" then tostring(orphan.path) .. "@" .. tostring(Probe.shown(orphan)) else "")
 				end
 				table.insert(parts, string.format("%s:%s:%s:%s:%s:%s", cwd, tostring(probe.at), tostring(probe.busy), tostring(probe.note), tostring(probe.ok), table.concat(leftovers, ",")))
 			end
@@ -763,8 +763,8 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 		elseif fix.kind == "remove-worktree" then
 			-- The second tap must be on the folder the first one asked about: a
 			-- new probe can put another leftover at the same place in the list.
-			-- An ovnfs checkout that a new look changed asks again: the second
-			-- tap confirms only the files the first one listed.
+			-- A leftover that a new look changed asks again: the second tap
+			-- confirms only the files the first one listed.
 			local armed = page.confirm
 			if armed == nil or armed.cwd ~= cwd or armed.path ~= fix.path or armed.stamp ~= fix.stamp then
 				page.confirm = { cwd = cwd, path = fix.path, stamp = fix.stamp }

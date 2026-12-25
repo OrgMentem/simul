@@ -892,6 +892,26 @@ do
 	local sent = if store.probe_actions ~= nil then store.probe_actions[1] else nil
 	check("ovnfs checkout: the second tap sends the path and the stamp of the look it confirmed", sent ~= nil and sent.path == MOUNT and sent.stamp == "IDk@2026-12-18T16:00:00Z")
 	roster.ui.page.confirm = nil
+	-- A worktree with files that Git ignores: the ask names them, and a new
+	-- list between the taps asks again.
+	local function with_ignored(names: { string }, digest: string): any
+		return probe(CWD, { orphans = { { path = WT .. "t1111111111", reason = "leftover", ignored = { files = names, more = 0, digest = digest } } } })
+	end
+	local env = with_ignored({ ".env" }, "aa")
+	reset()
+	roster.probes, ctx.probes = { [CWD] = env }, { [CWD] = env }
+	local tree_act = (remove_id(env, WT .. "t1111111111") :: string) .. ":" .. WT .. "t1111111111"
+	check("ignored files: not named before the ask", string.find(Fake.text(tree(ctx)), ".env", 1, true) == nil)
+	Page.act(roster, "page-fix", tree_act, hooks)
+	check("ignored files: the first tap names them and removes nothing", store.probe_actions == nil and string.find(Fake.text(tree(ctx)), "Removing it also deletes files that Git ignores: .env", 1, true) ~= nil)
+	roster.probes_sig = nil
+	polled(env, NOW + 1)
+	local more = with_ignored({ ".env", "key.pem" }, "bb")
+	check("ignored files: a new list drops the ask and draws again", polled(more, NOW + 1) == true and roster.ui.page.confirm == nil)
+	Page.act(roster, "page-fix", tree_act, hooks)
+	Page.act(roster, "page-fix", tree_act, hooks)
+	check("ignored files: the second tap sends the list it confirmed", store.probe_actions ~= nil and store.probe_actions[1].stamp == "ignored:bb")
+	roster.ui.page.confirm = nil
 	-- The second leftover is armed; a probe then removes the first within the
 	-- same second, with the same time and note, so the page may not have drawn
 	-- again. The first leftover's old button still sends its place in the list,

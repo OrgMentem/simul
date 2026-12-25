@@ -4789,7 +4789,8 @@ end
 -- ovnfs mounts are no Git removal; a checkout ovnfs lists is judged by
 -- ovnfs's list (Probing.checkouts), not by omp's. `ovnfs_why`: why ovnfs
 -- could not be read.
-function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?, ovnfs_why: string?) -> ())
+-- `first`: the leftover a removal is for, whose ignored files are read first.
+function Probing.scan(cwd: string, bin: string, first: string?, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?, ovnfs_why: string?) -> ())
 	Probing.run("worktrees", { bin }, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
 		local refusal = Probing.refusal(result, why, "the worktree look")
 		if refusal ~= nil or result == nil then
@@ -4802,7 +4803,7 @@ function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (lef
 		end
 		local porcelain = Probe.porcelain(porcelain_text)
 		Probing.checkouts(cwd, repo, porcelain, answer, fail, function(ovnfs, ovnfs_why, live_key)
-			Probing.owners(cwd, repo, from_omp, porcelain, ovnfs, fail, function(leftovers, owners_why)
+			Probing.owners(cwd, repo, from_omp, porcelain, ovnfs, first, fail, function(leftovers, owners_why)
 				-- The looks took a while: a pane may have resumed a session, or
 				-- a session whose subagents they did not read may have started.
 				-- Then the ovnfs rows wait for the next look: this callback is
@@ -4824,8 +4825,21 @@ function Probing.scan(cwd: string, bin: string, fail: (string) -> (), done: (lef
 	end)
 end
 
+-- The files that Git ignores in each Git leftover (tools/probe.sh ignored): a
+-- look that fails is on the leftover, and stops nothing.
+function Probing.ignored(cwd: string, leftovers: { Probe.Leftover }, first: string?, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+	local args = Probe.ignored_args(leftovers, first)
+	if #args == 0 then
+		return done(leftovers, nil)
+	end
+	Probing.run("ignored", args, cwd, Probing.TIMEOUT_MS, fail, function(result, why)
+		Probe.read_ignored(leftovers, if result ~= nil then result.stdout else "", Probing.refusal(result, why, "Git"))
+		done(leftovers, nil)
+	end)
+end
+
 -- The identity look of the folders that may be Git leftovers, then the list.
-function Probing.owners(cwd: string, repo: Probe.Identity, from_omp: { any }, porcelain: { { path: string, prunable: string? } }, ovnfs: Probe.Ovnfs, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
+function Probing.owners(cwd: string, repo: Probe.Identity, from_omp: { any }, porcelain: { { path: string, prunable: string? } }, ovnfs: Probe.Ovnfs, first: string?, fail: (string) -> (), done: (leftovers: { Probe.Leftover }?, why: string?) -> ())
 	local paths: { string } = {}
 	if repo.common ~= nil or repo.origin ~= nil then
 		local seen: { [string]: boolean } = {}
@@ -4852,14 +4866,14 @@ function Probing.owners(cwd: string, repo: Probe.Identity, from_omp: { any }, po
 		end
 	end
 	if #paths == 0 then
-		return done(Probe.orphans(cwd, repo, from_omp, porcelain, {}, ovnfs), nil)
+		return Probing.ignored(cwd, Probe.orphans(cwd, repo, from_omp, porcelain, {}, ovnfs), first, fail, done)
 	end
 	Probing.run("owners", paths, cwd, Probing.TIMEOUT_MS, fail, function(owners, owners_why)
 		local owners_refusal = Probing.refusal(owners, owners_why, "the owner look")
 		if owners_refusal ~= nil or owners == nil then
 			return done(nil, owners_refusal)
 		end
-		done(Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout), ovnfs), nil)
+		Probing.ignored(cwd, Probe.orphans(cwd, repo, from_omp, porcelain, Probe.read_owners(owners.stdout), ovnfs), first, fail, done)
 	end)
 end
 
@@ -4926,7 +4940,7 @@ function Probing.probe(cwd: string, done: () -> ())
 			end
 			return done()
 		end
-		Probing.scan(cwd, bin, fail, function(leftovers, scan_why, ovnfs_why)
+		Probing.scan(cwd, bin, nil, fail, function(leftovers, scan_why, ovnfs_why)
 			if scan_why ~= nil then
 				warn_once("probe-scan", "worktree look failed", cwd, scan_why)
 			end
@@ -4978,7 +4992,7 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 		return done()
 	end
 	Probing.mark(cwd, true)
-	Probing.scan(cwd, bin, fail, function(leftovers, why, ovnfs_why)
+	Probing.scan(cwd, bin, path, fail, function(leftovers, why, ovnfs_why)
 		if leftovers == nil then
 			Probing.settle(cwd, nil, "could not list the worktrees: " .. (why or "no answer"))
 			return done()
@@ -5002,7 +5016,7 @@ function Probing.remove(action: { cwd: string, path: string, stamp: string? }, d
 			else
 				note = run_why or ("removing " .. name .. " took too long")
 			end
-			Probing.scan(cwd, bin, fail, function(after, scan_why, after_ovnfs_why)
+			Probing.scan(cwd, bin, nil, fail, function(after, scan_why, after_ovnfs_why)
 				if after == nil and note == nil then
 					note = "Could not refresh the worktree list: " .. (scan_why or "no answer")
 				end

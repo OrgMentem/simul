@@ -11,10 +11,10 @@ local Checks = {}
 
 -- kind "agent" (`brief`: opens the new-agent form with it), "remove-worktree"
 -- (`path`), "open-file" (`path`) or "settings" (`tab`: opens that Settings
--- tab, lib/v_sheets.luau `page_named`). An ovnfs checkout's removal also has
--- `ovnfs` (its name), `stamp` (Probe.stamp: the page sends it back, and the
--- host removes only the checkout it showed) and `warn` (what the removal
--- deletes: the page shows it while it asks for the second tap).
+-- tab, lib/v_sheets.luau `page_named`). A removal that deletes work also has
+-- `stamp` (Probe.shown: the page sends it back, and the host removes only what
+-- the page showed) and `warn` (what the removal deletes: the page shows it
+-- while it asks for the second tap); an ovnfs checkout's has `ovnfs`, its name.
 export type Fix = { kind: string, label: string, brief: string?, path: string?, tab: string?, ovnfs: string?, stamp: string?, warn: string? }
 export type Check = { id: string, ok: boolean, text: string, sub: string?, fixes: { Fix } }
 
@@ -85,6 +85,15 @@ local function checkout_warning(checkout: Probe.Checkout): string
 		.. (if checkout.more > 0 then " and " .. U.plural(checkout.more, "more file", "more files") else "")
 end
 
+-- The same for the files Git ignores in a worktree or a task clone.
+local function ignored_warning(ignored: Probe.Ignored): string
+	if ignored.why ~= nil then
+		return "Removing it also deletes files that Git ignores. Simul could not list them: " .. ignored.why
+	end
+	return "Removing it also deletes files that Git ignores: " .. table.concat(ignored.files, ", ")
+		.. (if ignored.more > 0 then " and " .. U.plural(ignored.more, "more file", "more files") else "")
+end
+
 local function checkout_check(orphan: Probe.Orphan, checkout: Probe.Checkout): Check
 	return {
 		id = "ovnfs-checkout:" .. orphan.path,
@@ -125,7 +134,8 @@ local function worktree_checks(out: { Check }, orphans: { Probe.Orphan }, cwd: s
 				sub = Probe.short(orphan.path, cwd)
 			end
 			if count <= Checks.REMOVE_FIXES then
-				table.insert(fixes, { kind = "remove-worktree", label = "Remove " .. basename(orphan.path), path = orphan.path })
+				table.insert(fixes, { kind = "remove-worktree", label = "Remove " .. basename(orphan.path), path = orphan.path,
+					stamp = Probe.shown(orphan), warn = if orphan.ignored ~= nil then ignored_warning(orphan.ignored) else nil })
 			end
 		end
 	end

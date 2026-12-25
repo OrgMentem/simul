@@ -100,7 +100,11 @@ is not checked, so look before you delete it.
 A linked checkout with uncommitted changes stays, a new file
 included, also when `status.showUntrackedFiles` hides new files. Files that Git
 ignores, such as an `.env` in `.gitignore`, do not count as changes: the
-removal deletes them with the folder, for a task clone too. For a checkout whose folder
+removal deletes them with the folder, for a task clone too. The first tap on
+**Remove** names up to three of these files and counts the rest, or says that
+Simul could not list them. It does not name a `.DS_Store` or a folder that Git
+ignores as a whole, such as `node_modules/`. If the list changes before the
+second tap, Simul removes nothing and shows the new list. For a checkout whose folder
 is gone, or has no `.git` any more, Simul removes the record of that checkout
 only, and no file in the folder. The record stays when it is locked, when it
 keeps a submodule repository, when its index differs from its HEAD, or when its

@@ -298,6 +298,40 @@ git -C "$S" worktree lock "$L/locked" && rm -rf "$L/locked" || exit 1
 out=$(record prunable locked)
 check "a locked record stays" "$([ "$out" = "@@ refused it is locked" ] && [ "$(listed locked)" = ok ] && echo ok || echo bad)" "$out"
 
+# The files that Git ignores one by one, which a removal deletes: the nearest
+# three names and the count, for a linked checkout and a task clone.
+linked -b keeps "$L/keeps"
+( cd "$L/keeps" && printf '.env\n*.local\nnode_modules/\n.DS_Store\n' >.gitignore && git add .gitignore && git commit -q -m ignore \
+	&& mkdir -p node_modules/x config/deep && : >node_modules/x/.env && : >.DS_Store && : >config/deep/z.local \
+	&& : >config/b.local && : >.env && : >"$(printf 'a\tb.local')" ) || exit 1
+ignored() { /bin/bash "$PROBE" ignored "$@" 2>&1; }
+out=$(ignored worktree "$L/keeps")
+rest=${out#*"$(printf '\t')4$(printf '\t')"}
+check "ignored files: the count and the nearest names; no ignored folder, no .DS_Store" \
+	"$([ "${rest#*"$(printf '\t')"}" = "$(printf '.env\ta b.local\tconfig/b.local')" ] && echo ok || echo bad)" "$out"
+before=${rest%%"$(printf '\t')"*}
+: >"$L/keeps/config/deep/y.local"
+after=$(ignored worktree "$L/keeps" | cut -f 3)
+check "ignored files: a file past the names changes the digest" "$([ -n "$before" ] && [ -n "$after" ] && [ "$before" != "$after" ] && echo ok || echo bad)" "$before $after"
+task env && printf '.env\n' >"$WT/env/m/.git/info/exclude" && : >"$WT/env/m/.env"
+task plain
+out=$(ignored clone "$WT/env" clone "$WT/plain" worktree "$L/none")
+said=$(printf '%s\n' "$out" | cut -f 1,2,4)
+want=$(printf '@@ ignored %s\t1\t.env\n@@ ignored %s\t0\n@@ ignored-failed %s\tit is not a Git checkout' "$WT/env" "$WT/plain" "$L/none")
+check "ignored files: a task clone, one with none, and a folder that is gone" "$([ "$said" = "$want" ] && echo ok || echo bad)" "$out"
+git -C "$WT/plain/m" config filter.x.clean "touch $T/ran"
+out=$(ignored clone "$WT/plain")
+check "ignored files: a filter driver of its own is not run, and the list is unread" "$([[ $out == "@@ ignored-failed $WT/plain"*'filter driver'* && ! -e $T/ran ]] && echo ok || echo bad)" "$out"
+cat >"$T/bin/git" <<EOF
+#!/bin/sh
+case " \$* " in *" status "*) sleep 30 ;; esac
+exec "$real" "\$@"
+EOF
+chmod +x "$T/bin/git"
+out=$(PATH="$T/bin:$PATH" IGNORED_SECONDS=1 /bin/bash "$PROBE" ignored worktree "$L/keeps" clone "$WT/env" 2>&1)
+rm "$T/bin/git"
+check "ignored files: a slow Git ends the look and says so" "$([ "$out" = "$(printf '@@ ignored-failed %s\tGit took too long\n@@ ignored-failed %s\tGit took too long' "$L/keeps" "$WT/env")" ] && echo ok || echo bad)" "$out"
+
 if [ "$failures" -gt 0 ]; then
 	echo "$failures failed"
 	exit 1

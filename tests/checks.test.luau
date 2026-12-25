@@ -135,6 +135,17 @@ do
 	check("one leftover: sub is its path", item.sub == "~/.omp/wt/t012345678", tostring(item.sub))
 	check("one leftover: one remove fix", #item.fixes == 1 and item.fixes[1].kind == "remove-worktree" and item.fixes[1].label == "Remove t012345678" and item.fixes[1].path == "/Users/me/.omp/wt/t012345678")
 
+	local listed = find(Checks.of(probe(function(value: Probe.ProbeValue)
+		value.orphans = {
+			{ path = "/w/t1", reason = "leftover", ignored = { files = { ".env", "a.json", "b.json" }, more = 1, digest = "ab12" } },
+			{ path = "/w/t2", reason = "leftover", ignored = { files = {}, more = 0, why = "Git took too long" } },
+			{ path = "/w/t3", reason = "leftover" },
+		}
+	end), CWD), "worktrees") :: Checks.Check
+	check("ignored files: the ask names them and counts the rest", listed.fixes[1].warn == "Removing it also deletes files that Git ignores: .env, a.json, b.json and 1 more file" and listed.fixes[1].stamp == "ignored:ab12", tostring(listed.fixes[1].warn))
+	check("ignored files: an unread list is said", string.find(listed.fixes[2].warn or "", "Simul could not list them: Git took too long", 1, true) ~= nil and listed.fixes[2].stamp == "ignored:unread", tostring(listed.fixes[2].warn))
+	check("ignored files: none, no words", listed.fixes[3].warn == nil and listed.fixes[3].stamp == nil)
+
 	local many = Checks.of(probe(function(value: Probe.ProbeValue)
 		local list = {}
 		for i = 1, 5 do

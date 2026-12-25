@@ -24,7 +24,11 @@ export type Change = { at: number, text: string, tokens: number }
 -- and the first paths `ovnfs diff` lists (`more`: how many it left out;
 -- `files_why`: why there is no list).
 export type Checkout = { name: string, id: string, touched: string, session: string?, files: { string }, more: number, files_why: string? }
-export type Orphan = { path: string, reason: string, kind: string?, parentRepo: string?, backend: string?, checkout: Checkout? }
+export type Orphan = { path: string, reason: string, kind: string?, parentRepo: string?, backend: string?, checkout: Checkout?, ignored: Ignored? }
+-- The files Git ignores one by one in a Git leftover, which its removal deletes
+-- too (tools/probe.sh ignored): the first names and how many more, with the
+-- digest of the whole list; `why`: the list could not be read. Nil: none.
+export type Ignored = { files: { string }, more: number, digest: string?, why: string? }
 export type Files = { loaded: { string }, shadowed: { Shadowed }, tokens: { [string]: number } }
 export type ProbeValue = {
 	at: number,
@@ -862,6 +866,57 @@ function Probe.stamp(checkout: Checkout): string
 	return checkout.id .. "@" .. checkout.touched
 end
 
+-- What a removal of this leftover must have shown: its ovnfs checkout, or its
+-- ignored files. Nil: nothing to show.
+local IGNORED = "ignored:"
+function Probe.shown(entry: Orphan): string?
+	if entry.checkout ~= nil then
+		return Probe.stamp(entry.checkout)
+	end
+	local ignored = entry.ignored
+	return if ignored ~= nil then IGNORED .. (if ignored.why == nil then ignored.digest or "" else "unread") else nil
+end
+
+-- The arguments of tools/probe.sh ignored: each Git leftover with a folder,
+-- `first` (the one a removal is for) before the others.
+function Probe.ignored_args(list: { Leftover }, first: string?): { string }
+	local out: { string } = {}
+	for _, entry in list do
+		if entry.how == "worktree" or entry.how == "clone" then
+			local at = if entry.path == first then 1 else #out + 1
+			table.insert(out, at, entry.path)
+			table.insert(out, at, entry.how :: string)
+		end
+	end
+	return out
+end
+
+-- Puts the output of tools/probe.sh ignored on its leftovers. `why`: it did
+-- not run. A leftover it does not answer for was not read either.
+function Probe.read_ignored(list: { Leftover }, stdout: string, why: string?)
+	local found: { [string]: Ignored | false } = {}
+	for line in string.gmatch(stdout, "[^\n]+") do
+		local path, count, digest, names = string.match(line, "^@@ ignored ([^\t]+)\t(%d+)\t(%x+)\t?(.*)$")
+		local failed, cause = string.match(line, "^@@ ignored%-failed ([^\t]+)\t(.*)$")
+		if path ~= nil then
+			local files: { string } = {}
+			for name in string.gmatch(names :: string, "[^\t]+") do
+				table.insert(files, name)
+			end
+			local n = tonumber(count) or 0
+			found[path] = if n > 0 then { files = files, more = math.max(0, n - #files), digest = digest } else false
+		elseif failed ~= nil then
+			found[failed] = { files = {}, more = 0, why = cause }
+		end
+	end
+	for _, entry in list do
+		if entry.how == "worktree" or entry.how == "clone" then
+			local got = found[entry.path]
+			entry.ignored = if got == nil then { files = {}, more = 0, why = why or "no answer" } elseif got == false then nil else got
+		end
+	end
+end
+
 -- Git-linked folders share the repo's common dir; full clones share its origin.
 -- An ovnfs checkout belongs to its recorded source, not to the mount's Git origin.
 -- `ovnfs`: what ovnfs listed. Its list wins over omp's for the same mount, and
@@ -928,7 +983,7 @@ end
 function Probe.public_orphans(list: { Leftover }): { Orphan }
 	local out: { Orphan } = {}
 	for _, entry in list do
-		table.insert(out, { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo, backend = entry.backend, checkout = entry.checkout })
+		table.insert(out, { path = entry.path, reason = entry.reason, kind = entry.kind, parentRepo = entry.parentRepo, backend = entry.backend, checkout = entry.checkout, ignored = entry.ignored })
 	end
 	return out
 end
@@ -940,7 +995,8 @@ end
 
 -- Resolve the path against the host's fresh scan, not the page's older result.
 -- An ovnfs checkout also needs the page's `stamp` (Probe.stamp) to match the
--- fresh look: a checkout that changed since the page showed it stays. Its
+-- fresh look: a checkout that changed since the page showed it stays. So does
+-- a Git leftover whose ignored files the page did not show (Probe.shown). Its
 -- third result: the name, id and touched time for tools/probe.sh.
 function Probe.removal(list: { Leftover }, path: string, stamp: string?): (string?, string?, { string }?)
 	for _, entry in list do
@@ -951,7 +1007,7 @@ function Probe.removal(list: { Leftover }, path: string, stamp: string?): (strin
 			local checkout = entry.checkout
 			-- A request the page made for an ovnfs checkout never removes
 			-- anything else at that path (a Git record the fresh look found).
-			if stamp ~= nil and entry.how ~= "ovnfs" then
+			if stamp ~= nil and entry.how ~= "ovnfs" and string.sub(stamp, 1, #IGNORED) ~= IGNORED then
 				return nil, (string.match(path, "([^/]+)/*$") or path) .. " is not the ovnfs checkout the page showed; look at it again"
 			end
 			if entry.how == "ovnfs" then
@@ -960,6 +1016,9 @@ function Probe.removal(list: { Leftover }, path: string, stamp: string?): (strin
 					return nil, name .. " changed since the page showed it; look at it again"
 				end
 				return "ovnfs", nil, { checkout.name, checkout.id, checkout.touched }
+			end
+			if stamp ~= Probe.shown(entry) then
+				return nil, (string.match(path, "([^/]+)/*$") or path) .. " has other files that Git ignores than the page showed; look at it again"
 			end
 			return entry.how, nil
 		end

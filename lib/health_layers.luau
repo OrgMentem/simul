@@ -173,7 +173,8 @@ local function actions_of(check: Checks.Check, cwd: string): { any }
 				title = "New agent to remove " .. name,
 				prompt = if fix.ovnfs ~= nil
 					then "Remove the leftover ovnfs checkout " .. name .. " (" .. tostring(fix.path) .. ") of this repo. No pane runs the session that opened it, and this folder lacks some of its work. Show me `ovnfs diff " .. name .. "` first and wait for my go-ahead. Land or apply what I want to keep, then run `ovnfs rm " .. name .. "` without --force and tell me what you did."
-					else "Remove the leftover worktree " .. tostring(fix.path) .. " of this repo. Check first that no live task or agent owns it; then remove it with git worktree remove and tell me what you did.",
+					else "Remove the leftover worktree " .. tostring(fix.path) .. " of this repo. Check first that no live task or agent owns it; then remove it with git worktree remove and tell me what you did."
+						.. (if fix.warn ~= nil then " " .. fix.warn .. ". Show me those files first and wait for my go-ahead." else ""),
 				cwd = cwd,
 				key = fix.path,
 			})

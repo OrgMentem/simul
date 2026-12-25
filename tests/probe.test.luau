@@ -377,6 +377,27 @@ do
 		check(backend .. ": a stale Git record cannot bypass the marker", #prunable == 1 and Probe.removal(prunable, path) == nil)
 	end
 
+	-- The files Git ignores: read for the Git leftovers with a folder, the one a
+	-- removal is for first, and a removal needs the list the page showed.
+	do
+		local rows: { any } = {
+			{ path = "/w/a", reason = "x", how = "worktree" }, { path = "/w/b", reason = "x", how = "clone" },
+			{ path = "/w/c", reason = "x", how = "prunable" }, { path = "/w/d", reason = "x", how = "clone" }, { path = "/w/e", reason = "x" },
+		}
+		check("ignored: the arguments, the wanted leftover first", table.concat(Probe.ignored_args(rows, "/w/b"), " ") == "clone /w/b worktree /w/a clone /w/d", table.concat(Probe.ignored_args(rows, "/w/b"), " "))
+		check("ignored: the arguments without one", table.concat(Probe.ignored_args(rows), " ") == "worktree /w/a clone /w/b clone /w/d")
+		Probe.read_ignored(rows, "@@ ignored /w/a\t5\tab12\t.env\tconfig/my key\tz\n@@ ignored-failed /w/b\tGit took too long\n@@ ignored /w/d\t0\td41d\n")
+		local a = rows[1].ignored
+		check("ignored: names, the rest and the digest", a ~= nil and table.concat(a.files, "|") == ".env|config/my key|z" and a.more == 2 and a.digest == "ab12")
+		check("ignored: a failure, none, and no folder to read", rows[2].ignored.why == "Git took too long" and rows[4].ignored == nil and rows[3].ignored == nil and rows[5].ignored == nil)
+		check("ignored: the page gets it", (Probe.public_orphans(rows)[1] :: any).ignored == a)
+		check("removal: with the shown list it goes", Probe.removal(rows, "/w/a", "ignored:ab12") == "worktree" and Probe.removal(rows, "/w/b", "ignored:unread") == "clone" and Probe.removal(rows, "/w/d") == "clone")
+		local none, none_why = Probe.removal(rows, "/w/a")
+		check("removal: files the page did not show keep it", none == nil and string.find(none_why or "", "look at it again", 1, true) ~= nil)
+		check("removal: another list, or one that was unread, keeps it", Probe.removal(rows, "/w/a", "ignored:ff") == nil and Probe.removal(rows, "/w/a", "ignored:unread") == nil and Probe.removal(rows, "/w/d", "ignored:ab12") == nil)
+		Probe.read_ignored(rows, "", "Git took too long")
+		check("ignored: a look that did not run says why", rows[1].ignored.why == "Git took too long" and rows[4].ignored.why == "Git took too long")
+	end
 	check("removal read: only a consequence needs a note", Probe.read_removal("@@ ok\n", "", "t1") == nil
 		and Probe.read_removal("@@ ok Forced removal: it has a stash\n", "", "t1") == "Forced removal: it has a stash")
 	check("removal read: refused", Probe.read_removal("@@ refused git refused: 'x' contains modified or untracked files\n", "", "t1") == "git refused: 'x' contains modified or untracked files")

@@ -24,6 +24,15 @@
 #                                Neither call changes a checkout's `touched`.
 #   owners PATH...               the repo identity of each path (an omp task
 #                                folder is a clone, so its `.git` is in `<path>/m`).
+#   ignored HOW PATH ...         for each Git leftover (HOW: worktree | clone)
+#                                its files that Git ignores one by one, which
+#                                a removal deletes with the folder: "@@ ignored
+#                                <path> <count> <digest of the list> <name> ..."
+#                                (up to three names, tabs between), or "@@
+#                                ignored-failed <path> <why>". A folder that
+#                                Git ignores as a whole (node_modules/) is not
+#                                read or named, nor is a .DS_Store. All paths
+#                                share IGNORED_SECONDS.
 #   remove HOW BIN FOLDER PATH [--force]
 #                                removes one leftover (HOW: prunable | worktree
 #                                | clone). Never git's --force, never `omp
@@ -59,6 +68,7 @@ export PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bi
 # The longest wait for one ovnfs call: a daemon that hangs must not take the
 # whole probe.
 OVNFS_SECONDS=${OVNFS_SECONDS:-5}
+IGNORED_SECONDS=${IGNORED_SECONDS:-10}
 
 mode=${1:-}
 shift || true
@@ -79,14 +89,18 @@ refuse() { printf '@@ refused %s\n' "$*"; exit 0; }
 # git before 2.45 ignores that and is allowed no transport instead.
 # status.showUntrackedFiles=no hides a new file from each clean check before a
 # deletion (`worktree remove` runs one too).
-git() { GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= command git -c core.fsmonitor=false -c log.showSignature=false -c status.showUntrackedFiles=normal "$@"; }
+SAFE_GIT=(env GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL= git -c core.fsmonitor=false -c log.showSignature=false -c status.showUntrackedFiles=normal)
+git() { "${SAFE_GIT[@]}" "$@"; }
 
 # A filter driver in the repo's own config (of the folder $1) is a command
 # `status` runs on a file whose stat differs from the index (git has no switch
 # against it), and `worktree remove` runs `status`: such a folder stays, unread.
 # Filters of ~/.gitconfig (git-lfs) are the user's. $2 says what to do by hand.
+own_filter() {
+	[ -n "$(git -C "$1" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] || [ -n "$(git -C "$1" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]
+}
 refuse_own_filter() {
-	if [ -n "$(git -C "$1" config --local --includes --get-regexp '^filter\.' 2>/dev/null)" ] || [ -n "$(git -C "$1" config --worktree --includes --get-regexp '^filter\.' 2>/dev/null)" ]; then
+	if own_filter "$1"; then
 		refuse "its own git config defines a filter driver, which git status would run: $2"
 	fi
 }
@@ -253,6 +267,52 @@ owners)
 		origin=$(git -C "$d" remote get-url origin 2>/dev/null) || origin=
 		read_backend "$p"
 		printf '@@ %s\t%s\t%s\t%s\n' "$p" "$backend" "$(field "$common")" "$(field "$origin")"
+	done
+	;;
+ignored)
+	began=$SECONDS
+	while [ $# -ge 2 ]; do
+		how=$1 p=$2
+		shift 2
+		d=$p
+		[ "$how" != clone ] || [ ! -d "$p/m/.git" ] || d=$p/m
+		left=$((IGNORED_SECONDS - (SECONDS - began)))
+		why=
+		if [ ! -e "$d/.git" ]; then
+			why="it is not a Git checkout"
+		elif own_filter "$d"; then
+			why="its own git config defines a filter driver, which git status would run"
+		elif ! scratch_dir; then
+			why="no temporary folder for the list"
+		elif [ "$left" -le 0 ]; then
+			why="Git took too long"
+		else
+			# `matching` names a folder that a pattern ignores as a whole, with
+			# a slash at its end, and never enters it.
+			OVNFS_SECONDS=$left limited "${SAFE_GIT[@]}" -C "$d" status --porcelain -z --ignored=matching --untracked-files=all --ignore-submodules=all
+			status=$?
+			if [ $status -eq 124 ]; then
+				why="Git took too long"
+			elif [ $status -ne 0 ]; then
+				why=$(head -n 1 "$scratch/err" | one_line)
+				why=${why:-git failed (status $status)}
+			elif row=$(/usr/bin/perl -MDigest::MD5=md5_hex -0 -ne '
+				chomp;
+				next unless s/^!! // && !m{/\z} && !m{(?:\A|/)\.DS_Store\z};
+				push @f, $_;
+				END {
+					# The nearest to the top first: an .env before a deep build file.
+					@f = sort { ($a =~ tr{/}{}) <=> ($b =~ tr{/}{}) || $a cmp $b } @f;
+					my @n = @f > 3 ? @f[0 .. 2] : @f;
+					for (@n) { my $u = $_; s/[\x80-\xff]/?/g unless utf8::decode($u); s/[\x00-\x1f\x7f]/ /g; }
+					print join("\t", scalar @f, md5_hex(join "\0", @f), @n);
+				}' "$scratch/out"); then
+				printf '@@ ignored %s\t%s\n' "$p" "$row"
+			else
+				why="its list of files could not be read"
+			fi
+		fi
+		[ -z "$why" ] || printf '@@ ignored-failed %s\t%s\n' "$p" "$(field "$why")"
 	done
 	;;
 remove)
@@ -471,7 +531,7 @@ sys.exit(not (row.get("kind") == "task-isolation" and isinstance(reason, str) an
 	esac
 	;;
 *)
-	echo "usage: probe.sh state|worktrees|checkouts|owners|remove ..." >&2
+	echo "usage: probe.sh state|worktrees|checkouts|owners|ignored|remove ..." >&2
 	exit 2
 	;;
 esac

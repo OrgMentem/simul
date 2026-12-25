@@ -41,6 +41,20 @@ local function files(raw, marks, now)
 	return table.concat(out, ",")
 end
 
+-- A pane the host knows a script closed, in a window that gives no answer: one
+-- look is enough. Its session running again takes the row away.
+do
+	local silent = { pane = 7, file = "/s/7", exited = false, title = "T7", cwd = "/w", background = true, window = "3" }
+	local unanswered = { gen = 1, answered = {}, inspected = {} }
+	RecentClosed.restore(nil, 0)
+	RecentClosed.note({ silent }, NONE, 10, true, unanswered)
+	RecentClosed.shut("/s/7")
+	RecentClosed.note({}, NONE, 12, true, unanswered)
+	check("a pane a script closed is a closed session", files(RecentClosed.value(), nil, 12) == "/s/7")
+	RecentClosed.note({ pane(9, "/s/7") }, NONE, 14, true, unanswered)
+	check("until it runs again", files(RecentClosed.value(), nil, 14) == "")
+end
+
 -- A pane Tern lists no more.
 RecentClosed.restore(nil, 0)
 check("a first look changes the value", (look(omp(1, 2), 10)))

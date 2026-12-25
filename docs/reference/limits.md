@@ -117,7 +117,8 @@ See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres).
   later.
 - A session in a window you closed shows within about 5 minutes after it
   ends, because Simul looks at closed windows less often. While a closed window
-  does not answer, its sessions do not show as closed.
+  does not answer, its sessions do not show as closed, except one whose pane
+  Simul itself closed.
 - `j` and `k` do not step to the closed sessions.
 
 ## Folder moves

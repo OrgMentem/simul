@@ -82,6 +82,8 @@ function Cases.run()
 	H.values.background_closed_v1 = { ["7"] = H.time() }
 	run(330000)
 	check("a pane a script closed leaves though the look fails", kept() == nil)
+	run(33000)
+	check("and its session shows as closed", closed_rows() == 1, closed_rows())
 	H.values.background_closed_v1 = nil
 
 	probe = "panes"

@@ -46,6 +46,12 @@ function Cases.run()
 	local panes = H.values.background.panes
 	check("a silent window that a stored row names is probed and keeps it", panes["8"] ~= nil and panes["8"].stale == 0, panes["8"] and panes["8"].stale)
 	check("a close after the last write drops the row", panes["9"] == nil)
+	-- A script closes the other pane, then a "done" stores the rows again
+	-- before the next look.
+	H.values.background_closed_v1 = { ["8"] = H.time() }
+	H.values.background_done = { ["8"] = H.time() + 1 }
+	host.tick()
+	check("a done does not store a closed row again", H.values.background.panes["8"] == nil)
 end
 
 return Cases

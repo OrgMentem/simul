@@ -275,6 +275,12 @@ local function move_status(ctx, st)
 	return state
 end
 
+local function save(ctx)
+	if ctx.closed then return ctx.closed end
+	return { page = ctx.page, active = ctx.active, scope = ctx.scope, checkouts = Mode.get(ctx.ui).checkouts,
+		moved_to = ctx.moved_to, seen_moves = ctx.seen_moves, inventory_selected = ctx.inventory_selected, kit = Kit.save(Kit.get(ctx.ui)) }
+end
+
 local block = {
 	title = function() return "Spheres" end,
 	features = { "edit", "undo" },
@@ -329,14 +335,12 @@ local block = {
 		end
 		return ctx
 	end,
-	save = function(ctx)
-		return { page = ctx.page, active = ctx.active, scope = ctx.scope, checkouts = Mode.get(ctx.ui).checkouts,
-			moved_to = ctx.moved_to, seen_moves = ctx.seen_moves, inventory_selected = ctx.inventory_selected, kit = Kit.save(Kit.get(ctx.ui)) }
-	end,
+	save = save,
 	-- Tern calls this on close, exit and reload, never for a hidden pane or a closed window.
 	-- Without it Kit's scan timer and the redraws would go on for a page that is gone.
 	unmount = function(ctx)
-		ctx.closed = true
+		-- Leaving Kit clears the open item. A save after this, on a reload, keeps it.
+		ctx.closed = save(ctx)
 		Kit.leave(Kit.get(ctx.ui))
 	end,
 	resize = function(ctx) Kit.resized(Kit.get(ctx.ui)) end,

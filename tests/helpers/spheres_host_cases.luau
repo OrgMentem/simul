@@ -44,7 +44,9 @@ function Cases.run()
 		scans = 0
 		fire()
 		T.check("An open Kit page scans on its timer", scans > 0)
+		require("../../spheres/lib/kit_state").get(kit.ui).selected = "open-item"
 		H.block.unmount(kit, H.cx)
+		T.check("A save after the page closed keeps the open item", H.block.save(kit).kit.item == "open-item")
 		fire()
 		scans = 0
 		fire()

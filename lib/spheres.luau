@@ -1416,6 +1416,11 @@ local function real_mount(mount: string, real_folder: ((string) -> string?)?): s
 	return real_mounts[mount] or mount
 end
 
+-- Whether a path is a mount that `checkout_source` asked a resolver for.
+function Spheres.is_mount(path: string): boolean
+	return mount_asked[path] ~= nil
+end
+
 -- ovnfs_source with this machine's ovnfs folders; nil also when the source
 -- folder is gone. A caller that keeps an answer for `path` must keep this too:
 -- a checkout's name can come back with another source. `real_folder` follows

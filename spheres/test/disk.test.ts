@@ -713,3 +713,29 @@ test("explain names the placement entry that matched, not the folder asked about
 	const hit = whichExplain({ anchors: ["/w"], project_keys: ["/w", "/r"], remotes: [] }, file, "/Users/u").hits[0];
 	expect(hit.anchor).toBe("/r");
 });
+
+test.each([false, true])("a session outside every checkout asks the ovnfs mount nothing (linked: %s)", linked => {
+	const root = canonicalPath(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-mount-")));
+	const state = path.join(root, "state"), mount = path.join(root, "mount"), target = path.join(root, "target");
+	const env = { OVNFS_MOUNT: process.env.OVNFS_MOUNT, OVNFS_STATE: process.env.OVNFS_STATE };
+	try {
+		fs.mkdirSync(state);
+		fs.mkdirSync(path.join(root, "work"));
+		fs.mkdirSync(target);
+		if (linked) fs.symlinkSync(target, mount); else fs.mkdirSync(mount);
+		fs.writeFileSync(path.join(state, "state.json"), JSON.stringify({ bases: [{ id: "b", dir: path.join(root, "work") }], checkouts: [{ name: "fix", base: "b" }] }));
+		Object.assign(process.env, { OVNFS_MOUNT: mount, OVNFS_STATE: state });
+		const calls = [spyOn(fs, "statSync"), spyOn(fs, "lstatSync"), spyOn(fs, "realpathSync")];
+		try {
+			anchorsFor(path.join(root, "work"));
+			const inMount = calls.flatMap(spy => spy.mock.calls).map(args => String(args[0])).filter(p => p === mount || p.startsWith(`${mount}/`));
+			expect(inMount).toEqual([]);
+		} finally { for (const spy of calls) spy.mockRestore(); }
+		// A path in a checkout still finds its source.
+		fs.mkdirSync(path.join(linked ? target : mount, "fix"));
+		expect(anchorsFor(path.join(mount, "fix")).source).toBe(path.join(root, "work"));
+	} finally {
+		for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});

@@ -735,6 +735,16 @@ do
 end
 
 do
+	-- A mount that stands still stops the resolver: it goes after the other paths.
+	Spheres.checkout_source("/elsewhere", { exists = function() return false end }, "/mount-home", nil, function(path) return path end)
+	local asked
+	Store.refresh_paths({ now = function() return 0 end, plugin_dir = "/p", getenv = function() return nil end,
+		run = function(_, opts, done) asked = opts.stdin; done({ stdout = "" }) end } :: any,
+		Store.path_cache(), { "/mount-home/checkouts", "/a", "/b" }, false)
+	check("the ovnfs mount is resolved after the other paths", asked == "/a\0/b\0/mount-home/checkouts\0", tostring(asked))
+end
+
+do
 	-- A write waits out a transient resolver failure instead of refusing the edit.
 	Store.reset()
 	local w = world(ENV)

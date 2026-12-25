@@ -440,7 +440,7 @@ local function send_view(f: Facts, pane: number, choice: string?, held: string?,
 	local sub: string? = nil
 	if cf.summary ~= nil then
 		local summary = cf.summary :: Cold.Compaction
-		local decision = Cold.decide_warm(cf, f.draft, nil) or Cold.decide(summary, f.draft, nil)
+		local decision = Cold.decide_warm(cf, f.draft, VCold.calls(f.agent.pane)) or Cold.decide(summary, f.draft, nil)
 		default = held or decision.rule
 		local why = if held ~= nil then reason else decision.reason
 		local keep = row("keep", cf.here.price, cf.tokens)

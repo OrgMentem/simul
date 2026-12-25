@@ -450,7 +450,15 @@ do
 	V.calls = function() return 2 end
 	V.hold(roster2, agent2, "Go on with the fetch.", function() end, receipts(roster2, agent2, calls2))
 	check("\"Never\" after a short last turn restores the full context", calls2[1] == UNCOMPACT .. " full" and not drawer(roster2, agent2))
+	-- The sheet opened by hand counts the same calls as the send.
+	local roster3, agent3 = make()
+	agent3.cache.undo_until = os.time() + 3000
+	Sheet.act(roster3, "compact-open", "7:send", function() end)
+	local short = sheet(roster3, agent3)
 	V.calls = function() return nil end
+	local plain = sheet(roster3, agent3)
+	local function says(node: any): boolean return node ~= nil and string.find(Fake.text(node), "the last task took 2 turns", 1, true) ~= nil end
+	check("Before your message recommends what the send would after a short last turn", says(short) and plain ~= nil and not says(plain))
 end
 
 do

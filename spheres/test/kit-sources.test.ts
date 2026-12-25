@@ -499,6 +499,27 @@ test("A host without a source's fetch lists it, attaches, updates and undoes", (
 	} finally { f.close(); }
 });
 
+test("A host that did not add a source offers its updates and applies none by itself", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		// Pinned and off where it was added. The other host has the Kit record and files, and none of that state.
+		f.source("pin", { id: before.id });
+		f.source("configure", { id: before.id, setting: "off" });
+		for (const part of ["status", "fetches"]) fs.rmSync(f.rel("state/simul/kit-sources", part), { recursive: true, force: true });
+		const next = remote.markdown();
+		// The second check reads what the first one saved.
+		for (const { row } of [f.check(before.id), f.check(before.id)]) {
+			expect(row).toMatchObject({ setting: "tell", commit: remote.initial });
+			expect(row.pending?.commit).toBe(next);
+		}
+		expect(read(skillFile(f.current(before.id)))).toBe(remote.base);
+		f.source("configure", { id: before.id, setting: "text" });
+		remote.markdown("Chosen here.");
+		expect(f.check(before.id).row.commit).not.toBe(remote.initial);
+	} finally { f.close(); }
+});
+
 test("Without its fetch and its remote a source still lists, and Remove and its Undo work", () => {
 	const f = sourceFixture();
 	try {

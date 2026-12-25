@@ -80,7 +80,9 @@ function readOptional<T>(file: string): T | undefined {
 }
 
 function statusOf(ctx: LocalState, id: string): Status {
-	return readOptional<Status>(statusPath(ctx, id)) ?? {};
+	// Add writes this file, so a host without it did not add the source (or lost its state). The choices made where it
+	// was added are not in the Kit folder: here nothing applies by itself until the person picks a setting.
+	return readOptional<Status>(statusPath(ctx, id)) ?? { setting: "tell" };
 }
 
 function putStatus(ctx: LocalState, id: string, value: Status) {
@@ -623,7 +625,7 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 	const proof = stage(bundle, generation, files);
 	source.generation = generation;
 	source.candidate = resolved.candidate;
-	if (!previous && (resolved.login || resolved.archived)) putStatus(ctx, id, { login: resolved.login || undefined,
+	if (!previous) putStatus(ctx, id, { login: resolved.login || undefined,
 		...(resolved.archived && { health: { kind: "archived", message: "GitHub archived this repository" } }) });
 	// Move to Kit always drafts: it moves the original install to the Trash. The check reads the files this
 	// generation holds, the local ones of an installed source included.

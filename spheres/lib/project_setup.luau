@@ -5,7 +5,6 @@ local Model = require("./kit_model")
 local J = require("./ojson")
 local Spheres = require("./spheres")
 local Store = require("./spheres_file")
-local Text = require("./textedit")
 local U = require("./view_ui")
 
 local Setup = {}
@@ -559,7 +558,7 @@ function Setup.body(s, keep)
 				end
 			end
 			if #choices > 0 then table.insert(kids, U.div("ar-pnp-actions", choices, "recovery"))
-			else table.insert(kids, U.text("ar-pnp-state", "Continue to recover", "recover")) end
+			else table.insert(kids, U.text("ar-pnp-state", "Select Recover to finish", "recover")) end
 		end
 		if not s.recovery then
 			local buttons = { button("once", "Only for this project", if not s.applying and s.project then "bx-once" else nil, "ar-pnp-link") }

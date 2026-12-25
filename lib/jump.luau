@@ -1,10 +1,10 @@
 --!strict
--- The window side of a jump. The roster opens the jump link
--- (`Contracts.jump_url`), and Tern hands it to the link route of the window
--- whose tap or key opened it, where `Jump.route` shows the agent. A tap on the
--- phone reaches the phone's window half (`Jump.on_phone`), which is there only
--- with Simul in the phone's Plugins folder. The route uses only the `cx` Tern
--- gives it.
+-- Jumps to an agent's pane. For a tap or key in a window of this machine the
+-- roster opens the jump link (`Contracts.jump_url`), and Tern hands it to that
+-- window's link route, where `Jump.route` shows the agent. The route uses only
+-- the `cx` Tern gives it. A tap on the phone goes by `Jump.follow`: the
+-- phone's own window half may be missing or old, and no call of the Mac's
+-- window moves what the phone shows.
 
 local C = require("./contracts")
 local require = require("./once")(function(path: string): any return (require(path)) end)
@@ -66,86 +66,57 @@ function Jump.switch_to(cx: any, pane: number, session: number?): boolean
 	return Jump.switch_session(cx, wanted)
 end
 
--- How Tern's Lua numbers a pane (Tern 1.0.4, `lua_id` in
--- app/tern/src/plugins/ops/mod.rs). One of this machine: its connection
--- block * 2^32 + its place in the block, while that is below 2^52. Any other:
--- a mark, the host's slot (0 for this machine), 26 bits of the block and 20
--- bits of the place, all below 2^53.
-local HOST_PACKED, HOST_SLOT = 2 ^ 52, 2 ^ 46
-local PLACES, BLOCKS = 2 ^ 20, 2 ^ 26
-
-local function unslotted(pane: number): number
-	return math.floor(pane / 2 ^ 32) % BLOCKS * PLACES + pane % PLACES
-end
-
--- The number windows give a block's own pane, `cx.pane` in the block, which
--- Tern does not pack there.
-function Jump.window_number(pane: number): number
-	return if pane < HOST_PACKED then pane else HOST_PACKED + unslotted(pane)
-end
-
--- What a pane's number keeps on every machine: its block and its place.
-local function own_bits(pane: number): number
-	return if pane >= HOST_PACKED then (pane - HOST_PACKED) % HOST_SLOT else unslotted(pane)
-end
-
--- The Mac's pane `pane` as this window numbers it, by `from`, a pane of the
--- Mac in this window's numbers. The same number when `from` is this machine's
--- own; nil for a pane the Mac has on a host of its own, whose slot here is
--- not known.
-function Jump.pane_here(pane: number, from: number): number?
-	if from < HOST_PACKED + HOST_SLOT then
-		return pane
-	elseif pane >= HOST_PACKED + HOST_SLOT then
+-- A pane's number as the Tern command takes it: the daemon's own. Tern's Lua
+-- gives that number while it is below 2^52. From there on (a pane's connection
+-- block is its high 32 bits) it packs the host's slot, 26 bits of the block
+-- and 20 bits of the place in it (Tern 1.0.3, `lua_id` in
+-- app/tern/src/plugins/ops/mod.rs); the daemon's number is then past what a
+-- double holds, so its digits come in two parts. Nil for a pane of another
+-- host, which this machine's command does not reach.
+function Jump.cli_pane(pane: number): string?
+	if pane < 2 ^ 52 then
+		return string.format("%.0f", pane)
+	elseif pane >= 2 ^ 52 + 2 ^ 46 then
 		return nil
 	end
-	return from - from % HOST_SLOT + own_bits(pane)
+	local block, place = (pane - 2 ^ 52) // 2 ^ 20, pane % 2 ^ 20
+	local low = block * 967296 + place -- 2^32 = 4294 * 10^6 + 967296
+	return string.format("%.0f%06.0f", block * 4294 + low // 1e6, low % 1e6)
 end
 
--- The roster `roster` (the Mac's number) as this window numbers it: the
--- focused pane when it is that roster, else the only roster with its number.
--- Tern does not say which Mac a link came from, and you can be on another
--- Mac's tab when it arrives. Nil when no roster, or more than one, fits.
-local function roster_here(cx: any, roster: number): number?
-	local bits, focused = own_bits(roster), cx.session:focused()
-	local found: number?, count = nil, 0
-	for _, info in cx.session:panes() do
-		if info.block == "simul.roster" and own_bits(info.pane) == bits then
-			if info.pane == focused then
-				return focused
-			end
-			found, count = info.pane, count + 1
+-- Shows `pane` of the window `window` (its key, as `tern --window` takes it)
+-- on the phone: `tern focus` asks every client that shows the window's
+-- sessions to follow, so the Mac's window goes there too. Runs in the block;
+-- `failed` gets the reason when Tern does not do it.
+function Jump.follow(api: any, pane: number, window: string, failed: (why: string) -> ())
+	local ok, cli = pcall(require("./inspect").cli, api)
+	if not ok or cli == nil then
+		return failed("Simul cannot find the Tern command")
+	end
+	local id = Jump.cli_pane(pane)
+	if id == nil then
+		return failed("the agent is on another host")
+	end
+	local started, err = pcall(api.process.run, { cli, "focus", id, "--window", window }, { timeout_ms = 5000 }, function(result: any)
+		if result.timed_out then
+			failed("Tern did not answer")
+		elseif result.status ~= 0 then
+			local line = string.match(result.stderr or "", "[^\r\n]+")
+			failed(if line ~= nil then (string.gsub(line, "^tern focus: ", "")) else "Tern refused")
 		end
+	end)
+	if not started then
+		failed("the Tern command did not start: " .. tostring(err))
 	end
-	return if count == 1 then found else nil
 end
 
--- Shows the agent on the phone, whose roster runs on the Mac: the link names
--- the Mac's panes. Without a roster it is no tap of yours (Hyper+A on the Mac
--- opens one that every window gets), and the phone stays where it is. Focusing
--- a pane also switches to its session, so the link's session, another number
--- of the Mac's, is not needed. A parked pane is in no tab; focusing it would
--- bring it back.
-function Jump.on_phone(cx: any, pane: number, _session: number?, roster: number?)
-	if roster == nil then
-		return
-	end
-	local from = roster_here(cx, roster)
-	local here = if from ~= nil then Jump.pane_here(pane, from) else nil
-	if here == nil or cx.session:tab_of(here) == nil then
-		error("The agent's pane is not on this phone", 0)
-	end
-	cx.layout:focus(here)
-end
-
--- A `tern.route.link` handler: it claims the jump links and calls `show` (with
--- the roster the link names last), and the action links
--- (`Contracts.act_url`) and calls `act` with the roster pane; any other URL
--- goes on to Tern. Without `act` (the phone, which handles no
+-- A `tern.route.link` handler: it claims the jump links and calls `show`, and
+-- the action links (`Contracts.act_url`) and calls `act` with the roster pane;
+-- any other URL goes on to Tern. Without `act` (the phone, which handles no
 -- outbox) an action link is claimed and dropped: the home window's action
 -- loop handles that outbox. A `show` that raises toasts its message; an `act`
 -- that raises is left to `act` (the loop tries again).
-function Jump.route(show: (cx: any, pane: number, session: number?, roster: number?) -> (), act: ((cx: any, roster: number) -> ())?): (link: any, cx: any) -> any
+function Jump.route(show: (cx: any, pane: number, session: number?) -> (), act: ((cx: any, roster: number) -> ())?): (link: any, cx: any) -> any
 	return function(link: any, cx: any): any
 		if require("./glimpse").open(link, cx) then return { handled = true } end
 		local roster = C.parse_act(link.url)
@@ -155,11 +126,11 @@ function Jump.route(show: (cx: any, pane: number, session: number?, roster: numb
 			end
 			return { handled = true }
 		end
-		local pane, session, tapped = C.parse_jump(link.url)
+		local pane, session = C.parse_jump(link.url)
 		if pane == nil then
 			return nil
 		end
-		local ok, err = pcall(show, cx, pane, session, tapped)
+		local ok, err = pcall(show, cx, pane, session)
 		if not ok then
 			cx:toast("error", "Simul cannot jump", tostring(err))
 		end

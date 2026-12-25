@@ -5,6 +5,7 @@
 local C = require("./contracts")
 local Focus = require("./focus")
 local Kv = require("./kv")
+local MountFs = require("./mount_fs")
 local Spheres = require("./spheres")
 local Repo = require("./simul").repo
 local Store = require("./spheres_file")
@@ -14,10 +15,10 @@ local EMPTY = {}
 
 local function anchor(path: string): string?
 	local _, primary = Repo(path, function(dir)
-		local ok, found = pcall(tern.fs.exists, dir .. "/.git")
+		local ok, found = pcall(MountFs.of(tern).exists, dir .. "/.git")
 		return ok and found == true
 	end, function(dir)
-		local ok, text = pcall(tern.fs.read, dir .. "/.git", 1024)
+		local ok, text = pcall(MountFs.of(tern).read, dir .. "/.git", 1024)
 		return if ok and type(text) == "string" then text else nil
 	end)
 	return primary

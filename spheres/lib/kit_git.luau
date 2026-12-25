@@ -108,8 +108,16 @@ local function state_of(st)
 	end
 	local pending = s.pending or {}
 	if #pending > 0 then
-		local first = pending[1]
-		return { text = "Applied, not committed", label = "Retry", act = "kit-g-retry=" .. first.id,
+		-- A retry can commit or settle a record without `review`; for the others the review of outside changes takes
+		-- over.
+		local first
+		for _, row in pending do
+			if not row.review then first = row; break end
+		end
+		local review = not first
+		first = first or pending[1]
+		return { text = "Applied, not committed", label = if review then "Commit" else "Retry",
+			act = if review then "kit-g-outside" else "kit-g-retry=" .. first.id,
 			title = first.reason or "Kit applied a change but could not commit it." }
 	end
 	local policy = s.policy
@@ -482,7 +490,6 @@ end
 -- move; a hit in a past commit says that editing the file cannot remove it.
 function G.secret_rows(st, secrets, button)
 	local rows = {}
-	local root = st.model.kit_folder
 	for i, secret in secrets or {} do
 		local where = secret.path .. " · line " .. tostring(secret.line)
 			.. (if secret.commit then " · " .. secret.commit else "")

@@ -20,6 +20,7 @@
 local C = require("./contracts")
 local TextEdit = require("./textedit")
 local Rewound = require("./rewound")
+local Steps = require("./steps")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Resend = {}
@@ -28,20 +29,38 @@ local function blank(text: string): boolean
 	return string.find(text, "%S") == nil
 end
 
--- What the turn under the message did: its calls, and the file edits among
--- them (omp keeps those on disk when it rewinds).
-function Resend.counts(stream: C.Stream?): (number, number)
-	local steps, edits = 0, 0
-	for _, item in (if stream ~= nil then stream.items else {}) do
-		if item.k == "call" then
-			steps += 1
-			local name = string.lower(item.name or "")
-			if name == "edit" or name == "write" or name == "ast_edit" then
-				edits += 1
-			end
+-- What the turn under the message did: its calls (nil when not known), the
+-- file edits seen among them (omp keeps those on disk when it rewinds), and
+-- whether there may be others: an edit still running, one that failed (a part
+-- of it, or all, may have landed), or items the stream left out that the turn's whole count (`work`) does not rule out.
+function Resend.counts(stream: C.Stream, work: C.Work?): (number?, number, boolean)
+	local steps: number?, edits, seen, unsure = 0, 0, 0, false
+	for _, item in stream.items do
+		if item.k ~= "call" then continue end
+		steps = (steps :: number) + 1
+		local name = string.lower(item.name or "")
+		if Steps.EDITS[name] then seen += 1 end
+		if not Steps.edit_call({ name = name, target = item.target }) then continue end
+		-- A replayed call has no times, and it ended.
+		if item.failed or (item.started ~= nil and item.ended == nil) then
+			unsure = true
+		else
+			edits += 1
 		end
 	end
-	return steps, edits
+	if stream.omitted > 0 or not stream.whole then
+		if work ~= nil and work.whole then
+			steps = work.calls
+			local calls = 0
+			for _, kind in work.kinds do
+				if Steps.EDITS[string.lower(kind.name)] then calls += kind.n end
+			end
+			unsure = unsure or calls > seen
+		else
+			steps, unsure = nil, true
+		end
+	end
+	return steps, edits, unsure
 end
 
 -- The field's buffer as it stands, with copies of its attachments (each

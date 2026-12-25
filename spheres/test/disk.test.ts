@@ -607,7 +607,7 @@ describe("cli", () => {
 		// the spheres writer keeps the mode and the list
 		expect(cli(["focus", "set", "b"]).out).toBe("b\n");
 		expect(read()).toMatchObject({ spheres: ["b"], mode: "Work", modes: ["Work", "Do Not Disturb"] });
-		expect(cli(["focus", "get"]).out).toBe('b\nmode   "Work"  (an spheres list decides the view)\nknown  "Work" "Do Not Disturb"\n');
+		expect(cli(["focus", "get"]).out).toBe('b\nmode   "Work"  (a spheres list decides the view)\nknown  "Work" "Do Not Disturb"\n');
 		expect(cli(["focus", "clear"]).out).toBe("a b\n");
 		expect(read()).toMatchObject({ spheres: null, mode: "Work", modes: ["Work", "Do Not Disturb"] });
 		const g = JSON.parse(cli(["focus", "get", "--json"]).out);

@@ -87,6 +87,27 @@ test("Adopt refuses a changed install without trashing it or changing the lock",
 	} finally { f.close(); }
 });
 
+test.each([
+	["the installed skill", /The installed skill changed; make a new adoption draft/,
+		(installed: string) => write(path.join(installed, "guide.txt"), "Edited after the draft.\n")],
+	["a link to the installed skill", /An installed skill link changed; make a new adoption draft/,
+		(_installed: string, alias: string) => { fs.unlinkSync(alias); fs.symlinkSync("elsewhere", alias); }],
+])("Adopt moves nothing after %s changed since the draft", (_what, refusal, change) => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), setup = makeInstall(f, remote, "global");
+		const alias = f.rel(".claude/skills", skillName);
+		fs.mkdirSync(path.dirname(alias), { recursive: true });
+		fs.symlinkSync(setup.installed, alias);
+		const { draft } = f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a", "b"] });
+		change(setup.installed, alias);
+		const result = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(result.stdout).toMatch(refusal);
+		expect(fs.existsSync(path.join(setup.installed, "SKILL.md"))).toBe(true);
+		expect(JSON.parse(read(setup.lock))).toEqual(setup.original);
+	} finally { f.close(); }
+});
+
 test("Move to Kit starts with each sphere that has the install ticked, and its draft names a sphere that loses it", () => {
 	const f = sourceFixture();
 	try {

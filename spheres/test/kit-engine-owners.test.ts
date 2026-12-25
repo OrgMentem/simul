@@ -682,6 +682,17 @@ test.skipIf(!chez)("A new linked sphere with its own folder refuses Undo after a
 	}
 });
 
+test.skipIf(!chez)("A change refuses to deploy over edits that wait in the chezmoi source", () => {
+	const { f, source, initial, request } = linkedSphere();
+	try {
+		const waiting = `${initial}\n`;
+		write(source, waiting);
+		f.refuse(["plan", "-"], /has pending edits/, request);
+		expect(read(source)).toBe(waiting);
+		expect(read(f.policy)).toBe(initial);
+	} finally { f.close(); }
+});
+
 // One test per crash point: each case starts eleven processes, so one loop over all points outgrew its time under load.
 for (const point of ["pending", "prepared:0", "receipt:0", "effect:1", "done"]) {
 	test.skipIf(!chez)(`A new linked sphere Undo stopped in put-back at ${point} keeps a later policy write and the folder`, () => {

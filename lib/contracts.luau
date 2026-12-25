@@ -398,6 +398,10 @@ Contracts.RECENT_CLOSED_KEY = "recent_closed_v1"
 -- only grows. Writers: the rosters (`Kv.shared`); the host prunes by cleared.
 Contracts.RECENT_CLOSED_SEEN_KEY = "recent_closed_seen_v1"
 Contracts.RECENT_CLOSED_CLEARED_KEY = "recent_closed_cleared_v1"
+-- When a window's script closed each pane of a closed window, by the pane's id
+-- as text (window.luau `background_done`, read for RecentClosed.merge, and by
+-- the host half, which keeps no old row of such a pane).
+Contracts.BACKGROUND_CLOSED_KEY = "background_closed_v1"
 
 -- The layer choices of the Simul pane where you last changed one
 -- (lib/layer_choices.luau), in the shape a roster saves them; a new pane
@@ -419,32 +423,26 @@ export type Pause = { gen: string, hook: string, paused_until: number, at: numbe
 
 -- A block cannot move a window's view, so the roster jumps by opening this link
 -- (`cx:open`): Tern hands it to the `tern.route.link` of the window whose tap
--- or key it is, the phone's too, and that window shows the agent
--- (lib/jump.luau). Opened without one, it goes to every window that shows the
--- roster's pane. `session` is the agent's Tern session when the list knows it.
--- `roster`: the roster's pane, for a jump you tapped there; the phone follows
--- no other.
-function Contracts.jump_url(pane: number, session: number?, roster: number?): string
+-- or key it is, and that window shows the agent (lib/jump.luau, which has
+-- another way for the phone). Opened without one, it goes to every window that
+-- shows the roster's pane. `session` is the agent's Tern session when the list
+-- knows it.
+function Contracts.jump_url(pane: number, session: number?): string
 	local url = "simul:jump?pane=" .. tostring(pane)
 	if session ~= nil then
 		url ..= "&session=" .. tostring(session)
 	end
-	if roster ~= nil then
-		url ..= "&roster=" .. tostring(roster)
-	end
 	return url
 end
 
--- The pane, the session and the roster a jump link names; nil for any other
--- URL.
-function Contracts.parse_jump(url: string): (number?, number?, number?)
+-- The pane and the session a jump link names; nil for any other URL.
+function Contracts.parse_jump(url: string): (number?, number?)
 	local pane = string.match(url, "^simul:jump%?pane=(%d+)")
 	if pane == nil then
-		return nil, nil, nil
+		return nil, nil
 	end
 	local session = string.match(url, "&session=(%d+)")
-	local roster = string.match(url, "&roster=(%d+)")
-	return tonumber(pane), if session ~= nil then tonumber(session) else nil, if roster ~= nil then tonumber(roster) else nil
+	return tonumber(pane), if session ~= nil then tonumber(session) else nil
 end
 
 -- The roster's wake-up after it stored a new outbox record: Tern hands this
@@ -1534,6 +1532,7 @@ export type Background = {
 	working: boolean,
 	since: number, -- epoch s it went quiet; for a working one, when it was seen working
 	needs: boolean, -- quiet since a turn that ended after `seen` (lib/background.luau)
+	stale: number?, -- epoch s its window last answered a look, when the latest got no answer from it (0: not known)
 }
 
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token
@@ -1577,7 +1576,7 @@ export type ActKind =
 	"dismiss"
 	| "send"
 	| "interrupt"
-	| "close" -- with payload.window: a background agent's pane, closed in that window
+	| "close" -- with payload.window: a background agent's pane, closed in that window; payload.idle not false: only while a fresh look shows it not working
 	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
 	| "restart" -- payload { targets, reason? = "feed", idle? }: with `idle` (all were idle) or "feed", a target that started working is left out; so is one whose running work is not its `stops` (what the review named)
@@ -1838,6 +1837,14 @@ export type Resend = {
 }
 export type Draft = {
 	pane: number,
+	-- The field's text that a notice said did not go (not saved).
+	told: string?,
+	-- The field was edited for a console, or held a form's password: no notice
+	-- repeats this draft's words (`Reply.lost`) until `Reply.lapse`.
+	private: boolean?,
+	-- The field's earlier texts that were for a console, each to its console, for
+	-- an undo (not saved).
+	asked: { [string]: string }?,
 	-- The send id of a cold hold's step, while it waits (not saved).
 	stepping: string?,
 	identity: Identity, -- refreshed from the list each time the block shows the agent

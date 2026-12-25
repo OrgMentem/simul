@@ -1227,8 +1227,9 @@ end
 -- others come back in turn. One that did not go through says why, with
 -- its pencil (the text back in the field) and a × that drops it; one omp did
 -- not give back says so in its row (`refusal`). The rows stay above the field
--- (`reply_area`): they hold your messages and their buttons.
-local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
+-- (`reply_area`): they hold your messages and their buttons. A card with no
+-- field (`off`) shows those omp does not hold, each to copy or drop.
+local function queue_rows(agent: C.Agent, draft: C.Draft, now: number, off: boolean?): { any }
 	local rows: { any } = {}
 	local flights = draft.flights
 	if flights == nil or #flights == 0 then
@@ -1236,8 +1237,11 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
 	end
 	local newest = Reply.newest_held(draft)
 	for i, flight in Reply.queue_order(draft) do
-		local held = Reply.held(flight)
-		local line = string.gsub(flight.text, "%s*\n%s*", " ↵ ")
+		-- An exited agent holds nothing, whatever the row's last receipt said.
+		local held = Reply.held(flight) and not (off and agent.state == "exited")
+		if off and held then continue end
+		-- A console's text (a password, maybe) is not shown; Copy and Back have it.
+		local line = if (flight :: any).console ~= nil then "Text typed for a console" else (string.gsub(flight.text, "%s*\n%s*", " ↵ "))
 		local value = tostring(agent.pane) .. ":" .. flight.id
 		-- A clock leads a held send and breathes while omp holds it (C11); a
 		-- send that did not go through leads with the failed glyph, which
@@ -1265,8 +1269,12 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
 				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Take it back to edit", "recall=" .. value, pencil_class))
 			end
 		else
-			table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.detail or "Not sent"), "wait"))
-			table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Back to the field", "recall=" .. value, pencil_class))
+			table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.detail or (if Reply.held(flight) then "Delivery not confirmed" else "Not sent")), "wait"))
+			if off then
+				table.insert(kids, U.ibutton("copy", "copy", "Copy the message", "copy-row=" .. value, "ar-qbtn"))
+			else
+				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Back to the field", "recall=" .. value, pencil_class))
+			end
 			table.insert(kids, U.ibutton("drop", "x", "Drop it", "unqueue=" .. value, "ar-qbtn"))
 		end
 		-- Keyed by its send, so a row omp just took is the node that drops in,
@@ -1311,9 +1319,15 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	-- A held cold send's step, by the roster's own state: a crew member's view
 	-- draws with a copy of it.
 	local ui = ctx.ui_root or ctx.ui
-	local step = VCold.step(ui, agent.pane)
+	local step, waiting = VCold.step(ui, agent.pane), VCold.waiting(ui, agent.pane)
+	-- The arrow shows it only when it holds the field's own message.
+	local mine = VCold.own(ui, agent.pane)
+	local another = not mine and (step ~= nil or waiting)
+	if another and step == nil then
+		step = { glyph = "clock", label = "Another message waits to go", id = "waiting" }
+	end
 	local RewindCard = require("./rewind_card")
-	local mark = ComposerMark.of(ctx, agent, draft, { filled = filled, chips = chips, step = step, rewind = RewindCard.mark(ctx, agent) })
+	local mark = ComposerMark.of(ctx, agent, draft, { filled = filled, chips = chips, step = step, beside_step = another, rewind = RewindCard.mark(ctx, agent) })
 	local clear_act, clear_label = nil, nil
 	if resend ~= nil then
 		if resend.going == nil then
@@ -1398,7 +1412,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		local glyph, label = "send", Route.editor_hint(ctx)
 		-- The arrow carries the send of the field's text: a held cold send's
 		-- step, the judge's wait before it, or the send on its way.
-		local held = step ~= nil or VCold.waiting(ui, agent.pane)
+		local held = mine and (step ~= nil or waiting)
 		if held or ComposerMark.arrow(draft, filled) then
 			if step ~= nil then
 				glyph, label = step.glyph, step.label
@@ -1410,8 +1424,12 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 			send_act = nil
 			send_class ..= " is-flying"
 			if glyph ~= "send" then send_class ..= " is-held" end
+		elseif another then
+			send_act, send_class, label = nil, "is-off", "Another message waits to go"
+		elseif flying then
+			label = "The last send is still on its way"
 		end
-		if resend ~= nil and not held then
+		if resend ~= nil and not held and not another then
 			label = if agent.state == "working" then "Stop, rewind and send" else "Rewind and send"
 			if resend.going ~= nil then
 				send_act, send_class = nil, "is-off is-flying"
@@ -2027,9 +2045,9 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 			table.insert(main_kids, U.meter(progress.done, progress.total))
 		end
 		local outcome = if wrapping then Steps.outcome(agent.step) else nil
-		local line = if outcome ~= nil
-			then string.format("All %d to-dos done · %s", progress.total, outcome)
-			elseif wrapping then string.format("All %d to-dos done · wrapping up", progress.total)
+		local line = if wrapping
+			then (if progress.total == 1 then "1 to-do done" else "All " .. progress.total .. " to-dos done")
+				.. " · " .. (outcome or "wrapping up")
 			else progress_line(progress)
 		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
 	end
@@ -2586,6 +2604,11 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 			table.insert(kids, if in_crew then 1 elseif cache_class ~= "" then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
 	end
+	-- Messages omp never took stay readable where no field can hold them.
+	if draft ~= nil and (agent.state == "parked" or not Model.takes_text(ctx.ui, agent)) then
+		local rows = queue_rows(agent, draft, ctx.now, true)
+		if #rows > 0 then table.insert(kids, U.div("ar-queue is-loose", rows, "queue")) end
+	end
 	return kids, cache_class
 end
 
@@ -2628,7 +2651,12 @@ end
 function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	local pane = tostring(row.pane)
 	local trail: { any } = {}
-	if not row.working then
+	if row.stale ~= nil then
+		-- Its window answered no look since: what the row says is that old.
+		-- 0: the time of that answer is not known.
+		local age = if row.stale > 0 then " " .. Model.age(math.max(0, ctx.now - row.stale)) else ""
+		table.insert(trail, U.text("ar-card-time", "no answer" .. age, "time"))
+	elseif not row.working then
 		table.insert(trail, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
 	end
 	if row.needs then

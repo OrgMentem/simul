@@ -1668,7 +1668,7 @@ local function grid(st, cols, head)
 		end
 	end
 	if st.hidden_rows > 0 then
-		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. st.hidden_rows .. " more rows"
+		local label = if st.hidden_rows <= Kit.ROW_STEP then "… " .. U.plural(st.hidden_rows, "more row", "more rows")
 			else "… Show " .. Kit.ROW_STEP .. " of " .. st.hidden_rows .. " more rows"
 		-- The loadout draws every match itself: the Mac's next rows are not the phone's.
 		local more = U.div("kit-grp" .. (if lo then " kit-ch-dk" else ""), { auxiliary_row(st, cols, "more", "is-more", { button("more", label, "kit-rows-more", "kit-more") }) }, "rows-more")

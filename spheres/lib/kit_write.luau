@@ -488,9 +488,12 @@ local function project_folder(st)
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 	if path:sub(1, 1) ~= "/" then return nil end
 	path = Model.normal(path)
-	local fs = st.api.fs
+	-- A draw asks this, so an ovnfs mount that stands still must not hold it.
+	local fs = require("./mount_fs").of(st.api)
 	if fs then
+		local misses = fs.misses
 		local ok, found = pcall(fs.exists, path .. "/.")
+		if fs.misses ~= misses then fs.wait(st.callbacks.render) end
 		if not ok or not found then return nil end
 	end
 	return path

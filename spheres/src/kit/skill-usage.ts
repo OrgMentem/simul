@@ -16,12 +16,15 @@ import type { KitNotice } from "./types";
 const CACHE_VERSION = 3;
 const DAY = 86_400_000;
 const WINDOW = 30 * DAY;
-const MAX_FILES = 8_192;
-const MAX_ENTRIES = 60_000;
+// Transcripts of the last 30 days; their cursors fit in CACHE_LIMIT. The clock alone bounds the walk over older ones.
+const MAX_FILES = 32_768;
+const TRANSCRIPT = /\.jsonl(?:\.gz)?$/;
 const MAX_LINE = 1024 * 1024;
 const BYTE_LIMIT = 16 * 1024 ** 3;
 const CLOCK_LIMIT = 42_000;
 const GRACE = 6 * 60 * 60 * 1000;
+// A scan that a limit stopped would read every folder and stop again, so it waits before the next one.
+const RETRY = 60 * 60 * 1000;
 // omp takes a read selector after the path (`:raw`, `:1-50`) and records the source without it.
 const URI = /^(skill:\/\/[\w.-]+(?:\/SKILL\.md)?)(?::[\w+,:-]*)?$/;
 const SKILL_FILE = /(?:^|[/\\])SKILL\.md(?::[\w+,:-]*)?$/;
@@ -36,7 +39,7 @@ interface Cursor {
 	calls: Record<string, string>; uses: Record<string, { file: string; at: number }>; uncertain?: true; compacted?: true;
 }
 interface UsageRow { path: string; sphere: string; reads: number }
-interface Snapshot { version: typeof CACHE_VERSION; at: number; policy: string; complete: boolean; rows: UsageRow[]; unused: { notice: KitNotice; stamp: string }[] }
+interface Snapshot { version: typeof CACHE_VERSION; at: number; policy: string; complete: boolean; limited?: true; rows: UsageRow[]; unused: { notice: KitNotice; stamp: string }[] }
 interface Cache { version: typeof CACHE_VERSION; at: number; cursors: Record<string, Cursor> }
 interface Limits { bytes: number; deadline: number }
 
@@ -61,35 +64,35 @@ const fileKey = (s: fs.Stats) => `${s.dev}:${s.ino}:${s.birthtimeMs}`;
 
 function sessionFiles(roots: string[], cutoff: number, deadline: number) {
 	const files = new Map<string, fs.Stats>(), visited = new Set<string>();
-	let left = MAX_ENTRIES, complete = true;
+	let complete = true, limited = false;
+	const stop = () => { complete = false; limited = true; };
 	const read = (dir: string) => {
 		const entries: fs.Dirent[] = [];
 		try {
 			const handle = fs.opendirSync(dir);
 			try {
-				while (left-- > 0 && performance.now() < deadline) {
+				while (performance.now() < deadline) {
 					const entry = handle.readSync();
 					if (!entry) return entries;
-					if (!entry.name.startsWith(".")) entries.push(entry);
+					if (!entry.name.startsWith(".") && (entry.isDirectory() || entry.isFile() && TRANSCRIPT.test(entry.name))) entries.push(entry);
 				}
-				complete = false;
+				stop();
 			} finally { handle.closeSync(); }
 		} catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") complete = false; }
 		return entries;
 	};
 	const walk = (folder: string, depth: number, bucketRoot = false) => {
 		if (visited.has(folder)) return;
-		if (left <= 0 || performance.now() >= deadline) { complete = false; return; }
+		if (performance.now() >= deadline) { stop(); return; }
 		try {
 			if (!fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
 		} catch { complete = false; return; }
 		visited.add(folder);
 		const entries = read(folder), folders = new Set(entries.filter(entry => entry.isDirectory()).map(entry => entry.name));
-		const transcripts = entries.filter(entry => entry.isFile() && /\.jsonl(?:\.gz)?$/.test(entry.name) &&
-			entry.name !== "changes.jsonl");
+		const transcripts = entries.filter(entry => entry.isFile() && entry.name !== "changes.jsonl");
 		const stems = new Set(transcripts.map(entry => entry.name.replace(/\.jsonl(?:\.gz)?$/, "")));
 		if (depth > 5) {
-			if (transcripts.length) complete = false;
+			if (transcripts.length) stop();
 			return;
 		}
 		const names = new Set(transcripts.map(entry => entry.name));
@@ -100,7 +103,7 @@ function sessionFiles(roots: string[], cutoff: number, deadline: number) {
 				const stat = fs.lstatSync(file, { throwIfNoEntry: false });
 				if (!stat?.isFile()) complete = false;
 				else if (stat.mtimeMs >= cutoff) {
-					if (entry.name.endsWith(".gz") || files.size >= MAX_FILES) complete = false;
+					if (entry.name.endsWith(".gz") || files.size >= MAX_FILES) stop();
 					else files.set(file, stat);
 				}
 			} catch { complete = false; }
@@ -109,7 +112,7 @@ function sessionFiles(roots: string[], cutoff: number, deadline: number) {
 		if (bucketRoot) for (const bucket of folders) if (!stems.has(bucket)) walk(path.join(folder, bucket), depth + 1);
 	};
 	for (const root of roots) if (path.isAbsolute(root)) walk(canonicalPath(root), 0, true);
-	return { files, complete };
+	return { files, complete, limited };
 }
 
 function startupHeader(row: Record<string, unknown>): Header | undefined {
@@ -254,7 +257,7 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 	const unknown = new Set<string>(), unchecked = new Set<string>();
 	const deadline = performance.now() + 6_000;
 	for (const row of Object.values(cursors)) {
-		if (performance.now() >= deadline) { result.complete = false; break; }
+		if (performance.now() >= deadline) { result.complete = false; result.limited = true; break; }
 		const header = row.header;
 		if (!header || (row.activity ?? 0) < cutoff) continue;
 		let sphere = scopes.get(header.cwd);
@@ -291,7 +294,7 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 	for (const [sphere, files] of counts) for (const [file, sessions] of files) result.rows.push({ sphere, path: file, reads: sessions.size });
 	if (!result.complete) return result;
 	for (const sphere of policy.spheres) {
-		if (performance.now() >= deadline) { result.complete = false; result.unused.length = 0; return result; }
+		if (performance.now() >= deadline) { result.complete = false; result.limited = true; result.unused.length = 0; return result; }
 		if (!sphere.projects_folder || unchecked.has(sphere.name) || (active.get(sphere.name)?.size ?? 0) < 2) continue;
 		const project = projectKit(scan, sphere.projects_folder, undefined, [], false, `none,+${sphere.name}`);
 		const exposed = new Map(project.plan.sources.bundles.filter(bundle => bundle.loadPath).map(bundle => [canonicalPath(bundle.path), bundle.loadPath!]));
@@ -327,12 +330,14 @@ export function refreshSkillUsage(scan: KitScan, now = Date.now(), cacheBudget =
 		return withJournal({ dir: path.dirname(dir) }, () => {
 			const cache = path.join(dir, "cursors.json"), old = load<Cache>(cache), cutoff = now - WINDOW;
 			const summary = path.join(dir, "snapshot.json"), previous = load<Snapshot>(summary);
-			if (previous?.complete && previous.policy === scopeStamp(scan) && now - previous.at >= 0 && now - previous.at < GRACE)
+			// A file that failed, or a read that ran out of its budget, goes on at the next call.
+			const pause = previous?.complete ? GRACE : previous?.limited ? RETRY : 0;
+			if (previous && previous.policy === scopeStamp(scan) && now - previous.at >= 0 && now - previous.at < pause)
 				return { version: 1, unchanged: true };
 			const roots = [ompPaths().sessions, ...(process.env.OMP_SESSION_DIRS ?? "").split(path.delimiter)];
 			const limits = { bytes: BYTE_LIMIT, deadline: performance.now() + CLOCK_LIMIT };
 			const inventory = sessionFiles(roots, cutoff, limits.deadline), chunk = Buffer.allocUnsafe(256 * 1024);
-			let complete = inventory.complete, remaining = MAX_EVIDENCE;
+			let complete = inventory.complete, limited = inventory.limited, remaining = MAX_EVIDENCE;
 			const cursors: Cache["cursors"] = Object.create(null);
 			let space = Math.min(CACHE_LIMIT, cacheBudget) - Buffer.byteLength(JSON.stringify({ version: CACHE_VERSION, at: now, cursors }) + "\n");
 			for (const [file, stat] of inventory.files) {
@@ -343,22 +348,24 @@ export function refreshSkillUsage(scan: KitScan, now = Date.now(), cacheBudget =
 						const keyBytes = Buffer.byteLength(JSON.stringify(file)) + 2;
 						let bytes = keyBytes + Buffer.byteLength(JSON.stringify(row));
 						if (bytes > space || evidence > remaining) {
-							complete = false;
 							row.compacted = true;
 							row.uncertain = true;
 							row.calls = Object.create(null);
 							row.uses = Object.create(null);
 							bytes = keyBytes + Buffer.byteLength(JSON.stringify(row));
 						} else remaining -= evidence;
-						if (bytes > space) break;
+						if (bytes > space) { complete = false; limited = true; break; }
 						space -= bytes;
 						cursors[file] = row;
 					}
+					// A cursor that the cache could not hold whole stays so until its file changes.
+					if (row?.compacted) limited = true;
 					if (!row || row.offset !== stat.size || row.compacted || row.uncertain && !row.header) complete = false;
 				} catch { complete = false; }
 			}
 			save(cache, { version: CACHE_VERSION, at: now, cursors });
 			const result = snapshot(scan, cursors, complete, now);
+			if (limited) result.limited = true;
 			save(summary, result);
 			return { version: 1, complete: result.complete, files: Object.keys(cursors).length, bytes: BYTE_LIMIT - limits.bytes };
 		});

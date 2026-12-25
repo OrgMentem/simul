@@ -1,5 +1,29 @@
 # Simul and Spheres changelog
 
+## Changes in 0.484.0
+
+- A slow or stalled ovnfs no longer freezes the window while Simul refreshes or draws, also when an agent works in one of its checkouts. Cards there keep their last project and sphere until ovnfs answers. An action that you start in a checkout, and the pattern page of **Edit spheres**, can still wait.
+- Closing an agent in a closed window no longer stops a turn that began after Simul last looked: the agent stays, and Simul says why. Closing an agent that waits for you in the middle of its turn asks first.
+- Return sends a message that waits for your choice only from the sheet that asks about it.
+- An agent in a closed window that does not answer stays in its lane and shows "no answer". Its session is no longer listed as closed.
+- A waiting card says when a subagent failed, and does not count it as done.
+- A compaction sheet that stays open follows the cache and the model, and a press that sent nothing says why. Before, Return could restore the full context at the full price. A pick from an earlier session no longer shows for the next send.
+- A card with no reply field shows the messages that omp did not take, with **Copy** and **×**. When the agent's pane closes, a notice names the newest one. The close sheet counts waiting messages.
+- Choosing another crew member with a key or a link while you type ends the open field, so later letters no longer act as shortcuts. Text that you typed and did not send is named in a notice when its agent's pane closes.
+- When you close an agent with `x`, a notice names the text and messages that were not sent; before, they were deleted with no word. Under the folder move sheet, no key reaches the new-agent form. The sheet that closes a crew counts the waiting messages of each agent.
+- Text that you typed for a console, or a password, never shows in a notice or in a row above the field, and after an undo it answers only that console, never the agent. **Compact context** no longer uses such text as the focus of a summary.
+- The send arrow moves only for your own text. When a quick reply goes first, its button or a mark shows it, and Send says why it waits.
+- **Edit this message**, the rewind page and the card's rewind count only the file edits that were made, not messages to agents, and the warning about file edits no longer disappears in a long turn.
+- **Show in Files pane** is no longer in a parked agent's menu, and **Open in git block** no longer unparks it.
+- A message that a stopped turn had not read no longer counts as started: it reads as not taken until the agent's next turn. A message sent after the stop starts a turn, as before. Restart the omp session to get this.
+- One to-do and a crew whose workers all close read in the singular.
+- A parked card that you read stays read.
+- On the phone, **Open pane** and **Answer in its pane** now show the agent's pane, also without a copy of Simul on the iPhone. The Mac's window goes to the pane too.
+- With Focus on and a remote or marker rule, the roster no longer reads every past folder at each list change. A changed remote can take about 30 seconds to show.
+- Spheres: A sphere set to **Folders** counts only folders toward its 64, not files or hidden folders.
+- Spheres: In Kit, "Applied, not committed" goes away once **Commit outside changes** has taken the files, and it no longer hides Commit, Push and Git. A few counts and texts in Kit and **Edit spheres** are correct.
+- Spheres: "Not read in 30 days" now shows when omp holds a long session history.
+
 ## Changes in 0.483.0
 
 - A message that Simul holds for the end of a turn or for the cold cache says "Not sent: Simul reloaded while it waited" after a reload. The text stays, as before.

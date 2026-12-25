@@ -42,7 +42,7 @@ local function start_probes(roster)
 			name = sphere[1]
 		else
 			canonical = canonical or Spheres.canonical(reg, Spheres.place_key)
-			local facts = Spheres.project_facts(path, nil, tern.fs, canonical, roots)
+			local facts = Spheres.project_facts(path, nil, require("./mount_fs").of(tern), canonical, roots)
 			name = Spheres.which(facts, canonical, home).display
 		end
 		if not name then continue end

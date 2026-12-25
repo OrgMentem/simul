@@ -15,7 +15,7 @@ import { RULE_ITEMS, ruleOverlayProblem, ruleProfileSupport, selectRulePolicy } 
 import { lastWrite, managed, moveSource, plainEntry } from "../owners/chezmoi";
 import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, FieldRefusal, hash, KitRefusal, nodeId, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
-import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Key, type Value } from "./fields";
+import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Value } from "./fields";
 import { folderReferences } from "./folders";
 import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SphereReach, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";

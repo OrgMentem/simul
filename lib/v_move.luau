@@ -268,27 +268,39 @@ end
 
 -- Resolve just the Git checkout identity, without reading its remotes or
 -- markers. Edit spheres already has the primary identity of linked trees.
+-- The second result: false while the files of an ovnfs checkout are not read
+-- yet (lib/mount_fs.luau): a draw asks this, and the mount can stand still.
+local function redraw() path_revision += 1 end
+
 local function git_root(path, counterpart)
-	if not tern then return nil end
+	if not tern then return nil, true end
+	local fs = require("./mount_fs").of(tern)
 	local sample = math.floor(tern.now() / 1500)
 	if sample ~= git_sample then table.clear(git_roots); git_sample = sample end
 	local cached = git_roots[path]
-	if cached and cached.counterpart == counterpart then return cached.root end
-	local facts = S.project_facts(path, counterpart, tern.fs, root_facts)
+	if cached and cached.counterpart == counterpart then return cached.root, true end
+	local misses = fs.misses
+	local facts = S.project_facts(path, counterpart, fs, root_facts)
 	local root = facts.project_keys[2] or facts.project_keys[1]
 	if root == path then
-		local ok, exists = pcall(tern.fs.exists, root .. "/.git")
+		local ok, exists = pcall(fs.exists, root .. "/.git")
 		if not ok or not exists then root = nil end
 	end
+	if fs.misses ~= misses then
+		fs.wait(redraw)
+		return nil, false
+	end
 	git_roots[path] = { counterpart = counterpart, root = root }
-	return root
+	return root, true
 end
 
+-- Nil also for a folder in a checkout that is not read yet: no page binds to
+-- a guess, and no move is offered from it.
 function V.root(reg, cwd, counterpart)
 	local path = S.norm(cwd, if reg then reg.home else "")
 	if not path then return nil end
-	local root = git_root(path, counterpart)
-	if root then return root end
+	local root, known = git_root(path, counterpart)
+	if root or not known then return root end
 	-- A non-Git project can also be named by a hand placement at its
 	-- folder, even when the agent starts several levels below that folder.
 	local at = path
@@ -331,7 +343,15 @@ function V.offer(reg, cwd, project)
 	local target = project and V.eligible(reg, cwd)
 	if not target then return nil end
 	target.project = project.name
-	return R.offer(target)
+	-- A draw asks this, so not the disk itself: without an answer it offers nothing yet.
+	local fs = if tern then require("./mount_fs").of(tern) else nil
+	local misses = fs and fs.misses
+	local offer = R.offer(target, fs)
+	if fs and fs.misses ~= misses then
+		fs.wait(redraw)
+		return nil
+	end
+	return offer
 end
 
 local function known_projects(ctx, reg)
@@ -339,7 +359,12 @@ local function known_projects(ctx, reg)
 	local Model = require("./model")
 	local out, rows, seen = {}, {}, {}
 	for _, project in Model.projects(ctx.raw_list or ctx.list, ctx.now, ctx.raw_repo_projects or ctx.repo_projects) do
+		-- A plan needs every project: for a checkout that is not read yet, its own folder.
 		local cwd = V.project_root(reg, project, project.cwd)
+		if not cwd and project.cwd and tern then
+			local _, checkout = require("./mount_fs").of(tern).checkout(canon(project.cwd))
+			cwd = checkout or canon(project.cwd)
+		end
 		if cwd then
 			table.insert(rows, { name = project.name, cwd = cwd, fixed = not project.repo or #project.agents > 0 })
 			if not seen[cwd] then
@@ -790,6 +815,7 @@ function V.parked_card(controller, shown, home, state)
 end
 
 function V.page_act(ctx, reg, cwd, project, act, value, open_new, owner, parked)
+	if not cwd then return end
 	if act == "page-mv-open" then
 		local bound = ctx.ui.page and pages[ctx.ui.page]
 		local offer = bound and bound.preview

@@ -31,7 +31,6 @@ local CACHE_ENV = { "OMP_PROFILE", "PI_PROFILE", "PI_CODING_AGENT_DIR", "PI_CONF
 -- A probe is a light scan that turns into a full one when it finds a change.
 local RANK = { light = 1, probe = 2, full = 3 }
 local FIND = "main.app.row.kit-find.field.editor"
-Kit.SEARCH = FIND
 Kit.ROW_STEP = 300
 -- The table's rows (kit_view `grid`), the top of the list, and a sphere
 -- heading's reveal target (kit_view `headings`), past the fixed names.

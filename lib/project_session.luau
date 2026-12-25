@@ -72,6 +72,19 @@ function ProjectSession.named(list: { Row }, project: string, host: number?): nu
 	return best
 end
 
+-- The session that holds `pane`, nil while the window does not list it; and
+-- whether the pane has the focus.
+local function session_of(cx: any, pane: number): (number?, boolean)
+	for _, row in cx.session:panes() do
+		if row.pane == pane then
+			for _, info in cx.session:sessions() do
+				if row.tab ~= nil and table.find(info.tabs, row.tab) then return info.id, row.focused == true end
+			end
+		end
+	end
+	return nil, false
+end
+
 -- The blocks of session `id` other than `pane`.
 local function others(cx: any, id: number, pane: number): { number }
 	local tabs: { [number]: boolean } = {}
@@ -96,13 +109,14 @@ end
 -- when none is named like the project. `cwd` is the new session's folder; the
 -- home folder, `/` and a temp agent's folder belong to no project, as in
 -- lib/places.luau. False and why when nothing moved.
-function ProjectSession.move(cx: any, pane: number, project: string, cwd: string, home: string?): (boolean, string?)
+-- `from`: the session that holds the pane, when that is not the one you are in.
+function ProjectSession.move(cx: any, pane: number, project: string, cwd: string, home: string?, from: number?): (boolean, string?)
 	if project == "" or cwd == home or cwd == "/" or NewFolder.in_temp(cwd) then
 		return false, "the folder names no project"
 	end
 	local current = cx.sessions:current()
 	local found = ProjectSession.named(cx.sessions:list(), project, current.host)
-	if found == current.id then
+	if found == (from or current.id) then
 		return true, nil
 	end
 	if found ~= nil then
@@ -135,6 +149,51 @@ function ProjectSession.move(cx: any, pane: number, project: string, cwd: string
 		return moved, tostring(tab)
 	end
 	return moved, err
+end
+
+-- `move` once the folder's project is known: `look` gives nil while its files
+-- are not read yet (lib/mount_fs.luau). A stand-in name could make a session
+-- that nothing removes, so without an answer in time the agent stays where it
+-- opened. So does one that you closed, moved or went into meanwhile. `failed` gets each
+-- reason, also a late one. False and why when it is certain at once that
+-- nothing moves.
+ProjectSession.FIRST_MS, ProjectSession.LOOK_MS, ProjectSession.LOOKS = 100, 500, 20
+
+function ProjectSession.move_known(timer: any, cx: any, pane: number, look: (cx: any) -> string?, cwd: string, home: string?,
+	failed: (why: string) -> (), wait: { left: number, from: number, host: number?, seen: boolean }?): (boolean, string?)
+	local function stop(why: string): (boolean, string?)
+		failed(why)
+		return false, why
+	end
+	local listed = true
+	if wait ~= nil then
+		local ok, at, focused = pcall(session_of, cx, pane)
+		-- Tern can list a new pane late.
+		listed = ok and at ~= nil
+		if not listed and wait.seen then return stop("it is gone") end
+		if listed and at ~= wait.from then return stop("it is in another session now") end
+		-- A tab does not go away from under your hands.
+		if listed and focused then return stop("you are in it") end
+	end
+	local project = look(cx)
+	local current = cx.sessions:current()
+	if project ~= nil and listed and (wait == nil or current.host == wait.host) then
+		local ok, moved, why = pcall(ProjectSession.move, cx, pane, project, cwd, home, if wait then wait.from else nil)
+		if ok and moved == true then return true, nil end
+		return stop(tostring(if ok then why else moved))
+	end
+	local left = if wait then wait.left - 1 else ProjectSession.LOOKS
+	if left < 0 then
+		return stop(if project == nil then "its folder did not answer" elseif not listed then "the window does not list it"
+			else "the window shows another host")
+	end
+	local again = { left = left, from = if wait then wait.from else current.id, host = if wait then wait.host else current.host,
+		seen = wait ~= nil and (wait.seen or listed) }
+	timer(if wait then ProjectSession.LOOK_MS else ProjectSession.FIRST_MS, function(late: any)
+		if late == nil then return failed("no window to move it in") end
+		ProjectSession.move_known(timer, late, pane, look, cwd, home, failed, again)
+	end)
+	return true, nil
 end
 
 return ProjectSession

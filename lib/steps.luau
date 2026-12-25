@@ -255,6 +255,27 @@ function Steps.agent_call(tool: { name: string, target: string? }): (string?, st
 	return "message", id
 end
 
+-- omp's tools that edit files.
+Steps.EDITS = { edit = true, write = true, ast_edit = true } :: { [string]: boolean }
+
+-- Whether a call of one of them is about a file: a write to agent:// is a
+-- message, one to proc:// stops or feeds a job.
+function Steps.edit_call(tool: { name: string, target: string? }): boolean
+	local target = tool.target
+	return Steps.EDITS[string.lower(tool.name)] == true and Steps.agent_call(tool) == nil
+		and (target == nil or string.sub(target, 1, 7) ~= "proc://")
+end
+
+-- What a rewind says of the file edits it leaves on disk: their number, or
+-- none when `unsure` says that not every call of those steps is known.
+function Steps.edits_stay(edits: number, unsure: boolean): string?
+	if unsure then
+		return if edits > 0 then "File edits stay on disk" else "Any file edits stay on disk"
+	end
+	if edits == 0 then return nil end
+	return if edits == 1 then "1 file edit stays on disk" else edits .. " file edits stay on disk"
+end
+
 -- omp's receipt for a message that reached one live agent, which says no
 -- more than the message's line does. Any other result (queued, a broadcast's
 -- count, a failure) says something new.
@@ -421,9 +442,7 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 		end
 		local name = string.lower(item.name :: string)
 		local running = item == last and item.ended == nil and not item.failed
-		-- A write to agent:// is a message, not a changed file.
-		if (name == "edit" or name == "write" or name == "ast_edit") and not running and not item.failed and item.target ~= nil
-			and Steps.agent_call({ name = name, target = item.target }) == nil then
+		if not running and not item.failed and item.target ~= nil and Steps.edit_call({ name = name, target = item.target }) then
 			local file = short_path(item.target :: string)
 			if not edited[file] then
 				edited[file] = true
@@ -450,6 +469,21 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 	return out
 end
 
+-- A subagent's row says only that it stopped; its task job, while omp lists
+-- it, says whether it failed or was cancelled. A row that stopped after the
+-- job did ran another turn since.
+function Steps.sub_state(sub: C.Subagent, jobs: { C.Job }?): string
+	if sub.state ~= "running" then
+		for _, job in jobs or {} do
+			if job.kind == "task" and job.id == sub.name and (job.status == "failed" or job.status == "cancelled")
+				and (sub.ended == nil or job.ended == nil or sub.ended <= job.ended + 1) then
+				return job.status
+			end
+		end
+	end
+	return sub.state
+end
+
 -- What a running `wait` call waits for (C.Waits), from the feed's subagents
 -- and background jobs and the turn's messages. `since`: when the call began;
 -- what ended after it counts as done. omp lists a subagent's async task as a
@@ -462,7 +496,7 @@ function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?
 		local live = sub.state == "running"
 		if live or (since ~= nil and sub.ended ~= nil and sub.ended >= since) then
 			local tool = sub.tool
-			table.insert(out.subagents, { name = sub.name, state = sub.state, doing = if live and tool ~= nil then Steps.words(tool) else nil })
+			table.insert(out.subagents, { name = sub.name, state = Steps.sub_state(sub, jobs), doing = if live and tool ~= nil then Steps.words(tool) else nil })
 		end
 	end
 	for _, job in jobs or {} do
@@ -492,11 +526,16 @@ end
 function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 	local subs: { C.WaitSub } = {}
 	local jobs: { C.WaitJob } = {}
-	local done = 0
+	local done, stopped = 0, 0 -- `stopped`: failed or cancelled subagents
 	local failed: string? = nil
 	for _, sub in waits.subagents do
 		if sub.state == "running" then
 			table.insert(subs, sub)
+		elseif sub.state == "failed" or sub.state == "cancelled" then
+			stopped += 1
+			if sub.state == "failed" and failed == nil then
+				failed = sub.name
+			end
 		else
 			done += 1
 		end
@@ -526,7 +565,7 @@ function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 	end
 	local parts: { string } = {}
 	if done > 0 and #subs + #jobs > 0 then
-		table.insert(parts, string.format("%d of %d done", done, done + #subs + #jobs))
+		table.insert(parts, string.format("%d of %d done", done, done + stopped + #subs + #jobs))
 	end
 	local single = #subs + #jobs == 1
 	local live: string? = nil

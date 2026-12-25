@@ -605,12 +605,27 @@ const OUTLINE_COMPACTION = 200;
 const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true };
 // An answer row's `tail` and `tail_edits`: the steps (and edits among them)
 // from that answer's own tool calls on, which a rewind to it takes out.
+// `unsure` (`tail_unsure`): an edit among them runs or failed, so it may have
+// changed nothing; `edits` counts it all the same, so the card gives no number then.
 export type OutlineRow =
 	| { id: string; k: "user"; text: string; from?: string; at: number | null }
-	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; tail?: number; tail_edits?: number; at: number | null }
+	| { id: string; k: "answer"; text: string; more?: true; steps: number; edits: number; unsure?: true; tail?: number; tail_edits?: number; tail_unsure?: true; at: number | null }
 	| { id: string; k: "compaction"; text: string; before?: string; tokens?: number };
 // The file's object less `at`, which the writer adds.
 export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
+
+// What a call changed, by lib/steps.luau's rules: an edit, nothing, or not
+// known. `failed`: its result's error flag, undefined while it has none.
+function editOf(part: Obj, failed: boolean | undefined, running: boolean): "edit" | "none" | "unsure" {
+	const name = part.name;
+	if (typeof name !== "string" || !Object.hasOwn(EDIT_TOOLS, name)) return "none";
+	const path = str(obj(part.arguments)?.path);
+	// A write to agent:// is a message, one to proc:// stops or feeds a job.
+	if (name === "write" && path !== null && /^(agent|proc):\/\//.test(path)) return "none";
+	// A failed call may have landed: a part of an `edit`, a `write` stopped
+	// after the file was written.
+	return failed === true || (failed === undefined && running) ? "unsure" : "edit";
+}
 
 function isUserEntry(entry: Obj | undefined): boolean {
 	return entry?.type === "message" && obj(entry.message)?.role === "user";
@@ -677,12 +692,22 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	let rows: OutlineRow[] = [];
 	let steps = 0;
 	let edits = 0;
+	let unsure = 0;
 	let answer: Obj | undefined; // the last assistant entry with text
 	let lastAssistant: Obj | undefined;
 	// The turn's steps and edits before the answer's own tool calls, and
 	// before the last assistant entry's: a rewind to that row drops the rest.
-	let before = { steps: 0, edits: 0 };
-	let beforeLast = { steps: 0, edits: 0 };
+	let before = { steps: 0, edits: 0, unsure: 0 };
+	let beforeLast = { steps: 0, edits: 0, unsure: 0 };
+	// Each call's result, and the newest reply: only its calls can still run.
+	const results = new Map<string, boolean>();
+	let newest: Obj | undefined;
+	for (const item of branch) {
+		const message = obj(obj(item)?.message);
+		if (message?.role === "assistant") newest = obj(item);
+		const id = message?.role === "toolResult" ? str(message.toolCallId) : null;
+		if (id !== null) results.set(id, message?.isError === true);
+	}
 	// The answer row of the turn's part so far (its id, or null for none),
 	// and a fresh count for the next part.
 	const endPart = (): string | null => {
@@ -696,13 +721,16 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 			if (text !== full) row.more = true;
 			if (steps > kept.steps) row.tail = steps - kept.steps;
 			if (edits > kept.edits) row.tail_edits = edits - kept.edits;
+			if (unsure > 0) row.unsure = true;
+			if (unsure > kept.unsure) row.tail_unsure = true;
 			rows.push(row);
 		}
 		steps = 0;
 		edits = 0;
+		unsure = 0;
 		answer = undefined;
 		lastAssistant = undefined;
-		before = beforeLast = { steps: 0, edits: 0 };
+		before = beforeLast = { steps: 0, edits: 0, unsure: 0 };
 		return pick !== undefined ? id : null;
 	};
 	const endTurn = () => {
@@ -763,7 +791,7 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		}
 		if (message?.role !== "assistant") continue;
 		lastAssistant = entry;
-		beforeLast = { steps, edits };
+		beforeLast = { steps, edits, unsure };
 		if (hasText(message.content)) {
 			answer = entry;
 			before = beforeLast;
@@ -773,7 +801,10 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 				const part = obj(item);
 				if (part?.type !== "toolCall") continue;
 				steps += 1;
-				if (typeof part.name === "string" && Object.hasOwn(EDIT_TOOLS, part.name)) edits += 1;
+				const id = str(part.id);
+				const edit = editOf(part, id === null ? undefined : results.get(id), entry === newest);
+				if (edit !== "none") edits += 1;
+				if (edit === "unsure") unsure += 1;
 			}
 		}
 	}
@@ -2889,6 +2920,11 @@ class Feed {
 	// readers: a later hand that answers it must not change it.
 	turnTask: string | undefined;
 	steers: PromptEnv[] = [];
+	// The newest reply ended as your stop, and no run or turn began since.
+	userStopped = false;
+	// Agents' messages omp put in its context without starting a turn (you
+	// had stopped it): no turn has them yet.
+	owed: Array<{ env: PromptEnv; text: string; at: number }> = [];
 	// Event order, not the clock: `seq` counts each steer and each hand as the
 	// feed folds it, so a hand and a steer in the same millisecond still have an
 	// order. `steerSeq` holds the newest steer's number by sender pane (this
@@ -3492,6 +3528,8 @@ class Feed {
 		this.startIrc = undefined;
 		this.guest = undefined;
 		this.turnTask = undefined;
+		this.userStopped = false;
+		this.owed = [];
 		this.steers = [];
 		this.steerSeq.clear();
 		this.failedSeq = 0;
@@ -3610,6 +3648,7 @@ class Feed {
 		this.#replayIfNeeded();
 		this.runFresh = true;
 		this.firstRunMessage = true;
+		this.userStopped = false;
 	}
 
 	liveMessage(message: Obj, at: number): void {
@@ -3637,10 +3676,28 @@ class Feed {
 
 	foldMessage(message: Obj, at: number, entryId: string | null): void {
 		if (message.role !== "assistant") this.#refresh = null;
-		if (message.role === "user") this.#foldUser(message, at);
-		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
+		if (message.role === "user") this.#foldUser(message, at, entryId === null);
+		else if (message.role === "assistant") {
+			// A reply with no prompt since. Live, the old turn goes on: a message
+			// that wakes omp comes after `agent_start` and never waits. In a
+			// replay the first message that waits woke omp. omp's resume notice is
+			// no reply.
+			const notice = message.stopReason === "aborted" && message.errorMessage !== OMP_USER_INTERRUPT && isEmpty(message.content);
+			if (!notice && this.owed.length > 0) {
+				if (entryId === null) this.#joinOwed();
+				else {
+					const first = this.owed.shift() as { env: PromptEnv; text: string; at: number };
+					this.#startTurn(first.text, first.at, first.env);
+				}
+			}
+			this.#foldAssistant(message, at, entryId);
+		}
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
-		else if (message.role === "developer") this.#wentOn("developer");
+		else if (message.role === "developer") {
+			// Your continue of the stopped turn: omp's own directive, no prompt.
+			if (message.userInitiated === true) this.#joinOwed();
+			this.#wentOn("developer");
+		}
 		else if (message.role === "custom") this.#foldCustom(message, at);
 		if (message.role === "assistant" && this.runFresh !== null) this.runFresh = false;
 	}
@@ -3676,19 +3733,24 @@ class Feed {
 	// message omp or an agent injected without an envelope is a hidden
 	// message, and so is a message that omp took into a running turn: the turn
 	// keeps its prompt, its sender and its hands, and the message counts as
-	// delivered (`turn.steers`).
-	#foldUser(message: Obj, at: number): void {
+	// delivered (`turn.steers`). After you stop omp, it only adds such a message
+	// to its context: it waits (`owed`) for the turn that gives it to the model.
+	// That is a message after your stop (omp emits it before `agent_end`), and,
+	// live, also one with no run.
+	#foldUser(message: Obj, at: number, live: boolean): void {
 		const text = textOf(message.content);
 		const env = promptEnv(text);
 		const agent = message.attribution === "agent";
 		const running = this.runFresh === null ? this.working : !this.runFresh;
+		if (env !== undefined && agent && message.steering !== true && (this.userStopped || (live && !this.agentActive))) {
+			this.owed = this.owed.filter(item => item.env.id !== env.id);
+			this.owed.push({ env, text, at });
+			if (this.owed.length > LIMIT.steers) this.owed.shift();
+			return;
+		}
 		const steer = this.turnStarted !== null && (message.steering === true || (running && agent)) ? env : undefined;
 		if (steer !== undefined) {
-			this.steers = this.steers.filter(item => item.id !== steer.id);
-			this.steers.push(steer);
-			if (this.steers.length > LIMIT.steers) this.steers.shift();
-			this.steerSeq.set(steer.from_pane, ++this.seq);
-			this.#asked(steer);
+			this.#takeSteer(steer);
 			this.heard();
 			// omp goes on with it, also after a complete reply: the turn works
 			// again, so an abort that follows ends it (as a prompt would).
@@ -3702,6 +3764,21 @@ class Feed {
 			return;
 		}
 		this.#startTurn(text, at, env);
+	}
+
+	#takeSteer(steer: PromptEnv): void {
+		this.steers = this.steers.filter(item => item.id !== steer.id);
+		this.steers.push(steer);
+		if (this.steers.length > LIMIT.steers) this.steers.shift();
+		this.steerSeq.set(steer.from_pane, ++this.seq);
+		this.#asked(steer);
+	}
+
+	// What waited goes to the model with the current turn.
+	#joinOwed(): void {
+		this.userStopped = false;
+		if (this.turnStarted === null) return;
+		for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
 	}
 
 	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
@@ -3727,6 +3804,7 @@ class Feed {
 		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
 		this.steers = [];
 		this.steerSeq.clear();
+		this.#joinOwed();
 		this.failedSeq = 0;
 		this.dialog = null;
 		this.askId = null;
@@ -3936,6 +4014,7 @@ class Feed {
 		// The empty aborted message omp writes when it resumes a session whose
 		// process exited is not a turn.
 		if (stop === "aborted" && !this.working && isEmpty(message.content)) return;
+		this.userStopped = stop === "aborted" && message.errorMessage === OMP_USER_INTERRUPT;
 		this.dialog = null;
 		this.askId = null;
 		let calls = 0;
@@ -5600,7 +5679,7 @@ export default function simulFeed(pi: FeedApi) {
 				? `Sent message ${id} to pane ${params.to}; it started.`
 				: outcome.kind === "queued"
 					? `Sent message ${id} to pane ${params.to}. Its omp took it and reads it when it is free: after its running tool calls `
-						+ `(an open ask form waits for the user). Do not resend it.`
+						+ `(an open ask form waits for the user; an omp that the user stopped reads it with its next turn). Do not resend it.`
 					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within ${within / 1000} s. `
 						+ `Do not resend it; if no answer comes, check the pane (tern capture ${params.to}).`;
 			const receipt = awake ? `${sentence} Tern had hibernated that agent and woke it.` : sentence;

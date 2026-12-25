@@ -295,6 +295,22 @@ function Logo.shown(id: string): string
 	return grounds[id] or id
 end
 
+-- One redraw function for each block, so that a stalled mount collects no more.
+local redraws: { [any]: () -> () } = setmetatable({}, { __mode = "kv" }) :: any
+
+-- Whether a draw may read `path` now. Not while the ovnfs mount that holds it
+-- does not answer (lib/mount_fs.luau `ready`): `cx` then draws again after the
+-- answer, and the caller keeps nothing.
+function Logo.ready(cx: any, path: string, home: string?): boolean
+	if string.sub(path, 1, 2) == "~/" and home then path = home .. string.sub(path, 2) end
+	local redraw = redraws[cx]
+	if redraw == nil then
+		redraw = function() pcall(function() cx:render() end) end
+		redraws[cx] = redraw
+	end
+	return require("./mount_fs").of(tern).ready(path, redraw)
+end
+
 -- The file as an image blob id of the block. A logo that turns out hidden gets
 -- its ground a moment later, in another render (Logo.shown).
 function Logo.load(cx: BlockCx, path: string, home: string?): string?

@@ -59,7 +59,8 @@ function real(dir: string, directory = true) {
 		if ((err as NodeJS.ErrnoException).code !== "ENOENT" && (err as NodeJS.ErrnoException).code !== "ENOTDIR") gaps.add("Unreadable folder paths");
 	}
 }
-function children(dir: string, max: number, gap: string, missing = false) {
+// At most `max` entries that `keep` takes.
+function children(dir: string, max: number, gap: string, missing = false, keep: (entry: fs.Dirent) => boolean = () => true) {
 	const out: fs.Dirent[] = [];
 	if (!alive()) { gaps.add(TIME); return out; }
 	try {
@@ -67,6 +68,7 @@ function children(dir: string, max: number, gap: string, missing = false) {
 		try {
 			for (let e = entries.readSync(); e; e = entries.readSync()) {
 				if (!alive()) { gaps.add(TIME); break; }
+				if (!keep(e)) continue;
 				if (out.length === max) { gaps.add(gap); break; }
 				out.push(e);
 			}
@@ -372,14 +374,14 @@ function discover(dir: string, depth: number) {
 	const root = real(dir);
 	if (!root || root === "/" || root === home) return;
 	if (fs.existsSync(path.join(root, ".git"))) { const src = add(dir); if (src) src.scan = true; return; }
-	if (depth > 0) for (const child of children(root, limit, "Discovery folder limit")) {
-		if (!child.name.startsWith(".") && (child.isDirectory() || child.isSymbolicLink())) discover(path.join(dir, child.name), depth - 1);
-	}
+	if (depth > 0) for (const child of children(root, limit, "Discovery folder limit", false, e => !e.name.startsWith(".") && (e.isDirectory() || e.isSymbolicLink())))
+		discover(path.join(dir, child.name), depth - 1);
 }
 for (const root of array(request.roots)) {
 	if (!root.folders) discover(root.path, 2);
-	else for (const child of children(root.path, 64, "Discovery folder limit", true)) {
-		if (!child.name.startsWith(".") && child.isDirectory()) { const src = add(path.join(root.path, child.name)); if (src) src.folder = true; }
+	else for (const child of children(root.path, 64, "Discovery folder limit", true, e => !e.name.startsWith(".") && e.isDirectory())) {
+		const src = add(path.join(root.path, child.name));
+		if (src) src.folder = true;
 	}
 }
 for (const dir of sources.keys()) { const canonical = real(dir); if (canonical) repository(canonical); }

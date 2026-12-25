@@ -230,6 +230,7 @@ end
 local function unlink(draft: C.Draft)
 	draft.rewound_off = draft.rewound or draft.rewound_off
 	draft.rewound, draft.rewound_fill, draft.from_rewind, draft.console, draft.armed = nil, nil, nil, nil, nil
+	draft.asked = nil
 end
 
 -- Before a dialog's field takes the reply field: your reply waits in a row
@@ -279,6 +280,7 @@ function Reply.empty(draft: C.Draft)
 	TextEdit.set(draft.buf, "")
 	if draft.secret then
 		draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
+		draft.private = true
 	end
 end
 
@@ -646,7 +648,7 @@ end
 function Reply.clear(draft: C.Draft)
 	local passed = draft.predicted ~= nil and draft.guesses ~= nil and #draft.guesses > 1
 	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
-	draft.from_rewind, draft.console = nil, nil
+	draft.from_rewind, draft.console, draft.asked = nil, nil, nil
 	local kept = split_tokens(draft.buf)
 	TextEdit.set(draft.buf, kept)
 	if kept == "" then
@@ -997,6 +999,17 @@ local function forget_console(draft: C.Draft)
 	end
 end
 
+-- The mark of a console's or a password's text ends once no such text is left:
+-- an empty field with no edit to undo, no row, no text that can come back to
+-- it, and no send on its way. In doubt it stays.
+function Reply.lapse(draft: C.Draft)
+	if draft.private and draft.buf.text == "" and draft.buf.undo == nil and draft.buf.redo == nil and not draft.secret
+		and draft.flights == nil and draft.resend == nil and draft.asked == nil and draft.sent_console == nil and draft.before_field == nil
+		and draft.doubt == nil and not IN_FLIGHT[draft.state] then
+		draft.private = nil
+	end
+end
+
 -- Applies an ack to its draft: sending, queued, confirming, sent (the draft
 -- clears), not_sent, not_delivered, unconfirmed (the text stays; no retry).
 -- A steer or follow-up that omp holds (queued, confirming) leaves the field
@@ -1054,7 +1067,8 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			-- With no copy of the answer to tell it by, the draft lets go of
 			-- the send: the ack again (as after a reload) finds no draft and
 			-- leaves the field's new text alone.
-			draft.sent_text, draft.id = nil, nil
+			draft.sent_text, draft.id, draft.asked = nil, nil, nil
+			Reply.lapse(draft)
 		end
 	elseif status == "not_delivered" then
 		restore(draft, released)
@@ -1093,7 +1107,7 @@ function Reply.in_flight(draft: C.Draft): boolean
 end
 
 -- Whether the send in flight is a /handoff omp still works on: the field is
--- free meanwhile (`on_ack`), and a send there waits until the handoff ends.
+-- free meanwhile (`on_ack`), but a send there is refused until the handoff ends.
 function Reply.handing_off(draft: C.Draft): boolean
 	if not Reply.in_flight(draft) or draft.sent_text == nil then
 		return false
@@ -1218,11 +1232,82 @@ end
 
 -- The notice for a message that did not go, where no card can say so: why,
 -- and how its text begins.
-function Reply.lost(text: string, why: string): string
+function Reply.lost(text: string, why: string, draft: C.Draft?): string
+	if draft ~= nil and (draft.private or draft.secret) then text = "your text" end
 	local words = string.gsub(string.match(text, "^%s*([^\n]*)") or "", "%s+$", "")
 	local cut = utf8.offset(words, 41)
 	if cut ~= nil and cut <= #words then words = string.sub(words, 1, cut - 1) .. "…" end
 	return "Not sent, " .. why .. ": " .. words
+end
+
+-- The text you typed in the field and did not send, and whose state tells of
+-- it (the draft's, or what the pen kept): none for a password, a console's
+-- text, a guess, or one a notice named.
+local function own_text(draft: C.Draft): (string?, any)
+	local typed: string, from: any = Reply.typed(draft), draft
+	-- Under the pen, a message not changed went before: only the reply it was
+	-- put above is unsent (lib/resend.luau).
+	local resend = draft.resend
+	if resend ~= nil and resend.going == nil then
+		local before = resend.before
+		local own = if before.predicted == nil then before.buf.text else ""
+		if typed == resend.prompt or typed == resend.prompt .. "\n" .. own then typed, from = own, before end
+	end
+	if blank(typed) or draft.secret or draft.told == typed or Reply.console(draft) ~= nil then return nil, from end
+	return typed, from
+end
+
+-- The notice for what a draft whose agent goes had not sent, or nil: the text
+-- you typed, else its newest row, with the count of the others.
+function Reply.unsent(draft: C.Draft, why: string): string?
+	local typed, from = own_text(draft)
+	local flights = draft.flights or {}
+	local newest: any = flights[1]
+	for _, flight in flights do
+		if flight.at >= newest.at then newest = flight end
+	end
+	if typed == nil and newest == nil then return nil end
+	local count = #flights + (if typed ~= nil then 1 else 0)
+	local said: string, state: C.Status
+	if typed ~= nil then
+		said, state = typed, (state_of(from, typed))
+	else
+		-- A console's text (a password, maybe) is not repeated.
+		said, state = if newest.console ~= nil then "text typed for a console" else newest.text, newest.state
+	end
+	local words = Reply.lost(said, why, draft)
+	if state == "unconfirmed" or IN_FLIGHT[state] then words = "Delivery not confirmed" .. string.sub(words, #"Not sent" + 1) end
+	return if count > 1 then words .. " (and " .. (count - 1) .. " more)" else words
+end
+
+-- A message that did not reach omp shows on its card, and so does text typed
+-- and never sent. Once that card's pane is gone for good (`gone`), no view
+-- shows it: the notice for one such draft, by the field's text, else its
+-- newest message. A password, a console's text and a guess are never said.
+-- `seen` holds the panes this window listed with such text, so each is told of
+-- once and an old draft says nothing after a reload.
+function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, gone: (pane: number) -> boolean): string?
+	for _, draft in ui.drafts do
+		local flights, pane = draft.flights, draft.pane
+		local typed = own_text(draft)
+		if flights == nil and typed == nil then continue end
+		local listed = false
+		for _, agent in list.agents do
+			if agent.pane == pane then listed = true; break end
+		end
+		if listed then seen[pane] = true; continue end
+		if not seen[pane] or not gone(pane) then continue end
+		-- A send of the field, or a hold, ends first and says its own.
+		local waits = typed ~= nil and (IN_FLIGHT[draft.state] == true or draft.stopping or draft.after_turn or Reply.resending(draft))
+		for _, flight in flights or {} do
+			-- One on its way, or that omp may hold, gets its outcome first.
+			if Reply.held(flight) then waits = true end
+		end
+		if waits then continue end
+		seen[pane] = nil
+		return Reply.unsent(draft, "the agent left the list")
+	end
+	return nil
 end
 
 -- Ends a hold that can no longer send, with why (nothing where there is
@@ -1294,6 +1379,7 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 					failed_at = if warned then draft.failed_at else nil, at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil
+			here.private = here.private or draft.private
 			-- Text for another console, or for none, stays a row above the new
 			-- card's; the rest joins it, warning and all.
 			if blank(Reply.typed(here)) or Reply.console(draft) == Reply.console(here) then
@@ -1356,14 +1442,25 @@ end
 -- or text put in whole is for none). So one key never makes a reply a console's
 -- answer, nor a console's answer a reply. With the `key` that made the
 -- edit, only typed text in a blank field is for the console: a guess (⇥)
--- or an undo brings back text typed for something else.
+-- or an undo brings back text typed for something else. A console's text that
+-- an undo, or an edit of Tern's own in one step, brings back is for that
+-- console again (`draft.asked`).
 function Reply.bind_console(draft: C.Draft, shown: string?, before: string, was: string?, key: any?)
 	local typed = key == nil or (type(key.text) == "string" and key.text ~= "" and key.ctrl ~= true and key.meta ~= true and draft.predicted == nil)
 	-- A field with only attachments has no words to be for anything.
 	local _, words = split_tokens({ text = before, images = draft.buf.images, pastes = draft.buf.pastes })
 	local id = if blank(words) then (if typed then shown else nil) else was
+	-- Each text of a console's that an edit took away, for its console: an undo
+	-- gives it back (not one that was only typed on).
+	local asked, text = draft.asked or {}, draft.buf.text
+	if was ~= nil and string.sub(text, 1, #before) ~= before then asked[before] = was end
+	if id == nil and blank(words) and not blank(text) and (if key == nil then #text > 1 else not typed) then id = asked[text] end
+	draft.asked = if next(asked) ~= nil then asked else nil
 	-- Attachments alone are for nothing: they go as a reply, or nowhere.
 	draft.console = if id ~= nil and Reply.has_words(draft) then { id = id, text = draft.buf.text } else nil
+	-- The field held or may hold a console's text: until none of it is left
+	-- (`Reply.lapse`), no notice repeats this draft's words.
+	if shown ~= nil or id ~= nil then draft.private = true end
 end
 
 -- Why the field's text does not go now, or nil (roster.luau `do_send`):
@@ -1410,6 +1507,7 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		sent_images = draft.sent_images,
 		predicted = draft.predicted,
 		console = draft.console,
+		private = draft.private,
 		dropped = draft.dropped,
 		rewound = draft.rewound,
 		rewound_off = draft.rewound_off,
@@ -1495,6 +1593,7 @@ function Reply.restore(raw: any): C.Draft?
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		console = if type(raw.console) == "table" and type(raw.console.id) == "string" and raw.console.text == raw.text
 			then { id = raw.console.id, text = raw.text } else nil,
+		private = if raw.private == true or raw.console ~= nil then true else nil,
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		rewound = if type(raw.rewound) == "string" and raw.rewound == raw.text then raw.rewound else nil,
 		rewound_off = if type(raw.rewound_off) == "string" then raw.rewound_off else nil,
@@ -1511,6 +1610,9 @@ function Reply.restore(raw: any): C.Draft?
 		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
 			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
+	for _, flight in restored.flights or {} do
+		if (flight :: any).console ~= nil then restored.private = true end
+	end
 	if raw.waited == true and not blank(restored.buf.text) then
 		local why = "Not sent: Simul reloaded while it waited"
 		if IN_FLIGHT[restored.state] then

@@ -279,6 +279,7 @@ local Proc = {
 	background_ok = -math.huge, -- when the last background look that finished well started (tern.now() ms)
 	background_gen = 0, -- the background looks that finished well
 	background_answered = {} :: { [string]: boolean }, -- the window keys the last of them answered for
+	background_read = {} :: { [string]: number }, -- by closed window key, os.time() a look last read its sessions
 	-- The mid-turn requests the classifier found that the last run stored in
 	-- `turns_v2` (facts.midturn), by pane: a reload or a new primary takes
 	-- each one back while its text is still the pane's newest
@@ -712,7 +713,7 @@ local function run_inspect()
 		inspect_at = tern.now()
 		-- Whether a phone is attached: the roster's Return key (lib/return_key.luau).
 		local ReturnKey = require("./lib/return_key")
-		ReturnKey.note(ReturnKey.phone_attached(info), started)
+		ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.kinds(info))
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no
 		-- pane's facts blank until it is read again.
@@ -774,7 +775,7 @@ do
 		local started = tern.now()
 		inspect(function(info: any?)
 			busy = false
-			ReturnKey.note(ReturnKey.phone_attached(info), started)
+			ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.kinds(info))
 		end)
 		return true
 	end
@@ -2767,6 +2768,7 @@ function Proc.look_closed(info: any, started_s: number)
 				local status = p.exited
 				table.insert(panes, {
 					pane = p.pane,
+					window = window,
 					file = if type(p.omp_session_file) == "string" and p.omp_session_file ~= "" then p.omp_session_file else nil,
 					exited = type(status) == "number" or type(status) == "table" or status == true,
 					title = if type(p.title) == "string" then p.title else "",
@@ -2925,6 +2927,24 @@ local function run_background(asked: boolean)
 	for _, key in simul.background_keys(open, math.max(BACKGROUND_KEYS, background_high)) do
 		table.insert(args, key)
 	end
+	-- A closed window the numbers miss (quick, a key past them after a reload)
+	-- while the closed sessions hold one of its sessions, which only its answer
+	-- can close, or the stored look has a row of it, which only its answer can
+	-- drop.
+	local function probe(key: any)
+		if type(key) == "string" and not open[key] and not table.find(args, key, 6) then
+			table.insert(args, key)
+		end
+	end
+	for _, key in require("./lib/recent_closed").windows() do
+		probe(key)
+	end
+	local ok_stored, stored = pcall(tern.kv.get, BACKGROUND_KEY)
+	if ok_stored and type(stored) == "table" and type(stored.panes) == "table" then
+		for _, row in stored.panes do
+			if type(row) == "table" then probe(row.window) end
+		end
+	end
 	background_busy = true
 	-- The closed sessions trust a look only for the open windows it started
 	-- under: one that started before they changed leaves the next look due.
@@ -2969,6 +2989,7 @@ local function run_background(asked: boolean)
 					table.insert(closed, key :: string)
 					looked[key :: string] = true
 					answered[key :: string] = true
+					Proc.background_read[key :: string] = now
 					if type(info) == "table" and type(info.panes) == "table" then
 						Proc.keep_awake(key :: string, info.panes, launched_s)
 					end
@@ -3003,16 +3024,40 @@ local function run_background(asked: boolean)
 					end
 				end
 			end
+			-- A closed window's probe that printed no line proves nothing about
+			-- its agents: their rows stay as the last look stored them, marked
+			-- with when the window last answered (`stale`). A row goes once the
+			-- window answers, no window has its key, the window opens again, or
+			-- a window's script closed its pane (BACKGROUND_CLOSED_KEY).
+			local silent: { [string]: boolean } = {}
+			for i = 6, #args do
+				if not answered[args[i]] then silent[args[i]] = true end
+			end
+			if ok_raw and type(raw) == "table" and type(raw.panes) == "table" then
+				local ok_shut, shut = pcall(tern.kv.get, Contracts.BACKGROUND_CLOSED_KEY)
+				for key, row in raw.panes do
+					local pane = tonumber(key)
+					if pane == nil or found[key] ~= nil or type(row) ~= "table" or not silent[row.window] then continue end
+					-- After a reload no answer's time is known (`raw.at` is the last
+					-- change, not the last answer): 0.
+					local stale = row.stale or Proc.background_read[row.window] or 0
+					local closed_at = if ok_shut and type(shut) == "table" then shut[key] else nil
+					-- With no answer's time, a mark from before the value was written
+					-- says nothing: that look still stored the row.
+					local since_at = if stale > 0 then stale elseif type(raw.at) == "number" then raw.at else 0
+					if type(closed_at) == "number" and closed_at >= since_at then continue end
+					found[key] = { window = row.window, title = row.title, cwd = row.cwd, file = row.file, working = row.working,
+						since = row.since, seen = row.seen, needs = row.needs, stale = stale }
+					since[pane] = background_since[pane]
+				end
+			end
 			background_since = since
 			local panes: { [number]: boolean } = {}
 			for pane in since do panes[pane] = true end
 			Background.keep(panes, looked, open)
 			Background.last = { found = found, closed = closed, gone = gone }
 			-- Every closed window's key answered: its running sessions are known.
-			local complete = true
-			for i = 6, #args do
-				complete = complete and answered[args[i]] == true
-			end
+			local complete = next(silent) == nil
 			local files: { string } = {}
 			for _, row in found do
 				if type(row.file) == "string" and row.file ~= "" then

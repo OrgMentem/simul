@@ -184,12 +184,19 @@ local function folder_resolver(now: number, batch: { string }): (string) -> stri
 	return function(path) return Store.lookup_path(aliases, path, now, batch) end
 end
 
+-- The spheres of a folder that is not known yet; no cache keeps it.
+local UNKNOWN: { string } = {}
+
 local function display(cwd: string, counterpart: string?, reg: Spheres.SpheresFile, fs: any, roots: { [string]: Spheres.RootFacts },
 	marker_path: ((string) -> string?)?, folder_path: ((string) -> string?)?): { string }
 	if #reg.spheres == 0 then return {} end
 	local path = aliases.values[cwd] or cwd
 	local primary = if counterpart then aliases.values[counterpart] or counterpart else nil
-	return Spheres.display_names(Spheres.project_facts(path, primary, fs, reg, roots, marker_path, nil, folder_path), reg, reg.home)
+	local misses = fs and fs.misses
+	local facts = Spheres.project_facts(path, primary, fs, reg, roots, marker_path, nil, folder_path)
+	-- A checkout whose files are not read yet (lib/mount_fs.luau) has no sphere, so no focus hides it.
+	if fs and fs.misses ~= misses then return UNKNOWN end
+	return Spheres.display_names(facts, reg, reg.home)
 end
 
 -- Contract §1. Fixtures fail closed unless their state directory is temporary.
@@ -227,6 +234,7 @@ function F.memberships(agents: { any }, io: any?, locals: { [number]: boolean }?
 	local awaiting: { string } = {}
 	local roots: { [string]: Spheres.RootFacts } = {}
 	local runtime = io == runtime_io
+	local fs = io.facts_fs or io.fs
 	local now = if runtime then io.now() else 0
 	local markers: { string } = {}
 	local marker_path = if runtime then marker_resolver(now, markers) else nil
@@ -251,20 +259,21 @@ function F.memberships(agents: { any }, io: any?, locals: { [number]: boolean }?
 				collect(reg, agent.cwd, now, awaiting)
 				collect(reg, agent.home, now, awaiting)
 			end
-			local source = if #reg.spheres > 0 then Spheres.checkout_source(aliases.values[agent.cwd or ""] or agent.cwd or "", io.fs, reg.home, roots,
+			local source = if #reg.spheres > 0 then Spheres.checkout_source(aliases.values[agent.cwd or ""] or agent.cwd or "", fs, reg.home, roots,
 				if runtime then folder_resolver(now, awaiting) else nil) else nil
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "") .. "\0" .. (source or "")
 			local hit = used[anchor] or (if dynamic then nil else which_cache[anchor])
 			if hit == nil then
-				hit = display(agent.cwd or "", agent.home, reg, io.fs, roots, marker_path,
+				hit = display(agent.cwd or "", agent.home, reg, fs, roots, marker_path,
 					if runtime then folder_resolver(now, awaiting) else nil)
 			end
 			spheres[agent.pane] = hit
 			used[anchor] = hit
 		end
 	end
+	for anchor, hit in used do if hit == UNKNOWN then used[anchor] = nil end end
 	which_cache = used
-	return { spheres = spheres, local_panes = locals, spheres_file = key, home = home, reg = reg, fs = io.fs,
+	return { spheres = spheres, local_panes = locals, spheres_file = key, home = home, reg = reg, fs = fs,
 		roots = roots, real = runtime, dynamic = dynamic, now = now, paths = awaiting, markers = markers }, io, spheres_file_changed
 end
 
@@ -361,7 +370,7 @@ function F.folder_memberships(snapshot: any, places: { any }, background: { any 
 					out[cwd] = display(cwd, counterpart, snapshot.reg, snapshot.fs, snapshot.roots, marker_path,
 						if snapshot.real then folder_resolver(snapshot.now, snapshot.paths) else nil)
 				end
-				if not snapshot.dynamic then used[cwd] = hit or { names = out[cwd], counterpart = counterpart, source = source } end
+				if not snapshot.dynamic and out[cwd] ~= UNKNOWN then used[cwd] = hit or { names = out[cwd], counterpart = counterpart, source = source } end
 			end
 		end
 	end

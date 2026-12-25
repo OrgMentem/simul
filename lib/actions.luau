@@ -207,7 +207,7 @@ export type Verbs = {
 	-- a failure later says so in a toast. `idle`: the pane closes only while
 	-- a fresh look shows it not working.
 	bring: (cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?) -> (boolean, string?),
-	close_background: (cx: any, pane: number, window: string) -> (boolean, string?),
+	close_background: (cx: any, pane: number, window: string, idle: boolean?) -> (boolean, string?),
 	-- A fresh read of one agent (nil and an error when the read fails). Actions
 	-- calls it right before `ask`, `interrupt`, `stop`, an answer and each
 	-- restart target, except on the pane `start` has just opened.
@@ -1264,13 +1264,19 @@ local function act_bring(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, worked, err)
 end
 
--- Closes a background agent's pane in its closed window.
+-- Closes a background agent's pane in its closed window. `payload.idle` false:
+-- its sheet named the turn that the close stops. Otherwise, also without the
+-- flag (an older block's record), only an agent that is not working closes.
 local function act_close_background(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local row, why = background_of(record, ctx)
 	if row == nil then
 		return make_ack(ctx, "refused", why)
 	end
-	local worked, err = ctx.verbs.close_background(cx, row.pane, row.window)
+	local idle = record.payload == nil or record.payload.idle ~= false
+	if idle and row.working then
+		return make_ack(ctx, "refused", "it started working")
+	end
+	local worked, err = ctx.verbs.close_background(cx, row.pane, row.window, idle)
 	return verb_ack(ctx, worked, err)
 end
 

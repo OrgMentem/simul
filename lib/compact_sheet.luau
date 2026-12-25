@@ -141,7 +141,8 @@ end
 local function focus_of(ui: any, agent: any): string
 	if agent.state == "waiting_input" or require("./after_dialog").waits(agent, "cmd") then return "" end
 	local draft = ui.drafts[tostring(agent.pane)]
-	if draft == nil or Reply.in_flight(draft) or (draft.buf.images ~= nil and #draft.buf.images > 0) then return "" end
+	-- Never words typed for a console, nor a form's password.
+	if draft == nil or draft.private or draft.secret or Reply.in_flight(draft) or (draft.buf.images ~= nil and #draft.buf.images > 0) then return "" end
 	return Reply.typed(draft)
 end
 
@@ -548,7 +549,7 @@ local function view_of(ctx: any, agent: any, mode: string): (View?, Facts?)
 		if f.cf == nil then return nil, nil end
 		local ui = ctx.ui_root or ctx.ui
 		local held, reason = VCold.recommended(ui, agent.pane)
-		return send_view(f, agent.pane, VCold.choice(ui, agent.pane), held, reason), f
+		return send_view(f, agent.pane, VCold.choice(ui, agent), held, reason), f
 	end
 	return now_view(f, agent.pane), f
 end
@@ -711,14 +712,19 @@ local function body(ctx: any, v: View, f: Facts, open: boolean): { any }
 	}
 end
 
--- The sheet in the roster's layer and its pane, or nil. `open`: the open card's
--- agent. A send that Simul holds to ask (V.popped) opens it before your
--- message. Nil also clears a sheet whose agent has gone.
-function M.layer(ctx: any, open: any): (any?, number?)
+-- The sheet in the roster's layer, its pane and, for "Before your message",
+-- the send it asks about, or nil. `open`: the open card's agent. A send that
+-- Simul holds to ask (V.popped) opens it before your message. Nil also clears
+-- a sheet whose agent has gone.
+function M.layer(ctx: any, open: any): (any?, number?, any?)
 	local ui = ctx.ui_root or ctx.ui
 	local s = state(ui)
 	local sheet = s.sheet
-	if sheet == nil and open ~= nil and VCold.popped(ui, open.pane) then sheet = { pane = open.pane, mode = "send" } end
+	-- A send held to ask takes the place of the open card's other sheet:
+	-- Return answers it (lib/v_cold.luau V.key).
+	if open ~= nil and VCold.popped(ui, open.pane) and (sheet == nil or sheet.pane == open.pane) then
+		s.sheet, sheet = nil, { pane = open.pane, mode = "send" }
+	end
 	-- No sheet: the next one starts with its choices closed (a held send can
 	-- end with no act of the sheet's: lib/v_cold.luau V.sync).
 	if sheet == nil then
@@ -733,8 +739,13 @@ function M.layer(ctx: any, open: any): (any?, number?)
 		return nil
 	end
 	local view, known = v :: View, f :: Facts
+	if view.mode == "send" then
+		VCold.drew(ui, sheet.pane, view.rows, s.more[sheet.pane] == true or Info.open(ui, INFO))
+		local refused = VCold.refused(ui, sheet.pane)
+		if refused ~= nil then table.insert(view.notes, 1, refused) end
+	end
 	local props: any = { key = "compactsheet", role = "ar.coldpop", anchor = "center", size = "md", head = "", modal = true, actions = { outside = "compact-close=" .. sheet.pane } }
-	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane
+	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane, if view.mode == "send" then VCold.asking(ui, sheet.pane) else nil
 end
 
 local function find(nodes: { any }, key: string): number?
@@ -757,7 +768,7 @@ end
 function M.line(ctx: any, agent: any, node: any): any
 	local f = facts(ctx, agent)
 	if f == nil or not sends_cold(f) or (f.cf :: Cold.Facts).summary ~= nil then return node end
-	local id = VCold.choice(ctx.ui_root or ctx.ui, agent.pane) or (if f.omp_runs then f.plan[1] else nil)
+	local id = VCold.choice(ctx.ui_root or ctx.ui, agent) or (if f.omp_runs then f.plan[1] else nil)
 	if id == nil then return node end
 	local name = NAME[id] or id
 	node.p.role = (string.gsub(node.p.role or "ar.context", "%.model", ""))
@@ -785,6 +796,7 @@ function M.act(roster: any, act: string, value: string?, run: (string, string?) 
 		return true
 	end
 	-- The choices close with the sheet.
+	local was_open = s.more[pane]
 	s.more[pane] = nil
 	local id: string = rest_text or ""
 	local at = tostring(pane)
@@ -814,6 +826,8 @@ function M.act(roster: any, act: string, value: string?, run: (string, string?) 
 		end
 	else
 		run("cold-pick", at .. ":" .. id)
+		-- A refused pick: the send still asks, its choices open as before.
+		if VCold.popped(ui, pane) then s.more[pane] = was_open end
 	end
 	return true
 end

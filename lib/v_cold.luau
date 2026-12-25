@@ -27,7 +27,7 @@ local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
 
 local function state(ui: any): any
-	if states[ui] == nil then states[ui] = { pop = {}, held = {}, bypass = {}, full_failed = {}, plan = {}, choice = {}, sequence = 0 } end
+	if states[ui] == nil then states[ui] = { pop = {}, held = {}, bypass = {}, full_failed = {}, plan = {}, choice = {}, prices = {}, sequence = 0 } end
 	return states[ui]
 end
 
@@ -120,7 +120,7 @@ function V.cancel(roster: any, pane: number, why: string?)
 		if pending.still == nil or pending.still() then restore_text(roster, pane, pending.text) end
 		local draft = roster.ui.drafts[tostring(pane)]
 		if why ~= nil and not pending.own and (draft == nil or draft.buf.text ~= pending.text) then
-			roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
+			roster.ui.notice = { text = Reply.lost(pending.text, why, roster.ui.drafts[tostring(pane)]), expires = os.time() + 4 }
 		end
 		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
 		local request = get(Bridge.request_key(roster.pane))
@@ -159,7 +159,8 @@ local function stop(roster: any, pane: number, reason: string?)
 	local draft = roster.ui.drafts[tostring(pane)]
 	if told and agent_of(roster, pane) == nil then
 		-- Its card is gone too.
-		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list"), expires = os.time() + 4 }
+		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list", draft), expires = os.time() + 4 }
+		if draft ~= nil and draft.buf.text == pending.text then draft.told = pending.text end
 		return
 	end
 	if not told or draft == nil or Reply.in_flight(draft) then return end
@@ -174,13 +175,88 @@ local function stop(roster: any, pane: number, reason: string?)
 		-- The message that goes first leaves this said (Reply.action).
 		if reason ~= nil then Reply.doubt(draft) end
 	else
-		roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
+		roster.ui.notice = { text = Reply.lost(pending.text, why, roster.ui.drafts[tostring(pane)]), expires = os.time() + 4 }
 	end
 end
 
+-- The agent's last turn's calls (a lower bound of the work ahead), wired by
+-- the roster (the transcript, or the fixture); nil when unknown.
+V.calls = function(_pane: number): number? return nil end
+
+-- A way's price for the next send, or nil.
+local function price_of(f: Cold.Facts, way: string): number?
+	if way == "keep" then return f.here.price end
+	for _, w in f.here.ways do if w.id == way then return w.price end end
+	return nil
+end
+
+-- What a send held to ask recommends at these facts: by cost and room while
+-- the full context is cached (Cold.decide_warm; not once a restore of this
+-- summary went unconfirmed), else the judge's verdict or the plain rule.
+local function recommend(s: any, pane: number, f: Cold.Facts, pending: any): Cold.Decision
+	local summary = f.summary :: Cold.Compaction
+	local warm = if s.full_failed[pane] ~= summary.id then Cold.decide_warm(f, pending.text, V.calls(pane)) else nil
+	local decision = warm or pending.judged or Cold.decide(summary, pending.text, nil)
+	if pending.lapsed then
+		decision = table.clone(decision)
+		decision.reason = "Your pick costs more now than when you made it. " .. decision.reason
+	end
+	return decision
+end
+
+-- The words of a held send's verdict: its recommendation and the reason.
+local function said(offer: any): string
+	return offer.rule .. "\1" .. offer.reason
+end
+
+local function money(n: number?): string
+	return if n ~= nil then Cold.money(n) else "?"
+end
+
+-- The sheet drew `rows` (lib/compact_sheet.luau), their prices on screen
+-- while `priced`. A plan keeps the price drawn here; a held send's press
+-- answers this drawing, and a change in it starts the pause before one acts.
+function V.drew(ui: any, pane: number, rows: { any }, priced: boolean)
+	local s = state(ui)
+	local prices: { [string]: number } = {}
+	for _, r in rows do prices[r.id] = r.cost end
+	s.prices[pane] = prices
+	local pending = s.held[pane]
+	if pending == nil or pending.stage ~= "offer" then return end
+	local words = said(pending.offer)
+	-- No words yet: the sheet appears by itself (the judge's late answer), so
+	-- its first drawing starts the pause, as a change does.
+	local changed = words ~= pending.words
+	pending.appeared = pending.words == nil or pending.appeared and not changed
+	if priced and pending.seen ~= nil then
+		for id, price in prices do changed = changed or money(price) ~= money(pending.seen[id]) end
+	end
+	if changed then pending.changed_at = tern.now() end
+	pending.words, pending.seen = words, if priced then prices else nil
+end
+
+-- Why a press of the held send's sheet was refused: the sheet says so.
+function V.refused(ui: any, pane: number): string?
+	local pending = state(ui).held[pane]
+	return if pending ~= nil then pending.refused else nil
+end
+
+-- A held send's sheet can stay open while the cache expires or the model
+-- changes: its recommendation follows the facts.
+local function refresh(s: any, pane: number, f: Cold.Facts, agent: any, pending: any)
+	local offer = Cold.offer(f, agent, recommend(s, pane, f, pending))
+	offer.offer_shown = true
+	pending.offer = offer
+end
+
 function V.sync(roster: any)
-	for pane, pending in state(roster.ui).held do
-		if pending.stage == "offer" and not valid(roster, pane, pending) then stop(roster, pane) end
+	local s = state(roster.ui)
+	for pane, pending in s.held do
+		if pending.stage ~= "offer" then continue end
+		if not valid(roster, pane, pending) then stop(roster, pane); continue end
+		local agent = agent_of(roster, pane)
+		local f = facts(context(roster), agent)
+		if f ~= nil and f.summary ~= nil then refresh(s, pane, f, agent, pending) end
 	end
 end
 
@@ -325,10 +401,11 @@ end
 
 -- A choice's plan: the way, its summary, and the command of a way other
 -- than keep, snap and full.
-local function plan_for(f: Cold.Facts, way: string): any
+-- `drawn`: the way's price as the sheet showed it.
+local function plan_for(f: Cold.Facts, way: string, drawn: number?): any
 	local cmd = nil
 	for _, w in f.here.ways do if w.id == way then cmd = w.cmd end end
-	return { way = way, summary = (f.summary :: Cold.Compaction).id, cmd = cmd }
+	return { way = way, summary = (f.summary :: Cold.Compaction).id, cmd = cmd, price = drawn or price_of(f, way) }
 end
 
 -- A pick before the send of a cold card without the idle summary
@@ -374,22 +451,30 @@ local function pick_held(roster: any, pane: number, way: string)
 	local agent = agent_of(roster, pane)
 	local f = if agent ~= nil then facts(context(roster), agent) else nil
 	if f == nil or f.summary == nil then stop(roster, pane); redraw(roster); return end
+	refresh(s, pane, f, agent, pending)
+	-- A press never runs words or a price the sheet has not shown, nor ones it
+	-- changed to a moment ago: the press was for those before.
+	local seen = if pending.seen ~= nil then pending.seen[way] else nil
+	if pending.words ~= said(pending.offer) or seen ~= nil and money(seen) ~= money(price_of(f, way))
+		or pending.changed_at ~= nil and tern.now() - pending.changed_at < C.LIMIT.approval_arm_ms then
+		pending.refused = if pending.appeared then "This just appeared. Nothing was sent."
+			else "The price or recommendation changed. Nothing was sent."
+		redraw(roster)
+		return
+	end
 	log(roster, pending.offer, "choice", way)
-	if pending.offer ~= nil and way == pending.offer.rule then count(0, 1, 0) end
+	if not pending.lapsed and way == pending.offer.rule then count(0, 1, 0) end
 	s.pop[pane], s.plan[pane] = nil, nil
 	run_plan(roster, pane, pending, plan_for(f, way))
 end
-
--- The agent's last turn's calls (a lower bound of the work ahead), wired by
--- the roster (the transcript, or the fixture); nil when unknown.
-V.calls = function(_pane: number): number? return nil end
 
 -- Called before Reply.action creates a send record. The recommender runs in
 -- the window, not the block that the phone shares with the Mac.
 -- `still`: the send was drawn for one turn (roster.luau do_send); it is
 -- checked again before the held message goes or comes back to the field.
 -- `own`: the message is the field's own text, not a quick reply beside it.
-function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> (), still: (() -> boolean)?, own: boolean?): boolean
+-- `later`: no press of yours starts it now, so its sheet appears by itself.
+function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run: (string) -> (), still: (() -> boolean)?, own: boolean?, later: boolean?): boolean
 	local s, pane = state(roster.ui), agent.pane
 	if s.bypass[pane] == text then s.bypass[pane] = nil; return false end
 	if C.is_command(text) or string.find(text, "%S") == nil or agent.state ~= "idle" then return false end
@@ -421,6 +506,13 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	if f == nil or f.summary == nil or agent.omp_session == nil or agent.session_file == nil then return false end
 	-- A plan picked in the drawer runs now, with no question.
 	local plan = plan_of(s, pane, f)
+	-- A plan picked at a price now far passed (the full context's cache has
+	-- gone, the model changed) asks again.
+	local lapsed = false
+	if plan ~= nil and plan.price ~= nil then
+		local price = price_of(f, plan.way)
+		if price ~= nil and price > plan.price * 1.5 then lapsed, plan, s.plan[pane] = true, nil, nil end
+	end
 	if plan ~= nil then
 		s.plan[pane], s.pop[pane] = nil, nil
 		pending = { text = text, session = agent.omp_session, compaction = (f.summary :: Cold.Compaction).id, send = send, command = run,
@@ -438,21 +530,22 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	-- retry takes the ordinary path: the restore's own resend would wait on a
 	-- confirmation.
 	local warm = if s.full_failed[pane] ~= (f.summary :: Cold.Compaction).id then Cold.decide_warm(f, text, V.calls(pane)) else nil
-	if warm ~= nil then
+	if lapsed or warm ~= nil then
 		local summary = f.summary :: Cold.Compaction
 		pending = { text = text, session = agent.omp_session, compaction = summary.id, send = send, command = run,
-			own = own, last = last, draft_text = draft_text(roster.ui, pane), still = still }
-		pending.offer = Cold.offer(f, agent, warm)
+			own = own, last = last, draft_text = draft_text(roster.ui, pane), still = still, lapsed = lapsed }
+		pending.offer = Cold.offer(f, agent, recommend(s, pane, f, pending))
 		s.held[pane] = pending
-		local follow = data(context(roster)).settings.ask == "follow"
+		local follow = data(context(roster)).settings.ask == "follow" and not lapsed
 		pending.offer.offer_shown = not follow
 		log(roster, pending.offer, "offer", nil)
-		count(0, 0, 1)
+		if not lapsed then count(0, 0, 1) end
 		if not follow then
-			count(1, 0, 0)
+			if not lapsed then count(1, 0, 0) end
+			if not later then pending.words = said(pending.offer) end
 			pending.stage = "offer"
 			s.pop[pane] = true
-		elseif warm.rule == "keep" then
+		elseif pending.offer.rule == "keep" then
 			log(roster, pending.offer, "choice", "keep")
 			deliver(roster, pane, pending)
 		else
@@ -505,7 +598,11 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		decision = decision or Cold.decide(f.summary :: Cold.Compaction, text, nil)
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
-		pending.offer = Cold.offer(f, agent, decision)
+		-- The judge took a while: price it on the card as it is now.
+		local now_agent = agent_of(roster, pane)
+		local now_facts = facts(context(roster), now_agent) or f
+		pending.judged = decision
+		pending.offer = Cold.offer(now_facts, now_agent, decision)
 		s.last = { pane = pane, compaction = pending.compaction, text = text, decision = decision }
 		-- The setting (Cold.Settings `ask`): ask every time; ask only when
 		-- the recommendation is unsure (the judge's grey band or no verdict);
@@ -513,8 +610,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		local mode = data(context(roster)).settings.ask
 		-- A model or role changed during the judge's wait: the verdict was
 		-- priced for the old one, so Simul asks rather than follows.
-		local now_agent = agent_of(roster, pane)
-		local moved = now_agent == nil or now_agent.current_model ~= pending.model or now_agent.model_role ~= pending.role
+		local moved = now_agent.current_model ~= pending.model or now_agent.model_role ~= pending.role
 		local ask = mode == "always" or moved or (mode == "unsure" and Cold.unsure(decision))
 		pending.offer.offer_shown = ask
 		log(roster, pending.offer, "offer", nil)
@@ -526,7 +622,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			-- The recommended step, then the message.
 			log(roster, pending.offer, "choice", decision.rule)
 			pending.followed = true
-			run_plan(roster, pane, pending, plan_for(f, decision.rule))
+			run_plan(roster, pane, pending, plan_for(now_facts, decision.rule))
 		else
 			count(1, 0, 0)
 			pending.stage = "offer"
@@ -731,7 +827,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		-- A send still waiting for the judge gives way to the plan: its message
 		-- goes back to the field, to be sent with the plan.
 		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane, "you picked a step") end
-		s.plan[pane] = plan_for(f, way)
+		s.plan[pane] = plan_for(f, way, (s.prices[pane] or {})[way])
 		s.pop[pane] = nil
 	elseif act == "cold-set" then
 		local name, choice = string.match(value or "", "^(%a+):(.+)$")
@@ -745,18 +841,30 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 	return true
 end
 
--- The pick for the next send of pane: a plan's way after the idle summary,
--- else the way picked for a cold card without it (`none`, a method), else
--- nil (omp's own step, or the recommendation).
-function V.choice(ui: any, pane: number): string?
+-- The pick for the next send of the agent: a plan's way after the idle
+-- summary, else the way picked for a cold card without it (`none`, a method),
+-- else nil (omp's own step, or the recommendation). A plan for a summary the
+-- card no longer has, or a pick made in another session, is not one.
+function V.choice(ui: any, agent: any): string?
 	local s = state(ui)
-	local plan = s.plan[pane] or s.choice[pane]
+	local plan = s.plan[agent.pane]
+	if plan ~= nil and (agent.compaction == nil or agent.compaction.id ~= plan.summary) then plan = nil end
+	if plan == nil then
+		local pick = s.choice[agent.pane]
+		if pick ~= nil and pick.session == agent.omp_session then plan = pick end
+	end
 	return if plan ~= nil then plan.way else nil
 end
 
 -- Whether a send that Simul holds asks in the sheet (lib/compact_sheet.luau).
 function V.popped(ui: any, pane: number): boolean
 	return state(ui).pop[pane] == true
+end
+
+-- The send that asks now, or nil: what a sheet "Before your message" shows.
+function V.asking(ui: any, pane: number): any?
+	local pending = state(ui).held[pane]
+	return if pending ~= nil and pending.stage == "offer" then pending else nil
 end
 
 -- The recommendation for a send Simul holds to ask (Cold.offer's
@@ -772,12 +880,13 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 	local s, pane = state(roster.ui), C.open_pane(roster.ui)
 	local pending = if pane ~= nil then s.held[pane] else nil
 	if pending ~= nil and pane ~= nil then
-		-- A send held to ask takes Return and esc only while its sheet is on the
-		-- screen (roster.luau `view`). In its own field Return then does
-		-- nothing: the send would take the recommendation (V.hold).
-		if pending.stage == "offer" and roster.compact_drawn ~= pane then
-			if key.name == "escape" then return false end
-			if ReturnKey.submit(key, true) then return roster.ui.editing == pane end
+		-- A send held to ask takes esc only while a sheet of its card is on the
+		-- screen, and Return only while that sheet asks about it (roster.luau
+		-- `view`). In its own field Return then does nothing: the send would
+		-- take the recommendation (V.hold).
+		if pending.stage == "offer" then
+			if key.name == "escape" and roster.compact_drawn ~= pane then return false end
+			if ReturnKey.submit(key, true) and roster.compact_asks ~= pending then return roster.ui.editing == pane end
 		end
 		if key.name == "escape" then V.cancel(roster, pane); edit(pane); redraw(roster); return true end
 		-- Return with the drawer holding the message takes the recommendation.

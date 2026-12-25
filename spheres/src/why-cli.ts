@@ -10,7 +10,7 @@ import { WHY_VERSION, type WhyReport, whyText } from "./why.ts";
 // (rpc-mode.ts awaitBackgroundRefresh), so the report counts a final list (dev/spheres/design-history.md "A model list that grows", follow-up).
 
 /** The line when omp did not register `/why`: the extension is not in force in that omp. */
-export const NOT_LOADED = "omp did not load an simul-spheres /why command; nothing is attached and no model is blocked";
+export const NOT_LOADED = "omp did not load a simul-spheres /why command; nothing is attached and no model is blocked";
 
 /** Variables that name the caller's terminal pane; the launch runs in no pane (README 4B1 §1). */
 export const TERMINAL_VAR = /^(TERM_PROGRAM|TERN_|KITTY_|ITERM|WEZTERM|LC_TERMINAL|TMUX|HERDR)|^(TERMINFO|COLORTERM)$/;

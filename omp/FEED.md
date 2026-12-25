@@ -175,7 +175,19 @@ turn at any point. That turn keeps its prompt, its sender (`turn.start_env`),
 its stream and its `turn.hands`, and it works again (an abort that follows
 ends it). `turn.steers` lists the message's envelope. A steer you type
 (no envelope) still starts a turn. The writer hides agent-attributed user messages
-without an envelope. These are the transcript fold's
+without an envelope.
+
+After you stop omp, it only adds another agent's message to its context and
+starts no turn for it. Such a message starts no turn here and is in no
+`turn.steers` yet. It waits, at most 16 of them, and the next turn that
+starts lists it in `turn.steers`: that turn gives it to the model. Such a
+message follows a reply that ended as your stop (omp emits it before
+`agent_end`), or, live, comes with no run active. When you continue the
+stopped turn with no prompt, what waits joins it: live at the first reply, in a
+replay at omp's `developer` directive (`userInitiated: true`). In a replay, any
+other reply with no prompt between means that the first message that waits
+started that turn (a manual retry leaves no directive, so a replay reads it
+so). omp's resume notice is no reply. A session reset drops what waits. These are the transcript fold's
 rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).
@@ -237,7 +249,7 @@ part of the work, not a kind.
 | `turn.guest` | S? | The name of the `/collab` guest whose prompt began this turn: one line of at most 64 code points, `Guest` when omp gives none. Absent for every other turn, and from writers before 0.476.5. Never beside `turn.start_env` or `turn.start_irc`. | `Stream.guest`; the bubble says `<name> (guest)` |
 | `turn.task` | S? | The request this turn works on, fixed when the turn began: `turn.start_env.id` when that envelope expects a reply, else the request that the hand it answers was about while that request still waits for a reply (§4.3, the report's `re:`): the writer records, for every hand this agent sends to a turn's sender (before any steer from that sender in the turn), the request that turn worked on, so the answer to a question, and the reply to an acknowledgement of that answer, both work on it; `null` when there is none, also for a turn you began and for a follow-up to a report that answered its request. A later hand that answers it does not clear it. Writers before 0.225.1 omit it. | `TurnFacts.task`: only a reply to it keeps a worker reported (`Links.prepare`) |
 | `turn.re_question` | B? | Whether the prompt that began this turn answers a question of this agent, fixed when the turn began (like `turn.task`; a steer never changes it): `true` when `turn.start_env.reply_to` names a hand of this session that expected a reply, `false` when it names one that expected none (a report, a reply or a message, the automatic report included: its id is known before the delivery waits for the receipt, and a `simul-answered` entry keeps it across a replay), `null` when there is no start envelope, no `reply_to`, or a hand id this writer does not know (the writer keeps its newest 64 hands). Writers before this field omit it. | `TurnFacts.re_question`: used by `Links` `request`: `false` makes the turn's request known: none (an answer to a report asks for nothing, and no request closed), unless `turn.task` names an open one |
-| `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.start_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. The writer sends `[]` when there are none. Resets with `turn.hands`. | `TurnFacts.steers` |
+| `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers, and those that waited for it (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.start_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. The writer sends `[]` when there are none. Resets with `turn.hands`. | `TurnFacts.steers` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended, and after another agent's message joins the turn (a steer, an aside or an `irc:incoming` message) or an `ask` gets its result, until the agent writes text again (text of white space alone is none). | `Transcript.say(pane)` |
 | `turn.say_at` | T? | When omp wrote `turn.say` (its assistant message's time); `null` whenever `turn.say` is. Writers before Simul 0.413.4 omit it; a reader treats a bad value as absent. | `Transcript.say_at(pane)` (the host's mid-turn classifier waits for 15 s of silence after it) |
 | `turn.needs_you` | object? | The agent's open request to you while the turn works: `{ action: S, at: T }` from its newest `needs_you` call (below), `action` the call's text as a line of at most 160 code points, `at` when omp wrote the message with the call. A later assistant message with text ends it (text in the same message as the call does not; text of white space alone is no text), and so does a prompt, another agent's message that joins the turn (a steer, an aside, an `irc:incoming` message), the result of an `ask` (also one an `eval` cell made: your answer), or the turn's end. `null` when there is none. Writers before Simul 0.413.4 omit it; a reader treats a bad value as absent. | `Transcript.needs_you(pane)` |
@@ -910,7 +922,7 @@ no `.json`.
 A row of the outline is one of these, oldest first:
 
 - `{ id, k: "user", text, from?, at }`: a message. `from` names another sender; without it the message is yours.
-- `{ id, k: "answer", text, more?, steps, edits, tail?, tail_edits?, at }`: the last answer of the turn, or of its part before a compaction. `more` is `true` when `text` is cut. `steps` counts the tool calls, `edits` those of `edit`, `write` and `ast_edit`; `tail` and `tail_edits` count those from the answer's own on, which a rewind to it takes out. An empty `text` means that the turn only ran tools.
+- `{ id, k: "answer", text, more?, steps, edits, unsure?, tail?, tail_edits?, tail_unsure?, at }`: the last answer of the turn, or of its part before a compaction. `more` is `true` when `text` is cut. `steps` counts the tool calls, `edits` those of `edit`, `write` and `ast_edit`, a `write` to `agent://` or `proc://` not among them. `unsure` is `true` when one of them failed (it may have changed its file all the same) or, in the newest reply, has no result yet; it counts in `edits`, and the card then gives no number of the edits that stay. `tail`, `tail_edits` and `tail_unsure` say the same of the calls from the answer's own on, which a rewind to it takes out. An empty `text` means that the turn only ran tools.
 - `{ id, k: "compaction", text, before?, tokens? }`: a compaction. `text` is its summary's first goal, else its first line that is not a heading. `before` is the last message or compaction before it (an empty reply does not count); it is absent when a row already stands for that point, or when that entry is a user-role message. `tokens` is the context before it.
 
 In an answer to a rewind, `gave` is the text of a message of yours that the

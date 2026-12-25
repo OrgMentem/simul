@@ -10,7 +10,7 @@ import { withImage } from "../kit/policy-image.ts";
 import { Budget, type LinkChange, type Plan, type SphereOperands, type SpheresChange, dirIdentity, equal, home, lstat, rebase, requireParent, requireRegular, syncFile, text } from "./common.ts";
 import { linkChange, linkTargetAfterMove } from "./search.ts";
 import { duplicateKey, parseWriterJson } from "../json-text.ts";
-import { evidence, matches } from "../kit/engine/disk";
+import { evidence } from "../kit/engine/disk";
 import { kitMoveReceipts, kitReceiptPaths, moveBundleSource, moveParents, relocateBundleRoles, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import type { LocalState } from "../kit/owners/index";
 import { load } from "../kit/journal";

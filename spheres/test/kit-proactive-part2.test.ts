@@ -335,6 +335,8 @@ test("Only verified successful omp skill reads use the cached observation, and a
 		const unknownScope = refresh(now + 22 * 3_600_000);
 		expect(unknownScope.complete).toBe(false);
 		expect(unused(unknownScope)).toEqual([]);
+		// One file failed, not a limit: the next call scans again.
+		expect(refresh(now + 22 * 3_600_000 + 300_000)).toMatchObject({ complete: false });
 		fs.unlinkSync(kata);
 		// The same-stem directories hold transcripts; unrelated artifact trees do not.
 		let folder = "two";
@@ -359,6 +361,27 @@ test("Only verified successful omp skill reads use the cached observation, and a
 		expect(cursor.offset).toBe(fs.statSync(pending).size);
 		expect(cursor.compacted).toBe(true);
 		expect(unused(limited)).toEqual([]);
+		// A limit stopped that scan: the next one waits an hour.
+		expect(refresh(now + 35 * 3_600_000 + 300_000, 4096)).toMatchObject({ unchanged: true });
 		expect(refresh(now + 42 * 3_600_000, 4096).bytes).toBe(0);
 	} finally { f.close(); }
 });
+
+test("A session folder with a long history is walked whole", () => {
+	const f = fixture();
+	try {
+		const now = Date.now() + 34 * 86_400_000, start = new Date(now - 86_400_000);
+		skill(f.a, "unread");
+		for (const id of ["first", "second"]) {
+			const header = { type: "session", version: 3, id, cwd: f.aProject, timestamp: start.toISOString() };
+			fs.utimesSync(write(f.rel("omp/sessions/cwd", `${id}.jsonl`), JSON.stringify(header) + "\n"), start, start);
+		}
+		// Old transcripts outnumber any round entry cap after some months.
+		const old = f.rel("omp/sessions/old");
+		fs.mkdirSync(old, { recursive: true });
+		for (let index = 0; index < 60_001; index++) fs.closeSync(fs.openSync(`${old}/${index}.jsonl`, "w"));
+		const whole = refreshUsage(f, now);
+		expect(whole.complete).toBe(true);
+		expect(whole.notices.filter(n => n.kind === "unused-skill").map(n => n.skill)).toEqual(["unread"]);
+	} finally { f.close(); }
+}, 120_000);

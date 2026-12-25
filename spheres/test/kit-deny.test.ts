@@ -91,6 +91,24 @@ test("lifting an exact deny still reports a restriction from an unmatched allow 
 	} finally { f.close(); }
 });
 
+test("a rule deny is refused at plan and at apply when the extension reads no rule lists", () => {
+	const f = fixture();
+	try {
+		const file = rule(f.a, "same"), policy = read(f.policy);
+		const stale = write(f.rel("old/simul-spheres.ts"), "export default () => {};\n");
+		const old = link(f.env.PI_CODING_AGENT_DIR, stale);
+		const request = { op: "deny", path: file, spheres: ["a"] };
+		f.refuse(["plan", "-"], /Rule lists are not active/, request);
+		fs.unlinkSync(old);
+		const current = link(f.env.PI_CODING_AGENT_DIR);
+		const p = f.plan(request);
+		fs.unlinkSync(current);
+		link(f.env.PI_CODING_AGENT_DIR, stale);
+		f.refuse(["apply", p.id, p.effect, "--yes"], /Rule lists are not active/);
+		expect(read(f.policy)).toBe(policy);
+	} finally { f.close(); }
+});
+
 test("a project cell denies an item in one project only, and an old extension refuses it", () => {
 	const f = fixture();
 	try {

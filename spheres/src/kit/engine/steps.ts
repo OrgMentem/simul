@@ -13,7 +13,7 @@ import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owne
 import type { Owner } from "../owners/index";
 import { copyTree, dropAccessList, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
 import { duplicateKey } from "../../json-text";
-import { checkRuleEdit, compare, document, get, parseKitJson, patch, set, value, type Edit, type Format } from "./fields";
+import { checkRuleEdit, compare, document, get, parseKitJson, patch, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import type { DisposalEntry } from "./disposal";
 import { diskSkills, fingerprint } from "../source-files";

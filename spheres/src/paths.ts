@@ -110,5 +110,3 @@ export function files(env: Record<string, string | undefined> = process.env, hom
 	const spheresFile = activePolicyFile(configured, env, home);
 	return { spheresFile, lock: `${spheresFile}.lock`, focus: path.join(state, "simul", "focus.json") };
 }
-
-export const spheresFilePath = () => files().spheresFile;

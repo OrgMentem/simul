@@ -611,6 +611,7 @@ local function background_rows(rows: { C.Background }?): { C.Background }
 			working = row.working,
 			needs = row.needs == true,
 			since = row.since,
+			stale = row.stale,
 		})
 	end
 	return out
@@ -1132,7 +1133,7 @@ function WModel.key(list: C.List): string
 	-- Background rows: no `since`, which moves only when a row changes anyway.
 	local background: { string } = {}
 	for _, row in list.background or {} do
-		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs) }, "\1"))
+		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs), field(row.stale) }, "\1"))
 	end
 	table.insert(lines, table.concat(background, "\t"))
 	for _, crew in list.crews or {} do

@@ -76,13 +76,32 @@ function Source.color() return 1 end
 local function sphere_logos(ctx, st, cx)
 	local reg = st.snap.reg
 	if ctx.logos_reg ~= reg then
-		local ids = {}
+		if ctx.logos_next ~= reg then ctx.logos_next, ctx.logos_read = reg, {} end
+		local ids, all = {}, true
 		for _, sphere in reg.spheres do
-			if sphere.logo then ids[sphere.name] = LogoImage.load(cx, sphere.logo, st.home) end
+			if not sphere.logo then continue end
+			local id = ctx.logos_read[sphere.name]
+			-- In an ovnfs checkout that does not answer now: the answer draws again.
+			-- Until then the image it had stays.
+			if id == nil and not LogoImage.ready(cx, sphere.logo, st.home) then
+				all, ids[sphere.name] = false, ctx.logo_images and ctx.logo_images[sphere.logo]
+				continue
+			end
+			if id == nil then
+				id = LogoImage.load(cx, sphere.logo, st.home) or false
+				ctx.logos_read[sphere.name] = id
+				ctx.logo_images = ctx.logo_images or {}
+				ctx.logo_images[sphere.logo] = id or nil
+			end
+			ids[sphere.name] = id or nil
 		end
-		ctx.logos_reg, ctx.sphere_logos = reg, ids
+		ctx.sphere_logos = ids
+		if all then ctx.logos_reg, ctx.logos_next, ctx.logos_read = reg, nil, nil end
 	end
-	ctx.logo_image = function(path) return LogoImage.load(cx, path, st.home) end
+	ctx.logo_image = function(path)
+		if not LogoImage.ready(cx, path, st.home) then return nil, true end
+		return LogoImage.load(cx, path, st.home)
+	end
 end
 function Source.label(_, name) return name end
 

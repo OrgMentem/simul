@@ -264,3 +264,20 @@ for (const choice of choices) for (const point of ["scratch-allocated", "scratch
 		expect(fs.readdirSync(config).sort()).toEqual(before);
 	} finally { f.close(); }
 });
+
+test("Undo of Set up Kit folder moves nothing after a Shelf file changed", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const remove = f.plan({ op: "remove", path: skill(f.a, "shelved") });
+		f.ok(["apply", remove.id, remove.effect, "--yes"]);
+		const init = f.plan({ op: "setup-folder" });
+		f.ok(["apply", init.id, init.effect, "--yes"]);
+		const moved = f.rel("config/simul/kit/shelf/skills/shelved/SKILL.md");
+		fs.appendFileSync(moved, "Edited on the Shelf\n");
+		const policy = read(f.policy), text = read(moved);
+		f.refuse(["undo", init.id, "--yes"], /The Shelf changed since setup/);
+		expect(read(moved)).toBe(text);
+		expect(read(f.policy)).toBe(policy);
+	} finally { f.close(); }
+});

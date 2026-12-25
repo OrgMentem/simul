@@ -20,10 +20,13 @@ function Source.projects(ctx, reg, home, text)
 	local list, repos = ctx.list, ctx.repo_projects
 	if not list then return projects, evidence, status end
 	local old = project_facts[ctx.ui]
-	if old and old.list == list and old.repos == repos and old.reg == reg and old.input == projects then
+	if old and old.list == list and old.repos == repos and old.reg == reg and old.input == projects and not old.unread then
 		return old.projects, evidence, status
 	end
 	local colors, move_names = {}, {}
+	-- A checkout that is not read yet names no root: look again at the next draw.
+	local fs = require("./mount_fs").of(tern)
+	local misses = fs.misses
 	local Move, Page
 	if next(reg.placements) ~= nil then
 		Move, Page = require("./v_move"), require("./v_page")
@@ -51,7 +54,8 @@ function Source.projects(ctx, reg, home, text)
 			out[i] = row
 		else out[i] = p end
 	end
-	project_facts[ctx.ui] = { list = list, repos = repos, reg = reg, input = projects, projects = out, move_names = move_names }
+	project_facts[ctx.ui] = { list = list, repos = repos, reg = reg, input = projects, projects = out, move_names = move_names,
+		unread = fs.misses ~= misses }
 	return out, evidence, status
 end
 

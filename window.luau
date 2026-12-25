@@ -33,8 +33,7 @@
 
 -- The phone reads the host's shared roster. It must never start desktop
 -- polling, inspect the phone's HOME, or launch a process (including sleep).
--- It registers the jump route too (lib/jump.luau), for a phone that Tern hands
--- the roster's jump link to.
+-- It claims Simul's own links too (lib/jump.luau).
 if tern.runtime.os == "ios" then
 	local Jump = require("./lib/jump")
 	tern.command({
@@ -48,7 +47,9 @@ if tern.runtime.os == "ios" then
 			end
 		end,
 	})
-	tern.route.link(Jump.route(Jump.on_phone))
+	-- File previews. A jump link here is not the phone's (Jump.follow): it is
+	-- claimed, and the phone stays where it is.
+	tern.route.link(Jump.route(function() end))
 	return
 end
 
@@ -281,16 +282,12 @@ local function plain_error(err: any): string
 	return simul.clip((string.gsub(tostring(err), "^.-:%d+: ", "")), 120)
 end
 
-local function has_git(dir: string): boolean
-	local ok, yes = pcall(tern.fs.exists, dir .. "/.git")
-	return ok and yes == true
-end
+-- `tern.fs`, but a stalled ovnfs mount cannot hold it (lib/mount_fs.luau).
+local mount_fs = require("./lib/mount_fs").of(tern)
 
--- The text of `dir/.git` when it is a file (a linked worktree's `gitdir:`
--- line), else nil: a folder or a missing file does not read.
-local function git_file(dir: string): string?
-	local ok, text = pcall(tern.fs.read, dir .. "/.git", 1024)
-	return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
+local function has_git(dir: string): boolean
+	local ok, yes = pcall(mount_fs.exists, dir .. "/.git")
+	return ok and yes == true
 end
 
 -- Panes of the local machine, from `cx.hosts`. Nil when Tern cannot say, and
@@ -339,15 +336,23 @@ end
 -- `.git` checks read this machine only, so a remote agent's project is the
 -- name of its directory. The second result: `cwd` in the main checkout when
 -- `cwd` is in a linked worktree (an omp `worktree.onStart` start), else nil.
-local function project_of(cwd: string, is_local: boolean): (string, string?)
+-- The third result: false while the files of a checkout are not read yet. The
+-- checkout's name then stands in, or for a folder in no checkout its own.
+local function project_of(cwd: string, is_local: boolean): (string, string?, boolean)
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
 	if known == nil then
-		local name, home = simul.repo(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
+		if not is_local then
+			known = { name = (simul.repo(cwd)) }
+			projects[key] = known
+			return known.name, nil, true
+		end
+		local name, home, sure, lasting = mount_fs.repo(cwd, simul.repo)
+		if not lasting then return name, home, sure end
 		known = { name = name, home = home }
 		projects[key] = known
 	end
-	return known.name, known.home
+	return known.name, known.home, true
 end
 
 -- The persisted entry times, shared by every window through `tern.kv`.
@@ -496,10 +501,16 @@ local Cross: {
 	visible: () -> { Agent },
 	matches: (number) -> boolean,
 	folders: () -> (),
+	to_session: (cx: any, pane: number, cwd: string, what: string) -> (boolean, string?),
 	-- Counts the calls of `publish_rosters` and the changes to what it reads
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
 	published: number,
+	-- When (`os.time()`) a script's `idle_check` last refused a background
+	-- pane: its row works until a look stored after that (`read_background`).
+	background_refused: { [number]: number },
+	background_works: (number) -> (),
+	IDLE_CHECK: string,
 	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
 	-- a list build that waited stops when it moved meanwhile.
 	placed: number,
@@ -567,7 +578,7 @@ local Cross: {
 	-- By pane, the time of each working agent's mid-turn request the last
 	-- poll saw (`simul.asking`); nil before the first poll.
 	asking: { [number]: number }?,
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, placed = 0, chased = {}, waiting = {} } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, background_refused = {}, placed = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
@@ -603,6 +614,17 @@ function Cross.folders()
 	Cross.Focus.folders(places, background, function(cwd: string): string?
 		local _, home = project_of(cwd, true)
 		return home
+	end)
+end
+-- Moves pane `pane`, just opened for `cwd`, to its project's session; a failure is logged.
+function Cross.to_session(cx: any, pane: number, cwd: string, what: string): (boolean, string?)
+	-- A session can come of it, so not from an answer that is older than the agent.
+	mount_fs.forget_checkout(cwd)
+	return require("./lib/project_session").move_known(tern.timer, cx, pane, function(now_cx: any): string?
+		local project, _, known = project_of(cwd, pane_is_local(now_cx, pane))
+		return if known then project else nil
+	end, cwd, tern.getenv("HOME"), function(why: string)
+		tern.log.warn("simul: cannot move " .. what .. " to its project's session", tostring(pane), plain_error(why))
 	end)
 end
 Cross.Focus = require("./lib/focus")
@@ -979,8 +1001,9 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		-- (prototype/fixture.luau `cwd_gone`).
 		gone = if fixture.enabled then fixture.cwd_gone else function(pane: number, cwd: string): boolean
 			if cwd == "" or not pane_is_local(cx, pane) then return false end
-			local ok, found = pcall(tern.fs.exists, cwd .. "/.")
-			return ok and found == false
+			local misses = mount_fs.misses
+			local ok, found = pcall(mount_fs.exists, cwd .. "/.")
+			return ok and found == false and mount_fs.misses == misses
 		end,
 		-- A safe point after each agent: a wait takes the next call's cx, and
 		-- a publish or a dismissal that came meanwhile stops this one.
@@ -1536,6 +1559,7 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					snoozed_at = if snooze ~= nil then snooze.at else nil,
 					snooze_group = if snooze ~= nil then snooze.group else nil,
 					snooze_panes = if snooze ~= nil then snooze.panes else nil,
+					read = if ok_done and Background.was_read(done, pane, entry) then true else nil,
 					parked = true,
 					unlisted = true,
 					parked_state = if entry.working == true then "working" else "idle",
@@ -1550,16 +1574,28 @@ end
 -- what the host half's look stored (`background`, or the fixture's stand-in
 -- in the same shape). A row under this window's own key is left out (this
 -- window is open, so that look is old), and so is one this window brought here
--- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed.
+-- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed. A
+-- row a script did not find idle works for as long (`Cross.background_works`).
 local function read_background(own: string, now: number, raw: any): { Contracts.Background }
 	local out: { Contracts.Background } = {}
 	if type(raw) ~= "table" or type(raw.panes) ~= "table" then
 		return out
 	end
 	local at = if type(raw.at) == "number" then raw.at else 0
+	-- A row the host kept while its window gives no answer is as old as that
+	-- answer (`stale`), however new the value it is stored in.
+	local function read(pane: number): number
+		local entry = raw.panes[tostring(pane)]
+		return if type(entry) == "table" and type(entry.stale) == "number" then entry.stale else at
+	end
 	for pane, acted in background_acted do
-		if at > acted or now - acted >= BACKGROUND_HIDE_S then
+		if read(pane) > acted or now - acted >= BACKGROUND_HIDE_S then
 			background_acted[pane] = nil
+		end
+	end
+	for pane, refused in Cross.background_refused do
+		if read(pane) > refused or now - refused >= BACKGROUND_HIDE_S then
+			Cross.background_refused[pane] = nil
 		end
 	end
 	for key, entry in raw.panes do
@@ -1583,9 +1619,10 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 				project = project,
 				cwd = cwd,
 				file = entry.file,
-				working = entry.working == true,
-				needs = entry.working ~= true and entry.needs == true,
+				working = entry.working == true or Cross.background_refused[pane] ~= nil,
+				needs = entry.working ~= true and entry.needs == true and Cross.background_refused[pane] == nil,
 				since = if type(entry.since) == "number" then entry.since else now,
+				stale = if type(entry.stale) == "number" then entry.stale else nil,
 			})
 		end
 	end
@@ -2002,8 +2039,10 @@ local PLACE_IO: Places.Io = {
 		return (project_of(cwd, true))
 	end,
 	folder = function(dir: string): boolean
-		local ok, yes = pcall(tern.fs.exists, dir .. "/.")
-		return ok and yes == true
+		local misses = mount_fs.misses
+		local ok, yes = pcall(mount_fs.exists, dir .. "/.")
+		-- A remembered folder stays until it is known to be gone.
+		return ok and (yes == true or mount_fs.misses ~= misses)
 	end,
 	repo = has_git,
 }
@@ -2038,8 +2077,15 @@ local function refresh_places(cx: WindowCx, locals: { [number]: boolean }?, now:
 		place_memory_sig = Places.signature(stored)
 		memory = stored
 	end
+	local misses = mount_fs.misses
 	local found, kept = Places.derive(rows, memory :: Places.Memory, PLACE_IO)
-	places, place_memory = found, kept
+	places = found
+	-- With a checkout whose files are not read yet, look again soon and remember nothing.
+	if mount_fs.misses ~= misses then
+		places_at = now - TIME.places_s + 1
+		return
+	end
+	place_memory = kept
 	local sig = Places.signature(kept)
 	if sig ~= place_memory_sig then
 		place_memory_sig = sig
@@ -2771,6 +2817,9 @@ end
 -- schedules again; the later one then finds its generation old. On older
 -- clients a lost callback must not block another event for more than 5 s.
 local soon: { at: number?, gen: number } = { at = nil, gen = 0 }
+-- A first answer from a checkout (lib/mount_fs.luau) can name a card's project.
+mount_fs.news = function() Cross.poll_soon(0) end
+
 function Cross.poll_soon(gap_ms: number)
 	local now = tern.now()
 	local at = math.max(now, last_poll + gap_ms)
@@ -3399,15 +3448,29 @@ exit 1
 -- How long `tern close` may take, in milliseconds.
 local CLOSE_TIMEOUT_MS = 10000
 
+-- `idle_check CLI KEY PANE`, a shell function for the two scripts below (it
+-- goes in front of each): exits 5 unless a fresh `tern inspect` of that window
+-- shows the pane not working ("it started working", or that it cannot tell).
+Cross.IDLE_CHECK = [==[
+idle_check() {
+  look=$("$1" inspect --window "$2" --json 2>/dev/null) || look=
+  printf '%s' "$look" | /usr/bin/perl -MJSON::PP -e 'local $/; my $d = eval { JSON::PP->new->decode(<STDIN>) }; exit 2 unless ref $d eq "HASH" && ref $d->{panes} eq "ARRAY"; for my $p (@{$d->{panes}}) { next unless ref $p eq "HASH" && defined $p->{pane} && "$p->{pane}" eq $ARGV[0]; exit($p->{working} ? 1 : 0) } exit 2' "$3"
+  case $? in
+    0) ;;
+    1) echo "it started working" >&2; exit 5 ;;
+    *) echo "Simul cannot check whether it is still idle" >&2; exit 5 ;;
+  esac
+}
+]==]
+
 -- Brings a background agent here, first step: its pane in the closed window
 -- (which no window call reaches) closes through the Tern CLI, and omp, which
 -- that ends, has exited before omp resumes the session here (one omp writes a
 -- session file). Arguments: the Tern CLI, the window's key, the pane's id and
 -- `idle` for a bring that must not stop a turn (one tap on an agent the roster
--- saw idle): a fresh `tern inspect` of that window, just before the close,
--- must show the pane not working, else nothing closes (exit 5; "it started
--- working", or that it cannot tell). That leaves the time of one `tern
--- inspect` for a turn to start; only Tern could close on a condition.
+-- saw idle): `idle_check`, just before the close, else nothing closes. That
+-- leaves the time of one `tern inspect` for a turn to start; only Tern could
+-- close on a condition.
 -- A failure prints why on stderr; once the pane has closed the script prints
 -- `closed` on stdout, so a failure after that (omp still exiting, or the
 -- timeout) is told from one before it (`simul.bring_failure`).
@@ -3416,15 +3479,7 @@ PATH=/usr/bin:/bin
 cli=$1; key=$2; pane=$3; idle=${4:-}
 info=$("$cli" process "$pane" --window "$key" --json 2>&1) || { printf 'it is gone: %s\n' "$info" >&2; exit 2; }
 pid=$(printf '%s' "$info" | tr -d ' \n' | sed -n 's/.*"foreground":{"pid":\([0-9][0-9]*\).*/\1/p')
-if [ -n "$idle" ]; then
-  look=$("$cli" inspect --window "$key" --json 2>/dev/null) || look=
-  printf '%s' "$look" | perl -MJSON::PP -e 'local $/; my $d = eval { JSON::PP->new->decode(<STDIN>) }; exit 2 unless ref $d eq "HASH" && ref $d->{panes} eq "ARRAY"; for my $p (@{$d->{panes}}) { next unless ref $p eq "HASH" && defined $p->{pane} && "$p->{pane}" eq $ARGV[0]; exit($p->{working} ? 1 : 0) } exit 2' "$pane"
-  case $? in
-    0) ;;
-    1) echo "it started working" >&2; exit 5 ;;
-    *) echo "Simul cannot check whether it is still idle" >&2; exit 5 ;;
-  esac
-fi
+[ -z "$idle" ] || idle_check "$cli" "$key" "$pane"
 out=$("$cli" close "$pane" --window "$key" --json 2>&1) || { printf 'cannot close its pane: %s\n' "$out" >&2; exit 3; }
 echo closed
 [ -n "$pid" ] || exit 0
@@ -3440,10 +3495,12 @@ exit 0
 local BRING_TIMEOUT_MS = 25000
 
 -- Closes a background agent's pane in its closed window. Arguments: the Tern
--- CLI, the window's key and the pane's id. A failure prints Tern's answer on
--- stderr.
+-- CLI, the window's key, the pane's id and `idle` for a close that no sheet
+-- confirmed as the end of a turn: as for a bring, `idle_check` first. A
+-- failure of `tern close` prints Tern's answer on stderr.
 local CLOSE_BACKGROUND_SCRIPT = [==[
 PATH=/usr/bin:/bin
+[ -z "${4:-}" ] || idle_check "$1" "$2" "$3"
 out=$("$1" close "$3" --window "$2" --json 2>&1) && exit 0
 printf '%s\n' "$out" >&2
 exit 1
@@ -3467,6 +3524,26 @@ local function background_done(pane: number)
 	dirty = true
 	-- A publish that waits with the row in its list must not store it.
 	Cross.published += 1
+	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
+	-- The proof for the rosters' closed sessions: the row's absence is none.
+	pcall(Cross.change, Contracts.BACKGROUND_CLOSED_KEY, function(raw: any): any
+		local now, out = os.time(), {}
+		for key, at in (if type(raw) == "table" then raw else {}) do
+			if type(at) == "number" and now - at < require("./lib/recent_closed").LAND_S then out[key] = at end
+		end
+		out[tostring(pane)] = now
+		return out
+	end)
+end
+
+-- A script's `idle_check` did not show the pane idle: its row works until the
+-- host half's next look, asked for now, says otherwise.
+function Cross.background_works(pane: number)
+	Cross.background_refused[pane] = os.time()
+	for _, row in background do
+		if row.pane == pane then row.working = true end
+	end
+	dirty = true
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
@@ -4596,17 +4673,11 @@ local real_verbs = {
 		if blocked ~= nil then
 			return false, blocked
 		end
-		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
+		local args = { "/bin/sh", "-c", Cross.IDLE_CHECK .. BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
 				if idle and result.status == 5 and not result.timed_out then
-					-- Not shown idle: its row works until the host half's next
-					-- look, asked for now, says otherwise.
-					for _, row in background do
-						if row.pane == pane then row.working = true end
-					end
-					dirty = true
-					pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
+					Cross.background_works(pane)
 				end
 				local label = window_label(window)
 				local limit_s = BRING_TIMEOUT_MS // 1000
@@ -4647,10 +4718,7 @@ local real_verbs = {
 				now_cx:toast("error", "Simul closed it in " .. window_label(window) .. " but could not resume it here", why)
 				return
 			end
-			local ok, moved, why = pcall(require("./lib/project_session").move, now_cx, opened, (project_of(cwd, pane_is_local(now_cx, opened))), cwd, tern.getenv("HOME"))
-			if not ok or moved ~= true then
-				tern.log.warn("simul: cannot move a brought agent to its project's session", tostring(opened), if ok then tostring(why) else plain_error(moved))
-			end
+			Cross.to_session(now_cx, opened, cwd, "a brought agent")
 		end)
 		if not started then
 			return false, "cannot run /bin/sh: " .. plain_error(err)
@@ -4659,26 +4727,36 @@ local real_verbs = {
 	end,
 	-- A background agent's pane closed in its closed window
 	-- (CLOSE_BACKGROUND_SCRIPT, started here), or a toast says why not.
-	close_background = function(_cx: any, pane: number, window: string): (boolean, string?)
+	-- `idle`: as for `bring`, the pane closes only while it is not working.
+	close_background = function(_cx: any, pane: number, window: string, idle: boolean?): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
 		end
-		local args = { "/bin/sh", "-c", CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane) }
-		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+		local args = { "/bin/sh", "-c", Cross.IDLE_CHECK .. CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
+		-- The look before a conditional close takes its own time.
+		local limit = if idle then 2 * CLOSE_TIMEOUT_MS else CLOSE_TIMEOUT_MS
+		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = limit }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
 				return
 			end
+			local title = "Simul could not close it in "
+			if idle and result.status == 5 and not result.timed_out then
+				Cross.background_works(pane)
+				title = "Simul did not close it in "
+			end
 			local reason = simul.clip(result.stderr or "", 120)
 			if result.timed_out then
-				reason = "tern close took longer than 10 s"
+				reason = string.format("Tern took longer than %d s", limit // 1000)
+				-- The pane may have closed: look again.
+				pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
 			tern.log.warn("simul: cannot close a background pane", tostring(pane), reason)
 			if now_cx then
-				now_cx:toast("error", "Simul could not close it in " .. window_label(window), reason)
+				now_cx:toast("error", title .. window_label(window), reason)
 			end
 		end)
 		if not started then
@@ -4778,7 +4856,12 @@ local real_verbs = {
 		-- refuses a folder outside a repository. Check here so the error
 		-- arrives before the view jumps to the agent.
 		local repo: string? = cwd
-		while repo ~= nil and not has_git(repo) do
+		-- You asked for it, so it looks on the disk itself.
+		local function on_disk(dir: string): boolean
+			local found, yes = pcall(tern.fs.exists, dir .. "/.git")
+			return found and yes == true
+		end
+		while repo ~= nil and not on_disk(repo) do
 			local up = string.match(repo, "^(.*)/[^/]+$")
 			repo = if up ~= nil and up ~= "" then up else nil
 		end
@@ -4798,7 +4881,8 @@ local real_verbs = {
 				end
 			end
 			-- An agent of another window has no pane here: a new tab, then.
-			local near = if beside ~= nil and infos[beside] ~= nil then beside else nil
+			-- So does a parked one, which Tern's focus would unpark.
+			local near = if beside ~= nil and infos[beside] ~= nil and cx.session:tab_of(beside) ~= nil then beside else nil
 			if near ~= nil then
 				Jump.switch_to(cx, near, nil)
 				cx.layout:focus(near)
@@ -4851,14 +4935,7 @@ local real_verbs = {
 	-- none is named like the project (lib/project_session.luau), without
 	-- switching your view. A failure is logged; the agent runs on where it opened.
 	to_project = function(cx: any, pane: number, cwd: string): (boolean, string?)
-		local ok, moved, why = pcall(require("./lib/project_session").move, cx, pane, (project_of(cwd, pane_is_local(cx, pane))), cwd, tern.getenv("HOME"))
-		if not ok then
-			moved, why = false, plain_error(moved)
-		end
-		if moved ~= true then
-			tern.log.warn("simul: cannot move a new agent to its project's session", tostring(pane), tostring(why))
-		end
-		return moved == true, why
+		return Cross.to_session(cx, pane, cwd, "a new agent")
 	end,
 	-- `cx.agents:get` gives only a handle (`pane`, `tocarly`; Tern 0.9.12), so
 	-- the listing is the one place that carries `delivery_error`.
@@ -5146,7 +5223,7 @@ local fixture_verbs = {
 		end
 		return ok, err
 	end,
-	close_background = function(_cx: any, pane: number, _window: string): (boolean, string?)
+	close_background = function(_cx: any, pane: number, _window: string, _idle: boolean?): (boolean, string?)
 		local ok, err = fixture.verbs.close_background(pane)
 		if ok then
 			background_done(pane)
@@ -5288,7 +5365,12 @@ function Cross.jump(cx: WindowCx, pane: number, window: string)
 	if cli == nil then
 		error("the host half has not found the Tern CLI", 0)
 	end
-	local args = { cli, "focus", tostring(pane), "--window", Contracts.window_arg(window) }
+	local id = Jump.cli_pane(pane)
+	if id == nil then
+		cx:toast("error", "Simul cannot jump", "The agent is on another host")
+		return
+	end
+	local args = { cli, "focus", id, "--window", Contracts.window_arg(window) }
 	local started, err = pcall(tern.process.run, args, { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
 		if result.status ~= 0 and now_cx ~= nil then
 			now_cx:toast("error", "Simul cannot jump", plain_error(result.stderr))
@@ -5714,6 +5796,12 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 			end
 			if fixture.enabled then
 				fixture.read(read_pane)
+			elseif agent.unlisted then
+				-- No `since` spell, as for its dismissal (`dismiss_pane`).
+				local Background = require("./lib/background")
+				if not pcall(Cross.change, Background.DONE_KEY, function(raw) return Background.mark_read(raw, read_pane, at, os.time()) end) then
+					return false
+				end
 			else
 				local found, changed = false, false
 				local stored = pcall(Cross.change_since, function(since)

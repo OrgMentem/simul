@@ -38,6 +38,7 @@ RecentClosed.KEEP_S = 24 * 60 * 60 -- how long a row stays
 RecentClosed.MAX = 20 -- the most rows kept (the newest)
 RecentClosed.SHOWN = 5 -- rows the open fold shows before "N more"
 RecentClosed.EXIT_S = 30 -- a pane with no running omp on its file this long closed it
+RecentClosed.WINDOWS_MAX = 40 -- the most window keys `windows` names
 RecentClosed.LIVE_MAX = 400 -- the most live sessions kept: a guard on the value's size
 local TITLE_MAX = 160
 
@@ -46,14 +47,15 @@ local TITLE_MAX = 160
 export type Row = { id: number, file: string, title: string, cwd: string, at: number, landing: LandingState?, pane: number? }
 -- A close this roster made, from the close to the host's row (RecentClosed.land).
 export type LandingState = "held" | "sent" | "closed"
-export type Landing = { file: string, title: string, cwd: string, pane: number, at: number, state: LandingState, cleared: boolean?, hosted: boolean? }
--- `window`: the closed window it ran in, when the background look saw it last
--- (nil: an open window's inspect did).
+export type Landing = { file: string, title: string, cwd: string, pane: number, at: number, state: LandingState, cleared: boolean?, hosted: boolean?, row: boolean? }
+-- `window`: the window whose look saw it last, open or closed (nil: a value
+-- from before this was kept).
 export type Live = { pane: number, title: string, cwd: string, idle_at: number?, window: string? }
 export type Marks = { seen: number, cleared: number }
 -- One pane of an inspect answer (Tern's `omp_session_file`, `exited`, `title`
 -- and `cwd`), or of the background look (a running omp of a closed window).
--- `background` and `window`: from the background look of that closed window.
+-- `window`: the key of the window that answered with it; `background`: from the
+-- background look of that window, which had closed.
 export type Pane = { pane: number, file: string?, exited: boolean, title: string, cwd: string, background: boolean?, window: string? }
 -- The background looks: `gen` counts the ones that finished well; `answered`
 -- the window keys the last one got an answer for (sessions, or "no window").
@@ -164,6 +166,23 @@ function RecentClosed.value(): any
 	return { schema = C.SCHEMA, rev = m.rev, seq = m.seq, rows = rows, live = live }
 end
 
+-- The window keys the live sessions name, sorted, at most WINDOWS_MAX.
+function RecentClosed.windows(): { string }
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for _, k in (if model ~= nil then model.live else {}) do
+		if k.window ~= nil and not seen[k.window] then
+			seen[k.window] = true
+			table.insert(out, k.window)
+		end
+	end
+	table.sort(out)
+	while #out > RecentClosed.WINDOWS_MAX do
+		table.remove(out)
+	end
+	return out
+end
+
 -- Whether a closed window's pane missed once since the last call: the host
 -- then runs the background look at once.
 function RecentClosed.take_ask(): boolean
@@ -237,7 +256,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 					gone[file] = { n = n, gen = bg.gen }
 					-- A closed window's pane missed once: the next background look
 					-- confirms it (RecentClosed.take_ask), not the five-minute one.
-					if k.window ~= nil and n == 1 and (was == nil or was.n == 0) then
+					if k.window ~= nil and not bg.inspected[k.window] and n == 1 and (was == nil or was.n == 0) then
 						m.ask = true
 					end
 				end
@@ -257,7 +276,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 	m.gone = gone
 	for file, p in running do
 		local title = string.sub(p.title, 1, TITLE_MAX)
-		local window = if p.background then p.window else nil
+		local window = p.window
 		local was = m.live[file]
 		if was == nil or was.pane ~= p.pane or was.title ~= title or was.cwd ~= p.cwd or was.idle_at ~= nil or was.window ~= window then
 			changed = true
@@ -349,7 +368,15 @@ end
 -- pane (a resume), or LAND_S after the close when the host's rows never have
 -- it. Clear takes the landings that are no longer held: each then hides its
 -- host row in this roster (`cleared`) while the host keeps it.
+-- The window answers a close of a closed window's row when its script starts,
+-- and `tern close` can still fail or refuse. Such a landing is `sent` while the
+-- row is listed, and goes if the row still is LISTED_S after the send (longer
+-- than the script's limit). A row also leaves the list when no look answers or
+-- its window opens again, so after that it stays `sent` until the window says
+-- that its script closed the pane (Contracts.BACKGROUND_CLOSED_KEY) or the
+-- host's row takes its place.
 RecentClosed.LAND_S = 120
+RecentClosed.LISTED_S = 30
 
 -- A landing for the close of `pane` (`state`): its file from the agent's feed
 -- (`agent.session_file`), else the host's live session of that pane in `raw`
@@ -359,6 +386,10 @@ RecentClosed.LAND_S = 120
 function RecentClosed.land(lands: { [string]: Landing }, raw: any, pane: number, agent: any?, state: LandingState, now: number): boolean
 	for _, l in lands do
 		if l.pane == pane and not l.cleared then
+			-- A held close waits for a clock that later closes start again.
+			if l.state == "held" and state == "sent" then
+				l.at = now
+			end
 			l.state = state
 			return false
 		end
@@ -412,15 +443,29 @@ end
 
 -- The rows the line draws at `now`: the landings, newest first, then the
 -- host's `rows` (newest first) less the files a landing has. `runs`: the
--- listed agents' session files, each with its pane. Prunes `lands` as the
+-- listed agents' session files, each with its pane; `listed`: the panes of the
+-- listed rows of closed windows; `closed`: when a script closed each such
+-- pane, by its id as text. Prunes `lands` as the
 -- comment above says.
-function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: number, runs: { [string]: number }): { Row }
+function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: number, runs: { [string]: number }, listed: { [number]: boolean }?, closed: { [string]: any }?): { Row }
 	local hosted: { [string]: boolean } = {}
 	for _, r in rows do
 		hosted[r.file] = true
 	end
 	local out: { Row } = {}
 	for file, l in lands do
+		if l.state ~= "held" and listed ~= nil then
+			if listed[l.pane] then
+				l.state, l.row = "sent", true
+				if now - l.at > RecentClosed.LISTED_S then
+					lands[file] = nil
+					continue
+				end
+			elseif l.row then
+				local at = if closed ~= nil then closed[tostring(l.pane)] else nil
+				l.state = if type(at) == "number" and at >= l.at then "closed" else "sent"
+			end
+		end
 		if l.state ~= "held" and hosted[file] and not l.cleared then
 			lands[file] = nil
 		elseif l.state ~= "held" and not hosted[file] and (l.hosted or now - l.at > RecentClosed.LAND_S or (runs[file] ~= nil and runs[file] ~= l.pane)) then

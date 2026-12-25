@@ -136,7 +136,7 @@ end
 -- were replaced.
 function Perf.count_api(state: State, api: any): boolean
 	local all = true
-	for _, path in { { "kv", "get" }, { "kv", "set" }, { "fs", "read" }, { "fs", "write" }, { "json", "encode" }, { "json", "decode" }, { "process", "run" } } do
+	for _, path in { { "kv", "get" }, { "kv", "set" }, { "fs", "exists" }, { "fs", "list" }, { "fs", "read" }, { "fs", "write" }, { "json", "encode" }, { "json", "decode" }, { "process", "run" } } do
 		local ok = pcall(function()
 			local owner = api[path[1]]
 			local fn = owner[path[2]]

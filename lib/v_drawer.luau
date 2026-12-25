@@ -936,6 +936,11 @@ local function answered(lf: C.FormField, sf: any?): boolean
 		end
 		return sf == nil or sf.kind ~= "text" or require("./form_answers").text_error(sf, value) == nil
 	end
+	-- A tick past the card's options, or one it cannot see, counts as the
+	-- pane counts it.
+	if lf.unseen or lf.beyond ~= nil then
+		return true
+	end
 	for _, on in lf.picked do
 		if on then
 			return true

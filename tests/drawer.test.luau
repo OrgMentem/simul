@@ -450,6 +450,34 @@ do
 			return spec
 		end
 	end
+	-- A tick that the card does not show, or cannot see, is an answer, as in
+	-- the pane's count.
+	do
+		for _, case in { { "beyond", { 21 } }, { "unseen", true } } do
+			local dialog = Ask.dialog(Ask.read(json.decode(cards.more)) :: Ask.Read)
+			local live = dialog.live :: C.Live
+			local fields = table.clone(live.fields :: { C.FormField })
+			fields[3] = table.clone(fields[3]) :: any
+			(fields[3] :: any)[case[1]] = case[2]
+			live.fields = fields
+			FormAnswers.source = function(_pane: number): any
+				return nil
+			end
+			local HIDDEN = 9245
+			local list = list_with(HIDDEN, dialog)
+			local drawn = VDrawer.card(ctx_of(list, HIDDEN), Model.by_pane(list.agents, HIDDEN) :: C.Agent, stub_field)
+			local count = ""
+			for _, entry in (if drawn ~= nil then paths(drawn, HIDDEN) else {}) do
+				if entry.node.p.role == "omp.ask.card.progress" then
+					count = entry.node.p.spans[1].t
+				end
+			end
+			check("card: a tick it does not show counts as answered: " .. case[1], count == "1 of 3 answered", count)
+		end
+		FormAnswers.source = function(_pane: number): any
+			return spec
+		end
+	end
 	-- A field with more options than the card shows says so.
 	do
 		local many = ""

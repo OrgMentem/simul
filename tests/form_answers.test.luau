@@ -452,6 +452,34 @@ do
 	assert(FormAnswers.apply(refused, { go = true }) == "ready")
 	FormAnswers.apply(refused, { field = 1, pick = 8 })
 	check("changes: a take-back after a Submit is sent", after(refused, open({ 8 })) == "c/f0/o7", after(refused, open({ 8 })))
+	-- After a Submit, a saved editor that holds the pane's own text is still no
+	-- change; one that takes a change of yours back is.
+	do
+		local made = assert(Form.parse('<form><label>Comment <input type="text" name="c"></label><fieldset><legend>Pick</legend><label><input type="checkbox" name="f" value="1"> opt1</label><label><input type="checkbox" name="f" value="2"> opt2</label></fieldset></form>'))
+		local function read(): Ask.Read
+			return { step = "question", question = "Comment", items = {}, multi = false, tabs = {}, answers = {}, buttons = { submit = "c/submit" }, labels = { submit = "Submit" }, form = true, card = true, fields = {
+				{ label = "Comment", kind = "text", items = {}, multi = false, value = "mine", editor = "w", text = "mine" },
+				{ label = "Pick", kind = "choice", list = "c/f1", multi = true, items = {
+					{ id = "c/f1/o0", kind = "option", n = 1, label = "opt1", picked = false, recommended = false },
+					{ id = "c/f1/o1", kind = "option", n = 2, label = "opt2", picked = false, recommended = false },
+					{ id = "c/f1/other", kind = "other", label = "Other: cats", picked = true, recommended = false, detail = "cats" },
+				} },
+			} } :: any
+		end
+		local dialog = Ask.dialog(read())
+		local state = assert(FormAnswers.start(made, dialog, live_of(dialog)))
+		assert(FormAnswers.apply(state, { go = true }) == "ready")
+		FormAnswers.apply(state, { field = 1, text = "mine" })
+		FormAnswers.apply(state, { field = 2, text = "cats" })
+		check("changes: after a Submit the pane's own text and Other are no change", #FormAnswers.target(state).changes == 0, tostring(#FormAnswers.target(state).changes))
+		FormAnswers.apply(state, { field = 1, text = "new" })
+		FormAnswers.apply(state, { field = 2, text = "dogs" })
+		assert(FormAnswers.apply(state, { go = true }) == "ready")
+		FormAnswers.apply(state, { field = 1, text = "mine" })
+		FormAnswers.apply(state, { field = 2, text = "cats" })
+		local sent_back = FormAnswers.target(state).changes
+		check("changes: after a Submit a change taken back is sent", #sent_back == 2 and sent_back[1].text == "mine" and sent_back[2].own == "cats")
+	end
 	-- A whole answer an earlier Simul saved, its Other cut by omp's pill.
 	local old = { { pane = 5, key = changed(open({}), { field = 1, pick = 1 }).key, session = "s", since = 1, tab = 1,
 		edits = { { f = 1, picks = { 2 }, other = true, own = "a long answ…", text = "", notes = {} } } } }

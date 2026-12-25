@@ -817,7 +817,10 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 		changes_of(entry).notes[key] = if not state.sent and note == (pane.notes[key] or "") then nil else note
 	elseif type(change.text) == "string" then
 		if field.kind == "text" then
-			local back = known and not entry.summary and change.text == pane.text
+			-- The pane's own text is no change, unless it takes one of yours
+			-- back after a Submit (`State.sent`).
+			local mine = state.sent and entry.ch ~= nil and entry.ch.text ~= nil
+			local back = entry.known and not mine and not entry.summary and change.text == pane.text
 			changes_of(entry).text = if back then nil else change.text
 		elseif field.other then
 			local other = string.find(change.text, "%S") ~= nil
@@ -825,14 +828,16 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			if not other and not before.other then
 				return "unchanged" -- closing an empty Other editor is not an answer
 			end
+			local mine = state.sent and entry.ch ~= nil and entry.ch.own ~= nil
 			local ch = changes_of(entry)
 			local own = if other then change.text else ""
+			local same = entry.known and not mine and own == pane.own
 			if field.kind == "one" then
 				-- omp cannot clear a radio: a blank takes your change back.
 				table.clear(ch.picks)
-				ch.own = if other and not (known and pane.other and own == pane.own) then own else nil
+				ch.own = if other and not (same and pane.other) then own else nil
 			else
-				ch.own = if known and own == pane.own then nil else own
+				ch.own = if same then nil else own
 			end
 		else
 			return nil

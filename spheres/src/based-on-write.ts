@@ -18,10 +18,9 @@ try {
 		if (links) for (const [child, state] of Object.entries(states))
 			if (state.state === "missing") (links[child] as Record<string, unknown>).detached = true;
 		console.log(JSON.stringify(raw));
-		if (problems.length || bad.length) {
-			console.error([...problems, ...bad].map(p => `${p.code} at ${p.at}`).join("; "));
-			process.exitCode = 1;
-		}
+		// `bad` alone leaves the links resolved: a failed status would block every new project.
+		if (problems.length || bad.length) console.error([...problems, ...bad].map(p => `${p.code} at ${p.at}`).join("; "));
+		if (problems.length) process.exitCode = 1;
 	} else if (target === "--preview") {
 		const { before, after, rename } = JSON.parse(fs.readFileSync(0, "utf8"));
 		const base = rawForWrite("Starting policy", before);

@@ -713,6 +713,26 @@ do
 end
 
 do
+	-- A child's own unreadable list: the links resolve, so only edits stop.
+	Store.reset()
+	local w = world(ENV)
+	local input = [[{"version":2,"owner":"tools","spheres":[{"name":"a"},{"name":"client","deny":"Private"}],
+		"editors":{"simul":{"based_on":{"client":{"sphere":"a"}}}}}]]
+	w.files[REG] = input
+	w.io.run = function(argv, opts, done)
+		local effective = J.decode(input)
+		J.del(Spheres.find(effective, "client"), "deny")
+		done({ status = 0, stdout = J.encode(effective), stderr = "unknown_list at /spheres/1/deny\n" })
+	end
+	Store.view(w.io, {}, HOME)
+	local view = Store.view(w.io, {}, HOME)
+	local problem = view.reg.problems[1]
+	-- New project stops only on a link issue.
+	check("a linked child's bad list is a problem of the file, not a link issue", view.link_issue == nil
+		and #view.reg.problems == 1 and problem.code == "unknown_list" and problem.at == "/spheres/1/deny")
+end
+
+do
 	-- A write waits out a transient resolver failure instead of refusing the edit.
 	Store.reset()
 	local w = world(ENV)

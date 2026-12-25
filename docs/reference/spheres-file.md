@@ -98,8 +98,8 @@ Edit spheres makes no change while the file has a reported value.
 In a link, only the field that cannot be read is affected. If the template's
 value is bad, the child keeps its stored value for that field. If the
 child's value is bad, the child gets the template's value and the file keeps
-what you wrote. A bad `modes` or `settings` value in a link gives only a
-`simul edit` warning.
+what you wrote. A bad `modes` or `settings` value in a link blocks nothing.
+`simul edit` warns about such a value of the child.
 
 ### Based on
 

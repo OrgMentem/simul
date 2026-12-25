@@ -734,6 +734,7 @@ function WModel.build(input: Input): C.List?
 			omp_session = agent.omp_session,
 			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
+			guessed = agent.guessed,
 			lineage = agent.lineage,
 			reports_to = agent.reports_to,
 			cancelled = agent.cancelled,
@@ -1126,7 +1127,7 @@ function WModel.key(list: C.List): string
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
 		table.insert(parts, field(agent.released) .. "\1" .. field(agent.unreported) .. "\1" .. field(agent.cwd_gone))
-		table.insert(parts, field(agent.omp_session) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
+		table.insert(parts, field(agent.omp_session) .. "\1" .. field(agent.guessed) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then

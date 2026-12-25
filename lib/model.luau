@@ -585,6 +585,7 @@ local function read_agent(v: any): C.Agent?
 		re_question = if type(t.re_question) == "boolean" then t.re_question else nil,
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		forked_from = C.read_forked_from(t.forked_from),
+		guessed = if t.guessed == true then true else nil,
 		lineage = C.read_lineage(t.lineage),
 		reports_to = if t.reports_to == "parent" or t.reports_to == "user" then t.reports_to else nil,
 		cancelled = (C.read_report({ reports_to = "user", at = 0, cancelled = t.cancelled }) :: C.Report).cancelled,

@@ -1142,6 +1142,10 @@ do
 	local idle = build({ mk(2, "idle", NOW - 500) }, nil, { window = "2", gen = "g-2" })
 	local failed = find(WModel.merge(sender, { idle }, NOW), 1)
 	check("merge: failed stays over not taken", (failed.reason :: C.Reason).kind == "failed", (failed.reason :: C.Reason).kind)
+	-- A guessed session stays marked: the merge does not compare it.
+	local marked = find(build({ mk(1, "idle", NOW - 90, { omp_session = "g", guessed = true }) }), 1)
+	local read = require("../lib/model").read(build({ mk(1, "idle", NOW - 90, { omp_session = "g", guessed = true }) }))
+	check("a row and its read keep the guessed mark", marked.guessed == true and read ~= nil and find(read, 1).guessed == true)
 end
 
 -- Classified requests: the card's reason carries them, and the queue weighs a

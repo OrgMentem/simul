@@ -1358,6 +1358,17 @@ do
 	local beside = Fake.text(Fake.by_key(Fake.by_key(open_card_of(parallel), "body"), "g3"))
 	check("stream: calls that run together count each second once", string.find(beside, "Worked 42s", 1, true) == 1, beside)
 	check("stream: each stretch counts its work in plain words", Fake.text(Fake.by_key(body, "g3")) == "Worked 42s · 2\u{a0}reads · 1\u{a0}command · 1 thought · 1\u{a0}failed", Fake.text(Fake.by_key(body, "g3")))
+	do
+		local c2 = open_ctx()
+		local calls = {}
+		for _, name in { "edit", "grep", "bash", "write", "web_search", "eval", "glob", "fetch", "ast_edit" } do
+			table.insert(calls, { k = "call", name = name, target = "a.luau" })
+		end
+		c2.detail.stream.items = calls
+		local line = Fake.text(Fake.by_key(Fake.by_key(open_card_of(c2), "body"), "g1"))
+		check("stream: kinds with one word add up, in the order of the first",
+			line == "Worked · 3\u{a0}edits · 2\u{a0}searches · 2\u{a0}commands · 2\u{a0}web lookups", line)
+	end
 	local crew = open_ctx()
 	crew.detail.stream.items = {
 		{ k = "call", name = "task", agents = 2, started = NOW - 9, ended = NOW - 9 },

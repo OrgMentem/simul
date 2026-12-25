@@ -187,8 +187,10 @@ local function shows_result(item: C.StreamItem, body: string?): boolean
 end
 
 local function fold_text(g: Group, live: boolean, now: number): (string, number)
+	-- Kinds that read the same add up, in the order of the first of them.
 	local order: { string } = {}
 	local by: { [string]: number } = {}
+	local names: { [string]: string } = {}
 	local thoughts, failed = 0, 0
 	local spans: { { number } } = {}
 	for _, item in g.items do
@@ -196,12 +198,14 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 			thoughts += 1
 		elseif item.k == "call" then
 			local name = string.gsub(Steps.count_kind(as_tool(item)), "_", " ")
-			if by[name] == nil then
-				by[name] = 0
-				table.insert(order, name)
+			local kind = Steps.count_words(name, 2) or name
+			if by[kind] == nil then
+				by[kind] = 0
+				names[kind] = name
+				table.insert(order, kind)
 			end
 			-- A refused call started none of its agents.
-			by[name] += if item.failed then 1 else item.agents or 1
+			by[kind] += if item.failed then 1 else item.agents or 1
 			if item.started ~= nil then
 				table.insert(spans, { item.started, math.max(item.started, item.ended or now) })
 			end
@@ -219,8 +223,9 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 	end
 	local parts: { string } = { (if live then "Working" else "Worked") .. (if #spans > 0 then " " .. span(secs) else "") }
 	-- Counts in plain words ("3 commands", "2 edits"; lib/steps.luau).
-	for _, name in order do
-		table.insert(parts, Steps.count_words(name, by[name]) or (if by[name] > 1 then name .. "\u{a0}×" .. tostring(by[name]) else name))
+	for _, kind in order do
+		local name, n = names[kind], by[kind]
+		table.insert(parts, Steps.count_words(name, n) or (if n > 1 then name .. "\u{a0}×" .. tostring(n) else name))
 	end
 	if thoughts > 0 then
 		table.insert(parts, U.plural(thoughts, "thought", "thoughts"))

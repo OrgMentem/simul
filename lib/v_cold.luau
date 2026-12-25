@@ -207,6 +207,9 @@ local function deliver(roster: any, pane: number, pending: any)
 	end
 	s.held[pane], s.bypass[pane] = nil, pending.text
 	restore_text(roster, pane, pending.text)
+	-- You confirmed your own message before its step: its warning asks no more.
+	local own = roster.ui.drafts[tostring(pane)]
+	if pending.own and own ~= nil then own.doubt = nil end
 	pending.send(pending.text)
 	redraw(roster)
 end
@@ -215,42 +218,31 @@ end
 -- before a second command or the held message can follow it. Once the hold has
 -- ended (`live`), the wait ends too and says nothing: the command's own
 -- receipt settles the draft.
-local function command(roster: any, pane: number, pending: any, text: string, run: (string) -> (), live: () -> boolean, ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
+local function command(roster: any, pane: number, text: string, run: (string) -> (), live: () -> boolean, ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
 	local before = roster.ui.drafts[tostring(pane)]
 	if before ~= nil and Reply.in_flight(before) then failed(); return end
 	run(text)
 	local draft = roster.ui.drafts[tostring(pane)]
 	local id = if draft ~= nil then draft.id else nil
-	-- The step goes as a prompt, so a warning kept for the field's text
-	-- (Reply.doubt) stands aside: put back by the step's `sent`, it would end
-	-- this wait. It comes back where that text does not go now: your own
-	-- message goes after its step, and you confirmed it.
-	if draft ~= nil and draft.doubt ~= nil then pending.doubt, draft.doubt = draft.doubt, nil end
-	local function back()
-		local current, doubt = roster.ui.drafts[tostring(pane)], pending.doubt
-		if doubt ~= nil and current ~= nil and current.doubt == nil and current.buf.text == doubt.text then current.doubt = doubt end
-	end
-	local function fail()
-		back()
-		failed()
-	end
-	if id == nil then fail(); return end
+	if id == nil then failed(); return end
+	-- The step goes as a prompt: its `sent` leaves a warning kept for the
+	-- field's text alone (Reply.on_ack), or it would end this wait.
+	(draft :: any).stepping = id
 	local start = tern.now()
 	local function look()
-		if not live() then back(); return end
 		local current = roster.ui.drafts[tostring(pane)]
-		if current == nil or current.id ~= id then fail(); return end
-		if not Reply.in_flight(current) and current.state ~= "sent" then fail(); return end
+		if not live() then
+			if current ~= nil then current.stepping = nil end
+			return
+		end
+		if current == nil or current.id ~= id then failed(); return end
+		if not Reply.in_flight(current) and current.state ~= "sent" then failed(); return end
 		if tern.now() - start >= (timeout_ms or 30000) then
 			current.state, current.detail = "unconfirmed", timeout_detail or "Context change not confirmed; the message stays in the field"
-			fail()
+			failed()
 			return
 		end
-		if current.state == "sent" and current.last_sent == "/" .. text and ready(agent_of(roster, pane)) then
-			if not pending.own then back() end
-			done()
-			return
-		end
+		if current.state == "sent" and current.last_sent == "/" .. text and ready(agent_of(roster, pane)) then done(); return end
 		tern.timer(150, look)
 	end
 	tern.timer(150, look)
@@ -269,12 +261,12 @@ local function restored(agent: any, session: string?, from: string): string?
 end
 
 -- Snapcompact first; when it refuses, `/shake` (no model call) before `done`.
-local function snap_or_shake(roster: any, pane: number, pending: any, session: string?, from: string, run: (string) -> (), live: () -> boolean, done: () -> (), failed: () -> (), detail: string?)
-	command(roster, pane, pending, Cold.UNCOMPACT_SNAP, run, live, function(agent: any): boolean
+local function snap_or_shake(roster: any, pane: number, session: string?, from: string, run: (string) -> (), live: () -> boolean, done: () -> (), failed: () -> (), detail: string?)
+	command(roster, pane, Cold.UNCOMPACT_SNAP, run, live, function(agent: any): boolean
 		return restored(agent, session, from) ~= nil
 	end, function()
 		if restored(agent_of(roster, pane), session, from) ~= "refused" then done(); return end
-		command(roster, pane, pending, "shake", run, live, function(agent: any): boolean
+		command(roster, pane, "shake", run, live, function(agent: any): boolean
 			return agent ~= nil and agent.omp_session == session
 		end, done, failed, nil, detail)
 	end, failed, nil, detail)
@@ -304,12 +296,12 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 		redraw(roster)
 		if plan.way == "keep" then deliver(roster, pane, pending)
 		elseif plan.way == "snap" then
-			snap_or_shake(roster, pane, pending, pending.session, pending.compaction, pending.command, live, function() deliver(roster, pane, pending) end, fail)
+			snap_or_shake(roster, pane, pending.session, pending.compaction, pending.command, live, function() deliver(roster, pane, pending) end, fail)
 		elseif plan.way == "full" then
 			-- An unconfirmed restore of this summary sends the next try down
 			-- the ordinary path, as V.hold's own restore does: its resend would
 			-- wait on a confirmation.
-			command(roster, pane, pending, Cold.UNCOMPACT_FULL, pending.command, live, function(a: any): boolean
+			command(roster, pane, Cold.UNCOMPACT_FULL, pending.command, live, function(a: any): boolean
 				return restored(a, pending.session, pending.compaction) ~= nil
 			end, function() deliver(roster, pane, pending) end, function()
 				s.full_failed[pane] = pending.compaction
@@ -318,7 +310,7 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 		elseif plan.cmd ~= nil then
 			-- A summary with no size before it offers the steps of a card with
 			-- none (Cold.prices): the step's own command, then the message.
-			command(roster, pane, pending, plan.cmd, pending.command, live, function(a: any): boolean
+			command(roster, pane, plan.cmd, pending.command, live, function(a: any): boolean
 				return a ~= nil and a.omp_session == pending.session
 			end, function() deliver(roster, pane, pending) end, fail)
 		else fail() end
@@ -362,7 +354,7 @@ local function run_choice(roster: any, pane: number, pending: any)
 	if cmd == nil or cmd == "" then send(); return end
 	-- The command's outcome comes from omp's own run (lib/actions.luau); a
 	-- compaction can take minutes.
-	command(roster, pane, pending, cmd, pending.command, live, function(a: any): boolean
+	command(roster, pane, cmd, pending.command, live, function(a: any): boolean
 		return a ~= nil and a.omp_session == pending.session
 	end, send, fail, 300000, "Compaction not confirmed; the message stays in the field")
 end
@@ -461,7 +453,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			pending.stage, pending.chosen, pending.followed = "restoring", true, true
 			s.pop[pane] = nil
 			log(roster, pending.offer, "choice", "full")
-			command(roster, pane, pending, Cold.UNCOMPACT_FULL, run, function(): boolean
+			command(roster, pane, Cold.UNCOMPACT_FULL, run, function(): boolean
 				return s.held[pane] == pending
 			end, function(current: any): boolean
 				return restored(current, pending.session, summary.id) ~= nil
@@ -732,7 +724,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		if s.held[pane] ~= nil and s.held[pane].stage == "offer" then pick_held(roster, pane, way); return true end
 		-- A send still waiting for the judge gives way to the plan: its message
 		-- goes back to the field, to be sent with the plan.
-		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane) end
+		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane, "you picked a step") end
 		s.plan[pane] = plan_for(f, way)
 		s.pop[pane] = nil
 	elseif act == "cold-set" then

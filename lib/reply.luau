@@ -830,11 +830,11 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	ui.counter += 1
 	-- A quick reply beside a text that may have arrived leaves its warning;
 	-- a send of the field ends the one kept.
-	-- The warning is the field's only when its text is what may have arrived
+	-- The warning is the field's only when it holds what may have arrived
 	-- (not an earlier quick reply's).
 	if text == nil then
 		draft.doubt = nil
-	elseif draft.state == "unconfirmed" and not blank(draft.buf.text) and (draft.sent_text == nil or draft.sent_text == draft.buf.text) then
+	elseif draft.state == "unconfirmed" and not blank(draft.buf.text) and (draft.sent_text == nil or string.find(draft.buf.text, draft.sent_text, 1, true) ~= nil) then
 		Reply.doubt(draft)
 	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
@@ -1048,8 +1048,10 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	end
 	-- The field's own warning outlasts a message that went beside it; a
 	-- message that failed says its own first.
+	-- A cold step's own `sent` is not the message that went beside it.
 	local doubt = draft.doubt
-	if doubt ~= nil and doubt.text == draft.buf.text and (draft.state == "sent" or draft.state == "draft") then
+	if doubt ~= nil and doubt.text == draft.buf.text and (draft.state == "sent" or draft.state == "draft")
+		and (draft.stepping == nil or draft.id ~= draft.stepping) then
 		draft.state, draft.detail = doubt.state, doubt.detail
 		-- The send is over: its ack again finds no draft.
 		draft.id, draft.sent_text = nil, nil

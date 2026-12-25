@@ -1836,6 +1836,8 @@ export type Resend = {
 }
 export type Draft = {
 	pane: number,
+	-- The send id of a cold hold's step, while it waits (not saved).
+	stepping: string?,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
 	buf: any, -- lib/textedit.luau buffer
 	-- `buf` is for a form's password field (roster.luau `answer_field`): it is

@@ -718,4 +718,32 @@ do
 	check("a send that waited for an image stays with its session", #sent == 0 and not V.held(roster.ui, 7), tostring(sent[1]))
 end
 
+-- A step's warning is saved: a reload while the step runs keeps it.
+do
+	local roster, agent = make()
+	agent.compaction, agent.context_tokens = nil, 369000
+	local draft = Reply.draft(roster.ui, agent, 1)
+	Reply.replace(draft, "Go on.")
+	draft.state, draft.detail, draft.sent_text = "unconfirmed", "Delivery not confirmed", "Go on."
+	V.act(roster, "cold-pick", "7:summary", function() end)
+	local record
+	V.hold(roster, agent, "continue", function() end, function(command)
+		record = Reply.action(roster.ui, draft, 101, 2, "/" .. command)
+	end, nil, false)
+	local saved = Reply.restore(Reply.dump(draft)) :: any
+	Reply.on_ack(saved, { status = "sent", gen = "fixture", at = 3, dispatch = { draft = record.id, command = { name = "compact" } } } :: any)
+	check("a reload during a step keeps the warning", saved.state == "unconfirmed" and saved.buf.text == "Go on.", saved.state)
+end
+
+-- A plan picked while a quick reply waits for the judge says it did not go.
+do
+	local roster, agent = make()
+	local draft = Reply.draft(roster.ui, agent, 1)
+	Reply.replace(draft, "my own words")
+	V.hold(roster, agent, "continue", function() end, function() end, nil, false)
+	V.act(roster, "cold-pick", "7:snap", function() end)
+	check("a plan picked over a waiting quick reply says it did not go", roster.ui.notice ~= nil and roster.ui.notice.text == "Not sent, you picked a step: continue",
+		tostring(roster.ui.notice and roster.ui.notice.text))
+end
+
 T.done()

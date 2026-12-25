@@ -1353,6 +1353,19 @@ do
 	check("and so does a move to a new pane", row ~= nil and row.state == "unconfirmed", row and row.state)
 end
 
+-- Text typed on after a send keeps that send's warning beside a quick reply.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(28), 1000)
+	typed(draft, "fix")
+	local first = Reply.action(ui, draft, 9, 1000)
+	typed(draft, "!")
+	Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = first.id } })
+	local quick = Reply.action(ui, draft, 9, 1002, "continue")
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1003, dispatch = { draft = quick.id } })
+	check("typed on after a send, it still may have arrived", draft.state == "unconfirmed" and draft.buf.text == "fix!", draft.state)
+end
+
 -- A draft never sent that joins a new pane's field is not marked "Not sent".
 do
 	local ui = new_ui()

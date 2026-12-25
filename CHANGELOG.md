@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.486.0
+
+- The card of an omp on another host shows your prompt with its time, the to-dos, the tools and the whole reply. You answer its question forms on the card, and omp confirms what you send. The other host needs a small part of Simul: see [Show agents on another host](docs/install.md#show-agents-on-another-host). It needs Tern 1.0.3 or later.
+- A card of another host says why it shows less: the host is offline, Simul is missing or too old there, omp has no feed, or the clocks differ by more than 30 seconds.
+- The card of an agent on another host no longer offers **Run**, which ran the command on this computer, and shows no picture from a file of that name here.
+- Such an agent joins no crew. The rewind on its card, a cold return with a summary and **Changed by** do not work there, and its card does not change while no window shows the host.
+
 ## Changes in 0.485.1
 
 - A reload, an update or a close no longer drops the reply that waits under an edit of a sent message.

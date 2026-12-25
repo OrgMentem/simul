@@ -1848,6 +1848,9 @@ export type Draft = {
 	-- The field was edited for a console, or held a form's password: no notice
 	-- repeats this draft's words any more (lib/reply.luau `Reply.lost`).
 	private: boolean?,
+	-- The field's earlier texts that were for a console, each to its console, for
+	-- an undo (not saved).
+	asked: { [string]: string }?,
 	-- The send id of a cold hold's step, while it waits (not saved).
 	stepping: string?,
 	identity: Identity, -- refreshed from the list each time the block shows the agent

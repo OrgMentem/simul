@@ -1796,6 +1796,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, draft.pane)
 		if agent ~= nil then
 			Reply.draft(ui, agent, now)
+			-- Text typed just before Simul showed the console may be its answer.
+			if draft.private ~= true and Model.console_input(agent) ~= nil and not blank(Reply.typed(draft)) then draft.private = true end
 			-- A reply that was there when omp opened its own field stays one,
 			-- however you change it: Back keeps it (`answer_back`). A field that
 			-- this card asked for had its reply set aside already.

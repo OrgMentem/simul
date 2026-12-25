@@ -170,13 +170,130 @@ local function never_said(R)
 			for _ = 1, 3 do hear() end
 			local all = table.concat(said, " | ")
 			check(how .. " after " .. name .. " says no words", string.find(all, "hun", 1, true) == nil, all)
-			if name == "undo" then check(how .. " after an undo still says that something did not go", string.find(all, "your text", 1, true) ~= nil, all) end
 		end
 	end
 end
 
+-- An undo gives a console's text back with its console: it answers that one, and
+-- no reply. The same words typed again, or put in after ×, are a reply.
+local function undone(R)
+	local function key(r, k) H.block.key(r, k, H.cx) end
+	local function wipe(r)
+		key(r, { name = "a", meta = true })
+		key(r, { name = "backspace" })
+	end
+	local function sends(r)
+		local out = {}
+		for _, rec in r.outbox do
+			if rec.act == "send" or rec.act == "answer" then table.insert(out, rec.act .. ":" .. tostring(rec.payload.text)) end
+		end
+		return table.concat(out, " ")
+	end
+	local function field(open)
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list_with("console-3"), os.time())
+		r.ui.view, r.ui.open, r.ui.editing = "agents", 101, 101
+		type_text(r, "hunter2")
+		wipe(r)
+		if not open then
+			R.adopt(r, list_with(nil), os.time())
+			r.ui.editing = 101
+		end
+		return r
+	end
+	for name, case in {
+		["an undo while the console asks answers it"] = { true, function(r) key(r, { name = "z", meta = true }) end, "answer:hunter2" },
+		["an undo after the console ended sends nothing"] = { false, function(r) key(r, { name = "z", meta = true }) end, "" },
+		["nor does the text typed on"] = { false, function(r) key(r, { name = "z", meta = true }); key(r, { name = "right" }); type_text(r, "x") end, "" },
+		["the same words typed again are a reply"] = { false, function(r) type_text(r, "hunter2") end, "send:hunter2" },
+		["other words are a reply"] = { false, function(r) type_text(r, "go on") end, "send:go on" },
+		["after × an undo has nothing, and a paste is a reply"] = { false, function(r)
+			key(r, { name = "z", meta = true })
+			Reply.clear(r.ui.drafts["101"])
+			key(r, { name = "z", meta = true })
+			key(r, { name = "paste", text = "hunter2" })
+		end, "send:hunter2" },
+		["after a reload an undo sends nothing"] = { true, function(r)
+			key(r, { name = "z", meta = true })
+			r = H.block.init(H.cx, {}, H.block.save(r))
+			R.adopt(r, list_with("console-3"), os.time())
+			r.ui.view, r.ui.open, r.ui.editing = "agents", 101, 101
+			wipe(r)
+			R.adopt(r, list_with(nil), os.time())
+			r.ui.editing = 101
+			key(r, { name = "z", meta = true })
+			return r
+		end, "" },
+		["set aside, taken back and undone it sends nothing"] = { true, function(r)
+			key(r, { name = "z", meta = true })
+			local draft = r.ui.drafts["101"]
+			Reply.set_aside(draft, "question:1")
+			Reply.take(draft, "question:1")
+			wipe(r)
+			R.adopt(r, list_with(nil), os.time())
+			r.ui.editing = 101
+			key(r, { name = "z", meta = true })
+		end, "" },
+		["words erased one by one and undone send nothing"] = { true, function(r)
+			key(r, { name = "z", meta = true })
+			key(r, { name = "right" })
+			for _ = 1, 7 do key(r, { name = "backspace" }) end
+			R.adopt(r, list_with(nil), os.time())
+			r.ui.editing = 101
+			for _ = 1, 2 do key(r, { name = "z", meta = true }) end
+		end, "" },
+		["nor does the first console's text after a second one asked"] = { true, function(r)
+			R.adopt(r, list_with("console-4"), os.time())
+			r.ui.editing = 101
+			type_text(r, "yes")
+			wipe(r)
+			R.adopt(r, list_with(nil), os.time())
+			r.ui.editing = 101
+			for _ = 1, 6 do
+				key(r, { name = "z", meta = true })
+				if r.ui.drafts["101"].buf.text == "hunter2" then break end
+			end
+			assert(r.ui.drafts["101"].buf.text == "hunter2", r.ui.drafts["101"].buf.text)
+		end, "" },
+	} do
+		local r = field(case[1])
+		r.outbox = {}
+		r = case[2](r) or r
+		R.send(r, 101, nil, nil)
+		check(name, sends(r) == case[3], sends(r) .. " / " .. r.ui.drafts["101"].buf.text)
+	end
+
+	-- A reply whose words stand in a console's text stays a reply.
+	do
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list_with(nil), os.time())
+		r.ui.view, r.ui.open, r.ui.editing = "agents", 101, 101
+		type_text(r, "no")
+		wipe(r)
+		R.adopt(r, list_with("console-3"), os.time())
+		r.ui.editing = 101
+		type_text(r, "nothing")
+		wipe(r)
+		for _ = 1, 6 do
+			key(r, { name = "z", meta = true })
+			if r.ui.drafts["101"].buf.text == "no" then break end
+		end
+		check("an old reply in a console's text is not its answer", r.ui.drafts["101"].buf.text == "no" and Reply.console(r.ui.drafts["101"]) == nil, r.ui.drafts["101"].buf.text)
+	end
+
+	-- Text typed just before Simul showed the console: no notice says it.
+	local r = R.init(H.cx, nil)
+	R.adopt(r, list_with(nil), os.time())
+	r.ui.view, r.ui.open, r.ui.editing = "agents", 101, 101
+	type_text(r, "hunter2")
+	R.adopt(r, list_with("console-3"), os.time())
+	local said = Reply.unsent(r.ui.drafts["101"], "the agent is closed")
+	check("text typed just before the console showed is not said", said == "Not sent, the agent is closed: your text", said)
+end
+
 function Cases.run(R)
 	never_said(R)
+	undone(R)
 	local roster = R.init(H.cx, nil)
 	local pane = 101
 	R.adopt(roster, list_with("console-3"), os.time())

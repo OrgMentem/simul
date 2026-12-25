@@ -230,6 +230,7 @@ end
 local function unlink(draft: C.Draft)
 	draft.rewound_off = draft.rewound or draft.rewound_off
 	draft.rewound, draft.rewound_fill, draft.from_rewind, draft.console, draft.armed = nil, nil, nil, nil, nil
+	draft.asked = nil
 end
 
 -- Before a dialog's field takes the reply field: your reply waits in a row
@@ -647,7 +648,7 @@ end
 function Reply.clear(draft: C.Draft)
 	local passed = draft.predicted ~= nil and draft.guesses ~= nil and #draft.guesses > 1
 	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
-	draft.from_rewind, draft.console = nil, nil
+	draft.from_rewind, draft.console, draft.asked = nil, nil, nil
 	local kept = split_tokens(draft.buf)
 	TextEdit.set(draft.buf, kept)
 	if kept == "" then
@@ -1055,7 +1056,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			-- With no copy of the answer to tell it by, the draft lets go of
 			-- the send: the ack again (as after a reload) finds no draft and
 			-- leaves the field's new text alone.
-			draft.sent_text, draft.id = nil, nil
+			draft.sent_text, draft.id, draft.asked = nil, nil, nil
 		end
 	elseif status == "not_delivered" then
 		restore(draft, released)
@@ -1429,16 +1430,24 @@ end
 -- or text put in whole is for none). So one key never makes a reply a console's
 -- answer, nor a console's answer a reply. With the `key` that made the
 -- edit, only typed text in a blank field is for the console: a guess (⇥)
--- or an undo brings back text typed for something else.
+-- or an undo brings back text typed for something else. A console's text that
+-- an undo, or an edit of Tern's own in one step, brings back is for that
+-- console again (`draft.asked`).
 function Reply.bind_console(draft: C.Draft, shown: string?, before: string, was: string?, key: any?)
 	local typed = key == nil or (type(key.text) == "string" and key.text ~= "" and key.ctrl ~= true and key.meta ~= true and draft.predicted == nil)
 	-- A field with only attachments has no words to be for anything.
 	local _, words = split_tokens({ text = before, images = draft.buf.images, pastes = draft.buf.pastes })
 	local id = if blank(words) then (if typed then shown else nil) else was
+	-- Each text of a console's that an edit took away, for its console: an undo
+	-- gives it back (not one that was only typed on).
+	local asked, text = draft.asked or {}, draft.buf.text
+	if was ~= nil and string.sub(text, 1, #before) ~= before then asked[before] = was end
+	if id == nil and blank(words) and not blank(text) and (if key == nil then #text > 1 else not typed) then id = asked[text] end
+	draft.asked = if next(asked) ~= nil then asked else nil
 	-- Attachments alone are for nothing: they go as a reply, or nowhere.
 	draft.console = if id ~= nil and Reply.has_words(draft) then { id = id, text = draft.buf.text } else nil
-	-- An undo brings a console's text back without its console, so from here
-	-- on no notice repeats this draft's words.
+	-- The field held or may hold a console's text: from here on no notice
+	-- repeats this draft's words.
 	if shown ~= nil or id ~= nil then draft.private = true end
 end
 

@@ -3665,6 +3665,12 @@ do
 		and string.find(text_of(rows), "also update the changelog", 1, true) ~= nil and string.find(text_of(rows), "Delivery not confirmed", 1, true) ~= nil
 		and acts == "copy-row=101:b unqueue=101:b copy-row=101:a unqueue=101:a", acts)
 
+	local flights: any = ctx.ui.drafts["101"].flights
+	flights[2].console = { id = "c1", text = flights[2].text }
+	local covered = text_of(Fake.by_key(card_of(app_of(ctx), agent), "queue"))
+	flights[2].console = nil
+	check("a row does not show what was typed for a console", string.find(covered, "and the readme", 1, true) == nil and string.find(covered, "Text typed for a console", 1, true) ~= nil, covered)
+
 	local Sheets = require("../lib/v_sheets")
 	ctx.ui.sheet = { kind = "close", pane = 101, sel = 1, cancel = false, title = "agent", identity = { pane = 101 } }
 	local sheet = Sheets.render(ctx)

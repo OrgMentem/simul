@@ -1240,7 +1240,8 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number, off: bool
 		-- An exited agent holds nothing, whatever the row's last receipt said.
 		local held = Reply.held(flight) and not (off and agent.state == "exited")
 		if off and held then continue end
-		local line = string.gsub(flight.text, "%s*\n%s*", " ↵ ")
+		-- A console's text (a password, maybe) is not shown; Copy and Back have it.
+		local line = if (flight :: any).console ~= nil then "Text typed for a console" else (string.gsub(flight.text, "%s*\n%s*", " ↵ "))
 		local value = tostring(agent.pane) .. ":" .. flight.id
 		-- A clock leads a held send and breathes while omp holds it (C11); a
 		-- send that did not go through leads with the failed glyph, which

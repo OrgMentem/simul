@@ -5085,6 +5085,12 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 			for _, path in draft.buf.images or {} do state.pictures[path] = true end
 			full = pictured
 		end
+		for _, paste in draft.buf.pastes or {} do
+			if paste.mode == "file" then
+				state.pictures = state.pictures or {}
+				state.pictures[paste.path] = true
+			end
+		end
 		local change = if field ~= nil then { field = field, text = full }
 			else { field = group, note = note, text = full }
 		if form_change(roster, agent, change) == nil then

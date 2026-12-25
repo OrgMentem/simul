@@ -89,6 +89,21 @@ function Cases.run(R)
 	R.perform(roster, "answer-go", "101")
 	check("an answer with an image says so, for an agent on another host", sent() == "look @/tmp/simul/a.png " and record().payload.images == true, sent())
 
+	local Pastes = require("../../lib/pastes")
+	Pastes.set_dir("/p")
+	Pastes.use_fs({ exists = function(p) return H.files[p] ~= nil end, write = function(p, t) H.files[p] = t end, read = function(p) return H.files[p] end })
+	for mode, path in { file = true, wrapped = false } do
+		open("")
+		local buf = roster.ui.drafts["101"].buf
+		TextEdit.insert(buf, Pastes.attach(buf, string.rep("log line\n", 20), 1000, 1, "g1") :: string)
+		Pastes.set_mode(buf, 1, mode)
+		R.perform(roster, "answer-go", "101")
+		check("so does a long paste as " .. mode .. ": " .. tostring(path), record() ~= nil and (record().payload.images == true) == path
+			and (string.find(sent(), "log line", 1, true) == nil) == path, sent())
+	end
+	Pastes.set_dir(nil)
+	Pastes.use_fs(nil)
+
 	open("before a note")
 	R.perform(roster, "text-leave", "101")
 	R.focus(roster, "x.a101.scroll.inner.ask.g1.note1.target.editor")

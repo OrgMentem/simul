@@ -6829,6 +6829,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				open_sheet(roster, "new", cwd, prompt)
 				if deferred then roster.cx:render() end
 			end,
+			say = function(text: string, deferred: boolean)
+				if rosters[roster.pane] ~= roster then return end
+				notice(roster, text)
+				if deferred then roster.cx:render() end
+			end,
 			open_file = function(path: string) require("./lib/own_tab").here(tern, roster, path) end,
 			open_url = function(url: string) perform(roster, "open-url", url, nil, nil) end,
 			-- The cards this roster shows (its sphere focus applied).

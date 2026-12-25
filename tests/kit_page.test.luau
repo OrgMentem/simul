@@ -2852,6 +2852,10 @@ do
 	Kit.key(page, { name = "a", text = typed })
 	Kit.key(page, { name = "escape" })
 	check("esc closes Add source with typed text", page.sources.form == nil)
+	page.write.picked = { "a" }
+	Kit.act(page, "kit-s-detail", "any")
+	check("a source's button beside picks says to clear them", page.sources.form == nil and page.write.error == "Clear the picks first")
+	page.write.picked, page.write.error = nil, nil
 	click("kit-s-new")
 	check("Add source reopens with the typed Source and the caret at its end",
 		source_text() == typed and page.sources.form.input.cursor == #typed)

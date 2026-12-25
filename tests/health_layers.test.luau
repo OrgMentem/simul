@@ -379,6 +379,11 @@ do
 	for _, raw in { {}, { simul_layer = 2, prompt = "  " }, { simul_layer = 2, prompt = "yes", cwd = "relative" } } do
 		check("act: a refused answer opens nothing and frees the provider", Layers.finish_prompt("ci", tap(), raw) ~= nil and #opened == 0 and Layers.pending_prompt("ci", true) == nil)
 	end
+	local said: { string } = {}
+	hooks.say = function(text) table.insert(said, text) end
+	Layers.finish_prompt("ci", tap(), nil)
+	check("act: the tap says that the program runs, and that it gave nothing", #said == 2 and said[1] == "ci is writing the message" and said[2] == "ci gave no message", table.concat(said, "; "))
+	hooks.say = nil
 	Layers.finish_prompt("ci", tap(), { simul_layer = 2, prompt = "  one\r\ntwo\003three  " })
 	check("act: a deferred draft uses the tapped folder and validates the prompt", opened[1] == "/work/a:one\ntwo three")
 	local gone = tap()

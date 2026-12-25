@@ -703,6 +703,16 @@ do
 	RC.undos[7] = nil
 end
 
+-- A question of the agent came under the open rewind: omp's page cannot open.
+do
+	local ui, sent, log = harness()
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
+	log.agent = agent()
+	log.agent.state = "waiting_input"
+	RewindPage.act(ui, "rwp-full", nil, nil, log.hooks)
+	check("card: omp's page that cannot open says so", #sent == 1 and (ui.sheet :: any).cause == "omp's page cannot open now", tostring((ui.sheet :: any).cause))
+end
+
 -- The rewind of a pane Tern hibernated: its read wakes the pane.
 do
 	local RC = require("../lib/rewind_card")

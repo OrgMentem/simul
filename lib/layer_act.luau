@@ -29,6 +29,7 @@ export type Hooks = {
 	open_file: (path: string) -> (),
 	open_url: (url: string) -> (),
 	shown: ((cwd: string) -> boolean)?,
+	say: ((text: string, deferred: boolean) -> ())?,
 	run: ((a: any, cwd: string?, item: string?) -> ())?,
 }
 
@@ -206,7 +207,8 @@ function LayerAct.run(act: string, value: any, hooks: Hooks): boolean
 	if a.kind == "draft" then
 		local at = a.cwd or cwd
 		if a.prompt_from == "run" then
-			local columns, open_new, shown = hooks.columns, hooks.open_new, hooks.shown
+			local columns, open_new, shown, say = hooks.columns, hooks.open_new, hooks.shown, hooks.say
+			local label = col.label or col.id
 			Layers.ask_prompt(col.id, {
 				act = { key = a.key, dir = cwd or "", item = item or "" },
 				cwd = at,
@@ -218,7 +220,10 @@ function LayerAct.run(act: string, value: any, hooks: Hooks): boolean
 						and (cwd == nil or shown == nil or shown(cwd))
 				end,
 				deliver = function(folder, prompt) open_new(folder, prompt, true) end,
+				failed = if say ~= nil then function() say(label .. " gave no message", true) end else nil,
 			})
+			-- The program can run for half a minute.
+			if say ~= nil then say(label .. " is writing the message", false) end
 		elseif at ~= nil then
 			hooks.open_new(at, a.prompt)
 		end

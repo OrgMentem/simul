@@ -514,7 +514,11 @@ function S.act(st, act, value)
 		-- A Use in that met a pick, form or plan made while it planned shows its draft:
 		-- it closes, and its Apply says why it waits.
 		if form and form.screen == "attach" and verb == "apply" then form.error = USE_IN_WAITS end
-		if not (form and form.screen == "attach" and verb == "close") then return true end
+		if not (form and form.screen == "attach" and verb == "close") then
+			-- The picks' bar says why a source's button did nothing.
+			if not form and st.write.picked and not st.write_busy then st.write.error = "Clear the picks first" end
+			return true
+		end
 	end
 	if form and form.draft and (verb == "detail" or verb == "update" or verb == "follow" or verb == "notice" or verb == "new" or verb == "import") then return true end
 	if verb == "new" then show(st, { screen = "paste", input = buffer(st.drafts[paste_key()]), spheres = {} })

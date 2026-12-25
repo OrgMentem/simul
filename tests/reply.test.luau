@@ -377,6 +377,24 @@ do
 		check("a field that nothing holds restores as it was (" .. state .. ")", (Reply.restore(Reply.dump(held)) :: any).state == state)
 	end
 
+	-- A reload while the step before a held message runs: the field says why
+	-- once the step ends.
+	do
+		local ui3 = new_ui()
+		local held = Reply.draft(ui3, agent(7), 1000)
+		typed(held, "go on")
+		local step = Reply.action(ui3, held, 9, 1000, "/compact")
+		local cold = Reply.restore(Reply.dump(held, true)) :: any
+		Reply.on_ack(cold, { status = "sent", gen = "g1", at = 1001, dispatch = { draft = step.id } })
+		check("a message held behind a step says why after a reload", cold.buf.text == "go on" and cold.state == "failed" and cold.detail == "Not sent: Simul reloaded while it waited", cold.state)
+		local own = Reply.draft(new_ui(), agent(7), 1000)
+		typed(own, "go on")
+		local sent = Reply.action(ui3, own, 9, 1000)
+		local late = Reply.restore(Reply.dump(own, true)) :: any
+		Reply.on_ack(late, { status = "sent", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+		check("one that went before the reload is sent", late.state == "sent" and late.buf.text == "", late.state)
+	end
+
 	check("a string is not a draft", Reply.restore("x") == nil)
 	check("nil is not a draft", Reply.restore(nil) == nil)
 	check("a draft without text is not valid", Reply.restore({ pane = 1, identity = { pane = 1, cwd = "", state = "idle", since = 1 }, state = "draft" }) == nil)
@@ -1400,6 +1418,17 @@ for _, words in { "look at this", "ok, but first the tests" } do
 	local second = Reply.action(ui, restored, 9, 1002, "continue")
 	Reply.on_ack(restored, { status = "sent", gen = "g1", at = 1003, dispatch = { draft = second.id } })
 	check("an unsent text gets no warning: " .. words, restored.state == "sent", restored.state)
+end
+
+-- The field holds the quick reply's own words: typed on, they may have arrived.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(33), 1000)
+	typed(draft, "continue")
+	local sent = Reply.action(ui, draft, 9, 1000, "continue")
+	typed(draft, "!")
+	Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+	check("a quick reply of the field's words, typed on, keeps its warning", draft.buf.text == "continue!" and draft.state == "unconfirmed" and not Reply.foreign(draft, draft.buf.text), draft.buf.text)
 end
 
 -- A question sets that text aside without the quick reply's warning. The same

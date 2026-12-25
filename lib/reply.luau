@@ -852,7 +852,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
 	draft.sent_edited, draft.unsure_seen = nil, nil
-	draft.beside = if text ~= nil then true else nil
+	draft.beside = if text ~= nil and sent ~= draft.buf.text then true else nil
 	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
 	draft.sent_pastes = pastes
 	local images = draft.buf.images
@@ -1501,9 +1501,21 @@ function Reply.restore(raw: any): C.Draft?
 		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
 			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
-	if raw.waited == true and not IN_FLIGHT[restored.state] and restored.state ~= "unconfirmed" and not blank(restored.buf.text) then
-		Reply.keep_guess(restored)
-		restored.state, restored.detail = "failed", "Not sent: Simul reloaded while it waited"
+	if raw.waited == true and not blank(restored.buf.text) then
+		local why = "Not sent: Simul reloaded while it waited"
+		if IN_FLIGHT[restored.state] then
+			-- A step or a command beside it is on its way: the field says why
+			-- once that ends (`on_ack`). Its own send says its own.
+			if Reply.foreign(restored, restored.buf.text) then
+				Reply.keep_guess(restored)
+				restored.doubt = restored.doubt or { text = restored.buf.text, state = "failed", detail = why } :: any
+			end
+		elseif restored.state ~= "unconfirmed" then
+			Reply.keep_guess(restored)
+			restored.state, restored.detail = "failed", why
+			-- A late ack of an earlier send says nothing of it.
+			restored.id, restored.sent_text = nil, nil
+		end
 	end
 	return restored
 end

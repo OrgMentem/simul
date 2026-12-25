@@ -697,7 +697,7 @@ function Cases.run(R)
 			R.adopt(nested, scene, os.time())
 			local at = function(act, value) R.perform(nested, act, value, nil, nil) end
 			local nested_page = function() return settled(function() return Page.render(R.ctx(nested)) end) end
-			H.values.folder_move_inventory_v1 = { main = { at = H.clock, agents = { agent } } }
+			H.values.folder_move_inventory_v1 = { main = { at = H.clock, seen_s = os.time(), agents = { agent } } }
 			local planned
 			Move.run.open = function(offer) planned = offer end
 			assert(Page.project(R.ctx(nested), "ledger-app").cwd == anchor)

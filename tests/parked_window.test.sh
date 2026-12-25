@@ -20,7 +20,7 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { git = real_verbs.git, close_background = real_verbs.close_background, read_background = read_background, places = function(cx, rows)
+return { git = real_verbs.git, close_background = real_verbs.close_background, read_background = read_background, background = function() return background end, set_background = function(rows) background = rows end, places = function(cx, rows)
 		local keep, at, found = session_rows, places_at, places
 		session_rows = function() return rows end
 		place_memory = nil

@@ -441,14 +441,18 @@ function T.run(api, half)
 	check("a poll of the look from before the refusal keeps the row working", row.working == true and row.needs == false)
 	row = api.read_background("", os.time(), look(os.time() + 1))[1]
 	check("a newer look decides again", row.working == false)
-	-- A row the host kept while its window gives no answer (`stale`) is as old
-	-- as that answer, however new the value it is stored in.
-	close(true)
-	done({ status = 5, stdout = "", stderr = "it started working" }, cx)
+	-- A row the host kept while its window gives no answer (`stale`): a refusal
+	-- says that Simul could not check it, not that it works, and no look can
+	-- correct the row, however new the value it is stored in.
 	local silent = look(os.time() + 1)
 	silent.panes["9"].stale = stored
+	api.set_background(api.read_background("", os.time(), silent))
+	close(true)
+	done({ status = 5, stdout = "", stderr = "Simul cannot check whether it is still idle" }, cx)
+	row = api.background()[1]
+	check("a refused close does not show a silent window's row as working", row.working == false and row.needs == true, tostring(row.working))
 	row = api.read_background("", os.time(), silent)[1]
-	check("a newer value does not decide for a row no look read", row.working == true and row.stale == stored, tostring(row.working))
+	check("nor does the next poll of the same look", row.working == false and row.needs == true and row.stale == stored, tostring(row.working))
 	check("no refusal or timeout counts as a close", T.store.background_closed_v1 == nil)
 	T.store.background_closed_v1 = { ["8"] = 1 }
 	close(true)

@@ -1562,7 +1562,8 @@ end
 -- in the same shape). A row under this window's own key is left out (this
 -- window is open, so that look is old), and so is one this window brought here
 -- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed. A
--- row a script did not find idle works for as long (`Cross.background_works`).
+-- row a script did not find idle works for as long (`Cross.background_works`),
+-- but not a `stale` one: that script could not check its pane.
 local function read_background(own: string, now: number, raw: any): { Contracts.Background }
 	local out: { Contracts.Background } = {}
 	if type(raw) ~= "table" or type(raw.panes) ~= "table" then
@@ -1599,6 +1600,7 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 			local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
 			local project = (project_of(cwd, true))
 			local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
+			local refused = Cross.background_refused[pane] ~= nil and type(entry.stale) ~= "number"
 			table.insert(out, {
 				pane = pane,
 				window = entry.window,
@@ -1606,8 +1608,8 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 				project = project,
 				cwd = cwd,
 				file = entry.file,
-				working = entry.working == true or Cross.background_refused[pane] ~= nil,
-				needs = entry.working ~= true and entry.needs == true and Cross.background_refused[pane] == nil,
+				working = entry.working == true or refused,
+				needs = entry.working ~= true and entry.needs == true and not refused,
 				since = if type(entry.since) == "number" then entry.since else now,
 				stale = if type(entry.stale) == "number" then entry.stale else nil,
 			})
@@ -3528,7 +3530,7 @@ end
 function Cross.background_works(pane: number)
 	Cross.background_refused[pane] = os.time()
 	for _, row in background do
-		if row.pane == pane then row.working = true end
+		if row.pane == pane and row.stale == nil then row.working = true end
 	end
 	dirty = true
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())

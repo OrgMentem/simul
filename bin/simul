@@ -35,7 +35,7 @@
 // editor runs; nothing is written when the spheres file changed meanwhile. A script sets EDITOR to a program that rewrites
 // the file it gets as its first argument. When nothing is written, the last line names the file that keeps your text.
 //
-// Exit: 0 done; 1 refused (unknown focus name, owner hand, unreadable spheres file, a text that edit refuses, an spheres
+// Exit: 0 done; 1 refused (unknown focus name, owner hand, unreadable spheres file, a text that edit refuses, a spheres
 // file that changed during the edit), doctor failed, or why: the extension is not in force in that omp; 2 usage or
 // failure (also no editor, an editor that failed); 3 spheres file lock busy (try again later).
 import * as fs from "node:fs";
@@ -159,7 +159,7 @@ function cmdFocus(args: string[]): number {
 		else {
 			console.log(view ? view.join(" ") : "everything");
 			const q = (xs: string[]) => (xs.length ? xs.map(m => JSON.stringify(m)).join(" ") : "-");
-			console.log(`mode   ${mode === null ? "-" : JSON.stringify(mode)}${mode !== null && direct ? "  (an spheres list decides the view)" : ""}`);
+			console.log(`mode   ${mode === null ? "-" : JSON.stringify(mode)}${mode !== null && direct ? "  (a spheres list decides the view)" : ""}`);
 			console.log(`known  ${q(known)}`);
 		}
 		return 0;

@@ -633,7 +633,7 @@ function B.making(ctx: C.ViewCtx, extra: any): any?
 	for i, d in spheres do
 		local projects_folder = short(norm(projects_folder_of(d) :: string) :: string)
 		local on = sel ~= nil and d.name == sel.name
-		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. #B.held(ctx, projects_folder) .. " projects · ⇥ next"))
+		table.insert(kids, chip("b" .. i, d.name, "bx-pick=" .. d.name, if on then "is-on" else "", projects_folder .. " · " .. U.plural(#B.held(ctx, projects_folder), "project", "projects") .. " · ⇥ next"))
 	end
 	if view.mode == "list" and Setup.can_plan(view) then
 		table.insert(kids, chip("add", "Other folder…", "bx-add", "is-add", "Choose another projects folder"))

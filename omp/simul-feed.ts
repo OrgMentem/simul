@@ -4082,11 +4082,16 @@ class Feed {
 		}
 		// A hand to the turn's sender is about the request that the turn works
 		// on; after a steer from that sender, its subject is unclear and it
-		// links to none.
-		if (hand.to === this.promptEnv?.from_pane && !this.steers.some(steer => steer.from_pane === hand.to)) {
-			const task = this.task();
-			if (task !== undefined) this.topics.set(hand.id, task);
-			if (this.topics.size > LIMIT.sent) this.topics.delete(this.topics.keys().next().value as string);
+		// links to none. A restart can have moved the sender: panes compare by
+		// where each agent runs now.
+		const sender = this.promptEnv?.from_pane, task = this.task();
+		if (sender !== undefined && task !== undefined) {
+			const kv = hand.to === sender && this.steers.length === 0 ? {} : readKv() ?? {};
+			const lead = movedPane(sender, kv).pane;
+			if (movedPane(hand.to, kv).pane === lead && !this.steers.some(steer => movedPane(steer.from_pane, kv).pane === lead)) {
+				this.topics.set(hand.id, task);
+				if (this.topics.size > LIMIT.sent) this.topics.delete(this.topics.keys().next().value as string);
+			}
 		}
 		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
 	}

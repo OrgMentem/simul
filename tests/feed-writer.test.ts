@@ -2552,6 +2552,30 @@ try {
 		const movedAs = (session: string) => fs.writeFileSync(kvFile, JSON.stringify({ moves_v1: { schema: 1, panes: { 735: { to: 16, at: Date.now() / 1000, session } } } }));
 		movedAs("lead-session");
 		await assert.rejects(messageTool!.execute("moved", { to: "735", text: "Which tone?" }), /runs in pane 16 now/, "a message to the old pane names the new one");
+		// Its question to the new pane is about the lead's request: the report after the answer names it.
+		message("user", "[simul_message id: moved2; from: 735; title: LEAD; reply: yes; re: -]\nBuild the rest.");
+		message("toolResult", [], { toolName: "simul_message", details: { id: "mq", to: 16, expects_reply: true } });
+		message("assistant", [{ type: "text", text: "Asked." }], { stopReason: "stop" });
+		message("user", "[simul_message id: ma; from: 16; title: LEAD; reply: no; re: mq]\nBlue.");
+		assert.equal(flush().turn.task, "moved2");
+		mark = taken.length;
+		message("assistant", [{ type: "text", text: "Built in blue." }], { stopReason: "stop" });
+		emit("agent_end", {});
+		await until(() => reports("lead-session", mark).length > 0);
+		assert.equal(reports("lead-session", mark)[0]?.reply_to, "moved2");
+		// Two restarts, 735 to 734 to 16: a question to the middle pane stays linked after a replay; a steer from it unlinks.
+		fs.writeFileSync(kvFile, JSON.stringify({ moves_v1: { schema: 1, panes: { 735: { to: 734, at: Date.now() / 1000 }, 734: { to: 16, at: Date.now() / 1000 } } } }));
+		for (const steered of [false, true]) {
+			const id = `twice${steered}`;
+			message("user", `[simul_message id: ${id}; from: 735; title: LEAD; reply: yes; re: -]\nBuild more.`);
+			if (steered) message("user", `[simul_message id: s${id}; from: 734; title: LEAD; reply: yes; re: -]\nAnd this.`, { steering: true });
+			message("toolResult", [], { toolName: "simul_message", details: { id: `q${id}`, to: steered ? 16 : 734, expects_reply: true } });
+			message("assistant", [{ type: "text", text: "Asked." }], { stopReason: "stop" });
+			emit("session_tree");
+			message("user", `[simul_message id: a${id}; from: 16; title: LEAD; reply: no; re: q${id}]\nYes.`);
+			assert.equal(flush().turn.task ?? null, steered ? null : id);
+			message("assistant", [{ type: "text", text: "Done." }], { stopReason: "aborted" });
+		}
 		movedAs("another-session");
 		await assert.rejects(messageTool!.execute("moved", { to: "735", text: "Which tone?" }), /not a running omp/, "but not once that pane is another agent");
 		fs.writeFileSync(kvFile, stored);

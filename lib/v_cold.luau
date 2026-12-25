@@ -772,6 +772,13 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 	local s, pane = state(roster.ui), C.open_pane(roster.ui)
 	local pending = if pane ~= nil then s.held[pane] else nil
 	if pending ~= nil and pane ~= nil then
+		-- A send held to ask takes Return and esc only while its sheet is on the
+		-- screen (roster.luau `view`). In its own field Return then does
+		-- nothing: the send would take the recommendation (V.hold).
+		if pending.stage == "offer" and roster.compact_drawn ~= pane then
+			if key.name == "escape" then return false end
+			if ReturnKey.submit(key, true) then return roster.ui.editing == pane end
+		end
 		if key.name == "escape" then V.cancel(roster, pane); edit(pane); redraw(roster); return true end
 		-- Return with the drawer holding the message takes the recommendation.
 		if ReturnKey.submit(key, true) then

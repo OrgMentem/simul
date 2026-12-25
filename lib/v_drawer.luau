@@ -1316,7 +1316,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 		j = 0,
 	}
 	local node: any?
-	if V.question_folded(ctx.ui, pane, dialog, live) then
+	if V.question_folded(owner, pane, dialog, live) then
 		node = hidden(m.dialog, m.live, drawn, m.agent, m.busy, "drawer-show", true)
 	else
 		node = convert(drawn, m, card .. ".scroll.inner.ask", "drawer")

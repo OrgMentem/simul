@@ -817,6 +817,9 @@ do
 					if Route.holds(full, row.when) then seen = true end
 					full.deck = false
 					if Route.holds(full, row.when) then seen = true end
+					full.folded, full.past, full.stop = true, false, false
+					if Route.holds(full, row.when) then seen = true end
+					full.folded, full.past, full.stop = nil, true, true
 					full.resend = true
 					if Route.holds(full, row.when) then seen = true end
 					full.resend = false

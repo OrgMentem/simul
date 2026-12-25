@@ -488,7 +488,9 @@ local function cold_held(R)
 	local function pair(a_state)
 		local list = copy(sample.list)
 		list.at = os.time()
+		list.focus_spheres_file = '{"version":2,"spheres":[{"name":"dev","projects_folder":"/work","modes":["Work"]},{"name":"pim","projects_folder":"/personal","modes":["Personal"]}]}'
 		for _, a in list.agents do
+			a.spheres = { if a.pane == 101 then "dev" else "pim" }
 			if a.pane == 101 then
 				a.state, a.lane, a.dialog, a.crew, a.program = a_state, if a_state == "working" then "working" else "idle", nil, nil, "omp"
 				a.omp, a.omp_session, a.exact_session, a.session_file = { version = "19.5.1" }, "s101", "s101", "/tmp/s101.jsonl"
@@ -530,7 +532,19 @@ local function cold_held(R)
 		judged()
 		assert(V.popped(r.ui, 101), "the sheet does not ask")
 		looks(r)
+		H.block.view(r, H.cx)
 		return r, draft
+	end
+	local function sends(r)
+		local n = 0
+		for _, rec in r.outbox do
+			if rec.act == "send" then n += 1 end
+		end
+		return n
+	end
+	local function sheet_text(r)
+		local view = H.block.view(r, H.cx)
+		return if view.layer ~= nil then Fake.text(view.layer) else ""
 	end
 
 	local r, draft = asked()
@@ -541,14 +555,85 @@ local function cold_held(R)
 	looks(r)
 	check("a cancelled one does not go later", #r.outbox == 0 and not V.popped(r.ui, 101) and draft.buf.text == "Go on with the release.", #r.outbox)
 
-	r = asked()
-	r.ui.editing = nil
+	-- The send with its sheet on the screen, the reply field left.
+	local function drawn()
+		local r = asked()
+		r.ui.editing = nil
+		assert(sheet_text(r):find("Keep", 1, true), "the sheet is not on the screen")
+		return r
+	end
+	r = drawn()
 	char(R, r, "x")
 	key(R, r, { name = "1", ctrl = true })
 	check("no key acts behind the sheet that asks", #r.outbox == 0 and V.popped(r.ui, 101), #r.outbox)
 	H.clock += 1000
 	key(R, r, { name = "enter" })
-	check("Return still takes its recommendation", #r.outbox == 1 and r.outbox[1].act == "send" and not V.popped(r.ui, 101), #r.outbox)
+	H.block.view(r, H.cx)
+	key(R, r, { name = "enter" })
+	check("Return takes its recommendation, and one send goes", sends(r) == 1 and not V.popped(r.ui, 101), sends(r))
+
+	-- A sheet of Edit spheres takes its place: its keys are its own.
+	local Spheres = require("../../lib/v_spheres_edit")
+	local get, press, layer = Spheres.mode.get, Spheres.mode.key, Spheres.layer
+	local sync, bar, tour = Spheres.mode.sync, Spheres.bar, Spheres.tour
+	Spheres.mode.sync, Spheres.tour = function() end, function() return nil end
+	Spheres.bar = function() return Fake.ui.node("col", nil, {}) end
+	local Projects = require("../../lib/v_projects")
+	local board = Projects.render
+	Projects.render = Spheres.bar
+	local typed = {}
+	r = drawn()
+	Spheres.mode.get = function() return { sheet = { kind = "new" } } end
+	Spheres.mode.key = function(_, k) table.insert(typed, k.name) return true end
+	Spheres.layer = function() return Fake.ui.node("col", nil, { Fake.ui.el("div", { class = "spheres" }, {}) }) end
+	H.block.view(r, H.cx)
+	for _, name in { "x", "escape", "enter" } do key(R, r, { name = name }) end
+	Spheres.mode.get, Spheres.mode.key, Spheres.layer = get, press, layer
+	Spheres.mode.sync, Spheres.bar, Spheres.tour, Projects.render = sync, bar, tour, board
+	check("a sheet of Edit spheres takes its keys, and Return sends nothing", table.concat(typed, " ") == "x escape enter"
+		and sends(r) == 0 and V.popped(r.ui, 101), table.concat(typed, " ") .. " sends=" .. sends(r))
+
+	-- A sheet of the Kit view, its tour, over the card left open in Projects.
+	r = drawn()
+	R.perform(r, "view-projects", nil)
+	R.select(r, 101)
+	check("in Projects the sheet asks for the open card", sheet_text(r):find("Keep", 1, true) ~= nil)
+	R.perform(r, "view-kit", nil)
+	H.clock += 2000
+	check("the Kit sheet takes the sheet's place", sheet_text(r):find("Kit tour · 1 of 3", 1, true) ~= nil, sheet_text(r))
+	H.clock += 2000
+	key(R, r, { name = "enter" })
+	check("Return walks the Kit sheet, and sends nothing", sheet_text(r):find("Kit tour · 2 of 3", 1, true) ~= nil and sends(r) == 0 and V.popped(r.ui, 101),
+		sheet_text(r) .. " sends=" .. sends(r))
+
+	-- The Focus hides the agent: no sheet, so the keys are the view's.
+	r = drawn()
+	local personal = pair("idle")
+	personal.focus, personal.focus_home = { mode = "Personal", view = { "pim" }, mapped = { "pim" } }, "/test"
+	R.adopt(r, personal, os.time())
+	check("the Focus hides the sheet with its agent", sheet_text(r) == "")
+	char(R, r, "?")
+	check("then plain keys act", r.ui.sheet ~= nil and r.ui.sheet.kind == "keys")
+	key(R, r, { name = "escape" })
+	check("and esc closes what is drawn, not the held send", r.ui.sheet == nil and V.popped(r.ui, 101))
+	H.block.view(r, H.cx)
+	key(R, r, { name = "enter" })
+	check("Return sends nothing for a sheet that is not drawn", sends(r) == 0, sends(r))
+
+	-- A marked request's pop-out takes its place, the reply field in use:
+	-- Return there does not send the held message.
+	r = drawn()
+	R.perform(r, "reply", "101")
+	local draft = r.ui.drafts["101"]
+	local Asks = require("../../lib/v_asks")
+	local popover = Asks.popover
+	Asks.popover = function() return Fake.ui.node("col", nil, {}) end
+	r.ui.ask_pop = { pane = 101 }
+	H.block.view(r, H.cx)
+	key(R, r, { name = "enter" })
+	Asks.popover = popover
+	check("Return in the field sends nothing while the sheet is not drawn", sends(r) == 0 and V.popped(r.ui, 101)
+		and draft.buf.text == "Go on with the release.", sends(r))
 	H.values[Cold.SETTINGS_KEY] = nil
 end
 
@@ -843,20 +928,29 @@ local function folder_move(R)
 	Move.owned_sheet = function() return { generation = 1 } end
 	Move.sheet = function() return Fake.ui.node("col", nil, {}) end
 	local shown = hints(r)
+	local passed = H.block.key(r, { name = "t", meta = true }, H.cx) == false
+	R.select(r, 102)
+	H.block.event(r, { ev = "action", act = require("../../lib/queue_open").DISMISS_ACT, id = "x" }, H.cx)
 	Move.owned_sheet, Move.sheet = owned, sheet
 	check("the dock shows no hints over the folder move sheet", #shown == 0, table.concat(shown, " | "))
+	check("Tern's chords pass under the folder move sheet", passed)
+	check("the global dismiss chord does not act behind it", next(r.leaving_at) == nil, #r.outbox)
 end
 
 -- The card's own Hide folds the question: the keys answer nothing that is
 -- hidden, and show it first. The Keys sheet marks the dialog's keys.
+local function deletes()
+	local root, items = "ask1", {}
+	for i, o in { "Delete", "Keep" } do
+		items[i] = { id = root .. "/opts/option:" .. (i - 1), k = "item", p = { role = "omp.ask.option", label = o }, c = {} }
+	end
+	local tree = { id = root, k = "col", p = { role = "omp.editor.ask" }, c = { { id = root .. "/opts", k = "list", p = { role = "omp.ask.options" }, c = items } } }
+	return { question = "Delete the branch?", options = { "Delete", "Keep" }, tree = tree, live = { step = "question", multi = false, picked = {}, other = false } }
+end
+
 local function folded(R)
 	local function asking()
-		local root, items = "ask1", {}
-		for i, o in { "Delete", "Keep" } do
-			items[i] = { id = root .. "/opts/option:" .. (i - 1), k = "item", p = { role = "omp.ask.option", label = o }, c = {} }
-		end
-		local tree = { id = root, k = "col", p = { role = "omp.editor.ask" }, c = { { id = root .. "/opts", k = "list", p = { role = "omp.ask.options" }, c = items } } }
-		local asked = { question = "Delete the branch?", options = { "Delete", "Keep" }, tree = tree, live = { step = "question", multi = false, picked = {}, other = false } }
+		local asked = deletes()
 		local r = R.init(H.cx, nil)
 		R.adopt(r, list_with(asked), os.time())
 		r.ui.view = "agents"
@@ -885,6 +979,30 @@ local function folded(R)
 	end
 
 	local r = asking()
+	hide(r)
+	local hint = table.concat(hints(r), " | ")
+	check("the hint for Return on a folded question says what it does", hint:find("Show the question", 1, true) ~= nil and hint:find("Jump to the agent", 1, true) == nil, hint)
+
+	-- A crew member's card draws with its own copy of the roster's state.
+	local list = list_with(nil)
+	for _, a in list.agents do
+		if a.pane == 101 then a.state, a.lane, a.dialog, a.crew, a.hidden_in_crew = "waiting_input", "needs", deletes(), 106, true end
+		if a.pane == 106 then a.lane, a.crew = "needs", 106 end
+	end
+	list.crews = { { root = 106, members = { 106, 101 }, needs = { 101 }, lane = "needs", edges = {} } }
+	r = R.init(H.cx, nil)
+	R.adopt(r, list, os.time())
+	r.ui.view = "agents"
+	R.select(r, 106)
+	H.clock += 2000
+	local function bar()
+		return Fake.find(H.block.view(r, H.cx).main, function(node) return node.p.role == "omp.editor.ask.hidden" end) ~= nil
+	end
+	check("the crew card shows its member's question", not bar())
+	H.block.event(r, { ev = "action", act = "drawer-hide", value = "101", id = "x" }, H.cx)
+	check("Hide folds the question on a crew member's card", bar())
+
+	r = asking()
 	key(R, r, { name = "tab" })
 	char(R, r, "?")
 	assert(r.ui.sheet ~= nil and r.ui.sheet.kind == "keys", "no Keys sheet")

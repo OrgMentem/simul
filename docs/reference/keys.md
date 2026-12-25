@@ -132,6 +132,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⌃1–8` | Answer with that option |
 | `⌥⏎` | Send the answers |
 | `⌥⏎` | Show the question |
+| `⏎` | Show the question |
 | `⇥` | Your own answer |
 | `⇥` | Your note |
 | `⇥` | Answer with the keys |

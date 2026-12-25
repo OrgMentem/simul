@@ -215,7 +215,7 @@ end
 function Q.dismiss(roster: any)
 	local w = wired
 	local ui = roster.ui
-	if w == nil or roster.excess or ui.sheet ~= nil or ui.page ~= nil or require("./compact_sheet").up(ui, roster.list) then
+	if w == nil or roster.excess or ui.sheet ~= nil or ui.page ~= nil or require("./modal")(roster) then
 		return
 	end
 	local pane = C.open_pane(ui)

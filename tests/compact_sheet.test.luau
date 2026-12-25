@@ -176,6 +176,8 @@ do
 	check("a model that takes no images gets no snapcompact row; on a warm cache the summary is recommended",
 		plain ~= nil and Fake.by_key(plain, "r-snapcompact") == nil and Fake.by_key(plain, "r-shake") ~= nil
 			and string.find(Fake.text(Fake.by_key(plain, "r-summary")), "Recommended", 1, true) ~= nil and Fake.act(Fake.by_key(plain, "go")) == "compact-go=4:summary")
+	local pane: any = plain_roster
+	_, pane.compact_drawn = Sheet.layer({ ui = plain_roster.ui, list = plain_roster.list, now = NOW }, text_only)
 	check("Esc closes it", Sheet.key(plain_roster, { name = "escape" }, function() end)
 		and Sheet.layer({ ui = plain_roster.ui, list = plain_roster.list, now = NOW }, text_only) == nil)
 	Sheet.act(roster, "compact-open", "4:now", function() end)

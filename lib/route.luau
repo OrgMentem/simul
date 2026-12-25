@@ -527,6 +527,11 @@ function Route.holds(state: State, when: string?): boolean
 		return state.field_back
 	elseif when == "card" then
 		return state.card
+	elseif when == "jump" then
+		return state.card and not state.folded
+	elseif when == "folded" then
+		-- Return shows what Hide folded, but not on a line with its own Return.
+		return state.folded == true and not state.past and not state.stop
 	elseif when == "open" then
 		return state.open
 	elseif when == "reply" then
@@ -579,7 +584,7 @@ function Route.holds(state: State, when: string?): boolean
 	elseif when == "dialog-go" then
 		return state.dialog_go
 	elseif when == "dialog-hidden" then
-		return state.dialog_hidden
+		return state.dialog_hidden and not state.folded
 	elseif when == "dialog-other" then
 		return state.dialog_other
 	elseif when == "dialog-note" then
@@ -1226,7 +1231,7 @@ function Route.key(state: State, key: any): Command?
 	-- ⌥⏎ presses the dialog's button: the checks or the review go, a hidden
 	-- question shows.
 	if key.name == "enter" and key.alt == true and key.meta ~= true and key.ctrl ~= true then
-		if Route.holds(state, "dialog-go") or Route.holds(state, "dialog-hidden") then
+		if Route.holds(state, "dialog-go") or Route.holds(state, "dialog-hidden") or state.folded then
 			return { act = "answer-go" }
 		end
 		return nil

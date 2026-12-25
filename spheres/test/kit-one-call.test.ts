@@ -310,4 +310,4 @@ await Bun.write(Bun.stdout, "\\u001esimul-kit " + JSON.stringify({ result }) + "
 		const [, slow] = await check(["hang", "slow"], 6_000);
 		expect(slow).toMatchObject({ folder: f.rel("slow") });
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);

@@ -518,7 +518,7 @@ function simul.track(
 			local kept = entry.kept or 0
 			unsure = if entry.unsure ~= nil and entry.unsure >= kept then entry.unsure else nil
 			local other = if row.state_since ~= nil then math.floor(row.state_since) > entry.seen else kept > entry.seen
-			if other and not (unsure ~= nil and entry.dismissed_at ~= nil and entry.dismissed_at >= unsure) then doubt = entry end
+			if other then doubt = entry end
 		end
 		if last ~= nil and row.state ~= "exited" and (emptied or replaced(last, program, session, row.forked_from, turn_at)) then
 			local fresh: Spell = {
@@ -576,6 +576,9 @@ function simul.track(
 				session = session or entry.session,
 				guess = guess or entry.guess,
 				program = program or entry.program,
+				-- By the request's own time, so they match no other request.
+				request_dismissed = entry.request_dismissed,
+				request_read = entry.request_read,
 			}
 			changed = true
 		elseif entry and entry.state == row.state then
@@ -707,6 +710,8 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 	local marked = table.clone(target)
 	marked.dismissed = true
 	marked.dismissed_at = now
+	-- What you dismiss while a window waits for the feed is what shows now.
+	if marked.unsure ~= nil then marked.seen, marked.unsure = now, nil end
 	marked.dismissed_alert = alert
 	marked.auto = if auto == true then true else nil
 	marked.snoozed = if snooze == true then true else nil

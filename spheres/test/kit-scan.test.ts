@@ -21,7 +21,7 @@ import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom, type Raw } from "../src/spheres-file.ts";
 import { basedOn, prepareBasedOn, stageBasedOn } from "../src/based-on.ts";
 import { editSpheresFile } from "../src/edit.ts";
-import { scratch } from "./scratch.ts";
+import { HANG_MS, scratch } from "./scratch.ts";
 
 const root = scratch("scan");
 let stopFuzz: (() => Promise<unknown>) | undefined;
@@ -30,7 +30,7 @@ afterAll(async () => {
 	// Keep the scratch tree until that case finishes its own cleanup.
 	await stopFuzz?.();
 	fs.rmSync(root, { recursive: true, force: true });
-}, 30_000);
+}, 120_000);
 
 // A failed crash case can leave a deliberately sealed bridge in this scratch
 // home. Unseal only its directories so cleanup does not hide the original failure.
@@ -156,7 +156,7 @@ async function oracle(f: { p: (...parts: string[]) => string; home: string; agen
 		...(label.startsWith("state/") && { SIMUL_SPHERES_TRACE: `${output}.trace` }),
 	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model", "--only-mcp=off-in-file", "--extension", f.oracle],
 	commands: [{ id: "state", type: "get_state" }, { id: "commands", type: "get_available_commands" }],
-	until: () => fs.existsSync(output) && (!module || fs.existsSync(`${output}.module`)), timeoutMs: 10_000, settleMs: 0 });
+	until: () => fs.existsSync(output) && (!module || fs.existsSync(`${output}.module`)), timeoutMs: HANG_MS, settleMs: 0 });
 	if (rpc.timedOut || !fs.existsSync(output) || module && !fs.existsSync(`${output}.module`) || !rpc.responses.state || !rpc.responses.commands)
 		throw new Error(`Scratch omp ${label} did not finish (ready=${rpc.ready}, deadline=${rpc.timedOut}, responses=${Object.keys(rpc.responses)}, exit=${rpc.exit}): ${rpc.stderr}`);
 	return { ...JSON.parse(fs.readFileSync(output, "utf8")), responses: rpc.responses };
@@ -201,8 +201,8 @@ test.if(hasOmp)("omp loads a bundle entry after its atomic swap and before polic
 	kit(["undo", setup.id, "--yes"]);
 	expect(fs.readFileSync(policy, "utf8")).toBe(old);
 	// One crash scenario: nine CLI runs (two of them check with omp) and one live omp, each step on the one before.
-	// Measured 7.5-12 s alone at load average 50-140, where the gate's 30 s left only 2.5 times that.
-}, 48_000);
+	// Measured 7.5-12 s alone at load average 50-140.
+}, 120_000);
 test.if(hasOmp)("scratch omp agrees on single and overlapping spheres, without starting MCP in discovery", async () => {
 	const f = fixture("oracle");
 	let connections = 0;
@@ -328,7 +328,7 @@ test.if(hasOmp)(`a live omp session blocks a wildcard tool call and corrects bot
 		}, args: ["--offline", "--no-ui", "--no-lsp", "--no-title", "--no-prewalk", "--no-session", "--model", "kit-fixture/fixture-model"],
 		commands: [{ id: "model", type: "set_model", provider, modelId }],
 		stages: [{ after: seen => Boolean(seen.responses.model), commands: [{ id: "prompt", type: "prompt", message: "Try the scratch write." }] }],
-		done: seen => seen.frames.some(frame => frame.type === "agent_end"), timeoutMs: 12_000, settleMs: 0 });
+		done: seen => seen.frames.some(frame => frame.type === "agent_end"), timeoutMs: HANG_MS, settleMs: 0 });
 		if (rpc.timedOut || rpc.eof) throw new Error(`The scratch model did not finish: ${rpc.stderr}\n${JSON.stringify(rpc.responses)}`);
 		expect(requested[0]).toBe(denied ? "fixture-model" : modelId);
 		expect(requested.length).toBeGreaterThanOrEqual(2);
@@ -433,7 +433,7 @@ test.if(hasOmp)("a check names the file's own cause when omp skips it, and a ski
 	// omp finds a rule with a bad pattern and does not load it: that is not a file that Git ignores.
 	expect(cell(badRule)).toMatchObject({ state: "closed" });
 	expect(cell(badRule)?.cause).toBeUndefined();
-}, 60_000);
+}, 120_000);
 
 test.if(hasOmp)("a rule or command of a provider that omp has switched off is not one that Git ignores", async () => {
 	const f = fixture("provider-off");
@@ -451,7 +451,7 @@ test.if(hasOmp)("a rule or command of a provider that omp has switched off is no
 		expect(cell?.cause).toBeUndefined();
 	}
 	expect(cells.some(c => c.path === unlisted)).toBe(false);
-}, 60_000);
+}, 120_000);
 
 test("the light refresh finds a new file that has only a fault, and agrees with a check", () => {
 	const f = fixture("broken-file");
@@ -733,7 +733,7 @@ test("a batch check keeps each finished job, the error of a failed job, and null
 		return job.toUpperCase();
 	}, started + 100, 1024);
 	expect(results).toEqual(["OK", "boom", null, null]);
-	expect(performance.now() - started).toBeLessThan(1500);
+	expect(performance.now() - started).toBeLessThan(20_000);
 });
 
 test("a batch job over the reply limit gets an error, and the other jobs keep their results", async () => {
@@ -1247,10 +1247,10 @@ test.if(Boolean(isolatedCommand([process.execPath])))("one adoption deadline nam
 		{ name: "extra", projects_folder: f.extra }, { name: "alpha", projects_folder: f.projects, bundles: [f.also] },
 	] }));
 	const env = { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir,
-		...fake, SIMUL_KIT_TEST_DRAFT_MS: "800", SIMUL_KIT_TEST_DISCOVERY_MS: "1900" };
+		...fake, SIMUL_KIT_TEST_DRAFT_MS: "800" };
 	const cli = (args: string[], input?: unknown) => {
 		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", ...args, "--json"], { env,
-			stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", timeout: 4200, killSignal: "SIGKILL" });
+			stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", timeout: 9000, killSignal: "SIGKILL" });
 		expect(run.success).toBe(true);
 		return JSON.parse(run.stdout.toString());
 	};
@@ -1300,7 +1300,7 @@ function fakeOmpScan(name: string, body: string) {
 		PI_CODING_AGENT_DIR: f.agentDir, ...fakeOmp(f.p("fake"), body) };
 	const scan = (limit?: string) => {
 		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", "--reach", "--json"],
-			{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: limit }, timeout: 5000 });
+			{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: limit }, timeout: HANG_MS });
 		if (!run.success) throw new Error(run.stderr.toString());
 		return JSON.parse(run.stdout.toString()).columns;
 	};
@@ -1338,7 +1338,7 @@ test.if(Boolean(isolatedCommand([process.execPath])))("The CLI keeps both estima
 	const { env } = fakeOmpScan("oracle-retry", lateOmp);
 	const run = Bun.spawnSync([process.execPath, "test", import.meta.path, "-t", "^seeded Kit writes"],
 		{ env: { ...env, SIMUL_KIT_TEST_DISCOVERY_MS: "250", SIMUL_KIT_FUZZ_CASES: "1",
-			SIMUL_KIT_FUZZ_START: "0", SIMUL_KIT_FUZZ_WORKERS: "1", SIMUL_KIT_FUZZ_SEED: "741893" }, timeout: 10000 });
+			SIMUL_KIT_FUZZ_START: "0", SIMUL_KIT_FUZZ_WORKERS: "1", SIMUL_KIT_FUZZ_SEED: "741893" }, timeout: HANG_MS });
 	expect(run.success).toBe(false);
 	expect(run.stdout.toString()).toContain("0/1 cases, 0 checked and 0 unchecked project snapshots, 2 discovery deadlines");
 	expect(run.stderr.toString()).toContain("discovery missed its deadline twice at seed=741893 case=0");

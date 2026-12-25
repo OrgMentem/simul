@@ -1,5 +1,6 @@
 import { isMap, spheresFileFrom } from "./spheres-file.ts";
 import { layoutJson } from "./json-text.ts";
+import { resolveBasedOn } from "./based-on.ts";
 
 export interface EditCheck { refusals: string[]; warnings: string[]; text: string | null }
 const REFUSE: Record<string, true> = {
@@ -23,6 +24,7 @@ export function checkSpheresText(text: string, home: string): EditCheck {
 	const file = spheresFileFrom(raw, home);
 	if (file.present) {
 		for (const { code, at } of file.problems) (Object.hasOwn(REFUSE, code) ? refusals : warnings).push(`${code} at ${at}`);
+		for (const { code, at } of resolveBasedOn(raw, home).notes) warnings.push(`${code} at ${at}`);
 		const allowed = new Set(file.spheres.flatMap(s => s.allow));
 		for (const [name, list] of Object.entries(file.lists))
 			if (list.restricted && !allowed.has(name)) warnings.push(`restricted list ${name}: no sphere allows it, so its items are closed in every folder`);

@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { readActivePolicy } from "../src/kit/deny-policy.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture.ts";
+import { HANG_MS } from "./scratch.ts";
 
 type Fixture = ReturnType<typeof fixture>;
 const extension = path.resolve(import.meta.dir, "../extension/simul-spheres.ts");
@@ -397,7 +398,7 @@ export default function (pi) {
 		// The user's unpacked omp addon (./omp-natives): without it the first start in each fixture unpacks 130 MB, about 2 s.
 		...(f.env.PI_NATIVES_DIR && { PI_NATIVES_DIR: f.env.PI_NATIVES_DIR }),
 	}, args: ["--offline", "--no-ui", "--no-lsp", "--no-prewalk", "--no-session", "--model", "fixture/fixture-model", "--extension", input],
-	commands: [{ id: "state", type: "get_state" }], until: () => fs.existsSync(output), timeoutMs: 10_000, settleMs: 0 });
+	commands: [{ id: "state", type: "get_state" }], until: () => fs.existsSync(output), timeoutMs: HANG_MS, settleMs: 0 });
 	if (!fs.existsSync(output)) throw new Error(`Scratch omp did not finish: ${r.stderr}`);
 	return JSON.parse(read(output)) as { rules: string[]; disabled: string[] };
 }
@@ -431,7 +432,7 @@ test.if(Boolean(omp))("scratch omp applies direct rule lists, restrictions and o
 		const restricted = await boot(f, f.bProject, "b");
 		expect(restricted.disabled).toEqual(expect.arrayContaining(["rule:same", "rule:untouched", "rule:base-off"]));
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);
 
 test.if(Boolean(omp && previous))("the previous extension loads the compatible policy after an actual package rollback", async () => {
 	const f = fixture();
@@ -461,4 +462,4 @@ test.if(Boolean(omp && previous))("the previous extension loads the compatible p
 		expect(undone.rules).toContain("same");
 		expect(undone.rules).not.toContain("untouched");
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);

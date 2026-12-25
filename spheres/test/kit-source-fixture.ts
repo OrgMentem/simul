@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fixture, json, write } from "./kit-engine-fixture";
 import { rpcSession } from "../src/rpc";
+import { HANG_MS } from "./scratch";
 
 export const kitSourceCli = path.join(import.meta.dir, "../src/kit/read-cli.ts");
 const gitBin = Bun.which("git") ?? "git";
@@ -151,7 +152,7 @@ export function sourceFixture() {
 		const cmd = [process.execPath, kitSourceCli, ...args];
 		const p = Bun.spawnSync(cmd, {
 			cwd: f.aProject, env: { ...env, ...extra }, stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)),
-			stdout: "pipe", stderr: "pipe", timeout: 10_000,
+			stdout: "pipe", stderr: "pipe", timeout: HANG_MS,
 		});
 		const stdout = p.stdout.toString(), stderr = p.stderr.toString();
 		return {
@@ -222,7 +223,7 @@ export default function (pi) {
 		const observed = f.rel("observed.json");
 		fs.rmSync(observed, { force: true });
 		let loaded: string | null = null;
-		// The 60 s (a busy machine needs over 20) bound only omp's own time: its start and its replies. `onReady` is the test's work while the
+		// The limit (a busy machine needs over 20 s) bounds only omp's own time: its start and its replies. `onReady` is the test's work while the
 		// session is open (Kit CLI runs and Git pushes), so its time does not count against omp.
 		const started = Date.now();
 		let testMs = 0;
@@ -240,7 +241,7 @@ export default function (pi) {
 				},
 				commands: [{ id: "after", type: "get_state" }],
 			}],
-			done: ({ responses }) => "after" in responses || Date.now() - started - testMs > 60_000 });
+			done: ({ responses }) => "after" in responses || Date.now() - started - testMs > HANG_MS });
 		if (!result.responses.after) throw new Error(`Scratch omp did not finish: ${JSON.stringify(result)}`);
 		return loaded as string | null;
 	}

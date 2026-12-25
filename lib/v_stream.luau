@@ -247,8 +247,12 @@ local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, 
 	if item.failed then
 		table.insert(kids, U.text("ar-s-bad", "Failed", "x"))
 	end
-	local secs = if item.started ~= nil and item.ended ~= nil then item.ended - item.started else nil
-	if not live and secs ~= nil and secs >= 5 then
+	-- A background job ran on after its call returned (`ended`).
+	local ended = item.job_end or item.ended
+	local secs = if item.started ~= nil and ended ~= nil then ended - item.started else nil
+	if item.bg ~= nil then
+		table.insert(kids, U.text("ar-s-dur", "background", "d"))
+	elseif not live and secs ~= nil and secs >= 5 then
 		table.insert(kids, U.text("ar-s-dur", span(secs), "d"))
 	end
 	local row = U.el("button", {
@@ -421,7 +425,7 @@ local function stream_nodes(ctx: C.ViewCtx, pane: number, cwd: string, stream: C
 			local live = false
 			if working and is_last then
 				for k, item in g.items do
-					if item.k == "call" and item.started ~= nil and item.ended == nil and not item.failed then
+					if item.k == "call" and item.started ~= nil and item.ended == nil and item.bg == nil and not item.failed then
 						runs[g.idx[k]] = true
 						live = true
 					end

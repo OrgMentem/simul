@@ -34,6 +34,9 @@ export type SpheresFile =
 	| (Parsed & { present: true; raw: Raw; links: Record<string, BasedOnState>; problems: Problem[]; issues: Issue[] })
 	| { present: false; reason: FileReason | "no file"; problems: Problem[] };
 
+const LIST_KEYS = [["auto_adds", "invalid_auto_add"], ["bundles", "invalid_bundle"],
+	["also_use", "unknown_sphere"], ["allow", "unknown_list"], ["deny", "unknown_list"]] as const;
+
 export const NAME_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const isMap = (v: unknown): v is Raw => typeof v === "object" && v !== null && !Array.isArray(v) && !JSON.isRawJSON(v);
 export const array = (v: unknown): unknown[] => Array.isArray(v) ? v : [];
@@ -156,11 +159,18 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 		problems.push({ code, at });
 		if (source) issues.push({ code, at, ...source });
 	};
+	for (const { code, at } of resolved.bad) {
+		const [, , index, field] = at.split("/");
+		const name = (raw.spheres as Raw[])[Number(index)].name as string;
+		report(code, at, field === "deny" ? { sphere: name } : undefined);
+	}
 	const lists: Parsed["lists"] = Object.create(null);
 	if (isMap(effective.lists)) for (const [name, def] of Object.entries(effective.lists)) {
 		const at = `/lists/${pointer(name)}`;
 		if (!listName(name)) { report("invalid_list_name", at); continue; }
 		if (!isMap(def)) { report("invalid_list", at); continue; }
+		// It reads as open, so every start reports it.
+		if (def.restricted != null && typeof def.restricted !== "boolean") report("invalid_list", `${at}/restricted`, { project: ANY_PROJECT });
 		const items: string[] = [];
 		if (def.items !== undefined && !Array.isArray(def.items)) report("invalid_list_item", `${at}/items`, { list: name });
 		for (const [i, text] of array(def.items).entries()) {
@@ -185,8 +195,6 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 		const base = `/spheres/${index}`;
 		const refs = (key: "also_use" | "allow" | "deny") => {
 			const out = new Set<string>();
-			if (key !== "also_use" && entry[key] !== undefined && !Array.isArray(entry[key]))
-				report("unknown_list", `${base}/${key}`, key === "deny" ? { sphere: name } : undefined);
 			for (const [i, v] of array(entry[key]).entries()) {
 				const at = `${base}/${key}/${i}`;
 				if (key === "also_use") {
@@ -199,6 +207,11 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			}
 			return [...out];
 		};
+		// A writer replaces a list it cannot read: report it, so that editors make no change.
+		// Null holds nothing to lose. allow and deny report it, so that both readers say what this one always said.
+		for (const [key, code] of LIST_KEYS)
+			if (entry[key] !== undefined && !Array.isArray(entry[key]) && (entry[key] !== null || code === "unknown_list"))
+				report(code, `${base}/${key}`, key === "deny" ? { sphere: name } : undefined);
 		const projects_folder = folderPath(entry.projects_folder, home);
 		if (entry.projects_folder != null && projects_folder === null) report("invalid_projects_folder", `${base}/projects_folder`);
 		const auto_adds = array(entry.auto_adds).flatMap((v, i) => {
@@ -219,6 +232,7 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			from: entry.from === "seed" || entry.from === "pattern" ? entry.from : null };
 	});
 	const placements: Parsed["placements"] = Object.create(null);
+	if (effective.placements != null && !isMap(effective.placements)) report("invalid_placement_path", "/placements");
 	if (isMap(effective.placements)) for (const [key, value] of Object.entries(effective.placements)) {
 		const at = `/placements/${pointer(key)}`;
 		const p = folderPath(key, home);

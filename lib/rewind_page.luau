@@ -750,7 +750,7 @@ function RewindPage.can(agent: C.Agent?, draft: C.Draft?): boolean
 		or (agent.state ~= "idle" and agent.state ~= "working") then
 		return false
 	end
-	return draft == nil or not (PENDING[draft.state] or draft.flights ~= nil or draft.stopping or draft.after_turn
+	return draft == nil or not (PENDING[draft.state] or require("./reply").newest_held(draft) ~= nil or draft.stopping or draft.after_turn
 		or (draft.resend ~= nil and draft.resend.going ~= nil))
 end
 
@@ -1062,7 +1062,11 @@ function RewindPage.act(ui: any, act: string, value: string?, n: number?, h: Hoo
 	if require("./rewind_card").is(sheet) then
 		if act == "rwp-full" or act == "rwp-mode" then
 			local agent = h.agent(sheet.pane)
-			if agent ~= nil and agent.sleep ~= "asleep" and RewindPage.can(agent, h.draft(agent.pane)) then open_page(ui, agent, h) end
+			if agent ~= nil and agent.sleep ~= "asleep" and RewindPage.can(agent, h.draft(agent.pane)) then
+				open_page(ui, agent, h)
+			elseif agent == nil or agent.sleep ~= "asleep" then
+				x.cause, x.cause_at = "omp's page cannot open now", h.now()
+			end
 		else
 			require("./rewind_card").act(sheet, act, value, n, h)
 		end

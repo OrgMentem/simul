@@ -7,6 +7,7 @@ import { fixture, json, read, write } from "./kit-engine-fixture";
 import { mcpFindings, scanBlobs } from "../src/kit/secrets";
 import { installedOmp, ompNativesDir } from "../src/kit/omp-host";
 import { toolProblem } from "../src/kit/secret-steps";
+import { HANG_MS } from "./scratch";
 
 const tools = !(["sops", "age", "age-keygen"] as const).some(toolProblem);
 const toolNote = tools ? "" : " [skipped: needs sops 3.12 and age 1.3 or later]";
@@ -329,7 +330,7 @@ process.kill(process.pid, "SIGKILL");
 			fs.rmSync(h.f.rel(".omp"), { recursive: true, force: true });
 			fs.rmSync(mark, { force: true });
 			const p = Bun.spawnSync([omp!, "--no-extensions", "-e", deliver, "--no-session", "--mode", "rpc", "--allow-home"],
-				{ env: { ...h.hostEnv(), ...(natives && { PI_NATIVES_DIR: natives }) }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+				{ env: { ...h.hostEnv(), ...(natives && { PI_NATIVES_DIR: natives }) }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: HANG_MS });
 			expect(p.stdout.toString() + p.stderr.toString()).not.toContain(TOKEN);
 			// The reply also names pending and failed servers, with the error, so a failure shows its cause.
 			expect(JSON.parse(p.stdout.toString().trim().split("\n").at(-1)!)).toMatchObject({ connected: expect.arrayContaining(["tool"]) });
@@ -377,6 +378,45 @@ function classicKey(file: string) {
 	return /^# public key: (.+)$/m.exec(read(file))![1];
 }
 
+test.skipIf(!tools)(`The advice for a classic key keeps it while the store holds secrets${toolNote}`, () => {
+	const h = harness();
+	try {
+		const key = h.f.rel("state/simul/kit-age.txt");
+		const classic = classicKey(key);
+		const sops = (...args: string[]) => {
+			const done = Bun.spawnSync([Bun.which("sops")!, ...args], { cwd: h.kit, stdout: "pipe", stderr: "pipe",
+				env: { PATH: process.env.PATH!, HOME: h.f.root, XDG_CONFIG_HOME: h.f.rel("no-sops-keys"), SOPS_AGE_KEY_FILE: key } });
+			if (!done.success) throw new Error(done.stderr.toString());
+			return done.stdout.toString();
+		};
+		write(h.config, `creation_rules:\n  - path_regex: '(^|/)secrets\\.sops\\.yaml$'\n    encrypted_regex: '^'\n    age: "${classic}"\n`);
+		write(h.store, "token: old-value\n");
+		sops("-e", "-i", "secrets.sops.yaml");
+		expect(h.ok(["secret", "status", "-"], {}).problem).toContain(`Do not move ${key}`);
+
+		// The advised steps: the new key above the old one, its recipient in .sops.yaml, updatekeys, rotate.
+		const made = Bun.spawnSync(["age-keygen", "-pq"], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
+		write(key, made + read(key));
+		write(h.config, read(h.config).replace(classic, /^# public key: (.+)$/m.exec(made)![1]));
+		sops("updatekeys", "-y", "secrets.sops.yaml");
+		sops("rotate", "-i", "secrets.sops.yaml");
+		expect(sops("-d", "--extract", '["token"]', "secrets.sops.yaml")).toBe("old-value");
+		expect(h.ok(["secret", "status", "-"], {}).problem).toBeUndefined();
+		h.ok(["secret", "store", "-"], { name: "two", value: "b-value" });
+
+		// A classic key that the store does not name opens nothing there, so it need not stay.
+		fs.rmSync(key);
+		classicKey(key);
+		expect(h.ok(["secret", "status", "-"], {}).problem).toContain(`Move ${key} away`);
+		// Without a store, a `.sops.yaml` that also lists another host stays.
+		fs.rmSync(h.store);
+		const mine = /^# public key: (.+)$/m.exec(read(key))![1];
+		write(h.config, read(h.config).replace('age: "', `age: "${mine},`));
+		const problem = h.ok(["secret", "status", "-"], {}).problem;
+		expect(problem).toContain(`Move ${key} away, then set up secrets again, then replace this host's recipient`);
+	} finally { h.close(); }
+});
+
 test.skipIf(!tools)(`Kit refuses a classic age key and classic recipients${toolNote}`, () => {
 	const h = harness();
 	try {
@@ -385,7 +425,7 @@ test.skipIf(!tools)(`Kit refuses a classic age key and classic recipients${toolN
 		expect(h.refused(["secret", "init-key", "-"], {}, "no-key").refused).toContain("classic age key");
 		h.refused(["secret", "store", "-"], { name: "one", value: "a-value" }, "no-key");
 		const old = h.ok(["secret", "status", "-"], {});
-		expect(old.problem).toContain("classic age key");
+		expect(old.problem).toContain(`Move ${key} away`);
 		expect(old.key.recipient).toBeNull();
 
 		fs.rmSync(key);

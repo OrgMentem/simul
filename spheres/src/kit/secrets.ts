@@ -60,10 +60,32 @@ function keyView(files: SecretFiles) {
 	const recipient = recipientOf(files.key);
 	return { path: files.key, present: recipient !== null, recipient };
 }
-const classicKey = (file: string) => `This host's Kit key is a classic age key, and Kit uses post-quantum keys only. Move ${file} away, then set up secrets again`;
+/** The advice for a classic key. It must stay while the store holds secrets that it opens: every reference reads with it. */
+function classicKey(files: SecretFiles) {
+	const lead = "This host's Kit key is a classic age key, and Kit uses post-quantum keys only.";
+	const ours = recipientOf(files.key)!, stored = current(files.store);
+	const holds = stored !== null && storeNames(stored).length > 0;
+	const sealed = stored === null ? [] : storeRecipients(stored);
+	if (holds && sealed.includes(ours)) return `${lead} Do not move ${files.key}: your secrets read with it. Follow "Move a classic key" in the Kit guide`;
+	const away = [files.key];
+	let replace = "";
+	// Files with no secrets that still name this key would refuse the new key's first write. Another host's recipient stays.
+	if (!holds) {
+		if (sealed.includes(ours)) away.push(files.store);
+		const config = current(files.config);
+		let listed: string[] = [];
+		try { listed = config === null ? [] : configRecipients(config); }
+		catch (error) { if (!(error instanceof SecretRefusal)) throw error; }
+		if (listed.includes(ours)) {
+			if (listed.every(recipient => recipient === ours)) away.push(files.config);
+			else replace = ", then replace this host's recipient in .sops.yaml";
+		}
+	}
+	return `${lead} Move ${away.join(" and ")} away, then set up secrets again${replace}`;
+}
 function requireKey(files: SecretFiles) {
 	const recipient = recipientOf(files.key) ?? secretRefuse("no-key", "This host has no Kit key", "Make a Kit key");
-	if (!RECIPIENT.test(recipient)) secretRefuse("no-key", classicKey(files.key));
+	if (!RECIPIENT.test(recipient)) secretRefuse("no-key", classicKey(files));
 	return recipient;
 }
 
@@ -405,7 +427,7 @@ export function secretStatus(ctx: LocalState, mcpFiles: string[]) {
 		fileProblem = error.message;
 	}
 	// The first thing that stops a secret write on this host.
-	const problem = sopsProblem ?? ageProblem ?? (classic ? classicKey(files.key) : fileProblem);
+	const problem = sopsProblem ?? ageProblem ?? (classic ? classicKey(files) : fileProblem);
 	return {
 		// A classic key has no recipient that another host can add.
 		key: classic ? { ...key, recipient: null } : key, tools: { sops: !sopsProblem, age: !ageProblem }, ...(problem && { problem }),

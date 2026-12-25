@@ -239,8 +239,8 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> (), 
 	local read: any = { text = text, waiters = { done }, display = if graph and graph.text == text then graph.effective or graph.display else nil }
 	graph, cache = read, nil
 	local args = require("./folder_move").bun_args(link_script(io), { "--resolve" })
-	local function finish(effective: string?, why: string?, temporary: boolean?)
-		read.effective, read.error, read.transient, read.at = effective, why, temporary == true, io.now()
+	local function finish(effective: string?, why: string?, temporary: boolean?, bad: { Spheres.Problem }?)
+		read.effective, read.error, read.transient, read.at, read.bad = effective, why, temporary == true, io.now(), bad
 		local waiters = read.waiters
 		read.waiters = nil
 		cache = nil
@@ -254,7 +254,15 @@ local function read_graph(io: Io, text: string, done: (string?, string?) -> (), 
 			finish(nil, "Cannot read the sphere link result", true)
 		else
 			local why = string.match(res.stderr or "", "[^\n]+") or "Cannot resolve the sphere links"
-			finish(out, if res.status == 0 then nil else why, false)
+			-- With status 0, stderr names a linked child's own values that the
+			-- resolved rows replace: the links resolve, but edits stop.
+			local bad: { Spheres.Problem } = {}
+			if res.status == 0 then
+				for code, at in string.gmatch(res.stderr or "", "([%a_]+) at (/spheres/%d+/[%a_]+)") do
+					table.insert(bad, { code = code, at = at })
+				end
+			end
+			finish(out, if res.status == 0 then nil else why, false, bad)
 		end
 	end)
 	if not started then finish(nil, "Cannot start the sphere link resolver", true) end
@@ -471,6 +479,7 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 				view.readonly = view.link_issue and Store.link_text(view.link_issue)
 				if view.effective_text then
 					view.reg = Spheres.read(view.effective_text, home)
+					for _, problem in graph.bad or {} do table.insert(view.reg.problems, problem) end
 				else
 					view.reg = Spheres.read(nil, home, view.readonly)
 				end
@@ -489,6 +498,7 @@ function Store.view(io: Io, entries: { any }, home: string, changed: (() -> ())?
 				local merged, added = Store.seed(tree, entries, home)
 				if #added > 0 then
 					view.reg = Spheres.read(J.encode(merged), home)
+					for _, problem in (if view.effective_text and graph then graph.bad else nil) or {} do table.insert(view.reg.problems, problem) end
 					for _, name in added do
 						view.pending[name] = true
 					end

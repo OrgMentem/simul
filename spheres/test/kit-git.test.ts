@@ -609,7 +609,7 @@ test("a file over core.bigFileThreshold is committed with its content", () => {
 		f.sh(["fsck", "--full"]);
 		expect(f.sh(["show", `HEAD:${big}`])).toBe(content);
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test("Kit's Git calls start no file watcher that the repository's config names", () => {
 	const f = repo();
@@ -622,4 +622,4 @@ test("Kit's Git calls start no file watcher that the repository's config names",
 		f.gitOk("outside");
 		expect(fs.existsSync(ran)).toBe(false);
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);

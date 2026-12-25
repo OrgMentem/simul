@@ -348,7 +348,7 @@ for (const kind of ["update", "add"]) test(`A check after an Undo of a source ${
 		f.source("check", {});
 		expect(read(skillFile(row))).toContain("MY LOCAL NOTE");
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test("An Undo that stopped before it started holds no old generation after later updates", () => {
 	const f = sourceFixture();

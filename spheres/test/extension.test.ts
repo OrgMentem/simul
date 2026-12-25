@@ -8,6 +8,7 @@ import { fakeRoles } from "./roles.ts";
 import { isReport } from "../src/why-cli.ts";
 import { readWorkerStartup, workerStartupPath } from "../extension/worker-startup.ts";
 import { cases, graphSequence, runCases } from "./based-on-oracle.ts";
+import { HANG_MS } from "./scratch.ts";
 
 const pool = ["studio/locked", "studio/open", "local/safe"];
 const models = pool.map(ref => {
@@ -199,7 +200,7 @@ test("a real worker started before the first publish can read the new policy", (
 			URL.revokeObjectURL(source);
 			removeWorkerStartup();
 		}
-	`], { timeout: 5000 });
+	`], { timeout: HANG_MS });
 	if (child.exitCode !== 0) throw new Error(child.stderr.toString());
 	expect(JSON.parse(child.stdout.toString())).toEqual([null, ["no-read"]]);
 }));
@@ -506,6 +507,16 @@ test("an isolated task in an ovnfs checkout takes the parent folder's denies and
 		expect(await child.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
 		await child.emit("tool_call", { toolName: "read", input: { path: touched } });
 		expect(await parent.emit("tool_call", { toolName: "write", input: { path: path.join(cwd, "new.txt"), content: "" } })).toBeUndefined();
+		// A deny added after the parent started: only the task's own plan holds it.
+		const policy = JSON.parse(fs.readFileSync(file, "utf8"));
+		policy.lists["no-find"] = { items: ["tool:find"] };
+		policy.spheres[0].deny.push("no-find");
+		fs.writeFileSync(file, JSON.stringify(policy));
+		const later = host(copy, { child: true, settingsCwd: cwd });
+		await later.bind();
+		await later.emit("session_start");
+		expect(await later.emit("tool_call", { toolName: "find", input: {} })).toMatchObject({ block: true });
+		expect(await child.emit("tool_call", { toolName: "find", input: {} })).toBeUndefined();
 	} finally {
 		worktreesRoot = "/no-task-copies";
 		await parent.emit("session_shutdown");
@@ -1030,4 +1041,4 @@ test("based-on oracle: omp's extension applies the modeled policy at each step",
 			}
 		}
 	}));
-}, 60_000);
+}, 120_000);

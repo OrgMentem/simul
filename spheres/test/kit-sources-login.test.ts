@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { read } from "./kit-engine-fixture";
 import { kitSourceCli, sourceFixture, upstreamPath, write, type SourceDraft } from "./kit-source-fixture";
+import { HANG_MS } from "./scratch";
 
 const loginTest = "Use my Git login calls the credential helper only for the approved HTTPS host";
 
@@ -83,7 +84,7 @@ esac
 		async function source(verb: "resolve" | "add" | "check", request: object) {
 			const p = Bun.spawn([process.execPath, kitSourceCli, "source", verb, "-", "--json"], {
 				cwd: f.aProject, env: f.env, stdin: Buffer.from(JSON.stringify(request)),
-				stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(6_000),
+				stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(HANG_MS),
 			});
 			const [status, stdout, stderr] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
 			return { status, stdout, stderr };
@@ -164,7 +165,7 @@ test(`${loginTest} (named helper)`, async () => {
 			const [repo, remote, installed] = process.argv.slice(1);
 			console.log(fetchSource(repo, remote, undefined, true, undefined, installed).commit);
 		`, f.rel("named-cache"), named.url.href, trusted], {
-			cwd: f.aProject, env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(6_000),
+			cwd: f.aProject, env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(HANG_MS),
 		});
 		const [namedStatus, namedCommit, namedError] = await Promise.all([p.exited, new Response(p.stdout).text(), new Response(p.stderr).text()]);
 		if (namedStatus !== 0) throw new Error(namedError);
@@ -189,7 +190,7 @@ test("Kit refuses static HTTP before it starts downloading loose Git objects", a
 		const p = Bun.spawn([process.execPath, kitSourceCli, "source", "resolve", "-", "--json"], {
 			cwd: f.aProject, env: f.env,
 			stdin: Buffer.from(JSON.stringify({ input: new URL("/static.git#refs/heads/main", server.url).href })),
-			stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(5_000),
+			stdout: "pipe", stderr: "pipe", signal: AbortSignal.timeout(HANG_MS),
 		});
 		const [status, stdout] = await Promise.all([p.exited, new Response(p.stdout).text()]);
 		expect(status).toBe(1);

@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { Journal, Result } from "../src/move/apply.ts";
 import type { Hit, Manual, Plan, Search } from "../src/move/common.ts";
 import { cli, fixture, git, put, repo, type Fixture } from "./move-fixture.ts";
+import { HANG_MS } from "./scratch.ts";
 
 interface Status { journal: Journal | null; launch: { pid: number; started: string } | null; live: boolean }
 let f: Fixture | undefined;
@@ -41,7 +42,7 @@ test("status sees an enrolled process before it reads stdin or takes the moves l
 	try {
 		const file = path.join(fixtureData.moves, `${id}.launch`);
 		// The OS starts a real worker. Leave stdin open as a gate before the worker can take the moves lock.
-		const deadline = performance.now() + 2000;
+		const deadline = performance.now() + HANG_MS;
 		while (!fs.existsSync(file) && performance.now() < deadline) await Bun.sleep(10);
 		const active = fixtureData.json<Status>(["status", "--exec-id", id]);
 		expect(active).toMatchObject({ journal: null, live: true, launch: { pid: child.pid, started: expect.any(String) }, resume: { state: "blocked" } });

@@ -795,6 +795,11 @@ function V.bar(st, button, place, ny)
 			then tostring(#draft.selection) .. " items" else (draft.selection and draft.selection[1] and draft.selection[1].name or "")) else nil
 		if not st.recover_id and not (st.write.auto and st.write_busy) then table.insert(controls, apply_button(draft, button, action and not owner, verb)) end
 	elseif parked then
+		-- Kit takes no other change until then (`Write.act`).
+		if free then
+			line("Resume or discard the draft before you change Kit", if ny then "kit-only-dk" else nil)
+			if ny then dk_lines += 1 end
+		end
 		table.insert(controls, button("resume", "Resume draft", if action and free then "kit-w-resume" else nil, "is-primary" .. dk))
 		table.insert(controls, button("discard", "Discard draft", if action and free then "kit-w-discard" else nil, dk))
 		if ny then dk_controls += 2 end

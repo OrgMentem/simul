@@ -225,7 +225,9 @@ local function edit_pen(ctx: C.ViewCtx, agent: C.Agent, started: number?, whole:
 		return nil, nil, nil
 	end
 	local draft = ctx.ui.drafts[tostring(agent.pane)]
-	if draft ~= nil and (PENDING[draft.state] or draft.flights ~= nil or draft.stopping or draft.after_turn) then
+	-- A row that omp holds blocks it (lib/reply.luau `newest_held`), but while
+	-- you edit, the pen is the way out, beside any row too.
+	if draft ~= nil and (PENDING[draft.state] or (draft.resend == nil and require("./reply").newest_held(draft) ~= nil) or draft.stopping or draft.after_turn) then
 		return nil, nil, nil
 	end
 	local resend = if draft ~= nil then draft.resend else nil

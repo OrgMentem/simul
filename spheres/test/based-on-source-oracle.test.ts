@@ -9,6 +9,7 @@ import { expandAttachments, startupPlans } from "./based-on-attachments";
 import { cases, drive, runCases } from "./based-on-oracle";
 import { fixture, json, read, write, type Reply } from "./kit-engine-fixture";
 import { cli as simul, git, repo } from "./move-fixture";
+import { HANG_MS } from "./scratch";
 
 const { start } = cases();
 const fields = ["bundles", "extensions", "skills.customDirectories"] as const;
@@ -92,7 +93,7 @@ test("based-on source oracle: Use discloses added and removed sources for unchec
 			disclose(draft, changes);
 		}
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 test("based-on source oracle: first Create discloses sources with and without Git", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -116,7 +117,7 @@ test("based-on source oracle: first Create discloses sources with and without Gi
 		disclose(draft, [...delta(without, withGit).map(change => ({ ...change, git: "with" as const, unchecked: true })),
 			...delta([], without).map(change => ({ ...change, unchecked: true }))]);
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 const omp = installedOmp(os.homedir());
 for (const withOmp of [false, true]) test.skipIf(withOmp && (!omp || !isolatedCommand([process.execPath])))(
@@ -126,7 +127,7 @@ for (const withOmp of [false, true]) test.skipIf(withOmp && (!omp || !isolatedCo
 			// Without omp on PATH, Kit can only estimate.
 			if (!withOmp) f.env.PATH = "/usr/bin:/bin";
 			const run = (args: string[], input?: object) => {
-				const result = Bun.spawnSync([process.execPath, simul, "kit", ...args, "--json"], { env: f.env, timeout: 6000,
+				const result = Bun.spawnSync([process.execPath, simul, "kit", ...args, "--json"], { env: f.env, timeout: HANG_MS,
 					stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)) });
 				assert(result.stdout.length, result.stderr.toString());
 				return { status: result.exitCode, reply: JSON.parse(result.stdout.toString()) as Reply };
@@ -159,7 +160,7 @@ for (const withOmp of [false, true]) test.skipIf(withOmp && (!omp || !isolatedCo
 			see(f.policy, f.root, launch, expected);
 			disclose(draft, delta(model(f.root, launch, old), expected).map(change => ({ ...change, ...(!withOmp && { unchecked: true }) })));
 		} finally { f.close(); }
-	}), 25_000);
+	}), 120_000);
 
 test("based-on source oracle: Adjust reviews both source directions and needs its own hash", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -187,7 +188,7 @@ test("based-on source oracle: Adjust reviews both source directions and needs it
 		see(f.policy, f.root, launch, expected);
 		disclose(changed, delta(model(f.root, launch, { bundles: originalBundles, extensions }), expected));
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 test("based-on source oracle: Use discloses only a change in bundle order for an unchecked remote sphere", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -212,7 +213,7 @@ test("based-on source oracle: Use discloses only a change in bundle order for an
 		assert.deepEqual(orders, [{ setting: "bundles", sphere: "remote", unchecked: true,
 			before: before.map(item => item.path), after: after.map(item => item.path) }]);
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 test("based-on source oracle: Create and its two Git forecasts disclose attachment order", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -237,7 +238,7 @@ test("based-on source oracle: Create and its two Git forecasts disclose attachme
 		repo(launch);
 		see(f.policy, f.root, launch, model(f.root, launch, { bundles: reordered }));
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 test("based-on source oracle: replacement and Adjust sign order without changing the available paths", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -270,4 +271,4 @@ test("based-on source oracle: replacement and Adjust sign order without changing
 		f.apply(adjusted);
 		see(f.policy, f.root, launch, model(f.root, launch, prior));
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);

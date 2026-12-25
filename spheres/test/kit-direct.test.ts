@@ -383,7 +383,7 @@ test("Apply refuses when another host claims the Kit while it waits for the lock
 		expect(reply.refused).toBe("This Kit is managed on studio");
 		expect(fs.existsSync(file)).toBe(true);
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);
 
 test.if(process.platform === "darwin")("Move to Kit names an extended attribute and a plaintext secret, which Undo or Git would not keep safe", () => {
 	const f = fixture();

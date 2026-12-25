@@ -1169,6 +1169,8 @@ export type StreamItem = {
 	failed: boolean?,
 	started: number?,
 	ended: number?,
+	bg: string?,
+	job_end: number?,
 }
 
 export type IrcStart = { id: string, from: string, label: string? }
@@ -1824,7 +1826,7 @@ export type DraftState = "draft" | Status
 export type Resend = {
 	prompt: string,
 	turn: string,
-	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string?, predicted: string?, dropped: string? },
+	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string?, predicted: string?, dropped: string?, state: Status, detail: string?, id: string?, sent_text: string?, beside: boolean?, doubt: any? },
 	going: number?,
 	record: string?,
 	text: string?,
@@ -1834,6 +1836,8 @@ export type Resend = {
 }
 export type Draft = {
 	pane: number,
+	-- The send id of a cold hold's step, while it waits (not saved).
+	stepping: string?,
 	identity: Identity, -- refreshed from the list each time the block shows the agent
 	buf: any, -- lib/textedit.luau buffer
 	-- `buf` is for a form's password field (roster.luau `answer_field`): it is
@@ -1854,6 +1858,8 @@ export type Draft = {
 	-- An edit since that send reached into its text (Reply `touched`): a
 	-- queued steer or follow-up leaves the field whole, not only what follows.
 	sent_edited: boolean?,
+	-- The last send went beside the field (a quick reply, a command).
+	beside: boolean?,
 	-- The send in flight is a console's answer (lib/reply.luau `Reply.on_ack`
 	-- keeps no copy of it).
 	sent_console: boolean?,
@@ -1943,6 +1949,9 @@ export type Draft = {
 	-- should be pinned at the top of the composer, but leave the composer
 	-- empty").
 	flights: { Flight }?,
+	-- The warning on the field's text, kept while another message goes beside
+	-- it (lib/reply.luau `Reply.doubt`).
+	doubt: { text: string, state: Status, detail: string? }?,
 	recalling: string?, -- the queued send a recall is on its way for (not saved)
 	failed_at: number?, -- epoch s the send last failed, for the failure glyph's one shake (not saved)
 	sent_at: number?, -- epoch s the send was last taken, for the arrow's or chip's one send flourish (not saved)

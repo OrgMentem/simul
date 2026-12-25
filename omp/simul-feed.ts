@@ -2383,6 +2383,10 @@ type StreamItem = {
 	k: "text" | "think" | "call";
 	text?: string; title?: string; id?: string; name?: string; target?: string;
 	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
+	// The job of a command omp moved to the background, until its end is known.
+	bg?: string;
+	// When that job ended; `ended` stays the time the call left the turn.
+	job_end?: number;
 };
 type Job = { id: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
 
@@ -3648,6 +3652,10 @@ class Feed {
 			return;
 		}
 		if (message.customType === "irc:incoming") this.heard();
+		const results = message.customType === "async-result" ? obj(message.details)?.jobs : undefined;
+		if (Array.isArray(results)) {
+			for (const job of results) this.settleJob(obj(job)?.jobId, obj(job)?.status, at);
+		}
 		this.#wentOn(message.customType);
 	}
 
@@ -3832,6 +3840,36 @@ class Feed {
 		if (item) change(item);
 	}
 
+	// A command omp moved to the background: its result says nothing about how
+	// it ends.
+	markBackground(callId: unknown, details: unknown): void {
+		const job = obj(obj(details)?.async);
+		if (job?.state !== "running") return;
+		this.streamCall(callId, item => {
+			const name = item.name?.toLowerCase();
+			if (name === "bash" || name === "eval") item.bg = str(job.jobId) ?? "";
+		});
+	}
+
+	// How a background job ended (`async-result`, or its row in omp's job
+	// list): its result is known now. A cancelled job has no result, so its call
+	// stays unknown.
+	settleJob(id: unknown, status: unknown, at: number): void {
+		if (status !== "completed" && status !== "failed") return;
+		for (const item of this.items) {
+			if (item.bg === undefined || item.bg !== id) continue;
+			delete item.bg;
+			item.job_end = at;
+			if (status === "failed") {
+				item.failed = true;
+				this.countFailure(item.id);
+				const row = this.tools.find(tool => tool.id === item.id);
+				if (row) row.failed = true;
+			}
+			this.dirty();
+		}
+	}
+
 	pollJobs(): void {
 		try {
 			if (typeof this.ctx.getAsyncJobSnapshot !== "function") {
@@ -3849,6 +3887,11 @@ class Feed {
 					this.dropAsk();
 					this.dirty();
 				}
+			}
+			for (const value of snapshot.recent) {
+				const row = obj(value);
+				const end = num(row?.endTime);
+				this.settleJob(row?.id, row?.status, end !== null ? end / 1000 : nowS());
 			}
 			const jobs: Job[] = [];
 			for (const list of [snapshot.running, snapshot.recent]) {
@@ -4058,6 +4101,7 @@ class Feed {
 			if (out !== undefined) item.out = out;
 			if (message.isError === true) item.failed = true;
 		});
+		this.markBackground(message.toolCallId, message.details);
 		if (message.isError === true && typeof message.toolCallId === "string") {
 			const attempted = this.bashHands.get(message.toolCallId);
 			if (attempted) this.hands = this.hands.filter(hand => !attempted.includes(hand));
@@ -6809,6 +6853,7 @@ export default function simulFeed(pi: FeedApi) {
 		const cell = event.toolName === "eval" ? str(event.toolCallId) : null;
 		const job = cell !== null ? backgroundJob(obj(event.result)?.details) : null;
 		if (cell !== null && job !== null) f.cellJobs.set(cell, job);
+		f.markBackground(event.toolCallId, obj(event.result)?.details);
 		f.pollJobs();
 		if (Object.hasOwn(SIMUL_TOOLS, String(event.toolName)) && event.isError !== true) f.recordHand(obj(event.result)?.details, at);
 		if (event.toolName === "todo") {

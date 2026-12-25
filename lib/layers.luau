@@ -884,6 +884,7 @@ export type PromptRun = {
 	cwd: string?,
 	current: () -> boolean,
 	deliver: (string, string) -> (),
+	failed: (() -> ())?, -- the program gave no message: the tap says so
 }
 local prompts: { [string]: PromptRun } = {}
 
@@ -906,6 +907,12 @@ end
 function Layers.finish_prompt(id: string, run: PromptRun, raw: any): string?
 	if prompts[id] ~= run then return nil end
 	prompts[id] = nil
+	local why = Layers.deliver_prompt(run, raw)
+	if why ~= nil and run.failed ~= nil and run.current() then run.failed() end
+	return why
+end
+
+function Layers.deliver_prompt(run: PromptRun, raw: any): string?
 	if type(raw) ~= "table" or not VERSIONS[raw.simul_layer] or raw.simul_layer < 2 then
 		return "expected a version 2 or 3 prompt answer"
 	end

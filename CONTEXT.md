@@ -213,10 +213,10 @@ decides, not Simul.
 _Avoid_: hidden, muted, snoozed (you snooze agents)
 
 **Layer view**:
-How one layer shows: its place on a project card (beside the name, a widget
-on the header line, a row of its own, or off) and its card in cards by layer
-(a list, table or bars, one to three columns wide). The layer suggests it;
-your choice in the layer's sheet replaces it.
+How one layer shows: which of its facts go in a project card's header, in its
+own row there and on **New agent**, and the shape of its card in cards by layer
+(a list, table or bars). The layer suggests it; your choice in the layer's
+sheet replaces it.
 _Avoid_: style, layout, mode
 
 **Sheet** (of a layer):

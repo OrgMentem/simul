@@ -40,7 +40,6 @@ const doctorCapture = 'printf "%s|%s|%s|%s|%s\\n" "$1" "${OMP_PROFILE-unset}" "$
 test("doctor runs every scratch omp process without the caller's named profile, and stops each launch's own daemon", () => {
 	fixture((root, env) => {
 		const seen = path.join(root, "seen");
-		// Each program starts once before the doctor, which gives a launch 1 s.
 		const program = (name: string, body: string) => {
 			const file = path.join(root, name);
 			fs.writeFileSync(file, `#!/bin/sh\n[ "$1" = --version ] && exit 0\n${body}\n`, { mode: 0o755 });
@@ -57,7 +56,7 @@ test("doctor runs every scratch omp process without the caller's named profile, 
 		const scratch = output([process.execPath, "-e", `
 			import { doctor } from "./src/doctor.ts";
 			const r = await doctor({ extension: "extension/simul-spheres.ts", observer: "probes/observer.ts",
-				omp: ${JSON.stringify(omp)}, timeout: 1, keep: false, tmp: ${JSON.stringify(root)}, log() {} });
+				omp: ${JSON.stringify(omp)}, timeout: 30, keep: false, tmp: ${JSON.stringify(root)}, log() {} });
 			console.log(r.root);
 		`], { ...env, CAPTURE: seen });
 		// Two terminal launches and the RPC launch, each followed by `omp ps` in the same daemon folder: the
@@ -69,7 +68,7 @@ test("doctor runs every scratch omp process without the caller's named profile, 
 			line("--mode", "rpc"), line("ps", "rpc"),
 		]);
 	});
-}, 30_000);
+}, 120_000);
 
 test("doctor gives util-linux `script` one command string, with the omp path in the environment", () => {
 	fixture((root, env) => {
@@ -85,16 +84,18 @@ test("doctor gives util-linux `script` one command string, with the omp path in 
 		const shell = program(path.join(root, "shell"), '[ "$1" = --version ] && exit 0\nexport XDG_CONFIG_HOME=/caller\nexec /bin/sh "$@"');
 		program(path.join(root, "sleep"), "exit 0");
 		// A path that breaks a command string with the path pasted into it.
-		const omp = program(path.join(root, `o'mp $HOME`, "omp"), '[ "$1" = --version ] && exit 0\necho "omp $1 ${XDG_CONFIG_HOME##*/}" >> "$SEEN"');
+		// The observation and the markers end the doctor's wait for a launch.
+		const omp = program(path.join(root, `o'mp $HOME`, "omp"), '[ "$1" = --version ] && exit 0\necho "omp $1 ${XDG_CONFIG_HOME##*/}" >> "$SEEN"\n'
+			+ `printf '%s\\n' '{"agent":{"kind":"main"}}' > "$SIMUL_SPHERES_OBSERVE"\ntouch "\${SIMUL_SPHERES_OBSERVE%/*}/markers.txt" "\${SIMUL_SPHERES_OBSERVE%/*}/module-marker.txt"`);
 		output([process.execPath, "-e", `
 			import { doctor } from "./src/doctor.ts";
 			await doctor({ extension: "extension/simul-spheres.ts", observer: "probes/observer.ts",
-				omp: ${JSON.stringify(omp)}, timeout: 1, keep: false, tmp: ${JSON.stringify(root)}, log() {} });
+				omp: ${JSON.stringify(omp)}, timeout: 30, keep: false, tmp: ${JSON.stringify(root)}, log() {} });
 		`], { ...env, SEEN: seen, SHELL: shell });
 		const lines = fs.readFileSync(seen, "utf8").split("\n");
 		expect(lines.slice(0, 2)).toEqual([`-q|-c|exec "$SIMUL_SPHERES_DOCTOR_OMP" --no-session|/dev/null`, "omp --no-session config"]);
 	});
-}, 30_000);
+}, 120_000);
 
 test("doctor without `script` says that it cannot make a terminal, and gives no verdict", () => {
 	fixture((root, env) => {
@@ -107,7 +108,7 @@ test("doctor without `script` says that it cannot make a terminal, and gives no 
 		expect(printed).toBe("doctor cannot make a terminal: `script` is not on PATH");
 		expect(fs.readdirSync(root)).toEqual([]);
 	});
-}, 30_000);
+}, 120_000);
 
 test("doctor on Linux refuses a `script` that is not util-linux's, and gives no verdict", () => {
 	fixture((root, env) => {
@@ -124,7 +125,7 @@ test("doctor on Linux refuses a `script` that is not util-linux's, and gives no 
 		expect(printed).toBe(`doctor cannot make a terminal: ${script} is not util-linux \`script\``);
 		expect(fs.readdirSync(root)).toEqual(["script"]);
 	});
-}, 30_000);
+}, 120_000);
 
 test.each(["config.yml", "config.yaml"])("the probe copies private credentials from the named profile's %s", configName => {
 	fixture((root, env) => {

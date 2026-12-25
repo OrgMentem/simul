@@ -108,6 +108,8 @@ function managed(ctx: LocalState, scan: Scan, all = false): Managed[] {
 		const status = statusOf(ctx, record.id);
 		// An update made against another commit can take the source back: it is none until a check makes it again.
 		if (status.pending && status.pending.base !== record.commit) {
+			// A pending of an earlier Kit names no commit: the next daily check makes it again, not the one a day on.
+			if (status.pending.base === undefined) delete status.checkedAt;
 			delete status.pending;
 			if (status.health?.kind === "ref-moved" || status.health?.kind === "renamed") delete status.health;
 		}

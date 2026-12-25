@@ -3,7 +3,9 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { doctor } from "../src/doctor.ts";
-import { makeLab, ompEnv, rpc, tui } from "../probes/lab.ts";
+import { makeLab, ompEnv, ROOT, rpc, tui } from "../probes/lab.ts";
+import { HANG_MS } from "./scratch.ts";
+import { startOnce } from "./start-once.ts";
 
 // Brief 4C2B item 1: every launch of the lab that runs in no pane (`ompEnv`, `rpc`, `tui`, `doctor`) gives omp no
 // variable of the caller's terminal. One marker for each family of TERMINAL_VAR (src/why-cli.ts), and one variable
@@ -50,8 +52,17 @@ function seen(): Record<string, string> {
 beforeAll(() => {
 	fs.mkdirSync(bin);
 	// The fake omp: its whole environment, NUL separated, then exit. It comes first on the PATH of this process,
-	// which every launch passes on; doctor gets it by its path.
-	fs.writeFileSync(path.join(bin, "omp"), `#!/bin/sh\nenv -0 > ${JSON.stringify(out)}\n`, { mode: 0o755 });
+	// which every launch passes on; doctor gets it by its path. For doctor it also leaves what ends the wait for a
+	// launch, so the limit there stops only a hang.
+	fs.writeFileSync(path.join(bin, "omp"), `#!/bin/sh
+[ "$1" = --version ] && exit 0
+[ "$1" = ps ] && exit 0
+env -0 > ${JSON.stringify(`${out}.new`)} && mv ${JSON.stringify(`${out}.new`)} ${JSON.stringify(out)}
+[ -n "$SIMUL_SPHERES_OBSERVE" ] || exit 0
+printf '%s\\n' '{"agent":{"kind":"main"}}' > "$SIMUL_SPHERES_OBSERVE"
+touch "$(dirname "$SIMUL_SPHERES_OBSERVE")/markers.txt" "$(dirname "$SIMUL_SPHERES_OBSERVE")/module-marker.txt"
+`, { mode: 0o755 });
+	startOnce(path.join(bin, "omp"));
 	for (const v of Object.values(FAMILIES)) set(v, MARK);
 	set(STAY, MARK);
 	set("PATH", `${bin}:${process.env.PATH}`);
@@ -61,6 +72,8 @@ afterAll(() => {
 	else process.env[k] = v;
 	fs.rmSync(tmp, { recursive: true, force: true });
 	fs.rmSync(lab.dir, { recursive: true, force: true });
+	// `bun test` fires no exit event, so the lab's own cleanup never runs here.
+	if (!process.env.SIMUL_SPHERES_PROBE_ROOT) fs.rmSync(ROOT, { recursive: true, force: true });
 });
 
 const launches: [string, () => Promise<Record<string, string>>][] = [
@@ -69,7 +82,7 @@ const launches: [string, () => Promise<Record<string, string>>][] = [
 		"rpc",
 		async () => {
 			fs.rmSync(out, { force: true });
-			await rpc(lab, lab.home, [], { timeoutMs: 10_000, settleMs: 0, until: () => fs.existsSync(out) && fs.statSync(out).size > 0 });
+			await rpc(lab, lab.home, [], { timeoutMs: HANG_MS, settleMs: 0, until: () => fs.existsSync(out) && fs.statSync(out).size > 0 });
 			return seen();
 		},
 	],
@@ -77,7 +90,7 @@ const launches: [string, () => Promise<Record<string, string>>][] = [
 		"tui",
 		async () => {
 			fs.rmSync(out, { force: true });
-			await tui(lab, lab.home, [], { timeoutMs: 10_000, settleMs: 0, until: () => fs.existsSync(out) && fs.statSync(out).size > 0 });
+			await tui(lab, lab.home, [], { timeoutMs: HANG_MS, settleMs: 0, until: () => fs.existsSync(out) && fs.statSync(out).size > 0 });
 			return seen();
 		},
 	],
@@ -85,7 +98,7 @@ const launches: [string, () => Promise<Record<string, string>>][] = [
 		"doctor",
 		async () => {
 			fs.rmSync(out, { force: true });
-			await doctor({ extension: path.join(import.meta.dir, "..", "extension", "simul-spheres.ts"), observer: path.join(import.meta.dir, "..", "probes", "observer.ts"), omp: path.join(bin, "omp"), timeout: 2, keep: false, tmp, log: () => {} });
+			await doctor({ extension: path.join(import.meta.dir, "..", "extension", "simul-spheres.ts"), observer: path.join(import.meta.dir, "..", "probes", "observer.ts"), omp: path.join(bin, "omp"), timeout: 30, keep: false, tmp, log: () => {} });
 			return seen();
 		},
 	],
@@ -96,7 +109,7 @@ for (const [name, launch] of launches)
 		let env: Record<string, string> = {};
 		beforeAll(async () => {
 			env = await launch();
-		}, 30_000);
+		}, 120_000);
 		test(`${name}: omp started, and ${STAY} stays`, () => {
 			expect(env[STAY]).toBe(MARK);
 		});

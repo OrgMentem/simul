@@ -44,10 +44,12 @@ export function seedMerge(start: Raw | null, source: "seed" | "import", entries:
 		}
 		const addKeys: string[] = [], addPaths: string[] = [];
 		if (source === "import") {
+			// A value here that is not a list stays as written.
+			const listed = found.auto_adds == null || Array.isArray(found.auto_adds);
 			const oldAdds = array(found.auto_adds);
 			const have = new Set(oldAdds.map(a => isMap(a) && a.kind === "folder" ? folderPath(a.value, home) : null));
 			have.add(first);
-			const added = array(e.auto_adds).filter(a => {
+			const added = array(listed ? e.auto_adds : []).filter(a => {
 				if (!isMap(a) || a.kind !== "folder") return !oldAdds.some(b => Bun.deepEquals(a, b));
 				const p = folderPath(a.value, home);
 				if (!p || have.has(p)) return false;

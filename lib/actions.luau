@@ -327,8 +327,9 @@ type FormFocus = { original: number, expected: number, previous: number? }
 type FormProgress = Ask.Progress & { at: number, pane: number, ask: string, sf: string?, focus: FormFocus? }
 local forms: { [string]: FormProgress } = {}
 -- The first message of each agent this half started (by pane), and when it
--- went, while omp may still refuse it (`watch_starts`).
-local starts: { [number]: { text: string, at: number } } = {}
+-- went, while omp may still refuse it (`watch_starts`); `seen`: Tern listed
+-- the agent; `typed`: Tern gave it the message.
+local starts: { [number]: { text: string, at: number, seen: boolean?, typed: boolean? } } = {}
 -- The text each resumed session's composer gets (by pane), and when its
 -- resume went, while omp starts (`watch_starts`).
 local fills: { [number]: { text: string, at: number } } = {}
@@ -2923,12 +2924,16 @@ end
 -- says so. The start's ack is long done (the sheet closed at it), and omp
 -- keeps the text in its own field. A new omp writes no receipts until its
 -- feed binds, and one with no feed never does: its watch runs out quietly.
+-- Tern holds the message until the program is ready: when the program ends
+-- first, or Tern cannot deliver, the text goes on the clipboard. Tern may
+-- list a new pane a little late.
 function Actions.watch_starts(cx: any, ctx: Ctx)
 	-- A resumed session's text goes in once omp shows its composer; after
 	-- START_WATCH_S it goes on the clipboard, whole, and a toast says so.
 	-- Messages that run out in one look go there together, oldest first, so
 	-- no copy replaces another.
 	local lost: { { text: string, at: number } } = {}
+	local unsent: { { text: string, at: number, why: string } } = {}
 	local stale = 0
 	for pane, fill in fills do
 		-- One that waited as long as a record may (a window closed
@@ -2942,17 +2947,6 @@ function Actions.watch_starts(cx: any, ctx: Ctx)
 			fills[pane] = nil
 			fills_dirty = true
 			table.insert(lost, fill)
-		end
-	end
-	if #lost > 0 then
-		table.sort(lost, function(a: { text: string, at: number }, b: { text: string, at: number }): boolean return a.at < b.at end)
-		local texts: { string } = {}
-		for _, fill in lost do table.insert(texts, fill.text) end
-		local joined = table.concat(texts, "\n\n")
-		local said = give_back(cx, ctx, joined)
-		if ctx.toast ~= nil then
-			ctx.toast(cx, if #lost == 1 then "Your message did not reach the resumed session" else "Your messages did not reach the resumed sessions",
-				if said ~= "" then (if stale == #lost then "It waited too long" else "omp showed no message field") .. (if #lost == 1 then said else ". Your messages are on the clipboard.") else simul.clip(joined, 300))
 		end
 	end
 	for pane, start in starts do
@@ -2971,9 +2965,38 @@ function Actions.watch_starts(cx: any, ctx: Ctx)
 						ctx.toast(cx, "The new agent did not take its first message", "The text is back in omp's field.")
 					end
 				end
+				start.typed = true
 				break
 			end
 		end
+		if starts[pane] == nil then
+			continue
+		end
+		local what, why = ctx.verbs.held_prompt(cx, pane)
+		if what == "typed" or what == "pending" then
+			start.seen, start.typed = true, start.typed or what == "typed"
+		elseif not start.typed and (what == "failed" or (what == "gone" and (start.seen or ctx.now - start.at >= 10))) then
+			starts[pane] = nil
+			table.insert(unsent, { text = start.text, at = start.at, why = if what == "failed" then why or "Tern could not deliver it" else "It ended first" })
+		end
+	end
+	-- Everything that is lost in one look goes there in one copy.
+	local texts: { { text: string, at: number } } = table.clone(lost)
+	for _, start in unsent do table.insert(texts, start) end
+	if #texts == 0 then return end
+	table.sort(texts, function(a: { text: string, at: number }, b: { text: string, at: number }): boolean return a.at < b.at end)
+	local parts: { string } = {}
+	for _, one in texts do table.insert(parts, one.text) end
+	local joined = table.concat(parts, "\n\n")
+	local said = give_back(cx, ctx, joined)
+	if ctx.toast == nil then return end
+	if said ~= "" and #texts > 1 then said = ". Your messages are on the clipboard." end
+	if #lost > 0 then
+		ctx.toast(cx, if #lost == 1 then "Your message did not reach the resumed session" else "Your messages did not reach the resumed sessions",
+			if said ~= "" then (if stale == #lost then "It waited too long" else "omp showed no message field") .. said else simul.clip(joined, 300))
+	end
+	for _, start in unsent do
+		ctx.toast(cx, "The new agent did not take its first message", if said ~= "" then start.why .. said else simul.clip(start.text, 300))
 	end
 end
 

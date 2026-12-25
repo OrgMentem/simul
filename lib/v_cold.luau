@@ -103,7 +103,8 @@ function V.pending(ui: any, pane: number): boolean
 	return state(ui).held[pane] ~= nil
 end
 
-function V.cancel(roster: any, pane: number)
+-- `why`: a quick reply that waited and is not in the field says it did not go.
+function V.cancel(roster: any, pane: number, why: string?)
 	local s = state(roster.ui)
 	local pending = s.held[pane]
 	if pending ~= nil and pending.offer ~= nil and not pending.chosen then log(roster, pending.offer, "choice", "cancel") end
@@ -112,6 +113,9 @@ function V.cancel(roster: any, pane: number)
 		-- reply's option or a sign-in's done) leaves no text behind.
 		if pending.still == nil or pending.still() then restore_text(roster, pane, pending.text) end
 		local draft = roster.ui.drafts[tostring(pane)]
+		if why ~= nil and not pending.own and (draft == nil or draft.buf.text ~= pending.text) then
+			roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
+		end
 		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
@@ -137,14 +141,15 @@ local function valid(roster: any, pane: number, pending: any): boolean
 		and agent.state == "idle" and Cold.cold(agent, os.time())
 end
 
--- Ends a held send that its agent's session no longer fits, and says so: on
--- the field when it holds the message, else in a notice. Your own edit of the
--- field, or a turn that asks no more (`still`), ends it with no word; the
--- outcome of a step's command (another send than `last`) says its own.
-local function stop(roster: any, pane: number)
+-- Ends a held send that its agent's session no longer fits (or for `reason`),
+-- and says so: on the field when it holds the message, else in a notice. Your
+-- own edit of the field, or a turn that asks no more (`still`), ends it with
+-- no word; the outcome of a step's command (another send than `last`) says its
+-- own.
+local function stop(roster: any, pane: number, reason: string?)
 	local pending = state(roster.ui).held[pane]
 	local told = pending ~= nil and (pending.still == nil or pending.still()) and draft_text(roster.ui, pane) == pending.draft_text
-	V.cancel(roster, pane)
+	V.cancel(roster, pane, if pending ~= nil and draft_text(roster.ui, pane) ~= pending.draft_text then "the draft changed" else nil)
 	local draft = roster.ui.drafts[tostring(pane)]
 	if told and agent_of(roster, pane) == nil then
 		-- Its card is gone too.
@@ -154,12 +159,14 @@ local function stop(roster: any, pane: number)
 	if not told or draft == nil or Reply.in_flight(draft) then return end
 	local warned = draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done"
 	if warned and draft.id ~= pending.last then return end
-	local why = "the session changed or could not be read"
+	local why = reason or "the session changed or could not be read"
 	if draft.buf.text == pending.text or (pending.own and draft.predicted == nil and Reply.text(draft) ~= "") then
 		-- One that may have arrived still asks before another send.
 		if draft.state == "unconfirmed" then return end
 		Reply.keep_guess(draft)
 		draft.state, draft.detail, draft.failed_at = "failed", "Not sent: " .. why .. ". Send it again", os.time()
+		-- The message that goes first leaves this said (Reply.action).
+		if reason ~= nil then Reply.doubt(draft) end
 	else
 		roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
 	end
@@ -174,31 +181,60 @@ end
 local function deliver(roster: any, pane: number, pending: any)
 	local s = state(roster.ui)
 	if s.held[pane] ~= pending then return end
+	-- Never to another omp session, also after a wait.
+	local agent = agent_of(roster, pane)
+	if agent == nil or agent.omp_session ~= pending.session then
+		stop(roster, pane)
+		redraw(roster)
+		return
+	end
 	-- The card asks something else now (`still`): the send goes nowhere and
-	-- leaves neither its text nor a bypass behind.
-	if pending.still ~= nil and not pending.still() then
-		V.cancel(roster, pane)
+	-- leaves neither its text nor a bypass behind. So does a field that
+	-- changed with no key of V.key's (an image, a long paste, a quote): it
+	-- ends the hold as your own edit does, and keeps all.
+	local draft = roster.ui.drafts[tostring(pane)]
+	-- An image on its way into the field: it ends the hold if it comes
+	-- (roster.luau `attach_token`).
+	if draft ~= nil and roster.pasting ~= nil and roster.pasting[draft.buf] ~= nil then
+		tern.timer(150, function() deliver(roster, pane, pending) end)
+		return
+	end
+	local changed = draft_text(roster.ui, pane) ~= pending.draft_text
+	if changed or pending.still ~= nil and not pending.still() then
+		V.cancel(roster, pane, if changed then "the draft changed" else nil)
 		redraw(roster)
 		return
 	end
 	s.held[pane], s.bypass[pane] = nil, pending.text
 	restore_text(roster, pane, pending.text)
+	-- You confirmed your own message before its step: its warning asks no more.
+	local own = roster.ui.drafts[tostring(pane)]
+	if pending.own and own ~= nil then own.doubt = nil end
 	pending.send(pending.text)
 	redraw(roster)
 end
 
 -- Keep the draft intact. Require both the command receipt and fresh feed facts
--- before a second command or the held message can follow it.
-local function command(roster: any, pane: number, text: string, run: (string) -> (), ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
+-- before a second command or the held message can follow it. Once the hold has
+-- ended (`live`), the wait ends too and says nothing: the command's own
+-- receipt settles the draft.
+local function command(roster: any, pane: number, text: string, run: (string) -> (), live: () -> boolean, ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
 	local before = roster.ui.drafts[tostring(pane)]
 	if before ~= nil and Reply.in_flight(before) then failed(); return end
 	run(text)
 	local draft = roster.ui.drafts[tostring(pane)]
 	local id = if draft ~= nil then draft.id else nil
 	if id == nil then failed(); return end
+	-- The step goes as a prompt: its `sent` leaves a warning kept for the
+	-- field's text alone (Reply.on_ack), or it would end this wait.
+	(draft :: any).stepping = id
 	local start = tern.now()
 	local function look()
 		local current = roster.ui.drafts[tostring(pane)]
+		if not live() then
+			if current ~= nil and current.stepping == id then current.stepping = nil end
+			return
+		end
 		if current == nil or current.id ~= id then failed(); return end
 		if not Reply.in_flight(current) and current.state ~= "sent" then failed(); return end
 		if tern.now() - start >= (timeout_ms or 30000) then
@@ -226,12 +262,12 @@ end
 
 -- Snapcompact first; when it refuses, `/shake` (no model call) before `done`.
 local function snap_or_shake(roster: any, pane: number, session: string?, from: string, run: (string) -> (), live: () -> boolean, done: () -> (), failed: () -> (), detail: string?)
-	command(roster, pane, Cold.UNCOMPACT_SNAP, run, function(agent: any): boolean
-		return live() and restored(agent, session, from) ~= nil
+	command(roster, pane, Cold.UNCOMPACT_SNAP, run, live, function(agent: any): boolean
+		return restored(agent, session, from) ~= nil
 	end, function()
 		if restored(agent_of(roster, pane), session, from) ~= "refused" then done(); return end
-		command(roster, pane, "shake", run, function(agent: any): boolean
-			return live() and agent ~= nil and agent.omp_session == session
+		command(roster, pane, "shake", run, live, function(agent: any): boolean
+			return agent ~= nil and agent.omp_session == session
 		end, done, failed, nil, detail)
 	end, failed, nil, detail)
 end
@@ -265,8 +301,8 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 			-- An unconfirmed restore of this summary sends the next try down
 			-- the ordinary path, as V.hold's own restore does: its resend would
 			-- wait on a confirmation.
-			command(roster, pane, Cold.UNCOMPACT_FULL, pending.command, function(a: any): boolean
-				return live() and restored(a, pending.session, pending.compaction) ~= nil
+			command(roster, pane, Cold.UNCOMPACT_FULL, pending.command, live, function(a: any): boolean
+				return restored(a, pending.session, pending.compaction) ~= nil
 			end, function() deliver(roster, pane, pending) end, function()
 				s.full_failed[pane] = pending.compaction
 				fail()
@@ -274,8 +310,8 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 		elseif plan.cmd ~= nil then
 			-- A summary with no size before it offers the steps of a card with
 			-- none (Cold.prices): the step's own command, then the message.
-			command(roster, pane, plan.cmd, pending.command, function(a: any): boolean
-				return live() and a ~= nil and a.omp_session == pending.session
+			command(roster, pane, plan.cmd, pending.command, live, function(a: any): boolean
+				return a ~= nil and a.omp_session == pending.session
 			end, function() deliver(roster, pane, pending) end, fail)
 		else fail() end
 	end
@@ -318,8 +354,8 @@ local function run_choice(roster: any, pane: number, pending: any)
 	if cmd == nil or cmd == "" then send(); return end
 	-- The command's outcome comes from omp's own run (lib/actions.luau); a
 	-- compaction can take minutes.
-	command(roster, pane, cmd, pending.command, function(a: any): boolean
-		return live() and a ~= nil and a.omp_session == pending.session
+	command(roster, pane, cmd, pending.command, live, function(a: any): boolean
+		return a ~= nil and a.omp_session == pending.session
 	end, send, fail, 300000, "Compaction not confirmed; the message stays in the field")
 end
 
@@ -356,7 +392,8 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	local last = if now_draft ~= nil then now_draft.id else nil
 	local pending = s.held[pane]
 	if pending ~= nil then
-		if pending.text ~= text then V.cancel(roster, pane)
+		if pending.text ~= text then
+			if pending.own and not own then stop(roster, pane, "another message went first") else V.cancel(roster, pane, "another message went first") end
 		elseif pending.stage == "offer" then pick_held(roster, pane, pending.offer.default); return true
 		else return true end
 	end
@@ -416,8 +453,10 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			pending.stage, pending.chosen, pending.followed = "restoring", true, true
 			s.pop[pane] = nil
 			log(roster, pending.offer, "choice", "full")
-			command(roster, pane, Cold.UNCOMPACT_FULL, run, function(current: any): boolean
-				return s.held[pane] == pending and restored(current, pending.session, summary.id) ~= nil
+			command(roster, pane, Cold.UNCOMPACT_FULL, run, function(): boolean
+				return s.held[pane] == pending
+			end, function(current: any): boolean
+				return restored(current, pending.session, summary.id) ~= nil
 			end, function()
 				deliver(roster, pane, pending)
 			end, function()
@@ -685,7 +724,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		if s.held[pane] ~= nil and s.held[pane].stage == "offer" then pick_held(roster, pane, way); return true end
 		-- A send still waiting for the judge gives way to the plan: its message
 		-- goes back to the field, to be sent with the plan.
-		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane) end
+		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane, "you picked a step") end
 		s.plan[pane] = plan_for(f, way)
 		s.pop[pane] = nil
 	elseif act == "cold-set" then
@@ -733,7 +772,7 @@ function V.key(roster: any, key: any, edit: (number) -> ()): boolean
 			if pending.stage == "offer" then pick_held(roster, pane, pending.offer.default) end
 			return true
 		end
-		if roster.ui.editing == pane and (key.text ~= nil or key.name == "backspace" or key.name == "delete" or key.name == "paste") then V.cancel(roster, pane) end
+		if roster.ui.editing == pane and (key.text ~= nil or key.name == "backspace" or key.name == "delete" or key.name == "paste") then V.cancel(roster, pane, "the draft changed") end
 	end
 	return false
 end

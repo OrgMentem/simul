@@ -51,27 +51,31 @@ function Fx.origin(value: string): (string?, string)
 end
 
 -- The new-agent form started `pane`: its card drops in once the list shows it
--- (in whatever lane it lands), at once when the list has it already.
-function Fx.started(roster: any, pane: number)
+-- (in whatever lane it lands), at once when the list has it already. Here and in
+-- `listed`: true for an agent that shows no card, as the shown spheres hide it.
+function Fx.started(roster: any, pane: number): boolean
 	if Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) ~= nil then
 		roster.started_at[pane] = tern.now()
 		Fx.render_later(roster, Fx.STARTED_MS + 100)
-		return
+		return require("./focus_view").hidden(roster, pane)
 	end
 	roster.starting[pane] = tern.now()
+	return false
 end
 
 -- A new list arrived (roster.luau `adopt`): a started agent that shows in it
 -- for the first time drops in; one that never showed is forgotten.
-function Fx.listed(roster: any, list: any)
+function Fx.listed(roster: any, list: any): boolean
 	if next(roster.starting) == nil then
-		return
+		return false
 	end
+	local hidden = false
 	local now = tern.now() :: number
 	for _, agent in list.agents do
 		if roster.starting[agent.pane] ~= nil then
 			roster.starting[agent.pane] = nil
 			roster.started_at[agent.pane] = now
+			hidden = require("./focus_view").hidden(roster, agent.pane) or hidden
 			Fx.render_later(roster, Fx.STARTED_MS + 100)
 		end
 	end
@@ -80,6 +84,7 @@ function Fx.listed(roster: any, list: any)
 			roster.starting[pane] = nil
 		end
 	end
+	return hidden
 end
 
 local function live(stamps: { [any]: number }, ms: number): { [any]: boolean }?

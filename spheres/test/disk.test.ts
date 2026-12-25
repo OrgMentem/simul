@@ -702,3 +702,9 @@ test("a new file takes its place with one name, so a death during the write leav
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test("import keeps auto_adds that are not a list", () => {
+	const raw = { version: 2, owner: "tools", spheres: [{ name: "m", projects_folder: "~/m", auto_adds: "~/kept" }] };
+	const added = [{ kind: "folder", value: "~/x" }];
+	expect((seedMerge(raw, "import", [{ name: "m", projects_folder: "~/m", auto_adds: added }], "/Users/u").raw.spheres as { auto_adds: unknown }[])[0].auto_adds).toBe("~/kept");
+});

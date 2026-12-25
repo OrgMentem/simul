@@ -6,6 +6,7 @@ import { expect } from "bun:test";
 import "./omp-natives.ts";
 import type { Plan } from "../src/move/common.ts";
 import type { Result } from "../src/move/apply.ts";
+import { HANG_MS } from "./scratch.ts";
 
 export const cli = path.resolve(import.meta.dir, "../../bin/simul");
 
@@ -27,7 +28,7 @@ export function repo(dir: string) {
 	git(dir, "-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "base", "--allow-empty");
 }
 export function fixture() {
-	const root = fs.realpathSync(fs.mkdtempSync("/tmp/simul-move-")), home = path.join(root, "home");
+	const root = fs.realpathSync(fs.mkdtempSync(`/tmp/simul-move-${process.pid}-`)), home = path.join(root, "home");
 	const from = path.join(root, "old", "app"), to = path.join(root, "new", "app");
 	const config = path.join(home, "config"), spheres = path.join(config, "simul", "spheres.json");
 	const search = path.join(root, "search"), moves = path.join(root, "moves"), omp = path.join(root, "omp-stub"), calls = path.join(root, "calls");
@@ -78,7 +79,7 @@ mv "$2" "$3" && printf '%s\n' "$3"
 	function cmd(args: string[], input?: object, extra?: NodeJS.ProcessEnv) {
 		const preload = extra?.MOVE_TEST_CLOCK ? ["--preload", path.join(import.meta.dir, "move-clock.ts")] : [];
 		return spawnSync(process.execPath, [...preload, cli, "move", ...args, "--json"],
-			{ encoding: "utf8", timeout: 20000, env: { ...env, ...extra }, input: input && JSON.stringify(input) });
+			{ encoding: "utf8", timeout: HANG_MS, env: { ...env, ...extra }, input: input && JSON.stringify(input) });
 	}
 	function json<T>(args: string[], input?: object, extra?: NodeJS.ProcessEnv): T {
 		const r = cmd(args, input, extra);

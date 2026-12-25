@@ -377,7 +377,8 @@ end
 --   since  when the last call started, while it runs
 --   fails  failed runs of the last call's input this turn, when 2 or more
 --   files  distinct files edited or written
---   tests  "pass" or "fail": the last test run that ended
+--   tests  "pass" or "fail": the last test run; nil while that run is in the
+--          background and its end is unknown (`item.bg`)
 function Steps.facts(items: { C.StreamItem }?): C.Step?
 	if items == nil or #items == 0 then
 		return nil
@@ -430,7 +431,7 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 			end
 		end
 		if name == "bash" and not running and Steps.words({ name = name, target = item.target, full = item.full }) == "Running tests" then
-			out.tests = if item.failed then "fail" else "pass"
+			out.tests = if item.bg ~= nil then nil elseif item.failed then "fail" else "pass"
 		end
 		-- The target too: a message's input is its text, the same text can go to several agents.
 		if last ~= nil and item.failed and item.full ~= nil and item.full == last.full and item.name == last.name and item.target == last.target then

@@ -3120,6 +3120,63 @@ do
 	ctx.now = NOW + Actions.START_WATCH_S + 1
 	Actions.watch_starts(nil, ctx)
 	check("watch: it ends after START_WATCH_S", #world.toasts == 0 and not Actions.watching())
+
+	-- Two lost at one look go on the clipboard together, oldest first.
+	Actions.reset()
+	world = new_world()
+	world.unreceipted = true
+	ctx = make_ctx(world)
+	local joined = {}
+	ctx.copy = function(_cx, text) table.insert(joined, text) end
+	started(world, ctx)
+	world.fill_ready = false
+	Actions.restore_fills({ ["7009"] = { text = "for the old session", at = NOW - Actions.START_WATCH_S - 5 } })
+	world.held, world.held_error = "failed", "omp needs updating"
+	Actions.watch_starts(nil, ctx)
+	check("watch: messages lost at one look share the clipboard", #joined == 1 and joined[1] == "for the old session\n\nbuild the importer" and #world.toasts == 2
+		and world.toasts[2].detail == "omp needs updating. Your messages are on the clipboard.", show(world.toasts) .. show(joined))
+
+	-- omp's receipt goes before Tern's row.
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5), row(6), row(7001) })
+	joined = {}
+	ctx.copy = function(_cx, text) table.insert(joined, text) end
+	started(world, ctx)
+	settle(world, 7001, "taken")
+	world.held = "gone"
+	ctx.now = NOW + 12
+	Actions.watch_starts(nil, ctx)
+	check("watch: a message omp took is not lost with its pane", #world.toasts == 0 and #joined == 0 and not Actions.watching(), show(world.toasts))
+
+	-- Tern holds the message until omp is ready: an omp that ends first, or
+	-- an undeliverable message, gives the text back.
+	for _, case in {
+		{ "it ends before it takes the message", { "pending", "gone" }, "It ended first. Your message is on the clipboard." },
+		{ "Tern cannot deliver", { "failed" }, "omp needs updating. Your message is on the clipboard." },
+		{ "Tern never lists it", { "gone", "gone" }, "It ended first. Your message is on the clipboard." },
+		{ "it ends after it took the message", { "pending", "typed", "gone" }, nil },
+		{ "Tern lists it late", { "gone", "pending", "typed" }, nil },
+	} :: { any } do
+		Actions.reset()
+		world = new_world()
+		world.unreceipted = true
+		ctx = make_ctx(world)
+		local copied = {}
+		ctx.copy = function(_cx, text) table.insert(copied, text) end
+		started(world, ctx)
+		for i, what in case[2] do
+			world.held, world.held_error = what, if what == "failed" then "omp needs updating" else nil
+			ctx.now = NOW + (if i == #case[2] then 12 else 1)
+			Actions.watch_starts(nil, ctx)
+		end
+		local toast = world.toasts[1]
+		if case[3] == nil then
+			check("watch: no toast when " .. case[1], toast == nil and #copied == 0, show(world.toasts))
+		else
+			check("watch: the text comes back when " .. case[1], #world.toasts == 1 and toast.detail == case[3] and #copied == 1 and copied[1] == "build the importer" and not Actions.watching(), show(world.toasts))
+		end
+	end
 end
 
 do

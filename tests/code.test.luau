@@ -120,6 +120,21 @@ local from = os.clock()
 check("thousands of list markers on one line read fast",
 	Code.paths(markers .. "[a](x.md)", base) == markers .. "[a](/Users/me/proj/x.md)" and os.clock() - from < 1)
 check("a cut card still resolves its paths", U.md("[a](x.md)", nil, "/repo", true).c[1].p.text == "[a](/repo/x.md)")
+check("a folder with a space, a parenthesis or a quote keeps each destination whole",
+	Code.paths("[g]: d/x.md \"t\"", "/r/a b") == "[g]: </r/a b/d/x.md> \"t\""
+		and Code.paths("[x](docs/a(1).md) [y](b.md)", "/r/a b") == "[x](</r/a b/docs/a(1).md>) [y](</r/a b/b.md>)"
+		and Code.paths("[y](a.md \"t\")", "/r/a)b") == "[y](</r/a)b/a.md> \"t\")"
+		and Code.paths("[y](<a c.md>) [z](d.md)", "/r/a>b") == "[y](</r/a%3Eb/a c.md>) [z](/r/a%3Eb/d.md)"
+		and Code.paths("<img src=\"p.png\"> <img src='q.png'>", "/r/a\"b'c") == "<img src=\"/r/a%22b%27c/p.png\"> <img src='/r/a%22b%27c/q.png'>")
+check("a destination with an open parenthesis, or none, stays as written",
+	Code.paths("[x](docs/a(1 b) []( [z]() ](", base) == "[x](docs/a(1 b) []( [z]() ](")
+for _, run in { "![", "](", "](<", "<img ", "![a](", "](a(", "> <img ", "](<a", "[a](b)", "]((" } do
+	local long = string.rep(run, 65536 // #run)
+	local from = os.clock()
+	Code.pictures(long)
+	Code.paths(long .. " ](x)", base)
+	check("a long run of `" .. run .. "` takes no long time", os.clock() - from < 1, tostring(os.clock() - from))
+end
 check("the picture files of a text are its image paths, each once, without addresses, inline data and plain links",
 	table.concat(Code.pictures("![a](/a.gif) ![b](</my dir/b.png> \"t\") ![a](/a.gif) [c](/c.md)\n<img alt=\"x\" src=\"/d.png\" width=\"4\"> <IMG SRC='~/e.png'>"
 		.. " <img src=file:///f.png> ![g](https://x.io/g.png) <img src=\"data:image/png;base64,AA\"> ![h](#top) ![]()"), "|")

@@ -53,13 +53,13 @@ function Code.folder(cwd: string?): boolean
 	return cwd ~= nil and string.sub(cwd, 1, 1) == "/" and string.find(cwd, "[%c\\]") == nil
 end
 
-local ESCAPES = { ["%"] = "%25", ["#"] = "%23", ["?"] = "%3F" }
+local ESCAPES = { ["%"] = "%25", ["#"] = "%23", ["?"] = "%3F", ["<"] = "%3C", [">"] = "%3E", ['"'] = "%22", ["'"] = "%27" }
 
 -- A `Code.folder` as the start of a destination, with its `/`. What Tern
 -- reads there as more than a name is escaped: `%XX`, a `#` position and, in
--- an image, a `?` query.
+-- an image, a `?` query; so is what would end a `<…>` or a quoted `src`.
 local function folder_base(cwd: string): string
-	local dir = string.gsub(cwd, "[%%#%?]", ESCAPES)
+	local dir = string.gsub(cwd, "[%%#%?<>\"']", ESCAPES)
 	return if string.sub(dir, -1) == "/" then dir else dir .. "/"
 end
 
@@ -93,21 +93,78 @@ local function image_tag(tag: string, base: string): string
 	return head .. '"' .. full_path(src, base) .. '"' .. tail
 end
 
+-- A destination made full, as Markdown takes it: one with a space or a
+-- parenthesis in the `<…>` form.
+local function written(src: string, base: string): string
+	local full = full_path(src, base)
+	if full == src or string.find(full, "[%s()]") == nil then
+		return full
+	end
+	return "<" .. string.gsub(full, "[<>]", ESCAPES) .. ">"
+end
+
+-- Every `](dest)` with a bare destination, which ends at a space or at the
+-- parenthesis that closes it: `](docs/a(1).md)`. One pass over the text.
+local function bare_paths(text: string, base: string): string
+	local out: { string } = {}
+	local copied, at = 1, 1
+	while true do
+		local open = string.find(text, "](", at, true)
+		if open == nil then
+			break
+		end
+		local from, depth = open + 2, 0
+		local stop, look = #text + 1, from
+		while true do
+			local pos = string.find(text, "[%s()]", look)
+			if pos == nil then
+				break
+			end
+			local char = string.sub(text, pos, pos)
+			if char == "(" then
+				depth += 1
+			elseif char == ")" and depth > 0 then
+				depth -= 1
+			else
+				stop = pos
+				break
+			end
+			look = pos + 1
+		end
+		-- With a parenthesis left open it is no destination.
+		if depth == 0 and stop > from and string.sub(text, from, from) ~= "<" then
+			table.insert(out, string.sub(text, copied, from - 1))
+			table.insert(out, written(string.sub(text, from, stop - 1), base))
+			copied = stop
+		end
+		at = stop
+	end
+	if copied == 1 then
+		return text
+	end
+	table.insert(out, string.sub(text, copied))
+	return table.concat(out)
+end
+
+-- `text` up to its last `>`, and the rest: a pattern that needs a `>` would
+-- look for one from every start in the rest.
+local function closed(text: string): (string, string)
+	local last = string.find(text, ">[^>]*$") or 0
+	return string.sub(text, 1, last), string.sub(text, last + 1)
+end
+
 -- The destinations in prose (no code span): every `](dest)` and `](<dest>)`
--- of a link or an image, and `<img src=…>`. A full path with a space takes
--- the `<…>` form.
+-- of a link or an image, and `<img src=…>`.
 local function prose_paths(text: string, base: string): string
-	text = string.gsub(text, "%]%(<[^>\n]*>", function(dest: string): string
+	-- The bare ones first: what they become is full, and stays.
+	local head, rest = closed(bare_paths(text, base))
+	head = string.gsub(head, "%]%(<[^>\n]*>", function(dest: string): string
 		return "](<" .. full_path(string.sub(dest, 4, -2), base) .. ">"
 	end)
-	text = string.gsub(text, "%]%([^%s%)<][^%s%)]*", function(dest: string): string
-		local src = string.sub(dest, 3)
-		local full = full_path(src, base)
-		return if full ~= src and string.find(full, "%s") ~= nil then "](<" .. full .. ">" else "](" .. full
-	end)
-	return (string.gsub(text, "<[Ii][Mm][Gg]%s[^>]*>", function(tag: string): string
+	head = string.gsub(head, "<[Ii][Mm][Gg]%s[^>]*>", function(tag: string): string
 		return image_tag(tag, base)
-	end))
+	end)
+	return head .. rest
 end
 
 -- One line outside a fence with its code spans (a backtick run up to the
@@ -251,7 +308,7 @@ function Code.paths(text: string, cwd: string?): string
 		-- docs` is prose, which the card shows as written.
 		local head, dest, tail = string.match(line, "^( ? ? ?%[[^%]%^][^%]]*%]:%s*)([^%s<]+)(.*)$")
 		if head ~= nil and dest ~= nil and tail ~= nil and (string.find(tail, "^%s*$") ~= nil or string.find(tail, "^%s+[\"'(]") ~= nil) then
-			return head .. full_path(dest, base) .. tail
+			return head .. written(dest, base) .. tail
 		end
 		return line_paths(line, base)
 	end))
@@ -269,12 +326,24 @@ function Code.pictures(text: string): { string }
 			table.insert(out, src)
 		end
 	end
+	local tags = closed(text)
 	if string.find(text, "![", 1, true) ~= nil then
-		for at in string.gmatch(text, "!%[[^%]\n]*%]%(()") do
-			add(string.match(text, "^<([^>\n]*)>", at :: any) or string.match(text, "^[^%s)]+", at :: any))
+		-- Each look starts behind the destination before it.
+		local at = 1
+		while true do
+			local _, open = string.find(text, "!%[[^%[%]\n]*%]%(", at)
+			if open == nil then
+				break
+			end
+			local _, stop, src = string.find(text, if open < #tags then "^<([^>\n]*)>" else "^([^%s)]+)", open + 1)
+			if stop == nil and open < #tags then
+				_, stop, src = string.find(text, "^([^%s)]+)", open + 1)
+			end
+			add(src)
+			at = (stop or open) + 1
 		end
 	end
-	for tag in string.gmatch(text, "<[Ii][Mm][Gg]%s[^>]*>") do
+	for tag in string.gmatch(tags, "<[Ii][Mm][Gg]%s[^>]*>") do
 		add(string.match(tag, "%s[Ss][Rr][Cc]%s*=%s*\"([^\"]*)\"") or string.match(tag, "%s[Ss][Rr][Cc]%s*=%s*'([^']*)'")
 			or string.match(tag, "%s[Ss][Rr][Cc]%s*=%s*([^%s\"'>]+)"))
 	end

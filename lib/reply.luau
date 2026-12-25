@@ -1292,7 +1292,7 @@ end
 -- the list has its row, or it left the list.
 function Reply.absent(list: C.List, pane: number): string
 	for _, row in list.background or {} do
-		if row.pane == pane then return "the agent's window is closed" end
+		if row.pane == pane then return "the agent's window was closed" end
 	end
 	return "the agent left the list"
 end

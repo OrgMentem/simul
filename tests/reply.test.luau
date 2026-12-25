@@ -1676,7 +1676,7 @@ do
 	local function said(list) return Reply.lost_rows(ui, seen, list, function() return true end) end
 	said(shown)
 	local words = said(closed)
-	check("a closed window's agent did not leave the list", words == "Not sent, the agent's window is closed: do not forget the tests", words)
+	check("a closed window's agent did not leave the list", words == "Not sent, the agent's window was closed: do not forget the tests", words)
 	check("and its text stays in the field", ui.drafts["43"] == draft and draft.buf.text == "do not forget the tests")
 end
 

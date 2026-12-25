@@ -5846,12 +5846,15 @@ answer_back = function(roster: Roster, value: string?)
 	if send_answer(roster, agent, dialog, live, { back = true }, "back") then
 		local draft = Reply.draft(roster.ui, agent, os.time())
 		local reply = draft.before_field
-		if reply ~= nil and reply ~= "" and string.find(draft.buf.text, reply, 1, true) ~= nil then
+		local typed = reply ~= nil and reply ~= "" and string.find(draft.buf.text, reply, 1, true) ~= nil
+		-- On its way, perhaps changed since: the send may fail and need it.
+		local needed = typed and Reply.in_flight(draft)
+		if typed then
 			Reply.set_aside(draft, "aside:" .. tostring(tern.now()))
 		end
 		draft.before_field = nil
 		-- omp's own field was over the reply field: a reply on its way stays.
-		if Reply.holds_reply(draft) then Reply.release(draft) else Reply.empty(draft) end
+		if needed or Reply.holds_reply(draft) then Reply.release(draft) else Reply.empty(draft) end
 		local answer = if roster.ui.answers ~= nil then roster.ui.answers[tostring(agent.pane)] else nil
 		if before ~= nil and answer ~= nil then
 			local shown = table.clone(before);
@@ -8217,6 +8220,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				if held == nil or held.id ~= fid then
 					Reply.drop(draft, fid)
 				end
+			elseif draft.secret then
+				-- The password in the field takes no other text, and no row.
+				notice(roster, "Finish the password field first")
 			elseif held ~= nil and held.id == fid then
 				if draft.recalling ~= fid then
 					-- The text omp holds: the images as mentions, each long paste put in.

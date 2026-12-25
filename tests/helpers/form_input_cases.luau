@@ -715,6 +715,27 @@ function Cases.run(R)
 	R.perform(own_field, "answer-back", "101")
 	check("Back from omp's field empties it beside a quick reply on its way", quick_draft.buf.text == "", quick_draft.buf.text)
 
+	-- A reply you changed while it was on its way stays over Back.
+	local changed_roster = block(HTML)
+	R.adopt(changed_roster, copy(choice), os.time())
+	local changed_draft = Reply.draft(changed_roster.ui, Model.by_pane(changed_roster.list.agents, 101), os.time())
+	TextEdit.set(changed_draft.buf, "my own long reply")
+	changed_draft.id, changed_draft.state, changed_draft.sent_text = "s.4", "sending", "my long reply"
+	R.adopt(changed_roster, copy(custom_quick), os.time())
+	R.perform(changed_roster, "answer-back", "101")
+	check("Back keeps a reply you changed while it was on its way", changed_draft.buf.text == "my own long reply", changed_draft.buf.text)
+
+	-- No row's pencil moves a password out of its field.
+	local typing = block(secret_html2)
+	H.clock += 1000
+	R.focus(typing, FIELD)
+	local pw = typing.ui.drafts["101"]
+	TextEdit.insert(pw.buf, "hunter2")
+	pw.flights = { { id = "f", text = "yes", state = "not_sent", at = 1, console = { id = "c1", text = "yes" } } }
+	R.perform(typing, "recall", "101:f")
+	check("a row's pencil leaves a password field alone", pw.buf.text == "hunter2" and pw.secret == true and #pw.flights == 1
+		and typing.ui.notice.text == "Finish the password field first", pw.buf.text)
+
 	-- A field after a password field takes no password mark along.
 	local marked = block(secret_html2)
 	H.clock += 1000

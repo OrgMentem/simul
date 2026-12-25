@@ -116,7 +116,7 @@ Set `wants` in the describe answer to read facts that Simul already has. Simul a
 | `past` | For folders with past omp sessions, `sessions` is their count. `last_at` gives the newest session's time in epoch seconds, and `last_title` gives its title, up to 120 characters. |
 | `carded` | `true` if any Simul pane shows a project card from an agent or session in this folder. `false` if no pane shows the card or only Discovery adds the folder. Every folder in `dirs` has an entry. |
 | `spheres` | The sphere's display name. Simul omits folders in **Other**. If panes give different names, Simul uses the name from the lowest pane number that supplies one. |
-| `checks` | `total` tokens that a new agent starts with. `shared` counts tokens common to projects, `above` counts tokens from parent folders and `own` counts tokens from this folder. `failing` counts failed checks, including the start budget when on. `at` gives the time of the check in epoch seconds. Simul omits a folder if it has no completed check, if its last check failed or while Simul checks it again. |
+| `checks` | `total` tokens that a new agent starts with. `shared` counts tokens common to projects, `above` counts tokens from parent folders and `own` counts tokens from this folder. `failing` counts failed checks, including the start budget when on. `at` gives the time of the check in epoch seconds. Simul omits a folder that it has not read yet, could not read the last time, or reads again now. |
 
 Asking for `checks` does not start a check. Open the project page or turn on **Health** or **Context** to ask for one.
 When context changes, Simul can run the provider again. A change to context alone waits until at least 30 seconds after the last run.

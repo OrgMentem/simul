@@ -40,7 +40,7 @@ Simul is a plugin for [Tern](https://github.com/stencil-hq/tern), a terminal for
 
 ## Start at the top
 
-The first card is the most urgent, usually one whose cache time is nearly gone. A model provider keeps what an agent has read in a [prompt cache](https://github.com/OrgMentem/simul/blob/main/docs/decides/prompt-cache.md) for a limited time, and a reply after that can cost much more. Simul puts the agents about to lose their cache first. When the cache does not decide, the reason does: an open question comes before a finished report.
+The first card is the most urgent. A model provider keeps what an agent has read in a [prompt cache](https://github.com/OrgMentem/simul/blob/main/docs/decides/prompt-cache.md) for a limited time, and a reply after that can cost much more. Simul puts the agents about to lose their cache first. When the cache does not decide, the reason does: an open question comes before a finished report.
 
 ## Answer without leaving the queue
 

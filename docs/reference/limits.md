@@ -87,7 +87,7 @@ for which parts of a conversation Find searches and how many results it shows.
 - On the [new agent](../guide/new-agent.md) message page, layers other than Agents need a visible project card. A layer that is off has no panel.
 - If you leave the message page before a provider returns a draft, Simul does not fill the message.
 - With the layers menu open, a tap outside it closes the menu and usually does nothing else. A tap on **Find**, the sort control of Projects or a card's line order control also does its own action. `esc` closes the menu; other keys act as usual.
-- A tap outside a card's line order list closes the list and usually does nothing else. A tap on the layers button, the sort control or another line order control also opens its own list. A tap outside an ⓘ closes it and still acts on what you tap.
+- A tap outside a card's line order list closes the list and usually does nothing else. A tap on the layers button or another line order control also opens its own menu or list. A tap outside an ⓘ closes it and still acts on what you tap.
 
 ## Edit spheres
 

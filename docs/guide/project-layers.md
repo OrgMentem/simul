@@ -106,8 +106,8 @@ on the layer:
 - **Forge:** issues, but no open pull requests.
 - **Health:** current, passing checks. **Context** marks no project quiet.
 - A layer provider can mark its own projects quiet.
-- In a **List**, a project also folds if it has none of the facts shown and
-  nothing that needs a look.
+- In a **List**, a project also folds if it has none of the facts shown, no
+  lines, buttons or tap action, and nothing that needs a look.
 
 ## Git
 

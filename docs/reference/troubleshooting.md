@@ -31,9 +31,9 @@ On confirmation, Simul checks the list again:
   failure.
 
 `⇥`, `←` or `→` switches to **Cancel**. `esc` or a click outside cancels.
-On the Mac, Linux and Windows, the
+On the Mac and Linux, the
 [restart commands in Tern's palette](palette.md#restart-omp-agents) skip the
-review sheet but still check eligibility.
+review sheet but still check eligibility. On Windows, they restart no agent.
 
 Simul keeps reusable launch options but drops session selectors and one-time
 options such as `--fork` and `--goal`. omp resumes the session with its last

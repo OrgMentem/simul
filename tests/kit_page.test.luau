@@ -875,6 +875,20 @@ do
 	Kit.key(page, { name = "escape" })
 	check("esc closes the list and undoes nothing", page.history == nil and #requests == 0 and page.undo.id == "d4")
 	Kit.act(page, "kit-w-history")
+	finish({ version = 1, entries = { entry("half", "edit", "x", { recover = "undo" }),
+		entry("away", "edit", "review", { recover = "apply", blocked = "managed", host = "elsewhere" }) } })
+	sheet = View.sheet(page)
+	check("a stopped Undo says so, and a managed row gives one reason",
+		find(sheet, function(p) return p.text == "Undo stopped before it finished" end)
+		and find(sheet, function(p) return p.text == "Managed on elsewhere" end)
+		and not find(sheet, function(p) return p.text == "Stopped before it finished" end))
+	page.write.picked = { x = true }
+	Kit.act(page, "kit-w-history-recover", "half")
+	check("Recover waits for the open draft", #requests == 0
+		and page.history.error == "Finish or discard the draft and clear the picks before you recover that change")
+	page.write.picked = {}
+	Kit.key(page, { name = "escape" })
+	Kit.act(page, "kit-w-history")
 	finish({ version = 1, entries = { entry("new", "edit", "x"), denied } })
 	Kit.act(page, "kit-w-history-undo", "d4")
 	check("an older row undoes its own change", sent("undo") and table.find(requests[1].argv, "d4") and not table.find(requests[1].argv, "--if-exact"))
@@ -2724,6 +2738,14 @@ do
 			if action then return action end
 		end
 	end
+	-- While these sheets are up, nothing behind them takes a key or shows a hint.
+	local modal = require("../lib/modal")
+	check("the Kit updates sheet is modal", Waiting.shown(ui) and modal(roster))
+	local Setup = require("../lib/spheres_editor")
+	local setup = Setup.setup
+	Setup.setup = function() return { editor = { sheet = {} } } end
+	check("the Spheres setup sheet is modal", modal({ ui = { view = "agents", cursor = {} } }))
+	Setup.setup = setup
 	local action = follow(Waiting.layer(ui))
 	check("the launch review uses the candidate's Follow rename label", action ~= nil)
 	Waiting.event(roster, { ev = "action", act = action }, frame)

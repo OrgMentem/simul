@@ -3177,6 +3177,7 @@ do
 	-- an undeliverable message, gives the text back.
 	for _, case in {
 		{ "it ends before it takes the message", { "pending", "gone" }, "It ended first. Your message is on the clipboard." },
+		{ "an agent Tern listed ends after 2 s", { "pending", "gone" }, "It ended first. Your message is on the clipboard.", 2 },
 		{ "Tern cannot deliver", { "failed" }, "omp needs updating. Your message is on the clipboard." },
 		{ "Tern never lists it", { "gone", "gone" }, "It ended first. Your message is on the clipboard." },
 		{ "it ends after it took the message", { "pending", "typed", "gone" }, nil },
@@ -3191,7 +3192,7 @@ do
 		started(world, ctx)
 		for i, what in case[2] do
 			world.held, world.held_error = what, if what == "failed" then "omp needs updating" else nil
-			ctx.now = NOW + (if i == #case[2] then 12 else 1)
+			ctx.now = NOW + (if i == #case[2] then case[4] or 12 else 1)
 			Actions.watch_starts(nil, ctx)
 		end
 		local toast = world.toasts[1]

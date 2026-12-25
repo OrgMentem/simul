@@ -113,6 +113,16 @@ got=$(q tmp '([.dirs[] | .vals.cost] == [3, 3]) and .totals[0].value == "$3"')
 [ "$got" = true ] || fail "tmp: $got: $(cat "$tmp/tmp.out")"
 ok "a folder under TMPDIR gets the rows of its TMPDIR and /tmp names; the totals count them once"
 
+# Only main agents' sessions are counted, and the totals are the window's.
+mkdir -p "$home/w/sub"
+row -w-sub s10 "$(at -60)" stop 1 1
+sql "INSERT INTO messages VALUES ('-w-sub', 's11', 'task', $(at -60), 'stop', 1, 1);"
+row -w-sub s12 "$(at $((-30 * DAY)))" stop 4 1
+run sub "$db" 7d "$home/w/sub"
+got=$(q sub '[.dirs[].vals.sessions, .totals[0].value, .totals[1].value] | map(tostring) | join(" ")')
+[ "$got" = '1 $2 1' ] || fail "subagent sessions or old totals: $got"
+ok "a subagent's session is not counted, and the totals leave out older rows"
+
 # Without OMP_STATS_DB the index is where omp puts it: the profile's, or the
 # XDG data folder's. The provider runs through a link, as from the layers folder.
 mkdir -p "$home/.omp/profiles/work" "$tmp/xdg/omp/profiles/work" "$tmp/layers"

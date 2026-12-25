@@ -333,6 +333,15 @@ run gone -- "$(req "$w/app" "$w/gone")"
 [ "$(rc gone)" = 0 ] && jq -e --arg w "$w" '(.dirs | keys) == ["\($w)/app"]' "$tmp/run/gone.out" >/dev/null || fail "a folder that is gone: $(cat "$tmp/run/gone.err")"
 echo "ok   failures name the folder and exit 1: configured but missing, other not-found, exit 7 (ready, list), malformed, not JSON, version, incomplete list, exit 3"
 
+# A folder whose best ready issue is P1 weighs 2.
+mkdir -p "$w/p1" "$gen/p1"
+jq -n -c '{ kata_api_version: 1, issues: [{ uid: "01MP1", short_id: "p1", qualified_id: "p1#p1", title: "One", status: "open", priority: 1 }] }' >"$gen/p1/ready.json"
+jq -c '. + { complete: true, truncated: false }' "$gen/p1/ready.json" >"$gen/p1/list.json"
+printf '%s\t%s\n' "$w/p1" "$gen/p1" >>"$map"
+run p1 -- "$(req "$w/p1")"
+jq -e --arg w "$w" '.dirs["\($w)/p1"].weight == 2' "$tmp/run/p1.out" >/dev/null || fail "P1 weight: $(cat "$tmp/run/p1.out" "$tmp/run/p1.err")"
+echo "ok   a ready P1 and no P0 weighs 2"
+
 # --- One deadline for the whole request: a slow call stops the run.
 ln -s "$PWD/tests/helpers/deadline-sleep.sh" "$tmp/bin/sleep"
 run slow KATA_LAYER_DEADLINE_S=2 TEST_DEADLINE_S=2 DEADLINE_READY="$tmp/kata-hang" -- "$(req "$w/app" "$w/slow")"

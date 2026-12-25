@@ -850,6 +850,15 @@ do
 
 	check("files: a folder not read yet shows no commands", RunLayer.fact("/w/a", clock, false, "main") == nil and buttons("/w/b") == "")
 	check("files: the page says so", select(2, RunLayer.commands("/w/a")) == false)
+	local page = RunLayer.page_card("/w/a", { folders = { "/w/a" }, window = "main", now = clock,
+		block = function(_: string, _: string, rows: { any }): any return rows end,
+		setting = function(): any return {} end, button = function(): any return {} end } :: any)
+	check("files: the page card says that it has not read them", (function()
+		for _, row in page do
+			if row.p ~= nil and row.p.text == "Simul has not read this folder's files yet." then return true end
+		end
+		return false
+	end)())
 	RunLayer.look()
 	check("files: one process reads every folder, with a limit and off the mount",
 		#runs == 1 and table.concat(runs[1].folders, " ") == "/w/a /w/b" and runs[1].opts.timeout_ms == RunLayer.READ_MS and runs[1].opts.cwd == "/")
@@ -894,11 +903,31 @@ do
 	runs[#runs].done({ status = 0, stdout = "e\n" })
 	RunLayer.look()
 	check("files: a folder that is gone has no commands", runs[#runs].folders[1] == "/w/a" and buttons("/w/a") == "")
+	local run = api.process.run
 	api.process.run = function() error("no process") end
 	clock += 61
 	RunLayer.commands("/w/b")
 	RunLayer.look()
 	check("files: a process that does not start keeps the commands", buttons("/w/b") == "b")
+	api.process.run = run
+	-- A folder that stopped a read waits twice as long and goes last, until a
+	-- read of it is whole again.
+	RunLayer.set({}, {}, {})
+	local function read(out: string, status: number, after: number): string
+		clock += after
+		RunLayer.commands("/w/h")
+		RunLayer.commands("/w/o")
+		local n = #runs
+		RunLayer.look()
+		if #runs == n then return "" end
+		runs[#runs].done({ status = status, stdout = out })
+		return table.concat(runs[#runs].folders, " ")
+	end
+	read("", -1, 0)
+	read("e\n", 0, 1)
+	check("files: a folder that stopped a read is not due after a minute", read("e\n", 0, 61) == "/w/o")
+	check("files: then it is read last", read("e\ne\n", 0, 61) == "/w/o /w/h")
+	check("files: after a whole read it is due in a minute again", read("e\ne\n", 0, 61) == "/w/h /w/o")
 	getfenv(RunLayer.look).tern, getfenv(RunLayer.look).os = nil, os
 	RunLayer.set({}, {}, {})
 end

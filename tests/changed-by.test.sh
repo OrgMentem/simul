@@ -88,6 +88,21 @@ got:
 $got"
 echo 'ok   names the sessions whose change is younger than the last commit, and nothing else'
 
+# A file that a merge brought in was committed when the merge was made.
+merged="$tmp/merged"
+git init -q "$merged"
+git -C "$merged" commit -q --allow-empty -m base
+git -C "$merged" checkout -q -b side
+echo side >"$merged/side.txt"
+git -C "$merged" add side.txt
+GIT_COMMITTER_DATE="@$((now - 900)) +0000" git -C "$merged" commit -q -m side
+git -C "$merged" checkout -q main
+GIT_COMMITTER_DATE="@$((now - 100)) +0000" git -C "$merged" merge -q --no-ff -m merge side
+change "$one" 500 "$merged/side.txt"
+got=$(printf 'S\t1\t%s\nP\tside.txt\n' "$one" | sh tools/changed-by.sh "$merged") || fail "a merge commit failed"
+[ -z "$got" ] || fail "a file a merge brought in: $got"
+echo 'ok   a file that a merge commit brought in is committed'
+
 fresh="$tmp/fresh"
 git init -q "$fresh"
 change "$one" 500 "$fresh/new.txt"

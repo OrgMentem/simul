@@ -446,9 +446,11 @@ function T.run(api, half)
 	row = api.read_background("", os.time(), silent)[1]
 	check("a newer value does not decide for a row no look read", row.working == true and row.stale == stored, tostring(row.working))
 	check("no refusal or timeout counts as a close", T.store.background_closed_v1 == nil)
+	T.store.background_closed_v1 = { ["8"] = 1 }
 	close(true)
 	done({ status = 0, stdout = "", stderr = "" }, cx)
 	check("a close that ran is told to the rosters", type(T.store.background_closed_v1["9"]) == "number")
+	check("and an old mark goes", T.store.background_closed_v1["8"] == nil)
 	T.tern.process.run, T.store.cli = function() end, nil
 	-- Open in git block beside a parked pane (in no tab): Tern's focus would
 	-- unpark it, so the block opens in a new tab.

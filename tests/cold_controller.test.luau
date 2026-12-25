@@ -817,6 +817,7 @@ for _, own in { true, false } do
 	advance(1000)
 	local what = if own then "your confirmed message" else "a quick reply"
 	check(what .. " goes after its step", sent[1] == (if own then "Go on." else "continue"), tostring(sent[1]) .. " " .. draft.state)
+	if own then check("and asks no second time", draft.doubt == nil) end
 	if not own then
 		local quick = Reply.action(roster.ui, draft, 101, 4, "continue")
 		Reply.on_ack(draft, { status = "sent", gen = "fixture", at = 5, dispatch = { draft = quick.id } } :: any)

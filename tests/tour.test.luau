@@ -207,4 +207,18 @@ check("hints that show: the step points at them", string.find(last_step("learn",
 check("hints learned: no step points at an empty line", string.find(last_step("learn", BASE), "Look below", 1, true) == nil)
 check("hints always on: the step points at them", string.find(last_step("always", BASE), "Look below", 1, true) ~= nil)
 
+-- With the dock's hints learned the last step keeps its title.
+do
+	table.clear(store)
+	local Hints = require("../lib/hints")
+	local rows = {}
+	for _, key in require("../lib/keys") do table.insert(rows, key) end
+	for _, name in { "j", "k", "h", "l", "enter", "escape", "n", "/", "up", "down", "left", "right" } do
+		for _ = 1, Hints.LEARN do Hints.learn(stub :: any, rows, { name = name, text = name, shift = name == "/" }, "learn") end
+	end
+	Hints.learn(stub :: any, rows, { name = "/", text = "?", shift = true }, "learn")
+	assert(Hints.quiet(nil, Hints.counts(stub :: any)), "the hints are learned")
+	check("hints learned: the same titles", run(fresh(false)) == MAC, (run(fresh(false))))
+end
+
 T.done()

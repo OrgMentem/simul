@@ -243,6 +243,11 @@ out=$(/bin/sh -c "$own" sh "$T/tern" 5 "$STUB_PID" "$file" "$T" omp 2>&1 >/dev/n
 check "own restart: omp outliving the SIGTERM wait exits 5 and turns keep-open off again" "$([ "$rc" = 5 ] && grep -q '^keep-open 5 off' "$STUB_LOG" && ! grep -q '^split' "$STUB_LOG" && lock_free && echo ok || echo bad)" "$rc $out $(cat "$STUB_LOG")"
 kill -9 "$STUB_PID" 2>/dev/null
 
+# The SIGTERM that cannot be sent (no such pid): the pane is not left kept open.
+: > "$STUB_LOG"
+out=$(STUB_PID=999999 /bin/sh -c "$own" sh "$T/tern" 5 999999 "$file" "$T" omp 2>&1 >/dev/null); rc=$?
+check "own restart: a failed SIGTERM exits 4 and turns keep-open off again" "$([ "$rc" = 4 ] && grep -q '^keep-open 5 off' "$STUB_LOG" && ! grep -q '^split' "$STUB_LOG" && echo ok || echo bad)" "$rc $out $(cat "$STUB_LOG")"
+
 # Bring here: `closed` is printed once the pane closed, so a failure after it
 # (omp outlives its pane) is told from one before it.
 start_omp stubborn

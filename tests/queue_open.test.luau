@@ -247,6 +247,10 @@ do
 	r.ui.sheet = { kind = "settings" }
 	Q.dismiss(r)
 	check("not under a sheet", #m.acts == 1 and #m.notices == 3)
+	r.ui.sheet, r.compact_drawn = nil, {}
+	Q.dismiss(r)
+	r.compact_drawn = nil
+	check("not under the compaction sheet", #m.acts == 1 and #m.notices == 3)
 end
 
 T.done()

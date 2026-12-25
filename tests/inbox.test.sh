@@ -49,6 +49,11 @@ check "take: no mktemp file is left" "$([ "$(ls "$T/tmp/simul" | grep -vc '\.png
 out=$(run take "$T/in" a.png)
 check "take: a file already gone is skipped" "$([ -z "$out" ] && echo ok || echo bad)" "$out"
 
+mkdir -m 700 "$T/kinds"
+for kind in jpg jpeg gif webp; do printf k > "$T/kinds/a.$kind"; done
+out=$(run take "$T/kinds" a.jpg a.jpeg a.gif a.webp)
+check "take: each image type" "$([ "$(printf '%s\n' "$out" | grep -c .)" = 4 ] && echo ok || echo bad)" "$out"
+
 # return puts a taken file back under its name, never over a file there,
 # and takes nothing from outside the private folder.
 out=$(run return "$T/in" "$first" back.png "$T/other/d.png" d.png)

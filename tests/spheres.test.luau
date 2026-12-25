@@ -334,6 +334,8 @@ do
 		local source = J.get(case, "text")
 		check("git remotes: " .. J.quote(source), table.concat(Spheres.git_remotes(source), "|") == table.concat(J.get(case, "urls").items, "|"))
 	end
+	-- As `git config` reads it: a `#` inside quotes is no comment, so the line goes on.
+	check("git remotes: a quoted # does not end a continued line", table.concat(Spheres.git_remotes('[remote "o"]\n url = "https://h/a#b\\\nc"'), "|") == "https://h/a#bc")
 end
 
 -- The editor's changes keep what it does not own.

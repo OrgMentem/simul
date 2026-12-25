@@ -639,6 +639,13 @@ printf '%65536s' '' >"$tmp/notes-prefix"
 check "long notes download succeeds" get_notes 1.6.1 1.3.0
 check "the notes output stops at 64 KiB" cmp -s "$tmp/notes-prefix" "$tmp/notes-out"
 
+# The cap holds also when the server sends more than the asked range.
+mkdir "$tmp/norange"
+printf '#!/bin/sh\nwhile [ "$1" != --output ]; do shift; done\nprintf "%%70000s" "" >"$2"\n' >"$tmp/norange/curl"
+chmod +x "$tmp/norange/curl"
+PATH="$tmp/norange:$PATH" get_notes 1.6.1 1.3.0
+check "a longer answer is cut at 64 KiB" cmp -s "$tmp/notes-prefix" "$tmp/notes-out"
+
 get_notes '1.6.1/other' 1.3.0
 check "a malformed notes version fails" test $? -eq 1
 check "a malformed notes version prints nothing" test ! -s "$tmp/notes-out" -a ! -s "$tmp/notes-err"

@@ -1526,6 +1526,39 @@ do
 	check("the next text stays whole when the command ends", draft.buf.text == "/shake images", draft.buf.text)
 end
 
+-- Also the same command typed again stays when the one omp began ends.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(40), 1000)
+	typed(draft, "/shake")
+	local sent = Reply.action(ui, draft, 9, 1000)
+	local function ack(status: string)
+		Reply.on_ack(draft, { status = status, gen = "g1", at = 1001, dispatch = { draft = sent.id, command = { name = "shake", text = "/shake", at = 1000 } } } :: any)
+	end
+	ack("confirming")
+	typed(draft, "/shake")
+	ack("sent")
+	check("the same command typed again stays when the first ends", draft.buf.text == "/shake", draft.buf.text)
+end
+
+-- A send that waited through a reload says that it did not go: a late ack of
+-- the send before it does not take that back.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(41), 1000)
+	typed(draft, "first")
+	local sent = Reply.action(ui, draft, 9, 1000)
+	local function ack(status: string)
+		Reply.on_ack(draft, { status = status, gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+	end
+	ack("not_delivered")
+	typed(draft, "second")
+	draft.after_turn = true
+	draft = Reply.restore(Reply.dump(draft)) :: any
+	ack("sent")
+	check("a late ack of an earlier send leaves the waited one failed", draft.state == "failed", draft.state)
+end
+
 -- The field holds the quick reply's own words: typed on, they may have arrived.
 do
 	local ui = new_ui()

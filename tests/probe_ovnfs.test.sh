@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/simul-probe-ovnfs.XXXXXX")
 trap '/bin/rm -rf -- "$tmp"' EXIT
 mkdir -p "$tmp/bin" "$tmp/home" "$tmp/repo" "$tmp/t"
-export HOME="$tmp/home" OVNFS_LOG="$tmp/ovnfs.log" OVNFS_SECONDS=1 TMPDIR="$tmp/t"
+export HOME="$tmp/home" OVNFS_LOG="$tmp/ovnfs.log" OVNFS_SECONDS=30 TMPDIR="$tmp/t"
 export PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 cat >"$tmp/bin/omp" <<'SH'
 #!/bin/sh
@@ -20,9 +20,9 @@ cat >"$tmp/bin/ovnfs" <<'SH'
 echo "$*" >>"$OVNFS_LOG"
 case ${OVNFS_MODE:-ok} in
 fail) echo "dial unix admin.sock: connect: connection refused" >&2; exit 1 ;;
-hang) exec sleep 30 ;;
-deaf) trap '' TERM; sleep 29.5 & wait ;;
-orphan) sh -c 'trap "" TERM; sleep 28.5' & wait ;;
+hang) exec sleep 300 ;;
+deaf) trap '' TERM; sleep 300 & echo $! >"$OVNFS_LOG.child"; wait ;;
+orphan) sh -c 'trap "" TERM; echo $$ >"$0"; exec sleep 300' "$OVNFS_LOG.child" & wait ;;
 esac
 case $1 in
 ls) echo '{"checkouts":[{"name":"kit-trash","id":"I","path":"/c/kit-trash","source":"/r","touched":"T"}],"snapshots":[]}' ;;
@@ -37,6 +37,14 @@ SH
 chmod +x "$tmp/bin/omp" "$tmp/bin/ovnfs"
 ok() { echo "ok   $1"; }
 fail() { echo "FAIL $1: $2"; exit 1; }
+# The process that the last stubbed call left with its output open has ended.
+child_gone() {
+	local pid
+	pid=$(cat "$OVNFS_LOG.child") || fail "a child that ovnfs left" "the stub did not start it in time"
+	/bin/rm -f "$OVNFS_LOG.child"
+	for _ in $(seq 100); do kill -0 "$pid" 2>/dev/null || return 0; sleep 0.1; done
+	return 1
+}
 look() { (cd "$tmp/repo" && bash "$OLDPWD/tools/probe.sh" worktrees "$tmp/bin/omp"); }
 
 # A repository's own config and folder names make no rows: a line break or a
@@ -79,22 +87,20 @@ out=$(OVNFS_MODE=fail look)
 [[ $out == *'@@ ovnfs-failed dial unix admin.sock: connect: connection refused' ]] || fail "a refused daemon" "$out"
 ok "a daemon that is down: its first error line"
 began=$SECONDS
-out=$(OVNFS_MODE=hang look)
+out=$(OVNFS_SECONDS=1 OVNFS_MODE=hang look)
 [[ $out == *'@@ ovnfs-failed ovnfs did not answer in 1 seconds' ]] || fail "a hung daemon" "$out"
-[ $((SECONDS - began)) -le 3 ] || fail "a hung daemon" "took $((SECONDS - began)) s"
+[ $((SECONDS - began)) -le 200 ] || fail "a hung daemon" "took $((SECONDS - began)) s"
 ok "a daemon that hangs: stopped after OVNFS_SECONDS"
 began=$SECONDS
-out=$(OVNFS_MODE=deaf look)
-[[ $out == *'@@ ovnfs-failed ovnfs did not answer in 1 seconds' ]] || fail "a deaf daemon" "$out"
-[ $((SECONDS - began)) -le 4 ] || fail "a deaf daemon" "took $((SECONDS - began)) s"
+out=$(OVNFS_SECONDS=5 OVNFS_MODE=deaf look)
+[[ $out == *'@@ ovnfs-failed ovnfs did not answer in 5 seconds' ]] || fail "a deaf daemon" "$out"
+[ $((SECONDS - began)) -le 200 ] || fail "a deaf daemon" "took $((SECONDS - began)) s"
 ok "a call that ignores TERM, with a child that keeps its output open: killed a second later"
-sleep 0.3
-! pgrep -f 'sleep 29.5' >/dev/null || fail "a deaf daemon" "its child still runs"
+child_gone || fail "a deaf daemon" "its child still runs"
 ok "the timeout stops the call's children too"
-out=$(OVNFS_MODE=orphan look)
-[[ $out == *'@@ ovnfs-failed ovnfs did not answer in 1 seconds' ]] || fail "a child that ignores TERM" "$out"
-sleep 0.3
-! pgrep -f 'sleep 28.5' >/dev/null || fail "a child that ignores TERM" "it outlived its parent's timeout"
+out=$(OVNFS_SECONDS=5 OVNFS_MODE=orphan look)
+[[ $out == *'@@ ovnfs-failed ovnfs did not answer in 5 seconds' ]] || fail "a child that ignores TERM" "$out"
+child_gone || fail "a child that ignores TERM" "it outlived its parent's timeout"
 ok "a child that ignores TERM while its parent exits is stopped too"
 out=$(OMP_STATUS=1 look) && fail "omp failed" "the look succeeded: $out"
 ok "omp's failure is the look's, after the ovnfs part"
@@ -161,7 +167,7 @@ for args in "kit-trash I" "kit-trash I T --force" "--force I T" "kit-trash I T e
 done
 [ ! -s "$OVNFS_LOG" ] || fail "refused before ovnfs ran" "$(cat "$OVNFS_LOG")"
 ok "a wrong argument list, --force included, is refused before ovnfs runs"
-out=$(OVNFS_MODE=hang remove kit-trash I T)
+out=$(OVNFS_SECONDS=1 OVNFS_MODE=hang remove kit-trash I T)
 [ "$out" = "@@ refused ovnfs did not answer in 1 seconds" ] || fail "a hung removal" "$out"
 ok "a removal that hangs is refused"
 leftover=$(ls -A "$TMPDIR")

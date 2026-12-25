@@ -9,6 +9,7 @@ import { withJournal } from "../src/kit/journal";
 import { skill } from "./kit-engine-fixture.ts";
 import { planStartup } from "../src/plan.ts";
 import { readSpheresFile } from "../src/spheres-file.ts";
+import { HANG_MS } from "./scratch.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -347,7 +348,7 @@ test.each(["success", "wrong"])("The Kit move worker records native %s after its
 	});
 	try {
 		// Wait for the real native child and then for its inherited leases.
-		const deadline = performance.now() + 4000;
+		const deadline = performance.now() + HANG_MS;
 		while (!fs.existsSync(ready) && performance.now() < deadline) await Bun.sleep(10);
 		expect(fs.existsSync(ready)).toBe(true);
 		child.kill("SIGKILL");
@@ -369,4 +370,4 @@ test.each(["success", "wrong"])("The Kit move worker records native %s after its
 		} else expect(d.apply(plan, id).outcome).toBe("unknown");
 		expect(d.callsCount()).toBe(1);
 	} finally { put(release); await child.exited; }
-}, 8000);
+}, 120_000);

@@ -8,6 +8,7 @@ import { fakeRoles } from "./roles.ts";
 import { isReport } from "../src/why-cli.ts";
 import { readWorkerStartup, workerStartupPath } from "../extension/worker-startup.ts";
 import { cases, graphSequence, runCases } from "./based-on-oracle.ts";
+import { HANG_MS } from "./scratch.ts";
 
 const pool = ["studio/locked", "studio/open", "local/safe"];
 const models = pool.map(ref => {
@@ -199,7 +200,7 @@ test("a real worker started before the first publish can read the new policy", (
 			URL.revokeObjectURL(source);
 			removeWorkerStartup();
 		}
-	`], { timeout: 5000 });
+	`], { timeout: HANG_MS });
 	if (child.exitCode !== 0) throw new Error(child.stderr.toString());
 	expect(JSON.parse(child.stdout.toString())).toEqual([null, ["no-read"]]);
 }));
@@ -1030,4 +1031,4 @@ test("based-on oracle: omp's extension applies the modeled policy at each step",
 			}
 		}
 	}));
-}, 60_000);
+}, 120_000);

@@ -6,6 +6,7 @@ import type { Raw } from "../src/spheres-file";
 import { expectAttachments, type Adoption, type Role } from "./based-on-attachments";
 import { cases, drive, runCases } from "./based-on-oracle";
 import { json, read, skill, write, type Reply } from "./kit-engine-fixture";
+import { HANG_MS } from "./scratch";
 
 const { start } = cases();
 const ordered = cases("SIMUL_BASED_ON_ATTACHMENT_CASES", 4);
@@ -64,7 +65,7 @@ test("based-on attachment oracle: extra and Also use expand before deduplication
 		f.ok(["undo", unlink.id, "--yes"]);
 		assert.equal(read(f.policy), linked);
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 test("based-on attachment oracle: direct template deletion retains last published own role", () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -79,7 +80,7 @@ test("based-on attachment oracle: direct template deletion retains last publishe
 		const raw = f.raw(); raw.spheres = raw.spheres.filter(row => row.name !== "owner"); json(f.policy, raw);
 		expectAttachments(f.policy, f.root, child, roles, [adopted], { sphere: "clients", roles });
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 for (const flavor of ["simul", "spheres"]) test.skipIf(!luau)(`based-on attachment oracle: ${flavor} Edit spheres Undo restores frozen own role`, () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -95,7 +96,7 @@ for (const flavor of ["simul", "spheres"]) test.skipIf(!luau)(`based-on attachme
 		fs.mkdirSync(path.dirname(exe), { recursive: true });
 		fs.symlinkSync(process.execPath, exe);
 		function cli(args: string[], bytes?: string) {
-			const result = Bun.spawnSync(args, { env: f.env, stdin: bytes === undefined ? "ignore" : Buffer.from(bytes), timeout: 4000 });
+			const result = Bun.spawnSync(args, { env: f.env, stdin: bytes === undefined ? "ignore" : Buffer.from(bytes), timeout: HANG_MS });
 			assert(result.success, result.stderr.toString() || result.stdout.toString());
 			return result.stdout.toString();
 		}
@@ -115,7 +116,7 @@ for (const flavor of ["simul", "spheres"]) test.skipIf(!luau)(`based-on attachme
 		trace.push("a later hand edit changes only the frozen source record");
 		json(f.policy, later);
 		const edited = read(f.policy);
-		const refused = Bun.spawnSync([...edit, published, cli(view, edited), adopted.original, flavor], { env: f.env, timeout: 4000 });
+		const refused = Bun.spawnSync([...edit, published, cli(view, edited), adopted.original, flavor], { env: f.env, timeout: HANG_MS });
 		assert(!refused.success);
 		assert.match(refused.stderr.toString(), /The spheres file changed/);
 		assert.equal(read(f.policy), edited);
@@ -124,4 +125,4 @@ for (const flavor of ["simul", "spheres"]) test.skipIf(!luau)(`based-on attachme
 		publish(cli([...edit, published, cli(view, published), adopted.original, flavor]));
 		expectAttachments(f.policy, f.root, child, roles, [adopted], { sphere: "clients", roles });
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);

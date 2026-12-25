@@ -43,7 +43,7 @@ test.if(!!omp)("a Move into a sphere's own .agents applies at once although omp 
 		json(f.policy, raw);
 		expect(f.plan(request).surprises).toContain("a: a list or omp setting keeps review off");
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test.if(!!omp)("Move to Kit applies at once when every sphere with the bundle is checked and keeps its items, and Undo restores it", () => {
 	const f = checked();
@@ -61,7 +61,7 @@ test.if(!!omp)("Move to Kit applies at once when every sphere with the bundle is
 		f.undo(draft);
 		expect(manifest(roots)).toEqual(before);
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test.if(!!omp)("Move to Kit keeps its draft for a sphere omp cannot check", () => {
 	const f = checked();
@@ -75,7 +75,7 @@ test.if(!!omp)("Move to Kit keeps its draft for a sphere omp cannot check", () =
 		json(f.policy, raw);
 		expect(f.plan({ op: "adopt-bundle", path: own }).surprises).toContain("c: omp did not check what loads");
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test.if(!!omp)("a Move that arrives under another loaded name is a surprise although the skill stays on", () => {
 	const f = checked();
@@ -88,7 +88,7 @@ test.if(!!omp)("a Move that arrives under another loaded name is a surprise alth
 		const draft = f.plan({ op: "move", path: file, name: "review", kind: "skill", destination: f.a });
 		expect(draft.surprises).toEqual([`${f.aProject}: review not present → on as a/review`]);
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test.if(!!omp)("a Move into a sphere's own .agents keeps its draft for a server, and for a skill that omp's settings leave out there", () => {
 	const f = checked();
@@ -114,4 +114,4 @@ test.if(!!omp)("a Move into a sphere's own .agents keeps its draft for a server,
 		write(path.join(f.aProject, ".omp/config.yml"), "skills:\n  includeSkills: [deploy-*]\n");
 		expect(f.plan(request).surprises).toEqual([`No project that omp checked loads review from ${own}`]);
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);

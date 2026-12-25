@@ -48,10 +48,10 @@ local function same(name: string, parts: { string }, old: (string) -> any, new: 
 end
 
 local function fast(name: string, run: () -> ())
-	local from = os.clock()
-	run()
-	local took = os.clock() - from
-	T.check(name .. " reads a long input fast", took < 5, string.format("%.1f s", took))
+	T.fast(name .. " reads a long input fast", 5, function()
+		run()
+		return true
+	end)
 end
 
 local N = 100000

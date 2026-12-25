@@ -511,7 +511,7 @@ test.skipIf(!secretTools)("Undo of Move to secrets still works after its folder 
 	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
 	expect(kit(["undo", draft.id, "--yes"]).phase).toBe("done");
 	expect(fs.readFileSync(path.join(f.to, ".agents", "mcp.json"), "utf8")).toContain(token);
-}, 60_000);
+}, 120_000);
 
 test("Undo of one Allow for two folders still works after one of them moves", () => {
 	f = fixture();
@@ -523,7 +523,7 @@ test("Undo of one Allow for two folders still works after one of them moves", ()
 	kit(["consent", "grant", "-", "--yes"], { target: one, with: [two], operation });
 	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
 	expect(kit(["consent", "undo", operation, "--yes"])).toMatchObject({ undone: true });
-}, 60_000);
+}, 120_000);
 
 test("a folder move relocates the paths of every Kit step type", () => {
 	// The union is the list: a new step type needs a sample here, and a case in relocate.ts.

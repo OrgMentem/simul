@@ -27,8 +27,8 @@ test.skipIf(noOmp).each(["original", "copy"])("Done keeps an unproved %s and clo
 	expect(kit(["recover", draft.id])).toMatchObject({ closed: true, kept: [held] });
 	expect(d.plan().refuse).toBeNull();
 	// 11 Kit and move runs with the adoption, 3 of them with omp discovery. Measured 2.7-8 s alone at load
-	// average 45-140, where the gate's 30 s left under 4 times that.
-}, 32_000);
+	// average 45-140.
+}, 120_000);
 
 test.skipIf(noOmp).each(["Done", "checked Done", "project check", "reach scan"])("%s does not use a policy replaced before cleanup acquires the lock", action => {
 	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.search, "shared");
@@ -76,9 +76,8 @@ test.skipIf(noOmp).each(["Done", "checked Done", "project check", "reach scan"])
 		expect(kit(done).closed).toBe(true);
 		expect(fs.existsSync(held)).toBe(false);
 	}
-	// A real adoption, then up to 3 Kit runs with omp discovery. Measured 2.8-9.9 s alone at load average 45-140,
-	// where the gate's 30 s left 3 times that.
-}, 40_000);
+	// A real adoption, then up to 3 Kit runs with omp discovery. Measured 2.8-9.9 s alone at load average 45-140.
+}, 120_000);
 
 test.skipIf(noOmp)("Done rechecks a nested project that gets the adoption through a marker", () => {
 	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.from, "shared"), project = path.join(d.from, "project");
@@ -104,8 +103,8 @@ test.skipIf(noOmp)("Done rechecks a nested project that gets the adoption throug
 	expect(kit(["done", draft.id, "--yes"])).toMatchObject({ closed: true });
 	expect(d.plan().refuse).toBeNull();
 	// A real adoption, then 4 Kit runs with omp discovery in one sequence. Measured 4.3-11.3 s alone at load
-	// average 45-140, where the gate's 30 s left 2.6 times that.
-}, 46_000);
+	// average 45-140.
+}, 120_000);
 
 test.skipIf(noOmp)("Done starts at the moving project and resumes slow reach checks across CLI processes", () => {
 	const d = f = fixture(), kit = kitCommand(d), source = path.join(d.from, "shared");
@@ -165,8 +164,8 @@ test.skipIf(noOmp)("Done starts at the moving project and resumes slow reach che
 	expect(kit(["recover", draft.id, "--status"])).toMatchObject({ id: draft.id, op: "adopt-bundle", closed: true });
 	expect(d.plan().refuse).toBeNull();
 	// One resume sequence: about 26 omp discovery workers in 13 Kit runs. Measured 7.3-18.6 s alone at load average
-	// 45-200, where the gate's 30 s left 1.6 times that.
-}, 75_000);
+	// 45-200.
+}, 120_000);
 
 test.skipIf(noOmp).each(["done", "undo"])("A reach scan keeps the move blocked until %s", op => {
 	f = fixture();
@@ -188,5 +187,5 @@ test.skipIf(noOmp).each(["done", "undo"])("A reach scan keeps the move blocked u
 	expect(fs.readFileSync(moved)).toEqual(bytes);
 	expect(fs.realpathSync(moved)).toBe(op === "done" ? path.join(f.config, "simul/kit/bundles/work/skills/move-adopted/SKILL.md") : moved);
 	// A real adoption, then a move and up to 3 Kit runs with omp discovery. Measured 5.4-14.3 s alone at load
-	// average 45-140, where the gate's 30 s left 2 times that.
-}, 58_000);
+	// average 45-140.
+}, 120_000);

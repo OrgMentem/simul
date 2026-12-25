@@ -56,12 +56,12 @@ end
 
 -- A long run of spaces inside a text is cut like any other, in one pass.
 do
-	Layers.reset()
-	local from = os.clock()
 	local s = "a" .. string.rep(" ", 200000) .. "b"
-	Layers.merge({ git = { ["/work/a"] = { b = "main", def = true, d = 0, a = 0, t = 200, s = s } }, forge = {}, repos = {} }, GIT)
-	check("merge: a subject with 200000 spaces inside is cut to 200 characters, fast",
-		Layers.view().git["/work/a"].s == "a" .. string.rep(" ", 198) .. "…" and os.clock() - from < 5)
+	T.fast("merge: a subject with 200000 spaces inside is cut to 200 characters, fast", 5, function()
+		Layers.reset()
+		Layers.merge({ git = { ["/work/a"] = { b = "main", def = true, d = 0, a = 0, t = 200, s = s } }, forge = {}, repos = {} }, GIT)
+		return Layers.view().git["/work/a"].s == "a" .. string.rep(" ", 198) .. "…"
+	end)
 end
 
 -- Bad entries never reach a consumer. ------------------------------------------

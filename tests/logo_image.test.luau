@@ -3,6 +3,7 @@
 -- Which files a logo can be, what Tern gets of them and which need a ground
 -- (lib/logo_image.luau).
 local Logo = require("../lib/logo_image")
+local T = require("./helpers/check")
 
 local function check(message, condition)
 	assert(condition, message)
@@ -68,8 +69,9 @@ end
 
 -- A long run of spaces before a stray mark costs one pass, not one per space.
 local long = '<svg width="1' .. string.rep(" ", 32000) .. '!" height="1"></svg>'
-local from = os.clock()
-check("a width with something after it counts as none, and reads fast", is(long, "image/svg+xml", 100, 100) and os.clock() - from < 0.5)
+T.fast("a width with something after it counts as none, and reads fast", 0.5, function()
+	return is(long, "image/svg+xml", 100, 100)
+end)
 check("an SVG without a size gets Tern's", is("<svg width='100%'></svg>", "image/svg+xml", 100, 100))
 check("base64", Logo.base64("a") == "YQ==" and Logo.base64("ab") == "YWI=" and Logo.base64("\0\255\254hello") == "AP/+aGVsbG8=" and Logo.base64("") == "")
 local clear = png(6)
@@ -117,4 +119,4 @@ local bytes, kind, w, h = Logo.read(fs, "~/a.png", "/home/me")
 check("the content names the type, not the file's name", bytes == svg and kind == "image/svg+xml" and w == 8 and h == 4)
 check("a missing file, a file of another type and a path with a line break give none",
 	Logo.read(fs, "/none", nil) == nil and Logo.read(fs, "/x", nil) == nil and Logo.read(fs, "/a\nb", nil) == nil)
-print("all checks passed")
+T.done()

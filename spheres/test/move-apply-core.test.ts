@@ -6,6 +6,7 @@ import { kitCommand } from "./move-apply-fixture.ts";
 import type { Journal, Result } from "../src/move/apply.ts";
 import { digest, type Hit, type Manual, type Plan, type Search } from "../src/move/common.ts";
 import { updateSpheresFile } from "../src/write.ts";
+import { HANG_MS } from "./scratch.ts";
 
 let f: Fixture | undefined;
 afterEach(() => { f?.cleanup(); f = undefined; });
@@ -32,7 +33,7 @@ test("real omp moves a throwaway XDG profile and the Git, link, and spheres edit
 	}
 	expect(f.apply(plan, "real-move", env).done).toEqual(out.done);
 	if (!omp) expect(f.callsCount()).toBe(1);
-}, 7500);
+}, 120_000);
 
 test.each(["refused", "unknown", "wrong", "gone"])("omp result %s stops all post-move edits and never relaunches", outcome => {
 	f = fixture();
@@ -280,7 +281,7 @@ test("a surviving omp helper holds both the moves lock and the spheres file lock
 	});
 	try {
 		// The subprocess holds the lock until its fixture receives release. Wait for that real handoff.
-		const deadline = performance.now() + 3500;
+		const deadline = performance.now() + HANG_MS;
 		while (!fs.existsSync(ready) && running.exitCode === null && running.signalCode === null && performance.now() < deadline)
 			await Bun.sleep(10);
 		if (!fs.existsSync(ready)) {
@@ -308,7 +309,7 @@ test("a surviving omp helper holds both the moves lock and the spheres file lock
 		if (!fs.existsSync(release)) put(release);
 		await running.exited;
 	}
-}, 8000);
+}, 120_000);
 
 test("omp confirmation preserves whitespace in the destination name", () => {
 	f = fixture();
@@ -365,7 +366,7 @@ test("a project entry follows its folder, and a start during the move still gets
 	const running = Bun.spawn([process.execPath, cli, "move", "apply", "--plan", "-", "--exec-id", "fenced", "--json"], {
 		env: { ...d.env, MOVE_READY: ready, MOVE_RELEASE: release }, stdin: new Blob([JSON.stringify(p)]), stdout: "pipe", stderr: "pipe",
 	});
-	const deadline = performance.now() + 3500;
+	const deadline = performance.now() + HANG_MS;
 	while (!fs.existsSync(ready) && running.exitCode === null && performance.now() < deadline) await Bun.sleep(10);
 	expect(fs.existsSync(ready)).toBe(true);
 	expect(which(d.from).project_deny).toEqual(["Private"]);

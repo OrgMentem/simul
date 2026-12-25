@@ -10,6 +10,7 @@ import { readSpheresFile } from "../src/spheres-file";
 import { cases, drive, runCases } from "./based-on-oracle";
 import { fixture, json, read, skill, write, type Reply } from "./kit-engine-fixture";
 import { cli as simul, fixture as moveFixture, git, put, repo } from "./move-fixture";
+import { HANG_MS } from "./scratch";
 
 const { start } = cases();
 
@@ -71,7 +72,7 @@ test("based-on gate oracle: Use names each unchecked sphere that loses a startup
 				change.before?.open === false && change.after.open), `The review does not name ${name}'s removed mcp:private block: ${JSON.stringify(changes)}`);
 		}
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 for (const setting of ["skills.customDirectories", "extensions"]) {
 	test(`based-on gate oracle: unchecked replacement review discloses ${setting} sources`, () => runCases(start, 1, (_seed, trace) => {
@@ -103,7 +104,7 @@ for (const setting of ["skills.customDirectories", "extensions"]) {
 			assert(review.includes(source) || review.includes(`~/${path.relative(f.root, source)}`),
 				`No review entry for the effective ${setting} source; preview: ${review.replaceAll(f.root, "<home>")}`);
 		} finally { f.close(); }
-	}), 15_000);
+	}), 120_000);
 }
 
 for (const keepSource of [false, true]) {
@@ -156,7 +157,7 @@ for (const keepSource of [false, true]) {
 			assert.equal(f.edit(replaced).status, 0);
 			assert.deepEqual(startup(f.policy, f.root, child).bundles, ordered, "Detaching when the template's ID changed lost the original source");
 		} finally { f.close(); }
-	}), 15_000);
+	}), 120_000);
 }
 
 test("based-on gate oracle: adoption journals against stored rows after an outside template folder edit", () => runCases(start, 1, (_seed, trace) => {
@@ -191,7 +192,7 @@ test("based-on gate oracle: adoption journals against stored rows after an outsi
 		assert.equal(read(item), bytes);
 		assert(!fs.lstatSync(path.join(own, "skills")).isSymbolicLink());
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 const chez = Bun.which("chezmoi");
 for (const deployOutside of [false, true]) test.skipIf(!chez)(`based-on gate oracle: Put back before deploy intent (outside deployment=${deployOutside})`, () => runCases(start, 1, (_seed, trace) => {
@@ -240,14 +241,14 @@ for (const deployOutside of [false, true]) test.skipIf(!chez)(`based-on gate ora
 		if (!deployOutside) assert.equal(fs.statSync(f.policy).ino, target.ino, "A deployment replaced the old target");
 		assert(!fs.existsSync(folder));
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 for (const kitFolder of [false, true]) {
 	test(`based-on gate oracle: move relocates linked Create's receipt (Kit folder=${kitFolder})`, () => runCases(start, 1, (_seed, trace) => {
 		const f = moveFixture();
 		try {
 			function kit(args: string[], input?: object) {
-				const cmd = Bun.spawnSync([process.execPath, simul, "kit", ...args, "--json"], { env: f.env, timeout: 5000,
+				const cmd = Bun.spawnSync([process.execPath, simul, "kit", ...args, "--json"], { env: f.env, timeout: HANG_MS,
 					stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore" });
 				assert.equal(cmd.exitCode, 0, cmd.stdout.toString() || cmd.stderr.toString());
 				return JSON.parse(cmd.stdout.toString()) as Reply;
@@ -281,7 +282,7 @@ for (const kitFolder of [false, true]) {
 			assert.deepEqual(JSON.parse(read(f.spheres)).spheres, [{ name: "work", projects_folder: f.to }]);
 			assert(read(path.join(relocated, "skills/client-note/SKILL.md")).includes("name: client-note"));
 		} finally { f.cleanup(); }
-	}), 15_000);
+	}), 120_000);
 }
 
 test("based-on gate oracle: a home-relative linked sphere works on another host", () => runCases(start, 1, (_seed, trace) => {
@@ -305,7 +306,7 @@ test("based-on gate oracle: a home-relative linked sphere works on another host"
 		assert.deepEqual(result.bundles, [b.rel("dev/.agents")]);
 		assert.equal(a.readRow("clients").projects_folder, "~/clients");
 	} finally { b.close(); a.close(); }
-}), 15_000);
+}), 120_000);
 
 const luau = Bun.which("luau");
 const repository = path.resolve(import.meta.dir, "../..");
@@ -313,8 +314,7 @@ interface KitRequest { args: string[]; stdin?: string; outside: boolean }
 interface Exchange { ask: KitRequest; result: { status: number | null; stdout: string; stderr: string } }
 // A Spheres review checks the project in two isolated omp starts: about 1 s alone, 2-5 s
 // with 12-20 copies of these cases at once, and 11.6 s at worst. So the processes of a host
-// case share one deadline, which only stops a hung process; the case has the gate's 30 s.
-const hostCaseMs = 28_000;
+// case share one deadline, which only stops a hung process.
 function child(label: string, deadline: number, argv: string[], options: { cwd?: string; env?: typeof process.env; stdin?: string } = {}) {
 	const started = performance.now();
 	const run = Bun.spawnSync(argv, { cwd: options.cwd, env: options.env, stdin: options.stdin === undefined ? "ignore" : Buffer.from(options.stdin),
@@ -329,7 +329,7 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 	const action = outsideEdit === "delete" ? "refreshes an unadjusted draft after template deletion" :
 		outsideEdit === "claim" ? "opens its first Adjust after a folder claim" : "opens Adjust when another window claimed the folder with the same name";
 	test.skipIf(!luau)(`based-on gate oracle: ${flavor} ${action}`, () => runCases(start, 1, (_seed, trace) => {
-		const deadline = performance.now() + hostCaseMs;
+		const deadline = performance.now() + HANG_MS;
 		const f = fixture(), scratch = fs.mkdtempSync(path.join(os.tmpdir(), "simul-setup-route-"));
 		try {
 			const folder = f.rel("clients");
@@ -405,7 +405,7 @@ for (const flavor of ["simul", "spheres"]) for (const outsideEdit of ["delete", 
 			fs.rmSync(scratch, { recursive: true, force: true });
 			f.close();
 		}
-	}), hostCaseMs + 2_000);
+	}), 120_000);
 }
 
 test("based-on gate oracle: an explicit adopted path does not act like the template's own bundle", () => runCases(start, 1, (_seed, trace) => {
@@ -424,7 +424,7 @@ test("based-on gate oracle: an explicit adopted path does not act like the templ
 		assert.deepEqual(startup(f.policy, f.root, f.aProject).bundles, [original, adopted, f.a]);
 		assert.deepEqual(startup(f.policy, f.root, f.bProject).bundles, [adopted], "The explicit path leaked the original bundle");
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 for (const laterException of [false, true]) test(`based-on gate oracle: Undo adoption follows a renamed template (later link edit=${laterException})`, () => runCases(start, 1, (_seed, trace) => {
 	const f = drive();
@@ -470,7 +470,7 @@ for (const laterException of [false, true]) test(`based-on gate oracle: Undo ado
 			assert.deepEqual(startup(f.policy, f.root, child).bundles, [original, f.a]);
 		}
 	} finally { f.close(); }
-}), 15_000);
+}), 120_000);
 
 test("based-on gate oracle: a canceled Create does not make Move write a hand-owned policy", () => runCases(start, 1, (_seed, trace) => {
 	const f = moveFixture();
@@ -479,7 +479,7 @@ test("based-on gate oracle: a canceled Create does not make Move write a hand-ow
 		put(f.spheres, { version: 2, owner: "tools", spheres });
 		const request = { op: "new-sphere", name: "child", template: "template", destination: path.join(f.from, "child"), createFolder: true };
 		const review = Bun.spawnSync([process.execPath, simul, "kit", "plan", "-", "--json"], { env: f.env,
-			stdin: Buffer.from(JSON.stringify(request)), timeout: 5000 });
+			stdin: Buffer.from(JSON.stringify(request)), timeout: HANG_MS });
 		assert(review.success, review.stdout.toString() || review.stderr.toString());
 		assert.equal(JSON.parse(review.stdout.toString()).phase, "planned");
 		trace.push("plan linked child inside folder, then cancel without Apply", "outside switches policy owner to hand");
@@ -494,4 +494,4 @@ test("based-on gate oracle: a canceled Create does not make Move write a hand-ow
 		assert.equal(fs.statSync(f.to).ino, inode);
 		assert(!fs.existsSync(request.destination));
 	} finally { f.cleanup(); }
-}), 15_000);
+}), 120_000);

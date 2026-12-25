@@ -3,10 +3,11 @@ import * as path from "node:path";
 import { expect } from "bun:test";
 import { cli, put, type Fixture } from "./move-fixture.ts";
 import { skill, type Reply } from "./kit-engine-fixture.ts";
+import { HANG_MS } from "./scratch.ts";
 
 export function kitCommand(f: Fixture) {
 	const kit = (op: string[], input?: unknown, crash?: string) => {
-		const run = Bun.spawnSync([process.execPath, cli, "kit", ...op, "--json"], { timeout: 20000,
+		const run = Bun.spawnSync([process.execPath, cli, "kit", ...op, "--json"], { timeout: HANG_MS,
 			env: { ...f.env, SIMUL_KIT_TEST_CRASH: crash }, stdin: input === undefined ? "ignore" : Buffer.from(JSON.stringify(input)) });
 		if (crash) { expect(run.signalCode).toBe("SIGKILL"); return; }
 		if (!run.success) throw new Error(run.stdout.toString() || run.stderr.toString());

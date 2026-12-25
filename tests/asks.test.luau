@@ -635,10 +635,10 @@ for name, long in {
 	["links and code spans"] = string.rep("see [the file](src/a.rs) and `lib/b.luau` for more words about it here. ", 225) .. "Ship it?",
 	["unopened brackets"] = "Ship it? a/" .. string.rep(")", 16384),
 } do
-	local began = os.clock()
-	local layout, drawn = marked_reply(long, { "Ship it?" })
-	local took = os.clock() - began
-	check("reply: a long line of " .. name .. " draws quickly", layout ~= nil and drawn ~= nil and took < 1, tostring(took))
+	T.fast("reply: a long line of " .. name .. " draws quickly", 1, function()
+		local layout, drawn = marked_reply(long, { "Ship it?" })
+		return layout ~= nil and drawn ~= nil
+	end)
 end
 
 T.done()

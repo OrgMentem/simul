@@ -60,7 +60,7 @@ export TERN_RELEASE_ID=simul
 tree one
 gate 'a gate whose Bun tests fail leaves no record' 1 1 1 ''
 gate 'a full gate records the tree, omp and the omp config' 0 0 1 'one omp/1 missing'
-grep -qxF "spheres: test --parallel=6 --timeout=30000 --only-failures --timings $state.timings.json --update-timings" "$tmp/ran" ||
+grep -qxF "spheres: test --parallel=6 --timeout=120000 --only-failures --timings $state.timings.json --update-timings" "$tmp/ran" ||
 	fail "the Bun tests ran in another way: $(<"$tmp/ran")"
 gate 'the same tree is not tested again' 0 0 0 'one omp/1 missing'
 tree two

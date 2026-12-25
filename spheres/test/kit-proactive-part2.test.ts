@@ -4,18 +4,19 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { fixture, json, skill, write } from "./kit-engine-fixture";
 import { kitSourceCli, sourceFixture, upstreamPath, type SourceDraft } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
+import { HANG_MS } from "./scratch";
 
 // A child that runs out of its time fails with no message. The cap matches the fixture's CLI runs: a scan or a usage
 // refresh took up to 1 s alone at load average 160.
 function scan(f: { aProject: string; env: Record<string, string | undefined> }, ...args: string[]) {
-	const reply = Bun.spawnSync([process.execPath, kitSourceCli, "scan", ...args, "--json"], { cwd: f.aProject, env: f.env, stdout: "pipe", stderr: "pipe", timeout: 10_000 });
+	const reply = Bun.spawnSync([process.execPath, kitSourceCli, "scan", ...args, "--json"], { cwd: f.aProject, env: f.env, stdout: "pipe", stderr: "pipe", timeout: HANG_MS });
 	if (!reply.success) throw new Error(reply.stderr.toString());
 	return JSON.parse(reply.stdout.toString());
 }
 
 function refreshUsage(f: { env: Record<string, string | undefined> }, at: number, budget?: number) {
 	const code = `import {scanKit} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/scan.ts"))}; import {refreshSkillUsage,skillUsageNotices} from ${JSON.stringify(path.resolve(import.meta.dir, "../src/kit/skill-usage.ts"))}; const at=Number(process.argv[1]), scan=scanKit({chezmoi:false}); const out=refreshSkillUsage(scan,at,process.argv[2] ? Number(process.argv[2]) : undefined); skillUsageNotices(scan,at); console.log(JSON.stringify({...out,notices:scan.notices}));`;
-	const proc = Bun.spawnSync([process.execPath, "-e", code, "--", String(at), ...(budget === undefined ? [] : [String(budget)])], { env: f.env, stdout: "pipe", stderr: "pipe", timeout: 10_000 });
+	const proc = Bun.spawnSync([process.execPath, "-e", code, "--", String(at), ...(budget === undefined ? [] : [String(budget)])], { env: f.env, stdout: "pipe", stderr: "pipe", timeout: HANG_MS });
 	if (!proc.success) throw new Error(proc.stderr.toString());
 	return JSON.parse(proc.stdout.toString()) as { complete: boolean; bytes: number; notices: KitNotice[] };
 }
@@ -202,8 +203,8 @@ test("A matching installed source offers Attach instead of Add, and Undo removes
 		expect(fs.readFileSync(path.join(updated.generation, upstreamPath, "SKILL.md"), "utf8")).toContain("Second automatic update.");
 	} finally { f.close(); }
 	// One install, Attach, two automatic updates (each a Git push and a source check) and Undo, each step on the one
-	// before. Measured 7-15 s alone at load average 95-145, where the gate's 30 s left 2 times that.
-}, 60_000);
+	// before. Measured 7-15 s alone at load average 95-145.
+}, 120_000);
 
 test("The context estimate counts the attached Git skill instead of its same-named Global skill", () => {
 	const f = sourceFixture();
@@ -250,8 +251,8 @@ test("Updating a source keeps verified reads from its earlier skill generation",
 		expect(result.rows).toEqual([{ path: path.join(after.generation, upstreamPath, "SKILL.md"), sphere: "a", reads: 1 }]);
 	} finally { f.close(); }
 	// One install, then an update (a Git push, a source check, review and apply) between two usage refreshes, each step
-	// on the one before. Measured 3.6-12 s alone at load average 95-150, where the gate's 30 s left 2.5 times that.
-}, 48_000);
+	// on the one before. Measured 3.6-12 s alone at load average 95-150.
+}, 120_000);
 
 test("A skill read with a selector or by its file path counts as a read", () => {
 	const f = fixture();

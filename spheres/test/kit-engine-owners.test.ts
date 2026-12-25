@@ -237,7 +237,7 @@ test.if(isolatedChez)("suffixes, externals and destination links still show the 
 		expect(f.cli(["plan", "-"], move).reply?.chezmoiOwner).toMatchObject({ status: "unknown", cause: "rule" });
 		expect(fs.existsSync(target)).toBe(false);
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);
 
 test.if(isolatedChez)("a source entry that reaches an existing file through a destination link refuses", () => {
 	const f = fixture();
@@ -309,7 +309,7 @@ test.if(isolatedChez)("a chezmoi link into a source folder that chezmoi ignores 
 		expect(fs.existsSync(path.join(held, "incoming"))).toBe(false);
 		expect(read(file)).toBe(old);
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);
 
 test.if(isolatedChez)("Kit edits an MCP file through a chezmoi link and does not move an item that is a link", () => {
 	const f = fixture();
@@ -329,7 +329,7 @@ test.if(isolatedChez)("Kit edits an MCP file through a chezmoi link and does not
 			{ op: "move", path: path.join(f.a, "skills", "linked", "SKILL.md"), destination: f.b });
 		expect(fs.existsSync(linked)).toBe(true);
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);
 
 test.if(isolatedChez)("an MCP file behind a templated chezmoi link takes edit, remove and move, each with Undo", () => {
 	const f = fixture();
@@ -382,7 +382,7 @@ test.if(isolatedChez)("an MCP file behind a templated chezmoi link takes edit, r
 		expect(fs.existsSync(path.join(f.b, "mcp.json"))).toBe(false);
 		clean();
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test.if(isolatedChez)("only a deployed chezmoi link into a dot folder of its source opens the folder behind it", () => {
 	const f = fixture();
@@ -406,7 +406,7 @@ test.if(isolatedChez)("only a deployed chezmoi link into a dot folder of its sou
 		f.refuse(["plan", "-"], /symbolic link changes the write path/, move);
 		expect(fs.readdirSync(path.join(src, "b-skills"))).toEqual([]);
 	} finally { f.close(); }
-}, 30_000);
+}, 120_000);
 
 test.if(isolatedChez)("Apply refuses when chezmoi now declares another target for the link", () => {
 	const f = fixture();

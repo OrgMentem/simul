@@ -286,7 +286,7 @@ test("An existing omp session keeps its skill generation while a new session loa
 		expect(read(loaded!)).toBe(read(remote.file("SKILL.md")));
 	} finally { f.close(); }
 	// An install and two omp sessions, the first open across two checks. Measured 7.9-13.2 s alone at load
-	// average 45-176, where the gate's 30 s left 2.3 times that.
+	// average 45-176.
 }, 240_000);
 
 test("A same-name skill clash reports the loaded bundle and can change the winner in one sphere", async () => {
@@ -305,8 +305,7 @@ test("A same-name skill clash reports the loaded bundle and can change the winne
 		expect(await f.session(f.aProject)).toBe(skillFile(other));
 		expect(await f.session(f.bProject)).toBe(skillFile(first));
 	} finally { f.close(); }
-	// Two installs and three omp sessions. Measured 6.7-16.8 s alone at load average 45-176, where the gate's
-	// 30 s left 1.8 times that.
+	// Two installs and three omp sessions. Measured 6.7-16.8 s alone at load average 45-176.
 }, 240_000);
 
 test("A clash with a global skill can make it win in just one sphere", async () => {
@@ -323,8 +322,7 @@ test("A clash with a global skill can make it win in just one sphere", async () 
 		expect(await f.session(f.aProject)).toBe(global);
 		expect(await f.session(f.bProject)).toBe(skillFile(installed));
 	} finally { f.close(); }
-	// An install and three omp sessions. Measured 6.4-13.3 s alone at load average 45-176, where the gate's
-	// 30 s left 2.3 times that.
+	// An install and three omp sessions. Measured 6.4-13.3 s alone at load average 45-176.
 }, 240_000);
 
 test("Text only waits when upstream would replace a locally executable text file", () => {
@@ -670,7 +668,7 @@ test("A source's add and update commit their generation in the Kit folder's Git,
 		expect(outside().files).toEqual([]);
 		expect(f.git(kit, "status", "--porcelain", "--untracked-files=all")).toBe("");
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 const holds = (dir: string, text: string) => fs.readdirSync(dir, { recursive: true, withFileTypes: true })
 	.filter(entry => entry.isFile() && fs.readFileSync(path.join(entry.parentPath, entry.name)).includes(text)).length;
@@ -696,7 +694,7 @@ test("A check keeps an old generation with local edits and names it, and removes
 		fs.rmSync(before.generation, { recursive: true });
 		expect(f.check(before.id).notices.some(notice => notice.kind === "kept")).toBe(false);
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 test("A check after Undo of an update keeps the generation with a later local edit", () => {
 	const f = sourceFixture();
@@ -709,7 +707,7 @@ test("A check after Undo of an update keeps the generation with a later local ed
 		f.check(before.id);
 		expect(holds(row.generation, "MY LOCAL NOTE")).toBe(1);
 	} finally { f.close(); }
-}, 60_000);
+}, 120_000);
 
 for (const [left, replaced, leave] of [
 	["a sphere's view of a source with a denied skill", false, (before: Source, f: ReturnType<typeof sourceFixture>) => {

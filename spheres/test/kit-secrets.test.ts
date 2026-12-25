@@ -7,6 +7,7 @@ import { fixture, json, read, write } from "./kit-engine-fixture";
 import { mcpFindings, scanBlobs } from "../src/kit/secrets";
 import { installedOmp, ompNativesDir } from "../src/kit/omp-host";
 import { toolProblem } from "../src/kit/secret-steps";
+import { HANG_MS } from "./scratch";
 
 const tools = !(["sops", "age", "age-keygen"] as const).some(toolProblem);
 const toolNote = tools ? "" : " [skipped: needs sops 3.12 and age 1.3 or later]";
@@ -329,7 +330,7 @@ process.kill(process.pid, "SIGKILL");
 			fs.rmSync(h.f.rel(".omp"), { recursive: true, force: true });
 			fs.rmSync(mark, { force: true });
 			const p = Bun.spawnSync([omp!, "--no-extensions", "-e", deliver, "--no-session", "--mode", "rpc", "--allow-home"],
-				{ env: { ...h.hostEnv(), ...(natives && { PI_NATIVES_DIR: natives }) }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: 60_000 });
+				{ env: { ...h.hostEnv(), ...(natives && { PI_NATIVES_DIR: natives }) }, cwd: h.f.aProject, stdin: "ignore", stdout: "pipe", stderr: "pipe", timeout: HANG_MS });
 			expect(p.stdout.toString() + p.stderr.toString()).not.toContain(TOKEN);
 			// The reply also names pending and failed servers, with the error, so a failure shows its cause.
 			expect(JSON.parse(p.stdout.toString().trim().split("\n").at(-1)!)).toMatchObject({ connected: expect.arrayContaining(["tool"]) });

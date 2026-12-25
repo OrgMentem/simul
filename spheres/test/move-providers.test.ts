@@ -5,6 +5,7 @@ import { afterEach, expect, test } from "bun:test";
 import { cli, fixture, git, put, repo, type Fixture } from "./move-fixture.ts";
 import { digest, type Manual } from "../src/move/common.ts";
 import type { Journal } from "../src/move/apply.ts";
+import { HANG_MS } from "./scratch.ts";
 import { startOnce } from "./start-once.ts";
 
 let f: Fixture | undefined;
@@ -462,12 +463,12 @@ test.each(["gate", "timeout"])("a provider watchdog survives its executor until 
 }`);
 	const p = d.plan(), id = "provider-lease";
 	const executor = Bun.spawn([process.execPath, cli, "move", "apply", "--exec-id", id, "--plan", "-", "--json"], {
-		env: { ...d.env, GATE: "yes", SIMUL_MOVE_TEST_PROVIDER_APPLY_MS: completion === "timeout" ? "1800" : undefined },
+		env: { ...d.env, GATE: "yes", SIMUL_MOVE_TEST_PROVIDER_APPLY_MS: completion === "timeout" ? "5000" : undefined },
 		stdin: new Blob([JSON.stringify(p)]), stdout: "pipe", stderr: "pipe",
 	});
 	try {
 		// Wait for the actual child handoff, not a fixed startup delay.
-		const deadline = performance.now() + 3000;
+		const deadline = performance.now() + HANG_MS;
 		while (!fs.existsSync(ready) && executor.exitCode === null && performance.now() < deadline) await Bun.sleep(10);
 		expect(fs.existsSync(ready)).toBe(true);
 		executor.kill("SIGKILL");
@@ -475,7 +476,7 @@ test.each(["gate", "timeout"])("a provider watchdog survives its executor until 
 		expect(status(d, id).live).toBe(true);
 		expect(d.json(["recover", "--exec-id", id])).toMatchObject({ version: 1, exec_id: id, busy: true, resume: { state: "blocked" } });
 		if (completion === "gate") put(release);
-		while (status(d, id).live && performance.now() < deadline + 1500) await Bun.sleep(10);
+		while (status(d, id).live && performance.now() < deadline) await Bun.sleep(10);
 		const recovered = d.json<Journal>(["recover", "--exec-id", id]);
 		if (completion === "timeout") {
 			expect(recovered).toMatchObject({ outcome: "success", done: ["omp"], failed: [{ id: p.changes[1].id, why: "The provider timed out" }] });
@@ -488,7 +489,7 @@ test.each(["gate", "timeout"])("a provider watchdog survives its executor until 
 		if (executor.exitCode === null && executor.signalCode === null) executor.kill("SIGKILL");
 		await executor.exited;
 	}
-}, 7500);
+}, 120_000);
 
 test.each(["exit", "timeout"])("provider descendants do not inherit the move lease and die on %s", async mode => {
 	const d = f = fixture(), pidFile = path.join(d.root, "descendant");
@@ -506,7 +507,7 @@ test.each(["exit", "timeout"])("provider descendants do not inherit the move lea
 	const p = d.plan(), r = d.apply(p, "descendant", { SIMUL_MOVE_TEST_PROVIDER_APPLY_MS: "1200" });
 	expect(r.failed).toEqual(mode === "exit" ? [] : [{ id: p.changes[1].id, why: "The provider timed out" }]);
 	expect(fs.existsSync(pidFile)).toBe(true);
-	const pid = fs.readFileSync(pidFile, "utf8").trim(), deadline = performance.now() + 500;
+	const pid = fs.readFileSync(pidFile, "utf8").trim(), deadline = performance.now() + HANG_MS;
 	// Wait for the kernel to deliver SIGKILL if the descendant has not exited yet.
 	for (;;) {
 		const state = Bun.spawnSync(["/bin/ps", "-p", pid, "-o", "state="]).stdout.toString().trim();

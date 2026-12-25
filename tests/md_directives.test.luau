@@ -70,8 +70,8 @@ check("openers nested past the limit stay text", drawn == 8 and left == 192)
 
 -- A long run of spaces inside a title costs one pass, not one per space.
 local spaces = string.rep(" ", 32000)
-local from = os.clock()
-check("a title with a long run of spaces is trimmed and reads fast",
-	D.tern(":::note  [ a" .. spaces .. "b ]  \nx") == "> [!NOTE]\n> **a" .. spaces .. "b**\n> x\n" and os.clock() - from < 0.5)
+T.fast("a title with a long run of spaces is trimmed and reads fast", 0.5, function()
+	return D.tern(":::note  [ a" .. spaces .. "b ]  \nx") == "> [!NOTE]\n> **a" .. spaces .. "b**\n> x\n"
+end)
 
 T.done()

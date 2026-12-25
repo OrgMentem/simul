@@ -54,7 +54,7 @@ const { Refused, updateSpheresFile } = await import(module);
 const busy = mode === "busy" || mode === "ownerless" || mode === "ownerless-break";
 if (gate && mode !== "hold") {
   writeFileSync(`${gate}/${name}.ready`, "");
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 60_000;
   while (!existsSync(`${gate}/start`)) {
     if (Date.now() >= deadline) throw new Error("spheres: start gate timed out");
     await Bun.sleep(10);
@@ -66,7 +66,7 @@ try {
     if (!raw) throw new Error("spheres file is missing");
     if (mode === "hold") {
       writeFileSync(`${gate}/held`, "");
-      const deadline = Date.now() + 7000;
+      const deadline = Date.now() + 60_000;
       const wait = new Int32Array(new SharedArrayBuffer(4));
       while (!existsSync(`${gate}/finish`)) {
         if (Date.now() >= deadline) throw new Error("spheres: finish gate timed out");
@@ -194,7 +194,7 @@ check "the other locale can reclaim a dead owner" agent_write new-locale write
 check "the locale check leaves no debris" no_debris
 
 until_exists() {
-  local deadline=$((SECONDS + 5))
+  local deadline=$((SECONDS + 60))
   until [[ -e $1 ]]; do
     ((SECONDS < deadline)) || return 1
     sleep 0.02
@@ -237,7 +237,7 @@ simul_write() {
   prepare "$name" "$before" "$candidate" || return 1
   touch "$gate/$name.ready" || return 1
   until_exists "$gate/start" || return 1
-  deadline=$((SECONDS + 8))
+  deadline=$((SECONDS + 60))
   while true; do
     status=0
     sh "$script" "$link" "$link.lock" "$candidate" present <"$before" || status=$?

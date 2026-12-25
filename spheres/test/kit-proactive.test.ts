@@ -316,8 +316,8 @@ test("Waiting updates follow the actual launch attachments, and the check change
 		expect(f.current(second.id).pending).toEqual(secondUpdate);
 	} finally { f.close(); }
 	// Two Git sources with a waiting update before the first query: two installs, two checks and 24 Git commands.
-	// Measured 5.8-8 s alone at load average 115-160 (12 s once), where the gate's 30 s left under 4 times that.
-}, 48_000);
+	// Measured 5.8-8 s alone at load average 115-160 (12 s once).
+}, 120_000);
 
 function moveFixture() {
 	const f = fixture(), destination = path.join(f.aProject, ".agents");

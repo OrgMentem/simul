@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import { finishKitBridge, planKitBridge, stageKitBridge } from "../src/kit/move-bridge";
 import { dirIdentity, type LinkChange } from "../src/move/common.ts";
 import { fixture, put } from "./move-fixture.ts";
+import { HANG_MS } from "./scratch.ts";
 
 test.each([false, true])("resuming Kit copy disposal with a surviving edit: %s", edited => {
 	const f = fixture();
@@ -70,7 +71,7 @@ test.each([false, true])("keeps files saved from a process cwd during disposal (
 	const ready = path.join(f.root, "ready"), go = path.join(f.root, "go"), done = path.join(f.root, "done");
 	const waitCell = new Int32Array(new SharedArrayBuffer(4));
 	const waitFor = (file: string) => {
-		const end = Date.now() + 2000;
+		const end = Date.now() + HANG_MS;
 		while (!fs.existsSync(file) && Date.now() < end) Atomics.wait(waitCell, 0, 0, 10);
 		if (!fs.existsSync(file)) throw new Error(`The writer did not reach ${file}`);
 	};

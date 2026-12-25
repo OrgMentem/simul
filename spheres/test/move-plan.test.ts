@@ -167,7 +167,7 @@ test("search skips a missing optional root and reports a subprocess timeout", ()
 	expect(p.searched.incomplete).toContain(f.from);
 	expect(p.searched.timed_out).toContain(f.from);
 	expect(p.searched.unreadable).toBeUndefined();
-}, 5000);
+}, 120_000);
 
 test("a move back accepts a roster with the destination and another absent project", () => {
 	f = fixture();

@@ -116,9 +116,9 @@ for i, sample in {
 	check("prose after fenced code is rewritten: " .. i, Code.paths(sample, base) == (string.gsub(sample, "%(x%.md%)", "(/Users/me/proj/x.md)")))
 end
 local markers = string.rep("- ", 20000)
-local from = os.clock()
-check("thousands of list markers on one line read fast",
-	Code.paths(markers .. "[a](x.md)", base) == markers .. "[a](/Users/me/proj/x.md)" and os.clock() - from < 1)
+T.fast("thousands of list markers on one line read fast", 1, function()
+	return Code.paths(markers .. "[a](x.md)", base) == markers .. "[a](/Users/me/proj/x.md)"
+end)
 check("a cut card still resolves its paths", U.md("[a](x.md)", nil, "/repo", true).c[1].p.text == "[a](/repo/x.md)")
 check("a folder with a space, a parenthesis or a quote keeps each destination whole",
 	Code.paths("[g]: d/x.md \"t\"", "/r/a b") == "[g]: </r/a b/d/x.md> \"t\""

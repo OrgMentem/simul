@@ -54,6 +54,21 @@ describe("paths of a tool call", () => {
 		expect(paths("read", { path: "x.ts" }, [], "relative/cwd")).toEqual([]);
 	});
 
+	test("the file fields of lsp, debug and generate_image resolve against the session", () => {
+		const near = "/w/dev/pub/b";
+		expect(paths("lsp", { action: "symbols", file: "../b/x.ts" })).toEqual([`${near}/x.ts`]);
+		expect(paths("lsp", { action: "diagnostics", file: "../b/**/*.ts" })).toEqual([`tree ${near}`]);
+		expect(paths("lsp", { action: "diagnostics", file: "a.ts;../b/x.ts" })).toEqual([`tree ${CWD}/a.ts`, `tree ${near}/x.ts`]);
+		expect(paths("lsp", { action: "diagnostics", file: "a.ts;../b/**/*.ts" })).toEqual([`tree ${CWD}/a.ts`, `tree ${near}`]);
+		expect(paths("tts", { text: "hi", output_path: "../b/say.wav" })).toEqual([`${near}/say.wav`]);
+		expect(paths("lsp", { action: "rename_file", file: "x.ts", new_name: "../b/y.ts" })).toEqual([`${CWD}/x.ts`, `${near}/y.ts`]);
+		expect(paths("lsp", { action: "rename", file: "x.ts", new_name: "other" })).toEqual([`${CWD}/x.ts`]);
+		expect(paths("lsp", { action: "symbols", file: "*", query: "name" })).toEqual([]);
+		expect(paths("debug", { action: "launch", cwd: "../b", program: "app" })).toEqual([near, `${near}/app`]);
+		expect(paths("debug", { action: "set_breakpoint", file: "../b/main.c", line: 3 })).toEqual([`${near}/main.c`]);
+		expect(paths("generate_image", { subject: "a cat", input: [{ path: "../b/cat.png" }, { data: "AAAA" }] })).toEqual([`${near}/cat.png`]);
+	});
+
 	test("internal URLs and web URLs are not paths", () => {
 		for (const p of ["local://notes.md", "skill://x", "artifact://7", "xd://ast_edit", "https://example.com/a", "www.example.com/a", "@local://x"])
 			expect(paths("read", { path: p })).toEqual([]);

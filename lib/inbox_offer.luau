@@ -111,7 +111,7 @@ function O.target(ui: any): string?
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local extra = require("./route").extra(sheet)
-		return if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil then "f" else nil
+		return if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil and extra.pending == nil then "f" else nil
 	end
 	local pane = ui.editing or ui.open
 	return if pane ~= nil then "r" .. tostring(pane) else nil
@@ -164,11 +164,27 @@ function O.chip(ctx: any, field: string): any?
 		attrs = { ["aria-label"] = label } }, kids), "inbox-add=" .. field .. "|" .. state.rev)
 end
 
+-- The field `field` names now: its buffer, and for a reply its draft and
+-- agent. Nil when the form is closed or the card is gone.
+local function field_of(ui: any, field: string, hooks: any): (any, any, any)
+	if field == "f" then
+		local sheet = ui.sheet
+		local form = if sheet ~= nil and sheet.kind == "new" then require("./route").extra(sheet).form else nil
+		return if form ~= nil then form.prompt else nil
+	end
+	local agent = hooks.agent(tonumber(string.match(field, "^r(%d+)$")))
+	if agent == nil then return nil end
+	local draft = require("./reply").draft(ui, agent, os.time())
+	return draft.buf, draft, agent
+end
+
 -- `inbox-add=<field>|<rev>` takes every offered image, oldest first, and
 -- attaches the new paths. A tap on an offer that changed since it was drawn
 -- does nothing. Hooks: `agent(pane)` finds a card; `attach(buf, draft,
 -- path)` is roster.luau `attach_token`; `open_field(agent)` opens its reply;
--- `reveal(agent)` brings it into view; `render()` draws once the files moved.
+-- `reveal(agent)` brings it into view; `hold(buf)` makes sends wait, until
+-- its result is called (Images.hold); `notice(text)`; `render()` draws once
+-- the files moved.
 function O.perform(ui: any, value: string?, hooks: any)
 	local field, rev = string.match(value or "", "^(.-)|(%d+)$")
 	if field == nil or tonumber(rev) ~= state.rev or #state.names == 0 then
@@ -191,7 +207,16 @@ function O.perform(ui: any, value: string?, hooks: any)
 			state.listing, state.listed_at = "", -LIST_MS
 		end
 	end
-	Inbox.take(names, function(moved: { Inbox.Taken })
+	-- A send from the field meanwhile would go without the image.
+	local to = field_of(ui, field :: string, hooks)
+	local came = if to ~= nil then hooks.hold(to) else nil
+	Inbox.take(names, function(moved: { Inbox.Taken }, failed: string?)
+		if came ~= nil then came() end
+		local said: string? = nil
+		if failed ~= nil then
+			local why = string.match(failed, "^%s*(%S[^\n]*)")
+			said = "Could not take the image from the inbox" .. (if why ~= nil then ": " .. string.sub(why, 1, 200) else "")
+		end
 		local was: { [string]: boolean } = {}
 		for _, file in moved do
 			was[file.name] = true
@@ -204,30 +229,21 @@ function O.perform(ui: any, value: string?, hooks: any)
 		end
 		release(kept)
 		if #moved == 0 then
+			if said ~= nil then hooks.notice(said) end
 			hooks.render()
 			return
 		end
-		local buf: any, draft: any, agent: any = nil, nil, nil
-		if field == "f" then
-			local sheet = ui.sheet
-			local form = if sheet ~= nil and sheet.kind == "new" then require("./route").extra(sheet).form else nil
-			buf = if form ~= nil then form.prompt else nil
-		else
-			agent = hooks.agent(tonumber(string.match(field :: string, "^r(%d+)$")))
-			if agent ~= nil then
-				draft = require("./reply").draft(ui, agent, os.time())
-				buf = draft.buf
-			end
-		end
+		local buf, draft, agent = field_of(ui, field :: string, hooks)
 		if buf == nil then
-			-- The field closed while the files moved: they go back to the
-			-- inbox and are offered again.
+			-- The form closed or the agent went while the files moved: they go
+			-- back to the inbox and are offered again.
 			Inbox.give_back(moved)
 			local back: { string } = {}
 			for _, file in moved do
 				table.insert(back, file.name)
 			end
 			release(back)
+			if said ~= nil then hooks.notice(said) end
 			hooks.render()
 			return
 		end
@@ -235,11 +251,18 @@ function O.perform(ui: any, value: string?, hooks: any)
 			hooks.attach(buf, draft, file.path, file.name)
 		end
 		if agent ~= nil then
-			if ui.editing ~= agent.pane then
+			-- A field opens only over nothing, on the card that is still open:
+			-- never away from the one you type in.
+			if ui.editing == nil and not ui.search_open and require("./contracts").card_on_screen(ui, agent.pane) then
 				hooks.open_field(agent)
 			end
-			hooks.reveal(agent)
+			if ui.editing == agent.pane then
+				hooks.reveal(agent)
+			else
+				hooks.notice("The inbox image" .. (if #moved > 1 then "s went" else " went") .. " to " .. require("./simul").short_title(agent.title) .. "’s reply")
+			end
 		end
+		if said ~= nil then hooks.notice(said) end
 		hooks.render()
 	end)
 end

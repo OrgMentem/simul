@@ -154,8 +154,8 @@ test("a changed destination rule does not discard the hand placement", () => {
 	const policy = JSON.parse(fs.readFileSync(f.spheres, "utf8"));
 	policy.spheres.push({ name: "newer", auto_adds: [{ kind: "folder", value: f.to }] });
 	put(f.spheres, policy);
-	expect(f.apply(plan).failed).toEqual([{ id: "spheres", why: `${f.to} no longer has the planned display sphere` }]);
-	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).placements[f.from]).toBe("work");
+	expect(f.apply(plan).outcome).toBe("success");
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8")).placements[f.to]).toBe("work");
 });
 
 test("a sphere's logo inside the moved folder keeps its file; another logo stays", () => {

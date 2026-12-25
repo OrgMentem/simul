@@ -198,15 +198,24 @@ export function reachSpheres(scan: Scan, bundle: string) {
 	return scan.policy.spheres.filter(sphere => spherePlan(scan, sphere.name).bundles.includes(bundle)).map(sphere => sphere.name);
 }
 
-export function hasPrevious(journal: Journal) {
+/** Why a source change has no Undo any more; undefined while it has one. */
+export function undoGone(journal: Journal) {
 	const draft = journal.plan.source;
-	// The generation that Undo puts back in use: an update's previous one, or the one that Stop using or Remove let go.
-	const needed = journal.plan.op === "source-detach" || journal.plan.op === "source-remove" ? draft?.applyGeneration : draft?.previousGeneration;
-	return !draft || !needed || stat(path.join(generationRoot(draft.bundle, needed), "skills"))?.isDirectory();
+	if (!draft) return;
+	// Stop using wrote no source file, so updates since then are free to collect the version it left. Its Undo only
+	// has to find the source still installed: a removed one gives a sphere nothing.
+	if (journal.plan.op === "source-detach") {
+		const record = readOptional<Record>(marker(draft.bundle));
+		return record && !record.removed ? undefined : "Kit no longer has this source, so there is nothing to use again";
+	}
+	// The generation that Undo puts back in use: an update's previous one, or the one that Remove let go.
+	const needed = journal.plan.op === "source-remove" ? draft.applyGeneration : draft.previousGeneration;
+	if (needed && !stat(path.join(generationRoot(draft.bundle, needed), "skills"))?.isDirectory()) return "Kit no longer has the generation for this Undo";
 }
 
 export function requireSourceUndo(journal: Journal) {
-	if (!hasPrevious(journal)) refuse("Kit no longer has the generation for this Undo");
+	const gone = undoGone(journal);
+	if (gone) refuse(gone);
 	for (const step of journal.inverse) {
 		if (step?.type === "patch") checkedPatch(step, false);
 		if (step?.type === "source-marker") checkSourceMarker(step);
@@ -231,7 +240,7 @@ function sourceInfo(ctx: LocalState, scan: Scan, source: Managed) {
 		attached: directSpheres(scan, bundle),
 		setting: status.setting ?? "text", login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
 		pending: pending && { commit: pending.commit, changes: pending.changes, conflicts: pending.conflicts },
-		undo: journal?.phase === "done" && !journal.undo && !journal.closed && hasPrevious(journal) ? receipt : undefined,
+		undo: journal?.phase === "done" && !journal.undo && !journal.closed && !undoGone(journal) ? receipt : undefined,
 		log: updatedAt && { at: updatedAt, files: changedFiles, unread: status.seen !== record.generation } };
 }
 

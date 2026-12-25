@@ -40,7 +40,7 @@ const GLOB_CHARS = /[*?[{]/;
 const FREE_PATH_RE = /^(?:~|~\/[^\n\r]*|\/[A-Za-z0-9._@~+-][^\n\r]*)$/;
 /**
  * Built-in tools whose strings are code, prose or remote names, never local paths. Every other tool not
- * handled by name (custom, MCP, `lsp`, `debug`, `ida`, `security_scan`) goes through the field search.
+ * handled by name (custom, MCP, `ida`, `security_scan`) goes through the field search.
  */
 const NO_PATHS: Record<string, true> = {
 	eval: true, ask: true, task: true, wait: true, todo: true, web_search: true, github: true, memory_edit: true,
@@ -386,7 +386,33 @@ export function toolPaths(tool: string, input: unknown, cwd: string, env: PathsE
 			if (!given || (out.length === from && o.exclusions?.length)) out.push({ path: normalize(cwd, env.home)!, tree: true, field: o.field });
 			if (o.exclusions?.length) for (const p of out.slice(from)) p.exclude = o.exclusions;
 		};
+		const walk = () => walkStrings(a, tool, env.home, out, 0, { n: MAX_STRINGS });
+		const one = (v: unknown, o: EntryOpts) => {
+			if (typeof v === "string") entryPaths(v, o, out);
+		};
+		// `lsp`, `debug` and `generate_image` resolve these fields against the session folder, as `read` does
+		// its path (omp `resolveToCwd`); their other strings are searched as a custom tool's are.
 		switch (tool) {
+			case "lsp":
+				// `diagnostics` takes a glob or a `;` list; `*` is the workspace and names no file.
+				if (a.file !== "*") one(a.file, opts("lsp.file", { tree: a.action === "diagnostics", list: a.action === "diagnostics", shallowGlob: true }));
+				// A bare `new_name` stays beside `file`; for a symbol rename it is no path.
+				if (a.action === "rename_file" && typeof a.new_name === "string" && /[\\/]/.test(a.new_name)) one(a.new_name, opts("lsp.new_name", {}));
+				walk();
+				break;
+			case "debug": {
+				const at = typeof a.cwd === "string" ? resolve(clean(a.cwd), cwd, env.home, true) ?? cwd : cwd;
+				one(a.cwd, opts("debug.cwd", {}));
+				one(a.program, { ...opts("debug.program", {}), cwd: at });
+				one(a.file, opts("debug.file", {}));
+				walk();
+				break;
+			}
+			case "generate_image":
+				if (Array.isArray(a.input)) for (const image of a.input) one(image?.path, opts("generate_image.input", {}));
+				walk();
+				break;
+			case "tts": one(a.output_path, opts("tts.output_path", {})); walk(); break;
 			case "read":
 				each(a.path, opts("read.path", { list: true, selectors: true, query: true, members: true }));
 				break;
@@ -422,7 +448,7 @@ export function toolPaths(tool: string, input: unknown, cwd: string, env: PathsE
 				bashPaths(a, cwd, env, out);
 				break;
 			default:
-				if (!Object.hasOwn(NO_PATHS, tool)) walkStrings(a, tool, env.home, out, 0, { n: MAX_STRINGS });
+				if (!Object.hasOwn(NO_PATHS, tool)) walk();
 		}
 	} catch {
 		return [];

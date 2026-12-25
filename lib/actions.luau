@@ -98,6 +98,8 @@ export type Verbs = {
 	-- hibernate it, or Simul woke it a moment ago (lib/hibernate.luau
 	-- `unsure`).
 	unsure: (cx: any, pane: number, now_s: number) -> boolean,
+	-- Whether the pane is on another host than this Simul.
+	remote: (cx: any, pane: number) -> boolean,
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -169,7 +171,8 @@ export type Verbs = {
 	move_to_new_tab: (cx: any, pane: number, session: number?) -> (boolean, string?),
 	-- Optional: moves a pane just opened for `cwd` into its project's session
 	-- (lib/project_session.luau), made when none is named like the project,
-	-- without a switch of the view. False and why when nothing moved.
+	-- without a switch of the view. False and why when it is certain at once
+	-- that nothing moves; a later failure goes to the log.
 	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- What became of a prompt Tern holds: "failed" (and its delivery error),
@@ -779,6 +782,14 @@ local function verb_ack(ctx: Ctx, ok: boolean, err: string?): C.Ack
 	return make_ack(ctx, "failed", err or "failed")
 end
 
+-- Why the images of a text on its way cannot reach the agent, or nil: they go
+-- as paths of this machine, and omp drops a mention of a file it does not find
+-- without a word.
+local function images_refusal(cx: any, record: C.Action, ctx: Ctx): string?
+	return if record.payload ~= nil and record.payload.images == true and ctx.verbs.remote(cx, record.pane :: number)
+		then "the agent runs on another host, which cannot read a file on this one" else nil
+end
+
 local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local text = if payload ~= nil then payload.text else nil
@@ -809,6 +820,10 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if moved_session(agent, seen) then
 		return make_ack(ctx, "not_sent", "its session changed")
 	end
+	local unseen = images_refusal(cx, record, ctx)
+	if unseen ~= nil then
+		return make_ack(ctx, "not_sent", unseen)
+	end
 
 	local draft = if payload ~= nil and type(payload.draft) == "string" then payload.draft else record.id
 	-- A draft this half has dispatched never gets a second dispatch.
@@ -823,8 +838,9 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 		identity = identity,
 		text_fp = Actions.fingerprint(text),
 		loose_fp = Actions.loose(text),
-		-- omp's receipts so far: the send's own comes after them.
-		floor = newest(receipts_for(cx, ctx, record.pane)),
+		-- omp's receipts so far: the send's own comes after them. With no
+		-- feed to read, an older receipt of the same text is not the send's.
+		floor = newest(receipts_for(cx, ctx, record.pane)) or (ctx.now - 1),
 		deadline = ctx.now + C.TIME.receipt_timeout_s,
 		gen = ctx.gen,
 		state = "sending",
@@ -1360,6 +1376,10 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		if (record.identity :: C.Identity).state ~= "waiting_input" then
 			return make_ack(ctx, "refused", "the agent asks nothing")
 		end
+		local unseen = images_refusal(cx, record, ctx)
+		if unseen ~= nil then
+			return make_ack(ctx, "refused", unseen)
+		end
 		read = read_form(cx, ctx, pane)
 		if read == nil then
 			return make_ack(ctx, "refused", "the question is gone")
@@ -1498,6 +1518,10 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	if (record.identity :: C.Identity).state ~= "waiting_input" then
 		return make_ack(ctx, "refused", "the agent asks nothing")
 	end
+	local unseen = images_refusal(cx, record, ctx)
+	if unseen ~= nil then
+		return make_ack(ctx, "refused", unseen)
+	end
 	local read = ctx.verbs.dialog(cx, pane)
 	if read ~= nil and read.console ~= nil then
 		return act_console(cx, record, ctx, pane, read)
@@ -1613,6 +1637,10 @@ local function act_edit_turn(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, true)
 	if not fresh then
 		return make_ack(ctx, "refused", why)
+	end
+	local unseen = images_refusal(cx, record, ctx)
+	if unseen ~= nil then
+		return make_ack(ctx, "refused", unseen)
 	end
 	local worked, err = ctx.verbs.edit_turn(cx, record.pane, text)
 	return verb_ack(ctx, worked, err)
@@ -1925,6 +1953,9 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "files" then
 		return act_files(cx, record, ctx)
 	elseif kind == "interrupt" then
+		-- A stop for a text that then could not go would only end the turn.
+		local unseen = if pane ~= nil then images_refusal(cx, record, ctx) else nil
+		if unseen ~= nil then return make_ack(ctx, "refused", unseen) end
 		local ack = act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 		if ack.status == "done" then
 			ctx.verbs.seen(cx, pane :: number)
@@ -2023,11 +2054,7 @@ end
 -- as `feed` (sandbox, omp 19.5.1, 2026-12-12).
 local function not_omp(ctx: Ctx, pane: number): boolean
 	local agent = Model.by_pane(ctx.agents, pane)
-	if agent == nil or agent.omp_session ~= nil then
-		return false
-	end
-	local program = agent.program
-	return type(program) == "string" and program ~= "omp"
+	return agent ~= nil and not Model.has_composer(agent)
 end
 
 -- What omp runs at once in its pane instead of sending it as a message (a
@@ -2348,7 +2375,7 @@ local STARTED: { [string]: boolean } = { running = true, done = true, failed = t
 -- §4.12), so a /compact typed in the pane with another method is not it.
 -- A side question's runs match by its question's fingerprint (`qfp`, FEED.md
 -- §4.13) when any run that could be the send's has one (writers from
--- 0.393.0); else, as a compaction's, by time, not by text. omp turns a typed
+-- 0.395.0); else, as a compaction's, by time, not by text. omp turns a typed
 -- emoticon into an emoji before its input hook, so when no `qfp` is the
 -- send's, a run whose input has its words (`worded`, as a receipt's
 -- `loose`) and whose question no other send asks is, unless runs of two

@@ -491,8 +491,11 @@ local function form_prompt(pane: number, open: boolean): string?
 			if #field.options > 0 then
 				local labels: { string } = {}
 				for i, option in field.options do
-					if i > C.LIMIT.options then break end
+					if i > C.LIMIT.field_options then break end
 					table.insert(labels, U.clip(option.label, C.LIMIT.option))
+				end
+				if #field.options > #labels then
+					table.insert(labels, string.format("%d more in its pane", #field.options - #labels))
 				end
 				table.insert(lines, "Options: " .. table.concat(labels, " · "))
 			end
@@ -505,16 +508,25 @@ local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { an
 	local out: { any } = {}
 	local dialog = agent.dialog
 	local question = if dialog ~= nil then dialog.question else nil
+	-- An omp agent's text can be its last reply, not what its dialog asks: the
+	-- card keeps it, and says where the answer goes.
+	local reply = false
 	if question == nil or not has_text(question) then
-		question = form_prompt(agent.pane, open) or agent.text
+		question = form_prompt(agent.pane, open)
+		if question == nil then
+			question, reply = agent.text, agent.program == nil or agent.program == "omp"
+		end
 	end
-	if question ~= nil and has_text(question) then
+	local shown = question ~= nil and has_text(question)
+	if shown then
 		table.insert(out, U.text("ar-card-text", question, "question"))
-	elseif agent.undrawn ~= true then
+	end
+	if (reply or not shown) and agent.undrawn ~= true then
 		table.insert(out, pane_line(ctx, agent))
 	end
 	if dialog ~= nil and #dialog.options > 0 then
-		table.insert(out, U.text("ar-card-opts", "Options: " .. table.concat(dialog.options, " · "), "options"))
+		local left = if dialog.more ~= nil then string.format(" · %d more in its pane", dialog.more) else ""
+		table.insert(out, U.text("ar-card-opts", "Options: " .. table.concat(dialog.options, " · ") .. left, "options"))
 	end
 	return out
 end
@@ -762,14 +774,16 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		if field.label ~= "" and (#fields > 1 or not string.find(dialog.question, field.label, 1, true)) then
 			table.insert(group, U.text("ar-ask-of", field.label, "label"))
 		end
-		for n, label in field.options do
+		for i, label in field.options do
+			-- A folded field's rows are its pills: each is its option's number.
+			local n = if field.at ~= nil then field.at[i] else i
 			-- The option's note shows under its label, as a plain ask's does.
 			local note = if field.notes ~= nil then field.notes[tostring(n)] else nil
 			local one = { multi = field.kind == "many", note = if note ~= nil then { n = n, text = note } else nil } :: any
 			local chosen = answer ~= nil and answer.pick == "f" .. fi .. ":" .. n
-			local row = option_row(agent, n, label, one, field.picked[n] == true, answer)
+			local row = option_row(agent, n, label, one, field.picked[i] == true, answer)
 			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) } else nil
-			row.c[1] = mark(field.picked[n] == true, answer, chosen)
+			row.c[1] = mark(field.picked[i] == true, answer, chosen)
 			-- ⌃n answers a dialog's options, not a form's.
 			table.remove(row.c)
 			if at_stop(stop, "option", n, fi) then
@@ -779,6 +793,10 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			-- (the phone has no `n`: user, 2026-11-13); the card keeps it.
 			local noting = open_key == "note" .. n and Model.answer_input_group(ctx.ui, agent) == fi
 			table.insert(group, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", noting, note, row, true))
+		end
+		local left = require("./ask").more_line(field)
+		if left ~= nil then
+			table.insert(group, U.text("ar-card-note", left, "more"))
 		end
 		local key = "f" .. fi
 		if field.kind == "text" then
@@ -1208,6 +1226,7 @@ local MODES: { { mode: C.Mode, label: string, icon: string, title: string } } = 
 local function mode_row(agent: C.Agent): any
 	local kids: { any } = {}
 	for _, choice in MODES do
+		if choice.mode ~= "interrupt" and not Model.has_composer(agent) then continue end
 		table.insert(kids, U.el("button", {
 			key = choice.mode,
 			class = "ar-btn" .. (if choice.mode == "steer" then " is-on" elseif choice.mode == "interrupt" then " is-danger" else ""),

@@ -246,7 +246,7 @@ end
 -- its spinner and accent colour beside a stale `0` (user, 2026-11-21).
 local function lane_toggle(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
-	local counts = Top.counts(list, Top.background(ctx, list))
+	local counts = Top.counts(list, Top.background(ctx, list), Top.background_more(ctx, list))
 	local ui = ctx.ui
 	local agents = ui.view ~= "projects"
 	local cur: string? = if agents then ui.lane else nil
@@ -506,7 +506,11 @@ local function view_tabs(ctx: C.ViewCtx): any
 		table.insert(inner, U.text("ar-row-l", if v.id == "agents" then "Agents" else "Arena", "l"))
 		if list ~= nil then
 			-- With `all_windows` on, the closed windows' agents count too.
-			local agents = #list.agents + (if ctx.settings.all_windows then #(list.background or {}) else 0)
+			local agents = #list.agents
+			if ctx.settings.all_windows then
+				local more = list.background_more
+				agents += #(list.background or {}) + (if more ~= nil then more.needs + more.working + more.idle else 0)
+			end
 			local count = if v.id == "agents" then agents
 				elseif ctx.repo_projects ~= nil and #ctx.repo_projects > 0 then #Model.projects(list, ctx.now, ctx.repo_projects)
 				else list.facts.projects

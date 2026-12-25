@@ -652,6 +652,10 @@ function G.sheet(st, button, overlay)
 	if folder then table.insert(body, 1, U.text("kit-meta-p", folder, "folder")) end
 	local clean = {}
 	for i = 1, table.maxn(foot) do if foot[i] then table.insert(clean, foot[i]) end end
+	-- The Git button shows only when nothing waits, so each sheet of a waiting step leads to the remote and the history.
+	if not busy and #clean > 0 and (form.screen == "push" or form.screen == "outside" or form.screen == "retry" or form.screen == "policy") then
+		table.insert(clean, 1, button("open", "Remote and history", "kit-g-open", "kit-link"))
+	end
 	if busy then table.insert(clean, U.wait_spinner(title)) end
 	-- The outside list, the Git sheet (its remote URL) and the history sheet (its footer) need the wider sheet.
 	local wide = form.screen == "outside" or form.screen == "repo" or form.screen == "policy"

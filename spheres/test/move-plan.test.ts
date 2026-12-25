@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { digest, type Plan } from "../src/move/common.ts";
+import { applySpheres } from "../src/move/spheres.ts";
 import { changesFixture, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 
 let f: Fixture | undefined;
@@ -340,4 +341,17 @@ test("a repository Git passes over does not take the remotes of the one above it
 		const plan = f.plan([inner]);
 		expect(plan.changes.filter(change => change.kind === "remote")).toEqual([]);
 	} finally { fs.chmodSync(objects, 0o755); }
+});
+
+test("a move keeps every placement, and still finishes a drop that an older journal recorded", () => {
+	f = fixture();
+	const { from, to, spheres } = f;
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "one", projects_folder: path.dirname(to) }],
+		placements: { [from]: "one" } });
+	// The folder rule shows `one` at the new place; a worktree elsewhere still needs the placement.
+	const change = f.plan().changes.find(c => c.kind === "spheres_file")!;
+	expect([change.desired.placements, change.drops]).toEqual([{ [to]: "one" }, []]);
+	delete change.desired.placements[to];
+	applySpheres({ ...change, drops: [{ path: to, sphere: "one" }] }, from, to, p => p);
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({});
 });

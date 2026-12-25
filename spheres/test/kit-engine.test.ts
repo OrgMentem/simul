@@ -353,6 +353,18 @@ test("an edit picks the item it names when another bundle links to the same skil
 	} finally { f.close(); }
 });
 
+// Only a disk that ignores letter case, as a Mac's does by default, finds the item at its new name.
+test.if(process.platform === "darwin")("a rename that changes only letter case says why and how to do it", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "Review");
+		f.refuse(["plan", "-"], /treats Review and review as one name\. Rename it to another name first/,
+			{ op: "rename", path: file, fields: { name: "review" } });
+		expect(fs.readdirSync(path.join(f.a, "skills"))).toEqual(["Review"]);
+	} finally { f.close(); }
+});
+
 test("a rename keeps an item whose skills folder links to the renamed item's folder", () => {
 	const f = fixture();
 	try {
@@ -891,10 +903,11 @@ test("New bundle attaches selected spheres and only removes the bundle when empt
 		f.grant(f.a);
 		const bundle = path.join(f.a, "new-bundle");
 		const p = f.plan({ op: "new-bundle", destination: bundle, spheres: ["a", "b"] }); f.apply(p);
-		expect(JSON.parse(read(f.policy)).spheres.map((s: { bundles: string[] }) => s.bundles.at(-1))).toEqual([bundle, bundle]);
+		// Below the home folder the spheres file keeps a path that another host can read.
+		expect(JSON.parse(read(f.policy)).spheres.map((s: { bundles: string[] }) => s.bundles.at(-1))).toEqual(["~/a/new-bundle", "~/a/new-bundle"]);
 		const later = write(path.join(bundle, "later"), "mine");
 		f.refuse(["undo", p.id, "--yes"], /not empty/);
-		expect(JSON.parse(read(f.policy)).spheres[0].bundles).toContain(bundle);
+		expect(JSON.parse(read(f.policy)).spheres[0].bundles).toContain("~/a/new-bundle");
 		fs.unlinkSync(later); f.undo(p);
 		expect(exists(bundle)).toBe(false);
 		expect(JSON.parse(read(f.policy)).spheres).toEqual(f.spheres);

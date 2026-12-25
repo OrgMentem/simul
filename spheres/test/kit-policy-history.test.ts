@@ -464,6 +464,21 @@ test.if(Boolean(Bun.which("chezmoi")))("Restore writes a chezmoi-owned policy th
 	} finally { f.close(); }
 }, 120_000);
 
+test("Start commits the README that is there and leaves it unchanged", () => {
+	const f = history();
+	try {
+		const readme = "policy/README.md", file = path.join(f.kit, readme);
+		f.gitOk("policy", "stop", "--yes");
+		// An older Kit's text, or the user's own.
+		write(file, "Older text.\n");
+		f.tsWrite(withDeny(f.raw(), "after-stop"));
+		expect(f.gitOk("policy", "start", "--yes").commit).toBeTruthy();
+		expect(read(file)).toBe("Older text.\n");
+		expect(f.sh(["show", `HEAD:${readme}`])).toBe("Older text.\n");
+		expect(f.sh(["status", "--porcelain", "--", readme])).toBe("");
+	} finally { f.close(); }
+});
+
 test("Start and Stop: refusals, and a crash before the flag", () => {
 	const f = history(false);
 	try {

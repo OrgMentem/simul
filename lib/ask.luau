@@ -109,6 +109,8 @@
 --       `minimize` and `kill` (`actions.click` "minimize", "kill"). Keys
 --       typed into the pane (`cx:run`) go to the program: "overwrite" then
 --       "\r" answered a `read`. action kill on the button kills it.
+--       omp 19.8.11 names the parts: the command's text is head/command, role
+--       omp.console.command, and the buttons are in head/actions, no footer.
 --   minimized (Minimize)  in the dock, a row role omp.hud.job under col
 --       role omp.hud.jobs, id …/console:<console id>, `actions.click`
 --       "console.show=<console id>", its menu also "console.kill=<id>";
@@ -172,6 +174,8 @@ export type Field = {
 	fold: string?,
 	open_act: string?,
 	partial: boolean?,
+	-- The card's own answers: see C.FormField.unseen.
+	unseen: boolean?,
 }
 
 -- One read of an ask card, deck or selector, with the node ids an answer
@@ -1191,7 +1195,7 @@ local function read_console(root: any): Read?
 		end
 		if input == nil and node.k == "col" and type(p.ref) == "string" and string.match(p.ref, "^console%-%d+$") ~= nil then
 			input, body = p.ref, node.id
-		elseif command == nil and node.k == "text" and string.match(node.id, "/head/0$") ~= nil then
+		elseif command == nil and node.k == "text" and (p.role == "omp.console.command" or string.match(node.id, "/head/0$") ~= nil) then
 			command = trim(spans_text(p.spans or p.text))
 		elseif screen == nil and node.k == "ansi" then
 			screen = Ask.screen_text(str(p.text) or "")
@@ -1398,6 +1402,21 @@ function Ask.tree(root: any): any?
 	return copy(root)
 end
 
+-- What a form field's card says of the options it leaves out; nil with none.
+function Ask.more_line(field: C.FormField): string?
+	local more = field.more
+	local unseen = if field.unseen then "More may be ticked in its pane" else nil
+	if more == nil then
+		return unseen
+	end
+	local line = string.format("%d more option%s in its pane", more, if more == 1 then "" else "s")
+	local held = if field.beyond ~= nil then #field.beyond else 0
+	if held > 0 then
+		line = string.format("%s, %d %s", line, held, if field.kind == "many" then "ticked" else "picked")
+	end
+	return if unseen ~= nil then line .. " · " .. unseen else line
+end
+
 -- What the list publishes: the question and options clipped as every card
 -- shows them, and what the dialog shows now (C.Live).
 function Ask.dialog(read: Read): C.Dialog
@@ -1478,27 +1497,43 @@ function Ask.dialog(read: Read): C.Dialog
 					open = field.editor ~= nil,
 					error = if field.error ~= nil then simul.clip(field.error, LIMIT.option) else nil,
 					folded = if field.fold ~= nil then true else nil,
+					partial = field.partial,
 				}
+				local ticked = 0
 				if field.kind == "text" then
 					-- A textarea's lines stay: the card's field shows them.
 					shown.value = Progress.clip(field.value or "", LIMIT.question)
 				end
 				for _, item in field.items do
+					if item.picked then
+						ticked += 1
+					end
 					if item.kind == "other" then
 						shown.other = true
 						shown.other_on = if item.picked then true else nil
 						-- While its input is open, what is typed there.
 						local typed = if field.editor ~= nil then field.text else item.detail
 						shown.own = if typed ~= nil and typed ~= "" then Progress.clip(typed, LIMIT.question) else nil
-					elseif #shown.options < LIMIT.options then
+					elseif item.n ~= nil and item.n > LIMIT.field_options then
+						shown.more = (shown.more or 0) + 1
+						if item.picked then
+							shown.beyond = shown.beyond or {}
+							table.insert(shown.beyond :: { number }, item.n)
+						end
+					elseif #shown.options < LIMIT.field_options then
 						table.insert(shown.options, simul.clip(item.label, LIMIT.option))
 						table.insert(shown.picked, item.picked)
+						if field.fold ~= nil and item.n ~= nil then
+							shown.at = shown.at or {}
+							table.insert(shown.at :: { number }, item.n)
+						end
 						if item.note ~= nil then
 							shown.notes = shown.notes or {};
 							(shown.notes :: { [string]: string })[tostring(#shown.options)] = simul.clip(item.note, LIMIT.question)
 						end
 					end
 				end
+				shown.unseen = if field.unseen or (field.partial and ticked >= LIMIT.pills) then true else nil
 				table.insert(fields, shown)
 			end
 			live.fields = fields
@@ -1638,9 +1673,21 @@ local function pill_shows(typed: string, own: string, settled: boolean): boolean
 		and (string.sub(own, 1, #head) == head or string.sub(full, 1, #head) == head)
 end
 
+-- Whether the card shows option `n` of a form field. One past
+-- LIMIT.field_options is the pane's alone: no answer changes it.
+local function on_card(n: number?): boolean
+	return n ~= nil and n <= LIMIT.field_options
+end
+
 -- omp 19's folded choice (see the header): its pills pick and check without
 -- opening it. What they cannot show opens it: Other's text, notes, and options
 -- past the pills (`settled`: it was open once, so only what they show counts).
+-- Whether the pane's tick on `n` (0: Other) is one the card could not see and
+-- did not change: it stays.
+local function unseen(want: any, n: number): boolean
+	return type(want.unknown) == "table" and table.find(want.unknown, n) ~= nil
+end
+
 local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
 	local picks: { [number]: boolean } = {}
 	for _, n in want.picks or {} do
@@ -1669,8 +1716,8 @@ local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks
 		return
 	end
 	for _, item in have.items do
-		if item.kind == "option" and item.n ~= nil and item.act ~= nil and (picks[item.n] == true) ~= item.picked then
-			if want.multi or picks[item.n] then
+		if item.kind == "option" and on_card(item.n) and item.act ~= nil and (picks[item.n :: number] == true) ~= item.picked then
+			if picks[item.n] or (want.multi and not unseen(want, item.n)) then
 				table.insert(out.picks, { ev = "action", id = item.id, act = item.act } :: Event)
 			end
 		end
@@ -1712,14 +1759,14 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 	for _, item in have.items do
 		if item.kind == "other" then
 			other = item
-		elseif item.n ~= nil and (picks[item.n] == true) ~= item.picked then
+		elseif on_card(item.n) and (picks[item.n :: number] == true) ~= item.picked then
 			-- A radio's pick replaces the others; a check toggles.
-			if want.multi or picks[item.n] then
+			if picks[item.n] or (want.multi and not unseen(want, item.n :: number)) then
 				table.insert(out.picks, { ev = "select", id = have.list, item = item.id } :: Event)
 			end
 		end
 	end
-	if other ~= nil then
+	if other ~= nil and not (own == "" and unseen(want, 0)) then
 		-- Other's open input holds omp's text as it is; its row's label shows
 		-- that text trimmed, each line break as a space.
 		local typed = if not other.picked then "" elseif have.editor ~= nil then have.text or "" else other.detail or ""
@@ -1735,7 +1782,7 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 		end
 	end
 	for _, item in have.items do
-		if item.kind == "option" and item.n ~= nil and out.open == nil then
+		if item.kind == "option" and on_card(item.n) and out.open == nil then
 			local note = if type(want.notes) == "table" then want.notes[tostring(item.n)] else nil
 			if (item.note or "") ~= trim(string.gsub(note or "", "%s+", " ")) then
 				out.open = { ev = "action", id = item.id, act = "note" }
@@ -1776,7 +1823,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		for _, want in mine do
 			for n, label in want.labels or {} do
 				local hit = if at ~= nil then want.f == at.f and n == at.n else label == read.note_for
-				if hit and read.field ~= nil then
+				if hit and on_card(n) and read.field ~= nil then
 					local note = if type(want.notes) == "table" then want.notes[tostring(n)] or "" else ""
 					local save = action(read, "save-note")
 					if (read.text or "") ~= note and save ~= nil then
@@ -1818,6 +1865,10 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 			local have = if read.fields ~= nil then read.fields[want.j] else nil
 			if have == nil or (have.kind == "text") ~= (want.kind == "text") then
 				return {}, "refused", "the form changed"
+			end
+			if want.multi and have.partial and type(want.unknown) ~= "table" then
+				-- A roster from before a reload: it would untick what it cannot see.
+				return {}, "refused", "reload Simul, then send again"
 			end
 			local opened = out.open
 			field_steps(have, want, out, settled[want.j] == true)

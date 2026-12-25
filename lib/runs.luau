@@ -298,6 +298,8 @@ local function launch(cx: any, p: any): (boolean, string?)
 	if not found or is_dir ~= true then
 		return false, "no such folder: " .. cwd
 	end
+	local away = require("./jump").away(cx)
+	if away ~= nil then return false, away end
 	local ok, pane = pcall(function() return cx.layout:new_tab({ cwd = cwd }, { focus = false }) end)
 	if not ok or type(pane) ~= "number" then
 		return false, "Tern did not open a shell: " .. tostring(pane)

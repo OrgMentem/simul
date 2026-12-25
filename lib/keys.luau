@@ -20,7 +20,8 @@
 --   working) · draft (the draft has text) · guess (the reply field is empty
 --   and offers omp's guess, lib/reply.luau `ghost`) · guessing (it holds one
 --   of omp's guesses unedited, and omp has more) · choosing (a working agent's send
---   waits for how omp takes it) · working · parked · outdated (an
+--   waits for how omp takes it) · choosing-omp (and the agent has omp's
+--   composer) · working · parked · outdated (an
 --   agent runs an older omp, and the selected one is not undrawn) · undrawn
 --   (Tern no longer draws the selected agent) · past (the projects cursor is
 --   on a past session's line) · older (the cursor's project card has older
@@ -160,8 +161,8 @@ local KEYS: { Key } = {
 	{ scope = "editor", keys = { "⌃", "1–4" }, label = "Send a quick action; the draft stays", when = "reply" },
 	-- A working agent's send asks how omp takes it (lib/contracts.luau Mode):
 	-- omp's words, in the dock's sentence case (tests/case.test.luau).
-	{ scope = "editor", keys = { "⌃", "1" }, label = "Steer (also ⏎)", when = "choosing" },
-	{ scope = "editor", keys = { "⌃", "2" }, label = "After the turn", when = "choosing" },
+	{ scope = "editor", keys = { "⌃", "1" }, label = "Steer (also ⏎ when it sends)", when = "choosing-omp" },
+	{ scope = "editor", keys = { "⌃", "2" }, label = "After the turn", when = "choosing-omp" },
 	{ scope = "editor", keys = { "⌃", "3" }, label = "Interrupt and send", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "Close the choice; the text stays", act = "unchoose", when = "choosing" },
 	{ scope = "editor", keys = { "esc" }, label = "Cancel the edit and restore your text", act = "resend-cancel", when = "resend" },

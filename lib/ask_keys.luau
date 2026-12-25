@@ -25,8 +25,8 @@ function AskKeys.stops(dialog: C.Dialog, live: C.Live): { Stop }
 	end
 	if live.form then
 		for fi, field in (live.fields or {}) :: { C.FormField } do
-			for n in field.options do
-				table.insert(out, { kind = "option", fi = fi, n = n } :: Stop)
+			for i in field.options do
+				table.insert(out, { kind = "option", fi = fi, n = if field.at ~= nil then field.at[i] else i } :: Stop)
 			end
 			if field.kind == "text" or field.other then
 				table.insert(out, { kind = "field", fi = fi } :: Stop)

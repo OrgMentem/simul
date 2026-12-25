@@ -459,6 +459,11 @@ local function form_field(node: any, m: Ctx, path: string, at: number?): any
 		local role = role_of(kid)
 		if kid.k == "list" and role == "omp.ask.options" then
 			table.insert(kids, form_options(kid, m, mine, lf, j))
+			-- Outside the options' wrapper: its tap field sits on its last row.
+			local left = if lf ~= nil then require("./ask").more_line(lf) else nil
+			if left ~= nil then
+				table.insert(kids, U.text("ar-card-note", left, "more"))
+			end
 		elseif role == "omp.ask.label" then
 			local made = convert(kid, m, mine, nil)
 			if made ~= nil then
@@ -940,7 +945,7 @@ local function answered(lf: C.FormField, sf: any?): boolean
 end
 
 -- Field `j`'s option labels: the `ask` call's form has them all (omp folds a
--- choice to its first pills), else the card's; at most LIMIT.options, as the
+-- choice to its first pills), else the card's; at most LIMIT.field_options, as the
 -- list keeps the card's picks and notes.
 local function card_options(m: Ctx, j: number, lf: C.FormField): { string }
 	local sf = if m.spec ~= nil then m.spec.fields[j] else nil
@@ -949,7 +954,7 @@ local function card_options(m: Ctx, j: number, lf: C.FormField): { string }
 	end
 	local out: { string } = {}
 	for _, option in sf.options do
-		if #out >= C.LIMIT.options then
+		if #out >= C.LIMIT.field_options then
 			break
 		end
 		table.insert(out, option.label)
@@ -1019,9 +1024,24 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 			local sf = spec.fields[j]
 			local copy = table.clone(lf)
 			if sf.kind ~= "text" and lf.kind ~= "text" then
+				local at = lf.at
+				if at ~= nil then
+					-- Pills, by their places; the card's rows go by number.
+					local picked: { boolean } = {}
+					for n = 1, math.min(#sf.options, C.LIMIT.field_options) do
+						picked[n] = false
+					end
+					for i, n in at do
+						picked[n] = lf.picked[i]
+					end
+					copy.picked, copy.at = picked, nil
+				end
 				copy.kind = sf.kind
 				copy.other = sf.other
 				copy.options = card_options(m, j, lf)
+				if #sf.options > #copy.options then
+					copy.more = #sf.options - #copy.options
+				end
 			end
 			whole[j] = copy
 		end

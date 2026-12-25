@@ -100,19 +100,34 @@ function V.nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	for i = 1, shown do
 		table.insert(out, row(ctx, list[i]))
 	end
-	-- The newest row this open fold drew, while Idle shows (a narrow screen
-	-- shows one lane): the roster's look marks it seen.
+	-- The rows this line lists (ids; a landing has none, so its pane), and the
+	-- newest this open fold drew.
+	local top = RecentClosed.top(list, shown)
+	local listed: { string } = {}
+	local drawn: { number } = {}
+	for _, entry in list do
+		if entry.id == 0 then
+			table.insert(listed, "p" .. tostring(entry.pane))
+		else
+			table.insert(listed, tostring(entry.id))
+			if entry.id <= top then
+				table.insert(drawn, entry.id)
+			end
+		end
+	end
+	-- While Idle shows (a narrow screen shows one lane): the roster's look
+	-- marks them seen.
 	if not C.narrow(ctx.ui.settings_cols, ctx.ui.settings_rows) or ctx.ui.lane == "idle" then
-		ctx.ui.closed_drawn = RecentClosed.top(list, shown)
+		ctx.ui.closed_drawn = drawn
 	end
 	local foot: { any } = {}
 	if shown < #list then
 		table.insert(foot, U.el("button", { key = "more", class = "ar-rc-more", title = "Show every closed session",
 			actions = { click = "rc-more" } }, { U.text("ar-rc-more-t", string.format("%d more", #list - shown), "t") }))
 	end
-	-- Clear takes the rows this line counts, up to the newest it drew.
+	-- Clear takes the rows this line counts, and no other.
 	table.insert(foot, U.el("button", { key = "clear", class = "ar-rc-clear", title = "Clear the closed sessions from Idle",
-		actions = { click = "rc-clear=" .. tostring(RecentClosed.top(list, #list)) } }, { U.text("ar-rc-clear-t", "Clear", "t") }))
+		actions = { click = "rc-clear=" .. table.concat(listed, ",") } }, { U.text("ar-rc-clear-t", "Clear", "t") }))
 	table.insert(out, U.div("ar-rc-foot", foot, "rc-foot"))
 	return out
 end

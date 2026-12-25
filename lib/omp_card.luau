@@ -331,6 +331,8 @@ end
 function OmpCard.open(api: any, cx: any, home: number, cwd: string, screen: string, may_renew: boolean?): (number?, string?)
 	local info = cx.session:pane(home)
 	local session, at = place_of(cx, if info ~= nil then info.tab else nil) -- before omp's own tab shifts it
+	local away = require("./jump").away(cx)
+	if away ~= nil then return nil, away end
 	local ok, pane = pcall(function() return cx.layout:new_tab({ cwd = cwd, command = "omp" }, { focus = false }) end)
 	if not ok then return nil, tostring(pane) end
 	if pane == nil then return nil, "Tern did not open omp" end

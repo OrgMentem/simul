@@ -252,7 +252,7 @@ local function cut_dialog(dialog: C.Dialog): C.Dialog
 		end
 		options[i] = simul.clip(option, LIMIT.option)
 	end
-	return { question = simul.clip(dialog.question, LIMIT.question), options = options }
+	return { question = simul.clip(dialog.question, LIMIT.question), options = options, more = dialog.more }
 end
 
 -- Whether `facts` belong to the agent's idle spell: their turn was written at
@@ -342,7 +342,8 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 			local s = facts.step
 			local waits: C.Waits? = nil
 			if s.waits ~= nil then
-				local w: C.Waits = { subagents = {}, jobs = {}, reply = s.waits.reply }
+				local w: C.Waits = { subagents = {}, jobs = {}, reply = s.waits.reply,
+					more_agents = s.waits.more_agents, more_jobs = s.waits.more_jobs, agents_plus = s.waits.agents_plus, jobs_plus = s.waits.jobs_plus }
 				for _, sub in s.waits.subagents do
 					table.insert(w.subagents, { name = simul.clip(sub.name, LIMIT.tool), state = sub.state, doing = clip_opt(sub.doing, LIMIT.step) })
 				end
@@ -593,13 +594,32 @@ local function cache_of(agent: simul.Agent, now: number): C.Cache
 end
 
 
--- The background rows a list carries: titles and projects cut as an agent's
--- are, at most LIMIT.background of them.
-local function background_rows(rows: { C.Background }?): { C.Background }
+-- The background rows a list carries, those that need you first, then those
+-- that work: titles and projects cut as an agent's are, at most
+-- LIMIT.background of them. The second result counts the rest by lane.
+local function background_rows(rows: { C.Background }?): ({ C.Background }, { needs: number, working: number, idle: number }?)
 	local out: { C.Background } = {}
-	for _, row in rows or {} do
+	local sorted = table.move(rows or {}, 1, #(rows or {}), 1, {})
+	table.sort(sorted, function(a: C.Background, b: C.Background): boolean
+		if (a.needs == true) ~= (b.needs == true) then
+			return a.needs == true
+		end
+		if a.working ~= b.working then
+			return a.working
+		end
+		if a.window ~= b.window then
+			return a.window < b.window
+		end
+		return a.pane < b.pane
+	end)
+	local more: { needs: number, working: number, idle: number }? = nil
+	for _, row in sorted do
 		if #out >= LIMIT.background then
-			break
+			local rest = more or { needs = 0, working = 0, idle = 0 }
+			local lane = if row.needs then "needs" elseif row.working then "working" else "idle"
+			rest[lane] += 1
+			more = rest
+			continue
 		end
 		table.insert(out, {
 			pane = row.pane,
@@ -614,7 +634,7 @@ local function background_rows(rows: { C.Background }?): { C.Background }
 			stale = row.stale,
 		})
 	end
-	return out
+	return out, more
 end
 
 -- The list (rev is set by the publisher in window.luau).
@@ -708,6 +728,9 @@ function WModel.build(input: Input): C.List?
 			prompt_env = agent.prompt_env,
 			start_irc = agent.start_irc,
 			steers = agent.steers,
+			-- The merge of several windows' lists places again (Links.prepare).
+			task = agent.task,
+			re_question = agent.re_question,
 			omp_session = agent.omp_session,
 			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
@@ -925,6 +948,7 @@ function WModel.build(input: Input): C.List?
 		end
 	end
 
+	local background, background_more = background_rows(input.background)
 	local list: C.List = {
 		schema = C.SCHEMA,
 		window = input.window,
@@ -950,7 +974,8 @@ function WModel.build(input: Input): C.List?
 			others = WModel.others(input.others, input.focus),
 		},
 		places = places,
-		background = background_rows(input.background),
+		background = background,
+		background_more = background_more,
 	}
 	Links.project(list, if input.agents[1] then input.agents[1].crew_edges or {} else {}, if input.turns ~= nil then input.turns.sessions else nil)
 	return list
@@ -992,7 +1017,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
-		table.insert(parts, "compact:" .. field(agent.compact_server) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
+		table.insert(parts, "compact:" .. field(agent.compact_server) .. field(agent.spotlight) .. field(agent.model_images) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
 		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
 		if policy ~= nil then
@@ -1045,7 +1070,7 @@ function WModel.key(list: C.List): string
 						local text = if f.notes ~= nil then f.notes[tostring(i)] else nil
 						table.insert(notes, text or "")
 					end
-					table.insert(fields, table.concat({ f.label, f.kind, table.concat(f.options, "\4"), table.concat(marks), field(f.other), field(f.own), field(f.other_on), field(f.value), field(f.open), field(f.error), table.concat(notes, "\4") }, "\2"))
+					table.insert(fields, table.concat({ f.label, f.kind, table.concat(f.options, "\4"), table.concat(marks), field(f.other), field(f.own), field(f.other_on), field(f.value), field(f.open), field(f.error), table.concat(notes, "\4"), field(f.more), if f.beyond ~= nil then table.concat(f.beyond, ",") else "", if f.at ~= nil then table.concat(f.at, ",") else "", field(f.partial), field(f.unseen) }, "\2"))
 				end
 				table.insert(parts, table.concat({
 					live.step, field(live.multi), table.concat(picked), field(live.recommended), field(live.other), field(live.own),
@@ -1086,11 +1111,12 @@ function WModel.key(list: C.List): string
 		local waited: { string } = {}
 		if waits ~= nil then
 			table.insert(waited, field(waits.reply))
+			table.insert(waited, table.concat({ field(waits.more_agents), field(waits.more_jobs), field(waits.agents_plus), field(waits.jobs_plus) }, "\2"))
 			for _, sub in waits.subagents do table.insert(waited, sub.name .. "\2" .. sub.state .. "\2" .. field(sub.doing)) end
 			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
 		end
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
-		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_reason) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_reason), field(agent.reported), field(agent.reported_to) }, "\1"))
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
@@ -1135,6 +1161,8 @@ function WModel.key(list: C.List): string
 	for _, row in list.background or {} do
 		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs), field(row.stale) }, "\1"))
 	end
+	local rest = list.background_more
+	if rest ~= nil then table.insert(background, table.concat({ "more", rest.needs, rest.working, rest.idle }, "\1")) end
 	table.insert(lines, table.concat(background, "\t"))
 	for _, crew in list.crews or {} do
 		table.insert(lines, crew.root .. ":" .. table.concat(crew.members, ",") .. ":" .. table.concat(crew.needs, ","))
@@ -1209,7 +1237,18 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		a.own_lane, a.crew, a.hidden_in_crew = nil, nil, nil
 		by_pane[a.pane] = a
 	end
+	-- A row lacks what its window knew a report by (the turn's `task`, a
+	-- hand's receipt): a report that window saw taken stays taken.
+	local reported: { [number]: string } = {}
+	local reported_to: { [number]: string } = {}
+	for pane, a in by_pane do
+		reported[pane], reported_to[pane] = a.reported, a.reported_to
+	end
 	Links.prepare(by_pane, ledger)
+	for pane, id in reported do
+		local a = by_pane[pane]
+		if a.reported == nil then a.reported, a.reported_to = id, reported_to[pane] end
+	end
 	local edges = Links.reconcile(by_pane, Links.read(ledger), now)
 	local placed = Links.place_all(by_pane, now, edges)
 	for _, a in agents do
@@ -1281,6 +1320,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		facts = facts,
 		places = own.places,
 		background = own.background,
+		background_more = own.background_more,
 	}
 	Links.project(list, edges)
 	return list

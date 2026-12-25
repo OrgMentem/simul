@@ -708,13 +708,16 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 		return {}, table.create(Projects.COLUMNS, 0)
 	end
 	local layer_pivot = ctx.ui.pivot == "layer"
-	local rank: { [C.Agent]: number } = {}
+	-- By pane: a crew's lead is a copy here (Model.projects). Its members are
+	-- in no lane, and come after the others of theirs.
+	local rank: { [number]: number }, lanes: { [string]: number } = {}, {}
 	if not layer_pivot then
 		local n = 0
-		for _, lane in C.LANES do
+		for i, lane in C.LANES do
+			lanes[lane] = i
 			for _, agent in Model.lane(list, lane) do
 				n += 1
-				rank[agent] = n
+				rank[agent.pane] = n
 			end
 		end
 	end
@@ -726,7 +729,11 @@ local function layout(ctx: C.ViewCtx, sorted: boolean?): ({ Box }, { number })
 		if not layer_pivot then
 			rows = table.clone(matched)
 			table.sort(rows, function(a: C.Agent, b: C.Agent): boolean
-				return (rank[a] or math.huge) < (rank[b] or math.huge)
+				local x, y = lanes[a.lane] or math.huge, lanes[b.lane] or math.huge
+				if x ~= y then return x < y end
+				x, y = rank[a.pane] or math.huge, rank[b.pane] or math.huge
+				if x ~= y then return x < y end
+				return a.pane < b.pane
 			end)
 		end
 		table.insert(boxes, { index = i, ord = 0, project = project, rows = rows, col = 1 })

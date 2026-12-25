@@ -129,11 +129,68 @@ function Subagents.feed_rows(value: any): { C.Subagent }
 			started = sub.started_at or sub.spawned_at,
 			ended = sub.ended_at,
 		})
-		if #rows >= C.LIMIT.subagents then
-			break
-		end
 	end
 	return rows
+end
+
+-- What the writer's lists leave out (omp/FEED.md §4.6, §4.7): its counts of
+-- live subagents and running jobs that are no `task`, or, from a writer with
+-- no count, whether a list that is full of running rows may have been cut.
+function Subagents.cut(value: any): C.SubCut
+	local rows = value.subagents or {}
+	local maybe: boolean? = nil
+	if value.subagents_live == nil and (#rows == 8 or #rows >= 16) then
+		maybe = true
+		for _, row in rows do
+			if row.state == "done" then
+				maybe = nil
+			end
+		end
+	end
+	return { live = value.subagents_live, other = value.jobs_other, maybe = maybe }
+end
+
+-- The live subagents and running jobs that the lists do not show: `agents`
+-- and `jobs` of them, and `*_plus` when there may be more than that. When
+-- subagents are missing, a running `task` job with no row is one of them, not
+-- a job (`hide`).
+export type Unlisted = { agents: number, jobs: number, agents_plus: boolean, jobs_plus: boolean, hide: boolean }
+function Subagents.unlisted(subs: { C.Subagent }?, jobs: { C.Job }?, cut: C.SubCut?): Unlisted
+	local out = { agents = 0, jobs = 0, agents_plus = false, jobs_plus = false, hide = false }
+	if cut == nil then
+		return out
+	end
+	local names: { [string]: boolean } = {}
+	local live, orphans, other, running = 0, 0, 0, 0
+	for _, sub in subs or {} do
+		names[sub.name] = true
+		if sub.state == "running" then
+			live += 1
+		end
+	end
+	for _, job in jobs or {} do
+		if job.status ~= "running" then
+			continue
+		end
+		running += 1
+		if job.kind ~= "task" then
+			other += 1
+		elseif not names[job.id] then
+			orphans += 1
+		end
+	end
+	if cut.live ~= nil then
+		out.agents = math.max(0, cut.live - live)
+		out.hide = out.agents > 0
+	elseif cut.maybe then
+		out.agents, out.agents_plus, out.hide = orphans, true, true
+	end
+	if cut.other ~= nil then
+		out.jobs = math.max(0, cut.other - other)
+	else
+		out.jobs_plus = running >= C.LIMIT.jobs
+	end
+	return out
 end
 
 -- A turn from before bind can still own older-process agents. Eight rows
@@ -153,12 +210,18 @@ function Subagents.merge_feed(value: any, rows: { C.Subagent }, files: { [string
 			seen[row.path] = true
 		end
 	end
+	-- With every live row of this omp in the feed and no older process's turn,
+	-- a folder row that says it runs has an old read: the feed dropped it done.
+	local live = 0
+	for _, row in out do
+		if row.state == "running" then
+			live += 1
+		end
+	end
+	local whole = value.subagents_live == live and not (value.turn.started_at ~= nil and value.turn.started_at < value.bound_at)
 	for _, row in rows do
 		local path = row.path
-		if #out >= C.LIMIT.subagents then
-			break
-		end
-		if path ~= nil and not seen[path] and files[path] ~= nil then
+		if path ~= nil and not seen[path] and files[path] ~= nil and not (whole and row.state == "running") then
 			table.insert(out, row)
 		end
 	end
@@ -261,7 +324,7 @@ export type Due = { path: string, mtime: number }
 
 -- The rows: the agents of the parent's current turn (while it works) and any
 -- agent whose file changed in the last RECENT_S. Running first, then the
--- newest; at most LIMIT.subagents. A row is done once its .md is as new as its
+-- newest; all of them, as the card draws what fits. A row is done once its .md is as new as its
 -- file, or its tail says its turn ended; a done row stays KEEP_S after its last
 -- reply (the .md's time when the tail held no reply, else the file's). A file
 -- whose state no tail has read yet shows no row: it is due, with the files
@@ -321,8 +384,8 @@ function Subagents.rows(look: Look): ({ C.Subagent }, { Due })
 		return a.path < b.path
 	end)
 	local out: { C.Subagent } = {}
-	for i = 1, math.min(#picked, C.LIMIT.subagents) do
-		table.insert(out, picked[i].row)
+	for _, pick in picked do
+		table.insert(out, pick.row)
 	end
 	local function newest(a: Due, b: Due): boolean
 		if a.mtime ~= b.mtime then

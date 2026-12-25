@@ -284,6 +284,9 @@ function Feed.validate(value: any, path: string): Value?
 	if turn.say_at ~= nil and not number(turn.say_at) then turn.say_at = nil end
 	if turn.needs_you ~= nil and not needs_you(turn.needs_you) then turn.needs_you = nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
+	-- The writer's counts beside its cut lists are additive: bad reads as absent.
+	if value.subagents_live ~= nil and not integer(value.subagents_live) then value.subagents_live = nil end
+	if value.jobs_other ~= nil and not integer(value.jobs_other) then value.jobs_other = nil end
 	-- Slash commands are additive schema-1 detail: a bad value reads as absent,
 	-- it never rejects the feed (the rest of the payload is still sound).
 	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
@@ -322,7 +325,7 @@ function Feed.validate(value: any, path: string): Value?
 	if turn.replies ~= nil and not array(turn.replies, C.LIMIT.replies, reply) then return nil end
 	local dialog = value.dialog
 	if dialog ~= nil and (type(dialog) ~= "table" or not text(dialog.question)
-		or not array(dialog.options, 8, text)) then return nil end
+		or not array(dialog.options, 8, text) or not optional(dialog.more, integer)) then return nil end
 	-- The open ask's form file is additive detail: a bad value reads as absent.
 	value.ask_file = Feed.ask_file(value.ask_file)
 	if not optional(value.tool, tool) or not array(value.tools, 8, tool) or not boolean(value.tools_full_omitted) then return nil end
@@ -366,7 +369,7 @@ function Feed.validate(value: any, path: string): Value?
 		value.context = nil
 		context = nil
 	end
-	-- 0.392.0 fields: a bad value reads as absent, never rejects the feed.
+	-- 0.395.0 fields: a bad value reads as absent, never rejects the feed.
 	if context ~= nil and not number(context.at) then context.at = nil end
 	if value.composer ~= nil and (type(value.composer) ~= "table" or not boolean(value.composer.empty)
 		or not number(value.composer.at)) then value.composer = nil end
@@ -401,7 +404,7 @@ end
 -- became of it: `held` (queued, or about to be taken), `taken` (it is in the
 -- conversation) or `back` (omp is free and did not take it: it is in omp's
 -- composer, or omp refused it).
--- `via` says how it left `held` (from 0.392.0): `message`, `free` or
+-- `via` says how it left `held` (from 0.395.0): `message`, `free` or
 -- `composer`. `loose` is the fingerprint of the text's words alone (FEED.md
 -- §4.11; none without words, or from an older writer).
 export type Receipt = { fp: string, loose: string?, at: number, state: string, done_at: number?, via: string? }
@@ -457,7 +460,7 @@ end
 -- The rows `key` of a decoded feed file for session `session`, and when the
 -- writer wrote the file (`updated_at`). Nil, nil when the file is not that
 -- session's fresh feed; nil and the write time when its writer keeps no such
--- rows (an extension from before 0.392.0). Another pane's omp on the same
+-- rows (an extension from before 0.395.0). Another pane's omp on the same
 -- session holds none of `pane`'s: an empty list.
 local function runs(value: any, key: string, session: string, now: number, pane: number?): (any, number?)
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
@@ -534,7 +537,7 @@ end
 
 -- Whether omp's composer is empty (FEED.md §4.14): true when it holds no
 -- text, false when it does, nil when unknown (a stale feed, a writer before
--- 0.392.0, omp's editor method missing, or a malformed value).
+-- 0.395.0, omp's editor method missing, or a malformed value).
 function Feed.composer(value: any, now: number): boolean?
 	if not Feed.fresh(value, now) then return nil end
 	local c = value.composer
@@ -560,9 +563,10 @@ function Feed.stops(value: any, now: number, pane: number?): string?
 			table.insert(subs, name)
 		end
 	end
-	-- The writer cuts long lists (12 jobs; 16 subagents, 8 in a large feed):
-	-- one that is all running at its cap may have had more.
-	local cut = #subs == 8 or #subs >= 16
+	-- The writer cuts long lists (omp/FEED.md §4.6, §4.7): what it left out is
+	-- counted, and a list with no count may have had more.
+	local cut = Subagents.cut(value)
+	local maybe = cut.maybe == true
 	local running = 0
 	for _, row in value.jobs or {} do
 		if row.status == "running" then
@@ -574,18 +578,21 @@ function Feed.stops(value: any, now: number, pane: number?): string?
 			end
 		end
 	end
-	cut = cut or running >= C.LIMIT.jobs
-	local total = #jobs + #subs
+	maybe = maybe or (cut.other == nil and running >= C.LIMIT.jobs)
+	local more_jobs = math.max(0, (cut.other or 0) - #jobs)
+	local more_subs = math.max(0, (cut.live or 0) - #subs)
+	local total = #jobs + #subs + more_jobs + more_subs
 	if total == 0 then return nil end
 	local parts: { string } = {}
-	for _, part in { { "background job", jobs }, { "subagent", subs } } :: { any } do
-		local n = #part[2]
+	for _, part in { { "background job", #jobs + more_jobs }, { "subagent", #subs + more_subs } } :: { any } do
+		local n = part[2]
 		if n > 0 then
 			table.insert(parts, (if total == 1 then "" else n .. " ") .. part[1] .. (if n == 1 then "" else "s"))
 		end
 	end
 	return "Its " .. table.concat(parts, " and ") .. (if total == 1 then " stops: " else " stop: ")
-		.. table.concat(table.move(subs, 1, #subs, #jobs + 1, table.clone(jobs)), ", ") .. (if cut then ", and maybe more" else "")
+		.. table.concat(table.move(subs, 1, #subs, #jobs + 1, table.clone(jobs)), ", ") 
+		.. (if maybe then ", and maybe more" elseif more_jobs + more_subs > 0 then ", and " .. (more_jobs + more_subs) .. " more" else "")
 end
 
 -- omp's guesses at your next message (FEED.md §4.15), most likely first,
@@ -672,7 +679,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	if value.tool ~= nil and string.lower(value.tool.name) == "wait" then
 		step = step or {}
 		local subs = if value.subagents ~= nil then Subagents.feed_rows(value) else nil
-		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since)
+		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since, Subagents.cut(value))
 	end
 	-- A steer never replaces the envelope that began the turn.
 	local steers = value.turn.steers
@@ -777,7 +784,7 @@ function Feed.compact(n: number): string
 end
 
 -- `window` is omp's raw window; `polled` says the writer polls usage
--- (`context.at`, 0.392.0), so a `/shake` reaches it without an event.
+-- (`context.at`, 0.395.0), so a `/shake` reaches it without an event.
 function Feed.context(value: any, now: number): { value: number, label: string?, total: string?, thresholds: C.ContextThresholds?, window: number?, polled: boolean }?
 	if not Feed.fresh(value, now) or type(value.context) ~= "table" then return nil end
 	local context = value.context

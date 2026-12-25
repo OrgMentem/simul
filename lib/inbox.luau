@@ -131,8 +131,9 @@ export type Taken = { path: string, name: string }
 
 -- Takes the named files out of the inbox into the private paste folder:
 -- `done` gets the files moved, in the order given, without the ones that
--- were gone or taken by another roster.
-function Inbox.take(names: { string }, done: ({ Taken }) -> ())
+-- were gone or taken by another roster, and `failed` (what the script said)
+-- when the take did not work.
+function Inbox.take(names: { string }, done: ({ Taken }, failed: string?) -> ())
 	local dir = Inbox.dir()
 	if dir == nil or #names == 0 then
 		done({})
@@ -153,11 +154,11 @@ function Inbox.take(names: { string }, done: ({ Taken }) -> ())
 				table.insert(moved, { path = path, name = name })
 			end
 		end
-		done(moved)
+		done(moved, if result.status ~= 0 then result.stderr or "" else nil)
 	end)
 	if not ok then
 		warn_once("cannot run inbox.sh", tostring(err))
-		done({})
+		done({}, tostring(err))
 	end
 end
 

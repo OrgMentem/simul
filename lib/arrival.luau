@@ -958,11 +958,39 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	for _, agent in (before :: C.List).agents do
 		last[agent.pane] = agent
 	end
-	local agents: { C.Agent } = {}
-	local held = false
+	local function enters(agent: C.Agent, old: C.Agent?): boolean
+		return agent.lane == "needs" and (old == nil or old.lane ~= "needs")
+	end
+	-- A lead held back holds the needs-you cards that join it too, so none is drawn
+	-- half in its crew. Only loose members of a lead with no crew before: with
+	-- any other the lead and its new members come through.
+	local joiners: { [number]: boolean } = {} -- by lead: whether it can hold them
+	local function joins(agent: C.Agent): boolean
+		local old = last[agent.pane]
+		return agent.crew ~= nil and agent.crew ~= agent.pane and (old == nil or old.crew ~= agent.crew)
+	end
 	for _, agent in list.agents do
 		local old = last[agent.pane]
-		if agent.lane == "needs" and (old == nil or old.lane ~= "needs") then
+		if joins(agent) and old ~= nil and old.lane == "needs" then
+			local root = agent.crew :: number
+			local lead = last[root]
+			joiners[root] = joiners[root] ~= false and lead ~= nil and lead.crew == nil and old.crew == nil
+		end
+	end
+	for _, agent in list.agents do
+		if agent.crew == agent.pane and joiners[agent.pane] ~= nil and not enters(agent, last[agent.pane]) then
+			joiners[agent.pane] = nil
+		end
+	end
+	local agents: { C.Agent } = {}
+	local held = false
+	local apart: { [number]: boolean } = {} -- the new crews held back
+	for _, agent in list.agents do
+		local old = last[agent.pane]
+		local root = if joins(agent) then agent.crew :: number else agent.pane
+		local can = joiners[root]
+		if can == true then apart[root] = true end
+		if can == true or (can == nil and enters(agent, old)) then
 			held = true
 			if old ~= nil then
 				table.insert(agents, old)
@@ -984,6 +1012,13 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	copy.agents = agents
 	copy.facts = table.clone(list.facts)
 	copy.facts.counts = C.lane_counts(agents)
+	if next(apart) ~= nil then
+		local crews: { C.Crew } = {}
+		for _, crew in list.crews or {} do
+			if not apart[crew.root] then table.insert(crews, crew) end
+		end
+		copy.crews = crews
+	end
 	copy.rev = list.rev + 0.5
 	return copy, true
 end

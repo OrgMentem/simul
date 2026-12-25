@@ -23,7 +23,7 @@ import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveSteps, rebaseListUndo, recentChanges, RestoreGone, reverseRefusal } from "./history";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
-import { checkSourcePlan, hasPrevious, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
+import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand, SourceReview, undoGone } from "../source-cli";
 import { checkSkillInstaller } from "../source-import";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
@@ -1080,11 +1080,11 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		if (!command || command === "--help") {
 			print({ version: KIT_PROTOCOL,
 				usage: ["plan REQUEST.json|-", "plan REQUEST.json|- --direct=NEW_PLAN_ID --yes", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID [--if-exact] --yes", "history", "recover PLAN_ID [finish|put-back|keep] --yes",
-					"done PLAN_ID --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
-					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "recover PLAN_ID --status"],
+					"done PLAN_ID [--project PATH] --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
+					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "move-learned --skill NAME --sphere NAME --json", "recover PLAN_ID --status"],
 				source: "kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
 				secret: "kit secret status|init-key|check|store|move|keychain|add-recipient|scan REQUEST.json|- --json (store reads its request from stdin)",
-				git: "kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push --json (--yes to change)",
+				git: "kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push|policy [start|stop|log] --json (--yes to change)",
 				requests: {
 					move: ["path and name (or items)", "destination"],
 					replace: ["path", "name (for a file with multiple items)", "destination"],
@@ -1144,7 +1144,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				},
 				inverse: (j: Journal) => inverse(ctx, shelfUndo(ctx, j)).plan.steps,
 				check(j: Journal) {
-					if (j.plan.source && !hasPrevious(j)) throw new RestoreGone("Kit no longer has the generation for this Undo");
+					const gone = undoGone(j);
+					if (gone) throw new RestoreGone(gone);
 					checkBeforeUndo(shelfUndo(ctx, j));
 				},
 				recovers: (j: Journal) => ownerOnly(j) || linksHost(ctx, "recover", j.plan.id) || managedOn(readSpheresFile(ctx.policy, home), home) === undefined,

@@ -256,16 +256,9 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				moveBundleSource(next, source as string);
 				nextRecords[name] = next;
 			}
-		const parsed = canonicalSpheresFile(spheresFileFrom({ ...raw, spheres: nextSpheres, placements: {} }, h));
+		// Every placement moves with its folder, also where a folder rule shows the same sphere there: it also
+		// narrows the allows, and it holds for the linked worktrees and checkouts in other folders.
 		const drops: SpheresChange["drops"] = [];
-		for (const nextKey of movedKeys.values()) {
-			const value = nextPlacements[nextKey];
-			const p = normalize(nextKey, h)!;
-			if (typeof value === "string" && which([p], parsed, h).in_sphere === value) {
-				delete nextPlacements[nextKey];
-				drops.push({ path: p, sphere: value });
-			}
-		}
 		const known = new Set([...movedKeys.keys(), ...movedKeys.values(), ...movedProjects.keys(), ...movedProjects.values()]);
 		const nextRaw = { ...raw, spheres: nextSpheres, placements: nextPlacements, ...(projectEntries && { projects: nextProjects }) };
 		if (records.size || kitMoving) {

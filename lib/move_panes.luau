@@ -284,9 +284,10 @@ end
 -- What to call an agent: its pane title, else the program its command runs,
 -- else its project, else its pane. A title that only repeats the command (the
 -- program's own path, which Tern shows until the program sets a title) does
--- not name anything, so it counts as no title.
+-- not name anything, so it counts as no title. Nor does a setting in front of the
+-- command (`SIMUL_START_MODEL=…`, lib/start_options.luau).
 function Pane.name(title: string?, command: string?, project: string, pane: number): string
-	if title ~= nil and title ~= "" then
+	if title ~= nil and title ~= "" and string.match(title, "^[A-Z_][A-Z0-9_]*=%S*$") == nil then
 		local first = if command ~= nil then first_word(command, true) else nil
 		if first == nil or (title ~= first and title ~= Pane.basename(first)) then
 			return title
@@ -642,6 +643,19 @@ function Pane.moved_argv(argv: { string }, from: string, to: string, is_file: ((
 	return out
 end
 
+-- Why a tab opened now would not be on this machine, or nil: Tern opens a new
+-- tab on the host the window shows (Tern 1.0.3 `new_tab_with`), with a folder
+-- and a command of this machine. Nil when Tern cannot say.
+function Pane.away(cx: any): string?
+	local ok, hosts = pcall(function() return cx.hosts:list() end)
+	for _, host in if ok and type(hosts) == "table" then hosts else {} do
+		if host.current and host.kind ~= "local" then
+			return "Tern shows another host, and the tab would open there. Show a session of this computer, then try again"
+		end
+	end
+	return nil
+end
+
 -- `move` ({from, to, is_file}): the folder move the agent's session moved
 -- with; its launch paths in the folder then name the new place
 -- (Pane.moved_argv).
@@ -657,6 +671,9 @@ function Pane.resume(cx, entry, file, cwd, info, physical, profile_env, gate, ne
 		-- The caller has verified the stopped pane through the daemon. Only
 		-- a guarded move claim may start its replacement in another window.
 		if not physical or not gate then return nil, "The resume has no move claim" end
+		-- The window can have switched while the claim was saved.
+		-- The claim is used, so no Retry follows: name the session to resume.
+		if Pane.away(cx) then return nil, "Tern showed another host, so Simul did not start this agent. Resume its session yourself: " .. file end
 	elseif entry.kind == "shell" then
 		-- A prompt says nothing about unsubmitted input. Leave that shell
 		-- alone and start the same session in its replacement pane.

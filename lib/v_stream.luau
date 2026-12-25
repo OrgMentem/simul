@@ -37,6 +37,7 @@
 -- working Simul card, it collapses when a new activity occurs").
 
 local C = require("./contracts")
+local Subagents = require("./subagents")
 local U = require("./ui")
 local Steps = require("./steps")
 local require = require("./once")(function(path: string): any return (require(path)) end)
@@ -515,22 +516,24 @@ end
 -- its id the subagent's name), so the agents group already shows it; a task
 -- job no subagent row matches stays.
 local function own_jobs(detail: C.Detail): { C.Job }
+	local hide = Subagents.unlisted(detail.subagents, detail.jobs, detail.subs_cut).hide
 	local names: { [string]: boolean } = {}
 	for _, sub in detail.subagents or {} do
 		names[sub.name] = true
 	end
 	local out: { C.Job } = {}
 	for _, job in detail.jobs or {} do
-		if job.kind ~= "task" or not names[job.id] then
+		if job.kind ~= "task" or not (names[job.id] or (hide and job.status == "running")) then
 			table.insert(out, job)
 		end
 	end
 	return out
 end
 
--- The subagents and jobs that run now.
-local function running(detail: C.Detail): (number, number)
-	local agents, jobs = 0, 0
+-- The subagents and jobs that run now, those the lists left out included.
+local function running(detail: C.Detail): (number, number, Subagents.Unlisted)
+	local unlisted = Subagents.unlisted(detail.subagents, detail.jobs, detail.subs_cut)
+	local agents, jobs = unlisted.agents, unlisted.jobs
 	for _, sub in detail.subagents or {} do
 		if sub.state == "running" then
 			agents += 1
@@ -541,7 +544,7 @@ local function running(detail: C.Detail): (number, number)
 			jobs += 1
 		end
 	end
-	return agents, jobs
+	return agents, jobs, unlisted
 end
 
 -- Whether the to-do list has a to-do still open.
@@ -599,6 +602,9 @@ end
 -- group running first (as the prototype the user chose showed them).
 local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 	local agents: { Hub } = {}
+	-- Rows not drawn: the lists left them out, or past LIMIT.subagents.
+	local unlisted = Subagents.unlisted(detail.subagents, detail.jobs, detail.subs_cut)
+	local left = { Subagents = unlisted.agents, jobs = unlisted.jobs }
 	for i, sub in detail.subagents or {} do
 		local line = sub.task
 		if sub.state == "running" and sub.tool ~= nil then
@@ -625,11 +631,29 @@ local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 	local kids: { any } = {}
 	for _, part in { { "Subagents", agents }, { "jobs", jobs } } do
 		local rows = part[2] :: { Hub }
-		if #rows > 0 then
+		local more = left[part[1] :: string]
+		if #rows > 0 or more > 0 then
+			if rows == agents and #rows > C.LIMIT.subagents then
+				-- A failed one is never the row that is left out.
+				table.sort(rows, function(a: Hub, b: Hub): boolean
+					if (a.state == "failed") ~= (b.state == "failed") then
+						return a.state == "failed"
+					end
+					return by_activity(a, b)
+				end)
+				more += #rows - C.LIMIT.subagents
+				for i = #rows, C.LIMIT.subagents + 1, -1 do
+					rows[i] = nil
+				end
+			end
 			table.sort(rows, by_activity)
 			table.insert(kids, U.text("ar-s-hub-g", part[1] :: string, "g-" .. (part[1] :: string)))
 			for _, row in rows do
 				table.insert(kids, hub_row(ctx, detail.pane, row.key, duration(ctx.now, row.started, row.ended, row.state == "running"), row.state, row.name, row.detail, row.extra))
+			end
+			if more > 0 then
+				local plus = if rows == agents and unlisted.agents_plus then "+" else ""
+				table.insert(kids, U.text("ar-s-hub-d", string.format("%d%s more", more, plus), "more-" .. (part[1] :: string)))
 			end
 		end
 	end
@@ -645,9 +669,9 @@ local function segments(detail: C.Detail, agent: C.Agent): { Segment }
 		local p = agent.progress
 		table.insert(segs, { id = "plan", icon = "list-checks", label = "To-dos", count = if p ~= nil then string.format("%d/%d", p.done, p.total) else nil })
 	end
-	local a, j = running(detail)
+	local a, j, unlisted = running(detail)
 	if a + j > 0 then
-		table.insert(segs, { id = "activity", icon = "users", label = "Subagents & jobs", count = tostring(a + j) })
+		table.insert(segs, { id = "activity", icon = "users", label = "Subagents & jobs", count = tostring(a + j) .. (if unlisted.agents_plus or unlisted.jobs_plus then "+" else "") })
 	end
 	return segs
 end
@@ -698,8 +722,14 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 		end
 	else
 		kids = hub_nodes(ctx, detail, kit)
-		local a, j = running(detail)
-		meta = string.format("%s · %s running", U.plural(a, "subagent", "subagents"), U.plural(j, "job", "jobs"))
+		local a, j, unlisted = running(detail)
+		local function some(text: string, plus: boolean): string
+			return if plus then (string.gsub(text, "^%d+", "%0+")) else text
+		end
+		local agent_words = some(U.plural(a, "subagent", "subagents"), unlisted.agents_plus)
+		meta = if j == 0 and unlisted.jobs_plus
+			then agent_words .. " · maybe more jobs"
+			else string.format("%s · %s running", agent_words, some(U.plural(j, "job", "jobs"), unlisted.jobs_plus))
 	end
 	local head: { any } = {
 		U.el("span", { class = "ar-s-hc-ic", key = "ic" }, { U.icon(selected.icon) }),

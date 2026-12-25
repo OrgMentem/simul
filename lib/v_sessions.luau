@@ -185,7 +185,7 @@ local function basename(path: string): string
 	return string.match(path, "([^/]+)/*$") or path
 end
 
--- How long a session ran, from its first entry to its last: `25 min`,
+-- The time from a session's first entry to its last, resumed days included: `25 min`,
 -- `1 h 14 min`, `2 d 3 h`.
 function Sessions.ran(seconds: number): string
 	local m = math.floor(seconds / 60 + 0.5)
@@ -201,12 +201,12 @@ function Sessions.ran(seconds: number): string
 	return if hours == 0 then tostring(d) .. " d" else string.format("%d d %d h", d, hours)
 end
 
--- The facts line of a summary: `1d ago · ran 25 min · 4 turns · claude-opus-5-5`.
+-- The facts line of a summary: `1d ago · spanned 25 min · 4 turns · claude-opus-5-5`.
 function Sessions.facts(session: C.PastSession, summary: C.PastSummary, now: number): string
 	local parts = { Model.age(math.max(now - session.at, 0), true) }
 	local started, ended = summary.started, summary.ended
 	if started ~= nil and ended ~= nil and ended >= started then
-		table.insert(parts, "ran " .. Sessions.ran(ended - started))
+		table.insert(parts, "spanned " .. Sessions.ran(ended - started))
 	end
 	if summary.turns ~= nil then
 		table.insert(parts, U.plural(summary.turns, "turn", "turns"))

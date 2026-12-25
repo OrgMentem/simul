@@ -39,6 +39,9 @@ function Jump.switch_session(cx: any, wanted: number): boolean
 	end)
 end
 
+-- Why a tab opened now would not be on this machine, or nil.
+Jump.away = require("./move_panes").away
+
 -- Switches this window to the host and the session that hold `pane`; false
 -- when Tern takes neither the session's id nor its name.
 function Jump.switch_to(cx: any, pane: number, session: number?): boolean

@@ -3045,7 +3045,10 @@ local function run_background(asked: boolean)
 					-- With no answer's time, a mark from before the value was written
 					-- says nothing: that look still stored the row.
 					local since_at = if stale > 0 then stale elseif type(raw.at) == "number" then raw.at else 0
-					if type(closed_at) == "number" and closed_at >= since_at then continue end
+					if type(closed_at) == "number" and closed_at >= since_at then
+						require("./lib/recent_closed").shut(row.file, closed_at)
+						continue
+					end
 					found[key] = { window = row.window, title = row.title, cwd = row.cwd, file = row.file, working = row.working,
 						since = row.since, seen = row.seen, needs = row.needs, stale = stale }
 					since[pane] = background_since[pane]
@@ -3112,6 +3115,20 @@ local function check_background()
 	local last = Background.last
 	if last ~= nil and ok_done and Background.apply_done(done) then
 		Background.refresh(last.found, os.time())
+		-- A kept row whose pane a script closed since goes first: this write
+		-- moves the value's `at` past the mark, so no later look would see it.
+		local ok_shut, shut = pcall(tern.kv.get, Contracts.BACKGROUND_CLOSED_KEY)
+		local ok_raw, raw = pcall(tern.kv.get, BACKGROUND_KEY)
+		if ok_shut and type(shut) == "table" and ok_raw and type(raw) == "table" then
+			for key, row in last.found do
+				local closed_at = shut[key]
+				if type(closed_at) == "number" and row.stale ~= nil
+					and closed_at >= (if row.stale > 0 then row.stale elseif type(raw.at) == "number" then raw.at else 0) then
+					require("./lib/recent_closed").shut(row.file, closed_at)
+					last.found[key] = nil
+				end
+			end
+		end
 		local stored, failure = pcall(publish_background, last.found, last.closed, last.gone, os.time(), true)
 		if not stored then
 			warn_once("background-publish", "cannot store the background agents", tostring(failure))

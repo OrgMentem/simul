@@ -118,12 +118,14 @@ end
 -- What roster.luau gives this half: its rosters by pane, how it puts `text`
 -- into an agent's reply field (`insert`; with `stay`, into the draft only: the
 -- card and the focus stay; false when the field's text is about to go by
--- itself) or only opens the field (`reply`), its `notice`, and the render and
--- save after a timer's work (`show`).
+-- itself) or only opens the field (`reply`), how the agent's card comes on
+-- screen first (`card`; false when something you have open stays over it), its
+-- `notice`, and the render and save after a timer's work (`show`).
 export type Wiring = {
 	rosters: { [number]: any },
 	insert: (roster: any, agent: any, text: string, stay: boolean) -> boolean,
 	reply: (roster: any, pane: number) -> (),
+	card: (roster: any, pane: number) -> boolean,
 	notice: (roster: any, text: string) -> (),
 	show: (roster: any) -> (),
 	now: () -> number,
@@ -150,11 +152,13 @@ local function arrive(w: Wiring, roster: any): boolean
 	-- Input since the quote came: it must not take the focus from that.
 	local stay = (roster.input_rev or 0) ~= quote.rev
 	if quote.text == nil then
-		if stay or agent == nil or not Model.can_send(agent) then return false end
+		if stay or agent == nil or not Model.can_send(agent) or not w.card(roster, agent.pane) then return false end
 		w.reply(roster, agent.pane)
 	elseif agent == nil then
 		w.notice(roster, "Select text in an omp chat first")
 	elseif Model.can_send(agent) then
+		-- With no card on screen, its field would take your next keys unseen.
+		stay = stay or not w.card(roster, agent.pane)
 		if not w.insert(roster, agent, quote.text, stay) then
 			w.notice(roster, "Not quoted: the text in this reply is waiting to be sent")
 		elseif stay then

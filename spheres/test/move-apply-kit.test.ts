@@ -275,7 +275,11 @@ test("moving a Kit bundle refuses the full copy bridge before staging but admits
 	expect(fs.statSync(f.to).isDirectory()).toBe(true);
 	const back = f.json<Plan>(["plan", "--from", f.to, "--to", from]);
 	expect(f.apply(back, "return-bundle")).toMatchObject({ outcome: "success", failed: [] });
-	expect(fs.readFileSync(f.spheres)).toEqual(before);
+	// Outside the home folder the path became absolute, and the way back keeps that form of the same folder.
+	const returned = JSON.parse(before.toString());
+	expect(returned.spheres[0].bundles).toEqual([`~/${path.relative(f.home, from)}`]);
+	returned.spheres[0].bundles = [from];
+	expect(JSON.parse(fs.readFileSync(f.spheres, "utf8"))).toEqual(returned);
 	kit(["undo", bundle.id, "--yes"]);
 	expect(fs.existsSync(from)).toBe(false);
 });

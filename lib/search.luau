@@ -221,6 +221,10 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 		for _, cwd in Archive.folders() do
 			if with[cwd] == nil then with[cwd] = {} end
 		end
+		-- So do the folders of the idle lane's closed sessions.
+		for _, cwd in require("./recent_closed").folders(tern, roster.rc_landing, now) do
+			if with[cwd] == nil then with[cwd] = {} end
+		end
 		Search.Focus.prepare(roster, with, layers)
 		roster.focus_archive = archive
 		require("./slow_render").mark("focus prepare")

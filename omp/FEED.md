@@ -14,7 +14,7 @@ a reader needs nothing from the TypeScript.
 | Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
 | Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). |
-| Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and retain the last good value on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
+| Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and keep the facts already taken on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
 | Created | Within 250 ms after omp binds the session (`session_start`) or finishes a pending start-model choice (§9.1). omp writes no transcript at bind, so the feed closes the "fresh omp has no file" gap (O10). |
 | Rewritten | Within 250 ms after any change, at most 4 times a second. A write with no change in content is skipped. |
@@ -55,8 +55,9 @@ The custom types `tern-radar-crew`, `tern-radar-workers` and
    (`string.match(base, "_([^_/]+)%.jsonl$")`). The status file is
    `<folder>/<session_id>.json`.
 2. **Decode.** `pcall(tern.fs.read, path, 65536)`, then
-   `pcall(tern.json.decode, text)`. On failure keep the last good table for
-   this pane; on a missing file use the transcript path (§8).
+   `pcall(tern.json.decode, text)`. On a failure or a missing file, use
+   the transcript path (§8). The facts taken from the last good table stay
+   until that read replaces them.
 3. **Reject** the table, and use the transcript path, when any of these holds:
    - `schema ~= 1` (a newer writer: fall back, never guess);
    - `writer ~= "tern-radar-feed"`;
@@ -70,7 +71,7 @@ The custom types `tern-radar-crew`, `tern-radar-workers` and
    - `now - updated_at >= 90` (1.5 heartbeats), including files older than
      120 s. Stale or invalid files select transcript fallback without clearing
      carried facts.
-   The host stores only pid-check identity and times in `feed_pids_v1`, so
+   The host stores only the pid check's identity, times and answer in `feed_pids_v1`, so
    reloads do not restart the 60 s cadence. A write failure prevents a new
    check from starting. Feed payloads never enter this key.
 4. **Changes.** `rev` grows by one with every write whose content changed; `seq`
@@ -127,10 +128,10 @@ value it stands in for.
 
 | Key | Type | Meaning | Hook | Replaces |
 | --- | --- | --- | --- | --- |
-| `state` | S | `"working"`, `"idle"` or `"waiting-for-input"`. Waiting wins over working: an open `ask`, a tool approval prompt or a plan review. Working: between `agent_start` and an `agent_end` without `willContinue`. | `agent_start`, `agent_end`, `tool_execution_start/end` (ask), `tool_approval_requested/resolved`, `plan_review_requested/resolved` | Tern's `agent_state` stays the card's source; this is a cross-check and the only state for panes Tern does not report |
+| `state` | S | `"working"`, `"idle"` or `"waiting-for-input"`. Waiting wins over working: an open `ask`, a tool approval prompt or a plan review. An ask from an `eval` cell sets no wait: `state` stays `working` and only `ask_file` shows it. Working: between `agent_start` and an `agent_end` without `willContinue`. | `agent_start`, `agent_end`, `tool_execution_start/end` (ask), `tool_approval_requested/resolved`, `plan_review_requested/resolved` | Tern's `agent_state` stays the card's source; this is a cross-check, the only state for panes Tern does not report, and it overrides a Tern `working` that omp never started (`Feed.settle`) |
 | `sphere_policy` | object | `{ state: S, reason?: S, restart?: [{ item: S, spheres: [S] }] }`: the session's sphere policy. See below. | every write | — |
 | `state_since` | T | When `state` last changed. | same | — |
-| `wait` | object? | The newest open wait: `{ kind: "ask" \| "approval" \| "plan_review", label: S, since: T }`. `label`: the ask's first question (≤ 600), the approval reason, or the plan title. | same | — |
+| `wait` | object? | The newest open wait: `{ kind: "ask" \| "approval" \| "plan_review", label: S, since: T }`. `label`: the ask's first question (≤ 600), or `waiting for user input` for an ask with no `questions` list (an HTML form); the approval reason, else `<tool> approval`; the plan title, else `plan review`. | same | — |
 | `compacting` | B | An automatic compaction runs. | `auto_compaction_start/end`, `session_compact` | — |
 | `retrying` | B | omp waits to retry a failed request. | `auto_retry_start/end` | — |
 | `run` | object | The agent loop: `{ started_at: T?, ended_at: T?, will_continue: B }`. `will_continue`: the last `agent_end` had a continuation scheduled. | `agent_start`, `agent_end` | — |
@@ -152,11 +153,14 @@ start-only items that the touch closed, such as `skill:spheres-kit`. A
 skill is listed only if the session loaded it; omp before 19.4.3 does not
 report its skills, so every closed skill is listed. Each item has up to four
 `spheres`: the touched spheres that closed it, or `@project` for a project's
-deny entry. A failed bundle bind gives `needs_restart` without `restart`;
+deny entry. A bundle bind that fails during a folder move gives `needs_restart`
+without `restart`; at any other time it gives `unavailable`. After the first,
 a later touch in that session can add `restart`.
 
 Without the bridge, the feed uses `unavailable` with `extension_unavailable`
-if `spheres.json` exists. Otherwise it uses `not_configured`.
+if the active spheres file exists: `spheres.json`, or `kit-journal/.policy-file`
+in Simul's state folder when `.policy-origin` there names that path. Otherwise
+it uses `not_configured`.
 The feed checks for this file on each write without reading it.
 
 ### 4.3 Turn facts (lib/transcript.luau `Transcript.parse`)
@@ -164,8 +168,8 @@ The feed checks for this file on each write without reading it.
 A **turn** starts at a user prompt that is neither `synthetic` nor
 `attribution = "agent"`, or at an agent message (`attribution = "agent"`
 with a Simul message envelope, §9) that begins an omp run. It ends at an
-assistant message whose `stopReason` is not `"toolUse"` (or that has no
-tool call). Another agent's message that omp takes into a run starts none:
+assistant message with a `stopReason` other than `"toolUse"`, or with no
+`stopReason` and no tool call. Another agent's message that omp takes into a run starts none:
 since 0.213.0 it arrives as an aside, after the run's running tool calls or
 after its last reply while the run lasts; the writer knows a run from
 `agent_start` and its first model message, and a replay (no run events),
@@ -177,8 +181,8 @@ ends it). `turn.steers` lists the message's envelope. A steer you type
 (no envelope) still starts a turn. The writer hides agent-attributed user messages
 without an envelope.
 
-After you stop omp, it only adds another agent's message to its context and
-starts no turn for it. Such a message starts no turn here and is in no
+When you stop omp before the model read another agent's message, omp only adds
+that message to its context and starts no turn for it. Such a message starts no turn here and is in no
 `turn.steers` yet. It waits, at most 16 of them, and the next turn that
 starts lists it in `turn.steers`: that turn gives it to the model. Such a
 message follows a reply that ended as your stop (omp emits it before
@@ -269,20 +273,20 @@ part of the work, not a kind.
 | `turn.hands[].id` | S? | Successful tool delivery id, with the same syntax as `turn.start_env.id`. Shell sends have no message id. | exact crew edge |
 | `turn.hands[].expects_reply` | B? | Explicit reply requirement from the tool. Shell sends have no explicit reply requirement. | edge `awaits` |
 | `turn.hands[].reply_to` | S? | Id that this successful message answers. | closes that edge |
-| `turn.hands[].delivered` | B? | `true` when the message's receipt saw the receiver's turn take it (`turn.start_env` or `turn.steers` named its id within 3 s); absent otherwise. Writers before 0.225.1 omit it. | a reply that was delivered is taken |
+| `turn.hands[].delivered` | B? | `true` when the message's receipt saw the receiver's turn take it (`turn.start_env` or `turn.steers` named its id within 3 s, or 15 s after a wake, up to about 30 s while Tern still shows the pane hibernated); absent otherwise. For a `simul_spawn` hand: `true` when the new omp took its first prompt's file within 15 s. Writers before 0.225.1 omit it. | a reply that was delivered is taken |
 | `turn.last` | object? | The last **ended** turn (below). It stays while the next turn runs. | — |
-| `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found. A reader must not classify a turn whose id is `null`. | `TurnFacts.turn` |
+| `turn.last.id` | S? | Session entry id of the message that ended it. `null` for at most ~5 s after the end, while omp persists the entry; then the entry id, or `"ts:<ms>"` when none was found (`"at:<s>"` for a message with no timestamp). A reader must not classify a turn whose id is `null`. | `TurnFacts.turn` |
 | `turn.last.at` | T | When that entry was written. | `TurnFacts.turn_at` |
 | `turn.last.stop` | S | omp `stopReason`: `"stop"`, `"length"`, `"error"` or `"aborted"`. | `Transcript.stop(pane)` |
 | `turn.last.by_user` | B? | Present on every `"aborted"` turn unless the size guard dropped it (§6): `true` when the user stopped it (omp's errorMessage `Interrupted by user`), else `false` (omp's own aborts: its resume notice after a process exit, a failed streaming edit preview). Absent for other stops, and from writers before Simul 0.369.5. A reader shows no interruption note when it is absent. | `TurnFacts.stop`: `"aborted"` only for `true` (the card's interruption note) |
 | `turn.last.error` | S? | Present on an `"error"` turn when omp gave an errorMessage: that text cut at 2 000 code points (a provider's error, a quota or sign-in failure, a refusal such as `Refusal (cyber): …`; omp keeps no assistant message for a refusal, only a `provider_refusal` entry, but the writer sees the message at `message_end`, and a replay of the session reads that entry). Absent for other stops, and from writers before Simul 0.375.0. A reader treats a value over the cap as absent. | `TurnFacts.stop` `"error"` and `TurnFacts.error` (the card's failure note, `lib/failure.luau`) |
 | `turn.last.text` | S? | Its text (text blocks joined by `\n`) cut at 600; `null` when it wrote none. | `TurnFacts.text` |
 | `turn.last.final_tail` | S? | The **last** 6 000 code points of that text (`null` when none). Equals `reasons.luau tail(text, LIMIT.reply_tail)`. | the last reply of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) |
-| `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.final_text(pane)` for the open card, when `final_chars <= 6000` |
+| `turn.last.final_chars` | N | Length of the whole text in code points. When `final_chars <= 6000`, `final_tail` is the whole text. | `Transcript.full_final_text(pane)` for the open card, when `final_chars <= 6000` |
 | `turn.last.after` | S[]? | Present when it is a **later** reply of its turn: the kinds seen since the reply before it (above); `[]` when omp went on with no entry. Absent for a turn's first reply, an error or an abort, and from writers before 0.69.0. | `Transcript.earlier(pane)` (its second value) |
-| `turn.replies` | object[]? | The turn's complete replies before `turn.last`, oldest first: the first and the newest three after it. Each is `{ after: S[] \| null, at: N \| null, tail: S \| null, chars: N }`: `after` as `turn.last.after` (`null` for the first), `at` when omp wrote the reply (epoch seconds, absent from writers before Simul 0.367.3), `tail` the last 6 000 code points of the reply (`null` when it wrote none or the size guard dropped it), `chars` its whole length. Absent when there are none, and from older writers. | the earlier replies of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) and `Transcript.earlier(pane)` (the open card, once the transcript read them whole; `at` places them before or after the answers bubble) |
-| `dialog` | object? | The open `ask` of the current turn: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80) }`. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
-| `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. | `TurnFacts.tool` (`name`, `target`) |
+| `turn.replies` | object[]? | The turn's complete replies before `turn.last`, oldest first: the first and the newest three after it. Each is `{ after: S[] \| null, at: N \| null, tail: S \| null, chars: N }`: `after` as `turn.last.after` (`null` for the first), `at` when omp wrote the reply (epoch seconds, absent from writers before Simul 0.367.3), `tail` the last 6 000 code points of the reply (`null` when the size guard dropped it), `chars` its whole length. A reply with no text is not listed. Absent when there are none, and from older writers. | the earlier replies of `Transcript.turn_replies(pane)` (the classifier and the phrase rules) and `Transcript.earlier(pane)` (the open card, once the transcript read them whole; `at` places them before or after the answers bubble) |
+| `dialog` | object? | The open `ask` of the current turn when its call has a `questions` list; `null` for an HTML form (its form is in §4.10) and for an ask from an `eval` cell: `{ question: S (≤ 600), options: S[] (≤ 8 lines of ≤ 80), more: N? }`. `more`: the options that `options` leaves out, absent with none. Cleared by any later assistant message or the ask's result. | `TurnFacts.dialog` |
+| `tool` | object? | The last tool call of the session (it carries over a new prompt, as in the fold): `{ name: S (line ≤ 120), target: S?, started_at: T?, ended_at: T?, failed: B }`. `target` is the same as `target_of` in transcript.luau. Times come from `tool_execution_start/end` and are `null` for calls replayed from entries. A call from before the newest prompt keeps only `name` and `target`: its times are `null` and `failed` is `false`. | `TurnFacts.tool` (`name`, `target`) |
 | `tools` | object[] | The last 8 tool calls of the current turn, oldest first: `{ id: S?, name: S, target: S?, full: S? (≤ 600, as full_of), failed: B, started_at: T?, ended_at: T? }`. | `Transcript.tools(pane)` (`C.Tool`) |
 | `tools_full_omitted` | B | `true` when the size guard set every `tools[].full` to `null` (or emptied `tools`); `false` otherwise, so a `null` `full` means the call has no full argument. | `Transcript.feed_needs_detail` |
 
@@ -306,9 +310,8 @@ Shell hands track shell calls. A failed shell result retracts the attempted
 sends. Inbox tool entries appear only after the message reaches the
 receiver's inbox (§9). A busy receiver can hold the prompt for a later turn,
 or take it into the running turn (`turn.steers`). The tool's receipt
-("it started") waits up to 3 s for the receiver's `turn.start_env.id` or a
+("it started") waits up to 3 s (15 s after a wake) for the receiver's `turn.start_env.id` or a
 `turn.steers[].id` to name the message.
-Successful subagent deliveries join the owning main session's `turn.hands`, deduplicated by envelope id.
 If the size guard cannot keep the complete array, it omits the array. The
 reader then uses transcript facts for the same prompt-start time. It never
 treats a truncated array as the complete fan-out.
@@ -335,9 +338,9 @@ The inbox JSON stays the same. The receiver builds the prompt, so old and new
 writers can still exchange messages through the inbox.
 
 The bash guard permits slash-command text such as `/compact`, which cannot use an envelope.
-A second guard refuses a bash call that starts a new omp in a Tern pane (`tern new|split … -- omp`, also through a launcher with its options (`env -u NAME`, `exec`, `nice -n N`, `sudo`, `nohup`, `setsid`, `stdbuf`, `time`, `timeout`), `sh -c` (also `zsh -l -c`), `eval` or a `$(…)` in double quotes, or `omp` typed with `tern run` or `tern send … text|paste`; a here-document on the line does not hide its command, and its body is data unless a shell reads it as its script): the `simul_spawn` tool does that and records the lineage. A resume passes (`omp` with `--resume`, `-r`, `--continue`, `-c` or `--restore`, also `--resume=ID`): it reopens a session that exists. Such a resume records no new lineage; `simul_spawn` with `resume` does. An omp run that starts no agent also passes (`--help`, `--version`, `--license` or a subcommand such as `update`, `usage` or `stats`).
+A second guard refuses a bash call that starts a new omp in a Tern pane (`tern new|split … -- omp`, also through a launcher with its options (`env -u NAME`, `exec`, `nice -n N`, `sudo`, `nohup`, `setsid`, `stdbuf`, `time`, `timeout`), `sh -c` (also `zsh -l -c`), `eval` or a `$(…)` in double quotes, or `omp` typed with `tern run` or `tern send … text|paste`; a here-document on the line does not hide its command, and its body is data unless a shell reads it as its script): the `simul_spawn` tool does that and records the lineage. A resume passes (`omp` with `--resume`, `-r`, `--continue`, `-c` or `--restore`, also `--resume=ID`): it reopens a session that exists. Such a resume records no new lineage; `simul_spawn` with `resume` does. An omp run that starts no agent also passes (`--help`, `--version`, `--license` or a subcommand such as `update`, `usage` or `stats`), and so does a command for another Tern instance: `TERN_DAEMON_SOCKET` or `TERN_CONFIG_DIR` set on it, or assigned and exported earlier in the line. The guard works only in a Tern pane (`TERN_PANE`).
 A subagent session (`ctx.agent.kind == "sub"`: a `task` subagent, an eval `agent()` or a `/tan` clone) has neither tool: its `session_start` removes `simul_spawn` and `simul_message` from the active tools, both tools refuse a call from it (an eval cell can still name them), and both bash guards refuse with a reason that says a subagent cannot do it. Its pane and inbox belong to the main session: a subagent's spawn named the subagent's own session as `lineage.parent_session`, which no feed lists, and its message went out from the main session's pane, so the reply reached the main session.
-The `simul_spawn` tool runs `/bin/sh -c '<lock>' sh <lock file> tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env SIMUL_SPAWN=<lineage JSON> [SIMUL_FEED_DIR=<dir>] [SIMUL_START_MODEL=M] omp [--resume ID]`; the new omp's extension reads the variables once at load, removes them from its environment and stores the lineage as the session's `tern-radar-lineage` entry, unless the newest such entry already has this `spawn_id`. A model goes as `SIMUL_START_MODEL`, not `--model` (§9.1). A `SIMUL_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
+The `simul_spawn` tool runs `/bin/sh -c '<lock>' sh <lock file> tern new tab|split <pane> <dir> --json [--keep-open] --cwd <dir> -- env SIMUL_SPAWN=<lineage JSON> [SIMUL_FEED_DIR=<dir>] [SIMUL_START_MODEL=M] omp [--resume ID]`; the new omp's extension reads the variables once at load, removes `SIMUL_SPAWN` and `SIMUL_START_MODEL` from its environment (`SIMUL_FEED_DIR` stays, for the agents it starts) and stores the lineage as the session's `tern-radar-lineage` entry, unless the newest such entry already has this `spawn_id`. A model goes as `SIMUL_START_MODEL`, not `--model` (§9.1). A `SIMUL_FEED_DIR` the lead has (a test or sandbox feed folder) goes with the child, so its feed lands where the lead reads.
 With `resume` (an omp session id or id prefix), the tool reopens that session: `cwd` must be the session's folder, and the call fails when `resume` is, without case, a prefix of the session file name or of the session id in a live omp pane (as omp's `--resume` matches them), or while another `resume` call for it runs. A `tern new|split` that is stopped (abort, timeout) may have made the pane: the first prompt stays, and the error says to check `tern inspect`. The resumed session's new lineage entry is its newest, so it replaces an older spawn's. `prompt` is optional then: without one, no first prompt goes, `details` has no `id` and `expects_reply` (so no hand), and `details.delivered` is false.
 The lock file is `plugin-data/simul/spawn.lock` beside the pane's daemon socket (`TERN_PANE_SOCKET` with links resolved; a spawn outside a Tern pane is refused), so the spawns that reach one Tern daemon call `tern new|split` one at a time. Tern 0.9.30 loses a tab when two such calls run at the same moment: one pane keeps running in no tab, and Simul shows it as parked. The `<lock>` script opens the file on fd 9, takes an OS lock on it and execs `tern`, which inherits fd 9: the kernel holds the lock until that Tern process exits, also when the omp or the shell was killed first, and the file is never removed. On Linux it waits with `flock -E 75 -w 20 9`. On macOS it tries `lockf -s -t 0 9` every 50 ms for 20 s, because `lockf -t` on a descriptor retries without sleeping. A spawn that waited 20 s for the lock fails with `spawn: another spawn held <lock file> for 20 s.`; the whole call stops after 25 s, so a hung Tern call can hold the lock that long.
 
@@ -346,14 +349,15 @@ Three messages and one leave follow the reports-to relation (`CONTEXT.md`). Each
 - **The report.** When a worker's turn ends (`agent_end`, not `willContinue`, stop reason `stop` or `error`, nothing queued: `hasPendingMessages()` false before and after the `tern inspect`), that turn began with a message from its parent (the envelope's sender pane still runs the parent's session, by its session file in `tern inspect`), and the turn sent that pane nothing since the parent's newest message in this turn (the writer numbers each steer and each hand in the order it folds them, not by clock: a message to the parent counts only when it came after the newest steer from that pane, so work that a steer asked for after a reply still reports), the extension hands the turn's last message to the parent, at most 6 000 code points (a cut names the worker's pane). Such a message stands in for the report only when it leaves no request open for the report to answer (below), or when the worker waits for the parent's answer to a question (one this turn asked, or an earlier one about the same request, that no prompt or steer from the parent answered yet; a question whose receipt came after the answer is answered); a message sent before the turn's newest failure report stands in for nothing, so a later result of the turn still reports. A status or an acknowledgement that leaves the request open is no reply, so the turn still reports on the request. The message answers the parent's request (`re: <id>`): the turn's own when it asked for a reply, else the request that the hand the prompt answers was about (`re:` names a hand of this worker: a question, or an acknowledgement of the parent's answer), while that request still waits for a reply (the writer keeps the requests it took, prompt or steer, until a hand names them in `reply_to` or a `simul-answered` custom entry does; it links a hand to the request its turn worked on, and to none after a steer from that parent), else none (`Feed.task`, `turn.task`). One case differs: when the request the turn began on (`turn.task`, fixed then) is not open any more (this turn answered it) or there was none, and the parent's newest steer that expects a reply still waits for one, the report answers that steer. It expects none, and joins `turn.hands` while that turn is still the current one. Its id is known before the delivery waits for the receipt: the writer keeps it as a hand that expected no reply (`turn.re_question`) and writes it in the `simul-answered` custom entry `{ id, reply_to? }` (for every automatic report; `reply_to` only when the report answers a request), so the parent's answer that arrives during the wait, or after a replay of the session, still finds it. Older entries have `reply_to` only. A turn that stopped with `error` reports after 1 s, unless omp started a retry in that time (`auto_retry_start`), omp's retry ended as cancelled (`auto_retry_end` with `finalError: "Retry cancelled"`: you interrupted it), or anything else ran: its report is a Simul note (§9) with omp's `errorMessage` and the worker's pane, which asks the parent to retry, go on or tell the user, then the turn's text if it has any. A later result of the same turn (a retry you ran) reports too: the failure report does not count as the turn's message to the parent. An `aborted` turn (you stopped it) and a `length` turn send none. Every check runs again right before the message file is written (also the request the report answers and your leave or join choice), after the delivery's own pane list, which must still show the parent's session in that pane; only then does the turn count as reported, and a request it answers gets its `simul-answered` entry in the worker's session, so a resume keeps it answered. One report per turn and kind. A turn you prompted reports to you; a worker you moved out of the crew sends none, and a request your leave cancelled (`cancelled` holds `id:<id>`, kept after a join) gets no answer. A turn that began with a message and sends no report writes one debug log line, `tern-radar-feed: no report` with `{ why, session, env }` (`env` is the turn's envelope id), through omp's `logger.debug`; `why` names the cause, for example `already messaged the parent`, `messages pending`, `reports to the user`, `request cancelled`, `request changed` or `sender pane runs another session`. A turn you started logs none.
 - **The reminder.** Before a prompt you typed (omp's `input` event, matched to the turn's prompt; not an envelope, a `[NAME session]` prompt or input that starts with `/`, and never omp's own prompts such as a compaction's continuation), a lead whose live workers still report to it (live feeds whose `lineage.parent_session` is its session, pid alive, in a pane of this window) gets one `tern-radar-workers` custom message, shown in its stream, a Simul note (§9): "W1 (pane N, idle) from your earlier task is still open. If this prompt is new work, land or close it first. If it continues that task, keep it."
 - **The leave by your prompt.** Before a prompt you typed (the reminder's match: a prompt typed in the pane, or one Simul sends from a card, which reaches omp as input), a worker whose session's newest lineage still reports to its parent leaves the crew when Simul's host marks it released (`kv.json` `links_v1.released[<session>]` = `{ why, turn? }`, Links.released_sessions) and the parent's own feed agrees: `finished` (the parent ended a turn with a done report, with no message between them open; `turn` is that turn's `turn.started_at`) needs the parent's live feed to say `idle` with that same `turn.started_at` (within 1 s: a replay after a reload dates the turn from its saved entry), so a mark from an earlier turn does not cover a new one; `closed` needs no live feed in a Tern pane to stand for the parent and no omp pane running the parent's session in a fresh `tern inspect` (the host reads a parent whose pane has no facts yet as closed). The prompt waits at most 1.5 s for that pane list; without it, the worker stays. The extension appends a `tern-radar-lineage` entry that copies the lineage with `reports_to: "user"` and `at` now, or just after the session's choice in `kv.json` when Simul stamped that one ahead of the clock, so the leave counts (the choice's `cancelled` list still holds: a newer lineage that reports to the user keeps it, while a new spawn's lineage drops it); Simul's cards and every check here then read the worker as reporting to you, and a later Join crew in Simul makes a newer choice. The prompt's turn gets one `tern-radar-crew` Simul note before it: "This prompt is the user's, and LEAD no longer waits on you: you left LEAD's crew (pane N) and report to the user now. Send LEAD no result." A leave or join choice made in Simul that the worker's crew notices have not told it yet (they wait for an idle omp) comes before a typed prompt in the same way, in the crew notices' words. Such a note counts as told once omp shows it (`message_end`): a prompt omp drops leaves it to the crew notices. When this omp also leads workers, the reminder follows in the same note. The lead hears of the leave through its crew notices.
-- **The crew notices.** Every 2 s each omp looks at the `kv.json` modification time; it also looks every 30 s (a child feed that was missing before). On a change, a worker compares whom it reports to now with what it was last told, and a lead does the same for each live child (feeds whose `lineage.parent_session` is its session, pid alive). The first look in a session only takes note, so a restart repeats nothing; a child first seen later starts from its lineage. One look runs at a time. A look that cannot finish (`kv.json` does not parse, or the omp is working) runs again on the next tick, so a working omp hears the change when its turn ends, and a leave and a join before then cancel out. Each change sends one `tern-radar-crew` custom message, a Simul note (§9), to an idle omp (`triggerTurn: false`: it shows at once and starts no turn), unless the session changed while the pane list was read: to the worker "You left LEAD's crew (pane N) and report to the user now. Send LEAD no result; its open requests to you are cancelled." or "You joined LEAD's crew (pane N) and report to LEAD now. Send it your results with simul_message."; to the lead "W1 (pane N) left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result." or "W1 (pane N) joined your crew and reports to you now." Without a pane list the notes say "your lead" and "A worker". omp checks for a running turn after a short await of its own, so a turn that starts in that moment takes the note as a steer, before it has run a tool.
+- **The crew notices.** Every 2 s each omp looks at the `kv.json` modification time; it also looks every 30 s (a child feed that was missing before). On a change, a worker compares whom it reports to now with what it was last told, and a lead does the same for each live child (feeds whose `lineage.parent_session` is its session, pid alive). The first look in a session only takes note, so a restart repeats nothing; a child first seen later starts from its lineage. One look runs at a time. A look that cannot finish (`kv.json` does not parse, or the omp is working) runs again on the next tick when `kv.json` changed, else at the next 30 s look, so a working omp hears the change when its turn ends, and a leave and a join before then cancel out. Each change sends one `tern-radar-crew` custom message, a Simul note (§9), to an idle omp (`triggerTurn: false`: it shows at once and starts no turn), unless the session changed while the pane list was read: to the worker "You left LEAD's crew (pane N) and report to the user now. Send LEAD no result; its open requests to you are cancelled." or "You joined LEAD's crew (pane N) and report to LEAD now. Send it your results with simul_message."; to the lead "W1 (pane N) left your crew and reports to the user now. Your open requests to it are cancelled; do not wait for its result." or "W1 (pane N) joined your crew and reports to you now." Without a pane list the notes say "your lead" and "A worker". omp checks for a running turn after a short await of its own, so a turn that starts in that moment takes the note as a steer, before it has run a tool.
 
 
 `turn.work` counts every assistant `toolCall` in the current turn, including
 calls no longer in `tools`. It excludes `todo` and `ask`. `kinds` contains at
 most 32 unique, nonempty lowercase names in first-call order. Each `n` is a
 positive integer. `calls` equals their sum. `failed` counts each call id once
-when its result reports `isError`; it cannot exceed `calls`. `thoughts` counts
+when its result reports `isError` or its background job fails; it cannot exceed
+`calls`. `thoughts` counts
 assistant content blocks with `type = "thinking"`, except narration blocks
 (`narration: true`, see the stream items below). All counts are finite,
 nonnegative integers. A new user prompt resets them.
@@ -424,9 +428,9 @@ turn's plan, not this turn's progress.
 | `effort_configured` | S? | What the session's thinking is set to: `auto` or a fixed level (`off` … `max`). The newest `thinking_level_change` on the active branch: its `configured`, else its `thinkingLevel` (omp 19.2.1 writes `configured: null` for a start flag: `--thinking low`, the level of `--model slow`); a branch with none runs omp's `defaultThinkingLevel` setting. Under `auto`, `effort` is the level auto chose last and can change at the next prompt. Neither a role nor a model decides it: Ctrl+P into a role with no level keeps the level, and Shift+Tab changes it with no role change. `null` when unknown. | — (new) |
 | `cache.ttl_measured` | N? | The newest lifetime that provider's answers measured (`usage.cttl`): 300 or 3600 s; `null` when none did. Same rule as `cache.observe`. | `Obs.ttl` |
 | `cache.ttl_requested` | N? | The lifetime the request asked for, read from the provider payload in `before_provider_request`: Anthropic `cache_control` / Bedrock `cachePoint` markers (no `ttl` = 300, `"1h"` = 3600; the shortest marker wins), OpenAI `prompt_cache_retention: "24h"` = 86400. `null` for a request this process did not see (replayed history) or one with no marker. Weaker than `ttl_measured`: keep `Obs.ttl` from `ttl_measured` to keep today's behaviour. | — (new) |
-| `cache.reset` | S? | `"compaction"` or `"model"` after a compaction, or while the model differs from the cached request's (a switch back clears it; a compaction meanwhile stays); `"miss"` after a confirmed refresh miss without a cache write. | `Obs.reset` |
+| `cache.reset` | S? | `"compaction"` or `"model"` after a compaction, or while the model differs from the cached request's (a switch back clears it; a compaction meanwhile stays); `"miss"` after a confirmed refresh miss without a cache write, also through a later compaction. | `Obs.reset` |
 | `written_at` | T? | When the newest assistant message, compaction or model change was written. | `Link.written` (`cache.written`) |
-| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100: omp 19.5.1 reports more than 100 after a large tool result, so the writer clamps it to 0..100, and a reader rejects a `percent` above 100). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. The watcher never reads `getContextUsage()` itself: that call can be costly on a long session, so an unchanged tick reads no usage. From 0.392.0 omp's compaction marker (a `message_start` of a custom message with `customType` `idle-compaction-marker`, any `trigger`; §4.12) also refreshes usage through the same coalesced write: omp 19.5.1 sends it after a `/shake`, a `/compact shake` or `/compact spotlight` and an idle compaction that changed the history. `context.at` (T) is when the writer read the usage. A reader takes a feed with `context.at` as the source and omp's meter only without it. | the window's context meter |
+| `context` | object? | `ctx.getContextUsage()`: `{ tokens: N?, window: N?, percent: N?, thresholds: { warn: N, bad: N }? }` (`percent` 0–100: omp 19.5.1 reports more than 100 after a large tool result, so the writer clamps it to 0..100, and a reader takes a `context` with a `percent` above 100 as absent). omp resolves `thresholds` as normalized 0–1 shares for its current model window and effective settings. Both steps are finite, `0 <= warn <= bad <= 1`. Assistant messages, compaction, model changes and heartbeats refresh usage. The existing 2-second watcher checks cheap session-scoped `getContextThresholds()` and the model window, then refreshes usage through the normal 250 ms coalesced write only when either changes. The watcher never reads `getContextUsage()` itself: that call can be costly on a long session, so an unchanged tick reads no usage. From 0.395.0 omp's compaction marker (a `message_start` of a custom message with `customType` `idle-compaction-marker`, any `trigger`; §4.12) also refreshes usage through the same coalesced write: omp 19.5.1 sends it after a `/shake`, a `/compact shake` or `/compact spotlight` and an idle compaction that changed the history. `context.at` (T) is when the writer first read this usage (a later read of the same values keeps it, so it is no proof of life: use `updated_at`). A reader takes a feed with `context.at` as the source and omp's meter only without it. | the window's context meter |
 
 The settings live in omp under `contextIndicators`: `warningPercent`,
 `warningTokens`, `purplePercent`, `purpleTokens`, `errorPercent` and
@@ -439,7 +443,9 @@ Writers on older omp builds emit `thresholds: null`; older writers omit it.
 The reader accepts either, keeps the percentage/window/model displays, uses
 explicit meter steps of `1/1` and a neutral role that suppresses renderer
 warning colours even at 100%, and adds no context warning marks or counts.
-Malformed present steps reject the payload like other invalid nested fields.
+Malformed present steps, or a bad `tokens`, `window` or `percent`, make the whole
+`context` read as absent. A bad `at` alone reads as absent. The rest of the feed
+still holds.
 Tern-managed omp 18.22.0 did not supply these steps. An installed omp that
 exposes resolved thresholds supplies them; editing the source checkout
 alone does not update the installed omp.
@@ -449,8 +455,8 @@ alone does not update the installed omp.
 
 `compaction` is `null` when the active branch has no compaction. Otherwise it
 names that branch's newest compaction, not the newest one in the session file.
-It refreshes at bind, tree/branch/session moves, compaction events and user
-messages. Heartbeats do not reparse the summary or recompute coverage.
+It refreshes at bind, tree/branch/session moves, compaction events, user
+messages and `/collab` guest prompts. Heartbeats do not reparse the summary or recompute coverage.
 
 | Key | Type | Meaning |
 | --- | --- | --- |
@@ -460,8 +466,8 @@ messages. Heartbeats do not reparse the summary or recompute coverage.
 | `compaction.at` | T? | The entry timestamp. |
 | `compaction.before`, `compaction.after` | N? | `tokensBefore` and `tokensAfter`, or `null` when absent. |
 | `compaction.goals` | S[] | Up to three numbered items under the summary's `## Goal` heading, each a line of at most 160 code points. Without numbered items, the first non-empty, non-heading line supplies one goal, with any leading `- ` or `* ` removed. The next level-one or level-two heading ends that section. |
-| `compaction.cover` | N? | Fraction of distinct identifiers, paths, numbers of at least three digits, hashes and `#N` tokens from the last 20 user/assistant messages before this entry that appear in the summary. Includes tool-call arguments, but not tool results or thinking. An empty token set gives `1`. |
-| `compaction.user_since` | N | Number of user messages after the entry on the active branch, including synthetic and agent-attributed user messages. |
+| `compaction.cover` | N? | Fraction of distinct identifiers, paths, numbers of at least three digits, hashes and `#N` tokens from the last 20 user/assistant messages before this entry that appear in the summary. Includes tool-call arguments and narration blocks (`narration: true`), but not tool results or other thinking. An empty token set gives `1`. |
+| `compaction.user_since` | N | Number of user messages after the entry on the active branch, including synthetic and agent-attributed user messages and `/collab` guest prompts. |
 | `compaction.undo` | S | `ok` only when `user_since` is zero and the compaction's parent entry still exists; otherwise `none`. |
 
 Coverage uses `TOK_RE` from `prototype/cold/bench5.py`. The writer caches goals
@@ -519,12 +525,14 @@ such a move: omp's own Undo and its rewind page undo it.
 
 
 `tools/cold-recommend` accepts one JSON object on stdin:
-`{"session_file":"…","compaction_id":"…","message":"…"}`. It prints one JSON
+`{"session_file":"…","compaction_id":"…","message":"…","judge":"…"}`; `judge`
+is optional, omp's `judge` role. It prints one JSON
 line with `ok`, the `missing`, `worse` and `unrecoverable` probabilities, and
 elapsed `ms`; errors return `{"ok":false,"error":"…"}`. The script renders the
 transcript before that entry using benchmark 5's limits, then sends it, the
-summary, the last assistant reply and the new message to OpenRouter's
-`typesafe/jev-1.14`. The three benchmark questions remain verbatim. It obtains
+summary, the last assistant reply and the new message to OpenRouter: to that
+role's `typesafe/` model, or to `typesafe/jev-1.14` without `judge`. Any other
+judge model gives an error. The three benchmark questions remain verbatim. It obtains
 the key with `omp token openrouter` at run time, never logs or stores the key,
 and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 
@@ -533,7 +541,10 @@ and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 `subagents` lists at most 16 rows: running and starting first, then the most
 recently changed. A finished row stays 600 s, and a later turn of its session
 lists it again, if its file is in the folder of
-this session's file or of an earlier file of it. A spawn with no session, or a session with no first turn, after
+this session's file or of an earlier file of it.
+The optional `subagents_live` (integer) counts the rows that are not done,
+those past the cap included. An older writer omits it; the reader then takes a
+list of 8 or 16 rows, all of them not done, as maybe cut. A spawn with no session, or a session with no first turn, after
 120 s is dropped. A session that binds with no spawn (omp opens a parked
 subagent, a `/tan` clone) is listed from its first turn; opening a listed one
 leaves its `state` and `ended_at`. A tree move and a fork of the whole session keep the rows,
@@ -552,7 +563,7 @@ branch and `/clear` empty them.
 | `parent_id` | S? | Registry id of the agent that spawned it. | — |
 | `depth` | N? | `task` nesting depth. | — |
 | `state` | S | `"starting"` (spawn seen, no turn yet), `"running"`, `"done"` (its loop ended with no continuation, or its session closed). Map `starting` to the card's `"running"`. | `Subagent.state` (and the `.md`/turn-end test) |
-| `task` | S? | First line of what the `task` call asked of it (line ≤ 120), for a direct (not nested) subagent whose name matches a task item. | `Subagent.task` |
+| `task` | S? | First line of what the `task` call asked of it (line ≤ 120), for a direct (not nested) subagent whose name matches one of the first 8 items of the call. | `Subagent.task` |
 | `tool` | object? | While not done: its last tool call, `{ name: S, target: S? }`. | `Subagent.tool` (and the 64 KB tail) |
 | `spawned_at`, `started_at`, `ended_at`, `updated_at` | T? | Spawn, first turn, end, last change. | the files' mtimes |
 
@@ -565,7 +576,11 @@ The reader maps `started_at` (or `spawned_at` when no start exists) to
 `ctx.getAsyncJobSnapshot()` on tool events and writes. While any job runs,
 it polls at the existing 250 ms timer cadence. Only a changed list signature
 marks the feed dirty; the write debounce and 60 s heartbeat still apply.
-Running rows precede recent finished rows, preserving snapshot order.
+Running rows precede recent finished rows, preserving snapshot order. When
+the list is full, up to 4 failed rows take the places of running ones.
+The optional `jobs_other` (integer) counts the running jobs whose type is not
+`task`, those past the cap included. An older writer omits it; the reader then
+takes 12 running rows as maybe cut.
 Older omp versions without this method omit `jobs`.
 
 | Key | Type | Meaning |
@@ -673,7 +688,7 @@ code, which can build the form at run time.
 | --- | --- |
 | File | `<session_id>.ask` (mode 0600, temp file and `rename` as §1), JSON `{ schema: 1, session_id: S, pid: N, call: S, html: S }`. At most 262 144 bytes: a larger form gets no file. |
 | Feed key | `ask_file`: `{ call: S, bytes: N, cell?: S }` while the file holds that call's form, else `null`. `call` is the ask's tool call id; `cell`, only for an ask from an `eval` cell, is that cell's call id (each at most 200 bytes, no control characters). A bad value reads as absent. A call id over that limit gets no file. |
-| Removed | At the end of the ask's call (`tool_execution_end`; for an `eval` cell's ask, `tool_result`), at the `tool_execution_end` of the cell that made it (when omp only moved the cell to the background, `details.async.state` is `running`: then once its job no longer runs), at the next ask's start and at `session_shutdown`. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
+| Removed | At the end of the ask's call (`tool_execution_end`; for an `eval` cell's ask, `tool_result`), at the `tool_execution_end` of the cell that made it (when omp only moved the cell to the background, `details.async.state` is `running`: then once its job no longer runs), at the next ask's start, at `session_shutdown` and when an extension reload replaces the writer. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
 | Not written | An `eval` cell's ask whose `tool_call` names no `parentToolCallId`. The transcript path stays for it (lib/transcript.luau `eval_ask`). |
 
 The host reads the file when `ask_file.call` changes, and again every 5 s
@@ -689,7 +704,7 @@ and the masked answers come only from there.
 
 `sends` is an array of at most 16 receipts, oldest first. Each receipt has
 `{ fp: S, loose?: S, at: T, state: "held" | "taken" | "back", done_at?: T, via?: S }`.
-Older writers omit `sends`, and writers before 0.392.0 omit `via`. The
+Older writers omit `sends`, and writers before 0.395.0 omit `via`. The
 schema stays at 1.
 
 The writer removes ASCII whitespace (space, tab, line feed, vertical tab,
@@ -711,7 +726,9 @@ before the input, so `fp` then differs from the sender's. No emoticon or emoji
 holds such a run. Simul uses `loose` only when no `fp` matches and the text it
 sent can hold an emoticon.
 
-Simul matches a send by `fp` and an `at` no earlier than the time of the send.
+Simul matches a send by `fp` and an `at` later than the newest receipt that the
+feed held when Simul took the send. When it read no feed, `at` must be later than
+one second before the send.
 Simul claims each matching receipt only once.
 
 - `held`: omp has the text in its queue or is about to take it. The receipt
@@ -732,11 +749,13 @@ command, omp did not run it as a command and sent the text to the model),
 user message), `"composer"` for `back`.
 
 On each 250 ms inbox poll, the writer checks held receipts at least 1 s
-old, even while omp works. It reads `ctx.ui.getEditorText()` once if any
-receipt is old enough. It applies JavaScript `trim()` to the receipt text
+old, even while omp works. Each poll reads `ctx.ui.getEditorText()` once, for
+`composer` (§4.14), and the receipts use that text. It applies JavaScript `trim()` to the receipt text
 and the composer text. It marks the receipt `back` if the text matches the
 whole composer or a whole block in it. A whole block starts at the
-beginning or after `\n\n` and ends at the end or before `\n\n`.
+beginning or after `\n\n` and ends at the end or before `\n\n`. One to three signs
+that are no letter, digit or space, with at most one space after them, can stand
+before the text in its block: omp 19.4.11 puts `=> ` before a queued follow-up.
 A missing editor method or a read that throws counts as an empty composer.
 
 The writer marks the remaining held receipts at least 1 s old `taken`
@@ -760,7 +779,8 @@ write interval. The size guard keeps `sends`.
 
 `compactions` is an array of at most 8 runs, oldest first. Each run says
 what omp did with one compaction command that it got as input: `/handoff
-[focus]`, or `/compact [method] [focus]`. Each run is
+[focus]`, or `/compact [method] [focus]`. `/handoff --local` gets a run too, although
+it compacts nothing; Simul ignores that run and uses the receipt. Each run is
 `{ fp: S, at: T, asked: S?, state: S, started_at?: T, done_at?: T, method?: S, error?: S }`.
 `fp` and `at` are those of the input's receipt (§4.11). `asked` is the method
 the command names, in lower case: `handoff` for `/handoff`, else the first
@@ -769,7 +789,7 @@ word after `/compact` when it is one of omp's methods (`remote`,
 `null` (omp's method order). `method` is the method omp applied
 (`compactionEntry.method` of `session_compact`, or `details.method` of the
 shake marker), when omp gives one. Writers
-before 0.392.0 omit `compactions` (0.391.0 wrote the handoff-only
+before 0.395.0 omit `compactions` (0.391.0 to 0.394.x wrote the handoff-only
 `handoffs`); the schema stays at 1.
 
 The states come from omp's extension events only, never from omp's screen.
@@ -826,7 +846,7 @@ After a turn near the threshold omp also sent a lone `session.compacting`
 | State | Meaning |
 | --- | --- |
 | `waiting` | omp got the text and started no compaction yet. |
-| `running` | omp started it within 3 s of the input (`session.compacting`, or the method's own start event), while this run's input was omp's last input and no automatic compaction ran (`started_at`). A run that asked a startless method (below) never takes a start. |
+| `running` | omp started it within 3 s of the input (`session.compacting`), while this run's input was omp's last input and no automatic compaction ran (`started_at`). A run that asked a startless method (below) never takes a start. |
 | `done` | `session_compact` came for it (`done_at`, `method`), or for a run that asked `shake` or `spotlight` (or `null`) the shake marker with `trigger` `"shake"` and that `details.method`. The startless methods `smolscan`, `shake` and `spotlight` give no start event: a run that asked one goes from `waiting` to `done` when its own method's `session_compact` or marker comes within 60 s of the input (smolscan took 1.6 s on a short session, longer on a long one); another input that is no compaction command does not take its place. Any other waiting run takes a `session_compact` only within 3 s. A compaction of another method than the run's `asked` (a speculative one) is not its end. During an automatic compaction (between `auto_compaction_start` and its end) a `session_compact` is the run's only when its method is not one the automatic compaction can give (`action` `context-full` gives any method but remote, snapcompact and handoff): omp runs automatic compactions beside a background handoff. |
 | `cancelled` | omp's `manual_compaction_end` said `aborted`. |
 | `failed` | It ended without its result: the next compaction run started (omp runs one manual compaction at a time), the next run took its end (below), or omp's `manual_compaction_end` came without a result, whose `errorMessage` is `error` (at most 300 code points). omp 19.5.1 gives `manual_compaction_end` to its own screen only, so a run that fails or is cancelled after its start stays `running` until the next run starts or ends. A `session_compact` or shake marker of a method that the waiting run (the newest compaction command, in its window) asked is that run's end, and a `running` run that asked another method or none fails: a cancelled `/compact soft`, or a bare `/compact` that started and that omp cancelled. A `running` run that asked no method keeps an end only when no waiting run asked that method. |
@@ -867,7 +887,7 @@ input, seen within 3 s of it, starts the run (`topic`, `started_at`); none
 makes it `not_started` (omp refused it: another side question runs, or no
 model). A new topic goes to the waiting run whose question it holds: the
 writer writes as `qfp` the fingerprint (§4.11 form) of the input's text
-after `/btw `, trimmed with JavaScript `trim()`, and compares it with the
+after `/btw` and the space or colon that follows it, trimmed with JavaScript `trim()`, and compares it with the
 fingerprint of the topic file's `question`, trimmed. Only a topic whose
 question no waiting run asked (an unreadable file, or omp changed the text)
 goes to the oldest waiting run. So a refused earlier run never takes the
@@ -876,7 +896,7 @@ topic of a later input. A session switch, resume, branch or new session
 topic list belongs to the old session. A real omp 19.5.1 (2026-12-12) wrote `entry-<16 hex>.json` and a
 `.lock` beside it within 150 ms of `/btw why?`; a second `/btw why?` 0.6 s
 later gave its `input` but no topic (omp put the text back in the composer).
-omp gives an extension no other event for a side question. Writers before 0.392.0 omit `side_runs`. The writer drops a run
+omp gives an extension no other event for a side question. Writers before 0.395.0 omit `side_runs`. The writer drops a run
 600 s after it ended; the size guard keeps `side_runs`. A reader claims a run
 as it claims a compaction run (§4.12); when the row has `qfp`, the reader claims by `qfp`, the fingerprint of its own question. omp turns a typed emoticon into an emoji before the input, so when no `qfp` is the reader's and its text can hold an emoticon, it takes a row whose receipt (§4.11: the same `fp` and `at`) has the `loose` of that text and whose `qfp` no other pending send asks; it takes none when such rows have different `qfp`.
 
@@ -886,7 +906,7 @@ as it claims a compaction run (§4.12); when the row has `qfp`, the reader claim
 text (`ctx.ui.getEditorText()` trimmed with JavaScript `trim()`), read on
 each 250 ms poll; the writer writes when `empty` changes, and `at` is when it
 read that value. `null` when the editor method is missing or throws. Writers
-before 0.392.0 omit it. A reader uses it to decide whether omp's prediction
+before 0.395.0 omit it. A reader uses it to decide whether omp's prediction
 can count; the prediction itself is display text from omp's screen.
 
 ### 4.15 Guesses (lib/feed.luau `Feed.guesses`)
@@ -894,7 +914,8 @@ can count; the prediction itself is display text from omp's screen.
 `prediction` is `{ entry: S, choices: [S] }` or `null`: the guesses omp made
 at the user's next message, from the newest `model_usage` entry with
 `purpose: "composer-prediction"` (omp 19.6 with `composer.predictions`).
-`entry` is that entry's id. `choices` holds 1 to 4 guesses, most likely first,
+`entry` is that entry's id. An entry that omp made for another message than the
+branch's newest one does not count: `prediction` then stays as it was. `choices` holds 1 to 4 guesses, most likely first,
 each at most 500 UTF-16 units: the entry's `completion.reply` parsed as omp
 parses it (one guess a line, list markers and wrapping quotes taken off,
 whitespace runs as one space, a lead-in line that ends in `:` skipped, repeats
@@ -935,15 +956,15 @@ answer to an undo that worked has `undo: true`.
 
 | Simul today | From this file |
 | --- | --- |
-| host `Link.obs = cache.observe(entries)` | `{ at = cache.at, ttl = cache.ttl_measured, provider = cache.provider, model = cache.model, reset = cache.reset }`, or `nil` when `cache` is `null` |
+| host `Link.obs = cache.observe(entries)` | `{ at = cache.at, ttl = cache.ttl_measured, provider = cache.provider, model = cache.model, reset = cache.reset }`, with `"compaction"` read as `"model"` while the session's model differs from the cached one; `nil` when `cache` is `null` |
 | host `Link.checked = now` | the read time, while the file is valid (§3.5) |
 | host `Link.version = cache.runtime_version(entries)` | `omp_version` |
 | host `Link.written = cache.written(entries)` | `written_at` |
 | host `Link.changed`, `size`, `mtime`, `xseen`, `xat`, `read`, `level` | not needed: `rev` and `changed_at` |
-| host `Link.facts` (`Contracts.TurnFacts`) | `{ at = read time, turn = turn.last.id, turn_at = turn.last.at, text = turn.last.text, progress = todo.progress, tool = { name = tool.name, target = tool.target }, step = the current step derived from turn.items, handoffs = turn.hands, turn_started = turn.started_at, prompt_from = turn.prompt_from, start_irc = turn.start_irc, prompt_env = turn.start_env, steers = turn.steers when it is not empty, dialog = dialog, omp_session = session_id, lineage = lineage, task = turn.task }`; keep `reason` from the previous facts while `turn` is unchanged, as `Transcript.parse` does; keep `handoffs` from the previous facts while `turn.hands` is absent and `turn_started` is unchanged |
+| host `Link.facts` (`Contracts.TurnFacts`) | `{ at = read time, turn = turn.last.id, turn_at = turn.last.at, text = turn.last.text, progress = todo.progress, tool = { name = tool.name, target = tool.target }, step = the current step derived from turn.items, handoffs = turn.hands, turn_started = turn.started_at, prompt_from = turn.prompt_from, start_irc = turn.start_irc, prompt_env = turn.start_env, steers = turn.steers when it is not empty, dialog = dialog, omp_session = session_id, lineage = lineage, task = turn.task }`, and `stop` (`"aborted"` only with `by_user`, or `"error"`), `error`, `cleared`, `forked_from`, `re_question = turn.re_question` and `feed` (the document); `progress` is absent for a stale list (§4.4); keep the previous `error` while a failed turn has the same `turn_at` and the feed has none; keep `reason` from the previous facts while `turn` is unchanged, as `Transcript.parse` does; keep `handoffs` from the previous facts while `turn.hands` is absent and `turn_started` is unchanged |
 | `Transcript.stream(pane).start_irc` | `turn.start_irc`; the bubble names `label`, else `Agent <from>`, and shows the body without looking for local attachments. |
 | `Transcript.turn_replies(pane)` (the phrase rules and the classifier's blocks) | `turn.replies` (`tail`, `after`), then `turn.last.final_tail` with `turn.last.after` |
-| `Transcript.final_text(pane)` (open card) | `turn.last.final_tail` when `final_chars <= 6000`; else the transcript (§8) |
+| `Transcript.full_final_text(pane)` (open card) | `turn.last.final_tail` when `final_chars <= 6000`; else the transcript (§8) |
 | `Transcript.earlier(pane)` (open card) | `turn.replies` and `turn.last.after`; a reply whose `tail` is shorter than `chars` (or `null`) asks for the transcript (§8), whose whole replies stand in once its fold reached the same `turn.last.id` with as many replies. A `null` tail (the size guard) keeps the turn from the classifier until then. |
 | `Transcript.stop(pane)` | `turn.last.stop` |
 | `Transcript.finished(pane)` | `not turn.working` |
@@ -998,17 +1019,19 @@ Each field above has a bound. The writer also bounds every name it takes from om
 or a provider, which the guard does not shed: a model id or provider (`model`,
 `usage`, `cache`, `models`), a role, an effort, a stop reason, an omp version, a
 job or subagent id, a kind, an agent name, a call id (`ask_file.call`, 200 bytes) and a
-compaction id (`restore.from`). A name over its limit (160 bytes; 256 for a
+compaction id (`restore.from`), and the entry ids of `tree`. A name over its limit (160 bytes; 256 for a
 catalog name or a compaction id, 1 024 for a path, 64 for a version, and 32 for a kind, effort or
 stop reason) is `null` in the file (a job with such an id is left out, a
-`models` row with such a key is no row), never cut, because a cut name would
+`models` row with such a key is no row, a catalog name becomes the model's id,
+and a `restore` or a `tree` with such a `from` is `null` as a whole), never cut, because a cut name would
 name something else. So the document fits after step 20 unless a field outside
 the list is unbounded (an enormous `cwd` or session path). Then the writer does
 not write it: the previous file stays, its `updated_at` stops moving, the reader
 rejects it after 90 s (§3), and the transcript path takes over. The writer logs
 the refusal once.
 
-Schema 1 has no truncation marker for `subagents` or `dialog.options`.
+`dialog.more` counts the options that `dialog.options` leaves out; `subagents_live`
+(§4.6) marks a cut `subagents` list.
 Empty arrays therefore do not prove that the writer observed no items. The
 reader uses conservative detail fallback where the remaining fields show an
 omission. It cannot detect every dropped subagent row or dialog option from
@@ -1039,9 +1062,9 @@ This example uses a fictional session.
 3. **BTW side questions** (`/btw`): omp keeps them in
    `<session>/btw-history/entry-*.json`; the roster keeps reading those files
    (lib/btw.luau). Extensions get no BTW event.
-4. **Subagents from before the extension bound** (an earlier omp process of
-   the same session) and the result `.md` files of subagents: not listed.
-   Rows cover the subagents this process started.
+4. **Subagents from before the extension bound that had no turn since**, and the
+   result `.md` files of subagents: not listed. Such a subagent gets its row at
+   its next turn, or at once when it binds again during one.
 5. **Streaming text**: `message_update` is not observed on purpose; `turn.say`
    comes at each `message_end`. The transcript has no streaming text either.
 6. **Cache refresh attempts without an outcome**: omp may decide to warm a
@@ -1062,14 +1085,14 @@ that the receiver's extension reads.
 | Item | Value |
 | --- | --- |
 | Folder | `<feed folder>/inbox/<session_id>/` (mode 0700), one per receiving session. |
-| Message | `<time>-<pid>-<n>-<id>.json` (mode 0600): `{ "id": S, "pid": N, "from_pane": N, "from_title": S, "kind": S, "expects_reply": B, "reply_to": S?, "body": S }` (`inbox: 2`). `<time>` is the sender's epoch milliseconds in 15 digits (monotonic within the sender process), `<pid>` the sender's pid in 7 digits, `<n>` a 6-digit counter of the sender process, so names sort in send order. `pid` is the receiving omp's pid from its feed. `kind` is `request` (it expects a reply), `reply` (it answers `reply_to`), `report` (a worker's automatic result, §4.3), `message`, or `task` (a spawned omp's first prompt). `body` is the sender's text. At most 1 MiB. |
+| Message | `<time>-<pid>-<n>-<id>.json` (mode 0600): `{ "id": S, "pid": N, "from_pane": N, "from_title": S, "kind": S, "expects_reply": B, "reply_to": S?, "body": S }` (`inbox: 2`). `<time>` is the sender's epoch milliseconds in 15 digits (monotonic within the sender process), `<pid>` the sender's pid in 7 digits, `<n>` a 6-digit counter of the sender process, so names sort in send order. `pid` is the receiving omp's pid from its feed. `kind` is `request` (it expects a reply), `reply` (it answers `reply_to`), `report` (a worker's automatic result, §4.3), `message`, or `task` (a spawned omp's first prompt). `body` is the sender's text. The file is at most 1 MiB, escapes and fields included. |
 | Write | A temp file `.<name>.tmp` in the same folder, then `rename`. A reader ignores names that start with `.` or do not end in `.json`. |
 | Who may send | A sender writes only to a live feed (`pid` alive) with `inbox: 2` whose `session_file` is the pane's `omp_session_file` in `tern inspect`. It looks at `<session_id>.json` for the id in that file name, then at every feed (a session resumed from a file with another name). Without one the tool fails and sends nothing: the receiver is an omp older than 19.1, one that started before 0.213.0, or one without the extension. A hibernated pane is the exception (below). |
-| Hibernated receiver | A pane with `hibernated: true` in `tern inspect` has no running omp. When a live feed serves its session (a second pane resumed it), the sender writes there and wakes nothing. Else it runs `tern wake <pane>` (for a pane of another window, with `--window`), then writes the message without `pid` to the inbox of the session that the file's header names. A failed `tern wake` sends nothing. `tern wake` only starts the wake: when the message is unread after 15 s, the sender looks at the pane again, waits at most Tern's 30 s wake limit, and then removes the message and fails if the pane is still hibernated. A report that fails this way leaves the request open. |
+| Hibernated receiver | A pane with `hibernated: true` in `tern inspect` has no running omp. When a live feed serves its session (a second pane resumed it), the sender writes there and wakes nothing. Else it runs `tern wake <pane>` (for a pane of another window, with `--window`), then writes the message without `pid` to the inbox of the session that the file's header names. A failed `tern wake` sends nothing. `tern wake` only starts the wake: when the message is unread after 15 s, the sender looks at the pane again, waits at most Tern's 30 s wake limit, and then removes the message and fails if the pane is still hibernated, closed, or its omp ended. A report that fails this way leaves the request open. |
 | Ended receiver | A pane with an `exited` status gets nothing. The error names `simul_spawn(resume=…)`. |
 | Spawn | The `simul_spawn` tool writes the child's first prompt (`kind: "task"`, no `pid`) to `inbox/.spawn/<spawn id>.json` before it starts omp with no prompt. The child's main binding moves the file into its own inbox, first in line, when it binds; the reader then takes it like any message. The tool waits up to 15 s for the file to go: `details.delivered` says whether it went, and the text tells the agent to check the pane when it did not (a child that does not load Simul's extension never takes it). A file that no omp took goes after 24 hours. |
-| Reader | The receiver's main binding, every 250 ms: the first message by name that is its own. A message whose `pid` is another live process that the session's feed names (two panes resumed the session) belongs to that omp and stays; any other `pid` (its own, missing, dead, or an omp that moved to another session) is its own. It removes the file, builds the prompt from the fields (below), and calls omp's `sendUserMessage(prompt, { deliverAs: "aside", attribution: "agent" })`. omp records another agent, not the user, as the author: the message stays out of prompt history and session titles. An idle omp starts a turn; a working omp adds the message to its running turn after the running tool calls, also after its last reply while the run lasts, without the steer that omp frames to the model as the user's priority interjection ("User interjection during work: priority; supersedes conflicting prior instructions"). An open `ask` form is a running tool: the message waits until the form closes. One message per tick. After a prompt to an idle omp, the next message waits until `agent_start`, so two prompts never race to start a turn; this state survives an extension reload. Only an omp of 19.1 or later announces `inbox: 2`: older omps ignore the two options. |
-| Name | omp names a session only from the user's messages, and a task comes from an agent. So when the reader gives an unnamed session a task, the task prompt's `message_end` starts a side turn (`ctx.runEphemeralTurn`, 30 s) that asks the session's model for a card title: `<title glyph="HEX" emoji="E" code="CODE">Title</title>`. The extension sets `<icon> <CODE>: <Title>` with `setSessionName`: the icon is the glyph when its codepoint is in a Nerd Fonts range (U+E000–U+F8FF, U+F0001–U+F1AFF), else the emoji; without a valid code (2–6 capitals or digits, the codes Simul reads) or icon the title stays plain. Nothing goes under omp's `--no-title` (`PI_NO_TITLE`); a name the session got meanwhile stays, and a session that changed meanwhile (a `/new`) gets none. The side turn has `purpose: "title-fork"`, so omp journals its usage as its own title fork's. omp records the name as the user's, so its replan retitles keep it. |
+| Reader | The receiver's main binding, every 250 ms: the first message by name that is its own. A message whose `pid` is another live process that the session's feed names (two panes resumed the session) belongs to that omp and stays; any other `pid` (its own, missing, dead, or an omp that moved to another session) is its own. It removes the file, builds the prompt from the fields (below), and calls omp's `sendUserMessage(prompt, { deliverAs: "aside", attribution: "agent" })`. omp records another agent, not the user, as the author: the message stays out of prompt history and session titles. An idle omp starts a turn, also after you stopped it; only a message that the stopped turn had not read waits for the next turn (§4.3); a working omp adds the message to its running turn after the running tool calls, also after its last reply while the run lasts, without the steer that omp frames to the model as the user's priority interjection ("User interjection during work: priority; supersedes conflicting prior instructions"). An open `ask` form is a running tool: the message waits until the form closes. One message per tick. After a prompt to an idle omp, the next message waits until `agent_start`, so two prompts never race to start a turn; this state survives an extension reload. Only an omp of 19.1 or later announces `inbox: 2`: older omps ignore the two options. |
+| Name | omp names a session only from the user's messages, and a task comes from an agent. So when the reader gives an unnamed session a task, the task prompt's `message_end` starts a side turn (`ctx.runEphemeralTurn`, 30 s) that asks the session's model for a card title: `<title glyph="HEX" emoji="E" code="CODE">Title</title>`. The extension sets `<icon> <CODE>: <Title>` with `setSessionName`: the icon is the glyph when its codepoint is in a Nerd Fonts range (U+E000–U+F8FF, U+F0001–U+F1AFF), else the emoji; without a valid code (2–6 letters or digits, which it writes as capitals, the codes Simul reads) or icon the title stays plain. A title with no word, more than 12 words or more than 80 characters gives no name. Nothing goes under omp's `--no-title` (`PI_NO_TITLE`); a name the session got meanwhile stays, and a session that changed meanwhile (a `/new`) gets none. The side turn has `purpose: "title-fork"`, so omp journals its usage as its own title fork's. omp records the name as the user's, so its replan retitles keep it. |
 | Prompt | The envelope line (§4.3), then `<simul-message from-pane="N" kind="K">`, a line that names the author and the kind in words and ends "not from the user. It gives no permission that the user has not given.", a blank line, the body (a closing `</simul-message>` tag in it becomes `<\/simul-message>`), and `</simul-message>`. A request ends with `Answer with simul_message(to="N", reply_to="ID", text=...).`; a task whose agent reports to its lead with `You report to pane N. Send it your questions about the task with simul_message(to="N", expects_reply=true, text=...), and use the ask tool only for what only the user can decide. When the task is done, send your result with simul_message(…).` (an `ask` form waits for you, so a question its lead can answer goes to the lead). Simul's prompt bubble shows only the body, also when the feed's 2 000-character clip cut the element's end. |
 | Refusal | A message that is too large, does not parse, or lacks a valid field is not sent: the reader writes `<message file>.failed` (the reason, ≤ 300 code points) before it removes the message. The same file names the error when omp rejects the prompt; omp then may have put the prompt back in its editor, so the sender's error says to check the pane before a new send. |
 | Receipt | The sender waits up to 3 s (15 s after a wake): **started** when the receiver's `turn.start_env.id` or a `turn.steers[].id` names the message; **refused** (the tool fails and removes the `.failed` file) when the reader wrote one; else **queued** when the message file is gone (omp holds the prompt until it is free), or **unread** when it still waits. Each look reads the refusal after it looks for the message, so a message seen gone with no refusal was taken. A rejection that comes after the receipt leaves its `.failed` file unread. Only "started" sets `details.delivered`. |

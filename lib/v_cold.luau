@@ -782,7 +782,7 @@ function V.settings_rows(ctx: any): { any }
 		require("./info").mark(ctx.ui, "cold-ask", "About the recommendation", {
 			"The judge role in omp checks if your message needs details the agent cannot recover. The recommendation can be wrong.",
 			"When unsure asks if the judge is uncertain or gives no answer. Without an answer, Simul checks which names and paths the summary keeps. If a cached copy is available, Simul weighs cost and room and asks unless you choose Never. A model or role change during the check makes Simul ask.",
-			"Without a plan or a cache-only choice, the judge runs in every mode. It sends the earlier chat, summary, last reply and your message to its provider.",
+			"Without a plan or a cache-only choice, the judge runs in every mode. Simul sends the earlier chat, summary, last reply and your message to a TypeSafe model through OpenRouter. With another judge model it sends nothing and uses its own check.",
 			"So far Simul asked on " .. tostring(counts.shown or 0) .. " of " .. U.plural(counts.sends or 0, "send", "sends") .. " without a plan, and you took its recommendation " .. U.plural(counts.accepted or 0, "time", "times") .. ".",
 		}) }, "top"),
 		U.text("ar-set-h", "Ask before keeping the summary or restoring more context", "h") }
@@ -865,6 +865,12 @@ end
 function V.asking(ui: any, pane: number): any?
 	local pending = state(ui).held[pane]
 	return if pending ~= nil and pending.stage == "offer" then pending else nil
+end
+
+-- Whether a restore of this summary went unconfirmed: then neither the send
+-- nor the sheet weighs the full context again.
+function V.restore_failed(ui: any, pane: number, summary: string?): boolean
+	return summary ~= nil and state(ui).full_failed[pane] == summary
 end
 
 -- The recommendation for a send Simul holds to ask (Cold.offer's

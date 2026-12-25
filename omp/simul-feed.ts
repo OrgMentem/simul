@@ -125,6 +125,7 @@ const LIMIT = {
 	answered: 8, // turn.answers: one `ask` call's fields (LIMIT.answered)
 	answer_text: 600, // one field's answer (LIMIT.answer_text); its question takes LIMIT.question
 	jobs: 12,
+	jobs_failed: 4, // the places of `jobs` that failed ones take before running ones
 	question: 600,
 	options: 8,
 	option: 80,
@@ -2083,7 +2084,7 @@ function spawnsOmp(command: string, depth = 0): boolean {
 	return false;
 }
 
-type Dialog = { question: string; options: string[] };
+type Dialog = { question: string; options: string[]; more?: number };
 
 // transcript.luau dialog_of: the first question of an `ask` call.
 function dialogOf(value: unknown): Dialog | null {
@@ -2092,14 +2093,17 @@ function dialogOf(value: unknown): Dialog | null {
 	const first = obj(args.questions[0]);
 	if (!first || typeof first.question !== "string") return null;
 	const options: string[] = [];
+	let more = 0;
 	if (Array.isArray(first.options)) {
 		for (const option of first.options) {
 			const o = obj(option);
 			const label = o ? o.label : option;
-			if (typeof label === "string" && options.length < LIMIT.options) options.push(line(label, LIMIT.option));
+			if (typeof label !== "string") continue;
+			if (options.length < LIMIT.options) options.push(line(label, LIMIT.option));
+			else more++;
 		}
 	}
-	return { question: clip(first.question, LIMIT.question), options };
+	return { question: clip(first.question, LIMIT.question), options, more: more > 0 ? more : undefined };
 }
 
 type Answer = { question: string; answer: string };
@@ -2825,6 +2829,10 @@ class Feed {
 	#composer: { empty: boolean; at: number } | null = null;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
+	// The running jobs that are no `task`, those past LIMIT.jobs included.
+	jobsOther: number | undefined;
+	// The live subagent rows of the last write, those past LIMIT.sub_rows included.
+	subsLive = 0;
 	#needsReplay = true;
 	// Who spawned this session and whom it reports to (lineageIn), read again
 	// on each replay: a resume or a switch may bring another session.
@@ -3733,8 +3741,8 @@ class Feed {
 	// message omp or an agent injected without an envelope is a hidden
 	// message, and so is a message that omp took into a running turn: the turn
 	// keeps its prompt, its sender and its hands, and the message counts as
-	// delivered (`turn.steers`). After you stop omp, it only adds such a message
-	// to its context: it waits (`owed`) for the turn that gives it to the model.
+	// delivered (`turn.steers`). When your stop comes before the model read such
+	// a message, omp only adds it to its context: it waits (`owed`) for the turn that gives it to the model.
 	// That is a message after your stop (omp emits it before `agent_end`), and,
 	// live, also one with no run.
 	#foldUser(message: Obj, at: number, live: boolean): void {
@@ -3954,6 +3962,7 @@ class Feed {
 		try {
 			if (typeof this.ctx.getAsyncJobSnapshot !== "function") {
 				this.jobs = undefined;
+				this.jobsOther = undefined;
 				this.#jobsSignature = undefined;
 				return;
 			}
@@ -3974,9 +3983,14 @@ class Feed {
 				this.settleJob(row?.id, row?.status, end !== null ? end / 1000 : nowS());
 			}
 			const jobs: Job[] = [];
-			for (const list of [snapshot.running, snapshot.recent]) {
+			// A failed job is never the one the cap leaves out: the running ones make room.
+			const failed = snapshot.recent.filter(value => obj(value)?.status === "failed").length;
+			const room = LIMIT.jobs - Math.min(failed, LIMIT.jobs_failed);
+			const other = snapshot.running.filter(value => obj(value)?.type !== "task").length;
+			const recent = failed > 0 && snapshot.running.length + snapshot.recent.length > LIMIT.jobs ? snapshot.recent.toSorted((a, b) => Number(obj(b)?.status === "failed") - Number(obj(a)?.status === "failed")) : snapshot.recent;
+			for (const list of [snapshot.running, recent]) {
 				for (const value of list) {
-					if (jobs.length >= LIMIT.jobs) break;
+					if (jobs.length >= (list === snapshot.running ? room : LIMIT.jobs)) break;
 					const row = obj(value);
 					const id = bounded(str(row?.id));
 					if (!row || !id) continue;
@@ -3990,9 +4004,10 @@ class Feed {
 						ended: num(row.endTime) !== null ? (row.endTime as number) / 1000 : undefined });
 				}
 			}
-			const signature = JSON.stringify(jobs);
+			const signature = JSON.stringify([other, jobs]);
 			if (signature !== this.#jobsSignature) {
 				this.jobs = jobs;
+				this.jobsOther = other;
 				this.#jobsSignature = signature;
 				this.dirty();
 			}
@@ -4684,7 +4699,9 @@ class Feed {
 		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
 		if (this.#contextDirty) {
 			this.#contextDirty = false;
-			this.#context = this.#readContext();
+			// The same usage keeps the time it was first read, so a heartbeat with no change moves no revision.
+			const old = this.#context, read = this.#readContext();
+			this.#context = old !== null && read !== null && JSON.stringify({ ...read, at: old.at }) === JSON.stringify(old) ? old : read;
 		}
 		const body = this.#body(sessionId, sessionFile);
 		const target = path.join(FEED_DIR, `${sessionId}.json`);
@@ -5071,6 +5088,7 @@ class Feed {
 			const br = b.state !== "done" ? 1 : 0;
 			return ar !== br ? br - ar : b.updated_at - a.updated_at;
 		});
+		this.subsLive = rows.filter(row => row.state !== "done").length;
 		return rows.slice(0, LIMIT.sub_rows).map(row => {
 			const rel =
 				row.file === null ? null : dir !== null && row.file.startsWith(dir) ? row.file.slice(dir.length) : path.basename(row.file);
@@ -5265,7 +5283,9 @@ class Feed {
 			restore: this.restore !== null && bounded(this.restore.from, RESTORE_FROM_BYTES) === null ? null : this.restore,
 			tree: this.tree,
 			subagents: this.#subRows(sessionFile),
+			subagents_live: this.subsLive,
 			jobs: this.jobs,
+			jobs_other: this.jobsOther,
 			commands: this.commands,
 		});
 	}
@@ -6602,7 +6622,7 @@ export default function simulFeed(pi: FeedApi) {
 	// runs when Simul's kv file changed, and every CREW_RESCAN ticks (a
 	// child feed that was missing then); one look runs at a time. A look that
 	// cannot finish (the kv file unreadable, the omp working) runs again on the
-	// next tick, so a working omp hears the change when its turn ends, and a
+	// next tick when the kv file changed, else CREW_RESCAN ticks on, so a working omp hears the change when its turn ends, and a
 	// leave and a join before then cancel out. Notes go to an idle omp only:
 	// they show at once and start no turn. omp checks for a running turn after
 	// a short await of its own; a turn that starts inside it takes the note as
@@ -6868,8 +6888,8 @@ export default function simulFeed(pi: FeedApi) {
 				crew.self = crew.carried.to;
 				crew.carried = undefined;
 			}
+			if (message?.role === "user" || guestOf(message) !== undefined) feed.compactionChanged();
 			if (message?.role === "user") {
-				feed.compactionChanged();
 				// The task's prompt is in the history now: the side turn that names the session sees it.
 				if (namingTask !== null && textOf(message.content).startsWith(`[simul_message id: ${namingTask};`)) {
 					namingTask = null;

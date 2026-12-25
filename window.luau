@@ -1626,12 +1626,6 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 			})
 		end
 	end
-	table.sort(out, function(a: Contracts.Background, b: Contracts.Background): boolean
-		if a.window ~= b.window then
-			return a.window < b.window
-		end
-		return a.pane < b.pane
-	end)
 	return out
 end
 
@@ -4018,7 +4012,7 @@ local function open_omp(cx: any, cwd: string, file: string?, options: { worktree
 		-- A session closed before its folder moved is on the project's card with its new file.
 		return nil, if file ~= nil then "Its folder moved or is gone: " .. cwd .. ". If it moved, open the session from its project's card in Projects" else "no such directory: " .. cwd
 	end
-	local blocked = if file ~= nil then simul.resume_blocker(file) else nil
+	local blocked = Jump.away(cx) or (if file ~= nil then simul.resume_blocker(file) else nil)
 	if blocked ~= nil then
 		return nil, blocked
 	end
@@ -4379,6 +4373,19 @@ local real_verbs = {
 			end)
 		end)
 	end,
+	-- Only when Tern lists the pane there and not here: in doubt an image
+	-- goes. Another host can list the same pane number.
+	remote = function(cx: any, pane: number): boolean
+		local ok, hosts = pcall(function() return cx.hosts:list() end)
+		local away = false
+		for _, host in if ok and type(hosts) == "table" then hosts else {} do
+			if table.find(host.panes, pane) ~= nil then
+				if host.kind == "local" then return false end
+				away = true
+			end
+		end
+		return away
+	end,
 	unsure = function(cx: any, pane: number, now_s: number): boolean
 		local agent = Model.by_pane(agents, pane)
 		return Cross.Hibernate.unsure(pane, now_s, if agent ~= nil then agent.since else nil) or read_composer(cx, pane) == nil
@@ -4658,7 +4665,7 @@ local real_verbs = {
 	-- `idle`: the pane closes only while it is not working (BRING_SCRIPT);
 	-- one that started working, or that Tern cannot show idle, keeps
 	-- working there, and its row says it works, so the next Bring reviews it.
-	bring = function(_cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?): (boolean, string?)
+	bring = function(cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?): (boolean, string?)
 		if Cross.FolderMove.fenced(cwd, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
 		if cli == nil then
@@ -4669,7 +4676,8 @@ local real_verbs = {
 			return false, "no such directory: " .. cwd
 		end
 		-- Before the pane closes: a file that cannot be resumed must not stop the agent.
-		local blocked = simul.resume_blocker(file)
+		-- So must a window that shows another host (`open_omp`).
+		local blocked = Jump.away(cx) or simul.resume_blocker(file)
 		if blocked ~= nil then
 			return false, blocked
 		end
@@ -4776,7 +4784,10 @@ local real_verbs = {
 	-- A new project's folder, made before `open_omp` (it refuses a missing
 	-- folder): lib/new_folder.luau. Never on the phone, which runs no window
 	-- half; its start reaches the Mac's.
-	make_folder = function(_cx: any, cwd: string): (boolean, string?)
+	make_folder = function(cx: any, cwd: string): (boolean, string?)
+		-- No folder stays behind for a tab that cannot open (`open_omp`).
+		local away = Jump.away(cx)
+		if away ~= nil then return false, away end
 		return Cross.FolderMove.project_step(cwd, function()
 			if tern.runtime.os == "ios" then return false, "a folder is made on the Mac" end
 			return require("./lib/new_folder").prepare(tern.fs, cwd)
@@ -4785,10 +4796,12 @@ local real_verbs = {
 	-- A temp agent's folder: a new one in this user's own temporary folder,
 	-- made by a shell (lib/new_folder.luau `temp_argv`, tools/private-dir.sh);
 	-- `done` gets its full path.
-	make_temp = function(_cx: any, stamp: string, done: (ok: boolean, why: string?, cx: any?, cwd: string?) -> ()): (boolean, string?)
+	make_temp = function(cx: any, stamp: string, done: (ok: boolean, why: string?, cx: any?, cwd: string?) -> ()): (boolean, string?)
 		if tern.runtime.os == "ios" then
 			return false, "a folder is made on the Mac"
 		end
+		local away = Jump.away(cx)
+		if away ~= nil then return false, away end
 		local Folder = require("./lib/new_folder")
 		local argv = Folder.temp_argv(tern.plugin.dir .. "/tools/private-dir.sh", stamp)
 		local started, err = pcall(tern.process.run, argv, { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
@@ -4836,6 +4849,8 @@ local real_verbs = {
 		if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 			return nil, "no such directory: " .. cwd
 		end
+		local away = Jump.away(cx)
+		if away ~= nil then return nil, away end
 		local ok, pane = pcall(function()
 			return cx.layout:new_tab({ cwd = cwd })
 		end)
@@ -5164,6 +5179,7 @@ local fixture_verbs = {
 	card_wake = function(_cx: any, _pane: number, _key: string, _req: string): (boolean, string?)
 		return false, "no pane of the fixture sleeps"
 	end,
+	remote = function(_cx: any, _pane: number): boolean return false end,
 	unsure = function(_cx: any, _pane: number, _now_s: number): boolean
 		return false
 	end,

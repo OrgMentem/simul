@@ -5,7 +5,7 @@
 --
 -- omp 19.5 (`session/idle-maintenance.ts`, `session/compaction/idle-gate.ts`)
 -- compacts an idle session when ALL of these hold:
---   * `compaction.idleEnabled` (default off) and `idleThresholdTokens` > 0;
+--   * `compaction.idleEnabled` (default on) and `idleThresholdTokens` > 0;
 --   * the context has at least `idleThresholdTokens` tokens (default 200K);
 --   * the model's prompt cache can expire (omp's `prompt-cache-persistent`
 --     catalog axis: only `openai-codex` on its own endpoint).

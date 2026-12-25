@@ -265,6 +265,21 @@ local function read_live(v: any): C.Live?
 					(notes :: { [string]: string })[tostring(j)] = text
 				end
 			end
+			local beyond: { number }? = nil
+			local past = tbl(f.beyond)
+			for j = 1, if past ~= nil then #past else 0 do
+				local n = num((past :: any)[j])
+				if n ~= nil then
+					beyond = beyond or {};
+					table.insert(beyond :: { number }, n)
+				end
+			end
+			local at: { number }? = nil
+			local numbers = tbl(f.at)
+			for j = 1, if numbers ~= nil then #numbers else 0 do
+				at = at or {};
+				(at :: { number })[j] = num((numbers :: any)[j]) or 0
+			end
 			table.insert(out, {
 				label = str(f.label) :: string,
 				kind = kind :: "one" | "many" | "text",
@@ -278,6 +293,11 @@ local function read_live(v: any): C.Live?
 				error = str(f.error),
 				notes = notes,
 				folded = if f.folded == true then true else nil,
+				more = num(f.more),
+				beyond = beyond,
+				at = at,
+				partial = if f.partial == true then true else nil,
+				unseen = if f.unseen == true then true else nil,
 			})
 		end
 		fields = out
@@ -343,7 +363,8 @@ local function read_dialog(v: any): C.Dialog?
 		end
 	end
 	-- omp's drawer as the pane drew it (lib/v_drawer.luau draws it again).
-	return { question = question, options = options, live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil }
+	return { question = question, options = options,
+		more = num(t.more), live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil }
 end
 
 local function read_cache(v: any): C.Cache?
@@ -418,7 +439,8 @@ local function read_waits(v: any): C.Waits?
 	if t == nil then
 		return nil
 	end
-	local out: C.Waits = { subagents = {}, jobs = {}, reply = bool(t.reply) }
+	local out: C.Waits = { subagents = {}, jobs = {}, reply = bool(t.reply),
+		more_agents = num(t.more_agents), more_jobs = num(t.more_jobs), agents_plus = bool(t.agents_plus), jobs_plus = bool(t.jobs_plus) }
 	for _, sub in (if type(t.subagents) == "table" then t.subagents else {}) :: { any } do
 		local s = tbl(sub)
 		local name, state = if s then str(s.name) else nil, if s then str(s.state) else nil
@@ -558,6 +580,8 @@ local function read_agent(v: any): C.Agent?
 		prompt_env = read_prompt_env(t.prompt_env),
 		start_irc = C.read_start_irc(t.start_irc),
 		steers = read_steers(t.steers),
+		task = str(t.task),
+		re_question = if type(t.re_question) == "boolean" then t.re_question else nil,
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		forked_from = C.read_forked_from(t.forked_from),
 		lineage = C.read_lineage(t.lineage),
@@ -690,6 +714,14 @@ local function read_places(raw: any): { C.Place }
 	return out
 end
 
+local function read_background_more(raw: any): { needs: number, working: number, idle: number }?
+	local t = tbl(raw)
+	if t == nil then
+		return nil
+	end
+	return { needs = num(t.needs) or 0, working = num(t.working) or 0, idle = num(t.idle) or 0 }
+end
+
 -- The background rows of a list (agents in the sessions of closed windows):
 -- those with a pane, a window key and a session file, at most
 -- LIMIT.background; nil and anything else is none.
@@ -808,6 +840,7 @@ function Model.read(raw: any): C.List?
 		},
 		places = read_places(t.places),
 		background = read_background(t.background),
+		background_more = read_background_more(t.background_more),
 	}
 end
 
@@ -1576,6 +1609,14 @@ function Model.can_send(agent: C.Agent): boolean
 		return false
 	end
 	return agent.state == "working" or agent.state == "idle"
+end
+
+-- Whether omp's composer can be in the agent's pane: a working agent's steer
+-- and follow-up go through it. Another program (Claude Code, Codex) has none;
+-- an agent with no program, or with an omp session, is taken for omp.
+function Model.has_composer(agent: C.Agent): boolean
+	local program = agent.program
+	return agent.omp_session ~= nil or type(program) ~= "string" or program == "omp"
 end
 
 -- Whether a reply to the agent reaches it mid-turn, so its send asks how omp

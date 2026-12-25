@@ -33,6 +33,7 @@ export interface SphereOperands { placements: Record<string, unknown>; folders: 
 	adopted?: Record<string, { source?: unknown; attachment_base?: unknown }>; kit_folder?: string }
 export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {
 	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
+	/** The placements that the move removes. Only a journal of an older version names one. */
 	drops: { path: string; sphere: string }[];
 	bundlePaths?: { sphere: string; field: "bundles" | "add" | "remove" | "order" | "bundle_sources"; expected: unknown[]; desired: unknown[]; sphereId?: string; parentId?: string }[];
 	kit?: KitRelocation;

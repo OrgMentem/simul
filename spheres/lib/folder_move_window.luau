@@ -146,15 +146,18 @@ end
 
 local function rows(cx, source)
 	local panes, all, parked, shells, agents, runs = {}, {}, {}, {}, {}, {}
-	local local_panes
-	if standalone then
-		local_panes = {}
-		for _, host in cx.hosts:list() do
-			if host.kind == "local" then for _, id in host.panes do local_panes[id] = true end end
-		end
+	-- A move touches only this machine: a pane of another host can name the same path. Pane numbers can repeat
+	-- across hosts, so one that the local host lists always stays. Spheres keeps those alone; Simul also keeps a
+	-- pane that no host lists. A host list that cannot be read drops nothing.
+	local read, hosts = pcall(function() return cx.hosts:list() end)
+	local here, elsewhere = {}, {}
+	for _, host in if read then hosts else {} do
+		local listed = if host.kind == "local" then here else elsewhere
+		for _, id in host.panes do listed[id] = true end
 	end
 	for _, pane in cx.session:panes() do
-		if not local_panes or local_panes[pane.pane] then panes[pane.pane] = pane end
+		local id = pane.pane
+		if not read or here[id] or (not standalone and not elsewhere[id]) then panes[id] = pane end
 	end
 	local owner = Pane.window_name(cx:window_key())
 	for _, a in cx.agents:list() do
@@ -668,6 +671,9 @@ local function resume_agent(cx, cmd, done)
 					if not Window.directory_proof(cwd, entry.cwd_id, identity and identity[cwd]) then
 						return done(false, "Simul cannot verify the original subfolder at " .. cwd)
 					end
+					-- Before the claim: it stays unused, and Retry asks again.
+					local away = if remote then Pane.away(latest) else nil
+					if away then return done("blocked", away) end
 					local proof = pane_proof(cmd)
 					proof.resume_token = cmd.token
 					if state == "reclaim" then proof.reclaim = { pane = detail, token = entry.resume_token } end

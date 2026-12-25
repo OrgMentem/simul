@@ -168,6 +168,16 @@ end
 -- would go without the image.
 Images.PASTING = "The image is still being saved: try again in a moment"
 
+-- Counts a file on its way to the field `buf` (`pasting`: the roster's count,
+-- which every send and Save reads); call the result once it ended.
+function Images.hold(pasting: { [any]: number }, buf: any): () -> ()
+	pasting[buf] = (pasting[buf] or 0) + 1
+	return function()
+		local left = (pasting[buf] or 1) - 1
+		pasting[buf] = if left > 0 then left else nil
+	end
+end
+
 -- `text` as it is sent: each token of a known image becomes its mention.
 function Images.expand(text: string, images: { string }?): string
 	if images == nil or #images == 0 then

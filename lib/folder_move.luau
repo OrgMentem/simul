@@ -1416,7 +1416,8 @@ function Move.offer(ctx, fs)
 	local last = if tern then map(tern.kv.get("folder_move_inventory_v1")) else {}
 	offer.agents = {}
 	for _, inv in last do
-		if tern.now() - inv.at > 10000 then continue end
+		-- `at` is the app's clock, and this runs in the host (Window.online).
+		if inv.seen_s == nil or os.time() - inv.seen_s > 10 then continue end
 		for _, a in inv.agents do
 			if Keys.under(a.cwd, ctx.from) then
 				local row = Kv.shallow(a)

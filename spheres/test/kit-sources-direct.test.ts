@@ -138,6 +138,43 @@ test("Stop using takes the source out of one sphere at once, names a sphere that
 	} finally { f.close(); }
 });
 
+test("Stop using can still be undone after two updates collect the version it left", () => {
+	const f = sourceFixture();
+	try {
+		const remote = plain(f.remote()), installed = f.install(remote.url, ["a", "b"]);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["b"] });
+		f.apply(draft);
+		for (const text of ["One.", "Two."]) {
+			remote.markdown(text);
+			f.check(installed.id);
+		}
+		expect(fs.existsSync(installed.generation)).toBe(false);
+		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string; blocked?: string }[] };
+		expect(history.entries.find(row => row.id === draft.id)).toEqual(expect.objectContaining({ id: draft.id }));
+		expect(history.entries.find(row => row.id === draft.id)?.blocked).toBeUndefined();
+		f.undo(draft.id);
+		expect(f.current(installed.id).spheres.slice().sort()).toEqual(["a", "b"]);
+	} finally { f.close(); }
+});
+
+test("Undo of Stop using is gone once the source is removed", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a", "b"]);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["b"] });
+		f.apply(draft);
+		f.apply(f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] }).draft);
+		const policy = read(f.policy);
+		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string; blocked?: string }[] };
+		// The later Remove changed the same list, so the row can stay, but with no Undo.
+		expect(history.entries.some(row => row.id === draft.id && !row.blocked)).toBe(false);
+		const refused = f.run(["undo", draft.id, "--yes", "--json"]);
+		expect(refused.status).toBe(1);
+		expect(refused.stdout).toContain("Kit no longer has this source");
+		expect(read(f.policy)).toBe(policy);
+	} finally { f.close(); }
+});
+
 test("Add source names a remote that Kit already has, so the sheet offers Use in instead of a refusal", () => {
 	const f = sourceFixture();
 	try {

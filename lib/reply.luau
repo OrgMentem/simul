@@ -206,11 +206,12 @@ local function set_row(draft: C.Draft, id: string, buf: any, console: string?, w
 		detail = if warned then detail else why, at = os.time() } :: any)
 end
 
--- Before an edit of a sent message takes the field: text typed for a console
--- waits in a row, with its console. Under the message it would go to the agent.
+-- Before an edit of a sent message, a quote or a marked answer takes the field:
+-- text typed for a console waits in a row, with its console. Beside the new
+-- text it would go to the agent.
 function Reply.park_console(draft: C.Draft)
 	local console = Reply.console(draft)
-	if console == nil then return end
+	if console == nil or (IN_FLIGHT[draft.state] and not working(draft)) then return end
 	set_row(draft, "console:" .. #(draft.flights or {}) .. ":" .. tostring(os.time()), draft.buf, console, CONSOLE)
 	TextEdit.set(draft.buf, "")
 	draft.buf.images, draft.buf.pastes, draft.console = nil, nil, nil
@@ -812,6 +813,16 @@ function Reply.text(draft: C.Draft): string
 	return draft.buf.text
 end
 
+-- Whether `text` of the field sends the path of a file: an image, or a long
+-- paste that goes as its file.
+function Reply.pictures(draft: C.Draft, text: string?): boolean
+	local words, pastes = text or draft.buf.text, draft.buf.pastes or {}
+	for _, n in Pastes.tokens(words) do
+		if pastes[n] ~= nil and pastes[n].mode == "file" then return true end
+	end
+	return Images.expand(words, draft.buf.images) ~= words
+end
+
 -- The send action for the outbox (id from ui.gen and ui.counter, which it
 -- advances); nil for an empty text or a draft already sending. `text` sends a
 -- quick reply's prompt instead of the typed text, which stays in the editor.
@@ -834,7 +845,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	-- its own goes (`resending`).
 	if blank(sent) or IN_FLIGHT[draft.state] or draft.rewinding ~= nil
 		or (draft.resend ~= nil and draft.resend.going ~= nil and not draft.resending) then return nil end
-	local wire: string = sent
+	local wire: string, pictures = sent, false
 	local pastes: { C.Paste }? = nil
 	if text == nil then
 		local pasted, missing = Pastes.expand(sent, draft.buf.pastes)
@@ -844,6 +855,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 			return nil
 		end
 		wire = Images.expand(pasted, draft.buf.images)
+		pictures = Reply.pictures(draft, sent)
 		-- What the send holds, as it is now: a queued send keeps its pastes
 		-- as sent (`pin`).
 		if #Pastes.tokens(sent) > 0 then
@@ -890,7 +902,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 		draft.from_rewind = nil
 	end
 	local payload: { [string]: any } = { text = wire, draft = id, mode = mode, rewound = stands,
-		resend = if stands ~= nil and draft.resending then true else nil }
+		resend = if stands ~= nil and draft.resending then true else nil, images = if pictures then true else nil }
 	draft.resending = nil
 	if answer ~= nil then
 		payload.question, payload.step, payload.field, payload.input = answer.question, answer.step, answer.field, answer.input
@@ -1003,8 +1015,10 @@ end
 -- an empty field with no edit to undo, no row, no text that can come back to
 -- it, and no send on its way. In doubt it stays.
 function Reply.lapse(draft: C.Draft)
-	if draft.private and draft.buf.text == "" and draft.buf.undo == nil and draft.buf.redo == nil and not draft.secret
-		and draft.flights == nil and draft.resend == nil and draft.asked == nil and draft.sent_console == nil and draft.before_field == nil
+	if not draft.private or draft.buf.text ~= "" or draft.buf.undo ~= nil or draft.buf.redo ~= nil then return end
+	-- No undo is left to bring one of these back.
+	draft.asked = nil
+	if not draft.secret and draft.flights == nil and draft.resend == nil and draft.sent_console == nil and draft.before_field == nil
 		and draft.doubt == nil and not IN_FLIGHT[draft.state] then
 		draft.private = nil
 	end
@@ -1400,6 +1414,11 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 				if pane == old then picks[root] = to end
 				if root == old then picks[root], picks[to] = nil, picks[root] end
 			end
+		end
+		local follow = ui.crew_follow
+		if follow ~= nil then
+			if follow.pane == old then follow.pane = to end
+			if follow.root == old then follow.root = to end
 		end
 	end
 	return moved

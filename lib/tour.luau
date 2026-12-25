@@ -57,8 +57,7 @@ local CACHE: Step = { title = "Cache line", body = {
 	"When a line appears at the top of the card, it shows how long the model can reuse its saved input. Red means little time remains. After that, your next message can cost more. Needs you gives priority to agents whose cache is close to expiring.",
 } }
 
--- A phone's open card: a tap on it jumps to the agent on the Mac, not on
--- the phone (user, 2026-11-26: "doesn't work on mobile"), so no jump here.
+-- A phone's open card. The steps leave out the jump to the agent's pane.
 local TOUCH: { Step } = {
 	{ title = "Three lanes", delta = true, body = {
 		"Needs you: agents that need your attention. Working: agents at work. Idle: other agents. Tap this button to switch between Needs you and Working. Touch and hold to see Idle or recent agents when available.",

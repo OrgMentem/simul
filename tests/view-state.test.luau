@@ -55,8 +55,10 @@ do
 	V.adopt(state, target, { agents = {} })
 	check("a vanished agent loses its card and editor", target.open == nil and target.editing == nil)
 	source.view, source.open_in_projects = "projects", true
-	state, target = restored(source)
+	-- The roster restores the view before this state (roster.luau new_roster).
+	target = ui()
 	target.view = "projects"
+	state = V.restore(V.dump(source, nil, nil, "sound:1"), target, "sound:1")
 	V.adopt(state, target, { agents = { { pane = 7, lane = "working" } } })
 	check("projects card does not change the remembered phone lane", target.lane == "needs" and target.open_in_projects)
 end

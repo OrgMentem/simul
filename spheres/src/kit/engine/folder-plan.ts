@@ -433,7 +433,8 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		if (hit) throw new PlaintextSecret(hit);
 		builder.steps.push({ type: "file", path: ctx.policy, text: policyText!, create: true });
 		p.warnings.add(`Copy ${snapshot} to ${ctx.policy} as this host's spheres file`);
-	} else if (!present) add(ctx.policy, cloned);
+	// Through the given path, as every link: an alias's generation can go.
+	} else if (!present) add(ctx.policy, path.join(existing, "spheres.json"));
 	for (const [name, record] of Object.entries(kit.bundles)) {
 		const dest = path.join(existing, "bundles", name);
 		localSafety(ctx, record.source);

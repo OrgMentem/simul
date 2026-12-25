@@ -227,6 +227,23 @@ test("a delivered Kit link: project links go through the stable path, and the Ki
 	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test("a host with a delivered Kit link and no spheres file links the file through that link, not into one generation", () => {
+	const f = mac(), root = fs.realpathSync(scratch("devbox"));
+	try {
+		const d = devbox(root), gen = d.rel("gens/current/config/simul");
+		fs.cpSync(f.rel("config/simul"), gen, { recursive: true, verbatimSymlinks: true });
+		// A Kit folder from before the spheres file history holds the file itself.
+		fs.rmSync(path.join(gen, "kit/policy"), { recursive: true, force: true });
+		fs.copyFileSync(path.join(gen, "spheres.json"), path.join(gen, "kit/spheres.json"));
+		fs.mkdirSync(path.dirname(d.kit), { recursive: true });
+		fs.symlinkSync(path.join(gen, "kit"), d.kit);
+		fs.mkdirSync(d.rel("ap/.agents"));
+		const { reply } = d.cli(["init", "--existing", d.kit]);
+		expect(reply.refused).toBeUndefined();
+		expect(path.resolve(path.dirname(d.policy), fs.readlinkSync(d.policy))).toBe(path.join(d.kit, "spheres.json"));
+	} finally { f.close(); fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test("a host that does not manage the Kit links its configured Kit path to a copy elsewhere, and Undo removes only that link", () => {
 	const f = mac(), d = copied(f);
 	try {

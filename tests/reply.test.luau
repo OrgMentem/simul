@@ -578,7 +578,7 @@ do
 	local back = Reply.restore(Reply.dump(draft))
 	check("a saved draft keeps its images", back ~= nil and back.buf.images ~= nil and back.buf.images[1] == "/tmp/simul/a.png")
 	local action = Reply.action(ui, draft, 1, 1001)
-	check("the send names the image as omp's mention", action ~= nil and action.payload.text == "look @/tmp/simul/a.png ", action and action.payload.text)
+	check("the send names the image as omp's mention", action ~= nil and action.payload.text == "look @/tmp/simul/a.png " and action.payload.images == true, action and action.payload.text)
 	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1002 })
 	check("a sent reply empties the field and its images", draft.buf.text == "" and draft.buf.images == nil)
 end

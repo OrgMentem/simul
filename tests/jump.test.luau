@@ -143,4 +143,14 @@ do
 	check("a pane of another host has none", Jump.cli_pane(packed(1, 7, 1)) == nil)
 end
 
+-- A new tab opens on the host the window shows.
+do
+	local function shows(hosts)
+		return Jump.away({ hosts = { list = function() return hosts end } })
+	end
+	check("a tab opens here while the window shows this machine", shows({ { kind = "local", current = true }, { kind = "remote", current = false } }) == nil)
+	check("not while it shows another host", string.find(shows({ { kind = "local", current = false }, { kind = "remote", current = true } }) or "", "another host", 1, true) ~= nil)
+	check("a Tern that cannot say does not stop it", Jump.away({}) == nil and shows({}) == nil)
+end
+
 T.done()

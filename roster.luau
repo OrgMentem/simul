@@ -4915,7 +4915,15 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 		return
 	end
 	local target = require("./lib/form_answers").target(state)
-	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), { form = target, question = dialog.question, step = live.step })
+	local images: boolean? = nil
+	for path in state.pictures or {} do
+		for _, field in target.fields do
+			local words = field.text .. "\n" .. field.own
+			for _, note in field.notes do words ..= "\n" .. note end
+			if string.find(words, path, 1, true) ~= nil then images = true end
+		end
+	end
+	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), { form = target, question = dialog.question, step = live.step, images = images })
 	if record == nil then
 		return
 	end
@@ -5000,7 +5008,13 @@ local function form_text(roster: Roster, agent: C.Agent, leaving: boolean?): boo
 			notice(roster, string.format("Pasted text #%d is gone: paste it again", missing or 0))
 			return true
 		end
-		full = Images.expand(full, draft.buf.images)
+		local pictured = Images.expand(full, draft.buf.images)
+		-- For the Submit (`form_submit`): these paths are files of this machine.
+		if pictured ~= full then
+			state.pictures = state.pictures or {}
+			for _, path in draft.buf.images or {} do state.pictures[path] = true end
+			full = pictured
+		end
 		local change = if field ~= nil then { field = field, text = full }
 			else { field = group, note = note, text = full }
 		if form_change(roster, agent, change) == nil then
@@ -5132,7 +5146,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 				-- its turn, which no rewind can follow.
 				draft.state, draft.detail, draft.failed_at = "failed", "Only a message can be resent; send a command or code as a reply", os.time()
 			else
-				record = make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt, wake = if agent.sleep == "asleep" then true else nil })
+				record = make_action(roster, "edit-turn", pane, draft.identity, { text = resend.prompt, wake = if agent.sleep == "asleep" then true else nil,
+					images = if Reply.pictures(draft) then true else nil })
 			end
 			if record ~= nil then
 				-- What the field holds now is what goes; later typing stays.
@@ -5251,7 +5266,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		-- The card stays with its agent through the stop and the send
 		-- (`after_stop`): neither moves it as your act (lib/own_moves.luau).
-		local stop = make_action(roster, "interrupt", pane, identity_of(agent), nil, nil, true)
+		local stop = make_action(roster, "interrupt", pane, identity_of(agent), if Reply.pictures(draft) then { images = true } else nil, nil, true)
 		if stop == nil then
 			return
 		end

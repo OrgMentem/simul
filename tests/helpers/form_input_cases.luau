@@ -82,6 +82,12 @@ function Cases.run(R)
 	R.perform(roster, "text-leave", "101")
 	R.perform(roster, "drawer-submit", "101")
 	check("Submit after the field lost the keys sends its text", sent() == "after a tap away", sent())
+	check("a text answer names no image", record().payload.images == nil)
+
+	open("look ")
+	TextEdit.insert(roster.ui.drafts["101"].buf, require("../../lib/images").attach(roster.ui.drafts["101"].buf, "look ", "/tmp/simul/a.png"))
+	R.perform(roster, "answer-go", "101")
+	check("an answer with an image says so, for an agent on another host", sent() == "look @/tmp/simul/a.png " and record().payload.images == true, sent())
 
 	open("before a note")
 	R.perform(roster, "text-leave", "101")

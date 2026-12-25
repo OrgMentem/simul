@@ -812,6 +812,11 @@ function Reply.text(draft: C.Draft): string
 	return draft.buf.text
 end
 
+-- Whether the field's text names an image, which goes as a file's path.
+function Reply.pictures(draft: C.Draft): boolean
+	return Images.expand(draft.buf.text, draft.buf.images) ~= draft.buf.text
+end
+
 -- The send action for the outbox (id from ui.gen and ui.counter, which it
 -- advances); nil for an empty text or a draft already sending. `text` sends a
 -- quick reply's prompt instead of the typed text, which stays in the editor.
@@ -834,7 +839,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	-- its own goes (`resending`).
 	if blank(sent) or IN_FLIGHT[draft.state] or draft.rewinding ~= nil
 		or (draft.resend ~= nil and draft.resend.going ~= nil and not draft.resending) then return nil end
-	local wire: string = sent
+	local wire: string, pictures = sent, false
 	local pastes: { C.Paste }? = nil
 	if text == nil then
 		local pasted, missing = Pastes.expand(sent, draft.buf.pastes)
@@ -844,6 +849,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 			return nil
 		end
 		wire = Images.expand(pasted, draft.buf.images)
+		pictures = wire ~= pasted
 		-- What the send holds, as it is now: a queued send keeps its pastes
 		-- as sent (`pin`).
 		if #Pastes.tokens(sent) > 0 then
@@ -890,7 +896,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 		draft.from_rewind = nil
 	end
 	local payload: { [string]: any } = { text = wire, draft = id, mode = mode, rewound = stands,
-		resend = if stands ~= nil and draft.resending then true else nil }
+		resend = if stands ~= nil and draft.resending then true else nil, images = if pictures then true else nil }
 	draft.resending = nil
 	if answer ~= nil then
 		payload.question, payload.step, payload.field, payload.input = answer.question, answer.step, answer.field, answer.input

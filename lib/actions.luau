@@ -98,6 +98,8 @@ export type Verbs = {
 	-- hibernate it, or Simul woke it a moment ago (lib/hibernate.luau
 	-- `unsure`).
 	unsure: (cx: any, pane: number, now_s: number) -> boolean,
+	-- Whether the pane is on another host than this Simul.
+	remote: (cx: any, pane: number) -> boolean,
 	-- Text from the new-agent form for a session it resumed: put after
 	-- whatever omp's composer holds, unsent. False while the pane shows no
 	-- omp composer yet (omp is still starting), or when the edit failed.
@@ -780,6 +782,14 @@ local function verb_ack(ctx: Ctx, ok: boolean, err: string?): C.Ack
 	return make_ack(ctx, "failed", err or "failed")
 end
 
+-- Why the images of a text on its way cannot reach the agent, or nil: they go
+-- as paths of this machine, and omp drops a mention of a file it does not find
+-- without a word.
+local function images_refusal(cx: any, record: C.Action, ctx: Ctx): string?
+	return if record.payload ~= nil and record.payload.images == true and ctx.verbs.remote(cx, record.pane :: number)
+		then "the agent runs on another host, which cannot read an image on this one" else nil
+end
+
 local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local text = if payload ~= nil then payload.text else nil
@@ -809,6 +819,10 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local seen = if payload ~= nil and payload.rewound == nil and type(payload.omp_session) == "string" then payload.omp_session else nil
 	if moved_session(agent, seen) then
 		return make_ack(ctx, "not_sent", "its session changed")
+	end
+	local unseen = images_refusal(cx, record, ctx)
+	if unseen ~= nil then
+		return make_ack(ctx, "not_sent", unseen)
 	end
 
 	local draft = if payload ~= nil and type(payload.draft) == "string" then payload.draft else record.id
@@ -1361,6 +1375,10 @@ local function act_form(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		if (record.identity :: C.Identity).state ~= "waiting_input" then
 			return make_ack(ctx, "refused", "the agent asks nothing")
 		end
+		local unseen = images_refusal(cx, record, ctx)
+		if unseen ~= nil then
+			return make_ack(ctx, "refused", unseen)
+		end
 		read = read_form(cx, ctx, pane)
 		if read == nil then
 			return make_ack(ctx, "refused", "the question is gone")
@@ -1499,6 +1517,10 @@ local function act_answer(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	if (record.identity :: C.Identity).state ~= "waiting_input" then
 		return make_ack(ctx, "refused", "the agent asks nothing")
 	end
+	local unseen = images_refusal(cx, record, ctx)
+	if unseen ~= nil then
+		return make_ack(ctx, "refused", unseen)
+	end
 	local read = ctx.verbs.dialog(cx, pane)
 	if read ~= nil and read.console ~= nil then
 		return act_console(cx, record, ctx, pane, read)
@@ -1614,6 +1636,10 @@ local function act_edit_turn(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local fresh, why = fresh_ok(cx, ctx, record.pane, identity, true, true)
 	if not fresh then
 		return make_ack(ctx, "refused", why)
+	end
+	local unseen = images_refusal(cx, record, ctx)
+	if unseen ~= nil then
+		return make_ack(ctx, "refused", unseen)
 	end
 	local worked, err = ctx.verbs.edit_turn(cx, record.pane, text)
 	return verb_ack(ctx, worked, err)
@@ -1926,6 +1952,9 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "files" then
 		return act_files(cx, record, ctx)
 	elseif kind == "interrupt" then
+		-- A stop for a text that then could not go would only end the turn.
+		local unseen = if pane ~= nil then images_refusal(cx, record, ctx) else nil
+		if unseen ~= nil then return make_ack(ctx, "refused", unseen) end
 		local ack = act_guarded(cx, record, ctx, ctx.verbs.interrupt)
 		if ack.status == "done" then
 			ctx.verbs.seen(cx, pane :: number)

@@ -125,6 +125,13 @@ end
 
 do
 	local w = window()
+	w.cx.hosts = { list = function() return { { kind = "local", current = false }, { kind = "remote", current = true } } end }
+	local pane, why = w:open(HOME)
+	check("open: no omp starts on another host", pane == nil and w.launch == nil and string.find(why, "another host", 1, true) ~= nil, why)
+end
+
+do
+	local w = window()
 	local pane = w:open(HOME)
 	check("open: the tab never shows, omp floats over the roster with the focus",
 		w.reveal.focus == false and w.panes[pane].floating == true and w.focus == pane and w.launch.cwd == "/p")

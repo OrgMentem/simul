@@ -170,6 +170,7 @@ local function make_verbs(world)
 	return {
 		-- `world.unsure`: the pane may sleep though the list has it awake.
 		unsure = function() return world.unsure == true end,
+		remote = function(_cx, pane) return world.remote == pane end,
 		-- `world.wake`: nil while the pane wakes, "ready", or { "failed", why }.
 		wake = function(_cx, pane, state)
 			log("wake", pane, { first = next(state) == nil })
@@ -636,6 +637,37 @@ do
 		if at_read ~= nil then world.fresh[5] = { state = "idle", cwd = ctx.agents[1].cwd, session = ctx.agents[1].session, omp_session_file = at_read } end
 		acks = roundtrip((Actions.dispatch(nil, roundtrip(acks), ctx, ids)))
 		return ack_of(acks, "900.s.1"), count(world, "ask")
+	end
+	-- An image is a path of this machine: omp on another host would drop it
+	-- without a word.
+	local function to(remote: number?, images: boolean?)
+		Actions.reset()
+		local world = new_world()
+		world.remote = remote
+		local ctx = make_ctx(world, { row(5, "idle", 100) })
+		local record = send_rec("900.s.1", 5, "look @/tmp/a.png")
+		record.payload.images = images
+		return ack_of(cycle(box({ record }), nil, ctx), "900.s.1"), count(world, "ask")
+	end
+	local far, went = to(5, true)
+	check("a send with an image does not go to another host", far.status == "not_sent" and went == 0 and string.find(far.detail, "another host", 1, true) ~= nil, show(far))
+	far, went = to(5, nil)
+	check("its text alone does", went == 1, show(far))
+	far, went = to(nil, true)
+	check("an image goes to an agent on this machine", went == 1, show(far))
+	-- Nor does its stop or its rewind act for a text that cannot go after it.
+	for act, verb in { interrupt = "interrupt", ["edit-turn"] = "edit_turn" } do
+		for _, images in { true, false } do
+			Actions.reset()
+			local world = new_world()
+			world.remote = 5
+			local ctx = make_ctx(world, { row(5, if act == "interrupt" then "working" else "idle", 100) })
+			local record = send_rec("900.s.1", 5, "look")
+			record.act, record.payload = act, { text = "look", images = if images then true else nil }
+			record.identity.state = ctx.agents[1].state
+			local ack = ack_of(cycle(box({ record }), nil, ctx), "900.s.1")
+			check(act .. (if images then " waits for no image" else " without an image acts"), count(world, verb) == if images then 0 else 1, show(ack))
+		end
 	end
 	local got, sent = send("a", "/x/1_b.jsonl")
 	check("a send for another omp session does not go", got.status == "not_sent" and got.detail == "its session changed" and sent == 0, show(got))

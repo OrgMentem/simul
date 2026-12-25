@@ -127,7 +127,7 @@ test(`${loginTest} (resolve)`, async () => {
 		expect(other.seen.some(request => request.authenticated)).toBe(false);
 		expect(read(marker).trim().split("\n")).toEqual(hosts);
 	} finally { h.close(); }
-});
+}, HANG_MS);
 
 test(`${loginTest} (check)`, async () => {
 	const h = loginHost();
@@ -188,7 +188,7 @@ test("Use my Git login lists a helper of the system config and runs it only afte
 		expect(JSON.parse(resolved.stdout).commit).toBe(remote.initial);
 		expect(read(ran)).toContain("get");
 	} finally { h.close(); }
-});
+}, HANG_MS);
 
 /** Each form that gitcredentials(7) allows, in a home folder whose name the shell would split or expand. */
 test("Use my Git login runs each helper form in the user's home folder, in Git's order", async () => {
@@ -287,7 +287,7 @@ test(`${loginTest} (named helper)`, async () => {
 		expect(named.seen).toContainEqual({ authenticated: true, path: `${named.url.pathname}/git-upload-pack` });
 		expect([...new Set(read(marker).trim().split("\n"))]).toEqual([named.url.host]);
 	} finally { h.close(); }
-});
+}, HANG_MS);
 
 test("Kit refuses static HTTP before it starts downloading loose Git objects", async () => {
 	const f = sourceFixture();
@@ -312,4 +312,4 @@ test("Kit refuses static HTTP before it starts downloading loose Git objects", a
 		expect(requests).toContain("/static.git/info/refs");
 		expect(requests.some(file => file.startsWith("/static.git/objects/"))).toBe(false);
 	} finally { server.stop(true); f.close(); }
-});
+}, HANG_MS);

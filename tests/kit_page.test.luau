@@ -6096,3 +6096,105 @@ do
 		and visible(View.body(page), "Unsaved text: 3 items"))
 	Kit.leave(page)
 end
+do
+	-- Use my Git login: the sheet shows the helpers, and its confirm sends the mark of that list.
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	local id = "33333333-3333-4333-8333-333333333333"
+	local function node(root, check_props)
+		if not root then return nil end
+		if root.p and check_props(root.p) then return root.p end
+		for _, child in root.c or {} do
+			local found = node(child, check_props)
+			if found then return found end
+		end
+		return nil
+	end
+	local function sheet() return require("../lib/kit_source_view").sheet(page) end
+	local function shown(value) return node(sheet(), function(p) return p.text == value end) ~= nil end
+	local function control(title) return node(sheet(), function(p) return p.title == title end) end
+	local function press(title)
+		local found = control(title)
+		if found and found.actions then Kit.event(page, { ev = "action", act = found.actions.click }) end
+	end
+	local function listing(login, health)
+		return { version = 1, notices = {}, imports = {}, spheres = {}, sources = { {
+			id = id, bundle = "/home/kit/bundles/private", name = "Private", remote = "https://example.org/private.git",
+			ref = { kind = "branch", name = "main" }, commit = "a1b2c3d4", skills = {}, spheres = {}, attached = {},
+			setting = "text", login = login, health = health } } }
+	end
+	local changed = { kind = "login-changed", message = "Your Git credential helpers changed." }
+	local function details(login, health)
+		table.clear(requests)
+		-- The configure of the case before is left without its reply.
+		page.sources.form, page.sources.busy = nil, nil
+		Kit.event(page, { ev = "action", act = "kit-s-detail=" .. id })
+		page.sources.by_id[id].login, page.sources.by_id[id].health = login, health
+	end
+	local function sent(verb) return requests[#requests] ~= nil and table.find(requests[#requests].argv, verb) ~= nil end
+	local function tap_switch()
+		local found = node(sheet(), function(p) return p.title == "Use my Git login" end)
+		Kit.event(page, { ev = "action", act = found.actions.click })
+	end
+	open_page(page)
+	finish(scan(1))
+	page.sources.by_id = {}
+	table.clear(requests)
+	require("../lib/kit_sources").refresh(page)
+	finish(listing(false))
+
+	details(false)
+	tap_switch()
+	check("the switch opens the sheet and reads the helpers", sent("helpers") and page.sources.form.screen == "login")
+	check("before the list came, approve takes no tap and there is nothing to turn off",
+		control("Use my Git login").actions == nil and control("Turn off") == nil)
+	finish({ version = 1, helpers = { "osxkeychain", "!gh auth git-credential" }, approve = "mark-1" })
+	check("the sheet shows each helper and what it can read", shown("osxkeychain") and shown("!gh auth git-credential")
+		and shown("These helpers run with your home folder and can read the files in it."))
+	press("Use my Git login")
+	check("approve sends the mark of the shown list", sent("configure") and inputs.request.login == true
+		and inputs.request.helpers == "mark-1" and inputs.request.id == id)
+	finish({ version = 1, source = {} })
+	while requests[1] do
+		if table.find(requests[1].argv, "source") then finish(listing(true, changed)) else finish(scan(1)) end
+	end
+
+	details(true, changed)
+	tap_switch()
+	press("Turn off")
+	check("Turn off works while the list loads", sent("configure") and inputs.request.login == false and inputs.request.helpers == nil)
+
+	details(true, changed)
+	tap_switch()
+	finish({ version = 1, helpers = {}, approve = "mark-empty" })
+	check("an empty list leaves approve off", shown("Your Git config has no credential helper for this address.")
+		and control("Use my Git login").actions == nil)
+	press("Turn off")
+	check("and Turn off still turns login off", sent("configure") and inputs.request.login == false)
+
+	details(true, changed)
+	tap_switch()
+	finish({ version = 1, helpers = { "store" }, approve = "mark-2" })
+	press("Turn off")
+	check("a changed list can be turned off without approval", sent("configure") and inputs.request.login == false
+		and inputs.request.helpers == nil)
+
+	details(true, changed)
+	tap_switch()
+	finish({ version = 1, refused = "Kit cannot read the system Git config" })
+	check("a failed list shows why and leaves approve off", shown("Kit cannot read the system Git config")
+		and control("Use my Git login").actions == nil)
+	press("Turn off")
+	check("Turn off works after a failed list", sent("configure") and inputs.request.login == false)
+
+	details(true, changed)
+	tap_switch()
+	local late = table.remove(requests, 1)
+	press("Back")
+	inputs.reply = { version = 1, helpers = { "store" }, approve = "mark-3" }
+	late.done({ status = 0, stdout = "reply" })
+	check("a list that comes after Back changes nothing", page.sources.form.screen == "detail" and page.sources.form.consent == nil)
+	Kit.leave(page)
+end

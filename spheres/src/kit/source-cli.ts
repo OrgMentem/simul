@@ -1219,5 +1219,5 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		closeDrafts(ctx, active);
 		return { draft: bridge.draft(store(ctx, "clash", receipt, view, policy.steps, policy.access, policy.warnings)) };
 	}
-	refuse("Use kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close");
+	refuse("Use kit source list|resolve|add|adopt|attach|detach|check|configure|helpers|pin|remove|skip|review|follow|clash|open|close");
 }

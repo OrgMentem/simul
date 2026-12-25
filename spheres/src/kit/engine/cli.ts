@@ -1082,7 +1082,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				usage: ["plan REQUEST.json|-", "plan REQUEST.json|- --direct=NEW_PLAN_ID --yes", "apply PLAN_ID EFFECT_HASH --yes", "undo PLAN_ID [--if-exact] --yes", "history", "recover PLAN_ID [finish|put-back|keep] --yes",
 					"done PLAN_ID [--project PATH] --yes", "init --existing PATH", "owner claim --yes", "rule-support", "consent prepare", "consent grant REQUEST.json|- --yes",
 					"consent revoke PATH --yes", "consent undo RECEIPT --yes", "move-learned --skill NAME --sphere NAME --json", "recover PLAN_ID --status"],
-				source: "kit source list|resolve|add|adopt|attach|detach|check|configure|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
+				source: "kit source list|resolve|add|adopt|attach|detach|check|configure|helpers|pin|remove|skip|review|follow|clash|open|close REQUEST.json|- --json",
 				secret: "kit secret status|init-key|check|store|move|keychain|add-recipient|scan REQUEST.json|- --json (store reads its request from stdin)",
 				git: "kit git status|init|retry PLAN_ID|outside [TOKEN]|remote set URL|remote remove|push|policy [start|stop|log] --json (--yes to change)",
 				requests: {
@@ -1117,7 +1117,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 			print({ version: KIT_PROTOCOL, ...gitCommand(ctx, rest, yes, show) });
 			return 0;
 		}
-		if (command === "source" && arg === "list" && choice && rest.length === 2) {
+		// Both only read. `helpers` takes no lock, so Turn off on its sheet never meets it.
+		if (command === "source" && (arg === "list" || arg === "helpers") && choice && rest.length === 2) {
 			const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), { draft: show, apply: () => refuse("List does not apply a draft") });
 			print({ version: KIT_PROTOCOL, ...result });
 			return 0;

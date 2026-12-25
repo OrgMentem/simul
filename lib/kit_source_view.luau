@@ -563,9 +563,13 @@ function V.sheet(st, launch)
 		}
 		helper_rows(form, body)
 		local ready = not busy and form.consent ~= nil and #form.consent.helpers > 0
-		return sheet(st, "Use my Git login?", "lock", body, { back, button("confirm", "Use my Git login",
-			if ready then act(if saved then "login-confirm" else "resolve-confirm") else nil, "is-primary") }, true,
-			if saved then source.name else nil)
+		local foot = { back }
+		-- A grant can always go: with no list, or a list that the user does not approve.
+		if saved and source.login then table.insert(foot, button("off", "Turn off", if not busy then act("login-off") else nil)) end
+		if form.asking then table.insert(foot, U.wait_spinner("Read helpers")) end
+		table.insert(foot, button("confirm", "Use my Git login",
+			if ready then act(if saved then "login-confirm" else "resolve-confirm") else nil, "is-primary"))
+		return sheet(st, "Use my Git login?", "lock", body, foot, true, if saved then source.name else nil)
 	elseif screen == "remove" then
 		local draft = form.draft.source
 		local body = {

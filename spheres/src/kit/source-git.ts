@@ -98,7 +98,9 @@ function appliesTo(pattern: string, remote: string) {
 
 /**
  * The credential helpers that Git would ask for this URL, in Git's order: system config, then the user's.
- * Every matching entry counts, and an empty value drops the ones before it. Git reads none for SSH or plain HTTP.
+ * Every entry that `git config --get-urlmatch` matches counts, and an empty value drops the ones before it.
+ * Git also matches a partial URL pattern (`github.com`, `https://`, `/o/r.git`); Kit does not read those.
+ * Git reads none for SSH or plain HTTP.
  */
 function loginHelpers(remote: string) {
 	const url = new URL(remote);

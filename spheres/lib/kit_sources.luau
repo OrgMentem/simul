@@ -317,11 +317,17 @@ function S.review_stack(st, notice)
 end
 
 -- Reads the credential helpers for the consent sheet. Its confirm sends their mark back, so the
--- approval holds for this list only.
+-- approval holds for this list only. The read does not make the sources busy: Turn off and Back
+-- work while it runs, and a reply for a sheet that has gone is dropped.
 local function ask_login(st, form, screen, input)
-	form.screen, form.consent = screen, nil
-	request(st, "helpers", input, function(raw, why)
-		if not why and raw and raw.helpers then form.consent = raw end
+	local asking = {}
+	form.screen, form.consent, form.error, form.asking = screen, nil, nil, asking
+	call(st, "helpers", input, function(raw, why)
+		if st.sources.form ~= form or form.asking ~= asking then return end
+		form.asking = nil
+		if form.screen ~= screen then return end
+		if why then form.error = why elseif raw and raw.helpers then form.consent = raw end
+		repaint(st)
 	end)
 end
 
@@ -561,7 +567,7 @@ function S.act(st, act, value)
 		elseif form.screen == "pin" then leave_pin(st, form, "detail")
 		elseif back then release(st, form, if form.launch and form.screen == "diff" then nil else back) end
 	elseif verb == "resolve" and form.screen == "paste" then resolve(st, form)
-	elseif verb == "resolve-login" and form.screen == "paste" and form.error then form.error = nil; ask_login(st, form, "resolve-login", { input = form.input.text })
+	elseif verb == "resolve-login" and form.screen == "paste" and form.error then ask_login(st, form, "resolve-login", { input = form.input.text })
 	elseif verb == "resolve-confirm" and form.screen == "resolve-login" and form.consent then resolve(st, form, true)
 	elseif verb == "example" and form.screen == "paste" then Edit.set(form.input, value); resolve(st, form)
 	elseif verb == "pick" and form.screen == "skills" and not form.draft then form.skills[value] = not form.skills[value] or nil
@@ -641,6 +647,7 @@ function S.act(st, act, value)
 			-- A grant whose helper list changed is not in force: a tap asks again instead of turning it off.
 			if source.login and not (source.health and source.health.kind == "login-changed") then configure({ login = false })
 			else ask_login(st, form, "login", { id = source.id }) end
+		elseif verb == "login-off" and form.screen == "login" and source.login then configure({ login = false })
 		elseif verb == "login-confirm" and form.screen == "login" and form.consent then
 			configure({ login = true, helpers = form.consent.approve })
 		elseif verb == "use" and form.screen == "detail" and value then

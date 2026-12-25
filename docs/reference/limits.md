@@ -169,6 +169,9 @@ credential helper on the sheet runs with your home folder and your
 - Kit reads helpers from the system Git config and then from your Git config.
   It does not read files that these include, `GIT_CONFIG_GLOBAL` or the config of
   a repository.
+- Kit does not read a `credential` entry with a partial URL, such as
+  `github.com`, `https://` or `/o/r.git`, not even an empty value that resets
+  the list.
 - A helper gets no Git config. A helper that keeps its own settings there can
   fail.
 - Kit does not pass `credential.username` or `credential.useHttpPath` to a helper.

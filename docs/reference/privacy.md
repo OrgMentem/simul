@@ -67,8 +67,9 @@ Check these files to see what Simul keeps or reads on your device.
   The file permissions give the owner read and write access only (`0600`).
   The feed removes the file when the dialog ends.
   The status files hold prompt and reply text.
-  For the rewind page, `<session>.outline` holds the text of up to 60 turns:
-  your messages and omp's answers.
+  For the rewind on the card, `<session>.outline` holds the text of up to
+  60 turns: messages from you and from other agents, omp's answers and a line
+  from each compaction summary.
   The feed removes a session's files when omp closes it.
   After a crash, the next omp that starts removes the files.
 - Messages between agents, and the first prompt of a spawned agent, wait in

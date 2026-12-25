@@ -901,21 +901,21 @@ no `.json`.
 
 | File | Content |
 | --- | --- |
-| `<session_id>.outline` | The branch in short, written by the extension: `{ schema, session_id, leaf, users, earlier, rows, at }`. `leaf` is the branch's last entry id, `users` the number of your messages on the branch, `earlier` the number of older turns left out. At most the newest 60 turns, 32 000 characters of each text and 524 288 bytes in all (the oldest turns go first). |
+| `<session_id>.outline` | The branch in short, written by the extension: `{ schema, session_id, leaf, users, earlier, rows, at }`. `leaf` is the branch's last entry id, `users` the number of your messages on the branch, `earlier` the number of older turns left out. At most the newest 60 turns that start with a message (entries before the first message stay when no turn is left out for that limit), 32 000 characters of each text and 524 288 bytes in all (the oldest turns go first). |
 | `<session_id>.rewind` | Simul's request: `{ schema, nonce, at, target, last }` to rewind to the entry `target`, or `{ schema, nonce, at, undo: true, of }` to undo the rewind whose request had the nonce `of`. `last` is the newest user-role message that the card showed. Simul then types `alt+z` in omp's pane; the extension removes the file when it reads it. It does not run a request whose `at` (whole seconds) is more than 4 s away. |
 | `<session_id>.rewound` | The extension's answer: first `{ schema, nonce, busy: true, at }` while a running turn stops, then `{ schema, nonce, ok: true, leaf, … }` or `{ schema, nonce, ok: false, why, at }`. |
 
 A row of the outline is one of these, oldest first:
 
 - `{ id, k: "user", text, from?, at }`: a message. `from` names another sender; without it the message is yours.
-- `{ id, k: "answer", text, more?, steps, edits, tail?, tail_edits?, at }`: the last answer of the turn, or of its part before a compaction. `more` is `true` when `text` is cut. `steps` and `edits` count the tool calls; `tail` and `tail_edits` count those from the answer's own on, which a rewind to it takes out. An empty `text` means that the turn only ran tools.
-- `{ id, k: "compaction", text, before?, tokens? }`: a compaction. `text` is its summary's first goal, `before` the entry just before it when no other row stands for that point, `tokens` the context before it.
+- `{ id, k: "answer", text, more?, steps, edits, tail?, tail_edits?, at }`: the last answer of the turn, or of its part before a compaction. `more` is `true` when `text` is cut. `steps` counts the tool calls, `edits` those of `edit`, `write` and `ast_edit`; `tail` and `tail_edits` count those from the answer's own on, which a rewind to it takes out. An empty `text` means that the turn only ran tools.
+- `{ id, k: "compaction", text, before?, tokens? }`: a compaction. `text` is its summary's first goal, else its first line that is not a heading. `before` is the last message or compaction before it (an empty reply does not count); it is absent when a row already stands for that point, or when that entry is a user-role message. `tokens` is the context before it.
 
 In an answer to a rewind, `gave` is the text of a message of yours that the
 rewind took back, `attached` says that the message also held parts that are not
 text, such as images (older writers omit it, which means unknown), and `kept`
 is `true` when omp's composer held your draft, so `gave` did not go there. The
-answer to an undo has `undo: true`.
+answer to an undo that worked has `undo: true`.
 
 ## 5. Mapping to Simul, by consumer
 

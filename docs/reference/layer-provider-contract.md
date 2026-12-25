@@ -206,7 +206,8 @@ If the call fails or times out, Simul continues without a confirmed hold.
 ### Apply
 
 Simul calls `apply` only after it verifies the folder move. It sends the approved changes for this provider, with the edits exactly as planned.
-Each `file` is the absolute path with symbolic links resolved, whatever form your plan used.
+Each `file` is the absolute path that Simul resolved for the plan, with symbolic links resolved.
+A file in the moved folder still has its path under `from`: open it under `to`, and return `file` as you received it.
 
 Request:
 

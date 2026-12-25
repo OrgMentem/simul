@@ -5493,7 +5493,8 @@ type FeedDoc = {
 	seq: number;
 	rev: number;
 	changed_at: number | null;
-	tools: Array<{ full: string | null }>;
+	tool: { more?: string[] } | null;
+	tools: Array<{ full: string | null; more?: string[] }>;
 	tools_full_omitted: boolean;
 	turn: {
 		last: { final_tail: string | null } | null;
@@ -5511,7 +5512,7 @@ type FeedDoc = {
 	};
 	jobs?: Job[];
 	todo: { phases: TodoPhase[] | null; phases_omitted: boolean } | null;
-	subagents: unknown[];
+	subagents: Array<{ tool: { more?: string[] } | null }>;
 	dialog: Dialog | null;
 	commands: unknown;
 	models: unknown;

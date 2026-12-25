@@ -1301,10 +1301,14 @@ do
 	check("a guessed session is not stored", edge ~= nil and edge.to_session == nil)
 	edge = pub(25, lead("idle"), feed("child", "idle"), "exact")
 	check("the exact one is", edge ~= nil and edge.to_session == "child")
-	-- A rewind to before the first message leaves an empty session that names its parent.
+	-- A rewind to before the request, or `/clear` in a forked session: the
+	-- request is gone from that conversation, whatever it names as its parent.
 	pub = host()
 	pub(21, lead(), feed("c", "working", 18, nil, env))
-	check("a rewound receiver is not a cleared one", pub(30, lead("idle"), feed("c2", "idle", nil, nil, nil, nil, { "c" })) ~= nil)
+	check("a receiver rewound to before the request owes nothing", pub(30, lead("idle"), feed("c2", "idle", nil, nil, nil, nil, { "c" })) == nil)
+	pub = host()
+	pub(21, lead(), feed("c", "working", 18, nil, env, nil, { "p" }))
+	check("`/clear` in a forked session ends the edge", pub(30, lead("idle"), feed("c", "idle", nil, nil, nil, nil, { "p" })) == nil)
 	-- The stored session follows one that continues it, so a later read that
 	-- lacks the ancestry keeps the edge.
 	pub = host()

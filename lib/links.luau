@@ -858,8 +858,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = if failed then nil else f.reason,
 			turn_reason = if failed then "failed" elseif f.reason then f.reason.kind else "done",
-			-- A rewind to before the first message is empty too, and names its parent.
-			cleared = Feed.cleared_at(f) ~= nil and f.forked_from == nil,
+			cleared = Feed.cleared_at(f) ~= nil,
 			guessed = f.guessed,
 			task = if f.turn_started ~= nil then f.task else nil,
 			re_question = if f.turn_started ~= nil then f.re_question else nil,

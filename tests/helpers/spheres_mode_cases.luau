@@ -1487,6 +1487,79 @@ function Cases.run(R)
 	check("the x removes the bundle it names", table.concat(read().spheres[1].bundles, " ") == "/test/b3")
 	act(name, value)
 	check("and refuses a bundle that has gone, by name", pending == nil and st.error.text:find("~/b2", 1, true) ~= nil)
+
+	-- The fields take text while a write runs: its end clears only what it sent.
+	for _, field in { { "add", "mcp:first", "mcp:second" }, { "auto", "~/first", "~/second" } } do
+		held("")
+		type_over(field[1], field[2])
+		key("enter")
+		type_over(field[1], field[3])
+		persist()
+		local buf = if field[1] == "add" then st.sheet.items.free else st.sheet.auto
+		check("text typed during the write stays in the " .. field[1] .. " field", buf.text == field[3])
+		st.sheet = nil
+	end
+
+	-- A queued commit keeps the error of the write before it.
+	held("", [[},{"name":"other"]])
+	type_over("folder", "~/later")
+	type_over("field", "kept")
+	type_over("add", "")
+	patch(function(tree) J.set((node_named(tree, "other")), "projects_folder", "~/later") end)
+	pending(true)
+	flush_probes()
+	persist()
+	check("the queued rename keeps the folder's error", st.sheet.name == "kept" and st.error and st.error.control == "folder"
+		and st.sheet.folder.text == "~/later")
+	st.sheet = nil
+
+	-- A list that goes while its item is typed: the refusal still shows.
+	held("")
+	type_over("add", "mcp:orphan")
+	patch(function(tree) J.del(J.get(tree, "lists"), "free") end)
+	draw()
+	act("sph:cancel")
+	check("the refusal of an item for a list that has gone is drawn", st.sheet and st.error.control == "item:free"
+		and #Fake.by_class(View.layer(st, R.ctx(roster)), "sph-error") == 1)
+	act("sph:cancel")
+	check("and a second close drops it", st.sheet == nil and pending == nil)
+
+	-- The file turns read only while a value is typed.
+	held("")
+	type_over("add", "mcp:typed")
+	type_over("folder", "~/typed-notes")
+	patch(function(tree) J.set(tree, "owner", "hand") end)
+	draw()
+	act("sph:cancel")
+	check("the first close of a read-only sheet says what it cannot save", st.sheet and st.error
+		and st.error.text:find('projects folder "~/typed-notes"', 1, true) ~= nil
+		and st.error.text:find('item for free "mcp:typed"', 1, true) ~= nil and st.error.text:find((string.gsub(st.reason, "%.$", "")), 1, true) ~= nil
+		and #Fake.by_class(View.layer(st, R.ctx(roster)), "sph-error") == 1)
+	key("escape")
+	check("the second close drops it", st.sheet == nil and pending == nil)
+	held("")
+	patch(function(tree) J.set(tree, "owner", "hand") end)
+	draw()
+	act("sph:cancel")
+	check("a read-only sheet with nothing typed closes at once", st.sheet == nil)
+
+	-- The read-only sheet draws no field, so a key after its warning changes none.
+	held("")
+	type_over("folder", "~/typed-notes")
+	patch(function(tree) J.set(tree, "owner", "hand") end)
+	draw()
+	act("sph:cancel")
+	key("x", "x")
+	patch(function(tree) J.set(tree, "owner", "tools") end)
+	draw()
+	check("a key on the read-only sheet changes no field: the name is as before", st.sheet and st.sheet.field.text == "held"
+		and st.sheet.folder.text == "~/typed-notes")
+	patch(function(tree) J.set(tree, "owner", "hand") end)
+	draw()
+	act("sph:cancel")
+	key("x", "x")
+	key("escape")
+	check("and escape still closes it", st.sheet == nil and pending == nil)
 end
 
 return Cases

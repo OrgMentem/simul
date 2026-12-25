@@ -290,13 +290,6 @@ local function has_git(dir: string): boolean
 	return ok and yes == true
 end
 
--- The text of `dir/.git` when it is a file (a linked worktree's `gitdir:`
--- line), else nil: a folder or a missing file does not read.
-local function git_file(dir: string): string?
-	local ok, text = pcall(mount_fs.read, dir .. "/.git", 1024)
-	return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
-end
-
 -- Panes of the local machine, from `cx.hosts`. Nil when Tern cannot say, and
 -- then every pane is checked as local.
 local function local_panes(cx: WindowCx): { [number]: boolean }?
@@ -353,7 +346,11 @@ local function project_of(cwd: string, is_local: boolean): (string, string?, boo
 		local name, home = simul.repo(cwd, if is_local then function(dir: string): boolean
 			found = has_git(dir)
 			return found
-		end else nil, if is_local then git_file else nil)
+		end else nil, if is_local then function(dir: string): string?
+			-- A linked worktree's `gitdir:` line; a folder or a missing file does not read.
+			local ok, text = pcall(mount_fs.read, dir .. "/.git", 1024)
+			return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
+		end else nil)
 		if mount_fs.misses ~= misses then return mount_fs.checkout(cwd) or name, nil, false end
 		known = { name = name, home = home }
 		-- "No .git" of a checkout can be some seconds old, from before it was made.

@@ -1116,7 +1116,7 @@ function leads(session: string | undefined, parent: string): boolean {
 }
 // The live children of `session` (spawned by it or by a session it
 // continues, pid alive), from the feeds: their sessions, lineages and states.
-function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string }> {
+function liveChildren(session: string): Array<{ session: string; lineage: Lineage; state: string; forkedFrom: string[] }> {
 	const feeds = liveFeeds();
 	const out: Array<{ session: string; lineage: Lineage; state: string; forkedFrom: string[] }> = [];
 	for (const feed of feeds) {
@@ -6715,7 +6715,9 @@ export default function simulFeed(pi: FeedApi) {
 			for (const child of liveChildren(session)) {
 				const now = reportsTo(child.lineage, child.session, child.forkedFrom, kv).to;
 				kids.set(child.session, now);
-				if (!first && now !== (told.kids.get(child.session) ?? child.lineage.reports_to)) changed.push({ worker: child.session, lead: session, to: now });
+				// A worker that was forked since was heard of by the session it continues.
+				const heardOf = [child.session, ...child.forkedFrom].map(id => told.kids.get(id)).find(to => to !== undefined);
+				if (!first && now !== (heardOf ?? child.lineage.reports_to)) changed.push({ worker: child.session, lead: session, to: now });
 			}
 			if (changed.length > 0) {
 				if (f.ctx.isIdle?.() === false) return;

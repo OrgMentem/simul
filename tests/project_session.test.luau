@@ -18,7 +18,7 @@ local function window(rows)
 	w.cx = {
 		sessions = {
 			current = function(_)
-				return { id = w.shown, host = 1 }
+				return { id = w.shown, host = w.host or 1 }
 			end,
 			list = function(_)
 				return rows
@@ -156,6 +156,9 @@ do
 	local timers, failed, project = {}, {}, nil
 	local function timer(ms, fn) table.insert(timers, fn) end
 	local function look() return project end
+	-- The pane opened in a tab of session 10.
+	local function opened(world) world.tabs[10] = { 100 }; table.insert(world.panes, { pane = 300, tab = 100, focused = false }) end
+	opened(w)
 	local function fail(reason) table.insert(failed, reason) end
 	local function tick(cx) local fn = table.remove(timers, 1); if fn then fn(cx) end end
 	ok = PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side/spheres", "/u", fail)
@@ -164,7 +167,29 @@ do
 	project = "side"
 	tick(w.cx)
 	check("then it moves to its project's session", table.concat(w.calls, "|") == "move 300 20 false" and #timers == 0 and #failed == 0, table.concat(w.calls, "|"))
+	-- What you do while it waits: go to the project's session; or close the pane, move it, go into it, or show another host.
+	for what, act in {
+		target = function() w.shown = 20 end,
+		closed = function() table.clear(w.panes) end,
+		moved = function() w.tabs[10], w.tabs[30] = {}, { 100 } end,
+		focused = function() w.panes[1].focused = true end,
+		host = function() w.host = 2 end,
+	} do
+		w = window({ { id = 10, name = "tern-plugins", host = 1 }, { id = 30, name = "other", host = 1 } })
+		if what == "target" then w.cx.sessions.list(nil)[2] = { id = 20, name = "side", host = 1 } end
+		opened(w)
+		project = nil
+		PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side", "/u", fail)
+		act()
+		project = "side"
+		for _ = 1, PS.LOOKS + 5 do tick(w.cx) end
+		local want = if what == "target" then "move 300 20 false" else ""
+		check("late move, " .. what .. ": " .. (if want == "" then "nothing moves" else "it still moves"),
+			table.concat(w.calls, "|") == want and #timers == 0, table.concat(w.calls, "|"))
+	end
+	table.clear(failed)
 	w = window({ { id = 10, name = "tern-plugins", host = 1 } })
+	opened(w)
 	project = nil
 	PS.move_known(timer, w.cx, 300, look, "/u/checkouts/side", "/u", fail)
 	for _ = 1, PS.LOOKS + 5 do tick(w.cx) end

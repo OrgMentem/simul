@@ -278,6 +278,9 @@ do
 		check("and are kept once it is read", kept["/u/checkouts/fix"] ~= nil)
 		local forgot = {}
 		unread.forget = function(path) forgot[path] = true end
+		state("/u/work/app")
+		Spheres.project_facts("/u/checkouts/fix", nil, unread, reg, {})
+		table.clear(forgot)
 		state("/u/linked")
 		Spheres.project_facts("/u/checkouts/fix", nil, unread, reg, {})
 		check("a checkout name with another source is read again, the others are not", forgot["/u/checkouts/fix"] and not forgot["/u/checkouts/notes"])

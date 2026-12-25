@@ -349,11 +349,15 @@ local function project_of(cwd: string, is_local: boolean): (string, string?, boo
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
 	if known == nil then
-		local misses = mount_fs.misses
-		local name, home = simul.repo(cwd, if is_local then has_git else nil, if is_local then git_file else nil)
+		local misses, found = mount_fs.misses, false
+		local name, home = simul.repo(cwd, if is_local then function(dir: string): boolean
+			found = has_git(dir)
+			return found
+		end else nil, if is_local then git_file else nil)
 		if mount_fs.misses ~= misses then return mount_fs.checkout(cwd) or name, nil, false end
 		known = { name = name, home = home }
-		projects[key] = known
+		-- "No .git" of a checkout can be some seconds old, from before it was made.
+		if found or not is_local or mount_fs.checkout(cwd) == nil then projects[key] = known end
 	end
 	return known.name, known.home, true
 end
@@ -621,6 +625,8 @@ function Cross.folders()
 end
 -- Moves pane `pane`, just opened for `cwd`, to its project's session; a failure is logged.
 function Cross.to_session(cx: any, pane: number, cwd: string, what: string): (boolean, string?)
+	-- A session can come of it, so not from an answer that is older than the agent.
+	mount_fs.forget_checkout(cwd)
 	return require("./lib/project_session").move_known(tern.timer, cx, pane, function(now_cx: any): string?
 		local project, _, known = project_of(cwd, pane_is_local(now_cx, pane))
 		return if known then project else nil
@@ -2818,6 +2824,9 @@ end
 -- schedules again; the later one then finds its generation old. On older
 -- clients a lost callback must not block another event for more than 5 s.
 local soon: { at: number?, gen: number } = { at = nil, gen = 0 }
+-- A first answer from a checkout (lib/mount_fs.luau) can name a card's project.
+mount_fs.news = function() Cross.poll_soon(0) end
+
 function Cross.poll_soon(gap_ms: number)
 	local now = tern.now()
 	local at = math.max(now, last_poll + gap_ms)
@@ -4854,13 +4863,16 @@ local real_verbs = {
 		-- refuses a folder outside a repository. Check here so the error
 		-- arrives before the view jumps to the agent.
 		local repo: string? = cwd
-		local misses = mount_fs.misses
-		while repo ~= nil and not has_git(repo) do
+		-- You asked for it, so it looks on the disk itself.
+		local function on_disk(dir: string): boolean
+			local found, yes = pcall(tern.fs.exists, dir .. "/.git")
+			return found and yes == true
+		end
+		while repo ~= nil and not on_disk(repo) do
 			local up = string.match(repo, "^(.*)/[^/]+$")
 			repo = if up ~= nil and up ~= "" then up else nil
 		end
-		if repo == nil or mount_fs.misses ~= misses then
-			if mount_fs.misses ~= misses then return false, "Simul is still reading " .. cwd .. ". Try again" end
+		if repo == nil then
 			return false, "no git repository in " .. cwd
 		end
 		local infos = pane_infos(cx)

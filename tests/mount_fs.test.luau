@@ -96,6 +96,37 @@ do
 end
 
 do
+	-- Pauses do not pile up timers, and a checkout can come back.
+	local w = world()
+	local most, news = 0, 0
+	w.fs.news = function() news += 1 end
+	for _ = 1, 600 do
+		w.now += 1000
+		for i = 1, 5 do w.fs.exists("/u/checkouts/fix/" .. i) end
+		w.tick()
+		if #w.runs > 0 then w.answer(0) end
+		most = math.max(most, #w.timers)
+	end
+	check("a stall keeps few timers", most <= 2 and news == 0, tostring(most))
+	for _ = 1, 40 do w.now += 1000; w.fs.exists("/u/checkouts/fix/."); w.tick(); if #w.runs > 0 then w.answer() end end
+	check("the first answers are news", news >= 1 and news <= 3, tostring(news))
+	local before = w.fs.misses
+	check("the folder is gone", not w.fs.exists("/u/checkouts/fix/.") and w.fs.misses == before)
+	w.files["/u/checkouts/fix/."] = ""
+	for _ = 1, 3 do w.now += 1000; w.fs.exists("/u/checkouts/fix/."); w.tick(); if #w.runs > 0 then w.answer() end end
+	check("and is back within 3 s", w.fs.exists("/u/checkouts/fix/."))
+	w.fs.exists("/u/checkouts/late")
+	w.tick()
+	w.answer()
+	w.now += MountFs.GONE_MS + 1
+	before = w.fs.misses
+	check("an old 'not there' that nobody asked again is no answer", not w.fs.exists("/u/checkouts/late") and w.fs.misses == before + 1)
+	w.fs.forget_checkout("/u/checkouts/fix/src/deep")
+	before = w.fs.misses
+	check("a checkout starts again", not w.fs.exists("/u/checkouts/fix/.") and w.fs.misses == before + 1)
+end
+
+do
 	-- One path that hangs or fails does not cost the others their answer.
 	local w = world()
 	w.files["/u/checkouts/b"], w.files["/u/checkouts/c"], w.files["/u/checkouts/d"] = "b", "?", "d"
@@ -170,7 +201,7 @@ end
 do
 	local w = world()
 	check("the checkout that holds a path", w.fs.checkout("/u/checkouts/fix/src/a") == "fix" and w.fs.checkout("/u/checkouts/fix") == "fix"
-		and w.fs.checkout("/u/checkouts") == nil and w.fs.checkout("/u/work") == nil)
+		and (w.fs.checkout("/u/checkouts")) == nil and w.fs.checkout("/u/work") == nil)
 	w.files["/u/checkouts/fix/.git"] = "gitdir: g\n"
 	w.fs.exists("/u/checkouts/fix/.git")
 	w.tick()

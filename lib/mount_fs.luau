@@ -20,10 +20,11 @@ local MountFs = {}
 
 MountFs.FRESH_MS = 10000 -- an older answer is asked again when somebody needs it
 MountFs.KEEP_MS = 600000 -- an answer that nobody needed for this long goes
+MountFs.GONE_MS = 60000 -- "not there" goes sooner: a checkout can come back under its name
 MountFs.READ_MS = 3000
 MountFs.BATCH = 256
 -- After a child that gave nothing: the next one waits this long, doubled up to PAUSE_MAX_MS.
-MountFs.PAUSE_MS, MountFs.PAUSE_MAX_MS = 5000, 60000
+MountFs.PAUSE_MS, MountFs.PAUSE_MAX_MS = 5000, 30000
 
 -- `kind`: "-" not there, "d" a folder, "f" a file, "o" anything else; nil
 -- before the first answer. `text`: a file's content, once somebody read it.
@@ -90,7 +91,8 @@ function MountFs.of(api: any): any
 	local reading = false
 	local planned: number? = nil -- when the next child may start
 	local pause, paused_until, swept = 0, 0, 0
-	local out: any = { misses = 0 }
+	-- `news`: called after a child that gave the first answer to a question.
+	local out: any = { misses = 0, news = nil :: (() -> ())? }
 
 	local function inside(path: string): boolean
 		if mount == nil then return false end
@@ -143,6 +145,7 @@ function MountFs.of(api: any): any
 			reading = false
 			local at = api.now()
 			local got = MountFs.answers(if type(result.stdout) == "string" then result.stdout else "")
+			local first = false
 			for i, answer in got do
 				local ask = asked[i]
 				if ask == nil then break end
@@ -151,15 +154,21 @@ function MountFs.of(api: any): any
 					fail(entry, at)
 					continue
 				end
+				first = first or entry.kind == nil
 				entry.kind, entry.size, entry.at, entry.failed = answer.kind, answer.size, at, 0
 				entry.text = if answer.kind == "f" and ask.limit > 0 and answer.size <= ask.limit then answer.text else nil
 				-- Somebody asked for more of it while the child ran.
-				entry.again = if entry.limit > ask.limit then 0 else at + MountFs.FRESH_MS
+				-- A folder that is gone can come back: its card says so.
+				local gone = answer.kind == "-" and string.sub(ask.path, -2) == "/."
+				entry.again = if entry.limit > ask.limit then 0 else at + (if gone then 2000 else MountFs.FRESH_MS)
 			end
 			local stuck = asked[#got + 1]
-			-- The limit is the batch's: only a child that gave nothing blames its first path.
+			-- The limit is the batch's: only a child that gave nothing blames its first path, with the rest of that checkout.
 			if stuck ~= nil and #got == 0 then
-				fail(stuck.entry, at)
+				local checkout = out.checkout(stuck.path)
+				for _, other in asked do
+					if out.checkout(other.path) == checkout then fail(other.entry, at) end
+				end
 				pause = math.min(math.max(pause * 2, MountFs.PAUSE_MS), MountFs.PAUSE_MAX_MS)
 				paused_until = at + pause
 			else
@@ -170,6 +179,7 @@ function MountFs.of(api: any): any
 				waiting = {}
 				for _, fn in tell do fn() end
 			end
+			if first and out.news then out.news() end
 			if stuck ~= nil or more then plan(0) end
 		end)
 		if not ok then
@@ -200,13 +210,16 @@ function MountFs.of(api: any): any
 			entry = { size = 0, limit = limit, at = 0, again = 0, used = now, failed = 0 }
 			entries[path] = entry
 		end
+		if now - entry.used > (if entry.kind == "-" then MountFs.GONE_MS else MountFs.KEEP_MS) then
+			entry.kind, entry.text, entry.again = nil, nil, 0
+		end
 		entry.used = now
 		if limit > entry.limit then
 			entry.limit = limit
 			if entry.kind == "f" and entry.text == nil then entry.again = 0 end
 		end
-		if not reading then
-			if now >= entry.again then plan(0) elseif entry.kind == nil then plan(entry.again - now) end
+		if not reading and (now >= entry.again or entry.kind == nil) then
+			plan(math.max(entry.again, paused_until, now) - now)
 		end
 		return entry
 	end
@@ -232,11 +245,13 @@ function MountFs.of(api: any): any
 	end
 
 	-- The name of the checkout that holds `path`; nil outside the mount. It is
-	-- also the project's name, except in a repository inside the checkout.
-	function out.checkout(path: string): string?
-		if mount == nil then return nil end
+	-- also the project's name, except below a repository inside the checkout
+	-- and in a checkout without Git.
+	function out.checkout(path: string): (string?, string?)
+		if mount == nil then return nil, nil end
 		local root = if Spheres.under(path, mount) then mount else Spheres.known_mount(mount)
-		return if Spheres.under(path, root) then string.match(string.sub(path, #root + 2), "^[^/]+") else nil
+		local name = if Spheres.under(path, root) then string.match(string.sub(path, #root + 2), "^[^/]+") else nil
+		return name, if name then root .. "/" .. name else nil
 	end
 
 	-- Forgets the answers below `folder`: its name can come back as another folder.
@@ -244,6 +259,11 @@ function MountFs.of(api: any): any
 		for path in entries do
 			if Spheres.under(path, folder) then entries[path] = nil end
 		end
+	end
+
+	function out.forget_checkout(path: string)
+		local _, folder = out.checkout(path)
+		if folder ~= nil then out.forget(folder) end
 	end
 
 	-- Calls `fn` once, after the next answers.

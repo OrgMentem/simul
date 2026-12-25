@@ -1550,18 +1550,18 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 	if ovnfs.sources == nil then
 		local text = read_text(fs, ovnfs.file, 4 * 1024 * 1024)
 		if text ~= ovnfs_text then
-			ovnfs_text = text
-			local old = ovnfs_last
+			local first, old = ovnfs_text == nil, ovnfs_last
 			ovnfs_last = if text then Spheres.ovnfs_sources(text, if host and host.json then host.json.decode else nil) else {}
 			-- What lib/mount_fs.luau knows of a checkout does not hold for another one with its name.
-			if fs.forget then
-				for name, dir in old do
-					if ovnfs_last[name] ~= dir then
-						fs.forget(ovnfs.mount .. "/" .. name)
-						fs.forget(Spheres.known_mount(ovnfs.mount) .. "/" .. name)
-					end
+			if fs.forget and not first then
+				local function forget(name: string)
+					fs.forget(ovnfs.mount .. "/" .. name)
+					fs.forget(Spheres.known_mount(ovnfs.mount) .. "/" .. name)
 				end
+				for name, dir in old do if ovnfs_last[name] ~= dir then forget(name) end end
+				for name in ovnfs_last do if old[name] == nil then forget(name) end end
 			end
+			ovnfs_text = text
 		end
 		ovnfs.sources = ovnfs_last
 	end

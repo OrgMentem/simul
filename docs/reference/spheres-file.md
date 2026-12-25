@@ -417,8 +417,9 @@ The live spheres file stays at its path. Git never writes it.
   Use `simul kit git policy start --yes` to do the same from the command line.
 - Kit records each program write to the spheres file. Then Kit commits a copy
   as `policy/spheres.json` in the Kit folder, one commit for each change.
-- `policy/spheres.json` is a snapshot. No reader opens it. Do not edit it:
-  Simul, omp and the CLI read only the live file.
+- `policy/spheres.json` is a snapshot. Do not edit it: Simul, omp and
+  the CLI take the policy only from the live file. Kit reads the snapshot for
+  **Restore** and for a second host.
 - A hand edit or another tool's write shows as **Spheres file: changed outside Kit**
   in **Commit outside changes**. Review the diff there and commit it.
 - Kit makes no copy of a file in which it recognises a plaintext secret. It can

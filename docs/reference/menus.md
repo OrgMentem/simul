@@ -28,10 +28,10 @@ also has the copies.
 | Command | Does |
 | --- | --- |
 | **Open pane** | Go to the agent's pane, on the device where you choose it. Only small panes and the phone show it; elsewhere, press `⏎`. A parked or exited agent does not have it. |
-| **Snooze** | Move an agent's card from **Needs you** to **Idle** until it wakes. |
+| **Snooze** | Move an agent's card from **Needs you** to **Idle** until it wakes. For an agent that waits for you in the middle of its turn, it does the same as **Dismiss**. |
 | **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. An agent that waits for you in the middle of its turn goes back to **Working**. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
-| **Restart on omp** *version* | Restart an idle agent on an older omp at once. If Simul does not know the target version, it shows **Restart on newer omp**. |
+| **Restart on omp** *version* | Restart an idle agent on an older omp at once. If it has background jobs or subagents, a sheet asks first. If Simul does not know the target version, it shows **Restart on newer omp**. |
 | **Restart it (Tern stopped drawing it)** | Restart an omp pane that Tern does not draw: at once while it is idle; while it works or waits, the restart sheet asks first. In **Needs you**, use **Restart** on the card. |
 | **Join parent's crew** | Makes a child that reports to you report to its parent, which becomes its lead. |
 | **Leave crew (reports to you)** | Makes a child that reports to its parent report to you instead. |
@@ -40,7 +40,7 @@ also has the copies.
 If omp can compact while idle, the snooze must end before compaction.
 On a [crew](../guide/crews.md) card, **Snooze** snoozes every member that needs you.
 It needs at least one of them with a warm cache.
-The card wakes when the first warm member reaches its wake time, or when a member needs you again. All its snoozed members wake together.
+The card wakes when the first warm member reaches its wake time, or when a member needs you again. All its snoozed members wake together. A member that waits for you in the middle of its turn is dismissed, not snoozed.
 **Wake: back to needs you** also wakes them all.
 See [The prompt cache and cold returns](../decides/prompt-cache.md).
 
@@ -211,7 +211,7 @@ window size, the session's role, model and thinking level, or a cache note.
 
 | Where | Entries |
 | --- | --- |
-| Project header or space between lines | **Run**, **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Move to a sphere** opens [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) with the project picked. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them. It needs at least two such agents in the project. |
+| Project header or space between lines | **Run**, **Open terminal here**, **Open in git block**, **Copy path**, **Copy header text**. **Move to a sphere** opens [Edit spheres](../guide/spheres-and-focus.md#edit-spheres) with the project picked. **Dismiss all that need you** moves agents from **Needs you** to **Idle** without closing them, or back to **Working** when they wait for you in the middle of their turn. It needs at least two such agents in the project. |
 | Past session's line | **Open terminal here**, **Copy session file path**, **Copy path**, **Copy resume command**, **Copy line text**. |
 | Row for an agent in a closed window | **Open terminal here**, **Copy path**, **Copy row text**. |
 | Option in an omp dialog | **Add a note** opens the [note field for that option](../guide/dialogs.md#add-a-note-to-an-option). |

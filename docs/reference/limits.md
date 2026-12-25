@@ -223,7 +223,7 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - Simul can miss an agent it does not recognise until the agent replies or reports a model.
 - Some status details appear only in the pane. Simul cannot show an agent that Tern does not list.
 - When omp takes another agent's message during a turn, it keeps the turn's sender. A message you type during a turn starts a new one.
-- An agent's message waits until the receiving agent is free. It does not go into the recipient's draft or answer an open form.
+- An agent's message starts a turn of an idle agent. A working agent takes it into its turn, after its running tool calls. It does not go into the recipient's draft or answer an open form.
 - omp treats a message from another agent as that agent's message. It does not treat it as yours.
 - If omp cannot receive an agent's message, the sending agent can report that the receiver needs a restart.
 

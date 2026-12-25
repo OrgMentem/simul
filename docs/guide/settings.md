@@ -26,13 +26,15 @@ for access there.
 
 Automatic installation requires both versions to have three numeric parts.
 The major numbers must match, and the version must be newer.
-For example, `1.2.3` to `1.2.4` and `1.2.3` to `1.3.0` qualify. `1.2.3` to
+A version that you skipped does not install. A copy installed from a Git
+address, pinned to a version or missing its release clone never updates
+automatically. For example, `1.2.3` to `1.2.4` and `1.2.3` to `1.3.0` qualify. `1.2.3` to
 `2.0.0` needs **Update**.
 
 An open sheet, an edit on a project page or a typed reply draft in any Simul
 window delays installation. So do answers on a card's form that are not sent,
 and an open draft, picks or sheet in Edit spheres. A new-agent prompt counts
-as an open sheet.
+as an open sheet. A send or another action on its way delays it too.
 Simul checks activity about once a second. It reports a change on the next
 check or renews an unchanged report once it is 5 seconds old. A busy
 report counts for up to 15 seconds after its last renewal.
@@ -59,8 +61,10 @@ With **Everywhere**, the banner shows in these places:
   on the banner opens the card there.
 
 The banner never covers a reply field, **Find**, a sheet or an edit on a
-project page. It waits until you close them, for up to 20 seconds. One
-banner shows at a time, the oldest first, and `+N` counts the others.
+project page. It waits until you close them, for up to 20 seconds. The
+oldest banner shows first, and `+N` counts the others. In **Needs you**, two
+can show at once: on the left for a card above the open one, on the right for
+a card below it.
 
 ### Tern
 
@@ -127,7 +131,8 @@ does nothing.
 ### Classifier
 
 With omp, the classifier can read a turn that ends on its own, without an
-open dialog or a blocked to-do. omp uses your account quota. See
+open dialog or a blocked to-do. It also reads a working agent's newest text
+when the agent writes nothing more for 15 seconds. omp uses your account quota. See
 [Privacy and data](../reference/privacy.md#finished-turn-classifier) for
 what the request includes.
 
@@ -282,7 +287,8 @@ With **Sphere source** set to **Regex**, the **Regex** field previews the
 folders that match the pattern. The pattern saves when you leave the field
 or press `⏎`. It changes no sphere: **Sync spheres** adds a sphere for each
 new match and removes the spheres the pattern made that it no longer
-matches. Its label counts both. A pattern that matches no folder, or more
+matches, except a sphere with other settings or folders, or one that the
+spheres file uses elsewhere. Its label counts both. A pattern that matches no folder, or more
 than eight, stays in the field with the reason and is not saved.
 
 #### Sphere setup
@@ -345,9 +351,10 @@ In the **Classifier model** field, leaving saves only one of these:
 - a row that you chose with the arrow keys;
 - text that is exactly a listed role or model.
 
-Other text does not save, even when the first row is highlighted. It stays
-in the field as a draft with **choose a row**. Text that cannot be a role
-or model name shows that reason instead. To save the text as you typed it,
+Other text does not save, even when the first row is highlighted. Simul
+keeps it as a draft that comes back when you open the field again, and a
+notice says **choose a row**. For text that cannot be a role or model name,
+the notice gives that reason instead. To save the text as you typed it,
 choose its **omp resolves it** row, below the model rows. `⏎` saves the
 highlighted row.
 Leaving an empty search that you did not move through changes nothing.
@@ -357,5 +364,6 @@ notice names it if the sheet closed. Open the field again to correct it. A
 reload of Simul drops a value that was not saved.
 
 If another window moved the quick action that you edit, your edit saves to
-it. If another window changed or removed it, your text waits in
-**Add action**.
+it. If another window changed its button text or message, or removed it,
+your text waits in **Add action**. If it changed only the states or how the
+action goes, your text waits on that action.

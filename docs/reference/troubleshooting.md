@@ -10,9 +10,9 @@ once, as does **Restart on omp** *version* in its
 [card menu](menus.md#change-an-agents-state). Its card lights when the
 restart is done. If background jobs or subagents still run in the agent, the
 restart sheet names them and asks first, because a restart stops them.
-`r` on a `not drawn` card restarts that agent at once when it is idle; when
-it works or waits, the restart sheet says that its turn stops or its question
-closes, and asks first.
+`r` on a `not drawn` card restarts that agent at once when it is idle and has
+no background jobs or subagents. Otherwise the restart sheet says what stops,
+or that its question closes, and asks first.
 
 Elsewhere, **Restart older omp** `r` in **Agents** reviews all idle agents
 on an older omp. On the phone, the command and count are in the lane
@@ -89,7 +89,7 @@ reopen the window with its agents intact. To reach them without a restart,
 use [Find](../guide/find-sessions.md#find-an-agent); the row's window tag
 identifies their window.
 
-The closed-window note, or the entry in the **Projects** toggle's long-press
+The closed-window note, or the entry in the **Arena** toggle's long-press
 menu on the phone, opens Find for that window. It appears only when
 **All windows** is off and at least one agent in the closed window needs you.
 
@@ -106,9 +106,9 @@ closes, Simul reports the closure and the row leaves. Resume from the
 project's past sessions.
 
 If a closed window does not answer a check, its rows stay as the last answer
-left them. Such a row shows **no answer** and the time since that answer, or no time
-if the window has not answered since Simul reloaded. It
-leaves when the window answers without that agent, when Tern no longer has the
+left them. Such a row shows **no answer** and the time since that answer. It
+shows no time if Simul reloaded after that answer and before the first check that
+the window missed. It leaves when the window answers without that agent, when Tern no longer has the
 window, or when you open the window again.
 
 Simul checks closed windows every five minutes and whenever a window opens

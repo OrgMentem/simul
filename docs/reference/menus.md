@@ -32,7 +32,7 @@ also has the copies.
 | **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. An agent that works but waits for you to act outside the chat goes back to **Working**. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version* | Restart an idle agent on an older omp at once. If it has background jobs or subagents, a sheet asks first. If Simul does not know the target version, it shows **Restart on newer omp**. |
-| **Restart it (Tern stopped drawing it)** | Restart an omp pane that Tern does not draw: at once while it is idle; while it works or waits, the restart sheet asks first. In **Needs you**, use **Restart** on the card. |
+| **Restart it (Tern stopped drawing it)** | Restart an omp pane that Tern does not draw: at once while it is idle and has no background jobs or subagents; otherwise the restart sheet asks first. In **Needs you**, use **Restart** on the card. |
 | **Join parent's crew** | Makes a child that reports to you report to its parent, which becomes its lead. |
 | **Leave crew (reports to you)** | Makes a child that reports to its parent report to you instead. |
 
@@ -74,7 +74,7 @@ act on one agent of the crew. They appear only in the menu of its tab.
 
 | Command | Does |
 | --- | --- |
-| **New agent here** | Opens the [new agent sheet](../guide/new-agent.md) for the agent's folder. In **Projects**, `n` still works, and **New agent** is available when the **Agents** layer places it in the header. |
+| **New agent here** | Opens the [new agent sheet](../guide/new-agent.md) for the agent's folder. In **Projects**, `n` still works, and **New agent** is available when the **Agents** layer places it in the header or the row. |
 | **Run** | Lists the project's [commands](../guide/run-commands.md#run-from-a-header-menu). Active runs offer **Stop**, and runs with a URL also offer **Open**. An agent's menu uses its project's folder. |
 | **Open terminal here** | Open and focus a shell tab in the item's folder. If the folder no longer exists, Simul shows an error. |
 | **Open in git block** | Open the repository in Tern's git block. This works when the **Git** chip is off or the repository has no changes. |
@@ -128,6 +128,7 @@ The quick replies on an open card offer **Edit quick actions**, which opens
 | **Copy card text** | The whole closed card, including its header and preview or steps. This also applies to a card open inside a project when it has no field. |
 | **Copy header text** | The target header on an open card, a crew or a project. |
 | **Copy tab text** | A crew member's tab or its row in the member list. |
+| **Copy update text** | The need or work update of the open tab on a crew card. |
 | **Copy tab row text** | The tabs or the member list of an open crew card. |
 | **Copy cache line text** | The open card's cache line. |
 | **Copy context line text** | The open card's context line. |
@@ -139,13 +140,15 @@ The quick replies on an open card offer **Edit quick actions**, which opens
 Visible-text entries such as **Copy card text** and **Copy line text** include
 the symbols and counts you see. A check on the source row confirms the copy.
 The resume command uses quoting for POSIX shells and fish. Simul does not copy
-it if a path contains a control character. Simul offers the turn's copies
-only for an agent whose turn this Mac reads.
+it if a path contains a control character. Simul offers
+**Copy prompt**, **Copy answers** and **Copy turn** only for an agent whose
+turn this Mac reads.
 
 When a menu has two or more copy entries, Simul puts them under one **Copy**
 submenu. A menu with one copy entry shows it directly. In small panes, two
 copy entries also show directly. The last entry copies the held text, such
-as **Copy card text** or **Copy header text**.
+as **Copy card text** or **Copy header text**. The menu of a message on an
+open card shows its copies directly and has no entry for the held text.
 
 ## Change omp's context or model
 
@@ -161,7 +164,7 @@ change to another session.
 
 | Command | Does |
 | --- | --- |
-| **Compact context…** | Opens the compaction sheet. It says what the next send costs as is and gives one button for the recommended method. **Other choices** lists **Summary** (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact**, **Shake** and **Leave as is**, each with the context after it and its cost through the next send. A tap on a choice runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. |
+| **Compact context…** | Opens the compaction sheet. It says what the next send costs as is and gives one button for the recommended method. **Other choices** lists **Summary** (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact**, **Shake** and **Leave as is**, each with the context after it and its cost through the next send. A tap on a choice runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. While the agent works, **Snapcompact** and **Shake** wait for the turn to end, and Simul refuses them if the reply field holds your text. |
 | **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. |
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 

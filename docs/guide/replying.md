@@ -121,8 +121,9 @@ answer or cancel a question, the button is beside the time under your answers.
 When Tern has hibernated the agent, the rewind wakes it first and shows your
 messages when omp is back.
 
-The pick starts on the most recent message, at the end of the card's text:
-omp's last answer, or your message of the turn that works. **Rewind here** is
+The pick starts on the newest point, at the end of the card's text: omp's
+last answer, the message of the turn that works, or the band of a compaction
+that came after them. **Rewind here** is
 off there when omp is at that point already. Tap a message or an answer to
 move the pick there. The arrows in the row, or `j` and `k`, move it too. Messages and
 answers show in full. The pick gets a dashed edge, and what the
@@ -144,15 +145,15 @@ compacted and the summary's first goal. It is two points you can pick:
 of yours, omp goes back to the point before it, keeps the first version as a
 branch, and puts the message in its composer, unless you typed a draft
 there, which stays. The message waits in the card's reply field at once,
-ready for an edit and a send. For an answer, omp goes on from that answer.
+ready for an edit and a send, unless that field holds a draft of yours. For an answer, omp goes on from that answer.
 If omp does not rewind, the card says why on the line at the pick. **×** at
 the left of the row (or `esc`) or a tap on the card's header closes the
 rewind.
 
 After a rewind from the card, an undo button shows in the reply field, until
 the agent's next turn or for 10 minutes. It returns omp to where it was,
-once, and takes the message out of both fields. While omp rewinds or undoes,
-a spinner shows in the field. The list button in the row (**Every step**, or
+once, and takes the message out of both fields. While omp rewinds, **Rewind here**
+pulses; while omp undoes, a spinner shows in the field. The list button in the row (**Every step**, or
 `p`) opens omp's own rewind page in Simul's place instead, with every step and
 fork, for a rewind to a step inside a turn.
 
@@ -189,9 +190,12 @@ field empties.
 
 Messages waiting in omp show above the field: steers first, then follow-ups,
 oldest first in each list. A row leaves when the message shows in the
-transcript. The pencil on a row takes the message out of omp's queue and puts
-its text back in the field as your draft, with the row's warning if it has
-one. It joins any text there, and a text that waits stops waiting. A row that did not go waits while a send from the field is on its way.
+transcript. omp gives back one message at a time: the last steer, else the
+last follow-up. The pencil on that row takes the message out of omp's queue
+and puts its text back in the field as your draft. It joins any text there,
+and a text that waits stops waiting. A row that did not go has its own pencil,
+and its warning comes back with the text. It waits while a send from the field
+is on its way.
 
 A card with no reply field, such as one that asks a question or is parked,
 shows the messages omp does not hold, each with a copy button and **×**. When
@@ -206,8 +210,9 @@ folded paste waiting there blocks them until you send or clear it in the pane.
 Attachments travel in the draft as numbered tokens, so the text stays
 readable:
 
-- `⌘V` with an image on the clipboard, or an image file copied in Finder,
-  saves it and inserts a token with a thumbnail. Simul previews PNG, JPEG, GIF
+- `⌘V` with an image on the clipboard saves it and inserts a token with a
+  thumbnail. An image file copied in Finder gets a token too, but Simul makes
+  no copy: keep the file until you send. Simul previews PNG, JPEG, GIF
   and WebP. The phone has its own [image paste](phone.md#paste-an-image).
 - `@` and a full path attaches that file, in any field. A path with spaces
   needs double quotes.
@@ -222,8 +227,8 @@ goes: **Inline**, the default, sends the text, **Wrapped** puts it in
 always sends the text itself. Tern's **Allow paste?** keeps the line breaks
 with either choice.
 
-An intact token reaches omp as an `@` mention of the saved file, and an edited
-token goes as plain text. A tap on an image's thumbnail, number or size opens
+An intact image token reaches omp as an `@` mention of the file, and an intact
+paste token goes the way its tile says. An edited token goes as plain text. A tap on an image's thumbnail, number or size opens
 it larger in Tern's image viewer, also while you type; on the phone the
 keyboard can go down. A cut or copy of a token puts the pasted text, or the
 image's `@` mention, on the clipboard. When you select the text yourself and
@@ -351,7 +356,7 @@ stays still and a mark or the quick reply's button shows that message.
 | --- | --- | --- |
 | The send arrow breathes, as an arrow, a clock or a stop sign | Your text is on its way, omp holds it or it waits for the turn to end, or the turn stops first. When a step such as a compaction runs first, the arrow shows that step. Its tooltip says which. | Nothing. |
 | A red mark in place of **×** | A send, a role change or the undo of a rewind did not go through. A bubble above the context line says why. | Closes the bubble and brings **×** back, with your text kept. |
-| An amber mark in place of **×** | Simul asks before a send that may run code or arrive twice. A bubble above the context line says which. | Closes the bubble. Before code, it takes the warning back. After `Delivery not confirmed`, the next send still asks. |
+| An amber mark in place of **×** | Simul asks before a send that may run code or arrive twice, or a rewind gave a message back without its images or left it in omp's field. A bubble above the context line says which. | Closes the bubble. Before code, it takes the warning back. After `Delivery not confirmed`, the next send still asks. |
 | A spinner or another waiting mark | Simul wakes the agent, omp works on a command, or a command from the card's menu waits. The empty field shows the words, unless it offers omp's guess. | Shows or hides the words in a bubble. |
 
 A mark can also keep what omp said after a command, and it works as a waiting
@@ -368,8 +373,8 @@ Simul confirms each send in the way the agent allows:
   extension reports this, so Simul does not read omp's screen.
 - A command to omp: an outcome appears. Simul's omp extension reports what
   omp did with each command: `/handoff`, `/compact` with any method,
-  `/btw`, `/switch`, a command omp does not know, and code. `/switch` counts
-  only when the model changes. Continue counts when the agent starts a new
+  `/btw`, `/switch`, a command omp does not know, and code. `/switch` to
+  another model counts only when the model or its thinking level changes. Continue counts when the agent starts a new
   turn. The result does not depend on the words omp shows.
 - Any other agent, or an omp that runs without Simul's extension: Tern typed
   the text. While Tern holds it for a pane that is not ready, the reply stays

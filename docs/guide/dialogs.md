@@ -67,8 +67,8 @@ lines with the prompt last.
 
 - With an omp that takes the answer for one console
   ([omp PR #23156](https://github.com/can1357/oh-my-pi/pull/23156)), the
-  card shows a field. Type the answer and press Return: the text and Return
-  go to that console only. If the console closed or changed first, nothing
+  card shows a field. Type the answer and send it as you send a reply, or
+  tap **Answer**: the text and a Return go to that console only. If the console closed or changed first, nothing
   goes, and the card says so.
 - Text that was in the field before the console came stays a reply: it
   does not go to the console, also after you edit it. Text that you typed
@@ -137,7 +137,8 @@ checks delivery as follows:
 - A newer answer to the same pane confirms the earlier one, even if quick
   answers bring the original question back between checks.
 - If the dialog stays the same for 5 seconds, Simul reports
-  `omp did not take the answer`.
+  `omp did not take the answer`. For a tool call, it says that omp still
+  asks, because a second, equal call can wait.
 
 For a form submission, Simul gives omp 20 seconds to take the answers.
 If it still waits after that, it reports `omp did not take the answers in time`.
@@ -183,7 +184,8 @@ cancelled the question.
 
 When you cancel a question, omp ends the agent's turn. The card stays in
 Needs you. Under what the agent said, a dashed box headed
-**Question cancelled** shows the question and its options. Reply in the
+**Question cancelled** shows the question and its options, except for a
+cancelled deck. Reply in the
 field to answer it in your own words.
 
 ## Answer in the pane

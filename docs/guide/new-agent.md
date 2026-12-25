@@ -11,8 +11,8 @@ the agent on your Mac.
 **New agent** `n` in **Agents** starts with **Find a project**. To skip the
 list, use [**New agent** `n` in **Projects**](projects-view.md#new-agent) or
 [**New agent here**](../reference/menus.md#open-a-folder-or-a-new-agent) on an
-agent's card. The first uses the selected project; the second uses the agent's
-folder.
+agent's card. The first uses the selected project, or opens
+the list while no line shows as selected; the second uses the agent's folder.
 
 A project's activity line names the agent that last changed state, or can
 name the latest past session if no agent remains. The age counts from the
@@ -34,8 +34,8 @@ project's last activity.
   then the project name.
 
 An absolute path or a path starting with `~` can open an agent in that folder.
-If projects match the path, the folder comes after them, unless a project is
-that folder. `~` alone is your home folder, first in the list. The folder must
+If projects in the shown spheres match the path, the folder comes after them,
+unless a project is that folder. `~` alone is your home folder, first in the list. The folder must
 already exist. To create it,
 use **New project**. In **Find a project**, `esc` first clears the query, then
 closes the list. On the phone, tap **Find a project** if the keyboard stays
@@ -134,8 +134,9 @@ Each form starts with the `default` role and `auto` thinking.
 - **git init** starts on when you name a new project. It tells Simul to
   initialise a Git repository in that project.
 - The model control cycles through `default`, the roles of omp's role cycle
-  (`cycleOrder`) and `plan`. Its picker lists every role and searches role and model names and selectors, and groups models by
-  provider. A model you choose by name becomes the session's `temporary`
+  (`cycleOrder`) and `plan`, without the roles that have no model. Its picker lists `default` and each role
+  whose setting names a `provider/model`. It searches role and model names and
+  selectors, and groups models by provider. A model you choose by name becomes the session's `temporary`
   model. You can still cycle through your roles in omp, including `default`.
 - Thinking cycles through `auto`, `off`, `low`, `medium`, `high`, `xhigh`
   and `max`. `auto` keeps the role's level. A fixed level lasts until you
@@ -169,8 +170,8 @@ session where you opened the form.
   and shows the reason. Check the path, folder contents or Git as indicated.
   If Tern refuses the first message, Simul closes the new tab.
 - **The new agent did not take its first message:** After Tern accepts the
-  send, Simul watches for an omp refusal for up to 120 seconds. The watch
-  ends when the message appears in the transcript. Simul reports a refusal
-  if omp shows an error and puts the same text back in its field instead of
-  queuing it. Fix the problem in the pane, such as an expired login, and
-  send the text again from omp's field.
+  send, Simul watches the message for up to 120 seconds. The watch ends when
+  omp takes the message. If omp shows an error and puts the text back in its
+  field, fix the problem in the pane, such as an expired login, and send the
+  text again from there. If the agent ends first or Tern cannot deliver the
+  message, Simul puts the text on the clipboard.

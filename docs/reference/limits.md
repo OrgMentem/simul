@@ -16,7 +16,7 @@ See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pa
   attached devices every ten seconds and on a key press. Until it detects
   the departure, Return on the Mac can add a line. `⌘⏎` still sends.
 - While the pane keeps the phone's size, or in a Mac pane shorter than about
-  500 px or narrower than about 640 px, the eye's spheres and the layers menu
+  420 px or narrower than about 640 px, the eye's spheres and the layers menu
   rise over the start of the bottom row instead of over Find.
 - After the phone returns, Simul can take about two seconds to detect it.
   During that time, Return on the phone can send instead of adding a line.
@@ -79,17 +79,15 @@ for which parts of a conversation Find searches and how many results it shows.
 - Results grow during the first scan.
 - New sessions can take five minutes to appear in Find, a project's count
   of older sessions or its session explorer. Opening Find requests a refresh.
-- If no sphere has a projects folder, a fallback folder setting can still
-  name a folder that a sphere excludes as a projects folder.
 - In Projects, Find does not match branch names.
-- The line of Forge and provider facts does not open with a tap.
+- On the phone, a line of Forge facts does not open with a tap, and neither does a provider's line that opens a file or a link. Forge counts from a provider have no link on any device.
 - Git facts show local state. Simul does not fetch or show how far behind a branch is.
 - A provider's chip does not offer provider actions. See [Layer providers](layer-providers.md) for where providers run and what they can add.
 - Simul requests facts at intervals. See [When Simul calls it](layer-providers.md#when-simul-calls-it) for other ways to refresh them.
 - On the [new agent](../guide/new-agent.md) message page, layers other than Agents need a visible project card. A layer that is off has no panel.
 - If you leave the message page before a provider returns a draft, Simul does not fill the message.
-- With the layers menu open, a tap or key outside it closes the menu without acting on the control behind it.
-- A tap outside a card's line order list or an ⓘ closes it and still acts on what you tap.
+- With the layers menu open, a tap outside it closes the menu without acting on the control behind it. Only a tap on **Find** also opens Find. `esc` closes the menu; other keys act as usual.
+- A tap outside a card's line order list only closes the list. A tap outside an ⓘ closes it and still acts on what you tap.
 
 ## Edit spheres
 
@@ -301,8 +299,8 @@ See [Simul keys](keys.md) for lane navigation and
 - Simul moves expired files to the Trash with `/usr/bin/trash` (macOS 14 and
   later). Without it, expired files stay in the folder, off the chip, and
   Simul logs one warning.
-- The chip shows in only one field at a time. A crew member's reply shows it
-  only while you type in it.
+- The chip shows in only one field at a time. On a crew card, that is the
+  reply of the open tab.
 - On the phone, while you type, a tap on an image's tile under the reply field
   opens Tern's image viewer and closes the keyboard. A drag that starts on the
   tile also closes the keyboard; start the drag between or beside the tiles
@@ -660,7 +658,7 @@ See [Why an agent needs you](../decides/index.md) for how Simul picks a reason.
 - An incomplete or very long transcript can leave out earlier text or text between tool calls.
 - If a quote does not match the reply, the card can show the opening of the last message instead.
 - A new model can take ten minutes to appear under [**Classifier model**](../guide/settings.md#classifier). You can type its name sooner.
-- If Simul cannot reach omp or three calls in a row time out after 14 seconds each, Simul uses phrase rules for ten minutes.
+- Simul uses phrase rules for ten minutes when it cannot reach omp, when omp answers with an error such as a rate limit, or when three calls in a row time out after 14 seconds each.
 - One timeout leaves that turn to phrase rules. A refusal also uses phrase rules for that turn without starting a pause.
 - **Classifier model** shows the latest failure for the selected model.
   If that failure pauses the classifier, the notice also gives the end time.

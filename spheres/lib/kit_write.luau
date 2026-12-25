@@ -2818,10 +2818,12 @@ function Write.act(st, act, value, row_item)
 		and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice" and act ~= "kit-w-stage-again" and act ~= "kit-w-details"
 		and act ~= "kit-w-refusal-open" then return true end
 	-- A form with typed text opens over a parked draft: each keeps its own (`reopen`).
-	-- A press that waited was taken before the draft was in its way: it runs.
+	-- A press that waited was taken before the draft was in its way: it runs. So does the
+	-- close of an error's sheet (a refused Undo), which keeps the draft.
 	if write.parked and not st.unattended and not sheet and not write.request and not write.plan and act ~= "kit-w-resume" and act ~= "kit-w-discard"
 		and act ~= "kit-w-undo" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
-		and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing" then return true end
+		and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing"
+		and not (act == "kit-w-clear" and write.error) then return true end
 	if sheet and act ~= "kit-w-close" and act ~= "kit-w-refusal-open" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
 	if act == "kit-w-break-link" or act == "kit-w-relink" then

@@ -2858,6 +2858,12 @@ do
 	page.write.error, page.write.parked = nil, { kind = "new-bundle" }
 	Kit.act(page, "kit-s-detail", "any")
 	check("beside a draft set aside it adds no error that cannot close", page.write.error == nil)
+	page.write.error = "Undo refused"
+	Kit.act(page, "kit-w-clear")
+	check("a refused Undo's sheet closes beside a draft set aside, which stays", page.write.error == nil
+		and page.write.parked ~= nil and page.write.picked ~= nil)
+	Kit.act(page, "kit-w-clear")
+	check("with no error the draft set aside still holds the picks", page.write.picked ~= nil)
 	page.write.picked, page.write.parked = nil, nil
 	click("kit-s-new")
 	check("Add source reopens with the typed Source and the caret at its end",

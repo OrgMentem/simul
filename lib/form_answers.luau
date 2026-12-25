@@ -461,7 +461,7 @@ local function same_field(field: Form.Field, shown: C.FormField): boolean
 	if field.kind == "text" then
 		return true
 	end
-	local count = math.min(#field.options, LIMIT.options)
+	local count = math.min(#field.options, LIMIT.field_options)
 	if folded then
 		if #shown.options > count or (shown.other and not field.other) then
 			return false
@@ -553,11 +553,15 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 			local picks: { boolean } = seen.picked
 			-- Folded pills can omit options and do not show their notes.
 			-- Keep unshown picks unless a visible radio pick replaces them.
-			if initial or not seen.folded or (field.kind == "one" and (seen.own ~= nil or table.find(picks, true) ~= nil)) then
+			if initial or not seen.folded or (field.kind == "one" and (seen.own ~= nil or seen.beyond ~= nil or table.find(picks, true) ~= nil)) then
 				table.clear(value.picks)
 			end
 			for i, picked in picks do
 				value.picks[i] = if picked then true else nil
+			end
+			-- The pane's picks past the card's options count as answers.
+			for _, i in seen.beyond or {} do
+				value.picks[i] = true
 			end
 			value.own = seen.own or ""
 			value.other = value.own ~= ""

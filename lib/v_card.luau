@@ -491,7 +491,7 @@ local function form_prompt(pane: number, open: boolean): string?
 			if #field.options > 0 then
 				local labels: { string } = {}
 				for i, option in field.options do
-					if i > C.LIMIT.options then break end
+					if i > C.LIMIT.field_options then break end
 					table.insert(labels, U.clip(option.label, C.LIMIT.option))
 				end
 				table.insert(lines, "Options: " .. table.concat(labels, " · "))

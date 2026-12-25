@@ -252,4 +252,55 @@ do
 	end
 end
 
+-- A card shows the first 20 options of a field. What you set in the pane on
+-- the others stays: the card holds those picks and toggles none of them.
+do
+	local function form(kind: string): Form.Spec
+		local labels = ""
+		for n = 1, 22 do
+			labels ..= string.format('<label><input type="%s" name="f" value="%d" required> opt%d</label>', kind, n, n)
+		end
+		return assert(Form.parse("<form><fieldset><legend>Pick</legend>" .. labels .. "</fieldset></form>"))
+	end
+	local function pane(multi: boolean, ticked: number, note: string?): Ask.Read
+		local items = {}
+		for i = 1, 22 do
+			items[i] = { id = "c/f0/o" .. (i - 1), kind = "option", n = i, label = "opt" .. i, picked = i == ticked, recommended = false, note = if i == ticked then note else nil }
+		end
+		items[23] = { id = "c/f0/other", kind = "other", label = "Other…", picked = false, recommended = false }
+		return { step = "question", question = "Pick", items = {}, multi = false, tabs = {}, answers = {}, buttons = { submit = "c/submit" }, labels = { submit = "Submit" }, form = true, card = true,
+			fields = { { label = "Pick", kind = "choice", list = "c/f0", items = items, multi = multi } } } :: any
+	end
+	local function sent(events: { any }): string
+		local out = {}
+		for _, event in events do
+			table.insert(out, tostring(event.ev) .. " " .. tostring(event.item or event.act))
+		end
+		return table.concat(out, ", ")
+	end
+	local spec = form("checkbox")
+	local read = pane(true, 21, "mine")
+	local dialog = Ask.dialog(read)
+	local state = assert(FormAnswers.start(spec, dialog, live_of(dialog)))
+	local shown = field_at(FormAnswers.dialog(state), 1)
+	check("past the card's options: the field counts the rest and what is ticked there",
+		#shown.options == 20 and shown.more == 2 and shown.beyond ~= nil and table.concat(shown.beyond, ",") == "21",
+		string.format("%d %s", #shown.options, tostring(shown.more)))
+	FormAnswers.apply(state, { field = 1, pick = 1 })
+	check("past the card's options: Submit goes", FormAnswers.apply(state, { go = true }) == "ready")
+	local events = Ask.converge(read, FormAnswers.target(state), { submitted = false })
+	check("past the card's options: a tick and its note set in the pane stay", sent(events) == "select c/f0/o0", sent(events))
+	-- The pane's tick came after the card's own answer.
+	local later = Ask.converge(pane(true, 22), FormAnswers.target(state), { submitted = false })
+	check("past the card's options: a later tick in the pane stays", sent(later) == "select c/f0/o0", sent(later))
+
+	local one = pane(false, 21)
+	local radio = Ask.dialog(one)
+	local held = assert(FormAnswers.start(form("radio"), radio, live_of(radio)))
+	local said = FormAnswers.apply(held, { go = true })
+	check("past the card's options: the pane's pick answers a required field", said == "ready", tostring(said))
+	local kept = Ask.converge(one, FormAnswers.target(held), { submitted = false })
+	check("past the card's options: Submit leaves that pick", sent(kept) == "action submit", sent(kept))
+end
+
 T.done()

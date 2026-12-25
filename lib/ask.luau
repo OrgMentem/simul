@@ -1492,7 +1492,13 @@ function Ask.dialog(read: Read): C.Dialog
 						-- While its input is open, what is typed there.
 						local typed = if field.editor ~= nil then field.text else item.detail
 						shown.own = if typed ~= nil and typed ~= "" then Progress.clip(typed, LIMIT.question) else nil
-					elseif #shown.options < LIMIT.options then
+					elseif item.n ~= nil and item.n > LIMIT.field_options then
+						shown.more = (shown.more or 0) + 1
+						if item.picked then
+							shown.beyond = shown.beyond or {}
+							table.insert(shown.beyond :: { number }, item.n)
+						end
+					elseif #shown.options < LIMIT.field_options then
 						table.insert(shown.options, simul.clip(item.label, LIMIT.option))
 						table.insert(shown.picked, item.picked)
 						if item.note ~= nil then
@@ -1640,6 +1646,12 @@ local function pill_shows(typed: string, own: string, settled: boolean): boolean
 		and (string.sub(own, 1, #head) == head or string.sub(full, 1, #head) == head)
 end
 
+-- Whether the card shows option `n` of a form field. One past
+-- LIMIT.field_options is the pane's alone: no answer changes it.
+local function on_card(n: number?): boolean
+	return n ~= nil and n <= LIMIT.field_options
+end
+
 -- omp 19's folded choice (see the header): its pills pick and check without
 -- opening it. What they cannot show opens it: Other's text, notes, and options
 -- past the pills (`settled`: it was open once, so only what they show counts).
@@ -1671,7 +1683,7 @@ local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks
 		return
 	end
 	for _, item in have.items do
-		if item.kind == "option" and item.n ~= nil and item.act ~= nil and (picks[item.n] == true) ~= item.picked then
+		if item.kind == "option" and on_card(item.n) and item.act ~= nil and (picks[item.n :: number] == true) ~= item.picked then
 			if want.multi or picks[item.n] then
 				table.insert(out.picks, { ev = "action", id = item.id, act = item.act } :: Event)
 			end
@@ -1714,7 +1726,7 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 	for _, item in have.items do
 		if item.kind == "other" then
 			other = item
-		elseif item.n ~= nil and (picks[item.n] == true) ~= item.picked then
+		elseif on_card(item.n) and (picks[item.n :: number] == true) ~= item.picked then
 			-- A radio's pick replaces the others; a check toggles.
 			if want.multi or picks[item.n] then
 				table.insert(out.picks, { ev = "select", id = have.list, item = item.id } :: Event)
@@ -1737,7 +1749,7 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 		end
 	end
 	for _, item in have.items do
-		if item.kind == "option" and item.n ~= nil and out.open == nil then
+		if item.kind == "option" and on_card(item.n) and out.open == nil then
 			local note = if type(want.notes) == "table" then want.notes[tostring(item.n)] else nil
 			if (item.note or "") ~= trim(string.gsub(note or "", "%s+", " ")) then
 				out.open = { ev = "action", id = item.id, act = "note" }
@@ -1778,7 +1790,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		for _, want in mine do
 			for n, label in want.labels or {} do
 				local hit = if at ~= nil then want.f == at.f and n == at.n else label == read.note_for
-				if hit and read.field ~= nil then
+				if hit and on_card(n) and read.field ~= nil then
 					local note = if type(want.notes) == "table" then want.notes[tostring(n)] or "" else ""
 					local save = action(read, "save-note")
 					if (read.text or "") ~= note and save ~= nil then

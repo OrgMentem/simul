@@ -520,6 +520,7 @@ Contracts.LIMIT = {
 	-- meant for the call before it goes nowhere.
 	approval_arm_ms = 500,
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
+	field_options = 20, -- a form field's options on a card, which no number key picks (FormField.more)
 	fields = 40, -- a form's fields on a card (the list drops the rest: Live.more)
 	option = 80,
 	answers = 8, -- a dialog review's rows
@@ -1087,6 +1088,10 @@ export type FormField = {
 	-- shows its options as pills (only the first few, and no sign of
 	-- checkboxes against radios).
 	folded: boolean?,
+	-- The options past LIMIT.field_options: how many the card leaves out, and
+	-- the numbers of those that are picked. The card never changes them.
+	more: number?,
+	beyond: { number }?,
 }
 
 -- The prompt cache clock, with the bar's colour rule. Whether you have seen

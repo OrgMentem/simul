@@ -940,7 +940,7 @@ local function answered(lf: C.FormField, sf: any?): boolean
 end
 
 -- Field `j`'s option labels: the `ask` call's form has them all (omp folds a
--- choice to its first pills), else the card's; at most LIMIT.options, as the
+-- choice to its first pills), else the card's; at most LIMIT.field_options, as the
 -- list keeps the card's picks and notes.
 local function card_options(m: Ctx, j: number, lf: C.FormField): { string }
 	local sf = if m.spec ~= nil then m.spec.fields[j] else nil
@@ -949,7 +949,7 @@ local function card_options(m: Ctx, j: number, lf: C.FormField): { string }
 	end
 	local out: { string } = {}
 	for _, option in sf.options do
-		if #out >= C.LIMIT.options then
+		if #out >= C.LIMIT.field_options then
 			break
 		end
 		table.insert(out, option.label)

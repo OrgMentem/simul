@@ -265,6 +265,15 @@ local function read_live(v: any): C.Live?
 					(notes :: { [string]: string })[tostring(j)] = text
 				end
 			end
+			local beyond: { number }? = nil
+			local past = tbl(f.beyond)
+			for j = 1, if past ~= nil then #past else 0 do
+				local n = num((past :: any)[j])
+				if n ~= nil then
+					beyond = beyond or {};
+					table.insert(beyond :: { number }, n)
+				end
+			end
 			table.insert(out, {
 				label = str(f.label) :: string,
 				kind = kind :: "one" | "many" | "text",
@@ -278,6 +287,8 @@ local function read_live(v: any): C.Live?
 				error = str(f.error),
 				notes = notes,
 				folded = if f.folded == true then true else nil,
+				more = num(f.more),
+				beyond = beyond,
 			})
 		end
 		fields = out
@@ -343,7 +354,8 @@ local function read_dialog(v: any): C.Dialog?
 		end
 	end
 	-- omp's drawer as the pane drew it (lib/v_drawer.luau draws it again).
-	return { question = question, options = options, live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil }
+	return { question = question, options = options,
+		live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil }
 end
 
 local function read_cache(v: any): C.Cache?

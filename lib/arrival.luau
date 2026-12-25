@@ -961,25 +961,35 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	local function enters(agent: C.Agent, old: C.Agent?): boolean
 		return agent.lane == "needs" and (old == nil or old.lane ~= "needs")
 	end
-	local leads: { [number]: boolean } = {}
+	-- A lead held back holds the members that join it too, so none is drawn
+	-- half in its crew. Only loose members of a lead with no crew before: with
+	-- any other the lead and its new members come through.
+	local joiners: { [number]: boolean } = {} -- by lead: whether it can hold them
+	local function joins(agent: C.Agent): boolean
+		local old = last[agent.pane]
+		return agent.crew ~= nil and agent.crew ~= agent.pane and (old == nil or old.crew ~= agent.crew)
+	end
 	for _, agent in list.agents do
-		if enters(agent, last[agent.pane]) then
-			leads[agent.pane] = true
+		if joins(agent) then
+			local root = agent.crew :: number
+			local lead, old = last[root], last[agent.pane]
+			joiners[root] = joiners[root] ~= false and lead ~= nil and lead.crew == nil and (old == nil or old.crew == nil)
+		end
+	end
+	for _, agent in list.agents do
+		if agent.crew == agent.pane and joiners[agent.pane] ~= nil and not enters(agent, last[agent.pane]) then
+			joiners[agent.pane] = nil
 		end
 	end
 	local agents: { C.Agent } = {}
 	local held = false
-	-- The crews a held lead's new members leave as they were before.
-	local stay: { [number]: boolean } = {}
+	local apart: { [number]: boolean } = {} -- the new crews held back
 	for _, agent in list.agents do
 		local old = last[agent.pane]
-		local joins = agent.crew ~= nil and agent.crew ~= agent.pane and leads[agent.crew] == true
-			and (old == nil or old.crew ~= agent.crew)
-		if joins then
-			stay[agent.crew :: number] = true
-			if old ~= nil and old.crew ~= nil then stay[old.crew] = true end
-		end
-		if joins or enters(agent, old) then
+		local root = if joins(agent) then agent.crew :: number else agent.pane
+		local can = joiners[root]
+		if can == true then apart[root] = true end
+		if can == true or (can == nil and enters(agent, old)) then
 			held = true
 			if old ~= nil then
 				table.insert(agents, old)
@@ -1001,13 +1011,10 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	copy.agents = agents
 	copy.facts = table.clone(list.facts)
 	copy.facts.counts = C.lane_counts(agents)
-	if next(stay) ~= nil then
+	if next(apart) ~= nil then
 		local crews: { C.Crew } = {}
 		for _, crew in list.crews or {} do
-			if not stay[crew.root] then table.insert(crews, crew) end
-		end
-		for _, crew in (before :: C.List).crews or {} do
-			if stay[crew.root] then table.insert(crews, crew) end
+			if not apart[crew.root] then table.insert(crews, crew) end
 		end
 		copy.crews = crews
 	end

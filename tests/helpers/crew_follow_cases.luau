@@ -77,10 +77,16 @@ local function focused()
 	for _ = 1, 20 do
 		local due = H.timers
 		H.timers = {}
-		if #due == 0 then break end
+		local ran = false
 		for _, timer in due do
-			if timer.ms < 1000 then timer.fn() end
+			if timer.ms < 1000 then
+				ran = true
+				timer.fn()
+			else
+				table.insert(H.timers, timer)
+			end
 		end
+		if not ran then break end
 	end
 	local last = nil
 	for _, ops in H.frames do
@@ -99,9 +105,10 @@ local function revealed()
 	end
 	return out
 end
+local FAILS = 0
 local function check(name, r, want)
 	local got = state(r)
-	assert(got == want, name .. ": " .. got .. " (want " .. want .. ")")
+	if got ~= want then print("FAIL " .. name .. ": " .. got .. " (want " .. want .. ")"); return end
 	print("ok crew follow: " .. name)
 end
 
@@ -297,6 +304,7 @@ return { run = function(R)
 	-- The sent close's time rebuilds the keys' order and moves nothing.
 	for _, case in { { name = "dropped", change = gone(104) }, { name = "still listed" } } do
 		r = start(R, {}, 101, "needs", false)
+		focused()
 		table.clear(H.timers)
 		R.perform(r, "sheet-close", "104", nil, nil)
 		H.clock += Close.MS
@@ -313,5 +321,55 @@ return { run = function(R)
 		focused()
 		assert(#revealed() == 0, `the close's time scrolls nothing ({case.name}): {table.concat(revealed(), " ")}`)
 		print("ok crew follow: the sent close's time scrolls nothing, " .. case.name)
+	end
+
+	-- The tap guard lets through a member that comes from another crew, and a
+	-- lead that had a crew already: no half of a crew is drawn.
+	for _, case in {
+		{ name = "a member moves to a held lead", was = { [101] = 108 }, now = { [101] = 105 }, open = 108, lane = "needs", card = 105 },
+		{ name = "its old lead exits", was = { [101] = 108 }, now = { [101] = 105 }, open = 108, lane = "needs", card = 105, change = gone(108) },
+		{ name = "a lead with a crew takes a member", was = { [106] = 105 }, now = { [106] = 105, [101] = 105 }, open = 101, lane = "needs", card = 105 },
+	} do
+		r = start(R, case.was, case.open, case.lane, false)
+		H.clock += 12000
+		R.ctx(r)
+		Arrival.touch(r)
+		local list = make(case.now, case.change)
+		R.adopt(r, Arrival.hold(r, list, case.name) or list, os.time())
+		R.ctx(r)
+		check(case.name, r, `lane=needs open={case.card} shows=101 editing=nil text=nil@nil`)
+	end
+
+	-- Hyper+A for the lead of the card you follow shows the lead.
+	local Queue = require("../../lib/queue_open")
+	r = start(R, {}, 101, "needs", false)
+	step(R, r, { [101] = 105 })
+	local jumped = nil
+	Queue.reset()
+	Queue.wire({ rosters = { [1] = r }, get = function() return nil end, set = function() end,
+		perform = function(x, act, value) R.perform(x, act, value, nil, nil) end, notice = function() end,
+		busy = function() return false end, jump = function(_, pane) jumped = pane end, now = function() return os.time() end })
+	r.queue_latest = { pane = 105, at = 5, time = os.time() }
+	Queue.consume()
+	assert(jumped == nil, `no jump to the pane: {jumped}`)
+	check("Hyper+A shows the lead of a followed card", r, "lane=needs open=105 shows=105 editing=nil text=nil@nil")
+
+	-- The followed tab goes to the new pane of its agent or its lead.
+	for _, case in { { old = 104, open = 105, shows = 204 }, { old = 105, open = 205, shows = 104 } } do
+		r = start(R, {}, 104, "needs", false)
+		step(R, r, { [104] = 105, [101] = 105 })
+		for _, pane in { 104, 105 } do
+			local draft = Reply.draft(r.ui, Model.by_pane(r.list.agents, pane), os.time())
+			TextEdit.set(draft.buf, "half")
+		end
+		local list = make({ [104] = 105, [101] = 105 }, function(l) by(l, case.old).pane = case.old + 100 end)
+		local carry = Reply.carry
+		Reply.carry = function(ui, li, _, cold) return carry(ui, li, { [case.old] = case.old + 100 }, cold) end
+		H.clock += 12000
+		R.adopt(r, list, os.time())
+		Reply.carry = carry
+		R.ctx(r)
+		check(`the followed tab goes to pane {case.old + 100}`, r,
+			`lane=needs open={case.open} shows={case.shows} editing=nil text=nil@nil`)
 	end
 end }

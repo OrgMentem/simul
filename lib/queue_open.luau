@@ -116,17 +116,19 @@ local function open(w: Wiring, roster: any, pane: number)
 		local agent = Model.by_pane(agents(roster), pane)
 		local picks = ui.crew_pick
 		local before = if agent ~= nil and agent.crew ~= nil and picks ~= nil then picks[agent.crew] else nil
+		-- The tab you asked for, not the one the card followed its agent to.
+		local follow = ui.crew_follow
 		if agent ~= nil and agent.crew ~= nil then
 			picks = picks or {}
 			picks[agent.crew] = pane
-			ui.crew_pick = picks
+			ui.crew_pick, ui.crew_follow = picks, nil
 		end
 		w.perform(roster, "row-open", tostring(pane))
 		if ui.view == "agents" and C.open_pane(ui) == pane then
 			return
 		end
 		if agent ~= nil and agent.crew ~= nil and ui.crew_pick ~= nil then
-			ui.crew_pick[agent.crew] = before
+			ui.crew_pick[agent.crew], ui.crew_follow = before, follow
 		end
 	end
 	w.jump(roster, pane)

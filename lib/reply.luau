@@ -1409,6 +1409,11 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 				if root == old then picks[root], picks[to] = nil, picks[root] end
 			end
 		end
+		local follow = ui.crew_follow
+		if follow ~= nil then
+			if follow.pane == old then follow.pane = to end
+			if follow.root == old then follow.root = to end
+		end
 	end
 	return moved
 end

@@ -1323,4 +1323,14 @@ do
 	check("the count of left-out rows is read back", read ~= nil and read.background_more ~= nil and read.background_more.idle == 5)
 end
 
+-- A pane the merged list holds has no closed-window row beside it.
+do
+	local own = build({ mk(1, "idle", NOW - 50) }, nil, { window = "main", gen = "g-main",
+		background = { { pane = 11, window = "2", title = "t", project = "p", cwd = "/p", file = "/s.jsonl", working = true, needs = false, since = NOW - 50 },
+			{ pane = 12, window = "2", title = "u", project = "p", cwd = "/p", file = "/u.jsonl", working = true, needs = false, since = NOW - 50 } } })
+	local reopened = build({ mk(11, "working", NOW - 60) }, nil, { window = "2", gen = "g-2" })
+	local left = WModel.merge(own, { reopened }, NOW).background or {}
+	check("merge: a background row whose pane a window lists goes", #left == 1 and left[1].pane == 12)
+end
+
 T.done()

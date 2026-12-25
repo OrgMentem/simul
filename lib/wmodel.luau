@@ -1329,6 +1329,14 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		background = own.background,
 		background_more = own.background_more,
 	}
+	-- A window that closed and one that lists the pane again: one row apiece.
+	if own.background ~= nil then
+		local left: { C.Background } = {}
+		for _, row in own.background do
+			if not listed[row.pane] then table.insert(left, row) end
+		end
+		list.background = left
+	end
 	Links.project(list, edges)
 	return list
 end

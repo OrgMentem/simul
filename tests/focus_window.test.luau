@@ -337,6 +337,11 @@ function T.run(api)
  assert(#cached[1].facts.others[1].focus_agents[1].spheres==0,"old nested summary has no spheres")
  assert(type(W.key(cached[1]))=="string" and type(W.key(W.merge(T.published,cached,100,nil)))=="string","old cached list reaches publication")
  assert(legacy.agents[1].domains~=nil and legacy_summary.focus_agents[1].spheres==nil,"read boundaries do not mutate old records")
+ -- A closed window's last list stays fresh for a while; its agents are in the
+ -- closed-window rows by then.
+ T.store.background={closed={"2"}}
+ assert(#api.read("main",100)==0,"the list of a closed window is not merged")
+ T.store.background=nil
  T.store[C.win_key("2")]=nil;T.store[C.win_list_key("2")]=nil
  api.cached(cx,100)
  print("ok cached 0.117.1 summary and list publish without old-field aliases")

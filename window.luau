@@ -827,7 +827,21 @@ end
 -- longer runs stops beating, and its agents leave this window's rosters after
 -- `TIME.list_stale_s`; the host half's look finds those of a closed window).
 -- A list is stored only on a change, so its age is the newer of its own `at`
--- and its window's summary beat (`Model.beat`).
+-- and its window's summary beat (`Model.beat`). A closed window's last list and
+-- summary stay fresh for a while: the host half's look names it.
+function Cross.closed_windows(): { [string]: boolean }
+	local closed: { [string]: boolean } = {}
+	local ok, raw = pcall(tern.kv.get, "background")
+	if ok and type(raw) == "table" and type(raw.closed) == "table" then
+		for _, key in raw.closed do
+			if type(key) == "string" then
+				closed[Contracts.window_name(key)] = true
+			end
+		end
+	end
+	return closed
+end
+
 function Cross.read(window: string, now: number): { Contracts.List }
 	local out: { Contracts.List } = {}
 	Cross.owner = {}
@@ -837,8 +851,9 @@ function Cross.read(window: string, now: number): { Contracts.List }
 		end
 	else
 		local Model = require("./lib/model")
+		local closed = Cross.closed_windows()
 		for _, name in Contracts.WINDOW_NAMES do
-			if name ~= window then
+			if name ~= window and not closed[name] then
 				local ok, raw = pcall(require("./lib/store").get, tern, Contracts.win_list_key(name))
 				local list = if ok then Model.read(raw) else nil
 				if list ~= nil and list.window == name then
@@ -1932,14 +1947,7 @@ local function read_others(window: string, now: number): { Contracts.Other }
 		local ok_lease, raw_lease = pcall(tern.kv.get, LEASE_KEY)
 		local held = if ok_lease then simul.lease(raw_lease) else nil
 		holder = if held ~= nil then held.owner else nil
-		local ok_closed, raw_closed = pcall(tern.kv.get, BACKGROUND_KEY)
-		if ok_closed and type(raw_closed) == "table" and type(raw_closed.closed) == "table" then
-			for _, key in raw_closed.closed do
-				if type(key) == "string" then
-					closed[Contracts.window_name(key)] = true
-				end
-			end
-		end
+		closed = Cross.closed_windows()
 	end
 	local out: { Contracts.Other } = {}
 	for _, name in Contracts.WINDOW_NAMES do

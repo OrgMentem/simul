@@ -532,7 +532,7 @@ end
 function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 	local subs: { C.WaitSub } = {}
 	local jobs: { C.WaitJob } = {}
-	local done, stopped = 0, 0 -- `stopped`: failed or cancelled subagents
+	local done, stopped = 0, 0 -- `stopped`: failed or cancelled ones
 	local failed: string? = nil
 	for _, sub in waits.subagents do
 		if sub.state == "running" then
@@ -550,9 +550,13 @@ function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 		if job.status == "running" then
 			table.insert(jobs, job)
 		else
-			done += 1
-			if job.status == "failed" and failed == nil then
-				failed = job.label
+			if job.status == "failed" or job.status == "cancelled" then
+				stopped += 1
+				if job.status == "failed" and failed == nil then
+					failed = job.label
+				end
+			else
+				done += 1
 			end
 		end
 	end

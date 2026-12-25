@@ -113,6 +113,9 @@ local _, broke, broke_bad = Steps.wait_lines(Steps.waits(ended, { task_job("A", 
 check("waits: a failed subagent is told, not counted done", broke == "A failed · waiting for the rest" and broke_bad == true, broke)
 local _, dropped, dropped_bad = Steps.wait_lines(Steps.waits(ended, { task_job("A", "cancelled") }, nil, 20))
 check("waits: a cancelled subagent is not counted done", dropped == "1 of 3 done" and dropped_bad == false, dropped)
+local function gone(status) return { { id = "j", label = "Build", status = status, ended = 26 }, { id = "k", label = "Lint", status = "running" }, { id = "l", label = "Docs", status = "running" } } end
+local _, cut = Steps.wait_lines({ subagents = {}, jobs = gone("cancelled") })
+check("wait: a cancelled job is not counted done", string.find(cut or "", "1 of 3 done", 1, true) == nil, cut)
 check("wait: a message reply", (Steps.wait_lines(Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20))) == "Waiting for a reply")
 check("step: the wait line replaces a lead", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == line)
 check("signal: a wait is never long", Steps.signal(long, { name = "wait" }, 3600) == nil)

@@ -3945,11 +3945,27 @@ local function set_view(roster: Roster, view: C.View)
 		-- The mark of a card opened in place counts in Projects only: here it
 		-- is the open card, which moves with its agent and takes your keys.
 		ui.open_in_projects = nil
-		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.cursor.projects)
-		if agent ~= nil then
-			ui.lane = agent.lane
-			ui.cursor[agent.lane] = agent.pane
+		-- A crew has one card here: a member opened or selected there is that
+		-- card, on the member's tab.
+		local shown = Search.current(roster, os.time())
+		local agents = if shown ~= nil then shown.agents else nil
+		local opened = Model.by_pane(agents, ui.open)
+		if opened ~= nil and opened.crew ~= nil and opened.crew ~= opened.pane then
+			Route.Crew.choose(ui, shown, opened.crew, opened.pane)
 		end
+		local agent = Model.by_pane(agents, ui.cursor.projects)
+		if agent ~= nil then
+			local card = agent
+			if agent.crew ~= nil and agent.crew ~= agent.pane then
+				card = Model.by_pane(agents, agent.crew) :: C.Agent
+				local picks = ui.crew_pick or {}
+				picks[card.pane] = agent.pane
+				ui.crew_pick = picks
+			end
+			ui.lane = card.lane
+			ui.cursor[card.lane] = card.pane
+		end
+		Route.Crew.sync(ui, shown)
 		keep_open_selected(roster)
 	end
 	queue_frame(roster, reveal_paths(roster), nil)

@@ -438,6 +438,16 @@ return { run = function(R)
 	step(R, back, {}, working(101))
 	check("a reload in Agents drops the Projects open mark", back, "lane=working open=101 shows=101 editing=nil text=nil@nil")
 
+	-- A member opened in the Projects view is its crew's card, on its tab, in
+	-- the Agents view.
+	r = start(R, { [101] = 108 }, 104, "needs", false)
+	R.perform(r, "view-projects", nil, nil, nil)
+	R.perform(r, "head", "101", nil, nil)
+	R.perform(r, "view-agents", nil, nil, nil)
+	R.ctx(r)
+	check("a member opened in Projects opens its crew card", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+	assert(r.ui.cursor.needs == 108, `the cursor is on the crew card: {r.ui.cursor.needs}`)
+
 	-- A reload brings back the followed tab with its open card, and no longer.
 	local ViewState = require("../../lib/view_state")
 	r = start(R, {}, 106, "working", false)

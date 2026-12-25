@@ -251,6 +251,19 @@ Make the change on the managing host, then copy the files again.
 An item whose secret the other host cannot read shows **Secret not readable on this host**.
 Kit secrets use post-quantum age keys (`age1pq1…`). A host that reads or writes them needs age 1.3 and sops 3.12 or later.
 
+### Move a classic key
+
+If a host's Kit key is a classic age key and the secrets file holds secrets, do not move the key away: each secret reads with it. The host key is `~/.local/state/simul/kit-age.txt` unless you set `XDG_STATE_HOME`. Do these steps on a host that can read the secrets.
+
+1. On each host that reads the secrets, make a new key next to the old one: `age-keygen -pq -o kit-age.new`.
+2. On each host, put the new key above the old one:
+   `cp kit-age.txt kit-age.old && cat kit-age.new kit-age.old > kit-age.txt && rm kit-age.new kit-age.old`
+3. In `.sops.yaml` in the Kit folder, replace each classic recipient with the public key of that host's new key.
+4. In the Kit folder, set `SOPS_AGE_KEY_FILE` to the host key, then run:
+   `sops updatekeys -y secrets.sops.yaml && sops rotate -i secrets.sops.yaml`
+
+After this, Kit cannot undo a secret change that you made before it. Git keeps the old versions of the secrets file, which the classic key still opens. If that matters for a secret, change the secret at its provider.
+
 To link the other host to the copy, run `simul kit init --existing PATH` there with the path to the Kit folder.
 You can also use **Settings › Projects › Kit › Use existing…** in Simul, or **Kit display › Use existing Kit folder** in Spheres.
 The command makes this host's links into the Kit folder and lists the files or folders the host still needs.

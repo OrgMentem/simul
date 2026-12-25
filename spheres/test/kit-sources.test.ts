@@ -566,7 +566,9 @@ test("A waiting update made against an older record is gone until a check makes 
 		delete earlier.pending.base;
 		write(file, JSON.stringify({ ...earlier, skipped: before.commit }));
 		expect(f.current(before.id).pending).toBeUndefined();
-		expect(f.check(before.id).row.pending?.commit).toBe(first);
+		// The daily check, which would else wait a day after the last one.
+		expect(f.source<{ checked: string[] }>("check").checked).toEqual([before.id]);
+		expect(f.current(before.id).pending?.commit).toBe(first);
 
 		// Another host updates further and the Kit folder syncs back; this host still holds the first update.
 		const second = remote.markdown("Second.");

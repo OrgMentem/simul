@@ -377,6 +377,34 @@ function classicKey(file: string) {
 	return /^# public key: (.+)$/m.exec(read(file))![1];
 }
 
+test.skipIf(!tools)(`The advice for a classic key keeps it while the store holds secrets${toolNote}`, () => {
+	const h = harness();
+	try {
+		const key = h.f.rel("state/simul/kit-age.txt");
+		const classic = classicKey(key);
+		const sops = (...args: string[]) => {
+			const done = Bun.spawnSync([Bun.which("sops")!, ...args], { cwd: h.kit, stdout: "pipe", stderr: "pipe",
+				env: { PATH: process.env.PATH!, HOME: h.f.root, XDG_CONFIG_HOME: h.f.rel("no-sops-keys"), SOPS_AGE_KEY_FILE: key } });
+			if (!done.success) throw new Error(done.stderr.toString());
+			return done.stdout.toString();
+		};
+		write(h.config, `creation_rules:\n  - path_regex: '(^|/)secrets\\.sops\\.yaml$'\n    encrypted_regex: '^'\n    age: "${classic}"\n`);
+		write(h.store, "token: old-value\n");
+		sops("-e", "-i", "secrets.sops.yaml");
+		expect(h.ok(["secret", "status", "-"], {}).problem).toContain(`Do not move ${key}`);
+
+		// The advised steps: the new key above the old one, its recipient in .sops.yaml, updatekeys, rotate.
+		const made = Bun.spawnSync(["age-keygen", "-pq"], { stdout: "pipe", stderr: "ignore" }).stdout.toString();
+		write(key, made + read(key));
+		write(h.config, read(h.config).replace(classic, /^# public key: (.+)$/m.exec(made)![1]));
+		sops("updatekeys", "-y", "secrets.sops.yaml");
+		sops("rotate", "-i", "secrets.sops.yaml");
+		expect(sops("-d", "--extract", '["token"]', "secrets.sops.yaml")).toBe("old-value");
+		expect(h.ok(["secret", "status", "-"], {}).problem).toBeUndefined();
+		h.ok(["secret", "store", "-"], { name: "two", value: "b-value" });
+	} finally { h.close(); }
+});
+
 test.skipIf(!tools)(`Kit refuses a classic age key and classic recipients${toolNote}`, () => {
 	const h = harness();
 	try {
@@ -385,7 +413,7 @@ test.skipIf(!tools)(`Kit refuses a classic age key and classic recipients${toolN
 		expect(h.refused(["secret", "init-key", "-"], {}, "no-key").refused).toContain("classic age key");
 		h.refused(["secret", "store", "-"], { name: "one", value: "a-value" }, "no-key");
 		const old = h.ok(["secret", "status", "-"], {});
-		expect(old.problem).toContain("classic age key");
+		expect(old.problem).toContain(`Move ${key} away`);
 		expect(old.key.recipient).toBeNull();
 
 		fs.rmSync(key);

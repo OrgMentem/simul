@@ -32,7 +32,7 @@ end
 
 -- The pane's newest feed file of this machine: omp's feed has the new
 -- session's name some seconds before Tern does.
-local function by_pane(api: any, pane: number, now: number): any?
+function Guard.by_pane(api: any, pane: number, now: number): any?
 	local best: any = nil
 	local ok, names = pcall(api.fs.list, Feed.dir(api))
 	for _, name in if ok and type(names) == "table" then names else {} do
@@ -52,7 +52,7 @@ end
 -- the feed that omp's receipt for it comes in; nil when that omp has no guard.
 function Guard.expect(api: any, value: any, pane: number, want: Want): ((() -> ())?, string?)
 	local now = os.time()
-	if guarded(value, pane, now) == nil then value = by_pane(api, pane, now) end
+	if guarded(value, pane, now) == nil then value = Guard.by_pane(api, pane, now) end
 	local pid = guarded(value, pane, now)
 	if pid == nil then return nil, nil end
 	local name = string.gsub(want.id, "[^%w]", "-")

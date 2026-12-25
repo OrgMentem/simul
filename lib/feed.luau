@@ -14,6 +14,7 @@ export type IO = {
 	decode: (string) -> any,
 	run: ({ string }, { timeout_ms: number }, (any) -> ()) -> (),
 	dir: string,
+	list: ((string) -> { string })?,
 	load_liveness: (() -> any)?,
 	save_liveness: ((any) -> ())?,
 }
@@ -252,6 +253,10 @@ function Feed.tree(v: any): { from: string, to: string?, at: number, prompt: str
 end
 
 -- Reject the entire payload rather than letting malformed nested values reach consumers.
+local function wait_id(value: any): boolean
+	return type(value) == "string" and string.match(value, "^%x+$") ~= nil and #value <= 16
+end
+
 function Feed.validate(value: any, path: string): Value?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed" then return nil end
 	local id = Feed.session_id(path)
@@ -266,6 +271,8 @@ function Feed.validate(value: any, path: string): Value?
 	local wait = value.wait
 	if wait ~= nil and (type(wait) ~= "table" or not text(wait.label) or not number(wait.since)
 		or (wait.kind ~= "ask" and wait.kind ~= "approval" and wait.kind ~= "plan_review")) then return nil end
+	-- Additive: a bad list reads as absent, as from an older writer.
+	if wait ~= nil and wait.ids ~= nil and (#wait.ids == 0 or not array(wait.ids, 8, wait_id)) then wait.ids = nil end
 	local run, step = value.run, value.step
 	if type(run) ~= "table" or not boolean(run.will_continue)
 		or not optional(run.started_at, number) or not optional(run.ended_at, number) then return nil end
@@ -681,6 +688,14 @@ function Feed.turn(api: any, session: string, pane: number, now: number): string
 	return if value.state == "idle" then "idle" else "working"
 end
 
+-- What an agent waits for now, from its fresh feed (FEED.md `wait.ids`): the id
+-- of each question, approval and plan review that is open; nil unknown.
+function Feed.waits(facts: any, now: number): { string }?
+	local value = if type(facts) == "table" then facts.feed else nil
+	if not Feed.fresh(value, now) or value.state ~= "waiting-for-input" or type(value.wait) ~= "table" then return nil end
+	return value.wait.ids
+end
+
 function Feed.obs(value: Value): any
 	local cache = value.cache
 	if not cache then return nil end
@@ -1055,6 +1070,41 @@ function Feed.new(io: IO)
 		if not decoded or type(value) ~= "table" or value.schema ~= 1 or value.session_id ~= id
 			or value.call ~= call or type(value.html) ~= "string" then return nil end
 		return value.html
+	end
+
+	-- The session file that the omp of `pane` writes now, when it changed its
+	-- session (`/new`, `/resume`, a branch) and Tern still names `path`: omp
+	-- wrote the new session's feed and then removed that of `path` (FEED.md §1).
+	-- Nil when the feed of `path` is there, or no feed takes its place. The
+	-- process is the one that was alive a moment ago, so its answer goes along.
+	function reader:successor(path: string, pane: number, now: number): string?
+		local old = entries[path]
+		local id = Feed.session_id(path)
+		if io.list == nil or id == nil or old == nil or old.good == nil or old.live ~= true then return nil end
+		local there, held = pcall(io.read, io.dir .. "/" .. id .. ".json", 65536)
+		if there and type(held) == "string" then return nil end
+		local ok, names = pcall(io.list, io.dir)
+		if not ok or type(names) ~= "table" then return nil end
+		local best: Value? = nil
+		for _, name in names do
+			if type(name) ~= "string" or string.match(name, "^[^%.].*%.json$") == nil then continue end
+			local read, raw = pcall(io.read, io.dir .. "/" .. name, 65536)
+			-- Decoded only when it names the process: a folder can hold many.
+			if not read or type(raw) ~= "string" or string.find(raw, string.format("\"pid\":%d[^%%d]", old.good.pid)) == nil then continue end
+			local decoded, parsed = pcall(io.decode, raw)
+			local file = if decoded and type(parsed) == "table" then parsed.session_file else nil
+			local value = if type(file) == "string" then Feed.validate(parsed, file) else nil
+			if value ~= nil and value.pid == old.good.pid and value.pane == pane and value.session_file ~= path
+				and Feed.fresh(value, now) and (best == nil or value.updated_at > best.updated_at) then
+				best = value
+			end
+		end
+		if best == nil then return nil end
+		local to = best.session_file
+		local entry = load(to, now)
+		if entry.candidate == nil then return nil end
+		entry.active, entry.live, entry.alive_at, entry.checked = true, old.live, old.alive_at, old.checked
+		return to
 	end
 
 	function reader:read(path: string, now: number): (Value?, string?)

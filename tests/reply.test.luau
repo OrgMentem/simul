@@ -75,6 +75,56 @@ do
 end
 
 -- cmd+x gives the cut text for the clipboard.
+-- A guess of omp that comes while you are in the empty field: it is the hint,
+-- so it never goes out in front of what you type.
+do
+	local function guessed(text, more)
+		local a = agent(5)
+		a.prediction, a.guesses = text, more
+		return a
+	end
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5), 1000)
+	ui.editing = 5
+	Reply.draft(ui, guessed("Go ahead with 1"), 1001)
+	check("a guess does not fill the empty field you are in", draft.buf.text == "" and draft.predicted == nil and Reply.ghost(draft) == "Go ahead with 1", draft.buf.text)
+	for _, c in { "n", "o" } do Reply.key(draft, { name = c, text = c }) end
+	Reply.draft(ui, guessed("Go ahead with 1"), 1002)
+	check("what you type goes alone", draft.buf.text == "no", draft.buf.text)
+	ui.editing = nil
+	Reply.draft(ui, guessed("Go ahead with 1"), 1003)
+	check("and stays when you leave the field", draft.buf.text == "no")
+
+	ui = new_ui()
+	draft = Reply.draft(ui, agent(5), 1000)
+	ui.editing = 5
+	Reply.draft(ui, guessed("One", { "One", "Two" }), 1001)
+	check("Tab puts the hint in", Reply.use_guess(draft) and draft.buf.text == "One" and draft.predicted == "One")
+	Reply.draft(ui, guessed("New", { "New" }), 1002)
+	check("a new guess does not take its place while you are there", draft.buf.text == "" and Reply.ghost(draft) == "New", draft.buf.text)
+	ui.editing = nil
+	Reply.draft(ui, guessed("New", { "New" }), 1003)
+	check("the field you left empty takes the guess", draft.buf.text == "New" and draft.predicted == "New", draft.buf.text)
+
+	-- The × passes a guess over, also one that came while you were there.
+	ui = new_ui()
+	draft = Reply.draft(ui, agent(5), 1000)
+	ui.editing = 5
+	Reply.draft(ui, guessed("One"), 1001)
+	Reply.use_guess(draft)
+	Reply.clear(draft)
+	ui.editing = nil
+	Reply.draft(ui, guessed("One"), 1002)
+	check("a guess you took out does not come back", draft.buf.text == "", draft.buf.text)
+
+	ui = new_ui()
+	draft = Reply.draft(ui, guessed("One"), 1000)
+	check("a field you are not in is filled, ready to send", draft.buf.text == "One" and draft.predicted == "One")
+	ui.editing = 5
+	Reply.draft(ui, guessed("One"), 1001)
+	check("and keeps it when you go in", draft.buf.text == "One" and draft.predicted == "One")
+end
+
 do
 	local draft = Reply.draft(new_ui(), agent(5), 1000)
 	typed(draft, "héllo")

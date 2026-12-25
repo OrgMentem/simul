@@ -1285,6 +1285,80 @@ local function folded(R)
 	check("the Keys sheet marks the dialog's keys, which work after it closes", marked["dialog-send"] == true and marked["sheet-close"] ~= true and marked.dismiss ~= true)
 end
 
+-- Return while the last send is on its way: the text stays, and you hear why.
+local function still_sending(R)
+	local r = R.init(H.cx, nil)
+	R.adopt(r, list_with(nil), os.time())
+	r.ui.view = "agents"
+	R.select(r, 105)
+	R.perform(r, "reply", "105")
+	local draft = r.ui.drafts["105"]
+	draft.id, draft.sent_text, draft.state, draft.detail = "900.b.1", "/new", "confirming", nil
+	for c in string.gmatch("next", ".") do char(R, r, c) end
+	r.ui.notice = nil
+	key(R, r, { name = "enter" })
+	check("Return while a send is on its way sends nothing and says why", #r.outbox == 0 and draft.buf.text == "next"
+		and r.ui.notice ~= nil and r.ui.notice.text == "The last send is still on its way" and r.ui.choosing == nil, r.ui.notice and r.ui.notice.text)
+end
+
+-- A crew card shows one member after the other. A tap on the field of the
+-- question you saw never lands in the next member's question.
+local function crew_question(R)
+	local revision = 0
+	local function crew_list(asked)
+		local list = copy(sample.list)
+		list.at = os.time()
+		revision += 1
+		list.rev = (sample.list.rev or 0) + revision
+		local needs = {}
+		for _, a in list.agents do
+			if a.pane == 101 or a.pane == 103 then
+				a.state, a.dialog, a.reason, a.crew, a.program, a.lane = "working", nil, nil, 101, "omp", "working"
+				if asked[a.pane] ~= nil then
+					a.state, a.lane, a.dialog = "waiting_input", "needs", dialog(asked[a.pane], { "Yes", "No" })
+					table.insert(needs, a.pane)
+				end
+			end
+		end
+		list.crews = { { root = 101, members = { 101, 103 }, edges = {}, lane = "needs", needs = needs } }
+		return list
+	end
+	local function field(r)
+		local found = nil
+		local function walk(node, path)
+			if type(node) ~= "table" or node.p == nil then return end
+			local at = if node.p.key ~= nil then path .. "." .. node.p.key else path
+			if node.p.key == "editor" and string.find(at, "%.ask[%-%d]*%.other") ~= nil then found = at end
+			for _, child in node.c or {} do walk(child, at) end
+		end
+		walk(H.block.view(r, H.cx).main, "")
+		return found
+	end
+	local function card(asked)
+		local r = R.init(H.cx, nil)
+		R.adopt(r, crew_list(asked), os.time())
+		r.ui.view, r.ui.open = "agents", 101
+		return r, assert(field(r), "no field on the crew card")
+	end
+	for _, order in { { 103, 101 }, { 101, 103 } } do
+		local first, second = order[1], order[2]
+		local r, id = card({ [first] = "Ship it?" })
+		R.adopt(r, crew_list({ [second] = "Delete the branch?" }), os.time())
+		local now = field(r)
+		check("the next member's question has a field of its own", now ~= nil and now ~= id, now)
+		R.focus(r, id)
+		check("a tap on the question that is gone opens nothing", r.ui.editing == nil and #r.outbox == 0, tostring(r.ui.editing))
+		check("and says so", r.ui.notice ~= nil and r.ui.notice.text == "The question is gone", r.ui.notice and r.ui.notice.text)
+		R.focus(r, now)
+		check("a tap on the question you see opens it", r.ui.editing == second, tostring(r.ui.editing))
+		-- Both ask: the tap is for the one that was drawn.
+		r, id = card({ [first] = "Ship it?" })
+		R.adopt(r, crew_list({ [first] = "Ship it?", [second] = "Delete the branch?" }), os.time())
+		R.focus(r, id)
+		check("a tap on the question drawn before opens that one", r.ui.editing == first, tostring(r.ui.editing))
+	end
+end
+
 -- Choosing another member while a field is open ends the editor, so Tern's
 -- focus is free and the next tap is heard.
 local function crew_switch(R)
@@ -1514,6 +1588,8 @@ function Cases.run(R)
 	one_list(R)
 	asked_again(R)
 	field_rules(R)
+	still_sending(R)
+	crew_question(R)
 	crew_switch(R)
 	close_unsent(R)
 	two_closes(R)

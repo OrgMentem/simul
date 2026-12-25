@@ -61,6 +61,27 @@ end
 
 -- track: keeps times of unchanged states, stamps changed and new ones, keeps
 -- panes another window may list for a while, then drops them.
+-- You dismiss a question, answer it in the pane, and the next one opens before
+-- a look sees the agent work (parallel approvals).
+do
+	local function waiting(ids, at, now, since)
+		return (simul.track(since, { { pane = 1, state = "waiting_input", waits = ids, waits_at = at } }, now))
+	end
+	local clock = os.time()
+	local first = waiting({ "a1" }, clock, clock, {})
+	local dismissed = simul.dismiss(first, 1, nil, nil, nil, nil, { "a1" })
+	check("waits: a dismissal keeps what it covered", dismissed["1"].dismissed == true and dismissed["1"].dismissed_waits[1] == "a1")
+	check("waits: the same question stays dismissed", waiting({ "a1" }, clock + 2, clock + 2, dismissed)["1"].dismissed == true)
+	check("waits: a further one behind it does not bring it back", waiting({ "a1", "b2" }, clock + 2, clock + 2, dismissed)["1"].dismissed == true)
+	local next_one = waiting({ "b2" }, clock + 2, clock + 2, dismissed)["1"]
+	check("waits: the next question is a new spell in Needs you", next_one.dismissed == nil and next_one.at == clock + 2 and next_one.from == "working")
+	check("waits: an old writer's feed ends nothing", waiting(nil, nil, clock + 2, dismissed)["1"].dismissed == true)
+	check("waits: a feed from before the dismissal ends nothing", waiting({ "z9" }, clock - 3, clock + 2, dismissed)["1"].dismissed == true)
+	local both = simul.dismiss(waiting({ "a1", "b2" }, clock, clock, {}), 1, nil, nil, nil, nil, { "a1", "b2" })
+	check("waits: of two that you dismissed, one answered brings the card back", waiting({ "b2" }, clock + 2, clock + 2, both)["1"].dismissed == nil)
+	check("waits: kv keeps them", simul.since(both)["1"].dismissed_waits[2] == "b2")
+end
+
 do
 	local since = {
 		["1"] = { state = "working", at = 100, seen = 190 },

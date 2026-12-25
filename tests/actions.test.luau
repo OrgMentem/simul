@@ -1899,6 +1899,22 @@ do
 		end
 	end
 
+	-- omp writes the receipt of `/new` in the new session's feed, which Tern
+	-- names only seconds later. A message waits for Tern's word.
+	for _, case in { { "/new", true }, { "Carry on", false } } do
+		Actions.reset()
+		local new_world_ = new_world()
+		new_world_.messages[5] = { user("start") }
+		local new_ctx = make_ctx(new_world_, { row(5, "idle", 100, { omp_session = "s5", omp_session_file = "/x/1_s5.jsonl", program = "omp" }) })
+		local left = cycle(box({ send_rec("900.b1.7", 5, case[1]) }), nil, new_ctx)
+		local receipt = table.clone(new_world_.sends[5][1])
+		receipt.state, receipt.via, receipt.done_at = "taken", "free", NOW + 0.6
+		new_world_.sends[5] = {}
+		new_ctx.verbs.newest_receipts = function() return { receipt } end
+		local got = ack_of(tick(left, new_ctx), "900.b1.7")
+		check("receipt in the feed of a session Tern does not name yet: " .. case[1], (got.status == "sent") == case[2], show(got))
+	end
+
 	-- No mode, or a mode the window does not take: refused, nothing sent.
 	Actions.reset()
 	local plain_world = new_world()

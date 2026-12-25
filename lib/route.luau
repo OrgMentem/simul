@@ -193,6 +193,7 @@ export type State = {
 	restartable: boolean?, -- the selected agent is idle on an older omp: `r` restarts it at once
 	undrawn: boolean, -- Tern no longer draws the selected agent (its card restarts it)
 	draft: boolean, -- the draft of the agent in focus has text and is not on its way
+	sending: boolean?, -- it has text, and its last send is still on its way
 	guess: boolean?, -- the reply field being typed in is empty and offers omp's guess for ⇥ (Reply.ghost)
 	guessing: boolean?, -- it holds one of omp's guesses unedited, and omp has more (Reply.guess_count)
 	past: boolean, -- the projects cursor is on a past session's line
@@ -527,6 +528,7 @@ function Route.state(ctx: C.ViewCtx): State
 		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
 		restartable = verbs ~= nil and verbs.undrawn ~= true and verbs.state == "idle" and verbs.omp ~= nil and verbs.omp.outdated == true,
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
+		sending = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and IN_FLIGHT[draft.state] == true,
 		draft = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state] and not draft.stopping and not draft.after_turn,
 		guess = replying and not answer_line and not ui.search_open and draft ~= nil and Reply.ghost(draft) ~= nil,
 		guessing = replying and not answer_line and not ui.search_open and draft ~= nil and draft.predicted ~= nil and Reply.guess_count(draft) > 1,
@@ -1048,7 +1050,7 @@ local function editor_key(state: State, key: any): Command?
 	end
 	if ReturnKey.submit(key, state.return_sends ~= false) then
 		-- The same send guard applies to Return and ⌘⏎.
-		return if state.draft then { act = "send" } else none()
+		return if state.draft or state.sending then { act = "send" } else none()
 	end
 	if editor_owns(key) then
 		return { act = "edit", key = key }

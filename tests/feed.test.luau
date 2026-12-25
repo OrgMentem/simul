@@ -517,6 +517,19 @@ nullable.wait, nullable.dialog, nullable.tool, nullable.todo = nil, nil, nil, ni
 nullable.usage, nullable.cache, nullable.context, nullable.turn.last = nil, nil, nil, nil
 nullable.tools, nullable.subagents, nullable.turn.hands = {}, {}, {}
 check("optional nested values may be absent", Feed.validate(nullable, PATH) ~= nil)
+do
+	local value = sample()
+	value.state, value.wait.ids = "waiting-for-input", { "0a1b", "ff02" }
+	local feed = Feed.validate(value, PATH)
+	check("the ids of the open waits are read", feed ~= nil and Feed.waits({ feed = feed }, NOW)[2] == "ff02")
+	check("a stale feed tells no waits", Feed.waits({ feed = feed }, NOW + 200) == nil and Feed.waits(nil, NOW) == nil)
+	for _, bad in { { {} }, { 5 }, { "not hex" }, {} } do
+		value = sample()
+		value.wait.ids = bad
+		feed = Feed.validate(value, PATH)
+		check("bad ids of the waits read as absent, feed kept", feed ~= nil and feed.wait.ids == nil and feed.wait.label == "Which?")
+	end
+end
 local later = sample()
 later.turn.last.after = { "ttsr-injection" }
 later.turn.replies = { { tail = "Tell me if you want it.", chars = 23 }, { after = {}, tail = "Fine.", chars = 5 } }

@@ -626,6 +626,63 @@ function T.run(api)
   print("ok production: wind_down keeps a moved roster's outbox and clears a closed one's at list_stale_s")
  end
  do
+  -- Simul closes right after a form's Submit, between two of its steps.
+  local C=require("../lib/contracts")
+  local Ask=require("../lib/ask")
+  local json=require("./helpers/json")
+  local cards=require("./samples/cards")
+  local agent,dialog,event=api.verbs.agent,api.verbs.dialog,api.verbs.event
+  local asker=T.agents[1]
+  local state,cwd=asker.state,asker.cwd
+  asker.state="waiting_input"
+  local function form() return assert(Ask.read(json.decode(cards.start))) end
+  local shown,sent
+  api.verbs.agent=function() return {state="waiting_input",cwd=asker.cwd} end
+  api.verbs.dialog=function() return shown end
+  api.verbs.event=function(_,_,ev)
+   table.insert(sent,ev.item or ev.act)
+   if ev.act=="submit" then shown=nil elseif ev.item~=nil then
+    shown=form(); shown.fields[1].items[1].picked,shown.fields[1].items[2].picked=false,true
+   end
+   return true
+  end
+  local open=true
+  local here=C.window_name("main")
+  local fcx={window_key=function() return "main" end,session={pane=function(_,pane) if pane==9 and not open then return nil end return {} end,
+   panes=function() return {} end,focused=function() return nil end,surface=function() return nil end,event=function() end}}
+  local function submit(id)
+   shown,sent,open=form(),{},true
+   T.store[C.ack_key(9)]=nil
+   T.store[C.out_key(9)]={schema=C.SCHEMA,block=9,gen="b",records={{id=id,gen="b",act="answer",at=os.time(),pane=1,
+    identity={pane=1,cwd=asker.cwd,state="waiting_input",since=asker.since},
+    payload={question="q",step="question",form={ask="v",tabs={""},changes={
+     {t=1,j=1,f=0,kind="one",multi=false,picks={2},off={},notes={},labels={"Stable","Beta"}}}}}}}}
+   api.serving(9,T.tern.now())
+   api.act_now(fcx,9)
+   assert(#sent==1 and sent[1]~="submit","the form's first step went: "..table.concat(sent," ")..json.encode(T.store[C.ack_key(9)] or {}))
+   open=false
+  end
+  submit("9.b.1")
+  api.act_now(fcx,9)
+  api.act_now(fcx,9)
+  assert(sent[2]=="submit","a closed Simul's form is still filled and submitted: "..table.concat(sent," "))
+  assert(#sent==2 and T.store[C.ack_key(9)].acks["9.b.1"].status=="done","once, and its answer is done")
+  -- The window's own loop does it too, for a chase that was dropped.
+  submit("9.b.2")
+  api.wind_down(fcx,9); api.wind_down(fcx,9); api.wind_down(fcx,9)
+  assert(#sent==2 and sent[2]=="submit","the action loop goes on with it")
+  -- The roster moved to another window, which wrote its acks: that one fills it.
+  submit("9.b.3")
+  T.store[C.ack_key(9)]={schema=C.SCHEMA,window="other",gen="theirs",acks={}}
+  api.act_now(fcx,9); api.wind_down(fcx,9)
+  assert(#sent==1,"a moved roster's form is left to its new window")
+  api.actions.reset()
+  api.verbs.agent,api.verbs.dialog,api.verbs.event=agent,dialog,event
+  asker.state,asker.cwd=state,cwd
+  T.store[C.out_key(9)],T.store[C.ack_key(9)]=nil,nil
+  print("ok production: a form's answers all reach omp when Simul closes after Submit")
+ end
+ do
   local focus_poll=F.poll
   F.poll=function() end
   -- A failed read of `since` is not an empty map (lib/kv.luau): the times,

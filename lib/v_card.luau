@@ -957,7 +957,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			end
 		end
 	end
-	return head, U.div(if live.multi and step == "question" then "ar-ask is-multi" else "ar-ask", rows, "ask")
+	return head, U.div(if live.multi and step == "question" then "ar-ask is-multi" else "ar-ask", rows, C.ask_key(agent))
 end
 
 -- What made omp write a later reply of the turn, as a line before it.

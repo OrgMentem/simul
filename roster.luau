@@ -5422,6 +5422,12 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
+	-- The next text waits in its field until the last send ends. (A handoff
+	-- says its own words, below.)
+	if prompt == nil and submitted == nil and not later and Reply.in_flight(draft) and not Reply.handing_off(draft) then
+		notice(roster, "The last send is still on its way")
+		return
+	end
 	-- Told apart now: a hold or a cold cache's delay can change the field
 	-- before the text goes (Reply.replace, the interrupt drop the guess).
 	local source = if via ~= "field" then via
@@ -9000,20 +9006,21 @@ local function on_focus(roster: Roster, id: string)
 	local list = Search.current(roster, os.time())
 	-- A dialog's field sits in its card's scroller (v_card.luau, `scroll` >
 	-- `ask`, a form's under its field's group; Model.editor_suffix).
-	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.(%w+)%.editor$")
+	local dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.(%w+)%.editor$")
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.(note%d+)%.target%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane == nil then
-		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.g%d+%.(f%d+)%.editor$")
+		dialog_pane, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.g%d+%.(f%d+)%.editor$")
 	end
 	-- A form option's pencil, under its field's group g<n>: that field's note.
 	local note_group: string? = nil
 	if dialog_pane == nil then
-		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask%.g(%d+)%.(note%d+)%.target%.editor$")
+		dialog_pane, note_group, field_key = string.match(id, "%.a(%d+)%.scroll[%w%-]*%.inner%.ask[%-%d]*%.g(%d+)%.(note%d+)%.target%.editor$")
 	end
 	if dialog_pane ~= nil then
-		local pane = Route.Crew.of_card(ui, list, tonumber(dialog_pane) :: number)
+		-- A crew worker's question names the worker (C.ask_key).
+		local pane = tonumber(string.match(id, "%.ask%-(%d+)%.")) or tonumber(dialog_pane) :: number
 		dialog_pane = tostring(pane)
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		local form_field = tonumber(string.match(field_key, "^f(%d+)$"))
@@ -9916,7 +9923,7 @@ tern.block.define("roster", {
 				else
 					-- An end scroll still queued for this box would undo it.
 					if roster.frame.scroll ~= nil and roster.frame.scroll.pane == deck_pane then roster.frame.scroll = nil end
-					queue_frame(roster, { card_path(roster, agent) .. "." .. C.ask_box(ui, agent.pane) .. ".inner.ask" }, nil, "start")
+					queue_frame(roster, { card_path(roster, agent) .. "." .. C.ask_box(ui, agent.pane) .. ".inner." .. C.ask_key(agent) }, nil, "start")
 				end
 			end
 		end

@@ -83,7 +83,8 @@ do
 	local empty = make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "   ") } })
 	check("⌘⏎ on a blank draft sends nothing", act_of(route(empty, { name = "enter", meta = true })) ~= "send")
 	local flying = make({ editing = 101, open = 101, drafts = { ["101"] = draft(101, "hi", "confirming") } })
-	check("⌘⏎ while a send is on its way sends nothing", act_of(route(flying, { name = "enter", meta = true })) ~= "send")
+	-- roster.luau do_send says that it waits, and sends nothing.
+	check("⌘⏎ while a send is on its way is told so", act_of(route(flying, { name = "enter", meta = true })) == "send")
 	check("an unowned chord in the editor goes back to Tern", route(ctx, { name = "j", meta = true, alt = true }) == nil)
 	check("⌘c in the editor goes back to Tern", route(ctx, { name = "c", meta = true }) == nil)
 end

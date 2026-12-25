@@ -47,6 +47,7 @@ return {
  wind_down=wind_down,kv=require("./lib/kv"),actions=require("./lib/actions"),owner=function() return OWNER end,
  serving=function(pane,at) if at~=nil then serving[pane]=true; gone_at[pane]=at end return serving[pane]==true end,
  cross_serving=function(pane,at) if at~=nil then Cross.serving[pane]=true; Cross.gone_at[pane]=at end return Cross.serving[pane]==true end,
+ act_now=function(...) Cross.listed=true Cross.act_now(...) end,verbs=real_verbs,
  publish=publish_rosters,status=function() return status_segments(lanes) end,
  dismiss=dismiss,restart_outdated=restart_outdated,
  restart_reader=function(named,read,polled) real_verbs.agent=read; return Cross.restart_reader(named,polled) end,

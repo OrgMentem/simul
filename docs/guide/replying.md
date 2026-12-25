@@ -269,6 +269,9 @@ omp can guess your next message after each turn. Simul shows the guess in an
 idle card's empty field: send it as it stands, or edit it into your draft.
 An untouched guess disappears when the agent starts work.
 
+A guess never comes in while you are in the empty field: the field shows it
+as a hint there, and takes it when you leave the field empty.
+
 When you clear a guess with **×**, the empty field shows it as a hint. The
 button where the **×** was puts the hint in the field, as `⇥` does.
 

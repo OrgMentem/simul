@@ -195,6 +195,8 @@ export type Verbs = {
 	-- nil when that session has no fresh feed of that pane's omp, or its
 	-- extension keeps no receipts. Optional: without it no omp keeps receipts.
 	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
+	-- The same from the feed the omp in `pane` writes now, whatever its session.
+	newest_receipts: ((cx: any, pane: number) -> { Feed.Receipt }?)?,
 	-- Says to the omp in `pane` which session a text is for (lib/send_guard.luau).
 	expect: ((cx: any, session: string, pane: number, want: SendGuard.Want) -> ((() -> ())?, string?))?,
 	-- What omp did with each /handoff and /compact of session `session` in
@@ -784,6 +786,18 @@ end
 -- The wakes under way (`act_awake`), by record id: omp's session when the wake
 -- began, and what `verbs.wake` keeps.
 local wakes: { [string]: { session: string?, state: { [string]: any } } } = {}
+
+-- Whether a form's answers from this roster are on their way: some steps are
+-- in omp, and its Submit is not confirmed (`act_form`).
+function Actions.forming(roster_pane: number): boolean
+	local mine = tostring(roster_pane) .. "."
+	for id in forms do
+		if string.sub(id, 1, #mine) == mine then
+			return true
+		end
+	end
+	return false
+end
 
 -- Forgets what this half remembers of roster `roster_pane`'s records, once
 -- the window stops serving it (window.luau `wind_down`): no `handle` of its
@@ -2129,7 +2143,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 		-- A dismissal or snooze names the spell its card showed, so a late one
 		-- does nothing (`simul.card_late`); an older roster's names none.
 		local card = if (mode == nil or mode == "snooze" or mode == "crew-snooze") and payload ~= nil and type(payload.since) == "number" and type(payload.state) == "string"
-			then { since = payload.since, state = payload.state, request = if type(payload.request) == "number" then payload.request else nil }
+			then { since = payload.since, state = payload.state, request = if type(payload.request) == "number" then payload.request else nil,
+				waits = simul.waits(payload.waits) }
 			else nil
 		return call(ctx, function()
 			ctx.dismiss(cx, pane :: number, mode, alert, group, at, card)
@@ -2691,6 +2706,18 @@ end
 -- sets the session's model while it runs the command.
 local SWITCH_S = 3
 
+-- omp's receipts for the command `d`: after one that leaves the session
+-- (`/new`), those in the feed omp writes now, which Tern names only seconds
+-- later. Not for a message: what omp took since is no answer to one of the old
+-- session.
+local function command_receipts(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): { Feed.Receipt }?
+	local list = receipts_for(cx, ctx, d.pane, d.told)
+	if ctx.verbs.newest_receipts == nil or not Commands.leaves_session((d.command :: any).text) then return list end
+	local found = if list ~= nil then claim(list, d, id, acks) else nil
+	if found ~= nil and found.state ~= "held" then return list end
+	return ctx.verbs.newest_receipts(cx, d.pane) or list
+end
+
 -- One look at another command's receipt (FEED.md §4.11): `back` when omp's
 -- composer holds it again; `taken` once omp ran it (`via` "free") or put it
 -- in the conversation (`via` "message": omp has no such command, or code
@@ -2713,7 +2740,7 @@ local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 	if facts ~= nil and (facts.model ~= command.model or (command.effort ~= nil and facts.effort ~= command.effort)) then
 		return "sent", nil
 	end
-	local list = receipts_for(cx, ctx, d.pane, d.told)
+	local list = command_receipts(cx, ctx, d, id, acks)
 	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
 	if receipt ~= nil then
 		d.receipt = stamp(receipt)
@@ -2789,7 +2816,7 @@ end
 local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
 	local command = assert(d.command)
 	-- Refused for its session: omp never got it, so it has no run.
-	local list = receipts_for(cx, ctx, d.pane, d.told)
+	local list = command_receipts(cx, ctx, d, id, acks)
 	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
 	if receipt ~= nil and receipt.state == "refused" then
 		d.receipt = stamp(receipt)

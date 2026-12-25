@@ -613,6 +613,7 @@ local function read_agent(v: any): C.Agent?
 		dismissed = bool(t.dismissed) == true,
 		dismissed_at = if bool(t.dismissed) == true then num(t.dismissed_at) else nil,
 		dismissed_alert = if bool(t.dismissed) == true and C.read_choice("snooze_alert", t.dismissed_alert) == t.dismissed_alert then t.dismissed_alert else nil,
+		waits = require("./simul").waits(t.waits),
 		auto_dismissed = if bool(t.dismissed) == true and bool(t.auto_dismissed) == true then true else nil,
 		snoozed = if bool(t.dismissed) == true and bool(t.snoozed) == true then true else nil,
 		snooze_alert = if bool(t.snoozed) == true then C.read_choice("snooze_alert", t.snooze_alert) else nil,
@@ -1631,7 +1632,7 @@ end
 -- `payload` with the spell the card of `agent` shows: a press that reaches the
 -- window after the pane moved on does nothing (`simul.card_late`).
 function Model.on_card(agent: C.Agent, payload: { [string]: any }): { [string]: any }
-	payload.since, payload.state = agent.since, agent.state
+	payload.since, payload.state, payload.waits = agent.since, agent.state, agent.waits
 	return payload
 end
 
@@ -1819,7 +1820,7 @@ function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 	if not Model.answer_field(ui, agent) then
 		return ".reply"
 	end
-	local ask = "." .. C.ask_box(ui, agent.pane) .. ".inner.ask."
+	local ask = "." .. C.ask_box(ui, agent.pane) .. ".inner." .. C.ask_key(agent) .. "."
 	local key = Model.answer_input_key(ui, agent)
 	-- A form's field sits in its field's group (v_card.luau `form_nodes`).
 	local group = string.match(key, "^f(%d+)$")

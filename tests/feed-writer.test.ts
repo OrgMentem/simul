@@ -1297,6 +1297,20 @@ try {
 	emit("tool_execution_end", { toolCallId: "form-2", toolName: "ask", result: { details: {} } });
 	assert.equal(flush().turn.answers?.length, 2);
 	console.log("ok   writer: an ask's form file comes at its start and goes at its end");
+	// Each open wait has an id of its own (FEED.md `wait.ids`), oldest first.
+	const ids = () => { flush(); return (record(feedDoc().wait ?? {}).ids ?? null) as string[] | null; };
+	emit("tool_approval_requested", { toolCallId: "run-1".repeat(100), toolName: "bash", reason: "run it" });
+	const alone = ids();
+	assert.equal(alone?.length, 1);
+	emit("tool_approval_requested", { toolCallId: "run-2", toolName: "bash", reason: "run that" });
+	const pair = ids();
+	assert.equal(pair?.length, 2);
+	assert.equal(pair?.[0], alone?.[0], "an open wait keeps its id");
+	emit("tool_approval_resolved", { toolCallId: "run-1".repeat(100) });
+	assert.deepEqual(ids(), [pair?.[1]]);
+	emit("tool_approval_resolved", { toolCallId: "run-2" });
+	assert.equal(ids(), null);
+	console.log("ok   writer: each open wait has its own id");
 	// An `eval` cell's ask (FEED.md §4.10): no `tool_execution_start`. omp's
 	// tool wrapper reports it at `tool_call`, with the cell's call, and ends
 	// it at `tool_result`.

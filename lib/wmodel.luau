@@ -748,6 +748,7 @@ function WModel.build(input: Input): C.List?
 			dismissed = agent.dismissed == true,
 			dismissed_at = if agent.dismissed == true then agent.dismissed_at else nil,
 			dismissed_alert = if agent.dismissed == true then agent.dismissed_alert else nil,
+			waits = if agent.state == "waiting_input" then agent.waits else nil,
 			auto_dismissed = if agent.dismissed == true and agent.auto_dismissed == true then true else nil,
 			snoozed = if agent.dismissed == true and agent.snoozed == true then true else nil,
 			snooze_alert = if agent.dismissed == true and agent.snoozed == true then agent.snooze_alert else nil,
@@ -1023,6 +1024,7 @@ function WModel.key(list: C.List): string
 			local keys = agent.omp_keys
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
+		if agent.waits ~= nil then table.insert(parts, "waits:" .. table.concat(agent.waits, ",")) end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
 		table.insert(parts, "compact:" .. field(agent.compact_server) .. field(agent.spotlight) .. field(agent.model_images) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
 		if agent.sphere_local then table.insert(parts, "sphere-local") end

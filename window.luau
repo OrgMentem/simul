@@ -2308,7 +2308,7 @@ local function poll(cx: WindowCx)
 	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
 	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number?, waits: { string }?, waits_at: number? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil then turns.panes[tostring(item.pane)] else nil
 		if locals ~= nil and not locals[item.pane] then facts = require("./lib/remote_window").facts(item.pane, facts) end
@@ -2327,6 +2327,7 @@ local function poll(cx: WindowCx)
 			remote = locals ~= nil and not locals[item.pane],
 			unstarted = if Feed.unstarted(item.pane) then true else nil,
 			state_since = if facts ~= nil then Feed.state_since(facts.feed, str(item.state) or "unknown", now) else nil,
+			waits = Feed.waits(facts, now), waits_at = if facts ~= nil and type(facts.feed) == "table" then facts.feed.updated_at else nil,
 			program = if str(item.command) ~= nil then simul.program(str(item.command)) else pane_program(infos[item.pane]) or simul.program(str(extra.program)) })
 	end
 	if prev == nil and since_read then
@@ -2392,6 +2393,7 @@ local function poll(cx: WindowCx)
 			agent.program = pane_program(infos[item.pane]) or agent.program
 		end
 		agent.read = entry.read
+		agent.waits = states[i].waits
 		agent.dismissed = entry.dismissed
 		agent.dismissed_at = entry.dismissed_at
 		agent.dismissed_alert = entry.dismissed_alert
@@ -3327,8 +3329,9 @@ end
 -- `mode` "snooze" marks it snoozed as well (0.79.0); "wake" takes a dismissal
 -- or a snooze back, so the agent is in the queue again (simul.wake); "alert"
 -- sets a snoozed agent's own wake time to `alert` (0.83.0). A wake's `at`
--- is the dismissal it judged: a newer `background_done` mark stays.
-local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?)
+-- is the dismissal it judged: a newer `background_done` mark stays. `waits`:
+-- what the card you pressed showed the agent waiting for, when it said so.
+local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: string?, group: { id: string, panes: { number } }?, at: number?, waits: { string }?)
 	-- A mid-turn request's card (simul.mid_turn): you dismiss that request
 	-- alone (`request_dismissed`, by its `at`), not the working spell, so
 	-- its crew links stay and a later request or the turn's end shows again.
@@ -3408,7 +3411,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 			end)
 		else
 			Cross.change_since(function(stored)
-				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert)
+				local since = simul.dismiss(stored, agent.pane, nil, nil, mode == "snooze", settings.snooze_alert, waits or agent.waits)
 				if mode == "snooze" and alert ~= nil then
 					since = simul.snooze_alert(since, agent.pane, alert)
 				end
@@ -5083,6 +5086,13 @@ local real_verbs = {
 		local Feed = require("./lib/feed")
 		return Feed.receipts(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
 	end,
+	-- The receipts of the omp in `pane` from the feed it writes now.
+	newest_receipts = function(cx: any, pane: number): { any }?
+		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
+		local now = os.time()
+		local value = require("./lib/send_guard").by_pane(tern, pane, now)
+		return if value ~= nil then require("./lib/feed").receipts(value, value.session_id, now, pane) else nil
+	end,
 	-- Says to that omp which session the text typed next is for (FEED.md §4.17).
 	expect = function(cx: any, session: string, pane: number, want: any): ((() -> ())?, string?)
 		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
@@ -5544,7 +5554,7 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 	end
 	if crew and agent ~= nil and not simul.needs_you(agent) then
 		if agent.state == "idle" and agent.dismissed ~= true then
-			dismiss_pane(cx, agent, mode, alert, group)
+			dismiss_pane(cx, agent, mode, alert, group, nil, if card ~= nil then card.waits else nil)
 			dirty = true
 		end
 		return
@@ -5583,7 +5593,7 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 	elseif agent == nil or not simul.needs_you(agent) then
 		error("this agent is not in the queue", 0)
 	end
-	dismiss_pane(cx, agent :: Agent, mode, alert, group, at)
+	dismiss_pane(cx, agent :: Agent, mode, alert, group, at, if card ~= nil then card.waits else nil)
 	dirty = true
 end
 
@@ -6184,6 +6194,13 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 	if not read_ack then
 		error(string.format("cannot read the actions of roster %d", pane), 0)
 	end
+	-- You closed Simul right after a form's Submit: some answers are in omp
+	-- already, so the rest follow. Not once another window wrote these acks:
+	-- the roster moved there, and that window fills the form.
+	if require("./lib/actions").forming(pane) and (held == nil or held.gen == OWNER) then
+		act_for(cx, pane, remote)
+		return
+	end
 	if held ~= nil and has_pending(held) then
 		require("./lib/handoffs").note(key, tick_receipts(cx, key, held, make_ctx(cx, pane)))
 		return
@@ -6364,6 +6381,8 @@ end
 -- the caller; the action loop tries again within ACTION_MS.
 function Cross.act_now(cx: WindowCx, pane: number)
 	if cx.session:pane(pane) == nil then
+		-- A closed roster's form goes on at the pace of omp's drawing.
+		if serving[pane] and require("./lib/actions").forming(pane) then wind_down(cx, pane) end
 		return
 	end
 	serving[pane] = true

@@ -1344,7 +1344,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 	if V.question_folded(owner, pane, dialog, live) then
 		node = hidden(m.dialog, m.live, drawn, m.agent, m.busy, "drawer-show", true)
 	else
-		node = convert(drawn, m, card .. "." .. C.ask_box(owner, pane) .. ".inner.ask", "drawer")
+		node = convert(drawn, m, card .. "." .. C.ask_box(owner, pane) .. ".inner." .. C.ask_key(agent), "drawer")
 		if node ~= nil and stale then
 			node.p.class = if node.p.class ~= nil then node.p.class .. " ar-dw-stale" else "ar-dw-stale"
 		end
@@ -1377,10 +1377,10 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 			end
 			table.insert(holder.c, at, line)
 		else
-			return U.div("ar-dw", { node, line }, "ask")
+			return U.div("ar-dw", { node, line }, C.ask_key(agent))
 		end
 	end
-	return U.div("ar-dw", { node }, "ask")
+	return U.div("ar-dw", { node }, C.ask_key(agent))
 end
 
 -- A closed card's ask when omp's drawer has its nodes: the drawer folded, as
@@ -1395,7 +1395,7 @@ function V.folded(ctx: C.ViewCtx, agent: C.Agent): any?
 		return nil
 	end
 	local busy = Model.answering(ctx.ui, agent) ~= nil
-	return U.div("ar-dw", { hidden(dialog, live, tree, agent, busy, "head", false) }, "ask")
+	return U.div("ar-dw", { hidden(dialog, live, tree, agent, busy, "head", false) }, C.ask_key(agent))
 end
 
 -- Hide folds the agent's drawer (the ask whose root id it names); Show opens it.
@@ -1455,7 +1455,7 @@ function V.focus_now(ui: C.Ui, agent: C.Agent?, focus: string): string
 	local base = V.field_base(ui, agent)
 	-- (In the box of the last draw, or in this one's: a step to an old turn makes another.)
 	local card = (s.card :: string) .. "."
-	local ask = if string.sub(focus, 1, #card) == card then string.match(string.sub(focus, #card + 1), "^scroll[%w%-]*%.inner%.ask%.") else nil
+	local ask = if string.sub(focus, 1, #card) == card then string.match(string.sub(focus, #card + 1), "^scroll[%w%-]*%.inner%.ask[%-%d]*%.") else nil
 	if base == nil or focus == base .. ".editor" or ask == nil then
 		return focus
 	end
@@ -1486,7 +1486,7 @@ function V.stop_path(ui: C.Ui, agent: C.Agent, live: C.Live, stop: AskKeys.Stop,
 		end
 		return if stop.fi ~= nil then s.fields["f" .. stop.fi] else nil
 	end
-	local ask = card .. "." .. C.ask_box(ui, agent.pane) .. ".inner.ask."
+	local ask = card .. "." .. C.ask_box(ui, agent.pane) .. ".inner." .. C.ask_key(agent) .. "."
 	if stop.fi ~= nil then
 		return ask .. "g" .. stop.fi .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
 	end

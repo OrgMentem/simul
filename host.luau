@@ -261,6 +261,9 @@ local Proc = {
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
 	look_due = false,
+	-- By pane: the session omp left and the one its feed names since
+	-- (`Proc.sessions`), for the seconds in which Tern still names the old one.
+	switched = {} :: { [number]: { from: string, to: string, at: number } },
 	identify_at = nil :: number?, -- tern.now() of the last identity probe
 	identify = nil :: any,
 	latest_at = -math.huge,
@@ -750,6 +753,21 @@ function Proc.every_pane(info: any): any
 	return { panes = rows }
 end
 
+-- The session file of each pane as Tern names it, but the one omp's own feed
+-- names while Tern is behind it (`poll_feeds`).
+Proc.SWITCH_S = 30
+function Proc.sessions(all: any): { [number]: string }
+	local out = cache.sessions(all)
+	for pane, switch in Proc.switched do
+		if out[pane] == switch.from and os.time() - switch.at < Proc.SWITCH_S then
+			out[pane] = switch.to
+		else
+			Proc.switched[pane] = nil
+		end
+	end
+	return out
+end
+
 local function run_inspect()
 	inspect_busy = true
 	Proc.look_due = false
@@ -779,7 +797,7 @@ local function run_inspect()
 				end
 			end
 			all = Proc.every_pane(info)
-			exact = cache.sessions(all)
+			exact = Proc.sessions(all)
 			inspected = true
 		else
 			-- No answer: the live sessions of every window are unknown.
@@ -2958,7 +2976,7 @@ function Proc.look_closed(info: any, started_s: number)
 				end
 			end
 			local all = Proc.every_pane(Proc.first)
-			local sessions = cache.sessions(all)
+			local sessions = Proc.sessions(all)
 			local ok_programs, failure_programs = pcall(note_programs, all)
 			if not ok_programs then
 				warn_once("programs", "cannot note the panes' programs", tostring(failure_programs))
@@ -4128,7 +4146,7 @@ local feed_reader: any = nil
 local function poll_feeds(now: number)
 	if feed_reader == nil then
 		feed_reader = Feed.new({
-			read = tern.fs.read, decode = tern.json.decode, run = tern.process.run,
+			read = tern.fs.read, list = tern.fs.list, decode = tern.json.decode, run = tern.process.run,
 			dir = tern.getenv("SIMUL_FEED_DIR") or (HOME .. "/.omp/run/simul"),
 			load_liveness = function()
 				return tern.kv.get(Contracts.FEED_PIDS_KEY)
@@ -4139,6 +4157,20 @@ local function poll_feeds(now: number)
 			end,
 		})
 	end
+	-- After `/new` or `/resume` omp's feed names the new session some seconds
+	-- before Tern does: the card must not show the old reply until then.
+	local moved = false
+	for pane, link in links do
+		if link.via == "exact" and link.path ~= nil and link.feed_value ~= nil and feed_reader:read(link.path, now) == nil then
+			local to = feed_reader:successor(link.path, pane, now)
+			if to ~= nil then
+				Proc.switched[pane] = { from = link.path, to = to, at = now }
+				exact[pane] = to
+				moved = true
+			end
+		end
+	end
+	if moved then relink() end
 	local paths: { string } = {}
 	for _, link in links do
 		if link.via == "exact" and link.path ~= nil then

@@ -129,6 +129,7 @@ const LIMIT = {
 	jobs_failed: 4, // the places of `jobs` that failed ones take before running ones
 	question: 600,
 	options: 8,
+	waits: 8,
 	option: 80,
 	guesses: 4, // prediction.choices (LIMIT.guesses): omp asks for up to four
 	guess: 500, // one guess (LIMIT.guess): omp drops a longer line
@@ -4978,7 +4979,9 @@ class Feed {
 			state: this.stateName,
 			sphere_policy: spherePolicy,
 			state_since: round3(this.stateSince),
-			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since) } : null,
+			// `ids`: each open wait, oldest first (omp's own id can be long).
+			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since), ids: [...this.waits.keys()].slice(0, LIMIT.waits)
+				.map(key => createHash("sha256").update(key).digest("hex").slice(0, 12)) } : null,
 			compacting: this.compacting,
 			retrying: this.retrying,
 			sends: this.#sends,

@@ -72,6 +72,7 @@ for the drag grip.
 An open card scrolls its message without moving the lane. The headers above
 and below it open the previous and next cards. Its own header folds the
 card. To go to the agent's pane, hold the header and choose **Open pane**.
+On a crew card, hold the member's tab and choose **Open pane**.
 
 - While the card's reply field has focus, a tap on its header only puts the
   keyboard away. A tap on the message puts it away too. A drag on the

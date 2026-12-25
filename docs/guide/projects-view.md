@@ -47,9 +47,9 @@ With **Row** on for the agent's lane, its line can open the
 card opens at a time. It stays open in its lane when you switch to **Agents**,
 but opening it in **Agents** does not open it in **Projects**.
 
-The open card's message or a double selection of its header jumps to the
-agent. A single selection of the header or `esc` closes the card. A parked
-agent offers **Bring back**.
+Press `⏎` to go to the agent's pane. On the phone, hold the card header and
+choose **Open pane**. A selection of the header or `esc` closes the card. A
+parked agent offers **Bring back**.
 
 ## Fold a project
 

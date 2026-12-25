@@ -80,8 +80,7 @@ The explorer has no **Close** button: `esc` or a click outside closes it on
 the Mac, and a pull down or a tap outside closes it on the phone. Opened
 from the new-agent form, its **Back** returns to the form.
 
-On a project card, the dock shows the title and age of the current session
-line. See the [project shortcuts](../reference/keys.md#arena-projects) and the
+See the [project shortcuts](../reference/keys.md#arena-projects) and the
 [explorer shortcuts](../reference/keys.md#session-explorer).
 
 ![A project's older sessions in the explorer](../assets/screenshots/projects-older.png)

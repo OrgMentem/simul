@@ -464,7 +464,7 @@ local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
 	-- The list may not change by then: the roster's look draws the card again.
 	if loading then ctx.ui.loading_until = math.min(ctx.ui.loading_until or until_s, until_s) end
 	return if loading then U.div("ar-card-note", { U.wait_spinner("Loading the question") }, "answer")
-		else U.text("ar-card-note", "Answer in its pane", "answer")
+		else U.button("answer", "Answer in its pane", "jump=" .. agent.pane, { title = "Go to the agent's pane" })
 end
 
 -- An HTML ask can reach the host before the window can read its controls.

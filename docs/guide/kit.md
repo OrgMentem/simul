@@ -110,7 +110,7 @@ If you already have the source, select **Use in** the named sphere. Kit adds the
 
 **Remove** in a source's details takes the source out of every sphere and out of Kit at once, and **Undo** puts it back. The line beside **Undo** names the spheres that lose its skills. A sphere where a list or an omp setting already keeps the skills off loses nothing. Kit keeps the source's files, so **Undo** restores them as they were. **Remove** shows its draft first when it does more than the details showed: a sphere that they did not show loses the source or still gets it, another copy of one of its skills takes its place, or the installed skills have local changes, are missing, or cannot be compared with their Git commit.
 
-Kit removes an earlier version of a source once no session and no **Undo** needs it. It keeps a version whose files it cannot show to be the ones it installed, for example after an editor saved into it. The source's details name that folder. Delete the folder when you no longer need it.
+Kit removes an earlier version of a source once no session and no **Undo** needs it. It keeps a version whose files it cannot show to be the ones it installed, for example after an editor saved into it. The source's details name that folder. They say that it has local changes only when Kit found a difference. Kit cannot check a version that another host installed. Delete the folder when you no longer need it.
 
 In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow default branch** and **Pin commit** apply when you select them. A branch or tag that you type applies when you press Return, select **Back** or close the sheet. If Git cannot find the ref, the cause shows under the field.
 
@@ -252,10 +252,10 @@ Make the change on the managing host, then copy the files again.
 To manage the Kit on this host instead, for example when the other host is gone, select **Manage here**, or run `simul kit owner claim --yes`.
 The other host stops managing the Kit once it reads this host's spheres file.
 You cannot claim a copy that omp-devbox-sync delivers: change that Kit on its managing host.
-The settings of a skill source stay on the host where you choose them: **Off**, **Tell me**, **Text only**, **Everything**, **Use my Git login**, a pinned ref and a skipped update.
+The settings of a skill source stay on the host where you choose them: **Off**, **Tell me**, **Text only**, **Everything**, **Use my Git login**, a ref that you set later (a pin, a branch or a tag) and a skipped update.
 Until you choose a setting there, a host that did not add a source has **Tell me**.
 It shows updates and applies none by itself until you choose **Text only** or **Everything** there.
-That host follows the ref that the source had when you added it, so pin it again there if you need the pin.
+That host follows the ref that the source had when you added it, so set a later ref again there.
 An item whose secret the other host cannot read shows **Secret not readable on this host**.
 Kit secrets use post-quantum age keys (`age1pq1…`). A host that reads or writes them needs age 1.3 and sops 3.12 or later.
 

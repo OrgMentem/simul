@@ -733,11 +733,30 @@ test("A check keeps an old generation with local edits and names it, and removes
 		const third = f.check(before.id);
 		expect(read(skillFile(before))).toContain("LATE SAVE");
 		expect(fs.existsSync(row.generation)).toBe(false);
-		expect(third.notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringContaining(path.basename(before.generation)) }));
+		expect(third.notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringMatching(new RegExp(`^Local changes are kept in .*${path.basename(before.generation)}`)) }));
 		fs.rmSync(before.generation, { recursive: true });
 		expect(f.check(before.id).notices.some(notice => notice.kind === "kept")).toBe(false);
 	} finally { f.close(); }
 }, 120_000);
+
+test("A host without the journals of an old version keeps it and claims no local changes", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		remote.markdown();
+		const { row } = f.check(before.id);
+		for (const part of ["kit-sources/status", `kit-journal/${before.undo}.json`, `kit-journal/${row.undo}.json`])
+			fs.rmSync(f.rel("state/simul", part), { recursive: true, force: true });
+		// The second check lists the folder from the saved status.
+		for (const { notices } of [f.check(before.id), f.check(before.id)]) {
+			const kept = notices.filter(notice => notice.kind === "kept");
+			expect(kept).toHaveLength(1);
+			expect(kept[0]!.message).toStartWith("Kit cannot check an older version");
+			expect(kept[0]!.message).toContain(path.basename(before.generation));
+		}
+		expect(fs.existsSync(before.generation)).toBe(true);
+	} finally { f.close(); }
+});
 
 test("A check after Undo of an update keeps the generation with a later local edit", () => {
 	const f = sourceFixture();

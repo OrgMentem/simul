@@ -86,10 +86,12 @@ shows what Simul last read from omp; a dash means omp has not reported it yet.
 Its key draws the card's cache line in pieces and names the methods of each
 step in omp's order: the timer's at the mark, the rest at cold.
 
-The timer step keeps the old context. Until you send, omp can undo its latest
-idle summary, and the original conversation keeps its own cache deadline, so a
-reply can still use the full context at the cache-read price. The cache line
-shows that window as a dashed stretch after the planned compaction.
+The timer step keeps the old context. When server compaction wrote the
+summary, Simul can restore the full context until you send. The original
+conversation keeps its own cache deadline, so a reply can still use the full
+context at the cache-read price. The cache line shows that window as a dashed
+stretch after the planned compaction. After an idle handoff or another
+method, Simul offers no restore.
 
 ![The cache line with a mark at the planned compaction time](../assets/screenshots/idle-compact-wide-dark.png)
 
@@ -135,9 +137,11 @@ dollars.
 | **Spotlight**, **Smolscan** | A miss on omp's 64K target. Smolscan also pays a call of at most 64K on the `smol` role's model, and its figures are ceilings (**≤**); Spotlight's service shows no price. A context at or under 64K disables both, unless one is omp's own default: they have nothing to do. |
 | **Send as is** | A miss on the whole context. |
 
-**Shake**, **Summary**, **Spotlight**, **Smolscan** and **Send as is** appear
-only when there is no summary. A choice that would not fit the model's window
-is disabled. A smaller context also costs less on every later cache read.
+In **Before your message**, **Shake**, **Summary**, **Spotlight**,
+**Smolscan** and **Send as is** appear only when no idle summary waits for your
+next send. **Full context** and **Snapcompact** are disabled when they would
+not fit the model's window. **Snapcompact** stays available when it is the
+recommendation or omp's own default. A smaller context also costs less on every later cache read.
 
 The sizes are medians from 14,704 omp session files of one user, so each shows
 with **≈**. A summary leaves a size that hardly follows the context it
@@ -155,7 +159,8 @@ misses.
 
 On a context that stands on an earlier summary, **Snapcompact** draws the
 summary's text and the turns since as images, and keeps about 32% (44% on
-omp's local summary). omp refuses a result that does not shrink the context,
+omp's local summary). An OpenAI server summary has no text to draw, so Simul
+estimates 49% there. omp refuses a result that does not shrink the context,
 so it never grows it. At or under omp's 64K target, the row shows no size,
 because no run that small was measured, and **Shake** drops only output that
 omp marks as unused. **Snapcompact instead**, after omp's idle summary, is
@@ -173,8 +178,9 @@ The sheet has one **Summary** row. Simul picks omp's command from the facts:
 | Warm cache, no server compaction | `/handoff` | It reads the cached context; omp's local summary would send the transcript again at the input price. |
 | Cold cache, no server compaction | `/compact remote` | omp falls back to its local summary by itself. |
 
-Server compaction is omp's own answer for the session's model. Text in the
-reply field goes with the summary as its focus.
+Server compaction is omp's own answer for the session's model. In **Compact
+context**, text in the reply field goes with the summary as its focus, unless
+the field also holds an image.
 
 ## How Simul recommends
 
@@ -228,8 +234,9 @@ decides whether a send asks first:
   still cached, unless a restore of that summary failed; otherwise it follows the recommendation.
 - **Never** follows the recommendation.
 
-A model or role change while the judge runs makes every mode ask. The reply
-icon shows a recommendation followed without asking.
+A model or role change while the judge runs makes every mode ask. When
+Simul restores or shortens the context without asking, the reply icon shows
+that.
 
 ## Before your message
 
@@ -239,8 +246,8 @@ next send.
 
 ![The sheet for choosing what context a reply uses](../assets/screenshots/cold-drawer-wide-dark.png)
 
-The sheet opens with a verdict: what happens before your next message, and
-what it costs against sending as is. Under the verdict:
+The sheet opens with a verdict: what happens before your next message.
+Without an idle summary, it also gives the cost against sending as is. Under the verdict:
 
 - A tick names the choice that already stands for the next send. After omp's
   idle summary, a recommendation that no plan has saved gets a button; the
@@ -283,7 +290,7 @@ turns warnings off. For a model with no price, the warning starts at 100K
 tokens.
 
 With idle compaction on, omp itself compacts such an agent before your next
-send, with the first usable method of the cold step (see
+send if its context is at or above omp's token threshold, with the first usable method of the cold step (see
 [Idle compaction](#idle-compaction)). The context note then names it, for
 example `before send: smolscan`, and **Before your message** names it in its
 verdict and marks it **omp default**. The choices are of three kinds:

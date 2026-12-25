@@ -126,7 +126,7 @@ nothing.
 | Example match | Reason |
 | --- | --- |
 | A sentence ends with `?`, starts with the word “which” or contains “do you want”, “should I” or “shall I”. Simul uses the latest match. | **asks** |
-| A sentence contains “handed”, “sent” or “delegated”; “wait” or “await”; and “reply”, “answer” or “result”. It cannot contain “not wait”, “not await”, “without wait”, “without await”, “don't wait” or “won't wait”. Simul uses the earliest eligible match. | **awaits** |
+| A sentence contains “handed”, “sent”, “resent”, “delegated” or “redelegated”; “wait” or “await”; and “reply”, “answer”, “unanswered” or “result”. It cannot contain “not wait”, “not await”, “without wait”, “without await”, “don't wait” or “won't wait”. Simul uses the earliest eligible match. | **awaits** |
 | A sentence contains “let me know”, “if you want”, “if you agree”, “I can start” or “for you to review”. Simul uses the latest match. | **offers** |
 | Nothing matches. | **done** |
 

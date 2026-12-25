@@ -63,7 +63,7 @@ the field.
 - **Next unanswered ›** appears if a marked ask has no answer. It goes to
   the first such ask.
 - **Your call on the rest** appears when there are several asks and at least
-  one has no answer. It adds the recommended answer for a single choice or a
+  one, other than a sign-in, has no answer. It adds the recommended answer for a single choice or a
   yes-or-no question when the agent gives one. It delegates other unanswered
   decisions and questions, including requests for several picks. It leaves
   sign-in requests unanswered.

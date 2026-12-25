@@ -66,14 +66,16 @@ See [Known limits](../reference/limits.md#display-and-alerts).
 
 | Command | Does |
 | --- | --- |
-| **Dismiss** `d` | Leaves the pane open and keeps the card out of **Needs you** until the agent changes. A check in **Idle** marks a dismissed card. |
+| **Dismiss** `d` | Leaves the pane open and keeps the card out of **Needs you** until the agent changes or, with **Dismissed cards** on **Return**, until its snooze alert. A check in **Idle** marks a dismissed card. |
 | **Bring back** `b` | Restores the parked pane, usually in a new tab of the current session. If the move fails, the pane can stay beside the focused pane. While parked, the agent keeps running without a tab. |
 | **Close** `x` | Closes the pane, as does **×**. |
 | **Stop** `i` | Interrupts a working agent at once. Only the turn stops: the agent keeps its partial output, waits for your next prompt, and its pane stays open. The stop pulses until omp answers. A stop within 0.7 seconds of a send from the same card does nothing, so the second tap of a double tap on send does not stop the turn. |
 
-Simul asks you to confirm before you close a working agent, a crew's lead
+Simul asks you to confirm before you close an agent in **Working**, a crew's lead
 or a [whole crew](crews.md). Other closes, from a
-card, a crew tab, Arena or a closed window's row, happen at once. A closed
+card, a crew tab, Arena or a closed window's row, need no confirmation. The
+card goes at once, and Simul closes the agent when the time for **Undo** ends.
+An agent that starts a turn in that time stays open. A closed
 window's agent that started a turn since Simul last looked, or that Simul
 cannot check, stays open and a message says so.
 **Undo** `u` cancels a pending close within six seconds. `⌘Z` also works if
@@ -81,7 +83,7 @@ no field or sheet takes the keys. Each eligible close or undo restarts the
 clock. On the phone, **Undo** takes the place of the
 [active toggle's label](phone.md#use-the-bottom-bar).
 
-A closed agent then shows in one line at the foot of **Idle**, for example
+A closed omp agent then shows in one line at the foot of **Idle**, for example
 "3 closed · 4m". A close you make in Simul joins the line at once: the line
 lights up and its count pops, so you see where the session went. The line is
 bold while it holds a close that you have not seen. Tap the line to see the
@@ -137,8 +139,8 @@ for palette colours.
 In **Needs you** and **Idle**, the pips of cards with a warm cache sit in a
 faint orange band. Warm cards come first, so the band ends where the cold
 cards start, and a small gap marks that point. A card whose cache time is
-not known counts as cold. In Idle, a snoozed card stays first after its
-cache runs out, but outside the band. A crew card's pip follows the cache
+not known counts as cold. In Idle, a snoozed card whose cache runs out
+comes after the warm cards and before the other cold cards, outside the band. A crew card's pip follows the cache
 line on the card. The band does not change a pip's own colour or dimming.
 The **Working** rail has no band, because it sorts by time.
 

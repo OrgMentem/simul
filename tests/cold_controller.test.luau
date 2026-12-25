@@ -629,4 +629,24 @@ do
 	check("a field that changed keeps all and sends nothing", #sent == 0 and not V.held(roster.ui, 7) and draft.buf.text == "Go on. and this", tostring(sent[1]))
 end
 
+-- Another message during the judge's wait takes the field's own message's
+-- place: that one stays, and says so. Your own new Send says nothing.
+do
+	local roster, agent = make()
+	local draft = Reply.draft(roster.ui, agent, 1)
+	Reply.replace(draft, "Go on with the plan.")
+	V.hold(roster, agent, "Go on with the plan.", function() end, function() end, nil, true)
+	Reply.replace(draft, "Go on with the new plan.")
+	V.hold(roster, agent, "Go on with the new plan.", function() end, function() end, nil, true)
+	check("your new Send of an edited field says nothing", draft.state == "draft" and draft.detail == nil, tostring(draft.detail))
+	V.hold(roster, agent, "continue", function() end, function() end, nil, false)
+	check("another message leaves the field's text and says why", draft.buf.text == "Go on with the new plan." and draft.state == "failed"
+		and draft.detail == "Not sent: another message went first. Send it again", tostring(draft.detail))
+	local ui = roster.ui
+	local record = Reply.action(ui, draft, 101, 2, "continue")
+	Reply.on_ack(draft, { status = "sent", gen = "fixture", at = 3, dispatch = { draft = record.id } } :: any)
+	check("and says so still once that message went", draft.state == "failed" and draft.detail == "Not sent: another message went first. Send it again"
+		and draft.buf.text == "Go on with the new plan.", draft.state)
+end
+
 T.done()

@@ -137,11 +137,12 @@ local function valid(roster: any, pane: number, pending: any): boolean
 		and agent.state == "idle" and Cold.cold(agent, os.time())
 end
 
--- Ends a held send that its agent's session no longer fits, and says so: on
--- the field when it holds the message, else in a notice. Your own edit of the
--- field, or a turn that asks no more (`still`), ends it with no word; the
--- outcome of a step's command (another send than `last`) says its own.
-local function stop(roster: any, pane: number)
+-- Ends a held send that its agent's session no longer fits (or for `reason`),
+-- and says so: on the field when it holds the message, else in a notice. Your
+-- own edit of the field, or a turn that asks no more (`still`), ends it with
+-- no word; the outcome of a step's command (another send than `last`) says its
+-- own.
+local function stop(roster: any, pane: number, reason: string?)
 	local pending = state(roster.ui).held[pane]
 	local told = pending ~= nil and (pending.still == nil or pending.still()) and draft_text(roster.ui, pane) == pending.draft_text
 	V.cancel(roster, pane)
@@ -154,12 +155,14 @@ local function stop(roster: any, pane: number)
 	if not told or draft == nil or Reply.in_flight(draft) then return end
 	local warned = draft.state ~= "draft" and draft.state ~= "sent" and draft.state ~= "done"
 	if warned and draft.id ~= pending.last then return end
-	local why = "the session changed or could not be read"
+	local why = reason or "the session changed or could not be read"
 	if draft.buf.text == pending.text or (pending.own and draft.predicted == nil and Reply.text(draft) ~= "") then
 		-- One that may have arrived still asks before another send.
 		if draft.state == "unconfirmed" then return end
 		Reply.keep_guess(draft)
 		draft.state, draft.detail, draft.failed_at = "failed", "Not sent: " .. why .. ". Send it again", os.time()
+		-- The message that goes first leaves this said (Reply.action).
+		if reason ~= nil then Reply.doubt(draft) end
 	else
 		roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
 	end
@@ -361,7 +364,8 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	local last = if now_draft ~= nil then now_draft.id else nil
 	local pending = s.held[pane]
 	if pending ~= nil then
-		if pending.text ~= text then V.cancel(roster, pane)
+		if pending.text ~= text then
+			if pending.own and not own then stop(roster, pane, "another message went first") else V.cancel(roster, pane) end
 		elseif pending.stage == "offer" then pick_held(roster, pane, pending.offer.default); return true
 		else return true end
 	end

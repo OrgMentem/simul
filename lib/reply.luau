@@ -812,9 +812,14 @@ function Reply.text(draft: C.Draft): string
 	return draft.buf.text
 end
 
--- Whether the field's text names an image, which goes as a file's path.
-function Reply.pictures(draft: C.Draft): boolean
-	return Images.expand(draft.buf.text, draft.buf.images) ~= draft.buf.text
+-- Whether `text` of the field sends the path of a file: an image, or a long
+-- paste that goes as its file.
+function Reply.pictures(draft: C.Draft, text: string?): boolean
+	local words, pastes = text or draft.buf.text, draft.buf.pastes or {}
+	for _, n in Pastes.tokens(words) do
+		if pastes[n] ~= nil and pastes[n].mode == "file" then return true end
+	end
+	return Images.expand(words, draft.buf.images) ~= words
 end
 
 -- The send action for the outbox (id from ui.gen and ui.counter, which it
@@ -849,7 +854,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 			return nil
 		end
 		wire = Images.expand(pasted, draft.buf.images)
-		pictures = wire ~= pasted
+		pictures = Reply.pictures(draft, sent)
 		-- What the send holds, as it is now: a queued send keeps its pastes
 		-- as sent (`pin`).
 		if #Pastes.tokens(sent) > 0 then

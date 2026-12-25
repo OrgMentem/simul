@@ -787,7 +787,7 @@ end
 -- without a word.
 local function images_refusal(cx: any, record: C.Action, ctx: Ctx): string?
 	return if record.payload ~= nil and record.payload.images == true and ctx.verbs.remote(cx, record.pane :: number)
-		then "the agent runs on another host, which cannot read an image on this one" else nil
+		then "the agent runs on another host, which cannot read a file on this one" else nil
 end
 
 local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack

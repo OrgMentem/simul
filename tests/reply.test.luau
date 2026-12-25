@@ -1017,6 +1017,18 @@ do
 	Reply.on_ack(queued, { status = "queued", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
 	local flight = queued.flights[1]
 	check("queued and typed on: the flight keeps its images", Images.expand(flight.text, flight.images) == sent.payload.text, Images.expand(flight.text, flight.images))
+
+	-- A long paste goes as its text, or as a path of this machine.
+	for mode, path in { wrapped = false, inline = false, file = true } do
+		local pasted = Reply.draft(ui, agent(92), 1000)
+		Reply.replace(pasted, "")
+		pasted.state, pasted.buf.pastes = "draft", nil
+		Reply.insert(pasted, Pastes.attach(pasted.buf, string.rep("log line\n", 20), 1000, 2, "g1") :: string)
+		Pastes.set_mode(pasted.buf, 1, mode)
+		local went = Reply.action(ui, pasted, 9, 1000)
+		check("a paste as " .. mode .. (if path then " names a file of this machine" else " names no file"), went ~= nil
+			and (went.payload.images == true) == path and (string.find(went.payload.text, "log line", 1, true) == nil) == path, went and went.payload.text)
+	end
 end
 
 -- A rewind from the card to a message with images: the card says omp drops

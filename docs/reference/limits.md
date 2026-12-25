@@ -359,7 +359,7 @@ See [Simul keys](keys.md) for lane navigation and
 
 - A remote project takes its name from its folder. Simul cannot check its Git repository or transcript, so the cache time uses the model's lifetime.
 - More than one window can announce the same remote pane.
-- An image goes to an agent as the path of a file on this Mac, so a message with an image does not go to an agent on another host. The text stays in the field.
+- An image goes to an agent as the path of a file on this Mac, so a message with an image does not go to an agent on another host. Nor does a long paste set to **File**: choose another way for it. The text stays in the field.
 - Tern opens a new tab on the host that its window shows. While that is another host, Simul starts no agent, shell or command, and says so. A folder move that needs a new tab for an agent then leaves that agent stopped. Show a session of this computer in the agent's original window, or, if that window is closed, in the window that runs the move. Then retry.
 - If a remote pane's identifier changes, Simul can match it by folder only when one agent fits.
 - If omp does not report warning thresholds, the meter can reach 100% without changing colour.

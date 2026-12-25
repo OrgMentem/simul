@@ -702,23 +702,18 @@ local function facts_of(raw: any, cols: { C.LayerCol }?, v2: boolean, runnable: 
 			end
 		end
 	end
-	-- With a tap, the facts' tooltip is the tap's title: the folder's own
-	-- title, then what the tap does.
-	local title = text_of(raw.title, Layers.MAX_TITLE)
-	local tap = if v2 then action_of(raw.tap, false, runnable, true) else nil
-	if tap ~= nil and title ~= nil then tap.title = title .. " · " .. (tap.title :: string) end
 	-- `quiet`: the provider says these facts need no look now (cards by
 	-- layer fold them into one line).
 	return {
 		bits = bits,
-		title = title,
+		title = text_of(raw.title, Layers.MAX_TITLE),
 		quiet = if raw.quiet == true then true else nil,
 		weight = if v2 and type(raw.weight) == "number" and raw.weight >= 0 and raw.weight <= 3 and raw.weight % 1 == 0 then raw.weight else nil,
 		vals = vals,
 		tones = if next(tones) ~= nil then tones else nil,
 		items = if v2 then items_of(raw.items, runnable) else nil,
 		lines = lines,
-		tap = tap,
+		tap = if v2 then action_of(raw.tap, false, runnable, true) else nil,
 		actions = if v2 then actions_of(raw.actions, false, runnable) else nil,
 	}
 end

@@ -221,9 +221,12 @@ local function cell_of(src: Sources.Source, cwd: string, fact: Sources.Fact, by_
 	end
 	local head = slots.head
 	local start = slots.start
+	local title = fact.title or default_title(src.label, bits)
+	-- With a tap: the folder's own title, then what the tap does.
+	if fact.tap then title = if fact.title then fact.title .. " · " .. fact.tap.title else fact.tap.title end
 	return {
 		bits = bits,
-		title = (fact.tap and fact.tap.title) or fact.title or default_title(src.label, bits),
+		title = title,
 		act = if fact.tap then LayerAct.tap_id(src.id, cwd, nil, fact.tap) else fact.act,
 		tap = fact.tap,
 		weight = fact.weight or Facts.weight(bits),

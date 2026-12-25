@@ -62,7 +62,7 @@ test("provider plan discovers an executable link, pins its bytes, and binds its 
 	const target = path.join(f.home, "alpha-program");
 	fs.renameSync(a.exe, target);
 	fs.symlinkSync(target, a.exe);
-	const shadow = provider(f, "alpha.z"), reserved = provider(f, "git"), own = provider(f, "context"), plain = provider(f, "inert", undefined, "", false);
+	const shadow = provider(f, "alpha.z"), reserved = provider(f, "git"), health = provider(f, "health"), context = provider(f, "context"), plain = provider(f, "inert", undefined, "", false);
 	const blocker = provider(f, "blocked.a", undefined, "", false), blocked = provider(f, "blocked.z");
 	const p = f.plan();
 	expect(p.providers).toEqual([{ id: "alpha", label: "ALPHA", path: target, sha256: createHash("sha256").update(fs.readFileSync(target)).digest("hex"), holds: true, refuse: null }]);
@@ -70,7 +70,7 @@ test("provider plan discovers an executable link, pins its bytes, and binds its 
 	expect(p.manual).toContainEqual(expect.objectContaining({ file: manual, provider: "alpha", label: "ALPHA", kind: "provider" }));
 	expect(p.found).toEqual([]);
 	expect(a.events()[0]).toMatchObject({ request: { simul_layer: 1, dirs: [], forge: [] }, path: `/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:${f.home}/.local/bin` });
-	for (const program of [shadow, reserved, own, plain, blocker, blocked]) expect(program.events()).toEqual([]);
+	for (const program of [shadow, reserved, health, context, plain, blocker, blocked]) expect(program.events()).toEqual([]);
 	expect(digest({ ...p, found: [{ file, lines: 99 }] })).toBe(p.id);
 	expect(digest({ ...p, providers: [{ ...p.providers![0], holds: false }] })).not.toBe(p.id);
 	expect(digest({ ...p, manual: p.manual.filter(row => row.kind !== "provider") })).not.toBe(p.id);

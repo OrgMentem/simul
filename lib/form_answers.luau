@@ -828,7 +828,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			if not other and not before.other then
 				return "unchanged" -- closing an empty Other editor is not an answer
 			end
-			local mine = state.sent and entry.ch ~= nil and entry.ch.own ~= nil
+			local mine = state.sent and entry.ch ~= nil and (entry.ch.own ~= nil or (field.kind == "one" and next(entry.ch.picks) ~= nil))
 			local ch = changes_of(entry)
 			local own = if other then change.text else ""
 			local same = entry.known and not mine and own == pane.own

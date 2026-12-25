@@ -480,6 +480,24 @@ do
 		local sent_back = FormAnswers.target(state).changes
 		check("changes: after a Submit a change taken back is sent", #sent_back == 2 and sent_back[1].text == "mine" and sent_back[2].own == "cats")
 	end
+	-- A radio's pick and its Other take each other's place: typing the pane's
+	-- Other again after a Submit takes the pick back.
+	do
+		local made = assert(Form.parse('<form><fieldset><legend>Pick</legend><label><input type="radio" name="f" value="1"> opt1</label><label><input type="radio" name="f" value="2"> opt2</label></fieldset></form>'))
+		local dialog = Ask.dialog({ step = "question", question = "Pick", items = {}, multi = false, tabs = {}, answers = {}, buttons = { submit = "c/submit" }, labels = { submit = "Submit" }, form = true, card = true, fields = {
+			{ label = "Pick", kind = "choice", list = "c/f0", multi = false, items = {
+				{ id = "c/f0/o0", kind = "option", n = 1, label = "opt1", picked = false, recommended = false },
+				{ id = "c/f0/o1", kind = "option", n = 2, label = "opt2", picked = false, recommended = false },
+				{ id = "c/f0/other", kind = "other", label = "Other: cats", picked = true, recommended = false, detail = "cats" },
+			} },
+		} } :: any)
+		local state = assert(FormAnswers.start(made, dialog, live_of(dialog)))
+		FormAnswers.apply(state, { field = 1, pick = 1 })
+		assert(FormAnswers.apply(state, { go = true }) == "ready")
+		FormAnswers.apply(state, { field = 1, text = "cats" })
+		local back = FormAnswers.target(state).changes
+		check("changes: after a Submit a radio's Other taken back is sent", #back == 1 and back[1].own == "cats", tostring(#back))
+	end
 	-- A whole answer an earlier Simul saved, its Other cut by omp's pill.
 	local old = { { pane = 5, key = changed(open({}), { field = 1, pick = 1 }).key, session = "s", since = 1, tab = 1,
 		edits = { { f = 1, picks = { 2 }, other = true, own = "a long answ…", text = "", notes = {} } } } }

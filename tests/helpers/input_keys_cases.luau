@@ -1119,6 +1119,31 @@ local function folded(R)
 	check("the Keys sheet marks the dialog's keys, which work after it closes", marked["dialog-send"] == true and marked["sheet-close"] ~= true and marked.dismiss ~= true)
 end
 
+-- Choosing another member while a field is open ends the editor, so Tern's
+-- focus is free and the next tap is heard.
+local function crew_switch(R)
+	local list = copy(sample.list)
+	list.at = os.time()
+	for _, a in list.agents do
+		if a.pane == 101 or a.pane == 103 then
+			a.state, a.lane, a.dialog, a.reason, a.crew, a.program = "idle", "needs", nil, nil, 101, "omp"
+		end
+	end
+	list.crews = { { root = 101, members = { 101, 103 }, edges = {}, lane = "needs", needs = { 101, 103 } } }
+	for _, how in { "select", "crew-pick" } do
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list, os.time())
+		r.ui.view = "agents"
+		R.select(r, 101)
+		R.perform(r, "reply", "101")
+		R.flush(r)
+		r.frame.focus = nil
+		if how == "select" then R.select(r, 103) else R.perform(r, "crew-pick", "101:103") end
+		check("another member chosen by " .. how .. " ends the editor and frees the focus", r.ui.editing == nil and r.frame.focus == "main.app",
+			tostring(r.ui.editing) .. " " .. tostring(r.frame.focus))
+	end
+end
+
 function Cases.run(R)
 	compaction(R)
 	folded(R)
@@ -1137,6 +1162,7 @@ function Cases.run(R)
 	under_omp_card(R)
 	cold_held(R)
 	field_rules(R)
+	crew_switch(R)
 end
 
 return Cases

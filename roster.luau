@@ -1041,6 +1041,8 @@ local function select_pane(roster: Roster, pane: number, align: string?)
 	if ui.view == "agents" then
 		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
 		if agent ~= nil and agent.crew ~= nil and agent.crew ~= pane then
+			-- The open field ends with a frame, which frees Tern's focus.
+			leave_editor(roster, true)
 			Route.Crew.choose(ui, list, agent.crew, pane)
 			queue_frame(roster, reveal_paths(roster), nil, "start")
 			return
@@ -7204,8 +7206,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				-- Held at the first and the last tab (Crew.step).
 				pick = Route.Crew.step(Route.Crew.order(Route.Crew.shown(ui, crew)), Route.Crew.picked(ui, crew), n or 1)
 			end
-			if pick ~= nil and Route.Crew.choose(ui, list, crew.root, pick) then
+			if pick ~= nil and table.find(crew.members, pick) ~= nil then
 				leave_editor(roster)
+				Route.Crew.choose(ui, list, crew.root, pick)
 				queue_frame(roster, reveal_paths(roster), nil, "start")
 				-- The picked tab after the card, so the tab row scrolls to it
 				-- (lib/v_crew.luau `crew-tabs`).
@@ -8025,6 +8028,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			local shown = Search.current(roster, os.time())
 			local member, top = Route.Crew.agent(shown, agent.pane), Route.Crew.agent(shown, lead.pane)
 			if member ~= nil and top ~= nil and top.crew ~= nil and top.crew == member.crew and require("./lib/v_cold").waiting(ui, lead.pane) then
+				leave_editor(roster, true)
 				Route.Crew.choose(ui, shown, top.crew, lead.pane)
 			end
 		end

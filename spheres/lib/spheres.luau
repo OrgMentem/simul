@@ -890,6 +890,12 @@ function Spheres.add(tree: any, path: string, home: string, name: string?, from:
 	return free, nil
 end
 
+-- J.set, at a place the key had.
+local function set_at(obj: any, key: string, value: any, at: number)
+	table.insert(obj.keys, math.min(at, #obj.keys + 1), key)
+	obj.map[key] = value
+end
+
 -- A skill that Kit keeps off for one source in one sphere (source_skill_denies.<id>.<sphere>).
 export type DenyRow = { id: string, at: number, value: any }
 
@@ -920,8 +926,7 @@ function Spheres.put_denies(tree: any, name: string, denies: { DenyRow })
 			J.set(all, row.id, rows)
 		end
 		if J.get(rows, name) == nil then
-			table.insert(rows.keys, math.min(row.at, #rows.keys + 1), name)
-			rows.map[name] = J.copy(row.value)
+			set_at(rows, name, J.copy(row.value), row.at)
 		end
 	end
 end
@@ -996,7 +1001,9 @@ local function rename_references(tree: any, old: string, new: string?)
 end
 
 type InboundUse = { source: any, indices: { number }, remaining: any, duplicate: boolean, ambiguous: boolean, named: number }
-export type RemovedReferences = { placements: { string }, uses: { InboundUse }, denies: { DenyRow }? }
+export type RemovedReferences = { placements: { string }, uses: { InboundUse }, denies: { DenyRow }?,
+	-- The adopted bundles that named it, each with the place of its `sphere` key.
+	adopted: { { bundle: string, at: number } }? }
 
 local function same_source(node: any, source: any): boolean
 	if not J.is_arr(J.get(node, "also_use")) or #node.keys ~= #source.keys + 1 then return false end
@@ -1023,6 +1030,15 @@ local function references(tree: any, name: string, removed_at: number): RemovedR
 	for _, path in keys(placements) do
 		if J.get(placements, path) == name then table.insert(refs.placements, path) end
 	end
+	local adopted = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "adopted_bundles")
+	local held: { { bundle: string, at: number } } = {}
+	for _, bundle in keys(adopted) do
+		local record = J.get(adopted, bundle)
+		if J.is_obj(record) and J.get(record, "sphere") == name then
+			table.insert(held, { bundle = bundle, at = table.find(record.keys, "sphere") :: number })
+		end
+	end
+	refs.adopted = held
 	local nodes = sphere_nodes(tree)
 	for at, node in nodes do
 		if at ~= removed_at then
@@ -1122,6 +1138,11 @@ function Spheres.insert(tree: any, node: any, at: number?, refs: RemovedReferenc
 			end
 		end
 		if refs.denies then Spheres.put_denies(tree, name, refs.denies) end
+		local adopted = J.get(J.get(J.get(tree, "editors"), Spheres.EDITOR), "adopted_bundles")
+		for _, held in refs.adopted or {} do
+			local record = J.get(adopted, held.bundle)
+			if J.is_obj(record) and J.get(record, "sphere") == nil then set_at(record, "sphere", name, held.at) end
+		end
 	end
 	table.insert(items, insert_at, node)
 	return nil, skipped

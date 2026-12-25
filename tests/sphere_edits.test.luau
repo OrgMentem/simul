@@ -196,6 +196,23 @@ roundtrip({ kind = "batch", ops = {
 end, "Batch")
 
 do
+	-- A removed sphere lets go of its adopted bundle; Undo gives it back, at once, after a reload and after a Redo.
+	local adopted = [[{"version":2,"spheres":[{"name":"dev"},{"name":"notes"}],"editors":{"simul":{"adopted_bundles":{
+		"a":{"source":"~/a","sphere":"dev","at":1},"b":{"sphere":"notes"}}}}}]]
+	roundtrip({ kind = "delete", name = "dev" }, function(t)
+		local records = J.get(J.get(J.get(t, "editors"), "simul"), "adopted_bundles")
+		check(J.get(J.get(records, "a"), "sphere") == nil and J.get(J.get(records, "b"), "sphere") == "notes", "Delete lets go of its bundle")
+	end, "Delete with an adopted bundle", adopted)
+	local t = tree(adopted)
+	local before = J.encode(t)
+	run(t, { kind = "delete", name = "dev" })
+	local deleted = J.encode(t)
+	run(t, Edits.revert(Edits.diff(assert((J.decode(before))), t)))
+	check(J.encode(t) == before, "Saved Undo of a delete gives the adopted bundle back")
+	check(J.encode(t) ~= deleted, "The delete had changed the file")
+end
+
+do
 	-- A skill refused for one source in a sphere follows the sphere; a removed sphere takes it along.
 	local denies = [[{"version":2,"spheres":[{"name":"dev"},{"name":"notes"}],"editors":{"simul":{"source_skill_denies":{
 		"one":{"old":["stale"],"dev":["review"],"notes":["x"]},"two":{"job":["left"]},"three":{"dev":["a"]}}}}}]]

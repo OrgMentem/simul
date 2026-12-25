@@ -756,7 +756,7 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 			adjusted.source = source
 			uses[i] = adjusted
 		end
-		local err, skipped = Spheres.insert(latest, J.copy(node), at, { placements = refs.placements, uses = uses, denies = refs.denies })
+		local err, skipped = Spheres.insert(latest, J.copy(node), at, { placements = refs.placements, uses = uses, denies = refs.denies, adopted = refs.adopted })
 		if err then return nil, err end
 		-- Each source is unique and holds the exact expected list.
 		assert(skipped == 0)

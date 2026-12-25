@@ -7611,10 +7611,17 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter, order = derive_search })
 		end
 		-- An idle agent comes here at once: its new tab here is the result.
-		-- The sheet stays only for a working one, whose turn stops.
+		-- The sheet stays only for one whose turn, open question, background
+		-- jobs or subagents the close would stop (its omp's feed tells).
 		if act == "bg-here" and ui.sheet ~= nil and ui.sheet.kind == "bring" then
 			local row = Route.extra(ui.sheet).background
-			if row ~= nil and not row.working then sheet_confirm(roster) end
+			if row ~= nil then
+				local Feed = require("./lib/feed")
+				local session = require("./lib/move_panes").session_id(row.file)
+				local feed = if session ~= nil then Feed.read_file(tern, session) else nil
+				local stops = Feed.ends(feed, os.time(), row.pane)
+				if stops == nil and not row.working then sheet_confirm(roster) else Route.extra(ui.sheet).stops = stops end
+			end
 		end
 	elseif act == "bg-done" then
 		-- A closed window's agent marked done (lib/background.luau): the host

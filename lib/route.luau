@@ -84,6 +84,8 @@ export type Extra = {
 	searching: boolean?,
 	row: boolean?,
 	moved: string?,
+	-- The work that Bring here stops.
+	stops: string?,
 	nudge: number?,
 	nudge_at: number?,
 	step: number?,

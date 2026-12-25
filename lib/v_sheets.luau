@@ -674,8 +674,9 @@ local function background_line(ctx: C.ViewCtx, row: C.Background): any
 	}, "agent")
 end
 
--- Brings a working background agent here (its row's arrow or a tap on it;
--- an idle one comes at once, roster.luau `bg-here`): its turn stops, its
+-- Brings a background agent here whose turn, question, jobs or subagents
+-- stop with it (its row's arrow or a tap on it; one with none of these
+-- comes at once, roster.luau `bg-here`): its
 -- pane in the closed window closes, and omp resumes its session in a new tab
 -- here. A restart of Tern keeps it as it is instead.
 local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
@@ -688,6 +689,8 @@ local function bring_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		if row.working then
 			table.insert(body, U.text("ar-sheet-p", "It is working: its turn stops", "working"))
 		end
+		local stops = Route.extra(sheet).stops
+		if stops ~= nil then table.insert(body, U.text("ar-sheet-p", stops, "stops")) end
 		table.insert(body, U.text("ar-sheet-p", "To keep it as it is, restart Tern instead: closed windows open again", "restart"))
 	end
 	return Sheets.panel(ctx, "bring", "log-in", "Bring " .. title_of(ctx.list, sheet) .. " here?",

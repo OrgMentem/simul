@@ -96,7 +96,7 @@ menu on the phone, opens Find for that window. It appears only when
 | Row action | What happens |
 | --- | --- |
 | **Dismiss until its next turn** | Moves the agent to idle until another turn ends. |
-| **Bring here (closes it there, resumes it in a new tab here)** | Closes the old pane and resumes its omp session in a new tab here. An idle agent comes at once. For a working agent, a sheet says that its turn stops and asks first. |
+| **Bring here (closes it there, resumes it in a new tab here)** | Closes the old pane and resumes its omp session in a new tab here. An idle agent comes at once. For an agent that works, asks a question or has background jobs or subagents that run, a sheet says what stops and asks first. |
 | **Close (ends its program)** | An idle agent closes after the undo time. If it started working, or Simul cannot check it, it stays open and a message says so. For a working agent, a sheet asks first. |
 
 A tap on the row also brings the agent here. The new tab goes to the Tern

@@ -598,6 +598,17 @@ function Feed.stops(value: any, now: number, pane: number?): string?
 		.. (if maybe then ", and maybe more" elseif more_jobs + more_subs > 0 then ", and " .. (more_jobs + more_subs) .. " more" else "")
 end
 
+-- What closing the pane of an omp that Tern shows idle ends: its open wait
+-- for you, and what `Feed.stops` names; nil for nothing, or when unknown.
+function Feed.ends(value: any, now: number, pane: number?): string?
+	if type(value) ~= "table" then return nil end
+	local work = Feed.stops(value, now, pane)
+	if value.state == "waiting-for-input" and Feed.fresh(value, now) and (pane == nil or value.pane == nil or value.pane == pane) then
+		return "Its question closes" .. (if work ~= nil then ". " .. work else "")
+	end
+	return work
+end
+
 -- omp's guesses at your next message (FEED.md §4.15), most likely first,
 -- while omp's composer shows the first as its ghost (`ghost`, display text
 -- from its screen): the ghost says omp still offers them, as the feed can lag

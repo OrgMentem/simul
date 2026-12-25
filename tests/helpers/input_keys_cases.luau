@@ -691,7 +691,7 @@ local function field_rules(R)
 	draft.state, draft.id, draft.sent_text = "sending", "900.b1.9", "fix"
 	R.perform(r, "recall", "105:f")
 	check("a row waits for the send on its way", draft.buf.text == "fix" and #draft.flights == 1 and r.ui.notice ~= nil
-		and r.ui.notice.text == "Wait for the current send to finish", draft.buf.text)
+		and r.ui.notice.text == "Your last reply is still on its way", draft.buf.text)
 
 	r, draft = card()
 	draft.state, draft.detail = "unconfirmed", "Delivery not confirmed"

@@ -97,7 +97,7 @@ menu on the phone, opens Find for that window. It appears only when
 | --- | --- |
 | **Dismiss until its next turn** | Moves the agent to idle until another turn ends. |
 | **Bring here (closes it there, resumes it in a new tab here)** | Closes the old pane and resumes its omp session in a new tab here. An idle agent comes at once. For a working agent, a sheet says that its turn stops and asks first. |
-| **Close (ends its program)** | Asks you to confirm with **Close agent**, which ends the agent. |
+| **Close (ends its program)** | Closes the agent; **Undo** cancels it within six seconds. For a working agent, a sheet asks first. |
 
 A tap on the row also brings the agent here. The new tab goes to the Tern
 session with the project's name, and Simul makes that session if it does

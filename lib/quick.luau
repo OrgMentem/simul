@@ -257,7 +257,7 @@ function Quick.chip(a: C.QuickAction, agent: C.Agent): Chip?
 	if working and (if name ~= nil then Commands.check(text, true) == "hold" else a.mode == "after") then
 		return {
 			text = "", tone = "held", held = true,
-			title = if name ~= nil then "Simul sends the command after the turn" else "omp queues the message until the turn ends",
+			title = if name ~= nil then "Simul sends the command after the turn if the reply field is empty" else "omp queues the message until the turn ends",
 		}
 	end
 	local cmd = command_chip(name, a.label)
@@ -298,7 +298,7 @@ function Quick.notes(prompt: string, known: { string }?): { Note }
 	if verdict == "refuse" then
 		table.insert(out, { tone = "warn", text = why or "omp cannot run this command" })
 	elseif Commands.check(prompt, true) == "hold" then
-		table.insert(out, { tone = "info", text = "For a working agent, Simul sends the command after the turn" })
+		table.insert(out, { tone = "info", text = "For a working agent, Simul sends the command after the turn if the reply field is empty" })
 	elseif Commands.is_handoff(name, args) then
 		table.insert(out, { tone = "info", text = "omp prepares the handoff without stopping the turn" })
 	elseif name == "btw" then

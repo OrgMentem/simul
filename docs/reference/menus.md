@@ -29,7 +29,7 @@ also has the copies.
 | --- | --- |
 | **Open pane** | Go to the agent's pane, on the device where you choose it. Only small panes and the phone show it; elsewhere, press `⏎`. A parked or exited agent does not have it. |
 | **Snooze** | Move an agent's card from **Needs you** to **Idle** until it wakes. |
-| **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. The × on the card closes the agent instead. |
+| **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. An agent that waits for you in the middle of its turn goes back to **Working**. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version* | Restart an idle agent on an older omp at once. If Simul does not know the target version, it shows **Restart on newer omp**. |
 | **Restart it (Tern stopped drawing it)** | Restart an omp pane that Tern does not draw: at once while it is idle; while it works or waits, the restart sheet asks first. In **Needs you**, use **Restart** on the card. |

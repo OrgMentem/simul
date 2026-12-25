@@ -1093,7 +1093,7 @@ function Reply.in_flight(draft: C.Draft): boolean
 end
 
 -- Whether the send in flight is a /handoff omp still works on: the field is
--- free meanwhile (`on_ack`), and a send there waits until the handoff ends.
+-- free meanwhile (`on_ack`), but a send there is refused until the handoff ends.
 function Reply.handing_off(draft: C.Draft): boolean
 	if not Reply.in_flight(draft) or draft.sent_text == nil then
 		return false

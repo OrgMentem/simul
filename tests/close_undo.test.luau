@@ -163,6 +163,12 @@ do
 	r.list.agents[3].lane = "working"
 	advance(CloseUndo.MS)
 	check("a close whose agent began to work is dropped", #sent == 0 and CloseUndo.view(r) == nil and r.leaving_at[3] == nil)
+	r.list.agents[3].lane = "needs"
+	hold(r, h, 3)
+	r.list.agents[3].state = "working"
+	advance(clock + CloseUndo.MS)
+	check("a close whose agent began a turn that waits for you is dropped", #sent == 0)
+	r.list.agents[3].state = nil
 	hold(r, h, 1)
 	advance(clock + CloseUndo.MS)
 	check("a sent close hides its card", CloseUndo.view(r) ~= nil)

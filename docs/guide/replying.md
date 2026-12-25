@@ -302,7 +302,7 @@ does not know goes as a message, and the card says so.
 | --- | --- |
 | `/switch NAME` | Changes this session's model. |
 | `/model` | Opens the pane's model picker. Simul refuses `/model NAME`. |
-| `/handoff` or `/compact handoff` | Prepares a summary in the same session while the response continues. The card can show `Handing off the context`, then a line such as `✦ handoff 640K→54K`. You can draft meanwhile; the send waits for the handoff. |
+| `/handoff` or `/compact handoff` | Prepares a summary in the same session while the response continues. The card can show `Handing off the context`, then a line such as `✦ handoff 640K→54K`. You can draft meanwhile. Send it when the handoff ends: Simul refuses it before that and does not send it for you. |
 | `/compact` with another mode | Waits for the turn to end; **×** cancels the wait. The card shows when omp starts and applies the compaction. If omp does not start it within about 3 seconds, the card shows it as refused. |
 | `?question` or `/btw question` | Asks a side question while the main turn continues. The **btw** box above the field shows the latest question and answer, also for questions asked in the pane. It can end **Cancelled**, **Stopped**, **Failed** or **No answer**. If omp does not start the question within about 3 seconds (another side question runs, or no model), the card shows it as refused. |
 

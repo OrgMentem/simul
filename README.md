@@ -96,7 +96,7 @@ Away from your desk, read, answer and take the next card with your thumb. With o
 
 <p align="center"><em>Type with the question still in view, or turn the phone for more room.</em></p>
 
-Your Mac still does the work, so leave a Tern window open on it. If a card says **Answer in its pane**, that answer has to wait for the Mac.
+Your Mac still does the work, so leave a Tern window open on it. If a card says **Answer in its pane**, tap it to answer in the agent's pane.
 
 ## What you get with each agent
 

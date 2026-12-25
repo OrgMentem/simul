@@ -216,7 +216,7 @@ decides whether a send asks first:
 - **Always** opens **Before your message** with the recommendation as its verdict.
 - **When unsure** asks when the judge gave no verdict, when its probability is
   from 0.35 up to but not including 0.45, and each time the full context is
-  still cached; otherwise it follows the recommendation.
+  still cached, unless a restore of that summary failed; otherwise it follows the recommendation.
 - **Never** follows the recommendation.
 
 A model or role change while the judge runs makes every mode ask. The reply

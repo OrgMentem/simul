@@ -30,8 +30,9 @@ failed. A muted ring or **All clear** means the queue is empty.
 
 ## Go to an agent
 
-A click opens Simul with the first agent's card open. If the queue is empty, it
-opens Simul only.
+A click opens Simul with the first agent's card open. While Simul cannot show
+that card, for example with **Edit spheres** open, the click goes to the
+agent's pane. If the queue is empty, it opens Simul only.
 
 The hover card lists up to six entries in queue order, one per **Needs you**
 card. It shows their reasons and cache times, the number of entries beyond

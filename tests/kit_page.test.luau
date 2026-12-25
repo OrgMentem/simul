@@ -3406,6 +3406,22 @@ do
 	check("with a key the notice offers Move to secrets and Use Keychain entry",
 		has(panel, "Move to secrets") and has(panel, "Use Keychain entry"))
 
+	-- Compact JSON: two servers with one field name on one line. Each notice acts on its own server.
+	local findings = page.secrets.status.findings
+	for _, name in { "first", "second:x" } do
+		table.insert(findings, { path = mcp, line = 30, category = "credential-token", server = name, ["in"] = "env", key = "TOKEN" })
+	end
+	local second = Write.secret_value(findings[#findings])
+	Kit.act(page, "kit-w-secret-review", second)
+	check("its panel names the server", has(sheet_or_item(page, wide), "second:x · TOKEN"))
+	Kit.act(page, "kit-w-secret-move", second)
+	check("Move to secrets acts on the server of the notice", verb() == "move" and decoded.sent.item.server == "second:x")
+	reply({ version = 1, refused = "Fixture stop", code = "changed" })
+	Kit.act(page, "kit-w-clear")
+	table.remove(findings)
+	table.remove(findings)
+	Kit.act(page, "kit-w-secret-review", mcp .. ":14")
+
 	Kit.act(page, "kit-w-secret-move", mcp .. ":14")
 	check("Move to secrets sends the item reference and no value",
 		verb() == "move" and decoded.sent.item.server == "plain" and decoded.sent.item.key == "PLAIN_TOKEN" and decoded.sent.value == nil)

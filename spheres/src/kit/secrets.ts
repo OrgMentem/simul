@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { isMap, type Raw } from "../spheres-file";
 import { absolute, exists, hash, KitRefusal, readText, real, renameNew, stat, under } from "./engine/disk";
 import { document } from "./engine/fields";
+import { keyLines } from "./engine/jsonc";
 import type { Plan, Access, Step } from "./engine/steps";
 import type { Journal } from "./journal";
 import { save } from "./journal";
@@ -276,18 +277,25 @@ function lineOf(lines: string[], key: string | number | undefined) {
 	return at < 0 ? 1 : at + 1;
 }
 
+/** The line of a value by its key path. YAML has no token reader here, so it takes the first line with the key's name. */
+function lineFinder(text: string, json: boolean): (keys: readonly (string | number)[]) => number {
+	const byPath = json ? keyLines(text) : undefined, lines = byPath ? [] : text.split("\n");
+	return keys => byPath ? byPath.get(JSON.stringify(keys)) ?? 1 : lineOf(lines, keys.at(-1));
+}
+
 /** Plaintext secrets among decoded string values of a JSON, JSONC or YAML file. References (`!command`) are not plaintext. */
 function jsonFindings(text: string, parse: (text: string) => unknown = Bun.JSONC.parse) {
 	let data: unknown;
 	try { data = parse(text); } catch { return []; }
-	const lines = text.split("\n"), found: { keys: (string | number)[]; line: number; category: string }[] = [];
+	const found: { keys: (string | number)[]; line: number; category: string }[] = [];
+	let lines: ((keys: (string | number)[]) => number) | undefined;
 	const todo: [unknown, (string | number)[]][] = [[data, []]];
 	while (todo.length && found.length < 16) {
 		const [node, keys] = todo.pop()!;
 		if (typeof node === "string") {
 			const key = keys.at(-1);
 			const category = node.startsWith("!") ? undefined : secretValue(node, typeof key === "string" ? key : undefined);
-			if (category) found.push({ keys, line: lineOf(lines, key), category });
+			if (category) found.push({ keys, line: (lines ??= lineFinder(text, parse === Bun.JSONC.parse))(keys), category });
 		} else if (Array.isArray(node)) node.forEach((child, i) => todo.push([child, [...keys, i]]));
 		else if (isMap(node)) for (const [key, child] of Object.entries(node)) todo.push([child, [...keys, key]]);
 	}
@@ -316,11 +324,13 @@ export function refusePlaintextWrites(steps: readonly Step[]) {
 		const baseline = stat(step.path)?.isFile() ? readText(step.path) : "";
 		const [old] = step.format === "mcp" ? mcpFindings(step.path, baseline) : scanBlobs([{ path: step.path, text: baseline }]);
 		if (old) throw new PlaintextSecret(old);
+		const paths = step.format === "mcp" ? keyLines(baseline || "{}") : undefined;
 		const lines = baseline.split("\n");
 		for (const edit of step.edits) {
 			const key = edit.keys.at(-1), name = typeof key === "string" ? key : undefined;
 			const category = secretValue(edit.after.value, name) ?? secretValue(edit.before.value, name);
-			if (category) throw new PlaintextSecret({ path: step.path, line: lineOf(lines, name), category });
+			// A field that the edit adds has no line yet.
+			if (category) throw new PlaintextSecret({ path: step.path, line: paths?.get(JSON.stringify(edit.keys)) ?? lineOf(lines, name), category });
 		}
 	}
 }

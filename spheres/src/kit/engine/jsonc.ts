@@ -34,6 +34,33 @@ function object(input: Token[], at: number) {
 	}
 	return { entries, close: input[at] };
 }
+/** The line of each value of a parsed JSON or JSONC text, by `JSON.stringify` of its key path: for a property, the line
+ * of its name. Two objects can use one name, so only the path tells which field a line holds. */
+export function keyLines(text: string) {
+	const input = tokens(text), lines = new Map<string, number>();
+	let i = 0, line = 1, next = text.indexOf("\n");
+	const lineAt = (at: number) => {
+		for (; next >= 0 && next < at; next = text.indexOf("\n", next + 1)) line++;
+		return line;
+	};
+	const walk = (keys: (string | number)[]) => {
+		const open = input[i++].text;
+		if (open !== "{" && open !== "[") return;
+		for (let n = 0; input[i] && input[i].text !== "}" && input[i].text !== "]"; n++) {
+			const at = input[i].at;
+			let key: string | number = n;
+			if (open === "{") { key = JSON.parse(input[i].text) as string; i += 2; }
+			const path = [...keys, key];
+			lines.set(JSON.stringify(path), lineAt(at));
+			walk(path);
+			if (input[i]?.text === ",") i++;
+		}
+		i++;
+	};
+	walk([]);
+	return lines;
+}
+
 function edit(text: string, keys: string[], has: boolean, value: unknown) {
 	const input = tokens(text);
 	let i = 0;

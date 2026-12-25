@@ -523,7 +523,7 @@ local function plaintext_controls(st, button, lines, controls)
 	table.insert(controls, button("secret-store", "Store as secret",
 		if not busy and item and item.kind == "mcp" then "kit-w-secret-store" else nil))
 	table.insert(controls, button("secret-move", "Move to secrets",
-		if not busy and finding and finding.server then "kit-w-secret-move=" .. plaintext.path .. ":" .. plaintext.line else nil, "is-primary"))
+		if not busy and finding and finding.server then "kit-w-secret-move=" .. Write.secret_value(finding) else nil, "is-primary"))
 end
 
 -- A secret draft names the file, the line and the field; never a value.

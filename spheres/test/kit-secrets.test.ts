@@ -440,6 +440,25 @@ test.skipIf(!tools)(`A .sops.yaml that Kit cannot read stops writes, not the sta
 	} finally { h.close(); }
 });
 
+test.skipIf(!tools)(`Two servers with one field name each have their own line and Move${toolNote}`, () => {
+	const h = harness();
+	const other = `${TOKEN}b`;
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const servers = { one: { command: "/bin/sh", env: { GITHUB_TOKEN: TOKEN } }, two: { command: "/bin/sh", env: { GITHUB_TOKEN: other } } };
+		for (const [text, lines] of [
+			[JSON.stringify({ mcpServers: servers }, null, 2), { one: 6, two: 12 }],
+			// Compact JSON holds both fields on one line.
+			[JSON.stringify({ mcpServers: servers }), { one: 1, two: 1 }],
+		] as const) {
+			write(h.mcp, text + "\n");
+			const { findings } = h.ok(["secret", "status", "-"], {});
+			for (const [server, line] of Object.entries(lines))
+				expect(findings).toContainEqual(expect.objectContaining({ path: h.mcp, server, key: "GITHUB_TOKEN", line }));
+		}
+	} finally { h.close(); }
+});
+
 test("An age or sops too old for post-quantum keys counts as not installed", () => {
 	const h = harness();
 	try {

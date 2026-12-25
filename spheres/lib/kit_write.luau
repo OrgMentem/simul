@@ -3243,13 +3243,27 @@ function Write.secret_problem(st)
 	return sec and (sec.error or sec.status and sec.status.problem)
 end
 
--- Detector findings of the status: by file and line, or all of an MCP server.
-function Write.secret_finding(st, path, line)
+-- Whether a finding is the field that `field` names; a `field` without a server names none, so any matches.
+local function same_field(finding, field)
+	return not (field and field.server) or finding.server == field.server and finding["in"] == field["in"] and finding.key == field.key
+end
+
+-- Detector findings of the status: by file, line and field, or all of an MCP server.
+function Write.secret_finding(st, path, line, field)
 	local status = st.secrets and st.secrets.status
 	for _, finding in (status and status.findings) or {} do
-		if finding.path == path and finding.line == line then return finding end
+		if finding.path == path and finding.line == line and same_field(finding, field) then return finding end
 	end
 	return nil
+end
+
+-- The value of an action on one finding. Fields of compact JSON share a line, so it names the field too;
+-- `%` and `:` in a name are encoded.
+function Write.secret_value(finding)
+	local value = finding.path .. ":" .. tostring(finding.line)
+	if not (finding.server and finding["in"] and finding.key) then return value end
+	local function part(name) return (name:gsub("[%%:]", function(c) return string.format("%%%02X", string.byte(c)) end)) end
+	return value .. ":" .. finding["in"] .. ":" .. part(finding.server) .. ":" .. part(finding.key)
 end
 
 function Write.secret_findings(st, item)
@@ -3300,17 +3314,22 @@ end
 
 -- The status finding, or the plaintext-secret refusal of the open draft:
 -- that one names the server field when the value is already in the file.
-function Write.secret_target(st, path, line)
-	local finding = Write.secret_finding(st, path, line)
+function Write.secret_target(st, path, line, field)
+	local finding = Write.secret_finding(st, path, line, field)
 	if finding and finding.server then return finding end
 	local plaintext = st.write.plaintext
-	if plaintext and plaintext.path == path and plaintext.line == line and plaintext.server then return plaintext end
+	if plaintext and plaintext.path == path and plaintext.line == line and plaintext.server and same_field(plaintext, field) then return plaintext end
 	return finding
 end
 
 local function finding_value(st, value)
-	local path, line = (value or ""):match("^(/.*):(%d+)$")
-	return path and Write.secret_target(st, path, tonumber(line))
+	local path, line, group, server, key = (value or ""):match("^(/.*):(%d+):(%a+):([^:/]*):([^:/]*)$")
+	if not path then
+		path, line = (value or ""):match("^(/.*):(%d+)$")
+		return path and Write.secret_target(st, path, tonumber(line))
+	end
+	local function name(part) return (part:gsub("%%(%x%x)", function(hex) return string.char(tonumber(hex, 16)) end)) end
+	return Write.secret_target(st, path, tonumber(line), { server = name(server), ["in"] = group, key = name(key) })
 end
 
 local function open_form(st, kind, extra)
@@ -3350,7 +3369,10 @@ function Write.secret_act(st, act, value, row_item)
 		st.callbacks.focus("main.app")
 	elseif act == "kit-w-secret-review" then
 		local finding = finding_value(st, value)
-		if finding then st.proactive_panel = { kind = "rule-secret", path = finding.path, line = finding.line, category = finding.category } end
+		if finding then
+			st.proactive_panel = { kind = "rule-secret", path = finding.path, line = finding.line, category = finding.category,
+				server = finding.server, ["in"] = finding["in"], key = finding.key }
+		end
 	elseif act == "kit-w-secret-move" then
 		local ref = finding_ref(finding_value(st, value))
 		if ref then
@@ -3358,8 +3380,9 @@ function Write.secret_act(st, act, value, row_item)
 			secret_draft(st, "move", { item = ref })
 		end
 	elseif act == "kit-w-secret-keychain" then
-		local ref = finding_ref(finding_value(st, value))
-		if ref then open_form(st, "keychain", { item = ref, line = tonumber(value:match(":(%d+)$")) }) end
+		local finding = finding_value(st, value)
+		local ref = finding_ref(finding)
+		if ref then open_form(st, "keychain", { item = ref, line = finding.line }) end
 	elseif act == "kit-w-secret-store" then
 		local item = row_item or Write.item(st, st.selected)
 		if item and item.kind == "mcp" and Write.can_item(item) then

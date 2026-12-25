@@ -116,8 +116,8 @@ holds new projects. It also supplies the sphere's own bundle if it contains
 ### Give a sphere a logo
 
 Pick an image under **Logo** in the sphere's sheet. It applies at once. The
-sheet offers up to 12 images: first the logos that your projects and other
-spheres use, then PNG, JPEG, WebP and SVG files in this sphere's projects whose
+sheet offers up to 12 images: first up to six images that you chose for projects
+and the logos of other spheres, then PNG, JPEG, WebP and SVG files in this sphere's projects whose
 names contain `logo` or `icon`, or end in `-mark`. Of one image in several
 sizes and types, it offers one. It looks up to five folders deep in each
 project and skips installed packages, apps, build output and hidden folders

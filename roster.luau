@@ -6411,11 +6411,7 @@ local function paste_into(roster: Roster, key: any): boolean
 	local argv = { "/bin/bash", tern.plugin.dir .. "/tools/clip-image.sh" }
 	-- A tile spins under the field until the file is saved: from the iPhone,
 	-- the Mac's clipboard waits for Universal Clipboard to bring the image.
-	roster.pasting[buf] = (roster.pasting[buf] or 0) + 1
-	local function settled()
-		local left = (roster.pasting[buf] or 1) - 1
-		roster.pasting[buf] = if left > 0 then left else nil
-	end
+	local settled = Images.hold(roster.pasting, buf)
 	local started, err = pcall(tern.process.run, argv, { timeout_ms = 10000 }, function(result: ProcessResult, _cx: any)
 		settled()
 		local saved = string.match(result.stdout, "^(/[^\n]+)")
@@ -6751,6 +6747,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			agent = function(pane: number?) return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) end,
 			open_field = function(agent: C.Agent) open_field(roster, agent) end,
 			reveal = function(agent: C.Agent) queue_frame(roster, { card_path(roster, agent) .. ".reply" }, nil, "nearest") end,
+			hold = function(buf: any) return Images.hold(roster.pasting, buf) end,
+			notice = function(text: string) notice(roster, text) end,
 			render = function() pcall(function() roster.cx:render(); roster.cx:save() end) end,
 		})
 		return

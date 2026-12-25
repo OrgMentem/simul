@@ -127,13 +127,15 @@ local act = value_of(chip)
 check("d: the chip's act names the field and the offer", act ~= nil and string.find(act, "inbox-add=r7|", 1, true) ~= nil, tostring(act))
 local attached: { string } = {}
 local rendered, opened = 0, 0
-local agent = { pane = 7 }
+local agent = { pane = 7, title = "lead: fixture" }
 local hooks = {
 	agent = function(pane) return if pane == 7 then agent else nil end,
 	attach = function(_buf, _draft, path) table.insert(attached, path) end,
 	open_field = function() opened += 1 end,
 	reveal = function() end,
 	render = function() rendered += 1 end,
+	hold = function(_buf) return function() end end,
+	notice = function(_text) end,
 }
 local Reply = require("../lib/reply")
 local real_draft = Reply.draft
@@ -190,5 +192,24 @@ finish(#runs, "1\tx.png\n")
 check("f: offered again", join(Offer.waiting()) == DIR .. "/x.png")
 hooks.agent = saved_agent
 Reply.draft = real_draft
+
+-- (g) The new-agent message waits for its take, and the wait ends with it.
+reset()
+files = { "y.png" }
+local form = { kind = "new", step = 2, form = { prompt = { text = "" } } }
+local new_ui = { drafts = {}, sheet = form }
+Offer.poll(new_ui, 1000)
+finish(1, "1\ty.png\n")
+local waiting = 0
+hooks.hold = function(buf)
+	assert(buf == form.form.prompt, "the take counts on the message it goes to")
+	waiting += 1
+	return function() waiting -= 1 end
+end
+local node = Offer.chip({ ui = new_ui, images = { [DIR .. "/y.png"] = { blob = "b" } } }, "f")
+Offer.perform(new_ui, string.match(value_of(node) or "", "^inbox%-add=(.*)$"), hooks)
+check("g: the form's message counts the take", waiting == 1)
+runs[2].cb({ status = 1, stdout = "", stderr = "refused" })
+check("g: a failed take ends the wait", waiting == 0)
 
 T.done()

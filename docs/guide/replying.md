@@ -244,7 +244,9 @@ first. Simul never attaches an image by itself.
 - The tap takes the files out of the inbox. Simul moves each one to the
   private folder where it keeps pasted images, and the field gets a token, the
   same as a pasted image. From then on the image is a pasted image: macOS
-  clears that folder in time.
+  clears that folder in time. A send waits for the take. When you move to
+  another field first, the image goes to the card you tapped and a notice says
+  so.
 - If you remove an attached image with **×** on its thumbnail, Simul puts it
   back in the inbox, and the chip offers it again. After Simul reloads, an
   image you remove stays out of the inbox.

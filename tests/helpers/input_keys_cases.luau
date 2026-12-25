@@ -1339,6 +1339,79 @@ local function working_sends(R)
 	end
 end
 
+-- The image inbox: the take runs a script, and you go on meanwhile.
+local function inbox_takes(R)
+	local Offer = require("../../lib/inbox_offer")
+	local getenv, run = H.tern.getenv, H.tern.process.run
+	local held = {}
+	H.tern.getenv = function(k) return if k == "HOME" then "/test" elseif k == "SIMUL_INBOX_DIR" then "/test/inbox" else nil end
+	H.tern.process.run = function(argv, _, cb)
+		if argv[3] == "scan" then cb({ status = 0, stdout = "1700000000\tshot.png\n", stderr = "" }, H.cx)
+		elseif argv[3] == "take" then table.insert(held, cb)
+		elseif cb then cb({ status = 0, stdout = "", stderr = "" }, H.cx) end
+	end
+	H.files["/test/inbox/shot.png"] = "png"
+	local function tapped()
+		Offer.reset()
+		held = {}
+		H.clock += 100000
+		local r = R.init(H.cx, nil)
+		local list = list_with(nil)
+		for _, a in list.agents do
+			if a.pane == 105 then a.state, a.lane, a.program, a.dialog = "idle", "idle", "omp", nil end
+		end
+		R.adopt(r, list, os.time())
+		r.ui.view = "agents"
+		R.select(r, 105)
+		R.perform(r, "reply", "105")
+		for c in string.gmatch("look", ".") do char(R, r, c) end
+		Offer.poll(r.ui, H.clock)
+		H.block.event(r, { ev = "action", act = "inbox-add", value = "r105|1", id = "x" }, H.cx)
+		assert(#held == 1, "no take runs")
+		return r, r.ui.drafts["105"]
+	end
+	local function came(status, stderr)
+		held[1]({ status = status, stdout = if status == 0 then "/tmp/simul/0101-000000-abc.png\tshot.png\n" else "", stderr = stderr or "" })
+	end
+
+	local function sends(r)
+		local out = {}
+		for _, rec in r.outbox do
+			if rec.act == "send" then table.insert(out, rec) end
+		end
+		return out
+	end
+	local r, draft = tapped()
+	R.send(r, 105)
+	check("a send during a take waits for the image", #sends(r) == 0 and r.ui.notice ~= nil and r.ui.notice.text == Images.PASTING,
+		r.ui.notice and r.ui.notice.text)
+	came(0)
+	r.ui.notice = nil
+	R.send(r, 105)
+	check("and goes with it once it came", #sends(r) == 1 and string.find(sends(r)[1].payload.text, "0101-000000-abc.png", 1, true) ~= nil,
+		sends(r)[1] and sends(r)[1].payload.text)
+
+	r, draft = tapped()
+	R.perform(r, "reply", "103")
+	for c in string.gmatch("ab", ".") do char(R, r, c) end
+	came(0)
+	char(R, r, "c")
+	check("a late take leaves the field you type in", r.ui.editing == 103 and r.ui.drafts["103"].buf.text == "abc", tostring(r.ui.editing))
+	check("its image is in the card you tapped, and a notice says so", string.find(draft.buf.text, "look ", 1, true) == 1 and #draft.buf.images == 1
+		and r.ui.notice ~= nil and string.find(r.ui.notice.text, "inbox image went to", 1, true) ~= nil, r.ui.notice and r.ui.notice.text)
+
+	r, draft = tapped()
+	came(1, "/test/inbox is not a folder of this user (or is a link)\n")
+	check("a failed take says why", r.ui.notice ~= nil and string.find(r.ui.notice.text, "is not a folder of this user", 1, true) ~= nil,
+		r.ui.notice and r.ui.notice.text)
+	r.ui.notice = nil
+	R.send(r, 105)
+	check("and leaves no send waiting", #sends(r) == 1)
+
+	H.tern.getenv, H.tern.process.run = getenv, run
+	Offer.reset()
+end
+
 function Cases.run(R)
 	compaction(R)
 	folded(R)
@@ -1361,6 +1434,7 @@ function Cases.run(R)
 	close_unsent(R)
 	two_closes(R)
 	working_sends(R)
+	inbox_takes(R)
 end
 
 return Cases

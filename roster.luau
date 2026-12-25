@@ -2562,7 +2562,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- start (user, 2026-11-09, C11), so no notice says so, except when
 			-- the shown spheres hide the card (here or in `adopt`).
 			if status == "done" and tonumber(detail) ~= nil then
-				require("./lib/way_back").started(roster, tonumber(detail) :: number, if record.payload ~= nil then record.payload.prompt else nil)
+				require("./lib/way_back").started(roster, tonumber(detail) :: number)
 				if require("./lib/fx").started(roster, tonumber(detail) :: number) then
 					notice(roster, STARTED_HIDDEN)
 				end

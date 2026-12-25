@@ -103,7 +103,7 @@ for name, set in {
 	["a queued message of the card's"] = function(r: any, on: boolean) r.ui.drafts[tostring(PANE)] = { flights = if on then { { state = "queued" } } else nil } end,
 	["a send on its way"] = function(r: any, on: boolean) r.outbox = if on then { { pane = PANE, act = "send" } } else {} end,
 	["the new-agent form's message"] = function(r: any, on: boolean)
-		if on then WayBack.started(r, PANE, "go") else r.list.agents[1].turn_started = 121 end
+		if on then WayBack.started(r, PANE) else r.list.agents[1].turn_started = 121 end
 	end,
 } do
 	local r = roster(agent(nil))
@@ -122,11 +122,13 @@ do
 	local r = roster(agent(nil))
 	r.ui.drafts[tostring(PANE)] = { flights = { { state = "failed" } } }
 	r.outbox = { { pane = PANE, act = "read" }, { pane = PANE, act = "text" }, { pane = PANE, act = "dismiss" }, { pane = 5, act = "send" } }
-	WayBack.started(r, PANE, "")
+	WayBack.started(r, PANE)
+	r.list.agents[1].turn_started = 90
+	WayBack.due(r, 95)
 	WayBack.opened(r, r.list.agents[1], 100)
 	WayBack.due(r, 119)
 	r.list.agents[1].user_prompt_at = 120
-	check("a failed message, a read and a form without a message hold nothing back", WayBack.due(r, 120))
+	check("a failed message, a read and a form's message the agent has hold nothing back", WayBack.due(r, 120))
 end
 
 do

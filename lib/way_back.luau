@@ -41,13 +41,11 @@ function WayBack.failed(roster: any, back: Back?)
 	end
 end
 
--- The new-agent form opened `pane` with the message `prompt`: Tern holds it
--- until omp can take it, and the agent's first turn is that message.
-function WayBack.started(roster: any, pane: number, prompt: any)
-	if type(prompt) == "string" and prompt ~= "" then
-		roster.way_started = roster.way_started or {}
-		roster.way_started[pane] = true
-	end
+-- The new-agent form opened `pane`: Tern holds the form's message until omp
+-- can take it, and the agent's first turn is that message.
+function WayBack.started(roster: any, pane: number)
+	roster.way_started = roster.way_started or {}
+	roster.way_started[pane] = true
 end
 
 -- Your tap or key in Simul.
@@ -59,11 +57,7 @@ end
 -- becomes is not one you typed in the pane.
 local function sending(roster: any, agent: C.Agent): boolean
 	local pane = agent.pane
-	local new = roster.way_started
-	if new ~= nil and new[pane] then
-		if agent.turn_started ~= nil then
-			new[pane] = nil
-		end
+	if roster.way_started ~= nil and roster.way_started[pane] then
 		return true
 	end
 	local draft = roster.ui.drafts[tostring(pane)]
@@ -84,11 +78,22 @@ end
 -- Whether you have sent a message in the pane you opened, by the list the
 -- roster holds. Ends a way back that ran out or whose agent is gone.
 function WayBack.due(roster: any, now: number): boolean
+	local Model = require("./model")
+	local agents = if roster.list ~= nil then roster.list.agents else nil
 	local back: Back? = roster.way_back
+	for pane in roster.way_started or {} do
+		local new = Model.by_pane(agents, pane)
+		if new ~= nil and new.turn_started ~= nil then
+			roster.way_started[pane] = nil
+			if back ~= nil and back.pane == pane then
+				back.since = now + OWN_S
+			end
+		end
+	end
 	if back == nil or back.going then
 		return false
 	end
-	local agent = require("./model").by_pane(if roster.list ~= nil then roster.list.agents else nil, back.pane)
+	local agent = Model.by_pane(agents, back.pane)
 	if agent == nil or now > back.till or roster.settings.phone_return == false then
 		roster.way_back = nil
 		return false

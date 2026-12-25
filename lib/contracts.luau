@@ -2326,7 +2326,7 @@ export type Ui = {
 	mark_flip: { [string]: string }?,
 	-- A multi-select question's checks while you make them, by pane, with the
 	-- question they belong to (the list's `picked` at the first tap). Saved.
-	checks: { [string]: { question: string, picked: { boolean } } }?,
+	checks: { [string]: { question: string, ask: string?, picked: { boolean } } }?,
 	-- What a reply asks, marked on it (lib/asks.luau): the tray's state by
 	-- pane, and the pop-out open by a mark. Not saved.
 	asks: { [string]: AskUi }?,

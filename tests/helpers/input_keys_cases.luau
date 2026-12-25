@@ -570,7 +570,7 @@ local function one_list(R)
 	local function chosen()
 		local r = R.init(H.cx, nil)
 		R.adopt(r, list(), os.time())
-		r.ui.checks = { ["105"] = { question = Q.question, picked = { true } } }
+		r.ui.checks = { ["105"] = { question = Q.question, ask = require("../../lib/ask_keys").id(Q, Q.live), picked = { true } } }
 		r.ui.answers = { ["105"] = { question = Q.question, step = "question", since = 1, done = true, at = os.time() } }
 		for _, a in r.list.agents do
 			if a.pane == 105 then require("../../lib/after_dialog").put(r.ui, a, "cmd", "105:compact", os.time()) end
@@ -604,6 +604,21 @@ local function one_list(R)
 	said = table.concat(r.lost_said, " ") .. (if r.ui.notice ~= nil then r.ui.notice.text else "")
 	check("another session on return runs nothing, said", r.ui.after_dialog["105"] == nil and string.find(said, "its session changed", 1, true) ~= nil
 		and string.find(table.concat((function() local acts = {} for _, x in r.outbox do table.insert(acts, x.act) end return acts end)(), " "), "send", 1, true) == nil, said)
+end
+
+-- Ticks belong to the options they were made on: the same words can ask again.
+local function asked_again(R)
+	local Q = dialog("Which database?", { "pg", "sqlite" })
+	local r = R.init(H.cx, nil)
+	R.adopt(r, list_with(Q), os.time())
+	r.ui.checks = { ["105"] = { question = Q.question, ask = require("../../lib/ask_keys").id(Q, Q.live), picked = { true } } }
+	R.adopt(r, list_with(Q), os.time())
+	R.stopped(r)
+	R.tick(r)
+	check("the same ask keeps its ticks", r.ui.checks["105"] ~= nil)
+	R.adopt(r, list_with(dialog("Which database?", { "mysql", "redis" })), os.time())
+	R.tick(r)
+	check("the same words with other options drop them", r.ui.checks["105"] == nil)
 end
 
 -- A held command edited into plain text meets a cold cache at the turn's end:
@@ -1497,6 +1512,7 @@ function Cases.run(R)
 	under_omp_card(R)
 	cold_held(R)
 	one_list(R)
+	asked_again(R)
 	field_rules(R)
 	crew_switch(R)
 	close_unsent(R)

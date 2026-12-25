@@ -100,6 +100,33 @@ return { run = function(R)
 	T.check("reload in Projects keeps the Undo from a write that finished off-page",
 		not hidden and record and record.undo and record.undo.id == "applied-off-page" and not record.recover_id)
 
+	-- That block takes the old one's place only when nothing waits there that
+	-- its saved state does not carry.
+	do
+		local cx = table.clone(H.cx)
+		cx.pane = 940
+		local old = H.block.init(cx, {}, nil)
+		R.adopt(old, copy(list), now)
+		local function renews()
+			old.outbox = {}
+			R.perform(old, "omp-screen", "models:/work")
+			for _, record in old.outbox do
+				if record.act == "omp-screen" then return record.payload.renew end
+			end
+			return nil
+		end
+		local draft = Reply.draft(old.ui, list.agents[2], now)
+		T.check("an idle block can be replaced", renews() == true)
+		old.ui.after_dialog = { ["101"] = { act = "cmd", value = "101:compact", label = "Compact context", at = now } }
+		T.check("not with a command picked for after an answer", renews() == false)
+		old.ui.after_dialog = nil
+		draft.resend = { before = { buf = { text = "" } } }
+		T.check("nor with an unstarted edit", renews() == false)
+		draft.resend = nil
+		require("../../lib/form_drafts").put(old.ui, "settings:model", "half typed")
+		T.check("nor with a setting that was not saved", renews() == false)
+	end
+
 	-- A new block in place of an old one of this host (lib/omp_card.luau `renew`).
 	Reply.replace(Reply.draft(roster.ui, list.agents[2], now), "Not sent yet.")
 	roster.ui.page = { name = "ledger-app" }

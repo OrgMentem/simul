@@ -141,6 +141,11 @@ function Arena.leave(ui, remember)
 end
 
 function Arena.save(ui) return Kit.save(Kit.get(ui)) end
+-- Whether Kit holds typed text that `save` does not: a pasted source.
+function Arena.unsaved(ui): boolean
+	local st = Kit.get(ui)
+	return st ~= nil and next(st.drafts) ~= nil
+end
 
 function Arena.resized(ui)
 	local st = Kit.get(ui)

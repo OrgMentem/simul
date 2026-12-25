@@ -35,6 +35,12 @@ function Drafts.take(owner: any, key: string): any
 	return value
 end
 
+-- Whether `owner` (nil: none) has a draft: they live in memory only.
+function Drafts.holds(owner: any): boolean
+	local drafts = if owner ~= nil then store[owner] else nil
+	return drafts ~= nil and next(drafts) ~= nil
+end
+
 -- A quick action's key: all it holds, so a draft follows its action when the
 -- list moves; `new` for the one the last row starts.
 function Drafts.quick_key(a: { label: string, prompt: string, when: { string }, mode: string? }?): string

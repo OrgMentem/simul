@@ -1662,7 +1662,9 @@ local function advance_answers(roster: Roster, now: number): boolean
 				dialog, live = Model.live(agent)
 			end
 			local asking = live ~= nil and (live.step == "question" or live.step == "custom" or live.step == "note")
-			if dialog == nil or live == nil or not asking or dialog.question ~= held.question then
+			-- At the question itself its options count too: the same words can ask again.
+			if dialog == nil or live == nil or not asking or dialog.question ~= held.question
+				or (live.step == "question" and held.ask ~= nil and held.ask ~= AskKeys.id(dialog, live)) then
 				checks[key] = nil
 				changed = true
 			end
@@ -5869,8 +5871,8 @@ local function checks_for(roster: Roster, agent: C.Agent, dialog: C.Dialog, live
 	roster.ui.checks = checks
 	local key = tostring(agent.pane)
 	local held = checks[key]
-	if held == nil or held.question ~= dialog.question then
-		held = { question = dialog.question, picked = table.clone(live.picked) }
+	if held == nil or held.question ~= dialog.question or (held.ask ~= nil and held.ask ~= AskKeys.id(dialog, live)) then
+		held = { question = dialog.question, ask = AskKeys.id(dialog, live), picked = table.clone(live.picked) }
 		checks[key] = held
 	end
 	return held.picked
@@ -8146,12 +8148,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- goes up now: the card must not show before its style (omp-card.css).
 		local screen, cwd = string.match(value or "", "^([a-z]+):(.+)$")
 		-- `renew`: nothing here waits for this pane or is not in `dump`: a send
-		-- on its way or held for the turn's end, an unsent form answer, an
-		-- image still being pasted
+		-- on its way or held for the turn's end or a cold cache, an unstarted
+		-- edit, an unsent form answer or password, a command picked for after
+		-- an answer, an image still being pasted, a setting or Kit text that
+		-- was not saved, a notice not yet said
 		-- (lib/omp_card.luau).
 		local renew = #roster.outbox == 0 and next(roster.forms) == nil and next(roster.pasting) == nil
+			and next(ui.after_dialog or {}) == nil and #roster.lost_said == 0
+			and not require("./lib/form_drafts").holds(ui) and not require("./lib/form_drafts").holds(roster.page_hooks)
+			and not require("./lib/form_drafts").holds((roster :: any).mp_api) and not require("./lib/kit_arena").unsaved(ui)
 		for _, draft in Route.Field.all(ui) do
-			renew = renew and not (Reply.in_flight(draft) or draft.after_turn or draft.stopping or draft.held_source ~= nil)
+			renew = renew and not (Reply.in_flight(draft) or draft.after_turn or draft.stopping or draft.held_source ~= nil
+				or draft.resend ~= nil or (draft.secret and draft.buf.text ~= "") or require("./lib/v_cold").pending(ui, draft.pane))
 		end
 		if screen ~= nil and make_action(roster, "omp-screen", nil, nil, { cwd = cwd, screen = screen, renew = renew }) ~= nil then
 			(roster :: any).omp_card = true

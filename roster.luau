@@ -3942,6 +3942,9 @@ local function set_view(roster: Roster, view: C.View)
 		end
 		set_cursor(ui, "projects", if found then pane else (if order[1] ~= nil then order[1].pane else nil))
 	else
+		-- The mark of a card opened in place counts in Projects only: here it
+		-- is the open card, which moves with its agent and takes your keys.
+		ui.open_in_projects = nil
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, ui.cursor.projects)
 		if agent ~= nil then
 			ui.lane = agent.lane

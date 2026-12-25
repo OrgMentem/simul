@@ -413,6 +413,31 @@ return { run = function(R)
 			`lane=needs open={case.open} shows={case.shows} editing=nil text=nil@nil`)
 	end
 
+	-- A card opened in the Projects view is an ordinary card back in Agents:
+	-- it goes along with its agent, also from a saved state.
+	local function working(pane)
+		return function(list)
+			local agent = by(list, pane)
+			agent.state, agent.lane, agent.reason, agent.dialog = "working", "working", nil, nil
+		end
+	end
+	r = start(R, {}, 104, "needs", false)
+	R.perform(r, "view-projects", nil, nil, nil)
+	R.perform(r, "head", "101", nil, nil)
+	R.perform(r, "view-agents", nil, nil, nil)
+	step(R, r, {}, working(101))
+	check("a card opened in Projects goes along in Agents", r, "lane=working open=101 shows=101 editing=nil text=nil@nil")
+	local Saved = require("../../lib/view_state")
+	r = start(R, {}, 101, "needs", false)
+	r.ui.open_in_projects = true
+	local old = Saved.dump(r.ui)
+	local back = R.init(H.cx, nil)
+	back.ui.view, back.ui.lane = "agents", "needs"
+	back.view_state = Saved.restore(old, back.ui)
+	R.adopt(back, make({}), os.time())
+	step(R, back, {}, working(101))
+	check("a reload in Agents drops the Projects open mark", back, "lane=working open=101 shows=101 editing=nil text=nil@nil")
+
 	-- A reload brings back the followed tab with its open card, and no longer.
 	local ViewState = require("../../lib/view_state")
 	r = start(R, {}, 106, "working", false)

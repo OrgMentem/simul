@@ -154,6 +154,8 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 	elseif type(choices.answer_input) == "table" and type(choices.answer_input.question) == "string" then
 		ui.old_input = copy(choices.answer_input)
 	end
+	-- State saved by an earlier release can hold the Projects mark in Agents.
+	if ui.view ~= "projects" then ui.open_in_projects = nil end
 	ui.search = buffer(choices.search)
 	ui.crew_pick = pane_map(choices.crew_pick, true)
 	local follow = choices.crew_follow

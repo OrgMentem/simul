@@ -190,26 +190,45 @@ local function shows_result(item: C.StreamItem, body: string?): boolean
 	return item.failed == true or body == nil or not Steps.routine_receipt(item.out)
 end
 
-local function fold_text(g: Group, live: boolean, now: number): (string, number)
-	-- Kinds that read the same add up, in the order of the first of them.
+-- "Worked 1m · 3 commands · 2 edits · 1 thought". `kinds`: each call's kind
+-- (Steps.count_kind) and how many, in their order; kinds that read the same add
+-- up at the first of them. `secs`: nil when no time is known.
+function Stream.words(kinds: { any }, secs: number?, thoughts: number, live: boolean): string
 	local order: { string } = {}
 	local by: { [string]: number } = {}
 	local names: { [string]: string } = {}
+	for _, one in kinds do
+		local name = string.gsub(one[1], "_", " ")
+		local kind = Steps.count_words(name, 2) or name
+		if by[kind] == nil then
+			by[kind] = 0
+			names[kind] = name
+			table.insert(order, kind)
+		end
+		by[kind] += one[2]
+	end
+	local parts: { string } = { (if live then "Working" else "Worked") .. (if secs ~= nil then " " .. span(secs) else "") }
+	-- Counts in plain words ("3 commands", "2 edits"; lib/steps.luau).
+	for _, kind in order do
+		local name, n = names[kind], by[kind]
+		table.insert(parts, Steps.count_words(name, n) or (if n > 1 then name .. "\u{a0}×" .. tostring(n) else name))
+	end
+	if thoughts > 0 then
+		table.insert(parts, U.plural(thoughts, "thought", "thoughts"))
+	end
+	return table.concat(parts, " · ")
+end
+
+local function fold_text(g: Group, live: boolean, now: number): (string, number)
+	local kinds: { any } = {}
 	local thoughts, failed = 0, 0
 	local spans: { { number } } = {}
 	for _, item in g.items do
 		if item.k == "think" then
 			thoughts += 1
 		elseif item.k == "call" then
-			local name = string.gsub(Steps.count_kind(as_tool(item)), "_", " ")
-			local kind = Steps.count_words(name, 2) or name
-			if by[kind] == nil then
-				by[kind] = 0
-				names[kind] = name
-				table.insert(order, kind)
-			end
 			-- A refused call started none of its agents.
-			by[kind] += if item.failed then 1 else item.agents or 1
+			table.insert(kinds, { Steps.count_kind(as_tool(item)), if item.failed then 1 else item.agents or 1 })
 			if item.started ~= nil then
 				table.insert(spans, { item.started, math.max(item.started, item.ended or now) })
 			end
@@ -225,16 +244,7 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 		secs += math.max(0, s[2] - math.max(s[1], upto))
 		upto = math.max(upto, s[2])
 	end
-	local parts: { string } = { (if live then "Working" else "Worked") .. (if #spans > 0 then " " .. span(secs) else "") }
-	-- Counts in plain words ("3 commands", "2 edits"; lib/steps.luau).
-	for _, kind in order do
-		local name, n = names[kind], by[kind]
-		table.insert(parts, Steps.count_words(name, n) or (if n > 1 then name .. "\u{a0}×" .. tostring(n) else name))
-	end
-	if thoughts > 0 then
-		table.insert(parts, U.plural(thoughts, "thought", "thoughts"))
-	end
-	return table.concat(parts, " · "), failed
+	return Stream.words(kinds, if #spans > 0 then secs else nil, thoughts, live), failed
 end
 
 local function chev(isopen: boolean): any
@@ -408,6 +418,54 @@ local function cut_message(text: string): (string, boolean)
 	return if lines ~= nil and string.find(lines, "%S") then lines else text, true
 end
 
+-- What an open fold of steps holds: its calls and thoughts, oldest first; the
+-- ones that run now (`runs`, by id) stand elsewhere. `idx`: each item's id.
+local function run_nodes(ui: C.Ui, pane: number, items: { C.StreamItem }, idx: { any }, kit: Kit, runs: { [any]: boolean }): { any }
+	local inner: { any } = {}
+	local k = 1
+	while k <= #items do
+		local item, at = items[k], idx[k]
+		-- Messages to subagents in a row are one line.
+		local last = k
+		if is_message(item) and not runs[at] then
+			while last < #items and is_message(items[last + 1]) and not runs[idx[last + 1]] do
+				last += 1
+			end
+		end
+		if last > k then
+			table.insert(inner, messages_node(ui, pane, table.move(items, k, last, 1, {}), table.move(idx, k, last, 1, {})))
+		elseif item.k == "call" and not runs[at] then
+			table.insert(inner, call_node(ui, pane, at, item, kit, false))
+		elseif item.k == "think" then
+			table.insert(inner, think_node(ui, pane, at, item))
+		end
+		k = last + 1
+	end
+	return inner
+end
+-- The same for a run of an old turn (lib/v_history.luau). `key` keeps its
+-- folds apart from the turn's own and from other runs'.
+function Stream.run(ui: C.Ui, pane: number, items: { C.StreamItem }, key: string, kit: Kit): { any }
+	local idx: { any } = {}
+	for i in items do idx[i] = key .. "." .. i end
+	return run_nodes(ui, pane, items, idx, kit, {})
+end
+
+-- The line of a fold of steps, and what it holds when it is open.
+function Stream.fold(act: string, words: string, failed: number, inner: { any }?, key: string): any
+	local row: { any } = { U.text("ar-s-fold-t", words, "t") }
+	if failed > 0 then
+		table.insert(row, U.text("ar-s-fold-t", "·", "dot"))
+		table.insert(row, U.text("ar-s-bad", tostring(failed) .. "\u{a0}failed", "bad"))
+	end
+	table.insert(row, chev(inner ~= nil))
+	local fold: { any } = {
+		U.el("button", { key = "r", class = "ar-s-fold" .. (if inner ~= nil then " is-open" else ""), actions = { click = act } }, row),
+	}
+	if inner ~= nil and #inner > 0 then table.insert(fold, U.div("ar-s-fold-in", inner, "in")) end
+	return U.div("ar-s-foldw", fold, key)
+end
+
 local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, kit: Kit, working: boolean, blank: boolean): { any }
 	local pane = agent.pane
 	local items, offset, ui = stream.items, stream.omitted, ctx.ui
@@ -454,45 +512,8 @@ local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, ki
 			local id = "f" .. tostring(head)
 			local isopen = fold_open(ui, pane, id, g.items, g.idx)
 			local line, failed = fold_text(g, live, ctx.now)
-			local row: { any } = { U.text("ar-s-fold-t", line, "t") }
-			if failed > 0 then
-				table.insert(row, U.text("ar-s-fold-t", "·", "dot"))
-				table.insert(row, U.text("ar-s-bad", tostring(failed) .. "\u{a0}failed", "bad"))
-			end
-			table.insert(row, chev(isopen))
-			local fold: { any } = {
-				U.el("button", {
-					key = "r",
-					class = "ar-s-fold" .. (if isopen then " is-open" else ""),
-					actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
-				}, row),
-			}
-			if isopen then
-				local inner: { any } = {}
-				local k = 1
-				while k <= #g.items do
-					local item, at = g.items[k], g.idx[k]
-					-- Messages to subagents in a row are one line.
-					local last = k
-					if is_message(item) and not runs[at] then
-						while last < #g.items and is_message(g.items[last + 1]) and not runs[g.idx[last + 1]] do
-							last += 1
-						end
-					end
-					if last > k then
-						table.insert(inner, messages_node(ui, pane, table.move(g.items, k, last, 1, {}), table.move(g.idx, k, last, 1, {})))
-					elseif item.k == "call" and not runs[at] then
-						table.insert(inner, call_node(ui, pane, at, item, kit, false))
-					elseif item.k == "think" then
-						table.insert(inner, think_node(ui, pane, at, item))
-					end
-					k = last + 1
-				end
-				if #inner > 0 then
-					table.insert(fold, U.div("ar-s-fold-in", inner, "in"))
-				end
-			end
-			table.insert(kids, U.div("ar-s-foldw", fold, "g" .. tostring(head)))
+			local inner = if isopen then run_nodes(ui, pane, g.items, g.idx, kit, runs) else nil
+			table.insert(kids, Stream.fold("stream-toggle=" .. tostring(pane) .. ":" .. id, line, failed, inner, "g" .. tostring(head)))
 			-- The calls it runs now, after their fold, in the turn's order.
 			for k, item in g.items do
 				if runs[g.idx[k]] then

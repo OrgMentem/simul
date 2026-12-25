@@ -243,6 +243,7 @@ local K = {
 	calls = "fixture_calls",
 	send = "fixture_send",
 	delivered = "fixture_delivered",
+	cuts = "fixture_cuts", -- by pane: the first turn that a rewind took out
 }
 
 -- kv access ---------------------------------------------------------------------
@@ -378,6 +379,7 @@ function fixture.set(name: string): boolean
 	put(K.mut, fresh_mut())
 	put(K.calls, {})
 	put(K.delivered, {})
+	put(K.cuts, {})
 	table.clear(fixture.rewound)
 	table.clear(fixture.rewound_card)
 	-- A reply that made a fixture worker yours (lib/crew_choice.luau) is
@@ -1475,7 +1477,10 @@ local function baseline(): { Spec }
 		ask = { { name = "tests", question = "Two tests fail only on the shared runner. Rerun them or skip them for this release?", options = { "Rerun both tests", "Skip them for this release" } } },
 	})
 	-- Ten independent idle agents.
-	local idle = idle_agent(9008, "ATLAS: Review the docs build, the link checker and the search index for every language we ship", "atlas-docs", 5400, "The docs build is clean in every language.")
+	local idle = idle_agent(9008, "ATLAS: Review the docs build, the link checker and the search index for every language we ship", "atlas-docs", 5400,
+		"All three checks are done:\n\n- **Build:** clean in all nine languages\n- **Links:** four are dead, all in the Portuguese pages\n- **Search:** Japanese finds nothing, because its index is empty\n\nThe index is a real fault: Japanese readers have had no search since the last release. I can fix both in about 20 minutes.")
+	-- Its newest message is a worker's: the card rests at yours.
+	idle.prompt_from = "W3"
 	idle.context = 0.88
 	idle.version = LATEST
 	table.insert(specs, idle)
@@ -3104,8 +3109,11 @@ local function cache_of(view: View, t0: number): cache.Facts?
 	return { last = t0 - c.age, ttl = c.ttl, reset = c.reset, source = "measured" }
 end
 
+local rewound_to: (pane: number) -> any
+
 local function agent_of(view: View, t0: number): simul.Agent
 	local spec = view.spec
+	local back = rewound_to(spec.pane)
 	local cwd = if spec.project == "" then "" else project_dir(spec.project)
 	local live = view.state == "idle" or view.state == "working" or view.state == "waiting_input"
 	local launch: simul.Launch? = nil
@@ -3157,7 +3165,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 		snooze_alert = view.snooze_alert,
 		restarted = if view.restarted then true else nil,
 		turn = if view.restarted then view.turn else nil,
-		last_message = if spec.pane == 9001 and fixture.scenario() == "huge" then string.sub(huge_message(), 1, 4000) else spec.text,
+		last_message = if spec.pane == 9001 and fixture.scenario() == "huge" then string.sub(huge_message(), 1, 4000) elseif back ~= nil then back.text else spec.text,
 		focused = false,
 		alert = alert,
 		-- omp writes the window as "1M" for a 1M-token model and "200k" for one of 200k.
@@ -3174,7 +3182,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 		parked = if view.state == "parked" then true else nil,
 		result = view.result,
 		hands = hands,
-		turn_started = if same then t0 - (spec.turn_age or spec.age) else view.since,
+		turn_started = if back ~= nil then back.started elseif same then t0 - (spec.turn_age or spec.age) else view.since,
 		reason_kind = if same and spec.reason then spec.reason.kind else nil,
 		request_dismissed = fixture.requests[tostring(spec.pane) .. ":request_dismissed"],
 		request_read = fixture.requests[tostring(spec.pane) .. ":request_read"],
@@ -3551,6 +3559,7 @@ local PROTO_PROMPTS: { [number]: string } = {
 	[9004] = "[LEAD session] Check the release notes and reply with the result.",
 	[9006] = "[LEAD session] Check the package and reply with the result.",
 	[9007] = "[LEAD session] Run the release tests and reply with the result.",
+	[9008] = "[W3 session] The search is checked. Japanese finds nothing: its index is empty.",
 }
 -- The user's answers to the agent's newest `ask` form in that turn (the
 -- bubble shows them in place of the prompt), how long ago, and whether
@@ -3616,7 +3625,7 @@ function fixture.cancelled(pane: number): C.CancelledAsk?
 	return { said = spec.text, form = cancel_forms[pane], at = epoch(os.time()) - ask.ago }
 end
 
-function fixture.stream(pane: number): C.Stream?
+local function own_stream(pane: number): C.Stream?
 	local view = working_view(pane)
 	if view == nil then
 		local spec = spec_of(pane)
@@ -3656,6 +3665,47 @@ function fixture.stream(pane: number): C.Stream?
 		table.insert(stream.items, copy)
 	end
 	return stream
+end
+
+-- The conversation before an agent's own turn (prototype/history_turns.luau): what
+-- lib/history.luau reads of a real session, all of it at hand.
+local Conversation = require("./history_turns")
+local function whole(pane: number): any
+	local spec = spec_of(pane)
+	if not fixture.enabled or spec == nil then return nil end
+	local stream = own_stream(pane)
+	local live: any = nil
+	if stream ~= nil then
+		live = { prompt = stream.prompt or "", started = stream.started or 0, answers = stream.answers, answers_at = stream.answers_at,
+			text = if spec.state == "idle" then spec.turn_text or spec.text else nil }
+	end
+	return Conversation.source(fixture.cold_session(pane), spec.title, live, epoch(os.time()))
+end
+local function cut_of(pane: number): number?
+	local cuts = get(K.cuts)
+	return if type(cuts) == "table" then cuts[tostring(pane)] else nil
+end
+local function put_cut(pane: number, cut: number?)
+	local cuts = get(K.cuts)
+	if type(cuts) ~= "table" then cuts = {} end
+	cuts[tostring(pane)] = cut
+	put(K.cuts, cuts)
+end
+function fixture.history(pane: number, _session: string?): any
+	local source, cut = whole(pane), cut_of(pane)
+	if source == nil or cut == nil then return source end
+	return Conversation.source(source.session, (spec_of(pane) :: Spec).title, nil, epoch(os.time()), cut)
+end
+-- The turn that a rewind left as the card's own.
+function rewound_to(pane: number): any
+	local cut = cut_of(pane)
+	return if cut ~= nil then Conversation.newest(whole(pane), cut) else nil
+end
+
+function fixture.stream(pane: number): C.Stream?
+	local back = rewound_to(pane)
+	if back ~= nil then return { items = {}, omitted = 0, whole = true, started = back.started, prompt = back.prompt } end
+	return own_stream(pane)
 end
 
 type FixtureJob = { id: string, cmd: string, ago: number, state: string, took: number?, out: string, kind: string? }
@@ -3749,6 +3799,8 @@ end
 -- last finished turn. The `noquestion` scenario's head has none; the `huge`
 -- scenario's head has one over 64 KiB.
 function fixture.final_text(pane: number): string?
+	local back = rewound_to(pane)
+	if back ~= nil then return back.text or "" end
 	local spec = spec_of(pane)
 	local text = if spec ~= nil then spec.turn_text or spec.text or (if cancel_ask(pane) ~= nil then "" else nil) else nil
 	if not fixture.enabled or spec == nil or text == nil then
@@ -4703,9 +4755,9 @@ function verbs.rewind_to(pane: number, pick: string?): (boolean, string?)
 	return true, nil
 end
 
--- The rewind on the card (lib/rewind_card.luau): the extension's outline of
--- the same five turns, and its rewind: a message of yours comes back to
--- "omp's composer" and the answer carries it; Undo takes it out again.
+-- The rewind on the card (lib/rewind_card.luau): the extension's outline of the
+-- card's conversation, and its rewind: a message of yours comes back to "omp's
+-- composer" and the answer carries it; Undo takes it out again.
 function verbs.card_outline(pane: number): (any?, string?)
 	record("card_outline", pane)
 	if not fixture.enabled then
@@ -4714,7 +4766,7 @@ function verbs.card_outline(pane: number): (any?, string?)
 	if find(pane, os.time()) == nil then
 		return nil, "no such agent"
 	end
-	local rows = require("../lib/rewind_card").rows(require("./rewind_turns").outline(rewind_prompt(pane)))
+	local rows = require("../lib/rewind_card").rows(Conversation.outline(fixture.history(pane)))
 	local users = 0
 	for _, row in rows do
 		if row.k == "user" then users += 1 end
@@ -4730,21 +4782,16 @@ function verbs.card_rewind(pane: number, target: string?, undo: boolean): any
 			return { ok = false, why = "the session moved on since the rewind" }
 		end
 		fixture.card_undo[key], fixture.rewound[key], fixture.rewound_card[key] = nil, nil, nil
+		put_cut(pane, nil)
 		return { ok = true, undo = true }
 	end
-	for _, row in require("./rewind_turns").outline(rewind_prompt(pane)) do
-		if row.k == "compaction" and row.before == target then
-			fixture.card_undo[key] = true
-			return { ok = true, leaf = target }
-		end
-		if row.id == target then
-			fixture.card_undo[key] = true
-			if row.k ~= "user" then return { ok = true, leaf = row.id } end
-			verbs.edit_turn(pane, row.text)
-			return { ok = true, gave = row.text, leaf = "fx-before-" .. row.id }
-		end
-	end
-	return { ok = false, why = "that point is not on this branch" }
+	local cut, text = nil, nil
+	if target ~= nil then cut, text = Conversation.cut(fixture.history(pane), target) end
+	if cut == nil then return { ok = false, why = "that point is not on this branch" } end
+	fixture.card_undo[key] = true
+	if text ~= nil then verbs.edit_turn(pane, text) end
+	put_cut(pane, cut)
+	return { ok = true, gave = text, leaf = "fx-before-" .. target }
 end
 
 -- omp's `/resume` of the session a rewind left (Undo on the card's mark):

@@ -115,6 +115,7 @@ local KEYS: { Key } = {
 
 	-- The open card, in either view.
 	{ scope = "cards", keys = { "⌥", "↑", "↓" }, label = "Scroll card (⌃y/e line · ⌃u/d six lines · ⌃b/f page)", when = "open" },
+	{ scope = "cards", keys = { "⇧", "⌥", "↑", "↓" }, label = "Your turn before or after (esc goes back)", when = "open" },
 	{ scope = "cards", keys = { "⇥" }, label = "Reply", act = "reply", when = "can-send" },
 	{ scope = "cards", keys = { "⌃", "1–4" }, label = "Send a quick action", when = "can-quick" },
 	{ scope = "cards", keys = { "x" }, label = "Close the agent (a working one asks first)", act = "sheet-close", when = "card" },
@@ -127,7 +128,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "K" }, label = "This tier's first card, or the tier before", act = "tier-prev", when = "idle-lane", upper = true },
 	{ scope = "cards", keys = { "i" }, label = "Interrupt (stops the turn)", act = "interrupt", when = "working" },
 	{ scope = "cards", keys = { "g" }, label = "Its folder in the git block", act = "git-agent", when = "card" },
-	{ scope = "cards", keys = { "w" }, label = "Rewind to an earlier message", act = "rwp-open", when = "rewindable" },
+	{ scope = "cards", keys = { "w" }, label = "Rewind to the turn in view", act = "rwp-open", when = "rewindable" },
 	{ scope = "cards", keys = { "r" }, label = "Restart it on the newest omp", act = "restart", when = "restartable" },
 	{ scope = "cards", keys = { "r" }, label = "Restart older omp", act = "sheet-restart", when = "outdated" },
 	{ scope = "cards", keys = { "r" }, label = "Restart it (Tern stopped drawing it)", act = "restart", when = "undrawn" },

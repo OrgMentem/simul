@@ -107,57 +107,40 @@ prompt out of its field, and the card's unedited copy goes with it.
 
 ## Rewind to an earlier message
 
-With omp, the rewind button beside the time under the prompt (or `w`) turns
-the card into a rewind. The card's text shows your messages and omp's final
-answer of each turn, with how many steps and file edits each turn took; no
-thinking and no tool cards, so it opens at once on a long session. It holds
-the newest 60 turns, the ones from before a compaction too. A message from
-another agent shows on the left with its sender's name. It is not counted as
-yours, and a rewind to it puts nothing in omp's composer or the reply field.
-One row of controls takes the place of
-the reply field. While the rewind is open, the card stays in its lane, also when a crew's workers start or stop. After you
-answer or cancel a question, the button is beside the time under your answers.
+With omp, each message in the card's [conversation](agents-view.md#read-the-whole-conversation)
+has a rewind button beside its time: yours, another agent's, a compaction and
+what started omp again after a background job. It takes the conversation back to
+the point before that item. `w` does the same for the turn in view.
 
-When Tern has hibernated the agent, the rewind wakes it first and shows your
-messages when omp is back.
+The button marks the item with a dashed edge, and all that the rewind takes out
+dims. Nothing moves, so you can scroll and read what goes before you decide. A
+press on another message, or the pill's arrows (`j` `k`), moves the mark. Two
+rows take the place of the quick replies and the reply field:
 
-The pick starts on the newest point, at the end of the card's text: omp's
-last answer, the message of the turn that works, or the band of a compaction
-that came after them. **Rewind here** is
-off there when omp is at that point already. Tap a message or an answer to
-move the pick there. The arrows in the row, or `j` and `k`, move it too. Messages and
-answers show in full. The pick gets a dashed edge, and what the
-rewind takes out dims. A dashed line at the pick says how many messages and
-steps go, that a working turn stops, and how many file edits stay on disk
-(without a number when an edit failed or still runs, or when the rewind does
-not show all of them).
+- The first says what goes: messages, answers, other agents' messages and steps.
+  It also says when the rewind stops the turn that runs now, that omp has its full
+  context again when a compaction goes, and how many file edits stay on disk. It
+  gives no number when an edit failed or still runs.
+- The second has **Cancel** (`esc`, or the item's button again), **Every step**
+  (`p`) and **Rewind here** (`⏎`).
 
-A compaction shows where it happened, as a band with how much context it
-compacted and the summary's first goal. It is two points you can pick:
-
-- **The band:** the rewind keeps the compaction, and omp goes on from its
-  summary.
-- **Before the compaction**, the line over the band: the rewind takes the
-  compaction out, and omp gets the full context back. This line is not there
-  when the answer just above the band is the same point.
-
-**Rewind here** (or `⏎`) asks Simul's omp extension to rewind. For a message
-of yours, omp goes back to the point before it, keeps the first version as a
-branch, and puts the message in its composer, unless you typed a draft
-there, which stays. The message waits in the card's reply field at once,
-ready for an edit and a send, unless that field holds a draft of yours. For an answer, omp goes on from that answer.
-If omp does not rewind, the card says why on the line at the pick. **×** at
-the left of the row (or `esc`) or a tap on the card's header closes the
-rewind.
+For a message of yours, omp keeps the first version as a branch and puts the
+message in its composer, unless you typed a draft there, which stays. The message
+waits in the card's reply field at once, ready for an edit and a send, unless that
+field holds a draft of yours. For any other item, nothing comes back to the field.
+If omp does not rewind, the first row says why.
 
 After a rewind from the card, an undo button shows in the reply field, until
 the agent's next turn or for 10 minutes. It returns omp to where it was,
 once, and takes the message out of both fields. While omp rewinds, **Rewind here**
-pulses; while omp undoes, a spinner shows in the field. The list button in the row (**Every step**, or
-`p`) opens omp's own rewind page in Simul's place instead, with every step and
-fork, for a rewind to a step inside a turn.
+pulses; while omp undoes, a spinner shows in the field. **Every step** opens omp's
+own rewind page in Simul's place, with every step and fork, for a rewind to a step
+inside a turn.
 
-![The rewind on the card, with a message picked and what the rewind takes out dimmed](../assets/screenshots/reply-rewind-page.png)
+When Tern has hibernated the agent, the rewind wakes it first. While the rewind
+is open, the card stays in its lane, also when a crew's workers start or stop.
+
+![A rewind on the card: the message is marked, and what goes is dim](../assets/screenshots/reply-rewind-page.png)
 
 ![The rewind on the card on the phone](../assets/screenshots/phone-rewind-page.png)
 

@@ -27,7 +27,7 @@ there. With no MODE it captures the full set the docs use. Modes:
   stream     stream-wide-*.png
   native     split-beside-shell.png, page-*.png
   widget     widget.png
-  rewind     reply-rewind-page.png, phone-rewind-page.png
+  rewind     conversation.png, reply-rewind-page.png, phone-rewind-page.png
   case       settings-alerts-wide-*.png, phone-needs.png
   code       code-wide-*.png
   layers     projects-layers-wide-*.png, projects-layer-sheet-wide-dark.png,
@@ -789,8 +789,8 @@ if [ "${1:-}" = native ]; then
 	t log
 	exit
 fi
-# The rewind on the working card (lib/rewind_card.luau): an earlier message
-# picked, wide and on the phone.
+# The conversation on the working card (lib/v_history.luau), two turns back, and
+# the rewind to that turn, wide and on the phone.
 rewind_shots() {
 	t size 1280 860
 	t theme dark
@@ -798,19 +798,21 @@ rewind_shots() {
 	t key escape
 	for _ in 1 2 3; do t key h; done
 	t key l
-	t click '.ar-card.is-open button[title="Rewind to an earlier message"]'
+	for _ in 1 2; do t key Shift+Alt+ArrowUp; sleep 1; done
+	shot conversation
+	t key w
 	sleep 2
-	for _ in 1 2 3; do t key k; sleep 0.3; done
 	shot reply-rewind-page
+	t key escape
 	t key escape
 	t ctl phone on
 	t size 390 844
 	sleep 1
-	t click '.ar-card.is-open button[title="Rewind to an earlier message"]'
+	for _ in 1 2; do t key Shift+Alt+ArrowUp; sleep 1; done
+	t key w
 	sleep 2
-	t key k
-	sleep 1.2
 	shot phone-rewind-page
+	t key escape
 	t key escape
 	t ctl phone off
 	t size 1280 860

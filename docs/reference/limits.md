@@ -547,12 +547,16 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
   10 seconds of the rewind. A Simul reload at that moment misses it.
-- The rewind on the card reads the outline that Simul's omp extension
-  writes beside its feed: your messages and omp's final answer of each turn,
-  the newest 60 turns, at most 32,000 characters of each message and answer,
-  and 512 KB in all: past that, the oldest turns go. Older turns are counted,
-  not shown. A rewind to a step inside a turn, or to a fork, needs **Every
-  step** (omp's own page, below).
+- A card reads its conversation from omp's session file on this computer. It
+  shows the current branch from the last `/clear` on, and nothing for another
+  agent program or an agent on another host. A message past 8 KB shows its first
+  part until you open it. An open run of steps shows its newest 200 steps, and
+  thoughts and outputs are cut as in a working card.
+- A very long conversation, of some thousand turns, shows its newest ones and says
+  how many earlier ones there are.
+- The answers you gave to a question have no rewind button of their own. Go to
+  them with **Every step** (omp's own page, below), and omp asks the question
+  again. That page also has each step inside a turn, and the forks.
 - An omp that started before Simul's extension wrote outlines has none: the
   card says so and offers omp's page. Restart that omp to load the new
   extension.
@@ -562,9 +566,9 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   does nothing else, and it does nothing without a rewind that Simul asked
   for in the last 4 seconds.
 - **Rewind here** runs only while the newest message to the agent, yours or
-  another agent's, is still the one the card shows, also after omp stops a
-  working turn for it. After a message the card did not show, it says so and
-  reads the session again.
+  another agent's, is still the one Simul read, also after omp stops a
+  working turn for it. After a newer one, the card says so and reads the session
+  again.
   With messages in omp's queue it does not run. While one rewind is on its
   way, the card starts no other.
 - A rewind from the card asks omp no question about a summary of the

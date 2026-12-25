@@ -536,6 +536,8 @@ local Cross: {
 	keep_chased: (found: { [number]: Contracts.Dialog }, read_at: number, list: { Agent }) -> { [number]: Contracts.Dialog },
 	-- Tells a roster block to look at its keys now (`roster.luau` `wake`).
 	wake_roster: (cx: WindowCx, pane: number) -> (),
+	-- Reads the conversations of agents that another agent wrote to last.
+	read_ahead: (list: Contracts.List) -> (),
 	-- New-agent options share this table to avoid another top-level register.
 	StartOptions: typeof(require("./lib/start_options")),
 	-- When the window's one startup read of omp's roles, keys and role cycle ran.
@@ -1118,6 +1120,23 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	for _, pane in woken do
 		Cross.wake_roster(cx, pane)
 	end
+	if #home > 0 then Cross.read_ahead(list) end
+end
+
+-- The conversations of the agents whose newest turn another agent opened: such a
+-- card rests at your own message, which only their session files have, so they are
+-- read before you open it (lib/history.luau `warm`).
+function Cross.read_ahead(list: Contracts.List)
+	if fixture.enabled then return end
+	local ahead: { any } = {}
+	for _, agent in list.agents do
+		if agent.start_irc ~= nil or agent.prompt_from ~= nil then
+			table.insert(ahead, { omp_session = agent.omp_session, session_file = agent.session_file, turn_started = agent.turn_started,
+				remote = agent.remote, opened_by_agent = true })
+		end
+	end
+	local ok, err = pcall(require("./lib/history").warm, tern, ahead, { api = tern, bin = require("./lib/model_pick").omp_bin, now = os.time, changed = function() end })
+	if not ok then tern.log.warn("simul: cannot read a conversation ahead", tostring(err)) end
 end
 
 -- Status line

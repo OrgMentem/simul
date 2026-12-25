@@ -63,7 +63,7 @@ type Memory = { entries: Entries, seq: number }
 -- One render: the boxes the last render drew, the ones this render draws,
 -- the closed cards that may draw theirs (`keep`), and whether the open
 -- card's box took over a kept box's node without its place (`replaced`: the
--- roster starts it as a new box would).
+-- roster starts it as a new box would; lib/v_history.luau gives it a new key).
 export type Frame = { previous: Entries, drawn: Entries, keep: { [number]: boolean }, replaced: boolean }
 
 local function crew_root(list: C.List?, pane: number): boolean
@@ -277,7 +277,7 @@ function M.card(frame: Frame, ctx: C.ViewCtx, agent: C.Agent, open: boolean): C.
 	if stream ~= nil and detail ~= nil then
 		local root, crew_lane = crew_of(agent, list)
 		frame.drawn[pane] = { pane = pane, crew = root, crew_lane = crew_lane, lane = agent.lane, since = agent.since, said = agent.text,
-			stream = stream, detail = detail, size = size_of(detail), closed = false, left = 0 }
+			stream = stream, detail = detail, size = require("./v_history").kept_size((ctx :: any).ui_root or ctx.ui, agent, size_of(detail)), closed = false, left = 0 }
 	end
 	return nil
 end

@@ -453,6 +453,8 @@ type Moves = { [number]: { tab: number, at: number, seen: string } }
 -- The host VM serves all rosters. A closed roster takes its retry state with it.
 local moves: { [any]: Moves } = setmetatable({}, { __mode = "k" }) :: any
 function Drawer.after(roster: any)
+	-- The open card's conversation is read here, before the draw.
+	require("./v_history").tick(roster)
 	if hooks == nil then
 		return
 	end

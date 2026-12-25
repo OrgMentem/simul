@@ -2206,6 +2206,11 @@ end
 function Card.box_key(agent: C.Agent, crew: boolean): string
 	return if crew then "body-" .. tostring(agent.pane) else "body"
 end
+-- Whether it is the key of a card's text box, also of one that a step made anew
+-- (lib/v_history.luau `other_key`).
+function Card.is_box(key: any): boolean
+	return type(key) == "string" and (string.match(key, "^body") ~= nil or string.match(key, "^scroll") ~= nil)
+end
 
 -- One text box for every card: Tern's scroller, keyed `inner` so its
 -- children's paths stay stable while Tern owns the scrollbar. The working
@@ -2222,36 +2227,54 @@ local function text_box(child: any, typing: boolean, bar: string?, leave: string
 		back.p.actions = { click = leave }
 	end
 	wrapped.p.actions = child.p.actions
-	-- The rewind's rows (lib/rewind_card.luau) keep to their end while the
-	-- pick stays on the newest row (`ar-rwc-end`).
-	local class = child.p.class or ""
-	local stream = string.find(class, "ar-s-body", 1, true) ~= nil
+	local stream = string.find(child.p.class or "", "ar-s-body", 1, true) ~= nil
 	local inner = wrapped.c[1]
 	wrapped.c[1] = U.node("scroll", {
 		key = "inner",
 		role = "ar-card-text",
-		stick = if stream or string.find(class, "ar-rwc-end", 1, true) ~= nil then "end" else nil,
+		stick = if stream then "end" else nil,
 		bar = bar,
 	}, inner.c)
 	return wrapped
 end
 
--- A closed card's or crew tab's kept box (lib/scroll_memory.luau): its text
--- box as it showed `detail`, the response you last read, hidden at `key`,
--- the path of the box it was, so Tern keeps its offset. The agents view,
--- the only one that keeps boxes, draws no `where` line (idle_text). Nil
--- when the reply draws no text.
-function Card.kept_box(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail, key: string): any?
+-- What a card of an agent that rests says for `detail`, and the ctx for it. The
+-- agents view, the only one that keeps boxes, draws no `where` line (idle_text).
+local function text_of(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail?): (C.ViewCtx, { any })
 	local text_ctx = table.clone(ctx)
 	text_ctx.detail = detail
-	local text = if agent.lane == "needs" or agent.snoozed then needs_text(text_ctx, agent) else idle_text(text_ctx, agent, false)
+	return text_ctx, if agent.lane == "needs" or agent.snoozed then needs_text(text_ctx, agent) else idle_text(text_ctx, agent, false)
+end
+
+-- The text of a turn that was the card's own, with its message, from the agent
+-- and the detail as they were (lib/v_history.luau): another turn follows it, so
+-- nothing in it asks you or acts for the newest one.
+function Card.turn_over(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail): { any }
+	local was = table.clone(agent)
+	was.reason = nil
+	local text_ctx, text = text_of(ctx, was, detail)
+	local child: any = { p = { key = "body", class = "ar-card-body" }, c = text }
+	Prompt.decorate(text_ctx, was, child, true)
+	return child.c
+end
+
+-- A closed card's or crew tab's kept box (lib/scroll_memory.luau): its text
+-- box as it showed `detail`, the response you last read, hidden at `key`,
+-- the path of the box it was, so Tern keeps its offset. Nil when the reply
+-- draws no text, or the box is where a new one opens (lib/v_history.luau
+-- `kept`).
+function Card.kept_box(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail, key: string): any?
+	local text_ctx, text = text_of(ctx, agent, detail)
 	if #text == 0 then return nil end
 	local child = body_area(agent, text)
 	child.p.key = key
 	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
 	if typing then keep_stream(child) end
-	Prompt.decorate(text_ctx, agent, child)
+	local whole = require("./v_history").kept(ctx, agent, child)
+	if whole == false then return nil end
+	if whole == nil then Prompt.decorate(text_ctx, agent, child) end
 	local box = text_box(child, typing, nil)
+	if whole then require("./v_history").boxed(ctx, agent, box) end
 	box.p.hidden = true
 	-- Tern's copy takes hidden nodes too, but a node other than an `el` that
 	-- has a `text` as that text alone (view/acts.rs copy_text, Tern 1.0.2). A
@@ -2366,7 +2389,8 @@ end
 -- (Prompt.held), your answers' Copy answers, the rest's Copy response; the
 -- agent's own entries stay on the header. While a reply is typed the parts
 -- take no touches (`.ar-keep-active`), so a hold there still lands on the
--- field.
+-- field. Only the card's own turn: the older ones over it, and what other
+-- agents sent, have menus of their own (lib/v_history.luau).
 function Card.hold_text(agent: C.Agent, box: any)
 	local scroll = if type(box) == "table" and box.c ~= nil then box.c[1] else nil
 	if scroll == nil or scroll.c == nil then
@@ -2392,7 +2416,7 @@ function Card.hold_text(agent: C.Agent, box: any)
 			end
 		end
 	end
-	for _, child in scroll.c do
+	for _, child in require("./v_history").own_parts(scroll.c) do
 		local p = if type(child) == "table" then child.p else nil
 		if p ~= nil then
 			local lead = "response"
@@ -2483,7 +2507,7 @@ function Card.finish(ctx: C.ViewCtx, agent: C.Agent, kids: { any }, class: strin
 			Menus.label_parts(children, menu)
 			for _, child in children do
 				local p = if type(child) == "table" then child.p else nil
-				if p ~= nil and p.hidden ~= true and (p.key == "body" or p.key == "scroll") then
+				if p ~= nil and p.hidden ~= true and Card.is_box(p.key) then
 					Card.hold_text(owner, child)
 				end
 			end
@@ -2561,10 +2585,11 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 	else
 		kids = idle_card(ctx, agent, open, tab)
 	end
-	-- The rewind on the open card, or the Undo of the last one
-	-- (lib/rewind_card.luau `card`).
+	-- The conversation in the open card's text, and the rewind in it.
+	local History = require("./v_history")
 	if open then
-		kids = require("./rewind_card").card(ctx, agent, kids)
+		History.before(ctx, agent)
+		kids = History.card(ctx, agent, kids)
 	end
 	-- The top edge (Card.top_edge), the same on every card; a crew member's
 	-- tab has none: the crew's line stands for it (Crew.card).
@@ -2601,16 +2626,18 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 		if typing then keep_stream(child) end
 		if child.p ~= nil and (child.p.key == "body" or child.p.key == "scroll") then
 			if in_crew and child.p.key == "body" then child.p.key = Card.box_key(agent, true) end
-			-- The turn's prompt first, above the response (lib/v_prompt.luau);
-			-- not over the rewind's rows.
-			if open and string.find(child.p.class or "", "ar-rwc", 1, true) == nil then
-				Prompt.decorate(ctx, agent, child)
+			-- The turn's prompt first, above the response (lib/v_prompt.luau), and
+			-- the turns before it over that (lib/v_history.luau).
+			if open then
+				local long, between = Prompt.decorate(ctx, agent, child)
+				History.decorate(ctx, agent, child, long, between)
 				Prompt.remote(agent, child)
 			end
 			if open and scroll_box ~= nil then
 				scroll_box.suffix = "." .. child.p.key .. ".inner.keep-stay"
 			end
 			kids[i] = text_box(child, typing, bar, if open and heads_leave then "text-leave=" .. tostring(ctx.ui.editing) else nil)
+			if open then History.boxed(ctx, agent, kids[i]) end
 		elseif typing and not heads_leave and child.p ~= nil and child.p.key == "main" then
 			kids[i] = U.keep_tap(child, "head=" .. agent.pane)
 		end

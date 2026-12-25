@@ -2,7 +2,10 @@
 -- Run with: luau tests/scroll_memory.test.luau
 -- lib/scroll_memory.luau: which cards you left keep their text box, for
 -- which turn, and how many fit the text limit; then Card.member drawing a
--- kept box hidden at the open card's path, where Tern keeps its offset.
+-- kept box hidden at the open card's path, where Tern keeps its offset. The
+-- agents here run another program than omp: an omp's card holds its
+-- conversation, and which of its boxes stay is lib/v_history.luau's
+-- (tests/v_history.test.luau).
 local C = require("../lib/contracts")
 local Fake = require("./helpers/fake_ui")
 local Lanes = require("../lib/v_lanes")
@@ -23,7 +26,7 @@ local ui = { view = "agents" }
 local agents = {}
 local list = { crews = {}, agents = agents }
 local function agent_at(pane)
-	return { pane = pane, lane = if pane % 2 == 0 then "idle" else "needs", state = "idle", since = 10, text = "said " .. pane }
+	return { pane = pane, lane = if pane % 2 == 0 then "idle" else "needs", state = "idle", since = 10, text = "said " .. pane, program = "claude" }
 end
 for pane = 1, 12 do agents[pane] = agent_at(pane) end
 local function kept(pane)
@@ -230,6 +233,7 @@ local function clone(value)
 	return out
 end
 local lanes_list = clone(sample.list)
+for _, agent in lanes_list.agents do agent.program = "claude" end
 local cards = { view = "agents", lane = "needs", cursor = { needs = 101 }, drafts = {}, gen = "g1", counter = 1 }
 local holder = {}
 local SETTINGS = { sound = true, all_windows = false, actions = C.default_actions() }
@@ -276,6 +280,7 @@ local crew_list = { crews = { crew }, agents = {
 	{ pane = 21, crew = 20, hidden_in_crew = true, lane = "needs", state = "idle", since = 10, text = "said 21" },
 	{ pane = 22, crew = 20, hidden_in_crew = true, lane = "needs", state = "idle", since = 10, text = "said 22" },
 } }
+for _, agent in crew_list.agents do agent.program = "claude" end
 local function crew_kept(pane)
 	return if crew_roster.scroll_memory ~= nil then crew_roster.scroll_memory.entries[pane] else nil
 end
@@ -333,6 +338,7 @@ crew.lane = "needs"
 
 -- Through the lanes: crew 106 (members 106, 101, 104) in needs you.
 local crew_lanes = clone(sample.list)
+for _, agent in crew_lanes.agents do agent.program = "claude" end
 local function lane_agent(pane)
 	for _, agent in crew_lanes.agents do
 		if agent.pane == pane then return agent end

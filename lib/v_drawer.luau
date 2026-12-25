@@ -1344,7 +1344,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 	if V.question_folded(owner, pane, dialog, live) then
 		node = hidden(m.dialog, m.live, drawn, m.agent, m.busy, "drawer-show", true)
 	else
-		node = convert(drawn, m, card .. ".scroll.inner.ask", "drawer")
+		node = convert(drawn, m, card .. "." .. C.ask_box(owner, pane) .. ".inner.ask", "drawer")
 		if node ~= nil and stale then
 			node.p.class = if node.p.class ~= nil then node.p.class .. " ar-dw-stale" else "ar-dw-stale"
 		end
@@ -1453,8 +1453,10 @@ function V.focus_now(ui: C.Ui, agent: C.Agent?, focus: string): string
 		return focus
 	end
 	local base = V.field_base(ui, agent)
-	local ask = (s.card :: string) .. ".scroll.inner.ask."
-	if base == nil or focus == base .. ".editor" or string.sub(focus, 1, #ask) ~= ask then
+	-- (In the box of the last draw, or in this one's: a step to an old turn makes another.)
+	local card = (s.card :: string) .. "."
+	local ask = if string.sub(focus, 1, #card) == card then string.match(string.sub(focus, #card + 1), "^scroll[%w%-]*%.inner%.ask%.") else nil
+	if base == nil or focus == base .. ".editor" or ask == nil then
 		return focus
 	end
 	return base .. ".editor"
@@ -1484,7 +1486,7 @@ function V.stop_path(ui: C.Ui, agent: C.Agent, live: C.Live, stop: AskKeys.Stop,
 		end
 		return if stop.fi ~= nil then s.fields["f" .. stop.fi] else nil
 	end
-	local ask = card .. ".scroll.inner.ask."
+	local ask = card .. "." .. C.ask_box(ui, agent.pane) .. ".inner.ask."
 	if stop.fi ~= nil then
 		return ask .. "g" .. stop.fi .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
 	end

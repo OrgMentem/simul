@@ -317,7 +317,7 @@ do
 		end
 	end
 	check("in the open card the reply node comes after the message node", reply_at ~= nil and body_at ~= nil and body_at < reply_at)
-	check("the full message still sits in the card's body at its path", Fake.path(app_of(ctx), C.path_card("needs", 101) .. ".body.inner.text") ~= nil and Fake.path(app_of(ctx), C.path_editor("needs", 101)) ~= nil)
+	check("the full message still sits in the card's body at its path", Fake.path(app_of(ctx), C.path_card("needs", 101) .. ".body.inner.from.mine.text") ~= nil and Fake.path(app_of(ctx), C.path_editor("needs", 101)) ~= nil)
 	check("a closed card has no Markdown body", #Fake.all(card_of(app_of(ctx_of()), by_pane(ctx.list, 101)), function(n)
 		return n.k == "md"
 	end) == 0)
@@ -1417,8 +1417,8 @@ do
 		crew_fold == "Worked 0s · 4\u{a0}subagents · 1\u{a0}failed", crew_fold)
 	local scroller = Fake.by_key(body, "inner")
 	check("stream: Tern's scroller keeps to the end, on a stable path", Fake.act(body) == "card=105" and scroller ~= nil and scroller.k == "scroll" and scroller.p.stick == "end" and scroller.p.role == "ar-card-text" and Fake.path(app_of(c), C.path_card("working", 105) .. ".body.inner.keep-stay") ~= nil)
-	local stream_children = Fake.by_key(body, "inner").c
-	check("stream: the running call is last, before the backdrop", stream_children[#stream_children - 1].p.key == "i8" and #Fake.by_class(body, "is-live") == 1)
+	local stream_children = Fake.by_key(body, "mine").c
+	check("stream: the running call is last", stream_children[#stream_children].p.key == "i8" and #Fake.by_class(body, "is-live") == 1)
 	check("stream: only the running call has a spinner", #Fake.all(body, function(n) return n.k == "spinner" end) == 1)
 	c.ui.editing = 105
 	local typing_stream = open_card_of(c)
@@ -1602,7 +1602,7 @@ do
 		check("stream: a subagent's row after a " .. case[1] .. " task " .. case[3], Fake.has_class(row, case[3]), row.p.class)
 	end
 	-- The prompt sits at the top of the card's text, the response after it.
-	local top = Fake.by_key(Fake.by_key(open_card_of(c), "body"), "inner").c
+	local top = Fake.by_key(Fake.by_key(open_card_of(c), "body"), "mine").c
 	check("prompt: first in the open card's text", top[1].p.key == "p-prompt"
 		and Fake.text(Fake.by_key(top[1], "md")) == "Fix the totals." and Fake.text(Fake.by_key(top[1], "meta")) == "You · 1m ago")
 	local blank = open_ctx()
@@ -2675,6 +2675,9 @@ do
 		elseif name == "stream-pick" then
 			local id = string.match(value or "", "^%d+:(%a+)$")
 			ok = id == "prompt" or id == "plan" or id == "activity"
+		elseif name == "hist-rewind" then
+			-- The rewind to before a message (lib/v_history.luau).
+			ok = string.match(value or "", "^%d+$") ~= nil or string.match(value or "", "^%d+:%d+:%d+$") ~= nil
 		elseif name == "rewind-edit" then
 			-- The pen under a prompt names its pane and its turn's start.
 			ok = string.match(value or "", "^%d+:%d+%.%d%d%d$") ~= nil
@@ -3497,18 +3500,24 @@ end
 do
 	local Memory = require("../lib/scroll_memory")
 	local Prompt = require("../lib/v_prompt")
-	local holder = {}
+	local History = require("../lib/v_history")
+	local holder, conversation = {}, nil
 	local function card_101(open: number?)
 		local ctx = ctx_of({ open = open, cursor = { needs = 101 } })
+		ctx.ui.history, ctx.open_path = conversation, "a101"
 		if open == 101 then
 			ctx.detail = { pane = 101, text = "KEPT: only the hidden box draws this.", stream = { items = {}, omitted = 0, whole = true, started = NOW - 60 } }
 		end
 		Prompt.begin()
 		ctx.scroll_memory = Memory.begin(holder, ctx)
-		return card_of(app_of(ctx), by_pane(ctx.list, 101))
+		local card = card_of(app_of(ctx), by_pane(ctx.list, 101))
+		conversation = ctx.ui.history
+		return card
 	end
 
 	local open = card_101(101)
+	-- You read on in it, so it has a place to keep.
+	History.scrolled({ history = conversation }, { pane = 101 } :: any, { top = 300, content = { h = 1000 }, view = { h = 300 } }, "a101.body.inner")
 	check("an open card's parts keep their own named copy rows",
 		open.p.actions == nil and copy_row(Fake.by_key(open, "main").p.actions.menu).label == "Copy header text"
 			and copy_row(Fake.by_key(open, "cache").p.actions.menu).label == "Copy cache line text")

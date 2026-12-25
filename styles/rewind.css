@@ -126,94 +126,10 @@
 		& .ar-rwt-opt { height: 40px; padding: 0 10px; }
 		& .ar-rwt-acts { justify-content: space-between; }
 		& .ar-rwt-go { flex: none; min-height: 48px; padding: 0 22px; font-size: 17px; & .kbd { display: none; } }
-		/* The rewind on the card: bigger targets for a finger (`.ar-rwc-bar`
-		   outranks the card's own rules further down). */
-		& .ar-card .ar-rwc-bar :is(.ar-rwc-round, .ar-rwc-pad) { height: 36px; }
-		& .ar-card .ar-rwc-bar .ar-rwc-round { width: 36px; border-radius: 18px; }
-		& .ar-card .ar-rwc-bar .ar-rwc-pad { border-radius: 18px; }
-		& .ar-card .ar-rwc-bar .ar-rwc-step { width: 32px; height: 34px; }
-		& .ar-card .ar-rwc-bar .ar-rwc-tools { gap: 6px; }
-		& .ar-card .ar-rwc-bar .ar-rwc-go { min-height: 38px; padding: 0 14px; border-radius: 19px; }
 	}
 }
 @media (max-height: 500px) {
 	.sf-main[data-surface='plugin.simul.roster'] {
 	& .ar-rwt-head, & .ar-rwt-takes { display: none; }
-	}
-}
-/* The rewind on the card (lib/rewind_card.luau): the rows in the card's text
-   box with the cut at the pick, one row of controls in its reply area's
-   place. */
-.sf-main[data-surface='plugin.simul.roster'] .ar-card {
-	& .ar-rwc {
-		gap: 10px;
-		&.is-moving { opacity: 0.72; }
-		/* Your messages as omp draws them: a plain bubble, not the warm user
-		   tone a plugin surface gives a card; omp's marks say what a rewind
-		   keeps (`pick` a dashed accent edge, `drop` dimmed). */
-		& .sf-card[data-role='omp.user'] { cursor: pointer; background: none; box-shadow: none; }
-		& .sf-card[data-role='omp.user'] > .sf-card-body { background: rgb(from var(--t1) r g b / 7%); border-radius: 12px; }
-		& [data-mark='pick'] {
-			background: none; box-shadow: none;
-			outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; border-radius: 12px;
-		}
-		& .sf-card[data-role='omp.user'][data-mark='pick'] { outline: none; }
-		& .sf-card[data-mark='pick'] > .sf-card-body { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
-		& [data-mark='drop'], & .is-drop { opacity: 0.5; }
-		/* Another sender's message, as the card draws its prompt. */
-		& .ar-prompt.is-agent { cursor: pointer; }
-		& .ar-prompt.is-pick > .ar-prompt-b { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
-	}
-	& .ar-rwc-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-	& .ar-rwc-answer > .sf-md { padding: 2px 4px; border-radius: 10px; cursor: pointer; }
-	& .ar-rwc-steps { display: flex; align-items: center; gap: 6px; padding: 0 4px; font: 12.5px/1.4 var(--sans); color: var(--t3); }
-	& .ar-rwc-steps > .sf-icon { width: 13px; height: 13px; }
-	& .ar-rwc-bare {
-		align-self: flex-start; padding: 6px 10px; border-radius: 10px; font: 13px var(--sans); color: var(--t3);
-		&.is-pick { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 2px; }
-		/* The point just before a compaction: a quiet line over its band. */
-		&.ar-rwc-pre { padding: 3px 8px; font-size: 12px; }
-	}
-	/* A compaction: a band across the list, a rewind point of its own. */
-	& .ar-rwc-band {
-		display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; text-align: left;
-		border: 1px solid var(--l2); border-radius: 10px; background: rgb(from var(--t1) r g b / 4%);
-		font: 12.5px/1.4 var(--sans); color: var(--t2); cursor: pointer;
-		& > .sf-icon { flex: none; width: 14px; height: 14px; color: var(--t3); }
-		&.is-pick { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
-	}
-	& .ar-rwc-band-l { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-	& .ar-rwc-band-t { font-weight: 600; }
-	& .ar-rwc-band-g { color: var(--t3); }
-	/* The cut: what Rewind here takes out, at the pick, over the dimmed rows. */
-	& .ar-rwc-takes {
-		display: flex; align-items: flex-start; gap: 6px; padding: 5px 4px 0;
-		border-top: 1px dashed rgb(from var(--accent) r g b / 60%); font: 12.5px/1.4 var(--sans); color: var(--t2);
-		& > .sf-icon { flex: none; width: 13px; height: 13px; margin-top: 2px; color: var(--accent); }
-		&.is-bad { color: var(--sf-c-error); border-top-color: rgb(from var(--sf-c-error) r g b / 60%); }
-	}
-	& .ar-rwc-lines { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
-	& .ar-rwc-answer > .ar-rwc-takes { padding: 0 4px 4px; border-top: none; border-bottom: 1px dashed rgb(from var(--accent) r g b / 60%); }
-	& .ar-rwc-stop { color: var(--sf-c-warning, var(--t2)); }
-	& .ar-rwc-again { display: flex; justify-content: center; gap: 8px; }
-	/* A Mac lane's card is narrower than the phone's: the row fits ~300px,
-	   and the button's label gives way before the row spills. */
-	& .ar-rwc-bar {
-		display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 0 6px 8px; padding: 4px;
-		border: 1px solid var(--l2); border-radius: 22px; background: var(--bg-6);
-	}
-	& .ar-rwc-tools { display: flex; align-items: center; gap: 2px; flex: none; }
-	& .ar-rwc-round { width: 32px; height: 32px; border-radius: 16px; flex: none; color: var(--t2); }
-	& .ar-rwc-pad {
-		display: flex; align-items: center; flex: none; height: 32px;
-		border: 1px solid var(--l2); border-radius: 16px;
-	}
-	& .ar-rwc-step { width: 26px; height: 30px; border-radius: 15px; flex: none; color: var(--t2); }
-	& .ar-rwc-go {
-		flex: 0 1 auto; min-width: 0; gap: 6px; min-height: 32px; padding: 0 12px; border-radius: 16px; font-weight: 600;
-		& > .sf-icon { flex: none; width: 15px; height: 15px; }
-		& > .ar-btn-l { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-		&.is-off { opacity: 0.45; }
-		&.is-flying { pointer-events: none; animation: ar-h 1600ms ease-in-out infinite; }
 	}
 }

@@ -1,0 +1,947 @@
+--!nonstrict
+-- Run with: luau tests/v_history.test.luau
+-- lib/v_history.luau: the conversation in the open card's text. Where the text
+-- rests and what stands over it, how turns join, what a step, a fold and the list
+-- do, which item a rewind marks and where omp goes for it, and that nothing you
+-- read changes its box when an agent writes. The conversations are the fixture's
+-- (prototype/history_turns.luau).
+local Fake = require("./helpers/fake_ui")
+local C = require("../lib/contracts")
+local History = require("../lib/history")
+local Model = require("../lib/model")
+local Prompt = require("../lib/v_prompt")
+local Turns = require("../prototype/history_turns")
+local U = require("../lib/ui")
+local V = require("../lib/v_history")
+U.use(Fake.ui)
+
+local T = require("./helpers/check")
+local check = T.check
+
+-- A clock the test moves, and timers it runs.
+local clock, timers = 100000, {}
+getfenv(V.new).tern = {
+	now = function() return clock end,
+	timer = function(ms, fn) table.insert(timers, { at = clock + ms, fn = fn }) end,
+}
+-- A Friday noon, far from a change of the clocks.
+local NOW = os.time({ year = 2026, month = 6, day = 12, hour = 12, min = 0, sec = 0 })
+
+-- A card and its roster ---------------------------------------------------------------------
+
+local HIGH = 300
+type Card = any
+local function card(title: string, live: any, given: any?): Card
+	local self: any = {
+		ui = { view = "agents", open = 7, drafts = {} }, scrolls = {}, performs = {}, reveals = {},
+		agent = { pane = 7, lane = "idle", state = "idle", title = title, cwd = "/repo", program = "omp", omp_session = "s1", since = NOW - 100 },
+		live = live, source = if given ~= nil then given else Turns.source("s1", title, live, NOW),
+		kind = "ar-card-body", key = "body", path = "card7",
+	}
+	function self.detail()
+		local l = self.live
+		return { pane = 7, text = l.text, stream = { items = {}, omitted = 0, whole = true, prompt = l.prompt, started = l.started,
+			answers = l.answers, answers_at = l.answers_at, start_irc = l.irc } }
+	end
+	function self.draw()
+		local ctx = { now = self.now or NOW, ui = self.ui, history = self.source, detail = self.detail(), open_path = self.path }
+		local body = U.el("div", { key = self.key, class = self.kind }, if self.live.nodes ~= nil then self.live.nodes() elseif self.live.text ~= nil then { U.md(self.live.text, "text") } else {})
+		local kids = { U.div("ar-card-main", {}, "main"), body, U.div("ar-cold-anchor", { U.text("", "", "hit") }, "cold"), U.div("ar-quicks", { U.text("", "yes", "q") }, "quick"), U.div("ar-reply", { U.text("", "field", "f") }, "reply") }
+		V.before(ctx, self.agent)
+		self.kids = V.card(ctx, self.agent, kids)
+		local long, between = Prompt.decorate(ctx, self.agent, body)
+		V.decorate(ctx, self.agent, body, long, between)
+		self.body = body
+		-- Tern refuses a whole view for it.
+		local twice = Fake.duplicate_key(U.div("", self.kids)) or Fake.duplicate_key(U.div("", { body }))
+		if twice ~= nil then check("no two children of a node have the same key", false, twice) end
+		self.box = { p = body.p, c = { U.node("scroll", { key = "inner", stick = "end" }, body.c) } }
+		V.boxed(ctx, self.agent, self.box)
+		self.last_body = body
+		V.after(self.hands(), self.path, body)
+		return body
+	end
+	function self.hands()
+		return {
+			ui = self.ui, agent = self.agent,
+			frame = function(ops) table.insert(self.scrolls, ops[1]) end,
+			reveal = function(path) table.insert(self.reveals, path) end, place = function() end,
+			render = function() self.draw() end,
+			-- (As lib/rewind_card.luau `open` does.)
+			perform = function(act, value)
+				table.insert(self.performs, act .. "=" .. value)
+				if act ~= "rwp-open" then return end
+				self.ui.sheet = { kind = "rewind", card = true, pane = 7 }
+				V.opening(self.ui, 7)
+			end,
+			reader = { api = nil },
+		}
+	end
+	function self.act(act, value, n)
+		V.act(act, value, n, self.hands())
+		return self.draw()
+	end
+	-- A report of Tern's: the text's start is `top` over the box's.
+	function self.scroll(top, height)
+		local _, again = V.scrolled(self.ui, self.agent, { top = top, content = { h = height or 2000 }, view = { h = HIGH } }, "x." .. self.path .. "." .. self.body.p.key .. ".inner")
+		if again then self.draw() end
+	end
+	-- Time goes on: the timers run, and the scroll that a join asked for is told.
+	function self.settle()
+		for _ = 1, 6 do
+			clock += 300
+			local due = timers
+			timers = {}
+			for _, one in due do
+				if one.at <= clock then one.fn() else table.insert(timers, one) end
+			end
+			local asked = #self.scrolls
+			if asked > 0 and self.scrolls[asked][3] == "line-down" then
+				table.clear(self.scrolls)
+				self.scroll(20)
+			end
+		end
+		return self.body
+	end
+	return self
+end
+
+-- The card's parts, as one node.
+local function parts(c: Card): any
+	return U.div("", c.kids)
+end
+local function turns(body): { any }
+	return Fake.by_class(body, "ar-hist-turn")
+end
+-- The turns drawn, by the number on each pill.
+-- The parts of the text from where it began.
+local function began(body): { any } return (Fake.by_key(body, "from") :: any).c end
+local function numbers(body): string
+	local out = {}
+	for _, turn in turns(body) do
+		local pill = Fake.find(turn, function(n) return n.p ~= nil and n.p.key == "num" end)
+		if pill ~= nil then table.insert(out, (string.match(Fake.text(pill), "^(%d+)/"))) end
+	end
+	return table.concat(out, " ")
+end
+local function has(body, words: string): boolean
+	return string.find(Fake.text(body), words, 1, true) ~= nil
+end
+local function button_with(root, act: string): any
+	return Fake.find(root, function(n) return Fake.act(n) == act end)
+end
+local function item_with(root, words: string): any
+	return Fake.find(root, function(n) return (Fake.has_class(n, "ar-prompt") or Fake.has_class(n, "ar-hist-line")) and string.find(Fake.text(n), words, 1, true) ~= nil end)
+end
+
+local LONG = string.rep("A long reply that goes on. ", 90)
+local ledger = { prompt = "Check the export.", started = NOW - 600, text = LONG }
+
+-- Rest --------------------------------------------------------------------------------------
+
+do
+	local c = card("LEDGER", ledger)
+	local first = c.draw()
+	check("the first draw is your newest turn alone, so a card opens as it did", numbers(first) == "" and has(first, "Check the export."))
+	local key = first.p.key
+	check("its box keeps Simul's own key", key == "body")
+	local body = c.settle()
+	check("your older turns join over it, in the same box", body.p.key == key and string.match(numbers(body), "26$") ~= nil)
+	check("a part of them at first", #turns(body) <= V.JOIN)
+	local n = #turns(body)
+	c.scroll(200, 9000)
+	body = c.settle()
+	check("and more as you come near the first one", #turns(body) > n and string.match(numbers(body), "^1 ") ~= nil and body.p.key == key)
+	check("in order, each once", numbers(body) == "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26", numbers(body))
+	check("the text reports where it rests, and a long reply does not follow its end", c.box.c[1].p.report == true and c.box.c[1].p.stick == nil)
+	check("an old turn has one line for its work, not the steps", has(body, "Worked 1m · ") and not has(body, "drift.sql"))
+	check("a short reply rests at its end", (function()
+		local short = card("LEDGER", { prompt = "Tests?", started = NOW - 60, text = "All pass." })
+		short.draw()
+		return short.box.c[1].p.stick == "end"
+	end)())
+end
+
+-- What agents sent after your newest message.
+local atlas = { prompt = "[W3 session] The search is checked.", started = NOW - 300, text = "All three checks are done." }
+do
+	local c = card("ATLAS", atlas)
+	local body = c.draw()
+	local mine = Fake.by_key(body, "mine")
+	check("the text rests at your own message, not at the agent's newest one", mine ~= nil and has(mine, "Use three workers.") and body.c[1].p.key == "from" and began(body)[1] == mine)
+	check("the agents' first messages are one line, the newest is in full", has(body, "W1, W2 · 2 earlier messages") and not has(body, "clean in all nine languages") and has(body, "The search is checked."))
+	local note = Fake.by_class(body, "ar-hist-note")[1]
+	check("a note says what came since, and how the newest reply begins", note ~= nil and has(note, "W1, W2, W3 · 3 messages · 5m ago") and has(note, "All three checks are done"))
+	body = c.act("hist-side", "7:3")
+	check("the line opens in its place", has(body, "The build is clean in all nine languages.") and body.p.key == "body")
+	body = c.act("hist-since", "7")
+	check("the note leads to what came since, at the top", body.p.key ~= "body" and body.c[1].p.key == "from" and Fake.has_class(began(body)[1], "ar-hist-lead"))
+end
+
+-- A worker's turns are all its lead's: they stand for themselves.
+do
+	local c = card("W3: Tests", { prompt = "[LEAD session] Run the release tests.", started = NOW - 60, text = "Done." })
+	c.draw()
+	check("a worker's card steps through its lead's messages", numbers(c.settle()) == "1 2 3")
+	check("and rests at the newest", c.box.c[1].p.stick == "end")
+end
+
+-- No index yet, or one from before this turn: the card as it was.
+do
+	local c = card("ATLAS", atlas, false)
+	c.source = nil
+	local body = c.draw()
+	check("with no conversation the card draws its own turn alone", #turns(body) == 0 and has(body, "The search is checked.") and has(body, "All three checks are done."))
+	local stale = table.clone(Turns.source("s1", "ATLAS", { prompt = "x", started = NOW - 9000, text = "y" }, NOW))
+	stale.ran = false
+	c.source = stale
+	body = c.draw()
+	check("an index from before this turn can miss turns: it does not count", #turns(body) == 0)
+	-- You read on; then the index comes.
+	c.scroll(120, 900)
+	c.source = Turns.source("s1", "ATLAS", atlas, NOW)
+	body = c.draw()
+	check("when it comes while you read, the box and your place stay", body.p.key == "body" and has(body, "The search is checked."))
+end
+
+-- What the card drew before the index came has no number yet: the first one it gives counts.
+do
+	local c = card("LEDGER", ledger)
+	local source = c.source
+	local total = #V.groups(source.index, #source.index.turns)
+	c.source = nil
+	c.draw()
+	c.act("hist-rewind", "7")
+	check("with no index, the rewind of your newest message goes by omp's outline", c.ui.sheet.to == nil and c.ui.sheet.last == nil and Fake.has_class(item_with(c.body, "Check the export."), "is-pick"))
+	c.source = source
+	local body = c.draw()
+	check("when the index comes, the mark stays on it", #Fake.by_class(body, "is-pick") == 1 and Fake.has_class(item_with(body, "Check the export."), "is-pick")
+		and c.ui.sheet.to == source.index.turns[#source.index.turns].id)
+	check("and the text holds what it held", #turns(body) == 0 and has(Fake.by_class(parts(c), "ar-hist-takes")[1], "Takes out 1 message") and total > 20)
+	c.ui.sheet = nil
+	c.draw()
+	-- Two turns come between: the script was late.
+	local late = table.clone(source)
+	late.index = table.clone(source.index)
+	late.index.turns = table.clone(source.index.turns)
+	table.insert(late.index.turns, #late.index.turns, { n = #late.index.turns, id = "between", at = ledger.started - 50, who = "you", head = "Between.", steps = 0, edits = 0, page = late.index.turns[1].page })
+	late.index.turns[#late.index.turns] = table.clone(late.index.turns[#late.index.turns])
+	late.index.turns[#late.index.turns].n = #late.index.turns
+	c.act("hist-rewind", "7")
+	c.source = late
+	body = c.draw()
+	check("nor does it move when the index tells of a turn before it", #Fake.by_class(body, "is-pick") == 1 and has(Fake.by_class(body, "is-pick")[1], "Check the export.") and c.ui.sheet.to == source.index.turns[#source.index.turns].id)
+	-- omp goes to another branch in its pane: that turn is gone.
+	local other = table.clone(late)
+	other.index = table.clone(late.index)
+	other.index.turns = table.move(late.index.turns, 1, 5, 1, {})
+	c.source = other
+	c.draw()
+	check("a rewind to a message that is not in the conversation any more closes", c.ui.sheet == nil and #Fake.by_class(c.body, "is-pick") == 0)
+end
+do
+	-- The key, then an index that has a turn more before the card's own.
+	local c = card("LEDGER", ledger)
+	local whole = c.source
+	local n = #whole.index.turns
+	local function with(turns)
+		local source = table.clone(whole)
+		source.index = table.clone(whole.index)
+		source.index.turns = turns
+		return source
+	end
+	c.source = with(table.move(whole.index.turns, 1, n - 1, 1, {}))
+	c.draw()
+	c.ui.sheet = { kind = "rewind", card = true, pane = 7 }
+	V.opening(c.ui, 7)
+	local more = table.move(whole.index.turns, 1, n - 1, 1, {})
+	table.insert(more, { n = n, id = "between", at = ledger.started - 50, who = "you", head = "Between.", steps = 0, edits = 0, page = more[1].page })
+	local own = table.clone(whole.index.turns[n])
+	own.n = n + 1
+	table.insert(more, own)
+	c.source = with(more)
+	local body = c.draw()
+	check("a rewind opens at the message that was there for the key", #Fake.by_class(body, "is-pick") == 1 and has(Fake.by_class(body, "is-pick")[1], "Check the export.") and c.ui.sheet.to == own.id)
+end
+do
+	-- One message of yours, then only agents': the card opened before the index.
+	local c = card("ATLAS", atlas)
+	local source = c.source
+	c.source = nil
+	c.draw()
+	c.source = source
+	local body = c.draw()
+	check("your own message is drawn from the session, not the agent's in its place", has(Fake.by_key(body, "own"), "Use three workers.") and not has(Fake.by_key(body, "own"), "The search is checked."))
+end
+do
+	-- A guest's message, and another agent's: omp's outline does not name them.
+	local c = card("LEDGER", ledger)
+	c.source = nil
+	c.live = { prompt = "Guest asks.", started = NOW - 60, text = "Yes." }
+	local detail = c.detail
+	c.detail = function()
+		local d = detail()
+		d.stream.guest = "Ann"
+		return d
+	end
+	local function rewinds(body) return Fake.find(body, function(n) return n.p ~= nil and n.p.key == "rw" end) ~= nil end
+	check("with no index, a guest's message has no rewind: omp's newest message of yours is an older one", not rewinds(c.draw()))
+	c.act("hist-rewind", "7")
+	check("and the key goes nowhere", c.ui.sheet.to == nil and c.ui.sheet.last == "")
+	c.detail = detail
+	c.live = { prompt = "", started = NOW - 60, text = "Yes.", irc = { id = "m", from = "9", label = "SHIP" } }
+	c.ui.sheet = nil
+	check("an agent's message neither", not rewinds(c.draw()))
+	c.live = ledger
+	check("yours has one", rewinds(c.draw()))
+end
+
+-- An agent writes ------------------------------------------------------------------------------
+
+do
+	local own = { prompt = "Which languages do we ship?", started = NOW - 500, text = LONG }
+	local c = card("LEDGER", own)
+	c.draw()
+	c.settle()
+	local key = c.body.p.key
+	local before = Fake.text(Fake.by_key(c.body, "text"))
+	-- omp's answer to an agent's message is the card's own turn now.
+	local index = table.clone(c.source.index)
+	index.turns = table.clone(index.turns)
+	local last = index.turns[#index.turns]
+	table.insert(index.turns, { n = last.n + 1, id = "m1", at = NOW - 20, who = "agent", from = "SHIP", to = "t1", head = "The gate runs.", steps = 0, edits = 0, page = last.page })
+	c.source = table.clone(c.source)
+	c.source.index = index
+	c.live = { prompt = "", started = NOW - 20, text = "I run nothing.", irc = { from = "9", label = "SHIP" } }
+	c.agent.state = "working"
+	c.draw()
+	check("an agent's message does not take the place of yours: the same box, your message first", c.body.p.key == key
+		and has(Fake.by_key(c.body, "mine"), "Which languages do we ship?"))
+	check("your turn keeps the form it had", Fake.text(Fake.by_key(Fake.by_key(c.body, "mine"), "text")) == before)
+	check("its copy and pen go, its rewind stays", Fake.find(Fake.by_key(c.body, "mine"), function(n) return n.p ~= nil and n.p.title == "Edit this message" end) == nil)
+	check("the note says that omp works on it", has(Fake.by_class(c.body, "ar-hist-note")[1], "SHIP · 1 message") and #Fake.by_class(c.body, "ar-hist-busy") > 0)
+	c.now = NOW + 3 * 3600
+	c.draw()
+	local copy = Fake.find(Fake.by_key(c.body, "mine"), function(n) return n.p ~= nil and n.p.actions ~= nil and n.p.actions.menu ~= nil and Fake.has_class(n, "ar-prompt-b") end)
+	check("its menu copies that message, and rewinds to before it", copy ~= nil and copy.p.actions.menu[1].id == "copy" and copy.p.actions.menu[2].id == "hist-rewind=7:" .. last.n .. ":1")
+	check("its time goes on", has(Fake.by_key(c.body, "mine"), "You · " .. Model.age(c.now - own.started, true)))
+end
+
+-- Three agents write one after the other, and the script is slower than they are.
+do
+	local c = card("LEDGER", { prompt = "Which languages do we ship?", started = NOW - 500, text = LONG })
+	c.draw()
+	c.settle()
+	local source = c.source
+	local index = table.clone(source.index)
+	index.turns = table.clone(index.turns)
+	local last = #index.turns
+	for i = 1, 3 do
+		c.live = { prompt = "Report " .. i, started = NOW - 90 + i * 20, text = "Noted " .. i .. ".", irc = { id = "m" .. i, from = "9", label = "W" .. i } }
+		c.draw()
+		table.insert(index.turns, { n = last + i, id = "e" .. i, msg = "m" .. i, at = NOW - 95 + i * 20, who = "agent", from = "W" .. i, to = "t" .. i, head = "Report " .. i, steps = 0, edits = 0, page = index.turns[last].page })
+	end
+	c.source = table.clone(source)
+	c.source.index = index
+	c.draw()
+	local targets = {}
+	for _, n in Fake.by_class(c.body, "ar-prompt") do
+		local from = string.match(Fake.text(n), "W%d")
+		local rw = Fake.find(n, function(x) return x.p ~= nil and x.p.key == "rw" end)
+		if from ~= nil and rw ~= nil then table.insert(targets, from .. " " .. (string.match(Fake.act(rw), ":(%d+):1$") or "own")) end
+	end
+	check("each one's message is there once, with its own rewind", table.concat(targets, ", ") == string.format("W1 %d, W2 %d, W3 own", last + 1, last + 2), table.concat(targets, ", "))
+end
+
+-- Your turn ended at once, and an agent's prompt opened one in the same second.
+do
+	local own = { prompt = "Go on with the plan.", started = NOW - 500, text = "The provider is down." }
+	local c = card("LEDGER", own)
+	c.draw()
+	c.settle()
+	local index = table.clone(c.source.index)
+	index.turns = table.clone(index.turns)
+	local last = index.turns[#index.turns]
+	local page = { { k = "prompt", n = last.n + 1, id = "e1", at = NOW - 499, who = "agent", from = "W1", text = "Report 1" } }
+	table.insert(index.turns, { n = last.n + 1, id = "e1", at = NOW - 499, who = "agent", from = "W1", head = "Report 1", steps = 0, edits = 0, page = "e" })
+	table.insert(index.turns, { n = last.n + 2, id = "e2", at = NOW - 60, who = "agent", from = "W2", head = "Report 2", steps = 0, edits = 0, page = "e" })
+	index.pages = table.clone(index.pages)
+	table.insert(index.pages, { id = "e", first = last.n + 1, last = last.n + 1, bytes = 10 })
+	c.live = { prompt = "[W1 session] Report 1", started = NOW - 499, text = "Noted 1." }
+	c.draw()
+	c.source = table.clone(c.source)
+	c.source.index, c.source.pages = index, table.clone(c.source.pages)
+	c.source.pages.e = page
+	c.live = { prompt = "[W2 session] Report 2", started = NOW - 60, text = "Noted 2." }
+	c.draw()
+	check("two turns that began together are each drawn from the session", has(Fake.by_key(c.body, "mine"), "Go on with the plan."), Fake.text(Fake.by_key(c.body, "mine")))
+end
+
+-- An agent writes after a turn in which you answered omp's question.
+do
+	local own = { prompt = "Write the drift report.", started = NOW - 500, text = LONG, answers = { { question = "Send it to the partner?", answer = "Yes" } }, answers_at = NOW - 400 }
+	local c = card("LEDGER", own)
+	c.draw()
+	c.settle()
+	local before = has(c.body, "Write the drift report.") and has(c.body, "Send it to the partner?")
+	local index = table.clone(c.source.index)
+	index.turns = table.clone(index.turns)
+	local last = index.turns[#index.turns]
+	table.insert(index.turns, { n = last.n + 1, id = "m1", msg = "m1", at = NOW - 20, who = "agent", from = "SHIP", to = "t1", head = "The gate runs.", steps = 0, edits = 0, page = last.page })
+	c.source = table.clone(c.source)
+	c.source.index = index
+	c.live = { prompt = "", started = NOW - 20, text = "I run nothing.", irc = { id = "m1", from = "9", label = "SHIP" } }
+	c.draw()
+	c.settle()
+	check("your message stays over your answers", before and has(c.body, "Write the drift report.") and has(c.body, "Send it to the partner?") and has(c.body, "I run nothing."))
+end
+
+-- Steps, the list, esc ---------------------------------------------------------------------------
+
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	local body = c.act("hist-step", nil, -1)
+	check("a step goes to the turn before, whose message begins a new box", body.p.key ~= "body" and body.c[1].p.key == "from" and numbers(body) == "26" and has(body, "Show me the rollback"))
+	check("quick replies wait while you read an old turn", Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
+	body = c.act("hist-to", "7:5")
+	check("a jump draws a few turns at once", numbers(body) == "5 6 7", numbers(body))
+	body = c.settle()
+	check("then the ones around them", string.find(numbers(body), "^1 2 3 4 5 6 7 8") ~= nil, numbers(body))
+	body = c.act("hist-step", nil, 1)
+	check("down goes to the turn after", string.match(numbers(body), "^6") ~= nil)
+	body = c.act("hist-list", "7:6")
+	local rows = Fake.by_class(parts(c), "ar-hist-row")
+	check("the list has your turns, with the one in view marked", #rows > 20 and (function()
+		for _, row in rows do if Fake.has_class(row, "is-cur") then return Fake.act(row) == "hist-to=7:6" end end
+		return false
+	end)())
+	check("and what agents sent, as thin lines", Fake.find(parts(c), function(n) return Fake.act(n) == "hist-to=7:11.5" or Fake.act(n) == "hist-to=7:12.5" end) ~= nil)
+	check("esc closes the list first", V.escape(c.ui, 7) and #Fake.by_class((function() c.draw(); return parts(c) end)(), "ar-hist-row") == 0)
+	check("then it goes back to your newest turn", V.escape(c.ui, 7))
+	body = c.draw()
+	check("where the text rests as at first", body.c[1].p.key == "from" and Fake.has_class(began(body)[1], "ar-hist-mine"))
+	check("and then it is the card's", not V.escape(c.ui, 7))
+	c.act("hist-to", "7:3")
+	V.sent(c.ui, 7)
+	check("a message you send brings you back too", Fake.has_class(began(c.draw())[1], "ar-hist-mine"))
+end
+
+-- The context line's press area lies in the text, under the pill; over a question
+-- it is the card's until there is a pill.
+do
+	local function outside(c): boolean
+		for _, node in c.kids do
+			if node.p.key == "cold" then return true end
+		end
+		return false
+	end
+	local c = card("LEDGER", ledger)
+	c.draw()
+	check("the context line's press area is in the text", Fake.by_key(c.body, "cold") ~= nil and not outside(c))
+	c = card("LEDGER", ledger)
+	c.kind, c.key, c.agent.state = "ar-card-scroll", "scroll", "waiting_input"
+	c.draw()
+	check("but not in a question's", Fake.by_key(c.body, "cold") == nil and outside(c))
+	c.act("hist-to", "7:4")
+	check("and nowhere while an old turn is at the upper edge", Fake.by_key(c.body, "cold") == nil and not outside(c))
+end
+
+-- The menus: the live turn's copies are for the card's own nodes alone.
+do
+	local c = card("ATLAS", atlas)
+	c.draw()
+	local body = c.settle()
+	local own = V.own_parts(body.c)
+	local words = Fake.text(U.div("", own))
+	check("the card's own parts are its newest message and the reply to it", #own == 2 and own[1].p.key == "p-prompt" and has(own[1], "The search is checked.") and words ~= nil and has(own[2], "All three checks are done."))
+	local menu = Fake.by_key(item_with(body, "Which languages do we ship?"), "b").p.actions.menu
+	check("an old message copies itself, and offers its rewind", menu[1].id == "copy" and menu[1].label == "Copy message" and string.match(menu[2].id, "^hist%-rewind=7:2:1$") ~= nil)
+	check("an old reply copies itself", Fake.by_class(body, "ar-hist-reply")[1].p.actions.menu[1].label == "Copy reply")
+end
+
+-- A long session: only what is near is drawn.
+do
+	local index = { schema = 2, session = "s1", last = "u300", turns = {}, pages = {} }
+	local pages = {}
+	for n = 1, 300 do
+		local id = "p" .. n
+		index.turns[n] = { n = n, id = "u" .. n, at = NOW - 90000 + n * 60, who = "you", head = "Turn " .. n, steps = 0, edits = 0, page = id }
+		index.pages[n] = { id = id, first = n, last = n, bytes = 1000 }
+		pages[id] = { { k = "prompt", n = n, id = "u" .. n, at = index.turns[n].at, who = "you", text = "Turn " .. n }, { k = "text", n = n, id = "t" .. n, text = "Reply " .. n, full = true } }
+	end
+	index.turns[300].at = NOW - 100
+	local source = { session = "s1", index = index, pages = pages, wanted = {}, ran = true }
+	local c = card("LONG", { prompt = "Turn 300", started = NOW - 100, text = "Reply 300" }, source)
+	c.draw()
+	check("a long session draws the turns near its end", #turns(c.settle()) == V.JOIN)
+	c.act("hist-to", "7:1")
+	local body = c.settle()
+	check("a jump to its first turn does not draw all that follows", #turns(body) <= V.JOIN + 3 and numbers(body) ~= "" and not has(body, "Turn 300"))
+	c.scroll(3000, 3400)
+	check("the next ones come as you read on", #turns(c.settle()) > V.JOIN + 3)
+	c.act("hist-list", "7:1")
+	check("its list draws a part, with a way to the rest", #Fake.by_class(parts(c), "ar-hist-row") < 80 and button_with(parts(c), "hist-around=7:61") ~= nil)
+end
+
+-- A very long one: the index has the newest turns only.
+do
+	local c = card("LEDGER", ledger)
+	local source = table.clone(c.source)
+	source.index = table.clone(source.index)
+	source.index.skip = 10
+	c.source = source
+	c.draw()
+	local body = c.settle()
+	local list = c.act("hist-list", "7:1")
+	check("the turns that are not in the index are said, over the first one and in the list", has(turns(body)[1], "10 earlier turns not shown") and has(parts(c), "10 earlier turns not shown")
+		and string.match(numbers(list), "^1 2 3") ~= nil)
+	c.act("hist-list-close", "7")
+	c.act("hist-to", "7:1")
+	local rw = Fake.find(turns(c.body)[1], function(n) return n.p ~= nil and n.p.key == "rw" end)
+	check("and each one keeps its own number", string.match(Fake.act(rw), "^hist%-rewind=7:(%d+):1$") == tostring(source.index.turns[tonumber(string.match(Fake.act(rw), ":(%d+):1$"))].n)
+		and tonumber(string.match(Fake.act(rw), ":(%d+):1$")) > 10)
+end
+
+-- Folds ------------------------------------------------------------------------------------------
+
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	local body = c.act("hist-to", "7:2")
+	local fold = Fake.by_class(turns(body)[1], "ar-s-fold")[1]
+	check("a turn's work is one line", Fake.text(fold) ~= "" and string.match(Fake.act(fold), "^hist%-fold=7:2%.2w$") ~= nil, Fake.act(fold))
+	local key = body.p.key
+	body = c.act("hist-fold", "7:2.2w")
+	check("it opens at once, and says that it reads", body.p.key == key and has(turns(body)[1], "Reading the steps"))
+	body = c.settle()
+	check("then it shows its steps, in the same box", body.p.key == key and has(body, "check-drift.js") and not has(body, "Reading the steps"))
+	body = c.act("hist-fold", "7:2.2w")
+	check("and closes", not has(body, "check-drift.js"))
+	body = c.act("hist-to", "7:3")
+	body = c.act("hist-fold", "7:3.2w")
+	check("work with a word between its runs opens to the word and the runs", has(turns(body)[1], "I will move the rounding to the end") and button_with(body, "hist-fold=7:3.2r") ~= nil)
+	-- While you type, a press in the text keeps the field.
+	c.ui.editing = 7
+	body = c.draw()
+	check("while you type, a fold and the pill keep your field", Fake.has_class(Fake.by_class(turns(body)[1], "ar-s-fold")[1], "ar-keep-control")
+		and Fake.has_class(Fake.find(body, function(n) return n.p ~= nil and n.p.key == "num" end), "ar-keep-control"))
+	c.ui.editing = nil
+end
+
+-- A rewind ---------------------------------------------------------------------------------------
+
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	local body = c.act("hist-to", "7:11")
+	c.settle()
+	body = c.body
+	-- The press on the button of an old message.
+	local mine = item_with(body, "Ok, keep it.")
+	local press = Fake.find(mine, function(n) return string.match(Fake.act(n) or "", "^hist%-rewind=") ~= nil end)
+	check("each message has a rewind of its own", press ~= nil and string.match(Fake.act(press), "^hist%-rewind=7:%d+:1$") ~= nil)
+	local n = tonumber(string.match(Fake.act(press), ":(%d+):1$")) :: number
+	local key, drawn = body.p.key, #turns(body)
+	c.act("hist-rewind", "7:" .. n .. ":1")
+	check("it opens the rewind on the card", c.performs[#c.performs] == "rwp-open=7")
+	body = c.body
+	check("in the same box, with the same turns", body.p.key == key and #turns(body) == drawn)
+	local at = item_with(body, "Ok, keep it.")
+	check("the message is marked, what comes after it goes, what comes before stays", Fake.has_class(at, "is-pick")
+		and Fake.has_class(item_with(body, "Do the statement download next."), "is-goes") and not Fake.has_class(item_with(body, "Why is there a flag"), "is-goes"))
+	check("omp goes to before it, and its words come back", c.ui.sheet.to == "u" .. n and c.ui.sheet.mine == true)
+	check("a second press on the button closes it", button_with(at, "rwp-cancel") ~= nil)
+	local words = Fake.by_class(parts(c), "ar-hist-takes")[1]
+	check("the words say what goes, and what a compaction in it gives back", words ~= nil and has(words, "Takes out the compaction, ") and has(words, "omp has the full context again") and has(words, "stay on disk"))
+	check("they stand in the quick replies' row, the buttons in the field's box", (function()
+		local quick, reply = Fake.by_key(parts(c), "quick"), Fake.by_key(parts(c), "reply")
+		return Fake.by_key(quick, "takes") ~= nil and Fake.by_key(reply, "rwbar") ~= nil
+	end)())
+	-- An agent's message: omp goes to the entry before it, nothing comes back.
+	body = c.act("hist-side", "7:11")
+	local ship = item_with(body, "The release leaves on Thursday.")
+	local cut = Fake.find(ship, function(x) return string.match(Fake.act(x) or "", "^hist%-cut=") ~= nil end)
+	check("an agent's message has one too", cut ~= nil)
+	body = c.act("hist-cut", string.match(Fake.act(cut), "=(.*)$"))
+	check("a press on another message moves the mark", Fake.has_class(item_with(body, "The release leaves on Thursday."), "is-pick")
+		and not Fake.has_class(item_with(body, "Ok, keep it."), "is-goes") and body.p.key == key)
+	check("omp goes to the entry before an agent's message", string.sub(c.ui.sheet.to, 1, 1) == "t" and c.ui.sheet.mine == false)
+	-- The compaction.
+	c.act("rwp", nil)
+	local band = item_with(c.body, "Compacted 182k tokens")
+	cut = Fake.find(band, function(x) return string.match(Fake.act(x) or "", "^hist%-cut=") ~= nil end)
+	body = c.act("hist-cut", string.match(Fake.act(cut), "=(.*)$"))
+	check("a compaction is an item as well", Fake.has_class(item_with(body, "Compacted 182k tokens"), "is-pick"))
+	-- The arrows go from message to message of yours.
+	V.move(c.ui, 7, -1, c.hands())
+	body = c.draw()
+	check("an arrow brings the turn's own message to the top", body.p.key ~= key and body.c[1].p.key == "from" and #Fake.by_class(body, "is-pick") == 1)
+	c.ui.sheet = nil
+	key = body.p.key
+	body = c.draw()
+	check("Cancel leaves the text where it stands", body.p.key == key and #Fake.by_class(body, "is-goes") == 0 and #Fake.by_class(body, "is-pick") == 0)
+end
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	c.act("hist-rewind", "7")
+	check("the newest message's button marks that one", Fake.has_class(item_with(c.body, "Check the export."), "is-pick") and c.body.p.key == "body")
+	check("the cut that is drawn is one to go to", V.shown(c.ui, 7))
+	V.move(c.ui, 7, -1, c.hands())
+	check("one that moved since is not, until it is drawn", not V.shown(c.ui, 7))
+	c.draw()
+	check("then it is", V.shown(c.ui, 7))
+	c.ui.sheet = nil
+	check("Cancel after an arrow goes back to rest", Fake.has_class(began(c.draw())[1], "ar-hist-mine"))
+	c.agent.state = "waiting_input"
+	c.act("hist-to", "7:4")
+	check("while omp asks, no message has a rewind", Fake.find(c.body, function(n) return n.p ~= nil and n.p.key == "rw" end) == nil)
+end
+
+-- The newest turn: what the session knows of it and the card itself does not show.
+do
+	local at = NOW - 500
+	local index = { schema = 2, session = "s1", last = "u2", turns = {
+		{ n = 1, id = "u1", at = NOW - 9000, who = "you", head = "First.", steps = 0, edits = 0, page = "a" },
+		{ n = 2, id = "u2", at = at, who = "you", head = "Second.", steps = 3, edits = 0, page = "a", compactions = 2 },
+	}, pages = { { id = "a", first = 1, last = 2, bytes = 100 } } }
+	local units = {
+		{ k = "prompt", n = 1, id = "u1", at = NOW - 9000, who = "you", text = "First." }, { k = "text", n = 1, id = "t1", text = "Done.", full = true },
+		{ k = "prompt", n = 2, id = "u2", at = at, who = "you", text = "Second." }, { k = "work", n = 2, id = "w1", kinds = {} },
+		{ k = "text", n = 2, id = "t2", text = "It runs.", full = true }, { k = "after", n = 2, id = "f1", to = "t2", kinds = { "async-result" }, at = NOW - 300 },
+		{ k = "compaction", n = 2, id = "c1", to = "x1", tokens = 182000, at = NOW - 200 }, { k = "text", n = 2, id = "t3", text = "It is done.", full = true },
+		{ k = "compaction", n = 2, id = "c2", to = "t3", tokens = 9000, at = NOW - 100 },
+	}
+	local function nodes(words: string): { any }
+		return { U.md("It runs.", "reply1"), U.text("ar-card-after", words, "after"), U.md("It is done.", "text") }
+	end
+	local function keys(body): string
+		local out = {}
+		for _, node in Fake.by_key(body, "mine").c do table.insert(out, node.p.key) end
+		return table.concat(out, " ")
+	end
+	local c = card("LEDGER", { prompt = "Second.", started = at, text = "It is done.", nodes = function() return nodes("After a background job result") end },
+		{ session = "s1", index = index, pages = { a = units }, wanted = {}, ran = true })
+	local body = c.draw()
+	check("its compactions stand where they were, its lines keep their form", keys(body) == "p-prompt reply1 after c2.5 text c2.7" and has(Fake.by_key(body, "after"), "After a background job result"), keys(body))
+	check("each has its rewind", Fake.act(Fake.by_key(Fake.by_key(body, "after"), "rw")) == "hist-rewind=7:2:4" and Fake.act(Fake.by_key(Fake.by_key(body, "c2.5"), "rw")) == "hist-rewind=7:2:5")
+	body = c.act("hist-rewind", "7:2:5")
+	check("a cut there takes the reply after it, not the one before", c.ui.sheet.to == "x1" and c.ui.sheet.mine == false and Fake.has_class(Fake.by_key(body, "text"), "is-goes")
+		and not Fake.has_class(Fake.by_key(body, "reply1"), "is-goes") and not Fake.has_class(Fake.by_key(body, "after"), "is-goes") and Fake.has_class(Fake.by_key(body, "c2.7"), "is-goes"))
+	body = c.act("hist-cut", "7:2:7")
+	check("the last one takes nothing that you read", Fake.has_class(Fake.by_key(body, "c2.7"), "is-pick") and #Fake.by_class(body, "is-goes") == 0)
+	c.source.ran = false -- (A rewind that opens has the session read again.)
+	check("they stay while the session is read again", Fake.has_class(Fake.by_key(c.draw(), "c2.7"), "is-pick"))
+	c.ui.sheet = nil
+	check("also after Cancel", keys(c.draw()) == "p-prompt reply1 after c2.5 text c2.7")
+	c.source.ran = true
+	c.agent.state = "working"
+	check("a turn that runs has none of it", keys(c.draw()) == "p-prompt reply1 after text")
+	c.agent.state = "idle"
+	c.source.ran = false
+	check("nor has one that the script did not read since", keys(c.draw()) == "p-prompt reply1 after text")
+	c.source.ran = true
+	c.live.nodes = function() return nodes("After a rule check") end
+	check("nor one whose replies the session tells otherwise", keys(c.draw()) == "p-prompt reply1 after text")
+
+	-- Your answers came after omp went on: the card has the line under them.
+	table.insert(units, 7, { k = "answers", n = 2, id = "q1", items = { { q = "Send it?", a = { "Yes" } } }, at = NOW - 250 })
+	c.live = { prompt = "Second.", started = at, text = "It is done.", answers = { { question = "Send it?", answer = "Yes" } }, answers_at = NOW - 250, nodes = function()
+		local list = nodes("After a background job result")
+		list[1].p.class = "ar-pre-ans"
+		return list
+	end }
+	body = c.draw()
+	check("such a line keeps the rewind to its own place", Fake.act(Fake.by_key(Fake.by_key(body, "after"), "rw")) == "hist-rewind=7:2:4" and keys(body) == "reply1 p-prompt after c2.6 text c2.8", keys(body))
+end
+
+-- After it was made: omp is at another turn, and the card has that one a moment later.
+do
+	local function made(live, item: number)
+		local c = card("LEDGER", live)
+		c.draw()
+		c.settle()
+		c.act("hist-to", "7:24")
+		c.settle()
+		local index = c.source.index
+		c.act("hist-rewind", "7:" .. #index.turns .. ":" .. item)
+		c.ui.sheet.going = "r1"
+		c.draw()
+		V.went(c.ui, 7)
+		c.ui.sheet = nil
+		c.draw()
+		return c, index
+	end
+	local c, index = made(ledger, 1)
+	local n = #index.turns
+	local key = c.body.p.key
+	check("what a rewind took out stays dim, in the same box, until the card has the turn that is left",
+		#Fake.by_class(c.body, "is-goes") > 0 and Fake.by_key(parts(c), "rwbar") == nil and #Fake.by_class(parts(c), "ar-hist-takes") == 0)
+	c.act("hist-rewind", "7:" .. n .. ":1")
+	check("no button in it acts, and no other rewind opens", c.ui.sheet == nil and c.body.p.key == key and V.late(c.ui, 7))
+	-- The script read the session before the feed told of the other turn.
+	local source = table.clone(c.source)
+	source.index = table.clone(index)
+	source.index.turns = table.move(index.turns, 1, n - 1, 1, {})
+	c.source = source
+	c.draw()
+	check("nor does it change when the session is read first", c.body.p.key == key and #Fake.by_class(c.body, "is-goes") > 0)
+	local left = index.turns[n - 1]
+	c.live = { prompt = left.head, started = left.at, text = "All pass." }
+	c.draw()
+	check("then the text rests at that turn", not V.late(c.ui, 7) and c.body.p.key ~= key and #Fake.by_class(c.body, "is-goes") == 0 and has(began(c.body)[1], "All pass."))
+	c.settle()
+	check("under the ones before it", string.match(numbers(c.body), "(%d+)$") == tostring(#V.groups(index, n - 2)), numbers(c.body))
+
+	-- omp worked, and it stops: its card goes to another lane.
+	c, index = made(ledger, 1)
+	c.path = "card7b"
+	c.draw()
+	check("in another place on the screen the turn that is gone is at rest, and dim", string.find(c.body.p.class, "is-held", 1, true) ~= nil and Fake.has_class(began(c.body)[1], "ar-hist-mine"))
+	source = table.clone(c.source)
+	source.index = table.clone(index)
+	source.index.turns = table.move(index.turns, 1, n - 5, 1, {})
+	c.source = source
+	c.draw()
+	c.live = { prompt = ledger.prompt, started = ledger.started, text = "Ok." } -- (A short reply rests another way.)
+	c.draw()
+	check("whatever the session says first", string.find(c.body.p.class, "is-held", 1, true) ~= nil and Fake.has_class(began(c.body)[1], "ar-hist-mine"))
+	c.live = { prompt = index.turns[n - 1].head, started = index.turns[n - 1].at, text = "All pass." }
+	c.draw()
+	check("until the turn that is left comes", string.find(c.body.p.class, "is-held", 1, true) == nil and has(began(c.body)[1], "All pass."))
+
+	-- The turn that is left is never told.
+	c = made(ledger, 1)
+	key = c.body.p.key
+	for _ = 1, 4 do c.settle() end
+	check("after some seconds it goes to rest without it", c.body.p.key ~= key and #Fake.by_class(c.body, "is-goes") == 0)
+
+	-- To an item in the card's own turn: that one is the same turn after it.
+	c, index = made(ledger, 2)
+	key = c.body.p.key
+	c.draw()
+	check("one in the newest turn waits for the session", c.body.p.key == key)
+	source = table.clone(c.source)
+	source.index = table.clone(index)
+	c.source = source
+	c.draw()
+	check("and then goes to rest", c.body.p.key ~= key)
+
+	-- omp goes on in that turn, and asks.
+	c = made(ledger, 2)
+	c.agent.state = "waiting_input"
+	c.draw()
+	check("a question is not kept from you", c.ui.history.cards[7].held == nil)
+
+	-- Two things change in one draw: a long turn goes, a short one is left.
+	c, index = made({ prompt = "Check the export.", started = NOW - 600, text = LONG }, 1)
+	key = c.body.p.key
+	c.live = { prompt = index.turns[n - 1].head, started = index.turns[n - 1].at, text = "Ok." }
+	c.draw()
+	check("the box is never the one on the screen, which keeps its place", c.body.p.key ~= key and c.box.c[1].p.stick == "end")
+end
+
+-- What a rewind takes out.
+do
+	local index = { turns = {
+		{ n = 1, id = "a", who = "you", steps = 3, edits = 1 },
+		{ n = 2, id = "b", who = "agent", steps = 2, edits = 0, joined = 1 },
+		{ n = 3, id = "c", who = "you", steps = 9, edits = 4, answers = 1, compactions = 1, unsure = true },
+	}, pages = {} } :: any
+	local function words(place, units, live) return (string.gsub(V.takes_words(V.takes_of(index, place, units, live)), "\u{a0}", " ")) end
+	check("takes: from your message to the end", words(1) == "Takes out the compaction, 2 messages, 1 answer, 2 agent messages and 14 steps", words(1))
+	check("takes: from an agent's message, yours before it stays", words(2) == "Takes out the compaction, 1 message, 1 answer, 2 agent messages and 11 steps", words(2))
+	local units = { { k = "prompt" }, { k = "work" }, { k = "compaction", steps = 7, edits = 3 }, { k = "text", steps = 7 } }
+	local part = V.takes_of(index, 3 + 2 / 2 ^ 20, units)
+	check("takes: from an item in a turn, only what comes after it", part.steps == 2 and part.edits == 1 and part.compactions == 1 and part.messages == 0 and part.answers == 0)
+	local live = V.takes_of(index, 3, nil, { n = 3, steps = 12, edits = 5, unsure = false })
+	check("takes: a turn that runs counts its steps up to now", live.steps == 12 and live.edits == 5)
+	local new = V.takes_of(index, 3, nil, { n = 4, steps = 2, edits = 0, unsure = false, other = true })
+	check("takes: a turn that the index has not yet goes too", new.steps == 11 and new.others == 1 and new.messages == 1)
+	local alone = V.takes_of(nil, 1, nil, { n = 1, steps = nil, edits = 0, unsure = false })
+	check("takes: with no index, the newest message goes", alone.messages == 1 and alone.steps == 0 and alone.unsure)
+	check("takes: an edit of unknown end is told", V.takes_of(index, 1).unsure and not V.takes_of({ turns = { index.turns[1] } } :: any, 1).unsure)
+end
+
+-- The mark of a rewind on its way.
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	c.act("hist-to", "7:5")
+	local press = Fake.find(c.body, function(n) return string.match(Fake.act(n) or "", "^hist%-rewind=") ~= nil end)
+	c.act("hist-rewind", string.match(Fake.act(press), "=(.*)$"))
+	local to = c.ui.sheet.to
+	c.ui.sheet.going = "r1"
+	for _, act in { "hist-cut", "hist-rewind" } do c.act(act, "7:9:1") end
+	c.act("hist-to", "7:9")
+	check("the mark stays while its rewind is on its way", c.ui.sheet.to == to and #Fake.by_class(c.body, "is-pick") == 1 and V.shown(c.ui, 7))
+end
+
+-- What else can come under an open rewind.
+do
+	local function open(live)
+		local c = card("LEDGER", live or ledger)
+		c.draw()
+		c.settle()
+		c.act("hist-rewind", "7")
+		return c
+	end
+	local c = open()
+	c.key, c.kind, c.agent.state, c.agent.lane = "scroll", "ar-card-scroll", "waiting_input", "needs"
+	local body = c.draw()
+	check("a question: the text begins at the marked message", #turns(body) == 0 and #Fake.by_class(body, "is-pick") == 1 and c.ui.sheet.to ~= nil)
+	c = open()
+	c.agent.omp_session = "s2"
+	c.source = Turns.source("s2", "ATLAS", atlas, NOW)
+	c.live = atlas
+	body = c.draw()
+	check("another session of omp: the rewind closes, and the card rests", c.ui.sheet == nil and #Fake.by_class(body, "is-pick") == 0 and has(body, "The search is checked."))
+	c = card("LEDGER", ledger)
+	c.source = nil
+	c.draw()
+	c.act("hist-rewind", "7")
+	c.live = { prompt = "", started = NOW - 10, text = "Noted.", irc = { id = "m9", from = "9", label = "W1" } }
+	c.draw()
+	check("a new turn before there is an index: the mark does not go to it", c.ui.sheet == nil)
+end
+
+-- Compactions of several turns, side by side.
+do
+	local c = card("ATLAS", atlas)
+	local source = table.clone(c.source)
+	source.index, source.pages = table.clone(source.index), table.clone(source.pages)
+	source.index.turns = table.clone(source.index.turns)
+	local seen = 0
+	for n, turn in source.index.turns do
+		if turn.who ~= "agent" then continue end
+		source.index.turns[n] = table.clone(turn)
+		source.index.turns[n].compactions = 1
+		for id, page in source.pages do
+			local units = {}
+			for _, unit in page do
+				table.insert(units, unit)
+				if unit.n == n and unit.k == "prompt" then table.insert(units, { k = "compaction", n = n, id = "cc" .. n, at = turn.at, title = "Goal", tokens = 90000, to = "x" }) end
+			end
+			source.pages[id] = units
+		end
+		seen += 1
+	end
+	c.source = source
+	-- (`draw` checks the keys: Tern refuses a view that has one twice.)
+	c.draw()
+	check("each compaction of the turns on a closed line stands", seen > 2 and #Fake.by_class(c.body, "ar-hist-line") >= 2)
+	c.agent.state = "idle"
+	c.live = { prompt = atlas.prompt, started = atlas.started }
+	c.draw()
+	check("and the note's key is its own", Fake.by_key(c.body, "came") ~= nil)
+end
+
+-- Where the card stands on the screen ------------------------------------------------------------
+
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	check("at rest your older turns stand over it", #turns(c.body) > 5)
+	-- Its lane changes, or a crew takes it: Tern makes a new scroller, at its top.
+	c.path = "lane2.card7"
+	local body = c.draw()
+	check("in another lane the text begins where it rests", #turns(body) == 0 and has(Fake.by_key(body, "mine"), "Check the export."))
+	-- A turn that runs ends there: you followed it, so you are at rest.
+	local r = card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG })
+	r.agent.state, r.agent.lane, r.kind = "working", "working", "ar-card-body ar-s-body"
+	r.draw()
+	r.settle()
+	r.agent.state, r.agent.lane, r.kind, r.path = "idle", "idle", "ar-card-body", "lane3.card7"
+	r.draw()
+	check("a turn that ends in another lane leaves you at rest", not Fake.has_class(Fake.by_key(parts(r), "quick"), "is-hist-off") and has(Fake.by_key(r.body, "mine"), "Go on."))
+	-- A crew takes the card: the place in the text stays.
+	r.settle()
+	r.act("hist-to", "7:6")
+	r.settle()
+	r.key, r.path = "body-7", "crew.card9"
+	check("a crew that forms keeps you at the turn you read", numbers(r.draw()) == "6 7 8", numbers(r.body))
+	c.settle()
+	c.act("hist-to", "7:4")
+	c.settle()
+	-- A project page takes the card's place, and goes.
+	local hands = c.hands()
+	V.after(hands, nil, { p = {} })
+	body = c.draw()
+	check("after another page it begins at the turn you were at", numbers(body) == "4 5 6", numbers(body))
+	c.settle()
+	V.after(hands, "lane2.card7", c.last_body)
+	check("a draw that leaves the screen as it was changes nothing", numbers(c.draw()) ~= "4 5 6")
+	-- The report of the card you left.
+	local before = numbers(c.body)
+	local ours = V.scrolled(c.ui, c.agent, { top = 900, content = { h = 4000 }, view = { h = HIGH } }, "x.lane2.card8." .. c.body.p.key .. ".inner")
+	check("another card's report is not this one's", ours == false and numbers(c.draw()) == before)
+end
+
+-- The card you left ------------------------------------------------------------------------------
+
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	local function kept()
+		local child = U.el("div", { key = "body", class = "x" }, {})
+		return V.kept({ now = NOW, ui = c.ui, history = c.source }, c.agent, child), child
+	end
+	check("a card left at rest keeps no box: a new one opens there", (kept()) == false and V.kept_size(c.ui, c.agent, 10) == 0)
+	c.act("hist-to", "7:4")
+	c.settle()
+	local on, child = kept()
+	check("one left at an old turn keeps the same text", on == true and child.p.key == c.body.p.key and child.c == c.body.c and V.kept_size(c.ui, c.agent, 10) > 1000)
+	-- Away and back, in two draws.
+	local key, hands = c.body.p.key, c.hands()
+	hands.agent = nil
+	kept()
+	V.after(hands)
+	check("and you come back to it", c.draw().p.key == key and numbers(c.body) ~= "")
+	V.after(hands)
+	V.after(hands)
+	local back = c.draw()
+	check("once its box is gone the card opens at rest", Fake.has_class(began(back)[1], "ar-hist-mine"))
+	local other = table.clone(c.agent)
+	other.program = "claude"
+	check("another program's card is not this view's", V.kept({ now = NOW, ui = c.ui }, other, child) == nil and V.kept_size(c.ui, other, 10) == 10)
+end
+
+-- A question's fields ------------------------------------------------------------------------------
+
+do
+	local c = card("LEDGER", ledger)
+	c.key, c.kind, c.agent.state, c.agent.lane = "scroll", "ar-card-scroll", "waiting_input", "needs"
+	c.draw()
+	check("a question's box has the key that its fields' paths name", c.body.p.key == "scroll" and C.ask_box(c.ui, 7) == "scroll")
+	c.settle()
+	c.act("hist-step", nil, -1)
+	check("a step draws it in another box, and the paths follow", c.body.p.key ~= "scroll" and C.ask_box(c.ui, 7) == c.body.p.key and C.ask_box(c.ui, 8) == "scroll")
+	-- Its own field is in the text: a step takes that off the screen.
+	c.ui.editing = 7
+	c.act("hist-step", nil, -1)
+	check("a step keeps the reply field", c.performs[#c.performs] ~= "leave-editor=")
+	c.agent.dialog = { question = "Which one?", options = { "a", "b" }, live = { step = "custom", multi = false, picked = {} } }
+	c.act("hist-step", nil, -1)
+	check("and leaves a question's field", c.performs[#c.performs] == "leave-editor=")
+end
+
+-- When it was -------------------------------------------------------------------------------------
+
+do
+	local function at(day, hour, min) return os.time({ year = 2026, month = 6, day = day, hour = hour, min = min, sec = 0 }) end
+	local off = os.time(os.date("*t", NOW) :: any) - NOW
+	local function when(day, hour, min) return V.when(at(day, hour, min) - off, NOW - off) end
+	check("when: minutes, then the clock, yesterday, the day, the date", when(12, 11, 18) == "42m ago" and when(12, 6, 55) == "06:55"
+		and when(11, 18, 20) == "Yesterday 18:20" and when(8, 9, 32) == "Mon 09:32" and when(3, 9, 32) == "3 Jun 09:32",
+		table.concat({ when(12, 11, 18), when(12, 6, 55), when(11, 18, 20), when(8, 9, 32), when(3, 9, 32) }, ", "))
+end
+
+T.done()

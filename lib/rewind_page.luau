@@ -909,15 +909,14 @@ export type Hooks = {
 	note: ((url: string) -> ())?,
 	render_later: (ms: number) -> (),
 	now: () -> number,
-	-- The rewind on the card (lib/rewind_card.luau): the path of the open
-	-- card's text box (`…inner`, its rows' reveal), the card put back in its
-	-- place on screen after that reveal (`opening`: the rows came in, not a
-	-- move), the card's field taking the message omp gave back
-	-- (Reply.fill_rewound; `linked`: omp's composer holds it too; `attached`:
-	-- the message held images), and an
-	-- Undo taking that untouched copy out again (Reply.unfill_rewound).
-	box_path: (pane: number) -> string?,
-	place: (pane: number, opening: boolean) -> (),
+	-- The rewind on the card (lib/rewind_card.luau): a closed card put in its
+	-- place on screen as it opens, what the card's text does with it
+	-- (lib/v_history.luau: `move`, `shown`, `again`, `went`, `undone`), the card's field taking the
+	-- message omp gave back (Reply.fill_rewound; `linked`: omp's composer holds
+	-- it too; `attached`: the message held images), and an Undo taking that
+	-- untouched copy out again (Reply.unfill_rewound).
+	place: (pane: number) -> (),
+	text: (what: string, pane: number, step: number?) -> boolean?,
 	fill: (agent: C.Agent, text: string, linked: boolean, attached: boolean?) -> boolean,
 	unfill: (pane: number, text: string) -> (),
 }
@@ -944,7 +943,7 @@ local function sync_note(ui: any, h: Hooks)
 		local RC = require("./rewind_card")
 		local card = RC.is(sheet)
 		local data: any = if card then RC.data(sheet) else RewindPage.page(sheet).data
-		local pick = if card then sheet.pick elseif data then data.pick else nil
+		local pick = if card then RC.pick(sheet) elseif data then data.pick else nil
 		if data and pick ~= nil and (not card or data.rows[pick] ~= nil) then
 			if old and old.pane == sheet.pane and old.req == data.req and old.pick == pick then return end
 			noted[h] = { pane = sheet.pane, req = data.req, pick = pick }
@@ -1066,7 +1065,8 @@ function RewindPage.act(ui: any, act: string, value: string?, n: number?, h: Hoo
 	if act == "rwp-open" then
 		local pane = tonumber(value) or C.open_pane(ui)
 		local agent = h.agent(pane)
-		if agent == nil or not RewindPage.can(agent, h.draft(agent.pane)) then return true end
+		local History = require("./v_history")
+		if agent == nil or not RewindPage.can(agent, h.draft(agent.pane)) or not History.can(agent) or History.late(ui, agent.pane) then return true end
 		require("./rewind_card").open(ui, agent, h)
 		return true
 	end

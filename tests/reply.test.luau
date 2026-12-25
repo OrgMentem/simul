@@ -1081,7 +1081,7 @@ do
 	local own = Reply.draft(ui, ag, 1000)
 	Reply.insert(own, "mine")
 	local hooks = { now = function() return 1000 end, roster_pane = 1, store = function() end, agent = function() return ag end,
-		field = function() end, close = function() end,
+		field = function() end, close = function() end, text = function() end,
 		fill = function(_, text, linked, attached) return Reply.fill_rewound(own, text, "s", 1000, linked, attached) end,
 		unfill = function(_, text) Reply.unfill_rewound(own, text) end }
 	RC.goings[98] = { id = "r", user = true }

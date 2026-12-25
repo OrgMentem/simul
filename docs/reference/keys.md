@@ -112,6 +112,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | Keys | Does |
 | --- | --- |
 | `⌥↑` `⌥↓` | Scroll card (⌃y/e line · ⌃u/d six lines · ⌃b/f page) |
+| `⇧⌥↑` `⇧⌥↓` | Your turn before or after (esc goes back) |
 | `⇥` | Reply |
 | `⌃1–4` | Send a quick action |
 | `x` | Close the agent (a working one asks first) |
@@ -124,7 +125,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `K` | This tier's first card, or the tier before |
 | `i` | Interrupt (stops the turn) |
 | `g` | Its folder in the git block |
-| `w` | Rewind to an earlier message |
+| `w` | Rewind to the turn in view |
 | `r` | Restart it on the newest omp |
 | `r` | Restart older omp |
 | `r` | Restart it (Tern stopped drawing it) |

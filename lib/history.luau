@@ -392,12 +392,13 @@ function History.fetch(src: Source, h: Hands): boolean
 end
 
 -- The whole of one unit (a cut prompt's text, a work line's items), or nil.
-function History.unit(src: Source, id: string, h: Hands, done: (value: any) -> ())
+-- `left`: the card closed meanwhile.
+function History.unit(src: Source, id: string, h: Hands, done: (value: any, left: boolean?) -> ())
 	local bin, session, file, epoch = h.bin(), src.session, src.file, src.epoch
 	if bin == nil or session == nil or file == nil then return done(nil) end
 	local dir = folder(h.api, session)
 	local started = launch(h.api, bin, session, file, { "--unit", id }, function(result: any)
-		if src.epoch ~= epoch then return done(nil) end
+		if src.epoch ~= epoch then return done(nil, true) end
 		local name = string.gsub(id, "[^A-Za-z0-9_.%-]", "_")
 		done(if result.status == 0 then read_json(h.api, dir .. "/u-" .. name .. ".json", History.PAGE_BYTES) else nil)
 	end)

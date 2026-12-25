@@ -164,7 +164,11 @@ do
 	local searching = make({ open = 101 })
 	searching.ui.search_open = true
 	check("search keeps priority over card scrolling", act_of(route(searching, { name = "down", alt = true })) ~= "scroll-card")
-	check("modified chords do not scroll", route(ctx, { name = "down", alt = true, shift = true }) == nil
+	local up, down = route(ctx, { name = "up", alt = true, shift = true }), route(ctx, { name = "down", alt = true, shift = true })
+	check("with shift the arrows go from turn to turn of yours", up ~= nil and up.act == "hist-step" and up.n == -1 and down ~= nil and down.act == "hist-step" and down.n == 1)
+	check("on the open card alone", route(make(), { name = "up", alt = true, shift = true }) == nil
+		and act_of(route(editing, { name = "up", alt = true, shift = true })) ~= "hist-step" and act_of(route(sheet, { name = "up", alt = true, shift = true })) ~= "hist-step")
+	check("modified chords do not scroll", route(ctx, { name = "down", alt = true, ctrl = true }) == nil
 		and route(ctx, { name = "d", ctrl = true, meta = true }) == nil)
 	local projects = make({ view = "projects", cursor = { projects = 101 }, open = 101, open_in_projects = true })
 	check("a card open in projects scrolls", act_of(route(projects, { name = "down", alt = true })) == "scroll-card")

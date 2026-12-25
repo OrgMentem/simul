@@ -416,8 +416,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 		Menus.label_parts(body, picked_menu)
 		-- Its text box's parts: the prompt, answers and response (Card.hold_text).
 		for _, child in body do
-			local key = if type(child) == "table" and child.p ~= nil then child.p.key else nil
-			if type(key) == "string" and child.p.hidden ~= true and (key == "scroll" or string.match(key, "^body") ~= nil) then
+			if type(child) == "table" and child.p ~= nil and child.p.hidden ~= true and Card.is_box(child.p.key) then
 				Card.hold_text(picked, child)
 			end
 		end

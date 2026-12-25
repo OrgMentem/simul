@@ -3345,6 +3345,11 @@ export type ViewCtx = {
 	-- A card's node path as the roster finds it (roster.luau `card_path`), for
 	-- the paths of the drawer's rows and fields.
 	card_path: ((agent: Agent) -> string)?,
+	-- The open card's conversation (lib/history.luau `Source`), which its text
+	-- draws (lib/v_history.luau), and that card's path where it is known before
+	-- the draw.
+	history: any?,
+	open_path: string?,
 	-- The roster's own `ui`: a crew member's view draws with a copy of it
 	-- (lib/v_crew.luau), and the drawer keeps its state by the roster's
 	-- (lib/v_drawer.luau).
@@ -3409,6 +3414,15 @@ function Contracts.full_message(ui: Ui, agent: { pane: number, since: number, te
 		return nil
 	end
 	return full.text
+end
+
+-- The key of the scroller with the open card's question, for its fields' paths
+-- (`…a<pane>.scroll.inner.ask`): a step to an old turn draws the text, and the
+-- question at its end, in a new one (lib/v_history.luau `other_key`).
+function Contracts.ask_box(ui: Ui, pane: number): string
+	local all: any = (ui :: any).history
+	local st: any = if all ~= nil and all.shown == pane then all.cards[pane] else nil
+	return if st ~= nil and st.base == "scroll" and st.box ~= nil then st.box else "scroll"
 end
 
 -- Whether `pane`'s open card is what the view on screen draws: its open

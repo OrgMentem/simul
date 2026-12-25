@@ -161,6 +161,7 @@ end
 -- The line under the bubble: who sent it and when. One row at any width: a
 -- long sender's name gives way to the time and the buttons after it (user,
 -- 2026-12-23, of a rewind button on a row of its own).
+-- (An old turn's line comes whole: lib/v_history.luau `meta`.)
 local function meta_line(ctx: C.ViewCtx, who: string, at: number?): any
 	return U.el("span", { class = "ar-prompt-meta", key = "meta" }, {
 		U.el("span", { class = "ar-prompt-who", key = "who", title = who, text = who }),
@@ -173,7 +174,7 @@ end
 -- labels joined with ", ", typed text as `Other: …`, a textarea's lines as
 -- written), `(no answer)` for a field left empty, and omp's note when its
 -- timeout submitted the form's preselected values instead of the user.
-local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?, timed_out: boolean): any
+function Prompt.answers_bubble(answers: { C.Answer }, timed_out: boolean, meta: any): any
 	local rows: { any } = {}
 	for i, one in answers do
 		local given = string.find(one.answer, "%S") ~= nil
@@ -189,7 +190,7 @@ local function answers_bubble(ctx: C.ViewCtx, answers: { C.Answer }, at: number?
 	end
 	return U.div("ar-prompt is-answers" .. (if timed_out then " is-timed-out" else ""), {
 		U.div("ar-prompt-b", rows, "b"),
-		meta_line(ctx, if timed_out then "Timed out" else "You answered", at),
+		meta,
 	}, "p-prompt")
 end
 
@@ -197,12 +198,12 @@ end
 -- Cancel): the agent got no answer, so its text above may still ask for one
 -- (2026-11-27, SWITCH: "why isnt the question loading (i saw it before)?").
 -- `minus`, as a cancelled call in the stream (lib/v_stream.luau).
-local function cancelled_bubble(ctx: C.ViewCtx, at: number?): any
+function Prompt.cancelled_bubble(meta: any): any
 	return U.div("ar-prompt is-cancelled", {
 		U.div("ar-prompt-b", {
 			U.div("ar-ans-a is-none", { U.icon("minus"), U.text("ar-ans-t", "Question cancelled", "t") }, "a"),
 		}, "b"),
-		meta_line(ctx, "You", at),
+		meta,
 	}, "p-prompt")
 end
 
@@ -269,18 +270,14 @@ local function copy_button(ctx: C.ViewCtx, agent: C.Agent, part: string): any?
 	return U.el("span", { key = "copy", class = "ar-copy-at" }, kids)
 end
 
--- The rewind page's button beside the pen (lib/rewind_page.luau): omp's own
--- turns of this agent, to rewind to before any message of yours. Under the
--- prompt whoever sent it, and under your answers or a cancelled question in
--- its place: the page lists your own messages.
+-- The rewind to before this message (lib/v_history.luau), beside the pen: under
+-- the prompt whoever sent it, where omp can go there.
 local function rewind_button(ctx: C.ViewCtx, agent: C.Agent): any?
 	local drafts = ctx.ui.drafts
-	if not RewindPage.can(agent, if drafts ~= nil then drafts[tostring(agent.pane)] else nil) then
+	if not RewindPage.can(agent, if drafts ~= nil then drafts[tostring(agent.pane)] else nil) or not require("./v_history").offers(ctx, agent) then
 		return nil
 	end
-	local act = "rwp-open=" .. tostring(agent.pane)
-	local button = U.ibutton("rw", "rewind", "Rewind to an earlier message", act, "ar-qbtn")
-	return button
+	return U.ibutton("rw", "rewind", "Rewind to before this", "hist-rewind=" .. tostring(agent.pane), "ar-qbtn")
 end
 
 -- A rewind made in omp's own pane (lib/rewound.luau; the card's field shows
@@ -339,17 +336,20 @@ local function resend_band(agent: C.Agent, stream: C.Stream, work: C.Work?): any
 end
 
 -- Card.member: the open card's `body` or `scroll` child, before it is wrapped.
-function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
+-- Whether it is long (more than about a box), and whether your answers stand
+-- between its replies. `over`: a turn that another one follows now, so its
+-- message has no buttons here, and no menu (lib/v_history.luau).
+function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, over: boolean?): (boolean, boolean)
 	local detail = ctx.detail
 	if detail == nil or detail.pane ~= agent.pane or detail.stream == nil then
-		return
+		return false, false
 	end
 	local stream = detail.stream
 	local answers = stream.answers
 	local kids = child.c or {}
 	-- A rewind in omp's pane ends the text box, after the turn it went back
 	-- to, right over the field that holds the message.
-	local mark = rewind_mark(ctx, agent)
+	local mark = if over then nil else rewind_mark(ctx, agent)
 	if mark ~= nil then
 		table.insert(kids, mark)
 		child.c = kids
@@ -379,17 +379,18 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	-- leaves your prompt on top.
 	local answered = true
 	if stream.answers_cancelled == true and not VCancelled.shows(detail) then
-		bubble = cancelled_bubble(ctx, stream.answers_at)
+		bubble = Prompt.cancelled_bubble(meta_line(ctx, "You", stream.answers_at))
 		cuttable = false
 	elseif answers ~= nil and #answers > 0 then
-		bubble = answers_bubble(ctx, answers, stream.answers_at, stream.answers_timed_out == true)
-		copy = copy_button(ctx, agent, "answers")
+		local timed_out = stream.answers_timed_out == true
+		bubble = Prompt.answers_bubble(answers, timed_out, meta_line(ctx, if timed_out then "Timed out" else "You answered", stream.answers_at))
+		copy = if over then nil else copy_button(ctx, agent, "answers")
 		cuttable = long and lines_of(bubble.c[1].c, BUBBLE_CHARS) > Prompt.CLAMP_LINES
 	else
 		answered = false
 		local prompt = stream.prompt
 		if prompt == nil or string.find(prompt, "%S") == nil then
-			return
+			return long, false
 		end
 		local clipped = U.clipped(prompt, C.LIMIT.prompt)
 		-- Agent prompts name their sender and omit the transport metadata.
@@ -422,8 +423,8 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			meta_line(ctx, from or "You", stream.started),
 		}, "p-prompt")
 		thumbs_node = thumbs
-		copy = copy_button(ctx, agent, "prompt")
-		if from == nil then
+		copy = if over then nil else copy_button(ctx, agent, "prompt")
+		if from == nil and not over then
 			pen, pen_act, pen_label = edit_pen(ctx, agent, stream.started, not clipped)
 			local drafts = ctx.ui.drafts
 			resend = Resend.live(if drafts ~= nil then drafts[tostring(agent.pane)] else nil, stream)
@@ -433,7 +434,8 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 			bubble.p.class ..= " is-resend"
 		end
 	end
-	rewind = rewind_button(ctx, agent)
+	-- (Under your answers it is lib/v_history.luau's, which knows their place.)
+	rewind = if answered or over then nil else rewind_button(ctx, agent)
 	-- A tap opens or cuts a long response's bubble of more than CLAMP_LINES
 	-- lines; a chevron after its time says which. The pen follows; a message
 	-- a resend sent reads "edited".
@@ -468,12 +470,17 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	if thumbs_node ~= nil then
 		table.insert(bubble.c, 1, thumbs_node)
 	end
+	if over then
+		table.insert(kids, if answered then pre_at else 1, bubble)
+		child.c = kids
+		return long, answered and pre_at > 1
+	end
 	local extra: { any } = {}
 	if pen_act ~= nil then
 		table.insert(extra, { id = pen_act, label = if pen_label == "Edit this message" then "Edit & resend" else pen_label })
 	end
 	if rewind ~= nil then
-		table.insert(extra, { id = "rwp-open=" .. tostring(agent.pane), label = "Rewind to an earlier message…" })
+		table.insert(extra, { id = "hist-rewind=" .. tostring(agent.pane), label = "Rewind to before this…" })
 	end
 	held[agent.pane] = if #extra > 0 then extra else nil
 	if resend ~= nil then
@@ -494,10 +501,14 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 	-- between replies open it at its top instead: the reply above them would
 	-- sit past the top edge, out of view. A long box has no peek either way,
 	-- so the place you left it in stays (lib/scroll_memory.luau).
-	if not long and string.find(child.p.class, "ar-s-body", 1, true) == nil then
+	-- A card that holds the whole conversation opens where that rests
+	-- (lib/v_history.luau).
+	local between = answered and pre_at > 1
+	if not long and string.find(child.p.class, "ar-s-body", 1, true) == nil and not require("./v_history").can(agent) then
 		where[agent.pane] = child.p.key
-		if answered and pre_at > 1 then top[agent.pane] = true end
+		if between then top[agent.pane] = true end
 	end
+	return long, between
 end
 
 -- Why an open card of an agent on another host shows less than a local one,

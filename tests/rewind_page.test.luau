@@ -282,7 +282,7 @@ end
 local function harness(): (any, { any }, any)
 	local ui: any = { drafts = {}, open = 7, view = "agents" }
 	local sent: { any } = {}
-	local log: any = { closed = 0, field = nil, reveals = {}, notes = {}, store = nil }
+	local log: any = { closed = 0, field = nil, reveals = {}, notes = {}, texts = {}, store = nil }
 	local n = 0
 	local hooks = {
 		agent = function(pane) return if pane == 7 then log.agent or agent() else nil end,
@@ -302,8 +302,12 @@ local function harness(): (any, { any }, any)
 		note = function(url) table.insert(log.notes, url) end,
 		render_later = function() end,
 		now = function() return 100 end,
-		box_path = function(pane) return "main.app.body.card" .. pane .. ".body.inner" end,
-		place = function(pane, opening) table.insert(log.reveals, { path = "main.app.body.card" .. pane, align = "start", opening = opening }) end,
+		place = function(pane) table.insert(log.reveals, { path = "main.app.body.card" .. pane, align = "start" }) end,
+		text = function(what, pane, step)
+			if what == "shown" then return not log.unseen end
+			table.insert(log.texts, { what = what, pane = pane, step = step })
+			return nil
+		end,
 		fill = function(a, text, linked) log.fill = { pane = a.pane, text = text, linked = linked }; return true end,
 		unfill = function(pane, text) log.unfill = { pane = pane, text = text } end,
 	}
@@ -601,73 +605,56 @@ do
 		and sent[1].act == "rewind-read" and sent[1].payload.card == true)
 	local ctx: any = { ui = ui, now = 100, list = { agents = { agent() } } }
 	check("card: no page takes the body's place", RewindPage.takeover(ctx) == nil)
-	local main = { k = "div", p = { key = "main" }, c = {} }
-	local reply = { k = "div", p = { key = "reply" }, c = {} }
+	check("card: a closed card goes to its place in the lane as it opens", #log.reveals == 1 and log.reveals[1].path == "main.app.body.card7")
+	local function go_node(): any
+		return Fake.find(RC.bar(ui.sheet, agent()), function(nd) return nd.p ~= nil and nd.p.key == "go" end)
+	end
+	RC.aim(ui.sheet, "u1", true, "u2")
+	check("card: Rewind here waits for the outline, which tells omp's newest message", go_node().p.actions == nil
+		and RC.trouble(ui.sheet, agent()) == nil)
 	log.store = {
-		schema = C.SCHEMA, at = 1, pane = 7, req = sent[1].id, gen = "", card = true, last = "u2", users = 3, earlier = 1,
-		rows = {
-			{ id = "u1", k = "user", text = "fix the bug" },
-			{ id = "a1", k = "answer", text = "Fixed it.", steps = 4, edits = 2 },
-			{ id = "u2", k = "user", text = "run the tests" },
-			{ id = "a2", k = "answer", text = "All pass.", steps = 1, edits = 0 },
-		},
+		schema = C.SCHEMA, at = 1, pane = 7, req = sent[1].id, gen = "", card = true, last = "u2", users = 2, earlier = 0,
+		rows = { { id = "u1", k = "user", text = "fix the bug" }, { id = "a1", k = "answer", text = "Fixed it." }, { id = "u2", k = "user", text = "run the tests", at = 50 } },
 	}
 	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
-	local kids = RC.card(ctx, agent(), { main, { k = "div", p = { key = "body" }, c = {} }, reply })
-	local text = Fake.text({ k = "div", p = {}, c = kids })
-	check("card: the header stays, the reply area gives way to the bar", kids[1] == main and table.find(kids, reply) == nil
-		and Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "rwbar" end) ~= nil)
-	check("card: rows, the earlier count and the pick on the newest row, where omp is now", string.find(text, "fix the bug", 1, true) ~= nil
-		and string.find(text, "1 earlier message not shown", 1, true) ~= nil and (ui.sheet :: any).pick == 4
-		and string.find(text, "omp is here now", 1, true) ~= nil)
-	check("card: the text box keeps to its end, with no row reveal; the card goes back to its place in the lane",
-		#log.reveals == 1 and log.reveals[1].path == "main.app.body.card7" and log.reveals[1].opening == true)
-	local function holds_end(): boolean
-		local later = table.clone(ctx)
-		later.now = 400
-		local body = Fake.find({ k = "div", p = {}, c = RC.card(later, agent(), { main, reply }) }, function(nd) return nd.p ~= nil and nd.p.key == "body" end)
-		return body ~= nil and string.find(body.p.class, "ar-rwc-end", 1, true) ~= nil
-	end
-	check("card: it keeps to its end while the pick stays on the newest row, so a client that comes back opens there too", holds_end())
-	local before_go = #sent
+	check("card: then it goes", go_node().p.actions ~= nil and go_node().p.actions.click == "rwp-go")
+	RC.aim(ui.sheet, nil, false, "u2")
+	check("card: with no place to go to it does not", go_node().p.actions == nil and RC.trouble(ui.sheet, agent()) == nil)
+	RC.aim(ui.sheet, nil, false, "u2", true)
+	check("card: and says so when there is none", RC.trouble(ui.sheet, agent()).words == "omp cannot go to before this message")
+	RC.aim(ui.sheet, nil, false, "u2")
+	RC.aim(ui.sheet, nil, false, nil, false, 51)
+	check("card: a text with the newest message alone goes to before that one", (ui.sheet :: any).to == "u2" and (ui.sheet :: any).mine == true)
+	RC.aim(ui.sheet, nil, false, nil, false, 90)
+	check("card: but not to another one than it shows: omp went back from that already", (ui.sheet :: any).to == nil and go_node().p.actions == nil)
+	RC.aim(ui.sheet, "u1", true, "u2")
+	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	check("card: the arrows move the cut in the card's text", #log.texts == 1 and log.texts[1].what == "move" and log.texts[1].step == -1)
+
+	local before = #sent
+	log.unseen = true
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
-	local go_node = Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == "go" end)
-	check("card: no Rewind here where omp is now", #sent == before_go and go_node ~= nil and go_node.p.actions == nil)
-
-	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
-	check("card: a move lets the end go and brings the pick into sight", not holds_end()
-		and log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r3" and log.reveals[#log.reveals - 1].align == nil)
-	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
-	kids = RC.card(ctx, agent(), { main, reply })
-	text = Fake.text({ k = "div", p = {}, c = kids })
-	local function cut_at(item: string): number?
-		local row = Fake.find({ k = "div", p = {}, c = kids }, function(nd) return nd.p ~= nil and nd.p.key == item end)
-		if row == nil then return nil end
-		for k, child in row.c do
-			if child.p ~= nil and child.p.key == "cut" then return k end
-		end
-		return nil
-	end
-	check("card: the arrows step onto omp's answers too; the cut under one counts what comes after it", (ui.sheet :: any).pick == 2
-		and string.find(text, "Takes out 1 message of yours and 1 step", 1, true) ~= nil and cut_at("r2") == 3) -- its steps, its text, the cut
-	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
-	kids = RC.card(ctx, agent(), { main, reply })
-	text = Fake.text({ k = "div", p = {}, c = kids })
-	check("card: the cut over a message of yours counts it, the steps after it and the edits that stay", (ui.sheet :: any).pick == 1
-		and string.find(text, "Takes out 2 messages of yours and 5 steps · 2 file edits stay on disk", 1, true) ~= nil and cut_at("r1") == 1)
-
+	check("card: a cut that the card did not draw yet is not the one it rewinds to", #sent == before and (ui.sheet :: any).going == nil)
+	log.unseen = nil
+	-- A message came that the text does not show yet: the outline has it.
+	RC.aim(ui.sheet, "u1", true, "u1")
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	local go = sent[#sent]
-	check("card: Rewind here asks for the picked entry, while your newest message is the one the card read",
-		go.act == "rewind-to" and go.payload.card == true and go.payload.target == "u1" and go.payload.last == "u2")
+	check("card: Rewind here asks for that entry, while omp's newest message is the newest one that the card shows",
+		go.act == "rewind-to" and go.payload.card == true and go.payload.target == "u1" and go.payload.last == "u1")
 	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
-	check("card: Cancel waits while a rewind is on its way", RC.is(ui.sheet))
+	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	check("card: Cancel and the arrows wait while a rewind is on its way", RC.is(ui.sheet) and #log.texts == 1)
 	local reads = #sent
 	RewindPage.absorb(ui, go, { status = "failed", detail = RC.MOVED }, true, log.hooks)
-	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
-	check("card: a branch that moved on is said at the bar, and read again", RC.is(ui.sheet)
-		and string.find(text, "Not rewound: the session moved on", 1, true) ~= nil and #sent == reads + 1 and sent[#sent].act == "rewind-read")
+	local trouble = RC.trouble(ui.sheet, agent())
+	check("card: a branch that moved on is said over the buttons, and read again", RC.is(ui.sheet) and trouble ~= nil and trouble.bad
+		and string.find(trouble.words, "Not rewound: the session moved on", 1, true) ~= nil and #sent == reads + 1 and sent[#sent].act == "rewind-read"
+		and log.texts[#log.texts].what == "again")
 	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+	RC.aim(ui.sheet, "a1", false, "u2")
+	check("card: another place ends that refusal", RC.trouble(ui.sheet, agent()) == nil)
+	RC.aim(ui.sheet, "u1", true, "u2")
 
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	go = sent[#sent]
@@ -675,24 +662,22 @@ do
 	ui.open = nil
 	RewindPage.sync(ui, log.hooks)
 	local said = RC.mark(ctx, agent())
-	check("card: a rewind whose card closed is on its way in the reply field's mark, with no row", ui.sheet == nil and said ~= nil
-		and said.words == "Rewinding" and not said.bad and not RC.offer(ctx, agent()) and RC.card(ctx, agent(), { main, reply })[2] == reply)
+	check("card: a rewind whose card closed is on its way in the reply field's mark", ui.sheet == nil and said ~= nil
+		and said.words == "Rewinding" and not said.bad and not RC.offer(ctx, agent()))
 	ui.open = 7
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
 	log.store.req = sent[#sent].id
 	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
+	RC.aim(ui.sheet, "u2", true, "u2")
 	local twice = #sent
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
-	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, reply }) })
-	check("card: no second rewind while one is on its way, said at the pick, brought into sight", #sent == twice and string.find(text, "still on its way", 1, true) ~= nil
-		and log.reveals[#log.reveals].opening == false and log.reveals[#log.reveals - 1].path == "main.app.body.card7.body.inner.r4")
+	trouble = RC.trouble(ui.sheet, agent())
+	check("card: no second rewind while one is on its way", #sent == twice and trouble ~= nil and string.find(trouble.words, "still on its way", 1, true) ~= nil)
 	RewindPage.act(ui, "rwp-cancel", nil, nil, log.hooks)
 	RewindPage.absorb(ui, go, { status = "done", rewind = { card = true, gave = "fix the bug", nonce = "n9" } }, true, log.hooks)
-	check("card: its message fills the field, linked", log.field == 7
-		and log.fill ~= nil and log.fill.text == "fix the bug" and log.fill.linked == true)
-	kids = RC.card(ctx, agent(), { main, reply })
-	check("card: a done rewind adds no row: the reply field offers Undo", #kids == 2 and kids[2] == reply
-		and RC.offer(ctx, agent()) and RC.mark(ctx, agent()) == nil)
+	check("card: its message fills the field, linked, and the text goes back to rest", log.field == 7
+		and log.fill ~= nil and log.fill.text == "fix the bug" and log.fill.linked == true and log.texts[#log.texts].what == "went")
+	check("card: a done rewind leaves the Undo to the reply field", RC.offer(ctx, agent()) and RC.mark(ctx, agent()) == nil)
 	RewindPage.act(ui, "rwp-undo", "7", nil, log.hooks)
 	local undo = sent[#sent]
 	check("card: Undo asks the extension to undo that rewind", undo.act == "rewind-to" and undo.payload.card == true
@@ -702,7 +687,7 @@ do
 		and not said.bad and not RC.offer(ctx, agent()))
 	RewindPage.absorb(ui, undo, { status = "done" }, true, log.hooks)
 	check("card: a done Undo takes the untouched copy out and the offer goes", log.unfill ~= nil and log.unfill.text == "fix the bug"
-		and not RC.offer(ctx, agent()) and RC.mark(ctx, agent()) == nil)
+		and not RC.offer(ctx, agent()) and RC.mark(ctx, agent()) == nil and log.texts[#log.texts].what == "undone")
 	RC.undos[7] = { at = 100, nonce = "n10", session = "s-old" }
 	local other = agent()
 	other.omp_session = "s-new"
@@ -720,12 +705,18 @@ do
 	RewindPage.act(ui, "rwp-undo-drop", "7", nil, log.hooks)
 	check("card: a tap on that mark keeps the rewind", RC.mark(ctx, agent()) == nil and not RC.offer(ctx, agent()))
 
+	-- What another sender wrote goes to the entry before it, and nothing comes back.
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
 	log.store.req = sent[#sent].id
 	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
-	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
+	RC.aim(ui.sheet, "a1", false, "u2")
 	RewindPage.sync(ui, log.hooks)
-	check("card: the underline follows the local pick", log.notes[#log.notes] == "tern-simul://rewind-note/3/7/" .. log.store.req .. "/3")
+	check("card: the underline in omp's pane follows the cut", log.notes[#log.notes] == "tern-simul://rewind-note/3/7/" .. log.store.req .. "/2")
+	log.field, log.fill = nil, nil
+	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
+	RewindPage.absorb(ui, sent[#sent], { status = "done", rewind = { card = true, nonce = "n12" } }, true, log.hooks)
+	check("card: a rewind to before another sender's message leaves the field alone", log.field == nil and log.fill == nil and ui.sheet == nil)
+	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
 	ui.open = 9
 	RewindPage.sync(ui, log.hooks)
 	check("card: a rewind whose card closed closes with it", ui.sheet == nil)
@@ -751,33 +742,37 @@ do
 	asleep.sleep = "asleep"
 	log.agent = asleep
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
-	local ctx: any = { ui = ui, now = 100, list = { agents = { asleep } } }
-	local main = { k = "div", p = { key = "main" }, c = {} }
-	local text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, asleep, { main }) })
+	RC.aim(ui.sheet, "u1", true, "u2")
+	local wait = RC.trouble(ui.sheet, asleep)
 	check("asleep: the button opens the rewind, which says it wakes the agent", RC.is(ui.sheet) and #sent == 1
-		and sent[1].act == "rewind-read" and string.find(text, "Waking the agent", 1, true) ~= nil)
+		and sent[1].act == "rewind-read" and wait ~= nil and wait.wait and wait.words == "Waking the agent")
 	RewindPage.act(ui, "rwp-full", nil, nil, log.hooks)
 	check("asleep: omp's own page waits for the wake", #sent == 1 and RC.is(ui.sheet))
 	log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[1].id, gen = "", card = true, last = "u1", users = 1, earlier = 0,
-		rows = { { id = "u1", k = "user", text = "fix it" }, { id = "a1", k = "answer", text = "Fixed.", steps = 1, edits = 0 } } }
+		rows = { { id = "u1", k = "user", text = "fix it" } } }
 	RewindPage.absorb(ui, sent[1], { status = "done" }, true, log.hooks)
-	RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
-	check("asleep again under the open rewind: Rewind here wakes it and keeps the pick", sent[2].act == "rewind-read" and (ui.sheet :: any).pick == 1)
-	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, asleep, { main }) })
-	check("asleep: the pick says the agent wakes while the rows stay", string.find(text, "Waking the agent", 1, true) ~= nil
-		and string.find(text, "fix it", 1, true) ~= nil)
+	check("asleep again under the open rewind: Rewind here wakes it and keeps the cut", sent[2].act == "rewind-read" and (ui.sheet :: any).to == "u1"
+		and (RC.trouble(ui.sheet, asleep) :: any).wait)
 	RewindPage.absorb(ui, sent[2], { status = "failed", detail = "the agent did not wake: no" }, true, log.hooks)
-	text = Fake.text({ k = "div", p = {}, c = RC.card(ctx, asleep, { main }) })
-	check("asleep: a refused wake keeps the rows and says why at the pick", string.find(text, "agent did not wake", 1, true) ~= nil
-		and string.find(text, "fix it", 1, true) ~= nil)
+	wait = RC.trouble(ui.sheet, asleep)
+	check("asleep: a refused wake says why", wait ~= nil and wait.bad and string.find(wait.words, "agent did not wake", 1, true) ~= nil)
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
 	log.store.req = sent[3].id
 	RewindPage.absorb(ui, sent[3], { status = "done" }, true, log.hooks)
 	log.agent = agent()
 	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
-	check("awake: Rewind here goes to that pick", sent[4].act == "rewind-to" and sent[4].payload.target == "u1")
+	check("awake: Rewind here goes to that message", sent[4].act == "rewind-to" and sent[4].payload.target == "u1")
 	RC.goings[7] = nil
+
+	-- A read that failed: the button reads again.
+	do
+		local failed, asked, tale = harness()
+		RewindPage.act(failed, "rwp-open", "7", nil, tale.hooks)
+		RewindPage.absorb(failed, asked[1], { status = "failed", detail = "no outline" }, true, tale.hooks)
+		local go = Fake.find(RC.bar(failed.sheet, agent()), function(nd) return nd.p ~= nil and nd.p.key == "go" end)
+		check("a failed read says why, and the button reads again", (RC.trouble(failed.sheet, agent()) :: any).words == "no outline" and Fake.act(go) == "rwp-retry")
+	end
 
 	local back, saves = false, 0
 	local function save() saves += 1; return back, nil end
@@ -838,94 +833,27 @@ do
 		and RC.session_of({ omp_session = "s1", omp_session_file = "/s/x_y.jsonl" }) == "s1")
 end
 
--- An edit that failed, or still runs, leaves no number to claim.
-do
-	local RC = require("../lib/rewind_card")
-	for _, edits in { 0, 1 } do
-		local ui, sent, log = harness()
-		RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
-		log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[#sent].id, gen = "", card = true, last = "u1", users = 1, earlier = 0, rows = RC.rows({
-			{ id = "u1", k = "user", text = "fix" },
-			{ id = "a1", k = "answer", text = "Fixed.", steps = 2, edits = edits, unsure = true },
-		}) }
-		RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
-		RewindPage.act(ui, "rwp-move", nil, -1, log.hooks)
-		local kids = RC.card({ ui = ui, now = 100, list = { agents = { agent() } } } :: any, agent(), { { k = "div", p = { key = "main" }, c = {} }, { k = "div", p = { key = "reply" }, c = {} } })
-		local text = Fake.text({ k = "div", p = {}, c = kids })
-		check("card: an unsure edit gives no number (" .. edits .. " known)", string.find(text, if edits > 0 then " · File edits stay on disk" else " · Any file edits stay on disk", 1, true) ~= nil, text)
-	end
-end
-
--- A compaction on the card: two rewind points, before it and after it.
+-- The outline's rows: the point before a compaction is one of its own, and a row
+-- another sender wrote carries its name.
 do
 	local RC = require("../lib/rewind_card")
 	local rows, last = RC.rows({
 		{ id = "u1", k = "user", text = "long task" },
-		{ id = "a1", k = "answer", text = "Half done.", steps = 1, edits = 0, tail = 1 },
-		{ id = "k1", k = "compaction", text = "Finish the long task", before = "r1", tokens = 182400 },
-		{ id = "a2", k = "answer", text = "All done.", steps = 1, edits = 1 },
-		{ id = "u2", k = "user", text = "next" },
-		{ id = "a3", k = "answer", text = "ok", steps = 2, edits = 0 },
-		{ id = "k2", k = "compaction", text = "" },
+		{ id = "a1", k = "answer", text = "Half done." },
+		{ id = "k1", k = "compaction", text = "Finish the long task", before = "r1" },
+		{ id = "m1", k = "user", text = "All done.", from = "LEAD: x" },
+		{ id = "a2", k = "answer", text = "Noted." },
 	})
 	local ids = {}
-	for _, row in rows do table.insert(ids, row.id .. ":" .. row.k) end
-	check("compaction: its `before` point comes first, as a row of its own", table.concat(ids, " ")
-		== "u1:user a1:answer r1:before k1:compaction a2:answer u2:user a3:answer k2:compaction" and last == "u2")
-
-	local ui, sent, log = harness()
-	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
-	log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[#sent].id, gen = "", card = true, last = last, users = 2, earlier = 0, rows = rows }
-	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
-	local ctx: any = { ui = ui, now = 100, list = { agents = { agent() } } }
-	local main = { k = "div", p = { key = "main" }, c = {} }
-	local function shown(): string
-		return Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { main, { k = "div", p = { key = "reply" }, c = {} } }) })
-	end
-	local text = shown()
-	check("compaction: the band shows what it compacted and its goal, the point before it too",
-		string.find(text, "Compacted 182k tokens", 1, true) ~= nil and string.find(text, "Finish the long task", 1, true) ~= nil
-		and string.find(text, "Before the compaction", 1, true) ~= nil)
-	RewindPage.act(ui, "rwp-pick", "3", nil, log.hooks)
-	text = shown()
-	check("compaction: before it, the full context comes back and what follows goes",
-		string.find(text, "Takes out the compaction: omp gets the full context back", 1, true) ~= nil
-		and string.find(text, "Takes out 1 message of yours and 3 steps · 1 file edit stays on disk", 1, true) ~= nil)
-	RewindPage.act(ui, "rwp-move", nil, 1, log.hooks)
-	text = shown()
-	check("compaction: the arrows step onto the compaction, which stays",
-		(ui.sheet :: any).pick == 4 and string.find(text, "Keeps the compaction: omp goes on from its summary", 1, true) ~= nil)
-	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
-	check("compaction: Rewind here asks for the compaction's own entry", sent[#sent].act == "rewind-to" and sent[#sent].payload.target == "k1")
-	RC.goings[7] = nil
-end
-
--- A row another sender wrote carries its name and is no message of yours.
-do
-	local RC = require("../lib/rewind_card")
-	local rows, last = RC.rows({
-		{ id = "u1", k = "user", text = "start" },
-		{ id = "a1", k = "answer", text = "Started.", steps = 0, edits = 0 },
-		{ id = "m1", k = "user", text = "All done.", from = "LEAD: x" },
-		{ id = "a2", k = "answer", text = "Noted.", steps = 0, edits = 0 },
-	})
+	for _, row in rows do table.insert(ids, row.id .. ":" .. row.k .. (if row.from ~= nil then ":" .. row.from else "")) end
+	check("rows: a compaction's `before` point comes first, a sender keeps its name", table.concat(ids, " ")
+		== "u1:user a1:answer r1:before k1:compaction m1:user:LEAD: x a2:answer" and last == "m1")
 	local ui, sent, log = harness()
 	RewindPage.act(ui, "rwp-open", "7", nil, log.hooks)
 	log.store = { schema = C.SCHEMA, at = 1, pane = 7, req = sent[#sent].id, gen = "", card = true, last = last, users = 1, earlier = 0, rows = rows }
 	RewindPage.absorb(ui, sent[#sent], { status = "done" }, true, log.hooks)
-	local ctx: any = { ui = ui, now = 100, list = { agents = { agent() } } }
-	local function shown(): string
-		return Fake.text({ k = "div", p = {}, c = RC.card(ctx, agent(), { { k = "div", p = { key = "main" }, c = {} } }) })
-	end
-	check("card: another sender's row shows its name", string.find(shown(), "LEAD: x", 1, true) ~= nil and last == "m1")
-	RewindPage.act(ui, "rwp-pick", "1", nil, log.hooks)
-	check("card: another sender's message is not counted as yours", string.find(shown(), "Takes out 1 message of yours", 1, true) ~= nil)
-	RewindPage.act(ui, "rwp-pick", "2", nil, log.hooks)
-	check("card: an answer before another sender's message is a point to rewind to",
-		string.find(shown(), "omp is here now", 1, true) == nil
-		and string.find(shown(), "Keeps every message of yours and takes out 1 message from others", 1, true) ~= nil)
-	RewindPage.act(ui, "rwp-go", nil, nil, log.hooks)
-	check("card: and Rewind here asks for it", sent[#sent].act == "rewind-to" and sent[#sent].payload.target == "a1")
+	RC.aim(ui.sheet, nil, false, nil)
+	check("with no conversation yet, a rewind never goes to another sender's message", (ui.sheet :: any).to == nil)
 	RC.goings[7] = nil
 end
 

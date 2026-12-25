@@ -215,6 +215,33 @@ within the feed's size limit. Each dropped item adds one to the
 ![An open working card with messages and folded work](../assets/screenshots/stream-wide-light.png#only-light)
 ![An open working card with messages and folded work](../assets/screenshots/stream-wide-dark.png#only-dark)
 
+## Read the whole conversation
+
+With omp, an open card holds the whole conversation of its session, back to the
+last `/clear`. The card opens at your newest message, as before, and your older
+turns stand above it in the same text: scroll up to read them. An old turn shows
+your message, the answers you gave in it, and omp's replies. The work between
+them is one line, such as **Worked 2m · 4 reads · 2 edits**; press it to see each
+step.
+
+While you read an older turn, a small pill at the lower edge of the text shows
+which one it is, such as **12/27**. Its arrows go to your turn before and after
+(`⇧⌥↑` `⇧⌥↓`), its number lists all your turns with the time and the first line
+of each, and **Newest** goes back (`esc`). A message that you send goes back too.
+
+The turns are yours. When other agents write to this one after your message, the
+card does not leave it: it stays on your message, and what came since follows it.
+The first of those messages share one line, such as **W1, W2 · 2 messages**, which
+opens in its place. The newest one shows in full with omp's reply. While it is
+out of view, a note at the lower edge says who wrote, how many messages came and
+how the newest reply begins; press it to go there. In a card where only another
+agent gives the prompts, such as a crew's worker, each of them is a turn.
+
+A line marks each place where omp compacted the context. The conversation of a
+session that a card opens for the first time can take a moment to read.
+
+![A card two turns back, with the pill that steps from turn to turn](../assets/screenshots/conversation.png)
+
 ## Use a code block
 
 On the Mac and Linux, review the command, then click **Run** (▶). It runs in

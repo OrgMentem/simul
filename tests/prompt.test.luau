@@ -1,9 +1,10 @@
 --!nonstrict
 -- Run with: luau tests/prompt.test.luau
 -- lib/v_prompt.luau: when the open card's text box opens at its end (the
--- prompt one scroll up), across card changes, two rosters and crews; and
--- when a long response leaves the box at its top, its prompt cut to three
--- lines that a tap opens.
+-- prompt one scroll up), across card changes, two rosters and crews: that of a
+-- card without its conversation, which lib/v_history.luau places itself
+-- (tests/v_history.test.luau); and when a long response leaves the box at its
+-- top, its prompt cut to three lines that a tap opens.
 local Fake = require("./helpers/fake_ui")
 local C = require("../lib/contracts")
 local Prompt = require("../lib/v_prompt")
@@ -18,7 +19,7 @@ local MID = string.rep("word ", 80) -- about nine lines: opens at its end
 local LONG = string.rep("word ", 400) -- far past one text box
 local BIG_PROMPT = string.rep("Check the release notes. ", 12) -- past three lines
 local function agent(pane: number): any
-	return { pane = pane, lane = "needs", cwd = "/repo" }
+	return { pane = pane, lane = "needs", cwd = "/repo", program = "claude" }
 end
 local function ctx_for(pane: number, prompt: string?, folds: any?): any
 	return { now = NOW, ui = { view = "agents", folds = folds }, detail = { pane = pane, stream = { items = {}, omitted = 0, whole = true, prompt = prompt, started = NOW - 120 } } }
@@ -84,7 +85,7 @@ check("and scrolls when it opens", (render(1, "Fix it.", held_shown, MID)) == "c
 -- A crew card: the box belongs to its picked member, the agent
 -- `Contracts.open_pane` names, never to the crew root under `ui.open`.
 Prompt.begin()
-local member = { pane = 3, lane = "needs", crew = 9 }
+local member = { pane = 3, lane = "needs", crew = 9, program = "claude" }
 Prompt.decorate(ctx_for(3, "Run the release tests."), member, body_of(MID))
 local root_at = Prompt.peek(ctx_for(3, "Run the release tests."), { pane = 9, lane = "needs" }, nil, path_of)
 check("a crew root scrolls nothing", root_at == nil, tostring(root_at))
@@ -216,7 +217,7 @@ end
 -- reply above them is not scrolled out of view.
 do
 	local Card = require("../lib/v_card")
-	local a = { pane = 11, lane = "idle", state = "idle", cwd = "/repo", text = "Done.", since = NOW - 30, title = "SITE" }
+	local a = { pane = 11, lane = "idle", state = "idle", cwd = "/repo", text = "Done.", since = NOW - 30, title = "SITE", program = "claude" }
 	local function draw(earlier_at: number?, answers: { any }?): (string, string?, any)
 		local ctx = ctx_for(11, "Make the logos.")
 		ctx.detail.text = "All 12 are done."
@@ -252,7 +253,8 @@ do
 	check("short answers between replies that fit stay whole", bubble_node ~= nil and not Fake.has_class(bubble_node, "is-cut"))
 end
 
--- The rewind button stands under whatever bubble opens the turn.
+-- The rewind button stands under your message. (Under your answers, which are
+-- in the turn, it is lib/v_history.luau's.)
 do
 	local function offers(stream: any, a: any): boolean
 		Prompt.begin()
@@ -261,15 +263,15 @@ do
 		for k, v in stream do ctx.detail.stream[k] = v end
 		local body = body_of(MID)
 		Prompt.decorate(ctx, a, body)
-		return Fake.find(body, function(n) return Fake.act(n) == "rwp-open=1" end) ~= nil and Prompt.held(1) ~= nil
+		return Fake.find(body, function(n) return Fake.act(n) == "hist-rewind=1" end) ~= nil and Prompt.held(1) ~= nil
 	end
 	local function omp(state: string, sleep: string?): any
 		return { pane = 1, lane = "idle", cwd = "/repo", program = "omp", state = state, sleep = sleep }
 	end
 	local answered = { answers = { { question = "Go on?", answer = "Yes" } }, answers_at = NOW - 60 }
 	check("your prompt has the rewind button, asleep too", offers({}, omp("idle")) and offers({}, omp("idle", "asleep")))
-	check("your answers have it", offers(answered, omp("working")))
-	check("a cancelled question has it", offers({ answers = {}, answers_cancelled = true, answers_at = NOW - 60 }, omp("idle")))
+	check("your answers and a cancelled question have none from here", not offers(answered, omp("working"))
+		and not offers({ answers = {}, answers_cancelled = true, answers_at = NOW - 60 }, omp("idle")))
 	check("an open question has none", not offers(answered, omp("waiting_input")))
 
 	-- A row that omp holds hides the pen, but not while you edit.

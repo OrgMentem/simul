@@ -1136,6 +1136,12 @@ do
 	local before = WModel.key(merged)
 	local moved = WModel.merge(main, { build({ finished(11, NOW - 400, cached(300)), finished(12, NOW - 200, cached(1500)), mk(13, "working", NOW - 900), mk(14, "idle", NOW - 5000) }, nil, { window = "2", gen = "g-2" }, NOW + 10) }, NOW + 10)
 	check("merge: the clock alone does not change the key", WModel.key(moved) == before)
+	-- A failed turn stays the reason over its message that nobody took.
+	local sender = build({ finished(1, NOW - 90, { result = "failed" }) }, { [1] = tf({ turn_started = NOW - 200, turn_at = NOW - 90, stop = "error",
+		handoffs = { { to = 2, at = NOW - 120, id = "m", expects_reply = true } } }) })
+	local idle = build({ mk(2, "idle", NOW - 500) }, nil, { window = "2", gen = "g-2" })
+	local failed = find(WModel.merge(sender, { idle }, NOW), 1)
+	check("merge: failed stays over not taken", (failed.reason :: C.Reason).kind == "failed", (failed.reason :: C.Reason).kind)
 end
 
 -- Classified requests: the card's reason carries them, and the queue weighs a

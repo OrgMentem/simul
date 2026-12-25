@@ -1258,7 +1258,8 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	local placed = Links.place_all(by_pane, now, edges)
 	for _, a in agents do
 		a.lane = placed[a.pane].lane
-		if placed[a.pane].kind then
+		-- A failed turn stays the reason (as `reason_of` ranks it).
+		if placed[a.pane].kind and not (a.reason ~= nil and a.reason.kind == "failed") then
 			local p = placed[a.pane]
 			local target = if p.target then by_pane[p.target] else nil
 			local name = if target then select(2, simul.title_parts(target.title)) or target.title else "Agent"

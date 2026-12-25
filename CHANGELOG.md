@@ -1,5 +1,38 @@
 # Simul and Spheres changelog
 
+## Changes in 0.481.0
+
+- When a window closes and opens again, its agents keep their dismissal, snooze, unread turn and age. A dismissed card for a prompt that omp refused stays dismissed after a reload.
+- A queued message, a held command or unsent form answers no longer disappear because one update misses the agent. When a held message cannot go because its agent was parked or exited, the text stays and the card says why.
+- A message that waits for a turn to stop or end no longer sends text that you did not press Send for, and it goes after a quick action that is still on its way. A question's field no longer deletes the reply that you typed: it waits above the field. While you edit a message, you can answer a question on the same card, and both texts stay.
+- A message that waits on the cold cache and cannot go says why, and a send to another agent with a cold cache no longer cancels it. When an agent with a held message closes, a notice names the message. A draft that follows its agent keeps the warning of both texts.
+- A long value in a form's field no longer covers **Submit**.
+- A long password that you paste into a form no longer goes to a file in the temporary folder. Before, a password of more than 1,000 characters or 10 lines did, and Simul did not delete it.
+- On the phone, hold an agent's card and choose **Open pane** to go to its pane on the phone. **Answer in its pane** now goes there too; before, it did nothing. Update Simul on the iPhone to get this.
+- On the phone, **Add** for a command, a run's terminal and a file preview say that they open on the Mac.
+- On a busy Mac, a tap on a card no longer makes Simul miss your next jump to an agent.
+- Opening a finished subagent in the Agent Hub no longer shows it as running, and a woken subagent shows again. Restart the omp session to get this.
+- **Join parent's crew** says when the parent is closed, and changes nothing.
+- A message for a resumed session that waited more than ten minutes goes to the clipboard, not into the composer. omp's suggestion no longer joins your text when a queued message comes back.
+- An unsaved quick action edit stays after an update that adds settings.
+- A folder move that cannot start says why in words, for example that the folder for it does not exist. Before, it could show a code such as `no_parent`.
+- A cold agent that waits for your answer no longer offers a compaction "before your next message" that an answer did not run.
+- In an omp question, the key cursor also shows on **Other…** and on text fields. **Worktree** in the new-agent form says when omp can make one.
+- When you answer a question with the keys, the card scrolls with the cursor. The cursor also stays on its row after you pick an option in a form. Before, it could leave the visible part of the card or go back to the first row.
+- In Projects, when you close an agent, the cursor goes to the nearest line. Before, it went to the first line of the view, so a second `x` could close another agent. **Dismiss all that need you** on a project leaves out a crew lead that works while its worker needs you, and shows no error for it.
+- A reminder in a resumed session no longer shows a question of the session before it.
+- The time of a working stretch counts calls that run together once.
+- An update lock left by a crash no longer blocks later updates when another process has its number.
+- Spheres: A session in an ovnfs checkout is now in the spheres of the folder you opened the checkout on, with its bundles and denies. Restart omp sessions in checkouts to get this.
+- Spheres: Undo after a reload no longer writes permanent exceptions into spheres that are based on the changed sphere. Exceptions that an earlier version wrote stay: they look the same as your own choices, so check the spheres that you based on another one. A sphere based on another one can turn an inherited Deny or Allow back on.
+- Spheres: Kit sources list, update and remove on a second host, or after Kit's state folder is lost. A source change whose reply was lost no longer blocks that source for a day. An update that waited in the older version shows again after the next check (**Check now** does it at once).
+- Spheres: In Kit, **Move to secrets** and **Open line** act on the server and line of the secret you chose, also when two servers use the same field name.
+- Spheres: Spheres without Simul keeps a chosen sphere after a rename, and shows all spheres when you turn off the last choice.
+- Spheres: In Kit, Undo of **Move to secrets**, and of one Allow for several folders, works after a folder move. Undo of a move to another disk no longer stops at a folder that the move made.
+- Spheres: In Kit, **Finish** works after a second interruption while Kit writes a file. An interrupted Replace from the Shelf offers **Put back**, and **Keep** puts the replaced server in the Trash. Recovery removes or names the hidden copies that a move across disks can leave.
+- Spheres: A broken sphere link shows its cause in words in Settings. In Kit, an empty secret form says what it needs, and **Add this host** is now **Add a host**.
+- When Tern stops a slow step of Simul, the log now names that step.
+
 ## Changes in 0.480.0
 
 - A reply draft follows its agent when a restart or a folder move gives it a new pane. A message that you type before you resume a session stays in the form until the session opens, and answers on a form card stay after Simul reloads. Simul does not keep a password with them.

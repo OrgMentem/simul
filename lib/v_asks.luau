@@ -38,13 +38,6 @@ function VAsks.marked(ctx: C.ViewCtx, agent: C.Agent): boolean
 	return (layout_of(ctx, agent)) ~= nil
 end
 
--- Whether the open card's reply marks request `n`, so a tap can open its
--- pop-out (else only the tray lists it).
-function VAsks.has_mark(ctx: C.ViewCtx, agent: C.Agent, n: number): boolean
-	local layout = layout_of(ctx, agent)
-	return layout ~= nil and layout.paths[n] ~= nil
-end
-
 -- Whether the tray takes the place of the requests at the card's top.
 function VAsks.active(ctx: C.ViewCtx, agent: C.Agent): boolean
 	return Asks.on(ctx.settings) and C.open_pane(ctx.ui) == agent.pane and #Asks.items(agent) > 0

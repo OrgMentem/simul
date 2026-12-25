@@ -163,6 +163,39 @@ test("an interrupted Undo of a Kit folder link must finish before Put back", () 
 		expect(fs.existsSync(path.join(clone, "bundles/a/skills/cloned/SKILL.md"))).toBe(true);
 	} finally { f.close(); }
 });
+test.each(["linked", "real"])("init --existing takes a path through a linked parent folder (Kit path written %s)", written => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		const clone = f.rel("dot/kit"), linked = f.rel("linked/kit");
+		fs.mkdirSync(path.join(clone, "shelf"), { recursive: true });
+		fs.mkdirSync(path.join(clone, "bundles"));
+		fs.symlinkSync(f.rel("dot"), f.rel("linked"));
+		json(path.join(clone, "spheres.json"), { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: written === "linked" ? linked : clone } } });
+		f.ok(["init", "--existing", linked]);
+		expect(fs.realpathSync(f.policy)).toBe(fs.realpathSync(path.join(clone, "spheres.json")));
+		expect(fs.lstatSync(clone).isSymbolicLink()).toBe(false);
+	} finally { f.close(); }
+});
+
+test.each([false, true])("init --existing puts the configured Kit link below a linked parent folder (managed elsewhere: %s)", elsewhere => {
+	const f = fixture();
+	try {
+		fs.unlinkSync(f.policy);
+		const clone = f.rel("clone"), configured = f.rel("linked/kit");
+		fs.mkdirSync(path.join(clone, "shelf"), { recursive: true });
+		fs.mkdirSync(path.join(clone, "bundles"));
+		fs.mkdirSync(f.rel("dot"));
+		fs.symlinkSync(f.rel("dot"), f.rel("linked"));
+		const policy = { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: configured,
+			...(elsewhere && { kit_owner: { id: "another-host", name: "other" } }) } } };
+		// A host that another one manages already has the spheres file.
+		json(elsewhere ? f.policy : path.join(clone, "spheres.json"), policy);
+		f.ok(["init", "--existing", clone]);
+		expect(fs.realpathSync(configured)).toBe(fs.realpathSync(clone));
+	} finally { f.close(); }
+});
+
 test("Another host links the clone without granting consent or writing its policy", () => {
 	const f = fixture();
 	try {

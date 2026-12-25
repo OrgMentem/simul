@@ -643,3 +643,26 @@ test.each([
 		check(JSON.parse(read(f.policy)));
 	} finally { f.close(); }
 });
+
+test("A change or an Undo that stopped part way is a row that says Recover, and the other rows wait", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const first = skill(f.a, "first"), second = skill(f.a, "second");
+		const older = edit(f, first, "First edit");
+		const stop = (args: string[]) => expect(f.cli(args, undefined, "effect:0").crash).toBe("SIGKILL");
+		const recover = (id: string) => f.ok(["recover", id, "finish", "--yes"]);
+		const rows = () => history(f).map(row => [row.id, row.recover, row.blocked]);
+
+		const draft = f.plan({ op: "edit", path: second, fields: { description: "Second edit" } });
+		stop(["apply", draft.id, draft.effect, "--yes"]);
+		expect(rows()).toEqual([[draft.id, "apply", undefined], [older.id, undefined, "recovery"]]);
+		recover(draft.id);
+		expect(rows()).toEqual([[draft.id, undefined, undefined], [older.id, undefined, undefined]]);
+
+		stop(["undo", draft.id, "--yes"]);
+		expect(rows()).toEqual([[draft.id, "undo", undefined], [older.id, undefined, "recovery"]]);
+		recover(draft.id);
+		expect(rows()).toEqual([[older.id, undefined, undefined]]);
+	} finally { f.close(); }
+});

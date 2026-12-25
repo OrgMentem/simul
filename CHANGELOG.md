@@ -1,5 +1,25 @@
 # Simul and Spheres changelog
 
+## Changes in 0.483.0
+
+- A message that Simul holds for the end of a turn or for the cold cache says "Not sent: Simul reloaded while it waited" after a reload. The text stays, as before.
+- A quick reply that may have arrived no longer marks a text that you did not send.
+- While **Compact context** is open, keys no longer act on the cards behind it. A question that you fold with **Hide** takes no answer keys: Tab, Space or Return shows it first.
+- Text that you type right after a reply stays in the field without the words that went; before, the next Send sent those again. A quick reply leaves your own draft whole, also when the draft begins with the same words.
+- A new text that you type while an edited message is resent stays whole, and the same words typed again after a send no longer leave the field when Simul reloads. A command that waits behind another one says after a reload that it did not go.
+- After `/clear` or `/new`, no empty finished card stays in **Needs you**. The line that sums up a turn counts every subagent that one task call starts.
+- **Keys** marks the dialog keys that work after you close it, and the bottom line shows no hints over the folder move sheet. A notice that is cut short shows in full when you point at it. The last tour step no longer says "Hints off" when key hints are on **Learning**.
+- A message with a picture no longer shows an empty strip of dots below it. On a phone, sheets sit at the bottom of the screen. **Answer in its pane** on a card is a button that opens the pane.
+- Simul reads a kata project's name and Git remotes as omp does in more spellings, and gives no name when it is unsure.
+- `simul explain` names the placement entry that matched.
+- Spheres: An omp session no longer waits for the ovnfs folder when it works outside every checkout. Restart omp sessions to get this.
+- Spheres: Kit's **Recent changes** names a change or an Undo that stopped part way, on every page, and offers **Recover**. Before, it blocked every Undo without a way out.
+- Spheres: A second host can link its Kit when a parent folder is a link, for example with Stow. The Kit guide says how another Mac takes over a Kit.
+- Spheres: Kit says "omp cannot run" when a script stands in for omp, and says in words what is wrong with the spheres file.
+- Spheres: A sphere based on another one now also says so when a deny of that sphere cannot be read.
+- Spheres: A sphere's `settings` can no longer set SearXNG credentials, the consent for omp's own reports, Spotlight or the compaction orders, as the reference says.
+- Spheres: When another process holds the spheres file history, Simul names that lock and its holder, and `simul edit` exits with code 3.
+
 ## Changes in 0.482.0
 
 - A project folder on a slow network drive no longer freezes the Agents list through its Run commands.

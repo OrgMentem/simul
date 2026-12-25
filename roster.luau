@@ -114,6 +114,7 @@ type Roster = {
 	-- next render scrolls its card into view in cards by layer.
 	layer_reveal: string?,
 	project_lines: { any }?, -- the projects view's lines, by file or pane (`project_order`)
+	run_hold: boolean?, -- the cursor waits on a Run row for its folder's first read (`repair_projects`)
 	ask_shown: string?, -- where the dialog keys' cursor was last scrolled to
 	command_role: string?, -- the last rendered dock's scope for Tern's palette
 	-- When `init` ran (`os.time()`; `publish_blocks`, lib/registry.luau).
@@ -761,6 +762,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- roster's own `ui`, which a crew member's view copies.
 		forms = roster.forms,
 		ui_root = roster.ui,
+		modal = require("./lib/modal")(roster),
 	}
 end
 
@@ -1265,12 +1267,20 @@ end
 
 local function repair_projects(roster: Roster)
 	local ui = roster.ui
+	roster.run_hold = nil
 	-- Cards by layer keep an agent's cursor for the way back; a cursor on a
 	-- layer's line that is gone (its layer turned off) moves to the nearest.
 	if ui.view ~= "projects" or (Projects.pivot(ctx_of(roster)) == "layer" and string.sub(ui.cursor_file or "", 1, 6) ~= "layer:") then
 		return
 	end
 	if ViewState.wait_past(roster.view_state, ui, Past.all(), Past.covered) then return end
+	-- After a reload a Run row comes with the first read of its folder; the
+	-- tick repairs again until then.
+	local run_cwd = string.match(ui.cursor_file or "", "^layer:run:(.+)$")
+	if run_cwd ~= nil and require("./lib/run_layer").unread(run_cwd) then
+		roster.run_hold = true
+		return
+	end
 	if Search.Focus.keep_project(roster) then return end
 	local prev = roster.project_lines or {}
 	local order = project_order(roster)
@@ -3607,6 +3617,10 @@ local function tick()
 				roster.scroll_flash = nil
 				asked = true
 			end
+			if roster.run_hold then
+				repair_projects(roster)
+				if not roster.run_hold then asked = true end
+			end
 			-- End caret follow even if nothing else needs a render after typing.
 			local scroll = roster.composer_scroll
 			if scroll ~= nil and scroll.until_ms ~= nil and tern.now() >= scroll.until_ms then
@@ -5053,7 +5067,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 				-- The wait for omp's answer counts from the end of a wake.
 				local from = os.time() + (if agent.sleep == "asleep" then require("./lib/rewind_card").WAKE_S else 0)
 				resend.going, resend.record, resend.text, draft.rewinding = from, record.id, draft.buf.text, from
-				draft.state, draft.detail = "draft", nil
+				draft.state, draft.detail, draft.sent_edited = "draft", nil, nil
 				if ui.choosing == pane then
 					ui.choosing = nil
 				end
@@ -5187,10 +5201,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- A send that may have arrived asks once more: it could land twice. The
 	-- same text as the last send goes at once (user, 2026-12-10: "the 'you
 	-- sent this text before' and need to press send twice is annoying"). A
-	-- quick reply asks only when it is the text that may have arrived; the
-	-- field's text keeps its own warning beside one (`doubt`).
+	-- quick reply asks only when it is the text that may have arrived, and so
+	-- does the field's text beside one; its own warning is in `doubt` then.
 	local doubt = if prompt == nil then draft.doubt else nil
-	if answer == nil and (draft.state == "unconfirmed" and (prompt == nil or prompt == draft.sent_text)
+	if answer == nil and (draft.state == "unconfirmed" and (if prompt == nil then not Reply.foreign(draft, draft.buf.text) else prompt == draft.sent_text)
 		or doubt ~= nil and doubt.state == "unconfirmed" and doubt.text == draft.buf.text) and Reply.arm(draft, if pasted ~= nil then pasted else text, "May have arrived: send again to confirm") then
 		if not C.card_on_screen(ui, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
@@ -5581,7 +5595,11 @@ end
 local function answer_go(roster: Roster, value: string?)
 	local held = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil))
 	if held ~= nil then
-		local _, shown = Model.live(held)
+		local asked, shown = Model.live(held)
+		if asked ~= nil and shown ~= nil and require("./lib/drawer").unfold(roster.ui, held, asked, shown) then
+			select_pane(roster, held.pane)
+			return
+		end
 		if shown ~= nil and shown.form == true and (shown.step == "question" or shown.step == "review") then
 			if not require("./lib/drawer").commit_open(roster, held.pane) then
 				return
@@ -5895,6 +5913,9 @@ local function ask_focus(roster: Roster)
 		return
 	end
 	select_pane(roster, agent.pane)
+	if require("./lib/drawer").unfold(roster.ui, agent, dialog, live) then
+		return
+	end
 	AskKeys.focus(roster.ui, agent, dialog, live)
 end
 
@@ -8673,7 +8694,7 @@ local function dump(roster: Roster): any
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
 		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil then
-			table.insert(drafts, Reply.dump(draft))
+			table.insert(drafts, Reply.dump(draft, require("./lib/v_cold").own(roster.ui, draft.pane)))
 		end
 	end
 	-- The folded project cards, by name (at most LIMIT.folded, in name order).
@@ -9235,6 +9256,10 @@ tern.block.define("roster", {
 	view = function(roster: Roster, cx: BlockCx): BlockView
 		roster.cx = cx
 		local ui = roster.ui
+		-- The pane whose compaction sheet this draw shows: only a sheet on the
+		-- screen takes keys (lib/modal.luau). Every other draw clears it.
+		local drawn: any = roster
+		drawn.compact_drawn = nil
 		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
 		C.note_size(roster.ui, cx.cols, cx.rows, tern.now())
 		if roster.excess then
@@ -9259,6 +9284,8 @@ tern.block.define("roster", {
 		local scroll_box: { pane: number?, suffix: string? } = {}
 		local extra: any = ctx
 		extra.move_open = move_open
+		-- The row's hints are drawn before the layer is chosen.
+		extra.modal = extra.modal or (ui.sheet == nil and require("./lib/compact_sheet").up(ui, ctx.list))
 		extra.card_scroll_box = scroll_box
 		extra.card_scroll_flash = roster.scroll_flash
 		-- A crew member can draw the reply from a shallow copy of ctx.
@@ -9438,8 +9465,9 @@ tern.block.define("roster", {
 		end
 		-- The compaction sheet (lib/compact_sheet.luau) when no sheet or pop-out is up.
 		if layer == nil and ui.sheet == nil then
-			layer = require("./lib/compact_sheet").layer(ctx, open_agent)
+			layer, drawn.compact_drawn = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
+		extra.modal = require("./lib/modal")(roster)
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		require("./lib/roster_commands").decorate(roster, view)
 		-- An omp screen floats over Simul (lib/omp_card.luau): the mark turns on
@@ -9644,17 +9672,31 @@ tern.block.define("roster", {
 		do
 			local move = require("./lib/v_move")
 			local open = move.owned_sheet(move.owner(roster))
-			if open then
-				if type(key) == "table" and key.name == "escape" then
-					move.run.cancel(open.generation)
-					cx:render()
-				end
+			-- Its other keys are the modal layer's (below): Tern's chords pass.
+			if open and type(key) == "table" and key.name == "escape" then
+				move.run.cancel(open.generation)
+				cx:render()
 				return true
 			end
 		end
 		if require("./lib/project_setup").editor_key(require("./lib/spheres_editor").setup(roster.ui), key) then
 			cx:render()
 			return true
+		end
+		-- Under a modal layer only Tern's chords go on. A send held to ask in the
+		-- compaction sheet keeps Return, and typing in its field cancels it.
+		if require("./lib/modal")(roster) then
+			local VCold, pane = require("./lib/v_cold"), C.open_pane(roster.ui)
+			if pane ~= nil and VCold.popped(roster.ui, pane) then
+				if VCold.key(roster, key, function(p) do_reply(roster, p) end) then return true end
+				-- Typing in its field cancelled the send: the sheet goes with it.
+				if not VCold.popped(roster.ui, pane) then (roster :: any).compact_drawn = nil end
+			end
+			if require("./lib/modal")(roster) then
+				if Route.key(Route.state(ctx_of(roster)), key) ~= nil then return true end
+				require("./lib/slow_render").drop_key()
+				return false
+			end
 		end
 		local spheres = SphereView.mode.get(roster.ui)
 		-- A sphere field or sheet keeps its own ⌘Z. Otherwise this chord

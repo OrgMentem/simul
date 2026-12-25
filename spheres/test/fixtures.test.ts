@@ -9,12 +9,13 @@ import seed from "../../tests/fixtures/spheres/seed.json";
 import focus from "../../tests/fixtures/spheres/focus.json";
 import folder from "../../tests/fixtures/spheres/projects-folder.json";
 import ovnfs from "../../tests/fixtures/spheres/ovnfs.json";
+import scanners from "../../tests/fixtures/spheres/scanners.json";
 import {
 	canonicalPath, focusLooks, focusMatches, focusMode, focusView, hasSkippedDeny, isMap, itemDecision, knownModes,
 	type DegradedReason, type Item, type ModelName, type PathClass, type Plan, type Problem, type Raw, type SettingView,
 	type SpheresFile, type UnavailableReason, startState, transition,
 	seedMerge, startOnlyItems, unavailable, updateSpheresFile, validFocus, whichExplain, writeFocus, writeMode,
-	modelAllowed, ovnfsSource, ovnfsSources, parseSpheresFile, planPolicy, planStartup, policyState, Refused,
+	modelAllowed, projectFacts, ovnfsSource, ovnfsSources, parseSpheresFile, planPolicy, planStartup, policyState, Refused,
 } from "../src/index.ts";
 
 const text = (x: unknown) => x === null ? null : typeof x === "string" ? x : JSON.stringify(x);
@@ -184,3 +185,14 @@ for (const c of policy.cases) for (const s of c.sessions) test(`policy: ${s.name
 		}
 	}
 });
+
+for (const c of scanners.kata) test(`kata name: ${JSON.stringify(c.text)}`, () => scratch(dir => {
+	fs.writeFileSync(path.join(dir, ".kata.toml"), c.text);
+	expect(projectFacts(dir).kata_project).toBe(c.name);
+}));
+
+for (const c of scanners.git) test(`git remotes: ${JSON.stringify(c.text)}`, () => scratch(dir => {
+	expect(Bun.spawnSync(["git", "init", "-q", dir]).success).toBe(true);
+	fs.writeFileSync(path.join(dir, ".git/config"), c.text);
+	expect(projectFacts(dir).remotes).toEqual(c.urls);
+}));

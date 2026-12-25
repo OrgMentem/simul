@@ -1251,49 +1251,190 @@ local function unquote_git(raw: string): string
 			table.insert(value, c)
 		end
 	end
-	return string.match(table.concat(value), "^%s*(.-)%s*$") :: string
+	return trim(table.concat(value))
+end
+
+-- Both scanners read a few layouts of a file that the TypeScript reader parses
+-- in full (Bun.TOML, git config); tests/fixtures/spheres/scanners.json holds
+-- both. For a kata layout they do not read, they give no name, not a wrong one.
+local function without_bom(text: string): string
+	return (string.gsub(text, "^\239\187\191", ""))
+end
+
+-- Whether the section header at `from` names a remote, and where the line goes
+-- on; nil when no header is there. A quoted name can hold `]`.
+local function git_header(line: string, from: number): (boolean?, number)
+	local plain, after = string.match(line, '^%s*%[([^%]"]+)%]()', from)
+	if plain then return string.match(string.lower(plain), "^remote%.") ~= nil, after :: any end
+	local section, at = string.match(line, '^%s*%[([%w%.%-]+)%s+"()', from)
+	if not section then return nil, from end
+	local i = at :: any
+	while i <= #line do
+		local c = string.sub(line, i, i)
+		if c == "\\" then
+			i += 2
+		elseif c == '"' then
+			if string.sub(line, i + 1, i + 1) ~= "]" then break end
+			return string.lower(section) == "remote", i + 2
+		else
+			i += 1
+		end
+	end
+	return false, #line + 1
+end
+
+-- Whether a line that ends in `\` goes on, and the quote state after it: a
+-- backslash in a comment joins nothing.
+local function git_goes_on(line: string, quoted: boolean): (boolean, boolean)
+	local i = 1
+	while i <= #line do
+		local c = string.sub(line, i, i)
+		if c == "\\" then
+			if i == #line then return true, quoted end
+			i += 1
+		elseif c == '"' then
+			quoted = not quoted
+		elseif not quoted and (c == "#" or c == ";") then
+			return false, false
+		end
+		i += 1
+	end
+	return false, false
 end
 
 function Spheres.git_remotes(text: string): { string }
 	local remotes: { string } = {}
-	local remote = false
-	for _, line in string.split((string.gsub(text, "\\\r?\n", "")), "\n") do
-		local section = string.match(line, "^%s*%[([^%]]+)%]")
-		if section then
-			remote = string.match(string.lower(section), '^remote%s+"') ~= nil or string.match(string.lower(section), "^remote%.") ~= nil
-		elseif remote then
-			local key, value = string.match(line, "^%s*([%w%-]+)%s*=%s*(.-)%s*$")
-			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(value :: string)) end
+	local remote, quoted = false, false
+	local parts: { string } = {}
+	local lines = string.split(without_bom(text), "\n")
+	for n, raw in lines do
+		local line = if string.sub(raw, -1) == "\r" then string.sub(raw, 1, -2) else raw
+		if n < #lines and string.sub(line, -1) == "\\" then
+			local goes_on
+			goes_on, quoted = git_goes_on(line, quoted)
+			if goes_on then
+				table.insert(parts, string.sub(line, 1, -2))
+				continue
+			end
+		end
+		if #parts > 0 then
+			table.insert(parts, line)
+			line, parts = table.concat(parts), {}
+		end
+		quoted = false
+		local from = 1
+		while true do
+			local named, after = git_header(line, from)
+			if named == nil then break end
+			remote, from = named, after
+		end
+		if remote then
+			-- unquote_git trims: a lazy pattern here is quadratic on a long run of spaces.
+			local key, at = string.match(line, "^%s*([%w%-]+)%s*=()", from)
+			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(trim(string.sub(line, at :: any)))) end
 		end
 	end
 	return remotes
 end
 
-function Spheres.kata_project(text: string): string?
-	local project = false
-	for _, line in string.split(text, "\n") do
-		local section = string.match(line, "^%s*%[([^%]]+)%]")
-		if section then
-			section = trim(section)
-			project = section == "project" or section == '"project"' or section == "'project'"
-		elseif project then
-			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$")
-				or string.match(line, "^%s*'name'%s*=%s*(.*)$")
-			if rhs == nil then
-				local key, value = string.match(line, '^%s*(".-")%s*=%s*(.*)$')
-				if key then
-					key = string.gsub(key, "\\U0000(%x%x%x%x)", "\\u%1")
-					if J.decode(key) == "name" then rhs = value end
-				end
+-- A TOML string value and nothing after it but a comment; nil for any other.
+local function toml_string(rhs: string): string?
+	for _, quote in { '"""', "'''" } do
+		if string.sub(rhs, 1, 3) == quote then
+			local body = "^" .. quote .. (if quote == '"""' then '([^"\\]*)' else "([^']*)") .. quote
+			return string.match(rhs, body .. "%s*$") or string.match(rhs, body .. "%s*#")
+		end
+	end
+	local literal = string.match(rhs, "^'([^']*)'%s*$") or string.match(rhs, "^'([^']*)'%s*#")
+	if literal then return literal end
+	-- The string ends at its first bare quote: a comment can hold more.
+	local i = if string.sub(rhs, 1, 1) == '"' then 2 else #rhs + 1
+	while i <= #rhs and string.sub(rhs, i, i) ~= '"' do
+		i += if string.sub(rhs, i, i) == "\\" then 2 else 1
+	end
+	if i > #rhs or not (string.match(rhs, "^%s*$", i + 1) or string.match(rhs, "^%s*#", i + 1)) then return nil end
+	local decoded = J.decode(string.sub(rhs, 1, i))
+	return if type(decoded) == "string" then decoded else nil
+end
+
+-- A `.kata.toml` comes from the repository and is read in the window's poll, so
+-- each pattern stays linear: `(.*)$`, never a lazy match before `%s*$`.
+local function kata_value(line: string, project: boolean, top: boolean): string?
+	if project then
+		local rhs = string.match(line, "^%s*name%s*=%s*(.*)$") or string.match(line, "^%s*'name'%s*=%s*(.*)$")
+		if rhs then return rhs end
+		local key, value = string.match(line, '^%s*(".-")%s*=%s*(.*)$')
+		if key and J.decode((string.gsub(key, "\\U0000(%x%x%x%x)", "\\u%1"))) == "name" then return value end
+		return nil
+	end
+	return if top then string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.*)$") else nil
+end
+
+-- How many `[` and `{` the line leaves open, less those it closes.
+local function nesting(line: string): (number, number)
+	local square, curly, i = 0, 0, 1
+	while true do
+		local at = string.find(line, "[\"'#%[%]{}]", i)
+		if not at then break end
+		local c = string.sub(line, at, at)
+		if c == "#" then break end
+		i = at + 1
+		if c == "[" then
+			square += 1
+		elseif c == "]" then
+			square -= 1
+		elseif c == "{" then
+			curly += 1
+		elseif c == "}" then
+			curly -= 1
+		else
+			while i <= #line and string.sub(line, i, i) ~= c do
+				i += if c == '"' and string.sub(line, i, i) == "\\" then 2 else 1
 			end
-			if rhs then
-				local literal = string.match(rhs, "^'([^']*)'%s*[#]?.*$")
-				if literal then return literal end
-				local basic = string.match(rhs, '^(".-")%s*$') or string.match(rhs, '^(".-")%s*#')
-				local decoded = if basic then J.decode(basic) else nil
-				return if type(decoded) == "string" then decoded else nil
+			i += 1
+		end
+	end
+	return square, curly
+end
+
+function Spheres.kata_project(text: string): string?
+	local lines = string.split(without_bom(text), "\n")
+	local project, top, array = false, true, 0
+	for _, line in lines do
+		-- A multi-line string can hold what reads as a header or a name, so a
+		-- name after one is unsure. A complete `name` value is no such string.
+		if string.find(line, '"""', 1, true) or string.find(line, "'''", 1, true) then
+			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$") or string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.*)$")
+			if not rhs or toml_string(rhs) == nil then
+				-- A name on this line, before a comment with quotes, is still certain.
+				local value = if rhs then nil else kata_value(line, project, top)
+				return if value then toml_string(value) else nil
 			end
 		end
+		local square, curly = nesting(line)
+		-- An inline table over several lines holds names of its own: give up.
+		if curly > 0 then return nil end
+		-- A line of an open array is a value: `["project"]` there is no header.
+		if array > 0 then
+			array += square
+			continue
+		end
+		array = math.max(square, 0)
+		if string.match(line, "^%s*%[") then
+			-- Only a comment may follow a header. Any other line that starts
+			-- with `[` leaves the table unknown.
+			local section = string.match(line, "^%s*%[([^%[%]]+)%]%s*$") or string.match(line, "^%s*%[([^%[%]]+)%]%s*#")
+			section = if section then trim(section) else nil
+			project, top = section == "project" or section == '"project"' or section == "'project'", false
+			continue
+		end
+		if top then
+			local inline = string.match(line, '^%s*project%s*=%s*{%s*name%s*=%s*"([^"\\]*)"%s*}%s*$')
+				or string.match(line, "^%s*project%s*=%s*{%s*name%s*=%s*'([^']*)'%s*}%s*$")
+			if inline then return inline end
+		end
+		local rhs = kata_value(line, project, top)
+		if rhs then return toml_string(rhs) end
 	end
 	return nil
 end
@@ -1345,6 +1486,7 @@ local ovnfs_text: string?, ovnfs_last: { [string]: string } = nil, {}
 -- The mount's folder behind links, resolved once: ovnfs serves it over NFS, and a call into it can wait for minutes.
 local real_mounts: { [string]: string } = {}
 local mount_asked: { [string]: number } = {}
+local mounts: { [string]: true } = {}
 local MOUNT_ASK_S, MOUNT_PAUSE_S = 20, 300
 
 local function real_mount(mount: string, real_folder: ((string) -> string?)?): string
@@ -1355,6 +1497,15 @@ local function real_mount(mount: string, real_folder: ((string) -> string?)?): s
 		if now - mount_asked[mount] < MOUNT_ASK_S then real_mounts[mount] = real_folder(mount) :: string end
 	end
 	return real_mounts[mount] or mount
+end
+
+-- Whether a path is in an ovnfs mount that `checkout_source` knows, as spelled or behind links.
+function Spheres.in_mount(path: string): boolean
+	for mount in mounts do
+		local real = real_mounts[mount]
+		if Spheres.under(path, mount) or real and Spheres.under(path, real) then return true end
+	end
+	return false
 end
 
 -- ovnfs_source with this machine's ovnfs folders; nil also when the source
@@ -1379,6 +1530,7 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 	local ovnfs = known :: Ovnfs
 	local mount = ovnfs.mount
 	if mount == "" then return nil end
+	mounts[mount] = true
 	if not Spheres.under(path, mount) then
 		mount = real_mount(mount, real_folder)
 	end

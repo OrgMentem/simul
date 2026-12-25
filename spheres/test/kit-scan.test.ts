@@ -639,6 +639,17 @@ test("without omp, discovery returns unchecked cells and the scan names the miss
 	expect(JSON.parse(result.stdout.toString()).omp).toEqual({ status: "missing", version: null, reason: "Kit cannot find omp on this host" });
 });
 
+test.if(process.platform === "darwin")("a shell wrapper for omp shows that omp cannot run", () => {
+	const f = fixture("omp-wrapper");
+	const omp = put(f.p("wrapper/omp"), "#!/bin/sh\necho omp/9.9.9\n", 0o755);
+	startOnce(omp);
+	const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", "--reach", "--json"], { env: {
+		HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: `${path.dirname(omp)}:/usr/bin:/bin` } });
+	if (!run.success) throw new Error(run.stderr.toString());
+	expect(JSON.parse(run.stdout.toString()).omp).toEqual({ status: "unusable", version: null,
+		reason: `Kit cannot run omp at ${fs.realpathSync(omp)}. Kit needs the compiled omp, not a script that starts it` });
+});
+
 test("the omp version and omp's own project sources are part of the fingerprint, and a light refresh agrees with a check", () => {
 	const f = fixture("omp-version");
 	const kit = (version: string, args: string[]) => {
@@ -1000,10 +1011,7 @@ test.if(hasOmp)("a Shelf draft in a bundle with linked inventory checks what loa
 	expect(JSON.parse(fs.readFileSync(servers, "utf8")).mcpServers.leaving).toBeDefined();
 });
 
-// One scenario in steps, one test each: about thirty CLI runs and six live omps outgrew one test under load.
-// Each step builds its own fixture and runs the steps before it, so steps pass alone and in any order.
-// The late steps rerun the whole scenario: about 8 s each at load 6, but 16-38 s under load, so they get a wider limit.
-const ownBundlesLimit = 120_000;
+// One scenario in steps: about thirty CLI runs and six live omps, 17 s alone. One test runs them all.
 function ownBundles(step: string) {
 	const first = fixture(`kit-attachments-${step}-first`);
 	const second = fixture(`kit-attachments-${step}-second`);
@@ -1112,9 +1120,6 @@ async function clonedOwnBundles(step: string) {
 	expect(() => cli(second, ["plan", "-"], { op: "new-bundle", name: "early", spheres: ["c"] })).toThrow("managed-elsewhere");
 	return state;
 }
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt a", () => adoptOwnBundle(ownBundles("adopt-a"), "a"));
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: adopt b", async () => { await adoptedOwnB("adopt-b"); }, ownBundlesLimit);
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: a clone on a second host", async () => { await clonedOwnBundles("clone"); }, ownBundlesLimit);
 /** The clone's host claims the Kit, attaches a path bundle, checks omp loads it, and undoes it. */
 async function attachedOnClone(step: string) {
 	const state = await clonedOwnBundles(step);
@@ -1142,9 +1147,8 @@ async function attachedOnClone(step: string) {
 	expect(fs.readFileSync(path.join(sourceRef, "skills/reference/SKILL.md"), "utf8")).toBe(original);
 	return state;
 }
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: an attachment made on the clone", async () => { await attachedOnClone("attach"); }, ownBundlesLimit);
 // Undo runs after the clone's change, so a clone change that damages the first host's Undo state fails here.
-test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts: Undo on the first host", async () => {
+test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both hosts, through Undo on the first host", async () => {
 	const { first, cli, source, policyPath, kit, stablePolicy, saved } = await attachedOnClone("undo");
 	for (const { id, sphere: name } of saved.toReversed()) {
 		cli(first, ["undo", id, "--yes"]);
@@ -1153,7 +1157,7 @@ test.if(hasOmp)("Two own bundles keep their namespaces, reach and links on both 
 		expect(fs.readFileSync(path.join(source(name), "skills", `kept-${name}`, "SKILL.md"), "utf8")).toContain(`Own skill in ${name}.`);
 	}
 	expect(fs.readFileSync(policyPath(first), "utf8")).toBe(stablePolicy);
-}, ownBundlesLimit);
+}, 120_000);
 
 /**
  * A Kit folder, consent for extra's bundle, and alpha with a path bundle before it. "reversed" puts extra's bundle

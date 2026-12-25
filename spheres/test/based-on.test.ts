@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { prepareBasedOn, resolveBasedOn, stageBasedOn } from "../src/based-on";
 import { checkSpheresText } from "../src/spheres-check";
 import { editSpheresFile } from "../src/edit";
-import { readSpheresFile, type Raw } from "../src/spheres-file";
+import { readSpheresFile, spheresFileFrom, type Raw } from "../src/spheres-file";
 import { projectFacts } from "../src/anchors";
 import { which } from "../src/which";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
@@ -425,6 +425,18 @@ test("A bad template deny leaves the child's stored deny, and only the child's b
 	const result = resolveBasedOn(linkedPair({}, { deny: "e" }));
 	expect(result.bad).toEqual([{ code: "unknown_list", at: "/spheres/1/deny" }]);
 	expect(result.problems).toEqual([]);
+});
+
+test("A child of a template with an unreadable deny starts degraded, and so does its own child", () => {
+	const raw = linkedPair({ deny: "d" });
+	const grand = "0b4a2c1e-3f5d-4a7b-8c9d-1e2f3a4b5c6d";
+	(raw.spheres as Raw[]).push({ name: "grand", template_id: grand });
+	Object.assign((raw.editors as { simul: { based_on: Raw } }).simul.based_on, { grand: { sphere: "child", template_id: CHILD, child_id: grand } });
+	const file = spheresFileFrom(raw, "/Users/u");
+	if (!file.present) throw Error("Missing policy");
+	const missed = file.issues.filter(issue => issue.at.endsWith("/deny")).map(issue => issue.sphere);
+	expect(missed).toEqual(expect.arrayContaining(["a", "child", "grand"]));
+	expect(file.problems.map(problem => problem.at)).toEqual(["/spheres/0/deny"]);
 });
 
 test.each([

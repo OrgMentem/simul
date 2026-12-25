@@ -171,8 +171,6 @@ let ovnfsState: { file: string; stamp: string; sources: Map<string, string> } | 
 /** ovnfsSource with this machine's ovnfs folders; null also when the source folder is gone. */
 function checkoutSource(real: string): string | null {
 	const env = process.env, home = os.homedir();
-	const mount = canonicalPath(env.OVNFS_MOUNT || path.join(home, "checkouts"));
-	if (!isUnder(real, mount)) return null;
 	const file = path.join(env.OVNFS_STATE || path.join(env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
 	let info: fs.Stats;
 	// Without a state that can be read, the checkout keeps its own spheres and denies.
@@ -182,6 +180,21 @@ function checkoutSource(real: string): string | null {
 		const text = readText(file, OVNFS_BYTES);
 		if (typeof text !== "string") return null;
 		ovnfsState = { file, stamp, sources: ovnfsSources(text) };
+	}
+	const raw = path.resolve(env.OVNFS_MOUNT || path.join(home, "checkouts"));
+	// Only the parent is resolved: this spelling asks the mount nothing.
+	let mount = path.join(canonicalPath(path.dirname(raw)), path.basename(raw));
+	if (!isUnder(real, mount)) {
+		// Only a linked mount can hold the path: its target is the part before a checkout's name, and no
+		// checkout's source lies in the mount. So a source folder named as its checkout asks nothing.
+		const { sources } = ovnfsState, parts = real.split("/");
+		if (!parts.some((part, i) => {
+			const source = sources.get(part);
+			return source !== undefined && !isUnder(source, parts.slice(0, i).join("/") || "/");
+		})) return null;
+		// Not kept: a failed call or a new target must not decide for the whole session.
+		mount = canonicalPath(raw);
+		if (!isUnder(real, mount)) return null;
 	}
 	const root = ovnfsSource(path.join(mount, path.relative(mount, real).split("/")[0]), mount, ovnfsState.sources);
 	return root !== null && fs.existsSync(root) ? canonicalPath(ovnfsSource(real, mount, ovnfsState.sources)!) : null;

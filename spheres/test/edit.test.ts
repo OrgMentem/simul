@@ -371,3 +371,22 @@ test("a duplicate key: programs refuse to rewrite the file, and simul edit can s
 	expect(editSpheresFile(inProcess(writes(startText)))).toBe(0);
 	expect(fs.readFileSync(spheresFile(), "utf8")).toBe(startText);
 });
+
+test("a held history queue refuses simul edit with its holder and lock, and nothing is written", async () => {
+	writeStart();
+	const queue = path.join(dir, "state/simul/kit-journal/policy-images");
+	const holder = Bun.spawn(["sleep", "30"]);
+	try {
+		fs.mkdirSync(path.join(queue, "queue.lock"), { recursive: true });
+		fs.writeFileSync(path.join(queue, "enabled"), '{"version":1,"snapshot":"x"}');
+		fs.writeFileSync(path.join(queue, "queue.lock/pid"), `${holder.pid}\n`);
+		const r = edit({ EDITOR: writes(`${JSON.stringify({ ...START, note: "mine" })}\n`) });
+		expect(r.code).toBe(3);
+		expect(r.err).toContain(`simul: refused: The spheres file history queue is locked by process ${holder.pid} (`);
+		expect(r.err).toContain("policy-images/queue.lock)");
+		expect(fs.readFileSync(spheresFile(), "utf8")).toBe(startText);
+	} finally {
+		holder.kill();
+		await holder.exited;
+	}
+}, 30_000);

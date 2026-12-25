@@ -1024,6 +1024,13 @@ local function subagents_of(subs: { C.Subagent }, args: any)
 	end
 end
 
+-- How many agents a `task` call starts when it is more than one (its
+-- `tasks`); the single form starts one.
+local function agents_of(args: any): number?
+	local tasks = if type(args) == "table" then args.tasks else nil
+	return if type(tasks) == "table" and #tasks > 1 then #tasks else nil
+end
+
 -- The open question of an `ask` tool call: the first question and its option
 -- labels, cut to the limits.
 local function dialog_of(args: any): C.Dialog?
@@ -2879,7 +2886,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						local lower = string.lower(name)
 						if lower ~= "todo" and lower ~= "ask" then
 							add_item(memo, { k = "call", id = if type(part.id) == "string" then part.id else nil,
-								name = Progress.line(name, C.LIMIT.tool), target = target, full = full_of(part.arguments), started = stamped })
+								name = Progress.line(name, C.LIMIT.tool), target = target, full = full_of(part.arguments), started = stamped,
+								agents = if name == "task" then agents_of(part.arguments) else nil })
 						end
 						facts.tool = { name = Progress.line(name, C.LIMIT.tool), target = target }
 						table.insert(memo.tools, {

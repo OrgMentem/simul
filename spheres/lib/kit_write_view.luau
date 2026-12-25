@@ -924,8 +924,19 @@ function V.history(st, button, overlay)
 			else Write.summary(st, row.draft, row.request or {}, true)
 		local text = { U.text("kit-hist-t", line, "t") }
 		local side
+		if row.recover and not row.blocked then
+			table.insert(text, U.text("kit-hist-why", if row.recover == "undo" then "Undo stopped before it finished"
+				else "Stopped before it finished", "why"))
+		end
 		if row.blocked then table.insert(text, U.text("kit-hist-why", blocked_text(st, row), "why"))
-		elseif history.busy == row.id then side = U.wait_spinner("Undo")
+		elseif history.busy == row.id then side = U.wait_spinner(if row.recover then "Recover" else "Undo")
+		elseif row.recover then
+			-- A page that already holds a recovery has its own bar for it, one at a time.
+			if not (st.recover_id or st.recovery or st.consent_pending) then
+				side = button("u" .. i, "Recover…", if not (st.write_busy or history.busy) then "kit-w-history-recover=" .. row.id else nil,
+					"kit-hist-undo")
+				side.p.attrs["aria-label"] = "Recover " .. line
+			end
 		else
 			side = button("u" .. i, "Undo", if not (st.write_busy or history.busy) then "kit-w-history-undo=" .. row.id else nil, "kit-hist-undo")
 			side.p.attrs["aria-label"] = "Undo " .. line

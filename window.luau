@@ -2298,7 +2298,7 @@ local function poll(cx: WindowCx)
 
 	local list: { Agent } = {}
 	local parked, parked_ids = parked_agents(cx, rows)
-	for _, item in rows do
+	for i, item in rows do
 		local entry = times[tostring(item.pane)]
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
 		-- A row with no command (an omp whose surface Tern lost, or one a shell
@@ -2320,6 +2320,9 @@ local function poll(cx: WindowCx)
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
 		agent.alerted = entry.alerted
+		-- `/clear` or `/new` emptied the conversation: an alert that still
+		-- stands is of the turn that left it. A later turn's facts are not empty.
+		if entry.returned and agent.state == "idle" and states[i].cleared_at ~= nil then agent.alert = false end
 		agent.result = entry.result
 		-- omp works on this idle agent's /handoff (when it was sent): the
 		-- working lane, real state kept.

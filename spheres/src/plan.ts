@@ -110,9 +110,11 @@ export interface Plan {
  */
 export function reservedSetting(id: string): boolean {
 	return (
-		/model|provider|fallback|endpoint|url|apikey|backend|credential|account|remote|token$/i.test(id) ||
-		/^(auth|memory|mnemopi|hindsight|advisor|prewalk|live|speech|tts|stt|collab|share|telemetry|exa|browser|web|search)(\.|$)/.test(id) ||
-		["task.prewalk", "task.agentPrewalk", "task.agentAdvisor", "title.generator", "ttsr.judge"].includes(id)
+		/model|provider|fallback|endpoint|url|apikey|backend|credential|account|remote|username|password|spotlight|token$/i.test(id) ||
+		/^(auth|memory|mnemopi|hindsight|advisor|prewalk|live|speech|tts|stt|collab|share|telemetry|exa|browser|web|search|searxng)(\.|$)|^dev\.autoqaConsent$/.test(id) ||
+		["task.prewalk", "task.agentPrewalk", "task.agentAdvisor", "title.generator", "ttsr.judge",
+			// Each can choose a compaction method that a service runs.
+			"compaction.methodOrder", "compaction.idleMethodOrder"].includes(id)
 	);
 }
 

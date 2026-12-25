@@ -84,7 +84,7 @@ local function steps(mode: string?, touch: boolean): { Step }
 	end
 	-- The dock below the row draws no hints when they are off or learned.
 	local last: Step = if Hints.quiet(mode, Hints.counts(tern))
-		then { title = "Hints off", delta = true, body = {
+		then { title = if mode == "off" then "Hints off" else "Key hints", delta = true, body = {
 			"Point at a button to see its shortcut, if it has one. Press ", { "?" }, " to see the shortcut list.",
 		} }
 		elseif mode == "always" then { title = "Key hints", delta = true, body = {

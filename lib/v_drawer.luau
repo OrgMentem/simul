@@ -1316,7 +1316,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 		j = 0,
 	}
 	local node: any?
-	if s.hidden ~= nil and s.hidden == tostring(tree.id) and (live.step == "question" or live.step == "review") then
+	if V.question_folded(owner, pane, dialog, live) then
 		node = hidden(m.dialog, m.live, drawn, m.agent, m.busy, "drawer-show", true)
 	else
 		node = convert(drawn, m, card .. ".scroll.inner.ask", "drawer")
@@ -1376,6 +1376,14 @@ end
 -- Hide folds the agent's drawer (the ask whose root id it names); Show opens it.
 function V.hide(ui: C.Ui, pane: number, id: string?)
 	pane_state(ui, pane).hidden = id
+end
+
+-- Whether a Hide folded the question the card shows now.
+function V.question_folded(ui: C.Ui, pane: number, dialog: C.Dialog, live: C.Live): boolean
+	local s = state_of(ui, pane)
+	local tree = dialog.tree
+	return s ~= nil and s.hidden ~= nil and tree ~= nil and s.hidden == tostring(tree.id)
+		and (live.step == "question" or live.step == "review")
 end
 
 -- Whether a Hide folded the agent's drawer (any ask: one folded for an

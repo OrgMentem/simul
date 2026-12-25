@@ -162,12 +162,18 @@ local function warns(state: string, detail: string?): boolean
 		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED
 end
 
--- Whether the warning on `from` (a draft, or what the pen kept of one) is of
--- the field's `text`: it holds what the field's own send may have delivered,
--- not a quick reply's words (`beside`).
+-- Whether the last send of `from` (a draft, or what the pen kept of one) went
+-- beside the field's `text`, as a quick reply does: its state says nothing of
+-- that text.
+function Reply.foreign(from: any, text: string): boolean
+	return from.beside == true and from.sent_text ~= nil and from.sent_text ~= text
+end
+
+-- Whether the warning on `from` is of the field's `text`: it holds what the
+-- field's own send may have delivered.
 function Reply.own_warning(from: any, text: string): boolean
-	return from.state == "unconfirmed" and not blank(text)
-		and (from.sent_text == nil or (not from.beside and string.find(text, from.sent_text, 1, true) ~= nil))
+	return from.state == "unconfirmed" and not blank(text) and not Reply.foreign(from, text)
+		and (from.sent_text == nil or string.find(text, from.sent_text, 1, true) ~= nil)
 end
 
 -- Keeps the warning on the field's text while another message goes beside it
@@ -177,10 +183,11 @@ function Reply.doubt(draft: C.Draft)
 end
 
 -- The state of `text` in the draft's field: the one kept for it (`doubt`),
--- else the field's.
+-- else the field's, unless it is of a send beside the text.
 local function state_of(draft: C.Draft, text: string): (C.Status, string?)
 	local doubt = draft.doubt
 	if doubt ~= nil and doubt.text == text then return doubt.state, doubt.detail end
+	if Reply.foreign(draft, text) then return "draft", nil end
 	return draft.state, draft.detail
 end
 
@@ -275,6 +282,14 @@ function Reply.empty(draft: C.Draft)
 	end
 end
 
+-- The field's text that is on its way: a send in flight, or an edited message
+-- that waits for omp's rewind (lib/resend.luau).
+local function on_way(draft: C.Draft): string?
+	local resend = draft.resend
+	if resend ~= nil and resend.going ~= nil then return resend.text end
+	return if IN_FLIGHT[draft.state] then draft.sent_text else nil
+end
+
 -- A change of the text after a failed or finished send makes it a plain draft
 -- again, and an edited prediction is your own text from then on: the guess
 -- itself stays out of the field (`dropped`), so a ⌫ or ⌘⌫ that empties it
@@ -307,10 +322,12 @@ local function touched(draft: C.Draft, start: number?)
 		draft.held_source = "typed"
 	end
 	if not IN_FLIGHT[draft.state] and draft.state ~= "draft" then
+		-- A send that went is over: its ack again finds no draft.
+		if draft.state == "sent" or draft.state == "done" then draft.id = nil end
 		draft.state, draft.detail = "draft", nil
 	end
-	local sent = draft.sent_text
-	if start ~= nil and sent ~= nil and IN_FLIGHT[draft.state] and not draft.sent_edited
+	local sent = on_way(draft)
+	if start ~= nil and sent ~= nil and not draft.sent_edited
 		and (math.min(start, draft.buf.cursor) < (utf8.len(sent) or #sent) or string.sub(draft.buf.text, 1, #sent) ~= sent) then
 		draft.sent_edited = true
 	end
@@ -319,7 +336,7 @@ end
 -- Where an edit of the field starts (characters: the selection's start, or
 -- the caret), only while `touched` needs it for a send in flight.
 local function edit_at(draft: C.Draft): number?
-	if draft.sent_text == nil or draft.sent_edited or not IN_FLIGHT[draft.state] then
+	if draft.sent_edited or on_way(draft) == nil then
 		return nil
 	end
 	return TextEdit.selection(draft.buf) or draft.buf.cursor
@@ -844,8 +861,11 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 		Reply.doubt(draft)
 	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
-	draft.sent_edited, draft.unsure_seen = nil, nil
-	draft.beside = if text ~= nil then true else nil
+	-- A text held until now (`submitted`), and a step before it, keep the mark
+	-- of an edit meanwhile.
+	if sent == draft.buf.text or (text == nil and submitted == nil) then draft.sent_edited = nil end
+	draft.unsure_seen = nil
+	draft.beside = if text ~= nil and sent ~= draft.buf.text then true else nil
 	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
 	draft.sent_pastes = pastes
 	local images = draft.buf.images
@@ -904,6 +924,8 @@ end
 -- since the send (`sent_edited`, set by `touched`) stays whole, also when it
 -- still begins with the sent text (`ok` typed over as `okay now`).
 local function release(draft: C.Draft)
+	-- A quick reply went beside your own text, which stays whole.
+	if draft.beside then return end
 	local sent = draft.sent_text or draft.buf.text
 	if draft.buf.text == sent then
 		TextEdit.set(draft.buf, "")
@@ -1008,20 +1030,15 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		-- A console's answer (a password, maybe) is not kept as the last send.
 		local answered = draft.sent_console == true
 		draft.sent_console = nil
-		-- Text typed while the send was in flight stays.
-		if draft.buf.text == sent then
-			TextEdit.set(draft.buf, "")
-			draft.buf.images, draft.buf.pastes = nil, nil
-			-- A console's answer went: a guess with the same text later is a
-			-- reply.
-			draft.console = nil
-		elseif answered and not draft.sent_edited and string.sub(draft.buf.text, 1, #sent) == sent then
-			-- Typed on after a console's answer: only the new text stays, still
-			-- for that console, and the answer leaves the field.
-			local console = Reply.console(draft)
-			local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
-			TextEdit.set(draft.buf, rest)
-			draft.console = if console ~= nil and Reply.has_words(draft) then { id = console, text = rest } else nil
+		-- Text typed while the send was in flight stays, still for its console
+		-- after a console's answer. (With none left, a guess with the
+		-- answer's text later is a reply.) A command's text left before, and
+		-- after a late or repeated ack only the same text goes.
+		local console = if answered then Reply.console(draft) else nil
+		local whole = draft.buf.text
+		if not released and (IN_FLIGHT[was] or whole == sent) then release(draft) end
+		if draft.buf.text ~= whole then
+			draft.console = if console ~= nil and Reply.has_words(draft) then { id = console, text = draft.buf.text } else nil
 		end
 		-- The arrow's or chip's flourish plays only while the send is new
 		-- (lib/v_card.luau), not each time the card's reply area is drawn again.
@@ -1370,7 +1387,7 @@ function Reply.console_refusal(draft: C.Draft?, shown: string?): string?
 end
 
 -- A plain table for the block's `save`.
-function Reply.dump(draft: C.Draft): { [string]: any }
+function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 	local id = draft.identity
 	-- A form's password is never saved.
 	local secret = draft.secret
@@ -1399,6 +1416,8 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		from_rewind = draft.from_rewind,
 		mode = draft.mode,
 		stopping = draft.stopping,
+		-- The field's message waits in Simul: `restore` says that it did not go.
+		waited = if draft.after_turn or waits then true else nil,
 		held_session = draft.held_session,
 		flights = draft.flights,
 		doubt = if not secret and draft.doubt ~= nil and draft.doubt.text == draft.buf.text then draft.doubt else nil,
@@ -1492,6 +1511,22 @@ function Reply.restore(raw: any): C.Draft?
 		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
 			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
+	if raw.waited == true and not blank(restored.buf.text) then
+		local why = "Not sent: Simul reloaded while it waited"
+		if IN_FLIGHT[restored.state] then
+			-- A step or a command is on its way, beside it or before it: the
+			-- field says why once that ends (`on_ack`). Its own send says its own.
+			if Reply.foreign(restored, restored.buf.text) or working(restored) then
+				Reply.keep_guess(restored)
+				restored.doubt = restored.doubt or { text = restored.buf.text, state = "failed", detail = why } :: any
+			end
+		elseif restored.state ~= "unconfirmed" then
+			Reply.keep_guess(restored)
+			restored.state, restored.detail = "failed", why
+			-- A late ack of an earlier send says nothing of it.
+			restored.id, restored.sent_text = nil, nil
+		end
+	end
 	return restored
 end
 

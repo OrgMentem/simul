@@ -366,6 +366,12 @@ function RunLayer.commands(cwd: string): ({ Cmd }, boolean)
 	return RunLayer.merge(state.own[cwd], found or {}), found ~= nil
 end
 
+-- Whether `cwd`'s first read is still to come, so its Run row can still show.
+function RunLayer.unread(cwd: string): boolean
+	local hit = state.detected[cwd]
+	return hit ~= nil and hit.cmds == nil and hit.failed == 0
+end
+
 -- The run of `cwd`'s command `key` that `window` started (each window
 -- serializes its own starts, so there is at most one).
 local function run_of(cwd: string, key: string, window: string?): Run?

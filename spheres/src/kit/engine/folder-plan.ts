@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { canonicalExisting } from "../../anchors";
 import { moduleFileProblem } from "../../bundle";
 import { linkTarget, portablePath } from "../../paths";
-import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile } from "../../spheres-file";
+import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile, problemText } from "../../spheres-file";
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
@@ -39,7 +39,11 @@ const strictDirectory = (file: string) => {
 	if (!disk(file)) refuse(`No folder at ${file}`);
 };
 function policyEdit(p: FolderPlanner, keys: Key[], next: unknown, parents?: number[]) {
-	if (!p.scan.policy.present) refuse("Set up the spheres file first");
+	const { policy } = p.scan;
+	if (!policy.present) {
+		if (policy.reason === "no file") refuse("Set up the spheres file first");
+		refuse(problemText(policy.problems[0]), "Open in editor");
+	}
 	return { keys, before: get(p.scan.policy.raw, keys), after: value(next), parents };
 }
 function localSafety(ctx: LocalState, file: string) {
@@ -359,7 +363,9 @@ export function claimOwner(p: FolderPlanner) {
 
 export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Plan["kitFolder"]> {
 	const { ctx, scan, builder } = p;
-	const existing = absolute(request.destination);
+	// Only the last part can be an alias: a linked parent (a Stow `~/.config`) is the same folder.
+	const place = (file: string) => path.join(real(path.dirname(file)), path.basename(file));
+	const existing = place(absolute(request.destination));
 	// A host that does not manage the Kit gets it delivered at its configured path, often as a link to the
 	// owner's current generation (omp-devbox-sync). Links go through that stable path, never into one
 	// generation, and this host writes nothing inside the Kit: the owner ships the rest.
@@ -382,7 +388,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	if (!present && holdsProjectDenies(policy)) requireProjectDenySupport(scan.home, scan.agentDir);
 	const elsewhere = managedOn(policy, scan.home) !== undefined;
 	// Only the delivered Kit path itself may be a link, and only on a host that does not manage the Kit.
-	if (alias && !(elsewhere && kit.path === existing)) plainPath(existing);
+	if (alias && !(elsewhere && place(kit.path) === existing)) plainPath(existing);
 	const kitRoots = [existing, phys, kit.path, real(kit.path)];
 	const insideKit = (file: string) => kitRoots.some(root => under(file, root) || under(real(path.dirname(file)), root));
 	/** A path below the Kit, checked for links at its physical place. */
@@ -405,17 +411,19 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		return file;
 	}
 	const newLinks: string[] = [];
+	const configured = place(kit.path);
 	const add = (file: string, target: string) => {
 		// The one write at the Kit path itself: the configured path, absent, as this host's alias to the copy.
-		if (elsewhere && !(file === kit.path && target === existing) && insideKit(file)) {
+		if (elsewhere && !(file === configured && target === existing) && insideKit(file)) {
 			if (!(real(file) === real(target) && stat(file)?.isSymbolicLink())) need(file);
 			return;
 		}
 		if (link(file, target)) newLinks.push(file);
 	};
-	if (kit.path !== existing) {
-		if (real(kit.path) !== existing) localSafety(ctx, kit.path);
-		add(kit.path, existing);
+	// A configured path that already reaches this folder needs no link.
+	if (real(configured) !== phys) {
+		localSafety(ctx, configured);
+		add(configured, existing);
 	}
 	if (!present && cloned === snapshot) {
 		plainPath(path.dirname(ctx.policy));
@@ -425,7 +433,8 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		if (hit) throw new PlaintextSecret(hit);
 		builder.steps.push({ type: "file", path: ctx.policy, text: policyText!, create: true });
 		p.warnings.add(`Copy ${snapshot} to ${ctx.policy} as this host's spheres file`);
-	} else if (!present) add(ctx.policy, cloned);
+	// Through the given path, as every link: an alias's generation can go.
+	} else if (!present) add(ctx.policy, path.join(existing, "spheres.json"));
 	for (const [name, record] of Object.entries(kit.bundles)) {
 		const dest = path.join(existing, "bundles", name);
 		localSafety(ctx, record.source);

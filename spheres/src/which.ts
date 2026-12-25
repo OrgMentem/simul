@@ -74,13 +74,14 @@ export function starPattern(text: string, escape = false): { re: RegExp; exact: 
 export function whichExplain(input: readonly string[] | ProjectFacts, file: SpheresFile, home: string): Explained {
 	const facts: ProjectFacts = "anchors" in input ? input : { anchors: input, project_keys: input, remotes: [], kata_project: null };
 	const hits: Hit[] = [];
-	let placement: string | null | undefined;
+	// `placedAt`: the key that holds the entry, which in a linked worktree is its primary checkout.
+	let placement: string | null | undefined, placedAt = "";
 	const projectDeny = new Set<string>(), projectEntries: string[] = [];
 	if (file.present) {
 		const anchors = facts.anchors.map(p => normalize(p, home)).filter(p => p !== null);
 		for (const key of facts.project_keys) {
 			const p = normalize(key, home);
-			if (p !== null && Object.hasOwn(file.placements, p)) { placement = file.placements[p]; break; }
+			if (p !== null && Object.hasOwn(file.placements, p)) { placement = file.placements[p]; placedAt = p; break; }
 		}
 		// A deny holds in the whole folder: any subfolder, and a linked worktree through its primary-checkout anchor.
 		const denyAnchors = [...anchors, ...(facts.deny_anchors ?? []).map(p => normalize(p, home)).filter(p => p !== null)];
@@ -96,7 +97,7 @@ export function whichExplain(input: readonly string[] | ProjectFacts, file: Sphe
 			const match = (rank: number, anchor: string, path: string, d = 0) => {
 				if (!hit || hit.rank < rank || (hit.rank === rank && hit.depth < d)) hit = { name, rank, depth: d, anchor, path, allow, deny };
 			};
-			if (placement === name) match(4, facts.project_keys[0], name);
+			if (placement === name) match(4, placedAt, name);
 			else {
 				for (const folder of sphereFolders(sphere)) {
 					const anchor = anchors.find(a => isUnder(a, folder));

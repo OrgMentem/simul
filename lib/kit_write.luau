@@ -1781,6 +1781,7 @@ function Write.source_end_blocked(st)
 	return st.undo ~= nil and source_op(st.undo.op) and draft_open(st.write)
 end
 local SOURCE_END_BLOCKED = "Finish or discard the draft and clear the picks before you undo the source change"
+local RECOVER_BLOCKED = "Finish or discard the draft and clear the picks before you recover that change"
 
 local function move_target(bundle, learned)
 	return not bundle.managedSource and (bundle.kind == "sphere" or bundle.kind == "global" or bundle.kind == "shelf" and not learned)
@@ -1943,6 +1944,38 @@ local function undo_entry(st, id)
 		if st.recover_id or st.recovery then st.history = nil else Write.open_history(st) end
 	end
 	if source_op(entry.op) then Write.undo_source(st, id, done) else change(st, "undo", id, nil, nil, done) end
+end
+
+-- A change that stopped part way, which any page of this host can finish (`kit history`). The page first asks what
+-- the journal allows now: another page may have finished it since the list was read.
+local function recover_entry(st, id)
+	local history = st.history
+	local entry
+	for _, row in history and history.entries or {} do
+		if row.id == id then entry = row; break end
+	end
+	if not entry or not entry.recover or entry.blocked or history.busy or st.write_busy or st.recover_id or st.recovery
+		or st.consent_pending then return end
+	if draft_open(st.write) then history.error = RECOVER_BLOCKED; return end
+	history.busy, history.error = id, nil
+	st.write_cli("recover", { id }, nil, function(raw, why)
+		if st.history ~= history then return end
+		history.busy = nil
+		if why or not raw then history.error = why or "Update the Simul CLI on this host"
+		elseif not (st.write_busy or st.recover_id or st.recovery) then
+			if raw.actions and #raw.actions > 0 then
+				-- A source's details, where the list may have opened from, would lie under the recovery.
+				st.history, st.sources.form = nil, nil
+				if source_op(entry.op) then st.write = { source_only = true } end
+				st.recover_id, st.recover_op, st.recovery = id, entry.recover, raw
+				persist(st)
+			else
+				history.error = "This change no longer waits for recovery"
+				Write.open_history(st)
+			end
+		end
+		if st.active then st.callbacks.render() end
+	end)
 end
 
 -- Closes each change in `st.closing` (`LATE_CLOSE`), after a full scan. `done` checks as many projects as fit in
@@ -2776,6 +2809,10 @@ function Write.act(st, act, value, row_item)
 		return true
 	end
 	if act == "kit-w-history-close" then st.history = nil; return true end
+	if act == "kit-w-history-recover" then
+		recover_entry(st, value)
+		return true
+	end
 	if act == "kit-w-history-undo" then
 		undo_entry(st, value)
 		persist(st)
@@ -2797,7 +2834,8 @@ function Write.act(st, act, value, row_item)
 	if act:match("^kit%-w%-secret") then return Write.secret_act(st, act, value, row_item) end
 	-- After a secret change the next full scan reads the status again.
 	if (act == "kit-w-apply" and Write.secret_draft(st)) or (act == "kit-w-undo" and st.undo and type(st.undo.op) == "string"
-		and st.undo.op:match("^secret%-")) then st.secrets = st.secrets or {}; st.secrets.stale = true end
+		and st.undo.op:match("^secret%-")) or (act == "kit-w-recover-choice" and st.recovery and type(st.recovery.op) == "string"
+		and st.recovery.op:find("secret-", 1, true)) then st.secrets = st.secrets or {}; st.secrets.stale = true end
 	if st.consent_pending then
 		if act == "kit-w-recover-consent" then Write.restore_consent(st)
 		elseif act == "kit-w-close" then

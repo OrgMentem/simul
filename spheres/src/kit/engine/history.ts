@@ -560,6 +560,23 @@ interface Tools {
 	inverse(j: Journal): Step[];
 	/** Every refusal of `j`'s Undo that needs no write: managed host, source generation, folder rules. */
 	check(j: Journal): void;
+	/** Whether this host may recover `j`: on a host that does not manage the Kit, only an owner claim or this host's links. */
+	recovers(j: Journal): boolean;
+}
+
+/**
+ * The changes that stopped part way, newest first: a change that is pending, or one whose Undo is. Recovery runs on the
+ * change, also for its Undo. The caller holds the journal lock, so none of them is a write that still runs.
+ */
+function stoppedChanges(all: Journal[]) {
+	const byId = new Map(all.map(j => [j.plan.id, j]));
+	const stopped = new Set<Journal>();
+	for (const j of all) {
+		if (j.phase !== "pending") continue;
+		const parent = j.parent ? byId.get(j.parent) : undefined;
+		stopped.add(parent?.undo === j.plan.id ? parent : j);
+	}
+	return [...stopped].sort((a, b) => when(b) - when(a));
 }
 
 /** Done changes that an Undo can still take back, newest first. */
@@ -588,13 +605,17 @@ export function blockedUndos(ctx: LocalState, plan: Pick<Plan, "op" | "steps" | 
 		});
 }
 
-/** The last changes that Kit can still undo, newest first. `blocked` says why a row has no Undo. */
+/** The changes that wait for recovery, then the last changes that Kit can still undo, newest first. `recover`: what
+ * stopped, the change or its Undo. `blocked` says why a row has no button. */
 export function recentChanges(ctx: LocalState, tools: Tools, managed?: string) {
 	const all = [...entries(ctx)];
 	const pending = pendingRecovery(all);
-	const rows: object[] = [];
+	const stopped = stoppedChanges(all);
+	const rows: object[] = stopped.map(j => ({ ...describe(j), recover: j.phase === "pending" ? "apply" : "undo",
+		...(!tools.recovers(j) && { blocked: "managed", host: managed }) }));
 	for (const j of openChanges(all)) {
 		if (rows.length >= HISTORY_LIMIT) break;
+		if (stopped.includes(j)) continue;
 		const row = describe(j);
 		if (pending) { rows.push({ ...row, blocked: "recovery" }); continue; }
 		if (managed !== undefined) { rows.push({ ...row, blocked: "managed", host: managed }); continue; }

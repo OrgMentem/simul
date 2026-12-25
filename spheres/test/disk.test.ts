@@ -5,8 +5,9 @@ import * as path from "node:path";
 import {
 	anchorsFor, canonicalSpheresFile, readForWrite, readSpheresFile, Refused, spheresFileFrom, seedMerge, updateSpheresFile,
 	which, withLock, writeFocus, writeMode, type Raw,
-	projectFacts, whichExplain,
+	projectFacts, whichExplain, parseSpheresFile,
 } from "../src/index.ts";
+import { canonicalPath } from "../src/anchors.ts";
 import { writeTextAtomic } from "../src/write.ts";
 import { replaceFile } from "../src/kit/engine/disk.ts";
 import seedF from "../../tests/fixtures/spheres/seed.json";
@@ -707,4 +708,68 @@ test("import keeps auto_adds that are not a list", () => {
 	const raw = { version: 2, owner: "tools", spheres: [{ name: "m", projects_folder: "~/m", auto_adds: "~/kept" }] };
 	const added = [{ kind: "folder", value: "~/x" }];
 	expect((seedMerge(raw, "import", [{ name: "m", projects_folder: "~/m", auto_adds: added }], "/Users/u").raw.spheres as { auto_adds: unknown }[])[0].auto_adds).toBe("~/kept");
+});
+
+test("explain names the placement entry that matched, not the folder asked about", () => {
+	const file = parseSpheresFile(JSON.stringify({ version: 2, spheres: [{ name: "work" }], placements: { "/r": "work" } }), "/Users/u");
+	const hit = whichExplain({ anchors: ["/w"], project_keys: ["/w", "/r"], remotes: [] }, file, "/Users/u").hits[0];
+	expect(hit.anchor).toBe("/r");
+});
+
+test.each([false, true])("a session outside every checkout asks the ovnfs mount nothing (linked: %s)", linked => {
+	const root = canonicalPath(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-mount-")));
+	const state = path.join(root, "state"), mount = path.join(root, "mount"), target = path.join(root, "target");
+	const env = { OVNFS_MOUNT: process.env.OVNFS_MOUNT, OVNFS_STATE: process.env.OVNFS_STATE };
+	try {
+		fs.mkdirSync(state);
+		fs.mkdirSync(path.join(root, "work"));
+		fs.mkdirSync(target);
+		if (linked) fs.symlinkSync(target, mount); else fs.mkdirSync(mount);
+		fs.writeFileSync(path.join(state, "state.json"), JSON.stringify({ bases: [{ id: "b", dir: path.join(root, "work") }], checkouts: [{ name: "fix", base: "b" }] }));
+		Object.assign(process.env, { OVNFS_MOUNT: mount, OVNFS_STATE: state });
+		const calls = [spyOn(fs, "statSync"), spyOn(fs, "lstatSync"), spyOn(fs, "realpathSync")];
+		try {
+			anchorsFor(path.join(root, "work"));
+			// A folder of the source named as the checkout is no sign of a linked mount.
+			anchorsFor(path.join(root, "work", "fix"));
+			const inMount = calls.flatMap(spy => spy.mock.calls).map(args => String(args[0])).filter(p => p === mount || p.startsWith(`${mount}/`));
+			expect(inMount).toEqual([]);
+		} finally { for (const spy of calls) spy.mockRestore(); }
+		// A path in a checkout still finds its source.
+		fs.mkdirSync(path.join(linked ? target : mount, "fix"));
+		expect(anchorsFor(path.join(mount, "fix")).source).toBe(path.join(root, "work"));
+	} finally {
+		for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a linked ovnfs mount is resolved again after a failed call and after its link moves", () => {
+	const root = canonicalPath(fs.mkdtempSync(path.join(os.tmpdir(), "spheres-mount-")));
+	const state = path.join(root, "state"), mount = path.join(root, "mount"), first = path.join(root, "first"), second = path.join(root, "second");
+	const env = { OVNFS_MOUNT: process.env.OVNFS_MOUNT, OVNFS_STATE: process.env.OVNFS_STATE };
+	try {
+		fs.mkdirSync(state);
+		fs.mkdirSync(path.join(root, "work"));
+		fs.mkdirSync(path.join(first, "fix"), { recursive: true });
+		fs.mkdirSync(path.join(second, "fix"), { recursive: true });
+		fs.symlinkSync(first, mount);
+		fs.writeFileSync(path.join(state, "state.json"), JSON.stringify({ bases: [{ id: "b", dir: path.join(root, "work") }], checkouts: [{ name: "fix", base: "b" }] }));
+		Object.assign(process.env, { OVNFS_MOUNT: mount, OVNFS_STATE: state });
+		const source = (dir: string) => anchorsFor(path.join(dir, "fix")).source;
+		const realpath = fs.realpathSync;
+		const failing = spyOn(fs, "realpathSync").mockImplementation(((p: string, ...rest: []) => {
+			if (p === mount) throw Object.assign(new Error("stale handle"), { code: "ESTALE" });
+			return realpath(p, ...rest);
+		}) as typeof fs.realpathSync);
+		try { expect(source(first)).toBeUndefined(); }
+		finally { failing.mockRestore(); }
+		expect(source(first)).toBe(path.join(root, "work"));
+		fs.unlinkSync(mount);
+		fs.symlinkSync(second, mount);
+		expect(source(second)).toBe(path.join(root, "work"));
+	} finally {
+		for (const [key, value] of Object.entries(env)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+		fs.rmSync(root, { recursive: true, force: true });
+	}
 });

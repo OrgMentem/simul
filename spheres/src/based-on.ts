@@ -302,9 +302,11 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 	const bases = new Map<string, Raw>(), bundleRoles = new Map<string, BundleRole[]>();
 	// A linked child's own values that the resolved row replaces: `bad` for access lists, `notes` for the rest.
 	const bad: Problem[] = [], notes: Problem[] = [];
+	// Linked children whose template's deny cannot be read: their own sessions miss it.
+	const missed = new Set<string>();
 	const published = bundleSources(raw);
 	if (!Array.isArray(raw.spheres) || !Object.keys(links ?? {}).length && !Object.keys(published ?? {}).length)
-		return { raw, states, problems, bases, bundleRoles, bad, notes };
+		return { raw, states, problems, bases, bundleRoles, bad, notes, missed };
 	const source = entries(raw), current = new Map<string, Raw>();
 	const owners = templateOwners(source);
 	const bundleKey = bundleKeys(home);
@@ -364,6 +366,7 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 			bases.set(name, basis);
 			const selected = bundleOverrides(roles, overrides.bundles, bundleKey);
 			const values = withOverrides(basis, overrides, bundleKey, rolePaths(selected, bundleKey));
+			if (held.has("deny") || missed.has(parent)) missed.add(name);
 			const index = (raw.spheres as unknown[]).indexOf(child);
 			for (const field of fields) {
 				setField(result, field, held.has(field) ? child[field] : values[field]);
@@ -382,7 +385,7 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 		if (name !== undefined && name !== null && !current.has(name)) visit(name);
 	}
 	return { raw: { ...raw, spheres: raw.spheres.map(row => map(row) && source.get(row.name as string) === row
-		? current.get(row.name as string) ?? row : row) }, states, problems, bases, bundleRoles, bad, notes };
+		? current.get(row.name as string) ?? row : row) }, states, problems, bases, bundleRoles, bad, notes, missed };
 }
 
 export interface PrepareOptions {

@@ -1169,6 +1169,8 @@ export type StreamItem = {
 	failed: boolean?,
 	started: number?,
 	ended: number?,
+	-- How many agents a `task` call starts, when more than one.
+	agents: number?,
 	bg: string?,
 	job_end: number?,
 }
@@ -3045,6 +3047,7 @@ export type ProjectSpheres = { reg: any, agents: { [number]: { string } }, folde
 export type SphereMark = { sphere: string, path: string }
 
 export type ViewCtx = {
+	modal: boolean?, -- a modal layer with no `ui.sheet` covers the view (lib/modal.luau)
 	list: List?,
 	raw_list: List?, -- correctness work and spheres file editing never use the focus projection
 	visible: List?, -- one derived list for filtered lanes and their counts

@@ -711,10 +711,10 @@ local function body(ctx: any, v: View, f: Facts, open: boolean): { any }
 	}
 end
 
--- The sheet in the roster's layer, or nil. `open`: the open card's agent. A
--- send that Simul holds to ask (V.popped) opens it before your message. Nil
--- also clears a sheet whose agent has gone.
-function M.layer(ctx: any, open: any): any?
+-- The sheet in the roster's layer and its pane, or nil. `open`: the open card's
+-- agent. A send that Simul holds to ask (V.popped) opens it before your
+-- message. Nil also clears a sheet whose agent has gone.
+function M.layer(ctx: any, open: any): (any?, number?)
 	local ui = ctx.ui_root or ctx.ui
 	local s = state(ui)
 	local sheet = s.sheet
@@ -734,7 +734,7 @@ function M.layer(ctx: any, open: any): any?
 	end
 	local view, known = v :: View, f :: Facts
 	local props: any = { key = "compactsheet", role = "ar.coldpop", anchor = "center", size = "md", head = "", modal = true, actions = { outside = "compact-close=" .. sheet.pane } }
-	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") })
+	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane
 end
 
 local function find(nodes: { any }, key: string): number?
@@ -818,14 +818,27 @@ function M.act(roster: any, act: string, value: string?, run: (string, string?) 
 	return true
 end
 
--- Esc closes the sheet (and a send held to ask). True when it did.
+-- The pane whose sheet is up, or due for a send held to ask.
+local function shown(ui: any): number?
+	local s = state(ui)
+	if s.sheet ~= nil then return s.sheet.pane end
+	local pane = C.open_pane(ui)
+	return if pane ~= nil and VCold.popped(ui, pane) then pane else nil
+end
+
+-- Whether `M.layer` has a sheet to draw, if no other layer takes its place.
+function M.up(ui: any, list: any): boolean
+	local pane = shown(ui)
+	local agent = if pane ~= nil then agent_of(list, pane) else nil
+	return agent ~= nil and Menus.takes_compact(agent)
+end
+
+-- Esc closes the sheet on the screen (and a send held to ask). True when it did.
 function M.key(roster: any, key: any, run: (string, string?) -> ()): boolean
 	if type(key) ~= "table" or key.name ~= "escape" then return false end
-	local ui = roster.ui
-	local s = state(ui)
-	local pane = if s.sheet ~= nil then s.sheet.pane else C.open_pane(ui)
-	if s.sheet == nil and (pane == nil or not VCold.popped(ui, pane)) then return false end
-	return M.act(roster, "compact-close", tostring(pane), run)
+	local pane: number? = roster.compact_drawn
+	-- A sheet closed since that draw takes no key.
+	return pane ~= nil and pane == shown(roster.ui) and M.act(roster, "compact-close", tostring(pane), run)
 end
 
 return M

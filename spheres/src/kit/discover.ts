@@ -87,10 +87,14 @@ function checkedCell(item: KitItem, row: WorkerRow | undefined, result: WorkerRe
 	return { ...item, state: "closed", reason: other ? `Shadowed by ${other.path}` : NOT_LOADED };
 }
 
+/** An omp on PATH that starts another program cannot do so in the sandbox, which runs only the file it was given. */
+export const NEEDS_COMPILED = "Kit needs the compiled omp, not a script that starts it";
+
 /** Keep the child's own reason (a missing signal or a failed command) for the Kit page. Never retry here. */
 export function discoveryFailure(version: string | null, error: unknown): string {
 	const detail = error instanceof Error ? error.message : "";
 	const omp = version ? `omp ${version}` : "omp";
+	if (/sandbox-exec: execvp\(\) of .* failed: Operation not permitted/.test(detail)) return `Not checked with ${omp}: ${NEEDS_COMPILED}`;
 	if (detail.startsWith(DISCOVERY_TIMEOUT)) return `Not checked with ${omp}: ${detail}`;
 	if (detail.startsWith("Discovery command failed") || detail === NO_SANDBOX) return `Not checked with ${omp}: ${detail}`;
 	return `Not checked with ${omp}: discovery worker failed or reached its limit`;

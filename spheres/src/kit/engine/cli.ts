@@ -624,12 +624,14 @@ function claimJournal(ctx: LocalState, command: string, id: string | undefined) 
 /** On a host that does not manage the Kit, a link draft writes only this host's links, never inside the Kit folder. */
 function checkHostLocal(ctx: LocalState, j: Journal) {
 	const home = os.homedir(), kit = kitFolderOf(readSpheresFile(ctx.policy, home), home)?.path;
+	// The alias step names the configured path below its resolved parent.
+	const alias = kit && path.join(real(path.dirname(kit)), path.basename(kit));
 	const roots = [kit, j.plan.kitFolder?.path].flatMap(root => root ? [root, real(root)] : []);
 	const copy = j.plan.kitFolder?.path;
 	for (const step of j.plan.steps) {
 		const at = "path" in step && typeof step.path === "string" ? step.path : undefined;
 		// Making or removing the configured Kit path as this host's alias to a copy elsewhere touches no Kit.
-		if (step.type === "link" && at === kit && copy && !under(copy, kit) && path.resolve(path.dirname(at), step.target) === copy) continue;
+		if (step.type === "link" && alias && at === alias && copy && !under(copy, alias) && !under(alias, copy) && path.resolve(path.dirname(at), step.target) === copy) continue;
 		// Setup copies the clone's snapshot as this host's own spheres file, outside the Kit. Its Undo removes only the
 		// file that step created: the inverse checks the recorded identity and bytes.
 		if (step.type === "file" && at === ctx.policy && (j.plan.op === "init-existing" ? step.create : j.plan.op === "undo-init-existing" && !step.create && step.created) &&
@@ -1145,6 +1147,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (j.plan.source && !hasPrevious(j)) throw new RestoreGone("Kit no longer has the generation for this Undo");
 					checkBeforeUndo(shelfUndo(ctx, j));
 				},
+				recovers: (j: Journal) => ownerOnly(j) || linksHost(ctx, "recover", j.plan.id) || managedOn(readSpheresFile(ctx.policy, home), home) === undefined,
 			};
 			const rows = () => recentChanges(ctx, tools, managedOn(readSpheresFile(ctx.policy, home), home));
 			print({ version: KIT_PROTOCOL, entries: stat(ctx.dir) ? withJournal(ctx, rows) : [] });

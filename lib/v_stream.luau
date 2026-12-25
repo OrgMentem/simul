@@ -200,7 +200,8 @@ local function fold_text(g: Group, live: boolean, now: number): (string, number)
 				by[name] = 0
 				table.insert(order, name)
 			end
-			by[name] += 1
+			-- A refused call started none of its agents.
+			by[name] += if item.failed then 1 else item.agents or 1
 			if item.started ~= nil then
 				table.insert(spans, { item.started, math.max(item.started, item.ended or now) })
 			end

@@ -500,9 +500,11 @@ describe("settings blocks", () => {
 });
 
 test("reserved settings: model, provider, endpoint, credential and memory settings", () => {
-	for (const id of ["modelRoles", "retry.fallbackChains", "disabledProviders", "enabledModels", "task.agentModelOverrides", "mnemopi.mode", "memory.backend", "hindsight.apiUrl", "auth.broker.url", "compaction.remoteEndpoint", "task.agentAccountPools", "task.agentPrewalk", "advisor.enabled", "sharpshooter.model", "dev.autoqaPush.token", "prewalk.into", "prewalk.enabled", "task.prewalk", "live.voice", "speech.voice", "collab.autoStart", "share.store", "telemetry.otlpExportEnabled", "exa.enabled", "title.generator", "compaction.remoteStreamingV2Enabled"])
+	for (const id of ["modelRoles", "retry.fallbackChains", "disabledProviders", "enabledModels", "task.agentModelOverrides", "mnemopi.mode", "memory.backend", "hindsight.apiUrl", "auth.broker.url", "compaction.remoteEndpoint", "task.agentAccountPools", "task.agentPrewalk", "advisor.enabled", "sharpshooter.model", "dev.autoqaPush.token", "prewalk.into", "prewalk.enabled", "task.prewalk", "live.voice", "speech.voice", "collab.autoStart", "share.store", "telemetry.otlpExportEnabled", "exa.enabled", "title.generator", "compaction.remoteStreamingV2Enabled",
+		"searxng.basicUsername", "searxng.basicPassword", "dev.autoqaConsent", "compaction.methodOrder", "compaction.idleMethodOrder",
+		"spotlight.experiment.enabled", "task.agentSpotlightOverrides"])
 		expect(reservedSetting(id)).toBe(true);
-	for (const id of ["skills.manualSkills", "task.agentSoftRequestBudget", "tui.maxFps", "extensions", "compaction.reserveTokens"]) expect(reservedSetting(id)).toBe(false);
+	for (const id of ["skills.manualSkills", "task.agentSoftRequestBudget", "tui.maxFps", "extensions", "compaction.reserveTokens", "secrets.enabled", "dev.autoqa"]) expect(reservedSetting(id)).toBe(false);
 });
 
 describe("SIMUL_SPHERES", () => {

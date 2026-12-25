@@ -96,6 +96,13 @@ do
 		local ui: any = {}
 		AskKeys.focus(ui, { pane = 5 } :: any, form, form.live :: C.Live)
 		check("a note that omp opens on a form keeps the dialog keys", not AskKeys.stale(ui, note, false))
+		-- The same note on a plain question: the keys hold its words, not a form's card.
+		local plain: C.Dialog = { question = note.question, options = { "a", "b" }, live = { step = "question", multi = false, picked = {} } } :: any
+		AskKeys.focus(ui, { pane = 5 } :: any, plain, plain.live :: C.Live)
+		check("a note on a plain question keeps them too", not AskKeys.stale(ui, note, false) and not AskKeys.stale(ui, plain, false))
+		plain.question = "Another question"
+		AskKeys.focus(ui, { pane = 5 } :: any, plain, plain.live :: C.Live)
+		check("a note on another question takes them back", AskKeys.stale(ui, note, false))
 	end
 	local saved_note = (Ask.dialog(card("noted")).live :: C.Live).fields or {}
 	check("a saved note remains on an unchecked option", saved_note[2].notes ~= nil and saved_note[2].notes["1"] ~= nil)

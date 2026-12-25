@@ -40,7 +40,7 @@ It remembers which chips are on by ID. To take a provider out of Simul, delete i
 Check the chip and its facts in Projects to see whether a provider answers.
 Simul calls the program for one of these purposes:
 
-- **Describe.** Simul asks for the chip when it finds the program and again every 10 minutes. If the call fails, Simul tries again every 30 seconds. A describe answer updates the chip and leaves the facts in place. After you change the program, its new label or icon appears after the next call that describes it.
+- **Describe.** Simul asks for the chip when it finds the program and again every 10 minutes. If the call fails, Simul tries again every 30 seconds. A describe answer updates the chip and leaves the facts in place. After you change the program, its new label or icon appears after the next describe call or run that succeeds.
 - **Run.** Turn on the chip to ask for facts. Simul asks again when the requested folders change or the provider's `every` interval elapses. A provider can also run for missing counts while [**Forge**](layer-provider-contract.md#the-request) is on.
 - **Refresh.** Choose a `refresh` action to ask for facts again. The new call waits until the current call for that provider ends and a slot is free. If no pane has the layer on and **Forge** needs no counts from it, Simul does not run it.
 

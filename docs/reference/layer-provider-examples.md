@@ -49,7 +49,7 @@ When the script answers, [install it](layer-providers.md#install-a-provider). It
 
 If you use omp on the Mac, link the usage provider to see how much you spend on omp in each folder. Turn on **omp 7d**. Choose **Window** in the layer's sheet to switch among **24h**, **7d** and **30d**.
 
-The bars show costs and the row suggests cost and session count. The sheet also offers the share of failed requests, change in cost from the previous window, tokens, requests, last request and spend per hour or day. The card shows totals across folders. A session counts in the folder where omp opens it, including a subfolder or linked worktree.
+The bars show costs and the row suggests cost and session count. The sheet also offers the share of failed requests, change in cost from the previous window, tokens, requests and last request. A table, a list and the row on a project card also show a small chart of the spend per hour or day. The card shows totals across folders. A session counts in the folder where omp opens it, including a subfolder or linked worktree.
 
 The provider needs `sqlite3` and `jq`. If `omp` and `timeout` are on `PATH`, it gives `omp stats --summary` up to 20 seconds to update the index. The provider reads the index at `~/.omp/stats.db`, or where your omp profile or XDG data folder keeps it. If the index is missing, the run fails.
 

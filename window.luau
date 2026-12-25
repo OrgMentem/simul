@@ -3333,7 +3333,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 	-- alone (`request_dismissed`, by its `at`), not the working spell, so
 	-- its crew links stay and a later request or the turn's end shows again.
 	local request = agent.midturn
-	if (mode == "request" or mode == nil or mode == "snooze") and request ~= nil and request.at ~= nil and simul.mid_turn(agent) then
+	if (mode == "request" or mode == nil) and request ~= nil and request.at ~= nil and simul.mid_turn(agent) then
 		if fixture.enabled then
 			fixture.mark_request(agent.pane, "request_dismissed", request.at)
 		else
@@ -5535,6 +5535,11 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 			dismiss_pane(cx, agent, mode, nil, nil, at)
 			dirty = true
 		end
+		return
+	end
+	-- No snooze of a card that waits in the middle of its turn: nothing would
+	-- bring it back (Snooze.targets does not offer it; the request can be newer).
+	if mode == "snooze" and agent ~= nil and simul.mid_turn(agent) then
 		return
 	end
 	if crew and agent ~= nil and not simul.needs_you(agent) then

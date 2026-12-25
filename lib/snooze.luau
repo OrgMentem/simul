@@ -128,10 +128,12 @@ end
 
 -- The agents a snooze of `agent`'s card takes, the warmest first (a crew's
 -- warm members go before its cold ones, so a cold one never waits snoozed
--- alone: Snooze.to_wake). Empty when the card cannot be snoozed.
+-- alone: Snooze.to_wake). Empty when the card cannot be snoozed: also while it,
+-- or a member of its crew, waits for you in the middle of its turn. Such a
+-- request keeps no wake time, so its card would not come back.
 function Snooze.targets(list: C.List?, agent: C.Agent, now: number): { C.Agent }
 	if agent.crew == nil then
-		return if agent.lane == "needs" and warm_enough(agent, now) then { agent } else {}
+		return if agent.lane == "needs" and Model.mid_turn(agent) == nil and warm_enough(agent, now) then { agent } else {}
 	end
 	local crew = crew_of(list, agent)
 	if list == nil or crew == nil or crew.lane ~= "needs" then
@@ -142,6 +144,9 @@ function Snooze.targets(list: C.List?, agent: C.Agent, now: number): { C.Agent }
 	for _, pane in crew.needs do
 		local member = Model.by_pane(list.agents, pane)
 		if member ~= nil and own_lane(member) == "needs" then
+			if Model.mid_turn(member) ~= nil then
+				return {}
+			end
 			table.insert(out, member)
 			warm = warm or warm_enough(member, now)
 		end

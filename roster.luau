@@ -6761,8 +6761,7 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 				table.insert(panes, member.pane)
 			end
 			for _, member in targets do
-				local request = Model.mid_turn(member)
-				sent = make_action(roster, "dismiss", member.pane, nil, Model.on_card(member, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes, request = if request ~= nil then request.at else nil })) ~= nil or sent
+				sent = make_action(roster, "dismiss", member.pane, nil, Model.on_card(member, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes })) ~= nil or sent
 			end
 		else
 			local request = Model.mid_turn(agent)
@@ -6777,9 +6776,12 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	-- `mode` "snooze" (0.79.0) leaves as a dismissal does, marked snoozed, with
 	-- a shorter wake time when the cache has less than the setting's left.
 	local payload: any = if mode ~= nil then { mode = mode } else nil
+	if mode == "snooze" and agent ~= nil and Model.mid_turn(agent) ~= nil then
+		return -- the request came after the button was drawn (Snooze.targets)
+	end
 	-- A mid-turn request's card dismisses that request alone, so a finished
 	-- turn that came meanwhile stays (window.luau dismiss_agent).
-	local request = if agent ~= nil and (mode == nil or mode == "snooze") then Model.mid_turn(agent) else nil
+	local request = if agent ~= nil and mode == nil then Model.mid_turn(agent) else nil
 	if request ~= nil and request.at ~= nil then
 		payload = { mode = "request", at = request.at }
 	elseif agent ~= nil then

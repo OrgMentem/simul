@@ -28,7 +28,7 @@ also has the copies.
 | Command | Does |
 | --- | --- |
 | **Open pane** | Go to the agent's pane, on the device where you choose it. From the phone, the Mac's window goes there too. Only small panes and the phone show it; elsewhere, press `⏎`. A parked or exited agent does not have it. |
-| **Snooze** | Move an agent's card from **Needs you** to **Idle** until it wakes. For an agent that works but waits for you to act outside the chat, it does the same as **Dismiss**. |
+| **Snooze** | Move an agent's card from **Needs you** to **Idle** until it wakes. |
 | **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. An agent that works but waits for you to act outside the chat goes back to **Working**. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version* | Restart an idle agent on an older omp at once. If it has background jobs or subagents, a sheet asks first. If Simul does not know the target version, it shows **Restart on newer omp**. |
@@ -37,10 +37,11 @@ also has the copies.
 | **Leave crew (reports to you)** | Makes a child that reports to its parent report to you instead. |
 
 **Snooze** needs more than two minutes of cache time.
+A card that waits for you in the middle of its turn, for example to act outside the chat, has no **Snooze**: use **Dismiss**. The same holds for a crew with such a member.
 If omp can compact while idle, the snooze must end before compaction.
 On a [crew](../guide/crews.md) card, **Snooze** snoozes every member that needs you.
 It needs at least one of them with a warm cache.
-The card wakes when the first warm member reaches its wake time, or when a member needs you again. All its snoozed members wake together. A member that works but waits for you to act outside the chat is dismissed, not snoozed.
+The card wakes when the first warm member reaches its wake time, or when a member needs you again. All its snoozed members wake together.
 **Wake: back to needs you** also wakes them all.
 See [The prompt cache and cold returns](../decides/prompt-cache.md).
 

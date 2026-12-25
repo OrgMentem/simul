@@ -97,6 +97,16 @@ local mixed = crew_list({
 local picked = Snooze.targets(mixed, mixed.agents[1], now)
 check("a crew snooze takes the members that need you, warmest first", #picked == 2 and picked[1].pane == 12 and picked[2].pane == 11)
 check("a crew card is snoozed from any member", Snooze.can(mixed.agents[2], now, mixed) and not Snooze.can(mixed.agents[2], now))
+-- A request in the middle of a turn keeps no wake time: no Snooze there.
+local asking = { pane = 1, lane = "needs", state = "working", cache = hot, reason = { kind = "midturn", source = "signal", at = now - 5 } } :: any
+check("a card that waits in the middle of its turn is not snoozed", not Snooze.can(asking, now))
+asking.state, asking.reason = "idle", { kind = "asks", source = "signal" }
+check("the same card at the end of its turn is", Snooze.can(asking, now))
+local held = crew_list({
+	{ pane = 10, lane = "needs", state = "idle", cache = hot },
+	{ pane = 11, lane = "needs", state = "working", cache = hot, reason = { kind = "midturn", source = "signal", at = now - 5 } },
+})
+check("nor is a crew with such a member, from any member", not Snooze.can(held.agents[1], now, held) and not Snooze.can(held.agents[2], now, held))
 local all_cold = crew_list({ { pane = 10, lane = "idle", cache = hot }, { pane = 11, lane = "needs", cache = gone } })
 check("a crew that needs you only from cold members is not snoozed", not Snooze.can(all_cold.agents[1], now, all_cold))
 

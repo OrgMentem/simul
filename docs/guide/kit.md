@@ -246,9 +246,12 @@ The Kit folder and the configured spheres file must stay outside the move.
 The host that sets up the Kit folder manages it. The spheres file records that host by its host ID, not by its name.
 Copy the spheres file and the Kit folder to the other host. Leave out `secrets.sops.yaml`, `.git` and the host key.
 On the other host, the Kit page says **This Kit is managed on** and the name of the managing host.
-The page shows what omp loads, but it has no change actions.
+The page shows what omp loads, but it has no change actions while another host manages the Kit.
 A Kit command that changes files stops there and names the managing host.
 Make the change on the managing host, then copy the files again.
+To manage the Kit on this host instead, for example when the other host is gone, select **Manage here**, or run `simul kit owner claim --yes`.
+The other host stops managing the Kit once it reads this host's spheres file.
+You cannot claim a copy that omp-devbox-sync delivers: change that Kit on its managing host.
 An item whose secret the other host cannot read shows **Secret not readable on this host**.
 Kit secrets use post-quantum age keys (`age1pq1…`). A host that reads or writes them needs age 1.3 and sops 3.12 or later.
 

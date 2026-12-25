@@ -289,43 +289,40 @@ do
 	check("a held background row leaves the lanes", #rows == 1 and rows[1].pane == 8)
 end
 
--- A sent close of a closed window's row that the window refused (it works):
--- the row shows again at once, and its closed session goes.
-do
+-- A sent close stays out of sight until its answer, however long; a refusal
+-- shows it at once, an end that the list does not follow after SENT_MS, and
+-- a close with no answer after ANSWER_MS.
+for _, case in { "refused", "done", "none" } do
 	timers, clock = {}, 0
+	local shown = 0
 	local r, h = roster(), hooks({}, {})
+	h.order = function() shown += 1 end
+	r.closing = {}
 	r.list.background = { { pane = 9, window = "2", working = false } }
-	local s = sheet(9)
-	s.background = r.list.background[1]
-	r.ui.sheet = s
-	CloseUndo.hold(r, s, 9, h)
-	r.rc_landing["/s9"] = { file = "/s9", title = "", cwd = "", pane = 9, at = 0, state = "closed" }
+	for _, pane in { 3, 9 } do
+		local s = sheet(pane)
+		s.background, r.ui.sheet = if pane == 9 then r.list.background[1] else nil, s
+		CloseUndo.hold(r, s, pane, h)
+		r.closing["c" .. pane] = { pane = pane, at = CloseUndo.MS }
+	end
 	advance(CloseUndo.MS)
-	check("a sent background close hides its row", CloseUndo.view(r) ~= nil)
 	r.list.background[1].working = true
-	check("a refused background close shows its row again", CloseUndo.view(r) == nil and r.ui.close_held == nil)
-	check("a refused background close takes its closed session away", next(r.rc_landing) == nil)
-end
-
--- The refusal comes after SENT_MS (the row shows again, the flag long gone):
--- the window's `done` does not make its closed session resumable.
-do
-	timers, clock = {}, 0
-	local RecentClosed = require("../lib/recent_closed")
-	local r, h = roster(), hooks({}, {})
-	r.list.background = { { pane = 9, window = "2", working = false } }
-	local s = sheet(9)
-	s.background, r.ui.sheet = r.list.background[1], s
-	CloseUndo.hold(r, s, 9, h)
-	RecentClosed.land(r.rc_landing, { schema = require("../lib/contracts").SCHEMA, live = { { file = "/s9", pane = 9 } } }, 9, nil, "sent", 0)
-	advance(CloseUndo.MS)
-	RecentClosed.landed(r.rc_landing, 9, "closed")
-	advance(clock + CloseUndo.SENT_MS)
-	CloseUndo.view(r)
-	r.list.background[1].working = true
-	CloseUndo.view(r)
-	RecentClosed.merge(r.rc_landing, {}, 15, {}, { [9] = true })
-	check("a late refusal leaves nothing to resume", RecentClosed.landing(r.rc_landing, "/s9") == nil)
+	for _ = 1, 3 do advance(clock + CloseUndo.SENT_MS + 50) end
+	check("a sent close stays hidden until its answer (" .. case .. ")", CloseUndo.view(r)[3] ~= nil and CloseUndo.view(r)[9] ~= nil and shown == 0)
+	if case == "none" then
+		while clock < CloseUndo.MS + CloseUndo.ANSWER_MS + 3 * CloseUndo.SENT_MS do advance(clock + CloseUndo.SENT_MS + 50) end
+	else
+		r.closing = {}
+		if case == "refused" then
+			CloseUndo.refused(r, 3)
+			CloseUndo.refused(r, 9)
+			check("a refusal shows it at once", CloseUndo.view(r) == nil and r.ui.close_held == nil)
+		else
+			check("a close that ended waits for the list", CloseUndo.view(r)[3] ~= nil)
+		end
+		for _ = 1, 3 do advance(clock + CloseUndo.SENT_MS + 50) end
+	end
+	check("one still listed shows again, for the keys too (" .. case .. ")", CloseUndo.view(r) == nil and shown == 1 and #timers == 0, tostring(shown) .. " " .. #timers)
 end
 
 T.done()

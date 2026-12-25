@@ -240,6 +240,7 @@ return { run = function(R)
 	assert(order == "102,101,103", `a sent close is out of the order: {order}`)
 	R.perform(r, "step-card", nil, 1, nil)
 	assert(r.ui.open == 103, `j steps past the sent close: {r.ui.open}`)
+	R.absorb(r, r.outbox[#r.outbox].id, { status = "done", at = os.time() })
 	H.clock += Close.SENT_MS
 	for _, timer in table.clone(H.timers) do
 		if timer.ms == Close.SENT_MS + 50 then timer.fn() end
@@ -310,6 +311,7 @@ return { run = function(R)
 		for _, timer in table.clone(H.timers) do
 			if timer.ms == Close.MS then timer.fn() end
 		end
+		R.absorb(r, r.outbox[#r.outbox].id, { status = "done", at = os.time() })
 		if case.change then step(R, r, {}, case.change) end
 		focused()
 		table.clear(H.frames)

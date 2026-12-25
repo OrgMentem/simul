@@ -1457,6 +1457,13 @@ do
 	opts.fence = function(_, pane) if pane == a.pane then error("cannot read fence") end; return false end
 	Restart.normal(nil, { a, b }, opts)
 	assert(dispatches == 3 and not opts.restarting[a.pane] and not opts.restarting[b.pane])
+	-- One end for all: the panes that run omp now, and why the others do not.
+	local ends = {}
+	opts.done = function(ok, why, _, panes) table.insert(ends, { ok = ok, why = why, panes = panes }) end
+	Restart.normal(nil, { a, b }, opts)
+	Restart.normal(nil, { a }, opts)
+	assert(#ends == 2 and ends[1].ok and #ends[1].panes == 1 and string.find(ends[1].why, "Run: Simul cannot check", 1, true) == 1)
+	assert(not ends[2].ok and #ends[2].panes == 0 and ends[2].why ~= nil)
 end
 
 -- R18: a command from another roster cannot displace cancellation while

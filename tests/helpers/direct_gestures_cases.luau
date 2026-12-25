@@ -164,7 +164,7 @@ function Cases.run(R)
 	check("one idle agent's restart goes at once, with no sheet", roster.ui.sheet == nil and record ~= nil and record.act == "restart"
 		and #record.payload.targets == 1 and record.payload.targets[1].pane == 108)
 	check("it asks the window to stop omp only while the agent is still idle", record.payload.idle == true)
-	R.absorb(roster, record.id, { status = "done", gen = "window", at = os.time() })
+	R.absorb(roster, record.id, { status = "done", gen = "window", at = os.time(), panes = { 108 } })
 	check("its card lights once it is done", roster.arrived_at[108] ~= nil)
 	roster = fresh()
 	roster.ui.view, roster.ui.lane, roster.ui.cursor.idle = "agents", "idle", 108
@@ -216,9 +216,15 @@ function Cases.run(R)
 	end
 	check("a review over two windows gives each window its own", count(roster, "restart") == sent + 2 and windows[2] ~= windows[3], table.concat(windows, ","))
 	local pane = own.payload.targets[1].pane
-	R.absorb(roster, own.id, { status = "done", gen = "window", at = os.time(), detail = "skipped 1", skipped = { pane } })
-	check("a skipped agent's card does not light, and a notice says so", roster.arrived_at[pane] == nil
+	R.absorb(roster, own.id, { status = "making", gen = "window", at = os.time(), detail = "late" })
+	check("a restart that runs lights nothing", next(roster.arrived_at) == nil)
+	R.absorb(roster, own.id, { status = "done", gen = "window", at = os.time() + 1, panes = {} })
+	check("an agent that did not restart does not light, and a notice says so", roster.arrived_at[pane] == nil
 		and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, "not restarted", 1, true) ~= nil)
+	R.perform(roster, "restart", "107", nil, nil)
+	roster.ui.notice = nil
+	R.absorb(roster, last(roster, "restart").id, { status = "done", gen = "window", at = os.time(), panes = { 777 } })
+	check("a restarted agent lights where it runs now", roster.arrived_at[777] ~= nil and roster.arrived_at[107] == nil and roster.ui.notice == nil)
 
 	-- A background agent: idle, it comes here at once; working, the sheet
 	-- says its turn stops.

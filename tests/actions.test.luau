@@ -302,11 +302,12 @@ local function make_verbs(world)
 			if world.hold_close then world.close_done = done else done(true) end
 			return true, nil
 		end,
-		bring = function(_cx, pane, window, cwd, file, idle)
+		bring = function(_cx, pane, window, cwd, file, idle, done)
 			log("bring", pane, { window = window, cwd = cwd, file = file, idle = idle })
 			if world.bring_error ~= nil then
 				return false, world.bring_error
 			end
+			if world.hold_close then world.close_done = done else done(true) end
 			return true, nil
 		end,
 		close_background = function(_cx, pane, window, idle, done)
@@ -574,8 +575,9 @@ local function make_ctx(world, agents, gen: string?)
 		log("read", pane, { at = at, state = state, request = request })
 		return pane ~= 7
 	end
-	ctx.restart = function(_cx, targets, reason, idle)
+	ctx.restart = function(_cx, targets, reason, idle, done)
 		log("restart", nil, { targets = targets, reason = reason, idle = idle })
+		if world.hold_close then world.close_done = done else done(true, nil, nil, { targets[1].pane }) end
 	end
 	ctx.unpark = function(_cx, pane)
 		log("unpark", pane)
@@ -2672,6 +2674,49 @@ do
 		check("close parked: then its end says " .. case[2] .. " (" .. tostring(case[1]) .. ")", ack_of(acks, "900.b1.1").status == case[2], show(acks))
 	end
 
+	-- So with a bring and a restart, which has no pane of its own.
+	for _, case in {
+		{ "bring", { pane = 4294967298, payload = { window = "2", file = "/s1.jsonl" } }, "refused" },
+		{ "restart", { payload = { targets = { { pane = 5, identity = identity(5) } } } }, "making" },
+	} do
+		for _, ended in { { true, "done" }, { false, "failed" }, { "reload", "failed" } } do
+			Actions.reset()
+			world = new_world()
+			world.hold_close = true
+			ctx = make_ctx(world, { row(5) })
+			ctx.background = { { pane = 4294967298, window = "2", title = "PILOT", project = "", cwd = "/work/pilot", file = "/s1.jsonl", working = false, since = 1 } }
+			local one, two = rec("900.b1.1", case[1], case[2]), rec("900.b1.2", case[1], case[2])
+			acks = cycle(box({ one }), nil, ctx)
+			check(case[1] .. ": no `done` while its process runs", ack_of(acks, "900.b1.1").status == "making", show(acks))
+			acks = cycle(box({ one, two }), acks, ctx)
+			check(case[1] .. ": a second one beside it", ack_of(acks, "900.b1.2").status == case[3], show(acks))
+			acks = cycle(box({ one }), acks, ctx)
+			world.close_done(true) -- the second restart's, whose record is gone
+			acks = cycle(box({ one }), nil, ctx)
+			check(case[1] .. ": another record's end is not its own", ack_of(acks, "900.b1.1").status == (if case[1] == "bring" then "done" else "making"), show(acks))
+			Actions.reset()
+			acks = cycle(box({ one }), nil, ctx)
+			if ended[1] == "reload" then Actions.reset() else world.close_done(ended[1], if ended[1] then nil else "why", nil, { 7 }) end
+			acks = cycle(box({ one }), acks, ctx)
+			local ack = ack_of(acks, "900.b1.1")
+			check(case[1] .. ": its end says " .. ended[2] .. " (" .. tostring(ended[1]) .. ")", ack.status == ended[2]
+				and (ended[1] == "reload" or ack.panes[1] == 7) and (ended[1] ~= false or ack.detail == "why"), show(ack))
+		end
+	end
+
+	-- An end that comes before the act's own answer runs nothing again.
+	Actions.reset()
+	world = new_world()
+	ctx = make_ctx(world, { row(5) })
+	local once = rec("900.b1.1", "restart", { payload = { targets = { { pane = 5, identity = identity(5) } } } })
+	local woken = 0
+	ctx.wake = function() woken += 1; if woken < 5 then cycle(box({ once }), nil, ctx) end end
+	ctx.restart = function(_cx, _targets, _reason, _idle, done)
+		done(false, "already restarting", {}, {})
+	end
+	acks = cycle(box({ once }), nil, ctx)
+	check("restart: one that ends at once is asked once", woken == 0 and ack_of(acks, "900.b1.1").detail == "already restarting", tostring(woken))
+
 	-- A parked agent the block saw at work closes: you confirmed it.
 	Actions.reset()
 	world = new_world()
@@ -4346,16 +4391,6 @@ end
 do
 	Actions.reset()
 	local world = new_world()
-	local ctx = make_ctx(world, { row(5), row(8) })
-	ctx.restart = function() return { 8 } end
-	local both = box({ rec("900.b1.2", "restart", { payload = { targets = { { pane = 5, identity = identity(5) }, { pane = 8, identity = identity(8) } } } }) })
-	local partly = ack_of(cycle(both, nil, ctx), "900.b1.2")
-	check("restart: a target the window left alone counts as skipped", partly.status == "done" and partly.detail == "skipped 1" and partly.skipped[1] == 8, show(partly))
-end
-
-do
-	Actions.reset()
-	local world = new_world()
 	local ctx = make_ctx(world, { row(5), row(6), row(7), row(8) })
 	world.fresh[6] = row(6, "working", 200)
 	local targets = {
@@ -4369,7 +4404,7 @@ do
 	local acks = cycle(box({ rec("900.b1.1", "restart", { payload = { targets = targets } }) }), nil, ctx)
 	local ack = ack_of(acks, "900.b1.1")
 	local call = last_call(world, "restart")
-	check("restart: done, with the skipped count", ack.status == "done" and ack.detail == "skipped 5" and #ack.skipped == 3, show(ack))
+	check("restart: done, with the panes that restarted", ack.status == "done" and #ack.panes == 1 and ack.panes[1] == 5, show(ack))
 	check("restart: the callback gets only the matching target", call ~= nil and #call.targets == 1 and call.targets[1].pane == 5 and call.targets[1].identity.since == 100, show(call))
 	check("restart: each listed target is read fresh once", count(world, "agent", 5) == 1 and count(world, "agent", 6) == 1 and count(world, "agent", 7) == 0)
 

@@ -3591,7 +3591,7 @@ function Cross.background_works(pane: number, why: string)
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
-local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read_agent: ((WindowCx, number) -> any)?)
+local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read_agent: ((WindowCx, number) -> any)?, ended: ((boolean, string?, any?, { number }?) -> ())?)
 	local success_toast = palette == true
 	if success_toast then
 		local focused = cx.session:focused()
@@ -3612,11 +3612,12 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read
 		if success_toast then -- c11-ok: fixture palette restart with no roster in view.
 			cx:toast("info", string.format("Fixture restarted %d agents", #done), "No real omp process is restarted.")
 		end
+		if ended ~= nil then ended(true, nil, cx, panes) end
 		return
 	end
 	Cross.Restart.normal(cx, targets, {
 		cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
-		read_agent = read_agent,
+		read_agent = read_agent, done = ended,
 		restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
 		versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
 	})
@@ -4713,11 +4714,12 @@ local real_verbs = {
 	-- A background agent here (BRING_SCRIPT, started here): once its pane in
 	-- the closed window has closed and its omp exited, omp resumes the session
 	-- in a new tab here, moved into its project's session
-	-- (lib/project_session.luau), as a resumed past session is. Each failure is a toast.
+	-- (lib/project_session.luau), as a resumed past session is. Each failure is a
+	-- toast, and `done` gets the end.
 	-- `idle`: the pane closes only while it is not working (BRING_SCRIPT);
 	-- one that started working, or that Tern cannot show idle, keeps
 	-- working there, and its row says it works, so the next Bring reviews it.
-	bring = function(cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?): (boolean, string?)
+	bring = function(cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		if Cross.FolderMove.fenced(cwd, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
 		if cli == nil then
@@ -4750,6 +4752,7 @@ local real_verbs = {
 					if at then
 						at:toast("error", title, reason)
 					end
+					done(false, if closed then title else reason, at)
 				end
 				local closed, title, reason = simul.bring_failure(result.status, result.timed_out, result.stdout or "", result.stderr or "", label, limit_s)
 				if result.timed_out and not closed then
@@ -4770,15 +4773,19 @@ local real_verbs = {
 			background_done(pane)
 			if now_cx == nil then
 				tern.log.warn("simul: no window to resume a background agent in", tostring(pane))
+				done(false, "Simul closed it there but had no window to resume it in")
 				return
 			end
 			local opened, why = open_omp(now_cx, cwd, file)
 			if opened == nil then
 				-- Its pane there is closed: its session is a past one of its project now.
-				now_cx:toast("error", "Simul closed it in " .. window_label(window) .. " but could not resume it here", why)
+				local title = "Simul closed it in " .. window_label(window) .. " but could not resume it here"
+				now_cx:toast("error", title, why)
+				done(false, title, now_cx)
 				return
 			end
 			Cross.to_session(now_cx, opened, cwd, "a brought agent")
+			done(true, nil, now_cx)
 		end)
 		if not started then
 			return false, "cannot run /bin/sh: " .. plain_error(err)
@@ -5314,10 +5321,11 @@ local fixture_verbs = {
 	end,
 	-- The fixture's background agents leave its scenario; one brought here
 	-- comes back as an idle agent with that title.
-	bring = function(_cx: any, pane: number, _window: string, cwd: string, file: string, _idle: boolean?): (boolean, string?)
+	bring = function(_cx: any, pane: number, _window: string, cwd: string, file: string, _idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local ok, err = fixture.verbs.bring(pane, cwd, file)
 		if ok then
 			background_done(pane)
+			done(true)
 		end
 		return ok, err
 	end,
@@ -5626,7 +5634,7 @@ function Cross.restart_reader(named: { [number]: string }, polled: boolean?)
 		return if fresh == nil then nil else { state = fresh.state, new_work = Cross.new_work(pane, named[pane]) }
 	end
 end
-local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?): { number }
+local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?, done: (boolean, string?, any?, { number }?) -> ())
 	local idle_only = restart_reason == "feed" or idle == true
 	local named: { [number]: string } = {}
 	safe_poll(cx)
@@ -5634,7 +5642,6 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		error("cannot restart from a stale roster: " .. last_error, 0)
 	end
 	local ready: { Agent } = {}
-	local left_out: { number } = {}
 	local first_reason: string? = nil
 	for _, target in targets do
 		local fresh, failure = active_verbs.agent(cx, target.pane)
@@ -5661,17 +5668,14 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 		if reason == nil and agent ~= nil then
 			table.insert(ready, agent)
 		else
-			table.insert(left_out, target.pane)
 			first_reason = first_reason or reason
 		end
 	end
 	if #ready == 0 then
 		error("none of these agents can restart now" .. (if first_reason ~= nil then ": " .. first_reason else ""), 0)
 	end
-	restart(cx, ready, nil, if idle_only then Cross.restart_reader(named) else nil)
+	restart(cx, ready, nil, if idle_only then Cross.restart_reader(named) else nil, done)
 	dirty = true
-	-- The roster says so (`ack.skipped`), and lights the others.
-	return left_out
 end
 
 -- Brings a parked agent back as the last tab of the current session. A
@@ -5737,7 +5741,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 						elseif now_cx == nil then "no window to resume it in"
 						else nil
 					if why == nil then
-						local brought, failure = real_verbs.bring(now_cx, pane, "", cwd, file)
+						local brought, failure = real_verbs.bring(now_cx, pane, "", cwd, file, nil, function() end)
 						why = if brought then nil else (failure or "could not restart it here")
 					end
 					if why ~= nil then

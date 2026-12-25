@@ -7,9 +7,10 @@
 -- call); the block half (roster) renders and owns the roster's UI state (2 s per
 -- call); the host half reads transcripts and runs the classifier.
 --
--- kv rules: `tern.kv` has only `get` and `set`, so every key below has ONE
+-- kv rules: `tern.kv` has only `get` and `set`, so a key has ONE
 -- writer and is named after an id both sides already know (a roster pane, a
--- window key). Every value carries `schema`; a reader ignores any other value.
+-- window key), or its comment names its writers, which use `Kv.shared`. Most
+-- values carry `schema`, and a reader ignores any other value.
 -- The 0.13 keys (`roster`, `roster_action`, `roster_handled`) have no reader
 -- and no writer; `tools/kv-sweep.sh` removes them, and leaked lists of closed
 -- rosters (`roster_v2:<pane>`, `store_v1:roster_v2:<pane>` and its slot
@@ -205,7 +206,7 @@ function Contracts.runs_key(window_key: string?): string
 end
 -- Your own commands by folder, `{ [cwd]: { { label, cmd } } }`: every window
 -- writes it (`Kv.shared`). Your pins by folder, `{ [cwd]: { key } }` in
--- your order: the host half's rosters write it.
+-- your order: the rosters write it, and a window after a folder move.
 Contracts.RUN_CMDS_KEY = "run_cmds_v1"
 Contracts.RUN_PINS_KEY = "run_pins_v1"
 -- One run (lib/runs.luau): a shell pane in the deck, running `cmd` in `cwd`.

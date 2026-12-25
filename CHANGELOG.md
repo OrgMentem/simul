@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.490.0
+
+- When the session in a pane changes at the moment that you send from its card (`/new`, `/resume`, a fork), omp refuses the text, and the card keeps it and says why. Press Send again to send it to the session that is there now. Restart the omp session to get all of this.
+- Spheres: A folder move with a Kit folder that stopped half-way can finish after you edit the spheres file; before, Kit could stay locked. If Kit is locked by such a move now, choose **Retry**.
+
 ## Changes in 0.489.0
 
 - The card of an omp on another host holds the whole conversation too: scroll up, or use the pill, to read your older turns. The other host reads its session itself and sends the parts you look at.

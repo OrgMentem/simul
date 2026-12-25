@@ -224,7 +224,10 @@ function V.drew(ui: any, pane: number, rows: { any }, open: boolean)
 	local pending = s.held[pane]
 	if pending == nil or pending.stage ~= "offer" then return end
 	local words = said(pending.offer)
+	-- No words yet: the sheet appears by itself (the judge's late answer), so
+	-- its first drawing starts the pause, as a change does.
 	local changed = words ~= pending.words
+	pending.appeared = pending.words == nil or pending.appeared and not changed
 	if open and pending.seen ~= nil then
 		for id, price in prices do changed = changed or money(price) ~= money(pending.seen[id]) end
 	end
@@ -232,10 +235,10 @@ function V.drew(ui: any, pane: number, rows: { any }, open: boolean)
 	pending.words, pending.seen = words, if open then prices else nil
 end
 
--- Whether a press of the held send's sheet was refused: the sheet says so.
-function V.refused(ui: any, pane: number): boolean
+-- Why a press of the held send's sheet was refused: the sheet says so.
+function V.refused(ui: any, pane: number): string?
 	local pending = state(ui).held[pane]
-	return pending ~= nil and pending.refused == true
+	return if pending ~= nil then pending.refused else nil
 end
 
 -- A held send's sheet can stay open while the cache expires or the model
@@ -454,7 +457,8 @@ local function pick_held(roster: any, pane: number, way: string)
 	local seen = if pending.seen ~= nil then pending.seen[way] else nil
 	if pending.words ~= said(pending.offer) or seen ~= nil and money(seen) ~= money(price_of(f, way))
 		or pending.changed_at ~= nil and tern.now() - pending.changed_at < C.LIMIT.approval_arm_ms then
-		pending.refused = true
+		pending.refused = if pending.appeared then "This just appeared. Nothing was sent."
+			else "The price or recommendation changed. Nothing was sent."
 		redraw(roster)
 		return
 	end
@@ -620,7 +624,6 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			run_plan(roster, pane, pending, plan_for(now_facts, decision.rule))
 		else
 			count(1, 0, 0)
-			pending.words = said(pending.offer)
 			pending.stage = "offer"
 			s.pop[pane] = true
 			redraw(roster)

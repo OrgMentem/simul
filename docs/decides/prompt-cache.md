@@ -261,7 +261,8 @@ The recommendation follows the facts while the sheet is open, for example when
 the full context's cache expires or the model changes. The cache is per model,
 so another model has no cached full context. A `⏎` or tap just after the words
 or a price on the sheet change sends nothing, and the sheet says so: read it,
-then press again.
+then press again. A sheet that opens by itself, after the judge's answer, also
+takes no press for its first half second.
 
 ## Cold agents without a summary
 

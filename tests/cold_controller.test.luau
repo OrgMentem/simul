@@ -123,6 +123,14 @@ do
 	check("Done again keeps the plan", V.line({ ui = roster2.ui, now = 1 }, agent2).p.total == "on send: keep summary")
 end
 
+-- The sheet that asks before the send (lib/compact_sheet.luau) for a send
+-- Simul holds, and its layer.
+local function drawer(roster: any, _agent: any): boolean
+	return V.popped(roster.ui, 7)
+end
+local function sheet(roster: any, agent: any): any
+	return Sheet.layer({ ui = roster.ui, list = roster.list, now = os.time() }, agent)
+end
 -- A send with no plan: the judge's verdict, then the drawer or the send.
 local function judged(jev: number, ask: string?, message: string?, own: boolean?)
 	local roster, agent, calls, advance, _, _, store = make()
@@ -133,15 +141,12 @@ local function judged(jev: number, ask: string?, message: string?, own: boolean?
 	local request = store[Bridge.request_key(roster.pane)]
 	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, message :: string, { ok = true, unrecoverable = jev }) }
 	advance(100)
+	-- A sheet the judge opens takes a press once it has shown a moment.
+	if V.popped(roster.ui, 7) then
+		sheet(roster, agent)
+		advance(600)
+	end
 	return roster, agent, calls, advance, sent
-end
--- The sheet that asks before the send (lib/compact_sheet.luau) for a send
--- Simul holds, and its layer.
-local function drawer(roster: any, _agent: any): boolean
-	return V.popped(roster.ui, 7)
-end
-local function sheet(roster: any, agent: any): any
-	return Sheet.layer({ ui = roster.ui, list = roster.list, now = os.time() }, agent)
 end
 -- The same sheet with its other choices open.
 local function choices(roster: any, agent: any): any
@@ -271,6 +276,8 @@ do
 	local request = store[Bridge.request_key(roster.pane)]
 	store[Bridge.result_key(roster.pane)] = { id = request.id, decision = Cold.decide(agent.compaction, submitted, { ok = true, unrecoverable = 0.65 }) }
 	advance(100)
+	sheet(roster, agent)
+	advance(600)
 	V.act(roster, "cold-pick", "7:keep", function() end)
 	check("the held send uses the captured prediction", received == submitted and #calls == 1 and calls[1].payload.text == submitted)
 	check("the send keeps the captured text until its receipt", draft.sent_text == submitted and draft.buf.text == submitted)
@@ -524,6 +531,15 @@ do
 	advance7(100)
 	roster7.ui.open, roster7.compact_drawn = 7, 7
 	check("a held send's sheet takes the place of an open Compact context", string.find(words(sheet(roster7, agent7)), "Before your message", 1, true) ~= nil)
+	local function tap() Sheet.act(roster7, "compact-pick", "7:snap", function(act: string, value: string?) V.act(roster7, act, value, function() end) end) end
+	tap()
+	local early = words(sheet(roster7, agent7))
+	check("a tap as the judge's sheet appears runs nothing and says why", #calls7 == 0 and V.popped(roster7.ui, 7)
+		and string.find(early, "This just appeared. Nothing was sent.", 1, true) ~= nil, calls7[1] or early)
+	advance7(599)
+	tap()
+	check("still nothing just under the pause", #calls7 == 0)
+	advance7(600)
 	agent7.model_key, agent7.current_model = SONNET, SONNET
 	V.sync(roster7)
 	sheet(roster7, agent7)

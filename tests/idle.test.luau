@@ -217,6 +217,8 @@ do
 		return Feed.obs({ model = model, cache = { at = 1000, provider = "anthropic", model = "claude-opus-5-5", reset = "compaction" } } :: any).reset
 	end
 	check("the feed's compaction reset is a model reset under another model", fed("anthropic/claude-sonnet-5-5") == "model")
+	check("a cache with no model name counts no switch", Feed.obs({ model = "anthropic/claude-sonnet-5-5",
+		cache = { at = 1000, provider = "anthropic", reset = "compaction" } } :: any).reset == "compaction")
 	check("and stays a compaction reset under the cache's model", fed("anthropic/claude-opus-5-5") == "compaction")
 end
 

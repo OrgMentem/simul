@@ -650,7 +650,7 @@ function Feed.obs(value: Value): any
 	-- The feed's compaction reset hides a later model switch, and the cache is
 	-- per model: the context from before the compaction is not cached there.
 	local reset = cache.reset
-	if reset == "compaction" and value.model ~= nil and value.model ~= cache.model
+	if reset == "compaction" and value.model ~= nil and cache.model ~= nil and value.model ~= cache.model
 		and value.model ~= (cache.provider or "") .. "/" .. (cache.model or "") then
 		reset = "model"
 	end

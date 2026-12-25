@@ -740,7 +740,8 @@ function M.layer(ctx: any, open: any): (any?, number?, any?)
 	local view, known = v :: View, f :: Facts
 	if view.mode == "send" then
 		VCold.drew(ui, sheet.pane, view.rows, s.more[sheet.pane] == true)
-		if VCold.refused(ui, sheet.pane) then table.insert(view.notes, 1, "The price or recommendation changed. Nothing was sent.") end
+		local refused = VCold.refused(ui, sheet.pane)
+		if refused ~= nil then table.insert(view.notes, 1, refused) end
 	end
 	local props: any = { key = "compactsheet", role = "ar.coldpop", anchor = "center", size = "md", head = "", modal = true, actions = { outside = "compact-close=" .. sheet.pane } }
 	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane, if view.mode == "send" then VCold.asking(ui, sheet.pane) else nil

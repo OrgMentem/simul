@@ -4736,6 +4736,9 @@ local function field_key(roster: Roster, key: any)
 		end
 	elseif sheet.kind == "new" and extra.form ~= nil then
 		local filtering = extra.step == 1
+		-- While the start runs the form closes with the message it sent: more
+		-- text would go with it (also in lib/native.luau and `paste_target`).
+		if not filtering and extra.pending ~= nil then return end
 		local buf = if filtering then extra.filter else extra.form.prompt
 		if buf == nil then return end
 		local result, payload = (TextEdit.key :: any)(buf, key, not filtering)
@@ -6316,7 +6319,7 @@ local function paste_target(roster: Roster): (any?, C.Draft?)
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local extra = Route.extra(sheet)
-		if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil then
+		if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil and extra.pending == nil then
 			return extra.form.prompt, nil
 		end
 		return nil, nil

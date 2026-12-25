@@ -128,7 +128,7 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		elseif sheet.kind == "new" and extra.form ~= nil then
 			filtering = extra.step == 1
 			prompt = not filtering
-			buf = if filtering then extra.filter else extra.form.prompt
+			buf = if filtering then extra.filter elseif extra.pending ~= nil then nil else extra.form.prompt
 			single = filtering
 		end
 		if buf == nil then

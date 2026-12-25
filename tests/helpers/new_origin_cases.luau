@@ -7,6 +7,7 @@ local H = require("./focus_runtime")
 local Route = require("../../lib/route")
 local TextEdit = require("../../lib/textedit")
 local sample = require("../samples/model")
+local Sheets = require("../../lib/v_sheets")
 local Cases = {}
 
 local function check(name, ok, detail)
@@ -456,6 +457,25 @@ function Cases.run(R)
 	R.acks(r, os.time())
 	check("a lost message with no file still shows the toast", title == "Simul does not know if the session resumed"
 		and copied == nil, tostring(title))
+	-- The form takes no text while its start runs: it closes with what it sent.
+	ui.sheet, ui.leaving, ui.page = nil, nil, nil
+	table.clear(r.outbox)
+	tap("new-here", "/work/papyrus")
+	local open = Route.extra(ui.sheet)
+	local function letters(text)
+		for c in string.gmatch(text, ".") do H.block.key(r, { name = c, text = c }, H.cx) end
+	end
+	letters("fix it")
+	tap("sheet-do")
+	check("the start is on its way", open.pending ~= nil and r.outbox[#r.outbox].payload.prompt == "fix it")
+	letters(" and test")
+	H.block.key(r, { name = "paste", text = string.rep("a long line\n", 60) }, H.cx)
+	H.block.event(r, { ev = "edit", id = Sheets.field_path(ui.sheet), from = 0, to = 0, len = 6, text = "x", cursor = 1 }, H.cx)
+	check("the form takes no more text", open.form.prompt.text == "fix it", open.form.prompt.text)
+	R.absorb(r, open.pending, { status = "refused", detail = "no such directory", gen = "window", at = os.time() })
+	letters(" now")
+	check("and takes it again after a refusal", open.pending == nil and open.form.prompt.text == "fix it now", open.form.prompt.text)
+
 	ui.sheet = nil
 	Past.set({})
 

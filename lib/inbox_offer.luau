@@ -111,7 +111,7 @@ function O.target(ui: any): string?
 	local sheet = ui.sheet
 	if sheet ~= nil then
 		local extra = require("./route").extra(sheet)
-		return if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil then "f" else nil
+		return if sheet.kind == "new" and extra.step == 2 and extra.form ~= nil and extra.pending == nil then "f" else nil
 	end
 	local pane = ui.editing or ui.open
 	return if pane ~= nil then "r" .. tostring(pane) else nil

@@ -992,7 +992,8 @@ is larger, it sheds these fields in order and stops when the document fits:
 1. `turn.last.by_user` (removed; the reader then shows no interruption note for an aborted turn).
 2. Every `turn.items[].out`.
 3. Every thought item's `text`.
-4. Every `turn.items[].full`.
+4. Every `turn.items[].full`, and every `more` (the other files of an edit)
+   in `turn.items`, `tool`, `tools` and `subagents[].tool`.
 5. Oldest stream items, one at a time, increasing `turn.items_omitted`.
 6. Every job's `caption`.
 7. Every `tools[].full` (`null`, with `tools_full_omitted = true`).

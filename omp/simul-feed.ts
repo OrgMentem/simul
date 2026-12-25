@@ -708,7 +708,7 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 		const message = obj(obj(item)?.message);
 		if (message?.role === "assistant") newest = obj(item);
 		const id = message?.role === "toolResult" ? str(message.toolCallId) : null;
-		if (id !== null) results.set(id, haltOf(message?.details, message?.content) ?? message?.isError === true);
+		if (id !== null) results.set(id, message?.isError === true ? haltOf(message.details, message.content) ?? true : false);
 	}
 	// The answer row of the turn's part so far (its id, or null for none),
 	// and a fresh count for the next part.
@@ -5412,7 +5412,13 @@ class Feed {
 			() => { if (doc.turn.last) delete doc.turn.last.by_user; },
 			() => { for (const item of doc.turn.items) delete item.out; },
 			() => { for (const item of doc.turn.items) if (item.k === "think") delete item.text; },
-			() => { for (const item of doc.turn.items) delete item.full; },
+			() => {
+				// The other files of an edit, up to 49 paths in each call.
+				for (const item of doc.turn.items) { delete item.full; delete item.more; }
+				for (const t of doc.tools) delete t.more;
+				if (doc.tool) delete doc.tool.more;
+				for (const row of doc.subagents) if (row.tool) delete row.tool.more;
+			},
 			() => {
 				while (doc.turn.items.length > 0 && Buffer.byteLength(JSON.stringify(doc)) > MAX_BYTES) {
 					doc.turn.items.shift();

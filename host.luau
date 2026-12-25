@@ -245,6 +245,7 @@ local Proc = {
 	last_read = nil :: number?, -- the pane whose transcript was read last (next_extract)
 	info = {} :: { [number]: any },
 	due = {} :: { [number]: number },
+	unanswered = {} :: { [number]: number }, -- by pane: the looks in a row that gave no answer
 	looked = {} :: { [number]: number },
 	program = {} :: { [number]: string },
 	-- The panes whose link went and whose transcript memos are not yet
@@ -2688,10 +2689,13 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 								decoded, info = pcall(tern.json.decode, rest)
 							end
 							if decoded and type(info) == "table" then
-								Proc.info[pane] = info
+								Proc.info[pane], Proc.unanswered[pane] = info, nil
 							else
-								-- No answer for this pane: what was known stands.
-								Proc.due[pane] = tern.now() + 30000
+								-- No answer for this pane: what was known stands. Asked
+								-- again three times, then with the heartbeat only.
+								local tries = (Proc.unanswered[pane] or 0) + 1
+								Proc.unanswered[pane] = tries
+								if tries <= 3 then Proc.due[pane] = tern.now() + 30000 end
 							end
 						end
 					end
@@ -2798,6 +2802,9 @@ local function check_versions()
 		if not current[pane] then
 			Proc.due[pane] = nil
 		end
+	end
+	for pane in Proc.unanswered do
+		if not current[pane] then Proc.unanswered[pane] = nil end
 	end
 	for pane in Proc.looked do
 		if not current[pane] then

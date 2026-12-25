@@ -3587,6 +3587,12 @@ do
 	local page = Kit.init({}, git_api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function(p) opened = p end,
 		copy = function(t) copied = t end })
 	local mac, phone = { cols = 145, rows = 45 }, { cols = 48, rows = 45 }
+	local function has_act(root, act)
+		if not root then return false end
+		if root.p and root.p.actions and root.p.actions.click == act then return true end
+		for _, child in root.c or {} do if has_act(child, act) then return true end end
+		return false
+	end
 	local function find(root, value)
 		if not root then return nil end
 		if root.p and (root.p.text == value or root.p.head == value or root.p.title == value) then return root.p end
@@ -3711,6 +3717,15 @@ do
 	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 0 })) end
 	check("and the chip names it", chip("Pushed main · abc1234 · Git") ~= nil)
 	refresh(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 }))
+	click("kit-g-push")
+	reply({ version = 1, refused = "Push rejected", push = { reason = "non-fast-forward", detail = "Updates were rejected" } })
+	sheet = sheet_or_item(page, mac)
+	check("a rejected push leads to the remote and the history", has_act(sheet, "kit-g-open"))
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 })) end
+	click("kit-g-open")
+	check("and the link opens the Git sheet with the remote", page.git.form.screen == "repo" and page.git.form.remote.text == "u")
+	click("kit-g-close")
+	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "u" }, ahead = 2 })) end
 	click("kit-g-push")
 	reply({ version = 1, refused = "Push rejected", push = { reason = "non-fast-forward", detail = "Updates were rejected" } })
 	sheet = sheet_or_item(page, mac)

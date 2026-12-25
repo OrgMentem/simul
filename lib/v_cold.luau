@@ -181,6 +181,13 @@ end
 local function deliver(roster: any, pane: number, pending: any)
 	local s = state(roster.ui)
 	if s.held[pane] ~= pending then return end
+	-- Never to another omp session, also after a wait.
+	local agent = agent_of(roster, pane)
+	if agent == nil or agent.omp_session ~= pending.session then
+		stop(roster, pane)
+		redraw(roster)
+		return
+	end
 	-- The card asks something else now (`still`): the send goes nowhere and
 	-- leaves neither its text nor a bypass behind. So does a field that
 	-- changed with no key of V.key's (an image, a long paste, a quote): it

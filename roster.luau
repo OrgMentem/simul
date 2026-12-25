@@ -6135,6 +6135,9 @@ end
 -- lib/pastes.luau), at the field's cursor. A paste whose file cannot be
 -- written goes in as text.
 local function attach_token(roster: Roster, buf: any, draft: C.Draft?, path: string?, text: string?)
+	-- An attachment is an edit: it ends a cold hold, as a typed key does,
+	-- before its token takes the text the hold gives back.
+	if draft ~= nil then require("./lib/v_cold").cancel(roster, draft.pane, "the draft changed") end
 	local token: string? = nil
 	if text ~= nil then
 		roster.pastes += 1
@@ -6154,9 +6157,7 @@ local function attach_token(roster: Roster, buf: any, draft: C.Draft?, path: str
 	if token == nil then
 		return
 	elseif draft ~= nil then
-		-- An attachment is an edit: it ends a cold hold, as a typed key does,
-		-- and text typed for a console stays its answer.
-		require("./lib/v_cold").cancel(roster, draft.pane, "the draft changed")
+		-- Text typed for a console stays its answer.
 		local before, was = draft.buf.text, Reply.console(draft)
 		Reply.insert(draft, token)
 		local owner = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)

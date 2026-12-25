@@ -153,12 +153,13 @@ end
 local ASIDE = "Not sent: set aside for a question"
 local SWAPPED = "Not sent: swapped for the text you took back"
 local CONSOLE = "Not sent: typed for a console"
+local CARRIED = "Not sent: came with the agent from its old pane"
 
 -- Whether a field's or a row's state is a send's warning, which stays with its
 -- text.
 local function warns(state: string, detail: string?): boolean
 	return state ~= "draft" and state ~= "sent" and state ~= "done" and not IN_FLIGHT[state]
-		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE
+		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED
 end
 
 -- Keeps the warning on the field's text while another message goes beside it
@@ -177,10 +178,10 @@ end
 
 -- Puts `buf`'s text in a row of `draft`, bound to console `console` when it
 -- was typed for one. A warning a send left on it goes with it, else the row
--- says `why`.
-local function set_row(draft: C.Draft, id: string, buf: any, console: string?, why: string)
+-- says `why`. `from` holds the state of a text the draft no longer shows.
+local function set_row(draft: C.Draft, id: string, buf: any, console: string?, why: string, from: any?)
 	if string.find(buf.text, "%S") == nil then return end
-	local state, detail = state_of(draft, buf.text)
+	local state, detail = state_of(from or draft, buf.text)
 	local warned = warns(state, detail)
 	local flights = draft.flights or {}
 	draft.flights = flights
@@ -204,9 +205,9 @@ end
 -- above, when the edit no longer holds it, waits in a row.
 function Reply.end_edit(draft: C.Draft, id: string)
 	if draft.resend == nil or Reply.resending(draft) then return end
-	local earlier = Reply.put_above(draft)
+	local earlier, before = Reply.put_above(draft), (draft.resend :: C.Resend).before
 	draft.resend = nil
-	if earlier ~= nil then set_row(draft, id, earlier, nil, ASIDE) end
+	if earlier ~= nil then set_row(draft, id, earlier, nil, ASIDE, before) end
 end
 
 -- The field's text is gone without an edit of yours: what told of that text
@@ -1181,6 +1182,9 @@ function Reply.take(draft: C.Draft, id: string): boolean
 		draft.state, draft.detail, draft.failed_at = state, detail, failed_at or os.time()
 		-- The warning is of this text now, not of an earlier send's.
 		draft.id, draft.sent_text = nil, nil
+	elseif warns(state, detail) then
+		-- It comes back once what is on its way has gone.
+		draft.doubt = { text = joined, state = state, detail = detail }
 	end
 	draft.console = if console ~= nil then { id = console, text = joined } else nil
 	return true
@@ -1247,7 +1251,11 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 			-- The edit does not move into another field: its earlier reply does.
 			local earlier = Reply.put_above(draft)
 			if earlier ~= nil then
-				table.insert(flights, { id = id .. "-before", text = earlier.text, images = earlier.images, pastes = earlier.pastes, state = "not_sent", at = draft.at } :: any)
+				local before = (draft.resend :: C.Resend).before
+				local state, detail = state_of(before :: any, earlier.text)
+				local warned = warns(state, detail)
+				table.insert(flights, { id = id .. "-before", text = earlier.text, images = earlier.images, pastes = earlier.pastes,
+					state = if warned then state else "not_sent", detail = if warned then detail else CARRIED, at = draft.at } :: any)
 			end
 			if not blank(Reply.typed(draft)) then
 				-- Only the binding that still holds for this text.
@@ -1256,7 +1264,7 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 				local warned = warns(state, detail)
 				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes,
 					console = if console ~= nil then { id = console, text = draft.buf.text } else nil,
-					state = if warned then state else "not_sent", detail = if warned then detail else nil,
+					state = if warned then state else "not_sent", detail = if warned then detail else CARRIED,
 					failed_at = if warned then draft.failed_at else nil, at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil

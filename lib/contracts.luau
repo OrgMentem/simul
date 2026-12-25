@@ -1826,7 +1826,7 @@ export type DraftState = "draft" | Status
 export type Resend = {
 	prompt: string,
 	turn: string,
-	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string?, predicted: string?, dropped: string? },
+	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string?, predicted: string?, dropped: string?, state: Status, detail: string?, id: string?, sent_text: string?, doubt: any? },
 	going: number?,
 	record: string?,
 	text: string?,

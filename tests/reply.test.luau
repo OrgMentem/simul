@@ -1308,4 +1308,61 @@ do
 	check("a cleared field keeps nothing", draft.doubt == nil and Reply.dump(draft).doubt == nil, tostring(draft.doubt and draft.doubt.text))
 end
 
+-- A row taken back while a command or a quick reply is on its way keeps its
+-- warning for after.
+for _, quick in { "/compact", "continue" } do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(24), 1000)
+	draft.flights = { { id = "f", text = "queued words", state = "unconfirmed", detail = "Delivery not confirmed", at = 1 } }
+	local record = Reply.action(ui, draft, 9, 1000, quick)
+	Reply.take(draft, "f")
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1001, dispatch = { draft = record.id, command = if quick == "/compact" then { name = "compact" } else nil } })
+	check("taken back beside " .. quick .. ", it still may have arrived", draft.state == "unconfirmed" and draft.buf.text == "queued words", draft.state)
+end
+
+-- The pen keeps the field's warning: Cancel gives it back, and so does an edit
+-- or a move that puts the text in a row.
+do
+	local Resend = require("../lib/resend")
+	local function warned(pane: number)
+		local ui = new_ui()
+		ui.cursor = {}
+		local draft = Reply.draft(ui, agent(pane), 1000)
+		typed(draft, "Go on.")
+		draft.state, draft.detail, draft.sent_text = "unconfirmed", "Delivery not confirmed", "Go on."
+		Resend.start(draft, "Fix the parser", "1.000")
+		return ui, draft
+	end
+	local _, draft = warned(25)
+	Resend.cancel(draft)
+	check("Cancel gives the warning back", draft.state == "unconfirmed" and draft.sent_text == "Go on.", draft.state)
+	_, draft = warned(25)
+	Reply.replace(draft, "Fix the parser")
+	Reply.end_edit(draft, "e")
+	check("an edit that ends leaves the warning on the earlier reply's row", draft.flights[1].text == "Go on." and draft.flights[1].state == "unconfirmed", draft.flights[1].state)
+	local ui
+	ui, draft = warned(26)
+	Reply.replace(draft, "Fix the parser")
+	local there = Reply.draft(ui, agent(27), 1000)
+	typed(there, "newer words")
+	Reply.carry(ui, { agents = { agent(27) } }, { [26] = 27 }, function() return false end)
+	local row
+	for _, flight in there.flights or {} do
+		if flight.text == "Go on." then row = flight end
+	end
+	check("and so does a move to a new pane", row ~= nil and row.state == "unconfirmed", row and row.state)
+end
+
+-- A draft never sent that joins a new pane's field is not marked "Not sent".
+do
+	local ui = new_ui()
+	ui.cursor = {}
+	local old = Reply.draft(ui, agent(29), 1000)
+	typed(old, "old words")
+	local here = Reply.draft(ui, agent(30), 1000)
+	typed(here, "new words")
+	Reply.carry(ui, { agents = { agent(30) } }, { [29] = 30 }, function() return false end)
+	check("a carried draft never sent shows no Not sent", here.state == "draft" and here.buf.text == "old words\nnew words", here.state .. " " .. here.buf.text)
+end
+
 T.done()

@@ -68,6 +68,8 @@ function Resend.start(draft: C.Draft, prompt: string, turn: string)
 	draft.resend = { prompt = prompt, turn = turn, before = {
 		buf = snapshot(draft.buf), rewound = draft.rewound, rewound_off = draft.rewound_off, from_rewind = draft.from_rewind,
 		predicted = draft.predicted, dropped = draft.dropped,
+		state = if blank(own) then "draft" else draft.state, detail = if blank(own) then nil else draft.detail,
+		id = draft.id, sent_text = draft.sent_text, doubt = draft.doubt,
 	} }
 	if draft.predicted ~= nil then
 		require("./reply").keep_guess(draft)
@@ -96,8 +98,13 @@ function Resend.cancel(draft: C.Draft)
 	end
 	draft.rewound, draft.rewound_off, draft.from_rewind = before.rewound, before.rewound_off, before.from_rewind
 	draft.predicted, draft.dropped = before.predicted, before.dropped
-	if draft.state ~= "draft" then
-		draft.state, draft.detail = "draft", nil
+	-- With the text goes what a send said of it. A quick reply still on its
+	-- way keeps the draft's state until it ends (`Reply.on_ack`).
+	if not require("./reply").in_flight(draft) then
+		draft.state, draft.detail = before.state, before.detail
+		draft.id, draft.sent_text, draft.doubt = before.id, before.sent_text, before.doubt
+	elseif before.state == "unconfirmed" then
+		draft.doubt = { text = draft.buf.text, state = before.state, detail = before.detail }
 	end
 end
 

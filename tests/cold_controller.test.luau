@@ -698,4 +698,24 @@ do
 	check("with an empty field its text waits there, with no notice", roster.ui.notice == nil and roster.ui.drafts["7"].buf.text == "continue")
 end
 
+-- A held send never goes to another omp session, also after it waited for a
+-- pasted image that did not come.
+do
+	local roster, agent, _, advance = make()
+	agent.compaction, agent.context_tokens = nil, 369000
+	local draft = Reply.draft(roster.ui, agent, 1)
+	V.act(roster, "cold-pick", "7:summary", function() end)
+	local record
+	local sent = {}
+	V.hold(roster, agent, "continue", function(text) table.insert(sent, text) end, function(command)
+		record = Reply.action(roster.ui, draft, 101, 2, "/" .. command)
+	end, nil, false)
+	roster.pasting = { [draft.buf] = 1 }
+	Reply.on_ack(draft, { status = "sent", gen = "fixture", at = 3, dispatch = { draft = record.id, command = { name = "compact" } } } :: any)
+	advance(400)
+	agent.omp_session, roster.pasting = "another", {}
+	advance(1000)
+	check("a send that waited for an image stays with its session", #sent == 0 and not V.held(roster.ui, 7), tostring(sent[1]))
+end
+
 T.done()

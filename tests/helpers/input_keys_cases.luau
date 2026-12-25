@@ -733,6 +733,27 @@ local function field_rules(R)
 	R.perform(r, "reply", "105")
 	key(R, r, { name = "paste", text = "" })
 	check("a paste that brings no image leaves the hold", V.held(r.ui, 105) and draft.buf.text == "fix", draft.buf.text)
+
+	-- An image that comes while a quick reply is held goes after its words.
+	local ran = H.tern.process.run
+	local came
+	r, draft = card(function(a)
+		a.omp_session, a.exact_session, a.session_file = "s105", "s105", "/tmp/s105.jsonl"
+		a.cache = { deadline = os.time() - 100, ttl = 300, tone = "cold" }
+		a.context_tokens, a.context_window = 369000, 1000000
+	end)
+	H.block.event(r, { ev = "action", act = "cold-pick", value = "105:summary", id = "x" }, H.cx)
+	require("../../lib/reply").replace(draft, "")
+	R.perform(r, "reply", "105")
+	H.tern.process.run = function(argv, _, done)
+		if string.find(argv[2] or "", "clip-image", 1, true) then came = done end
+	end
+	key(R, r, { name = "paste", text = "" })
+	R.send(r, 105, "continue")
+	assert(V.held(r.ui, 105), "the quick reply is not held for its step")
+	came({ status = 0, stdout = "/tmp/a.png\n", stderr = "" })
+	H.tern.process.run = ran
+	check("an image for a held quick reply does not join its last word", string.find(draft.buf.text, "continue \u{f03e}#1", 1, true) == 1, draft.buf.text)
 end
 
 function Cases.run(R)

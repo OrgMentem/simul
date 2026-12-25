@@ -7,7 +7,7 @@
 - The folder move names the agents that work or ask in the folder, also after a restart of the Tern app or its daemon.
 - A session that you close in a window that does not answer shows as closed.
 - When Simul cannot read an omp dialog, the card says where to answer it.
-- **Quote into reply** opens the agent's card also when Simul shows Projects, a project page or Kit. With a sheet open, the quote waits in the draft, and a notice says so.
+- **Quote into reply** opens the agent's card also when Simul shows Projects, a project page or Kit. With a sheet open, the quote waits in the draft, and a notice says so. A quote takes the place of omp's own suggestion in the field.
 - The dismiss key does nothing to a card behind Kit or **Edit spheres**.
 - The docs say what is on by default in omp (idle compaction, suggested replies) and how to turn it off.
 - A project card lists a crew's lead and members by their lanes; a lead that needs you is no longer last. The closed line in **Idle** lists only the sessions of the shown spheres, and **Clear** keeps those of hidden spheres.
@@ -22,6 +22,7 @@
 - With omp 19.8.11 and later, the card shows a command that waits for input again, with its prompt and **Answer in its pane**.
 - The new-agent form takes no more text after Send, so nothing that you type then is lost.
 - Closing an agent no longer warns about a draft that is only omp's own suggestion.
+- The card of a new agent with a picked model says "omp" while it starts, not the model setting.
 - **Update** works again for a copy that you installed from a pinned version.
 - **Submit** on an ask's card no longer removes ticks that you set in the pane on options that the card does not show. Form cards show up to 20 options for each field and say how many more are in the pane, and ticks in a folded field show on the right options.
 - The session explorer says that a session "spanned" a time, not that it "ran" for it.

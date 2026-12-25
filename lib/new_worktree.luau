@@ -106,8 +106,9 @@ end
 -- The form's pill --------------------------------------------------------------
 
 -- By roster `ui`: the folder asked about, and the answer once it came. `wants`:
--- a tap on a pill that names a cause turned it on and asks again; it goes off
--- if the cause is still there.
+-- a tap on a pill that names a cause turned it on and asks again; a notice says
+-- if the cause is still there. Only you turn it off: a send that crosses the
+-- answer must not start in the folder itself.
 type State = { sheet: any, cwd: string, code: Code?, asking: boolean, wants: boolean?, api: any, say: (text: string) -> () }
 local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -131,7 +132,6 @@ local function ask(roster: any, state: State)
 		if sheet ~= state.sheet or cwd ~= state.cwd then return end
 		-- A start that went meanwhile makes its own check.
 		if wants and sheet.pending == nil and LABEL[code] ~= nil then
-			sheet.options.worktree = false
 			state.say((string.gsub(NewWorktree.refusal(code, why) :: string, "%. .*$", "")))
 		end
 		pcall(function() roster.cx:render() end)

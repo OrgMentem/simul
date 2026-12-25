@@ -1603,6 +1603,10 @@ local function advance_resumes(roster: Roster, now: number): boolean
 				extra.late = { id = resume.id, text = (extra.form :: any).prompt.text }
 				extra.pending, extra.error, extra.error_at = nil, "The session did not resume", os.time()
 				extra.resume_error = true
+				-- The form has its message: a late refusal brings no second copy (`absorb`).
+				for _, record: any in roster.outbox do
+					if record.id == resume.id then record.returned = true end
+				end
 				save_now(roster)
 			end
 			resumes[file] = nil
@@ -2660,7 +2664,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					return if ok then text else nil
 				end, tern.plugin.data)
 				local payload = if full ~= nil then full.payload else nil
-				require("./lib/new_kept").resumed(ui, id, status == "done", payload)
+				require("./lib/new_kept").resumed(ui, id, status == "done", if (record :: any).returned == true then nil else payload)
 				if (ack :: any).unknown == true then
 					-- No window said what became of it (the window puts it on the
 					-- clipboard when it refuses).

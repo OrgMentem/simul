@@ -131,7 +131,7 @@ Each form starts with the `default` role and `auto` thinking.
   finds `ovnfs` (omp's `isolation.backend` set to `auto`, its default). omp
   makes none in some folders. The control is then off and names the cause:
   **No Git repository**, **No commit yet** or **Already a worktree**, which
-  includes an ovnfs checkout that omp made. Press it to check the folder again.
+  includes an ovnfs checkout that omp made. Press it to turn it on and check the folder again.
   A start with **Worktree** on checks the folder first. If omp can make no
   worktree there, or Git does not answer in time, no agent opens: the form
   keeps your message and says why. Turn **Worktree** off to start in the

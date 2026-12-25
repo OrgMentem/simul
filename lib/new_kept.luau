@@ -14,9 +14,11 @@ Kept.MAX = 20
 Kept.carrying = function(_roster: any, _text: string): boolean return false end
 
 -- Whether the project search holds a message: more than one word, so a project
--- name with a slip in it is none.
+-- name with a slip in it is none. A script without spaces counts by its length.
 function Kept.message(roster: any, text: any): boolean
-	return type(text) == "string" and string.find(text, "%S%s+%S") ~= nil and Kept.carrying(roster, text)
+	if type(text) ~= "string" then return false end
+	local words = string.find(text, "%S%s+%S") ~= nil or (string.find(text, "[\128-\255]") ~= nil and (utf8.len(text) or 0) > 8)
+	return words and Kept.carrying(roster, text)
 end
 
 -- `cwd` "": closed before a project was chosen. `search`: a message typed into

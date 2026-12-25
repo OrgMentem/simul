@@ -50,9 +50,8 @@ check("pill: the answer draws the cause", W.cause(ui) == "No commit yet" and ren
 check("pill: a tap on it asks again", W.tap(roster) and #calls == 2)
 check("pill: it is on while Git is asked, so a send now asks for a worktree", ui.sheet.options.worktree == true)
 answer(2, "empty\n")
-check("pill: still impossible: it stays off and says why", ui.sheet.options.worktree == false and #said == 1 and said[1] == "omp makes no worktree here: no commit yet", said[1])
-W.tap(roster)
-check("pill: a second tap takes the wish back as usual", not W.tap(roster) and #calls == 3)
+check("pill: still impossible: it says why and stays as you set it, so no send starts in the folder itself", ui.sheet.options.worktree == true and #said == 1 and said[1] == "omp makes no worktree here: no commit yet", said[1])
+check("pill: a second tap takes the wish back as usual", not W.tap(roster) and #calls == 2)
 ui.sheet.options.worktree = false
 W.tap(roster)
 answer(3, "ok\n")

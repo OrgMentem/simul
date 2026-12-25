@@ -377,6 +377,7 @@ for history outside the project's folder.
 
 - A project card's history omits sessions in subfolders and worktrees.
 - A session open outside Tern can appear closed. Resuming it opens another omp, which can write later turns to a new file.
+- The **Worktree** control cannot tell an ovnfs checkout that omp made if `ovnfs` is only in omp's `ovnfs.path` setting and not on the `PATH`.
 - A folder without a card has its history in Find. **New agent** also shows it
   for a sphere's projects folder.
 - The time on a history line shows the last write to the session, which can precede the close.

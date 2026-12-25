@@ -628,6 +628,18 @@ function Cases.run(R)
 	R.absorb(r, slow, { status = "done", gen = "window", at = os.time(), detail = "79" })
 	check("its session has the message in the end: the kept copy goes", ui.new_kept == nil)
 
+	-- The form had its message back when the wait ran out: a late refusal adds no copy.
+	slow = resume("sent another way")
+	local wait = ui.resumes[next(ui.resumes)]
+	wait.at -= 3600
+	R.resumes(r, os.time())
+	check("the form takes its message back", form().pending == nil and form().late ~= nil)
+	tap("new-clear")
+	tap("sheet-cancel")
+	settle()
+	R.absorb(r, slow, { status = "refused", gen = "window", at = os.time(), detail = "it waited too long" })
+	check("a late refusal does not bring back what you cleared", ui.new_kept == nil)
+
 	-- A saved list with wrong types.
 	local Kept = require("../../lib/new_kept")
 	local read = Kept.read({ { cwd = "/a", prompt = { text = "x", images = 5 }, search = 5, fresh = true, options = "y" }, { cwd = "/b" }, 7 })

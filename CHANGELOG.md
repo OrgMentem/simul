@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.485.1
+
+- A reload, an update or a close no longer drops the reply that waits under an edit of a sent message.
+- The text field of a question (a form, **Other**, a note, a password) no longer shares its text with the reply field. A rewound prompt, a command that failed, a message taken back or an image that was still being saved can no longer land in an answer, and an answer can no longer go out as a message. When a question ends while you type, your text waits in a row above the reply field.
+- An answer stays on the card when one update cannot read the question.
+- A parked lead keeps its crew while it works, and you can join a child to it.
+- A prompt to a worker no longer takes it from a lead that failed or has an unanswered message.
+- When a sphere view hides a lead, all counts of agents that need you agree.
+- Going back to an older version of Simul loses text that you typed in a question's field and did not send.
+
 ## Changes in 0.485.0
 
 - With All windows on, a crew member no longer offers **Land** for a report that its lead already took.

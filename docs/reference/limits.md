@@ -363,6 +363,10 @@ for history outside the project's folder.
 - The time on a history line shows the last write to the session, which can precede the close.
 - On the phone, a new agent's tab opens on the Mac. The same applies when
   you [resume a past session](../guide/find-sessions.md#resume-a-past-session).
+- With more than one Tern window open on the Mac, **Open pane** on the phone
+  can show the pane you opened there before, or return to it later. Tern then
+  keeps the earlier request of the other window. Select the agent's tab in
+  Tern's sidebar.
 - On the phone, a terminal, git block, Files pane or a run's terminal that you
   open from Simul also opens in a tab on the Mac. Simul then says so. To see it
   on the phone, select its tab in Tern's sidebar. The prompt for a new command

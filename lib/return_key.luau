@@ -23,14 +23,14 @@ local ReturnKey = {}
 -- (tern.now() ms); `look`: the host's way to look now, false when a look is
 -- under way (nil in a VM without one); `asked`: when ReturnKey.check or
 -- ReturnKey.watch last started a look;
--- `macs`: the connections that are windows of this machine, by the last look
--- that listed any (ReturnKey.away);
+-- `kinds`: what the connections are, by the last look that listed any
+-- (ReturnKey.kinds);
 -- `small`: the rosters' `ui` tables whose pane has a phone's size
 -- (Contracts.note_size); `changed`: runs when a look changes the Return key
 -- of such a pane, so its roster draws the new hints before the next key.
 local clients: {
 	phone: boolean?,
-	macs: { [number]: boolean }?,
+	kinds: { [number]: string }?,
 	at: number,
 	look: (() -> boolean)?,
 	asked: number,
@@ -38,7 +38,7 @@ local clients: {
 	changed: (() -> ())?,
 } = {
 	phone = nil,
-	macs = nil,
+	kinds = nil,
 	at = -math.huge,
 	look = nil,
 	asked = -math.huge,
@@ -81,51 +81,73 @@ function ReturnKey.phone_attached(info: any): boolean?
 	return false
 end
 
--- The connections a `tern inspect --json` answer lists that are windows of
--- this machine. Two windows of one key: one is a web client and nothing says
--- which, so neither counts. nil when the answer has no client list.
-function ReturnKey.mac_windows(info: any): { [number]: boolean }?
+-- What each connection of a `tern inspect --json` answer is: "window" (one of
+-- this machine) or "remote" (a phone, or a Tern elsewhere). Two windows of one
+-- key are left out: one is a web client, and nothing says which. nil when the
+-- answer has no client list.
+function ReturnKey.kinds(info: any): { [number]: string }?
 	if type(info) ~= "table" or type(info.clients) ~= "table" then
 		return nil
 	end
-	local by_key: { [string]: { number } } = {}
+	local out: { [number]: string } = {}
+	local of_key: { [string]: number } = {}
 	for _, client in info.clients do
-		if type(client) == "table" and client.kind == "window" and type(client.conn) == "number" then
-			local key = tostring(client.window)
-			by_key[key] = by_key[key] or {}
-			table.insert(by_key[key], client.conn)
+		if type(client) ~= "table" or type(client.conn) ~= "number" then
+			continue
 		end
-	end
-	local out: { [number]: boolean } = {}
-	for _, conns in by_key do
-		if #conns == 1 then
-			out[conns[1]] = true
+		if client.kind == "remote" then
+			out[client.conn] = "remote"
+		elseif client.kind == "window" then
+			local key = tostring(client.window)
+			local other = of_key[key]
+			if other == nil then
+				of_key[key] = client.conn
+				out[client.conn] = "window"
+			else
+				out[other] = nil
+			end
 		end
 	end
 	return out
 end
 
--- Whether a tap or key came from a phone (or a web client) rather than a
--- window of this machine. `client`: the connection Tern names on the event. A
--- connection no look has listed yet counts as away: a phone gets a new one
--- each time it comes back. Before the first look, and without a name, the
--- pane's size and an attached phone say it.
-function ReturnKey.away(client: any, ui: any): boolean
-	if type(client) == "number" and clients.macs ~= nil then
-		return clients.macs[client] ~= true
+-- Whether a tap or key came from a phone rather than a window of this machine.
+-- `client`: the connection that sent it; nil (a key nobody can place) counts
+-- as this machine's. The pane's size decides for a connection that no look has
+-- told: a phone gets a new one each time it comes back.
+function ReturnKey.away(client: number?, ui: any): boolean
+	if client == nil then
+		return false
 	end
-	return clients.phone == true and ui.return_touch == true
+	local kind = if clients.kinds ~= nil then clients.kinds[client] else nil
+	if kind == nil then
+		return ui.return_touch == true
+	end
+	return kind == "remote"
+end
+
+-- Tern names the connection on a tap, never on a key. So a key is the last
+-- tap's client's while the pane keeps the phone's size of that tap: another
+-- client's key gives the pane its own size first.
+local taps: { [any]: { client: number, since: number? } } = setmetatable({}, { __mode = "k" }) :: any
+
+function ReturnKey.tapped(ui: any, client: any)
+	taps[ui] = if type(client) == "number" then { client = client, since = ui.touch_since } else nil
+end
+
+function ReturnKey.typing(ui: any): number?
+	local tap = taps[ui]
+	return if tap ~= nil and ui.return_touch == true and tap.since == ui.touch_since then tap.client else nil
 end
 
 -- Notes what a look that started at `at` found (ReturnKey.phone_attached and
--- ReturnKey.mac_windows; nil when the look failed: known windows then stay),
--- and runs `changed` when it changes the Return key of a pane with a phone's
--- size.
-function ReturnKey.note(attached: boolean?, at: number, macs: { [number]: boolean }?)
+-- ReturnKey.kinds; nil when the look failed: the known kinds then stay), and
+-- runs `changed` when it changes the Return key of a pane with a phone's size.
+function ReturnKey.note(attached: boolean?, at: number, kinds: { [number]: string }?)
 	if at < clients.at then
 		return
 	end
-	clients.macs = macs or clients.macs
+	clients.kinds = kinds or clients.kinds
 	local before: { [any]: boolean } = {}
 	for ui in clients.small do
 		before[ui] = ReturnKey.key_touch(ui)

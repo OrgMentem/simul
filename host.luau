@@ -713,7 +713,7 @@ local function run_inspect()
 		inspect_at = tern.now()
 		-- Whether a phone is attached: the roster's Return key (lib/return_key.luau).
 		local ReturnKey = require("./lib/return_key")
-		ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.mac_windows(info))
+		ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.kinds(info))
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no
 		-- pane's facts blank until it is read again.
@@ -775,7 +775,7 @@ do
 		local started = tern.now()
 		inspect(function(info: any?)
 			busy = false
-			ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.mac_windows(info))
+			ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.kinds(info))
 		end)
 		return true
 	end

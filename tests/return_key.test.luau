@@ -52,23 +52,38 @@ end
 do
 	local function look(list: { any }?, at: number)
 		local info = if list ~= nil then { clients = list } else nil
-		ReturnKey.note(ReturnKey.phone_attached(info), at, ReturnKey.mac_windows(info))
+		ReturnKey.note(ReturnKey.phone_attached(info), at, ReturnKey.kinds(info))
 	end
 	reset()
-	ReturnKey.clients.macs = nil
+	ReturnKey.clients.kinds = nil
 	local small, wide = { return_touch = true }, {}
-	check("before any look a tap is the Mac's", not ReturnKey.away(7, small) and not ReturnKey.away(nil, small))
+	check("before any look the pane's size says whose tap it is", ReturnKey.away(7, small) and not ReturnKey.away(7, wide))
 	local mac, other = { kind = "window", window = "", conn = 1 }, { kind = "window", window = "2", conn = 2 }
 	local phone, cli = { kind = "remote", window = "", conn = 7 }, { kind = "cli", window = "", conn = 9 }
 	look({ phone, mac, other, cli }, 10)
 	check("the Mac's windows are here, the phone is away", not ReturnKey.away(1, small) and not ReturnKey.away(2, wide) and ReturnKey.away(7, small) and ReturnKey.away(7, wide))
 	check("a phone that just came back, with a new connection, is away", ReturnKey.away(12, small))
-	check("a Tern that names no client: the phone's size with a phone attached", ReturnKey.away(nil, small) and not ReturnKey.away(nil, wide))
+	check("a Mac window that just opened is not", not ReturnKey.away(12, wide))
+	check("input nobody can place is the Mac's, also with a phone attached", not ReturnKey.away(nil, small))
 	look(nil, 20)
 	check("a failed look keeps the known windows", not ReturnKey.away(1, small) and ReturnKey.away(7, small))
 	look({ mac, { kind = "window", window = "", conn = 3 }, other }, 30)
-	check("a web client shares a window's key: both go the phone's way", ReturnKey.away(1, wide) and ReturnKey.away(3, small) and not ReturnKey.away(2, wide))
-	ReturnKey.clients.macs = nil
+	check("a web client shares a window's key: the pane's size tells the two apart", not ReturnKey.away(1, wide) and ReturnKey.away(3, small) and not ReturnKey.away(2, small))
+	ReturnKey.clients.kinds = nil
+
+	-- Tern names no client on a key.
+	local ui: any = {}
+	C.note_size(ui, 45, 42, 100)
+	check("a key before any tap has no client", ReturnKey.typing(ui) == nil)
+	ReturnKey.tapped(ui, 7)
+	C.note_size(ui, 45, 42, 200)
+	check("a key at the size of the phone's tap is the phone's", ReturnKey.typing(ui) == 7)
+	C.note_size(ui, 60, 50, 300)
+	check("a key of another narrow pane size is not", ReturnKey.typing(ui) == nil)
+	ReturnKey.tapped(ui, 1)
+	check("after a tap on the Mac the keys are the Mac's", ReturnKey.typing(ui) == 1)
+	C.note_size(ui, 217, 60, 400)
+	check("a key at the Mac's size has no client", ReturnKey.typing(ui) == nil)
 end
 
 -- The phone leaves and Tern keeps its size on the pane.

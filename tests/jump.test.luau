@@ -127,6 +127,18 @@ do
 	check("a command that cannot start is said once", #said == 1)
 	a, said = follow({})
 	check("without the Tern command nothing runs, and it is said", #a.runs == 0 and #said == 1)
+
+	-- Checked against exact integers: block * 2^32 + place.
+	local function packed(slot: number, block: number, place: number): number
+		return 2 ^ 52 + slot * 2 ^ 46 + block * 2 ^ 20 + place
+	end
+	check("the command gets the daemon's own number", Jump.cli_pane(AGENT) == "7017976561722" and Jump.cli_pane(2 ^ 52 - 1) == "4503599627370495")
+	check("also for a pane past connection 2^20, whose number no double holds",
+		Jump.cli_pane(packed(0, 0x100000, 1)) == "4503599627370497"
+			and Jump.cli_pane(packed(0, 0x7268d7, 5)) == "32203419972272133"
+			and Jump.cli_pane(packed(0, 0x3ffffff, 0xfffff)) == "288230371857793023",
+		tostring(Jump.cli_pane(packed(0, 0x7268d7, 5))) .. " " .. tostring(Jump.cli_pane(packed(0, 0x3ffffff, 0xfffff))))
+	check("a pane of another host has none", Jump.cli_pane(packed(1, 7, 1)) == nil)
 end
 
 T.done()

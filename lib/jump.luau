@@ -66,6 +66,24 @@ function Jump.switch_to(cx: any, pane: number, session: number?): boolean
 	return Jump.switch_session(cx, wanted)
 end
 
+-- A pane's number as the Tern command takes it: the daemon's own. Tern's Lua
+-- gives that number while it is below 2^52. From there on (a pane's connection
+-- block is its high 32 bits) it packs the host's slot, 26 bits of the block
+-- and 20 bits of the place in it (Tern 1.0.3, `lua_id` in
+-- app/tern/src/plugins/ops/mod.rs); the daemon's number is then past what a
+-- double holds, so its digits come in two parts. Nil for a pane of another
+-- host, which this machine's command does not reach.
+function Jump.cli_pane(pane: number): string?
+	if pane < 2 ^ 52 then
+		return string.format("%.0f", pane)
+	elseif pane >= 2 ^ 52 + 2 ^ 46 then
+		return nil
+	end
+	local block, place = (pane - 2 ^ 52) // 2 ^ 20, pane % 2 ^ 20
+	local low = block * 967296 + place -- 2^32 = 4294 * 10^6 + 967296
+	return string.format("%.0f%06.0f", block * 4294 + low // 1e6, low % 1e6)
+end
+
 -- Shows `pane` of the window `window` (its key, as `tern --window` takes it)
 -- on the phone: `tern focus` asks every client that shows the window's
 -- sessions to follow, so the Mac's window goes there too. Runs in the block;
@@ -76,7 +94,11 @@ function Jump.follow(api: any, pane: number, window: string, failed: (why: strin
 	if cli == nil then
 		return failed("Simul has not found the Tern command yet")
 	end
-	local started, err = pcall(api.process.run, { cli, "focus", tostring(pane), "--window", window }, { timeout_ms = 5000 }, function(result: any)
+	local id = Jump.cli_pane(pane)
+	if id == nil then
+		return failed("the agent is on another host")
+	end
+	local started, err = pcall(api.process.run, { cli, "focus", id, "--window", window }, { timeout_ms = 5000 }, function(result: any)
 		if result.timed_out then
 			failed("Tern did not answer")
 		elseif result.status ~= 0 then

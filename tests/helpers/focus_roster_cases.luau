@@ -872,10 +872,10 @@ function Cases.boundaries(R)
 	do
 		-- A tap in the Mac's window goes by the link, one on the phone by Tern's `focus`.
 		local clients=require("../../lib/return_key").clients
-		local was,run,cli=clients.macs,H.tern.process.run,H.values.cli
+		local was,run,cli=clients.kinds,H.tern.process.run,H.values.cli
 		local runs,answer={},{status=0,stdout="",stderr=""}
 		H.tern.process.run=function(argv,_,done) table.insert(runs,table.concat(argv," ")); done(answer,H.cx) end
-		H.values.cli={path="/opt/tern"}; clients.macs={[1]=true}
+		H.values.cli={path="/opt/tern"}; clients.kinds={[1]="window",[7]="remote"}
 		r=H.block.init(H.cx,{},nil)
 		local function jumps() -- the panes of the jump links; an action opens a link of its own
 			local out={}
@@ -901,7 +901,29 @@ function Cases.boundaries(R)
 		table.clear(runs); H.opened={}
 		require("../../lib/queue_open").consume(r,{pane=102,at=2^50,time=os.time()})
 		check("Hyper+A on the Mac goes by the link also after a tap on the phone",#runs==0 and jumps()=="102",jumps())
-		clients.macs,H.tern.process.run,H.values.cli=was,run,cli
+		-- An agent of another window: that window's key.
+		R.adopt(r,scene("Work"),os.time())
+		Model.by_pane(r.list.agents,101).window="2"
+		table.clear(runs); H.opened={}
+		H.block.event(r,{ev="action",id="main.app",act="jump",value="101",client=7},H.cx)
+		check("another window's agent is focused in its window",runs[1]=="/opt/tern focus 101 --window 2",tostring(runs[1]))
+		-- ⏎ on the open card: Tern names no client on a key.
+		local cols,rows=H.cx.cols,H.cx.rows
+		local function enter(client)
+			R.adopt(r,scene("Work"),os.time())
+			H.block.event(r,{ev="action",id="main.app",act="nothing",client=client},H.cx)
+			r.ui.view,r.ui.open,r.ui.cursor.needs,r.ui.editing="agents",101,101,nil
+			table.clear(runs); H.opened={}
+			H.block.key(r,{name="enter"},H.cx)
+			return #runs,jumps()
+		end
+		H.cx.cols,H.cx.rows=45,42
+		ran,links=enter(1)
+		check("⏎ in a narrow Mac pane opens the link, with a phone attached",ran==0 and links=="101",ran.." "..links)
+		ran,links=enter(7)
+		check("⏎ after a tap on the phone focuses the pane",ran==1 and links=="",ran.." "..links)
+		H.cx.cols,H.cx.rows=cols,rows
+		clients.kinds,H.tern.process.run,H.values.cli=was,run,cli
 	end
 	r,u=fresh(); u.open=101
 	u.view="projects"

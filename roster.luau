@@ -9642,8 +9642,7 @@ tern.block.define("roster", {
 	end,
 
 	key = function(roster: Roster, key: any, cx: BlockCx): boolean?
-		roster.cx = cx;
-		(roster :: any).client = if type(key) == "table" then key.client else nil -- whose key it is (jump_to)
+		roster.cx = cx
 		require("./lib/slow_render").key(if type(key) == "table" then key.name or key.char else nil)
 		roster.input_rev += 1
 		ViewState.cancel(roster.view_state)
@@ -9679,7 +9678,8 @@ tern.block.define("roster", {
 			return true
 		end
 		-- The Return key follows the looks that ended since the last render.
-		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
+		C.note_input(roster.ui, cx.cols, cx.rows, tern.now());
+		(roster :: any).client = require("./lib/return_key").typing(roster.ui) -- whose key it is (jump_to)
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		require("./lib/own_moves").touched(roster.acted_at) -- a prompt in a pane you jumped to is no longer yours
 		require("./lib/read").touch(roster.read, tern.now()) -- input for a card's read
@@ -9881,8 +9881,7 @@ tern.block.define("roster", {
 	end,
 
 	event = function(roster: Roster, ev: UiEvent, cx: BlockCx)
-		roster.cx = cx;
-		(roster :: any).client = (ev :: any).client -- whose tap it is (jump_to)
+		roster.cx = cx
 		-- The home window stored this roster's list or acks: look now. Not
 		-- input: no double tap, scroll restore or settle changes.
 		if ev.ev == "action" and ev.act == C.WAKE_ACT then
@@ -9931,7 +9930,9 @@ tern.block.define("roster", {
 		if roster.excess then
 			return
 		end
-		C.note_input(roster.ui, cx.cols, cx.rows, tern.now())
+		C.note_input(roster.ui, cx.cols, cx.rows, tern.now());
+		(roster :: any).client = (ev :: any).client -- whose tap it is (jump_to)
+		require("./lib/return_key").tapped(roster.ui, (ev :: any).client)
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		-- Input for a card's read, and a prompt in a pane you jumped to is no
 		-- longer yours (lib/own_moves.luau), but not Spheres' move link, which

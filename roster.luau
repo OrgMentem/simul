@@ -2979,7 +2979,7 @@ local function look(roster: Roster): boolean
 			local Moves = require("./lib/moves")
 			local ok, raw = pcall(tern.kv.get, Moves.KEY)
 			return require("./lib/gone").is(roster.absent, list, pane, now, tern)
-				and not (ok and (Moves.read(raw, now))[pane] ~= nil)
+				and not (ok and (Moves.read(raw, now))[pane] ~= nil) and not require("./lib/v_cold").pending(roster.ui, pane)
 		end)
 		if words ~= nil then
 			notice(roster, words)
@@ -5365,7 +5365,10 @@ send_stopped = function(roster: Roster): boolean
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
 			if agent == nil or agent.state == "exited" or agent.state == "parked" then
 				if agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
-				if agent == nil then notice(roster, Reply.lost(resend.text or Reply.text(draft), "the agent left the list")) end
+				if agent == nil then
+					notice(roster, Reply.lost(resend.text or Reply.text(draft), "the agent left the list"))
+					draft.told = draft.buf.text
+				end
 				draft.resend = nil
 				Reply.unhold(draft, agent)
 				save_now(roster)
@@ -5411,7 +5414,10 @@ send_stopped = function(roster: Roster): boolean
 				-- Another send of this draft's ends first.
 				if Reply.in_flight(draft) or (agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern)) then continue end
 				-- Its card is gone too.
-				if agent == nil then notice(roster, Reply.lost(Reply.text(draft), "the agent left the list")) end
+				if agent == nil then
+					notice(roster, Reply.lost(Reply.text(draft), "the agent left the list"))
+					draft.told = draft.buf.text
+				end
 				Reply.unhold(draft, agent)
 				save_now(roster)
 				changed = true

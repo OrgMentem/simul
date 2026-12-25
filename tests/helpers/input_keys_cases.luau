@@ -920,6 +920,7 @@ local function field_rules(R)
 	H.cx.copy = copy
 
 	r, draft = card()
+	require("../../lib/reply").replace(draft, "")
 	draft.flights = { row() }
 	R.look(r)
 	local without = list_with(nil)
@@ -941,6 +942,7 @@ local function field_rules(R)
 	end
 	r, draft = card()
 	local second = require("../../lib/reply").draft(r.ui, other, os.time())
+	require("../../lib/reply").replace(draft, "")
 	draft.flights, second.flights = { row() }, { row() }
 	second.flights[1].text = "other words"
 	R.look(r)

@@ -1225,33 +1225,46 @@ function Reply.lost(text: string, why: string): string
 	return "Not sent, " .. why .. ": " .. words
 end
 
--- A message that did not reach omp shows on its card. Once that card's pane is
--- gone for good (`gone`), no view shows it: the notice for one such draft, by
--- its newest message. `seen` holds the panes this window listed with such
--- messages, so each is told of once and an old draft says nothing after a
--- reload.
+-- A message that did not reach omp shows on its card, and so does text typed
+-- and never sent. Once that card's pane is gone for good (`gone`), no view
+-- shows it: the notice for one such draft, by the field's text, else its
+-- newest message. A password, a console's text and a guess are never said.
+-- `seen` holds the panes this window listed with such text, so each is told of
+-- once and an old draft says nothing after a reload.
 function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, gone: (pane: number) -> boolean): string?
 	for _, draft in ui.drafts do
 		local flights, pane = draft.flights, draft.pane
-		if flights == nil then continue end
+		local typed: string? = Reply.typed(draft)
+		if blank(typed :: string) or draft.secret or draft.told == typed or Reply.console(draft) ~= nil then typed = nil end
+		if flights == nil and typed == nil then continue end
 		local listed = false
 		for _, agent in list.agents do
 			if agent.pane == pane then listed = true; break end
 		end
 		if listed then seen[pane] = true; continue end
 		if not seen[pane] or not gone(pane) then continue end
-		local newest, waits = flights[1], false
-		for _, flight in flights do
+		local newest: any = if flights ~= nil then flights[1] else nil
+		-- A send of the field, or a hold, ends first and says its own.
+		local waits = typed ~= nil and (IN_FLIGHT[draft.state] == true or draft.stopping or draft.after_turn or Reply.resending(draft))
+		for _, flight in flights or {} do
 			-- One on its way, or that omp may hold, gets its outcome first.
 			if Reply.held(flight) then waits = true end
 			if flight.at >= newest.at then newest = flight end
 		end
 		if waits then continue end
 		seen[pane] = nil
-		-- A console's text (a password, maybe) is not repeated.
-		local words = Reply.lost(if (newest :: any).console ~= nil then "text typed for a console" else newest.text, "the agent left the list")
-		if newest.state == "unconfirmed" then words = "Delivery not confirmed" .. string.sub(words, #"Not sent" + 1) end
-		return if #flights > 1 then words .. " (and " .. (#flights - 1) .. " more)" else words
+		local count = if flights ~= nil then #flights else 0
+		local said: string, state: C.Status
+		if typed ~= nil then
+			count += 1
+			said, state = typed, (state_of(draft, typed))
+		else
+			-- A console's text (a password, maybe) is not repeated.
+			said, state = if newest.console ~= nil then "text typed for a console" else newest.text, newest.state
+		end
+		local words = Reply.lost(said, "the agent left the list")
+		if state == "unconfirmed" then words = "Delivery not confirmed" .. string.sub(words, #"Not sent" + 1) end
+		return if count > 1 then words .. " (and " .. (count - 1) .. " more)" else words
 	end
 	return nil
 end

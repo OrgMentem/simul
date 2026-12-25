@@ -189,7 +189,8 @@ one. A row that did not go waits while a send from the field is on its way.
 
 A card with no reply field, such as one that asks a question or is parked,
 shows the messages omp does not hold, each with a copy button and **×**. When
-the agent's pane closes, a notice names the newest of them.
+the agent's pane closes, a notice names the newest of them, or the text you
+typed for it and did not send.
 
 Steers and follow-ups pass through omp's own field, so an image, video or
 folded paste waiting there blocks them until you send or clear it in the pane.

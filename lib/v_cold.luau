@@ -160,6 +160,7 @@ local function stop(roster: any, pane: number, reason: string?)
 	if told and agent_of(roster, pane) == nil then
 		-- Its card is gone too.
 		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list"), expires = os.time() + 4 }
+		if draft ~= nil and draft.buf.text == pending.text then draft.told = pending.text end
 		return
 	end
 	if not told or draft == nil or Reply.in_flight(draft) then return end

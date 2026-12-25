@@ -1601,4 +1601,39 @@ do
 	check("text typed for a console is never repeated", words == "Not sent, the agent left the list: text typed for a console", words)
 end
 
+-- Text typed for an agent and never sent is told of as its rows are, never a
+-- secret, a console's text or a guess.
+do
+	local function lost(setup: (any) -> ()): (string?, any, () -> string?)
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(41), 1000)
+		setup(draft)
+		local seen = {}
+		local shown, empty = { agents = { agent(41) } }, { agents = {} }
+		local function said() return Reply.lost_rows(ui, seen, empty, function() return true end) end
+		Reply.lost_rows(ui, seen, shown, function() return true end)
+		return said(), draft, said
+	end
+	local words, _, again = lost(function(draft) typed(draft, "do not forget the tests") end)
+	check("typed text is named once its agent is gone", words == "Not sent, the agent left the list: do not forget the tests", words)
+	check("once only", again() == nil)
+	words = lost(function(draft)
+		typed(draft, "second")
+		draft.flights = { { id = "a", text = "first", state = "not_sent", at = 1 } }
+	end)
+	check("the field's text is named over its rows, with the count", words == "Not sent, the agent left the list: second (and 1 more)", words)
+	words = lost(function(draft) typed(draft, "go on"); draft.state, draft.sent_text = "unconfirmed", "go on" end)
+	check("one that may have arrived says so", words == "Delivery not confirmed, the agent left the list: go on", words)
+	for name, setup in {
+		password = function(draft) typed(draft, "hunter2"); draft.secret = true end,
+		["console text"] = function(draft) typed(draft, "hunter2"); draft.console = { id = "c1", text = "hunter2" } end,
+		guess = function(draft) Reply.sync(draft, "Go on") end,
+		["held text already told"] = function(draft) typed(draft, "later"); draft.told = "later" end,
+		["send on its way"] = function(draft) typed(draft, "later"); draft.state, draft.sent_text = "sending", "later" end,
+	} do
+		local said = lost(setup)
+		check("never told: " .. name, said == nil, said)
+	end
+end
+
 T.done()

@@ -1841,6 +1841,8 @@ export type Resend = {
 }
 export type Draft = {
 	pane: number,
+	-- The field's text that a notice said did not go (not saved).
+	told: string?,
 	-- The send id of a cold hold's step, while it waits (not saved).
 	stepping: string?,
 	identity: Identity, -- refreshed from the list each time the block shows the agent

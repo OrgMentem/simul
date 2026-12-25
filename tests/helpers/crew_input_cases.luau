@@ -63,6 +63,24 @@ function Cases.run(R)
 		if typed ~= "" then check("Land keeps the lead's draft", roster.ui.drafts["101"].buf.text == typed) end
 	end
 
+	-- Land for a lead with a cold cache, from the worker's tab: the question
+	-- about the message shows on the lead's tab.
+	do
+		local cold = crew(function(lead, worker)
+			lead.omp_session, lead.exact_session, lead.session_file = "lead-s", "lead-s", "/tmp/lead-s.jsonl"
+			lead.omp = { version = "19.5.1" }
+			lead.cache = { deadline = os.time() - 100, ttl = 300, tone = "cold" }
+			lead.context_tokens, lead.context_window = 40000, 1000000
+			lead.compaction = { id = "c101", method = "remote", reason = "idle", at = os.time() - 90, before = 400000, after = 40000, goals = {}, user_since = 0, undo = "ok" }
+			worker.lineage = { parent_session = "lead-s", parent_pane = 101, reports_to = "parent", spawn_id = "x", at = 1 }
+		end)
+		R.perform(cold, "crew-pick", "101:103")
+		assert(C.open_pane(cold.ui) == 103, "the worker's tab is not open")
+		cold.outbox = {}
+		R.perform(cold, "crew-land", "103")
+		check("Land shows the lead whose cold cache holds it", (#cold.outbox == 0 or cold.outbox[1].act ~= "send") and VCold.waiting(cold.ui, 101) and C.open_pane(cold.ui) == 101, C.open_pane(cold.ui))
+	end
+
 	-- "Dismiss all that need you" on the project: a working lead stands in its
 	-- worker's lane, but does not need you.
 	do

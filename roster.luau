@@ -7962,6 +7962,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if agent ~= nil and lead ~= nil then
 			local name = string.match(agent.title, "([%w_%-]+):") or agent.title
 			do_send(roster, lead.pane, string.format("%s (pane %d) is still open from your last task. Land its work, then close it.", name, agent.pane))
+			-- The cold cache's question about it shows on the lead's own tab.
+			local shown = Search.current(roster, os.time())
+			local member, top = Route.Crew.agent(shown, agent.pane), Route.Crew.agent(shown, lead.pane)
+			if member ~= nil and top ~= nil and top.crew ~= nil and top.crew == member.crew and require("./lib/v_cold").waiting(ui, lead.pane) then
+				Route.Crew.choose(ui, shown, top.crew, lead.pane)
+			end
 		end
 	elseif act == "crew-leave" or act == "crew-join" then
 		-- Your leave or join choice (lib/crew_choice.luau).

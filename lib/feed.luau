@@ -380,6 +380,10 @@ function Feed.validate(value: any, path: string): Value?
 	if value.composer ~= nil and (type(value.composer) ~= "table" or not boolean(value.composer.empty)
 		or not number(value.composer.at)) then value.composer = nil end
 	if not array(value.subagents, 16, subagent) then return nil end
+	-- A halted call also says `failed`, for a reader that knows no `halt`.
+	for _, item in turn.items or {} do
+		if item.halt ~= nil then item.failed = nil end
+	end
 	return value
 end
 

@@ -1292,4 +1292,13 @@ do
 	check("stops: jobs the list cut are counted", stops({ jobs_other = 2 }) == "Its 2 background jobs and 1 subagent stop: A1, and 2 more", stops({ jobs_other = 2 }))
 end
 
+-- The writer says `failed` beside `halt` for an older reader; this one goes by `halt`.
+do
+	local value: any = sample()
+	value.turn.items = { { k = "call", name = "bash", target = "bun test", full = "bun test", halt = "skipped", failed = true } }
+	local read: any = Feed.validate(value, PATH)
+	check("a halted call is no failure", read ~= nil and read.turn.items[1].halt == "skipped" and read.turn.items[1].failed == nil
+		and (Feed.facts(read, NOW).step or {} :: any).tests == nil)
+end
+
 T.done()

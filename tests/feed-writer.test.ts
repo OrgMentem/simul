@@ -1054,7 +1054,7 @@ try {
 	message("toolResult", [], { toolCallId: "cut", isError: true, details: { __interrupted: true, source: "interrupt_skipped", execution: "started" } });
 	value = flush();
 	assert.deepEqual(value.turn.items.map(item => [item.target, item.more, item.halt, item.failed])[0], ["a.ts", ["b c.ts"], undefined, undefined]);
-	assert.deepEqual(value.turn.items.slice(1).map(item => [item.halt, item.failed]), [["skipped", undefined], ["stopped", undefined]]);
+	assert.deepEqual(value.turn.items.slice(1).map(item => [item.halt, item.failed]), [["skipped", true], ["stopped", true]]);
 	assert.equal(value.turn.work.failed, 0, "a call omp skipped or cut is no failure");
 	console.log("ok   writer: an edit names every file; a skipped or cut call is no failure");
 

@@ -4283,8 +4283,9 @@ class Feed {
 		this.streamCall(message.toolCallId, item => {
 			const out = outputTail(message.content);
 			if (out !== undefined) item.out = out;
+			// `failed` too: a reader that knows no `halt` still claims no pass.
 			if (halt !== undefined) item.halt = halt;
-			else if (message.isError === true) item.failed = true;
+			if (message.isError === true) item.failed = true;
 		});
 		this.markBackground(message.toolCallId, message.details);
 		if (message.isError === true && typeof message.toolCallId === "string") {
@@ -7061,7 +7062,7 @@ export default function simulFeed(pi: FeedApi) {
 			const out = outputTail(obj(event.result)?.content);
 			if (out !== undefined) item.out = out;
 			if (halt !== undefined) item.halt = halt;
-			else if (failed) item.failed = true;
+			if (event.isError === true) item.failed = true;
 		});
 		// omp gives a cell it moves to the background a result while the cell
 		// runs on: its ask stays open until its own `tool_result` or the job's end.

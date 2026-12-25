@@ -3670,6 +3670,12 @@ do
 	local sheet = Sheets.render(ctx)
 	check("the close sheet counts unsent messages", sheet ~= nil and string.find(text_of(sheet), "2 waiting messages are deleted with it", 1, true) ~= nil,
 		sheet and text_of(sheet))
+	ctx.ui.sheet = { kind = "close", sel = 1, cancel = false, title = "crew", members = {
+		{ identity = { pane = 101, state = "idle" }, title = "with messages" }, { identity = { pane = 104, state = "idle" }, title = "with none" } } } :: any
+	local crew = Sheets.render(ctx)
+	local one, none = Fake.by_key(crew, "member-101"), Fake.by_key(crew, "member-104")
+	check("the crew's close sheet counts each agent's", one ~= nil and none ~= nil and string.find(text_of(one), "2 waiting messages", 1, true) ~= nil
+		and string.find(text_of(none), "waiting", 1, true) == nil, crew and text_of(crew))
 end
 
 T.done()

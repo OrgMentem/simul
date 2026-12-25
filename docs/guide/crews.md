@@ -37,8 +37,8 @@ Each tab shows the member's short name. Its messages appear below the tabs.
   the workers stay open. A thin rule sets the lead's tab apart from the workers' tabs.
 - Select **×** in the card header to close the crew. In the Idle lane, open the
   card first: a closed crew there is one line, like every idle card. Check the list of
-  agents before you confirm. Simul stops their turns and deletes their drafts.
-  It leaves agents outside the list open.
+  agents before you confirm. Simul stops their turns and deletes their drafts
+  and waiting messages. It leaves agents outside the list open.
 
 The lead's tab comes first, then workers who need you in queue order,
 then the other workers in pane order. Workers who need you but have no

@@ -1601,6 +1601,19 @@ do
 	check("text typed for a console is never repeated", words == "Not sent, the agent left the list: text typed for a console", words)
 end
 
+-- A console's text that an older Simul saved in a row marks its draft: back in
+-- the field without its console, no notice says it.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(42), 1000)
+	draft.flights = { { id = "a", text = "hunter2", state = "not_sent", at = 1, console = { id = "c1", text = "hunter2" } } } :: any
+	local back = Reply.restore(Reply.dump(draft)) :: any
+	Reply.take(back, "a")
+	Reply.replace(back, "hunter2 again")
+	local said = Reply.unsent(back, "the agent is closed")
+	check("a console's text from an older save is never said", said == "Not sent, the agent is closed: your text", said)
+end
+
 -- Text typed for an agent and never sent is told of as its rows are, never a
 -- secret, a console's text or a guess.
 do

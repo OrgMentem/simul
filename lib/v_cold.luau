@@ -120,7 +120,7 @@ function V.cancel(roster: any, pane: number, why: string?)
 		if pending.still == nil or pending.still() then restore_text(roster, pane, pending.text) end
 		local draft = roster.ui.drafts[tostring(pane)]
 		if why ~= nil and not pending.own and (draft == nil or draft.buf.text ~= pending.text) then
-			roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
+			roster.ui.notice = { text = Reply.lost(pending.text, why, roster.ui.drafts[tostring(pane)]), expires = os.time() + 4 }
 		end
 		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
 		local request = get(Bridge.request_key(roster.pane))
@@ -159,7 +159,7 @@ local function stop(roster: any, pane: number, reason: string?)
 	local draft = roster.ui.drafts[tostring(pane)]
 	if told and agent_of(roster, pane) == nil then
 		-- Its card is gone too.
-		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list"), expires = os.time() + 4 }
+		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list", draft), expires = os.time() + 4 }
 		if draft ~= nil and draft.buf.text == pending.text then draft.told = pending.text end
 		return
 	end
@@ -175,7 +175,7 @@ local function stop(roster: any, pane: number, reason: string?)
 		-- The message that goes first leaves this said (Reply.action).
 		if reason ~= nil then Reply.doubt(draft) end
 	else
-		roster.ui.notice = { text = Reply.lost(pending.text, why), expires = os.time() + 4 }
+		roster.ui.notice = { text = Reply.lost(pending.text, why, roster.ui.drafts[tostring(pane)]), expires = os.time() + 4 }
 	end
 end
 

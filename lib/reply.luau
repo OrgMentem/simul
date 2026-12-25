@@ -279,6 +279,7 @@ function Reply.empty(draft: C.Draft)
 	TextEdit.set(draft.buf, "")
 	if draft.secret then
 		draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
+		draft.private = true
 	end
 end
 
@@ -1218,7 +1219,8 @@ end
 
 -- The notice for a message that did not go, where no card can say so: why,
 -- and how its text begins.
-function Reply.lost(text: string, why: string): string
+function Reply.lost(text: string, why: string, draft: C.Draft?): string
+	if draft ~= nil and (draft.private or draft.secret) then text = "your text" end
 	local words = string.gsub(string.match(text, "^%s*([^\n]*)") or "", "%s+$", "")
 	local cut = utf8.offset(words, 41)
 	if cut ~= nil and cut <= #words then words = string.sub(words, 1, cut - 1) .. "…" end
@@ -1260,7 +1262,7 @@ function Reply.unsent(draft: C.Draft, why: string): string?
 		-- A console's text (a password, maybe) is not repeated.
 		said, state = if newest.console ~= nil then "text typed for a console" else newest.text, newest.state
 	end
-	local words = Reply.lost(said, why)
+	local words = Reply.lost(said, why, draft)
 	if state == "unconfirmed" or IN_FLIGHT[state] then words = "Delivery not confirmed" .. string.sub(words, #"Not sent" + 1) end
 	return if count > 1 then words .. " (and " .. (count - 1) .. " more)" else words
 end
@@ -1364,6 +1366,7 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 					failed_at = if warned then draft.failed_at else nil, at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil
+			here.private = here.private or draft.private
 			-- Text for another console, or for none, stays a row above the new
 			-- card's; the rest joins it, warning and all.
 			if blank(Reply.typed(here)) or Reply.console(draft) == Reply.console(here) then
@@ -1434,6 +1437,9 @@ function Reply.bind_console(draft: C.Draft, shown: string?, before: string, was:
 	local id = if blank(words) then (if typed then shown else nil) else was
 	-- Attachments alone are for nothing: they go as a reply, or nowhere.
 	draft.console = if id ~= nil and Reply.has_words(draft) then { id = id, text = draft.buf.text } else nil
+	-- An undo brings a console's text back without its console, so from here
+	-- on no notice repeats this draft's words.
+	if shown ~= nil or id ~= nil then draft.private = true end
 end
 
 -- Why the field's text does not go now, or nil (roster.luau `do_send`):
@@ -1480,6 +1486,7 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		sent_images = draft.sent_images,
 		predicted = draft.predicted,
 		console = draft.console,
+		private = draft.private,
 		dropped = draft.dropped,
 		rewound = draft.rewound,
 		rewound_off = draft.rewound_off,
@@ -1565,6 +1572,7 @@ function Reply.restore(raw: any): C.Draft?
 		predicted = if type(raw.predicted) == "string" and raw.predicted == raw.text then raw.predicted else nil,
 		console = if type(raw.console) == "table" and type(raw.console.id) == "string" and raw.console.text == raw.text
 			then { id = raw.console.id, text = raw.text } else nil,
+		private = if raw.private == true or raw.console ~= nil then true else nil,
 		dropped = if type(raw.dropped) == "string" then raw.dropped else nil,
 		rewound = if type(raw.rewound) == "string" and raw.rewound == raw.text then raw.rewound else nil,
 		rewound_off = if type(raw.rewound_off) == "string" then raw.rewound_off else nil,
@@ -1581,6 +1589,9 @@ function Reply.restore(raw: any): C.Draft?
 		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
 			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
+	for _, flight in restored.flights or {} do
+		if (flight :: any).console ~= nil then restored.private = true end
+	end
 	if raw.waited == true and not blank(restored.buf.text) then
 		local why = "Not sent: Simul reloaded while it waited"
 		if IN_FLIGHT[restored.state] then

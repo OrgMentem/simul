@@ -5372,7 +5372,7 @@ send_stopped = function(roster: Roster): boolean
 			if agent == nil or agent.state == "exited" or agent.state == "parked" then
 				if agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern) then continue end
 				if agent == nil then
-					notice(roster, Reply.lost(resend.text or Reply.text(draft), "the agent left the list"))
+					notice(roster, Reply.lost(resend.text or Reply.text(draft), "the agent left the list", draft))
 					draft.told = draft.buf.text
 				end
 				draft.resend = nil
@@ -5421,7 +5421,7 @@ send_stopped = function(roster: Roster): boolean
 				if Reply.in_flight(draft) or (agent == nil and not require("./lib/gone").is(roster.absent, roster.list, draft.pane, now, tern)) then continue end
 				-- Its card is gone too.
 				if agent == nil then
-					notice(roster, Reply.lost(Reply.text(draft), "the agent left the list"))
+					notice(roster, Reply.lost(Reply.text(draft), "the agent left the list", draft))
 					draft.told = draft.buf.text
 				end
 				Reply.unhold(draft, agent)

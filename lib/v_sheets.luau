@@ -716,10 +716,14 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			if draft ~= nil and string.find(draft.buf.text, "%S") ~= nil then
 				table.insert(row, U.text("ar-faint", "Draft"))
 			end
+			local waiting = if draft ~= nil and draft.flights ~= nil then #draft.flights else 0
+			if waiting > 0 then
+				table.insert(row, U.text("ar-faint", string.format("%d waiting %s", waiting, if waiting == 1 then "message" else "messages"), "rows"))
+			end
 			table.insert(body, U.div("ar-sheet-agent", row, "member-" .. pane))
 		end
 		return Sheets.panel(ctx, "close", "x", "Close the crew?",
-			"This stops the listed agents and deletes their drafts.",
+			"This stops the listed agents and deletes their drafts and waiting messages.",
 			U.div("ar-sheet-b", body, "body"),
 			confirm_foot(sheet, "Close " .. #members .. (if #members == 1 then " agent" else " agents"), true, true))
 	end

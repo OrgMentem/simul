@@ -46,7 +46,137 @@ local function type_text(roster, text)
 	end
 end
 
+-- No notice says what was typed for a console, by whichever way that text comes
+-- back into the field without its console, when the agent is closed or goes.
+local function never_said(R)
+	local function key(r, k) H.block.key(r, k, H.cx) end
+	local Model = require("../../lib/model")
+	local function field(r)
+		for _, a in r.list.agents do
+			if a.pane == 101 then return R.card(r, a) .. Model.editor_suffix(r.ui, a) .. ".editor" end
+		end
+		return ""
+	end
+	local function native(r, from, to, text)
+		local len = #r.ui.drafts["101"].buf.text
+		H.block.event(r, { ev = "edit", id = field(r), from = from, to = to, len = len, text = text, cursor = from + #text }, H.cx)
+	end
+	local function wipe(r)
+		key(r, { name = "a", meta = true })
+		key(r, { name = "backspace" })
+	end
+	local function ended(r)
+		R.adopt(r, list_with(nil), os.time())
+		r.ui.editing = 101
+	end
+	local ways = {
+		["as typed"] = function() end,
+		undo = function(r) wipe(r); key(r, { name = "z", meta = true }) end,
+		["undo and redo"] = function(r)
+			wipe(r)
+			key(r, { name = "z", meta = true })
+			key(r, { name = "z", meta = true, shift = true })
+			key(r, { name = "z", meta = true })
+		end,
+		["an undo after the console ended"] = function(r) wipe(r); ended(r); key(r, { name = "z", meta = true }) end,
+		["an undo, typed on"] = function(r) wipe(r); ended(r); key(r, { name = "z", meta = true }); key(r, { name = "right" }); type_text(r, "x") end,
+		["words erased one by one, then undo"] = function(r)
+			for _ = 1, 7 do key(r, { name = "backspace" }) end
+			for _ = 1, 3 do key(r, { name = "z", meta = true }) end
+		end,
+		["Tern's own edits"] = function(r) native(r, 0, 7, ""); native(r, 0, 0, "hunter2") end,
+		["Tern's own edits after the console ended"] = function(r) native(r, 0, 7, ""); ended(r); native(r, 0, 0, "hunter2") end,
+		["a paste over it"] = function(r) ended(r); key(r, { name = "a", meta = true }); key(r, { name = "paste", text = "hunter2 again" }) end,
+		["set aside and back"] = function(r)
+			wipe(r)
+			key(r, { name = "z", meta = true })
+			local draft = r.ui.drafts["101"]
+			Reply.set_aside(draft, "question:1")
+			assert(draft.flights ~= nil, "the text is not set aside")
+			Reply.take(draft, "question:1")
+		end,
+		["set aside"] = function(r)
+			wipe(r)
+			key(r, { name = "z", meta = true })
+			Reply.set_aside(r.ui.drafts["101"], "question:1")
+		end,
+		["under the pen"] = function(r)
+			wipe(r)
+			ended(r)
+			key(r, { name = "z", meta = true })
+			require("../../lib/resend").start(r.ui.drafts["101"], "Fix the parser", "1.000")
+		end,
+		["a reload"] = function(r)
+			wipe(r)
+			key(r, { name = "z", meta = true })
+			return H.block.init(H.cx, {}, H.block.save(r))
+		end,
+		["a move to a new pane"] = function(r)
+			wipe(r)
+			key(r, { name = "z", meta = true })
+			local draft = r.ui.drafts["101"]
+			draft.pane, r.ui.drafts["101"], r.ui.drafts["900"] = 900, nil, draft
+			local own
+			for _, a in r.list.agents do
+				if a.pane == 101 then own = a end
+			end
+			Reply.replace(Reply.draft(r.ui, own, os.time()), "new words")
+			assert(Reply.carry(r.ui, r.list, { [900] = 101 }, function() return false end), "the draft does not move")
+		end,
+	}
+	local CloseUndo = require("../../lib/close_undo")
+	for name, way in ways do
+		for _, how in { "closed", "gone" } do
+			local r = R.init(H.cx, nil)
+			R.adopt(r, list_with("console-3"), os.time())
+			r.ui.view, r.ui.open, r.ui.editing = "agents", 101, 101
+			type_text(r, "hunter2")
+			r = way(r) or r
+			local draft = r.ui.drafts["101"]
+			local holds = draft.buf.text .. (if draft.resend ~= nil then draft.resend.before.buf.text else "")
+				.. (if draft.flights ~= nil then draft.flights[1].text else "")
+			assert(string.find(holds, "hun", 1, true) ~= nil, name .. " leaves no words: " .. holds)
+			R.adopt(r, list_with(nil), os.time())
+			r.ui.view, r.ui.editing = "agents", nil
+			R.look(r)
+			local said = {}
+			local function hear()
+				R.look(r)
+				if r.ui.notice ~= nil then table.insert(said, r.ui.notice.text) end
+				r.ui.notice = nil
+			end
+			if how == "closed" then
+				R.perform(r, "sheet-close", "101")
+				H.clock += 7000
+				for _, timer in table.clone(H.timers) do
+					if timer.ms == CloseUndo.MS then timer.fn() end
+				end
+				local sent = false
+				for _, rec in table.clone(r.outbox) do
+					if rec.act == "close" then
+						sent = true
+						R.absorb(r, rec.id, { status = "done", gen = "window", at = os.time() })
+					end
+				end
+				assert(sent, "no close went")
+			else
+				local list = list_with(nil)
+				for i = #list.agents, 1, -1 do
+					if list.agents[i].pane == 101 then table.remove(list.agents, i) end
+				end
+				R.adopt(r, list, os.time())
+				r.absent[101] = os.time() - 3600
+			end
+			for _ = 1, 3 do hear() end
+			local all = table.concat(said, " | ")
+			check(how .. " after " .. name .. " says no words", string.find(all, "hun", 1, true) == nil, all)
+			if name == "undo" then check(how .. " after an undo still says that something did not go", string.find(all, "your text", 1, true) ~= nil, all) end
+		end
+	end
+end
+
 function Cases.run(R)
+	never_said(R)
 	local roster = R.init(H.cx, nil)
 	local pane = 101
 	R.adopt(roster, list_with("console-3"), os.time())

@@ -284,6 +284,9 @@ function Feed.validate(value: any, path: string): Value?
 	if turn.say_at ~= nil and not number(turn.say_at) then turn.say_at = nil end
 	if turn.needs_you ~= nil and not needs_you(turn.needs_you) then turn.needs_you = nil end
 	if value.jobs ~= nil and not array(value.jobs, C.LIMIT.jobs, job) then return nil end
+	-- The writer's counts beside its cut lists are additive: bad reads as absent.
+	if value.subagents_live ~= nil and not integer(value.subagents_live) then value.subagents_live = nil end
+	if value.jobs_other ~= nil and not integer(value.jobs_other) then value.jobs_other = nil end
 	-- Slash commands are additive schema-1 detail: a bad value reads as absent,
 	-- it never rejects the feed (the rest of the payload is still sound).
 	if value.commands ~= nil and not array(value.commands, 200, command) then value.commands = nil end
@@ -560,9 +563,10 @@ function Feed.stops(value: any, now: number, pane: number?): string?
 			table.insert(subs, name)
 		end
 	end
-	-- The writer cuts long lists (12 jobs; 16 subagents, 8 in a large feed):
-	-- one that is all running at its cap may have had more.
-	local cut = #subs == 8 or #subs >= 16
+	-- The writer cuts long lists (omp/FEED.md §4.6, §4.7): what it left out is
+	-- counted, and a list with no count may have had more.
+	local cut = Subagents.cut(value)
+	local maybe = cut.maybe == true
 	local running = 0
 	for _, row in value.jobs or {} do
 		if row.status == "running" then
@@ -574,18 +578,21 @@ function Feed.stops(value: any, now: number, pane: number?): string?
 			end
 		end
 	end
-	cut = cut or running >= C.LIMIT.jobs
-	local total = #jobs + #subs
+	maybe = maybe or (cut.other == nil and running >= C.LIMIT.jobs)
+	local more_jobs = math.max(0, (cut.other or 0) - #jobs)
+	local more_subs = math.max(0, (cut.live or 0) - #subs)
+	local total = #jobs + #subs + more_jobs + more_subs
 	if total == 0 then return nil end
 	local parts: { string } = {}
-	for _, part in { { "background job", jobs }, { "subagent", subs } } :: { any } do
-		local n = #part[2]
+	for _, part in { { "background job", #jobs + more_jobs }, { "subagent", #subs + more_subs } } :: { any } do
+		local n = part[2]
 		if n > 0 then
 			table.insert(parts, (if total == 1 then "" else n .. " ") .. part[1] .. (if n == 1 then "" else "s"))
 		end
 	end
 	return "Its " .. table.concat(parts, " and ") .. (if total == 1 then " stops: " else " stop: ")
-		.. table.concat(table.move(subs, 1, #subs, #jobs + 1, table.clone(jobs)), ", ") .. (if cut then ", and maybe more" else "")
+		.. table.concat(table.move(subs, 1, #subs, #jobs + 1, table.clone(jobs)), ", ") 
+		.. (if maybe then ", and maybe more" elseif more_jobs + more_subs > 0 then ", and " .. (more_jobs + more_subs) .. " more" else "")
 end
 
 -- omp's guesses at your next message (FEED.md §4.15), most likely first,
@@ -672,7 +679,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 	if value.tool ~= nil and string.lower(value.tool.name) == "wait" then
 		step = step or {}
 		local subs = if value.subagents ~= nil then Subagents.feed_rows(value) else nil
-		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since)
+		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since, Subagents.cut(value))
 	end
 	-- A steer never replaces the envelope that began the turn.
 	local steers = value.turn.steers

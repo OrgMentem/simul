@@ -533,7 +533,10 @@ and ends the whole run after 20 seconds. The script needs Python 3 and omp.
 `subagents` lists at most 16 rows: running and starting first, then the most
 recently changed. A finished row stays 600 s, and a later turn of its session
 lists it again, if its file is in the folder of
-this session's file or of an earlier file of it. A spawn with no session, or a session with no first turn, after
+this session's file or of an earlier file of it.
+The optional `subagents_live` (integer) counts the rows that are not done,
+those past the cap included. An older writer omits it; the reader then takes a
+list of 8 or 16 rows, all of them not done, as maybe cut. A spawn with no session, or a session with no first turn, after
 120 s is dropped. A session that binds with no spawn (omp opens a parked
 subagent, a `/tan` clone) is listed from its first turn; opening a listed one
 leaves its `state` and `ended_at`. A tree move and a fork of the whole session keep the rows,
@@ -565,7 +568,11 @@ The reader maps `started_at` (or `spawned_at` when no start exists) to
 `ctx.getAsyncJobSnapshot()` on tool events and writes. While any job runs,
 it polls at the existing 250 ms timer cadence. Only a changed list signature
 marks the feed dirty; the write debounce and 60 s heartbeat still apply.
-Running rows precede recent finished rows, preserving snapshot order.
+Running rows precede recent finished rows, preserving snapshot order. When
+the list is full, up to 4 failed rows take the places of running ones.
+The optional `jobs_other` (integer) counts the running jobs whose type is not
+`task`, those past the cap included. An older writer omits it; the reader then
+takes 12 running rows as maybe cut.
 Older omp versions without this method omit `jobs`.
 
 | Key | Type | Meaning |
@@ -1008,7 +1015,8 @@ not write it: the previous file stays, its `updated_at` stops moving, the reader
 rejects it after 90 s (§3), and the transcript path takes over. The writer logs
 the refusal once.
 
-Schema 1 has no truncation marker for `subagents` or `dialog.options`.
+Schema 1 has no truncation marker for `dialog.options`; `subagents_live` (§4.6)
+marks a cut `subagents` list.
 Empty arrays therefore do not prove that the writer observed no items. The
 reader uses conservative detail fallback where the remaining fields show an
 omission. It cannot detect every dropped subagent row or dialog option from

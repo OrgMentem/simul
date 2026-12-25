@@ -1249,4 +1249,37 @@ do
 	check("nor a transcript alone", Feed.cleared_at({ at = NOW, cleared = "" }) == nil)
 end
 
+
+-- More subagents than a card draws: the wait line counts them all, and says
+-- so where the writer's list was cut (omp/FEED.md §4.6).
+do
+	local subs, jobs = {}, {}
+	for i = 1, 16 do subs[i] = { name = "A" .. i, state = "running" } end
+	for i = 1, 12 do jobs[i] = { id = "A" .. i, kind = "task", label = "A" .. i, status = "running" } end
+	local function waits(extra: { [string]: any }?): (string, string?)
+		local value: any = { turn = { steers = {}, working = true, items = { { k = "call", name = "wait", started = NOW - 10 } } }, tool = { name = "wait" }, subagents = subs, jobs = jobs, session_id = "s" }
+		for k, v in extra or {} do value[k] = v end
+		local step = Feed.facts(value, NOW).step :: any
+		local line, note = require("../lib/steps").wait_lines(step.waits)
+		return line, note
+	end
+	local line = waits()
+	check("waits: an older writer's full list may hold more", line == "Waiting for 16+\u{a0}subagents", line)
+	line = waits({ subagents_live = 20, jobs_other = 0 })
+	check("waits: the writer's own count is told", line == "Waiting for 20\u{a0}subagents", line)
+	line = waits({ subagents_live = 20, jobs_other = 3 })
+	check("waits: jobs the list cut are counted", line == "Waiting for 20\u{a0}subagents and 3\u{a0}jobs", line)
+	subs[16].state = "done"
+	subs[16].ended_at = NOW
+	local _, note = waits({ subagents_live = 15, jobs_other = 0 })
+	check("waits: one that ended past the eighth counts as done", note == "1 of 16 done", note)
+	local function stops(extra: { [string]: any }): string?
+		local value: any = { updated_at = NOW, subagents = { { name = "A1", state = "running" } }, jobs = {} }
+		for k, v in extra do value[k] = v end
+		return Feed.stops(value, NOW)
+	end
+	check("stops: subagents the list cut are counted", stops({ subagents_live = 20 }) == "Its 20 subagents stop: A1, and 19 more", stops({ subagents_live = 20 }))
+	check("stops: jobs the list cut are counted", stops({ jobs_other = 2 }) == "Its 2 background jobs and 1 subagent stop: A1, and 2 more", stops({ jobs_other = 2 }))
+end
+
 T.done()

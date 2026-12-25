@@ -197,7 +197,7 @@ type Roster = {
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
 	input_rev: number, -- input that can change an editor while a send waits
-	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
+	subs: { pane: number, rows: { C.Subagent }, cut: C.SubCut? }?, -- the open card's subagents (look_subs)
 	sub_turn: number?, -- look_subs: this roster's turn among the due files it reads
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
@@ -2909,6 +2909,7 @@ local function build_detail(roster: Roster): C.Detail?
 		work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane),
 		stream = if fixture.enabled then fixture.stream(pane) else Transcript.stream(pane),
 		jobs = if fixture.enabled then fixture.jobs(pane) else Transcript.jobs(pane),
+		subs_cut = if not fixture.enabled and roster.subs ~= nil and roster.subs.pane == pane then roster.subs.cut else nil,
 		cancelled = cancelled,
 	}
 end
@@ -3478,7 +3479,7 @@ local function look_subs(roster: Roster): boolean
 	local feed = if pane ~= nil then Transcript.feed(pane, os.time()) else nil
 	if feed ~= nil and pane ~= nil and agent ~= nil and (dir == nil or not Subagents.feed_history(feed)) then
 		local rows = Transcript.subagents(pane) or {}
-		roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
+		roster.subs = if #rows > 0 then { pane = pane, rows = rows, cut = Subagents.cut(feed) } else nil
 		return tern.json.encode(roster.subs or {}) ~= before
 	end
 	if pane == nil or agent == nil or dir == nil then
@@ -3535,7 +3536,7 @@ local function look_subs(roster: Roster): boolean
 		end
 		rows = Subagents.merge_feed(feed, rows, listed)
 	end
-	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
+	roster.subs = if #rows > 0 then { pane = pane, rows = rows, cut = if feed ~= nil then Subagents.cut(feed) else nil } else nil
 	-- One tail per look, in turn, among the due files the feed does not cover.
 	local reading: { { path: string, mtime: number } } = {}
 	for _, file in due do

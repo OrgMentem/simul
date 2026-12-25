@@ -3691,6 +3691,27 @@ do
 		and string.find(text_of(none), "waiting", 1, true) == nil, crew and text_of(crew))
 end
 
+
+-- The hovercard draws LIMIT.subagents rows: a failed one is never cut, and the
+-- header and pill count all, with + where the writer's list was cut.
+do
+	local Stream = require("../lib/v_stream")
+	local subs, jobs = {}, { { id = "A12", kind = "task", label = "A12", status = "failed", started = NOW - 30, ended = NOW - 20 } }
+	for i = 1, 12 do subs[i] = { name = "A" .. i, state = if i == 12 then "done" else "running", started = NOW - 40 } end
+	local c = ctx_of({ open = 105, cursor = { working = 105 }, detail = {
+		pane = 105, cut = false, unavailable = false, pending = false, tasks = {}, subagents = subs, jobs = jobs,
+		subs_cut = { maybe = true },
+		stream = { items = {}, omitted = 0, whole = true, prompt = "Go.", started = NOW - 60 },
+	} })
+	Stream.pick(c.ui, "105:activity")
+	local card = card_of(app_of(c), by_pane(c.list, 105))
+	local panel = Fake.by_key(card, "hc")
+	local rows = Fake.by_class(panel, "ar-s-hub-row")
+	check("stream: at most LIMIT.subagents rows, the failed one among them", #rows == C.LIMIT.subagents and Fake.by_key(panel, "aA1212") ~= nil, tostring(#rows))
+	check("stream: the rows left out are counted", string.find(text_of(panel), "4 more", 1, true) ~= nil, text_of(panel))
+	check("stream: the pill and header count all", Fake.text(Fake.by_key(card, "s-activity")) == "11+" and string.find(text_of(panel), "11+ subagents · 0 jobs running", 1, true) ~= nil, text_of(panel))
+end
+
 -- Closed windows' rows past LIMIT.background are counted in their lane.
 do
 	local ctx = ctx_of()

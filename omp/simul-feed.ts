@@ -125,6 +125,7 @@ const LIMIT = {
 	answered: 8, // turn.answers: one `ask` call's fields (LIMIT.answered)
 	answer_text: 600, // one field's answer (LIMIT.answer_text); its question takes LIMIT.question
 	jobs: 12,
+	jobs_failed: 4, // the places of `jobs` that failed ones take before running ones
 	question: 600,
 	options: 8,
 	option: 80,
@@ -2825,6 +2826,10 @@ class Feed {
 	#composer: { empty: boolean; at: number } | null = null;
 	#jobsSignature: string | undefined;
 	jobs: Job[] | undefined;
+	// The running jobs that are no `task`, those past LIMIT.jobs included.
+	jobsOther: number | undefined;
+	// The live subagent rows of the last write, those past LIMIT.sub_rows included.
+	subsLive = 0;
 	#needsReplay = true;
 	// Who spawned this session and whom it reports to (lineageIn), read again
 	// on each replay: a resume or a switch may bring another session.
@@ -3954,6 +3959,7 @@ class Feed {
 		try {
 			if (typeof this.ctx.getAsyncJobSnapshot !== "function") {
 				this.jobs = undefined;
+				this.jobsOther = undefined;
 				this.#jobsSignature = undefined;
 				return;
 			}
@@ -3974,9 +3980,14 @@ class Feed {
 				this.settleJob(row?.id, row?.status, end !== null ? end / 1000 : nowS());
 			}
 			const jobs: Job[] = [];
-			for (const list of [snapshot.running, snapshot.recent]) {
+			// A failed job is never the one the cap leaves out: the running ones make room.
+			const failed = snapshot.recent.filter(value => obj(value)?.status === "failed").length;
+			const room = LIMIT.jobs - Math.min(failed, LIMIT.jobs_failed);
+			const other = snapshot.running.filter(value => obj(value)?.type !== "task").length;
+			const recent = failed > 0 ? snapshot.recent.toSorted((a, b) => Number(obj(b)?.status === "failed") - Number(obj(a)?.status === "failed")) : snapshot.recent;
+			for (const list of [snapshot.running, recent]) {
 				for (const value of list) {
-					if (jobs.length >= LIMIT.jobs) break;
+					if (jobs.length >= (list === snapshot.running ? room : LIMIT.jobs)) break;
 					const row = obj(value);
 					const id = bounded(str(row?.id));
 					if (!row || !id) continue;
@@ -3990,9 +4001,10 @@ class Feed {
 						ended: num(row.endTime) !== null ? (row.endTime as number) / 1000 : undefined });
 				}
 			}
-			const signature = JSON.stringify(jobs);
+			const signature = JSON.stringify([other, jobs]);
 			if (signature !== this.#jobsSignature) {
 				this.jobs = jobs;
+				this.jobsOther = other;
 				this.#jobsSignature = signature;
 				this.dirty();
 			}
@@ -5071,6 +5083,7 @@ class Feed {
 			const br = b.state !== "done" ? 1 : 0;
 			return ar !== br ? br - ar : b.updated_at - a.updated_at;
 		});
+		this.subsLive = rows.filter(row => row.state !== "done").length;
 		return rows.slice(0, LIMIT.sub_rows).map(row => {
 			const rel =
 				row.file === null ? null : dir !== null && row.file.startsWith(dir) ? row.file.slice(dir.length) : path.basename(row.file);
@@ -5265,7 +5278,9 @@ class Feed {
 			restore: this.restore !== null && bounded(this.restore.from, RESTORE_FROM_BYTES) === null ? null : this.restore,
 			tree: this.tree,
 			subagents: this.#subRows(sessionFile),
+			subagents_live: this.subsLive,
 			jobs: this.jobs,
+			jobs_other: this.jobsOther,
 			commands: this.commands,
 		});
 	}

@@ -1276,6 +1276,15 @@ try {
 	snapshot.recent = Array.from({ length: 20 }, (_, i) => ({ id: `b${i}`, status: "completed", intent: "Job" }));
 	emit("tool_execution_end");
 	assert.equal(flush().jobs?.length, 12);
+	// Past the cap the failed job stays, and the count beside the list is true.
+	snapshot.running = Array.from({ length: 15 }, (_, i) => ({ id: `r${i}`, type: i < 3 ? "bash" : "task", label: "Job" }));
+	snapshot.recent.push({ id: "broke", type: "task", status: "failed", label: "Broke" });
+	emit("tool_execution_end");
+	value = flush();
+	assert.equal(value.jobs?.length, 12);
+	assert.equal(value.jobs?.some(job => job.id === "broke"), true);
+	assert.equal(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")).jobs_other, 3);
+	snapshot.running = [];
 	const jobsMethod = ctx.getAsyncJobSnapshot;
 	// Simulate an older omp build without the optional context API.
 	delete (ctx as Partial<typeof ctx>).getAsyncJobSnapshot;

@@ -494,7 +494,7 @@ Contracts.LIMIT = {
 	tools = 8, -- last tool calls of the open card only
 	tool_full = 600, -- a tool call's whole input, shown when its line is tapped
 	say = 400, -- omp's newest text of the current turn, on the open card
-	subagents = 8, -- `task` subagents of the current turn, on the open card
+	subagents = 8, -- subagent rows the open card draws; the counts take all of them
 	-- The open working card's stream (lib/v_stream.luau): the current turn's
 	-- items, newest kept; an omp message, a thought's text, a call's output
 	-- tail; the prompt that began the turn; omp's background jobs.
@@ -1134,7 +1134,13 @@ export type Step = { lead: string?, since: number?, fails: number?, files: numbe
 -- is everything that can wake it, not what the call names.
 export type WaitSub = { name: string, state: string, doing: string? }
 export type WaitJob = { label: string, status: string, caption: string? }
-export type Waits = { subagents: { WaitSub }, jobs: { WaitJob }, reply: boolean? }
+-- `more_*`: running ones the lists left out; `*_plus`: there may be more.
+export type Waits = {
+	subagents: { WaitSub }, jobs: { WaitJob }, reply: boolean?,
+	more_agents: number?, more_jobs: number?, agents_plus: boolean?, jobs_plus: boolean?,
+}
+-- What the feed writer's lists leave out (lib/subagents.luau Subagents.cut).
+export type SubCut = { live: number?, other: number?, maybe: boolean? }
 
 -- A to-do of the open card, with the name of its phase.
 export type Task = { text: string, status: string, phase: string? }
@@ -2868,6 +2874,7 @@ export type Detail = {
 	tools: { Tool }?, -- oldest first
 	say: string?, -- omp's newest text of the current turn (working only)
 	subagents: { Subagent }?,
+	subs_cut: SubCut?,
 	work: Work?, -- the turn's calls counted (the stream's line for the items it left out)
 	stream: Stream?, -- the turn as a stream (working cards)
 	jobs: { Job }?, -- omp's background jobs, running first, then recent ones

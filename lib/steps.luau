@@ -12,6 +12,7 @@
 -- step.
 
 local C = require("./contracts")
+local Subagents = require("./subagents")
 
 local Steps = {}
 
@@ -488,7 +489,7 @@ end
 -- and background jobs and the turn's messages. `since`: when the call began;
 -- what ended after it counts as done. omp lists a subagent's async task as a
 -- job too (kind `task`, its id the subagent's name): the subagent row stays.
-function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?, since: number?): C.Waits
+function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?, since: number?, cut: C.SubCut?): C.Waits
 	local out: C.Waits = { subagents = {}, jobs = {} }
 	local names: { [string]: boolean } = {}
 	for _, sub in subs or {} do
@@ -499,8 +500,13 @@ function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?
 			table.insert(out.subagents, { name = sub.name, state = Steps.sub_state(sub, jobs), doing = if live and tool ~= nil then Steps.words(tool) else nil })
 		end
 	end
+	local unlisted = Subagents.unlisted(subs, jobs, cut)
+	if unlisted.agents > 0 then out.more_agents = unlisted.agents end
+	if unlisted.jobs > 0 then out.more_jobs = unlisted.jobs end
+	if unlisted.agents_plus then out.agents_plus = true end
+	if unlisted.jobs_plus then out.jobs_plus = true end
 	for _, job in jobs or {} do
-		if job.kind == "task" and names[job.id] then
+		if job.kind == "task" and (names[job.id] or (unlisted.hide and job.status == "running")) then
 			continue
 		end
 		if job.status == "running" or (since ~= nil and job.ended ~= nil and job.ended >= since) then
@@ -550,24 +556,32 @@ function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 			end
 		end
 	end
-	local line: string
-	if #subs + #jobs == 0 then
-		line = if waits.reply then "Waiting for a reply" else "Waiting"
-	elseif #jobs == 0 then
-		line = if #subs == 1 then "Waiting for " .. subs[1].name else "Waiting for " .. counted(#subs, "subagent", "subagents")
-	elseif #subs == 0 then
-		line = if #jobs == 1 then "Waiting for " .. jobs[1].label else "Waiting for " .. counted(#jobs, "job", "jobs")
-	else
-		line = "Waiting for " .. counted(#subs, "subagent", "subagents") .. " and " .. counted(#jobs, "job", "jobs")
+	local agents, running = #subs + (waits.more_agents or 0), #jobs + (waits.more_jobs or 0)
+	local function some(n: number, plus: boolean?, one: string, many: string): string
+		local text = counted(n, one, many)
+		return if plus then (string.gsub(text, "^%d+", "%0+")) else text
 	end
-	if failed ~= nil and #subs + #jobs > 0 then
+	local agent_words = some(agents, waits.agents_plus, "subagent", "subagents")
+	local job_words = some(running, waits.jobs_plus, "job", "jobs")
+	local line: string
+	if agents + running == 0 then
+		line = if waits.reply then "Waiting for a reply" else "Waiting"
+	elseif running == 0 then
+		line = "Waiting for " .. (if agents == 1 and #subs == 1 and not waits.agents_plus then subs[1].name else agent_words)
+	elseif agents == 0 then
+		line = "Waiting for " .. (if running == 1 and #jobs == 1 and not waits.jobs_plus then jobs[1].label else job_words)
+	else
+		line = "Waiting for " .. agent_words .. " and " .. job_words
+	end
+	if failed ~= nil and agents + running > 0 then
 		return line, failed .. " failed · waiting for the rest", true
 	end
 	local parts: { string } = {}
-	if done > 0 and #subs + #jobs > 0 then
-		table.insert(parts, string.format("%d of %d done", done, done + stopped + #subs + #jobs))
+	if done > 0 and agents + running > 0 then
+		local plus = if waits.agents_plus or waits.jobs_plus then "+" else ""
+		table.insert(parts, string.format("%d of %d%s done", done, done + stopped + agents + running, plus))
 	end
-	local single = #subs + #jobs == 1
+	local single = agents + running == 1
 	local live: string? = nil
 	for _, sub in subs do
 		if sub.doing ~= nil then

@@ -125,7 +125,7 @@ for i = 1, C.LIMIT.subagents + 3 do
 	many["A" .. i .. ".jsonl"] = 1000 + i
 	many_reads["A" .. i .. ".jsonl"] = seen()
 end
-check("rows: at most LIMIT.subagents", #Subagents.rows({ files = many, now = 1100, started = 900, working = true, reads = many_reads }) == C.LIMIT.subagents)
+check("rows: every agent, the card draws what fits", #Subagents.rows({ files = many, now = 1100, started = 900, working = true, reads = many_reads }) == C.LIMIT.subagents + 3)
 
 local argv = Subagents.argv("/s/x", 1000, 1000 + 125)
 check("argv: sh with the folder and the minutes to look back", argv[1] == "/bin/sh" and argv[5] == "/s/x" and argv[6] == "4", argv[6])
@@ -180,11 +180,11 @@ do
 		table.insert(feed.subagents, { name = "A" .. i, state = "starting" })
 	end
 	check("feed history: size-guard boundary retains discovery", Subagents.feed_history(feed))
-	for i = 9, C.LIMIT.subagents do
+	for i = 9, 12 do
 		table.insert(feed.subagents, { name = "A" .. i, state = "starting" })
 	end
-	local capped = Subagents.merge_feed(feed, { { name = "Older", path = "Older.jsonl", state = "running" } }, { ["Older.jsonl"] = 850 })
-	check("feed history: merged rows keep the card limit", #capped == C.LIMIT.subagents)
+	local all = Subagents.merge_feed(feed, { { name = "Older", path = "Older.jsonl", state = "running" } }, { ["Older.jsonl"] = 850 })
+	check("feed history: every feed row and older row is kept", #all == 13 and all[13].name == "Older", tostring(#all))
 end
 
 -- What the tails read: one map by the file's full path, bounded, the least

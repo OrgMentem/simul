@@ -237,6 +237,9 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - From closed windows, Simul shows 20 agents: those that need you first, then
   those that work. With all windows shown, each lane counts the others and says
   `N more in closed windows`. Find and a sphere filter look at the 20 only.
+- An agent's subagent list draws 8 rows, the failed ones among them, and says
+  how many it left out. A `+` after a count means that there may be more: an
+  omp that started before an update of Simul sends no total.
 
 ## Display and alerts
 

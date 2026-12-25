@@ -342,7 +342,8 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 			local s = facts.step
 			local waits: C.Waits? = nil
 			if s.waits ~= nil then
-				local w: C.Waits = { subagents = {}, jobs = {}, reply = s.waits.reply }
+				local w: C.Waits = { subagents = {}, jobs = {}, reply = s.waits.reply,
+					more_agents = s.waits.more_agents, more_jobs = s.waits.more_jobs, agents_plus = s.waits.agents_plus, jobs_plus = s.waits.jobs_plus }
 				for _, sub in s.waits.subagents do
 					table.insert(w.subagents, { name = simul.clip(sub.name, LIMIT.tool), state = sub.state, doing = clip_opt(sub.doing, LIMIT.step) })
 				end
@@ -1107,6 +1108,7 @@ function WModel.key(list: C.List): string
 		local waited: { string } = {}
 		if waits ~= nil then
 			table.insert(waited, field(waits.reply))
+			table.insert(waited, table.concat({ field(waits.more_agents), field(waits.more_jobs), field(waits.agents_plus), field(waits.jobs_plus) }, "\2"))
 			for _, sub in waits.subagents do table.insert(waited, sub.name .. "\2" .. sub.state .. "\2" .. field(sub.doing)) end
 			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
 		end

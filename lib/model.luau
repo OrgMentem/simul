@@ -418,7 +418,8 @@ local function read_waits(v: any): C.Waits?
 	if t == nil then
 		return nil
 	end
-	local out: C.Waits = { subagents = {}, jobs = {}, reply = bool(t.reply) }
+	local out: C.Waits = { subagents = {}, jobs = {}, reply = bool(t.reply),
+		more_agents = num(t.more_agents), more_jobs = num(t.more_jobs), agents_plus = bool(t.agents_plus), jobs_plus = bool(t.jobs_plus) }
 	for _, sub in (if type(t.subagents) == "table" then t.subagents else {}) :: { any } do
 		local s = tbl(sub)
 		local name, state = if s then str(s.name) else nil, if s then str(s.state) else nil

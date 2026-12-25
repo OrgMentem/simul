@@ -307,8 +307,8 @@ local function make_verbs(world)
 			end
 			return true, nil
 		end,
-		close_background = function(_cx, pane, window)
-			log("close_background", pane, { window = window })
+		close_background = function(_cx, pane, window, idle)
+			log("close_background", pane, { window = window, idle = idle })
 			return true, nil
 		end,
 		open = function(_cx, cwd, file, options)
@@ -2498,7 +2498,8 @@ do
 	local call = last_call(world, "bring")
 	check("bring: done through the bring verb", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.window == "2" and call.cwd == "/work/pilot" and call.file == "/s1.jsonl", show(world.calls))
 	check("bring: no fresh read and no stop", count(world, "agent") == 0 and count(world, "stop") == 0 and count(world, "close_background") == 0)
-	acks = cycle(box({ rec("900.b1.2", "close", { pane = 4294967298, payload = payload }) }), acks, ctx)
+	local confirmed = { window = "2", file = "/s1.jsonl", idle = false }
+	acks = cycle(box({ rec("900.b1.2", "close", { pane = 4294967298, payload = confirmed }) }), acks, ctx)
 	check("close: a background agent's close goes to its window, not to stop", ack_of(acks, "900.b1.2").status == "done" and count(world, "close_background", 4294967298) == 1 and count(world, "stop") == 0, show(world.calls))
 
 	local cases = {
@@ -2543,6 +2544,29 @@ do
 	acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = idle_payload }) }), nil, ctx)
 	call = last_call(world, "bring")
 	check("bring idle: an idle row goes to the verb with the condition", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.idle == true, show(world.calls))
+
+	-- A close: only a confirmed one (`idle` false) stops a turn.
+	for _, case in {
+		{ "seen idle, works now", idle_payload, true },
+		{ "without the flag, works now", payload, true },
+		{ "seen idle, still idle", idle_payload, false },
+		{ "without the flag, idle", payload, false },
+		{ "confirmed while working", confirmed, true },
+	} do
+		Actions.reset()
+		world = new_world()
+		ctx = make_ctx(world)
+		ctx.background = behind()
+		ctx.background[1].working = case[3]
+		acks = cycle(box({ rec("900.b1.1", "close", { pane = 4294967298, payload = case[2] }) }), nil, ctx)
+		call = last_call(world, "close_background")
+		if case[2] ~= confirmed and case[3] then
+			check("close " .. case[1] .. ": refused, nothing closes", ack_of(acks, "900.b1.1").status == "refused"
+				and ack_of(acks, "900.b1.1").detail == "it started working" and #world.calls == 0, show(world.calls))
+		else
+			check("close " .. case[1] .. ": goes to the verb", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.idle == (case[2] ~= confirmed), show(world.calls))
+		end
+	end
 end
 
 -- Answer: the dialog open in the agent's pane, as the card showed it. The

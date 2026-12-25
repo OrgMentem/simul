@@ -289,4 +289,22 @@ do
 	check("a held background row leaves the lanes", #rows == 1 and rows[1].pane == 8)
 end
 
+-- A sent close of a closed window's row that the window refused (it works):
+-- the row shows again at once, and its closed session goes.
+do
+	timers, clock = {}, 0
+	local r, h = roster(), hooks({}, {})
+	r.list.background = { { pane = 9, window = "2", working = false } }
+	local s = sheet(9)
+	s.background = r.list.background[1]
+	r.ui.sheet = s
+	CloseUndo.hold(r, s, 9, h)
+	r.rc_landing["/s9"] = { file = "/s9", title = "", cwd = "", pane = 9, at = 0, state = "closed" }
+	advance(CloseUndo.MS)
+	check("a sent background close hides its row", CloseUndo.view(r) ~= nil)
+	r.list.background[1].working = true
+	check("a refused background close shows its row again", CloseUndo.view(r) == nil and r.ui.close_held == nil)
+	check("a refused background close takes its closed session away", next(r.rc_landing) == nil)
+end
+
 T.done()

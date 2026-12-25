@@ -37,14 +37,18 @@ script_of() {
 }
 own=$(script_of lib/restart.luau Restart.DIRECT)
 shell_restart=$(script_of lib/restart.luau Restart.SHELL)
+idle_check=$(script_of window.luau Cross.IDLE_CHECK)
 bring=$(script_of window.luau "local BRING_SCRIPT")
-for s in "$own" "$shell_restart" "$bring"; do
+close_bg=$(script_of window.luau "local CLOSE_BACKGROUND_SCRIPT")
+for s in "$own" "$shell_restart" "$idle_check" "$bring" "$close_bg"; do
 	[ -n "$s" ] || { echo "FAIL a script is missing from lib/restart.luau or window.luau"; exit 1; }
 done
 # Waits of 15 s and 30 s shortened to 0.3 s and 6 s.
 own=${own//-ge 150/-ge 3}
 own=${own//1 .. 300/1 .. 60}
 bring=${bring//-ge 150/-ge 3}
+bring=$idle_check$'\n'$bring
+close_bg=$idle_check$'\n'$close_bg
 shell_restart=${shell_restart//-ge 150/-ge 3}
 case $own$bring in *"-ge 150"* | *"1 .. 300"*) echo "FAIL the waits were not shortened"; exit 1 ;; esac
 
@@ -267,6 +271,21 @@ out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 6 idle 2>/dev/null); rc=$
 check "bring idle: a pane the look does not list closes nothing" "$([ "$rc" = 5 ] && [ -z "$out" ] && ! grep -q '^close' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
 out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 idle 2>/dev/null); rc=$?
 check "bring idle: an idle pane closes as before" "$([ "$rc" = 0 ] && [ "$out" = closed ] && grep -q '^inspect --window key' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+
+# A closed window's close: without a sheet that named a turn (`idle`), the same
+# look comes first.
+: > "$STUB_LOG"
+out=$(/bin/sh -c "$close_bg" sh "$T/tern" key 5 idle 2>&1); rc=$?
+check "close idle: an idle pane closes" "$([ "$rc" = 0 ] && grep -q '^close 5 --window key' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+: > "$STUB_LOG"
+err=$(STUB_WORKING=1 /bin/sh -c "$close_bg" sh "$T/tern" key 5 idle 2>&1); rc=$?
+check "close idle: a pane that started working exits 5 and nothing closes" "$([ "$rc" = 5 ] && [ "$err" = 'it started working' ] && ! grep -q '^close' "$STUB_LOG" && echo ok || echo bad)" "$rc $err"
+: > "$STUB_LOG"
+err=$(STUB_FAIL=inspect /bin/sh -c "$close_bg" sh "$T/tern" key 5 idle 2>&1); rc=$?
+check "close idle: a look that fails exits 5 and nothing closes" "$([ "$rc" = 5 ] && [[ $err == *"cannot check"* ]] && ! grep -q '^close' "$STUB_LOG" && echo ok || echo bad)" "$rc $err"
+: > "$STUB_LOG"
+out=$(STUB_WORKING=1 /bin/sh -c "$close_bg" sh "$T/tern" key 5 "" 2>&1); rc=$?
+check "close confirmed: a working pane closes without a look" "$([ "$rc" = 0 ] && grep -q '^close 5 --window key' "$STUB_LOG" && ! grep -q '^inspect' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
 
 cleanup
 if [ "$failures" -gt 0 ]; then

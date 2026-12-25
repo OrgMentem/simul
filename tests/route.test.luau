@@ -1049,6 +1049,11 @@ do
 	close.cancel = false
 	local closed = Route.outcome(close, sample.list)
 	check("a background agent's close names its window, not an identity", closed ~= nil and closed.act == "close" and closed.identity == nil and closed.payload.window == "2" and closed.pane == row.pane)
+	check("a close confirmed for a working row stops its turn", closed.payload.idle == false)
+	local resting = table.clone(row)
+	resting.working = false
+	Route.extra(close).background = resting
+	check("a close of a row seen idle keeps the condition", Route.outcome(close, sample.list).payload.idle == true)
 end
 
 do

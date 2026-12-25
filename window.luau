@@ -3399,15 +3399,29 @@ exit 1
 -- How long `tern close` may take, in milliseconds.
 local CLOSE_TIMEOUT_MS = 10000
 
+-- `idle_check CLI KEY PANE`, a shell function for the two scripts below (it
+-- goes in front of each): exits 5 unless a fresh `tern inspect` of that window
+-- shows the pane not working ("it started working", or that it cannot tell).
+Cross.IDLE_CHECK = [==[
+idle_check() {
+  look=$("$1" inspect --window "$2" --json 2>/dev/null) || look=
+  printf '%s' "$look" | /usr/bin/perl -MJSON::PP -e 'local $/; my $d = eval { JSON::PP->new->decode(<STDIN>) }; exit 2 unless ref $d eq "HASH" && ref $d->{panes} eq "ARRAY"; for my $p (@{$d->{panes}}) { next unless ref $p eq "HASH" && defined $p->{pane} && "$p->{pane}" eq $ARGV[0]; exit($p->{working} ? 1 : 0) } exit 2' "$3"
+  case $? in
+    0) ;;
+    1) echo "it started working" >&2; exit 5 ;;
+    *) echo "Simul cannot check whether it is still idle" >&2; exit 5 ;;
+  esac
+}
+]==]
+
 -- Brings a background agent here, first step: its pane in the closed window
 -- (which no window call reaches) closes through the Tern CLI, and omp, which
 -- that ends, has exited before omp resumes the session here (one omp writes a
 -- session file). Arguments: the Tern CLI, the window's key, the pane's id and
 -- `idle` for a bring that must not stop a turn (one tap on an agent the roster
--- saw idle): a fresh `tern inspect` of that window, just before the close,
--- must show the pane not working, else nothing closes (exit 5; "it started
--- working", or that it cannot tell). That leaves the time of one `tern
--- inspect` for a turn to start; only Tern could close on a condition.
+-- saw idle): `idle_check`, just before the close, else nothing closes. That
+-- leaves the time of one `tern inspect` for a turn to start; only Tern could
+-- close on a condition.
 -- A failure prints why on stderr; once the pane has closed the script prints
 -- `closed` on stdout, so a failure after that (omp still exiting, or the
 -- timeout) is told from one before it (`simul.bring_failure`).
@@ -3416,15 +3430,7 @@ PATH=/usr/bin:/bin
 cli=$1; key=$2; pane=$3; idle=${4:-}
 info=$("$cli" process "$pane" --window "$key" --json 2>&1) || { printf 'it is gone: %s\n' "$info" >&2; exit 2; }
 pid=$(printf '%s' "$info" | tr -d ' \n' | sed -n 's/.*"foreground":{"pid":\([0-9][0-9]*\).*/\1/p')
-if [ -n "$idle" ]; then
-  look=$("$cli" inspect --window "$key" --json 2>/dev/null) || look=
-  printf '%s' "$look" | perl -MJSON::PP -e 'local $/; my $d = eval { JSON::PP->new->decode(<STDIN>) }; exit 2 unless ref $d eq "HASH" && ref $d->{panes} eq "ARRAY"; for my $p (@{$d->{panes}}) { next unless ref $p eq "HASH" && defined $p->{pane} && "$p->{pane}" eq $ARGV[0]; exit($p->{working} ? 1 : 0) } exit 2' "$pane"
-  case $? in
-    0) ;;
-    1) echo "it started working" >&2; exit 5 ;;
-    *) echo "Simul cannot check whether it is still idle" >&2; exit 5 ;;
-  esac
-fi
+[ -z "$idle" ] || idle_check "$cli" "$key" "$pane"
 out=$("$cli" close "$pane" --window "$key" --json 2>&1) || { printf 'cannot close its pane: %s\n' "$out" >&2; exit 3; }
 echo closed
 [ -n "$pid" ] || exit 0
@@ -3440,10 +3446,12 @@ exit 0
 local BRING_TIMEOUT_MS = 25000
 
 -- Closes a background agent's pane in its closed window. Arguments: the Tern
--- CLI, the window's key and the pane's id. A failure prints Tern's answer on
--- stderr.
+-- CLI, the window's key, the pane's id and `idle` for a close that no sheet
+-- confirmed as the end of a turn: as for a bring, `idle_check` first. A
+-- failure of `tern close` prints Tern's answer on stderr.
 local CLOSE_BACKGROUND_SCRIPT = [==[
 PATH=/usr/bin:/bin
+[ -z "${4:-}" ] || idle_check "$1" "$2" "$3"
 out=$("$1" close "$3" --window "$2" --json 2>&1) && exit 0
 printf '%s\n' "$out" >&2
 exit 1
@@ -3467,6 +3475,16 @@ local function background_done(pane: number)
 	dirty = true
 	-- A publish that waits with the row in its list must not store it.
 	Cross.published += 1
+	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
+end
+
+-- A script's `idle_check` did not show the pane idle: its row works until the
+-- host half's next look, asked for now, says otherwise.
+function Cross.background_works(pane: number)
+	for _, row in background do
+		if row.pane == pane then row.working = true end
+	end
+	dirty = true
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
@@ -4596,17 +4614,11 @@ local real_verbs = {
 		if blocked ~= nil then
 			return false, blocked
 		end
-		local args = { "/bin/sh", "-c", BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
+		local args = { "/bin/sh", "-c", Cross.IDLE_CHECK .. BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
 				if idle and result.status == 5 and not result.timed_out then
-					-- Not shown idle: its row works until the host half's next
-					-- look, asked for now, says otherwise.
-					for _, row in background do
-						if row.pane == pane then row.working = true end
-					end
-					dirty = true
-					pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
+					Cross.background_works(pane)
 				end
 				local label = window_label(window)
 				local limit_s = BRING_TIMEOUT_MS // 1000
@@ -4659,16 +4671,22 @@ local real_verbs = {
 	end,
 	-- A background agent's pane closed in its closed window
 	-- (CLOSE_BACKGROUND_SCRIPT, started here), or a toast says why not.
-	close_background = function(_cx: any, pane: number, window: string): (boolean, string?)
+	-- `idle`: as for `bring`, the pane closes only while it is not working.
+	close_background = function(_cx: any, pane: number, window: string, idle: boolean?): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
 		end
-		local args = { "/bin/sh", "-c", CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane) }
+		local args = { "/bin/sh", "-c", Cross.IDLE_CHECK .. CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
 				return
+			end
+			local title = "Simul could not close it in "
+			if idle and result.status == 5 and not result.timed_out then
+				Cross.background_works(pane)
+				title = "Simul did not close it in "
 			end
 			local reason = simul.clip(result.stderr or "", 120)
 			if result.timed_out then
@@ -4678,7 +4696,7 @@ local real_verbs = {
 			end
 			tern.log.warn("simul: cannot close a background pane", tostring(pane), reason)
 			if now_cx then
-				now_cx:toast("error", "Simul could not close it in " .. window_label(window), reason)
+				now_cx:toast("error", title .. window_label(window), reason)
 			end
 		end)
 		if not started then
@@ -5146,7 +5164,7 @@ local fixture_verbs = {
 		end
 		return ok, err
 	end,
-	close_background = function(_cx: any, pane: number, _window: string): (boolean, string?)
+	close_background = function(_cx: any, pane: number, _window: string, _idle: boolean?): (boolean, string?)
 		local ok, err = fixture.verbs.close_background(pane)
 		if ok then
 			background_done(pane)

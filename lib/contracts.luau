@@ -1577,7 +1577,7 @@ export type ActKind =
 	"dismiss"
 	| "send"
 	| "interrupt"
-	| "close" -- with payload.window: a background agent's pane, closed in that window
+	| "close" -- with payload.window: a background agent's pane, closed in that window; payload.idle not false: only while a fresh look shows it not working
 	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
 	| "restart" -- payload { targets, reason? = "feed", idle? }: with `idle` (all were idle) or "feed", a target that started working is left out; so is one whose running work is not its `stops` (what the review named)

@@ -1412,7 +1412,9 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		-- call reaches it, lib/actions.luau `background_of`).
 		local row = extra.background
 		if row ~= nil then
-			return { act = "close", pane = row.pane, payload = { window = row.window, file = row.file } }
+			-- `idle` false: the sheet said that the close stops its turn. A row
+			-- seen idle closes only while the window still finds it idle.
+			return { act = "close", pane = row.pane, payload = { window = row.window, file = row.file, idle = row.working ~= true } }
 		end
 		if sheet.pane == nil or extra.identity == nil then
 			return nil

@@ -294,8 +294,15 @@ function CloseUndo.view(roster: any): { [number]: { title: string, gen: number }
 		for _, agent in (if list ~= nil then list.agents else nil) or {} do
 			listed[agent.pane] = true
 		end
+		-- A sent close of a closed window's row was held as idle: one that
+		-- works now was refused (the window found it working), so its row
+		-- shows again and its closed session goes.
 		for _, row in (if list ~= nil then list.background else nil) or {} do
-			listed[row.pane] = true
+			if not row.working then
+				listed[row.pane] = true
+			elseif s.sent[row.pane] ~= nil then
+				require("./recent_closed").landed(roster.rc_landing, row.pane, nil)
+			end
 		end
 		for pane, until_ms in s.sent do
 			if now >= until_ms or not listed[pane] then

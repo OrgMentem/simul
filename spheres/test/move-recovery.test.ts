@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import type { Journal, Result } from "../src/move/apply.ts";
 import { fixture, put, type Fixture } from "./move-fixture.ts";
+import { kitCommand } from "./move-apply-fixture.ts";
 import type { Plan } from "../src/move/common.ts";
 
 let f: Fixture | undefined;
@@ -241,4 +242,62 @@ test("Confirmation cannot substitute for the original folder", () => {
 		recovery: { reason: "Could not verify the original folder at the new path" } });
 	expect(refused.recovery?.confirmation).toBeUndefined();
 	expect(fs.readlinkSync(link)).toBe(d.from);
+});
+
+// A save of the spheres file between a stopped run and its recovery changes which policy a new receipt records.
+// A receipt that the stopped run prepared must still be written.
+test.each(["prepared", "written", "written then prepared"].flatMap(kills => [false, true].map(edit => ({ kills, edit }))))(
+	"Recovery finishes each Kit receipt after it stopped at %o", ({ kills, edit }) => {
+		const d = f = fixture(), kit = kitCommand(d), id = "recovery";
+		put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: d.from }] });
+		const setup = kit(["plan", "-"], { op: "setup-folder" });
+		kit(["apply", setup.id, setup.effect, "--yes"]);
+		// Two receipts: only the policy change's records the policy's own evidence.
+		fs.mkdirSync(path.join(d.from, "external"));
+		const { receipt } = kit(["consent", "grant", "-", "--yes"], { target: path.join(d.from, "external") });
+		const move = d.plan();
+		let args = ["apply", "--plan", "-", "--exec-id", id];
+		for (const cut of kills.split(" then ")) {
+			const stopped = d.cmd(args, args[0] === "apply" ? move : undefined, { SIMUL_MOVE_TEST_CRASH: `${cut}:kit-receipt` });
+			expect(stopped.signal, stopped.stdout || stopped.stderr).toBe("SIGKILL");
+			args = command;
+		}
+		const saved = () => JSON.parse(fs.readFileSync(d.spheres, "utf8"));
+		if (edit) put(d.spheres, { ...saved(), lists: { Saved: { items: ["tool:edit"] } } });
+		expect(d.json(command)).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+		expect(fs.existsSync(path.join(d.home, "state/simul/kit-journal/.folder-move"))).toBe(false);
+		expect(Object.keys(saved().lists ?? {})).toEqual(edit ? ["Saved"] : []);
+		expect(kit(["consent", "undo", receipt, "--yes"])).toMatchObject({ undone: true });
+		// The setup's Undo refuses an edited spheres file, after any move.
+		if (!edit) expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
+	});
+
+test("Retry finishes a move that an edit after a prepared Kit receipt left failed", () => {
+	const d = f = fixture(), kit = kitCommand(d), id = "recovery";
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: d.from }] });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const stopped = d.cmd(["apply", "--plan", "-", "--exec-id", id], d.plan(), { SIMUL_MOVE_TEST_CRASH: "prepared:kit-receipt" });
+	expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
+	put(d.spheres, { ...JSON.parse(fs.readFileSync(d.spheres, "utf8")), lists: { Saved: { items: ["tool:edit"] } } });
+	// An earlier release recorded the failure and kept the fence; Recover skips a recorded failure.
+	const file = path.join(d.moves, `${id}.json`);
+	put(file, { ...JSON.parse(fs.readFileSync(file, "utf8")), failed: [{ id: "spheres", why: "The move no longer proves the Kit receipt" }] });
+	expect(d.json(["apply", "--exec-id", id, "--only", "spheres"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+});
+
+// A recovery publishes the policy again when it finds the text from before the move, and the receipt that the
+// stopped run prepared still names the first one.
+test.each(["edited", "restored"])("Recover finishes a move after a prepared Kit receipt and an %s spheres file", change => {
+	const d = f = fixture(), kit = kitCommand(d);
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: d.from }] });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const before = fs.readFileSync(d.spheres, "utf8");
+	const stopped = d.cmd(["apply", "--plan", "-", "--exec-id", "recovery"], d.plan(), { SIMUL_MOVE_TEST_CRASH: "prepared:kit-receipt" });
+	expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
+	if (change === "restored") fs.writeFileSync(d.spheres, before);
+	else put(d.spheres, { ...JSON.parse(fs.readFileSync(d.spheres, "utf8")), lists: { Saved: { items: ["tool:edit"] } } });
+	expect(d.json(command)).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).spheres[0].projects_folder).toBe(d.to);
 });

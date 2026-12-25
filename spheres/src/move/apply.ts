@@ -43,6 +43,8 @@ export interface Journal extends Result {
 	/** A save from outside replaced the planned policy: the step runs on the new text, and receipts keep the old one. */
 	kit_policy_outside?: true;
 	kit_policy?: { scratch: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth">; published?: NodeEvidence };
+	/** The written policies that a later write replaced: a receipt can already be prepared with one of them. */
+	kit_policy_proofs?: NodeEvidence[];
 	kit_bridge?: MoveBridge;
 }
 
@@ -674,7 +676,9 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				return true;
 			},
 			publish(target, raw, base) {
-				const old = j.kit_policy;
+				const old = j.kit_policy, replaced = old?.published;
+				// Saved together with the new scratch file, before that replaces `old` in the journal.
+				if (replaced && !j.kit_policy_proofs?.some(proof => equal(proof, replaced))) (j.kit_policy_proofs ??= []).push(replaced);
 				if (old && lstat(old.scratch)) {
 					if (!sameInode(old.scratch, old.identity)) throw new Error(`The policy scratch file changed: ${old.scratch}`);
 					fs.unlinkSync(old.scratch);
@@ -715,8 +719,11 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				// After an outside save only the operands decide, and they did.
 				if (!current || !j.kit_policy_outside && !matches(current, j.kit_policy?.published ?? kit.policy)) throw new Error(`The spheres file changed: ${target}`);
 				const receipts = j.kit_receipts ??= {};
-				// After an outside save the receipts keep the policy that they know, so Undo sees that change.
-				rebaseKitReceipts(ctx, route, kit, j.kit_policy_outside ? kit.policy : current, receipts, (key, hash) => {
+				// After an outside save the receipts keep the policy that they know, so Undo sees that change. A run that
+				// stopped here prepared with the written policy or the planned one, so both stay proofs.
+				const published = j.kit_policy?.published, written = published ?? kit.policy;
+				rebaseKitReceipts(ctx, route, kit, j.kit_policy_outside ? kit.policy : written,
+					[kit.policy, ...j.kit_policy_proofs ?? [], ...published ? [published] : [], current], receipts, (key, hash) => {
 					receipts[key] = hash;
 					save(file, j);
 					hook("prepared:kit-receipt");

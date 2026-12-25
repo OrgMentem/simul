@@ -13,7 +13,7 @@ a reader needs nothing from the TypeScript.
 | --- | --- |
 | Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
-| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). The folder `history/<session_id>/` holds the conversation that `omp/history.ts` writes for the open card. It goes with the other files of its session: when the writer removes them, and when an omp starts and finds it with no feed file. |
+| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). The folder `history/<session_id>/` holds the conversation that `omp/history.ts` writes for the open card. It goes with the other files of its session: when the writer removes them, and when an omp starts and finds it with no feed file. The folder `expect/` holds what Simul says before it types a text (§4.17). |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and keep the facts already taken on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
 | Created | Within 250 ms after omp binds the session (`session_start`) or finishes a pending start-model choice (§9.1). omp writes no transcript at bind, so the feed closes the "fresh omp has no file" gap (O10). |
@@ -705,7 +705,7 @@ and the masked answers come only from there.
 ### 4.11 Receipts of submissions
 
 `sends` is an array of at most 16 receipts, oldest first. Each receipt has
-`{ fp: S, loose?: S, at: T, state: "held" | "taken" | "back", done_at?: T, via?: S }`.
+`{ fp: S, loose?: S, at: T, state: "held" | "taken" | "back" | "refused", done_at?: T, via?: S }`.
 Older writers omit `sends`, and writers before 0.395.0 omit `via`. The
 schema stays at 1.
 
@@ -744,11 +744,14 @@ Simul claims each matching receipt only once.
 - `back`: omp's composer holds the text. This can happen after Alt+Up or
   Esc, or when omp refuses a prompt and restores it.
 
+- `refused`: Simul sent the text for another session, so the extension kept it
+  from omp (§4.17). The receipt has this state from the start, with `done_at`.
+
 `via` says how a receipt left `held`: `"message"` when a user
 `message_start` took it (omp put the text in the conversation: for a slash
 command, omp did not run it as a command and sent the text to the model),
 `"free"` when the free rule below took it (omp ran or dropped it without a
-user message), `"composer"` for `back`.
+user message), `"composer"` for `back`, `"session"` for `refused`.
 
 On each 250 ms inbox poll, the writer checks held receipts at least 1 s
 old, even while omp works. Each poll reads `ctx.ui.getEditorText()` once, for
@@ -953,6 +956,53 @@ rewind took back, `attached` says that the message also held parts that are not
 text, such as images (older writers omit it, which means unknown), and `kept`
 is `true` when omp's composer held your draft, so `gave` did not go there. The
 answer to an undo that worked has `undo: true`.
+
+### 4.17 The guard of a send (lib/send_guard.luau)
+
+A text sent from a card is for the session that the card showed. omp can
+switch to another one (`/new`, `/resume`, a branch, a fork) before the text
+arrives. `guard: 1` in the feed says that this omp keeps such a text back. A
+writer without the field, and one whose folder could not be made, has no guard:
+Simul then only reads the session file before it types, and after an interrupt
+waits a second when no feed tells the turn's end.
+
+Before Tern types, Simul writes one file for the text:
+
+| Item | Value |
+| --- | --- |
+| Folder | `<feed folder>/expect/<pid>/` (mode 0700), `pid` as in the feed. The extension makes it when it starts to write the feed, without what an older process of that pid left, and removes it at the end. The sweep (§1) removes the folders of dead processes. |
+| File | `<epoch ms, 15 digits>-<send id>.json`: `{ schema: 1, session: S, fp: S, loose?: S, at: T, until: T }`. `session` is the id of the session whose reply the card showed (a Send of the text after its refusal, or after a `/new` from the same card, is for any session and has no file), `fp` and `loose` are the text's as in §4.11. Simul removes the file when Tern did not take the text. |
+| Not for | An agent on another host, a sleeping pane (it wakes as another process), a send to a rewound session (§4.16 guards that one), omp's continue shortcut, and a bare `/btw`, which holds no text. |
+
+On each input of the main binding the extension looks for a file with the
+input's `fp`, else with its `loose`. Two sends can have one text: the file for
+the current session counts first. It removes the file and then decides:
+
+- The session is the current one, by its id or by the id in its file's name:
+  omp gets the text.
+- Another one: the extension answers the input with `handled`, so omp does
+  nothing with the text, and writes a `refused` receipt. The card says that
+  its session changed, and keeps the text.
+- A switch or a branch began (`session_before_switch`,
+  `session_before_branch`) and did not end: omp ends the old turn before it names
+  the new session. The text waits for the end of the switch, at most 10 s after its
+  beginning, and then goes by the rules above. omp has no event for a switch that
+  another extension cancelled or that failed: the text goes after that wait. When
+  a second switch began meanwhile, it waits for that one too, at most 20 s in all.
+  So a switch that takes longer can still get it.
+
+The feed has the new session's name before Tern does. So with no usable feed
+file for the session that Tern names, Simul takes the process from the newest
+one whose `pane` is the agent's, and reads the receipt there too.
+
+The extension holds and refuses no other input: what you type in the
+pane, a text whose `until` passed (50 s, less than Simul waits for a receipt),
+one that omp or another extension changed (a masked secret), and one that omp
+takes before its input event (a message to a subagent, a side question's or a
+tangent's composer). Two limits: omp runs its input events in order, so your next
+Enter waits behind a held text; and a file for a text that omp took before the
+event stays until its `until`, so the same words typed in the pane in that
+time, after a change of the session, are refused with no card to tell.
 
 ## 5. Mapping to Simul, by consumer
 

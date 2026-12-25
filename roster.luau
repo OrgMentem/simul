@@ -1978,6 +1978,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		ui.open, ui.open_in_projects = nil, nil
 	end
 	repair_projects(roster)
+	Route.note_sessions(roster, list)
 	-- A question that ended takes its fields along: the next key goes neither to
 	-- the agent nor to the next question.
 	Route.Field.adopt_old(ui, function(pane: number): C.Agent? return find_agent(list, pane) end)
@@ -2216,6 +2217,15 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		if Reply.owns(draft, id) then
 			Reply.on_ack(draft, ack)
 			touched, changed = true, true
+			if status == "not_sent" and ack.detail == "its session changed" then
+				local record = record_of(roster, id)
+				if record ~= nil and record.payload ~= nil then draft.left_session, draft.left_text = record.payload.omp_session, record.payload.text end
+				-- The session that the card kept is over: with no facts of the
+				-- new one (a remote omp without a feed), Tern's name counts.
+				if roster.shown_sessions ~= nil then roster.shown_sessions[draft.pane] = nil end
+			elseif status == "sent" then
+				draft.left_session, draft.left_text = nil, nil
+			end
 			-- A failure's glyph shakes once; one render after the shake drops it.
 			local failed = ack.status
 			if failed == "not_sent" or failed == "not_delivered" or failed == "refused" or failed == "failed" then
@@ -5588,8 +5598,19 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	end
 	back()
 	if literal and record.payload ~= nil then record.payload.literal = true end
-	-- The omp session the card showed: the window sends to no other.
-	if record.payload ~= nil then record.payload.omp_session = agent.exact_session end
+	-- The omp session the card showed: the window sends to no other. For some
+	-- seconds after `/new` Tern names the new session while the card still has
+	-- the old one's reply. A send after that refusal, or after a `/new` of this
+	-- card's own, is for the session omp has. A held text has its own check.
+	if record.payload ~= nil then
+		local shown = Route.shown_session(roster, agent) or agent.exact_session
+		local told = draft.left_session ~= nil and draft.left_session == shown
+			and (prompt == nil or draft.left_text == record.payload.text)
+		local own = draft.last_sent ~= nil and draft.sent_at ~= nil and os.time() - draft.sent_at < 30 and require("./lib/commands").leaves_session(draft.last_sent)
+		record.payload.omp_session = if told or own then nil
+			elseif agent.exact_session ~= nil and not after_stop then shown
+			else agent.exact_session
+	end
 	-- A reply to a released worker (its lead closed or finished with it)
 	-- makes it report to you, as Leave crew does, with no button; a command
 	-- (`/…`) does not (CONTEXT.md: released worker).

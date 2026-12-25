@@ -508,8 +508,9 @@ local Cross: {
 	published: number,
 	-- When (`os.time()`) a script's `idle_check` last refused a background
 	-- pane: its row works until a look stored after that (`read_background`).
-	background_refused: { [number]: number },
-	background_works: (number) -> (),
+	-- `unchecked`: it could not check, which says nothing of a `stale` row.
+	background_refused: { [number]: { at: number, unchecked: boolean } },
+	background_works: (number, string) -> (),
 	IDLE_CHECK: string,
 	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
 	-- a list build that waited stops when it moved meanwhile.
@@ -1563,7 +1564,7 @@ end
 -- window is open, so that look is old), and so is one this window brought here
 -- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed. A
 -- row a script did not find idle works for as long (`Cross.background_works`),
--- but not a `stale` one: that script could not check its pane.
+-- but not a `stale` one whose pane that script could not check.
 local function read_background(own: string, now: number, raw: any): { Contracts.Background }
 	local out: { Contracts.Background } = {}
 	if type(raw) ~= "table" or type(raw.panes) ~= "table" then
@@ -1582,7 +1583,7 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 		end
 	end
 	for pane, refused in Cross.background_refused do
-		if read(pane) > refused or now - refused >= BACKGROUND_HIDE_S then
+		if read(pane) > refused.at or now - refused.at >= BACKGROUND_HIDE_S then
 			Cross.background_refused[pane] = nil
 		end
 	end
@@ -1600,7 +1601,8 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 			local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
 			local project = (project_of(cwd, true))
 			local title = if type(entry.title) == "string" and entry.title ~= "" then entry.title else nil
-			local refused = Cross.background_refused[pane] ~= nil and type(entry.stale) ~= "number"
+			local look = Cross.background_refused[pane]
+			local refused = look ~= nil and not (look.unchecked and type(entry.stale) == "number")
 			table.insert(out, {
 				pane = pane,
 				window = entry.window,
@@ -3527,10 +3529,11 @@ end
 
 -- A script's `idle_check` did not show the pane idle: its row works until the
 -- host half's next look, asked for now, says otherwise.
-function Cross.background_works(pane: number)
-	Cross.background_refused[pane] = os.time()
+function Cross.background_works(pane: number, why: string)
+	local unchecked = string.find(why, "cannot check", 1, true) ~= nil
+	Cross.background_refused[pane] = { at = os.time(), unchecked = unchecked }
 	for _, row in background do
-		if row.pane == pane and row.stale == nil then row.working = true end
+		if row.pane == pane and not (unchecked and row.stale ~= nil) then row.working, row.needs = true, false end
 	end
 	dirty = true
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
@@ -4682,7 +4685,7 @@ local real_verbs = {
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
 				if idle and result.status == 5 and not result.timed_out then
-					Cross.background_works(pane)
+					Cross.background_works(pane, result.stderr or "")
 				end
 				local label = window_label(window)
 				local limit_s = BRING_TIMEOUT_MS // 1000
@@ -4749,7 +4752,7 @@ local real_verbs = {
 			end
 			local title = "Simul could not close it in "
 			if idle and result.status == 5 and not result.timed_out then
-				Cross.background_works(pane)
+				Cross.background_works(pane, result.stderr or "")
 				title = "Simul did not close it in "
 			end
 			local reason = simul.clip(result.stderr or "", 120)

@@ -453,6 +453,10 @@ function T.run(api, half)
 	check("a refused close does not show a silent window's row as working", row.working == false and row.needs == true, tostring(row.working))
 	row = api.read_background("", os.time(), silent)[1]
 	check("nor does the next poll of the same look", row.working == false and row.needs == true and row.stale == stored, tostring(row.working))
+	close(true)
+	done({ status = 5, stdout = "", stderr = "it started working" }, cx)
+	row = api.read_background("", os.time(), silent)[1]
+	check("a silent window's row that the script saw working does show it", row.working == true and row.needs == false, tostring(row.working))
 	check("no refusal or timeout counts as a close", T.store.background_closed_v1 == nil)
 	T.store.background_closed_v1 = { ["8"] = 1 }
 	close(true)

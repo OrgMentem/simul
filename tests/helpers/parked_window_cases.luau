@@ -421,6 +421,10 @@ function T.run(api, half)
 	check("a poll of the look from before the refusal keeps the row working", row.working == true and row.needs == false)
 	row = api.read_background("", os.time(), look(os.time() + 1))[1]
 	check("a newer look decides again", row.working == false)
+	check("no refusal or timeout counts as a close", T.store.background_closed_v1 == nil)
+	close(true)
+	done({ status = 0, stdout = "", stderr = "" }, cx)
+	check("a close that ran is told to the rosters", type(T.store.background_closed_v1["9"]) == "number")
 	T.tern.process.run, T.store.cli = function() end, nil
 	check("a missing CLI does not stop an act on an omp that runs", wake(true) == "ready")
 	for _, sleep in { "", "asleep" } do

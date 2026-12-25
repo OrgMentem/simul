@@ -257,7 +257,24 @@ check("until the host drops it", names(RecentClosed.merge(lands, {}, 130, {})) =
 lands = {}
 RecentClosed.land(lands, host, 9, nil, "closed", 100)
 check("a row still listed is not resumable", names(RecentClosed.merge(lands, {}, 101, {}, { [9] = true })) == "/s/bg:sent" and RecentClosed.landing(lands, "/s/bg") == nil)
-check("it is once the row left the list", names(RecentClosed.merge(lands, {}, 102, {}, {})) == "/s/bg:closed" and RecentClosed.landing(lands, "/s/bg") ~= nil)
+check("a row that left the list proves no close", names(RecentClosed.merge(lands, {}, 102, {}, {}, { ["9"] = 99 })) == "/s/bg:sent" and RecentClosed.landing(lands, "/s/bg") == nil)
+check("the window's script does", names(RecentClosed.merge(lands, {}, 103, {}, {}, { ["9"] = 102 })) == "/s/bg:closed" and RecentClosed.landing(lands, "/s/bg") ~= nil)
+lands = {}
+RecentClosed.land(lands, host, 9, nil, "closed", 100)
+RecentClosed.merge(lands, {}, 101, {}, { [9] = true })
+RecentClosed.merge(lands, {}, 102, {}, {})
+local found = { { id = 9, file = "/s/bg", title = "Host", cwd = "/w/bg", at = 110 } }
+check("so does the host's row", names(RecentClosed.merge(lands, found, 110, {}, {})) == "/s/bg" and next(lands) == nil)
+
+-- Six closes 5.5 s apart: each starts the undo time again, so all go together.
+lands = {}
+local listed = {}
+for i = 1, 6 do
+	listed[i] = true
+	RecentClosed.land(lands, nil, i, { session_file = "/s/" .. i, title = "t", cwd = "/" }, "held", 100 + 5.5 * (i - 1))
+end
+for i = 1, 6 do RecentClosed.land(lands, nil, i, nil, "sent", 134) end
+check("LISTED_S counts from the send", #RecentClosed.merge(lands, {}, 135, {}, listed) == 6)
 lands = {}
 RecentClosed.land(lands, host, 9, nil, "closed", 100)
 RecentClosed.merge(lands, {}, 101, {}, { [9] = true })

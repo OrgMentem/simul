@@ -3487,6 +3487,15 @@ local function background_done(pane: number)
 	-- A publish that waits with the row in its list must not store it.
 	Cross.published += 1
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
+	-- The proof for the rosters' closed sessions: the row's absence is none.
+	pcall(Cross.change, Contracts.BACKGROUND_CLOSED_KEY, function(raw: any): any
+		local now, out = os.time(), {}
+		for key, at in (if type(raw) == "table" then raw else {}) do
+			if type(at) == "number" and now - at < require("./lib/recent_closed").LAND_S then out[key] = at end
+		end
+		out[tostring(pane)] = now
+		return out
+	end)
 end
 
 -- A script's `idle_check` did not show the pane idle: its row works until the

@@ -757,7 +757,9 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			for _, row in (if roster.list ~= nil then roster.list.background else nil) or {} do
 				listed[row.pane] = true
 			end
-			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs, listed)
+			local ok_closed, closed = pcall(tern.kv.get, C.BACKGROUND_CLOSED_KEY)
+			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs, listed,
+				if ok_closed and type(closed) == "table" then closed else nil)
 			local open = roster.ui.closed_fold == true
 			return { rows = rows, new = new or (not open and rows[1] ~= nil and rows[1].landing ~= nil),
 				open = open, all = roster.ui.closed_all == true }

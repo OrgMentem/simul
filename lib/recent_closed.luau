@@ -349,10 +349,13 @@ end
 -- pane (a resume), or LAND_S after the close when the host's rows never have
 -- it. Clear takes the landings that are no longer held: each then hides its
 -- host row in this roster (`cleared`) while the host keeps it.
--- A closed window's row is closed only once it left the list: the window
--- answers when its script starts, and `tern close` can still fail or refuse.
--- Its landing is `sent` while the row is listed, and goes if the row still is
--- LISTED_S after the close (longer than the undo time and the script's limit).
+-- The window answers a close of a closed window's row when its script starts,
+-- and `tern close` can still fail or refuse. Such a landing is `sent` while the
+-- row is listed, and goes if the row still is LISTED_S after the send (longer
+-- than the script's limit). A row also leaves the list when no look answers or
+-- its window opens again, so after that it stays `sent` until the window says
+-- that its script closed the pane (Contracts.BACKGROUND_CLOSED_KEY) or the
+-- host's row takes its place.
 RecentClosed.LAND_S = 120
 RecentClosed.LISTED_S = 30
 
@@ -364,6 +367,10 @@ RecentClosed.LISTED_S = 30
 function RecentClosed.land(lands: { [string]: Landing }, raw: any, pane: number, agent: any?, state: LandingState, now: number): boolean
 	for _, l in lands do
 		if l.pane == pane and not l.cleared then
+			-- A held close waits for a clock that later closes start again.
+			if l.state == "held" and state == "sent" then
+				l.at = now
+			end
 			l.state = state
 			return false
 		end
@@ -418,9 +425,10 @@ end
 -- The rows the line draws at `now`: the landings, newest first, then the
 -- host's `rows` (newest first) less the files a landing has. `runs`: the
 -- listed agents' session files, each with its pane; `listed`: the panes of the
--- listed rows of closed windows. Prunes `lands` as the
+-- listed rows of closed windows; `closed`: when a script closed each such
+-- pane, by its id as text. Prunes `lands` as the
 -- comment above says.
-function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: number, runs: { [string]: number }, listed: { [number]: boolean }?): { Row }
+function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: number, runs: { [string]: number }, listed: { [number]: boolean }?, closed: { [string]: any }?): { Row }
 	local hosted: { [string]: boolean } = {}
 	for _, r in rows do
 		hosted[r.file] = true
@@ -435,7 +443,8 @@ function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: nu
 					continue
 				end
 			elseif l.row then
-				l.state = "closed"
+				local at = if closed ~= nil then closed[tostring(l.pane)] else nil
+				l.state = if type(at) == "number" and at >= l.at then "closed" else "sent"
 			end
 		end
 		if l.state ~= "held" and hosted[file] and not l.cleared then

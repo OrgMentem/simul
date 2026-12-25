@@ -398,6 +398,9 @@ Contracts.RECENT_CLOSED_KEY = "recent_closed_v1"
 -- only grows. Writers: the rosters (`Kv.shared`); the host prunes by cleared.
 Contracts.RECENT_CLOSED_SEEN_KEY = "recent_closed_seen_v1"
 Contracts.RECENT_CLOSED_CLEARED_KEY = "recent_closed_cleared_v1"
+-- When a window's script closed each pane of a closed window, by the pane's id
+-- as text (window.luau `background_done`, read for RecentClosed.merge).
+Contracts.BACKGROUND_CLOSED_KEY = "background_closed_v1"
 
 -- The layer choices of the Simul pane where you last changed one
 -- (lib/layer_choices.luau), in the shape a roster saves them; a new pane

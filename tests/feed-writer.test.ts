@@ -3135,12 +3135,28 @@ try {
 		const said = (id: string, reply = "no") => `[simul_message id: ${id}; from: 16; title: LEAD; reply: ${reply}; re: -]\n<simul-message from-pane="16" kind="message">\nA message.\n\nBody\n</simul-message>`;
 		const turnNow = () => record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
 		const ids = () => (turnNow().steers as Array<Record<string, unknown>>).map(steer => steer.id);
+		const cut = (content: unknown[] = [{ type: "text", text: "Half" }]) =>
+			message("assistant", content, { stopReason: "aborted", errorMessage: OMP_USER_INTERRUPT });
 		const stop = () => {
-			message("assistant", [{ type: "text", text: "Half" }], { stopReason: "aborted", errorMessage: OMP_USER_INTERRUPT });
+			cut();
 			emit("agent_end", {});
 		};
+		// omp emits the stranded message before `agent_end`; its placeholder
+		// tool result can come first.
+		emit("agent_start");
+		message("user", "Work.");
+		cut([call("w6", "read")]);
+		message("toolResult", "cancelled", { toolName: "read", toolCallId: "w6", isError: true });
+		message("user", said("early0"), { attribution: "agent" });
+		emit("agent_end", {});
+		await turns();
+		flush();
+		assert.equal(turnNow().prompt, "Work.");
+		assert.deepEqual(ids(), []);
+		// The other order: the run has ended.
 		emit("agent_start");
 		message("user", "Run the suite.");
+		assert.deepEqual((flush(), ids()), ["early0"]);
 		stop();
 		await turns();
 		const started = (flush(), turnNow().started_at);
@@ -3185,6 +3201,32 @@ try {
 		flush();
 		assert.equal(turnNow().prompt, "In two runs.");
 		assert.deepEqual(ids(), ["queued5"]);
+		emit("agent_end", {});
+		await turns();
+		// Stopped again before any text: after a replay the message still
+		// opened that turn.
+		emit("agent_start");
+		message("user", "Again.");
+		stop();
+		await turns();
+		emit("agent_start");
+		message("user", said("woke6"), { attribution: "agent" });
+		cut([]);
+		emit("agent_end", {});
+		await turns();
+		emit("session_switch");
+		flush();
+		assert.equal(record(turnNow().start_env).id, "woke6");
+		// A reply with no new prompt and no new run of it: the message opens a turn.
+		emit("agent_start");
+		message("user", "And again.");
+		stop();
+		await turns();
+		message("user", said("rerun7"), { attribution: "agent" });
+		emit("agent_start");
+		message("assistant", [{ type: "text", text: "Ran it." }], { stopReason: "stop" });
+		flush();
+		assert.equal(record(turnNow().start_env).id, "rerun7");
 		emit("agent_end", {});
 		await turns();
 		// A reset drops what waits.

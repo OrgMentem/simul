@@ -180,10 +180,11 @@ without an envelope.
 After you stop omp, it only adds another agent's message to its context and
 starts no turn for it. Such a message starts no turn here and is in no
 `turn.steers` yet. It waits, at most 16 of them, and the next turn that
-starts lists it in `turn.steers`: that turn gives it to the model. Live, this
-is a message with no run active. A replay knows no runs, so there it is a
-message after a turn you stopped; if a reply follows it with no prompt
-between, the message started that turn. A session reset drops what waits. These are the transcript fold's
+starts lists it in `turn.steers`: that turn gives it to the model. Such a
+message follows a reply that ended as your stop (omp emits it before
+`agent_end`), or, live, comes with no run active. If a reply follows with no
+prompt between, the first message that waits started that turn; omp's resume
+notice is no such reply. A session reset drops what waits. These are the transcript fold's
 rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).

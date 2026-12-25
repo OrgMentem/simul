@@ -648,6 +648,7 @@ do
 	local stopped = Transcript.parse(5058, {
 		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
 		entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),
+		entry({ role = "toolResult", toolName = "read", toolCallId = "r", isError = true, timestamp = 1001500 }),
 		said("w_1", 1002000),
 	}, nil, 1003)
 	check("a message to a stopped omp starts no turn", stopped.turn_started == 1000 and stopped.steers == nil and stopped.stop == "aborted")
@@ -660,6 +661,18 @@ do
 		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "On it" } }, timestamp = 1003000 }),
 	}, nil, 1005)
 	check("a reply with no prompt before it says the message woke omp", woke.turn_started == 1002 and woke.prompt_env ~= nil and woke.prompt_env.id == "w_2" and woke.steers == nil)
+	local function after(last: any): any
+		return Transcript.parse(5060, {
+			entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+			entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),
+			said("w_3", 1002000),
+			entry(last),
+		}, nil, 1005)
+	end
+	local cut = after({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = {}, timestamp = 1003000 })
+	check("a turn stopped before any text was still woken by the message", cut.turn_started == 1002 and cut.prompt_env ~= nil and cut.prompt_env.id == "w_3")
+	local notice = after({ role = "assistant", stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn.", content = {}, timestamp = 1003000 })
+	check("omp's resume notice answers no message", notice.turn_started == 1000 and notice.steers == nil)
 end
 
 do

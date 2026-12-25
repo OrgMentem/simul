@@ -2920,6 +2920,8 @@ class Feed {
 	// readers: a later hand that answers it must not change it.
 	turnTask: string | undefined;
 	steers: PromptEnv[] = [];
+	// The newest reply ended as your stop, and no run or turn began since.
+	userStopped = false;
 	// Agents' messages omp put in its context without starting a turn (you
 	// had stopped it): no turn has them yet.
 	owed: Array<{ env: PromptEnv; text: string; at: number }> = [];
@@ -3526,6 +3528,7 @@ class Feed {
 		this.startIrc = undefined;
 		this.guest = undefined;
 		this.turnTask = undefined;
+		this.userStopped = false;
 		this.owed = [];
 		this.steers = [];
 		this.steerSeq.clear();
@@ -3645,6 +3648,7 @@ class Feed {
 		this.#replayIfNeeded();
 		this.runFresh = true;
 		this.firstRunMessage = true;
+		this.userStopped = false;
 	}
 
 	liveMessage(message: Obj, at: number): void {
@@ -3674,8 +3678,11 @@ class Feed {
 		if (message.role !== "assistant") this.#refresh = null;
 		if (message.role === "user") this.#foldUser(message, at, entryId === null);
 		else if (message.role === "assistant") {
-			// omp's resume notice is no reply to what waits.
-			if (this.owed.length > 0 && !(message.stopReason === "aborted" && textOf(message.content) === "")) this.#answerOwed(entryId === null);
+			// A reply with no prompt since: the first message that waits woke omp.
+			// omp's resume notice is no reply.
+			const notice = message.stopReason === "aborted" && message.errorMessage !== OMP_USER_INTERRUPT && isEmpty(message.content);
+			const first = notice ? undefined : this.owed.shift();
+			if (first !== undefined) this.#startTurn(first.text, first.at, first.env);
 			this.#foldAssistant(message, at, entryId);
 		}
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
@@ -3717,14 +3724,14 @@ class Feed {
 	// keeps its prompt, its sender and its hands, and the message counts as
 	// delivered (`turn.steers`). After you stop omp, it only adds such a message
 	// to its context: it waits (`owed`) for the turn that gives it to the model.
-	// Live, that is a message with no run; a replay knows no runs, so there it
-	// is one after the turn you stopped.
+	// That is a message after your stop (omp emits it before `agent_end`), and,
+	// live, also one with no run.
 	#foldUser(message: Obj, at: number, live: boolean): void {
 		const text = textOf(message.content);
 		const env = promptEnv(text);
 		const agent = message.attribution === "agent";
 		const running = this.runFresh === null ? this.working : !this.runFresh;
-		if (env !== undefined && agent && message.steering !== true && (live ? !this.agentActive : !running && this.last?.by_user === true)) {
+		if (env !== undefined && agent && message.steering !== true && (this.userStopped || (live && !this.agentActive))) {
 			this.owed = this.owed.filter(item => item.env.id !== env.id);
 			this.owed.push({ env, text, at });
 			if (this.owed.length > LIMIT.steers) this.owed.shift();
@@ -3756,18 +3763,6 @@ class Feed {
 		this.#asked(steer);
 	}
 
-	// A reply with messages waiting: the model has them now. Live, a turn that
-	// started took them; this one runs on without a new prompt. In a replay,
-	// the first of them woke omp.
-	#answerOwed(live: boolean): void {
-		if (!live && !this.working) {
-			const first = this.owed.shift() as { env: PromptEnv; text: string; at: number };
-			this.#startTurn(first.text, first.at, first.env);
-		} else if (this.turnStarted !== null) {
-			for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
-		}
-	}
-
 	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
 		this.#newReplies();
 		this.retryCancelled = false;
@@ -3791,6 +3786,7 @@ class Feed {
 		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
 		this.steers = [];
 		this.steerSeq.clear();
+		this.userStopped = false;
 		for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
 		this.failedSeq = 0;
 		this.dialog = null;
@@ -4001,6 +3997,7 @@ class Feed {
 		// The empty aborted message omp writes when it resumes a session whose
 		// process exited is not a turn.
 		if (stop === "aborted" && !this.working && isEmpty(message.content)) return;
+		this.userStopped = stop === "aborted" && message.errorMessage === OMP_USER_INTERRUPT;
 		this.dialog = null;
 		this.askId = null;
 		let calls = 0;

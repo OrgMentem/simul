@@ -2808,7 +2808,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local steer = if taken and facts.turn_started ~= nil then env else nil
 			-- A message with no turn working starts a turn; other injected messages stay hidden.
 			local simul_message = agent and env ~= nil
-			if env ~= nil and agent and not taken and message.steering ~= true and facts.stop == "aborted" then
+			if env ~= nil and agent and message.steering ~= true and facts.stop == "aborted" then
 				-- You stopped omp: it only adds the message to its context,
 				-- and the turn that answers it, or your next one, has it.
 				local owed = memo.owed or {}
@@ -2853,11 +2853,16 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- after it. With no prompt and no tool call since that turn, nothing
 			-- was cut: the entry is not a turn, and the turn before keeps its text
 			-- and its reason.
-			if stop == "aborted" and not memo.working and empty(message.content) then
+			local cut = stop == "aborted" and empty(message.content)
+			-- A message waits, and you stopped what it woke before any text:
+			-- that reply answers it.
+			local answers = memo.owed ~= nil and message.errorMessage == OmpWords.USER_INTERRUPT
+			if cut and not memo.working and not answers then
 				continue
 			end
-			-- A reply after a message that waited: that message woke omp.
-			if memo.owed ~= nil and not memo.working then
+			-- A reply with no prompt since: the first message that waits woke
+			-- omp. omp's resume notice is no reply.
+			if memo.owed ~= nil and (answers or not cut) then
 				local first = table.remove(memo.owed, 1)
 				if first ~= nil then prompted(first.text, first.at) end
 			end

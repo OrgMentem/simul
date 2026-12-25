@@ -560,7 +560,7 @@ interface Tools {
 	inverse(j: Journal): Step[];
 	/** Every refusal of `j`'s Undo that needs no write: managed host, source generation, folder rules. */
 	check(j: Journal): void;
-	/** Whether this host may recover `j`: on a host that does not manage the Kit, only an owner claim. */
+	/** Whether this host may recover `j`: on a host that does not manage the Kit, only an owner claim or this host's links. */
 	recovers(j: Journal): boolean;
 }
 

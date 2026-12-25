@@ -1145,7 +1145,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					if (j.plan.source && !hasPrevious(j)) throw new RestoreGone("Kit no longer has the generation for this Undo");
 					checkBeforeUndo(shelfUndo(ctx, j));
 				},
-				recovers: (j: Journal) => ownerOnly(j) || managedOn(readSpheresFile(ctx.policy, home), home) === undefined,
+				recovers: (j: Journal) => ownerOnly(j) || linksHost(ctx, "recover", j.plan.id) || managedOn(readSpheresFile(ctx.policy, home), home) === undefined,
 			};
 			const rows = () => recentChanges(ctx, tools, managedOn(readSpheresFile(ctx.policy, home), home));
 			print({ version: KIT_PROTOCOL, entries: stat(ctx.dir) ? withJournal(ctx, rows) : [] });

@@ -1964,9 +1964,9 @@ local function recover_entry(st, id)
 		if why or not raw then history.error = why or "Update the Simul CLI on this host"
 		elseif not (st.write_busy or st.recover_id or st.recovery) then
 			if raw.actions and #raw.actions > 0 then
-				st.history = nil
+				-- A source's details, where the list may have opened from, would lie under the recovery.
+				st.history, st.sources.form = nil, nil
 				if source_op(entry.op) then st.write = { source_only = true } end
-				if type(entry.op) == "string" and entry.op:match("^secret%-") then st.secrets = st.secrets or {}; st.secrets.stale = true end
 				st.recover_id, st.recover_op, st.recovery = id, entry.recover, raw
 				persist(st)
 			else
@@ -2834,7 +2834,8 @@ function Write.act(st, act, value, row_item)
 	if act:match("^kit%-w%-secret") then return Write.secret_act(st, act, value, row_item) end
 	-- After a secret change the next full scan reads the status again.
 	if (act == "kit-w-apply" and Write.secret_draft(st)) or (act == "kit-w-undo" and st.undo and type(st.undo.op) == "string"
-		and st.undo.op:match("^secret%-")) then st.secrets = st.secrets or {}; st.secrets.stale = true end
+		and st.undo.op:match("^secret%-")) or (act == "kit-w-recover-choice" and st.recovery and type(st.recovery.op) == "string"
+		and st.recovery.op:find("secret-", 1, true)) then st.secrets = st.secrets or {}; st.secrets.stale = true end
 	if st.consent_pending then
 		if act == "kit-w-recover-consent" then Write.restore_consent(st)
 		elseif act == "kit-w-close" then

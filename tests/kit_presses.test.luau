@@ -259,3 +259,33 @@ do
 	assert(st.history.error, "and keeps the answer beside the new list")
 	print("ok a change that another page recovered says so")
 end
+
+do
+	-- The list can be opened from a source's details, which the recovery must not leave under its sheet.
+	local function take(op)
+		local st = page()
+		st.sources.form = { screen = "detail", id = "s" }
+		Kit.act(st, "kit-w-history")
+		answer("history", { version = 1, entries = { { id = "p1", op = op, recover = "apply",
+			draft = { op = op }, request = { op = op } } } })
+		Kit.act(st, "kit-w-history-recover", "p1")
+		answer("recover", { version = 1, id = "p1", op = op, phase = "pending", actions = { "finish" } })
+		return st
+	end
+	local st = take("source-update")
+	assert(st.recovery and not st.sources.form, "Recover closes the source's details")
+	print("ok Recover closes a source's details")
+
+	-- An Undo from the details that stopped part way keeps them open.
+	st.sources.form = { screen = "detail", id = "s" }
+	local before = #calls
+	Kit.act(st, "kit-w-recover-choice", "finish")
+	assert(#calls == before + 1, "a recovery's choice passes a source form")
+	print("ok a recovery's buttons work over a source's details")
+
+	st = take("secret-store")
+	assert(not (st.secrets and st.secrets.stale), "an unfinished secret change is not read again yet")
+	Kit.act(st, "kit-w-recover-choice", "finish")
+	assert(st.secrets and st.secrets.stale, "the choice makes the secret status stale")
+	print("ok a secret recovery reads the status again after the choice")
+end

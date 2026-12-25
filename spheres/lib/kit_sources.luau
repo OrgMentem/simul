@@ -504,6 +504,8 @@ function S.act(st, act, value)
 	local form = s.form
 	-- A quiet Use in draws nothing, so it takes no act that is not its own.
 	-- A source's details leave Undo and Keep in Kit's foot working: its sphere chips apply at once there.
+	-- A recovery's sheet draws over any form, so its buttons pass.
+	if act == "kit-w-recover" or act == "kit-w-recover-choice" or act == "kit-w-stage-again" then return false end
 	if act:sub(1, 6) ~= "kit-s-" then
 		return form ~= nil and not form.quiet and not (form.screen == "detail" and not s.busy and (act == "kit-w-undo" or act:match("^kit%-w%-history")
 			or st.wide and (act == "kit-column" or act == "kit-column-all" or act == "kit-column-step")))

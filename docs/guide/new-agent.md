@@ -159,8 +159,15 @@ project. If you skipped the list, going back closes the form unless you
 changed the message. Simul keeps an edited message when you go back to choose
 another project. With an empty message, pause before using `⌫` to go back.
 
-`esc` closes the form. Simul can return to the project page, layer list or
-sheet where you opened it.
+`esc` or a click outside closes the form. Simul can return to the project page,
+layer list or sheet where you opened it.
+
+A form that closes without a start keeps its message, project and options, also
+over a reload. The next **New agent** opens with them. If you open the form on
+a project, it brings back only a message for that project. Simul keeps the last
+20 messages in each Simul window. `×` beside the send button clears the
+message, and a start clears it too. If a start fails after you closed the form,
+its message comes back in the same way.
 
 ## After you send
 

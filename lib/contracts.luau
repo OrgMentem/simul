@@ -2241,6 +2241,8 @@ export type Ui = {
 	vm_sort_at: number?,
 	vm_drag_ids: { string }?,
 	layer_edit: string?,
+	-- Messages of new-agent forms closed without a start (lib/new_kept.luau).
+	new_kept: { any }?,
 	-- The spheres over find (lib/find_spheres.luau): shown, or folded into
 	-- find's eye. Never saved.
 	find_spheres: any?,

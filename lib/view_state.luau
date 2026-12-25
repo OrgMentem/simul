@@ -16,6 +16,8 @@ local FIELDS: { [string]: string } = {
 	-- Edit spheres to open again after Spheres installed (roster.luau `sph:open`).
 	spheres_reopen = "boolean",
 	folds = "table", checks = "table",
+	-- Messages of new-agent forms closed without a start (lib/new_kept.luau).
+	new_kept = "table",
 	-- The one row (0.84.0, lib/v_row.luau): the agents opened last, which
 	-- the lane toggle's hold lists.
 	recent = "table",
@@ -156,6 +158,7 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 	end
 	-- State saved by an earlier release can hold the Projects mark in Agents.
 	if ui.view ~= "projects" then ui.open_in_projects = nil end
+	ui.new_kept = require("./new_kept").read(ui.new_kept)
 	ui.search = buffer(choices.search)
 	ui.crew_pick = pane_map(choices.crew_pick, true)
 	local follow = choices.crew_follow

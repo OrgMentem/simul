@@ -480,6 +480,83 @@ function Cases.run(R)
 	Past.set({})
 
 	;(H.cx :: any).copy, H.cx.toast = copy_was, toast_was
+
+	-- A form closed without a start keeps its message, project and options
+	-- (lib/new_kept.luau); the next one has them again.
+	ui.sheet, ui.leaving, ui.page, ui.new_kept, ui.view = nil, nil, nil, nil, "projects"
+	table.clear(r.outbox)
+	local function form() return Route.extra(ui.sheet) end
+	local function type_in(cwd, text)
+		tap("sheet-new", cwd)
+		TextEdit.set(form().form.prompt, text)
+	end
+	type_in("/work/papyrus", "a long first message")
+	form().options.worktree = true
+	tap("sheet-cancel") -- Esc and a click outside
+	settle()
+	check("Esc keeps the message", ui.sheet == nil and #ui.new_kept == 1)
+	tap("sheet-new", "/work/other")
+	check("New agent on another project opens empty", form().form.cwd == "/work/other" and form().form.prompt.text == "")
+	tap("sheet-cancel")
+	settle()
+	check("an empty form keeps nothing and drops nothing", #ui.new_kept == 1)
+	-- A reload in between.
+	local again: any = { drafts = {}, cursor = {}, lane = "needs", view = "projects" }
+	ViewState.restore(copy(ViewState.dump(ui, nil, nil, nil)), again, nil)
+	check("a reload keeps it", again.new_kept ~= nil and again.new_kept[1].prompt.text == "a long first message" and again.new_kept[1].cwd == "/work/papyrus")
+	ui.new_kept = again.new_kept
+	tap("sheet-new")
+	check("the next New agent has the message, the project and the options", form().step == 2 and form().form.cwd == "/work/papyrus"
+		and form().form.prompt.text == "a long first message" and form().options.worktree == true and ui.new_kept == nil)
+	tap("new-back")
+	check("its back is the project list, with the message", ui.sheet ~= nil and form().step == 1 and form().form.prompt.text == "a long first message")
+	tap("sheet-cancel")
+	settle()
+	tap("sheet-new", "/work/papyrus")
+	check("New agent on its project has it too", form().form.prompt.text == "a long first message")
+	tap("sheet-keys")
+	check("another sheet over the form keeps it", ui.sheet.kind == "keys" and #ui.new_kept == 1)
+	ui.sheet = nil
+	tap("sheet-new")
+	tap("new-clear")
+	check("the × empties the field and the form stays", form().step == 2 and form().form.prompt.text == "")
+	tap("sheet-cancel")
+	settle()
+	check("a cleared message does not come back", ui.new_kept == nil)
+
+	-- A start clears it, also when the form closes before the answer.
+	type_in("/work/papyrus", "start me")
+	tap("sheet-do")
+	local started = form().pending
+	tap("new-clear")
+	check("the × waits while the start runs", form().form.prompt.text == "start me")
+	tap("sheet-cancel")
+	settle()
+	check("a form whose start is on its way keeps nothing", ui.new_kept == nil)
+	R.absorb(r, started, { status = "failed", gen = "window", at = os.time(), detail = "no folder" })
+	check("the start failed after the form closed: its message is kept", #ui.new_kept == 1 and ui.new_kept[1].prompt.text == "start me")
+	tap("sheet-new")
+	check("and opens on its project", form().step == 2 and form().form.cwd == "/work/papyrus" and form().form.prompt.text == "start me")
+	table.clear(r.outbox)
+	tap("sheet-do")
+	R.absorb(r, form().pending, { status = "failed", gen = "window", at = os.time(), detail = "no" })
+	check("a failed start in the open form keeps its message there", form().form.prompt.text == "start me" and form().error == "no" and ui.new_kept == nil)
+	tap("sheet-do")
+	R.absorb(r, form().pending, { status = "done", gen = "window", at = os.time(), detail = "78" })
+	settle()
+	check("a start leaves nothing behind", ui.sheet == nil and ui.new_kept == nil)
+
+	-- Typed into the project search before a project was chosen.
+	tap("sheet-new")
+	TextEdit.set(form().filter, "please tidy the docs index")
+	tap("sheet-cancel")
+	settle()
+	tap("sheet-new")
+	check("a message typed into the search comes back in the search", form().step == 1 and form().filter.text == "please tidy the docs index")
+	TextEdit.set(form().filter, "papyrus")
+	tap("sheet-cancel")
+	settle()
+	check("a project search is no message", ui.new_kept == nil)
 end
 
 return Cases

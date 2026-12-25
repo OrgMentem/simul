@@ -917,6 +917,7 @@ local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: strin
 			table.insert(bufs, form.prompt)
 		end
 	end
+	for _, buf in require("./lib/new_kept").buffers(ui) do table.insert(bufs, buf) end
 	local out: { [string]: { blob: string, size: string?, fresh: boolean? } }? = nil
 	-- The inbox image the field's chip shows (lib/inbox_offer.luau).
 	local lists: { { string } } = { require("./lib/inbox_offer").paths() }
@@ -2576,6 +2577,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					return if ok then text else nil
 				end, tern.plugin.data)
 				local prompt = if full ~= nil and full.payload ~= nil then full.payload.prompt else nil
+				if full ~= nil then require("./lib/new_kept").failed(ui, full.payload) end
 				local copied = type(prompt) == "string" and prompt ~= "" and pcall(function()
 					roster.cx:copy(prompt :: string)
 				end)
@@ -4023,6 +4025,7 @@ local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
 	local sheet = Route.sheet(kind, agent.pane)
 	local extra = Route.extra(sheet)
 	extra.identity, extra.title = identity_of(agent), agent.title
+	require("./lib/new_kept").keep(roster)
 	roster.ui.sheet = sheet
 end
 
@@ -4044,6 +4047,7 @@ local function open_background(roster: Roster, kind: C.SheetKind, pane: number?)
 	local sheet = Route.sheet(kind, row.pane)
 	local extra = Route.extra(sheet)
 	extra.title, extra.background = row.title, row
+	require("./lib/new_kept").keep(roster)
 	roster.ui.sheet = sheet
 end
 
@@ -4199,9 +4203,13 @@ local function open_explorer(roster: Roster, value: string?)
 		return
 	end
 	leave_editor(roster)
+	require("./lib/new_kept").keep(roster)
 	roster.ui.sheet = require("./lib/v_sessions").open(ctx_of(roster), cwd)
 	queue_frame(roster, { require("./lib/v_sessions").row_path(roster.ui.sheet.sel) }, nil)
 end
+
+-- Whether a search text is a message (lib/new_kept.luau `keep`).
+require("./lib/new_kept").carrying = function(roster: Roster, text: string): boolean return New.carrying(ctx_of(roster), text) end
 
 -- Saves the quick action being edited (defined with the quick actions below).
 local commit_quick: (Roster) -> boolean
@@ -4223,6 +4231,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		local missed = Sheets.leave(ctx_of(roster), ui.sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
 		if missed ~= nil then notice(roster, missed) end
 	end
+	require("./lib/new_kept").keep(roster)
 	leave_editor(roster)
 	if kind == "new" then
 		ui.page = nil
@@ -4249,6 +4258,15 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		local cursor = if direct or ui.view ~= "projects" then nil else Route.cursor_cwd(ctx)
 		local seed = if direct then value elseif cursor ~= nil then New.listed_cwd(ctx, cursor) else nil
 		local sheet = New.create(ctx, seed, direct, brief)
+		-- A message that a closed form kept comes back, unless this form opens
+		-- with a draft of its own.
+		if brief == nil then
+			local Kept = require("./lib/new_kept")
+			local kept = Kept.take(ui, if direct then value else nil)
+			if kept ~= nil then Kept.fill(sheet, kept) end
+		else
+			(sheet :: any).brief = true
+		end
 		-- Where a new project goes: the new projects folder setting, else
 		-- SIMUL_ROOTS' first folder, else `~`; a sandbox's is its own
 		-- folder under /tmp, so no fixture run makes a real folder.
@@ -4279,7 +4297,7 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 				end
 			end)
 		end
-		if direct then
+		if extra.step == 2 then
 			-- The tapped plus raises the keyboard; move to the shared field
 			-- before hiding the roster that held the plus.
 			queue_frame(roster, nil, Sheets.field_path(sheet))
@@ -4323,6 +4341,7 @@ end
 
 local function close_sheet(roster: Roster)
 	local sheet = roster.ui.sheet
+	require("./lib/new_kept").keep(roster)
 	if sheet ~= nil and sheet.kind == "new" then
 		leave_new(roster)
 		return
@@ -7208,6 +7227,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			extra.restart_reason = "feed"
 			extra.targets, extra.restart_elsewhere = Route.feed_targets(roster.list)
 			require("./lib/pop").close_all(ui, true)
+			require("./lib/new_kept").keep(roster)
 			ui.sheet = sheet
 			return
 		end
@@ -7611,6 +7631,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "crew-close" and value ~= nil then
 		local root = tonumber(value)
 		if root ~= nil then
+			require("./lib/new_kept").keep(roster)
 			ui.sheet = Route.close_crew(ui, Search.current(roster, os.time()), root)
 			if ui.sheet == nil then notice(roster, "That crew is gone") end
 		end
@@ -7981,6 +8002,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			else
 				field_key(roster, key)
 			end
+		end
+	elseif act == "new-clear" then
+		-- The × beside the message: it empties the field.
+		local sheet = ui.sheet
+		if sheet ~= nil and sheet.kind == "new" and Route.extra(sheet).pending == nil then
+			local buf = Route.extra(sheet).form.prompt
+			TextEdit.set(buf, "")
+			buf.images, buf.pastes = nil, nil
+			focus_field(roster, sheet, "prompt")
 		end
 	elseif act == "new-option" or act == "new-model-prev" then
 		local sheet = ui.sheet

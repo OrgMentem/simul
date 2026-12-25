@@ -450,6 +450,14 @@ local function carry(ctx: C.ViewCtx, extra: any): any
 	}, if nudged then "carry" .. tostring(extra.nudge) else "carry")
 end
 
+-- The line on step 1's pages while the form holds a message.
+local function goes_along(): any
+	return U.div("ar-naf-carry", {
+		U.icon("corner-down-right"),
+		U.text("ar-naf-carry-t", "Your message goes with it", "t"),
+	}, "along")
+end
+
 -- New project and temp, right above the search. Each carries a field, so a
 -- tap keeps (or raises) the phone's keyboard (roster.luau `on_focus`).
 local function also(inert: boolean, state: Route.State, root: string): any
@@ -546,10 +554,7 @@ function V.form(ctx: C.ViewCtx): any
 	if step == 1 and extra.naming == true then
 		table.insert(body, U.div("ar-naf-scroll", { making(ctx, extra, root) }, "cols"))
 		if form.prompt.text ~= "" then
-			table.insert(body, U.div("ar-naf-carry", {
-				U.icon("corner-down-right"),
-				U.text("ar-naf-carry-t", "Your message goes with it", "t"),
-			}, "carry"))
+			table.insert(body, goes_along())
 		end
 		if not in_row then
 			table.insert(body, search_row(extra, active, inert, true, root))
@@ -577,6 +582,9 @@ function V.form(ctx: C.ViewCtx): any
 		table.insert(body, U.node("scroll", { key = "cols", role = "ar-naf-list", stick = if turned then "end" else nil }, inner))
 		if New.carrying(ctx, extra.filter.text) then
 			table.insert(body, carry(ctx, extra))
+		end
+		if form.prompt.text ~= "" then
+			table.insert(body, goes_along())
 		end
 		table.insert(body, also(inert, Route.state(ctx), root))
 		-- On a touch screen the pill looks idle until a tap searches: the
@@ -642,7 +650,10 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		-- Back and the project's tile lead the bar, where step 1's back is.
 		local lead: { any } = { U.icon("arrow-left") }
-		if mark_node ~= nil then
+		-- The × of a message takes the tile's room in the narrow bar: the model
+		-- chip keeps its chevron, and the project's head shows the tile too.
+		local clears = not inert and extra.pending == nil and string.find(form.prompt.text, "%S") ~= nil
+		if mark_node ~= nil and not (clears and in_row) then
 			table.insert(lead, mark_node)
 		end
 		table.insert(kids, U.div("ar-naf-bar" .. (if waiting > 0 then " has-updates" else ""), {
@@ -654,6 +665,7 @@ function V.form(ctx: C.ViewCtx): any
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
+			if clears then U.ibutton("clear", "x", "Clear the message", "new-clear") else nil,
 			if waiting > 0 then U.button("send", "Start anyway", if ready then "sheet-do" else nil,
 				{ class = "ar-naf-send is-labelled " .. (if extra.pending ~= nil then "is-primary is-flying" elseif ready then "is-primary" else "is-off"),
 					title = if extra.pending ~= nil then "Opening the new agent" else "Start anyway" })

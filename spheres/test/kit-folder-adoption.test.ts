@@ -542,7 +542,7 @@ test("adoption Undo follows the own bundle source after Edit spheres renames its
 		raw.spheres[1].also_use = ["a"];
 		raw.placements = { [f.aProject]: "a" };
 		// Skills refused for a source, with a leftover row under the name that the sphere gets.
-		((raw.editors ??= {}).simul ??= {}).source_skill_denies = { source: { renamed: ["stale"], a: ["review"], other: ["kept"] } };
+		((raw.editors ??= {}).simul ??= {}).source_skill_denies = { source: { renamed: ["stale"], a: ["review"], other: ["kept"] }, unmoved: { a: ["review"] } };
 		json(f.policy, raw);
 		const draft = adopt(f), original = read(f.file), before = JSON.parse(read(f.policy));
 		f.applyPlan(draft);
@@ -550,7 +550,8 @@ test("adoption Undo follows the own bundle source after Edit spheres renames its
 			doc.spheres[0].name = "renamed";
 			doc.spheres[1].also_use = ["renamed"];
 			doc.placements[f.aProject] = "renamed";
-			doc.editors.simul.source_skill_denies = { source: { renamed: ["review"], other: ["kept"] } };
+			// An older Simul's rename left the rows of `unmoved` under the old name: Undo takes them as they are.
+			doc.editors.simul.source_skill_denies = { source: { renamed: ["review"], other: ["kept"] }, unmoved: { a: ["review"] } };
 			if (doc.editors.simul.adopted_bundles) doc.editors.simul.adopted_bundles.a.sphere = "renamed";
 			return doc;
 		};

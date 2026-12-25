@@ -145,9 +145,14 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 		if (isMap(placements)) for (const key of Object.keys(placements)) placements[key] = rename(placements[key]);
 		renameBasedOn({ spheres, editors }, old, name);
 		const editor = editors?.simul;
+		const denies = isMap(editor) && isMap(editor.source_skill_denies) ? editor.source_skill_denies : {};
+		const saved = { ...denies };
 		renameEditorKeys(editor, old, name);
-		// Only an edit that keeps it moves `last`: the standalone page's rename does not.
+		// What the rename in the live file left stays as saved: an older Simul moved no refused skills, and the
+		// standalone page does not move `last`.
 		const live = isMap(data.editors) ? data.editors.simul : undefined;
+		if (isMap(live) && isMap(live.source_skill_denies)) for (const [source, rows] of Object.entries(live.source_skill_denies))
+			if (isMap(rows) && Object.hasOwn(rows, old) && Object.hasOwn(saved, source)) denies[source] = saved[source];
 		if (isMap(editor) && editor.last === old && isMap(live) && live.last === name) editor.last = name;
 		return { editors };
 	};

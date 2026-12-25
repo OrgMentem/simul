@@ -71,7 +71,11 @@ prompt in the reply field, above any draft, and nothing reaches omp until
 you send. While you edit, the prompt is outlined, the turn under it dims, and
 a band says what the send takes out of the conversation: the prompt and its
 reply, or the steps of a turn in progress, which then stops. Files that the
-turn changed stay changed, and the band counts those edits. The field's ×,
+turn changed stay changed, and the band counts the file edits. It does not
+count a message to another agent. A failed edit or write can have changed a
+file all the same. After one, or in a long turn, the band can give no number:
+it then says that file edits stay on disk. It does not count
+changes that a shell command or a cell made. The field's ×,
 `esc` or the pen again puts the field back as it was.
 Text that you typed for a console does not go under the prompt: it waits in a
 row above the field.
@@ -120,7 +124,8 @@ off there when omp is at that point already. Tap a message or an answer to
 move the pick there. The arrows in the row, or `j` and `k`, move it too. Messages and
 answers show in full. The pick gets a dashed edge, and what the
 rewind takes out dims. A dashed line at the pick says how many messages and
-steps go, that a working turn stops, and how many file edits stay on disk.
+steps go, that a working turn stops, and how many file edits stay on disk
+(without a number when the rewind does not show all of them).
 
 A compaction shows where it happened, as a band with how much context it
 compacted and the summary's first goal. It is two points you can pick:

@@ -1289,6 +1289,58 @@ do
 	clipped.detail.stream.items[2].text = string.rep("é", C.LIMIT.stream_text - 1) .. "…"
 	local clipped_md = Fake.find(Fake.by_key(open_card_of(clipped), "i2"), function(n) return n.k == "md" end)
 	check("stream: Run stays off for a capped message", clipped_md.p.run == false)
+	-- The band over a resend's turn (lib/resend.luau): it counts only calls
+	-- that changed a file, and claims no number when older items are missing.
+	do
+		local function band(turn_items, omitted, work)
+			local c = ctx_of({ open = 105, cursor = { working = 105 }, detail = {
+				pane = 105, cut = false, unavailable = false, pending = false, work = work,
+				stream = { items = turn_items, omitted = omitted, whole = true, prompt = "Fix the totals.", started = NOW - 60 },
+			} })
+			require("../lib/resend").start(Reply.draft(c.ui, by_pane(c.list, 105), NOW), "Fix the totals.", string.format("%.3f", NOW - 60))
+			return Fake.text(Fake.by_key(open_card_of(c), "body"))
+		end
+		local function call(name, target, extra)
+			local t = { k = "call", name = name, target = target, started = NOW - 9, ended = NOW - 8 }
+			for k, v in extra or {} do t[k] = v end
+			return t
+		end
+		local function says(text, words)
+			return string.find(text, words, 1, true) ~= nil
+		end
+		local none = band({ call("write", "agent://FixA"), call("write", "proc://bash-1/kill"), call("read", "a.luau") }, 0)
+		check("resend: a message and a stop change no file", says(none, "3 steps after it") and not says(none, "on disk"), none)
+		for _, name in { "edit", "write" } do
+			local part = band({ call(name, "a.luau", { failed = true }) }, 0)
+			check("resend: a failed " .. name .. " may have landed", says(part, "Any file edits stay on disk"), part)
+		end
+		local structural = band({ call("edit", "b.luau"), call("ast_edit", "a.luau", { failed = true }) }, 0)
+		check("resend: beside one that landed it takes the number", says(structural, "File edits stay on disk") and not says(structural, "Any "), structural)
+		local replayed = band({ { k = "call", name = "edit", target = "a.luau" } }, 0)
+		check("resend: a replayed edit, with no times, has ended", says(replayed, "1 file edit stays on disk"), replayed)
+		local two = band({ call("edit", "a.luau"), call("write", "b.luau"), call("write", "agent://FixA") }, 0)
+		check("resend: it counts the calls that changed a file", says(two, "2 file edits stay on disk"), two)
+		local reads = {}
+		for i = 1, 3 do table.insert(reads, call("read", "r" .. i)) end
+		local function work(edits, calls, whole)
+			return { kinds = { { name = "edit", n = edits }, { name = "read", n = calls - edits } }, calls = calls, failed = 0, whole = whole }
+		end
+		local older = band(reads, 10, work(10, 13, true))
+		check("resend: edits among the items left out keep the warning, with no number", says(older, "13 steps after it") and says(older, "Any file edits stay on disk"), older)
+		local uncounted = band(reads, 10)
+		check("resend: with no count of the turn, no number of steps or edits", says(uncounted, "the work after it") and says(uncounted, "Any file edits stay on disk"), uncounted)
+		local floor = band(reads, 10, work(0, 3, false))
+		check("resend: a partial count excludes nothing", says(floor, "Any file edits stay on disk"), floor)
+		local clean = band(reads, 10, work(0, 13, true))
+		check("resend: a whole count with no edit tool hides the row", says(clean, "13 steps after it") and not says(clean, "on disk"), clean)
+		local seen = band({ call("edit", "a.luau"), call("read", "r") }, 10, work(1, 12, true))
+		check("resend: every edit of the turn in view keeps the number", says(seen, "1 file edit stays on disk"), seen)
+		local some = band({ call("edit", "a.luau") }, 10, work(4, 12, true))
+		check("resend: some edits in view claim no number", says(some, "File edits stay on disk") and not says(some, "Any "), some)
+		local running = band({ { k = "call", name = "edit", target = "a.luau", started = NOW - 2 } }, 0)
+		check("resend: an edit still running is not counted as made", says(running, "Any file edits stay on disk"), running)
+	end
+
 	local cut_text = "Dumps ran.\n" .. string.rep("é", C.LIMIT.stream_text - 25) .. "\n**The two ot…"
 	clipped.detail.stream.items[2].text = cut_text
 	local cut_box = Fake.by_key(open_card_of(clipped), "i2")

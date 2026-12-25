@@ -30,6 +30,7 @@
 
 local C = require("./contracts")
 local U = require("./ui")
+local Steps = require("./steps")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local RewindPage = {}
@@ -662,15 +663,25 @@ function RewindPage.copy(node: any): any
 	return U.node(tostring(node.k), p, kids)
 end
 
-local EDITS: { [string]: boolean } = { edit = true, write = true, ast_edit = true }
-
 -- What a rewind to omp's pick takes out, by omp's own marks: your messages,
 -- omp's steps, the file edits among them; and whether the pick is a message
--- of yours (omp gives it back to its composer).
-export type Takes = { messages: number, steps: number, edits: number, user: boolean }
+-- of yours (omp gives it back to its composer). `unsure`: an edit among
+-- them still runs, or failed and may have landed all the same.
+export type Takes = { messages: number, steps: number, edits: number, unsure: boolean, user: boolean }
+
+-- A tool node's target: a string, or styled spans.
+local function target_of(target: any): string?
+	if type(target) == "string" then return target end
+	if type(target) ~= "table" then return nil end
+	local parts: { string } = {}
+	for _, span in target do
+		if type(span) == "table" and type(span.t) == "string" then table.insert(parts, span.t) end
+	end
+	return table.concat(parts)
+end
 
 function RewindPage.takes(rows: { any }): Takes
-	local t: Takes = { messages = 0, steps = 0, edits = 0, user = false }
+	local t: Takes = { messages = 0, steps = 0, edits = 0, unsure = false, user = false }
 	for _, row in rows do
 		each(row, function(n: any): boolean?
 			local p = n.p
@@ -682,8 +693,13 @@ function RewindPage.takes(rows: { any }): Takes
 			elseif n.k == "tool" and mark == "drop" then
 				-- omp keeps the step it goes on from.
 				t.steps += 1
-				local name = if type(p.name) == "string" then string.lower(p.name) else ""
-				if EDITS[name] then t.edits += 1 end
+				local name = if type(p.name) == "string" then p.name else ""
+				if not Steps.edit_call({ name = name, target = target_of(p.target) }) then return nil end
+				if p.status == "error" or p.status == "running" or p.status == "pending" then
+					t.unsure = true
+				else
+					t.edits += 1
+				end
 			end
 			return nil
 		end)
@@ -834,8 +850,9 @@ function RewindPage.takeover(ctx: C.ViewCtx): any?
 		if agent ~= nil and agent.state == "working" then
 			table.insert(parts, U.div("ar-rw-take is-warn", { U.icon("stop"), U.text("", "Stops the current turn", "t") }, "stops"))
 		end
-		if takes.edits > 0 then
-			table.insert(parts, U.div("ar-rw-take", { U.icon("file"), U.text("", U.plural(takes.edits, "file edit stays", "file edits stay") .. " on disk", "t") }, "edits"))
+		local stay = Steps.edits_stay(takes.edits, takes.unsure or (data.later or 0) > 0)
+		if stay ~= nil then
+			table.insert(parts, U.div("ar-rw-take", { U.icon("file"), U.text("", stay, "t") }, "edits"))
 		end
 		table.insert(band, U.div("ar-rwt-takes", parts, "band"))
 	end

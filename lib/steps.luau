@@ -255,6 +255,27 @@ function Steps.agent_call(tool: { name: string, target: string? }): (string?, st
 	return "message", id
 end
 
+-- omp's tools that edit files.
+Steps.EDITS = { edit = true, write = true, ast_edit = true } :: { [string]: boolean }
+
+-- Whether a call of one of them is about a file: a write to agent:// is a
+-- message, one to proc:// stops or feeds a job.
+function Steps.edit_call(tool: { name: string, target: string? }): boolean
+	local target = tool.target
+	return Steps.EDITS[string.lower(tool.name)] == true and Steps.agent_call(tool) == nil
+		and (target == nil or string.sub(target, 1, 7) ~= "proc://")
+end
+
+-- What a rewind says of the file edits it leaves on disk: their number, or
+-- none when `unsure` says that not every call of those steps is known.
+function Steps.edits_stay(edits: number, unsure: boolean): string?
+	if unsure then
+		return if edits > 0 then "File edits stay on disk" else "Any file edits stay on disk"
+	end
+	if edits == 0 then return nil end
+	return if edits == 1 then "1 file edit stays on disk" else edits .. " file edits stay on disk"
+end
+
 -- omp's receipt for a message that reached one live agent, which says no
 -- more than the message's line does. Any other result (queued, a broadcast's
 -- count, a failure) says something new.
@@ -421,9 +442,7 @@ function Steps.facts(items: { C.StreamItem }?): C.Step?
 		end
 		local name = string.lower(item.name :: string)
 		local running = item == last and item.ended == nil and not item.failed
-		-- A write to agent:// is a message, not a changed file.
-		if (name == "edit" or name == "write" or name == "ast_edit") and not running and not item.failed and item.target ~= nil
-			and Steps.agent_call({ name = name, target = item.target }) == nil then
+		if not running and not item.failed and item.target ~= nil and Steps.edit_call({ name = name, target = item.target }) then
 			local file = short_path(item.target :: string)
 			if not edited[file] then
 				edited[file] = true

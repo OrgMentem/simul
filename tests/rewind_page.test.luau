@@ -259,6 +259,19 @@ do
 	check("a rewind to a step keeps every message before it, and the step", step.messages == 2 and step.steps == 0 and step.edits == 0 and not step.user)
 	local edit = RewindPage.takes(rows("main/4"))
 	check("a rewind to an edit keeps that edit", edit.steps == 1 and edit.edits == 0)
+	local function ran(id: string, name: string, target: any, status: string?): any
+		local node = tool(id, name, "drop")
+		node.p.target, node.p.status = target, status
+		return node
+	end
+	local none = RewindPage.takes({ ran("main/1", "write", "agent://FixA", "done"), ran("main/2", "write", { { t = "proc://bash-1/kill" } }, "done") })
+	check("a message and a stop are steps that edit no file", none.steps == 2 and none.edits == 0 and not none.unsure)
+	for _, name in { "edit", "ast_edit", "write" } do
+		local part = RewindPage.takes({ ran("main/1", name, "a.luau", "error") })
+		check("a failed " .. name .. " may have landed", part.edits == 0 and part.unsure)
+	end
+	local live = RewindPage.takes({ ran("main/1", "edit", "a.luau", "running") })
+	check("an edit still running is not counted as made, nor ruled out", live.edits == 0 and live.unsure)
 end
 
 -- Block: open, move, rewind, cancel --------------------------------------------------
@@ -413,6 +426,15 @@ do
 	local text = Fake.text(RewindPage.takeover({ ui = ui, now = 100, list = { agents = { agent("working") } } }))
 	check("the bar says what the rewind takes, and that it stops the turn", string.find(text, "Takes out 3 messages of yours and 2 steps", 1, true) ~= nil
 		and string.find(text, "Stops the current turn", 1, true) ~= nil and string.find(text, "1 file edit stays on disk", 1, true) ~= nil)
+	-- Steps past what the page copied may hold more edits.
+	local function later(edits: number): string
+		local page = RewindPage.page(ui.sheet :: any)
+		page.data.later, page.takes.edits = 2, edits
+		return Fake.text(RewindPage.takeover({ ui = ui, now = 100, list = { agents = { agent("working") } } }))
+	end
+	local some, none = later(1), later(0)
+	check("with later steps unread the bar gives no number of edits", string.find(some, "File edits stay on disk", 1, true) ~= nil
+		and string.find(some, "1 file edit", 1, true) == nil and string.find(none, "Any file edits stay on disk", 1, true) ~= nil, some .. none)
 end
 
 do

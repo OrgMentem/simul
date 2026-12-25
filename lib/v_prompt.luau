@@ -35,6 +35,7 @@ local Model = require("./model")
 local Ask = require("./ask")
 local Images = require("./images")
 local Resend = require("./resend")
+local Steps = require("./steps")
 local Rewound = require("./rewound")
 local RewindPage = require("./rewind_page")
 local VCancelled = require("./v_cancelled")
@@ -318,10 +319,10 @@ end
 -- The band over a resend's turn (lib/resend.luau): what the send takes out
 -- of the conversation, that a working turn stops, and that its file edits
 -- stay on disk (omp does not revert files).
-local function resend_band(agent: C.Agent, stream: C.Stream): any
-	local steps, edits = Resend.counts(stream)
+local function resend_band(agent: C.Agent, stream: C.Stream, work: C.Work?): any
+	local steps, edits, unsure = Resend.counts(stream, work)
 	local working = agent.state == "working"
-	local replaced = if working and steps > 0 then "this message and the " .. U.plural(steps, "step", "steps") .. " after it"
+	local replaced = if working and steps ~= nil and steps > 0 then "this message and the " .. U.plural(steps, "step", "steps") .. " after it"
 		elseif working then "this message and the work after it"
 		else "this message and its reply"
 	local rows: { any } = {
@@ -330,8 +331,9 @@ local function resend_band(agent: C.Agent, stream: C.Stream): any
 	if working then
 		table.insert(rows, U.div("ar-resend-r is-warn", { U.icon("stop"), U.text("", "Send stops the current turn", "t") }, "r2"))
 	end
-	if edits > 0 then
-		table.insert(rows, U.div("ar-resend-r", { U.icon("file"), U.text("", U.plural(edits, "file edit stays", "file edits stay") .. " on disk", "t") }, "r3"))
+	local stay = Steps.edits_stay(edits, unsure)
+	if stay ~= nil then
+		table.insert(rows, U.div("ar-resend-r", { U.icon("file"), U.text("", stay, "t") }, "r3"))
 	end
 	return U.div("ar-resend", rows, "resend")
 end
@@ -483,7 +485,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any)
 				kid.p.class = (if type(kid.p.class) == "string" then kid.p.class .. " " else "") .. "ar-resend-dim"
 			end
 		end
-		table.insert(kids, 1, resend_band(agent, stream))
+		table.insert(kids, 1, resend_band(agent, stream, detail.work))
 	end
 	table.insert(kids, if answered then pre_at else 1, bubble)
 	child.c = kids

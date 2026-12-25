@@ -21,6 +21,7 @@ local New = require("./new_agent")
 local NewFolder = require("./new_folder")
 local Crew = require("./v_crew")
 local Page = require("./v_page")
+local VDrawer = require("./v_drawer")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Route = {}
@@ -172,6 +173,8 @@ export type State = {
 	-- The open card's dialog takes the keys (⇥ put them there): its cursor's
 	-- keys come before the view's.
 	asking: boolean,
+	folded: boolean?, -- the card's Hide folded the question: ⇥ space ⏎ ⌥⏎ show it
+	modal: boolean?, -- a modal layer with no `sheet` covers the view (lib/modal.luau)
 	asking_question: boolean?, -- its dialog shows a question, not the review nor a hidden one
 	asking_button: boolean?, -- its dialog shows a button alone: the review's Submit, a hidden question's Show
 	asking_tabs: boolean?, -- its dialog has more than one question to step through
@@ -395,15 +398,20 @@ function Route.state(ctx: C.ViewCtx): State
 	-- The selected agent's dialog, while no answer to it is on its way.
 	local live: C.Live? = nil
 	local shown: C.Live? = nil
+	local folded = false
 	if verbs ~= nil then
-		local _, found = Model.live(verbs)
+		local dialog, found = Model.live(verbs)
 		shown = found
 		if found ~= nil and Model.answering(ui, verbs) == nil then
 			live = found
+			folded = dialog ~= nil and VDrawer.question_folded(ctx.ui_root or ui, verbs.pane, dialog, found)
 		end
 	end
-	local step = if live ~= nil then live.step else nil
-	local asking = not editing and ui.sheet == nil and ui.page == nil and verbs ~= nil and AskKeys.active(ui, verbs)
+	-- A question the card's Hide folded counts as hidden.
+	local step = if folded then "hidden" elseif live ~= nil then live.step else nil
+	-- The Keys sheet marks the keys that work once it closes.
+	local asking = not editing and (sheet == nil or sheet.kind == "keys") and ui.page == nil
+		and verbs ~= nil and AskKeys.active(ui, verbs)
 	-- A deck takes its keys only once ⇥ gave the card the dialog keys, as
 	-- every other dialog does (user, 2026-12-04).
 	local deck = if asking and shown ~= nil then shown.deck else nil
@@ -463,6 +471,8 @@ function Route.state(ctx: C.ViewCtx): State
 		dialog_other = step == "custom",
 		dialog_note = step == "note",
 		asking = asking,
+		folded = folded,
+		modal = ctx.modal,
 		asking_question = asking and shown ~= nil and shown.step == "question",
 		asking_button = asking and shown ~= nil and (shown.step == "review" or shown.step == "hidden"),
 		asking_tabs = asking and shown ~= nil and (shown.step == "review" or (shown.step == "question" and (shown.of or 0) > 1)),
@@ -676,6 +686,7 @@ local PAGE_KEEPS: { [string]: boolean } = { ["new-here"] = true, ["sheet-keys"] 
 -- it). `send` also shows while a draft has text and no editor has the focus.
 function Route.rows(state: State, behind: boolean?): { Keys.Key }
 	local out: { Keys.Key } = {}
+	if state.modal then return out end
 	local sheet = if behind == true then nil else state.sheet
 	if behind == true and state.sheet ~= nil then
 		state = table.clone(state)
@@ -1071,7 +1082,8 @@ local function view_key(state: State, key: any): Command?
 	elseif name == "enter" then
 		-- On a past session's line ⏎ resumes it; on a layer's line or row it
 		-- does that line's act; on an agent's it jumps.
-		act = if state.past then "resume" elseif state.stop then "stop-go" else "jump"
+		act = if state.past then "resume" elseif state.stop then "stop-go"
+			elseif state.folded then "dialog-focus" else "jump"
 	elseif k == "n" then
 		-- A new agent: in the projects view the plus of the cursor's project card,
 		-- elsewhere the new-agent sheet.
@@ -1084,6 +1096,8 @@ local function view_key(state: State, key: any): Command?
 		return { act = "step-lane", n = -1 }
 	elseif state.view == "agents" and (k == "l" or name == "right") then
 		return { act = "step-lane", n = 1 }
+	elseif state.folded and (name == "space" or k == " ") then
+		act = "dialog-focus"
 	-- The verbs of a card work in both views, on the card that is open.
 	elseif name == "tab" then
 		-- omp's field open for an answer of your own or a note takes it; any
@@ -1137,6 +1151,13 @@ end
 function Route.key(state: State, key: any): Command?
 	if type(key.name) ~= "string" then
 		return nil
+	end
+	-- A modal layer takes what the view behind it would; the rest is Tern's.
+	if state.modal then
+		if plain(key) then return none() end
+		local behind = table.clone(state)
+		behind.modal = false
+		return if Route.key(behind, key) ~= nil then none() else nil
 	end
 	if state.sheet ~= nil then
 		return Route.sheet_key(state, key)

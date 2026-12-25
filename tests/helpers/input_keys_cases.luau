@@ -4,6 +4,7 @@
 -- question that takes another's place (lib/model.luau `call_refusal`), and the
 -- clipboard after a cut of a paste or image token.
 local H = require("./focus_runtime")
+local Fake = require("./fake_ui")
 local Images = require("../../lib/images")
 local Pastes = require("../../lib/pastes")
 local Reply = require("../../lib/reply")
@@ -490,7 +491,7 @@ local function cold_held(R)
 		for _, a in list.agents do
 			if a.pane == 101 then
 				a.state, a.lane, a.dialog, a.crew, a.program = a_state, if a_state == "working" then "working" else "idle", nil, nil, "omp"
-				a.omp_session, a.exact_session, a.session_file = "s101", "s101", "/tmp/s101.jsonl"
+				a.omp, a.omp_session, a.exact_session, a.session_file = { version = "19.5.1" }, "s101", "s101", "/tmp/s101.jsonl"
 				a.cache = { deadline = os.time() - 100, ttl = 300, tone = "cold" }
 				a.context_tokens, a.context_window = 40000, 1000000
 				a.compaction = { id = "c101", method = "remote", reason = "idle", at = os.time() - 90, before = 400000, after = 40000, goals = {}, user_since = 0, undo = "ok" }
@@ -504,35 +505,50 @@ local function cold_held(R)
 			R.stopped(r)
 		end
 	end
-	local r = R.init(H.cx, nil)
-	R.adopt(r, pair("working"), os.time())
-	r.ui.view = "agents"
-	R.select(r, 101)
-	R.perform(r, "reply", "101")
-	key(R, r, { name = "paste", text = "/compact" })
-	R.send(r, 101)
-	local draft = r.ui.drafts["101"]
-	assert(draft.after_turn, "the command is not held")
-	draft.buf.text, draft.buf.cursor = "Go on with the release.", 0
-	R.adopt(r, pair("idle"), os.time())
-	looks(r)
-	assert(V.held(r.ui, 101) or V.waiting(r.ui, 101), "the cold cache holds no send")
-	-- The judge's answer does not come: the sheet asks.
 	local function judged()
 		H.clock += 9000
 		for _, timer in table.clone(H.timers) do
 			if timer.ms == 100 then timer.fn() end
 		end
 	end
-	judged()
-	assert(V.popped(r.ui, 101), "the sheet does not ask")
-	looks(r)
+	-- A held send that asks in the sheet, the reply field left.
+	local function asked()
+		local r = R.init(H.cx, nil)
+		R.adopt(r, pair("working"), os.time())
+		r.ui.view = "agents"
+		R.select(r, 101)
+		R.perform(r, "reply", "101")
+		key(R, r, { name = "paste", text = "/compact" })
+		R.send(r, 101)
+		local draft = r.ui.drafts["101"]
+		assert(draft.after_turn, "the command is not held")
+		draft.buf.text, draft.buf.cursor = "Go on with the release.", 0
+		R.adopt(r, pair("idle"), os.time())
+		looks(r)
+		assert(V.held(r.ui, 101) or V.waiting(r.ui, 101), "the cold cache holds no send")
+		-- The judge's answer does not come: the sheet asks.
+		judged()
+		assert(V.popped(r.ui, 101), "the sheet does not ask")
+		looks(r)
+		return r, draft
+	end
+
+	local r, draft = asked()
 	check("a held text that meets a cold cache waits for your pick", #r.outbox == 0 and V.popped(r.ui, 101), #r.outbox)
 	V.cancel(r, 101)
 	looks(r)
 	judged()
 	looks(r)
 	check("a cancelled one does not go later", #r.outbox == 0 and not V.popped(r.ui, 101) and draft.buf.text == "Go on with the release.", #r.outbox)
+
+	r = asked()
+	r.ui.editing = nil
+	char(R, r, "x")
+	key(R, r, { name = "1", ctrl = true })
+	check("no key acts behind the sheet that asks", #r.outbox == 0 and V.popped(r.ui, 101), #r.outbox)
+	H.clock += 1000
+	key(R, r, { name = "enter" })
+	check("Return still takes its recommendation", #r.outbox == 1 and r.outbox[1].act == "send" and not V.popped(r.ui, 101), #r.outbox)
 	H.values[Cold.SETTINGS_KEY] = nil
 end
 
@@ -765,7 +781,124 @@ local function field_rules(R)
 	check("an image for a held quick reply does not join its last word", string.find(draft.buf.text, "continue \u{f03e}#1", 1, true) == 1, draft.buf.text)
 end
 
+-- A modal layer that the route knows by no `ui.sheet` (the compaction sheet,
+-- a folder move): no key reaches the cards behind it, and no hint shows.
+local function hints(r)
+	local out = {}
+	local function walk(node)
+		if type(node) ~= "table" then return end
+		if node.p ~= nil and type(node.p.class) == "string" and string.find(node.p.class, "^ar%-hint%f[^%w%-]") then table.insert(out, Fake.text(node)) end
+		for _, kid in node.c or {} do walk(kid) end
+	end
+	walk(H.block.view(r, H.cx).dock)
+	return out
+end
+
+local function compaction(R)
+	local function open(lane)
+		local r = R.init(H.cx, nil)
+		local list = list_with(nil)
+		for _, a in list.agents do
+			if a.pane == 101 then
+				a.state, a.lane, a.dialog, a.crew, a.program = "idle", "needs", nil, nil, "omp"
+				a.omp, a.omp_session, a.exact_session, a.session_file = { version = "19.5.1" }, "s101", "s101", "/tmp/s101.jsonl"
+				a.cache = { deadline = os.time() + 3000, ttl = 3600, tone = "warm" }
+				a.context, a.context_tokens, a.context_window = 0.4, 200000, 1000000
+			end
+		end
+		R.adopt(r, list, os.time())
+		r.ui.view = "agents"
+		R.select(r, 101)
+		H.clock += 2000
+		check("the card shows hints", #hints(r) > 0)
+		R.perform(r, "compact-open", "101:auto")
+		check("the compaction sheet is up", H.block.view(r, H.cx).layer ~= nil)
+		return r
+	end
+	local r = open()
+	check("the dock shows no card hints under the sheet", #hints(r) == 0, table.concat(hints(r), " | "))
+	for n = 1, 8 do key(R, r, { name = tostring(n), ctrl = true }) end
+	for _, c in { "x", "d", "s", "i", "j", "k", "h", "l", "n", "r", "w", "u", "f", "/", ",", "?", "2" } do char(R, r, c) end
+	for _, name in { "up", "down", "left", "right", "enter", "tab", "space", "backspace" } do key(R, r, { name = name }) end
+	key(R, r, { name = "enter", alt = true })
+	key(R, r, { name = "d", ctrl = true })
+	key(R, r, { name = "paste", text = "x" })
+	check("no key acts behind the compaction sheet", untouched(r) and r.ui.editing == nil and r.ui.open == 101 and r.ui.lane == "needs"
+		and r.ui.view == "agents" and r.ui.search_open ~= true and next(r.leaving_at) == nil and H.block.view(r, H.cx).layer ~= nil,
+		string.format("outbox=%d open=%s", #r.outbox, tostring(r.ui.open)))
+	check("Tern's chords pass", H.block.key(r, { name = "t", meta = true }, H.cx) == false)
+	key(R, r, { name = "escape" })
+	check("esc closes the sheet", H.block.view(r, H.cx).layer == nil and r.ui.open == 101)
+	char(R, r, "j")
+	check("and the keys act again", r.ui.editing == nil and #hints(r) > 0)
+end
+
+local function folder_move(R)
+	local Move = require("../../lib/v_move")
+	local r = R.init(H.cx, nil)
+	R.adopt(r, list_with(nil), os.time())
+	r.ui.view = "agents"
+	R.select(r, 105)
+	local owned, sheet = Move.owned_sheet, Move.sheet
+	Move.owned_sheet = function() return { generation = 1 } end
+	Move.sheet = function() return Fake.ui.node("col", nil, {}) end
+	local shown = hints(r)
+	Move.owned_sheet, Move.sheet = owned, sheet
+	check("the dock shows no hints over the folder move sheet", #shown == 0, table.concat(shown, " | "))
+end
+
+-- The card's own Hide folds the question: the keys answer nothing that is
+-- hidden, and show it first. The Keys sheet marks the dialog's keys.
+local function folded(R)
+	local function asking()
+		local root, items = "ask1", {}
+		for i, o in { "Delete", "Keep" } do
+			items[i] = { id = root .. "/opts/option:" .. (i - 1), k = "item", p = { role = "omp.ask.option", label = o }, c = {} }
+		end
+		local tree = { id = root, k = "col", p = { role = "omp.editor.ask" }, c = { { id = root .. "/opts", k = "list", p = { role = "omp.ask.options" }, c = items } } }
+		local asked = { question = "Delete the branch?", options = { "Delete", "Keep" }, tree = tree, live = { step = "question", multi = false, picked = {}, other = false } }
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list_with(asked), os.time())
+		r.ui.view = "agents"
+		R.select(r, 105)
+		H.clock += 2000
+		H.block.view(r, H.cx)
+		return r
+	end
+	local Drawer = require("../../lib/v_drawer")
+	local function hide(r)
+		H.block.event(r, { ev = "action", act = "drawer-hide", value = "105", id = "x" }, H.cx)
+		H.clock += 2000
+		assert(Drawer.folded_by_hide(r.ui, 105), "Hide did not fold the question")
+	end
+	for what, k in { tab = { name = "tab" }, space = { name = "space", text = " " }, enter = { name = "enter" }, ["option-enter"] = { name = "enter", alt = true } } do
+		for _, keys in { false, true } do
+			local r = asking()
+			if keys then key(R, r, { name = "tab" }) end
+			hide(r)
+			check("Hide takes the dialog keys back", r.ui.ask_keys == nil)
+			key(R, r, { name = "1", ctrl = true })
+			check("a folded question takes no number", #answers(r) == 0)
+			key(R, r, k)
+			check(what .. " shows a folded question and answers nothing", #answers(r) == 0 and not Drawer.folded_by_hide(r.ui, 105), #answers(r))
+		end
+	end
+
+	local r = asking()
+	key(R, r, { name = "tab" })
+	char(R, r, "?")
+	assert(r.ui.sheet ~= nil and r.ui.sheet.kind == "keys", "no Keys sheet")
+	local marked = {}
+	for _, row in require("../../lib/v_dock").valid(R.ctx(r)) do
+		if row.act ~= nil then marked[row.act] = true end
+	end
+	check("the Keys sheet marks the dialog's keys, which work after it closes", marked["dialog-send"] == true and marked["sheet-close"] ~= true and marked.dismiss ~= true)
+end
+
 function Cases.run(R)
+	compaction(R)
+	folded(R)
+	folder_move(R)
 	held_agent_ends(R)
 	closes(R)
 	replaced(R)

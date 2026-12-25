@@ -762,6 +762,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 		-- roster's own `ui`, which a crew member's view copies.
 		forms = roster.forms,
 		ui_root = roster.ui,
+		modal = require("./lib/modal")(roster),
 	}
 end
 
@@ -5594,7 +5595,11 @@ end
 local function answer_go(roster: Roster, value: string?)
 	local held = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value or "", "^(%d+)")) or target_pane(roster, nil))
 	if held ~= nil then
-		local _, shown = Model.live(held)
+		local asked, shown = Model.live(held)
+		if asked ~= nil and shown ~= nil and require("./lib/drawer").unfold(roster.ui, held, asked, shown) then
+			select_pane(roster, held.pane)
+			return
+		end
 		if shown ~= nil and shown.form == true and (shown.step == "question" or shown.step == "review") then
 			if not require("./lib/drawer").commit_open(roster, held.pane) then
 				return
@@ -5908,6 +5913,9 @@ local function ask_focus(roster: Roster)
 		return
 	end
 	select_pane(roster, agent.pane)
+	if require("./lib/drawer").unfold(roster.ui, agent, dialog, live) then
+		return
+	end
 	AskKeys.focus(roster.ui, agent, dialog, live)
 end
 
@@ -9668,6 +9676,18 @@ tern.block.define("roster", {
 		if require("./lib/project_setup").editor_key(require("./lib/spheres_editor").setup(roster.ui), key) then
 			cx:render()
 			return true
+		end
+		-- Under a modal layer only Tern's chords go on. A send held to ask in the
+		-- compaction sheet keeps Return, and typing in its field cancels it.
+		if require("./lib/modal")(roster) then
+			local VCold, pane = require("./lib/v_cold"), C.open_pane(roster.ui)
+			if pane ~= nil and VCold.popped(roster.ui, pane)
+				and VCold.key(roster, key, function(p) do_reply(roster, p) end) then return true end
+			if require("./lib/modal")(roster) then
+				if Route.key(Route.state(ctx_of(roster)), key) ~= nil then return true end
+				require("./lib/slow_render").drop_key()
+				return false
+			end
 		end
 		local spheres = SphereView.mode.get(roster.ui)
 		-- A sphere field or sheet keeps its own ⌘Z. Otherwise this chord

@@ -133,6 +133,12 @@ function Waiting.layer(ui)
 		{ U.button("close", "Back to new agent", "new-kit-close", { title = "Back to new agent" }) })
 end
 
+-- Whether the updates sheet is up over the form it belongs to.
+function Waiting.shown(ui)
+	local state = states[ui]
+	return state ~= nil and state.show == true and current(ui, state)
+end
+
 local function close(roster, state, frame)
 	state.show, state.error = nil, nil
 	leave_kit(state)
@@ -185,8 +191,8 @@ function Waiting.event(roster, ev, frame)
 end
 
 function Waiting.key(roster, key, frame)
+	if not Waiting.shown(roster.ui) then return false end
 	local state = states[roster.ui]
-	if not state or not state.show or not current(roster.ui, state) then return false end
 	if state.source_review then
 		-- The review's sheet is a Kit sheet: Tab walks it, ⏎ presses its button.
 		if Kit.repeats(state.kit, key) or Kit.walk_key(state.kit, key) then return true end

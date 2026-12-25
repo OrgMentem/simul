@@ -818,14 +818,26 @@ function M.act(roster: any, act: string, value: string?, run: (string, string?) 
 	return true
 end
 
+-- The pane whose sheet is up, or due for a send held to ask.
+local function shown(ui: any): number?
+	local s = state(ui)
+	if s.sheet ~= nil then return s.sheet.pane end
+	local pane = C.open_pane(ui)
+	return if pane ~= nil and VCold.popped(ui, pane) then pane else nil
+end
+
+-- Whether `M.layer` has a sheet to draw.
+function M.up(ui: any, list: any): boolean
+	local pane = shown(ui)
+	local agent = if pane ~= nil then agent_of(list, pane) else nil
+	return agent ~= nil and Menus.takes_compact(agent)
+end
+
 -- Esc closes the sheet (and a send held to ask). True when it did.
 function M.key(roster: any, key: any, run: (string, string?) -> ()): boolean
 	if type(key) ~= "table" or key.name ~= "escape" then return false end
-	local ui = roster.ui
-	local s = state(ui)
-	local pane = if s.sheet ~= nil then s.sheet.pane else C.open_pane(ui)
-	if s.sheet == nil and (pane == nil or not VCold.popped(ui, pane)) then return false end
-	return M.act(roster, "compact-close", tostring(pane), run)
+	local pane = shown(roster.ui)
+	return pane ~= nil and M.act(roster, "compact-close", tostring(pane), run)
 end
 
 return M

@@ -192,6 +192,16 @@ local function send_undos(roster: any, agent: C.Agent, dialog: C.Dialog, live: C
 	end
 end
 
+-- A question the card's Hide folded is shown, not answered: true. The keys
+-- and the dock's hints go through here (roster.luau `ask_focus`, `answer_go`).
+function Drawer.unfold(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live): boolean
+	if not VDrawer.question_folded(ui, agent.pane, dialog, live) then
+		return false
+	end
+	VDrawer.hide(ui, agent.pane, nil)
+	return true
+end
+
 -- The drawer's acts. True when `act` is one (handled or moot).
 function Drawer.act(roster: any, act: string, value: string?): boolean
 	if hooks == nil then
@@ -240,6 +250,10 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 	if act == "drawer-hide" then
 		local tree = if dialog ~= nil then dialog.tree else nil
 		VDrawer.hide(roster.ui, pane, if tree ~= nil then tostring(tree.id) else nil)
+		-- The keys answer no question that is hidden.
+		if roster.ui.ask_keys ~= nil and roster.ui.ask_keys.pane == pane then
+			roster.ui.ask_keys = nil
+		end
 	elseif act == "drawer-show" then
 		VDrawer.hide(roster.ui, pane, nil)
 	elseif dialog == nil or live == nil then

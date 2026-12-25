@@ -2927,6 +2927,14 @@ local function run_background(asked: boolean)
 	for _, key in simul.background_keys(open, math.max(BACKGROUND_KEYS, background_high)) do
 		table.insert(args, key)
 	end
+	-- A closed window the numbers miss (quick, a key past them after a reload)
+	-- while the closed sessions hold one of its sessions, which only its answer
+	-- can close.
+	for _, key in require("./lib/recent_closed").windows() do
+		if not open[key] and not table.find(args, key, 6) then
+			table.insert(args, key)
+		end
+	end
 	background_busy = true
 	-- The closed sessions trust a look only for the open windows it started
 	-- under: one that started before they changed leaves the next look due.
@@ -3020,9 +3028,11 @@ local function run_background(asked: boolean)
 				for key, row in raw.panes do
 					local pane = tonumber(key)
 					if pane == nil or found[key] ~= nil or type(row) ~= "table" or not silent[row.window] then continue end
-					local stale = row.stale or Proc.background_read[row.window] or raw.at
+					-- After a reload no answer's time is known (`raw.at` is the last
+					-- change, not the last answer): 0.
+					local stale = row.stale or Proc.background_read[row.window] or 0
 					local closed_at = if ok_shut and type(shut) == "table" then shut[key] else nil
-					if type(closed_at) == "number" and type(stale) == "number" and closed_at >= stale then continue end
+					if type(closed_at) == "number" and closed_at >= stale then continue end
 					found[key] = { window = row.window, title = row.title, cwd = row.cwd, file = row.file, working = row.working,
 						since = row.since, seen = row.seen, needs = row.needs, stale = stale }
 					since[pane] = background_since[pane]

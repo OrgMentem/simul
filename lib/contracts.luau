@@ -1538,7 +1538,7 @@ export type Background = {
 	working: boolean,
 	since: number, -- epoch s it went quiet; for a working one, when it was seen working
 	needs: boolean, -- quiet since a turn that ended after `seen` (lib/background.luau)
-	stale: number?, -- epoch s its window last answered a look, when the latest got no answer from it
+	stale: number?, -- epoch s its window last answered a look, when the latest got no answer from it (0: not known)
 }
 
 -- The list a roster shows. `gen`: the window half's OWNER token (the same token

@@ -2652,7 +2652,9 @@ function Card.background(ctx: C.ViewCtx, row: C.Background): any
 	local trail: { any } = {}
 	if row.stale ~= nil then
 		-- Its window answered no look since: what the row says is that old.
-		table.insert(trail, U.text("ar-card-time", "no answer " .. Model.age(math.max(0, ctx.now - row.stale)), "time"))
+		-- 0: the time of that answer is not known.
+		local age = if row.stale > 0 then " " .. Model.age(math.max(0, ctx.now - row.stale)) else ""
+		table.insert(trail, U.text("ar-card-time", "no answer" .. age, "time"))
 	elseif not row.working then
 		table.insert(trail, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
 	end

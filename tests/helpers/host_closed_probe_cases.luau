@@ -21,13 +21,17 @@ function Cases.run()
 	local row = '{"panes":[{"pane":7,"title":"A","cwd":"/w/app","omp_session_file":"/s/a.jsonl","working":false,"quiet_ms":60000}]}'
 	local open = true -- window 2
 	local probe = "panes" -- what its probe says: "panes", "fails" or "none"
+	local quick, asked_quick = false, false
 	H.tern.process.run = function(argv, _opts, callback)
 		local out = ""
 		if argv[2] == "inspect" then
-			out = '{"clients":[{"kind":"window","window":""}' .. (if open then ',{"kind":"window","window":"2"}' else "") .. '],"panes":[]}'
+			out = '{"clients":[{"kind":"window","window":""}' .. (if open then ',{"kind":"window","window":"2"}' else "") .. (if quick then ',{"kind":"window","window":"quick"}' else "") .. '],"panes":[]}'
 		elseif argv[1] == "/bin/sh" and string.find(argv[3], "inspect --window", 1, true) then
 			for i = 6, #argv do
-				if argv[i] ~= "2" then
+				if argv[i] == "quick" then asked_quick = true end
+				if argv[i] == "quick" and quick then
+					out ..= '@@ [quick] {"panes":[{"pane":8,"title":"Q","cwd":"/w/app","omp_session_file":"/s/q.jsonl"}]}\n'
+				elseif argv[i] ~= "2" then
 					out ..= "@@- [" .. argv[i] .. "]\n"
 				elseif probe == "panes" then
 					out ..= "@@ [2] " .. row .. "\n"
@@ -94,6 +98,17 @@ function Cases.run()
 	open = true
 	run(330000)
 	check("a window open again has no closed row", kept() == nil)
+
+	-- A session of a window the plain look does not probe (the quick
+	-- terminal): its key is probed while the closed sessions hold it.
+	quick = true
+	run(330000)
+	quick = false
+	run(330000)
+	check("a closed window outside the probed numbers still closes its session", closed_rows() == 1, closed_rows())
+	asked_quick = false
+	run(330000)
+	check("and is not probed once none is held", not asked_quick)
 end
 
 return Cases

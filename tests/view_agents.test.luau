@@ -2913,6 +2913,9 @@ do
 	ctx.list.background[2].stale = ctx.now - 720
 	local silent = Fake.path(app_of(ctx), "main.app.body.lanes.b.idle.body.inner.g4294967302")
 	check("a row its window no longer answers for says so, not how long it is quiet", string.find(text_of(silent), "no answer 12m", 1, true) ~= nil and string.find(text_of(silent), "40m", 1, true) == nil, text_of(silent))
+	ctx.list.background[2].stale = 0
+	silent = Fake.path(app_of(ctx), "main.app.body.lanes.b.idle.body.inner.g4294967302")
+	check("with no known last answer it gives no age", string.find(text_of(silent), "no answer", 1, true) ~= nil and string.find(text_of(silent), "no answer %d") == nil, text_of(silent))
 	ctx.list.background[2].stale = nil
 	local counts = Top.counts(ctx.list, Top.background(ctx, ctx.list))
 	check("counts include the supplied background rows by lane", counts.needs == 5 and counts.working == 4 and counts.idle == 4)

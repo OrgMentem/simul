@@ -356,6 +356,11 @@ do
 	check("a background row that starts working changes the key", base ~= working)
 	check("a background row that comes or goes changes the key", base ~= none)
 	check("a background row's time alone does not change the key", base == later)
+	local silent = row(7, false, NOW - 60)
+	silent.stale = NOW - 720
+	local marked = build({ mk(1, "idle", NOW - 100) }, nil, { background = { silent } })
+	check("a row its window no longer answers for keeps that mark", (marked.background or {})[1].stale == NOW - 720)
+	check("a row that goes unanswered changes the key", WModel.key(marked) ~= base)
 	local with_commands = build({ mk(1, "idle", NOW - 100) })
 	with_commands.facts.commands = { "a-ext" }
 	check("the feeds' commands change the key", WModel.key(with_commands) ~= WModel.key(build({ mk(1, "idle", NOW - 100) })))

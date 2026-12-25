@@ -38,6 +38,7 @@ RecentClosed.KEEP_S = 24 * 60 * 60 -- how long a row stays
 RecentClosed.MAX = 20 -- the most rows kept (the newest)
 RecentClosed.SHOWN = 5 -- rows the open fold shows before "N more"
 RecentClosed.EXIT_S = 30 -- a pane with no running omp on its file this long closed it
+RecentClosed.WINDOWS_MAX = 40 -- the most window keys `windows` names
 RecentClosed.LIVE_MAX = 400 -- the most live sessions kept: a guard on the value's size
 local TITLE_MAX = 160
 
@@ -163,6 +164,23 @@ function RecentClosed.value(): any
 	end
 	m.rev += 1
 	return { schema = C.SCHEMA, rev = m.rev, seq = m.seq, rows = rows, live = live }
+end
+
+-- The window keys the live sessions name, sorted, at most WINDOWS_MAX.
+function RecentClosed.windows(): { string }
+	local out: { string } = {}
+	local seen: { [string]: boolean } = {}
+	for _, k in (if model ~= nil then model.live else {}) do
+		if k.window ~= nil and not seen[k.window] then
+			seen[k.window] = true
+			table.insert(out, k.window)
+		end
+	end
+	table.sort(out)
+	while #out > RecentClosed.WINDOWS_MAX do
+		table.remove(out)
+	end
+	return out
 end
 
 -- Whether a closed window's pane missed once since the last call: the host

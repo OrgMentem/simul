@@ -1459,6 +1459,7 @@ export type Agent = {
 	-- Its pane is in no tab (parked, 0.133.0: in its activity lane with the
 	-- bring back icon). No verb reaches it until it is back in a tab.
 	parked: boolean?,
+	parked_state: State?, -- what a parked agent's program does there
 	-- The window whose sessions hold it, by name, when that is not the window
 	-- of this list: a roster with `all_windows` on lists the agents of the other
 	-- windows too, and their actions go to that window. Nil for an agent of the
@@ -1513,6 +1514,45 @@ function Contracts.lane_counts(agents: { Agent }): { needs: number, working: num
 		local own = agent.own_lane or agent.lane
 		if own ~= "needs" then (out :: any)[own] += 1 end
 		if agent.lane == "needs" and not agent.hidden_in_crew then out.needs += 1 end
+	end
+	return out
+end
+
+-- Each crew member's lead at the top, by pane, from each worker's lead
+-- (`parent`). `shown`: the panes of a view, which splits a crew at a lead it
+-- leaves out (lib/focus_view.luau draws it so). A cycle (two sessions naming
+-- each other) has no top and makes no crew.
+function Contracts.crew_roots(parent: { [number]: number }, shown: { [number]: boolean }?): { [number]: number }
+	local function up(pane: number): number?
+		local lead = parent[pane]
+		return if lead ~= nil and (shown == nil or shown[lead]) then lead else nil
+	end
+	local roots: { [number]: number } = {}
+	for pane in parent do
+		if shown ~= nil and not shown[pane] then continue end
+		local seen: { [number]: boolean } = {}
+		local at = pane
+		while up(at) ~= nil and not seen[at] do
+			seen[at] = true
+			at = up(at) :: number
+		end
+		if up(at) == nil then
+			if at ~= pane then roots[pane], roots[at] = at, at end
+		end
+	end
+	return roots
+end
+
+-- The members whose own lane is not the lane of their crew's card, by own lane
+-- (Facts.in_crews), for a list whose agents were filtered or held back.
+function Contracts.in_crews(agents: { Agent }): { needs: number, working: number, idle: number }
+	local by: { [number]: Agent } = {}
+	for _, agent in agents do by[agent.pane] = agent end
+	local out = { needs = 0, working = 0, idle = 0 }
+	for _, agent in agents do
+		local root = if agent.crew ~= nil then by[agent.crew] else nil
+		local own = agent.own_lane or agent.lane
+		if root ~= nil and own ~= root.lane then (out :: any)[own] += 1 end
 	end
 	return out
 end

@@ -16,6 +16,12 @@ end
 local function busy(a: C.Agent): boolean
 	return a.state == "working" or a.state == "waiting_input"
 end
+-- The open agent that stands for a child's parent `session`, never the pane
+-- `but` itself. A parked one runs on, out of every tab: only an exited one is
+-- closed.
+function L.lead_of(agents: any, session: string, but: number): C.Agent?
+	return C.stands_for(agents, session, function(o) return o.pane ~= but and o.state ~= "exited" end)
+end
 local function kind(a: C.Agent): string?
 	return if a.reason then a.reason.kind else nil
 end
@@ -344,28 +350,23 @@ end
 -- a new session (an edit of its own prompt, a rewind, a fork, a handoff); a
 -- pane that now runs another session is not.
 -- A worker whose parent is gone is in no crew (a loose child).
-function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
+-- Each worker's lead, by pane.
+function L.parents(agents: any): { [number]: number }
 	local parent: { [number]: number } = {}
-	for pane, a in agents do
+	for _, a in agents do
 		if live(a) and a.reports_to == "parent" and a.lineage ~= nil then
-			local found = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= pane and live(o) end)
-			if found ~= nil then parent[pane] = found.pane end
+			local found = L.lead_of(agents, (a.lineage :: C.Lineage).parent_session, a.pane)
+			if found ~= nil then parent[a.pane] = found.pane end
 		end
 	end
-	-- Each worker's lead at the top; a cycle (two sessions naming each other)
-	-- has none and makes no crew.
+	return parent
+end
+
+function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 	local groups: { [number]: { number } } = {}
-	for pane in parent do
-		local seen: { [number]: boolean } = {}
-		local at = pane
-		while parent[at] ~= nil and not seen[at] do
-			seen[at] = true
-			at = parent[at]
-		end
-		if parent[at] == nil then
-			groups[at] = groups[at] or { at }
-			table.insert(groups[at], pane)
-		end
+	for pane, root in C.crew_roots(L.parents(agents)) do
+		groups[root] = groups[root] or { root }
+		if pane ~= root then table.insert(groups[root], pane) end
 	end
 	local crews = {}
 	for root, members in groups do
@@ -436,7 +437,8 @@ end
 -- parent has no reason on its row, so `turn_reason` says how its turn ended;
 -- a row without one (an older version's) does not release.
 local function finished(p: C.Agent, a: C.Agent, edges: { SavedEdge }): boolean
-	if busy(p) then return false end
+	-- A parked parent's program goes on: what it does there counts.
+	if busy(p) or p.parked_state == "working" or p.parked_state == "waiting_input" then return false end
 	local why = if p.reason ~= nil then p.reason.kind else p.turn_reason
 	if why == nil and p.dismissed then return false end
 	if why ~= nil and why ~= "done" and why ~= "finished" then return false end
@@ -470,13 +472,13 @@ end
 function L.released(a: C.Agent, agents: Agents, edges: { SavedEdge }, sessions: { [string]: boolean }?, was: boolean?): boolean
 	if not live(a) or a.state ~= "idle" or a.reports_to ~= "parent" or a.lineage == nil then return false end
 	local session = (a.lineage :: C.Lineage).parent_session
-	local parent = C.stands_for(agents, session, function(o) return o.pane ~= a.pane and live(o) end)
+	local parent = L.lead_of(agents, session, a.pane)
 	if parent == nil then
 		local listed = false
 		for _, other in agents do
 			if other.omp_session == session or (other.forked_from ~= nil and table.find(other.forked_from :: { string }, session) ~= nil) then listed = true end
 		end
-		-- Listed but exited or parked: closed. Else ask the machine's sessions
+		-- Listed but exited: closed. Else ask the machine's sessions
 		-- (they hold the sessions each one continues, too).
 		if listed then return true end
 		if sessions == nil then return was == true end
@@ -491,7 +493,7 @@ end
 -- either: the one worker the member list offers to land. The parent's last
 -- turn alone is not enough: a worker merged two turns ago is not unreported.
 function L.unreported(a: C.Agent, agents: Agents): boolean
-	local parent = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= a.pane and live(o) end)
+	local parent = L.lead_of(agents, (a.lineage :: C.Lineage).parent_session, a.pane)
 	if parent == nil then return false end
 	local p = parent :: C.Agent
 	if a.reported ~= nil then
@@ -539,7 +541,7 @@ end
 function L.cancelled(e: SavedEdge, agents: Agents): boolean
 	local receiver, sender = agents[e.to], agents[e.from]
 	if receiver == nil or sender == nil or receiver.cancelled == nil or receiver.lineage == nil then return false end
-	local lead = C.stands_for(agents, (receiver.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= e.to and (o == sender or live(o)) end)
+	local lead = C.stands_for(agents, (receiver.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= e.to and (o == sender or o.state ~= "exited") end)
 	return lead == sender and table.find(receiver.cancelled :: { string }, L.edge_key(e)) ~= nil
 end
 
@@ -840,7 +842,7 @@ function L.released_sessions(agents: Agents, edges: { SavedEdge }): { [string]: 
 	for _, a in agents do
 		local session = a.omp_session
 		if session ~= nil and L.released(a, agents, edges, sessions) then
-			local lead = C.stands_for(agents, (a.lineage :: C.Lineage).parent_session, function(o) return o.pane ~= a.pane and live(o) end)
+			local lead = L.lead_of(agents, (a.lineage :: C.Lineage).parent_session, a.pane)
 			local set = out or {}
 			set[session] = if lead ~= nil then { why = "finished", turn = lead.turn_started } else { why = "closed" }
 			out = set

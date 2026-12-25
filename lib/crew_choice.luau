@@ -25,7 +25,7 @@ function CrewChoice.save(api: any, list: C.List?, agent: C.Agent, leaving: boole
 		-- A parked parent runs on, and only the host's facts name one that
 		-- another window shows; without facts the join goes on.
 		local session = agent.lineage.parent_session
-		local parent = C.stands_for(if list ~= nil then list.agents else {}, session, function(a) return a.pane ~= agent.pane and a.state ~= "exited" end)
+		local parent = Links.lead_of(if list ~= nil then list.agents else {}, session, agent.pane)
 		local turns = if parent == nil then require("./store").get(api, C.TURNS_KEY) else nil
 		if turns ~= nil and not Links.sessions(turns.panes)[session] then
 			notice("Its parent is closed: there is no crew to join")

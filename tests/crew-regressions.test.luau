@@ -162,9 +162,17 @@ do
 	local resumed = agent(4, "BUNDLE: Kit", 30, "idle"); resumed.omp_session = "old"
 	crews = L.crews({ [1] = lead, [2] = w, [3] = near, [4] = resumed }, {})
 	check("7 the session itself, open again, beats one that continues it", #crews == 1 and crews[1].root == 4)
-	lead.state = "parked"
-	check("7 a parked lead that continues the session is closed: its worker is released", L.released(w, { [1] = lead, [2] = w }, {}, { old = true }, false))
-	lead.state = "working"
+	lead.state, lead.parked_state, lead.lane = "parked", "working", "working"
+	check("7 a parked lead at work runs on: its crew stays", #L.crews({ [1] = lead, [2] = w }, {}) == 1 and not L.released(w, { [1] = lead, [2] = w }, {}, { old = true }, false))
+	lead.parked_state, lead.lane, lead.turn_reason = "waiting_input", "needs", nil
+	check("7 a parked lead that waits for input releases nobody", not L.released(w, { [1] = lead, [2] = w }, {}, {}, false))
+	lead.parked_state, lead.lane, lead.turn_reason = "idle", "idle", "done"
+	check("7 a parked lead that finished releases its idle worker, which stays on its card", L.released(w, { [1] = lead, [2] = w }, {}, {}, false) and #L.crews({ [1] = lead, [2] = w }, {}) == 1)
+	lead.turn_reason = "awaits"
+	check("7 not a parked lead that still waits", not L.released(w, { [1] = lead, [2] = w }, {}, {}, false))
+	lead.state = "exited"
+	check("7 an exited lead is closed: its worker is released", L.released(w, { [1] = lead, [2] = w }, {}, { old = true }, false) and #L.crews({ [1] = lead, [2] = w }, {}) == 0)
+	lead.state, lead.parked_state, lead.turn_reason, lead.lane = "working", nil, nil, "working"
 	w.cancelled = { "id:m1" }
 	check("7 a leave cancels the continuing lead's message", L.cancelled({ from = 1, to = 2, at = 5, awaits = true, id = "m1" }, { [1] = lead, [2] = w }))
 	check("7 not when the session itself is open again", not L.cancelled({ from = 1, to = 2, at = 5, awaits = true, id = "m1" }, { [1] = lead, [2] = w, [4] = resumed }))

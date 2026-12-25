@@ -284,9 +284,10 @@ end
 -- What to call an agent: its pane title, else the program its command runs,
 -- else its project, else its pane. A title that only repeats the command (the
 -- program's own path, which Tern shows until the program sets a title) does
--- not name anything, so it counts as no title.
+-- not name anything, so it counts as no title. Nor does a setting in front of the
+-- command (`SIMUL_START_MODEL=…`, lib/start_options.luau).
 function Pane.name(title: string?, command: string?, project: string, pane: number): string
-	if title ~= nil and title ~= "" then
+	if title ~= nil and title ~= "" and string.match(title, "^[A-Z_][A-Z0-9_]*=%S*$") == nil then
 		local first = if command ~= nil then first_word(command, true) else nil
 		if first == nil or (title ~= first and title ~= Pane.basename(first)) then
 			return title

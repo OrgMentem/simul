@@ -724,6 +724,8 @@ do
 	check("an empty title falls back to the program", simul.name("", "codex", "web", 4) == "codex")
 	check("nor is the env that started it", simul.name("env", "env A=1 omp", "web", 4) == "omp"
 		and simul.name("/usr/bin/env", "/usr/bin/env A=1 omp", "web", 4) == "omp")
+	check("nor is a setting in front of it", simul.name("SIMUL_START_MODEL=a/b-5", "SIMUL_START_MODEL=a/b-5 omp", "web", 4) == "omp"
+		and simul.name("FOO=1 in the build", "omp", "web", 4) == "FOO=1 in the build")
 	check("the program's own path is not a title", simul.name("/usr/local/bin/codex", "/usr/local/bin/codex --full-auto", "web", 4) == "codex")
 	check("a title that is the program's name stays", simul.name("claude", "claude", "web", 4) == "claude")
 	check("a quoted program with spaces", simul.name(nil, '"/Applications/My Tools/bin/claude" --x', "web", 4) == "claude")

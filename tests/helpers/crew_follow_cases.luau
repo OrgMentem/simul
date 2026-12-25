@@ -448,6 +448,29 @@ return { run = function(R)
 	check("a member opened in Projects opens its crew card", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
 	assert(r.ui.cursor.needs == 108, `the cursor is on the crew card: {r.ui.cursor.needs}`)
 
+	-- The lead you dismissed earlier: the card you type on still follows its
+	-- crew, and so does one you read in Idle.
+	local function crew_idle(dismiss, works)
+		return function(list)
+			local lead, worker = by(list, 108), by(list, 101)
+			lead.state, lead.lane, lead.reason, lead.dialog, lead.dismissed = "idle", "idle", nil, nil, dismiss
+			worker.state, worker.lane, worker.reason, worker.dialog = "idle", "idle", nil, nil
+			if works then worker.state, worker.lane = "working", "working" end
+		end
+	end
+	for _, typing in { true, false } do
+		r = start(R, { [101] = 108 }, 108, "idle", false, crew_idle(true))
+		R.perform(r, "crew-pick", "108:101", nil, nil)
+		if typing then
+			R.perform(r, "reply", "101", nil, nil)
+			TextEdit.set(r.ui.drafts["101"].buf, "half a repl")
+			r.ui.drafts["101"].buf.cursor = 4
+		end
+		step(R, r, { [101] = 108 }, crew_idle(true, true))
+		check(`a dismissed lead's worker starts{typing and " while you type to it" or ""}`, r,
+			`lane=working open=108 shows=101 ` .. (typing and "editing=101 text=half a repl@4" or "editing=nil text=nil@nil"))
+	end
+
 	-- A reload brings back the followed tab with its open card, and no longer.
 	local ViewState = require("../../lib/view_state")
 	r = start(R, {}, 106, "working", false)

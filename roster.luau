@@ -1279,11 +1279,14 @@ local function repair(roster: Roster, prev: { [string]: { number } }, seen: numb
 				-- card on to the nearest card of its old lane, or closes it in
 				-- an empty lane (user, 2026-12-13: "a user prompt to a needs
 				-- you card should never follow the card to working"). A
-				-- dismissed card hands on too.
+				-- dismissal that took it out of Needs you hands on too; a card
+				-- you read in Idle was dismissed before. The card you type on
+				-- follows also for a crew's member, whatever its lead's state.
+				local typing = ui.editing ~= nil and (ui.editing == pane or ui.editing == seen)
 				local yours = OwnMoves.yours(roster.acted_at, pane, lane, tern.now() :: number)
 				local moved = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-				if moved ~= nil and not moved.dismissed and contains(roster.order[moved.lane], pane)
-					and lane == ui.lane and (not yours or ui.editing == pane) then
+				if moved ~= nil and contains(roster.order[moved.lane], pane) and lane == ui.lane
+					and (typing or not (yours or (moved.dismissed and lane == "needs"))) then
 					ui.lane, ui.open = moved.lane, pane
 					set_cursor(ui, moved.lane, pane)
 				end

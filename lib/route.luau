@@ -37,6 +37,23 @@ function Route.form_ended(roster: any): (pane: number, state: any, agent: any) -
 	end
 end
 
+-- The omp session whose reply the card of `agent` shows. For some seconds after
+-- `/new` the list has the old session's facts, then none, and the card keeps the
+-- old reply all that time: `note_sessions` holds the last one named. Nil for a
+-- card with no reply.
+function Route.shown_session(roster: any, agent: any): string?
+	if agent.omp_session ~= nil then return agent.omp_session end
+	local last = if roster.shown_sessions ~= nil then roster.shown_sessions[agent.pane] else nil
+	return if last ~= nil and type(agent.text) == "string" and string.find(agent.text, "%S") ~= nil then last else nil
+end
+
+function Route.note_sessions(roster: any, list: any)
+	roster.shown_sessions = roster.shown_sessions or {}
+	for _, agent in if list ~= nil then list.agents else {} do
+		if agent.omp_session ~= nil then roster.shown_sessions[agent.pane] = agent.omp_session end
+	end
+end
+
 -- The lane's cards that the keys can go to: not one that folds out after your
 -- send or close, which is not seen.
 function Route.standing(roster: any, lane: string): { number }

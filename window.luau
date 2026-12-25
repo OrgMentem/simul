@@ -5083,6 +5083,11 @@ local real_verbs = {
 		local Feed = require("./lib/feed")
 		return Feed.receipts(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
 	end,
+	-- Says to that omp which session the text typed next is for (FEED.md §4.17).
+	expect = function(cx: any, session: string, pane: number, want: any): ((() -> ())?, string?)
+		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
+		return require("./lib/send_guard").expect(tern, require("./lib/feed").read_file(tern, session), pane, want)
+	end,
 	-- What omp did with each compaction it was asked for (FEED.md §4.12), from the same file.
 	compactions = function(_cx: any, session: string, pane: number): ({ any }?, number?, boolean?)
 		local Feed = require("./lib/feed")

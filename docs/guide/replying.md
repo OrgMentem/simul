@@ -316,9 +316,11 @@ The card's right-click menu has the same [context and model
 actions](../reference/menus.md#change-omps-context-or-model).
 
 A message goes to the omp session that the card showed. If the agent moves to
-another session first (`/new`, `/resume`), Simul does not send the message and
-keeps it in the field. This includes a message or command that waits for the
-turn to end. Simul can tell only when Tern names the pane's session file.
+another session first (`/new`, `/resume`, a branch or a fork), the message is
+not sent: the card says that its session changed, and keeps the text. omp
+itself checks this at the last moment, for an agent on this machine that
+started with this version of Simul or later. For others, Simul can tell only
+when Tern names the pane's session file.
 
 ### Commands that run in the pane
 

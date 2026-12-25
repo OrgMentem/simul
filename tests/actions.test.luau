@@ -1795,6 +1795,83 @@ do
 	acks = tick(acks, ctx)
 	check("working send: once omp takes it, it is sent", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.2").status == "queued", show(ack_of(acks, "900.b1.1")))
 
+	-- Before Tern types, omp hears which session the text is for (FEED.md
+	-- §4.17); a text it refused for that is not sent, a command too.
+	for name, case in {
+		["a reply"] = { text = "hello", said = true },
+		["a steer"] = { text = "hello", mode = "steer", said = true },
+		["a command"] = { text = "/model", said = true },
+		["a side question"] = { text = "/btw why now", said = true },
+		["a handoff"] = { text = "/handoff", said = true },
+		["omp's continue shortcut"] = { text = "." },
+		["a bare /btw"] = { text = "/btw" },
+		["a sleeping pane"] = { text = "hello", sleep = "asleep" },
+		["a list with no session"] = { text = "hello", unseen = true },
+		["a text Tern did not type"] = { text = "hello", said = true, fails = true },
+	} do
+		Actions.reset()
+		local told_world = new_world()
+		told_world.messages[5] = { user("start") }
+		told_world.side_runs[5], told_world.compactions[5] = {}, {}
+		told_world.unreceipted, told_world.side_state = true, nil
+		local state = if case.mode ~= nil then "working" else "idle"
+		local told_ctx = make_ctx(told_world, { row(5, state, 100, { omp_session = "s5", omp_session_file = "/x/1_s5.jsonl", sleep = case.sleep }) })
+		local wants, taken_back, typed = {}, 0, nil
+		told_ctx.verbs = table.clone(told_ctx.verbs)
+		told_ctx.verbs.expect = function(_cx, session, pane, want)
+			typed = count(told_world, "ask") + count(told_world, "steer")
+			table.insert(wants, { session = session, pane = pane, want = want })
+			return function() taken_back += 1 end
+		end
+		if case.fails then
+			told_ctx.verbs.ask = function() return false, "Tern said no" end
+		end
+		local record = send_rec("900.g.1", 5, case.text, identity(5, state))
+		record.payload.mode = case.mode
+		record.payload.omp_session = if case.unseen then nil else "s5"
+		local left = cycle(box({ record }), nil, told_ctx)
+		local first = ack_of(left, "900.g.1")
+		if not case.said then
+			check("the guard is not for " .. name, #wants == 0, show(wants))
+			continue
+		end
+		check("the guard hears of " .. name .. " before it is typed", #wants == 1 and typed == 0 and wants[1].session == "s5" and wants[1].pane == 5
+			and wants[1].want.session == "s5" and wants[1].want.fp == first.dispatch.text_fp, show(wants))
+		check("and takes it back only when Tern did not type: " .. name, taken_back == (if case.fails then 1 else 0), taken_back)
+		if case.fails then continue end
+		told_world.sends[15] = { { fp = first.dispatch.text_fp, at = NOW + 0.5, state = "refused", via = "session", done_at = NOW + 0.5 } }
+		told_world.side_runs[15], told_world.compactions[15] = {}, {}
+		told_ctx.agents[1].omp_session, told_ctx.agents[1].omp_session_file = "s15", "/x/2_s15.jsonl"
+		local got = ack_of(tick(left, told_ctx), "900.g.1")
+		check("a refused text was not sent: " .. name, got.status == "not_sent" and got.detail == "its session changed", show(got))
+	end
+
+	-- The old session's feed file goes while Tern types: a text that omp heard
+	-- of waits for its receipt, and is never sent without one.
+	for _, text in { "hello", "/model", "/todo", "!git status", "/compact", "/btw why now" } do
+		Actions.reset()
+		local gone_world = new_world()
+		gone_world.unreceipted, gone_world.side_state = true, nil
+		local gone_ctx = make_ctx(gone_world, { row(5, "idle", 100, { omp_session = "s5", omp_session_file = "/x/1_s5.jsonl" }) })
+		gone_ctx.verbs = table.clone(gone_ctx.verbs)
+		gone_ctx.verbs.expect = function()
+			gone_world.feed = false
+			return function() end, "s15"
+		end
+		local record = send_rec("900.g.2", 5, text)
+		record.payload.omp_session = "s5"
+		local left = cycle(box({ record }), nil, gone_ctx)
+		local first = ack_of(left, "900.g.2")
+		check("a guarded text with no feed left waits: " .. text, first.status == (if text == "hello" then "queued" else "confirming"), show(first))
+		-- Tern still names the old session, whose feed never comes back.
+		gone_world.feed = true
+		local receipts = gone_ctx.verbs.receipts
+		gone_ctx.verbs.receipts = function(cx, session, pane) return if session == "s5" then nil else receipts(cx, session, pane) end
+		gone_world.sends[15] = { { fp = first.dispatch.text_fp, at = NOW + 0.5, state = "refused", via = "session", done_at = NOW + 0.5 } }
+		local got = ack_of(tick(left, gone_ctx), "900.g.2")
+		check("and hears of its refusal from the new session's feed: " .. text, got.status == "not_sent" and got.detail == "its session changed", show(got))
+	end
+
 	-- /new drops omp's queue, and the new session's feed carries the receipts
 	-- over: one a free omp counted as taken did not arrive.
 	for _, case in {

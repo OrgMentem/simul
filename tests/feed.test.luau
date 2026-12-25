@@ -817,6 +817,11 @@ check("a just-sent prompt stays working before the feed writes again",
 check("an idle feed written UNSTARTED_S after Tern's working began makes it idle",
 	Feed.settle(11, idle_feed(900, 1030), "working", 1030) == "idle"
 		and Feed.settle(11, idle_feed(900, 1090), "working", 1090) == "idle")
+Feed.refused(14)
+check("a prompt omp refused for its session makes it idle at once, until omp works",
+	Feed.settle(14, idle_feed(1010, 1011), "working", 1011) == "idle" and Feed.unstarted(14)
+		and Feed.settle(14, sample(), "working", 1012) == "working"
+		and Feed.settle(14, idle_feed(1010, 1013), "working", 1013) == "working")
 check("a turn that ended after Tern's working began keeps Tern's word",
 	Feed.settle(12, idle_feed(900, 1000), "working", 1000) == "working"
 		and Feed.settle(12, idle_feed(1010, 1060), "working", 1060) == "working")

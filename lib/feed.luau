@@ -413,17 +413,18 @@ end
 -- omp's receipt for one submission (FEED.md §4.11): the fingerprint of its
 -- text (lib/actions.luau `Actions.fingerprint`), when omp got it, and what
 -- became of it: `held` (queued, or about to be taken), `taken` (it is in the
--- conversation) or `back` (omp is free and did not take it: it is in omp's
--- composer, or omp refused it).
--- `via` says how it left `held` (from 0.395.0): `message`, `free` or
--- `composer`. `loose` is the fingerprint of the text's words alone (FEED.md
+-- conversation), `back` (omp is free and did not take it: it is in omp's
+-- composer, or omp refused it) or `refused` (Simul sent it for another
+-- session, so omp never got it: lib/send_guard.luau).
+-- `via` says how it left `held` (from 0.395.0): `message`, `free`,
+-- `composer` or `session`. `loose` is the fingerprint of the text's words alone (FEED.md
 -- §4.11; none without words, or from an older writer).
 -- `key`: only for an omp on another host, whose times lib/remote_window.luau
 -- moves to this machine's: `at` as that omp wrote it. It names the row, as
 -- `at` does for a local one, and stays when the clocks' difference moves.
 export type Receipt = { fp: string, loose: string?, at: number, key: number?, state: string, done_at: number?, via: string? }
-local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true }
-local RECEIPT_VIAS: { [string]: boolean } = { message = true, free = true, composer = true }
+local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true, refused = true }
+local RECEIPT_VIAS: { [string]: boolean } = { message = true, free = true, composer = true, session = true }
 
 -- The receipts of a decoded feed file for session `session`, oldest first;
 -- nil when the file is not that session's fresh feed or its writer keeps no
@@ -646,6 +647,11 @@ function Feed.guesses(value: any, now: number, ghost: string?): { string }?
 	return out
 end
 
+-- The folder of omp's status files on this machine (FEED.md §1).
+function Feed.dir(api: any): string
+	return api.getenv("SIMUL_FEED_DIR") or ((api.getenv("HOME") or "") .. "/.omp/run/simul")
+end
+
 -- The decoded feed file of session `session` (FEED.md §1), read through
 -- `api` (`tern`: getenv, fs, json); nil when the id is not a file name, or
 -- the file is missing or does not decode. Validation is the caller's.
@@ -653,8 +659,7 @@ function Feed.read_file(api: any, session: string): any?
 	if string.match(session, "^[A-Za-z0-9._%-]+$") == nil then
 		return nil
 	end
-	local dir = api.getenv("SIMUL_FEED_DIR") or ((api.getenv("HOME") or "") .. "/.omp/run/simul")
-	local ok, raw = pcall(api.fs.read, dir .. "/" .. session .. ".json", 65536)
+	local ok, raw = pcall(api.fs.read, Feed.dir(api) .. "/" .. session .. ".json", 65536)
 	if not ok or type(raw) ~= "string" then
 		return nil
 	end
@@ -861,8 +866,16 @@ end
 Feed.UNSTARTED_S = 30
 type Spell = { from: number, unstarted: boolean }
 local spells: { [number]: Spell } = {}
+-- The panes whose omp refused a prompt meant for another session
+-- (lib/send_guard.luau): Tern waits for a turn that never comes.
+local refusals: { [number]: boolean } = {}
+
+function Feed.refused(pane: number)
+	refusals[pane] = true
+end
 
 function Feed.settle(pane: number, value: any, reported: string?, now: number, stored: { state: string, at: number, unstarted: boolean? }?): string
+	if reported ~= "working" or (Feed.fresh(value, now) and value.state ~= "idle") then refusals[pane] = nil end
 	if reported ~= "working" then
 		spells[pane] = nil
 		return Feed.state(value, reported, now)
@@ -877,7 +890,8 @@ function Feed.settle(pane: number, value: any, reported: string?, now: number, s
 		spell.from = math.min(spell.from, value.state_since)
 	end
 	spell.unstarted = Feed.fresh(value, now) and value.state == "idle" and not value.compacting and not value.retrying
-		and number(value.state_since) and value.state_since <= spell.from and value.updated_at >= spell.from + Feed.UNSTARTED_S
+		and (refusals[pane] == true
+			or number(value.state_since) and value.state_since <= spell.from and value.updated_at >= spell.from + Feed.UNSTARTED_S)
 	return if spell.unstarted then "idle" else "working"
 end
 

@@ -45,6 +45,12 @@ const SENDS_MAX = 16;
 const SEND_KEEP_S = 600;
 const SEND_MIN_HELD_S = 1;
 const SEND_FREE_S = 0.5;
+// The guard of a send from a card (FEED.md §4.17). A session switch ends the
+// turn before it names the new session, so a text that comes in between waits
+// for the switch, at most this long after it began: a switch can be cancelled
+// or fail, and omp tells no one.
+const GUARD_VERSION = 1;
+const GUARD_SWITCH_MS = 10_000;
 // Compaction runs (FEED.md §4.12): what omp did with each /handoff or
 // /compact it got, from omp's events, never from its screen.
 const COMPACTIONS_MAX = 8;
@@ -146,7 +152,7 @@ const LIMIT = {
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
 
-type SendReceipt = { fp: string; loose?: string; at: number; state: "held" | "taken" | "back"; done_at?: number; via?: "message" | "free" | "composer" };
+type SendReceipt = { fp: string; loose?: string; at: number; state: "held" | "taken" | "back" | "refused"; done_at?: number; via?: "message" | "free" | "composer" | "session" };
 type ContextRow = { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null; at: number };
 type CompactionState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
 type CompactionRun = { fp: string; at: number; asked: string | null; state: CompactionState; started_at?: number; done_at?: number; method?: string; error?: string };
@@ -159,6 +165,12 @@ function compactionWindow(run: CompactionRun): number {
 // The input's fingerprint as receipts write it (FEED.md §4.11).
 function fingerprint(text: string): string {
 	return `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+}
+// The fingerprint of the words alone: omp turns a typed emoticon into an emoji
+// before the input, so the sender's `fp` is not this one (FEED.md §4.11).
+function looseprint(text: string): string | undefined {
+	const words = text.match(/[A-Za-z]{3,}/g);
+	return words === null ? undefined : fingerprint(words.join(" "));
 }
 type SideRun = { fp: string; qfp: string; at: number; state: "waiting" | "started" | "not_started"; topic?: string; started_at?: number };
 
@@ -807,6 +819,46 @@ function sideFiles(feedFile: string): string[] {
 	// Last: the folder of the conversation that history.ts writes for Simul.
 	const history = path.join(path.dirname(feedFile), "history", path.basename(feedFile, ".json"));
 	return [...SIDE_FILES.map(ext => feedFile.replace(/\.json$/, ext)), history];
+}
+
+// What Simul says before it types a text into this omp (FEED.md §4.17): one
+// file for each text, in a folder of this process.
+const EXPECT_DIR = path.join(FEED_DIR, "expect");
+const EXPECT_OWN = path.join(EXPECT_DIR, String(process.pid));
+
+// Makes the folder, without what an older process of this pid left.
+function openExpect(): boolean {
+	try {
+		fs.rmSync(EXPECT_OWN, { recursive: true, force: true });
+		fs.mkdirSync(EXPECT_OWN, { recursive: true, mode: 0o700 });
+		return true;
+	} catch { return false; }
+}
+
+// The session that Simul typed this input for; undefined for a text that Simul
+// did not name (yours, or one that omp or another extension changed), or that
+// it no longer watches. Two sends can have one text: the one for `here`, the
+// session of now, counts first, so no text of this session is refused.
+function takeExpected(text: string, here: (session: string) => boolean): string | undefined {
+	let names: string[];
+	try { names = fs.readdirSync(EXPECT_OWN).filter(name => name.endsWith(".json")).sort(); } catch { return undefined; }
+	if (names.length === 0) return undefined;
+	const fp = fingerprint(text), loose = looseprint(text), now = nowS();
+	const exact: { file: string; session: string }[] = [], alike: { file: string; session: string }[] = [];
+	for (const name of names) {
+		const file = path.join(EXPECT_OWN, name);
+		let row: Obj | undefined;
+		try { row = obj(JSON.parse(fs.readFileSync(file, "utf8"))); } catch { continue; }
+		const session = str(row?.session), until = num(row?.until);
+		if (session === null || until === null || now >= until) fs.rmSync(file, { force: true });
+		else if (row?.fp === fp) exact.push({ file, session });
+		else if (loose !== undefined && row?.loose === loose) alike.push({ file, session });
+	}
+	const found = exact.length > 0 ? exact : alike;
+	const own = found.find(row => here(row.session)) ?? found[0];
+	if (own === undefined) return undefined;
+	fs.rmSync(own.file, { force: true });
+	return own.session;
 }
 
 export type RewindAnswer =
@@ -2792,7 +2844,11 @@ class Feed {
 		this.#startAbort = undefined;
 	}
 
+	// Whether Simul can say which session a text is for (FEED.md §4.17).
+	guarded = false;
+
 	start(): void {
+		this.guarded = openExpect();
 		this.#heartbeat = this.ctx.setInterval?.(() => {
 			// omp rewrites the history with no event an extension sees (the
 			// per-turn read and useless-result pruning, a model switch's new
@@ -2858,23 +2914,31 @@ class Feed {
 	}
 
 	recordSend(text: string): void {
-		const at = round3(nowS())!;
-		const fp = fingerprint(text);
-		const receipt: SendReceipt = { fp, at, state: "held" };
-		// The words alone: omp turns a typed emoticon into an emoji before the
-		// input, so the sender's `fp` is not this one (FEED.md §4.11).
-		const words = text.match(/[A-Za-z]{3,}/g);
-		if (words !== null) receipt.loose = fingerprint(words.join(" "));
-		this.#sends.push(receipt);
+		const receipt = this.#addSend(text, "held");
 		this.#heldSends.set(receipt, text.trim());
+		this.#recordCompaction(text, receipt.fp, receipt.at);
+		this.#recordSideRun(text, receipt.fp, receipt.at);
+	}
+
+	// A text that omp does not get: Simul sent it for another session.
+	refuseSend(text: string): void {
+		const receipt = this.#addSend(text, "refused");
+		receipt.done_at = receipt.at;
+		receipt.via = "session";
+	}
+
+	#addSend(text: string, state: "held" | "refused"): SendReceipt {
+		const receipt: SendReceipt = { fp: fingerprint(text), at: round3(nowS())!, state };
+		const loose = looseprint(text);
+		if (loose !== undefined) receipt.loose = loose;
+		this.#sends.push(receipt);
 		if (this.#sends.length > SENDS_MAX) {
-			const done = this.#sends.findIndex(send => send.state !== "held");
+			const done = this.#sends.findIndex(send => send.state !== "held" && send !== receipt);
 			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
 			this.#heldSends.delete(oldest);
 		}
-		this.#recordCompaction(text, fp, at);
-		this.#recordSideRun(text, fp, at);
 		this.dirty();
+		return receipt;
 	}
 
 	// Compaction runs (FEED.md §4.12) -----------------------------------------
@@ -4501,6 +4565,11 @@ class Feed {
 		}
 		this.#writtenPath = undefined;
 		this.dropAsk();
+		// Once: a later binding of this process has the folder then.
+		if (this.guarded) {
+			this.guarded = false;
+			fs.rmSync(EXPECT_OWN, { recursive: true, force: true });
+		}
 	}
 
 	// The prices of this session's model and of each role's model, as omp's
@@ -4913,6 +4982,7 @@ class Feed {
 			compacting: this.compacting,
 			retrying: this.retrying,
 			sends: this.#sends,
+			guard: this.guarded ? GUARD_VERSION : undefined,
 			compactions: this.#compactions,
 			// null: no session file, so no topics to watch (FEED.md §4.13).
 			side_runs: sessionFile === null ? null : this.#sideRuns,
@@ -5233,6 +5303,13 @@ async function sweep(): Promise<void> {
 		const root = path.join(FEED_DIR, "history");
 		for (const session of await fs.promises.readdir(root)) {
 			if (!fs.existsSync(path.join(FEED_DIR, `${session}.json`))) await fs.promises.rm(path.join(root, session), { recursive: true, force: true }).catch(() => {});
+		}
+	} catch {}
+	// What Simul said to an omp that is gone (FEED.md §4.17).
+	try {
+		for (const name of await fs.promises.readdir(EXPECT_DIR)) {
+			const pid = num(Number(name));
+			if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(path.join(EXPECT_DIR, name), { recursive: true, force: true }).catch(() => {});
 		}
 	} catch {}
 	// An inbox folder goes when its session has no feed file and nothing
@@ -5890,7 +5967,18 @@ export default function simulFeed(pi: FeedApi) {
 		}
 	});
 
+	// A switch of the session that began and did not end yet (FEED.md §4.17).
+	let switching: { at: number; over: Promise<void>; end: () => void } | undefined;
+	const switchBegins = () => {
+		switching?.end();
+		const { promise, resolve } = Promise.withResolvers<void>();
+		switching = { at: Date.now(), over: promise, end: resolve };
+	};
+	on("session_before_switch", switchBegins);
+	on("session_before_branch", switchBegins);
 	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false) => {
+		switching?.end();
+		switching = undefined;
 		f.resetSession(jobsKept);
 		f.agentActive = ctx?.isIdle?.() === false;
 		f.setState();
@@ -6569,14 +6657,56 @@ export default function simulFeed(pi: FeedApi) {
 	// leave by your prompt (crewAtPrompt) uses the same match, and its note
 	// comes first.
 	const typed: string[] = [];
-	on("input", (event, ctx) => {
-		if (bind(ctx) !== "main") return;
-		const text = str(event.text)?.replace(/^[\t-\r ]+|[\t-\r ]+$/g, "") ?? "";
+	const submitted = (text: string) => {
 		if (text !== "" && feed !== undefined && !feed.closed) feed.recordSend(text);
 		const reminder = text.trim();
 		if (reminder === "" || reminder.startsWith("/")) return;
 		typed.push(reminder);
 		if (typed.length > 8) typed.shift();
+	};
+	// Whether omp is in `session` now: by its id, or by the name of its file
+	// (Simul reads that one, and a resumed file can have another name).
+	const inSession = (ctx: FeedCtx | undefined, session: string): boolean => {
+		const id = str(ctx?.sessionManager?.getSessionId?.()), file = str(ctx?.sessionManager?.getSessionFile?.());
+		return id === null || id === session || (file !== null && sessionOfFile(file) === session);
+	};
+	// A text that Simul typed for another session goes nowhere (FEED.md §4.17):
+	// its receipt says so, and the card keeps it. All other input goes on at once.
+	pi.on("input", (event, ctx) => {
+		try {
+			if (bind(ctx) !== "main") return undefined;
+			const text = str(obj(event)?.text)?.replace(/^[\t-\r ]+|[\t-\r ]+$/g, "") ?? "";
+			const session = text === "" || feed === undefined || feed.closed ? undefined : takeExpected(text, id => inSession(ctx, id));
+			if (session === undefined) {
+				submitted(text);
+				return undefined;
+			}
+			return (async () => {
+				// A switch can begin while the text waits for one that failed: it
+				// waits for that one too, in all less than omp gives a handler (30 s).
+				const until = Date.now() + 2 * GUARD_SWITCH_MS;
+				let seen: typeof switching;
+				while (switching !== undefined && switching !== seen && inSession(ctx, session)) {
+					seen = switching;
+					const left = Math.min(seen.at + GUARD_SWITCH_MS, until) - Date.now();
+					if (left <= 0) break;
+					const { promise, resolve } = Promise.withResolvers<void>();
+					const timer = setTimeout(resolve, left);
+					await Promise.race([seen.over, promise]);
+					clearTimeout(timer);
+				}
+				// Without a feed nothing could tell the card.
+				if (inSession(ctx, session) || feed === undefined || feed.closed) {
+					submitted(text);
+					return undefined;
+				}
+				feed.refuseSend(text);
+				return { handled: true };
+			})().catch(err => { report(pi, "input", err); return undefined; });
+		} catch (err) {
+			report(pi, "input", err);
+			return undefined;
+		}
 	});
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {

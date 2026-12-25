@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-feed-test-"));
@@ -614,6 +615,114 @@ try {
 			ctx.sessionManager.getSessionFile = getSessionFile;
 		}
 		console.log("ok   sends: fingerprints, exact user messages, session switches, composer checks and retention");
+	}
+
+	{
+		// The guard of a send from a card (FEED.md §4.17).
+		const getSessionId = ctx.sessionManager.getSessionId;
+		const getSessionFile = ctx.sessionManager.getSessionFile;
+		const folder = path.join(dir, "expect", String(process.pid));
+		const hash = (text: string) => `${Buffer.byteLength(text)}:${createHash("sha256").update(text).digest("hex").slice(0, 16)}`;
+		let count = 0;
+		const expect = (text: string, session: string, more: Record<string, unknown> = {}) => {
+			const row = { schema: 1, session, fp: hash(text), at: Date.now() / 1000, until: Date.now() / 1000 + 50, ...more };
+			fs.writeFileSync(path.join(folder, `${String(++count).padStart(15, "0")}-x.json`), JSON.stringify(row));
+		};
+		const input = async (text: string) => await handlers.get("input")!({ text, source: "interactive" }, ctx);
+		const said = () => fs.readdirSync(folder);
+		const go = (id: string) => {
+			ctx.sessionManager.getSessionId = () => id;
+			ctx.sessionManager.getSessionFile = () => `/fixture/time_${id}.jsonl`;
+		};
+		const last = (id: string) => (flush(id).sends as { fp: string; state: string; via?: string }[]).at(-1)!;
+		try {
+			go("guard-a");
+			emit("session_switch");
+			flush("guard-a");
+			assert.equal(record(JSON.parse(fs.readFileSync(path.join(dir, "guard-a.json"), "utf8"))).guard, 1, "the feed announces the guard");
+
+			expect("for this session", "guard-a");
+			assert.equal(await input(" for this session "), undefined, "a text for this session goes");
+			assert.deepEqual([last("guard-a").state, said()], ["held", []]);
+
+			expect("for the old one", "guard-old");
+			assert.deepEqual(await input("for the old one"), { handled: true }, "a text for another session does not reach omp");
+			assert.deepEqual({ ...last("guard-a"), at: 0, done_at: 0 }, { fp: hash("for the old one"), loose: hash("for the old one"), at: 0, state: "refused", done_at: 0, via: "session" });
+			assert.equal(await input("for the old one"), undefined, "the same text typed in the pane goes");
+			expect("typed in the pane", "guard-old");
+			assert.equal(await input("another text"), undefined, "a text that Simul did not name goes");
+			assert.equal(said().length, 1);
+			expect("too late", "guard-old", { until: Date.now() / 1000 - 1 });
+			assert.equal(await input("too late"), undefined, "a text whose card stopped waiting goes");
+			fs.writeFileSync(path.join(folder, "999999999999999-x.json"), "{");
+			assert.equal(await input("half a file"), undefined);
+			fs.rmSync(path.join(folder, "999999999999999-x.json"));
+			assert.deepEqual(await input("typed in the pane"), { handled: true });
+
+			expect("smile :)", "guard-old", { fp: "9:0000000000000000", loose: hash("smile") });
+			assert.deepEqual(await input("smile \u{1F642}"), { handled: true }, "omp's emoji for an emoticon is told by its words");
+
+			expect("go", "guard-old");
+			expect("go", "guard-a");
+			assert.equal(await input("go"), undefined, "of two sends of one text the one for this session goes first");
+			assert.deepEqual(await input("go"), { handled: true });
+
+			// A file with another name than the session's id: Simul knows the name.
+			ctx.sessionManager.getSessionFile = () => "/fixture/time_guard-copy.jsonl";
+			expect("by its file", "guard-copy");
+			assert.equal(await input("by its file"), undefined);
+			go("guard-a");
+
+			// Between the end of the old turn and the new session's name.
+			for (const [before, after] of [["session_before_switch", "session_switch"], ["session_before_branch", "session_branch"]]) {
+				go("guard-a");
+				emit(before, { reason: "new" });
+				expect("in the gap", "guard-a");
+				let answer: unknown = "waits";
+				const done = input("in the gap").then(value => { answer = value; });
+				await new Promise(resolve => setImmediate(resolve));
+				assert.equal(answer, "waits", "a text that comes during a switch waits for it");
+				assert.equal(await input("typed meanwhile"), undefined, "your own text waits for nothing");
+				go("guard-b");
+				emit(after);
+				await done;
+				assert.deepEqual(answer, { handled: true }, `it never lands in the new session (${before})`);
+				assert.equal(last("guard-b").state, "refused");
+			}
+
+			// A second switch begins while the text waits for one that failed.
+			{
+				go("guard-a");
+				emit("session_before_switch", { reason: "resume" });
+				expect("two switches", "guard-a");
+				let answer: unknown = "waits";
+				const done = input("two switches").then(value => { answer = value; });
+				await new Promise(resolve => setImmediate(resolve));
+				emit("session_before_switch", { reason: "new" });
+				await new Promise(resolve => setImmediate(resolve));
+				assert.equal(answer, "waits", "it waits for the second one too");
+				go("guard-b");
+				emit("session_switch");
+				await done;
+				assert.deepEqual(answer, { handled: true });
+			}
+
+			// Another extension cancelled the switch, and omp told no one.
+			const realNow = Date.now;
+			emit("session_before_switch", { reason: "new" });
+			try {
+				Date.now = () => realNow() + 10_001;
+				expect("after a cancelled switch", "guard-b");
+				assert.equal(await input("after a cancelled switch"), undefined, "a cancelled switch holds no text back");
+			} finally { Date.now = realNow; }
+			emit("session_switch");
+		} finally {
+			ctx.sessionManager.getSessionId = getSessionId;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+			emit("session_switch");
+			flush();
+		}
+		console.log("ok   guard: a text sent for another session never reaches omp, and its receipt says so");
 	}
 
 	{

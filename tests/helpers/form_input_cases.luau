@@ -1047,6 +1047,80 @@ function Cases.run(R)
 			and next(roster.ui.fields) == nil, draft and draft.buf.text)
 	end
 
+	-- Tern names a new session while the card still has the old one's reply:
+	-- the first Send is for the old one, and once refused the next is not.
+	do
+		local moved = copy(idle_list)
+		local agent = Model.by_pane(moved.agents, 101)
+		agent.omp_session, agent.exact_session = "old", "new"
+		local roster = block(HTML)
+		R.adopt(roster, copy(moved), os.time())
+		roster.ui.editing = 101
+		TextEdit.insert(shown(roster).buf, "to the old one")
+		local function sent_to()
+			roster.outbox = {}
+			R.send(roster, 101, nil)
+			for _, r in roster.outbox do if r.act == "send" then return r.payload.omp_session or "any", r.id end end
+			return nil
+		end
+		local to, id = sent_to()
+		check("a send is for the session whose reply the card shows", to == "old", to)
+		R.absorb(roster, id, { status = "not_sent", gen = roster.ui.gen, at = os.time(), detail = "its session changed" })
+		check("a refused one keeps its text and says why", shown(roster).buf.text == "to the old one" and shown(roster).detail == "Not sent: its session changed", shown(roster).detail)
+		TextEdit.insert(shown(roster).buf, ", for the new one")
+		to = sent_to()
+		check("the next Send, edited too, goes to the session omp has", to == "any", to)
+		-- Then a list with no facts of the new session yet: the old reply still
+		-- stands, until the card is empty.
+		for text, want in { ["The old reply"] = "old", [""] = "new" } do
+			roster = block(HTML)
+			R.adopt(roster, copy(moved), os.time())
+			local bare = copy(moved)
+			Model.by_pane(bare.agents, 101).omp_session, Model.by_pane(bare.agents, 101).text = nil, text
+			R.adopt(roster, bare, os.time())
+			TextEdit.insert(shown(roster).buf, "hello")
+			to, id = sent_to()
+			check("with no facts of the new session, a send is for: " .. want, to == want, to)
+			if want == "old" then
+				R.absorb(roster, id, { status = "not_sent", gen = roster.ui.gen, at = os.time(), detail = "its session changed" })
+				to = sent_to()
+				check("and the next one goes", to == "any", to)
+			end
+		end
+		-- A quick reply: its second press goes too, another one's first does not.
+		roster = block(HTML)
+		R.adopt(roster, copy(moved), os.time())
+		local function press(words)
+			roster.outbox = {}
+			R.send(roster, 101, words)
+			for _, r in roster.outbox do if r.act == "send" then return r.payload.omp_session or "any", r.id end end
+			return nil
+		end
+		to, id = press("continue")
+		R.absorb(roster, id, { status = "not_sent", gen = roster.ui.gen, at = os.time(), detail = "its session changed" })
+		local other_to, other_id = press("ship it")
+		R.absorb(roster, other_id, { status = "not_sent", gen = roster.ui.gen, at = os.time(), detail = "its session changed" })
+		check("a quick reply is for the session it was drawn for", to == "old" and other_to == "old", tostring(to) .. " " .. tostring(other_to))
+		to = press("ship it")
+		check("its second press goes to the session omp has", to == "any", to)
+		for text, want in { ["/new"] = "any", ["/session delete"] = "any", ["/session info"] = "old", ["/compact"] = "old" } do
+			roster = block(HTML)
+			R.adopt(roster, copy(moved), os.time())
+			shown(roster).last_sent, shown(roster).sent_at = text, os.time()
+			TextEdit.insert(shown(roster).buf, "hello")
+			to = sent_to()
+			check("a send after the card's own " .. text .. " is for: " .. want, to == want, to)
+		end
+		for _, case in { { nil, "new", "new" }, { "guess", nil, "any" }, { "new", "new", "new" } } do
+			agent.omp_session, agent.exact_session = case[1], case[2]
+			roster = block(HTML)
+			R.adopt(roster, copy(moved), os.time())
+			TextEdit.insert(shown(roster).buf, "hello")
+			to = sent_to()
+			check("a send names " .. tostring(case[3]) .. " for " .. tostring(case[1]) .. " and " .. tostring(case[2]), to == case[3], to)
+		end
+	end
+
 	-- A pick that waits on the dialog waits for your answer to land.
 	do
 		local AfterDialog = require("../../lib/after_dialog")

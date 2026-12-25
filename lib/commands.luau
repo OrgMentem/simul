@@ -89,6 +89,13 @@ function Commands.parse(text: string): (string?, string)
 	return name, C.composer_body(text, last + 1)
 end
 
+-- Whether omp goes to another session for this command (19.8.14).
+local LEAVES: { [string]: boolean } = { new = true, delete = true, resume = true, branch = true, rewind = true, fork = true }
+function Commands.leaves_session(text: string): boolean
+	local name, args = Commands.parse(text)
+	return name ~= nil and (LEAVES[name] == true or (name == "session" and string.match(args, "^delete") ~= nil))
+end
+
 -- omp's /compact parser matches a mode only as the first whole token.
 local function handoff_focus(args: string): number?
 	if string.lower(string.sub(args, 1, 7)) ~= "handoff" then return nil end

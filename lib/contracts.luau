@@ -1773,7 +1773,8 @@ export type Dispatch = {
 	-- Tern holds the text for a pane that was not ready, and the agent keeps
 	-- no receipts: `tick` asks Tern's listing what became of it.
 	tern_holds: boolean?,
-	omp_session: string?, -- the `exact_session` the block's list showed for the send
+	omp_session: string?, -- the session whose reply the card showed at the send (Agent.exact_session, or Agent.omp_session while the card is behind it)
+	told: string?, -- the session of the feed whose omp heard which session it is for (lib/send_guard.luau)
 	-- The prompt a rewind gave back to omp's composer that the text stands
 	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
 	-- omp's composer still holds it, does not come back after the send.
@@ -1946,6 +1947,10 @@ export type Draft = {
 	-- opened with.
 	asked_by: Asked?,
 	seed: string?,
+	-- The session a send was refused for, and its text: the next one of the
+	-- field's text, or of that quick reply, is for the session omp has (not saved).
+	left_session: string?,
+	left_text: string?,
 	-- Its question ended with the answer still on its way (Field.settle).
 	ended: boolean?,
 	-- The field's text that a notice said did not go (not saved).

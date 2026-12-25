@@ -24,6 +24,7 @@ local Ask = require("./ask")
 local C = require("./contracts")
 local Commands = require("./commands")
 local Feed = require("./feed")
+local SendGuard = require("./send_guard")
 local Model = require("./model")
 local OmpWords = require("./omp_words")
 local Spill = require("./spill")
@@ -194,6 +195,8 @@ export type Verbs = {
 	-- nil when that session has no fresh feed of that pane's omp, or its
 	-- extension keeps no receipts. Optional: without it no omp keeps receipts.
 	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
+	-- Says to the omp in `pane` which session a text is for (lib/send_guard.luau).
+	expect: ((cx: any, session: string, pane: number, want: SendGuard.Want) -> ((() -> ())?, string?))?,
 	-- What omp did with each /handoff and /compact of session `session` in
 	-- pane `pane` (FEED.md §4.12), oldest first, and when the feed was
 	-- written: nil, nil when that session has no fresh feed of that pane's
@@ -493,6 +496,7 @@ local function copy_dispatch(d: C.Dispatch): C.Dispatch
 		mode = d.mode,
 		literal = d.literal,
 		omp_session = d.omp_session,
+		told = d.told,
 		rewound = d.rewound,
 		resend = d.resend,
 		tern_holds = d.tern_holds,
@@ -504,13 +508,15 @@ end
 
 -- omp's receipts for the agent in `pane` (FEED.md §4.11), from its
 -- session's feed: nil when it has no fresh feed that keeps them.
-local function receipts_for(cx: any, ctx: Ctx, pane: number): { Feed.Receipt }?
+-- `told`: the session of the feed whose omp heard of the send (Dispatch.told),
+-- for the time in which Tern names another one.
+local function receipts_for(cx: any, ctx: Ctx, pane: number, told: string?): { Feed.Receipt }?
 	local agent = Model.by_pane(ctx.agents, pane)
 	local session = if agent ~= nil then agent.omp_session else nil
 	if type(session) ~= "string" or ctx.verbs.receipts == nil then
 		return nil
 	end
-	return ctx.verbs.receipts(cx, session, pane)
+	return ctx.verbs.receipts(cx, session, pane) or (if told ~= nil then ctx.verbs.receipts(cx, told, pane) else nil)
 end
 
 -- omp's compaction runs for the agent in `pane` (FEED.md §4.12), and when
@@ -2660,7 +2666,7 @@ local function side_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [
 	-- A run's `fp` and `at` are those of its input's receipt, which carries
 	-- the words alone.
 	local worded = if loose == nil then nil else function(run: any): boolean
-		for _, receipt in receipts_for(cx, ctx, d.pane) or {} do
+		for _, receipt in receipts_for(cx, ctx, d.pane, d.told) or {} do
 			if receipt.at == run.at and receipt.fp == run.fp then
 				return receipt.loose == loose
 			end
@@ -2707,7 +2713,7 @@ local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 	if facts ~= nil and (facts.model ~= command.model or (command.effort ~= nil and facts.effort ~= command.effort)) then
 		return "sent", nil
 	end
-	local list = receipts_for(cx, ctx, d.pane)
+	local list = receipts_for(cx, ctx, d.pane, d.told)
 	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
 	if receipt ~= nil then
 		d.receipt = stamp(receipt)
@@ -2782,6 +2788,14 @@ end
 -- omp's turn for the continue shortcut, else by its receipt.
 local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
 	local command = assert(d.command)
+	-- Refused for its session: omp never got it, so it has no run.
+	local list = receipts_for(cx, ctx, d.pane, d.told)
+	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
+	if receipt ~= nil and receipt.state == "refused" then
+		d.receipt = stamp(receipt)
+		Feed.refused(d.pane)
+		return "not_sent", "its session changed"
+	end
 	if command.feed then
 		if command.name == "btw" then
 			return side_step(cx, ctx, d, id, acks)
@@ -2954,8 +2968,22 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 				elseif side then
 					list, written = side_runs_for(cx, ctx, d.pane)
 				end
+				if wire ~= nil then
+					d.text_fp, d.loose_fp = Actions.fingerprint(wire), Actions.loose(wire)
+				end
+				-- The session the text is for, said to omp before Tern types it.
+				-- Not for a sleeping pane (it wakes as another process), nor for
+				-- omp's continue shortcut, which its extensions never see, or a
+				-- bare /btw, which holds no text of yours.
+				local take_back: (() -> ())? = nil
+				if d.omp_session ~= nil and ctx.verbs.expect ~= nil and listed ~= nil and type(listed.omp_session) == "string"
+					and not d.literal and not waking and not C.continues(text) and not (name == "btw" and args == "") then
+					take_back, d.told = ctx.verbs.expect(cx, listed.omp_session, d.pane, { id = d.draft, session = d.omp_session, fp = d.text_fp, loose = d.loose_fp })
+				end
 				local by_run = (compaction or side) and not (list == nil and written ~= nil)
-				local by_receipt = omp and not compaction and name ~= "btw" and receipts_for(cx, ctx, d.pane) ~= nil
+				-- (One that heard of the command tells of it, also when the feed
+				-- that Tern names is gone.)
+				local by_receipt = omp and not compaction and name ~= "btw" and (take_back ~= nil or receipts_for(cx, ctx, d.pane) ~= nil)
 				if by_run or by_receipt then
 					local floor: number? = nil
 					if list ~= nil then
@@ -2993,11 +3021,9 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 						qfp = if side then Actions.fingerprint(args) else nil,
 					}
 				end
-				if wire ~= nil then
-					d.text_fp, d.loose_fp = Actions.fingerprint(wire), Actions.loose(wire)
-				end
 				-- An agent that stopped working takes a plain prompt.
 				local ok, err, holds = deliver(cx, ctx, d.pane, wire or text, how, d.literal, d.rewound, d.resend)
+				if not ok and take_back ~= nil then take_back() end
 				if ok and d.command ~= nil then
 					-- `tick` looks again until the feed gives an outcome
 					-- (user, 2026-11-11: "if i use /handoff the card shows a
@@ -3006,11 +3032,13 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					state, detail = command_step(cx, ctx, d, id, out.acks)
 				elseif ok and runs then
 					state = "sent"
-				elseif ok and (not_omp(ctx, d.pane) or (not waking and receipts_for(cx, ctx, d.pane) == nil)) then
+				elseif ok and (not_omp(ctx, d.pane) or (not waking and take_back == nil and receipts_for(cx, ctx, d.pane) == nil)) then
 					-- Tern keeps no transcript of another agent (Claude Code,
 					-- Codex), and an omp without a fresh feed (one started
 					-- before Simul's extension, or without it) keeps no
 					-- receipts: Tern taking the text is all there is to know.
+					-- One that heard of the text may refuse it, and tells
+					-- so once Tern names its new session.
 					-- A sleeping omp's feed is old until Tern wakes it: its
 					-- receipt, Tern's delivery error or the wait tells (`tick`).
 					-- A text Tern only holds can still fail: not sent until
@@ -3317,7 +3345,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	-- first: Tern never handed omp the text.
 	local detail: string? = nil
 	local err = ctx.verbs.delivery_error(cx, d.pane)
-	local list = receipts_for(cx, ctx, d.pane)
+	local list = receipts_for(cx, ctx, d.pane, d.told)
 	local receipt = if list ~= nil then claim(list, d, pick, out.acks) else nil
 	if type(err) == "string" then
 		d.state, detail = "not_delivered", err
@@ -3327,6 +3355,9 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		-- it held as taken: that is no delivery. A held one stays queued (an
 		-- in-place /fork keeps omp's queue).
 		if receipt.state == "taken" and receipt.via == "free" and left_session(Model.by_pane(ctx.agents, d.pane), d.omp_session) then
+			d.state, detail = "not_sent", "its session changed"
+		elseif receipt.state == "refused" then
+			Feed.refused(d.pane)
 			d.state, detail = "not_sent", "its session changed"
 		elseif receipt.state == "taken" then
 			d.state = "sent"

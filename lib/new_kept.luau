@@ -38,7 +38,7 @@ local function add(ui: any, entry: Entry)
 	local list = ui.new_kept or {}
 	ui.new_kept = list
 	-- Each save would write the whole history of each message.
-	entry.prompt.undo, entry.prompt.redo = nil, nil
+	entry.prompt.undo, entry.prompt.redo, entry.prompt._typing = nil, nil, nil
 	table.insert(list, entry)
 	while #list > Kept.MAX do table.remove(list, 1) end
 end

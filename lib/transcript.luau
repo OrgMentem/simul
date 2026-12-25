@@ -2565,7 +2565,6 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- What waited goes to the model with the current turn.
 	local function join_owed()
 		memo.user_stopped = false
-		if facts.turn_started == nil then return end
 		for _, one in memo.owed or {} do
 			local steers = facts.steers or {}
 			table.insert(steers, one.env)

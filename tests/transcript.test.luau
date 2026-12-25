@@ -654,6 +654,14 @@ do
 	check("a message to a stopped omp starts no turn", stopped.turn_started == 1000 and stopped.steers == nil and stopped.stop == "aborted")
 	local resumed = Transcript.parse(5058, { entry({ role = "user", content = "Go on", timestamp = 1004000 }) }, stopped, 1004)
 	check("your next turn takes it", resumed.turn_started == 1004 and resumed.steers ~= nil and resumed.steers[1].id == "w_1")
+	local reply = entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "On it" } }, timestamp = 1005000 })
+	Transcript.forget(5060)
+	local long = Transcript.parse(5060, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),
+		said("w_3", 1002000), { gap = "user" }, reply,
+	}, nil, 1005)
+	check("a prompt too long to read also takes it, and no turn opens for it", long.turn_started == nil and long.prompt_env == nil, tostring(long.turn_started))
 	local woke = Transcript.parse(5059, {
 		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
 		entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),

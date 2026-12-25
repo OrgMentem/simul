@@ -341,7 +341,7 @@ end
 -- request, which the extension undoes only while nothing moved since;
 -- `fill`: the message it put in the card's field; `going`: the Undo's
 -- record; `cause`: why it or the rewind failed.
-type Undo = { at: number, nonce: string?, fill: string?, going: string?, cause: string?, cause_at: number? }
+type Undo = { at: number, session: string?, nonce: string?, fill: string?, going: string?, cause: string?, cause_at: number? }
 RC.undos = {} :: { [number]: Undo }
 RC.UNDO_S = 600
 
@@ -517,13 +517,15 @@ local function bar_node(x: X, data: Data?, agent: C.Agent): any
 	}, "rwbar")
 end
 
--- The pane's Undo while it stands: on its way, or until the agent's next turn
--- or UNDO_S. A later turn or the time retires it for good: a later rewind
--- back to an older point would bring an older turn's start back.
+-- The pane's Undo while it stands: on its way, or until the agent's next turn,
+-- another session (the extension undoes in its own only) or UNDO_S. Those
+-- retire it for good: a later rewind back to an older point would bring an
+-- older turn's start back.
 local function standing(ctx: C.ViewCtx, agent: C.Agent): Undo?
 	local u = RC.undos[agent.pane]
 	if u == nil or u.going ~= nil then return u end
-	if ctx.now - u.at <= RC.UNDO_S and (agent.turn_started == nil or agent.turn_started < u.at) then return u end
+	local other = u.session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= u.session
+	if not other and ctx.now - u.at <= RC.UNDO_S and (agent.turn_started == nil or agent.turn_started < u.at) then return u end
 	RC.undos[agent.pane] = nil
 	return nil
 end
@@ -776,6 +778,7 @@ function RC.absorb_go(sheet: C.Sheet?, record: C.Action, ack: any, final: boolea
 	RC.undos[pane] = undo
 	if x ~= nil then h.close() end
 	local agent = h.agent(pane)
+	if agent ~= nil then undo.session = agent.omp_session end
 	if agent ~= nil and going.user then
 		if gave ~= nil and h.fill(agent, gave, told.kept ~= true, told.attached) then undo.fill = gave end
 		h.field(agent)

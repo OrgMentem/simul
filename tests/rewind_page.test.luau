@@ -703,6 +703,10 @@ do
 	RewindPage.absorb(ui, undo, { status = "done" }, true, log.hooks)
 	check("card: a done Undo takes the untouched copy out and the offer goes", log.unfill ~= nil and log.unfill.text == "fix the bug"
 		and not RC.offer(ctx, agent()) and RC.mark(ctx, agent()) == nil)
+	RC.undos[7] = { at = 100, nonce = "n10", session = "s-old" }
+	local other = agent()
+	other.omp_session = "s-new"
+	check("card: another session in the pane retires the offer", not RC.offer(ctx, other))
 	RC.undos[7] = { at = 100, nonce = "n10" }
 	local turned = agent()
 	turned.turn_started = 200

@@ -2155,7 +2155,6 @@ local function make_action(roster: Roster, act: C.ActKind, pane: number?, identi
 		return nil
 	end
 	ui.counter += 1
-	if act == "send" and pane ~= nil then require("./lib/v_history").sent(ui, pane) end
 	return record
 end
 
@@ -5308,6 +5307,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		leave_editor(roster)
 		return true
 	end
+	-- Your own send brings the card back to your newest message, also one that
+	-- waits (for the turn's end, a stop, a pick for a cold cache).
+	local function back()
+		if not later then require("./lib/v_history").sent(ui, pane) end
+	end
 	local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 	if agent == nil then
 		notice(roster, "That agent is gone")
@@ -5469,6 +5473,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			end
 			save_now(roster)
 			leave()
+			back()
 			return
 		elseif verdict == "hold" then
 			-- Nothing holds this one: the field keeps its own text.
@@ -5542,6 +5547,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		ui.choosing = nil
 		save_now(roster)
 		leave_editor(roster)
+		back()
 		return
 	end
 	-- A send that may have arrived asks once more: it could land twice. The
@@ -5569,6 +5575,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt == nil then Reply.release(draft) end
 		save_now(roster)
 		leave()
+		back()
 		return
 	end
 	local before = { state = draft.state, detail = draft.detail, id = draft.id, counter = ui.counter }
@@ -5579,6 +5586,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		end
 		return
 	end
+	back()
 	if literal and record.payload ~= nil then record.payload.literal = true end
 	-- The omp session the card showed: the window sends to no other.
 	if record.payload ~= nil then record.payload.omp_session = agent.exact_session end

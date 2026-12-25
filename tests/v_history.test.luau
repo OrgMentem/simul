@@ -428,6 +428,30 @@ do
 	check("a message you send brings you back too", Fake.has_class(began(c.draw())[1], "ar-hist-mine"))
 end
 
+-- A turn that runs rests at its end.
+do
+	local function runs(newest: number)
+		local c = card("LEDGER", { prompt = "Check the export.", started = NOW - 60, text = "I look." })
+		c.agent.state, c.kind = "working", "ar-card-body ar-s-body"
+		c.draw()
+		c.scroll(0, newest)
+		c.settle()
+		local st = c.ui.history.cards[7]
+		c.scroll(4000 + newest - HIGH, 4000 + newest)
+		return c, st, #st.old + 1
+	end
+	local c, st, total = runs(HIGH)
+	c.act("hist-step", nil, -1)
+	check("a step up from a short one goes to the turn before", st.at == total - 1, tostring(st.at))
+	c, st, total = runs(900)
+	c.act("hist-step", nil, -1)
+	check("from one that is higher than its box, first to its start", st.at == total and st.began, tostring(st.at))
+	c.act("hist-step", nil, -1)
+	check("then to the turn before", st.at == total - 1, tostring(st.at))
+	c.act("hist-new", "7")
+	check("Newest follows its end again", st.at == nil and c.box.c[1].p.stick == "end")
+end
+
 -- The context line's press area lies in the text, under the pill; over a question
 -- it is the card's until there is a pill.
 do

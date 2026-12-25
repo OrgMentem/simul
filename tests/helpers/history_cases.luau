@@ -23,6 +23,13 @@ local function copy(value)
 	return out
 end
 
+local function agent_of(roster)
+	for _, agent in roster.list.agents do
+		if agent.pane == 101 then return agent end
+	end
+	return nil
+end
+
 local FOLDER = "/test/.omp/run/simul/history/s1"
 function Cases.run(R)
 	local now = os.time()
@@ -170,6 +177,13 @@ function Cases.run(R)
 	end
 	require("../../lib/drawer").after(roster)
 	check("and so does a compaction after it", #runs == before + 2)
+	finish()
+	act("hist-to", "101:2")
+	local Reply = require("../../lib/reply")
+	local draft = Reply.draft(ui, agent_of(roster), now)
+	require("../../lib/textedit").set(draft.buf, "Go on.")
+	act("send", "101")
+	check("a message that you send goes back to the newest one", box().at == nil and not box().began and roster.outbox[#roster.outbox].act == "send")
 end
 
 return Cases

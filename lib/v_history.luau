@@ -78,7 +78,7 @@ export type St = {
 	-- their way; `room`: down to this one, with a line of room for them.
 	first: number, upto: number?, waits: boolean, room: number?, more: boolean?, joined: boolean?,
 	opener: boolean?, -- your message of the card's own turn stands over your answers in it
-	top: number?, -- how far the text's start is over its box, as it last came to rest
+	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
 	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
 	at: number?, -- the turn a step went to, until you scroll
 	at_end: number?, rest: number?, from_end: number?, -- how far that turn, the place of rest and you are from the text's end
@@ -1777,7 +1777,7 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 			st.rest += more
 		end
 	end
-	st.top, st.from_end, st.content, st.grew = top, height - top, height, nil
+	st.top, st.high, st.from_end, st.content, st.grew = top, high, height - top, height, nil
 	st.off = height - top > high + 1
 	local at, away = st.at, st.away
 	if at ~= nil and not st.listed then
@@ -1794,11 +1794,14 @@ end
 -- Steps -----------------------------------------------------------------------------------------------------
 
 -- The turn in view for a key, which does not say one: known after a step and at
--- rest, else by the length of the texts. And whether you are at its start.
+-- rest, else by the length of the texts. And whether you are at its start. (One
+-- that runs rests at its end: its start is over the box once it is higher.)
 function current(st: St): (number, boolean)
 	local total = total_of(st)
 	if st.at ~= nil then return st.at, true end
-	if not st.away or st.from_end == nil or st.content == nil then return total, not st.runs end
+	if not st.away or st.from_end == nil or st.content == nil then
+		return total, not st.runs or st.rest == nil or st.high == nil or st.rest <= st.high + LINE
+	end
 	local last = math.min(#st.old, math.floor(st.upto or #st.old))
 	local newest, sum = if st.upto ~= nil then 0 else st.rest or 0, 0
 	for g = st.first, last do sum += st.sizes[g] or 0 end
@@ -1840,13 +1843,13 @@ local function go(st: St, h: Hands, g: number)
 		begin(st, math.floor(g), dir)
 		return
 	end
-	if g == total and not st.away and st.at == nil then unlist(st); return end -- it rests there
+	local here, start = current(st)
+	if g == total and not st.away and st.at == nil and start then unlist(st); return end -- it rests there
 	leave_question(h)
 	-- A line of the list opens what it goes to.
 	if g < total and g % 1 ~= 0 then st.open[math.floor(g) .. "-s"] = true end
-	local dir = if g > (current(st)) then 1 else -1
 	load(st, h, math.floor(g), math.floor(g) + SOON)
-	begin(st, g, dir)
+	begin(st, g, if g > here then 1 else -1)
 end
 
 -- The conversation is read again, also when its newest turn is still the same
@@ -1909,7 +1912,7 @@ end
 -- You sent something: the newest turn is what matters now.
 function V.sent(ui: any, pane: number)
 	local st = store(ui).cards[pane]
-	if st ~= nil and st.cut == nil and (st.began or st.away) then begin(st, nil, 1) end
+	if st ~= nil and st.cut == nil and st.held == nil and (st.began or st.away) then begin(st, nil, 1) end
 end
 
 -- Esc closes the list, then goes back to your newest turn.

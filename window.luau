@@ -2130,7 +2130,7 @@ local function export_step(window: string, now: number, focused: number?)
 		end
 		elsewhere = #simul.cards(simul.attention(hidden, now), agents)
 	end
-	local step = simul.lease_step(held, OWNER, now, #queue, listed)
+	local step = simul.lease_step(held, OWNER, now, #queue, math.max(listed, #queue))
 	if step == "yield" then
 		exporting, exported_key = false, nil
 		return

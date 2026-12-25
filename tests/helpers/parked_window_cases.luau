@@ -269,6 +269,12 @@ local function relisted(api)
 	other_wrote("background_done", { ["10"] = t - 100 })
 	check("a mark older than the turn's work does not hide it", poll(shown).dismissed == nil)
 
+	-- Its only cards are parked ones: this window still writes the queue.
+	T.store = { parked = { panes = { ["10"] = parked } } }
+	other_wrote("since", {})
+	other_wrote("background_done", {})
+	poll(hidden)
+	check("a window with parked cards only takes the export lease", T.store.export_lease ~= nil)
 	T.turns, T.store = nil, {}
 end
 

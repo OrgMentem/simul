@@ -71,7 +71,7 @@ function Cases.run(R)
 	local function sent()
 		local r = record()
 		for _, field in if r ~= nil then r.payload.form.changes else {} do
-			if field.kind == "text" then return field.text end
+			if field.text ~= nil then return field.text end
 		end
 		return nil
 	end
@@ -571,8 +571,8 @@ function Cases.run(R)
 				R.perform(roster, "drawer-submit", "101")
 				check("also at Submit: " .. own, sends(roster, words) == 0)
 				for _, r in roster.outbox do
-					for _, f in if r.act == "answer" and r.payload.form ~= nil then r.payload.form.fields else {} do
-						assert(string.find(f.text .. f.own, words, 1, true) == nil, own .. " is in the answer")
+					for _, f in if r.act == "answer" and r.payload.form ~= nil then r.payload.form.changes else {} do
+						assert(string.find((f.text or "") .. (f.own or ""), words, 1, true) == nil, own .. " is in the answer")
 					end
 				end
 			end
@@ -752,8 +752,8 @@ function Cases.run(R)
 	do
 		local function form_text_of(roster)
 			for _, r in roster.outbox do
-				for _, field in if r.act == "answer" and r.payload.form ~= nil then r.payload.form.fields else {} do
-					if field.kind == "text" then return field.text end
+				for _, field in if r.act == "answer" and r.payload.form ~= nil then r.payload.form.changes else {} do
+					if field.text ~= nil then return field.text end
 				end
 			end
 			return nil

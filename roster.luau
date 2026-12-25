@@ -1281,7 +1281,9 @@ local function repair(roster: Roster, prev: { [string]: { number } }, seen: numb
 			if Search.Focus.hidden(roster, pane) then continue end
 			local target = nearest(prev[lane] or {}, pane, order)
 			set_cursor(ui, lane, target)
-			if ui.open == pane and ui.open_in_projects ~= true then
+			-- Once: a crew card that took the open card here can be the
+			-- cursor a later lane loses.
+			if ui.open == pane and open_was == pane and ui.open_in_projects ~= true then
 				ui.open = target
 				-- The open card stays with its agent when the agent moves to
 				-- another lane by itself (a message from another agent starts

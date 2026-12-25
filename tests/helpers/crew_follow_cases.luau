@@ -496,6 +496,23 @@ return { run = function(R)
 	R.perform(r, "view-agents", nil, nil, nil)
 	check("a worker with no lead listed opens as itself", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
 
+	-- Your Join moves the open agent into an idle lead's crew, the card the
+	-- Idle cursor was on: the open card is handed on once, to that crew.
+	local function idle(list)
+		local agent = by(list, 108)
+		agent.state, agent.lane, agent.reason, agent.dialog = "idle", "idle", nil, nil
+		-- No other card in Working.
+		for i = #list.agents, 1, -1 do
+			local other = list.agents[i]
+			if other.lane == "working" and other.pane ~= 106 then table.remove(list.agents, i) end
+		end
+	end
+	r = start(R, {}, 106, "working", false, idle)
+	r.ui.cursor.idle = 108
+	r.acted_at[106] = { lane = "working", till = math.huge }
+	step(R, r, { [106] = 108 }, idle)
+	assert(r.ui.open == r.ui.cursor.working and r.ui.open == 108, `the open card is the lane's card: open {r.ui.open}, cursor {r.ui.cursor.working}`)
+
 	-- The lead you dismissed earlier: the card you type on still follows its
 	-- crew, and so does one you read in Idle.
 	local function crew_idle(dismiss, works)

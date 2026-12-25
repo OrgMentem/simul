@@ -555,9 +555,11 @@ local function sync_settings(roster: Roster, now: number, rollback: boolean?): b
 	if sig == roster.settings_sig then
 		return expired
 	end
-	local refresh_search = Search.active(roster.ui) and map_sig(roster.settings.display_names) ~= map_sig(effective.display_names)
+	-- The hidden counts read `all_windows` (lib/focus_counts.luau).
+	local derive = (roster.list ~= nil and roster.settings.all_windows ~= effective.all_windows)
+		or (Search.active(roster.ui) and map_sig(roster.settings.display_names) ~= map_sig(effective.display_names))
 	roster.settings, roster.settings_sig = effective, sig
-	if refresh_search then
+	if derive then
 		refilter(roster)
 	end
 	return true

@@ -62,7 +62,7 @@ function Counts.build(roster: any, now: number, repos: { C.LayerRepo }?): State
 	end
 	-- The rows of closed windows the lanes show (`all_windows`): those the
 	-- view leaves out are hidden too (lib/focus_view.luau V.list).
-	if roster.settings.all_windows then
+	if roster.settings ~= nil and roster.settings.all_windows then
 		for _, closed in list.background or {} do
 			local spheres = (list.folder_spheres or {})[closed.cwd]
 			local hidden = not C.in_view(spheres, view)

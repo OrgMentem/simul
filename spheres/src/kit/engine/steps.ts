@@ -146,6 +146,10 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 		renameBasedOn({ spheres, editors }, old, name);
 		const editor = editors?.simul;
 		if (isMap(editor)) {
+			// As the rename in Edit spheres: the refused skills keep their place under the new name, and a row that it had goes.
+			const denies = editor.source_skill_denies;
+			if (isMap(denies)) for (const [id, rows] of Object.entries(denies)) if (isMap(rows))
+				denies[id] = Object.fromEntries(Object.entries(rows).filter(([key]) => key !== name).map(([key, row]) => [rename(key), row]));
 			for (const bundle of Object.values(isMap(editor.adopted_bundles) ? editor.adopted_bundles : {}))
 				if (isMap(bundle) && bundle.sphere === old) bundle.sphere = name;
 			const kept = `pattern-kept:${old}`;

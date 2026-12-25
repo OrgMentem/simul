@@ -765,17 +765,14 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			local ok_closed, closed = pcall(tern.kv.get, C.BACKGROUND_CLOSED_KEY)
 			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs, listed,
 				if ok_closed and type(closed) == "table" then closed else nil)
-			-- The line follows the view, as the lanes do.
+			-- The line follows the view, as the lanes do (Search.refresh put
+			-- the rows' folders in the map).
 			local view = Search.Focus.view(roster)
 			if view ~= nil then
-				local cwds: { string } = {}
-				for _, row in rows do
-					table.insert(cwds, row.cwd)
-				end
-				local folders = Search.Focus.cover(roster, cwds)
+				local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else {}
 				local shown = {}
 				for _, row in rows do
-					if C.in_view(if folders ~= nil then folders[row.cwd] else nil, view) then
+					if C.in_view(folders[row.cwd], view) then
 						table.insert(shown, row)
 					end
 				end
@@ -3132,6 +3129,17 @@ local function look(roster: Roster): boolean
 	local RecentClosed = require("./lib/recent_closed")
 	local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 	local marks = RecentClosed.read_marks(tern)
+	-- New rows can name folders the map does not hold yet.
+	local rows_rev = if ok_rc and type(raw_rc) == "table" then raw_rc.rev else nil
+	if rows_rev ~= (roster :: any).rc_rows_rev then
+		(roster :: any).rc_rows_rev = rows_rev
+		if roster.focus_view ~= nil then derive_search(roster) end
+	end
+	-- A close cleared here before the host had it (RecentClosed.clear).
+	if next(roster.rc_landing) ~= nil then
+		local late = RecentClosed.cleared_landings(roster.rc_landing, RecentClosed.rows(raw_rc, marks, now))
+		RecentClosed.mark_rows(tern, C.RECENT_CLOSED_CLEARED_KEY, C.RECENT_CLOSED_CLEARED_IDS_KEY, late, now)
+	end
 	if roster.ui.closed_fold then
 		for _, id in roster.ui.closed_drawn or {} do
 			if not RecentClosed.seen(marks, id) then
@@ -4840,6 +4848,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 		if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
 			roster.bumped_at.closed = tern.now() :: number
+			if roster.focus_view ~= nil then derive_search(roster) end
 			require("./lib/fx").render_later(roster, BUMPED_MS + 100)
 		end
 	elseif outcome.act == "start" then

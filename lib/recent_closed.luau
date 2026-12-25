@@ -370,36 +370,37 @@ function RecentClosed.mark_rows(api: any, key: string, ids_key: string, ids: { n
 	end
 	local ok_rows, raw = pcall(api.kv.get, C.RECENT_CLOSED_KEY)
 	local ok_high, high = pcall(api.kv.get, key)
-	local ok_list, list = pcall(api.kv.get, ids_key)
-	if not (ok_rows and ok_high and ok_list) then
+	if not (ok_rows and ok_high) then
 		return false
 	end
 	local mark: number = if finite(high) then high else 0
-	local set = id_set(ids, id_set(list, {}))
 	local rows = read_rows(raw, now)
-	local floor = math.huge
-	for _, r in rows do
-		if r.id > mark and not set[r.id] then
-			floor = math.min(floor, r.id)
-		end
-	end
 	local top = mark
-	for id in set do
-		if id < floor then
-			top = math.max(top, id)
+	-- The list of another window's Clear a moment ago stays (Kv.change).
+	local stored = Kv.change(api, ids_key, function(list: any): any
+		local had = id_set(list, {})
+		local set = id_set(ids, table.clone(had))
+		local floor = math.huge
+		for _, r in rows do
+			if r.id > mark and not set[r.id] then
+				floor = math.min(floor, r.id)
+			end
 		end
-	end
-	local above: { [number]: boolean } = {}
-	for _, r in rows do
-		if r.id > top and set[r.id] then
-			above[r.id] = true
+		for id in set do
+			if id < floor then
+				top = math.max(top, id)
+			end
 		end
-	end
-	local keep = sorted_ids(above)
-	if table.concat(keep, ",") ~= table.concat(sorted_ids(id_set(list, {})), ",") and not pcall(Kv.shared, api, ids_key, keep) then
-		return false
-	end
-	return top == mark or RecentClosed.mark(api, key, top)
+		local above: { [number]: boolean } = {}
+		for _, r in rows do
+			if r.id > top and set[r.id] then
+				above[r.id] = true
+			end
+		end
+		local keep = sorted_ids(above)
+		return if table.concat(keep, ",") == table.concat(sorted_ids(had), ",") then Kv.KEEP else keep
+	end)
+	return stored and (top == mark or RecentClosed.mark(api, key, top))
 end
 
 -- The marks as stored (a key that cannot be read: zero, no ids).
@@ -431,6 +432,41 @@ function RecentClosed.top(rows: { Row }, n: number): number
 		top = math.max(top, rows[i].id)
 	end
 	return top
+end
+
+-- The folders of the stored rows and of the landings (the spheres need them).
+function RecentClosed.folders(api: any, lands: { [string]: any }?, now: number): { string }
+	local ok, raw = false, nil
+	-- A test of lib/search.luau alone has no `tern`.
+	if api ~= nil then
+		ok, raw = pcall(api.kv.get, C.RECENT_CLOSED_KEY)
+	end
+	local out: { string } = {}
+	for _, r in read_rows(if ok then raw else nil, now) do
+		if r.cwd ~= "" then
+			table.insert(out, r.cwd)
+		end
+	end
+	for _, l in lands or {} do
+		if l.cwd ~= "" then
+			table.insert(out, l.cwd)
+		end
+	end
+	return out
+end
+
+-- The rows of `rows` whose close Clear took here while it was a landing: the
+-- host has them now, so their ids can be marked cleared (`mark_rows`).
+function RecentClosed.cleared_landings(lands: { [string]: Landing }, rows: { Row }): { number }
+	local ids: { number } = {}
+	for _, r in rows do
+		local l = lands[r.file]
+		if l ~= nil and l.cleared then
+			l.hosted = true
+			table.insert(ids, r.id)
+		end
+	end
+	return ids
 end
 
 -- A row's session (roster.luau past_session, for its resume).

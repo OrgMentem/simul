@@ -1910,6 +1910,24 @@ function Cases.held_sends(R)
 		end)())
 		H.values[C.RECENT_CLOSED_KEY], H.values[C.RECENT_CLOSED_SEEN_KEY], H.values[C.RECENT_CLOSED_CLEARED_KEY] = nil, nil, nil
 		H.values.recent_closed_seen_ids_v1, H.values.recent_closed_cleared_ids_v1 = nil, nil
+		-- A close of this window that Clear took before the host had its row
+		-- stays cleared once the host has it, in every window.
+		local own = roster(nil)
+		RecentClosed.land(own.rc_landing, nil, 7, { session_file = "/s/a", title = "a", cwd = "/work/empty-dev" }, "closed", os.time())
+		act(own, "rc%-fold")
+		act(own, "rc%-clear")
+		H.values[C.RECENT_CLOSED_KEY] = { schema = C.SCHEMA, rev = 2, seq = 5, live = {},
+			rows = { closed(5, "/s/a", "/work/empty-dev") } }
+		R.look(own)
+		check("a cleared close stays out when the host has it", shown(own) == "")
+		H.values[C.RECENT_CLOSED_KEY] = { schema = C.SCHEMA, rev = 3, seq = 6, live = {},
+			rows = { closed(6, "/s/b", "/work/empty-dev"), closed(5, "/s/a", "/work/empty-dev") } }
+		R.look(own)
+		act(own, "rc%-fold")
+		act(own, "rc%-clear")
+		check("and another window does not show it", shown(roster(nil)) == "", (shown(roster(nil))))
+		H.values[C.RECENT_CLOSED_KEY], H.values[C.RECENT_CLOSED_SEEN_KEY], H.values[C.RECENT_CLOSED_CLEARED_KEY] = nil, nil, nil
+		H.values.recent_closed_seen_ids_v1, H.values.recent_closed_cleared_ids_v1 = nil, nil
 	end
 end
 

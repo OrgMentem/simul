@@ -1261,13 +1261,13 @@ local function without_bom(text: string): string
 	return (string.gsub(text, "^\239\187\191", ""))
 end
 
--- Whether a section header names a remote, and what follows it on the line. A
--- quoted name can hold `]`.
-local function git_header(line: string): (boolean?, string)
-	local plain, rest = string.match(line, '^%s*%[([^%]"]+)%](.*)$')
-	if plain then return string.match(string.lower(plain), "^remote%.") ~= nil, rest :: string end
-	local section, at = string.match(line, '^%s*%[([%w%.%-]+)%s+"()')
-	if not section then return nil, line end
+-- Whether the section header at `from` names a remote, and where the line goes
+-- on; nil when no header is there. A quoted name can hold `]`.
+local function git_header(line: string, from: number): (boolean?, number)
+	local plain, after = string.match(line, '^%s*%[([^%]"]+)%]()', from)
+	if plain then return string.match(string.lower(plain), "^remote%.") ~= nil, after :: any end
+	local section, at = string.match(line, '^%s*%[([%w%.%-]+)%s+"()', from)
+	if not section then return nil, from end
 	local i = at :: any
 	while i <= #line do
 		local c = string.sub(line, i, i)
@@ -1275,24 +1275,62 @@ local function git_header(line: string): (boolean?, string)
 			i += 2
 		elseif c == '"' then
 			if string.sub(line, i + 1, i + 1) ~= "]" then break end
-			return string.lower(section) == "remote", string.sub(line, i + 2)
+			return string.lower(section) == "remote", i + 2
 		else
 			i += 1
 		end
 	end
-	return false, ""
+	return false, #line + 1
+end
+
+-- Whether a line that ends in `\` goes on, and the quote state after it: a
+-- backslash in a comment joins nothing.
+local function git_goes_on(line: string, quoted: boolean): (boolean, boolean)
+	local i = 1
+	while i <= #line do
+		local c = string.sub(line, i, i)
+		if c == "\\" then
+			if i == #line then return true, quoted end
+			i += 1
+		elseif c == '"' then
+			quoted = not quoted
+		elseif not quoted and (c == "#" or c == ";") then
+			return false, false
+		end
+		i += 1
+	end
+	return false, false
 end
 
 function Spheres.git_remotes(text: string): { string }
 	local remotes: { string } = {}
-	local remote = false
-	for _, line in string.split((string.gsub(without_bom(text), "\\\r?\n", "")), "\n") do
-		local named, rest = git_header(line)
-		if named ~= nil then remote = named end
+	local remote, quoted = false, false
+	local parts: { string } = {}
+	for _, raw in string.split(without_bom(text), "\n") do
+		local line = if string.sub(raw, -1) == "\r" then string.sub(raw, 1, -2) else raw
+		if string.sub(line, -1) == "\\" then
+			local goes_on
+			goes_on, quoted = git_goes_on(line, quoted)
+			if goes_on then
+				table.insert(parts, string.sub(line, 1, -2))
+				continue
+			end
+		end
+		if #parts > 0 then
+			table.insert(parts, line)
+			line, parts = table.concat(parts), {}
+		end
+		quoted = false
+		local from = 1
+		while true do
+			local named, after = git_header(line, from)
+			if named == nil then break end
+			remote, from = named, after
+		end
 		if remote then
 			-- unquote_git trims: a lazy pattern here is quadratic on a long run of spaces.
-			local key, value = string.match(rest, "^%s*([%w%-]+)%s*=(.*)$")
-			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(trim(value :: string))) end
+			local key, at = string.match(line, "^%s*([%w%-]+)%s*=()", from)
+			if key and string.lower(key) == "url" then table.insert(remotes, unquote_git(trim(string.sub(line, at :: any)))) end
 		end
 	end
 	return remotes
@@ -1308,8 +1346,13 @@ local function toml_string(rhs: string): string?
 	end
 	local literal = string.match(rhs, "^'([^']*)'%s*$") or string.match(rhs, "^'([^']*)'%s*#")
 	if literal then return literal end
-	local basic = string.match(rhs, '^(".-")%s*$') or string.match(rhs, '^(".-")%s*#')
-	local decoded = if basic then J.decode(basic) else nil
+	-- The string ends at its first bare quote: a comment can hold more.
+	local i = if string.sub(rhs, 1, 1) == '"' then 2 else #rhs + 1
+	while i <= #rhs and string.sub(rhs, i, i) ~= '"' do
+		i += if string.sub(rhs, i, i) == "\\" then 2 else 1
+	end
+	if i > #rhs or not (string.match(rhs, "^%s*$", i + 1) or string.match(rhs, "^%s*#", i + 1)) then return nil end
+	local decoded = J.decode(string.sub(rhs, 1, i))
 	return if type(decoded) == "string" then decoded else nil
 end
 
@@ -1328,16 +1371,18 @@ end
 
 function Spheres.kata_project(text: string): string?
 	local lines = string.split(without_bom(text), "\n")
-	-- A multi-line string can hold what reads as a header or a name. The only
-	-- one these lines may hold is a complete `name` value.
-	for _, line in lines do
-		if string.find(line, '"""', 1, true) or string.find(line, "'''", 1, true) then
-			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$") or string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.*)$")
-			if not rhs or toml_string(rhs) == nil then return nil end
-		end
-	end
 	local project, top = false, true
 	for _, line in lines do
+		-- A multi-line string can hold what reads as a header or a name, so a
+		-- name after one is unsure. A complete `name` value is no such string.
+		if string.find(line, '"""', 1, true) or string.find(line, "'''", 1, true) then
+			local rhs = string.match(line, "^%s*name%s*=%s*(.*)$") or string.match(line, "^%s*project%s*%.%s*name%s*=%s*(.*)$")
+			if not rhs or toml_string(rhs) == nil then
+				-- A name on this line, before a comment with quotes, is still certain.
+				local value = if rhs then nil else kata_value(line, project, top)
+				return if value then toml_string(value) else nil
+			end
+		end
 		if string.match(line, "^%s*%[") then
 			-- Only a comment may follow a header. Any other line that starts
 			-- with `[` leaves the table unknown.

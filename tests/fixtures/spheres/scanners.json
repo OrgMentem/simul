@@ -87,6 +87,14 @@
     {
       "text": "[ \"project\" ] # c\r\nname = \"a\"\r\n",
       "name": "a"
+    },
+    {
+      "text": "[project]\nname = \"a\"\ndescription = \"\"\"x\"\"\"",
+      "name": "a"
+    },
+    {
+      "text": "[project]\nname = \"a\" # \"\"\"",
+      "name": "a"
     }
   ],
   "git": [
@@ -128,6 +136,30 @@
       "text": "[remote \"x] url = evil\"]\n url = good",
       "urls": [
         "good"
+      ]
+    },
+    {
+      "text": "[remote \"o\"]\n# path C:\\\nurl = a",
+      "urls": [
+        "a"
+      ]
+    },
+    {
+      "text": "[core] [remote \"o\"]\n url = b",
+      "urls": [
+        "b"
+      ]
+    },
+    {
+      "text": "[remote \"o\"]\n url = a\\\nb",
+      "urls": [
+        "ab"
+      ]
+    },
+    {
+      "text": "[remote \"o\"]\r\n url = \"c\\\r\n#d\"\r\n",
+      "urls": [
+        "c#d"
       ]
     }
   ]

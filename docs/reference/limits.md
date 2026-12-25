@@ -96,7 +96,7 @@ See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres).
 - A destination does not preview the bundles that a project would get.
 - An auto-add's preview counts only the projects on the board. A project
   Simul has not seen can still move when the auto-add applies.
-- **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about. It asks if Simul cannot tell whether an edit lifts a deny. It does not check projects Simul has never seen.
+- **Allow again?** checks the items that the lists name, including patterns, for projects Simul knows about and for the folder of each project entry. It asks if Simul cannot tell whether an edit lifts a deny. It does not check other projects that Simul has never seen.
 - A reload of Simul ends Edit spheres. It drops a draft and the picks. The
   Undo steps stay.
 - Edit spheres keeps the newest 10 Undo steps, up to 32 KB of changed values.

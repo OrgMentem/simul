@@ -933,7 +933,8 @@ end
 local function can_lift(st, before, after)
 	local incomplete = st.inventory and #st.inventory.gaps > 0
 	local first = st.snap.projects[1] or (if incomplete then { id = "inventory", root = st.home, key = st.home } else nil)
-	return first ~= nil and Access.opened(before, after, { unknown_project(first) }, st.home, true).status ~= "safe"
+	-- With no project at all, the check still has the folders of the project entries.
+	return Access.opened(before, after, if first then { unknown_project(first) } else {}, st.home, true).status ~= "safe"
 end
 
 local PREFLIGHT_MS = 2500

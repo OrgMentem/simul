@@ -62,24 +62,36 @@ for _, case in J.get(fixture, "cases").items do
 end
 
 -- A project entry denies in its folder, without a sphere. An edit that takes that deny away asks.
-local function entry(items: string)
+local function entry(folder: string, items: string)
 	return Spheres.read([[{"version":2,"spheres":[{"name":"w","projects_folder":"/work"}],
-		"lists":{"L":{"items":]] .. items .. [[}},"projects":{"/link/p":{"deny":["L"]}}}]], home)
+		"lists":{"L":{"items":]] .. items .. [[}},"projects":{"]] .. folder .. [[":{"deny":["L"]}}}]], home)
 end
 local function resolved(reg)
 	return Spheres.canonical(reg, function(path) return (string.gsub(path, "^/link", "/work")) end)
 end
-local function opened(known: boolean): string
-	local anchors = { "/work/p/sub" }
-	local project = { id = "p", root = "/work/p/sub", key = "p", incomplete = not known, identity_incomplete = not known,
-		facts = { anchors = anchors, project_keys = anchors } }
-	local result = Access.opened(resolved(entry('["tool:bash"]')), resolved(entry("[]")), { project }, home)
-	local list = result.lists[1]
-	local unknown = result.unknown[1]
-	return result.status .. " " .. (if list then list.list .. " " .. list.items[1].text
-		elseif unknown then unknown.lists[1].list .. " " .. unknown.lists[1].patterns[1] else "")
+local function opened(folder: string, projects)
+	return Access.opened(resolved(entry(folder, '["tool:bash"]')), resolved(entry(folder, "[]")), projects, home)
 end
-T.check("a project entry's deny that an edit takes away is asked about", opened(true) == "opened L tool:bash", opened(true))
-T.check("so it is for a checkout whose facts are unknown", opened(false) == "uncertain L tool:bash", opened(false))
+local function known(root: string, facts: boolean)
+	local anchors = { root }
+	return { id = "p", root = root, key = "p", incomplete = not facts, identity_incomplete = not facts,
+		facts = { anchors = anchors, project_keys = anchors } }
+end
+local function asked(folder: string, projects): string
+	local result = opened(folder, projects)
+	local list = result.lists[1]
+	return result.status .. if list then " " .. list.list .. " " .. list.items[1].text .. " " .. table.concat(list.items[1].keys, " ") else ""
+end
+for _, case in {
+	{ "the project that the entry names", "/link/p", { known("/work/p", true) }, "opened L tool:bash /work/p" },
+	{ "a folder below a project", "/link/p/secret", { known("/work/p", true) }, "opened L tool:bash /work/p/secret" },
+	{ "a folder with no known project", "/elsewhere", {}, "opened L tool:bash /elsewhere" },
+} do
+	local got = asked(case[2], case[3])
+	T.check("an edit that takes away an entry's deny asks: " .. case[1], got == case[4], got)
+end
+local unknown = opened("/link/p", { known("/work/p", false) })
+T.check("so it does for a checkout whose facts are unknown", unknown.status == "uncertain"
+	and unknown.unknown[1] ~= nil and unknown.unknown[1].lists[1].patterns[1] == "tool:bash", unknown.status)
 
 T.done()

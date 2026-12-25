@@ -505,12 +505,20 @@ local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { an
 	local out: { any } = {}
 	local dialog = agent.dialog
 	local question = if dialog ~= nil then dialog.question else nil
+	-- An omp agent's text can be its last reply, not what its dialog asks: the
+	-- card keeps it, and says where the answer goes.
+	local reply = false
 	if question == nil or not has_text(question) then
-		question = form_prompt(agent.pane, open) or agent.text
+		question = form_prompt(agent.pane, open)
+		if question == nil then
+			question, reply = agent.text, agent.program == nil or agent.program == "omp"
+		end
 	end
-	if question ~= nil and has_text(question) then
+	local shown = question ~= nil and has_text(question)
+	if shown then
 		table.insert(out, U.text("ar-card-text", question, "question"))
-	elseif agent.undrawn ~= true then
+	end
+	if (reply or not shown) and agent.undrawn ~= true then
 		table.insert(out, pane_line(ctx, agent))
 	end
 	if dialog ~= nil and #dialog.options > 0 then

@@ -407,7 +407,7 @@ do
 		local ctx = ctx_of({ open = if open then 102 else nil, detail = { pane = 102, pending = false, unavailable = false, cut = false } })
 		local agent = by_pane(ctx.list, 102)
 		agent.dialog, agent.reason.kind = nil, "waiting"
-		agent.text = "Allow this command?"
+		agent.text, agent.program = "Allow this command?", "claude"
 		Forms.source = source
 		local text = text_of(card_of(app_of(ctx), agent))
 		check("a waiting card keeps the session prompt, open=" .. tostring(open),
@@ -424,6 +424,13 @@ do
 				and not has_act(card, "answer=102:1"), text)
 		end
 		Forms.source = source
+		for _, undrawn in { false, true } do
+			agent.text, agent.program, agent.undrawn = "Done.", "omp", if undrawn then true else nil
+			text = text_of(card_of(app_of(ctx), agent))
+			check("an omp agent's last reply does not stand for a dialog the card cannot read, open=" .. tostring(open),
+				(text:find("Answer in its pane", 1, true) ~= nil) == not undrawn, text)
+		end
+		agent.undrawn = nil
 		agent.text = nil
 		check("only an unreadable prompt needs the pane", text_of(card_of(app_of(ctx), agent)):find("Answer in its pane", 1, true) ~= nil)
 	end

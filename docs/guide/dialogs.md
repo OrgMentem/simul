@@ -191,6 +191,7 @@ field to answer it in your own words.
 If Simul can read the question but not its controls, the card shows the
 question as text. Press Enter to open the agent's pane and answer there.
 If Simul cannot read the question either, the card says **Answer in its pane**.
+For an omp agent, the text above that button can be the agent's last reply.
 
 If the question changes before you answer, Simul does not send the answer
 and shows the reason on the card or in the dock.

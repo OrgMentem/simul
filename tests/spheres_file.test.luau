@@ -740,8 +740,8 @@ do
 	local asked
 	Store.refresh_paths({ now = function() return 0 end, plugin_dir = "/p", getenv = function() return nil end,
 		run = function(_, opts, done) asked = opts.stdin; done({ stdout = "" }) end } :: any,
-		Store.path_cache(), { "/mount-home/checkouts", "/a", "/b" }, false)
-	check("the ovnfs mount is resolved after the other paths", asked == "/a\0/b\0/mount-home/checkouts\0", tostring(asked))
+		Store.path_cache(), { "/mount-home/checkouts", "/a", "/mount-home/checkouts/x", "/b" }, false)
+	check("paths in the ovnfs mount are resolved after the other paths", asked == "/a\0/b\0/mount-home/checkouts\0/mount-home/checkouts/x\0", tostring(asked))
 end
 
 do

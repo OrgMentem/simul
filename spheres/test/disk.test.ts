@@ -730,6 +730,8 @@ test.each([false, true])("a session outside every checkout asks the ovnfs mount 
 		const calls = [spyOn(fs, "statSync"), spyOn(fs, "lstatSync"), spyOn(fs, "realpathSync")];
 		try {
 			anchorsFor(path.join(root, "work"));
+			// A folder of the source named as the checkout is no sign of a linked mount.
+			anchorsFor(path.join(root, "work", "fix"));
 			const inMount = calls.flatMap(spy => spy.mock.calls).map(args => String(args[0])).filter(p => p === mount || p.startsWith(`${mount}/`));
 			expect(inMount).toEqual([]);
 		} finally { for (const spy of calls) spy.mockRestore(); }

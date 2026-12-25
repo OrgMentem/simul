@@ -185,9 +185,13 @@ function checkoutSource(real: string): string | null {
 	// Only the parent is resolved: this spelling asks the mount nothing.
 	let mount = path.join(canonicalPath(path.dirname(raw)), path.basename(raw));
 	if (!isUnder(real, mount)) {
-		// Only a linked mount can hold the path, and then a checkout's name is one of its parts.
-		const { sources } = ovnfsState;
-		if (!real.split("/").some(part => sources.has(part))) return null;
+		// Only a linked mount can hold the path: its target is the part before a checkout's name, and no
+		// checkout's source lies in the mount. So a source folder named as its checkout asks nothing.
+		const { sources } = ovnfsState, parts = real.split("/");
+		if (!parts.some((part, i) => {
+			const source = sources.get(part);
+			return source !== undefined && !isUnder(source, parts.slice(0, i).join("/") || "/");
+		})) return null;
 		// Not kept: a failed call or a new target must not decide for the whole session.
 		mount = canonicalPath(raw);
 		if (!isUnder(real, mount)) return null;

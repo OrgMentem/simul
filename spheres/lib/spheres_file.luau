@@ -393,11 +393,18 @@ function Store.lookup_path(cache: PathCache, path: string, now: number, batch: {
 end
 
 function Store.refresh_paths(io: Io, cache: PathCache, batch: { string }, markers: boolean, changed: (() -> ())?, notify_initial: boolean?, done: (() -> ())?)
-	-- The ovnfs mount goes last: the helper stops at a mount that stands still,
-	-- and only the records before it arrive.
-	for i = #batch - 1, 1, -1 do
-		if Spheres.is_mount(batch[i]) then table.insert(batch, table.remove(batch, i) :: string) end
+	-- Paths in the ovnfs mount go last: the helper stops at a mount that stands
+	-- still, and only the records before it arrive.
+	local late: { string }, kept = {}, 0
+	for _, path in batch do
+		if Spheres.in_mount(path) then
+			table.insert(late, path)
+		else
+			kept += 1
+			batch[kept] = path
+		end
 	end
+	table.move(late, 1, #late, kept + 1, batch)
 	local start = 1
 	local function next_batch()
 		if start > #batch then if done then done() end; return end

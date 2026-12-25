@@ -1449,6 +1449,7 @@ local ovnfs_text: string?, ovnfs_last: { [string]: string } = nil, {}
 -- The mount's folder behind links, resolved once: ovnfs serves it over NFS, and a call into it can wait for minutes.
 local real_mounts: { [string]: string } = {}
 local mount_asked: { [string]: number } = {}
+local mounts: { [string]: true } = {}
 local MOUNT_ASK_S, MOUNT_PAUSE_S = 20, 300
 
 local function real_mount(mount: string, real_folder: ((string) -> string?)?): string
@@ -1461,9 +1462,13 @@ local function real_mount(mount: string, real_folder: ((string) -> string?)?): s
 	return real_mounts[mount] or mount
 end
 
--- Whether a path is a mount that `checkout_source` asked a resolver for.
-function Spheres.is_mount(path: string): boolean
-	return mount_asked[path] ~= nil
+-- Whether a path is in an ovnfs mount that `checkout_source` knows, as spelled or behind links.
+function Spheres.in_mount(path: string): boolean
+	for mount in mounts do
+		local real = real_mounts[mount]
+		if Spheres.under(path, mount) or real and Spheres.under(path, real) then return true end
+	end
+	return false
 end
 
 -- ovnfs_source with this machine's ovnfs folders; nil also when the source
@@ -1488,6 +1493,7 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 	local ovnfs = known :: Ovnfs
 	local mount = ovnfs.mount
 	if mount == "" then return nil end
+	mounts[mount] = true
 	if not Spheres.under(path, mount) then
 		mount = real_mount(mount, real_folder)
 	end

@@ -165,8 +165,9 @@ test("Undo of Stop using is gone once the source is removed", () => {
 		f.apply(draft);
 		f.apply(f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] }).draft);
 		const policy = read(f.policy);
-		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string }[] };
-		expect(history.entries.some(row => row.id === draft.id)).toBe(false);
+		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string; blocked?: string }[] };
+		// The later Remove changed the same list, so the row can stay, but with no Undo.
+		expect(history.entries.some(row => row.id === draft.id && !row.blocked)).toBe(false);
 		const refused = f.run(["undo", draft.id, "--yes", "--json"]);
 		expect(refused.status).toBe(1);
 		expect(refused.stdout).toContain("Kit no longer has this source");
@@ -401,8 +402,9 @@ test("A removed source whose files are gone is not offered and its Undo changes 
 		f.apply(draft);
 		fs.rmSync(installed.generation, { recursive: true });
 		const after = manifest([installed.bundle, f.policy]);
-		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string }[] };
-		expect(history.entries.some(row => row.id === draft.id)).toBe(false);
+		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string; blocked?: string }[] };
+		// The later Remove changed the same list, so the row can stay, but with no Undo.
+		expect(history.entries.some(row => row.id === draft.id && !row.blocked)).toBe(false);
 		const refused = f.run(["undo", draft.id, "--yes", "--json"]);
 		expect(refused.status).toBe(1);
 		expect(manifest([installed.bundle, f.policy])).toEqual(after);

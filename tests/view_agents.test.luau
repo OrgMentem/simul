@@ -3632,4 +3632,31 @@ do
 	V.step, V.waiting = step, waiting
 end
 
+--- A message omp never took stays readable on a card with no reply area, and
+--- the close sheet counts it.
+do
+	local ctx = ctx_of({ open = 101 })
+	local agent = by_pane(ctx.list, 101)
+	local draft = Reply.draft(ctx.ui, agent, NOW)
+	draft.flights = {
+		{ id = "a", text = "also update the changelog", state = "queued", mode = "follow_up", at = NOW },
+		{ id = "b", text = "and the readme", state = "unconfirmed", detail = "Delivery not confirmed", at = NOW },
+	}
+	local working = card_of(app_of(ctx), agent)
+	check("a card with a field keeps its queue rows", Fake.by_key(working, "queue") ~= nil and Fake.by_key(Fake.by_key(working, "reply"), "queue") ~= nil)
+	agent.state, agent.dialog = "exited", nil
+	local card = card_of(app_of(ctx), agent)
+	local rows = Fake.by_key(card, "queue")
+	local acts = if rows ~= nil then table.concat(acts_under(rows), " ") else ""
+	check("an exited card shows each message omp never took, to copy or drop", rows ~= nil and Fake.by_key(card, "reply") == nil
+		and string.find(text_of(rows), "also update the changelog", 1, true) ~= nil and string.find(text_of(rows), "Delivery not confirmed", 1, true) ~= nil
+		and acts == "copy-row=101:b unqueue=101:b copy-row=101:a unqueue=101:a", acts)
+
+	local Sheets = require("../lib/v_sheets")
+	ctx.ui.sheet = { kind = "close", pane = 101, sel = 1, cancel = false, title = "agent", identity = { pane = 101 } }
+	local sheet = Sheets.render(ctx)
+	check("the close sheet counts unsent messages", sheet ~= nil and string.find(text_of(sheet), "2 messages not yet taken are lost with it", 1, true) ~= nil,
+		sheet and text_of(sheet))
+end
+
 T.done()

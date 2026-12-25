@@ -164,6 +164,8 @@ type Roster = {
 	-- text requests wait under, since when, and the last look that saw it
 	-- (os.time; sync_acks).
 	lost_seen: { key: string, at: number, last: number }?,
+	-- The panes listed with queued messages (Reply.lost_rows).
+	rows_seen: { [number]: boolean },
 	logo_blobs: { [string]: string | false }, -- logo path -> its image blob id; false: it could not be read
 	auto_logos: any?, -- lib/auto_logos.luau State: the logos found in the projects' folders
 	sphere_logos: any?, -- lib/sphere_logos.luau State at the last render
@@ -2967,6 +2969,18 @@ local function look(roster: Roster): boolean
 		if (draft.stopping or draft.after_turn) and draft.settle_at ~= nil and draft.settle_at > 0 and tern.now() >= draft.settle_at then
 			if send_stopped(roster) then due = true end
 			break
+		end
+	end
+	if list ~= nil then
+		local words = Reply.lost_rows(roster.ui, roster.rows_seen, list, function(pane: number): boolean
+			local Moves = require("./lib/moves")
+			local ok, raw = pcall(tern.kv.get, Moves.KEY)
+			return require("./lib/gone").is(roster.absent, list, pane, now, tern)
+				and not (ok and (Moves.read(raw, now))[pane] ~= nil)
+		end)
+		if words ~= nil then
+			notice(roster, words)
+			due = true
 		end
 	end
 	-- A pick that waited on a dialog whose way cleared without a new list or
@@ -7725,6 +7739,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				toggle_setting(roster, value)
 			end
 		end
+	elseif act == "copy-row" then
+		-- A message a card with no reply area shows (lib/v_card.luau): its
+		-- words as they would have gone.
+		local pane_text, fid = string.match(value or "", "^(%d+):(.+)$")
+		local draft = ui.drafts[pane_text or ""]
+		for _, flight in (if draft ~= nil then draft.flights else nil) or {} do
+			if flight.id == fid then
+				local shown = Images.expand(flight.text, flight.images)
+				copy_text(roster, require("./lib/pastes").expand(shown, flight.pastes) or shown)
+				notice(roster, "Message copied")
+			end
+		end
 	elseif act == "copy-path" then
 		-- A right-click entry (lib/menus.luau): a folder or a session file's
 		-- path. A check pops on the row it came from (lib/fx.luau), no notice.
@@ -8273,7 +8299,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if draft ~= nil and fid ~= nil then
 			local held = Reply.newest_held(draft)
 			if act == "unqueue" then
-				if held == nil or held.id ~= fid then
+				-- An exited agent holds none.
+				local owner = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				if held == nil or held.id ~= fid or (owner ~= nil and owner.state == "exited") then
 					Reply.drop(draft, fid)
 				end
 			elseif draft.secret then
@@ -8909,6 +8937,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		view_state = view_state,
 		forms = {},
 		absent = {},
+		rows_seen = {},
 		forms_saved = require("./lib/form_answers").saved(if type(saved) == "table" then saved.forms else nil),
 	}
 end

@@ -1225,6 +1225,35 @@ function Reply.lost(text: string, why: string): string
 	return "Not sent, " .. why .. ": " .. words
 end
 
+-- A message that did not reach omp shows on its card. Once that card's pane is
+-- gone for good (`gone`), no view shows it: the notice for one such draft, by
+-- its newest message. `seen` holds the panes this window listed with such
+-- messages, so each is told of once and an old draft says nothing after a
+-- reload.
+function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, gone: (pane: number) -> boolean): string?
+	for _, draft in ui.drafts do
+		local flights, pane = draft.flights, draft.pane
+		if flights == nil then continue end
+		local listed = false
+		for _, agent in list.agents do
+			if agent.pane == pane then listed = true; break end
+		end
+		if listed then seen[pane] = true; continue end
+		if not seen[pane] or not gone(pane) then continue end
+		local newest, waits = flights[1], false
+		for _, flight in flights do
+			-- One still on its way gets its outcome first.
+			if flight.state == "sending" or flight.state == "confirming" then waits = true end
+			if flight.at >= newest.at then newest = flight end
+		end
+		if waits then continue end
+		seen[pane] = nil
+		local words = Reply.lost(newest.text, "the agent left the list")
+		return if #flights > 1 then words .. " (and " .. (#flights - 1) .. " more)" else words
+	end
+	return nil
+end
+
 -- Ends a hold that can no longer send, with why (nothing where there is
 -- none): its text stays in the field and does not read as never sent.
 -- `agent`: its row, when the list still has one (it exited, or is parked).

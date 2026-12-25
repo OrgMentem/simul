@@ -1227,8 +1227,9 @@ end
 -- others come back in turn. One that did not go through says why, with
 -- its pencil (the text back in the field) and a × that drops it; one omp did
 -- not give back says so in its row (`refusal`). The rows stay above the field
--- (`reply_area`): they hold your messages and their buttons.
-local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
+-- (`reply_area`): they hold your messages and their buttons. A card with no
+-- field (`off`) shows those omp does not hold, each to copy or drop.
+local function queue_rows(agent: C.Agent, draft: C.Draft, now: number, off: boolean?): { any }
 	local rows: { any } = {}
 	local flights = draft.flights
 	if flights == nil or #flights == 0 then
@@ -1236,7 +1237,9 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
 	end
 	local newest = Reply.newest_held(draft)
 	for i, flight in Reply.queue_order(draft) do
-		local held = Reply.held(flight)
+		-- An exited agent holds nothing, whatever the row's last receipt said.
+		local held = Reply.held(flight) and not (off and agent.state == "exited")
+		if off and held then continue end
 		local line = string.gsub(flight.text, "%s*\n%s*", " ↵ ")
 		local value = tostring(agent.pane) .. ":" .. flight.id
 		-- A clock leads a held send and breathes while omp holds it (C11); a
@@ -1265,8 +1268,12 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number): { any }
 				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Take it back to edit", "recall=" .. value, pencil_class))
 			end
 		else
-			table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.detail or "Not sent"), "wait"))
-			table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Back to the field", "recall=" .. value, pencil_class))
+			table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.detail or (if Reply.held(flight) then "Delivery not confirmed" else "Not sent")), "wait"))
+			if off then
+				table.insert(kids, U.ibutton("copy", "copy", "Copy the message", "copy-row=" .. value, "ar-qbtn"))
+			else
+				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Back to the field", "recall=" .. value, pencil_class))
+			end
 			table.insert(kids, U.ibutton("drop", "x", "Drop it", "unqueue=" .. value, "ar-qbtn"))
 		end
 		-- Keyed by its send, so a row omp just took is the node that drops in,
@@ -2595,6 +2602,11 @@ function Card.body_parts(ctx: C.ViewCtx, agent: C.Agent, at: Place, tab: { any }
 		if state ~= nil then
 			table.insert(kids, if in_crew then 1 elseif cache_class ~= "" then 3 else 2, U.div("ar-card-state", { state }, "drafted"))
 		end
+	end
+	-- Messages omp never took stay readable where no field can hold them.
+	if draft ~= nil and (agent.state == "parked" or not Model.takes_text(ctx.ui, agent)) then
+		local rows = queue_rows(agent, draft, ctx.now, true)
+		if #rows > 0 then table.insert(kids, U.div("ar-queue is-loose", rows, "queue")) end
 	end
 	return kids, cache_class
 end

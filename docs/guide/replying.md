@@ -187,6 +187,10 @@ transcript. The pencil on a row takes the message out of omp's queue and puts
 its text back in the field as your draft, with the row's warning if it has
 one. A row that did not go waits while a send from the field is on its way.
 
+A card with no reply field, such as that of an agent that exited, shows the
+messages omp does not hold, each with a copy button and **×**. When the
+agent's pane closes, a notice names the newest of them.
+
 Steers and follow-ups pass through omp's own field, so an image, video or
 folded paste waiting there blocks them until you send or clear it in the pane.
 

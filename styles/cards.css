@@ -2049,7 +2049,8 @@ html.tn-touch .ar-card.is-open {
 }
 
 /* The last state of a send, on a card with no reply area. */
-.ar-card-state {
+.ar-card-state,
+.ar-queue.is-loose {
 	padding: 0 12px 8px;
 }
 

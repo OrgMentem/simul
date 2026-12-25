@@ -901,6 +901,36 @@ local function field_rules(R)
 	came({ status = 0, stdout = "/tmp/a.png\n", stderr = "" })
 	H.tern.process.run = ran
 	check("an image for a held quick reply does not join its last word", string.find(draft.buf.text, "continue \u{f03e}#1", 1, true) == 1, draft.buf.text)
+
+	-- An exited agent's message can be copied or dropped, and a pane that goes
+	-- says what it takes with it.
+	local copied
+	local copy = H.cx.copy
+	H.cx.copy = function(_, text) copied = text end
+	r, draft = card()
+	for _, a in r.list.agents do
+		if a.pane == 105 then a.state = "exited" end
+	end
+	draft.flights = { row() }
+	draft.flights[1].state = "queued"
+	R.perform(r, "copy-row", "105:f")
+	check("the row's words are copied", copied == "queued words", copied)
+	R.perform(r, "unqueue", "105:f")
+	check("an exited agent's queued row can be dropped", draft.flights == nil)
+	H.cx.copy = copy
+
+	r, draft = card()
+	draft.flights = { row() }
+	R.look(r)
+	local without = list_with(nil)
+	for i = #without.agents, 1, -1 do
+		if without.agents[i].pane == 105 then table.remove(without.agents, i) end
+	end
+	R.adopt(r, without, os.time())
+	r.absent[105] = os.time() - 400
+	R.look(r)
+	check("a pane that went says which message it took", r.ui.notice ~= nil and r.ui.notice.text == "Not sent, the agent left the list: queued words",
+		r.ui.notice and r.ui.notice.text)
 end
 
 -- A modal layer that the route knows by no `ui.sheet` (the compaction sheet,

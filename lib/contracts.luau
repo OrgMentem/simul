@@ -1826,7 +1826,7 @@ export type DraftState = "draft" | Status
 export type Resend = {
 	prompt: string,
 	turn: string,
-	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string?, predicted: string?, dropped: string?, state: Status, detail: string?, id: string?, sent_text: string?, doubt: any? },
+	before: { buf: any, rewound: string?, rewound_off: string?, from_rewind: string?, predicted: string?, dropped: string?, state: Status, detail: string?, id: string?, sent_text: string?, beside: boolean?, doubt: any? },
 	going: number?,
 	record: string?,
 	text: string?,
@@ -1858,6 +1858,8 @@ export type Draft = {
 	-- An edit since that send reached into its text (Reply `touched`): a
 	-- queued steer or follow-up leaves the field whole, not only what follows.
 	sent_edited: boolean?,
+	-- The last send went beside the field (a quick reply, a command).
+	beside: boolean?,
 	-- The send in flight is a console's answer (lib/reply.luau `Reply.on_ack`
 	-- keeps no copy of it).
 	sent_console: boolean?,

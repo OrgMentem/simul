@@ -232,7 +232,7 @@ local function command(roster: any, pane: number, text: string, run: (string) ->
 	local function look()
 		local current = roster.ui.drafts[tostring(pane)]
 		if not live() then
-			if current ~= nil then current.stepping = nil end
+			if current ~= nil and current.stepping == id then current.stepping = nil end
 			return
 		end
 		if current == nil or current.id ~= id then failed(); return end

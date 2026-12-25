@@ -1378,4 +1378,42 @@ do
 	check("a carried draft never sent shows no Not sent", here.state == "draft" and here.buf.text == "old words\nnew words", here.state .. " " .. here.buf.text)
 end
 
+-- A quick reply's warning is not the field's: a later one that goes leaves a
+-- text you never sent without it, also when that text holds its word.
+for _, words in { "look at this", "ok, but first the tests" } do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(31), 1000)
+	typed(draft, words)
+	local first = Reply.action(ui, draft, 9, 1000, "ok")
+	Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = first.id } })
+	local restored = Reply.restore(Reply.dump(draft)) :: any
+	local second = Reply.action(ui, restored, 9, 1002, "continue")
+	Reply.on_ack(restored, { status = "sent", gen = "g1", at = 1003, dispatch = { draft = second.id } })
+	check("an unsent text gets no warning: " .. words, restored.state == "sent", restored.state)
+end
+
+-- Cancel while a quick reply is on its way: the field gets back its own
+-- warning, and no other send's.
+do
+	local Resend = require("../lib/resend")
+	for _, own in { false, true } do
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(32), 1000)
+		typed(draft, "never sent words")
+		if own then
+			local first = Reply.action(ui, draft, 9, 1000)
+			Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = first.id } })
+		else
+			local first = Reply.action(ui, draft, 9, 1000, "yes")
+			Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = first.id } })
+		end
+		Resend.start(draft, "Fix the parser", "1.000")
+		local quick = Reply.action(ui, draft, 9, 1002, "continue")
+		Resend.cancel(draft)
+		Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1003, dispatch = { draft = quick.id } })
+		check(if own then "your own text that may have arrived keeps its warning through Cancel" else "a quick reply's warning does not come back with Cancel",
+			draft.state == (if own then "unconfirmed" else "sent") and draft.buf.text == "never sent words", draft.state)
+	end
+end
+
 T.done()

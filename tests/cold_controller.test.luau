@@ -746,4 +746,33 @@ do
 		tostring(roster.ui.notice and roster.ui.notice.text))
 end
 
+-- A hold that ended does not take the mark of the step after it.
+do
+	local roster, agent, _, advance = make()
+	agent.compaction, agent.context_tokens = nil, 369000
+	local draft = Reply.draft(roster.ui, agent, 1)
+	Reply.replace(draft, "Go on.")
+	draft.state, draft.detail, draft.sent_text = "unconfirmed", "Delivery not confirmed", "Go on."
+	V.act(roster, "cold-pick", "7:summary", function() end)
+	local record
+	local sent = {}
+	local function hold(text: string)
+		V.hold(roster, agent, text, function(words) table.insert(sent, words) end, function(command)
+			record = Reply.action(roster.ui, draft, 101, 2, "/" .. command)
+		end, nil, false)
+	end
+	local function ack()
+		Reply.on_ack(draft, { status = "sent", gen = "fixture", at = 3, dispatch = { draft = record.id, command = { name = "compact" } } } :: any)
+	end
+	hold("continue")
+	ack()
+	V.cancel(roster, 7)
+	V.act(roster, "cold-pick", "7:summary", function() end)
+	hold("rerun")
+	advance(200)
+	ack()
+	advance(1000)
+	check("the next step still ends with its own receipt", sent[1] == "rerun", tostring(sent[1]) .. " " .. draft.state)
+end
+
 T.done()

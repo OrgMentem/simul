@@ -162,6 +162,14 @@ local function warns(state: string, detail: string?): boolean
 		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED
 end
 
+-- Whether the warning on `from` (a draft, or what the pen kept of one) is of
+-- the field's `text`: it holds what the field's own send may have delivered,
+-- not a quick reply's words (`beside`).
+function Reply.own_warning(from: any, text: string): boolean
+	return from.state == "unconfirmed" and not blank(text)
+		and (from.sent_text == nil or (not from.beside and string.find(text, from.sent_text, 1, true) ~= nil))
+end
+
 -- Keeps the warning on the field's text while another message goes beside it
 -- (`on_ack` puts it back).
 function Reply.doubt(draft: C.Draft)
@@ -830,15 +838,14 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	ui.counter += 1
 	-- A quick reply beside a text that may have arrived leaves its warning;
 	-- a send of the field ends the one kept.
-	-- The warning is the field's only when it holds what may have arrived
-	-- (not an earlier quick reply's).
 	if text == nil then
 		draft.doubt = nil
-	elseif draft.state == "unconfirmed" and not blank(draft.buf.text) and (draft.sent_text == nil or string.find(draft.buf.text, draft.sent_text, 1, true) ~= nil) then
+	elseif Reply.own_warning(draft, draft.buf.text) then
 		Reply.doubt(draft)
 	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
 	draft.sent_edited, draft.unsure_seen = nil, nil
+	draft.beside = if text ~= nil then true else nil
 	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
 	draft.sent_pastes = pastes
 	local images = draft.buf.images
@@ -1380,6 +1387,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		last_sent = draft.last_sent,
 		sent_text = draft.sent_text,
 		sent_edited = draft.sent_edited,
+		beside = draft.beside,
 		sent_console = draft.sent_console,
 		sent_pastes = draft.sent_pastes,
 		sent_images = draft.sent_images,
@@ -1458,6 +1466,7 @@ function Reply.restore(raw: any): C.Draft?
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
 		sent_edited = if raw.sent_edited == true then true else nil,
+		beside = if raw.beside == true then true else nil,
 		sent_console = if raw.sent_console == true then true else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),
 		-- A send in flight saved before `sent_images` has its images in

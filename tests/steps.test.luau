@@ -105,6 +105,14 @@ local one, one_note = Steps.wait_lines(Steps.waits({ subs[1] }, nil, nil, 20))
 check("wait: one subagent is named, with its step", one == "Waiting for FixTotals" and one_note == "Editing steps.luau", one_note)
 local _, failed, is_bad = Steps.wait_lines({ subagents = { { name = "A", state = "running" } }, jobs = { { label = "Build", status = "failed" } } })
 check("wait: a failed job is bad", failed == "Build failed · waiting for the rest" and is_bad)
+-- A subagent's row says only that it stopped: its task job says it failed or
+-- was cancelled, and neither counts as done.
+local ended = { { name = "A", state = "done", ended = 25 }, { name = "B", state = "running" }, { name = "C", state = "done", ended = 26 } }
+local function task_job(name, status) return { id = name, kind = "task", label = name, status = status, ended = 26 } end
+local _, broke, broke_bad = Steps.wait_lines(Steps.waits(ended, { task_job("A", "failed") }, nil, 20))
+check("waits: a failed subagent is told, not counted done", broke == "A failed · waiting for the rest" and broke_bad == true, broke)
+local _, dropped, dropped_bad = Steps.wait_lines(Steps.waits(ended, { task_job("A", "cancelled") }, nil, 20))
+check("waits: a cancelled subagent is not counted done", dropped == "1 of 3 done" and dropped_bad == false, dropped)
 check("wait: a message reply", (Steps.wait_lines(Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20))) == "Waiting for a reply")
 check("step: the wait line replaces a lead", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == line)
 check("signal: a wait is never long", Steps.signal(long, { name = "wait" }, 3600) == nil)

@@ -111,7 +111,7 @@ local function polls(state_since, act)
 	local early
 	for now = 1300, 1342, 3 do
 		since = simul.track(since, { { pane = 5, state = "waiting_input", state_since = if now >= 1318 then state_since else nil } }, now)
-		if now == 1306 and act ~= nil then act(since["5"], now) end
+		if now == 1306 and act ~= nil then since = act(since) end
 		if now == 1312 then early = since["5"].dismissed end
 	end
 	return since["5"], early
@@ -123,8 +123,20 @@ late = polls(1200.4)
 check("another question shows once its feed comes", late.dismissed == nil and late.at == 1200, tostring(late.dismissed))
 late = polls(nil)
 check("without a feed the question shows after half a minute", late.dismissed == nil and late.at == 1330, tostring(late.dismissed) .. " at " .. late.at)
-late = polls(nil, function(spell, now) spell.dismissed_at = now end)
-check("one you dismiss meanwhile stays dismissed", late.dismissed == true)
+for _, after in { false, true } do
+	-- `after`: the other window marks the entry as kept right after it.
+	getfenv(simul.dismiss).os = { time = function() return 1306 end }
+	late = polls(nil, function(since)
+		local next_since = simul.dismiss(since, 5, nil, nil, true)
+		if after then next_since["5"].kept = 1307 end
+		return next_since
+	end)
+	getfenv(simul.dismiss).os = os
+	check("one you snooze meanwhile stays snoozed" .. (if after then ", also after the other window's write" else ""), late.dismissed == true and late.snoozed == true)
+end
+local request = simul.track({ ["5"] = { state = "working", at = 1000, seen = 1000, kept = 1270, unsure = 1300, request_dismissed = 1290, request_read = 1290 } },
+	{ { pane = 5, state = "working" } }, 1331)["5"]
+check("a request you dismissed meanwhile stays dismissed", request.at == 1331 and request.request_dismissed == 1290 and request.request_read == 1290)
 -- Closed again before the feed came: the wait begins anew.
 local again = simul.track({ ["5"] = { state = "waiting_input", at = 1000, seen = 1000, unsure = 1300, kept = 1500, dismissed = true, dismissed_at = 1000 } },
 	{ { pane = 5, state = "waiting_input" } }, 1520)["5"]

@@ -9311,11 +9311,18 @@ tern.block.define("roster", {
 			return TITLE
 		end
 		-- With `all_windows` on, a closed window's agent that needs you counts
-		-- here too (0.133.0), as it does in the lanes.
+		-- here too (0.133.0), as it does in the lanes. A card or row whose close
+		-- waits for its undo time has left the lanes and counts in neither.
 		local needs = list.facts.counts.needs
+		local held = require("./lib/close_undo").view(roster)
+		if held ~= nil then
+			for _, agent in list.agents do
+				if held[agent.pane] ~= nil and agent.lane == "needs" and not agent.hidden_in_crew then needs -= 1 end
+			end
+		end
 		if roster.settings.all_windows then
 			for _, row in list.background or {} do
-				if row.needs then needs += 1 end
+				if row.needs and (held == nil or held[row.pane] == nil) then needs += 1 end
 			end
 		end
 		return if needs == 0 then TITLE else string.format("%s (%d)", TITLE, needs)

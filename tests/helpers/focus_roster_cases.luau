@@ -110,6 +110,21 @@ function Cases.run(R)
 	do
 		local r = R.init(H.cx, nil)
 		local list = copy(sample.list)
+		list.background = {{pane=901,window="closed",title="t",project="p",cwd="/p",needs=true,working=false,since=os.time()}}
+		R.adopt(r, list, os.time())
+		r.settings.all_windows = true
+		r.ui.view = "agents"
+		local needs = Top.counts(R.ctx(r).list, list.background).needs
+		R.perform(r, "sheet-close", 101, nil, nil)
+		R.perform(r, "bg-close", 901, nil, nil)
+		check("a close that waits for its undo leaves the title's count with its card",
+			H.block.title(r) == (if needs == 2 then "Simul" else "Simul (" .. (needs - 2) .. ")"), H.block.title(r))
+		r.settings.all_windows = false
+		H.timers = {}
+	end
+	do
+		local r = R.init(H.cx, nil)
+		local list = copy(sample.list)
 		Model.by_pane(list.agents, 101).text = "Copy this message"
 		R.adopt(r, list, os.time())
 		r.ui.view, r.ui.open = "agents", nil

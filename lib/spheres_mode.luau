@@ -591,8 +591,20 @@ function Mode.after_folder_move(_ui)
 	update_undo(nil)
 end
 
+-- Another page can dismiss or restore a suggestion.
+local function refresh_dismissed(st)
+	local now, was = Suggest.dismissed(), st.dismissed
+	local same = true
+	for id in now do same = same and was[id] == true end
+	for id in was do same = same and now[id] == true end
+	if same then return end
+	st.dismissed = now
+	if st.snap then suggestions(st) end
+end
+
 function Mode.sync(st, ctx)
 	refresh_undo()
+	refresh_dismissed(st)
 	local view = st.source.view(ctx, st.io, st.home)
 	st.view, st.reason = view, Mode.reason(view)
 	st.discovery = ctx.settings.discovery or "off"

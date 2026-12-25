@@ -52,6 +52,24 @@ function Cases.run()
 		T.check("A closed Kit page stops scanning", scans == 0)
 		H.tern.process.run = run
 	end
+	do
+		local Suggest = require("../../spheres/lib/sphere_suggest")
+		local list = Suggest.list
+		Suggest.list = function(_, _, _, dismissed)
+			return if dismissed.one then {} else { { id = "one", add = { kind = "remote", value = "host/org/*" }, keys = {} } }
+		end
+		local other = H.block.init(H.cx, { "edit" }, {})
+		local function offered()
+			H.block.view(other, H.cx)
+			return #Mode.get(other.ui).snap.suggestions
+		end
+		T.check("Edit spheres offers a suggestion", offered() == 1)
+		Suggest.dismiss("one", true)
+		T.check("A suggestion dismissed in another page goes", offered() == 0)
+		Suggest.dismiss("one", false)
+		T.check("A suggestion restored in another page returns", offered() == 1)
+		Suggest.list = list
+	end
 	T.done()
 end
 

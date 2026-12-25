@@ -941,13 +941,24 @@ function reportsTo(lineage: Lineage, session: string, forked: readonly string[],
 	}
 	return { to: lineage.reports_to, cancelled: lineage.reports_to === "user" ? cancelled : [] };
 }
+// When omp session `id` began, in seconds: a UUIDv7 starts with that time.
+function began(id: string): number | undefined {
+	const time = /^([0-9a-f]{8})-([0-9a-f]{4})-7[0-9a-f]{3}-/i.exec(id);
+	return time === null ? undefined : parseInt(`${time[1]}${time[2]}`, 16) / 1000;
+}
 // Your leave or join choice for `session`: its own, else that of the nearest
-// session it continues (`forked`), so an edit of your prompt, a rewind or a
-// fork keeps it (Contracts.choice).
+// session it continues (`forked`) that has one you made before the next
+// session of that chain began, so an edit of your prompt, a rewind or a fork
+// keeps it and a later tap on the original does not move a fork
+// (Contracts.choice).
 function choiceOf(kv: Obj | undefined, session: string, forked: readonly string[]): Obj | undefined {
-	for (const id of [session, ...forked]) {
-		const row = obj(kv?.[`reports_v1.${id}`]);
-		if (row && (row.reports_to === "parent" || row.reports_to === "user") && typeof row.at === "number") return row;
+	const chain = [session, ...forked];
+	for (let i = 0; i < chain.length; i++) {
+		const row = obj(kv?.[`reports_v1.${chain[i]}`]);
+		if (!row || (row.reports_to !== "parent" && row.reports_to !== "user") || typeof row.at !== "number") continue;
+		// `at` is the tap's second rounded up (Simul).
+		const start = i === 0 ? undefined : began(chain[i - 1]!);
+		if (i === 0 || (start !== undefined && row.at - 1 <= start)) return row;
 	}
 	return undefined;
 }

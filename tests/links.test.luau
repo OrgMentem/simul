@@ -1318,29 +1318,40 @@ do
 	check("also one read without its ancestry", pub(25, lead("idle"), feed("c2", "working", 18, nil, env)) ~= nil)
 end
 
--- Your leave or join follows a session that continues another one.
+-- Your leave or join follows a session that continues another one, when you
+-- made it before that session began. An omp session id (UUIDv7) says when.
 do
+	local function began(s, tag) return string.format("%08x-%04x-7000-8000-%012x", s * 1000 // 65536, s * 1000 % 65536, tag or 0) end
+	local old, mid, new, other, gone = began(1), began(20), began(40), began(2, 1), began(10, 2)
 	local kv = {}
 	local api = { kv = { get = function(k) return kv[k] end, set = function(k, v) kv[k] = v end } }
 	local function choice(to, at, cancelled) return { reports_to = to, at = at, cancelled = cancelled } end
 	local function read(session, forked) local c = C.choice(api.kv.get, session, forked); return c and c.reports_to end
-	kv[C.report_key("old")] = choice("user", 9)
-	check("a continued session takes the choice", read("new", { "old" }) == "user")
-	check("from further up too", read("new", { "mid", "gone", "old" }) == "user")
-	kv[C.report_key("mid")] = choice("parent", 8)
-	check("the nearest choice counts", read("new", { "mid", "old" }) == "parent")
-	kv[C.report_key("new")] = choice("user", 7)
-	check("its own choice counts first", read("new", { "mid", "old" }) == "user")
-	check("a session that continues none has only its own", read("other", nil) == nil)
+	kv[C.report_key(old)] = choice("user", 9)
+	check("a continued session takes the choice", read(new, { old }) == "user")
+	check("from further up too", read(new, { mid, gone, old }) == "user")
+	kv[C.report_key(mid)] = choice("parent", 30)
+	check("the nearest choice counts", read(new, { mid, old }) == "parent")
+	kv[C.report_key(new)] = choice("user", 45)
+	check("its own choice counts first", read(new, { mid, old }) == "user")
+	check("a session that continues none has only its own", read(other, nil) == nil)
+	-- A choice you make on a session after another continued it is not that one's.
+	kv = { [C.report_key(old)] = choice("user", 30) }
+	check("a later leave on the original does not move its fork", read(mid, { old }) == nil)
+	check("nor what continues the fork", read(new, { mid, old }) == nil)
+	check("the original has it", read(old, nil) == "user")
+	kv = { [C.report_key(old)] = choice("user", 21) }
+	check("a tap in the second the fork began is before it", read(mid, { old }) == "user")
+	check("an id that says no time takes none", read("fork", { old }) == nil)
 	-- Links.publish reads the same rule: a worker you let leave stays out after a fork.
 	local ledger
-	local lease = { [C.report_key("w")] = choice("user", 9) }
+	local lease = { [C.report_key(old)] = choice("user", 9) }
 	local host = { kv = { get = function(k) return if k == C.LINKS_KEY then ledger else lease[k] end,
 		set = function(k, v) if k == C.LINKS_KEY then ledger = v else lease[k] = v end end } }
 	local primary = Primary.new(host, "a")
 	primary.tick(20); primary.tick(24)
 	local lead = { at = 30, turn = "l", turn_at = 29, turn_started = 20, omp_session = "lead" }
-	local worker = { at = 30, turn = "w", turn_at = 28, turn_started = 21, omp_session = "w2", forked_from = { "w" },
+	local worker = { at = 30, turn = "w", turn_at = 28, turn_started = 21, omp_session = mid, forked_from = { old },
 		lineage = { parent_session = "lead", parent_pane = 1, reports_to = "parent", spawn_id = "sp", at = 1 } }
 	L.publish(host, { [1] = lead, [2] = worker }, { ["1"] = { state = "idle", at = 29 }, ["2"] = { state = "idle", at = 28 } }, { [1] = true, [2] = true }, 30)
 	check("the host does not release a forked worker that left", ledger.released == nil)

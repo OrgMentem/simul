@@ -2557,18 +2557,31 @@ function Contracts.read_report(row: any): Report?
 	return { reports_to = row.reports_to, at = row.at, cancelled = cancelled }
 end
 
+-- When omp session `id` began, in seconds: a UUIDv7 starts with that time.
+local function began(id: string): number?
+	local high, low = string.match(id, "^(%x%x%x%x%x%x%x%x)%-(%x%x%x%x)%-7%x%x%x%-")
+	return if high ~= nil then (tonumber((high :: string) .. (low :: string), 16) :: number) / 1000 else nil
+end
+
 -- The choice that holds for `session`: its own key, else that of the nearest
--- session in `forked_from` that has one, so an edit of your prompt, a rewind
--- or a fork keeps it. `get` is `tern.kv.get`; a read that fails gives none.
+-- session in `forked_from` that has one you made before the next session of
+-- that chain began, so an edit of your prompt, a rewind or a fork keeps it and
+-- a later tap on the original does not move a fork. `get` is `tern.kv.get`; a
+-- read that fails gives none.
 function Contracts.choice(get: (string) -> any, session: string, forked_from: { string }?): Report?
-	local id: string?, i = session, 0
+	local id: string?, child: string?, i = session, nil, 0
 	while id ~= nil do
 		local ok, raw = pcall(get, Contracts.report_key(id))
 		if not ok then return nil end
 		local choice = Contracts.read_report(raw)
-		if choice ~= nil then return choice end
+		if choice ~= nil then
+			if child == nil then return choice end
+			-- `at` is the tap's second rounded up (crew_choice).
+			local start = began(child)
+			if start ~= nil and choice.at - 1 <= start then return choice end
+		end
 		i += 1
-		id = if forked_from ~= nil then forked_from[i] else nil
+		child, id = id, if forked_from ~= nil then forked_from[i] else nil
 	end
 	return nil
 end

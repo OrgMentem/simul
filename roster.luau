@@ -1591,7 +1591,8 @@ local answer_back: (roster: Roster, value: string?) -> ()
 -- The dialogs' answers as the list moves on. An answer whose ack said `done`
 -- waits until the list shows its agent's dialog at another question or step
 -- (or none), or TIME.answer_wait_s passed; one still on its way goes when its
--- agent no longer shows a dialog, or after TIME.receipt_timeout_s. A
+-- agent no longer shows a dialog, or after TIME.receipt_timeout_s. A pane the
+-- list lacks keeps its answer and its checks until lib/gone.luau says so. A
 -- multi-select question's checks go once the list shows another question (they
 -- stay while omp's own field is open on it, for an answer of your own or a
 -- note). Returns whether anything went.
@@ -1599,10 +1600,14 @@ local function advance_answers(roster: Roster, now: number): boolean
 	if roster.list == nil then return false end
 	local ui = roster.ui
 	local changed = false
+	local function away(agent: C.Agent?, key: string): boolean
+		return agent == nil and not require("./lib/gone").is(roster.absent, roster.list :: C.List, tonumber(key) :: number, now, tern)
+	end
 	local answers = ui.answers
 	if answers ~= nil then
 		for key, answer in table.clone(answers) do
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(key))
+			if away(agent, key) then continue end
 			local dialog: C.Dialog?, live: C.Live? = nil, nil
 			if agent ~= nil then
 				dialog, live = Model.live(agent)
@@ -1623,6 +1628,7 @@ local function advance_answers(roster: Roster, now: number): boolean
 	if checks ~= nil then
 		for key, held in table.clone(checks) do
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(key))
+			if away(agent, key) then continue end
 			local dialog: C.Dialog?, live: C.Live? = nil, nil
 			if agent ~= nil then
 				dialog, live = Model.live(agent)

@@ -19,6 +19,8 @@ local U = require("./ui")
 local Reply = require("./reply")
 local Kv = require("./kv")
 local Bridge = require("./cold_window")
+local Gone = require("./gone")
+local Moves = require("./moves")
 local ReturnKey = require("./return_key")
 local C = require("./contracts")
 local ModelRole = require("./model_role")
@@ -253,6 +255,13 @@ function V.sync(roster: any)
 	local s = state(roster.ui)
 	for pane, pending in s.held do
 		if pending.stage ~= "offer" then continue end
+		-- A pane the list lacks keeps its hold until it is gone, or until its
+		-- agent has another pane: its draft moves only with no hold.
+		if agent_of(roster, pane) == nil then
+			local ok, raw = pcall(tern.kv.get, Moves.KEY)
+			local moved = ok and (Moves.read(raw, os.time()))[pane] ~= nil
+			if not moved and not Gone.is(roster.absent, roster.list, pane, os.time(), tern) then continue end
+		end
 		if not valid(roster, pane, pending) then stop(roster, pane); continue end
 		local agent = agent_of(roster, pane)
 		local f = facts(context(roster), agent)

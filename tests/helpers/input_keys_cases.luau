@@ -556,6 +556,56 @@ local function away(R)
 		tostring(r.ui.search_open))
 end
 
+-- One list without an agent proves nothing: what you chose for its dialog
+-- waits, until the pane is gone (lib/gone.luau).
+local function one_list(R)
+	local Q = dialog("Which database?", { "pg", "sqlite" })
+	local function list(gone, session)
+		local l = list_with(Q, gone)
+		for _, a in l.agents do
+			if a.pane == 105 then a.omp_session, a.since = session or "s105", 1 end
+		end
+		return l
+	end
+	local function chosen()
+		local r = R.init(H.cx, nil)
+		R.adopt(r, list(), os.time())
+		r.ui.checks = { ["105"] = { question = Q.question, picked = { true } } }
+		r.ui.answers = { ["105"] = { question = Q.question, step = "question", since = 1, done = true, at = os.time() } }
+		for _, a in r.list.agents do
+			if a.pane == 105 then require("../../lib/after_dialog").put(r.ui, a, "cmd", "105:compact", os.time()) end
+		end
+		R.adopt(r, list(true), os.time())
+		R.stopped(r)
+		return r
+	end
+	local r = chosen()
+	check("one list without the agent keeps the checks", r.ui.checks["105"] ~= nil)
+	check("and the lock of an answer on its way", r.ui.answers["105"] ~= nil)
+	check("and the command picked for after the answer", r.ui.after_dialog["105"] ~= nil)
+	r.absent[105] = os.time() - 400
+	R.adopt(r, list(true), os.time())
+	R.stopped(r)
+	check("they go once the agent is gone", r.ui.checks["105"] == nil and r.ui.answers["105"] == nil and r.ui.after_dialog["105"] == nil)
+	local said = table.concat(r.lost_said, " ") .. (if r.ui.notice ~= nil then r.ui.notice.text else "")
+	check("and the command's end is said", string.find(said, "not run: the agent left the list", 1, true) ~= nil, said)
+	r = chosen()
+	local Daemon = require("../../lib/daemon_panes")
+	local kept_daemon = H.values[Daemon.KEY]
+	H.values[Daemon.KEY] = { at = os.time(), panes = { 105 } }
+	r.absent[105] = os.time() - 100
+	R.adopt(r, list(true), os.time())
+	R.stopped(r)
+	check("a command does not wait out a long gap", r.ui.after_dialog["105"] == nil and r.ui.checks["105"] ~= nil)
+	H.values[Daemon.KEY] = kept_daemon
+	r = chosen()
+	R.adopt(r, list(false, "another"), os.time())
+	R.stopped(r)
+	said = table.concat(r.lost_said, " ") .. (if r.ui.notice ~= nil then r.ui.notice.text else "")
+	check("another session on return runs nothing, said", r.ui.after_dialog["105"] == nil and string.find(said, "its session changed", 1, true) ~= nil
+		and string.find(table.concat((function() local acts = {} for _, x in r.outbox do table.insert(acts, x.act) end return acts end)(), " "), "send", 1, true) == nil, said)
+end
+
 -- A held command edited into plain text meets a cold cache at the turn's end:
 -- the message waits for your pick, and a cancelled one never goes.
 local function cold_held(R)
@@ -1442,6 +1492,7 @@ function Cases.run(R)
 	held_keys(R)
 	under_omp_card(R)
 	cold_held(R)
+	one_list(R)
 	field_rules(R)
 	crew_switch(R)
 	close_unsent(R)

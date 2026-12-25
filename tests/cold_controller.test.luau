@@ -8,6 +8,7 @@ local Cold = require("../lib/cold")
 local Fake = require("./helpers/fake_ui")
 require("../lib/ui").use(Fake.ui)
 local T = require("./helpers/check")
+local Moves = require("../lib/moves")
 local check = T.check
 local OPUS, SONNET = "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"
 local UNCOMPACT = "simul-uncompact"
@@ -371,6 +372,35 @@ do
 	table.clear(roster.list.agents)
 	advance(9000)
 	check("a waiting send whose agent left says so in a notice", #calls == 0 and roster.ui.notice ~= nil and roster.ui.notice.text == "Not sent, the agent left the list: Go on.")
+end
+
+-- One list without the agent proves nothing while the sheet asks.
+do
+	local roster, agent, calls, advance, _, _, store = make()
+	store[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
+	roster.absent = {}
+	Reply.replace(Reply.draft(roster.ui, agent, 1), "Go on.")
+	V.hold(roster, agent, "Go on.", function(text) table.insert(calls, text) end, function() end, nil, true)
+	advance(9000)
+	roster.list.agents = {}
+	V.sync(roster)
+	check("a list without the agent keeps the send that asks", V.pending(roster.ui, 7))
+	roster.absent[7] = os.time() - 400
+	V.sync(roster)
+	check("which ends once the agent is gone, and says so", not V.pending(roster.ui, 7) and #calls == 0 and roster.ui.notice ~= nil)
+end
+
+do
+	local roster, agent, calls, advance, _, _, store = make()
+	store[Cold.SETTINGS_KEY] = { cost = 1, ask = "always" }
+	roster.absent = {}
+	Reply.replace(Reply.draft(roster.ui, agent, 1), "Go on.")
+	V.hold(roster, agent, "Go on.", function(text) table.insert(calls, text) end, function() end, nil, true)
+	advance(9000)
+	roster.list.agents = {}
+	store[Moves.KEY] = Moves.record(nil, 7, 77, os.time(), nil)
+	V.sync(roster)
+	check("a send that asks ends at once when its agent has another pane", not V.pending(roster.ui, 7) and #calls == 0)
 end
 
 -- Two sends that wait for the judge: the second takes the request, and the

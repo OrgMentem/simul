@@ -69,6 +69,33 @@ do
 	check("a second pick while a change runs is refused out loud", #sent == 1 and notes[1] == "Level not set: another change is still running" and toasts[1], notes[1])
 end
 
+-- One list without the pane does not end a change on its way; a pane that
+-- stays away ends it with a word.
+for _, back in { true, false } do
+	local here: any = { current_model = OPUS, model_role = "default", effort_configured = "low", omp_session = "s" }
+	local agent: any = here
+	local sent, notes, queue, clock = {}, {}, {}, 0
+	RoleSwitch.start(if back then 931 else 932, "high", {
+		roles = user, keys = keys, effort = "high", agent = function() return agent end,
+		press = function(chord: string) table.insert(sent, chord); return true end,
+		refuse = function(text: string) table.insert(notes, text) end,
+		now = function() return clock end, after = function(_, fn: () -> ()) table.insert(queue, fn) end,
+	} :: any)
+	local function tick() local fn = table.remove(queue, 1); if fn then fn() end end
+	agent = nil
+	tick()
+	if back then
+		agent = here
+		here.effort_configured = "medium"
+		tick()
+		check("a list without the pane leaves the change going", #sent == 2 and #notes == 0, notes[1])
+	else
+		clock = RoleSwitch.STEP_S + 1
+		tick()
+		check("a pane that stays away ends it, said", #queue == 0 and notes[1] == "Level not set: the agent left the list", notes[1])
+	end
+end
+
 -- A pane Tern hibernated wakes first, and no press goes by what the list
 -- showed before its omp is back.
 do
@@ -312,6 +339,23 @@ do
 	check("the gap is the role's own level, only when the session runs another",
 		RoleSwitch.level_gap(user, "slow", "off") == "max" and RoleSwitch.level_gap(user, "slow", "max") == nil
 			and RoleSwitch.level_gap(user, "default", "high") == nil and RoleSwitch.level_gap(user, "smol", "high") == "auto")
+end
+
+do
+	local here: any = { sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "low", omp_session = "s" }
+	local agent: any = here
+	local sent, queue = {}, {}
+	RoleSwitch.start(933, "high", {
+		roles = user, keys = keys, effort = "high", agent = function() return agent end,
+		press = function(chord: string) table.insert(sent, chord); return true end,
+		wake = function() return "w933" end, refuse = function() end,
+		now = function() return 0 end, after = function(ms: number, fn: () -> ()) if ms <= 1000 then table.insert(queue, fn) end end,
+	} :: any)
+	agent = nil
+	RoleSwitch.answer("w933", nil)
+	agent, here.sleep = here, nil
+	for _, fn in table.clone(queue) do fn() end
+	check("a list without the pane while it wakes leaves the change going", #sent == 1, tostring(#sent))
 end
 
 T.done()

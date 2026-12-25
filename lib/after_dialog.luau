@@ -17,6 +17,7 @@
 
 local C = require("./contracts")
 local Commands = require("./commands")
+local Gone = require("./gone")
 local Model = require("./model")
 local Reply = require("./reply")
 
@@ -78,8 +79,9 @@ end
 -- hold. One a pass: each send takes room, and the next pass looks again. A
 -- pick whose agent is gone, closed or on another session goes without
 -- running, room or not, so a session left and come back to while the outbox
--- was full does not run it.
-function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: (C.Agent) -> boolean): Entry?
+-- was full does not run it; `said` takes a line for each. A pane the list
+-- lacks keeps its pick until `gone`.
+function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: (C.Agent) -> boolean, gone: (number) -> boolean, said: { string }): Entry?
 	local held = ui.after_dialog
 	if held == nil then
 		return nil
@@ -88,9 +90,16 @@ function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: (C.Agent) -> bool
 	for key, entry in table.clone(held) do
 		local agent = Model.by_pane(agents, tonumber(key))
 		local draft = ui.drafts[key]
-		if agent == nil or agent.state == "exited" or agent.state == "parked" or agent.undrawn == true
-			or (agent.omp_session ~= nil and agent.omp_session ~= entry.session) then
+		if agent == nil and not gone(tonumber(key) :: number) then
+			continue
+		end
+		local why = if agent == nil then "the agent left the list"
+			elseif agent.state == "exited" or agent.state == "parked" or agent.undrawn == true then "the agent stopped"
+			elseif agent.omp_session ~= nil and agent.omp_session ~= entry.session then "its session changed"
+			else nil
+		if agent == nil or why ~= nil then
 			held[key] = nil
+			table.insert(said, entry.label .. " not run: " .. (why :: string))
 		elseif found == nil and not require("./field").sending(ui, agent.pane) and agent.state == "idle" and agent.omp_session == entry.session and Model.can_send(agent)
 			and (draft == nil or (not Reply.in_flight(draft) and (entry.act ~= "cmd" or draft.state ~= "unconfirmed")))
 			and room(agent) then
@@ -130,7 +139,12 @@ function AfterDialog.run(roster: any): boolean
 	end
 	local entry = AfterDialog.due(roster.ui, roster.list.agents, function(agent: C.Agent): boolean
 		return AfterDialog.room(roster, agent)
-	end)
+	end, function(pane: number): boolean
+		-- Only for a short gap: a command run minutes later, after other
+		-- turns, is not the one you picked.
+		local now = os.time()
+		return Gone.is(roster.absent, roster.list, pane, now, tern) or now - roster.absent[pane] >= Gone.GRACE_S
+	end, roster.lost_said)
 	if entry == nil then
 		return false
 	end

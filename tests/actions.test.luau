@@ -3349,9 +3349,26 @@ do
 	check("cut: the next pass does not open a second agent", ack_of(acks, "900.b1.4").status == "making" and count(world, "open") == opened_before)
 	ctx.now += 11
 	acks = cycle(cut, acks, ctx)
-	check("cut: the start ends with a cause, so the form takes its message back", ack_of(acks, "900.b1.4").status == "failed"
-		and string.find(ack_of(acks, "900.b1.4").detail, "Look for the agent", 1, true) ~= nil and count(world, "open") == opened_before)
 	ctx.now -= 11
+	check("cut: the start ends with a cause, so the form takes its message back", ack_of(acks, "900.b1.4").status == "failed" and ack_of(acks, "900.b1.4").unknown == true
+		and string.find(ack_of(acks, "900.b1.4").detail, "Look for the agent", 1, true) ~= nil and count(world, "open") == opened_before)
+	-- The same stop in an ordinary start and in a resume, after the tab opened.
+	for n, case in { { "start", { cwd = CWD, prompt = "go" }, "ask" }, { "resume", { cwd = CWD, file = "/s/a.jsonl" }, "to_project" } } do
+		local id = "900.b1." .. (4 + n)
+		local one = box({ rec(id, case[1], { payload = case[2] }) })
+		local real = ctx.verbs[case[3]]
+		ctx.verbs[case[3]] = function() error("tern: poll exceeded 50 ms") end
+		opened_before = count(world, "open")
+		check("cut " .. case[1] .. ": the pass is stopped", not pcall(cycle, one, acks, ctx))
+		check("cut " .. case[1] .. ": its tab had opened", count(world, "open") == opened_before + 1)
+		ctx.verbs[case[3]] = real
+		acks = cycle(one, acks, ctx)
+		check("cut " .. case[1] .. ": the next pass opens no second agent and waits", count(world, "open") == opened_before + 1 and ack_of(acks, id) == nil)
+		ctx.now += 11
+		acks = cycle(one, acks, ctx)
+		check("cut " .. case[1] .. ": then it ends as not known", ack_of(acks, id).status == "failed" and ack_of(acks, id).unknown == true and count(world, "open") == opened_before + 1)
+		ctx.now -= 11
+	end
 	check("start: with no worktree asked nothing is checked", count(world, "tree") == 2)
 	local refused = box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "go", options = options } }) })
 	acks = cycle(refused, acks, ctx)

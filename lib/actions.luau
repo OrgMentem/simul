@@ -334,11 +334,14 @@ type Making = {
 	temp: string?,
 	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
 	-- When (`ctx.now`) a pass began the next step. It stays only if Tern stopped
-	-- the pass in it (a busy Mac: a hook has 50 ms), which nothing else tells.
+	-- the pass in it (`cut_short`), which nothing else tells.
 	began: number?,
 }
 local making: { [string]: Making } = {}
--- How long after `began` the step counts as stopped.
+-- When (`ctx.now`) this half began each start and resume (by record id), until
+-- it returned: one that stays was stopped by Tern, as `Making.began`.
+local begun: { [string]: number } = {}
+-- How long after that it counts as stopped.
 local CUT_S = 10
 -- The closes whose process has not ended, by record id; and how long one may
 -- take before it counts as not confirmed.
@@ -371,6 +374,7 @@ Actions.START_WATCH_S = 120
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
+	table.clear(begun)
 	asked, dispatched, pending_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}
 	closes = {}
 	fills_dirty = false
@@ -932,6 +936,27 @@ end
 -- no longer open (roster.luau `absorb`).
 local function start_failed(ctx: Ctx, why: string): C.Ack
 	return make_ack(ctx, "failed", why)
+end
+
+-- Tern stopped this half while it opened an agent (a busy Mac: a hook has 50 ms
+-- of its own), so the tab may be there. Trying again could open a second one.
+local function cut_short(ctx: Ctx): C.Ack
+	local ack = make_ack(ctx, "failed", "Tern stopped Simul while it opened the agent. Look for the agent before you try again.");
+	(ack :: any).unknown = true
+	return ack
+end
+
+-- Runs a start or a resume (`run`) once: a record that an earlier pass began and
+-- did not end opens nothing more. Nil: that pass may still run.
+local function once(cx: any, record: C.Action, ctx: Ctx, run: (any, C.Action, Ctx) -> C.Ack): C.Ack?
+	local at = begun[record.id]
+	if at ~= nil then
+		return if ctx.now - at > CUT_S then cut_short(ctx) else nil
+	end
+	begun[record.id] = ctx.now
+	local ack = run(cx, record, ctx)
+	begun[record.id] = nil
+	return ack
 end
 
 -- omp opens in the folder, gets the first message through `ask`, and its tab
@@ -2017,9 +2042,9 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "text" then
 		return act_text(cx, record, ctx)
 	elseif kind == "start" then
-		return act_start(cx, record, ctx)
+		return once(cx, record, ctx, act_start)
 	elseif kind == "resume" then
-		return act_resume(cx, record, ctx)
+		return once(cx, record, ctx, act_resume)
 	elseif kind == "omp-screen" then
 		return act_omp_screen(cx, record, ctx)
 	elseif kind == "omp-card-close" then
@@ -2269,6 +2294,7 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		end
 	end
 	prune(memo, live, mine)
+	prune(begun, live, mine)
 	-- A start that waited for a process is forgotten with its record: this
 	-- roster's only (`live` holds this roster's records; the other rosters'
 	-- starts, and their finished acks, are theirs to keep).
@@ -2843,7 +2869,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			end
 		elseif wait.began ~= nil and ctx.now - wait.began > CUT_S then
 			-- The start would wait for ever, and its form with it.
-			final = start_failed(ctx, "Tern stopped Simul while it opened the agent. Look for the agent before you try again")
+			final = cut_short(ctx)
 			wait.final = final
 		end
 		if final ~= nil then

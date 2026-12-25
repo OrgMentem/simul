@@ -174,6 +174,8 @@ credential helper on the sheet runs with your home folder and your
   the list.
 - A helper gets no Git config. A helper that keeps its own settings there can
   fail.
+- A login through `gh` works. A login through `osxkeychain` is not confirmed:
+  macOS can ask for permission first, and a check waits at most 30 seconds.
 - Kit does not pass `credential.username` or `credential.useHttpPath` to a helper.
 - As with your own Git, Git can tell a helper to save or delete a login.
 - When the list of helpers changes, Kit runs none of them until you turn on

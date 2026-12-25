@@ -246,7 +246,8 @@ After omp's idle summary, the choices are **Keep the summary**, **Full context**
 (at the cache-read price while at least 30 seconds of full cache remain) and
 **Snapcompact**. The recommendation has a badge and is the verdict, with its
 reason. A pick is a plan such as `on send: snapcompact`, and the next send
-applies it without asking. A new summary or a reload clears it. If a restore
+applies it without asking. If the pick then costs more than 1.5 times what it
+did, the send asks again. A new summary or a reload clears it. If a restore
 fails, the send stops, the draft stays and the card says why.
 
 When a send waits on the choice, a button takes the verdict's choice and
@@ -255,6 +256,10 @@ edit cancels the send and keeps the draft. So does an image, a long paste or a
 quote that goes into the field. A quick reply or another message from the card
 takes the waiting message's place: its text stays in the field, which says
 that it did not go.
+
+The recommendation follows the facts while the sheet is open, for example when
+the full context's cache expires or the model changes. A `⏎` or tap just after
+such a change does nothing: read the new recommendation, then press again.
 
 ## Cold agents without a summary
 

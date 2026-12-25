@@ -454,6 +454,60 @@ do
 end
 
 do
+	-- A sheet left open past the cached full context: what it recommends, its
+	-- reason and what a press does follow the facts, and the first press on a
+	-- changed recommendation runs nothing.
+	local function asked(): (any, any, { any }, { any }, (number) -> ())
+		local roster, agent, calls, advance = make()
+		agent.cache.undo_until = os.time() + 3000
+		V.calls = function() return 1 end
+		local sent = {}
+		V.hold(roster, agent, "Go on with the fetch.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
+		roster.ui.open, roster.compact_drawn = 7, 7
+		return roster, agent, calls, sent, advance
+	end
+	local function enter(roster: any) V.key(roster, { name = "enter" }, function() end) end
+	local function words(node: any): string return if node ~= nil then Fake.text(node) else "" end
+	local roster, agent, calls, sent, advance = asked()
+	check("while cached, the full context is recommended", string.find(words(sheet(roster, agent)), "Restore the full context", 1, true) ~= nil)
+	agent.cache.undo_until = os.time() - 1
+	enter(roster)
+	check("⏎ on a recommendation whose cache has gone runs nothing and keeps the send", #calls == 0 and #sent == 0 and V.popped(roster.ui, 7), calls[1])
+	V.sync(roster)
+	local node = sheet(roster, agent)
+	check("the sheet then recommends by the cold rule", string.find(words(node), "Keep omp's summary", 1, true) ~= nil
+		and string.find(words(node), "A short follow-up", 1, true) == nil, words(node))
+	enter(roster)
+	check("a press right after the change runs nothing", #calls == 0 and #sent == 0)
+	advance(600)
+	enter(roster)
+	check("after a moment ⏎ takes what the sheet now says", #calls == 0 and #sent == 1 and sent[1] == "Go on with the fetch.")
+
+	local roster2, agent2, calls2, sent2 = asked()
+	sheet(roster2, agent2)
+	agent2.cache.undo_until = os.time() - 1
+	V.act(roster2, "cold-pick", "7:full", function() end)
+	check("a tap drawn at the cached price does not restore at the full price", #calls2 == 0 and #sent2 == 0 and V.popped(roster2.ui, 7), calls2[1])
+
+	local roster3, agent3, calls3 = asked()
+	sheet(roster3, agent3)
+	agent3.model_key, agent3.current_model, agent3.cache.undo_until = SONNET, SONNET, nil
+	enter(roster3)
+	check("a model change while the sheet is open runs no old recommendation", #calls3 == 0, calls3[1])
+
+	-- A plan picked at the cached price, sent after the cache has gone: ask.
+	local roster4, agent4, calls4 = make()
+	agent4.cache.undo_until = os.time() + 3000
+	V.act(roster4, "cold-pick", "7:full", function() end)
+	agent4.cache.undo_until = os.time() - 1
+	local sent4 = {}
+	V.hold(roster4, agent4, "Go on with the fetch.", function(text) table.insert(sent4, text) end, receipts(roster4, agent4, calls4))
+	check("a full-context plan whose cache has gone asks before it pays", #calls4 == 0 and #sent4 == 0 and V.popped(roster4.ui, 7)
+		and string.find(words(sheet(roster4, agent4)), "costs more now", 1, true) ~= nil, calls4[1])
+	V.calls = function() return nil end
+end
+
+do
 	local roster, agent = make()
 	local draft = Reply.draft(roster.ui, agent, 1)
 	local submitted = "See " .. require("../lib/images").ICON .. "#1"

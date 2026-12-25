@@ -3368,6 +3368,17 @@ do
 		acks = cycle(one, acks, ctx)
 		check("cut " .. case[1] .. ": then it ends as not known", ack_of(acks, id).status == "failed" and ack_of(acks, id).unknown == true and count(world, "open") == opened_before + 1)
 		ctx.now -= 11
+		if case[1] == "resume" then
+			-- Tern can pause the half for longer than a resume may wait.
+			one = box({ rec("900.b1.7", "resume", { payload = case[2] }) })
+			ctx.verbs[case[3]] = function() error("tern: poll exceeded 50 ms") end
+			pcall(cycle, one, acks, ctx)
+			ctx.verbs[case[3]] = real
+			ctx.now += 60
+			acks = cycle(one, acks, ctx)
+			check("cut resume: a long pause does not call it too late", ack_of(acks, "900.b1.7").unknown == true, show(ack_of(acks, "900.b1.7")))
+			ctx.now -= 60
+		end
 	end
 	check("start: with no worktree asked nothing is checked", count(world, "tree") == 2)
 	local refused = box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "go", options = options } }) })

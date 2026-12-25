@@ -2581,7 +2581,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					return if ok then text else nil
 				end, tern.plugin.data)
 				local prompt = if full ~= nil and full.payload ~= nil then full.payload.prompt else nil
-				if full ~= nil then require("./lib/new_kept").failed(ui, full.payload) end
+				if full ~= nil then
+					require("./lib/new_kept").failed(ui, full.payload)
+					save_now(roster) -- before its record goes
+				end
 				local copied = type(prompt) == "string" and prompt ~= "" and pcall(function()
 					roster.cx:copy(prompt :: string)
 				end)
@@ -2665,6 +2668,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				end, tern.plugin.data)
 				local payload = if full ~= nil then full.payload else nil
 				require("./lib/new_kept").resumed(ui, id, status == "done", if (record :: any).returned == true then nil else payload)
+				save_now(roster)
 				if (ack :: any).unknown == true then
 					-- No window said what became of it (the window puts it on the
 					-- clipboard when it refuses).
@@ -7166,7 +7170,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				if origin ~= nil then
 					local open = roster.ui.sheet
 					local form = if open == origin.sheet and open.kind == "new" and Route.extra(open).step == 2 then Route.extra(open).form else nil
-					if form == nil or form.cwd ~= cwd or form.fresh ~= nil or rosters[roster.pane] ~= roster
+					-- Nor while its agent starts: the draft would go with the form.
+					if form == nil or Route.extra(open).pending ~= nil or form.cwd ~= cwd or form.fresh ~= nil or rosters[roster.pane] ~= roster
 						or not require("./lib/start_lane").current(open, origin.visit, form.cwd) then return end
 					if prompt ~= nil and prompt ~= "" then
 						local buf = form.prompt

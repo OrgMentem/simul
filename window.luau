@@ -4856,7 +4856,10 @@ local real_verbs = {
 			return true, nil
 		end)
 	end,
-	can_worktree = function(_cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+	can_worktree = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		-- What `open_omp` would refuse in any case comes first.
+		local away = Jump.away(cx)
+		if away ~= nil then return false, away end
 		local Worktree = require("./lib/new_worktree")
 		Worktree.ask(tern, cwd, function(code, why: string?, now_cx: WindowCx?)
 			local refusal = Worktree.refusal(code, why)

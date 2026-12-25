@@ -495,6 +495,14 @@ function Cases.run(R)
 	tap("sheet-cancel") -- Esc and a click outside
 	settle()
 	check("Esc keeps the message", ui.sheet == nil and #ui.new_kept == 1)
+	local buf = ui.new_kept[1].prompt
+	TextEdit.insert(buf, "x")
+	TextEdit.key(buf, { name = "backspace" }, false)
+	check("typing makes a history", buf.undo ~= nil)
+	tap("sheet-new")
+	tap("sheet-cancel")
+	settle()
+	check("a kept message has no history", ui.new_kept[1].prompt.undo == nil and ui.new_kept[1].prompt.redo == nil and ui.new_kept[1].prompt.text == "a long first message")
 	tap("sheet-new", "/work/other")
 	check("New agent on another project opens empty", form().form.cwd == "/work/other" and form().form.prompt.text == "")
 	tap("sheet-cancel")
@@ -533,7 +541,11 @@ function Cases.run(R)
 	tap("sheet-cancel")
 	settle()
 	check("a form whose start is on its way keeps nothing", ui.new_kept == nil)
+	local save, saves = (H.cx :: any).save, 0
+	;(H.cx :: any).save = function(...) saves += 1; return save(...) end
 	R.absorb(r, started, { status = "failed", gen = "window", at = os.time(), detail = "no folder" })
+	check("its message is saved before the record goes", saves > 0)
+	;(H.cx :: any).save = save
 	check("the start failed after the form closed: its message is kept", #ui.new_kept == 1 and ui.new_kept[1].prompt.text == "start me")
 	tap("sheet-new")
 	check("and opens on its project", form().step == 2 and form().form.cwd == "/work/papyrus" and form().form.prompt.text == "start me")

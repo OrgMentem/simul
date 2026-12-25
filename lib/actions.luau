@@ -2361,9 +2361,10 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx): (C
 		local ack: C.Ack?
 		-- A long text waits in a file beside the outbox (lib/spill.luau).
 		local full, gone = Spill.load(record, ctx.read, ctx.data or "")
-		-- A record already at work (a wait, a form, a wake) has its own limits.
+		-- A record already at work (a wait, a form, a wake, an open that Tern
+		-- stopped: `once`) has its own limits.
 		local late = late_after(record)
-		if late ~= nil and (ctx.now - record.at <= late or waits[record.id] ~= nil or forms[record.id] ~= nil or wakes[record.id] ~= nil) then
+		if late ~= nil and (ctx.now - record.at <= late or waits[record.id] ~= nil or forms[record.id] ~= nil or wakes[record.id] ~= nil or begun[record.id] ~= nil) then
 			late = nil
 		end
 		-- An expired resume is late too: its message goes to the clipboard.

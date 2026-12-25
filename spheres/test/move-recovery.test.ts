@@ -285,3 +285,19 @@ test("Retry finishes a move that an edit after a prepared Kit receipt left faile
 	put(file, { ...JSON.parse(fs.readFileSync(file, "utf8")), failed: [{ id: "spheres", why: "The move no longer proves the Kit receipt" }] });
 	expect(d.json(["apply", "--exec-id", id, "--only", "spheres"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
 });
+
+// A recovery publishes the policy again when it finds the text from before the move, and the receipt that the
+// stopped run prepared still names the first one.
+test.each(["edited", "restored"])("Recover finishes a move after a prepared Kit receipt and an %s spheres file", change => {
+	const d = f = fixture(), kit = kitCommand(d);
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: d.from }] });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const before = fs.readFileSync(d.spheres, "utf8");
+	const stopped = d.cmd(["apply", "--plan", "-", "--exec-id", "recovery"], d.plan(), { SIMUL_MOVE_TEST_CRASH: "prepared:kit-receipt" });
+	expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
+	if (change === "restored") fs.writeFileSync(d.spheres, before);
+	else put(d.spheres, { ...JSON.parse(fs.readFileSync(d.spheres, "utf8")), lists: { Saved: { items: ["tool:edit"] } } });
+	expect(d.json(command)).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).spheres[0].projects_folder).toBe(d.to);
+});

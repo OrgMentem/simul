@@ -223,7 +223,8 @@ do
 		{"name":"remote","auto_adds":[{"kind":"remote","value":"example.com/shared/*"}]}
 	],"placements":{"/linked-placement":"placed"}}]], [git] = "",
 		[git .. "/config"] = '[remote "origin"]\nurl = https://example.com/private/repo\n' }
-	local paths = { ["/linked-projects"] = "/real/projects", ["/linked-placement"] = "/elsewhere", ["/session-link"] = "/elsewhere" }
+	local paths = { ["/linked-projects"] = "/real/projects", ["/linked-placement"] = "/elsewhere", ["/session-link"] = "/elsewhere",
+		[home .. "/checkouts"] = "/mnt/checkouts" }
 	local seen = {}
 	local marker_batches, partial = {}, false
 	local fake = { getenv = io.getenv, now = io.now, fs = {
@@ -319,8 +320,8 @@ do
 		files[state] = '{"bases":[{"id":"b","dir":"' .. dir .. '"}],"checkouts":[{"name":"fix","base":"b"}]}'
 	end
 	files[config] = [[{"version":2,"spheres":[{"name":"work","projects_folder":"/disk/repo"},{"name":"other","projects_folder":"/disk/other"}]}]]
-	files[home .. "/checkouts"], files["/repo-link"], files["/disk/other"] = "", "", ""
-	paths[home .. "/checkouts"], paths["/repo-link"] = "/mnt/checkouts", "/disk/repo"
+	files["/repo-link"], files["/disk/other"] = "", ""
+	paths["/repo-link"] = "/disk/repo"
 	paths[home .. "/checkouts/fix"], paths[home .. "/checkouts/fix/src"] = "/mnt/checkouts/fix", "/mnt/checkouts/fix/src"
 	source("/repo-link")
 	active[5] = { pane = 5, cwd = home .. "/checkouts/fix" }
@@ -352,4 +353,20 @@ do
 	assert(folder() == "work", "a past folder follows its checkout's new source")
 	Store.io = get_io
 	print("ok   an ovnfs checkout follows its source folder")
+
+	-- The mount can stand still, so a poll with no agent in a checkout makes no call into it.
+	active[5], active[6], spare = nil, nil, "/new/projects/folder"
+	local mount, calls = home .. "/checkouts", 0
+	local function in_mount(path) return Spheres.under(path, mount) or Spheres.under(path, "/mnt/checkouts") end
+	local exists, read, run = fake.fs.exists, fake.fs.read, fake.run
+	fake.fs.exists = function(path) if in_mount(path) then calls += 1 end return exists(path) end
+	fake.fs.read = function(path, ...) if in_mount(path) then calls += 1 end return read(path, ...) end
+	fake.run = function(argv, opts, done)
+		for path in string.gmatch(opts and opts.stdin or "", "([^%z]*)%z") do if in_mount(path) then calls += 1 end end
+		return run(argv, opts, done)
+	end
+	for _ = 1, 3 do clock += Store.PATH_MS; poll() end
+	fake.fs.exists, fake.fs.read, fake.run = exists, read, run
+	assert(calls == 0, "polls with no agent in a checkout stay out of the ovnfs mount: " .. calls)
+	print("ok   a poll stays out of the ovnfs mount without an agent there")
 end

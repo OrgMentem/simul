@@ -1314,11 +1314,24 @@ function Spheres.ovnfs_sources(text: string, decode: ((string) -> any)?): { [str
 	return out
 end
 
-type Ovnfs = { mount: string, real: string?, file: string, sources: { [string]: string }? }
+type Ovnfs = { mount: string, file: string, sources: { [string]: string }? }
 -- One read of the state for each root cache, so for each poll.
 local ovnfs_of: { [any]: Ovnfs } = setmetatable({}, { __mode = "k" }) :: any
 local ovnfs_text: string?, ovnfs_last: { [string]: string } = nil, {}
+-- The mount's folder behind links, resolved once: ovnfs serves it over NFS, and a call into it can wait for minutes.
 local real_mounts: { [string]: string } = {}
+local mount_asked: { [string]: number } = {}
+local MOUNT_ASK_S, MOUNT_PAUSE_S = 20, 300
+
+local function real_mount(mount: string, real_folder: ((string) -> string?)?): string
+	if real_mounts[mount] == nil and real_folder then
+		-- The resolver answers later, from a child process. Without an answer, ask again after a pause.
+		local now = os.time()
+		if now - (mount_asked[mount] or 0) >= MOUNT_PAUSE_S then mount_asked[mount] = now end
+		if now - mount_asked[mount] < MOUNT_ASK_S then real_mounts[mount] = real_folder(mount) :: string end
+	end
+	return real_mounts[mount] or mount
+end
 
 -- ovnfs_source with this machine's ovnfs folders; nil also when the source
 -- folder is gone. A caller that keeps an answer for `path` must keep this too:
@@ -1343,12 +1356,7 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 	local mount = ovnfs.mount
 	if mount == "" then return nil end
 	if not Spheres.under(path, mount) then
-		if ovnfs.real == nil then
-			local real = if real_folder and exists(fs, mount) then real_folder(mount) else nil
-			if real then real_mounts[mount] = real end
-			ovnfs.real = real or real_mounts[mount] or mount
-		end
-		mount = ovnfs.real :: string
+		mount = real_mount(mount, real_folder)
 	end
 	if path == mount or not Spheres.under(path, mount) then return nil end
 	if ovnfs.sources == nil then
@@ -1361,7 +1369,8 @@ function Spheres.checkout_source(path: string, fs: any, home: string, by_root: {
 	end
 	local name = string.match(string.sub(path, #mount + 2), "^[^/]+")
 	local source = if name then (ovnfs.sources :: { [string]: string })[name] else nil
-	if name == nil or source == nil or not exists(fs, source) then return nil end
+	-- A source in the mount names no folder, so do not look for it there.
+	if name == nil or source == nil or Spheres.under(source, ovnfs.mount) or not exists(fs, source) then return nil end
 	return Spheres.ovnfs_source(path, mount, { [name] = real_folder and real_folder(source) or source })
 end
 

@@ -1,6 +1,6 @@
 --!nonstrict
 -- The open card stays with the agent it shows while a crew forms around it
--- or ends.
+-- or ends; a card whose close went is out of the keys' order.
 local H = require("./focus_runtime")
 local C = require("../../lib/contracts")
 local Model = require("../../lib/model")
@@ -208,4 +208,40 @@ return { run = function(R)
 	R.perform(r, "reply", "101", nil, nil)
 	step(R, r, { [101] = 108 }, lead_hidden)
 	check("your reply keeps the hidden lead's crew", r, "lane=needs open=108 shows=101 editing=101 text=@0")
+
+	-- A sent close: its card is not drawn until the list drops the agent, so
+	-- `j` steps past it; it is back in the order once the card shows again.
+	local Close = require("../../lib/close_undo")
+	r = start(R, {}, 101, "needs", false)
+	table.clear(H.timers)
+	R.perform(r, "sheet-close", "104", nil, nil)
+	H.clock += Close.MS
+	for _, timer in table.clone(H.timers) do
+		if timer.ms == Close.MS then timer.fn() end
+	end
+	local order = table.concat(r.order.needs, ",")
+	assert(order == "102,101,103", `a sent close is out of the order: {order}`)
+	R.perform(r, "step-card", nil, 1, nil)
+	assert(r.ui.open == 103, `j steps past the sent close: {r.ui.open}`)
+	H.clock += Close.SENT_MS
+	for _, timer in table.clone(H.timers) do
+		if timer.ms == Close.SENT_MS + 50 then timer.fn() end
+	end
+	order = table.concat(r.order.needs, ",")
+	assert(order == "102,101,104,103", `a card that shows again is in the order: {order}`)
+	print("ok crew follow: a sent close is out of the keys' order")
+
+	-- The window refused a sent close: its card and its place in the order are back.
+	r = start(R, {}, 101, "needs", false)
+	table.clear(H.timers)
+	R.perform(r, "sheet-close", "104", nil, nil)
+	H.clock += Close.MS
+	for _, timer in table.clone(H.timers) do
+		if timer.ms == Close.MS then timer.fn() end
+	end
+	local record = r.outbox[#r.outbox]
+	R.absorb(r, record.id, { id = record.id, status = "refused", at = os.time() })
+	order = table.concat(r.order.needs, ",")
+	assert(order == "102,101,104,103", `a refused close is in the order again: {order}`)
+	print("ok crew follow: a refused close is in the keys' order again")
 end }

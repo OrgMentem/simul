@@ -159,6 +159,7 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 	if s.sent ~= nil then
 		-- The sent ones show again at SENT_MS if the list still holds them.
 		hooks.api.timer(CloseUndo.SENT_MS + 50, function()
+			pcall(hooks.refresh, roster)
 			render(roster)
 		end)
 	end

@@ -149,7 +149,7 @@ do
 	check("nothing is held after the batch", CloseUndo.newest(r) == nil and not CloseUndo.held(r, 1) and not CloseUndo.held(r, 3))
 	check("the lanes' order refreshes once after the batch", #opened == held + 1, tostring(#opened - held))
 	advance(120000)
-	check("no later timer sends a close again", table.concat(sent, ",") == "1,2,3" and #opened == held + 1)
+	check("no later timer sends a close again; the sent ones' time refreshes the order", table.concat(sent, ",") == "1,2,3" and #opened == held + 2)
 	check("a sent card the list still holds shows again after SENT_MS", CloseUndo.view(r) == nil)
 end
 

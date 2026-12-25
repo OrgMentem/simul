@@ -1371,14 +1371,14 @@ end
 local function derive_search(roster: Roster, prepare_folders: boolean?)
 	Search.refresh(roster, Past.view(os.time()), Layers.view(), os.time(), prepare_folders ~= false)
 	roster.order = lane_orders(if roster.filtered ~= nil then roster.filtered.list else Search.current(roster, os.time()))
-	-- A close waiting for its undo time is out of the keyboard order: j and k
-	-- never land on its undo line (lib/close_undo.luau).
-	if (roster :: any).close_undo ~= nil then
-		local CloseUndo = require("./lib/close_undo")
+	-- A card the view leaves out for its close, held or sent, is out of the
+	-- keyboard order: j and k never land on it (lib/close_undo.luau).
+	local hidden = if (roster :: any).close_undo ~= nil then require("./lib/close_undo").view(roster) else nil
+	if hidden ~= nil then
 		for lane, panes in roster.order do
 			local kept: { number } = {}
 			for _, pane in panes do
-				if not CloseUndo.held(roster, pane) then
+				if not hidden[pane] then
 					table.insert(kept, pane)
 				end
 			end
@@ -2462,6 +2462,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
 				require("./lib/recent_closed").landed(roster.rc_landing, pane, nil)
 				require("./lib/close_undo").refused(roster, pane)
+				derive_search(roster)
 			end
 		elseif record.act == "start" then
 			-- A completed start closes the form; a failure keeps its project

@@ -396,6 +396,9 @@ class Planner {
 	}
 	moveFile(from: string, to: string, source: Owner, dest: Owner, occupied = false, stagedItem?: NodeEvidence) {
 		if (from === to || under(to, from)) refuse(`The target is inside the source: ${to}`);
+		// A disk that ignores letter case finds the source itself at the new name.
+		if (path.dirname(from) === path.dirname(to) && from !== to && stat(to) && stat(to)!.ino === stat(from)?.ino)
+			refuse(`This disk treats ${path.basename(from)} and ${path.basename(to)} as one name. Rename it to another name first, then to ${path.basename(to)}.`);
 		if ((exists(to) || exists(dest.physical)) && !occupied) refuse(`The target already exists: ${to}`);
 		const splitStow = dest.kind === "stow" && occupied && real(to) === to && stat(to)?.isDirectory();
 		const srcChez = source.kind === "chezmoi" ? source.enrollment.config : null;

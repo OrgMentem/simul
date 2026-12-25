@@ -353,6 +353,18 @@ test("an edit picks the item it names when another bundle links to the same skil
 	} finally { f.close(); }
 });
 
+// Only a disk that ignores letter case, as a Mac's does by default, finds the item at its new name.
+test.if(process.platform === "darwin")("a rename that changes only letter case says why and how to do it", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "Review");
+		f.refuse(["plan", "-"], /treats Review and review as one name\. Rename it to another name first/,
+			{ op: "rename", path: file, fields: { name: "review" } });
+		expect(fs.readdirSync(path.join(f.a, "skills"))).toEqual(["Review"]);
+	} finally { f.close(); }
+});
+
 test("a rename keeps an item whose skills folder links to the renamed item's folder", () => {
 	const f = fixture();
 	try {

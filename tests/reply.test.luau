@@ -1191,4 +1191,30 @@ end
 check("lost: a text of 40 characters is whole", Reply.lost("  " .. string.rep("é", 40) .. " \nmore", "why") == "Not sent, why: " .. string.rep("é", 40))
 check("lost: a longer one is cut", Reply.lost(string.rep("é", 41), "why") == "Not sent, why: " .. string.rep("é", 40) .. "…")
 
+-- A quick reply beside a field that may have arrived leaves its warning.
+do
+	for _, mode in { false, "steer" } do
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(19), 1000)
+		typed(draft, "deploy now")
+		draft.state, draft.detail = "unconfirmed", "Delivery not confirmed"
+		local record = Reply.action(ui, draft, 9, 1000, "continue", nil, mode or nil)
+		Reply.on_ack(draft, { status = if mode then "queued" else "sent", gen = "g1", at = 1001, dispatch = { draft = record.id } })
+		check("a quick reply " .. (if mode then "to a working agent " else "") .. "leaves the field's warning", draft.buf.text == "deploy now"
+			and draft.state == "unconfirmed" and draft.detail == "Delivery not confirmed", draft.state)
+		local saved = Reply.restore(Reply.dump(draft))
+		check("and a reload keeps it", saved.state == "unconfirmed", saved.state)
+	end
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(20), 1000)
+	typed(draft, "deploy now")
+	draft.state, draft.detail = "unconfirmed", "Delivery not confirmed"
+	local record = Reply.action(ui, draft, 9, 1000, "continue")
+	Reply.on_ack(draft, { status = "not_delivered", detail = "full", gen = "g1", at = 1001, dispatch = { draft = record.id } })
+	check("a quick reply that fails says its own", draft.state == "not_delivered" and draft.detail == "Not delivered: full", draft.detail)
+	local saved = Reply.restore(Reply.dump(draft))
+	Reply.set_aside(saved, "a1")
+	check("and the field's text keeps its warning in a row", saved.flights[1].state == "unconfirmed", saved.flights[1].state)
+end
+
 T.done()

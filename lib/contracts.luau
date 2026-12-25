@@ -1943,6 +1943,9 @@ export type Draft = {
 	-- should be pinned at the top of the composer, but leave the composer
 	-- empty").
 	flights: { Flight }?,
+	-- The warning on the field's text, kept while another message goes beside
+	-- it (lib/reply.luau `Reply.doubt`).
+	doubt: { text: string, state: Status, detail: string? }?,
 	recalling: string?, -- the queued send a recall is on its way for (not saved)
 	failed_at: number?, -- epoch s the send last failed, for the failure glyph's one shake (not saved)
 	sent_at: number?, -- epoch s the send was last taken, for the arrow's or chip's one send flourish (not saved)

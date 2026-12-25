@@ -687,6 +687,13 @@ local function field_rules(R)
 	local function row() return { id = "f", text = "queued words", state = "not_sent", detail = "Not sent: it failed", at = 1 } end
 
 	local r, draft = card()
+	draft.state, draft.detail = "unconfirmed", "Delivery not confirmed"
+	R.send(r, 105, "continue")
+	local sends = 0
+	for _, rec in r.outbox do if rec.act == "send" then sends += 1 end end
+	check("a quick reply asks nothing about the field's text", sends == 1 and draft.armed == nil and draft.buf.text == "fix", sends)
+
+	r, draft = card()
 	draft.flights = { row() }
 	draft.resend = { prompt = "Go", turn = "t", before = { buf = { text = "" } } }
 	R.send(r, 105)

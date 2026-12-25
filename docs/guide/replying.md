@@ -359,6 +359,7 @@ A confirmed typed reply clears the draft if you have not changed it, while a
 [quick reply](reply-actions.md#quick-replies) leaves the draft alone. The
 same text as your last send goes with one send. Resending a reply whose
 delivery is uncertain asks first, because the message can arrive twice;
-check the pane before you confirm.
+check the pane before you confirm. A quick reply beside such a draft goes with
+one send, and the draft keeps its warning.
 [Troubleshooting](../reference/troubleshooting.md#a-reply-shows-a-delivery-notice)
 explains each delivery notice.

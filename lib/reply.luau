@@ -149,29 +149,53 @@ function Reply.put_above(draft: C.Draft): any?
 	return before.buf
 end
 
+-- Why a row waits, where no send left a warning on it.
+local ASIDE = "Not sent: set aside for a question"
+local SWAPPED = "Not sent: swapped for the text you took back"
+local CONSOLE = "Not sent: typed for a console"
+
+-- Whether a field's or a row's state is a send's warning, which stays with its
+-- text.
+local function warns(state: string, detail: string?): boolean
+	return state ~= "draft" and state ~= "sent" and state ~= "done" and not IN_FLIGHT[state]
+		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE
+end
+
+-- Keeps the warning on the field's text while another message goes beside it
+-- (`on_ack` puts it back).
+function Reply.doubt(draft: C.Draft)
+	draft.doubt = { text = draft.buf.text, state = draft.state, detail = draft.detail }
+end
+
+-- The state of `text` in the draft's field: the one kept for it (`doubt`),
+-- else the field's.
+local function state_of(draft: C.Draft, text: string): (C.Status, string?)
+	local doubt = draft.doubt
+	if doubt ~= nil and doubt.text == text then return doubt.state, doubt.detail end
+	return draft.state, draft.detail
+end
+
 -- Puts `buf`'s text in a row of `draft`, bound to console `console` when it
--- was typed for one. A warning a send left on the field goes with it, else the
--- row says `why`.
+-- was typed for one. A warning a send left on it goes with it, else the row
+-- says `why`.
 local function set_row(draft: C.Draft, id: string, buf: any, console: string?, why: string)
 	if string.find(buf.text, "%S") == nil then return end
-	local state = draft.state
-	local warned = state ~= "draft" and state ~= "sent" and state ~= "done" and not IN_FLIGHT[state]
+	local state, detail = state_of(draft, buf.text)
+	local warned = warns(state, detail)
 	local flights = draft.flights or {}
 	draft.flights = flights
 	table.insert(flights, { id = id, text = buf.text, images = buf.images, pastes = buf.pastes,
 		console = if console ~= nil then { id = console, text = buf.text } else nil,
 		state = if warned then state else "not_sent",
-		detail = if warned then draft.detail else why, at = os.time() } :: any)
+		detail = if warned then detail else why, at = os.time() } :: any)
 end
-
-local ASIDE = "Not sent: set aside for a question"
 
 -- Before an edit of a sent message takes the field: text typed for a console
 -- waits in a row, with its console. Under the message it would go to the agent.
 function Reply.park_console(draft: C.Draft)
 	local console = Reply.console(draft)
 	if console == nil then return end
-	set_row(draft, "console:" .. #(draft.flights or {}) .. ":" .. tostring(os.time()), draft.buf, console, "Not sent: typed for a console")
+	set_row(draft, "console:" .. #(draft.flights or {}) .. ":" .. tostring(os.time()), draft.buf, console, CONSOLE)
 	TextEdit.set(draft.buf, "")
 	draft.buf.images, draft.buf.pastes, draft.console = nil, nil, nil
 end
@@ -800,6 +824,13 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	end
 	local id = roster_pane .. "." .. ui.gen .. "." .. ui.counter
 	ui.counter += 1
+	-- A quick reply beside a text that may have arrived leaves its warning;
+	-- a send of the field ends the one kept.
+	if text == nil then
+		draft.doubt = nil
+	elseif draft.state == "unconfirmed" then
+		Reply.doubt(draft)
+	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
 	draft.sent_edited, draft.unsure_seen = nil, nil
 	draft.sent_console = if answer ~= nil and answer.input ~= nil then true else nil
@@ -1008,6 +1039,14 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		if status ~= "unconfirmed" then
 			draft.failed_at = os.time()
 		end
+	end
+	-- The field's own warning outlasts a message that went beside it; a
+	-- message that failed says its own first.
+	local doubt = draft.doubt
+	if doubt ~= nil and doubt.text == draft.buf.text and (draft.state == "sent" or draft.state == "draft") then
+		draft.state, draft.detail = doubt.state, doubt.detail
+		-- The send is over: its ack again finds no draft.
+		draft.id, draft.sent_text = nil, nil
 	end
 	-- A new state is news again (lib/composer_mark.luau `unsure`).
 	if draft.state ~= was then
@@ -1330,6 +1369,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		stopping = draft.stopping,
 		held_session = draft.held_session,
 		flights = draft.flights,
+		doubt = draft.doubt,
 		outcome_at = draft.outcome_at,
 		at = draft.at,
 	}
@@ -1416,6 +1456,8 @@ function Reply.restore(raw: any): C.Draft?
 		-- safe to send without another Send.
 		after_turn = nil,
 		flights = read_flights(raw.flights),
+		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
+			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
 	return restored
 end

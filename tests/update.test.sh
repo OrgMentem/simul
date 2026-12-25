@@ -619,8 +619,8 @@ check "and the stuck link stays" leads "$lbin" "$lstore/current/spheres/../bin/s
 # installed copy goes back, not the clone's commit. omp runs the installed
 # copy's feed, so the retry asks for omp restarts only when the new
 # release's feed differs from that copy's.
-for pass in KILL TERM KILL-feed; do
-	sig=${pass%-feed}
+for pass in KILL TERM KILL-feed KILL-history; do
+	sig=${pass%-*}
 	crel=$tmp/crash-$pass
 	cdata=$tmp/crash-data-$pass
 	q clone --branch release "$remote" "$crel"
@@ -630,6 +630,7 @@ for pass in KILL TERM KILL-feed; do
 	case $pass in
 		KILL) v=1.7.0 feed=0; publish "$v" ;;
 		TERM) v=1.7.1 feed=0; publish "$v" ;;
+		KILL-history) v=1.7.3 feed=0; echo "history $v" >"$src/omp/history.ts"; publish "$v" ;;
 		*) v=1.7.2 feed=1; publish "$v" "" "feed $v" ;;
 	esac
 	SIMUL_UPDATE_TEST_CRASH=$sig sh "$script" run install "$crel" "$cdata" "$cli" "$v" >/dev/null 2>&1
@@ -648,6 +649,23 @@ for pass in KILL TERM KILL-feed; do
 	check "the second run after SIG$sig installs $v" test "$(tail -n 1 "$tmp/installs")" = "--force \"$v\" clean nogit"
 	rm -f "$cdata/update-feed"
 done
+
+# Only what omp loads asks for a restart, not the history reader beside it.
+hrel=$tmp/rules-clone
+hdata=$tmp/rules-data
+q clone --branch release "$remote" "$hrel"
+ln -sf "$hrel/omp/simul-feed.ts" "$PI_CODING_AGENT_DIR/extensions/simul-feed.ts"
+cp "$hrel/plugin.toml" "$copy/" && rm -rf "$copy/omp" && cp -R "$hrel/omp" "$copy/"
+echo 'history 1.8.0' >"$src/omp/history.ts"
+publish 1.8.0
+sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.0 >/dev/null
+check "a release that changes only the history reader installs" test "$(field "$hdata/update-run.txt" state)" = done
+check "and asks for no omp restart" test "$(field "$hdata/update-run.txt" feed)" = 0
+echo 'turns 1.8.1' >"$src/omp/turns.ts"
+publish 1.8.1
+sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.1 >/dev/null
+check "a release that changes the feed's rules installs" test "$(field "$hdata/update-run.txt" state)" = done
+check "and asks for omp restarts" test "$(field "$hdata/update-run.txt" feed)" = 1
 
 notes_file=$tmp/CHANGELOG.md
 printf '## Changes in 1.6.1\n\n- **A change.** More detail.\n' >"$notes_file"

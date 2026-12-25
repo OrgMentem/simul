@@ -1,6 +1,7 @@
 // The outline file (Simul's rewind page) and its rewind shortcut, on
 // synthetic branches. All writes stay in a disposable temp folder.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -97,6 +98,18 @@ const outlinePath = path.join(dir, "outline.outline");
 const readOutline = () => JSON.parse(fs.readFileSync(outlinePath, "utf8"));
 
 try {
+	// omp loads the extension through the installer's link, in a folder without
+	// the files it imports: they are found beside the file the link names.
+	const extensions = path.join(dir, "extensions");
+	const env = { ...process.env, OMP_EXTENSIONS_DIR: extensions };
+	const installed = spawnSync("/bin/sh", [path.join(import.meta.dir, "..", "omp", "install.sh")], { env, encoding: "utf8" });
+	assert.equal(installed.status, 0, installed.stderr);
+	// The path is known only here, so the import is dynamic.
+	const load = spawnSync(process.execPath, ["-e", "process.stdout.write(typeof (await import(process.env.LINK)).default)"],
+		{ cwd: dir, env: { ...env, LINK: path.join(extensions, "simul-feed.ts") }, encoding: "utf8" });
+	assert.equal(load.stdout, "function", load.stderr);
+	console.log("ok   extension: loads through the installer's link from another folder");
+
 	// Import after setting the test folder: the module captures its path at load time.
 	const { default: install, outlineOf } = await import("../omp/simul-feed.ts");
 
@@ -288,6 +301,21 @@ try {
 	assert.equal(file.users, 2);
 	console.log("ok   writer: atomic 0600 file beside the feed file, debounced, skipped when unchanged");
 
+	// A rewind can end where the outline already says: to the last reply with text, while only tool calls
+	// followed it. The outline is written again, so its `at` tells the history reader the move is newer.
+	assistant([call("bash")]);
+	handlers.get("message_end")!({ message: branch.at(-1)!.message }, ctx);
+	flush();
+	const left = branch.at(-1)!.id;
+	branch = branch.slice(0, -1);
+	fs.writeFileSync(outlinePath, JSON.stringify({ ...file, at: 0 }));
+	handlers.get("session_tree")!({ oldLeafId: left, newLeafId: u }, ctx);
+	flush();
+	file = readOutline();
+	assert.equal(file.leaf, u);
+	assert.ok(file.at > 0, "written again, with a new time");
+	console.log("ok   writer: a tree move writes the outline also when it says the same");
+
 	// The shortcut: reads and removes the window's request, answers beside the feed file.
 	const shortcut = shortcuts.get("alt+z")!;
 	const requestPath = path.join(dir, "outline.rewind");
@@ -391,9 +419,28 @@ try {
 	editor = "";
 	console.log("ok   shortcut: text typed during the rewind stays in the composer");
 
+	// What history.ts writes for Simul lies in a folder of the session's own.
+	const history = path.join(dir, "history", "outline");
+	const orphan = path.join(dir, "history", "gone");
+	for (const folder of [history, orphan]) {
+		fs.mkdirSync(folder, { recursive: true });
+		fs.writeFileSync(path.join(folder, "index.json"), "{}");
+	}
+	for (const [id, timer] of [...timers]) {
+		if (timer.ms !== 5000) continue;
+		timers.delete(id);
+		timer.fn();
+	}
+	// The sweep is not awaited: its file calls take a few turns of the loop.
+	for (let i = 0; i < 1000 && fs.existsSync(orphan); i += 1) await fs.promises.stat(dir);
+	assert.ok(!fs.existsSync(orphan), "a sweep removes the history of a session with no feed file");
+	assert.ok(fs.existsSync(history));
+	console.log("ok   writer: a sweep removes a history folder that has no feed file");
+
 	handlers.get("session_shutdown")!({}, ctx);
 	assert.ok(!fs.existsSync(outlinePath), "the outline goes with the feed file");
-	console.log("ok   writer: shutdown removes the outline with the feed file");
+	assert.ok(!fs.existsSync(history), "and so does its history folder");
+	console.log("ok   writer: shutdown removes the outline and the history folder with the feed file");
 } finally {
 	fs.rmSync(dir, { recursive: true, force: true });
 	if (previous === undefined) delete process.env.SIMUL_FEED_DIR;

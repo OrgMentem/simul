@@ -76,6 +76,10 @@ Check these files to see what Simul keeps or reads on your device.
   For the rewind on the card, `<session>.outline` holds the text of up to
   60 turns: messages from you and from other agents, omp's answers and a line
   from each compaction summary.
+  For the [conversation in an open card](../guide/agents-view.md#read-the-whole-conversation),
+  the folder `history/<session>/` holds the text of its messages and answers, and
+  the steps that you opened. Simul writes it from omp's session file when you open
+  the card, and earlier for an agent that another agent wrote to.
   The feed removes a session's files when omp closes it.
   After a crash, the next omp that starts removes the files.
 - Messages between agents, and the first prompt of a spawned agent, wait in

@@ -28,6 +28,6 @@ cat > "$out/host.luau" <<'LUA'
 require("./lib/remote_service").install(tern)
 LUA
 cp "$root/lib/remote_service.luau" "$root/lib/transcript_reader.luau" "$root/lib/deadline.luau" "$out/lib/"
-cp "$root/omp/simul-feed.ts" "$root/omp/install.sh" "$out/omp/"
+cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/install.sh" "$out/omp/"
 cp "$root/tools/omp-agent-dir.sh" "$out/tools/"
 echo "wrote $out (Simul $version)"

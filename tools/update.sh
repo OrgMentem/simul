@@ -478,8 +478,15 @@ run() {
 	# The clone's own feed changed: an omp started since the earlier pull
 	# loaded the clone's. A retry also compares the installed copy's feed
 	# below, as an omp started before that pull loaded that one.
+	# The feed is what omp loads: the extension and the rules it imports.
+	feed_differs() {
+		for name in simul-feed.ts turns.ts; do
+			[ ! -e "$1/$name" ] && [ ! -e "$2/$name" ] || cmp -s "$1/$name" "$2/$name" || return 0
+		done
+		return 1
+	}
 	new_feed=0
-	if ! git -C "$src" diff --quiet "$old" "$new" -- omp/ 2>/dev/null && feed_linked; then
+	if ! git -C "$src" diff --quiet "$old" "$new" -- omp/simul-feed.ts omp/turns.ts 2>/dev/null && feed_linked; then
 		new_feed=1
 	fi
 	if [ "$kind" = install ]; then
@@ -490,7 +497,7 @@ run() {
 		# beside it.
 		export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") || fail_install "Cannot make a temporary folder"
 		git -C "$src" archive "$new" | tar -x -C "$export_dir" 2>"$err" || fail_install "Cannot export the release: $(last "$err")"
-		if [ "$new_feed" = 0 ] && [ "$behind" = 1 ] && ! diff -rq "$plugins/simul/omp" "$export_dir/omp" >/dev/null 2>&1 && feed_linked; then
+		if [ "$new_feed" = 0 ] && [ "$behind" = 1 ] && feed_differs "$plugins/simul/omp" "$export_dir/omp" && feed_linked; then
 			new_feed=1
 		fi
 		if [ "$fresh" = 1 ] || [ "$behind" = 1 ]; then

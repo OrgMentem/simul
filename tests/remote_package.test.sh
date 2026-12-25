@@ -21,4 +21,7 @@ for module in $(sed -n 's|.*require("./\([a-z_]*\)").*|\1|p' "$dir"/out/lib/*.lu
 	[ -f "$dir/out/lib/$module.luau" ] || { echo "FAIL $module.luau is missing"; exit 1; }
 done
 [ -f "$dir/out/omp/simul-feed.ts" ] && sh -n "$dir/out/omp/install.sh"
+for module in $(sed -n 's|.*from "\./\([A-Za-z0-9_.-]*\)".*|\1|p' "$dir"/out/omp/*.ts); do
+	[ -f "$dir/out/omp/$module" ] || { echo "FAIL $module is missing"; exit 1; }
+done
 echo 'ok the remote package'

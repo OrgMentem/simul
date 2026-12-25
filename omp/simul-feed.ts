@@ -17,6 +17,13 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+// What the history reader (history.ts) reads the same way.
+import {
+	addKind, answerRows, ASK_CANCELLED, callItem, clip, compactionTitle, editOf, endsTurn, ENVELOPE, entryAt, FULL_CHARS, fullOf, guestOf,
+	haltOf, hiddenPrompt, inputPaths, ircOpening, isEmpty, isoToS, joinsTurn, line, moreOf, msToS, narrationOf, NON_WS, num, obj, OMP_USER_INTERRUPT, OUT_CHARS, outputTail,
+	passwordNames, promptEnv, PROVIDER_REFUSAL, round3, str, summaryGoals, targetOf, textOf, thoughtItem, TOOL_CHARS, WS,
+	type Halt, type IrcStart, type Obj, type PromptEnv, type StreamItem,
+} from "./turns.ts";
 
 const SCHEMA = 1;
 const WRITER = "tern-radar-feed";
@@ -93,11 +100,6 @@ const REPLAY_ENTRIES = 4000;
 // Session entries walked back from a later reply to the reply before it.
 const AFTER_WALK = 2000;
 
-// omp's errorMessage on a turn the user stopped (USER_INTERRUPT_LABEL in omp;
-// Simul's lib/omp_words.luau OmpWords.USER_INTERRUPT). Other aborts are omp's own: its resume
-// notice after a process exit, a failed streaming edit preview.
-const OMP_USER_INTERRUPT = "Interrupted by user";
-
 // Characters (Unicode code points), as Simul's lib/contracts.luau LIMIT.
 const LIMIT = {
 	text: 600, // turn.last.text
@@ -106,21 +108,14 @@ const LIMIT = {
 	final_tail: 6000, // turn.last.final_tail (LIMIT.reply_tail); the tail of each earlier reply
 	guard_tail: 1500, // a later earlier reply's tail when the size guard needs room (LIMIT.reply_later)
 	replies: 4, // turn.replies: the first and the newest after it (LIMIT.replies)
-	after_kinds: 4, // kinds of hidden message before a later reply (LIMIT.after_kinds)
-	after_kind: 40, // one such kind (LIMIT.after_kind)
-	guest: 64, // turn.guest (Contracts.read_guest)
 	say: 400,
-	tool: 120,
-	tool_full: 600,
+	tool: TOOL_CHARS,
 	tools: 8,
 	stream_items: 60,
 	steers: 16, // turn.steers: another agent's messages omp took into the running turn, the newest kept (LIMIT.steers)
 	asks: 16, // requests that expect this agent's reply and have none yet, and its own questions, the newest kept (the report answers them)
 	sent: 64, // this agent's own hands, by id, with whether each expected a reply (turn.re_question), the newest kept
 	stream_text: 2000,
-	stream_think: 1200,
-	stream_title: 120,
-	call_out: 600,
 	prompt: 2000,
 	answered: 8, // turn.answers: one `ask` call's fields (LIMIT.answered)
 	answer_text: 600, // one field's answer (LIMIT.answer_text); its question takes LIMIT.question
@@ -147,8 +142,6 @@ const LIMIT = {
 // The parts of omp's extension API this file uses. omp passes its real
 // ExtensionAPI / ExtensionContext; every field is optional because older omp
 // builds lack some of them.
-type Obj = Record<string, unknown>;
-
 // One slash command of omp's catalog: its name and the source omp gives
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
@@ -283,14 +276,6 @@ interface FeedApi {
 	pi?: { VERSION?: unknown; settings?: unknown };
 }
 
-function obj(value: unknown): Obj | undefined {
-	return value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Obj) : undefined;
-}
-
-function str(value: unknown): string | null {
-	return typeof value === "string" && value !== "" ? value : null;
-}
-
 // The job a tool result names when omp moved the call to the background: the
 // call runs on. Null for a result that ends its call.
 function backgroundJob(details: unknown): string | null {
@@ -298,22 +283,13 @@ function backgroundJob(details: unknown): string | null {
 	return job?.state === "running" ? str(job.jobId) : null;
 }
 
-function num(value: unknown): number | null {
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
 // ---------------------------------------------------------------------------
 // Text helpers: ports of Simul's lib/progress.luau and lib/transcript.luau
 // so the file's derived values equal what the transcript reader derives.
 
-const WS = "[ \\t\\n\\v\\f\\r]";
-const WS_RUN = new RegExp(`${WS}+`, "g");
-const NON_WS = /[^ \t\n\v\f\r]/;
 const PREFIX = new RegExp(`^${WS}*\\[([^\\]\\n]+) session\\]`);
 const HEADING = new RegExp(`^#+${WS}*`);
 
-type PromptEnv = { id: string; from_pane: number; from_title: string; expects_reply: boolean; reply_to?: string };
-type IrcStart = { id: string; from: string; label?: string };
 type Hand = { to: number; at: number; id?: string; expects_reply?: boolean; reply_to?: string; delivered?: true };
 type MessageArgs = { to: string; text: string; expects_reply?: boolean; reply_to?: string };
 // What a message is to its receiver (FEED.md §9): its envelope says so in words.
@@ -346,9 +322,6 @@ const SPAWN_ENV = "SIMUL_SPAWN";
 const LINEAGE = "tern-radar-lineage";
 // A worker's report answered this request (`reply_to`): a replay keeps it answered.
 const REPORTED = "simul-answered";
-// omp's session entry for a refused message (omp 19.4.10 PROVIDER_REFUSAL_CUSTOM_TYPE):
-// it keeps no assistant message for it.
-const PROVIDER_REFUSAL = "provider_refusal";
 // omp's entry for a to-do list changed outside the `todo` tool.
 const TODO_EDIT = "user_todo_edit";
 type Lineage = { parent_session: string; parent_pane: number; reports_to: "parent" | "user"; spawn_id: string; at: number };
@@ -602,8 +575,6 @@ const OUTLINE_TURNS = 60;
 // filling the file on its own, so the byte cap always leaves the newest turn.
 const OUTLINE_BYTES = 524288;
 const OUTLINE_TEXT = 32000;
-const OUTLINE_COMPACTION = 200;
-const EDIT_TOOLS: Record<string, true> = { edit: true, write: true, ast_edit: true };
 // An answer row's `tail` and `tail_edits`: the steps (and edits among them)
 // from that answer's own tool calls on, which a rewind to it takes out.
 // `unsure` (`tail_unsure`): an edit among them runs or failed, so it may have
@@ -614,20 +585,6 @@ export type OutlineRow =
 	| { id: string; k: "compaction"; text: string; before?: string; tokens?: number };
 // The file's object less `at`, which the writer adds.
 export type Outline = { schema: 1; session_id: string; leaf: string | null; users: number; earlier: number; rows: OutlineRow[] };
-
-// What a call changed, by lib/steps.luau's rules: an edit, nothing, or not
-// known. `failed`: its result's error flag, or how omp ended it, undefined
-// while it has no result.
-function editOf(part: Obj, failed: boolean | Halt | undefined, running: boolean): "edit" | "none" | "unsure" {
-	const name = part.name;
-	if (typeof name !== "string" || !Object.hasOwn(EDIT_TOOLS, name)) return "none";
-	const path = str(obj(part.arguments)?.path);
-	// A write to agent:// is a message, one to proc:// stops or feeds a job.
-	if (failed === "skipped" || (name === "write" && path !== null && /^(agent|proc):\/\//.test(path))) return "none";
-	// A failed call may have landed: a part of an `edit`, a `write` stopped
-	// after the file was written.
-	return failed === true || failed === "stopped" || (failed === undefined && running) ? "unsure" : "edit";
-}
 
 function isUserEntry(entry: Obj | undefined): boolean {
 	return entry?.type === "message" && obj(entry.message)?.role === "user";
@@ -672,10 +629,6 @@ function hasText(content: unknown): boolean {
 		const part = obj(item);
 		return part?.type === "text" && typeof part.text === "string" && NON_WS.test(part.text);
 	});
-}
-
-function entryAt(entry: Obj): number | null {
-	return round3(isoToS(entry.timestamp) ?? msToS(obj(entry.message)?.timestamp));
 }
 
 export function outlineOf(branch: readonly unknown[], sessionId: string): Outline {
@@ -828,15 +781,6 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	return { ...head, earlier: skipped, rows: turns.slice(dropped).flatMap(turn => turn.rows) };
 }
 
-// A compaction row's title: the summary's first goal, else its first line
-// that is not a heading.
-function compactionTitle(summary: string): string {
-	const goal = summaryGoals(summary)[0];
-	if (goal !== undefined) return clip(goal, OUTLINE_COMPACTION);
-	const first = summary.split("\n").find(l => NON_WS.test(l) && !/^\s*#{1,6}(?:\s|$)/.test(l));
-	return line(first ?? "", OUTLINE_COMPACTION);
-}
-
 // A session's outline file sits beside its feed file.
 function outlineFile(feedFile: string): string {
 	return feedFile.replace(/\.json$/, ".outline");
@@ -860,7 +804,9 @@ const SIDE_FILES = [".outline", ".rewind", ".rewound"] as const;
 
 // The files that go with a session's feed file.
 function sideFiles(feedFile: string): string[] {
-	return SIDE_FILES.map(ext => feedFile.replace(/\.json$/, ext));
+	// Last: the folder of the conversation that history.ts writes for Simul.
+	const history = path.join(path.dirname(feedFile), "history", path.basename(feedFile, ".json"));
+	return [...SIDE_FILES.map(ext => feedFile.replace(/\.json$/, ext)), history];
 }
 
 export type RewindAnswer =
@@ -870,19 +816,6 @@ export type RewindAnswer =
 // `nonce`: the request of that rewind, which its Undo names.
 type RewindUndo = { session: string; nonce: string; from: string; to: string | null; gave: string | null };
 
-function summaryGoals(summary: string): string[] {
-	const section = /^##[ \t]+Goal[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/m.exec(summary)?.[1];
-	if (section === undefined) return [];
-	const numbered = [...section.matchAll(/^[ \t]*\d+[.)][ \t]+(.+)(?:\r?$)/gm)]
-		.slice(0, 3).map(match => line(match[1], 160));
-	if (numbered.length > 0) return numbered;
-	for (const raw of section.split(/\r?\n/)) {
-		const goal = raw.trim();
-		if (goal === "" || /^#{1,6}(?:[ \t]|$)/.test(goal)) continue;
-		return [line(goal.replace(/^[-*][ \t]+/, ""), 160)];
-	}
-	return [];
-}
 function summaryCover(branch: Obj[], index: number, summary: string): number {
 	const tokens = new Set<string>();
 	let messages = 0;
@@ -1140,42 +1073,6 @@ function paneName(pane: Obj): string {
 	const title = str(pane.title) ?? "";
 	return /([A-Z0-9_-]+): /.exec(title)?.[1] ?? clip(title, 40);
 }
-const ENVELOPE = /^\[simul_message id: ([A-Za-z0-9_-]{1,64}); from: ([0-9]+); title: ([^;\]\r\n]*); reply: (yes|no); re: (-|[A-Za-z0-9_-]{1,64})\](?:\r?\n|$)/;
-
-function promptEnv(text: string): PromptEnv | undefined {
-	const match = ENVELOPE.exec(text);
-	if (!match) return;
-	const pane = Number(match[2]);
-	if (!Number.isSafeInteger(pane) || pane <= 0) return;
-	return { id: match[1], from_pane: pane, from_title: clip(match[3], 200),
-		expects_reply: match[4] === "yes", ...(match[5] === "-" ? {} : { reply_to: match[5] }) };
-}
-
-// An omp message opens a turn only when the live run begins with it (FEED.md §4.3)
-// and it comes from another omp process: omp names such a sender `<pid>` or
-// `<pid>/<agent id>`. A sender of this process (a subagent's report, an
-// advisor) works for the turn that started it, so its wake goes on with that turn.
-const PEER = /^\d+(?:\/[A-Za-z0-9_.-]+)?$/;
-function ircOpening(message: Obj): { origin: IrcStart; body: string } | undefined {
-	if (message.role !== "custom" || message.customType !== "irc:incoming") return;
-	const details = obj(message.details);
-	const id = str(details?.id), from = str(details?.from), body = details?.message;
-	if (id === null || clip(id, 64) !== id || from === null || clip(from, 64) !== from || !PEER.test(from) || typeof body !== "string") return;
-	const label = typeof details?.fromLabel === "string" ? clip(details.fromLabel.replace(/[\s\u0085]+/g, " ").trim(), 200) : "";
-	return { origin: label === "" ? { id, from } : { id, from, label }, body };
-}
-
-// The name of the `/collab` guest who wrote a prompt (omp's custom message or
-// its session entry), undefined for every other message. omp attributes it to
-// the user. The guest chose the name, so it proves nothing.
-function guestOf(message: Obj | undefined): string | undefined {
-	if (message?.customType !== "collab-prompt" || message.attribution === "agent") return;
-	const name = str(obj(message.details)?.from);
-	// omp cuts a name at 64 UTF-16 units, which can leave half a character;
-	// the reader rejects a feed with one, or with a control character.
-	return (name === null ? "" : line(name.replace(/[\u0000-\u001f\u007f]|[\ud800-\udfff]/gu, " "), LIMIT.guest)) || "Guest";
-}
-
 // The prompt a receiver gives its omp for a message (FEED.md §9), built from
 // the message's fields: the envelope line that Simul parses, then the body
 // in a <simul-message> element whose first line names the author in words, then
@@ -1376,22 +1273,6 @@ function taskTitle(reply: string): string | null {
 	return icon !== undefined && /^[A-Z0-9]{2,6}$/.test(code) ? `${icon} ${code}: ${title}` : title;
 }
 
-// Progress.clip: at most `limit` code points; a cut ends in "…". Walks only
-// as far as the cut, so a long text costs no more than a short one.
-function clip(text: string, limit: number): string {
-	if (text.length <= limit) return text;
-	let count = 0;
-	let keep = 0; // end of the first limit - 1 code points
-	let full = 0; // end of the first limit code points
-	for (const ch of text) {
-		count += 1;
-		if (count > limit) return limit <= 1 ? text.slice(0, full) : `${text.slice(0, keep)}…`;
-		full += ch.length;
-		if (count < limit) keep = full;
-	}
-	return text;
-}
-
 // A prompt cut for the size guard: at most `limit` code points, but a message prompt's
 // envelope line (FEED.md §4.3) stays whole, because the reader finds the sender in it.
 // Only the text after that line is cut; a line as long as the limit leaves nothing after it.
@@ -1423,34 +1304,6 @@ function replyView(text: string): { tail: string | null; chars: number } {
 	const chars = Array.from(text);
 	const keep = LIMIT.final_tail;
 	return { tail: chars.length <= keep ? text : chars.slice(-keep).join(""), chars: chars.length };
-}
-
-// Progress.line: one line, whitespace runs as one space, trimmed by one space.
-function line(text: string, limit: number): string {
-	const flat = text.replace(WS_RUN, " ");
-	const m = /^ ?([\s\S]*?) ?$/.exec(flat);
-	return clip(m ? m[1] : flat, limit);
-}
-
-// transcript.luau narration: the text of a thinking block omp marks
-// `narration` (Claude's words to the user between calls, not its reasoning),
-// which Simul treats as the agent's text. Null for any other block.
-function narrationOf(part: Obj | null): string | null {
-	return part?.type === "thinking" && part.narration === true && typeof part.thinking === "string" && part.thinking
-		? part.thinking : null;
-}
-
-function textOf(content: unknown): string {
-	if (typeof content === "string") return content;
-	const parts: string[] = [];
-	if (Array.isArray(content)) {
-		for (const item of content) {
-			const part = obj(item);
-			const text = part?.type === "text" && typeof part.text === "string" ? part.text : narrationOf(part);
-			if (text !== null) parts.push(text);
-		}
-	}
-	return parts.join("\n");
 }
 
 // Whether omp's composer holds `text` as one of its blocks: omp joins the
@@ -1507,123 +1360,6 @@ function predictionChoices(reply: string): string[] | null {
 		out.push(text);
 	}
 	return out.length > 0 ? out : null;
-}
-
-// omp's `ask` result when you cancelled the question (Esc, or the drawer's
-// Cancel). An omp that exits ends the call with "Ask input was cancelled"
-// instead, and its restore asks again: that one is no cancel of yours. Simul
-// keeps the same words in lib/omp_words.luau.
-const ASK_CANCELLED = "Ask tool was cancelled by the user";
-
-// Whether an assistant message holds no text and no tool call.
-function isEmpty(content: unknown): boolean {
-	if (typeof content === "string") return !NON_WS.test(content);
-	if (Array.isArray(content)) {
-		for (const item of content) {
-			const part = obj(item);
-			if (part?.type === "toolCall") return false;
-			if (part?.type === "text" && typeof part.text === "string" && NON_WS.test(part.text)) return false;
-			if (NON_WS.test(narrationOf(part) ?? "")) return false;
-		}
-	}
-	return true;
-}
-
-// The most files one edit call is read to name (Contracts.LIMIT.edit_files).
-const EDIT_FILES = 50;
-
-// transcript.luau edit_paths: the files an edit's `input` names in its
-// headers, each once: sloppy mode's `@@:open path` (the path may be a JSON
-// string), else apply_patch's `*** … File:`, else hashline's `[path#TAG]`.
-function editPaths(input: string): string[] {
-	const paths = new Set<string>();
-	const sloppy = /^\s*@@:open[ \r\n]/.test(input);
-	if (sloppy) {
-		for (const match of input.matchAll(/(?:^|\n)@@:open ([^\n]*)/g)) {
-			const path = match[1].trim();
-			// As omp reads it: `… all` is no path, a quoted one is a JSON string.
-			if (/(?:^|\s)all$/i.test(path)) continue;
-			if (!path.startsWith('"')) paths.add(path);
-			else try {
-				const decoded = JSON.parse(path);
-				if (typeof decoded === "string") paths.add(decoded);
-			} catch {}
-		}
-	} else {
-		// apply_patch: a header may be indented, but not inside an update's body,
-		// where such a line is context.
-		let updating = false;
-		for (const match of input.matchAll(/(?:^|\n)([ \t]*)\*\*\* ([A-Za-z]+) File: ([^\r\n]+)/g)) {
-			if (match[1] && updating) continue;
-			updating = match[2] === "Update";
-			paths.add(match[3].trim());
-		}
-		if (paths.size === 0) for (const match of input.matchAll(/(?:^|\n)\[([^\]\n]*?)#[0-9A-Fa-f]+\]/g)) paths.add(match[1]);
-	}
-	paths.delete("");
-	return [...paths].slice(0, EDIT_FILES);
-}
-
-// The files of a call that names them only in its `input`, else none.
-function inputPaths(value: unknown): string[] {
-	const args = obj(value);
-	if (!args || typeof args.input !== "string" || ["path", "file_path", "pattern", "query", "url"].some(key => typeof args[key] === "string")) return [];
-	return editPaths(args.input);
-}
-
-// transcript.luau target_of's second result: the other files of an edit that
-// names several.
-function moreOf(value: unknown): string[] | undefined {
-	const paths = inputPaths(value);
-	return paths.length > 1 ? paths.slice(1).map(path => line(path, LIMIT.tool)) : undefined;
-}
-
-// transcript.luau halt_of: how omp ended a call that is no failure.
-type Halt = "skipped" | "stopped";
-function haltOf(details: unknown, content: unknown): Halt | undefined {
-	const d = obj(details);
-	if (d?.__synthetic === true && d.executed === false) return "skipped";
-	if (d?.__interrupted === true) return "stopped";
-	return textOf(content).startsWith("Tool was not executed because the run was aborted") ? "skipped" : undefined;
-}
-
-// transcript.luau target_of: a command's first line, else a path, pattern,
-// query or URL, else the first file an edit's input names.
-function targetOf(value: unknown): string | null {
-	const args = obj(value);
-	if (!args) return null;
-	let found: string | null = null;
-	if (typeof args.command === "string") {
-		for (const l of args.command.split("\n")) {
-			if (NON_WS.test(l)) {
-				found = l;
-				break;
-			}
-		}
-	}
-	for (const key of ["path", "file_path", "pattern", "query", "url"]) {
-		const v = args[key];
-		if (found === null && typeof v === "string") found = v;
-	}
-	if (found === null && typeof args.input === "string") found = editPaths(args.input)[0] ?? null;
-	if (found === null || found === "") return null;
-	return line(found, LIMIT.tool);
-}
-
-// transcript.luau full_of: the first non-blank text argument, cut; a write to
-// an omp `agent://` URL (a message to a subagent) gives its text or nothing,
-// never its address.
-function fullOf(value: unknown): string | null {
-	const args = obj(value);
-	if (!args) return null;
-	if (typeof args.path === "string" && args.path.startsWith("agent://") && args.content !== undefined) {
-		return typeof args.content === "string" && NON_WS.test(args.content) ? clip(args.content, LIMIT.tool_full) : null;
-	}
-	for (const key of ["command", "input", "path", "file_path", "pattern", "query", "url", "task"]) {
-		const v = args[key];
-		if (typeof v === "string" && NON_WS.test(v)) return clip(v, LIMIT.tool_full);
-	}
-	return null;
 }
 
 // After this many `$(…)` that did not end, the rest read as text: nested ones would
@@ -2199,51 +1935,11 @@ function dialogOf(value: unknown): Dialog | null {
 
 type Answer = { question: string; answer: string };
 
-// transcript.luau password_names: the names of an `ask` form's password
-// fields, whose answers the card masks as omp's own result does.
-function passwordNames(args: Obj | undefined): Set<string> {
-	const names = new Set<string>();
-	const html = args?.html;
-	if (typeof html !== "string") return names;
-	for (const tag of html.match(/<input\b[^>]*>/gi) ?? []) {
-		if (!/\btype\s*=\s*["']?password\b/i.test(tag)) continue;
-		const name = /\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
-		if (name) names.add(name[1] ?? name[2] ?? name[3] ?? "");
-	}
-	return names;
-}
-
-// transcript.luau answers_of: the user's answers to an `ask` call, from its
-// result details, as omp shows them: each named field's question and answer
-// text (omp's HTML forms: `answers` of `{ name, question, answer }`; a
-// multi-select's labels joined with ", ", free text as `Other: …`, "" when
-// left empty), or from an omp before HTML forms (`{ question,
-// selectedOptions, customInput }`, or `results` of those). Password answers
-// are masked; null when nothing is shaped like an answer.
+// The rows of `answerRows`, cut to the feed's limits (FEED.md `turn.answers`);
+// a list's picks in one string.
 function answersOf(value: unknown, passwords: Set<string>): Answer[] | null {
-	const details = obj(value);
-	if (!details) return null;
-	const out: Answer[] = [];
-	const add = (question: string, answer: string) => {
-		if (out.length < LIMIT.answered) out.push({ question: clip(question, LIMIT.question), answer: clip(answer, LIMIT.answer_text) });
-	};
-	if (Array.isArray(details.answers)) {
-		for (const entry of details.answers) {
-			const one = obj(entry);
-			if (!one || typeof one.question !== "string" || typeof one.answer !== "string") continue;
-			const masked = typeof one.name === "string" && passwords.has(one.name);
-			add(one.question, masked ? "•".repeat(Math.min(one.answer.length, 12)) : one.answer);
-		}
-	} else {
-		for (const part of Array.isArray(details.results) ? details.results : [details]) {
-			const one = obj(part);
-			if (!one || typeof one.question !== "string") continue;
-			const picked = Array.isArray(one.selectedOptions) ? one.selectedOptions.filter((o): o is string => typeof o === "string") : [];
-			if (typeof one.customInput === "string" && one.customInput.trim() !== "") picked.push(`Other: ${one.customInput}`);
-			add(one.question, picked.join(", "));
-		}
-	}
-	return out.length > 0 ? out : null;
+	return answerRows(value, passwords)?.slice(0, LIMIT.answered)
+		.map(row => ({ question: clip(row.q, LIMIT.question), answer: clip(row.a.join(", "), LIMIT.answer_text) })) ?? null;
 }
 
 // transcript.luau subagents_of: the `task` call's subagent names, each with
@@ -2424,24 +2120,6 @@ function nowS(): number {
 	return Date.now() / 1000;
 }
 
-// omp's message timestamps are milliseconds; seconds pass through.
-function msToS(value: unknown): number | null {
-	const n = num(value);
-	if (n === null) return null;
-	return n > 1e11 ? n / 1000 : n;
-}
-
-function isoToS(value: unknown): number | null {
-	if (typeof value !== "string") return null;
-	const ms = Date.parse(value);
-	return Number.isFinite(ms) ? ms / 1000 : null;
-}
-
-// Epoch seconds with millisecond precision, or null.
-function round3(value: number | null | undefined): number | null {
-	return typeof value === "number" && Number.isFinite(value) ? Math.round(value * 1000) / 1000 : null;
-}
-
 function ompVersion(pi: FeedApi): string | null {
 	try {
 		const v = str(pi.pi?.VERSION);
@@ -2506,44 +2184,7 @@ type ToolRow = {
 };
 
 type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: number; thoughts: number };
-type StreamItem = {
-	k: "text" | "think" | "call";
-	text?: string; title?: string; id?: string; name?: string; target?: string;
-	// The other files of an edit that names several, and how omp ended a call
-	// that is no failure.
-	more?: string[]; halt?: Halt;
-	full?: string; out?: string; failed?: boolean; started?: number; ended?: number;
-	// How many agents a `task` call starts, when more than one.
-	agents?: number;
-	// The job of a command omp moved to the background, until its end is known.
-	bg?: string;
-	// When that job ended; `ended` stays the time the call left the turn.
-	job_end?: number;
-};
 type Job = { id: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
-
-function thoughtItem(part: Obj): StreamItem {
-	const text = typeof part.thinking === "string" ? part.thinking : "";
-	return { k: "think", title: text ? line(/\*\*([\s\S]*?)\*\*/.exec(text)?.[1] ?? text, LIMIT.stream_title) : "Thinking",
-		...(text ? { text: clip(text, LIMIT.stream_think) } : {}) };
-}
-
-function outputTail(content: unknown): string | undefined {
-	const text = textOf(content);
-	if (!text) return undefined;
-	// Walk back at most the visible tail, preserving Unicode code points.
-	let at = text.length, count = 0;
-	while (at > 0 && count < LIMIT.call_out) {
-		at -= 1;
-		const unit = text.charCodeAt(at);
-		if (unit >= 0xdc00 && unit <= 0xdfff && at > 0) {
-			const previous = text.charCodeAt(at - 1);
-			if (previous >= 0xd800 && previous <= 0xdbff) at -= 1;
-		}
-		count += 1;
-	}
-	return text.slice(at);
-}
 
 type LastTurn = {
 	id: string | null;
@@ -3576,6 +3217,9 @@ class Feed {
 		this.#cancelStart();
 		this.#needsReplay = true;
 		this.#lastBody = undefined;
+		// The outline too, also when it says the same: its `at` tells a reader
+		// (history.ts) that the move is newer than what the session file holds.
+		this.#outlineBody = undefined;
 		this.#compactionDirty = true;
 		this.#contextDirty = true;
 		this.#modelKey = undefined;
@@ -3679,9 +3323,7 @@ class Feed {
 	// reply of the turn it is part of what made omp go on; before the first
 	// one it is part of the work (transcript.luau went_on).
 	#wentOn(kind: unknown): void {
-		if (!this.replied) return;
-		const name = typeof kind === "string" && kind !== "" ? line(kind, LIMIT.after_kind) : "custom";
-		if (!this.pending.includes(name) && this.pending.length < LIMIT.after_kinds) this.pending.push(name);
+		if (this.replied) addKind(this.pending, kind);
 	}
 
 	// State -------------------------------------------------------------------
@@ -3757,7 +3399,7 @@ class Feed {
 	liveMessage(message: Obj, at: number): void {
 		const first = this.firstRunMessage;
 		this.firstRunMessage = false;
-		const opening = first ? ircOpening(message) : undefined;
+		const opening = first && message.role === "custom" ? ircOpening(message) : undefined;
 		if (opening !== undefined) {
 			this.#refresh = null;
 			this.#startTurn(opening.body, at, undefined, opening.origin);
@@ -3851,7 +3493,7 @@ class Feed {
 			if (this.owed.length > LIMIT.steers) this.owed.shift();
 			return;
 		}
-		const steer = this.turnStarted !== null && (message.steering === true || (running && agent)) ? env : undefined;
+		const steer = joinsTurn(message, env, this.turnStarted !== null, running) ? env : undefined;
 		if (steer !== undefined) {
 			this.#takeSteer(steer);
 			this.heard();
@@ -3861,7 +3503,7 @@ class Feed {
 			this.#wentOn("agent");
 			return;
 		}
-		if (message.synthetic === true || (agent && env === undefined)) {
+		if (hiddenPrompt(message, env)) {
 			if (agent) this.heard();
 			this.#wentOn(agent ? "agent" : "custom");
 			return;
@@ -4094,8 +3736,8 @@ class Feed {
 					if (!status || !["running", "completed", "failed", "cancelled"].includes(status)) continue;
 					jobs.push({ id, kind: bounded(str(row.type), 32) ?? undefined,
 						label: line(str(row.label) ?? str(row.intent) ?? id, LIMIT.tool), status,
-						command: typeof row.command === "string" ? clip(row.command, LIMIT.tool_full) : undefined,
-						caption: typeof row.caption === "string" ? clip(row.caption, LIMIT.call_out) : undefined,
+						command: typeof row.command === "string" ? clip(row.command, FULL_CHARS) : undefined,
+						caption: typeof row.caption === "string" ? clip(row.caption, OUT_CHARS) : undefined,
 						started: num(row.startTime) !== null ? (row.startTime as number) / 1000 : undefined,
 						ended: num(row.endTime) !== null ? (row.endTime as number) / 1000 : undefined });
 				}
@@ -4150,9 +3792,7 @@ class Feed {
 				const args = obj(part.arguments);
 				const target = targetOf(args);
 				if (name && name.toLowerCase() !== "todo" && name.toLowerCase() !== "ask") {
-					const agents = name.toLowerCase() === "task" && Array.isArray(args?.tasks) ? args.tasks.length : 1;
-					this.#addItem({ k: "call", id: str(part.id) ?? undefined, name,
-						target: target ?? undefined, more: moreOf(args), full: fullOf(args) ?? undefined, agents: agents > 1 ? agents : undefined });
+					this.#addItem(callItem(str(part.id), name, args, target));
 				}
 				const more = moreOf(args);
 				this.tool = { name, target, more };
@@ -4192,7 +3832,7 @@ class Feed {
 				}
 			}
 		}
-		const ended = stop !== "toolUse" && (typeof stop === "string" || calls === 0);
+		const ended = endsTurn(stop, calls);
 		if (!ended) {
 			if (NON_WS.test(said)) {
 				this.say = clip(said, LIMIT.say);
@@ -5549,7 +5189,7 @@ function writeAtomic(target: string, text: string): void {
 
 function removeQuietly(file: string): void {
 	try {
-		fs.rmSync(file, { force: true });
+		fs.rmSync(file, { force: true, recursive: true });
 	} catch {}
 }
 
@@ -5586,6 +5226,13 @@ async function sweep(): Promise<void> {
 			try { pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid); } catch {}
 			const orphan = !fs.existsSync(path.join(FEED_DIR, `${name.slice(0, -4)}.json`));
 			if (orphan || (pid !== null && pid !== process.pid && !pidAlive(pid))) await fs.promises.rm(file, { force: true }).catch(() => {});
+		}
+	} catch {}
+	// The conversation of a session with no feed file goes too.
+	try {
+		const root = path.join(FEED_DIR, "history");
+		for (const session of await fs.promises.readdir(root)) {
+			if (!fs.existsSync(path.join(FEED_DIR, `${session}.json`))) await fs.promises.rm(path.join(root, session), { recursive: true, force: true }).catch(() => {});
 		}
 	} catch {}
 	// An inbox folder goes when its session has no feed file and nothing

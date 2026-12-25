@@ -333,8 +333,13 @@ type Making = {
 	-- A temp start's stamp; `cwd` is the folder `make_temp` made, once it ended.
 	temp: string?,
 	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
+	-- When (`ctx.now`) a pass began the next step. It stays only if Tern stopped
+	-- the pass in it (a busy Mac: a hook has 50 ms), which nothing else tells.
+	began: number?,
 }
 local making: { [string]: Making } = {}
+-- How long after `began` the step counts as stopped.
+local CUT_S = 10
 -- The closes whose process has not ended, by record id; and how long one may
 -- take before it counts as not confirmed.
 local closes: { [string]: { pane: number, result: { ok: boolean, why: string? }? } } = {}
@@ -2826,7 +2831,9 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 				if wait.stage == "temp" then
 					wait.cwd = result.cwd :: string
 				end
+				wait.began = ctx.now
 				local next_ack = proceed(cx, ctx, id, wait)
+				wait.began = nil
 				if next_ack.status ~= "making" then
 					final = next_ack
 				end
@@ -2834,6 +2841,10 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			if final ~= nil then
 				wait.final = final
 			end
+		elseif wait.began ~= nil and ctx.now - wait.began > CUT_S then
+			-- The start would wait for ever, and its form with it.
+			final = start_failed(ctx, "Tern stopped Simul while it opened the agent. Look for the agent before you try again")
+			wait.final = final
 		end
 		if final ~= nil then
 			out.acks[id] = final

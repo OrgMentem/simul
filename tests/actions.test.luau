@@ -3336,7 +3336,23 @@ do
 		payload = { cwd = CWD, prompt = "use omp defaults", options = { worktree = false, thinking = "auto" } },
 	}) }), acks, ctx)
 	opened = last_call(world, "open")
-	check("start: with no worktree asked nothing is checked", count(world, "tree") == 1)
+	-- Tern stops a pass that takes too long, in the call that opens the tab.
+	local cut = box({ rec("900.b1.4", "start", { payload = { cwd = CWD, prompt = "go", options = options } }) })
+	acks = cycle(cut, acks, ctx)
+	world.tree_done(true, nil, nil)
+	local real_open = ctx.verbs.open
+	ctx.verbs.open = function() error("tern: process exceeded 50 ms") end
+	check("cut: the pass is stopped", not pcall(cycle, cut, acks, ctx))
+	ctx.verbs.open = real_open
+	local opened_before = count(world, "open")
+	acks = cycle(cut, acks, ctx)
+	check("cut: the next pass does not open a second agent", ack_of(acks, "900.b1.4").status == "making" and count(world, "open") == opened_before)
+	ctx.now += 11
+	acks = cycle(cut, acks, ctx)
+	check("cut: the start ends with a cause, so the form takes its message back", ack_of(acks, "900.b1.4").status == "failed"
+		and string.find(ack_of(acks, "900.b1.4").detail, "Look for the agent", 1, true) ~= nil and count(world, "open") == opened_before)
+	ctx.now -= 11
+	check("start: with no worktree asked nothing is checked", count(world, "tree") == 2)
 	local refused = box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "go", options = options } }) })
 	acks = cycle(refused, acks, ctx)
 	local before = count(world, "open")

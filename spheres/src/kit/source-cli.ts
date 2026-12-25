@@ -80,9 +80,26 @@ function readOptional<T>(file: string): T | undefined {
 }
 
 function statusOf(ctx: LocalState, id: string): Status {
-	// Add writes this file, so a host without it did not add the source (or lost its state). The choices made where it
-	// was added are not in the Kit folder: here nothing applies by itself until the person picks a setting.
-	return readOptional<Status>(statusPath(ctx, id)) ?? { setting: "tell" };
+	return readOptional<Status>(statusPath(ctx, id)) ?? {};
+}
+
+const addedSources = new WeakMap<Scan, Set<string>>();
+
+/**
+ * The setting in force. One that nobody chose is Text only just where the journals show that this host added the
+ * source: the choices made on that host are not in the Kit folder, so no other host applies by itself. Never saved.
+ */
+function settingOf(ctx: LocalState, scan: Scan, id: string, { setting }: Status): Setting {
+	if (setting) return setting;
+	let added = addedSources.get(scan);
+	if (!added) {
+		added = new Set();
+		// An unreadable journal throws here, so it can never make a source Text only.
+		for (const { phase, closed, plan } of entries(ctx)) if (phase === "done" && !closed && plan.source
+			&& (plan.op === "source-add" || plan.op === "source-adopt" && !plan.source.previousGeneration)) added.add(plan.source.id);
+		addedSources.set(scan, added);
+	}
+	return added.has(id) ? "text" : "tell";
 }
 
 function putStatus(ctx: LocalState, id: string, value: Status) {
@@ -240,7 +257,7 @@ function sourceInfo(ctx: LocalState, scan: Scan, source: Managed) {
 	const pending = status.pending;
 	return { id, bundle, name, remote, ref, commit, generation, skills: shownSkills(ctx, source), spheres: reachSpheres(scan, bundle),
 		attached: directSpheres(scan, bundle),
-		setting: status.setting ?? "text", login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
+		setting: settingOf(ctx, scan, id, status), login: status.login ?? false, checkedAt: status.checkedAt, health: status.health,
 		pending: pending && { commit: pending.commit, changes: pending.changes, conflicts: pending.conflicts },
 		undo: journal?.phase === "done" && !journal.undo && !journal.closed && !undoGone(journal) ? receipt : undefined,
 		log: updatedAt && { at: updatedAt, files: changedFiles, unread: status.seen !== record.generation } };
@@ -625,7 +642,7 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 	const proof = stage(bundle, generation, files);
 	source.generation = generation;
 	source.candidate = resolved.candidate;
-	if (!previous) putStatus(ctx, id, { login: resolved.login || undefined,
+	if (!previous && (resolved.login || resolved.archived)) putStatus(ctx, id, { login: resolved.login || undefined,
 		...(resolved.archived && { health: { kind: "archived", message: "GitHub archived this repository" } }) });
 	// Move to Kit always drafts: it moves the original install to the Trash. The check reads the files this
 	// generation holds, the local ones of an installed source included.
@@ -978,7 +995,7 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 						changes: merge.changes.length, conflicts: merge.unresolved };
 					putStatus(ctx, record.id, status);
 					keep = true;
-					if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || (status.setting ?? "text") === "text" && merge.textOnly && !missing)) {
+					if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || merge.textOnly && !missing && settingOf(ctx, scan, record.id, status) === "text")) {
 						const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
 						bridge.apply(draft);
 						delete status.pending;

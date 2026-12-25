@@ -252,8 +252,9 @@ Make the change on the managing host, then copy the files again.
 To manage the Kit on this host instead, for example when the other host is gone, select **Manage here**, or run `simul kit owner claim --yes`.
 The other host stops managing the Kit once it reads this host's spheres file.
 You cannot claim a copy that omp-devbox-sync delivers: change that Kit on its managing host.
-The settings of a skill source stay on the host where you choose them: **Off**, **Tell me**, a pinned ref and a skipped update.
-A host that did not add a source starts it at **Tell me**, and applies no update until you choose another setting there.
+The settings of a skill source stay on the host where you choose them: **Off**, **Tell me**, **Text only**, **Everything**, **Use my Git login**, a pinned ref and a skipped update.
+Until you choose a setting there, a host that did not add a source has **Tell me**.
+It shows updates and applies none by itself until you choose **Text only** or **Everything** there.
 That host follows the ref that the source had when you added it, so pin it again there if you need the pin.
 An item whose secret the other host cannot read shows **Secret not readable on this host**.
 Kit secrets use post-quantum age keys (`age1pq1…`). A host that reads or writes them needs age 1.3 and sops 3.12 or later.

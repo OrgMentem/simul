@@ -503,10 +503,11 @@ test("A host that did not add a source offers its updates and applies none by it
 	const f = sourceFixture();
 	try {
 		const remote = f.remote(), before = f.install(remote.url);
-		// Pinned and off where it was added. The other host has the Kit record and files, and none of that state.
+		// Pinned and off where it was added. The other host has the Kit record and files, and no state or journal of that.
 		f.source("pin", { id: before.id });
 		f.source("configure", { id: before.id, setting: "off" });
-		for (const part of ["status", "fetches"]) fs.rmSync(f.rel("state/simul/kit-sources", part), { recursive: true, force: true });
+		for (const part of ["kit-sources/status", "kit-sources/fetches", `kit-journal/${before.undo}.json`])
+			fs.rmSync(f.rel("state/simul", part), { recursive: true, force: true });
 		const next = remote.markdown();
 		// The second check reads what the first one saved.
 		for (const { row } of [f.check(before.id), f.check(before.id)]) {
@@ -519,6 +520,27 @@ test("A host that did not add a source offers its updates and applies none by it
 		expect(f.check(before.id).row.commit).not.toBe(remote.initial);
 	} finally { f.close(); }
 });
+
+// An older Kit saved no status at Add, and no setting in the status that its checks saved.
+for (const { title, status } of [{ title: "no status", status: undefined }, { title: "a status without a setting", status: `{"checkedAt":1}` }]) {
+	test(`With ${title}, only the host that added a source applies a text update`, () => {
+		const f = sourceFixture();
+		try {
+			const remote = f.remote(), before = f.install(remote.url);
+			const file = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+			const older = () => status ? write(file, status) : fs.rmSync(file, { force: true });
+			older();
+			const next = remote.markdown();
+			const added = f.check(before.id).row;
+			expect(added).toMatchObject({ setting: "text", commit: next });
+			older();
+			// The other host has no journal of the Add.
+			fs.rmSync(f.rel("state/simul/kit-journal", `${before.undo}.json`));
+			remote.markdown("Elsewhere.");
+			expect(f.check(before.id).row).toMatchObject({ setting: "tell", commit: next });
+		} finally { f.close(); }
+	});
+}
 
 test("Without its fetch and its remote a source still lists, and Remove and its Undo work", () => {
 	const f = sourceFixture();

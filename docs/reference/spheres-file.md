@@ -209,8 +209,8 @@ applies too. In an ovnfs checkout, so does the entry of its source folder. The d
 holds the folder. A project entry has no `allow`.
 
 A session applies the entry when it starts in the folder. It also applies
-the entry when a tool reads a path in the folder, or when omp's search tools
-search a folder above it. [Known limits](limits.md) lists the paths in a shell
+the entry when a tool reads a path in the folder, or when a search
+by an omp tool goes into the folder from above. [Known limits](limits.md) lists the paths in a shell
 command that it does not see.
 
 Readers report an unknown list or an invalid entry. If the entry holds the

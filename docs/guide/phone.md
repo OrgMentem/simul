@@ -96,7 +96,8 @@ phone. **Run** needs the Mac or Linux.
 ## Reply or answer a dialog
 
 While you type a [reply](replying.md), the card keeps the field in view and
-hides the bottom bar and quick replies. A quick reply sends at once, and its
+hides the bottom bar and quick replies. A quick reply needs no send button, but Simul can
+ask first for code or a cold cache. Its
 [shortcut](../reference/keys.md) still works while its button is out of view.
 
 ![A reply field with the keyboard open](../assets/screenshots/phone-keyboard.png)

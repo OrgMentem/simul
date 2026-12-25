@@ -86,7 +86,7 @@ If the plan refuses, read its message. Kit refuses a source it cannot write, and
 
 ## Change the spheres file
 
-Prefer Kit requests. For a change that Kit has no request for (a new allow, a sphere's `bundles` or `also_use`), use `simul edit`. It checks the text and writes only when the file `owner` is `"tools"`. From a script, set `VISUAL=` and set `EDITOR` to a program that rewrites the file named by its first argument. `docs/reference/spheres-file.md` in the Simul repository is the format.
+Prefer Kit requests. A new allow has the request `allow`, and a bundle for a sphere has `attach-bundle`. For a change that Kit has no request for, such as a sphere's `also_use`, use `simul edit`. It checks the text and writes only when the file `owner` is `"tools"`. From a script, set `VISUAL=` and set `EDITOR` to a program that rewrites the file named by its first argument. `docs/reference/spheres-file.md` in the Simul repository is the format.
 
 ## When a change takes effect
 

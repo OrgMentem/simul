@@ -91,8 +91,9 @@ The worker reads a note with your prompt that it reports to you now.
 A `/` command does not move the worker. Neither does a `?` side question in Simul.
 If your omp session is older than this feature, restart it for prompts in its pane
 to move the worker.
-Leaving cancels the open messages its parent sent to it. Later messages
-still go through.
+A worker that leaves sends its parent no report for the messages that are still
+open. It can still receive those messages and act on them, and later messages
+go through too.
 
 If a worker's folder is gone (for example, a removed worktree), a folder with
 a minus takes the place of its project mark.

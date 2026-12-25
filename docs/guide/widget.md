@@ -2,7 +2,7 @@
 
 On the Mac, Linux and Windows, **Simul: needs you** shows the window's
 [queue](../decides/queue.md) in Tern's widget bar. It summarises the first
-agent and takes you to that agent's pane.
+agent, and a click opens that agent's card in Simul.
 
 The widget is available under **Edit widgets…** in Tern's palette. Adding
 your first widget opens the bar. You can use it alongside
@@ -30,7 +30,8 @@ failed. A muted ring or **All clear** means the queue is empty.
 
 ## Go to an agent
 
-A click goes to the first agent's pane or opens Simul if the queue is empty.
+A click opens Simul with the first agent's card open. If the queue is empty, it
+opens Simul only.
 
 The hover card lists up to six entries in queue order, one per **Needs you**
 card. It shows their reasons and cache times, the number of entries beyond

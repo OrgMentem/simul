@@ -206,7 +206,7 @@ omp's startup messages and `simul why` help explain a spheres warning.
   above a sphere's or an entry's folder.
 - In a shell command, the extension does not see relative paths, the matches of
   a wildcard or the folders that a recursive search such as `grep -r` enters.
-  A sphere with no allows for that folder can take away allows on a touch.
+- A touch of a folder whose sphere has no allows takes away the session's allows.
 - A write to a new path adds no denies, even if the same call reads it.
 - Simul reads the kata project name in `.kata.toml` line by line. From a layout that it does not read, such as an inline table with more keys, or a name after another multi-line string, it takes no name. omp and the CLI read it.
 - A session in an ovnfs checkout has the spheres of its source folder too. If ovnfs's folders are set in `~/.o2/ovnfs.yml` and not in the environment, or the source folder is gone, only the checkout's own path, remotes and markers count.

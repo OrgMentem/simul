@@ -1668,6 +1668,9 @@ do
 	by_pane(wrap_ctx.list, 105).progress = { done = 18, total = 18, phase_i = 6, phase_n = 6 }
 	local wrap_main = Fake.by_key(card_of(app_of(wrap_ctx), by_pane(wrap_ctx.list, 105)), "main")
 	check("every to-do closed while it works: no full bar, it says it is wrapping up", Fake.by_key(wrap_main, "progress").p.text == "All 18 to-dos done · wrapping up" and #Fake.by_class(wrap_main, "ar-meter") == 0)
+	by_pane(wrap_ctx.list, 105).progress = { done = 1, total = 1, phase_i = 1, phase_n = 1 }
+	local one_main = Fake.by_key(card_of(app_of(wrap_ctx), by_pane(wrap_ctx.list, 105)), "main")
+	check("one closed to-do is in the singular", Fake.by_key(one_main, "progress").p.text == "1 to-do done · wrapping up", Fake.by_key(one_main, "progress").p.text)
 	local open_head = Fake.by_key(Fake.by_key(open_card, "main"), "head")
 	local close = open_head.c[#open_head.c]
 	check("an open working card offers close at its top right, not stop", Fake.by_key(open_head, "interrupt") == nil and Fake.act(close) == "sheet-close=105" and Fake.find(close, function(n)
@@ -3036,6 +3039,13 @@ do
 		and #Fake.by_class(crew_card, "ar-card-title") == 1)
 	check("the header closes the crew even when a worker is selected",
 		Fake.act(Fake.by_key(Fake.by_key(crew_card, "main"), "close-crew")) == "crew-close=106")
+	ctx.ui.close_held = { [101] = true, [104] = true }
+	local alone = Fake.by_class(app_of(ctx), "ar-crew")[1]
+	local alone_main = Fake.by_key(alone, "main")
+	check("a lead whose workers are all closing counts no worker and closes as one agent",
+		Fake.by_class(alone_main, "ar-crew-lamps")[1] == nil and Fake.by_key(alone_main, "close-crew").p.title == "Close (ends its program)",
+		Fake.by_key(alone_main, "close-crew").p.title)
+	ctx.ui.close_held = nil
 	-- The header's menu acts on the crew; each tab's on its member, as the
 	-- member's own card's (lib/menus.luau).
 	do

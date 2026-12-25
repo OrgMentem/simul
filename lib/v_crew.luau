@@ -230,7 +230,9 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
 	local head_lead = if parts ~= nil then parts.lead else {}
 	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
-	local close = U.ibutton("close-crew", "x", "Close all " .. #crew.members .. " crew members", "crew-close=" .. root.pane, "ar-card-x is-close")
+	-- With its workers closing, the lead alone is left to close.
+	local close = U.ibutton("close-crew", "x", if #crew.members == 1 then "Close (ends its program)" else "Close all " .. #crew.members .. " crew members",
+		"crew-close=" .. root.pane, "ar-card-x is-close")
 	-- In the idle lane the header is the one-line row of every idle card
 	-- (v_card.luau idle_row), with the × only while open; a snoozed crew
 	-- keeps the needs-you header, as a snoozed card does.
@@ -500,19 +502,23 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 		return (names[member.pane] or Crew.short(member)) .. ": " .. state
 	end
 	local n = #crew.members - 1
-	local kids: { any }
+	local kids: { any }? = nil
 	if #workers > MARKS_MAX then
 		kids = { U.el("span", { key = "marks", class = "ar-crew-marks is-states" }, state_marks(workers, palette, said)) }
-	else
+	elseif n > 0 then
 		local marks = {}
 		for _, member in workers do
 			table.insert(marks, U.lane_mark(member.lane, member, palette, "ar-crew-dot", "d" .. member.pane, said(member)))
 		end
 		kids = { U.el("span", { key = "marks", class = "ar-crew-marks" }, marks), U.text("ar-crew-n", tostring(n), "n") }
 	end
-	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
+	local out = {}
+	-- Every worker closing (the undo time): no lamps and no count.
+	if kids ~= nil then
+		table.insert(out, U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids))
+	end
 	if policies ~= nil then table.insert(out, 1, Marks.policy_mark(table.concat(policies, "\n"), failed)) end
-	if picked ~= nil then
+	if picked ~= nil and n > 0 then
 		local id = "crew-titles-" .. crew.root
 		local listing = ctx.ui.info == id
 		return U.el("button", {

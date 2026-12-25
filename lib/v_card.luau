@@ -2027,9 +2027,9 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 			table.insert(main_kids, U.meter(progress.done, progress.total))
 		end
 		local outcome = if wrapping then Steps.outcome(agent.step) else nil
-		local line = if outcome ~= nil
-			then string.format("All %d to-dos done · %s", progress.total, outcome)
-			elseif wrapping then string.format("All %d to-dos done · wrapping up", progress.total)
+		local line = if wrapping
+			then (if progress.total == 1 then "1 to-do done" else "All " .. progress.total .. " to-dos done")
+				.. " · " .. (outcome or "wrapping up")
 			else progress_line(progress)
 		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
 	end

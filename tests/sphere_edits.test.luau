@@ -196,6 +196,31 @@ roundtrip({ kind = "batch", ops = {
 end, "Batch")
 
 do
+	-- A skill refused for one source in a sphere follows the sphere; a removed sphere takes it along.
+	local denies = [[{"version":2,"spheres":[{"name":"dev"},{"name":"notes"}],"editors":{"simul":{"source_skill_denies":{
+		"one":{"old":["stale"],"dev":["review"],"notes":["x"]},"two":{"job":["left"]},"three":{"dev":["a"]}}}}}]]
+	local function rows(t: any, id: string): string
+		return J.encode(J.get(J.get(J.get(J.get(t, "editors"), "simul"), "source_skill_denies"), id))
+	end
+	local function json(text: string): string return J.encode(assert((J.decode(text)))) end
+	roundtrip({ kind = "rename", from = "dev", to = "old" }, function(t)
+		check(rows(t, "one") == json('{"old":["review"],"notes":["x"]}') and rows(t, "three") == json('{"old":["a"]}'),
+			"Rename moves the refused skills and drops a row that the new name had")
+	end, "Rename with refused skills", denies)
+	roundtrip({ kind = "rename", from = "dev", to = "job" }, function(t)
+		check(rows(t, "two") == json("{}"), "A sphere renamed to a name with a leftover row does not get it")
+	end, "Rename onto a leftover row", denies)
+	roundtrip({ kind = "delete", name = "dev" }, function(t)
+		check(rows(t, "one") == json('{"old":["stale"],"notes":["x"]}') and rows(t, "three") == json("{}"), "Delete takes the refused skills")
+	end, "Delete with refused skills", denies)
+	local t = tree(denies)
+	local before = J.encode(t)
+	run(t, { kind = "rename", from = "dev", to = "job" })
+	run(t, Edits.revert(Edits.diff(assert((J.decode(before))), t)))
+	check(J.encode(t) == before, "Saved Undo of a rename restores the refused skills")
+end
+
+do
 	local t = tree()
 	local undo = run(t, { kind = "delete", name = "dev" })
 	check(undo.kind == "restore", "Delete returns a restore operation")

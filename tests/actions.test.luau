@@ -337,6 +337,12 @@ local function make_verbs(world)
 			world.init_done = done
 			return true, nil
 		end,
+		-- The check whether omp can make a worktree ends later too (`world.tree_done`).
+		can_worktree = function(_cx, cwd, done)
+			log("tree", nil, { cwd = cwd })
+			world.tree_done = done
+			return true, nil
+		end,
 		-- A temp start's folder is made by a process: the test calls `world.temp_done`.
 		make_temp = function(_cx, stamp, done)
 			log("temp", nil, { stamp = stamp })
@@ -3314,9 +3320,15 @@ do
 	local world = new_world()
 	local ctx = make_ctx(world)
 	local options = { worktree = true, model = "slow", thinking = "low" }
-	local acks = cycle(box({ rec("900.b1.1", "start", {
+	local out = box({ rec("900.b1.1", "start", {
 		payload = { cwd = CWD, prompt = "use these options", options = options },
-	}) }), nil, ctx)
+	}) })
+	local acks = cycle(out, nil, ctx)
+	check("worktree: omp does not open before the check answers", ack_of(acks, "900.b1.1").status == "making" and count(world, "open") == 0 and last_call(world, "tree").cwd == CWD)
+	acks = cycle(out, acks, ctx)
+	check("worktree: an unanswered check asks once and opens nothing", count(world, "tree") == 1 and count(world, "open") == 0)
+	world.tree_done(true, nil, nil)
+	acks = cycle(out, acks, ctx)
 	local opened = last_call(world, "open")
 	check("start: forwards worktree, the role, and explicit thinking", show(opened.options) == show(options))
 	check("start: options do not become a resume file", opened.file == nil and ack_of(acks, "900.b1.1").status == "done")
@@ -3324,6 +3336,14 @@ do
 		payload = { cwd = CWD, prompt = "use omp defaults", options = { worktree = false, thinking = "auto" } },
 	}) }), acks, ctx)
 	opened = last_call(world, "open")
+	check("start: with no worktree asked nothing is checked", count(world, "tree") == 1)
+	local refused = box({ rec("900.b1.3", "start", { payload = { cwd = CWD, prompt = "go", options = options } }) })
+	acks = cycle(refused, acks, ctx)
+	local before = count(world, "open")
+	world.tree_done(false, "omp makes no worktree here: no commit yet", nil)
+	acks = cycle(refused, acks, ctx)
+	check("worktree: a folder that can have none fails the start with the cause and opens nothing", ack_of(acks, "900.b1.3").status == "failed"
+		and ack_of(acks, "900.b1.3").detail == "omp makes no worktree here: no commit yet" and count(world, "open") == before)
 	check("start: forwards defaults without inventing a model", opened.options.worktree == false and opened.options.thinking == "auto" and opened.options.model == nil)
 end
 

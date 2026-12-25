@@ -4856,6 +4856,14 @@ local real_verbs = {
 			return true, nil
 		end)
 	end,
+	can_worktree = function(_cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		local Worktree = require("./lib/new_worktree")
+		Worktree.ask(tern, cwd, function(code, why: string?, now_cx: WindowCx?)
+			local refusal = Worktree.refusal(code, why)
+			done(refusal == nil, refusal, now_cx)
+		end)
+		return true, nil
+	end,
 	-- One of omp's own screens (/extensions, /context, /model, /settings) in
 	-- `cwd`, as a card over the roster in pane `home` (lib/omp_card.luau).
 	omp_screen = function(cx: any, cwd: string, screen: string, home: number, renew: boolean?): (number?, string?)
@@ -5331,6 +5339,10 @@ local fixture_verbs = {
 	end,
 	init_repo = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		return real_verbs.init_repo(cx, cwd, done)
+	end,
+	-- The fixture's folders are not on disk (`gone`): only a real one is refused.
+	can_worktree = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		return real_verbs.can_worktree(cx, cwd, done)
 	end,
 	omp_screen = function(cx: any, cwd: string, screen: string, home: number, renew: boolean?): (number?, string?)
 		return real_verbs.omp_screen(cx, cwd, screen, home, renew) -- a real folder only: the fixture's are not on disk

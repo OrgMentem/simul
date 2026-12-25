@@ -152,6 +152,10 @@ export type Verbs = {
 	-- (and the callback's fresh `cx`) when it ends. False and why when it did
 	-- not start.
 	init_repo: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
+	-- Starts the check whether omp can make a worktree for `cwd`
+	-- (lib/new_worktree.luau) and returns at once; `done` gets the outcome as
+	-- `init_repo`'s does: false and why when it cannot, or when that is not known.
+	can_worktree: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
 	-- Open a shell tab in `cwd` and focus it. Fails when `cwd` is not a folder.
 	shell: (cx: any, cwd: string) -> (number?, string?),
 	-- One of omp's own screens (`screen`: "extensions", "context", "model" or
@@ -324,6 +328,8 @@ local memo: { [string]: C.Ack } = {}
 -- failure). An entry whose record left the outbox is dropped (`handle`).
 type Making = {
 	owner: number, cwd: string, prompt: string, options: any, git: boolean, session: number?,
+	-- A start in an existing folder that asks for a worktree: the check whether omp can make one.
+	worktree: boolean?,
 	-- A temp start's stamp; `cwd` is the folder `make_temp` made, once it ended.
 	temp: string?,
 	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
@@ -973,6 +979,12 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 		return make_ack(ctx, "making", nil)
 	end
 	local ended = wait.stage
+	if wait.worktree then
+		if ended == "start" then
+			return process(ctx.verbs.can_worktree, wait.cwd, "worktree", "the Git check did not start")
+		end
+		return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, nil)
+	end
 	if wait.temp ~= nil then
 		if ended == "start" then
 			return process(ctx.verbs.make_temp, wait.temp, "temp", "the temp folder was not started")
@@ -1014,7 +1026,8 @@ end
 -- takes a process: the ack is `making`, and `Actions.dispatch` ends the start
 -- when the process has ended. With `make.temp` (the stamp), `payload.cwd` is
 -- only what the form shows: a process makes a new folder in this user's own
--- temporary folder and omp opens there.
+-- temporary folder and omp opens there. A start in an existing folder that asks
+-- for a worktree waits in the same way for `can_worktree`.
 local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	local payload = record.payload
 	local typed = if payload ~= nil then payload.cwd else nil
@@ -1032,9 +1045,13 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if cwd == nil then
 		return start_failed(ctx, "not a full path: " .. typed)
 	end
-	if make ~= nil then
+	-- omp makes no worktree, and says nothing, where it cannot: the start asks
+	-- first, so no agent runs in the folder itself by surprise.
+	local worktree = make == nil and type(options) == "table" and options.worktree == true
+	if make ~= nil or worktree then
 		local wait: Making = {
-			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
+			worktree = worktree or nil,
+			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and make ~= nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
 			session = if temp ~= nil and ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
 		}
 		making[record.id] = wait

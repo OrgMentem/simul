@@ -127,10 +127,14 @@ Each form starts with the `default` role and `auto` thinking.
 
 - **Worktree** appears only for existing folders and starts off. It uses a
   separate linked worktree that omp manages, or an ovnfs checkout when omp
-  finds `ovnfs` (omp's `isolation.backend` set to `auto`, its default). omp makes none, and says nothing, when the folder is not in a
-  Git checkout, when the repository has no commit yet, or when the folder is in
-  a linked worktree or an ovnfs checkout already. The agent then works
-  in the folder itself.
+  finds `ovnfs` (omp's `isolation.backend` set to `auto`, its default). omp
+  makes none in some folders. The control is then off and names the cause:
+  **No Git repository**, **No commit yet** or **Already a worktree**, which
+  includes an ovnfs checkout that omp made. Press it to check the folder again.
+  A start with **Worktree** on checks the folder first. If omp can make no
+  worktree there, or Git does not answer in time, no agent opens: the form
+  keeps your message and says why. Turn **Worktree** off to start in the
+  folder itself.
 - **git init** starts on when you name a new project. It tells Simul to
   initialise a Git repository in that project.
 - The model control cycles through `default`, the roles of omp's role cycle

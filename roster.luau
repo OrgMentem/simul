@@ -2563,6 +2563,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					leave_new(roster, true)
 				else
 					extra.pending, extra.error, extra.error_at = nil, detail or status, os.time()
+					require("./lib/new_worktree").forget(ui)
 					require("./lib/fx").render_later(roster, 3200)
 				end
 				-- A finished start has no draft. Save the closed form before its ack goes.
@@ -7984,7 +7985,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	elseif act == "new-option" or act == "new-model-prev" then
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
-			New.option(sheet, if act == "new-model-prev" then "model" else value or "", if act == "new-model-prev" then -1 else n)
+			if value ~= "worktree" or not require("./lib/new_worktree").tap(roster) then New.option(sheet, if act == "new-model-prev" then "model" else value or "", if act == "new-model-prev" then -1 else n) end
 			focus_field(roster, sheet, "prompt")
 		end
 	elseif act == "new-move" or act == "new-filter-clear" then
@@ -8891,7 +8892,7 @@ local function on_focus(roster: Roster, id: string)
 				if option == "pick" then
 					require("./lib/new_model_pick").open(roster, (roster :: any).mp_api, function(p: string) queue_frame(roster, nil, p) end)
 				elseif option ~= nil then
-					New.option(sheet, option)
+					if option ~= "worktree" or not require("./lib/new_worktree").tap(roster) then New.option(sheet, option) end
 					focus_field(roster, sheet, "prompt")
 				end
 			end
@@ -9770,6 +9771,7 @@ tern.block.define("roster", {
 		if not covered then require("./lib/v_prompt").begin() end
 		require("./lib/slow_render").mark("before")
 		require("./lib/new_kit_waiting").sync(roster)
+		require("./lib/new_worktree").sync(roster, tern, function(text: string) notice(roster, text) end)
 		local main = render_main(roster, ctx)
 		require("./lib/slow_render").mark("rest")
 		if not covered then

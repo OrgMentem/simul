@@ -468,7 +468,11 @@ function NewAgent.option(sheet: C.Sheet, name: string, direction: number?)
 	local options = extra.options
 	if name == "worktree" then
 		-- A new project's folder has no commit and a temp one no git: no worktree there.
-		if extra.form.fresh == nil then options.worktree = not options.worktree end
+		if extra.form.fresh == nil then
+			options.worktree = not options.worktree
+			-- A start refused for its worktree said to turn it off.
+			extra.error = nil
+		end
 	elseif name == "model" then
 		options.model = cycle(StartOptions.roles(extra.model_roles, extra.model_cycle), options.model, direction or 1)
 	elseif name == "thinking" then

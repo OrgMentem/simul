@@ -394,8 +394,18 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 	-- A new folder has no commit (and a temp one no git), so omp's worktree
 	-- cannot be made there: no pill.
 	if fresh == nil then
-		table.insert(pills, option("worktree", "branch", "Worktree",
-			"New agent in a worktree that omp makes, if the folder is in a Git checkout with a commit · " .. chord_text(state, "new-option=worktree"), selected.worktree == true, inert))
+		local cause = require("./new_worktree").cause(ctx.ui)
+		local on = selected.worktree == true
+		local pill = option("worktree", "branch", if cause == nil then "Worktree" elseif on then "Worktree: " .. string.lower(string.sub(cause, 1, 1)) .. string.sub(cause, 2) else cause,
+			(if cause == nil then "New agent in a worktree that omp makes, if the folder is in a Git checkout with a commit"
+				elseif on then "omp makes no worktree here. Turn Worktree off to start in the folder itself"
+				else "omp makes no worktree here: the agent works in the folder itself") .. " · " .. chord_text(state, "new-option=worktree"), on, inert)
+		if cause ~= nil then
+			-- Without the class, the narrow bar keeps the label (new-agent.css).
+			pill.p.class = "ar-naf-opt" .. (if on then " is-on" else "")
+			if not on then pill.p.attrs = { ["aria-disabled"] = "true" } end
+		end
+		table.insert(pills, pill)
 	end
 	for _, button in chip({
 		role = role, model = model, selector = if type(record[role]) == "string" then record[role] else nil, thinking = thinking, inert = inert,

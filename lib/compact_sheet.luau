@@ -548,7 +548,7 @@ local function view_of(ctx: any, agent: any, mode: string): (View?, Facts?)
 		if f.cf == nil then return nil, nil end
 		local ui = ctx.ui_root or ctx.ui
 		local held, reason = VCold.recommended(ui, agent.pane)
-		return send_view(f, agent.pane, VCold.choice(ui, agent.pane), held, reason), f
+		return send_view(f, agent.pane, VCold.choice(ui, agent), held, reason), f
 	end
 	return now_view(f, agent.pane), f
 end
@@ -767,7 +767,7 @@ end
 function M.line(ctx: any, agent: any, node: any): any
 	local f = facts(ctx, agent)
 	if f == nil or not sends_cold(f) or (f.cf :: Cold.Facts).summary ~= nil then return node end
-	local id = VCold.choice(ctx.ui_root or ctx.ui, agent.pane) or (if f.omp_runs then f.plan[1] else nil)
+	local id = VCold.choice(ctx.ui_root or ctx.ui, agent) or (if f.omp_runs then f.plan[1] else nil)
 	if id == nil then return node end
 	local name = NAME[id] or id
 	node.p.role = (string.gsub(node.p.role or "ar.context", "%.model", ""))

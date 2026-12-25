@@ -68,14 +68,14 @@ local function picked(way: string): ({ string }, { string }, { string }, any, an
 end
 do
 	local order, acts, calls, roster, agent, advance = picked("smolscan")
-	check("a pick for a cold card without the summary runs nothing and names the way", #acts == 0 and #calls == 0 and V.choice(roster.ui, 7) == "smolscan")
+	check("a pick for a cold card without the summary runs nothing and names the way", #acts == 0 and #calls == 0 and V.choice(roster.ui, agent) == "smolscan")
 	local sent = {}
 	check("the next send is held for the pick",
 		V.hold(roster, agent, "Go on.", function(text) table.insert(sent, text); table.insert(order, "message") end, receipts(roster, agent, calls)) == true and V.held(roster.ui, 7))
 	check("the pick's command runs first, the message waits", #calls == 1 and calls[1] == "compact smolscan" and #sent == 0)
 	advance(1000)
 	check("then omp's own step is cancelled, then the message goes", table.concat(order, " ") == "cold-skip message" and acts[1] == "cold-skip=7" and sent[1] == "Go on.")
-	check("the pick serves one send", V.choice(roster.ui, 7) == nil and not V.held(roster.ui, 7))
+	check("the pick serves one send", V.choice(roster.ui, agent) == nil and not V.held(roster.ui, 7))
 end
 do
 	local order, _, calls, roster, agent = picked("none")
@@ -88,11 +88,18 @@ do
 	local _, acts3, calls3, roster3, agent3 = picked("smolscan")
 	V.act(roster3, "cold-pick", "7:default", function() end)
 	check("a pick of omp's own step clears the pick: the send goes as omp would",
-		V.choice(roster3.ui, 7) == nil and V.hold(roster3, agent3, "Go on.", function() end, receipts(roster3, agent3, calls3)) == false and #calls3 == 0 and #acts3 == 0)
+		V.choice(roster3.ui, agent3) == nil and V.hold(roster3, agent3, "Go on.", function() end, receipts(roster3, agent3, calls3)) == false and #calls3 == 0 and #acts3 == 0)
 	local _, _, calls4, roster4, agent4 = picked("shake")
 	agent4.omp_session = "another"
 	check("a pick made in another session is not used",
-		V.hold(roster4, agent4, "Go on.", function() end, receipts(roster4, agent4, calls4)) == false and #calls4 == 0 and V.choice(roster4.ui, 7) == nil)
+		V.hold(roster4, agent4, "Go on.", function() end, receipts(roster4, agent4, calls4)) == false and #calls4 == 0 and V.choice(roster4.ui, agent4) == nil)
+	local _, _, _, roster6, agent6 = picked("shake")
+	agent6.omp_session = "another"
+	check("a pick of another session is not shown", V.choice(roster6.ui, agent6) == nil, V.choice(roster6.ui, agent6))
+	local roster7, agent7 = make()
+	V.act(roster7, "cold-pick", "7:snap", function() end)
+	agent7.omp_session, agent7.compaction = "another", nil
+	check("nor is a plan for another session's summary", V.choice(roster7.ui, agent7) == nil, V.choice(roster7.ui, agent7))
 	local _, _, calls5, roster5, agent5, advance5 = picked("snapcompact")
 	local sent5 = {}
 	V.hold(roster5, agent5, "Go on.", function(text) table.insert(sent5, text) end, function(text) table.insert(calls5, text) end)

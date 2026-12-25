@@ -841,12 +841,18 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 	return true
 end
 
--- The pick for the next send of pane: a plan's way after the idle summary,
--- else the way picked for a cold card without it (`none`, a method), else
--- nil (omp's own step, or the recommendation).
-function V.choice(ui: any, pane: number): string?
+-- The pick for the next send of the agent: a plan's way after the idle
+-- summary, else the way picked for a cold card without it (`none`, a method),
+-- else nil (omp's own step, or the recommendation). A plan for a summary the
+-- card no longer has, or a pick made in another session, is not one.
+function V.choice(ui: any, agent: any): string?
 	local s = state(ui)
-	local plan = s.plan[pane] or s.choice[pane]
+	local plan = s.plan[agent.pane]
+	if plan ~= nil and (agent.compaction == nil or agent.compaction.id ~= plan.summary) then plan = nil end
+	if plan == nil then
+		local pick = s.choice[agent.pane]
+		if pick ~= nil and pick.session == agent.omp_session then plan = pick end
+	end
 	return if plan ~= nil then plan.way else nil
 end
 

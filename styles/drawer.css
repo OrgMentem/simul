@@ -157,11 +157,10 @@
 	min-height: 36px;
 }
 
-/* omp 19's input is one line: Tern gives the editor in its card a textarea's
-   72 px, which the card's one-line field does not take. */
+/* Tern gives the editor in omp 19's card a textarea's 72 px. This field is one
+   line until its text wraps: a fixed height ran the text over Submit. */
 .sf-col[data-role='omp.ask.card'] .ar-dw-group.is-line .sf-editor {
-	height: 36px;
-	max-height: 36px;
+	height: auto;
 }
 
 /* The options, and Other…'s tap field over their last row: Tern's option row

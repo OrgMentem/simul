@@ -5091,12 +5091,12 @@ local real_verbs = {
 	newest_receipts = function(cx: any, pane: number): { any }?
 		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
 		local now = os.time()
-		local value = require("./lib/send_guard").by_pane(tern, pane, now)
+		local value = require("./lib/send_guard").by_pane(tern, pane, now, true)
 		return if value ~= nil then require("./lib/feed").receipts(value, value.session_id, now, pane) else nil
 	end,
 	session_now = function(cx: any, pane: number): string?
 		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
-		local value = require("./lib/send_guard").by_pane(tern, pane, os.time())
+		local value = require("./lib/send_guard").by_pane(tern, pane, os.time(), true)
 		return if value ~= nil then value.session_id else nil
 	end,
 	-- Says to that omp which session the text typed next is for (FEED.md §4.17).

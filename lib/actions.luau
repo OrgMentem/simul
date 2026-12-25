@@ -197,8 +197,7 @@ export type Verbs = {
 	receipts: ((cx: any, session: string, pane: number) -> { Feed.Receipt }?)?,
 	-- The same from the feed the omp in `pane` writes now, whatever its session.
 	newest_receipts: ((cx: any, pane: number) -> { Feed.Receipt }?)?,
-	-- The session of the omp in `pane` by the feed it writes now, when that omp
-	-- keeps back a text for another one; nil else.
+	-- The session of the omp in `pane` by the feed it writes now; nil unknown.
 	session_now: ((cx: any, pane: number) -> string?)?,
 	-- Says to the omp in `pane` which session a text is for (lib/send_guard.luau).
 	expect: ((cx: any, session: string, pane: number, want: SendGuard.Want) -> ((() -> ())?, string?))?,
@@ -454,17 +453,20 @@ local function moved_session(agent: any?, seen: string?): boolean
 end
 
 -- Whether a text for the session `seen` must stay back: Tern names another one.
--- Not when omp itself is in `seen` now (its feed names a new session some
--- seconds before Tern does): that omp checks the text once more
--- (lib/send_guard.luau).
+-- Not when the list and omp's own feed both have `seen` now: omp names a new
+-- session some seconds before Tern does.
 local function elsewhere(cx: any, ctx: Ctx, pane: number, agent: any?, seen: string?): boolean
-	return moved_session(agent, seen) and (ctx.verbs.session_now == nil or ctx.verbs.session_now(cx, pane) ~= seen)
+	if not moved_session(agent, seen) then return false end
+	local listed = Model.by_pane(ctx.agents, pane)
+	return listed == nil or listed.omp_session ~= seen or ctx.verbs.session_now == nil or ctx.verbs.session_now(cx, pane) ~= seen
 end
 
--- Whether omp's feed and Tern's session file both name another session than
--- `seen`: the feed read now is the new session's.
-local function left_session(agent: any?, seen: string?): boolean
-	return agent ~= nil and agent.omp_session ~= seen and moved_session(agent, seen)
+-- Whether omp left the session `seen`: the feed read now is another one's, and
+-- Tern's session file or omp's own newest feed says the same.
+local function left_session(cx: any, ctx: Ctx, agent: any?, seen: string?): boolean
+	if agent == nil or seen == nil or agent.omp_session == seen then return false end
+	return moved_session(agent, seen)
+		or (type(agent.omp_session) == "string" and ctx.verbs.session_now ~= nil and ctx.verbs.session_now(cx, agent.pane) == agent.omp_session)
 end
 
 -- A send goes only to an agent at its prompt, or to a working one with a
@@ -3392,7 +3394,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		-- /new and /resume drop omp's queue, and a free omp then counts what
 		-- it held as taken: that is no delivery. A held one stays queued (an
 		-- in-place /fork keeps omp's queue).
-		if receipt.state == "taken" and receipt.via == "free" and left_session(Model.by_pane(ctx.agents, d.pane), d.omp_session) then
+		if receipt.state == "taken" and receipt.via == "free" and left_session(cx, ctx, Model.by_pane(ctx.agents, d.pane), d.omp_session) then
 			d.state, detail = "not_sent", "its session changed"
 		elseif receipt.state == "refused" then
 			Feed.refused(d.pane)

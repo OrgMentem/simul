@@ -1880,36 +1880,40 @@ do
 		{ "put back in the composer", "back", "composer", "refused", "omp put it back in its composer" },
 		{ "taken just before /new", "taken", "message", "sent" },
 	} do
-		for _, mode in { "follow_up", "steer" } do
+		-- Tern names the new session too, or (its file last) only omp's feed does.
+		for _, how in { "follow_up", "steer", "follow_up, Tern behind", "steer, Tern behind", "plain, Tern behind" } do
+			local mode = if string.find(how, "^plain") then nil else string.match(how, "^[%a_]+")
+			local behind = string.find(how, "behind") ~= nil
 			Actions.reset()
 			local moved_world = new_world()
 			moved_world.messages[5] = { user("start") }
-			local moved_ctx = make_ctx(moved_world, { row(5, "working", 100, { omp_session = "s5", omp_session_file = "/x/1_s5.jsonl" }) })
-			local record = mode_rec("900.n.1", 5, mode)
+			local moved_ctx = make_ctx(moved_world, { row(5, if mode == nil then "idle" else "working", 100, { omp_session = "s5", omp_session_file = "/x/1_s5.jsonl" }) })
+			local record = if mode == nil then send_rec("900.n.1", 5, "Carry on") else mode_rec("900.n.1", 5, mode)
 			record.payload.omp_session = "s5"
 			local left = cycle(box({ record }), nil, moved_ctx)
-			check("new session, " .. case[1] .. ", " .. mode .. ": queued first", ack_of(left, "900.n.1").status == "queued")
+			check("new session, " .. case[1] .. ", " .. how .. ": queued first", ack_of(left, "900.n.1").status == "queued")
 			local receipt = moved_world.sends[5][1]
 			receipt.state, receipt.via = case[2], case[3]
 			moved_world.sends[15] = moved_world.sends[5]
 			local agent = moved_ctx.agents[1]
-			agent.omp_session, agent.omp_session_file = "s15", "/x/2_s15.jsonl"
+			agent.omp_session = "s15"
+			if behind then moved_ctx.verbs.session_now = function() return "s15" end else agent.omp_session_file = "/x/2_s15.jsonl" end
 			local got = ack_of(tick(left, moved_ctx), "900.n.1")
-			check("new session, " .. case[1] .. ", " .. mode, got.status == case[4] and got.detail == (case[5] or (if case[4] == "not_sent" then "its session changed" else nil)), show(got))
+			check("new session, " .. case[1] .. ", " .. how, got.status == case[4] and got.detail == (case[5] or (if case[4] == "not_sent" then "its session changed" else nil)), show(got))
 		end
 	end
 
 	-- The card already shows the session omp is in, and Tern still names the old
 	-- one: the message goes. With no word of omp it stays back.
-	for _, case in { { "s6", "queued" }, { "s7", "not_sent" }, { nil, "not_sent" } } do
+	for _, case in { { "s6", "queued" }, { "s7", "not_sent" }, { nil, "not_sent" }, { "s6", "not_sent", "s5" } } do
 		Actions.reset()
 		local ahead = new_world()
-		local ahead_ctx = make_ctx(ahead, { row(5, "idle", 100, { omp_session = "s6", omp_session_file = "/x/1_s5.jsonl", program = "omp" }) })
+		local ahead_ctx = make_ctx(ahead, { row(5, "idle", 100, { omp_session = case[3] or "s6", omp_session_file = "/x/1_s5.jsonl", program = "omp" }) })
 		ahead_ctx.verbs.session_now = function() return case[1] end
 		local record = send_rec("900.b1.8", 5, "Carry on")
 		record.payload.omp_session = "s6"
 		local got = ack_of(cycle(box({ record }), nil, ahead_ctx), "900.b1.8")
-		check("omp is in " .. tostring(case[1]) .. " and the card shows s6: " .. case[2], got.status == case[2], show(got))
+		check("omp is in " .. tostring(case[1]) .. " and the list names " .. (case[3] or "s6") .. ": " .. case[2], got.status == case[2], show(got))
 	end
 
 	-- omp writes the receipt of `/new` in the new session's feed, which Tern

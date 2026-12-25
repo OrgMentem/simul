@@ -910,6 +910,17 @@ function Cases.run(R)
 			end
 		end
 
+		for _, submit in { true, false } do
+			roster = answered()
+			if submit then submitted(roster) end
+			local again = R.init(H.cx, copy(H.block.save(roster)))
+			R.adopt(again, copy(asked), os.time())
+			R.adopt(again, copy(idle_list), os.time())
+			kept = row(again)
+			check("after a reload " .. (if submit then "a Submit on its way is not called unsent" else "unsent text is"), kept ~= nil and kept.text == "my comment"
+				and kept.state == (if submit then "unconfirmed" else "not_sent"), kept and kept.state)
+		end
+
 		roster = block(secret_html)
 		H.clock += 1000
 		R.focus(roster, FIELD)

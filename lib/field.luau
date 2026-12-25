@@ -202,7 +202,7 @@ function Field.form_ended(roster: any, pane: number, state: any, agent: any): bo
 		roster.forms_out[state.sent_id] = { pane = pane, agent = agent, words = words }
 		return false
 	end
-	keep(roster.ui, pane, agent, words, "draft")
+	keep(roster.ui, pane, agent, words, if state.unsure then "unconfirmed" else "draft")
 	roster.rows_seen[pane] = true
 	return true
 end

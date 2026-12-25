@@ -5169,7 +5169,7 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, done = false, at = os.time() }
-	state.sent_id, state.went = record.id, nil
+	state.sent_id, state.went, state.unsure = record.id, nil, nil
 	fold_sent(roster, agent, record.id)
 end
 

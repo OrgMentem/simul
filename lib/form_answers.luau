@@ -90,6 +90,8 @@ export type State = {
 	-- through (lib/field.luau `form_ended`).
 	sent_id: string?,
 	went: boolean?,
+	-- A Submit was on its way at a reload, which forgets its record.
+	unsure: boolean?,
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
 	flat: boolean?,
 }
@@ -1060,7 +1062,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		if #edits > 0 then
 			-- `pictures`: the files its texts name, so a Submit after a reload
 			-- still knows them.
-			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures })
+			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, sent = state.sent, unsure = if state.sent_id ~= nil or state.unsure then true else nil, edits = edits, pictures = (state :: any).pictures })
 		end
 	end
 	return out
@@ -1141,6 +1143,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			update_review(state, edit.f)
 		end
 		state.session, state.since, state.sent = item.session, item.since, item.sent == true or nil
+		state.unsure = item.unsure == true or nil
 		if type(item.pictures) == "table" then (state :: any).pictures = item.pictures end
 		if type(item.tab) == "number" and item.tab >= 1 and item.tab <= tab_count(state) + 1 then state.tab = item.tab end
 		states[item.pane] = state

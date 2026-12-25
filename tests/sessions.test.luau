@@ -84,6 +84,9 @@ check("a session that leaves the list keeps the selection on its session", Sessi
 Sessions.act(ctx, sheet, "sessions-pick", "/s/claimed.jsonl")
 check("a tap on a session that left the list changes nothing", Sessions.selected(ctx, sheet).file == "/s/ledger-1.jsonl" and Route.extra(sheet).detail == false)
 
+local resumed = Sessions.facts({ file = "/s/r.jsonl", title = "r", at = sample.now }, { started = sample.now - 259200, ended = sample.now }, sample.now)
+check("a resumed session's days are a span, not a run", string.find(resumed, "spanned 3 d", 1, true) ~= nil and string.find(resumed, "ran ", 1, true) == nil, resumed)
+
 local Sheets = require("../lib/v_sheets")
 local layer = Sheets.render(ctx)
 local wrapper = Fake.by_key(layer, "scrim")

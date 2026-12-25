@@ -660,3 +660,36 @@ test("a move journal of an older version, with no fence for its placement, still
 	expect(f.json<Result>(["recover", "--exec-id", "older"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
 	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({ [to]: "work" });
 });
+
+test("Recover accepts a worktree pointer that git worktree repair wrote", () => {
+	f = fixture();
+	const { from, to, spheres, root } = f, wt = path.join(root, "linked");
+	repo(from);
+	git(from, "worktree", "add", "-qb", "linked", wt);
+	put(path.join(wt, ".git"), `gitdir: ${path.relative(wt, path.join(from, ".git", "worktrees", "linked"))}\n`);
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } });
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "repaired"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	git(to, "worktree", "repair", wt);
+	expect(f.json<Result>(["recover", "--exec-id", "repaired"])).toMatchObject({ outcome: "success", failed: [], resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({ [to]: "work" });
+});
+
+test.each(["deleted", "moved on"])("Recover opens the spheres file when the moved folder is %s", state => {
+	f = fixture();
+	const { from, to, spheres, root } = f, third = path.join(root, "third");
+	const policy = { version: 2, owner: "tools", lists: { Private: { items: ["tool:edit"] } }, spheres: [{ name: "work", deny: ["Private"] }],
+		placements: { [from]: "work" } };
+	put(spheres, policy);
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "lost"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	if (state === "deleted") { fs.rmSync(to, { recursive: true }); fs.mkdirSync(third); }
+	else fs.renameSync(to, third);
+	const result = f.json<Result & { resume: { reasons: unknown[] } }>(["recover", "--exec-id", "lost"]);
+	const lost = { id: "spheres", why: `Nothing is at ${to}. Recover opened the spheres file for changes and left it as it is` };
+	expect(result.failed).toContainEqual(lost);
+	expect(result.resume.reasons).toEqual([lost]);
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(policy);
+	// Sessions read the file again, and the move holds no other.
+	put(spheres, { ...policy, placements: { [third]: "work" } });
+	expect(JSON.parse(Bun.spawnSync([process.execPath, cli, "which", third, "--json"], { env: f.env }).stdout.toString()).deny).toEqual(["Private"]);
+	expect(f.json<Plan>(["plan", "--from", third, "--to", to]).refuse).toBeNull();
+});

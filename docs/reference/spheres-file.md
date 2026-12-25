@@ -232,7 +232,9 @@ A folder move takes each entry, placement, projects folder and folder rule of
 the moved folder to its new path. Until the move repairs the spheres file, a
 session that starts in the folder reads them at the folder's current place, and
 a linked worktree keeps their denies. The repair waits until each worktree of
-the folder is repaired. If the new path already
+the folder is repaired. If the folder is no longer at the new path, **Recover**
+ends the wait: sessions read the spheres file again, and the move does not repair
+it. If the new path already
 has an entry, the move stops before it moves the folder. It also stops first
 when it cannot write its repair: the file has `owner: "hand"`, or a placement
 already names the new path. The preview gives the reason.

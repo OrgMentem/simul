@@ -617,6 +617,24 @@ function recoveryPosition(plan: Plan, journal: Journal): RecoveryPosition {
 	return { blocked: "Could not verify the original folder at the new path" };
 }
 
+/** With nothing at the new path no repair can be proved, and the fence holds every Spheres and Kit write on the
+ * host. End the fence: the file is the copy that it served or a newer one, so this lifts no deny. */
+function releaseLostFence(plan: Plan, file: string, j: Journal) {
+	const change = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file" && Boolean(row.kit));
+	// A missing parent can be a volume that is away: the folder can come back with it.
+	if (!change || j.kit_bridge && !j.kit_bridge.done || j.done.includes(change.id) || lstat(plan.to)
+		|| !dirIdentity(path.dirname(plan.to)) || sameIdentity(dirIdentity(plan.from), plan.source)) return;
+	const ctx = localState(plan.omp_profile), fence = path.join(ctx.dir, ".folder-move");
+	withJournal(ctx, () => {
+		if (!ownsKitFence(fence, file)) return;
+		fs.unlinkSync(fence);
+		syncFile(ctx.dir);
+		j.failed = [...j.failed.filter(row => row.id !== change.id),
+			{ id: change.id, why: `Nothing is at ${plan.to}. Recover opened the spheres file for changes and left it as it is` }];
+		save(file, j);
+	}, file);
+}
+
 /** A move over the same folders that still has work. A second move would strand that work: its repairs prove the first
  * destination. A journal that `recover` cannot act on holds nothing, so the refusal always names a command that works. */
 export function unfinishedMove(from: string, to: string, except?: string): `Finish move ${string}` | null {
@@ -837,6 +855,7 @@ export function recoverMove(id: string, confirmation?: string, token?: string) {
 		const scope: RepairScope = confirmation ? { op: "recover-confirm", confirmation } : { op: "rollback-retry" };
 		if (priorRepair(j, token, scope)) return reply(file, j);
 		if (j.outcome === "pending") { abortPending(j); save(file, j); }
+		releaseLostFence(plan, file, j);
 		if (j.outcome === "unknown") {
 			const position = recoveryPosition(plan, j);
 			if (!(position === "stayed" && j.native_dispatch === "ready" && confirmation === undefined)) {

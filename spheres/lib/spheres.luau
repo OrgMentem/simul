@@ -803,7 +803,11 @@ function Spheres.merge(tree: any, entries: { any }, source: string, home: string
 			if source == "import" and J.get(found, "from") == "seed" then
 				local name = J.get(entry, "name")
 				if Spheres.valid_name(name) and not taken_names(out, found)[name] then
-					Spheres.rename(out, J.get(found, "name"), name)
+					local old = J.get(found, "name")
+					-- As the editor's rename and seed.ts: the sphere last shown keeps being it.
+					if Spheres.rename(out, old, name) == nil and Spheres.editor_value(out, "last") == old then
+						Spheres.set_editor(out, "last", name)
+					end
 				end
 				J.del(found, "from")
 			end

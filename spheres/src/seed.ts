@@ -1,7 +1,7 @@
 import { array, folderPath, isMap, NAME_RE, type Raw } from "./spheres-file.ts";
 import { parseWriterJson } from "./json-text.ts";
 import { Refused } from "./write.ts";
-import { renameBasedOn } from "./based-on.ts";
+import { renameBasedOn, renameEditorKeys } from "./based-on.ts";
 
 export interface Entry extends Raw { name: string; projects_folder: string | null; auto_adds?: unknown[] }
 export type Change =
@@ -72,11 +72,11 @@ export function seedMerge(start: Raw | null, source: "seed" | "import", entries:
 				for (const sphere of spheres) if (isMap(sphere) && Array.isArray(sphere.also_use)) sphere.also_use = sphere.also_use.map(n => n === old ? e.name : n);
 				if (isMap(raw.placements)) for (const [key, value] of Object.entries(raw.placements)) if (value === old) raw.placements[key] = e.name;
 				renameBasedOn(raw, old, e.name);
-				if (isMap(raw.editors) && isMap(raw.editors.simul)) for (const prefix of ["pattern-kept:", "repos:"]) {
+				if (isMap(raw.editors) && isMap(raw.editors.simul)) {
 					const fields = raw.editors.simul;
-					if (!Object.hasOwn(fields, prefix + old)) continue;
-					fields[prefix + e.name] = fields[prefix + old];
-					delete fields[prefix + old];
+					renameEditorKeys(fields, old, e.name);
+					if (fields.last === old) fields.last = e.name;
+					if (Object.hasOwn(fields, `repos:${old}`)) { fields[`repos:${e.name}`] = fields[`repos:${old}`]; delete fields[`repos:${old}`]; }
 				}
 				changes.push({ kind: "rename", from: old, to: e.name });
 			}

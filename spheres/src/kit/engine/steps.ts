@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isMap, spheresFileFrom, type SphereList, type Raw } from "../../spheres-file";
-import { basedOn, hasBasedOnPolicy, isInheritedField, prepareBasedOn, renameBasedOn, resolveBasedOn, sphereCreations, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
+import { basedOn, hasBasedOnPolicy, isInheritedField, prepareBasedOn, renameBasedOn, renameEditorKeys, resolveBasedOn, sphereCreations, sphereNamesById, type Adjustment, type BasedOnState } from "../../based-on";
 import { EMPTY_SPHERES_FILE } from "../../edit";
 import { itemMatches, type Item, type StartupSource } from "../../plan";
 import { draftPolicy, type ListReach } from "../deny";
@@ -145,16 +145,10 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 		if (isMap(placements)) for (const key of Object.keys(placements)) placements[key] = rename(placements[key]);
 		renameBasedOn({ spheres, editors }, old, name);
 		const editor = editors?.simul;
-		if (isMap(editor)) {
-			// As the rename in Edit spheres: the refused skills keep their place under the new name, and a row that it had goes.
-			const denies = editor.source_skill_denies;
-			if (isMap(denies)) for (const [id, rows] of Object.entries(denies)) if (isMap(rows))
-				denies[id] = Object.fromEntries(Object.entries(rows).filter(([key]) => key !== name).map(([key, row]) => [rename(key), row]));
-			for (const bundle of Object.values(isMap(editor.adopted_bundles) ? editor.adopted_bundles : {}))
-				if (isMap(bundle) && bundle.sphere === old) bundle.sphere = name;
-			const kept = `pattern-kept:${old}`;
-			if (Object.hasOwn(editor, kept)) { editor[`pattern-kept:${name}`] = editor[kept]; delete editor[kept]; }
-		}
+		renameEditorKeys(editor, old, name);
+		// Only an edit that keeps it moves `last`: the standalone page's rename does not.
+		const live = isMap(data.editors) ? data.editors.simul : undefined;
+		if (isMap(editor) && editor.last === old && isMap(live) && live.last === name) editor.last = name;
 		return { editors };
 	};
 	const prior = footprint(savedBefore), next = footprint(savedAfter);

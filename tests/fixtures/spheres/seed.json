@@ -605,6 +605,90 @@
           "owner": "tools"
         }
       }
+    },
+    {
+      "name": "An import that renames a seeded sphere moves what editors.simul keys by its name",
+      "home": "/home/user",
+      "start": {
+        "version": 2,
+        "owner": "tools",
+        "spheres": [
+          {
+            "name": "old",
+            "projects_folder": "~/work",
+            "from": "seed"
+          }
+        ],
+        "editors": {
+          "simul": {
+            "last": "old",
+            "pattern-kept:old": true,
+            "source_skill_denies": {
+              "source-1": {
+                "job": [
+                  "leftover"
+                ],
+                "old": [
+                  "review"
+                ],
+                "other": [
+                  "kept"
+                ]
+              }
+            },
+            "adopted_bundles": {
+              "a": {
+                "sphere": "old"
+              }
+            }
+          }
+        }
+      },
+      "steps": [
+        {
+          "source": "import",
+          "entries": [
+            {
+              "name": "job",
+              "projects_folder": "~/work"
+            }
+          ]
+        }
+      ],
+      "expect": {
+        "result": "written",
+        "file": {
+          "version": 2,
+          "owner": "tools",
+          "spheres": [
+            {
+              "name": "job",
+              "projects_folder": "~/work"
+            }
+          ],
+          "editors": {
+            "simul": {
+              "last": "job",
+              "pattern-kept:job": true,
+              "source_skill_denies": {
+                "source-1": {
+                  "job": [
+                    "review"
+                  ],
+                  "other": [
+                    "kept"
+                  ]
+                }
+              },
+              "adopted_bundles": {
+                "a": {
+                  "sphere": "job"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   ]
 }

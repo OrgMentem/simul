@@ -592,6 +592,19 @@ export function relinkBasedOn(raw: Raw, name: string, template: string, reservat
 	return bindTemplate(raw, name, next, reservation);
 }
 
+/** What `editors.simul` keys by a sphere's name beside `based_on`, moved to its new name as Edit spheres does: the
+ * refused skills keep their place (a row that the new name had goes), adopted bundles and the pattern note follow. */
+export function renameEditorKeys(editor: unknown, from: string, to: string) {
+	if (!map(editor)) return;
+	const denies = editor.source_skill_denies;
+	if (map(denies)) for (const [id, rows] of Object.entries(denies)) if (map(rows))
+		denies[id] = Object.fromEntries(Object.entries(rows).filter(([key]) => key !== to).map(([key, row]) => [key === from ? to : key, row]));
+	for (const bundle of Object.values(map(editor.adopted_bundles) ? editor.adopted_bundles : {}))
+		if (map(bundle) && bundle.sphere === from) bundle.sphere = to;
+	const kept = `pattern-kept:${from}`;
+	if (Object.hasOwn(editor, kept)) { editor[`pattern-kept:${to}`] = editor[kept]; delete editor[kept]; }
+}
+
 export function renameBasedOn(raw: Raw, from: string, to: string) {
 	const links = basedOn(raw);
 	if (!links) return;

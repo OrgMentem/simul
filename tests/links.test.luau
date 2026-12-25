@@ -1313,6 +1313,9 @@ do
 	pub = host()
 	pub(21, lead(), feed("c", "idle", 5))
 	check("a delivered message ends once the receiver began a later turn", pub(30, lead("idle"), feed("c", "idle", 25, nil, nil, { id = "y", at = 28, stop = "stop", text = "ok" })) == nil)
+	pub = host()
+	pub(21, lead(), feed("c", "idle", 5))
+	check("and not while the receiver works", pub(30, lead("idle"), feed("c", "working", 25)) ~= nil)
 	-- The stored session follows one that continues it, so a later read that
 	-- lacks the ancestry keeps the edge.
 	pub = host()

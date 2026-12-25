@@ -5,7 +5,7 @@ import { fixture, write } from "./kit-engine-fixture";
 
 type Git = { state: string; commit?: string; reason?: string; secrets?: { path: string; line: number; category: string; commit?: string }[]; notices?: string[] };
 type Reply = { id: string; effect: string; refused?: string; code?: string; git?: Git; secrets?: Git["secrets"]; push?: { reason: string; detail: string };
-	token?: string; files?: { path: string; change: string; kit?: string }[]; pending?: { id: string }[]; settled?: string[]; ahead?: number; committed?: boolean };
+	token?: string; files?: { path: string; change: string; kit?: string }[]; pending?: { id: string; review?: boolean }[]; settled?: string[]; ahead?: number; committed?: boolean };
 
 // A recognisable fixture token; it must never appear in a reply.
 const TOKEN = `ghp_${"Fx7kQ2".repeat(6)}`;
@@ -623,3 +623,50 @@ test("Kit's Git calls start no file watcher that the repository's config names",
 		expect(fs.existsSync(ran)).toBe(false);
 	} finally { f.close(); }
 }, 120_000);
+
+/** An Apply that stopped and finished later: Kit has no record of its files after it. */
+function stoppedApply(f: ReturnType<typeof repo>) {
+	const draft = f.plan({ op: "edit", path: f.file, fields: { description: "Stopped value" } });
+	expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "effect:0").crash).toBeTruthy();
+	f.ok(["recover", draft.id, "finish", "--yes"]);
+	expect(f.gitOk("status").pending).toEqual([expect.objectContaining({ id: draft.id, review: true })]);
+	return draft.id;
+}
+
+test("Commit outside changes settles a change that Kit could not commit by itself", () => {
+	const f = repo();
+	try {
+		const id = stoppedApply(f);
+		expect(f.kitGit("retry", id, "--yes").reply?.refused).toMatch(/use Commit outside changes/);
+		const list = f.gitOk("outside");
+		expect(f.gitOk("outside", list.token!, "--yes").settled).toEqual([id]);
+		expect(f.gitOk("status").pending).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("a retry settles such a change once someone else has committed its files", () => {
+	const f = repo();
+	try {
+		const id = stoppedApply(f);
+		f.sh(["commit", "-am", "by hand"]);
+		const before = f.count();
+		expect((f.gitOk("retry", id, "--yes") as unknown as Reply).git?.state).toBe("unchanged");
+		expect(f.gitOk("status").pending).toEqual([]);
+		expect(f.count()).toBe(before);
+	} finally { f.close(); }
+});
+
+test("Commit outside changes settles a change whose lines an outside commit overlaps", () => {
+	const f = repo();
+	try {
+		f.sh(["config", "user.name", ""]);
+		const id = f.edit("Kit value").id;
+		f.sh(["config", "--unset", "user.name"]);
+		write(f.file, text(body, "Hand value"));
+		f.sh(["commit", "-am", "by hand"]);
+		write(f.file, text(body, "Second hand value"));
+		expect(f.kitGit("retry", id, "--yes").reply?.refused).toMatch(/use Commit outside changes/);
+		const list = f.gitOk("outside");
+		expect(f.gitOk("outside", list.token!, "--yes").settled).toEqual([id]);
+	} finally { f.close(); }
+});

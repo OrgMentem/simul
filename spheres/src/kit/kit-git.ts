@@ -736,6 +736,12 @@ function pending(ctx: LocalState, root: string) {
 interface Outside { path: string; change: "added" | "changed" | "removed"; kit?: string; blob: GitBlob | null; policy?: true; intent?: string; secret?: true;
 	interrupted?: { id: string; after: string; intent: string }[]; discard?: string }
 
+/** Whether the record's refusal names Commit outside changes as its way out. */
+const needsReview = (reason: string | undefined) => reason?.includes("use Commit outside changes") === true;
+
+/** Whether `name` is one of the record's files, or below one of its folders. */
+const owns = (record: KitCommit, name: string) => record.paths.some(owned => name === owned || name.startsWith(`${owned}/`));
+
 function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 	const head = headOf(root), tree = treeOf(root, head);
 	const names = new Set<string>();
@@ -756,7 +762,7 @@ function outsideFiles(ctx: LocalState, root: string, store?: Store) {
 		if (name.endsWith("/") || skip.has(name)) continue;
 		const blob = now[name] ?? null, was = tree.get(name);
 		if (same(blob, was) || !blob && exists(path.join(root, name))) continue;
-		const kit = owners.find(j => j.git!.paths.some(owned => name === owned || name.startsWith(`${owned}/`)))?.plan.id;
+		const kit = owners.find(j => owns(j.git!, name))?.plan.id;
 		files.push({ path: name, change: !blob ? "removed" : was ? "changed" : "added", ...(kit && { kit }), blob });
 	}
 	// On a detached HEAD nothing can be committed; the row returns on a branch.
@@ -826,12 +832,15 @@ function commitOutside(ctx: LocalState, token: string) {
 					for (const { file } of [...chain.settled, ...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting, ...chain.ambiguous]) dropImage(file);
 				}
 				const settled: string[] = [];
-				const next = treeOf(root, commit);
+				const next = treeOf(root, commit), left = outsideFiles(ctx, root, store).files;
 				for (const j of pending(ctx, root)) {
-					const record = j.git!;
-					if (!record.after || !record.before) continue;
-					const names = new Set([...Object.keys(record.before), ...Object.keys(record.after)]);
-					if (![...names].every(name => same(record.after![name], record.before![name]) || same(next.get(name), record.after![name]))) continue;
+					const record = j.git!, { before, after } = record;
+					// The commit holds Kit's recorded result, or nothing of the operation is left to commit: none of its files
+					// differs, and the record is missing or the review listed one of them.
+					const recorded = before && after && [...new Set([...Object.keys(before), ...Object.keys(after)])]
+						.every(name => same(after[name], before[name]) || same(next.get(name), after[name]));
+					if (!recorded && (left.some(file => owns(record, file.path))
+						|| before && after && !files.some(file => owns(record, file.path)))) continue;
 					record.state = "committed";
 					record.commit = commit;
 					delete record.reason; delete record.secrets;
@@ -857,6 +866,12 @@ function retryCommit(ctx: LocalState, id: string) {
 		if (j.phase !== "done") refuse(`Operation ${id} is ${j.phase}; use kit recover`);
 		if (kitRepo(ctx) !== record.root) refuse("The Kit folder no longer has this Git history");
 		attempt(ctx, j);
+		// A record that only a review can settle, with no file left to review (someone committed them): nothing to commit.
+		if (record.state === "not-committed" && needsReview(record.reason) && !outsideFiles(ctx, record.root).files.some(file => owns(record, file.path))) {
+			record.state = "unchanged";
+			delete record.reason;
+			dropImages(j);
+		}
 		save(journalPath(ctx, id), j);
 		if (record.state === "not-committed") throw new GitRefusal(record.reason ?? "Kit could not commit", { secrets: record.secrets }, ["Retry commit", "Commit outside changes"]);
 		return j;
@@ -1471,7 +1486,7 @@ function status(ctx: LocalState) {
 	const ahead = url === undefined ? undefined : head ? Number(git(root, ["rev-list", "--count", head, "--not", `--remotes=${REMOTE}`]).trim()) : 0;
 	return { repo: true, root, ...(branch && { branch }), ...(head && { head }), remote: url === undefined ? null : { name: REMOTE, url: scrub(url) }, suggested,
 		...(ahead !== undefined && { ahead }),
-		pending: pending(ctx, root).map(j => ({ id: j.plan.id, op: j.plan.op, reason: j.git!.reason ?? "Kit has not committed this operation yet", ...(j.git!.secrets && { secrets: j.git!.secrets }) })),
+		pending: pending(ctx, root).map(j => ({ id: j.plan.id, op: j.plan.op, reason: j.git!.reason ?? "Kit has not committed this operation yet", ...(needsReview(j.git!.reason) && { review: true }), ...(j.git!.secrets && { secrets: j.git!.secrets }) })),
 		outside: outsideFiles(ctx, root).files.length, policy: policyView(ctx, root) };
 }
 

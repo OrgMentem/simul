@@ -108,8 +108,16 @@ local function state_of(st)
 	end
 	local pending = s.pending or {}
 	if #pending > 0 then
-		local first = pending[1]
-		return { text = "Applied, not committed", label = "Retry", act = "kit-g-retry=" .. first.id,
+		-- A retry can commit a record that needs no review. Else the review of outside changes takes over
+		-- (`review`); with no file to review, Retry settles the record.
+		local first
+		for _, row in pending do
+			if not row.review then first = row; break end
+		end
+		local review = not first and (s.outside or 0) > 0
+		first = first or pending[1]
+		return { text = "Applied, not committed", label = if review then "Commit" else "Retry",
+			act = if review then "kit-g-outside" else "kit-g-retry=" .. first.id,
 			title = first.reason or "Kit applied a change but could not commit it." }
 	end
 	local policy = s.policy

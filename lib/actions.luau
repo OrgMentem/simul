@@ -211,7 +211,8 @@ export type Verbs = {
 	-- waits for its omp to exit (one omp writes a session file), then opens
 	-- `omp --resume <file>` in `cwd` as a new tab here, as `open` does;
 	-- `close_background` only closes the pane. Both start and return at once;
-	-- a failure later says so in a toast. `idle`: the pane closes only while
+	-- `bring` says a later failure in a toast, `close_background` calls `done`
+	-- at its end. `idle`: the pane closes only while
 	-- a fresh look shows it not working.
 	bring: (cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?) -> (boolean, string?),
 	close_background: (cx: any, pane: number, window: string, idle: boolean?, done: CloseDone) -> (boolean, string?),
@@ -775,6 +776,7 @@ function Actions.forget(roster_pane: number)
 	prune(dispatched, {}, mine)
 	prune(pending_text, {}, mine)
 	prune(waits, {}, mine)
+	prune(closes, {}, mine)
 	prune(wakes, {}, mine)
 end
 

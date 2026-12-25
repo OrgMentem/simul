@@ -2920,6 +2920,9 @@ class Feed {
 	// readers: a later hand that answers it must not change it.
 	turnTask: string | undefined;
 	steers: PromptEnv[] = [];
+	// Agents' messages omp put in its context without starting a turn (you
+	// had stopped it): no turn has them yet.
+	owed: Array<{ env: PromptEnv; text: string; at: number }> = [];
 	// Event order, not the clock: `seq` counts each steer and each hand as the
 	// feed folds it, so a hand and a steer in the same millisecond still have an
 	// order. `steerSeq` holds the newest steer's number by sender pane (this
@@ -3523,6 +3526,7 @@ class Feed {
 		this.startIrc = undefined;
 		this.guest = undefined;
 		this.turnTask = undefined;
+		this.owed = [];
 		this.steers = [];
 		this.steerSeq.clear();
 		this.failedSeq = 0;
@@ -3668,8 +3672,12 @@ class Feed {
 
 	foldMessage(message: Obj, at: number, entryId: string | null): void {
 		if (message.role !== "assistant") this.#refresh = null;
-		if (message.role === "user") this.#foldUser(message, at);
-		else if (message.role === "assistant") this.#foldAssistant(message, at, entryId);
+		if (message.role === "user") this.#foldUser(message, at, entryId === null);
+		else if (message.role === "assistant") {
+			// omp's resume notice is no reply to what waits.
+			if (this.owed.length > 0 && !(message.stopReason === "aborted" && textOf(message.content) === "")) this.#answerOwed(entryId === null);
+			this.#foldAssistant(message, at, entryId);
+		}
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
 		else if (message.role === "developer") this.#wentOn("developer");
 		else if (message.role === "custom") this.#foldCustom(message, at);
@@ -3707,19 +3715,24 @@ class Feed {
 	// message omp or an agent injected without an envelope is a hidden
 	// message, and so is a message that omp took into a running turn: the turn
 	// keeps its prompt, its sender and its hands, and the message counts as
-	// delivered (`turn.steers`).
-	#foldUser(message: Obj, at: number): void {
+	// delivered (`turn.steers`). After you stop omp, it only adds such a message
+	// to its context: it waits (`owed`) for the turn that gives it to the model.
+	// Live, that is a message with no run; a replay knows no runs, so there it
+	// is one after the turn you stopped.
+	#foldUser(message: Obj, at: number, live: boolean): void {
 		const text = textOf(message.content);
 		const env = promptEnv(text);
 		const agent = message.attribution === "agent";
 		const running = this.runFresh === null ? this.working : !this.runFresh;
+		if (env !== undefined && agent && message.steering !== true && (live ? !this.agentActive : !running && this.last?.by_user === true)) {
+			this.owed = this.owed.filter(item => item.env.id !== env.id);
+			this.owed.push({ env, text, at });
+			if (this.owed.length > LIMIT.steers) this.owed.shift();
+			return;
+		}
 		const steer = this.turnStarted !== null && (message.steering === true || (running && agent)) ? env : undefined;
 		if (steer !== undefined) {
-			this.steers = this.steers.filter(item => item.id !== steer.id);
-			this.steers.push(steer);
-			if (this.steers.length > LIMIT.steers) this.steers.shift();
-			this.steerSeq.set(steer.from_pane, ++this.seq);
-			this.#asked(steer);
+			this.#takeSteer(steer);
 			this.heard();
 			// omp goes on with it, also after a complete reply: the turn works
 			// again, so an abort that follows ends it (as a prompt would).
@@ -3733,6 +3746,26 @@ class Feed {
 			return;
 		}
 		this.#startTurn(text, at, env);
+	}
+
+	#takeSteer(steer: PromptEnv): void {
+		this.steers = this.steers.filter(item => item.id !== steer.id);
+		this.steers.push(steer);
+		if (this.steers.length > LIMIT.steers) this.steers.shift();
+		this.steerSeq.set(steer.from_pane, ++this.seq);
+		this.#asked(steer);
+	}
+
+	// A reply with messages waiting: the model has them now. Live, a turn that
+	// started took them; this one runs on without a new prompt. In a replay,
+	// the first of them woke omp.
+	#answerOwed(live: boolean): void {
+		if (!live && !this.working) {
+			const first = this.owed.shift() as { env: PromptEnv; text: string; at: number };
+			this.#startTurn(first.text, first.at, first.env);
+		} else if (this.turnStarted !== null) {
+			for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
+		}
 	}
 
 	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
@@ -3758,6 +3791,7 @@ class Feed {
 		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
 		this.steers = [];
 		this.steerSeq.clear();
+		for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
 		this.failedSeq = 0;
 		this.dialog = null;
 		this.askId = null;
@@ -5631,7 +5665,7 @@ export default function simulFeed(pi: FeedApi) {
 				? `Sent message ${id} to pane ${params.to}; it started.`
 				: outcome.kind === "queued"
 					? `Sent message ${id} to pane ${params.to}. Its omp took it and reads it when it is free: after its running tool calls `
-						+ `(an open ask form waits for the user). Do not resend it.`
+						+ `(an open ask form waits for the user; an omp that the user stopped reads it with its next turn). Do not resend it.`
 					: `Sent message ${id} to pane ${params.to}. It waits in that omp's inbox, which the omp has not read within ${within / 1000} s. `
 						+ `Do not resend it; if no answer comes, check the pane (tern capture ${params.to}).`;
 			const receipt = awake ? `${sentence} Tern had hibernated that agent and woke it.` : sentence;

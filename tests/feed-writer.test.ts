@@ -1907,6 +1907,7 @@ try {
 		+ `Answer with simul_message(to="7", reply_to="${details.id}", text=...).`);
 	// With no turn working, the agent's message starts a turn and names its sender.
 	message("assistant", [{ type: "text", text: "Done." }], { stopReason: "stop" });
+	emit("agent_start");
 	message("user", prompt, { attribution: "agent" });
 	flush();
 	rawTurn = record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
@@ -3128,6 +3129,76 @@ try {
 		assert.deepEqual(turnNow().steers, []);
 		message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
 		emit("agent_end", {});
+		await turns();
+	});
+	await regression("a message to a stopped omp waits for the next turn", async () => {
+		const said = (id: string, reply = "no") => `[simul_message id: ${id}; from: 16; title: LEAD; reply: ${reply}; re: -]\n<simul-message from-pane="16" kind="message">\nA message.\n\nBody\n</simul-message>`;
+		const turnNow = () => record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
+		const ids = () => (turnNow().steers as Array<Record<string, unknown>>).map(steer => steer.id);
+		const stop = () => {
+			message("assistant", [{ type: "text", text: "Half" }], { stopReason: "aborted", errorMessage: OMP_USER_INTERRUPT });
+			emit("agent_end", {});
+		};
+		emit("agent_start");
+		message("user", "Run the suite.");
+		stop();
+		await turns();
+		const started = (flush(), turnNow().started_at);
+		message("user", said("wait1", "yes"), { attribution: "agent" });
+		flush();
+		assert.equal(turnNow().working, false, "no turn works");
+		assert.equal(turnNow().started_at, started);
+		assert.deepEqual(ids(), [], "it is not taken yet");
+		// A replay reads the same: nothing followed it.
+		emit("session_switch");
+		flush();
+		assert.equal(turnNow().working, false);
+		assert.equal(turnNow().prompt, "Run the suite.");
+		assert.deepEqual(ids(), []);
+		// Your next prompt takes it with it.
+		emit("agent_start");
+		message("user", "Go on.");
+		flush();
+		assert.equal(turnNow().prompt, "Go on.");
+		assert.deepEqual(ids(), ["wait1"]);
+		stop();
+		await turns();
+		emit("session_switch");
+		flush();
+		assert.deepEqual(ids(), ["wait1"], "a replay gives the turn the same");
+		// A message that does wake omp starts its turn, after the one that waited.
+		message("user", said("wait2"), { attribution: "agent" });
+		emit("agent_start");
+		message("user", said("wake3"), { attribution: "agent" });
+		flush();
+		assert.equal(record(turnNow().start_env).id, "wake3");
+		assert.deepEqual(ids(), ["wait2"]);
+		message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
+		emit("agent_end", {});
+		await turns();
+		// Between two runs of one request a queued message is still the turn's.
+		emit("agent_start");
+		message("user", "In two runs.");
+		message("assistant", [{ type: "text", text: "One." }], { stopReason: "stop" });
+		emit("agent_end", { willContinue: true });
+		message("user", said("queued5"), { attribution: "agent" });
+		flush();
+		assert.equal(turnNow().prompt, "In two runs.");
+		assert.deepEqual(ids(), ["queued5"]);
+		emit("agent_end", {});
+		await turns();
+		// A reset drops what waits.
+		emit("agent_start");
+		message("user", "Once more.");
+		stop();
+		message("user", said("gone4"), { attribution: "agent" });
+		persist({ type: "reset_boundary" });
+		emit("session_clear");
+		emit("agent_start");
+		message("user", "Fresh.");
+		flush();
+		assert.deepEqual(ids(), []);
+		stop();
 		await turns();
 	});
 	await regression("only an omp message that begins a live run opens a turn", async () => {

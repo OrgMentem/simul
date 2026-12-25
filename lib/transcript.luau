@@ -1128,6 +1128,9 @@ type Memo = {
 	work_kinds: { [string]: C.Tally },
 	work_calls: { [string]: boolean }, -- counted ids; true once their failure was counted
 	pending_hands: { [string]: { C.Hand } },
+	-- Agents' messages omp put in its context after you stopped it: no turn
+	-- has them yet (simul-feed.ts `owed`).
+	owed: { { env: C.PromptEnv, text: string, at: number } }?,
 	say: string?, -- omp's newest text of the current turn, while it works
 	say_at: number?, -- when omp wrote `say` (epoch s)
 	-- The agent's open `needs_you` request while the turn works (omp/FEED.md
@@ -2588,6 +2591,13 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.prompt_from = if text ~= nil and own then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil and own then Transcript.envelope(text) else nil
 		facts.steers = nil
+		-- What waited for a turn is in this one.
+		for _, one in memo.owed or {} do
+			local steers = facts.steers or {}
+			table.insert(steers, one.env)
+			facts.steers = steers
+		end
+		memo.owed = nil
 		facts.task = nil
 		-- Only omp's feed knows the requests a turn may still owe (`task`).
 		facts.re_question = nil
@@ -2604,6 +2614,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- The turn and its conversation are unknown or over: the list, the blocked
 	-- tasks and the lineage stay.
 	local function forget()
+		memo.owed = nil
 		facts.turn = nil
 		facts.turn_at = nil
 		facts.text = nil
@@ -2797,7 +2808,17 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local steer = if taken and facts.turn_started ~= nil then env else nil
 			-- A message with no turn working starts a turn; other injected messages stay hidden.
 			local simul_message = agent and env ~= nil
-			if steer ~= nil then
+			if env ~= nil and agent and not taken and message.steering ~= true and facts.stop == "aborted" then
+				-- You stopped omp: it only adds the message to its context,
+				-- and the turn that answers it, or your next one, has it.
+				local owed = memo.owed or {}
+				for i = #owed, 1, -1 do
+					if owed[i].env.id == env.id then table.remove(owed, i) end
+				end
+				table.insert(owed, { env = env, text = text :: string, at = at })
+				if #owed > C.LIMIT.steers then table.remove(owed, 1) end
+				memo.owed = owed
+			elseif steer ~= nil then
 				local steers = facts.steers or {}
 				for i = #steers, 1, -1 do
 					if steers[i].id == steer.id then table.remove(steers, i) end
@@ -2834,6 +2855,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- and its reason.
 			if stop == "aborted" and not memo.working and empty(message.content) then
 				continue
+			end
+			-- A reply after a message that waited: that message woke omp.
+			if memo.owed ~= nil and not memo.working then
+				local first = table.remove(memo.owed, 1)
+				if first ~= nil then prompted(first.text, first.at) end
 			end
 			local work = work_of(memo)
 			-- Any assistant message after an `ask` call means it was answered.

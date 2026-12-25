@@ -641,6 +641,25 @@ do
 	}, aside, 1007)
 	check("an agent's message with no turn working starts one", next_turn.turn_started == 1007 and next_turn.prompt_env ~= nil
 		and next_turn.prompt_env.id == "as_2" and next_turn.steers == nil)
+	-- After you stop omp, a message only joins its context: no turn starts.
+	local function said(id: string, at: number): any
+		return entry({ role = "user", content = "[simul_message id: " .. id .. "; from: 4; title: Lead; reply: no; re: -]\n<simul-message from-pane=\"4\" kind=\"message\">\nNote\n\nMore\n</simul-message>", attribution = "agent", timestamp = at })
+	end
+	local stopped = Transcript.parse(5058, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),
+		said("w_1", 1002000),
+	}, nil, 1003)
+	check("a message to a stopped omp starts no turn", stopped.turn_started == 1000 and stopped.steers == nil and stopped.stop == "aborted")
+	local resumed = Transcript.parse(5058, { entry({ role = "user", content = "Go on", timestamp = 1004000 }) }, stopped, 1004)
+	check("your next turn takes it", resumed.turn_started == 1004 and resumed.steers ~= nil and resumed.steers[1].id == "w_1")
+	local woke = Transcript.parse(5059, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),
+		said("w_2", 1002000),
+		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "On it" } }, timestamp = 1003000 }),
+	}, nil, 1005)
+	check("a reply with no prompt before it says the message woke omp", woke.turn_started == 1002 and woke.prompt_env ~= nil and woke.prompt_env.id == "w_2" and woke.steers == nil)
 end
 
 do

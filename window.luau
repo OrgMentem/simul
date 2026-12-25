@@ -6204,9 +6204,21 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 	-- already, so the rest follow. Only once the pane left the registry: until
 	-- then it can be a roster that moved to another window, which fills the
 	-- form itself from this one's outbox.
-	if require("./lib/actions").forming(pane) and table.find(roster_blocks(true), pane) == nil then
-		act_for(cx, pane, remote)
-		return
+	if require("./lib/actions").forming(pane) then
+		if table.find(roster_blocks(true), pane) == nil then
+			act_for(cx, pane, remote)
+			return
+		end
+		-- Tern can close a pane without `pane_closed`: the form cannot wait
+		-- for the report below. A moved roster's list names its new window
+		-- by now, and the host keeps a pane that Tern lists.
+		local gone = gone_at[pane]
+		if remote ~= true and gone ~= nil and tern.now() - gone >= 4000 and cx.session:pane(pane) == nil then
+			local ok_list, list = pcall(require("./lib/store").get, tern, Contracts.list_key(pane))
+			if ok_list and (type(list) ~= "table" or list.window == nil or list.window == Contracts.window_name(cx:window_key())) then
+				pcall(require("./lib/registry").report, tern, cx:window_key(), pane, os.time())
+			end
+		end
 	end
 	if held ~= nil and has_pending(held) then
 		require("./lib/handoffs").note(key, tick_receipts(cx, key, held, make_ctx(cx, pane)))

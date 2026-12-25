@@ -677,7 +677,19 @@ function T.run(api)
   T.store[C.BLOCKS_KEY]={panes={9}}
   api.act_now(fcx,9); api.wind_down(fcx,9)
   assert(#sent==1 and T.store[C.ack_key(9)]==nil,"a moved roster's form is left to its new window, with no ack of this one")
-  T.store[C.BLOCKS_KEY]=nil
+  -- It closed with no `pane_closed`: reported after 4 s, unless its list names
+  -- another window.
+  T.store[C.closed_key("main")]=nil
+  T.store[C.list_key(9)]={gen="theirs",rev=1,window="other"}
+  api.serving(9,T.tern.now()-5000); api.wind_down(fcx,9)
+  assert(T.store[C.closed_key("main")]==nil,"a roster that another window lists is not reported closed")
+  T.store[C.list_key(9)]={gen=api.owner(),rev=1,window=here}
+  api.wind_down(fcx,9)
+  assert(T.store[C.closed_key("main")]~=nil and #sent==1,"a form's closed roster is reported early")
+  T.store[C.BLOCKS_KEY]={panes={}}
+  api.wind_down(fcx,9); api.wind_down(fcx,9)
+  assert(sent[2]=="submit","and its form goes on")
+  T.store[C.BLOCKS_KEY],T.store[C.list_key(9)],T.store[C.closed_key("main")]=nil,nil,nil
   api.actions.reset()
   api.verbs.agent,api.verbs.dialog,api.verbs.event=agent,dialog,event
   asker.state,asker.cwd=state,cwd

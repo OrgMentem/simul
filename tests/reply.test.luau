@@ -117,6 +117,18 @@ do
 	Reply.draft(ui, guessed("Go on"), 1002)
 	check("and fills the field you left empty", draft.buf.text == "Go on" and draft.predicted == "Go on", draft.buf.text)
 
+	-- Taken with Tab and sent, it does not come back while omp still names it.
+	ui = new_ui()
+	draft = Reply.draft(ui, agent(5), 1000)
+	ui.editing = 5
+	Reply.draft(ui, guessed("Go on"), 1001)
+	Reply.use_guess(draft)
+	local taken = Reply.action(ui, draft, 3, 1002)
+	ui.editing = nil
+	Reply.on_ack(draft, { status = "sent", gen = "g", at = 1003, dispatch = { draft = taken.id } })
+	Reply.draft(ui, guessed("Go on"), 1003)
+	check("a guess you sent does not come back", draft.buf.text == "" and draft.state == "sent", draft.buf.text)
+
 	-- The × passes a guess over, also one that came while you were there.
 	ui = new_ui()
 	draft = Reply.draft(ui, agent(5), 1000)

@@ -573,7 +573,7 @@ function Reply.use_guess(draft: C.Draft): boolean
 		return false
 	end
 	TextEdit.set(draft.buf, ghost)
-	draft.predicted, draft.dropped, draft.armed = ghost, nil, nil
+	draft.predicted, draft.dropped, draft.armed, draft.late = ghost, nil, nil, nil
 	return true
 end
 
@@ -881,7 +881,7 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	if text == nil and images ~= nil and #Images.tokens(sent) > 0 then
 		draft.sent_images = table.clone(images)
 	end
-	draft.quick, draft.armed = nil, nil
+	draft.quick, draft.armed, draft.late = nil, nil, nil
 	if text == nil and draft.predicted ~= nil then
 		draft.dropped = if draft.guesses ~= nil then draft.guesses[1] else draft.predicted
 	end

@@ -20,7 +20,8 @@ If a Kit move takes that file or its folder to a new path, Simul saves a stable 
 The entry applies only to the original configured path.
 Readers use that entry before the configured path.
 The move keeps a verified policy available until the entry points to the repaired file.
-Writers wait for the move to finish before they write the policy.
+Until the move finishes, writers refuse to write the policy. Write again
+after it finishes.
 
 ## 2. The spheres file
 
@@ -278,7 +279,8 @@ Use `editors.simul` to include or exclude a folder while
 [Discovery](../guide/settings.md#spheres) is on. Use absolute or `~/` paths
 after the colon and set each entry to `true`.
 
-- `repo-in:PATH` includes a repository without an activity check.
+- `repo-in:PATH` includes a repository without an activity check. A sphere
+  with `discover: "none"` still shows no card for it.
 - `repo-out:PATH` excludes a folder from Discovery and wins over `repo-in:`.
   The crossed-out eye on a card in **Edit spheres** writes it, and **Show**
   removes it.
@@ -286,15 +288,18 @@ after the colon and set each entry to `true`.
 A sphere's `discover` applies to the folders it walks, its projects folder
 and folder auto-adds:
 
-- `"git"` (or no key, with Discovery on): Git repositories in each folder,
-  its children, and grandchildren under a child that is no repository, with
-  a commit or omp session within the Discovery period.
+- `"git"` (or no key): each folder that is a Git repository. For another
+  folder, the Git repositories among its children, and among grandchildren
+  under a child that is no repository. Each needs a commit or omp session
+  within the Discovery period.
 - `"folders"`: each real, non-hidden folder directly in the projects folder,
   at any age, up to 64. Simul reads the names only. Folder auto-adds keep the
   Git rule.
 - `"none"`: no root. A repository that an omp session finds in the
   sphere's folders gets no card either. A sphere whose folder lies deeper
   inside keeps its own choice.
+
+With Discovery off, no sphere shows these cards.
 
 ## 3. Which spheres hold a folder
 
@@ -307,8 +312,10 @@ Use the active checkout's Git top-level folder as its project root.
 Outside Git, use the folder itself.
 
 An ovnfs checkout is also in the spheres of its source folder, the folder
-you opened it on. Add the anchors and project roots of the same place in
-the source folder after the checkout's own. Remotes and markers come from
+you opened it on. Add the anchors of the same place in the source folder
+after the checkout's own. For project roots, use the checkout's root first,
+then the source folder's roots, then the root of the checkout's primary
+checkout. Remotes and markers come from
 the checkout. Take the source only from ovnfs's `state.json`, in
 `$OVNFS_STATE` or the `ovnfs` folder of `$XDG_STATE_HOME`
 (`~/.local/state`). Checkouts are the folders in `$OVNFS_MOUNT` or
@@ -416,7 +423,8 @@ The live spheres file stays at its path. Git never writes it.
 - **Keep spheres file history** in Kit's Git sheet turns history on for this host.
   Use `simul kit git policy start --yes` to do the same from the command line.
 - Kit records each program write to the spheres file. Then Kit commits a copy
-  as `policy/spheres.json` in the Kit folder, one commit for each change.
+  as `policy/spheres.json` in the Kit folder, one commit for each policy
+  change. A change to only Simul's editor state goes into the next commit.
 - `policy/spheres.json` is a snapshot. Do not edit it: Simul, omp and
   the CLI take the policy only from the live file. Kit reads the snapshot for
   **Restore** and for a second host.

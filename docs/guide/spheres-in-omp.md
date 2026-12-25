@@ -167,7 +167,8 @@ These commands print JSON. Run `simul kit --help` for the request fields.
 | `simul kit apply PLAN_ID EFFECT_HASH --yes` | Applies the approved preview. Use the `id` and `effect` from `plan`. If the effect changes, review the new draft. |
 | `simul kit undo PLAN_ID --yes` | Reverses the list edit without replacing unrelated changes. |
 
-Set `op` to `deny`, `lift`, `other-list` or `new-list`. Give the item
+Set `op` to `deny`, `lift`, `allow`, `other-list` or `new-list`. `allow`
+opens the item in one sphere. Give the item
 file's absolute `path`. Add `name` if the file holds more than one item.
 For a cell, give one sphere in `spheres` and omit `list`. Kit uses
 `Off in NAME`. For another list, give its name in `list`.

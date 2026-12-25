@@ -39,7 +39,7 @@ fact several places:
   to the [limits on Start](../reference/limits.md#find-and-project-history).
 
 **New agent** has no **Start** box. **Commands** uses only **Row**.
-**Runs** and **Failed runs** can also use **Header**.
+**Runs** and **Failed runs** can also use **Header** and **Start**.
 
 With no **Header** or **Row** choices, the layer stays off project cards.
 Undo under **Facts** restores the layer's choices. **By layer** sets the card
@@ -51,7 +51,7 @@ layers button does too.
 For provider options, the highlight shows the value Simul last sent. If
 panes differ, the lowest pane number with a valid choice wins. A busy
 provider uses the latest choice on its next run. Undo clears the choice in
-this window.
+this pane.
 
 ![A layer sheet with choices for Header, Row and Start](../assets/screenshots/projects-layer-sheet-wide-dark.png)
 
@@ -104,8 +104,10 @@ on the layer:
 - **Git:** a branch alone, or changes an agent is working on, with nothing
   to push.
 - **Forge:** issues, but no open pull requests.
-- **Health:** current, passing checks. **Context** leaves all projects in view.
+- **Health:** current, passing checks. **Context** marks no project quiet.
 - A layer provider can mark its own projects quiet.
+- In a **List**, a project also folds if it has none of the facts shown and
+  nothing that needs a look.
 
 ## Git
 
@@ -160,7 +162,7 @@ reads.
   one hour after Projects last shows its card.
 - Simul asks for a reading if it is missing, more than 24 hours old, or
   failed more than 10 minutes ago. It does not ask again for a reading in
-  progress. In each window, more than 10 minutes must pass before Simul can
+  progress. In each Simul pane, more than 10 minutes must pass before Simul can
   ask for the same folder again.
 - Simul requests up to four projects per batch. The host reads one folder
   at a time. Simul waits for the batch before sending another and treats a

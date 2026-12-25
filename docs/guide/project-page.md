@@ -12,6 +12,7 @@ See [Project page keys](../reference/keys.md#project-page).
 
 The pencil opens the name field. The mark opens the same menu without the
 keyboard. A tap on a mark type, colour, symbol or image saves it at once.
+**File** saves when you choose an image, if the project has no image path yet.
 The name saves with `⏎` or when you leave the field. **Use folder name** or
 an empty name uses the folder name. The mark can use:
 
@@ -28,8 +29,9 @@ an empty name uses the folder name. The mark can use:
   images from this project's folder. Simul finds them by name, as it does for
   [a sphere's logo](spheres-and-focus.md#give-a-sphere-a-logo). For another
   image, type its path and press `⏎`. Simul does not accept symbolic links. A
-  path that does not load shows an error under the field and saves nothing. If
-  you move the project's folder, pick an image from that folder again.
+  path that does not load shows an error under the field and saves nothing. A
+  folder move in Simul updates the path. If you move the folder another way,
+  pick an image from that folder again.
 
 **Undo** puts back the name and mark as they were when you opened the menu.
 `esc`, a tap on the mark or a tap outside the menu closes it. The other
@@ -82,8 +84,9 @@ With omp, **Checks** reports problems in the primary folder:
   Settings.
 
 Review drafts in [New agent](new-agent.md) before sending them. If Simul
-cannot read what omp loads, **Checks** says why. Simul tries again after
-10 minutes while the page is open, or when you open the page again.
+cannot read what omp loads, **Checks** says why. Simul tries again
+10 minutes after the failure if the page is open. Otherwise, it tries when you
+next open the page after that time.
 
 The Git worktree check offers up to three removal actions in total for
 leftover worktrees and confirmed task clones. Worktrees that another system
@@ -177,10 +180,11 @@ before `chezmoi apply`, so they do not restore the old path.
 Syncthing and Obsidian settings, the chezmoi source folder, `~/.omp/agent`,
 `~/bin`, your dotfiles and crontab, and known projects' manifests, remotes
 and links. The project folder comes last because its files move with it.
-Each place gets an equal share of the 3-second budget. **Search longer**
+Each place gets an equal share of the time that is left in the
+3-second budget. **Search longer**
 after **Not searched in time** gives one search a 15-second budget.
 
-The search skips history, logs, databases, session stores, caches, backups,
+The search skips files larger than 1 MiB, history, logs, databases, session stores, caches, backups,
 binary files, inactive app releases and generated files such as builds and
 environments. The sheet names unreadable files and unfinished folders.
 Files elsewhere can still name the old path.
@@ -245,7 +249,8 @@ you make there are omp's own: `/extensions`, for example, can save a switch
 in its settings for every project, not in this one.
 
 To close the card, press `Esc`, use the screen's own close button, or click
-beside the card. Simul then ends that omp. It does not list it as an agent.
+beside the card. Simul then ends that omp and does not list it as an
+agent. If you sent a message in it, omp stays open as an agent.
 
 If Tern cannot put a card over an old Simul tab, Simul replaces that tab with a
 new one in the same place and keeps your unsent replies. If omp opens in a tab
@@ -268,5 +273,5 @@ A **Context** bar estimates what each folder adds to the start:
 If the folder has its own agent configuration, Simul can count the sphere
 bundle's skills and MCP servers under **Project**. The bar exceeds the
 [start budget](settings.md#start-budget) when it passes the budget line.
-When Projects groups by sphere, the sphere can show how many tokens the
-folders above add.
+When Projects groups by sphere, the **Context** card in **By layer** can
+show under each sphere how many tokens the folders above add.

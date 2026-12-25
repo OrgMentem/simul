@@ -125,11 +125,12 @@ end
 
 -- The words that make a runner's command a test run, whole: `inspect.py` and
 -- `latest.sh` are none.
-local TESTS: { [string]: boolean } = { test = true, tests = true, spec = true, specs = true, pytest = true, vitest = true, jest = true, unittest = true, nextest = true, xctest = true }
+local TESTS: { [string]: boolean } = { test = true, tests = true, spec = true, specs = true, pytest = true, vitest = true, jest = true, unittest = true, nextest = true, xctest = true, runtests = true }
 
 local function runs_tests(lower: string): boolean
 	for word in string.gmatch(lower, "[%a%d]+") do
-		if TESTS[word] then
+		-- `test1`, `test2`: a number names which.
+		if TESTS[string.match(word, "^(.-)%d*$") :: string] then
 			return true
 		end
 	end

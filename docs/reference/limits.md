@@ -466,6 +466,9 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   extension, and agents other than omp: Tern can confirm acceptance but not
   receipt by the agent. Simul sends code to other agents as plain text;
   commands need the pane.
+- A card shows 8 options of a question, and 20 options of each form field.
+  It says how many more are in the pane. A form's card does not change what
+  you tick or note on those.
 - For those agents, a reply to a pane that is not ready (one that wakes, for
   example) stays queued until Tern types it. It then reads as sent when the
   agent reports that it works, or is idle again. An agent that reports no

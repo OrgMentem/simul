@@ -1044,15 +1044,21 @@ local function dialog_of(args: any): C.Dialog?
 		return nil
 	end
 	local options: { string } = {}
+	local more = 0
 	if type(first.options) == "table" then
 		for _, option in first.options do
 			local label = if type(option) == "table" then option.label else option
-			if type(label) == "string" and #options < C.LIMIT.options then
+			if type(label) ~= "string" then
+				continue
+			end
+			if #options < C.LIMIT.options then
 				table.insert(options, Progress.line(label, C.LIMIT.option))
+			else
+				more += 1
 			end
 		end
 	end
-	return { question = Progress.clip(first.question, C.LIMIT.question), options = options }
+	return { question = Progress.clip(first.question, C.LIMIT.question), options = options, more = if more > 0 then more else nil }
 end
 
 -- The names of an `ask` form's password fields (its call's `html`), whose

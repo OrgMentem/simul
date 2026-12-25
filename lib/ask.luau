@@ -1400,6 +1400,17 @@ function Ask.tree(root: any): any?
 	return copy(root)
 end
 
+-- What a form field's card says of the options it leaves out; nil with none.
+function Ask.more_line(field: C.FormField): string?
+	local more = field.more
+	if more == nil then
+		return nil
+	end
+	local line = string.format("%d more option%s in its pane", more, if more == 1 then "" else "s")
+	local held = if field.beyond ~= nil then #field.beyond else 0
+	return if held > 0 then string.format("%s, %d %s", line, held, if field.kind == "many" then "ticked" else "picked") else line
+end
+
 -- What the list publishes: the question and options clipped as every card
 -- shows them, and what the dialog shows now (C.Live).
 function Ask.dialog(read: Read): C.Dialog

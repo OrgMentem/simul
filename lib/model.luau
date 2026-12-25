@@ -355,7 +355,7 @@ local function read_dialog(v: any): C.Dialog?
 	end
 	-- omp's drawer as the pane drew it (lib/v_drawer.luau draws it again).
 	return { question = question, options = options,
-		live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil }
+		more = num(t.more), live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil }
 end
 
 local function read_cache(v: any): C.Cache?

@@ -2084,7 +2084,7 @@ function spawnsOmp(command: string, depth = 0): boolean {
 	return false;
 }
 
-type Dialog = { question: string; options: string[] };
+type Dialog = { question: string; options: string[]; more?: number };
 
 // transcript.luau dialog_of: the first question of an `ask` call.
 function dialogOf(value: unknown): Dialog | null {
@@ -2093,14 +2093,17 @@ function dialogOf(value: unknown): Dialog | null {
 	const first = obj(args.questions[0]);
 	if (!first || typeof first.question !== "string") return null;
 	const options: string[] = [];
+	let more = 0;
 	if (Array.isArray(first.options)) {
 		for (const option of first.options) {
 			const o = obj(option);
 			const label = o ? o.label : option;
-			if (typeof label === "string" && options.length < LIMIT.options) options.push(line(label, LIMIT.option));
+			if (typeof label !== "string") continue;
+			if (options.length < LIMIT.options) options.push(line(label, LIMIT.option));
+			else more++;
 		}
 	}
-	return { question: clip(first.question, LIMIT.question), options };
+	return { question: clip(first.question, LIMIT.question), options, more: more > 0 ? more : undefined };
 }
 
 type Answer = { question: string; answer: string };

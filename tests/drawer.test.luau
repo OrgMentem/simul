@@ -450,6 +450,34 @@ do
 			return spec
 		end
 	end
+	-- A field with more options than the card shows says so.
+	do
+		local many = ""
+		for n = 1, 22 do
+			many ..= string.format('<label><input type="radio" name="many" value="%d"> Option %d</label>', n, n)
+		end
+		local long_spec = Form.parse('<form><label>First <input name="first" required></label><label>Long <textarea name="long"></textarea></label><p>Many</p>' .. many .. '</form>')
+		FormAnswers.source = function(_pane: number): any
+			return long_spec
+		end
+		local LONG = 9244
+		local long_list = list_with(LONG, Ask.dialog(Ask.read(json.decode(cards.more)) :: Ask.Read))
+		local drawn_long = VDrawer.card(ctx_of(long_list, LONG), Model.by_pane(long_list.agents, LONG) :: C.Agent, stub_field)
+		local said, rows = false, 0
+		for _, entry in (if drawn_long ~= nil then paths(drawn_long, LONG) else {}) do
+			if entry.node.p.text == "2 more options in its pane" then
+				said = true
+			end
+			if entry.node.p.role == "omp.ask.option" then
+				rows += 1
+			end
+		end
+		-- 20 of the 22, and Other.
+		check("card: a long field shows 20 options and counts the rest", said and rows == 21, tostring(rows))
+		FormAnswers.source = function(_pane: number): any
+			return spec
+		end
+	end
 	-- A form without fieldsets: omp 19.4 draws its <p> and <ul> in the
 	-- first field's group, not in its intro, so they come from the form
 	-- (2026-12-04: the card showed only "Your sentence" and its field).

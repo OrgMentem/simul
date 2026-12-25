@@ -428,6 +428,10 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 	-- starts on text, a tab or a button.
 	p.actions = act(m, "select")
 	local kids: { any } = { U.node("list", p, rows) }
+	local left = if lf ~= nil then require("./ask").more_line(lf) else nil
+	if left ~= nil then
+		table.insert(kids, U.text("ar-card-note", left, "more"))
+	end
 	if lf ~= nil and lf.other and not m.busy and editing_key(m) ~= "f" .. j then
 		table.insert(kids, other_tap(string.format("%d:%d", m.pane, j), tall))
 	end
@@ -1022,6 +1026,9 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 				copy.kind = sf.kind
 				copy.other = sf.other
 				copy.options = card_options(m, j, lf)
+				if #sf.options > #copy.options then
+					copy.more = #sf.options - #copy.options
+				end
 			end
 			whole[j] = copy
 		end

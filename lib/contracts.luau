@@ -992,7 +992,7 @@ export type Reason = {
 -- (lib/ask.luau), which the card answers (act `answer`).
 -- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
 -- the open card draws again (lib/v_drawer.luau); nil without one.
-export type Dialog = { question: string, options: { string }, live: Live?, tree: any?, form: string? } -- `form`: the key of the form a card store answers
+export type Dialog = { question: string, options: { string }, more: number?, live: Live?, tree: any?, form: string? } -- `more`: options of the `ask` call that `options` leaves out; `form`: the key of the form a card store answers
 
 -- What the dialog in the pane shows now (omp 18.15, read through
 -- `cx.session:surface`). `step`: question (its options), custom (omp's own

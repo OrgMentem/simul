@@ -252,7 +252,7 @@ local function cut_dialog(dialog: C.Dialog): C.Dialog
 		end
 		options[i] = simul.clip(option, LIMIT.option)
 	end
-	return { question = simul.clip(dialog.question, LIMIT.question), options = options }
+	return { question = simul.clip(dialog.question, LIMIT.question), options = options, more = dialog.more }
 end
 
 -- Whether `facts` belong to the agent's idle spell: their turn was written at

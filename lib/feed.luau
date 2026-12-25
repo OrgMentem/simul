@@ -325,7 +325,7 @@ function Feed.validate(value: any, path: string): Value?
 	if turn.replies ~= nil and not array(turn.replies, C.LIMIT.replies, reply) then return nil end
 	local dialog = value.dialog
 	if dialog ~= nil and (type(dialog) ~= "table" or not text(dialog.question)
-		or not array(dialog.options, 8, text)) then return nil end
+		or not array(dialog.options, 8, text) or not optional(dialog.more, integer)) then return nil end
 	-- The open ask's form file is additive detail: a bad value reads as absent.
 	value.ask_file = Feed.ask_file(value.ask_file)
 	if not optional(value.tool, tool) or not array(value.tools, 8, tool) or not boolean(value.tools_full_omitted) then return nil end

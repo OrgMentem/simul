@@ -829,6 +829,12 @@ do
 		},
 	}, nil, 1)
 	check("dialog: a question without options is open with none", bare.dialog ~= nil and bare.dialog.question == "Ready?" and #bare.dialog.options == 0)
+	local many = {}
+	for n = 1, 11 do many[n] = { label = "opt" .. n } end
+	local cut = Transcript.parse(78, {
+		{ type = "message", id = "q", message = { role = "assistant", content = { { type = "toolCall", id = "k", name = "ask", arguments = { questions = { { question = "Which?", options = many } } } } }, stopReason = "toolUse" } },
+	}, nil, 1)
+	check("dialog: the options it leaves out are counted", cut.dialog ~= nil and #cut.dialog.options == 8 and cut.dialog.more == 3, show(cut.dialog and cut.dialog.more))
 end
 
 -- parse: turn, turn_at, stop, reason ----------------------------------------------

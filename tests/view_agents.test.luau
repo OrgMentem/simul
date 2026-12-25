@@ -510,6 +510,20 @@ do
 	check("the recommended option says so", string.find(text_of(Fake.by_key(ask, "o2")), "Recommended", 1, true) ~= nil and string.find(text_of(Fake.by_key(ask, "o1")), "Recommended", 1, true) == nil)
 	check("a live dialog does not send you to its pane", string.find(text_of(card), "Answer in its pane", 1, true) == nil and string.find(text_of(card), "options:", 1, true) == nil)
 	check("a single-select question has no button: a tap sends", not has_act(card, "answer-go=102"))
+	do
+		local formctx, formagent = live_ctx({ step = "question", multi = false, picked = {}, other = false, form = true, all = true, fields = {
+			{ label = "Pick", kind = "many", options = { "A" }, picked = { false }, other = false, open = false, more = 2, beyond = { 21 } },
+			{ label = "One", kind = "one", options = { "B" }, picked = { false }, other = false, open = false, more = 1 },
+		} }, { options = {} })
+		local text = text_of(card_of(app_of(formctx), formagent))
+		check("a form field says what the card leaves out, and what is ticked there",
+			string.find(text, "2 more options in its pane, 1 ticked", 1, true) ~= nil and string.find(text, "1 more option in its pane", 1, true) ~= nil, text)
+		local cutctx = ctx_of({ cursor = { needs = 102 } })
+		local cutagent = by_pane(cutctx.list, 102)
+		cutagent.dialog = { question = QUESTION, options = { "yes" }, more = 3 }
+		check("a question read from the call counts the options it leaves out",
+			string.find(text_of(card_of(app_of(cutctx), cutagent)), "Options: yes · 3 more in its pane", 1, true) ~= nil)
+	end
 	check("one question shows no place", string.find(text_of(card), "question 1 of", 1, true) == nil)
 
 	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }))

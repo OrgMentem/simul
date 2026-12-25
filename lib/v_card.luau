@@ -494,6 +494,9 @@ local function form_prompt(pane: number, open: boolean): string?
 					if i > C.LIMIT.field_options then break end
 					table.insert(labels, U.clip(option.label, C.LIMIT.option))
 				end
+				if #field.options > #labels then
+					table.insert(labels, string.format("%d more in its pane", #field.options - #labels))
+				end
 				table.insert(lines, "Options: " .. table.concat(labels, " · "))
 			end
 		end
@@ -522,7 +525,8 @@ local function dialog_nodes(ctx: C.ViewCtx, agent: C.Agent, open: boolean): { an
 		table.insert(out, pane_line(ctx, agent))
 	end
 	if dialog ~= nil and #dialog.options > 0 then
-		table.insert(out, U.text("ar-card-opts", "Options: " .. table.concat(dialog.options, " · "), "options"))
+		local left = if dialog.more ~= nil then string.format(" · %d more in its pane", dialog.more) else ""
+		table.insert(out, U.text("ar-card-opts", "Options: " .. table.concat(dialog.options, " · ") .. left, "options"))
 	end
 	return out
 end
@@ -787,6 +791,10 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			-- (the phone has no `n`: user, 2026-11-13); the card keeps it.
 			local noting = open_key == "note" .. n and Model.answer_input_group(ctx.ui, agent) == fi
 			table.insert(group, dialog_field(ctx, agent, "note" .. n, "Add a note on " .. label .. "…", noting, note, row, true))
+		end
+		local left = require("./ask").more_line(field)
+		if left ~= nil then
+			table.insert(group, U.text("ar-card-note", left, "more"))
 		end
 		local key = "f" .. fi
 		if field.kind == "text" then

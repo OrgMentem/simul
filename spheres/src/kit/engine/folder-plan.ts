@@ -359,7 +359,9 @@ export function claimOwner(p: FolderPlanner) {
 
 export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Plan["kitFolder"]> {
 	const { ctx, scan, builder } = p;
-	const existing = absolute(request.destination);
+	// Only the last part can be an alias: a linked parent (a Stow `~/.config`) is the same folder.
+	const place = (file: string) => path.join(real(path.dirname(file)), path.basename(file));
+	const existing = place(absolute(request.destination));
 	// A host that does not manage the Kit gets it delivered at its configured path, often as a link to the
 	// owner's current generation (omp-devbox-sync). Links go through that stable path, never into one
 	// generation, and this host writes nothing inside the Kit: the owner ships the rest.
@@ -382,7 +384,7 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 	if (!present && holdsProjectDenies(policy)) requireProjectDenySupport(scan.home, scan.agentDir);
 	const elsewhere = managedOn(policy, scan.home) !== undefined;
 	// Only the delivered Kit path itself may be a link, and only on a host that does not manage the Kit.
-	if (alias && !(elsewhere && kit.path === existing)) plainPath(existing);
+	if (alias && !(elsewhere && place(kit.path) === existing)) plainPath(existing);
 	const kitRoots = [existing, phys, kit.path, real(kit.path)];
 	const insideKit = (file: string) => kitRoots.some(root => under(file, root) || under(real(path.dirname(file)), root));
 	/** A path below the Kit, checked for links at its physical place. */
@@ -413,8 +415,9 @@ export function linkExisting(p: FolderPlanner, request: Request): NonNullable<Pl
 		}
 		if (link(file, target)) newLinks.push(file);
 	};
-	if (kit.path !== existing) {
-		if (real(kit.path) !== existing) localSafety(ctx, kit.path);
+	// A configured path that already reaches this folder needs no link.
+	if (real(kit.path) !== phys) {
+		localSafety(ctx, kit.path);
 		add(kit.path, existing);
 	}
 	if (!present && cloned === snapshot) {

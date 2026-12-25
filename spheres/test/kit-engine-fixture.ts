@@ -9,7 +9,7 @@ import type { CopyListEdit } from "../src/kit/deny";
 import type { ChezmoiOwner } from "../src/kit/scan-owners";
 import { scratch } from "./scratch.ts";
 type Change = { id: string; op: string; draft: { selection?: { name: string }[] } };
-export type HistoryRow = Change & { blocked?: string; by?: Change };
+export type HistoryRow = Change & { blocked?: string; by?: Change; recover?: string };
 export type Reply = { id: string; effect: string; phase: string; refused?: string; undo?: string; draft?: Reply; consentTarget?: string; consentTargets?: string[]; before: unknown;
 	chezmoiOwner?: ChezmoiOwner;
 	keptFolders?: string[]; kept?: string[]; entries?: HistoryRow[];

@@ -195,6 +195,7 @@ Read a draft before you select **Apply**. Its first line says what changes. It a
 - An older change can be undone when no later change touched the same files or spheres file entries, and the files still hold what it wrote. In a list, only the same item counts: undoing the older of two denies in one sphere allows its own item and keeps the other. Otherwise the row says why, for example **Changed again by Move code-review → Beta**.
 - **Undo** checks every step before it writes. If one cannot run, such as an occupied path or a folder without write access, it changes nothing.
 - A change whose saved copy is gone, such as a skill that left the Trash, is not listed. Kit does not undo a change on a host that does not manage the Kit, or while a change waits for recovery.
+- A change or an **Undo** that stopped part way, for example on another page or in a command that was killed, is listed first with **Recover…**.
 - A change that would leave an older **Delete** or **Remove source** without **Undo** says so in its draft, and waits for **Apply**.
 - **Move to Kit** closes after omp checks a project. Kit does this check by itself once your next change takes its **Undo**. After that, the list no longer offers it.
 - **Dismiss**, **Keep in Learned**, **Not a secret** and **Not now** have their own **Undo** until your next change.

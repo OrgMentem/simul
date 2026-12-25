@@ -228,3 +228,34 @@ do
 		"and neither while Kit writes")
 	print("ok the hold menu offers no Change… or Select while Kit writes")
 end
+
+do
+	local function stopped(id) return { version = 1, entries = { { id = id, op = "deny", recover = "apply",
+		draft = { op = "deny", selection = { { name = "one" } } }, request = { op = "deny", spheres = { "a" } } } } } end
+	local function history(st) Kit.act(st, "kit-w-history"); answer("history", stopped("p1")) end
+	local function recover(st) return control(View.sheet(st), "kit-w-history-recover=p1") end
+
+	-- Two pages of one host read the list; neither holds the change.
+	local st = page()
+	history(st)
+	local press = assert(recover(st), "a stopped change has Recover in Recent changes").p.actions.click
+	Kit.act(st, "kit-w-history-recover", "p1")
+	answer("recover", { version = 1, id = "p1", op = "deny", phase = "pending", actions = { "finish", "keep" } })
+	assert(st.recover_id == "p1" and st.recovery and not st.history, "the page takes the change")
+	assert(control(View.sheet(st), "kit-w-recover-choice=finish"), "and its bar offers the choices")
+	Kit.act(st, "kit-w-history")
+	answer("history", stopped("p1"))
+	assert(not recover(st), "the page that holds a change offers it once, in its bar")
+	print("ok a stopped change is recovered from Recent changes, once on each page")
+
+	st = page()
+	history(st)
+	assert(press == "kit-w-history-recover=p1")
+	Kit.act(st, "kit-w-history-recover", "p1")
+	answer("recover", { version = 1, id = "p1", op = "deny", phase = "done", actions = {} })
+	assert(not st.recover_id and st.history and st.history.error == "This change no longer waits for recovery",
+		"the second page hears that another finished it")
+	answer("history", { version = 1, entries = {} })
+	assert(st.history.error, "and keeps the answer beside the new list")
+	print("ok a change that another page recovered says so")
+end

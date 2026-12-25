@@ -1665,6 +1665,21 @@ do
 	check("text typed for a console is never repeated", words == "Not sent, the agent left the list: text typed for a console", words)
 end
 
+-- An agent whose window closed has a row in that window's name: the notice
+-- says so, and the field keeps its text for when the window opens again.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(43), 1000)
+	typed(draft, "do not forget the tests")
+	local seen = {}
+	local shown, closed = { agents = { agent(43) } }, { agents = {}, background = { { pane = 43 } } }
+	local function said(list) return Reply.lost_rows(ui, seen, list, function() return true end) end
+	said(shown)
+	local words = said(closed)
+	check("a closed window's agent did not leave the list", words == "Not sent, the agent's window is closed: do not forget the tests", words)
+	check("and its text stays in the field", ui.drafts["43"] == draft and draft.buf.text == "do not forget the tests")
+end
+
 -- A console's text that an older Simul saved in a row marks its draft: back in
 -- the field without its console, no notice says it.
 do

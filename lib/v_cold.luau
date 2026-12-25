@@ -124,7 +124,7 @@ function V.cancel(roster: any, pane: number, why: string?)
 		if why ~= nil and not pending.own and (draft == nil or draft.buf.text ~= pending.text) then
 			roster.ui.notice = { text = Reply.lost(pending.text, why, roster.ui.drafts[tostring(pane)]), expires = os.time() + 4 }
 		end
-		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft) end
+		if draft ~= nil and roster.list ~= nil and agent_of(roster, pane) == nil and not Reply.in_flight(draft) then Reply.unhold(draft, nil, Reply.absent(roster.list, pane)) end
 		local request = get(Bridge.request_key(roster.pane))
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 		-- The drawer that held the message closes with it.
@@ -161,7 +161,7 @@ local function stop(roster: any, pane: number, reason: string?)
 	local draft = roster.ui.drafts[tostring(pane)]
 	if told and agent_of(roster, pane) == nil then
 		-- Its card is gone too.
-		roster.ui.notice = { text = Reply.lost(pending.text, "the agent left the list", draft), expires = os.time() + 4 }
+		roster.ui.notice = { text = Reply.lost(pending.text, Reply.absent(roster.list, pane), draft), expires = os.time() + 4 }
 		if draft ~= nil and draft.buf.text == pending.text then draft.told = pending.text end
 		return
 	end

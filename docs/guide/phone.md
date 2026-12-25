@@ -71,16 +71,12 @@ for the drag grip.
 
 An open card scrolls its message without moving the lane. The headers above
 and below it open the previous and next cards. Its own header folds the
-card. To go to the agent's pane, hold the header and choose **Open pane**.
-On a crew card, hold the member's tab and choose **Open pane**.
+card. To go to the agent's pane, see [Open an agent's pane](#open-an-agents-pane).
 
 - While the card's reply field has focus, a tap on its header only puts the
   keyboard away. A tap on the message puts it away too. A drag on the
   message scrolls it and keeps the keyboard. A touch and hold there keeps
   the field.
-- **Open pane** shows the pane on the phone, and the Mac's window goes to it
-  too. The phone needs no copy of Simul for it. To come back, select Simul's
-  tab in Tern's sidebar. A parked agent does not have it.
 - Tap a nearby header to switch cards. A double tap does not open a pane.
   You can copy text as soon as the card opens.
 
@@ -92,6 +88,23 @@ open. On a working card, **Stop** can appear in the empty reply field. See
 turn and bringing back a parked agent.
 A [code block](agents-view.md#use-a-code-block) shows only **Copy** on the
 phone. **Run** needs the Mac or Linux.
+
+### Open an agent's pane
+
+Hold the card's header and choose **Open pane**. On a crew card, hold the
+member's tab. The pane shows on the phone, and the Mac's window goes to it
+too. The phone needs no copy of Simul for it. A parked agent does not have
+**Open pane**.
+
+Your first message in that pane brings the phone back to Simul once the
+agent has it, and the Mac's window comes back too. This works for 30 minutes
+after **Open pane**. An answer to a dialog does not bring you back. To stay
+in the pane, turn off **Return after a message** in
+[Settings › Display › Phone](settings.md#phone).
+
+To come back yourself, select Simul's tab in Tern's sidebar. See
+[Known limits](../reference/limits.md#session-folders-and-project-cards) for the cases where
+Simul does not bring you back.
 
 ## Reply or answer a dialog
 
@@ -165,7 +178,7 @@ far up or down. The bottom bar changes with your picks.
 
 ## Settings that matter on the phone
 
-Two [phone settings](settings.md#phone) affect the screen edge:
+Two of the [phone settings](settings.md#phone) affect the screen edge:
 
 - When **Controls side** puts the rail on the left, tap inside the screen
   edge to select a card. Tern uses the edge for its back gesture.

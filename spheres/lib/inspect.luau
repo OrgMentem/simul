@@ -38,8 +38,10 @@ end
 -- Asks Tern for the transcript of each pane; runs `done(info)` once with the
 -- decoded answer, or nil when it could not be had. It never raises: a CLI
 -- that cannot be looked up, a spawn that fails and an answer that is no JSON
--- all end in `done(nil)`. `warn(key, ...)` is the host's warn_once.
-function Inspect.run(api: any, timeout_ms: number, warn: (key: string, ...any) -> (), done: (info: any?) -> ())
+-- all end in `done(nil)`. `warn(key, ...)` is the host's warn_once. `window`:
+-- the window key whose panes it lists, as `tern --window` takes it; nil for
+-- the first window's.
+function Inspect.run(api: any, timeout_ms: number, warn: (key: string, ...any) -> (), done: (info: any?) -> (), window: string?)
 	local looked, cli = pcall(Inspect.cli, api)
 	if not looked then
 		warn("cli-lookup", "cannot look for the tern binary", tostring(cli))
@@ -52,7 +54,12 @@ function Inspect.run(api: any, timeout_ms: number, warn: (key: string, ...any) -
 		return
 	end
 	local started, err = pcall(function()
-		api.process.run({ cli, "inspect", "--json" }, { timeout_ms = timeout_ms }, function(result: any, _cx: any)
+		local argv = { cli, "inspect", "--json" }
+		if window ~= nil then
+			table.insert(argv, "--window")
+			table.insert(argv, window)
+		end
+		api.process.run(argv, { timeout_ms = timeout_ms }, function(result: any, _cx: any)
 			if result.status ~= 0 then
 				warn("inspect", "tern inspect failed", result.status, result.stderr)
 				done(nil)

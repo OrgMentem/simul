@@ -444,6 +444,7 @@ local function read_settings(raw: any): C.Settings
 		update_auto = base.update_auto,
 		keep_awake = base.keep_awake,
 		bar_hide = base.bar_hide,
+		phone_return = base.phone_return,
 		follow_focus = base.follow_focus,
 		arrival_banner = base.arrival_banner,
 		tern_banners = base.tern_banners,
@@ -488,7 +489,7 @@ local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.other_lanes), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
 		tostring(s.update_auto), tostring(s.keep_awake),
-		tostring(s.bar_hide), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
+		tostring(s.bar_hide), tostring(s.phone_return), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
@@ -3778,6 +3779,10 @@ local function tick()
 			if update_completion ~= nil then notice(roster, update_completion) end
 			local ok, due = pcall(look, roster)
 			local asked = false
+			local back_ok, back_err = pcall(require("./lib/way_back").look, tern, roster, os.time(), warn_once)
+			if not back_ok then
+				warn_once("way_back", "cannot bring the phone back", tostring(back_err))
+			end
 			if ticks % BTW_EVERY == 0 then
 				local btw_ok, btw_due = pcall(look_btw, roster)
 				if not btw_ok then
@@ -6549,7 +6554,9 @@ local function jump_to(roster: Roster, pane: number)
 	if Search.Focus.hidden(roster, pane) then return end
 	if not fixture.enabled and require("./lib/return_key").away((roster :: any).client, roster.ui) then
 		local window = if agent ~= nil and agent.window ~= nil then agent.window elseif roster.list ~= nil then roster.list.window else "main"
+		require("./lib/way_back").opened(roster, agent, os.time())
 		require("./lib/jump").follow(tern, pane, C.window_arg(window), function(why: string)
+			require("./lib/way_back").touched(roster)
 			notice(roster, "Cannot open the pane: " .. why)
 			pcall(function() roster.cx:render() end)
 		end)
@@ -9894,6 +9901,7 @@ tern.block.define("roster", {
 		(roster :: any).client = require("./lib/return_key").typing(roster.ui) -- whose key it is (jump_to)
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		require("./lib/own_moves").touched(roster.acted_at) -- a prompt in a pane you jumped to is no longer yours
+		require("./lib/way_back").touched(roster)
 		require("./lib/read").touch(roster.read, tern.now()) -- input for a card's read
 		check_editing(roster)
 		if require("./lib/text_leave").held(roster, key, tern.now()) then
@@ -10152,6 +10160,7 @@ tern.block.define("roster", {
 		if not (ev.ev == "action" and ev.act == "move-checkout") then
 			require("./lib/read").touch(roster.read, tern.now())
 			require("./lib/own_moves").touched(roster.acted_at)
+			require("./lib/way_back").touched(roster)
 		end
 		if ev.ev == "action" and ev.act == "roster-command" then
 			local act = require("./lib/roster_commands").action(roster, ev.value)

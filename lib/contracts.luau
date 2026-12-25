@@ -648,6 +648,7 @@ Contracts.TIME = {
 	-- agent's pane counts until your next tap or key, at most own_jump_ms.
 	own_move_ms = 60000,
 	own_jump_ms = 600000,
+	way_back_s = 1800, -- a message in a pane you opened on the phone brings you back to Simul this long (lib/way_back.luau)
 	ask_text_s = 2, -- an ask call the host read is the dialog the list shows when the waiting began within this of the call
 	-- A window half that stopped: Tern drops one whose load runs past its
 	-- budget and loads it again only at the next reload (Model.revive_next).
@@ -2383,6 +2384,9 @@ export type Settings = {
 	-- then "works! make it default"); base.css, root class `is-barless`. On
 	-- by default since 0.169.0.
 	bar_hide: boolean?,
+	-- On the phone, your first message in a pane you opened from Simul brings
+	-- the phone back to Simul (lib/way_back.luau). On by default.
+	phone_return: boolean?,
 	-- Whether a roster starts at "Follow Focus" and the window's export and
 	-- jumps take the Focus's spheres (0.234.0; user, 2026-11-25: "build the
 	-- follow mac focus setting, on by default"). Off: Simul still reads the

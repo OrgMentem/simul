@@ -73,6 +73,7 @@ Sheets.SETTINGS = {
 	{ name = "key_hints", label = "Key hints", hint = "Learning hides key hints as you use the keys", default = "learn", page = 3, head = "Keys" },
 	{ name = "thumb", label = "Controls side", hint = "Moves the lane toggle and rail to the chosen side", default = "right", page = 3, head = "Phone" },
 	{ name = "bar_hide", label = "Hide Tern top bar", hint = "Gives Simul the full screen on your phone", default = true, page = 3 },
+	{ name = "phone_return", label = "Return after a message", hint = "On the phone, your first message in a pane you opened from Simul brings you back to Simul", default = true, page = 3 },
 	{ name = "start_budget", label = "Start budget", hint = "Flags projects whose new agents would start above this many tokens", default = "32000", page = 4 },
 	{ name = "discovery", label = "Discovery", hint = "Shows repositories with a recent Git commit or omp session; a sphere can choose None or Folders. Off stops them all", default = "off", page = 4 },
 	{ name = "return_key", label = "Return key", hint = "Auto sends on the Mac; on a phone, or in a small pane while a phone is connected, it adds a line", default = "auto", page = 2 },

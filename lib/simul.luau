@@ -1674,6 +1674,8 @@ export type Settings = {
 	-- 0.168.0: on the phone, Tern's own top bar goes while the roster is on
 	-- screen (base.css, root class `is-barless`); on by default since 0.169.0.
 	bar_hide: boolean,
+	-- Contracts.Settings, lib/way_back.luau; on by default.
+	phone_return: boolean,
 	-- 0.234.0 (Contracts.Settings): views follow the Focus; on by default.
 	follow_focus: boolean,
 	-- 0.173.0 (Contracts.Settings): where Simul's arrival banner shows
@@ -1696,7 +1698,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, bar_hide = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, bar_hide = true, phone_return = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1742,6 +1744,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
+	if type(raw.phone_return) == "boolean" then
+		out.phone_return = raw.phone_return
+	end
 	if type(raw.follow_focus) == "boolean" then
 		out.follow_focus = raw.follow_focus
 	end
@@ -1768,6 +1773,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.keep_awake = not settings.keep_awake
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
+	elseif name == "phone_return" then
+		out.phone_return = not settings.phone_return
 	elseif name == "follow_focus" then
 		out.follow_focus = not settings.follow_focus
 	end

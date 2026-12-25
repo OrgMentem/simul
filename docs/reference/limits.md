@@ -386,6 +386,11 @@ for history outside the project's folder.
   can show the pane you opened there before, or return to it later. Tern then
   keeps the earlier request of the other window. Select the agent's tab in
   Tern's sidebar.
+- [**Return after a message**](../guide/phone.md#open-an-agents-pane) does not
+  bring the phone back from an agent of another Tern window, or from a pane
+  that has the size of a computer's, as on a tablet. Simul cannot see which
+  tab the phone shows. If you leave the pane for another tab and the agent
+  then takes your message, the phone still goes to Simul.
 - On the phone, a terminal, git block, Files pane or a run's terminal that you
   open from Simul also opens in a tab on the Mac. Simul then says so. To see it
   on the phone, select its tab in Tern's sidebar. The prompt for a new command

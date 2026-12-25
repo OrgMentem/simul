@@ -907,11 +907,15 @@ function Cases.boundaries(R)
 		check("a jump from the Mac's window opens the link alone",ran==0 and links=="101",links)
 		ran,links=tap(7,"101")
 		check("a jump from the phone focuses the pane, without a link",ran==1 and links=="" and runs[1]=="/opt/tern focus 101 --window ",tostring(runs[1]))
+		check("the pane opened on the phone has a way back",r.way_back~=nil and r.way_back.pane==101)
+		H.block.event(r,{ev="action",id="main.app",act="nothing",client=7},H.cx)
+		check("your next tap in Simul ends it",r.way_back==nil)
 		ran,links=tap(7,"102")
 		check("a hidden agent's jump from the phone does nothing",ran==0 and links=="")
 		answer={status=1,stdout="",stderr="block 101 is in no tab\n"}
 		tap(7,"101")
 		check("the roster says why the pane did not open",r.ui.notice~=nil and string.find(r.ui.notice.text,"block 101 is in no tab",1,true)~=nil)
+		check("a pane that did not open has no way back",r.way_back==nil)
 		r.ui.notice=nil; answer={status=0,stdout="",stderr=""}
 		table.clear(runs); H.opened={}
 		require("../../lib/queue_open").consume(r,{pane=102,at=2^50,time=os.time()})

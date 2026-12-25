@@ -251,6 +251,7 @@ menu with the top bar hidden.
 | --- | --- | --- |
 | Controls side | Right | Puts the lane toggle and rail on the **Right** or **Left** on the phone or in a small desktop pane. |
 | Hide Tern top bar | On | Hides Tern's top bar on the phone while the Simul tab shows, upright or on its side. |
+| Return after a message | On | Brings the phone [back to Simul](phone.md#open-an-agents-pane) after your first message in a pane that you opened with **Open pane**. |
 
 ## Projects
 

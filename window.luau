@@ -1626,12 +1626,6 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 			})
 		end
 	end
-	table.sort(out, function(a: Contracts.Background, b: Contracts.Background): boolean
-		if a.window ~= b.window then
-			return a.window < b.window
-		end
-		return a.pane < b.pane
-	end)
 	return out
 end
 

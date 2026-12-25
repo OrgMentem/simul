@@ -45,10 +45,19 @@ function Top.background(ctx: C.ViewCtx, list: C.List?): { C.Background }
 	return out
 end
 
+-- The closed windows' rows past LIMIT.background, by lane, where the lanes
+-- show those rows: none under a search, which cannot look at them.
+function Top.background_more(ctx: C.ViewCtx, list: C.List?): { [string]: number }?
+	if list == nil or not ctx.settings.all_windows or ctx.matched_projects ~= nil then
+		return nil
+	end
+	return list.background_more :: any
+end
+
 -- Cards per lane: an agent with no crew and a crew card each count once, in
 -- the lane they sit in, and so does each closed window's row the lanes show.
 -- A crew member whose own lane differs from its card's lane is Top.spill.
-function Top.counts(list: C.List?, background: { C.Background }?): { [string]: number }
+function Top.counts(list: C.List?, background: { C.Background }?, more: { [string]: number }?): { [string]: number }
 	local out: { [string]: number } = { needs = 0, working = 0, idle = 0 }
 	if list ~= nil then
 		for _, agent in list.agents do
@@ -58,6 +67,9 @@ function Top.counts(list: C.List?, background: { C.Background }?): { [string]: n
 	for _, row in background or {} do
 		local lane = Top.background_lane(row)
 		out[lane] += 1
+	end
+	for lane, n in more or {} do
+		out[lane] += n
 	end
 	return out
 end

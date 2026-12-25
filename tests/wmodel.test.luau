@@ -1252,4 +1252,24 @@ do
 		(failed.reason :: C.Reason).kind)
 end
 
+
+-- The rows past LIMIT.background: what needs you and what works come first,
+-- and the list says how many of each lane it left out.
+do
+	local rows: { C.Background } = {}
+	for i = 1, C.LIMIT.background + 5 do
+		table.insert(rows, { pane = 200 + i, window = "2", title = "t", project = "p", cwd = "/w", file = "/s" .. i .. ".jsonl",
+			working = i == C.LIMIT.background + 4, needs = i == C.LIMIT.background + 5, since = NOW })
+	end
+	local list = build({ mk(1, "idle", NOW - 100) }, nil, { background = rows })
+	local carried = list.background or {}
+	check("a closed window's agent that needs you is never the one cut", carried[1].pane == 225 and carried[2].pane == 224 and carried[3].pane == 201,
+		tostring(carried[1].pane))
+	local more = list.background_more
+	check("the list counts the rows it left out by lane", more ~= nil and more.idle == 5 and more.needs == 0 and more.working == 0)
+	check("fewer rows than the limit leave none out", build({ mk(1, "idle", NOW - 100) }, nil, { background = { rows[1] } }).background_more == nil)
+	local read = require("../lib/model").read(list)
+	check("the count of left-out rows is read back", read ~= nil and read.background_more ~= nil and read.background_more.idle == 5)
+end
+
 T.done()

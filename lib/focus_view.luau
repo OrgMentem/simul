@@ -284,6 +284,7 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 	end
 	local out = table.clone(list)
 	out.agents, out.places, out.background = {}, {}, {}
+	out.background_more = nil -- the rows past the limit have no folder to match
 	out.facts = table.clone(list.facts)
 	local facts = out.facts
 	facts.counts = { needs = 0, working = 0, idle = 0 }

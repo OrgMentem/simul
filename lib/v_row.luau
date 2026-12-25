@@ -246,7 +246,7 @@ end
 -- its spinner and accent colour beside a stale `0` (user, 2026-11-21).
 local function lane_toggle(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
-	local counts = Top.counts(list, Top.background(ctx, list))
+	local counts = Top.counts(list, Top.background(ctx, list), Top.background_more(ctx, list))
 	local ui = ctx.ui
 	local agents = ui.view ~= "projects"
 	local cur: string? = if agents then ui.lane else nil

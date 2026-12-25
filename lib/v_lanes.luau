@@ -74,7 +74,7 @@ end
 -- How many cards the needs-you lane draws: with `all_windows` on (or under a
 -- search) a closed window's agent that needs you is one too.
 function Lanes.needs(ctx: C.ViewCtx, list: C.List): number
-	return Top.counts(list, Top.background(ctx, list)).needs
+	return Top.counts(list, Top.background(ctx, list), Top.background_more(ctx, list)).needs
 end
 
 -- Whether the needs-you lane holds the all-clear panel: it follows the
@@ -142,6 +142,10 @@ local function background_nodes(ctx: C.ViewCtx, list: C.List, lane: C.Lane): { a
 		if Top.background_lane(row) == lane then
 			table.insert(out, Card.background(ctx, row))
 		end
+	end
+	local more = Top.background_more(ctx, list)
+	if more ~= nil and more[lane] > 0 then
+		table.insert(out, U.text("ar-card-note", string.format("%d more in closed windows", more[lane]), "bg-more"))
 	end
 	return out
 end
@@ -291,7 +295,7 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 	local agents = Model.lane(list, lane)
 	-- The header shows the count without the cards on their way out
 	-- (Model.settled_count); the lane stays while they still draw.
-	local count = Top.counts(list, Top.background(ctx, list))[lane]
+	local count = Top.counts(list, Top.background(ctx, list), Top.background_more(ctx, list))[lane]
 	local gone = lane ~= "needs" and ctx.matched_projects == nil and count == 0 and (lane ~= "working" or Top.spill(list) == 0)
 		and not RecentClosed.has(ctx, lane)
 	local layout = layouts[ctx.ui]

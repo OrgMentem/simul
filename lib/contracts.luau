@@ -1559,6 +1559,7 @@ export type List = {
 	focus_home: string?, -- expansion home of that spheres file snapshot
 	folder_spheres: { [string]: { string } }?, -- poll-owned places and background folders
 	background: { Background }?, -- nil in a list from before 0.36.0
+	background_more: { needs: number, working: number, idle: number }?, -- rows past LIMIT.background
 }
 
 -- A window's summary (`win_key`): its counts for the other windows' note, and

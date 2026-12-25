@@ -593,13 +593,32 @@ local function cache_of(agent: simul.Agent, now: number): C.Cache
 end
 
 
--- The background rows a list carries: titles and projects cut as an agent's
--- are, at most LIMIT.background of them.
-local function background_rows(rows: { C.Background }?): { C.Background }
+-- The background rows a list carries, those that need you first, then those
+-- that work: titles and projects cut as an agent's are, at most
+-- LIMIT.background of them. The second result counts the rest by lane.
+local function background_rows(rows: { C.Background }?): ({ C.Background }, { needs: number, working: number, idle: number }?)
 	local out: { C.Background } = {}
-	for _, row in rows or {} do
+	local sorted = table.move(rows or {}, 1, #(rows or {}), 1, {})
+	table.sort(sorted, function(a: C.Background, b: C.Background): boolean
+		if (a.needs == true) ~= (b.needs == true) then
+			return a.needs == true
+		end
+		if a.working ~= b.working then
+			return a.working
+		end
+		if a.window ~= b.window then
+			return a.window < b.window
+		end
+		return a.pane < b.pane
+	end)
+	local more: { needs: number, working: number, idle: number }? = nil
+	for _, row in sorted do
 		if #out >= LIMIT.background then
-			break
+			local rest = more or { needs = 0, working = 0, idle = 0 }
+			local lane = if row.needs then "needs" elseif row.working then "working" else "idle"
+			rest[lane] += 1
+			more = rest
+			continue
 		end
 		table.insert(out, {
 			pane = row.pane,
@@ -614,7 +633,7 @@ local function background_rows(rows: { C.Background }?): { C.Background }
 			stale = row.stale,
 		})
 	end
-	return out
+	return out, more
 end
 
 -- The list (rev is set by the publisher in window.luau).
@@ -925,6 +944,7 @@ function WModel.build(input: Input): C.List?
 		end
 	end
 
+	local background, background_more = background_rows(input.background)
 	local list: C.List = {
 		schema = C.SCHEMA,
 		window = input.window,
@@ -950,7 +970,8 @@ function WModel.build(input: Input): C.List?
 			others = WModel.others(input.others, input.focus),
 		},
 		places = places,
-		background = background_rows(input.background),
+		background = background,
+		background_more = background_more,
 	}
 	Links.project(list, if input.agents[1] then input.agents[1].crew_edges or {} else {}, if input.turns ~= nil then input.turns.sessions else nil)
 	return list
@@ -1135,6 +1156,8 @@ function WModel.key(list: C.List): string
 	for _, row in list.background or {} do
 		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs), field(row.stale) }, "\1"))
 	end
+	local rest = list.background_more
+	if rest ~= nil then table.insert(background, table.concat({ "more", rest.needs, rest.working, rest.idle }, "\1")) end
 	table.insert(lines, table.concat(background, "\t"))
 	for _, crew in list.crews or {} do
 		table.insert(lines, crew.root .. ":" .. table.concat(crew.members, ",") .. ":" .. table.concat(crew.needs, ","))
@@ -1292,6 +1315,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		facts = facts,
 		places = own.places,
 		background = own.background,
+		background_more = own.background_more,
 	}
 	Links.project(list, edges)
 	return list

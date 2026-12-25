@@ -234,6 +234,9 @@ omp's startup messages and `simul why` help explain a spheres warning.
 - An agent's message starts a turn of an idle agent. A message that a turn had not read when you stopped it waits for the next turn; one that arrives after the stop starts a turn. A working agent takes it into its turn, after its running tool calls. It does not go into the recipient's draft or answer an open form.
 - omp treats a message from another agent as that agent's message. It does not treat it as yours.
 - If omp cannot receive an agent's message, the sending agent can report that the receiver needs a restart.
+- From closed windows, Simul shows 20 agents: those that need you first, then
+  those that work. With all windows shown, each lane counts the others and says
+  `N more in closed windows`. Find and a sphere filter look at the 20 only.
 
 ## Display and alerts
 

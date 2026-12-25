@@ -690,6 +690,14 @@ local function read_places(raw: any): { C.Place }
 	return out
 end
 
+local function read_background_more(raw: any): { needs: number, working: number, idle: number }?
+	local t = tbl(raw)
+	if t == nil then
+		return nil
+	end
+	return { needs = num(t.needs) or 0, working = num(t.working) or 0, idle = num(t.idle) or 0 }
+end
+
 -- The background rows of a list (agents in the sessions of closed windows):
 -- those with a pane, a window key and a session file, at most
 -- LIMIT.background; nil and anything else is none.
@@ -808,6 +816,7 @@ function Model.read(raw: any): C.List?
 		},
 		places = read_places(t.places),
 		background = read_background(t.background),
+		background_more = read_background_more(t.background_more),
 	}
 end
 

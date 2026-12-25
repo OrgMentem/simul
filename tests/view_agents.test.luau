@@ -3691,4 +3691,20 @@ do
 		and string.find(text_of(none), "waiting", 1, true) == nil, crew and text_of(crew))
 end
 
+-- Closed windows' rows past LIMIT.background are counted in their lane.
+do
+	local ctx = ctx_of()
+	ctx.settings = table.clone(SETTINGS)
+	ctx.settings.all_windows = true
+	ctx.list.background = {}
+	local plain = Top.counts(ctx.list).idle
+	ctx.list.background_more = { needs = 0, working = 0, idle = 5 }
+	local lanes = Lanes.render(ctx)
+	local idle = Fake.path(app_of(ctx), "main.app.body.lanes.b.idle")
+	check("lanes: rows left out are told", string.find(text_of(idle), "5 more in closed windows", 1, true) ~= nil, text_of(idle))
+	check("lanes: the header counts them", Fake.path(app_of(ctx), "main.app.body.lanes.b.idle.head.n").p.text == tostring(plain + 5))
+	ctx.matched_projects = {}
+	check("lanes: a search claims none", string.find(text_of(Fake.path(app_of(ctx), "main.app.body.lanes.b.idle")), "closed windows", 1, true) == nil)
+end
+
 T.done()

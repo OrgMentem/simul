@@ -254,7 +254,8 @@ agent. If you sent a message in it, omp stays open as an agent.
 
 If Tern cannot put a card over an old Simul tab, Simul replaces that tab with a
 new one in the same place and keeps your unsent replies. If omp opens in a tab
-instead, close Simul's tab and open Simul again.
+instead, first send or copy your unsent replies and answers: they go with
+Simul's tab. Then close that tab and open Simul again.
 
 ## Health and Context
 

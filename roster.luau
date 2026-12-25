@@ -10133,7 +10133,7 @@ tern.block.define("roster", {
 			-- closed one's omp runs on.
 			if (ev.value == "shown" or ev.value == "plain") and (roster :: any).omp_card then (roster :: any).omp_card = ev.value end
 			if ev.value == "up" then (roster :: any).omp_card = true end
-			if ev.value == "tab" then notice(roster, "omp opened in a tab on the Mac. Close Simul and open it again: then it opens here.") end
+			if ev.value == "tab" then notice(roster, "omp opened in a tab on the Mac. Send your unsent replies, then close Simul and open it again: then it opens here.") end
 			if ev.value == "ending" or ev.value == "gone" or ev.value == "tab" then (roster :: any).omp_card = nil end
 			if ev.value == "ending" or ev.value == "settling" then
 				(roster :: any).omp_old = true

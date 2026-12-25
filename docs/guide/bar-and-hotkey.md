@@ -22,8 +22,8 @@ it only when Tern is not in front.
    If you installed or linked Simul from another folder, use
    `connectors/sketchybar` under that folder. A link follows each Simul
    update. A copy stops working when Simul changes the attention file.
-3. If your SketchyBar has no `q` notch slot, copy `items/simul.sh` instead of
-   linking it, and change each `q` to `left` or `right`.
+3. If your SketchyBar has no `q` notch slot, delete the link `items/simul.sh`,
+   copy the file there instead, and change each `q` to `left` or `right`.
 4. Add this line to `~/.config/sketchybar/sketchybarrc`:
 
     ```sh

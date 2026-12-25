@@ -231,7 +231,7 @@ local function in_tab(api: any, cx: any, pane: number, home: number, why: string
 	mark(cx, home, "tab") -- the roster says so: a phone shows neither the tab nor the toast
 	api.log.warn("simul: an omp screen opens in a tab", why)
 	pcall(function()
-		cx:toast("info", "omp opened in a tab", "Close Simul’s tab and open Simul again: omp’s screens then open over it.")
+		cx:toast("info", "omp opened in a tab", "To open omp’s screens over Simul, close Simul’s tab and open Simul again. Send or copy unsent replies first: they go with the tab.")
 	end)
 end
 

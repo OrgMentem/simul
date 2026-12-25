@@ -179,8 +179,10 @@ These folders stay:
 - `~/.config/simul/`: your spheres file and, by default, your Kit folder.
   Keep it.
 - `~/.local/state/simul/`: attention and focus files, folder move and Kit
-  records, unsaved edits, inbox images, your programs' layer files and
-  `kit-age.txt`. Keep `kit-age.txt` if you used Kit secrets: without it you
+  records, unsaved edits, inbox images, your programs' layer files,
+  the skills that Kit installed from a source, with your edits (`kit-sources/`),
+  and `kit-age.txt`. Keep `kit-sources/` if your bundles use those skills. Keep
+  `kit-age.txt` if you used Kit secrets: without it you
   cannot read them. Keep the folder if you kept Spheres or a folder move is
   not finished.
 

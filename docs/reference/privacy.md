@@ -57,6 +57,12 @@ Simul sends no credentials and no data about you or your agents.
 **Update** downloads the release from the same public repository.
 If you turn on **Install updates automatically**, Simul can also download and install minor and patch versions without asking each time.
 
+## Kit source updates
+
+For each source that you added to [Kit](../guide/kit.md), Kit asks its Git host for a new version once a day and downloads it.
+The host can see your network address. Kit uses your Git login only for a source where you chose **Use my Git login**.
+**Off** under **Updates** in the source's details stops this check.
+
 ## Local files
 
 Check these files to see what Simul keeps or reads on your device.

@@ -891,10 +891,11 @@ test("New bundle attaches selected spheres and only removes the bundle when empt
 		f.grant(f.a);
 		const bundle = path.join(f.a, "new-bundle");
 		const p = f.plan({ op: "new-bundle", destination: bundle, spheres: ["a", "b"] }); f.apply(p);
-		expect(JSON.parse(read(f.policy)).spheres.map((s: { bundles: string[] }) => s.bundles.at(-1))).toEqual([bundle, bundle]);
+		// Below the home folder the spheres file keeps a path that another host can read.
+		expect(JSON.parse(read(f.policy)).spheres.map((s: { bundles: string[] }) => s.bundles.at(-1))).toEqual(["~/a/new-bundle", "~/a/new-bundle"]);
 		const later = write(path.join(bundle, "later"), "mine");
 		f.refuse(["undo", p.id, "--yes"], /not empty/);
-		expect(JSON.parse(read(f.policy)).spheres[0].bundles).toContain(bundle);
+		expect(JSON.parse(read(f.policy)).spheres[0].bundles).toContain("~/a/new-bundle");
 		fs.unlinkSync(later); f.undo(p);
 		expect(exists(bundle)).toBe(false);
 		expect(JSON.parse(read(f.policy)).spheres).toEqual(f.spheres);

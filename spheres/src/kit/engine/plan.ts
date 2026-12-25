@@ -1392,7 +1392,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 				const sphere = scan.policy.spheres.find(s => s.name === name);
 				if (!sphere) refuse(`No such sphere: ${name}`);
 				const keys = ["spheres", { sphere: name }, "bundles"];
-				const edit = membership(scan.policy.raw, keys, dir, true);
+				const edit = membership(scan.policy.raw, keys, portablePath(dir, scan.home), true);
 				if (edit) edits.push(edit);
 				p.warnings.add(`Attach ${dir} to ${name}`);
 				p.routine.add(`Attach ${dir} to ${name}`);

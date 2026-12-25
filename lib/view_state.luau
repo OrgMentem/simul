@@ -64,6 +64,9 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 	end
 	choices.search = buffer(ui.search)
 	choices.crew_pick = pane_map(ui.crew_pick, false)
+	-- The followed tab is not a pick: it is saved only with its open card.
+	local follow = ui.crew_follow
+	if follow ~= nil and follow.root == ui.open then choices.crew_follow = copy(follow) end
 	choices.picks = pane_map(ui.picks, false)
 	-- An open password field does not come back: its text is not saved, and
 	-- the text it opened with may be the password.
@@ -153,6 +156,10 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 	end
 	ui.search = buffer(choices.search)
 	ui.crew_pick = pane_map(choices.crew_pick, true)
+	local follow = choices.crew_follow
+	if type(follow) == "table" and type(follow.root) == "number" and type(follow.pane) == "number" then
+		ui.crew_follow = { root = follow.root, pane = follow.pane }
+	end
 	ui.picks = pane_map(choices.picks, true)
 	local sheet = choices.sheet
 	if type(sheet) == "table" and SHEETS[sheet.kind] and type(sheet.sel) == "number" then

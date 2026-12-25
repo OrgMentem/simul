@@ -412,4 +412,19 @@ return { run = function(R)
 		check(`the followed tab goes to pane {case.old + 100}`, r,
 			`lane=needs open={case.open} shows={case.shows} editing=nil text=nil@nil`)
 	end
+
+	-- A reload brings back the followed tab with its open card, and no longer.
+	local ViewState = require("../../lib/view_state")
+	r = start(R, {}, 106, "working", false)
+	step(R, r, { [106] = 105 })
+	local saved = ViewState.dump(r.ui)
+	local again = R.init(H.cx, nil)
+	again.ui.view, again.ui.lane = "agents", "working"
+	again.view_state = ViewState.restore(saved, again.ui)
+	R.adopt(again, make({ [106] = 105 }), os.time())
+	R.ctx(again)
+	check("a reload keeps the followed tab", again, "lane=working open=105 shows=106 editing=nil text=nil@nil")
+	R.perform(again, "head", "103", nil, nil)
+	assert(ViewState.dump(again.ui).choices.crew_follow == nil, "a follow is saved only with its open card")
+	print("ok crew follow: a follow is not saved without its open card")
 end }

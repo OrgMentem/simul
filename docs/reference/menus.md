@@ -107,7 +107,7 @@ On the phone, use a desktop window for the terminal, git block and Files
 pane actions.
 
 **Show in Files pane** focuses the agent's pane first. A pinned folder in the file tree stays pinned.
-For an agent in another window, Simul shows `No Files pane: no pane … in this window`.
+The menu of an agent in another window does not have it.
 
 ## Edit quick actions
 

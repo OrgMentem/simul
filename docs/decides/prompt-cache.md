@@ -124,7 +124,7 @@ dollars.
 | **Full context** | A miss on the original context. |
 | **Snapcompact** | A miss on ≈49%. Restores the original if needed, then shortens it without a model call; if snapcompact refuses after a restore, Simul tries `/shake`. |
 | **Shake** | A miss on ≈42%, but not under omp's 64K target. Moves large tool output to files the agent can read back, without a model call. |
-| **Summary** | A summary call that reads the context and writes about 5K tokens, then a miss on what it leaves: about 50K for the provider's summary, 61K for omp's local summary and 47K for a handoff. |
+| **Summary** | A summary call that reads the context and writes about 5K tokens (a handoff 8K), then a miss on what it leaves: about 50K for the provider's summary, 61K for omp's local summary and 47K for a handoff. |
 | **Spotlight**, **Smolscan** | A miss on omp's 64K target. Smolscan also pays a call of at most 64K on the `smol` role's model, and its figures are ceilings (**≤**); Spotlight's service shows no price. A context at or under 64K disables both, unless one is omp's own default: they have nothing to do. |
 | **Send as is** | A miss on the whole context. |
 

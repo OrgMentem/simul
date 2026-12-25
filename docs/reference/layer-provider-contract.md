@@ -206,6 +206,7 @@ If the call fails or times out, Simul continues without a confirmed hold.
 ### Apply
 
 Simul calls `apply` only after it verifies the folder move. It sends the approved changes for this provider, with the edits exactly as planned.
+Each `file` is the absolute path with symbolic links resolved, whatever form your plan used.
 
 Request:
 
@@ -219,7 +220,7 @@ Request:
     "id": "move-123",
     "changes": [
       {
-        "file": "~/.config/tracker/projects.json",
+        "file": "/Users/you/.config/tracker/projects.json",
         "what": "Project path",
         "edits": [{ "key": "projects.app.path", "from": "/code/app", "to": "/work/app" }]
       }

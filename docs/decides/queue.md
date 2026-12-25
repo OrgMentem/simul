@@ -34,6 +34,8 @@ It also skips the check if Tern no longer draws the sender's pane.
 - Otherwise, a message that expects a reply keeps the sender in **Working**
   while it awaits delivery. This also applies to a shell message with no
   explicit reply expectation if the sender sends it back to its turn sender.
+  A message that waits for an agent whose question you dismissed or snoozed
+  does not keep its sender there.
 - Once receivers take those messages, Simul checks their lanes.
   Any receiver in **Working** keeps the sender there. Otherwise, any in
   **Needs you** puts the sender in **Idle**. If all are in **Idle**, the

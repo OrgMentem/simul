@@ -1,7 +1,7 @@
 --!strict
 -- Panes an agent moved out of. Simul restarts an omp that is its pane's own
--- program in a new pane and closes the old one (window.luau
--- `OWN_RESTART_SCRIPT`): the agent keeps its omp session but gets a new pane
+-- program in a new pane and closes the old one (lib/restart.luau
+-- `Restart.DIRECT`): the agent keeps its omp session but gets a new pane
 -- id. Simul keeps what it knows of an agent by pane id, so after such a
 -- restart the card lost its classified reason, a crew worker that had
 -- reported to its lead went to needs you, and the crew came apart (user,

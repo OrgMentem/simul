@@ -13,7 +13,7 @@ a reader needs nothing from the TypeScript.
 | --- | --- |
 | Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
-| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10). |
+| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and retain the last good value on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
 | Created | Within 250 ms after omp binds the session (`session_start`) or finishes a pending start-model choice (§9.1). omp writes no transcript at bind, so the feed closes the "fresh omp has no file" gap (O10). |
@@ -116,7 +116,7 @@ value it stands in for.
 | `pane` | N? | The Tern pane this omp runs in (`TERN_PANE`), `null` outside Tern. Only a session in a pane can stand for a lead (below). Older writers omit it. | every write | — |
 | `omp_version` | S? | omp build, e.g. `"18.16.0"`. | load | `Link.version` (`cache.runtime_version`) |
 | `bound_at` | T | When this extension instance bound the session (process start, or extension reload). | `session_start` | — |
-| `inbox` | N? | The inbox message shape (§9): `2` since 0.213.0, `1` in 0.212.0; `null` when its omp has no `sendUserMessage`. Writers before 0.212.0 omit it. A sender sends only to its own shape. | load | — |
+| `inbox` | N? | The inbox message shape (§9): `2` since 0.213.0, `1` in 0.212.0; `null` when its omp is older than 19.1, whose `sendUserMessage` cannot give the model a message as an agent's. Writers before 0.212.0 omit it. A sender sends only to its own shape. | load | — |
 | `heartbeat_s` | N | Heartbeat period, seconds (60). | — | — |
 | `updated_at` | T | When this file was written. | every write | — |
 | `seq` | N | Writes by this writer, heartbeats included. | every write | — |
@@ -503,11 +503,6 @@ such a move: omp's own Undo and its rewind page undo it.
 | `tree.to` | S? | The leaf entry id after the move; `null` when the branch is empty or the id is over 256 bytes. |
 | `tree.at` | T | When the writer saw the move. |
 | `tree.prompt` | S? | The user message omp put back in its composer (cut at `LIMIT.prompt` = 2000): the move's target (`session_before_tree`'s `preparation.targetId`) when that is a user message, which omp 19.5 gives back as it goes to its parent (Edit & resend, the rewind page, `/tree` on a prompt). `null` for any other target: a `/tree` pick of an answer, omp's Undo. |
-
-The card's **Rewind here** gets its answer in `<session>.rewound`. When it
-gives a message of yours back (`gave`, its text parts), `attached` says that
-the message also held parts that are not text, such as images. Older writers
-omit it, which means unknown.
 
 
 `tools/cold-recommend` accepts one JSON object on stdin:
@@ -898,6 +893,30 @@ at its 2-second watch, so `prediction` can lag omp's composer by that long. A
 reader uses `choices` only while omp's composer shows the first one as its
 ghost: the ghost says omp still offers them. Writers before 0.405.0 omit it.
 
+### 4.16 The rewind on the card (lib/rewind_card.luau)
+
+Three files beside the feed file, each JSON with `schema: 1`. They go with the
+session's `.json`: at its removal (§1), and in the sweep when the session has
+no `.json`.
+
+| File | Content |
+| --- | --- |
+| `<session_id>.outline` | The branch in short, written by the extension: `{ schema, session_id, leaf, users, earlier, rows, at }`. `leaf` is the branch's last entry id, `users` the number of your messages on the branch, `earlier` the number of older turns left out. At most the newest 60 turns, 32 000 characters of each text and 524 288 bytes in all (the oldest turns go first). |
+| `<session_id>.rewind` | Simul's request: `{ schema, nonce, at, target, last }` to rewind to the entry `target`, or `{ schema, nonce, at, undo: true, of }` to undo the rewind whose request had the nonce `of`. `last` is the newest user-role message that the card showed. Simul then types `alt+z` in omp's pane; the extension removes the file when it reads it. It does not run a request whose `at` (whole seconds) is more than 4 s away. |
+| `<session_id>.rewound` | The extension's answer: first `{ schema, nonce, busy: true, at }` while a running turn stops, then `{ schema, nonce, ok: true, leaf, … }` or `{ schema, nonce, ok: false, why, at }`. |
+
+A row of the outline is one of these, oldest first:
+
+- `{ id, k: "user", text, from?, at }`: a message. `from` names another sender; without it the message is yours.
+- `{ id, k: "answer", text, more?, steps, edits, tail?, tail_edits?, at }`: the last answer of the turn, or of its part before a compaction. `more` is `true` when `text` is cut. `steps` and `edits` count the tool calls; `tail` and `tail_edits` count those from the answer's own on, which a rewind to it takes out. An empty `text` means that the turn only ran tools.
+- `{ id, k: "compaction", text, before?, tokens? }`: a compaction. `text` is its summary's first goal, `before` the entry just before it when no other row stands for that point, `tokens` the context before it.
+
+In an answer to a rewind, `gave` is the text of a message of yours that the
+rewind took back, `attached` says that the message also held parts that are not
+text, such as images (older writers omit it, which means unknown), and `kept`
+is `true` when omp's composer held your draft, so `gave` did not go there. The
+answer to an undo has `undo: true`.
+
 ## 5. Mapping to Simul, by consumer
 
 | Simul today | From this file |
@@ -969,7 +988,7 @@ compaction id (`restore.from`). A name over its limit (160 bytes; 256 for a
 catalog name or a compaction id, 1 024 for a path, 64 for a version, and 32 for a kind, effort or
 stop reason) is `null` in the file (a job with such an id is left out, a
 `models` row with such a key is no row), never cut, because a cut name would
-name something else. So the document fits after step 19 unless a field outside
+name something else. So the document fits after step 20 unless a field outside
 the list is unbounded (an enormous `cwd` or session path). Then the writer does
 not write it: the previous file stays, its `updated_at` stops moving, the reader
 rejects it after 90 s (§3), and the transcript path takes over. The writer logs
@@ -979,7 +998,7 @@ Schema 1 has no truncation marker for `subagents` or `dialog.options`.
 Empty arrays therefore do not prove that the writer observed no items. The
 reader uses conservative detail fallback where the remaining fields show an
 omission. It cannot detect every dropped subagent row or dialog option from
-this schema alone. `tools_full_omitted` (it also covers step 12),
+this schema alone. `tools_full_omitted` (it also covers step 13),
 `todo.phases_omitted`, `turn.last.final_chars` and `turn.replies[].chars`
 provide explicit evidence for their fields: a tool with `full: null` and
 `tools_full_omitted = false` has no full argument (`eval`, `wait`).
@@ -1031,7 +1050,7 @@ that the receiver's extension reads.
 | Folder | `<feed folder>/inbox/<session_id>/` (mode 0700), one per receiving session. |
 | Message | `<time>-<pid>-<n>-<id>.json` (mode 0600): `{ "id": S, "pid": N, "from_pane": N, "from_title": S, "kind": S, "expects_reply": B, "reply_to": S?, "body": S }` (`inbox: 2`). `<time>` is the sender's epoch milliseconds in 15 digits (monotonic within the sender process), `<pid>` the sender's pid in 7 digits, `<n>` a 6-digit counter of the sender process, so names sort in send order. `pid` is the receiving omp's pid from its feed. `kind` is `request` (it expects a reply), `reply` (it answers `reply_to`), `report` (a worker's automatic result, §4.3), `message`, or `task` (a spawned omp's first prompt). `body` is the sender's text. At most 1 MiB. |
 | Write | A temp file `.<name>.tmp` in the same folder, then `rename`. A reader ignores names that start with `.` or do not end in `.json`. |
-| Who may send | A sender writes only to a live feed (`pid` alive) with `inbox: 2` whose `session_file` is the pane's `omp_session_file` in `tern inspect`. It looks at `<session_id>.json` for the id in that file name, then at every feed (a session resumed from a file with another name). Without one the tool fails and sends nothing: the receiver is an omp that started before 0.213.0, or one without the extension. A hibernated pane is the exception (below). |
+| Who may send | A sender writes only to a live feed (`pid` alive) with `inbox: 2` whose `session_file` is the pane's `omp_session_file` in `tern inspect`. It looks at `<session_id>.json` for the id in that file name, then at every feed (a session resumed from a file with another name). Without one the tool fails and sends nothing: the receiver is an omp older than 19.1, one that started before 0.213.0, or one without the extension. A hibernated pane is the exception (below). |
 | Hibernated receiver | A pane with `hibernated: true` in `tern inspect` has no running omp. When a live feed serves its session (a second pane resumed it), the sender writes there and wakes nothing. Else it runs `tern wake <pane>` (for a pane of another window, with `--window`), then writes the message without `pid` to the inbox of the session that the file's header names. A failed `tern wake` sends nothing. `tern wake` only starts the wake: when the message is unread after 15 s, the sender looks at the pane again, waits at most Tern's 30 s wake limit, and then removes the message and fails if the pane is still hibernated. A report that fails this way leaves the request open. |
 | Ended receiver | A pane with an `exited` status gets nothing. The error names `simul_spawn(resume=…)`. |
 | Spawn | The `simul_spawn` tool writes the child's first prompt (`kind: "task"`, no `pid`) to `inbox/.spawn/<spawn id>.json` before it starts omp with no prompt. The child's main binding moves the file into its own inbox, first in line, when it binds; the reader then takes it like any message. The tool waits up to 15 s for the file to go: `details.delivered` says whether it went, and the text tells the agent to check the pane when it did not (a child that does not load Simul's extension never takes it). A file that no omp took goes after 24 hours. |

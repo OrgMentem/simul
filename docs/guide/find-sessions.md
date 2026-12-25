@@ -97,8 +97,9 @@ session if it does not exist. On the
 
 While omp opens, a spinner marks the pending session on an open project
 card. The history line can show the previous session. When the agent
-appears, Simul opens its card if it is in the spheres in view. Find clears
-only if the query would hide that card.
+appears, Simul opens its card if it is in the spheres in view. It leaves the
+card closed while you type in a field or while Find is open. A find query
+that stays on after you leave the field clears if it would hide the card.
 
 If the launch fails, **Simul could not resume a session** appears and the
 history line returns. If the agent does not appear within 30 seconds, **The

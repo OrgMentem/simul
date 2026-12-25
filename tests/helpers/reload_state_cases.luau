@@ -842,5 +842,14 @@ return { run = function(R)
 		T.check("a resend that ends (" .. name .. ") asks for a render", R.stopped(block) == true and draft.state == "failed", draft.detail)
 	end
 
+	-- The pencil of a row waits for a send on its way: no text joins it.
+	block, draft = holding()
+	Reply.replace(draft, "on its way")
+	draft.id, draft.state, draft.sent_text = "s.9", "sending", "on its way"
+	draft.flights = { { id = "f", text = "a row", state = "not_sent", at = now } }
+	R.perform(block, "recall", "101:f", nil, nil)
+	T.check("a row is not taken back over a send on its way", draft.buf.text == "on its way" and #draft.flights == 1
+		and block.ui.notice.text == "Your last reply is still on its way", draft.buf.text)
+
 	T.done()
 end }

@@ -1054,10 +1054,11 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	if flight == nil then return false end
 	table.remove(draft.flights :: { C.Flight }, index :: number)
 	-- Text typed for a console and other text never join: the field's takes a
-	-- row, and the row's takes the field. (A send on its way keeps the field.)
+	-- row, and the row's takes the field. (A send on its way keeps the field;
+	-- a command omp works on has left it.)
 	local bound = (flight :: any).console
 	local held = if bound ~= nil then bound.id else nil
-	if not blank(Reply.typed(draft)) and Reply.console(draft) ~= held and not IN_FLIGHT[draft.state] then
+	if not blank(Reply.typed(draft)) and Reply.console(draft) ~= held and (not IN_FLIGHT[draft.state] or working(draft)) then
 		set_row(draft, flight.id .. "-swap", draft.buf, Reply.console(draft), "Not sent: swapped for the text you took back")
 		TextEdit.set(draft.buf, "")
 		draft.buf.images, draft.buf.pastes = nil, nil
@@ -1165,7 +1166,10 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 				table.insert(flights, { id = id .. "-before", text = earlier.text, images = earlier.images, pastes = earlier.pastes, state = "not_sent", at = draft.at } :: any)
 			end
 			if not blank(Reply.typed(draft)) then
-				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes, console = draft.console, state = "not_sent", at = draft.at } :: any)
+				-- Only the binding that still holds for this text.
+				local console = Reply.console(draft)
+				table.insert(flights, { id = id, text = draft.buf.text, images = draft.buf.images, pastes = draft.buf.pastes,
+					console = if console ~= nil then { id = console, text = draft.buf.text } else nil, state = "not_sent", at = draft.at } :: any)
 			end
 			here.flights = if #flights > 0 then flights else nil
 			local function warns(state: string): boolean

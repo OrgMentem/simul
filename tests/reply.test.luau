@@ -1156,6 +1156,31 @@ do
 		and flight.text == "yes" and flight.console.id == "c1", new.buf.text)
 end
 
+-- A command omp works on has left the field: a row taken back swaps too.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(17), 1000)
+	typed(draft, "a reply")
+	draft.state, draft.sent_text = "confirming", "/handoff"
+	draft.flights = { { id = "f", text = "yes", state = "not_sent", at = 1, console = { id = "c1", text = "yes" } } }
+	Reply.take(draft, "f")
+	check("take: no join while omp works on a command", draft.buf.text == "yes" and draft.state == "confirming"
+		and draft.flights[1].text == "a reply", draft.buf.text)
+end
+
+-- A console binding that no longer holds does not move with the text.
+do
+	local ui = new_ui()
+	ui.cursor = {}
+	local old = Reply.draft(ui, agent(18), 1000)
+	typed(old, "a reply")
+	old.console = { id = "c1", text = "yes" }
+	local new = Reply.draft(ui, agent(19), 1000)
+	new.flights = { { id = "q", text = "queued", state = "not_sent", at = 1 } }
+	Reply.carry(ui, { agents = { agent(19) } }, { [18] = 19 }, function() return false end)
+	check("carry: a stale console binding stays behind", new.buf.text == "a reply" and Reply.console(new) == nil, new.buf.text)
+end
+
 -- A hold that ends forgets its wait for another send.
 do
 	local draft = Reply.draft(new_ui(), agent(11), 1000)

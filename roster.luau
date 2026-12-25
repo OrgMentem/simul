@@ -8229,7 +8229,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			else
 				for _, flight in draft.flights or {} do
 					if flight.id == fid and not Reply.held(flight) then
-						Reply.take(draft, fid)
+						if Reply.field_waits(draft) then notice(roster, "Your last reply is still on its way") else Reply.take(draft, fid) end
 						break
 					end
 				end

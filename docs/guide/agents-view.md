@@ -70,7 +70,9 @@ See [Known limits](../reference/limits.md#display-and-alerts).
 
 Simul asks you to confirm before you close a working agent, a crew's lead
 or a [whole crew](crews.md). Other closes, from a
-card, a crew tab, Arena or a closed window's row, happen at once.
+card, a crew tab, Arena or a closed window's row, happen at once. A closed
+window's agent that started a turn since Simul last looked, or that Simul
+cannot check, stays open and a message says so.
 **Undo** `u` cancels a pending close within six seconds. `⌘Z` also works if
 no field or sheet takes the keys. Each eligible close or undo restarts the
 clock. On the phone, **Undo** takes the place of the

@@ -253,4 +253,14 @@ hosted = { { id = 4, file = "/s/a", title = "Host", cwd = "/w/a", at = 120 } }
 check("its host row stays hidden", names(RecentClosed.merge(lands, hosted, 120, {})) == "/s/b:held")
 check("until the host drops it", names(RecentClosed.merge(lands, {}, 130, {})) == "/s/b:held" and lands["/s/a"] == nil)
 
+-- A closed window's row: the window answers before the pane closes.
+lands = {}
+RecentClosed.land(lands, host, 9, nil, "closed", 100)
+check("a row still listed is not resumable", names(RecentClosed.merge(lands, {}, 101, {}, { [9] = true })) == "/s/bg:sent" and RecentClosed.landing(lands, "/s/bg") == nil)
+check("it is once the row left the list", names(RecentClosed.merge(lands, {}, 102, {}, {})) == "/s/bg:closed" and RecentClosed.landing(lands, "/s/bg") ~= nil)
+lands = {}
+RecentClosed.land(lands, host, 9, nil, "closed", 100)
+RecentClosed.merge(lands, {}, 101, {}, { [9] = true })
+check("a row still listed long after the close was not closed", names(RecentClosed.merge(lands, {}, 101 + RecentClosed.LISTED_S, {}, { [9] = true })) == "" and next(lands) == nil)
+
 T.done()

@@ -307,4 +307,25 @@ do
 	check("a refused background close takes its closed session away", next(r.rc_landing) == nil)
 end
 
+-- The refusal comes after SENT_MS (the row shows again, the flag long gone):
+-- the window's `done` does not make its closed session resumable.
+do
+	timers, clock = {}, 0
+	local RecentClosed = require("../lib/recent_closed")
+	local r, h = roster(), hooks({}, {})
+	r.list.background = { { pane = 9, window = "2", working = false } }
+	local s = sheet(9)
+	s.background, r.ui.sheet = r.list.background[1], s
+	CloseUndo.hold(r, s, 9, h)
+	RecentClosed.land(r.rc_landing, { schema = require("../lib/contracts").SCHEMA, live = { { file = "/s9", pane = 9 } } }, 9, nil, "sent", 0)
+	advance(CloseUndo.MS)
+	RecentClosed.landed(r.rc_landing, 9, "closed")
+	advance(clock + CloseUndo.SENT_MS)
+	CloseUndo.view(r)
+	r.list.background[1].working = true
+	CloseUndo.view(r)
+	RecentClosed.merge(r.rc_landing, {}, 15, {}, { [9] = true })
+	check("a late refusal leaves nothing to resume", RecentClosed.landing(r.rc_landing, "/s9") == nil)
+end
+
 T.done()

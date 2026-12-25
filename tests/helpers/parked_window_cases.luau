@@ -391,6 +391,37 @@ function T.run(api, half)
 		end
 		return status, why
 	end
+	-- A closed window's row: the close script's `idle` argument and its answers.
+	T.store.cli = { path = "/bin/tern" }
+	local ran, done, toast
+	T.tern.process.run = function(argv, options, callback)
+		ran, done = { argv = argv, timeout = options.timeout_ms }, callback
+	end
+	local cx = { toast = function(_, _, title, body) toast = title .. " | " .. body end }
+	local function close(idle)
+		T.store.background_request, T.store["background_request~w"], toast = nil, nil, nil
+		assert(api.close_background(cx, 9, "2", idle))
+	end
+	local function look(at)
+		return { at = at, panes = { ["9"] = { window = "2", file = "/s/9.jsonl", cwd = "/work/p", working = false, needs = true } } }
+	end
+	local stored = os.time() - 1
+	close(false)
+	check("a confirmed close takes no look and keeps its limit", ran.argv[#ran.argv] == "" and ran.timeout == 10000)
+	done({ status = 1, stdout = "", stderr = "boom" }, cx)
+	check("a failed close says why and marks nothing", toast == "Simul could not close it in window 2 | boom" and api.read_background("", os.time(), look(stored))[1].working == false)
+	close(true)
+	check("a conditional close asks for the look and has more time", ran.argv[#ran.argv] == "idle" and ran.timeout == 20000)
+	done({ status = -1, stdout = "", stderr = "", timed_out = true }, cx)
+	check("a timeout names Tern and asks for a new look", toast == "Simul could not close it in window 2 | Tern took longer than 20 s" and T.store.background_request ~= nil)
+	close(true)
+	done({ status = 5, stdout = "", stderr = "it started working" }, cx)
+	check("a refusal says that Simul kept it", toast == "Simul did not close it in window 2 | it started working" and T.store.background_request ~= nil)
+	local row = api.read_background("", os.time(), look(stored))[1]
+	check("a poll of the look from before the refusal keeps the row working", row.working == true and row.needs == false)
+	row = api.read_background("", os.time(), look(os.time() + 1))[1]
+	check("a newer look decides again", row.working == false)
+	T.tern.process.run, T.store.cli = function() end, nil
 	check("a missing CLI does not stop an act on an omp that runs", wake(true) == "ready")
 	for _, sleep in { "", "asleep" } do
 		local status, why = wake(false, if sleep ~= "" then sleep else nil)

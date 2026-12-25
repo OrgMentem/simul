@@ -20,7 +20,7 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { places = function(cx, rows)
+return { close_background = real_verbs.close_background, read_background = read_background, places = function(cx, rows)
 		local keep, at, found = session_rows, places_at, places
 		session_rows = function() return rows end
 		place_memory = nil

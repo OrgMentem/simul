@@ -753,7 +753,11 @@ local function ctx_of(roster: Roster): C.ViewCtx
 					runs[agent.session_file] = agent.pane
 				end
 			end
-			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs)
+			local listed: { [number]: boolean } = {}
+			for _, row in (if roster.list ~= nil then roster.list.background else nil) or {} do
+				listed[row.pane] = true
+			end
+			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs, listed)
 			local open = roster.ui.closed_fold == true
 			return { rows = rows, new = new or (not open and rows[1] ~= nil and rows[1].landing ~= nil),
 				open = open, all = roster.ui.closed_all == true }

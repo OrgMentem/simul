@@ -500,6 +500,11 @@ local Cross: {
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
 	published: number,
+	-- When (`os.time()`) a script's `idle_check` last refused a background
+	-- pane: its row works until a look stored after that (`read_background`).
+	background_refused: { [number]: number },
+	background_works: (number) -> (),
+	IDLE_CHECK: string,
 	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
 	-- a list build that waited stops when it moved meanwhile.
 	placed: number,
@@ -567,7 +572,7 @@ local Cross: {
 	-- By pane, the time of each working agent's mid-turn request the last
 	-- poll saw (`simul.asking`); nil before the first poll.
 	asking: { [number]: number }?,
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, placed = 0, chased = {}, waiting = {} } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, background_refused = {}, placed = 0, chased = {}, waiting = {} } :: any
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
@@ -1550,7 +1555,8 @@ end
 -- what the host half's look stored (`background`, or the fixture's stand-in
 -- in the same shape). A row under this window's own key is left out (this
 -- window is open, so that look is old), and so is one this window brought here
--- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed.
+-- or closed, until a look stored after that, or BACKGROUND_HIDE_S passed. A
+-- row a script did not find idle works for as long (`Cross.background_works`).
 local function read_background(own: string, now: number, raw: any): { Contracts.Background }
 	local out: { Contracts.Background } = {}
 	if type(raw) ~= "table" or type(raw.panes) ~= "table" then
@@ -1560,6 +1566,11 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 	for pane, acted in background_acted do
 		if at > acted or now - acted >= BACKGROUND_HIDE_S then
 			background_acted[pane] = nil
+		end
+	end
+	for pane, refused in Cross.background_refused do
+		if at > refused or now - refused >= BACKGROUND_HIDE_S then
+			Cross.background_refused[pane] = nil
 		end
 	end
 	for key, entry in raw.panes do
@@ -1583,8 +1594,8 @@ local function read_background(own: string, now: number, raw: any): { Contracts.
 				project = project,
 				cwd = cwd,
 				file = entry.file,
-				working = entry.working == true,
-				needs = entry.working ~= true and entry.needs == true,
+				working = entry.working == true or Cross.background_refused[pane] ~= nil,
+				needs = entry.working ~= true and entry.needs == true and Cross.background_refused[pane] == nil,
 				since = if type(entry.since) == "number" then entry.since else now,
 			})
 		end
@@ -3481,6 +3492,7 @@ end
 -- A script's `idle_check` did not show the pane idle: its row works until the
 -- host half's next look, asked for now, says otherwise.
 function Cross.background_works(pane: number)
+	Cross.background_refused[pane] = os.time()
 	for _, row in background do
 		if row.pane == pane then row.working = true end
 	end
@@ -4678,7 +4690,9 @@ local real_verbs = {
 			return false, "the host half has not found the Tern CLI"
 		end
 		local args = { "/bin/sh", "-c", Cross.IDLE_CHECK .. CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
-		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+		-- The look before a conditional close takes its own time.
+		local limit = if idle then 2 * CLOSE_TIMEOUT_MS else CLOSE_TIMEOUT_MS
+		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = limit }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
 				return
@@ -4690,7 +4704,9 @@ local real_verbs = {
 			end
 			local reason = simul.clip(result.stderr or "", 120)
 			if result.timed_out then
-				reason = "tern close took longer than 10 s"
+				reason = string.format("Tern took longer than %d s", limit // 1000)
+				-- The pane may have closed: look again.
+				pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end

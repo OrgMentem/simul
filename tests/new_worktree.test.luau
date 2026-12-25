@@ -22,7 +22,7 @@ listed = { checkouts = { { name = "wt-1234567", id = "I", path = "/co/wt-1234567
 check("read: an ovnfs checkout that omp made is a worktree", read("ask /co/wt-1234567\n{}") == "linked")
 check("read: a folder with a name like one is not", read("ask /work/app-1234567\n{}") == "ok")
 listed = nil
-check("read: no ovnfs list leaves Git's answer", read("ask /work/app-1234567\n") == "ok")
+check("read: no ovnfs list is no answer", (read("ask /work/app-1234567\n")) == "error")
 
 check("refusal: only a known main checkout and a folder that is gone go on", W.refusal("ok") == nil and W.refusal("gone") == nil)
 for _, bad in { "none", "empty", "linked", "error" } do
@@ -48,9 +48,12 @@ check("pill: no cause, and a usual tap, while the answer is out", W.cause(ui) ==
 answer(1, "empty\n")
 check("pill: the answer draws the cause", W.cause(ui) == "No commit yet" and renders == 1)
 check("pill: a tap on it asks again", W.tap(roster) and #calls == 2)
-check("pill: a second tap asks no more", W.tap(roster) and #calls == 2)
+check("pill: it is on while Git is asked, so a send now asks for a worktree", ui.sheet.options.worktree == true)
 answer(2, "empty\n")
 check("pill: still impossible: it stays off and says why", ui.sheet.options.worktree == false and #said == 1 and said[1] == "omp makes no worktree here: no commit yet", said[1])
+W.tap(roster)
+check("pill: a second tap takes the wish back as usual", not W.tap(roster) and #calls == 3)
+ui.sheet.options.worktree = false
 W.tap(roster)
 answer(3, "ok\n")
 check("pill: possible now: the tap turns it on", ui.sheet.options.worktree == true and W.cause(ui) == nil)

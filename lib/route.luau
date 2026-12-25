@@ -854,7 +854,8 @@ function Route.sheet_key(state: State, key: any): Command?
 			if (state.new_step or 1) == 1 and state.new_naming then
 				return { act = "new-name-off" }
 			end
-			return { act = if (state.new_step or 1) == 1 and state.new_filter then "new-filter-clear" else "sheet-cancel" }
+			if (state.new_step or 1) == 1 and state.new_filter then return { act = "new-filter-clear", value = "esc" } end
+			return { act = "sheet-cancel" }
 		end
 		-- ⌃⌥: the two other ways to start, chords no editor takes.
 		local chord = key.alt == true and key.ctrl == true and not key.meta

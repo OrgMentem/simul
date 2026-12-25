@@ -557,6 +557,81 @@ function Cases.run(R)
 	tap("sheet-cancel")
 	settle()
 	check("a project search is no message", ui.new_kept == nil)
+
+	-- The search after ‹ holds a message: no project's own form hides it.
+	type_in("/work/papyrus", "")
+	tap("sheet-cancel")
+	settle()
+	tap("sheet-new")
+	tap("new-pick", "/work/papyrus")
+	tap("new-back")
+	TextEdit.set(form().filter, "please tidy the docs index")
+	tap("new-filter-clear", "esc")
+	settle()
+	check("esc on a message in the search closes the form and keeps it", ui.sheet == nil and #ui.new_kept == 1)
+	tap("sheet-new", "/work/papyrus")
+	check("a project's own form does not take a message that names no project", form().form.prompt.text == "" and #ui.new_kept == 1)
+	tap("sheet-cancel")
+	settle()
+	tap("sheet-new")
+	check("the project list shows it again", form().step == 1 and form().filter.text == "please tidy the docs index")
+	TextEdit.set(form().filter, "papyruz")
+	tap("new-filter-clear", "esc")
+	check("esc clears a mistyped project name as before", ui.sheet ~= nil and form().filter.text == "")
+
+	-- ‹ from a temp start: its folder does not come back as a project.
+	tap("new-temp")
+	TextEdit.set(form().form.prompt, "try an idea")
+	tap("new-back")
+	tap("sheet-cancel")
+	settle()
+	tap("sheet-new")
+	check("a message whose new folder you left opens on the project list", form().step == 1 and form().form.cwd == "" and form().form.prompt.text == "try an idea")
+	tap("new-clear")
+	tap("sheet-cancel")
+	settle()
+	-- And one you did not leave keeps its folder to make.
+	ui.new_kept = nil
+	tap("sheet-new")
+	tap("new-temp")
+	TextEdit.set(form().form.prompt, "try an idea")
+	tap("sheet-cancel")
+	settle()
+	tap("sheet-new")
+	check("a temp start comes back as one", form().step == 2 and form().form.fresh ~= nil and form().form.fresh.kind == "temp")
+	tap("new-clear")
+	tap("sheet-cancel")
+	settle()
+	ui.new_kept = nil
+
+	-- A resume that took the message, answered after the form closed.
+	local function resume(text)
+		table.clear(r.outbox)
+		Past.set({ ["/work/papyrus"] = sessions })
+		ui.resumes = {}
+		type_in("/work/papyrus", text)
+		tap("new-resume", require("../../lib/new_agent").project(R.ctx(r), "/work/papyrus").past[1].file)
+		return assert(form().pending, "the resume did not start")
+	end
+	local gone = resume("for the session")
+	tap("sheet-cancel")
+	settle()
+	check("a resume on its way keeps nothing", ui.new_kept == nil)
+	R.absorb(r, gone, { status = "failed", gen = "window", at = os.time(), detail = "no folder" })
+	check("a refused resume keeps its message", ui.new_kept ~= nil and ui.new_kept[1].prompt.text == "for the session")
+	ui.new_kept = nil
+	local slow = resume("a slow one")
+	form().pending, form().late = nil, { id = slow, text = "a slow one" }
+	tap("sheet-cancel")
+	settle()
+	check("a resume that took too long leaves the message yours", #ui.new_kept == 1)
+	R.absorb(r, slow, { status = "done", gen = "window", at = os.time(), detail = "79" })
+	check("its session has the message in the end: the kept copy goes", ui.new_kept == nil)
+
+	-- A saved list with wrong types.
+	local Kept = require("../../lib/new_kept")
+	local read = Kept.read({ { cwd = "/a", prompt = { text = "x", images = 5 }, search = 5, fresh = true, options = "y" }, { cwd = "/b" }, 7 })
+	check("a saved list keeps only what reads", #read == 1 and read[1].prompt.images == nil and read[1].search == nil and read[1].fresh == nil and read[1].options == nil)
 end
 
 return Cases

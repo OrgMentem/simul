@@ -63,7 +63,9 @@ function NewWorktree.read(json: any, status: number, timed_out: boolean, stdout:
 	local first, rest = string.match(stdout, "^([^\n]*)\n?(.*)$")
 	local word, detail = string.match(first or "", "^(%a+) ?(.*)$")
 	if word == "ask" then
-		for _, checkout in require("./probe").ovnfs_checkouts(rest or "", json) or {} do
+		local listed = require("./probe").ovnfs_checkouts(rest or "", json)
+		if listed == nil then return "error", "ovnfs did not list its checkouts" end
+		for _, checkout in listed do
 			if checkout.path == detail then return "linked", nil end
 		end
 		return "ok", nil
@@ -104,7 +106,8 @@ end
 -- The form's pill --------------------------------------------------------------
 
 -- By roster `ui`: the folder asked about, and the answer once it came. `wants`:
--- a tap on a pill that is off asks again, and turns it on if it can be now.
+-- a tap on a pill that names a cause turned it on and asks again; it goes off
+-- if the cause is still there.
 type State = { sheet: any, cwd: string, code: Code?, asking: boolean, wants: boolean?, api: any, say: (text: string) -> () }
 local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 
@@ -126,9 +129,10 @@ local function ask(roster: any, state: State)
 		state.wants = nil
 		local sheet, cwd = target(roster.ui)
 		if sheet ~= state.sheet or cwd ~= state.cwd then return end
-		if wants and sheet.pending == nil then
-			if LABEL[code] == nil then sheet.options.worktree = true
-			else state.say((string.gsub(NewWorktree.refusal(code, why) :: string, "%. .*$", ""))) end
+		-- A start that went meanwhile makes its own check.
+		if wants and sheet.pending == nil and LABEL[code] ~= nil then
+			sheet.options.worktree = false
+			state.say((string.gsub(NewWorktree.refusal(code, why) :: string, "%. .*$", "")))
 		end
 		pcall(function() roster.cx:render() end)
 	end)
@@ -167,8 +171,14 @@ end
 -- commit can be there now. False: the pill toggles as any other.
 function NewWorktree.tap(roster: any): boolean
 	local sheet = target(roster.ui)
-	if NewWorktree.cause(roster.ui) == nil or sheet.options.worktree == true or sheet.pending ~= nil then return false end
+	if NewWorktree.cause(roster.ui) == nil or sheet.pending ~= nil then return false end
 	local state = states[roster.ui]
+	if sheet.options.worktree == true then
+		state.wants = nil
+		return false
+	end
+	-- On at once, so that a send before the answer still asks for a worktree.
+	sheet.options.worktree = true
 	state.wants = true
 	ask(roster, state)
 	return true

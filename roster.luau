@@ -2653,19 +2653,24 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					end
 				end
 				save_now(roster)
-			elseif (ack :: any).unknown == true then
-				-- No form holds the message now, and no window said what became
-				-- of it (the window puts it on the clipboard when it refuses).
-				local full = require("./lib/spill").load(record, function(path: string, max: number): string?
+			else
+				-- No form holds the message now: a refused one is kept for the next.
+				local full = if status == "done" then nil else require("./lib/spill").load(record, function(path: string, max: number): string?
 					local ok, text = pcall(tern.fs.read, path, max)
 					return if ok then text else nil
 				end, tern.plugin.data)
-				local text = if full ~= nil and full.payload ~= nil then full.payload.text else nil
-				local copied = type(text) == "string" and pcall(function()
-					roster.cx:copy(text :: string)
-				end)
-				roster.cx:toast("error", "Simul does not know if the session resumed",
-					(detail or status) .. (if copied then " Your message is on the clipboard." else ""))
+				local payload = if full ~= nil then full.payload else nil
+				require("./lib/new_kept").resumed(ui, id, status == "done", payload)
+				if (ack :: any).unknown == true then
+					-- No window said what became of it (the window puts it on the
+					-- clipboard when it refuses).
+					local text = if payload ~= nil then payload.text else nil
+					local copied = type(text) == "string" and pcall(function()
+						roster.cx:copy(text :: string)
+					end)
+					roster.cx:toast("error", "Simul does not know if the session resumed",
+						(detail or status) .. (if copied then " Your message is on the clipboard." else ""))
+				end
 			end
 			local resumes = ui.resumes
 			local resume = if type(file) == "string" and resumes ~= nil then resumes[file] else nil
@@ -7161,8 +7166,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 						or not require("./lib/start_lane").current(open, origin.visit, form.cwd) then return end
 					if prompt ~= nil and prompt ~= "" then
 						local buf = form.prompt
+						local empty = buf.text == ""
 						buf.cursor, buf.anchor = math.huge, nil
-						require("./lib/textedit").insert(buf, if buf.text == "" then prompt else "\n\n" .. prompt)
+						require("./lib/textedit").insert(buf, if empty then prompt else "\n\n" .. prompt)
+						-- Unchanged, it is the layer's draft, not a message of yours.
+						if empty then (open :: any).brief, (open :: any).opened_with = true, buf.text end
 					end
 					focus_field(roster, open :: C.Sheet, "prompt")
 					if deferred then roster.cx:render() end
@@ -8022,7 +8030,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local sheet = ui.sheet
 		if sheet ~= nil and sheet.kind == "new" then
 			local extra = Route.extra(sheet)
-			if act == "new-filter-clear" then
+			if act == "new-filter-clear" and value == "esc" and require("./lib/new_kept").message(roster, extra.filter.text) then
+				-- A message typed into the search is not thrown away: esc closes
+				-- the form, which keeps it.
+				sheet_cancel(roster)
+				return
+			elseif act == "new-filter-clear" then
 				TextEdit.set(extra.filter, "")
 				sheet.sel = 1
 			elseif not New.first_arrow(sheet, ctx_of(roster)) then

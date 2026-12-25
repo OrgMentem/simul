@@ -10,14 +10,21 @@ local TextEdit = require("./textedit")
 local Kept = {}
 
 Kept.MAX = 20
--- Whether a search text is a message, as it names no project (roster.luau).
+-- Whether a search text names no project (roster.luau).
 Kept.carrying = function(_roster: any, _text: string): boolean return false end
+
+-- Whether the project search holds a message: more than one word, so a project
+-- name with a slip in it is none.
+function Kept.message(roster: any, text: any): boolean
+	return type(text) == "string" and string.find(text, "%S%s+%S") ~= nil and Kept.carrying(roster, text)
+end
 
 -- `cwd` "": closed before a project was chosen. `search`: a message typed into
 -- the project search. `fresh`: a folder that the start makes.
 export type Entry = {
 	cwd: string, fresh: any?, prompt: any, search: string?, options: any?,
 	bx_folder: any?, bx_base: any?,
+	late: { id: string, text: string }?, -- a resume it went with, whose answer is still out
 }
 
 local function filled(text: any): boolean
@@ -41,14 +48,31 @@ function Kept.keep(roster: any)
 	if sheet == nil or sheet.kind ~= "new" or sheet.form == nil or sheet.pending ~= nil then return end
 	local prompt = sheet.form.prompt
 	local text = if filled(prompt.text) and not (sheet.brief == true and prompt.text == sheet.opened_with) then prompt.text else nil
-	local search = if sheet.step == 1 and sheet.naming ~= true and filled(sheet.filter.text) and Kept.carrying(roster, sheet.filter.text) then sheet.filter.text else nil
+	local search = if sheet.step == 1 and sheet.naming ~= true and Kept.message(roster, sheet.filter.text) then sheet.filter.text else nil
 	if text == nil and search == nil then return end
 	if text == nil then prompt = { text = "", cursor = 0 } end
-	-- A new project on its name page has no folder yet.
-	local cwd = if sheet.step == 1 and sheet.naming == true then "" else sheet.form.cwd
+	-- No project yet: a new one on its name page, or a message in the search,
+	-- which only the project list shows.
+	local cwd = if search ~= nil or (sheet.step == 1 and sheet.naming == true) then "" else sheet.form.cwd
 	-- The same buffer: an image or a paste still on its way lands in it.
 	add(ui, { cwd = cwd, fresh = sheet.form.fresh, prompt = prompt, search = search, options = sheet.options,
-		bx_folder = sheet.bx_folder, bx_base = sheet.bx_base })
+		bx_folder = sheet.bx_folder, bx_base = sheet.bx_base, late = sheet.late })
+end
+
+-- The resume `id` answered after its form had closed. Opened: its session has
+-- the message, so the kept copy goes, unless you changed it. Refused: its
+-- message (`payload`, from the record) is kept, if it is not yet.
+function Kept.resumed(ui: any, id: string, opened: boolean, payload: any)
+	for i, entry in ui.new_kept or {} do
+		if entry.late ~= nil and entry.late.id == id then
+			if opened and entry.prompt.text == entry.late.text then
+				table.remove(ui.new_kept, i)
+				if #ui.new_kept == 0 then ui.new_kept = nil end
+			end
+			return
+		end
+	end
+	if not opened and type(payload) == "table" then Kept.failed(ui, { cwd = payload.cwd, prompt = payload.text }) end
 end
 
 -- Takes out the message for a form that opens: the newest, or the newest of the
@@ -73,7 +97,7 @@ function Kept.fill(sheet: any, entry: Entry)
 	local prompt = entry.prompt
 	prompt.cursor, prompt.anchor = utf8.len(prompt.text) or #prompt.text, nil
 	sheet.form.prompt = prompt
-	sheet.opened_with = prompt.text
+	sheet.late = entry.late
 	if entry.options ~= nil then sheet.options = entry.options end
 	if entry.search ~= nil then TextEdit.set(sheet.filter, entry.search) end
 	if entry.cwd ~= "" and entry.search == nil then
@@ -113,6 +137,12 @@ function Kept.read(raw: any): { Entry }?
 	for _, entry in raw do
 		if type(entry) == "table" and type(entry.cwd) == "string" and type(entry.prompt) == "table" and type(entry.prompt.text) == "string"
 			and (filled(entry.prompt.text) or filled(entry.search)) and #out < Kept.MAX then
+			local function part(from: any, name: string, kind: string)
+				if type(from[name]) ~= kind then from[name] = nil end
+			end
+			for _, name in { "fresh", "options", "late" } do part(entry, name, "table") end
+			for _, name in { "images", "pastes" } do part(entry.prompt, name, "table") end
+			part(entry, "search", "string")
 			table.insert(out, entry)
 		end
 	end

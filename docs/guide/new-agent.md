@@ -38,7 +38,8 @@ If projects in the shown spheres match the path, the folder comes after them,
 unless a project is that folder. `~` alone is your home folder, first in the list. The folder must
 already exist. To create it,
 use **New project**. In **Find a project**, `esc` first clears the query, then
-closes the list. On the phone, tap **Find a project** if the keyboard stays
+closes the list. If the query is [a message](#keep-a-message-you-typed-early) of
+two words or more, `esc` closes the list and keeps it. On the phone, tap **Find a project** if the keyboard stays
 closed.
 
 ### Keep a message you typed early
@@ -166,8 +167,8 @@ A form that closes without a start keeps its message, project and options, also
 over a reload. The next **New agent** opens with them. If you open the form on
 a project, it brings back only a message for that project. Simul keeps the last
 20 messages in each Simul window. `×` beside the send button clears the
-message, and a start clears it too. If a start fails after you closed the form,
-its message comes back in the same way.
+message, and a start clears it too. If a start or a resume fails after you
+closed the form, its message comes back in the same way.
 
 ## After you send
 

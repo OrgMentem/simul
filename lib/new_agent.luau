@@ -579,6 +579,8 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 		if project.cwd == extra.form.cwd then sheet.sel = i; break end
 	end
 	extra.field = "prompt"
+	-- The folder that the start would make went with `fresh`.
+	if fresh ~= nil then extra.form.cwd = "" end
 	if fresh ~= nil and fresh.kind == "project" then
 		extra.bx_folder, extra.bx_base = nil, nil
 		extra.naming = true

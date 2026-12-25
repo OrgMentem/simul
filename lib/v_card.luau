@@ -1322,7 +1322,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	-- The arrow shows it only when it holds the field's own message.
 	local mine = VCold.own(ui, agent.pane)
 	local another = not mine and (step ~= nil or waiting)
-	if another and step == nil and filled then
+	if another and step == nil then
 		step = { glyph = "clock", label = "Another message waits to go", id = "waiting" }
 	end
 	local RewindCard = require("./rewind_card")
@@ -1428,7 +1428,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		elseif flying then
 			label = "The last send is still on its way"
 		end
-		if resend ~= nil and not held then
+		if resend ~= nil and not held and not another then
 			label = if agent.state == "working" then "Stop, rewind and send" else "Rewind and send"
 			if resend.going ~= nil then
 				send_act, send_class = nil, "is-off is-flying"

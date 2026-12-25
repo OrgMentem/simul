@@ -928,9 +928,40 @@ local function field_rules(R)
 	end
 	R.adopt(r, without, os.time())
 	r.absent[105] = os.time() - 400
+	-- (The field's own "gone" notice shows first.)
+	r.ui.notice = nil
 	R.look(r)
 	check("a pane that went says which message it took", r.ui.notice ~= nil and r.ui.notice.text == "Not sent, the agent left the list: queued words",
 		r.ui.notice and r.ui.notice.text)
+
+	-- Two panes that go together each get their notice, one after the other.
+	local other
+	for _, a in without.agents do
+		other = other or a
+	end
+	r, draft = card()
+	local second = require("../../lib/reply").draft(r.ui, other, os.time())
+	draft.flights, second.flights = { row() }, { row() }
+	second.flights[1].text = "other words"
+	R.look(r)
+	local none = list_with(nil)
+	for i = #none.agents, 1, -1 do
+		local pane = none.agents[i].pane
+		if pane == 105 or pane == other.pane then table.remove(none.agents, i) end
+	end
+	R.adopt(r, none, os.time())
+	r.absent[105], r.absent[other.pane] = os.time() - 400, os.time() - 400
+	r.ui.notice = nil
+	R.look(r)
+	local first = r.ui.notice and r.ui.notice.text
+	R.look(r)
+	check("a notice that shows is not replaced by the next pane's", first ~= nil and r.ui.notice.text == first, r.ui.notice.text)
+	r.ui.notice.expires = 0
+	R.look(r)
+	local next_words = r.ui.notice and r.ui.notice.text
+	check("and the next pane's follows", next_words ~= nil and next_words ~= first
+		and string.find(first .. next_words, "queued words", 1, true) ~= nil and string.find(first .. next_words, "other words", 1, true) ~= nil,
+		tostring(first) .. " / " .. tostring(next_words))
 end
 
 -- A modal layer that the route knows by no `ui.sheet` (the compaction sheet,

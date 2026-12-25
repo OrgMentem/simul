@@ -3629,6 +3629,12 @@ do
 		check("your own held message's " .. case[1] .. " stays on the arrow", Fake.has_class(send, "is-flying"), send.p.class)
 		V.own = own
 	end
+	V.step = function() return nil end
+	V.waiting = function() return true end
+	send, mark = drawn(function(_ctx, draft) fill(draft, "") end)
+	check("a quick reply that waits with an empty field has a mark", mark ~= nil and mark.p.title == "Another message waits to go", mark and mark.p.title)
+	send = drawn(function(_ctx, draft) draft.resend = { prompt = "Go", turn = "t", before = { buf = { text = "" } } } end)
+	check("beside an edit of a sent message the tip says why Send is off", Fake.act(send) == nil and send.p.title == "Another message waits to go", send.p.title)
 	V.step, V.waiting = step, waiting
 end
 
@@ -3655,7 +3661,7 @@ do
 	local Sheets = require("../lib/v_sheets")
 	ctx.ui.sheet = { kind = "close", pane = 101, sel = 1, cancel = false, title = "agent", identity = { pane = 101 } }
 	local sheet = Sheets.render(ctx)
-	check("the close sheet counts unsent messages", sheet ~= nil and string.find(text_of(sheet), "2 messages not yet taken are lost with it", 1, true) ~= nil,
+	check("the close sheet counts unsent messages", sheet ~= nil and string.find(text_of(sheet), "2 waiting messages are deleted with it", 1, true) ~= nil,
 		sheet and text_of(sheet))
 end
 

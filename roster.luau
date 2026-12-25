@@ -2971,7 +2971,8 @@ local function look(roster: Roster): boolean
 			break
 		end
 	end
-	if list ~= nil then
+	-- One notice at a time: the next pane's waits.
+	if list ~= nil and (roster.ui.notice == nil or roster.ui.notice.expires <= os.time()) then
 		local words = Reply.lost_rows(roster.ui, roster.rows_seen, list, function(pane: number): boolean
 			local Moves = require("./lib/moves")
 			local ok, raw = pcall(tern.kv.get, Moves.KEY)

@@ -752,7 +752,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	end
 	local rows = if draft ~= nil and draft.flights ~= nil then #draft.flights else 0
 	if rows > 0 then
-		table.insert(body, U.text("ar-sheet-p", string.format("%d %s not yet taken %s lost with it", rows, if rows == 1 then "message" else "messages", if rows == 1 then "is" else "are"), "rows"))
+		table.insert(body, U.text("ar-sheet-p", string.format("%d waiting %s deleted with it", rows, if rows == 1 then "message is" else "messages are"), "rows"))
 	end
 	return Sheets.panel(ctx, "close", "x", "Close " .. title .. "?", "This ends its program.",
 		U.div("ar-sheet-b", body, "body"),

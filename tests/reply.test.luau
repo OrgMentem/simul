@@ -1580,7 +1580,7 @@ end
 do
 	local ui = new_ui()
 	local draft = Reply.draft(ui, agent(40), 1000)
-	draft.flights = { { id = "a", text = "first one", state = "queued", at = 1 }, { id = "b", text = "second one", state = "sending", at = 2 } }
+	draft.flights = { { id = "a", text = "first one", state = "not_sent", at = 1 }, { id = "b", text = "second one", state = "sending", at = 2 } }
 	local seen = {}
 	local shown, empty = { agents = { agent(40) } }, { agents = {} }
 	local function gone() return true end
@@ -1588,11 +1588,17 @@ do
 	check("a pane never listed here says nothing", said(empty) == nil)
 	check("a listed pane says nothing", said(shown) == nil)
 	check("a row on its way is waited for", said(empty) == nil)
+	draft.flights[2].state = "queued"
+	check("a row omp may still hold says nothing yet", said(empty) == nil)
 	draft.flights[2].state = "unconfirmed"
 	check("a missing pane that may return says nothing", Reply.lost_rows(ui, seen, empty, function() return false end) == nil)
 	local words = said(empty)
-	check("the newest is named, with the count", words == "Not sent, the agent left the list: second one (and 1 more)", words)
+	check("the newest is named, with the count, and may have arrived", words == "Delivery not confirmed, the agent left the list: second one (and 1 more)", words)
 	check("once only", said(empty) == nil)
+	draft.flights = { { id = "c", text = "hunter2", console = { id = "c1", text = "hunter2" }, state = "not_sent", at = 3 } }
+	said(shown)
+	words = said(empty)
+	check("text typed for a console is never repeated", words == "Not sent, the agent left the list: text typed for a console", words)
 end
 
 T.done()

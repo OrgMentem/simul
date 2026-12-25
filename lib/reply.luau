@@ -1242,13 +1242,15 @@ function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, go
 		if not seen[pane] or not gone(pane) then continue end
 		local newest, waits = flights[1], false
 		for _, flight in flights do
-			-- One still on its way gets its outcome first.
-			if flight.state == "sending" or flight.state == "confirming" then waits = true end
+			-- One on its way, or that omp may hold, gets its outcome first.
+			if Reply.held(flight) then waits = true end
 			if flight.at >= newest.at then newest = flight end
 		end
 		if waits then continue end
 		seen[pane] = nil
-		local words = Reply.lost(newest.text, "the agent left the list")
+		-- A console's text (a password, maybe) is not repeated.
+		local words = Reply.lost(if (newest :: any).console ~= nil then "text typed for a console" else newest.text, "the agent left the list")
+		if newest.state == "unconfirmed" then words = "Delivery not confirmed" .. string.sub(words, #"Not sent" + 1) end
 		return if #flights > 1 then words .. " (and " .. (#flights - 1) .. " more)" else words
 	end
 	return nil

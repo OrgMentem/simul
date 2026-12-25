@@ -135,6 +135,18 @@ local function runs_tests(lower: string): boolean
 	return false
 end
 
+-- Stages that fail only when their input's writer did: they pass it on.
+local PASSES: { [string]: boolean } = { tail = true, cat = true, tee = true }
+
+local function passes_on(pipeline: string): boolean
+	for stage in string.gmatch(pipeline, "|%s*([^%s|]*)") do
+		if not PASSES[program(stage)] then
+			return false
+		end
+	end
+	return true
+end
+
 -- Whether a test command's exit status is that of its tests, so that the card
 -- may say how they went: not behind a pipe without pipefail, not before
 -- another command (`;`, `||`), not in the background, and not when the input
@@ -149,7 +161,7 @@ local function tests_status(command: string, failed: boolean?): boolean
 	rest = string.gsub(rest, "&>", ">")
 	if string.find(rest, "||", 1, true) or string.find(rest, "[;\n]")
 		or (string.find(rest, "|", 1, true) and not string.find(command, "o pipefail", 1, true))
-		or (failed and string.find(rest, "&&", 1, true)) then
+		or (failed and (string.find(rest, "&&", 1, true) or not passes_on(rest))) then
 		return false
 	end
 	return string.find((string.gsub(rest, "&&", " ")), "&", 1, true) == nil

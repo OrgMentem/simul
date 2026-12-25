@@ -153,6 +153,14 @@ end
 for _, command in { "bun test 2>&1 | tail -20", "bun test || true", "bun test; echo done", "bun test\necho done", "bun test &", "nohup bun test > log 2>&1 &" } do
 	check("no claim: " .. command, tests_of(command) == nil and tests_of(command, true) == nil, tests_of(command))
 end
+-- Behind pipefail a filter's own status can fail the line: only a stage that
+-- passes its input on keeps the claim of a failure.
+for _, command in { "set -o pipefail; bun test 2>&1 | grep -E 'fail|error'", "set -o pipefail; bun test | tail -20 | rg x" } do
+	check("no failure claim: " .. command, tests_of(command, true) == nil, tests_of(command, true))
+end
+for _, command in { "set -o pipefail; bun test 2>&1 | tail -20", "set -o pipefail; bun test | cat", "set -o pipefail; bun test | tee log | tail -3" } do
+	check("tests fail: " .. command, tests_of(command, true) == "fail", tests_of(command, true))
+end
 check("tests fail: a plain failed run", tests_of("bun test", true) == "fail")
 check("no claim: a chain that failed after its tests", tests_of("bun test && ./deploy.sh", true) == nil)
 

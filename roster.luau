@@ -1236,8 +1236,10 @@ end
 -- the cursor to its lane's nearest card, and the open card follows it,
 -- unless the open card goes along to its agent's new lane (below). `seen`:
 -- the agent the open card showed (Crew.seen, read from the list before).
--- True when the card that holds it now opened.
-local function repair(roster: Roster, prev: { [string]: { number } }, seen: number?): boolean
+-- When the card that holds it now opened: a function for the caller to run
+-- after it placed that card, so the open field's reveal goes out last
+-- (`on_focus`).
+local function repair(roster: Roster, prev: { [string]: { number } }, seen: number?): (() -> ())?
 	local ui = roster.ui
 	local OwnMoves = require("./lib/own_moves")
 	local lane_was, open_was = ui.lane, ui.open
@@ -1278,7 +1280,7 @@ local function repair(roster: Roster, prev: { [string]: { number } }, seen: numb
 	-- crew or left one, or the crew ended. The card that holds it opens, on
 	-- its tab, with the field you type in (as the card goes along to a new
 	-- lane, above).
-	local followed = false
+	local followed: (() -> ())? = nil
 	if ui.view == "agents" and seen ~= nil and open_was ~= nil and ui.open_in_projects ~= true and table.find(prev[lane_was] or {}, open_was) ~= nil then
 		local shown = Search.current(roster, os.time())
 		local moved = Model.by_pane(if shown ~= nil then shown.agents else nil, seen)
@@ -1287,21 +1289,20 @@ local function repair(roster: Roster, prev: { [string]: { number } }, seen: numb
 		local function yours(pane: number): boolean
 			return OwnMoves.yours(roster.acted_at, pane, lane_was, tern.now() :: number)
 		end
-		if moved ~= nil and card ~= nil and card.pane ~= open_was and not moved.dismissed and contains(roster.order[card.lane], card.pane)
+		-- A dismissal that took it out of Needs you hands on; one you read in
+		-- Idle was dismissed before.
+		if moved ~= nil and card ~= nil and card.pane ~= open_was and not (moved.dismissed and lane_was == "needs") and contains(roster.order[card.lane], card.pane)
 			and (ui.editing == moved.pane or not (yours(moved.pane) or yours(open_was))) then
-			followed = true
 			ui.lane, ui.open = card.lane, card.pane
 			set_cursor(ui, card.lane, card.pane)
-			if moved.crew ~= nil then
-				local picks = ui.crew_pick or {}
-				picks[card.pane] = moved.pane
-				ui.crew_pick = picks
-			end
+			ui.crew_follow = if moved.crew ~= nil then { root = card.pane, pane = moved.pane } else nil
 			Route.Crew.sync(ui, shown)
-			if ui.editing == moved.pane then
-				-- The field is a new node on the new card: the keys go back to it.
-				local editor = card_path(roster, moved) .. Model.editor_suffix(ui, moved) .. ".editor"
-				queue_frame(roster, { editor }, editor)
+			followed = function()
+				if ui.editing == moved.pane then
+					-- The field is a new node on the new card: the keys go back to it.
+					local editor = card_path(roster, moved) .. Model.editor_suffix(ui, moved) .. ".editor"
+					queue_frame(roster, { editor }, editor)
+				end
 			end
 		end
 	end
@@ -1391,7 +1392,8 @@ function refilter(roster: Roster, prepare_folders: boolean?)
 	local prev, open = roster.order, roster.ui.open
 	local seen = Route.Crew.seen(roster.ui, Search.current(roster, os.time()))
 	derive_search(roster, prepare_folders)
-	if repair(roster, prev, seen) then
+	local followed = repair(roster, prev, seen)
+	if followed ~= nil then
 		open = roster.ui.open
 	end
 	-- A filtered-out card closes rather than opening a different agent.
@@ -1401,6 +1403,7 @@ function refilter(roster: Roster, prepare_folders: boolean?)
 	repair_projects(roster)
 	check_editing(roster)
 	place_open(roster)
+	if followed ~= nil then followed() end
 end
 
 local function focus_search(roster: Roster)
@@ -1920,6 +1923,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	require("./lib/saving").sync(ui, list, find_agent, now)
 	Route.Crew.sync(ui, Search.current(roster, now))
 	local before, lane_was = ui.cursor[ui.lane], ui.lane
+	local refocus: (() -> ())? = nil
 	if not roster.started then
 		roster.started = true
 		if ViewState.adopt(roster.view_state, ui, roster.list) then
@@ -1928,7 +1932,8 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			first_select(roster)
 		end
 	else
-		if repair(roster, prev, seen) then
+		refocus = repair(roster, prev, seen)
+		if refocus ~= nil then
 			-- Its old card's new place is nothing to reveal.
 			kept, moved_path = ui.open, nil
 		end
@@ -1966,6 +1971,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	if ui.open ~= nil and (followed or ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
 		place_open(roster)
 	end
+	if refocus ~= nil then refocus() end
 end
 
 -- The outbox -----------------------------------------------------------------------------------
@@ -7491,12 +7497,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			-- Outside the working lane a close asks nothing: it waits for its
 			-- undo time instead (lib/close_undo.luau).
 			if ui.sheet ~= nil and ui.sheet.kind == "close" then
-				require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter })
+				require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter, order = derive_search })
 			end
 		end
 	elseif act == "close-undo" then
 		-- The undo line's button (`close-undo=<pane>`), or `u` (the newest).
-		local back = require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, refresh = refilter })
+		local back = require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, refresh = refilter, order = derive_search })
 		if back ~= nil then
 			-- Back in its lane's order, and open; a filter that hides it goes,
 			-- as row-open's does. A closed window's row counts among the found.
@@ -7522,7 +7528,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		open_background(roster, if act == "bg-here" then "bring" else "close", pane)
 		-- A closed window's row closes with an undo too, unless it works.
 		if act == "bg-close" and pane ~= nil and ui.sheet ~= nil and ui.sheet.kind == "close" then
-			require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter })
+			require("./lib/close_undo").hold(roster, ui.sheet, pane, { api = tern, confirm = sheet_confirm, refresh = refilter, order = derive_search })
 		end
 		-- An idle agent comes here at once: its new tab here is the result.
 		-- The sheet stays only for a working one, whose turn stops.

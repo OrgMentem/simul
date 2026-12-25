@@ -90,6 +90,15 @@ local function focused()
 	end
 	return last
 end
+local function revealed()
+	local out = {}
+	for _, ops in H.frames do
+		for _, op in ops do
+			if op[1] == "reveal" then table.insert(out, op[2]) end
+		end
+	end
+	return out
+end
 local function check(name, r, want)
 	local got = state(r)
 	assert(got == want, name .. ": " .. got .. " (want " .. want .. ")")
@@ -115,6 +124,8 @@ return { run = function(R)
 				local field = C.path_card(case.to, case.lead) .. ".reply.editor"
 				local got = focused()
 				assert(got == field, `the keys stay in the field: {got} (want {field})`)
+				local reveals = revealed()
+				assert(reveals[#reveals] == field, `the field is revealed last: {reveals[#reveals]} (want {field})`)
 			end
 			check(`{case.w} joins {case.lead}{typing and " while typing" or ""}`, r,
 				`lane={case.to} open={case.lead} shows={case.w} `
@@ -244,4 +255,63 @@ return { run = function(R)
 	order = table.concat(r.order.needs, ",")
 	assert(order == "102,101,104,103", `a refused close is in the order again: {order}`)
 	print("ok crew follow: a refused close is in the keys' order again")
+
+	-- The tab the card followed to holds while the card is open, no longer.
+	r = start(R, {}, 101, "needs", false)
+	step(R, r, { [101] = 105 })
+	R.perform(r, "head", "103", nil, nil)
+	R.ctx(r)
+	local function works(list)
+		local agent = by(list, 101)
+		agent.state, agent.lane, agent.reason = "working", "working", nil
+	end
+	step(R, r, { [101] = 105, [104] = 105 }, works)
+	R.perform(r, "head", "105", nil, nil)
+	check("the followed tab goes with the card", r, "lane=needs open=105 shows=104 editing=nil text=nil@nil")
+
+	-- The tap guard holds a working lead back: the member that joins it stays
+	-- where it was, and the card follows once, on the still lane.
+	local Arrival = require("../../lib/arrival")
+	r = start(R, {}, 101, "needs", false)
+	H.clock += 12000
+	Arrival.touch(r)
+	local joined = make({ [101] = 105 })
+	local held = Arrival.hold(r, joined, "a")
+	R.adopt(r, held, os.time())
+	R.ctx(r)
+	check("a held lead holds the member that joins it", r, "lane=needs open=101 shows=101 editing=nil text=nil@nil")
+	H.clock += 2000
+	R.adopt(r, Arrival.hold(r, joined, "a"), os.time())
+	R.ctx(r)
+	check("and the card follows on the still lane", r, "lane=needs open=105 shows=101 editing=nil text=nil@nil")
+
+	-- A dismissed agent you read in Idle keeps its card when it joins a crew.
+	local function dismissed(list)
+		local agent = by(list, 101)
+		agent.state, agent.lane, agent.dismissed, agent.reason = "idle", "idle", true, nil
+	end
+	r = start(R, {}, 101, "idle", false, dismissed)
+	step(R, r, { [101] = 108 }, dismissed)
+	check("a dismissed agent joins a crew", r, "lane=idle open=108 shows=101 editing=nil text=nil@nil")
+
+	-- The sent close's time rebuilds the keys' order and moves nothing.
+	for _, case in { { name = "dropped", change = gone(104) }, { name = "still listed" } } do
+		r = start(R, {}, 101, "needs", false)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "104", nil, nil)
+		H.clock += Close.MS
+		for _, timer in table.clone(H.timers) do
+			if timer.ms == Close.MS then timer.fn() end
+		end
+		if case.change then step(R, r, {}, case.change) end
+		focused()
+		table.clear(H.frames)
+		H.clock += Close.SENT_MS
+		for _, timer in table.clone(H.timers) do
+			if timer.ms == Close.SENT_MS + 50 then timer.fn() end
+		end
+		focused()
+		assert(#revealed() == 0, `the close's time scrolls nothing ({case.name}): {table.concat(revealed(), " ")}`)
+		print("ok crew follow: the sent close's time scrolls nothing, " .. case.name)
+	end
 end }

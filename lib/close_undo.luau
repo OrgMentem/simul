@@ -57,8 +57,9 @@ export type State = { held: { [number]: Held }, order: { number }, gen: number, 
 -- What a held close needs from its caller (roster.luau is at Luau's local
 -- limit, so it comes in as arguments): `api` is `tern` (a test's fake: now
 -- and timer), `confirm(roster, held, hold)` the roster's sheet_confirm,
--- `refresh(roster)` its refilter (the lanes' keyboard order again).
-export type Hooks = { api: any, confirm: (any, any?, boolean?) -> (), refresh: (any) -> () }
+-- `refresh(roster)` its refilter (the lanes' keyboard order again),
+-- `order(roster)` its derive_search (that order alone: no card moves).
+export type Hooks = { api: any, confirm: (any, any?, boolean?) -> (), refresh: (any) -> (), order: ((any) -> ())? }
 
 local function state_of(roster: any): State
 	local s = roster.close_undo
@@ -142,6 +143,7 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 		return
 	end
 	local now = hooks.api.now() :: number
+	local sent: { number } = {}
 	for _, pane in table.clone(s.order) do
 		local h = s.held[pane]
 		forget(roster, s, pane)
@@ -152,6 +154,7 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 			-- Marked first: a confirm that cannot send calls `refused`.
 			s.sent = s.sent or {}
 			s.sent[pane] = now + CloseUndo.SENT_MS
+			table.insert(sent, pane)
 			pcall(hooks.confirm, roster, h.sheet, nil)
 		end
 	end
@@ -159,7 +162,14 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 	if s.sent ~= nil then
 		-- The sent ones show again at SENT_MS if the list still holds them.
 		hooks.api.timer(CloseUndo.SENT_MS + 50, function()
-			pcall(hooks.refresh, roster)
+			local list = roster.list
+			for _, agent in (if list ~= nil then list.agents else nil) or {} do
+				if hooks.order ~= nil and table.find(sent, agent.pane) ~= nil then
+					-- Still listed: its card shows again, so the keys reach it.
+					pcall(hooks.order, roster)
+					break
+				end
+			end
 			render(roster)
 		end)
 	end

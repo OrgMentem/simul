@@ -54,6 +54,8 @@ end
 
 function Crew.picked(ui: C.Ui, crew: C.Crew): number
 	crew = Crew.shown(ui, crew)
+	local follow = ui.crew_follow
+	if follow ~= nil and follow.root == crew.root and ui.open == crew.root and table.find(crew.members, follow.pane) ~= nil then return follow.pane end
 	local pane = if ui.crew_pick ~= nil then ui.crew_pick[crew.root] else nil
 	if pane ~= nil and table.find(crew.members, pane) ~= nil then return pane end
 	-- While a field of the open card is open (a key, the pen, a quote), its
@@ -87,6 +89,7 @@ function Crew.of_card(ui: C.Ui, list: C.List?, pane: number): number
 end
 
 function Crew.sync(ui: C.Ui, list: C.List?)
+	if ui.crew_follow ~= nil and ui.open ~= (ui.crew_follow :: any).root then ui.crew_follow = nil end
 	local crew = if ui.view == "agents" then Crew.find(list, ui.open) else nil
 	ui.crew_active = if crew ~= nil then Crew.picked(ui, crew) else nil
 end
@@ -96,7 +99,7 @@ function Crew.choose(ui: C.Ui, list: C.List?, root: number, pane: number): boole
 	if crew == nil or table.find(crew.members, pane) == nil then return false end
 	local picks = ui.crew_pick or {}
 	picks[root] = pane
-	ui.crew_pick = picks
+	ui.crew_pick, ui.crew_follow = picks, nil
 	ui.open, ui.open_in_projects, ui.lane, ui.cursor[crew.lane] = root, nil, crew.lane, root
 	ui.editing = nil
 	Crew.sync(ui, list)
@@ -105,7 +108,9 @@ end
 
 function Crew.clear(ui: C.Ui, list: C.List?, pane: number)
 	for _, crew in if list ~= nil then list.crews or {} else {} do
-		if table.find(crew.members, pane) ~= nil and ui.crew_pick ~= nil then ui.crew_pick[crew.root] = nil end
+		if table.find(crew.members, pane) == nil then continue end
+		if ui.crew_pick ~= nil then ui.crew_pick[crew.root] = nil end
+		if ui.crew_follow ~= nil and (ui.crew_follow :: any).root == crew.root then ui.crew_follow = nil end
 	end
 	Crew.sync(ui, list)
 end

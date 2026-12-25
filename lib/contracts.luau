@@ -2101,6 +2101,9 @@ export type Ui = {
 	open: number?, -- the pane whose card is open
 	crew_pick: { [number]: number }?,
 	crew_active: number?,
+	-- The tab the open card followed its agent to (roster.luau `repair`): it
+	-- holds only while that card is open, and is not saved.
+	crew_follow: { root: number, pane: number }?,
 	-- Whether the projects view opened that card, in place of the agent's line
 	-- in its project card. nil: the agents view opened it, so the projects view
 	-- shows no open card (`Contracts.open_pane`).

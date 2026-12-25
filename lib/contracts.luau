@@ -1731,7 +1731,7 @@ export type Status =
 	"done"
 	| "refused" -- the identity or the state no longer allows it
 	| "failed"
-	| "making" -- a start waits for `git init`, or a close for its process; the final ack follows
+	| "making" -- a start waits for `git init`, or a close, a bring or a restart for its process; the final ack follows
 	| "sending"
 	| "queued"
 	| "confirming"
@@ -1819,7 +1819,7 @@ export type AnswerCheck = { pane: number, sig: string, at: number, since: number
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any?, skipped: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `skipped`: the panes a restart left alone, since they changed
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any?, panes: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `panes`: the panes a restart left its agents in
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 

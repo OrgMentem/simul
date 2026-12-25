@@ -49,7 +49,7 @@ local TITLE_MAX = 160
 export type Row = { id: number, file: string, title: string, cwd: string, at: number, landing: LandingState?, pane: number? }
 -- A close this roster made, from the close to the host's row (RecentClosed.land).
 export type LandingState = "held" | "sent" | "closed"
-export type Landing = { file: string, title: string, cwd: string, pane: number, at: number, state: LandingState, cleared: boolean?, hosted: boolean?, row: boolean? }
+export type Landing = { file: string, title: string, cwd: string, pane: number, at: number, state: LandingState, cleared: boolean?, hosted: boolean? }
 -- `window`: the window whose look saw it last, open or closed (nil: a value
 -- from before this was kept).
 export type Live = { pane: number, title: string, cwd: string, idle_at: number?, window: string? }
@@ -514,15 +514,7 @@ end
 -- pane (a resume), or LAND_S after the close when the host's rows never have
 -- it. Clear takes the landings that are no longer held: each then hides its
 -- host row in this roster (`cleared`) while the host keeps it.
--- The window answers a close of a closed window's row when its script ends,
--- and `tern close` can still fail or refuse. Such a landing is `sent` while the
--- row is listed, and goes if the row still is LISTED_S after the send (longer
--- than the script's limit). A row also leaves the list when no look answers or
--- its window opens again, so after that it stays `sent` until the window says
--- that its script closed the pane (Contracts.BACKGROUND_CLOSED_KEY) or the
--- host's row takes its place.
 RecentClosed.LAND_S = 120
-RecentClosed.LISTED_S = 30
 
 -- A landing for the close of `pane` (`state`): its file from the agent's feed
 -- (`agent.session_file`), else the host's live session of that pane in `raw`
@@ -590,29 +582,15 @@ end
 
 -- The rows the line draws at `now`: the landings, newest first, then the
 -- host's `rows` (newest first) less the files a landing has. `runs`: the
--- listed agents' session files, each with its pane; `listed`: the panes of the
--- listed rows of closed windows; `closed`: when a script closed each such
--- pane, by its id as text. Prunes `lands` as the
+-- listed agents' session files, each with its pane. Prunes `lands` as the
 -- comment above says.
-function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: number, runs: { [string]: number }, listed: { [number]: boolean }?, closed: { [string]: any }?): { Row }
+function RecentClosed.merge(lands: { [string]: Landing }, rows: { Row }, now: number, runs: { [string]: number }): { Row }
 	local hosted: { [string]: boolean } = {}
 	for _, r in rows do
 		hosted[r.file] = true
 	end
 	local out: { Row } = {}
 	for file, l in lands do
-		if l.state ~= "held" and listed ~= nil then
-			if listed[l.pane] then
-				l.state, l.row = "sent", true
-				if now - l.at > RecentClosed.LISTED_S then
-					lands[file] = nil
-					continue
-				end
-			elseif l.row then
-				local at = if closed ~= nil then closed[tostring(l.pane)] else nil
-				l.state = if type(at) == "number" and at >= l.at then "closed" else "sent"
-			end
-		end
 		if l.state ~= "held" and hosted[file] and not l.cleared then
 			lands[file] = nil
 		elseif l.state ~= "held" and not hosted[file] and (l.hosted or now - l.at > RecentClosed.LAND_S or (runs[file] ~= nil and runs[file] ~= l.pane)) then

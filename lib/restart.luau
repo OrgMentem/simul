@@ -75,14 +75,15 @@ end
 
 function Restart.normal(cx, targets, opts)
 	local api = opts.api or tern
-	local done, failed, pending, latest = {}, {}, 0, nil
+	-- This loop counts as one pending restart: `finish` ends once, after all.
+	local done, failed, panes, pending, latest = {}, {}, {}, 1, nil
 	local function finish(next_cx)
 		if pending > 0 then return end
 		pcall(Kv.shared, api, opts.versions_key, os.time())
 		local text, detail = Simul.restart_notice(done, failed, latest, opts.toast)
-		if not text then return end
 		if #failed > 0 then api.log.warn("simul restart", text, detail or "") end
-		if next_cx then next_cx:toast(if #failed == 0 then "success" else "error", text, detail) end
+		if text and next_cx then next_cx:toast(if #failed == 0 then "success" else "error", text, detail) end
+		if opts.done then opts.done(#done > 0, if detail then Simul.clip(detail, 200) else nil, next_cx, panes) end
 	end
 	for _, agent in targets do
 		latest = latest or agent.latest
@@ -108,6 +109,7 @@ function Restart.normal(cx, targets, opts)
 			if result.status == 0 then
 				table.insert(done, name)
 				local new = if not launch.shell then tonumber(string.match(result.stdout, "%d+")) else nil
+				table.insert(panes, new or pane)
 				local marked, why = pcall(function()
 					if new and new ~= pane then Restart.record_move(pane, new, Feed.session_id(launch.file), api) end
 					local read, raw = Kv.fresh(api, opts.key)
@@ -159,7 +161,8 @@ function Restart.normal(cx, targets, opts)
 			pcall(forget, api, pane, opts.key)
 		end
 	end
-	finish(if pending == 0 then cx else nil)
+	pending -= 1
+	finish(cx)
 end
 
 Restart.stop = require("./move_panes").stop

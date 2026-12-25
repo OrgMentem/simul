@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.492.0
+
+- Restarting an agent, or bringing one from a closed window, now counts as done only when it has ended: a card lights only if its agent restarted, and a card you closed stays away until the close has ended.
+
 ## Changes in 0.491.0
 
 - If you close Simul right after a form's Submit, the rest of the answers still reach omp.

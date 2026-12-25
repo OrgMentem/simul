@@ -39,11 +39,15 @@ local CloseUndo = {}
 
 CloseUndo.MS = 6000
 -- A close sent at the clock's end keeps its card, tab, line or row out of
--- sight until the list drops the agent, SENT_MS at most: the base folded a
+-- sight until the window answered it and the list drops the agent, SENT_MS
+-- after the answer at most: the base folded a
 -- lane's card the same way (roster.luau LEAVING_MS), and a crew's tab, an
 -- Arena line or a closed window's row would otherwise come back for the
 -- moment between the send and the next list.
 CloseUndo.SENT_MS = 8000
+-- A close with no answer hides its agent no longer (the window answers each
+-- within 90 s, lib/actions.luau LATE_WAIT_S).
+CloseUndo.ANSWER_MS = 120000
 
 type Held = { sheet: any, title: string, gen: number }
 -- `hooks`: the last caller's (a hold's), for `claim`, which roster.luau's
@@ -126,6 +130,16 @@ local function forget(roster: any, s: State, pane: number)
 	mirror(roster, s)
 end
 
+-- Whether a sent close of `pane` still waits for the window's answer.
+function CloseUndo.closing(roster: any, pane: number, now: number): boolean
+	for _, close in roster.closing or {} do
+		if close.pane == pane and close.at ~= nil and now - close.at < CloseUndo.ANSWER_MS then
+			return true
+		end
+	end
+	return false
+end
+
 local function render(roster: any)
 	pcall(function()
 		roster.cx:render()
@@ -161,7 +175,14 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 	mirror(roster, s)
 	if s.sent ~= nil then
 		-- The sent ones show again at SENT_MS if the list still holds them.
-		hooks.api.timer(CloseUndo.SENT_MS + 50, function()
+		local function shown_again()
+			CloseUndo.view(roster)
+			for _, pane in sent do
+				if s.sent ~= nil and s.sent[pane] ~= nil then
+					hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again)
+					return
+				end
+			end
 			local list = roster.list
 			for _, agent in (if list ~= nil then list.agents else nil) or {} do
 				if hooks.order ~= nil and table.find(sent, agent.pane) ~= nil then
@@ -171,7 +192,8 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 				end
 			end
 			render(roster)
-		end)
+		end
+		hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again)
 	end
 	pcall(hooks.refresh, roster)
 	render(roster)
@@ -320,17 +342,14 @@ function CloseUndo.view(roster: any): { [number]: { title: string, gen: number }
 		for _, agent in (if list ~= nil then list.agents else nil) or {} do
 			listed[agent.pane] = true
 		end
-		-- A sent close of a closed window's row was held as idle: one that
-		-- works now was refused (the window found it working), so its row
-		-- shows again and its closed session goes.
 		for _, row in (if list ~= nil then list.background else nil) or {} do
-			if not row.working then
-				listed[row.pane] = true
-			elseif s.sent[row.pane] ~= nil then
-				require("./recent_closed").landed(roster.rc_landing, row.pane, nil)
-			end
+			listed[row.pane] = true
 		end
 		for pane, until_ms in s.sent do
+			if CloseUndo.closing(roster, pane, now) then
+				until_ms = now + CloseUndo.SENT_MS
+				s.sent[pane] = until_ms
+			end
 			if now >= until_ms or not listed[pane] then
 				s.sent[pane] = nil
 			else

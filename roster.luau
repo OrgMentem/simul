@@ -153,7 +153,7 @@ type Roster = {
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
-	closing: { [string]: { pane: number, after: ((string) -> ())?, asked: boolean? } }, -- one pending close per action id (`asked`: a close sheet that names its draft confirmed it)
+	closing: { [string]: { pane: number, after: ((string) -> ())?, asked: boolean?, at: number? } }, -- one pending close per action id (`asked`: a close sheet that names its draft confirmed it)
 	sent_out: { [string]: { pane: number, at: number, hand_to: number?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, and `picks` then
 	picks: number, -- how many times `select_pane` ran: a failed send reopens its card only if no card was picked since it
 	minute: number,
@@ -774,13 +774,7 @@ local function ctx_of(roster: Roster): C.ViewCtx
 					runs[agent.session_file] = agent.pane
 				end
 			end
-			local listed: { [number]: boolean } = {}
-			for _, row in (if roster.list ~= nil then roster.list.background else nil) or {} do
-				listed[row.pane] = true
-			end
-			local ok_closed, closed = pcall(tern.kv.get, C.BACKGROUND_CLOSED_KEY)
-			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs, listed,
-				if ok_closed and type(closed) == "table" then closed else nil)
+			rows = RecentClosed.merge(roster.rc_landing, rows, now, runs)
 			-- The line follows the view, as the lanes do (Search.refresh put
 			-- the rows' folders in the map). A row whose folder is not there yet
 			-- waits for the next look.
@@ -1774,6 +1768,7 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	-- on; once it has left the lane it left from (a dismissal: needs you), or
 	-- the act was refused or LEAVING_MS went by, it shows again.
 	for pane in roster.leaving_at do
+		if require("./lib/close_undo").closing(roster, pane, now) then roster.leaving_at[pane] = now end
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		if agent == nil or agent.lane ~= (roster.leaving_from[pane] or "needs") then
 			roster.leaving_at[pane] = nil
@@ -2402,15 +2397,13 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			local stop = roster.stop_sent[record.pane]
 			if stop ~= nil and stop.id == id then roster.stop_sent[record.pane] = nil end
 		end
-		-- A restart that went lights its agents' cards once (C11): the result
-		-- of an act that named them, with no sheet or notice to say so.
-		if record.act == "restart" and status == "done" and record.payload ~= nil then
-			local skipped = ack.skipped or {}
-			for _, target in record.payload.targets or {} do
-				if table.find(skipped, target.pane) == nil then roster.arrived_at[target.pane] = tern.now() :: number end
-			end
-			if #skipped > 0 then
-				notice(roster, if #skipped == 1 then "1 agent changed and was not restarted" else #skipped .. " agents changed and were not restarted")
+		-- An agent that restarted lights its card once (C11): the result of an
+		-- act that named it, with no sheet or notice to say so.
+		if record.act == "restart" and status == "done" and type(ack.panes) == "table" and record.payload ~= nil then
+			for _, pane in ack.panes do roster.arrived_at[pane] = tern.now() :: number end
+			local left = #record.payload.targets - #ack.panes
+			if left > 0 then
+				notice(roster, if left == 1 then "1 agent was not restarted" else left .. " agents were not restarted")
 			end
 			require("./lib/fx").render_later(roster, ARRIVED_MS + 100)
 		end
@@ -5092,7 +5085,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 				for _, draft in ui.drafts do told[draft.pane] = Reply.typed(draft) end
 				Route.extra(sheet).told = told
 			end
-			roster.closing[record.id] = { pane = pane, after = after, asked = held == nil and Route.extra(sheet).background == nil or Route.extra(sheet).members ~= nil, told = told[pane] or "" }
+			roster.closing[record.id] = { pane = pane, after = after, asked = held == nil and Route.extra(sheet).background == nil or Route.extra(sheet).members ~= nil, told = told[pane] or "", at = tern.now() :: number }
 		end
 		-- Fold the card now. Only the window's acknowledgement drops its draft.
 		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
@@ -9190,7 +9183,7 @@ local function adopt_outbox(roster: Roster)
 				-- A close that waits for its process ends after the reload: its
 				-- answer still takes the draft, or says why it stays.
 				if record.act == "close" and type(record.pane) == "number" then
-					roster.closing[record.id] = { pane = record.pane, asked = false }
+					roster.closing[record.id] = { pane = record.pane, asked = false, at = tern.now() :: number }
 				end
 				local keep = record.act == "start" or record.act == "close"
 					or (record.act == "resume" and type(record.payload) == "table" and (record.payload.text ~= nil or record.payload.spill ~= nil))

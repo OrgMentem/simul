@@ -121,6 +121,19 @@ local function program(word: string): string
 	return string.lower(string.match(word, "([^/]+)$") or word)
 end
 
+-- The words that make a runner's command a test run, whole: `inspect.py` and
+-- `latest.sh` are none.
+local TESTS: { [string]: boolean } = { test = true, tests = true, spec = true, specs = true, pytest = true, vitest = true, jest = true, unittest = true, nextest = true, xctest = true }
+
+local function runs_tests(lower: string): boolean
+	for word in string.gmatch(lower, "[%a%d]+") do
+		if TESTS[word] then
+			return true
+		end
+	end
+	return false
+end
+
 -- A shell command in plain words. Only its first part counts: `a | b` and
 -- `a; b` are read as `a` (the later parts mostly trim its output).
 function Steps.command_words(command: string): string
@@ -198,7 +211,7 @@ function Steps.command_words(command: string): string
 		return "Checking the code"
 	end
 	if RUNNERS[name] or string.find(lower, "^%./") then
-		if string.find(lower, "test") or string.find(lower, "spec") then
+		if runs_tests(lower) then
 			return "Running tests"
 		end
 		if string.find(lower, "build") or string.find(lower, "archive") or name == "make" or name == "tsc" then

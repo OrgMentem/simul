@@ -129,4 +129,16 @@ do
 	check("facts: a later test run in the background leaves the tests unknown", step == nil or step.tests == nil)
 end
 
+-- A test runner is a whole word, not part of one.
+for _, case in {
+	{ "python3 inspect.py", "Running inspect.py" },
+	{ "bash latest.sh", "Running latest.sh" },
+	{ "node contest.js", "Running contest.js" },
+	{ "npm run test:unit", "Running tests" },
+	{ "python3 -m pytest -q", "Running tests" },
+	{ "luau tests/steps.test.luau", "Running tests" },
+} do
+	check("words: " .. case[1], words(case[1]) == case[2], words(case[1]))
+end
+
 T.done()

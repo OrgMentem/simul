@@ -272,17 +272,19 @@ do
 	check("a cancelled question has it", offers({ answers = {}, answers_cancelled = true, answers_at = NOW - 60 }, omp("idle")))
 	check("an open question has none", not offers(answered, omp("waiting_input")))
 
-	-- While you edit, the pen stays beside a row that did not go.
-	local function pen(resend: any): boolean
+	-- A row that omp holds hides the pen, but not while you edit.
+	local function pen(resend: any, row: string): boolean
 		Prompt.begin()
 		local ctx = ctx_for(1, "Fix it.")
-		ctx.ui.drafts = { ["1"] = { pane = 1, state = "draft", resend = resend, flights = { { id = "r", text = "yes", state = "not_sent", at = 1 } } } :: any }
+		ctx.ui.drafts = { ["1"] = { pane = 1, state = "draft", resend = resend, flights = { { id = "r", text = "yes", state = row, at = 1 } } } :: any }
 		ctx.detail.stream.started = NOW - 60
 		local body = body_of(MID)
 		Prompt.decorate(ctx, omp("idle"), body)
 		return Fake.find(body, function(n) return n.p ~= nil and (n.p.title == "Cancel the edit" or n.p.title == "Edit this message") end) ~= nil
 	end
-	check("a row hides the pen, but not the way out of an edit", not pen(nil) and pen({ prompt = "Fix it.", turn = "1" }))
+	local edit = { prompt = "Fix it.", turn = "1" }
+	check("a held row hides the pen, but not the way out of an edit", not pen(nil, "queued") and pen(edit, "queued"))
+	check("a row that did not go leaves the pen", pen(nil, "not_sent") and pen(edit, "not_sent"))
 end
 
 T.done()

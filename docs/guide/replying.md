@@ -356,7 +356,8 @@ Simul confirms each send in the way the agent allows:
   the text. While Tern holds it for a pane that is not ready, the reply stays
   queued (Tern 1.0.2 or later).
 
-A confirmed typed reply clears the draft if you have not changed it, while a
+A confirmed typed reply clears the draft if you have not changed it. Text that
+you typed after the reply stays. A
 [quick reply](reply-actions.md#quick-replies) leaves the draft alone. The
 same text as your last send goes with one send. Resending a reply whose
 delivery is uncertain asks first, because the message can arrive twice;

@@ -275,18 +275,18 @@ do
 	Reply.on_ack(idle, { status = "sent", gen = "g1", at = 1 })
 	check("an ack for a draft with no send changes nothing", idle.state == "draft" and Reply.text(idle) == "keep")
 
-	-- Text typed while the send was in flight stays.
+	-- Text typed while the send was in flight stays, without the text that went.
 	local busy = sending()
 	typed(busy, " more")
 	Reply.on_ack(busy, { status = "sent", gen = "g1", at = 9, text = "go on" })
-	check("text typed during the send stays", Reply.text(busy) == "go on more" and busy.last_sent == "go on" and busy.state == "sent")
+	check("text typed during the send stays", Reply.text(busy) == "more" and busy.last_sent == "go on" and busy.state == "sent")
 
 	-- The sent text comes from the draft, not from the ack.
 	local own = sending()
 	check("the action stores the sent text", own.sent_text == "go on")
 	typed(own, " more")
 	Reply.on_ack(own, { status = "sent", gen = "g1", at = 9 })
-	check("an ack without text keeps text typed during the send", Reply.text(own) == "go on more" and own.last_sent == "go on")
+	check("an ack without text keeps text typed during the send", Reply.text(own) == "more" and own.last_sent == "go on")
 	local same = sending()
 	Reply.on_ack(same, { status = "sent", gen = "g1", at = 9, text = "something else" })
 	check("last_sent is the draft's sent text, and the editor clears", same.last_sent == "go on" and Reply.text(same) == "")
@@ -353,7 +353,7 @@ do
 	local flown = Reply.restore(Reply.dump(flying))
 	check("dump and restore keep sent_text and last_sent", flown ~= nil and flown.sent_text == "go" and flown.last_sent == "earlier" and Reply.text(flown) == "go more")
 	Reply.on_ack(flown, { status = "sent", gen = "g1", at = 2 })
-	check("a restored draft in flight keeps typed text on sent", flown.last_sent == "go" and Reply.text(flown) == "go more")
+	check("a restored draft in flight keeps typed text on sent", flown.last_sent == "go" and Reply.text(flown) == "more")
 
 	local cleared = Reply.draft(new_ui(), agent(9), 1000)
 	cleared.last_sent, cleared.sent_text = "gone", "gone"
@@ -1418,6 +1418,55 @@ for _, words in { "look at this", "ok, but first the tests" } do
 	local second = Reply.action(ui, restored, 9, 1002, "continue")
 	Reply.on_ack(restored, { status = "sent", gen = "g1", at = 1003, dispatch = { draft = second.id } })
 	check("an unsent text gets no warning: " .. words, restored.state == "sent", restored.state)
+end
+
+-- A quick reply's words leave your own text whole that begins with them, or
+-- that you typed meanwhile.
+for _, status in { "queued", "sent" } do
+	for _, words in { "check the logs first", "check" } do
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(34, "working"), 1000)
+		if words ~= "check" then typed(draft, words) end
+		local sent = Reply.action(ui, draft, 9, 1000, "check", nil, "steer")
+		if words == "check" then typed(draft, words) end
+		Reply.on_ack(draft, { status = status, gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+		check("a quick reply (" .. status .. ") leaves your text: " .. words, draft.buf.text == words, draft.buf.text)
+	end
+end
+
+-- A `sent` that comes again after a reload, or late, cuts nothing off a new
+-- text that begins with the sent words.
+for _, first in { "sent", "unconfirmed" } do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(36), 1000)
+	typed(draft, "ok")
+	local sent = Reply.action(ui, draft, 9, 1000)
+	local function ack(status: string)
+		Reply.on_ack(draft, { status = status, gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+	end
+	ack(first)
+	if first == "sent" then typed(draft, "ok") end
+	typed(draft, ", now the tests")
+	draft = Reply.restore(Reply.dump(draft)) :: any
+	ack("sent")
+	check("a second ack after " .. first .. " leaves the new text", draft.buf.text == "ok, now the tests", draft.buf.text)
+end
+
+-- A command's text left the field when omp began it: the next text stays whole,
+-- also when it is the same command.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(35), 1000)
+	typed(draft, "/shake")
+	local sent = Reply.action(ui, draft, 9, 1000)
+	local function ack(status: string)
+		Reply.on_ack(draft, { status = status, gen = "g1", at = 1001, dispatch = { draft = sent.id, command = { name = "shake", text = "/shake", at = 1000 } } } :: any)
+	end
+	ack("confirming")
+	check("a command omp began leaves the field", draft.buf.text == "" and draft.state == "confirming", draft.buf.text)
+	typed(draft, "/shake images")
+	ack("sent")
+	check("the next text stays whole when the command ends", draft.buf.text == "/shake images", draft.buf.text)
 end
 
 -- The field holds the quick reply's own words: typed on, they may have arrived.

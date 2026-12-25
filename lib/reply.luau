@@ -911,6 +911,8 @@ end
 -- since the send (`sent_edited`, set by `touched`) stays whole, also when it
 -- still begins with the sent text (`ok` typed over as `okay now`).
 local function release(draft: C.Draft)
+	-- A quick reply went beside your own text, which stays whole.
+	if draft.beside then return end
 	local sent = draft.sent_text or draft.buf.text
 	if draft.buf.text == sent then
 		TextEdit.set(draft.buf, "")
@@ -1015,20 +1017,15 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		-- A console's answer (a password, maybe) is not kept as the last send.
 		local answered = draft.sent_console == true
 		draft.sent_console = nil
-		-- Text typed while the send was in flight stays.
-		if draft.buf.text == sent then
-			TextEdit.set(draft.buf, "")
-			draft.buf.images, draft.buf.pastes = nil, nil
-			-- A console's answer went: a guess with the same text later is a
-			-- reply.
-			draft.console = nil
-		elseif answered and not draft.sent_edited and string.sub(draft.buf.text, 1, #sent) == sent then
-			-- Typed on after a console's answer: only the new text stays, still
-			-- for that console, and the answer leaves the field.
-			local console = Reply.console(draft)
-			local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
-			TextEdit.set(draft.buf, rest)
-			draft.console = if console ~= nil and Reply.has_words(draft) then { id = console, text = rest } else nil
+		-- Text typed while the send was in flight stays, still for its console
+		-- after a console's answer. (With none left, a guess with the
+		-- answer's text later is a reply.) A command's text left before, and
+		-- after a late or repeated ack only the same text goes.
+		local console = if answered then Reply.console(draft) else nil
+		local whole = draft.buf.text
+		if not released and (IN_FLIGHT[was] or whole == sent) then release(draft) end
+		if draft.buf.text ~= whole then
+			draft.console = if console ~= nil and Reply.has_words(draft) then { id = console, text = draft.buf.text } else nil
 		end
 		-- The arrow's or chip's flourish plays only while the send is new
 		-- (lib/v_card.luau), not each time the card's reply area is drawn again.

@@ -734,6 +734,11 @@ test("A check keeps an old generation with local edits and names it, and removes
 		expect(read(skillFile(before))).toContain("LATE SAVE");
 		expect(fs.existsSync(row.generation)).toBe(false);
 		expect(third.notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringMatching(new RegExp(`^Local changes are kept in .*${path.basename(before.generation)}`)) }));
+		// An older Kit saved the kept names alone: the next check compares again where this host has the proof.
+		const saved = f.rel("state/simul/kit-sources/status", `${before.id}.json`);
+		const { changed: _, ...older } = JSON.parse(read(saved));
+		write(saved, JSON.stringify(older));
+		expect(f.check(before.id).notices).toContainEqual(expect.objectContaining({ kind: "kept", message: expect.stringMatching(/^Local changes are kept in /) }));
 		fs.rmSync(before.generation, { recursive: true });
 		expect(f.check(before.id).notices.some(notice => notice.kind === "kept")).toBe(false);
 	} finally { f.close(); }

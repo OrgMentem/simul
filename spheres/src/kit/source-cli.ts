@@ -903,10 +903,12 @@ function collect(ctx: LocalState, source: Managed) {
 	const status = statusOf(ctx, id), known = new Set(status.kept);
 	for (const name of fs.readdirSync(plainPath(parent))) {
 		if (keep.has(name) || !GENERATION_ID.test(name)) continue;
-		// Once kept it stays until the user deletes it, so later checks do not read its files again.
+		// Once kept it stays until the user deletes it. One not yet known to differ is compared again where this host has
+		// its proof: an older Kit saved only the names.
 		if (known.has(name)) {
 			kept.push(name);
-			if (status.changed?.includes(name)) changed.push(name);
+			const digests = installed.get(name);
+			if (status.changed?.includes(name) || digests && difference(path.join(parent, name), digests) === "changed") changed.push(name);
 			continue;
 		}
 		const old = path.join(parent, name), fd = leaseGeneration(old, true);
@@ -918,7 +920,7 @@ function collect(ctx: LocalState, source: Managed) {
 			if (found === "changed") changed.push(name);
 		} finally { fs.closeSync(fd); }
 	}
-	if (!equal(kept, status.kept ?? [])) putStatus(ctx, id, { ...status, kept: kept.length ? kept : undefined,
+	if (!equal(kept, status.kept ?? []) || !equal(changed, status.changed ?? [])) putStatus(ctx, id, { ...status, kept: kept.length ? kept : undefined,
 		changed: changed.length ? changed : undefined });
 	// Kit's own removal is no outside change: the Kit folder's history records it.
 	if (removed.length) commitRemoved(ctx, removed, `Kit: remove old generations of ${source.record.name}\n`);

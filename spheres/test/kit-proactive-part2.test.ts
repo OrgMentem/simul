@@ -68,6 +68,11 @@ test("Package review reads declared npm metadata and local skills without execut
 		]);
 		expect(rows[2].action.request.input).toBeUndefined();
 		expect(fs.existsSync(marker)).toBe(false);
+		// A glob that turns the sphere's copy off makes the project lack that skill.
+		const config = write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), "skills:\n  ignoredSkills: [already-*]\n");
+		expect(scan(f).notices.find((n: KitNotice) => n.kind === "stack-skills" && n.dependency === "next").skills
+			.map((row: { name: string }) => row.name).sort()).toEqual(["already-open", "next-routing"]);
+		fs.rmSync(config);
 		const policy = JSON.parse(fs.readFileSync(f.policy, "utf8"));
 		policy.spheres.push({ name: "kata", auto_adds: [{ kind: "marker", value: "kata:fixture" }] });
 		json(f.policy, policy);

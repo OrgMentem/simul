@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors";
 import { isUnder } from "../paths";
-import { itemDecision } from "../plan";
+import { itemDecision, skillMatches } from "../plan";
 import { isMap } from "../spheres-file";
 import { whichExplain } from "../which";
 import { sourceRecord } from "../source-generation";
@@ -182,7 +182,7 @@ export function stackNotices(scan: KitScan) {
 		const bundle = scan.bundles.find(row => row.kind === "sphere" && row.ownSphere === project.sphere);
 		if (!bundle) continue;
 		const seen = new Set(selected.items.filter(i => i.kind === "skill" && !i.disabled &&
-			!selected.filters.ignoredSkills.includes(i.name) && !selected.filters.disabled.includes(`skill:${i.name}`) &&
+			!selected.filters.ignoredSkills.some(glob => skillMatches(glob, i.name)) && !selected.filters.disabled.includes(`skill:${i.name}`) &&
 			itemDecision(scan.policy, selected.plan.allow, selected.plan.deny, { kind: "skill", id: i.name }).open).map(i => i.name));
 		for (const sub of [".agents", ".omp"]) for (const skill of findSkills(project.cwd, path.join(project.cwd, sub, "skills"))) seen.add(skill.name);
 		const deps = [...project.dependencies].sort((a, b) => Number(b === "next" || b.startsWith("@tanstack/")) - Number(a === "next" || a.startsWith("@tanstack/"))).slice(0, PACKAGE_LIMIT);

@@ -84,6 +84,13 @@ local function mirror(roster: any, s: State)
 	roster.ui.close_held = set
 end
 
+-- Whether closing `agent` needs the sheet: it would stop a turn or break up
+-- the agent's crew. A crew's lead stands in its crew's lane (its own is
+-- `own_lane`), and a working agent that waits for you mid-turn in Needs you.
+local function guarded(agent: any): boolean
+	return agent.state == "working" or (agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane
+end
+
 -- Whether the close a held sheet names now needs the sheet: the agent began
 -- a turn during the undo time (its close would stop it), or a worker became
 -- a crew's lead (its close would break the crew up). A closed window's row
@@ -103,7 +110,7 @@ local function busy(roster: any, pane: number, sheet: any): boolean
 	end
 	for _, agent in list.agents or {} do
 		if agent.pane == pane then
-			return (agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane
+			return guarded(agent)
 		end
 	end
 	return false
@@ -203,8 +210,7 @@ function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): bo
 		end
 	else
 		for _, agent in (if roster.list ~= nil then roster.list.agents else {}) do
-			-- A crew's lead stands in its crew's lane: its own is `own_lane`.
-			if agent.pane == pane and ((agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane) then
+			if agent.pane == pane and guarded(agent) then
 				return false
 			end
 		end

@@ -223,6 +223,10 @@ do
 	local lead = roster()
 	lead.list.agents[3].crew, lead.list.agents[3].own_lane, lead.list.agents[3].lane = 3, "working", "needs"
 	check("a working lead in a needs crew keeps the sheet", hold(lead, hooks({}, {}), 3) == false)
+	-- An agent that waits for you mid-turn (Links.place_all) stands in Needs you.
+	local midturn = roster()
+	midturn.list.agents[3].state, midturn.list.agents[3].lane = "working", "needs"
+	check("a turn that waits for you in Needs you keeps the sheet", hold(midturn, hooks({}, {}), 3) == false)
 end
 
 -- A crew card without a held worker: no tab, lamp or count, and the picked

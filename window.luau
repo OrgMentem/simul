@@ -4373,13 +4373,18 @@ local real_verbs = {
 			end)
 		end)
 	end,
-	-- Only when Tern lists the pane there: in doubt an image goes.
+	-- Only when Tern lists the pane there and not here: in doubt an image
+	-- goes. Another host can list the same pane number.
 	remote = function(cx: any, pane: number): boolean
 		local ok, hosts = pcall(function() return cx.hosts:list() end)
+		local away = false
 		for _, host in if ok and type(hosts) == "table" then hosts else {} do
-			if table.find(host.panes, pane) ~= nil then return host.kind ~= "local" end
+			if table.find(host.panes, pane) ~= nil then
+				if host.kind == "local" then return false end
+				away = true
+			end
 		end
-		return false
+		return away
 	end,
 	unsure = function(cx: any, pane: number, now_s: number): boolean
 		local agent = Model.by_pane(agents, pane)

@@ -465,6 +465,11 @@ function T.run(api, half)
 	assert(api.git(parked_cx, "/work/p", 9))
 	check("the git block of a parked agent leaves it parked", focused == nil and how == "tab")
 	T.tern.fs.exists = exists
+	-- Two hosts can list one pane number: the local one wins.
+	local hosts = { { kind = "remote", panes = { 3, 4 } }, { kind = "local", panes = { 3 } } }
+	local hosted = { hosts = { list = function() return hosts end } }
+	check("a pane this machine lists is not remote", api.remote(hosted, 3) == false)
+	check("a pane only another host lists is remote, one no host lists is not", api.remote(hosted, 4) == true and api.remote(hosted, 5) == false)
 	check("a missing CLI does not stop an act on an omp that runs", wake(true) == "ready")
 	for _, sleep in { "", "asleep" } do
 		local status, why = wake(false, if sleep ~= "" then sleep else nil)

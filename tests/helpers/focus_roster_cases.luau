@@ -918,11 +918,12 @@ function Cases.boundaries(R)
 			return #runs,jumps()
 		end
 		H.cx.cols,H.cx.rows=45,42
+		local phone=clients.phone; clients.phone=true
 		ran,links=enter(1)
 		check("⏎ in a narrow Mac pane opens the link, with a phone attached",ran==0 and links=="101",ran.." "..links)
 		ran,links=enter(7)
 		check("⏎ after a tap on the phone focuses the pane",ran==1 and links=="",ran.." "..links)
-		H.cx.cols,H.cx.rows=cols,rows
+		H.cx.cols,H.cx.rows,clients.phone=cols,rows,phone
 		clients.kinds,H.tern.process.run,H.values.cli=was,run,cli
 	end
 	r,u=fresh(); u.open=101

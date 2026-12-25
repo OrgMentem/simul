@@ -178,7 +178,7 @@ test.each(["linked", "real"])("init --existing takes a path through a linked par
 	} finally { f.close(); }
 });
 
-test("init --existing puts the configured Kit link below a linked parent folder", () => {
+test.each([false, true])("init --existing puts the configured Kit link below a linked parent folder (managed elsewhere: %s)", elsewhere => {
 	const f = fixture();
 	try {
 		fs.unlinkSync(f.policy);
@@ -187,7 +187,10 @@ test("init --existing puts the configured Kit link below a linked parent folder"
 		fs.mkdirSync(path.join(clone, "bundles"));
 		fs.mkdirSync(f.rel("dot"));
 		fs.symlinkSync(f.rel("dot"), f.rel("linked"));
-		json(path.join(clone, "spheres.json"), { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: configured } } });
+		const policy = { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: configured,
+			...(elsewhere && { kit_owner: { id: "another-host", name: "other" } }) } } };
+		// A host that another one manages already has the spheres file.
+		json(elsewhere ? f.policy : path.join(clone, "spheres.json"), policy);
 		f.ok(["init", "--existing", clone]);
 		expect(fs.realpathSync(configured)).toBe(fs.realpathSync(clone));
 	} finally { f.close(); }

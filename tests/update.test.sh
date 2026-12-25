@@ -398,9 +398,13 @@ check "an automatic run leaves a pinned clone" test "$(field "$tmp/pin-data/upda
 STUB_FAIL=1 pinned_run
 check "a failed update leaves the clone pinned" \
 	test "$(field "$tmp/pin-data/update-run.txt" state):$(branch_of):$(git -C "$pin" describe --tags):$(git -C "$pin" for-each-ref refs/heads)" = failed:none:v1.2.3:
+q -C "$pin" tag -d v1.6.0
+SIMUL_UPDATE_TEST_CRASH=TERM pinned_run 2>/dev/null
+check "an update stopped after the clone moved leaves it at its version" test "$(branch_of):$(git -C "$pin" describe --tags --exact-match)" = none:v1.2.3
 pinned_run
 check "an update of a pinned clone installs and follows the release branch" \
 	test "$(field "$tmp/pin-data/update-run.txt" state):$(branch_of):$(sed -n 's/^version = //p' "$pin/plugin.toml")" = 'done:release:"1.6.0"'
+check "and a pull by hand works there" q -C "$pin" pull --ff-only
 
 # A copy of a tern-release folder from another Mac: its source folder is not
 # here, and neither is a release clone.

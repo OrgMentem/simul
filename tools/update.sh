@@ -291,7 +291,7 @@ run() {
 	run_state=
 	export_dir=
 	fresh=0
-	pinned=0
+	pinned=
 	new_clone=
 	backup=
 	pending() { if [ -e "$feedmark" ]; then echo 1; else echo 0; fi; }
@@ -361,8 +361,8 @@ run() {
 			[ "$fresh" = 0 ] || [ "$run_state" = done ] || rm -rf "$src"
 		fi
 		# A pinned clone stays pinned unless the update finished.
-		[ "$pinned" = 0 ] || [ "$run_state" = done ] ||
-			{ git -C "$src" checkout --quiet --detach && git -C "$src" branch --quiet -D release; } 2>/dev/null
+		[ -z "$pinned" ] || [ "$run_state" = done ] ||
+			{ git -C "$src" checkout --quiet --detach "$pinned" && git -C "$src" branch --quiet -D release; } 2>/dev/null
 		rm -rf "$lock"
 	' EXIT
 	trap 'exit 1' HUP INT TERM
@@ -414,8 +414,10 @@ run() {
 			fail start "Cannot record the release folder"
 	fi
 	if [ "$kind" = install ] && [ "$auto" = 0 ] && pinned_clone "$src"; then
-		pinned=1
-		git -C "$src" checkout --quiet -b release 2>"$err" || fail start "Cannot use the release folder: $(last "$err")"
+		pinned=$(git -C "$src" rev-parse HEAD) || fail start "Cannot read $src"
+		git -C "$src" checkout --quiet -b release 2>"$err" &&
+			git -C "$src" config branch.release.remote origin &&
+			git -C "$src" config branch.release.merge refs/heads/release || fail start "Cannot use the release folder: $(last "$err")"
 	fi
 	release_clone "$src" || fail start "$src is not a clone of Simul's release branch"
 	[ -z "$(git -C "$src" status --porcelain --untracked-files=no 2>/dev/null)" ] || fail start "The release folder has local changes: update it by hand"

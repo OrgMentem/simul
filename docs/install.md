@@ -101,7 +101,8 @@ A newer version brings the dot back.
   `~/.local/share/simul-release` and makes it when it is missing. If that
   folder holds a pinned version, the update moves it to the release branch. **Copy**
   gives the shell command to run the same steps in a terminal. These copies
-  never install updates automatically.
+  never install updates automatically. After a successful **Update**, the copy
+  follows the release branch and can update automatically if you turn that on.
 - A copy that a release tool made on this Mac, or a folder linked from
   outside the release branch, cannot check. The row gives the reason
   instead of offering **Check now**. Simul looks at a linked folder again each

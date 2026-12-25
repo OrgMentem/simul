@@ -175,4 +175,39 @@ do
 		and #(C.read_forked_from({ "a", "b" }) or {}) == 2)
 end
 
+-- A merge places crews again from rows that lack the request a turn works on
+-- (`task`): a report the lead already took stays taken.
+do
+	local W = require("../lib/wmodel")
+	local function raw(pane, name, since, more)
+		local a = { pane = pane, state = "idle", name = name, project = "p", cwd = "/p", since = since,
+			focused = false, alert = false }
+		for k, v in more do a[k] = v end
+		return a
+	end
+	local function build(window, agents)
+		return W.build({ window = window, gen = window, now = 100, agents = agents, queue = {}, others = {}, places = {} })
+	end
+	local lead = raw(1, "LEAD: x", 90, { omp_session = "s1", turn_started = 80, hands = {} })
+	-- The worker asked a question; the turn its answer began reported on "A1",
+	-- and the window that owns the pane saw the lead take that report.
+	local function worker(reported)
+		return raw(2, "WK: y", 70, { omp_session = "s2", turn_started = 50, reports_to = "parent",
+			lineage = { parent_session = "s1", parent_pane = 1, reports_to = "parent", spawn_id = "sp", at = 1 },
+			prompt_env = { id = "M2", from_pane = 1, from_title = "LEAD: x", reply_to = "Q1", expects_reply = false },
+			prompt_sender = 1, reported = reported, reported_to = if reported then "s1" else nil,
+			hands = { { to = 1, at = 60, id = "R1", reply_to = "A1", expects_reply = false, delivered = true } } })
+	end
+	for _, case in { { "lead in another window", build("main", { worker("R1") }), build("2", { lead }) },
+		{ "worker in another window", build("main", { lead }), build("2", { worker("R1") }) } } do
+		local merged = W.merge(case[2], { case[3] }, 100, nil)
+		local member = Model.by_pane(merged.agents, 2)
+		check("8 " .. case[1] .. ": a taken report stays taken", member.released == true and member.unreported == nil
+			and member.reported == "R1" and member.reported_to == "s1" and member.lane == "idle")
+	end
+	-- Another window merges only what the list's writer stored.
+	check("8 a report the lead takes writes the list again",
+		W.key(build("2", { worker(nil) })) ~= W.key(build("2", { worker("R1") })))
+end
+
 T.done()

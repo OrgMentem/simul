@@ -1090,7 +1090,7 @@ function WModel.key(list: C.List): string
 			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
 		end
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
-		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_reason) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_reason), field(agent.reported), field(agent.reported_to) }, "\1"))
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
@@ -1209,7 +1209,18 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		a.own_lane, a.crew, a.hidden_in_crew = nil, nil, nil
 		by_pane[a.pane] = a
 	end
+	-- A row lacks what its window knew a report by (the turn's `task`, a
+	-- hand's receipt): a report that window saw taken stays taken.
+	local reported: { [number]: string } = {}
+	local reported_to: { [number]: string } = {}
+	for pane, a in by_pane do
+		reported[pane], reported_to[pane] = a.reported, a.reported_to
+	end
 	Links.prepare(by_pane, ledger)
+	for pane, id in reported do
+		local a = by_pane[pane]
+		if a.reported == nil then a.reported, a.reported_to = id, reported_to[pane] end
+	end
 	local edges = Links.reconcile(by_pane, Links.read(ledger), now)
 	local placed = Links.place_all(by_pane, now, edges)
 	for _, a in agents do

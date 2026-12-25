@@ -192,7 +192,8 @@ function Cases.run(R)
 	agent.state, agent.dialog = "waiting_input", FormAnswers.dialog(state)
 	roster.forms[fifth] = state
 	roster.ui.answer_input = { pane = fifth, question = agent.dialog.question, key = "f3" }
-	local field = roster.ui.drafts[tostring(fifth)].buf
+	local Field = require("../../lib/field")
+	local field = Field.of(roster.ui, agent, os.time()).buf
 	TextEdit.set(field, Images.ICON .. "#1")
 	field.images = { "/tmp/shot.png" }
 	-- While it is saved, Submit, Note and a change of field stop: the typed
@@ -206,7 +207,7 @@ function Cases.run(R)
 	roster.pasting[field] = nil
 	R.send(roster, fifth, nil, nil)
 	local value = agent.dialog.live.fields[3].value
-	check("a form field's image goes as its path", value == "@/tmp/shot.png" and field.text == "" and field.images == nil, tostring(value))
+	check("a form field's image goes as its path", value == "@/tmp/shot.png" and #Field.all(roster.ui) > 0 and next(roster.ui.fields) == nil, tostring(value))
 end
 
 return Cases

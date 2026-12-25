@@ -141,8 +141,8 @@ end
 local function focus_of(ui: any, agent: any): string
 	if agent.state == "waiting_input" or require("./after_dialog").waits(agent, "cmd") then return "" end
 	local draft = ui.drafts[tostring(agent.pane)]
-	-- Never words typed for a console, nor a form's password.
-	if draft == nil or draft.private or draft.secret or Reply.in_flight(draft) or (draft.buf.images ~= nil and #draft.buf.images > 0) then return "" end
+	-- Never words typed for a console.
+	if draft == nil or draft.private or Reply.in_flight(draft) or (draft.buf.images ~= nil and #draft.buf.images > 0) then return "" end
 	return Reply.typed(draft)
 end
 

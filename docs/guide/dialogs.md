@@ -89,18 +89,15 @@ lines with the prompt last.
 Simul keeps the text on the card until you submit the form. See
 [Images and long pastes](replying.md#images-and-long-pastes) for paste rules.
 
-A reply that you typed before you opened such a field, a note or **Other…**
-does not become the answer. After the question, it shows above the reply field
-as **Not sent: set aside for a question**, with its images. Put it back in the
-field or drop it there. While a reply is still on its way, the field does not
-open: tap it again when the reply has gone. Such a field also ends an edit of a
-sent message that you have not sent: the edited text and your earlier reply
-both wait there.
+Such a field has its own text. A reply that you typed, or one that is still on
+its way, stays as it is and is back in the reply field after the question.
+**Back to the options** or `esc` drops only what you typed for the question.
+omp can also open its field from its pane: the same applies.
 
-omp can also open its field from its pane, over the reply that you were typing.
-**Back to the options** or `esc` then keeps what the field holds, as such a
-row, also when you changed it there. Only text that you typed into the field
-while it was empty goes.
+If the question ends before you answer, for example because you answered it in
+another window, what you typed does not become a reply. It waits in a row above
+the reply field: **Not sent: typed for a question**. Copy it, put it
+back in the field, or drop it. A password never waits there.
 
 ![The field for your own answer](../assets/screenshots/dialog-own.png)
 

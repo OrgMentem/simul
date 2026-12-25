@@ -63,7 +63,11 @@ do
 		states[5] == local_text and field_at(agent.dialog, 3).value == "from the card"
 			and field_at(agent.dialog, 3).error == nil and field_at(agent.dialog, 4).error == "Pane error on Tier")
 	sync(nil)
-	check("a pane with no dialog drops the edits", states[5] == nil)
+	check("a look that cannot read the question keeps the edits", states[5] == local_text)
+	agent.state = "idle"
+	sync(nil)
+	check("a pane that asks no more drops them", states[5] == nil)
+	agent.state = "waiting_input"
 	states[5] = local_text
 	local replacement = truth("more")
 	FormAnswers.source = function()

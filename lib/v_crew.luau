@@ -67,6 +67,7 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 		local key = tostring(need)
 		local draft = ui.drafts[key]
 		local sending = draft ~= nil and (draft.state == "sending" or draft.state == "queued" or draft.state == "confirming")
+		sending = sending or require("./field").sending(ui, need)
 		if (ui.answers == nil or ui.answers[key] == nil) and not sending then return need end
 	end
 	return crew.needs[1] or crew.root

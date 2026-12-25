@@ -12,7 +12,13 @@ local TextEdit = require("../../lib/textedit")
 local json = require("./json")
 local cards = require("../samples/cards")
 local sample = require("../samples/model")
+local Field = require("../../lib/field")
 local Cases = {}
+
+-- The draft of the field the card of `pane` offers now.
+local function shown(roster, pane)
+	return (Field.of(roster.ui, Model.by_pane(roster.list.agents, pane or 101), os.time()))
+end
 
 local HTML = '<form><p>Context line before the questions.</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'
 local FIELD = "x.a101.scroll.inner.ask.g3.f3.editor"
@@ -42,14 +48,14 @@ function Cases.run(R)
 	local function card() return Model.by_pane(roster.list.agents, 101) end
 	local function open(text)
 		roster.forms, roster.outbox, roster.ui.answers, roster.ui.answer_input, roster.ui.editing = {}, {}, nil, nil, nil
-		roster.ui.drafts = {}
+		roster.ui.drafts, roster.ui.fields = {}, {}
 		roster.ui.view, roster.ui.lane, roster.ui.cursor.needs = "agents", "needs", 101
 		R.adopt(roster, copy(list), os.time())
 		roster.ui.open = 101
 		H.clock += 1000
 		R.focus(roster, FIELD)
 		assert(Model.form_field_open(roster.ui, card()), "the text field opens")
-		TextEdit.insert(roster.ui.drafts["101"].buf, text)
+		TextEdit.insert(shown(roster).buf, text)
 	end
 	local function stored()
 		local store = roster.forms[101]
@@ -85,7 +91,7 @@ function Cases.run(R)
 	check("a text answer names no image", record().payload.images == nil)
 
 	open("look ")
-	TextEdit.insert(roster.ui.drafts["101"].buf, require("../../lib/images").attach(roster.ui.drafts["101"].buf, "look ", "/tmp/simul/a.png"))
+	TextEdit.insert(shown(roster).buf, require("../../lib/images").attach(shown(roster).buf, "look ", "/tmp/simul/a.png"))
 	R.perform(roster, "answer-go", "101")
 	check("an answer with an image says so, for an agent on another host", sent() == "look @/tmp/simul/a.png " and record().payload.images == true, sent())
 
@@ -94,7 +100,7 @@ function Cases.run(R)
 	Pastes.use_fs({ exists = function(p) return H.files[p] ~= nil end, write = function(p, t) H.files[p] = t end, read = function(p) return H.files[p] end })
 	for mode, path in { file = true, wrapped = false } do
 		open("")
-		local buf = roster.ui.drafts["101"].buf
+		local buf = shown(roster).buf
 		TextEdit.insert(buf, Pastes.attach(buf, string.rep("log line\n", 20), 1000, 1, "g1") :: string)
 		Pastes.set_mode(buf, 1, mode)
 		R.perform(roster, "answer-go", "101")
@@ -116,7 +122,7 @@ function Cases.run(R)
 
 	-- A reload restores the draft without its edit history.
 	open("")
-	TextEdit.set(roster.ui.drafts["101"].buf, "kept over a reload")
+	TextEdit.set(shown(roster).buf, "kept over a reload")
 	roster.ui.editing = nil
 	R.perform(roster, "drawer-submit", "101")
 	check("a restored draft goes at Submit", sent() == "kept over a reload", sent())
@@ -124,12 +130,6 @@ function Cases.run(R)
 	open("")
 	R.perform(roster, "drawer-submit", "101")
 	check("an untouched field is no edit", record() ~= nil and #record().payload.form.fields == 0)
-
-	open("")
-	roster.ui.answer_input.seed = nil
-	TextEdit.set(roster.ui.drafts["101"].buf, "as prefilled")
-	R.perform(roster, "drawer-submit", "101")
-	check("a field open during an update, not typed in since, is no edit", record() ~= nil and #record().payload.form.fields == 0)
 
 	open("kept on refusal")
 	R.perform(roster, "drawer-submit", "101")
@@ -145,6 +145,12 @@ function Cases.run(R)
 	end
 	R.adopt(roster, following, os.time())
 	check("an open field does not pass to the next ask", not Model.form_field_open(roster.ui, card()))
+	local function row()
+		local draft = roster.ui.drafts["101"]
+		return if draft ~= nil and draft.flights ~= nil then draft.flights[1] else nil
+	end
+	check("its text waits in a row that says why", row() ~= nil and row().text == "for the first ask" and row().state == "not_sent"
+		and row().detail == "Not sent: typed for a question" and roster.ui.drafts["101"].buf.text == "", row() and row().detail)
 
 	-- An equal card id, a later field worded differently: the text goes with
 	-- its form.
@@ -154,7 +160,8 @@ function Cases.run(R)
 	FA.source = function() return Form.parse(other) end
 	R.adopt(roster, copy(list), os.time())
 	R.perform(roster, "drawer-submit", "101")
-	check("text typed for a form that went is never sent", sent() == nil and roster.ui.drafts["101"].buf.text == "yes, wipe staging", sent())
+	check("text typed for a form that went is never sent", sent() == nil and row() ~= nil and row().text == "yes, wipe staging"
+		and roster.ui.drafts["101"].buf.text == "", sent())
 	R.perform(roster, "drawer-submit", "101")
 	check("the next Submit goes without it", record() ~= nil and sent() == nil)
 	FA.source = function() return Form.parse(HTML) end
@@ -166,7 +173,8 @@ function Cases.run(R)
 		if agent.pane == 101 then agent.dialog = nil end
 	end
 	R.adopt(roster, gone, os.time())
-	check("a store that goes leaves the typed text", roster.ui.drafts["101"].buf.text == "a long answer")
+	check("a store that goes keeps the typed text for its question", Field.typed(roster.ui, 101) == "a long answer"
+		and (roster.ui.drafts["101"] == nil or roster.ui.drafts["101"].buf.text == ""))
 	R.adopt(roster, copy(list), os.time())
 	R.perform(roster, "drawer-submit", "101")
 	check("the same ask shows again and takes it", sent() == "a long answer", sent())
@@ -182,13 +190,13 @@ function Cases.run(R)
 	open("")
 	R.perform(roster, "drawer-submit", "101")
 	R.focus(roster, FIELD)
-	TextEdit.insert(roster.ui.drafts["101"].buf, "late")
+	TextEdit.insert(shown(roster).buf, "late")
 	R.select(roster, second)
 	roster.ui.notice = nil
 	R.focus(roster, "x.a" .. second .. ".scroll.inner.ask.g3.f3.editor")
 	local said = roster.ui.notice and roster.ui.notice.text
 	check("a field another card holds back names its agent and opens it",
-		roster.ui.open == 101 and said == "The answers are on their way (" .. card().title .. ")" and roster.ui.drafts["101"].buf.text == "late", said)
+		roster.ui.open == 101 and said == "The answers are on their way (" .. card().title .. ")" and shown(roster).buf.text == "late", said)
 
 	-- A field of a card whose form can no longer start, or changed, costs
 	-- another card nothing.
@@ -198,7 +206,7 @@ function Cases.run(R)
 		R.focus(roster, "x.a" .. second .. ".scroll.inner.ask.g3.f3.editor")
 		check(name .. ", with no notice", roster.ui.notice == nil, roster.ui.notice and roster.ui.notice.text)
 		check(name, roster.ui.answer_input ~= nil and roster.ui.answer_input.pane == second
-			and roster.ui.drafts["101"].buf.text == "text of A", roster.ui.drafts["101"].buf.text)
+			and (Field.typed(roster.ui, 101) == "text of A" or (row() ~= nil and row().text == "text of A")), Field.typed(roster.ui, 101))
 	end
 	open("text of A")
 	FA.source = function(pane) return if pane == 101 then nil else Form.parse(HTML) end
@@ -242,7 +250,7 @@ function Cases.run(R)
 	local function open_field(roster, text)
 		H.clock += 1000
 		R.focus(roster, FIELD)
-		TextEdit.insert(roster.ui.drafts["101"].buf, text)
+		TextEdit.insert(shown(roster).buf, text)
 	end
 
 	local first, save, reload = block(HTML)
@@ -299,11 +307,11 @@ function Cases.run(R)
 	R.perform(secret, "answer-field", "101:1:2")
 	open_field(secret, "hunter2")
 	check("an open password field is not saved", not holds(keep(), "hunter2"))
-	secret.ui.drafts["101"].buf.anchor = 0
+	shown(secret).buf.anchor = 0
 	local kept = keep()
 	check("a selection in a password field is not saved", not holds(kept, "hunter2"))
-	check("an open password field does not come back", kept.view_state.choices.answer_input == nil)
-	secret.ui.drafts["101"].buf.anchor = nil
+	check("an open password field does not come back", kept.view_state.choices.answer_input == nil and kept.view_state.choices.question_field == nil)
+	shown(secret).buf.anchor = nil
 	R.perform(secret, "answer-field", "101:2:1")
 	local store = secret.forms[101]
 	kept = keep()
@@ -354,7 +362,8 @@ function Cases.run(R)
 	end
 	R.adopt(ended, idle, os.time())
 	local left = ended.ui.drafts["101"]
-	check("a password does not stay as a reply when its ask ends", (left == nil or left.buf.text == "") and not holds(held(), "hunter2"))
+	check("a password does not stay as a reply when its ask ends", (left == nil or (left.buf.text == "" and left.flights == nil))
+		and next(ended.ui.fields) == nil and not holds(held(), "hunter2"))
 
 	-- A field opened again starts from the password it holds: nothing saved
 	-- keeps it once the ask ends, whether the draft is cleared there or moves.
@@ -363,7 +372,7 @@ function Cases.run(R)
 	R.perform(again, "answer-field", "101:2:1")
 	H.clock += 1000
 	R.focus(again, FIELD)
-	check("the field opens with the password", again.ui.answer_input.seed == "hunter2", again.ui.answer_input.seed)
+	check("the field opens with the password", shown(again).buf.text == "hunter2" and shown(again).seed == "hunter2", shown(again).buf.text)
 	R.adopt(again, copy(idle), os.time())
 	check("an ended ask leaves no password in the saved state", not holds(stored(), "hunter2"))
 
@@ -386,7 +395,7 @@ function Cases.run(R)
 	R.perform(pasted, "answer-field", "101:2:1")
 	H.clock += 1000
 	R.focus(pasted, FIELD)
-	local draft = pasted.ui.drafts["101"]
+	local draft = shown(pasted)
 	H.block.key(pasted, { name = "paste", text = long }, H.cx)
 	check("a long paste into a password field makes no file", draft.secret and draft.buf.text == long and draft.buf.pastes == nil and on_disk() == nil, on_disk())
 	H.block.event(pasted, { ev = "edit", id = R.card(pasted, Model.by_pane(pasted.list.agents, 101)) .. ".scroll.inner.ask.g3.f3.editor", from = 0, to = #long, len = #long, text = long .. "2", cursor = #long + 1 }, H.cx)
@@ -437,71 +446,9 @@ function Cases.run(R)
 	R.adopt(two, copy(asked), os.time())
 	check("saved answers wait over a list without their pane", two.forms[101] ~= nil and two.forms[101].fields[1].edit.picks[2])
 
-	-- A form's field takes the reply field: a held reply does not send its text.
-	local held = block(HTML)
-	local reply = Reply.draft(held.ui, Model.by_pane(held.list.agents, 101), os.time())
-	TextEdit.set(reply.buf, "stop and do X")
-	reply.stopping, reply.held_source = true, "typed"
-	H.clock += 1000
-	R.focus(held, FIELD)
-	check("a form's field ends a held reply", reply.stopping == nil, reply.buf.text)
-
-	-- So do a form's note field and Back from one of its fields.
-	held = block(HTML)
-	reply = Reply.draft(held.ui, Model.by_pane(held.list.agents, 101), os.time())
-	TextEdit.set(reply.buf, "stop and do X")
-	reply.stopping, reply.held_source = true, "typed"
-	R.perform(held, "answer-note", "101:1:2")
-	check("a form's note field ends a held reply", held.ui.answer_input ~= nil and reply.stopping == nil, reply.buf.text)
-	reply.stopping, reply.held_source = true, "typed"
-	R.perform(held, "answer-back", "101")
-	check("Back from a field ends a held reply", held.ui.answer_input == nil and reply.stopping == nil and reply.buf.text == "")
-
-	-- A dialog's field takes the reply field: a typed reply waits in a row.
-	local asking = copy(asked)
-	local function typed(html, open_with)
-		local roster, save = block(html)
-		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
-		TextEdit.set(draft.buf, "my long typed reply")
-		draft.buf.images = { "/tmp/shot.png" }
-		open_with(roster)
-		return roster, draft, save
-	end
-	local function row(draft)
-		local flight = (draft.flights or {})[1]
-		return flight ~= nil and flight.text == "my long typed reply" and flight.state == "not_sent" and flight.images ~= nil
-	end
-	for name, open_with in {
-		["text field"] = function(roster)
-			H.clock += 1000
-			R.focus(roster, FIELD)
-		end,
-		["note field"] = function(roster) R.perform(roster, "answer-note", "101:1:2") end,
-	} do
-		local roster, draft, save = typed(HTML, open_with)
-		check("a form's " .. name .. " keeps the typed reply in a row", row(draft) and draft.buf.text ~= "my long typed reply", draft.buf.text)
-		R.perform(roster, "answer-back", "101")
-		local sends = 0
-		for _, r in roster.outbox do
-			if r.act == "send" or r.act == "answer" then sends += 1 end
-		end
-		check("Back from the " .. name .. " leaves the row and sends nothing", row(draft) and draft.buf.text == "" and sends == 0, draft.buf.text)
-		local saved = save()
-		check("the row is saved (" .. name .. ")", holds(saved.drafts, "my long typed reply"))
-	end
-	-- Moving between fields never makes a row of a field's own text.
-	local roster, draft = typed(HTML, function(r)
-		H.clock += 1000
-		R.focus(r, FIELD)
-	end)
-	TextEdit.insert(draft.buf, "an answer")
-	R.perform(roster, "text-leave", "101")
-	H.clock += 1000
-	R.focus(roster, FIELD)
-	check("a tap back into the open field leaves its text there", #draft.flights == 1 and string.find(draft.buf.text, "an answer", 1, true) ~= nil, draft.buf.text)
-	R.perform(roster, "answer-note", "101:1:2")
-	check("a field's text does not become a row", #draft.flights == 1, tostring(#draft.flights))
-	-- omp's own questions: Other… and a note take the field the same way.
+	-- A question's field has its own text: the reply stays as it is, whatever it
+	-- waits for, and comes back when the question ends.
+	local Resend = require("../../lib/resend")
 	local choice = copy(list)
 	for _, agent in choice.agents do
 		if agent.pane == 101 then
@@ -509,135 +456,514 @@ function Cases.run(R)
 			agent.dialog = { question = "Ship it?", options = { "no", "yes" }, live = { step = "question", multi = false, picked = {}, other = true } }
 		end
 	end
-	for name, open_with in {
-		["Other"] = function(r) R.perform(r, "answer-other", "101") end,
-		["an option's note"] = function(r) R.perform(r, "answer-note", "101:1") end,
-	} do
-		local roster = block(HTML)
-		R.adopt(roster, copy(choice), os.time())
-		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
-		TextEdit.set(draft.buf, "my long typed reply")
-		draft.buf.images = { "/tmp/shot.png" }
-		open_with(roster)
-		check(name .. " keeps the typed reply in a row", roster.ui.answer_input ~= nil and row(draft) and draft.buf.text == "", draft.buf.text)
-		R.perform(roster, "answer-back", "101")
-		check("Back from " .. name .. " leaves the row", row(draft))
+	local function step(kind)
+		local out = copy(choice)
+		for _, agent in out.agents do
+			if agent.pane == 101 then agent.dialog.live = { step = kind, multi = false, picked = {}, other = true } end
+		end
+		return out
 	end
-	-- A send on its way keeps the reply field until it has an outcome.
-	local fields = {
-		["text field"] = function(r)
+	local idle_list = copy(list)
+	for _, agent in idle_list.agents do
+		if agent.pane == 101 then agent.state, agent.lane, agent.dialog = "idle", "idle", nil end
+	end
+	local openers = {
+		["a form's text field"] = { asked, function(r)
 			H.clock += 1000
 			R.focus(r, FIELD)
-		end,
-		["note field"] = function(r) R.perform(r, "answer-note", "101:1:2") end,
-		["Other"] = function(r) R.perform(r, "answer-other", "101") end,
+		end },
+		["a form's note"] = { asked, function(r) R.perform(r, "answer-note", "101:1:2") end },
+		["Other"] = { choice, function(r) R.perform(r, "answer-other", "101") end },
+		["a note"] = { choice, function(r) R.perform(r, "answer-note", "101:1") end },
+		["omp's own field"] = { step("custom"), function() end },
 	}
-	for name, open_with in fields do
-		for _, outcome in { "sent", "not_sent" } do
-			local roster = block(HTML)
-			if name == "Other" then R.adopt(roster, copy(choice), os.time()) end
-			local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
-			TextEdit.set(draft.buf, "first message and more")
-			draft.id, draft.state, draft.sent_text = "s.1", "sending", "first message"
-			open_with(roster)
-			check(name .. " waits for a send on its way (" .. outcome .. ")", roster.ui.answer_input == nil
-				and draft.buf.text == "first message and more" and roster.ui.notice.text == "Your last reply is still on its way", draft.buf.text)
-			Reply.on_ack(draft, { status = outcome, gen = "g", at = os.time() })
-			open_with(roster)
-			local flight = (draft.flights or {})[1]
-			check(name .. " opens after the outcome (" .. outcome .. ")", roster.ui.answer_input ~= nil and flight ~= nil
-				and string.find(flight.text, "and more", 1, true) ~= nil, draft.buf.text)
-		end
-	end
-
-	-- A card's draft is older than its send: age ends no wait and marks nothing.
-	local function sending(text, sent, state)
-		local roster = block(HTML)
-		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
-		TextEdit.set(draft.buf, text)
-		draft.id, draft.state, draft.sent_text, draft.at = "s.2", state, sent, os.time() - 3600
-		H.clock += 1000
-		R.focus(roster, FIELD)
-		return roster, draft
-	end
-	local roster, draft = sending("first message and more", "first message", "sending")
-	check("an old draft just sent waits, with no warning", roster.ui.answer_input == nil and draft.state == "sending" and draft.flights == nil, draft.state)
-
-	-- A command omp works on has left the field: what is there waits in a row.
-	roster, draft = sending("next words", "/handoff", "confirming")
-	local flight = (draft.flights or {})[1]
-	check("a running /handoff keeps its state and the field opens", roster.ui.answer_input ~= nil and draft.state == "confirming"
-		and flight ~= nil and flight.text == "next words" and flight.state == "not_sent", draft.state)
-	Reply.on_ack(draft, { status = "sent", gen = "g", at = os.time() })
-	check("and takes its late outcome", draft.state == "sent" and draft.flights[1].text == "next words", draft.state)
-
-	-- An open Edit message holds no answer back: the question's field ends it
-	-- and keeps the edit and the reply it was put above.
-	local Resend = require("../../lib/resend")
-	local function editing(own)
-		local roster = block(HTML)
-		R.adopt(roster, copy(choice), os.time())
-		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
-		TextEdit.set(draft.buf, "earlier reply")
-		Resend.start(draft, "the sent message", "1.000")
-		if own then TextEdit.set(draft.buf, "the message, edited") end
-		return roster, draft
-	end
-	local function answers(roster)
+	local replies = {
+		["typed"] = function() end,
+		["with an image"] = function(draft) draft.buf.images = { "/tmp/shot.png" } end,
+		["on its way"] = function(draft) draft.id, draft.state, draft.sent_text = "s.1", "sending", "my long reply" end,
+		["held for a stop"] = function(draft) draft.stopping, draft.held_source = true, "typed" end,
+		["a command held for the turn's end"] = function(draft) draft.after_turn, draft.held_source = true, "typed" end,
+		["an edit of a sent message"] = function(draft)
+			Resend.start(draft, "the sent message", "1.000")
+			TextEdit.set(draft.buf, "the message, edited")
+		end,
+		["an edit under way"] = function(draft)
+			Resend.start(draft, "the sent message", "1.000")
+			draft.rewinding, draft.resend.going = os.time(), os.time()
+		end,
+	}
+	local function sends(roster, words)
 		local n = 0
 		for _, r in roster.outbox do
-			if r.act == "answer" and r.payload.text == "my answer" then n += 1 end
+			if (r.act == "send" or r.act == "answer") and r.payload ~= nil and type(r.payload.text) == "string"
+				and string.find(r.payload.text, words, 1, true) then n += 1 end
 		end
 		return n
 	end
-	local asking_roster, edit = editing(true)
-	R.perform(asking_roster, "answer-other", "101")
-	local rows = edit.flights or {}
-	check("a question's field ends an unstarted edit and keeps both texts", edit.resend == nil and #rows == 2
-		and rows[1].text == "earlier reply" and rows[2].text == "the message, edited", tostring(#rows))
-	asking_roster, edit = editing(false)
-	R.perform(asking_roster, "answer-other", "101")
-	check("an unedited prompt holds the reply already", #edit.flights == 1
-		and string.find(edit.flights[1].text, "earlier reply", 1, true) ~= nil)
-
-	-- omp's own field already open, with the edit still there.
-	local custom = copy(choice)
-	for _, agent in custom.agents do
-		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
-	end
-	asking_roster, edit = editing(true)
-	R.adopt(asking_roster, custom, os.time())
-	TextEdit.set(edit.buf, "my answer")
-	R.send(asking_roster, 101, nil)
-	check("an answer goes while an edit is open", answers(asking_roster) == 1, asking_roster.ui.notice and asking_roster.ui.notice.text)
-	check("and ends the edit, the reply under it in a row", edit.resend == nil and edit.flights ~= nil
-		and edit.flights[1].text == "earlier reply", edit.resend and "still editing")
-
-	-- The card no longer shows the message: the edit ends, the reply stays.
-	asking_roster, edit = editing(true)
-	local idle_now = copy(list)
-	for _, agent in idle_now.agents do
-		if agent.pane == 101 then agent.state, agent.lane, agent.dialog = "idle", "idle", nil end
-	end
-	R.adopt(asking_roster, idle_now, os.time())
-	R.send(asking_roster, 101, nil)
-	check("a message gone at send keeps the earlier reply", edit.resend == nil and edit.flights ~= nil
-		and edit.flights[1].text == "earlier reply" and edit.buf.text == "the message, edited", edit.buf.text)
-
-	for _, stage in { "going", "ready" } do
-		for name, value in { ["answer-other"] = "101", ["answer-note"] = "101:1" } do
-			asking_roster, edit = editing(true)
-			edit.rewinding, edit.resend.going, edit.resend.ready = os.time(), os.time(), if stage == "ready" then true else nil
-			R.perform(asking_roster, name, value)
-			check("an edit " .. stage .. " keeps the field from " .. name, asking_roster.ui.answer_input == nil and edit.resend ~= nil
-				and edit.buf.text == "the message, edited" and edit.flights == nil, edit.buf.text)
+	for field, opener in openers do
+		for how, set in replies do
+			local name = field .. " over a reply " .. how
+			local roster = block(HTML)
+			R.adopt(roster, copy(opener[1]), os.time())
+			local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+			TextEdit.set(draft.buf, "my long reply")
+			set(draft)
+			local before = copy(draft)
+			before.identity = nil
+			opener[2](roster)
+			local mine = shown(roster)
+			check("an empty field of its own: " .. name, mine ~= nil and mine ~= draft and mine.buf.text == "", mine and mine.buf.text)
+			TextEdit.insert(mine.buf, "an answer I drop")
+			R.perform(roster, "answer-back", "101")
+			check("Back drops what it held: " .. name, Field.typed(roster.ui, 101) == "" and sends(roster, "an answer I drop") == 0)
+			local after = roster.ui.drafts["101"]
+			check("and leaves the reply as it was: " .. name, after == draft and draft.buf.text == before.buf.text and draft.state == before.state
+				and draft.stopping == before.stopping and draft.after_turn == before.after_turn and (draft.resend ~= nil) == (before.resend ~= nil)
+				and (draft.buf.images ~= nil) == (before.buf.images ~= nil) and draft.flights == nil, draft.buf.text)
 		end
-		-- omp's own field is open already: Back leaves the edit its text.
-		asking_roster, edit = editing(true)
-		edit.rewinding, edit.resend.going, edit.resend.ready = os.time(), os.time(), if stage == "ready" then true else nil
-		R.adopt(asking_roster, copy(custom), os.time())
-		R.perform(asking_roster, "answer-back", "101")
-		check("Back leaves an edit " .. stage .. " its text", edit.buf.text == "the message, edited", edit.buf.text)
+	end
+
+	-- What comes late for the reply goes to the reply, never into the answer.
+	local late = {
+		["a rewound prompt"] = function(roster, now_list)
+			for _, agent in now_list.agents do
+				if agent.pane == 101 then agent.rewound = "Rewrite the parser in Rust" end
+			end
+			R.adopt(roster, now_list, os.time())
+			return "Rewrite the parser"
+		end,
+		["omp's guess"] = function(roster, now_list)
+			for _, agent in now_list.agents do
+				if agent.pane == 101 then agent.prediction = "Yes, go on" end
+			end
+			R.adopt(roster, now_list, os.time())
+			return "Yes, go on"
+		end,
+		["a failed command"] = function(roster)
+			local draft = roster.ui.drafts["101"]
+			Reply.on_ack(draft, { status = "failed", gen = "g", at = os.time(), detail = "omp refused", dispatch = { draft = "c.1", command = "btw" } } :: any)
+			return "/btw which branch"
+		end,
+		["a message taken back"] = function(roster)
+			local draft = roster.ui.drafts["101"]
+			draft.flights = { { id = "f", text = "fix the tests too", state = "queued", mode = "steer", at = 1 } } :: any
+			table.insert(roster.outbox, { id = "rc.1", act = "recall", pane = 101, gen = roster.ui.gen, at = os.time(), payload = { draft = "f", text = "fix the tests too" } })
+			R.absorb(roster, "rc.1", { status = "done", detail = "recalled", gen = roster.ui.gen, at = os.time() })
+			return "fix the tests too"
+		end,
+	}
+	local secret_form = string.gsub(HTML, 'type="text" name="comment"', 'type="password" name="comment"')
+	for _, html in { HTML, secret_form } do
+		for name, comes in late do
+			for _, typed in { "", "hunter2" } do
+				local roster = block(html)
+				local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+				-- A command that omp works on has left its field.
+				draft.id, draft.state, draft.sent_text = "c.1", "confirming", "/btw which branch"
+				H.clock += 1000
+				R.focus(roster, FIELD)
+				TextEdit.insert(shown(roster).buf, typed)
+				local words = comes(roster, copy(asked))
+				local own = name .. " beside " .. (if html == HTML then "a text field" else "a password field") .. " with " .. (if typed == "" then "nothing" else "text")
+				check("stays out of the answer: " .. own, shown(roster).buf.text == typed and roster.ui.answer_input ~= nil, shown(roster).buf.text)
+				R.perform(roster, "drawer-submit", "101")
+				check("also at Submit: " .. own, sends(roster, words) == 0)
+				for _, r in roster.outbox do
+					for _, f in if r.act == "answer" and r.payload.form ~= nil then r.payload.form.fields else {} do
+						assert(string.find(f.text .. f.own, words, 1, true) == nil, own .. " is in the answer")
+					end
+				end
+			end
+		end
+	end
+
+	-- An image that is still being saved goes to the field it was pasted in.
+	do
+		local roster = block(HTML)
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		local run, held_cb = H.tern.process.run, nil
+		H.tern.process.run = function(argv, _, cb)
+			if string.find(argv[2] or "", "clip%-image") then held_cb = cb elseif cb then cb({ status = 0, stdout = "", stderr = "" }, H.cx) end
+		end
+		R.adopt(roster, copy(idle_list), os.time())
+		R.select(roster, 101)
+		R.perform(roster, "reply", "101")
+		H.block.key(roster, { name = "paste", text = "" }, H.cx)
+		assert(held_cb ~= nil, "no image is being saved")
+		R.adopt(roster, copy(asked), os.time())
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		held_cb({ status = 0, stdout = "/tmp/simul/late.png\n", stderr = "" }, H.cx)
+		check("a late image joins its reply, not the answer", shown(roster).buf.text == "" and shown(roster).buf.images == nil
+			and draft.buf.images ~= nil and draft.buf.images[1] == "/tmp/simul/late.png", shown(roster).buf.text)
+		-- And one pasted into an answer goes nowhere once its question ended.
+		held_cb = nil
+		H.block.key(roster, { name = "paste", text = "" }, H.cx)
+		assert(held_cb ~= nil, "no second image is being saved")
+		R.adopt(roster, copy(idle_list), os.time())
+		roster.ui.notice = nil
+		held_cb({ status = 0, stdout = "/tmp/simul/later.png\n", stderr = "" }, H.cx)
+		H.tern.process.run = run
+		check("one for a question that ended says so", #draft.buf.images == 1 and roster.ui.notice ~= nil
+			and roster.ui.notice.text == "Its field is gone: the image is not attached", roster.ui.notice and roster.ui.notice.text)
+	end
+
+	-- The ask ends while its field has the keys: the next Return sends nothing.
+	for name, opener in openers do
+		for _, words in { "", "for the question" } do
+			for next_name, next_list in { ["nothing more"] = idle_list, ["another question"] = choice } do
+				if next_name == "another question" and opener[1] ~= asked then continue end
+				local own = name .. " with " .. (if words == "" then "nothing" else "text") .. ", then " .. next_name
+				local roster = block(HTML)
+				R.adopt(roster, copy(opener[1]), os.time())
+				opener[2](roster)
+				roster.ui.editing = 101
+				TextEdit.insert(shown(roster).buf, words)
+				roster.outbox, roster.ui.answers = {}, nil
+				R.adopt(roster, copy(next_list), os.time())
+				check("the keys leave it: " .. own, roster.ui.editing == nil, roster.ui.editing)
+				H.block.key(roster, { name = "enter" }, H.cx)
+				R.send(roster, 101, nil)
+				local draft = roster.ui.drafts["101"]
+				local row = if draft ~= nil and draft.flights ~= nil then draft.flights[1] else nil
+				check("nothing goes: " .. own, sends(roster, "for the question") == 0 and (draft == nil or draft.buf.text == ""))
+				check("typed text waits in a row: " .. own, (row ~= nil and row.text == words) == (words ~= ""), row and row.text)
+			end
+		end
+	end
+
+	-- The question ends while your answer is on its way: the keys leave its
+	-- field at once, and once only.
+	do
+		local custom = step("custom")
+		local next_question = copy(custom)
+		Model.by_pane(next_question.agents, 101).dialog.question = "Which color?"
+		local next_options = copy(choice)
+		Model.by_pane(next_options.agents, 101).dialog.question = "Which color?"
+		local function answering(more)
+			local roster = block(HTML)
+			R.adopt(roster, copy(custom), os.time())
+			H.clock += 1000
+			roster.ui.editing = 101
+			TextEdit.insert(shown(roster).buf, "alpha")
+			R.send(roster, 101, nil)
+			local id
+			for _, r in roster.outbox do if r.act == "answer" then id = r.id end end
+			assert(id ~= nil, "the answer goes")
+			R.absorb(roster, id, { status = "confirming", gen = roster.ui.gen, at = os.time() })
+			roster.ui.editing = 101
+			if more ~= nil then TextEdit.insert(shown(roster).buf, more) end
+			assert(Reply.in_flight(shown(roster)), "it is on its way")
+			local records = roster.outbox
+			roster.outbox = {}
+			return roster, id, records
+		end
+		for name, after in { ["the agent works"] = idle_list, ["the next question has its field open"] = next_question } do
+			local roster, id = answering(" or beta")
+			R.adopt(roster, copy(after), os.time())
+			check("the keys leave an answered field: " .. name, roster.ui.editing == nil, roster.ui.editing)
+			check("the next field is empty: " .. name, shown(roster).buf.text == "", shown(roster).buf.text)
+			R.send(roster, 101, nil)
+			check("and nothing goes: " .. name, #roster.outbox == 0, #roster.outbox)
+			local again = R.init(H.cx, copy(H.block.save(roster)))
+			check("the answer on its way comes back as one that is over: " .. name, (again.ui.fields["ended\1" .. id] or {}).ended == true and Field.sending(again.ui, 101))
+			R.absorb(roster, id, { status = "done", gen = roster.ui.gen, at = os.time() })
+			R.look(roster)
+			local flights = roster.ui.drafts["101"].flights
+			check("what you typed after it waits in a row: " .. name, flights ~= nil and #flights == 1 and flights[1].text == "or beta" and Field.typed(roster.ui, 101) == "",
+				flights and flights[1].text)
+		end
+		for _, status in { "done", "refused" } do
+			for name, after in { ["the reply"] = idle_list, ["the next question"] = next_options } do
+				local roster, id = answering(nil)
+				R.adopt(roster, copy(after), os.time())
+				R.absorb(roster, id, { status = status, gen = roster.ui.gen, at = os.time() })
+				if after == idle_list then roster.ui.editing = 101 else R.perform(roster, "answer-other", "101") end
+				local mine = shown(roster)
+				TextEdit.insert(mine.buf, "also ")
+				local held = roster.ui.answer_input
+				R.look(roster)
+				R.adopt(roster, copy(after), os.time())
+				check(name .. " keeps the keys after an answer is " .. status, roster.ui.editing == 101 and roster.ui.answer_input == held
+					and shown(roster) == mine and mine.buf.text == "also ", roster.ui.editing)
+				local draft = roster.ui.drafts["101"]
+				check("a refused answer is a row, a done one is not: " .. name .. ", " .. status,
+					(draft ~= nil and draft.flights ~= nil and draft.flights[1].text == "alpha") == (status == "refused"))
+			end
+		end
+
+		-- A refusal says why over the next question's open field.
+		do
+			local roster, id, records = answering(nil)
+			roster.outbox, roster.ui.open = records, 101
+			R.adopt(roster, copy(next_question), os.time())
+			roster.ui.editing = 101
+			TextEdit.insert(shown(roster).buf, "red")
+			roster.ui.notice = nil
+			R.absorb(roster, id, { status = "refused", gen = roster.ui.gen, at = os.time(), detail = "the question changed" })
+			check("a refused answer says why beside the next open field", roster.ui.notice ~= nil and roster.ui.notice.text == "Not answered: the question changed"
+				and shown(roster).buf.text == "red" and shown(roster).state == "draft", roster.ui.notice and roster.ui.notice.text)
+			-- The open field's own refusal stands above it.
+			roster, id, records = answering(nil)
+			roster.outbox, roster.ui.open, roster.ui.notice = records, 101, nil
+			R.absorb(roster, id, { status = "refused", gen = roster.ui.gen, at = os.time(), detail = "the question changed" })
+			check("the open field says its own refusal", roster.ui.notice == nil and shown(roster).state == "refused", roster.ui.notice and roster.ui.notice.text)
+		end
+
+		-- Its agent goes for good before the outcome.
+		do
+			local missing = copy(idle_list)
+			for i, agent in missing.agents do
+				if agent.pane == 101 then table.remove(missing.agents, i); break end
+			end
+			local roster, id = answering(" or beta")
+			R.adopt(roster, copy(idle_list), os.time())
+			R.look(roster)
+			R.adopt(roster, copy(missing), os.time())
+			roster.absent[101] = os.time() - Gone.LIMIT_S
+			roster.ui.notice = nil
+			R.absorb(roster, id, { status = "done", gen = roster.ui.gen, at = os.time() })
+			R.look(roster)
+			check("what you typed after an answer is told of once its agent is gone", roster.ui.notice ~= nil
+				and roster.ui.notice.text == "Not sent, the agent left the list: or beta", roster.ui.notice and roster.ui.notice.text)
+		end
+
+		-- Its agent closes or moves first.
+		local roster, id = answering(nil)
+		Field.leave(roster.ui, 101, true)
+		check("a closed agent's answer is not called unsent", Reply.unsent(roster.ui.drafts["101"], "the agent is closed") == "Delivery not confirmed, the agent is closed: alpha",
+			Reply.unsent(roster.ui.drafts["101"], "the agent is closed"))
+		local Moves = require("../../lib/moves")
+		roster, id = answering(nil)
+		local moved = copy(idle_list)
+		Model.by_pane(moved.agents, 101).pane = 7777
+		H.values[Moves.KEY] = Moves.record(nil, 101, 7777, os.time(), nil)
+		R.adopt(roster, copy(moved), os.time())
+		R.absorb(roster, id, { status = "done", gen = roster.ui.gen, at = os.time() })
+		R.look(roster)
+		R.adopt(roster, copy(moved), os.time())
+		H.values[Moves.KEY] = nil
+		check("an answer that arrived leaves no row on the new pane", roster.ui.drafts["7777"] == nil or roster.ui.drafts["7777"].flights == nil)
+	end
+
+	-- What you type in a form's field after a reload goes, after one more too.
+	do
+		local function form_text_of(roster)
+			for _, r in roster.outbox do
+				for _, field in if r.act == "answer" and r.payload.form ~= nil then r.payload.form.fields else {} do
+					if field.kind == "text" then return field.text end
+				end
+			end
+			return nil
+		end
+		for how, leave in {
+			["at Submit"] = function() end,
+			["left for an option"] = function(r) R.perform(r, "answer-field", "101:1:2") end,
+		} do
+			local roster = block(HTML)
+			H.clock += 1000
+			R.focus(roster, FIELD)
+			roster = R.init(H.cx, copy(H.block.save(roster)))
+			R.adopt(roster, copy(asked), os.time())
+			roster.ui.editing = 101
+			TextEdit.insert(shown(roster).buf, "typed later")
+			R.perform(roster, "text-leave", "101")
+			H.clock += 1000
+			R.focus(roster, FIELD)
+			check("a tap keeps it: " .. how, shown(roster).buf.text == "typed later", shown(roster).buf.text)
+			roster = R.init(H.cx, copy(H.block.save(roster)))
+			R.adopt(roster, copy(asked), os.time())
+			roster.outbox = {}
+			leave(roster)
+			R.perform(roster, "drawer-submit", "101")
+			check("text typed between two reloads goes: " .. how, form_text_of(roster) == "typed later", form_text_of(roster))
+		end
+
+		-- A look that cannot read the question keeps the card's answers.
+		local roster = block(HTML)
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		TextEdit.insert(shown(roster).buf, "on the card")
+		R.perform(roster, "answer-field", "101:1:2")
+		local blind = copy(asked)
+		Model.by_pane(blind.agents, 101).dialog = nil
+		R.adopt(roster, copy(blind), os.time())
+		R.adopt(roster, copy(asked), os.time())
+		roster.outbox = {}
+		R.perform(roster, "drawer-submit", "101")
+		check("a look with no readable question keeps the answers", form_text_of(roster) == "on the card", form_text_of(roster))
+		local later = copy(blind)
+		Model.by_pane(later.agents, 101).since += 1
+		roster = block(HTML)
+		R.perform(roster, "answer-field", "101:1:2")
+		R.adopt(roster, later, os.time())
+		check("but not over a later wait", roster.forms[101] == nil)
+
+		-- A form's Submit ends an edit of a sent message that did not start.
+		roster = block(HTML)
+		R.adopt(roster, copy(idle_list), os.time())
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		Resend.start(draft, "the sent message", "1.000")
+		TextEdit.set(draft.buf, "the message, edited")
+		R.adopt(roster, copy(asked), os.time())
+		check("a question leaves the edit open", draft.resend ~= nil)
+		R.perform(roster, "drawer-submit", "101")
+		check("a form's Submit ends it, with its text kept", draft.resend == nil and draft.buf.text == "the message, edited", draft.buf.text)
+	end
+
+	-- A reload keeps a selection in a question's field.
+	do
+		local roster = block(HTML)
+		R.adopt(roster, copy(step("custom")), os.time())
+		roster.ui.editing = 101
+		local buf = shown(roster).buf
+		TextEdit.insert(buf, "alpha")
+		buf.anchor = 0
+		local again = R.init(H.cx, copy(H.block.save(roster)))
+		R.adopt(again, copy(step("custom")), os.time())
+		check("a selection in an answer comes back", shown(again).buf.text == "alpha" and shown(again).buf.anchor == 0, shown(again).buf.anchor)
+	end
+
+	-- Another card's field changes nothing of this one's.
+	do
+		local other
+		local two = copy(choice)
+		for _, agent in two.agents do
+			if other == nil and agent.pane ~= 101 and agent.crew == nil then
+				agent.state, agent.lane, agent.dialog = "waiting_input", "needs", { question = "Which one?", options = { "a", "b" }, live = { step = "question", multi = false, picked = {}, other = true } }
+				other = agent.pane
+			end
+		end
+		local after = copy(two)
+		for _, agent in after.agents do
+			if agent.pane == 101 or agent.pane == other then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
+		end
+		local roster = block(HTML)
+		R.adopt(roster, copy(two), os.time())
+		R.perform(roster, "answer-other", "101")
+		TextEdit.insert(shown(roster).buf, "my long answer")
+		R.perform(roster, "answer-other", tostring(other))
+		TextEdit.insert(shown(roster, other).buf, "the other one")
+		R.adopt(roster, copy(after), os.time())
+		check("an answer waits while you answer another card", shown(roster).buf.text == "my long answer" and shown(roster, other).buf.text == "the other one",
+			shown(roster).buf.text)
+	end
+
+	-- A note that did not go waits in a row when you open a note again.
+	for _, option in { "1", "2" } do
+		local roster = block(HTML)
+		R.adopt(roster, copy(choice), os.time())
+		R.perform(roster, "answer-note", "101:1")
+		local mine = shown(roster)
+		TextEdit.insert(mine.buf, "note for no")
+		mine.state, mine.detail, mine.sent_text = "refused", "Not sent: omp did not take it", "note for no"
+		roster.outbox, roster.ui.answers = {}, nil
+		R.adopt(roster, copy(choice), os.time())
+		R.perform(roster, "answer-note", "101:" .. option)
+		local draft = roster.ui.drafts["101"]
+		check("a note that did not go is kept, then option " .. option, shown(roster).buf.text == "" and shown(roster).state == "draft"
+			and draft ~= nil and draft.flights ~= nil and draft.flights[1].text == "note for no" and draft.flights[1].state == "refused", shown(roster).buf.text)
+	end
+
+	-- The agent goes for good, or runs on in a new pane.
+	do
+		local missing = copy(idle_list)
+		for i, agent in missing.agents do
+			if agent.pane == 101 then table.remove(missing.agents, i); break end
+		end
+		local roster = block(HTML)
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		TextEdit.insert(shown(roster).buf, "typed for it")
+		R.look(roster)
+		R.adopt(roster, copy(missing), os.time())
+		roster.absent[101] = os.time() - Gone.LIMIT_S
+		roster.ui.notice = nil
+		R.look(roster)
+		check("what you typed for an agent that is gone is told of", roster.ui.notice ~= nil
+			and roster.ui.notice.text == "Not sent, the agent left the list: typed for it" and next(roster.ui.fields) == nil, roster.ui.notice and roster.ui.notice.text)
+
+		local Moves = require("../../lib/moves")
+		roster = block(HTML)
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		TextEdit.insert(shown(roster).buf, "typed for it")
+		local moved = copy(idle_list)
+		for _, agent in moved.agents do
+			if agent.pane == 101 then agent.pane = 7777 end
+		end
+		H.values[Moves.KEY] = Moves.record(nil, 101, 7777, os.time(), nil)
+		R.adopt(roster, moved, os.time())
+		H.values[Moves.KEY] = nil
+		local draft = roster.ui.drafts["7777"]
+		check("it moves with the agent as a row", draft ~= nil and draft.flights ~= nil and draft.flights[1].text == "typed for it"
+			and next(roster.ui.fields) == nil, draft and draft.buf.text)
+	end
+
+	-- A pick that waits on the dialog waits for your answer to land.
+	do
+		local AfterDialog = require("../../lib/after_dialog")
+		local roster = block(HTML)
+		R.adopt(roster, copy(step("custom")), os.time())
+		local mine = shown(roster)
+		mine.state, mine.id, mine.sent_text = "sending", "a.1", "my answer"
+		local agent = copy(Model.by_pane(idle_list.agents, 101))
+		roster.ui.after_dialog = { ["101"] = { act = "cmd", value = "101:compact", session = agent.omp_session, at = os.time() } }
+		check("a waiting pick lets the answer land first", AfterDialog.due(roster.ui, { agent }, function() return true end) == nil)
+		mine.state = "sent"
+		check("then it is due", AfterDialog.due(roster.ui, { agent }, function() return true end) ~= nil)
+	end
+
+	-- The text a form's field opened with is no text of yours.
+	do
+		local roster = block(HTML)
+		local prefilled = copy(asked)
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		local mine = shown(roster)
+		TextEdit.set(mine.buf, "Ship it to everyone")
+		mine.seed = "Ship it to everyone"
+		R.adopt(roster, copy(idle_list), os.time())
+		local draft = roster.ui.drafts["101"]
+		check("the text a field opened with goes with its question", draft == nil or (draft.buf.text == "" and draft.flights == nil))
+		R.adopt(roster, prefilled, os.time())
+	end
+
+	-- A reload keeps each text at its field; a password goes.
+	for _, html in { HTML, secret_form } do
+		local roster, save, reload = block(html)
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, "my long reply")
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		TextEdit.insert(shown(roster).buf, "hunter2")
+		local saved = save()
+		check("no old Simul reads the reply as the answer", saved.view_state.choices.answer_input == nil)
+		roster = reload()
+		R.adopt(roster, copy(asked), os.time())
+		check("the reply comes back as the reply", roster.ui.drafts["101"].buf.text == "my long reply")
+		check(if html == HTML then "and the answer as the answer" else "and the password is gone",
+			Field.typed(roster.ui, 101) == (if html == HTML then "hunter2" else "") and holds(saved, "hunter2") == (html == HTML))
+	end
+
+	-- What a Simul up to 0.485.0 saved: one text for both.
+	for name, case in {
+		["its question still asks"] = { asked, "", "typed for the form" },
+		["its question is gone"] = { idle_list, "typed for the form", "" },
+	} do
+		local roster, save, reload = block(HTML)
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		local input = copy(roster.ui.answer_input)
+		input.seed = ""
+		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
+		TextEdit.set(draft.buf, "typed for the form")
+		local saved = save()
+		saved.fields, saved.view_state.choices.question_field, saved.view_state.choices.answer_input = nil, nil, input
+		roster = reload()
+		R.adopt(roster, copy(case[1]), os.time())
+		check("an older save, " .. name, roster.ui.drafts["101"].buf.text == case[2] and Field.typed(roster.ui, 101) == case[3],
+			roster.ui.drafts["101"].buf.text .. " / " .. Field.typed(roster.ui, 101))
 	end
 
 	-- The pen over text typed for a console: it waits in a row with its
@@ -667,20 +993,6 @@ function Cases.run(R)
 	check("a row that did not go holds no edit back", sends_roster.ui.notice == nil
 		or sends_roster.ui.notice.text ~= "Wait for the current send to finish, then send your edit", sends_roster.ui.notice and sends_roster.ui.notice.text)
 
-	-- Back never empties a reply that is on its way.
-	local away = block(HTML)
-	R.adopt(away, copy(choice), os.time())
-	local sending = Reply.draft(away.ui, Model.by_pane(away.list.agents, 101), os.time())
-	TextEdit.set(sending.buf, "my whole long reply")
-	sending.id, sending.state, sending.sent_text = "s.3", "sending", "my whole long reply"
-	local custom_now = copy(choice)
-	for _, agent in custom_now.agents do
-		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
-	end
-	R.adopt(away, custom_now, os.time())
-	R.perform(away, "answer-back", "101")
-	check("Back keeps a reply on its way", sending.buf.text == "my whole long reply", sending.buf.text)
-
 	-- A quick reply on its way is not in the field: a form's field empties all
 	-- the same, and a password never stays, is saved or goes with a Send.
 	local secret_html2 = string.gsub(HTML, 'type="text" name="comment"', 'type="password" name="comment"')
@@ -701,7 +1013,7 @@ function Cases.run(R)
 		draft.id, draft.state, draft.sent_text = "q.1", "sending", "continue"
 		H.clock += 1000
 		R.focus(roster, FIELD)
-		TextEdit.insert(draft.buf, "hunter2")
+		TextEdit.insert(shown(roster).buf, "hunter2")
 		close(roster)
 		local saved = save()
 		if name == "a reload" then
@@ -722,40 +1034,16 @@ function Cases.run(R)
 		check("and no Send holds it (" .. name .. ")", not sent)
 	end
 
-	-- omp's own field, with a quick reply on its way, holds no reply of yours.
-	local own_field = block(HTML)
-	R.adopt(own_field, copy(choice), os.time())
-	local quick_draft = Reply.draft(own_field.ui, Model.by_pane(own_field.list.agents, 101), os.time())
-	quick_draft.id, quick_draft.state, quick_draft.sent_text = "q.2", "sending", "continue"
-	local custom_quick = copy(choice)
-	for _, agent in custom_quick.agents do
-		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
-	end
-	R.adopt(own_field, custom_quick, os.time())
-	TextEdit.set(quick_draft.buf, "an answer I drop")
-	R.perform(own_field, "answer-back", "101")
-	check("Back from omp's field empties it beside a quick reply on its way", quick_draft.buf.text == "", quick_draft.buf.text)
-
-	-- A reply you changed while it was on its way stays over Back.
-	local changed_roster = block(HTML)
-	R.adopt(changed_roster, copy(choice), os.time())
-	local changed_draft = Reply.draft(changed_roster.ui, Model.by_pane(changed_roster.list.agents, 101), os.time())
-	TextEdit.set(changed_draft.buf, "my own long reply")
-	changed_draft.id, changed_draft.state, changed_draft.sent_text = "s.4", "sending", "my long reply"
-	R.adopt(changed_roster, copy(custom_quick), os.time())
-	R.perform(changed_roster, "answer-back", "101")
-	check("Back keeps a reply you changed while it was on its way", changed_draft.buf.text == "my own long reply", changed_draft.buf.text)
-
 	-- No row's pencil moves a password out of its field.
 	local typing = block(secret_html2)
 	H.clock += 1000
 	R.focus(typing, FIELD)
-	local pw = typing.ui.drafts["101"]
+	local pw = shown(typing)
 	TextEdit.insert(pw.buf, "hunter2")
-	pw.flights = { { id = "f", text = "yes", state = "not_sent", at = 1, console = { id = "c1", text = "yes" } } }
+	local over = Reply.draft(typing.ui, Model.by_pane(typing.list.agents, 101), os.time())
+	over.flights = { { id = "f", text = "yes", state = "not_sent", at = 1, console = { id = "c1", text = "yes" } } }
 	R.perform(typing, "recall", "101:f")
-	check("a row's pencil leaves a password field alone", pw.buf.text == "hunter2" and pw.secret == true and #pw.flights == 1
-		and typing.ui.notice.text == "Finish the password field first", pw.buf.text)
+	check("a row's pencil leaves a password field alone", pw.buf.text == "hunter2" and pw.secret == true, pw.buf.text)
 
 	-- A field after a password field takes no password mark along.
 	local marked = block(secret_html2)
@@ -777,96 +1065,6 @@ function Cases.run(R)
 	check("Cancel after the pencil deletes no console text", edited.resend == nil and edited.buf.text == "yes"
 		and Reply.console(edited) == "c1" and edited.flights[1].text == "the edit", edited.buf.text)
 
-	-- However the reply is changed under omp's field, Back keeps what stands
-	-- there: also after a reload, and after an earlier field of the card.
-	local noted = copy(choice)
-	for _, agent in noted.agents do
-		if agent.pane == 101 then agent.dialog.live = { step = "note", multi = false, picked = {}, other = true } end
-	end
-	for name, case in {
-		["a backspace"] = { "my whole long repl" },
-		["a change in the middle"] = { "my whole x long reply" },
-		["a reload"] = { "my whole long repl", reload = true },
-		["an earlier field of the card"] = { "my whole long repl", earlier = true },
-	} do
-		local roster, save, reload = block(HTML)
-		R.adopt(roster, copy(choice), os.time())
-		if case.earlier then
-			R.perform(roster, "answer-other", "101")
-			R.adopt(roster, copy(custom_quick), os.time())
-			R.perform(roster, "answer-back", "101")
-			R.adopt(roster, copy(choice), os.time())
-			roster.ui.answers = nil
-		end
-		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
-		TextEdit.set(draft.buf, "my whole long reply")
-		R.adopt(roster, copy(noted), os.time())
-		TextEdit.set(draft.buf, case[1])
-		if case.reload then
-			save()
-			roster = reload()
-			R.adopt(roster, copy(noted), os.time())
-			draft = roster.ui.drafts["101"]
-		end
-		R.perform(roster, "answer-back", "101")
-		local flight = (draft.flights or {})[1]
-		check("Back keeps a reply after " .. name, flight ~= nil and flight.text == case[1], flight and flight.text or draft.buf.text)
-	end
-
-	-- A field this card asked for had its reply set aside: the text typed into
-	-- it, also before omp shows it, goes with Back.
-	local own_card = block(HTML)
-	R.adopt(own_card, copy(choice), os.time())
-	R.perform(own_card, "answer-other", "101")
-	-- A list that still shows the question comes before omp's field.
-	R.adopt(own_card, copy(choice), os.time())
-	local card_draft = own_card.ui.drafts["101"]
-	TextEdit.set(card_draft.buf, "an answer I drop")
-	R.adopt(own_card, copy(custom_quick), os.time())
-	-- omp took the pick: the answer is no longer on its way.
-	for _, r in own_card.outbox do
-		if r.act == "answer" then R.absorb(own_card, r.id, { status = "done", gen = r.gen, at = os.time() }) end
-	end
-	R.adopt(own_card, copy(custom_quick), os.time())
-	R.perform(own_card, "answer-back", "101")
-	check("Back drops an answer typed into the card's own field", card_draft.buf.text == "" and card_draft.flights == nil, card_draft.buf.text)
-
-	-- A second Back, after the changed reply's send failed, keeps it too.
-	local twice = block(HTML)
-	R.adopt(twice, copy(choice), os.time())
-	local failed_draft = Reply.draft(twice.ui, Model.by_pane(twice.list.agents, 101), os.time())
-	TextEdit.set(failed_draft.buf, "my own reply")
-	failed_draft.id, failed_draft.state, failed_draft.sent_text = "s.5", "sending", "my reply"
-	R.adopt(twice, copy(custom_quick), os.time())
-	R.perform(twice, "answer-back", "101")
-	-- omp refuses the Back, and the send does not arrive.
-	for _, r in twice.outbox do
-		if r.act == "answer" then R.absorb(twice, r.id, { status = "refused", gen = r.gen, at = os.time() }) end
-	end
-	Reply.on_ack(failed_draft, { status = "not_sent", gen = "g", at = os.time() })
-	R.adopt(twice, copy(custom_quick), os.time())
-	R.perform(twice, "answer-back", "101")
-	local moved_row = (failed_draft.flights or {})[1]
-	check("a second Back keeps a changed reply whose send failed", moved_row ~= nil and moved_row.text == "my own reply", failed_draft.buf.text)
-
-	-- Back from omp's own field keeps the reply that was there before it.
-	local own = copy(choice)
-	for _, agent in own.agents do
-		if agent.pane == 101 then agent.dialog.live = { step = "custom", multi = false, picked = {}, other = true } end
-	end
-	for _, before in { true, false } do
-		local roster = block(HTML)
-		R.adopt(roster, copy(choice), os.time())
-		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
-		if before then TextEdit.set(draft.buf, "my long typed reply") end
-		R.adopt(roster, copy(own), os.time())
-		if not before then TextEdit.set(draft.buf, "an answer I drop") end
-		R.adopt(roster, copy(own), os.time())
-		R.perform(roster, "answer-back", "101")
-		local flight = (draft.flights or {})[1]
-		check("Back from omp's field, a reply typed " .. (if before then "before it stays" else "in it goes"),
-			draft.buf.text == "" and (flight ~= nil) == before, draft.buf.text)
-	end
 	FA.source = function() return Form.parse(HTML) end
 end
 

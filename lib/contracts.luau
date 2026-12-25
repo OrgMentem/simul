@@ -1910,11 +1910,20 @@ export type Resend = {
 	-- The Rewound.key of the message omp gave back: the send stands for it.
 	key: string?,
 }
+-- The question a field of the card is for (Model.holds): its words, and for a
+-- form the form and its card.
+export type Asked = { question: string, form: string?, card: string? }
 export type Draft = {
 	pane: number,
+	-- A question's field (lib/field.luau): the question, and the text the field
+	-- opened with.
+	asked_by: Asked?,
+	seed: string?,
+	-- Its question ended with the answer still on its way (Field.settle).
+	ended: boolean?,
 	-- The field's text that a notice said did not go (not saved).
 	told: string?,
-	-- The field was edited for a console, or held a form's password: no notice
+	-- The field was edited for a console: no notice
 	-- repeats this draft's words (`Reply.lost`) until `Reply.lapse`.
 	private: boolean?,
 	-- The field's earlier texts that were for a console, each to its console, for
@@ -2011,7 +2020,6 @@ export type Draft = {
 	-- when lib/commands.luau `check` returns "hold".
 	missed: boolean?, -- a hold's agent was missing from a list (roster.luau `send_stopped`)
 	waits_at: number?, -- epoch s a hold began to wait for another send of this draft
-	before_field: string?, -- the reply that was in the field when omp opened its own (not saved)
 	after_turn: boolean?,
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
@@ -2133,6 +2141,10 @@ export type PageUi = { name: string, edit: any?, confirm: { cwd: string, path: s
 -- a mark unfolded it (`auto`: a phone keeps it behind its ask button), and
 -- the request whose quote it shows.
 export type AskUi = { key: string, folded: boolean?, auto: boolean?, quote: number? }
+-- The question's field that a card has open (`Ui.answer_input`). `seed`, the
+-- text it opened with, is of a state saved up to 0.485.0; now its draft has it.
+export type AnswerInput = { pane: number, question: string, key: string, before: Dialog?, group: number?, form: string?, card: string?, seed: string?, secret: boolean? }
+
 export type Ui = {
 	return_touch: boolean?,
 	-- omp's approval each card asks for (C.Live.key) and when the list first
@@ -2240,7 +2252,8 @@ export type Ui = {
 	-- The working agent whose send waits for you to pick how omp takes it
 	-- (Mode): its card shows the choices in place of the send button. Saved.
 	choosing: number?,
-	drafts: { [string]: Draft }, -- by pane
+	drafts: { [string]: Draft }, -- the agents' replies, by pane
+	fields: { [string]: Draft }?, -- the questions' fields (lib/field.luau)
 	sheet: Sheet?,
 	-- The new-agent form that just closed, drawn as it slides down for
 	-- C.TIME.leave_ms (`is-leaving`); then nil. Not saved.
@@ -2259,11 +2272,14 @@ export type Ui = {
 	-- the last tap went (`at`, epoch s). Not saved.
 	deck_undo: { [string]: { ask: string, next: number, all: boolean?, behind: number?, at: number } }?,
 	-- The tapped dialog field keeps its key while omp changes dialog steps.
-	-- One active field is enough: the roster has one text cursor. Saved.
+	-- One active field is enough: the roster has one text cursor. Saved as
+	-- `question_field` (lib/view_state.luau); its text is in `fields`.
 	-- `before`: the options step the field opened from (a note or Other…).
 	-- `group`: a form option's note on the card, the field (in the shown tab)
 	-- it is on (lib/form_answers.luau).
-	answer_input: { pane: number, question: string, key: string, before: Dialog?, group: number?, form: string?, card: string?, seed: string?, secret: boolean? }?,
+	answer_input: AnswerInput?,
+	-- The open field that a Simul up to 0.485.0 saved (Field.adopt_old).
+	old_input: AnswerInput?,
 	-- A tap on a form the card could not take (no `ask` call's form for it,
 	-- or one that does not match what the pane shows): the open card says
 	-- so above the drawer's buttons while that ask (its drawer's root `id`)

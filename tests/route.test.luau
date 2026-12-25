@@ -313,7 +313,12 @@ do
 	check("p is Every step on the card's rewind, and the view switch on omp's page", on_card["Every step"] == true and on_card["Prompts, or every step"] == nil
 		and on_page["Prompts, or every step"] == true and on_page["Every step"] == nil)
 	-- The field for your own answer is an editor without quick replies.
-	local typing = at(custom, { editing = 102, open = 102, drafts = { ["102"] = draft(102, "mine") } })
+	local typing = at(custom, { editing = 102, open = 102 })
+	typing.ui.drafts["102"] = draft(102, "a reply")
+	local Field = require("../lib/field")
+	for _, a in typing.list.agents do
+		if a.pane == 102 then Field.of(typing.ui, a, 1000).buf.text = "mine" end
+	end
 	local state = Route.state(typing)
 	check("your own answer's field takes the keys", state.editing and state.answer_line and act_of(Route.key(state, { name = "enter", meta = true })) == "send")
 	check("esc in omp's open field closes it, back to the options", act_of(Route.key(state, { name = "escape" })) == "answer-back")

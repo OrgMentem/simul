@@ -792,6 +792,17 @@ do
 	check("a field that changed keeps all and sends nothing", #sent == 0 and not V.held(roster.ui, 7) and draft.buf.text == "Go on. and this", tostring(sent[1]))
 end
 
+-- The agent asks something while the step runs: the message is no answer.
+do
+	local roster, agent, _, sent, advance = stepping()
+	local draft = Reply.draft(roster.ui, agent, 1)
+	draft.state, draft.last_sent = "sent", "/compact remote"
+	agent.state = "waiting_input"
+	agent.dialog = { question = "Ship it?", options = {}, live = { step = "custom", multi = false, picked = {}, other = true } }
+	advance(1000)
+	check("a held message never goes to a question", #sent == 0 and not V.held(roster.ui, 7) and draft.buf.text == "Go on.", tostring(sent[1]))
+end
+
 -- Another message during the judge's wait takes the field's own message's
 -- place: that one stays, and says so. Your own new Send says nothing.
 do

@@ -277,12 +277,12 @@ do
 	Sheet.act({ ui = focus_ui, list = { agents = { focused } } }, "compact-open", "4:now", function() end)
 	check("a note names the reply field's text a summary takes as its focus",
 		has(text(Sheet.layer({ ui = focus_ui, list = { agents = { focused } }, now = NOW, compact = compact }, focused)), "Focus for a summary: “keep the parser notes”"))
-	for _, mark in { "private", "secret" } do
+	do
 		local own: any = focus_ui.drafts[tostring(focused.pane)]
-		own[mark] = true
+		own.private = true
 		local drawn = text(Sheet.layer({ ui = focus_ui, list = { agents = { focused } }, now = NOW, compact = compact }, focused))
-		own[mark] = nil
-		check("words typed for a console or a password are no focus (" .. mark .. ")", not has(drawn, "keep the parser notes"))
+		own.private = nil
+		check("words typed for a console are no focus", not has(drawn, "keep the parser notes"))
 	end
 	local plan = { "smolscan", "snapcompact", "shake" }
 	local send, send_layer = rows(agent({ cache = COLD, context = 0.4, context_tokens = 400000, cold_plan = plan }), "send")

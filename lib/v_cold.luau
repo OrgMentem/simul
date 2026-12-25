@@ -270,6 +270,12 @@ local function deliver(roster: any, pane: number, pending: any)
 		redraw(roster)
 		return
 	end
+	-- It asks now: the message is no answer. It stays in the reply field.
+	if agent.state == "waiting_input" then
+		stop(roster, pane, "the agent asks something now")
+		redraw(roster)
+		return
+	end
 	-- The card asks something else now (`still`): the send goes nowhere and
 	-- leaves neither its text nor a bypass behind. So does a field that
 	-- changed with no key of V.key's (an image, a long paste, a quote): it

@@ -164,7 +164,7 @@ function O.chip(ctx: any, field: string): any?
 		attrs = { ["aria-label"] = label } }, kids), "inbox-add=" .. field .. "|" .. state.rev)
 end
 
--- The field `field` names now: its buffer, and for a reply its draft and
+-- The field `field` names now: its buffer, and for a card's its draft and
 -- agent. Nil when the form is closed or the card is gone.
 local function field_of(ui: any, field: string, hooks: any): (any, any, any)
 	if field == "f" then
@@ -174,7 +174,7 @@ local function field_of(ui: any, field: string, hooks: any): (any, any, any)
 	end
 	local agent = hooks.agent(tonumber(string.match(field, "^r(%d+)$")))
 	if agent == nil then return nil end
-	local draft = require("./reply").draft(ui, agent, os.time())
+	local draft = require("./field").of(ui, agent, os.time())
 	return draft.buf, draft, agent
 end
 
@@ -208,7 +208,7 @@ function O.perform(ui: any, value: string?, hooks: any)
 		end
 	end
 	-- A send from the field meanwhile would go without the image.
-	local to = field_of(ui, field :: string, hooks)
+	local to, tapped = field_of(ui, field :: string, hooks)
 	local came = if to ~= nil then hooks.hold(to) else nil
 	Inbox.take(names, function(moved: { Inbox.Taken }, failed: string?)
 		if came ~= nil then came() end
@@ -233,7 +233,12 @@ function O.perform(ui: any, value: string?, hooks: any)
 			hooks.render()
 			return
 		end
+		-- The field you tapped, though the card may show another one now.
 		local buf, draft, agent = field_of(ui, field :: string, hooks)
+		local shows = draft == tapped
+		if tapped ~= nil and not shows then
+			buf, draft = if hooks.agent(tapped.pane) ~= nil and require("./field").alive(ui, tapped) then tapped.buf else nil, tapped
+		end
 		if buf == nil then
 			-- The form closed or the agent went while the files moved: they go
 			-- back to the inbox and are offered again.
@@ -253,10 +258,10 @@ function O.perform(ui: any, value: string?, hooks: any)
 		if agent ~= nil then
 			-- A field opens only over nothing, on the card that is still open:
 			-- never away from the one you type in.
-			if ui.editing == nil and not ui.search_open and require("./contracts").card_on_screen(ui, agent.pane) then
+			if shows and ui.editing == nil and not ui.search_open and require("./contracts").card_on_screen(ui, agent.pane) then
 				hooks.open_field(agent)
 			end
-			if ui.editing == agent.pane then
+			if shows and ui.editing == agent.pane then
 				hooks.reveal(agent)
 			else
 				hooks.notice("The inbox image" .. (if #moved > 1 then "s went" else " went") .. " to " .. require("./simul").short_title(agent.title) .. "’s reply")

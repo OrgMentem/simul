@@ -457,16 +457,17 @@ return { run = function(R)
 		local kept = saved_row ~= nil and saved_row.drafts[1] or nil
 		T.check("the saved draft is under the new pane (" .. i .. ")", kept ~= nil and kept.pane == 7777 and kept.text == want)
 	end
-	-- A password typed for a form field does not move with the draft.
+	-- A password typed for a form's field does not move with the reply.
 	for i, typed in { "", "Newer words." } do
 		H.values[Moves.KEY] = nil
 		cx = table.clone(H.cx)
 		cx.pane = 940 + i
 		local block = H.block.init(cx, {}, nil)
 		R.adopt(block, copy(list), now)
-		local held = Reply.draft(block.ui, list.agents[2], now)
+		local held = Reply.blank(list.agents[2], now)
 		Reply.replace(held, "hunter2")
-		held.secret = true
+		held.secret, held.asked_by = true, { question = "Which key?" }
+		block.ui.fields["101 key"] = held
 		local moved = copy(list)
 		for _, a in moved.agents do
 			if a.pane == 101 then a.pane = 7777 end
@@ -479,7 +480,8 @@ return { run = function(R)
 		R.adopt(block, copy(moved), os.time())
 		local draft = block.ui.drafts["7777"]
 		local text = if draft ~= nil then draft.buf.text else ""
-		T.check("a password does not move into a reply (" .. i .. ")", text == typed and block.ui.drafts["101"] == nil, text)
+		T.check("a password does not move into a reply (" .. i .. ")", text == typed and block.ui.drafts["101"] == nil
+			and (draft == nil or draft.flights == nil), text)
 	end
 	-- Text that goes later by itself takes no old text with it, and the old
 	-- card's own hold ends with why.

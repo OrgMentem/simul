@@ -24,7 +24,6 @@ local Form = require("./form")
 local simul = require("./simul")
 local Progress = require("./progress")
 local OmpWords = require("./omp_words")
-local Reply = require("./reply")
 
 local FormAnswers = {}
 
@@ -942,6 +941,11 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local shown = if agent ~= nil then agent.dialog else nil
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
+		-- The question could not be read this time: the same wait of the same
+		-- session still asks it (as lib/field.luau `sync` waits).
+		if live == nil and agent ~= nil and agent.state == "waiting_input" and agent.omp_session == state.session and agent.since == state.since then
+			continue
+		end
 		local source = FormAnswers.source(pane)
 		local was, now = ask_of(state.truth), ask_of(truth)
 		local same = live ~= nil
@@ -1060,12 +1064,6 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 		states[item.pane] = state
 	end
 	return left
-end
-
--- Takes a password field's text out of the reply draft that held it while the
--- card's field was open (`Draft.secret`).
-function FormAnswers.forget_secret(draft: C.Draft)
-	Reply.empty(draft)
 end
 
 return FormAnswers

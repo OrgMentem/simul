@@ -1107,7 +1107,7 @@ function Cases.side_question(R)
 		check("the card receives its program from the window",a.program == program)
 		local r = R.init(H.cx,nil)
 		R.adopt(r,list,os.time())
-		return r, a, Reply.draft(r.ui,a,os.time())
+		return r, a, (require("../../lib/field").of(r.ui,a,os.time()))
 	end
 	local function submitted(r,d)
 		for _,record in r.outbox do
@@ -1280,9 +1280,10 @@ function Cases.form_states(R)
 		rr.forms[104]=store
 		F.show(store,aa)
 		rr.ui.editing=104
-		rr.ui.answer_input={pane=104,question=aa.dialog.question,key="f3",seed=aa.dialog.live.fields[3].value}
-		local draft=Reply.draft(rr.ui,aa,os.time())
+		rr.ui.answer_input={pane=104,question=aa.dialog.question,key="f3"}
+		local draft=require("../../lib/field").of(rr.ui,aa,os.time())
 		TextEdit.set(draft.buf,aa.dialog.live.fields[3].value)
+		draft.seed=draft.buf.text
 		return rr,store,draft
 	end
 	r,state=folded_editor()

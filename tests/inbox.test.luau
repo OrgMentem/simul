@@ -139,7 +139,9 @@ local hooks = {
 }
 local Reply = require("../lib/reply")
 local real_draft = Reply.draft
-Reply.draft = function() return { buf = { text = "" } } end
+local one = { pane = 7, buf = { text = "" } } :: any
+ui.drafts = { ["7"] = one }
+Reply.draft = function() return one end
 Offer.perform(ui, "r7|0", hooks)
 check("d: a stale tap does nothing", #runs == 1 and #Offer.waiting() == 3)
 local value = string.match(act or "", "^inbox%-add=(.*)$")

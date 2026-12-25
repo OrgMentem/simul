@@ -1135,17 +1135,28 @@ for name, act in {
 	end
 end
 
--- A dialog's field waits for a send that may still need the field's text: a
+-- A row taken back waits for a send that may still need the field's text: a
 -- command too, until it has left the field.
 do
 	local draft = Reply.draft(new_ui(), agent(9), 1000)
 	draft.state, draft.sent_text = "confirming", "/handoff"
 	Reply.replace(draft, "/handoff and more")
 	check("field waits: for a command still in the field", Reply.field_waits(draft))
-	Reply.set_aside(draft, "a")
-	check("set aside: not a command still in the field", draft.flights == nil and draft.buf.text == "/handoff and more")
 	Reply.replace(draft, "next words")
 	check("field waits: not for a command that omp works on", not Reply.field_waits(draft))
+end
+
+-- The field's text in a row, as a Simul up to 0.485.0 left it before a
+-- question's field opened. Saved ones still come back.
+local function set_aside(draft: any, id: string)
+	local console = Reply.console(draft)
+	local held = Reply.draft(new_ui(), agent(draft.pane), 1000)
+	held.buf, held.state, held.detail = table.clone(draft.buf), draft.state, draft.detail
+	held.id, held.sent_text, held.beside, held.doubt = draft.id, draft.sent_text, draft.beside, draft.doubt
+	Reply.keep_answer(draft, held)
+	local row = draft.flights[#draft.flights]
+	row.id, row.console = id, if console ~= nil then { id = console, text = row.text } else nil
+	draft.buf, draft.state, draft.detail, draft.console = { text = "", cursor = 0 }, "draft", nil, nil
 end
 
 -- A console's text keeps its console through a dialog's field, a reload and
@@ -1156,7 +1167,7 @@ do
 		local draft = Reply.draft(ui, agent(10), 1000)
 		typed(draft, "yes")
 		draft.console = { id = "c1", text = "yes" }
-		Reply.set_aside(draft, "a1")
+		set_aside(draft, "a1")
 		return draft
 	end
 	local draft = aside()
@@ -1173,15 +1184,6 @@ do
 	Reply.take(draft, draft.flights[1].id)
 	check("take: and back, the reply goes as a reply", draft.buf.text == "and a reply" and Reply.console_refusal(draft, nil) == nil
 		and draft.flights[1].console.id == "c1", draft.buf.text)
-end
-
--- An edit under way keeps its text in the field.
-do
-	local draft = Reply.draft(new_ui(), agent(12), 1000)
-	typed(draft, "the edit")
-	draft.resend = { going = 1, before = { buf = { text = "" } } }
-	Reply.set_aside(draft, "a1")
-	check("set aside: a resend under way is left alone", draft.resend ~= nil and draft.buf.text == "the edit" and draft.flights == nil)
 end
 
 -- A draft that joins a new pane's field keeps the reply its edit was above.
@@ -1261,7 +1263,7 @@ do
 		return draft
 	end
 	local draft = field("unconfirmed", "Delivery not confirmed", "deploy now")
-	Reply.set_aside(draft, "a1")
+	set_aside(draft, "a1")
 	Reply.take(draft, "a1")
 	check("take: a text that may have arrived asks again", draft.state == "unconfirmed" and draft.detail == "Delivery not confirmed", draft.state)
 	local function joined(state, detail, row)
@@ -1285,7 +1287,7 @@ do
 	Reply.take(swapped, "f")
 	check("take: a swapped row keeps the warning, the field none", swapped.state == "draft" and swapped.flights[1].state == "unconfirmed", swapped.state)
 	local aside = field("draft", nil, "a reply")
-	Reply.set_aside(aside, "a2")
+	set_aside(aside, "a2")
 	Reply.take(aside, "a2")
 	check("take: a set-aside reply comes back with no warning", aside.state == "draft" and aside.detail == nil, aside.state)
 end
@@ -1325,7 +1327,7 @@ do
 	Reply.on_ack(draft, { status = "not_delivered", detail = "full", gen = "g1", at = 1001, dispatch = { draft = record.id } })
 	check("a quick reply that fails says its own", draft.state == "not_delivered" and draft.detail == "Not delivered: full", draft.detail)
 	local saved = Reply.restore(Reply.dump(draft))
-	Reply.set_aside(saved, "a1")
+	set_aside(saved, "a1")
 	check("and the field's text keeps its warning in a row", saved.flights[1].state == "unconfirmed", saved.flights[1].state)
 end
 
@@ -1354,16 +1356,13 @@ do
 	check("a row's warning, taken back, outlasts a quick reply", draft.state == "unconfirmed" and draft.buf.text == "queued words", draft.state)
 end
 
--- Nothing of a text that left the field is saved, and no secret.
+-- Nothing of a text that left the field is saved.
 do
 	local ui = new_ui()
 	local draft = Reply.draft(ui, agent(23), 1000)
 	typed(draft, "hunter2")
 	draft.state, draft.detail = "unconfirmed", "Delivery not confirmed"
 	Reply.action(ui, draft, 9, 1000, "continue")
-	draft.secret = true
-	check("a secret's warning is not saved", Reply.dump(draft).doubt == nil)
-	draft.secret = nil
 	Reply.replace(draft, "")
 	check("a cleared field keeps nothing", draft.doubt == nil and Reply.dump(draft).doubt == nil, tostring(draft.doubt and draft.doubt.text))
 end
@@ -1610,7 +1609,7 @@ for _, words in { "look at this", "ok" } do
 	typed(draft, words)
 	local sent = Reply.action(ui, draft, 9, 1000, "ok")
 	Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
-	Reply.set_aside(draft, "question:1")
+	set_aside(draft, "question:1")
 	local row = (draft.flights :: any)[1]
 	check("a text set aside beside a quick reply: " .. words, row.text == words and row.state == (if words == "ok" then "unconfirmed" else "not_sent"), row.state)
 	Reply.take(draft, "question:1")
@@ -1680,7 +1679,7 @@ do
 end
 
 -- Text typed for an agent and never sent is told of as its rows are, never a
--- secret, a console's text or a guess.
+-- console's text or a guess.
 do
 	local function lost(setup: (any) -> ()): (string?, any, () -> string?)
 		local ui = new_ui()
@@ -1703,7 +1702,6 @@ do
 	words = lost(function(draft) typed(draft, "go on"); draft.state, draft.sent_text = "unconfirmed", "go on" end)
 	check("one that may have arrived says so", words == "Delivery not confirmed, the agent left the list: go on", words)
 	for name, setup in {
-		password = function(draft) typed(draft, "hunter2"); draft.secret = true end,
 		["console text"] = function(draft) typed(draft, "hunter2"); draft.console = { id = "c1", text = "hunter2" } end,
 		guess = function(draft) Reply.sync(draft, "Go on") end,
 		["held text already told"] = function(draft) typed(draft, "later"); draft.told = "later" end,

@@ -48,6 +48,12 @@ end
 
 -- No notice says what was typed for a console, by whichever way that text comes
 -- back into the field without its console, when the agent is closed or goes.
+-- The field's text waits in a row, with its console.
+local function park(draft, id)
+	Reply.park_console(draft)
+	if draft.flights ~= nil then draft.flights[#draft.flights].id = id end
+end
+
 local function never_said(R)
 	local function key(r, k) H.block.key(r, k, H.cx) end
 	local Model = require("../../lib/model")
@@ -91,14 +97,14 @@ local function never_said(R)
 			wipe(r)
 			key(r, { name = "z", meta = true })
 			local draft = r.ui.drafts["101"]
-			Reply.set_aside(draft, "question:1")
+			park(draft, "question:1")
 			assert(draft.flights ~= nil, "the text is not set aside")
 			Reply.take(draft, "question:1")
 		end,
 		["set aside"] = function(r)
 			wipe(r)
 			key(r, { name = "z", meta = true })
-			Reply.set_aside(r.ui.drafts["101"], "question:1")
+			park(r.ui.drafts["101"], "question:1")
 		end,
 		["under the pen"] = function(r)
 			wipe(r)
@@ -227,7 +233,7 @@ local function undone(R)
 		["set aside, taken back and undone it sends nothing"] = { true, function(r)
 			key(r, { name = "z", meta = true })
 			local draft = r.ui.drafts["101"]
-			Reply.set_aside(draft, "question:1")
+			park(draft, "question:1")
 			Reply.take(draft, "question:1")
 			wipe(r)
 			R.adopt(r, list_with(nil), os.time())
@@ -288,7 +294,7 @@ local function undone(R)
 		["wiped, but one undo away"] = { function() end, "your text" },
 		["in a row"] = { function(r)
 			key(r, { name = "z", meta = true })
-			Reply.set_aside(r.ui.drafts["101"], "question:1")
+			park(r.ui.drafts["101"], "question:1")
 		end, "your text" },
 		["an answer still on its way"] = { function(r)
 			key(r, { name = "z", meta = true })

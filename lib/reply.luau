@@ -154,13 +154,14 @@ local ASIDE = "Not sent: set aside for a question"
 local SWAPPED = "Not sent: swapped for the text you took back"
 local CONSOLE = "Not sent: typed for a console"
 local CARRIED = "Not sent: came with the agent from its old pane"
+local OVER = "Not sent: typed for a question"
 local RELOADED = "Not sent: Simul reloaded while you edited a sent message"
 
 -- Whether a field's or a row's state is a send's warning, which stays with its
 -- text.
 local function warns(state: string, detail: string?): boolean
 	return state ~= "draft" and state ~= "sent" and state ~= "done" and not IN_FLIGHT[state]
-		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED and detail ~= RELOADED
+		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED and detail ~= OVER and detail ~= RELOADED
 end
 
 -- Whether the last send of `from` (a draft, or what the pen kept of one) went
@@ -235,55 +236,21 @@ local function unlink(draft: C.Draft)
 	draft.asked = nil
 end
 
--- Before a dialog's field takes the reply field: your reply waits in a row
--- above it, which never goes by itself, with its attachments, its console and
--- any warning a send left on it. An edit of a sent message that has not
--- started ends, with its text and the reply it was put above. A password, a
--- guess, a send on its way and the text a dialog's field opened with (`seed`)
--- are no reply of yours.
-function Reply.set_aside(draft: C.Draft, id: string, seed: string?)
-	Reply.release(draft)
-	local text, command = draft.buf.text, working(draft)
-	if draft.secret or draft.predicted ~= nil or (IN_FLIGHT[draft.state] and not command) or Reply.resending(draft) or text == seed then
-		return
-	end
-	local console = Reply.console(draft)
-	Reply.end_edit(draft, id .. "-before")
-	if string.find(text, "%S") == nil then return end
-	set_row(draft, id, draft.buf, console, ASIDE)
-	-- The command's state stays: its outcome is still to come.
-	if not command then draft.state, draft.detail = "draft", nil end
-	unlink(draft)
-	TextEdit.set(draft.buf, "")
-	draft.buf.images, draft.buf.pastes = nil, nil
+-- What you typed for a question that ended (`from`, lib/field.luau) waits in a
+-- row above the reply field, with its attachments and any warning its send
+-- left; it never goes by itself. Whether there was such text.
+function Reply.keep_answer(draft: C.Draft, from: C.Draft): boolean
+	if blank(from.buf.text) then return false end
+	set_row(draft, "answer:" .. #(draft.flights or {}) .. ":" .. tostring(from.id or os.time()), from.buf, nil, OVER, from)
+	return true
 end
 
--- Whether a dialog's field must wait for the reply field: a send on its way
--- may fail and needs its text there, and a resend under way sends it. The
--- window ends every send it takes.
+-- Whether a row taken back must wait for the field: a send on its way may fail
+-- and needs its text there, and a resend under way sends it. The window ends
+-- every send it takes.
 function Reply.field_waits(draft: C.Draft?): boolean
 	if draft == nil then return false end
 	return Reply.resending(draft) or (IN_FLIGHT[draft.state] == true and not working(draft) and string.find(draft.buf.text, "%S") ~= nil)
-end
-
--- Whether the field holds your reply that a send or a resend still needs:
--- what omp's own field was over (roster.luau `answer_back`). A form's field
--- never does: it opens only once the reply field is free.
-function Reply.holds_reply(draft: C.Draft): boolean
-	return Reply.resending(draft) or (IN_FLIGHT[draft.state] == true and not working(draft)
-		and draft.sent_text ~= nil and string.find(draft.buf.text, draft.sent_text, 1, true) ~= nil)
-end
-
--- Empties the field: what waited there is gone. The one place that takes the
--- password mark (`Draft.secret`) off, so never while the password is there.
-function Reply.empty(draft: C.Draft)
-	Reply.release(draft)
-	unlink(draft)
-	TextEdit.set(draft.buf, "")
-	if draft.secret then
-		draft.buf.images, draft.buf.pastes, draft.secret = nil, nil, nil
-		draft.private = true
-	end
 end
 
 -- The field's text that is on its way: a send in flight, or an edited message
@@ -709,27 +676,38 @@ function Reply.typed(draft: C.Draft): string
 	return if draft.predicted ~= nil then "" else draft.buf.text
 end
 
--- The agent's draft, created on first use with the identity the block sees.
+local function identity(agent: any): C.Identity
+	return { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
+end
+
+function Reply.blank(agent: any, now: number): C.Draft
+	return { pane = agent.pane, identity = identity(agent), buf = { text = "", cursor = 0 }, state = "draft", at = now }
+end
+
+-- The identity the user sees is the one the window checks at send time, so a
+-- draft that is not in flight follows the agent. A send in flight keeps the
+-- identity it was made with.
+function Reply.follow(draft: C.Draft, agent: C.Agent)
+	if not IN_FLIGHT[draft.state] then draft.identity = identity(agent) end
+end
+
+-- The field's text goes to another draft (Field.adopt_old), unless it is on its way.
+function Reply.move_text(from: C.Draft, to: C.Draft)
+	if IN_FLIGHT[from.state] or from.predicted ~= nil then return end
+	to.buf, from.buf = from.buf, { text = "", cursor = 0 }
+	unlink(from)
+end
+
+-- The draft of the agent's reply, created on first use. A question's field has
+-- its own (lib/field.luau).
 function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 	local key = tostring(agent.pane)
 	local draft = ui.drafts[key]
 	if not draft then
-		local created: C.Draft = {
-			pane = agent.pane,
-			identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since },
-			buf = { text = "", cursor = 0 },
-			state = "draft",
-			at = now,
-		}
-		draft = created
-		ui.drafts[key] = created
+		draft = Reply.blank(agent, now)
+		ui.drafts[key] = draft
 	end
-	-- The identity the user sees is the one the window checks at send time, so a
-	-- draft that is not in flight follows the agent. A send in flight keeps the
-	-- identity it was made with.
-	if not IN_FLIGHT[draft.state] then
-		draft.identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
-	end
+	Reply.follow(draft, agent)
 	-- A slash command's outcome (`sent` with omp's words,
 	-- lib/commands.luau) tells what that command did: a turn that starts after
 	-- it takes the words away, whatever sent its prompt (this field, omp's own
@@ -1012,14 +990,14 @@ local function forget_console(draft: C.Draft)
 	end
 end
 
--- The mark of a console's or a password's text ends once no such text is left:
+-- The mark of a console's text ends once no such text is left:
 -- an empty field with no edit to undo, no row, no text that can come back to
 -- it, and no send on its way. In doubt it stays.
 function Reply.lapse(draft: C.Draft)
 	if not draft.private or draft.buf.text ~= "" or draft.buf.undo ~= nil or draft.buf.redo ~= nil then return end
 	-- No undo is left to bring one of these back.
 	draft.asked = nil
-	if not draft.secret and draft.flights == nil and draft.resend == nil and draft.sent_console == nil and draft.before_field == nil
+	if draft.flights == nil and draft.resend == nil and draft.sent_console == nil
 		and draft.doubt == nil and not IN_FLIGHT[draft.state] then
 		draft.private = nil
 	end
@@ -1248,7 +1226,7 @@ end
 -- The notice for a message that did not go, where no card can say so: why,
 -- and how its text begins.
 function Reply.lost(text: string, why: string, draft: C.Draft?): string
-	if draft ~= nil and (draft.private or draft.secret) then text = "your text" end
+	if draft ~= nil and draft.private then text = "your text" end
 	local words = string.gsub(string.match(text, "^%s*([^\n]*)") or "", "%s+$", "")
 	local cut = utf8.offset(words, 41)
 	if cut ~= nil and cut <= #words then words = string.sub(words, 1, cut - 1) .. "…" end
@@ -1268,7 +1246,7 @@ local function own_text(draft: C.Draft): (string?, any)
 		local own = if before.predicted == nil then before.buf.text else ""
 		if typed == resend.prompt or typed == resend.prompt .. "\n" .. own then typed, from = own, before end
 	end
-	if blank(typed) or draft.secret or draft.told == typed or Reply.console(draft) ~= nil then return nil, from end
+	if blank(typed) or draft.told == typed or Reply.console(draft) ~= nil then return nil, from end
 	return typed, from
 end
 
@@ -1377,11 +1355,8 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 		if to == nil or listed[old] or not listed[to] or busy(draft) or cold(old) or cold(to) then continue end
 		local name = tostring(to)
 		local here = ui.drafts[name]
-		-- A field that holds a password now takes no other text.
-		if here ~= nil and (busy(here) or here.secret or here.after_turn or here.stopping or here.resend ~= nil) then continue end
+		if here ~= nil and (busy(here) or here.after_turn or here.stopping or here.resend ~= nil) then continue end
 		if draft.after_turn or draft.stopping then Reply.unhold(draft) end
-		-- A password never becomes part of a reply.
-		if draft.secret then Reply.empty(draft) end
 		if here == nil or (blank(Reply.typed(here)) and here.flights == nil) then
 			draft.pane, draft.identity.pane = to, to
 			ui.drafts[name] = draft
@@ -1521,17 +1496,15 @@ end
 -- A plain table for the block's `save`.
 function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 	local id = draft.identity
-	-- A form's password is never saved.
-	local secret = draft.secret
 	-- An edit of a sent message is not saved: the reply it was put above
 	-- waits in a row after the load.
 	local flights = rows_of(draft)
 	return {
 		pane = draft.pane,
-		text = if secret then "" else draft.buf.text,
-		cursor = if secret then 0 else draft.buf.cursor,
-		images = if secret then nil else draft.buf.images,
-		pastes = if secret then nil else draft.buf.pastes,
+		text = draft.buf.text,
+		cursor = draft.buf.cursor,
+		images = draft.buf.images,
+		pastes = draft.buf.pastes,
 		identity = { pane = id.pane, cwd = id.cwd, session = id.session, state = id.state, since = id.since },
 		id = draft.id,
 		state = draft.state,
@@ -1556,7 +1529,7 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		waited = if draft.after_turn or waits then true else nil,
 		held_session = draft.held_session,
 		flights = flights,
-		doubt = if not secret and draft.doubt ~= nil and draft.doubt.text == draft.buf.text then draft.doubt else nil,
+		doubt = if draft.doubt ~= nil and draft.doubt.text == draft.buf.text then draft.doubt else nil,
 		outcome_at = draft.outcome_at,
 		at = draft.at,
 	}

@@ -1739,7 +1739,7 @@ end
 -- (`FormAnswers.dialog` marks it). A look with no store yet words the question
 -- as omp does, so there the card tells a form's field; the form is checked at
 -- the commit (roster.luau `form_text`).
-local function holds(held: { question: string, form: string?, card: string? }, dialog: C.Dialog): boolean
+function Model.holds(held: { question: string, form: string?, card: string? }, dialog: C.Dialog): boolean
 	local tree = dialog.tree
 	local same_card = held.form ~= nil and dialog.form == nil and held.card ~= nil
 		and tree ~= nil and held.card == tostring((tree :: any).id)
@@ -1754,7 +1754,7 @@ end
 function Model.form_field_open(ui: C.Ui, agent: C.Agent): boolean
 	local dialog, live = Model.live(agent)
 	local held = ui.answer_input
-	if dialog == nil or live == nil or live.form ~= true or live.step ~= "question" or held == nil or held.pane ~= agent.pane or not holds(held, dialog) then
+	if dialog == nil or live == nil or live.form ~= true or live.step ~= "question" or held == nil or held.pane ~= agent.pane or not Model.holds(held, dialog) then
 		return false
 	end
 	return string.match(held.key, "^f%d+$") ~= nil or (held.group ~= nil and string.match(held.key, "^note%d+$") ~= nil)
@@ -1793,7 +1793,7 @@ end
 function Model.answer_input_key(ui: C.Ui, agent: C.Agent): string
 	local held = ui.answer_input
 	local dialog, live = Model.live(agent)
-	if held ~= nil and held.pane == agent.pane and dialog ~= nil and live ~= nil and holds(held, dialog) then
+	if held ~= nil and held.pane == agent.pane and dialog ~= nil and live ~= nil and Model.holds(held, dialog) then
 		return held.key
 	end
 	return "other"

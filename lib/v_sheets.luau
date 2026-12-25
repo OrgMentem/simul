@@ -713,7 +713,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			local pane = member.identity.pane
 			local draft = ctx.ui.drafts[tostring(pane)]
 			local row = { U.lamp(member.identity.state), U.text("ar-sheet-agent-t", member.title) }
-			if draft ~= nil and string.find(require("./reply").typed(draft), "%S") ~= nil then
+			if (draft ~= nil and string.find(require("./reply").typed(draft), "%S") ~= nil) or require("./field").typed(ctx.ui, pane) ~= "" then
 				table.insert(row, U.text("ar-faint", "Draft"))
 			end
 			local waiting = if draft ~= nil and draft.flights ~= nil then #draft.flights else 0
@@ -753,6 +753,10 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local draft = if sheet.pane ~= nil then ctx.ui.drafts[tostring(sheet.pane)] else nil
 	if draft ~= nil and string.find(require("./reply").typed(draft), "%S") ~= nil then
 		table.insert(body, U.text("ar-sheet-p", string.format("Its draft (%d characters) is deleted with it", utf8.len(draft.buf.text) or #draft.buf.text), "draft"))
+	end
+	local answer = if sheet.pane ~= nil then require("./field").typed(ctx.ui, sheet.pane) else ""
+	if answer ~= "" then
+		table.insert(body, U.text("ar-sheet-p", string.format("Its answer (%d characters) is deleted with it", utf8.len(answer) or #answer), "answer"))
 	end
 	local rows = if draft ~= nil and draft.flights ~= nil then #draft.flights else 0
 	if rows > 0 then

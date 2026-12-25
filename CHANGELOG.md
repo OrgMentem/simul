@@ -1,5 +1,35 @@
 # Simul and Spheres changelog
 
+## Changes in 0.485.0
+
+- With All windows on, a crew member no longer offers **Land** for a report that its lead already took.
+- A hidden sphere counts the agents of closed windows in "hidden" and "need you". The tab title no longer counts a card whose close waits for its undo.
+- The folder move names the agents that work or ask in the folder, also after a restart of the Tern app or its daemon.
+- A session that you close in a window that does not answer shows as closed.
+- When Simul cannot read an omp dialog, the card says where to answer it.
+- **Quote into reply** opens the agent's card also when Simul shows Projects, a project page or Kit. With a sheet open, the quote waits in the draft, and a notice says so.
+- The dismiss key does nothing to a card behind Kit or **Edit spheres**.
+- The docs say what is on by default in omp (idle compaction, suggested replies) and how to turn it off.
+- A project card lists a crew's lead and members by their lanes; a lead that needs you is no longer last. The closed line in **Idle** lists only the sessions of the shown spheres, and **Clear** keeps those of hidden spheres.
+- A message with an image, or a long paste sent as a file, does not go to an agent on another host, which cannot read the file. The card says so, and the text stays. When Tern's window shows another host, Simul does not start an agent, a shell or a command there by mistake. A folder move waits with the reason instead of starting an agent there.
+- A move of the caret no longer cancels a message that waits.
+- The open card stays with its agent when a crew forms around it, and your typed reply stays. When a crew ends or an agent leaves it, you stay on the agent that you were reading. `j` and `k` no longer land on a closed card that is gone from the screen.
+- When a message fails while another one waits in the field, Simul says why. A waiting command that you change into one that omp refuses stops, and the card says why.
+- A working Claude Code or Codex agent shows only **interrupt and send**; the other ways need omp and never worked there.
+- Cards with more than eight subagents count all of them and keep the failed ones in view. Agents in closed windows that need you show first, and each lane counts those that it does not show. Subagent, job and agent counts agree in the card, the window title and the Agents tab. Restart the omp session to get all of this.
+- A slow inbox image no longer moves you out of the field you type in, and it goes with your next send. When Simul cannot take an image from the inbox, it says why.
+- Two quick Undos on a swipe deck take back two cards.
+- With omp 19.8.11 and later, the card shows a command that waits for input again, with its prompt and **Answer in its pane**.
+- The new-agent form takes no more text after Send, so nothing that you type then is lost.
+- Closing an agent no longer warns about a draft that is only omp's own suggestion.
+- **Update** works again for a copy that you installed from a pinned version.
+- **Submit** on an ask's card no longer removes ticks that you set in the pane on options that the card does not show. Form cards show up to 20 options for each field and say how many more are in the pane, and ticks in a folded field show on the right options.
+- The session explorer says that a session "spanned" a time, not that it "ran" for it.
+- Spheres: After a failed push, and beside **Retry** and changes outside Kit, **Remote and history** opens the Git sheet. **Undo** of **Stop using** also works after the source has updated.
+- Spheres: **New bundle** writes a path that another Mac can read. Kit says how to rename an item when only the letter case changes.
+- Spheres: Files that lsp, debug, image generation and speech name by a relative path count as touches. A folder move keeps the project's placement.
+- Spheres: A closed Spheres page no longer scans Kit in the background. **Edit spheres** follows a suggestion that you dismiss in another page.
+
 ## Changes in 0.484.0
 
 - A slow or stalled ovnfs no longer freezes the window while Simul refreshes or draws, also when an agent works in one of its checkouts. Cards there keep their last project and sphere until ovnfs answers. An action that you start in a checkout, and the pattern page of **Edit spheres**, can still wait.

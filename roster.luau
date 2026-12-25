@@ -149,7 +149,7 @@ type Roster = {
 	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
-	closing: { [string]: { pane: number, after: ((string) -> ())? } }, -- one pending close per action id
+	closing: { [string]: { pane: number, after: ((string) -> ())?, asked: boolean? } }, -- one pending close per action id (`asked`: a close sheet that names its draft confirmed it)
 	sent_out: { [string]: { pane: number, at: number, hand_to: number?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, and `picks` then
 	picks: number, -- how many times `select_pane` ran: a failed send reopens its card only if no card was picked since it
 	minute: number,
@@ -166,6 +166,8 @@ type Roster = {
 	lost_seen: { key: string, at: number, last: number }?,
 	-- The panes listed with queued messages (Reply.lost_rows).
 	rows_seen: { [number]: boolean },
+	-- Notices for what your closes took with them, each shown in its turn.
+	lost_said: { string },
 	logo_blobs: { [string]: string | false }, -- logo path -> its image blob id; false: it could not be read
 	auto_logos: any?, -- lib/auto_logos.luau State: the logos found in the projects' folders
 	sphere_logos: any?, -- lib/sphere_logos.luau State at the last render
@@ -2373,6 +2375,10 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- folded since the confirm (`sheet_confirm`), stays folded
 				-- until the list drops the agent; `repair` then hands an open
 				-- card that is still this one to its lane's nearest card.
+				-- What was not sent is told of, unless the close sheet did.
+				local draft = ui.drafts[tostring(pane)]
+				local lost = if draft ~= nil and not closing.asked then Reply.unsent(draft, "the agent is closed") else nil
+				if lost ~= nil then table.insert(roster.lost_said, lost) end
 				ui.drafts[tostring(pane)] = nil
 				if roster.leaving_at[pane] ~= nil then
 					roster.leaving_at[pane] = tern.now() :: number
@@ -2975,7 +2981,7 @@ local function look(roster: Roster): boolean
 	end
 	-- One notice at a time: the next pane's waits.
 	if list ~= nil and (roster.ui.notice == nil or roster.ui.notice.expires <= os.time()) then
-		local words = Reply.lost_rows(roster.ui, roster.rows_seen, list, function(pane: number): boolean
+		local words = table.remove(roster.lost_said, 1) or Reply.lost_rows(roster.ui, roster.rows_seen, list, function(pane: number): boolean
 			local Moves = require("./lib/moves")
 			local ok, raw = pcall(tern.kv.get, Moves.KEY)
 			return require("./lib/gone").is(roster.absent, list, pane, now, tern)
@@ -4792,7 +4798,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 					end
 				end
 			end
-			roster.closing[record.id] = { pane = pane, after = after }
+			roster.closing[record.id] = { pane = pane, after = after, asked = held == nil and Route.extra(sheet).background == nil or Route.extra(sheet).members ~= nil }
 		end
 		-- Fold the card now. Only the window's acknowledgement drops its draft.
 		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
@@ -8949,6 +8955,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		forms = {},
 		absent = {},
 		rows_seen = {},
+		lost_said = {},
 		forms_saved = require("./lib/form_answers").saved(if type(saved) == "table" then saved.forms else nil),
 	}
 end
@@ -9682,6 +9689,16 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
+		-- The folder move sheet lies over every other layer: esc is its own, and
+		-- its other keys are the modal layer's (below). Tern's chords pass, and
+		-- no layer under it gets a key.
+		local move = require("./lib/v_move")
+		local moving = move.owned_sheet(move.owner(roster))
+		if moving and type(key) == "table" and key.name == "escape" then
+			move.run.cancel(moving.generation)
+			cx:render()
+			return true
+		end
 		-- Esc closes the open popover (lib/pop.luau) before anything else.
 		if type(key) == "table" and key.name == "escape"
 			and not key.meta and not key.ctrl and not key.alt and require("./lib/pop").open_kind(roster.ui) then
@@ -9707,20 +9724,11 @@ tern.block.define("roster", {
 			return true
 		end
 		-- The new-agent model picker has every key while it is open.
-		if require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end, (roster :: any).mp_api) then
+		if not moving and require("./lib/new_model_pick").key(roster, key, function(p: string) queue_frame(roster, nil, p) end, (roster :: any).mp_api) then
 			cx:render()
 			return true
 		end
-		if type(key) == "table" and require("./lib/new_kit_waiting").key(roster, key, queue_frame) then
-			cx:render()
-			return true
-		end
-		local move = require("./lib/v_move")
-		local moving = move.owned_sheet(move.owner(roster))
-		-- Its other keys are the modal layer's (below): Tern's chords pass, and
-		-- the Spheres setup under it gets none.
-		if moving and type(key) == "table" and key.name == "escape" then
-			move.run.cancel(moving.generation)
+		if not moving and type(key) == "table" and require("./lib/new_kit_waiting").key(roster, key, queue_frame) then
 			cx:render()
 			return true
 		end

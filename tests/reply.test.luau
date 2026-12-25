@@ -1634,6 +1634,12 @@ do
 		local said = lost(setup)
 		check("never told: " .. name, said == nil, said)
 	end
+	local held = lost(function(draft)
+		typed(draft, "go on")
+		draft.state, draft.sent_text = "unconfirmed", "go on"
+		require("../lib/resend").start(draft, "Fix the parser", "1.000")
+	end)
+	check("a reply under the pen that may have arrived says so", held == "Delivery not confirmed, the agent left the list: go on", held)
 	-- The pen: the message went before; your reply under it did not.
 	local Resend = require("../lib/resend")
 	for name, case in {

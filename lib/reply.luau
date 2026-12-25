@@ -1225,6 +1225,46 @@ function Reply.lost(text: string, why: string): string
 	return "Not sent, " .. why .. ": " .. words
 end
 
+-- The text you typed in the field and did not send, and whose state tells of
+-- it (the draft's, or what the pen kept): none for a password, a console's
+-- text, a guess, or one a notice named.
+local function own_text(draft: C.Draft): (string?, any)
+	local typed: string, from: any = Reply.typed(draft), draft
+	-- Under the pen, a message not changed went before: only the reply it was
+	-- put above is unsent (lib/resend.luau).
+	local resend = draft.resend
+	if resend ~= nil and resend.going == nil then
+		local before = resend.before
+		local own = if before.predicted == nil then before.buf.text else ""
+		if typed == resend.prompt or typed == resend.prompt .. "\n" .. own then typed, from = own, before end
+	end
+	if blank(typed) or draft.secret or draft.told == typed or Reply.console(draft) ~= nil then return nil, from end
+	return typed, from
+end
+
+-- The notice for what a draft whose agent goes had not sent, or nil: the text
+-- you typed, else its newest row, with the count of the others.
+function Reply.unsent(draft: C.Draft, why: string): string?
+	local typed, from = own_text(draft)
+	local flights = draft.flights or {}
+	local newest: any = flights[1]
+	for _, flight in flights do
+		if flight.at >= newest.at then newest = flight end
+	end
+	if typed == nil and newest == nil then return nil end
+	local count = #flights + (if typed ~= nil then 1 else 0)
+	local said: string, state: C.Status
+	if typed ~= nil then
+		said, state = typed, (state_of(from, typed))
+	else
+		-- A console's text (a password, maybe) is not repeated.
+		said, state = if newest.console ~= nil then "text typed for a console" else newest.text, newest.state
+	end
+	local words = Reply.lost(said, why)
+	if state == "unconfirmed" or IN_FLIGHT[state] then words = "Delivery not confirmed" .. string.sub(words, #"Not sent" + 1) end
+	return if count > 1 then words .. " (and " .. (count - 1) .. " more)" else words
+end
+
 -- A message that did not reach omp shows on its card, and so does text typed
 -- and never sent. Once that card's pane is gone for good (`gone`), no view
 -- shows it: the notice for one such draft, by the field's text, else its
@@ -1234,15 +1274,7 @@ end
 function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, gone: (pane: number) -> boolean): string?
 	for _, draft in ui.drafts do
 		local flights, pane = draft.flights, draft.pane
-		local typed: string? = Reply.typed(draft)
-		-- Under the pen, a message not changed went before: only the reply it
-		-- was put above is unsent (lib/resend.luau).
-		local resend = draft.resend
-		if resend ~= nil and resend.going == nil then
-			local own = if resend.before.predicted == nil then resend.before.buf.text else ""
-			if typed == resend.prompt or typed == resend.prompt .. "\n" .. own then typed = own end
-		end
-		if blank(typed :: string) or draft.secret or draft.told == typed or Reply.console(draft) ~= nil then typed = nil end
+		local typed = own_text(draft)
 		if flights == nil and typed == nil then continue end
 		local listed = false
 		for _, agent in list.agents do
@@ -1250,28 +1282,15 @@ function Reply.lost_rows(ui: C.Ui, seen: { [number]: boolean }, list: C.List, go
 		end
 		if listed then seen[pane] = true; continue end
 		if not seen[pane] or not gone(pane) then continue end
-		local newest: any = if flights ~= nil then flights[1] else nil
 		-- A send of the field, or a hold, ends first and says its own.
 		local waits = typed ~= nil and (IN_FLIGHT[draft.state] == true or draft.stopping or draft.after_turn or Reply.resending(draft))
 		for _, flight in flights or {} do
 			-- One on its way, or that omp may hold, gets its outcome first.
 			if Reply.held(flight) then waits = true end
-			if flight.at >= newest.at then newest = flight end
 		end
 		if waits then continue end
 		seen[pane] = nil
-		local count = if flights ~= nil then #flights else 0
-		local said: string, state: C.Status
-		if typed ~= nil then
-			count += 1
-			said, state = typed, (state_of(draft, typed))
-		else
-			-- A console's text (a password, maybe) is not repeated.
-			said, state = if newest.console ~= nil then "text typed for a console" else newest.text, newest.state
-		end
-		local words = Reply.lost(said, "the agent left the list")
-		if state == "unconfirmed" then words = "Delivery not confirmed" .. string.sub(words, #"Not sent" + 1) end
-		return if count > 1 then words .. " (and " .. (count - 1) .. " more)" else words
+		return Reply.unsent(draft, "the agent left the list")
 	end
 	return nil
 end

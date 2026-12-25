@@ -197,6 +197,83 @@ local function own_close(R)
 	end
 end
 
+-- Your own close takes the agent's draft: with no close sheet to say so, a
+-- notice names what was not sent.
+local function close_unsent(R)
+	for _, what in { "typed", "row", "nothing", "asked" } do
+		local r = R.init(H.cx, nil)
+		local list = list_with(nil)
+		for _, a in list.agents do
+			if a.pane == 105 then a.state, a.lane = if what == "asked" then "working" else "idle", if what == "asked" then "working" else "idle" end
+		end
+		R.adopt(r, list, os.time())
+		r.ui.view = "agents"
+		R.select(r, 105)
+		if what == "typed" or what == "asked" then
+			R.perform(r, "reply", "105")
+			for c in string.gmatch("not yet", ".") do char(R, r, c) end
+			key(R, r, { name = "escape" })
+		elseif what == "row" then
+			for _, a in r.list.agents do
+				if a.pane == 105 then
+					Reply.draft(r.ui, a, os.time()).flights = { { id = "f", text = "queued words", state = "not_sent", at = 1 } }
+				end
+			end
+		end
+		R.perform(r, "sheet-close", "105")
+		if what == "asked" then
+			assert(r.ui.sheet ~= nil and r.ui.sheet.kind == "close", "a working agent's close asks nothing")
+			key(R, r, { name = "enter" })
+		else
+			H.clock += 7000
+			for _, timer in table.clone(H.timers) do
+				if timer.ms == require("../../lib/close_undo").MS then timer.fn() end
+			end
+		end
+		local record
+		for _, rec in r.outbox do
+			if rec.act == "close" then record = rec end
+		end
+		assert(record ~= nil, "no close went (" .. what .. ")")
+		r.ui.notice = nil
+		R.absorb(r, record.id, { status = "done", gen = "window", at = os.time() })
+		R.look(r)
+		local said = r.ui.notice and r.ui.notice.text
+		check("a close with " .. what .. " text", r.ui.drafts["105"] == nil and said == (if what == "typed" then "Not sent, the agent is closed: not yet"
+			elseif what == "row" then "Not sent, the agent is closed: queued words" else nil), said)
+	end
+end
+
+-- Two closes that go together: each text gets its notice, one after the other.
+local function two_closes(R)
+	local r = R.init(H.cx, nil)
+	local list = list_with(nil)
+	local panes = { 104, 105 }
+	for _, a in list.agents do
+		if table.find(panes, a.pane) then a.state, a.lane, a.crew, a.dialog = "idle", "idle", nil, nil end
+	end
+	R.adopt(r, list, os.time())
+	r.ui.view = "agents"
+	for _, a in r.list.agents do
+		if table.find(panes, a.pane) then Reply.replace(Reply.draft(r.ui, a, os.time()), "words for " .. a.pane) end
+	end
+	for _, pane in panes do R.perform(r, "sheet-close", tostring(pane)) end
+	H.clock += 7000
+	for _, timer in table.clone(H.timers) do
+		if timer.ms == require("../../lib/close_undo").MS then timer.fn() end
+	end
+	for _, rec in table.clone(r.outbox) do
+		if rec.act == "close" then R.absorb(r, rec.id, { status = "done", gen = "window", at = os.time() }) end
+	end
+	local said = {}
+	for _ = 1, 3 do
+		r.ui.notice = nil
+		R.look(r)
+		table.insert(said, if r.ui.notice ~= nil then r.ui.notice.text else "-")
+	end
+	check("two closes name both texts", table.concat(said, " | ") == "Not sent, the agent is closed: words for 104 | Not sent, the agent is closed: words for 105 | -", table.concat(said, " | "))
+end
+
 -- What is no replacement answers at once: your own answer's next question,
 -- a tap drawn for the question shown, the same question back.
 local function not_replaced(R)
@@ -1040,9 +1117,18 @@ local function folder_move(R)
 	Move.owned_sheet = function() return { generation = 1 } end
 	H.block.key(r, { name = "x", text = "x" }, H.cx)
 	H.block.key(r, { name = "enter" }, H.cx)
+	-- The new-agent form's picker and Kit updates lie under it too.
+	local Picker, Kit = require("../../lib/new_model_pick"), require("../../lib/new_kit_waiting")
+	local picker_key, kit_key, cancel, cancelled = Picker.key, Kit.key, Move.run.cancel, 0
+	local function under(_, k) table.insert(got, k.name) return true end
+	Picker.key, Kit.key = under, under
+	Move.run.cancel = function(generation) cancelled = generation end
+	for _, name in { "enter", "tab", "escape" } do H.block.key(r, { name = name }, H.cx) end
+	Picker.key, Kit.key, Move.run.cancel = picker_key, kit_key, cancel
+	check("esc closes the folder move sheet, over any other layer", cancelled == 1, cancelled)
 	Setup.editor_key = editor_key
 	Move.owned_sheet, Move.sheet = owned, sheet
-	check("no key reaches the Spheres setup behind the folder move sheet", #got == 0, table.concat(got, " "))
+	check("no key reaches a layer behind the folder move sheet", #got == 0, table.concat(got, " "))
 	check("the dock shows no hints over the folder move sheet", #shown == 0, table.concat(shown, " | "))
 	check("Tern's chords pass under the folder move sheet", passed)
 	check("the global dismiss chord does not act behind it", next(r.leaving_at) == nil, #r.outbox)
@@ -1168,6 +1254,8 @@ function Cases.run(R)
 	cold_held(R)
 	field_rules(R)
 	crew_switch(R)
+	close_unsent(R)
+	two_closes(R)
 end
 
 return Cases

@@ -288,6 +288,9 @@ local function touched(draft: C.Draft, start: number?)
 	if blank(draft.buf.text) then
 		draft.from_rewind = nil
 	end
+	if draft.doubt ~= nil and draft.doubt.text ~= draft.buf.text then
+		draft.doubt = nil
+	end
 	draft.armed, draft.unsure_seen = nil, nil
 	if blank(draft.buf.text) then
 		Reply.release(draft)
@@ -826,9 +829,11 @@ function Reply.action(ui: C.Ui, draft: C.Draft, roster_pane: number, now: number
 	ui.counter += 1
 	-- A quick reply beside a text that may have arrived leaves its warning;
 	-- a send of the field ends the one kept.
+	-- The warning is the field's only when its text is what may have arrived
+	-- (not an earlier quick reply's).
 	if text == nil then
 		draft.doubt = nil
-	elseif draft.state == "unconfirmed" then
+	elseif draft.state == "unconfirmed" and not blank(draft.buf.text) and (draft.sent_text == nil or draft.sent_text == draft.buf.text) then
 		Reply.doubt(draft)
 	end
 	draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, "sending", nil, sent, mode
@@ -1174,6 +1179,8 @@ function Reply.take(draft: C.Draft, id: string): boolean
 	if blank(rest) and not IN_FLIGHT[draft.state] then draft.state, draft.detail = "draft", nil end
 	if warns(state, detail) and not IN_FLIGHT[draft.state] then
 		draft.state, draft.detail, draft.failed_at = state, detail, failed_at or os.time()
+		-- The warning is of this text now, not of an earlier send's.
+		draft.id, draft.sent_text = nil, nil
 	end
 	draft.console = if console ~= nil then { id = console, text = joined } else nil
 	return true
@@ -1376,7 +1383,7 @@ function Reply.dump(draft: C.Draft): { [string]: any }
 		stopping = draft.stopping,
 		held_session = draft.held_session,
 		flights = draft.flights,
-		doubt = draft.doubt,
+		doubt = if not secret and draft.doubt ~= nil and draft.doubt.text == draft.buf.text then draft.doubt else nil,
 		outcome_at = draft.outcome_at,
 		at = draft.at,
 	}

@@ -649,4 +649,29 @@ do
 		and draft.buf.text == "Go on with the new plan.", draft.state)
 end
 
+-- A step goes as a prompt beside a text that may have arrived. You confirmed
+-- your own message, so it goes; a quick reply goes and the warning stays.
+for _, own in { true, false } do
+	local roster, agent, _, advance = make()
+	agent.compaction, agent.context_tokens = nil, 369000
+	local draft = Reply.draft(roster.ui, agent, 1)
+	Reply.replace(draft, "Go on.")
+	draft.state, draft.detail, draft.sent_text = "unconfirmed", "Delivery not confirmed", "Go on."
+	V.act(roster, "cold-pick", "7:summary", function() end)
+	local record
+	local sent = {}
+	V.hold(roster, agent, if own then "Go on." else "continue", function(text) table.insert(sent, text) end, function(command)
+		record = Reply.action(roster.ui, draft, 101, 2, "/" .. command)
+	end, nil, own)
+	Reply.on_ack(draft, { status = "sent", gen = "fixture", at = 3, dispatch = { draft = record.id, command = { name = "compact" } } } :: any)
+	advance(1000)
+	local what = if own then "your confirmed message" else "a quick reply"
+	check(what .. " goes after its step", sent[1] == (if own then "Go on." else "continue"), tostring(sent[1]) .. " " .. draft.state)
+	if not own then
+		local quick = Reply.action(roster.ui, draft, 101, 4, "continue")
+		Reply.on_ack(draft, { status = "sent", gen = "fixture", at = 5, dispatch = { draft = quick.id } } :: any)
+		check("and the field still may have arrived", draft.state == "unconfirmed" and draft.buf.text == "Go on.", draft.state)
+	end
+end
+
 T.done()

@@ -1269,4 +1269,43 @@ do
 	check("and the field's text keeps its warning in a row", saved.flights[1].state == "unconfirmed", saved.flights[1].state)
 end
 
+-- The warning of an earlier quick reply is not the field's: a later one that
+-- goes leaves none, over an empty field or a draft never sent.
+for _, words in { "", "not sent yet" } do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(21), 1000)
+	typed(draft, words)
+	local first = Reply.action(ui, draft, 9, 1000, "A")
+	Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = first.id } })
+	local second = Reply.action(ui, draft, 9, 1002, "B")
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1003, dispatch = { draft = second.id } })
+	check("a quick reply that goes ends another's warning over " .. (if words == "" then "an empty field" else "a draft"), draft.state == "sent", draft.state)
+end
+
+-- A text taken back with its warning keeps it beside a quick reply.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(22), 1000)
+	draft.sent_text, draft.id = "A", "9.g1.0"
+	draft.flights = { { id = "f", text = "queued words", state = "unconfirmed", detail = "Delivery not confirmed", at = 1 } }
+	Reply.take(draft, "f")
+	local quick = Reply.action(ui, draft, 9, 1000, "continue")
+	Reply.on_ack(draft, { status = "sent", gen = "g1", at = 1001, dispatch = { draft = quick.id } })
+	check("a row's warning, taken back, outlasts a quick reply", draft.state == "unconfirmed" and draft.buf.text == "queued words", draft.state)
+end
+
+-- Nothing of a text that left the field is saved, and no secret.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(23), 1000)
+	typed(draft, "hunter2")
+	draft.state, draft.detail = "unconfirmed", "Delivery not confirmed"
+	Reply.action(ui, draft, 9, 1000, "continue")
+	draft.secret = true
+	check("a secret's warning is not saved", Reply.dump(draft).doubt == nil)
+	draft.secret = nil
+	Reply.replace(draft, "")
+	check("a cleared field keeps nothing", draft.doubt == nil and Reply.dump(draft).doubt == nil, tostring(draft.doubt and draft.doubt.text))
+end
+
 T.done()

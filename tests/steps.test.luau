@@ -161,6 +161,10 @@ end
 for _, command in { "set -o pipefail; bun test 2>&1 | tail -20", "set -o pipefail; bun test | cat", "set -o pipefail; bun test | tee log | tail -3" } do
 	check("tests fail: " .. command, tests_of(command, true) == "fail", tests_of(command, true))
 end
+for _, command in { "bun test --grep 'o pipefail' | tail -3", "bun test | tee pipefail.log", "bun test | tail -3 # set -o pipefail" } do
+	check("no claim without set -o pipefail: " .. command, tests_of(command) == nil, tests_of(command))
+end
+check("tests pass: set -e -o pipefail", tests_of("set -e -o pipefail; bun test | tail -3") == "pass")
 check("tests fail: a plain failed run", tests_of("bun test", true) == "fail")
 check("no claim: a chain that failed after its tests", tests_of("bun test && ./deploy.sh", true) == nil)
 

@@ -194,6 +194,19 @@ jq -e '. == {simul_layer: 4, move: {done: [], failed: []}}' "$tmp/run/move_apply
 jq -e '. == {simul_layer: 4, move: {released: true}}' "$tmp/run/move_release.out" >/dev/null || fail "release answer"
 echo "ok   move prepare, apply and release do not call Kata"
 
+# The token goes over TLS or to this machine, never over plain HTTP elsewhere.
+mkdir "$tmp/tcp"
+printf '#!/bin/sh\nprintf '"'"'{"kata_api_version":1,"network":"tcp","request_base_url":"%%s"}\\n'"'"' "$KATA_STUB_URL"\n' >"$tmp/tcp/kata"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"$KATA_STUB_HTTP_LOG"\nexit 22\n' >"$tmp/tcp/curl"
+chmod +x "$tmp/tcp/kata" "$tmp/tcp/curl"
+for scheme in http https; do
+	run "token_$scheme" PATH="$tmp/tcp:/usr/bin:/bin" KATA_STUB_URL="$scheme://kata.example:7777" KATA_AUTH_TOKEN=sekrit -- "$(move_req plan "$src" "$dst")"
+	grep -q "$scheme://kata.example:7777" "$tmp/run/token_$scheme.http" || fail "the $scheme endpoint got no request"
+done
+! grep -q -- --header "$tmp/run/token_http.http" || fail "the token went over plain HTTP"
+grep -q -- --header "$tmp/run/token_https.http" || fail "no token over HTTPS"
+echo "ok   the Kata token: sent over HTTPS, not over plain HTTP to another machine"
+
 # --- A run: two folders that share one project, another project, an empty
 # project and two folders with no binding.
 run full -- "$(req "$w/app" "$w/api" "$w/site" "$w/empty" "$w/plain" "$w/git-alias" "$w/git-remote")"

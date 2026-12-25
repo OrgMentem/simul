@@ -241,6 +241,21 @@ return function(source: string)
 	S.files[STATE] = state(10, true, 0)
 	check("go: inside Tern posts the queue chord", M.go("test") == true and S.keys[1] == "ctrl+alt+cmd+i" and S.activated == 0, tostring(S.keys[1]))
 
+	-- A sandbox Tern shares Tern's bundle id: it gets no chord, behind or in
+	-- front. Its own pid, as the answer for a pid is kept.
+	for _, front in { false, true } do
+		reset()
+		S.tern_app.pid = function()
+			return if front then 4343 else 4344
+		end
+		local ps = "tern --control /tmp/tern-sandbox/x/control.sock\n"
+		S.exec["/bin/ps -o args= -p 4343"], S.exec["/bin/ps -o args= -p 4344"] = ps, ps
+		if front then
+			S.front = S.tern_app
+		end
+		check("go: a sandbox gets no chord, in front " .. tostring(front), M.go("test") == false and S.activated == 0 and #S.keys == 0)
+	end
+
 	-- The kanata listener check.
 	local PORT = M.config.kanata_port
 	local KANATA = M.config.kanata_name

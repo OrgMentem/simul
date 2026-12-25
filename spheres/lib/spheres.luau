@@ -262,6 +262,10 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 		else
 			local parsed: List = { restricted = J.get(node, "restricted") == true, items = {} }
 			reg.lists[name] = parsed
+			local restricted = J.get(node, "restricted")
+			if restricted ~= nil and restricted ~= J.null and type(restricted) ~= "boolean" then
+				problem("invalid_list", at .. "/restricted")
+			end
 			local raw_items = J.get(node, "items")
 			if raw_items ~= nil and not J.is_arr(raw_items) then problem("invalid_list_item", at .. "/items") end
 			for index, item in items(raw_items) do
@@ -294,7 +298,8 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 			-- editors make no change.
 			for _, key in list_keys do
 				local value = J.get(node, key[1])
-				-- Null holds nothing to lose; for allow and deny it is still a mistake.
+				-- Null holds nothing to lose. allow and deny report it because the
+				-- TypeScript reader does.
 				if value ~= nil and not J.is_arr(value) and (value ~= J.null or key[2] == "unknown_list") then
 					problem(key[2], at .. "/" .. key[1])
 				end

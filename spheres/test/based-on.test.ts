@@ -397,18 +397,66 @@ test("The resolver uses the first duplicate sphere, like the policy readers", ()
 	expect(effective[2].bundles).toEqual(["/first"]);
 });
 
+const PARENT = "f31993bb-d9fb-4954-915c-c005ff93746f", CHILD = "e89a7504-e2c1-4a48-a12c-96adc12044ec";
+// `a` is the template and `child` is linked to it; the published child denies `d`.
+function linkedPair(template: Raw, child: Raw = {}): Raw {
+	return { version: 2, spheres: [{ name: "a", template_id: PARENT, deny: ["d"], ...template },
+		{ name: "child", template_id: CHILD, deny: ["d"], ...child }, { name: "b" }],
+		lists: { d: { items: ["tool:x"] }, e: { items: ["tool:y"] } },
+		editors: { simul: { based_on: { child: { sphere: "a", template_id: PARENT, child_id: CHILD } } } } };
+}
+const childRow = (raw: Raw) => (raw.spheres as Raw[])[1];
+
 test.each([
-	["template", "deny", "client data"], ["template", "also_use", "b"], ["template", "settings", "x"], ["child", "deny", "client data"],
-])("A %s whose %s cannot be read publishes nothing over the child's policy", (side, field, value) => {
-	const id = "f31993bb-d9fb-4954-915c-c005ff93746f", child = "e89a7504-e2c1-4a48-a12c-96adc12044ec";
-	const raw = { version: 2, spheres: [{ name: "a", template_id: id, deny: ["d"] }, { name: "child", template_id: child, deny: ["d"] },
-		{ name: "b" }], lists: { d: { items: ["tool:x"] } },
-		editors: { simul: { based_on: { child: { sphere: "a", template_id: id, child_id: child } } } } };
-	Object.assign(raw.spheres[side === "template" ? 0 : 1], { [field]: value });
-	const result = resolveBasedOn(raw);
-	expect(result.problems).toEqual([{ code: "invalid_based_on", at: "/editors/simul/based_on/child" }]);
-	expect((result.raw.spheres as Raw[])[1]).toBe(raw.spheres[1]);
-	expect(() => prepareBasedOn(raw, structuredClone(raw))).toThrow("invalid_based_on");
+	["a bad child deny", { deny: ["d"] }, { deny: "e" }, ["d"]],
+	["a bad child modes value", { deny: ["d", "e"] }, { modes: "work" }, ["d", "e"]],
+	["a bad template modes value", { deny: ["d", "e"], modes: "work" }, {}, ["d", "e"]],
+	["a bad template also_use", { deny: ["d", "e"], also_use: "b" }, {}, ["d", "e"]],
+])("A session with %s keeps the template's denies", (_, template, child, deny) => {
+	const raw = linkedPair(template, child);
+	expect(childRow(resolveBasedOn(raw).raw).deny).toEqual(deny);
+	// Publication keeps the value that no reader could read.
+	const published = childRow(prepareBasedOn(raw, structuredClone(raw)));
+	for (const [field, value] of Object.entries(child)) expect(published[field]).toEqual(value);
+});
+
+test("A bad template deny leaves the child's stored deny, and only the child's bad list is reported", () => {
+	expect(childRow(resolveBasedOn(linkedPair({ deny: "d" })).raw).deny).toEqual(["d"]);
+	const result = resolveBasedOn(linkedPair({}, { deny: "e" }));
+	expect(result.bad).toEqual([{ code: "unknown_list", at: "/spheres/1/deny" }]);
+	expect(result.problems).toEqual([]);
+});
+
+test.each([
+	["the child's deny", {}, { deny: "e" }, {}, { deny: ["d", "e"] }],
+	["the template's deny", { deny: "d" }, {}, { deny: ["d"] }, { deny: ["d", "e"] }],
+	["the template's modes", { modes: "w" }, {}, { modes: ["w"] }, { deny: ["d", "e"] }],
+])("Repairing %s in the save that adds a deny keeps the deny", (_, template, child, fixedTemplate, edit) => {
+	const before = linkedPair(template, child), after = structuredClone(before);
+	Object.assign((after.spheres as Raw[])[0], fixedTemplate);
+	Object.assign(childRow(after), edit);
+	expect(childRow(prepareBasedOn(before, after)).deny).toEqual(["d", "e"]);
+});
+
+test.each([
+	["modes", "Work"], ["settings", []], ["also_use", "b"],
+])("A template's bad %s value does not stop a folder move", (field, value) => {
+	const raw = linkedPair({ [field]: value });
+	expect(() => prepareBasedOn(null, structuredClone(raw))).not.toThrow();
+});
+
+test("An effective draft cannot drop a child's unreadable list, and leaves its bad modes", () => {
+	const effective = (raw: Raw) => structuredClone(resolveBasedOn(raw).raw);
+	const bad = linkedPair({}, { deny: "e" });
+	expect(() => prepareBasedOn(bad, effective(bad), "effective")).toThrow("unknown_list at /spheres/1/deny");
+	const modes = linkedPair({ modes: ["w"] }, { modes: "work" });
+	expect(childRow(prepareBasedOn(modes, effective(modes), "effective")).modes).toBe("work");
+});
+
+test("Freezing a child keeps no value it cannot express", () => {
+	const before = linkedPair({}, { deny: "e" }), after = structuredClone(before);
+	(after.spheres as Raw[]).shift();
+	expect(() => prepareBasedOn(before, after)).toThrow("Fix deny of child first");
 });
 
 test("A name-only link, a foreign ID and an ambiguous ID all keep the last published policy", () => {

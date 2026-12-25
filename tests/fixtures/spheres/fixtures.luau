@@ -1156,6 +1156,52 @@ return {
           }
         ]
       }
+    },
+    {
+      "name": "A restricted value that is not a boolean is reported and the list reads as open",
+      "home": "/home/user",
+      "file": {
+        "version": 2,
+        "spheres": [],
+        "lists": {
+          "a": {
+            "restricted": "true",
+            "items": [
+              "tool:x"
+            ]
+          },
+          "b": {
+            "restricted": null,
+            "items": []
+          }
+        }
+      },
+      "expect": {
+        "state": "read",
+        "parsed": {
+          "owner": "hand",
+          "spheres": [],
+          "lists": {
+            "a": {
+              "restricted": false,
+              "items": [
+                "tool:x"
+              ]
+            },
+            "b": {
+              "restricted": false,
+              "items": []
+            }
+          },
+          "placements": {}
+        },
+        "problems": [
+          {
+            "code": "invalid_list",
+            "at": "/lists/a/restricted"
+          }
+        ]
+      }
     }
   ]
 }

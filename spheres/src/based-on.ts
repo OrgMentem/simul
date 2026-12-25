@@ -10,9 +10,11 @@ const fields = [...arrays, "settings", "discover"] as const;
 const namePattern = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const map = (v: unknown): v is Raw => v !== null && typeof v === "object" && !Array.isArray(v) && !JSON.isRawJSON(v);
 const strings = (v: unknown): string[] => Array.isArray(v) ? v.filter(x => typeof x === "string") : [];
-// Publishing replaces the inherited fields: a value that reads as empty only because of its type would be lost.
-const readable = (row: Raw) => arrays.every(field => row[field] == null || Array.isArray(row[field])) &&
-	(row.settings == null || map(row.settings));
+// A value that reads as empty only because of its type. Publication must not write over it.
+const unreadable = (row: Raw, field: string) => field !== "discover" && row[field] != null &&
+	!(field === "settings" ? map(row[field]) : Array.isArray(row[field]));
+// The readers' codes. A bad `modes` or `settings` value changes no access, so it blocks nothing.
+const listCodes: Partial<Record<string, string>> = { also_use: "unknown_sphere", bundles: "invalid_bundle", allow: "unknown_list", deny: "unknown_list" };
 export function isInheritedField(field: string) { return fields.some(key => key === field); }
 
 function entries(raw: Raw) {
@@ -298,9 +300,11 @@ export interface BasedOnState { sphere: string; state: "linked" | "missing" | "c
 export function resolveBasedOn(raw: Raw, home = homedir()) {
 	const links = basedOn(raw), states: Record<string, BasedOnState> = Object.create(null), problems: Problem[] = [];
 	const bases = new Map<string, Raw>(), bundleRoles = new Map<string, BundleRole[]>();
+	// A linked child's own values that the resolved row replaces: `bad` for access lists, `notes` for the rest.
+	const bad: Problem[] = [], notes: Problem[] = [];
 	const published = bundleSources(raw);
 	if (!Array.isArray(raw.spheres) || !Object.keys(links ?? {}).length && !Object.keys(published ?? {}).length)
-		return { raw, states, problems, bases, bundleRoles };
+		return { raw, states, problems, bases, bundleRoles, bad, notes };
 	const source = entries(raw), current = new Map<string, Raw>();
 	const owners = templateOwners(source);
 	const bundleKey = bundleKeys(home);
@@ -336,21 +340,18 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 		const connected = link.detached !== true && sameChild(name, link, owners) && sameTemplate(link, owners);
 		const base = connected ? visit(parent) : undefined;
 		const roles: BundleRole[] = [];
-		let unreadable = base !== undefined && !(readable(child) && readable(base));
+		// Fields that the child keeps as stored, because the template's side cannot be read.
+		const held = new Set<string>();
 		if (base) {
+			for (const field of ["allow", "deny", "modes", "settings", "bundles"]) if (unreadable(base, field)) held.add(field);
+			if (unreadable(base, "also_use")) held.add("bundles");
 			inherit(base, roles);
 			for (const other of strings(base.also_use)) {
 				const row = visit(other);
 				if (!row) continue;
-				unreadable ||= row.bundles != null && !Array.isArray(row.bundles);
+				if (unreadable(row, "bundles")) held.add("bundles");
 				inherit(row, roles);
 			}
-		}
-		if (unreadable) {
-			visiting.delete(name);
-			problems.push({ code: "invalid_based_on", at: at(name) });
-			current.set(name, child);
-			return child;
 		}
 		visiting.delete(name);
 		const state = connected && (states[name]?.state === "cycle" || states[parent]?.state === "cycle")
@@ -363,8 +364,14 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 			bases.set(name, basis);
 			const selected = bundleOverrides(roles, overrides.bundles, bundleKey);
 			const values = withOverrides(basis, overrides, bundleKey, rolePaths(selected, bundleKey));
-			for (const field of fields) setField(result, field, values[field]);
-			bundleRoles.set(name, selected);
+			const index = (raw.spheres as unknown[]).indexOf(child);
+			for (const field of fields) {
+				setField(result, field, held.has(field) ? child[field] : values[field]);
+				if (held.has(field) || !unreadable(child, field)) continue;
+				const code = listCodes[field];
+				(code ? bad : notes).push({ code: code ?? `invalid_${field}`, at: `/spheres/${index}/${field}` });
+			}
+			if (!held.has("bundles")) bundleRoles.set(name, selected);
 		}
 		current.set(name, result);
 		return result;
@@ -375,7 +382,7 @@ export function resolveBasedOn(raw: Raw, home = homedir()) {
 		if (name !== undefined && name !== null && !current.has(name)) visit(name);
 	}
 	return { raw: { ...raw, spheres: raw.spheres.map(row => map(row) && source.get(row.name as string) === row
-		? current.get(row.name as string) ?? row : row) }, states, problems, bases, bundleRoles };
+		? current.get(row.name as string) ?? row : row) }, states, problems, bases, bundleRoles, bad, notes };
 }
 
 export interface PrepareOptions {
@@ -398,7 +405,11 @@ function sameChoice(field: string, row: unknown, link: unknown) {
 // save. Unedited fields keep the policy the child actually had before the save.
 function freezeChild(row: Raw, shown: Raw, effective: Raw) {
 	const frozen = { ...row };
-	for (const field of fields) if (isDeepStrictEqual(row[field], shown[field])) setField(frozen, field, effective[field]);
+	for (const field of fields) {
+		// Freezing can neither keep the value and the template's policy, nor drop the value.
+		if (unreadable(row, field) && listCodes[field]) throw new Error(`Fix ${field} of ${row.name} first`);
+		if (!unreadable(row, field) && isDeepStrictEqual(row[field], shown[field])) setField(frozen, field, effective[field]);
+	}
 	return frozen;
 }
 
@@ -411,6 +422,8 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	// an inverse must not freeze the policy it is undoing over those fields.
 	const home = options.home ?? homedir(), bundleKey = bundleKeys(home);
 	const previous = before && input !== "published" ? resolveBasedOn(before, home) : null;
+	// An effective draft never held a child's own unreadable list, so writing it would drop the value.
+	if (input === "effective" && previous?.bad.length) throw new Error(previous.bad.map(p => `${p.code} at ${p.at}`).join("; "));
 	const priorRows = previous && entries(previous.raw), stored = previous && before && entries(before);
 	const nextLinks = Object.assign(Object.create(null), links);
 	const chosen = entries(raw), replacements = new Map<Raw, Raw>();
@@ -484,13 +497,28 @@ export function prepareBasedOn(before: Raw | null, raw: Raw, input: "stored" | "
 	const resolved = resolveBasedOn(raw, home);
 	if (resolved.problems.length) throw new Error(resolved.problems.map(p => `${p.code} at ${p.at}`).join("; "));
 	options.inspect?.(resolved.states);
+	// The resolved rows replace a linked child's unreadable values. Write them back as stored.
+	const entered = entries(raw), linked = basedOn(raw);
+	const written = (resolved.raw.spheres as unknown[]).map(value => {
+		if (!map(value) || typeof value.name !== "string" || !linked || !Object.hasOwn(linked, value.name)) return value;
+		const own = entered.get(value.name);
+		const was = value.name === to && from !== undefined ? from : value.name;
+		const kept = input === "effective" ? stored?.get(was) : own;
+		if (!own || !kept) return value;
+		const row = { ...value };
+		for (const field of fields) if (unreadable(kept, field) &&
+			// An effective draft that changed the field is the person's repair.
+			(input !== "effective" || isDeepStrictEqual(own[field], priorRows?.get(was)?.[field]))) row[field] = kept[field];
+		return row;
+	});
 	const published: Raw = {};
 	for (const [name, roles] of resolved.bundleRoles) {
 		const id = chosen.get(name)?.template_id;
 		if (isId(id) && owners.get(id) === name && roles.some(entry => entry.role === "own")) published[id] = roles;
 	}
+	const result = { ...resolved.raw, spheres: written };
 	return sources || freezing || Object.keys(published).length
-		? withSimulField(resolved.raw, "bundle_sources", published) : resolved.raw;
+		? withSimulField(result, "bundle_sources", published) : result;
 }
 
 export interface Adjustment { inherited: Raw; overrides?: Raw }

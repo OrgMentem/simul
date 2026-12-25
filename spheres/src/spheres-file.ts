@@ -159,11 +159,18 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 		problems.push({ code, at });
 		if (source) issues.push({ code, at, ...source });
 	};
+	for (const { code, at } of resolved.bad) {
+		const [, , index, field] = at.split("/");
+		const name = (raw.spheres as Raw[])[Number(index)].name as string;
+		report(code, at, field === "deny" ? { sphere: name } : undefined);
+	}
 	const lists: Parsed["lists"] = Object.create(null);
 	if (isMap(effective.lists)) for (const [name, def] of Object.entries(effective.lists)) {
 		const at = `/lists/${pointer(name)}`;
 		if (!listName(name)) { report("invalid_list_name", at); continue; }
 		if (!isMap(def)) { report("invalid_list", at); continue; }
+		// It reads as open, so every start reports it.
+		if (def.restricted != null && typeof def.restricted !== "boolean") report("invalid_list", `${at}/restricted`, { project: ANY_PROJECT });
 		const items: string[] = [];
 		if (def.items !== undefined && !Array.isArray(def.items)) report("invalid_list_item", `${at}/items`, { list: name });
 		for (const [i, text] of array(def.items).entries()) {
@@ -201,7 +208,7 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			return [...out];
 		};
 		// A writer replaces a list it cannot read: report it, so that editors make no change.
-		// Null holds nothing to lose; for allow and deny it is still a mistake.
+		// Null holds nothing to lose. allow and deny report it, so that both readers say what this one always said.
 		for (const [key, code] of LIST_KEYS)
 			if (entry[key] !== undefined && !Array.isArray(entry[key]) && (entry[key] !== null || code === "unknown_list"))
 				report(code, `${base}/${key}`, key === "deny" ? { sphere: name } : undefined);

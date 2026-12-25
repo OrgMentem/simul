@@ -11,15 +11,15 @@ try {
 		const base = parseWriterJson(fs.readFileSync(0, "utf8"));
 		if (!isMap(base) || numericValue(base.version) !== 2 || !Array.isArray(base.spheres))
 			throw new Error("The current policy is not a version 2 spheres file");
-		const { raw, states, problems } = resolveBasedOn(base);
+		const { raw, states, problems, bad } = resolveBasedOn(base);
 		// The sheet reads effective rows. Mark missing links in its view so its
 		// labels and dependant counts cannot claim a live template by name alone.
 		const links = basedOn(raw);
 		if (links) for (const [child, state] of Object.entries(states))
 			if (state.state === "missing") (links[child] as Record<string, unknown>).detached = true;
 		console.log(JSON.stringify(raw));
-		if (problems.length) {
-			console.error(problems.map(p => `${p.code} at ${p.at}`).join("; "));
+		if (problems.length || bad.length) {
+			console.error([...problems, ...bad].map(p => `${p.code} at ${p.at}`).join("; "));
 			process.exitCode = 1;
 		}
 	} else if (target === "--preview") {

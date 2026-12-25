@@ -1253,7 +1253,7 @@ local function heavy_verbs(st, item, col)
 	if item.kind == "rule" and Write.can_edit(item) then
 		table.insert(verbs, { label = "Make conditional", act = if ready then "kit-heavy=conditional:" .. value else nil, icon = "pen" })
 	end
-	if Write.can_move(item) and item.group.kind ~= "shelf" then
+	if Write.can_move(item) and item.group.kind ~= "shelf" and item.group.kind ~= "learned" then
 		table.insert(verbs, { label = "Shelf", act = if ready then "kit-heavy=shelf:" .. value else nil, icon = "box" })
 	end
 	if Write.can_deny(item) and Model.cell(item, col).tone == "open" then

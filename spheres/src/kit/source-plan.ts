@@ -1,7 +1,7 @@
 import type { Ref } from "./source-git";
 import type { Change, Skill } from "./source-files";
 
-export type Health = { kind: "unreachable" | "archived" | "ref-moved" | "renamed" | "check-refused"; message: string };
+export type Health = { kind: "unreachable" | "archived" | "ref-moved" | "renamed" | "check-refused" | "login-changed"; message: string };
 export interface SourceRename { from: string; to: string; fromPath: string; toPath: string }
 
 export interface SourceDraft {

@@ -159,6 +159,24 @@ lists what you change after the move.
   beside **Applied, not committed** in Kit. If Kit offers no **Retry**, check
   `git status` and unstage with `git restore --staged <path>`.
 
+## Kit's Git login
+
+**Use my Git login** works only for HTTPS sources. Git itself runs with an empty
+home folder, so it does not read your `.netrc`, hooks or Git settings. Each
+credential helper on the sheet runs with your home folder and your
+`XDG_CONFIG_HOME`, and can read the files in them.
+
+- Kit reads helpers from the system Git config and then from your Git config.
+  It does not read files that these include, `GIT_CONFIG_GLOBAL` or the config of
+  a repository.
+- A helper gets no Git config. A helper that keeps its own settings there can
+  fail.
+- Kit does not pass `credential.username` or `credential.useHttpPath` to a helper.
+- As with your own Git, Git can tell a helper to save or delete a login.
+- When the list of helpers changes, Kit runs none of them until you turn on
+  **Use my Git login** again. This also applies to a source that an earlier
+  version approved.
+
 ## Spheres in omp
 
 In [Spheres in omp](../guide/spheres-in-omp.md), a tool deny does not isolate

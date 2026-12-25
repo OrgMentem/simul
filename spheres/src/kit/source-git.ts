@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as os from "node:os";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { isUnder } from "../paths";
 import { real, refuse } from "./engine/disk";
@@ -58,13 +59,10 @@ function environment(home = "/var/empty"): NodeJS.ProcessEnv {
 	};
 }
 
-function config(file: string, home: string) {
-	if (!path.isAbsolute(file) || !fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return [];
-	const run = spawnSync("git", ["config", "--file", file, "--no-includes", "--null", "--list"], {
-		env: environment(home), cwd: "/", timeout: 10_000, maxBuffer: MB,
-	});
+function configEntries(args: string[], env: NodeJS.ProcessEnv, name: string) {
+	const run = spawnSync("git", ["config", ...args, "--no-includes", "--null", "--list"], { env, cwd: "/", timeout: 10_000, maxBuffer: MB });
 	// A killed read must not pass for an empty file: that would drop URL rewrites and credential helpers.
-	if (run.error || run.signal) throw new FetchFailure(`Kit cannot read the Git config ${file}`);
+	if (run.error || run.signal) throw new FetchFailure(`Kit cannot read the ${name}`);
 	if (run.status !== 0) return [];
 	return run.stdout.toString().split("\0").filter(Boolean).map(line => {
 		const n = line.indexOf("\n");
@@ -72,7 +70,78 @@ function config(file: string, home: string) {
 	});
 }
 
-function hostOptions(remote: string, login: boolean) {
+function config(file: string, home: string) {
+	if (!path.isAbsolute(file) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return [];
+	return configEntries(["--file", file], environment(home), `Git config ${file}`);
+}
+
+/** The system config of the Git that Kit runs. Apple Git also reads a file in its share folder, which `--system` does not name. */
+function systemConfig() {
+	const env = environment();
+	for (const key of ["GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_SYSTEM"]) {
+		if (process.env[key] === undefined) delete env[key];
+		else env[key] = process.env[key];
+	}
+	return configEntries([], env, "system Git config");
+}
+
+/** Git's own answer to whether a `credential.<pattern>.*` setting applies to this URL. */
+function appliesTo(pattern: string, remote: string) {
+	// The environment form keeps a "=" in the pattern, which `-c` would split at.
+	const run = spawnSync("git", ["config", "--get-urlmatch", "credential.kitprobe", remote], {
+		env: { ...environment(), GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: `credential.${pattern}.kitprobe`, GIT_CONFIG_VALUE_0: "1" },
+		cwd: "/", timeout: 10_000, maxBuffer: MB,
+	});
+	if (run.error || run.signal) throw new FetchFailure("Kit cannot match the Git credential settings to this address");
+	return run.status === 0;
+}
+
+/**
+ * The credential helpers that Git would ask for this URL, in Git's order: system config, then the user's.
+ * Every matching entry counts, and an empty value drops the ones before it. Git reads none for SSH or plain HTTP.
+ */
+function loginHelpers(remote: string) {
+	const url = new URL(remote);
+	if (url.protocol !== "https:") return [];
+	const home = os.homedir(), xdg = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
+	const entries = [...systemConfig(), ...config(path.join(xdg, "git", "config"), home), ...config(path.join(home, ".gitconfig"), home)];
+	const matches = new Map<string, boolean>();
+	let helpers: string[] = [];
+	for (const [key, value] of entries) {
+		if (key !== "credential.helper") {
+			if (!key.startsWith("credential.") || !key.endsWith(".helper")) continue;
+			const pattern = key.slice("credential.".length, -".helper".length);
+			let match = matches.get(pattern);
+			if (match === undefined) matches.set(pattern, match = appliesTo(pattern, remote));
+			if (!match) continue;
+		}
+		if (value) helpers.push(value);
+		else helpers = [];
+	}
+	return helpers;
+}
+
+const digest = (helpers: string[]) => createHash("sha256").update(JSON.stringify(helpers)).digest("hex");
+
+/** What the consent sheet shows, and the mark that binds the consent to exactly this list. */
+export function loginConsent(remote: string) {
+	const helpers = loginHelpers(remote);
+	return { helpers, approve: digest(helpers) };
+}
+
+const quoted = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
+
+/**
+ * The helper as Git would run it, with the user's home folder for its own shell only. Git, its transports and
+ * the rest keep the empty home, so Git still reads no .netrc, hook or config of the user.
+ */
+function inHome(helper: string) {
+	const command = helper.startsWith("!") ? helper.slice(1) : path.isAbsolute(helper) ? helper : `git credential-${helper}`;
+	const home = `export HOME=${quoted(os.homedir())}`, xdg = process.env.XDG_CONFIG_HOME;
+	return `!${xdg ? `${home} XDG_CONFIG_HOME=${quoted(xdg)}` : `${home}; unset XDG_CONFIG_HOME`}; ${command}`;
+}
+
+function hostOptions(remote: string, approved: string | undefined) {
 	const url = new URL(remote), home = os.homedir();
 	const fixture = process.env.SIMUL_KIT_TEST_GIT_CONFIG;
 	const options: string[] = [];
@@ -89,25 +158,21 @@ function hostOptions(remote: string, login: boolean) {
 				path.isAbsolute(value) && isUnder(real(value), actualHome)) options.push("-c", `http.${url.origin}.sslCAInfo=${value}`);
 		}
 	}
-	if (login && url.protocol === "https:") {
-		const xdg = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
-		for (const file of [path.join(xdg, "git", "config"), path.join(home, ".gitconfig")]) {
-			for (const [key, value] of config(file, home)) {
-				if (key === "credential.helper" || key === `credential.${url.origin}.helper` || key === `credential.${url.origin}/.helper`) {
-					options.push("-c", `credential.${url.origin}.helper=${value}`);
-					if (!value) credentialHelpers.clear();
-					else {
-						const name = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?=\s|$)/.exec(value)?.[0];
-						if (name) credentialHelpers.add(`git-credential-${name}`);
-					}
-				}
-			}
+	if (approved !== undefined && url.protocol === "https:") {
+		const { helpers, approve } = loginConsent(remote);
+		if (approve !== approved) throw new LoginChanged("Your Git credential helpers changed. Turn on Use my Git login again to approve them.");
+		for (const helper of helpers) {
+			options.push("-c", `credential.${url.origin}.helper=${inHome(helper)}`);
+			const name = /^[A-Za-z0-9][A-Za-z0-9_.-]*(?=\s|$)/.exec(helper)?.[0];
+			if (name) credentialHelpers.add(`git-credential-${name}`);
 		}
 	}
 	return { options, fixture: false, credentialHelpers };
 }
 
 export class FetchFailure extends Error {}
+/** The helpers are not the ones the user approved, so Kit runs none of them. */
+export class LoginChanged extends FetchFailure {}
 
 function git(repo: string, args: string[], options: string[] = [], input?: string, maxBuffer = MB, fileBytes = FETCH_BYTES, execPath?: string) {
 	const cmd = ["git", "-C", repo,
@@ -136,8 +201,8 @@ function qualified(text: string): Ref | undefined {
 
 const qualifiedName = (ref: Ref) => ref.kind === "commit" ? ref.name : `refs/${ref.kind === "branch" ? "heads" : "tags"}/${ref.name}`;
 
-export function fetchSource(repo: string, remote: string, track: SourceTrack | undefined, login = false, fetchBytes = FETCH_BYTES, gitInstallation?: string, within?: Ref) {
-	const { options, fixture, credentialHelpers } = hostOptions(remote, login);
+export function fetchSource(repo: string, remote: string, track: SourceTrack | undefined, approved?: string, fetchBytes = FETCH_BYTES, gitInstallation?: string, within?: Ref) {
+	const { options, fixture, credentialHelpers } = hostOptions(remote, approved);
 	fs.mkdirSync(repo, { mode: 0o700 });
 	output(git(repo, ["init", "--bare", "--quiet", "--template="]), "Kit cannot create the Git cache");
 	// Leave the transport tools and this origin's approved named helpers in the

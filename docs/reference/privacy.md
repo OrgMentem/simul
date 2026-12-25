@@ -61,6 +61,8 @@ If you turn on **Install updates automatically**, Simul can also download and in
 
 For each source that you added to [Kit](../guide/kit.md), Kit asks its Git host for a new version once a day and downloads it.
 The host can see your network address. Kit uses your Git login only for a source where you chose **Use my Git login**.
+The credential helpers that you approve there run with your home folder and can read the files in it.
+See [the limits](limits.md#kits-git-login).
 **Off** under **Updates** in the source's details stops this check.
 
 ## Local files

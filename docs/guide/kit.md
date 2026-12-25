@@ -254,6 +254,10 @@ Make the change on the managing host, then copy the files again.
 To manage the Kit on this host instead, for example when the other host is gone, select **Manage here**, or run `simul kit owner claim --yes`.
 The other host stops managing the Kit once it reads this host's spheres file.
 You cannot claim a copy that omp-devbox-sync delivers: change that Kit on its managing host.
+For a private source, turn on **Use my Git login** in the source's details, or select it in **Add source** after a search fails.
+The sheet lists the credential helpers from your Git config. These helpers run with your home folder and can read the files in it.
+If the list changes later, Kit asks you again. See [the limits](../reference/limits.md#kits-git-login).
+
 The settings of a skill source stay on the host where you choose them: **Off**, **Tell me**, **Text only**, **Everything**, **Use my Git login**, a ref that you set later (a pin, a branch or a tag) and a skipped update.
 Until you choose a setting there, a host that did not add a source has **Tell me**.
 It shows updates and applies none by itself until you choose **Text only** or **Everything** there.

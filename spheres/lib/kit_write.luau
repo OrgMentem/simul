@@ -2329,6 +2329,7 @@ function Write.load_fields(st, item)
 			local drafts = item_drafts(st, item.key)
 			for key, draft in drafts or {} do
 				local buf = sheet.buffers[key]
+				draft.hidden = nil
 				if draft.rebase then draft.value, draft.present, draft.rebase = sheet.values[key], sheet.presence[key] == true, nil end
 				if key == "alwaysApply" and sheet.rule then
 					if draft.on == (sheet.values.alwaysApply == true) then drafts[key] = nil
@@ -2352,7 +2353,9 @@ function Write.load_fields(st, item)
 						sheet.values[key], sheet.presence[key] = draft.value, draft.present == true
 						if draft.error then sheet.errors[key] = draft.error end
 					end
-				else drafts[key] = nil end
+				elseif key == "try" or key == "alwaysApply" then drafts[key] = nil
+				-- Text for a field that the file does not offer now waits: the field can come back.
+				else draft.hidden = true end
 			end
 			if drafts and next(drafts) == nil then st.field_drafts[item.key] = nil end
 			if shown then

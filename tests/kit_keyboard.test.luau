@@ -1041,7 +1041,9 @@ for _, case in { "two go, one comes", "one goes, two come" } do
 	st.field_drafts = { [st.model.items[1].key] = { description = { text = "First", value = "Old words", present = true } } }
 	show(st, if two_go then moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md" })
 		else moved_scan({ "/home/alpha/.agents/skills/code-review/SKILL.md", "/home/alpha/.agents/other/code-review/SKILL.md" }, { [2] = "code-review" }))
-	check(case .. ": the text goes to neither", next(st.field_drafts) == nil)
+	-- The text waits under the key it had.
+	check(case .. ": the text goes to neither", next(st.field_drafts, next(st.field_drafts)) == nil
+		and st.model.by_key[next(st.field_drafts)] == nil)
 	Kit.leave(st)
 end
 
@@ -1130,7 +1132,8 @@ do
 	both.items[2].name, both.items[2].path = "code-review", "/shelf/other/code-review/SKILL.md"
 	Kit.act(st, "kit-refresh")
 	reply(assert(take("scan"), "no scan"), both)
-	check("text of two items that moved at once goes to neither", next(st.field_drafts) == nil)
+	check("text of two items that moved at once goes to neither", st.field_drafts[first] ~= nil
+		and next(st.field_drafts, next(st.field_drafts)) == nil and st.model.by_key[first] == nil)
 	Kit.leave(st)
 end
 

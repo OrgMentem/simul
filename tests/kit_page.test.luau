@@ -5994,3 +5994,88 @@ do
 	check("also after a later timer check failed over it", page.error ~= nil)
 	Kit.leave(page)
 end
+
+-- A check that no longer lists an item keeps the text typed for it.
+do
+	table.clear(requests)
+	table.clear(field_reads)
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end })
+	local function full(data)
+		Kit.act(page, "kit-refresh")
+		finish(data)
+		drain_secrets()
+		table.clear(requests)
+	end
+	open_page(page)
+	finish(scan(1))
+	drain_secrets()
+	table.clear(requests)
+	local path = "/home/alpha/.agents/skills/publish-manual/SKILL.md"
+	local key = Model.key({ kind = "skill", name = "publish-manual", path = path })
+	local function draft() return { description = { text = "A long description I typed", value = "Before", present = true } } end
+	local function phone_body() return View.body(page, nil, { cols = 46, rows = 40 }) end
+	page.field_drafts[key], page.project_drafts[key] = draft(), "/home/alpha/typed"
+	local gone = scan(1)
+	table.remove(gone.items, 1)
+	gone.columns[1].cells = {}
+	full(gone)
+	check("an item that is not listed keeps its field text; its project folder goes",
+		page.field_drafts[key] ~= nil and page.project_drafts[key] == nil)
+	check("and one notice names it, on the phone too", visible(View.body(page), "Unsaved text kept: publish-manual")
+		and visible(phone_body(), "Unsaved text kept: publish-manual"))
+	Kit.act(page, "kit-drafts-review")
+	check("the first press only shows the text", page.field_drafts[key] ~= nil
+		and visible(View.sheet(page), "publish-manual · description: A long description I typed"))
+	local old_stamp = page.stamp
+	full(gone)
+	Kit.act(page, "kit-drafts-discard", tostring(old_stamp))
+	check("a press on a sheet from before a scan drops nothing", page.field_drafts[key] ~= nil)
+	-- Esc goes to what shows above the sheet.
+	Write.open_history(page)
+	View.sheet(page)
+	Kit.key(page, { name = "escape" })
+	check("Esc closes Recent changes above the sheet, not the sheet under it", page.history == nil and page.drafts_ask == true)
+	table.clear(requests)
+	View.sheet(page)
+	Kit.key(page, { name = "escape" })
+	check("and Esc on the sheet closes it", page.drafts_ask == nil)
+	Kit.act(page, "kit-drafts-review")
+	full(scan(1))
+	full(gone)
+	check("a sheet with nothing left to show does not open again by itself", View.sheet(page) == nil)
+	check("leaving a Kit that was never made does nothing", pcall(Kit.leave, nil))
+	Kit.act(page, "kit-drafts-discard", tostring(page.stamp))
+	check("and a closed sheet drops nothing", page.field_drafts[key] ~= nil and View.sheet(page) == nil)
+	full(scan(1))
+	check("the text is under the item again, and the notice goes", page.field_drafts[key].description.text == "A long description I typed"
+		and not visible(View.body(page), "Unsaved text kept"))
+
+	local renamed = scan(1)
+	renamed.items[1].name = "publish-guide"
+	full(renamed)
+	local now = Model.key({ kind = "skill", name = "publish-guide", path = path })
+	check("a rename in the file takes the typed text along", page.field_drafts[key] == nil
+		and page.field_drafts[now].description.text == "A long description I typed")
+
+	local two = scan(1)
+	table.insert(two.items, { name = "publish-other", kind = "skill", path = path, bundle = "/home/alpha/.agents" })
+	full(two)
+	page.field_drafts = { [key] = draft() }
+	local other = scan(1)
+	other.items[1] = { name = "publish-other", kind = "skill", path = path, bundle = "/home/alpha/.agents" }
+	full(other)
+	check("an item that was listed beside it at that path does not take the text", page.field_drafts[key] ~= nil
+		and next(page.field_drafts, next(page.field_drafts)) == nil)
+	Kit.act(page, "kit-drafts-review")
+	Kit.act(page, "kit-drafts-discard", tostring(page.stamp))
+	check("the second press drops the text", next(page.field_drafts) == nil and not visible(View.body(page), "Unsaved text kept"))
+
+	-- A field that the file does not offer for a while keeps its text, and the notice names it.
+	full(scan(1))
+	page.field_drafts[key] = draft()
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	answer_fields({ { key = "name", value = "publish-manual", present = true } })
+	check("a read without the field keeps its draft and names it", page.field_drafts[key] and page.field_drafts[key].description ~= nil
+		and visible(View.body(page), "Unsaved text kept: publish-manual"))
+	Kit.leave(page)
+end

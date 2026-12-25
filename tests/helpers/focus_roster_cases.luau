@@ -861,6 +861,22 @@ function Cases.boundaries(R)
 	check("hidden row-open leaves selected card and view",u.open==101 and u.view=="projects")
 
 	do
+		-- A new agent whose card the shown spheres hide: a notice is its only sign.
+		for _,late in {false,true} do for _,pane in {101,102} do
+			r,u=fresh(); u.notice=nil
+			local list=scene("Work")
+			if late then
+				local without=scene("Work")
+				for i=#without.agents,1,-1 do if without.agents[i].pane==pane then table.remove(without.agents,i) end end
+				R.adopt(r,without,os.time())
+			else R.adopt(r,list,os.time()) end
+			table.insert(r.outbox,{id="st",gen=u.gen,act="start",at=os.time(),payload={cwd="/work",prompt="go"}})
+			R.absorb(r,"st",{status="done",gen="window",at=os.time(),detail=tostring(pane)})
+			if late then check("no word before the agent shows",u.notice==nil); R.adopt(r,list,os.time()) end
+			check("a start of "..pane.." says when its card is hidden, and only then",(u.notice~=nil and string.find(u.notice.text,"hide its card",1,true)~=nil)==(pane==102),tostring(u.notice and u.notice.text))
+		end end
+	end
+	do
 		-- A close in the projects view hands the cursor to the next line, not to
 		-- the view's first, also when no list came since the view or a fold changed.
 		for _,how in {"view","unfold"} do

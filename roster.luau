@@ -276,6 +276,8 @@ local function notice(roster: Roster, text: string)
 	roster.ui.notice = { text = U.sentence(text), expires = os.time() + NOTICE_S }
 end
 
+local STARTED_HIDDEN = "The new agent started. The shown spheres hide its card"
+
 -- Saves the block state now (drafts included), instead of at the end of the hook.
 local function save_now(roster: Roster): boolean
 	local ok = pcall(function()
@@ -1692,7 +1694,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		notice(roster, note)
 	end
 	note_arrivals(roster, before_visible, after_visible :: C.List, list)
-	require("./lib/fx").listed(roster, list)
+	if require("./lib/fx").listed(roster, list) then
+		notice(roster, STARTED_HIDDEN)
+	end
 	-- A lane change glides on the card's motionKey (Tern 0.9.27 layout
 	-- transition): the roster keeps no move state. The open card's move is
 	-- noted for the reveal below, and its needs-you arrival tint is dropped
@@ -2398,13 +2402,11 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 			-- The new agent's card drops in where it lands: the feedback of a
 			-- start (user, 2026-11-09, C11), so no notice says so, except when
-			-- the shown spheres hide the card.
-			if status == "done" and record.payload ~= nil and type(record.payload.cwd) == "string"
-				and require("./lib/new_agent").hides(ctx_of(roster), record.payload.cwd) then
-				notice(roster, "The new agent started. The shown spheres hide its card")
-			end
+			-- the shown spheres hide the card (here or in `adopt`).
 			if status == "done" and tonumber(detail) ~= nil then
-				require("./lib/fx").started(roster, tonumber(detail) :: number)
+				if require("./lib/fx").started(roster, tonumber(detail) :: number) then
+					notice(roster, STARTED_HIDDEN)
+				end
 			end
 		elseif record.act == "omp-screen" then
 			-- omp's card is the feedback.

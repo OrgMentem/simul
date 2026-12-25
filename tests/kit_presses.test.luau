@@ -198,6 +198,13 @@ do
 	st.write = { parked = { kind = "new-bundle", buffers = {} } }
 	local function bar() return { c = View.footer(st) } end
 	assert(button(bar(), "Resume draft") and button(bar(), "Discard draft"), "a parked draft offers both")
+	local function says(node, words)
+		if type(node) ~= "table" then return false end
+		if node.p and node.p.text == words then return true end
+		for _, child in node.c or {} do if says(child, words) then return true end end
+		return false
+	end
+	assert(says(bar(), "Resume or discard the draft before you change Kit"), "a parked draft says that it holds the table")
 	st.write_busy = true
 	assert(button(bar(), "Resume draft") == false and button(bar(), "Discard draft") == false, "both are off while Kit writes")
 	print("ok a parked draft's buttons are off while Kit writes")

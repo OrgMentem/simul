@@ -301,20 +301,6 @@ function Cases.run(R)
 	check("the Mac and a stop say nothing", ran("add", false) == nil and ran("stop", true) == nil)
 	r.ui.notice, r.ui.return_touch = nil, nil
 
-	-- A new agent whose card the shown spheres hide: the only sign of it is the notice.
-	do
-		local module = require("../../lib/new_agent")
-		local real = module.hides
-		for _, hides in { true, false } do
-			module.hides = function(_, cwd) return hides and cwd == "/work" end
-			table.insert(r.outbox, { id = "start-hidden", gen = r.ui.gen, act = "start", at = os.time(), payload = { cwd = "/work", prompt = "go" } })
-			R.absorb(r, "start-hidden", { status = "done", gen = "window", at = os.time(), detail = "9901" })
-			check("a start says when its card is hidden, and only then", (r.ui.notice ~= nil) == hides, tostring(r.ui.notice and r.ui.notice.text))
-			r.ui.notice = nil
-		end
-		module.hides = real
-	end
-
 	local raise = (H.cx :: any).copy
 	;(H.cx :: any).copy = function() error("no clipboard") end
 	R.absorb(r, start_then_leave("nowhere to go"), failed)

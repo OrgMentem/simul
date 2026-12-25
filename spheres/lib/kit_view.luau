@@ -1332,7 +1332,7 @@ local function needs_you(st, col, clashes)
 	local model, lines = st.model, {}
 	local finding = st.query.text ~= ""
 	if not model.managed_on and st.write.parked then
-		local node = notice_line("ny-parked", "Draft set aside", "Your typed changes wait", "pen", "Resume", "kit-w-resume", true)
+		local node = notice_line("ny-parked", "Draft set aside", "Resume or discard it before you change Kit", "pen", "Resume", "kit-w-resume", true)
 		node.p.actions.hold = { { id = "kit-w-resume", label = "Resume", icon = "pen" },
 			{ id = "kit-w-discard", label = "Discard", icon = "trash", danger = true } }
 		table.insert(lines, node)

@@ -234,16 +234,6 @@ local function carries(pool: { { Project } }, query: string): boolean
 	return true
 end
 
--- Whether the shown spheres hide the project of folder `cwd`: no card shows its
--- new agent.
-function NewAgent.hides(ctx: C.ViewCtx, cwd: string): boolean
-	local key = Spheres.place_key(cwd)
-	for _, project in outside(ctx, NewAgent.projects(ctx)) do
-		if Spheres.place_key(project.cwd) == key then return true end
-	end
-	return false
-end
-
 function NewAgent.carrying(ctx: C.ViewCtx, query: string): boolean
 	local all = NewAgent.projects(ctx)
 	return carries({ all, outside(ctx, all) }, query)

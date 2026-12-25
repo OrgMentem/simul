@@ -1,0 +1,140 @@
+--!nonstrict
+-- The open card stays with the agent it shows while a crew forms around it
+-- or ends.
+local H = require("./focus_runtime")
+local C = require("../../lib/contracts")
+local Model = require("../../lib/model")
+local Links = require("../../lib/links")
+local TextEdit = require("../../lib/textedit")
+local Reply = require("../../lib/reply")
+local sample = require("../samples/model")
+
+local function copy(value)
+	if type(value) ~= "table" then return value end
+	local out = {}
+	for k, v in value do out[k] = copy(v) end
+	return out
+end
+local function by(list, pane)
+	for _, agent in list.agents do
+		if agent.pane == pane then return agent end
+	end
+	return nil
+end
+-- A list where each `crews` worker reports to its lead.
+local function make(crews, change)
+	local list = copy(sample.list)
+	list.at = os.time()
+	for _, agent in list.agents do agent.omp_session = "s" .. agent.pane end
+	for worker, lead in crews do
+		local agent = by(list, worker)
+		agent.reports_to = "parent"
+		agent.lineage = { parent_session = "s" .. lead, at = 1 }
+	end
+	if change then change(list) end
+	Links.project(list, {})
+	return list
+end
+local function parked(pane)
+	return function(list)
+		local agent = by(list, pane)
+		agent.state, agent.lane = "parked", "idle"
+	end
+end
+local function gone(pane)
+	return function(list)
+		for i, agent in list.agents do
+			if agent.pane == pane then table.remove(list.agents, i); break end
+		end
+	end
+end
+
+local function start(R, crews, pane, lane, typing, change)
+	local r = R.init(H.cx, nil)
+	r.ui.view, r.ui.lane = "agents", lane
+	R.adopt(r, make(crews, change), os.time())
+	R.perform(r, "head", tostring(pane), nil, nil)
+	if typing then
+		local d = Reply.draft(r.ui, Model.by_pane(r.list.agents, pane), os.time())
+		TextEdit.set(d.buf, "half a repl")
+		d.buf.cursor = 4
+		r.ui.editing = pane
+	end
+	return r
+end
+local function step(R, r, crews, change)
+	H.clock += 12000
+	R.adopt(r, make(crews, change), os.time())
+	R.ctx(r)
+end
+local function state(r)
+	local ui = r.ui
+	local d = ui.drafts[tostring(ui.editing or 0)]
+	return `lane={ui.lane} open={ui.open} shows={C.open_pane(ui)} editing={ui.editing} text={d and d.buf.text}@{d and d.buf.cursor}`
+end
+-- The last field the roster gave the keys to, once every timer has run.
+local function focused()
+	for _ = 1, 20 do
+		local due = H.timers
+		H.timers = {}
+		if #due == 0 then break end
+		for _, timer in due do
+			if timer.ms < 1000 then timer.fn() end
+		end
+	end
+	local last = nil
+	for _, ops in H.frames do
+		for _, op in ops do
+			if op[1] == "focus" then last = op[2] end
+		end
+	end
+	return last
+end
+local function check(name, r, want)
+	local got = state(r)
+	assert(got == want, name .. ": " .. got .. " (want " .. want .. ")")
+	print("ok crew follow: " .. name)
+end
+
+return { run = function(R)
+	-- The open agent becomes a member of a crew: the crew's card opens on it.
+	for _, case in {
+		{ w = 101, lead = 105, lane = "needs", to = "needs" },
+		{ w = 101, lead = 108, lane = "needs", to = "needs" },
+		{ w = 101, lead = 102, lane = "needs", to = "needs" },
+		{ w = 104, lead = 108, lane = "needs", to = "needs" },
+		{ w = 106, lead = 105, lane = "working", to = "working" },
+		{ w = 106, lead = 102, lane = "working", to = "needs" },
+	} do
+		for _, typing in { false, true } do
+			local r = start(R, {}, case.w, case.lane, typing)
+			focused()
+			table.clear(H.frames)
+			step(R, r, { [case.w] = case.lead })
+			if typing then
+				local field = C.path_card(case.to, case.lead) .. ".reply.editor"
+				local got = focused()
+				assert(got == field, `the keys stay in the field: {got} (want {field})`)
+			end
+			check(`{case.w} joins {case.lead}{typing and " while typing" or ""}`, r,
+				`lane={case.to} open={case.lead} shows={case.w} `
+					.. (typing and `editing={case.w} text=half a repl@4` or "editing=nil text=nil@nil"))
+		end
+	end
+
+	-- A move your own act caused hands on to the nearest card, unless you type.
+	for _, typing in { false, true } do
+		local r = start(R, {}, 101, "needs", typing)
+		r.acted_at[101] = { lane = "needs", till = math.huge }
+		step(R, r, { [101] = 105 })
+		check(`your act, then 101 joins{typing and " while typing" or ""}`, r,
+			typing and "lane=needs open=105 shows=101 editing=101 text=half a repl@4"
+				or "lane=needs open=104 shows=104 editing=nil text=nil@nil")
+	end
+
+	-- Two crews become one: the lead you read joins another lead.
+	local r = start(R, { [101] = 105, [106] = 108 }, 105, "needs", false)
+	R.perform(r, "crew-pick", "105:105", nil, nil)
+	step(R, r, { [101] = 105, [106] = 108, [105] = 108 })
+	check("a crew joins another crew", r, "lane=needs open=108 shows=105 editing=nil text=nil@nil")
+end }

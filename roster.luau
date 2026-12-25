@@ -1238,6 +1238,7 @@ end
 local function repair(roster: Roster, prev: { [string]: { number } })
 	local ui = roster.ui
 	local OwnMoves = require("./lib/own_moves")
+	local lane_was, open_was = ui.lane, ui.open
 	for _, lane in C.LANES do
 		local order = roster.order[lane]
 		local pane = ui.cursor[lane]
@@ -1269,6 +1270,34 @@ local function repair(roster: Roster, prev: { [string]: { number } })
 			end
 		elseif pane == nil and lane == ui.lane and #order > 0 then
 			ui.cursor[lane] = order[1]
+		end
+	end
+	-- The agent the open card showed is on another card now: it joined a
+	-- crew, whose card opens on its tab, with the field you type in (as the
+	-- card goes along to a new lane, above).
+	if ui.view == "agents" and open_was ~= nil and ui.open_in_projects ~= true and table.find(prev[lane_was] or {}, open_was) ~= nil then
+		local shown = Search.current(roster, os.time())
+		local moved = Model.by_pane(if shown ~= nil then shown.agents else nil, open_was)
+		-- A crew's card stands in the crew's lane, which its root carries.
+		local card = if moved ~= nil then Model.by_pane((shown :: C.List).agents, moved.crew or moved.pane) else nil
+		local function yours(pane: number): boolean
+			return OwnMoves.yours(roster.acted_at, pane, lane_was, tern.now() :: number)
+		end
+		if moved ~= nil and card ~= nil and card.pane ~= open_was and not moved.dismissed and contains(roster.order[card.lane], card.pane)
+			and (ui.editing == moved.pane or not (yours(moved.pane) or yours(open_was))) then
+			ui.lane, ui.open = card.lane, card.pane
+			set_cursor(ui, card.lane, card.pane)
+			if moved.crew ~= nil then
+				local picks = ui.crew_pick or {}
+				picks[card.pane] = moved.pane
+				ui.crew_pick = picks
+			end
+			Route.Crew.sync(ui, shown)
+			if ui.editing == moved.pane then
+				-- The field is a new node on the new card: the keys go back to it.
+				local editor = card_path(roster, moved) .. Model.editor_suffix(ui, moved) .. ".editor"
+				queue_frame(roster, { editor }, editor)
+			end
 		end
 	end
 	-- A card your act moved out of its lane, also one folded at its send:

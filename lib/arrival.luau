@@ -961,7 +961,7 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	local function enters(agent: C.Agent, old: C.Agent?): boolean
 		return agent.lane == "needs" and (old == nil or old.lane ~= "needs")
 	end
-	-- A lead held back holds the members that join it too, so none is drawn
+	-- A lead held back holds the needs-you cards that join it too, so none is drawn
 	-- half in its crew. Only loose members of a lead with no crew before: with
 	-- any other the lead and its new members come through.
 	local joiners: { [number]: boolean } = {} -- by lead: whether it can hold them
@@ -970,10 +970,11 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 		return agent.crew ~= nil and agent.crew ~= agent.pane and (old == nil or old.crew ~= agent.crew)
 	end
 	for _, agent in list.agents do
-		if joins(agent) then
+		local old = last[agent.pane]
+		if joins(agent) and old ~= nil and old.lane == "needs" then
 			local root = agent.crew :: number
-			local lead, old = last[root], last[agent.pane]
-			joiners[root] = joiners[root] ~= false and lead ~= nil and lead.crew == nil and (old == nil or old.crew == nil)
+			local lead = last[root]
+			joiners[root] = joiners[root] ~= false and lead ~= nil and lead.crew == nil and old.crew == nil
 		end
 	end
 	for _, agent in list.agents do

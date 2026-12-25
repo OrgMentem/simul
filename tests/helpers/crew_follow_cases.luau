@@ -105,10 +105,9 @@ local function revealed()
 	end
 	return out
 end
-local FAILS = 0
 local function check(name, r, want)
 	local got = state(r)
-	if got ~= want then print("FAIL " .. name .. ": " .. got .. " (want " .. want .. ")"); return end
+	assert(got == want, `{name}: {got} (want {want})`)
 	print("ok crew follow: " .. name)
 end
 
@@ -339,6 +338,20 @@ return { run = function(R)
 		R.ctx(r)
 		check(case.name, r, `lane=needs open={case.card} shows=101 editing=nil text=nil@nil`)
 	end
+
+	-- A lead that needs you is held also when it takes a worker that was in no
+	-- needs-you lane: the next key would act on its card, unread.
+	local function asks(list)
+		local lead = by(list, 105)
+		lead.state, lead.lane, lead.reason = "idle", "needs", { kind = "done", source = "signal" }
+	end
+	r = start(R, { [106] = 105 }, 103, "needs", false)
+	H.clock += 12000
+	R.ctx(r)
+	Arrival.touch(r)
+	local _, kept = Arrival.hold(r, make({ [106] = 105, [107] = 105 }, asks), "worker")
+	assert(kept == true, "a lead that takes a worker is held")
+	print("ok crew follow: a lead that takes a worker is held")
 
 	-- Hyper+A for the lead of the card you follow shows the lead.
 	local Queue = require("../../lib/queue_open")

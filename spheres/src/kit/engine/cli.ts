@@ -23,7 +23,7 @@ import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
 import { blockedUndos, ChangedSince, describe, laterChange, loadStamp, pendingRecovery, proveSteps, rebaseListUndo, recentChanges, RestoreGone, reverseRefusal } from "./history";
 import { disposalProof, disposeEntries, originalManifest } from "./disposal";
-import { checkSourcePlan, hasPrevious, requireSourceUndo, settleSource, sourceCommand, SourceReview } from "../source-cli";
+import { checkSourcePlan, requireSourceUndo, settleSource, sourceCommand, SourceReview, undoGone } from "../source-cli";
 import { checkSkillInstaller } from "../source-import";
 import { SOURCE_RECORD } from "../../source-generation";
 import { checkSecretPlan, SECRET_READS, secretDraft, secretRead } from "../secrets";
@@ -1144,7 +1144,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				},
 				inverse: (j: Journal) => inverse(ctx, shelfUndo(ctx, j)).plan.steps,
 				check(j: Journal) {
-					if (j.plan.source && !hasPrevious(j)) throw new RestoreGone("Kit no longer has the generation for this Undo");
+					const gone = undoGone(j);
+					if (gone) throw new RestoreGone(gone);
 					checkBeforeUndo(shelfUndo(ctx, j));
 				},
 				recovers: (j: Journal) => ownerOnly(j) || linksHost(ctx, "recover", j.plan.id) || managedOn(readSpheresFile(ctx.policy, home), home) === undefined,

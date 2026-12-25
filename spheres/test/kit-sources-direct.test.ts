@@ -157,6 +157,23 @@ test("Stop using can still be undone after two updates collect the version it le
 	} finally { f.close(); }
 });
 
+test("Undo of Stop using is gone once the source is removed", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a", "b"]);
+		const { draft } = f.source<{ draft: Draft }>("detach", { id: installed.id, spheres: ["b"] });
+		f.apply(draft);
+		f.apply(f.source<{ draft: Draft }>("remove", { id: installed.id, spheres: ["a"] }).draft);
+		const policy = read(f.policy);
+		const history = JSON.parse(f.run(["history", "--json"]).stdout) as { entries: { id: string }[] };
+		expect(history.entries.some(row => row.id === draft.id)).toBe(false);
+		const refused = f.run(["undo", draft.id, "--yes", "--json"]);
+		expect(refused.status).toBe(1);
+		expect(refused.stdout).toContain("Kit no longer has this source");
+		expect(read(f.policy)).toBe(policy);
+	} finally { f.close(); }
+});
+
 test("Add source names a remote that Kit already has, so the sheet offers Use in instead of a refusal", () => {
 	const f = sourceFixture();
 	try {

@@ -205,8 +205,9 @@ extension, then restart omp.
 ### Show agents on another host
 
 Tern shows another host's panes in your window. For the prompt, to-dos,
-tools and whole reply of an omp there, that host needs a small part of Simul.
-It only reads, and it adds nothing to Tern's window.
+tools and conversation of an omp there, that host needs a small part of Simul.
+It adds nothing to Tern's window. When you open a card, it writes the turns of
+that conversation beside omp's feed on that host; otherwise it only reads.
 
 1. Run `"$release_dir/tools/remote-package" remote-simul` in the shell where
    you set `release_dir`. This writes the package to the folder

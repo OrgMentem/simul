@@ -762,7 +762,8 @@ local PENDING: { [string]: boolean } = { sending = true, queued = true, confirmi
 -- (lib/v_prompt.luau). A pane Tern hibernated offers it too: the rewind's
 -- read wakes it (lib/rewind_card.luau `poll_wake`).
 function RewindPage.can(agent: C.Agent?, draft: C.Draft?): boolean
-	if agent == nil or agent.window ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked
+	-- (The files that a rewind goes through are on the omp's own host.)
+	if agent == nil or agent.window ~= nil or agent.remote ~= nil or (agent.program ~= nil and agent.program ~= "omp") or agent.parked
 		or (agent.state ~= "idle" and agent.state ~= "working") then
 		return false
 	end

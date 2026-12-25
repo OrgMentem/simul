@@ -79,7 +79,8 @@ Check these files to see what Simul keeps or reads on your device.
   For the [conversation in an open card](../guide/agents-view.md#read-the-whole-conversation),
   the folder `history/<session>/` holds the text of its messages and answers, and
   the steps that you opened. Simul writes it from omp's session file when you open
-  the card, and earlier for an agent that another agent wrote to.
+  the card, and earlier for an agent that another agent wrote to. For an omp on
+  another host, that folder is on that host.
   The feed removes a session's files when omp closes it.
   After a crash, the next omp that starts removes the files.
 - Messages between agents, and the first prompt of a spawned agent, wait in

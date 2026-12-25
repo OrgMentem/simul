@@ -238,7 +238,9 @@ how the newest reply begins; press it to go there. In a card where only another
 agent gives the prompts, such as a crew's worker, each of them is a turn.
 
 A line marks each place where omp compacted the context. The conversation of a
-session that a card opens for the first time can take a moment to read.
+session that a card opens for the first time can take a moment to read. An omp
+[on another host](../install.md#show-agents-on-another-host) shows its
+conversation too, but without a rewind.
 
 ![A card two turns back, with the pill that steps from turn to turn](../assets/screenshots/conversation.png)
 

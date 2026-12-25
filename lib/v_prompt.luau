@@ -525,13 +525,42 @@ local REMOTE: { [string]: string } = {
 	clock = "The clock on %s is wrong by more than 30 seconds. Correct it to see your prompt, to-dos and tools here.",
 }
 
+-- Where the newest turn begins in the card's text (lib/v_history.luau
+-- `decorate`): its list and place, or where the messages of other agents since
+-- begin when the text is those alone; nil when it ends at an older turn.
+-- The text without a conversation is that turn alone.
+local function newest_turn(child: any): ({ any }?, number)
+	local kids: { any } = child.c or {}
+	child.c = kids
+	if string.find(child.p.class or "", " ar-hist-e", 1, true) == nil then return kids, 1 end
+	for i, node in kids do
+		local class = if node.p ~= nil then node.p.class or "" else ""
+		if string.find(class, "ar-hist-mine", 1, true) ~= nil then return node.c, 1 end
+		if class == "ar-hist-start" then return kids, i + 1 end
+		if class == "ar-hist-from" then
+			local since = false
+			for _, inner in node.c do
+				local own = if inner.p ~= nil then inner.p.class or "" else ""
+				if string.find(own, "ar-hist-mine", 1, true) ~= nil then return inner.c, 1 end
+				since = since or string.find(own, "ar-hist-lead", 1, true) ~= nil
+			end
+			if since then return node.c, 1 end
+		end
+	end
+	return nil, 1
+end
+
+-- It stands at the newest turn, which is what the host last sent. At the top of
+-- a text it would stay in view while older turns join under it, and those would
+-- push away what you read.
 function Prompt.remote(agent: C.Agent, child: any)
 	local remote = agent.remote
 	local words = if remote ~= nil then REMOTE[remote.state] else nil
 	if remote == nil or words == nil then return end
-	child.c = child.c or {}
+	local list, at = newest_turn(child)
+	if list == nil or (list[at] ~= nil and list[at].p ~= nil and list[at].p.key == "remote") then return end
 	-- A host's name can hold a `%`: it goes in as the argument, never the pattern.
-	table.insert(child.c, 1, U.text("ar-card-note", string.format(words, remote.host), "remote"))
+	table.insert(list, at, U.text("ar-card-note", string.format(words, remote.host), "remote"))
 end
 
 -- After the roster's render: the dot path of the open card's text box to

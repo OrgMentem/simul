@@ -957,6 +957,40 @@ do
 	check("and leaves a question's field", c.performs[#c.performs] == "leave-editor=")
 end
 
+-- Another host --------------------------------------------------------------------------------------
+
+do
+	-- Why a card shows something old stands at the newest turn. Tern keeps what is
+	-- at the top of a text in view, and older turns would come in under it.
+	local function told(c) Prompt.remote(c.agent, c.body); return Fake.by_key(c.body, "remote") end
+	local c = card("LEDGER", ledger)
+	c.agent.remote = { host = "server", state = "offline", history = true }
+	c.draw()
+	c.settle()
+	check("the note of a host that is offline is in the newest turn, not over the old ones",
+		told(c) ~= nil and c.body.c[1].p.key ~= "remote" and Fake.by_key(c.body, "mine").c[1].p.key == "remote" and has(c.body, "server is offline"))
+	Prompt.remote(c.agent, c.body)
+	check("once", Fake.duplicate_key(U.div("", { c.body })) == nil)
+	for _ = 1, 9 do c.act("hist-step", nil, -1) end
+	check("a text of older turns alone has none", told(c) == nil)
+	local ask = card("LEDGER", ledger)
+	ask.agent.remote = c.agent.remote
+	ask.key, ask.kind, ask.agent.state, ask.agent.lane = "scroll", "ar-card-scroll", "waiting_input", "needs"
+	ask.draw()
+	ask.settle()
+	check("over a question it stands after the old turns", told(ask) ~= nil and ask.body.c[1].p.key ~= "remote")
+	local since = card("ATLAS", atlas)
+	since.agent.remote = c.agent.remote
+	since.draw()
+	check("it is there with messages of other agents after yours", told(since) ~= nil)
+	since.act("hist-since", nil)
+	check("and while the text is those messages alone", Fake.by_key(since.body, "mine") == nil and told(since) ~= nil)
+	local plain = card("LEDGER", ledger)
+	plain.agent.remote = { host = "server", state = "missing" }
+	plain.draw()
+	check("a card without a conversation has it at the top", told(plain) ~= nil and plain.body.c[1].p.key == "remote")
+end
+
 -- When it was -------------------------------------------------------------------------------------
 
 do

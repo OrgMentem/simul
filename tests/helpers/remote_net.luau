@@ -43,7 +43,7 @@ function Net.feed(now, edit)
 end
 
 function Net.new()
-	local net = { files = {}, processes = {}, sent = {}, down = false, missing = false, skew = 0, clock = 0, queue = {}, hooks = {} }
+	local net = { files = {}, opts = {}, processes = {}, sent = {}, down = false, missing = false, skew = 0, clock = 0, queue = {}, hooks = {} }
 	local function copy(v)
 		if type(v) ~= "table" or v == json.null then return v end
 		local out = {}
@@ -56,16 +56,22 @@ function Net.new()
 			getenv = function(name) return if name == "HOME" then "/home/dev" else nil end,
 			now = function() return net.clock end,
 			runtime = { os = if side == "there" then "linux" else "macos" },
+			plugin = { dir = "/plugin" },
+			kv = { get = function() return nil end },
 			json = { decode = json.decode, encode = Net.encode, array = function(v) return v end },
 			fs = { read = function(path, limit)
 				assert(side == "there", "this machine opened a file for a remote pane: " .. path)
 				local text = net.files[path]
 				if text == nil or #text > limit then error("no file") end
 				return text
+			end, exists = function(path)
+				assert(side == "there", "this machine looked for a file of a remote pane: " .. path)
+				return net.files[path] ~= nil
 			end },
-			process = { run = function(argv, _opts, done)
+			process = { run = function(argv, opts, done)
 				assert(side == "there", "this machine ran a process for a remote pane: " .. table.concat(argv, " "))
 				table.insert(net.processes, argv)
+				net.opts[argv] = opts
 				table.insert(net.queue, function() done(net.process(argv)) end)
 			end },
 			on = function(name, fn) if name == "message" then table.insert(net.hooks[side], fn) end end,

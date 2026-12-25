@@ -1172,7 +1172,7 @@ each window relays:
 
 ```text
 window -> its own host half   remote_sync       its panes there, and the host's last answer
-       <-                     { sessions, read? }   the next request
+       <-                     { sessions, read?, pull? }   the next request
 window -> the other host      remote_feed       that request
        <-                     { v, now, sessions }
 ```
@@ -1190,13 +1190,36 @@ two hosts list names no remote agent. One window fetches each `read`.
 A cursor is `pid:bound_at:seq`. `seq` counts a heartbeat, so a quiet agent
 stays fresh. A request with another `v` gets `{ v, error = "version" }`.
 
-**The other host** reads only the files of a session it is asked for by ID:
-the feed, the form and the transcript, and the transcript only when the
-feed's `session_file` ends in that ID. It writes nothing.
+**The conversation.** A `remote_feed` answer with `history` comes from a host
+that also sends the turns of an open card (omp/history.ts, which runs there),
+in the index schema of that number. With another one the card shows its newest
+turn alone, as without `history`. The card is the host half's, so its requests wait there
+(lib/remote_history.luau) until a window takes one:
 
-**This machine** trusts nothing it gets. It takes only the fields that
-`KEEP` in lib/remote_feed.luau names, so a new field of the feed needs an entry
-there, and refuses a feed nested over 16 levels. The feed passes the same validation
+```text
+window -> its own host half   remote_pull       the last answer, if any: token, answer
+       <-                     { request? }      the next one
+window -> the other host      remote_history    that request
+       <-                     { v, status, error?, files }
+```
+
+| Message | Request | Answer |
+| --- | --- | --- |
+| `remote_history` | `v`, `session`, `files`: file name to the first byte that is missing (`index.json`, `p-<page id>.json`, `u-<unit id>.json`). `run`: bring the files up to date first. `unit`: write that unit's file, too. | `status` (0: read), `error`, and per file `from`, `size` and `text`, or `gone`. A file that is not named had no room: at most 512 KB in one answer. |
+
+A window looks for requests when a round's reply says `pull`, and at once when
+a card opens.
+A card asks for the pages it draws and up to 128 KB on each side of them.
+
+**The other host** reads only the files of a session it is asked for by ID:
+the feed, the form, the transcript and the conversation's files, and the
+transcript only when the feed's `session_file` ends in that ID. It writes only
+the conversation's files, in `history/<session>/` beside the feed.
+
+**This machine** trusts nothing it gets. Of a conversation it takes only the
+fields that `TURN` and `UNIT` in lib/remote_history.luau name, of a feed only
+those that `KEEP` in lib/remote_feed.luau names: a new field needs an entry
+there. It refuses a feed nested over 16 levels. The feed passes the same validation
 as a local one. Its paths get the prefix `remote:`, so none opens a file here.
 Its pane numbers mean other panes here, so `pane`, `lineage`, the envelopes,
 `hands` and `steers` go; an envelope's sender keeps its name as

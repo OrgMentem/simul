@@ -1014,7 +1014,7 @@ function WModel.key(list: C.List): string
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), if agent.guesses ~= nil then table.concat(agent.guesses, "\1") else "", field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.rewound_undo), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
-			if agent.remote ~= nil then agent.remote.state .. "\1" .. agent.remote.host else "",
+			if agent.remote ~= nil then agent.remote.state .. "\1" .. agent.remote.host .. "\1" .. field(agent.remote.history) else "",
 		}
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))

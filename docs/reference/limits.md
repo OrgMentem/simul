@@ -358,8 +358,9 @@ See [Simul keys](keys.md) for lane navigation and
 ## Remote hosts and context
 
 - A remote project takes its name from its folder. Simul cannot check its Git repository. Without its feed, the cache time uses the model's lifetime.
-- An omp on another host shows its prompt, to-dos, tools and whole reply only if [a part of Simul is installed there](../install.md#show-agents-on-another-host) and the clocks differ by at most 30 seconds.
-- The window brings that data. While no window that shows the host is open, those cards do not change.
+- An omp on another host shows its prompt, to-dos, tools and conversation only if [a part of Simul is installed there](../install.md#show-agents-on-another-host) and the clocks differ by at most 30 seconds.
+- The window brings that data. While no window that shows the host is open, those cards do not change. A part of an old turn that has not come yet says **Reading this turn**.
+- If the part of Simul on that host sends no conversations, or in another form than this version reads, its cards show the newest turn alone. [Update it there](../install.md#show-agents-on-another-host).
 - An agent on another host joins no crew. The rewind on its card, a cold return with a summary and **Changed by** do not work there.
 - The card of an agent on another host offers no **Run** and shows no pictures. A link to a file opens the file of that path on this computer.
 - More than one window can announce the same remote pane.
@@ -547,9 +548,8 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A prompt that a rewind in the pane returns fills the card's field only when
   the field is empty or holds omp's guess, and only when omp shows it within
   10 seconds of the rewind. A Simul reload at that moment misses it.
-- A card reads its conversation from omp's session file on this computer. It
-  shows the current branch from the last `/clear` on, and nothing for another
-  agent program or an agent on another host. A message past 8 KB shows its first
+- A card reads its conversation from omp's session file. It shows the current
+  branch from the last `/clear` on, and nothing for another agent program. A message past 8 KB shows its first
   part until you open it. An open run of steps shows its newest 200 steps, and
   thoughts and outputs are cut as in a working card.
 - A very long conversation, of some thousand turns, shows its newest ones and says

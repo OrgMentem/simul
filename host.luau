@@ -2499,43 +2499,9 @@ local function publish_cache(now: number, since: { [string]: any })
 	end
 end
 
--- Where Tern keeps its configuration, and so its managed omp: the test
--- Tern's `TERN_CONFIG_DIR`, else the platform's default folder.
-local function managed_omp(): { string }
-	local out: { string } = {}
-	local configured = tern.getenv("TERN_CONFIG_DIR")
-	if configured ~= nil and configured ~= "" then
-		table.insert(out, configured .. "/omp/bin/omp")
-	end
-	if tern.runtime.os == "macos" then
-		table.insert(out, HOME .. "/Library/Application Support/Tern/omp/bin/omp")
-	else
-		local xdg = tern.getenv("XDG_CONFIG_HOME")
-		table.insert(out, (if xdg ~= nil and xdg ~= "" then xdg else HOME .. "/.config") .. "/tern/omp/bin/omp")
-	end
-	return out
-end
-
--- The newest omp: kv `omp_bin`, else Tern's managed omp, else the first omp in
--- the usual places. Tern links `omp/bin/omp` to the build it installed last
--- and names that build in `omp/state.json` (`installed.version`): the second
--- value is that file for a managed omp, nil for any other binary.
+-- The newest omp, and the state file of one that Tern manages.
 omp_binary = function(): (string?, string?)
-	local configured = tern.kv.get("omp_bin")
-	if type(configured) == "string" and configured ~= "" then
-		return configured, nil
-	end
-	for _, path in managed_omp() do
-		if tern.fs.exists(path) then
-			return path, string.sub(path, 1, #path - #"/bin/omp") .. "/state.json"
-		end
-	end
-	for _, path in { HOME .. "/.local/bin/omp", HOME .. "/.bun/bin/omp", "/opt/homebrew/bin/omp", "/usr/local/bin/omp", "/usr/bin/omp" } do
-		if tern.fs.exists(path) then
-			return path, nil
-		end
-	end
-	return nil, nil
+	return require("./lib/omp_binary")(tern)
 end
 
 -- The version Tern's state file names as installed, or nil when it cannot be

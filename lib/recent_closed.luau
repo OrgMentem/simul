@@ -74,7 +74,8 @@ export type Background = { gen: number, answered: { [string]: boolean }, inspect
 type Model = { rows: { Row }, live: { [string]: Live }, seq: number, rev: number, dirty: boolean, gone: { [string]: { n: number, gen: number } }, ask: boolean }
 local model: Model? = nil
 -- When a script closed the pane a file ran in (RecentClosed.shut), by file.
--- Outside `model`: a restore keeps it.
+-- Outside `model`: a restore keeps it. The value holds it in the file's `live`
+-- entry (`shut`), for a VM that reloads before EXIT_S ends.
 local shut: { [string]: number } = {}
 
 local function str(v: any, max: number?): string?
@@ -99,7 +100,7 @@ local function read_rows(raw: any, now: number): { Row }
 			local file, title, cwd = str(r.file), str(r.title, TITLE_MAX), str(r.cwd)
 			if file ~= nil and file ~= "" and title ~= nil and cwd ~= nil and finite(r.at) and finite(r.id)
 				and now - r.at <= RecentClosed.KEEP_S then
-				table.insert(out, { id = r.id, file = file, title = title, cwd = cwd, at = r.at })
+				table.insert(out, { id = r.id, file = file, title = title, cwd = cwd, at = r.at, pane = if finite(r.pane) then r.pane else nil })
 			end
 		end
 	end
@@ -164,6 +165,9 @@ function RecentClosed.restore(raw: any, now: number)
 				local file, title, cwd = str(k.file), str(k.title, TITLE_MAX), str(k.cwd)
 				if file ~= nil and file ~= "" and title ~= nil and cwd ~= nil and finite(k.pane) then
 					live[file] = { pane = k.pane, title = title, cwd = cwd, idle_at = if finite(k.idle_at) then k.idle_at else nil, window = str(k.window) }
+					if finite(k.shut) then
+						shut[file] = shut[file] or k.shut
+					end
 				end
 			end
 		end
@@ -189,11 +193,11 @@ function RecentClosed.value(): any
 	end
 	local rows = {}
 	for _, r in m.rows do
-		table.insert(rows, { id = r.id, file = r.file, title = r.title, cwd = r.cwd, at = r.at })
+		table.insert(rows, { id = r.id, file = r.file, title = r.title, cwd = r.cwd, at = r.at, pane = r.pane })
 	end
 	local live = {}
 	for file, k in m.live do
-		table.insert(live, { file = file, pane = k.pane, title = k.title, cwd = k.cwd, idle_at = k.idle_at, window = k.window })
+		table.insert(live, { file = file, pane = k.pane, title = k.title, cwd = k.cwd, idle_at = k.idle_at, window = k.window, shut = shut[file] })
 	end
 	table.sort(live, function(a: any, b: any): boolean
 		return a.file < b.file
@@ -209,6 +213,10 @@ end
 -- knows before its window answers: a look that lists no such pane EXIT_S later
 -- closes it (a bring starts the session again in that time).
 function RecentClosed.shut(file: string, closed_at: number)
+	local m = model
+	if m ~= nil and m.live[file] ~= nil and shut[file] ~= closed_at then
+		m.dirty = true
+	end
 	shut[file] = closed_at
 end
 
@@ -278,7 +286,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 			end
 		end
 		m.seq += 1
-		table.insert(m.rows, 1, { id = m.seq, file = file, title = k.title, cwd = k.cwd, at = now })
+		table.insert(m.rows, 1, { id = m.seq, file = file, title = k.title, cwd = k.cwd, at = now, pane = k.pane })
 	end
 	local live: { [string]: Live } = {}
 	local gone: { [string]: { n: number, gen: number } } = {}
@@ -324,7 +332,10 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 		local title = string.sub(p.title, 1, TITLE_MAX)
 		local window = p.window
 		-- A stored background row is no sign that it runs again.
-		if not p.background then shut[file] = nil end
+		if not p.background and shut[file] ~= nil then
+			shut[file] = nil
+			changed = true
+		end
 		local was = m.live[file]
 		if was == nil or was.pane ~= p.pane or was.title ~= title or was.cwd ~= p.cwd or was.idle_at ~= nil or was.window ~= window then
 			changed = true
@@ -456,14 +467,20 @@ function RecentClosed.folders(api: any, lands: { [string]: any }?, now: number):
 end
 
 -- The rows of `rows` whose close Clear took here while it was a landing: the
--- host has them now, so their ids can be marked cleared (`mark_rows`).
+-- host has them now, so their ids can be marked cleared (`mark_rows`). A row of
+-- the session in another pane is a later close: the landing goes, and the row
+-- shows.
 function RecentClosed.cleared_landings(lands: { [string]: Landing }, rows: { Row }): { number }
 	local ids: { number } = {}
 	for _, r in rows do
 		local l = lands[r.file]
 		if l ~= nil and l.cleared then
-			l.hosted = true
-			table.insert(ids, r.id)
+			if r.pane ~= nil and r.pane ~= l.pane then
+				lands[r.file] = nil
+			else
+				l.hosted = true
+				table.insert(ids, r.id)
+			end
 		end
 	end
 	return ids

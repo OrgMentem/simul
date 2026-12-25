@@ -68,6 +68,54 @@ do
 	check("until it runs again", files(RecentClosed.value(), nil, 140) == "")
 end
 
+-- The time of a script's close is stored: a host VM that reloads before EXIT_S
+-- still closes the session. A run of the session takes the stored time too.
+do
+	local quiet = { pane = 6, file = "/s/6", exited = false, title = "T6", cwd = "/w", background = true, window = "3" }
+	local unanswered = { gen = 1, answered = {}, inspected = {} }
+	local function note(panes, now)
+		local changed = RecentClosed.note(panes, NONE, now, true, unanswered)
+		local raw = changed and RecentClosed.value() or nil
+		RecentClosed.stored(true)
+		return raw
+	end
+	RecentClosed.restore(nil, 0)
+	note({ quiet }, 10)
+	RecentClosed.shut("/s/6", 10)
+	local kept = note({ quiet }, 12)
+	check("a script's close is written", kept ~= nil)
+	check("and written once", note({ quiet }, 14) == nil)
+	local ran = note({ pane(9, "/s/6") }, 16)
+	-- A new VM: the run above left nothing of the close in this one.
+	RecentClosed.restore(ran, 20)
+	note({}, 10 + RecentClosed.EXIT_S)
+	check("a session that ran again has no stored close", files(RecentClosed.value(), nil, 40) == "")
+	RecentClosed.restore(kept, 20)
+	note({}, 10 + RecentClosed.EXIT_S)
+	check("a reload keeps a script's close", files(RecentClosed.value(), nil, 40) == "/s/6", files(RecentClosed.value(), nil, 40))
+end
+
+-- A Clear before the host's row takes the row of that close alone: not one of
+-- a later close of the session in another pane.
+do
+	local function cleared()
+		local lands = {}
+		RecentClosed.land(lands, nil, 4, { session_file = "/s/a", title = "a", cwd = "/w" }, "closed", 100)
+		RecentClosed.clear(lands, { [4] = true })
+		return lands
+	end
+	local function late(p)
+		RecentClosed.restore(nil, 0)
+		look({ pane(p, "/s/a") }, 101)
+		local _, raw = looks({}, 130)
+		local lands = cleared()
+		return #RecentClosed.cleared_landings(lands, RecentClosed.rows(raw, NONE, 130)), lands
+	end
+	check("the row of the cleared close is marked", (late(4)) == 1)
+	local n, lands = late(8)
+	check("a later close in another pane is not", n == 0 and lands["/s/a"] == nil, tostring(n))
+end
+
 -- A pane Tern lists no more.
 RecentClosed.restore(nil, 0)
 check("a first look changes the value", (look(omp(1, 2), 10)))

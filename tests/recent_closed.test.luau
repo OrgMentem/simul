@@ -48,11 +48,24 @@ do
 	local unanswered = { gen = 1, answered = {}, inspected = {} }
 	RecentClosed.restore(nil, 0)
 	RecentClosed.note({ silent }, NONE, 10, true, unanswered)
-	RecentClosed.shut("/s/7")
-	RecentClosed.note({}, NONE, 12, true, unanswered)
-	check("a pane a script closed is a closed session", files(RecentClosed.value(), nil, 12) == "/s/7")
+	RecentClosed.shut("/s/7", 10)
+	-- A bring: the new pane is there before its omp names the session file.
+	RecentClosed.note({ pane(9, nil) }, NONE, 12, true, unanswered)
+	check("a pane a script just closed may run again: no closed session yet", files(RecentClosed.value(), nil, 12) == "")
 	RecentClosed.note({ pane(9, "/s/7") }, NONE, 14, true, unanswered)
-	check("until it runs again", files(RecentClosed.value(), nil, 14) == "")
+	RecentClosed.note({ pane(9, "/s/7") }, NONE, 60, true, unanswered)
+	check("and none once it does", files(RecentClosed.value(), nil, 60) == "")
+	-- Closed again, with no restart, and the model restored in between.
+	RecentClosed.restore(nil, 0)
+	RecentClosed.note({ silent }, NONE, 100, true, unanswered)
+	RecentClosed.shut("/s/7", 100)
+	local kept = RecentClosed.value()
+	RecentClosed.unload()
+	RecentClosed.restore(kept, 101)
+	RecentClosed.note({}, NONE, 100 + RecentClosed.EXIT_S, true, unanswered)
+	check("a pane a script closed is a closed session", files(RecentClosed.value(), nil, 130) == "/s/7")
+	RecentClosed.note({ pane(9, "/s/7") }, NONE, 140, true, unanswered)
+	check("until it runs again", files(RecentClosed.value(), nil, 140) == "")
 end
 
 -- A pane Tern lists no more.

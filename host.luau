@@ -3046,7 +3046,7 @@ local function run_background(asked: boolean)
 					-- says nothing: that look still stored the row.
 					local since_at = if stale > 0 then stale elseif type(raw.at) == "number" then raw.at else 0
 					if type(closed_at) == "number" and closed_at >= since_at then
-						require("./lib/recent_closed").shut(row.file)
+						require("./lib/recent_closed").shut(row.file, closed_at)
 						continue
 					end
 					found[key] = { window = row.window, title = row.title, cwd = row.cwd, file = row.file, working = row.working,
@@ -3124,7 +3124,7 @@ local function check_background()
 				local closed_at = shut[key]
 				if type(closed_at) == "number" and row.stale ~= nil
 					and closed_at >= (if row.stale > 0 then row.stale elseif type(raw.at) == "number" then raw.at else 0) then
-					require("./lib/recent_closed").shut(row.file)
+					require("./lib/recent_closed").shut(row.file, closed_at)
 					last.found[key] = nil
 				end
 			end

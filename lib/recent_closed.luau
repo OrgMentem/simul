@@ -68,8 +68,11 @@ export type Background = { gen: number, answered: { [string]: boolean }, inspect
 -- `dirty` holds a change the last write did not store; `gone` counts the
 -- settled looks that missed a live file's pane (not kept in kv).
 -- `ask`: a closed window's pane missed once, so a background look is due now.
-type Model = { rows: { Row }, live: { [string]: Live }, seq: number, rev: number, dirty: boolean, gone: { [string]: { n: number, gen: number } }, ask: boolean, shut: { [string]: boolean } }
+type Model = { rows: { Row }, live: { [string]: Live }, seq: number, rev: number, dirty: boolean, gone: { [string]: { n: number, gen: number } }, ask: boolean }
 local model: Model? = nil
+-- When a script closed the pane a file ran in (RecentClosed.shut), by file.
+-- Outside `model`: a restore keeps it.
+local shut: { [string]: number } = {}
 
 local function str(v: any, max: number?): string?
 	if type(v) ~= "string" then
@@ -134,7 +137,7 @@ function RecentClosed.restore(raw: any, now: number)
 	for _, r in rows do
 		seq = math.max(seq, r.id)
 	end
-	model = { rows = rows, live = live, seq = seq, rev = if valid and finite(raw.rev) then raw.rev else 0, dirty = false, gone = {}, ask = false, shut = {} }
+	model = { rows = rows, live = live, seq = seq, rev = if valid and finite(raw.rev) then raw.rev else 0, dirty = false, gone = {}, ask = false }
 end
 
 -- The VM is no longer primary: the next tenure restores from kv.
@@ -166,12 +169,11 @@ function RecentClosed.value(): any
 	return { schema = C.SCHEMA, rev = m.rev, seq = m.seq, rows = rows, live = live }
 end
 
--- A script closed the pane this file ran in, which the host knows before its
--- window answers: the next look that lists no such pane closes it.
-function RecentClosed.shut(file: string)
-	if model ~= nil then
-		model.shut[file] = true
-	end
+-- A script closed the pane this file ran in at `closed_at`, which the host
+-- knows before its window answers: a look that lists no such pane EXIT_S later
+-- closes it (a bring starts the session again in that time).
+function RecentClosed.shut(file: string, closed_at: number)
+	shut[file] = closed_at
 end
 
 -- The window keys the live sessions name, sorted, at most WINDOWS_MAX.
@@ -256,7 +258,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 					or (bg.answered[k.window] and (was == nil or was.gen ~= bg.gen))) then
 					n += 1
 				end
-				if n >= 2 or m.shut[file] then
+				if n >= 2 or (shut[file] ~= nil and now - shut[file] >= RecentClosed.EXIT_S) then
 					close(file, k)
 					changed = true
 				else
@@ -282,12 +284,11 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 		end
 	end
 	m.gone = gone
-	for file in m.shut do
-		if live[file] == nil then m.shut[file] = nil end
-	end
 	for file, p in running do
 		local title = string.sub(p.title, 1, TITLE_MAX)
 		local window = p.window
+		-- A stored background row is no sign that it runs again.
+		if not p.background then shut[file] = nil end
 		local was = m.live[file]
 		if was == nil or was.pane ~= p.pane or was.title ~= title or was.cwd ~= p.cwd or was.idle_at ~= nil or was.window ~= window then
 			changed = true

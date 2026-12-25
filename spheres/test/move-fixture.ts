@@ -130,7 +130,7 @@ export function assertChanges(f: Fixture, info: ReturnType<typeof changesFixture
 	expect(fs.readlinkSync(path.join(to, "self"))).toBe(to);
 	expect(fs.readlinkSync(path.join(to, "portable"))).toBe("child");
 	const policy = JSON.parse(fs.readFileSync(spheres, "utf8"));
-	expect(policy.placements).toEqual({ [path.join(to, "child")]: "work", [path.join(to, "notes")]: null });
+	expect(policy.placements).toEqual({ [to]: "work", [path.join(to, "child")]: "work", [path.join(to, "notes")]: null });
 	expect(policy.spheres[1].projects_folder).toBe(path.join(to, "notes"));
 	expect(policy.spheres[1].auto_adds[0].value).toBe(path.join(to, "child"));
 	expect(fs.existsSync(from)).toBe(false);

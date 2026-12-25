@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { afterEach, expect, test } from "bun:test";
 import { digest, type Plan } from "../src/move/common.ts";
+import { applySpheres } from "../src/move/spheres.ts";
 import { changesFixture, fixture, git, manualFixture, moveClock, put, repo, type Fixture } from "./move-fixture.ts";
 
 let f: Fixture | undefined;
@@ -342,17 +343,15 @@ test("a repository Git passes over does not take the remotes of the one above it
 	} finally { fs.chmodSync(objects, 0o755); }
 });
 
-test("plan keeps a placement while the folder rules would give other allows or another display", () => {
+test("a move keeps every placement, and still finishes a drop that an older journal recorded", () => {
 	f = fixture();
 	const { from, to, spheres } = f;
-	const move = (allow: string) => {
-		put(spheres, { version: 2, owner: "tools", lists: { a: { restricted: true, items: [] }, b: { restricted: true, items: [] } },
-			spheres: [{ name: "one", projects_folder: path.dirname(to), allow: ["a"] }, { name: "two", projects_folder: path.dirname(to), allow: [allow] }],
-			placements: { [from]: "one" } });
-		const change = f!.plan().changes.find(c => c.kind === "spheres_file")!;
-		return { placements: change.desired.placements, drops: change.drops };
-	};
-	// The tie gives both spheres' allows; only the placement holds the project to one's.
-	expect(move("b")).toEqual({ placements: { [to]: "one" }, drops: [] });
-	expect(move("a")).toEqual({ placements: {}, drops: [{ path: to, sphere: "one" }] });
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "one", projects_folder: path.dirname(to) }],
+		placements: { [from]: "one" } });
+	// The folder rule shows `one` at the new place; a worktree elsewhere still needs the placement.
+	const change = f.plan().changes.find(c => c.kind === "spheres_file")!;
+	expect([change.desired.placements, change.drops]).toEqual([{ [to]: "one" }, []]);
+	delete change.desired.placements[to];
+	applySpheres({ ...change, drops: [{ path: to, sphere: "one" }] }, from, to, p => p);
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({});
 });

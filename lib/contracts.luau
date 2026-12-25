@@ -519,6 +519,7 @@ Contracts.LIMIT = {
 	-- ms a call must show before it takes an answer, as in omp: a tap or key
 	-- meant for the call before it goes nowhere.
 	approval_arm_ms = 500,
+	pills = 4, -- the pills omp shows on a folded choice (its PILL_LIMIT)
 	options = 8, -- a dialog's options on a card (the list drops the rest: Live.more)
 	field_options = 20, -- a form field's options on a card, which no number key picks (FormField.more)
 	fields = 40, -- a form's fields on a card (the list drops the rest: Live.more)
@@ -1092,6 +1093,12 @@ export type FormField = {
 	-- the numbers of those that are picked. The card never changes them.
 	more: number?,
 	beyond: { number }?,
+	-- A folded choice's pills are not its first options: the option number of
+	-- each entry in `options`. `partial`: omp shows "+N" for more. `unseen`:
+	-- so many are ticked that a tick may be among those it leaves out.
+	at: { number }?,
+	partial: boolean?,
+	unseen: boolean?,
 }
 
 -- The prompt cache clock, with the bar's colour rule. Whether you have seen

@@ -303,4 +303,102 @@ do
 	check("past the card's options: Submit leaves that pick", sent(kept) == "action submit", sent(kept))
 end
 
+-- A folded field's pills are not its first options: omp keeps room for the
+-- ticked ones, shows 4, and says "+N" for the rest.
+do
+	local function form(prefix: string): Form.Spec
+		local labels = ""
+		for n = 1, 10 do
+			labels ..= string.format('<label><input type="checkbox" name="f" value="%d"> %s%d</label>', n, prefix, n)
+		end
+		return assert(Form.parse("<form><fieldset><legend>Pick</legend>" .. labels .. "</fieldset></form>"))
+	end
+	local function ticks(list: { number }): { [number]: boolean }
+		local out = {}
+		for _, n in list do out[n] = true end
+		return out
+	end
+	local function read(field: any): Ask.Read
+		return { step = "question", question = "Pick", items = {}, multi = false, tabs = {}, answers = {}, buttons = { submit = "c/submit" }, labels = { submit = "Submit" }, form = true, card = true, fields = { field } } :: any
+	end
+	local function folded(pills: { number }, ticked: { number }, label: string?): Ask.Read
+		local on, items = ticks(ticked), {}
+		for i, n in pills do
+			items[i] = { id = "c/p" .. n, kind = "option", n = n, label = label or ("opt" .. n), picked = on[n] == true, recommended = false, act = "pick:0:" .. (n - 1) }
+		end
+		return read({ label = "Pick", kind = "choice", items = items, multi = false, fold = "c/g", open_act = "open:0", partial = true })
+	end
+	local function open(ticked: { number }): Ask.Read
+		local on, items = ticks(ticked), {}
+		for n = 1, 10 do
+			items[n] = { id = "c/f0/o" .. (n - 1), kind = "option", n = n, label = "opt" .. n, picked = on[n] == true, recommended = false }
+		end
+		items[11] = { id = "c/f0/other", kind = "other", label = "Other…", picked = false, recommended = false }
+		return read({ label = "Pick", kind = "choice", list = "c/f0", items = items, multi = true })
+	end
+	local function start(spec: Form.Spec, first: Ask.Read): FormAnswers.State?
+		local dialog = Ask.dialog(first)
+		return FormAnswers.start(spec, dialog, live_of(dialog))
+	end
+	local function sent(events: { any }): string
+		local out = {}
+		for _, event in events do table.insert(out, tostring(event.item or event.act)) end
+		return table.concat(out, ",")
+	end
+	local function picks(state: FormAnswers.State): string
+		return table.concat(FormAnswers.target(state).fields[1].picks, ",")
+	end
+
+	local late = folded({ 1, 2, 3, 7 }, { 7 })
+	local state = start(form("opt"), late)
+	check("pills: a tick after the fourth option starts the card's answers", state ~= nil)
+	if state ~= nil then
+		FormAnswers.apply(state, { field = 1, pick = 1 })
+		check("pills: each pill is the option of its number", picks(state) == "1,7", picks(state))
+	end
+	-- Labels that omp cuts to one text.
+	local long = string.rep("x", 30)
+	local same = start(form(long), folded({ 1, 2, 3, 7 }, { 7 }, string.rep("x", 19) .. "…"))
+	if same ~= nil then FormAnswers.apply(same, { field = 1, pick = 1 }) end
+	check("pills: equal cut labels send no wrong option", same ~= nil and picks(same) == "1,7", same ~= nil and picks(same) or "no store")
+
+	-- Fewer than 4 ticked pills: every tick shows, so the rest are unticked.
+	local few = assert(start(form("opt"), folded({ 1, 2, 3, 4 }, {})))
+	local seeded = Ask.dialog(open({ 7 }))
+	assert(FormAnswers.start(form("opt"), seeded, live_of(seeded)))
+	local gone = assert(start(form("opt"), open({ 7 })))
+	local agent = { pane = 5, state = "waiting_input", dialog = Ask.dialog(folded({ 1, 2, 3, 4 }, {})) } :: any
+	FormAnswers.source = function() return gone.spec end
+	FormAnswers.sync({ [5] = gone }, { agents = { agent } } :: any, function() return agent end)
+	FormAnswers.apply(gone, { field = 1, pick = 1 })
+	check("pills: an untick that the pills show is kept", picks(gone) == "1", picks(gone))
+	FormAnswers.apply(few, { field = 1, pick = 1 })
+
+	-- 4 ticked pills and +N: options 5 and 6 are ticked and not shown.
+	local six = folded({ 1, 2, 3, 4 }, { 1, 2, 3, 4 })
+	local full = assert(start(form("opt"), six))
+	check("pills: the card says that more can be ticked", field_at(FormAnswers.dialog(full), 1).unseen == true)
+	FormAnswers.apply(full, { field = 1, pick = 8 })
+	FormAnswers.apply(full, { field = 1, pick = 2 })
+	local target = FormAnswers.target(full)
+	local opening = Ask.converge(six, target, { submitted = false })
+	local events = Ask.converge(open({ 1, 2, 3, 4, 5, 6 }), target, { submitted = false, settled = {} })
+	check("pills: ticks that the card cannot see stay, its own changes go", sent(events) == "c/f0/o1,c/f0/o7", sent(opening) .. " / " .. sent(events))
+
+	-- A window that publishes no option numbers: no store, so nothing is sent.
+	local bare = Ask.dialog(late)
+	local live = live_of(bare)
+	local fields = table.clone(live.fields :: { C.FormField })
+	fields[1] = table.clone(fields[1])
+	fields[1].at = nil
+	live.fields = fields
+	check("pills: pills with no numbers are refused", FormAnswers.start(form("opt"), bare, live) == nil)
+	-- A roster that does not say which ticks it cannot see.
+	local older = table.clone(target) :: any
+	older.fields = { table.clone(target.fields[1]) }
+	older.fields[1].unknown = nil
+	local _, status = Ask.converge(six, older, { submitted = false })
+	check("pills: an answer that does not name them is refused", status == "refused", status)
+end
+
 T.done()

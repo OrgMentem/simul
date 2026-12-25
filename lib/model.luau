@@ -274,6 +274,12 @@ local function read_live(v: any): C.Live?
 					table.insert(beyond :: { number }, n)
 				end
 			end
+			local at: { number }? = nil
+			local numbers = tbl(f.at)
+			for j = 1, if numbers ~= nil then #numbers else 0 do
+				at = at or {};
+				(at :: { number })[j] = num((numbers :: any)[j]) or 0
+			end
 			table.insert(out, {
 				label = str(f.label) :: string,
 				kind = kind :: "one" | "many" | "text",
@@ -289,6 +295,9 @@ local function read_live(v: any): C.Live?
 				folded = if f.folded == true then true else nil,
 				more = num(f.more),
 				beyond = beyond,
+				at = at,
+				partial = if f.partial == true then true else nil,
+				unseen = if f.unseen == true then true else nil,
 			})
 		end
 		fields = out

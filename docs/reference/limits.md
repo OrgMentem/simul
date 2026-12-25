@@ -469,6 +469,9 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
 - A card shows 8 options of a question, and 20 options of each form field.
   It says how many more are in the pane. A form's card does not change what
   you tick or note on those.
+- omp shows 4 of a folded field's picks at most. With 4 ticked, the card
+  cannot see the rest. It says that more may be ticked, and leaves them as the
+  pane has them unless you change them on the card.
 - For those agents, a reply to a pane that is not ready (one that wakes, for
   example) stays queued until Tern types it. It then reads as sent when the
   agent reports that it works, or is idle again. An agent that reports no

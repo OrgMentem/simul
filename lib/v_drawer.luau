@@ -1023,6 +1023,18 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 			local sf = spec.fields[j]
 			local copy = table.clone(lf)
 			if sf.kind ~= "text" and lf.kind ~= "text" then
+				local at = lf.at
+				if at ~= nil then
+					-- Pills, by their places; the card's rows go by number.
+					local picked: { boolean } = {}
+					for n = 1, math.min(#sf.options, C.LIMIT.field_options) do
+						picked[n] = false
+					end
+					for i, n in at do
+						picked[n] = lf.picked[i]
+					end
+					copy.picked, copy.at = picked, nil
+				end
 				copy.kind = sf.kind
 				copy.other = sf.other
 				copy.options = card_options(m, j, lf)

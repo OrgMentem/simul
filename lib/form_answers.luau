@@ -49,6 +49,10 @@ type FieldState = {
 	edit: Value?, -- only explicit edits go to omp
 	error: string?, -- the card's own Submit check
 	pending_other: boolean?, -- opening Other previews a pick, but is not an edit
+	-- Picks omp's pills left out, so the card does not know them (0: Other),
+	-- and those the card changed.
+	unknown: { number }?,
+	touched: { [number]: boolean }?,
 }
 
 type Review = {
@@ -91,6 +95,7 @@ export type TargetField = {
 	text: string,
 	notes: { [string]: string },
 	labels: { string },
+	unknown: { number }, -- picks to leave as the pane has them (FieldState)
 }
 export type Target = { ask: string?, tabs: { string }, fields: { TargetField } }
 
@@ -299,6 +304,24 @@ local function check_entry(field: Form.Field, entry: FieldState): (string?, bool
 	return nil, false
 end
 
+-- The picks the card does not know and did not change.
+local function unknown_of(entry: FieldState): { number }
+	local out: { number } = {}
+	local touched = entry.touched
+	for _, n in entry.unknown or {} do
+		if touched == nil or not touched[n] then
+			table.insert(out, n)
+		end
+	end
+	return out
+end
+
+local function touch(entry: FieldState, n: number)
+	local touched = entry.touched or {}
+	touched[n] = true
+	entry.touched = touched
+end
+
 -- Shape local edits with Ask.dialog, the same way it shapes the pane's read.
 local function read_of(state: State): Ask.Read
 	local spec = state.spec
@@ -400,6 +423,7 @@ local function read_of(state: State): Ask.Read
 				items = items,
 				multi = field.kind == "many",
 				error = error,
+				unseen = #unknown_of(entry) > 0 or nil,
 			} :: Ask.Field)
 		end
 	end
@@ -463,7 +487,10 @@ local function same_field(field: Form.Field, shown: C.FormField): boolean
 	end
 	local count = math.min(#field.options, LIMIT.field_options)
 	if folded then
-		if #shown.options > count or (shown.other and not field.other) then
+		-- Each pill's option number tells which option it is; with none (a
+		-- window from before a reload) it is not guessed.
+		local at = shown.at
+		if #shown.options > count or (shown.other and not field.other) or (#shown.options > 0 and (at == nil or #at ~= #shown.options)) then
 			return false
 		end
 		count = #shown.options
@@ -471,7 +498,11 @@ local function same_field(field: Form.Field, shown: C.FormField): boolean
 		return false
 	end
 	for i = 1, count do
-		local label = field.options[i].label
+		local option = field.options[if folded then (shown.at :: { number })[i] else i]
+		if option == nil then
+			return false
+		end
+		local label = option.label
 		if clip_option(label) ~= shown.options[i] and not (folded and pill_of(label, shown.options[i])) then
 			return false
 		end
@@ -551,13 +582,21 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 			end
 		else
 			local picks: { boolean } = seen.picked
-			-- Folded pills can omit options and do not show their notes.
-			-- Keep unshown picks unless a visible radio pick replaces them.
-			if initial or not seen.folded or (field.kind == "one" and (seen.own ~= nil or seen.beyond ~= nil or table.find(picks, true) ~= nil)) then
+			local at = if seen.folded then seen.at else nil
+			-- omp keeps room for every ticked pill up to LIMIT.pills: with
+			-- fewer ticked, or no "+N", every tick shows.
+			local ticked = (if seen.beyond ~= nil then #seen.beyond else 0) + (if seen.own ~= nil then 1 else 0)
+			for _, picked in picks do
+				if picked then
+					ticked += 1
+				end
+			end
+			local whole = not (seen.folded and seen.partial and ticked >= LIMIT.pills)
+			if initial or whole then
 				table.clear(value.picks)
 			end
 			for i, picked in picks do
-				value.picks[i] = if picked then true else nil
+				value.picks[if at ~= nil then at[i] else i] = if picked then true else nil
 			end
 			-- The pane's picks past the card's options count as answers.
 			for _, i in seen.beyond or {} do
@@ -565,6 +604,16 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 			end
 			value.own = seen.own or ""
 			value.other = value.own ~= ""
+			entry.unknown = nil
+			if not whole and field.kind == "many" then
+				local unknown: { number } = if field.other and seen.own == nil then { 0 } else {}
+				for n = 1, #field.options do
+					if (at == nil or table.find(at, n) == nil) and (seen.beyond == nil or table.find(seen.beyond, n) == nil) then
+						table.insert(unknown, n)
+					end
+				end
+				entry.unknown = unknown
+			end
 			if not seen.folded then
 				table.clear(value.notes)
 				local notes: { [string]: string }? = seen.notes
@@ -752,6 +801,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 				return "unchanged" -- closing an empty Other editor is not an answer
 			end
 			local value = edit_for(entry, true)
+			touch(entry, 0)
 			value.own, value.other = change.text, other
 			if field.kind == "one" and other then
 				table.clear(value.picks)
@@ -784,6 +834,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			value.other, value.own = false, ""
 		else
 			local value = edit_for(entry, true)
+			touch(entry, pick)
 			value.picks[pick] = if value.picks[pick] then nil else true
 		end
 	else
@@ -827,6 +878,7 @@ function FormAnswers.target(state: State): Target
 					text = value.text,
 					notes = table.clone(value.notes),
 					labels = labels,
+					unknown = unknown_of(state.fields[fi]),
 				})
 			end
 		end
@@ -937,7 +989,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			for i in field.options do
 				if value.picks[i] then table.insert(picks, i) end
 			end
-			table.insert(edits, { f = fi, picks = picks, other = value.other, own = value.own, text = value.text, notes = table.clone(value.notes) })
+			table.insert(edits, { f = fi, picks = picks, other = value.other, own = value.own, text = value.text, notes = table.clone(value.notes), touched = state.fields[fi].touched })
 		end
 		if #edits > 0 then
 			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, edits = edits })
@@ -994,6 +1046,9 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			end
 			for i, note in if type(edit.notes) == "table" then edit.notes else {} do
 				if type(note) == "string" then value.notes[tostring(i)] = note end
+			end
+			for n, on in if type(edit.touched) == "table" then edit.touched else {} do
+				if on == true and tonumber(n) ~= nil then touch(state.fields[edit.f], tonumber(n) :: number) end
 			end
 			state.fields[edit.f].edit = value
 			update_review(state, edit.f)

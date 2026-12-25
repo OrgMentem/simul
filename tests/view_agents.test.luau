@@ -524,6 +524,14 @@ do
 		check("a question read from the call counts the options it leaves out",
 			string.find(text_of(card_of(app_of(cutctx), cutagent)), "Options: yes · 3 more in its pane", 1, true) ~= nil)
 	end
+	do
+		local pillctx, pillagent = live_ctx({ step = "question", multi = false, picked = {}, other = false, form = true, all = true, fields = {
+			{ label = "Pick", kind = "one", options = { "A", "G" }, at = { 1, 7 }, picked = { false, true }, other = false, open = false, folded = true, unseen = true },
+		} }, { options = {} })
+		local pills = card_of(app_of(pillctx), pillagent)
+		check("a tap on a pill's row names its option's number", has_act(pills, "answer-field=102:1:7") and not has_act(pills, "answer-field=102:1:2"))
+		check("a card that cannot see every tick says so", string.find(text_of(pills), "More may be ticked in its pane", 1, true) ~= nil)
+	end
 	check("one question shows no place", string.find(text_of(card), "question 1 of", 1, true) == nil)
 
 	ctx, agent = live_ctx(question({ at = 2, of = 3, tab = "channel" }))

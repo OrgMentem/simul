@@ -109,7 +109,7 @@ local function note_target(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.L
 			if field.kind ~= "text" then
 				for n, on in field.picked do
 					if on then
-						return fi, n
+						return fi, if field.at ~= nil then field.at[n] else n
 					end
 				end
 				return fi, 1

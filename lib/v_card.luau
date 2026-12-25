@@ -774,14 +774,16 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		if field.label ~= "" and (#fields > 1 or not string.find(dialog.question, field.label, 1, true)) then
 			table.insert(group, U.text("ar-ask-of", field.label, "label"))
 		end
-		for n, label in field.options do
+		for i, label in field.options do
+			-- A folded field's rows are its pills: each is its option's number.
+			local n = if field.at ~= nil then field.at[i] else i
 			-- The option's note shows under its label, as a plain ask's does.
 			local note = if field.notes ~= nil then field.notes[tostring(n)] else nil
 			local one = { multi = field.kind == "many", note = if note ~= nil then { n = n, text = note } else nil } :: any
 			local chosen = answer ~= nil and answer.pick == "f" .. fi .. ":" .. n
-			local row = option_row(agent, n, label, one, field.picked[n] == true, answer)
+			local row = option_row(agent, n, label, one, field.picked[i] == true, answer)
 			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) } else nil
-			row.c[1] = mark(field.picked[n] == true, answer, chosen)
+			row.c[1] = mark(field.picked[i] == true, answer, chosen)
 			-- ⌃n answers a dialog's options, not a form's.
 			table.remove(row.c)
 			if at_stop(stop, "option", n, fi) then

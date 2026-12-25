@@ -192,10 +192,10 @@ local function keep(ui: C.Ui, pane: number, agent: any, words: string, status: C
 end
 
 -- The question of a form with answers on the card ended (lib/form_answers.luau
--- `sync`), or its agent closed. Unsent text becomes a row; a Submit on its way
+-- `sync`, `restore` with the saved `words`), or its agent closed. Unsent text becomes a row; a Submit on its way
 -- tells first (`form_ack`). Whether a row was made.
 function Field.form_ended(roster: any, pane: number, state: any, agent: any): boolean
-	local words = if state.went then nil else require("./form_answers").words(state)
+	local words = if state.went then nil else state.words or require("./form_answers").words(state)
 	if words == nil then return false end
 	if state.sent_id ~= nil then
 		roster.forms_out = roster.forms_out or {}

@@ -965,24 +965,32 @@ function FormAnswers.kinds(list: C.List)
 	end
 end
 
--- What you typed on the card for this form: its texts, own answers and notes,
--- a line each. No password. Nil for none.
-function FormAnswers.words(state: State): string?
+-- What you typed on a form's card: the texts, own answers and notes of the
+-- fields' changes, a line each. Nil for none.
+local function words_of(changes: { any }): string?
 	local out: { string } = {}
-	local function add(text: string?)
-		if text ~= nil and string.find(text, "%S") ~= nil then table.insert(out, text) end
+	local function add(text: any)
+		if type(text) == "string" and string.find(text, "%S") ~= nil then table.insert(out, text) end
 	end
-	for fi, field in state.spec.fields do
-		local ch = state.fields[fi].ch
-		if ch == nil or field.password then continue end
+	for _, ch in changes do
 		add(ch.text)
 		add(ch.own)
 		local at: { string } = {}
-		for n in ch.notes do table.insert(at, n) end
+		for n in if type(ch.notes) == "table" then ch.notes else {} do table.insert(at, n) end
 		table.sort(at)
 		for _, n in at do add(ch.notes[n]) end
 	end
 	return if out[1] ~= nil then table.concat(out, "\n") else nil
+end
+
+-- The same for this form; no password.
+function FormAnswers.words(state: State): string?
+	local changes: { any } = {}
+	for fi, field in state.spec.fields do
+		local ch = state.fields[fi].ch
+		if ch ~= nil and not field.password then table.insert(changes, ch) end
+	end
+	return words_of(changes)
 end
 
 -- After each list: each store stands in for its pane's dialog while the pane
@@ -1082,16 +1090,32 @@ end
 -- Puts saved answers back on the forms `list` shows; returns those whose form
 -- it cannot read yet. Answers to another ask, and of an agent that is gone or
 -- no longer waits, go; a pane the list lacks keeps its answers until `gone`.
-function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list: C.List, find: (C.List?, number?) -> C.Agent?, gone: (number) -> boolean): { any }
+function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list: C.List, find: (C.List?, number?) -> C.Agent?, gone: (number) -> boolean, ended: ((pane: number, form: any, agent: C.Agent?) -> ())?): { any }
 	local left: { any } = {}
+	-- Their question ended: what you typed is told of (a saved form holds no
+	-- password).
+	local function over(item: any, agent: C.Agent?)
+		local changes: { any } = {}
+		for _, edit in item.edits do
+			if type(edit) == "table" and type(edit.changes) == "table" then table.insert(changes, edit.changes) end
+		end
+		local words = words_of(changes)
+		if ended ~= nil and words ~= nil then ended(item.pane, { words = words, unsure = item.unsure == true }, agent) end
+	end
 	for _, item in waiting do
-		if states[item.pane] ~= nil then continue end
 		local agent = find(list, item.pane)
-		if agent == nil then
-			if not gone(item.pane) then table.insert(left, item) end
+		if states[item.pane] ~= nil then
+			over(item, agent)
 			continue
 		end
-		if agent.state ~= "waiting_input" or agent.omp_session ~= item.session or agent.since ~= item.since then continue end
+		if agent == nil then
+			if gone(item.pane) then over(item, nil) else table.insert(left, item) end
+			continue
+		end
+		if agent.state ~= "waiting_input" or agent.omp_session ~= item.session or agent.since ~= item.since then
+			over(item, agent)
+			continue
+		end
 		local dialog = agent.dialog
 		local live = if dialog ~= nil then dialog.live else nil
 		local spec = FormAnswers.source(item.pane)
@@ -1099,14 +1123,20 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			table.insert(left, item)
 			continue
 		end
-		if ask_of(dialog) ~= item.ask then continue end
+		if ask_of(dialog) ~= item.ask then
+			over(item, agent)
+			continue
+		end
 		local state = FormAnswers.start(spec, dialog, live)
 		if state == nil then
 			-- The same ask on a step the store cannot start from (a note).
 			table.insert(left, item)
 			continue
 		end
-		if state.key ~= item.key then continue end
+		if state.key ~= item.key then
+			over(item, agent)
+			continue
+		end
 		for _, edit in item.edits do
 			local field = if type(edit) == "table" then state.spec.fields[edit.f] else nil
 			if field == nil or field.password then continue end

@@ -1856,7 +1856,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 		return require("./lib/gone").is(roster.absent, list, pane, now, tern)
 	end
 	if #roster.forms_saved > 0 then
-		roster.forms_saved = require("./lib/form_answers").restore(roster.forms, roster.forms_saved, list, find_agent, gone)
+		roster.forms_saved = require("./lib/form_answers").restore(roster.forms, roster.forms_saved, list, find_agent, gone, Route.form_ended(roster))
 	end
 	if next(roster.forms) ~= nil then
 		-- The answers of an ask that ended leave the saved state too.
@@ -3113,7 +3113,7 @@ local function look(roster: Roster): boolean
 		local function gone(pane: number): boolean
 			return require("./lib/gone").is(roster.absent, list, pane, now, tern)
 		end
-		roster.forms_saved = FormAnswers.restore(roster.forms, roster.forms_saved, list, find_agent, gone)
+		roster.forms_saved = FormAnswers.restore(roster.forms, roster.forms_saved, list, find_agent, gone, Route.form_ended(roster))
 		if #roster.forms_saved < waiting then
 			FormAnswers.sync(roster.forms, list, find_agent, gone, Route.form_ended(roster))
 			due = true
@@ -3900,15 +3900,19 @@ local function step_card(roster: Roster, step: number)
 		return
 	end
 	local current = ui.cursor[ui.lane]
-	-- Not on a card that folds out after your send or close: it is not seen.
-	local panes: { number } = {}
-	for _, pane in roster.order[ui.lane] or {} do
-		if pane == current or roster.leaving_at[pane] == nil then table.insert(panes, pane) end
-	end
+	local panes = Route.standing(roster, ui.lane)
 	if #panes == 0 then
 		return
 	end
 	local at = if current ~= nil then table.find(panes, current) else nil
+	-- From a card that folds out, the keys go on from its place.
+	local place = if at == nil and current ~= nil then table.find(roster.order[ui.lane], current) else nil
+	if place ~= nil then
+		at = if step > 0 then 0 else 1
+		for i = 1, place do
+			if roster.leaving_at[roster.order[ui.lane][i]] == nil then at = (at :: number) + 1 end
+		end
+	end
 	local to = if at == nil then (if step > 0 then 1 else #panes) else math.clamp(at + step, 1, #panes)
 	select_pane(roster, panes[to])
 end
@@ -3920,7 +3924,7 @@ local function step_lane(roster: Roster, step: number)
 	local to = at + step
 	while to >= 1 and to <= #C.LANES do
 		local lane = C.LANES[to]
-		local panes = roster.order[lane]
+		local panes = Route.standing(roster, lane)
 		if #panes > 0 then
 			local pane = ui.cursor[lane]
 			if pane == nil or not contains(panes, pane) then
@@ -3942,7 +3946,7 @@ local function set_lane(roster: Roster, lane: string)
 	end
 	local ui = roster.ui
 	ui.lane = lane :: C.Lane
-	local panes = roster.order[lane]
+	local panes = Route.standing(roster, lane)
 	local pane = ui.cursor[lane]
 	if pane == nil or not contains(panes, pane) then
 		pane = panes[1]

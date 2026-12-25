@@ -911,15 +911,25 @@ function Cases.run(R)
 		end
 
 		for _, submit in { true, false } do
-			roster = answered()
-			if submit then submitted(roster) end
-			local again = R.init(H.cx, copy(H.block.save(roster)))
-			R.adopt(again, copy(asked), os.time())
-			R.adopt(again, copy(idle_list), os.time())
-			kept = row(again)
-			check("after a reload " .. (if submit then "a Submit on its way is not called unsent" else "unsent text is"), kept ~= nil and kept.text == "my comment"
-				and kept.state == (if submit then "unconfirmed" else "not_sent"), kept and kept.state)
+			for _, during in { true, false } do
+				roster = answered()
+				if submit then submitted(roster) end
+				local again = R.init(H.cx, copy(H.block.save(roster)))
+				again.ui.notice = nil
+				if not during then R.adopt(again, copy(asked), os.time()) end
+				R.adopt(again, copy(idle_list), os.time())
+				kept = row(again)
+				check("after a reload " .. (if submit then "a Submit on its way is not called unsent" else "unsent text is") .. (if during then ", with the question gone in it" else ""),
+					kept ~= nil and kept.text == "my comment" and again.ui.drafts["101"].flights[2] == nil
+					and kept.state == (if submit then "unconfirmed" else "not_sent") and #again.forms_saved == 0, kept and kept.state)
+			end
 		end
+		roster = answered()
+		check("the card on screen says it too", (function()
+			roster.ui.open, roster.ui.editing = 101, nil
+			R.adopt(roster, copy(idle_list), os.time())
+			return roster.ui.notice ~= nil and roster.ui.notice.text == "The question ended: your text waits above the reply field"
+		end)(), roster.ui.notice and roster.ui.notice.text)
 
 		roster = block(secret_html)
 		H.clock += 1000
@@ -1258,6 +1268,18 @@ function Cases.run(R)
 		check("j passes a card that folds out", roster.ui.open == panes[3], tostring(roster.ui.open))
 		H.block.key(roster, { name = "k", text = "k" }, H.cx)
 		check("and so does k", roster.ui.open == panes[1], tostring(roster.ui.open))
+		-- From the folded card itself, on both sides and to another lane.
+		for key, to in { j = panes[3], k = panes[1] } do
+			roster.ui.open, roster.ui.cursor.needs = nil, panes[2]
+			H.block.key(roster, { name = key, text = key }, H.cx)
+			check(key .. " from a folded card goes on from its place", roster.ui.open == to, tostring(roster.ui.open))
+		end
+		for _, pane in panes do roster.leaving_at[pane] = H.clock end
+		roster.ui.open, roster.ui.lane, roster.ui.cursor.needs = nil, "needs", panes[1]
+		for _, key in { "j", "k", "l", "h" } do
+			H.block.key(roster, { name = key, text = key }, H.cx)
+			check("no key opens a folded card: " .. key, roster.ui.open == nil or roster.leaving_at[roster.ui.open] == nil, tostring(roster.ui.open))
+		end
 	end
 	do
 		local roster = block(HTML)

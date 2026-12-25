@@ -28,11 +28,23 @@ local Route = {}
 Route.Crew = Crew
 Route.Field = require("./field") -- roster.luau has no local left for it
 
--- What `FormAnswers.sync` calls for a form whose question ended.
+-- What `FormAnswers.sync` and `restore` call for a form whose question ended.
 function Route.form_ended(roster: any): (pane: number, state: any, agent: any) -> ()
 	return function(pane: number, state: any, agent: any)
-		Route.Field.form_ended(roster, pane, state, agent)
+		if Route.Field.form_ended(roster, pane, state, agent) and agent ~= nil and require("./focus_view").on_screen(roster, pane) then
+			roster.ui.notice = { text = "The question ended: your text waits above the reply field", expires = os.time() + 4 }
+		end
 	end
+end
+
+-- The lane's cards that the keys can go to: not one that folds out after your
+-- send or close, which is not seen.
+function Route.standing(roster: any, lane: string): { number }
+	local out: { number } = {}
+	for _, pane in roster.order[lane] or {} do
+		if roster.leaving_at[pane] == nil then table.insert(out, pane) end
+	end
+	return out
 end
 
 -- `act` names a block action (a KEYS `act`, or one of the step and sheet acts

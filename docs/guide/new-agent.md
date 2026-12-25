@@ -126,8 +126,8 @@ For Return behaviour, see [**Settings › Replies › Return key**](settings.md#
 Each form starts with the `default` role and `auto` thinking.
 
 - **Worktree** appears only for existing folders and starts off. It uses a
-  separate linked worktree that omp manages, or an ovnfs checkout if omp is set
-  to use ovnfs. omp makes none, and says nothing, when the folder is not in a
+  separate linked worktree that omp manages, or an ovnfs checkout when omp
+  finds `ovnfs` (omp's `isolation.backend` set to `auto`, its default). omp makes none, and says nothing, when the folder is not in a
   Git checkout, when the repository has no commit yet, or when the folder is in
   a linked worktree or an ovnfs checkout already. The agent then works
   in the folder itself.

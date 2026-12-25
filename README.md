@@ -46,7 +46,7 @@ The first card is the most urgent: the one with the least time left. A model pro
 
 Type a [reply](https://github.com/OrgMentem/simul/blob/main/docs/guide/replying.md) on the card itself. With omp 19 or later you can also [answer its questions](https://github.com/OrgMentem/simul/blob/main/docs/guide/dialogs.md) there: pick an option, fill in a form, or go through a deck of yes-or-no cards. When your answer moves the agent on, the next card in the lane opens.
 
-Not ready to decide? While there is cache time left, [**Snooze**](https://github.com/OrgMentem/simul/blob/main/docs/reference/menus.md#change-an-agents-state) takes the card of a finished agent out of the queue and brings it back before the cache runs out.
+Not ready to decide? While there is cache time left, [**Snooze**](https://github.com/OrgMentem/simul/blob/main/docs/reference/menus.md#change-an-agents-state) takes the card of a finished agent or an open question out of the queue and brings it back before the cache runs out.
 
 You do not have to watch Simul either. From any pane, <kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>J</kbd> [takes you to the next agent that needs you](https://github.com/OrgMentem/simul/blob/main/docs/guide/basics.md#jump-to-an-agent), and the same keys with <kbd>⇧</kbd> bring you back to the pane you left in that window. On Linux and Windows, use <kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>J</kbd>. On the Mac, an optional [SketchyBar item and hotkey](https://github.com/OrgMentem/simul/blob/main/docs/guide/bar-and-hotkey.md) bring you to the queue from other apps.
 

@@ -19,7 +19,7 @@ The file can be a symbolic link. Simul reads it every 30 seconds, without a relo
 ## Settings
 
 Use `header_order` to name the layers in the order you want their widgets to appear.
-Use layer IDs: `agents`, `git`, `health`, `context`, `forge`, or a [layer provider's ID](layer-providers.md#install-a-provider).
+Use layer IDs: `agents`, `git`, `health`, `context`, `forge`, `run`, or a [layer provider's ID](layer-providers.md#install-a-provider).
 The layers you name come first. Other layers follow in the order you set in the [layers menu](../guide/project-layers.md#layers).
 An empty list, `null` or no `header_order` uses the order from the menu for all layers.
 

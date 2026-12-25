@@ -137,8 +137,8 @@ what the request includes.
 | Ask marks | On | Marks requests on the open card. See [Marks on a reply](reply-actions.md#marks-on-a-reply) for drafting answers. |
 | Auto-dismiss reports (experimental) | Off | Can dismiss a finished turn when the classifier marks it **done**. See [which reports qualify](../decides/index.md#reports-that-leave-by-themselves). |
 
-The classifier uses low effort unless the role or model name specifies
-effort. Add a suffix such as `:high` to a model name to set its effort.
+The classifier uses low effort unless the model name ends with an effort; a role always
+runs at low. Add a suffix such as `:high` to a model name to set its effort.
 Supported values depend on the model: `off` (also `none`), `minimal`, `low`,
 `medium`, `high`, `xhigh` or `max`.
 

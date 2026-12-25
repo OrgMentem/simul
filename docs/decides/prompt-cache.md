@@ -52,8 +52,9 @@ in two steps:
 - **While the cache is warm**, on a timer: server compaction, handoff and soft
   compaction, which need the cached context. With a one-hour cache the timer
   fires about six minutes before expiry; with a shorter cache, after the delay
-  you set. A five-minute cache has expired when the default delay of 300 seconds
-  ends, so the summary then pays the full input price: set a shorter delay. omp sets the timer only when the first method that the model can
+  you set. Unless omp refreshes it, a five-minute cache has expired when the default
+  delay of 300 seconds ends, and the summary reads the whole context as a miss.
+  A shorter delay avoids that. omp sets the timer only when the first method that the model can
   run is one of these.
 - **Once the cache is cold**, before your next send: Spotlight, Shake,
   Smolscan and Snapcompact. Spotlight and Smolscan use your message to choose
@@ -69,10 +70,15 @@ and the delay to 300 seconds. Running agents pick up a change made in omp's
 `/settings` › **Context** › **Compaction** or from a shell:
 
 ```sh
-omp config set compaction.idleEnabled false
 omp config set compaction.idleThresholdTokens 200000
 omp config set compaction.idleTimeoutSeconds 300
 omp config set compaction.idleMethodOrder '["remote","smolscan","snapcompact","shake"]'
+```
+
+To turn it off:
+
+```sh
+omp config set compaction.idleEnabled false
 ```
 
 [**Settings › Replies › Idle compaction**](../guide/settings.md#cold-cache)
@@ -203,7 +209,9 @@ Restoring is on the table only with a draft and an original context under
    summary covers it.
 
 The judge is omp's global `judge` role, or `typesafe/jev-1.14` through
-OpenRouter when no global selector is set. With no verdict in eight seconds,
+OpenRouter when no global selector is set. With a `judge` model that does not
+support TypeSafe decisions, Simul sends nothing and uses the identifier check.
+With no verdict in eight seconds,
 the identifier check decides alone. Uncached full context is never
 recommended. [Privacy](../reference/privacy.md#cold-return-recommendations)
 lists what the judge receives.

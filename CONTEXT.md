@@ -197,7 +197,7 @@ What one card in Projects stands for: a project (cards by project, each
 with its agents and the layers' facts about its folder) or a layer (cards
 by layer, each with a line for each folder the layer has facts about). The
 chips, find and the spheres apply to both.
-_Avoid_: mode, view (Agents and Projects are the views), layout
+_Avoid_: mode, view (Agents and Arena are the views), layout
 
 **Weight**:
 How much a layer's facts about one folder need a look, from 0 to 3. List
@@ -299,7 +299,7 @@ The other spheres' bundles that a sphere's agents get as well as its own.
 _Avoid_: inherit, import, include
 
 **Kit**:
-A page of Projects that shows every bundle's items and which spheres'
+The page of Arena that shows every bundle's items and which spheres'
 agents can use each one. There you move items between bundles, deny an
 item in a sphere, edit its fields or delete it.
 _Avoid_: bundle editor, kit out, reach

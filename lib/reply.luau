@@ -162,12 +162,18 @@ local function warns(state: string, detail: string?): boolean
 		and detail ~= ASIDE and detail ~= SWAPPED and detail ~= CONSOLE and detail ~= CARRIED
 end
 
--- Whether the warning on `from` (a draft, or what the pen kept of one) is of
--- the field's `text`: it holds what the field's own send may have delivered,
--- not a quick reply's words (`beside`).
+-- Whether the last send of `from` (a draft, or what the pen kept of one) went
+-- beside the field's `text`, as a quick reply does: its state says nothing of
+-- that text.
+function Reply.foreign(from: any, text: string): boolean
+	return from.beside == true and from.sent_text ~= nil and from.sent_text ~= text
+end
+
+-- Whether the warning on `from` is of the field's `text`: it holds what the
+-- field's own send may have delivered.
 function Reply.own_warning(from: any, text: string): boolean
-	return from.state == "unconfirmed" and not blank(text)
-		and (from.sent_text == nil or (not from.beside and string.find(text, from.sent_text, 1, true) ~= nil))
+	return from.state == "unconfirmed" and not blank(text) and not Reply.foreign(from, text)
+		and (from.sent_text == nil or string.find(text, from.sent_text, 1, true) ~= nil)
 end
 
 -- Keeps the warning on the field's text while another message goes beside it
@@ -177,10 +183,11 @@ function Reply.doubt(draft: C.Draft)
 end
 
 -- The state of `text` in the draft's field: the one kept for it (`doubt`),
--- else the field's.
+-- else the field's, unless it is of a send beside the text.
 local function state_of(draft: C.Draft, text: string): (C.Status, string?)
 	local doubt = draft.doubt
 	if doubt ~= nil and doubt.text == text then return doubt.state, doubt.detail end
+	if Reply.foreign(draft, text) then return "draft", nil end
 	return draft.state, draft.detail
 end
 

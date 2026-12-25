@@ -5187,10 +5187,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- A send that may have arrived asks once more: it could land twice. The
 	-- same text as the last send goes at once (user, 2026-12-10: "the 'you
 	-- sent this text before' and need to press send twice is annoying"). A
-	-- quick reply asks only when it is the text that may have arrived; the
-	-- field's text keeps its own warning beside one (`doubt`).
+	-- quick reply asks only when it is the text that may have arrived, and so
+	-- does the field's text beside one; its own warning is in `doubt` then.
 	local doubt = if prompt == nil then draft.doubt else nil
-	if answer == nil and (draft.state == "unconfirmed" and (prompt == nil or prompt == draft.sent_text)
+	if answer == nil and (draft.state == "unconfirmed" and (if prompt == nil then not Reply.foreign(draft, draft.buf.text) else prompt == draft.sent_text)
 		or doubt ~= nil and doubt.state == "unconfirmed" and doubt.text == draft.buf.text) and Reply.arm(draft, if pasted ~= nil then pasted else text, "May have arrived: send again to confirm") then
 		if not C.card_on_screen(ui, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)

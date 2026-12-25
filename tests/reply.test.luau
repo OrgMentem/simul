@@ -1402,6 +1402,21 @@ for _, words in { "look at this", "ok, but first the tests" } do
 	check("an unsent text gets no warning: " .. words, restored.state == "sent", restored.state)
 end
 
+-- A question sets that text aside without the quick reply's warning. The same
+-- words in the field may have arrived with it, and keep it.
+for _, words in { "look at this", "ok" } do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(32), 1000)
+	typed(draft, words)
+	local sent = Reply.action(ui, draft, 9, 1000, "ok")
+	Reply.on_ack(draft, { status = "unconfirmed", gen = "g1", at = 1001, dispatch = { draft = sent.id } })
+	Reply.set_aside(draft, "question:1")
+	local row = (draft.flights :: any)[1]
+	check("a text set aside beside a quick reply: " .. words, row.text == words and row.state == (if words == "ok" then "unconfirmed" else "not_sent"), row.state)
+	Reply.take(draft, "question:1")
+	check("and back in the field: " .. words, draft.buf.text == words and draft.state == (if words == "ok" then "unconfirmed" else "draft"), draft.state)
+end
+
 -- Cancel while a quick reply is on its way: the field gets back its own
 -- warning, and no other send's.
 do

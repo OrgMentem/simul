@@ -700,6 +700,15 @@ local function field_rules(R)
 	for _, rec in r.outbox do if rec.act == "send" then sends += 1 end end
 	check("a quick reply asks nothing about the field's text", sends == 1 and draft.armed == nil and draft.buf.text == "fix", sends)
 
+	for _, quick in { "continue", "fix" } do
+		r, draft = card()
+		draft.state, draft.detail, draft.beside, draft.sent_text = "unconfirmed", "Delivery not confirmed", true, quick
+		R.send(r, 105)
+		sends = 0
+		for _, rec in r.outbox do if rec.act == "send" then sends += 1 end end
+		check("the field's text asks only when it is what may have arrived: " .. quick, sends == (if quick == "fix" then 0 else 1) and (draft.armed ~= nil) == (quick == "fix"), sends)
+	end
+
 	r, draft = card()
 	draft.flights = { row() }
 	draft.resend = { prompt = "Go", turn = "t", before = { buf = { text = "" } } }

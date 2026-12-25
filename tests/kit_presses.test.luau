@@ -175,6 +175,59 @@ do
 	print("ok Recover after a lost Undo reply drops the Undo line")
 end
 
+-- A press made while Recover asks what a lost Undo did waits. The scan after the lost reply answers meanwhile.
+for _, case in {
+	{ name = "the Undo ran", raw = { phase = "undone" }, runs = true },
+	{ name = "the Undo of an older change ran", raw = { phase = "undone" }, runs = true, newer = true },
+	{ name = "the Undo did not start", raw = { phase = "done" }, says = "Undo did not start" },
+	{ name = "the Undo of an older change did not start", raw = { phase = "done" }, says = "Undo did not start", newer = true },
+	{ name = "nothing is unfinished", raw = { phase = "planned" }, says = "There is no unfinished change" },
+} do
+	local st = page()
+	done(st, deny(st))
+	local id = st.undo.id
+	Kit.act(st, "kit-w-undo", id)
+	call("undo").done({ status = 1, timed_out = true, stdout = "" })
+	Kit.act(st, "kit-w-recover")
+	Kit.act(st, "kit-w-cell-row", st.stamp .. ":2:1")
+	assert(st.cell_queue and #st.cell_queue == 1, "the press waits: " .. case.name)
+	if case.newer then st.undo = { id = "newer", op = "deny" } end
+	answer("--reach", scan())
+	local raw = case.raw
+	raw.version, raw.id, raw.op = 1, id, "deny"
+	answer("recover", raw)
+	assert(st.pending == "full", "a full check starts: " .. case.name)
+	assert(not case.newer or st.undo and st.undo.id == "newer", "the last change keeps its Undo")
+	answer("--reach", scan())
+	assert(st.cell_queue == nil, "nothing waits: " .. case.name)
+	local ran = false
+	for _, c in calls do if table.find(c.argv, "plan") then ran = true end end
+	assert(ran == (case.runs == true), "the press " .. (if case.runs then "runs" else "goes") .. ": " .. case.name)
+	assert(if case.says then st.write.error and st.write.error:find(case.says, 1, true) else st.write.error == nil,
+		"the message stays: " .. case.name)
+	print("ok a press made during Recover " .. (if case.runs then "runs" else "goes") .. " when " .. case.name)
+end
+
+do
+	local st = page()
+	done(st, deny(st))
+	local id = st.undo.id
+	Kit.act(st, "kit-w-undo", id)
+	call("undo").done({ status = 1, timed_out = true, stdout = "" })
+	Kit.act(st, "kit-w-recover")
+	local function refuse(phase)
+		call("recover").done({ status = 1, stdout = api.json.encode({ version = 1, refused = "The journal cannot be read", phase = phase, actions = {} }) })
+	end
+	refuse(nil)
+	assert(st.recover_id == id and st.write.error == "The journal cannot be read", "a refusal keeps the recovery and says why")
+	assert(button(draw(st), "Recover…"), "and offers Recover again")
+	-- The journal was read: the same refusal would come each time.
+	Kit.act(st, "kit-w-recover")
+	refuse("pending")
+	assert(st.recover_id == nil and st.write.error == "The journal cannot be read", "one that would repeat frees the page and says why")
+	print("ok a refused Recover says why, and holds the page only where it can still end")
+end
+
 local function body(st) return View.body(st) end
 
 do

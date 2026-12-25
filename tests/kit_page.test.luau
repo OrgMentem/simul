@@ -1919,7 +1919,9 @@ do
 	page.recover_id = "journal"
 	Kit.act(page, "kit-w-recover")
 	finish({ version = 1, id = "journal", phase = "planned" })
-	page.recover_id = nil
+	-- The check that this answer starts.
+	table.remove(requests, 1)
+	page.pending, page.recover_id = nil, nil
 	Kit.act(page, "kit-w-row-delete", page.stamp .. ":1")
 	page.recover_id = "journal"
 	finish({ version = 1, refused = "No local consent to change /home/alpha/.agents", consentTarget = "/home/alpha/.agents" })

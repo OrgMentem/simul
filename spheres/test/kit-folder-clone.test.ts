@@ -196,6 +196,20 @@ test.each([false, true])("init --existing puts the configured Kit link below a l
 	} finally { f.close(); }
 });
 
+test("init --existing on a host that another one manages puts no alias inside the copy", () => {
+	const f = fixture();
+	try {
+		const clone = f.rel("clone"), configured = path.join(clone, "in/kit");
+		fs.mkdirSync(path.join(clone, "shelf"), { recursive: true });
+		fs.mkdirSync(path.join(clone, "bundles"));
+		fs.mkdirSync(path.join(clone, "in"));
+		json(f.policy, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: configured,
+			kit_owner: { id: "another-host", name: "other" } } } });
+		f.cli(["init", "--existing", clone]);
+		expect(fs.existsSync(configured)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Another host links the clone without granting consent or writing its policy", () => {
 	const f = fixture();
 	try {

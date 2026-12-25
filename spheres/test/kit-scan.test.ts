@@ -1293,6 +1293,9 @@ test("A missing child signal reaches the Kit page, and a failed command keeps it
 	expect(discoveryFailure("9.9.9", new Error("Discovery command failed: /x/discovery-worker.ts")))
 		.toBe("Not checked with omp 9.9.9: Discovery command failed: /x/discovery-worker.ts");
 	expect(discoveryFailure(null, new Error("boom"))).toBe("Not checked with omp: discovery worker failed or reached its limit");
+	// Only a refused exec means that omp is a script.
+	const exec = "Discovery command failed: sandbox-exec: execvp() of '/x/omp' failed: No such file or directory";
+	expect(discoveryFailure("9.9.9", new Error(exec))).toBe(`Not checked with omp 9.9.9: ${exec}`);
 	// A missing-signal timeout is not a DiscoveryTimeout: production keeps no retry and names the missing signal.
 	await expect(awaitProcessSignals("fixture", { exit: Promise.resolve(0) }, 20)).resolves.toEqual({ exit: 0 });
 });

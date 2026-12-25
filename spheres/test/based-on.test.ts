@@ -465,6 +465,34 @@ test("An effective draft cannot drop a child's unreadable list, and leaves its b
 	expect(childRow(prepareBasedOn(modes, effective(modes), "effective")).modes).toBe("work");
 });
 
+test.each([
+	["the template's bad also_use", { also_use: "b" }, undefined],
+	["an also-used sphere's bad bundles", { also_use: ["b"] }, "x"],
+])("A linked child keeps its stored bundles past %s", (_, template, used) => {
+	const raw = linkedPair(template, { bundles: ["/k"] });
+	if (used !== undefined) (raw.spheres as Raw[])[2].bundles = used;
+	expect(childRow(resolveBasedOn(raw).raw).bundles).toEqual(["/k"]);
+});
+
+test("Deleting the template keeps the child's unreadable modes", () => {
+	const before = linkedPair({}, { modes: "work" }), after = structuredClone(before);
+	(after.spheres as Raw[]).shift();
+	expect((prepareBasedOn(before, after).spheres as Raw[])[0].modes).toBe("work");
+});
+
+test.each([
+	["a rename keeps the unreadable value", { name: "kid" }, "work"],
+	["a repair of it stays", { modes: ["x"] }, ["x"]],
+])("In an effective draft of a child, %s", (_, edit, modes) => {
+	const before = linkedPair({ modes: ["w"] }, { modes: "work" });
+	const draft = structuredClone(resolveBasedOn(before).raw), child = childRow(draft);
+	Object.assign(child, edit);
+	const links = (draft.editors as { simul: { based_on: Raw } }).simul.based_on;
+	if (child.name !== "child") { links[child.name as string] = links.child; delete links.child; }
+	const rename = ["child", child.name as string] as const;
+	expect(childRow(prepareBasedOn(before, draft, "effective", { rename })).modes).toEqual(modes);
+});
+
 test("Freezing a child keeps no value it cannot express", () => {
 	const before = linkedPair({}, { deny: "e" }), after = structuredClone(before);
 	(after.spheres as Raw[]).shift();

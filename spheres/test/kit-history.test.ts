@@ -666,3 +666,30 @@ test("A change or an Undo that stopped part way is a row that says Recover, and 
 		expect(rows()).toEqual([[older.id, undefined, undefined]]);
 	} finally { f.close(); }
 });
+
+test("A host that does not manage the Kit may recover its own link to it, and no other change", () => {
+	const f = fixture();
+	const owned = () => {
+		const policy = JSON.parse(read(f.policy));
+		json(f.policy, { ...policy, editors: { simul: { ...policy.editors?.simul, kit_owner: { id: "another-host", name: "other" } } } });
+	};
+	const stop = (args: string[]) => expect(f.cli(args, undefined, "effect:0").crash).toBe("SIGKILL");
+	const rows = () => history(f).map(row => [row.recover, row.blocked]);
+	try {
+		f.grant(f.a);
+		const draft = f.plan({ op: "edit", path: skill(f.a, "mine"), fields: { description: "Edited" } });
+		stop(["apply", draft.id, draft.effect, "--yes"]);
+		owned();
+		expect(rows()).toEqual([["apply", "managed"]]);
+	} finally { f.close(); }
+	const g = fixture();
+	try {
+		const clone = g.rel("clone");
+		fs.mkdirSync(path.join(clone, "shelf"), { recursive: true });
+		fs.mkdirSync(path.join(clone, "bundles"));
+		json(g.policy, { version: 2, owner: "tools", spheres: [], editors: { simul: { kit_folder: g.rel("kit"),
+			kit_owner: { id: "another-host", name: "other" } } } });
+		expect(g.cli(["init", "--existing", clone], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(history(g).map(row => [row.recover, row.blocked])).toEqual([["apply", undefined]]);
+	} finally { g.close(); }
+});

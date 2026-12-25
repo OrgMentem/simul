@@ -1,5 +1,42 @@
 # Simul and Spheres changelog
 
+## Changes in 0.487.0
+
+- After a reload, the open card stays with its agent when that agent moved to another lane; before, another card could open and take the keys.
+- Text that you typed into a form is kept in a row when its question ends, and the close of an agent names it.
+- A new-agent form that you close without a start keeps its message, project and options for the next **New agent**, also over a reload. `×` clears the message.
+- **Worktree** in the new-agent form is off where omp can make none, and names the cause: no Git repository, no commit yet, or a worktree already. A start with **Worktree** on checks the folder first and does not open an agent in the folder itself.
+- On the phone, your first message in a pane that you opened with **Open pane** brings you back to Simul. **Return after a message** in Settings › Display turns this off.
+- When a very busy Mac stops Simul while it opens an agent or resumes a session, Simul opens no second one. The form says to look for the agent, and it takes your message back.
+- Keys act on the card that you see: after a visit to the Projects view, on a closed crew card, and when a crew forms, ends or moves while you type.
+- After `/new`, `/resume` or `/clear`, a card no longer shows messages of the old conversation. **Leave crew** and **Join crew** stay with a worker after an edit, a rewind or a fork.
+- A command that you picked to run after an answer, and the checks of a question, no longer disappear because one update misses the agent. If the command cannot run, Simul says so.
+- If Simul cannot close a parked agent, or one in a closed window, its card and your text stay.
+- **Dismiss all** leaves a card that arrived while the menu was open.
+- A quick action that Simul cannot save keeps what you typed and says why.
+- An answer that you give on the card (a deck, a form, an option, an approval) ends an edit of a sent message that you did not send; your text stays. Before, the next Send could rewind the turn with your answer.
+- **Submit** on an ask's card changes only what you changed there. Ticks, notes and answers that you set in the pane stay.
+- Files that omp edits in its default format are named and counted. A skipped or stopped call no longer shows as failed. "Tests pass" and "tests fail" show only when the command's result says so. Restart the omp session to get all of this.
+- A new turn no longer shows "Waiting" or another step of the turn before.
+- A parked card that you dismissed, snoozed or read stays so when its pane comes back.
+- Another program in an omp's pane no longer shows that omp's reply and tasks.
+- A worker's result reaches its lead after Simul restarted the lead.
+- **Bring here** asks first when background jobs or subagents would stop.
+- With all windows shown, you can restart an agent of another window.
+- A folder move keeps the project's image.
+- Two windows that change quick actions, pins or primary folders at the same time no longer undo each other: the second is told, and typed text stays.
+- With a sphere view on: `k` no longer takes back a close, ticks in a large form show at once, the dismiss key leaves a hidden card alone, and a failed send of a hidden agent says so.
+- `j` and `k` skip a card that is on its way out. A project page that you opened from Agents no longer covers the next card.
+- Spheres: A sphere's deny stays in force while a folder move is unfinished. A folder move that cannot update the spheres file stops before the folder moves. After `git worktree repair`, **Recover** ends a stuck move.
+- Spheres: Text that you type in **Edit spheres** is no longer lost without a message.
+- Spheres: Kit no longer loses unsaved field text when a check stops listing the item. A line says "Unsaved text", and **Review** shows it and can discard it.
+- Spheres: A Kit press that you make while Kit asks what a lost Undo did now runs.
+- Spheres: On a second Mac, a Kit source does not update by itself until you choose it there.
+- Spheres: Renaming or deleting a sphere, also with `simul import`, keeps your choice between two sources' skills. Undo of a deleted sphere gives its moved bundle back to it.
+- Spheres: Renaming an item that omp settings turn off, or whose new name they turn off, shows a draft first.
+- Spheres: Kit claims local changes in an old source version only when it found one. Skills that a pattern in `skills.ignoredSkills` turns off no longer count in the start cost.
+- Spheres: **Edit spheres** asks before it removes a deny from a project. Kit no longer calls the spheres file invalid after you change a sphere's folder.
+
 ## Changes in 0.486.0
 
 - The card of an omp on another host shows your prompt with its time, the to-dos, the tools and the whole reply. You answer its question forms on the card, and omp confirms what you send. The other host needs a small part of Simul: see [Show agents on another host](docs/install.md#show-agents-on-another-host). It needs Tern 1.0.3 or later.

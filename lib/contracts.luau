@@ -1250,7 +1250,8 @@ export type Lineage = { parent_session: string, parent_pane: number, reports_to:
 -- older than the session's lineage does not count.
 export type Report = { reports_to: ReportsTo, at: number, cancelled: { string }? }
 -- `delivered`: the receiver's turn took it (the message's receipt, omp/FEED.md `turn.hands`).
-export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string?, delivered: boolean? }
+-- `recalled`: read from the session after omp ended (Transcript.parse `reported`).
+export type Hand = { to: number, at: number, id: string?, expects_reply: boolean?, reply_to: string?, delivered: boolean?, recalled: boolean? }
 export type Edge = { from: number, to: number, at: number, awaits: boolean, id: string?, expects_reply: boolean?, reply_to: string? }
 export type Ledger = { schema: number, panes: { [string]: { Edge } } }
 -- `needs`: the members that need you, in queue order; `queue`: the crew card's

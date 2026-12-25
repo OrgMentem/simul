@@ -333,7 +333,9 @@ function needsYouAction(args: Obj | undefined): string | null {
 // same type (leave crew, join crew) replaces it: the newest one counts.
 const SPAWN_ENV = "SIMUL_SPAWN";
 const LINEAGE = "tern-radar-lineage";
-// A worker's report answered this request (`reply_to`): a replay keeps it answered.
+// A worker's report (FEED.md §4.3): its id, its receiver, the request it answered (`reply_to`)
+// and the turn it reports on. A replay keeps the request answered; Simul's transcript reader
+// takes the report from here once omp has ended.
 const REPORTED = "simul-answered";
 // omp's entry for a to-do list changed outside the `todo` tool.
 const TODO_EDIT = "user_todo_edit";
@@ -4053,6 +4055,9 @@ class Feed {
 		this.answersCancelled = true;
 	}
 
+	// While the session replays: Simul's kv, read at most once for all its hands.
+	#replayKv: (() => Obj) | undefined;
+
 	recordHand(value: unknown, at: number): void {
 		const hand = obj(value);
 		if (!hand || typeof hand.id !== "string" || !ENVELOPE_ID.test(hand.id)
@@ -4080,11 +4085,16 @@ class Feed {
 		}
 		// A hand to the turn's sender is about the request that the turn works
 		// on; after a steer from that sender, its subject is unclear and it
-		// links to none.
-		if (hand.to === this.promptEnv?.from_pane && !this.steers.some(steer => steer.from_pane === hand.to)) {
-			const task = this.task();
-			if (task !== undefined) this.topics.set(hand.id, task);
-			if (this.topics.size > LIMIT.sent) this.topics.delete(this.topics.keys().next().value as string);
+		// links to none. A restart can have moved the sender: panes compare by
+		// where each agent runs now.
+		const sender = this.promptEnv?.from_pane, task = this.task();
+		if (sender !== undefined && task !== undefined) {
+			const kv = hand.to === sender && this.steers.length === 0 ? {} : this.#replayKv?.() ?? readKv() ?? {};
+			const lead = movedPane(sender, kv).pane;
+			if (movedPane(hand.to, kv).pane === lead && !this.steers.some(steer => movedPane(steer.from_pane, kv).pane === lead)) {
+				this.topics.set(hand.id, task);
+				if (this.topics.size > LIMIT.sent) this.topics.delete(this.topics.keys().next().value as string);
+			}
 		}
 		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
 	}
@@ -4780,7 +4790,9 @@ class Feed {
 	#replayIfNeeded(): void {
 		if (!this.#needsReplay) return;
 		this.#needsReplay = false;
-		this.#replay();
+		let kv: Obj | undefined;
+		this.#replayKv = () => kv ??= readKv() ?? {};
+		try { this.#replay(); } finally { this.#replayKv = undefined; }
 	}
 
 	// Rebuilds the folded facts from the session's own entries: after a
@@ -6448,7 +6460,9 @@ export default function simulFeed(pi: FeedApi) {
 					answered = { at, ask: f.asks[at] };
 					f.asks = f.asks.toSpliced(at, 1);
 				}
-				entry = { id, ...(replyTo !== undefined ? { reply_to: replyTo } : {}) };
+				entry = { id, to: lead, ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
+					turn: { env: f.promptEnv, started_at: round3(f.turnStarted), ...(f.turnTask !== undefined ? { task: f.turnTask } : {}),
+						...(f.turnReQuestion !== undefined ? { re_question: f.turnReQuestion } : {}) } };
 				// A woken lead may still not get the report: its entry waits for the receipt.
 				if (!woken) writeReported();
 				return true;

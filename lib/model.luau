@@ -481,7 +481,7 @@ local function read_hands(v: any): { C.Hand }?
 	for _, hand in v do
 		if type(hand) == "table" and num(hand.to) and num(hand.at) then
 			table.insert(out, { to = hand.to, at = hand.at, id = str(hand.id),
-				expects_reply = bool(hand.expects_reply), reply_to = str(hand.reply_to) })
+				expects_reply = bool(hand.expects_reply), reply_to = str(hand.reply_to), recalled = bool(hand.recalled) })
 		end
 	end
 	return out

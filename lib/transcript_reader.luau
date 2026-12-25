@@ -168,6 +168,11 @@ function last_of(line, pattern, found) {
   }
   return found
 }
+# The report that the writer sent for the agent (omp/FEED.md 4.3).
+index($0, "{\"type\":\"custom\",\"customType\":\"simul-answered\"") == 1 {
+  if (length($0) <= cap) print $0
+  next
+}
 # A refusal of the provider: omp keeps no assistant message for it, only
 # this entry, so it stands in for one that ended the turn with an error,
 # with the words of omp for it when they are short enough to keep whole.

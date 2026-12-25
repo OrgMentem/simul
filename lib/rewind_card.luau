@@ -879,20 +879,8 @@ function RC.keep_lane(ui: any, before: C.List?, list: C.List?): C.List?
 	end
 	copy.facts = table.clone(list.facts)
 	copy.facts.counts = C.lane_counts(copy.agents)
-	-- The members out of their crew's lane, as lib/links.luau `project`
-	-- counts them, against the lane the crew keeps.
-	if copy.crews ~= nil and list.facts.in_crews ~= nil then
-		local by: { [number]: C.Agent } = {}
-		for _, agent in copy.agents do by[agent.pane] = agent end
-		local in_crews = { needs = 0, working = 0, idle = 0 }
-		for _, crew in copy.crews do
-			for _, member in crew.members do
-				local agent = by[member]
-				local own = if agent ~= nil then agent.own_lane or agent.lane else nil
-				if own ~= nil and own ~= crew.lane then (in_crews :: any)[own] += 1 end
-			end
-		end
-		copy.facts.in_crews = in_crews
+	if list.facts.in_crews ~= nil then
+		copy.facts.in_crews = C.in_crews(copy.agents)
 	end
 	return copy
 end

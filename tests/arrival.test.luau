@@ -609,4 +609,29 @@ do
 	check("a card back after more than a minute lands", not back(203, 62001))
 end
 
+-- A working lead held back while its worker starts to need you counts once.
+do
+	local function crew_list(rev: number, member_needs: boolean): any
+		local list = clone(sample.list)
+		local root, member = clone(sample.list.agents[1]), clone(sample.list.agents[2])
+		root.crew, root.lane, root.own_lane = root.pane, "working", nil
+		member.crew, member.hidden_in_crew, member.lane, member.own_lane = root.pane, true, "working", nil
+		local lane = "working"
+		if member_needs then lane, root.lane, root.own_lane, member.lane = "needs", "needs", "working", "needs" end
+		list.rev, list.agents = rev, { root, member }
+		list.crews = { { root = root.pane, members = { root.pane, member.pane }, edges = {}, lane = lane, needs = {} } }
+		list.facts.counts = C.lane_counts(list.agents)
+		list.facts.in_crews = { needs = 0, working = if member_needs then 1 else 0, idle = 0 }
+		return list
+	end
+	local roster = roster_of(nil)
+	roster.list = crew_list(50, false)
+	clock = 30000
+	Arrival.touch(roster)
+	clock = 30400
+	local held = Arrival.hold(roster, crew_list(51, true), "g:51")
+	check("a held working lead is not counted again in its crew", held ~= nil and held.facts.counts.working == 2 and held.facts.in_crews.working == 0,
+		if held ~= nil then tostring(held.facts.counts.working) .. "+" .. tostring(held.facts.in_crews.working) else "nil")
+end
+
 T.done()

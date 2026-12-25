@@ -1012,6 +1012,7 @@ function Arrival.hold(roster: any, list: C.List, key: string): (C.List?, boolean
 	copy.agents = agents
 	copy.facts = table.clone(list.facts)
 	copy.facts.counts = C.lane_counts(agents)
+	copy.facts.in_crews = C.in_crews(agents)
 	if next(apart) ~= nil then
 		local crews: { C.Crew } = {}
 		for _, crew in list.crews or {} do

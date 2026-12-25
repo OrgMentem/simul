@@ -443,10 +443,10 @@ function T.run(api)
  api.export(164,nil)
  assert(T.notices==before and T.sounds==before_sound and T.writes[#T.writes].elsewhere==2,"new hidden need grows elsewhere without notice or sound")
  -- One crew: its card stands for the member in view, and a hidden member still needs you.
- T.agents[2].crew_root,T.agents[4].crew_root=2,2
+ T.agents[4].crew_up=2
  api.export(165,nil)
  assert(T.writes[#T.writes].elsewhere==2,"a hidden member of a crew whose card is in view counts elsewhere")
- T.agents[2].crew_root,T.agents[4].crew_root=nil,nil
+ T.agents[4].crew_up=nil
  -- Two rosters prepared these edits before either saw the other one's settings.
  local first={project="first",label=" One ",kind="file",icon="star",path=" ~/marks/one ",color=3}
  local second={project="second",label="Deux",kind="icon",icon="globe",path="/two.png",color=8}

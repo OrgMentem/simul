@@ -156,9 +156,9 @@ export type Agent = {
 	-- Links.prepare's `reported`, for Links.unreported.
 	reported: string?,
 	reported_to: string?,
-	-- The lead's pane of the crew this agent is in (Links.crews), from
-	-- `simul.place`; nil outside a crew. The bar shows a crew once (`simul.cards`).
-	crew_root: number?,
+	-- The pane of the lead this agent reports to (Links.parents), from
+	-- `simul.place`; nil for none. The bar shows a crew once (`simul.cards`).
+	crew_up: number?,
 	-- Set by the window on every poll (`WModel.mark_reasons`): the reason kind
 	-- the card of an agent that needs the user shows ("dialog", "asks", …). The
 	-- queue orders agents whose cache does not decide by it.
@@ -1449,14 +1449,10 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 			a.link_reason = { kind = p.kind, source = "signal", need = if p.kind == "unanswered" then name .. " finished without replying" else name .. " has not started on the message" }
 		end
 	end
-	-- Each agent's crew (Links.crews, as the roster's cards), so the bar and
+	-- Each worker's lead (Links.parents, as the roster's cards), so the bar and
 	-- the widget show a crew once (`simul.cards`).
-	local roots: { [number]: number } = {}
-	for pane, row in rows do row.lane = placed[pane].lane end
-	for _, crew in Links.crews(rows, edges) do
-		for _, member in crew.members do roots[member] = crew.root end
-	end
-	for _, a in agents do a.crew_root = roots[a.pane] end
+	local parent = Links.parents(rows)
+	for _, a in agents do a.crew_up = parent[a.pane] end
 end
 
 -- The queue rank of a cache tone ("expiring", "warm", "unknown", "cold").
@@ -1519,11 +1515,20 @@ end
 -- `queue` (simul.attention's order) with each crew once, at its first and
 -- most urgent member: the needs-you cards, as the roster counts them
 -- (Contracts.lane_counts). The bar's markers, their jumps and the widget use it.
-function simul.cards(queue: { Agent }): { Agent }
+-- `shown`: the agents of the view `queue` is from, which decides the crews
+-- (Contracts.crew_roots).
+function simul.cards(queue: { Agent }, shown: { Agent }): { Agent }
+	local parent: { [number]: number } = {}
+	local panes: { [number]: boolean } = {}
+	for _, agent in shown do
+		panes[agent.pane] = true
+		if agent.crew_up ~= nil then parent[agent.pane] = agent.crew_up end
+	end
+	local roots = Contracts.crew_roots(parent, panes)
 	local out: { Agent } = {}
 	local seen: { [number]: boolean } = {}
 	for _, agent in queue do
-		local root = agent.crew_root
+		local root = roots[agent.pane]
 		if root == nil or not seen[root] then
 			if root ~= nil then seen[root] = true end
 			table.insert(out, agent)
@@ -2335,7 +2340,7 @@ end
 -- to the agent's name when its directory is unknown.
 function simul.queue_entries(agents: { Agent }, now: number, spheres: { [number]: { string } }?): { Entry }
 	local out: { Entry } = {}
-	for _, agent in simul.cards(simul.attention(agents, now)) do
+	for _, agent in simul.cards(simul.attention(agents, now), agents) do
 		local state = cache.state(agent.cache, now)
 		local project = if agent.project ~= "" then agent.project else agent.name
 		table.insert(out, {

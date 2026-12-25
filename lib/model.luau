@@ -635,7 +635,7 @@ function Model.read_focus_agents(raw: any): { C.FocusRow }?
 	local out: { C.FocusRow } = {}
 	for _, row in raw do
 		if type(row) == "table" and LANES[row.lane] then
-			table.insert(out, { spheres = read_spheres(row.spheres) or {}, lane = row.lane :: C.Lane, crew = num(row.crew) } :: C.FocusRow)
+			table.insert(out, { spheres = read_spheres(row.spheres) or {}, lane = row.lane :: C.Lane, pane = num(row.pane), up = num(row.up) } :: C.FocusRow)
 		end
 	end
 	return out

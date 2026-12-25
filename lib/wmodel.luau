@@ -1137,7 +1137,7 @@ function WModel.key(list: C.List): string
 	for _, other in facts.others do
 		table.insert(others, table.concat({ other.window, field(other.needs), field(other.working), field(other.idle), field(other.bar) }, ","))
 		if list.focus ~= nil then
-			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",") .. ":" .. field(row.crew)) end
+			for _, row in other.focus_agents or {} do table.insert(others, row.lane .. ":" .. table.concat(row.spheres, ",") .. ":" .. field(row.pane) .. ":" .. field(row.up)) end
 		end
 	end
 	table.insert(
@@ -1335,11 +1335,12 @@ function WModel.summary(list: C.List): C.Summary
 	}
 	if list.focus ~= nil then
 		-- One row per agent by its own lane: a view splits a crew, so who in
-		-- it needs you decides the count (Contracts.count_rows).
+		-- it needs you, under which lead, decides the count
+		-- (Contracts.count_rows).
 		local rows: { C.FocusRow } = {}
+		local parent = Links.parents(list.agents)
 		for _, agent in list.agents do
-			local own = agent.own_lane or agent.lane
-			table.insert(rows, { spheres = agent.spheres or {}, lane = own, crew = if own == "needs" then agent.crew else nil } :: C.FocusRow)
+			table.insert(rows, { spheres = agent.spheres or {}, lane = agent.own_lane or agent.lane, pane = agent.pane, up = parent[agent.pane] } :: C.FocusRow)
 		end
 		summary.needs, summary.working, summary.idle = 0, 0, 0
 		C.count_rows(summary, rows, list.focus.view)

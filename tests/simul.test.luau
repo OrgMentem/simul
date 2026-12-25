@@ -2002,7 +2002,7 @@ do
 	local lead = agent(1, "working", 5, { omp_session = "s1" })
 	local agents = { lead, worker(2, 10), worker(3, 20), agent(4, "waiting_input", 30, { omp_session = "s4" }) }
 	simul.place(agents, 40)
-	check("place names each member's crew", lead.crew_root == 1 and agents[2].crew_root == 1 and agents[3].crew_root == 1 and agents[4].crew_root == nil)
+	check("place names each worker's lead", lead.crew_up == nil and agents[2].crew_up == 1 and agents[3].crew_up == 1 and agents[4].crew_up == nil)
 	check("the queue keeps both workers", #simul.attention(agents, 40) == 3)
 	local panes = {}
 	for _, entry in simul.queue_entries(agents, 40) do table.insert(panes, entry.pane) end

@@ -1468,8 +1468,9 @@ export type Agent = {
 }
 
 -- One agent of a window's summary, by its own lane. `crew` names the crew of
--- one that needs you: a view counts that crew once (Contracts.count_rows).
-export type FocusRow = { spheres: { string }, lane: Lane, crew: number? }
+-- the pane of the lead it reports to (`up`): a view counts a crew once
+-- (Contracts.count_rows).
+export type FocusRow = { spheres: { string }, lane: Lane, pane: number?, up: number? }
 
 -- Another window's counts, for the note.
 export type Other = { window: string, needs: number, working: number, idle: number, bar: boolean, focus_agents: { FocusRow }? }
@@ -1560,12 +1561,22 @@ end
 -- Adds the summary rows inside `view` to `out`. A crew needs you once there,
 -- if any of its members that need you is in the view.
 function Contracts.count_rows(out: any, rows: { FocusRow }, view: { string }?)
-	local crews: { [number]: boolean } = {}
+	local parent: { [number]: number } = {}
+	local shown: { [number]: boolean } = {}
+	for _, row in rows do
+		if row.pane ~= nil and Contracts.in_view(row.spheres, view) then
+			shown[row.pane] = true
+			if row.up ~= nil then parent[row.pane] = row.up end
+		end
+	end
+	local roots = Contracts.crew_roots(parent, shown)
+	local counted: { [number]: boolean } = {}
 	for _, row in rows do
 		if not Contracts.in_view(row.spheres, view) then continue end
-		if row.lane == "needs" and row.crew ~= nil then
-			if crews[row.crew] then continue end
-			crews[row.crew] = true
+		local crew = if row.pane ~= nil and row.lane == "needs" then roots[row.pane] else nil
+		if crew ~= nil then
+			if counted[crew] then continue end
+			counted[crew] = true
 		end
 		out[row.lane] += 1
 	end

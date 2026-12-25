@@ -867,6 +867,76 @@ function Cases.run(R)
 			tostring(again.ui.open) .. " " .. again.ui.lane)
 	end
 
+	-- Text that a tap moved into the card's answers is not lost with its
+	-- question: it waits in a row, unless a Submit took it.
+	do
+		local function answered()
+			local roster = block(HTML)
+			H.clock += 1000
+			R.focus(roster, FIELD)
+			TextEdit.insert(shown(roster).buf, "my comment")
+			R.perform(roster, "answer-field", "101:1:2")
+			local _ = roster.forms[101] or error("the card holds it")
+			roster.ui.notice = nil
+			return roster
+		end
+		local function row(roster)
+			local draft = roster.ui.drafts["101"]
+			return if draft ~= nil and draft.flights ~= nil then draft.flights[1] else nil
+		end
+		local function submitted(roster)
+			R.perform(roster, "drawer-submit", "101")
+			for _, r in roster.outbox do if r.act == "answer" then return r.id end end
+			return error("it goes")
+		end
+		local roster = answered()
+		R.adopt(roster, copy(idle_list), os.time())
+		local kept = row(roster)
+		check("text in a form's answers waits in a row", kept ~= nil and kept.text == "my comment" and roster.forms[101] == nil, kept and kept.text)
+
+		for status, text in { done = "", refused = "my comment", unconfirmed = "my comment" } do
+			for _, early in { true, false } do
+				roster = answered()
+				local id = submitted(roster)
+				local function ack() R.absorb(roster, id, { status = status, gen = roster.ui.gen, at = os.time(), detail = "why" }) end
+				if early then ack() end
+				R.adopt(roster, copy(idle_list), os.time())
+				if not early then
+					check("a Submit on its way makes no row", row(roster) == nil)
+					ack()
+				end
+				kept = row(roster)
+				check("after a Submit that is " .. status .. (if early then ", before" else ", after") .. " the question ends", (if kept ~= nil then kept.text else "") == text, kept and kept.text)
+			end
+		end
+
+		roster = block(secret_html)
+		H.clock += 1000
+		R.focus(roster, FIELD)
+		TextEdit.insert(shown(roster).buf, "hunter2")
+		R.perform(roster, "answer-field", "101:1:2")
+		R.adopt(roster, copy(idle_list), os.time())
+		check("a password makes no row", row(roster) == nil)
+
+		roster = answered()
+		roster.closing = { ["c.1"] = { pane = 101, asked = true } }
+		roster.outbox = { { id = "c.1", act = "close", pane = 101, at = os.time(), gen = roster.ui.gen } }
+		R.absorb(roster, "c.1", { status = "done", gen = roster.ui.gen, at = os.time() })
+		check("a close tells of it", roster.lost_said[1] == "Not sent, the agent is closed: my comment" and roster.forms[101] == nil, roster.lost_said[1])
+
+		-- One that is gone for good.
+		local missing = copy(idle_list)
+		for i, agent in missing.agents do
+			if agent.pane == 101 then table.remove(missing.agents, i); break end
+		end
+		roster = answered()
+		R.adopt(roster, copy(missing), os.time())
+		roster.absent[101] = os.time() - Gone.LIMIT_S
+		roster.ui.notice = nil
+		R.look(roster)
+		check("so does an agent that is gone", roster.ui.notice ~= nil and roster.ui.notice.text == "Not sent, the agent left the list: my comment", roster.ui.notice and roster.ui.notice.text)
+	end
+
 	-- A reload keeps a selection in a question's field.
 	do
 		local roster = block(HTML)

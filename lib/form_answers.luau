@@ -86,6 +86,10 @@ export type State = {
 	-- A Submit went out: the pane may hold what it sent before a list shows
 	-- it, so a change taken back is sent, not dropped.
 	sent: boolean?,
+	-- The record of a Submit with no outcome yet, and whether one went
+	-- through (lib/field.luau `form_ended`).
+	sent_id: string?,
+	went: boolean?,
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
 	flat: boolean?,
 }
@@ -959,12 +963,32 @@ function FormAnswers.kinds(list: C.List)
 	end
 end
 
+-- What you typed on the card for this form: its texts, own answers and notes,
+-- a line each. No password. Nil for none.
+function FormAnswers.words(state: State): string?
+	local out: { string } = {}
+	local function add(text: string?)
+		if text ~= nil and string.find(text, "%S") ~= nil then table.insert(out, text) end
+	end
+	for fi, field in state.spec.fields do
+		local ch = state.fields[fi].ch
+		if ch == nil or field.password then continue end
+		add(ch.text)
+		add(ch.own)
+		local at: { string } = {}
+		for n in ch.notes do table.insert(at, n) end
+		table.sort(at)
+		for _, n in at do add(ch.notes[n]) end
+	end
+	return if out[1] ~= nil then table.concat(out, "\n") else nil
+end
+
 -- After each list: each store stands in for its pane's dialog while the pane
 -- still shows its form (also omp's note on it, or its Review); it goes once
 -- the agent no longer waits, the pane shows no dialog or another one, or the
 -- ask's form is a new one. A store whose pane the list lacks stays until
 -- `gone` (lib/gone.luau; absent: at once). True when a store goes.
-function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.List?, number?) -> C.Agent?, gone: ((number) -> boolean)?): boolean
+function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.List?, number?) -> C.Agent?, gone: ((number) -> boolean)?, ended: ((pane: number, state: State, agent: C.Agent?) -> ())?): boolean
 	local changed = false
 	for pane, state in table.clone(states) do
 		local agent = find(list, pane)
@@ -995,6 +1019,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			if agent ~= nil and FormAnswers.mine(shown) then
 				agent.dialog = truth
 			end
+			if ended ~= nil then ended(pane, state, agent) end
 			changed = true
 		else
 			if truth ~= nil and live ~= nil and shown == truth then

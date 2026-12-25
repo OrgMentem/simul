@@ -1872,7 +1872,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	end
 	if next(roster.forms) ~= nil then
 		-- The answers of an ask that ended leave the saved state too.
-		if require("./lib/form_answers").sync(roster.forms, list, find_agent, gone) then save_now(roster) end
+		if require("./lib/form_answers").sync(roster.forms, list, find_agent, gone, Route.form_ended(roster)) then save_now(roster) end
 	end
 	-- The dialog keys go back to the view once their card's dialog is gone.
 	if ui.ask_keys ~= nil then
@@ -2494,6 +2494,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			end
 			if record.pane ~= nil then
 				require("./lib/saving").on_ack(ui, roster.list, find_agent, record.pane, id, status, os.time())
+				if record.payload ~= nil and record.payload.form ~= nil then Route.Field.form_ack(roster, record.pane, id, status) end
 				-- A form's answers that omp refused with errors on its fields: the
 				-- card shows omp's form, which holds them. Any other refusal
 				-- keeps the card's answers for another Submit.
@@ -2530,8 +2531,12 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				-- card that is still this one to its lane's nearest card.
 				-- What was not sent is told of, unless the close sheet did.
 				Route.Field.leave(ui, pane, true)
+				-- The close sheet names no answers on a form's card.
+				local form = roster.forms[pane]
+				roster.forms[pane] = nil
+				local kept = form ~= nil and Route.Field.form_ended(roster, pane, form, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane))
 				local draft = ui.drafts[tostring(pane)]
-				local lost = if draft ~= nil and (not closing.asked or closing.told ~= nil and Reply.typed(draft) ~= closing.told) then Reply.unsent(draft, "the agent is closed") else nil
+				local lost = if draft ~= nil and (kept or not closing.asked or closing.told ~= nil and Reply.typed(draft) ~= closing.told) then Reply.unsent(draft, "the agent is closed") else nil
 				if lost ~= nil then table.insert(roster.lost_said, lost) end
 				ui.drafts[tostring(pane)] = nil
 				if roster.leaving_at[pane] ~= nil then
@@ -3105,7 +3110,7 @@ local function look(roster: Roster): boolean
 			local function gone(pane: number): boolean
 				return require("./lib/gone").is(roster.absent, list, pane, now, tern)
 			end
-			if require("./lib/form_answers").sync(roster.forms, list, find_agent, gone) then
+			if require("./lib/form_answers").sync(roster.forms, list, find_agent, gone, Route.form_ended(roster)) then
 				save_now(roster)
 				due = true
 			end
@@ -3122,7 +3127,7 @@ local function look(roster: Roster): boolean
 		end
 		roster.forms_saved = FormAnswers.restore(roster.forms, roster.forms_saved, list, find_agent, gone)
 		if #roster.forms_saved < waiting then
-			FormAnswers.sync(roster.forms, list, find_agent, gone)
+			FormAnswers.sync(roster.forms, list, find_agent, gone, Route.form_ended(roster))
 			due = true
 		end
 	end
@@ -5170,6 +5175,7 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local answers = roster.ui.answers or {}
 	roster.ui.answers = answers
 	answers[tostring(agent.pane)] = { id = record.id, question = dialog.question, step = live.step, done = false, at = os.time() }
+	state.sent_id, state.went = record.id, nil
 	fold_sent(roster, agent, record.id)
 end
 

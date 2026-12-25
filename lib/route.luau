@@ -28,6 +28,13 @@ local Route = {}
 Route.Crew = Crew
 Route.Field = require("./field") -- roster.luau has no local left for it
 
+-- What `FormAnswers.sync` calls for a form whose question ended.
+function Route.form_ended(roster: any): (pane: number, state: any, agent: any) -> ()
+	return function(pane: number, state: any, agent: any)
+		Route.Field.form_ended(roster, pane, state, agent)
+	end
+end
+
 -- `act` names a block action (a KEYS `act`, or one of the step and sheet acts
 -- below); `n` is a direction or a number, `key` the key an editor field gets.
 export type Command = { act: string, value: string?, n: number?, key: any? }

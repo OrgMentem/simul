@@ -17,10 +17,8 @@ import { load } from "../kit/journal";
 import { stepPaths } from "../kit/engine/steps";
 import { policyEntryMoves, restoreKitLinkText, type PolicyEntryMove } from "../kit/move-bridge";
 
-/** `knownKeys`: the placement and project keys the plan moves, before and after. `choiceKeys`: the same for the
- * Discovery choices in editors.simul. */
-function operands(raw: Raw, from: string, to: string, knownKeys: Set<string>, names: Set<string>, records: ReadonlySet<string>,
-	choiceKeys: ReadonlySet<string>): SphereOperands {
+/** `knownKeys`: the placement and project keys the plan moves, before and after. */
+function operands(raw: Raw, from: string, to: string, knownKeys: Set<string>, names: Set<string>, records: ReadonlySet<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
 	const projects: Record<string, unknown> = Object.create(null);
 	for (const [field, out] of [["placements", placements], ["projects", projects]] as const) {
@@ -52,9 +50,7 @@ function operands(raw: Raw, from: string, to: string, knownKeys: Set<string>, na
 		adopted[name] = { source: record.source, ...(Object.hasOwn(record, "attachment_base") && { attachment_base: record.attachment_base }) };
 	}
 	const kit_folder = editor?.kit_folder;
-	const choices = isMap(editor) ? Object.fromEntries([...choiceKeys].flatMap(key => Object.hasOwn(editor, key) ? [[key, editor[key]]] : [])) : {};
-	return { placements, folders, ...(Object.keys(projects).length && { projects }), ...(Object.keys(adopted).length && { adopted }),
-		...(Object.keys(choices).length && { choices }), ...(typeof kit_folder === "string" && { kit_folder }) };
+	return { placements, folders, ...(Object.keys(projects).length && { projects }), ...(Object.keys(adopted).length && { adopted }), ...(typeof kit_folder === "string" && { kit_folder }) };
 }
 
 /** A fence for placements and folder rules alone. Only what moves must match the plan: other edits of the spheres
@@ -270,34 +266,23 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				moveBundleSource(next, source as string);
 				nextRecords[name] = next;
 			}
-		// Discovery's choices name a folder in their key. A hand-owned file keeps them: they alone do not refuse a move.
-		const choiceKeys = new Set<string>(), movedChoices: Raw = {};
-		const simul = isMap(raw.editors) && isMap(raw.editors.simul) ? raw.editors.simul : undefined;
-		if (simul && raw.owner === "tools") for (const [key, value] of Object.entries(simul)) {
-			const [, kind, file] = key.match(/^(repo-(?:in|out):)(.+)$/s) ?? [];
-			const next = file === undefined ? file : folderPath(file);
-			if (next === file) continue;
-			choiceKeys.add(key).add(kind + next);
-			movedChoices[kind + next] = value;
-		}
 		// Every placement moves with its folder, also where a folder rule shows the same sphere there: it also
 		// narrows the allows, and it holds for the linked worktrees and checkouts in other folders.
 		const drops: SpheresChange["drops"] = [];
 		const known = new Set([...movedKeys.keys(), ...movedKeys.values(), ...movedProjects.keys(), ...movedProjects.values()]);
 		const nextRaw = { ...raw, spheres: nextSpheres, placements: nextPlacements, ...(projectEntries && { projects: nextProjects }) };
-		if (records.size || kitMoving || choiceKeys.size) {
+		if (records.size || kitMoving) {
 			const editors = isMap(raw.editors) ? raw.editors : {};
 			const editor = isMap(editors.simul) ? editors.simul : {};
 			nextRaw.editors = { ...editors, simul: {
-				...Object.fromEntries(Object.entries(editor).filter(([key]) => !choiceKeys.has(key))),
-				...movedChoices,
+				...editor,
 				...(records.size && { adopted_bundles: nextRecords }),
 				...(kitMoving && typeof editor.kit_folder === "string" && { kit_folder: relocatedPath(editor.kit_folder, from, to, h) }),
 			} };
 		}
-		const expected = operands(raw, from, to, known, names, records, choiceKeys);
-		const desired = operands(nextRaw, from, to, known, names, records, choiceKeys);
-		const writesPolicy = movedKeys.size || movedProjects.size || names.size || records.size || kitMoving || bundlePaths.length || choiceKeys.size;
+		const expected = operands(raw, from, to, known, names, records);
+		const desired = operands(nextRaw, from, to, known, names, records);
+		const writesPolicy = movedKeys.size || movedProjects.size || names.size || records.size || kitMoving || bundlePaths.length;
 		if (writesPolicy && raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		const parents = moveParents(from, to);
 		const receipts = kitMoveReceipts(ctx, { from, to, parents, home: h, policy: target, links: [...links.values()], drops, folderPath, bundlePath });
@@ -442,10 +427,6 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 			if (typeof record.source === "string") moveBundleSource(current, record.source);
 		}
 	}
-	if ((change.expected.choices || change.desired.choices) && isMap(raw.editors) && isMap(raw.editors.simul)) {
-		for (const key of Object.keys(change.expected.choices ?? {})) delete raw.editors.simul[key];
-		Object.assign(raw.editors.simul, change.desired.choices);
-	}
 	if (change.kit?.root && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;
 	return prepareBasedOn(null, raw);
 }
@@ -474,7 +455,6 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 	const file = at(change.target.path);
 	const knownKeys = new Set([change.expected, change.desired].flatMap(side => [...Object.keys(side.placements), ...Object.keys(side.projects ?? {})]));
 	const names = new Set(Object.keys(change.expected.folders)), records = new Set(Object.keys(change.expected.adopted ?? {}));
-	const choiceKeys = new Set([change.expected, change.desired].flatMap(side => Object.keys(side.choices ?? {})));
 	requireParent(file, change.target.parent);
 	withLock(`${file}.lock`, () => {
 		requireParent(file, change.target.parent);
@@ -487,7 +467,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			// The plan cannot write this change. A file that someone gave the planned values needs no write.
 			kit?.arrived(file);
 			const raw = parseWriterJson(text(file) ?? "null");
-			if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names, records, choiceKeys), change.desired)
+			if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names, records), change.desired)
 				|| patchBundlePaths(raw, change) || leftBehind(raw, from, to)) throw new Error(change.conflict);
 			kit?.finish(file);
 			return;
@@ -495,7 +475,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		if (change.kit?.readOnlyPolicy) {
 			if (kit!.arrived(file)) {
 				const raw = parseWriterJson(text(file) ?? "null");
-				if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names, records, choiceKeys), change.desired) || leftBehind(raw, from, to))
+				if (!isMap(raw) || !equal(operands(raw, from, to, knownKeys, names, records), change.desired) || leftBehind(raw, from, to))
 					throw new Error(`${file} has different placement or folder rules`);
 			}
 			kit!.finish(file);
@@ -511,7 +491,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			if (!isMap(raw) || raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);
 			const twice = kit && duplicateKey(source!);
 			if (twice) throw new Error(`${file}: ${twice}`);
-			const actual = operands(raw, from, to, knownKeys, names, records, choiceKeys);
+			const actual = operands(raw, from, to, knownKeys, names, records);
 			let next: Raw;
 			if (equal(actual, change.desired)) {
 				if (!patchBundlePaths(raw, change)) { kit?.finish(file); return; }

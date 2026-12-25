@@ -26,7 +26,7 @@ export interface WorktreeChange extends Operand<WorktreeFile[], string[]> {
 export interface RemoteChange extends Operand<{ file: string; parent: Identity; key: string }, string[]> {
 	id: string; kind: "remote"; repo: string; name: string; dir: "fetch" | "push"; old: string; new: string;
 }
-export interface SphereOperands { choices?: Record<string, unknown>; placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown; bundles?: unknown; logo?: unknown }>;
+export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown; bundles?: unknown; logo?: unknown }>;
 	/** Project entries the move touches, keyed as the file spells them; absent when none. */
 	projects?: Record<string, unknown>;
 	/** Each adopted bundle's source, before and after, keyed by bundle name. */

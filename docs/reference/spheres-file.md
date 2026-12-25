@@ -229,8 +229,7 @@ project's own list must not change a list that a sphere or another
 project uses.
 
 A folder move takes each entry, placement, projects folder and folder rule of
-the moved folder to its new path, and Simul's `repo-in:` and `repo-out:`
-choices for Discovery. Until the move repairs the spheres file, a
+the moved folder to its new path. Until the move repairs the spheres file, a
 session that starts in the folder reads them at the folder's current place, and
 a linked worktree keeps their denies. The repair waits until each worktree of
 the folder is repaired. If the folder is no longer at the new path, **Recover**

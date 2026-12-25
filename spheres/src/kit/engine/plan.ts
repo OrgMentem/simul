@@ -23,7 +23,7 @@ import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
 import { checkHostOwners, ChezmoiOwnerRefusal, deployedLink, type HostOwnerCheck } from "../scan-owners";
 import type { KitBundle, KitItem } from "../types";
-import { profileConfig, type ItemSettings } from "../scan";
+import { itemSettings, profileConfig, type ItemSettings } from "../scan";
 import { managedSourceAt } from "../../source-generation";
 import { refusePlaintextWrites, scanBlobs } from "../secrets";
 import { PlaintextSecret } from "../secret-steps";
@@ -184,6 +184,28 @@ function renameSurprises(scan: Scan, item: Item, name: string): string[] {
 		out.push(other.name === name ? `Another ${item.kind} named ${name}: ${other.path}` : `Another ${item.kind} keeps the name ${item.name}: ${other.path}`);
 	}
 	return out;
+}
+/** omp's "off" settings name an item, and a rename leaves them as they are: where one holds the old name and not the
+ * new one, or the other way round, among the global settings, a sphere's `settings` and a checked project's own. */
+function renameSettingSurprises(scan: Scan, item: Item, name: string, projects: readonly string[]): string[] {
+	const found: [string, (id: keyof ItemSettings) => readonly string[]][] = [["global", id => scan.baseline?.[id] ?? []]];
+	const policy = scan.policy;
+	if (policy.present) for (const sphere of policy.spheres) {
+		const { writes } = sphereStartup(policy, scan.home, sphere.name, () => true);
+		found.push([`sphere ${sphere.name}`, id => writes.find(write => write.id === id)?.value as string[] | undefined ?? []]);
+	}
+	for (const dir of projects) {
+		const own = itemSettings(profileConfig(path.join(dir, ".omp"), []));
+		found.push([portablePath(dir, scan.home), id => own[id]]);
+	}
+	const was: string[] = [], is: string[] = [];
+	for (const [where, read] of found) {
+		const filters = { disabled: [...read("disabledExtensions")], ignoredSkills: [...read("skills.ignoredSkills")], disabledAgents: [...read("task.disabledAgents")] };
+		const old = blockedAtStart(filters, item.kind, item.name);
+		if (old !== blockedAtStart(filters, item.kind, name)) (old ? was : is).push(where);
+	}
+	const line = (off: string, on: string, where: string[]) => `omp settings turn off ${item.kind}:${off} but not ${item.kind}:${on} (${where.join(", ")})`;
+	return [...was.length ? [line(item.name, name, was)] : [], ...is.length ? [line(name, item.name, is)] : []];
 }
 function renameTarget(item: Item, name: string) {
 	const root = itemRoot(item);
@@ -1835,6 +1857,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 			editSurprises.push(...enableSurprises(plan, request));
 			if (request.fields!.enabled !== false) editSurprises.push(...nameCollisions(scan, itemAt(scan, request)));
 		}
+		if (renamed) editSurprises.push(...renameSettingSurprises(scan, itemAt(scan, request), renamed.name, before.projects.map(row => row.path)));
 		plan.surprises = [...new Set([...plan.warnings.filter(warning => !p.routine.has(warning)), ...editSurprises])];
 	} else if (direct) {
 		const list = p.reach?.list;

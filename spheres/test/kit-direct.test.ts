@@ -60,6 +60,24 @@ test("a rename that a used list matches, or that shares a name, is a surprise", 
 	} finally { f.close(); }
 });
 
+test("a rename that omp's off settings name is a surprise, either way", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "old");
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[0].settings = { disabledExtensions: ["skill:old"], "skills.ignoredSkills": ["gone-*"] };
+		json(f.policy, raw);
+		const rename = (name: string) => f.plan({ op: "edit", path: file, name: "old", kind: "skill", fields: { name } }).surprises;
+		expect(rename("new")).toEqual([`omp settings turn off skill:old but not skill:new (sphere ${raw.spheres[0].name})`]);
+		// Off under both names: nothing changes.
+		expect(rename("gone-new")).toEqual([]);
+		delete raw.spheres[0].settings.disabledExtensions;
+		json(f.policy, raw);
+		expect(rename("gone-new")).toEqual([`omp settings turn off skill:gone-new but not skill:old (sphere ${raw.spheres[0].name})`]);
+	} finally { f.close(); }
+});
+
 test("Delete sends a bundle skill straight to the Trash and Undo restores its folder", () => {
 	const f = fixture();
 	try {

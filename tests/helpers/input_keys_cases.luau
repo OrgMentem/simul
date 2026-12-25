@@ -640,14 +640,17 @@ local function cold_held(R)
 	check("Return in the field sends nothing while the sheet is not drawn", sends(r) == 0 and V.popped(r.ui, 101)
 		and draft.buf.text == "Go on with the release.", sends(r))
 
-	-- "Compact context…" opened while the judge is out: the choice comes due,
-	-- but the sheet on the screen does not ask about the send.
+	-- "Compact context…" opened while the judge is out: the sheet that asks
+	-- takes its place, and a press meant for the old one sends nothing.
 	r = asked("101:now")
-	check("the sheet on the screen is Compact context", sheet_text(r):find("Compact context", 1, true) ~= nil)
+	check("the sheet that asks takes the place of Compact context", sheet_text(r):find("Before your message", 1, true) ~= nil, sheet_text(r))
 	key(R, r, { name = "enter" })
-	r.ui.editing = 101
+	check("Return in its first moment sends nothing", sends(r) == 0 and V.popped(r.ui, 101), sends(r))
+	check("and the sheet says why", sheet_text(r):find("Nothing was sent", 1, true) ~= nil, sheet_text(r))
+	H.clock += 2000
 	key(R, r, { name = "enter" })
-	check("Return sends nothing from a sheet that does not ask", sends(r) == 0 and V.popped(r.ui, 101), sends(r))
+	looks(r)
+	check("after it, Return takes the recommendation", not V.popped(r.ui, 101), sheet_text(r))
 
 	-- A hold that ends inside a key, with no draw, leaves no dead keys.
 	r = drawn()

@@ -470,7 +470,7 @@ do
 		V.calls = function() return 1 end
 		local sent = {}
 		V.hold(roster, agent, "Go on with the fetch.", function(text) table.insert(sent, text) end, receipts(roster, agent, calls))
-		roster.ui.open, roster.compact_drawn = 7, 7
+		roster.ui.open, roster.compact_drawn, roster.compact_asks = 7, 7, V.asking(roster.ui, 7)
 		return roster, agent, calls, sent, advance
 	end
 	local function enter(roster: any) V.key(roster, { name = "enter" }, function() end) end
@@ -529,7 +529,7 @@ do
 	Sheet.act(roster7, "compact-open", "7:now", function() end)
 	store7[Bridge.result_key(roster7.pane)] = { id = store7[Bridge.request_key(roster7.pane)].id, decision = Cold.decide(agent7.compaction, message, nil) }
 	advance7(100)
-	roster7.ui.open, roster7.compact_drawn = 7, 7
+	roster7.ui.open, roster7.compact_drawn, roster7.compact_asks = 7, 7, V.asking(roster7.ui, 7)
 	check("a held send's sheet takes the place of an open Compact context", string.find(words(sheet(roster7, agent7)), "Before your message", 1, true) ~= nil)
 	local function tap() Sheet.act(roster7, "compact-pick", "7:snap", function(act: string, value: string?) V.act(roster7, act, value, function() end) end) end
 	tap()

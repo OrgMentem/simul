@@ -842,6 +842,31 @@ function Cases.run(R)
 		check("a form's Submit ends it, with its text kept", draft.resend == nil and draft.buf.text == "the message, edited", draft.buf.text)
 	end
 
+	-- The open card's agent took another lane between the save and the reload.
+	do
+		local function lanes(open_lane)
+			local out = copy(idle_list)
+			local n = 0
+			for _, agent in out.agents do
+				agent.crew, agent.lineage = nil, nil
+				if agent.pane == 101 then
+					agent.state, agent.lane = (if open_lane == "needs" then "idle" else "working"), open_lane
+				elseif n < 2 then
+					n += 1
+					agent.state, agent.lane = "working", "working"
+				end
+			end
+			return out
+		end
+		local roster = block(HTML)
+		R.adopt(roster, lanes("working"), os.time())
+		roster.ui.view, roster.ui.lane, roster.ui.open, roster.ui.cursor = "agents", "working", 101, { working = 101 }
+		local again = R.init(H.cx, copy(H.block.save(roster)))
+		R.adopt(again, lanes("needs"), os.time())
+		check("a reload keeps the open card with its agent", again.ui.open == 101 and again.ui.lane == "needs" and again.ui.cursor.needs == 101 and again.ui.cursor.working ~= 101,
+			tostring(again.ui.open) .. " " .. again.ui.lane)
+	end
+
 	-- A reload keeps a selection in a question's field.
 	do
 		local roster = block(HTML)

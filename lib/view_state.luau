@@ -220,6 +220,11 @@ function ViewState.adopt(state: State, ui: any, list: any): boolean
 		ui.open, ui.open_in_projects, ui.editing, ui.choosing = nil, nil, nil, nil
 	elseif agent ~= nil and ui.view == "agents" then
 		if ui.cursor[ui.lane] == ui.open then ui.lane = agent.lane end
+		-- Its old lane's cursor goes: the roster would take it for a card that
+		-- left while it was open, and open another one.
+		for _, lane in require("./contracts").LANES do
+			if ui.cursor[lane] == agent.pane then ui.cursor[lane] = nil end
+		end
 		ui.cursor[agent.lane] = agent.pane
 	end
 	return true

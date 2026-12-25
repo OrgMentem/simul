@@ -173,6 +173,11 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 		const name = (raw.spheres as Raw[])[Number(index)].name as string;
 		report(code, at, field === "deny" ? { sphere: name } : undefined);
 	}
+	// No problem of its own: the template's row already has it.
+	for (const name of resolved.missed) {
+		const index = (raw.spheres as unknown[]).findIndex(row => isMap(row) && row.name === name);
+		issues.push({ code: "unknown_list", at: `/spheres/${index}/deny`, sphere: name });
+	}
 	const lists: Parsed["lists"] = Object.create(null);
 	if (isMap(effective.lists)) for (const [name, def] of Object.entries(effective.lists)) {
 		const at = `/lists/${pointer(name)}`;

@@ -96,7 +96,9 @@ reported only for `allow` and `deny`.
 Edit spheres makes no change while the file has a reported value.
 
 In a link, only the field that cannot be read is affected. If the template's
-value is bad, the child keeps its stored value for that field. If the
+value is bad, the child keeps its stored value for that field. A bad
+`deny` in the template also starts the child's sessions with the policy state
+`degraded`. If the
 child's value is bad, the child gets the template's value and the file keeps
 what you wrote. A bad `modes` or `settings` value in a link blocks nothing.
 `simul edit` warns about such a value of the child.

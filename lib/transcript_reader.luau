@@ -275,7 +275,8 @@ match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"devel
 }
 index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
   id = substr($0, RSTART, RLENGTH)
-  err = index($0, "\"isError\":true") ? "\"isError\":true," : ""
+  # The message\047s own mark follows its `details`, which can hold one too.
+  err = (index($0, "\"isError\":true") && last_of($0, "\"isError\":(true|false)") == "\"isError\":true") ? "\"isError\":true," : ""
   # The call runs on in the background: this is not its end.
   bg = ""
   if (index($0, "\"async\":{\"state\":\"running\"")) {

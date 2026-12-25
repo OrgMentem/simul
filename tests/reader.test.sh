@@ -317,5 +317,10 @@ reader "$f" -1 - $big 65536 262144
 never='{"type":"message","message":{"role":"toolResult","isError":true,"details":{"__synthetic":true,"executed":false},"toolCallId":'
 check "halted calls: the stubs keep that they never ran, or were cut" 'body_is "$never\"s1\"}}" "$never\"s2\"}}" "{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"isError\":true,\"details\":{\"__interrupted\":true},\"toolCallId\":\"s3\"}}"'
 
+# Only the message's own error mark counts, not one in the result's details.
+printf '%s\n' '{"type":"message","id":"n1","message":{"role":"toolResult","toolCallId":"n","toolName":"bash","content":[],"details":{"inner":{"isError":true}},"isError":false,"timestamp":1}}' > "$f"
+reader "$f" -1 - $big 65536 262144
+check "stub: an error mark in the details is not the call's" 'body_is "{\"type\":\"message\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"n\"}}"'
+
 [ "$failures" -eq 0 ] || { echo "$failures check(s) failed"; exit 1; }
 echo "all checks passed"

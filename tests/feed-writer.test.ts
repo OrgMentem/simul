@@ -3217,16 +3217,51 @@ try {
 		emit("session_switch");
 		flush();
 		assert.equal(record(turnNow().start_env).id, "woke6");
-		// A reply with no new prompt and no new run of it: the message opens a turn.
+		// A continue with no prompt goes on with the stopped turn: what waited
+		// joins it, live and, by omp's directive, after a replay.
+		emit("agent_start");
+		message("user", said("orig7", "yes"), { attribution: "agent" });
+		stop();
+		await turns();
+		message("user", said("note7"), { attribution: "agent" });
+		emit("agent_start");
+		message("developer", "Continue.", { userInitiated: true });
+		message("assistant", [{ type: "text", text: "Going on." }], { stopReason: "stop" });
+		flush();
+		assert.equal(record(turnNow().start_env).id, "orig7");
+		assert.deepEqual(ids(), ["note7"]);
+		emit("agent_end", {});
+		await turns();
+		emit("session_switch");
+		flush();
+		assert.equal(record(turnNow().start_env).id, "orig7");
+		assert.deepEqual(ids(), ["note7"]);
+		// A steer after the continued stop is the turn's.
 		emit("agent_start");
 		message("user", "And again.");
 		stop();
 		await turns();
-		message("user", said("rerun7"), { attribution: "agent" });
+		emit("agent_start");
+		message("developer", "Continue.", { userInitiated: true });
+		message("assistant", [call("r8", "read")], { stopReason: "toolUse" });
+		message("user", said("late8"), { attribution: "agent" });
+		flush();
+		assert.equal(turnNow().prompt, "And again.");
+		assert.deepEqual(ids(), ["late8"]);
+		emit("agent_end", {});
+		await turns();
+		// A manual retry leaves no directive: live the old turn goes on (a
+		// replay cannot tell it from a wake).
+		emit("agent_start");
+		message("user", "Retry me.");
+		stop();
+		await turns();
+		message("user", said("note9"), { attribution: "agent" });
 		emit("agent_start");
 		message("assistant", [{ type: "text", text: "Ran it." }], { stopReason: "stop" });
 		flush();
-		assert.equal(record(turnNow().start_env).id, "rerun7");
+		assert.equal(turnNow().prompt, "Retry me.");
+		assert.deepEqual(ids(), ["note9"]);
 		emit("agent_end", {});
 		await turns();
 		// A reset drops what waits.

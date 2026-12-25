@@ -297,6 +297,8 @@ index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"developer\"" || substr($0, RSTART, RLENGTH) == "\"role\":\"custom\"") {
   role = substr($0, RSTART + 8, RLENGTH - 9)
   kind = match($0, /"customType":"[^"]*"/) ? "," substr($0, RSTART, RLENGTH) : ""
+  # A continue of a stopped turn, which you asked for.
+  if (role == "developer" && index($0, "\"userInitiated\":true")) kind = kind ",\"userInitiated\":true"
   print "{\"type\":\"message\",\"message\":{\"role\":\"" role "\"" kind "}}"
   next
 }
@@ -1131,6 +1133,9 @@ type Memo = {
 	-- Agents' messages omp put in its context after you stopped it: no turn
 	-- has them yet (simul-feed.ts `owed`).
 	owed: { { env: C.PromptEnv, text: string, at: number } }?,
+	-- The newest reply ended as your stop, and no turn began since
+	-- (simul-feed.ts `userStopped`).
+	user_stopped: boolean?,
 	say: string?, -- omp's newest text of the current turn, while it works
 	say_at: number?, -- when omp wrote `say` (epoch s)
 	-- The agent's open `needs_you` request while the turn works (omp/FEED.md
@@ -2557,6 +2562,19 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
 	-- Neither an omp message nor a guest's prompt is read as an envelope.
+	-- What waited goes to the model with the current turn.
+	local function join_owed()
+		memo.user_stopped = false
+		if facts.turn_started == nil then return end
+		for _, one in memo.owed or {} do
+			local steers = facts.steers or {}
+			table.insert(steers, one.env)
+			if #steers > C.LIMIT.steers then table.remove(steers, 1) end
+			facts.steers = steers
+		end
+		memo.owed = nil
+	end
+
 	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?)
 		memo.started = at
 		facts.handoffs = nil
@@ -2591,13 +2609,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.prompt_from = if text ~= nil and own then Transcript.prefix(text) else nil
 		facts.prompt_env = if text ~= nil and own then Transcript.envelope(text) else nil
 		facts.steers = nil
-		-- What waited for a turn is in this one.
-		for _, one in memo.owed or {} do
-			local steers = facts.steers or {}
-			table.insert(steers, one.env)
-			facts.steers = steers
-		end
-		memo.owed = nil
+		join_owed()
 		facts.task = nil
 		-- Only omp's feed knows the requests a turn may still owe (`task`).
 		facts.re_question = nil
@@ -2614,7 +2626,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- The turn and its conversation are unknown or over: the list, the blocked
 	-- tasks and the lineage stay.
 	local function forget()
-		memo.owed = nil
+		memo.owed, memo.user_stopped = nil, nil
 		facts.turn = nil
 		facts.turn_at = nil
 		facts.text = nil
@@ -2808,7 +2820,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			local steer = if taken and facts.turn_started ~= nil then env else nil
 			-- A message with no turn working starts a turn; other injected messages stay hidden.
 			local simul_message = agent and env ~= nil
-			if env ~= nil and agent and message.steering ~= true and facts.stop == "aborted" then
+			if env ~= nil and agent and message.steering ~= true and memo.user_stopped then
 				-- You stopped omp: it only adds the message to its context,
 				-- and the turn that answers it, or your next one, has it.
 				local owed = memo.owed or {}
@@ -2842,6 +2854,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				prompted(text, at)
 			end
 		elseif role == "developer" then
+			if message.userInitiated == true then join_owed() end
 			went_on(fold, "developer")
 		elseif role == "custom" then
 			went_on(fold, message.customType)
@@ -2866,6 +2879,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				local first = table.remove(memo.owed, 1)
 				if first ~= nil then prompted(first.text, first.at) end
 			end
+			memo.user_stopped = stop == "aborted" and message.errorMessage == OmpWords.USER_INTERRUPT
 			local work = work_of(memo)
 			-- Any assistant message after an `ask` call means it was answered.
 			facts.dialog = nil

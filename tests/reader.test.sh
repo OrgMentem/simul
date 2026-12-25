@@ -252,6 +252,11 @@ C='{"type":"message","id":"c1","parentId":"d1","timestamp":"2026-11-07T01:00:03.
 printf '%s\n' "$A" "$H" "$D" "$C" "$A" > "$f"
 reader "$f" -1 - $big 65536 262144
 check "hidden messages: stubs of their kind between the replies" 'body_is "$A" "{\"customType\":\"ttsr-injection\",\"type\":\"custom_message\"}" "{\"type\":\"message\",\"message\":{\"role\":\"developer\"}}" "{\"type\":\"message\",\"message\":{\"role\":\"custom\",\"customType\":\"eval-state-context\"}}" "$A"'
+# Your continue of a stopped turn keeps its mark (lib/transcript.luau `owed`).
+DU='{"type":"message","id":"d2","parentId":"c1","timestamp":"2026-11-07T01:00:04.000Z","message":{"role":"developer","content":"Continue.","userInitiated":true}}'
+printf '%s\n' "$DU" > "$f"
+reader "$f" -1 - $big 65536 262144
+check "a continue you asked for keeps its mark" 'body_is "{\"type\":\"message\",\"message\":{\"role\":\"developer\",\"userInitiated\":true}}"'
 # Kinds come from the entry itself: a hidden message's details may hold
 # objects with a role, and a tool call's arguments may too.
 HD='{"type":"custom_message","customType":"async-result","content":"done","details":{"messages":[{"role":"user","content":"x"}]},"id":"h2"}'

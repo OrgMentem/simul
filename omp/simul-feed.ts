@@ -3678,15 +3678,26 @@ class Feed {
 		if (message.role !== "assistant") this.#refresh = null;
 		if (message.role === "user") this.#foldUser(message, at, entryId === null);
 		else if (message.role === "assistant") {
-			// A reply with no prompt since: the first message that waits woke omp.
-			// omp's resume notice is no reply.
+			// A reply with no prompt since. Live, the old turn goes on: a message
+			// that wakes omp comes after `agent_start` and never waits. In a
+			// replay the first message that waits woke omp. omp's resume notice is
+			// no reply.
 			const notice = message.stopReason === "aborted" && message.errorMessage !== OMP_USER_INTERRUPT && isEmpty(message.content);
-			const first = notice ? undefined : this.owed.shift();
-			if (first !== undefined) this.#startTurn(first.text, first.at, first.env);
+			if (!notice && this.owed.length > 0) {
+				if (entryId === null) this.#joinOwed();
+				else {
+					const first = this.owed.shift() as { env: PromptEnv; text: string; at: number };
+					this.#startTurn(first.text, first.at, first.env);
+				}
+			}
 			this.#foldAssistant(message, at, entryId);
 		}
 		else if (message.role === "toolResult") this.#foldToolResult(message, at);
-		else if (message.role === "developer") this.#wentOn("developer");
+		else if (message.role === "developer") {
+			// Your continue of the stopped turn: omp's own directive, no prompt.
+			if (message.userInitiated === true) this.#joinOwed();
+			this.#wentOn("developer");
+		}
 		else if (message.role === "custom") this.#foldCustom(message, at);
 		if (message.role === "assistant" && this.runFresh !== null) this.runFresh = false;
 	}
@@ -3763,6 +3774,13 @@ class Feed {
 		this.#asked(steer);
 	}
 
+	// What waited goes to the model with the current turn.
+	#joinOwed(): void {
+		this.userStopped = false;
+		if (this.turnStarted === null) return;
+		for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
+	}
+
 	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
 		this.#newReplies();
 		this.retryCancelled = false;
@@ -3786,8 +3804,7 @@ class Feed {
 		this.turnReQuestion = this.promptEnv?.reply_to !== undefined ? this.sent.get(this.promptEnv.reply_to) : undefined;
 		this.steers = [];
 		this.steerSeq.clear();
-		this.userStopped = false;
-		for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
+		this.#joinOwed();
 		this.failedSeq = 0;
 		this.dialog = null;
 		this.askId = null;

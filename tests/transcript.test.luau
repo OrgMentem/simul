@@ -673,6 +673,25 @@ do
 	check("a turn stopped before any text was still woken by the message", cut.turn_started == 1002 and cut.prompt_env ~= nil and cut.prompt_env.id == "w_3")
 	local notice = after({ role = "assistant", stopReason = "aborted", errorMessage = "Previous OMP process exited before completing the turn.", content = {}, timestamp = 1003000 })
 	check("omp's resume notice answers no message", notice.turn_started == 1000 and notice.steers == nil)
+	-- A continue with no prompt goes on with the stopped turn.
+	local directive = { role = "developer", content = "Continue.", userInitiated = true, timestamp = 1003000 }
+	local went_on = Transcript.parse(5061, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),
+		said("w_4", 1002000),
+		entry(directive),
+		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1004000 }),
+	}, nil, 1005)
+	check("a continue takes what waited into the stopped turn", went_on.turn_started == 1000 and went_on.steers ~= nil and went_on.steers[1].id == "w_4")
+	local later = Transcript.parse(5062, {
+		entry({ role = "user", content = "You prompted this", timestamp = 1000000 }),
+		entry({ role = "assistant", stopReason = "aborted", errorMessage = "Interrupted by user", content = { { type = "text", text = "Half" } }, timestamp = 1001000 }),
+		entry(directive),
+		entry({ role = "assistant", stopReason = "toolUse", content = { { type = "toolCall", id = "r", name = "read", arguments = {} } }, timestamp = 1004000 }),
+		said("w_5", 1005000),
+		entry({ role = "assistant", stopReason = "stop", content = { { type = "text", text = "Done" } }, timestamp = 1006000 }),
+	}, nil, 1007)
+	check("a steer after a continued stop opens no turn", later.turn_started == 1000 and later.steers ~= nil and later.steers[1].id == "w_5")
 end
 
 do

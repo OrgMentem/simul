@@ -182,9 +182,12 @@ starts no turn for it. Such a message starts no turn here and is in no
 `turn.steers` yet. It waits, at most 16 of them, and the next turn that
 starts lists it in `turn.steers`: that turn gives it to the model. Such a
 message follows a reply that ended as your stop (omp emits it before
-`agent_end`), or, live, comes with no run active. If a reply follows with no
-prompt between, the first message that waits started that turn; omp's resume
-notice is no such reply. A session reset drops what waits. These are the transcript fold's
+`agent_end`), or, live, comes with no run active. When you continue the
+stopped turn with no prompt, what waits joins it: live at the first reply, in a
+replay at omp's `developer` directive (`userInitiated: true`). In a replay, any
+other reply with no prompt between means that the first message that waits
+started that turn (a manual retry leaves no directive, so a replay reads it
+so). omp's resume notice is no reply. A session reset drops what waits. These are the transcript fold's
 rules, applied to the same messages as omp emits them (`message_end`), and at
 bind time to the session's own entries (so a resumed or reloaded session has
 its facts at once).

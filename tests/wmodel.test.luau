@@ -1045,6 +1045,19 @@ do
 	check("the key changes when a place comes, goes or moves to another session", WModel.key(base) ~= WModel.key(moved) and WModel.key(base) ~= WModel.key(build({})))
 end
 
+-- What a merge places from (Links.prepare) and the compaction sheet offers.
+do
+	local function one(extra: { [string]: any }): C.List return build({ mk(4, "idle", NOW - 50, extra) }) end
+	local kept = find(require("../lib/model").read(one({ task = "r1", re_question = false })) :: C.List, 4)
+	check("a stored list keeps the request a turn works on, so a merged list knows whom it reported to", kept.task == "r1" and kept.re_question == false)
+	local function able(field: string, value: boolean): string
+		local list = one({});
+		(list.agents[1] :: any)[field] = value
+		return WModel.key(list)
+	end
+	check("a change of Spotlight or of images alone updates the roster", able("spotlight", true) ~= able("spotlight", false) and able("model_images", true) ~= able("model_images", false))
+end
+
 -- The lists of several windows, merged (the `all_windows` setting).
 do
 	local function cached(deadline_in: number): { [string]: any }

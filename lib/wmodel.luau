@@ -728,6 +728,9 @@ function WModel.build(input: Input): C.List?
 			prompt_env = agent.prompt_env,
 			start_irc = agent.start_irc,
 			steers = agent.steers,
+			-- The merge of several windows' lists places again (Links.prepare).
+			task = agent.task,
+			re_question = agent.re_question,
 			omp_session = agent.omp_session,
 			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
@@ -1014,7 +1017,7 @@ function WModel.key(list: C.List): string
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
 		end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
-		table.insert(parts, "compact:" .. field(agent.compact_server) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
+		table.insert(parts, "compact:" .. field(agent.compact_server) .. field(agent.spotlight) .. field(agent.model_images) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
 		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
 		if policy ~= nil then

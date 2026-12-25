@@ -41,7 +41,7 @@ the [current project](keys.md) when the cursor shows.
 
 ## Restart omp agents
 
-If you use omp on the Mac, Linux or Windows, these commands restart eligible agents directly.
+If you use omp on the Mac or Linux, these commands restart eligible agents directly. On Windows, they restart no agent.
 They do not open a review sheet. See [Troubleshooting](troubleshooting.md#an-agent-still-uses-an-older-omp).
 
 | Palette command | Result |

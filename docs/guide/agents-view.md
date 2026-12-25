@@ -72,7 +72,8 @@ See [Known limits](../reference/limits.md#display-and-alerts).
 | **Stop** `i` | Interrupts a working agent at once. Only the turn stops: the agent keeps its partial output, waits for your next prompt, and its pane stays open. The stop pulses until omp answers. A stop within 0.7 seconds of a send from the same card does nothing, so the second tap of a double tap on send does not stop the turn. |
 
 Simul asks you to confirm before you close an agent in **Working**, a crew's lead
-or a [whole crew](crews.md). Other closes, from a
+or a [whole crew](crews.md). It
+also asks for an agent in **Needs you** whose turn still runs. Other closes, from a
 card, a crew tab, Arena or a closed window's row, need no confirmation. The
 card goes at once, and Simul closes the agent when the time for **Undo** ends.
 An agent that starts a turn in that time stays open. A closed

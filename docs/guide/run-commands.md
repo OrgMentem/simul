@@ -29,9 +29,9 @@ Run entries. Only live runs from this Tern window appear in the menu.
 The full **Run** submenu lists the Run row's commands first, then the rest.
 **Add command…** uses a prompt in the Mac window. A pane with 77 columns or
 fewer, or 26 rows or fewer, gets the compact menu, on the phone or Mac. It
-lists only the Run row's commands, puts entries such as **Run docs**,
-**Open docs** and **Stop docs** directly in the menu, and omits
-**Add command…**. The other commands are under **⋯ N more** on the Run row.
+lists only the Run row's commands and the active runs, and omits
+**Add command…**. A single entry, such as **Run docs**, shows directly in the
+menu; two or more go under **Run**. The other commands are under **⋯ N more** on the Run row.
 The submenu holds at most eight rows. With more runs than fit, it keeps the
 newest ones and ends with **All runs…**, which opens the project page.
 Tern can cut off the last entries of a long agent menu on the phone if it is

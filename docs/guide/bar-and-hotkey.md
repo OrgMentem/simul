@@ -128,9 +128,9 @@ mapped key to act from another app.
 
 ## Read the attention file
 
-Simul exports the queue to `${XDG_STATE_HOME:-~/.local/state}/simul/attention.json`
-unless you set a different export folder. For a different folder, set
-`SIMUL_STATE` to that folder for SketchyBar and Hammerspoon.
+Simul exports the queue to `${XDG_STATE_HOME:-~/.local/state}/simul/attention.json`.
+If you set `XDG_STATE_HOME` for Tern only, set `SIMUL_STATE` to that `simul`
+folder for SketchyBar and Hammerspoon.
 
 One Tern window writes the live queue. The rules for choosing that window
 are:

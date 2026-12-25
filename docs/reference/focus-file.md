@@ -46,7 +46,7 @@ decides whether to show **Other**.
 
 | Command | What it does |
 | --- | --- |
-| `simul focus get` | Reports which spheres show, whether a direct choice or the Focus name selects them. It also reports the current Focus name and known names. Use `--json` for JSON output with a `direct` flag. |
+| `simul focus get` | Reports which spheres the focus file shows, whether a direct choice or the Focus name selects them. It does not read the Mac's own Focus. It also reports the current Focus name and known names. Use `--json` for JSON output with a `direct` flag. |
 | `simul focus set NAME...` | Writes a direct choice of spheres. It refuses unknown names. |
 | `simul focus clear` | Clears the direct choice so the Focus name in the file decides again. |
 | `simul focus mode NAME` | Writes the current Focus name and ends a direct choice. Use `simul focus mode --clear` to clear the name too. |

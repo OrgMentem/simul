@@ -254,7 +254,8 @@ Kit secrets use post-quantum age keys (`age1pq1…`). A host that reads or write
 To link the other host to the copy, run `simul kit init --existing PATH` there with the path to the Kit folder.
 You can also use **Settings › Projects › Kit › Use existing…** in Simul, or **Kit display › Use existing Kit folder** in Spheres.
 The command makes this host's links into the Kit folder and lists the files or folders the host still needs.
-It does not change the Kit folder, the spheres file or the managing host.
+It does not change the Kit folder, the managing host or a spheres file that this host has.
+Without a spheres file here, it copies the one from the Kit folder's [spheres file history](../reference/spheres-file.md#spheres-file-history).
 If this host already has a Shelf, Kit shows its items under **Local Shelf**.
 
 A Kit folder from an older Simul does not name a managing host. For that folder, the command also

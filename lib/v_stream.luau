@@ -602,7 +602,9 @@ end
 -- group running first (as the prototype the user chose showed them).
 local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 	local agents: { Hub } = {}
-	local left = 0 -- subagent rows past LIMIT.subagents
+	-- Rows not drawn: the lists left them out, or past LIMIT.subagents.
+	local unlisted = Subagents.unlisted(detail.subagents, detail.jobs, detail.subs_cut)
+	local left = { Subagents = unlisted.agents, jobs = unlisted.jobs }
 	for i, sub in detail.subagents or {} do
 		local line = sub.task
 		if sub.state == "running" and sub.tool ~= nil then
@@ -629,7 +631,8 @@ local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 	local kids: { any } = {}
 	for _, part in { { "Subagents", agents }, { "jobs", jobs } } do
 		local rows = part[2] :: { Hub }
-		if #rows > 0 then
+		local more = left[part[1] :: string]
+		if #rows > 0 or more > 0 then
 			if rows == agents and #rows > C.LIMIT.subagents then
 				-- A failed one is never the row that is left out.
 				table.sort(rows, function(a: Hub, b: Hub): boolean
@@ -638,7 +641,7 @@ local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 					end
 					return by_activity(a, b)
 				end)
-				left = #rows - C.LIMIT.subagents
+				more += #rows - C.LIMIT.subagents
 				for i = #rows, C.LIMIT.subagents + 1, -1 do
 					rows[i] = nil
 				end
@@ -648,8 +651,9 @@ local function hub_nodes(ctx: C.ViewCtx, detail: C.Detail, kit: Kit): { any }
 			for _, row in rows do
 				table.insert(kids, hub_row(ctx, detail.pane, row.key, duration(ctx.now, row.started, row.ended, row.state == "running"), row.state, row.name, row.detail, row.extra))
 			end
-			if rows == agents and left > 0 then
-				table.insert(kids, U.text("ar-s-hub-d", string.format("%d more", left), "more"))
+			if more > 0 then
+				local plus = if rows == agents and unlisted.agents_plus then "+" else ""
+				table.insert(kids, U.text("ar-s-hub-d", string.format("%d%s more", more, plus), "more-" .. (part[1] :: string)))
 			end
 		end
 	end
@@ -722,7 +726,10 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 		local function some(text: string, plus: boolean): string
 			return if plus then (string.gsub(text, "^%d+", "%0+")) else text
 		end
-		meta = string.format("%s · %s running", some(U.plural(a, "subagent", "subagents"), unlisted.agents_plus), some(U.plural(j, "job", "jobs"), unlisted.jobs_plus))
+		local agent_words = some(U.plural(a, "subagent", "subagents"), unlisted.agents_plus)
+		meta = if j == 0 and unlisted.jobs_plus
+			then agent_words .. " · maybe more jobs"
+			else string.format("%s · %s running", agent_words, some(U.plural(j, "job", "jobs"), unlisted.jobs_plus))
 	end
 	local head: { any } = {
 		U.el("span", { class = "ar-s-hc-ic", key = "ic" }, { U.icon(selected.icon) }),

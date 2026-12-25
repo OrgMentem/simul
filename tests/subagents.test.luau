@@ -185,6 +185,9 @@ do
 	end
 	local all = Subagents.merge_feed(feed, { { name = "Older", path = "Older.jsonl", state = "running" } }, { ["Older.jsonl"] = 850 })
 	check("feed history: every feed row and older row is kept", #all == 13 and all[13].name == "Older", tostring(#all))
+	feed.subagents_live, feed.bound_at = 11, 900
+	local late = Subagents.merge_feed(feed, { { name = "Late", path = "Late.jsonl", state = "running" } }, { ["Late.jsonl"] = 1000 })
+	check("feed history: a whole live list takes no running folder row", #late == 12, tostring(#late))
 end
 
 -- What the tails read: one map by the file's full path, bounded, the least

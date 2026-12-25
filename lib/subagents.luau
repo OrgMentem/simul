@@ -210,9 +210,18 @@ function Subagents.merge_feed(value: any, rows: { C.Subagent }, files: { [string
 			seen[row.path] = true
 		end
 	end
+	-- With every live row of this omp in the feed and no older process's turn,
+	-- a folder row that says it runs has an old read: the feed dropped it done.
+	local live = 0
+	for _, row in out do
+		if row.state == "running" then
+			live += 1
+		end
+	end
+	local whole = value.subagents_live == live and not (value.turn.started_at ~= nil and value.turn.started_at < value.bound_at)
 	for _, row in rows do
 		local path = row.path
-		if path ~= nil and not seen[path] and files[path] ~= nil then
+		if path ~= nil and not seen[path] and files[path] ~= nil and not (whole and row.state == "running") then
 			table.insert(out, row)
 		end
 	end

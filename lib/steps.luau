@@ -562,11 +562,12 @@ function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
 		return if plus then (string.gsub(text, "^%d+", "%0+")) else text
 	end
 	local agent_words = some(agents, waits.agents_plus, "subagent", "subagents")
-	local job_words = some(running, waits.jobs_plus, "job", "jobs")
+	-- "0+ jobs" says nothing: none counted and maybe some is "maybe more jobs".
+	local job_words = if running == 0 and waits.jobs_plus then "maybe more jobs" else some(running, waits.jobs_plus, "job", "jobs")
 	local line: string
 	if agents + running == 0 then
 		line = if waits.reply then "Waiting for a reply" else "Waiting"
-	elseif running == 0 then
+	elseif running == 0 and not waits.jobs_plus then
 		line = "Waiting for " .. (if agents == 1 and #subs == 1 and not waits.agents_plus then subs[1].name else agent_words)
 	elseif agents == 0 then
 		line = "Waiting for " .. (if running == 1 and #jobs == 1 and not waits.jobs_plus then jobs[1].label else job_words)

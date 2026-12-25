@@ -197,7 +197,7 @@ type Roster = {
 	btw: { pane: number, record: Btw.Record }?, -- the open card's side question (look_btw)
 	settle: {}?, -- the last resize's token: its deferred place runs only while no input or resize came after it
 	input_rev: number, -- input that can change an editor while a send waits
-	subs: { pane: number, rows: { C.Subagent }, cut: C.SubCut? }?, -- the open card's subagents (look_subs)
+	subs: { pane: number, rows: { C.Subagent } }?, -- the open card's subagents (look_subs)
 	sub_turn: number?, -- look_subs: this roster's turn among the due files it reads
 	stream_second: number?,
 	scroll_box: { pane: number, suffix: string }?, -- the scroller in the last rendered open card
@@ -1671,12 +1671,13 @@ local function note_arrivals(roster: Roster, before: C.List?, after: C.List, lis
 			end
 		end
 		local all = roster.settings.all_windows
-		local old = Top.counts(before, if all then before.background else nil)
-		local new = Top.counts(after, if all then after.background else nil)
+		local old_more: any, new_more: any = if all then before.background_more else nil, if all then after.background_more else nil
+		local old = Top.counts(before, if all then before.background else nil, old_more)
+		local new = Top.counts(after, if all then after.background else nil, new_more)
 		-- A closed window's row that came into a lane pops it whatever else
 		-- came back there.
-		local old_bg = if all then Top.counts(nil, before.background) else nil
-		local new_bg = if all then Top.counts(nil, after.background) else nil
+		local old_bg = if all then Top.counts(nil, before.background, old_more) else nil
+		local new_bg = if all then Top.counts(nil, after.background, new_more) else nil
 		for lane, n in new do
 			local bg = old_bg ~= nil and new_bg ~= nil and new_bg[lane] > old_bg[lane]
 			if n > (old[lane] or 0) and (came[lane] or bg or not back[lane]) then
@@ -2892,6 +2893,7 @@ local function build_detail(roster: Roster): C.Detail?
 	-- The open ask's form, when it says what the agent's text before it said
 	-- (lib/v_ask_posts.luau folds that text then).
 	local form = if posts ~= nil then require("./lib/form_answers").source(pane) else nil
+	local fed = if fixture.enabled then nil else Transcript.feed(pane, os.time())
 	return {
 		pane = pane,
 		text = text,
@@ -2909,7 +2911,8 @@ local function build_detail(roster: Roster): C.Detail?
 		work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane),
 		stream = if fixture.enabled then fixture.stream(pane) else Transcript.stream(pane),
 		jobs = if fixture.enabled then fixture.jobs(pane) else Transcript.jobs(pane),
-		subs_cut = if not fixture.enabled and roster.subs ~= nil and roster.subs.pane == pane then roster.subs.cut else nil,
+		-- From the same feed as `jobs`, also when it lists no subagent.
+		subs_cut = if fed ~= nil then Subagents.cut(fed) else nil,
 		cancelled = cancelled,
 	}
 end
@@ -3479,7 +3482,7 @@ local function look_subs(roster: Roster): boolean
 	local feed = if pane ~= nil then Transcript.feed(pane, os.time()) else nil
 	if feed ~= nil and pane ~= nil and agent ~= nil and (dir == nil or not Subagents.feed_history(feed)) then
 		local rows = Transcript.subagents(pane) or {}
-		roster.subs = if #rows > 0 then { pane = pane, rows = rows, cut = Subagents.cut(feed) } else nil
+		roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
 		return tern.json.encode(roster.subs or {}) ~= before
 	end
 	if pane == nil or agent == nil or dir == nil then
@@ -3536,7 +3539,7 @@ local function look_subs(roster: Roster): boolean
 		end
 		rows = Subagents.merge_feed(feed, rows, listed)
 	end
-	roster.subs = if #rows > 0 then { pane = pane, rows = rows, cut = if feed ~= nil then Subagents.cut(feed) else nil } else nil
+	roster.subs = if #rows > 0 then { pane = pane, rows = rows } else nil
 	-- One tail per look, in turn, among the due files the feed does not cover.
 	local reading: { { path: string, mtime: number } } = {}
 	for _, file in due do
@@ -9469,6 +9472,7 @@ tern.block.define("roster", {
 			for _, row in list.background or {} do
 				if row.needs and (held == nil or held[row.pane] == nil) then needs += 1 end
 			end
+			needs += if list.background_more ~= nil then list.background_more.needs else 0
 		end
 		return if needs == 0 then TITLE else string.format("%s (%d)", TITLE, needs)
 	end,

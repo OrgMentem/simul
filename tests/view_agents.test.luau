@@ -3708,8 +3708,38 @@ do
 	local panel = Fake.by_key(card, "hc")
 	local rows = Fake.by_class(panel, "ar-s-hub-row")
 	check("stream: at most LIMIT.subagents rows, the failed one among them", #rows == C.LIMIT.subagents and Fake.by_key(panel, "aA1212") ~= nil, tostring(#rows))
-	check("stream: the rows left out are counted", string.find(text_of(panel), "4 more", 1, true) ~= nil, text_of(panel))
+	check("stream: the rows left out are counted", string.find(text_of(panel), "4+ more", 1, true) ~= nil, text_of(panel))
 	check("stream: the pill and header count all", Fake.text(Fake.by_key(card, "s-activity")) == "11+" and string.find(text_of(panel), "11+ subagents · 0 jobs running", 1, true) ~= nil, text_of(panel))
+end
+
+-- Jobs with no subagent row: the counts of the cut lists still show, and the
+-- jobs group says how many it left out; "0+" is never said.
+do
+	local Stream = require("../lib/v_stream")
+	local function panel_of(subs, jobs, cut): (any, any)
+		local c = ctx_of({ open = 105, cursor = { working = 105 }, detail = {
+			pane = 105, cut = false, unavailable = false, pending = false, tasks = {}, subagents = subs, jobs = jobs, subs_cut = cut,
+			stream = { items = {}, omitted = 0, whole = true, prompt = "Go.", started = NOW - 60 },
+		} })
+		Stream.pick(c.ui, "105:activity")
+		local card = card_of(app_of(c), by_pane(c.list, 105))
+		return card, Fake.by_key(card, "hc")
+	end
+	local jobs = {}
+	for i = 1, 8 do jobs[i] = { id = "bg_" .. i, kind = "bash", label = "make", status = "running", started = NOW - 9 } end
+	local card, panel = panel_of(nil, jobs, { other = 15 })
+	check("stream: jobs with no subagent count the ones left out", Fake.text(Fake.by_key(card, "s-activity")) == "15"
+		and string.find(text_of(panel), "15 jobs running", 1, true) ~= nil and string.find(text_of(panel), "7 more", 1, true) ~= nil, text_of(panel))
+	local subs, tasks = {}, {}
+	for i = 1, 12 do
+		subs[i] = { name = "A" .. i, state = "running", started = NOW - 40 }
+		tasks[i] = { id = "A" .. i, kind = "task", label = "A" .. i, status = "running" }
+	end
+	card, panel = panel_of(subs, tasks, {})
+	check("stream: no 0+ jobs", Fake.text(Fake.by_key(card, "s-activity")) == "12+" and string.find(text_of(panel), "12 subagents · maybe more jobs", 1, true) ~= nil, text_of(panel))
+	local Steps = require("../lib/steps")
+	local line = Steps.wait_lines(Steps.waits(subs, tasks, nil, nil, {}))
+	check("wait: the same words", line == "Waiting for 12\u{a0}subagents and maybe more jobs", line)
 end
 
 -- Closed windows' rows past LIMIT.background are counted in their lane.
@@ -3726,6 +3756,18 @@ do
 	check("lanes: the header counts them", Fake.path(app_of(ctx), "main.app.body.lanes.b.idle.head.n").p.text == tostring(plain + 5))
 	ctx.matched_projects = {}
 	check("lanes: a search claims none", string.find(text_of(Fake.path(app_of(ctx), "main.app.body.lanes.b.idle")), "closed windows", 1, true) == nil)
+end
+
+-- The Agents tab counts the closed windows' rows past the limit too.
+do
+	local ctx = ctx_of()
+	ctx.settings = table.clone(SETTINGS)
+	ctx.settings.all_windows = true
+	ctx.list.background = {}
+	ctx.list.background_more = { needs = 1, working = 2, idle = 3 }
+	local n = #ctx.list.agents + 6
+	local tab = Fake.by_key(Fake.by_key(app_of(ctx), "tabs"), "agents")
+	check("tabs: rows left out count as agents", Fake.text(Fake.by_key(tab, "n")) == tostring(n), text_of(tab))
 end
 
 T.done()

@@ -1264,7 +1264,7 @@ do
 		return line, note
 	end
 	local line = waits()
-	check("waits: an older writer's full list may hold more", line == "Waiting for 16+\u{a0}subagents", line)
+	check("waits: an older writer's full list may hold more", line == "Waiting for 16+\u{a0}subagents and maybe more jobs", line)
 	line = waits({ subagents_live = 20, jobs_other = 0 })
 	check("waits: the writer's own count is told", line == "Waiting for 20\u{a0}subagents", line)
 	line = waits({ subagents_live = 20, jobs_other = 3 })

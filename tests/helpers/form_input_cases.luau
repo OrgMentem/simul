@@ -801,7 +801,36 @@ function Cases.run(R)
 		R.adopt(roster, later, os.time())
 		check("but not over a later wait", roster.forms[101] == nil)
 
-		-- A form's Submit ends an edit of a sent message that did not start.
+		-- So does a tap on the card in that look, also over a reload.
+		roster = block(HTML)
+		R.perform(roster, "answer-field", "101:1:2")
+		R.adopt(roster, copy(blind), os.time())
+		FA.show(roster.forms[101], Model.by_pane(roster.list.agents, 101))
+		roster = R.init(H.cx, copy(H.block.save(roster)))
+		R.adopt(roster, copy(asked), os.time())
+		check("nor does a tap in that look lose them", roster.forms[101] ~= nil and roster.forms[101].fields[1].edit.picks[2])
+
+		-- An answer ends an edit of a sent message that did not start.
+		local deck = copy(choice)
+		Model.by_pane(deck.agents, 101).dialog.live.deck = { at = 1, of = 2 }
+		for how, case in {
+			["a deck's Submit"] = { deck, function(r) R.perform(r, "drawer-submit", "101") end, true },
+			["a deck's Cancel"] = { deck, function(r) R.perform(r, "drawer-cancel", "101") end, false },
+			["a move to another tab"] = { choice, function(r) R.perform(r, "drawer-tab", "101:2") end, false },
+			["an option's pick"] = { choice, function(r) R.perform(r, "answer", "101:1") end, true },
+			["a tap on Other"] = { choice, function(r) R.perform(r, "answer-other", "101") end, false },
+		} do
+			local r = block(HTML)
+			R.adopt(r, copy(idle_list), os.time())
+			local mine = Reply.draft(r.ui, Model.by_pane(r.list.agents, 101), os.time())
+			Resend.start(mine, "the sent message", "1.000")
+			R.adopt(r, copy(case[1]), os.time())
+			r.outbox = {}
+			case[2](r)
+			local went = false
+			for _, one in r.outbox do if one.act == "answer" then went = true end end
+			check("an edit under " .. how, went and (mine.resend == nil) == case[3] and mine.buf.text == "the sent message", mine.buf.text)
+		end
 		roster = block(HTML)
 		R.adopt(roster, copy(idle_list), os.time())
 		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())

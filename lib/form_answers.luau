@@ -889,7 +889,8 @@ end
 
 -- The card shows the store on `agent`'s card now (after a change).
 function FormAnswers.show(state: State, agent: C.Agent)
-	if not FormAnswers.mine(agent.dialog) then
+	-- A look that could not read the question changes nothing of it.
+	if agent.dialog ~= nil and not FormAnswers.mine(agent.dialog) then
 		state.truth = agent.dialog
 	end
 	agent.dialog = FormAnswers.dialog(state)

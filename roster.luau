@@ -5778,6 +5778,10 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	-- An option that only changes omp's approval leaves the card where it is.
 	local step_only = live.steps ~= nil and type(payload.pick) == "number" and live.steps[payload.pick] == true
 	if payload.pick ~= "other" and payload.note == nil and not payload.back and not payload.show and payload.tab == nil and not deck_step and not step_only then
+		-- Neither a move to another tab nor a Cancel is an answer.
+		if payload.tab_to == nil and payload.cancel ~= true then
+			Route.Field.answered(roster.ui, agent.pane, "edit:" .. tostring(tern.now()))
+		end
 		Route.Crew.clear(roster.ui, Search.current(roster, os.time()), agent.pane)
 	end
 	local answers = roster.ui.answers or {}

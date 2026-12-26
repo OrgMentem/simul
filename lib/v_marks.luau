@@ -221,23 +221,13 @@ function Marks.place(ctx: C.ViewCtx, agent: C.Agent, main: any?, head: any?)
 		return
 	end
 	local origin, context = Marks.of(ctx, agent), Marks.context(agent)
-	local policy = nil
-	if agent.lane == "working" then
-		-- The step and progress lines come and go during a turn.
-		Marks.header_policy(agent, head)
-	else
-		policy = Marks.policy(agent)
+	if context ~= nil and origin ~= nil then
+		at_line_end(main, U.el("span", { key = "marks", class = "ar-marks" }, { context, origin }))
+	elseif context ~= nil or origin ~= nil then
+		at_line_end(main, context or origin)
 	end
-	local first = context or policy or origin
-	if first == nil then return end
-	local rest = if first == context then policy or origin elseif first == policy then origin else nil
-	if rest == nil then
-		at_line_end(main, first)
-	else
-		local marks = { first, rest }
-		if context ~= nil and policy ~= nil and origin ~= nil then table.insert(marks, origin) end
-		at_line_end(main, U.el("span", { key = "marks", class = "ar-marks" }, marks))
-	end
+	-- Insert last so the shield stays beside the title even on a one-line card.
+	Marks.header_policy(agent, head or main)
 end
 
 return Marks

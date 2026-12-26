@@ -2969,6 +2969,30 @@ do
 	end
 end
 
+do
+	local Card = require("../lib/v_card")
+	local ctx = ctx_of({ lane = "needs" })
+	local agent = by_pane(ctx.list, 101)
+	agent.sphere_policy = { state = "unavailable", reason = "invalid_file" }
+	agent.context, agent.context_thresholds = 0.95, { warn = 0.7, bad = 0.9 }
+	for _, kind in { "needs", "snoozed", "idle", "parked" } do
+		agent.lane = if kind == "needs" then "needs" else "idle"
+		agent.snoozed = kind == "snoozed"
+		if kind == "parked" then agent.state = "parked" end
+		for _, open in { false, true } do
+			ctx.ui.open = if open then agent.pane else nil
+			local card = Card.member(ctx, agent, { lane = true })
+			local head = Fake.by_key(card, "head") or Fake.by_key(card, "main")
+			check("one shield in the " .. kind .. (if open then " open" else " closed") .. " header",
+				#Fake.by_class(card, "ar-sphere-policy") == 1 and Fake.by_key(head, "sphere-policy") ~= nil)
+			if not open and (kind == "needs" or kind == "snoozed") then
+				check(kind .. " keeps high context on the body line",
+					Fake.by_key(card, "ctx") ~= nil and Fake.by_key(head, "ctx") == nil)
+			end
+		end
+	end
+end
+
 -- Closed windows' agents share the three activity lanes only when requested.
 do
 	local behind = {
@@ -3111,6 +3135,8 @@ do
 	local closed_policy = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-sphere-policy")
 	check("crew marks show an affected worker's reason", #closed_policy == 1 and string.find(closed_policy[1].p.title, "omp skipped a deny or restriction", 1, true) ~= nil)
 	check("a crew mark with a failed worker is red", Fake.has_class(closed_policy[1], "ar-fail"))
+	local crew_head = Fake.by_key(Fake.by_class(app_of(ctx), "ar-crew")[1], "head")
+	check("the collapsed crew header holds the shield", Fake.by_key(crew_head, "sphere-policy") ~= nil)
 	w3.sphere_policy = { state = "degraded", reason = "needs_restart" }
 	local waiting_policy = Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew")[1], "ar-sphere-policy")
 	check("a crew mark whose workers only wait for a restart is amber", #waiting_policy == 1

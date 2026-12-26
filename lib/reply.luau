@@ -1079,9 +1079,11 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			Reply.lapse(draft)
 		end
 	elseif released and (status == "not_delivered" or status == "not_sent" or status == "unconfirmed") and draft.sent_text ~= nil
-		and not blank(draft.buf.text) and draft.buf.text ~= draft.sent_text and not Reply.foreign(draft, draft.buf.text) then
-		-- The field took your next text meanwhile: the command, which may not
-		-- have reached omp, waits in a row above it with its own warning.
+		and not blank(draft.buf.text) and (draft.buf.text ~= draft.sent_text or draft.sent_images ~= nil or draft.sent_pastes ~= nil) then
+		-- The field took your next text meanwhile, or held your own beside a
+		-- quick action: the command, which may not have reached omp, waits in
+		-- a row above it with its own warning. (The same words can name another
+		-- image or paste.)
 		pin(draft, status, true)
 		on_flight_ack(draft, (draft.flights :: { C.Flight })[#(draft.flights :: { C.Flight })], #(draft.flights :: { C.Flight }), ack)
 	elseif status == "not_delivered" then

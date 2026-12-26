@@ -45,6 +45,32 @@ for _, case in { { "unconfirmed", "Delivery not confirmed" }, { "not_sent", "Not
 	end
 end
 
+-- The same for a quick action beside your own text, and for the same words
+-- with another image.
+do
+	local ui = new_ui()
+	local draft = Reply.draft(ui, agent(5, "working"), 1000)
+	typed(draft, "my own words")
+	local record = Reply.action(ui, draft, 3, 1001, "/skill:review", nil, "steer")
+	local dispatch = { draft = record.id, command = { name = "skill:review" } }
+	Reply.on_ack(draft, { status = "confirming", gen = "g", at = 1002, dispatch = dispatch })
+	Reply.on_ack(draft, { status = "unconfirmed", gen = "g", at = 1003, dispatch = dispatch })
+	check("a quick action's command waits in a row above your own text", draft.buf.text == "my own words" and draft.state == "draft"
+		and #(draft.flights or {}) == 1 and draft.flights[1].text == "/skill:review" and draft.flights[1].state == "unconfirmed", draft.state)
+
+	local Images = require("../lib/images")
+	ui = new_ui()
+	draft = Reply.draft(ui, agent(5, "working"), 1000)
+	draft.buf.text, draft.buf.images = "/skill:look " .. Images.ICON .. "#1 ", { "/tmp/a.png" }
+	record = Reply.action(ui, draft, 3, 1001, nil, nil, "steer")
+	dispatch = { draft = record.id, command = { name = "skill:look" } }
+	Reply.on_ack(draft, { status = "confirming", gen = "g", at = 1002, dispatch = dispatch })
+	draft.buf.text, draft.buf.images = "/skill:look " .. Images.ICON .. "#1 ", { "/tmp/b.png" }
+	Reply.on_ack(draft, { status = "unconfirmed", gen = "g", at = 1003, dispatch = dispatch })
+	check("the same words with another image keep both", draft.buf.images[1] == "/tmp/b.png" and draft.state == "draft"
+		and #(draft.flights or {}) == 1 and draft.flights[1].images[1] == "/tmp/a.png", draft.state)
+end
+
 -- A /handoff in flight holds the next send; another command or a sent one does not.
 do
 	local ui = new_ui()

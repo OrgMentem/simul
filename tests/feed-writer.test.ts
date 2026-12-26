@@ -500,21 +500,6 @@ try {
 				"a user message takes only a matching receipt, not a substring");
 			start("yes");
 
-			// omp runs a skill you sent: its message holds the skill, its details your text.
-			const skill = (details: unknown, more = {}) => emit("message_start",
-				{ message: { role: "custom", customType: "skill-prompt", attribution: "user", content: "The skill's own text", details, ...more } });
-			submit("/skill:probe one");
-			submit("/skill:probe two");
-			const skills = sends().slice(-2);
-			skill({ name: "probe", args: "three", prompt: "/skill:probe three" });
-			skill({ name: "probe", args: "one", prompt: "/skill:probe one" }, { attribution: "agent" });
-			skill({ name: "probe", args: "one", prompt: "/skill:probe one" }, { customType: "note" });
-			skill(undefined);
-			assert.deepEqual(sends().slice(-2), skills, "only your own skill's message takes its receipt");
-			skill({ name: "probe", args: "two", prompt: "/skill:probe two" });
-			skill({ name: "probe", args: "one" });
-			assert.deepEqual(sends().slice(-2), skills.map(row => ({ ...row, state: "taken", done_at: now / 1000, via: "command" })));
-
 			const beforeSwitch = sends();
 			ctx.sessionManager.getSessionId = () => "fixture-switched";
 			ctx.sessionManager.getSessionFile = () => "/fixture/time_fixture-switched.jsonl";
@@ -621,6 +606,28 @@ try {
 			assert.ok(completed.every(row => row.state === "taken" && row.done_at === now / 1000));
 			assert.deepEqual(poll(600_000), completed, "completed receipts stay for ten minutes");
 			assert.deepEqual(poll(1), [], "the next poll removes expired receipts");
+
+			// omp runs a skill you sent: its message holds the skill, its details your text.
+			const skill = (details: unknown, more = {}) => emit("message_start",
+				{ message: { role: "custom", customType: "skill-prompt", attribution: "user", content: "The skill's own text", details, ...more } });
+			submit("/skill:probe one");
+			submit("/skill:probe two");
+			const skills = sends().slice(-2);
+			skill({ name: "probe", args: "three", prompt: "/skill:probe three" });
+			skill({ name: "probe", args: "one", prompt: "/skill:probe one" }, { attribution: "agent" });
+			skill({ name: "probe", args: "one", prompt: "/skill:probe one" }, { customType: "note" });
+			skill(undefined);
+			assert.deepEqual(sends().slice(-2), skills, "only your own skill's message takes its receipt");
+			skill({ name: "probe", args: "two", prompt: "/skill:probe two" });
+			skill({ name: "probe", args: "one" });
+			assert.deepEqual(sends().slice(-2), skills.map(row => ({ ...row, state: "taken", done_at: now / 1000, via: "command" })));
+			// `/new` dropped the first of two equal ones; the second one ran.
+			submit("/skill:probe same");
+			now += 1;
+			submit("/skill:probe same");
+			skill({ name: "probe", args: "same", prompt: "/skill:probe same" });
+			assert.deepEqual(sends().slice(-2).map(row => row.state), ["held", "taken"], "the newest of two equal skills ran");
+			skill({ name: "probe", args: "same", prompt: "/skill:probe same" });
 		} finally {
 			Date.now = realNow;
 			ctx.hasPendingMessages = hasPending;

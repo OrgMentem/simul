@@ -3184,25 +3184,26 @@ class Feed {
 	}
 
 	takeSend(content: unknown): void {
-		this.#takeHeld(textOf(content).trim(), "message");
+		if (this.#heldSends.size === 0) return;
+		const text = textOf(content).trim();
+		for (const [receipt, held] of this.#heldSends) {
+			if (held !== text) continue;
+			this.#completeSend(receipt, "taken", "message", nowS());
+			break;
+		}
 	}
 
 	// omp ran a skill you typed (`/skill:…`): its message holds the skill's text,
 	// and what you typed in its details. A `/new` later in that turn dropped nothing.
+	// Of two equal ones the newest is taken: `/new` can have dropped the older one.
 	takeSkill(message: Obj): void {
 		if (message.customType !== "skill-prompt" || message.attribution === "agent") return;
 		const details = obj(message.details);
 		const name = str(details?.name);
 		const typed = str(details?.prompt) ?? (name === null ? null : `/skill:${name} ${str(details?.args) ?? ""}`);
-		if (typed !== null) this.#takeHeld(typed.trim(), "command");
-	}
-
-	#takeHeld(text: string, via: "message" | "command"): void {
-		for (const [receipt, held] of this.#heldSends) {
-			if (held !== text) continue;
-			this.#completeSend(receipt, "taken", via, nowS());
-			break;
-		}
+		if (typed === null) return;
+		const receipt = [...this.#heldSends].filter(([, held]) => held === typed.trim()).at(-1)?.[0];
+		if (receipt !== undefined) this.#completeSend(receipt, "taken", "command", nowS());
 	}
 
 	#completeSend(receipt: SendReceipt, state: "taken" | "back", via: "message" | "command" | "free" | "composer", now: number): void {

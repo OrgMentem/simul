@@ -19,7 +19,7 @@ import * as path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 // What the history reader (history.ts) reads the same way.
 import {
-	addKind, answerRows, ASK_CANCELLED, callItem, clip, compactionTitle, editOf, endsTurn, ENVELOPE, entryAt, FULL_CHARS, fullOf, guestOf,
+	addKind, answerRows, ASK_CANCELLED, callItem, clip, compactionMethod, compactionTitle, editOf, endsTurn, ENVELOPE, entryAt, FULL_CHARS, fullOf, guestOf,
 	haltOf, hiddenPrompt, inputPaths, ircOpening, isEmpty, isoToS, joinsTurn, line, moreOf, msToS, narrationOf, NON_WS, num, obj, OMP_USER_INTERRUPT, OUT_CHARS, outputTail,
 	passwordNames, promptEnv, PROVIDER_REFUSAL, round3, str, summaryGoals, targetOf, textOf, thoughtItem, TOOL_CHARS, WS,
 	type Halt, type IrcStart, type Obj, type PromptEnv, type StreamItem,
@@ -63,8 +63,6 @@ const COMPACTION_KEEP_S = 600;
 // A later `session.compacting` is a speculative compaction, not the run's.
 const COMPACTION_START_S = 3;
 const COMPACTION_ERROR_CHARS = 300;
-// omp's compaction methods, in omp's order (19.5.1 `/compact` completions).
-const COMPACTION_METHODS: Record<string, true> = { remote: true, snapcompact: true, handoff: true, spotlight: true, shake: true, smolscan: true, soft: true };
 // Methods that give no start event in omp 19.5.1: smolscan's `session_compact`
 // came 1.6 s after its input (later on a long session); shake and spotlight
 // give only their marker message (COMPACTION_MARKER) and no `session_compact`.
@@ -185,8 +183,7 @@ function compactionAsked(text: string): string | null | undefined {
 	const match = /^\/(handoff|compact)(?:\s+(\S+))?(?:\s|$)/.exec(text);
 	if (match === null) return undefined;
 	if (match[1] === "handoff") return "handoff";
-	const word = match[2]?.toLowerCase();
-	return word !== undefined && Object.hasOwn(COMPACTION_METHODS, word) ? word : null;
+	return compactionMethod(match[2]?.toLowerCase()) ?? null;
 }
 
 // The topic ids in a session's btw-history folder (omp 18.16 `btw-history.ts`
@@ -2759,7 +2756,7 @@ class Feed {
 	// The running automatic compaction's method (`auto_compaction_start`'s `action`).
 	autoAction: string | null = null;
 	autoCompactionId: string | null = null;
-	readonly compactionCache = new Map<string, Omit<CompactionInfo, "user_since" | "undo">>();
+	readonly compactionCache = new Map<string, Omit<CompactionInfo, "after" | "user_since" | "undo">>();
 
 	// Live state from lifecycle hooks.
 	agentActive = false;
@@ -4440,7 +4437,7 @@ class Feed {
 			}
 			const method = entry.method;
 			cached = { id, method: method === "remote" || method === "snapcompact" || method === "soft" || method === "handoff" ? method : null,
-				reason, at, before: num(entry.tokensBefore), after: num(entry.tokensAfter),
+				reason, at, before: num(entry.tokensBefore),
 				goals: summaryGoals(summary), cover: summaryCover(branch, index, summary) };
 			this.compactionCache.set(key, cached);
 		}
@@ -4450,7 +4447,8 @@ class Feed {
 		}
 		const parent = str(entry.parentId);
 		const undo = userSince === 0 && parent !== null && this.ctx.sessionManager?.getEntry?.(parent) != null ? "ok" : "none";
-		this.compacted = { ...cached, user_since: userSince, undo };
+		// A rescue pass can revise omp's estimate without changing the entry id.
+		this.compacted = { ...cached, after: num(entry.tokensAfter), user_since: userSince, undo };
 	}
 
 	// A `model_change` to `model` ("provider/id"): the cache of the last

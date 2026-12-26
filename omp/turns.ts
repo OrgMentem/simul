@@ -436,6 +436,27 @@ export function answerRows(value: unknown, passwords: Set<string>): AnswerRow[] 
 
 const TITLE_CHARS = 200;
 
+// omp's method ids. Only the committed entry says which method ran: a
+// requested method can fall back, and legacy and extension entries omit it.
+const COMPACTION_METHODS = { remote: true, snapcompact: true, handoff: true, spotlight: true, shake: true, smolscan: true, soft: true };
+type Method = keyof typeof COMPACTION_METHODS;
+export function compactionMethod(value: unknown): Method | undefined {
+	return typeof value === "string" && Object.hasOwn(COMPACTION_METHODS, value) ? value as Method : undefined;
+}
+
+// `tokens` is the pre-compaction count. omp can report zero when it has no
+// usage yet. `after` is its projection, not the usage of a subsequent turn.
+export type CompactionFields = { method?: Method; tokens?: number; after?: number };
+export function compactionFields(entry: Obj): CompactionFields {
+	const fields: CompactionFields = {};
+	const method = compactionMethod(entry.method);
+	const before = num(entry.tokensBefore), after = num(entry.tokensAfter);
+	if (method !== undefined) fields.method = method;
+	if (before !== null && Number.isSafeInteger(before) && before > 0) fields.tokens = before;
+	if (after !== null && Number.isSafeInteger(after) && after >= 0) fields.after = after;
+	return fields;
+}
+
 export function summaryGoals(summary: string): string[] {
 	const section = /^##[ \t]+Goal[ \t]*\r?\n([\s\S]*?)(?=^#{1,2}[ \t]|(?![\s\S]))/m.exec(summary)?.[1];
 	if (section === undefined) return [];

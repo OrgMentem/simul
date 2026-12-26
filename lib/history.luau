@@ -52,13 +52,13 @@ export type Unit = {
 	text: string?, images: number?, more: number?, full: boolean?, steps: number?, edits: number?,
 	items: { { q: string, a: { string } } }?, timed_out: boolean?, cancelled: boolean?,
 	calls: number?, thoughts: number?, failed: number?, kinds: { any }?, took: number?,
-	title: string?, tokens: number?,
+	title: string?, method: string?, tokens: number?, after: number?, -- before and estimated after
 }
 
 -- What the module needs of an agent (Contracts.Agent has all of it).
 export type Who = {
 	omp_session: string?, session_file: string?, turn_started: number?, state: string?, remote: any?,
-	compaction: any?, -- the last one (`id`); of an agent on another host: `Far.compacted`
+	compaction: any?, -- the last one (`id`, `after`); of an agent on another host: `Far.compacted`
 	pane: number?, -- needed of an agent on another host
 	opened_by_agent: boolean?,
 }
@@ -217,7 +217,7 @@ function History.follow(src: Source, agent: Who?, h: Hands)
 	-- A pane Tern hibernated has no feed that names the file: the script finds
 	-- it by the session's id.
 	src.file = agent.session_file or src.file or session
-	local compacted = if pane ~= nil then Far.compacted[pane] elseif agent.compaction ~= nil then agent.compaction.id else nil
+	local compacted = if pane ~= nil then Far.compacted[pane] else Far.compaction_stamp(agent.compaction)
 	local stamp = tostring(agent.turn_started) .. "|" .. tostring(agent.state) .. "|" .. tostring(compacted or "")
 	local again = src.failed_at ~= nil and h.now() - (src.failed_at :: number) >= History.RETRY_S * 2 ^ math.min(src.fails - 1, 5)
 	-- What failed while the host was away does not wait on when it is back.

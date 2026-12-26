@@ -39,11 +39,17 @@ local Far = {
 	-- after 1 January 1970, and in the year 5138.
 	TIME = { 172800, 1e11 },
 	NAME = "^[A-Za-z0-9_.%-]+$",
-	-- By remote pane, the id of its omp's last compaction (lib/remote_feed.luau
+	-- By remote pane, the stamp of its omp's last compaction (lib/remote_feed.luau
 	-- `read`): it can come after a turn's end, and changes the conversation. A
 	-- remote agent has no `compaction`, whose undo runs this machine's omp.
 	compacted = {} :: { [number]: string },
 }
+
+-- A rescue pass can revise the projected size on the same entry.
+function Far.compaction_stamp(last: any): string?
+	if last == nil then return nil end
+	return if type(last.after) == "number" then last.id .. ":" .. tostring(last.after) else last.id
+end
 
 -- What this machine holds of one conversation. `raw`: pages as they came, until
 -- a card draws them; `asked`: on their way; `bad`: did not come, until the next
@@ -69,7 +75,7 @@ local TURN: Shape = {
 local UNIT: Shape = {
 	k = "string", n = "count", id = "string", at = "time", who = "who", from = "string", to = "to", text = "string", images = "count",
 	more = "count", full = "flag", steps = "count", edits = "count", timed_out = "flag", cancelled = "flag", calls = "count",
-	thoughts = "count", failed = "count", took = "number", title = "string", tokens = "number",
+	thoughts = "count", failed = "count", took = "number", title = "string", tokens = "count", after = "count", method = "method",
 }
 
 local function count(value: any): boolean
@@ -77,6 +83,7 @@ local function count(value: any): boolean
 end
 local function is(value: any, kind: string): boolean
 	if kind == "count" then return count(value) end
+	if kind == "method" then return type(value) == "string" and #value <= 32 and string.match(value, "^[a-z]+$") ~= nil end
 	if kind == "time" then return type(value) == "number" and value >= Far.TIME[1] and value < Far.TIME[2] end
 	if kind == "number" then return type(value) == "number" and value >= 0 and value < 1e15 end
 	if kind == "who" then return value == "you" or value == "agent" or value == "guest" end

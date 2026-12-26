@@ -92,7 +92,7 @@ function Remote.clean(value: any, array: (any) -> any): any
 	end
 	local last = value.compaction
 	only(value, KEEP)
-	value.compacted = if type(last) == "table" and type(last.id) == "string" and #last.id <= Remote.NAME_BYTES then last.id else nil
+	value.compacted = if type(last) == "table" and type(last.id) == "string" and #last.id <= Remote.NAME_BYTES then Far.compaction_stamp(last) else nil
 	for _, name in { "cache", "usage" } do
 		local held = value[name]
 		if type(held) == "table" then

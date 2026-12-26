@@ -25,10 +25,12 @@
 -- window at once, with no word from here. In a rewind and under the list the
 -- turn is known here: one pill over the text's corner, in the same place.
 --
--- No jump finds a turn: the text begins at it, in a new box, and the turns
--- before it join above, which moves nothing (`begin`, `V.after`, `V.scrolled`).
+-- A step puts turns on both sides of its destination in a new box. Place it
+-- once, in that draw; the reader owns the scroll from then on.
 
 local C = require("./contracts")
+local Cold = require("./cold")
+local Commands = require("./commands")
 local U = require("./ui")
 local History = require("./history")
 local Model = require("./model")
@@ -81,6 +83,7 @@ export type St = {
 	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
 	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
 	at: number?, -- the turn a step went to, until you scroll
+	land: boolean?, -- the step's marker: nil absent, true to reveal, false placed
 	at_end: number?, rest: number?, from_end: number?, -- how far that turn, the place of rest and you are from the text's end
 	content: number?, grew: string?, -- its height, and what changed it, when not the newest turn: "over" or "under" what you read
 	sizes: { [number]: number }, -- the old turns drawn, by their text
@@ -126,7 +129,7 @@ end
 local LINE = 20
 -- How long the text stands after a rewind, at most, for the turn that is left.
 local HELD_MS = 5000
--- How many turns a step draws at once; the rest comes when you stay.
+-- How many later turns to include when rebuilding a card at a new path.
 local SOON = 2
 -- How many turns join above at a time, and how many bytes of pages at most.
 V.JOIN, V.JOIN_BYTES = 24, 160 * 1024
@@ -330,14 +333,15 @@ function V.can(agent: C.Agent): boolean
 end
 local function session_of(agent: C.Agent): string? return (require("./rewind_card") :: any).session_of(agent) end
 
--- A key that the box on the screen does not have, so it is a new one: Simul's own,
--- or that with a number. (A question's fields have the key in their paths: `C.ask_box`.)
+-- Do not alternate between a new key and the original: a late report of
+-- the first box would move the third one's reading state. A question's
+-- fields have the key in their paths (`C.ask_box`).
 local gens = 0
 local function other_key(st: St)
 	local base = st.base
 	if base == nil then return end
 	gens += 1
-	st.box = if st.seen == base then base .. "-g" .. gens else base
+	st.box = if st.seen ~= nil then base .. "-g" .. gens else base
 end
 
 -- A card's state from the start; `had`: the key its box has on the screen.
@@ -373,7 +377,7 @@ local function renew(st: St, at: number?)
 	st.folded = #st.side - 1
 	st.first, st.upto = math.ceil(st.from), if at == nil or at >= total then nil else math.floor(at) + SOON + 0.5
 	st.waits, st.room, st.more, st.joined, st.top, st.at_end, st.content, st.grew, st.off, st.free = false, nil, nil, nil, nil, nil, nil, nil, nil, nil
-	st.list, st.listed, st.touched, st.held = false, nil, nil, nil
+	st.list, st.listed, st.touched, st.held, st.land = false, nil, nil, nil, nil
 	st.over = {}
 end
 -- The same where the card stands in another place on the screen, or comes back to
@@ -383,14 +387,6 @@ local function anew(st: St)
 	if st.cut ~= nil then renew(st, number_of(st, (split(st.cut))))
 	elseif not st.began and not st.away then renew(st, nil)
 	else renew(st, if st.at ~= nil and not st.listed then st.at else math.floor((current(st)))) end
-end
--- The same for a step; `dir`: which way it went, for its motion.
-local function begin(st: St, at: number?, dir: number?)
-	renew(st, at)
-	local now = ms()
-	st.dir, st.begun = dir or 0, now
-	st.quick = st.dir ~= 0 and st.stepped ~= nil and now - (st.stepped :: number) < 450 or nil
-	st.stepped = if st.dir ~= 0 then now else nil
 end
 
 -- Reading ----------------------------------------------------------------------------------
@@ -436,6 +432,28 @@ local function reach(st: St, g: number, step: number): number
 		to += step
 	end
 	return to
+end
+
+-- For a step the text on both sides must exist before the first drag.
+-- It is the same bounded page as a join, without a delayed scroll or a
+-- dependency on the viewer reporting that it came to rest.
+local function begin(st: St, at: number?, dir: number?)
+	renew(st, at)
+	local total = total_of(st)
+	st.first = reach(st, math.min(total, st.first), -1)
+	-- The first turn needs no placement. Keep its automatic forward join:
+	-- a byte-heavy page of folded work can fit without a scroll report.
+	if st.from ~= 1 or st.upto == nil then
+		if st.upto ~= nil then st.upto = reach(st, math.floor(st.from), 1) + 0.5 end
+		st.joined = true
+	end
+	if (st.first < math.ceil(st.from) or (st.opener and st.from >= total)) and (st.began or not st.pin or st.cut ~= nil) then
+		st.land = true
+	end
+	local now = ms()
+	st.dir, st.begun = dir or 0, now
+	st.quick = st.dir ~= 0 and st.stepped ~= nil and now - (st.stepped :: number) < 450 or nil
+	st.stepped = if st.dir ~= 0 then now else nil
 end
 
 -- The pill ---------------------------------------------------------------------------------
@@ -717,6 +735,18 @@ local function work(d: Draw, units: { any }, at: { number }): any
 	return U.div("ar-hist-work", { Stream.fold("hist-fold=" .. pane .. ":" .. id, words, failed, inner, "f") }, "w" .. at[1])
 end
 
+-- Both numbers belong to this entry. Later usage includes new messages.
+local function compaction_line(unit: Unit): string
+	local method, before, after = unit.method, unit.tokens, unit.after
+	local name = if method ~= nil then Commands.method_label(method) else "Compacted"
+	if name == method then name = "Compacted" end
+	if before ~= nil and before > 0 then
+		if after == nil then return name .. " · " .. Cold.short(before) .. " before" end
+		return name .. " · " .. Cold.short(before) .. " → ≈" .. Cold.short(after) .. " tokens"
+	end
+	return if after ~= nil then name .. " · ≈" .. Cold.short(after) .. " after" else name
+end
+
 -- A compaction, or what woke omp again after a reply: a quiet line, with the
 -- rewind to before it. (Those of several turns can stand side by side.)
 local function landmark(d: Draw, unit: any, i: number): any
@@ -724,9 +754,8 @@ local function landmark(d: Draw, unit: any, i: number): any
 	local rewind = button(d.st, d.agent.pane, place)
 	local node: any
 	if unit.k == "compaction" then
-		local tokens = unit.tokens or 0
 		node = U.el("div", { class = "ar-hist-line", key = "c" .. d.turn.n .. "." .. i, title = unit.title }, {
-			U.icon("history"), U.text("", "Compacted" .. (if tokens >= 1000 then " " .. math.round(tokens / 1000) .. "k tokens" else ""), "t"), rewind,
+			U.icon("history"), U.text("", compaction_line(unit), "t"), rewind,
 		})
 	else
 		node = U.div("ar-hist-line is-after", { U.text("", "After " .. C.after_label(unit.kinds or {}), "t"), rewind }, "a" .. d.turn.n .. "." .. i)
@@ -1325,7 +1354,11 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- part would give its fields other paths: there a mark reaches as far down.)
 	local began: { any } = if asks then out else {}
 	local function start()
-		table.insert(out, if asks then U.div("ar-hist-start", { U.div("ar-hist-reach", nil, "r") }, "start") else U.div("ar-hist-from", began, "from"))
+		if asks or st.land ~= nil then
+			local class = if asks then "ar-hist-start" else "ar-hist-start is-land"
+			table.insert(out, U.div(class, { U.div("ar-hist-reach", nil, "r") }, "start"))
+		end
+		if not asks then table.insert(out, U.div("ar-hist-from", began, "from")) end
 	end
 	local function part(list: { any }, a: number, b: number, key: string)
 		local over = if b == ends then opener else nil
@@ -1413,10 +1446,11 @@ function V.boxed(ctx: C.ViewCtx, agent: C.Agent, wrapped: any)
 	local inner = wrapped.c[1].p
 	inner.report = true
 	inner.stick = nil
-	if st.pin and st.cut == nil and st.held == nil and st.upto == nil and not (st.waits and st.top == nil) then
-		-- Away from rest it holds what you read; back at its end it follows again.
+	local follow = if st.began then st.at == nil and st.off == false else not (st.waits and st.top == nil)
+	if st.pin and follow and st.cut == nil and st.held == nil and st.upto == nil then
+		-- A step never arms a follow. Re-enable it only at the real end.
 		inner.stick = "end"
-		if st.began or st.free then inner.pinned = false end
+		if st.free then inner.pinned = false end
 	end
 end
 
@@ -1698,6 +1732,12 @@ function V.after(h: Hands, path: string?, body: any)
 			return
 		end
 	end
+	if st.land then
+		st.land = false
+		-- The marker is taller than the text viewport, but fits in its
+		-- lane. Nearest aligns its start without scrolling the lane too.
+		h.frame({ { "reveal", path .. "." .. (st.box :: string) .. ".inner.start.r", "nearest" } })
+	end
 	if st.opened then
 		st.opened = nil
 		local cur = if st.cut ~= nil then number_of(st, (split(st.cut))) else st.at
@@ -1796,10 +1836,15 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 		end
 	end
 	st.top, st.high, st.from_end, st.content, st.grew = top, high, height - top, height, nil
-	st.off = height - top > high + 1
+	-- The bottom of a partial page is not the end. Do not follow the
+	-- newest turn when the final page joins below the reader.
+	st.off = st.upto ~= nil or height - top > high + 1
 	local at, away = st.at, st.away
 	if at ~= nil and not st.listed then
-		if st.at_end == nil then st.at_end = st.from_end elseif math.abs((st.from_end :: number) - st.at_end) > 24 then st.at = nil end
+		-- A jump to the first turn has no placement scroll: the first
+		-- report there is already a movement away from the top.
+		if st.at_end == nil then st.at_end = if st.first == 1 and st.from == 1 then height else st.from_end end
+		if math.abs((st.from_end :: number) - (st.at_end :: number)) > 24 then st.at = nil end
 	end
 	if st.at == nil and st.off then st.touched = true end
 	-- As the styles show the pill.
@@ -1857,8 +1902,8 @@ local function go(st: St, h: Hands, g: number)
 		local dir = if cut > st.cut then 1 else -1
 		cut_at(st, cut)
 		st.moved = true
-		load(st, h, math.floor(g), math.floor(g) + SOON)
 		begin(st, math.floor(g), dir)
+		load(st, h, st.first, math.floor(st.upto or total))
 		return
 	end
 	local here, start = current(st)
@@ -1866,8 +1911,8 @@ local function go(st: St, h: Hands, g: number)
 	leave_question(h)
 	-- A line of the list opens what it goes to.
 	if g < total and g % 1 ~= 0 then st.open[math.floor(g) .. "-s"] = true end
-	load(st, h, math.floor(g), math.floor(g) + SOON)
 	begin(st, g, if g > here then 1 else -1)
+	load(st, h, st.first, math.floor(st.upto or total))
 end
 
 -- The conversation is read again, also when its newest turn is still the same

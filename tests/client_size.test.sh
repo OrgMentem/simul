@@ -30,6 +30,9 @@ ceiling() {
 	lib/kit_view.luau | lib/v_asks.luau | lib/v_new.luau | spheres/lib/kit_view.luau) echo 2 ;;
 	# Picks a frame op, not what is drawn: with another client's size the reveal goes out as before (field_shows).
 	lib/text_leave.luau) echo 2 ;;
+	# Drops rows above the marked one, as a scroll: Tern does not scroll its menu, so CSS cannot do it. Only a key
+	# opens this menu, so the size is of the client that has the keys.
+	lib/key_menu.luau) echo 2 ;;
 	lib/v_layer_cards.luau) echo 1 ;;
 	*) echo 0 ;;
 	esac

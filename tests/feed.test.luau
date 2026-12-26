@@ -1212,7 +1212,7 @@ do
 	check("guesses: an older writer has none", Feed.guesses(value, NOW, "Ship it.") == nil)
 end
 
--- Receipt `via` (FEED.md §4.11): only omp's three words.
+-- Receipt `via` (FEED.md §4.11): only the writer's words.
 do
 	local value = sample()
 	value.sends = {
@@ -1221,9 +1221,10 @@ do
 		{ fp = "8:e256ee8e7aff6957", at = 992, state = "back", done_at = 993, via = "composer" },
 		{ fp = "8:e256ee8e7aff6957", at = 993, state = "taken", done_at = 994, via = "screen" },
 		{ fp = "8:e256ee8e7aff6957", at = 994, state = "held" },
+		{ fp = "8:e256ee8e7aff6957", at = 995, state = "taken", done_at = 996, via = "command" },
 	}
 	local list = Feed.receipts(value, "alpha", NOW)
-	check("receipts: via read", list ~= nil and #list == 5 and list[1].via == "message" and list[2].via == "free" and list[3].via == "composer")
+	check("receipts: via read", list ~= nil and #list == 6 and list[6].via == "command" and list[1].via == "message" and list[2].via == "free" and list[3].via == "composer")
 	check("receipts: an unknown via reads as absent, the row kept", list ~= nil and list[4].via == nil and list[4].state == "taken" and list[5].via == nil)
 end
 

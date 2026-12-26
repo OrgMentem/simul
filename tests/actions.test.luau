@@ -1574,6 +1574,7 @@ do
 	for _, case in {
 		{ "/skill:review the plan", "working", true, "unconfirmed" },
 		{ "/skill:review the plan", "working", false, "sent" },
+		{ "/skill:review the plan", "working", true, "sent", "command" },
 		{ "/skill:review the plan", "idle", true, "sent" },
 		{ "/new", "working", true, "sent" },
 		{ "/resume", "working", true, "sent" },
@@ -1596,9 +1597,9 @@ do
 				acks = tick(acks, ctx)
 				check("skill: held over the switch, it still waits", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
 			end
-			settle(world, 5, "taken", "free")
+			settle(world, 5, "taken", case[5] or "free")
 			local got = ack_of(tick(acks, ctx), "900.b1.1")
-			check(case[1] .. " to an agent that is " .. case[2] .. ", " .. (if case[3] then "then a new session, " .. how else "no new session") .. ": " .. case[4], got.status == case[4], show(got))
+			check((if case[5] ~= nil then "omp ran " else "") .. case[1] .. " to an agent that is " .. case[2] .. ", " .. (if case[3] then "then a new session, " .. how else "no new session") .. ": " .. case[4], got.status == case[4], show(got))
 		end
 	end
 

@@ -431,7 +431,7 @@ end
 -- `at` does for a local one, and stays when the clocks' difference moves.
 export type Receipt = { fp: string, loose: string?, at: number, key: number?, state: string, done_at: number?, via: string? }
 local RECEIPT_STATES: { [string]: boolean } = { held = true, taken = true, back = true, refused = true }
-local RECEIPT_VIAS: { [string]: boolean } = { message = true, free = true, composer = true, session = true }
+local RECEIPT_VIAS: { [string]: boolean } = { message = true, command = true, free = true, composer = true, session = true }
 
 -- The receipts of a decoded feed file for session `session`, oldest first;
 -- nil when the file is not that session's fresh feed or its writer keeps no

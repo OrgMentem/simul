@@ -153,7 +153,7 @@ const LIMIT = {
 // ("extension", "skill" or "prompt"), as FEED.md §4.8 documents.
 type CommandRow = { name: string; source: string };
 
-type SendReceipt = { fp: string; loose?: string; at: number; state: "held" | "taken" | "back" | "refused"; done_at?: number; via?: "message" | "free" | "composer" | "session" };
+type SendReceipt = { fp: string; loose?: string; at: number; state: "held" | "taken" | "back" | "refused"; done_at?: number; via?: "message" | "command" | "free" | "composer" | "session" };
 type ContextRow = { tokens: number | null; window: number | null; percent: number | null; thresholds: { warn: number; bad: number } | null; at: number };
 type CompactionState = "waiting" | "running" | "done" | "cancelled" | "failed" | "not_started";
 type CompactionRun = { fp: string; at: number; asked: string | null; state: CompactionState; started_at?: number; done_at?: number; method?: string; error?: string };
@@ -3184,16 +3184,28 @@ class Feed {
 	}
 
 	takeSend(content: unknown): void {
-		if (this.#heldSends.size === 0) return;
-		const text = textOf(content).trim();
+		this.#takeHeld(textOf(content).trim(), "message");
+	}
+
+	// omp ran a skill you typed (`/skill:…`): its message holds the skill's text,
+	// and what you typed in its details. A `/new` later in that turn dropped nothing.
+	takeSkill(message: Obj): void {
+		if (message.customType !== "skill-prompt" || message.attribution === "agent") return;
+		const details = obj(message.details);
+		const name = str(details?.name);
+		const typed = str(details?.prompt) ?? (name === null ? null : `/skill:${name} ${str(details?.args) ?? ""}`);
+		if (typed !== null) this.#takeHeld(typed.trim(), "command");
+	}
+
+	#takeHeld(text: string, via: "message" | "command"): void {
 		for (const [receipt, held] of this.#heldSends) {
 			if (held !== text) continue;
-			this.#completeSend(receipt, "taken", "message", nowS());
+			this.#completeSend(receipt, "taken", via, nowS());
 			break;
 		}
 	}
 
-	#completeSend(receipt: SendReceipt, state: "taken" | "back", via: "message" | "free" | "composer", now: number): void {
+	#completeSend(receipt: SendReceipt, state: "taken" | "back", via: "message" | "command" | "free" | "composer", now: number): void {
 		this.#heldSends.delete(receipt);
 		if (this.#heldSends.size === 0) this.#sendFreeSince = undefined;
 		receipt.state = state;
@@ -6799,7 +6811,10 @@ export default function simulFeed(pi: FeedApi) {
 		if (bind(ctx) !== "main" || feed === undefined || feed.closed) return;
 		const message = obj(event.message);
 		if (message?.role === "user" && message.attribution !== "agent") feed.takeSend(message.content);
-		else if (message?.role === "custom") feed.compactionMarked(message);
+		else if (message?.role === "custom") {
+			feed.takeSkill(message);
+			feed.compactionMarked(message);
+		}
 	});
 	on("message_end", (event, ctx) => {
 		const r = bind(ctx);

@@ -2386,6 +2386,9 @@ export type Settings = {
 	-- Pins the panes of Needs you so Tern does not hibernate them
 	-- (lib/keep_awake.luau). On by default.
 	keep_awake: boolean?,
+	-- Carries `simul_message` between this machine and the hosts its windows
+	-- show (lib/remote_mail.luau). Off by default.
+	remote_messages: boolean?,
 	return_key: string?,
 	-- The omp role (`@smol`, the default: CLASSIFY.model) or model selector
 	-- the classifier asks, or `off`: phrase rules only (Contracts.read_model,

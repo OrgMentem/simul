@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.495.0
+
+- Agents on two hosts can message each other: turn on **Settings › Replies › Messages between hosts**. An agent here can ask one on another host that your windows show, and gets its answer, and the other way round. It is off by default, because a message can start a turn. Update Simul's part on the other host with `tools/remote-install HOST`, and restart the agents on both. See [Agents that message another host](docs/install.md#agents-that-message-another-host).
+
 ## Changes in 0.494.0
 
 - One command installs or updates the part of Simul on another host: `tools/remote-install HOST`. It checks the result, puts the older version back when a step fails, and says if omp needs a restart there. See [Show agents on another host](docs/install.md#show-agents-on-another-host).

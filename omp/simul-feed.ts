@@ -38,6 +38,8 @@ const FEED_DIR = process.env.SIMUL_FEED_DIR || path.join(os.homedir(), ".omp", "
 const INBOX_DIR = path.join(FEED_DIR, "inbox");
 const INBOX_VERSION = 2; // the feed's `inbox`: this writer takes messages from its inbox, in this message shape
 const SPAWN_INBOX = path.join(INBOX_DIR, ".spawn"); // a spawned omp's first prompt waits here, named by its spawn id
+// What Simul keeps for messages between hosts (FEED.md §10.1, lib/remote_mail.luau).
+const REMOTE_DIR = path.join(FEED_DIR, "remote");
 const INBOX_POLL_MS = 250;
 const INBOX_MAX_BYTES = 1 << 20;
 // Submission receipts (FEED.md §4.11).
@@ -308,7 +310,7 @@ type MessageArgs = { to: string; text: string; expects_reply?: boolean; reply_to
 // What a message is to its receiver (FEED.md §9): its envelope says so in words.
 type MessageKind = "request" | "reply" | "report" | "message" | "task";
 const MESSAGE_KINDS = { request: true, reply: true, report: true, message: true, task: true } satisfies Record<MessageKind, true>;
-type InboxMessage = { id: string; from_pane: number; from_title: string; kind: MessageKind; expects_reply: boolean; reply_to?: string; body: string };
+type InboxMessage = { id: string; from_pane: number; from_host?: string; from_title: string; kind: MessageKind; expects_reply: boolean; reply_to?: string; body: string };
 type SpawnArgs = { prompt?: string; resume?: string; reports_to: "me" | "user"; cwd?: string; place?: "tab" | "right" | "down"; model?: string; keep_open?: boolean };
 const ENVELOPE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Tool results that hand a prompt to another pane: `turn.hands` records both.
@@ -1137,7 +1139,8 @@ function messageText(m: InboxMessage): string {
 	// its task (§9), and omp's own retitles read the whole prompt, so the
 	// lead's title there became the child's title.
 	const title = m.kind === "task" ? "" : clip(m.from_title, 200).replace(/[;\]\r\n]+/g, " ").replace(/ {2,}/g, " ").trim();
-	const who = `the agent in pane ${m.from_pane}`;
+	const host = m.from_host?.replace(/[^\p{L}\p{N}@._ -]+/gu, " ").trim();
+	const who = host ? `agent ${m.from_pane} on the host ${host}` : `the agent in pane ${m.from_pane}`;
 	const re = m.reply_to;
 	const note = m.kind === "request" ? `A request from ${who}, not from the user.`
 		: m.kind === "reply" ? `A reply from ${who}${re === undefined ? "" : ` to your message ${re}`}, not from the user.`
@@ -1166,6 +1169,7 @@ function inboxMessage(value: Obj | undefined): InboxMessage | string {
 		return "the message lacks its body, title or reply flag";
 	if (reply !== undefined && (typeof reply !== "string" || !ENVELOPE_ID.test(reply))) return "the message has an invalid reply_to";
 	return { id, from_pane: pane, from_title: value.from_title, kind: value.kind as MessageKind, expects_reply: value.expects_reply,
+		...(typeof value.from_host === "string" ? { from_host: value.from_host } : {}),
 		...(reply === undefined ? {} : { reply_to: reply as string }), body: value.body };
 }
 
@@ -1277,6 +1281,82 @@ async function inboxReceipt(feedFile: string, file: string, id: string, signal?:
 		const { promise, resolve } = Promise.withResolvers<void>();
 		setTimeout(resolve, 250);
 		await promise;
+	}
+}
+
+// An agent on another host that a Simul window shows, as Simul's host half
+// writes it (FEED.md §10.1); undefined when no host lists that pane. A list
+// that is not written again means no window carries messages now.
+const PEERS_FRESH_S = 60;
+const REMOTE_BODY_BYTES = 262_144; // lib/remote_mail.luau BODY_BYTES
+// From here up a pane number is one that Simul gave an agent on another host (Mail.address).
+const REMOTE_FIRST = 2 ** 52 + 2 ** 51;
+type RemoteAgent = { pane: string; host: string; key: string; session: string; title: string; cwd: string; fresh: boolean };
+// One file a host and window (`<host>~<window>.json`): an agent that two windows show counts once.
+function remoteAgents(): RemoteAgent[] {
+	const found = new Map<string, RemoteAgent>();
+	let names: string[] = [];
+	try { names = fs.readdirSync(path.join(REMOTE_DIR, "peers")).filter(name => name.endsWith(".json")); } catch {}
+	for (const name of names) {
+		try {
+			const value = obj(JSON.parse(fs.readFileSync(path.join(REMOTE_DIR, "peers", name), "utf8")));
+			const at = num(value?.at), key = name.slice(0, name.indexOf("~"));
+			if (at === null || !Array.isArray(value?.agents)) continue;
+			const fresh = Math.abs(nowS() - at) < PEERS_FRESH_S;
+			for (const agent of value.agents.map(obj)) {
+				const session = str(agent?.session), pane = num(agent?.pane);
+				if (session === null || pane === null || (!fresh && found.has(`${key}~${session}`))) continue;
+				found.set(`${key}~${session}`, { pane: String(pane), host: str(value.host) ?? "another host", key, session, title: str(agent?.title) || "no title",
+					cwd: str(agent?.cwd) ?? "", fresh });
+			}
+		} catch {}
+	}
+	return [...found.values()];
+}
+function remoteAgent(pane: string): RemoteAgent | undefined {
+	const found = remoteAgents().filter(agent => agent.pane === pane);
+	const fresh = found.filter(agent => agent.fresh);
+	// Two hosts that both list the number name neither.
+	return fresh.length > 1 ? undefined : fresh[0] ?? found[0];
+}
+// For a `to` that names no agent: the ones on other hosts, which no `tern` command lists.
+const REMOTE_LISTED = 20;
+function remoteChoices(): string {
+	const agents = remoteAgents().filter(agent => agent.fresh);
+	if (agents.length === 0) return "";
+	return ` Agents on other hosts, by the \`to\` that reaches them: ${agents.slice(0, REMOTE_LISTED).map(agent => `${agent.pane} (${clip(agent.title, 80)}, ${clip(agent.cwd, 80)}, on ${agent.host})`).join("; ")}`
+		+ `${agents.length > REMOTE_LISTED ? `; and ${agents.length - REMOTE_LISTED} more in ${path.join(REMOTE_DIR, "peers")}` : ""}.`;
+}
+
+// Leaves a message for a window to carry to `agent`'s host, and waits for
+// what became of it: `there` (in that omp's inbox), `refused` (with why),
+// `unsent` (no window took it, and it is taken back) or `unknown` (it went,
+// and no word came back). Simul's host half claims a message with a rename
+// (lib/remote_mail.luau), so only a sender that still removes the file itself
+// knows that it never went.
+const REMOTE_WAIT_MS = 20_000;
+type RemoteReceipt = { kind: "there" | "unsent" | "unknown" } | { kind: "refused"; reason: string };
+async function postToHost(agent: RemoteAgent, message: Omit<InboxMessage, "from_pane"> & { from_session: string }, signal?: AbortSignal): Promise<RemoteReceipt> {
+	const file = writeMessage(path.join(REMOTE_DIR, "outbox", agent.key), inboxName(message.id), { ...message, to_session: agent.session });
+	const until = Date.now() + REMOTE_WAIT_MS;
+	for (;;) {
+		const last = Date.now() >= until || signal?.aborted === true;
+		if (last) {
+			try {
+				fs.rmSync(file);
+				return { kind: "unsent" };
+			} catch (err) { if (obj(err)?.code !== "ENOENT") throw err; }
+		}
+		let done: Obj | undefined;
+		try { done = obj(JSON.parse(fs.readFileSync(`${file}.done`, "utf8"))); } catch {}
+		if (done !== undefined) {
+			// In this order: a message still there with no answer would go again.
+			removeQuietly(`${file}.sent`);
+			removeQuietly(`${file}.done`);
+			return done.ok === true ? { kind: "there" } : { kind: "refused", reason: str(done.reason) ?? "no reason given" };
+		}
+		if (last) return { kind: "unknown" };
+		await Bun.sleep(250);
 	}
 }
 
@@ -5351,6 +5431,16 @@ async function sweep(): Promise<void> {
 			if (changed !== undefined && Date.now() - changed >= INBOX_KEEP_S * 1000) await fs.promises.rm(file, { force: true }).catch(() => {});
 		}
 	} catch {}
+	// Messages for a host that no window shows any more, and old lists of agents (§10.1).
+	for (const folder of ["peers", "outbox", "wake"]) {
+		try {
+			for (const name of await fs.promises.readdir(path.join(REMOTE_DIR, folder), { recursive: true })) {
+				const file = path.join(REMOTE_DIR, folder, name);
+				const stat = await fs.promises.stat(file).catch(() => undefined);
+				if (stat?.isFile() && Date.now() - stat.mtimeMs >= INBOX_KEEP_S * 1000) await fs.promises.rm(file, { force: true }).catch(() => {});
+			}
+		} catch {}
+	}
 	try {
 		for (const session of await fs.promises.readdir(INBOX_DIR)) {
 			if (session.startsWith(".") || fs.existsSync(path.join(FEED_DIR, `${session}.json`))) continue;
@@ -5487,7 +5577,7 @@ export default function simulFeed(pi: FeedApi) {
 			const from = process.env.TERN_PANE;
 			if (!from || !/^[0-9]+$/.test(from)) throw new Error("message requires a Tern pane (TERN_PANE is missing).");
 			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
-				throw new Error("simul_message.to must be a positive pane id.");
+				throw new Error(`simul_message.to must be a positive pane id.${remoteChoices()}`);
 			if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid simul_message reply_to id.");
 			const panes = await inspect(true, signal);
 			const target = panes.find(pane => String(pane.pane) === params.to);
@@ -5498,13 +5588,40 @@ export default function simulFeed(pi: FeedApi) {
 				if (now !== undefined && isOmp(now) && leads(sessionOfFile(str(now.omp_session_file) ?? ""), moved.session!))
 					throw new Error(`Pane ${params.to}'s agent runs in pane ${moved.pane} now, so the message was not sent. Send it to pane ${moved.pane}.`);
 			}
+			const remote = target === undefined ? remoteAgent(params.to) : undefined;
+			if (remote !== undefined) {
+				const there = `agent ${params.to} on ${remote.host}`;
+				if (ready) throw new Error(`${there} is on another host, which takes no reports.`);
+				if (!remote.fresh) throw new Error(`No Simul window carries messages to ${remote.host} now, so the message to ${there} was not sent. `
+					+ "The user turns this on with Settings › Replies › Messages between hosts, and a Tern window must show that host.");
+				// The inbox's limit counts the escapes, too.
+				if (Buffer.byteLength(params.text) > REMOTE_BODY_BYTES || Buffer.byteLength(JSON.stringify(params.text)) > INBOX_MAX_BYTES - 4096) throw new Error("The message is larger than 256 KiB, the most that goes to another host, so it was not sent.");
+				const session = str(feed?.ctx.sessionManager?.getSessionId?.());
+				if (session === null) throw new Error("A message to another host needs an omp session.");
+				const id = randomBytes(8).toString("hex");
+				const expects = params.expects_reply === true;
+				const outcome = await postToHost(remote, { id, from_session: session, from_title: senderTitle(panes, from),
+					kind: expects ? "request" : params.reply_to !== undefined ? "reply" : "message", expects_reply: expects,
+					...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text }, signal);
+				if (outcome.kind === "refused") throw new Error(`The message to ${there} was not delivered: ${outcome.reason}.`);
+				if (outcome.kind === "unsent") throw new Error(`No Simul window took the message to ${there}, so it was not sent.`);
+				return { content: [{ type: "text", text: outcome.kind === "there"
+					? `Sent message ${id} to ${there}: it is in that omp's inbox, which the omp reads when it is free. Do not resend it.`
+					: `Message ${id} is on its way to ${there}, and no word came back yet. Do not resend it.` }],
+					details: { id, to: Number(params.to), host: remote.host, expects_reply: expects, delivered: outcome.kind === "there",
+						...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
+			}
+			if (target === undefined && Number(params.to) >= REMOTE_FIRST) {
+				throw new Error(`No agent on another host has the number ${params.to} now, so the message was not sent: it ended, went on in a new session, `
+					+ `or no Tern window shows its host.${remoteChoices()}`);
+			}
 			if (target && target.exited != null && str(target.omp_session_file)) {
 				const ended = str(target.omp_session_file)!;
 				const session = str(sessionHeader(ended)?.id) ?? sessionOfFile(ended);
 				throw new Error(`Pane ${params.to}'s omp has ended, so the message was not sent.`
 					+ (session === undefined ? "" : ` simul_spawn(resume="${session}", cwd="${str(target.cwd) ?? "its folder"}", reports_to=...) reopens the session.`));
 			}
-			if (!target || !isOmp(target)) throw new Error(`Pane ${params.to} is not a running omp agent pane.`);
+			if (!target || !isOmp(target)) throw new Error(`Pane ${params.to} is not a running omp agent pane.${target === undefined ? remoteChoices() : ""}`);
 			const id = randomBytes(8).toString("hex");
 			const expects = params.expects_reply === true;
 			const kind: MessageKind = ready ? "report" : expects ? "request" : params.reply_to !== undefined ? "reply" : "message";
@@ -5585,7 +5702,8 @@ export default function simulFeed(pi: FeedApi) {
 			name: "simul_message", label: "Simul message", loadMode: "essential" as const,
 			description: "Send one prompt to an omp agent pane. Use instead of tern send or tern run for messages and replies to other agents. "
 				+ "It goes to the receiver's inbox, not its keyboard: the receiver reads it as a message from you, not from the user; "
-				+ "a busy receiver reads it after its running tool calls, also after an open ask form.",
+				+ "a busy receiver reads it after its running tool calls, also after an open ask form. "
+				+ `An agent on another host works too while the user allows it: the files in ${path.join(REMOTE_DIR, "peers")} list each host's agents; \`to\` is their \`pane\`.`,
 			parameters: z.object({ to: z.string(), text: z.string(),
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
 			execute: async (callId: string, params: MessageArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {

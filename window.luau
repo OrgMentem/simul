@@ -6524,4 +6524,4 @@ tern.timer(500, function(cx: WindowCx?)
 	pcall(migrate, cx)
 end)
 tern.timer(750, function() require("./lib/inventory_window").install(tern) end)
-if not fixture.enabled then require("./lib/remote_window").start(tern, function() return agents end) end
+if not fixture.enabled then require("./lib/remote_window").start(tern, function() return agents end, function() return settings.remote_messages end) end

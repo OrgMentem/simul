@@ -80,6 +80,7 @@ Sheets.SETTINGS = {
 	{ name = "classify_model", label = "Classifier model", hint = "Reads finished turns for requests; sends prompt and visible text on your omp quota; Off sends nothing", default = C.CLASSIFY.model, page = 2, head = "Classifier" },
 	{ name = "ask_marks", label = "Ask marks", hint = "Tap request marks to draft replies", default = true, page = 2 },
 	{ name = "auto_dismiss", label = "Auto-dismiss reports (experimental)", hint = "Moves turns with no request to idle; it can miss one", default = false, page = 2 },
+	{ name = "remote_messages", label = "Messages between hosts", hint = "Lets agents here and on the other hosts in your windows find and message each other; a message can start a turn", default = false, page = 2, head = "Agents" },
 } :: { Setting }
 Route.settings_count = #Sheets.SETTINGS
 

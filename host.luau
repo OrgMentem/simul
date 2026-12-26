@@ -5162,7 +5162,7 @@ end
 
 require("./lib/move_messages").install(tern, primary, Probing, require("./lib/v_page"))
 -- The same Simul answers another machine's window for the omps here.
-require("./lib/remote_service").install(tern)
+require("./lib/remote_service").install(tern, function() return simul.settings(tern.kv.get("settings")).remote_messages end)
 
 -- Fence repairs as well as publishers, including Store's pointer and legacy
 -- keys. The separate host_api leaves the roster's own shared writes alone.

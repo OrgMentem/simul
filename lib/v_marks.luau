@@ -200,7 +200,7 @@ function Marks.policy(agent: C.Agent): any?
 	return if tip ~= nil then Marks.policy_mark(tip, Marks.policy_failed(agent)) else nil
 end
 
-function Marks.open_policy(agent: C.Agent, head: any?)
+function Marks.header_policy(agent: C.Agent, head: any?)
 	if head == nil or head.c == nil then return end
 	local mark = Marks.policy(agent)
 	if mark == nil then return end
@@ -216,11 +216,18 @@ end
 -- A closed card of the agents view gets its marks: who stands behind it, and
 -- its context when it is high. The card places them as it builds (Card.member,
 -- with its tap area `main`).
-function Marks.place(ctx: C.ViewCtx, agent: C.Agent, main: any?)
+function Marks.place(ctx: C.ViewCtx, agent: C.Agent, main: any?, head: any?)
 	if main == nil or ctx.ui.view == "projects" or ctx.ui.open == agent.pane then
 		return
 	end
-	local origin, context, policy = Marks.of(ctx, agent), Marks.context(agent), Marks.policy(agent)
+	local origin, context = Marks.of(ctx, agent), Marks.context(agent)
+	local policy = nil
+	if agent.lane == "working" then
+		-- The step and progress lines come and go during a turn.
+		Marks.header_policy(agent, head)
+	else
+		policy = Marks.policy(agent)
+	end
 	local first = context or policy or origin
 	if first == nil then return end
 	local rest = if first == context then policy or origin elseif first == policy then origin else nil

@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.1
+
+- The sphere policy shield stays beside the title on collapsed Working cards as the current step changes.
+
 ## Changes in 0.496.0
 
 - With no agent, Needs you says "No agents running" and offers **New agent** and **Resume a closed session**. On the phone, "All clear" also shows how many agents are idle; a tap opens them.

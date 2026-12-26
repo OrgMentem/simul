@@ -2862,9 +2862,6 @@ html.tn-touch .ar-card.is-open {
 	& .sf-menu { display: flex; flex-direction: column; min-height: 0; }
 	& .sf-menu > .sf-menu-pop { position: static; max-height: none !important; }
 	& .sf-menu > .menu-placed-scroll { min-height: 0; }
-	/* The submenu with the marked row stays, though a resting pointer is on another row. */
-	& .sf-menu-item.sub.active > .sf-menu-subpop { display: flex; }
-	& .sf-menu-pop[data-align='end'] > .sf-menu-item > .sf-menu-subpop { left: auto; right: calc(100% + 4px); }
 }
 .sf-region.sf-region .ar-copied {
 	position: absolute;

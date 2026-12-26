@@ -63,11 +63,31 @@ do
 	local copy
 	for _, item in menu.p.items do if type(item) == "table" and item.label == "Copy" then copy = item end end
 	check("two submenus with one id are told apart", menu.p.active == copy.id and copy.id ~= "layer-act")
+	local function flat(items)
+		for _, item in items do if type(item) == "table" and item.items ~= nil then return false end end
+		return true
+	end
+	check("no row has a second level, which Tern would not fit", flat(menu.p.items))
+	local sub = function() return Fake.by_key(KeyMenu.layer(ui, plain), "sub") end
 	key(ui, "right")
-	check("→ goes into the submenu", node(KeyMenu.layer(ui, plain)).p.active == "copy-path=a7|/w")
+	check("→ puts the submenu in the menu's place", sub().p.active == "copy-path=a7|/w" and sub().p.items[1].id == "kmenu-back" and sub().p.items[1].label == "Copy" and #sub().p.items == 2 and flat(sub().p.items))
 	local taken, act = key(ui, "escape")
 	check("esc leaves the submenu first", taken and act == nil and KeyMenu.is_open(ui) and node(KeyMenu.layer(ui, plain)).p.active == copy.id)
 	key(ui, "enter")
+	check("⏎ opens it with no row marked", sub().p.active == nil)
+	taken, act = key(ui, "enter")
+	check("so a held ⏎ runs none of its rows", taken and act == nil and KeyMenu.is_open(ui) and sub().p.active == nil)
+	key(ui, "left")
+	check("← goes back to its row", node(KeyMenu.layer(ui, plain)).p.active == copy.id)
+	-- A pointer: Tern closes the level it picks in, and says so.
+	local menu_id, sub_id = PATH .. ".kmenu.menu", PATH .. ".kmenu.sub"
+	check("a click opens a submenu in the same place", KeyMenu.event(ui, { ev = "action", id = menu_id, act = "kmenu-open", value = "Copy" })
+		and KeyMenu.event(ui, { ev = "toggle", id = menu_id, open = false }) and sub() ~= nil)
+	check("and its first row goes back", KeyMenu.event(ui, { ev = "action", id = sub_id, act = "kmenu-back" })
+		and KeyMenu.event(ui, { ev = "toggle", id = sub_id, open = false }) and node(KeyMenu.layer(ui, plain)).p.active == copy.id)
+	key(ui, "enter"); KeyMenu.layer(ui, plain)
+	key(ui, "up")
+	check("↑ from no row marks the last", sub().p.active == "copy-path=a7|/w")
 	taken, act = key(ui, "enter")
 	check("⏎ gives the row's act and closes the menu", taken and act == "copy-path=a7|/w" and not KeyMenu.is_open(ui))
 end
@@ -78,7 +98,7 @@ do
 	key(ui, "j")
 	check("j steps down when no row starts with it", node(KeyMenu.layer(ui, plain)).p.active == "terminal=/w")
 	key(ui, "k"); key(ui, "k")
-	check("k steps up, and round from the first row", string.find(node(KeyMenu.layer(ui, plain)).p.active, "kmenu-group", 1, true) ~= nil)
+	check("k steps up, and round from the first row", string.find(node(KeyMenu.layer(ui, plain)).p.active, "kmenu-open", 1, true) ~= nil)
 	check("a key it has no use for reaches no card", (key(ui, "x")) == true)
 	key(ui, "m")
 	check("m closes it", not KeyMenu.is_open(ui))
@@ -170,7 +190,7 @@ do
 	KeyMenu.toggle(tall, at(PATH)); KeyMenu.layer(tall, plain)
 	key(tall, "up")
 	check("a high pane shows it whole", #node(KeyMenu.layer(tall, plain)).p.items == 15)
-	-- A submenu opens level with its row, and Tern does not fit it.
+	-- A submenu goes with its marked row too, and keeps the row that goes back.
 	local levels = {}
 	for i = 1, 12 do table.insert(levels, { id = "level=" .. i, label = "Level " .. i }) end
 	local nested = tree({ { header = "Title" }, { id = "a", label = "First" }, "-", { id = "layer-act", label = "Effort", items = levels }, { id = "b", label = "Last" } })
@@ -178,34 +198,10 @@ do
 	KeyMenu.toggle(ui, at(PATH)); KeyMenu.layer(ui, nested)
 	key(ui, "e"); key(ui, "right"); KeyMenu.layer(ui, nested)
 	key(ui, "up")
-	local p = node(KeyMenu.layer(ui, nested)).p
-	local above, bottom, whole_rows = 0, nil, false
-	for _, item in p.items do
-		if type(item) == "table" and item.items ~= nil then
-			for j, row in item.items do if row.id == p.active then bottom = above + j * 28 end end
-			whole_rows = #item.items == 12
-			break
-		end
-		above += if item == "-" then 11 else 28
-	end
-	check("the marked row of a long submenu is in sight too", p.active == "level=12" and bottom ~= nil and bottom <= (25 * 16 - 56) / 2 and not whole_rows)
-	check("and the menu's own rows stay as they are", #levels == 12 and #nested.c[1].c[1].c[1].c[1].p.actions.menu[4].items == 12)
-	KeyMenu.close(ui)
-	-- In the last column a submenu opens to the left.
-	local function align(at_ui, main, path)
-		KeyMenu.close(at_ui)
-		KeyMenu.toggle(at_ui, at(path))
-		return node(KeyMenu.layer(at_ui, main)).p.align
-	end
-	local wide = { view = "agents", lane = "idle", cursor = { idle = 7 }, settings_rows = 50, settings_cols = 150 }
-	check("the idle lane is the last column", align(wide, plain, PATH) == "end")
-	wide.lane = "working"
-	check("another lane is not", align(wide, plain, PATH) == nil)
-	wide.lane, wide.settings_cols = "idle", 60
-	check("nor is a lane alone", align(wide, plain, PATH) == nil)
-	local columns = { k = "col", p = {}, c = { el("projects", { el("c1", { el("p1", nil, many) }), el("c2", { el("p2", nil, many) }) }) } }
-	wide.view, wide.cursor_file = "projects", "/s/1"
-	check("in Projects the last of the columns", align(wide, columns, "main.projects.c2.p2") == "end" and align(wide, columns, "main.projects.c1.p1") == nil)
+	local p = Fake.by_key(KeyMenu.layer(ui, nested), "sub").p
+	check("the marked row of a long submenu is in sight too", p.active == "level=12" and p.items[#p.items].id == "level=12" and #p.items * 28 <= (25 * 16 - 56) / 2)
+	check("under the row that goes back", p.items[1].id == "kmenu-back")
+	check("and the menu's own rows stay as they are", #levels == 12 and levels[1].id == "level=1" and #nested.c[1].c[1].c[1].c[1].p.actions.menu[4].items == 12)
 end
 
 T.done()

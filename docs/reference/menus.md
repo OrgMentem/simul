@@ -33,13 +33,16 @@ tab's. In Kit, `m` is **Move**.
 - `↑` and `↓` go from row to row.
 - A letter other than `m` goes to the next row that starts with it. `j` and
   `k` step if no row starts with them.
-- `→` or `⏎` opens a submenu, and `←` or `esc` leaves it.
+- `→` or `⏎` opens a submenu in place of the menu. After `→` its first row is
+  marked. After `⏎` no row is marked: go to one with `↓` or a letter. `←`,
+  `esc` or its title goes back.
 - `⏎` does what the marked row says. If the row opens a question, the
   question starts on **Cancel**: `→` goes to the button that confirms.
 - After `⏎` on a row, or in such a question, `⏎` does nothing more until you
   press another key, paste, click, or leave it for two seconds. So a held `⏎`
   does one thing only.
-- `esc` or `m` closes the menu. It also closes when the marked row goes away.
+- `m` closes the menu, and so does `esc` when no submenu is open. The menu
+  also closes when the marked row goes away.
 
 A menu that `m` opened does not have the row that copies the text you hold,
 such as **Copy card text**.

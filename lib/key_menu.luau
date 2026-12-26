@@ -4,7 +4,9 @@
 -- node, held open, with the same rows. It is a layer anchored to the selected
 -- node: a card and its lane would cut it off. Tern leaves the keys of such a
 -- menu to the plugin: ↑ ↓ (and j k), ← → for a submenu, the first letter of a
--- row, ⏎, and esc or m to close. The menu is found in the drawn tree, so it has
+-- row, ⏎, and esc or m to close. A submenu takes the menu's place, under a row
+-- that goes back: Tern fits the first level alone into the window, so one beside
+-- it can lie out of sight. The menu is found in the drawn tree, so it has
 -- the rows a right-click has at that moment. It belongs to what was selected as
 -- it opened: when the cursor is on anything else, it closes.
 --
@@ -92,10 +94,6 @@ local function place(state: Open, list: { Row }): number?
 	return nil
 end
 
-local function index(state: Open, list: { Row }): number
-	return place(state, list) or 1
-end
-
 -- Tern does not scroll its menu to the marked row, and gives a menu the room
 -- under or over its line: at least half the pane. So the rows above go, as in
 -- a scroll, until the marked one is surely in sight.
@@ -108,13 +106,14 @@ local function height(ui: any, item: any): number
 	return if type(item) ~= "table" then SEP_PX elseif item.header ~= nil then LINE_PX elseif item.detail ~= nil then RICH_PX elseif ui.return_touch then TOUCH_PX else ROW_PX
 end
 
--- `items` without the first ones, so that the row `name` ends within `room`;
--- and where it ends then.
-local function tail(ui: any, items: { any }, name: string?, room: number): ({ any }, number)
+local function cut(ui: any, state: Open, items: { any }): { any }
+	if ui.settings_rows == nil or state.at == nil then return items end
+	local room = (ui.settings_rows * CELL_PX - ANCHOR_PX) / 2 - PAD_PX
+	if state.group ~= nil then room -= ROW_PX end -- the row that goes back stays
 	local need, at = 0, #items
 	for i, item in items do
 		need += height(ui, item)
-		if type(item) == "table" and item.header == nil and (if item.items ~= nil then item.label else item.id) == name then
+		if type(item) == "table" and item.header == nil and (if item.items ~= nil then item.label else item.id) == state.at then
 			at = i
 			break
 		end
@@ -124,27 +123,19 @@ local function tail(ui: any, items: { any }, name: string?, room: number): ({ an
 		need -= height(ui, items[from])
 		from += 1
 	end
-	return if from == 1 then items else table.move(items, from, #items, 1, {}), need
-end
-
-local function cut(ui: any, state: Open, items: { any }): { any }
-	if ui.settings_rows == nil then return items end
-	local room = (ui.settings_rows * CELL_PX - ANCHOR_PX) / 2 - PAD_PX
-	if state.group == nil then return (tail(ui, items, state.at, room)) end
-	-- An open submenu starts level with its row, and must end in the room too.
-	local out = table.clone(items)
-	for i, item in out do
-		if type(item) ~= "table" or item.items == nil or item.label ~= state.group then continue end
-		local rows, need = tail(ui, item.items, state.at, room)
-		item = table.clone(item)
-		item.items, out[i] = rows, item
-		return (tail(ui, out, state.group, room - need + height(ui, item)))
-	end
-	return items
+	return if from == 1 then items else table.move(items, from, #items, 1, {})
 end
 
 local function mark(state: Open, row: Row)
 	state.at = if row.items ~= nil then row.label else row.id
+end
+
+local function go_back(state: Open)
+	state.at, state.group = state.group, nil
+end
+
+local function step_to(state: Open, list: { Row }, at: number, by: number)
+	mark(state, list[if at == 0 and by < 0 then #list else (at - 1 + by) % #list + 1])
 end
 
 -- Whether the key was the menu's, and the id of the row it took.
@@ -160,30 +151,31 @@ function KeyMenu.key(ui: any, key: any): (boolean, string?)
 		open[ui] = nil
 		return true, nil
 	end
-	local at = index(state, list)
+	-- 0: nothing is marked, as in a submenu that ⏎ or a click opened.
+	local at = place(state, list) or 0
 	local name = key.name
 	local letter = if type(name) == "string" and #name == 1 then string.lower(name) else nil
 	if letter == "m" then
 		open[ui] = nil
 	elseif name == "escape" or name == "esc" then
-		if state.group ~= nil then
-			state.at, state.group = state.group, nil
-		else
-			open[ui] = nil
-		end
+		if state.group ~= nil then go_back(state) else open[ui] = nil end
 	elseif name == "enter" or name == "right" then
 		local row = list[at]
-		if row.items ~= nil then
-			state.group = row.label
-			mark(state, rows(row.items)[1])
+		if row == nil then
+			if name == "right" then mark(state, list[1]) end
+		elseif row.items ~= nil then
+			-- Tern does not mark the repeats of a held key: after ⏎ no row is
+			-- marked, so a held one runs none.
+			state.group, state.at = row.label, nil
+			if name == "right" then mark(state, rows(row.items)[1]) end
 		elseif name == "enter" then
 			open[ui] = nil
 			return true, row.id
 		end
 	elseif name == "left" then
-		if state.group ~= nil then state.at, state.group = state.group, nil end
+		if state.group ~= nil then go_back(state) end
 	elseif name == "down" or name == "up" then
-		mark(state, list[(at - 1 + (if name == "down" then 1 else -1)) % #list + 1])
+		step_to(state, list, at, if name == "down" then 1 else -1)
 	elseif letter ~= nil then
 		for step = 1, #list do
 			local row = list[(at - 1 + step) % #list + 1]
@@ -194,19 +186,39 @@ function KeyMenu.key(ui: any, key: any): (boolean, string?)
 		end
 		-- With no such row, j and k step.
 		if letter == "j" or letter == "k" then
-			mark(state, list[(at - 1 + (if letter == "j" then 1 else -1)) % #list + 1])
+			step_to(state, list, at, if letter == "j" then 1 else -1)
 		end
 	end
 	return true, nil
 end
 
+-- Each level is a node of its own: Tern closes the one that a pointer picks in.
+local function node_key(state: Open): string
+	return if state.group ~= nil then "sub" else "menu"
+end
+
 -- An event while the menu is open: whether it is the menu's own. A row that a
--- pointer took arrives as the act its right-click menu sends, and closes it.
+-- pointer took arrives as the act its right-click menu sends, and closes it;
+-- a submenu's row and the row that goes back stay in the menu.
 function KeyMenu.event(ui: any, ev: any): boolean
-	if open[ui] == nil then return false end
-	local own = string.find(ev.id or "", ".kmenu.", 1, true) ~= nil
-	if own or ev.ev == "action" or ev.ev == "select" or ev.ev == "focus" then open[ui] = nil end
-	return own and ev.ev == "toggle"
+	local state = open[ui]
+	if state == nil then return false end
+	local own = string.match(ev.id or "", "%.kmenu%.(.+)$")
+	if own ~= nil and ev.ev == "action" then
+		local act, value = string.match(ev.act or "", "^([^=]+)=(.*)$")
+		act, value = act or ev.act, value or ev.value
+		if act == "kmenu-open" and state.group == nil then
+			state.group, state.at = value, nil
+			return true
+		elseif act == "kmenu-back" then
+			if state.group ~= nil then go_back(state) end
+			return true
+		end
+	end
+	-- The level that a pointer left says that it closed.
+	if own ~= nil and ev.ev == "toggle" and own ~= node_key(state) then return true end
+	if own ~= nil or ev.ev == "action" or ev.ev == "select" or ev.ev == "focus" then open[ui] = nil end
+	return own ~= nil and ev.ev == "toggle"
 end
 
 local function menu_in(node: any, prefer: string?): { any }?
@@ -235,15 +247,6 @@ local function at_path(node: any, keys: { string }, at: number): any?
 		if found ~= nil then return found end
 	end
 	return nil
-end
-
--- Whether the node at `path` is in the last of several columns: a submenu has
--- no room on its right, and Tern does not turn one round in an open menu.
-local function in_last_column(ui: any, main: any, path: string): boolean
-	if ui.view ~= "projects" then return ui.lane == "idle" and not C.narrow(ui.settings_cols, ui.settings_rows) end
-	local head, n = string.match(path, "^main%.(.-%.c)(%d+)%.")
-	if head == nil or n == nil or n == "1" then return false end
-	return at_path(main, string.split(head .. tostring((tonumber(n) :: number) + 1), "."), 1) == nil
 end
 
 local function found_at(main: any, state: Open, path: string): (any?, { any }?)
@@ -283,19 +286,26 @@ function KeyMenu.layer(ui: any, main: any): any?
 		open[ui] = nil
 		return nil
 	end
-	mark(state, list[index(state, list)])
-	-- Tern marks a row by its id. Submenus share one, so each gets its own
-	-- (they are no acts); `active` opens the submenu that holds the row.
 	local shown: { any } = {}
-	local active = state.at
-	for i, item in cut(ui, state, items) do
-		if type(item) == "table" and item.items ~= nil then
-			item = table.clone(item)
-			item.id = "kmenu-group-" .. i
-			if state.group == nil and item.label == state.at then active = item.id end
+	if state.group ~= nil then
+		for _, item in items do
+			if type(item) == "table" and item.items ~= nil and item.label == state.group then
+				shown = table.clone(cut(ui, state, item.items))
+				table.insert(shown, 1, { id = "kmenu-back", label = item.label, icon = "arrow-left" })
+				break
+			end
 		end
-		table.insert(shown, item)
+	else
+		if state.at == nil then mark(state, list[1]) end
+		for _, item in cut(ui, state, items) do
+			if type(item) == "table" and item.items ~= nil then
+				item = { id = "kmenu-open=" .. item.label, label = item.label, icon = item.icon, keys = { "right" } }
+			end
+			table.insert(shown, item)
+		end
 	end
+	local active = state.at
+	if state.group == nil and list[place(state, list) :: number].items ~= nil then active = "kmenu-open=" .. tostring(state.at) end
 	-- An open card is as high as its lane: the menu hangs under its header.
 	local anchor = path
 	for _, child in (node :: any).c or {} do
@@ -304,7 +314,7 @@ function KeyMenu.layer(ui: any, main: any): any?
 	return U.node("col", nil, { U.node("overlay", {
 		key = "kmenu", role = "ar.kmenu", anchor = { node = anchor, side = "below" }, size = "sm", head = "",
 	}, {
-		U.node("menu", { key = "menu", items = shown, open = true, active = active, align = if in_last_column(ui, main, path) then "end" else nil, trigger = "quiet", icon = "more", title = "Menu" }),
+		U.node("menu", { key = node_key(state), items = shown, open = true, active = active, trigger = "quiet", icon = "more", title = "Menu" }),
 	}) })
 end
 

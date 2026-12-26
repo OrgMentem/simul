@@ -2048,8 +2048,13 @@ function Cases.held_sends(R)
 		held(300)
 		frame()
 		check("Return opens a submenu", KeyMenu.is_open(r.ui))
-		held(300)
-		check("and a quick second one takes its row", not KeyMenu.is_open(r.ui))
+		local sent_by_hold = #r.outbox
+		held(1800)
+		for _ = 1, 20 do held(90) end
+		check("and its repeats run no row", KeyMenu.is_open(r.ui) and #r.outbox == sent_by_hold)
+		press("down")
+		held(100)
+		check("a marked row runs at once", not KeyMenu.is_open(r.ui))
 		press("m")
 		local renders, render = 0, H.cx.render
 		H.cx.render = function(...) renders += 1; return render(...) end

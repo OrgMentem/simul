@@ -15,7 +15,7 @@ local agents = { { pane = PANE, state = "working", omp_session_file = Net.FILE }
 
 local function world()
 	local net = Net.new()
-	Service.install(net.there)
+	Service.install(net.there, function() return false end)
 	local remote = Remote.new(net.here)
 	Window.step(net.here, net.cx, {}) -- forgets the world before
 	-- One window step and everything it leads to.
@@ -371,7 +371,7 @@ end
 do
 	-- What another machine may ask of this host.
 	local net = Net.new()
-	Service.install(net.there)
+	Service.install(net.there, function() return false end)
 	local function ask(data)
 		local out = nil
 		net.cx.hosts:send(1, data):next(function(value) out = value end)
@@ -446,7 +446,7 @@ do
 	-- Two hosts run copies of one session.
 	local net, _, step = world()
 	local two = Net.new()
-	Service.install(two.there)
+	Service.install(two.there, function() return false end)
 	local first, second = net.cx.hosts, two.cx.hosts
 	two.queue, two.cx = net.queue, net.cx
 	local list, send = first.list, first.send
@@ -555,7 +555,7 @@ do
 	local events, timers = {}, {}
 	local api = { on = function(name) if name == "review_changed" then error("unknown event") end end, runtime = { os = "macos" },
 		timer = function(_, fn) table.insert(timers, fn) end, now = function() return 0 end, log = { warn = function(...) table.insert(events, { ... }) end } }
-	Window.start(api, function() return agents end)
+	Window.start(api, function() return agents end, function() return false end)
 	table.remove(timers, 1)(net.cx)
 	check("a Tern without 1.0.3's event is an older one", #net.sent == 0 and Window.status(PANE).state == "here" and #events == 0)
 	local other, _, step = world()

@@ -22,14 +22,15 @@ schema = 1
 id = "simul"
 name = "Simul for a remote host"
 version = "$version"
-description = "Lets Simul on another machine show the omps of this host. It writes only the turns of a conversation you open, beside omp's feed."
+description = "Lets Simul on another machine show the omps of this host. Beside omp's feed it writes the turns of a conversation you open, and the messages between agents of the two hosts that you allow."
 host = "host.luau"
 TOML
 cat > "$out/host.luau" <<'LUA'
 --!strict
-require("./lib/remote_service").install(tern)
+-- This part of Simul has no settings: the one that shows this host decides.
+require("./lib/remote_service").install(tern, function() return true end)
 LUA
-for module in remote_service transcript_reader deadline history_run omp_binary; do cp "$root/lib/$module.luau" "$out/lib/"; done
+for module in remote_service remote_mail inspect transcript_reader deadline history_run omp_binary; do cp "$root/lib/$module.luau" "$out/lib/"; done
 cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/history.ts" "$root/omp/install.sh" "$out/omp/"
 cp "$root/tools/omp-agent-dir.sh" "$out/tools/"
 cp "$root/tools/remote-setup.sh" "$out/install.sh"

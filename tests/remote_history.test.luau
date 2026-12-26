@@ -42,7 +42,7 @@ local function world(script)
 		return (if script ~= nil then script(net, argv) else nil) or { status = 0, stdout = "", stderr = "" }
 	end
 	net.here.log.warn = function() end -- (A read that fails says so.)
-	Service.install(net.there)
+	Service.install(net.there, function() return false end)
 	local remote = Remote.new(net.here)
 	Window.step(net.here, net.cx, {})
 	net.put(Net.feed(os.time()))
@@ -307,7 +307,7 @@ do
 	-- An older Simul there answers no such request, so none goes.
 	for _, says in { false, Service.HISTORY + 1 } do
 		local net = Net.new()
-		Service.install(net.there)
+		Service.install(net.there, function() return false end)
 		local hook = net.hooks.there[1]
 		net.hooks.there[1] = function(ev)
 			local out = hook(ev)
@@ -392,7 +392,7 @@ do
 	local net = Net.new()
 	net.files["/home/dev/.bun/bin/omp"] = "omp"
 	net.files["/etc/secret.json"] = "{}"
-	Service.install(net.there)
+	Service.install(net.there, function() return false end)
 	net.put(Net.feed(os.time()))
 	local function send(data)
 		local out

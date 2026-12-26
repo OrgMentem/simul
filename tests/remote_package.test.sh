@@ -14,7 +14,7 @@ if grep -Eq '^(styles|window)' "$dir/out/plugin.toml"; then echo 'FAIL it has a 
 cat > "$dir/out/check.luau" <<'LUA'
 local hooked = false
 local api = { getenv = function() return "/home/x" end, on = function(name) hooked = name == "message" end }
-assert(require("./lib/remote_service").install(api) and hooked)
+assert(require("./lib/remote_service").install(api, function() return true end) and hooked)
 LUA
 (cd "$dir/out" && luau check.luau)
 for module in $(sed -n 's|.*require("./\([a-z_]*\)").*|\1|p' "$dir"/out/lib/*.luau); do

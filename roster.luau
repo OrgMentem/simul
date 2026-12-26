@@ -444,6 +444,7 @@ local function read_settings(raw: any): C.Settings
 		update_check = base.update_check,
 		update_auto = base.update_auto,
 		keep_awake = base.keep_awake,
+		remote_messages = base.remote_messages,
 		bar_hide = base.bar_hide,
 		phone_return = base.phone_return,
 		follow_focus = base.follow_focus,
@@ -489,7 +490,7 @@ end
 local function settings_sig(s: C.Settings): string
 	return table.concat({
 		tostring(s.sound), tostring(s.all_windows), tostring(s.other_lanes), tostring(s.auto_dismiss), tostring(s.ask_marks), tostring(s.update_check),
-		tostring(s.update_auto), tostring(s.keep_awake),
+		tostring(s.update_auto), tostring(s.keep_awake), tostring(s.remote_messages),
 		tostring(s.bar_hide), tostring(s.phone_return), tostring(s.follow_focus), tostring(s.arrival_banner), tostring(s.tern_banners),
 		tostring(s.return_key),
 		tostring(s.classify_model),

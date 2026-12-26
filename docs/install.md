@@ -243,6 +243,25 @@ omp's feed link on that host points into Tern's copy of the plugin. Before you
 remove the plugin from Tern there, delete that link:
 `sh "$(tern plugin dir)/simul/omp/install.sh" --remove`, then restart omp.
 
+### Agents that message another host
+
+An agent can ask an agent on another host for help, and get its answer. Turn
+on **Settings › Replies › Messages between hosts** on this computer; it is off
+by default. Then ask an agent, for example, "ask the agent on nas what is in
+the log". It sees the title, folder and state of each agent there.
+
+This works both ways: agents on the other host see the agents of this
+computer and can start turns here. An agent reads such a message as coming
+from another agent, never from you. Turn the setting on only if you trust the
+agents on every host that your windows show.
+
+- The other host needs the part of Simul [above](#show-agents-on-another-host),
+  and agents that started after you installed it. If the full Simul is
+  installed there, turn the setting on there too.
+- A window carries the messages. It must be open, and show the omp there.
+- If no window takes a message within 20 seconds, or the other agent has
+  ended, the sending agent is told so. A hibernated agent wakes.
+
 ### Add spheres to omp
 
 With omp, the optional spheres extension gives each session the tools and

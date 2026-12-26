@@ -1267,7 +1267,8 @@ A card asks for the pages it draws and up to 128 KB on each side of them.
 **The other host** reads only the files of a session it is asked for by ID:
 the feed, the form, the transcript and the conversation's files, and the
 transcript only when the feed's `session_file` ends in that ID. It writes only
-the conversation's files, in `history/<session>/` beside the feed.
+the conversation's files, in `history/<session>/` beside the feed, and the
+messages of §10.1.
 
 **This machine** trusts nothing it gets. Of a conversation it takes only the
 fields that `TURN` and `UNIT` in lib/remote_history.luau name, of a feed only
@@ -1283,3 +1284,49 @@ Its pane numbers mean other panes here, so `pane`, `lineage`, the envelopes,
 turn's times stay the host's in the host half, as in its transcript; the
 window moves them (`TurnFacts.remote`). A difference over 30
 seconds is refused.
+
+### 10.1 Messages between two hosts
+
+With the `remote_messages` setting on, a window also carries `simul_message`
+(§9) between this machine and each host whose omps it shows. Both host halves
+run the same code (lib/remote_mail.luau); neither opens a connection. Each
+asks its own setting before it takes or gives anything; the package for a
+remote host has none and says yes. A `remote_feed` answer with `mail` comes
+from a host that takes such messages in that version.
+
+```text
+window -> its own host half   remote_mail       the agents there; what the other host answered last
+       <-                     { id, fresh, done, deliver }   what became of its messages; the ones that wait here
+window -> the other host      remote_mail       the agents here; that answer
+       <-                     the same
+```
+
+A window looks every 2 seconds. It goes on at once, at most 8 times, while a
+message was decided or goes for the first time (`fresh`). One exchange takes 4 messages each way. `id` is
+this machine's own name on the other host (`remote/id`): two computers can
+have one host name.
+
+A pane number names nothing on another host: two Terns give out the same ones,
+and a window numbers another host's panes itself. So messages name omp
+sessions, and each host gives every agent of another host a number of its own,
+made from that host and the session (`Mail.address`, from 2^52 + 2^51 up). Its
+omps use it as a pane id: `to`, `from_pane`, `hands`.
+
+| Item | Value |
+| --- | --- |
+| Folder | `<feed folder>/remote/`: `id`, `peers/`, `outbox/<host>/`, `seen/<host>/` and `wake/`. More than one host half can run, and stop at any step, so all state is in files whose creation or rename has one winner. |
+| Agents | `peers/<host>~<window>.json`: `{ at, host, agents: [{ pane, session, title, state, cwd }] }` that this window shows there, written on a change and every 20 s. The tool puts the files together, and sends only while an `at` is under 60 s old: else no window carries messages. |
+| Message | `outbox/<host>/<name>.json`, named as in §9: `{ id, from_session, from_title, to_session, kind, expects_reply, reply_to?, body }`. `kind` is `request`, `reply` or `message`; a task or a report goes to no other host. `body` is at most 256 KiB. |
+| Receipt | The host half renames `<name>.json` to `<name>.json.sent`, then sends it. When the other host says what became of it, it links `<name>.json.done` (`{ ok, reason? }`; the first answer stands) and removes `.sent`. The tool waits 20 s for `.done`, then removes `<name>.json`: when it could, the message never went, and the tool fails; else it says that no word came back. The tool removes `.sent` before `.done`, so nothing goes again after an answer. A message with no word for 10 minutes is dropped; one for a host that no window shows any more, after a day. |
+| Once | A lost answer makes a side send again, so the receiving host decides each message once. `seen/<host>/<session>~<id>/` appears whole, with the message as `msg`; the rename of `msg` into the inbox delivers it, and the rename to `no` (or a folder with `no`, why) refuses it. Each later copy gets that answer, also once the receiver has ended or started again. It keeps this for a day, and refuses a message written over 20 minutes ago. |
+| Delivery | Into the inbox of §9 with `from_host`, only for a session whose live feed has `inbox: 2`. For one with no live omp it looks for a hibernated pane of that session in `tern inspect`, window by window, and runs `tern wake`; the message waits on the sending host until the omp's feed is live, at most 45 s (`wake/<session>`). For 45 s more, each message for that omp is refused. "Delivered" means it is in the inbox: the tool does not learn when the turn takes it. |
+
+The prompt names the sender as `agent N on the host H`. The envelope is as in
+§4.3. A remote agent joins no crew: the sender's card does not wait for the
+answer, and an agent that answers another host's request goes to Idle, as after
+an answer to a local one.
+
+What this lets a host do is start a turn here with a prompt that omp records as
+another agent's. The fields of a message are taken one by one (`Mail.message`).
+The receiver's side names the host; which agent there wrote, and its title, is
+what that host says.

@@ -4,12 +4,15 @@
 -- sessions by id and never a path: the files are the session's own feed, its
 -- open form, the transcript that feed names, and the conversation that
 -- omp/history.ts makes of it in a folder beside the feed. That folder is all
--- it writes.
+-- it writes, besides the messages that you let agents of two hosts send each
+-- other (lib/remote_mail.luau).
 -- Kept small: `tools/remote-package` ships it to hosts without the rest of
 -- Simul.
 local Deadline = require("./deadline")
+local Mail = require("./remote_mail")
 local Reader = require("./transcript_reader")
 local Run = require("./history_run")
+local Inspect = require("./inspect")
 local omp_binary = require("./omp_binary")
 
 local Service = {
@@ -71,7 +74,9 @@ function Service.slice(raw: string, from: number, room: number): string
 	return string.sub(raw, from + 1, to)
 end
 
-function Service.install(api: any): boolean
+-- `mails`: whether agents of another host can write to the ones here
+-- (lib/remote_mail.luau).
+function Service.install(api: any, mails: () -> boolean): boolean
 	local dir = Run.feed_dir(api)
 	local alive: { [number]: { at: number, live: boolean } } = {}
 
@@ -131,7 +136,7 @@ function Service.install(api: any): boolean
 				local seen = alive[pid]
 				if seen ~= nil then rows[session].live = seen.live end
 			end
-			return { v = Service.VERSION, now = os.time(), history = Service.HISTORY, sessions = rows }
+			return { v = Service.VERSION, now = os.time(), history = Service.HISTORY, mail = if mails() then Mail.VERSION else nil, sessions = rows }
 		end
 		if #pids == 0 then return answer() end
 		local started = pcall(api.process.run, { "/bin/ps", "-p", table.concat(pids, ","), "-o", "pid=" }, { timeout_ms = 2000 }, function(result: any)
@@ -206,14 +211,15 @@ function Service.install(api: any): boolean
 		return if started then nil else failed(err)
 	end
 
-	return (pcall(api.on, "message", function(ev: any): any
+	local heard = pcall(api.on, "message", function(ev: any): any
 		local data = ev.data
 		if type(data) ~= "table" or (data.op ~= "remote_feed" and data.op ~= "remote_read" and data.op ~= "remote_history") then return nil end
 		if data.v ~= Service.VERSION then return { v = Service.VERSION, error = "version" } end
 		if data.op == "remote_history" then return history(ev, data) end
 		if data.op == "remote_read" then return read(ev, data) end
 		return feeds(ev, if type(data.sessions) == "table" then data.sessions else {})
-	end))
+	end)
+	return heard and Mail.install(api, function() return Inspect.cli(api) end, mails)
 end
 
 return Service

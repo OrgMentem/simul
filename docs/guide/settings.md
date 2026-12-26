@@ -152,6 +152,12 @@ times from up to 20 recent calls with your selection, the highest output
 token count when available, and how many answers Simul dropped. Each call
 limits output to 4,000 tokens.
 
+### Agents
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| Messages between hosts | Off | With omp, lets agents on this computer and agents on the other hosts in your windows find and message each other. A message can start a turn. See [Agents that message another host](../install.md#agents-that-message-another-host). |
+
 ### Cold cache
 
 With omp, these settings control when a reply shows a cost warning or asks

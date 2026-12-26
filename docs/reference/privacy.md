@@ -57,6 +57,13 @@ Simul sends no credentials and no data about you or your agents.
 **Update** downloads the release from the same public repository.
 If you turn on **Install updates automatically**, Simul can also download and install minor and patch versions without asking each time.
 
+## Messages between hosts
+
+[**Messages between hosts**](../guide/settings.md#agents) is off by default.
+When it is on, each host that your windows show gets the title, folder, state
+and session ID of the agents on this computer, and the messages that agents
+send there. They travel over Tern's connection to that host.
+
 ## Kit source updates
 
 For each source that you added to [Kit](../guide/kit.md), Kit asks its Git host for a new version once a day and downloads it.

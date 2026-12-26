@@ -1710,6 +1710,9 @@ export type Settings = {
 	-- Tern does not hibernate the agents in Needs you (lib/keep_awake.luau);
 	-- on by default.
 	keep_awake: boolean,
+	-- Agents of this machine and of another host write to each other
+	-- (lib/remote_mail.luau); off by default.
+	remote_messages: boolean,
 	return_key: string?,
 	-- The model or omp role the classifier asks, or `off` for the phrase rules
 	-- alone (Contracts.CHOICES); the host half reads it for each finished turn.
@@ -1750,7 +1753,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, bar_hide = true, phone_return = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, remote_messages = false, bar_hide = true, phone_return = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1793,6 +1796,9 @@ function simul.settings(raw: any): Settings
 	if type(raw.keep_awake) == "boolean" then
 		out.keep_awake = raw.keep_awake
 	end
+	if type(raw.remote_messages) == "boolean" then
+		out.remote_messages = raw.remote_messages
+	end
 	if type(raw.bar_hide) == "boolean" then
 		out.bar_hide = raw.bar_hide
 	end
@@ -1823,6 +1829,8 @@ function simul.toggle(settings: Settings, name: string): Settings
 		out.update_auto = not settings.update_auto
 	elseif name == "keep_awake" then
 		out.keep_awake = not settings.keep_awake
+	elseif name == "remote_messages" then
+		out.remote_messages = not settings.remote_messages
 	elseif name == "bar_hide" then
 		out.bar_hide = not settings.bar_hide
 	elseif name == "phone_return" then

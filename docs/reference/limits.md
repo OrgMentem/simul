@@ -386,6 +386,7 @@ See [Simul keys](keys.md) for lane navigation and
 - An omp on another host shows its prompt, to-dos, tools and conversation only if [a part of Simul is installed there](../install.md#show-agents-on-another-host) and the clocks differ by at most 30 seconds.
 - The window brings that data. While no window that shows the host is open, those cards do not change. A part of an old turn that has not come yet says **Reading this turn**.
 - If the part of Simul on that host sends no conversations, or in another form than this version reads, its cards show the newest turn alone. [Update it there](../install.md#show-agents-on-another-host).
+- With [messages between hosts](../install.md#agents-that-message-another-host), an agent that asks another host does not show as waiting for the answer. Subagents, workers' reports and tasks do not go to another host, nor does a message over 256 KB. An agent there that resumed a renamed session file cannot be reached.
 - An agent on another host joins no crew. The rewind on its card, a cold return with a summary and **Changed by** do not work there.
 - The card of an agent on another host offers no **Run** and shows no pictures. A link to a file opens the file of that path on this computer.
 - More than one window can announce the same remote pane.

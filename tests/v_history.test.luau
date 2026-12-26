@@ -511,6 +511,26 @@ do
 	check("the first drag from the start releases that turn", c.ui.history.cards[7].at == nil)
 	c.act("hist-list", "7:1")
 	check("its list draws a part, with a way to the rest", #Fake.by_class(parts(c), "ar-hist-row") < 80 and button_with(parts(c), "hist-around=7:61") ~= nil)
+
+	-- The first page hits the byte limit, but its folded turns fit on screen.
+	local short = table.clone(index)
+	short.turns, short.pages, short.last = {}, {}, "u35"
+	table.move(index.turns, 1, 35, 1, short.turns)
+	table.move(index.pages, 1, 35, 1, short.pages)
+	short.turns[35] = table.clone(index.turns[35])
+	short.turns[35].at = NOW - 100
+	short.pages[2] = { id = "p2", first = 2, last = 2, bytes = V.JOIN_BYTES }
+	local live = card("SHORT", { prompt = "Turn 35", started = NOW - 100, text = "Reply 35" },
+		{ session = "s1", index = short, pages = pages, wanted = {}, ran = true })
+	live.draw()
+	live.settle()
+	live.act("hist-to", "7:1")
+	local first = live.settle()
+	check("folded history fills past the first byte limit without a drag", has(first, "Reply 5") and not has(first, "Reply 35"))
+	live.scroll(3100, 3400)
+	check("the final page joins without pulling the reader to the newest turn", has(live.settle(), "Reply 35") and live.box.c[1].p.stick == nil)
+	live.scroll(4100, 4400)
+	check("reaching the actual end restores following", live.box.c[1].p.stick == "end")
 end
 
 -- A very long one: the index has the newest turns only.

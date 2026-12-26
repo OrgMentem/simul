@@ -441,8 +441,12 @@ local function begin(st: St, at: number?, dir: number?)
 	renew(st, at)
 	local total = total_of(st)
 	st.first = reach(st, math.min(total, st.first), -1)
-	if st.upto ~= nil then st.upto = reach(st, math.floor(st.from), 1) + 0.5 end
-	st.joined = true
+	-- The first turn needs no placement. Keep its automatic forward join:
+	-- a byte-heavy page of folded work can fit without a scroll report.
+	if st.from ~= 1 or st.upto == nil then
+		if st.upto ~= nil then st.upto = reach(st, math.floor(st.from), 1) + 0.5 end
+		st.joined = true
+	end
 	if (st.first < math.ceil(st.from) or (st.opener and st.from >= total)) and (st.began or not st.pin or st.cut ~= nil) then
 		st.land = true
 	end
@@ -1832,7 +1836,9 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 		end
 	end
 	st.top, st.high, st.from_end, st.content, st.grew = top, high, height - top, height, nil
-	st.off = height - top > high + 1
+	-- The bottom of a partial page is not the end. Do not follow the
+	-- newest turn when the final page joins below the reader.
+	st.off = st.upto ~= nil or height - top > high + 1
 	local at, away = st.at, st.away
 	if at ~= nil and not st.listed then
 		-- A jump to the first turn has no placement scroll: the first

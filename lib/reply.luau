@@ -178,10 +178,12 @@ function Reply.own_warning(from: any, text: string): boolean
 		and (from.sent_text == nil or string.find(text, from.sent_text, 1, true) ~= nil)
 end
 
--- Whether a row above the field holds `text`, which may have arrived.
+-- Whether a row above the field holds `text`, which may have arrived. (omp
+-- takes the spaces at its ends away.)
 function Reply.unsure_row(draft: C.Draft, text: string): boolean
+	local words = string.match(text, "^%s*(.-)%s*$")
 	for _, flight in draft.flights or {} do
-		if flight.state == "unconfirmed" and flight.text == text then return true end
+		if flight.state == "unconfirmed" and string.match(flight.text, "^%s*(.-)%s*$") == words then return true end
 	end
 	return false
 end

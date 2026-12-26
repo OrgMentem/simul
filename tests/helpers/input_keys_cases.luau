@@ -1312,6 +1312,13 @@ local function unsure_row(R)
 	check("a quick action that may have arrived asks once more", sent() == "" and draft.armed ~= nil and draft.buf.text == "mine", sent())
 	R.perform(r, "quick", "105:1")
 	check("and goes at the second press", sent() == "/skill:review" and draft.buf.text == "mine", sent())
+	-- The same words typed again ask too; other words go at once.
+	for _, words in { "/skill:review ", "/skill:review more" } do
+		r.outbox, draft.armed, draft.id, draft.sent_text, draft.state, draft.beside = {}, nil, nil, nil, "draft", nil
+		Reply.replace(draft, words)
+		R.send(r, 105)
+		check("typed again: '" .. words .. "'", (sent() == "") == (words == "/skill:review "), sent())
+	end
 end
 
 -- Return while the last send is on its way: the text stays, and you hear why.

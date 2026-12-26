@@ -2281,6 +2281,19 @@ do
 	check("with nobody waiting the root is all clear", string.find(Fake.by_key(clear_root, "app").p.class, "is-all-clear", 1, true) ~= nil)
 	local clear = Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner.empty")
 	check("the all-clear panel says nothing waits on you", clear ~= nil and clear.p.title == "All clear")
+	check("a narrow screen's all-clear panel opens Idle, and a wide one's says nothing more", clear.c ~= nil and #clear.c == 1 and Fake.act(clear.c[1]) == "lane=idle"
+		and Fake.has_class(clear.c[1], "is-hist-narrow") and Fake.text(clear.c[1]) == "3 idle")
+	local nobody = table.clone(calm.list)
+	nobody.agents, nobody.crews, nobody.background = {}, nil, nil
+	nobody.facts = table.clone(nobody.facts)
+	nobody.facts.counts = { needs = 0, working = 0, idle = 0 }
+	local first = Fake.path(app_of(ctx_of({ list = nobody })), "main.app.body.lanes.inner.empty")
+	check("with no agent and nothing closed the view offers the first one", first ~= nil and first.p.title == "No agents running" and first.c ~= nil and Fake.act(first.c[1]) == "sheet-new")
+	local before = ctx_of({ list = nobody })
+	before.recent_closed = { rows = { { id = 1, file = "/s/1", title = "Old", cwd = "/w", at = before.now - 60 } }, open = false, all = false, new = false }
+	first = Fake.path(app_of(before), "main.app.body.lanes.a.needs.body.inner.empty")
+	check("beside closed sessions Needs you says so, and offers both ways on", first ~= nil and first.p.title == "No agents running" and #first.c == 2
+		and Fake.act(first.c[1]) == "sheet-new" and Fake.act(first.c[2]) == "rc-show")
 	check("the all-clear needs lane holds only its panel and backdrop", #Fake.path(clear_root, "main.app.body.lanes.a.needs.body.inner").c == 2 and Fake.has_class(Fake.path(clear_root, "main.app.body.lanes.a.needs"), "is-empty"))
 	check("a busy roster has no all-clear panel and is not all clear", Fake.path(busy, "main.app.body.lanes.a.needs.body.inner.empty") == nil and string.find(Fake.by_key(busy, "app").p.class, "is-all-clear", 1, true) == nil)
 end
@@ -2641,7 +2654,7 @@ do
 	empty.list.agents = {}
 	empty.list.facts.counts = { needs = 0, working = 0, idle = 0 }
 	local none = Lanes.render(empty)
-	check("with no agents the lanes say how to start one", Fake.by_key(none, "empty").p.text == "Use ＋ new agent to begin")
+	check("with no agents the lanes offer to start one", Fake.act(Fake.by_key(Fake.by_key(none, "empty"), "new")) == "sheet-new")
 	check("with no agents there are no lanes", Fake.by_key(none, "a") == nil)
 end
 

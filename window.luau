@@ -774,6 +774,17 @@ local function loads_extension(): boolean
 	return not (read and type(config) == "string" and string.find(config, "extension-module:simul-feed", 1, true) ~= nil)
 end
 
+-- The list is built often: one look at the disk holds for ten seconds.
+function Cross.no_extension(): boolean
+	local now = os.time()
+	local last = Cross.extension_look
+	if last == nil or now < last.at or now - last.at >= 10 then
+		last = { at = now, missing = not loads_extension() }
+		Cross.extension_look = last
+	end
+	return last.missing
+end
+
 -- The overlay only changes onStart; omp retains the user's worktree projects folder.
 -- Reuse the file across starts and reloads. A write failure must fail the
 -- start, not silently start in the original checkout.
@@ -1011,6 +1022,8 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 			local ok, found = pcall(mount_fs.exists, cwd .. "/.")
 			return ok and found == false and mount_fs.misses == misses
 		end,
+		bare = if fixture.enabled then fixture.bare else require("./lib/bare_omp").look,
+		no_extension = if fixture.enabled then fixture.no_extension else Cross.no_extension,
 		-- A safe point after each agent: a wait takes the next call's cx, and
 		-- a publish or a dismissal that came meanwhile stops this one.
 		pause = function(): boolean

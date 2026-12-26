@@ -1290,9 +1290,50 @@ local function form(st, sheet, field)
 	if field then st.focus(FIELD .. field) end
 end
 
-local function move(st, to, create)
-	local ops, seen = {}, {}
-	if create then table.insert(ops, { kind = "create", name = create }) end
+-- The sheet of a new sphere: its name, and the folder its projects are in. The
+-- folder starts as the projects folder this Simul knows (the setting, else
+-- SIMUL_ROOTS), else, for the first sphere, as the one that holds the most of
+-- the projects. Never the home folder: it would hold every project.
+local function new_sheet(st)
+	local tree, folder = st.snap.reg.tree or Spheres.fresh(), nil
+	for _, seed in st.entries or {} do
+		local path = Spheres.norm(J.get(seed, "projects_folder"), st.home)
+		if path and Spheres.find_projects_folder(tree, path, st.home) == nil then folder = path; break end
+	end
+	if folder == nil and #st.snap.reg.spheres == 0 then
+		local held, most = {}, 1
+		for _, card in st.snap.cards do
+			local path = Spheres.norm(card.root, st.home)
+			local parent = path and string.match(path, "^(.+)/[^/]+$")
+			if parent == nil or parent == st.home then continue end
+			held[parent] = (held[parent] or 0) + 1
+			if held[parent] > most then folder, most = parent, held[parent] end
+		end
+	end
+	return { kind = "new", field = buffer(), folder = buffer(folder and Spheres.short(folder, st.home)) }
+end
+
+-- A reason of Store.valid_folder as a sentence.
+local function sentence(why)
+	return string.upper(string.sub(why, 1, 1)) .. string.sub(why, 2) .. "."
+end
+
+-- The edits that make the sphere of that sheet; nil, and why, for a folder
+-- that no sphere can have.
+local function new_ops(st, sheet, name)
+	local ops = { { kind = "create", name = name } }
+	local folder = trim(sheet.folder.text)
+	if folder ~= "" then
+		local path, why = Store.valid_folder(folder, st.home)
+		if path == nil then return nil, sentence(why) end
+		table.insert(ops, { kind = "folder", sphere = name, path = path })
+	end
+	return ops
+end
+
+-- The edits that move the picks.
+local function place_picks(st, to, ops)
+	local seen = {}
 	for _, id in st.picks do
 		local card = st.snap.by_id[id]
 		if card == nil then continue end
@@ -1305,6 +1346,45 @@ local function move(st, to, create)
 		end
 		seen[pair] = true
 	end
+	return ops
+end
+
+-- How many projects of the board the open New sphere sheet brings into the
+-- sphere, by its folder and as picks, and why the folder cannot be used. One
+-- that another sphere takes stays there.
+function Mode.joins(st, sheet)
+	local text, last = trim(sheet.folder.text) .. "\0" .. table.concat(st.picks, "\0"), sheet.joined
+	if last and last.text == text and last.snap == st.snap then return last.count, last.why end
+	local out = { text = text, snap = st.snap, count = 0 }
+	sheet.joined = out
+	if text == "\0" then return 0, nil end
+	local tree = J.copy(st.snap.reg.tree) or Spheres.fresh()
+	-- A name no sphere has: the typed one can be half written.
+	local name = "new"
+	while st.snap.names[name] do name ..= "-1" end
+	local ops, why = new_ops(st, sheet, name)
+	local inverse
+	local resolve = snap_resolver(st)
+	-- As the write does: a placement can name a project through a link.
+	if ops then
+		inverse, why = Edits.apply(tree, { kind = "batch", ops = place_picks(st, name, ops) }, st.home, function(path) return resolve(path) or path end)
+	end
+	if not inverse then
+		out.why = why
+		return 0, why
+	end
+	local after = Spheres.canonical(parse(tree, st.home), resolve)
+	for _, card in st.snap.cards do
+		if group_for(card.facts, after, st.home) == name then out.count += 1 end
+	end
+	return out.count, nil
+end
+
+-- `with`: the edits that make a new sphere, before the picks move to it.
+local function move(st, to, create, with)
+	local ops = with or {}
+	if create and not with then table.insert(ops, { kind = "create", name = create }) end
+	place_picks(st, to, ops)
 	if #ops == 0 then return end
 	local verb = if create then "Create" elseif to == Mode.AUTO then "Auto" else "Move"
 	write(st, {
@@ -1381,7 +1461,7 @@ function Mode.typed_add(text, home)
 	local first = string.sub(typed, 1, 1)
 	if first == "/" or first == "~" then
 		local path, why = Store.valid_folder(typed, home)
-		if why then return nil, string.upper(string.sub(why, 1, 1)) .. string.sub(why, 2) .. "." end
+		if why then return nil, sentence(why) end
 		return { kind = "folder", value = path }, nil
 	end
 	if string.find(typed, "/", 1, true) and string.sub(typed, 1, 5) ~= "kata:" then
@@ -1932,6 +2012,12 @@ local function close_find(st)
 	st.focus("main.app")
 end
 
+-- The tour shows how to move projects between spheres: it waits for the first
+-- one, and stays off while the file is read only.
+function Mode.can_tour(st)
+	return st.reason == nil and #st.snap.reg.spheres > 0
+end
+
 local function tour_end(st)
 	st.tour = nil
 	Kv.shared(tern, TOUR_SEEN, 1)
@@ -1974,7 +2060,8 @@ function Mode.act(st, act, value, ev)
 		states[st.ui] = nil
 		st.focus("main.app")
 	elseif act == "sph:tour-end" then tour_end(st)
-	elseif act == "sph:tour-show" then st.tour = 1
+	elseif act == "sph:tour-show" then
+		if Mode.can_tour(st) then st.tour = 1 end
 	elseif act == "sph:clear" then
 		if st.draft then st.draft = nil else clear(st) end
 	elseif act == "sph:tour-back" then st.tour = st.tour_prev
@@ -2044,8 +2131,8 @@ function Mode.act(st, act, value, ev)
 		local name = string.match(v, "([^/]+)$") or v
 		write(st, { op = { kind = "hide", path = v, on = act == "sph:hide" }, verb = if act == "sph:hide" then "Hide" else "Show",
 			label = (if act == "sph:hide" then "Hide " else "Show ") .. name, control = "hide" })
-	elseif act == "sph:new" and not sheet and st.source.standalone then
-		form(st, { kind = "new", field = buffer() }, "field")
+	elseif act == "sph:new" and not sheet then
+		form(st, new_sheet(st), "field")
 	elseif act == "sph:discover" and sheet and sheet.kind == "edit" then
 		if not (v == "default" or v == "none" or v == "git" or v == "folders") or v == sheet.discover then return end
 		if st.save_draft then sheet.discover = v
@@ -2133,6 +2220,14 @@ function Mode.act(st, act, value, ev)
 			st.draft, st.sheet = next_draft, nil
 			st.focus("main.app")
 			apply_named(st, "apply")
+		elseif sheet.folder then
+			local ops, refused = new_ops(st, sheet, name)
+			if not ops then err(st, "create", refused); return end
+			-- One that does not exist yet can be made later; a file never holds projects.
+			local path = if ops[2] then Spheres.norm(ops[2].path, st.home) else nil
+			local ok, is_file = pcall(function() return path ~= nil and st.io.fs.exists(path) and not st.io.fs.exists(path .. "/.") end)
+			if ok and is_file then err(st, "create", "That is a file, not a folder."); return end
+			move(st, name, name, ops)
 		else move(st, name, name) end
 	elseif act == "sph:to" then select_target(st, v)
 	elseif act == "sph:apply" then apply_draft(st, "apply")
@@ -2291,6 +2386,11 @@ function Mode.key(st, key)
 			elseif sheet.kind == "new" then Mode.act(st, "sph:create")
 			elseif sheet.kind == "edit" then Mode.act(st, if st.save_draft then "sph:save" else "sph:commit") end
 		elseif st.draft then Mode.act(st, "sph:apply") end
+		return true
+	end
+	if plain and name == "tab" and sheet and sheet.kind == "new" and sheet.folder then
+		sheet.focus = if sheet.focus == "folder" then "field" else "folder"
+		st.focus(field_path(sheet.focus))
 		return true
 	end
 	if plain and name == "tab" and sheet and sheet.kind == "edit" then

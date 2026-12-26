@@ -84,6 +84,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `j` `k` | Card (also ↑ ↓) |
 | `;` `'` | Previous or next in the crew |
 | `⏎` | Jump to the agent |
+| `⏎` | Show or hide the closed sessions |
 | `n` | New agent |
 
 ## Arena: Projects
@@ -116,6 +117,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⇥` | Reply |
 | `⌃1–4` | Send a quick action |
 | `x` | Close the agent (a working one asks first) |
+| `m` | Menu (↑ ↓ or a letter, then ⏎) |
 | `u` | Undo the close |
 | `d` | Dismiss |
 | `s` | Snooze |

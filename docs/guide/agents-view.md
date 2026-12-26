@@ -26,6 +26,11 @@ members can add to the **Working** count.
 and order rules. See the [card menu](../reference/menus.md#change-an-agents-state)
 for **Snooze** and **Wake: back to needs you**.
 
+With no agent, **Needs you** offers **New agent**. If sessions closed in the
+last 24 hours, **Resume a closed session** opens them in **Idle**. On the
+phone, an empty **Needs you** also shows how many agents are idle, and a tap
+goes to them.
+
 ## Open a card
 
 An open card can show the reply, with omp's prompt above it. You can expand
@@ -98,7 +103,8 @@ tab. While a close waits for its undo time, its row there undoes it instead.
 **N more** shows all of them, and **Clear** empties the line. This includes
 panes that you close in Tern, omps that exit and the sessions of every
 window. The line follows the [shown spheres](spheres-and-focus.md): **Clear**
-keeps the sessions of a hidden sphere. During a search, Find's History lists them instead.
+keeps the sessions of a hidden sphere. On a keyboard, `j` goes from the last
+idle card to the line, and `⏎` opens or folds it. During a search, Find's History lists them instead.
 
 The question in an [omp dialog](dialogs.md) follows the message. The answer
 bubble hides passwords. **Timed out** means omp submitted preset answers;

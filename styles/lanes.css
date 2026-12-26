@@ -124,6 +124,8 @@
 .ar-stack.is-gone, .ar-lane.is-gone, .ar-lane .ar-lane-body .is-hist-narrow {
 	display: none;
 }
+/* The count of idle agents in an empty Needs you: on a touch screen alone. */
+html:not(.tn-touch) .ar-lane .ar-lane-body .is-idle-go.is-idle-go { display: none; }
 .ar-empty-wide, .ar-loading { display: flex; flex-direction: column; }
 
 .ar-loading { width: 100%; max-width: 680px; gap: 22px; padding: 20px; }
@@ -516,7 +518,7 @@
 	&:hover { background: var(--sf-shade); color: var(--t2); }
 	&.is-new { color: var(--t1); font-weight: 600; }
 	/* A close that just landed (0.368.0, `ctx.bumped.closed`): the line lights in the accent for a moment and its count pops (top.css `ar-a`, `ar-b`); a landing row in the open fold drops in once. */
-	&.is-up { background: var(--accent-tint-strong); color: var(--sf-c-accent); }
+	&.is-up, &.is-cursor { background: var(--accent-tint-strong); color: var(--sf-c-accent); }
 }
 .ar-rc-fold-n {
 	font-variant-numeric: tabular-nums;

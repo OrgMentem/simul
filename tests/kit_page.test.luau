@@ -2480,7 +2480,17 @@ do
 	check("a stored model cannot open an old editor before Kit becomes active", not sheet_or_item(drafting, wide))
 
 	local page = visit()
-	check("the first visit shows the tour before the scan starts", visible(sheet_or_item(page, phone), "What Kit shows"))
+	local function sphere() return { index = 1, name = "alpha", checked = true, count = 2, tokens = 100, mcp = 0 } end
+	check("the first visit's tour waits for the scan", not sheet_or_item(page, phone))
+	page.model = { columns = {} }
+	check("and for the first sphere", not sheet_or_item(page, phone))
+	page.model = { columns = { sphere() }, managed_on = "studio" }
+	check("and stays off in a Kit that this host only reads", not sheet_or_item(page, phone))
+	page.model = { columns = { sphere() } }
+	page.callbacks.read_only = function() return true end
+	check("and while the spheres file is edited by hand", not sheet_or_item(page, phone))
+	page.callbacks.read_only = nil
+	check("the first visit with a sphere shows the tour", visible(sheet_or_item(page, phone), "What Kit shows"))
 	check("Next explains the learned review",
 		click(page, "kit-tour-next") and visible(sheet_or_item(page, wide), "New learned skills"))
 	Kit.key(page, { name = "right" })
@@ -2491,6 +2501,7 @@ do
 	check("Escape returns to Kit and another visit does not show the tour",
 		not sheet_or_item(page, phone) and not sheet_or_item(visit(), wide))
 
+	page.model = nil
 	click(page, "kit-display")
 	check("Kit display has the Kit hint during load", visible(View.floating(page), "Kit hint"))
 	click(page, "kit-info")

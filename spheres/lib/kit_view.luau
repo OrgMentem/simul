@@ -240,7 +240,7 @@ function V.hints(st, mode)
 	local fields = st.fields
 	local focus = if fields and fields.focus and fields.lists and Write.multiline(fields, fields.focus)
 		then (if fields.lists[fields.focus] then "list" else "lines") elseif st.selected then "item" else "table"
-	local box = if not hide then U.div("ar-hints kit-hints", Keys.hints(focus, not st.model or writable, st.model ~= nil and Write.selection_first(st)), "hints") else nil
+	local box = if not hide then U.div("ar-hints kit-hints", Keys.hints(focus, not st.model or writable, st.model ~= nil and Write.selection_first(st), st.model ~= nil and #st.model.columns == 0), "hints") else nil
 	st.hints_box = box
 	local side = if st.model and not st.selected then sphere_row(st, " kit-land") else nil
 	local add = if writable and not st.write.form then SourceView.add(st) else nil
@@ -1793,7 +1793,12 @@ local function cost_rows(st, drawer)
 	return rows
 end
 
+local function first_sphere(st)
+	return U.first_sphere(if Kit.read_only(st) then nil else "kit-new-sphere")
+end
+
 local function sphere_inspector(st)
+	if #st.model.columns == 0 then return U.div("kit-insp kit-all", { first_sphere(st) }, "inspector") end
 	local col = st.only and st.model.columns[st.column]
 	local body = { pane_head(if col then col.name else "Spheres", nil, if col then "kit-column-all" else nil, "Show all spheres") }
 	if col then
@@ -1874,6 +1879,8 @@ function V.body(st, status_text, cx)
 		for _, node in status_rows(st, false) do table.insert(children, node) end
 		local line, busy = status_chips(st)
 		if #line > 0 then table.insert(children, U.div("kit-stl kit-only-dk", line, "states")) end
+		-- The Mac shows this in the pane beside the table (`sphere_inspector`).
+		if #model.columns == 0 then table.insert(children, U.div("kit-only-ph", { first_sphere(st) }, "first-ph")) end
 		-- Every sphere has its column; past the room the table gets, the body scrolls sideways.
 		local cols = model.columns
 		shown = #cols

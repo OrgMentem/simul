@@ -24,7 +24,9 @@
 --   composer) · working · parked · outdated (an
 --   agent runs an older omp, and the selected one is not undrawn) · undrawn
 --   (Tern no longer draws the selected agent) · past (the projects cursor is
---   on a past session's line) · older (the cursor's project card has older
+--   on a past session's line) · on-closed (the cursor is on the idle lane's
+--   line of closed sessions) · menu (the selected card or line has a menu) ·
+--   older (the cursor's project card has older
 --   sessions) ·
 --   dialog (the selected card shows the options of its agent's dialog) ·
 --   dialog-go (its button sends: a multi-select question, the review) ·
@@ -94,6 +96,7 @@ local KEYS: { Key } = {
 	{ scope = "agents", keys = { "j", "k" }, label = "Card (also ↑ ↓)", when = "always" },
 	{ scope = "agents", keys = { ";", "'" }, label = "Previous or next in the crew", act = "crew-step", when = "crew" },
 	{ scope = "agents", keys = { "⏎" }, label = "Jump to the agent", act = "jump", when = "jump" },
+	{ scope = "agents", keys = { "⏎" }, label = "Show or hide the closed sessions", act = "rc-fold", when = "on-closed" },
 	{ scope = "agents", keys = { "n" }, label = "New agent", act = "sheet-new", when = "always" },
 
 	-- Projects view. A line opens its card in place; the plus adds a new agent's
@@ -119,6 +122,7 @@ local KEYS: { Key } = {
 	{ scope = "cards", keys = { "⇥" }, label = "Reply", act = "reply", when = "can-send" },
 	{ scope = "cards", keys = { "⌃", "1–4" }, label = "Send a quick action", when = "can-quick" },
 	{ scope = "cards", keys = { "x" }, label = "Close the agent (a working one asks first)", act = "sheet-close", when = "card" },
+	{ scope = "cards", keys = { "m" }, label = "Menu (↑ ↓ or a letter, then ⏎)", act = "card-menu", when = "menu" },
 	{ scope = "cards", keys = { "u" }, label = "Undo the close", act = "close-undo", when = "held" },
 	{ scope = "cards", keys = { "d" }, label = "Dismiss", act = "dismiss", when = "needs" },
 	{ scope = "cards", keys = { "s" }, label = "Snooze", act = "snooze", when = "snoozable" },

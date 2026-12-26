@@ -844,6 +844,9 @@ do
 					full.restartable = true
 					if Route.holds(full, row.when) then seen = true end
 					full.restartable = nil
+					full.on_closed = true
+					if Route.holds(full, row.when) then seen = true end
+					full.on_closed = nil
 				end
 			end
 		end

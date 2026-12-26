@@ -2852,6 +2852,20 @@ html.tn-touch .ar-card.is-open {
 /* Copy check pops and fades. */
 .ar-card,
 .ar-prow { position: relative; }
+/* `m` (lib/key_menu.luau): the layer's card is only the place of Tern's menu, so Tern keeps the menu in the window. */
+[data-role='ar.kmenu'].sf-overlay {
+	& .sf-ov-card { width: auto; border: 0; background: none; box-shadow: none; backdrop-filter: none; overflow: visible; }
+	& .sf-ov-card::after { display: none; }
+	& .sf-ov-body { padding: 0; overflow: visible; }
+	& .sf-menu-trigger { display: none; }
+	/* Tern's cap counts a menu in the flow twice: the layer caps its card, and a long menu scrolls in it. */
+	& .sf-menu { display: flex; flex-direction: column; min-height: 0; }
+	& .sf-menu > .sf-menu-pop { position: static; max-height: none !important; }
+	& .sf-menu > .menu-placed-scroll { min-height: 0; }
+	/* The submenu with the marked row stays, though a resting pointer is on another row. */
+	& .sf-menu-item.sub.active > .sf-menu-subpop { display: flex; }
+	& .sf-menu-pop[data-align='end'] > .sf-menu-item > .sf-menu-subpop { left: auto; right: calc(100% + 4px); }
+}
 .sf-region.sf-region .ar-copied {
 	position: absolute;
 	top: 6px;

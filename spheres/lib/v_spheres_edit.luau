@@ -343,14 +343,15 @@ function V.board(st, ctx, head, sort)
 		"Pick projects and choose a sphere, or drag them there. Auto gives them back to the auto-adds.",
 		if st.source.standalone then "Tap a dashed chip to preview a suggestion. Spheres asks before it lifts a deny."
 			else "Tap a dashed chip to preview a suggestion. Simul asks before it lifts a deny.",
-	}, { class = "sph-about", action = { label = "Show the tour", act = "sph:tour-show" } }))
+	}, { class = "sph-about", action = if Mode.can_tour(st) then { label = "Show the tour", act = "sph:tour-show" } else nil }))
 	local kids = { head, U.el("div", { key = order_key, class = "sph-spheres", drag = if st.reason then nil else "sph:order" }, spheres) }
 	local other_hidden = Mode.hidden(st)[Mode.OTHER]
 	if by[Mode.OTHER] or suggestions[Mode.OTHER] or other_hidden then
 		table.insert(kids, group(st, ctx, Mode.OTHER, by[Mode.OTHER] or {}, nil, suggestions[Mode.OTHER], "main.app.body.projects.inner", draw))
 	end
-	if #spheres == 0 and by[Mode.OTHER] == nil and other_hidden == nil and Mode.empty_known(st) then
-		table.insert(kids, U.div("ar-pempty", { U.text("ar-pempty-t", "No projects or spheres", "t") }, "empty"))
+	-- A file that cannot be read has no spheres to show, not none.
+	if #spheres == 0 and not st.view.link_issue and st.snap.reg.problems[1] == nil then
+		table.insert(kids, 2, U.first_sphere(if st.reason or st.busy then nil else "sph:new"))
 	end
 	if st.reason then table.insert(kids, 2, U.div("sph-read-only", { U.icon("lock"), U.text("", "Read only · " .. st.reason, "why") }, "read-only")) end
 	local inventory = V.inventory(st, true)
@@ -747,7 +748,23 @@ function V.layer(st, ctx)
 	elseif sheet.kind == "new" then
 		title, icon = "New sphere", "plus"
 		table.insert(body, input("field", sheet.field, "Sphere name", "sph-name"))
-		controls = { commit("create", if sheet.aim then "Use name" else "Create") }
+		if sheet.folder then
+			local count, why = Mode.joins(st, sheet)
+			table.insert(body, heading("folder-label", "Projects folder", "folder-plus", Info.mark(st.ui, "spheres-folder", "Projects folder", {
+				"New projects go here.", "Projects in it join the sphere.", "Its .agents folder supplies the sphere’s own bundle.",
+			}, { below = true, align = "start" })))
+			table.insert(body, input("folder", sheet.folder, "No projects folder", "sph-path", "Projects folder"))
+			table.insert(body, U.text("ar-faint", why or (if count == 0 then "No project joins yet"
+				else U.plural(count, "project joins", "projects join") .. " this sphere"), "joins"))
+		end
+		local create = commit("create", if sheet.aim then "Use name" else "Create")
+		-- Over two fields the reason would cover the folder: it is a line here.
+		local err = if sheet.folder then error_node(st, "create") else nil
+		if err then
+			table.insert(body, err)
+			create = create.c[1]
+		end
+		controls = { create }
 	elseif sheet.kind == "targets" then
 		title, icon = if st.draft then "Auto-add to…" else "Move to…", "arrow-right"
 		table.insert(body, input("field", sheet.field, "Find a sphere", "sph-name"))
@@ -840,7 +857,7 @@ end
 -- of the card (on a phone the card covers the bottom of the board).
 function V.tour(st, app): string?
 	st.tour_drawn = false
-	if not st.tour or st.sheet then st.tour_shown = nil; return nil end
+	if not st.tour or st.sheet or not Mode.can_tour(st) then st.tour_shown = nil; return nil end
 	local targets, paths, order = {}, {}, {}
 	spotlight(app, targets, paths, (st.ui.settings_cols or 120) < 112, "main")
 	for i in TOUR do if targets[i] then table.insert(order, i) end end

@@ -51,6 +51,10 @@ export type Input = {
 	folder_spheres: { [string]: { string } }?,
 	-- Whether the folder of an agent's pane is gone (Agent.cwd_gone).
 	gone: ((pane: number, cwd: string) -> boolean)?,
+	-- Whether a local omp runs without Simul's extension, and whether this
+	-- omp profile lacks it (lib/bare_omp.luau).
+	bare: ((agent: simul.Agent, facts: C.TurnFacts?, now: number) -> boolean)?,
+	no_extension: (() -> boolean)?,
 	-- A safe point of the window's poll (`lib/slice.luau`), called after
 	-- each agent: a build of many agents does not run past Tern's 50 ms of
 	-- Lua in one call (the user's Mac, 2026-12-15: 30 agents, 30 ms of Lua
@@ -689,6 +693,7 @@ function WModel.build(input: Input): C.List?
 	local counts = { needs = 0, working = 0, idle = 0 }
 	local context_warm, context_hot = 0, 0
 	local outdated, restartable = 0, 0
+	local no_feed, fed = false, false
 	local oldest_idle: number? = nil
 	local named: { [string]: boolean } = {}
 	local projects = 0
@@ -788,6 +793,7 @@ function WModel.build(input: Input): C.List?
 		end
 		local feed = if facts ~= nil then facts.feed else nil
 		if Feed.fresh(feed, now) then
+			fed = fed or agent.remote == nil
 			row.sphere_policy = feed.sphere_policy
 			row.compaction = feed.compaction
 			row.restore = feed.restore
@@ -912,7 +918,9 @@ function WModel.build(input: Input): C.List?
 		local can_restart = launch ~= nil and simul.restart_blocker(agent) == nil
 		if launch ~= nil and agent.sleep ~= "asleep" then
 			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated, restartable = if can_restart then true else nil,
-				stops = if row.state == "idle" or agent.undrawn == true then agent.stops else nil }
+				stops = if row.state == "idle" or agent.undrawn == true then agent.stops else nil,
+				bare = if input.bare ~= nil and input.bare(agent, facts, now) then true else nil }
+			no_feed = no_feed or row.omp.bare == true
 		end
 		if is_outdated and agent.sleep ~= "asleep" then
 			outdated += 1
@@ -976,6 +984,8 @@ function WModel.build(input: Input): C.List?
 			oldest_idle_s = oldest_idle,
 			outdated = outdated,
 			restartable = restartable,
+			has_extension = if fed then true else nil,
+			no_extension = if no_feed and not fed and input.no_extension ~= nil and input.no_extension() then true else nil,
 			latest = input.latest,
 			idle = idle_settings,
 			projects = projects,
@@ -1135,7 +1145,7 @@ function WModel.key(list: C.List): string
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
-			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable), field(omp.stops) }, "\1"))
+			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable), field(omp.stops), field(omp.bare) }, "\1"))
 		else
 			table.insert(parts, "")
 		end
@@ -1153,7 +1163,7 @@ function WModel.key(list: C.List): string
 		lines,
 		table.concat({
 			field(facts.counts.needs), field(facts.counts.working), field(facts.counts.idle),
-			field(facts.context_warm), field(facts.context_hot), field(facts.outdated), field(facts.restartable),
+			field(facts.context_warm), field(facts.context_hot), field(facts.outdated), field(facts.restartable), field(facts.has_extension), field(facts.no_extension),
 			field(facts.latest), field(facts.projects),
 			table.concat(others, ";"),
 			if facts.commands ~= nil then "+" .. table.concat(facts.commands, ",") else "-",
@@ -1236,10 +1246,14 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		facts.context_hot += other.context_hot
 		facts.outdated += other.outdated
 		facts.restartable += other.restartable
+		facts.has_extension = facts.has_extension or other.has_extension
+		facts.no_extension = facts.no_extension or other.no_extension
 		if other.oldest_idle_s ~= nil and (facts.oldest_idle_s == nil or other.oldest_idle_s > facts.oldest_idle_s) then
 			facts.oldest_idle_s = other.oldest_idle_s
 		end
 	end
+	-- One window's omp can have the extension that another's profile lacks.
+	if facts.has_extension then facts.no_extension = nil end
 	facts.commands = Commands.join(commands)
 	local by_pane: { [number]: C.Agent } = {}
 	for _, a in agents do

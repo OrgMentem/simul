@@ -686,6 +686,10 @@ local METHODS: { [string]: string } = { remote = "server compaction", snapcompac
 --   (cold.css), as before: "summary 420K→37K", "cold 369K".
 function V.line(ctx: any, agent: any): any
 	local node = U.context_line(agent.context, agent.context_total, ModelRole.identity(ctx.model_roles, agent.role_overrides, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, ctx.model_cycle), agent.context_thresholds)
+	if agent.omp ~= nil and agent.omp.bare == true then
+		node.p.title = (if node.p.title ~= nil then node.p.title .. " · " else "") .. require("./bare_omp").WORDS
+			.. (if ctx.list ~= nil and ctx.list.facts.no_extension then "" else ": restart it for live details")
+	end
 	local neutral = if string.sub(node.p.role, -8) == ".neutral" then ".neutral" else ""
 	-- A compaction that was not omp's idle one, before the next prompt.
 	local c = agent.compaction

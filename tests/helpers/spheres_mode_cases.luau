@@ -1560,6 +1560,94 @@ function Cases.run(R)
 	key("x", "x")
 	key("escape")
 	check("and escape still closes it", st.sheet == nil and pending == nil)
+
+	-- No sphere yet.
+	st.tour = 1
+	patch(function(tree)
+		J.set(tree, "owner", "hand")
+		J.set(tree, "spheres", J.arr())
+		J.set(tree, "placements", J.decode("{}"))
+		J.set(tree, "editors", J.decode('{"simul":{"seeded":1}}'))
+	end)
+	main = draw()
+	local function first(root) return Fake.find(root, function(n) return n.p.title == "No spheres yet" end) end
+	check("a read-only file with no spheres says what one is and offers none",
+		first(main) ~= nil and first(main).p.text ~= nil and Fake.by_key(main, "new-sphere") == nil)
+	patch(function(tree) J.set(tree, "owner", "tools") end)
+	main = draw()
+	check("the tour waits for the first sphere", not st.tour_drawn)
+	act("sph:tour-show")
+	check("also when asked for", not st.tour_drawn)
+	act(Fake.act(Fake.by_key(main, "new-sphere")))
+	check("New sphere asks for a name and a folder, which starts empty with nothing to suggest",
+		st.sheet and st.sheet.kind == "new" and st.sheet.folder.text == "")
+	key("escape")
+	local wider = table.clone(roster.list)
+	wider.places = table.clone(wider.places)
+	table.insert(wider.places, { name = "b", cwd = "/test/more/b" })
+	table.insert(wider.places, { name = "c", cwd = "/test/more/c" })
+	wider.rev += 1
+	R.adopt(roster, wider, os.time())
+	draw()
+	flush_probes()
+	act("sph:new")
+	check("without a projects folder in Settings the folder of most projects is the suggestion, never the home folder", st.sheet.folder.text == "~/more", st.sheet.folder.text)
+	key("escape")
+	roster.settings.project_root = "~/work"
+	draw()
+	act("sph:new")
+	local function joins() return Fake.text(Fake.by_key(View.layer(st, R.ctx(roster)), "joins")) end
+	check("the projects folder of Settings is the suggestion, with the projects that join", st.sheet.folder.text == "~/work" and joins() == "1 project joins this sphere")
+	type_over("folder", "~/nowhere")
+	check("the count follows the folder", joins() == "No project joins yet")
+	type_over("folder", "relative")
+	check("a folder that no sphere can have says why", string.find(joins(), "full path from /", 1, true) ~= nil)
+	type_over("folder", "/")
+	check("nor the top folder", string.find(joins(), "Not the top folder", 1, true) ~= nil)
+	type_over("field", "studio")
+	key("enter")
+	check("and is not saved", pending == nil and st.sheet ~= nil and st.error and st.error.control == "create")
+	type_over("folder", "~/work")
+	key("tab")
+	check("⇥ goes between the two fields", st.sheet.focus == "field")
+	key("enter")
+	persist()
+	local made = read().spheres
+	check("Create makes the sphere with its folder in one edit", #made == 1 and made[1].name == "studio" and S.norm(made[1].projects_folder, "/test") == "/test/work" and st.sheet == nil and #st.undo > 0)
+	main = draw()
+	check("then the empty state goes and the tour can start", first(main) == nil and Mode.can_tour(st))
+	act("sph:tour-end")
+	key("u", "u")
+	persist()
+	check("one Undo takes both back", #read().spheres == 0)
+	main = draw()
+	table.insert(st.picks, st.snap.cards[1].id)
+	st.picked[st.snap.cards[1].id] = true
+	act("sph:new")
+	type_over("folder", "~/nowhere")
+	check("a picked project that Create moves counts", joins() == "1 project joins this sphere", joins())
+	key("escape")
+	-- Pinned to Other under the name of a link: the write moves that placement.
+	path_aliases["/test/pinned-link"] = st.snap.cards[1].root
+	patch(function(tree) J.set(tree, "placements", J.decode('{"~/pinned-link":null}')) end)
+	draw()
+	flush_probes()
+	draw()
+	check("the project is pinned through the link", st.snap.cards[1].pin ~= nil)
+	act("sph:new")
+	type_over("folder", "~/nowhere")
+	check("so does a pick that is pinned through a link", joins() == "1 project joins this sphere", joins())
+	key("escape")
+	patch(function(tree) J.set(tree, "placements", J.decode("{}")) end)
+	path_aliases["/test/pinned-link"] = nil
+	draw()
+	-- Kit shows no sphere while the file has none, also with a projects folder
+	-- in Settings that Edit spheres proposes as one.
+	patch(function(tree) J.set(tree, "editors", J.decode("{}")) end)
+	act("sph:done")
+	R.perform(roster, "kit-new-sphere", nil, nil, nil)
+	local kit = Mode.get(roster.ui)
+	check("Kit's New sphere opens the sheet beside a proposed sphere", kit ~= nil and kit.sheet ~= nil and kit.sheet.kind == "new")
 end
 
 return Cases

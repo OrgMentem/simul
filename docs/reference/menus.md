@@ -6,6 +6,8 @@ which actions appear; the part under the pointer or your finger controls
 which visible text you can copy.
 
 Right-click on the Mac, Linux and Windows, or touch and hold on the phone.
+On a keyboard, `m` opens the menu of the selected card or line: see
+[Open a menu with the keyboard](#open-a-menu-with-the-keyboard).
 A text field opens Tern's editing menu with **Paste**. The card's header
 still opens the card menu while a field is open.
 
@@ -23,6 +25,25 @@ handles and **Copy**. For the message menu, hold the time line under the
 prompt, or the space beside a line of text. The card header's **Copy**
 also has the copies.
 
+## Open a menu with the keyboard
+
+Press `m` in **Agents** or **Projects**. In a crew card, the menu is the open
+tab's. In Kit, `m` is **Move**.
+
+- `↑` and `↓` go from row to row.
+- A letter other than `m` goes to the next row that starts with it. `j` and
+  `k` step if no row starts with them.
+- `→` or `⏎` opens a submenu, and `←` or `esc` leaves it.
+- `⏎` does what the marked row says. If the row opens a question, the
+  question starts on **Cancel**: `→` goes to the button that confirms.
+- After `⏎` on a row, or in such a question, `⏎` does nothing more until you
+  press another key, paste, click, or leave it for two seconds. So a held `⏎`
+  does one thing only.
+- `esc` or `m` closes the menu. It also closes when the marked row goes away.
+
+A menu that `m` opened does not have the row that copies the text you hold,
+such as **Copy card text**.
+
 ## Change an agent's state
 
 | Command | Does |
@@ -32,6 +53,7 @@ also has the copies.
 | **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. An agent that works but waits for you to act outside the chat goes back to **Working**. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version* | Restart an idle agent on an older omp at once. If it has background jobs or subagents, a sheet asks first. If Simul does not know the target version, it shows **Restart on newer omp**. |
+| **Restart for live details** | Restart an idle omp that runs without Simul's extension. A sheet asks first, because Simul cannot check for background jobs or subagents. A dim line, **Runs without Simul's extension**, gives the reason. While the agent works, only that line shows. See [Add the omp feed](../install.md#add-the-omp-feed). |
 | **Restart it (Tern stopped drawing it)** | Restart an omp pane that Tern does not draw: at once while it is idle and has no background jobs or subagents; otherwise the restart sheet asks first. In **Needs you**, use **Restart** on the card. |
 | **Join parent's crew** | Makes a child that reports to you report to its parent, which becomes its lead. |
 | **Leave crew (reports to you)** | Makes a child that reports to its parent report to you instead. |

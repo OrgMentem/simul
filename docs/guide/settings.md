@@ -24,6 +24,13 @@ for access there.
 | Check for updates | On | Asks GitHub once a day for the newest Simul version. See [Update or remove Simul](../install.md#update-or-remove-simul) and [Privacy and data](../reference/privacy.md#update-check). |
 | Install updates automatically | Off | Installs newer minor and patch versions when **Check for updates** is on. |
 
+Under these rows, a line says when omp agents run without Simul's extension.
+Their cards show no live to-dos, cache or suggested replies. **Review** lists
+them and restarts the idle ones. They load the extension if their omp profile
+has it. A restart stops background jobs and subagents, and Simul cannot check
+for them without the extension. If no omp has the extension, **Install guide**
+opens [Add the omp feed](../install.md#add-the-omp-feed).
+
 Automatic installation requires both versions to have three numeric parts.
 The major numbers must match, and the version must be newer.
 A version that you skipped does not install. A copy installed from a Git

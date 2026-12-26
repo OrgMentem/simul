@@ -32,8 +32,8 @@ end
 
 -- The foot's hints for where the keys go: the table, the open item, a sheet (of choices or not) or a field of
 -- more than one line. Few and short; `?` lists all. A Kit that another host manages (`writable` false) keeps
--- the keys that change nothing. `selecting`: x is off beside a selection (kit_write `selection_first`).
-function Keys.hints(focus: string?, writable: boolean?, selecting: boolean?): { any }
+-- the keys that change nothing. `empty`: there is no sphere yet. `selecting`: x is off beside a selection (kit_write `selection_first`).
+function Keys.hints(focus: string?, writable: boolean?, selecting: boolean?, empty: boolean?): { any }
 	if focus == "choices" then
 		return { hint({ "1–9" }, "Take"), hint({ "↑", "↓" }, "Choose"), hint({ "esc" }, "Close") }
 	elseif focus == "sheet" then
@@ -46,9 +46,9 @@ function Keys.hints(focus: string?, writable: boolean?, selecting: boolean?): { 
 		return { hint({ "⏎" }, "Save"), hint({ "⇧", "⏎" }, "Line"), hint({ "⇥" }, "Next") }
 	end
 	local items = hint({ "j", "k" }, "Items")
-	local change = if writable ~= false and not selecting then hint({ "x" }, "Deny/allow") else nil
+	local change = if writable ~= false and not selecting and not empty then hint({ "x" }, "Deny/allow") else nil
 	local out = if focus == "item" then { items, hint({ "⇥" }, "Controls"), hint({ "esc" }, "Close") }
-		else { items, hint({ "h", "l" }, "Spheres") }
+		elseif empty then { items } else { items, hint({ "h", "l" }, "Spheres") }
 	if focus == "item" then
 		if change then table.insert(out, 3, change) end
 	elseif writable ~= false then

@@ -17,6 +17,14 @@ If you own the spheres file by hand, the board is read-only.
 ![Two picked projects in Edit spheres](../assets/screenshots/spheres-picks-wide-light.png#only-light)
 ![Two picked projects in Edit spheres](../assets/screenshots/spheres-picks-wide-dark.png#only-dark)
 
+### Make your first sphere
+
+With no sphere, Edit spheres and Kit offer **New sphere**. Give it a name and,
+if you want, a projects folder. The sheet says how many of your projects join.
+The folder starts as your [folder for new projects](settings.md#folder-for-new-projects),
+or as the folder that holds most of your projects. **Undo** takes the sphere
+back.
+
 ### Move projects by hand
 
 Pick one or more cards to move them together. **Move to…** lets you enter a
@@ -38,7 +46,8 @@ Drag a card to a sphere or to a destination in the bar. Drag a sphere's
 header to reorder it. On the phone, touch and hold before you drag. A drag
 cannot scroll the list, so fold spheres to bring the destination into view.
 See [Edit spheres keys](../reference/keys.md#edit-spheres) for keyboard
-controls. The ⓘ beside the sort control offers **Show the tour**.
+controls. The ⓘ beside the sort control offers **Show the tour** once you
+have a sphere, but not while the spheres file is read-only.
 
 ### Draft an auto-add
 

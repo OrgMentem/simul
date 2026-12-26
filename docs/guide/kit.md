@@ -10,7 +10,9 @@ Kit shows which skills, rules, MCP servers and subagents a new omp session can u
 
 On the phone, the Arena toggle returns to the page you last used. In Kit, tap the sphere's name, then select a sphere. The name stands above the bottom row, or in it on a phone on its side. A short or narrow Mac window keeps the Mac's controls.
 
-Kit offers a short tour on your first visit. To take it again, open **Kit display**, select the info icon at the top right, then select **Show the tour**.
+Before you have a sphere, Kit offers **New sphere**, which opens [Edit spheres](spheres-and-focus.md#make-your-first-sphere).
+
+Kit offers a short tour on your first visit with a sphere. While Kit is read-only, it has no tour. To take it again, open **Kit display**, select the info icon at the top right, then select **Show the tour**.
 
 ## Read what a sphere gets
 

@@ -2330,7 +2330,7 @@ function Card.classes(ctx: C.ViewCtx, agent: C.Agent, place: Place, edge: string
 		remembered, cursor = false, ctx.ui.cursor.projects == agent.pane
 	else
 		remembered = ctx.ui.cursor[agent.lane] == agent.pane
-		cursor = remembered and ctx.ui.lane == agent.lane
+		cursor = remembered and ctx.ui.lane == agent.lane and not C.on_closed(ctx.ui)
 	end
 	-- A parked agent is a row (`is-row`, as a closed window's agent is) in
 	-- whichever lane: no lane's card look.

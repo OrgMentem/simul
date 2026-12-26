@@ -1933,6 +1933,213 @@ function Cases.held_sends(R)
 		check("and another window does not show it", shown(roster(nil)) == "", (shown(roster(nil))))
 		H.values[C.RECENT_CLOSED_KEY], H.values[C.RECENT_CLOSED_SEEN_KEY], H.values[C.RECENT_CLOSED_CLEARED_KEY] = nil, nil, nil
 		H.values.recent_closed_seen_ids_v1, H.values.recent_closed_cleared_ids_v1 = nil, nil
+
+		-- j goes on from the last idle card to the line of closed sessions, and
+		-- `m` opens the menu of the card or line with the cursor.
+		H.values[C.RECENT_CLOSED_KEY] = { schema = C.SCHEMA, rev = 4, seq = 7, live = {}, rows = { closed(7, "/s/c", "/work/empty-dev") } }
+		local KeyMenu = require("../../lib/key_menu")
+		local r = roster(nil)
+		R.look(r)
+		local idle = r.order.idle
+		assert(#idle > 0, "the scene has idle agents")
+		local function press(name)
+			H.clock += 1000
+			return H.block.key(r, { name = name, text = if #name == 1 then name else nil }, H.cx)
+		end
+		local function frame() return H.block.view(r, H.cx).main end
+		local function menu_of() return Fake.by_key(H.block.view(r, H.cx).layer or {}, "kmenu") end
+		local function line_on() return Fake.has_class(Fake.by_key(frame(), "rc-fold"), "is-cursor") end
+		R.select(r, idle[#idle])
+		check("the line has no cursor while a card has it", not line_on())
+		press("j")
+		check("j goes from the last idle card to the closed line, and no card is open or selected", line_on() and r.ui.open == nil
+			and Route.selected(R.ctx(r)) == nil and #Fake.by_class(frame(), "ar-card is-cursor") == 0)
+		press("j")
+		check("which is the last stop", line_on())
+		local sent = #r.outbox
+		press("x")
+		press("d")
+		check("no card's key acts there", #r.outbox == sent and r.ui.sheet == nil and require("../../lib/close_undo").view(r) == nil)
+		press("enter")
+		check("⏎ opens the line", r.ui.closed_fold == true)
+		press("m")
+		local menu = menu_of()
+		check("m opens its menu", menu ~= nil and string.find(menu.p.anchor.node, "rc-fold", 1, true) ~= nil and string.find(Fake.by_key(menu, "menu").p.active, "rc-fold", 1, true) ~= nil)
+		press("h")
+		press("enter")
+		check("and its row folds the line again", r.ui.closed_fold == nil and not KeyMenu.is_open(r.ui))
+		press("k")
+		check("k goes back to the last card", r.ui.open == idle[#idle] and not line_on())
+		press("escape")
+		check("esc folds that card and does not go back to the line", r.ui.open == nil and not line_on())
+		press("m")
+		check("m opens the card's menu", menu_of() ~= nil and string.find(menu_of().p.anchor.node, "a" .. idle[#idle], 1, true) ~= nil)
+		local open = r.ui.open
+		press("down")
+		check("↓ moves in the menu, not to a card", KeyMenu.is_open(r.ui) and r.ui.open == open)
+		press("n")
+		press("enter")
+		check("a letter and ⏎ do what the row says", r.ui.sheet ~= nil and r.ui.sheet.kind == "new" and not KeyMenu.is_open(r.ui))
+		press("escape")
+		-- A held Return opens the restart sheet and does not confirm it.
+		local list = table.clone(r.list)
+		list.agents = table.clone(list.agents)
+		for i, agent in list.agents do
+			if agent.pane ~= idle[#idle] then continue end
+			agent = table.clone(agent)
+			agent.omp = { version = "19.8.14", latest = "19.8.14", outdated = false, restartable = true, bare = true }
+			list.agents[i] = agent
+		end
+		list.rev += 1
+		R.adopt(r, list, os.time())
+		frame()
+		R.select(r, idle[#idle])
+		press("escape")
+		press("m")
+		frame()
+		press("r")
+		local before = #r.outbox
+		press("enter")
+		check("the restart of an omp whose work is unknown asks", r.ui.sheet ~= nil and r.ui.sheet.kind == "restart" and #r.outbox == before)
+		local function restarts()
+			local n = 0
+			for _, rec in r.outbox do if rec.act == "restart" then n += 1 end end
+			return n
+		end
+		local shift = nil
+		local function held(after)
+			H.clock += after
+			H.block.key(r, { name = "enter", shift = shift }, H.cx)
+		end
+		check("and starts on Cancel", r.ui.sheet.cancel == true)
+		held(1800)
+		for _ = 1, 20 do held(90) end
+		check("the repeats of the Return that opened it do nothing, whatever their delay", #r.outbox == before and r.ui.sheet ~= nil)
+		held(2100)
+		check("a Return after a rest answers it, with Cancel", r.ui.sheet == nil and #r.outbox == before)
+		R.select(r, idle[#idle])
+		press("escape")
+		press("m")
+		frame()
+		press("r")
+		press("enter")
+		press("right")
+		press("left")
+		held(200)
+		check("a chosen Cancel closes it", r.ui.sheet == nil and #r.outbox == before)
+		local opened = #H.opened
+		held(500)
+		for _ = 1, 20 do held(90) end
+		check("and its repeats do nothing to the card behind it", #H.opened == opened and #r.outbox == before and r.ui.sheet == nil and r.ui.open == nil)
+		R.select(r, idle[#idle])
+		press("escape")
+		press("m")
+		frame()
+		press("r")
+		press("enter")
+		press("right")
+		held(200)
+		check("the chosen Restart does, also at once", r.ui.sheet == nil and restarts() == 1)
+		R.select(r, idle[#idle])
+		press("escape")
+		press("m")
+		frame()
+		press("c")
+		held(300)
+		frame()
+		check("Return opens a submenu", KeyMenu.is_open(r.ui))
+		held(300)
+		check("and a quick second one takes its row", not KeyMenu.is_open(r.ui))
+		press("m")
+		local renders, render = 0, H.cx.render
+		H.cx.render = function(...) renders += 1; return render(...) end
+		H.block.key(r, { name = "f9", meta = true }, H.cx)
+		H.cx.render = render
+		check("a chord that goes to Tern takes the menu off the screen", not KeyMenu.is_open(r.ui) and renders > 0)
+		-- New agent here with a kept first message: a held Return starts nothing.
+		local function new_here()
+			R.select(r, idle[#idle])
+			press("escape")
+			press("m")
+			frame()
+			press("n")
+			press("enter")
+			return if r.ui.sheet ~= nil then Route.extra(r.ui.sheet).form else nil
+		end
+		local function starts()
+			local n = 0
+			for _, rec in r.outbox do if rec.act == "start" then n += 1 end end
+			return n
+		end
+		local form = new_here()
+		require("../../lib/textedit").set(form.prompt, "kept words")
+		press("escape")
+		if r.ui.sheet ~= nil then press("escape") end
+		form = new_here()
+		check("the menu brings the kept first message back", form ~= nil and form.prompt.text == "kept words")
+		held(1800)
+		for _ = 1, 20 do held(90) end
+		check("the repeats of that Return start no agent", starts() == 0 and r.ui.sheet ~= nil)
+		-- Tern sends a paste as an edit, not as a key: the next ⏎ is your own.
+		local store = table.clone(H.values)
+		local path = require("../../lib/native").path(r, { check_editing = function() end })
+		H.clock += 100
+		H.block.event(r, { ev = "edit", id = path, from = 0, to = #"kept words", len = #"kept words", text = "pasted", cursor = #"pasted" }, H.cx)
+		check("a paste goes in", form.prompt.text == "pasted", tostring(path))
+		held(100)
+		check("and ⏎ right after it starts the agent", starts() == 1)
+		r.ui.sheet = nil
+		table.clear(r.outbox)
+		H.block.view(r, H.cx)
+		for name in H.values do H.values[name] = store[name] end
+		-- ⇧⏎ takes a row too, so its repeats stop as well.
+		R.select(r, idle[#idle])
+		press("escape")
+		press("m")
+		frame()
+		press("r")
+		shift = true
+		held(1000)
+		check("⇧⏎ opens the question", r.ui.sheet ~= nil and r.ui.sheet.kind == "restart")
+		opened = #H.opened
+		held(500)
+		for _ = 1, 20 do held(90) end
+		check("and its repeats answer nothing and jump nowhere", r.ui.sheet ~= nil and #r.outbox == 0 and #H.opened == opened)
+		shift = nil
+		press("escape")
+		-- A click into a field, as Tern sends it.
+		press("m")
+		frame()
+		press("r")
+		press("enter")
+		H.block.event(r, { ev = "focus", id = "main.elsewhere" }, H.cx)
+		held(100)
+		check("⏎ right after a click into a field is your own", r.ui.sheet == nil)
+		-- A field that takes the keys by itself, as a queued message that comes back.
+		R.select(r, idle[#idle])
+		press("escape")
+		press("m")
+		check("the menu is open", KeyMenu.is_open(r.ui))
+		R.perform(r, "reply", tostring(idle[#idle]))
+		check("a field that takes the keys closes the menu", r.ui.editing ~= nil and not KeyMenu.is_open(r.ui))
+		press("escape")
+		press("escape")
+		press("j")
+		check("the cursor is on the line", line_on())
+		press("K")
+		check("K goes from the line up to a card", r.ui.open ~= nil and not line_on())
+		R.select(r, idle[#idle])
+		press("j")
+		r.filtered = { list = r.list, closed = { on = true, items = {} }, projects = nil }
+		R.ctx(r)
+		check("a filter that hides the line takes its cursor", r.ui.closed_cursor == nil)
+		r.filtered = nil
+		R.select(r, idle[#idle])
+		press("j")
+		H.values[C.RECENT_CLOSED_KEY] = nil
+		R.look(r)
+		frame()
+		check("a line that goes gives the cursor back to the lane", Route.selected(R.ctx(r)) ~= nil)
 	end
 end
 

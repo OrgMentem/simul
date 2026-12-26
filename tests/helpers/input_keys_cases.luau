@@ -752,12 +752,19 @@ local function cold_held(R)
 	R.select(r, 101)
 	check("in Projects the sheet asks for the open card", sheet_text(r):find("Keep", 1, true) ~= nil)
 	R.perform(r, "view-kit", nil)
+	-- The tour needs a sphere; the table under it is not the subject here.
+	local Kit, KitView = require("../../lib/kit_state"), require("../../lib/kit_view")
+	local kit_body, kit_foot, kit_hints = KitView.body, KitView.footer, KitView.hints
+	Kit.get(r.ui).model = { columns = { { index = 1, name = "alpha" } } }
+	Kit.get(r.ui).callbacks.read_only = nil
+	KitView.body, KitView.footer, KitView.hints = function() return Fake.ui.el("div", { key = "kit" }, {}) end, function() return {} end, function() return Fake.ui.el("div", {}, {}) end
 	H.clock += 2000
 	check("the Kit sheet takes the sheet's place", sheet_text(r):find("Kit tour · 1 of 3", 1, true) ~= nil, sheet_text(r))
 	H.clock += 2000
 	key(R, r, { name = "enter" })
 	check("Return walks the Kit sheet, and sends nothing", sheet_text(r):find("Kit tour · 2 of 3", 1, true) ~= nil and sends(r) == 0 and V.popped(r.ui, 101),
 		sheet_text(r) .. " sends=" .. sends(r))
+	KitView.body, KitView.footer, KitView.hints = kit_body, kit_foot, kit_hints
 
 	-- The Focus hides the agent: no sheet, so the keys are the view's.
 	r = drawn()

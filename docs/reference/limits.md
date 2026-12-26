@@ -117,7 +117,17 @@ See [Edit spheres](../guide/spheres-and-focus.md#edit-spheres).
   ends, because Simul looks at closed windows less often. While a closed window
   does not answer, its sessions do not show as closed, except one whose pane
   Simul itself closed.
-- `j` and `k` do not step to the closed sessions.
+- `j` and `k` stop on the line, not on the sessions in it.
+
+## Agents without Simul's extension
+
+- Simul says that an omp runs without its extension about a minute after it
+  sees the omp. It says nothing about Claude Code, Codex or an omp on another
+  host.
+- An omp that you started with `--no-extensions` is not listed.
+- Simul looks for the extension in the omp profile of Tern's own environment.
+  If an agent uses another profile without the extension, a restart does not
+  add it: [install it in that profile](../install.md#add-the-omp-feed).
 
 ## Folder moves
 

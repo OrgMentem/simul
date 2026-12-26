@@ -1568,6 +1568,40 @@ do
 		check("receipt: " .. text .. " as a message went to the model", message.status == "sent" and message.detail == "omp sent it to the model as a message", show(message))
 	end
 
+	-- omp queues a skill sent during a turn, and `/new` drops the queue. Its
+	-- receipt goes to the new session's feed and is then taken by a free omp,
+	-- as one that ran before the switch is.
+	for _, case in {
+		{ "/skill:review the plan", "working", true, "unconfirmed" },
+		{ "/skill:review the plan", "working", false, "sent" },
+		{ "/skill:review the plan", "idle", true, "sent" },
+		{ "/new", "working", true, "sent" },
+		{ "/resume", "working", true, "sent" },
+	} do
+		for _, how in { "Tern names it", "Tern is behind" } do
+			Actions.reset()
+			world = new_world()
+			world.messages[5] = { user("start") }
+			ctx = make_ctx(world, { row(5, case[2], 100, { omp_session = "s5", omp_session_file = "/x/1_s5.jsonl" }) })
+			local record = send_rec("900.b1.1", 5, case[1], identity(5, case[2]))
+			record.payload.mode = if case[2] == "working" then "steer" else nil
+			record.payload.omp_session = "s5"
+			acks = cycle(box({ record }), nil, ctx)
+			check("skill: waits for omp", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+			if case[3] then
+				world.sends[15] = world.sends[5]
+				ctx.agents[1].omp_session = "s15"
+				if how == "Tern names it" then ctx.agents[1].omp_session_file = "/x/2_s15.jsonl"
+				else ctx.verbs.session_now = function() return "s15" end end
+				acks = tick(acks, ctx)
+				check("skill: held over the switch, it still waits", ack_of(acks, "900.b1.1").status == "confirming", show(ack_of(acks, "900.b1.1")))
+			end
+			settle(world, 5, "taken", "free")
+			local got = ack_of(tick(acks, ctx), "900.b1.1")
+			check(case[1] .. " to an agent that is " .. case[2] .. ", " .. (if case[3] then "then a new session, " .. how else "no new session") .. ": " .. case[4], got.status == case[4], show(got))
+		end
+	end
+
 	-- What omp showed for the card: its new notice, or what it opened. A
 	-- feed without live facts (an older writer) leaves /switch to its receipt.
 	world, ctx, acks, id = setup("/switch nope")

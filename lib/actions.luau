@@ -2773,6 +2773,12 @@ local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 			end
 		elseif receipt.state == "back" then
 			return "failed", "omp put it back in its composer"
+		elseif receipt.state == "taken" and command.beside and not Commands.leaves_session(command.text)
+			and left_session(cx, ctx, Model.by_pane(ctx.agents, d.pane), d.omp_session) then
+			-- omp queues a skill (`/skill:…`) sent during a turn, and `/new`
+			-- drops that queue: a free omp then counts it as taken. It says the
+			-- same of one it ran before the switch.
+			return "unconfirmed", "its session changed"
 		elseif receipt.state == "taken" then
 			-- What omp said or opened, for the card only (C11: a success
 			-- that shows elsewhere, such as the model after /switch, has no

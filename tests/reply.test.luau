@@ -20,6 +20,31 @@ local function typed(draft, text: string)
 	end
 end
 
+-- A command leaves the field once omp works on it. One that may not have
+-- arrived comes back: in the field, or in a row above what you typed since.
+for _, case in { { "unconfirmed", "Delivery not confirmed" }, { "not_sent", "Not sent: its session changed" } } do
+	for _, next_text in { "", "no", "/skill:review the plan, too" } do
+		local ui = new_ui()
+		local draft = Reply.draft(ui, agent(5, "working"), 1000)
+		typed(draft, "/skill:review the plan")
+		local record = Reply.action(ui, draft, 3, 1001, nil, nil, "steer")
+		local dispatch = { draft = record.id, command = { name = "skill:review" } }
+		Reply.on_ack(draft, { status = "confirming", gen = "g", at = 1002, dispatch = dispatch })
+		check("a command omp works on leaves the field", draft.buf.text == "")
+		typed(draft, next_text)
+		local ack = { status = case[1], gen = "g", at = 1003, detail = "its session changed", dispatch = dispatch }
+		Reply.on_ack(draft, ack)
+		Reply.on_ack(draft, ack)
+		if next_text == "" then
+			check(case[1] .. ": it is back in the empty field", draft.buf.text == "/skill:review the plan" and draft.state == case[1] and draft.detail == case[2] and draft.flights == nil, draft.detail)
+		else
+			local row = (draft.flights or {})[1]
+			check(case[1] .. ": your next text stays, with no warning on it", draft.buf.text == next_text and draft.state == "draft" and draft.detail == nil, draft.buf.text)
+			check(case[1] .. ": the command waits in one row above it", row ~= nil and #draft.flights == 1 and row.text == "/skill:review the plan" and row.state == case[1] and row.detail == case[2], row and row.detail)
+		end
+	end
+end
+
 -- A /handoff in flight holds the next send; another command or a sent one does not.
 do
 	local ui = new_ui()

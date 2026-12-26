@@ -947,14 +947,14 @@ end
 
 -- The draft's send leaves the field for the pinned queue once omp holds it
 -- (a steer or follow-up to a working agent): the field empties, unless it
--- was edited meanwhile, and takes the next text.
-local function pin(draft: C.Draft, status: C.Status)
+-- was edited meanwhile, and takes the next text. `free`: it left before.
+local function pin(draft: C.Draft, status: C.Status, free: boolean?)
 	local sent = draft.sent_text or draft.buf.text
 	-- The send's images and pastes, as they were when it went, go with it,
 	-- also when the field keeps text typed on after it (a recall needs them to
 	-- know the text omp holds).
 	local pastes, images = draft.sent_pastes, draft.sent_images
-	release(draft)
+	if not free then release(draft) end
 	local flights = draft.flights or {}
 	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
@@ -1078,6 +1078,12 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			draft.sent_text, draft.id, draft.asked = nil, nil, nil
 			Reply.lapse(draft)
 		end
+	elseif released and (status == "not_delivered" or status == "not_sent" or status == "unconfirmed") and draft.sent_text ~= nil
+		and not blank(draft.buf.text) and draft.buf.text ~= draft.sent_text and not Reply.foreign(draft, draft.buf.text) then
+		-- The field took your next text meanwhile: the command, which may not
+		-- have reached omp, waits in a row above it with its own warning.
+		pin(draft, status, true)
+		on_flight_ack(draft, (draft.flights :: { C.Flight })[#(draft.flights :: { C.Flight })], #(draft.flights :: { C.Flight }), ack)
 	elseif status == "not_delivered" then
 		restore(draft, released)
 		forget_console(draft)

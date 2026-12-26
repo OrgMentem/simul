@@ -175,7 +175,7 @@ do
 	body = c.act("hist-side", "7:3")
 	check("the line opens in its place", has(body, "The build is clean in all nine languages.") and body.p.key == "body")
 	body = c.act("hist-since", "7")
-	check("the note leads to what came since, at the top", body.p.key ~= "body" and body.c[1].p.key == "from" and Fake.has_class(began(body)[1], "ar-hist-lead"))
+	check("the note leads to what came since, with the turn before it", body.p.key ~= "body" and Fake.by_key(body, "mine") ~= nil and Fake.has_class(began(body)[1], "ar-hist-lead"))
 end
 
 -- A worker's turns are all its lead's: they stand for themselves.
@@ -402,15 +402,18 @@ do
 	local c = card("LEDGER", ledger)
 	c.draw()
 	c.settle()
+	local old = "x." .. c.path .. "." .. c.body.p.key .. ".inner"
 	local body = c.act("hist-step", nil, -1)
-	check("a step goes to the turn before, whose message begins a new box", body.p.key ~= "body" and body.c[1].p.key == "from" and numbers(body) == "26" and has(body, "Show me the rollback"))
+	check("a step goes to the turn before with older turns already above it", body.p.key ~= "body" and has(began(body)[1], "Show me the rollback") and has(Fake.by_key(body, "join"), "25/"))
 	check("quick replies wait while you read an old turn", Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
 	body = c.act("hist-to", "7:5")
-	check("a jump draws a few turns at once", numbers(body) == "5 6 7", numbers(body))
-	body = c.settle()
-	check("then the ones around them", string.find(numbers(body), "^1 2 3 4 5 6 7 8") ~= nil, numbers(body))
+	check("a jump draws nearby turns in both directions at once", string.find(numbers(body), "^1 2 3 4 5 6 7 8") ~= nil and string.match(numbers(began(body)[1]), "^5 ") ~= nil, numbers(body))
+	c.settle()
+	c.scroll(1800, 6400)
+	-- A report sent before the two rapid steps arrives after both of them.
+	V.scrolled(c.ui, c.agent, { top = 0, content = { h = 6400 }, view = { h = HIGH } }, old)
 	body = c.act("hist-step", nil, 1)
-	check("down goes to the turn after", string.match(numbers(body), "^6") ~= nil)
+	check("down still goes to the turn after the jump despite a late report", string.match(numbers(began(body)[1]), "^6") ~= nil)
 	body = c.act("hist-list", "7:6")
 	local rows = Fake.by_class(parts(c), "ar-hist-row")
 	check("the list has your turns, with the one in view marked", #rows > 20 and (function()
@@ -421,7 +424,7 @@ do
 	check("esc closes the list first", V.escape(c.ui, 7) and #Fake.by_class((function() c.draw(); return parts(c) end)(), "ar-hist-row") == 0)
 	check("then it goes back to your newest turn", V.escape(c.ui, 7))
 	body = c.draw()
-	check("where the text rests as at first", body.c[1].p.key == "from" and Fake.has_class(began(body)[1], "ar-hist-mine"))
+	check("where the text rests as at first", Fake.has_class(began(body)[1], "ar-hist-mine"))
 	check("and then it is the card's", not V.escape(c.ui, 7))
 	c.act("hist-to", "7:3")
 	V.sent(c.ui, 7)
@@ -505,6 +508,7 @@ do
 	check("a jump to its first turn does not draw all that follows", #turns(body) <= V.JOIN + 3 and numbers(body) ~= "" and not has(body, "Turn 300"))
 	c.scroll(3000, 3400)
 	check("the next ones come as you read on", #turns(c.settle()) > V.JOIN + 3)
+	check("the first drag from the start releases that turn", c.ui.history.cards[7].at == nil)
 	c.act("hist-list", "7:1")
 	check("its list draws a part, with a way to the rest", #Fake.by_class(parts(c), "ar-hist-row") < 80 and button_with(parts(c), "hist-around=7:61") ~= nil)
 end
@@ -535,18 +539,18 @@ do
 	c.draw()
 	c.settle()
 	local body = c.act("hist-to", "7:2")
-	local fold = Fake.by_class(turns(body)[1], "ar-s-fold")[1]
+	local fold = Fake.by_class(turns(began(body)[1])[1], "ar-s-fold")[1]
 	check("a turn's work is one line", Fake.text(fold) ~= "" and string.match(Fake.act(fold), "^hist%-fold=7:2%.2w$") ~= nil, Fake.act(fold))
 	local key = body.p.key
 	body = c.act("hist-fold", "7:2.2w")
-	check("it opens at once, and says that it reads", body.p.key == key and has(turns(body)[1], "Reading the steps"))
+	check("it opens at once, and says that it reads", body.p.key == key and has(turns(began(body)[1])[1], "Reading the steps"))
 	body = c.settle()
 	check("then it shows its steps, in the same box", body.p.key == key and has(body, "check-drift.js") and not has(body, "Reading the steps"))
 	body = c.act("hist-fold", "7:2.2w")
 	check("and closes", not has(body, "check-drift.js"))
 	body = c.act("hist-to", "7:3")
 	body = c.act("hist-fold", "7:3.2w")
-	check("work with a word between its runs opens to the word and the runs", has(turns(body)[1], "I will move the rounding to the end") and button_with(body, "hist-fold=7:3.2r") ~= nil)
+	check("work with a word between its runs opens to the word and the runs", has(turns(began(body)[1])[1], "I will move the rounding to the end") and button_with(body, "hist-fold=7:3.2r") ~= nil)
 	-- While you type, a press in the text keeps the field.
 	c.ui.editing = 7
 	body = c.draw()
@@ -596,14 +600,14 @@ do
 	check("omp goes to the entry before an agent's message", string.sub(c.ui.sheet.to, 1, 1) == "t" and c.ui.sheet.mine == false)
 	-- The compaction.
 	c.act("rwp", nil)
-	local band = item_with(c.body, "Compacted 182k tokens")
+	local band = item_with(c.body, "Compacted · 182K before")
 	cut = Fake.find(band, function(x) return string.match(Fake.act(x) or "", "^hist%-cut=") ~= nil end)
 	body = c.act("hist-cut", string.match(Fake.act(cut), "=(.*)$"))
-	check("a compaction is an item as well", Fake.has_class(item_with(body, "Compacted 182k tokens"), "is-pick"))
+	check("a compaction is an item as well", Fake.has_class(item_with(body, "Compacted · 182K before"), "is-pick"))
 	-- The arrows go from message to message of yours.
 	V.move(c.ui, 7, -1, c.hands())
 	body = c.draw()
-	check("an arrow brings the turn's own message to the top", body.p.key ~= key and body.c[1].p.key == "from" and #Fake.by_class(body, "is-pick") == 1)
+	check("an arrow brings the turn's own message to the top", body.p.key ~= key and #Fake.by_class(began(body)[1], "is-pick") == 1)
 	c.ui.sheet = nil
 	key = body.p.key
 	body = c.draw()
@@ -638,8 +642,8 @@ do
 		{ k = "prompt", n = 1, id = "u1", at = NOW - 9000, who = "you", text = "First." }, { k = "text", n = 1, id = "t1", text = "Done.", full = true },
 		{ k = "prompt", n = 2, id = "u2", at = at, who = "you", text = "Second." }, { k = "work", n = 2, id = "w1", kinds = {} },
 		{ k = "text", n = 2, id = "t2", text = "It runs.", full = true }, { k = "after", n = 2, id = "f1", to = "t2", kinds = { "async-result" }, at = NOW - 300 },
-		{ k = "compaction", n = 2, id = "c1", to = "x1", tokens = 182000, at = NOW - 200 }, { k = "text", n = 2, id = "t3", text = "It is done.", full = true },
-		{ k = "compaction", n = 2, id = "c2", to = "t3", tokens = 9000, at = NOW - 100 },
+		{ k = "compaction", n = 2, id = "c1", to = "x1", tokens = 182000, method = "snapcompact", after = 23000, at = NOW - 200 }, { k = "text", n = 2, id = "t3", text = "It is done.", full = true },
+		{ k = "compaction", n = 2, id = "c2", to = "t3", after = 900, at = NOW - 100 },
 	}
 	local function nodes(words: string): { any }
 		return { U.md("It runs.", "reply1"), U.text("ar-card-after", words, "after"), U.md("It is done.", "text") }
@@ -653,6 +657,8 @@ do
 		{ session = "s1", index = index, pages = { a = units }, wanted = {}, ran = true })
 	local body = c.draw()
 	check("its compactions stand where they were, its lines keep their form", keys(body) == "p-prompt reply1 after c2.5 text c2.7" and has(Fake.by_key(body, "after"), "After a background job result"), keys(body))
+	check("the newest turn shows each method and projection only where known",
+		has(Fake.by_key(body, "c2.5"), "Snapcompact · 182K → ≈23K tokens") and has(Fake.by_key(body, "c2.7"), "Compacted · ≈900 after"))
 	check("each has its rewind", Fake.act(Fake.by_key(Fake.by_key(body, "after"), "rw")) == "hist-rewind=7:2:4" and Fake.act(Fake.by_key(Fake.by_key(body, "c2.5"), "rw")) == "hist-rewind=7:2:5")
 	body = c.act("hist-rewind", "7:2:5")
 	check("a cut there takes the reply after it, not the one before", c.ui.sheet.to == "x1" and c.ui.sheet.mine == false and Fake.has_class(Fake.by_key(body, "text"), "is-goes")
@@ -971,8 +977,8 @@ do
 		told(c) ~= nil and c.body.c[1].p.key ~= "remote" and Fake.by_key(c.body, "mine").c[1].p.key == "remote" and has(c.body, "server is offline"))
 	Prompt.remote(c.agent, c.body)
 	check("once", Fake.duplicate_key(U.div("", { c.body })) == nil)
-	for _ = 1, 9 do c.act("hist-step", nil, -1) end
-	check("a text of older turns alone has none", told(c) == nil)
+	c.act("hist-to", "7:1")
+	check("a text of older turns alone has none", Fake.by_key(c.body, "mine") == nil and told(c) == nil)
 	local ask = card("LEDGER", ledger)
 	ask.agent.remote = c.agent.remote
 	ask.key, ask.kind, ask.agent.state, ask.agent.lane = "scroll", "ar-card-scroll", "waiting_input", "needs"
@@ -984,7 +990,7 @@ do
 	since.draw()
 	check("it is there with messages of other agents after yours", told(since) ~= nil)
 	since.act("hist-since", nil)
-	check("and while the text is those messages alone", Fake.by_key(since.body, "mine") == nil and told(since) ~= nil)
+	check("and when you jump to those messages", told(since) ~= nil and Fake.by_key(Fake.by_key(since.body, "mine"), "remote") ~= nil)
 	local plain = card("LEDGER", ledger)
 	plain.agent.remote = { host = "server", state = "missing" }
 	plain.draw()

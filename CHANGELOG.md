@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.3
+
+- After you step to another turn, you can scroll in either direction without the card pulling you back.
+- Compaction lines in scrollback show the method, the token count before compaction and omp's estimate after it (≈), when available.
+
 ## Changes in 0.496.2
 
 - The sphere policy shield now stays in the card header in every lane, including on snoozed cards.

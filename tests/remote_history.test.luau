@@ -439,6 +439,13 @@ do
 	}))
 	check("a page's units are taken", #units == 4 and #units[1].items == 1 and units[1].timed_out == true and #units[2].kinds == 1 and units[2].kinds[1][2] == 2
 		and units[2].took == 1.5 and units[3].kinds[1] == "job" and units[3].to == false and units[4].full ~= nil)
+	local compacted = Far.units(api, Net.encode({
+		{ k = "compaction", n = 1, id = "c", tokens = 182400, after = 23000, method = "snapcompact" },
+		{ k = "compaction", n = 1, id = "d", after = -1, method = "bad\nlabel" },
+	}))
+	check("a remote compaction carries the method and both sizes, but drops invalid fields",
+		compacted[1].method == "snapcompact" and compacted[1].tokens == 182400 and compacted[1].after == 23000
+			and compacted[2].method == nil and compacted[2].after == nil)
 	check("a unit without its turn is no page", Far.units(api, '[{"k":"text","id":"t"}]') == nil)
 	local function many(n, one) return "[" .. string.rep(one .. ",", n - 1) .. one .. "]" end
 	local small = '{"k":"compaction","n":1,"id":"a"}'

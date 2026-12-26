@@ -92,6 +92,8 @@
 	& .ar-hist-from { display: flex; flex-direction: column; flex: none; gap: var(--hg); min-width: 0; min-height: 100%; & > * { position: relative; } }
 	/* (With a question that is up to 32px more.) */
 	& .ar-hist-start { flex: none; height: 0; margin-bottom: calc(-1 * var(--hg)); pointer-events: none; }
+	/* A step's reveal marker must not add any scroll range. */
+	& .ar-hist-start.is-land { position: relative; overflow: clip; }
 	& .ar-hist-reach { position: absolute; top: 0; width: 1px; height: calc(var(--hv, 96px) + 32px); }
 	& .ar-hist-room { flex: none; height: var(--sf-lh); margin-bottom: calc(-1 * var(--hg)); overflow-anchor: none; & + .ar-hist-old { overflow-anchor: none; } }
 	& .ar-hist-mine { display: flex; flex-direction: column; flex: none; gap: var(--hg); min-width: 0; &.is-part { padding-bottom: 18px; } }

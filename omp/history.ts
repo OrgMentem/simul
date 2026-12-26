@@ -35,7 +35,8 @@
 //   answers { at, to, items: { q, a[] }[], timed_out?, cancelled?, steps?, edits? }
 //   text { text, full? } (`full`: the reply that ends the turn, or that asks)
 //   work { calls, thoughts, failed, kinds: [name, count][], took? }
-//   compaction { at, title, tokens?, to?, steps?, edits? }
+//   compaction { at, title, method?, tokens?, after?, to?, steps?, edits? }
+//     `tokens`: before; `after`: omp's estimate after the rewrite
 //   after { at, kinds, to?, steps?, edits? }: omp went on after a complete reply
 // `steps` and `edits` are those of the turn before the unit, absent for 0.
 // `edits` counts edited files, as the outline does: one call can edit several,
@@ -52,14 +53,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import {
-	addKind, agentsOf, answerRows, ASK_CANCELLED, callItem, compactionTitle, countKind, editOf, endsTurn, entryAt, guestOf, haltOf, hiddenPrompt,
+	addKind, agentsOf, answerRows, ASK_CANCELLED, callItem, compactionFields, compactionTitle, countKind, editOf, endsTurn, entryAt, guestOf, haltOf, hiddenPrompt,
 	inputPaths, ircOpening, isEmpty, joinsTurn, line, narrationOf, NON_WS, num, obj, OMP_USER_INTERRUPT, outputTail, passwordNames, promptEnv,
 	PROVIDER_REFUSAL, str, targetOf, textOf, thoughtItem, TOOL_CHARS,
-	type AnswerRow, type Halt, type Obj, type StreamItem,
+	type AnswerRow, type CompactionFields, type Halt, type Obj, type StreamItem,
 } from "./turns.ts";
 
 const SCHEMA = 2; // index.json
-const STATE_VERSION = 5; // state.json: raise it when a fact or a page's shape changes
+const STATE_VERSION = 6; // state.json: raise it when a fact or a page's shape changes
 const PAGE_BYTES = 16384;
 // What a unit weighs on a page besides its text, so runs of steps fill pages too.
 const UNIT_BYTES = 64;
@@ -113,7 +114,7 @@ type Body =
 	| { k: "user"; text: string; who: Author; from?: string; images: number }
 	| { k: "assistant"; texts: Map<number, string> }
 	| { k: "answers"; details: unknown }
-	| { k: "compaction"; title: string; tokens?: number };
+	| ({ k: "compaction"; title: string } & CompactionFields);
 
 type Node = [id: string, parent: string | null, offset: number, length: number, fact: Fact];
 
@@ -181,8 +182,11 @@ const HALT_MARKS = ['"__synthetic":true', '"__interrupted":true', "Tool was not 
 const CUSTOM_KEY = Buffer.from('"customType":"');
 const USER_GOES_ON = Buffer.from('"userInitiated":true');
 const USER_MESSAGE = Buffer.from('"attribution":"user"');
-const SUMMARY_KEY = Buffer.from(',"summary":"');
-const TOKENS_KEY = Buffer.from(',"tokensBefore":');
+const PRESERVE_KEY = Buffer.from(',"preserveData":');
+const DETAILS_KEY = Buffer.from(',"details":');
+const BEFORE_KEY = Buffer.from(',"tokensBefore":');
+const METHOD_KEY = Buffer.from(',"method":');
+const AFTER_KEY = Buffer.from(',"tokensAfter":');
 
 function has(b: Buffer, at: number, key: Buffer): boolean {
 	return at >= 0 && at + key.length <= b.length && b.compare(key, 0, key.length, at, at + key.length) === 0;
@@ -350,9 +354,8 @@ function prompt(entry: Obj, message: Obj, flags: { env?: 1; guest?: 1; irc?: 1; 
 function decode(entry: Obj): Read {
 	if (entry.type === "compaction") {
 		const title = compactionTitle(typeof entry.summary === "string" ? entry.summary : "");
-		const tokens = num(entry.tokensBefore);
 		return { fact: { k: "compaction", at: entryAt(entry), bytes: Buffer.byteLength(title) },
-			body: { k: "compaction", title, ...(tokens !== null && tokens > 0 ? { tokens } : {}) } };
+			body: { k: "compaction", title, ...compactionFields(entry) } };
 	}
 	// omp's custom messages have an entry type of their own.
 	const message = entry.type === "custom_message" ? entry : entry.type === "message" ? obj(entry.message) : undefined;
@@ -469,34 +472,26 @@ function decodeAssistant(entry: Obj, message: Obj): Read {
 	};
 }
 
-// The entry of a line that gives a unit. A compaction line carries the whole
-// replaced history after its summary, often most of the file's bytes after
-// tool output: its three keys are read and the rest is left alone.
+// omp writes the counts and method before `details` and `preserveData`,
+// which can hold megabytes of replay. Parse just the header in that case.
+// If a writer put fields later, parse the object rather than mistaking
+// nested keys (even another compaction's) for this entry's metadata.
 function entryOf(b: Buffer): Obj | undefined {
-	if (!has(b, TYPE_KEY.length, COMPACTION)) return parse(b);
-	const summary = b.indexOf(SUMMARY_KEY);
-	const stamp = b.indexOf(STAMP_KEY);
-	if (summary < 0 || stamp < 0) return parse(b);
-	let close = summary + SUMMARY_KEY.length;
-	for (;;) {
-		close = b.indexOf(34, close);
-		if (close < 0) return undefined;
-		let slashes = 0;
-		while (b[close - 1 - slashes] === 92) slashes += 1;
-		if (slashes % 2 === 0) break;
-		close += 1;
-	}
-	let text: unknown;
+	if (!has(b, TYPE_KEY.length, COMPACTION) || b.length <= 65536) return parse(b);
+	const replay = b.indexOf(PRESERVE_KEY);
+	const details = (replay < 0 ? b : b.subarray(0, replay)).indexOf(DETAILS_KEY);
+	const cut = details < 0 ? replay : details;
+	if (cut < 0) return parse(b);
 	try {
-		text = JSON.parse(b.toString("utf8", summary + SUMMARY_KEY.length - 1, close + 1));
+		const head = JSON.parse(b.toString("utf8", 0, cut) + "}");
+		if (typeof head.summary === "string"
+			&& (head.method !== undefined || !b.includes(METHOD_KEY, cut))
+			&& (head.tokensAfter !== undefined || !b.includes(AFTER_KEY, cut))
+			&& (head.tokensBefore !== undefined || !b.includes(BEFORE_KEY, cut))) return head;
 	} catch {
-		return undefined;
+		// A nonstandard entry can have a nested `details` before the summary.
 	}
-	const rest = b.subarray(close, close + 65536);
-	const tokens = rest.indexOf(TOKENS_KEY);
-	const from = stamp + STAMP_KEY.length;
-	return { type: "compaction", timestamp: b.toString("latin1", from, from + 24), summary: text,
-		tokensBefore: tokens < 0 ? undefined : parseInt(rest.toString("latin1", tokens + TOKENS_KEY.length, tokens + TOKENS_KEY.length + 16), 10) };
+	return parse(b);
 }
 
 // The string after `key` in the head of a line, or undefined.
@@ -955,7 +950,7 @@ function unitJson(unit: Unit, nodes: Node[], steps: Steps | undefined, body: (no
 		const { text, more } = cut(read.text);
 		return { ...out, at: (fact as Extract<Fact, { k: "user" }>).at, who: read.who, from: read.from, text, images: read.images || undefined, more };
 	}
-	if (read.k === "compaction") return { ...out, title: read.title, tokens: read.tokens };
+	if (read.k === "compaction") return { ...out, ...read };
 	const answers = fact as Extract<Fact, { k: "answers" }>;
 	const { details } = read as Extract<Body, { k: "answers" }>;
 	const items = answers.cancelled ? [] : answerRows(details, new Set(passwords.get(answers.key))) ?? [];

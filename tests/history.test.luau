@@ -131,6 +131,10 @@ compacted.compaction = { id = "c1" }
 History.follow(src, compacted, hands)
 check("a compaction after the turn's end is read too", #runs == 2)
 finish(2)
+compacted.compaction.after = 24000
+History.follow(src, compacted, hands)
+check("a rescue on the same compaction refreshes its size", #runs == 3)
+finish(3)
 check("a very long conversation's index leaves the oldest turns out, and the others keep their numbers",
 	#src.index.turns == 5 and src.index.turns[5].n == 5 and src.index.turns[4].n == 4 and History.old(src.index, 500) == 4 and src.index.turns[1].page == "")
 -- A script that fails each time.

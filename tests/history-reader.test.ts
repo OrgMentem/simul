@@ -75,7 +75,7 @@ const envelope = (id: string, body: string) =>
 type Unit = {
 	k: string; n: number; id: string; at?: number; text?: string; who?: string; from?: string; to?: string | false; images?: number; more?: number;
 	items?: { q: string; a: string[] }[]; timed_out?: boolean; cancelled?: boolean; calls?: number; thoughts?: number; failed?: number;
-	kinds?: unknown[]; took?: number; steps?: number; edits?: number; full?: boolean;
+	kinds?: unknown[]; took?: number; steps?: number; edits?: number; full?: boolean; method?: string; tokens?: number; after?: number;
 };
 type Page = { id: string; first: number; last: number; bytes: number };
 type Turn = {
@@ -709,16 +709,31 @@ test("another agent's messages, injected ones and steers", () => {
 	assert.ok(!JSON.stringify(units).includes("injected") && !JSON.stringify(units).includes("omp wrote"));
 });
 
-test("a compaction, its title and tokens", () => {
+test("a compaction preserves its title, method and projected count even after a large replay", () => {
 	const s = new Session();
 	s.user("one");
 	s.assistant([text("a")]);
-	const k = s.compaction("## Goal\n1. Ship \"the\" \\ reader\n2. Rest", { preserveData: { replay: ["x".repeat(100_000)] }, method: "remote" });
+	const k = s.compaction("## Goal\n1. Ship \"the\" \\ reader\n2. Rest", { preserveData: { replay: ["x".repeat(100_000)] }, method: "remote", tokensAfter: 850 });
 	s.user(`${" \n".repeat(400)}two`);
 	const { index, units } = read(s);
 	assert.equal(index.turns[1].head, "two");
 	const at = Date.parse(s.entries[2].timestamp) / 1000;
-	assert.deepEqual(units.find(u => u.k === "compaction"), { k: "compaction", n: 1, id: k, at, to: s.entries[1].id, title: "Ship \"the\" \\ reader", tokens: 5000 });
+	assert.deepEqual(units.find(u => u.k === "compaction"), { k: "compaction", n: 1, id: k, at, to: s.entries[1].id, title: "Ship \"the\" \\ reader", tokens: 5000, method: "remote", after: 850 });
+});
+
+test("compactions use only their own recorded fields, not replay, requested method or later usage", () => {
+	const s = new Session();
+	s.user("one");
+	const replay = { text: "x".repeat(100_000), method: "remote", tokensBefore: 9000, tokensAfter: 1 };
+	s.compaction("snap", { method: "snapcompact", tokensAfter: 2300, details: replay });
+	s.compaction("legacy", { tokensBefore: undefined, details: replay });
+	s.compaction("extension", { tokensBefore: 0, tokensAfter: 700, details: { method: "soft" } });
+	s.compaction("other", { method: "unknown", tokensAfter: -1 });
+	s.assistant([text("later")], "stop", { usage: { totalTokens: 4000 } });
+	const { units } = read(s);
+	assert.deepEqual(units.filter(u => u.k === "compaction").map(({ method, tokens, after }) => [method, tokens, after]), [
+		["snapcompact", 5000, 2300], [undefined, undefined, undefined], [undefined, undefined, 700], [undefined, 5000, undefined],
+	]);
 });
 
 test("a half-written last line waits for its newline", () => {

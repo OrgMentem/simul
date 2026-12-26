@@ -4412,6 +4412,12 @@ try {
 	assert.equal(record(coldFeed().compaction).after, null);
 	assert.equal(record(coldFeed().compaction).reason, null);
 	assert.equal(record(coldFeed().compaction).method, null);
+	const revised = { ...remote, id: "revised", tokensAfter: 47000 };
+	resetCold([...pre, revised]);
+	assert.equal(record(coldFeed().compaction).after, 47000);
+	revised.tokensAfter = 23000;
+	resetCold([...pre, revised]);
+	assert.equal(record(coldFeed().compaction).after, 23000, "a rescue can revise the projection on the same entry");
 	resetCold([...pre, { ...remote, id: "prose-goal",
 		summary: `## Goal\n\n### Current\n${"界".repeat(180)}\nA later line.\n## Progress\n1. Excluded.` }]);
 	assert.deepEqual(record(coldFeed().compaction).goals, ["界".repeat(159) + "…"], "prose falls back to the first non-empty non-heading line");

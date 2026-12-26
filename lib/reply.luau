@@ -178,6 +178,14 @@ function Reply.own_warning(from: any, text: string): boolean
 		and (from.sent_text == nil or string.find(text, from.sent_text, 1, true) ~= nil)
 end
 
+-- Whether a row above the field holds `text`, which may have arrived.
+function Reply.unsure_row(draft: C.Draft, text: string): boolean
+	for _, flight in draft.flights or {} do
+		if flight.state == "unconfirmed" and flight.text == text then return true end
+	end
+	return false
+end
+
 -- Keeps the warning on the field's text while another message goes beside it
 -- (`on_ack` puts it back).
 function Reply.doubt(draft: C.Draft)

@@ -1285,6 +1285,35 @@ local function folded(R)
 	check("the Keys sheet marks the dialog's keys, which work after it closes", marked["dialog-send"] == true and marked["sheet-close"] ~= true and marked.dismiss ~= true)
 end
 
+-- A quick action whose command may have arrived waits in a row above your own
+-- text: the same action again asks first, another one goes.
+local function unsure_row(R)
+	local r = R.init(H.cx, nil)
+	local list = list_with(nil)
+	for _, a in list.agents do
+		if a.pane == 105 then a.state, a.lane, a.dialog, a.program = "idle", "idle", nil, "omp" end
+	end
+	R.adopt(r, list, os.time())
+	r.settings.actions = { { label = "Review", prompt = "/skill:review", when = { "turn" } } }
+	r.ui.view = "agents"
+	R.select(r, 105)
+	R.perform(r, "reply", "105")
+	for c in string.gmatch("mine", ".") do char(R, r, c) end
+	local draft = r.ui.drafts["105"]
+	draft.flights = { { id = "900.b.1", text = "/skill:review", state = "unconfirmed", detail = "Delivery not confirmed", at = os.time() } }
+	local function sent()
+		local out = {}
+		for _, record in r.outbox do
+			if record.act == "send" then table.insert(out, record.payload.text) end
+		end
+		return table.concat(out, "|")
+	end
+	R.perform(r, "quick", "105:1")
+	check("a quick action that may have arrived asks once more", sent() == "" and draft.armed ~= nil and draft.buf.text == "mine", sent())
+	R.perform(r, "quick", "105:1")
+	check("and goes at the second press", sent() == "/skill:review" and draft.buf.text == "mine", sent())
+end
+
 -- Return while the last send is on its way: the text stays, and you hear why.
 local function still_sending(R)
 	local r = R.init(H.cx, nil)
@@ -1588,6 +1617,7 @@ function Cases.run(R)
 	one_list(R)
 	asked_again(R)
 	field_rules(R)
+	unsure_row(R)
 	still_sending(R)
 	crew_question(R)
 	crew_switch(R)

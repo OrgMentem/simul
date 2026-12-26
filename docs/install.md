@@ -209,20 +209,39 @@ tools and conversation of an omp there, that host needs a small part of Simul.
 It adds nothing to Tern's window. When you open a card, it writes the turns of
 that conversation beside omp's feed on that host; otherwise it only reads.
 
-1. Run `"$release_dir/tools/remote-package" remote-simul` in the shell where
-   you set `release_dir`. This writes the package to the folder
-   `remote-simul`.
-2. Copy that folder to the other host, to a place where it can stay.
-3. On the other host, run `tern plugin install remote-simul`, then
-   `sh remote-simul/omp/install.sh`.
-4. Restart the omp sessions there.
+In the shell where you set `release_dir`, run this with the name or address
+that you use for `ssh`:
+
+```sh
+"$release_dir/tools/remote-install" HOST
+```
+
+It installs the package in Tern on that host and links the omp feed. Then it
+says if you must restart the omp sessions there. If a step fails, it puts the
+older version back, or says how you can.
+
+Run the same command after a Simul update, or when a card asks for it. If the
+full Simul is installed on that host, update that instead: it needs only the
+omp feed.
 
 This needs Tern 1.0.3 or later on the computer that shows the cards.
 
-When a card asks for an update after a Simul update, delete the old
-`remote-simul` folder on both computers. Then repeat all steps, with
-`tern plugin install remote-simul --force` in step 3. If the full Simul is
-installed on that host, update that instead: it needs only the omp feed.
+The command links the feed for omp's default profile. For a named omp profile
+on that host, run this there once, with the profile's `agent/extensions`
+folder:
+
+```sh
+OMP_EXTENSIONS_DIR=FOLDER sh "$(tern plugin dir)/simul/omp/install.sh"
+```
+
+Without `ssh`, run `"$release_dir/tools/remote-package" remote-simul`, copy
+the new folder `remote-simul` to that host and run
+`sh remote-simul/install.sh` there, also for an update. You can delete the
+folder afterwards.
+
+omp's feed link on that host points into Tern's copy of the plugin. Before you
+remove the plugin from Tern there, delete that link:
+`sh "$(tern plugin dir)/simul/omp/install.sh" --remove`, then restart omp.
 
 ### Add spheres to omp
 

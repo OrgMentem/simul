@@ -1616,6 +1616,11 @@ do
 	settle(world, 5, "taken", "free")
 	local picked = ack_of(tick(acks, ctx), id)
 	check("receipt: taken, with what omp opened", picked.status == "sent" and picked.detail == "omp opened Models in its pane", show(picked))
+	world, ctx, acks, id = setup("/skill:review the plan")
+	world.layer = { [5] = { id = "layer", k = "col", c = { { id = "p", k = "picker", p = { title = "Commands" } } } } }
+	settle(world, 5, "taken", "command")
+	local ran = ack_of(tick(acks, ctx), id)
+	check("receipt: a skill that omp ran opened no menu that is open in the pane", ran.status == "sent" and ran.detail == nil, show(ran))
 	world, ctx, acks, id = setup("/switch x/y", "working")
 	table.insert(world.messages[5], { role = "warning", text = "Fallback: the provider is busy, using another model." })
 	settle(world, 5, "taken", "free")

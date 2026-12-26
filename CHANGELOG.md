@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.494.0
+
+- One command installs or updates the part of Simul on another host: `tools/remote-install HOST`. It checks the result, puts the older version back when a step fails, and says if omp needs a restart there. See [Show agents on another host](docs/install.md#show-agents-on-another-host).
+- A skill or command that you send while an agent works, and that `/new` drops from omp's queue, no longer shows as sent: the card says "Delivery not confirmed" and gives you the text back. For agents that start with this version, Simul can tell a dropped skill from one that already ran.
+
 ## Changes in 0.493.0
 
 - A worker whose omp quits or hibernates before its busy lead has read the report no longer comes back to Needs you.

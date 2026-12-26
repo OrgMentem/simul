@@ -7,6 +7,8 @@
 # change this Simul.
 #
 #   tools/remote-package DIR    DIR must not exist
+#
+# tools/remote-install HOST writes and installs it over ssh in one step.
 set -eu
 [ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: tools/remote-package DIR" >&2; exit 2; }
 out=$1
@@ -30,4 +32,5 @@ LUA
 for module in remote_service transcript_reader deadline history_run omp_binary; do cp "$root/lib/$module.luau" "$out/lib/"; done
 cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/history.ts" "$root/omp/install.sh" "$out/omp/"
 cp "$root/tools/omp-agent-dir.sh" "$out/tools/"
+cp "$root/tools/remote-setup.sh" "$out/install.sh"
 echo "wrote $out (Simul $version)"

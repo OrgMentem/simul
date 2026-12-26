@@ -5563,9 +5563,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- same text as the last send goes at once (user, 2026-12-10: "the 'you
 	-- sent this text before' and need to press send twice is annoying"). A
 	-- quick reply asks only when it is the text that may have arrived, and so
-	-- does the field's text beside one; its own warning is in `doubt` then.
+	-- does the field's text beside one; its own warning is in `doubt` then. Both
+	-- ask when a row above the field holds the text that may have arrived.
 	local doubt = if prompt == nil then draft.doubt else nil
 	if answer == nil and (draft.state == "unconfirmed" and (if prompt == nil then not Reply.foreign(draft, draft.buf.text) else prompt == draft.sent_text)
+		or not later and Reply.unsure_row(draft, text)
 		or doubt ~= nil and doubt.state == "unconfirmed" and doubt.text == draft.buf.text) and Reply.arm(draft, if pasted ~= nil then pasted else text, "May have arrived: send again to confirm") then
 		if not Search.Focus.on_screen(roster, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)

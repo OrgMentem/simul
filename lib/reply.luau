@@ -178,6 +178,16 @@ function Reply.own_warning(from: any, text: string): boolean
 		and (from.sent_text == nil or string.find(text, from.sent_text, 1, true) ~= nil)
 end
 
+-- Whether a row above the field holds `text`, which may have arrived. (omp
+-- takes the spaces at its ends away.)
+function Reply.unsure_row(draft: C.Draft, text: string): boolean
+	local words = string.match(text, "^%s*(.-)%s*$")
+	for _, flight in draft.flights or {} do
+		if flight.state == "unconfirmed" and string.match(flight.text, "^%s*(.-)%s*$") == words then return true end
+	end
+	return false
+end
+
 -- Keeps the warning on the field's text while another message goes beside it
 -- (`on_ack` puts it back).
 function Reply.doubt(draft: C.Draft)
@@ -947,14 +957,14 @@ end
 
 -- The draft's send leaves the field for the pinned queue once omp holds it
 -- (a steer or follow-up to a working agent): the field empties, unless it
--- was edited meanwhile, and takes the next text.
-local function pin(draft: C.Draft, status: C.Status)
+-- was edited meanwhile, and takes the next text. `free`: it left before.
+local function pin(draft: C.Draft, status: C.Status, free: boolean?)
 	local sent = draft.sent_text or draft.buf.text
 	-- The send's images and pastes, as they were when it went, go with it,
 	-- also when the field keeps text typed on after it (a recall needs them to
 	-- know the text omp holds).
 	local pastes, images = draft.sent_pastes, draft.sent_images
-	release(draft)
+	if not free then release(draft) end
 	local flights = draft.flights or {}
 	table.insert(flights, { id = draft.id :: string, text = sent, images = images, pastes = pastes, mode = draft.mode, state = status, at = draft.at, pinned = os.time() })
 	draft.flights = flights
@@ -1078,6 +1088,14 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			draft.sent_text, draft.id, draft.asked = nil, nil, nil
 			Reply.lapse(draft)
 		end
+	elseif released and (status == "not_delivered" or status == "not_sent" or status == "unconfirmed") and draft.sent_text ~= nil
+		and not blank(draft.buf.text) and (draft.buf.text ~= draft.sent_text or draft.sent_images ~= nil or draft.sent_pastes ~= nil) then
+		-- The field took your next text meanwhile, or held your own beside a
+		-- quick action: the command, which may not have reached omp, waits in
+		-- a row above it with its own warning. (The same words can name another
+		-- image or paste.)
+		pin(draft, status, true)
+		on_flight_ack(draft, (draft.flights :: { C.Flight })[#(draft.flights :: { C.Flight })], #(draft.flights :: { C.Flight }), ack)
 	elseif status == "not_delivered" then
 		restore(draft, released)
 		forget_console(draft)

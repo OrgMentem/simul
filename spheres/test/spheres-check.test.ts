@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { checkSpheresText, layoutJson } from "../src/index.ts";
+import { spheresFileFrom } from "../src/spheres-file.ts";
 
 const base = { version: 2, owner: "tools", spheres: [{ name: "source", projects_folder: "~/source" }] };
 const text = (raw: unknown) => JSON.stringify(raw);
@@ -45,6 +46,21 @@ describe("validate an edit", () => {
 			"restricted list unused: no sphere allows it, so its items are closed in every folder",
 		]);
 	});
+});
+
+test("warns about a linked sphere's own unreadable value", () => {
+	const parent = "f31993bb-d9fb-4954-915c-c005ff93746f", child = "e89a7504-e2c1-4a48-a12c-96adc12044ec";
+	const raw = {
+		...base,
+		spheres: [{ name: "source", template_id: parent, modes: ["w"] }, { name: "child", template_id: child, modes: "work" }],
+		editors: { simul: { based_on: { child: { sphere: "source", template_id: parent, child_id: child } } } },
+	};
+	expect(checkSpheresText(text(raw), "/home/user").warnings).toContain("invalid_modes at /spheres/1/modes");
+});
+
+test("a list whose restriction cannot be read is an issue of every project", () => {
+	const file = spheresFileFrom({ ...base, lists: { a: { restricted: "yes", items: [] } } }, "/home/user");
+	expect(file.present && file.issues).toContainEqual({ code: "invalid_list", at: "/lists/a/restricted", project: "*" });
 });
 
 test("formatting keeps the order and scalar spelling and names nested duplicate keys", () => {

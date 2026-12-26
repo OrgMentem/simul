@@ -750,6 +750,9 @@ Simul claims each matching receipt only once.
 `via` says how a receipt left `held`: `"message"` when a user
 `message_start` took it (omp put the text in the conversation: for a slash
 command, omp did not run it as a command and sent the text to the model),
+`"command"` when omp ran it as a skill (the `message_start` of its
+`skill-prompt` message, whose `details.prompt` is the text you typed; older
+writers leave it `held` until omp is free, and give `"free"`),
 `"free"` when the free rule below took it (omp ran or dropped it without a
 user message), `"composer"` for `back`, `"session"` for `refused`.
 

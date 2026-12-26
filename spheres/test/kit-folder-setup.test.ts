@@ -62,6 +62,16 @@ test("A spheres file that is not JSON is named as the thing to fix", () => {
 	} finally { f.close(); }
 });
 
+test("A sphere link that is not valid is named as such", () => {
+	const f = fixture();
+	try {
+		json(f.policy, { ...JSON.parse(read(f.policy)), editors: { simul: { based_on: { b: { sphere: 5 } } } } });
+		const run = Bun.spawnSync([process.execPath, path.join(import.meta.dir, "../../bin/simul"), "kit", "scan", "--json"], { env: f.env });
+		if (!run.success) throw new Error(run.stderr.toString());
+		expect(JSON.parse(run.stdout.toString()).notices).toContainEqual(expect.objectContaining({ message: "A sphere link is not valid at /editors/simul/based_on/b" }));
+	} finally { f.close(); }
+});
+
 test("Before setup, Kit shows the Shelf the writer uses", () => {
 	const f = fixture();
 	try {

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Installs or updates the part of Simul that another host needs
+# (tools/remote-package) over ssh. Run it again after each Simul update.
+#
+#   tools/remote-install HOST    HOST as ssh takes it: a name or user@address
+#
+# The package's install.sh (tools/remote-setup.sh) does the work there.
+set -eu
+[ $# -eq 1 ] || { echo "usage: tools/remote-install HOST" >&2; exit 2; }
+case $1 in ''|-*) echo "usage: tools/remote-install HOST" >&2; exit 2 ;; esac
+root=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
+"$root/tools/remote-package" "$tmp/remote-simul" >/dev/null
+# ustar and COPYFILE_DISABLE: no macOS attributes that another tar complains of.
+COPYFILE_DISABLE=1 tar --format ustar -C "$tmp" -cf "$tmp/package.tar" remote-simul
+size=$(($(wc -c < "$tmp/package.tar")))
+# One line without a single quote, so that any login shell there can start it.
+# The size: a cut archive can still unpack without an error.
+# shellcheck disable=SC2016
+run='set -eu; new=$(mktemp -d); trap "rm -rf \"$new\"" EXIT; trap "exit 1" HUP INT TERM; cat > "$new/package.tar"; [ $(($(wc -c < "$new/package.tar"))) -eq '$size' ] || { echo "The package did not arrive whole. Try again. A startup file of the shell there must not read its input." >&2; exit 1; }; tar -xf "$new/package.tar" -C "$new"; sh "$new/remote-simul/install.sh" < /dev/null'
+ssh -T -- "$1" "sh -c '$run'" < "$tmp/package.tar"

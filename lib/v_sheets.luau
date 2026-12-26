@@ -307,7 +307,8 @@ local function chosen(sheet: C.Sheet): string
 end
 
 -- Cancel, then the confirm button; `cancel` (the sheet's) says which one
--- has the cursor (the confirm button when the sheet opens).
+-- has the cursor, so what ⏎ does (the confirm button when the sheet opens, but
+-- Cancel for one that the ⏎ of `m`'s menu opened).
 local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_confirm: boolean): any
 	local buttons = {
 		U.button("cancel", "Cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") }),
@@ -316,7 +317,7 @@ local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_
 		-- A tap confirms whatever the cursor chose (`sheet-do`; ⏎ is `sheet-confirm`).
 		table.insert(buttons, U.button("confirm", label, "sheet-do", {
 			class = (if danger then "is-danger" else "is-primary") .. (if sheet.cancel then "" else " is-cursor"),
-			caps = row_for("sheet-confirm", "sheet:confirm"),
+			caps = if sheet.cancel then nil else row_for("sheet-confirm", "sheet:confirm"),
 		}))
 	end
 	return Sheets.foot(buttons, nil)
@@ -420,6 +421,11 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 						if agent.omp ~= nil and agent.state ~= "exited" and agent.state ~= "parked" then table.insert(sessions, agent.title) end
 					end
 					table.insert(body, require("./update").settings_row(ctx.update, sessions, ctx.now))
+				end
+				if field.name == "update_auto" then
+					-- The omps that run without Simul's extension.
+					local row = require("./bare_omp").settings_row(ctx.list)
+					if row ~= nil then table.insert(body, row) end
 				end
 			end
 		end
@@ -540,7 +546,7 @@ local function not_now(agent: C.Agent?): string
 		return "It has exited"
 	elseif agent.undrawn == true and agent.omp == nil then
 		return "Simul has not found its omp process: quit it in its pane and start it again"
-	elseif agent.omp == nil or not agent.omp.outdated then
+	elseif agent.omp == nil or not (agent.omp.outdated or agent.omp.bare) then
 		return "It runs the newest omp"
 	elseif agent.state == "working" then
 		return "It is working: it can restart once it is idle"
@@ -565,6 +571,9 @@ local function stops_with(target: Route.Target): string?
 	return nil
 end
 
+-- An omp without Simul's extension names no background work (Target.unchecked).
+local UNCHECKED = "Simul cannot check for background jobs or subagents: a restart stops them"
+
 -- The restart review: every idle agent on an older omp (`r` off such a
 -- card, the view switch's hold on a phone), or the one agent a gesture named
 -- when it cannot restart at once (Route.restart_at_once): one Tern no longer
@@ -574,6 +583,7 @@ end
 local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local extra = Route.extra(sheet)
 	local feed = extra.restart_reason == "feed"
+	local extension = extra.restart_reason == "extension"
 	local targets = extra.targets or {}
 	local one = sheet.pane ~= nil
 	local body: { any } = {}
@@ -584,7 +594,7 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			listed[target.pane] = true
 		end
 		for _, agent in ctx.list.agents do
-			if agent.omp ~= nil and agent.omp.outdated and not listed[agent.pane] then
+			if agent.omp ~= nil and not listed[agent.pane] and (if extension then agent.omp.bare == true else agent.omp.outdated) then
 				table.insert(later, agent)
 			end
 		end
@@ -600,13 +610,16 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		end
 		table.insert(body, U.text("ar-sheet-p", not_now(agent), "none"))
 	elseif #targets == 0 and #later == 0 then
-		table.insert(body, U.text("ar-sheet-p", if feed then "No omp agents can restart in this window right now" else "No agents run an older omp right now", "none"))
+		table.insert(body, U.text("ar-sheet-p", if feed then "No omp agents can restart in this window right now"
+			elseif extension then "Every omp agent has Simul's extension now" else "No agents run an older omp right now", "none"))
 	end
 	local undrawn = false
 	local latest = if #targets > 0 then targets[1].latest else nil
-	if latest ~= nil and not feed then
+	if latest ~= nil and not feed and not extension then
 		table.insert(body, U.text("ar-sheet-p", "Target: omp " .. latest, "latest"))
 	end
+	-- Every agent of this review: said once, over them.
+	if extension and #targets > 0 then table.insert(body, U.text("ar-sheet-p", UNCHECKED, "work")) end
 	for i, target in targets do
 		undrawn = undrawn or target.undrawn == true
 		local row: { any } = {}
@@ -626,6 +639,8 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		-- agrees to stop these and no others (window.luau `restart_agents`).
 		if target.stops ~= nil then
 			table.insert(body, U.text("ar-sheet-p", target.stops, "work-" .. i))
+		elseif target.unchecked and not extension then
+			table.insert(body, U.text("ar-sheet-p", UNCHECKED, "work-" .. i))
 		end
 	end
 	if #later > 0 then
@@ -649,7 +664,10 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		then (if #targets > 0 then "Restart this agent?" else "Restart this agent")
 		elseif #targets == 0 then "Restart idle agents"
 		else string.format("Restart %d idle agent%s?", #targets, if #targets == 1 then "" else "s")
-	local note = if feed then "Each listed agent resumes its session and loads the new Simul feed"
+	local bare = one and #targets > 0 and targets[1].bare == true and not undrawn
+	local note = if extension or bare then (if one then "It resumes its session in its pane. It loads Simul's extension if its omp profile has it"
+			else "Each agent resumes its session in its pane. It loads Simul's extension if its omp profile has it")
+		elseif feed then "Each listed agent resumes its session and loads the new Simul feed"
 		elseif one and undrawn
 		then "Tern stopped drawing it: it resumes its session in its pane, on the newest omp, and Tern draws it again"
 		elseif one then "It resumes its session in its pane, on the newest omp"

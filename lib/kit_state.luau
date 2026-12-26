@@ -762,9 +762,18 @@ function Kit.enter(st)
 	st.tour_pending = st.api.kv.get(TOUR_SEEN) ~= 1
 end
 
+-- Whether Kit can change no sphere here: another host manages the Kit, or the
+-- spheres file is read only (its owner edits it by hand).
+function Kit.read_only(st)
+	return st.model ~= nil and (st.model.managed_on ~= nil and st.model.managed_on ~= false)
+		or st.callbacks.read_only ~= nil and st.callbacks.read_only() == true
+end
+
+-- The tour starts with the choice of a sphere: it waits for the scan and the
+-- first one, and stays off while Kit is read only.
 local function tour_blocked(st)
-	local write = st.write
-	return st.queued or Sources.screen(st) or Git.screen(st) or st.write_busy or st.recover_id or st.recovery or st.consent_pending
+	local write, model = st.write, st.model
+	return model == nil or #model.columns == 0 or Kit.read_only(st) or st.queued or Sources.screen(st) or Git.screen(st) or st.write_busy or st.recover_id or st.recovery or st.consent_pending
 		or write.form or write.request or write.plan or write.pending or write.parked or write.consent_retry
 		or st.proactive_panel or (st.secrets and st.secrets.form)
 		or (write.picked and #write.picked > 0)
@@ -1171,6 +1180,10 @@ function Kit.act(st, act, value)
 	-- A press outside the phone's Undo line folds it into the history button (kit_write `outside`).
 	-- It comes with every such press, so nothing else follows it.
 	if act == "kit-undo-fold" then st.undo_folded = true; return true end
+	if act == "kit-new-sphere" then
+		if st.model and #st.model.columns == 0 and not Kit.read_only(st) and st.callbacks.new_sphere then st.callbacks.new_sphere() end
+		return true
+	end
 	if st.tour and not tour_blocked(st) then
 		if act == "kit-tour-dismiss" then end_tour(st)
 		elseif act == "kit-tour-back" and st.tour > 1 then st.tour -= 1

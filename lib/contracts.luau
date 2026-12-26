@@ -1259,7 +1259,8 @@ export type Ledger = { schema: number, panes: { [string]: { Edge } } }
 export type Crew = { root: number, members: { number }, edges: { Edge }, lane: Lane, needs: { number }, queue: number? }
 
 -- `stops`: what a restart stops in an idle or undrawn agent (Feed.stops).
-export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean?, stops: string? }
+-- `bare`: it runs without Simul's extension (lib/bare_omp.luau).
+export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean?, stops: string?, bare: boolean? }
 
 -- What the block saw; the window checks it again right before an action.
 export type Identity = { pane: number, cwd: string, session: number?, state: State, since: number }
@@ -1508,6 +1509,8 @@ export type Facts = {
 	oldest_idle_s: number?,
 	outdated: number, -- agents on an older omp
 	restartable: number, -- idle ones among them
+	has_extension: boolean?, -- a listed local omp has Simul's extension
+	no_extension: boolean?, -- an omp runs without Simul's extension, and none has it (lib/bare_omp.luau)
 	latest: string?,
 	projects: number, -- the projects view's cards: the agents' projects and the places
 	others: { Other },
@@ -2191,6 +2194,7 @@ export type Ui = {
 	-- showed it (tern.now() ms): Model.call_refusal. Never saved.
 	calls: { [string]: { key: string, question: string, since: number, at: number, replaced: boolean } }?,
 	closed_fold: boolean?, -- the idle lane's fold line of closed sessions is open (lib/v_recent_closed.luau)
+	closed_cursor: boolean?, -- j went on from the idle lane's last card to that line (Contracts.on_closed)
 	closed_all: boolean?, -- the open fold shows every closed session, not the first five
 	loading_until: number?, -- when the first "Loading the question" a card drew lapses (lib/v_card.luau); the look draws again
 	closed_drawn: { number }?, -- the row ids the open fold drew, with those older (lib/v_recent_closed.luau); the look marks it seen
@@ -3384,6 +3388,14 @@ export type ViewCtx = {
 -- button) (a card open in place has the key of its line, `a<pane>`, in the
 -- same parent).
 local STACK: { [string]: string } = { needs = "a", working = "a", idle = "b" }
+
+-- Whether the keys are on the idle lane's line of closed sessions: no card is
+-- open or selected then.
+function Contracts.on_closed(ui: Ui): boolean
+	return ui.closed_cursor == true and ui.view == "agents" and ui.lane == "idle" and ui.open == nil
+end
+
+Contracts.PATH_CLOSED = "main.app.body.lanes." .. STACK.idle .. ".idle.body.inner.rc-fold"
 
 function Contracts.path_card(lane: Lane, pane: number): string
 	return string.format("main.app.body.lanes.%s.%s.body.inner.a%d", STACK[lane], lane, pane)

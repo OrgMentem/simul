@@ -239,6 +239,22 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 			text = if spill > 0 then U.plural(spill, "agent works", "agents work") .. " in a crew card in Needs you" else nil,
 			variant = "center",
 		})
+		if lane == "needs" and not filtered then
+			-- With no agent at all the lane says so and offers the first one.
+			-- With idle ones the phone, which shows this lane alone, says how
+			-- many (`is-hist-narrow`; `is-idle-go` keeps it off a small Mac pane).
+			local hidden = if ctx.focus_counts ~= nil then ctx.focus_counts.hidden else 0
+			local idle = Top.counts(list, Top.background(ctx, list), Top.background_more(ctx, list)).idle
+			if #list.agents == 0 and #Top.background(ctx, list) == 0 and hidden == 0 then
+				empty.p.icon, empty.p.title = "users", "No agents running"
+				empty.c = { U.button("new", "New agent", "sheet-new", { class = "is-primary" }) }
+				if RecentClosed.has(ctx, "idle") then
+					table.insert(empty.c, U.button("resume", "Resume a closed session", "rc-show"))
+				end
+			elseif idle > 0 then
+				empty.c = { U.button("idle", idle .. " idle", "lane=idle", { class = "is-hist-narrow is-idle-go" }) }
+			end
+		end
 		-- An `empty` node takes no class: a box carries the narrow screen's hide.
 		table.insert(kids, if narrow_only then U.div("ar-empty-wide is-hist-wide", { empty }, "empty-wide") else empty)
 	end
@@ -424,9 +440,9 @@ function Lanes.render(ctx: C.ViewCtx): any
 		return U.keep_scroll("ar-lanes is-none", { U.node("empty", {
 			key = "empty", role = "ar.native-empty", icon = if filtered then "search" elseif hidden > 0 then "eye" else "users",
 			title = if filtered then "No matching agents" elseif hidden > 0 then "No agents in the shown spheres" else "No agents running",
-			text = if filtered then "Change or clear Find" elseif hidden > 0 then Top.hidden_note(hidden) else "Use ＋ new agent to begin",
+			text = if filtered then "Change or clear Find" elseif hidden > 0 then Top.hidden_note(hidden) else nil,
 			variant = "center", grow = 1,
-		}) }, "lanes", ctx.ui.search_open == true)
+		}, if not filtered and hidden == 0 then { U.button("new", "New agent", "sheet-new", { class = "is-primary" }) } else nil) }, "lanes", ctx.ui.search_open == true)
 	end
 	local desk_cols, desk_rows = C.desk(ctx.ui)
 	if layouts[ctx.ui] == nil and ctx.ui.open ~= nil and ctx.ui.view == "agents"

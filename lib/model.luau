@@ -517,7 +517,7 @@ local function read_omp(v: any): C.Omp?
 	if outdated == nil then
 		return nil
 	end
-	return { version = str(t.version), latest = str(t.latest), outdated = outdated, restartable = bool(t.restartable), stops = str(t.stops) }
+	return { version = str(t.version), latest = str(t.latest), outdated = outdated, restartable = bool(t.restartable), stops = str(t.stops), bare = if t.bare == true then true else nil }
 end
 
 local function read_agent(v: any): C.Agent?
@@ -837,6 +837,8 @@ function Model.read(raw: any): C.List?
 			oldest_idle_s = num(f.oldest_idle_s),
 			outdated = num(f.outdated) or 0,
 			restartable = num(f.restartable) or 0,
+			has_extension = if f.has_extension == true then true else nil,
+			no_extension = if f.no_extension == true then true else nil,
 			latest = str(f.latest),
 			projects = num(f.projects) or 0,
 			others = read_others(f.others),

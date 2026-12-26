@@ -141,6 +141,13 @@ function U.button(key: string, label: string, act: string?, opts: ButtonOpts?): 
 	}, children)
 end
 
+-- What Edit spheres and Kit show before the first sphere; no `act`: read only.
+function U.first_sphere(act: string?): any
+	return U.node("empty", { key = "first", role = "ar.native-empty", icon = "globe", title = "No spheres yet",
+		text = "Group projects and choose what their agents load", variant = "center" },
+		if act ~= nil then { U.button("new-sphere", "New sphere", act, { class = "is-primary" }) } else nil)
+end
+
 -- An icon-only button; `label` is its title and accessible name.
 function U.ibutton(key: string, icon: string, label: string, act: string?, class: string?): any
 	return U.el("button", {

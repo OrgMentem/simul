@@ -301,7 +301,13 @@ local block = {
 			ctx.kit_frame = ctx.kit_frame or {}
 			ctx.kit_frame[op[1]] = op
 		end
+		local st: any
 		local kit = Kit.init(ctx.ui, tern, saved.kit, {
+			read_only = function() return st ~= nil and st.reason ~= nil end,
+			new_sphere = function()
+				switch(ctx, st, "edit")
+				if ctx.page == "edit" then Mode.act(st, "sph:new") end
+			end,
 			render = ctx.rerender,
 			focus = function(path) frame({ "focus", path }) end,
 			reveal = function(path, edge) frame({ "reveal", path, edge or "nearest" }) end,
@@ -318,7 +324,7 @@ local block = {
 			own_keys = { { keys = { "2" }, label = "Projects" }, { keys = { "?" }, label = "Keys" } },
 		})
 		if ctx.page == "kit" then Kit.enter(kit); Kit.open(kit) end
-		local st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()
+		st = Mode.open(refresh(ctx), Source, ctx.rerender, function(path) ctx.focus = path end, nil, nil, function()
 			return refresh(ctx)
 		end)
 		-- A chosen sphere stays chosen under its new name, in every page of this plugin.

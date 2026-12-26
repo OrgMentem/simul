@@ -292,6 +292,12 @@ function Snooze.jump(list: C.List, now: number, pane: number?, down: boolean): n
 	return if target ~= nil then target.pane else nil
 end
 
+-- The last tier's first card: `K` from the line under the tiers.
+function Snooze.last(list: C.List, now: number): number?
+	local tiers = Snooze.tiers(list, now)
+	return if #tiers > 0 then tiers[#tiers].agents[1].pane else nil
+end
+
 -- A snoozed card's wake row (under its header, the card open): "wake [2 5 10
 -- 15] min before cold", only the times still ahead of its cache (and its
 -- own), a dot on the setting's (the user: "need some way to clarify that "5m" =

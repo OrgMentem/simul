@@ -606,6 +606,8 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 	end
 	if focus ~= nil then
 		roster.frame.focus = focus
+		-- A field that takes the keys takes them from the menu `m` opened.
+		require("./lib/key_menu").close(roster.ui)
 	end
 	if restore ~= nil then roster.frame.restore = restore end
 	if roster.frame_timer ~= nil then
@@ -794,6 +796,10 @@ local function ctx_of(roster: Roster): C.ViewCtx
 			local new = false
 			for _, row in rows do
 				new = new or (row.id > 0 and not RecentClosed.seen(marks, row.id))
+			end
+			-- As the line is drawn (lib/v_recent_closed.luau `V.has`).
+			if #rows == 0 or (filtered ~= nil and (filtered.projects ~= nil or (filtered.closed ~= nil and filtered.closed.on))) then
+				roster.ui.closed_cursor = nil
 			end
 			local open = roster.ui.closed_fold == true
 			return { rows = rows, new = new or (not open and rows[1] ~= nil and rows[1].landing ~= nil),
@@ -1078,6 +1084,7 @@ end
 -- only a tab picked or followed elsewhere is in the way.
 local function select_pane(roster: Roster, pane: number, align: string?, own: ("field" | "ask")?)
 	local ui = roster.ui
+	ui.closed_cursor = nil
 	roster.picks += 1
 	local list = Search.current(roster, os.time())
 	-- A card whose close waits for its undo time, selected on purpose, is
@@ -3906,10 +3913,16 @@ local function step_card(roster: Roster, step: number)
 	end
 	local current = ui.cursor[ui.lane]
 	local panes = Route.standing(roster, ui.lane)
-	if #panes == 0 then
+	if C.on_closed(ui) then
+		-- From the idle lane's line of closed sessions: up to the last card.
+		if step < 0 and #panes > 0 then select_pane(roster, panes[#panes]) end
 		return
 	end
 	local at = if current ~= nil then table.find(panes, current) else nil
+	if step > 0 and (at == #panes or #panes == 0) and require("./lib/v_recent_closed").select(ctx_of(roster), roster, leave_editor, queue_frame) then return end
+	if #panes == 0 then
+		return
+	end
 	-- From a card that folds out, the keys go on from its place.
 	local place = if at == nil and current ~= nil then table.find(roster.order[ui.lane], current) else nil
 	if place ~= nil then
@@ -3922,7 +3935,8 @@ local function step_card(roster: Roster, step: number)
 	select_pane(roster, panes[to])
 end
 
--- The next lane with agents in that direction.
+-- The next lane with agents in that direction, or the idle lane's line of
+-- closed sessions.
 local function step_lane(roster: Roster, step: number)
 	local ui = roster.ui
 	local at = table.find(C.LANES, ui.lane) or 1
@@ -3930,6 +3944,12 @@ local function step_lane(roster: Roster, step: number)
 	while to >= 1 and to <= #C.LANES do
 		local lane = C.LANES[to]
 		local panes = Route.standing(roster, lane)
+		if #panes == 0 and lane == "idle" then
+			local was = ui.lane
+			ui.lane = "idle"
+			if require("./lib/v_recent_closed").select(ctx_of(roster), roster, leave_editor, queue_frame) then return end
+			ui.lane = was
+		end
 		if #panes > 0 then
 			local pane = ui.cursor[lane]
 			if pane == nil or not contains(panes, pane) then
@@ -7123,7 +7143,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if kit_form then require("./lib/kit_state").queue(require("./lib/kit_state").get(ui), kit_form) end
 		return
 	end
-	if act == "sph:open" or act == "sph:pick-open" then
+	if act == "sph:open" or act == "sph:pick-open" or act == "kit-new-sphere" then
 		if ui.sheet and ui.sheet.kind ~= "settings" then return end
 		close_sheet(roster)
 		if ui.search_open then close_search(roster, true) end
@@ -7160,6 +7180,9 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 					function() pcall(function() roster.cx:render() end) end,
 					function(path: string) queue_frame(roster, nil, path) end, cwd, name, function() return ctx_of(roster) end)
 				st.authorize = check
+				-- Also beside the sphere that Edit spheres proposes for the default projects
+				-- folder: Kit shows only the ones in the file.
+				if act == "kit-new-sphere" then SphereView.mode.act(st, "sph:new") end
 				st.renamed = function(from: string, to: string)
 					Search.Focus.rename(roster, from, to)
 					pcall(function() roster.cx:save() end)
@@ -7271,17 +7294,26 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
-	if string.sub(act, 1, 7) == "update-" then
-		-- The update row in Settings › Alerts (lib/update.luau).
-		if act == "update-restart" then
+	if act == "bare-guide" then
+		perform(roster, "open-url", require("./lib/bare_omp").GUIDE, nil, nil)
+		return
+	end
+	if string.sub(act, 1, 7) == "update-" or act == "bare-review" then
+		-- The update row in Settings › Alerts (lib/update.luau), and the row
+		-- under it (lib/bare_omp.luau).
+		if act == "update-restart" or act == "bare-review" then
 			if ui.sheet ~= nil and ui.sheet.kind == "settings" then
 				local missed = Sheets.leave(ctx_of(roster), ui.sheet, (roster :: any).mp_api, function() return commit_quick(roster) end)
 				if missed ~= nil then notice(roster, missed) end
 			end
 			local sheet = Route.sheet("restart")
 			local extra = Route.extra(sheet)
-			extra.restart_reason = "feed"
-			extra.targets, extra.restart_elsewhere = Route.feed_targets(roster.list)
+			if act == "bare-review" then
+				extra.restart_reason, extra.targets = "extension", Route.bare_targets(Search.current(roster, os.time()))
+			else
+				extra.restart_reason = "feed"
+				extra.targets, extra.restart_elsewhere = Route.feed_targets(roster.list)
+			end
 			require("./lib/pop").close_all(ui, true)
 			require("./lib/new_kept").keep(roster)
 			ui.sheet = sheet
@@ -7631,6 +7663,53 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- Another window's line in the view switch's hold: news only.
 	elseif act == "edit" then
 		edit_key(roster, key)
+	elseif act == "card-menu" then
+		-- `m`: the selected card's or line's right-click menu, by its keys. In a
+		-- crew card the open tab's menu, as the card's other keys act on it.
+		local function path(): string?
+			if C.on_closed(ui) then return C.PATH_CLOSED end
+			local paths = reveal_paths(roster)
+			return paths[#paths]
+		end
+		local crew = if ui.view == "agents" and not C.on_closed(ui) then Route.Crew.find(Search.current(roster, os.time()), ui.cursor[ui.lane]) else nil
+		require("./lib/key_menu").toggle(ui, path, if crew ~= nil and ui.open ~= nil then "t" .. Route.Crew.picked(ui, crew) else nil)
+	elseif act == "rc-show" then
+		-- "Resume a closed session" of an empty Needs you: Idle, its line open.
+		set_lane(roster, "idle")
+		ui.closed_fold = true
+	elseif act == "rc-more" then
+		ui.closed_all = true
+	elseif act == "rc-fold" or act == "rc-clear" then
+		-- The idle lane's line of closed sessions (lib/v_recent_closed.luau): a
+		-- tap opens or folds it (an open fold marks the rows it drew seen, in
+		-- `look`), and Clear takes away the rows the frame listed (its value:
+		-- ids, and the panes of landings), not a close that came after or one
+		-- of a hidden sphere. A Clear kv did not take leaves the fold open and
+		-- says so.
+		local RecentClosed = require("./lib/recent_closed")
+		local clear = act == "rc-clear"
+		local ids: { number }, panes: { [number]: boolean } = {}, {}
+		for _, part in string.split(if clear then value or "" else "", ",") do
+			local pane = tonumber(string.match(part, "^p(%d+)$"))
+			if pane ~= nil then
+				panes[pane] = true
+			else
+				table.insert(ids, tonumber(part))
+			end
+		end
+		if clear and not RecentClosed.mark_rows(tern, C.RECENT_CLOSED_CLEARED_KEY, C.RECENT_CLOSED_CLEARED_IDS_KEY, ids, os.time()) then
+			notice(roster, "Simul could not clear the closed sessions")
+			return
+		end
+		-- Folding keeps what the fold drew seen, before the look could.
+		local seen = table.clone(ui.closed_drawn or {})
+		table.move(ids, 1, #ids, #seen + 1, seen)
+		RecentClosed.mark_rows(tern, C.RECENT_CLOSED_SEEN_KEY, C.RECENT_CLOSED_SEEN_IDS_KEY, seen, os.time())
+		if clear then
+			RecentClosed.clear(roster.rc_landing, panes)
+		end
+		ui.closed_fold = if not clear and not ui.closed_fold then true else nil
+		ui.closed_all, ui.closed_drawn = nil, nil
 	elseif act == "step-card" then
 		step_card(roster, n or 1)
 	elseif act == "step-lane" then
@@ -7676,7 +7755,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane ~= nil then
 			local targets = Route.targets(Search.current(roster, os.time()), pane)
 			if Route.restart_at_once(targets) then
-				Route.send_restart({ targets = { { pane = targets[1].pane, identity = targets[1].identity } }, idle = true },
+				Route.send_restart({ targets = { { pane = targets[1].pane, identity = targets[1].identity } }, idle = true,
+					reason = if targets[1].bare then "feed" else nil },
 					function(pane) return window_of(roster, pane) end, function(part, window) return make_action(roster, "restart", nil, nil, part, nil, nil, window) end)
 			else
 				open_sheet(roster, "restart", tostring(pane))
@@ -7871,6 +7951,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		-- remove, undo, defaults, the note, a closed line's edit.
 		quick_list_act(roster, act, value)
 	elseif act == "sheet-confirm" then
+		if ui.sheet ~= nil and Route.extra(ui.sheet).from_menu then (roster :: any).menu_return = tern.now() end
 		sheet_confirm(roster)
 	elseif act == "sheet-do" then
 		-- A click on the confirm button confirms whatever the cursor chose.
@@ -8454,7 +8535,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			copy.agents = kept
 			list = copy
 		end
-		local target = if list ~= nil then require("./lib/snooze").jump(list, os.time(), ui.open or ui.cursor.idle, act == "tier-next") else nil
+		local Snooze = require("./lib/snooze")
+		-- The line of closed sessions is below every tier.
+		local target = if list == nil then nil
+			elseif C.on_closed(ui) then (if act == "tier-prev" then Snooze.last(list, os.time()) else nil)
+			else Snooze.jump(list, os.time(), ui.open or ui.cursor.idle, act == "tier-next")
 		if target ~= nil then
 			select_pane(roster, target, "start")
 		end
@@ -9944,6 +10029,11 @@ tern.block.define("roster", {
 		if layer == nil and ui.sheet == nil then
 			layer, drawn.compact_drawn, drawn.compact_asks = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
+		if layer == nil and ui.sheet == nil and not covered then
+			layer = require("./lib/key_menu").layer(ui, main)
+		else
+			require("./lib/key_menu").close(ui)
+		end
 		extra.modal = require("./lib/modal")(roster)
 		local view = { main = main, dock = if spheres then nil else Dock.render(ctx), layer = layer }
 		require("./lib/roster_commands").decorate(roster, view)
@@ -10077,6 +10167,17 @@ tern.block.define("roster", {
 			local last: any, now = (roster :: any).last_stroke, tern.now()
 			held = last ~= nil and last.stroke == stroke and now - last.at < 150
 			;(roster :: any).last_stroke = { stroke = stroke, at = now }
+			-- A ⏎ that took a row of `m`'s menu, or answered a question that such a
+			-- row opened, must not go on into what comes next. Tern does not mark
+			-- the repeats of a held key, and the first comes after up to 1.8 s. So
+			-- ⏎ (also ⇧⏎, which takes a row too) does nothing until another key, an
+			-- edit or a click (`event`), or two seconds without it.
+			local spent: number? = (roster :: any).menu_return
+			if spent ~= nil then
+				local repeats = (stroke == "enter" or stroke == "s-enter") and now - spent < 2000
+				;(roster :: any).menu_return = if repeats then now else nil
+				if repeats then return true end
+			end
 		end
 		-- An omp screen floats over Simul, which has the focus (Tern's "Focus
 		-- follows mouse"): no key reaches the cards it covers. esc is the
@@ -10122,6 +10223,26 @@ tern.block.define("roster", {
 		local moving = move.owned_sheet(move.owner(roster))
 		if moving and type(key) == "table" and key.name == "escape" then
 			move.run.cancel(moving.generation)
+			cx:render()
+			return true
+		end
+		-- The menu `m` opened has the keys while it is up.
+		local menu_up = require("./lib/key_menu").is_open(roster.ui)
+		local menu_key, taken = require("./lib/key_menu").key(roster.ui, key)
+		-- A chord that is not the menu's closes it, also when Tern takes the chord.
+		if menu_up and not menu_key then cx:render() end
+		if menu_key then
+			if taken ~= nil then
+				local name, rest = string.match(taken, "^([^=]+)=(.*)$")
+				local before = roster.ui.sheet
+				perform(roster, name or taken, rest, nil, nil)
+				;(roster :: any).menu_return = tern.now()
+				-- A question that this ⏎ opened starts on Cancel.
+				local sheet = roster.ui.sheet
+				if sheet ~= nil and sheet ~= before and Route.confirmation(sheet.kind) then sheet.cancel, Route.extra(sheet).from_menu = true, true end
+				require("./lib/drawer").after(roster)
+				cx:save()
+			end
 			cx:render()
 			return true
 		end
@@ -10339,6 +10460,7 @@ tern.block.define("roster", {
 		-- (lib/queue_open.luau): not input either.
 		local Q = if ev.ev == "action" then require("./lib/queue_open") else nil
 		if Q ~= nil and (ev.act == Q.ACT or ev.act == Q.DISMISS_ACT) then
+			(roster :: any).menu_return = nil
 			if ev.act == Q.DISMISS_ACT then
 				pcall(Q.dismiss, roster)
 			else
@@ -10363,6 +10485,11 @@ tern.block.define("roster", {
 			require("./lib/read").touch(roster.read, tern.now())
 			require("./lib/own_moves").touched(roster.acted_at)
 			require("./lib/way_back").touched(roster)
+			-- Your hand, so the next ⏎ is a new one. Tern sends `focus` for a click
+			-- alone, never for a focus that Simul sets.
+			if ev.ev == "action" or ev.ev == "select" or ev.ev == "focus" or ev.ev == "edit" or ev.ev == "undo" then
+				(roster :: any).menu_return = nil
+			end
 		end
 		if ev.ev == "action" and ev.act == "roster-command" then
 			local act = require("./lib/roster_commands").action(roster, ev.value)
@@ -10394,45 +10521,13 @@ tern.block.define("roster", {
 			and not require("./lib/v_move").owned_sheet(require("./lib/v_move").owner(roster)) and require("./lib/kit_arena").event(roster, ev) then
 			cx:render(); cx:save(); return
 		end
-		-- The idle lane's fold line of closed sessions (lib/v_recent_closed.luau):
-		-- a tap opens or folds it (an open fold marks the rows it drew seen, in
-		-- `look`), "N more" shows them all, and Clear takes away the rows the
-		-- frame listed (its value: ids, and the panes of landings), not a close
-		-- that came after or one of a hidden sphere. A Clear kv did not take
-		-- leaves the fold open and says so.
-		if ev.ev == "action" and (ev.act == "rc-fold" or ev.act == "rc-more" or ev.act == "rc-clear") then
-			local RecentClosed = require("./lib/recent_closed")
-			local ui = roster.ui
-			local clear = ev.act == "rc-clear"
-			local ids: { number }, panes: { [number]: boolean } = {}, {}
-			for _, part in string.split(if clear then ev.value or "" else "", ",") do
-				local pane = tonumber(string.match(part, "^p(%d+)$"))
-				if pane ~= nil then
-					panes[pane] = true
-				else
-					table.insert(ids, tonumber(part))
-				end
-			end
-			if ev.act == "rc-more" then
-				ui.closed_all = true
-			elseif clear and not RecentClosed.mark_rows(tern, C.RECENT_CLOSED_CLEARED_KEY, C.RECENT_CLOSED_CLEARED_IDS_KEY, ids, os.time()) then
-				notice(roster, "Simul could not clear the closed sessions")
-			else
-				-- Folding keeps what the fold drew seen, before the look could.
-				local seen = table.clone(ui.closed_drawn or {})
-				table.move(ids, 1, #ids, #seen + 1, seen)
-				RecentClosed.mark_rows(tern, C.RECENT_CLOSED_SEEN_KEY, C.RECENT_CLOSED_SEEN_IDS_KEY, seen, os.time())
-				if clear then
-					RecentClosed.clear(roster.rc_landing, panes)
-				end
-				ui.closed_fold = if ev.act == "rc-fold" and not ui.closed_fold then true else nil
-				ui.closed_all, ui.closed_drawn = nil, nil
-			end
+		-- The tour card's buttons (lib/tour.luau), with the layout that drew them.
+		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act, ev.value) then
 			cx:render()
 			return
 		end
-		-- The tour card's buttons (lib/tour.luau), with the layout that drew them.
-		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act, ev.value) then
+		-- A pointer in or beside the menu `m` opened (lib/key_menu.luau).
+		if require("./lib/key_menu").event(roster.ui, ev) then
 			cx:render()
 			return
 		end

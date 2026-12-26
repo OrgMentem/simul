@@ -71,6 +71,27 @@ function V.has(ctx: C.ViewCtx, lane: C.Lane): boolean
 		and not (ctx.closed ~= nil and ctx.closed.on)
 end
 
+-- Puts the cursor on the line, when the idle lane is the cursor's and draws
+-- it: the open card closes, so no key acts on it.
+function V.select(ctx: C.ViewCtx, roster: any, leave: (any) -> (), reveal: (any, { string }?, string?, string?) -> ()): boolean
+	local ui = roster.ui
+	if ui.lane ~= "idle" or not V.has(ctx, "idle") then return false end
+	leave(roster)
+	ui.open, ui.open_in_projects, ui.closed_cursor = nil, nil, true
+	reveal(roster, { C.PATH_CLOSED }, nil, "nearest")
+	return true
+end
+
+-- The rows the line lists, which a Clear takes away (ids; a landing has none,
+-- so its pane).
+local function listed(list: { any }): string
+	local out: { string } = {}
+	for _, entry in list do
+		table.insert(out, if entry.id == 0 then "p" .. tostring(entry.pane) else tostring(entry.id))
+	end
+	return table.concat(out, ",")
+end
+
 -- The nodes after the lane's cards: the fold line, then the rows when open.
 function V.nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	local rc = ctx.recent_closed
@@ -82,10 +103,19 @@ function V.nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	-- parity class restarts the pop for the next one (top.css `ar-a`, `ar-b`).
 	local up = ctx.bumped ~= nil and ctx.bumped.closed == true
 	local pop = if up then " is-up" .. (if #list % 2 == 0 then " is-even" else "") else ""
+	local shown = if rc.all then #list else math.min(#list, RecentClosed.SHOWN)
+	-- What the line, "N more" and Clear do, for `m` (lib/key_menu.luau) too.
+	local menu: { any } = { { id = "rc-fold", label = if rc.open then "Hide the closed sessions" else "Show the closed sessions" } }
+	if rc.open and shown < #list then table.insert(menu, { id = "rc-more", label = "Show all " .. #list }) end
+	if rc.open then
+		table.insert(menu, "-")
+		table.insert(menu, { id = "rc-clear=" .. listed(list), label = "Clear them from Idle" })
+	end
+	table.insert(menu, { id = "copy", hidden = true })
 	local out: { any } = { U.el("button", { key = "rc-fold",
-		class = "ar-rc-fold" .. (if rc.open then " is-open" else "") .. (if rc.new then " is-new" else "") .. pop,
+		class = "ar-rc-fold" .. (if rc.open then " is-open" else "") .. (if C.on_closed(ctx.ui) then " is-cursor" else "") .. (if rc.new then " is-new" else "") .. pop,
 		title = if rc.open then "Fold the closed sessions" else "Show the sessions closed in the last 24 hours",
-		actions = { click = "rc-fold" } }, {
+		actions = { click = "rc-fold", menu = menu } }, {
 		U.el("span", { key = "t", class = "ar-rc-fold-t" }, {
 			U.text("ar-rc-fold-n" .. pop, tostring(#list), "n"),
 			U.text("ar-rc-fold-w", "closed", "w"),
@@ -96,23 +126,15 @@ function V.nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	if not rc.open then
 		return out
 	end
-	local shown = if rc.all then #list else math.min(#list, RecentClosed.SHOWN)
 	for i = 1, shown do
 		table.insert(out, row(ctx, list[i]))
 	end
-	-- The rows this line lists (ids; a landing has none, so its pane), and the
-	-- newest this open fold drew.
+	-- The newest this open fold drew.
 	local top = RecentClosed.top(list, shown)
-	local listed: { string } = {}
 	local drawn: { number } = {}
 	for _, entry in list do
-		if entry.id == 0 then
-			table.insert(listed, "p" .. tostring(entry.pane))
-		else
-			table.insert(listed, tostring(entry.id))
-			if entry.id <= top then
-				table.insert(drawn, entry.id)
-			end
+		if entry.id ~= 0 and entry.id <= top then
+			table.insert(drawn, entry.id)
 		end
 	end
 	-- While Idle shows (a narrow screen shows one lane): the roster's look
@@ -127,7 +149,7 @@ function V.nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	end
 	-- Clear takes the rows this line counts, and no other.
 	table.insert(foot, U.el("button", { key = "clear", class = "ar-rc-clear", title = "Clear the closed sessions from Idle",
-		actions = { click = "rc-clear=" .. table.concat(listed, ",") } }, { U.text("ar-rc-clear-t", "Clear", "t") }))
+		actions = { click = "rc-clear=" .. listed(list) } }, { U.text("ar-rc-clear-t", "Clear", "t") }))
 	table.insert(out, U.div("ar-rc-foot", foot, "rc-foot"))
 	return out
 end

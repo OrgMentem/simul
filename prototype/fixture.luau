@@ -184,6 +184,8 @@ fixture.SCENARIOS = {
 	"noquestion",
 	"otherwindow",
 	"windows",
+	"no-extension", -- baseline; three omps run without Simul's extension, one works
+	"no-extension-yet", -- the same, and no omp has it
 	"huge",
 	"perf",
 	"actions",
@@ -3440,6 +3442,16 @@ function fixture.cwd_gone(pane: number, _cwd: string): boolean
 	return spec ~= nil and spec.cwd_gone == true
 end
 
+-- For WModel.build: the omps without Simul's extension (`no-extension`).
+function fixture.bare(agent: any): boolean
+	return string.sub(fixture.scenario(), 1, 12) == "no-extension"
+		and (agent.pane == 9005 or agent.pane == 9011 or agent.pane == 9012) and mutations().restarted[tostring(agent.pane)] == nil
+end
+
+function fixture.no_extension(): boolean
+	return fixture.scenario() == "no-extension-yet"
+end
+
 -- The phases the fixture's to-dos fall in, three to-dos each.
 local PHASES = { "Investigate", "Fix", "Verify", "Ship" }
 
@@ -5246,7 +5258,7 @@ function verbs.restart(panes: { number }): { number }
 		local view = find(pane, now)
 		local live = view ~= nil and (view.state == "idle" or view.state == "working" or view.state == "waiting_input")
 		local lost = view ~= nil and view.spec.undrawn == true and not view.restarted
-		if view ~= nil and view.spec.nolaunch ~= true and ((view.state == "idle" and view.version ~= LATEST) or (lost and live)) then
+		if view ~= nil and view.spec.nolaunch ~= true and ((view.state == "idle" and (view.version ~= LATEST or fixture.bare(view.spec))) or (lost and live)) then
 			local key = tostring(pane)
 			m.restarted[key] = { at = now, turn = view.state == "idle" and view.from == "working" and not view.dismissed }
 			if view.state ~= "idle" then

@@ -544,6 +544,16 @@ end
 function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string]: string }?, order: { string }?, place: Place?, keys: any?, run: { Entry }?, list: C.List?, member: boolean?): { Entry }?
 	local pane = tostring(agent.pane)
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
+	-- Why its card shows less (lib/bare_omp.luau). Its restart is here only
+	-- while it is idle, and only when a restart can load the extension.
+	local bare = agent.omp ~= nil and agent.omp.bare == true
+	if bare then
+		table.insert(out, { header = require("./bare_omp").WORDS })
+		if agent.state == "idle" and agent.undrawn ~= true and not (list ~= nil and list.facts.no_extension) then
+			table.insert(out, item("restart=" .. pane, "Restart for live details"))
+			table.insert(out, "-")
+		end
+	end
 	-- A small pane may be the phone, which has no ⏎ to jump with. The phone
 	-- shows the sessions of every window. Not for a pane in no tab.
 	if not mac_window(place) and agent.parked ~= true and agent.state ~= "parked" and agent.state ~= "exited" then
@@ -569,7 +579,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	local omp = agent.omp
 	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
 		table.insert(out, item("restart=" .. pane, "Restart it (Tern stopped drawing it)"))
-	elseif omp ~= nil and omp.outdated and agent.state == "idle" then
+	elseif omp ~= nil and omp.outdated and agent.state == "idle" and not (bare and not (list ~= nil and list.facts.no_extension)) then
 		-- Names the action and its target (user, 2026-11-20: "Review the
 		-- restart" meant nothing to most users).
 		if omp.latest ~= nil then

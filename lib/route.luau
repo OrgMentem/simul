@@ -99,7 +99,7 @@ export type Form = { cwd: string, prompt: any, fresh: Fresh? }
 --             saw it (its window and session file go with the action)
 -- A restart target. `undrawn`: Tern no longer draws it, and it restarts in any
 -- live state (its sheet says what stops with it).
-export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, latest: string?, undrawn: boolean?, stops: string? }
+export type Target = { pane: number, identity: C.Identity, title: string, project: string, versions: string, latest: string?, undrawn: boolean?, stops: string?, bare: boolean?, unchecked: boolean? }
 export type Extra = {
 	page: number?,
 	field: string?,
@@ -134,7 +134,8 @@ export type Extra = {
 	title: string?,
 	targets: { Target }?,
 	members: { { identity: C.Identity, title: string } }?,
-	restart_reason: "feed"?,
+	restart_reason: ("feed" | "extension")?,
+	from_menu: boolean?, -- a question that ⏎ in `m`'s menu opened (roster.luau `menu_return`)
 	restart_elsewhere: number?,
 	pending: string?,
 	late: { id: string, text: string }?, -- a resume the form no longer waits for, and the message as it was then
@@ -183,6 +184,7 @@ export type State = {
 	snoozed: boolean, -- the selected card is snoozed (0.79.0), or its crew has snoozed members
 	snoozable: boolean, -- the selected card can be snoozed (Snooze.can), a crew's from any tab
 	idle_lane: boolean, -- the agents view is on the idle lane (J / K, 0.83.0)
+	on_closed: boolean?, -- the cursor is on the idle lane's line of closed sessions
 	held: boolean?, -- a close waits for its undo time (u takes it back; lib/close_undo.luau)
 	can_send: boolean,
 	working: boolean,
@@ -263,7 +265,7 @@ function Route.selected_pane(ui: C.Ui): number?
 		-- and no agent shortcut acts on a card that is not drawn.
 		return if ui.pivot == "layer" then nil else ui.cursor.projects
 	end
-	return ui.cursor[ui.lane]
+	return if C.on_closed(ui) then nil else ui.cursor[ui.lane]
 end
 
 function Route.selected(ctx: C.ViewCtx): C.Agent?
@@ -343,7 +345,23 @@ local function target_of(agent: C.Agent): Target
 		latest = if agent.omp ~= nil then agent.omp.latest else nil,
 		undrawn = if agent.undrawn == true then true else nil,
 		stops = if agent.omp ~= nil then agent.omp.stops else nil,
+		-- Only a feed names background work: without one it is unknown, not none.
+		unchecked = if agent.omp ~= nil and agent.omp.bare == true then true else nil,
+		-- Tern draws an undrawn one again by its own restart.
+		bare = if agent.omp ~= nil and agent.omp.bare == true and agent.undrawn ~= true then true else nil,
 	}
+end
+
+-- The idle omps that run without Simul's extension (lib/bare_omp.luau): a
+-- restart on any omp version loads it.
+function Route.bare_targets(list: C.List?): { Target }
+	local out: { Target } = {}
+	for _, agent in if list ~= nil then list.agents else {} do
+		if agent.omp ~= nil and agent.omp.bare == true and agent.state == "idle" then
+			table.insert(out, target_of(agent))
+		end
+	end
+	return out
 end
 
 -- The restart review's targets, frozen when the sheet opens: the sheet shows
@@ -364,6 +382,11 @@ function Route.targets(list: C.List?, pane: number?): { Target }
 			table.insert(out, target_of(agent))
 		end
 	end
+	if pane ~= nil and #out == 0 then
+		for _, target in Route.bare_targets(list) do
+			if target.pane == pane then table.insert(out, target) end
+		end
+	end
 	return out
 end
 
@@ -372,9 +395,10 @@ end
 -- target is idle: no turn stops, no question closes, and its session resumes
 -- in its pane (dev/kit-decisions.md decision 35). Several targets, none, or
 -- one that works or waits (an undrawn agent) keep the review, and so does one
--- whose background jobs or subagents the restart would stop.
+-- whose background jobs or subagents the restart would stop, or whose work
+-- Simul cannot check.
 function Route.restart_at_once(targets: { Target }): boolean
-	return #targets == 1 and targets[1].identity.state == "idle" and targets[1].stops == nil
+	return #targets == 1 and targets[1].identity.state == "idle" and targets[1].stops == nil and not targets[1].unchecked
 end
 
 -- A restart's payload for each window that holds some of its targets (`false`:
@@ -519,6 +543,7 @@ function Route.state(ctx: C.ViewCtx): State
 		snoozable = verbs ~= nil and require("./snooze").can(verbs, ctx.now, ctx.list),
 		snoozed = verbs ~= nil and #require("./snooze").snoozed_in(ctx.list, verbs) > 0,
 		idle_lane = ui.view == "agents" and ui.lane == "idle",
+		on_closed = C.on_closed(ui),
 		held = ctx.held ~= nil and next(ctx.held) ~= nil,
 		can_send = verbs ~= nil and Model.can_send(verbs),
 		working = focus ~= nil and focus.state == "working",
@@ -616,6 +641,10 @@ function Route.holds(state: State, when: string?): boolean
 		return state.snoozable
 	elseif when == "idle-lane" then
 		return state.idle_lane
+	elseif when == "on-closed" then
+		return state.on_closed == true
+	elseif when == "menu" then
+		return state.card or state.on_closed == true or state.past or state.stop
 	elseif when == "held" then
 		return state.held == true
 	elseif when == "can-send" then
@@ -1162,7 +1191,7 @@ local function view_key(state: State, key: any): Command?
 	elseif name == "enter" then
 		-- On a past session's line ⏎ resumes it; on a layer's line or row it
 		-- does that line's act; on an agent's it jumps.
-		act = if state.past then "resume" elseif state.stop then "stop-go"
+		act = if state.on_closed then "rc-fold" elseif state.past then "resume" elseif state.stop then "stop-go"
 			elseif state.folded then "dialog-focus" else "jump"
 	elseif k == "n" then
 		-- A new agent: in the projects view the plus of the cursor's project card,
@@ -1208,6 +1237,8 @@ local function view_key(state: State, key: any): Command?
 		act = "tier-next"
 	elseif k == "K" and state.idle_lane then
 		act = "tier-prev"
+	elseif k == "m" then
+		act = "card-menu"
 	elseif k == "b" then
 		act = "unpark"
 	elseif k == "i" then
@@ -1513,15 +1544,17 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		-- stops, as for one tap's restart (`idle`). `stops` is the work the
 		-- sheet named: the window leaves an agent with other work alone.
 		local targets: { { pane: number, identity: C.Identity, stops: string? } } = {}
-		local idle = true
+		local idle, bare = true, false
 		for _, target in extra.targets or {} do
 			table.insert(targets, { pane = target.pane, identity = target.identity, stops = target.stops })
 			idle = idle and target.identity.state == "idle"
+			bare = bare or target.bare == true
 		end
 		if #targets == 0 then
 			return nil
 		end
-		return { act = "restart", payload = { targets = targets, reason = extra.restart_reason, idle = if idle then true else nil } }
+		-- "feed": the window restarts an omp of any version.
+		return { act = "restart", payload = { targets = targets, reason = if extra.restart_reason ~= nil or bare then "feed" else nil, idle = if idle then true else nil } }
 	elseif sheet.kind == "new" then
 		local form = extra.form
 		-- A start in flight is not asked for twice.

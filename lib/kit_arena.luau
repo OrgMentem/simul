@@ -73,6 +73,10 @@ function Arena.init(roster, saved, frame, ask)
 		reveal = function(path, edge) frame(roster, { path }, nil, edge or "nearest") end,
 		open = function(target) roster.cx:open(target) end,
 		copy = function(text) roster.cx:copy(text) end,
+		read_only = function()
+			local view = require("./spheres_editor").view({ settings = roster.settings, roots_env = tern.getenv("SIMUL_ROOTS") })
+			return require("./spheres_mode").reason(view) ~= nil
+		end,
 		check_write = function(done) Presence.check(tern, done) end,
 		budget = function() return tostring(C.budget(roster.settings) or "off") end,
 		start_probes = function() return start_probes(roster) end,
@@ -165,6 +169,8 @@ end
 function Arena.event(roster, ev)
 	if not Arena.active(roster.ui) or roster.ui.sheet then return false end
 	local st = Kit.get(roster.ui)
+	-- Edit spheres is the roster's page (roster.luau `perform`).
+	if ev.ev == "action" and ev.act == "kit-new-sphere" then return false end
 	if ev.ev == "action" and ev.act == "kit-help" then roster.cx:open(HELP); return true end
 	if ev.ev == "action" and (ev.act == "kit-recheck" or ev.act == "kit-spheres-install") then
 		if st and not st.active and not st.presence_pending then

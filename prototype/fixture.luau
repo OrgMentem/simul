@@ -2718,7 +2718,7 @@ local function specs_of(name: string): { Spec }
 	elseif name == "policy" then
 		built = baseline()
 		for _, spec in built do
-			if spec.pane == 9005 then
+			if spec.pane == 9005 or spec.pane == 9001 then
 				spec.sphere_policy = { state = "unavailable", reason = "invalid_file" }
 			elseif spec.pane == 9004 then
 				spec.sphere_policy = { state = "degraded", reason = "needs_restart" }

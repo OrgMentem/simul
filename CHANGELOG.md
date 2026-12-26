@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.2
+
+- The sphere policy shield now stays in the card header in every lane, including on snoozed cards.
+
 ## Changes in 0.496.1
 
 - The sphere policy shield stays beside the title on collapsed Working cards as the current step changes.

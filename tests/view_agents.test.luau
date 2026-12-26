@@ -2945,13 +2945,27 @@ do
 					and #mark.c == 1 and mark.c[1].k == "icon")
 				check("a failed policy is red and a waiting restart amber: " .. detail .. " " .. tip,
 					Fake.has_class(mark, tone) and not Fake.has_class(mark, if tone == "ar-fail" then "is-warn" else "ar-fail"))
-				if open then
-					check("the open header holds the policy mark: " .. detail, Fake.by_key(Fake.by_key(card, "head"), "sphere-policy") == mark)
-				end
+				check("the working header holds the policy mark: " .. detail, Fake.by_key(Fake.by_key(card, "head"), "sphere-policy") == mark)
 			else
 				check("no policy mark: " .. detail, #marks == 0)
 			end
 		end
+	end
+end
+
+do
+	local Card = require("../lib/v_card")
+	local ctx = ctx_of({ lane = "working" })
+	local agent = by_pane(ctx.list, 105)
+	agent.sphere_policy = { state = "degraded", reason = "needs_restart" }
+	agent.progress, agent.tool = nil, nil
+	for _, step in { "Reading files", false, "Editing files" } do
+		agent.step = if step then { lead = step } else nil
+		local card = Card.member(ctx, agent, { lane = true })
+		local head = Fake.by_key(card, "head")
+		check("one shield stays in the closed working header as steps change: " .. tostring(step),
+			#Fake.by_class(card, "ar-sphere-policy") == 1 and Fake.by_key(head, "sphere-policy") ~= nil
+			and (Fake.by_key(card, "step") ~= nil) == (step ~= false))
 	end
 end
 

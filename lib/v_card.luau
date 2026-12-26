@@ -2672,11 +2672,10 @@ function Card.member(ctx: C.ViewCtx, agent: C.Agent, place: Place?): any
 	-- idle or parked row is that row itself.
 	local main = part(kids, "main")
 	local head = if main ~= nil then part(main.c, "head") else nil
-	-- Keep the policy in the mark slot when closed, and in the header when open.
 	if open then
-		Marks.open_policy(agent, head or main)
+		Marks.header_policy(agent, head or main)
 	elseif at.lane then
-		Marks.place(ctx, agent, main)
+		Marks.place(ctx, agent, main, head)
 	end
 	local wake = if at.lane and agent.snoozed and agent.lane == "idle" and open and agent.crew == nil then Snooze.row(ctx, agent) else nil
 	return Card.finish(ctx, agent, kids, Card.classes(ctx, agent, at, cache_class, is_dialog(agent)), at, agent, main, head, wake)

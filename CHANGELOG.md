@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.0
+
+- With no agent, Needs you says "No agents running" and offers **New agent** and **Resume a closed session**. On the phone, "All clear" also shows how many agents are idle; a tap opens them.
+- Settings and the card menu say when an omp runs without Simul's extension, and restart it when it is idle, after a question. If no omp has the extension, the row opens the install guide.
+- With no sphere, Kit and Edit spheres offer **New sphere**: one sheet with the name, the projects folder and how many projects join. The tours wait for the first sphere, and stay off when Kit or the spheres file is read-only.
+- `m` opens the menu of the selected card or line; arrows, a first letter and Return work in it, and a submenu takes its place. A question that it opens starts on Cancel. `j` and `k` also stop on the closed sessions line. In Kit, `m` is still Move.
+
 ## Changes in 0.495.0
 
 - Agents on two hosts can message each other: turn on **Settings › Replies › Messages between hosts**. An agent here can ask one on another host that your windows show, and gets its answer, and the other way round. It is off by default, because a message can start a turn. Update Simul's part on the other host with `tools/remote-install HOST`, and restart the agents on both. See [Agents that message another host](docs/install.md#agents-that-message-another-host).

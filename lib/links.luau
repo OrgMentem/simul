@@ -92,7 +92,10 @@ local function request_of(env: C.PromptEnv?, task: string?, re_question: boolean
 	return nil, env.reply_to == nil or re_question == false
 end
 local function request(a: C.Agent): (string?, boolean)
-	return request_of(a.prompt_env, a.task, a.re_question)
+	local want, known = request_of(a.prompt_env, a.task, a.re_question)
+	-- The answer to a question that came after the report (L.prepare).
+	if not known and a.settled then return nil, true end
+	return want, known
 end
 
 -- Whether `hand`, sent to the turn's sender, reports on request `want`: a
@@ -332,7 +335,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 					local state = L.edge(e, agents, now)
 					if e.id then open[e.id] = true end
 					if state == "not_taken" then res = { lane = "needs", kind = "not_taken", target = e.to }; break end
-					if known and turn_report(e, a, want) then queued_report = true end
+					if (known and turn_report(e, a, want)) or (e.id ~= nil and a.answers ~= nil and a.answers[e.id]) then queued_report = true end
 					if e.awaits or (e.id == nil and e.expects_reply == nil and (e.conversation or frm == e.to)) then
 						-- A receiver whose question you dismissed or snoozed takes nothing
 						-- until you answer it, so what is queued there holds nobody.
@@ -368,11 +371,13 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 				end
 				if res == nil then res = if under then { lane = "idle", under = under } else { lane = "needs", kind = "unanswered", target = taken[1] } end
 			end
-			-- A worker that replied to the agent that prompted its turn reported
-			-- to that agent, not to you: it idles while the reply waits in the
-			-- busy sender's queue and after the sender took it, whether or not
-			-- the sender still works or has started another turn (`reported`,
-			-- Links.prepare). A reply nobody took needs you (`not_taken` above).
+			-- A worker that replied to the agent that prompted its turn, or
+			-- answered its lead's request in a turn another agent began,
+			-- reported to that agent, not to you: it idles while the reply waits
+			-- in the busy receiver's queue and after the receiver took it,
+			-- whether or not the receiver still works or has started another
+			-- turn (`reported`, Links.prepare). A reply nobody took needs you
+			-- (`not_taken` above).
 			if res == nil and a.prompt_sender then
 				local receiver = agents[a.prompt_sender]
 				if a.reported ~= nil or queued_report then res = { lane = "idle" } end
@@ -575,6 +580,8 @@ end
 -- answer of the lead does not count. Once the lead took it, place_all idles
 -- the member for good, so the host gives the turn the phrase rules, not the
 -- classifier, whose reading only the member's own tab would show.
+-- A report that only the ledger can prove (Links.prepare's `answers` and
+-- `settled`) is nil here: that turn is classified, and its card still idles.
 function L.answered_lead(facts: C.TurnFacts, choice: C.Report?): C.Hand?
 	local env = facts.prompt_env
 	if env == nil or C.reports_to(facts.lineage, choice) ~= "parent" then return nil end
@@ -616,6 +623,26 @@ function L.read(value: any): { SavedEdge }
 	return out
 end
 
+-- The last message of the turn that `facts` describes, which names that turn
+-- wherever it is read from; nil while the turn has none.
+function L.turn_id(facts: C.TurnFacts): string?
+	return if facts.turn_started == nil or (facts.turn_at ~= nil and facts.turn_at >= facts.turn_started) then facts.turn else nil
+end
+
+-- Whether `prev`, the ledger's turn of `a`'s pane, is the turn `a` finished,
+-- although `a`'s facts do not say where that turn began. Once omp ended, the
+-- prompt of a long turn is out of the transcript reader's reach: the read has
+-- no start, or takes a message that came into the turn for its prompt. Its
+-- last message names the turn; until the first read of the session there is
+-- none, and the exact session does. The live feed knows its own turn's start,
+-- and a busy agent may be in a later turn.
+local function misread(a: C.Agent, prev: any): boolean
+	if a.start_irc ~= nil or a.cleared or busy(a) or (a.turn_started ~= nil and not a.from_read) then return false end
+	if type(prev) ~= "table" or type(prev.started) ~= "number" or type(prev.session) ~= "string" or left(a, prev.session) then return false end
+	if a.turn_id == nil then return a.turn_started == nil and running(a) ~= nil end
+	return a.turn_id == prev.turn_id
+end
+
 -- Persist prompt provenance independently of open edges. A closed edge must
 -- not reappear while its sender's current-turn hands still contain it.
 function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?): { [string]: any }
@@ -636,6 +663,13 @@ function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?):
 	for pane, a in agents do
 		local key = tostring(pane)
 		local prev = old[key]
+		if misread(a, prev) then
+			-- What the read says of a prompt that began no turn goes with it.
+			if a.turn_started == nil or math.abs(a.turn_started - prev.started) >= L.SAME_TURN then
+				a.prompt_env, a.prompt_from, a.task, a.re_question = prev.env, nil, prev.task, prev.re_question
+			end
+			a.turn_started = prev.started
+		end
 		local known = if type(prev) == "table" and type(prev.known) == "table" then Kv.shallow(prev.known) else {}
 		for id, e in observed[pane] or {} do known[id] = e.at end
 		for id, at in known do
@@ -706,56 +740,128 @@ function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?):
 		turn.started, turn.from, turn.cut = started, a.prompt_sender, a.user_prompt_at
 		turn.unresolved, turn.after, turn.prior_cut = if best then nil else true, after, prior_cut
 	end
-	-- A report that the turn sender took stays taken for the rest of the
-	-- replier's turn, also after the sender's later turns no longer hold it
-	-- (place_all). Only a report on the turn's request counts (`reports_on`):
-	-- a reply to a follow-up must not hide that request once a prompt from
-	-- you closed it. A turn on no request (the lead's follow-up to a report)
-	-- counts any reply and any message that asks nothing. After all senders,
-	-- whose envelopes the loop above restores. One turn's start read from
-	-- two places differs by milliseconds (a transcript read or a feed replay
-	-- takes the prompt entry's time, the live feed its clock at omp's
-	-- message_end): a flip must not drop the mark (2026-12-11: a worker's
-	-- report its lead took went back to needs you).
+	-- Whether message `id` from pane `from` asked `a` for a reply: the open
+	-- edge, the sender's own hand or the message `a` took as a steer says so.
+	local function asked(a: C.Agent, id: string, from: number): boolean
+		local e = if observed[from] ~= nil then observed[from][id] else nil
+		if e ~= nil and e.to == a.pane and e.awaits then return true end
+		local sender = agents[from]
+		for _, hand in (if sender ~= nil then sender.hands else nil) or {} do
+			if hand.id == id and hand.to == a.pane and hand.expects_reply == true then return true end
+		end
+		for _, steer in a.steers or {} do
+			if steer.id == id and steer.from_pane == from and steer.expects_reply then return true end
+		end
+		return false
+	end
+	-- A report that its receiver took stays taken for the rest of the
+	-- replier's turn, also after the receiver's later turns no longer hold it
+	-- (place_all). To the turn's sender, only a report on the turn's request
+	-- counts (`reports_on`): a reply to a follow-up must not hide that request
+	-- once a prompt from you closed it. A turn on no request (the lead's
+	-- follow-up to a report) counts any reply and any message that asks
+	-- nothing. After all senders, whose envelopes the loop above restores. One
+	-- turn's start read from two places differs by milliseconds (a transcript
+	-- read or a feed replay takes the prompt entry's time, the live feed its
+	-- clock at omp's message_end): a flip must not drop the mark.
+	--
+	-- Two more turns can hold a report:
+	--   * `answers`: a reply to a message of the lead that did ask for one
+	--     (`asked`), when the turn's request is unknown or another agent than
+	--     the lead began the turn. The proof goes with the request's edge, which that
+	--     same reply closes, so the turn keeps the reply's id.
+	--   * `settled`: the lead's answer to a question of this agent, when no
+	--     request waits (no `task`) and the turn before it, from the lead
+	--     too, had its report (`replied`): it works on no request.
 	for pane, a in agents do
-		a.reported, a.reported_to = nil, nil
+		a.reported, a.reported_to, a.answers, a.settled = nil, nil, nil, nil
 		local sender, started = a.prompt_sender, a.turn_started
-		if sender == nil or started == nil then continue end
+		if started == nil then continue end
+		local turn, stored = turns[tostring(pane)], old[tostring(pane)]
+		local before: any = if type(stored) == "table" then stored else nil
+		local prev: any = if before ~= nil and type(before.started) == "number" and math.abs(before.started - started) < L.SAME_TURN then before else nil
+		-- Two messages that began turns within that second began two turns.
+		if prev ~= nil and prev.started ~= started
+			and (if a.prompt_env ~= nil then a.prompt_env.id else nil) ~= (if type(prev.env) == "table" then prev.env.id else nil) then prev = nil end
+		-- What names this turn once its start is out of reach (misread).
+		if a.start_irc == nil then
+			turn.session = running(a) or (if prev ~= nil then prev.session else nil)
+			if not busy(a) then turn.turn_id = a.turn_id or (if prev ~= nil then prev.turn_id else nil) end
+			-- The request it works on, which a later read can lack.
+			turn.task, turn.re_question = a.task, a.re_question
+			if prev ~= nil then
+				if turn.task == nil then turn.task = prev.task end
+				if turn.re_question == nil then turn.re_question = prev.re_question end
+			end
+		end
+		if sender == nil then continue end
+		if prev ~= nil then turn.after_reply, turn.settled, turn.replied = prev.after_reply, prev.settled, prev.replied
+		elseif before ~= nil and before.from == sender and (before.replied or before.reported ~= nil) then turn.after_reply = true end
+		-- Both rules are about a worker and its lead: another agent's exchange
+		-- proves nothing, and a worker that left the crew reports to you.
+		local gone = a.reports_to == "user"
+		local lead: C.Agent? = nil
+		local function is_lead(other: number): boolean
+			if lead == nil and a.reports_to == "parent" and a.lineage ~= nil then lead = L.lead_of(agents, (a.lineage :: C.Lineage).parent_session, pane) end
+			return lead ~= nil and lead.pane == other
+		end
+		if gone then turn.settled = nil
+		elseif turn.after_reply and not turn.settled and a.re_question == true and a.task == nil and is_lead(sender) then turn.settled = true end
+		a.settled = turn.settled
 		local want, known = request(a)
-		local prev, receiver = old[tostring(pane)], agents[sender]
-		local kept = if type(prev) == "table" and type(prev.started) == "number" and math.abs(prev.started - started) < L.SAME_TURN
-			then prev.reported else nil
+		local kept = if prev ~= nil and not (gone and prev.settled) then prev.reported else nil
+		local answers: { [string]: boolean }? = if prev ~= nil and type(prev.answers) == "table" then Kv.shallow(prev.answers) else nil
+		-- Nor do answers count in a turn that no envelope names, when its start
+		-- is not the very same: it may be the next one.
+		if answers ~= nil and (gone or (prev.started ~= started and prev.env == nil)) then
+			if kept ~= nil and answers[kept] then kept = nil end
+			answers = nil
+		end
 		local kept_to = if kept ~= nil then prev.reported_to else nil
 		-- Once the feed has gone (a hibernated or quit omp), a transcript read
 		-- can lack the report or not know the request (an older writer's
 		-- session): the mark set while the feed lived stands.
 		local listed = false
-		for _, hand in a.hands or {} do listed = listed or hand.id == kept end
-		if kept ~= nil and not (known and listed) then
-			a.reported, a.reported_to = kept, kept_to
-			turns[tostring(pane)].reported, turns[tostring(pane)].reported_to = kept, kept_to
+		for _, hand in a.hands or {} do
+			local id, re = hand.id, hand.reply_to
+			listed = listed or id == kept
+			if id == nil or re == nil or hand.expects_reply == true or (hand.to == sender and known) or (answers ~= nil and answers[id]) then continue end
+			if is_lead(hand.to) and asked(a, re, hand.to) then
+				answers = answers or {};
+				(answers :: any)[id] = true
+			end
 		end
-		if not known then continue end
-		-- The lead can take the queued report after a worker reload. Record
+		a.answers, turn.answers = answers, answers
+		local function mark(id: string, to: string?)
+			a.reported, a.reported_to = id, to
+			turn.reported, turn.reported_to = id, to
+		end
+		if kept ~= nil and not (known and listed) then mark(kept, kept_to) end
+		-- The receiver can take the queued report after a worker reload. Record
 		-- that before reconciliation removes the delivered edge.
-		if a.reported == nil and receiver ~= nil and observed[pane] ~= nil then
+		if a.reported == nil and observed[pane] ~= nil then
 			for id, e in observed[pane] do
-				if open[id] and turn_report(e, a, want) and not left(a, e.from_session) and took(receiver, id, pane) ~= nil then
-					a.reported, a.reported_to = id, receiver.omp_session
-					turns[tostring(pane)].reported, turns[tostring(pane)].reported_to = id, a.reported_to
+				local receiver = agents[e.to]
+				if receiver ~= nil and open[id] and ((known and turn_report(e, a, want)) or (answers ~= nil and answers[id]))
+					and not left(a, e.from_session) and took(receiver, id, pane) ~= nil then
+					mark(id, receiver.omp_session)
 					break
 				end
 			end
 		end
 		for _, hand in a.hands or {} do
+			local id = hand.id
+			if id == nil then continue end
 			-- The kept one also once the lead's move, which `to` can name, no
 			-- longer counts (Moves.KEEP_S).
-			if hand.id ~= nil and (hand.to == sender or hand.id == kept) and reports_on(hand, want)
-				and (kept == hand.id or hand.delivered == true or (receiver ~= nil and took(receiver, hand.id, pane) ~= nil)) then
+			local on_request = known and (hand.to == sender or id == kept) and reports_on(hand, want)
+			if not on_request and not (answers ~= nil and answers[id]) then continue end
+			if hand.to == sender or id == kept then turn.replied = true end
+			local receiver = agents[hand.to]
+			if kept == id or hand.delivered == true or (receiver ~= nil and took(receiver, id, pane) ~= nil) then
 				-- The taker's session: it may resume in another pane, and this
 				-- pane may go to another session.
-				a.reported, a.reported_to = hand.id, if kept == hand.id and kept_to ~= nil then kept_to elseif receiver ~= nil then receiver.omp_session else nil
-				turns[tostring(pane)].reported, turns[tostring(pane)].reported_to = a.reported, a.reported_to
+				mark(id, if kept == id and kept_to ~= nil then kept_to elseif receiver ~= nil then receiver.omp_session else nil)
 			end
 		end
 	end
@@ -908,7 +1014,7 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			pane = pane, title = if titles then titles[pane] or "" else "", project = "", cwd = "", state = state,
 			lane = if state == "working" then "working" elseif f.turn then "needs" else "idle",
 			since = s.at or now, seen = false, dismissed = s.dismissed == true, dismissed_at = s.dismissed_at, alert = false,
-			turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
+			turn_id = L.turn_id(f), from_read = if f.feed == nil then true else nil, turn_started = f.turn_started, hands = if f.turn_started ~= nil then f.handoffs else nil,
 			prompt_from = f.prompt_from, prompt_env = f.prompt_env, start_irc = f.start_irc, steers = if f.turn_started ~= nil then f.steers else nil, reason = if failed then nil else f.reason,
 			turn_reason = if failed then "failed" elseif f.reason then f.reason.kind else "done",
 			cleared = Feed.cleared_at(f) ~= nil,
@@ -918,16 +1024,16 @@ function L.publish(t: any, facts: { [number]: C.TurnFacts }, since: { [string]: 
 			omp_session = f.omp_session, forked_from = f.forked_from, lineage = f.lineage,
 		}
 	end
+	for _, a in agents do
+		if a.lineage ~= nil and a.omp_session ~= nil then
+			a.reports_to, a.cancelled = C.reports_to(a.lineage, C.choice(t.kv.get, a.omp_session :: string, a.forked_from))
+		end
+	end
 	local turns = L.prepare(agents, view, pruned)
 	if type(view) == "table" and type(view.turns) == "table" then
 		for key, turn in view.turns do
 			local pane = tonumber(key)
 			if pane and present[pane] and facts[pane] == nil then turns[key] = turn end
-		end
-	end
-	for _, a in agents do
-		if a.lineage ~= nil and a.omp_session ~= nil then
-			a.reports_to, a.cancelled = C.reports_to(a.lineage, C.choice(t.kv.get, a.omp_session :: string, a.forked_from))
 		end
 	end
 	local edges = L.reconcile(agents, retained, now)

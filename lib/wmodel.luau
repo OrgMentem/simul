@@ -759,6 +759,8 @@ function WModel.build(input: Input): C.List?
 			-- The merge of several windows' lists places again (Links.prepare).
 			task = agent.task,
 			re_question = agent.re_question,
+			turn_id = agent.turn_id,
+			from_read = agent.from_read,
 			omp_session = agent.omp_session,
 			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
@@ -1192,7 +1194,7 @@ function WModel.key(list: C.List): string
 			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
 		end
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
-		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_reason), field(agent.reported), field(agent.reported_to) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_id), field(agent.from_read), field(agent.turn_reason), field(agent.reported), field(agent.reported_to) }, "\1"))
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage

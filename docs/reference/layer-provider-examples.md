@@ -77,7 +77,9 @@ Select an issue on a card to open the new-agent form for its folder. Select one 
 
 Kata finds the project from `.kata.toml` in the folder or one above it, or from a Git remote that kata knows. A folder without a project gets no line. This includes folders where Kata suggests a project for an unknown alias or cannot use a local path as a Git remote. The totals count each issue once even when several folders share it. The provider needs `kata` and `jq` and expects `kata_api_version: 1`.
 
-If a read fails, Simul keeps the last facts. Check Tern's log if the kata daemon is unavailable, the project is unknown or the answer has an unexpected shape or version. An incomplete issue list also counts as a read failure. The provider also refuses runs that take more than 25 seconds or return more than 1 MiB.
+If a folder fails to answer within 25 seconds or gives an invalid or incomplete list, its row shows a warning instead of issues. Other projects still refresh. The totals show **Partial** and count only the projects that answered. If no project answers and a read failed, Simul keeps the last results. Check Tern's log for the cause.
+
+If the answer exceeds 1 MiB, the provider omits the largest lists first. Those folders keep their counts and show a warning in place of the lists.
 
 1. Run these commands to link the provider. If you installed Simul from another folder, use that folder in place of the default.
 

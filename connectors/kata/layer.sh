@@ -13,12 +13,10 @@
 # Per folder it runs `kata ready` and `kata list --status open`, both with
 # --limit 0 (the list stops at 200 rows without it), --workspace and --json.
 # A folder with no binding, an unregistered Git alias or a local path
-# that kata cannot use as a remote gets no entry. Every other
-# failure (a configured project kata does not know, any other error, exit 7
-# when the daemon is unavailable, an answer out of shape, a kata_api_version
-# other than 1) exits 1 and names the folder: an unknown ledger is not an
-# empty one, and Simul keeps the last facts. So does a request that takes
-# longer than DEADLINE_S, or an answer over 1 MiB.
+# that kata cannot use as a remote gets no entry. A failed read or a
+# timeout gets a warning instead of counts or drafts. If no project
+# answered, fail the run so Simul keeps the last facts. When the lists
+# exceed 1 MiB, keep the counts and omit the largest lists first.
 #
 # The totals count each issue once by its UID, so a project that several
 # folders share counts once.
@@ -266,8 +264,8 @@ EOF
 	exit 0
 fi
 
-# One folder's two reads, as a record for the answer ($f.json) or a failure
-# ($f.fail). The issues are checked, and each list sorted, clipped to 64 and
+# One folder's two reads, as a record for the answer ($f.json).
+# The issues are checked, and each list sorted, clipped to 64 and
 # given its drafts here; the counts come before the clip.
 FOLDER_JQ='
 	def issues($what):
@@ -323,8 +321,15 @@ why() {
 	printf '%s' "$m"
 }
 
+# Keep the CLI diagnostic for the log, not the card: stderr can contain
+# private endpoint details.
+failed_read() {
+	jq -nc --arg dir "$d" --arg error "$1" --arg detail "$2" \
+		'{dir: $dir, error: $error, detail: $detail}' >"$f.json"
+}
+
 fetch() {
-	d=$2 f=$tmp/f/$1
+	: >"$f.json" || return 1
 	kata ready --limit 0 --workspace "$d" --json </dev/null >"$f.ready" 2>"$f.ready.err"
 	rc=$?
 	# Kata 0.28 suggests a project name for an unregistered alias. Only
@@ -348,51 +353,73 @@ fetch() {
 		return 0
 	fi
 	if [ "$rc" != 0 ]; then
-		printf '%s: kata ready exited %s: %s\n' "$d" "$rc" "$(why "$f.ready.err")" >"$f.fail"
-		return 0
+		failed_read "Could not read ready issues (exit $rc)" "kata ready exited $rc: $(why "$f.ready.err")"
+		return $?
 	fi
 	kata list --status open --limit 0 --workspace "$d" --json </dev/null >"$f.open" 2>"$f.open.err"
 	rc=$?
 	if [ "$rc" != 0 ]; then
-		printf '%s: kata list exited %s: %s\n' "$d" "$rc" "$(why "$f.open.err")" >"$f.fail"
-		return 0
+		failed_read "Could not read open issues (exit $rc)" "kata list exited $rc: $(why "$f.open.err")"
+		return $?
 	fi
 	if ! jq -n -c --arg dir "$d" --slurpfile r "$f.ready" --slurpfile o "$f.open" "$FOLDER_JQ" >"$f.json" 2>"$f.jq.err"; then
-		rm -f "$f.json"
 		m=$(sed -n -e 's/^jq: error (at [^)]*): //p' "$f.jq.err" | head -n 1 | cut -c 1-300)
-		printf '%s: %s\n' "$d" "${m:-kata answered something that is not JSON}" >"$f.fail"
+		failed_read "Kata returned an invalid issue list" "${m:-kata answered something that is not JSON}"
+		return $?
 	fi
 	return 0
 }
 
-# The reads and the answer, at most JOBS folders at once. Exits 1 when any
-# folder failed (naming the first three); else writes the answer to
-# $tmp/answer.
+# Each completion frees one slot. A slow read must not hold up the next
+# batch. Only the rename publishes a complete record (empty if unbound).
 work() {
+	mkfifo "$tmp/slots" || exit 1
+	exec 3<>"$tmp/slots"
 	n=0
 	while IFS= read -r d; do
 		n=$((n + 1))
-		fetch "$n" "$d" </dev/null &
-		[ $((n % JOBS)) -eq 0 ] && wait
+		if [ "$n" -gt "$JOBS" ]; then read -r slot <&3 || exit 1; fi
+		(
+			f=$tmp/f/$n
+			fetch </dev/null 3>&- && mv "$f.json" "$f.done"
+			echo done >&3
+		) &
 	done <"$tmp/dirs"
 	wait
-	find "$tmp/f" -name '*.fail' -exec cat {} + | sort >"$tmp/failed"
-	if [ -s "$tmp/failed" ]; then
-		head -n 3 "$tmp/failed" | sed 's/^/kata layer: /' >&2
-		more=$(($(wc -l <"$tmp/failed") - 3))
-		[ "$more" -gt 0 ] && echo "kata layer: and $more more folders" >&2
-		exit 1
-	fi
-	find "$tmp/f" -name '*.json' -exec cat {} + >"$tmp/records"
-	jq -s -c --argjson chip "$chip" '
-		$chip + {
-			totals: [
-				{ label: "Ready", value: (map(.ready_uids[]) | unique | length | tostring) },
-				{ label: "Blocked", value: (map(.blocked_uids[]) | unique | length | tostring) },
-				{ label: "Open total", value: (map(.open_uids[]) | unique | length | tostring) }
-			],
-			dirs: (map({ key: .dir, value: .facts }) | from_entries)
-		}' "$tmp/records" >"$tmp/answer" || { echo "kata layer: the answer did not build" >&2; exit 1; }
+}
+
+# Assemble outside the deadline's process group. An interrupted JSON
+# write never enters the answer, and a missing record is never a zero.
+answer() {
+	n=0
+	while IFS= read -r d; do
+		n=$((n + 1))
+		[ ! -f "$tmp/f/$n.done" ] || continue
+		[ -e "$tmp/late" ] || fail "$d: could not save the Kata result"
+		printf '%s\n' "$d"
+	done <"$tmp/dirs" >"$tmp/unfinished"
+	find "$tmp/f" -name '*.done' -exec cat {} + >"$tmp/records" || fail "cannot read the Kata results"
+	jq -sc --argjson chip "$chip" --rawfile unfinished "$tmp/unfinished" --arg seconds "$DEADLINE_S" '
+		. + ($unfinished | split("\n") | map(select(length > 0) |
+			{dir: ., error: "kata did not answer within \($seconds) seconds"}))
+		| map(select(.error)) as $failed
+		| if ($failed | length) > 0 and length == ($failed | length) then
+			error($failed[:3] | map("\(.dir): \(.detail // .error)") | join("; "))
+		  else . end
+		| $chip + {
+			totals: ([
+				{ label: "Ready", value: (map(.ready_uids[]?) | unique | length | tostring) },
+				{ label: "Blocked", value: (map(.blocked_uids[]?) | unique | length | tostring) },
+				{ label: "Open total", value: (map(.open_uids[]?) | unique | length | tostring) }
+			] | if ($failed | length) > 0 then
+				map(. + {sub: "Partial", tone: "warn"}) +
+				[{label: "Unavailable folders", value: ($failed | length | tostring), tone: "warn"}]
+			else . end),
+			dirs: (map({ key: .dir, value: (.facts // {
+				bits: [{text: "Unavailable", tone: "warn"}], title: .error,
+				items: [{key: "error", text: .error, tone: "warn"}]
+			}) }) | from_entries)
+		}' "$tmp/records" >"$tmp/answer" || fail "the answer did not build"
 }
 
 # The work and the deadline each run in a process group of their own, so
@@ -415,13 +442,31 @@ watch_pid=$!
 wait "$work_pid" 2>/dev/null
 rc=$?
 work_pid=''
+stop "$watch_pid"
+watch_pid=''
 set +m
-# A work that finished wrote a whole answer, even if the deadline fires now.
 if [ "$rc" != 0 ]; then
-	[ -e "$tmp/late" ] && fail "kata did not answer within $DEADLINE_S seconds"
-	cat "$tmp/why" >&2
-	exit 1
+	if [ ! -e "$tmp/late" ]; then cat "$tmp/why" >&2; exit 1; fi
+	[ -z "$move_phase" ] || fail "kata did not answer within $DEADLINE_S seconds"
 fi
+if [ -z "$move_phase" ]; then answer; fi
 size=$(wc -c <"$tmp/answer")
+if [ -z "$move_phase" ] && [ "$size" -gt "$MAX_BYTES" ]; then
+	# Count the bytes saved by each replacement, including JSON escaping.
+	jq -c --argjson limit "$MAX_BYTES" --argjson size "$size" '
+		[{key: "size", text: "Issue lists too large to show", tone: "warn"}] as $note
+		| (({items: $note} | tojson | utf8bytelength) - 2) as $cost
+		| (.dirs | to_entries | map(select(.value.lines) |
+			{dir: .key, saved: (({lines: .value.lines} | tojson | utf8bytelength) - 2 - $cost)})
+			| sort_by(-.saved, .dir)) as $lists
+		| reduce $lists[] as $list ({answer: ., bytes: $size};
+			if .bytes > $limit and $list.saved > 0 then
+				.answer.dirs[$list.dir] |= (del(.lines) + {items: $note})
+				| .bytes -= $list.saved
+			else . end)
+		| .answer' "$tmp/answer" >"$tmp/small" || fail "cannot shorten the issue lists"
+	mv "$tmp/small" "$tmp/answer" || fail "cannot save the shortened answer"
+	size=$(wc -c <"$tmp/answer")
+fi
 [ "$size" -le "$MAX_BYTES" ] || fail "the answer is $size bytes, over the 1 MiB that Simul takes"
 cat "$tmp/answer"

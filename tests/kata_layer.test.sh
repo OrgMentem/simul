@@ -311,7 +311,7 @@ run mixed -- "$(req "$w/app" "$w/suggested" "$w/local-path")"
 [ "$(rc mixed)" = 0 ] && jq -e --arg dir "$w/app" '
 	(.dirs | keys) == [$dir] and .dirs[$dir].vals.ready == 3 and .totals[0].value == "3"
 ' "$tmp/run/mixed.out" >/dev/null || fail "mixed bindings: $(cat "$tmp/run/mixed.err")"
-run badurl -- "$(req "$w/app" "$w/bad-url")"
+run badurl -- "$(req "$w/bad-url")"
 refused badurl "$w/bad-url" "parse remote url"
 echo "ok   unregistered aliases with suggestions and local Git paths do not block other projects; invalid URLs still fail"
 
@@ -329,32 +329,34 @@ jq -e --arg w "$w" '.dirs["\($w)/many"] as $m | $m.vals == { ready: 201, blocked
 	|| fail "many: $(jq -c '.dirs[] | { vals, weight, lines: (.lines | map_values({ n: length, first: .[0].key })) }' "$tmp/run/many.out")"
 echo "ok   266 open issues: all counted, 64 lines in each list, each P0 first"
 
-# --- Failures: each one exits 1 and names its folder; never an empty list.
-run missing -- "$(req "$w/app" "$w/missing")"
-refused missing "$w/missing" "project ghost is not registered"
-run notfound -- "$(req "$w/app" "$w/notfound")"
-refused notfound "$w/notfound" "kata ready exited 4: issue not found"
-run daemon -- "$(req "$w/app" "$w/daemon")"
-refused daemon "$w/daemon" "kata ready exited 7"
-run listdaemon -- "$(req "$w/app" "$w/listdaemon")"
-refused listdaemon "$w/listdaemon" "kata list exited 7"
-run malformed -- "$(req "$w/app" "$w/malformed")"
-refused malformed "$w/malformed" "the answer has no issues list"
-run notjson -- "$(req "$w/app" "$w/notjson")"
-refused notjson "$w/notjson" "not JSON"
-run version -- "$(req "$w/app" "$w/version")"
-refused version "$w/version" "unsupported kata_api_version 2"
-run truncated -- "$(req "$w/app" "$w/truncated")"
-refused truncated "$w/truncated" "kata list: the list is incomplete"
-# A folder that exists but that kata refuses (exit 3) is a failure; the same
-# answer for a folder that is gone is no binding.
+# A failed folder has a warning, never a zero or a draft. Healthy folders
+# still refresh, and their shared issues still count just once.
 mkdir -p "$w/refused"
 printf '%s\tgone\n' "$w/refused" >>"$map"
-run refused -- "$(req "$w/app" "$w/refused")"
-refused refused "$w/refused" "kata ready exited 3"
-run gone -- "$(req "$w/app" "$w/gone")"
-[ "$(rc gone)" = 0 ] && jq -e --arg w "$w" '(.dirs | keys) == ["\($w)/app"]' "$tmp/run/gone.out" >/dev/null || fail "a folder that is gone: $(cat "$tmp/run/gone.err")"
-echo "ok   failures name the folder and exit 1: configured but missing, other not-found, exit 7 (ready, list), malformed, not JSON, version, incomplete list, exit 3"
+broken=("$w"/{missing,notfound,daemon,listdaemon,malformed,notjson,version,truncated,refused,bad-url})
+run partial -- "$(req "$w/app" "$w/api" "$w/plain" "$w/gone" "${broken[@]}")"
+[ "$(rc partial)" = 0 ] && jq -e --arg w "$w" --slurpfile good "$out" '
+	.dirs as $d | $ARGS.positional as $bad |
+	($d | keys) == (($bad + ["\($w)/app", "\($w)/api"]) | sort)
+	and all(["app", "api"][]; "\($w)/\(.)" as $k | $d[$k] == $good[0].dirs[$k])
+	and all($bad[]; $d[.] | .bits[0].tone == "warn" and .items[0].tone == "warn"
+		and .items[0].text != "" and .vals == null and .lines == null and .items[0].tap == null)
+	and ([.totals[].value] == ["3", "1", "4", "10"])
+	and all(.totals[:3][]; .sub == "Partial" and .tone == "warn")
+	and (. | tostring | contains("selected daemon") | not)
+' --args "${broken[@]}" <"$tmp/run/partial.out" >/dev/null || fail "partial results: $(cat "$tmp/run/partial.err")"
+echo "ok   failed reads have warnings, no counts or actions; healthy folders keep their issues and partial totals"
+
+# With no successful project, keep the last snapshot. An unbound folder
+# does not count as a success; an actual empty project does.
+run outage -- "$(req "$w/plain" "$w/daemon" "$w/listdaemon")"
+refused outage "$w/daemon" "kata ready exited 7"
+refused outage "$w/listdaemon" "kata list exited 7"
+run empty_ok -- "$(req "$w/empty" "$w/daemon")"
+[ "$(rc empty_ok)" = 0 ] && jq -e --arg w "$w" '
+	.dirs["\($w)/empty"].vals.open == 0 and .dirs["\($w)/daemon"].vals == null and .totals[3].value == "1"
+' "$tmp/run/empty_ok.out" >/dev/null || fail "empty project: $(cat "$tmp/run/empty_ok.err")"
+echo "ok   only a complete outage fails the run; an empty project is a successful read"
 
 # A folder whose best ready issue is P1 weighs 2.
 mkdir -p "$w/p1" "$gen/p1"
@@ -365,11 +367,27 @@ run p1 -- "$(req "$w/p1")"
 jq -e --arg w "$w" '.dirs["\($w)/p1"].weight == 2' "$tmp/run/p1.out" >/dev/null || fail "P1 weight: $(cat "$tmp/run/p1.out" "$tmp/run/p1.err")"
 echo "ok   a ready P1 and no P0 weighs 2"
 
-# --- One deadline for the whole request: a slow call stops the run.
-ln -s "$PWD/tests/helpers/deadline-sleep.sh" "$tmp/bin/sleep"
-run slow KATA_LAYER_DEADLINE_S=2 TEST_DEADLINE_S=2 DEADLINE_READY="$tmp/kata-hang" -- "$(req "$w/app" "$w/slow")"
+# Hold the first slot past the deadline. The ninth folder must still run.
+# Advance the fixture clock only after all healthy reads have finished.
+cat >"$tmp/bin/sleep" <<'EOF'
+#!/bin/sh
+[ "$1" = 2 ] || exec /bin/sleep "$@"
+for n in $(seq 1 500); do
+	if [ -s "$DEADLINE_READY" ] && [ "$(find "$TMPDIR" -name '*.done' | wc -l)" -eq 8 ]; then exit 0; fi
+	/bin/sleep 0.02
+done
+exit 1
+EOF
+chmod +x "$tmp/bin/sleep"
+mkdir "$w/0-slow"
+printf '%s\tslow\n' "$w/0-slow" >>"$map"
+run slow KATA_LAYER_DEADLINE_S=2 DEADLINE_READY="$tmp/kata-hang" -- "$(req "$w/0-slow" "$w/app" "$w/site" "$w"/plain{1..6})"
 rm "$tmp/bin/sleep"
-refused slow "within 2 seconds" "kata did not answer"
+[ "$(rc slow)" = 0 ] && jq -e --arg w "$w" '
+	.dirs["\($w)/0-slow"] as $slow | ($slow.title | contains("within 2 seconds"))
+	and $slow.vals == null and .dirs["\($w)/app"].vals.open == 4
+	and .dirs["\($w)/site"].vals.open == 3 and .totals[2].value == "7"
+' "$tmp/run/slow.out" >/dev/null || fail "deadline: $(cat "$tmp/run/slow.err")"
 [ -s "$tmp/kata-hang" ] || fail "the deadline fired before kata started"
 kata_pid=$(cat "$tmp/kata-hang")
 for _ in $(seq 1 100); do
@@ -380,12 +398,17 @@ case "$(ps -p "$kata_pid" -o state= | tr -d ' ')" in
 	'' | Z*) ;;
 	*) fail "a kata call outlived the deadline" ;;
 esac
-echo "ok   a slow kata call: exit 1 at the deadline; its call is stopped"
+echo "ok   the deadline stops a hung call without blocking later folders or dropping their results"
 
-# --- An answer over 1 MiB is refused, not cut.
-run big -- "$(req "$w/big")"
-refused big "over the 1 MiB" "kata layer: the answer is"
-echo "ok   an answer over 1 MiB: exit 1, nothing on stdout"
+# --- Keep the smaller project's drafts and all counts under the byte limit.
+run big -- "$(req "$w/app" "$w/big")"
+[ "$(rc big)" = 0 ] && [ "$(wc -c <"$tmp/run/big.out")" -le 1048576 ] &&
+	jq -e --arg w "$w" --slurpfile good "$out" '
+		.dirs["\($w)/big"] as $b | $b.vals.open == 64 and $b.lines == null
+		and $b.items[0].tone == "warn" and .totals[2].value == "68"
+		and .dirs["\($w)/app"] == $good[0].dirs["\($w)/app"]
+	' "$tmp/run/big.out" >/dev/null || fail "large answer: $(cat "$tmp/run/big.err")"
+echo "ok   an oversized list keeps its counts and leaves the other project's drafts intact"
 
 # --- kata or jq missing: exit 1 with one line, also for the describe call.
 for req_json in '{"simul_layer":1,"dirs":[],"forge":[]}' "$(req "$w/app")"; do
@@ -414,6 +437,7 @@ long_string() {
 {
 	echo 'local DESCRIBE = '"$(long_string "$tmp/run/describe.out")"
 	echo 'local FULL = '"$(long_string "$tmp/run/full.out")"
+	echo 'local PARTIAL = '"$(long_string "$tmp/run/partial.out")"
 	cat <<'LUA'
 local Layers = require("./lib/layers")
 local J = require("./lib/ojson")
@@ -483,6 +507,19 @@ for dir, raw in full.dirs do
 end
 check(folders == 4, "four folders")
 print("ok   Layers.provider_take keeps every col, value, total, line, tap and draft of the actual answer")
+local partial = decode(PARTIAL)
+check(Layers.provider_take("kata", partial, true, nil, true) == nil, "partial answer refused")
+local mixed = Layers.provider("kata") :: any
+check(mixed.totals[1].sub == "Partial", "partial totals")
+for dir, raw in partial.dirs do
+	local f = mixed.dirs[dir]
+	if raw.bits then
+		check(f.bits[1].tone == "warn" and f.items[1].text == raw.items[1].text and not f.vals and not f.lines, "failed folder " .. dir)
+	else
+		check(f.lines.ready[1].tap.kind == "draft", "healthy draft " .. dir)
+	end
+end
+print("ok   Simul accepts partial totals, folder warnings and healthy drafts together")
 LUA
 } >"$tmp/take.luau"
 (cd "$tmp" && luau take.luau) || fail "Layers.provider_take did not take the answer"

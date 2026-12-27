@@ -96,6 +96,10 @@ function Cases.run(R)
 	end
 	local function has(words) return string.find(text(), words, 1, true) ~= nil end
 	local function act(name, value, id) H.block.event(roster, { ev = "action", act = name, value = value, id = id or "main.app" }, H.cx) end
+	local function glides()
+		return Fake.by_key(draw(), "lanes").p.transition == "layout"
+	end
+	local joined
 	local function settle()
 		for _ = 1, 6 do
 			H.clock += 300
@@ -108,6 +112,7 @@ function Cases.run(R)
 			local box = ui.history ~= nil and ui.history.cards[101] or nil
 			if box ~= nil and box.room ~= nil then
 				H.block.event(roster, { ev = "scroll", id = C.path_card("needs", 101) .. "." .. box.box .. ".inner", value = { top = 20, content = { h = 2000 }, view = { h = 300 } } }, H.cx)
+				joined = not glides()
 			end
 		end
 	end
@@ -120,6 +125,7 @@ function Cases.run(R)
 	finish()
 	settle()
 	check("your older turns are there once it ran, and no draw read a file", has("Question 1") and has("Answer 3") and reads >= 2)
+	check("adding older messages holds the carousel, then lane moves can glide again", joined and glides())
 	local input = roster.input_rev
 	H.block.event(roster, { ev = "scroll", id = C.path_card("needs", 101) .. ".body.inner", value = { top = 400, content = { h = 2400 }, view = { h = 300 } } }, H.cx)
 	check("a scroll report is no input of yours", roster.input_rev == input)
@@ -136,6 +142,7 @@ function Cases.run(R)
 	settle()
 	key("up", { alt = true, shift = true })
 	check("⇧⌥↑ goes to your turn before", box().at == 3 and box().began)
+	check("a step does not animate the surrounding cards", Fake.by_key(shown, "lanes").p.transition == nil)
 	key("escape")
 	check("esc goes back to your newest turn, and the card stays open", not box().began and ui.open == 101)
 	key("escape")

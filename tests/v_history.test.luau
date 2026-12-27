@@ -404,6 +404,14 @@ do
 	c.settle()
 	local old = "x." .. c.path .. "." .. c.body.p.key .. ".inner"
 	local body = c.act("hist-step", nil, -1)
+	local function placed(body)
+		local op = c.scrolls[#c.scrolls]
+		return op ~= nil and op[1] == "scroll" and op[2] == c.path .. "." .. body.p.key .. ".inner"
+			and Fake.has_class(body, "is-landing")
+	end
+	check("up places only the new text box", placed(body))
+	c.scroll(1800, 6400)
+	check("the step releases its snap point before a drag back to the top", not Fake.has_class(c.body, "is-landing"))
 	check("a step goes to the turn before with older turns already above it", body.p.key ~= "body" and has(began(body)[1], "Show me the rollback") and has(Fake.by_key(body, "join"), "25/"))
 	check("quick replies wait while you read an old turn", Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
 	body = c.act("hist-to", "7:5")
@@ -414,6 +422,7 @@ do
 	V.scrolled(c.ui, c.agent, { top = 0, content = { h = 6400 }, view = { h = HIGH } }, old)
 	body = c.act("hist-step", nil, 1)
 	check("down still goes to the turn after the jump despite a late report", string.match(numbers(began(body)[1]), "^6") ~= nil)
+	check("down places only the new text box", placed(body))
 	body = c.act("hist-list", "7:6")
 	local rows = Fake.by_class(parts(c), "ar-hist-row")
 	check("the list has your turns, with the one in view marked", #rows > 20 and (function()

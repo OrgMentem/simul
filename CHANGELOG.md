@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.13
+
+- The up and down arrows scroll only the conversation. The carousel stays in place when older messages load as you scroll.
+
 ## Changes in 0.496.12
 
 - Reply hints now survive compaction, sleep and reloads. Each card keeps the hint you selected and remembers if you cleared it.

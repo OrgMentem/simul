@@ -4,9 +4,10 @@ import fs from "node:fs";
 type Item = { kind: string; name: string; tokens: number };
 type Bundle = { key: string; label: string; kind: string; spheres: string[]; items: Item[] };
 type Update = { id: string; before: string; after: string; skill: string; path: string; script: boolean };
-const input: { spheres: string[]; bundles: Bundle[]; updates: Update[]; part: number } =
+const input: { home: string; spheres: string[]; bundles: Bundle[]; updates: Update[]; part: number } =
 	JSON.parse(fs.readFileSync(new URL("../../kit-proactive-fixture.json", import.meta.url), "utf8"));
-const home = process.env.HOME!;
+const home = input.home;
+if (!home || home !== process.env.HOME) throw new Error("Kit needs its scratch home");
 const names: string[] = input.spheres;
 const project = (sphere: string) => `${home}/${sphere}`;
 const root = (key: string) => key === "studio" || key === "storefront" || key === "docs" || key === "lab"
@@ -24,7 +25,7 @@ const source = input.updates.map(update => ({ id: update.id, bundle: root(update
 const waiting = source.map((row, i) => ({ kind: "update", bundle: row.bundle,
 	sphere: "Studio", urgency: "review", name: row.name, message: i === 0 ? "Script changed" : "Skill instructions changed",
 	action: act("review", "Review update", { id: row.id }) }));
-const nextUrl = "https://github.com/vercel/next.js.git";
+const nextUrl = "https://example.invalid/frontend/next.js.git";
 const sourceHint = { tag: "v16.5.1", prefix: ".agents/skills" };
 const nextSkill = { name: "next-best-practices", path: ".agents/skills/next-best-practices", files: [] };
 const matching = [
@@ -54,7 +55,8 @@ function scan(startBudget: number | null) {
 			const common = { path, bundle, sphere: "Studio", urgency: "warning" };
 			if (item.name === "release-check") notices.push({ ...common, kind: "broken-skill", category: "blank-description",
 				action: act("open-skill", "Open skill") });
-			if (item.name === "deploy") notices.push({ ...common, kind: "rule-secret", line: 17, category: "credential-assignment",
+			// No line: Review stays in Kit instead of opening a file in a desktop editor.
+			if (item.name === "deploy") notices.push({ ...common, kind: "rule-secret", category: "credential-assignment",
 				action: act("review-rule", "Review rule") });
 			// Synthetic positive event for the UI. omp does not emit revision evidence today.
 			if (item.name === "preview-tools") notices.push({ ...common, kind: "mcp-start-failure", name: item.name,
@@ -94,6 +96,9 @@ function run([verb, arg, ...args]: string[]) {
 	}
 	switch (verb) {
 		case "--version": return {};
+		case "secret":
+			if (arg === "status") return { items: [], findings: [] };
+			break;
 		case "scan": {
 			const opt = args.indexOf("--start-budget");
 			const value = opt < 0 ? "32000" : args[opt + 1];
@@ -105,18 +110,22 @@ function run([verb, arg, ...args]: string[]) {
 		}
 		case "plan": {
 			const req = JSON.parse(fs.readFileSync(0, "utf8"));
+			if (req.op === "file-in" && req.name === learned && req.learnedSphere === "Studio") {
+				return { id: "move-draft", op: "move", phase: "planned", effect: "reviewed",
+					selection: [{ name: learned }], destination: root("studio"), before: { projects: [] }, after: { projects: [] },
+					lostReach: ["Storefront", "Docs", "Lab", "Other"], shadowing: [skillPath("web", learned)], warnings: [],
+					surprises: ["A skill with the same name is already in Web skills."] };
+			}
 			if (req.op !== "deny" || req.name !== "legacy-webpack" || req.path !== skillPath("studio", req.name) ||
 				req.kind !== "skill" || JSON.stringify(req.spheres) !== '["Studio"]') throw new Error("Unexpected deny request");
 			const cwd = `${project("Studio")}/design-system`;
 			return { id: "deny-draft", op: "deny", phase: "planned", effect: "reviewed",
+				surprises: ["The deny also affects other copies of this skill."],
 				before: { projects: [{ path: cwd, checked: true, count: 10, tokens: 8760 }] },
 				after: { projects: [{ path: cwd, checked: true, count: 9, tokens: 8420 }] },
 				selection: [req], steps: [], warnings: [], reach: { item: `skill:${req.name}`, list: "Studio", copies: [],
 					spheres: [{ sphere: "Studio", before: { open: true }, after: { open: false } }] } };
 		}
-		case "move-learned": return { id: "move-draft", op: "move", phase: "planned", effect: "reviewed",
-			selection: [{ name: learned }], destination: root("studio"), before: { projects: [] }, after: { projects: [] },
-			lostReach: ["Storefront", "Docs", "Lab", "Other"], shadowing: [skillPath("web", learned)], warnings: [] };
 		case "apply": fs.writeFileSync(statePath, ""); return { id: "move-draft", op: "move", phase: "done" };
 		case "undo": fs.rmSync(statePath); return { id: "undo-draft", parent: "move-draft", op: "move", phase: "done" };
 		case "source": {

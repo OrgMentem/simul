@@ -122,6 +122,23 @@ wait_for() {
 	done
 	fail "state did not appear: $selector ($condition)"
 }
+# A mouse click on a phone can leave Tern in typing mode: the keyboard
+# layout then hides the lane toggle when a sheet or editor closes.
+tap_at() {
+	if [ "$phone" = on ]; then
+		t ctl touch down 1 "$1" "$2" >/dev/null
+		t ctl touch up 1 "$1" "$2" >/dev/null
+	else
+		t ctl click "$1" "$2" >/dev/null
+	fi
+}
+tap_toggle() {
+	local point
+	wait_for "$1" '.count == 1'
+	point=$(t ctl tree "$1" | jq -er '.nodes[0].rect | "\(.[0] + .[2] / 2) \(.[1] + .[3] / 2)"')
+	# shellcheck disable=SC2086 # two coordinates
+	tap_at $point
+}
 # A tap on the title of the first card that matches CARD, 8 px in from its
 # left end (see the header: a selector click hits the element's centre).
 tap_title() {
@@ -129,7 +146,7 @@ tap_title() {
 	wait_for "$1 .ar-card-title" '.count > 0'
 	point=$(t ctl tree "$1 .ar-card-title" | jq -er '.nodes[0].rect | "\(.[0] + 8 | floor) \(.[1] + .[3] / 2 | floor)"')
 	# shellcheck disable=SC2086 # two coordinates
-	t ctl click $point >/dev/null
+	tap_at $point
 }
 # A tap on the needs-you lane's pip whose title contains TEXT. The rail shows
 # only while a card of that lane is open: the first card opens before.
@@ -141,7 +158,7 @@ tap_needs_pip() {
 	wait_for '.ar-lane.is-needs .ar-rail-pip' "any(.nodes[]; (.title // \"\") | contains(\"$1\"))"
 	point=$(t ctl tree '.ar-lane.is-needs .ar-rail-pip' | jq -er --arg text "$1" '[.nodes[] | select((.title // "") | contains($text))][0].rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"')
 	# shellcheck disable=SC2086 # two coordinates
-	t ctl click $point >/dev/null
+	tap_at $point
 }
 # A tap 6 px inside the top-left corner of the scrim DIM: its centre lies under
 # the sheet's card, and the top centre under Tern's pane grip.
@@ -150,7 +167,7 @@ tap_outside() {
 	wait_for "$1" '.count > 0'
 	point=$(t ctl tree "$1" | jq -er '.nodes[0].rect | "\(.[0] + 6 | floor) \(.[1] + 6 | floor)"')
 	# shellcheck disable=SC2086 # two coordinates
-	t ctl click $point >/dev/null
+	tap_at $point
 }
 leave_reply() {
 	# The header tap leaves the field and restores the phone's control row.
@@ -162,7 +179,7 @@ leave_reply() {
 needs_lane() {
 	if [ "$phone" = on ]; then
 		if ! t ctl tree '.ar-app' | jq -e '.nodes[0].class | contains("is-lane-needs")' >/dev/null; then
-			t click '.ar-row-lt:not(.ar-row-pt)'
+			tap_toggle '.ar-row-lt:not(.ar-row-pt)'
 			wait_for '.ar-app' '.nodes[0].class | contains("is-lane-needs")'
 		fi
 	fi
@@ -181,7 +198,7 @@ phone_hold() {
 	wait_for '.sf-hold-row' "any(.nodes[]; .text | startswith(\"$label\"))"
 	point=$(t ctl tree '.sf-hold-row' | jq -er --arg label "$label" '[.nodes[] | select(.text | startswith($label))][0].rect | "\(.[0] + .[2]/2) \(.[1] + .[3]/2)"')
 	read -r x y <<< "$point"
-	t ctl click "$x" "$y" >/dev/null
+	tap_at "$x" "$y"
 	if [ "$width" -gt 600 ]; then
 		t size "$width" "$height" >/dev/null
 	fi
@@ -213,6 +230,8 @@ dump() {
 
 sandbox_started=1
 t start >/dev/null
+# Advance animations and focus between observations even when the Mac is locked.
+t pump start >/dev/null
 t ctl appearance dark >/dev/null
 # Let Tern's transient update notification expire before the first PNG.
 sleep 12
@@ -280,7 +299,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	wait_for ':is(.ar-sheet.is-keys, .ar-sheet-layer.is-keys)' '.count == 0'
 
 	if [ "$phone" = on ]; then
-		t click '.ar-row-lt:not(.ar-row-pt)'
+		tap_toggle '.ar-row-lt:not(.ar-row-pt)'
 		wait_for '.ar-app' '.nodes[0].class | contains("is-lane-working")'
 	fi
 	# The phone's lane toggle opens its remembered card itself.
@@ -291,21 +310,21 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	wait_for '.ar-card.is-working.is-open' '.count > 0'
 	dump working-open
 
-	if [ "$phone" = on ]; then t click '.ar-row-pt'; else t key 2 >/dev/null; fi
+	if [ "$phone" = on ]; then tap_toggle '.ar-row-pt'; else t key 2 >/dev/null; fi
 	wait_for '.ar-app' '.nodes[0].class | contains("is-view-projects")'
 	dump projects
 	# A tap on a project's name opens its page (no settings button since 0.208).
 	wait_for '.ar-pname' 'any(.nodes[]; .text == "ledger-app")'
 	point=$(t ctl tree '.ar-pname' | jq -er '[.nodes[] | select(.text == "ledger-app")][0].rect | "\(.[0] + .[2] / 2 | floor) \(.[1] + .[3] / 2 | floor)"')
 	# shellcheck disable=SC2086 # two coordinates
-	t ctl click $point >/dev/null
+	tap_at $point
 	wait_for '.ar-pg-name' 'any(.nodes[]; .text == "ledger-app")'
 	wait_for '.ar-pg-big' '.count == 1'
 	dump project-page
 	t click '.ar-pg-back[title="Back to the projects"]'
 	wait_for '.ar-pg' '.count == 0'
 	# In Projects the lane toggle goes back to the agents (the projects toggle switches the pivot).
-	if [ "$phone" = on ]; then t click '.ar-row-lt:not(.ar-row-pt)'; else t key 1 >/dev/null; fi
+	if [ "$phone" = on ]; then tap_toggle '.ar-row-lt:not(.ar-row-pt)'; else t key 1 >/dev/null; fi
 	wait_for '.ar-app' '.nodes[0].class | contains("is-view-agents")'
 	# Keep the sheet's backdrop clear of the working prompt's now/1m boundary.
 	if t ctl tree '.ar-card.is-working.is-open' | jq -e '.count > 0' >/dev/null; then
@@ -320,10 +339,10 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	tap_outside '.ar-sheet-layer .sf-ov-dim'
 	wait_for "[data-role='ar.settings']" '.count == 0'
 
-	if [ "$phone" = on ]; then t click '.ar-row-new'; else t key n >/dev/null; fi
+	if [ "$phone" = on ]; then tap_toggle '.ar-row-new'; else t key n >/dev/null; fi
 	wait_for '.ar-naf-panel.is-open' '.count == 1'
 	dump new-agent
-	if [ "$phone" = on ]; then t click '.ar-row.is-open > .ar-row-btn'; else t key escape >/dev/null; fi
+	if [ "$phone" = on ]; then tap_toggle '.ar-row.is-open > .ar-row-btn'; else t key escape >/dev/null; fi
 	wait_for '.ar-naf-panel.is-open' '.count == 0'
 
 	t ctl plugins run plugin.simul.fixture-baseline >/dev/null
@@ -332,7 +351,7 @@ for size in '874 402 on' '390 844 on' '390 460 on' '1280 860 off' '760 900 off';
 	# The head leads with the lead's project tile, then the lead's title (crew-head design, 2026-12-12).
 	wait_for '.ar-crew .ar-crew-title-t' 'any(.nodes[]; .text == "LEAD: Ship the release")'
 	if ! t ctl tree '.ar-crew.is-open' | jq -e '.count > 0' >/dev/null; then
-		t click '.ar-crew .ar-crew-head'
+		tap_toggle '.ar-crew .ar-crew-head'
 	fi
 	wait_for '.ar-crew.is-open' '.count == 1'
 	dump crew-open

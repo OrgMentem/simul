@@ -69,7 +69,7 @@ for the drag grip.
 ## Browse and open cards
 
 Tap a pip on the [rail](agents-view.md#read-the-rail) to open a card.
-The rail sits just inside the left edge, clear of Tern's back gesture.
+Tap just to the right of the coloured bar. Tern uses the outer edge for Back.
 The card's scrollbar stays on the right.
 
 An open card scrolls its message without moving the lane. The headers above

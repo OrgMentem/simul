@@ -95,7 +95,7 @@
 	left: 0;
 	top: 44px;
 	bottom: 24px;
-	width: 14px;
+	width: 8px;
 	display: flex;
 	flex-direction: column;
 	gap: 0;
@@ -103,12 +103,10 @@
 	z-index: 6;
 }
 .ar-app {
-	/* Only a lane with a rail trades its right scrollbar gutter for a
-	   left rail gutter. Keep the header aligned with the cards. */
+	/* Fit the rail in the existing left gutter. */
 	& .ar-lane.has-rail {
-		& > .ar-lhead { margin: 0 8px 0 14px; }
+		& > .ar-lhead { margin: 0 8px; }
 		& > .ar-lane-body {
-			padding-left: 14px;
 			padding-right: 8px;
 			scrollbar-width: none;
 		}
@@ -163,8 +161,8 @@
 	position: absolute;
 	top: 0;
 	bottom: 0;
-	left: 2.5px;
-	right: 2.5px;
+	left: 0;
+	right: 0;
 	box-sizing: border-box;
 	border: 0 solid color-mix(in srgb, var(--warn) 34%, var(--_a));
 	border-left-width: 3px;
@@ -238,20 +236,19 @@
 	}
 }
 
-/* One lane, no header. Keep the whole tap target outside the card so
-   a drag or a press on the first word always reaches the message. */
+/* One lane, no header. Keep the visible bar in the gutter. Extend
+   the tap area into the card's border and inner margin, not its text. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-rail {
 		top: 0;
 		width: 22px;
 	}
-	.ar-rail-trk {
-		left: 6.5px;
-		right: 6.5px;
+	.ar-app .ar-rail-pip.ar-rail-pip {
+		padding-right: 13px;
 	}
-	.ar-app .ar-lane.has-rail > .ar-lane-body {
-		padding-left: 28px;
+	.ar-rail-trk {
+		right: 13px;
 	}
 }
 /* short copy (tools/short_css.py) */
@@ -260,32 +257,30 @@
 		top: 0;
 		width: 22px;
 	}
-	.ar-rail-trk {
-		left: 6.5px;
-		right: 6.5px;
+	.ar-app .ar-rail-pip.ar-rail-pip {
+		padding-right: 13px;
 	}
-	.ar-app .ar-lane.has-rail > .ar-lane-body {
-		padding-left: 28px;
+	.ar-rail-trk {
+		right: 13px;
 	}
 }
 /* end short copy */
 
-/* A short window has 8 px of outer padding on each side. */
+/* Use the outer 8 px on a sideways phone. */
 @media (max-height: 500px) {
+	.ar-lane.has-rail { overflow: visible; }
+	.ar-rail { left: -8px; }
 	.ar-app .ar-lane.has-rail > .ar-lane-body {
-		padding-left: 22px;
 		padding-right: 4px;
 	}
 }
 
-/* Upright phone, including with the keyboard up: Tern keeps the screen's
-   left 20 px for Back. Centre each pip in the tap target at x 20–42. */
+/* Upright phone, including with the keyboard up. Tern reserves the
+   first 20 px for Back, so keep the inner edge of the pip tappable. */
 @media (max-width: 520px) {
-	.ar-rail {
-		left: 10px;
-	}
+	.ar-rail { left: 0; }
 	.ar-app .ar-lane.has-rail > .ar-lane-body {
-		padding-left: 32px;
+		padding-left: 10px;
 		padding-right: 0;
 	}
 }

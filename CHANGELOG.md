@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.12
+
+- Reply hints now survive compaction, sleep and reloads. Each card keeps the hint you selected and remembers if you cleared it.
+
 ## Changes in 0.496.11
 
 - Newest returns to your latest turn without moving the open card in the carousel.

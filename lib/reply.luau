@@ -505,6 +505,15 @@ function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?, t
 	local old = draft.guesses
 	local before = if old ~= nil then old[1] else nil
 	local list = if offered == nil then nil elseif guesses ~= nil and guesses[1] == offered then guesses else { offered }
+	-- A new roster revision often carries the same choices. Keep their
+	-- identity so the roster saves only a change.
+	if old ~= nil and list ~= nil and old ~= list and #old == #list then
+		local same = true
+		for i, text in list do
+			if old[i] ~= text then same = false; break end
+		end
+		if same then list = old end
+	end
 	draft.guesses = list
 	if draft.predicted ~= nil and draft.buf.text ~= draft.predicted then
 		draft.predicted = nil
@@ -537,8 +546,9 @@ function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?, t
 		Reply.use_guess(draft)
 		draft.late = nil
 	elseif offered ~= nil and offered ~= draft.dropped then
-		TextEdit.set(draft.buf, offered)
-		draft.predicted, draft.armed = offered, nil
+		local choice = if at ~= nil and list ~= nil then list[at] else offered
+		TextEdit.set(draft.buf, choice)
+		draft.predicted, draft.armed = choice, nil
 	end
 end
 
@@ -548,7 +558,7 @@ end
 -- or just went.
 function Reply.ghost(draft: C.Draft): string?
 	local free = draft.state == "draft" or (draft.late ~= nil and not IN_FLIGHT[draft.state])
-	if draft.dropped == nil or draft.buf.text ~= "" or not free or draft.stopping or draft.after_turn then
+	if draft.guess_hidden or draft.dropped == nil or draft.buf.text ~= "" or not free or draft.stopping or draft.after_turn then
 		return nil
 	end
 	local list = draft.guesses
@@ -723,6 +733,41 @@ function Reply.move_text(from: C.Draft, to: C.Draft)
 	unlink(from)
 end
 
+-- omp can remove its ghost without moving the conversation (compaction,
+-- sleep, restart). Only a ghost we actually saw can seed the saved set.
+local function sync_guesses(draft: C.Draft, agent: C.Agent, typing: boolean)
+	local session, turn = agent.omp_session, agent.guess_turn
+	local known = session ~= nil and not agent.guessed and turn ~= nil and turn ~= ""
+	if draft.guess_turn ~= nil and (turn == "" or agent.rewound ~= nil
+		or (agent.exact_session ~= nil and agent.exact_session ~= draft.guess_session)
+		or (session ~= nil and not agent.guessed and session ~= draft.guess_session)
+		or (known and turn ~= draft.guess_turn)) then
+		draft.guess_session, draft.guess_turn = nil, nil
+		draft.guesses, draft.guess_n, draft.dropped, draft.late = nil, nil, nil, nil
+	end
+	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then return end
+	local prediction, guesses = agent.prediction, agent.guesses
+	draft.guess_hidden = nil
+	if draft.guess_turn ~= nil and (not known or agent.state ~= "idle" or agent.guess_blocked) then
+		-- No trustworthy match yet, or the pane has its own draft. Hide
+		-- only unedited text, keeping the choice and the user's ×.
+		draft.guess_hidden = true
+		if draft.predicted ~= nil then
+			if draft.buf.text == draft.predicted then TextEdit.set(draft.buf, "") end
+			draft.predicted, draft.armed = nil, nil
+		end
+		return
+	end
+	if known and agent.state == "idle" and not agent.guess_blocked and agent.rewound == nil then
+		local old = draft.guesses
+		if draft.guess_turn ~= nil and old ~= nil and guesses == nil and (prediction == nil or prediction == old[1]) then
+			prediction, guesses = old[1], old
+		end
+		if prediction ~= nil then draft.guess_session, draft.guess_turn = session, turn end
+	end
+	Reply.sync(draft, prediction, guesses, typing)
+end
+
 -- The draft of the agent's reply, created on first use. A question's field has
 -- its own (lib/field.luau).
 function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
@@ -746,7 +791,7 @@ function Reply.draft(ui: C.Ui, agent: C.Agent, now: number): C.Draft
 		draft.detail = nil
 	end
 	Reply.sync_rewound(draft, agent.rewound, now, agent.rewound_in)
-	Reply.sync(draft, agent.prediction, agent.guesses, ui.editing == agent.pane)
+	sync_guesses(draft, agent, ui.editing == agent.pane)
 	return draft
 end
 
@@ -1428,6 +1473,14 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 			end
 			here.flights = if #flights > 0 then flights else nil
 			here.private = here.private or draft.private
+			-- You may have typed in the new pane before the move arrived.
+			-- Carry the choices, not the old field's prediction. Keep them
+			-- hidden until sync_guesses matches the new pane's session and turn.
+			if here.guess_turn == nil and draft.guess_turn ~= nil then
+				here.guess_session, here.guess_turn = draft.guess_session, draft.guess_turn
+				here.guesses, here.guess_n = draft.guesses, draft.guess_n
+				here.dropped, here.guess_hidden = draft.dropped, true
+			end
 			-- Text for another console, or for none, stays a row above the new
 			-- card's; the rest joins it, warning and all.
 			if blank(Reply.typed(here)) or Reply.console(draft) == Reply.console(here) then
@@ -1563,6 +1616,11 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		console = draft.console,
 		private = draft.private,
 		dropped = draft.dropped,
+		late = draft.late,
+		guess_session = draft.guess_session,
+		guess_turn = draft.guess_turn,
+		guesses = if draft.guess_turn ~= nil then draft.guesses else nil,
+		guess_n = draft.guess_n,
 		rewound = draft.rewound,
 		rewound_off = draft.rewound_off,
 		from_rewind = draft.from_rewind,
@@ -1664,6 +1722,20 @@ function Reply.restore(raw: any): C.Draft?
 		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
 			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
+	if type(raw.guess_session) == "string" and type(raw.guess_turn) == "string" and raw.guess_turn ~= ""
+		and type(raw.guesses) == "table" and #raw.guesses >= 1 and #raw.guesses <= C.LIMIT.guesses then
+		local choices: { string } = {}
+		for i = 1, #raw.guesses do
+			local text = raw.guesses[i]
+			if type(text) ~= "string" or blank(text) or (utf8.len(text) or math.huge) > C.LIMIT.prediction then break end
+			table.insert(choices, text)
+		end
+		if #choices == #raw.guesses then
+			restored.guess_session, restored.guess_turn, restored.guesses = raw.guess_session, raw.guess_turn, choices
+			if type(raw.guess_n) == "number" and choices[raw.guess_n] ~= nil then restored.guess_n = raw.guess_n end
+			if raw.late == choices[1] then restored.late = raw.late end
+		end
+	end
 	for _, flight in restored.flights or {} do
 		if (flight :: any).console ~= nil then restored.private = true end
 	end

@@ -89,6 +89,7 @@ export type Agent = {
 	-- omp's prediction of the user's next message, read with the context
 	-- from its composer (`simul.composer`); nil when it offers none.
 	prediction: string?,
+	guess_blocked: boolean?, -- omp's composer has text of its own
 	-- All of omp's guesses, the first being `prediction`, from its feed
 	-- (lib/feed.luau `Feed.guesses`); nil for one guess.
 	guesses: { string }?,

@@ -259,6 +259,20 @@ local function cut_dialog(dialog: C.Dialog): C.Dialog
 	return { question = simul.clip(dialog.question, LIMIT.question), options = options, more = dialog.more }
 end
 
+-- Tern can return to idle before the host has read the new reply. For
+-- a short spell both replies can fall in the same os.time second. Wait
+-- for an idle reading after it, unless the answer itself proves newer.
+-- Compaction may also look like work without changing the answer.
+local function awaiting_answer(agent: simul.Agent, facts: C.TurnFacts): boolean
+	if agent.state ~= "idle" or agent.restarted or agent.from_at == nil
+		or (agent.from ~= "working" and agent.from ~= "waiting_input")
+		or (facts.turn_at ~= nil and facts.turn_at >= agent.from_at + 1) then return false end
+	local feed = facts.feed
+	if feed == nil then return facts.at <= agent.since end
+	local skew = if facts.remote ~= nil then facts.remote.skew else 0
+	return feed.state ~= "idle" or type(feed.updated_at) ~= "number" or feed.updated_at + skew < agent.since + 1
+end
+
 -- Whether `facts` belong to the agent's idle spell: their turn was written at
 -- most TURN_SLACK seconds before the spell began. An older turn's reason and
 -- text do not apply.
@@ -792,6 +806,23 @@ function WModel.build(input: Input): C.List?
 			row.turn_chars = math.floor(feed_last.final_chars)
 		end
 		local feed = if facts ~= nil then facts.feed else nil
+		row.guess_blocked = agent.guess_blocked
+		if agent.program ~= nil and agent.program ~= "omp" then
+			row.guess_turn = ""
+			row.prediction, row.guesses = nil, nil
+		elseif facts ~= nil and not facts.guessed and facts.omp_session ~= nil then
+			-- The previous answer stays in turn.last while a new prompt runs.
+			if (row.exact_session ~= nil and row.exact_session ~= facts.omp_session)
+				or (facts.turn_started ~= nil and (facts.turn_at == nil or facts.turn_started > facts.turn_at))
+				or (facts.turn == nil and (facts.cleared ~= nil or (feed ~= nil and feed.tree ~= nil))) then
+				row.guess_turn = ""
+				row.prediction, row.guesses = nil, nil
+			elseif awaiting_answer(agent, facts) then
+				row.prediction, row.guesses = nil, nil
+			else
+				row.guess_turn = facts.turn
+			end
+		end
 		if Feed.fresh(feed, now) then
 			fed = fed or agent.remote == nil
 			row.sphere_policy = feed.sphere_policy
@@ -1028,6 +1059,7 @@ function WModel.key(list: C.List): string
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
 			if agent.remote ~= nil then agent.remote.state .. "\1" .. agent.remote.host .. "\1" .. field(agent.remote.history) else "",
 		}
+		table.insert(parts, (if agent.guess_turn == nil then "" else ":" .. agent.guess_turn) .. "\1" .. field(agent.guess_blocked))
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
 		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens) }, "\1"))

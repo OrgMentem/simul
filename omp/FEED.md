@@ -933,8 +933,9 @@ none over 4 000 characters), when omp did not offer it (`completion.offered`
 is not `true`, or the request did not stop normally), when its reply is
 `NO_PREDICTION`, and after a later `message` entry. The writer sees a new entry
 at its 2-second watch, so `prediction` can lag omp's composer by that long. A
-reader uses `choices` only while omp's composer shows the first one as its
-ghost: the ghost says omp still offers them. Writers before 0.405.0 omit it.
+reader takes `choices` only while omp's composer shows the first one as its
+ghost. Simul keeps that set for the same session and finished turn when the
+ghost or feed disappears. Writers before 0.405.0 omit it.
 
 ### 4.16 The rewind on the card (lib/rewind_card.luau)
 

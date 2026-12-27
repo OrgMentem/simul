@@ -1442,6 +1442,10 @@ export type Agent = {
 	-- (`composer.predictionAlternatives`, Feed.guesses); nil for one guess.
 	-- The card's field steps through them (Reply.next).
 	guesses: { string }?,
+	-- A finished message in omp_session. Nil while unknown, "" when a
+	-- prompt or branch change leaves no applicable turn.
+	guess_turn: string?,
+	guess_blocked: boolean?, -- omp's composer holds text
 	-- The prompt omp's Edit & resend (or Rewind to here…) gave back to its
 	-- composer, while the composer holds it word for word (lib/rewound.luau):
 	-- the card's field shows it too (Reply.sync_rewound). `rewound_in`: the
@@ -2009,10 +2013,13 @@ export type Draft = {
 	-- (Agent.guesses), it names them by the first.
 	dropped: string?,
 	-- The guess that came while you were in the empty field: it is offered
-	-- there, and fills the field when you leave it empty (Reply.sync; not saved).
+	-- there, and fills the field when you leave it empty (Reply.sync).
 	late: string?,
-	-- The agent's guesses as the field last took them (Reply.sync; not
-	-- saved), and which one it holds or offers (1-based; nil is the first).
+	-- Keep the set and the choice only for this session's finished turn.
+	guess_session: string?,
+	guess_turn: string?,
+	guess_hidden: boolean?, -- suspended until the same turn is idle and the pane's field empty
+	-- Which guess the field holds or offers (1-based; nil is the first).
 	guesses: { string }?,
 	guess_n: number?,
 	-- When the take button put a guess in (tern.now ms; not saved).

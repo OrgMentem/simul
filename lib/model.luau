@@ -625,6 +625,8 @@ local function read_agent(v: any): C.Agent?
 		alert = bool(t.alert) == true,
 		prediction = str(t.prediction),
 		guesses = guess_list(t.guesses),
+		guess_turn = str(t.guess_turn),
+		guess_blocked = bool(t.guess_blocked),
 		rewound = str(t.rewound),
 		rewound_in = str(t.rewound_in),
 		rewound_card = if bool(t.rewound_card) == true then true else nil,

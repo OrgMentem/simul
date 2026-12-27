@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.9
+
+- An agent, a shell or a past session in an ovnfs checkout now belongs to the project of the folder you opened the checkout on. Before, each checkout had a project card of its own. A new agent in a checkout opens in that project's Tern session.
+- A project no longer loses its card when its latest session was in a worktree or checkout that is gone.
+- A worktree whose Git link is relative now has its project's **Run** entries and folder.
+
 ## Changes in 0.496.8
 
 - On iPhone, you can scroll long conversations in both directions without the text springing back when you lift your finger.

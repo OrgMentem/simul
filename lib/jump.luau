@@ -87,6 +87,21 @@ function Jump.cli_pane(pane: number): string?
 	return string.format("%.0f%06.0f", block * 4294 + low // 1e6, low % 1e6)
 end
 
+-- A successful `tern focus` has already sent the jump to every client.
+-- Clear just that request from future reconnects. A cleanup failure cannot
+-- undo the jump and must not cancel the way back after a message.
+function Jump.clear_reveal(api: any, id: string, window: string)
+	local args = require("./folder_move").bun_args("--no-env-file", { api.plugin.dir .. "/tools/clear-reveal.ts", window, id })
+	local started = pcall(api.process.run, args, { timeout_ms = 5000 }, function(result: any)
+		if result.status ~= 0 then
+			api.log.warn("simul: Tern may repeat the pane jump on reconnect")
+		end
+	end)
+	if not started then
+		api.log.warn("simul: cannot start the pane jump cleanup")
+	end
+end
+
 -- Shows `pane` of the window `window` (its key, as `tern --window` takes it)
 -- on the phone: `tern focus` asks every client that shows the window's
 -- sessions to follow, so the Mac's window goes there too. Runs in the block;
@@ -106,6 +121,8 @@ function Jump.follow(api: any, pane: number, window: string, failed: (why: strin
 		elseif result.status ~= 0 then
 			local line = string.match(result.stderr or "", "[^\r\n]+")
 			failed(if line ~= nil then (string.gsub(line, "^tern focus: ", "")) else "Tern refused")
+		else
+			Jump.clear_reveal(api, id, window)
 		end
 	end)
 	if not started then

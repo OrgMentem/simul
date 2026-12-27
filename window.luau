@@ -5495,9 +5495,12 @@ function Cross.jump(cx: WindowCx, pane: number, window: string)
 		cx:toast("error", "Simul cannot jump", "The agent is on another host")
 		return
 	end
-	local args = { cli, "focus", id, "--window", Contracts.window_arg(window) }
+	local key = Contracts.window_arg(window)
+	local args = { cli, "focus", id, "--window", key }
 	local started, err = pcall(tern.process.run, args, { timeout_ms = 5000 }, function(result: ProcessResult, now_cx: WindowCx?)
-		if result.status ~= 0 and now_cx ~= nil then
+		if result.status == 0 then
+			Jump.clear_reveal(tern, id, key)
+		elseif now_cx ~= nil then
 			now_cx:toast("error", "Simul cannot jump", plain_error(result.stderr))
 		end
 	end)

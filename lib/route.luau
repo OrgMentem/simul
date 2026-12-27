@@ -173,7 +173,7 @@ export type State = {
 	new_filter: boolean?, -- the project filter contains text
 	new_naming: boolean?, -- step 1's search is the name of a new project
 	new_made: boolean?, -- step 2 starts in a new project's folder (its `git init` pill)
-	new_fresh: boolean?, -- step 2 starts in a folder the start makes (a new project's or a temp's): no worktree
+	new_worktree: boolean?, -- the Worktree control and its dock hint
 	new_prompt: boolean?, -- the message contains text
 	omp_keys: OmpKeys.Bindings?, -- the open form's omp chords for model and thinking
 	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
@@ -532,7 +532,7 @@ function Route.state(ctx: C.ViewCtx): State
 		new_filter = extra ~= nil and extra.filter ~= nil and extra.filter.text ~= "",
 		new_naming = extra ~= nil and extra.naming == true,
 		new_made = extra ~= nil and extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project",
-		new_fresh = extra ~= nil and extra.form ~= nil and extra.form.fresh ~= nil,
+		new_worktree = extra ~= nil and require("./new_worktree").visible(ui),
 		new_prompt = extra ~= nil and extra.form ~= nil and extra.form.prompt.text ~= "",
 		omp_keys = if extra ~= nil then OmpKeys.read(extra.omp_keys) else nil,
 		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
@@ -731,7 +731,7 @@ function Route.holds(state: State, when: string?): boolean
 	elseif kind == "new2" then
 		return state.sheet == "new" and state.new_step == 2
 	elseif kind == "new-worktree" then
-		return state.sheet == "new" and state.new_step == 2 and state.new_fresh ~= true
+		return state.new_worktree == true
 	elseif kind == "new-made" then
 		return state.sheet == "new" and state.new_step == 2 and state.new_made == true
 	elseif kind == "new2-empty" then

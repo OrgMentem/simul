@@ -682,6 +682,15 @@ function V.form(ctx: C.ViewCtx): any
 				U.text("ar-naf-error-t", if extra.resume_error then extra.error else "Could not open the new agent: " .. extra.error, "t"),
 			}))
 		end
+		-- A new project's Kit (lib/new_kit.luau), over the message.
+		local kit, listed = require("./v_new_kit").line(ctx, extra, inert, function() return chord_text(Route.state(ctx), "new-bundles") end)
+		if kit ~= nil then
+			table.insert(body, kit)
+		end
+		if listed then
+			-- A tap in the message, which has the phone's caret already, only closes the open list.
+			table.insert(kids, U.tap_field("ar-naf-tap", "keep-new-bundles"))
+		end
 		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
 	end
 	-- Closed, the panel is empty and hidden (new-agent.css): the one row's

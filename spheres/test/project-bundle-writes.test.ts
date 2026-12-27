@@ -4,6 +4,173 @@ import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, manifest, read, skill, write } from "./kit-engine-fixture";
 
+const start = (folder: string, ...destinations: string[]) => ({ op: "attach-bundle", newProject: true, inProjects: [folder], destinations });
+const direct = (id = randomUUID()) => ["plan", "-", `--direct=${id}`, "--yes", "--json", "--view"];
+const cli = path.resolve(import.meta.dir, "../../bin/simul");
+
+test("one start sets the ordered bundles without starting omp, and one Undo restores the exact file", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), alias = f.rel("alias"), id = randomUUID();
+		fs.mkdirSync(path.join(folder, ".git"), { recursive: true });
+		write(path.join(folder, ".DS_Store"), "");
+		fs.symlinkSync(f.b, alias);
+		skill(f.a, "one");
+		skill(f.b, "two");
+		const original = JSON.stringify(JSON.parse(read(f.policy)));
+		write(f.policy, original);
+		// Exercise the CLI that normally asks omp for its version and then checks the projects.
+		fs.chmodSync(write(f.rel("bin/omp"), '#!/bin/sh\n: > "$HOME/omp-started"\nexit 1\n'), 0o755);
+		const result = Bun.spawnSync([process.execPath, cli, "kit", ...direct(id)], {
+			env: { ...f.env, PATH: `${f.rel("bin")}:/usr/bin:/bin` }, stdin: Buffer.from(JSON.stringify(start(folder, alias, f.a, f.b))),
+		});
+		expect(result.exitCode).toBe(0);
+		const done = JSON.parse(result.stdout.toString());
+		expect(done).toMatchObject({ id, phase: "done", surprises: [], selection: [{ name: "b", path: f.b }, { name: "a", path: f.a }] });
+		expect(done.warnings).not.toContain("Other projects are unchecked");
+		expect(fs.existsSync(f.rel("omp-started"))).toBe(false);
+		expect(JSON.parse(read(f.policy)).projects).toEqual({ "~/app": { bundles: ["~/b", "~/a"] } });
+		expect(f.ok(["history"]).entries).toMatchObject([{ id, request: { op: "attach-bundle", inProjects: [folder] },
+			draft: { selection: [{ name: "b" }, { name: "a" }] } }]);
+		f.undo(done);
+		expect(read(f.policy)).toBe(original);
+	} finally { f.close(); }
+});
+
+test("a new project replaces stale lists across aliases and keeps denies, extra fields and retained source spellings", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), kit = f.rel("config/simul/kit"), docs = path.join(kit, "bundles/docs");
+		fs.mkdirSync(folder);
+		fs.symlinkSync(folder, f.rel("alias"));
+		fs.symlinkSync(f.a, f.rel("link"));
+		skill(docs, "notes");
+		const extensions = path.join(f.env.PI_CODING_AGENT_DIR, "extensions");
+		fs.mkdirSync(extensions);
+		fs.symlinkSync(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"), path.join(extensions, "simul-spheres.ts"));
+		const raw = JSON.parse(read(f.policy));
+		raw.editors = { simul: { kit_folder: "~/config/simul/kit", adopted_bundles: { docs: { source: "~/source", entries: ["skills"] } } } };
+		raw.lists.Local = { items: ["skill:notes"] };
+		raw.projects = { [folder]: { deny: ["Local"], custom: 7, bundles: ["~/old", "~/source", "~/link"] },
+			"~/alias": { bundles: [f.a, "~/stale"], extra: true }, "~/other": { bundles: ["~/old"] } };
+		json(f.policy, raw);
+		const original = read(f.policy);
+		const done = f.ok(direct(), start(folder, f.a, docs, f.b));
+		expect(done.phase).toBe("done");
+		expect(JSON.parse(read(f.policy)).projects).toEqual({ [folder]: { deny: ["Local"], custom: 7, bundles: ["~/link", "~/source", "~/b"] },
+			"~/alias": { extra: true }, "~/other": { bundles: ["~/old"] } });
+		f.undo(done);
+		expect(read(f.policy)).toBe(original);
+	} finally { f.close(); }
+});
+
+test("an empty choice prunes the last project list and never creates a file; the first bundle can create one", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), bundle = f.rel("config/simul/kit/bundles/notes");
+		fs.mkdirSync(folder);
+		skill(bundle, "notes");
+		const original = read(f.policy);
+		json(f.policy, { ...JSON.parse(original), projects: { "~/app": { bundles: ["~/missing"] } } });
+		const draft = f.plan(start(folder));
+		expect(draft.phase).toBe("planned");
+		expect(f.ok(["apply", draft.id, draft.effect, "--yes"])).toMatchObject({ phase: "done", after: { projects: [] }, changes: [] });
+		expect(read(f.policy)).toBe(original);
+		fs.unlinkSync(f.policy);
+		expect(f.ok(direct(), start(folder))).toEqual({ version: 1, phase: "done", unchanged: true, id: null });
+		expect(fs.existsSync(f.policy)).toBe(false);
+		const created = f.ok(direct(), start(folder, bundle));
+		expect(JSON.parse(read(f.policy))).toEqual({ version: 2, owner: "tools", spheres: [],
+			projects: { "~/app": { bundles: ["~/config/simul/kit/bundles/notes"] } } });
+		f.undo(created);
+		expect(fs.existsSync(f.policy)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("a retry leaves the policy file and its one Undo alone and records no new draft", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), retry = randomUUID();
+		fs.mkdirSync(folder);
+		const request = start(folder, f.b, f.a);
+		const done = f.ok(direct(), request), before = fs.statSync(f.policy, { bigint: true });
+		for (const id of [done.id, retry])
+			expect(f.ok(direct(id), request)).toEqual({ version: 1, phase: "done", unchanged: true, id: null });
+		f.refuse(direct(done.id), /already has a change/, start(folder, f.a));
+		expect(fs.statSync(f.policy, { bigint: true })).toMatchObject({ ino: before.ino, mtimeNs: before.mtimeNs });
+		expect(f.ok(["history"]).entries?.map(row => row.id)).toEqual([done.id]);
+		f.refuse(["recover", retry], /No Kit operation/);
+	} finally { f.close(); }
+});
+
+test("the new project shortcut refuses other operations, mixed scopes and invalid bundle lists", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), original = read(f.policy);
+		fs.mkdirSync(folder);
+		const request = start(folder, f.a);
+		for (const fields of [{ op: "detach-bundle" }, { newProject: false }, { newProject: undefined }, { spheres: [] }, { destination: f.a },
+			{ inProjects: [] }, { inProjects: [folder, folder] }, { destinations: undefined }, { destinations: f.a }, { destinations: Array(25).fill(f.a) }])
+			f.refuse(direct(), /attach-bundle/, { ...request, ...fields });
+		for (const destinations of [["~/a"], [f.a, null], [7]]) f.refuse(direct(), /absolute path/, { ...request, destinations });
+		f.refuse(direct(), /not home, a sphere folder/, start(f.aProject, f.a));
+		f.refuse(direct(), /existing project folder/, start(f.rel("missing"), f.a));
+		expect(read(f.policy)).toBe(original);
+	} finally { f.close(); }
+});
+
+test("a nonempty project or one unavailable bundle refuses the whole start without writing", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), original = read(f.policy);
+		fs.mkdirSync(folder);
+		for (const invalid of [f.env.PI_CODING_AGENT_DIR, f.rel("missing")])
+			f.refuse(direct(), /This project cannot use this bundle/, start(folder, f.a, invalid));
+		write(path.join(folder, ".env"), "test");
+		f.refuse(direct(), /empty project folder/, start(folder, f.a, f.b));
+		expect(read(f.policy)).toBe(original);
+		expect(f.ok(["history"]).entries).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("a roster write while the start takes the policy lock survives both the new list and Undo", async () => {
+	const f = fixture();
+	const gate = f.rel("gate"), folder = f.rel("app");
+	fs.mkdirSync(gate);
+	const changed = { ...JSON.parse(read(f.policy)), editors: { simul: { last: "b" } }, projects: { "~/app": { bundles: ["~/old"] } } };
+	// The shell lock stops just before publication. Change the same field too, so a stale patch cannot apply.
+	const watcher = fs.watch(gate, () => {
+		if (!fs.existsSync(f.rel("gate/staged")) || fs.existsSync(f.rel("gate/publish"))) return;
+		json(f.policy, changed);
+		write(f.rel("gate/publish"), "");
+	});
+	try {
+		fs.mkdirSync(folder);
+		const run = Bun.spawn([process.execPath, cli, "kit", ...direct()], {
+			env: { ...f.env, SIMUL_SPHERES_LOCK_TEST_GATE: gate }, stdin: Buffer.from(JSON.stringify(start(folder, f.a, f.b))), stdout: "pipe",
+		});
+		const done = await new Response(run.stdout).json();
+		expect(await run.exited).toBe(0);
+		expect(done.phase).toBe("done");
+		expect(JSON.parse(read(f.policy))).toEqual({ ...changed, projects: { "~/app": { bundles: ["~/a", "~/b"] } } });
+		f.undo(done);
+		expect(JSON.parse(read(f.policy))).toEqual(changed);
+	} finally { watcher.close(); f.close(); }
+});
+
+test("recovery finishes an interrupted list as one change with one Undo", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), id = randomUUID(), original = read(f.policy);
+		fs.mkdirSync(folder);
+		expect(f.cli(direct(id), start(folder, f.a, f.b), "intent:0").crash).toBe("SIGKILL");
+		const done = f.ok(["recover", id, "finish", "--yes"]);
+		expect(JSON.parse(read(f.policy)).projects).toEqual({ "~/app": { bundles: ["~/a", "~/b"] } });
+		f.undo(done);
+		expect(read(f.policy)).toBe(original);
+	} finally { f.close(); }
+});
+
 test("a project in Other gets only its own bundle; direct attach, detach and Undo touch only the spheres file", () => {
 	const f = fixture();
 	try {

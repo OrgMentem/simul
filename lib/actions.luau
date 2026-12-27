@@ -154,6 +154,10 @@ export type Verbs = {
 	-- (and the callback's fresh `cx`) when it ends. False and why when it did
 	-- not start.
 	init_repo: (cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
+	-- Starts Kit's write that gives a new project's folder `cwd` its own bundles
+	-- (lib/kit_cli.luau `new_project`) and returns at once; `done` gets the
+	-- outcome as `init_repo`'s does. False and why when it did not start.
+	use_bundles: (cx: any, cwd: string, bundles: { string }, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
 	-- Starts the check whether omp can make a worktree for `cwd`
 	-- (lib/new_worktree.luau) and returns at once; `done` gets the outcome as
 	-- `init_repo`'s does: false and why when it cannot, or when that is not known.
@@ -329,7 +333,7 @@ local pending_text: { [string]: string } = {}
 local memo: { [string]: C.Ack } = {}
 -- The starts that wait for `git init` (by record id): what to open once it
 -- ends, and how it ended.
--- `stage`: the step whose process runs (a sandbox's `guard`, then `git`);
+-- `stage`: the step whose process runs (a sandbox's `guard`, `git`, then `kit`);
 -- `owner`: the roster pane whose record it is; `session`: the session the start came from, which a project-less folder's
 -- tab goes back to; `final`: the ack once the start ended, replayed until the
 -- block consumes it (a lost write must not turn a started agent into a
@@ -340,6 +344,8 @@ type Making = {
 	worktree: boolean?,
 	-- A temp start's stamp; `cwd` is the folder `make_temp` made, once it ended.
 	temp: string?,
+	-- A new project's own bundles, which Kit writes before omp opens and reads them.
+	bundles: { string }?,
 	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
 	-- When (`ctx.now`) a pass began the next step. It stays only if Tern stopped
 	-- the pass in it (`cut_short`), which nothing else tells.
@@ -1024,10 +1030,10 @@ local function launch(cx: any, ctx: Ctx, cwd: string, prompt: string, options: a
 end
 
 -- A start in a new folder, step by step; `wait.stage` is the step that just
--- ended (`start`, a sandbox's `guard`, `temp` or `git`). A temp start's
+-- ended (`start`, a sandbox's `guard`, `temp`, `git` or `kit`). A temp start's
 -- folder is made new by a process (`make_temp`), and omp opens in the folder
 -- it names. Otherwise a sandbox's `guard_folder` runs first; then the folder
--- is made; then, for a new project with git, `git init`; omp opens when
+-- is made; then, for a new project, `git init` and its bundles; omp opens when
 -- nothing is left to wait for. Returns the ack: `making` while a process
 -- runs, else the start's end.
 local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
@@ -1060,7 +1066,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 	if ended == "start" and ctx.verbs.guard_folder ~= nil then
 		return process(ctx.verbs.guard_folder :: any, wait.cwd, "guard", "the folder check did not start")
 	end
-	if ended ~= "git" then
+	if ended ~= "git" and ended ~= "kit" then
 		local made, why = ctx.verbs.make_folder(cx, wait.cwd)
 		if not made then
 			return start_failed(ctx, why or "could not make the folder")
@@ -1068,6 +1074,12 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 		if wait.git then
 			return process(ctx.verbs.init_repo, wait.cwd, "git", "git init did not start")
 		end
+	end
+	local bundles = wait.bundles
+	if ended ~= "kit" and bundles ~= nil then
+		return process(function(kit_cx: any, cwd: string, done: any): (boolean, string?)
+			return ctx.verbs.use_bundles(kit_cx, cwd, bundles, done)
+		end, wait.cwd, "kit", "Kit did not start")
 	end
 	return launch(cx, ctx, wait.cwd, wait.prompt, wait.options, nil)
 end
@@ -1090,7 +1102,8 @@ end
 -- the start refused when that fails (it exists and holds something, or cannot
 -- be made). With `make.git`, `git init` runs in it before omp opens, which
 -- takes a process: the ack is `making`, and `Actions.dispatch` ends the start
--- when the process has ended. With `make.temp` (the stamp), `payload.cwd` is
+-- when the process has ended. `make.bundles` (full paths) waits the same way:
+-- the folder's own Kit, written before omp opens there. With `make.temp` (the stamp), `payload.cwd` is
 -- only what the form shows: a process makes a new folder in this user's own
 -- temporary folder and omp opens there. A start in an existing folder that asks
 -- for a worktree waits in the same way for `can_worktree`.
@@ -1115,7 +1128,19 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	-- first, so no agent runs in the folder itself by surprise.
 	local worktree = make == nil and type(options) == "table" and options.worktree == true
 	if make ~= nil or worktree then
+		local bundles: { string }? = nil
+		if temp == nil and make ~= nil and type((make :: any).bundles) == "table" then
+			local paths = {}
+			for _, path in (make :: any).bundles do
+				if type(path) ~= "string" or string.sub(path, 1, 1) ~= "/" then
+					return start_failed(ctx, "not a bundle's path: " .. tostring(path))
+				end
+				table.insert(paths, path)
+			end
+			bundles = paths
+		end
 		local wait: Making = {
+			bundles = bundles,
 			worktree = worktree or nil,
 			owner = ctx.roster_pane, cwd = cwd, prompt = prompt, options = options, git = temp == nil and make ~= nil and (make :: any).git == true, temp = temp, stage = "start", result = nil,
 			session = if temp ~= nil and ctx.verbs.current_session ~= nil then ctx.verbs.current_session(cx) else nil,
@@ -2919,7 +2944,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			local result = wait.result
 			wait.result = nil
 			if not result.ok then
-				final = start_failed(ctx, result.why or "git init failed")
+				final = start_failed(ctx, result.why or (if wait.stage == "kit" then "Kit did not add the bundles" else "git init failed"))
 			elseif wait.stage == "temp" and (type(result.cwd) ~= "string" or string.sub(result.cwd, 1, 1) ~= "/") then
 				final = start_failed(ctx, "the temp folder was not made")
 			else

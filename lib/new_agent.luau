@@ -570,6 +570,7 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 	extra.form.fresh = nil
 	if extra.step ~= 1 or extra.naming == true then turn(extra, "back") end
 	extra.step = 1
+	extra.kit_list = nil
 	-- Back at the list, the form is the launcher's: its ‹ shows step 1 again.
 	extra.direct = nil
 	extra.moved = nil
@@ -667,7 +668,8 @@ function NewAgent.end_name(sheet: C.Sheet)
 	local extra = sheet :: any
 	if extra.naming == true then turn(extra, "back") end
 	extra.naming = nil
-	extra.bx_folder, extra.bx_base = nil, nil
+	-- The bundles you chose (lib/new_kit.luau) go with the project.
+	extra.bx_folder, extra.bx_base, extra.bundles = nil, nil, nil
 	extra.searching = false
 	TextEdit.set(extra.filter, "")
 end

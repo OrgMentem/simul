@@ -668,7 +668,7 @@
 	color: var(--t2);
 }
 .ar-app {
-	& .ar-naf-opt > .sf-icon {
+	& :is(.ar-naf-opt, .ar-nk-line, .ar-nk-note) > .sf-icon {
 		flex: none;
 		width: 14px;
 		height: 14px;
@@ -780,6 +780,39 @@
 	}
 }
 
+/* A new project's Kit (lib/v_new_kit.luau): a line and a note over the message. The list of bundles
+   is a popover (view-menu.css) over the line; while it is open the message gives it room. Its last
+   row is cut, which shows that more follow. */
+.ar-nk { --h: min(394px, 100vh - 406px); }
+.ar-nk-anchor { position: relative; z-index: 3; height: 0; }
+.ar-app {
+	& .ar-nk-pop.ar-nk-pop { inset: auto auto 6px 0; width: 400px; }
+	& .ar-nk-list.ar-nk-list { max-height: var(--h); }
+	& .ar-nk.is-open + .ar-naf-field { position: relative; max-height: 156px; }
+	& .ar-nk-note > .sf-icon { color: var(--sf-c-warning); }
+}
+.ar-nk-line, .ar-nk-note { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 2px; }
+.ar-nk-line { font: 500 13px/18px var(--sans); }
+.ar-nk-note { gap: 1px 10px; margin-top: 4px; }
+.ar-nk-note, .ar-nk-why { color: var(--t2); font: 12px/16px var(--sans); }
+.ar-nk-reason { color: var(--t3); }
+.ar-nk-list .ar-naf-section-name { padding: 10px 8px 4px; }
+.sf-region.sf-region {
+	& .ar-nk-off { border: 1px dashed; color: var(--sf-c-accent); }
+	& .ar-nk-open { padding: 0 4px; border-color: transparent; }
+	& .ar-nk-row {
+		flex-wrap: wrap;
+		flex-shrink: 0;
+		row-gap: 0;
+		&.is-now { background: var(--sf-shade); }
+	}
+}
+.ar-nk-row {
+	& > .ar-naf-line-title { flex: none; min-width: 72px; }
+	& > .ar-naf-line-state { flex: 1 1 0; max-width: none; }
+	& > .ar-nk-why { width: 100%; padding-left: 24px; box-sizing: border-box; }
+}
+
 @keyframes ar-a3 {
 	from { transform: translateY(24px); opacity: 0; }
 	to { transform: none; opacity: 1; }
@@ -859,7 +892,10 @@
 		border-radius: 19px;
 	}
 	& :is(.ar-naf-send.is-labelled, .ar-naf-updates .ar-btn) { min-height: 44px; }
+	& .ar-nk-open { padding: 0 9px; background: var(--fill-2); }
 	}
+	.ar-nk-reason { width: 100%; min-height: 16px; }
+	.ar-nk { --h: calc(100vh - 336px); }
 }
 /* Short windows and the keyboard: the details and the composer share the room. */
 @media (max-height: 500px) {
@@ -874,7 +910,9 @@
 		& .ar-naf-field.is-message { max-height: 50%; }
 		& .ar-naf-images { max-height: 40px; }
 		&.is-naf { --_rh: 58px; }
+		& .ar-nk.is-open + .ar-naf-field { max-height: 118px; }
 	}
+	.ar-nk { --h: calc(100vh - 310px); }
 }
 /* The phone with its keyboard up keeps its padding: nothing moves. */
 @media (max-width: 520px) and (max-height: 500px) {
@@ -922,13 +960,16 @@
 	   so the animation is a new one even on a node that stays (the Mac's field
 	   from search to message). The line under a typed message and a failed
 	   start's cause are not part of the page and come in as before. */
-	& .ar-naf-panel.is-turn-fwd {
-		&.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-t 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-		&.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-u 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-	}
-	& .ar-naf-panel.is-turn-back {
-		&.is-turn-a > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-r 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-		&.is-turn-b > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: ar-s 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+	& .ar-naf-panel {
+		&.is-turn-fwd {
+			&.is-turn-a { --nt: ar-t; }
+			&.is-turn-b { --nt: ar-u; }
+		}
+		&.is-turn-back {
+			&.is-turn-a { --nt: ar-r; }
+			&.is-turn-b { --nt: ar-s; }
+		}
+		&:is(.is-turn-fwd, .is-turn-back) > .ar-naf-body > :is([data-role=ar-naf-list], .ar-naf-also, .ar-naf-scroll, .ar-naf-work) { animation: var(--nt) 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
 	}
 	/* The field at the foot rises with the page: the panel's field, and
 	   step 1's search in the row (the phone). */

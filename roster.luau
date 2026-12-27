@@ -5072,6 +5072,10 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 			return
 		end
 		payload.prompt = prompt
+		if payload.make ~= nil then
+			-- `choices` comes back with the message if the start fails after the form closed (lib/new_kept.luau).
+			payload.make.bundles, payload.make.choices = require("./lib/new_kit").chosen(ctx_of(roster), sheet), Route.extra(sheet).bundles
+		end
 	end
 	local record = if hold then nil elseif outcome.act == "restart" then Route.send_restart(outcome.payload, function(pane) return window_of(roster, pane) end, function(part, window) return make_action(roster, "restart", nil, nil, part, nil, nil, window) end)
 		else make_action(roster, outcome.act, outcome.pane, outcome.identity, outcome.payload)
@@ -7239,6 +7243,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		return
 	end
 	if require("./lib/line_order").act(ui, act, value) then return end
+	if require("./lib/new_kit").act(roster, act, value, key, queue_frame) then return end
 	if act == "layer-act" then
 		-- The start page visit whose line made this act (on_focus sets
 		-- `start_fill` = { sheet, visit } around it), else nil (a project
@@ -10300,6 +10305,11 @@ tern.block.define("roster", {
 			cx:render()
 			return true
 		end
+		-- The open list of a new project's bundles has its own keys; any other closes it.
+		if not moving and require("./lib/new_kit").key(roster, key, queue_frame) then
+			cx:render()
+			return true
+		end
 		if not moving and require("./lib/project_setup").editor_key(require("./lib/spheres_editor").setup(roster.ui), key) then
 			cx:render()
 			return true
@@ -10528,6 +10538,10 @@ tern.block.define("roster", {
 			return
 		end
 		if require("./lib/project_setup").editor_event(require("./lib/spheres_editor").setup(roster.ui), ev) then
+			cx:render()
+			return
+		end
+		if require("./lib/new_kit").event(roster, ev, queue_frame) then
 			cx:render()
 			return
 		end

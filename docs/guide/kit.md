@@ -168,10 +168,11 @@ On a Kit that another host manages, no key changes what agents get. Return alone
 You can give new omp sessions a bundle without changing a sphere.
 [ACP hosts](../reference/limits.md#acp-hosts) skip project bundles because several projects can share one process.
 
+- When you make a new project, select **Use bundle…** [over its first message](new-agent.md#choose-what-a-new-projects-agents-get). The project has the bundle when its first agent opens.
 - On the project page, select **Use bundle…** under **Kit**. Choose a bundle for the project's primary folder.
 - In Kit, select **Use in project…** beside the bundle name. Choose a project folder.
 
-Check the folder and select **Apply**. Simul saves the [project entry](../reference/spheres-file.md#project-entries) in the spheres file.
+On the project page and in Kit, check the folder and select **Apply**. Simul saves the [project entry](../reference/spheres-file.md#project-entries) in the spheres file.
 It writes nothing in the project.
 
 To remove the bundle from the project's list, select **Stop using** on the project page.

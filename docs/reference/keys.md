@@ -222,6 +222,10 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 | `⇧⇥` | Thinking |
 | `⌃⌥w` | Worktree |
 | `⌃⌥g` | git init |
+| `⌃⌥k` | Use bundle |
+| `↑` `↓` | Choose bundle |
+| `space` | Use or stop using it (also ⏎) |
+| `esc` | Back to the message |
 | `esc` | Back to the projects |
 | `esc` | Cancel |
 

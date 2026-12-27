@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { ompProfile } from "../../move/common";
-import { withLock } from "../../write";
+import { Refused, withLock } from "../../write";
 import { linkTarget, normalize } from "../../paths";
 import { canonicalPath } from "../../anchors";
 import { isMap, kitFolderOf, kitItemName, parseSpheresFile, readSpheresFile, type Raw } from "../../spheres-file";
@@ -15,7 +15,7 @@ import { authorize, changeConsent, ConsentRequired, localState, undoConsent, typ
 import { applyArgs, addArgs, forgetArgs } from "../owners/chezmoi";
 import { checkStowLinks, stowArgs } from "../owners/stow";
 import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, publishText, sameNode, stat, sync, under } from "./disk";
-import { buildPlan, checkExtraOwners, ClaimedProjectsFolder, compareSetup, consentFolder, CopyPolicyEdit, folderOwnerChecks, trash, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
+import { buildPlan, checkExtraOwners, checkNewProject, ClaimedProjectsFolder, compareSetup, consentFolder, CopyPolicyEdit, folderOwnerChecks, trash, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
 import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, completedMove, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
@@ -169,7 +169,7 @@ function checked(ctx: LocalState, journal: Journal, fn: (policyFd?: number, veri
 		owned();
 		verify();
 		fn(policyFd, verify);
-	}));
+	}), journal.request?.newProject && journal.phase === "planned" ? { timeoutMs: 100 } : undefined);
 	// Creation and removal switch which lock ordinary writers select. Hold both names during the switch.
 	if (entry !== target) withLock(`${entry}.lock`, write);
 	else write();
@@ -432,8 +432,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			cleanLinkStage(tempFor(j, step, index, ctx.dir), step.scratch);
 		j.phase = "done";
 		j.appliedAt = Date.now();
-		// Stamped once the run ends; an empty stamp matches nothing.
-		if (!j.parent) j.loads = "";
+		// A reverse gesture needs a load stamp, including omp's version. A first start has only explicit Undo.
+		if (!j.parent && !j.request?.newProject) j.loads = "";
 		persist();
 		checkpoint("done");
 		kept = cleanup(ctx, j, persist);
@@ -1100,7 +1100,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
 					"init-existing": ["destination (absolute path)"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
-					"attach-bundle": ["destination (absolute path of a bundle Kit shows)", "spheres or inProjects (one absolute project path)"],
+					"attach-bundle": ["destination (absolute path of a bundle Kit shows)", "spheres or inProjects (one absolute project path)",
+						"or newProject: true, inProjects (one empty project folder), destinations (0 to 24 absolute bundle paths)"],
 					"detach-bundle": ["destination (absolute path of a project bundle)", "inProjects (one absolute project path)"],
 					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustFrom (plan ID shown in Adjust for a linked sphere)"],
 					"break-link": ["name"],
@@ -1192,23 +1193,26 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					return show(journal);
 				}) };
 			}
-			const savePlan = (plan: Plan, request: Request, createdAt?: number, reservation?: string) => {
-				const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
-					phase: "planned", cursor: 0, inverse: [], request };
-				save(journalPath(ctx, plan.id), journal);
+			const journalFor = (plan: Plan, request: Request, createdAt?: number, reservation?: string): Journal => ({
+				version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt, reservation,
+				phase: "planned", cursor: 0, inverse: [], request,
+			});
+			const savePlan = (journal: Journal) => {
+				save(journalPath(ctx, journal.plan.id), journal);
 				return journal;
 			};
-			const scanForPlan = (request: Request) => scanKit({ chezmoi: false, items: request.op === "remove-link" ? [] : undefined });
-			const record = (request: Request, id: string = randomUUID()) => {
+			const scanForPlan = (request: Request) => scanKit({ chezmoi: false, items: request.op === "remove-link" || request.newProject ? [] : undefined });
+			const draft = (request: Request, id: string = randomUUID()) => {
 				const createdAt = Date.now();
 				const scan = scanForPlan(request);
 				let plan;
-				try { plan = warnBlocked(buildPlan(ctx, request, scan, scanKit, project, id, createdAt)); }
+				try { plan = buildPlan(ctx, request, scan, scanKit, project, id, createdAt); }
 				catch (error) {
 					if (!(error instanceof ConsentRequired) || error.folders.length) throw error;
 					throw new ConsentRequired(error.file, consentFolder(scan, error.file));
 				}
-				return savePlan(plan, request, createdAt);
+				if (request.newProject && !plan.steps.length) return;
+				return journalFor(warnBlocked(plan), request, createdAt);
 			};
 			if (command === "consent") {
 				if (arg === "prepare" && choice === undefined) return { version: KIT_PROTOCOL, operation: randomUUID() };
@@ -1225,32 +1229,62 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					!["move", "remove", "file-in", "delete"].includes(raw.op) ||
 					raw.items.some(item => !isMap(item) || typeof item.path !== "string" || typeof item.name !== "string" || typeof item.kind !== "string")))
 					refuse("Pick two to twenty-four items for a batch move, removal or deletion");
-				if (direct === undefined) return show(record(raw as Request));
-				// One gesture, one call: plan, and write that plan under this journal lock when nothing surprises. Nobody
-				// saw a draft, so there is no second build. The caller saved the ID before the call, so a crash or a reload
-				// finds the change. Apply holds the spheres file's lock from its scan to its write; this plan did not, so
-				// its write refuses a spheres file that changed since before the scan.
-				if (!yes) refuse("Confirm a direct change with --yes");
-				if (stat(journalPath(ctx, direct))) refuse("Kit already has a change with this ID");
-				const policy = policyText(ctx);
-				const j = record(raw as Request, direct);
-				if (!appliesAtOnce(j.plan, raw as Request)) return show(j);
-				if (hostLocal && !ownerOnly(j)) checkHostLocal(ctx, j);
-				operation = j;
-				active = direct;
-				return execute(ctx, j, fd, () => {
-					if (policyText(ctx) !== policy) refuse("The spheres file changed during the check. Try again");
-				});
+				const request = raw as Request;
+				if (direct !== undefined && !yes) refuse("Confirm a direct change with --yes");
+				const occupied = direct !== undefined && stat(journalPath(ctx, direct));
+				if (occupied && !request.newProject) refuse("Kit already has a change with this ID");
+				// The roster can save the last sphere during a start. Rebuild only the empty project's plan,
+				// and save it only once the policy lock protects the text it saw. Never retry a started write.
+				const attempts = direct !== undefined && request.newProject ? 3 : 1;
+				for (let attempt = 1; ; attempt++) {
+					const policy = direct === undefined ? undefined : policyText(ctx);
+					const unchangedPolicy = () => {
+						if (policyText(ctx) !== policy) refuse("The spheres file changed during the check. Try again");
+					};
+					try {
+						const j = draft(request, direct);
+						// A repeat of the same completed start may report no change, never replace a journal.
+						if (occupied) {
+							if (j) refuse("Kit already has a change with this ID");
+							const previous = load(ctx, direct!);
+							if (previous.phase !== "done" || !equal(previous.request, request)) refuse("Kit already has a change with this ID");
+						}
+						if (!j) {
+							if (direct !== undefined) unchangedPolicy();
+							return { version: KIT_PROTOCOL, phase: "done", unchanged: true, id: null };
+						}
+						if (direct === undefined || !appliesAtOnce(j.plan, request)) return show(savePlan(j));
+						const start = () => {
+							savePlan(j);
+							if (hostLocal && !ownerOnly(j)) checkHostLocal(ctx, j);
+							operation = j;
+							active = direct;
+						};
+						if (!request.newProject) start();
+						return execute(ctx, j, fd, () => {
+							unchangedPolicy();
+							if (request.newProject) {
+								checkNewProject(request.inProjects![0]);
+								start();
+							}
+						});
+					} catch (error) {
+						if (attempt >= attempts || operation) throw error;
+						// withLock sleeps between attempts to acquire the lock.
+						if (!(error instanceof Refused && error.code === "lock-busy") &&
+							(!(error instanceof KitRefusal) || policyText(ctx) === policy)) throw error;
+					}
+				}
 			}
 			if (command === "owner" && arg === "claim" && rest.length === 1) {
 				if (!yes) refuse("Confirm kit owner claim with --yes");
-				const j = record({ op: "claim-owner" });
+				const j = savePlan(draft({ op: "claim-owner" })!);
 				operation = j;
 				active = j.plan.id;
 				return execute(ctx, j, fd);
 			}
 			if (command === "init" && arg === "--existing" && choice && rest.length === 2) {
-				const j = record({ op: "init-existing", destination: choice });
+				const j = savePlan(draft({ op: "init-existing", destination: choice })!);
 				if (hostLocal) checkHostLocal(ctx, j);
 				operation = j;
 				active = j.plan.id;
@@ -1308,12 +1342,13 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 						if (!(error instanceof KitRefusal)) throw error;
 						throw new ChangedDraft(undefined, error.message);
 					}
+					if (j.request.newProject && !fresh.steps.length) throw new ChangedDraft(undefined, "The project already has these bundles");
 					fresh.id = j.plan.id;
 					if (hash(JSON.stringify(fresh)) !== j.effect) {
 						fresh.id = randomUUID();
 						const request = fresh.op === "new-sphere" ? { ...j.request, reviewFrom: j.plan.id } : j.request;
 						if (fresh.op === "new-sphere") compareSetup(fresh, j.plan);
-						throw new ChangedDraft(savePlan(fresh, request, j.createdAt, reservation));
+						throw new ChangedDraft(savePlan(journalFor(fresh, request, j.createdAt, reservation)));
 					}
 				});
 			}

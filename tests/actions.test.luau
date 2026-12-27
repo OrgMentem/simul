@@ -338,6 +338,12 @@ local function make_verbs(world)
 			world.init_done = done
 			return true, nil
 		end,
+		-- Kit's write of a new project's bundles ends later too (`world.kit_done`).
+		use_bundles = function(_cx, cwd, bundles, done)
+			log("kit", nil, { cwd = cwd, bundles = bundles })
+			world.kit_done = done
+			return true, nil
+		end,
 		-- The check whether omp can make a worktree ends later too (`world.tree_done`).
 		can_worktree = function(_cx, cwd, done)
 			log("tree", nil, { cwd = cwd })
@@ -3656,6 +3662,32 @@ do
 	acks = cycle(box({ rec("900.b1.6", "start", { payload = { cwd = DIR .. "6", prompt = "go", make = { git = false } } }) }), acks, ctx)
 	check("make: a failing open fails the start after the folder", ack_of(acks, "900.b1.6").status == "failed" and ack_of(acks, "900.b1.6").detail == "Tern did not open the tab" and order() == "make,open", order())
 	world.open_error = nil
+
+	-- A new project's own bundles: Kit writes them after git init, and only then
+	-- omp opens, which reads them as it starts.
+	local function kit_start(id: string, git: boolean, bundles: any): any
+		return box({ rec(id, "start", { payload = { cwd = DIR .. id, prompt = "go", make = { git = git, bundles = bundles } } }) })
+	end
+	world.calls = {}
+	acks = cycle(kit_start("900.b1.11", true, { "/kit/one", "/kit/two" }), acks, ctx)
+	world.init_done(true, nil, nil)
+	acks = cycle(kit_start("900.b1.11", true, { "/kit/one", "/kit/two" }), acks, ctx)
+	check("kit: omp waits for the bundles", ack_of(acks, "900.b1.11").status == "making" and order() == "make,init,kit", order())
+	check("kit: all of them go to the project's folder in one write", last_call(world, "kit").cwd == DIR .. "900.b1.11" and table.concat(last_call(world, "kit").bundles, " ") == "/kit/one /kit/two")
+	world.kit_done(true, nil, nil)
+	acks = cycle(kit_start("900.b1.11", true, { "/kit/one", "/kit/two" }), acks, ctx)
+	check("kit: then omp opens, once", ack_of(acks, "900.b1.11").status == "done" and order() == "make,init,kit,open,ask,project", order())
+
+	world.calls = {}
+	acks = cycle(kit_start("900.b1.12", false, {}), acks, ctx)
+	check("kit: without git, an empty list still clears an old project's entry", order() == "make,kit" and #last_call(world, "kit").bundles == 0, order())
+	world.kit_done(false, "Kit did not add the bundles: This project cannot use this bundle", nil)
+	acks = cycle(kit_start("900.b1.12", false, {}), acks, ctx)
+	check("kit: a refused write fails the start with its reason and opens nothing", ack_of(acks, "900.b1.12").status == "failed"
+		and string.find(ack_of(acks, "900.b1.12").detail, "cannot use this bundle", 1, true) ~= nil and count(world, "open") == 0, show(ack_of(acks, "900.b1.12")))
+	world.calls = {}
+	acks = cycle(kit_start("900.b1.13", false, nil), acks, ctx)
+	check("kit: a start without a choice writes nothing", ack_of(acks, "900.b1.13").status == "done" and count(world, "kit") == 0)
 
 	-- A reload while git init ran: the new half knows nothing of it.
 	world.calls = {}

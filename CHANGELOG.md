@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.499.1
+
+- Agent cards use the space beside the left rail again.
+
 ## Changes in 0.499.0
 
 - A question card opens at the question. Scroll up to see your message and the agent's work in that turn, with each step, as the working card shows them. Before, the card had only the messages, on one line.

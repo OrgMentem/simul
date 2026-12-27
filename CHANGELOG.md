@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.499.0
+
+- A question card opens at the question. Scroll up to see your message and the agent's work in that turn, with each step, as the working card shows them. Before, the card had only the messages, on one line.
+
 ## Changes in 0.498.1
 
 - The kata layer now refreshes other projects when a folder fails or takes too long. Its row shows a warning, and the totals show **Partial**. If no project answers, Simul keeps the last results.

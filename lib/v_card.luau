@@ -1879,7 +1879,9 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 	local out: { any } = {}
 	if #main_kids > 0 then table.insert(out, main_area(agent, "is-needs", main_kids)) end
 	if now_dialog ~= nil or dialog then
-		local scroll: { any } = {}
+		-- The turn's work before the question first: lib/v_history.luau takes it
+		-- out of the resting view, one scroll up.
+		local scroll: { any } = if open then require("./v_ask_posts").work(ctx, agent, KIT) else {}
 		if #body > 0 then
 			table.insert(scroll, body_area(agent, body))
 		end

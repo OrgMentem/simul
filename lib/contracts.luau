@@ -3046,9 +3046,9 @@ export type Reply = { text: string, cut: boolean?, after: { string }?, at: numbe
 
 -- One post an asking card's text is made of (lib/transcript.luau
 -- `Transcript.ask_posts`): a message's text or an `out://` write, when omp
--- wrote it (epoch s; nil when unknown), and `own` for the message that holds
--- the ask call.
-export type AskPost = { text: string, at: number?, own: boolean? }
+-- wrote it (epoch s; nil when unknown), `said` for a message, and `own` for
+-- the message that holds the ask call.
+export type AskPost = { text: string, at: number?, said: boolean?, own: boolean? }
 
 -- What the open card shows beyond the list (the block fills it for `ui.open`):
 -- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list

@@ -1081,6 +1081,46 @@ do
 	check("a new turn before there is an index: the mark does not go to it", c.ui.sheet == nil)
 end
 
+-- A question rests alone; the work of its turn joins over it, one scroll up.
+do
+	local function asking(live, given)
+		local c = card("LEDGER", live, given)
+		c.key, c.kind, c.agent.state, c.agent.lane = "scroll", "ar-card-scroll", "waiting_input", "needs"
+		return c
+	end
+	local function nodes(): { any }
+		return { U.div("ar-s-foldw ar-pre-ans ar-ask-work", { U.text("", "Worked 3s twice", "t") }, "g1"), U.div("ar-s-msg ar-ask-work", { U.md("I found two ways.", "md") }, "i2"), U.div("ar-asks", { U.text("", "Which way?", "t") }, "ask") }
+	end
+	local function place(body, words: string): number
+		return (string.find(Fake.text(body) or "", words, 1, true)) or 0
+	end
+	local c = asking({ prompt = "Compare the ways.", started = NOW - 60, nodes = nodes })
+	local body = c.draw()
+	check("a question opens with nothing over it", has(body, "Which way?") and not has(body, "I found two ways.") and not has(body, "Compare the ways."))
+	body = c.settle()
+	check("then your message and the work join over it, in the turn's order", place(body, "Compare the ways.") > 0
+		and place(body, "Compare the ways.") < place(body, "Worked 3s twice") and place(body, "Worked 3s twice") < place(body, "I found two ways.")
+		and place(body, "I found two ways.") < place(body, "Which way?") and #turns(body) > 1, Fake.text(body))
+	local work = Fake.by_class(body, "is-work")[1]
+	check("the question keeps its place in the text, for its fields' paths", Fake.by_key(work, "ask") == nil and body.c[#body.c].p.key == "ask")
+	check("the work has the pill of its turn", work ~= nil and #Fake.by_class(work, "ar-hist-pill") == 1)
+	c.scroll(8400, 9000)
+	c.scroll(8300, 9000)
+	local ticks = Fake.by_class(c.box, "ar-hist-tick")
+	check("reading that work keeps the newest prompt's mark", #ticks > 1 and Fake.has_class(ticks[#ticks], "is-cur"))
+	c.scroll(200, 9000)
+	check("above it, an older prompt's mark lights", not Fake.has_class(Fake.by_class(c.box, "ar-hist-tick")[#Fake.by_class(c.box, "ar-hist-tick")], "is-cur"))
+	c = asking({ prompt = "Compare the ways.", started = NOW - 60, nodes = nodes }, { session = "s1", pages = {}, wanted = {}, ran = false })
+	c.draw()
+	body = c.settle()
+	check("also before the conversation was read", place(body, "Compare the ways.") > 0 and place(body, "I found two ways.") > place(body, "Worked 3s twice"))
+	c = asking({ prompt = "Compare the ways.", started = NOW - 60, answers = { { question = "Go on?", answer = "Yes" } }, answers_at = NOW - 30, nodes = nodes })
+	c.draw()
+	body = c.settle()
+	check("an answer from earlier in the turn stands between its work", place(body, "Compare the ways.") > 0 and place(body, "Compare the ways.") < place(body, "Worked 3s twice")
+		and place(body, "Worked 3s twice") < place(body, "Go on?") and place(body, "Go on?") < place(body, "I found two ways."), Fake.text(body))
+end
+
 -- Compactions of several turns, side by side.
 do
 	local c = card("ATLAS", atlas)

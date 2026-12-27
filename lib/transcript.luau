@@ -1089,11 +1089,11 @@ local function fit_posts(pane: number, room: number): { C.AskPost }
 	for i, item in list do
 		local gap = if i > 1 then 2 else 0
 		if #item.text + gap <= left then
-			table.insert(out, { text = item.text, at = item.at })
+			table.insert(out, { text = item.text, at = item.at, said = item.said })
 			left -= #item.text + gap
 		else
 			if left - gap >= 4 then
-				table.insert(out, { text = clip_bytes(item.text, left - gap), at = item.at })
+				table.insert(out, { text = clip_bytes(item.text, left - gap), at = item.at, said = item.said })
 			end
 			break
 		end
@@ -2802,7 +2802,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 								if own ~= "" then
 									local room = SAID_BYTES - #own - 2
 									shown = if room > 3 then fit_posts(pane, room) else {}
-									table.insert(shown, { text = own, at = stamped, own = true })
+									table.insert(shown, { text = own, at = stamped, said = true, own = true })
 								else
 									shown = fit_posts(pane, SAID_BYTES)
 								end

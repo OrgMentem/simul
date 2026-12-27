@@ -2709,7 +2709,7 @@ do
 	check("ask posts: the post comes first, then the ask's own text", Transcript.ask_text(pane) == "Second post.\n\nSee the post.", show(Transcript.ask_text(pane)))
 	local posts = Transcript.ask_posts(pane) or {}
 	check("ask posts: the same text as its posts, each with its time, the ask's own message last",
-		#posts == 2 and posts[1].text == "Second post." and posts[1].at == 1795355460 and posts[1].own == nil
+		#posts == 2 and posts[1].text == "Second post." and posts[1].at == 1795355460 and posts[1].own == nil and posts[1].said == nil
 		and posts[2].text == "See the post." and posts[2].own == true, show(posts))
 	facts = Transcript.parse(pane, { res("a3", "ask") }, facts, 103)
 	check("ask posts: an answered call shows nothing", Transcript.ask_text(pane) == nil)

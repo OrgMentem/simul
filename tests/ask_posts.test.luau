@@ -78,6 +78,43 @@ check("an ask with no text of its own folds the posts before it",
 	Fake.text(Fake.by_class(textless, "ar-aposts-n")[1]) == "1 message" and string.find(Fake.text(textless), "page state", 1, true) == nil)
 check("no posts: the card draws the joined text itself", render({}, true, {}) == nil)
 
+-- With the conversation in the card the turn's work stands over the question.
+do
+	local KIT: any = { todo_nodes = function() end, tool_summary = function() return "file", "Reading" end }
+	local omp: any = { pane = 7, cwd = "/repo", state = "waiting_input", program = "omp" }
+	local said = {}
+	for i, post in POSTS do said[i] = table.clone(post); said[i].said = true end
+	local out_post = { text = "The findings.", at = NOW - 300 }
+	local function draw(who: any, form_context: boolean?, posts: any, items: any, omitted: number?): (any, any)
+		local ctx: any = { now = NOW, ui = {}, detail = { pane = 7, text = "joined", posts = posts, form_context = form_context,
+			stream = { items = items, omitted = omitted or 0, whole = true } } }
+		return U.div("work", VAskPosts.work(ctx, who, KIT), "work"), U.div("rest", VAskPosts.nodes(ctx, who, ctx.detail) or {}, "rest")
+	end
+	local function has(node: any, words: string): boolean
+		return string.find(Fake.text(node) or "", words, 1, true) ~= nil
+	end
+	local call = { k = "call", id = "a", name = "read", started = 1, ended = 2 }
+	local items = { { k = "text", text = POSTS[1].text }, call, { k = "text", text = POSTS[2].text }, call, { k = "text", text = POSTS[3].text } }
+	local work, rest = draw(omp, true, said, items)
+	check("work: a form that says enough leaves every message to the work", has(work, "export.ts") and has(work, "One P2 remains.") and #rest.c == 0)
+	work, rest = draw(omp, false, said, items)
+	check("work: a form that says little keeps the message that asks, once", has(rest, "One P2 remains.") and not has(work, "One P2 remains.") and has(work, "48 cases") and #Fake.by_class(rest, "ar-aposts") == 0)
+	local cell = table.clone(items)
+	table.insert(cell, { k = "call", id = "e", name = "eval", started = 3 })
+	work, rest = draw(omp, false, said, cell)
+	check("work: also when a cell asked", has(rest, "One P2 remains.") and not has(work, "One P2 remains."))
+	work, rest = draw(omp, true, { said[1], out_post, said[3] }, { call, { k = "text", text = POSTS[3].text } }, 31)
+	check("work: a message older than the stream folds at its start", work.c[1].p.key == "earlier" and Fake.has_class(work.c[2], "ar-aposts") and has(work.c[2], "1 message"))
+	check("work: an out:// post stays with the question", #Fake.by_class(rest, "ar-aposts") == 1 and has(rest, "The findings.") and not has(work, "The findings."))
+	for name, who in { ["another program"] = { program = "claude", state = "waiting_input" }, ["a host without conversations"] = { program = "omp", state = "waiting_input", remote = { state = "ready" } } } :: any do
+		who.pane, who.cwd = 7, "/repo"
+		work, rest = draw(who, true, said, items)
+		check("work: none for " .. name .. ", whose messages keep their fold", #work.c == 0 and has(rest, "3 messages"))
+	end
+	work, rest = draw(omp, true, said, {})
+	check("work: none before the stream is read", #work.c == 0 and has(rest, "3 messages"))
+end
+
 -- The lead's Markdown.
 check("lead: list marker, link and code ticks go", VAskPosts.lead("\n- See [the notes](docs/a.md) in `b.md`. More.") == "See the notes in b.md.")
 check("lead: a fence and a table row are skipped", VAskPosts.lead("```sh\nls\n```\n| a | b |\nThe run passed. Next.") == "The run passed.")

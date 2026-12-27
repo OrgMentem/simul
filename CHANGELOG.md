@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.497.1
+
+- A table with marks in a reply has the cell spacing of Tern 1.0.5's own tables again. On a narrow card its long text stays readable, and the table scrolls sideways with a faded edge.
+
 ## Changes in 0.497.0
 
 - Select **Use bundle…** on the project page or **Use in project…** in Kit. New agents in that folder get the bundle without a change to the sphere.

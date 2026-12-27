@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.4
+
+- A worker that reported to its lead stays out of **Needs you** when Tern hibernates it. Before, the crew card stayed in **Needs you** and opened that worker's tab when you prompted the lead.
+- The same is true when the worker reports after its lead answered a question, or answers its lead in a turn that another agent started.
+
 ## Changes in 0.502.3
 
 - Hindsight now checks your current projects before it looks for lost tags in past session folders. A slow search for lost tags no longer uses up the time for project checks.

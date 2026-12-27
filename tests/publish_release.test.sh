@@ -4,25 +4,49 @@
 # can be repeated.
 . "$(dirname "$0")/helpers/scratch_public.sh"
 
-# Tern: install records the plugin, list reports it ready unless a flag file is there.
-cat >"$tmp/bin/tern" <<S
+# The catalog can say ready even when Tern cannot load a Luau entry.
+export SIMUL_TEST_CALLER=outside
+cat >"$tmp/bin/tern" <<'S'
 #!/bin/bash
 set -eu
-case "\$1 \$2" in
+tmp=${0%/bin/tern}
+case "$1 $2" in
 	'plugin install')
-		mkdir -p "\$TERN_CONFIG_DIR"
-		printf '%s %s\n' "\$(sed -n 's/^id = "\(.*\)"/\1/p' "\$3/plugin.toml")" \
-			"\$(sed -n 's/^version = "\(.*\)"/\1/p' "\$3/plugin.toml")" >>"\$TERN_CONFIG_DIR/installed" ;;
+		mkdir -p "$TERN_CONFIG_DIR"
+		printf '%s %s\n' "$(sed -n 's/^id = "\(.*\)"/\1/p' "$3/plugin.toml")" \
+			"$(sed -n 's/^version = "\(.*\)"/\1/p' "$3/plugin.toml")" >>"$TERN_CONFIG_DIR/installed" ;;
 	'plugin list')
 		status=ready
-		[ ! -e '$tmp/tern-broken' ] || status=failed
+		[ ! -e "$tmp/tern-broken" ] || status=failed
 		sep=
 		printf '{"plugins":['
 		while read -r id version; do
-			printf '%s{"id":"%s","version":"%s","status":"%s"}' "\$sep" "\$id" "\$version" "\$status"
+			printf '%s{"id":"%s","version":"%s","status":"%s"}' "$sep" "$id" "$version" "$status"
 			sep=,
-		done <"\$TERN_CONFIG_DIR/installed"
+		done <"$TERN_CONFIG_DIR/installed"
 		printf ']}\n' ;;
+	'plugin --help')
+		echo 'tern plugin link DIR'
+		if [ ! -e "$tmp/old-tern" ]; then echo 'tern plugin test DIR SCENARIO'; fi ;;
+	'plugin test')
+		[[ -z ${SIMUL_TEST_CALLER:-} && $HOME != "$tmp/home" && $HOME -ef . && $TMPDIR == "$HOME" &&
+			$SHELL == /usr/bin/false && $PATH == /usr/bin:/bin:/usr/sbin:/sbin &&
+			$TERN_CONFIG_DIR == "$HOME/"* && $TERN_DAEMON_SOCKET == "$HOME/"* && $STENCIL_LOG_DIR == "$HOME/"* &&
+			$3 == "$HOME/"* && $4 == "$HOME/"* && -s $4 && $5 == --out && $6 == "$HOME/"* ]] || exit 3
+		if [ -e "$tmp/old-tern" ]; then exit 2; fi
+		id=$(sed -n 's/^id = "\(.*\)"/\1/p' "$3/plugin.toml")
+		[ "$(cat "$3/styles/a.css")" = '.a { color: red }' ] || exit 4
+		printf '%s\n' "$id" >>"$tmp/loads"
+		if [ -f "$tmp/load-$id" ]; then
+			case $(cat "$tmp/load-$id") in
+				host) echo "WARN tern_plugins: plugin failed to load plugin=\"$id\" error=syntax" >&2 ;;
+				window) echo "  WARN tern: plugin window entry failed to load plugin=\"$id\" error=registers" ;;
+				usage) exit 2 ;;
+				silent) exit 0 ;;
+			esac
+		fi
+		echo "WARN tern::plugin: WARN tern_plugins: plugin failed to load plugin=\"$id\"" ;;
+	*) exit 2 ;;
 esac
 S
 chmod +x "$tmp/bin/tern"
@@ -38,7 +62,10 @@ export CSS_STRIP=$tmp/css-strip
 old=$(git commit-tree "$(git mktree </dev/null)" -m 'Simul 1.0.0')
 git push -q "$public" "$old:refs/heads/release" "$old:refs/tags/v1.0.0"
 manifests 1.0.1
+mkdir spheres/styles
+printf 'styles = ["styles/a.css"]\n' >>spheres/plugin.toml
 printf '/* a comment */\n.a { color: red }\n' >styles/a.css
+cp styles/a.css spheres/styles/a.css
 printf '## Changes in 1.0.1\n\n- Second.\n\n## Changes in 1.0.0\n\n- First.\n' >CHANGELOG.md
 mkdir docs
 echo guide >docs/guide.md
@@ -78,6 +105,8 @@ publish
 [ "$rc" = 0 ] && [[ $out == *'--push'* ]] || fail "check without --push: $out"
 [ "$(refs)" = "$before" ] || fail 'a run without --push changed a public ref'
 ok 'without --push nothing is published'
+[ "$(cat "$tmp/loads")" = $'simul\nspheres' ] || fail 'did not load both stripped packages'
+ok 'both stripped packages load in isolation, ignoring plugin log text'
 
 # bun_tests NAME WANT RECORD: with this record of tools/release-gate (its lines),
 # a publish runs the spheres Bun tests (WANT: run) or leaves only them out.
@@ -103,8 +132,24 @@ bun_tests 'they run when omp does not answer' run "$tree" '' missing
 rm "$SIMUL_RELEASE_GATE_STATE"
 
 : >"$tmp/tern-broken"
-rejected 'a package that does not load stops both pushes' 'does not list as ready'
+rejected 'a failed catalog entry stops both pushes' 'does not list as ready'
 rm "$tmp/tern-broken"
+
+echo host >"$tmp/load-simul"
+rejected 'a host failure on stderr with status zero stops both pushes' 'simul load test failed: WARN tern_plugins:'
+rm "$tmp/load-simul"
+echo window >"$tmp/load-spheres"
+rejected 'a window failure on stdout with status zero stops both pushes' 'spheres load test failed: WARN tern:'
+echo silent >"$tmp/load-spheres"
+rejected 'missing load output stops both pushes' 'no output'
+echo usage >"$tmp/load-spheres"
+rejected 'a usage error with a supported test command stops both pushes' 'spheres load test failed: exit 2'
+rm "$tmp/load-spheres"
+: >"$tmp/old-tern"
+publish --no-tests
+[ "$rc" = 0 ] && [[ $out == *'checked installation only'* ]] || fail "older Tern: $out"
+rm "$tmp/old-tern"
+ok 'Tern without plugin test still checks installation and warns'
 
 # main goes out, then the server refuses the package.
 printf '#!/bin/sh\n[ "$1" != refs/heads/release ]\n' >"$public/hooks/update"

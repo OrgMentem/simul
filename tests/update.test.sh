@@ -48,9 +48,12 @@ publish 1.2.3
 q -C "$src" checkout -b main && q -C "$src" push -q "$remote" main && q -C "$src" checkout release
 
 # The stub tern: `plugin dir`, `plugin install DIR --force` (recorded; a
-# Simul's plugin.toml and omp/ go into the installed copy),
-# `plugin reload` (loads STUB_LINK's version) and `plugin list`, which shows
-# the loaded version, failed when it is STUB_BROKEN.
+# Simul's plugin.toml and omp/ go into the installed copy, whose local.txt
+# goes), `plugin reload` (loads STUB_LINK's version) and `plugin list`, which
+# shows the loaded version, failed when it is STUB_BROKEN. An install of
+# version STUB_HALF replaces the files, then fails or, with
+# STUB_HALF_BY=TERM, sends the update that signal. Spheres is refused with
+# STUB_SPHERES_FAIL=1 and listed as failed with STUB_SPHERES_BROKEN=1.
 plugins=$tmp/plugins
 mkdir -p "$plugins"
 cli=$tmp/tern
@@ -58,9 +61,25 @@ cat >"$cli" <<EOF
 #!/bin/sh
 case "\$1 \$2" in
 	"plugin dir") [ "\${STUB_NO_DIR:-}" != 1 ] || exit 1; [ -z "\${STUB_BUSY_DIR:-}" ] || : >"\$STUB_BUSY_DIR"; echo "$plugins" ;;
-	"plugin install") printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"; [ "\${STUB_FAIL:-}" = 1 ] && { echo "refused: styles too large" >&2; exit 1; }; sed -n 's/^version = "\(.*\)"/\1/p' "\$3/plugin.toml" >"$tmp/loaded"; ! grep -qx 'id = "simul"' "\$3/plugin.toml" || { cp "\$3/plugin.toml" "$plugins/simul/"; rm -rf "$plugins/simul/omp"; [ ! -d "\$3/omp" ] || cp -R "\$3/omp" "$plugins/simul/"; }; exit 0 ;;
+	"plugin install")
+		printf '%s %s %s %s\n' "\$4" "\$(sed -n 's/^version = //p' "\$3/plugin.toml")" "\$(test -e "\$3/stray.txt" && echo stray || echo clean)" "\$(test -e "\$3/.git" && echo git || echo nogit)" >>"$tmp/installs"
+		[ "\${STUB_FAIL:-}" != 1 ] || { echo "refused: styles too large" >&2; exit 1; }
+		v=\$(sed -n 's/^version = "\(.*\)"/\1/p' "\$3/plugin.toml")
+		if grep -qx 'id = "spheres"' "\$3/plugin.toml"; then
+			[ "\${STUB_SPHERES_FAIL:-}" != 1 ] || { echo "refused: no room" >&2; exit 1; }
+			echo "\$v" >"$tmp/loaded-spheres"
+			exit 0
+		fi
+		echo "\$v" >"$tmp/loaded"
+		cp "\$3/plugin.toml" "$plugins/simul/"
+		rm -rf "$plugins/simul/omp" "$plugins/simul/local.txt"
+		[ ! -d "\$3/omp" ] || cp -R "\$3/omp" "$plugins/simul/"
+		[ "\$v" = "\${STUB_HALF:-}" ] || exit 0
+		[ "\${STUB_HALF_BY:-}" != TERM ] || { kill -TERM "\$PPID"; exit 0; }
+		echo "stopped halfway" >&2; exit 1 ;;
 	"plugin reload") printf '%s\n' "\$3" >>"$tmp/reloads"; [ -z "\${STUB_LINK:-}" ] || sed -n 's/^version = "\(.*\)"/\1/p' "\$STUB_LINK/plugin.toml" >"$tmp/loaded"; exit 0 ;;
-	"plugin list") v=\$(cat "$tmp/loaded" 2>/dev/null); case " \${STUB_BROKEN:-} " in *" \$v "*) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  failed: boom" ;; *) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  ready" ;; esac ;;
+	"plugin list") v=\$(cat "$tmp/loaded" 2>/dev/null); case " \${STUB_BROKEN:-} " in *" \$v "*) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  failed: boom" ;; *) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  ready" ;; esac
+		[ ! -e "$tmp/loaded-spheres" ] || echo "spheres \$(cat "$tmp/loaded-spheres") Spheres — 2 blocks, 0 lenses, host window  \$([ "\${STUB_SPHERES_BROKEN:-}" = 1 ] && echo "failed: boom" || echo ready)" ;;
 	*) exit 2 ;;
 esac
 EOF
@@ -276,6 +295,84 @@ publish 1.3.8
 check "an update without Spheres ends done" ok_run install "$rel" "$data" "$cli" 1.3.8
 check "an absent Spheres stays absent" test "$(cat "$tmp/installs")" = '--force "1.3.8" clean nogit'
 
+# A Spheres that does not update or start leaves Simul updated, and is the
+# message of the finished run.
+mkdir "$plugins/spheres"
+publish 1.3.9
+STUB_SPHERES_FAIL=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.9 >/dev/null
+check "a refused Spheres still ends done, with Tern's words" \
+	test "$(field "$run" state):$(field "$run" message)" = "done:Simul cannot update Spheres: refused: no room"
+check "and Simul stays updated" grep -qx 'version = "1.3.9"' "$copy/plugin.toml"
+publish 1.3.10
+STUB_SPHERES_BROKEN=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.10 >/dev/null
+check "a Spheres that does not start still ends done" test "$(field "$run" state)" = done
+check "and the message says so" grep -q '^message=Spheres 0.0.1 did not start: spheres 0.0.1 .* failed: boom$' "$run"
+check "and Simul stays updated there too" grep -qx 'version = "1.3.10"' "$copy/plugin.toml"
+rm -r "$plugins/spheres"
+
+# An install that stops after Tern replaced the files, or a version that does
+# not start: the exact installed files go back, also one the clone never had.
+publish 1.3.11
+echo "only in the copy" >"$copy/local.txt"
+cp -Rp "$copy" "$tmp/copy-before"
+before=$(git -C "$rel" rev-parse HEAD)
+backups() { find "$data" -name 'simul-backup.*'; }
+for by in error TERM; do
+	STUB_HALF=1.3.11 STUB_HALF_BY=$by sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null 2>&1
+	check "an install stopped halfway ($by) exits 1" test $? -eq 1
+	check "an install stopped halfway ($by) fails" test "$(field "$run" state):$(field "$run" step)" = failed:install
+	check "the installed files are back after it ($by)" diff -r "$tmp/copy-before" "$copy"
+	check "so is the release clone ($by)" test "$(git -C "$rel" rev-parse HEAD)" = "$before"
+	check "and no backup stays ($by)" test -z "$(backups)"
+done
+STUB_BROKEN=1.3.11 sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null
+check "a version that does not start gives way to the old one" grep -q ', so Simul 1.3.10 is back$' "$run"
+check "with the installed files, not the clone's" diff -r "$tmp/copy-before" "$copy"
+
+# The files cannot go back: this mv refuses to touch the installed copy.
+mkdir "$tmp/nomv"
+cat >"$tmp/nomv/mv" <<EOF
+#!/bin/sh
+for arg do [ "\$arg" != "$copy" ] || exit 1; done
+exec "$(command -v mv)" "\$@"
+EOF
+chmod +x "$tmp/nomv/mv"
+PATH="$tmp/nomv:$PATH" STUB_HALF=1.3.11 sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null
+kept=$(sed -n 's/^message=.*; the installed Simul did not go back: its backup is in //p' "$run")
+check "a failed restore names the backup it keeps" test -n "$kept" -a -d "$kept"
+check "which holds the installed files" diff -r "$tmp/copy-before" "$kept"
+check "the next update ends done" ok_run install "$rel" "$data" "$cli" 1.3.11
+check "and removes the old backup" test -z "$(backups)"
+
+# The feed link of a named profile, of OMP_EXTENSIONS_DIR or into the
+# installed copy counts, through a relative link and an alias of the folder;
+# one into another checkout does not.
+default_link=$PI_CODING_AGENT_DIR/extensions/simul-feed.ts
+rm "$default_link"
+ln -s "$rel" "$HOME/rel-alias"
+work_ext=$HOME/.omp/profiles/work/agent/extensions
+mkdir -p "$work_ext" "$tmp/picked"
+feed_run() { # version feed: a changed turns.ts, and the feed value the run gives
+	echo "turns $1" >"$src/omp/turns.ts"
+	publish "$1"
+	rm -f "$data/update-feed"
+	sh "$script" run install "$rel" "$data" "$cli" "$1" >/dev/null
+	test "$(field "$run" state):$(field "$run" feed)" = "done:$2"
+}
+ln -s ../../../../../rel-alias/omp/simul-feed.ts "$work_ext/simul-feed.ts"
+check "a feed in a named profile only asks for omp restarts" feed_run 1.3.12 1
+ln -sfn "$copy/omp/simul-feed.ts" "$work_ext/simul-feed.ts"
+check "so does a feed linked into the installed copy" feed_run 1.3.13 1
+ln -sfn "$src/omp/simul-feed.ts" "$work_ext/simul-feed.ts"
+check "a feed linked into another checkout does not" feed_run 1.3.14 0
+ln -s ../home/rel-alias/omp/simul-feed.ts "$tmp/picked/simul-feed.ts"
+OMP_EXTENSIONS_DIR=$tmp/picked
+export OMP_EXTENSIONS_DIR
+check "a feed in OMP_EXTENSIONS_DIR does" feed_run 1.3.15 1
+unset OMP_EXTENSIONS_DIR
+rm "$work_ext/simul-feed.ts" "$data/update-feed"
+ln -s "$rel/omp/simul-feed.ts" "$default_link"
+
 # No answer.
 out=$(SIMUL_UPDATE_REMOTE=$tmp/missing.git sh "$script" check "$copy" "$cli" "$data")
 check "no answer" has "$out" "answer=no"
@@ -343,6 +440,77 @@ publish 1.6.1
 STUB_LINK=$linked STUB_BROKEN=1.6.1 sh "$script" run pull "$linked" "$data" "$cli" 1.6.1
 check "a pulled version that does not start goes back" grep -q '^message=Simul 1.6.1 did not start (.*), so Simul 1.6.0 is back$' "$run"
 check "the linked clone is back on the old commit" grep -q '^version = "1.6.0"' "$linked/plugin.toml"
+SIMUL_UPDATE_TEST_CRASH=TERM STUB_LINK=$linked sh "$script" run pull "$linked" "$data" "$cli" 1.6.1 >/dev/null 2>&1
+check "a pull that gets a signal goes back too" \
+	test "$(field "$run" state):$(sed -n 's/^version = //p' "$linked/plugin.toml")" = 'failed:"1.6.0"'
+
+# Switch at verification, after the updater has moved release. Signal the
+# lock owner, not the shell running the plugin-list pipeline.
+cat >"$tmp/switch-tern" <<'EOF'
+#!/bin/sh
+if [ "$1 $2" = "plugin list" ]; then
+	if [ "$LOCAL_TIP" = dirty ]; then
+		echo '# local edit' >>"$STUB_LINK/plugin.toml" || exit 1
+	elif [ "$LOCAL_TIP" = commit ] || [ "$LOCAL_TIP" = local ]; then
+		if [ "$LOCAL_TIP" = local ]; then
+			git -C "$STUB_LINK" checkout -q -b local || exit 1
+		fi
+		git -C "$STUB_LINK" commit -q --allow-empty -m local || exit 1
+	else
+		git -C "$STUB_LINK" checkout -q -b local "$LOCAL_TIP" || exit 1
+	fi
+	kill -TERM "$(cat "$UPDATE_PID")"
+	exit 1
+fi
+exec "$STUB_CLI" "$@"
+EOF
+chmod +x "$tmp/switch-tern"
+for tip in v1.3.0 HEAD commit; do
+	scratch=$tmp/switch-$tip
+	q clone --branch release "$remote" "$scratch"
+	q -C "$scratch" reset --hard v1.6.0
+	STUB_LINK=$scratch STUB_CLI=$cli LOCAL_TIP=$tip UPDATE_PID=$data/update.lock/pid \
+		sh "$script" run pull "$scratch" "$data" "$tmp/switch-tern" 1.6.1 >/dev/null 2>&1
+	check "TERM after switching to $tip reports an incomplete rollback" \
+		grep -q '^message=The update stopped.*release folder did not go back' "$run"
+	if [ "$tip" = commit ]; then
+		check "TERM preserves a local commit on release" test "$(git -C "$scratch" log -1 --format=%s release)" = local
+		continue
+	fi
+	check "TERM leaves the local branch at $tip checked out" test "$(git -C "$scratch" symbolic-ref HEAD)" = refs/heads/local
+	expect=$tip
+	[ "$tip" != HEAD ] || expect=v1.6.1
+	check "TERM preserves the local tip at $tip" test "$(git -C "$scratch" rev-parse local)" = "$(git -C "$src" rev-parse "$expect")"
+	check "TERM on $tip leaves release at the pulled commit" test "$(git -C "$scratch" rev-parse release)" = "$(git -C "$src" rev-parse v1.6.1)"
+done
+
+cp -Rp "$copy" "$tmp/before-switch"
+for scenario in local dirty pinned fresh; do
+	scratch=$tmp/install-switch-$scenario
+	tip=$scenario
+	case $scenario in
+		pinned) q clone --branch v1.6.0 "$remote" "$scratch"; tip=commit ;;
+		fresh) tip=dirty ;;
+		*) q clone --branch release "$remote" "$scratch"
+			q -C "$scratch" reset --hard v1.6.0 ;;
+	esac
+	STUB_LINK=$scratch STUB_CLI=$cli LOCAL_TIP=$tip UPDATE_PID=$data/update.lock/pid \
+		sh "$script" run install "$scratch" "$data" "$tmp/switch-tern" 1.6.1 >/dev/null 2>&1
+	check "TERM during copy verification ($scenario) exits 1" test $? -eq 1
+	check "TERM restores the installed copy ($scenario)" diff -r "$tmp/before-switch" "$copy"
+	if [ "$scenario" != fresh ]; then
+		check "TERM reports an incomplete clone rollback ($scenario)" \
+			grep -q '^message=The update stopped.*release folder did not go back' "$run"
+	fi
+	case $tip in
+		dirty) check "TERM keeps edits in the release folder ($scenario)" grep -qx '# local edit' "$scratch/plugin.toml" ;;
+		local|commit)
+			branch=release
+			[ "$tip" != local ] || branch=local
+			check "TERM keeps the current branch and its local commit ($scenario)" \
+				test "$(git -C "$scratch" symbolic-ref HEAD):$(git -C "$scratch" log -1 --format=%s)" = "refs/heads/$branch:local" ;;
+	esac
+done
 
 # No check: a tern-release folder, a linked checkout of another branch.
 tr_dir=$tmp/tern-plugins/simul/1.2.3-abcdef0
@@ -405,6 +573,82 @@ pinned_run
 check "an update of a pinned clone installs and follows the release branch" \
 	test "$(field "$tmp/pin-data/update-run.txt" state):$(branch_of):$(sed -n 's/^version = //p' "$pin/plugin.toml")" = 'done:release:"1.6.0"'
 check "and a pull by hand works there" q -C "$pin" pull --ff-only
+
+# The command that Copy gives, on a clean release folder that is on another
+# branch: like Update, it leaves the folder and its unpublished commits.
+own="$tmp/another user's/simul-release"
+q clone --branch release "$remote" "$own"
+echo mine >"$own/mine.txt" && q -C "$own" add mine.txt && q -C "$own" commit -m mine
+q -C "$own" checkout -b work v1.3.0
+before=$(git -C "$own" for-each-ref refs/heads)
+cp -R lib "$tmp/lib"
+cat >"$tmp/copy_command.luau" <<'EOF'
+local Update = require("./lib/update")
+local dir, data, cli, release, config, socket, xdg, runtime = ...
+local env = { SIMUL_RELEASE_DIR = release, TERN_CONFIG_DIR = config, TERN_DAEMON_SOCKET = socket,
+	XDG_CONFIG_HOME = xdg, XDG_RUNTIME_DIR = runtime }
+local store = { cli = { path = cli }, [Update.KEY] = { at = 1, dir = dir, kind = "url", latest = "1.6.1", answer = "yes" } }
+local api = {
+	plugin = { dir = dir, data = data }, runtime = { os = if xdg then "linux" else "macos" },
+	getenv = function(name) return env[name] end,
+	kv = { get = function(key) return store[key] end },
+	fs = { read = function(path)
+		return if path == dir .. "/plugin.toml" then 'schema = 1\nversion = "1.2.3"\n' else error("no such file")
+	end },
+}
+local _, _, command = Update.act(api, "update-copy", 1)
+print(command)
+EOF
+repo=$PWD
+command=$(cd "$tmp" && luau copy_command.luau -a "$repo" "$tmp/own-data" "$cli" "$own")
+: >"$tmp/installs"
+sh -c "$command" >/dev/null 2>&1
+check "the copied command refuses a release folder on another branch" \
+	grep -qF "message=$own is not a clone of Simul's release branch" "$tmp/own-data/update-run.txt"
+check "and keeps its branch and unpublished commits" \
+	test "$(git -C "$own" symbolic-ref --short HEAD):$(git -C "$own" for-each-ref refs/heads)" = "work:$before"
+check "and installs nothing" test ! -s "$tmp/installs"
+
+# Copy in a second Tern instance, then paste in a terminal using the first.
+config="$tmp/second user's config"
+socket="$tmp/alias/daemon's socket"
+mkdir -p "$config/plugins/simul/tools"
+ln -s "$config" "$tmp/alias"
+cp "$script" tools/spheres-links.sh tools/omp-agent-dir.sh "$config/plugins/simul/tools/"
+git -C "$src" show v1.2.3:plugin.toml >"$config/plugins/simul/plugin.toml"
+cat >"$tmp/instance-cli" <<'EOF'
+#!/bin/sh
+case "$1 $2" in
+	"plugin dir") echo "$TERN_CONFIG_DIR/plugins" ;;
+	"plugin install") cp "$3/plugin.toml" "$TERN_CONFIG_DIR/plugins/simul/" ;;
+	"plugin list") [ "$TERN_DAEMON_SOCKET" = "$EXPECTED_SOCKET" ] && echo "simul 1.6.1 Simul ready" ;;
+esac
+EOF
+chmod +x "$tmp/instance-cli"
+second=$config/plugins/simul
+cp "$copy/plugin.toml" "$tmp/terminal-manifest"
+release=$tmp/second-release
+progress=$config/plugin-data/simul
+TERN_CONFIG_DIR=$tmp sh "$second/tools/update.sh" run install "$release" "$progress" "$tmp/instance-cli" 1.6.1 >/dev/null 2>&1
+check "an old command in another instance stops before writing progress or cloning" \
+	test "$?" -ne 0 -a ! -e "$progress" -a ! -e "$release"
+command=$(cd "$tmp" && luau copy_command.luau -a "$second" "$progress" "$tmp/instance-cli" "$release" "$tmp/alias" "$socket")
+TERN_CONFIG_DIR=$tmp TERN_DAEMON_SOCKET=$tmp/other.sock EXPECTED_SOCKET="$socket" sh -c "$command" >/dev/null
+check "Copy installs in the originating instance through an alias" grep -qx 'version = "1.6.1"' "$second/plugin.toml"
+check "Copy verifies with the originating daemon" test "$(field "$progress/update-run.txt" state)" = done
+
+xdg="$tmp/Linux user's config"
+runtime="$tmp/Linux user's runtime"
+mkdir -p "$xdg/tern/plugins"
+cp -R "$second" "$xdg/tern/plugins/simul"
+linux_copy=$xdg/tern/plugins/simul
+linux_progress=$xdg/tern/plugin-data/simul
+git -C "$src" show v1.2.3:plugin.toml >"$linux_copy/plugin.toml"
+command=$(cd "$tmp" && luau copy_command.luau -a "$linux_copy" "$linux_progress" "$tmp/instance-cli" "$release" "" "" "$xdg" "$runtime")
+XDG_CONFIG_HOME=$tmp XDG_RUNTIME_DIR=$tmp EXPECTED_SOCKET="$runtime/tern/daemon.sock" sh -c "$command" >/dev/null
+check "Linux Copy installs in the original XDG config folder" grep -qx 'version = "1.6.1"' "$linux_copy/plugin.toml"
+check "Linux Copy verifies with the original XDG runtime socket" test "$(field "$linux_progress/update-run.txt" state)" = done
+check "Copy leaves the terminal's instance alone" cmp -s "$tmp/terminal-manifest" "$copy/plugin.toml"
 
 # A copy of a tern-release folder from another Mac: its source folder is not
 # here, and neither is a release clone.

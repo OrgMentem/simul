@@ -384,7 +384,7 @@ end
 -- A copy that updates by hand: one installed from a Git URL, or one whose
 -- release folder is missing or holds another version (tools/update.sh
 -- `check`). Its Update installs from the release folder as an install does,
--- and Copy still gives the shell command (HAND_UPDATE) to run it yourself.
+-- and Copy gives the same run as a shell command, to run it yourself.
 local function by_hand(kind: string?): boolean
 	return kind == "manual" or kind == "url"
 end
@@ -558,22 +558,43 @@ function Update.tick(api: any, now: number, enabled: boolean, auto: boolean?, bu
 	return changed, completion, auto_version
 end
 
-local HAND_UPDATE = [=[(
-  dir="$HOME/.local/share/simul-release"
-  if [ ! -e "$dir" ]; then
-    git clone --depth 1 --branch release https://github.com/OrgMentem/simul.git "$dir"
-  elif [ "$(git -C "$dir" symbolic-ref --short -q HEAD)" = release ]; then
-    git -C "$dir" pull --ff-only
-  else
-    git -C "$dir" fetch --depth 1 origin release &&
-      git -C "$dir" checkout -B release FETCH_HEAD
-  fi &&
-    grep -q '^id = "simul"' "$dir/plugin.toml" &&
-    tern plugin install "$dir" --force
-)]=]
-
-local function manual_command(kind: string?): string?
-	return if kind == "manual" or kind == "url" then HAND_UPDATE else nil
+-- The run that Update starts for a copy by hand, for any shell: the script's
+-- checks of the release folder and its rollback apply to it too.
+local function manual_command(api: any, view: View): string?
+	local source, version = release_dir(api), view.latest
+	if not by_hand(view.kind) or source == nil or version == nil then return nil end
+	local quote = require("./move_panes").shell_quote
+	-- The terminal can belong to another instance. Clear its overrides even
+	-- when this window uses Tern's defaults.
+	local words = { "/usr/bin/env", "-u", "TERN_CONFIG_DIR", "-u", "TERN_DAEMON_SOCKET" }
+	local function path(name: string): string?
+		local value = api.getenv(name)
+		return if value ~= "" then value else nil
+	end
+	local config, socket = path("TERN_CONFIG_DIR"), path("TERN_DAEMON_SOCKET")
+	if api.runtime.os == "linux" then
+		-- Pin Tern's paths, not the terminal's XDG settings for other tools.
+		if not config then
+			local root = path("XDG_CONFIG_HOME")
+			if not root then
+				local home = path("HOME")
+				if not home then return nil end
+				root = home .. "/.config"
+			end
+			config = root .. "/tern"
+		end
+		if not socket then
+			local runtime = path("XDG_RUNTIME_DIR")
+			socket = (if runtime then runtime .. "/tern" else config) .. "/daemon.sock"
+		end
+	end
+	if config then table.insert(words, "TERN_CONFIG_DIR=" .. config) end
+	if socket then table.insert(words, "TERN_DAEMON_SOCKET=" .. socket) end
+	for _, word in { "/bin/sh", api.plugin.dir .. "/tools/update.sh", "run", "install", source, api.plugin.data, cli_path(api) or "tern", version } do
+		table.insert(words, word)
+	end
+	for i, word in words do words[i] = quote(word) end
+	return table.concat(words, " ")
 end
 
 local function offers_retry(step: string?): boolean
@@ -609,7 +630,7 @@ function Update.act(api: any, act: string, now: number, auto_version: string?): 
 		return true, nil, nil
 	elseif act == "update-copy" then
 		local view = Update.view(api, false, false)
-		return true, nil, if view.phase == "available" then manual_command(view.kind) else nil
+		return true, nil, if view.phase == "available" then manual_command(api, view) else nil
 	elseif act == "update-notes" then
 		local record = Update.record(api)
 		local version = if S.run ~= nil and S.run.version ~= nil then S.run.version elseif record ~= nil then record.latest else nil
@@ -677,7 +698,7 @@ function Update.settings_row(view: View, sessions: { string }, now: number): any
 		if Update.can_run(view.kind) then
 			line("Takes about 10 seconds. Simul reloads; your agents keep running.", "h")
 			-- A copy by hand also offers the shell command, to run it yourself.
-			if manual_command(view.kind) ~= nil then
+			if by_hand(view.kind) then
 				table.insert(buttons, U.button("copy", "Copy", "update-copy", { title = "Copy the update command to run it in a terminal" }))
 			end
 			table.insert(buttons, U.button("run", "Update", "update-run", { class = "is-primary" }))

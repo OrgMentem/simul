@@ -85,6 +85,24 @@ check "omp loads the feed from Tern's copy" linked
 check "it says that Tern loaded it" says "Simul 1.0.0 is ready"
 check "it asks for a restart of omp" says "Restart the omp sessions"
 check "it leaves no lock and no backup" clean
+names_tern() { [ "$(cat "$plugins/simul/tern-cli")" = "$1" ]; }
+check "it names the tern on PATH for the service" names_tern "$tmp/bin/tern"
+
+# Another tern comes first on PATH: only an update that holds changes the name.
+custom="$tmp/custom bin"
+mkdir "$custom"
+cp "$tmp/bin/tern" "$custom/tern"
+plain=$PATH
+PATH=$custom:$PATH
+export BREAK=2.0.0
+install 2.0.0
+unset BREAK
+check "a failed update keeps the older version" at 1.0.0
+check "a failed update keeps the older version's tern" names_tern "$tmp/bin/tern"
+install 1.0.0
+check "an install from a custom path ends well" [ "$code" = 0 ]
+check "it names the tern of the custom path" names_tern "$custom/tern"
+PATH=$plain
 
 install 2.0.0
 check "an update ends well" [ "$code" = 0 ]
@@ -247,6 +265,7 @@ done
 # By hand: the folder is copied, its own install.sh runs, and the folder goes.
 new_host
 out=$(HOME=$FAR sh "$tmp/new/remote-simul/install.sh" 2>&1)
+check "by hand, the folder stays as it came" [ ! -e "$tmp/new/remote-simul/tern-cli" ]
 rm -rf "$tmp/new"
 check "by hand, it is in Tern" at 2.0.0
 check "by hand, omp loads the feed without the folder" linked

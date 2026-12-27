@@ -445,22 +445,8 @@ for _, kind in { "url", "manual" } do
 	local view = Update.view(api, true)
 	check(kind .. ": the notice shows", view.phase == "available" and Update.notice(view, true) ~= nil)
 	local row = Update.settings_row(view, {}, 1001)
-	local command = [=[(
-  dir="$HOME/.local/share/simul-release"
-  if [ ! -e "$dir" ]; then
-    git clone --depth 1 --branch release https://github.com/OrgMentem/simul.git "$dir"
-  elif [ "$(git -C "$dir" symbolic-ref --short -q HEAD)" = release ]; then
-    git -C "$dir" pull --ff-only
-  else
-    git -C "$dir" fetch --depth 1 origin release &&
-      git -C "$dir" checkout -B release FETCH_HEAD
-  fi &&
-    grep -q '^id = "simul"' "$dir/plugin.toml" &&
-    tern plugin install "$dir" --force
-)]=]
 	check(kind .. ": the row offers Update, with Copy beside it", acts(row) == "update-notes,update-skip,update-copy,update-run")
 	local handled, link, clipboard = Update.act(api, "update-copy", 1001)
-	check(kind .. ": Copy returns the exact command to the clipboard route", handled and link == nil and clipboard == command)
 	Update.act(api, "update-auto", 1001, "1.3.0")
 	check(kind .. ": it never updates by itself", #api.runs == 1)
 	Update.act(api, "update-run", 1001)
@@ -468,6 +454,8 @@ for _, kind in { "url", "manual" } do
 	check(kind .. ": Update runs the script as an install from the release folder", run ~= nil and run.argv[2] == DIR .. "/tools/update.sh"
 		and run.argv[3] == "run" and run.argv[4] == "install" and run.argv[5] == "/Users/me/.local/share/simul-release"
 		and run.argv[6] == DATA and run.argv[7] == "/bin/tern" and run.argv[8] == "1.3.0" and run.opts.env.SIMUL_UPDATE_AUTO == "0")
+	check(kind .. ": Copy runs Update without the terminal's instance overrides", handled and link == nil
+		and clipboard == "/usr/bin/env -u TERN_CONFIG_DIR -u TERN_DAEMON_SOCKET " .. table.concat(run.argv, " "), clipboard)
 	check(kind .. ": the row shows the run's progress", Update.view(api, true).phase == "running")
 	api.files[DATA .. "/update-run.txt"] = "id=9-1\nstate=failed\nstep=start\nversion=1.3.0\nmessage=/Users/me/.local/share/simul-release is not a clone of Simul's release branch\nat=1001\n"
 	run.cb({ status = 1, stdout = "id=9-1\n", stderr = "" })
@@ -476,6 +464,29 @@ for _, kind in { "url", "manual" } do
 	check(kind .. ": a failure shows its cause and the guide in the row", failed.phase == "failed"
 		and string.find(texts(failed_row), "is not a clone of Simul's release branch", 1, true) ~= nil
 		and acts(failed_row) == "update-guide,update-ok")
+end
+
+do
+	Update.reset()
+	local api = fake("1.2.3")
+	api.runtime.os = "linux"
+	local env: { [string]: string } = { HOME = "/home/me", XDG_CONFIG_HOME = "", XDG_RUNTIME_DIR = "" }
+	api.getenv = function(name: string): string? return env[name] end
+	Update.tick(api, 1000, true)
+	answer(api, "current=1.2.3\nkind=url\ntag=v1.3.0\nanswer=yes\n")
+	local function instance(label: string, config: string, socket: string)
+		local _, _, command = Update.act(api, "update-copy", 1001)
+		check("Linux Copy: " .. label, command ~= nil
+			and string.find(command, " TERN_CONFIG_DIR=" .. config .. " TERN_DAEMON_SOCKET=" .. socket .. " ", 1, true) ~= nil, command)
+	end
+	instance("empty XDG paths use HOME", "/home/me/.config/tern", "/home/me/.config/tern/daemon.sock")
+	env.XDG_CONFIG_HOME = "/cfg"
+	instance("the socket defaults to the config folder", "/cfg/tern", "/cfg/tern/daemon.sock")
+	env.TERN_CONFIG_DIR = "/custom"
+	env.XDG_RUNTIME_DIR = "/run"
+	instance("the runtime folder takes precedence for the socket only", "/custom", "/run/tern/daemon.sock")
+	env.TERN_DAEMON_SOCKET = "/other.sock"
+	instance("explicit Tern paths win over XDG", "/custom", "/other.sock")
 end
 
 -- The setting off.

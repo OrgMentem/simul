@@ -1207,6 +1207,9 @@ do
 	local function one(extra: { [string]: any }): C.List return build({ mk(4, "idle", NOW - 50, extra) }) end
 	local kept = find(require("../lib/model").read(one({ task = "r1", re_question = false })) :: C.List, 4)
 	check("a stored list keeps the request a turn works on, so a merged list knows whom it reported to", kept.task == "r1" and kept.re_question == false)
+	kept = find(require("../lib/model").read(one({ turn_id = "w1", from_read = true })) :: C.List, 4)
+	check("and what names a turn whose start is out of reach", kept.turn_id == "w1" and kept.from_read == true)
+	check("a new last message updates the list", WModel.key(one({ turn_id = "w1" })) ~= WModel.key(one({ turn_id = "w2" })))
 	local function able(field: string, value: boolean): string
 		local list = one({});
 		(list.agents[1] :: any)[field] = value

@@ -1884,6 +1884,8 @@ local function attach_turns(list: { Agent }, locals: { [number]: boolean }?, tur
 				panes[key] = facts
 				agent.hands = if facts.turn_started ~= nil then facts.handoffs else nil
 				agent.turn_started = facts.turn_started
+				agent.turn_id = require("./lib/links").turn_id(facts)
+				agent.from_read = if facts.feed == nil then true else nil
 				agent.prompt_env = facts.prompt_env
 				agent.start_irc = facts.start_irc
 				agent.steers = if facts.turn_started ~= nil then facts.steers else nil

@@ -44,7 +44,9 @@ It also skips the check if Tern no longer draws the sender's pane.
 Simul stops tracking an open message for the queue once it is more than
 24 hours old. An agent that replies to its turn sender can move to **Idle**
 once the turn sender takes or queues the reply, even after a failed or
-blocked turn.
+blocked turn. So can a worker that answers a request from its lead in a turn
+that another agent started. It stays in **Idle** when you prompt the lead and
+when Tern hibernates the worker.
 
 A snoozed card can keep its **Needs you** header in **Idle**.
 See [The Agents view](../guide/agents-view.md#open-a-card) to recognise

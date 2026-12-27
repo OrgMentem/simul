@@ -601,6 +601,8 @@ local function read_agent(v: any): C.Agent?
 		steers = read_steers(t.steers),
 		task = str(t.task),
 		re_question = if type(t.re_question) == "boolean" then t.re_question else nil,
+		turn_id = str(t.turn_id),
+		from_read = if t.from_read == true then true else nil,
 		omp_session = if type(t.omp_session) == "string" and string.match(t.omp_session, "^[A-Za-z0-9._%-]+$") then t.omp_session else nil,
 		forked_from = C.read_forked_from(t.forked_from),
 		guessed = if t.guessed == true then true else nil,

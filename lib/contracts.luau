@@ -1422,10 +1422,14 @@ export type Agent = {
 	turn_reason: ReasonKind?,
 	prompt_sender: number?, -- pane that started this turn, resolved by the host ledger
 	user_prompt_at: number?, -- newest direct prompt; prevents a closed edge returning
-	reported: string?, -- the id of this turn's reply that its turn sender took, kept for the whole turn (Links.prepare)
+	reported: string?, -- the id of this turn's report that its turn sender or lead took, kept for the whole turn (Links.prepare)
 	reported_to: string?, -- the omp session that took `reported`
 	task: string?, -- TurnFacts.task: the request this turn works on
 	re_question: boolean?, -- TurnFacts.re_question: the prompt answers a question of this agent (true) or its report or reply (false)
+	turn_id: string?, -- the last message of the finished turn (Links.turn_id)
+	from_read: boolean?, -- its turn's facts come from a transcript read, not the live feed
+	answers: { [string]: boolean }?, -- placement only: ids of this turn's replies to a request (Links.prepare)
+	settled: boolean?, -- placement only: this turn began after its sender's request had its report (Links.prepare)
 	crew: number?,
 	hidden_in_crew: boolean?,
 	-- A released worker (Links.released): its lead closed or finished, and no

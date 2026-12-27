@@ -915,6 +915,301 @@ do
 	check("an answer to a question with no task stays unknown", follow_up(true, reply).lane == "needs")
 end
 
+-- Tern hibernates a worker after a long turn: the prompt is out of the
+-- transcript reader's reach, so no read shows where the turn began. The
+-- report its lead took stays taken for that turn, and for no other.
+do
+	local function reported(taken)
+		local agents = {
+			agent(1, "idle", 10, "LEAD", { { to = 2, at = 20, id = "build", expects_reply = true } }),
+			spawned(agent(2, "working", 21, "W"), 1),
+		}
+		agents[2].prompt_env = envelope("build", 1, true)
+		local saved = step(agents, nil, 30)
+		agents[2].state, agents[2].lane, agents[2].turn_id = "idle", "needs", "w1"
+		agents[2].hands = { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "build" } }
+		agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 45, {}
+		if taken then agents[1].steers = { envelope("r9", 2, false, "build") } end
+		return agents, (step(agents, saved, 52))
+	end
+	-- What a read of the ended session gives (Transcript.parse with the prompt cut).
+	local function ended(id, session, state)
+		local a = spawned(agent(2, state or "idle", nil, "W"), 1)
+		a.since, a.hands, a.lane, a.turn_id = 50, nil, if state == "working" then "working" else "needs", id
+		a.omp_session = session or "s2"
+		return a
+	end
+	local agents, saved = reported(true)
+	-- You prompt the lead: its new turn holds nothing of the report.
+	agents[1].turn_started, agents[1].steers = 100, nil
+	local again, placed, list = saved, nil, nil
+	for poll = 1, 3 do
+		agents[2] = ended("w1")
+		again, placed, list = step(agents, again, 100 + poll)
+	end
+	check("a taken report survives a turn start out of reach", placed[2].lane == "idle" and again.turns["2"].reported == "r9" and again.turns["2"].started == 21)
+	check("so the crew works when you prompt its lead", list.crews[1] ~= nil and list.crews[1].lane == "working" and #list.crews[1].needs == 0)
+	agents[2] = ended(nil)
+	local unread
+	unread, placed = step(agents, saved, 101)
+	check("also before the first read of the ended session", placed[2].lane == "idle" and unread.turns["2"].reported == "r9")
+	agents[2] = ended("w1")
+	_, placed = step(agents, unread, 102)
+	check("and after that read", placed[2].lane == "idle")
+	for _, case in { { "another turn", "w2" }, { "another session", "w1", "s9" }, { "an unread other session", nil, "s9" } } do
+		agents[2] = ended(case[2], case[3])
+		local other
+		other, placed = step(agents, saved, 101)
+		check(case[1] .. " with no start does not inherit the report", placed[2].lane == "needs" and other.turns["2"].reported == nil)
+	end
+	agents[2] = ended("w1", nil, "working")
+	local busy = step(agents, saved, 101)
+	agents[2] = ended("w2")
+	_, placed = step(agents, busy, 102)
+	check("a turn that began after it needs you", busy.turns["2"].reported == nil and placed[2].lane == "needs")
+	-- The read takes a peer's message that came into the turn for its prompt.
+	local function steered(id, live)
+		local a = ended(id)
+		a.turn_started, a.prompt_env, a.from_read = 30, envelope("sync", 3, true), if live then nil else true
+		a.hands = { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "build" } }
+		return a
+	end
+	agents[2] = steered("w1")
+	local misread
+	misread, placed = step(agents, saved, 101)
+	check("a message inside the turn read as its prompt drops no report", placed[2].lane == "idle"
+		and misread.turns["2"].reported == "r9" and misread.turns["2"].started == 21 and misread.turns["2"].from == 1)
+	agents[2] = steered("w2")
+	_, placed = step(agents, saved, 101)
+	check("but a peer's later turn is a new one", placed[2].lane == "needs")
+	-- A fork ends on the same message: the same finished turn.
+	agents[2] = ended("w1", "s9")
+	agents[2].forked_from = { "s2" }
+	_, placed = step(agents, saved, 101)
+	check("a fork of the reported turn keeps its report", placed[2].lane == "idle")
+	agents[2] = steered("w1", true)
+	check("and the live feed's own start stands", (step(agents, saved, 101)).turns["2"].started == 30)
+	-- The lead reads the report only after the worker's omp ended.
+	agents, saved = reported(false)
+	agents[2] = ended("w1")
+	saved, placed = step(agents, saved, 60)
+	check("an unread report waits at the busy lead", placed[2].lane == "idle" and saved.turns["2"].reported == nil and exact(saved, "r9") ~= nil)
+	agents[1].steers, agents[2] = { envelope("r9", 2, false, "build") }, ended("w1")
+	saved = step(agents, saved, 61)
+	agents[1].turn_started, agents[1].steers, agents[2] = 100, nil, ended("w1")
+	saved, placed = step(agents, saved, 101)
+	check("and stays taken once the lead read it", placed[2].lane == "idle" and saved.turns["2"].reported == "r9")
+end
+
+-- The same through the host: Transcript facts of a session whose reader cut
+-- the prompt, published into the ledger.
+do
+	local ledger, lease_kv = nil, {}
+	local api = { kv = {
+		get = function(key) return if key == C.LINKS_KEY then ledger else lease_kv[key] end,
+		set = function(key, value) if key == C.LINKS_KEY then ledger = value else lease_kv[key] = value end end,
+	} }
+	local primary = Primary.new(api, "a")
+	primary.tick(20); primary.tick(24)
+	local lineage = { parent_session = "s1", parent_pane = 1, reports_to = "parent", spawn_id = "sp2", at = 5 }
+	local worker = { at = 26, turn = "w", turn_at = 26, turn_started = 20, omp_session = "s2", lineage = lineage,
+		prompt_env = envelope("ask", 1, true), task = "ask",
+		handoffs = { { to = 1, at = 25, id = "rep", reply_to = "ask", expects_reply = false, delivered = true } } }
+	local states, present = { ["1"] = { state = "working", at = 19 }, ["2"] = { state = "idle", at = 26 } }, { [1] = true, [2] = true }
+	L.publish(api, { [1] = { at = 28, turn_started = 19, omp_session = "s1" }, [2] = worker }, states, present, 28)
+	local cut = Transcript.parse(6194, {
+		{ gap = "read" },
+		{ type = "message", id = "w", timestamp = "2026-12-25T12:00:02.000Z", message = { role = "assistant", content = "Done.", stopReason = "stop" } },
+	}, nil, 40)
+	cut.omp_session, cut.lineage = "s2", lineage
+	check("setup: the read has the turn's end and not its start", cut.turn == "w" and cut.turn_started == nil and cut.prompt_env == nil)
+	L.publish(api, { [1] = { at = 41, turn_started = 40, omp_session = "s1" }, [2] = cut }, states, present, 41)
+	check("the host keeps the report of a turn whose start is out of reach", ledger.turns["2"].reported == "rep" and ledger.turns["2"].started == 20)
+end
+
+-- The lead's answer to a question begins a turn after the worker had already
+-- reported on its request: no request waits, so the automatic report (no
+-- `re:`) is that turn's report. Without the first report the request may
+-- still be unfinished, also when a prompt from you closed it.
+do
+	local function answered(first, re_question, leaves)
+		local agents = {
+			agent(1, "idle", 10, "LEAD", { { to = 2, at = 20, id = "build", expects_reply = true } }),
+			spawned(agent(2, "working", 21, "W"), 1),
+		}
+		agents[2].prompt_env, agents[2].task = envelope("build", 1, true), "build"
+		local saved = step(agents, nil, 30)
+		agents[2].state, agents[2].lane = "idle", "needs"
+		agents[2].hands = { { to = 1, at = 31, id = "q9", expects_reply = true } }
+		agents[1].state, agents[1].lane, agents[1].turn_started, agents[1].hands = "working", "working", 32, {}
+		agents[1].prompt_env = envelope("q9", 2, true)
+		if first then
+			table.insert(agents[2].hands, { to = 1, at = 33, id = "r1", expects_reply = false, reply_to = "build" })
+			if first == "taken" then agents[1].steers = { envelope("r1", 2, false, "build") } end
+		end
+		saved = step(agents, saved, 36)
+		-- The lead answers; that turn of the worker ends with its report.
+		agents[1].hands = { { to = 2, at = 40, id = "a9", expects_reply = false, reply_to = "q9" } }
+		agents[2].turn_started, agents[2].prompt_env, agents[2].task, agents[2].re_question = 41, envelope("a9", 1, false, "q9"), nil, re_question
+		agents[2].hands = { { to = 1, at = 50, id = "auto", expects_reply = false } }
+		if leaves == "before" then agents[2].reports_to = "user" end
+		agents[1].steers = { envelope("r1", 2, false, "build"), envelope("auto", 2, false) }
+		saved = step(agents, saved, 52)
+		-- You prompt the lead.
+		agents[1].turn_started, agents[1].prompt_env, agents[1].steers, agents[1].hands = 100, nil, nil, {}
+		if leaves == "after" then agents[2].reports_to = "user" end
+		local _, placed, list = step(agents, saved, 101)
+		return placed[2].lane, if list.crews[1] then list.crews[1].lane else nil
+	end
+	local lane, crew = answered("taken", true)
+	check("a report after an answered question counts when the request had its report", lane == "idle" and crew == "working", lane .. " " .. crew)
+	check("also when the lead had not read that first report yet", answered("sent", true) == "idle")
+	check("with no first report the request may be open: the worker needs you", answered(nil, true) == "needs")
+	check("a worker that left before that report reports to you", answered("taken", true, "before") == "needs")
+	check("and so does one that left after it", answered("taken", true, "after") == "needs")
+	check("nor does it count when no writer says what the prompt answered", answered("taken", nil) == "needs")
+end
+
+-- The same exchanges with a peer in the lead's place prove nothing about the
+-- lead: the worker needs you.
+do
+	-- The peer's request had its answer; its answer to a question began the
+	-- next turn, which ends with a message to the peer.
+	local w = spawned(agent(2, "idle", 21, "W", { { to = 3, at = 31, id = "q9", expects_reply = true },
+		{ to = 3, at = 33, id = "r1", expects_reply = false, reply_to = "sync", delivered = true } }), 1)
+	w.lane, w.prompt_env, w.task = "needs", envelope("sync", 3, true), "sync"
+	local lead, other = agent(1, "working", 10, "LEAD"), agent(3, "working", 10, "PEER", { { to = 2, at = 20, id = "sync", expects_reply = true } })
+	local saved = step({ lead, w, other }, nil, 36)
+	w = spawned(agent(2, "idle", 41, "W", { { to = 3, at = 50, id = "fyi", expects_reply = false, delivered = true } }), 1)
+	w.lane, w.prompt_env, w.re_question = "needs", envelope("a9", 3, false, "q9"), true
+	other.hands = { { to = 2, at = 40, id = "a9", expects_reply = false, reply_to = "q9" } }
+	local after, placed = step({ lead, w, other }, saved, 52)
+	check("a message to a peer after its answer is no report", placed[2].lane == "needs" and after.turns["2"].reported == nil)
+	-- The peer's answer began the turn and its later request came into it.
+	w = spawned(agent(2, "idle", 41, "W", { { to = 3, at = 50, id = "r2", expects_reply = false, reply_to = "more", delivered = true } }), 1)
+	w.lane, w.prompt_env, w.steers = "needs", envelope("a9", 3, false, "q9"), { envelope("more", 3, true) }
+	after, placed = step({ lead, w, other }, nil, 52)
+	check("nor is a reply to a peer's request in a turn of unknown request", placed[2].lane == "needs" and after.turns["2"].reported == nil)
+end
+
+-- In a turn whose request no read knows, a reply to a message that did ask
+-- for one is a report; the edge that proves it goes with that same reply.
+do
+	local function replied(expects_reply)
+		local agents = {
+			agent(1, "working", 10, "LEAD", { { to = 2, at = 20, id = "fix", expects_reply = expects_reply },
+				{ to = 2, at = 40, id = "a9", expects_reply = false, reply_to = "q9" } }),
+			spawned(agent(2, "idle", 41, "W", { { to = 1, at = 50, id = "r9", expects_reply = false, reply_to = "fix" } }), 1),
+		}
+		agents[2].lane, agents[2].prompt_env = "needs", envelope("a9", 1, false, "q9")
+		local saved = step(agents, nil, 51)
+		agents[1].steers = { envelope("r9", 2, false, "fix") }
+		saved = step(agents, saved, 52)
+		agents[1].turn_started, agents[1].steers, agents[1].hands = 100, nil, {}
+		local _, placed = step(agents, saved, 101)
+		return placed[2].lane
+	end
+	check("a reply to an earlier request reports in a turn of unknown request", replied(true) == "idle")
+	check("a reply to a message that asked nothing does not", replied(false) == "needs")
+end
+
+-- Another worker's message began the turn, and the worker answered its lead's
+-- request in it: it reported to the lead, not to you.
+do
+	local function peer(case)
+		local asks = case.fyi ~= true
+		local agents = {
+			agent(1, "working", 10, "LEAD", { { to = 2, at = 11, id = "build", expects_reply = asks } }),
+			spawned(agent(2, "working", 12, "W"), 1),
+			spawned(agent(3, "working", 12, "PEER", { { to = 2, at = 20, id = "sync", expects_reply = case.owes == true } }), 1),
+		}
+		agents[2].prompt_env = envelope("build", 1, asks)
+		local saved = step(agents, nil, 13)
+		agents[2].turn_started, agents[2].prompt_env = 21, envelope("sync", 3, case.owes == true)
+		saved = step(agents, saved, 22)
+		agents[2].state, agents[2].lane = "idle", "needs"
+		agents[2].hands = { { to = case.to or 1, at = 30, id = "r9", expects_reply = case.question == true, reply_to = "build" } }
+		if case.left then agents[2].reports_to = "user" end
+		-- The peer ends its turn before the lead reads the report.
+		agents[3].state, agents[3].lane, agents[3].dismissed, agents[3].hands = "idle", "idle", true, {}
+		local queued
+		saved, queued = step(agents, saved, 31)
+		agents[1].steers = { envelope("r9", 2, case.question == true, "build") }
+		saved = step(agents, saved, 32)
+		-- You prompt the lead.
+		agents[1].turn_started, agents[1].steers, agents[1].hands = 100, nil, {}
+		local after, placed, list = step(agents, saved, 101)
+		return placed[2], queued[2], list, after
+	end
+	local placed, queued, list, saved = peer({})
+	check("a report to the lead counts in a turn a peer began", placed.lane == "idle" and saved.turns["2"].reported == "r9" and saved.turns["2"].reported_to == "s1", placed.lane)
+	check("also while it waits at the busy lead", queued.lane == "idle", queued.lane)
+	check("and the crew works with its lead", list.crews[1].lane == "working")
+	check("a reply to a lead's message that asked nothing is no report", (peer({ fyi = true })).lane == "needs")
+	check("nor is a question to the lead", select(4, peer({ question = true })).turns["2"].reported == nil)
+	check("a worker that left the crew reports to you", (peer({ left = true })).lane == "needs")
+	check("a reply to another agent is no report to the lead", (peer({ to = 3 })).lane == "needs")
+	-- It leaves the crew after the lead took the report, its feed there or gone.
+	for _, gone in { false, true } do
+		local _, _, _, after = peer({})
+		local w = spawned(agent(2, "idle", 21, "W", if gone then {} else { { to = 1, at = 30, id = "r9", expects_reply = false, reply_to = "build" } }), 1, "user")
+		w.lane, w.prompt_env = "needs", envelope("sync", 3, false)
+		local later, left = step({ agent(1, "working", 100, "LEAD"), w }, after, 102)
+		check("leaving the crew ends such a report, feed " .. (if gone then "gone" else "live"), left[2].lane == "needs" and later.turns["2"].reported == nil)
+	end
+end
+
+-- A second message begins another turn within a second of the first, each
+-- with an envelope or typed by a shell.
+for _, case in { { "sync", "sync2" }, { "sync", nil }, { nil, "sync2" }, { nil, nil } } do
+	local function begin(w, id, at)
+		w.lane, w.prompt_env = "needs", if id then envelope(id, 3, false) else nil
+		return agent(3, "working", 5, "PEER", if id then {} else { { to = 2, at = at - 0.1 } })
+	end
+	local w = spawned(agent(2, "idle", 21, "W", { { to = 1, at = 21.3, id = "r9", expects_reply = false, reply_to = "build", delivered = true } }), 1)
+	local peer = begin(w, case[1], 21)
+	local lead = agent(1, "working", 10, "LEAD", { { to = 2, at = 11, id = "build", expects_reply = true } })
+	local saved = step({ lead, w, peer }, nil, 22)
+	local name = tostring(case[1]) .. " then " .. tostring(case[2])
+	check("setup: the first turn reported, " .. name, saved.turns["2"].reported == "r9")
+	w = spawned(agent(2, "idle", 21.7, "W"), 1)
+	peer = begin(w, case[2], 21.7)
+	peer.state, peer.lane, peer.dismissed = "idle", "idle", true
+	local later, placed = step({ lead, w, peer }, saved, 24)
+	check("the next turn does not inherit its report, " .. name, placed[2].lane == "needs" and later.turns["2"].reported == nil, placed[2].lane)
+end
+
+-- The report answered a later request that the turn took. The read after
+-- hibernation shows that report, takes a peer's message for the prompt and
+-- names no request.
+do
+	local reply = { to = 1, at = 50, id = "onB", expects_reply = false, reply_to = "B", delivered = true }
+	local w = spawned(agent(2, "idle", 21, "W", { reply }), 1)
+	w.lane, w.prompt_env, w.task, w.turn_id = "needs", envelope("A", 1, true), "B", "w1"
+	local saved = step({ agent(1, "working", 10, "LEAD"), w }, nil, 52)
+	check("setup: the report on the later request is kept", saved.turns["2"].reported == "onB")
+	local read, placed = nil, nil
+	for poll = 1, 2 do
+		read = spawned(agent(2, "idle", 40, "W", { reply }), 1)
+		read.lane, read.prompt_env, read.turn_id, read.from_read = "needs", envelope("sync", 3, true), "w1", true
+		saved, placed = step({ agent(1, "working", 100, "LEAD"), read }, saved, 100 + poll)
+	end
+	check("a misread prompt keeps the request the report answered", placed[2].lane == "idle" and saved.turns["2"].reported == "onB" and saved.turns["2"].task == "B")
+end
+
+-- The peer's own request still wants its answer, whatever the lead got.
+do
+	local agents = {
+		agent(1, "working", 10, "LEAD", { { to = 2, at = 11, id = "build", expects_reply = true } }),
+		spawned(agent(2, "idle", 21, "W", { { to = 1, at = 30, id = "r9", expects_reply = false, reply_to = "build", delivered = true } }), 1),
+		spawned(agent(3, "idle", 12, "PEER", { { to = 2, at = 20, id = "sync", expects_reply = true } }, "done"), 1),
+	}
+	agents[2].lane, agents[2].prompt_env = "needs", envelope("sync", 3, true)
+	local saved, placed = step(agents, nil, 31)
+	check("a report to the lead does not answer the peer", saved.turns["2"].reported == "r9" and placed[2].lane == "needs" and placed[2].kind == "unanswered",
+		tostring(placed[2].lane) .. " " .. tostring(placed[2].kind))
+end
+
 -- The message's receipt says the lead's turn took the report: that is enough,
 -- also when no read of the lead's feed ever showed it (the lead went on to
 -- your prompt in between and is idle again). Without the receipt the report

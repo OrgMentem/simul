@@ -151,8 +151,11 @@ lists what you change after the move.
 - Simul does not move a folder to another disk.
 - Simul does not repair a Git alternates file, a `.git` file that names a separate Git directory, or a locked worktree
   that is away. The preview lists them under **You change after**. It finds them only for known projects and repositories in the folder.
-- Simul does not move a folder while omp has a marker of an unfinished move, also of another project. The refusal names the marker file.
-  Look at that interrupted omp move first, then delete the file.
+- An unfinished omp move can block a new move, even for another project.
+  Follow omp's recovery instructions for the marker file that Simul names.
+- Simul can also hold the Kit policy until it finishes a folder move.
+  This can block changes to Kit and spheres. Use [**Recover** or **Retry**](../guide/project-page.md#check-the-new-folder)
+  for that move.
 - Simul does not move a folder if it cannot check every link and worktree that the folder move changes.
 
 ## Kit's skill use
@@ -208,6 +211,7 @@ An ACP host is `omp acp` or `omp --mode acp`, which an editor such as Zed starts
 - A later session in the same start folder gets the full policy except for project-only bundles.
 - A later session in another folder counts as a touch of that folder: its tool denies and the check of the selected model apply to every open session, and it gets the settings of the first folder. Its own skill, rule, agent, MCP server and extension denies, bundles and settings do not apply.
 - A session can therefore have denies of another folder that was open in the same process. A session in a folder outside all spheres keeps the allows of the first folder.
+- While another ACP session stays open, `/new` keeps the shared policy. It does not restore the first folder's original permissions.
 - In the first session and in a session of another folder, retry chains and model roles can still use a denied model.
 - The session says at its first prompt what stays open. The policy state is degraded when a denied item stays open.
 - When the first session closes, the other open sessions have no sphere rules until a new session starts. A session then gets the tool and model rules of its own folder back at its next prompt.
@@ -289,6 +293,8 @@ See [Simul keys](keys.md) for lane navigation and
 - See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)
   for the phone's menu height limit.
 - Reloading Simul can clear your scroll position and selection outside fields.
+- Press Return only once to jump to an agent. After the jump, the agent's
+  pane takes further presses, which can send a draft.
 - Simul counts a lane change as yours only if it is the agent's first
   change in the minute after your act on the card in Simul. After a later
   change, the open card follows the agent to its new lane. A prompt that
@@ -442,10 +448,11 @@ for history outside the project's folder.
   Mac shows it beside Simul until you close it. If the phone's Tern opens web
   links in the default browser, that browser cannot reach a run's address.
 - A message you typed before you resumed a session waits in Simul until omp
-  shows its field. If Simul cannot save that message to disk and then
-  reloads, the message can be lost. If Simul cannot clear it after omp took
-  it and then reloads, omp's field can get it twice. When two such messages
-  go to the clipboard a few seconds apart, the second replaces the first.
+  shows its field. If Simul reloads and cannot tell whether it filled the
+  field, it copies the message to the clipboard instead of inserting it again.
+  Check the field before you paste. Simul retries a failed copy after a
+  reload. If Simul stops between copying the message and recording success,
+  the retry can replace newer clipboard contents.
 - A Tern session with several projects supplies only one card without an agent, for its namesake or the project with the most panes.
 - A session Simul has not seen needs a local repository beside a known project's folder to supply a card without an agent.
 - Simul remembers up to 32 Tern sessions per window.
@@ -499,6 +506,10 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 - For a parked agent, or one in a closed window, Simul says that it is closed
   only after Tern has closed its pane. If the close fails or Simul cannot
   confirm it, the card shows again with its text.
+- If Simul cannot verify the working turn, it refuses **Close** for a parked
+  agent and **Close** or **Bring here** for an agent in a closed window.
+  Reopen the agent's window. A new turn can still start between Simul's
+  last check and the moment Tern closes the pane.
 - **Dismissed cards** set to **Return** does not bring back a parked card that Tern does not list. After you dismiss it, it stays in **Idle** until its agent ends another turn.
 - While the Mac is locked, Tern can report a new pane as having no tab even though Simul shows it in its lane.
 - The `simul_spawn` tool opens panes one at a time. Opening a tab another way can still overlap a spawn and leave a pane without a tab.
@@ -514,9 +525,10 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 
 See [Check delivery](../guide/replying.md#check-delivery) for what Simul can confirm.
 
-- `Delivery not confirmed` means omp reported nothing about the text for
-  60 seconds, or its reports stopped for 60 seconds (omp quit). Resending
-  can duplicate a message.
+- `Delivery not confirmed` can mean that omp reported nothing about the text
+  for 60 seconds or stopped reporting for 60 seconds. It can also mean that
+  [another window did not answer](troubleshooting.md#another-window-does-not-answer)
+  within 30 seconds. Resending can duplicate a message.
 - A command that you send while the agent works also ends in
   `Delivery not confirmed` when the agent moves to another session (`/new`,
   `/resume`) in that turn. omp drops what it queued, but reports the same for
@@ -695,8 +707,8 @@ Use the dialog controls instead of the reply field.
   approve it in the pane. It shows a bash command in omp's Pseudo view, as the pane does
   by default. A character that hides or reorders text shows as its code, such
   as `‹U+202E›`.
-- When one message asks for the same call twice, the card can say after the
-  first answer that omp still asks. The second call needs its own answer.
+- Two tool calls or confirmations in a row can look the same. If the card
+  says that omp still asks, check the pane before you answer again.
 - omp's prompt for a pasted secret shows only in the pane. omp does not report
   it, so the agent's card does not change.
 - A form shows up to 40 questions. The rest need the pane.

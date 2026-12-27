@@ -195,10 +195,24 @@ The CLI changes files on disk and prints JSON. Use
 [**Move folder** in Checks](project-page.md#move-a-project-folder) to have
 Simul stop and resume agents as part of the move.
 
+If you plan a move with `--sphere` and `--projects-folder`, give `apply`
+the same sphere name and projects folder. For example, suppose the `work`
+sphere has `new` as its projects folder. Save the plan outside `old/app`:
+
+```sh
+simul move plan --from old/app --to new/app --sphere work --projects-folder new --json > plan.json
+```
+
+Review `plan.json`. To go ahead, run this command from the same folder with a new execution ID:
+
+```sh
+simul move apply --plan plan.json --exec-id move-app --sphere work --projects-folder new --json
+```
+
 | Command | What it does |
 | --- | --- |
-| `simul move plan --from SRC --to DST --json` | Preview a folder move without writing. Use `--projects FILE` to include a JSON list of other project folders, and `--search-ms MS` (up to 30000) to let the file search run longer than 3 seconds. |
-| `simul move apply --plan FILE --exec-id ID --json` | Apply a saved plan and record the outcome. Use `--only ID` with the same execution ID to retry a named change after a successful folder move. |
+| `simul move plan --from SRC --to DST [--sphere NAME --projects-folder PATH] --json` | Preview a folder move without writing. Use `--projects FILE` to include a JSON list of other project folders, and `--search-ms MS` (up to 30000) to let the file search run longer than 3 seconds. |
+| `simul move apply --plan FILE --exec-id ID [--sphere NAME --projects-folder PATH] --json` | Apply a saved plan and record the outcome. Use `--only ID` with the same execution ID to retry a named change after a successful folder move. |
 | `simul move check --plan FILE --json` | Check what still needs attention after the folder move. |
 | `simul move status --exec-id ID --json` | Read the recorded outcome for a folder move. |
 | `simul move seal --exec-id ID --json` | End a pending folder move whose run has stopped, without touching the folders. Simul records that the move did not happen, or that its outcome is unknown when the move may have started. |

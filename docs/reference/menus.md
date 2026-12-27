@@ -56,7 +56,9 @@ such as **Copy card text**.
 | **Dismiss** | Move an agent from **Needs you** to **Idle** without closing its pane. An agent that works but waits for you to act outside the chat goes back to **Working**. The × on the card closes the agent instead. |
 | **Wake: back to needs you** | Put a snoozed agent back in the queue. |
 | **Restart on omp** *version* | Restart an idle agent on an older omp at once. If it has background jobs or subagents, a sheet asks first. If Simul does not know the target version, it shows **Restart on newer omp**. |
-| **Restart for live details** | Restart an idle omp that runs without Simul's extension. A sheet asks first, because Simul cannot check for background jobs or subagents. A dim line, **Runs without Simul's extension**, gives the reason. While the agent works, only that line shows. See [Add the omp feed](../install.md#add-the-omp-feed). |
+| **Restart for live details** | Restart an idle omp that runs without Simul's extension. The menu says **Runs without Simul's extension**. Simul asks first because it cannot check for background jobs or subagents. |
+| **Review restart** | Check the restart options for an idle omp when Simul cannot tell if its profile loads the extension. |
+| **Install guide** | Open [Add the omp feed](../install.md#add-the-omp-feed) when the profile lacks the extension or Simul cannot check it. |
 | **Restart it (Tern stopped drawing it)** | Restart an omp pane that Tern does not draw: at once while it is idle and has no background jobs or subagents; otherwise the restart sheet asks first. In **Needs you**, use **Restart** on the card. |
 | **Join parent's crew** | Makes a child that reports to you report to its parent, which becomes its lead. |
 | **Leave crew (reports to you)** | Makes a child that reports to its parent report to you instead. |

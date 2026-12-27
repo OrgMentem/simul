@@ -4,11 +4,10 @@ With omp 19 or later, you can answer a dialog on the agent's card in the
 [Agents view](agents-view.md), on the Mac or phone. Simul sends selector
 picks at once. A form keeps edits on the card until you submit it.
 
-Above the question, one line folds what the agent wrote since your last
-answer. It shows how many messages there are and the first sentence of the
-newest. Click or tap the line to read them, each with its time. When the
-question has little context of its own, the agent's last message stays open
-under the line.
+When the card shows the conversation, it opens at the question. Scroll up
+to see your message and the agent's steps in that turn. If a line shows a
+message count, click or tap it to read those messages. When the question
+gives little context, the agent's message with the question stays open.
 
 ![An open card with omp's question and options](../assets/screenshots/dialog-drawer.png)
 
@@ -133,9 +132,11 @@ checks delivery as follows:
   card.
 - A newer answer to the same pane confirms the earlier one, even if quick
   answers bring the original question back between checks.
-- If the dialog stays the same for 5 seconds, Simul reports
-  `omp did not take the answer`. For a tool call, it says that omp still
-  asks, because a second, equal call can wait.
+- If omp starts a new wait for the same confirmation, Simul counts the
+  first answer as received.
+- After 5 seconds without a change, Simul reports `omp did not take the answer`.
+  For a tool call or confirmation, it says that omp still asks. Check the
+  pane before you answer again: a second request can look the same.
 
 For a form submission, Simul gives omp 20 seconds to take the answers.
 If it still waits after that, it reports `omp did not take the answers in time`.

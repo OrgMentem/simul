@@ -260,7 +260,8 @@ agents on every host that your windows show.
   installed there, turn the setting on there too.
 - A window carries the messages. It must be open, and show the omp there.
 - If no window takes a message within 20 seconds, or the other agent has
-  ended, the sending agent is told so. A hibernated agent wakes.
+  ended, Simul tells the sending agent. To wake a hibernated agent, the
+  receiving host needs `flock` or Perl.
 
 ### Add spheres to omp
 

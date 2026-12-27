@@ -30,6 +30,42 @@ jobs:
         run: pip install -r docs/requirements.txt
       - name: Build site
         run: zensical build
+      - name: Check local links in the built changelog
+        run: |
+          python - <<'PY'
+          import re
+          from html.parser import HTMLParser
+          from pathlib import Path
+          from urllib.parse import urljoin
+
+          class Page(HTMLParser):
+              def __init__(self, path):
+                  super().__init__()
+                  self.ids = set()
+                  self.links = set()
+                  self.feed((Path("site") / path / "index.html").read_text())
+                  self.close()
+
+              def handle_starttag(self, tag, attrs):
+                  attrs = dict(attrs)
+                  if "id" in attrs:
+                      self.ids.add(attrs["id"])
+                  if tag == "a" and attrs.get("href"):
+                      self.links.add(urljoin("/simul/changelog/", attrs["href"]))
+
+          links = Page("changelog").links
+          source = Path("CHANGELOG.md").read_text()
+          targets = set(re.findall(r"(?:\]\(|\]: )docs/([^\s#)]+)\.md#([^\s)]+)", source))
+          if not targets:
+              raise SystemExit("No local changelog targets found")
+          pages = {path: Page(path) for path in {path for path, _ in targets}}
+          for path, anchor in sorted(targets):
+              url = f"/simul/{path}/#{anchor}"
+              if url not in links:
+                  raise SystemExit(f"Missing link from changelog: {url}")
+              if anchor not in pages[path].ids:
+                  raise SystemExit(f"Missing target: {url}")
+          PY
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5
         with:
           path: site

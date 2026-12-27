@@ -221,9 +221,13 @@ acts. It asks you to review the new plan if:
   manual work you finish. A check also passes if it no longer applies.
 - If **Simul could not verify the folder move** appears, choose **Recover**.
   Simul compares the old and new session folders with the saved session records.
-  If every session matches, Simul finishes the move without asking.
-  Otherwise, check the paths and session counts before you confirm the move.
-  Do not retry the move or delete `.project-move-incomplete.json`.
+  If Simul can verify the move, it finishes without asking. If it asks for
+  confirmation, check the paths and session counts first.
+  Do not repeat the move or delete `.project-move-incomplete.json`.
+- After a move, Simul needs the original folder at the new path and the
+  destination's original parent folder. If either is missing or a replacement,
+  put the original back before Simul can finish repairs and resume agents.
+  If a repair needs a disconnected worktree, reconnect it before you retry.
 
 If a provider still holds the folder, the stopped agents wait. Open **Projects**
 in Simul or Spheres to find the check, even before the project list loads.

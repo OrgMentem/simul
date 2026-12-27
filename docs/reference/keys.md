@@ -202,7 +202,7 @@ Model and thinking chords show omp's defaults; your omp keybindings file takes p
 
 | Keys | Does |
 | --- | --- |
-| `⇥` `←` `→` | Cancel or confirm (starts on confirm) |
+| `⇥` `←` `→` | Switch buttons (m menu: Cancel first) |
 | `⏎` | Do the chosen button |
 | `esc` | Cancel |
 

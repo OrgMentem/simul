@@ -142,10 +142,14 @@ list, which restores the actions.
 
 ## Another window does not answer
 
-`not sent: window 2 does not answer` means Simul did not get an answer from
-the other window within 30 seconds and keeps your reply draft. `Not done:
-window 2 does not answer` means Simul lacks confirmation for another action.
-Check the agent in the other window before you repeat either action.
+After 30 seconds without an answer from the other window, Simul shows
+`Delivery not confirmed` for a reply. For a dialog answer, a take-back or
+a rewind, the notice names the action that Simul cannot confirm. For
+**Close** or **Restart**, it says `Simul cannot confirm the action. Check the agent before trying again`.
+
+If the other window starts a restart or close but gives no result for two
+minutes, Simul cannot confirm the outcome either. Check the agent in that
+window before you resend a reply or repeat an action.
 
 ## A reply shows a delivery notice
 
@@ -157,7 +161,7 @@ send again to avoid a duplicate.
 | `Not sent: …` | Simul did not send the reply. Read the reason. |
 | `Not sent: omp put it back in its composer` | omp did not take the text, and it is in omp's own field: you took it back there (`⌥↑`, `esc`), or omp refused it (for example, it has no key for its model). Check that field. |
 | `Not delivered: …` | Tern reported a delivery error. Read the reason. |
-| `Delivery not confirmed` | omp reported nothing about the reply, or, for a command, its outcome. Simul keeps the draft and does not retry. |
+| `Delivery not confirmed` | Simul lacks confirmation from the agent or its window. For a command, Simul may lack the outcome. Simul keeps the draft and does not retry. |
 
 When omp refuses a reply, Simul can reopen the card or show the agent's name
 and reason in the dock.

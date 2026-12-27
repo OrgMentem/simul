@@ -28,8 +28,9 @@ Under these rows, a line says when omp agents run without Simul's extension.
 Their cards show no live to-dos, cache or suggested replies. **Review** lists
 them and restarts the idle ones. They load the extension if their omp profile
 has it. A restart stops background jobs and subagents, and Simul cannot check
-for them without the extension. If no omp has the extension, **Install guide**
-opens [Add the omp feed](../install.md#add-the-omp-feed).
+for them without the extension. If a profile lacks the extension or Simul
+cannot check it, **Install guide** opens [Add the omp feed](../install.md#add-the-omp-feed).
+Simul can show both buttons when agents use different profiles.
 
 Automatic installation requires both versions to have three numeric parts.
 The major numbers must match, and the version must be newer.
@@ -374,7 +375,11 @@ Leaving an empty search that you did not move through changes nothing.
 
 A value that Simul cannot save stays in its field with the reason, and a
 notice names it if the sheet closed. Open the field again to correct it. A
-reload of Simul drops a value that was not saved.
+reload of Simul drops a value that was not saved, except in a quick action.
+
+If a quick action has more than one unsaved draft, its editor opens with the
+newest. **Next draft** shows another one and keeps the draft you leave. It
+does not save either draft.
 
 If another window moved the quick action that you edit, your edit saves to
 it. If another window changed its button text or message, or removed it,

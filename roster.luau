@@ -10410,12 +10410,14 @@ tern.block.define("roster", {
 			if box ~= nil and agent ~= nil and command.value ~= nil then
 				local path = card_path(roster, agent) .. box.suffix
 				local flash = roster.scroll_flash
+				local redraw = require("./lib/v_history").release_step(roster.ui, agent.pane)
 				if flash == nil or flash.pane ~= agent.pane then
 					flash = { pane = agent.pane, until_ms = 0 }
 					roster.scroll_flash = flash
-					cx:render()
+					redraw = true
 				end
 				flash.until_ms = tern.now() + 1200
+				if redraw then cx:render() end
 				local ops: { any } = {}
 				for _ = 1, command.n or 1 do table.insert(ops, { "scroll", path, command.value }) end
 				cx:frame(ops)

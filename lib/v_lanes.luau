@@ -41,7 +41,7 @@ local layouts: { [C.Ui]: Layout } = setmetatable({}, { __mode = "k" }) :: any
 -- panel; per block like `layouts`, never saved) and when it took that shape
 -- (ViewCtx.now_ms): the renders of the next GLIDE_MS move every lane at once
 -- (Lanes.render).
-type Shape = { key: string, at: number?, pane: number?, box: string?, first: number?, upto: number? }
+type Shape = { key: string, at: number?, pane: number?, path: string?, box: string?, first: number?, upto: number? }
 local shapes: { [C.Ui]: Shape } = setmetatable({}, { __mode = "k" }) :: any
 -- The lane glide's time (ms): Carousel.MS without its linger.
 local GLIDE_MS = 220
@@ -505,13 +505,16 @@ function Lanes.render(ctx: C.ViewCtx): any
 	local upto = if text ~= nil then text.upto else nil
 	local was = shapes[ctx.ui]
 	local now = ctx.now_ms
-	if was == nil or was.key ~= shape or (was.pane == pane
+	-- Moving the open card to another lane also gives it a new text box.
+	-- That is a real move, not a step inside the card.
+	local same = was ~= nil and was.pane == pane and was.path == ctx.open_path
+	if was == nil or was.key ~= shape or (same
 		and (was.box ~= box or was.first ~= first or was.upto ~= upto)) then
-		shapes[ctx.ui] = { key = shape, at = now, pane = pane, box = box, first = first, upto = upto }
+		shapes[ctx.ui] = { key = shape, at = now, pane = pane, path = ctx.open_path, box = box, first = first, upto = upto }
 		return lanes
 	end
-	if was.pane ~= pane then
-		was.pane, was.box, was.first, was.upto = pane, box, first, upto
+	if not same then
+		was.pane, was.path, was.box, was.first, was.upto = pane, ctx.open_path, box, first, upto
 	end
 	local settled = now == nil or was.at == nil or now < was.at or now - was.at >= GLIDE_MS
 	if settled and (ctx.carousel == nil or ctx.carousel.roll == nil) and not hand_motion(ctx, list) then

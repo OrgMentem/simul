@@ -420,10 +420,11 @@ for history outside the project's folder.
 - The time on a history line shows the last write to the session, which can precede the close.
 - On the phone, a new agent's tab opens on the Mac. The same applies when
   you [resume a past session](../guide/find-sessions.md#resume-a-past-session).
-- With more than one Tern window open on the Mac, **Open pane** on the phone
-  can show the pane you opened there before, or return to it later. Tern then
-  keeps the earlier request of the other window. Select the agent's tab in
-  Tern's sidebar.
+- Tern 1.0.4 can repeat an old pane jump when the phone reconnects, even
+  after you choose another tab. With several Mac windows, an earlier jump
+  can also take the place of a new one. Simul uses Bun on the host to clear
+  its own jumps on Tern protocol 98. If a jump persists, switch tabs on the
+  Mac to update the layout, then select the tab you want on the phone.
 - [**Return after a message**](../guide/phone.md#open-an-agents-pane) does not
   bring the phone back from an agent of another Tern window, or from a pane
   that has the size of a computer's, as on a tablet. Simul cannot see which

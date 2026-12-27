@@ -23,7 +23,7 @@ end
 -- `tern`: every command's words; `answer` is what `inspect` says. `before`
 -- runs while the inspect is under way.
 local function api(answer: any, before: (() -> ())?): any
-	local a = { runs = {} }
+	local a = { runs = {}, plugin = { dir = "/plugin" } }
 	a.kv = { get = function() return "/opt/tern" end }
 	a.json = { decode = function() return answer end }
 	a.process = { run = function(argv, _, done)
@@ -43,10 +43,11 @@ do
 	r.list.agents[1].user_prompt_at = 130
 	local a = api(info(PHONE, true))
 	WayBack.look(a, r, 131, none)
-	check("your message in the pane brings the phone back to this Simul", #a.runs == 2 and a.runs[2] == FOCUS, table.concat(a.runs, "; "))
+	check("your message in the pane brings the phone back to this Simul", a.runs[2] == FOCUS, table.concat(a.runs, "; "))
+	check("the return to Simul also clears its jump", #a.runs == 3 and string.find(a.runs[3], "/tools/clear-reveal.ts  " .. tostring(SIMUL), 1, true) ~= nil)
 	r.list.agents[1].user_prompt_at = 140
 	WayBack.look(a, r, 141, none)
-	check("a second message does not", #a.runs == 2 and r.way_back == nil)
+	check("a second message does not", #a.runs == 3 and r.way_back == nil)
 end
 
 for name, answer in {

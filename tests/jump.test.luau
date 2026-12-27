@@ -102,13 +102,15 @@ end
 -- The phone: Tern's own `focus`, run in the block.
 do
 	local function api(opts: any): any
-		local a = { runs = {} }
+		local a = { runs = {}, plugin = { dir = "/plugin" }, warnings = {} }
+		a.log = { warn = function(message) table.insert(a.warnings, message) end }
 		a.kv = { get = function(key: string) return if key == "tern" then opts.cli else nil end }
 		a.fs = { exists = function() return false end }
 		a.getenv = function() return "/home" end
 		a.process = { run = function(argv, options, done)
 			if opts.no_start then error("no such file", 0) end
 			table.insert(a.runs, table.concat(argv, " ") .. " " .. tostring(options.timeout_ms))
+			if #a.runs == 2 and opts.cleanup_failed then error("no process", 0) end
 			done(opts.result or { status = 0, stdout = "", stderr = "" })
 		end }
 		return a
@@ -120,8 +122,12 @@ do
 	end
 	local CLI = "/opt/tern"
 	local a, said = follow({ cli = CLI, window = "2" })
-	check("the phone's jump has Tern focus the pane in its window", #a.runs == 1 and a.runs[1] == "/opt/tern focus " .. tostring(AGENT) .. " --window 2 5000" and #said == 0, a.runs[1])
-	_, said = follow({ cli = CLI, result = { status = 1, stderr = "tern focus: block 5 is in no tab\nmore" } })
+	check("the phone's jump has Tern focus the pane in its window", a.runs[1] == "/opt/tern focus " .. tostring(AGENT) .. " --window 2 5000" and #said == 0, a.runs[1])
+	check("only that window and pane lose the repeated jump", #a.runs == 2 and string.find(a.runs[2], "/tools/clear-reveal.ts 2 " .. tostring(AGENT) .. " ", 1, true) ~= nil)
+	a, said = follow({ cli = CLI, cleanup_failed = true })
+	check("cleanup failure warns but the pane opened", #a.warnings == 1 and #said == 0)
+	a, said = follow({ cli = CLI, result = { status = 1, stderr = "tern focus: block 5 is in no tab\nmore" } })
+	check("a refused jump leaves the layout alone", #a.runs == 1)
 	check("Tern's refusal is said, in its first line", #said == 1 and said[1] == "block 5 is in no tab")
 	_, said = follow({ cli = CLI, result = { status = -1, stderr = "", timed_out = true } })
 	check("no answer is said", #said == 1 and said[1] == "Tern did not answer")

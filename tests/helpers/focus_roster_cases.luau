@@ -906,7 +906,7 @@ function Cases.boundaries(R)
 		local ran,links=tap(1,"101")
 		check("a jump from the Mac's window opens the link alone",ran==0 and links=="101",links)
 		ran,links=tap(7,"101")
-		check("a jump from the phone focuses the pane, without a link",ran==1 and links=="" and runs[1]=="/opt/tern focus 101 --window ",tostring(runs[1]))
+		check("a jump from the phone focuses the pane, without a link",ran==2 and links=="" and runs[1]=="/opt/tern focus 101 --window ",tostring(runs[1]))
 		check("the pane opened on the phone has a way back",r.way_back~=nil and r.way_back.pane==101)
 		H.block.event(r,{ev="action",id="main.app",act="nothing",client=7},H.cx)
 		check("your next tap in Simul ends it",r.way_back==nil)
@@ -941,7 +941,7 @@ function Cases.boundaries(R)
 		ran,links=enter(1)
 		check("⏎ in a narrow Mac pane opens the link, with a phone attached",ran==0 and links=="101",ran.." "..links)
 		ran,links=enter(7)
-		check("⏎ after a tap on the phone focuses the pane",ran==1 and links=="",ran.." "..links)
+		check("⏎ after a tap on the phone focuses the pane",ran==2 and runs[1]=="/opt/tern focus 101 --window " and links=="",ran.." "..links)
 		H.cx.cols,H.cx.rows,clients.phone=cols,rows,phone
 		clients.kinds,H.tern.process.run,H.values.tern=was,run,cli
 	end

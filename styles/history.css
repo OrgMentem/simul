@@ -33,19 +33,37 @@
 				& > :is(.ar-hist-from, .ar-hist-mine) { z-index: auto; }
 			}
 		}
-		/* The thumb still owns the whole hit area. The ticks stay put when it fades. */
-		& > .ar-hist-marks {
-			position: absolute; inset: 9px 3px 10px auto; width: 7px; z-index: 1; pointer-events: none;
-			display: none; flex-direction: column;
+		/* Pin the last row's bottom to the top and paint the marks below
+		   it. Otherwise the strip scrolls away over the bottom padding or
+		   the reach of a short question. Take back the row, gap and 8px of
+		   top padding. Leave the outer 12px for Tern's scrollbar. Buttons
+		   that reach into the next 12px take the press before the marks. */
+		& > [data-role=ar-card-text] > .sf-scroll-view > .ar-hist-marks {
+			--hm: calc(var(--hv, 64px) - 19px);
+			position: sticky; bottom: calc(100% - 1px); height: var(--hm); transform: translateY(100%);
+			margin: calc(-1 * var(--hm) - var(--hg) - 8px) -12px 8px 0;
+			align-self: flex-end; width: 12px; flex: none; z-index: 0; pointer-events: none;
+			display: none; flex-direction: column; overflow-anchor: none;
+			html.tn-touch & .ar-hist-jump { max-height: 24px; }
 			& > div { position: relative; flex-basis: 0; min-height: 0; }
-			& > .ar-hist-tick::before {
-				content: ''; position: absolute; right: 0; top: 0; width: 5px; height: 2px; border-radius: 999px; background: var(--t3);
+			& .ar-hist-jump {
+				position: absolute; top: 0; right: 0; width: 100%; height: 100%; max-height: 18px;
+				padding: 0; background: none; overflow: hidden; pointer-events: auto; cursor: pointer;
+				&::before { content: ''; position: absolute; right: 0; top: calc(50% - 1px); width: 5px; height: 2px; border-radius: 999px; background: var(--t3); }
 			}
-			& > .is-cur::before { width: 7px; background: var(--accent); }
+			& .is-cur > .ar-hist-jump::before { width: 7px; background: var(--accent); }
+			& .ar-hist-jump:is(:hover, :focus-visible, :active)::before { width: 100%; height: 3px; background: var(--accent); }
 		}
-		& > .can {
-			& + .ar-hist-marks:not(.is-short), &:has(> .sf-scroll-view.down) + .ar-hist-marks { display: flex; }
-			&:has(+ .ar-hist-marks) > .sf-scroll-bar > .sf-scroll-thumb { background: rgb(from var(--t1) r g b / 24%); }
+		& > [data-role=ar-card-text].can {
+			& > .sf-scroll-view:has(> .ar-hist-marks) {
+				padding-right: 24px;
+				& > .ar-hist-marks:not(.is-short), &.down > .ar-hist-marks { display: flex; }
+				& :is(.ar-hist-mine, .ar-hist-since) > :not(.ar-hist-hold), & .ar-hist-from > .ar-hist-lead { z-index: 1; }
+				/* A dialog pads its own parts. Do not charge that inset twice. */
+				& > .ar-hist-old > .ar-hist-turn, & > .ar-card-body { padding-right: 0; }
+				& > .ar-prompt { margin-right: 0; min-width: calc(100% - 12px); }
+			}
+			&:has(> .sf-scroll-view > .ar-hist-marks) > .sf-scroll-bar > .sf-scroll-thumb { background: rgb(from var(--t1) r g b / 24%); }
 		}
 		& .sf-scroll-jump { display: none; }
 		/* The field behind the text while you type (cards.css) adds no gap. */
@@ -203,7 +221,7 @@
 
 	/* A step: the text comes from where it was. */
 	& .ar-hist-e.is-from-up :is(.ar-hist-turn, .ar-hist-mine) > :not(.ar-hist-hold) { animation: ar-hist-up 200ms ease-out; }
-	& .ar-hist-e.is-from-down :is(.ar-hist-turn > :not(.ar-hist-hold), .ar-hist-mine > :not(.ar-hist-hold), .ar-hist-lead > *, .ar-hist-since > :not(.ar-hist-hold), .ar-hist-start ~ :not(.ar-hist-old):not(.ar-hist-dock)) { animation: ar-hist-down 200ms ease-out; }
+	& .ar-hist-e.is-from-down :is(.ar-hist-turn > :not(.ar-hist-hold), .ar-hist-mine > :not(.ar-hist-hold), .ar-hist-lead > *, .ar-hist-since > :not(.ar-hist-hold), .ar-hist-start ~ :not(.ar-hist-old, .ar-hist-dock, .ar-hist-marks)) { animation: ar-hist-down 200ms ease-out; }
 	& .ar-hist-e.is-quick :is(.ar-hist-turn > :not(.ar-hist-hold), .ar-hist-mine > :not(.ar-hist-hold), .ar-hist-lead > *, .ar-hist-since > :not(.ar-hist-hold), .ar-hist-start ~ *) { animation-duration: 110ms; }
 }
 /* The rewind's buttons in a narrow lane. */
@@ -242,6 +260,7 @@
 	.sf-main[data-surface='plugin.simul.roster'] .ar-card :is(.ar-hist-e *, .ar-hist-pill, .ar-hist-pop, .ar-hist-takes, .ar-rwc-bar) { animation: none; }
 }
 /* The box's height, in steps of 32px. */
+@container (min-height: 96px) { .ar-hist-e .sf-scroll-view { --hv: 96px; } }
 @container (min-height: 128px) { .ar-hist-e .sf-scroll-view { --hv: 128px; } }
 @container (min-height: 160px) { .ar-hist-e .sf-scroll-view { --hv: 160px; } }
 @container (min-height: 192px) { .ar-hist-e .sf-scroll-view { --hv: 192px; } }

@@ -2730,6 +2730,8 @@ do
 		elseif name == "stream-pick" then
 			local id = string.match(value or "", "^%d+:(%a+)$")
 			ok = id == "prompt" or id == "plan" or id == "activity"
+		elseif name == "hist-prompt" then
+			ok = string.match(value or "", "^%d+:[1-9]%d*$") ~= nil
 		elseif name == "hist-rewind" then
 			-- The rewind to before a message (lib/v_history.luau).
 			ok = string.match(value or "", "^%d+$") ~= nil or string.match(value or "", "^%d+:%d+:%d+$") ~= nil

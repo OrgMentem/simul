@@ -138,6 +138,11 @@ function Cases.run(R)
 		draw()
 		H.clock += 1000
 	end
+	local mark = Fake.by_class(draw(), "ar-hist-jump")[2]
+	local name, value = string.match(Fake.act(mark) :: string, "^([^=]+)=(.+)$")
+	act(name, value)
+	check("a press on the second mark brings the second prompt to the top of this card",
+		ui.open == 101 and has("Question 2") and box().at == 2 and #Fake.by_class(draw(), "is-landing") == 1)
 	act("hist-new", "101")
 	settle()
 	key("up", { alt = true, shift = true })

@@ -41,7 +41,7 @@ local function card(title: string, live: any, given: any?): Card
 	function self.detail()
 		local l = self.live
 		return { pane = 7, text = l.text, stream = { items = {}, omitted = 0, whole = true, prompt = l.prompt, started = l.started,
-			answers = l.answers, answers_at = l.answers_at, start_irc = l.irc } }
+			answers = l.answers, answers_at = l.answers_at, answers_cancelled = l.answers_cancelled, start_irc = l.irc } }
 	end
 	function self.draw()
 		local ctx = { now = self.now or NOW, ui = self.ui, history = self.source, detail = self.detail(), open_path = self.path }
@@ -55,7 +55,7 @@ local function card(title: string, live: any, given: any?): Card
 		-- Tern refuses a whole view for it.
 		local twice = Fake.duplicate_key(U.div("", self.kids)) or Fake.duplicate_key(U.div("", { body }))
 		if twice ~= nil then check("no two children of a node have the same key", false, twice) end
-		self.box = U.el("div", body.p, { U.node("scroll", { key = "inner", stick = "end" }, body.c) })
+		self.box = U.el("div", body.p, { U.node("scroll", { key = "inner", stick = "end" }, table.clone(body.c)) })
 		V.boxed(ctx, self.agent, self.box)
 		self.last_body = body
 		V.after(self.hands(), self.path, body)
@@ -129,6 +129,11 @@ local function has(body, words: string): boolean
 end
 local function button_with(root, act: string): any
 	return Fake.find(root, function(n) return Fake.act(n) == act end)
+end
+local function press_mark(c: Card, index: number)
+	local jump = Fake.by_class(c.box, "ar-hist-jump")[index]
+	local act, value = string.match(Fake.act(jump) :: string, "^([^=]+)=(.+)$")
+	return c.act(act, value)
 end
 local function item_with(root, words: string): any
 	return Fake.find(root, function(n) return (Fake.has_class(n, "ar-prompt") or Fake.has_class(n, "ar-hist-line")) and string.find(Fake.text(n), words, 1, true) ~= nil end)
@@ -290,10 +295,42 @@ do
 	check("the original prompt above an answer belongs to the newest mark",
 		newest_start(c) < 1700 / 3000 and Fake.has_class(ticks(c)[3], "is-cur"))
 
+	press_mark(c, 3)
+	c.scroll(1600, 3000)
+	check("the newest mark jumps to the prompt before the answers and measures from there",
+		has(began(c.body)[1], big) and not has(began(c.body)[1], "Ready?") and math.abs(newest_start(c) - 1600 / 3000) < 0.001)
+
+	c.path = "page.card7"
+	check("a move to another page keeps the original prompt above the answers in sight", has(began(c.draw())[1], big))
+	c.agent.state, c.kind = "working", "ar-card-body ar-s-body"
+	c.act("hist-to", "7:2")
+	local body = c.act("hist-step", nil, 1)
+	check("an ordinary step returns to the running work, not the prompt above the answers",
+		has(began(body)[1], "Ready?") and not has(began(body)[1], big) and has(Fake.by_key(body, "join"), big))
+
+	for _, cancelled in { true, false } do
+		local delayed = pair("delayed", "First", "Second", { prompt = "Original", text = LONG, started = NOW - 600,
+			answers = if cancelled then nil else { { question = "Ready?", answer = "Yes" } }, answers_cancelled = cancelled, answers_at = NOW - 500 })
+		local pages = delayed.source.pages
+		delayed.source.pages = {}
+		delayed.draw()
+		check("a missing original prompt offers no jump to the answers or cancellation", #ticks(delayed) == 0)
+		delayed.source.pages, delayed.source.wanted = pages, {}
+		delayed.draw()
+		delayed.settle()
+		check("once the page arrives, its mark shows the original prompt", has(began(press_mark(delayed, #ticks(delayed)))[1], "Original"))
+	end
+
 	c = pair("sender", "[PLAN session] Run the checks.", "My question")
 	c.draw()
 	c.settle()
 	check("a sender prefix still excludes an agent message when the index says you", #ticks(c) == 2 and ticks(c)[1].p.key == "t2")
+	body = press_mark(c, 1)
+	check("a gap before the first mark does not send a press to the agent's turn",
+		has(began(body)[1], "My question") and not has(began(body)[1], "Run the checks."))
+	body = press_mark(c, 2)
+	check("the newest mark returns to the prompt and leaves quick replies available",
+		has(began(body)[1], ledger.prompt) and not Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
 
 	c = card("LEDGER", ledger)
 	c.draw()
@@ -321,6 +358,20 @@ do
 	c.source = Turns.source("s1", "ATLAS", atlas, NOW)
 	body = c.draw()
 	check("when it comes while you read, the box and your place stay", body.p.key == "body" and has(body, "The search is checked."))
+end
+
+do
+	local c = card("LEDGER", ledger)
+	local source = c.source
+	c.source = nil
+	c.draw()
+	press_mark(c, 1)
+	c.source = source
+	c.draw()
+	c.settle()
+	check("the index gives a live prompt its number and restores the turns above it",
+		#turns(c.body) > 0 and Fake.by_class(c.box, "is-cur")[1].p.key == "t27")
+	check("a step up after that jump goes to the immediately previous turn", has(began(c.act("hist-step", nil, -1))[1], "Show me the rollback"))
 end
 
 -- What the card drew before the index came has no number yet: the first one it gives counts.
@@ -381,6 +432,19 @@ do
 	c.source = with(more)
 	local body = c.draw()
 	check("a rewind opens at the message that was there for the key", #Fake.by_class(body, "is-pick") == 1 and has(Fake.by_class(body, "is-pick")[1], "Check the export.") and c.ui.sheet.to == own.id)
+
+	c = card("LEDGER", ledger, with(table.move(whole.index.turns, 1, n - 1, 1, {})))
+	c.draw()
+	c.settle()
+	press_mark(c, #Fake.by_class(c.box, "ar-hist-jump"))
+	c.source = with(more)
+	c.draw()
+	c.ui.sheet = { kind = "rewind", card = true, pane = 7 }
+	V.opening(c.ui, 7)
+	body = c.draw()
+	local picked = Fake.by_class(body, "is-pick")
+	check("when an index catches up after a jump, the rewind still targets that live prompt",
+		c.ui.sheet.to == own.id and #picked == 1 and has(picked[1], ledger.prompt))
 end
 do
 	-- One message of yours, then only agents': the card opened before the index.
@@ -684,6 +748,10 @@ do
 	local c = card("LONG", { prompt = "Turn 300", started = NOW - 100, text = "Reply 300" }, source)
 	c.draw()
 	check("a long session draws the turns near its end", #turns(c.settle()) == V.JOIN)
+	local target = 300 - V.JOIN
+	local selected = press_mark(c, 1)
+	check("the first mark on a later page goes to its absolute turn, not turn one",
+		string.match(numbers(began(selected)[1]), "^" .. target .. " ") ~= nil and has(began(selected)[1], "Turn " .. target))
 	c.act("hist-to", "7:1")
 	local body = c.settle()
 	check("a jump to its first turn does not draw all that follows", #turns(body) <= V.JOIN + 3 and numbers(body) ~= "" and not has(body, "Turn 300"))
@@ -860,6 +928,10 @@ do
 	c.act("hist-rewind", "7")
 	check("the newest message's button marks that one", Fake.has_class(item_with(c.body, "Check the export."), "is-pick") and c.body.p.key == "body")
 	check("the cut that is drawn is one to go to", V.shown(c.ui, 7))
+	local before = c.body.p.key
+	local here = press_mark(c, #Fake.by_class(c.box, "ar-hist-jump"))
+	check("pressing the selected prompt in a rewind brings it back into view without changing the cut",
+		here.p.key ~= before and Fake.has_class(here, "is-landing") and Fake.has_class(item_with(here, "Check the export."), "is-pick"))
 	V.move(c.ui, 7, -1, c.hands())
 	check("one that moved since is not, until it is drawn", not V.shown(c.ui, 7))
 	c.draw()
@@ -1110,6 +1182,9 @@ do
 	check("reading that work keeps the newest prompt's mark", #ticks > 1 and Fake.has_class(ticks[#ticks], "is-cur"))
 	c.scroll(200, 9000)
 	check("above it, an older prompt's mark lights", not Fake.has_class(Fake.by_class(c.box, "ar-hist-tick")[#Fake.by_class(c.box, "ar-hist-tick")], "is-cur"))
+	body = press_mark(c, #ticks)
+	check("the last mark targets the prompt above the work, not the question, and keeps the field path",
+		body.c[2].p.key == "start" and has(body.c[3], "Compare the ways.") and body.c[#body.c].p.key == "ask")
 	c = asking({ prompt = "Compare the ways.", started = NOW - 60, nodes = nodes }, { session = "s1", pages = {}, wanted = {}, ran = false })
 	c.draw()
 	body = c.settle()

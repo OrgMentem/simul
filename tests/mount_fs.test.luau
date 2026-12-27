@@ -286,6 +286,9 @@ do
 	w.files["/u/wt/www-fix/src/."] = "dir"
 	w.now += MountFs.SOURCES_MS
 	check("a checkout of a linked worktree is the main checkout's project", look("/u/checkouts/so-1/src") == "www /u/work/www/src true false", look("/u/checkouts/so-1/src"))
+	w.files["/u/wt/www-fix/branch/only/."], w.files["/u/work/www/."] = "dir", "dir"
+	check("a folder that the main checkout lacks stands for the nearest one it has", look("/u/checkouts/so-1/branch/only") == "www /u/work/www true false",
+		look("/u/checkouts/so-1/branch/only"))
 	state("/u/work/notes")
 	w.fs.forget_checkout("/u/checkouts/so-1")
 	check("a name that comes back has its new source, also without Git", look("/u/checkouts/so-1") == "notes /u/work/notes true false", look("/u/checkouts/so-1"))

@@ -320,14 +320,22 @@ function MountFs.of(api: any): any
 		local misses = out.misses
 		local source = out.source(cwd)
 		local checkout = out.checkout(cwd)
-		local name, home = repo(source or cwd, function(dir: string): boolean
+		local function has_git(dir: string): boolean
 			local ok, found = pcall(out.exists, dir .. "/.git")
 			return ok and found == true
-		end, function(dir: string): string?
+		end
+		local function git_file(dir: string): string?
 			-- A linked worktree's `gitdir:` line; a folder or a missing file does not read.
 			local ok, text = pcall(out.read, dir .. "/.git", 1024)
 			return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
-		end)
+		end
+		local name, home = repo(source or cwd, has_git, git_file)
+		-- A source in a linked worktree: the nearest folder that the main checkout has too.
+		local at = source
+		while at ~= nil and home ~= nil and not out.exists(home .. "/.") do
+			at = string.match(at, "^(.+)/[^/]+$")
+			home = if at ~= nil then select(2, repo(at, has_git, git_file)) else nil
+		end
 		local sure = out.misses == misses
 		if not sure and source == nil then return checkout or name, nil, false, false end
 		return name, home or source, sure, checkout == nil

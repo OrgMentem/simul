@@ -799,7 +799,13 @@ rewind_shots() {
 	for _ in 1 2 3; do t key h; done
 	t key l
 	for _ in 1 2; do t key Shift+Alt+ArrowUp; sleep 1; done
+	# Keep the scrollbar and its prompt marks visible for this shot.
+	local x y
+	read -r x y < <(t ctl tree '.ar-card.is-open [data-role=ar-card-text] > .sf-scroll-bar' |
+		jq -er '.nodes[0].rect | [.[0] + .[2]/2, .[1] + .[3]/2] | @tsv')
+	t ctl move "$x" "$y"
 	shot conversation
+	t ctl move 0 0
 	t key w
 	sleep 2
 	shot reply-rewind-page

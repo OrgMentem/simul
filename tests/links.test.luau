@@ -671,6 +671,37 @@ do
 	check("the next turn of the worker does not inherit the old report", placed[2].lane == "needs" and placed[2].kind == "unanswered")
 end
 
+-- The extension reloads before the lead reads the report. Replay remembers
+-- the answer but has no hand. Only the open edge proves the send.
+do
+	local lead = agent(1, "working", 10, "LEAD", { { to = 2, at = 15, id = "build", expects_reply = true } })
+	local report = { to = 1, at = 35, id = "done", reply_to = "build", expects_reply = false }
+	local worker = spawned(agent(2, "idle", 20, "WORKER", { report }, "done"), 1)
+	worker.prompt_env = envelope("build", 1, true)
+	local saved = step({ lead, worker }, nil, 36)
+	local replay = spawned(agent(2, "idle", 20.003, "WORKER", {}, "done"), 1)
+	replay.prompt_env = worker.prompt_env
+	local placed
+	saved, placed = step({ lead, replay }, saved, 100)
+	check("a reload leaves the unread report queued without claiming delivery",
+		placed[2].lane == "idle" and exact(saved, "done") ~= nil and saved.turns["2"].reported == nil)
+	local other = spawned(agent(2, "idle", 40, "WORKER", {}, "done"), 1)
+	other.prompt_env = envelope("test", 1, true)
+	local _, later = step({ lead, other }, saved, 101)
+	check("the queued report cannot answer the worker's next request", later[2].lane == "needs")
+	lead.steers = { envelope("done", 2, false, "build") }
+	saved, placed = step({ lead, replay }, saved, 102)
+	check("the lead takes the retained report without the worker's hand",
+		placed[2].lane == "idle" and exact(saved, "done") == nil and saved.turns["2"].reported == "done")
+	lead = agent(1, "working", 110, "LEAD")
+	saved, placed = step({ lead, replay }, saved, 111)
+	check("the report stays taken after the lead starts another turn",
+		placed[2].lane == "idle" and saved.turns["2"].reported_to == "s1")
+	replay.hands = { report }
+	saved = step({ lead, replay }, saved, 112)
+	check("the hand returning cannot reopen the report", exact(saved, "done") == nil)
+end
+
 -- The worker reported to a lead that works on and has not read it yet; then its
 -- omp ends, and only its session tells of the report: the writer's entry, or
 -- the tool result of a message that it sent itself. A compaction since keeps both.
@@ -685,13 +716,13 @@ do
 		details = { id = "r1", to = 1, expects_reply = false, reply_to = "t1" } } }
 	local START = 1798200000
 	for i, case in {
-		{ "its entry", { prompt, line("assistant", "Done."), entry }, true },
-		{ "its entry, compacted after it", { prompt, line("assistant", "Done."), entry, squeezed }, true },
-		{ "its entry, compacted before it", { prompt, squeezed, line("assistant", "Done."), entry }, true },
-		{ "its entry alone in the read", { entry }, true },
-		{ "an older entry", { prompt, line("assistant", "Done."), older }, true },
-		{ "its own message", { prompt, own, line("assistant", "Done.") }, true },
-		{ "nothing (an older writer)", { prompt, line("assistant", "Done.") }, false },
+		{ "its entry", { prompt, line("assistant", "Done."), entry } },
+		{ "its entry, compacted after it", { prompt, line("assistant", "Done."), entry, squeezed } },
+		{ "its entry, compacted before it", { prompt, squeezed, line("assistant", "Done."), entry } },
+		{ "its entry alone in the read", { entry } },
+		{ "an older entry", { prompt, line("assistant", "Done."), older } },
+		{ "its own message", { prompt, own, line("assistant", "Done.") } },
+		{ "the ledger alone (an older writer)", { prompt, line("assistant", "Done.") } },
 	} do
 		local facts = Transcript.parse(6100 + i, case[2], nil, START + 5)
 		local lead = agent(1, "working", START - 50, "LEAD", { { to = 2, at = START - 1, id = "t1", expects_reply = true } })
@@ -702,7 +733,7 @@ do
 		worker.hands, worker.prompt_env, worker.task, worker.re_question, worker.turn_started = facts.handoffs or {}, facts.prompt_env, facts.task, facts.re_question, facts.turn_started
 		local ended
 		saved, ended = step(agents, saved, START + 200)
-		check("an unread report whose omp ended, from " .. case[1], (ended[2].lane == live[2].lane) == case[3] and live[2].lane ~= "needs", tostring(ended[2].lane) .. " " .. tostring(ended[2].kind))
+		check("an unread report whose omp ended, from " .. case[1], ended[2].lane == live[2].lane and live[2].lane ~= "needs", tostring(ended[2].lane) .. " " .. tostring(ended[2].kind))
 		-- The same session in a new pane, long after: no new message to the lead.
 		if case[2][#case[2]] == entry or case[2][1] == entry then
 			local moved = spawned(agent(3, "idle", facts.turn_started, "WORKER", facts.handoffs, nil), 1)
@@ -710,6 +741,69 @@ do
 			local fresh, placed = step({ [1] = agent(1, "idle", START + 900, "LEAD"), [3] = moved }, nil, START + 1000)
 			check("an old report in a new pane is no open message", #L.read(fresh) == 0 and placed[3].kind ~= "not_taken", tostring(placed[3].kind))
 		end
+	end
+end
+
+-- The lead answered a clarification. The worker explicitly answered the
+-- original task and quit before the lead took the report.
+do
+	local start = 1798200000
+	local answer = { id = "target", from_pane = 1, from_title = "LEAD", expects_reply = false, reply_to = "clarify" }
+	local function ended(pane, turn)
+		return Transcript.parse(pane, {
+			{ type = "message", timestamp = "2026-12-25T12:00:00.000Z", message = { role = "user",
+				content = "[simul_message id: target; from: 1; title: LEAD; reply: no; re: clarify]\nRelease." } },
+			{ type = "message", timestamp = "2026-12-25T12:00:01.000Z", message = { role = "toolResult", toolName = "simul_message",
+				toolCallId = "send", details = { id = "built", to = 1, expects_reply = false, reply_to = "build", delivered = false, turn = turn } } },
+			{ type = "message", timestamp = "2026-12-25T12:00:02.000Z", message = { role = "assistant", content = "Done.", stopReason = "stop" } },
+		}, nil, start + 3)
+	end
+	local facts = ended(6190, { env = answer, started_at = start, task = "build", re_question = true })
+	local lead = agent(1, "working", start - 10, "LEAD", { { to = 2, at = start - 1, id = "target", expects_reply = false, reply_to = "clarify" } })
+	local worker = spawned(agent(2, "idle", facts.turn_started, "WORKER", facts.handoffs, "done"), 1)
+	worker.prompt_env, worker.task, worker.re_question = facts.prompt_env, facts.task, facts.re_question
+	local agents = { lead, worker }
+	local saved = step(agents, nil, start + 4)
+	check("an explicit report on the original task waits for the lead", worker.task == "build" and worker.re_question
+		and saved.turns["2"].reported == nil and exact(saved, "built") ~= nil)
+	lead.steers = { envelope("built", 2, false, "build") }
+	saved = step(agents, saved, start + 5)
+	check("the lead takes the explicit report after writer shutdown", saved.turns["2"].reported == "built" and exact(saved, "built") == nil)
+	lead.steers, lead.hands, lead.turn_started = nil, {}, start + 100
+	local later, placed = step(agents, saved, start + 101)
+	check("the worker stays idle when the lead moves on", later.turns["2"].reported == "built" and placed[2].lane == "idle")
+	check("an older explicit receipt cannot identify the task", ended(6191, nil).task == nil)
+	check("a late receipt cannot attribute another turn", ended(6192, { env = envelope("earlier", 1, false, "clarify"), started_at = start, task = "build" }).task == nil)
+end
+
+-- A leave cancelled request A, and after the join the worker's report
+-- answered B, which the same turn took. The lead reads it and moves on.
+do
+	local start = 1798200000
+	local env = { id = "A", from_pane = 1, from_title = "LEAD", expects_reply = true }
+	local facts = Transcript.parse(6193, {
+		{ type = "message", timestamp = "2026-12-25T12:00:00.000Z", message = { role = "user",
+			content = "[simul_message id: A; from: 1; title: LEAD; reply: yes; re: -]\nBuild." } },
+		{ type = "message", timestamp = "2026-12-25T12:00:01.000Z", message = { role = "assistant", content = "Checked.", stopReason = "stop" } },
+		{ type = "custom", customType = "simul-answered", timestamp = "2026-12-25T12:00:01.000Z",
+			data = { id = "onB", to = 1, reply_to = "B", turn = { env = env, started_at = start, task = "B" } } },
+	}, nil, start + 3)
+	for _, ended in { false, true } do
+		local lead = agent(1, "working", start - 10, "LEAD", {
+			{ to = 2, at = start - 1, id = "A", expects_reply = true }, { to = 2, at = start + 0.5, id = "B", expects_reply = true } })
+		local worker = spawned(agent(2, "idle", start, "WORKER", { { to = 1, at = start + 1, id = "onB", expects_reply = false, reply_to = "B" } }, "done"), 1)
+		worker.prompt_env, worker.task, worker.steers, worker.cancelled = env, "B", { envelope("B", 1, true) }, { "id:A" }
+		local agents = { lead, worker }
+		local saved = step(agents, nil, start + 2)
+		if ended then
+			worker.hands, worker.prompt_env, worker.task, worker.steers = facts.handoffs or {}, facts.prompt_env, facts.task, facts.steers
+		end
+		lead.steers = { envelope("onB", 2, false, "B") }
+		saved = step(agents, saved, start + 5)
+		lead.steers, lead.hands, lead.turn_started = nil, {}, start + 100
+		local later, placed = step(agents, saved, start + 101)
+		check("a report on the request that survived a leave keeps the worker idle, " .. (if ended then "from its session" else "from its feed"),
+			later.turns["2"].reported == "onB" and placed[2].lane == "idle", tostring(placed[2].lane))
 	end
 end
 
@@ -1103,6 +1197,30 @@ do
 	sender.handoffs = { { to = 2, at = 31, id = "fresh", expects_reply = true } }
 	L.publish(api, { [1] = sender, [3] = { at = 32, turn_started = 20, omp_session = "s9" } }, states, { [1] = true, [3] = true }, 32, nil, {}, { [3] = true })
 	check("it goes when that pane runs another session", exact(ledger, "fresh") == nil)
+
+	-- A moved from 2 to 3. After `/new`, B moved from 3 to 4. Only A's
+	-- move has gone stale, even when B has continued in a fork.
+	local raw = Moves.record(Moves.record(nil, 2, 3, 20, "A"), 3, 4, 32, "B")
+	for _, session in { "B", "fork" } do
+		local before_b = if session == "fork" then { "B" } else nil
+		local moves, others = Moves.read(raw, 33, function() return session, before_b end)
+		ledger = { schema = 1, turns = {}, panes = {
+			["1"] = {
+				{ from = 1, to = 3, at = 22, awaits = true, id = "old", to_session = "A", moved = true },
+				{ from = 1, to = 3, at = 31, awaits = true, id = "new", to_session = "B", expects_reply = true },
+			},
+			["3"] = { { from = 3, to = 1, at = 31, awaits = true, id = "back", from_session = "B", expects_reply = true } },
+		} }
+		local facts = {
+			[1] = { at = 33, turn_started = 10, omp_session = "s1" },
+			[4] = { at = 33, turn_started = 30, omp_session = session, forked_from = before_b },
+		}
+		L.publish(api, facts, {}, { [1] = true, [4] = true }, 33, nil, moves, others)
+		local incoming, outgoing = exact(ledger, "new"), exact(ledger, "back")
+		check("a second move to " .. session .. " carries only the current conversation",
+			exact(ledger, "old") == nil and incoming ~= nil and incoming.to == 4 and incoming.to_session == session
+				and outgoing ~= nil and outgoing.from == 4 and outgoing.from_session == session)
+	end
 end
 
 -- The ledger's edges and turn entries go where a moved agent runs now.
@@ -1205,6 +1323,58 @@ do
 	check("the sender waits under the receiver once it works again", placed[1].lane == "working" and placed[1].under == 2, placed[1].lane)
 end
 
+-- A busy worker has queued a request but its sender has no receipt yet.
+do
+	local Choice = require("../lib/crew_choice")
+	local values = {}
+	local names = { "pending.s1", "other.s10", "fork.s1.next", "bad+id.s1" }
+	local api = {
+		kv = { get = function(key) return values[key] end, set = function(key, value) values[key] = value end },
+		getenv = function(key) return if key == "SIMUL_FEED_DIR" then "/feed" else nil end,
+		fs = { exists = function(folder) return folder == "/feed/inbox/s2/.requests" end, list = function() return names end },
+	}
+	local lead, worker = agent(1, "working", 10, "LEAD"), spawned(agent(2, "working", 10, "WORKER"), 1)
+	local list = { agents = { lead, worker } }
+	local function save(leaving)
+		Choice.save(api, list :: any, worker, leaving, error, function() end)
+		return C.read_report(values[C.report_key("s2")])
+	end
+	local left = save(true)
+	table.insert(names, "later.s1")
+	local joined = save(false)
+	worker.reports_to, worker.cancelled = C.reports_to(worker.lineage, joined)
+	check("leave remembers only the exact parent's pending request", left and left.cancelled and #left.cancelled == 1 and left.cancelled[1] == "id:pending")
+	lead.hands = { { id = "pending", to = 2, at = 20, expects_reply = true }, { id = "later", to = 2, at = 20, expects_reply = true } }
+	local saved = step({ lead, worker }, nil, 21)
+	check("a late receipt cannot reopen the request after join, even with equal send times",
+		worker.reports_to == "parent" and exact(saved, "pending") == nil and exact(saved, "later") ~= nil)
+	-- An edit of the lead's prompt moved it to a new session: its requests
+	-- there are the lead's too, but a fork beside the open lead is another agent.
+	names = { "old.s1", "between.s8", "edited.s9", "stranger.s7" }
+	local function left_with(agents)
+		-- A new api: the kv guard would put this one's saved choice back.
+		values, api = {}, table.clone(api)
+		list.agents = agents
+		local cancelled = save(true).cancelled or {}
+		table.sort(cancelled)
+		return table.concat(cancelled, " ")
+	end
+	local edited = agent(3, "working", 10, "LEAD")
+	edited.omp_session, edited.forked_from = "s9", { "s8", "s1", "s0" }
+	check("leave cancels a pending request from the session the lead went on in",
+		left_with({ edited, worker }) == "id:between id:edited id:old")
+	check("a fork beside the open lead keeps its request", left_with({ lead, edited, worker }) == "id:old")
+	local Store = require("../lib/store")
+	local get = Store.get
+	Store.get = function() return { panes = { ["3"] = { at = 10, omp_session = "s9", forked_from = { "s8", "s1" } } } } end
+	local elsewhere = left_with({ worker })
+	Store.get = function() return { panes = { ["1"] = { at = 10, omp_session = "s1" } } } end
+	local beside = left_with({ edited, worker })
+	Store.get = get
+	check("leave finds a continued lead that only another window shows", elsewhere == "id:between id:edited id:old")
+	check("a fork does not stand for a lead that another window shows", beside == "id:old")
+end
+
 -- Joining a crew needs a parent that is open in some window.
 do
 	local Choice = require("../lib/crew_choice")
@@ -1213,7 +1383,8 @@ do
 	local T0 = 100
 	local function join(agents, turns: any, leaving: boolean?): (boolean, string?)
 		local held: { [string]: any } = {}
-		local api = { kv = { get = function(key) return held[key] end, set = function(key, value) held[key] = value end } }
+		local api = { kv = { get = function(key) return held[key] end, set = function(key, value) held[key] = value end },
+			getenv = function() return nil end, fs = { exists = function() return false end } }
 		Store.get = function() return turns end
 		local said: string?
 		local saved = Choice.save(api, { agents = agents } :: any, agents[1], leaving == true, function(text) said = text end, function() end)
@@ -1371,6 +1542,41 @@ do
 	pub = host()
 	pub(21, lead(), feed("c", "working", 18, nil, env, nil, { "p" }))
 	check("`/clear` in a forked session ends the edge", pub(30, lead("idle"), feed("c", "idle", nil, nil, nil, nil, { "p" })) == nil)
+	-- The host skips the empty feed. The next request was already queued
+	-- when `/clear` ended the previous obligation. The sender still lists both.
+	pub = host()
+	local requests = {
+		{ to = 2, at = 20, id = "r", expects_reply = true },
+		{ to = 2, at = 23, id = "next", expects_reply = true },
+	}
+	local sender = feed("a", "working", 10, requests)
+	pub(24, sender, feed("c", "working", 21, nil, env))
+	local next_turn = feed("c", "working", 25, nil, envelope("next", 1, true))
+	local held = pub(26, sender, next_turn)
+	check("a later agent turn without reset evidence keeps the old obligation", held ~= nil and held.to_turn == 21)
+	next_turn.reset_at = 25
+	local old, kv = pub(27, sender, next_turn)
+	local next_edge = exact(kv[C.LINKS_KEY], "next")
+	check("a skipped empty feed retires only work taken before the reset",
+		old == nil and next_edge ~= nil and next_edge.to_turn == 25)
+	old, kv = pub(28, sender, next_turn)
+	check("the sender's unchanged hands cannot reopen the old request or close the new one",
+		old == nil and exact(kv[C.LINKS_KEY], "next") ~= nil)
+	pub = host()
+	pub(24, sender, feed("c", "working", 21, nil, env))
+	old, kv = pub(26, sender, next_turn)
+	next_edge = exact(kv[C.LINKS_KEY], "next")
+	check("the first poll after a clear can also be the first to see the new request taken",
+		old == nil and next_edge ~= nil and next_edge.to_turn == 25)
+	pub = host()
+	pub(24, sender, feed("c", "working", 21, nil, env))
+	check("a folder match alone cannot clear the worker's obligation", pub(26, sender, next_turn, "cwd") ~= nil)
+	local new_sender = feed("a", "working", 27, { { to = 2, at = 28, id = "fresh", expects_reply = true } }, envelope("go", 3, false))
+	new_sender.reset_at = 27
+	local continued = feed("c", "working", 25, nil, envelope("next", 1, true))
+	old, kv = pub(29, new_sender, continued)
+	check("a sender's reset ends its own old requests but not a later one",
+		old == nil and exact(kv[C.LINKS_KEY], "next") == nil and exact(kv[C.LINKS_KEY], "fresh") ~= nil)
 	-- A delivered message that no turn read holds: the receiver went on.
 	pub = host()
 	pub(21, lead(), feed("c", "idle", 5))

@@ -347,6 +347,23 @@ run partial -- "$(req "$w/app" "$w/api" "$w/plain" "$w/gone" "${broken[@]}")"
 ' --args "${broken[@]}" <"$tmp/run/partial.out" >/dev/null || fail "partial results: $(cat "$tmp/run/partial.err")"
 echo "ok   failed reads have warnings, no counts or actions; healthy folders keep their issues and partial totals"
 
+# An issue closed between ready and list. Even an equally large Open list
+# is not enough when it now contains another issue instead.
+mkdir "$w/changed" "$gen/changed"
+cp "$fixtures/cases/demo/ready.json" "$gen/changed/ready.json"
+jq '.issues[0].uid = "replacement"' "$gen/changed/ready.json" >"$gen/changed/list.json"
+printf '%s\t%s\n' "$w/changed" "$gen/changed" >>"$map"
+run changed -- "$(req "$w/changed" "$w/site")"
+[ "$(rc changed)" = 0 ] && jq -e --arg w "$w" --slurpfile good "$out" '
+	.dirs["\($w)/changed"] as $bad |
+	$bad.bits[0].tone == "warn" and $bad.vals == null and $bad.lines == null and $bad.items[0].tap == null
+	and .dirs["\($w)/site"] == $good[0].dirs["\($w)/site"]
+	and ([.totals[].value] == ["2", "1", "3", "1"])
+' "$tmp/run/changed.out" >/dev/null || fail "inconsistent issue lists: $(cat "$tmp/run/changed.err")"
+run changed_only -- "$(req "$w/changed")"
+refused changed_only "$w/changed" "missing from the open list"
+echo "ok   Ready issues missing from Open take only their own folder out of the results"
+
 # With no successful project, keep the last snapshot. An unbound folder
 # does not count as a success; an actual empty project does.
 run outage -- "$(req "$w/plain" "$w/daemon" "$w/listdaemon")"
@@ -371,18 +388,64 @@ echo "ok   a ready P1 and no P0 weighs 2"
 # Advance the fixture clock only after all healthy reads have finished.
 cat >"$tmp/bin/sleep" <<'EOF'
 #!/bin/sh
-[ "$1" = 2 ] || exec /bin/sleep "$@"
-for n in $(seq 1 500); do
-	if [ -s "$DEADLINE_READY" ] && [ "$(find "$TMPDIR" -name '*.done' | wc -l)" -eq 8 ]; then exit 0; fi
-	/bin/sleep 0.02
-done
+# The slow case calls sleep 5. Hold these calls until the provider stops them.
+if [ "$1" = 5 ]; then
+	echo "$$" >>"$DEADLINE_READY.stalls"
+	exec /bin/sleep 30
+fi
+if [ "${TAIL:-}" ]; then
+	# Fire after the seven others finish, or after six if the scheduler
+	# has received a slot but has not started the ninth folder yet.
+	# Their reads (sleep 6) answer only after both timers have had their
+	# effect: the shells that started the timers are gone.
+	[ "$1" != "$KATA_LAYER_DEADLINE_S" ] || exec /bin/sleep 30
+	# The ninth folder starts after the paused scheduler resumes.
+	[ "$1" = 6 ] || [ ! -f "$TAIL.resumed" ] || exec /bin/sleep 30
+	for n in $(seq 1 500); do
+		if [ "$1" = 6 ]; then
+			if [ -s "$TAIL" ] && [ "$(wc -l <"$TAIL")" -eq 2 ] &&
+				! ps -o state= -p "$(paste -s -d , "$TAIL")" | grep -qv '^ *Z'; then exit 0; fi
+		elif [ "$(find "$TMPDIR" -name '*.done' | wc -l)" -eq 7 ] ||
+			{ [ -f "$TAIL.slot" ] && [ "$(find "$TMPDIR" -name '*.done' | wc -l)" -eq 6 ]; }; then
+			echo "$PPID" >>"$TAIL"
+			exit 0
+		fi
+		/bin/sleep 0.02
+	done
+elif [ "${SATURATED:-}" ]; then
+	# Advance only the first eight folder timers, together, after every
+	# slot is stuck. The global alarm waits for the stopped read's record
+	# and the ninth folder's.
+	if [ "$1" = "$KATA_LAYER_DEADLINE_S" ]; then
+		for n in $(seq 1 500); do
+			[ "$(find "$TMPDIR" -name '*.done' | wc -l)" -lt 2 ] || exit 0
+			/bin/sleep 0.02
+		done
+		exit 1
+	fi
+	[ ! -e "$DEADLINE_READY.released" ] || exec /bin/sleep 30
+	echo "$$" >>"$DEADLINE_READY.timers"
+	for n in $(seq 1 500); do
+		if [ -s "$DEADLINE_READY.stalls" ] && [ "$(wc -l <"$DEADLINE_READY.stalls")" -eq 8 ] &&
+			[ "$(wc -l <"$DEADLINE_READY.timers")" -eq 8 ]; then
+			: >"$DEADLINE_READY.released"
+			exit 0
+		fi
+		/bin/sleep 0.02
+	done
+else
+	[ "$1" = "$KATA_LAYER_DEADLINE_S" ] || exec /bin/sleep 30
+	for n in $(seq 1 500); do
+		if [ -s "$DEADLINE_READY" ] && [ "$(find "$TMPDIR" -name '*.done' | wc -l)" -eq 8 ]; then exit 0; fi
+		/bin/sleep 0.02
+	done
+fi
 exit 1
 EOF
 chmod +x "$tmp/bin/sleep"
 mkdir "$w/0-slow"
 printf '%s\tslow\n' "$w/0-slow" >>"$map"
 run slow KATA_LAYER_DEADLINE_S=2 DEADLINE_READY="$tmp/kata-hang" -- "$(req "$w/0-slow" "$w/app" "$w/site" "$w"/plain{1..6})"
-rm "$tmp/bin/sleep"
 [ "$(rc slow)" = 0 ] && jq -e --arg w "$w" '
 	.dirs["\($w)/0-slow"] as $slow | ($slow.title | contains("within 2 seconds"))
 	and $slow.vals == null and .dirs["\($w)/app"].vals.open == 4
@@ -399,6 +462,56 @@ case "$(ps -p "$kata_pid" -o state= | tr -d ' ')" in
 	*) fail "a kata call outlived the deadline" ;;
 esac
 echo "ok   the deadline stops a hung call without blocking later folders or dropping their results"
+
+stalled=("$w"/0-stall{1..8})
+mkdir "${stalled[@]}"
+printf '%s\tslow\n' "${stalled[@]}" >>"$map"
+run saturated KATA_LAYER_DEADLINE_S=2 SATURATED=1 DEADLINE_READY="$tmp/full-pool" -- "$(req "${stalled[@]}" "$w/site")"
+[ -e "$tmp/full-pool.released" ] && [ "$(rc saturated)" = 0 ] &&
+	jq -e --arg w "$w" --slurpfile good "$out" '
+		.dirs as $d | all($ARGS.positional[]; $d[.] | .bits[0].tone == "warn" and .vals == null and .lines == null)
+		and ([$ARGS.positional[] | select($d[.].title | contains("within 1 seconds"))] | length) == 1
+		and $d["\($w)/site"] == $good[0].dirs["\($w)/site"]
+		and ([.totals[].value] == ["2", "1", "3", "8"])
+	' --args "${stalled[@]}" <"$tmp/run/saturated.out" >/dev/null || fail "eight stalled folders: $(cat "$tmp/run/saturated.err")"
+echo "ok   one of eight stalled folders gives its slot to the ninth project; the others keep the request deadline"
+
+# Two slow reads outlast their share after the ninth folder got a slot.
+# No folder waits, so both still publish their facts.
+mkdir "$w"/0-tail{1,2} "$gen/tail"
+cp "$fixtures"/cases/demo/{ready,list}.json "$gen/tail/"
+echo 6 >"$gen/tail/ready.sleep"
+printf '%s\t%s\n' "$w/0-tail1" "$gen/tail" "$w/0-tail2" "$gen/tail" >>"$map"
+tail_req=$(req "$w"/0-tail{1,2} "$w"/plain{1..6} "$w/site")
+run tail KATA_LAYER_DEADLINE_S=2 TAIL="$tmp/tail-timers" -- "$tail_req"
+[ -s "$tmp/tail-timers" ] && [ "$(rc tail)" = 0 ] && jq -e --arg w "$w" --slurpfile good "$out" '
+	.dirs as $d | $good[0].dirs as $g
+	| all(["0-tail1", "0-tail2"][]; $d["\($w)/\(.)"] | .vals == $g["\($w)/app"].vals and (.lines.ready | length) == 3)
+	and $d["\($w)/site"] == $g["\($w)/site"]
+	and ([.totals[].value] == ["5", "2", "7"])
+' "$tmp/run/tail.out" >/dev/null || fail "slow tail: $(cat "$tmp/run/tail.err")"
+echo "ok   slow reads past their share still publish their facts when no folder waits"
+
+# Pause the scheduler just after it receives the first completion. Both
+# slow timers expire before it can act on that slot.
+cat >"$tmp/paused" <<'EOF'
+read() {
+	command read "$@" || return 1
+	if [ "$2" = slot ]; then
+		: >"$TAIL.slot"
+		sleep 6 || return 1
+		: >"$TAIL.resumed"
+	fi
+}
+. "$LAYER"
+EOF
+layer=$provider
+provider="$tmp/paused" run paused LAYER="$layer" KATA_LAYER_DEADLINE_S=2 TAIL="$tmp/paused-timers" -- "$tail_req"
+rm "$tmp/bin/sleep"
+[ -f "$tmp/paused-timers.slot" ] && [ "$(rc paused)" = 0 ] &&
+	jq -e --slurpfile tail "$tmp/run/tail.out" '. == $tail[0]' "$tmp/run/paused.out" >/dev/null ||
+	fail "a timer took the last ticket after a slot opened: $(cat "$tmp/run/paused.err")"
+echo "ok   a free slot reserves the last folder even when the scheduler pauses"
 
 # --- Keep the smaller project's drafts and all counts under the byte limit.
 run big -- "$(req "$w/app" "$w/big")"

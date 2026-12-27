@@ -1,5 +1,6 @@
 --!strict
 -- The decision to install a patch without a prompt and the VM reports that guard it.
+local FormDrafts = require("./form_drafts")
 local Auto = {}
 
 type View = { phase: string, kind: string?, current: string?, latest: string?, skipped: string? }
@@ -82,6 +83,24 @@ function Auto.publish_busy(api: any, now: number, busy: boolean): boolean
 	return own and not any_busy
 end
 
+-- Another VM can launch the update without saving our rosters. Persist closed
+-- quick drafts before reporting idle, not on every heartbeat. A new edit has
+-- a new entry; a receipt can also move an older entry to another action.
+local saved_quick: { [any]: string } = setmetatable({}, { __mode = "k" }) :: any
+local function holds_quick(open: any): boolean
+	local entries = FormDrafts.quick_entries(open.ui)
+	if not entries then return false end
+	if open.excess or FormDrafts.pending(open.ui) then return true end
+	for _, entry in entries do
+		if saved_quick[entry] ~= entry.key then
+			if not pcall(function() open.cx:save() end) then return true end
+			for _, saved in entries do saved_quick[saved] = saved.key end
+			break
+		end
+	end
+	return false
+end
+
 -- Whether a window in `rosters` holds input that a plugin reload would lose.
 -- `typed` reads a reply draft; `spheres` gives a window's Edit spheres state.
 function Auto.holds(rosters: any, typed: (any) -> string, spheres: (any) -> any): boolean
@@ -89,6 +108,8 @@ function Auto.holds(rosters: any, typed: (any) -> string, spheres: (any) -> any)
 		local ui = open.ui
 		-- The new-agent prompt belongs to its sheet.
 		if ui.sheet ~= nil or (ui.page ~= nil and ui.page.edit ~= nil) then return true end
+		-- Closing a field can leave unsaved text with its owner, in memory only.
+		if FormDrafts.holds(open.page_hooks) or FormDrafts.holds(open.mp_api) then return true end
 		-- A send on its way, such as a form's between its Submit and the answer.
 		-- A roster past the limit reads no acks: its outbox says nothing.
 		if not open.excess and #open.outbox > 0 then return true end
@@ -105,6 +126,7 @@ function Auto.holds(rosters: any, typed: (any) -> string, spheres: (any) -> any)
 		end
 		local edit = spheres(ui)
 		if edit ~= nil and (edit.draft ~= nil or edit.sheet ~= nil or next(edit.picks) ~= nil) then return true end
+		if holds_quick(open) then return true end
 	end
 	return false
 end

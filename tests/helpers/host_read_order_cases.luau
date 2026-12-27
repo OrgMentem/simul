@@ -33,6 +33,7 @@ function Cases.run()
 	end }
 	local host = nil
 	local version, reads, timeouts, changes = 1, {}, 0, 0
+	local transcript = nil
 	-- Processes answer in `pump`: the transcript reads after all the others.
 	local quick, slow = {}, {}
 	local function pump()
@@ -49,16 +50,22 @@ function Cases.run()
 		elseif argv[1] == "/usr/bin/stat" then
 			for i = 5, #argv do
 				if pane_of[argv[i]] ~= nil then
-					result.stdout ..= string.format("%d %d %s\n", #LINE, version, argv[i])
+					local text = if pane_of[argv[i]] == 9 and transcript then transcript else LINE
+					result.stdout ..= string.format("%d %d %s\n", #text, version, argv[i])
 				end
 			end
 		elseif argv[1] == "/usr/bin/tail" then
-			result.stdout = LINE
+			result.stdout = if pane_of[argv[5]] == 9 and transcript then transcript else LINE
 		elseif argv[1] == "/bin/sh" and pane_of[argv[5]] ~= nil then
 			reading = true
 			local pane = pane_of[argv[5]]
 			table.insert(reads, pane)
-			if pane == 9 and timeouts > 0 then
+			if pane == 9 and transcript then
+				local restart = argv[7] ~= "2:9"
+				local offset = if restart then 0 else tonumber(argv[6])
+				result.stdout = string.format("@@ %d 2:9 %d %d 0\n", #transcript, #transcript, if restart then 1 else 0)
+					.. string.sub(transcript, offset + 1)
+			elseif pane == 9 and timeouts > 0 then
 				timeouts -= 1
 				result = { status = -1, stdout = "", stderr = "", timed_out = true }
 			else
@@ -109,6 +116,44 @@ function Cases.run()
 	host.tick()
 	pump()
 	check("and is read again once its retry is due", reads[1] == 9, table.concat(reads, " "))
+
+	-- The first read ends just after the prompt. Force a slice boundary
+	-- after the first call in the next read, then append before resuming.
+	local function call(id)
+		return '{"type":"message","id":"m' .. id .. '","message":{"role":"assistant","stopReason":"toolUse","content":'
+			.. '[{"type":"toolCall","id":"' .. id .. '","name":"read","arguments":{"path":"a.ts"}}]}}\n'
+	end
+	transcript = '{"type":"message","id":"p","message":{"role":"user","content":"Read the files"}}\n'
+	again()
+	local link = host.links()[9]
+	local prompt, start = link.facts, link.read.offset
+	local first = call("one")
+	transcript ..= first .. call("two")
+	local line = string.sub(first, 1, -2)
+	local resume = nil
+	local timer = H.tern.timer
+	H.tern.json.decode = function(text)
+		if text == line then H.clock += 20 end
+		return json.decode(text)
+	end
+	H.tern.timer = function(ms, fn)
+		if ms == 0 then resume = fn else return timer(ms, fn) end
+	end
+	again()
+	H.tern.timer, H.tern.json.decode = timer, json.decode
+	check("a partial slice does not advance facts ahead of the cursor",
+		resume ~= nil and link.facts == prompt and link.read.offset == start)
+	local stamp = link.mtime
+	transcript ..= call("three")
+	again()
+	check("the append reaches the host between slices", stamp ~= link.mtime)
+	resume()
+	pump()
+	local ids = {}
+	for _, tool in Transcript.tools(9) or {} do table.insert(ids, tool.id) end
+	check("the append continues the snapshot without repeating a call",
+		table.concat(ids, " ") == "one two three" and Transcript.work(9).calls == 3 and link.read.offset == #transcript,
+		table.concat(ids, " "))
 end
 
 return Cases

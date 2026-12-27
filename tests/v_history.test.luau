@@ -41,7 +41,7 @@ local function card(title: string, live: any, given: any?): Card
 	function self.detail()
 		local l = self.live
 		return { pane = 7, text = l.text, stream = { items = {}, omitted = 0, whole = true, prompt = l.prompt, started = l.started,
-			answers = l.answers, answers_at = l.answers_at, answers_cancelled = l.answers_cancelled, start_irc = l.irc } }
+			answers = l.answers, answers_at = l.answers_at, answers_cancelled = l.answers_cancelled, start_irc = l.irc, prompt_id = l.prompt_id } }
 	end
 	function self.draw()
 		local ctx = { now = self.now or NOW, ui = self.ui, history = self.source, detail = self.detail(), open_path = self.path }
@@ -843,6 +843,73 @@ end
 -- Folds ------------------------------------------------------------------------------------------
 
 do
+	local function source(page, revision, passed, failed)
+		-- Turns.source shares its pages and reads between cards. Give the
+		-- updated page its own objects, as a replacement on disk would.
+		local src = table.clone(Turns.source("s1", "LEDGER", ledger, NOW))
+		src.pages, src.units, src.index = table.clone(src.pages), table.clone(src.units), table.clone(src.index)
+		src.index.pages, src.index.turns = table.clone(src.index.pages), table.clone(src.index.turns)
+		local first = table.clone(src.index.pages[1])
+		src.index.pages[1] = first
+		local units = {}
+		for i, unit in src.pages[first.id] do units[i] = table.clone(unit) end
+		src.pages[page], src.pages[first.id], first.id = units, nil, page
+		for n = first.first, first.last do
+			local turn = table.clone(src.index.turns[n])
+			turn.page = page
+			src.index.turns[n] = turn
+		end
+		local work = History.turn(src, 2)[2]
+		work.revision, work.failed = revision, if failed then 1 else 0
+		work.calls, work.thoughts, work.kinds = 2, 0, { { "bash", 1 }, { "eval", 1 } }
+		src.units[work.id] = { revision = revision, items = {
+			{ k = "call", id = "b", name = "bash", target = "build", started = 1, ended = 2,
+				bg = if passed then nil else "bg_b", job_end = if passed then 18 else nil },
+			{ k = "call", id = "e", name = "eval", target = "measure", started = 2, ended = 3,
+				bg = if failed then nil else "bg_e", job_end = if failed then 25 else nil, failed = failed },
+		} }
+		return src
+	end
+	local running = source("jobs-rewind", "start", false, false)
+	running.units = source("jobs-later", "failed", true, true).units
+	running.stamp = "idle"
+	local race = card("LEDGER", ledger, running)
+	race.draw()
+	race.settle()
+	race.act("hist-to", "7:2")
+	race.act("hist-fold", "7:2.2w")
+	check("a later failure cannot enter the running fold", has(race.settle(), "These steps did not read") and not has(race.body, "Failed"))
+	check("the mismatch requests a fresh index", running.stamp == nil)
+	running.index, running.stamp = table.clone(running.index), "idle"
+	race.draw()
+	check("a persistent mismatch does not request another refresh", has(race.settle(), "These steps did not read") and running.stamp == "idle")
+	race.source = source("jobs-rewind", "start", false, false)
+	race.draw()
+	local restored = Fake.by_class(race.settle(), "ar-s-call")
+	check("a rewind to the unchanged page brings the running calls back", #restored == 2 and has(restored[2], "background"))
+
+	local c = card("LEDGER", ledger, source("jobs-start", "start", false, false))
+	c.draw()
+	c.settle()
+	c.act("hist-to", "7:2")
+	c.act("hist-fold", "7:2.2w")
+	local calls = Fake.by_class(c.settle(), "ar-s-call")
+	check("the open fold shows both jobs in the background", #calls == 2 and has(calls[1], "background") and has(calls[2], "background"))
+	c.source = source("jobs-next", "start", false, false)
+	check("another page with the same results keeps the steps visible", has(c.draw(), "background"))
+	c.source = source("jobs-pass", "passed", true, false)
+	c.draw()
+	calls = Fake.by_class(c.settle(), "ar-s-call")
+	check("a success replaces background with the duration in the open fold", #calls == 2 and has(calls[1], "17s") and has(calls[2], "background"))
+	c.source = source("jobs-fail", "failed", true, true)
+	c.draw()
+	calls = Fake.by_class(c.settle(), "ar-s-call")
+	check("a later failure reaches the call without reopening the fold",
+		#calls == 2 and has(calls[2], "Failed") and has(calls[2], "23s") and not has(calls[2], "background") and not has(calls[1], "background"),
+		if #calls == 2 then Fake.text(calls[2]) else "calls: " .. #calls)
+end
+
+do
 	local c = card("LEDGER", ledger)
 	c.draw()
 	c.settle()
@@ -868,6 +935,55 @@ do
 end
 
 -- A rewind ---------------------------------------------------------------------------------------
+
+do
+	local at = NOW - 60
+	local function close(prompt, id)
+		local index = { schema = 2, session = "s1", last = "b", turns = {
+			{ n = 1, id = "a", at = at, who = "you", head = "First.", steps = 0, edits = 0, page = "both" },
+			{ n = 2, id = "b", at = at + 1, who = "you", head = "Second.", steps = 0, edits = 0, page = "both" },
+		}, pages = { { id = "both", first = 1, last = 2, bytes = 100 } } }
+		local both = {
+			{ k = "prompt", n = 1, id = "a", at = at, who = "you", text = "First." },
+			{ k = "prompt", n = 2, id = "b", at = at + 1, who = "you", text = "Second." },
+		}
+		return card("LEDGER", { prompt = prompt, prompt_id = id, started = at, text = "Done." },
+			{ session = "s1", index = index, pages = { both = both }, wanted = {}, ran = true })
+	end
+	for _, id in { "a", false } do
+		local c = close("First.", id or nil)
+		local shown = item_with(c.draw(), "First.")
+		check("the next prompt in the index never supplies a rewind for this bubble", shown ~= nil and Fake.by_key(shown, "rw") == nil)
+		c.act("hist-rewind", "7")
+		check("the key cannot send the unseen prompt as target and newest entry", c.ui.sheet.to == nil and c.ui.sheet.cannot)
+	end
+	local c = close("Second.", "b")
+	c.draw()
+	c.act("hist-rewind", "7")
+	check("an exact entry allows a rewind despite two close start times", c.ui.sheet.to == "b" and c.ui.sheet.last == "b")
+	local branch = table.clone(c.source.index)
+	branch.turns, branch.last = { branch.turns[1] }, "a"
+	c.source.index = branch
+	c.draw()
+	check("a stale feed cannot keep a cut on a prompt that left the branch", c.ui.sheet == nil)
+	c = close("First.", nil)
+	table.remove(c.source.index.turns, 2)
+	c.source.index.last = "a"
+	c.source.pages.both[2] = nil
+	c.live.started = at + 1
+	c.draw()
+	c.act("hist-rewind", "7")
+	check("an older writer can still rewind an unambiguous prompt one second apart", c.ui.sheet.to == "a")
+	c = close("First.", nil)
+	local source = c.source
+	c.source = nil
+	c.draw()
+	c.act("hist-rewind", "7")
+	c.source = source
+	c.live = { prompt = "Second.", started = at + 1, prompt_id = "b", text = "Done." }
+	c.draw()
+	check("a cut made before the first index never follows a new prompt into that index", c.ui.sheet == nil)
+end
 
 do
 	local c = card("LEDGER", ledger)
@@ -1194,6 +1310,35 @@ do
 	body = c.settle()
 	check("an answer from earlier in the turn stands between its work", place(body, "Compare the ways.") > 0 and place(body, "Compare the ways.") < place(body, "Worked 3s twice")
 		and place(body, "Worked 3s twice") < place(body, "Go on?") and place(body, "Go on?") < place(body, "I found two ways."), Fake.text(body))
+
+	-- The next ask followed the answer immediately. There is no later work
+	-- node to carry the answer over the new question.
+	local Stream = require("../lib/v_stream")
+	local function again()
+		local expanded = c.ui.folds and c.ui.folds["7:f1"]
+		local step = Stream.fold("stream-toggle=7:f1", "Read a file", 0, if expanded then { U.md(LONG, "result") } else nil, "g1")
+		step.p.class ..= " ar-pre-ans ar-ask-work"
+		return { step, U.div("ar-card-body", { U.md("Choose a route.", "text") }, "body"),
+			U.div("ar-asks", { U.text("", "Which route?", "field") }, "ask") }
+	end
+	c = asking({ prompt = "Compare the routes.", started = NOW - 60, answers = { { question = "Keep going?", answer = "Yes" } }, answers_at = NOW - 30, nodes = again })
+	body = c.draw()
+	check("the second question rests with its own context, not the previous answer",
+		has(body, "Choose a route.") and not has(body, "Keep going?") and Fake.path(body, "scroll.ask.field") ~= nil)
+	body = c.settle()
+	work = Fake.by_class(body, "is-work")[1]
+	check("the first answer follows the final call above the new question", work ~= nil and place(work, "Read a file") > 0
+		and place(work, "Keep going?") > place(work, "Read a file") and not has(work, "Choose a route.")
+		and Fake.path(body, "scroll.ask.field") ~= nil, Fake.text(body))
+	c.scroll(6500, 9000)
+	Stream.toggle(c.ui, "7:f1")
+	body = c.draw()
+	check("the work opens without moving the question's field", has(body, LONG) and Fake.path(body, "scroll.ask.field") ~= nil)
+	-- The fold added 2500px. We scrolled down 2000px, still 1020px above
+	-- the question (the first line-down report measured 1980px below it).
+	c.scroll(8500, 11500)
+	check("Escape in the expanded work returns to the question instead of closing the card", V.escape(c.ui, 7)
+		and not has(c.draw(), "Read a file") and has(c.body, "Which route?") and not V.escape(c.ui, 7))
 end
 
 -- Compactions of several turns, side by side.

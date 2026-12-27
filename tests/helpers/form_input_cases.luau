@@ -21,7 +21,12 @@ local function shown(roster, pane)
 end
 
 local HTML = '<form><p>Context line before the questions.</p><fieldset><legend>Pick one channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label></fieldset><fieldset><legend>Checks to run</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests"> Tests</label></fieldset><fieldset><legend>Text</legend><label>Comment <input type="text" name="comment"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></fieldset></form>'
-local FIELD = "x.a101.scroll.inner.ask.g3.f3.editor"
+-- The fallback rows also work without the drawer, including before a draw.
+local function field_path(roster, pane, group, key)
+	local agent = Model.by_pane(roster.list.agents, pane or 101)
+	local stamp = require("../../lib/ask_keys").field_id(agent.dialog, agent.dialog.live)
+	return C.path_card(agent.lane, agent.pane) .. ".scroll.inner.ask.g" .. (group or 3) .. stamp .. "." .. (key or "f3") .. ".editor"
+end
 
 local function check(name, ok, detail)
 	assert(ok, name .. (if detail ~= nil then ": " .. tostring(detail) else ""))
@@ -53,7 +58,7 @@ function Cases.run(R)
 		R.adopt(roster, copy(list), os.time())
 		roster.ui.open = 101
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		assert(Model.form_field_open(roster.ui, card()), "the text field opens")
 		TextEdit.insert(shown(roster).buf, text)
 	end
@@ -112,7 +117,7 @@ function Cases.run(R)
 
 	open("before a note")
 	R.perform(roster, "text-leave", "101")
-	R.focus(roster, "x.a101.scroll.inner.ask.g1.note1.target.editor")
+	R.focus(roster, field_path(roster, 101, 1, "note1.target"))
 	check("a note field opened after a tap away keeps the text", stored() == "before a note", stored())
 
 	open("before an option")
@@ -135,6 +140,31 @@ function Cases.run(R)
 	R.perform(roster, "drawer-submit", "101")
 	R.absorb(roster, record().id, { status = "refused", gen = roster.ui.gen, at = os.time(), detail = "the agent could not be read" })
 	check("a refusal before omp holds anything keeps the answers", stored() == "kept on refusal" and card().dialog.live.fields[3].value == "kept on refusal", stored())
+
+	do
+		for _, status in { "refused", "failed", "lost", "done" } do
+			open("keep until cancelled")
+			local root = card().dialog.tree.id
+			R.perform(roster, "drawer-cancel", "101:ask:" .. root)
+			local cancel = assert(record())
+			check("Cancel names its form and keeps the pending edit", cancel.payload.cancel and cancel.payload.ask == root
+				and stored() == "keep until cancelled" and #H.block.save(roster).forms == 1)
+			if status == "lost" then
+				R.acks(roster, cancel.at + C.TIME.receipt_timeout_s + 1)
+			else
+				R.absorb(roster, cancel.id, { status = status, gen = cancel.gen, at = os.time() })
+			end
+			if status == "done" then
+				check("a confirmed Cancel discards the edit", roster.forms[101] == nil and #H.block.save(roster).forms == 0
+					and card().dialog.live.fields[3].value ~= "keep until cancelled")
+			else
+				check("a " .. status .. " Cancel keeps the edit on the card", record() == nil and stored() == "keep until cancelled"
+					and card().dialog.live.fields[3].value == stored())
+				R.perform(roster, "drawer-submit", "101")
+				check("Submit after a " .. status .. " Cancel sends that edit", sent() == "keep until cancelled", sent())
+			end
+		end
+	end
 
 	-- The next ask has another card: what was typed stays with its ask.
 	open("for the first ask")
@@ -189,11 +219,11 @@ function Cases.run(R)
 	end
 	open("")
 	R.perform(roster, "drawer-submit", "101")
-	R.focus(roster, FIELD)
+	R.focus(roster, field_path(roster))
 	TextEdit.insert(shown(roster).buf, "late")
 	R.select(roster, second)
 	roster.ui.notice = nil
-	R.focus(roster, "x.a" .. second .. ".scroll.inner.ask.g3.f3.editor")
+	R.focus(roster, field_path(roster, second))
 	local said = roster.ui.notice and roster.ui.notice.text
 	check("a field another card holds back names its agent and opens it",
 		roster.ui.open == 101 and said == "The answers are on their way (" .. card().title .. ")" and shown(roster).buf.text == "late", said)
@@ -203,7 +233,7 @@ function Cases.run(R)
 	local function other_opens(name)
 		R.select(roster, second)
 		roster.ui.notice = nil
-		R.focus(roster, "x.a" .. second .. ".scroll.inner.ask.g3.f3.editor")
+		R.focus(roster, field_path(roster, second))
 		check(name .. ", with no notice", roster.ui.notice == nil, roster.ui.notice and roster.ui.notice.text)
 		check(name, roster.ui.answer_input ~= nil and roster.ui.answer_input.pane == second
 			and (Field.typed(roster.ui, 101) == "text of A" or (row() ~= nil and row().text == "text of A")), Field.typed(roster.ui, 101))
@@ -249,8 +279,129 @@ function Cases.run(R)
 	end
 	local function open_field(roster, text)
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		TextEdit.insert(shown(roster).buf, text)
+	end
+
+	-- Take the same field paths, menu ids and header acts as the client.
+	do
+		local Fake = require("./fake_ui")
+		local function drawn(r)
+			local main = H.block.view(r, H.cx).main
+			local card = assert(Fake.by_key(main, "a101"))
+			local function focus(node)
+				return { ev = "focus", id = assert(Fake.event_id(main, assert(Fake.by_key(node, "editor")), "main")) }
+			end
+			local function tap(key)
+				return Fake.find(card, function(node) return string.find(node.p.key or "", key, 1, true) == 1 end)
+			end
+			local note = Fake.find(card, function(node)
+				local menu = node.p.actions and node.p.actions.menu
+				return menu and menu[1] and string.find(menu[1].id or "", "answer-note=101:2:1", 1, true) == 1
+			end)
+			local other = tap("keep-drawer-other=101:1")
+			return {
+				text = focus(assert(Fake.by_key(card, "f3"))),
+				other = other and focus(other),
+				note = note and { ev = "action", act = note.p.actions.menu[1].id, id = Fake.event_id(main, note, "main") },
+			}, card
+		end
+		local function send(r, event)
+			H.clock += 1000
+			H.block.event(r, assert(event), H.cx)
+		end
+		local function head(r, pane)
+			local main = H.block.view(r, H.cx).main
+			local title = assert(Fake.find(main, function(node) return Fake.act(node) == "head=" .. pane and node.p.key == "main" end))
+			send(r, { ev = "action", act = Fake.act(title), id = Fake.event_id(main, title, "main") })
+		end
+		local function answer(r)
+			for _, rec in r.outbox do
+				if rec.act == "answer" then return rec.payload end
+			end
+			return nil
+		end
+
+		local r = block(HTML)
+		local expected = {}
+		for _, kind in { "text", "other", "note" } do
+			local long = string.rep(kind, 180) .. " end"
+			send(r, drawn(r)[kind])
+			assert(r.ui.editing == 101)
+			TextEdit.insert(shown(r).buf, long)
+			R.perform(r, "send", "101")
+			send(r, drawn(r)[kind])
+			local buf = shown(r).buf
+			check(kind .. " reopens beyond the clipped preview", buf.text == long, #buf.text)
+			buf.cursor = 1
+			TextEdit.insert(buf, "!")
+			expected[kind] = string.sub(long, 1, 1) .. "!" .. string.sub(long, 2)
+			R.perform(r, "send", "101")
+		end
+		R.perform(r, "drawer-submit", "101")
+		local submitted = assert(answer(r), "no form submitted").form.changes
+		check("Submit keeps the tails of the answer, Other and note", #submitted == 3 and submitted[1].own == expected.other
+			and submitted[2].notes["1"] == expected.note and submitted[3].text == expected.text)
+
+		r = block(HTML)
+		local events, card = drawn(r)
+		local function count(node)
+			local progress = assert(Fake.by_key(node, "progress"))
+			return tonumber(string.match(progress.p.spans[1].t, "^%d+"))
+		end
+		local before = count(card)
+		send(r, events.text)
+		TextEdit.insert(shown(r).buf, "keep this answer")
+		head(r, 102)
+		check("a title switches cards without submitting", r.ui.open == 102 and r.ui.editing == nil and answer(r) == nil)
+		head(r, 101)
+		events, card = drawn(r)
+		check("the returning card counts and previews the answer before reopening", count(card) == before + 1
+			and Fake.by_key(Fake.by_key(card, "f3"), "editor").p.text == "keep this answer")
+		for _, how in { "escape", "answer-back" } do
+			send(r, events.text)
+			TextEdit.insert(shown(r).buf, "discard")
+			if how == "escape" then H.block.key(r, { name = "escape" }, H.cx) else R.perform(r, how, "101") end
+			events, card = drawn(r)
+			check(how .. " leaves the saved answer alone", r.ui.editing == nil and Fake.by_key(Fake.by_key(card, "f3"), "editor").p.text == "keep this answer")
+		end
+
+		for _, bare in { false, true } do
+			for _, changed in { "ask", "tab", "field" } do
+				r = block(HTML)
+				local dialog = Model.by_pane(r.list.agents, 101).dialog
+				if bare then dialog.ask, dialog.tree = dialog.tree.id, nil end
+				local old = drawn(r)
+				if changed == "ask" then
+					if bare then dialog.ask ..= "-next" else dialog.tree.id ..= "-next" end
+				elseif changed == "tab" then
+					dialog.live.at = 2
+				else
+					dialog.live.fields[3].label = "A different comment"
+				end
+				-- Before the next draw the drawer still knows the old path.
+				send(r, old.text)
+				check("a late field tap misses another " .. changed .. (if bare then " without a tree" else " in the drawer"),
+					r.ui.editing == nil and r.forms[101] == nil and answer(r) == nil)
+				if not bare then
+					drawn(r)
+					send(r, old.other)
+					send(r, old.note)
+					check("late Other and note taps miss another " .. changed, r.ui.editing == nil and r.forms[101] == nil and answer(r) == nil)
+				end
+			end
+		end
+
+		r = block(HTML)
+		local old = drawn(r)
+		head(r, 103)
+		R.perform(r, "reply", "103")
+		local reply = shown(r, 103)
+		TextEdit.insert(reply.buf, "still typing")
+		send(r, old.other)
+		send(r, old.text)
+		check("late taps on a closed drawer do not take another editor's keys", r.ui.open == 103 and r.ui.editing == 103
+			and reply.buf.text == "still typing" and r.forms[101] == nil and answer(r) == nil)
 	end
 
 	local first, save, reload = block(HTML)
@@ -373,7 +524,7 @@ function Cases.run(R)
 	open_field(again, "hunter2")
 	R.perform(again, "answer-field", "101:2:1")
 	H.clock += 1000
-	R.focus(again, FIELD)
+	R.focus(again, field_path(again))
 	check("the field opens with the password", shown(again).buf.text == "hunter2" and shown(again).seed == "hunter2", shown(again).buf.text)
 	R.adopt(again, copy(idle), os.time())
 	check("an ended ask leaves no password in the saved state", not holds(stored(), "hunter2"))
@@ -396,11 +547,11 @@ function Cases.run(R)
 	local pasted = block(secret_html)
 	R.perform(pasted, "answer-field", "101:2:1")
 	H.clock += 1000
-	R.focus(pasted, FIELD)
+	R.focus(pasted, field_path(pasted))
 	local draft = shown(pasted)
 	H.block.key(pasted, { name = "paste", text = long }, H.cx)
 	check("a long paste into a password field makes no file", draft.secret and draft.buf.text == long and draft.buf.pastes == nil and on_disk() == nil, on_disk())
-	H.block.event(pasted, { ev = "edit", id = R.card(pasted, Model.by_pane(pasted.list.agents, 101)) .. ".scroll.inner.ask.g3.f3.editor", from = 0, to = #long, len = #long, text = long .. "2", cursor = #long + 1 }, H.cx)
+	H.block.event(pasted, { ev = "edit", id = field_path(pasted), from = 0, to = #long, len = #long, text = long .. "2", cursor = #long + 1 }, H.cx)
 	check("nor does one over a selection", draft.buf.text == long .. "2" and draft.buf.pastes == nil and on_disk() == nil, on_disk())
 	H.block.key(pasted, { name = "paste", text = "" }, H.cx)
 	check("an image pasted into a password field goes nowhere", draft.buf.text == long .. "2" and draft.buf.images == nil)
@@ -472,7 +623,7 @@ function Cases.run(R)
 	local openers = {
 		["a form's text field"] = { asked, function(r)
 			H.clock += 1000
-			R.focus(r, FIELD)
+			R.focus(r, field_path(r))
 		end },
 		["a form's note"] = { asked, function(r) R.perform(r, "answer-note", "101:1:2") end },
 		["Other"] = { choice, function(r) R.perform(r, "answer-other", "101") end },
@@ -563,7 +714,7 @@ function Cases.run(R)
 				-- A command that omp works on has left its field.
 				draft.id, draft.state, draft.sent_text = "c.1", "confirming", "/btw which branch"
 				H.clock += 1000
-				R.focus(roster, FIELD)
+				R.focus(roster, field_path(roster))
 				TextEdit.insert(shown(roster).buf, typed)
 				local words = comes(roster, copy(asked))
 				local own = name .. " beside " .. (if html == HTML then "a text field" else "a password field") .. " with " .. (if typed == "" then "nothing" else "text")
@@ -594,7 +745,7 @@ function Cases.run(R)
 		assert(held_cb ~= nil, "no image is being saved")
 		R.adopt(roster, copy(asked), os.time())
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		held_cb({ status = 0, stdout = "/tmp/simul/late.png\n", stderr = "" }, H.cx)
 		check("a late image joins its reply, not the answer", shown(roster).buf.text == "" and shown(roster).buf.images == nil
 			and draft.buf.images ~= nil and draft.buf.images[1] == "/tmp/simul/late.png", shown(roster).buf.text)
@@ -764,14 +915,14 @@ function Cases.run(R)
 		} do
 			local roster = block(HTML)
 			H.clock += 1000
-			R.focus(roster, FIELD)
+			R.focus(roster, field_path(roster))
 			roster = R.init(H.cx, copy(H.block.save(roster)))
 			R.adopt(roster, copy(asked), os.time())
 			roster.ui.editing = 101
 			TextEdit.insert(shown(roster).buf, "typed later")
 			R.perform(roster, "text-leave", "101")
 			H.clock += 1000
-			R.focus(roster, FIELD)
+			R.focus(roster, field_path(roster))
 			check("a tap keeps it: " .. how, shown(roster).buf.text == "typed later", shown(roster).buf.text)
 			roster = R.init(H.cx, copy(H.block.save(roster)))
 			R.adopt(roster, copy(asked), os.time())
@@ -784,7 +935,7 @@ function Cases.run(R)
 		-- A look that cannot read the question keeps the card's answers.
 		local roster = block(HTML)
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		TextEdit.insert(shown(roster).buf, "on the card")
 		R.perform(roster, "answer-field", "101:1:2")
 		local blind = copy(asked)
@@ -809,6 +960,43 @@ function Cases.run(R)
 		roster = R.init(H.cx, copy(H.block.save(roster)))
 		R.adopt(roster, copy(asked), os.time())
 		check("nor does a tap in that look lose them", roster.forms[101] ~= nil and roster.forms[101].fields[1].ch.picks[2])
+
+		-- The folded Cancel must name the deck that drew it. A keyboard
+		-- verdict has no button, so it takes the current deck's identity.
+		do
+			local Fake = require("./fake_ui")
+			local VDrawer = require("../../lib/v_drawer")
+			local r = block(HTML)
+			local scene = copy(choice)
+			local read = assert(Ask.read(json.decode(require("../samples/decks").start)))
+			local agent = Model.by_pane(scene.agents, 101)
+			agent.dialog = Ask.dialog(read)
+			R.adopt(r, scene, os.time())
+			r.ui.open, r.ui.cursor.needs = 101, 101
+			R.perform(r, "drawer-hide", "101")
+			local folded = VDrawer.card(R.ctx(r), agent, nil)
+			local click = assert(Fake.by_key(folded, "cancel")).p.actions.click
+			local value = assert(string.match(click, "^drawer%-cancel=(.+)$"))
+			local next_scene = copy(scene)
+			Model.by_pane(next_scene.agents, 101).dialog.tree.id ..= "-next"
+			R.adopt(r, next_scene, os.time())
+			R.perform(r, "drawer-cancel", value)
+			local function answer()
+				for _, action in r.outbox do if action.act == "answer" then return action.payload end end
+				return nil
+			end
+			check("a folded Cancel cannot reach a replacement deck", answer() == nil)
+
+			for i = 1, 500 do table.insert(read.root.c, { id = "extra" .. i, k = "text", p = {} }) end
+			agent.dialog = Ask.dialog(read)
+			R.adopt(r, assert(Model.read(scene)), os.time())
+			r.ui.open, r.ui.lane, r.ui.cursor.needs = 101, "needs", 101
+			R.perform(r, "drawer-show", "101")
+			R.perform(r, "deck", "yes")
+			local verdict = answer()
+			check("a keyboard verdict names the large deck and card", verdict ~= nil and verdict.verdict == "yes"
+				and verdict.ask == read.root.id and verdict.at == read.deck.at)
+		end
 
 		-- An answer ends an edit of a sent message that did not start.
 		local deck = copy(choice)
@@ -873,7 +1061,7 @@ function Cases.run(R)
 		local function answered()
 			local roster = block(HTML)
 			H.clock += 1000
-			R.focus(roster, FIELD)
+			R.focus(roster, field_path(roster))
 			TextEdit.insert(shown(roster).buf, "my comment")
 			R.perform(roster, "answer-field", "101:1:2")
 			local _ = roster.forms[101] or error("the card holds it")
@@ -888,6 +1076,55 @@ function Cases.run(R)
 			R.perform(roster, "drawer-submit", "101")
 			for _, r in roster.outbox do if r.act == "answer" then return r.id end end
 			return error("it goes")
+		end
+		do
+			local r = answered()
+			R.perform(r, "drawer-cancel", "101:ask:" .. C.ask_id(Model.by_pane(r.list.agents, 101).dialog))
+			local cancel
+			for _, action in r.outbox do if action.act == "answer" then cancel = action end end
+			assert(cancel and cancel.payload.cancel)
+			local next_ask = copy(asked)
+			Model.by_pane(next_ask.agents, 101).dialog.tree.id ..= "-next"
+			R.adopt(r, next_ask, os.time())
+			open_field(r, "new answer")
+			R.perform(r, "answer-field", "101:1:2")
+			R.absorb(r, cancel.id, { status = "done", gen = cancel.gen, at = os.time() })
+			check("a late Cancel clears only its own form", row(r) == nil and r.forms[101].fields[3].ch.text == "new answer"
+				and #H.block.save(r).forms == 1)
+		end
+		for _, done in { true, false } do
+			for _, ended in { true, false } do
+				local r = answered()
+				local agent = Model.by_pane(r.list.agents, 101)
+				if ended then
+					r.settings.all_windows = true
+					agent.window = "other"
+				end
+				R.perform(r, "drawer-cancel", "101:ask:" .. C.ask_id(agent.dialog))
+				local cancel
+				for _, action in r.outbox do if action.act == "answer" then cancel = action end end
+				assert(cancel and cancel.payload.cancel)
+				if ended then R.adopt(r, copy(idle_list), os.time()) end
+				local key = if ended then C.window_ack_key(r.pane, "other") else C.ack_key(r.pane)
+				local old = H.values[key]
+				H.values[key] = if done then { schema = C.SCHEMA, acks = {
+					[cancel.id] = { status = "done", gen = cancel.gen, at = os.time() },
+				} } else nil
+				local again = R.init(H.cx, copy(H.block.save(r)))
+				R.adopt_outbox(again)
+				H.values[key] = old
+				if not ended then
+					R.adopt(again, copy(asked), os.time())
+					local form = again.forms[101]
+					check("reload restores the form edit only for an unhandled Cancel",
+						if done then form == nil or FA.words(form) == nil else form ~= nil and FA.words(form) == "my comment")
+				end
+				R.adopt(again, copy(idle_list), os.time())
+				local kept = row(again)
+				check("reload " .. (if ended then "after" else "before") .. " the question ends: "
+					.. (if done then "Cancel discards the text" else "an unhandled Cancel keeps the text"),
+					if done then kept == nil else kept ~= nil and kept.text == "my comment" and kept.state == "not_sent")
+			end
 		end
 		local roster = answered()
 		R.adopt(roster, copy(idle_list), os.time())
@@ -933,7 +1170,7 @@ function Cases.run(R)
 
 		roster = block(secret_html)
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		TextEdit.insert(shown(roster).buf, "hunter2")
 		R.perform(roster, "answer-field", "101:1:2")
 		R.adopt(roster, copy(idle_list), os.time())
@@ -1020,7 +1257,7 @@ function Cases.run(R)
 		end
 		local roster = block(HTML)
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		TextEdit.insert(shown(roster).buf, "typed for it")
 		R.look(roster)
 		R.adopt(roster, copy(missing), os.time())
@@ -1033,7 +1270,7 @@ function Cases.run(R)
 		local Moves = require("../../lib/moves")
 		roster = block(HTML)
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		TextEdit.insert(shown(roster).buf, "typed for it")
 		local moved = copy(idle_list)
 		for _, agent in moved.agents do
@@ -1053,23 +1290,46 @@ function Cases.run(R)
 		local moved = copy(idle_list)
 		local agent = Model.by_pane(moved.agents, 101)
 		agent.omp_session, agent.exact_session = "old", "new"
-		local roster = block(HTML)
-		R.adopt(roster, copy(moved), os.time())
-		roster.ui.editing = 101
-		TextEdit.insert(shown(roster).buf, "to the old one")
+		local Actions = require("../../lib/actions")
+		local roster, to, id
 		local function sent_to()
 			roster.outbox = {}
 			R.send(roster, 101, nil)
-			for _, r in roster.outbox do if r.act == "send" then return r.payload.omp_session or "any", r.id end end
+			for _, r in roster.outbox do if r.act == "send" then return r.payload.omp_session or "any", r.id, r end end
 			return nil
 		end
-		local to, id = sent_to()
-		check("a send is for the session whose reply the card shows", to == "old", to)
-		R.absorb(roster, id, { status = "not_sent", gen = roster.ui.gen, at = os.time(), detail = "its session changed" })
-		check("a refused one keeps its text and says why", shown(roster).buf.text == "to the old one" and shown(roster).detail == "Not sent: its session changed", shown(roster).detail)
-		TextEdit.insert(shown(roster).buf, ", for the new one")
-		to = sent_to()
-		check("the next Send, edited too, goes to the session omp has", to == "any", to)
+		for _, at in { "listing", "dispatch", "feed" } do
+			roster = block(HTML)
+			R.adopt(roster, copy(moved), os.time())
+			roster.ui.editing = 101
+			TextEdit.insert(shown(roster).buf, "to the old one")
+			local record
+			to, id, record = sent_to()
+			check("a send is for the session whose reply the card shows", to == "old", to)
+			-- Tern's state changes with the session, either before the window
+			-- handles the send or just before it types. The feed can lead Tern.
+			local listed = copy(agent)
+			listed.omp_session_file = "/sessions/1_old.jsonl"
+			local fresh = copy(listed)
+			fresh.state, fresh.omp_session_file = "working", "/sessions/2_new.jsonl"
+			if at == "listing" then listed = fresh end
+			if at == "feed" then listed.state, listed.omp_session = "working", "new" end
+			local ctx = {
+				window = moved.window, gen = record.gen, roster_pane = roster.pane, now = record.at, agents = { listed },
+				verbs = { agent = function() return fresh end, session_now = function() return "new" end },
+			}
+			local box = { schema = C.SCHEMA, gen = record.gen, block = roster.pane, records = { record } }
+			local acks, _, held = Actions.handle(nil, box, nil, ctx)
+			acks = Actions.dispatch(nil, acks, ctx, held)
+			R.absorb(roster, id, acks.acks[id])
+			Actions.reset()
+			check("a refused one keeps its text and says why: " .. at, shown(roster).buf.text == "to the old one"
+				and shown(roster).detail == "Not sent: its session changed", shown(roster).detail)
+			TextEdit.insert(shown(roster).buf, ", for the new one")
+			to, id, record = sent_to()
+			check("the edited retry goes to the session omp has: " .. at,
+				to == "any" and record.payload.text == "to the old one, for the new one", to)
+		end
 		-- Then a list with no facts of the new session yet: the old reply still
 		-- stands, until the card is empty.
 		for text, want in { ["The old reply"] = "old", [""] = "new" } do
@@ -1146,7 +1406,7 @@ function Cases.run(R)
 		local roster = block(HTML)
 		local prefilled = copy(asked)
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		local mine = shown(roster)
 		TextEdit.set(mine.buf, "Ship it to everyone")
 		mine.seed = "Ship it to everyone"
@@ -1162,7 +1422,7 @@ function Cases.run(R)
 		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
 		TextEdit.set(draft.buf, "my long reply")
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		TextEdit.insert(shown(roster).buf, "hunter2")
 		local saved = save()
 		check("no old Simul reads the reply as the answer", saved.view_state.choices.answer_input == nil)
@@ -1180,7 +1440,7 @@ function Cases.run(R)
 	} do
 		local roster, save, reload = block(HTML)
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		local input = copy(roster.ui.answer_input)
 		input.seed = ""
 		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
@@ -1239,7 +1499,7 @@ function Cases.run(R)
 		local draft = Reply.draft(roster.ui, Model.by_pane(roster.list.agents, 101), os.time())
 		draft.id, draft.state, draft.sent_text = "q.1", "sending", "continue"
 		H.clock += 1000
-		R.focus(roster, FIELD)
+		R.focus(roster, field_path(roster))
 		TextEdit.insert(shown(roster).buf, "hunter2")
 		close(roster)
 		local saved = save()
@@ -1264,7 +1524,7 @@ function Cases.run(R)
 	-- No row's pencil moves a password out of its field.
 	local typing = block(secret_html2)
 	H.clock += 1000
-	R.focus(typing, FIELD)
+	R.focus(typing, field_path(typing))
 	local pw = shown(typing)
 	TextEdit.insert(pw.buf, "hunter2")
 	local over = Reply.draft(typing.ui, Model.by_pane(typing.list.agents, 101), os.time())
@@ -1275,7 +1535,7 @@ function Cases.run(R)
 	-- A field after a password field takes no password mark along.
 	local marked = block(secret_html2)
 	H.clock += 1000
-	R.focus(marked, FIELD)
+	R.focus(marked, field_path(marked))
 	R.perform(marked, "answer-field", "101:2:1")
 	local unmarked = marked.ui.drafts["101"]
 	check("a saved password field leaves no mark on the reply field", unmarked == nil or unmarked.secret == nil)

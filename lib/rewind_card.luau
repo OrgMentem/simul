@@ -278,12 +278,24 @@ RC.goings = {} :: { [number]: { id: string, user: boolean } }
 -- `at`, which the outline names, as the text does not know it yet. (Another one
 -- there: omp went back from it already, and the card is late.) `cannot`: omp has
 -- no place to go to for it.
-function RC.aim(sheet: any, to: string?, mine: boolean, last: string?, cannot: boolean?, at: number?)
+function RC.aim(sheet: any, to: string?, mine: boolean, last: string?, cannot: boolean?, at: number?, id: string?, prompt: string?)
 	local x: X = sheet
 	local data = datas[sheet]
 	if last == nil and data ~= nil then
+		local History = require("./history")
+		local found: Row? = nil
 		for _, row in data.rows do
-			if row.id == data.last and row.from == nil and require("./history").same(row.at, nil, at) then to, mine = row.id, true end
+			if row.k ~= "user" or row.from ~= nil then continue end
+			if id ~= nil then
+				if row.id == id then found = row; break end
+			elseif at ~= nil and History.same(row.at, nil, at) then
+				-- Two candidates in the writer's clock tolerance: neither is safe.
+				if found ~= nil then found = nil; break end
+				found = row
+			end
+		end
+		if found ~= nil and found.id == data.last and (id ~= nil or History.agrees(prompt, found.text)) then
+			to, mine = found.id, true
 		end
 		last = data.last
 	end

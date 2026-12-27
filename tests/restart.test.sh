@@ -37,18 +37,18 @@ script_of() {
 }
 own=$(script_of lib/restart.luau Restart.DIRECT)
 shell_restart=$(script_of lib/restart.luau Restart.SHELL)
-idle_check=$(script_of window.luau Cross.IDLE_CHECK)
+close_check=$(script_of window.luau Cross.CLOSE_CHECK)
 bring=$(script_of window.luau "local BRING_SCRIPT")
-close_bg=$(script_of window.luau "local CLOSE_BACKGROUND_SCRIPT")
-for s in "$own" "$shell_restart" "$idle_check" "$bring" "$close_bg"; do
+close_pane=$(script_of window.luau "local CLOSE_SCRIPT")
+for s in "$own" "$shell_restart" "$close_check" "$bring" "$close_pane"; do
 	[ -n "$s" ] || { echo "FAIL a script is missing from lib/restart.luau or window.luau"; exit 1; }
 done
 # Waits of 15 s and 30 s shortened to 0.3 s and 6 s.
 own=${own//-ge 150/-ge 3}
 own=${own//1 .. 300/1 .. 60}
 bring=${bring//-ge 150/-ge 3}
-bring=$idle_check$'\n'$bring
-close_bg=$idle_check$'\n'$close_bg
+bring=$close_check$'\n'$bring
+close_pane=$close_check$'\n'$close_pane
 shell_restart=${shell_restart//-ge 150/-ge 3}
 case $own$bring in *"-ge 150"* | *"1 .. 300"*) echo "FAIL the waits were not shortened"; exit 1 ;; esac
 
@@ -86,7 +86,8 @@ case $1 in
     [ -z "${STUB_INSIDE:-}" ] || rmdir "$STUB_INSIDE" ;;
   inspect) [ "${STUB_FAIL:-}" != inspect ] || exit 1
     if [ -n "${STUB_WORKING:-}" ]; then w=true; else w=false; fi
-    printf '{"panes": [{"pane": 4, "working": true}, {"pane": 5, "working": %s, "quiet_ms": 10}]}\n' "$w" ;;
+    if [ -n "${STUB_INSPECT:-}" ]; then printf '%s\n' "$STUB_INSPECT"; exit 0; fi
+    printf '{"sessions":[],"panes":[{"pane":4,"working":true},{"pane":5,"working":%s,"quiet_ms":10,"omp_session_file":"%s"}]}\n' "$w" "${STUB_FILE-$session}" ;;
   *) [ "${STUB_FAIL:-}" != "$1" ] || exit 1 ;;
 esac
 exit 0
@@ -248,49 +249,126 @@ kill -9 "$STUB_PID" 2>/dev/null
 out=$(STUB_PID=999999 /bin/sh -c "$own" sh "$T/tern" 5 999999 "$file" "$T" omp 2>&1 >/dev/null); rc=$?
 check "own restart: a failed SIGTERM exits 4 and turns keep-open off again" "$([ "$rc" = 4 ] && grep -q '^keep-open 5 off' "$STUB_LOG" && ! grep -q '^split' "$STUB_LOG" && echo ok || echo bad)" "$rc $out $(cat "$STUB_LOG")"
 
+# The script must treat a session file as data, even with spaces, non-ASCII
+# text and shell metacharacters. The feed lives only in this test directory.
+export session='/s/été $x (1);& [a]_s1.jsonl'
+guarded() {
+	local script=$1 place=$2 mode=$3 review=${4-'{}'} pane=${5-5} key=key
+	[ "$place" = background ] || key=""
+	/bin/sh -c "$script" sh "$T/tern" "$key" "$pane" "$session" "$place" "$T" s1 90 "$review" "$mode"
+}
 # Bring here: `closed` is printed once the pane closed, so a failure after it
 # (omp outlives its pane) is told from one before it.
 start_omp stubborn
-out=$(/bin/sh -c "$bring" sh "$T/tern" key 5 2>/dev/null); rc=$?
+out=$(guarded "$bring" background idle 2>/dev/null); rc=$?
 check "bring: omp outliving its closed pane exits 4 and prints closed" "$([ "$rc" = 4 ] && [ "$out" = closed ] && echo ok || echo bad)" "$rc $out"
 start_omp normal
-out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 2>/dev/null); rc=$?
+out=$(STUB_KILL=1 guarded "$bring" background idle 2>/dev/null); rc=$?
 check "bring: a clean run prints closed and exits 0" "$([ "$rc" = 0 ] && [ "$out" = closed ] && echo ok || echo bad)" "$rc $out"
 start_omp normal
-out=$(STUB_FAIL=close /bin/sh -c "$bring" sh "$T/tern" key 5 2>/dev/null); rc=$?
+out=$(STUB_FAIL=close guarded "$bring" background idle 2>/dev/null); rc=$?
 check "bring: a pane that cannot close prints no closed and exits 3" "$([ "$rc" = 3 ] && [ -z "$out" ] && echo ok || echo bad)" "$rc $out"
 
 # One tap's bring (`idle`): a fresh look must show the pane idle just before
 # the close; one that started working, or a look that fails, closes nothing.
 start_omp normal
 : > "$STUB_LOG"
-err=$(STUB_WORKING=1 STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 idle 2>&1 >/dev/null); rc=$?
+err=$(STUB_WORKING=1 STUB_KILL=1 guarded "$bring" background idle 2>&1 >/dev/null); rc=$?
 check "bring idle: a pane that started working exits 5, says so, and nothing closes" \
 	"$([ "$rc" = 5 ] && [ "$err" = "it started working" ] && ! grep -q '^close' "$STUB_LOG" && alive "$STUB_PID" && echo ok || echo bad)" "$rc $err"
 : > "$STUB_LOG"
-err=$(STUB_FAIL=inspect STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 idle 2>&1 >/dev/null); rc=$?
+err=$(STUB_FAIL=inspect STUB_KILL=1 guarded "$bring" background idle 2>&1 >/dev/null); rc=$?
 check "bring idle: a look that fails exits 5 and nothing closes" \
 	"$([ "$rc" = 5 ] && [[ $err == *"cannot check"* ]] && ! grep -q '^close' "$STUB_LOG" && alive "$STUB_PID" && echo ok || echo bad)" "$rc $err"
 : > "$STUB_LOG"
-out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 6 idle 2>/dev/null); rc=$?
+out=$(STUB_KILL=1 guarded "$bring" background idle '{}' 6 2>/dev/null); rc=$?
 check "bring idle: a pane the look does not list closes nothing" "$([ "$rc" = 5 ] && [ -z "$out" ] && ! grep -q '^close' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
-out=$(STUB_KILL=1 /bin/sh -c "$bring" sh "$T/tern" key 5 idle 2>/dev/null); rc=$?
+out=$(STUB_KILL=1 guarded "$bring" background idle 2>/dev/null); rc=$?
 check "bring idle: an idle pane closes as before" "$([ "$rc" = 0 ] && [ "$out" = closed ] && grep -q '^inspect --window key' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
 
 # A closed window's close: without a sheet that named a turn (`idle`), the same
 # look comes first.
 : > "$STUB_LOG"
-out=$(/bin/sh -c "$close_bg" sh "$T/tern" key 5 idle 2>&1); rc=$?
+out=$(guarded "$close_pane" background idle 2>&1); rc=$?
 check "close idle: an idle pane closes" "$([ "$rc" = 0 ] && grep -q '^close 5 --window key' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
 : > "$STUB_LOG"
-err=$(STUB_WORKING=1 /bin/sh -c "$close_bg" sh "$T/tern" key 5 idle 2>&1); rc=$?
+err=$(STUB_WORKING=1 guarded "$close_pane" background idle 2>&1); rc=$?
 check "close idle: a pane that started working exits 5 and nothing closes" "$([ "$rc" = 5 ] && [ "$err" = 'it started working' ] && ! grep -q '^close' "$STUB_LOG" && echo ok || echo bad)" "$rc $err"
 : > "$STUB_LOG"
-err=$(STUB_FAIL=inspect /bin/sh -c "$close_bg" sh "$T/tern" key 5 idle 2>&1); rc=$?
+err=$(STUB_FAIL=inspect guarded "$close_pane" background idle 2>&1); rc=$?
 check "close idle: a look that fails exits 5 and nothing closes" "$([ "$rc" = 5 ] && [[ $err == *"cannot check"* ]] && ! grep -q '^close' "$STUB_LOG" && echo ok || echo bad)" "$rc $err"
+
+# No refusal calls close, even in a fallback window. The cache (or the first
+# inspect of a lost tab) reported idle. These are the script's final reads.
+kept() {
+	local name=$1 expected=$2
+	shift 2
+	: > "$STUB_LOG"
+	local answer status
+	answer=$(guarded "$@" 2>&1); status=$?
+	check "$name" "$([ "$status" = "$expected" ] && grep -q '^inspect --window' "$STUB_LOG" && ! grep -q '^close ' "$STUB_LOG" && echo ok || echo bad)" "$status $answer"
+}
+tabbed=$(printf '{"sessions":[{"tabs":[{"blocks":[{"id":5}]}]}],"panes":[{"pane":5,"working":false,"omp_session_file":"%s"}]}' "$session")
+for place in parked lost; do
+	script=$close_pane
+	[ "$place" != lost ] || script=$bring
+	STUB_WORKING=1 kept "$place: a turn began after the idle look" 5 "$script" "$place" idle
+	STUB_INSPECT="$tabbed" kept "$place: back in a tab" 6 "$script" "$place" idle
+	STUB_FILE=/s/new.jsonl kept "$place: another session in the detached pane" 6 "$script" "$place" idle
+	STUB_FAIL=inspect kept "$place: no final look" 5 "$script" "$place" idle
+	: > "$STUB_LOG"
+	out=$(guarded "$script" "$place" idle 2>&1); rc=$?
+	check "$place: an idle pane still in no tab closes in the first window" \
+		"$([ "$rc" = 0 ] && grep -qx 'inspect --window  --json' "$STUB_LOG" && grep -qx 'close 5 --window  --json' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+done
+
+review='{"pid":42,"turn":95.5}'
+feed() {
+	printf '{"schema":1,"writer":"tern-radar-feed","session_id":"s1","session_file":"%s","pid":42,"pane":5,"updated_at":%s,"state":"%s","turn":{"working":true,"started_at":%s},"jobs":[%s],"subagents":[%s]}\n' \
+		"$session" "${4-$(date +%s)}" "$1" "$2" "${3-}" "${5-}" > "$T/s1.json"
+}
+for verb in close bring; do
+	script=$close_pane
+	[ "$verb" != bring ] || script=$bring
+	rm -f "$T/s1.json"
+	STUB_FILE=/s/other.jsonl kept "$verb: session changed while idle" 6 "$script" background idle
+	STUB_WORKING=1 kept "$verb: cannot identify the working turn without a feed" 6 "$script" background working "$review"
+	feed working 95.5 '' 10
+	STUB_WORKING=1 kept "$verb: a stale feed cannot confirm a turn" 6 "$script" background working "$review"
+	feed working 96
+	STUB_WORKING=1 kept "$verb: a queued prompt took the same pane" 6 "$script" background working "$review"
+	feed working 95.5
+	STUB_WORKING=1 STUB_FILE=/s/other.jsonl kept "$verb: session changed after confirmation" 6 "$script" background working "$review"
+	: > "$STUB_LOG"
+	out=$(STUB_WORKING=1 guarded "$script" background working "$review" 2>&1); rc=$?
+	check "$verb: the reviewed turn still runs" "$([ "$rc" = 0 ] && grep -qx 'close 5 --window key --json' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+	work='{"pid":42,"work":[["job","bg_1","tests",95],["sub","a","Review",96],["sub","b","Build",97]]}'
+	sub='{"state":"working","id":"a","name":"Review","spawned_at":96}'
+	feed idle 95.5 '' "$(date +%s)" '{"state":"working","id":"b","name":"Build","started_at":97},'"$sub"
+	: > "$STUB_LOG"
+	out=$(guarded "$script" background idle "$work" 2>&1); rc=$?
+	check "$verb: the job finished and the reviewed subagents changed order" \
+		"$([ "$rc" = 0 ] && grep -qx 'close 5 --window key --json' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+	feed idle 95.5 '' "$(date +%s)" "$sub,$sub"
+	kept "$verb: one reviewed subagent cannot cover two live copies" 6 "$script" background idle "$work"
+	feed idle 95.5 '{"status":"running","kind":"bash","id":"bg_1","label":"tests","started":96}'
+	kept "$verb: the replacement job reused the reviewed ID and label" 6 "$script" background idle "$work"
+	feed idle 95.5 '{"status":"running","kind":"bash","id":"bg_2","label":"tests","started":96}'
+	kept "$verb: unreviewed job in an idle pane" 6 "$script" background idle
+	kept "$verb: a job with the same name replaced the one reviewed" 6 "$script" background idle '{"pid":42,"work":[["job","bg_1","tests",95]]}'
+done
+kept "parked: a new job started before undo expired" 6 "$close_pane" parked idle
+kept "lost tab: a new job started before recovery" 6 "$bring" lost idle
 : > "$STUB_LOG"
-out=$(STUB_WORKING=1 /bin/sh -c "$close_bg" sh "$T/tern" key 5 "" 2>&1); rc=$?
-check "close confirmed: a working pane closes without a look" "$([ "$rc" = 0 ] && grep -q '^close 5 --window key' "$STUB_LOG" && ! grep -q '^inspect' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+out=$(guarded "$close_pane" background idle '{"pid":42,"work":[["job","bg_2","tests",96]]}' 2>&1); rc=$?
+check "the job the review named may still be running" "$([ "$rc" = 0 ] && grep -qx 'close 5 --window key --json' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
+printf '{"schema":1,"writer":"tern-radar-feed","session_id":"s1","session_file":"%s","pid":42,"pane":5,"updated_at":%s,"state":"waiting-for-input","turn":{"working":true,"started_at":95.5},"wait":{"since":97}}\n' \
+	"$session" "$(date +%s)" > "$T/s1.json"
+kept "lost tab: an open question is not idle" 6 "$bring" lost idle
+kept "bring: a new question replaced the one reviewed" 6 "$bring" background idle '{"pid":42,"turn":95.5,"wait":96}'
+: > "$STUB_LOG"
+out=$(guarded "$bring" background idle '{"pid":42,"turn":95.5,"wait":97}' 2>&1); rc=$?
+check "bring: the reviewed question still waits" "$([ "$rc" = 0 ] && [ "$out" = closed ] && grep -qx 'close 5 --window key --json' "$STUB_LOG" && echo ok || echo bad)" "$rc $out"
 
 cleanup
 if [ "$failures" -gt 0 ]; then

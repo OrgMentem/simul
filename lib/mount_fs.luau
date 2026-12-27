@@ -312,11 +312,12 @@ function MountFs.of(api: any): any
 
 	-- `repo` (lib/simul.luau `repo`) of a folder: the project's name, the same
 	-- place in the main checkout, whether this is known, and whether it can be
-	-- kept. A checkout is its source folder's project, as a linked worktree is
+	-- kept, with a refresh time for a fallback. A checkout is its source
+	-- folder's project, as a linked worktree is
 	-- its main checkout's. For one that ovnfs does not list, its own .git
 	-- decides, and until that is read the checkout's name stands in. Nothing
 	-- about a checkout is kept: its name can come back with another source.
-	function out.repo(cwd: string, repo: (string, (string) -> boolean, (string) -> string?) -> (string, string?)): (string, string?, boolean, boolean)
+	function out.repo(cwd: string, repo: (string, (string) -> boolean, (string) -> string?) -> (string, string?)): (string, string?, boolean, boolean, number?)
 		local misses = out.misses
 		local source = out.source(cwd)
 		local checkout = out.checkout(cwd)
@@ -329,16 +330,19 @@ function MountFs.of(api: any): any
 			local ok, text = pcall(out.read, dir .. "/.git", 1024)
 			return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
 		end
-		local name, home = repo(source or cwd, has_git, git_file)
-		-- A source in a linked worktree: the nearest folder that the main checkout has too.
-		local at = source
+		local dir = source or cwd
+		local name, home = repo(dir, has_git, git_file)
+		-- For a linked worktree, direct or through ovnfs, use the nearest folder in the main checkout.
+		local at: string? = dir
 		while at ~= nil and home ~= nil and not out.exists(home .. "/.") do
 			at = string.match(at, "^(.+)/[^/]+$")
 			home = if at ~= nil then select(2, repo(at, has_git, git_file)) else nil
 		end
 		local sure = out.misses == misses
-		if not sure and source == nil then return checkout or name, nil, false, false end
-		return name, home or source, sure, checkout == nil
+		if not sure and source == nil then return checkout or name, nil, false, false, nil end
+		-- A missing subfolder may appear while the worktree stays open.
+		local refresh = if checkout == nil and at ~= dir then api.now() + MountFs.FRESH_MS else nil
+		return name, home or source, sure, checkout == nil, refresh
 	end
 
 	function out.forget_checkout(path: string)

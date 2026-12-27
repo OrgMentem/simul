@@ -325,6 +325,29 @@ do
 	Kit.leave(st)
 end
 
+-- A click on Faults closes the project field, even if a check is still running.
+do
+	local st = open()
+	cursor_to(st, "deploy")
+	press(st, "enter")
+	Kit.act(st, "kit-projects")
+	local field = "main.app.body.kit.kit-item.body.ib.cols.rest.projects-box.project-field.project"
+	Kit.event(st, { ev = "focus", id = field })
+	press(st, "a")
+	local typed = st.project.text
+	press(st, "enter")
+	local pending = assert(take("discover"), "no project check")
+	Kit.event(st, { ev = "focus", id = field })
+	Kit.event(st, { ev = "action", act = "kit-review=fault" })
+	body(st)
+	reply(pending, { version = 1, status = "checked", cells = {} })
+	press(st, "j")
+	check("Faults takes the navigation key and ignores the closed item's check",
+		st.review == "fault" and st.selected == nil and st.cursor_key == item_of(st, "old-jest").key
+			and st.project.text == typed and not st.project_focus and not st.project_pending and not st.project_result)
+	Kit.leave(st)
+end
+
 -- Dismiss by keyboard, and r goes through the reviews.
 do
 	local st = open()
@@ -445,6 +468,31 @@ do
 	local typed = assert(take("plan"))
 	check("a typed folder outside all spheres is absolute and normalised", typed.input.destination == "/kit/docs"
 		and typed.input.inProjects[1] == "/home/other/new")
+	Kit.leave(st)
+end
+
+do
+	local roster = {
+		ui = {}, settings = { primary = { app = "/home/work/app/src" } },
+		list = {
+			agents = { { project = "app", cwd = "/home/work/app", lane = "idle" } },
+			places = { { name = "app", cwd = "/home/work/app/src", session = 1 } },
+		},
+		raw_repo_projects = { { n = "app", c = "/home/other/app", t = 1 } },
+	}
+	require("../lib/search").refresh(roster, {}, nil, 1)
+	local arena = require("../lib/kit_arena").init(roster)
+	local st = open({ bundles = true }, { projects = arena.callbacks.projects })
+	Kit.act(st, "kit-w-bundle-projects", "/kit/docs")
+	local _, sheet = body(st)
+	local choices = labels(sheet)
+	check("a same-name discovery keeps its own folder beside the live project's primary folder",
+		choices["Use · ~/work/app/src"] and choices["Use · ~/other/app"])
+	tab_to(st, "Use · ~/other/app")
+	press(st, "enter")
+	local plan = assert(take("plan"))
+	check("the picker attaches to the discovered app, not the named session",
+		plan.input.inProjects[1] == "/home/other/app" and #plan.input.inProjects == 1)
 	Kit.leave(st)
 end
 

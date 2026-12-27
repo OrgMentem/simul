@@ -102,6 +102,39 @@ function Cases.run(R)
 	check("esc right after the click leaves the card open", ui.open == 101 and ui.editing == nil, tostring(ui.open))
 	H.block.key(roster, { name = "escape" }, H.cx)
 	check("and the next esc folds it", ui.open == nil, tostring(ui.open))
+
+	-- The focus can arrive after the list takes the whole question away.
+	local Fake = require("./fake_ui")
+	local TextLeave = require("../../lib/text_leave")
+	local asked = copy(list)
+	local agent = require("../../lib/model").by_pane(asked.agents, 101)
+	agent.state = "waiting_input"
+	agent.dialog = {
+		question = "Where?", options = { "Here" },
+		live = { step = "question", picked = {}, multi = false, other = true },
+		tree = { id = "q", k = "col", p = { role = "omp.editor.ask" }, c = {
+			{ id = "q/opts", k = "list", p = { role = "omp.ask.options" }, c = {
+				{ id = "q/opts/option:0", k = "item", p = { role = "omp.ask.option", label = "Here" } },
+				{ id = "q/opts/other", k = "item", p = { role = "omp.ask.other", label = "Other" } },
+			} },
+		} },
+	}
+	roster = R.init(H.cx, nil)
+	R.adopt(roster, asked, os.time())
+	ui = roster.ui
+	ui.view, ui.lane, ui.open, ui.cursor.needs = "agents", "needs", 101, 101
+	local main = H.block.view(roster, H.cx).main
+	local tap = assert(Fake.by_class(main, "ar-dw-other")[1])
+	local id = assert(Fake.event_id(main, assert(Fake.by_key(tap, "editor")), "main"))
+	R.adopt(roster, copy(list), os.time())
+	H.clock += TextLeave.PAUSE_MS + 1
+	send({ ev = "focus", id = id })
+	local n = { name = "n", text = "n" }
+	H.block.key(roster, n, H.cx)
+	check("a late Other tap keeps the next n off New", ui.editing == nil and ui.sheet == nil)
+	H.clock += TextLeave.PAUSE_MS + 1
+	H.block.key(roster, n, H.cx)
+	check("after the typing pause n opens New again", ui.sheet ~= nil and ui.sheet.kind == "new")
 end
 
 return Cases

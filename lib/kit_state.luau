@@ -336,15 +336,16 @@ local function renamed_in_place(st, key)
 	return found
 end
 
--- The field text that no field shows: the last full check did not list its item, or the file did not offer its
--- field (`draft.hidden`). A scan never drops it: it comes back, or goes when the reader discards it.
+-- The item is gone or has no editor, or its file did not offer the field (`draft.hidden`).
+-- A scan never drops this text: it comes back, or goes when the reader discards it.
 function Kit.kept_text(st)
 	local out = {}
 	if not st.model or st.provisional or st.write_busy or st.recover_id then return out end
 	for key, drafts in st.field_drafts do
-		local unlisted, fields = not st.model.by_key[key], {}
+		local item = Write.item(st, key)
+		local editable, fields = item and Write.can_edit(item), {}
 		for field, draft in drafts do
-			if unlisted or draft.hidden then
+			if not editable or draft.hidden then
 				table.insert(fields, { field = field, text = draft.text or draft.texts and table.concat(draft.texts, " | ") })
 			end
 		end
@@ -360,7 +361,7 @@ end
 -- `mode`: "full" or "light" for a scan; "cache" for the last full reply from
 -- disk and "paint" for a light reply before the first full one. Those two only
 -- show rows: they start no other check and change no state of their own.
-local settle, settle_budget
+local settle, settle_budget, project_check
 local function receive(st, data, mode)
 	local light, shown = mode == "light", mode == "cache" or mode == "paint"
 	-- A hidden page starts no reads of its own: the next open does.
@@ -460,6 +461,21 @@ function settle_budget(st)
 	end
 end
 
+local function close_project(st)
+	st.project_focus, st.project_pending, st.project_next = nil, nil, nil
+	st.project_result, st.project_error = nil, nil
+end
+
+local function close_item(st)
+	Write.leave_fields(st)
+	close_project(st)
+	st.selected, st.projects_open, st.why, st.caret = nil, nil, nil, nil
+end
+
+local function can_check_project(st, item)
+	return item and st.model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
+end
+
 -- The sphere column and the open item for the current model: after a scan,
 -- and on an open that keeps the rows it has.
 function settle(st)
@@ -467,22 +483,33 @@ function settle(st)
 	st.column = math.clamp(st.column, 1, math.max(1, #st.model.columns))
 	settle_budget(st)
 	local key = st.selected or st.restoring
-	local found = key and st.model.by_key[key] ~= nil
-	st.selected = if found then key else nil
+	local item = Write.item(st, key)
 	local restoring = st.restoring
+	local checks = can_check_project(st, item)
+	-- A scan is not a press outside the field: keep the draft without saving it. Never move
+	-- the reader's typing to the row that takes its place, or to an earlier set of picks.
+	if st.project_focus and not checks or st.fields and st.fields.focus and not (item and Write.can_edit(item)) then
+		st.caret, st.focus, st.input_lost = nil, nil, true
+		if not item then st.cursor_key = nil end
+		st.callbacks.focus("main.app")
+	end
+	if not item then close_item(st)
+	else
+		st.selected = key
+		if not checks then close_project(st) end
+	end
 	-- Rows from disk or estimates can lack an item that only omp finds: the
 	-- full scan opens it again.
-	st.restoring = if st.provisional and key and not found then key else nil
+	st.restoring = if st.provisional and not item then key else nil
 	-- An open, or a sphere asked for before the rows came: its column into view once.
 	if st.reveal_column then
 		st.reveal_column = nil
 		st.callbacks.reveal(string.format(REACH, st.column), "nearest")
 	end
 	local current = st.model.columns[st.column]
-	if restoring and st.selected then
-		local item = st.model.items[st.model.by_key[st.selected]]
-		local first = item and Model.project_spheres(st.model, item, st.column)[1] or current
-		Edit.set(st.project, item and st.project_drafts[item.key]
+	if restoring and item then
+		local first = Model.project_spheres(st.model, item, st.column)[1] or current
+		Edit.set(st.project, st.project_drafts[item.key]
 			or first and Model.short(first.project or "", st.model.home) or "")
 	end
 	-- The open item's fields: read once it opens, and again after a write.
@@ -719,6 +746,14 @@ function scan(st, mode)
 		local next_mode = if st.write_busy then nil else st.next_scan
 		if next_mode then st.next_scan = nil end
 		if next_mode then scan(st, next_mode) end
+		-- A write can change which sphere supplies a folder. It clears full_at until a
+		-- full scan succeeds. Keep the request through failures without moving the caret.
+		local pending = st.project_pending
+		if pending and pending.restart and st.full_at and not st.pending and not st.write_busy then
+			st.project_pending = nil
+			local item = Write.item(st, st.selected)
+			if can_check_project(st, item) and pending.typed == st.project.text then project_check(st, item, true) end
+		end
 		st.callbacks.render()
 	end, input)
 end
@@ -842,6 +877,7 @@ function Kit.leave(st)
 	st.entered, st.tour, st.tour_pending = nil, nil, nil
 	st.active, st.display, st.tip, st.find, st.project_focus, st.add_menu = nil, nil, nil, nil, nil, nil
 	st.selected, st.project_result, st.project_pending, st.owner_open = nil, nil, nil, nil
+	st.input_lost, st.project_next = nil, nil
 	st.proactive_panel, st.selecting, st.chip_extra = nil, nil, nil
 	-- What waited to save shows as not saved on the next visit.
 	Write.drop_waiting(st)
@@ -978,16 +1014,41 @@ function write_records(st, fault, changes, room)
 	local ok, raw = Kv.fresh(st.api, name)
 	if not ok then error(raw, 0) end
 	local records = Kv.shallow(if type(raw) == "table" then raw else (if fault then st.left else st.seen))
+	-- Neither an absolute path nor a fault key can be "~ids". Keep stamps
+	-- readable by older versions, but commit their identities with them.
+	local ids = records["~ids"] or {}
+	records["~ids"] = nil
+	local next_ids = { serial = tonumber(ids.serial) or 0 }
 	local undo, ours, size = {}, {}, 0
-	for _ in records do size += 1 end
+	local moves
+	local locations = {}
+	for key in records do
+		size += 1
+		local id = ids[key]
+		if type(id) == "number" then
+			next_ids[key] = id
+			if not room then locations[id] = key end
+		end
+	end
 	for _, change in changes do
 		local key, stamp = change.key, change.stamp
+		-- A conflict leaves the original choice in place. Only look for a
+		-- missing dismissal or Keep, never an entry evicted to make room.
+		if change.id then
+			key = locations[change.id]
+			if not key or records[key] ~= change.applied then continue end
+		elseif not room and records[key] == nil and (change.applied ~= nil or stamp == nil) then
+			moves = moves or st.api.kv.get(Move.KEY) or {}
+			key = require("./move_keys").kit_undo(moves, fault, records, key, change.applied)
+			if not key then continue end
+		end
 		if not ours[key] then
 			ours[key] = true
-			table.insert(undo, { key = key, stamp = records[key] })
+			table.insert(undo, { key = key, stamp = records[key], applied = stamp, previous_id = next_ids[key] })
 		end
 		size += (if stamp ~= nil then 1 else 0) - (if records[key] ~= nil then 1 else 0)
 		records[key] = stamp
+		next_ids[key] = if stamp ~= nil then change.previous_id else nil
 	end
 	if room and size > RECORDS then
 		local others = {}
@@ -998,9 +1059,20 @@ function write_records(st, fault, changes, room)
 		table.sort(others, function(a, b) return if a.at ~= b.at then a.at < b.at else a.key < b.key end)
 		for i = 1, size - RECORDS do
 			records[others[i].key] = nil
-			table.insert(undo, { key = others[i].key, stamp = others[i].stamp })
+			local key = others[i].key
+			table.insert(undo, { key = key, stamp = others[i].stamp, previous_id = next_ids[key] })
+			next_ids[key] = nil
 		end
 	end
+	if room then
+		for _, change in undo do
+			if change.applied == nil then continue end
+			next_ids.serial += 1
+			change.id = next_ids.serial
+			next_ids[change.key] = change.id
+		end
+	end
+	records["~ids"] = next_ids
 	Kv.shared(st.api, name, records)
 	if fault then st.left = records else st.seen = records end
 	mark(st)
@@ -1021,11 +1093,6 @@ local function item_value(st, value)
 	return if tonumber(stamp) == st.stamp then st.model.items[tonumber(index)] else nil
 end
 
-local function close_item(st)
-	Write.leave_fields(st)
-	st.selected, st.projects_open, st.why = nil, nil, nil
-end
-
 -- The project field starts at the projects folder of the first sphere that
 -- gets the item (the one in view first), unless the reader typed another one.
 local function starting_project(st, item)
@@ -1042,6 +1109,7 @@ local function note_project(st)
 	local item = st.selected and st.model and st.model.items[st.model.by_key[st.selected]]
 	if not item then return end
 	local text = st.project.text
+	if st.project_pending and text ~= st.project_pending.typed then st.project_pending, st.project_next = nil, nil end
 	st.project_drafts[item.key] = if text ~= starting_project(st, item) then text else nil
 end
 
@@ -1053,11 +1121,11 @@ local function query_changed(st)
 end
 
 local function select_item(st, item)
-	st.cursor_key, st.project_focus, st.tip, st.display, st.find = item.key, nil, nil, nil, nil
+	st.cursor_key, st.project_focus, st.tip, st.display, st.find, st.input_lost = item.key, nil, nil, nil, nil, nil
 	-- A tap on the open item, in the table beside it, keeps what is typed in its details.
 	if st.selected ~= item.key then
 		close_item(st)
-		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
+		st.selected = item.key
 		default_project(st, item)
 	end
 	st.callbacks.focus("main.app")
@@ -1082,7 +1150,7 @@ local function run_check(st, job)
 		if data and type(data.cells) == "table" then
 			-- The folder as the field names it: the policy and a draft spell a folder below home that way, where
 			-- omp's reply can give its real path (/private/tmp for /tmp).
-			st.project_result = { path = path, cell = Model.project_cell(st.model, item, data),
+			st.project_result = { path = path, cell = Model.project_cell(st.model, item, data), during = ticket.during,
 				item_path = item.path, kind = item.kind, name = item.name, checked = data.status == "checked", typed = path_text,
 				own_lists = if type(data.projectLists) == "table" then data.projectLists else {} }
 		else st.project_error = why end
@@ -1092,16 +1160,22 @@ end
 
 -- Prefer the sphere whose projects folder holds the path. Without a column, ask omp for the folder alone.
 -- A new check drops the answer of an earlier one.
-local function project_check(st, item)
+function project_check(st, item, restart)
 	local path_text = st.project.text
 	local path = path_text
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 	if path:sub(1, 1) ~= "/" then st.project_pending, st.project_error = nil, "Enter an absolute project folder path"; return end
+	if not st.full_at then
+		-- Enter and folder picks replace the waiting path, not the need for fresh columns.
+		st.project_pending, st.project_error, st.project_next = { restart = true, typed = path_text }, nil, nil
+		if st.pending ~= "full" then scan(st) end
+		return
+	end
 	path = Model.normal(path)
 	local col = Model.folder_sphere(st.model, path) or st.model.columns[st.column]
-	local ticket = {}
-	st.project_pending, st.project_focus, st.project_error = ticket, nil, nil
-	st.callbacks.focus("main.app")
+	local ticket = { typed = path_text, during = st.recover_id }
+	st.project_pending, st.project_error = ticket, nil
+	if not restart then st.project_focus = nil; st.callbacks.focus("main.app") end
 	local job = { item = item, ticket = ticket, path = path, typed = path_text, sphere = col and col.name }
 	if st.project_running then st.project_next = job else run_check(st, job) end
 end
@@ -1139,12 +1213,12 @@ local function cursor(st, dir)
 	end
 	local item = st.visible[if i == 0 then 1 else math.clamp(i + dir, 1, math.max(1, #st.visible))]
 	if not item then return end
-	st.cursor_key = item.key
+	st.cursor_key, st.input_lost = item.key, nil
 	-- Beside the matrix, the open item follows the cursor: one highlight, one item.
 	if st.selected and st.selected ~= item.key and not st.write.form then
 		Write.leave_field(st)
 		close_item(st)
-		st.selected, st.project_result, st.project_error, st.project_pending = item.key, nil, nil, nil
+		st.selected = item.key
 		default_project(st, item)
 		Write.sync_fields(st)
 	end
@@ -1275,6 +1349,7 @@ function Kit.act(st, act, value)
 		if directed then
 			local item = item_value(st, value)
 			if not item then return true end
+			if act == "kit-w-pick" then st.input_lost = nil end
 			-- A review row's Fix opens the item with the caret in the field at fault; Rename, in its name.
 			if act == "kit-w-row-fix" or act == "kit-w-row-rename" then select_item(st, item) end
 			return Write.act(st, act:gsub("%-row%-", "-"), nil, item)
@@ -1315,7 +1390,7 @@ function Kit.act(st, act, value)
 			st.chip_extra, st.write.picked = nil, nil
 			return Write.act(st, if act == "kit-chip-allow" then "kit-w-cell-allow" else "kit-w-cell-quick", column, item)
 		end
-		st.selecting = true
+		st.selecting, st.input_lost = true, nil
 		if Write.can_move(item) then return Write.act(st, "kit-w-pick", nil, item) end
 		local extra = st.chip_extra or {}
 		local at = table.find(extra, item.key)
@@ -1404,8 +1479,8 @@ function Kit.act(st, act, value)
 			local item, col = Kit.unused_target(st, notice)
 			if item and Kit.can_propose(st) then
 				-- From the item's own details, it stays open for the result.
-				if st.selected ~= item.key then st.selected = nil end
-				st.find, st.project_focus, st.project_result, st.project_pending = nil, nil, nil, nil
+				if st.selected ~= item.key then close_item(st) else close_project(st) end
+				st.find = nil
 				Write.act(st, "kit-w-cell-quick", tostring(col.index), item)
 			end
 		elseif notice.path:sub(1, 1) ~= "/" then return true
@@ -1415,7 +1490,8 @@ function Kit.act(st, act, value)
 			st.proactive_panel = notice
 			st.callbacks.focus("main.app")
 		elseif notice.kind == "learned-skill" and Kit.can_propose(st) then
-			st.selected, st.find = nil, nil
+			close_item(st)
+			st.find = nil
 			Write.propose_learned(st, notice)
 		end
 	elseif act == "kit-start-budget" and st.display and st.callbacks.set_budget then
@@ -1464,13 +1540,15 @@ function Kit.act(st, act, value)
 		end
 	elseif act == "kit-review" then
 		local mode = if value == "fault" then "fault" else "new"
-		st.review, st.limit, st.cursor_key, st.selected = if st.review == mode then nil else mode, Kit.ROW_STEP, nil, nil
+		close_item(st)
+		st.review, st.limit, st.cursor_key = if st.review == mode then nil else mode, Kit.ROW_STEP, nil
+		if not st.find then st.callbacks.focus("main.app") end
+		Write.sync_fields(st)
 		st.callbacks.reveal(TOP, "start")
 		mark(st)
 	elseif act == "kit-row" then local item = item_value(st, value); if item then select_item(st, item) end
 	elseif act == "kit-close" then
 		close_item(st)
-		st.project_focus, st.project_pending = nil, nil
 		st.callbacks.focus("main.app")
 		-- What waited in its fields saves now when no write runs.
 		Write.sync_fields(st)
@@ -1481,11 +1559,11 @@ function Kit.act(st, act, value)
 			if st.review == "fault" then
 				if Model.can_leave(st, item) then
 					set_aside(st, true, { { key = Model.seen_key(item), stamp = item.mtime } }, "Dismiss " .. item.name)
-					st.selected = nil
+					close_item(st)
 				end
 			elseif Model.can_leave(st, item) then
 				set_aside(st, false, { { key = item.path, stamp = item.mtime } }, "Keep " .. item.name .. " in Learned")
-				st.selected = nil
+				close_item(st)
 			end
 		end
 	elseif act == "kit-seen-picks" then
@@ -1500,7 +1578,8 @@ function Kit.act(st, act, value)
 				table.insert(changes, { key = if fault then Model.seen_key(item) else item.path, stamp = item.mtime })
 			end
 			if set_aside(st, fault, changes, what) then
-				st.write.picked, st.selecting, st.chip_extra, st.selected = nil, nil, nil, nil
+				st.write.picked, st.selecting, st.chip_extra = nil, nil, nil
+				close_item(st)
 			else st.write.error = "Pick no more than " .. RECORDS .. " items" end
 		end
 	elseif act == "kit-open" or act == "kit-source" or act == "kit-copy-command" or act == "kit-ask" then
@@ -1513,7 +1592,7 @@ function Kit.act(st, act, value)
 				local brief = "Inspect this Kit item without changing files. Explain what supplies it and how a new omp session uses it.\n\n"
 					.. item.kind .. ": " .. item.name .. "\nSource: " .. item.path
 				if st.callbacks.ask then
-					st.selected, st.project_focus = nil, nil
+					close_item(st)
 					st.callbacks.ask(brief)
 				else st.callbacks.copy(brief) end
 			else
@@ -1544,7 +1623,7 @@ function Kit.act(st, act, value)
 			project_check(st, item)
 		end
 	elseif act == "kit-column" then
-		st.selected, st.project_focus, st.project_pending = nil, nil, nil
+		close_item(st)
 		local i = tonumber(value)
 		if i then change_column(st, i, not (st.only and st.column == i)) end
 	elseif act == "kit-column-step" then
@@ -1630,6 +1709,7 @@ function Kit.event(st, ev)
 	if Sources.event(st, ev) then return true end
 	if Write.event(st, ev) then return true end
 	local project = ev.id:match("%.project%-field%.project$") ~= nil
+	if project and not can_check_project(st, Write.item(st, st.selected)) then return true end
 	if project and ev.ev == "focus" then
 		Write.leave_field(st)
 		st.project_focus, st.caret, st.find = true, ev.id, nil
@@ -1809,6 +1889,9 @@ function Kit.key(st, key, bound)
 	end
 	if plain and name == "escape" and st.add_menu then st.add_menu = nil; return true end
 	if st.model and (st.write.form or not (st.find or st.project_focus or st.display)) then
+		if st.input_lost and plain and not st.write.form and not Walk.caret(st)
+			and (name == "backspace" or name == "delete" or name == "m" or name == "u"
+				or name == "space" or name == "x" or name == "o") then return true end
 		-- A verb key acts on the open item: it is the one the reader sees.
 		local item = Write.item(st, st.selected or st.cursor_key)
 		if Write.key(st, key, item) then return true end
@@ -1834,7 +1917,7 @@ function Kit.key(st, key, bound)
 			Kit.progress(st)
 			local first = st.visible[1]
 			if first then
-				st.cursor_key = first.key
+				st.cursor_key, st.input_lost = first.key, nil
 				reveal_row(st, first)
 				if st.selected or #st.visible == 1 and st.hidden_rows == 0 then select_item(st, first) end
 			end

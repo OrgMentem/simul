@@ -383,6 +383,24 @@ do
 	check("a detail of another pane is not shown", string.find(text_of(card_of(app_of(other), by_pane(other.list, 101))), "elsewhere", 1, true) == nil)
 end
 
+-- A fresh idle conversation has no reply to load. A failed read of a
+-- known reply without even a preview still needs its recovery note.
+do
+	local ctx = ctx_of({ lane = "idle", open = 108, cursor = { idle = 108 },
+		detail = { pane = 108, text = "", cut = false, pending = false, unavailable = false,
+			stream = { items = {}, omitted = 0, answers = {} } } })
+	local idle = by_pane(ctx.list, 108)
+	idle.text = nil
+	local empty = card_of(app_of(ctx), idle)
+	check("an empty conversation opens the reply area without a message or a loading note",
+		Fake.by_key(empty, "reply") ~= nil and Fake.by_key(empty, "body") == nil)
+	idle.turn_chars = 42
+	ctx.detail.text, ctx.detail.unavailable = nil, true
+	local failed = card_of(app_of(ctx), idle)
+	check("a known reply that could not be read still offers the pane",
+		string.find(text_of(failed), "Message unavailable · open the pane", 1, true) ~= nil)
+end
+
 -- A finished turn with an answered question and no final reply.
 do
 	local ctx = ctx_of({ open = 101, detail = { pane = 101, text = "", cut = false, unavailable = false, pending = false,
@@ -529,7 +547,8 @@ do
 			{ label = "Pick", kind = "one", options = { "A", "G" }, at = { 1, 7 }, picked = { false, true }, other = false, open = false, folded = true, unseen = true },
 		} }, { options = {} })
 		local pills = card_of(app_of(pillctx), pillagent)
-		check("a tap on a pill's row names its option's number", has_act(pills, "answer-field=102:1:7") and not has_act(pills, "answer-field=102:1:2"))
+		local stamp = require("../lib/ask_keys").field_id(pillagent.dialog, pillagent.dialog.live)
+		check("a tap on a pill's row names its option's number", has_act(pills, "answer-field=102:1:7" .. stamp) and not has_act(pills, "answer-field=102:1:2" .. stamp))
 		check("a card that cannot see every tick says so", string.find(text_of(pills), "More may be ticked in its pane", 1, true) ~= nil)
 	end
 	check("one question shows no place", string.find(text_of(card), "question 1 of", 1, true) == nil)
@@ -943,9 +962,14 @@ do
 		end
 		return quick, table.concat(acts, ","), table.concat(labels, "|"), table.concat(chips, ",")
 	end
-	local quick, acts, labels = buttons(ctx_of({ open = 101 }))
+	local idle = ctx_of({ open = 101 })
+	local quick, acts, labels = buttons(idle)
 	check("an idle card that asks shows yes, no and go, in list order", labels == "yes|no|go", labels)
-	check("each button's act names its action in the list", acts == "quick=101:1,quick=101:2,quick=101:14", acts)
+	local expected = {}
+	for _, n in { 1, 2, 14 } do
+		table.insert(expected, "quick=" .. require("../lib/v_quick").tap(by_pane(idle.list, 101), n, idle.settings.actions[n]))
+	end
+	check("each button's act names its action in the list", acts == table.concat(expected, ","), acts)
 	check("the row goes while the card's field has the keys", buttons(ctx_of({ open = 101, editing = 101 })) == nil)
 	local caps = Fake.all(quick, function(n)
 		return n.k == "kbd"
@@ -1788,7 +1812,8 @@ do
 	local steer_chips = Fake.by_key(open_card, "quick")
 	check("an open working card has an editor and its working actions, with no keys", #Fake.all(open_card, function(n)
 		return n.k == "editor" and n.p.class ~= nil
-	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(Fake.by_key(steer_chips, "q13") :: Fake.Node) == "quick=105:13" and Fake.find(steer_chips, function(n)
+	end) == 1 and steer_chips ~= nil and Fake.has_class(steer_chips, "is-steers") and Fake.act(Fake.by_key(steer_chips, "q13") :: Fake.Node)
+		== "quick=" .. require("../lib/v_quick").tap(by_pane(c.list, 105), 13, c.settings.actions[13]) and Fake.find(steer_chips, function(n)
 		return n.k == "kbd"
 	end) == nil)
 	local waiter_open = ctx_of({ open = 107, detail = { pane = 107, cut = false, unavailable = false, pending = false } })
@@ -2723,7 +2748,7 @@ do
 			ok = value == "needs" or value == "working" or value == "idle"
 		elseif name == "quick" then
 			-- An action of the list (lib/v_quick.luau).
-			local n = tonumber(string.match(value or "", "^%d+:(%d+)$"))
+			local n = tonumber(string.match(value or "", "^%d+:(%d+):.+$"))
 			ok = n ~= nil and n >= 1 and n <= C.LIMIT.actions
 		elseif name == "stream-toggle" then
 			ok = string.match(value or "", "^%d+:[fcth].+$") ~= nil
@@ -3825,6 +3850,28 @@ do
 	send = drawn(function(_ctx, draft) draft.resend = { prompt = "Go", turn = "t", before = { buf = { text = "" } } } end)
 	check("beside an edit of a sent message the tip says why Send is off", Fake.act(send) == nil and send.p.title == "Another message waits to go", send.p.title)
 	V.step, V.waiting = step, waiting
+end
+
+-- Return follows the confirmation cursor. Escape always cancels.
+do
+	local Route = require("../lib/route")
+	local Sheets = require("../lib/v_sheets")
+	local ctx = ctx_of({ open = 101 })
+	ctx.ui.sheet = Route.sheet("close", 101)
+	local function has_cap(button, key)
+		return Fake.find(button, function(n)
+			return n.k == "kbd" and #n.p.keys == 1 and n.p.keys[1] == key
+		end) ~= nil
+	end
+	for _, selected in { "confirm", "cancel" } do
+		local foot = Fake.by_key(Sheets.render(ctx), "foot")
+		local cancel, confirm = Fake.by_key(foot, "cancel"), Fake.by_key(foot, "confirm")
+		check("Return follows the cursor on " .. selected,
+			Fake.has_class(Fake.by_key(foot, selected), "is-cursor")
+				and has_cap(cancel, "⏎") == (selected == "cancel") and has_cap(confirm, "⏎") == (selected == "confirm"))
+		check("Escape still cancels with the cursor on " .. selected, has_cap(cancel, "esc") and not has_cap(confirm, "esc"))
+		Route.toggle(ctx.ui.sheet)
+	end
 end
 
 --- A message omp never took stays readable on a card with no reply area, and

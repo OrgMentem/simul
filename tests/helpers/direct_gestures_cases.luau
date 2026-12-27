@@ -48,6 +48,90 @@ function Cases.run(R)
 		return n
 	end
 
+	-- Deliver what the button actually drew, not a reconstructed list index.
+	do
+		local Fake = require("./fake_ui")
+		local VQuick = require("../../lib/v_quick")
+		local function opened()
+			local r = fresh()
+			r.ui.view = "agents"
+			R.select(r, 101)
+			r.settings.actions = {
+				{ label = "one", prompt = "Use the first path", when = { "asks" } },
+				{ label = "two", prompt = "Use the other path", when = { "asks" } },
+			}
+			local agent = Model.by_pane(r.list.agents, 101)
+			local row = VQuick.row(R.ctx(r), agent)
+			return r, agent, assert(Fake.act(Fake.by_key(row, "q1")))
+		end
+		local function tap(r, act)
+			H.block.event(r, { ev = "action", act = act }, H.cx)
+		end
+		local r, agent, first = opened()
+		local actions = r.settings.actions
+		actions[1], actions[2] = actions[2], actions[1]
+		tap(r, first)
+		check("a tap from before the reorder sends neither reply", count(r, "send") == 0)
+		H.block.key(r, { name = "1", ctrl = true }, H.cx)
+		check("the digit follows the new order", last(r, "send").payload.text == actions[1].prompt)
+
+		for _, change in { "prompt", "label", "mode", "states", "question", "fold" } do
+			r, agent, first = opened()
+			local action = r.settings.actions[1]
+			if change == "prompt" then action.prompt = "Use the third path"
+			elseif change == "label" then action.label = "other"
+			elseif change == "mode" then action.mode = "after"
+			elseif change == "states" then action.when = { "asks", "turn" }
+			elseif change == "question" then
+				-- "asks" still holds, but the bar omits plain replies.
+				agent.reason.requests = { { kind = "decide", quote = "Which path?", answer = "open" } }
+			else
+				r.leaving_at[agent.pane] = H.clock
+			end
+			tap(r, first)
+			check("an old quick tap does not send after a change of " .. change, count(r, "send") == 0)
+		end
+
+		-- A missed outbox write must restore the unconfirmed quick reply's
+		-- warning, even if the next message waited for a move note.
+		for _, delayed in { false, true } do
+			r, agent, first = opened()
+			agent.omp_session = "quick-note"
+			local d = Reply.draft(r.ui, agent, os.time())
+			TextEdit.set(d.buf, "My draft")
+			tap(r, first)
+			local original = last(r, "send")
+			check("a fresh tap sends the button's prompt beside the draft", original ~= nil and original.payload.text == r.settings.actions[1].prompt
+				and d.buf.text == "My draft")
+			R.absorb(r, original.id, { status = "unconfirmed", dispatch = { draft = original.id } })
+			R.select(r, agent.pane)
+			local prior = count(r, "send")
+			local notes, set = H.values.folder_move_notes_v1, H.tern.kv.set
+			if delayed then H.values.folder_move_notes_v1 = { ["quick-note"] = { id = "move", from = "/old", to = "/new" } } end
+			local failed = false
+			local out = require("../../lib/contracts").out_key(r.pane)
+			H.tern.kv.set = function(k, v)
+				if k == out then failed = true; error("no space left on device") end
+				set(k, v)
+			end
+			R.send(r, agent.pane)
+			if delayed then
+				check("the new message waits for the move note", d.state == "sending" and not failed)
+				Reply.insert(d, " with later edits")
+				local clock = H.clock
+				H.clock += 1001
+				Reply.poll_moves(r)
+				H.clock = clock
+			end
+			H.tern.kv.set, H.values.folder_move_notes_v1 = set, notes
+			check("the failed write restores the original receipt and keeps later typing", failed and d.state == "unconfirmed"
+				and d.id == original.id and d.buf.text == (if delayed then "My draft with later edits" else "My draft"))
+			tap(r, first)
+			check("retrying the original quick reply still asks for confirmation", count(r, "send") == prior
+				and d.armed ~= nil and d.armed.text == original.payload.text)
+		end
+	end
+
 	-- The stop interrupts at once, and breathes until the window answers.
 	local roster = fresh()
 	R.perform(roster, "interrupt", "105", nil, nil)
@@ -158,14 +242,52 @@ function Cases.run(R)
 	H.clock = 1000
 
 	-- One idle agent on an older omp restarts at once; the view's review stays.
-	roster = fresh()
+	local function before_restart(list)
+		local agent = Model.by_pane(list.agents, 108)
+		agent.omp.pid, agent.omp.session = 401, "backup"
+		agent.exact_session = "backup"
+	end
+	roster = fresh(before_restart)
 	R.perform(roster, "restart", "108", nil, nil)
 	record = last(roster, "restart")
 	check("one idle agent's restart goes at once, with no sheet", roster.ui.sheet == nil and record ~= nil and record.act == "restart"
 		and #record.payload.targets == 1 and record.payload.targets[1].pane == 108)
 	check("it asks the window to stop omp only while the agent is still idle", record.payload.idle == true)
 	R.absorb(roster, record.id, { status = "done", gen = "window", at = os.time(), panes = { 108 } })
-	check("its card lights once it is done", roster.arrived_at[108] ~= nil)
+	check("Enter in the shell is no proof that omp returned", roster.arrived_at[108] == nil)
+	local returning = copy(roster.list)
+	local old = Model.by_pane(returning.agents, 108)
+	old.since += 1
+	R.adopt(roster, returning, os.time())
+	check("a new idle spell of the old process lights nothing", roster.arrived_at[108] == nil)
+	returning = copy(returning)
+	Model.by_pane(returning.agents, 108).omp.pid = 402
+	R.adopt(roster, Model.read(returning), os.time())
+	check("the returning omp lights its card", roster.arrived_at[108] ~= nil)
+	roster.arrived_at[108] = nil
+	R.adopt(roster, copy(returning), os.time())
+	check("a later list does not replay the flash", roster.arrived_at[108] == nil)
+	roster = fresh(before_restart)
+	R.perform(roster, "restart", "108", nil, nil)
+	record = last(roster, "restart")
+	R.absorb(roster, record.id, { status = "done", gen = "window", at = os.time(), panes = { 108 } })
+	returning = copy(roster.list)
+	old = Model.by_pane(returning.agents, 108)
+	old.omp.pid, old.omp.session, old.exact_session = 403, "different", "different"
+	R.adopt(roster, returning, os.time())
+	check("another session in the same pane is not a return", roster.arrived_at[108] == nil)
+	returning = copy(returning)
+	old = Model.by_pane(returning.agents, 108)
+	old.omp.session, old.exact_session = "backup", "backup"
+	R.adopt(roster, returning, os.time())
+	check("a later manual resume does not claim that receipt", roster.arrived_at[108] == nil)
+	roster = fresh(before_restart)
+	R.perform(roster, "restart", "108", nil, nil)
+	R.absorb(roster, last(roster, "restart").id, { status = "done", gen = "window", at = os.time(), panes = { 108 } })
+	H.clock += 121000
+	R.adopt(roster, returning, os.time())
+	check("a launch that never returned cannot light a later start", roster.arrived_at[108] == nil)
+	H.clock -= 121000
 	roster = fresh()
 	roster.ui.view, roster.ui.lane, roster.ui.cursor.idle = "agents", "idle", 108
 	H.block.key(roster, { name = "r", text = "r" }, H.cx)
@@ -201,7 +323,9 @@ function Cases.run(R)
 			if agent.pane == 105 then
 				agent.window, agent.state, agent.lane = "2", "idle", "idle"
 			end
-			if agent.pane == 105 or agent.pane == 107 then agent.omp = { version = "0.60.0", latest = "0.70.0", outdated = true } end
+			if agent.pane == 105 or agent.pane == 107 then
+				agent.omp = { version = "0.60.0", latest = "0.70.0", outdated = true, pid = agent.pane + 300, session = "s" .. agent.pane }
+			end
 		end
 	end)
 	R.perform(roster, "restart", "105", nil, nil)
@@ -223,6 +347,11 @@ function Cases.run(R)
 		and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, "not restarted", 1, true) ~= nil)
 	R.perform(roster, "restart", "107", nil, nil)
 	roster.ui.notice = nil
+	returning = copy(roster.list)
+	local split = Model.by_pane(returning.agents, 107)
+	split.pane, split.omp.pid = 777, 510
+	R.adopt(roster, returning, os.time())
+	check("the new pane alone is not a launch receipt", roster.arrived_at[777] == nil)
 	R.absorb(roster, last(roster, "restart").id, { status = "done", gen = "window", at = os.time(), panes = { 777 } })
 	check("a restarted agent lights where it runs now", roster.arrived_at[777] ~= nil and roster.arrived_at[107] == nil and roster.ui.notice == nil)
 

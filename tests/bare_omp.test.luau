@@ -46,6 +46,21 @@ do
 	never("--no-extensions is the user's choice", omp(8, "idle", { launch = { pid = 8, file = "/s/8.jsonl", argv = { "omp", "--no-extensions" } } }), facts)
 end
 
+do
+	local env = { HOME = "/home", OMP_PROFILE = "work", XDG_DATA_HOME = "/data" }
+	local function profile(file, flag)
+		local agent = omp(10, "idle")
+		agent.launch.file = file
+		agent.launch.argv[2] = flag
+		return Bare.profile(agent, function(key) return env[key] end)
+	end
+	check("a named profile can differ from Tern's", profile("/home/.omp/profiles/test/agent/sessions/p/a.jsonl") == "/home/.omp/profiles/test/agent")
+	check("XDG sessions still use the profile's config", profile("/data/omp/profiles/test/sessions/p/a.jsonl") == "/home/.omp/profiles/test/agent")
+	check("an XDG default session does not inherit Tern's named profile", profile("/data/omp/sessions/p/a.jsonl") == "/home/.omp/agent")
+	check("an unknown or redirected store says nothing about the profile", profile("/custom/a.jsonl") == nil
+		and profile("/custom/agent/sessions/p/a.jsonl", "--session-dir=/custom/agent/sessions") == nil)
+end
+
 local function list_of(missing, feeds)
 	local agents = { omp(1, "idle"), omp(2, "working"), omp(3, "idle", { launch = { pid = 3, version = "0.69.0", file = "/s/3.jsonl", argv = { "omp" }, cwd = "/w/p" } }), omp(4, "idle") }
 	local raw = WModel.build({ window = "main", gen = "g", now = 5, agents = agents, queue = {}, others = {},
@@ -66,7 +81,10 @@ do
 	local row = Bare.settings_row(list)
 	check("the row counts them and opens the review", string.find(Fake.text(row), "3 omp agents run without Simul's extension", 1, true) ~= nil and Fake.act(Fake.by_key(row, "review")) == "bare-review")
 	check("it calls omp's guesses suggested replies", string.find(Fake.text(row), "suggested replies", 1, true) ~= nil and string.find(Fake.text(row), "guess", 1, true) == nil)
-	local none = Bare.settings_row((list_of(true)))
+	local missing = list_of(true)
+	check("one unconfirmed pane rules out a claim about every omp", not Fake.text(Bare.settings_row(missing)):find("No omp has", 1, true))
+	table.remove(missing.agents, 4)
+	local none = Bare.settings_row(missing)
 	check("with no extension anywhere it says so and opens the install guide", string.find(Fake.text(none), "No omp has Simul's extension", 1, true) ~= nil and Fake.act(Fake.by_key(none, "guide")) == "bare-guide" and Fake.by_key(none, "review") == nil)
 	check("with nothing to say there is no row", Bare.settings_row(sample.list) == nil and Bare.settings_row(nil) == nil)
 
@@ -110,6 +128,57 @@ do
 	check("an older omp has one restart, not two", select(2, string.gsub(ids, "restart=3", "")) == 1)
 	words, ids = menu((list_of(true)), 1)
 	check("no restart is offered that cannot help", string.find(words, Bare.WORDS, 1, true) ~= nil and string.find(ids, "restart=", 1, true) == nil)
+	do
+		local function window(pane, name, absent, fed)
+			local agent = omp(pane, "idle")
+			agent.launch.file = "/home/.omp/profiles/" .. name .. "/agent/sessions/p/a.jsonl"
+			local agents = { agent }
+			local turns = { panes = {} }
+			if fed then
+				table.insert(agents, omp(40, "idle"))
+				turns.panes["40"] = { at = 5, feed = { updated_at = 5 } }
+			end
+			return WModel.build({ window = name, gen = "g", now = 5, agents = agents, queue = {}, others = {}, turns = turns,
+				bare = function(a) return a.pane == pane end,
+				no_extension = function(a)
+					assert(Bare.profile(a, function() return nil end) == "/home/.omp/profiles/" .. name .. "/agent")
+					return absent
+				end })
+		end
+		local work = window(10, "work", false, true)
+		local home = window(20, "home", true, false)
+		local function together(left, right)
+			return Model.read(WModel.merge(Model.read(left), { Model.read(right) }, 5))
+		end
+		for _, merged in { together(work, home), together(home, work) } do
+			local settings = Bare.settings_row(merged)
+			check("the guide and review coexist across windows", Fake.act(Fake.by_key(settings, "guide")) == "bare-guide"
+				and Fake.act(Fake.by_key(settings, "review")) == "bare-review" and not Fake.text(settings):find("No omp has", 1, true))
+			local live = Route.bare_targets(merged)
+			check("only the profile with a link can benefit from a restart", #live == 1 and live[1].pane == 10 and #Route.targets(merged, 20) == 0)
+			for i, agent in merged.agents do
+				local labels, actions = menu(merged, i)
+				if agent.pane == 20 then
+					check("the missing profile offers install help even beside a live feed", actions:find("bare-guide", 1, true) and not actions:find("restart=", 1, true))
+				elseif agent.pane == 10 then
+					check("the installed profile keeps its restart", labels:find("Restart for live details", 1, true) and not actions:find("bare-guide", 1, true))
+				end
+			end
+			local review_sheet = Route.sheet("restart")
+			local state = Route.extra(review_sheet)
+			state.targets, state.restart_reason = live, "extension"
+			ctx.ui.sheet, ctx.list = review_sheet, merged
+			check("the review explains why the other profile stays", Fake.text(Sheets.render(ctx)):find("Install or enable", 1, true) ~= nil)
+		end
+		local unknown = window(10, "work", nil, true)
+		check("learning that a profile can load the feed publishes even beside a live feed", WModel.key(unknown) ~= WModel.key(work))
+		local old = Model.read(unknown)
+		local labels, actions = menu(old, 1)
+		check("an unknown profile gets help and a conditional restart", actions:find("bare-guide", 1, true) and actions:find("restart=10", 1, true)
+			and not labels:find("Restart for live details", 1, true) and not Route.restart_at_once(Route.targets(old, 10)))
+		check("one missing profile cannot hide another's unknown answer", together(home, window(10, "work", nil, false)).facts.no_extension == nil)
+		check("a mixed list needs no live feed to preserve a restart", together(window(10, "work", false, false), home).facts.no_extension == nil)
+	end
 	local lost = Model.read(raw)
 	lost.agents[2].omp.bare, lost.agents[2].undrawn = true, true
 	local own = Route.sheet("restart", 2)

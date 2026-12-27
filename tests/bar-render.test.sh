@@ -78,7 +78,12 @@ cat >"$BIN_DIR/sketchybar" <<'STUB'
 #!/bin/bash
 if [[ "${1:-}" == "--query" ]]; then
     [[ -z "${QUERY_FAIL:-}" ]] || exit 1
-    printf '{"geometry":{"drawing":"%s"}}\n' "$(cat "$BAR_STATE" 2>/dev/null || echo on)"
+    if [[ "$2" == simul.m0 ]]; then
+        printf '{"geometry":{"drawing":"%s"},"icon":{"value":"%s"}}\n' \
+            "$(cat "$BAR_STATE.m0" 2>/dev/null || echo off)" "$(cat "$BAR_STATE.icon" 2>/dev/null)"
+    else
+        printf '{"geometry":{"drawing":"%s"}}\n' "$(cat "$BAR_STATE" 2>/dev/null || echo on)"
+    fi
     exit 0
 fi
 if [[ -n "${FAIL_ON:-}" && " $* " == *" $FAIL_ON "* ]]; then
@@ -97,6 +102,11 @@ if [[ -z "${NOOP_APPLY:-}" ]]; then
             item="$arg"; expect=props
         elif [[ "$expect" == props && "$item" == simul && "$arg" == drawing=* ]]; then
             printf '%s\n' "${arg#drawing=}" >"$BAR_STATE"
+        elif [[ "$expect" == props && "$item" == simul.m0 ]]; then
+            case "$arg" in
+                drawing=*) printf '%s\n' "${arg#drawing=}" >"$BAR_STATE.m0" ;;
+                icon=*) printf '%s\n' "${arg#icon=}" >"$BAR_STATE.icon" ;;
+            esac
         fi
     done
 fi
@@ -138,7 +148,7 @@ new_case() {
     FLAG="$STATE_DIR/simul-shown"
     mkdir -p "$STATE_DIR" "$SIMUL_STATE"
     : >"$SKETCHYBAR_LOG"
-    rm -f "$BAR_STATE"
+    rm -f "$BAR_STATE" "$BAR_STATE.m0" "$BAR_STATE.icon"
 }
 
 NOW=1700000000
@@ -352,6 +362,82 @@ wake_case "the timer wakes for the named agent's minutes" 50 1 0 "1 minutes 230"
 # A full line loses its first point after 33.3 s; wake rounds up to 34.
 wake_case "the timer wakes for a line losing a point" 34 null 0 "1 drain 1000"
 wake_case "a pill with only cold agents still wakes for the file going stale" 181 null 0 "1 cold -5"
+
+# An earlier draw already has drawing=on. A client that returns zero without
+# applying the next batch must not redirect the shortcuts or consume a layout.
+new_case
+put_state "$(join "$(agent 1 first 600)")"
+run_simul
+check "the first draw maps the marker" "$NOW - 1" "$(cat "$SIMUL_STATE/bar-markers")"
+: >"$SKETCHYBAR_LOG"
+put_state "$(join "$(agent 2 next 600)" "$(agent 3 third 600)")"
+NOOP_APPLY=1 run_simul
+check "a lost update keeps the old shortcuts" "$NOW - 1" "$(cat "$SIMUL_STATE/bar-markers")"
+check "a lost update keeps the old shape" "first|1|0|false" "$(flag)"
+check "a lost update sends no layout trigger" "0" "$(logged showy_quota_layout)"
+FAIL_ON=drawing=on run_simul
+check "a rejected update keeps the old shape" "first|1|0|false" "$(flag)"
+check "a rejected update sends no layout trigger" "0" "$(logged showy_quota_layout)"
+run_simul
+check "a confirmed retry replaces the shortcuts" "$NOW - 2 3" "$(cat "$SIMUL_STATE/bar-markers")"
+check "a confirmed retry records the new shape" "next|2|0|false" "$(flag)"
+check "the new layout fires once, on the confirmed retry" "1" "$(logged showy_quota_layout)"
+
+# Capture the installed command, not the current export. Only replace open:
+# even a broken test must never call the real Hammerspoon URL.
+new_case
+original=$SOURCE
+SOURCE="$TMP_DIR/bar's plugin.sh"
+sed 's|/usr/bin/open|"$STUB_OPEN"|g' "$original" >"$SOURCE"
+export STUB_OPEN="$BIN_DIR/open"
+cat >"$STUB_OPEN" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >>"$BAR_STATE.opens"
+STUB
+chmod +x "$STUB_OPEN"
+unset SIMUL_STATE
+mkdir -p "$XDG_STATE_HOME/simul"
+printf '{"schema":3,"live":true,"at":%s,"window":"main","queue":[{"pane":1}]}\n' "$NOW" >"$XDG_STATE_HOME/simul/attention.json"
+run_simul
+legacy=$(prop simul click_script)
+[[ $legacy == "/bin/bash "* && $legacy != *"/usr/bin/open"* ]] || { echo "FAIL unexpected legacy command" >&2; exit 1; }
+/bin/sh -c "$legacy"
+check "an older exporter gets no pending handoff" "no" "$([[ -e "$XDG_STATE_HOME/simul/bar-click" ]] && echo yes || echo no)"
+/bin/sh -c "$legacy"
+check "both legacy clicks send the URL" $'-g hammerspoon://simul\n-g hammerspoon://simul' "$(cat "$BAR_STATE.opens")"
+: >"$BAR_STATE.opens"
+printf '{"schema":3,"live":true,"bar_click":1,"at":%s,"window":"2","queue":[{"pane":2},{"pane":3},{"pane":4},{"pane":5},{"pane":6},{"pane":7},{"pane":8}]}\n' \
+    "$NOW" >"$XDG_STATE_HOME/simul/attention.json"
+QUERY_FAIL=1 run_simul
+clicked=$(prop simul.m0 click_script)
+[[ $clicked == "/bin/bash "* && $clicked != *"/usr/bin/open"* ]] || { echo "FAIL unexpected click command" >&2; exit 1; }
+check "the label follows the same draw as the marker" "$clicked" "$(prop simul click_script)"
+check "the overflow follows the same draw" "$clicked" "$(prop simul.more click_script)"
+check "a missing receipt keeps the first marker map" "$NOW main 1" "$(cat "$XDG_STATE_HOME/simul/bar-markers")"
+token=$(cat "$BAR_STATE.icon")
+rm "$XDG_STATE_HOME/simul/attention.json"
+run_simul
+/bin/sh -c "$clicked"
+read -r _ owner first <"$XDG_STATE_HOME/simul/bar-click"
+check "the click follows the unconfirmed draw even after a hide" "2 $token" "$owner ${first%-*-*}"
+check "the click still sends the Hammerspoon URL" "-g hammerspoon://simul" "$(cat "$BAR_STATE.opens")"
+rm "$XDG_STATE_HOME/simul/bar-click"
+/bin/sh -c "$clicked"
+read -r _ owner second <"$XDG_STATE_HOME/simul/bar-click"
+check "two clicks on one draw are separate requests" "yes" "$([[ "$first" != "$second" ]] && echo yes || echo no)"
+SOURCE=$original
+
+# The first draw may have reached the screen even if the query failed.
+new_case
+put_state "$(join "$(agent 4 fourth 600)")"
+QUERY_FAIL=1 run_simul
+check "an unanswered first draw records no shape" "NONE" "$(flag)"
+check "an unanswered first draw maps no shortcuts" "no" "$([[ -e "$SIMUL_STATE/bar-markers" ]] && echo yes || echo no)"
+check "an unanswered first draw sends no layout trigger" "0" "$(logged showy_quota_layout)"
+put_state '[]'
+run_simul
+check "an empty queue hides even an unconfirmed first draw" "off" "$(prop simul drawing)"
+check "an unconfirmed appearance changes no layout" "0" "$(logged showy_quota_layout)"
 
 # ── the shown flag is the retry latch for a failed hide ─────────────
 new_case

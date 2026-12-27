@@ -63,6 +63,54 @@ do
 end
 
 do
+	-- One pass includes even the sessions that missed the previous answer.
+	-- Every feed changes between rounds, so cursors alone cannot make room.
+	for _, large in { false, true } do
+		local net, remote, step = world()
+		local count = if large then 5 else Service.SESSIONS + 1
+		local list, panes = {}, {}
+		local now = os.time()
+		local form = if large then string.rep("x", Service.ASK_BYTES) else nil
+		for i = 1, count do
+			local id = string.format("00000000-0000-7000-8000-%012d", i)
+			local file = "/x/1_" .. id .. ".jsonl"
+			table.insert(panes, i + 100)
+			table.insert(list, { pane = i + 100, state = "working", omp_session_file = file })
+			if form then net.files["/home/dev/.omp/run/simul/" .. id .. ".ask"] = form end
+		end
+		local hosts = net.cx.hosts.list
+		net.cx.hosts.list = function()
+			local rows = hosts()
+			rows[2].panes = panes
+			return rows
+		end
+		step(1000, list)
+		for seq = 1, 2 do
+			for _, agent in list do
+				net.put(Net.feed(now, function(v)
+					v.session_file, v.session_id = agent.omp_session_file, Feed.session_id(agent.omp_session_file)
+					v.seq, v.rev = seq, seq
+					if form then v.ask_file = { call = "question", bytes = #form } end
+				end))
+			end
+			step(1000, list)
+			local _, sessions = asked(net)
+			local n = 0
+			for _ in sessions do n += 1 end
+			check("the request fits the session limit", n <= Service.SESSIONS)
+		end
+		local rows = remote.panes()
+		remote.poll(rows, now)
+		local got = 0
+		for _, pane in panes do
+			local row = rows[pane]
+			if row and remote.read(row, now) and Window.file(net.here, row.session, pane) then got += 1 end
+		end
+		check("no changing feed starves another at the " .. (if large then "byte" else "session") .. " limit", got == count, tostring(got))
+	end
+end
+
+do
 	-- A reload of this host half forgets the feeds. The window kept nothing of
 	-- the request, so the whole feed comes again though nothing changed there.
 	local net, _, step = world()
@@ -110,7 +158,7 @@ do
 		local net, _, step, read = world()
 		net.skew = skew
 		local there = os.time() + skew
-		net.put(Net.feed(there))
+		net.put(Net.feed(there, function(v) v.turn.started_at = there - 61.5 end))
 		step(); step()
 		local value = read()
 		check("a clock " .. skew .. " s off is corrected", value ~= nil and math.abs(value.updated_at - os.time()) <= 2 and Feed.fresh(value, os.time()))
@@ -118,12 +166,39 @@ do
 		local file = Window.file(net.here, S, PANE)
 		local receipts = Feed.receipts(file, S, os.time(), PANE)
 		check("and so is a receipt's time (" .. skew .. ")", receipts ~= nil and math.abs(receipts[1].at - (os.time() - 60)) <= 2)
+		-- The host half rounded the same sample the other way.
+		local by = receipts[1].at - receipts[1].key + 1
+		local card = Window.facts(PANE, { omp_session = S, turn_started = value.turn.started_at, remote = { skew = by } })
+		check("the fresh prompt and the remote card use the same clock (" .. skew .. ")", Window.turn_started(PANE, file, card) == card.turn_started
+			and Window.turn_started(PANE, Window.file(net.here, S, PANE), card) == card.turn_started and file.turn.started_at == there - 61.5)
+		check("a local prompt needs no clock correction (" .. skew .. ")", Window.turn_started(7, file, nil) == there - 61.5)
 	end
 	local net, _, step, read = world()
 	net.skew = 45
 	net.put(Net.feed(os.time() + 45))
 	step(); step()
 	check("a clock further off is refused, and the card says so", read() == nil and Window.status(PANE).state == "clock")
+end
+
+do
+	for _, skew in { -29, 29 } do
+		local net, remote, step, read = world()
+		net.skew = skew
+		local now = os.time()
+		local there = now + skew
+		net.put(Net.feed(there, function(v)
+			v.cache = { at = there - 125.5, ttl_measured = 300 }
+			v.written_at = there - 20.25
+		end))
+		step(); step()
+		local value, _, rows = read(now)
+		local by = remote.skew(rows[PANE])
+		local first = Feed.obs(value)
+		local again = read(now + 1)
+		check("the cache expires on this machine's clock (" .. skew .. ")", first.at + first.ttl == there + by + 174.5)
+		check("the last write uses this clock too (" .. skew .. ")", value.written_at == there + by - 20.25)
+		check("a second read never shifts either time twice (" .. skew .. ")", again.cache.at == first.at and again.written_at == value.written_at)
+	end
 end
 
 do
@@ -163,6 +238,36 @@ do
 	net.down = false
 	step(1000); step(1000)
 	check("it is asked again when it returns", asked(net) > n and Window.status(PANE).state == "ready")
+end
+
+do
+	-- Hold either callback of a round that saw no feed until a new connection
+	-- has already delivered the feed and the host half has acknowledged it.
+	for _, local_reply in { false, true } do
+		local net, _, step, read = world()
+		step(1000)
+		net.clock += 1000
+		Window.step(net.here, net.cx, agents)
+		table.remove(net.queue, 1)() -- the old service finds no feed
+		if local_reply then
+			table.remove(net.queue, 1)() -- the window hands that answer over
+			table.remove(net.queue, 1)() -- the local host requests a full feed
+		end
+		local late = table.remove(net.queue, 1)
+		net.down = true
+		step(1000)
+		net.down = false
+		local feed = Net.feed(os.time())
+		net.put(feed)
+		step(1000); step(1000)
+		late()
+		net.pump()
+		check("an old reply cannot clear new receipts", Window.status(PANE).state == "ready"
+			and Feed.receipts(Window.file(net.here, S, PANE), S, os.time(), PANE) ~= nil and read() ~= nil)
+		step(1000)
+		local _, sessions = asked(net)
+		check("an old handoff cannot replace the new cursor", sessions[S] == Service.cursor(feed))
+	end
 end
 
 do
@@ -283,6 +388,163 @@ do
 end
 
 do
+	-- A service without snapshot numbers still has whole seconds and the
+	-- cursor of the write the window asked about.
+	local _, remote, _, read = world()
+	local now = os.time()
+	local feed = Net.feed(now)
+	local cursor = Service.cursor(feed)
+	local row = { cursor = cursor, feed = Net.encode(feed), live = true }
+	local function hand(at, answer)
+		return remote.message({ window = "main", data = { op = "remote_sync", host = "dev@server", panes = { [tostring(PANE)] = Net.FILE },
+			answer = { v = 1, now = at, sessions = { [S] = answer } } } })
+	end
+	hand(now - 2, row)
+	hand(now - 1, { cursor = cursor, gone = true })
+	check("a legacy removal still defeats an older answer", hand(now - 2, row).sessions[S] == "")
+	check("a legacy service can supply the feed again", hand(now, row).sessions[S] == cursor and read(now) ~= nil)
+end
+
+do
+	-- The old service's first reply waits in another window. Its wall
+	-- clock ran ahead, and the new process starts its own timer at zero.
+	local old = Net.new()
+	old.clock = 60000
+	Service.install(old.there, function() return false end)
+	local gone = old.hooks.there[1]({ data = { op = "remote_feed", v = 1, sessions = { [S] = "" } } })
+	gone.snapshot += 20000
+	gone.sessions[S].cursor = ""
+	local net, remote, step, read = world()
+	local now = os.time()
+	local feed = Net.feed(now)
+	net.put(feed)
+	step(1000); step(1000)
+	local function hand(answer)
+		return remote.message({ window = "2", data = { op = "remote_sync", host = "dev@server",
+			panes = { [tostring(PANE)] = Net.FILE }, answer = answer } }).sessions[S]
+	end
+	check("an unseen earlier service cannot remove the current feed", hand(gone) == Service.cursor(feed) and read(now) ~= nil)
+	local newer = Net.feed(now, function(v) v.seq = 6 end)
+	net.put(newer)
+	step(1000)
+	check("the current service still supplies changes immediately", hand(nil) == Service.cursor(newer))
+	net.clock += Remote.LATE_MS
+	check("a reboot can reset the service clock after the relay deadline", hand(gone) == "")
+end
+
+do
+	-- The host's clock ran 20 s ahead, was corrected, and its service started
+	-- again while the window stayed open. Older packages send no `service`,
+	-- and the oldest no `snapshot`.
+	for _, package in { "current", "no service", "no snapshot" } do
+		local net, remote, step = world()
+		local function start(ahead)
+			net.hooks.there = {}
+			Service.install(net.there, function() return false end)
+			net.skew = ahead
+			local real = net.hooks.there[1]
+			local function edit(out)
+				if type(out) == "table" and out.snapshot ~= nil then
+					out.snapshot += ahead * 1000
+					if package ~= "current" then out.service = nil end
+					if package == "no snapshot" then out.snapshot = nil end
+				end
+				return out
+			end
+			net.hooks.there[1] = function(ev)
+				return edit(real({ data = ev.data, window = ev.window, reply = function(_, value) ev:reply(edit(value)) end }))
+			end
+		end
+		local function hand(answer)
+			return remote.message({ window = "main", data = { op = "remote_sync", host = "dev@server",
+				panes = { [tostring(PANE)] = Net.FILE }, answer = answer } }).sessions[S]
+		end
+		start(20)
+		local feed = Net.feed(os.time() + 20)
+		net.put(feed)
+		step(1000); step(1000)
+		check("the feed comes before the restart (" .. package .. ")", hand(nil) == Service.cursor(feed))
+		local late = nil
+		for _, sent in net.sent do
+			local answer = sent.data.answer
+			if sent.data.op == "remote_sync" and answer ~= nil and answer.sessions[S].feed ~= nil then late = answer end
+		end
+		start(0)
+		net.files = {}
+		step(1000)
+		check("a removal counts after the clock went back (" .. package .. ")", hand(nil) == "")
+		if package == "current" then
+			check("a late answer from before the restart does not", late ~= nil and hand(late) == "")
+		end
+		local fresh = Net.feed(os.time(), function(v) v.seq = 6 end)
+		net.put(fresh)
+		step(); step()
+		check("and so does a new feed (" .. package .. ")", hand(nil) == Service.cursor(fresh))
+	end
+end
+
+do
+	-- An older package's feed that was gone comes back after its clock went
+	-- back: at first that looks the same as a late answer.
+	local net, remote = world()
+	local now = os.time()
+	local feed = Net.feed(now)
+	local cursor = Service.cursor(feed)
+	local function hand(at, answer)
+		return remote.message({ window = "main", data = { op = "remote_sync", host = "dev@server", panes = { [tostring(PANE)] = Net.FILE },
+			answer = { v = 1, now = at, snapshot = at * 1000, sessions = { [S] = answer } } } }).sessions[S]
+	end
+	local row = { cursor = cursor, feed = Net.encode(feed), live = true }
+	hand(now, row)
+	hand(now + 1, { cursor = cursor, gone = true })
+	net.clock += Remote.LATE_MS - 1
+	check("an answer that can still be a late one is not taken", hand(now - 20, row) == "")
+	net.clock += 1
+	check("one that cannot be late is", hand(now - 20, row) == cursor)
+	local newer = Net.feed(now, function(v) v.seq = 6 end)
+	check("a newer write needs no wait", hand(now - 40, { cursor = Service.cursor(newer), feed = Net.encode(newer), live = true }) == Service.cursor(newer))
+end
+
+do
+	-- The first window waits for ps. Another window sees the file disappear
+	-- meanwhile. Both replies can carry the same whole-second clock sample.
+	for _, removal_first in { false, true } do
+		local net, remote, step, read = world()
+		local now = os.time()
+		local feed = Net.feed(now)
+		net.put(feed)
+		step(1000)
+		net.clock += 1000
+		Window.step(net.here, net.cx, agents)
+		table.remove(net.queue, 1)() -- snapshot taken, ps still queued
+		net.files = {}
+		local gone = net.hooks.there[1]({ data = { op = "remote_feed", v = 1, sessions = { [S] = "" } } })
+		gone.sessions[S].cursor = ""
+		local function hand(answer)
+			return remote.message({ window = "2", data = { op = "remote_sync", host = "dev@server",
+				panes = { [tostring(PANE)] = Net.FILE }, answer = answer } })
+		end
+		table.remove(net.queue, 1)() -- ps answers
+		table.remove(net.queue, 1)() -- window forwards the delayed snapshot
+		gone.now = net.sent[#net.sent].data.answer.now
+		if removal_first then hand(gone) end
+		net.pump()
+		if not removal_first then
+			check("the first snapshot has a live feed", read(now) ~= nil)
+			hand(gone)
+		end
+		check("a removal outlasts a delayed snapshot in either order", read(now) == nil and hand(nil).sessions[S] == "")
+		-- The same file can return. Even a delayed removal matching its cursor
+		-- must not remove the newer observation.
+		net.put(feed)
+		step(1000); step(1000) -- the first window may still hold the old cursor
+		gone.sessions[S].cursor = Service.cursor(feed)
+		hand(gone)
+		check("a newer observation of the same write survives a late removal", read(now + 1) ~= nil)
+	end
+end
+
+do
 	-- A host that answers for a session nobody asked it about.
 	local net, remote, step = world()
 	net.put(Net.feed(os.time()))
@@ -317,6 +579,19 @@ do
 	check("answers that agree do", clock.value == 9)
 	Clock.note(clock, 5)
 	check("and a smaller difference counts at once", clock.value == 5)
+	for _, sign in { -1, 1 } do
+		local edge = Clock.new()
+		Clock.note(edge, sign * 31)
+		for _, target in { sign * 30, sign * 31 } do
+			local before = edge.value
+			Clock.note(edge, target)
+			Clock.note(edge, before)
+			for _ = 1, Clock.AGREE - 1 do Clock.note(edge, target) end
+			check("clock rounding alone does not cross the limit", edge.value == before)
+			Clock.note(edge, target)
+			check("a confirmed clock change crosses the limit to " .. target, edge.value == target)
+		end
+	end
 end
 
 do
@@ -583,6 +858,7 @@ do
 	local title = string.rep("é", 60)
 	net.put(Net.feed(os.time(), function(v)
 		v.extra, v.turn.extra = "x", "y"
+		v.turn.prompt_id = "saved"
 		v.sends, v.compactions = {}, {}
 		v.cache = { at = os.time(), provider = string.rep("p", 60000), model = "m" }
 		v.tree = { from = "a", to = "b", at = os.time() - 1 }
@@ -592,6 +868,7 @@ do
 	step(); step()
 	local value = read()
 	check("only known fields come over", value ~= nil and value.extra == nil and value.turn.extra == nil and value.sends == nil)
+	check("the prompt keeps its session entry on another host", value ~= nil and value.turn.prompt_id == "saved")
 	check("a name longer than any provider's does not", value ~= nil and value.cache == nil)
 	check("a sender's name is cut at a character", value ~= nil and utf8.len(value.turn.prompt_from) ~= nil and utf8.len(value.turn.prompt_from) <= 40)
 	-- Every field of a real feed this machine draws from.
@@ -602,10 +879,12 @@ do
 	-- The last move of the branch, by this machine's clock.
 	local net, _, step, read = world()
 	net.skew = -12
-	net.put(Net.feed(os.time() - 12, function(v) v.tree = { from = "a", to = "b", at = os.time() - 13 } end))
+	local moved = os.time() - 13
+	net.put(Net.feed(os.time() - 12, function(v) v.tree = { from = "a", to = "b", at = moved } end))
 	step(); step()
 	local value = read()
 	check("a rewind there is as old as it is", value ~= nil and math.abs(value.tree.at - (os.time() - 1)) <= 2)
+	check("the history stamp keeps the time on that host", value ~= nil and value.tree.raw_at == moved)
 end
 
 do

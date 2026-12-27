@@ -9,6 +9,8 @@ local C = require("../../lib/contracts")
 local FormDrafts = require("../../lib/form_drafts")
 local Route = require("../../lib/route")
 local Sheets = require("../../lib/v_sheets")
+local VQuick = require("../../lib/v_quick")
+local Fake = require("./fake_ui")
 local TextEdit = require("../../lib/textedit")
 local sample = require("../samples/model")
 local Cases = {}
@@ -255,7 +257,7 @@ function Cases.run(R)
 		r.settings.actions = C.copy_actions(actions)
 	end
 	store(stored)
-	r.outbox, r.quick_typed = {}, {}
+	r.outbox = {}
 	replies()
 	local function save(n, label)
 		tap("qa-edit", tostring(n))
@@ -285,15 +287,21 @@ function Cases.run(R)
 	TextEdit.set(edit().prompt, "go on")
 	tap("sheet-change")
 
-	-- Newer typing that waits for the editor stays.
+	-- Leave the second new action while the first is still on its way.
 	local older = save(2, "Older")
-	FormDrafts.put(ui, FormDrafts.quick_key(nil), { label = "Newer", prompt = "newer", when = { turn = true }, mode = "now" })
+	save(3, "Newer")
+	key("escape")
 	refuse(older)
-	tap("qa-edit", "2")
-	check("a refusal does not write over newer typing", edit().label.text == "Newer", edit().label.text)
-	TextEdit.set(edit().label, "")
-	TextEdit.set(edit().prompt, "")
-	tap("sheet-change")
+	replies()
+	for _, label in { "Newer", "Older" } do
+		tap("qa-edit", "2")
+		check("Add action recovers " .. label .. " in typing order", edit().label.text == label and edit().prompt.text == label .. " now",
+			edit().label.text)
+		TextEdit.set(edit().label, "")
+		TextEdit.set(edit().prompt, "")
+		tap("sheet-change")
+	end
+	check("reviewing both drafts leaves no duplicate", not FormDrafts.holds(ui) and writes() == 0)
 	store(stored)
 
 	-- The editor still open on what was sent takes the refusal itself.
@@ -328,21 +336,142 @@ function Cases.run(R)
 	tap("sheet-change")
 	answered()
 
-	-- A window that is silent for long does not make the second save drop
-	-- the first.
-	store(stored)
-	r.outbox = {}
-	save(2, "Slow")
-	r.pending.actions.expires = 0
-	R.sync(r, os.time(), true)
-	local n = #r.outbox
-	save(3, "Next")
-	check("a save waits for one that has no answer yet, however long", #r.outbox == n and r.settings.actions[2] ~= nil
-		and r.settings.actions[2].label == "Slow", tostring(#r.outbox - n))
-	TextEdit.set(edit().label, "")
-	TextEdit.set(edit().prompt, "")
-	tap("sheet-change")
-	answered()
+	-- A window may be late, or it may never see a record lost to a whole-file
+	-- overwrite. Its list still has a heartbeat in either case.
+	for _, outcome in { "lost", "expired", "applied" } do
+		store(stored)
+		r.outbox = {}
+		local slow = save(2, "Slow")
+		R.sync(r, slow.at + C.TIME.heartbeat_s + 1)
+		local n = #r.outbox
+		save(3, "Next")
+		check("a late answer still protects the first edit", #r.outbox == n and r.settings.actions[2].label == "Slow"
+			and edit().label.text == "Next", tostring(#r.outbox - n))
+		TextEdit.set(edit().label, "")
+		TextEdit.set(edit().prompt, "")
+		tap("sheet-change")
+		if outcome ~= "expired" then H.values[C.out_key(r.pane)] = nil end
+		if outcome == "applied" then H.values.settings = { actions = C.copy_actions(slow.payload.value) } end
+		local deadline = slow.at + C.TIME.action_expiry_s + 1
+		if outcome ~= "expired" then
+			local lost = slow.at + C.TIME.heartbeat_s + 2
+			deadline = lost + require("../../lib/kv").GUARD_S
+			for t = lost, deadline - 1 do
+				r.list.at = t
+				R.acks(r, t)
+				R.sync(r, t)
+			end
+			check("the roster gives the outbox time to recover", writes() == 1)
+		end
+		r.list.at = deadline
+		R.acks(r, deadline)
+		R.sync(r, deadline)
+		r.list.at = os.time()
+		check("the record retires without a second write: " .. outcome, writes() == 0 and r.pending.actions == nil
+			and C.same_actions(r.settings.actions, H.values.settings.actions))
+		if outcome == "applied" then
+			check("an applied edit with a lost receipt has no retry draft", not FormDrafts.holds(ui))
+		else
+			tap("qa-edit", "2")
+			check("a lost save returns the text and reason", edit().label.text == "Slow" and edit().prompt.text == "Slow now"
+				and Route.extra(ui.sheet).qa_error ~= nil)
+			tap("sheet-change")
+			check("the next save can proceed once", writes() == 1 and r.outbox[1].id ~= slow.id and #r.settings.actions == 2)
+			answered()
+		end
+	end
+
+	-- One look can read several final receipts after the deadline, in either
+	-- order, when another roster has already removed the saved action.
+	for _, first in { "actions", "appearance" } do
+		store(stored)
+		r.outbox = {}
+		local typed = save(2, "Saved")
+		R.commit_map(r, "appearance", { project = "ledger-app", label = "Refused" })
+		local rejected = r.outbox[#r.outbox]
+		R.commit_map(r, "appearance", { project = "ledger-app", label = "Stored" })
+		local late = r.outbox[#r.outbox]
+		typed.at = os.time() - C.TIME.action_expiry_s - 2
+		r.pending.actions.expires = typed.at + C.TIME.action_expiry_s + 1
+		r.pending_appearance[2].expires = os.time() - 1
+		ui.notice = nil
+		local acks = {}
+		local function receive(record, status)
+			acks[record.id] = { status = status, gen = record.gen, at = os.time() }
+			H.values[C.ack_key(r.pane)] = { schema = C.SCHEMA, acks = copy(acks) }
+			R.acks(r, os.time())
+		end
+		if first == "actions" then
+			receive(typed, "done")
+			receive(rejected, "refused")
+		else
+			receive(rejected, "refused")
+			receive(typed, "done")
+		end
+		receive(late, "done")
+		R.sync(r, os.time())
+		local said = if ui.notice then ui.notice.text else ""
+		check("late receipts settle their own saves, first " .. first, writes() == 0 and not FormDrafts.holds(ui)
+			and not string.find(said, "unconfirmed", 1, true) and not string.find(said, "in time", 1, true), said)
+		tap("qa-edit", tostring(#r.settings.actions + 1))
+		check("Add action does not offer a save that succeeded, first " .. first, edit().label.text == ""
+			and Route.extra(ui.sheet).qa_error == nil, edit().label.text)
+		tap("sheet-change")
+		H.values[C.ack_key(r.pane)] = nil
+	end
+
+	-- An Undo entry names a change that made it into the outbox. A refusal
+	-- from either the local queue or the window leaves the list retryable.
+	do
+		-- The open card can ask for its text too: that record is no save.
+		local function sent_save()
+			for i = #r.outbox, 1, -1 do
+				local record = r.outbox[i]
+				if record.act == "settings" and record.payload.name == "actions" then return record end
+			end
+			error("no quick action save in the outbox")
+		end
+		store(stored)
+		fill()
+		tap("qa-del", "1")
+		check("a full queue does not offer Undo for a refused deletion", ui.sheet.removed == nil)
+		r.outbox = {}
+		tap("qa-undo")
+		check("no duplicate after the queue clears", writes() == 0 and #r.settings.actions == 1)
+		tap("qa-del", "1")
+		refuse(sent_save())
+		tap("qa-undo")
+		check("a window refusal retracts Undo", ui.sheet.removed == nil and writes() == 0 and #r.settings.actions == 1)
+
+		tap("qa-edit", "1")
+		TextEdit.set(edit().label, "")
+		TextEdit.set(edit().prompt, "")
+		tap("sheet-change")
+		H.values.settings = { actions = {} }
+		answered()
+		fill()
+		tap("qa-undo")
+		check("a full queue keeps Undo for a cleared action", ui.sheet.removed ~= nil and #r.settings.actions == 0)
+		r.outbox = {}
+		tap("qa-undo")
+		local undo = sent_save()
+		R.absorb(r, undo.id, { status = "failed", detail = "try again", gen = undo.gen, at = os.time() })
+		check("a window refusal restores Undo", ui.sheet.removed ~= nil and #r.settings.actions == 0)
+		tap("qa-undo")
+		answered()
+		tap("qa-undo")
+		check("retry restores the action only once", C.same_actions(r.settings.actions, stored) and writes() == 0)
+
+		tap("qa-defaults")
+		H.values.settings = { actions = C.default_actions() }
+		answered()
+		fill()
+		tap("qa-undo")
+		r.outbox = {}
+		tap("qa-undo")
+		check("Undo of Restore defaults survives a full queue", C.same_actions(r.settings.actions, stored) and writes() == 1)
+		answered()
+	end
 
 	-- You type on in the action just sent, and its save is refused.
 	store(stored)
@@ -384,10 +513,13 @@ function Cases.run(R)
 	replies()
 	tap("qa-edit", "1")
 	check("an edit you left on the refused action stays in reach", edit().label.text == "B", edit().label.text)
-	TextEdit.set(edit().label, "Go")
-	TextEdit.set(edit().prompt, "go on")
 	tap("sheet-change")
 	answered()
+	tap("qa-edit", "1")
+	check("the earlier submission follows the renamed action", edit().label.text == "A" and edit().prompt.text == "A now"
+		and edit().was.label == "B", edit().label.text)
+	TextEdit.set(edit().label, "B")
+	tap("sheet-change")
 
 	-- Another window changes the action's states, or removes it, while this
 	-- save fails: the text waits where you can still reach it.
@@ -410,6 +542,133 @@ function Cases.run(R)
 		answered()
 	end
 
+	-- Several unsaved versions of one action: each stays in reach, after a
+	-- reload too, and looking at them saves nothing.
+	do
+		local original = H.values.settings
+		local cx = table.clone(H.cx)
+		cx.pane = 961
+		local block
+		local function act(name, value) R.perform(block, name, value, nil, nil) end
+		local function load(actions, saved)
+			H.values.settings = { actions = C.copy_actions(actions) }
+			block = H.block.init(cx, {}, copy(saved))
+			local now = copy(sample.list)
+			now.at = os.time()
+			R.adopt(block, now, os.time())
+		end
+		local function open(n)
+			if block.ui.sheet == nil then
+				act("sheet-settings")
+				act("settings-page", tostring(Sheets.REPLIES))
+			end
+			act("qa-edit", tostring(n))
+		end
+		local function editor() return Route.extra(block.ui.sheet).edit end
+		local function sends()
+			local out = {}
+			for _, record in block.outbox do
+				if record.act == "settings" then table.insert(out, record) end
+			end
+			return out
+		end
+		local function submit()
+			act("sheet-change")
+			return assert(sends()[1], "the save was not sent")
+		end
+		local function fail(sent)
+			R.absorb(block, sent.id, { status = "failed", detail = "try again", gen = sent.gen, at = os.time() })
+		end
+		local function version()
+			local edit, when = editor(), {}
+			for state, on in edit.when do
+				if on then table.insert(when, state) end
+			end
+			table.sort(when)
+			return edit.label.text .. "|" .. edit.mode .. "|" .. table.concat(when, ",")
+		end
+		-- The action that shows another version, or nil.
+		local function next_draft()
+			local sheet = block.ui.sheet
+			for _, node in VQuick.settings_page(R.ctx(block), sheet, Route.extra(sheet), #Sheets.SETTINGS, false) do
+				local button = Fake.find(node, function(x)
+					local click = Fake.act(x)
+					return click ~= nil and string.sub(click, 1, 9) == "qa-draft="
+				end)
+				if button then return string.sub(Fake.act(button), 10) end
+			end
+			return nil
+		end
+
+		local one = { C.action("Go", "go on", { "turn" }) }
+		for _, case in {
+			{ name = "mode", act = "qa-mode", value = "1:after", newest = "Wait|after|turn" },
+			{ name = "states", act = "qa-when", value = "1:working", newest = "Wait|now|turn,working" },
+			{ name = "mode, with its editor open", act = "qa-mode", value = "1:after", newest = "Wait|after|turn", stay = true },
+		} do
+			load(one, nil)
+			open(1)
+			check("no draft action without another draft", next_draft() == nil)
+			TextEdit.set(editor().label, "Wait")
+			local sent = submit()
+			open(1)
+			act(case.act, case.value)
+			if not case.stay then H.block.key(block, { name = "escape" }, cx) end
+			fail(sent)
+			load(one, H.block.save(block))
+			open(1)
+			check("the newest draft opens first: " .. case.name, version() == case.newest, version())
+			check("its editor offers the other draft: " .. case.name, next_draft() == "1")
+			act("qa-draft", "1")
+			check("the refused save keeps its own " .. case.name, version() == "Wait|now|turn"
+				and Route.extra(block.ui.sheet).qa_error ~= nil, version())
+			act("qa-draft", "1")
+			check("and the newest draft is unchanged: " .. case.name, version() == case.newest and #sends() == 0
+				and block.settings.actions[1].label == "Go", version())
+			if case.stay then
+				TextEdit.set(editor().label, "Go")
+				act("qa-mode", "1:now")
+				act("qa-draft", assert(next_draft()))
+				check("an edit restored to the saved action does not become a third draft",
+					version() == "Wait|now|turn" and next_draft() == nil and #sends() == 0, version())
+			end
+		end
+
+		-- A new action too long to save does not hide an older one.
+		local filled = {}
+		for i = 1, 9 do table.insert(filled, C.action("Fill " .. i, string.rep("x", C.LIMIT.action_prompt), { "turn" })) end
+		local long = string.rep("y", C.LIMIT.action_prompt)
+		load(filled, nil)
+		open(10)
+		TextEdit.set(editor().label, "Short")
+		local sent = submit()
+		open(11)
+		TextEdit.set(editor().label, "Long")
+		TextEdit.set(editor().prompt, long)
+		H.block.key(block, { name = "escape" }, cx)
+		fail(sent)
+		load(filled, H.block.save(block))
+		open(10)
+		check("the newest new action opens first", editor().label.text == "Long", editor().label.text)
+		act("sheet-change")
+		check("a new action too long to save stays open", editor() ~= nil and editor().label.text == "Long" and #sends() == 0
+			and string.find(Route.extra(block.ui.sheet).qa_error or "", "too long", 1, true) ~= nil)
+		act("qa-draft", assert(next_draft()))
+		check("the older new action shows without a save", editor().label.text == "Short" and #sends() == 0
+			and #block.settings.actions == 9, editor().label.text)
+		load(filled, H.block.save(block))
+		check("a reload keeps the older draft open", editor() ~= nil and editor().label.text == "Short")
+		act("qa-draft", assert(next_draft()))
+		check("the long text is unchanged, with its error", editor().label.text == "Long" and editor().prompt.text == long
+			and string.find(Route.extra(block.ui.sheet).qa_error or "", "too long", 1, true) ~= nil and #sends() == 0)
+		act("qa-draft", assert(next_draft()))
+		submit()
+		check("the older draft saves on its own", #block.settings.actions == 10 and block.settings.actions[10].label == "Short")
+		open(11)
+		check("and the long one still waits", editor().label.text == "Long" and editor().prompt.text == long and next_draft() == nil)
+		H.values.settings = original
+	end
+
 	-- A full list: the new action stays in its field.
 	local full = {}
 	for i = 1, C.LIMIT.actions - 1 do table.insert(full, { label = "A" .. i, prompt = "p" .. i, when = { "turn" }, mode = "now" }) end
@@ -430,7 +689,7 @@ function Cases.run(R)
 	R.adopt(other, listed, os.time())
 	local start = C.copy_actions(r.settings.actions)
 	other.settings.actions, other.outbox = C.copy_actions(start), {}
-	ui.sheet, r.outbox, r.quick_typed = nil, {}, {}
+	ui.sheet, r.outbox = nil, {}
 	replies()
 	tap("qa-del", "1")
 	tap("qa-del", "1")

@@ -391,6 +391,26 @@ return { run = function(R)
 	local after = sent.ui.drafts[tostring(target)]
 	T.check("a send queued in another window settles after a reload", queued_row ~= nil and after.flights == nil, after.flights ~= nil and after.flights[1].state or "")
 
+	-- Cancel can finish on either side of a move into the agent's window.
+	do
+		local context = table.clone(H.cx)
+		context.pane = 905
+		local home, remote = C.ack_key(context.pane), C.window_ack_key(context.pane, "W2")
+		H.values[home] = { schema = C.SCHEMA, acks = { ["905.g.2"] = { status = "done", gen = "g", at = now } } }
+		H.values[remote] = { schema = C.SCHEMA, acks = { ["905.g.1"] = { status = "done", gen = "g", at = now } } }
+		local restored, saved
+		context.save = function() saved = copy(H.block.save(restored)) end
+		restored = R.init(context, { forms = {
+			{ pane = 101, words = "Before the move", cancel_window = "W2", cancel_id = "905.g.1" },
+			{ pane = 102, words = "After the move", cancel_window = "W2", cancel_id = "905.g.2" },
+			{ pane = 103, words = "Keep this edit", cancel_window = "W2", cancel_id = "905.g.3" },
+		} })
+		R.adopt_outbox(restored)
+		H.values[home], H.values[remote] = nil, nil
+		T.check("reload after a move discards only edits whose Cancel finished in either window",
+			saved ~= nil and #saved.forms == 1 and saved.forms[1].words == "Keep this edit" and saved.forms[1].cancel_id == nil)
+	end
+
 	-- A refused old stop leaves the newer "interrupt and send" waiting.
 	local busy
 	for _, agent in list.agents do
@@ -423,9 +443,8 @@ return { run = function(R)
 	end
 	T.check("a refused old stop leaves the newer interrupt and send", #stops == 2 and sends == 1, tostring(sends))
 
-	-- An adopted queued send whose ack is gone may have arrived: its row says
-	-- unconfirmed, never `not sent`, whether the window stays silent (30 s) or
-	-- only this block's own look finds no ack (20 s).
+	-- A reload does not shorten the other window's admission period. After
+	-- it, a lost receipt means unconfirmed, never `not sent`.
 	for i, case in { { "W2", 25 }, { "W2", 60 }, { nil, 25 }, { nil, 60 } } do
 		local window, wait = case[1], case[2]
 		local where = copy(list)
@@ -451,7 +470,12 @@ return { run = function(R)
 		R.acks(gone, now + wait)
 		local row = gone.ui.drafts[tostring(agent.pane)].flights[1]
 		local said = gone.ui.notice and gone.ui.notice.text or ""
-		T.check("a queued send with no ack left is unconfirmed (" .. (window or "home") .. ", " .. wait .. " s)",
+		if window ~= nil and wait <= C.TIME.list_stale_s then
+			T.check("a remote send stays queued during admission after reload", row.state == "queued" and #gone.outbox == 1)
+			R.acks(gone, now + C.TIME.list_stale_s + 1)
+			said = gone.ui.notice and gone.ui.notice.text or ""
+		end
+		T.check("a queued send with no ack left is unconfirmed (" .. (window or "home") .. ", first look at " .. wait .. " s)",
 			row.state == "unconfirmed" and not string.find(said, "ot sent", 1, true), row.state .. " / " .. tostring(row.detail) .. " / " .. said)
 	end
 
@@ -720,6 +744,88 @@ return { run = function(R)
 	ViewState.restore(saved_view, restored, "added:1," .. rows)
 	T.check("an unsaved quick action edit moves with the rows", restored.sheet ~= nil and restored.sheet.sel == count + 3
 		and restored.sheet.edit ~= nil and restored.sheet.edit.label.text == "typed")
+
+	do
+		local Drafts = require("../../lib/form_drafts")
+		local original = H.values.settings
+		local context = table.clone(H.cx)
+		context.pane = 960
+		local function load(saved)
+			local current = H.block.init(context, {}, copy(saved))
+			R.adopt(current, copy(list), now)
+			return current
+		end
+		local function editing(actions, row)
+			H.values.settings = { actions = copy(actions) }
+			local current = load(nil)
+			R.perform(current, "sheet-settings")
+			R.perform(current, "settings-page", tostring(Sheets.REPLIES))
+			R.perform(current, "qa-edit", tostring(row))
+			TextEdit.set(current.ui.sheet.edit.label, "Release")
+			TextEdit.set(current.ui.sheet.edit.prompt, "Tag the release.")
+			return current
+		end
+		local function writes(current)
+			for _, rec in current.outbox do
+				if rec.act == "settings" then return rec end
+			end
+			return nil
+		end
+		local actions = {}
+		for i = 1, 6 do table.insert(actions, C.action("Step " .. i, "Run step " .. i, { "turn" })) end
+		for _, result in { "unhandled", "applied", "acknowledged" } do
+			local current = editing(actions, 7)
+			R.perform(current, "sheet-change")
+			local sent = assert(writes(current))
+			local saved = H.block.save(current)
+			if result == "applied" then
+				H.values.settings.actions = copy(sent.payload.value)
+				-- A later reorder is not a reason to add the action again.
+				table.insert(H.values.settings.actions, 1, table.remove(H.values.settings.actions))
+			elseif result == "acknowledged" then
+				H.values[C.ack_key(context.pane)] = { schema = C.SCHEMA, acks = {
+					[sent.id] = { status = "done", at = now, gen = "window" },
+				} }
+			end
+			current = load(saved)
+			T.check("reload never replays a quick save: " .. result, writes(current) == nil
+				and #H.values[C.out_key(context.pane)].records == 0)
+			if result == "unhandled" then
+				T.check("a lost quick save has a notice", current.ui.notice ~= nil)
+				current = load(H.block.save(current))
+				R.perform(current, "qa-edit", "7")
+				local sheet = current.ui.sheet
+				T.check("Add action recovers the pending text after reload", sheet.edit.label.text == "Release"
+					and sheet.edit.prompt.text == "Tag the release." and sheet.qa_error ~= nil)
+				R.perform(current, "sheet-change")
+				T.check("only a deliberate retry adds the action", writes(current) ~= nil and #current.settings.actions == 7
+					and current.settings.actions[7].label == "Release")
+			else
+				T.check("no retry draft for a confirmed save: " .. result, not Drafts.holds(current.ui))
+			end
+			H.values[C.ack_key(context.pane)] = nil
+		end
+
+		local current = editing(actions, 6)
+		local saved = H.block.save(current)
+		H.values.settings.actions = { actions[5], actions[6] }
+		current = load(saved)
+		local sheet = current.ui.sheet
+		T.check("the quick editor follows its action past removed rows", sheet.field == "quick" and sheet.sel == count + 2
+			and sheet.qa_count == 2 and sheet.edit.prompt.text == "Tag the release." and Sheets.field_path(sheet) ~= nil)
+		R.perform(current, "sheet-change")
+		T.check("the moved editor saves only its own row", current.settings.actions[1].label == actions[5].label
+			and current.settings.actions[2].label == "Release" and #current.settings.actions == 2)
+
+		H.values.settings.actions = { actions[1], actions[2] }
+		current = load(saved)
+		T.check("a missing action never attaches the editor to another row", current.ui.sheet.edit == nil
+			and current.ui.notice ~= nil and writes(current) == nil)
+		R.perform(current, "qa-edit", "3")
+		T.check("Add action holds the orphaned edit", current.ui.sheet.edit.prompt.text == "Tag the release."
+			and current.ui.sheet.edit.was == nil and current.ui.sheet.qa_error ~= nil)
+		H.values.settings = original
+	end
 
 	-- A Send of the field while "interrupt and send" waits ends that wait: what
 	-- you type next stays in the field when the turn ends.

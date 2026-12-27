@@ -2,6 +2,7 @@
 -- The block owns these choices, not the window VM. Keep them in block save,
 -- beside the existing draft/outbox recovery. Renderer-owned scroll offsets and
 -- context menus are not exposed by Tern 0.9.12 and cannot be saved here.
+local Drafts = require("./form_drafts")
 local ViewState = {}
 
 -- Change this when saved node paths or the meaning of a choice changes.
@@ -65,6 +66,7 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
 	end
 	choices.search = buffer(ui.search)
+	choices.quick_drafts = copy(Drafts.quick_entries(ui))
 	choices.crew_pick = pane_map(ui.crew_pick, false)
 	-- The followed tab is not a pick: it is saved only with its open card.
 	local follow = ui.crew_follow
@@ -143,6 +145,35 @@ local function migrate_settings(sheet: any, rows: string): any
 	return { kind = "settings", sel = first or 1, page = if first ~= nil then page else first_page or 1, cancel = false }
 end
 
+-- The saved row number and drag list size belong to the old list. Resolve
+-- the editor only after a pending submission has settled: it may have opened
+-- on the optimistic version of the action. Never write over a changed row.
+function ViewState.quick(ui: any, actions: { any }, first: number): string?
+	local sheet = ui.sheet
+	if not sheet or sheet.kind ~= "settings" or sheet.field ~= "quick" or not sheet.edit then return nil end
+	local edit = sheet.edit
+	sheet.qa_count = #actions
+	if not edit.was then
+		sheet.sel = first + #actions + 1
+		return nil
+	end
+	local key = Drafts.quick_key(edit.was)
+	if Drafts.quick_key(actions[sheet.sel - first]) == key then return nil end
+	local target = Drafts.quick_target(actions, edit.was)
+	if target and Drafts.quick_key(target) == key then
+		sheet.sel = first + (table.find(actions, target) :: number)
+		return nil
+	end
+	local why = if target then "The quick action changed. Reopen it to review your draft"
+		else "The quick action is gone. Open Add action to review your draft"
+	Drafts.put(ui, Drafts.quick_key(target), {
+		label = edit.label.text, prompt = edit.prompt.text, when = edit.when, mode = edit.mode, error = why,
+	}, key)
+	sheet.sel = first + (if target then table.find(actions, target) :: number else math.min(#actions + 1, require("./contracts").LIMIT.actions))
+	sheet.field, sheet.edit, sheet.part, sheet.qa_error = nil, nil, nil, nil
+	return why
+end
+
 -- `rows`: the settings rows' layout now (lib/v_sheets.luau `Sheets.layout`).
 function ViewState.restore(raw: any, ui: any, rows: string?): State
 	local state: State = { restored = false, pending = false, generation = 0, scheduled = false }
@@ -160,6 +191,7 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 	if ui.view ~= "projects" then ui.open_in_projects = nil end
 	ui.new_kept = require("./new_kept").read(ui.new_kept)
 	ui.search = buffer(choices.search)
+	Drafts.restore_quick(ui, copy(choices.quick_drafts))
 	ui.crew_pick = pane_map(choices.crew_pick, true)
 	local follow = choices.crew_follow
 	if type(follow) == "table" and type(follow.root) == "number" and type(follow.pane) == "number" then
@@ -207,15 +239,15 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 end
 
 -- Unlike the old first_select, a reload keeps an intentionally closed card
--- and an empty selected lane. An open agent that moved follows its actual
--- lane, not the lane that happened to hold it when save ran.
-function ViewState.adopt(state: State, ui: any, list: any): boolean
+-- and an empty selected lane. The shown spheres can change a crew's lane.
+-- A card they hide still exists: keep it for when its sphere shows again.
+function ViewState.adopt(state: State, ui: any, list: any, shown: any?): boolean
 	if not state.restored or list == nil then return false end
 	state.restored = false
-	local agent = nil
-	for _, candidate in list.agents do
-		if candidate.pane == ui.open then agent = candidate; break end
-	end
+	local Model = require("./model")
+	local scope = shown or list
+	local agent = Model.by_pane(scope.agents, ui.open)
+	if agent == nil and scope ~= list then agent = Model.by_pane(list.agents, ui.open) end
 	if ui.open ~= nil and agent == nil then
 		ui.open, ui.open_in_projects, ui.editing, ui.choosing = nil, nil, nil, nil
 	elseif agent ~= nil and ui.view == "agents" then

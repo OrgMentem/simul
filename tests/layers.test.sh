@@ -398,6 +398,16 @@ echo 'ok   git details: subject, ordered paths and commits, with no list on a fa
 	git -C "$p/s" switch -q -c new
 	save "$p/s" new
 	want 'a single-branch clone' "$(facts "$p/s")" '[0,[]]'
+	git -C "$p/s" push -q "$p/o.git" HEAD:refs/heads/hidden
+	git -C "$p/s" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
+	git -C "$p/s" config --add remote.origin.fetch '^refs/heads/hidden'
+	git -C "$p/s" fetch -q origin
+	want 'a pushed branch hidden by a negative refspec' "$(facts "$p/s")" '[0,[]]'
+	git -C "$p/s" remote add complete "$p/o.git"
+	git -C "$p/s" config --add remote.complete.fetch '^refs/tags/*'
+	git -C "$p/s" fetch -q complete
+	save "$p/s" local
+	want 'a second remote tracks all heads but not tags' "$(facts "$p/s")" '[1,["local"]]'
 	git clone -q --bare "$p/o.git" "$p/b.git"
 	git -C "$p/b.git" worktree add -q "$p/bw" main
 	want 'a worktree of a bare clone' "$(facts "$p/bw")" '[0,[]]'
@@ -683,10 +693,24 @@ touch "$tmp/not-a-folder"
 printf 'OK\0' | cmp - "$tmp/list-output"
 mkdir "$tmp/candidates"
 touch "$tmp/candidates/ci.sh" "$tmp/candidates/ci.json" "$tmp/candidates/bad!.json" "$tmp/candidates/abcdefghijklmnopqrstuvwxyz1234567.sh"
+chmod +x "$tmp/candidates/"*
+touch "$tmp/candidates/ci.conf"
+ln -s "$tmp" "$tmp/candidates/ci"
 /bin/sh -c "$list_script" simul-list "$tmp/candidates" "$tmp/candidates" >"$tmp/list-output" 2>"$tmp/list-state"
-tr '\0' '\n' <"$tmp/list-output" | sort >"$tmp/sorted"
-printf '%s\n' ./ci.json ./ci.sh OK | cmp - "$tmp/sorted"
+tr '\0' '\n' <"$tmp/list-output" | LC_ALL=C sort >"$tmp/sorted"
+printf '%s\n' ./ci.json ./ci.sh @./ci OK | cmp - "$tmp/sorted"
 printf './ci.json\0OK\0' | cmp - "$tmp/list-state"
+
+# The listing never follows links. Its separate target check admits only
+# executable files, not searchable folders, dangling links or data files.
+target_script=$(sed -n 's/^[[:space:]]*TARGET = \[\[\(.*\)\]\],$/\1/p' host.luau)
+ln -s "$tmp/candidates/ci.conf" "$tmp/data-link"
+ln -s "$tmp/missing" "$tmp/broken-link"
+ln -s "$tmp/candidates/ci.sh" "$tmp/program-link"
+for path in "$tmp/candidates/ci" "$tmp/data-link" "$tmp/broken-link"; do
+	if /bin/sh -c "$target_script" simul-target "$path"; then echo "FAIL accepted $path as a provider"; exit 1; fi
+done
+/bin/sh -c "$target_script" simul-target "$tmp/program-link"
 
 # Drive provider callbacks separately from the clock. The host and layer store
 # are real; only directory listings, the JSON transport and child processes are fake.
@@ -869,6 +893,53 @@ do
 	Layers.want(1, nil)
 end
 
+-- Change the usage window just before the next describe. Its chip must
+-- still name the window of the retained values and chart.
+do
+	programs, on, dirs = { "omp.sh" }, { omp = true }, { "/usage" }
+	local function usage(now, choice, status)
+		Layers.want(1, on, dirs, nil, { omp = { window = choice } })
+		Providers.step(now, on, dirs, {})
+		local job = assert(table.remove(jobs))
+		assert(job.id == "omp" and not job.request.act)
+		local window = if job.request.options then job.request.options.window else "7d"
+		local hourly = window == "24h"
+		local response = {
+			simul_layer = 1, label = "omp " .. window, every = 300,
+			options = { window = { values = { "24h", "7d", "30d" }, default = "7d" } },
+			cols = { { id = "cost", label = "Cost", kind = "money" },
+				{ id = "spend", label = if hourly then "Spend per hour" else "Spend per day", kind = "trend" } },
+		}
+		if #job.request.dirs > 0 then
+			response.dirs = { [dirs[1]] = { vals = { cost = if hourly then 24 else 70,
+				spend = if hourly then table.create(24, 1) else table.create(7, 10) } } }
+		end
+		tern.json.decode = function() return response end
+		finish(job, nil, status)
+		return job.request
+	end
+	assert(usage(120, nil).options == nil)
+	assert(usage(121, nil).options.window == "7d")
+	assert(usage(719, "24h").dirs[1] == dirs[1])
+	-- Switch back exactly at the describe deadline. The new full read fails.
+	local request = usage(720, "7d")
+	assert(#request.dirs == 0 and request.options.window == "24h")
+	local function check_hourly()
+		local p = Layers.provider("omp")
+		local vals = p.dirs[dirs[1]].vals
+		assert(p.label == "omp 24h" and vals.cost == 24 and p.cols[2].label == "Spend per hour" and #vals.spend == 24)
+	end
+	check_hourly()
+	local failed = usage(721, "7d", 1)
+	assert(failed.dirs[1] == dirs[1] and failed.options.window == "7d")
+	check_hourly()
+	-- No further facts calls: the next describe must ignore the failed attempt.
+	on = {}
+	assert(#usage(1320, "7d").dirs == 0)
+	check_hourly()
+	Layers.want(1, nil)
+end
+
 -- Four 30-second runs per round take longer than HAVE_S to visit 88
 -- providers. Every provider keeps wanting facts, even when its next
 -- describe comes due. The Projects view must get both kinds of answer.
@@ -883,7 +954,7 @@ local function answer(job, raw)
 	finish(job)
 end
 for round = 0, 87 do
-	Providers.step(1000 + round * 30, on, dirs, {})
+	Providers.step(1360 + round * 30, on, dirs, {})
 	assert(#jobs == 4, "a full queue must use exactly four slots")
 	while #jobs > 0 do
 		local job = table.remove(jobs)
@@ -898,7 +969,7 @@ for round = 0, 87 do
 		answer(job, response)
 	end
 end
-local columns = require("./lib/facts").columns({ layers = Layers.view(), on = on, now = 3610 })
+local columns = require("./lib/facts").columns({ layers = Layers.view(), on = on, now = 3970 })
 assert(#columns == 88, "all providers must appear in Projects")
 for _, column in columns do
 	local cell = column.cells[dirs[1]]
@@ -998,12 +1069,95 @@ end
 Providers.push_step(100100)
 assert(Layers.provider("independent").pushed and not Providers.known.partial)
 
--- Once the pushed file goes, a former directory link can register a program.
-Providers.folder_links.independent = config .. "/independent.sh"
-Providers.take_pushed(state, "", 100101)
-Providers.take_programs(config, "@./independent.sh\0", 100101)
-Providers.step(100101, {}, {}, {})
-assert(Layers.provider("independent") and not Layers.provider("independent").pushed)
+-- A directory link sorts ahead of ci.sh. The program wins over a pushed
+-- file, if present. Do not drop that winner just to recheck a skipped link.
+while #jobs > 0 do finish(table.remove(jobs)) end
+do
+	local names, pushed_names = "./ci.sh\0@./ci\0", ""
+	local link, script = config .. "/ci", config .. "/ci.sh"
+	local target, program, file
+	tern.json.decode = function(text) return { simul_layer = 1, label = text } end
+	tern.process.run = function(argv, opts, cb)
+		if argv[4] == "simul-list" then
+			cb({ status = 0, stdout = names .. "OK\0", stderr = pushed_names .. "OK\0" })
+		elseif argv[4] == "simul-target" then
+			assert(argv[5] == link and opts.timeout_ms <= 1000 and not target)
+			target = { cb = cb }
+		elseif argv[1] == "/usr/bin/head" then
+			assert(argv[4] == state .. "/ci.json" and not file)
+			file = { cb = cb }
+		else
+			assert(not program)
+			program = { path = argv[1], cb = cb }
+		end
+	end
+	local function step(now)
+		Providers.step(now, {}, {}, {})
+		Providers.push_step(now)
+	end
+	for i = 0, 1 do
+		local now = 100130 + i * 90
+		if i == 1 then pushed_names = "./ci.json\0" end
+		names = "./ci.sh\0@./ci\0"
+		step(now)
+		assert(program.path == link and not file)
+		finish(program, "", 126)
+		program = nil
+		step(now + 1)
+		assert(not program and not file)
+		finish(target, "", 1)
+		target = nil
+		step(now + 2)
+		assert(program.path == script and not file)
+		finish(program, "CI script")
+		program = nil
+		step(now + 30)
+		assert(not program and not file and Layers.provider("ci").label == "CI script")
+		finish(target, "", 1)
+		target = nil
+		if i == 0 then
+			names = ""
+			step(now + 60)
+			assert(not Layers.provider("ci"))
+		end
+	end
+
+	-- With no alternate, use the file. Once the pushed file goes, a
+	-- retargeted executable link can register a program again.
+	names = "@./ci\0"
+	step(100280)
+	finish(file, "CI file")
+	file = nil
+	assert(Layers.provider("ci").pushed)
+	finish(target, "", -1, true)
+	target = nil
+	assert(Layers.provider("ci").label == "CI file")
+	pushed_names = ""
+	step(100310)
+	finish(target, "", 0)
+	target = nil
+	step(100311)
+	assert(program.path == link)
+	finish(program, "CI link")
+	program = nil
+	assert(Layers.provider("ci").label == "CI link" and not Layers.provider("ci").pushed)
+
+	-- An executable that fails its periodic describe still owns the id.
+	names, pushed_names = "./ci.sh\0@./ci\0", "./ci.json\0"
+	step(100311 + HAVE_S)
+	assert(program.path == link and not file)
+	finish(program, "", 1)
+	program = nil
+	step(100312 + HAVE_S)
+	finish(target, "", 0)
+	target = nil
+	step(100313 + HAVE_S)
+	assert(not program and not file and not Layers.provider("ci"))
+	step(100341 + HAVE_S)
+	assert(program.path == link and not file)
+	finish(program, "Recovered CI")
+	assert(Layers.provider("ci").label == "Recovered CI")
+end
 LUA
 luau "$tmp/providers.luau"
 echo 'ok   12 programs and 12 pushed layers, oldest due first, four concurrent runs, safe reads and failure recovery'

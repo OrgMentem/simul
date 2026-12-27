@@ -181,13 +181,12 @@ function Sheets.leave(ctx: C.ViewCtx, sheet: C.Sheet, api: any, commit_quick: ()
 	local missed: { string } = {}
 	if extra.field == "quick" and extra.edit ~= nil and not commit_quick() then
 		local edit = extra.edit
-		local a = edit.was
 		local why = extra.qa_error or "try again"
 		-- The draft goes with the action as listed now.
-		a = FormDrafts.quick_target(ctx.settings.actions, a)
+		local a = FormDrafts.quick_target(ctx.settings.actions, edit.was)
 		FormDrafts.put(ctx.ui, FormDrafts.quick_key(a), {
 			label = edit.label.text, prompt = edit.prompt.text, when = table.clone(edit.when), mode = edit.mode, error = why,
-		})
+		}, FormDrafts.quick_key(edit.was))
 		extra.edit, extra.part, extra.field, extra.qa_error = nil, nil, nil, nil
 		table.insert(missed, "Quick action not saved: " .. why)
 	end
@@ -310,14 +309,18 @@ end
 -- has the cursor, so what ⏎ does (the confirm button when the sheet opens, but
 -- Cancel for one that the ⏎ of `m`'s menu opened).
 local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_confirm: boolean): any
-	local buttons = {
-		U.button("cancel", "Cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") }),
-	}
+	local enter = row_for("sheet-confirm", "sheet:confirm")
+	local cancel = U.button("cancel", "Cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") })
+	if sheet.cancel and enter ~= nil then
+		-- Separate caps: Esc and Return are alternatives, not a chord.
+		table.insert(cancel.c, U.keycap(enter))
+	end
+	local buttons = { cancel }
 	if can_confirm then
 		-- A tap confirms whatever the cursor chose (`sheet-do`; ⏎ is `sheet-confirm`).
 		table.insert(buttons, U.button("confirm", label, "sheet-do", {
 			class = (if danger then "is-danger" else "is-primary") .. (if sheet.cancel then "" else " is-cursor"),
-			caps = if sheet.cancel then nil else row_for("sheet-confirm", "sheet:confirm"),
+			caps = if sheet.cancel then nil else enter,
 		}))
 	end
 	return Sheets.foot(buttons, nil)
@@ -537,7 +540,7 @@ end
 -- Why the agent a card's menu (or its restart, for an agent Tern no
 -- longer draws) named is not in its restart review (the review keeps the
 -- targets of the moment it opened).
-local function not_now(agent: C.Agent?): string
+local function not_now(agent: C.Agent?, extension: boolean?): string
 	if agent == nil then
 		return "That agent is gone"
 	elseif agent.state == "parked" then
@@ -548,6 +551,8 @@ local function not_now(agent: C.Agent?): string
 		return "Simul has not found its omp process: quit it in its pane and start it again"
 	elseif agent.omp == nil or not (agent.omp.outdated or agent.omp.bare) then
 		return "It runs the newest omp"
+	elseif agent.omp.bare and agent.omp.no_extension and (extension or not agent.omp.outdated) then
+		return "Install or enable Simul's extension in this omp profile first"
 	elseif agent.state == "working" then
 		return "It is working: it can restart once it is idle"
 	elseif agent.state == "waiting_input" then
@@ -652,7 +657,7 @@ local function restart_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 			U.text("ar-sheet-agent-t", agent.title),
 			U.text("ar-faint", Route.versions(agent)),
 		}, "later-" .. agent.pane))
-		table.insert(body, U.text("ar-sheet-p", not_now(agent), "why-" .. agent.pane))
+		table.insert(body, U.text("ar-sheet-p", not_now(agent, extension), "why-" .. agent.pane))
 	end
 	local elsewhere = extra.restart_elsewhere or 0
 	if feed and elsewhere > 0 then
@@ -734,6 +739,7 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 				table.insert(row, U.text("ar-faint", string.format("%d waiting %s", waiting, if waiting == 1 then "message" else "messages"), "rows"))
 			end
 			table.insert(body, U.div("ar-sheet-agent", row, "member-" .. pane))
+			if member.stops ~= nil then table.insert(body, U.text("ar-sheet-p", member.stops, "stops-" .. pane)) end
 		end
 		return Sheets.panel(ctx, "close", "x", "Close the crew?",
 			"This stops the listed agents and deletes their drafts and waiting messages.",
@@ -746,6 +752,8 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		if row.working then
 			table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 		end
+		local stops = Route.extra(sheet).stops
+		if stops ~= nil then table.insert(body, U.text("ar-sheet-p", stops, "stops")) end
 		return Sheets.panel(ctx, "close", "x", "Close " .. row.title .. "?", "This ends its program in " .. window_of(row.window) .. ".",
 			U.div("ar-sheet-b", body, "body"),
 			confirm_foot(sheet, "Close agent", true, true))
@@ -753,9 +761,12 @@ local function close_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 	local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, sheet.pane)
 	local title = title_of(ctx.list, sheet)
 	local body: { any } = { agent_line(ctx, agent, title) }
-	if agent ~= nil and agent.state == "working" then
+	local identity = Route.extra(sheet).identity
+	if (agent ~= nil and agent.state == "working") or (identity ~= nil and identity.parked_working) then
 		table.insert(body, U.text("ar-sheet-p", "It is working now; its turn stops with it", "working"))
 	end
+	local stops = Route.extra(sheet).stops
+	if stops ~= nil then table.insert(body, U.text("ar-sheet-p", stops, "stops")) end
 	-- A crew's lead (lib/close_undo.luau keeps its sheet): its workers stay.
 	for _, crew in (if ctx.list ~= nil then ctx.list.crews else nil) or {} do
 		if agent ~= nil and crew.root == agent.pane and #crew.members > 1 then

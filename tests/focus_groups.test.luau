@@ -203,6 +203,43 @@ ctx.ui.sph_repos_grid = nil
 check("an old unselected repository adds no project or sphere header", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
 
 do
+	local function cards(os_name)
+		local f = fixture(nil)
+		local live = agent(1, "app", "/checkouts/topic", {})
+		live.home = "/tmp/app"
+		f.list.agents = { live, agent(2, "tools", "/private/var/tools/src", {}) }
+		f.list.places = { { name = "config", cwd = "/etc/config" }, { name = "work", cwd = "/work" } }
+		f.layers.repos = {
+			{ n = "app", c = "/private/tmp/app", t = NOW },
+			{ n = "tools", c = "/var/tools", t = NOW },
+			{ n = "config", c = "/private/etc/config", t = NOW },
+			{ n = "work", c = "/private/work", t = NOW },
+			{ n = "app", c = "/private/tmp/other/app", t = NOW },
+		}
+		local env = getfenv(Search.refresh)
+		local saved = env.tern
+		env.tern = { runtime = { os = os_name }, kv = { get = function() return nil end } }
+		local view = f.context()
+		env.tern = saved
+		local by_folder = {}
+		for _, project in Model.projects(view.list, NOW, view.repo_projects) do
+			by_folder[project.cwd] = project.name
+		end
+		return by_folder
+	end
+	local mac = cards("macos")
+	check("a macOS discovery of the checkout source adds no second card",
+		mac["/tmp/app"] == "app" and not mac["/private/tmp/app"])
+	check("macOS compares the aliases of subfolders and session folders",
+		not mac["/var/tools"] and not mac["/private/etc/config"])
+	check("other projects keep their action paths, including unrelated /private folders",
+		mac["/private/tmp/other/app"] == "app (other)" and mac["/private/work"] == "work (private)")
+	local linux = cards("linux")
+	check("a Linux host treats these paths as separate projects",
+		linux["/private/tmp/app"] and linux["/var/tools"] and linux["/private/etc/config"])
+end
+
+do
 	local f = fixture(nil)
 	f.ui.pivot, f.ui.layers.git = "layer", true
 	f.layers.git["/work/shared"] = { b = "topic", d = 1, a = 0, t = NOW }

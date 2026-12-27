@@ -362,6 +362,29 @@ function Cases.run(R)
 	assert(not string.find(Fake.text(held), " provider ", 1, true), "the internal refusal code must not be shown")
 	has_button(held, "go", nil)
 	r.plan.refuse, provider.refuse, r.message = nil, H.tern.json.null, nil
+	do
+		local ordinary, receipt = "/test/other.json", "/test/.local/state/simul/kit-consent.json"
+		local function collision(file, label)
+			return { id = "provider_collision:" .. file, kind = "provider_collision", file = file,
+				provider = string.lower(label), label = label, todo = "Change the path in " .. file,
+				why = "Simul and " .. label .. " plan to change the same file" }
+		end
+		local original = r.plan.manual
+		r.plan.manual = { collision(ordinary, "Queues") }
+		local allowed = sheet()
+		has(allowed, "Change the path in " .. ordinary)
+		has_button(allowed, "go", "move-confirm=draft:preview:plan")
+		table.insert(r.plan.manual, collision(receipt, "Rumen"))
+		r.plan.refuse, r.plan.refuse_at, r.message = "provider", receipt, "provider"
+		local blocked = sheet()
+		local problems = Fake.by_key(blocked, "problems")
+		has(problems, "Rumen")
+		has(problems, "~/.local/state/simul/kit-consent.json")
+		assert(not Fake.text(problems):find("Queues", 1, true))
+		has(blocked, "Change the path in " .. ordinary)
+		has_button(blocked, "go", nil)
+		r.plan.manual, r.plan.refuse, r.plan.refuse_at, r.message = original, nil, nil, nil
+	end
 	r.plan.refuse, r.plan.refuse_at, r.plan.changes_complete = "changes_incomplete", "/test/.config", false
 	local refused = sheet()
 	has(refused, "Simul could not check every link and worktree in ~/.config, so it cannot move the folder")

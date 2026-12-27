@@ -146,6 +146,7 @@ export type Item = {
 	n: number?, -- an option's number (1-based)
 	label: string,
 	picked: boolean,
+	disabled: boolean?,
 	recommended: boolean,
 	detail: string?, -- the description, or the answer of your own given
 	note: string?, -- the question's note, on this row
@@ -393,6 +394,7 @@ local function form_item(node: any): Item?
 		n = if n ~= nil then n + 1 else nil,
 		label = trim(spans_text(p.label)),
 		picked = p.tone == "accent" or p.icon == "check",
+		disabled = if p.disabled == true then true else nil,
 		recommended = false,
 		detail = if typed ~= "" then typed else nil,
 		note = if n ~= nil then option_note(p.detail) else nil,
@@ -411,7 +413,7 @@ local function pill_item(node: any): Item?
 	local label = trim(str(p.text) or "")
 	local o = tonumber(string.match(act, "^pick:%d+:(%d+)$"))
 	if o ~= nil then
-		return { id = node.id, kind = "option", n = o + 1, label = label, picked = p.on == true, recommended = false, act = act }
+		return { id = node.id, kind = "option", n = o + 1, label = label, picked = p.on == true, disabled = if p.disabled == true then true else nil, recommended = false, act = act }
 	end
 	local typed = OmpWords.other_typed(label)
 	if typed ~= nil then
@@ -1318,22 +1320,25 @@ end
 
 -- omp 19's open ask card in a pane, through `surface` (the window's
 -- `cx.session:surface` for that pane): one shallow read of `main` to find it,
--- then a read of the card alone. Nil when there is none or a read failed.
+-- then a read of the card alone. A second result of true means the read
+-- failed: only a readable transcript without the card proves it went away.
 -- The shallow read takes as many nodes as Tern gives: a budget cuts `main`'s
 -- children from the end, where the card is, and a long session holds more
 -- than MAX_NODES of them (649 in one, 2026-11-25).
 local MAIN_TOP = { root = "main", depth = 1, nodes = 5000 }
-function Ask.read_card(surface: (opts: { [string]: any }) -> any): Read?
+function Ask.read_card(surface: (opts: { [string]: any }) -> any): (Read?, boolean?)
 	local ok, top = pcall(surface, MAIN_TOP)
-	local id = if ok then Ask.card_id(top) else nil
+	if not ok or type(top) ~= "table" or type(top.main) ~= "table"
+		or (type(top.main.more) == "number" and top.main.more > 0) then
+		return nil, true
+	end
+	local id = Ask.card_id(top)
 	if id == nil then
-		return nil
+		return nil, nil
 	end
 	local got, tree = pcall(surface, { root = id, nodes = Ask.MAX_NODES })
-	if not got or type(tree) ~= "table" then
-		return nil
-	end
-	return Ask.read(tree)
+	local read = if got then Ask.read(tree) else nil
+	return read, read == nil
 end
 
 -- omp's selector without a timeout, in the pane's `layer` region (see the
@@ -1359,7 +1364,10 @@ Ask.DOCK_READ = { as = "table", root = "dock", nodes = Ask.MAX_NODES } :: { [str
 -- in the composer's slot, an ask card in the transcript, an older omp's untimed
 -- selector or omp's console in the layer, and last a console omp minimized into
 -- the dock's jobs row. `tree`: a SLOT_READ or DOCK_READ the caller already has.
-function Ask.read_pane(surface: (opts: { [string]: any }) -> any, tree: any?): Read?
+-- A failed card read is passed on, also with a dialog found after it: that
+-- one does not prove the card went away. A missing optional region (the
+-- layer, for example) is normal even on a readable surface.
+function Ask.read_pane(surface: (opts: { [string]: any }) -> any, tree: any?): (Read?, boolean?)
 	local function get(opts: { [string]: any }): any
 		local ok, got = pcall(surface, opts)
 		return if ok then got else nil
@@ -1367,13 +1375,21 @@ function Ask.read_pane(surface: (opts: { [string]: any }) -> any, tree: any?): R
 	if tree == nil then
 		tree = get(Ask.SLOT_READ)
 	end
-	local read = Ask.read_dock(tree) or Ask.read_card(surface) or Ask.read_layer(surface)
+	local selector = Ask.read_dock(tree)
+	if selector ~= nil then
+		return selector, nil
+	end
+	local card, failed = Ask.read_card(surface)
+	if card ~= nil then
+		return card, nil
+	end
+	local read = Ask.read_layer(surface)
 	if read ~= nil then
-		return read
+		return read, failed
 	end
 	local main = if type(tree) == "table" then tree.main else nil
 	local dock = if type(main) == "table" and main.id == "dock" then tree else get(Ask.DOCK_READ)
-	return Ask.read_dock(dock) or Ask.read_minimized(dock)
+	return Ask.read_dock(dock) or Ask.read_minimized(dock), failed
 end
 
 -- Copy the card's nodes for lib/v_drawer.luau. Past TREE_NODES, the list
@@ -1415,6 +1431,12 @@ function Ask.more_line(field: C.FormField): string?
 		line = string.format("%s, %d %s", line, held, if field.kind == "many" then "ticked" else "picked")
 	end
 	return if unseen ~= nil then line .. " · " .. unseen else line
+end
+
+-- Each ask card gets a new root, even for an identical question.
+function Ask.root_id(read: Read): string?
+	local id = if type(read.root) == "table" then read.root.id else nil
+	return if type(id) == "string" and id ~= "" then id else nil
 end
 
 -- What the list publishes: the question and options clipped as every card
@@ -1523,6 +1545,9 @@ function Ask.dialog(read: Read): C.Dialog
 					elseif #shown.options < LIMIT.field_options then
 						table.insert(shown.options, simul.clip(item.label, LIMIT.option))
 						table.insert(shown.picked, item.picked)
+						if item.disabled then
+							C.disable_option(shown, item.n or #shown.options)
+						end
 						if field.fold ~= nil and item.n ~= nil then
 							shown.at = shown.at or {}
 							table.insert(shown.at :: { number }, item.n)
@@ -1559,8 +1584,10 @@ function Ask.dialog(read: Read): C.Dialog
 	end
 	-- The roster redraws the ask card. A selector and a console use the
 	-- roster's own rows.
-	local tree = if read.root ~= nil and read.selector == nil and console == nil then Ask.tree(read.root) else nil
-	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = tree }
+	local card = read.root ~= nil and read.selector == nil and console == nil
+	local tree = if card then Ask.tree(read.root) else nil
+	local ask = if card and tree == nil then Ask.root_id(read) else nil
+	return { question = simul.clip(read.question, LIMIT.question), options = options, live = live, tree = tree, ask = ask }
 end
 
 -- The event that gives `text` to shown console `input` (see the header):
@@ -1685,14 +1712,28 @@ local function changed(want: any): { [number]: boolean }
 	return out
 end
 
+type FieldSteps = { edits: { Event }, picks: { Event }, open: Event?, blocked: boolean? }
+
+-- An option may have become disabled after the card queued Submit.
+local function blocked(item: Item, on: { [number]: boolean }, want: any): boolean
+	local n = item.n
+	if n == nil then return false end
+	return (on[n] ~= nil and on[n] ~= item.picked) or (want.notes ~= nil and want.notes[tostring(n)] ~= nil)
+end
+
 -- omp 19's folded choice (see the header): its pills pick and check without
 -- opening it. A change they cannot show opens it: Other's text, a note, and
 -- an option past the pills (`settled`: it was open once, so only what they
 -- show counts).
-local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
+local function fold_steps(have: Field, want: any, out: FieldSteps, settled: boolean)
 	local pills: { [number]: Item } = {}
 	local typed, ticked = "", 0
+	local on = changed(want)
 	for _, item in have.items do
+		if item.disabled and blocked(item, on, want) then
+			out.blocked = true
+			return
+		end
 		if item.picked then
 			ticked += 1
 		end
@@ -1704,7 +1745,6 @@ local function fold_steps(have: Field, want: any, out: { edits: { Event }, picks
 	end
 	-- A tick that the pills leave out (lib/form_answers.luau `read_pane`).
 	local hidden = have.partial == true and ticked >= LIMIT.pills
-	local on = changed(want)
 	local own: string? = want.own
 	local open = own ~= nil and (not pill_shows(typed, own, settled) or (own == "" and hidden and not settled))
 	for n, tick in on do
@@ -1728,7 +1768,7 @@ end
 -- Apply edits before picks, then open at most one field or note. Its editor
 -- only exists after the opening event draws it. Only what the card changed
 -- (`want`) is touched.
-local function field_steps(have: Field, want: any, out: { edits: { Event }, picks: { Event }, open: Event? }, settled: boolean)
+local function field_steps(have: Field, want: any, out: FieldSteps, settled: boolean)
 	if want.kind == "text" then
 		local text: any = want.text
 		if type(text) ~= "string" then
@@ -1758,7 +1798,10 @@ local function field_steps(have: Field, want: any, out: { edits: { Event }, pick
 	local on = changed(want)
 	local other: Item? = nil
 	for _, item in have.items do
-		if item.kind == "other" then
+		if item.disabled and blocked(item, on, want) then
+			out.blocked = true
+			return
+		elseif item.kind == "other" then
 			other = item
 		elseif item.n ~= nil and on[item.n] ~= nil and on[item.n] ~= item.picked then
 			-- A radio's pick replaces the others; a check toggles.
@@ -1850,7 +1893,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		return {}, "wait", nil
 	end
 	if #mine > 0 then
-		local out: { edits: { Event }, picks: { Event }, open: Event? } = { edits = {}, picks = {}, open = nil }
+		local out: FieldSteps = { edits = {}, picks = {}, open = nil }
 		-- omp 19's open field first: what it still needs opened (Other's
 		-- input, a note) goes before another field's opening folds it.
 		table.sort(mine, function(a: any, b: any): boolean
@@ -1870,6 +1913,9 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 			end
 			local opened = out.open
 			field_steps(have, want, out, settled[want.j] == true)
+			if out.blocked then
+				return {}, "refused", "the option is disabled"
+			end
 			-- Once an open field settles, a later fold can confirm its text,
 			-- notes or picks that the folded summary does not show in full.
 			if have.fold == nil and out.open == opened then
@@ -1906,9 +1952,9 @@ function Ask.signature(read: Read): string
 	for _, item in read.items do
 		table.insert(parts, item.id .. (if item.picked then "+" else "-") .. (item.note or "") .. "|" .. (item.detail or ""))
 	end
-	-- A deck's card on top and whether it is done.
+	-- An equal card at the same position in a new deck is a new question.
 	if read.deck ~= nil then
-		table.insert(parts, string.format("deck %d/%d%s", read.deck.at, read.deck.of, if read.deck.done then " done" else ""))
+		table.insert(parts, string.format("deck %s %d/%d%s", Ask.root_id(read) or "", read.deck.at, read.deck.of, if read.deck.done then " done" else ""))
 	end
 	-- A form's shown fields: each one's picks, value, live text and error.
 	for _, field in read.fields or {} do
@@ -1931,9 +1977,6 @@ Ask.NOT_YET = "the deck has not moved yet"
 -- before it drew the one before it (sandbox, 2026-12-09).
 local function deck_plan(read: Read, payload: any): ({ Event }?, string?)
 	local deck = read.deck :: C.Deck
-	if payload.ask ~= nil and read.root ~= nil and payload.ask ~= tostring(read.root.id) then
-		return nil, "the question changed"
-	end
 	if payload.cancel == true then
 		local cancel = action(read, "cancel")
 		return if cancel ~= nil then { cancel } else nil, if cancel == nil then "the deck cannot be cancelled now" else nil
@@ -1983,9 +2026,14 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	if type(payload) ~= "table" then
 		return nil, "nothing to answer"
 	end
-	-- A deck's queued Undo was made before the answers ahead of it moved the
-	-- deck, so its question is an older card's: the deck's own id (`ask`,
-	-- checked in deck_plan) and its card (`at`) name what it is for.
+	-- Check the root on every read, including a queued Undo. A form's Cancel
+	-- has no card number; a deck's Cancel names its card as well as the root.
+	if payload.ask ~= nil and (payload.ask ~= Ask.root_id(read)
+		or (payload.cancel == true and (read.deck ~= nil) ~= (payload.at ~= nil))) then
+		return nil, "the question changed"
+	end
+	-- A queued Undo's question is an older card's: the deck's own id (`ask`)
+	-- and its card (`at`) name what it is for.
 	local queued = read.deck ~= nil and payload.after == true and payload.undo == true and payload.ask ~= nil
 	if not queued and not Ask.same(read, payload.question, payload.step) then
 		return nil, "the question changed"
@@ -1996,8 +2044,8 @@ function Ask.plan(read: Read, payload: any): ({ Event }?, string?)
 	end
 	if read.deck ~= nil then
 		return deck_plan(read, payload)
-	elseif payload.ask ~= nil then
-		-- An answer drawn for a deck that the pane no longer shows.
+	elseif payload.ask ~= nil and (payload.cancel ~= true or not read.form) then
+		-- Only a form's Cancel can name a root outside a deck.
 		return nil, "the question changed"
 	end
 	local step = read.step

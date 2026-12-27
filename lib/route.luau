@@ -108,8 +108,8 @@ export type Extra = {
 	-- The Replies page (lib/v_quick.luau): the action removed last and its
 	-- place, until undo or another removal; the list before "Restore
 	-- defaults", while the list is still the defaults; whether the edited
-	-- line's note is open.
-	removed: { a: C.QuickAction, n: number }?,
+	-- line's note is open. `row`: what the settings held for the removed action.
+	removed: { a: C.QuickAction, n: number, row: any? }?,
 	reset: { C.QuickAction }?,
 	-- Why the edited quick action was not saved (roster.luau `commit_quick`).
 	qa_error: string?,
@@ -120,8 +120,9 @@ export type Extra = {
 	searching: boolean?,
 	row: boolean?,
 	moved: string?,
-	-- The work that Bring here stops.
+	-- What a close or Bring here stops, frozen when the sheet opens.
 	stops: string?,
+	review: C.CloseReview?,
 	nudge: number?,
 	nudge_at: number?,
 	step: number?,
@@ -135,7 +136,7 @@ export type Extra = {
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
-	members: { { identity: C.Identity, title: string } }?,
+	members: { { identity: C.Identity, title: string, stops: string? } }?,
 	restart_reason: ("feed" | "extension")?,
 	from_menu: boolean?, -- a question that ⏎ in `m`'s menu opened (roster.luau `menu_return`)
 	restart_elsewhere: number?,
@@ -274,6 +275,11 @@ end
 
 function Route.selected(ctx: C.ViewCtx): C.Agent?
 	local pane = Route.selected_pane(ctx.ui)
+	-- Keep the cursor's place for j/k and Undo, but not as an action target.
+	if pane ~= nil and ctx.ui.view == "agents" and ((ctx.leaving_at ~= nil and ctx.leaving_at[pane] ~= nil)
+		or (ctx.leaving ~= nil and ctx.leaving[pane]) or (ctx.held ~= nil and ctx.held[pane] ~= nil)) then
+		return nil
+	end
 	local crew = if ctx.ui.view == "agents" then Crew.find(ctx.list, pane) else nil
 	return if crew ~= nil then Crew.agent(ctx.list, Crew.picked(ctx.ui, crew)) else Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, pane)
 end
@@ -313,7 +319,15 @@ end
 
 -- What the block saw of an agent; the window checks it again right before it acts.
 function Route.identity(agent: C.Agent): C.Identity
-	return { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
+	local identity: C.Identity = { pane = agent.pane, cwd = agent.cwd, session = agent.session, state = agent.state, since = agent.since }
+	if agent.state == "working" or agent.state == "waiting_input" then
+		identity.turn_started, identity.omp_session = agent.turn_started, agent.omp_session
+	elseif agent.state == "parked" then
+		identity.parked_file = agent.parked_file
+		identity.parked_working = agent.parked_state == "working"
+		if identity.parked_working then identity.turn_started = agent.turn_started end
+	end
+	return identity
 end
 
 -- The agents a restart review lists: idle ones on an older omp (an idle loop
@@ -340,9 +354,14 @@ local function undrawn_restart(agent: C.Agent): boolean
 end
 
 local function target_of(agent: C.Agent): Target
+	local identity = Route.identity(agent)
+	if agent.omp ~= nil then
+		identity.restart_pid = agent.omp.pid
+		identity.restart_session = agent.exact_session or agent.omp.session
+	end
 	return {
 		pane = agent.pane,
-		identity = Route.identity(agent),
+		identity = identity,
 		title = agent.title,
 		project = agent.project,
 		versions = Route.versions(agent),
@@ -352,16 +371,15 @@ local function target_of(agent: C.Agent): Target
 		-- Only a feed names background work: without one it is unknown, not none.
 		unchecked = if agent.omp ~= nil and agent.omp.bare == true then true else nil,
 		-- Tern draws an undrawn one again by its own restart.
-		bare = if agent.omp ~= nil and agent.omp.bare == true and agent.undrawn ~= true then true else nil,
+		bare = if agent.omp ~= nil and agent.omp.bare == true and agent.omp.no_extension ~= true and agent.undrawn ~= true then true else nil,
 	}
 end
 
--- The idle omps that run without Simul's extension (lib/bare_omp.luau): a
--- restart on any omp version loads it.
+-- Offer a restart only if this profile might load the extension.
 function Route.bare_targets(list: C.List?): { Target }
 	local out: { Target } = {}
 	for _, agent in if list ~= nil then list.agents else {} do
-		if agent.omp ~= nil and agent.omp.bare == true and agent.state == "idle" then
+		if agent.omp ~= nil and agent.omp.bare == true and agent.omp.no_extension ~= true and agent.state == "idle" then
 			table.insert(out, target_of(agent))
 		end
 	end
@@ -1443,7 +1461,7 @@ function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): 
 	if tap == nil or now - tap.at > Route.DOUBLE_MS or string.sub(act, 1, 5) == "copy-" then
 		return nil
 	end
-	-- Acts on one agent carry its pane first: `head=7`, `dismiss=7`, `quick=7:2`.
+	-- Acts on one agent carry its pane first: `head=7`, `dismiss=7`, `quick=7:2:…`.
 	local pane = tonumber(string.match(value or "", "^(%d+)"))
 	if (act == "card" or act == "head") and tap.closed then
 		return tap.pane
@@ -1466,7 +1484,7 @@ end
 
 -- Freeze just the members on this card, not a hidden branch of the crew
 -- or an agent that joins while the confirmation is open.
-function Route.close_crew(ui: C.Ui, list: C.List?, root: number): C.Sheet?
+function Route.close_crew(ui: C.Ui, list: C.List?, root: number, review: ((string, number) -> (C.CloseReview?, string?))?): C.Sheet?
 	local crew = Crew.find(list, root)
 	if crew == nil or list == nil then return nil end
 	local sheet = Route.sheet("close", root)
@@ -1474,7 +1492,12 @@ function Route.close_crew(ui: C.Ui, list: C.List?, root: number): C.Sheet?
 	for _, pane in Crew.order(Crew.shown(ui, crew)) do
 		local agent = Model.by_pane(list.agents, pane)
 		if agent == nil then return nil end
-		table.insert(members, { identity = Route.identity(agent), title = agent.title })
+		local identity = Route.identity(agent)
+		local stops: string? = nil
+		if identity.parked_file ~= nil and review ~= nil then
+			identity.review, stops = review(identity.parked_file, pane)
+		end
+		table.insert(members, { identity = identity, title = agent.title, stops = stops })
 	end
 	Route.extra(sheet).members = members
 	return sheet
@@ -1533,12 +1556,12 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 			return { act = "close", pane = identity.pane, identity = identity }
 		end
 		-- A background agent's close names its window (no identity: no window
-		-- call reaches it, lib/actions.luau `background_of`).
+		-- call reaches it, lib/actions.luau `act_background`).
 		local row = extra.background
 		if row ~= nil then
 			-- `idle` false: the sheet said that the close stops its turn. A row
 			-- seen idle closes only while the window still finds it idle.
-			return { act = "close", pane = row.pane, payload = { window = row.window, file = row.file, idle = row.working ~= true } }
+			return { act = "close", pane = row.pane, payload = { window = row.window, file = row.file, idle = row.working ~= true, review = extra.review } }
 		end
 		if sheet.pane == nil or extra.identity == nil then
 			return nil
@@ -1551,7 +1574,7 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		end
 		-- A row seen idle came without a review (roster.luau `bg-here`): it
 		-- comes only while the window still finds it idle (`idle`).
-		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file, idle = if row.working then nil else true } }
+		return { act = "bring", pane = row.pane, payload = { window = row.window, file = row.file, idle = if row.working then nil else true, review = extra.review } }
 	elseif sheet.kind == "restart" then
 		-- The targets frozen when the sheet opened, not the list as it is now.
 		-- When all were idle, the window reads each once more just before omp
@@ -1575,9 +1598,10 @@ function Route.outcome(sheet: C.Sheet, list: C.List?): Outcome?
 		if form == nil or extra.step ~= 2 or extra.pending ~= nil then
 			return nil
 		end
-		local cwd = string.match(form.cwd, "^%s*(.-)%s*$") :: string
+		-- This is the selected folder, not search input. Worktree checks this exact path.
+		local cwd = form.cwd
 		local prompt = string.match(form.prompt.text, "^%s*(.-)%s*$") :: string
-		if cwd == "" or prompt == "" then
+		if string.find(cwd, "%S") == nil or prompt == "" then
 			return nil
 		end
 		local fresh = form.fresh

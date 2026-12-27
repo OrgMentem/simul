@@ -324,6 +324,13 @@ check "a linked parent folder still asks for host consent" $([ "$rc" = 1 ] && [ 
 	check "a file made during a first write: exit 4 and that file stays ($rc)" $([ "$rc" = 4 ] && [ "$(cat "$reg")" = "$outside" ] && echo 0 || echo 1)
 
 	rm -f "$reg"
+	ln -s first.json "$reg"
+	before=$(left)
+	window absent ln -sfn second.json "$reg"
+	check "a dangling link retargeted during a first write: exit 4 and neither file appears ($rc)" $([ "$rc" = 4 ] && [ "$(readlink "$reg")" = second.json ] && [ ! -e "$dir/first.json" ] && [ ! -e "$dir/second.json" ] && echo 0 || echo 1)
+	check "a retargeted first write leaves no record, temp file or lock" $([ "$(left)" = "$before" ] && echo 0 || echo 1)
+
+	rm -f "$reg"
 	window absent true
 	check "a first write with history still creates the file ($rc)" $([ "$rc" = 0 ] && [ -f "$reg" ] && ! ls -A "$dir" | grep -q spheres-prior && echo 0 || echo 1)
 

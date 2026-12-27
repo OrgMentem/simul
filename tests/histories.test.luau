@@ -50,6 +50,35 @@ check("the same live set again is no new revision", Archive.revision() == rev)
 Archive.live({ "/s/w/50.jsonl" })
 check("a file no longer live shows again", #Archive.histories(swapped, 100)["/w"] == 119)
 
+do
+	local folder, cwd = "/s/--work-a-b--", "/work/a-b"
+	local recent, older = folder .. "/new.jsonl", folder .. "/old.jsonl"
+	Archive.set({
+		{ file = recent, at = 200, cwd = "/work/a/b", title = "Wrong project" },
+		{ file = older, at = 100, cwd = cwd, title = "Older" },
+	})
+	local alone = Past.assign({ [folder] = { { file = recent, at = 200, title = "Wrong project" } } },
+		{ [recent] = "/work/a/b" }, { [folder] = { cwd } }, require("../lib/probe").canon, nil)
+	Past.set(Past.read(Past.value(alone, 1, function() return 100 end)))
+	local history = Archive.histories(Past.view(10), 10)[cwd]
+	check("the index fills the sole requested directory after reload, without the other project's rows",
+		history and #history == 1 and history[1].file == older)
+	local own = folder .. "/own.jsonl"
+	Past.set({ [cwd] = { { file = own, title = "Newest", at = 300 } } })
+	Past.claim(own, 100)
+	history = Archive.histories(Past.view(20), 20)[cwd]
+	check("claiming the only recent row still leaves the older history", #history == 1 and history[1].file == older)
+	Past.release(own)
+	Archive.live({ own })
+	history = Archive.histories(Past.view(30), 30)[cwd]
+	check("the previous rows of a failed read cannot offer a live session", #history == 1 and history[1].file == older)
+	Archive.live({})
+	check("the retained session returns when its pane closes", Archive.histories(Past.view(40), 40)[cwd][1].file == own)
+	Archive.set({ { file = older, at = 100, cwd = "/private/tmp/alias", title = "Older" } })
+	check("an empty primary history finds the index under the other macOS spelling",
+		Archive.histories({ ["/tmp/alias"] = {} }, 40)["/tmp/alias"][1].file == older)
+end
+
 local cwd = "/w"
 local sheet = Sessions.open({ ui = {}, past = { [cwd] = full } }, cwd)
 local ctx = { ui = { view = "projects", cursor = {}, drafts = {}, sheet = sheet }, settings = {}, now = 2000, past = { [cwd] = full } }

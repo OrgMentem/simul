@@ -23,7 +23,9 @@
 -- value under its new stamp, which other guards read as someone else's write
 -- and leave alone. Value first would leave the new value under the old stamp,
 -- and the old stamp's writer would "repair" it back. Every writer of a shared
--- key must use `Kv.shared`. Readers read `<key>` as before.
+-- key must use `Kv.shared` or `Kv.change`. Readers read `<key>` as before.
+-- For map changes the stamp also names the immediate base stamp. Two edits
+-- from the same base may have skipped each other (see `reconcile` below).
 local Kv = {}
 
 Kv.GUARD_S = 10 -- how long a write is watched
@@ -32,7 +34,8 @@ Kv.BEFORES = 8 -- earlier values a guard keeps
 
 -- `stamp`: set for a shared key's guard (`befores` then holds stamps).
 -- `half`: a repair wrote this VM's stamp but not its value (Kv.check).
-type Guard = { value: any, befores: { any }, base_at: number, at: number, tries: number, stamp: any?, half: boolean? }
+-- `base`: the input map of a change, never its (possibly impure) callback.
+type Guard = { value: any, befores: { any }, base_at: number, at: number, tries: number, stamp: any?, half: boolean?, base: any? }
 
 local function equal(a: any, b: any): boolean
 	if a == b then
@@ -156,17 +159,26 @@ function Kv.own(stamp: any): boolean
 	return type(stamp) == "table" and stamp.w == WRITER
 end
 
--- Writes a key several VMs write (raises as `kv.set` does) with a new stamp,
--- and watches it. A lost update puts back the old value AND the old stamp;
--- another window's write, even of the old value, has a stamp of its own.
-function Kv.shared(api: any, key: string, value: any)
-	local skey = Kv.stamp_key(key)
-	local ok, before = pcall(api.kv.get, skey)
+local function next_stamp(base: any): any
 	count += 1
-	local stamp = { w = WRITER, n = count }
+	return { w = WRITER, n = count, base = base }
+end
+
+-- Only the parent id travels with a map edit, not the map or a chain of
+-- stamps. False names an unstamped base; nil means no evidence of a change.
+local function parent(stamp: any): any
+	if stamp == nil then return false end
+	if type(stamp) == "table" and type(stamp.w) == "string" and type(stamp.n) == "number" then
+		return { w = stamp.w, n = stamp.n }
+	end
+	return nil
+end
+
+local function publish(api: any, key: string, value: any, ok: boolean, before: any, base: any)
+	local stamp = next_stamp(if base ~= nil and type(value) == "table" then parent(before) else nil)
 	-- Stamp first: see the header. If the value write then raises, this VM
 	-- has no guard and the file keeps the old value under a stamp nobody holds.
-	api.kv.set(skey, stamp)
+	api.kv.set(Kv.stamp_key(key), stamp)
 	api.kv.set(key, value)
 	local held = guards_of(api)
 	local now = os.time()
@@ -176,7 +188,15 @@ function Kv.shared(api: any, key: string, value: any)
 		table.insert(last.befores, last.stamp)
 	end
 	local befores, base_at = remember(last, now, ok, before)
-	held[key] = { value = copy(value), stamp = stamp, befores = befores, base_at = base_at, at = now, tries = 0 }
+	held[key] = { value = copy(value), stamp = stamp, befores = befores, base_at = base_at, at = now, tries = 0,
+		base = if stamp.base ~= nil then base else nil }
+end
+
+-- Assignments, including deletes, supersede other writers. They never
+-- advertise a base for reconciliation, even when assigning a map.
+function Kv.shared(api: any, key: string, value: any)
+	local ok, before = pcall(api.kv.get, Kv.stamp_key(key))
+	publish(api, key, value, ok, before, nil)
 end
 
 local function seen(befores: { any }, value: any): boolean
@@ -186,6 +206,45 @@ local function seen(befores: { any }, value: any): boolean
 		end
 	end
 	return false
+end
+
+-- Compare only on a fork, not on every check. A record is indivisible:
+-- e.g. a pane's `7`, `7:snooze` and `7:read` marks belong together.
+local function edits(base: any, value: any): { [string]: boolean }?
+	local fields = {}
+	for name, item in value do
+		if type(name) ~= "string" then return nil end
+		if not equal(item, base[name]) then fields[name] = true end
+	end
+	for name in base do
+		if type(name) ~= "string" then return nil end
+		if value[name] == nil then fields[name] = true end
+	end
+	return if next(fields) then fields else nil
+end
+
+local function record(name: string): string
+	return string.match(name, "^[^:]+") or name
+end
+
+-- A fresh stamp normally ends our guard. Only two changes from the same
+-- immediate base prove a fork. Take the saved effect once, never rerun put
+-- (it may increment a counter, use the clock or have other side effects).
+-- Leave arrays, clears, half writes and overlapping edits to the later writer.
+local function reconcile(guard: Guard, stamp: any, current: any): any
+	if guard.base == nil or type(stamp) ~= "table" or not equal(stamp.base, guard.stamp.base)
+		or type(current) ~= "table" or next(current) == nil then return nil end
+	local mine = edits(guard.base, guard.value)
+	local theirs = edits(guard.base, current)
+	if not mine or not theirs then return nil end
+	local changed = {}
+	for name in theirs do changed[record(name)] = true end
+	for name in mine do
+		if changed[record(name)] then return nil end
+	end
+	local merged = copy(current)
+	for name in mine do merged[name] = guard.value[name] end
+	return merged
 end
 
 -- What a repair outside Kv.check put back, for the next check to report.
@@ -230,9 +289,13 @@ local function repair(api: any, key: string, at: number, note: (string) -> ()): 
 			end
 			return true, true, current
 		end
+		local merged
 		if not seen(guard.befores, stamp) then
-			held[key] = nil
-			return true, true, current
+			merged = reconcile(guard, stamp, current)
+			if not merged then
+				held[key] = nil
+				return true, true, current
+			end
 		end
 		-- Past the budget only the completion above may run.
 		if guard.tries >= Kv.TRIES then return true end
@@ -240,7 +303,15 @@ local function repair(api: any, key: string, at: number, note: (string) -> ()): 
 		-- Stamp first, as in Kv.shared: a half repair leaves this VM's stamp,
 		-- which the branch above completes on the next check, even after the
 		-- last try. Every repair here spends a try, so the budget holds.
-		if not pcall(api.kv.set, Kv.stamp_key(key), guard.stamp) then return false end
+		local target = if merged then next_stamp(guard.stamp.base) else guard.stamp
+		if not pcall(api.kv.set, Kv.stamp_key(key), target) then return false end
+		if merged then
+			-- Neither sibling's stamp may own the merged value. Remember
+			-- both so another whole-file rollback restores the union.
+			table.insert(guard.befores, guard.stamp)
+			guard.befores, guard.base_at = remember(guard, at, true, stamp)
+			guard.stamp, guard.value = target, merged
+		end
 		if not pcall(api.kv.set, key, guard.value) then
 			guard.half = true
 			return false
@@ -304,13 +375,26 @@ Kv.KEEP = table.freeze({})
 -- built on a value that another process had just put back got a new stamp,
 -- which ended the guard of the lost write (Kv.check). So a lost write of
 -- this VM goes back first, and a failed read writes nothing: false and why.
--- A lost write of ANOTHER VM still has its guard there, out of reach here.
+-- A different VM can reconcile a skipped map edit only while its guard
+-- lives. This is still not an atomic read-modify-write across processes.
 function Kv.change(api: any, key: string, put: (any) -> any): (boolean, string?)
 	local ok, current = Kv.fresh(api, key)
 	if not ok then return false, tostring(current) end
+	local read, before = pcall(api.kv.get, Kv.stamp_key(key))
+	if not read then return false, tostring(before) end
+	-- A put can edit its argument in place. Reuse a snapshot that fresh
+	-- just checked, or keep a private one before calling put.
+	local base
+	if current == nil then
+		base = ABSENT
+	elseif type(current) == "table" and current[1] == nil then
+		local last = guards_of(api)[key]
+		base = if last and last.stamp and last.value ~= current and last.tries < Kv.TRIES and equal(last.stamp, before)
+			then last.value else copy(current)
+	end
 	local value = put(current)
 	if value == Kv.KEEP then return true, nil end
-	local stored, why = pcall(Kv.shared, api, key, value)
+	local stored, why = pcall(publish, api, key, value, true, before, base)
 	return stored, if stored then nil else tostring(why)
 end
 

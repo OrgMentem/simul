@@ -28,11 +28,11 @@ local function scan(denied)
 		columns = { { name = "a", project = "/h/a", checked = true, cells = cells } } }
 end
 
-local function page(denied)
+local function page(denied, raw)
 	table.clear(calls)
 	local st = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end, open = function() end })
 	Kit.open(st)
-	answer("--reach", scan(denied))
+	answer("--reach", raw or scan(denied))
 	return st
 end
 
@@ -72,11 +72,11 @@ local function deny(st)
 	error("no direct plan")
 end
 
-local function done(st, id)
+local function done(st, id, raw)
 	local reply = planned(id, {})
 	reply.phase = "done"
 	answer("plan", reply)
-	answer("--reach", scan())
+	answer("--reach", raw or scan())
 	draw(st)
 end
 
@@ -97,12 +97,12 @@ for _, open in { "the Spheres list", "the Kit hint", "the display menu" } do
 end
 
 -- The first control with this act (a prefix), as drawn.
-local function control(tree, act)
+local function control(tree, act, hold)
 	if type(tree) ~= "table" then return nil end
 	local click = tree.p and tree.p.actions and tree.p.actions.click
-	if click and click:sub(1, #act) == act then return tree end
+	if click and click:sub(1, #act) == act and (not hold or tree.p.actions.hold) then return tree end
 	for _, child in tree.c or {} do
-		local found = control(child, act)
+		local found = control(child, act, hold)
 		if found then return found end
 	end
 	return nil
@@ -280,6 +280,55 @@ do
 	assert(not table.find(rows, "kit-chip-hold=kit-chip-cell") and not table.find(rows, "kit-chip-select=" .. st.stamp .. ":2"),
 		"and neither while Kit writes")
 	print("ok the hold menu offers no Change… or Select while Kit writes")
+end
+
+do
+	local function give_scan(ways)
+		local raw = scan()
+		local shared = { kind = "sphere", path = "/h/shared", owner = { kind = if ways == "use" then "chezmoi" else "consented" } }
+		table.insert(raw.bundles, shared)
+		raw.items[2].bundle, raw.items[2].path = shared.path, shared.path .. "/skills/two/SKILL.md"
+		raw.columns[1].cells["2"] = nil
+		if ways == "move" then raw.columns[1].bundles = { shared.path } end
+		return raw
+	end
+	local function give_row(st)
+		local chip = assert(control(body(st), "kit-row=" .. st.stamp .. ":2", true), "no hold menu")
+		for _, row in chip.p.actions.hold do if row.label:find("Give to ", 1, true) then return row end end
+		return nil
+	end
+	local st = page(nil, give_scan("both"))
+	Kit.act(st, "kit-not-loaded")
+	assert(give_row(st).label == "Give to a…", "the idle menu offers both ways")
+	deny(st)
+	assert(not give_row(st), "no two-way Give in the hold menu during a write")
+	Kit.act(st, "kit-chip-cell", st.stamp .. ":2:1")
+	assert(not st.cell_queue and not st.write.form, "a late press cannot queue a choice")
+	local group = st.model.items[2].group
+	group.managedSource = true
+	st.sources.by_bundle[group.path] = { id = "source", name = "shared", commit = "abcd1234", ref = { kind = "commit" } }
+	Kit.act(st, "kit-chip-cell", st.stamp .. ":2:1")
+	assert(not give_row(st) and not st.cell_queue, "a blocked source's only choice cannot run either")
+	print("ok no Give that needs a sheet waits behind a write")
+
+	for _, after in { "use", "both", "move" } do
+		st = page(nil, give_scan("use"))
+		Kit.act(st, "kit-not-loaded")
+		local id = deny(st)
+		local row = assert(give_row(st), "one runnable Give stays in the hold menu")
+		Kit.event(st, { ev = "action", act = row.id })
+		assert(Write.pending_cell(st, st.model.items[2], st.model.columns[1]) == "open", "the Give waits")
+		done(st, id, give_scan(after))
+		assert(not st.cell_queue and not st.write.form, "the scan never opens a choice sheet")
+		if after == "use" then
+			local draft = st.write.request
+			assert(draft.op == "attach-bundle" and draft.destination == "/h/shared" and draft.spheres[1] == "a",
+				"the queued Give still attaches the same bundle")
+		else
+			assert(not st.write.request and not st.write_busy, "a new choice or a different operation cancels the Give")
+		end
+		print("ok a waiting Give rechecks its action after the scan: " .. after)
+	end
 end
 
 do

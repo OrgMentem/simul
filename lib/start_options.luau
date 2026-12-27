@@ -57,6 +57,43 @@ function StartOptions.short_name(model: string): string
 	return string.match(name, "^%s*(.-)%s*$") or name
 end
 
+-- Skip the YAML preamble before deciding whether the root is a flow map.
+local function flow_map(config: string): boolean
+	for line in string.gmatch(config, "[^\r\n]+") do
+		local first = string.match(line, "^%s*(%S)")
+		if first == nil or first == "#" or first == "%" then continue end
+		if string.match(line, "^%-%-%-%f[%s%z]") then
+			first = string.match(line, "^%-%-%-%s*(%S)")
+			if first == nil or first == "#" then continue end
+		end
+		return first == "{"
+	end
+	return false
+end
+
+-- The link exists. Check disabledExtensions before relying on the feed.
+function StartOptions.disabled(config: string, decode: (string) -> any): boolean
+	local name = "extension-module:simul-feed"
+	if not string.find(config, name, 1, true) then return false end
+	if flow_map(config) then
+		local ok, parsed = pcall(decode, config)
+		if ok and type(parsed) == "table" then
+			return type(parsed.disabledExtensions) == "table" and table.find(parsed.disabledExtensions, name) ~= nil
+		end
+		-- The block reader cannot resolve a non-JSON flow map. Prefer flags
+		-- when the map could disable the feed rather than lose the choices.
+		return string.find(config, "disabledExtensions", 1, true) ~= nil
+			and string.find(config, "extension%-module:simul%-feed%f[%s,'\"%]]") ~= nil
+	end
+	return require("./omp_keys").list_has(config, "disabledExtensions", name)
+end
+
+-- The role or model and the level that a start sets; nil where omp's own stands.
+function StartOptions.choice(options: Options): (string?, string?)
+	local role, thinking = options.model, options.thinking
+	return if role ~= "" and role ~= "default" then role else nil, if thinking ~= "" and thinking ~= "auto" then thinking else nil
+end
+
 -- `flags`: new omps do not load Simul's extension (its feed is optional), so
 -- the start passes omp's own `--model` and `--thinking`, with the faults
 -- above, rather than lose the choice.
@@ -66,16 +103,15 @@ function StartOptions.command(options: Options?, overlay_path: string?, flags: b
 	end
 	local before: { string } = {}
 	local after: { string } = {}
-	local thinking = options.thinking
-	local role = options.model
-	if role ~= nil and role ~= "" and role ~= "default" then
+	local role, thinking = StartOptions.choice(options)
+	if role ~= nil then
 		if flags then
 			table.insert(after, "--model " .. simul.shell_quote(role))
 		else
 			table.insert(before, "SIMUL_START_MODEL=" .. simul.shell_quote(role))
 		end
 	end
-	if thinking ~= nil and thinking ~= "auto" and thinking ~= "" then
+	if thinking ~= nil then
 		if flags then
 			table.insert(after, "--thinking " .. simul.shell_quote(thinking))
 		else
@@ -85,7 +121,7 @@ function StartOptions.command(options: Options?, overlay_path: string?, flags: b
 	table.insert(before, "omp")
 	table.move(after, 1, #after, #before + 1, before)
 	local command = table.concat(before, " ")
-	if options.worktree == true then
+	if options.worktree ~= nil then
 		assert(overlay_path ~= nil and overlay_path ~= "", "worktree start needs a config overlay")
 		command ..= " --config " .. simul.shell_quote(overlay_path :: string)
 	end

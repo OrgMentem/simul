@@ -22,10 +22,23 @@ got=$(/bin/sh -c "$reader" sh "$tmp/a b" "$tmp/gone")
 [ "$got" = "$want" ] || fail "the reader's output: $got"
 echo "ok   the reader gives each file with its bytes, and an end for each folder"
 
-# `head` hangs in one folder.
-mkdir "$tmp/bin"
-printf '#!/bin/sh\ncase "$3" in *slow*) exec sleep 300;; esac\nexec /usr/bin/head "$@"\n' > "$tmp/bin/head"
+# `head` can fail after a partial read or hang in one folder.
+mkdir "$tmp/bin" "$tmp/broken"
+printf 'docs' > "$tmp/broken/mkdocs.yml"
+printf '{}' > "$tmp/broken/package.json"
+cat > "$tmp/bin/head" <<'SH'
+#!/bin/sh
+case "$3" in
+	*/broken/package.json) printf '{'; exit 1 ;;
+	*/slow/justfile) exec sleep 300 ;;
+esac
+exec /usr/bin/head "$@"
+SH
 chmod +x "$tmp/bin/head"
+got=$(PATH="$tmp/bin:$PATH" /bin/sh -c "$reader" sh "$tmp/broken" "$tmp/a b" "$tmp/gone")
+[ "$got" = $'f 4 mkdocs.yml\ndocsx\n'"$want" ] || fail "the reader after a failed file: $got"
+echo "ok   a failed file marks only its folder and the reader continues"
+
 status=0
 start=$SECONDS
 got=$(PATH="$tmp/bin:$PATH" /usr/bin/perl -e "$wrapper" 6000 /bin/sh -c "$reader" sh "$tmp/a b" "$tmp/slow" "$tmp/gone") || status=$?

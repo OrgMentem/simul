@@ -607,6 +607,7 @@ Contracts.TIME = {
 	summary_stale_s = 60, -- an older summary drops out of the other-window note
 	write_min_ms = 1000, -- at most one list write per second, except after an act of yours and for a roster that just opened
 	action_expiry_s = 600,
+	remote_making_s = 120, -- how long another window has to finish an action after its first `making` ack
 	receipt_poll_ms = 500,
 	settle_ms = 1000, -- a held text with no fresh feed waits this long at omp's prompt (roster.luau `send_stopped`)
 	feed_again_ms = 200, -- and reads a feed that says the turn still runs again after this
@@ -998,7 +999,14 @@ export type Reason = {
 -- (lib/ask.luau), which the card answers (act `answer`).
 -- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
 -- the open card draws again (lib/v_drawer.luau); nil without one.
-export type Dialog = { question: string, options: { string }, more: number?, live: Live?, tree: any?, form: string? } -- `more`: options of the `ask` call that `options` leaves out; `form`: the key of the form a card store answers
+-- `ask`: just the root id when the card is too large to publish its tree.
+export type Dialog = { question: string, options: { string }, more: number?, live: Live?, tree: any?, ask: string?, form: string? } -- `more`: options of the `ask` call that `options` leaves out; `form`: the key of the form a card store answers
+
+function Contracts.ask_id(dialog: Dialog?): string?
+	if dialog == nil then return nil end
+	local id = if type(dialog.tree) == "table" then dialog.tree.id else dialog.ask
+	return if type(id) == "string" and id ~= "" then id else nil
+end
 
 -- What the dialog in the pane shows now (omp 18.15, read through
 -- `cx.session:surface`). `step`: question (its options), custom (omp's own
@@ -1079,6 +1087,8 @@ export type FormField = {
 	kind: "one" | "many" | "text",
 	options: { string },
 	picked: { boolean },
+	-- By option number, not by a folded pill's position in `options`.
+	disabled: { boolean }?,
 	other: boolean,
 	own: string?,
 	-- Other is picked though `own` holds no text yet: the card's answers
@@ -1105,6 +1115,13 @@ export type FormField = {
 	partial: boolean?,
 	unseen: boolean?,
 }
+
+function Contracts.disable_option(field: FormField, n: number)
+	-- Keep the array dense through JSON even when only a late pill is disabled.
+	local disabled = field.disabled or table.create(Contracts.LIMIT.field_options, false)
+	disabled[n] = true
+	field.disabled = disabled
+end
 
 -- The prompt cache clock, with the bar's colour rule. Whether you have seen
 -- the agent never changes how it draws (0.265.0: a seen card's line was
@@ -1186,6 +1203,9 @@ export type Subagent = { name: string, kind: string?, path: string?, task: strin
 export type StreamItem = {
 	k: string,
 	text: string?,
+	-- The assistant entry and its one-based text/narration block, when known.
+	message: string?,
+	block: number?,
 	title: string?,
 	id: string?,
 	name: string?,
@@ -1217,7 +1237,8 @@ export type IrcStart = { id: string, from: string, label: string? }
 -- in place of the prompt). `answers_after`: how many of the turn's items,
 -- the omitted ones included, came before them (nil: not known).
 -- `guest`: the name of the `/collab` guest who wrote the prompt.
-export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, started: number?, start_irc: IrcStart?, guest: string?,
+-- `prompt_id`: the session entry of that prompt, not the reply or a later steer.
+export type Stream = { items: { StreamItem }, omitted: number, whole: boolean, prompt: string?, prompt_id: string?, started: number?, start_irc: IrcStart?, guest: string?,
 	answers: { Answer }?, answers_at: number?, answers_after: number?, answers_timed_out: boolean?, answers_cancelled: boolean? }
 
 -- One field of an omp `ask` form as omp's result shows it: the question and
@@ -1261,10 +1282,23 @@ export type Crew = { root: number, members: { number }, edges: { Edge }, lane: L
 
 -- `stops`: what a restart stops in an idle or undrawn agent (Feed.stops).
 -- `bare`: it runs without Simul's extension (lib/bare_omp.luau).
-export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean?, stops: string?, bare: boolean? }
+-- `no_extension`: this bare omp's profile lacks or disables the extension;
+-- false means it can load it, nil means the window cannot tell yet.
+export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean?, stops: string?, bare: boolean?, no_extension: boolean?, pid: number?, session: string? }
 
 -- What the block saw; the window checks it again right before an action.
-export type Identity = { pane: number, cwd: string, session: number?, state: State, since: number }
+export type CloseReview = {
+	pid: number,
+	turn: number?,
+	wait: number?,
+	work: { { any } }?,
+}
+export type Identity = {
+	pane: number, cwd: string, session: number?, state: State, since: number,
+	restart_pid: number?, restart_session: string?,
+	turn_started: number?, omp_session: string?,
+	parked_file: string?, parked_working: boolean?, review: CloseReview?,
+}
 
 -- `restart`: with reason `needs_restart`, the items a restart would close and
 -- the touched spheres that closed each (omp/FEED.md §4.2).
@@ -1485,7 +1519,9 @@ export type Agent = {
 	-- Its pane is in no tab (parked, 0.133.0: in its activity lane with the
 	-- bring back icon). No verb reaches it until it is back in a tab.
 	parked: boolean?,
+	parked_file: string?, -- Tern's path for close and bring back; the feed can already name a new session
 	parked_state: State?, -- what a parked agent's program does there
+	unlisted: boolean?, -- this window knows the pane only from the host's parked list
 	-- The window whose sessions hold it, by name, when that is not the window
 	-- of this list: a roster with `all_windows` on lists the agents of the other
 	-- windows too, and their actions go to that window. Nil for an agent of the
@@ -1786,7 +1822,10 @@ export type Dispatch = {
 	-- Tern holds the text for a pane that was not ready, and the agent keeps
 	-- no receipts: `tick` asks Tern's listing what became of it.
 	tern_holds: boolean?,
-	omp_session: string?, -- the session whose reply the card showed at the send (Agent.exact_session, or Agent.omp_session while the card is behind it)
+	omp_session: string?, -- the session shown on the card, or the session at dispatch when the send bypasses the guard
+	bypass: boolean?, -- check receipts against omp_session without asking omp to guard the send
+	prompt: boolean?, -- the first ack identifies an ordinary prompt; older `sending` records may be commands
+	watch_until: number?, -- passive proof only, after an unconfirmed send (epoch s)
 	told: string?, -- the session of the feed whose omp heard which session it is for (lib/send_guard.luau)
 	-- The prompt a rewind gave back to omp's composer that the text stands
 	-- for, as lib/rewound.luau `Rewound.key` names it: that prompt, when
@@ -1816,7 +1855,8 @@ export type Dispatch = {
 	-- `held` (epoch s). `qfp`: a side question's fingerprint of its question
 	-- (lib/actions.luau `Actions.fingerprint` of the text after `/btw`), as
 	-- the feed's runs name it (FEED.md §4.13).
-	command: { name: string, text: string, after: string?, at: number, beside: boolean?, feed: boolean?, floor: number?, run: number?, asked: string?, live: boolean?, model: string?, effort: string?, settled: number?, qfp: string? }?,
+	-- Continue: the turn and feed run that already existed before submission.
+	command: { name: string, text: string, after: string?, at: number, beside: boolean?, feed: boolean?, floor: number?, run: number?, asked: string?, live: boolean?, model: string?, effort: string?, settled: number?, qfp: string?, turn_before: number?, run_before: number? }?,
 }
 
 -- `check`: an answer that went to omp's dialog, while the window waits to see
@@ -1824,11 +1864,13 @@ export type Dispatch = {
 -- dialog's signature before (lib/ask.luau `Ask.signature`), and when it went.
 -- `call` marks an approval of a tool call, and `since` the wait it answered: a
 -- later wait is another call, also when it looks the same.
-export type AnswerCheck = { pane: number, sig: string, at: number, since: number?, call: boolean? }
+-- `cancel`: the root that must go away. An edit on that root is not a Cancel.
+export type AnswerCheck = { pane: number, sig: string, at: number, since: number?, call: boolean?, cancel: string? }
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, rewind: any?, panes: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `panes`: the panes a restart left its agents in
+-- `resume_receipt`: SHA-256 of the complete intended edit, or "clipboard" for a claimed fallback.
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, resume_receipt: string?, rewind: any?, panes: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `panes`: the panes a restart left its agents in
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 
@@ -1860,7 +1902,8 @@ export type TurnFacts = {
 	steers: { PromptEnv }?,
 	-- The request this turn works on (omp/FEED.md `turn.task`): its prompt's
 	-- when that expects a reply, else the one that an answered question of
-	-- this agent was about. Nil from a transcript read or an older writer.
+	-- this agent was about; once its report answered a later one, that one.
+	-- Nil from a transcript read with no report entry or an older writer.
 	task: string?,
 	-- What the prompt that began this turn answers (omp/FEED.md
 	-- `turn.re_question`): a question of this agent (true), or a hand of it
@@ -1996,6 +2039,8 @@ export type Draft = {
 	-- An edit since that send reached into its text (Reply `touched`): a
 	-- queued steer or follow-up leaves the field whole, not only what follows.
 	sent_edited: boolean?,
+	-- The confirming command has freed the field for the next reply.
+	command_released: boolean?,
 	-- The last send went beside the field (a quick reply, a command).
 	beside: boolean?,
 	-- The send in flight is a console's answer (lib/reply.luau `Reply.on_ack`
@@ -2076,8 +2121,10 @@ export type Draft = {
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
 	held_source: string?,
-	-- The `exact_session` such a hold began in: it goes to no other.
+	-- The session the card showed when the hold began: it goes to no other.
 	held_session: string?,
+	-- Tern's older file id while it catches up to the held session.
+	held_before: string?,
 	-- Ms (`tern.now`) at which such a hold at omp's prompt is looked at again;
 	-- 0 once it has nothing more to wait for (not saved).
 	settle_at: number?,
@@ -2166,7 +2213,7 @@ export type Resume = { file: string, cwd: string, title: string, id: string, pan
 -- returns to, which the card shows at once (roster.luau `answer_back`).
 -- `cancel`: esc while a note or Other… waits for omp's field: the back goes
 -- when the field shows.
-export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, back_to: Dialog?, cancel: boolean?, key: string?, since: number? }
+export type Answering = { id: string, question: string, step: AskStep, pick: (number | string)?, note: number?, done: boolean, at: number, back_to: Dialog?, cancel: boolean?, key: string?, since: number?, ask: string? }
 -- The dialog keys' cursor (lib/ask_keys.luau): the card, the question its
 -- stop `at` belongs to, and that stop (`row`), which keeps its place when a
 -- row above it comes or goes.
@@ -2175,8 +2222,11 @@ export type AskKeys = { pane: number, question: string, at: number, row: { kind:
 -- omp's list shows it (lib/saving.luau): the send's record `id`, the
 -- question, option `n`, the note as the list shows it, the last options step
 -- the list showed (`base`) and its dialog (`truth`), and when the send went
--- and was acked done.
-export type Saving = { id: string, question: string, n: number, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number? }
+-- and was acked done. The session, wait and turn belong to that send.
+export type Saving = {
+	id: string, session: string?, since: number, turn_started: number?,
+	n: number, text: string, base: Dialog, truth: Dialog?, at: number, done_at: number?,
+}
 -- The project page keeps one appearance draft until Save or Cancel. Its title
 -- and path are independent text buffers; the current field can also be nil.
 -- `confirm`: the worktree removal that asks a second tap (the project's folder
@@ -2525,7 +2575,8 @@ end
 
 -- An omp role (`@name`) or model selector (`provider/id`,
 -- `provider/id:thinking`, or a name omp matches), with no spaces or control
--- characters, at most 160 bytes. `off` passes too.
+-- characters, at most 160 bytes. `off` passes too. Keep catalogue ids in
+-- sync with START_SELECTOR in omp/simul-feed.ts, including ~ and parentheses.
 function Contracts.model_selector(value: any): boolean
 	if type(value) ~= "string" or #value == 0 or #value > 160 then
 		return false
@@ -2804,20 +2855,29 @@ function Contracts.built_on(name: string, value: any): string
 	return string.format("%d.%08x%08x", #text, a, b)
 end
 
--- Read the saved actions in order; only an absent list uses the defaults.
-function Contracts.read_actions(raw: any): { QuickAction }
+-- Only the writer needs the raw positions: a newer version can leave rows
+-- this reader skips, including rows beyond its limit.
+local function read_actions(raw: any, slots: { number }?): { QuickAction }
 	if type(raw) ~= "table" or type(raw.actions) ~= "table" then
 		return Contracts.copy_actions(Contracts.ACTIONS)
 	end
 	local out: { QuickAction } = {}
-	for _, item in raw.actions do
+	for i, item in raw.actions do
 		if #out >= Contracts.LIMIT.actions then break end
 		if type(item) == "table" and type(item.label) == "string" and type(item.prompt) == "string" then
 			local a = Contracts.action(item.label, item.prompt, if type(item.when) == "table" then item.when else nil, item.mode)
-			if a ~= nil then table.insert(out, a) end
+			if a ~= nil then
+				table.insert(out, a)
+				if slots then table.insert(slots, i) end
+			end
 		end
 	end
 	return out
+end
+
+-- Read the saved actions in order; only an absent list uses the defaults.
+function Contracts.read_actions(raw: any): { QuickAction }
+	return read_actions(raw, nil)
 end
 
 -- A copy of the default actions, for "defaults" in the settings.
@@ -2825,16 +2885,114 @@ function Contracts.default_actions(): { QuickAction }
 	return Contracts.copy_actions(Contracts.ACTIONS)
 end
 
+local function same_action(x: QuickAction, y: QuickAction): boolean
+	return x.label == y.label and x.prompt == y.prompt and x.mode == y.mode and table.concat(x.when, ",") == table.concat(y.when, ",")
+end
+
 -- Whether two action lists hold the same actions in the same order.
 function Contracts.same_actions(a: { QuickAction }, b: { QuickAction }): boolean
 	if #a ~= #b then return false end
 	for i, x in a do
-		local y = b[i]
-		if x.label ~= y.label or x.prompt ~= y.prompt or x.mode ~= y.mode or table.concat(x.when, ",") ~= table.concat(y.when, ",") then
-			return false
-		end
+		if not same_action(x, b[i]) then return false end
 	end
 	return true
+end
+
+local function patch_action(raw: any, before: QuickAction, after: QuickAction): any
+	local out = table.clone(raw)
+	-- An empty text takes its value from the other text on read.
+	if before.label ~= after.label or (before.prompt ~= after.prompt and trim(raw.label) == "") then out.label = after.label end
+	if before.prompt ~= after.prompt or (before.label ~= after.label and trim(raw.prompt) == "") then out.prompt = after.prompt end
+	if before.mode ~= after.mode then out.mode = after.mode end
+	if table.concat(before.when, ",") ~= table.concat(after.when, ",") then
+		out.when = after.when
+		if type(raw.when) == "table" then
+			for _, state in raw.when do
+				if not KNOWN_WHEN[state] then table.insert(out.when, state) end
+			end
+		end
+	end
+	return out
+end
+
+-- The one row a save removed or put back, by its place in the list. The list
+-- alone cannot tell two actions apart that look the same but hold different
+-- unread data. `row`: what the settings held for an action that Undo puts back.
+-- A reset replaces the entire stored list, including rows this version skips.
+-- Both directions carry that snapshot, or true when the visible list suffices.
+export type ActionChange = { remove: number?, insert: number?, row: any?, reset: any?, restore: any? }
+
+-- What `saved` holds for action `n` of `list`; nil when it holds another list.
+function Contracts.action_row(saved: any, list: { QuickAction }, n: number): any?
+	local slots: { number } = {}
+	if not Contracts.same_actions(read_actions(saved, slots), list) then return nil end
+	local slot = slots[n]
+	return if slot then saved.actions[slot] else nil
+end
+
+-- The roster sends a whole list for one edit, move, insertion, deletion or
+-- reset. `change` names a removed or restored row, when it explains the whole
+-- difference. Without it, match intact rows first, once each. Only a single remaining pair
+-- identifies an edit; a replacement list must not inherit metadata by index.
+local function patch_actions(raw: any, slots: { number }, before: { QuickAction }, list: { QuickAction }, change: any?): { any }
+	if type(change) == "table" then
+		local expected, out = table.clone(before), table.clone(raw)
+		local remove, insert = change.remove, change.insert
+		if type(remove) == "number" and before[remove] then
+			table.remove(expected, remove)
+			table.remove(out, slots[remove])
+		elseif type(insert) == "number" and list[insert] and insert <= #before + 1 then
+			local a = list[insert]
+			local read = read_actions({ actions = { change.row } })[1]
+			table.insert(expected, insert, a)
+			table.insert(out, slots[insert] or #out + 1, if read and same_action(read, a) then change.row else a)
+		end
+		if #expected ~= #before and Contracts.same_actions(expected, list) then return out end
+	end
+	-- Reserve unchanged positions before looking for moves: an edit can
+	-- make its row identical to a later one with different metadata.
+	local destination: { number } = {}
+	for i, a in list do
+		if before[i] and same_action(a, before[i]) then
+			destination[i] = i
+			list[i] = raw[slots[i]]
+		end
+	end
+	local unmatched, changed = 0, 0
+	for i, a in list do
+		if destination[i] == i then continue end
+		local match: number? = nil
+		for j, b in before do
+			if not destination[j] and same_action(a, b) then match = j; break end
+		end
+		if match then
+			destination[match] = i
+			list[i] = raw[slots[match]]
+		else
+			unmatched += 1
+			changed = i
+		end
+	end
+	if unmatched == 1 and #before == #list then
+		for i, b in before do
+			if not destination[i] then
+				list[changed] = patch_action(raw[slots[i]], b, list[changed])
+				break
+			end
+		end
+	end
+	if #slots == #raw then return list end
+	local out, visible = {}, 1
+	for i, row in raw do
+		if i == slots[visible] then
+			if list[visible] then table.insert(out, list[visible]) end
+			visible += 1
+		else
+			table.insert(out, row)
+		end
+	end
+	for i = visible, #list do table.insert(out, list[i]) end
+	return out
 end
 
 -- Whether `list` is the built-in list ("Restore defaults" has nothing to do).
@@ -2924,6 +3082,58 @@ function Contracts.read_primary(raw: any): { [string]: string }
 	return read_marks(raw, function(value: any): any?
 		return if type(value) == "string" and string.sub(value, 1, 1) == "/" and #value <= Contracts.LIMIT.logo_path then value else nil
 	end)
+end
+
+-- Compare the roster's view before merging anything it cannot read. Older
+-- blocks send no base. `value` is the writer's freshly validated list, and
+-- `change` the quick action a save removed or put back (ActionChange).
+function Contracts.apply_list(saved: any, name: string, value: any, base: string?, change: any?): boolean
+	local raw = saved[name]
+	local slots = if name == "actions" then {} else nil
+	local before = if slots then read_actions(saved, slots) else (Contracts :: any)["read_" .. name](raw)
+	if base ~= nil then
+		local stored = Contracts.built_on(name, before)
+		if stored ~= base then
+			-- Equal results do not identify which twin another window removed.
+			-- A replacement also needs its own snapshot for Undo.
+			local exact = slots and type(change) == "table" and (change.remove or change.reset or change.restore)
+			if not exact and stored == Contracts.built_on(name, value) then return false end
+			error("the list changed in another window", 0)
+		end
+	end
+	if slots and type(change) == "table" then
+		local equal = require("./kv").equal
+		if change.reset then
+			local expected = if change.reset == true then before else change.reset
+			if not Contracts.is_default_actions(value) or not equal(raw, expected) then
+				error("the list changed in another window", 0)
+			end
+			saved.actions = value
+			return true
+		elseif change.restore then
+			local snapshot = if change.restore == true then value else change.restore
+			if not equal(raw, Contracts.ACTIONS) or type(snapshot) ~= "table"
+				or not Contracts.same_actions(read_actions({ actions = snapshot }, nil), value) then
+				error("the list changed in another window", 0)
+			end
+			saved.actions = snapshot
+			return true
+		elseif change.remove and change.row ~= nil and not equal(if raw then raw[slots[change.remove]] else nil, change.row) then
+			error("the list changed in another window", 0)
+		end
+	end
+	if type(raw) == "table" then
+		if slots then
+			value = patch_actions(raw, slots, before, value, change)
+		else
+			-- Only a visible pin or primary folder can have been removed.
+			for project, mark in raw do
+				if before[project] == nil and value[project] == nil then value[project] = mark end
+			end
+		end
+	end
+	saved[name] = value
+	return true
 end
 
 -- Only fields the person changed travel with the project key.
@@ -3017,15 +3227,20 @@ function Contracts.appearance(settings: any, value: any): (Appearance?, string?)
 	return change, nil
 end
 
--- The writer passes fresh mutable maps for the patch and leaves every other
--- stored map alone. The roster applies a patch to its own mutable read.
+-- The writer compares with the validated maps but patches the raw ones.
+-- The roster applies a patch to its own mutable read.
 function Contracts.apply_appearance(settings: any, change: Appearance, maps: any?)
 	for _, f in APPEARANCE_FIELDS do
 		local value = (change :: any)[f.field]
 		if value ~= nil then
-			local map = (maps or settings)[f.map]
-			map[change.project] = if value == "" then nil else value
-			if maps then settings[f.map] = map end
+			local map = settings[f.map]
+			local wanted = if value == "" then nil else value
+			if maps then
+				if maps[f.map][change.project] == wanted then continue end
+				map = if type(map) == "table" then table.clone(map) else {}
+				settings[f.map] = map
+			end
+			map[change.project] = wanted
 		end
 	end
 end
@@ -3047,8 +3262,10 @@ export type Reply = { text: string, cut: boolean?, after: { string }?, at: numbe
 -- One post an asking card's text is made of (lib/transcript.luau
 -- `Transcript.ask_posts`): a message's text or an `out://` write, when omp
 -- wrote it (epoch s; nil when unknown), `said` for a message, and `own` for
--- the message that holds the ask call.
-export type AskPost = { text: string, at: number?, said: boolean?, own: boolean? }
+-- the message that holds the ask call. `message`: the assistant entry id;
+-- `id`: the tool call id of an `out://` write.
+-- `blocks` keeps a multi-block message's original boundaries for the stream.
+export type AskPost = { text: string, at: number?, said: boolean?, own: boolean?, message: string?, id: string?, blocks: { string }? }
 
 -- What the open card shows beyond the list (the block fills it for `ui.open`):
 -- the whole final message (cut at LIMIT.full_text: `cut`), the whole to-do list
@@ -3325,6 +3542,8 @@ export type ViewCtx = {
 	arrived: { [number]: boolean }?,
 	bumped: { [string]: boolean }?,
 	leaving: { [number]: boolean }?,
+	-- The live fold marks for input, including before the next render.
+	leaving_at: { [number]: number }?,
 	-- Stops on their way (a stop's tap or `i`, until the window's answer):
 	-- the stop control breathes and takes no tap (lib/v_card.luau).
 	stopping: { [number]: boolean }?,

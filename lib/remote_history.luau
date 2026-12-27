@@ -75,7 +75,7 @@ local TURN: Shape = {
 local UNIT: Shape = {
 	k = "string", n = "count", id = "string", at = "time", who = "who", from = "string", to = "to", text = "string", images = "count",
 	more = "count", full = "flag", steps = "count", edits = "count", timed_out = "flag", cancelled = "flag", calls = "count",
-	thoughts = "count", failed = "count", took = "number", title = "string", tokens = "count", after = "count", method = "method",
+	thoughts = "count", failed = "count", took = "number", revision = "string", title = "string", tokens = "count", after = "count", method = "method",
 }
 
 local function count(value: any): boolean
@@ -235,12 +235,13 @@ function Far.whole(api: any, raw: string?): any?
 	if value == nil then return nil end
 	if type(value.text) == "string" then return { text = value.text } end
 	if type(value.items) ~= "table" or #value.items > Far.STEPS then return nil end
+	if value.revision ~= nil and type(value.revision) ~= "string" then return nil end
 	local items: { any } = {}
 	for _, item in ipairs(value.items) do
 		if not Feed.stream_item(item) then return nil end
 		table.insert(items, item)
 	end
-	return { items = items, omitted = if count(value.omitted) then value.omitted else nil }
+	return { items = items, omitted = if count(value.omitted) then value.omitted else nil, revision = value.revision }
 end
 
 -- What goes -------------------------------------------------------------------------------
@@ -258,6 +259,8 @@ local function get(api: any, wake: (() -> ())?, store: Store, body: any, names: 
 	local files: { [string]: string } = {}
 	local parts: { [string]: { string } } = {}
 	local sizes: { [string]: number } = {}
+	-- (An older host names none: there the size alone tells.)
+	local revisions: { [string]: any } = {}
 	local again, answers, bytes = 0, 0, 0
 	local wanted: { [string]: number } = {}
 	for _, name in names do wanted[name] = 0 end
@@ -273,13 +276,15 @@ local function get(api: any, wake: (() -> ())?, store: Store, body: any, names: 
 			local moved = false
 			for name, from in table.clone(wanted) do
 				local part = answer.files[name]
-				-- No room in this answer, or not for its next character.
-				if part == nil or (type(part) == "table" and part.text == "" and part.from == from and count(part.size) and part.size > from) then continue end
+				if part == nil then continue end -- No room in this answer.
+				local anew = from > 0 and type(part) == "table" and (part.size ~= sizes[name] or part.revision ~= revisions[name])
+				-- No room for its next character.
+				if not anew and type(part) == "table" and part.text == "" and part.from == from and count(part.size) and part.size > from then continue end
 				moved = true
 				wanted[name] = nil
 				if type(part) ~= "table" or type(part.text) ~= "string" or part.from ~= from or not count(part.size) or part.size > limit then continue end
 				-- Written anew since its first part: from the start, some times.
-				if from > 0 and part.size ~= sizes[name] then
+				if anew then
 					again += 1
 					parts[name] = nil
 					if again <= 3 then wanted[name] = 0 end
@@ -287,7 +292,7 @@ local function get(api: any, wake: (() -> ())?, store: Store, body: any, names: 
 				end
 				bytes += #part.text
 				if bytes > Far.HELD_BYTES then return done(files, nil) end
-				sizes[name] = part.size
+				sizes[name], revisions[name] = part.size, part.revision
 				local list = parts[name] or {}
 				parts[name] = list
 				table.insert(list, part.text)

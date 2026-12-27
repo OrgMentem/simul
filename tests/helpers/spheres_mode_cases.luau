@@ -105,7 +105,11 @@ function Cases.run(R)
 				table.insert(parts, (if alias == false then "" else alias or path) .. "\0")
 			end
 			local result = { status = 0, stdout = table.concat(parts) }
-			if delay[argv[3]] then table.insert(deferred, function() done(result) end) else done(result) end
+			-- `lost`: the helper times out with no answer. `path`: it stands still at that path.
+			if delay.lost and argv[3] == "--folders" then result = { status = 1, timed_out = true, stdout = "" } end
+			if delay[argv[3]] or (delay.path and string.find(opts.stdin, delay.path, 1, true)) then
+				table.insert(deferred, function() done(result) end)
+			else done(result) end
 		elseif string.match(argv[2] or "", "/sphere%-signals%.sh$") then
 			local parts = {}
 			for path in string.gmatch(opts.stdin, "([^%z]+)%z") do
@@ -833,6 +837,37 @@ function Cases.run(R)
 	persist()
 	act("sph:done")
 
+	-- A project entry the CLI reports stops every write, and the editor names its field.
+	for _, case in {
+		{ "[]", "invalid_projects", "/projects" },
+		{ "null", "invalid_projects", "/projects" },
+		{ '{"relative/a":{}}', "invalid_project_path", "/projects/relative~1a" },
+		{ '{"~/one":null}', "invalid_project", "/projects/~0~1one" },
+		{ '{"~/one":{"deny":"free"}}', "unknown_list", "/projects/~0~1one/deny" },
+		{ '{"~/one":{"deny":["free","gone"]}}', "unknown_list", "/projects/~0~1one/deny/1" },
+		{ '{"~/one":{"bundles":"~/bundle"}}', "invalid_bundle", "/projects/~0~1one/bundles" },
+		{ '{"~/one":{"bundles":["~/bundle","relative"]}}', "invalid_bundle", "/projects/~0~1one/bundles/1" },
+	} do
+		local text = [[{"version":2,"owner":"tools","spheres":[{"name":"plain"}],"lists":{"free":{"items":[]}},"projects":]]
+			.. case[1] .. [[,"editors":{"simul":{"seeded":1}}}]]
+		H.files[FILE] = text
+		Store.forget()
+		local problems = read().problems
+		check("the reader reports " .. case[3] .. " for projects " .. case[1],
+			#problems == 1 and problems[1].code == case[2] and problems[1].at == case[3])
+		act("sph:open")
+		st = Mode.get(roster.ui)
+		check("Edit spheres names " .. case[3], st.reason ~= nil and string.sub(st.reason, -#case[3]) == case[3])
+		act("sph:edit", "plain")
+		act("sph:discover", "git")
+		check("and leaves the file unchanged", pending == nil and H.files[FILE] == text)
+		act("sph:cancel")
+		act("sph:done")
+	end
+	H.files[FILE] = [[{"version":2,"spheres":[],"lists":{"free":{}},
+		"projects":{"~/empty":{},"/test/one/":{"deny":["free"],"bundles":["~/bundle"]},"~/two":{"deny":[],"bundles":[],"other":1}}}]]
+	check("valid project entries have no problem", #read().problems == 0 and #read().projects == 1)
+
 	-- One checkout has two agents; Focus can show the other. The linked
 	-- worktree has its own placement, not a placement on the main checkout.
 	local active, primary, common = "/test/linked", "/test/right", "/test/right/.git"
@@ -1399,6 +1434,54 @@ function Cases.run(R)
 
 	check("a refused write leaves no draft behind the sheet", st.draft == nil)
 
+	-- The links of a typed projects folder are followed before the write.
+	path_aliases["/test/taken-link"], path_aliases["/test/home-link"] = "/test/taken", "/test"
+	path_aliases["/test/free-link"], path_aliases["/test/loop"] = "/test/free", false
+	for _, link in { "~/taken-link", "~/home-link", "~/loop" } do
+		held("", [[},{"name":"other","projects_folder":"~/taken"]])
+		type_over("folder", link)
+		key("enter")
+		check("a typed folder that leads to a folder no sphere can take is refused: " .. link, pending == nil and st.error
+			and st.error.control == "folder" and st.sheet.folder.text == link and read().spheres[1].projects_folder == nil)
+		st.sheet = nil
+	end
+	held("", [[},{"name":"other","projects_folder":"~/loop"},{"name":"whole","projects_folder":"~/home-link"]])
+	type_over("folder", "~/free-link")
+	key("enter")
+	persist()
+	check("a link to a free folder is saved as typed, beside folders written by hand",
+		read().spheres[1].projects_folder == "~/free-link" and read().spheres[3].projects_folder == "~/home-link")
+	held("", [=[,"projects_folder":"~/home-link"]=])
+	type_over("field", "kept")
+	key("enter")
+	persist()
+	check("a sphere with a folder written by hand still takes other edits",
+		read().spheres[1].name == "kept" and read().spheres[1].projects_folder == "~/home-link")
+	-- A folder edit does not follow a placement, which can be in a mount that stands still.
+	delay.path = "/test/stalled/app"
+	held("")
+	patch(function(tree) J.set(tree, "placements", J.decode('{"~/stalled/app":"held"}')) end)
+	draw()
+	flush_probes()
+	type_over("folder", "~/free-link")
+	key("enter")
+	check("a folder edit does not wait for an unrelated placement in a stalled mount", pending ~= nil and st.error == nil)
+	persist()
+	check("and saves the folder beside that placement", read().spheres[1].projects_folder == "~/free-link"
+		and read().placements["/test/stalled/app"] == "held")
+	finish_paths()
+	for _, link in { "taken-link", "home-link", "free-link", "loop" } do path_aliases["/test/" .. link] = nil end
+
+	-- The old name typed again while its rename runs is a new draft.
+	held("")
+	type_over("field", "kept")
+	key("enter")
+	type_over("field", "held")
+	persist()
+	check("a name typed during a rename stays in the field", read().spheres[1].name == "kept" and st.sheet.name == "kept"
+		and st.sheet.field.text == "held")
+	st.sheet = nil
+
 	-- The other value asks first: no draft until that write succeeds.
 	held(folders("~/two"), [=[,"projects_folder":"/test/one","deny":["free"]]=])
 	type_over("folder", "~/elsewhere")
@@ -1600,6 +1683,47 @@ function Cases.run(R)
 	check("the projects folder of Settings is the suggestion, with the projects that join", st.sheet.folder.text == "~/work" and joins() == "1 project joins this sphere")
 	type_over("folder", "~/nowhere")
 	check("the count follows the folder", joins() == "No project joins yet")
+	-- The board does not know this link: no count until it is followed.
+	path_aliases["/test/join-link"], path_aliases["/test/home-link"] = "/test/more", "/test"
+	delay["--folders"] = true
+	type_over("folder", "~/join-link")
+	check("a folder whose links are not followed yet shows no count", joins() == "Checking this folder…", joins())
+	finish_paths()
+	check("the count follows the link before Create", joins() == "2 projects join this sphere", joins())
+	delay["--folders"] = true
+	type_over("folder", "~/home-link")
+	type_over("folder", "~/not-made-yet")
+	table.remove(deferred, 1)()
+	check("a late answer for older text does not count for the newer folder", joins() == "Checking this folder…", joins())
+	finish_paths()
+	check("a folder that does not exist yet has its own count", joins() == "No project joins yet", joins())
+	type_over("folder", "~/home-link")
+	check("a link to the home folder says why", string.find(joins(), "home folder", 1, true) ~= nil, joins())
+	-- An expired answer is no count, also when the check that follows times out.
+	path_aliases["/test/moved-link"] = "/test/more"
+	type_over("folder", "~/moved-link")
+	check("a link has its count while its answer is fresh", joins() == "2 projects join this sphere", joins())
+	path_aliases["/test/moved-link"] = "/test"
+	H.clock += Store.PATH_MS
+	check("an expired answer shows no count", joins() == "Checking this folder…", joins())
+	delay.lost = true
+	draw()
+	flush_probes()
+	check("a check that times out does not bring the old count back", joins() == "Checking this folder…", joins())
+	delay.lost = nil
+	H.clock += Store.PATH_MS
+	draw()
+	flush_probes()
+	check("the next check follows the moved link", string.find(joins(), "home folder", 1, true) ~= nil, joins())
+	path_aliases["/test/moved-link"] = nil
+	-- The link moves after its count: the write follows it again.
+	type_over("folder", "~/join-link")
+	path_aliases["/test/join-link"] = "/test"
+	type_over("field", "studio")
+	key("enter")
+	check("Create follows the link again and refuses the home folder", pending == nil and #read().spheres == 0
+		and st.sheet and st.sheet.folder.text == "~/join-link" and st.error and st.error.control == "create")
+	path_aliases["/test/join-link"], path_aliases["/test/home-link"] = nil, nil
 	type_over("folder", "relative")
 	check("a folder that no sphere can have says why", string.find(joins(), "full path from /", 1, true) ~= nil)
 	type_over("folder", "/")
@@ -1641,6 +1765,35 @@ function Cases.run(R)
 	patch(function(tree) J.set(tree, "placements", J.decode("{}")) end)
 	path_aliases["/test/pinned-link"] = nil
 	draw()
+	-- The folder of another sphere is a link that moves away from the typed one.
+	table.clear(st.picks)
+	table.clear(st.picked)
+	path_aliases["/test/other-link"] = "/test/more"
+	patch(function(tree) J.set(tree, "spheres", J.decode('[{"name":"other","projects_folder":"~/other-link"}]')) end)
+	draw()
+	flush_probes()
+	H.clock += Store.PATH_MS
+	path_aliases["/test/other-link"] = "/test/elsewhere"
+	delay.path = "/test/other-link"
+	draw()
+	flush_probes()
+	act("sph:new")
+	type_over("folder", "~/more")
+	check("an old answer for another sphere's folder refuses nothing", joins() == "Checking this folder…", joins())
+	finish_paths()
+	check("the count follows the moved link of the other sphere", joins() == "2 projects join this sphere", joins())
+	-- Only the other sphere's answer expires, and its link now leads here.
+	path_aliases["/test/other-link"] = "/test/more"
+	st.real.until_at["/test/other-link"] = 0
+	check("an expired answer for another sphere's folder shows no count", joins() == "Checking this folder…", joins())
+	draw()
+	flush_probes()
+	check("the next draw checks that folder again", string.find(joins(), "sphere other has this projects folder", 1, true) ~= nil, joins())
+	key("escape")
+	patch(function(tree) J.set(tree, "spheres", J.arr()) end)
+	path_aliases["/test/other-link"] = nil
+	draw()
+	flush_probes()
 	-- Kit shows no sphere while the file has none, also with a projects folder
 	-- in Settings that Edit spheres proposes as one.
 	patch(function(tree) J.set(tree, "editors", J.decode("{}")) end)

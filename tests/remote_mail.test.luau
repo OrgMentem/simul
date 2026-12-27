@@ -18,13 +18,13 @@ local MAC_S, NAS_S = "00000000-0000-7000-8000-00000000000b", Net.SESSION
 local MAC_FILE = "/Users/me/2026-01-01T00-00-00-000Z_" .. MAC_S .. ".jsonl"
 
 local function machine(net, name)
-	local m = { name = name, files = {}, hooks = {}, live = { ["42"] = true }, ran = {}, wake = 1, on = true }
+	local m = { name = name, files = {}, hooks = {}, live = { ["42"] = true }, ran = {}, wake = 1, on = true, tern = "/bin/tern" }
 	m.api = {
 		getenv = function(key) return if key == "HOME" then "/h" else nil end,
 		now = function() return net.clock end,
 		runtime = { os = "macos" },
 		plugin = { dir = "/plugin" },
-		kv = { get = function(key) return if key == "tern" then "/bin/tern" else nil end },
+		kv = { get = function(key) return if key == "tern" then m.tern else nil end },
 		json = { decode = json.decode, encode = Net.encode, array = function(v) return v end },
 		fs = {
 			read = function(path, limit)
@@ -83,11 +83,16 @@ local function machine(net, name)
 					local path = argv[5] .. "/" .. argv[i]
 					if m.files[path] ~= nil then m.files[path .. ".sent"], m.files[path] = m.files[path], nil end
 				end
+			elseif argv[3] == Mail.WAKE then
+				local path = argv[5] .. "/" .. argv[6]
+				if (m.files[path] or "") == argv[7] then m.files[path] = if argv[8] == "" then nil else argv[8] else status = 1 end
 			elseif argv[2] == "wake" then
 				status = m.wake
 				if m.woken ~= nil then m.woken() end
 			end
-			table.insert(net.queue, function() done({ status = status, stdout = if argv[1] == "/bin/ps" then " 42\n" elseif argv[2] == "inspect" then Net.encode({ clients = { { window = "" }, { window = "w2" }, { window = "w2" } }, panes = (m.panes or {})[window] or {} }) else "", stderr = "" }) end)
+			-- `m.hold`: the commands whose answer waits in `m.held`.
+			local queue = if m.hold ~= nil and m.hold(argv) then m.held else net.queue
+			table.insert(queue, function() done({ status = status, stdout = if argv[1] == "/bin/ps" then " 42\n" elseif argv[2] == "inspect" then Net.encode({ clients = { { window = "" }, { window = "w2" }, { window = "w2" } }, panes = (m.panes or {})[window] or {} }) else "", stderr = "" }) end)
 		end },
 		on = function(event, fn) if event == "message" then table.insert(m.hooks, fn) end end,
 		timer = function() end,
@@ -467,6 +472,129 @@ do
 	local woke = false
 	for _, argv in nas.ran do woke = woke or argv[2] == "wake" end
 	check("nor does the switch, turned off in time, let an omp wake", not woke)
+end
+
+do
+	-- Two windows bring a message each for one hibernated omp.
+	local function pair()
+		local net, mac, nas = world()
+		net.step(3)
+		nas.live["42"], nas.wake, nas.held = nil, 0, {}
+		nas.panes = { [""] = { { pane = NAS, hibernated = true, omp_session_file = Net.FILE } } }
+		-- Awake at once for Tern; the omp's feed comes later.
+		nas.woken = function() nas.panes = {} end
+		local function pump() while #net.queue > 0 do table.remove(net.queue, 1)() end end
+		local function bring(id)
+			local got = {}
+			for _, hook in nas.hooks do
+				hook({ window = id, reply = function(_, value) got.done = value.done end, data = { op = "remote_mail", v = 1, host = mac.files[ROOT .. "/remote/id"], name = "mac",
+					deliver = { { id = id, from_session = MAC_S, to_session = NAS_S, from_title = "", kind = "message", expects_reply = false, body = id, file = string.format("%015d-0000001-000001-%s.json", os.time() * 1000, id) } } } })
+			end
+			pump()
+			return got
+		end
+		local function release() while #nas.held > 0 do table.remove(nas.held, 1)() end; pump() end
+		local function wakes()
+			local n = 0
+			for _, argv in nas.ran do if argv[2] == "wake" then n += 1 end end
+			return n
+		end
+		local function finish(name)
+			nas.hold = nil
+			release()
+			nas.live["43"] = true
+			nas.feed(NAS_S, NAS, Net.FILE, function(v) v.pid = 43 end)
+			local a, b = bring("first"), bring("second")
+			bring("first"); bring("second")
+			local seen = {}
+			for _, message in nas.inbox(NAS_S) do seen[message.id] = (seen[message.id] or 0) + 1 end
+			check(name .. ": both messages arrive, once, after one wake", #a.done == 1 and a.done[1].ok == true and #b.done == 1 and b.done[1].ok == true
+				and seen.first == 1 and seen.second == 1 and wakes() == 1, tostring(wakes()))
+		end
+		return nas, bring, release, finish
+	end
+	local function held(command) return function(argv) return argv[2] == command end end
+
+	local nas, bring, _, finish = pair()
+	nas.hold = held("wake")
+	local first = bring("first")
+	local second = bring("second")
+	check("a message that comes while another window wakes the omp waits", first.done == nil and second.done ~= nil and #second.done == 0)
+	finish("a wake that has not answered")
+
+	nas, bring, _, finish = pair()
+	nas.hold = held("inspect")
+	second = bring("second")
+	nas.hold = held("wake")
+	first = bring("first")
+	check("the wake began while the other look was under way", #nas.held == 2 and second.done == nil and first.done == nil)
+	table.remove(nas.held, 1)()
+	finish("a look that ends after the wake began")
+	check("and that look refused nothing", second.done ~= nil and #second.done == 0)
+
+	local release
+	nas, bring, release, finish = pair()
+	nas.hold = held("inspect")
+	bring("first"); bring("second")
+	-- Both looks saw the pane asleep.
+	nas.woken = nil
+	nas.hold = nil
+	release()
+	finish("two looks at one moment")
+
+	-- The first wake fails late, after a peer replaced its expired claim.
+	nas, bring, release = pair()
+	local waking = ROOT .. "/remote/wake/" .. NAS_S
+	local now = os.time()
+	nas.api.json.encode = function(value)
+		if type(value) == "table" and value.at ~= nil then value.at = now end
+		return Net.encode(value)
+	end
+	nas.wake, nas.woken, nas.hold = 1, nil, held("wake")
+	bring("first")
+	nas.files[waking] = Net.encode({ at = now + 3600 })
+	nas.wake, nas.hold = 0, nil
+	bring("second")
+	nas.panes = {}
+	release()
+	local third = bring("third")
+	check("a late failure cannot clear another window's wake in the same second", #third.done == 0)
+
+	nas, bring, release = pair()
+	nas.live["42"], nas.hold = true, function(argv) return argv[3] == Mail.POST end
+	nas.files[waking] = Net.encode({ at = now - Mail.WAKE_S })
+	first = bring("first")
+	nas.live["42"], nas.hold = nil, nil
+	nas.files[waking] = Net.encode({ at = now })
+	release()
+	nas.panes = {}
+	second = bring("second")
+	check("a late delivery clears no later wake", first.done[1].ok and #second.done == 0)
+end
+
+do
+	-- Only the installer knows where this host's Tern is.
+	local net, mac, nas = world()
+	net.step(3)
+	nas.live["42"], nas.wake, nas.tern = nil, 0, nil
+	nas.panes = { [""] = { { pane = NAS, hibernated = true, omp_session_file = Net.FILE } } }
+	nas.files["/plugin/tern-cli"], nas.files["/custom bin/tern"], nas.files["/usr/bin/tern"] = "/custom bin/tern", "", ""
+	local path = mac.send("dev@server", NAS_S)
+	local function woke_with()
+		for i = #nas.ran, 1, -1 do if nas.ran[i][2] == "wake" then return nas.ran[i][1] end end
+		return nil
+	end
+	net.step()
+	check("the tern that installed the package wakes an omp", mac.done(path) == nil and woke_with() == "/custom bin/tern", tostring(woke_with()))
+	nas.tern = "/set/tern"
+	net.age(nas, 2 * Mail.WAKE_S + 5)
+	net.step()
+	check("the one that is set in kv comes first", woke_with() == "/set/tern", tostring(woke_with()))
+	nas.tern = nil
+	nas.files["/custom bin/tern"] = nil
+	net.age(nas, 2 * Mail.WAKE_S + 5)
+	net.step()
+	check("one that is gone gives way to the known places", woke_with() == "/usr/bin/tern", tostring(woke_with()))
 end
 
 do

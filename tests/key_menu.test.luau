@@ -133,11 +133,15 @@ do
 end
 
 do
-	local ui = { view = "agents", lane = "idle", cursor = { idle = 7 }, crew_pick = { [7] = 8 } }
+	local Crew = require("../lib/v_crew")
+	local ui = { view = "agents", lane = "idle", cursor = { idle = 7 }, open = 7, crew_pick = { [7] = 8 } }
+	local list = { crews = { { root = 7, members = { 7, 8, 9 }, needs = {} } } }
+	Crew.sync(ui, list)
 	local crew = { k = "col", p = {}, c = { el("a7", { el("main", nil, { { id = "snooze=7", label = "Snooze" } }), el("crew-tabs", { el("t8", nil, { { id = "crew-leave=8", label = "Leave crew" } }) }) }) } }
 	KeyMenu.toggle(ui, at("main.a7"), "t8")
 	check("a crew card opens the menu of its open tab", node(KeyMenu.layer(ui, crew)).p.active == "crew-leave=8")
 	ui.crew_pick[7] = 9
+	Crew.sync(ui, list)
 	KeyMenu.layer(ui, crew)
 	check("and closes with that tab", not KeyMenu.is_open(ui))
 	KeyMenu.toggle(ui, at("main.a7"), "t9")
@@ -164,6 +168,31 @@ do
 	check("a layer's line opens its project's menu", node(KeyMenu.layer(ui, box)).p.active == "terminal=/p")
 	KeyMenu.layer(ui, { k = "col", p = {}, c = { el("projects", {}) } })
 	check("which never moves to another node while it is open", not KeyMenu.is_open(ui))
+end
+
+do
+	local Crew = require("../lib/v_crew")
+	local ui = { view = "agents", lane = "needs", cursor = { needs = 7 }, open = 7, drafts = {} }
+	local crew = { root = 7, members = { 7, 8, 9 }, needs = { 8, 9 } }
+	local list = { crews = { crew } }
+	local function tab(pane)
+		return el("t" .. pane, nil, { { id = "jump=" .. pane, label = "Open pane" } })
+	end
+	local main = { k = "col", c = { el("a7", { el("crew-tabs", { tab(8), tab(9) }) }) } }
+	for _, redraw in { true, false } do
+		crew.needs = { 8, 9 }
+		Crew.sync(ui, list)
+		KeyMenu.toggle(ui, at("main.a7"), "t" .. ui.crew_active)
+		check("the first worker's implicit tab owns the menu", node(KeyMenu.layer(ui, main)).p.active == "jump=8")
+		crew.needs = { 9 }
+		Crew.sync(ui, list)
+		if redraw then
+			check("the menu closes when another tab takes over without a pick", KeyMenu.layer(ui, main) == nil and not KeyMenu.is_open(ui))
+		else
+			local taken, act = key(ui, "enter")
+			check("Return before the next draw opens neither worker", taken and act == nil and not KeyMenu.is_open(ui))
+		end
+	end
 end
 
 do

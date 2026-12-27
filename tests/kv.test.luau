@@ -449,6 +449,118 @@ do
 end
 
 do
+	local a, store, sets = fake()
+	local b = { kv = a.kv }
+	local initial = { ["7"] = { at = 1 }, ["8"] = { at = 2 } }
+	local legacy = { w = "earlier", n = 1 }
+	store.since, store["since~w"] = initial, legacy
+	local calls = 0
+	local function snooze(pane: string): (any) -> any
+		return function(current: any): any
+			calls += 1
+			local out = table.clone(current)
+			out[pane] = { at = current[pane].at, snoozed = true }
+			return out
+		end
+	end
+	Kv.change(a, "since", snooze("7"))
+	local first = store["since~w"]
+	store.since, store["since~w"] = initial, legacy
+	Kv.change(b, "since", snooze("8"))
+	local second, right = store["since~w"], store.since
+	Kv.check(a)
+	local merged = store["since~w"]
+	check("a skipped snooze joins the other pane's snooze without repeating either put",
+		store.since["7"].snoozed and store.since["8"].snoozed and calls == 2)
+	check("neither old writer stamp owns the combined value and older readers can identify the writer",
+		type(merged.w) == "string" and type(merged.n) == "number" and not Kv.equal(merged, first) and not Kv.equal(merged, second))
+	local writes = #sets
+	Kv.check(b)
+	Kv.check(a)
+	check("the sibling guards do not trade repairs", #sets == writes)
+	store.since, store["since~w"] = right, second
+	Kv.check(a)
+	check("another rollback to a sibling restores both snoozes", store.since["7"].snoozed and store.since["8"].snoozed)
+	Kv.change(b, "since", function(current: any): any
+		local out = table.clone(current)
+		out["7"] = initial["7"]
+		return out
+	end)
+	Kv.check(a)
+	check("a later wake based on the merge stays awake", not store.since["7"].snoozed and store.since["8"].snoozed)
+end
+
+do
+	local a, store = fake()
+	local b = { kv = a.kv }
+	local calls = 0
+	store.map = { count = 2 }
+	Kv.change(a, "map", function(current: any): any
+		calls += 1
+		current.count += 1
+		return current
+	end)
+	store.map, store["map~w"] = { count = 2 }, nil
+	Kv.change(b, "map", add("other"))
+	local ok, joined = Kv.fresh(a, "map")
+	check("fresh joins in-place changes from an unstamped map without replaying an increment",
+		ok and joined.count == 3 and joined.other and calls == 1)
+end
+
+do
+	local a, store = fake()
+	local b = { kv = a.kv }
+	Kv.change(a, "map", add("pending"))
+	store.map, store["map~w"] = nil, nil
+	Kv.shared(b, "map", { cancelled = true })
+	Kv.check(a)
+	check("an assignment from the same base does not revive a cancelled entry", store.map.cancelled and not store.map.pending)
+	Kv.change(a, "map", add("pending"))
+	Kv.change(b, "map", function(): any return { cancelled = true } end)
+	Kv.check(a)
+	check("a change that observed and removed an entry is not a fork", store.map.cancelled and not store.map.pending)
+end
+
+do
+	local a, store = fake()
+	local b = { kv = a.kv }
+	Kv.change(a, "background_done", add("7:snooze"))
+	store.background_done, store["background_done~w"] = nil, nil
+	Kv.change(b, "background_done", add("7"))
+	Kv.check(a)
+	check("a competing dismissal of the same parked pane supersedes its snooze",
+		store.background_done["7"] and not store.background_done["7:snooze"])
+end
+
+do
+	local a, store = fake()
+	local b = { kv = a.kv }
+	Kv.change(a, "queue", function(): any return { "first" } end)
+	store.queue, store["queue~w"] = nil, nil
+	Kv.change(b, "queue", function(): any return { "second" } end)
+	Kv.check(a)
+	check("a skipped list operation is not replayed", #store.queue == 1 and store.queue[1] == "second")
+end
+
+do
+	local a, store = fake()
+	local b = { kv = a.kv }
+	Kv.change(a, "map", add("left"))
+	store.map, store["map~w"] = nil, nil
+	Kv.change(b, "map", add("right"))
+	local set = a.kv.set
+	a.kv.set = function(key: string, value: any)
+		if key == "map" then error("disk full") end
+		set(key, value)
+	end
+	local ready = Kv.fresh(a, "map")
+	a.kv.set = set
+	Kv.check(b)
+	Kv.check(a)
+	check("a half-written merge finishes under its own stamp", not ready and store.map.left and store.map.right)
+end
+
+do
 	-- The repair's write fails: nothing new is written and the guard stays.
 	local api, store = fake()
 	Kv.shared(api, "map", { old = true })

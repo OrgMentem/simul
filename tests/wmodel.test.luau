@@ -80,6 +80,16 @@ local function find(list: C.List, pane: number): C.Agent
 	error("no agent " .. pane)
 end
 
+-- The main checkout gains the worktree's subfolder while the agent is idle.
+do
+	local function card(home: string)
+		return build({ mk(1, "idle", NOW, { project = "app", cwd = "/wt/topic/src", home = home }) })
+	end
+	local first, later = card("/work/app"), card("/work/app/src")
+	check("a newly resolved main folder reaches the roster without any other change",
+		WModel.key(first) ~= WModel.key(later) and find(later, 1).home == "/work/app/src")
+end
+
 -- A ghost can be missing for several turns in a row. A changed answer
 -- must reach the roster even when the card otherwise looks the same.
 do
@@ -294,6 +304,27 @@ do
 	check("a built list has rev 0 and the poll's time", list.rev == 0 and list.at == NOW and list.schema == C.SCHEMA and list.window == "main" and list.gen == "g1")
 end
 
+-- omp can switch sessions before Tern updates the parked pane.
+do
+	local live = "/s/2_live.jsonl"
+	local function parked(file: string?, feed: any): C.List
+		local pane = mk(21, "parked", NOW - 100, { omp_session_file = file, program = "omp" })
+		return build({ pane }, { [21] = tf({ feed = feed }) })
+	end
+	local old = "/s/1_old.jsonl"
+	local feed = { updated_at = NOW, session_file = live }
+	local list = parked(old, feed)
+	local card = find(list, 21)
+	check("a parked card copies the live session but closes the pane Tern reported",
+		card.session_file == live and require("../lib/route").identity(card).parked_file == old)
+	check("a changed parked path updates the guard even with the same session id",
+		WModel.key(list) ~= WModel.key(parked("/other/1_old.jsonl", feed)))
+	local unknown = find(parked(nil, feed), 21)
+	check("a feed alone permits copying but does not identify the parked pane", unknown.session_file == live and unknown.parked_file == nil)
+	local quiet = find(parked(old, nil), 21)
+	check("without a feed the parked path still serves both actions", quiet.session_file == old and quiet.parked_file == old)
+end
+
 -- Parked panes refuse verbs but keep their activity lane and finished-turn need.
 do
 	local working = mk(21, "parked", NOW - 100, { parked = true, parked_state = "working" })
@@ -303,6 +334,16 @@ do
 	check("parked activity follows the inspect state", simul.activity(working) == "working" and simul.activity(idle) == "idle")
 	check("parked working, quiet and finished agents keep their activity lanes", find(list, 21).lane == "working" and find(list, 22).lane == "idle" and find(list, 23).lane == "needs")
 	check("every parked row keeps its mark", find(list, 21).parked and find(list, 22).parked and find(list, 23).parked)
+	local feed = { updated_at = NOW, model = "a/m", context = { tokens = 300000, window = 1000000 },
+		idle_compaction = { enabled = true, threshold = 200000, timeout_s = 300, order = { "remote" }, warm = { "remote" },
+			plan = { timer = { "remote" }, cold = {}, persistent = false } } }
+	local facts = { last = NOW - 200, ttl = 3600, source = "measured" }
+	working.program, idle.program = "omp", "omp"
+	working.cache, idle.cache = facts, facts
+	local parked = build({ working, idle }, { [21] = tf({ feed = feed }), [22] = tf({ feed = feed }) })
+	local busy, quiet = find(parked, 21).cache, find(parked, 22).cache
+	check("a parked idle agent keeps its compaction mark", quiet ~= nil and quiet.compacts_at == facts.last + 3235 and quiet.compacts_with == "remote")
+	check("a parked working agent has no idle compaction mark", busy ~= nil and busy.compacts_at == nil)
 end
 
 -- An agent Tern hibernated shows what its session last ran on; an awake one
@@ -740,6 +781,16 @@ do
 	check("auto dismiss: a wait for input stays", not due(mk(1, "waiting_input", since, { from = "working", from_at = worked }), done()))
 	check("auto dismiss: an agent Tern no longer draws stays", not due(ended({ undrawn = true }), done()))
 	check("auto dismiss: an agent already dismissed is not taken again", not due(ended({ dismissed = true }), done()))
+	local first: simul.Since = { ["1"] = { state = "idle", at = since, seen = since, from = "working", from_at = worked } }
+	local returned = simul.since(simul.wake(simul.dismiss(first, 1, true), 1))
+	local same = simul.track(returned, { { pane = 1, state = "idle" } }, since + 100)
+	local report = ended({ woke = same["1"].woke, dismissed = same["1"].dismissed })
+	check("auto dismiss: a returned report stays in the queue", not due(report, done()) and simul.needs_you(report))
+	check("auto dismiss: a poll that chose the report before its wake cannot dismiss it again", simul.dismiss(same, 1, true, first["1"]) == same)
+	check("auto dismiss: the user can still dismiss the returned report", simul.dismiss(same, 1)["1"].dismissed == true)
+	local busy = simul.track(same, { { pane = 1, state = "working" } }, since + 200)
+	local next_turn = simul.track(busy, { { pane = 1, state = "idle" } }, since + 300)["1"]
+	check("auto dismiss: the next classified report still goes", due(finished(1, next_turn.at, { from_at = next_turn.from_at, woke = next_turn.woke }), done(), next_turn.at))
 	local list = build({ finished(1, since, { dismissed = true, auto_dismissed = true }), finished(2, since, { dismissed = true }) })
 	check("auto dismiss: the list marks only the automatic dismissal", find(list, 1).auto_dismissed == true and find(list, 2).auto_dismissed == nil and find(list, 2).dismissed)
 	-- crews: a message the receiver has not taken (an untagged one, past the
@@ -1014,6 +1065,32 @@ do
 	check("no queue has no next_cold_s and no idle age", none.facts.next_cold_s == nil and none.facts.oldest_idle_s == nil and none.facts.projects == 1)
 	local empty = build({})
 	check("an empty list is a valid list", #empty.agents == 0 and empty.facts.counts.needs == 0 and empty.facts.projects == 0)
+end
+
+-- Two raw limits can share both meter labels but permit different restores.
+do
+	local Feed = require("../lib/feed")
+	local Cold = require("../lib/cold")
+	local function restore(window: number): (C.List, boolean)
+		local feed = {
+			updated_at = NOW, model = "provider/model",
+			context = { tokens = 100000, window = window, percent = 50 },
+			compaction = { id = "summary", method = "remote", reason = "idle", at = NOW - 50,
+				before = 200000, after = 100000, goals = {}, user_since = 0, undo = "ok" },
+		}
+		local agent = mk(1, "idle", NOW - 100, { program = "omp", context = Feed.context(feed, NOW),
+			cache = { last = NOW - 1000, ttl = 300, source = "rule" } })
+		local list = build({ agent }, { [1] = tf({ feed = feed }) })
+		local facts = assert(Cold.facts(list.agents[1], NOW, nil))
+		for _, way in facts.here.ways do
+			if way.id == "full" then return list, not way.off end
+		end
+		error("no full-context restore")
+	end
+	local small, fits_small = restore(199999)
+	local large, fits_large = restore(200000)
+	check("a full restore fits only the larger of two 200K windows", small.agents[1].context_total == "200K" and large.agents[1].context_total == "200K" and not fits_small and fits_large)
+	check("the roster gets the new exact limit even when the meter is unchanged", WModel.key(small) ~= WModel.key(large))
 end
 
 -- The key: semantic changes only.

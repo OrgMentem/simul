@@ -1,11 +1,11 @@
 #!/bin/bash
-# The scripts of messages between hosts (lib/remote_mail.luau): the claim of an outbox, and
-# the write into an inbox: whole, private, once, and only for a live omp.
+# The scripts of messages between hosts (lib/remote_mail.luau): the claims of an outbox and
+# of a wake, and the write into an inbox: whole, private, once, and only for a live omp.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
-for part in POST CLAIM NAME DONE; do
+for part in POST CLAIM NAME DONE WAKE; do
 	sed -n "/^Mail.$part = \[==\[\$/,/^\]==\]\$/p" lib/remote_mail.luau | sed '1d;$d' >"$dir/$part.sh"
 	[ -s "$dir/$part.sh" ] || { echo "FAIL no script $part found"; exit 1; }
 done
@@ -73,6 +73,50 @@ wait
 first=$(cat "$dir/n/remote/id")
 /bin/sh -c "$(cat "$dir/NAME.sh")" simul-mail "$dir/n/remote" other || true
 [ -n "$first" ] && [ "$(cat "$dir/n/remote/id")" = "$first" ] && [ "$(ls -A "$dir/n/remote")" = id ] || fail 'the name of a host changed'
+
+# Two calls for one wake: the first has read the old claim and stands still, and all that it
+# left on disk looks old. The other one must not take its place.
+wake() { /bin/sh -c "$(cat "$dir/WAKE.sh")" simul-mail "$dir/w/wake" sess "$1" "$2"; }
+mkdir "$dir/minimal"
+ln -s /bin/mkdir "$dir/minimal/mkdir"
+script=$(cat "$dir/WAKE.sh")
+no_lock=0
+PATH="$dir/minimal" /bin/sh -c "$script" simul-mail "$dir/w/wake" sess '' old || no_lock=$?
+[ "$no_lock" = 4 ] && [ ! -e "$dir/w/wake/sess" ] || fail 'missing lock tools must refuse before claiming a wake'
+wake '' old || fail 'the first claim of a wake was refused'
+mkdir "$dir/slow"; mkfifo "$dir/at" "$dir/go"
+cat >"$dir/slow/cat" <<EOF
+#!/bin/sh
+out=\$(/bin/cat "\$@")
+echo held >"$dir/at"
+read -r _ <"$dir/go"
+printf %s "\$out"
+EOF
+chmod +x "$dir/slow/cat"
+exec 8<>"$dir/at"
+(
+	code=0
+	PATH="$dir/slow:$PATH" /bin/sh -c "$script" simul-mail "$dir/w/wake" sess old first || code=$?
+	echo "$code" >"$dir/first"
+	echo ended >&8
+) &
+read -r state <&8
+[ "$state" = held ] || fail 'the first call ended before it read the claim'
+find "$dir/w" -mindepth 1 -exec touch -t 202001010000 {} +
+second=0; wake old second || second=$?
+release=0; wake old '' || release=$?
+echo >"$dir/go"
+wait
+exec 8>&-
+[ "$(cat "$dir/first")" = 0 ] && [ "$second" = 1 ] || fail "two calls for one wake ended with $(cat "$dir/first") and $second"
+[ "$release" = 1 ] || fail 'a release ignored the wake lock'
+[ "$(cat "$dir/w/wake/sess")" = first ] || fail 'the claim is not that of the call that won'
+code=0; wake old third || code=$?
+[ "$code" = 1 ] || fail 'a claim that another call replaced was taken'
+wake first third || fail 'a claim whose time is over blocks the next wake'
+code=0; wake first '' || code=$?
+[ "$code" = 1 ] && [ "$(cat "$dir/w/wake/sess")" = third ] || fail 'a late release removed another claim'
+wake third '' && [ ! -e "$dir/w/wake/sess" ] || fail 'the owner could not release its claim'
 
 mkdir "$dir/out box"; cd "$dir/out box"
 echo a >1-1-1-a.json; echo b >2-1-1-b.json

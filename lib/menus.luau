@@ -546,13 +546,16 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	local out: { Entry } = { { header = Menus.clip(agent.title, "Agent") } }
 	-- Why its card shows less (lib/bare_omp.luau). Its restart is here only
 	-- while it is idle, and only when a restart can load the extension.
-	local bare = agent.omp ~= nil and agent.omp.bare == true
-	if bare then
+	local omp = agent.omp
+	local bare = omp ~= nil and omp.bare == true
+	if bare and omp ~= nil then
 		table.insert(out, { header = require("./bare_omp").WORDS })
-		if agent.state == "idle" and agent.undrawn ~= true and not (list ~= nil and list.facts.no_extension) then
-			table.insert(out, item("restart=" .. pane, "Restart for live details"))
-			table.insert(out, "-")
+		if omp.no_extension ~= false then table.insert(out, item("bare-guide", "Install guide")) end
+		if agent.state == "idle" and agent.undrawn ~= true and omp.no_extension ~= true then
+			table.insert(out, if omp.no_extension == false then item("restart=" .. pane, "Restart for live details")
+				else item("restart=" .. pane, "Review restart"))
 		end
+		table.insert(out, "-")
 	end
 	-- A small pane may be the phone, which has no ⏎ to jump with. The phone
 	-- shows the sessions of every window. Not for a pane in no tab.
@@ -576,10 +579,9 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	-- An idle agent on an older omp restarts at once; one Tern no longer
 	-- draws restarts at once while idle, and reviews first while it works
 	-- or waits (Route.restart_at_once).
-	local omp = agent.omp
 	if agent.undrawn == true and agent.lane ~= "needs" and omp ~= nil then
 		table.insert(out, item("restart=" .. pane, "Restart it (Tern stopped drawing it)"))
-	elseif omp ~= nil and omp.outdated and agent.state == "idle" and not (bare and not (list ~= nil and list.facts.no_extension)) then
+	elseif omp ~= nil and omp.outdated and agent.state == "idle" and (not bare or omp.no_extension == true) then
 		-- Names the action and its target (user, 2026-11-20: "Review the
 		-- restart" meant nothing to most users).
 		if omp.latest ~= nil then

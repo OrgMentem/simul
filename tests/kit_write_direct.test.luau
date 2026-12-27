@@ -59,6 +59,66 @@ do
 end
 
 do
+	local st, calls = fixture(0)
+	st.drafts = {}
+	st.model.default_kit_folder = "/home/app/kit"
+	st.callbacks.projects = function() return { "/home/a", "/home/app", "/home/other" } end
+	Write.act(st, "kit-w-setup-folder")
+	Write.act(st, "kit-w-review")
+	local call = calls[1]
+	assert(call.input.projects[1] == "/home/app" and #call.input.projects == 1)
+	local warning = "You cannot move /home/app with Move folder while the Kit folder is here."
+	call.done({ phase = "planned", id = direct_id(call), effect = "hash", op = "setup-folder",
+		kitFolder = { path = "/home/app/kit" }, warnings = { warning }, surprises = { warning } })
+	assert(#calls == 1 and st.write.plan.warnings[1] == warning and not st.recover_id)
+	Write.act(st, "kit-w-clear")
+	assert(#calls == 1 and not st.write.plan and not st.undo)
+	print("ok a project from the roster can keep Kit setup for review")
+end
+
+do
+	local function pick(occupied)
+		local st, calls = fixture(0)
+		st.drafts = {}
+		st.model.kit_folder = "/home/kit"
+		st.model.bundles = { { kind = "sphere", path = bundle.path, ownSphere = "alpha", exists = true, adoptable = true } }
+		if occupied then table.insert(st.model.bundles, { kind = "sphere", path = "/home/kit/bundles/alpha" }) end
+		Write.act(st, "kit-w-adopt-folder")
+		Write.act(st, "kit-w-folder-pick", bundle.path)
+		return st, calls
+	end
+	local st, calls = pick(true)
+	local form = st.write.form
+	assert(#calls == 0 and form.target == bundle.path and form.buffers.name.text == "alpha")
+	Write.act(st, "kit-w-review")
+	assert(#calls == 0, "an occupied name cannot start a move")
+	Edit.set(form.buffers.name, "alternate")
+	Write.act(st, "kit-w-folder-pick", bundle.path)
+	assert(st.write.form == form and form.buffers.name.text == "alternate", "a late pick cannot replace the name")
+	Write.act(st, "kit-w-close")
+	assert(#calls == 0 and not st.undo)
+	Write.act(st, "kit-w-resume")
+	Write.act(st, "kit-w-review")
+	assert(#calls == 1 and direct_id(calls[1]) and calls[1].input.path == bundle.path
+		and calls[1].input.name == "alternate" and calls[1].input.ownSphere == "alpha")
+	local why = "The bundle name or path is already in use: /home/kit/bundles/alternate"
+	calls[1].done({ refused = why, field = "name" }, why)
+	assert(st.write.form == form and form.buffers.name.text == "alternate" and not st.recover_id)
+	st.model.bundles[1].ownSphere = "different"
+	Write.act(st, "kit-w-review")
+	assert(#calls == 1, "a stale name choice cannot adopt another sphere's bundle")
+
+	st, calls = pick(false)
+	assert(#calls == 1 and direct_id(calls[1]) and calls[1].input.name == "alpha", "a free default goes straight to the planner")
+	why = "The bundle name or path is already in use: /home/kit/bundles/alpha"
+	calls[1].done({ refused = why, field = "name" }, why)
+	assert(st.write.form.target == bundle.path and st.write.form.buffers.name.text == "alpha" and st.write.error == why)
+	Write.act(st, "kit-w-close")
+	assert(#calls == 1 and not st.write.form and not st.undo)
+	print("ok an own bundle asks for a storage name only on collision")
+end
+
+do
 	local st, calls = fixture(1)
 	delete(st, 1)
 	-- An older CLI ignores `--direct` and answers with a draft of its own.
@@ -169,6 +229,72 @@ end
 local function leave(st, field)
 	st.fields.focus = field
 	Write.leave_field(st)
+end
+
+local function refocus(st, name)
+	st.callbacks.reveal = function() end
+	Write.event(st, { ev = "focus", id = "main.kit-fields.field-" .. name .. ".editor" })
+end
+
+do
+	local st, calls = fixture(2)
+	open_fields(st)
+	delete(st, 2)
+	leave(st, "description")
+	refocus(st, "description")
+	Write.key(st, { name = "!", text = "!" })
+	written(calls[1], direct_id(calls[1]))
+	Write.sync_fields(st)
+	assert(#calls == 1 and st.fields.focus == "description" and st.field_drafts[st.selected].description.text == "Newer text!",
+		"returning to the field keeps the new draft and cancels its waiting save")
+	Write.leave_field(st)
+	assert(calls[2].input.fields.description == "Newer text!" and calls[2].input.expected.description == "Old text")
+	print("ok a refocused field saves only on the next leave")
+end
+
+do
+	local st, calls = fixture(2)
+	open_fields(st)
+	delete(st, 2)
+	leave(st, "description")
+	leave(st, "name")
+	st.callbacks.reveal = function() end
+	st.fields.want = "description"
+	Write.focus_wanted(st)
+	written(calls[1], direct_id(calls[1]))
+	Write.sync_fields(st)
+	assert(calls[2].input.fields.name == "renamed" and st.fields.focus == "description",
+		"opening a field from Kit cancels only that field's save")
+	print("ok a different field still saves after Kit restores the caret")
+end
+
+for _, back in { "try", "regex-2" } do
+	local st, calls = fixture(2)
+	local item = st.model.items[1]
+	st.model.by_key[item.key] = nil
+	item.kind = "rule"
+	item.key = Model.key(item)
+	st.model.by_key[item.key], st.selected = 1, item.key
+	delete(st, 2)
+	Write.load_fields(st, item)
+	calls[2].done({ fields = { { key = "condition", value = { "one", "two" }, present = true } } })
+	refocus(st, "regex-1")
+	Write.key(st, { name = "x", text = "x" })
+	if back == "regex-2" then refocus(st, "try") end
+	Write.leave_field(st)
+	refocus(st, back)
+	Write.key(st, { name = "y", text = "y" })
+	local before = #calls
+	written(calls[1], direct_id(calls[1]))
+	Write.sync_fields(st)
+	local second = if back == "try" then "two" else "twoy"
+	local texts = st.field_drafts[item.key].condition.texts
+	assert(#calls == before and st.fields.focus == back and texts[1] == "onex" and texts[2] == second,
+		"the whole condition stays a draft while the reader types in " .. back)
+	Write.leave_field(st)
+	local save = calls[before + 1].input.fields.condition
+	assert(save[1] == "onex" and save[2] == second, "leaving the group saves both patterns, not the trial text")
+	print("ok returning to " .. back .. " takes back the condition save")
 end
 
 -- The reply of a rename, with what the journal keeps of it.

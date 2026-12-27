@@ -629,6 +629,28 @@ do
 end
 
 do
+	local ctx = make({ list = { agents = {}, places = {
+		{ name = "App", cwd = "/work/app" }, { name = "Other app", cwd = "/work/app " },
+	} } })
+	local sheet = NewAgent.create(ctx)
+	ctx.ui.sheet = sheet
+	local card = NewAgent.project(ctx, "/work/app ")
+	NewAgent.select(sheet, ctx, card.cwd)
+	NewAgent.option(sheet, "worktree")
+	TextEdit.set(Route.extra(sheet).form.prompt, "check the build")
+	local checked
+	require("../lib/new_worktree").sync(ctx, {
+		getenv = function() return "/home/me" end, runtime = { os = "macos" }, fs = { exists = function() return false end },
+		process = { run = function(argv) checked = argv[#argv] end },
+	}, error)
+	local outcome = Route.outcome(sheet, ctx.list)
+	check("Worktree and start use the exact folder on the card", not card.custom and checked == "/work/app "
+		and outcome.payload.options.worktree and outcome.payload.cwd == checked)
+	local typed = NewAgent.rows(ctx, "/other/Client Site  ")[1]
+	check("a custom card trims the search input before selection", typed.custom and typed.cwd == "/other/Client Site")
+end
+
+do
 	local sheet = NewAgent.create(make(), "/work/ledger-app")
 	local ctx = make({ sheet = sheet })
 	local extra = Route.extra(sheet)

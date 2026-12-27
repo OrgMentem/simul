@@ -238,13 +238,14 @@ function Feed.ask_file(raw: any): { call: string, bytes: number, cell: string? }
 	return { call = raw.call, bytes = raw.bytes, cell = raw.cell }
 end
 
+local function entry_id(id: any): boolean
+	return type(id) == "string" and #id <= 256 and string.match(id, "^[%w_%-]+$") ~= nil
+end
+
 -- The newest move of the session's active branch (FEED.md `tree`): omp
 -- 19.5's rewind, its Undo, /tree. Nil when absent or malformed (additive
 -- detail: it never rejects the feed).
 function Feed.tree(v: any): { from: string, to: string?, at: number, prompt: string? }?
-	local function entry_id(id: any): boolean
-		return type(id) == "string" and #id <= 256 and string.match(id, "^[%w_%-]+$") ~= nil
-	end
 	if type(v) ~= "table" or not entry_id(v.from) or (v.to ~= nil and not entry_id(v.to))
 		or not number(v.at) or (v.prompt ~= nil and not bounded(v.prompt, C.LIMIT.prompt)) then
 		return nil
@@ -272,7 +273,7 @@ function Feed.validate(value: any, path: string): Value?
 	if wait ~= nil and (type(wait) ~= "table" or not text(wait.label) or not number(wait.since)
 		or (wait.kind ~= "ask" and wait.kind ~= "approval" and wait.kind ~= "plan_review")) then return nil end
 	-- Additive: a bad list reads as absent, as from an older writer.
-	if wait ~= nil and wait.ids ~= nil and (#wait.ids == 0 or not array(wait.ids, 8, wait_id)) then wait.ids = nil end
+	if wait ~= nil and wait.ids ~= nil and (not array(wait.ids, 8, wait_id) or #wait.ids == 0) then wait.ids = nil end
 	local run, step = value.run, value.step
 	if type(run) ~= "table" or not boolean(run.will_continue)
 		or not optional(run.started_at, number) or not optional(run.ended_at, number) then return nil end
@@ -293,6 +294,7 @@ function Feed.validate(value: any, path: string): Value?
 		or not optional(turn.answers_cancelled, boolean)
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
+	if turn.prompt_id ~= nil and not entry_id(turn.prompt_id) then turn.prompt_id = nil end
 	-- Additive (Simul 0.497.2): a bad place of the answers reads as absent.
 	if turn.answers_after ~= nil and not integer(turn.answers_after) then turn.answers_after = nil end
 	-- The newest text's time and the open needs_you request are additive
@@ -393,6 +395,9 @@ function Feed.validate(value: any, path: string): Value?
 	-- A halted call also says `failed`, for a reader that knows no `halt`.
 	for _, item in turn.items or {} do
 		if item.halt ~= nil then item.failed = nil end
+		if item.k == "text" and (not entry_id(item.message) or not integer(item.block) or item.block < 1) then
+			item.message, item.block = nil, nil
+		end
 	end
 	return value
 end
@@ -721,13 +726,7 @@ end
 function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFacts
 	local last = value.turn.last
 	local todo = if value.todo ~= nil and not Feed.stale_todo(value) then value.todo else nil
-	local step = Steps.facts(value.turn.items)
-	-- A running `wait` names nothing it waits for: the card names what can wake it.
-	if value.tool ~= nil and string.lower(value.tool.name) == "wait" then
-		step = step or {}
-		local subs = if value.subagents ~= nil then Subagents.feed_rows(value) else nil
-		;(step :: C.Step).waits = Steps.waits(subs, value.jobs, value.turn.hands, (step :: C.Step).since, Subagents.cut(value))
-	end
+	local step, current = Steps.feed(value)
 	-- A steer never replaces the envelope that began the turn.
 	local steers = value.turn.steers
 	local start_irc = C.read_start_irc(value.turn.start_irc)
@@ -748,7 +747,7 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 			elseif last ~= nil and last.stop == "error" then "error" else nil,
 		error = if last ~= nil and last.stop == "error" then Failure.text(last.error) else nil,
 		progress = if todo then todo.progress else nil,
-		tool = value.tool, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
+		tool = current, step = step, handoffs = value.turn.hands, turn_started = value.turn.started_at,
 		prompt_from = value.turn.prompt_from, start_irc = start_irc,
 		prompt_env = value.turn.start_env,
 		steers = if #steers > 0 then steers else nil, dialog = value.dialog, feed = value,
@@ -766,6 +765,15 @@ function Feed.facts(value: Value, now: number, previous: C.TurnFacts?): C.TurnFa
 		facts.error = previous.error
 	end
 	return facts
+end
+
+-- The last `/clear` on this branch, even after a new turn started. A guessed
+-- match or a boundary later than the turn cannot retire another pane's work.
+function Feed.reset_at(facts: C.TurnFacts): number?
+	local value = facts.feed
+	if facts.guessed or value == nil or facts.omp_session == nil or value.session_id ~= facts.omp_session then return nil end
+	local at = value.reset_at
+	return if number(at) and at <= (facts.turn_started or facts.at + 1) then at else nil
 end
 
 -- When the host read in the feed that `/clear` emptied the conversation and
@@ -885,29 +893,37 @@ type Spell = { from: number, unstarted: boolean }
 local spells: { [number]: Spell } = {}
 -- The panes whose omp refused a prompt meant for another session
 -- (lib/send_guard.luau): Tern waits for a turn that never comes.
-local refusals: { [number]: boolean } = {}
+local refusals: { [number]: number } = {}
 
-function Feed.refused(pane: number)
-	refusals[pane] = true
+function Feed.refused(pane: number, at: number)
+	refusals[pane] = math.max(refusals[pane] or 0, at)
 end
 
 function Feed.settle(pane: number, value: any, reported: string?, now: number, stored: { state: string, at: number, unstarted: boolean? }?): string
-	if reported ~= "working" or (Feed.fresh(value, now) and value.state ~= "idle") then refusals[pane] = nil end
 	if reported ~= "working" then
-		spells[pane] = nil
+		spells[pane], refusals[pane] = nil, nil
 		return Feed.state(value, reported, now)
+	end
+	local fresh = Feed.fresh(value, now)
+	-- The receipt can precede the host's first look at the new session. A
+	-- heartbeat of the old working spell is not a new turn. A run can also
+	-- start and finish between two looks.
+	local refused = refusals[pane]
+	if refused ~= nil and fresh and ((value.state ~= "idle" and number(value.state_since) and value.state_since > refused)
+		or (type(value.run) == "table" and number(value.run.started_at) and value.run.started_at > refused)) then
+		refusals[pane] = nil
 	end
 	local spell = spells[pane]
 	if spell == nil then
 		spell = { from = now, unstarted = false }
 		spells[pane] = spell
 	end
-	if stored ~= nil and stored.state == "idle" and stored.unstarted and Feed.fresh(value, now)
+	if stored ~= nil and stored.state == "idle" and stored.unstarted and fresh
 		and number(value.state_since) and value.state_since <= stored.at then
 		spell.from = math.min(spell.from, value.state_since)
 	end
-	spell.unstarted = Feed.fresh(value, now) and value.state == "idle" and not value.compacting and not value.retrying
-		and (refusals[pane] == true
+	spell.unstarted = fresh and value.state == "idle" and not value.compacting and not value.retrying
+		and (refusals[pane] ~= nil
 			or number(value.state_since) and value.state_since <= spell.from and value.updated_at >= spell.from + Feed.UNSTARTED_S)
 	return if spell.unstarted then "idle" else "working"
 end

@@ -22,6 +22,7 @@
 
 local C = require("./contracts")
 local Past = require("./past")
+local Probe = require("./probe")
 
 local Archive = {}
 
@@ -152,16 +153,17 @@ type Made = { session: C.PastSession, name: string }
 local made: { [Entry]: Made } = setmetatable({}, { __mode = "k" }) :: any
 local by_cwd_memo: { rev: number, out: { [string]: Indexed } }? = nil
 local function by_cwd(): { [string]: Indexed }
-	if by_cwd_memo ~= nil and by_cwd_memo.rev == revision then
+	if by_cwd_memo ~= nil and by_cwd_memo.rev == content then
 		return by_cwd_memo.out
 	end
 	local out: { [string]: Indexed } = {}
 	for _, entry in Archive.list() do
 		if entry.cwd ~= "" then
-			local folder = out[entry.cwd]
+			local cwd = Probe.canon(entry.cwd)
+			local folder = out[cwd]
 			if folder == nil then
 				folder = { sessions = {}, names = {} }
-				out[entry.cwd] = folder
+				out[cwd] = folder
 			end
 			local m = made[entry]
 			if m == nil then
@@ -172,7 +174,7 @@ local function by_cwd(): { [string]: Indexed }
 			table.insert(folder.names, m.name)
 		end
 	end
-	by_cwd_memo = { rev = revision, out = out }
+	by_cwd_memo = { rev = content, out = out }
 	return out
 end
 
@@ -200,7 +202,7 @@ function Archive.histories(past: { [string]: { C.PastSession } }, now: number): 
 	local index = by_cwd()
 	local out: { [string]: { C.PastSession } } = {}
 	for dir, sessions in past do
-		local more = index[dir]
+		local more = index[Probe.canon(dir)]
 		if more == nil then
 			out[dir] = sessions
 			continue
@@ -253,8 +255,11 @@ function Archive.live(paths: { string })
 		end
 		same = count == 0
 	end
-	live = names
-	if not same then revision += 1 end
+	if not same then
+		live = names
+		Past.live(live)
+		revision += 1
+	end
 end
 
 function Archive.is_live(file: string): boolean
@@ -557,6 +562,7 @@ end
 -- Tests start clean.
 function Archive.reset()
 	entries, sorted, pending, live, blank = {}, nil, {}, {}, {}
+	Past.live(live)
 	stat_at, wanted = -math.huge, false
 	revision += 1
 	content += 1

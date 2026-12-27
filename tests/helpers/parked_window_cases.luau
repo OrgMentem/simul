@@ -13,7 +13,7 @@ T.tern = {
 	getenv = function() return nil end, now = function() return T.ms or 10000 end,
 	kv = { get = function(k) return T.store[k] end, set = function(k, v) T.store[k] = v end },
 	json = { null = newproxy(), array = function(t) return t or {} end, encode = function() return "{}" end },
-	command = noop, on = noop, route = { link = noop, open = noop }, chrome = { status = noop, widget = noop, refresh = noop },
+	command = noop, bind = noop, on = noop, route = { link = noop, open = noop }, chrome = { status = noop, widget = noop, refresh = noop },
 	timer = function() return { cancel = noop } end, sleep = function() return { next = noop } end,
 	process = { run = noop }, log = { warn = noop, info = noop },
 	fs = { exists = function() return false end },
@@ -107,6 +107,91 @@ local function full_cx(panes, rows, surface)
 		agents = { list = function() return rows end },
 		layout = {},
 	}
+end
+
+-- Advance only the event timers, never a periodic beat. Every row read
+-- takes long enough to yield, including the read in the requested poll.
+local function continuations(half)
+	local on, timer = T.tern.on, T.tern.timer
+	local events, pending = {}, {}
+	T.tern.on = function(name, fn) events[name] = fn end
+	local api = half()
+	T.tern.on = on
+	T.store, T.ms = {}, (T.ms or 10000) + 3000
+	T.tern.timer = function(ms, fn)
+		table.insert(pending, { at = T.ms + ms, fn = fn })
+		return { cancel = noop }
+	end
+	local state, looks = "idle", 0
+	local cx = full_cx({ [21] = { pane = 21, tab = 1, kind = "agent" } }, {})
+	local clock = 0
+	api.Cross.slice.clock = function() return clock end
+	cx.agents.list = function()
+		looks += 1
+		clock += api.Cross.Slice.MS
+		return { { pane = 21, program = "codex", state = state } }
+	end
+	local function drain()
+		for _ = 1, 10 do
+			local next_timer = pending[1]
+			if next_timer == nil or next_timer.at > T.ms then return end
+			table.remove(pending, 1).fn(cx)
+		end
+		error("the poll kept scheduling itself")
+	end
+	api.safe_poll(cx)
+	assert(api.Cross.Slice.waiting(api.Cross.slice))
+	state = "waiting_input"
+	events.agent_state({ pane = 21, new = state }, cx)
+	events.agent_state({ pane = 21, new = state }, cx)
+	drain()
+	check("a wait between slices gets one fresh poll before a periodic beat",
+		looks == 2 and api.agents()[1].state == state and not api.Cross.Slice.waiting(api.Cross.slice))
+
+	state = "idle"
+	api.safe_poll(cx)
+	events.title({}, cx)
+	state = "working"
+	api.safe_poll(cx) -- a driver finishes the old poll ahead of its timer
+	drain()
+	check("the old continuation does not rush a paced refresh", looks == 3 and api.agents()[1].state == "idle")
+	T.ms = assert(pending[1], "no paced refresh").at
+	drain()
+	check("the paced refresh still sees the new state", looks == 4 and api.agents()[1].state == state)
+	T.tern.timer, T.store = timer, {}
+end
+
+-- One host list for the rows and their folder checks, never a cached
+-- answer from another build. Pane 23 just opened on the current host.
+local function host_snapshot(api)
+	local rows, panes = {}, {}
+	for pane = 21, 23 do
+		panes[pane] = { pane = pane, tab = 1, kind = "agent" }
+		table.insert(rows, { pane = pane, program = "codex", state = "idle", cwd = "/work/" .. pane })
+	end
+	local cx = full_cx(panes, rows)
+	local calls, here = 0, false
+	cx.hosts.list = function()
+		calls += 1
+		return { { kind = "local", panes = { 21 }, current = here },
+			{ kind = "remote", name = "server", panes = { 22 }, current = not here } }
+	end
+	local published, missing = api.Cross.publish, {}
+	api.Cross.publish = function(list)
+		for _, row in list.agents do missing[row.pane] = row.cwd_gone == true end
+	end
+	api.poll(cx)
+	check("one host list keeps remote folders out of local checks",
+		calls == 1 and missing[21] and missing[22] == false and missing[23] == false)
+	here = true
+	api.publish(cx)
+	check("a separate build uses its own current host for a new pane",
+		calls == 2 and missing[21] and missing[22] == false and missing[23])
+	cx.hosts.list = function() calls += 1; error("host list unavailable") end
+	api.poll(cx)
+	check("one failed host read keeps the local fallback for the whole poll",
+		calls == 3 and missing[21] and missing[22] and missing[23])
+	api.Cross.publish, T.store = published, {}
 end
 
 -- Snoozes and dismissals of a parked pane Tern does not list, across polls.
@@ -206,7 +291,7 @@ local function emptied(api)
 	local new = poll("b", "")
 	check("nor after /new", new.placed_lane == "idle" and new.alert == false, new.placed_lane)
 	-- A turn no poll saw work, too soon to date a new spell: its alert is all.
-	local short = poll("b", nil, t)
+	local short = poll("b", nil, T.store.since["1"].at)
 	check("a short turn after it needs you by its alert", short.placed_lane == "needs" and short.alert == true, short.placed_lane)
 	T.turns, T.store = nil, {}
 end
@@ -258,6 +343,26 @@ local function relisted(api)
 
 	local read = park("read", t - 30)
 	check("a read stays", read.read == true and read.dismissed == nil)
+
+	local early = park("read", nil)
+	check("a read transfers before the transcript arrives", early.read == true)
+	local facts = { at = t, turn_at = t - 5, turn = "r", guessed = true }
+	T.turns = { panes = { ["10"] = facts } }
+	check("a folder guess cannot undo the parked read", poll(shown).read == true)
+	facts.guessed, facts.turn_at = nil, parked.since + 2
+	check("a small quiet-time difference still names the same turn", poll(shown).read == true)
+	facts.turn_at = t - 5
+	local saved = T.store.background_done
+	other_wrote("background_done", {})
+	local later = poll(shown)
+	check("a newer exact turn before relisting clears only the transferred read",
+		later.read == nil and later.since == early.since and later.placed_lane == "needs")
+	T.turns = nil
+	other_wrote("background_done", saved)
+	check("a missing transcript cannot bring back the old read", poll(shown).read == nil)
+	assert(api.ctx(shown, 1).mark_read(shown, 10, later.since, "idle"))
+	T.turns = { panes = { ["10"] = facts } }
+	check("reading the listed card survives those same facts", poll(shown).read == true)
 
 	local newer = park(nil, os.time() + 10)
 	check("a turn that ended after the dismissal needs you", newer.dismissed == nil and newer.placed_lane == "needs")
@@ -358,6 +463,40 @@ function T.run(api, half)
 	check("an omp card and one with no program take it", cards[3].launch ~= nil and cards[4].launch ~= nil)
 	check("an omp behind another command keeps its launch", cards[5].launch ~= nil and cards[6].launch ~= nil)
 	T.versions = nil
+	do
+		local Model = require("../../lib/model")
+		local fresh = require("../../lib/mount_fs").FRESH_MS
+		local exists, read, ms = T.tern.fs.exists, T.tern.fs.read, T.ms
+		local present, looks = false, 0
+		T.tern.fs.exists = function(path)
+			if path == "/work/app/src/." then
+				looks += 1
+				return present
+			end
+			return path == "/wt/topic/.git" or path == "/work/app/."
+		end
+		T.tern.fs.read = function(path)
+			if path == "/wt/topic/.git" then return "gitdir: /work/app/.git/worktrees/topic\n" end
+		end
+		local pane = entry(11)
+		pane.cwd = "/wt/topic/src"
+		T.store.parked = { panes = { ["11"] = pane } }
+		local function folder()
+			local agents = api.parked(cx_of({}), {})
+			return Model.projects({ agents = agents }, 100)[1].cwd
+		end
+		check("the worktree card starts at the nearest main folder", folder() == "/work/app")
+		present = true
+		local before = looks
+		T.ms = T.tern.now() + fresh - 1
+		check("polls reuse the fallback without another look", folder() == "/work/app" and looks == before)
+		T.ms += 1
+		check("the same agent's card follows the new main folder", folder() == "/work/app/src")
+		before = looks
+		T.ms += fresh
+		check("the exact main folder needs no refresh", folder() == "/work/app/src" and looks == before)
+		T.tern.fs.exists, T.tern.fs.read, T.ms = exists, read, ms
+	end
 	T.store.parked = { panes = { ["7"] = entry(7), ["8"] = entry(8), ["9"] = entry(9), ["10"] = entry(10) } }
 	-- 7 to 9 are agents this window lists; 10 is not.
 	local rows = { { pane = 7 }, { pane = 8 }, { pane = 9 } }
@@ -407,6 +546,31 @@ function T.run(api, half)
 	pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
 	check("a wake of a since snooze runs past a newer mark and keeps it", T.store.since["10"].dismissed == nil and T.store.background_done["10"] == t - 5)
 	T.store.since, T.store.background_done = nil, nil
+	-- A wake sent for one turn's dismissal arrives after another window
+	-- stored the next turn: that turn can still be dismissed automatically.
+	local simul, Kv = require("../../lib/simul"), require("../../lib/kv")
+	local function late_wake()
+		api.set_agents({ { pane = 10, state = "idle", dismissed = true, dismissed_at = t - 20, since = 100 } })
+		pcall(api.dismiss, cx_of(infos), 10, "wake", nil, nil, t - 20)
+		return simul.since(T.store.since)
+	end
+	other_wrote("since", { ["10"] = { state = "idle", at = t - 5, seen = t, from = "working", from_at = t - 10 } })
+	local next_turn = late_wake()
+	check("a late wake leaves the next turn open to automatic dismissal",
+		next_turn["10"].woke == nil and simul.dismiss(next_turn, 10, true)["10"].dismissed == true)
+	-- This window dismissed the next turn, and another process put the old
+	-- file back: the wake is judged on the dismissal that write restores.
+	other_wrote("since", { ["10"] = { state = "idle", at = 100, seen = t, dismissed = true, dismissed_at = t - 20 } })
+	local old, stamp = T.store.since, T.store[Kv.stamp_key("since")]
+	assert(Kv.change(T.tern, "since", function()
+		return { ["10"] = { state = "idle", at = t - 10, seen = t, from = "working", from_at = t - 15, dismissed = true, dismissed_at = t - 5, auto = true } }
+	end))
+	T.store.since, T.store[Kv.stamp_key("since")] = old, stamp
+	local restored = late_wake()["10"]
+	check("a late wake keeps a newer dismissal whose write was lost",
+		restored.at == t - 10 and restored.dismissed == true and restored.dismissed_at == t - 5 and restored.woke == nil)
+	api.set_agents({ card })
+	other_wrote("since", nil)
 	-- A read of an unlisted card: Tern has no `since` spell for it, so it is
 	-- kept beside the snooze and holds until a later turn ends.
 	local stored_entry = T.store.parked.panes["10"]
@@ -451,6 +615,8 @@ function T.run(api, half)
 	polls(api)
 	emptied(api)
 	relisted(api)
+	continuations(half)
+	host_snapshot(api)
 	reads(api)
 
 	-- `wake` for an act on an agent that may sleep, before the host half found
@@ -486,14 +652,15 @@ function T.run(api, half)
 	local function close(idle)
 		T.store.background_request, T.store["background_request~w"], toast = nil, nil, nil
 		ended = {}
-		assert(api.close_background(cx, 9, "2", idle, function(ok, why) table.insert(ended, { ok = ok, why = why }) end))
+		local review = if idle then nil else { pid = 42, turn = 95 }
+		assert(api.close_background(cx, 9, "2", "/s/9.jsonl", idle, review, function(ok, why) table.insert(ended, { ok = ok, why = why }) end))
 	end
 	local function look(at)
 		return { at = at, panes = { ["9"] = { window = "2", file = "/s/9.jsonl", cwd = "/work/p", working = false, needs = true } } }
 	end
 	local stored = os.time() - 1
 	close(false)
-	check("a confirmed close takes no look and keeps its limit", ran.argv[#ran.argv] == "" and ran.timeout == 10000)
+	check("even a confirmed close checks the file and working state", ran.argv[#ran.argv] == "working" and table.find(ran.argv, "/s/9.jsonl") and ran.timeout == 20000)
 	check("a close that only started says nothing to the roster", #ended == 0)
 	done({ status = 1, stdout = "", stderr = "boom" }, cx)
 	check("its failure is the close's end, with why", #ended == 1 and ended[1].ok == false and ended[1].why == "boom")
@@ -532,6 +699,32 @@ function T.run(api, half)
 	check("a close that ran is told to the rosters", type(T.store.background_closed_v1["9"]) == "number")
 	check("and an old mark goes", T.store.background_closed_v1["8"] == nil)
 	check("a close that ended well ends it done", #ended == 1 and ended[1].ok == true)
+
+	-- Layout recovery fails. The first inspect still sees the detached pane
+	-- idle, but the script sees a new turn (tests/restart.test.sh).
+	do
+		local lost = full_cx({}, {})
+		local exists, decode = T.tern.fs.exists, T.tern.json.decode
+		local file = "/s/17.jsonl"
+		T.store.parked = { panes = { ["17"] = entry(17) } }
+		T.tern.fs.exists = function(path) return path == file or path == "/work/p/." end
+		T.tern.json.decode = function()
+			return { sessions = {}, panes = { { pane = 17, omp_session_file = file, working = false } } }
+		end
+		local opened = false
+		lost.layout.new_tab = function() opened = true end
+		local restore = api.ctx(lost, 1).unpark
+		check("a lost tab that changed session stays where it is", not pcall(restore, lost, 17, "/s/old.jsonl"))
+		assert(restore(lost, 17, file))
+		check("lost tab recovery first inspects its window", ran.argv[2] == "inspect")
+		done({ status = 0, stdout = "idle" }, lost)
+		check("the last look still requires the same detached idle pane", ran.argv[#ran.argv] == "idle"
+			and table.find(ran.argv, "lost") and table.find(ran.argv, file))
+		done({ status = 5, stderr = "it started working", stdout = "" }, lost)
+		local visible = api.parked(lost, {})
+		check("a new turn leaves the parked card and never resumes a duplicate", not opened and visible[1].pane == 17)
+		T.tern.fs.exists, T.tern.json.decode = exists, decode
+	end
 	T.tern.process.run, T.store.cli = function() end, nil
 	-- Open in git block beside a parked pane (in no tab): Tern's focus would
 	-- unpark it, so the block opens in a new tab.

@@ -282,16 +282,20 @@ check "hidden messages: a role inside details or arguments does not decide the k
 # A /collab guest's prompt goes whole, and one over the line cap is cut as yours is.
 G='{"type":"custom_message","customType":"collab-prompt","content":"hello","display":true,"details":{"from":"Gus"},"attribution":"user","id":"g1"}'
 GBIG='{"type":"custom_message","customType":"collab-prompt","content":"'"$(head -c 800 /dev/zero | tr '\0' x)"'","details":{"from":"Gus"},"id":"g2"}'
-printf '%s\n' "$G" "$GBIG" > "$f"
+GM='{"type":"message","id":"g3","message":{"role":"custom","customType":"collab-prompt","content":[{"type":"text","text":"hello"}],"details":{"from":"Sam"},"attribution":"user"}}'
+GMBIG='{"type":"message","id":"g4","message":{"role":"custom","customType":"collab-prompt","content":"'"$(head -c 800 /dev/zero | tr '\0' y)"'","details":{"from":"Sam"}}}'
+printf '%s\n' "$G" "$GBIG" "$GM" "$GMBIG" > "$f"
 reader "$f" -1 - $big 400 262144
-check "guest prompts: whole, cut at the line cap" 'body_is "$G" "$(printf %s "$GBIG" | head -c 401)"'
+check "guest prompts: both stored shapes pass whole or cut at the line cap" 'body_is "$G" "$(printf %s "$GBIG" | head -c 401)" "$GM" "$(printf %s "$GMBIG" | head -c 401)"'
 
-# IRC wake matching uses only the bounded details id. The entry's id and body stay out.
+# IRC wake matching uses only the bounded details id and sender. The entry's id and body stay out.
 IRC='{"type":"custom_message","customType":"irc:incoming","content":"<irc>work</irc>","details":{"from":"412/Helper","progress":false,"id":"notice:\"42","message":"work"},"id":"entry-1"}'
 IRCBIG='{"type":"custom_message","customType":"irc:incoming","details":{"id":"'"$(head -c 800 /dev/zero | tr '\0' x)"'"},"id":"entry-2"}'
-printf '%s\n' "$IRC" "$IRCBIG" > "$f"
+IRCLOCAL='{"type":"custom_message","customType":"irc:incoming","details":{"id":"note:1","from":"Reviewer","message":"done"},"id":"entry-3"}'
+IRCMSG='{"type":"message","id":"entry-4","message":{"role":"custom","customType":"irc:incoming","details":{"id":"note:2","from":"412","message":"work"}}}'
+printf '%s\n' "$IRC" "$IRCBIG" "$IRCLOCAL" "$IRCMSG" > "$f"
 reader "$f" -1 - $big 65536 262144
-check "IRC stubs keep the escaped details id and omit an overlong id" 'body_is "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\",\"details\":{\"id\":\"notice:\\\"42\"}}" "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\"}"'
+check "IRC stubs keep the escaped details id and sender, never the body or an overlong id" 'body_is "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\",\"details\":{\"id\":\"notice:\\\"42\",\"from\":\"412/Helper\"}}" "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\"}" "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\",\"details\":{\"id\":\"note:1\",\"from\":\"Reviewer\"}}" "{\"type\":\"message\",\"message\":{\"role\":\"custom\",\"customType\":\"irc:incoming\",\"details\":{\"id\":\"note:2\",\"from\":\"412\"}}}"'
 
 # Dispatches keep the JSON-escaped path, never the work copied into both
 # content and details. Two long requests cannot crowd out the user prompt.

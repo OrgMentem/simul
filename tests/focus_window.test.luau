@@ -11,7 +11,7 @@ T.tern = {
  kv={get=function(k) return T.store[k] end,set=function(k,v) T.store[k]=v end},
  json={null=newproxy(),array=function(t) return t or {} end,encode=function() return "{}" end},
  command=function(c) T.commands[c.id]=c.run; if c.id=="attention-head" then T.head_keys=c.keys end end,on=function(k,f) T.events[k]=f end,
- route={link=noop,open=noop},chrome={status=noop,widget=noop,refresh=noop},
+ bind=noop,route={link=noop,open=noop},chrome={status=noop,widget=noop,refresh=noop},
  timer=function() return {cancel=noop} end,sleep=function() return {next=noop} end,
  process={run=function() T.sounds+=1 end},log={warn=noop,info=noop},
  fs={exists=function() return false end},
@@ -155,7 +155,19 @@ function T.run(api)
   local row={k="row",p={role="omp.queue.item",title="Steering"},c={{k="text",p={text="see @/tmp/a.png"}},{id="edit",k="row",p={role="omp.queue.edit"}}}}
   table.insert(dock.main.c,1,row)
   table.clear(actions)
+  local older={k="row",p={role="omp.queue.item",title="Steering"},c={{k="text",p={text="see @/tmp/a.png"}},{id="other",k="row",p={role="omp.queue.edit"}}}}
+  table.insert(dock.main.c,1,older)
+  assert(not api.recall(host,5,"see @/tmp/a.png") and #actions==0,
+   "two identical steers give no proof that queue.edit will take back the requested one")
+  table.remove(dock.main.c,2)
+  editor.p.text="see @/tmp/a.png\n\nexisting pane draft"
+  assert(not api.recall(host,5,"see @/tmp/a.png") and #actions==0,
+   "Alt+Up returned the newer steer: the older equal row stays queued")
+  editor.p.text="existing pane draft"
+  table.insert(dock.main.c,2,row)
+  older.c[1].p.text="another steer"
   assert(api.recall(host,5,"see @/tmp/a.png \u{A0}\n"))
+  table.remove(dock.main.c,1)
   local now="see @/tmp/a.png\n\nexisting pane draft"
   assert(#actions==2 and actions[2].len==#now and actions[2].to==#now and actions[2].text=="existing pane draft",
    "a recalled text that ends in white space leaves the pane's draft")
@@ -246,6 +258,16 @@ function T.run(api)
   T.tern.fs={exists=fs.exists,read=function() feed.updated_at=os.time() return "x" end}
   T.tern.json.decode=function() return feed end
   row.omp_session, row.omp_session_file = "s2", "/s2.jsonl"
+  local fp=api.actions.fingerprint("also the docs")
+  feed.sends={{fp=fp,at=os.time()-2,state="held"},{fp=fp,at=os.time()-1,state="held"}}
+  events={}
+  assert(not api.recall(host,2,"also the docs") and #events==0,
+   "editing the returned draft does not identify the remaining equal row")
+  feed.sends[1].state="taken"
+  held="also the docs\n\npane draft"
+  assert(api.recall(host,2,"also the docs") and events[1].act=="queue.edit" and field.p.text=="pane draft",
+   "one delivered copy leaves a unique queued follow-up")
+  feed.sends={}
   assert(api.steer(host,2,"/compact"))
   field.p.text=""
   feed.sends={{fp=api.actions.fingerprint("pane draft"),at=os.time(),state="held"}}
@@ -289,20 +311,158 @@ function T.run(api)
   local dir = "/u/.omp/profiles/work/agent"
   local env = { HOME="/u", OMP_PROFILE="work", PI_PROFILE="other", PI_CODING_AGENT_DIR="/override" }
   local files = { ["/override/extensions/simul-feed.ts"]="" }
+  local STALL = {} -- a file on storage that does not answer
+  local now, timer, run = T.tern.now, T.tern.timer, T.tern.process.run
+  local ms, timers, jobs, sync = now(), {}, {}, 0
+  T.tern.now = function() return ms end
+  T.tern.timer = function(_,fn) table.insert(timers,fn); return {cancel=noop} end
   T.tern.getenv = function(key) return env[key] end
-  T.tern.fs = { exists=function(path) return files[path] ~= nil end, read=function(path) return files[path] end }
+  local function direct(path)
+   if path:find("config.y",1,true) or path:find("/extensions/",1,true) then sync+=1 end
+   return path=="/work/."
+  end
+  T.tern.fs = { exists=direct, read=direct }
   T.tern.plugin.data = "/tmp/focus-window"
+  T.tern.process.run = function(argv,options,done)
+   table.insert(jobs,{argv=argv,options=options,done=done})
+  end
+  local function dispatch()
+   while #timers>0 do table.remove(timers,1)() end
+  end
+  local opened={}
+  local lcx={window_key=function() return "main" end,toast=noop,
+   layout={new_tab=function(_,options) table.insert(opened,options.command) return nil end},
+   session={pane=function() return {} end,panes=function() return {} end,focused=noop,surface=noop,event=noop}}
+  local function answer()
+   dispatch()
+   assert(#jobs==1,"one profile reader at a time")
+   while #jobs>0 do
+    assert(#jobs==1,"one profile reader at a time")
+    local job=table.remove(jobs,1)
+    assert(job.options.timeout_ms>0 and job.options.timeout_ms<=5000,"a slow profile cannot keep the reader")
+    local out,stalled="",false
+    for _,arg in job.argv do
+     local limit,path=arg:match("^(%d+):(/.*)$")
+     if path then
+      local body=files[path]
+      if body==STALL then stalled=true break end
+      if body==nil then out..="- 0 0\n"
+      else
+       local text=if #body<=tonumber(limit) then body else ""
+       out..="f "..#body.." "..#text.."\n"..text
+      end
+     end
+    end
+    job.done({status=if stalled then -1 else 0,timed_out=stalled,stdout=out},lcx)
+    dispatch()
+   end
+  end
+  local Bare=require("../lib/bare_omp")
+  local look, row = Bare.look, T.agents[1]
+  local launch=row.launch
+  row.launch={pid=123,argv={"omp"},file=dir.."/sessions/project/one.jsonl",cwd=row.cwd}
+  Bare.look=function(agent) return agent.pane==row.pane end
+  local function published()
+   T.published=nil
+   api.publish({window_key=function() return "main" end,session={focused=function() return 99 end}})
+   for _,agent in T.published.agents do
+    if agent.pane==row.pane then return assert(agent.omp) end
+   end
+   error("the bare pane did not publish")
+  end
   local opts = { model="slow", thinking="high" }
   local flags, feed = "omp --model slow --thinking high", "SIMUL_START_MODEL=slow SIMUL_START_THINKING=high omp"
-  assert(api.start_command(opts) == flags, "only a link in the active profile can receive the one-time choices")
-  files[dir .. "/extensions/simul-feed.ts"] = ""
-  assert(api.start_command(opts) == feed, "the named profile wins over PI_CODING_AGENT_DIR")
+  assert(published().bare)
+  dispatch()
+  assert(#jobs==1 and published().no_extension==nil,"the roster publishes before the profile answers")
+  answer()
+  -- The command of a start with its own look at the profile.
+  local function start()
+   local loads
+   assert(api.verbs.loads_feed(lcx,"/work",function(ok) loads=ok end))
+   answer()
+   assert(loads~=nil,"each start gets an answer")
+   return (api.start_command(opts,loads))
+  end
+  -- What the card says after the next look.
+  local function look_again()
+   ms+=10001
+   published()
+   answer()
+   return published().no_extension
+  end
+  assert(published().no_extension and start()==flags,"only a link in the active profile can receive the one-time choices")
+  local link=dir .. "/extensions/simul-feed.ts"
+  files[link] = ""
+  assert(start()==feed, "the named profile wins over PI_CODING_AGENT_DIR")
   env.OMP_PROFILE, env.PI_PROFILE = nil, "work"
-  assert(api.start_command(opts) == feed, "PI_PROFILE selects the feed when OMP_PROFILE is absent")
-  files[dir .. "/config.yaml"] = "disabledExtensions: [extension-module:simul-feed]"
-  assert(api.start_command(opts) == flags, "config.yaml can disable the feed")
-  files[dir .. "/config.yml"] = "{}"
-  assert(api.start_command(opts) == feed, "config.yml takes precedence over config.yaml")
+  assert(start() == feed, "PI_PROFILE selects the feed when OMP_PROFILE is absent")
+  assert(look_again()==false)
+  local yaml=dir .. "/config.yaml"
+  files[yaml] = STALL
+  assert(look_again()==false,"a timeout keeps the card's last answer")
+  assert(start()==flags,"a start without an answer keeps the choices")
+  files[yaml] = "disabledExtensions: [extension-module:simul-feed]"
+  assert(start()==flags and look_again()==true, "config.yaml can disable the feed")
+  local yml=dir .. "/config.yml"
+  files[yml] = "{}"
+  assert(start()==feed, "config.yml takes precedence over config.yaml")
+  files[yaml] = STALL
+  assert(start()==feed and look_again()==false, "a config.yaml that omp does not use cannot hold the answer")
+  for _,config in {
+   "# disabledExtensions: [extension-module:simul-feed]",
+   "disabledExtensions: [extension-module:simul-feed-dev] # extension-module:simul-feed",
+   "other:\n  disabledExtensions: [extension-module:simul-feed]",
+   "disabledExtensions: extension-module:simul-feed",
+   "disabledExtensions:\n  - extension-module:other\nextensions:\n  - extension-module:simul-feed",
+  } do
+   files[yml]=config
+   assert(start()==feed,"not a disabledExtensions entry: "..config)
+  end
+  for _,config in {
+   "disabledExtensions: # user settings\n  - 'extension-module:simul-feed' # disabled",
+   'disabledExtensions: [other, # keep going\n  "extension-module:simul-feed"]',
+  } do
+   files[yml]=config
+   assert(start()==flags,"a real disable: "..config)
+  end
+  row.launch.file="/u/.omp/profiles/other/agent/sessions/project/two.jsonl"
+  files["/u/.omp/profiles/other/agent/extensions/simul-feed.ts"]=""
+  assert(published().no_extension==nil,"no answer crosses profiles")
+  answer()
+  assert(published().no_extension==false and start()==flags,"a different pane profile does not change starts")
+  -- The whole start: its tab waits for its own look, not an earlier answer.
+  -- Tern opens no tab here, so each start ends at its command.
+  do
+   local C=require("../lib/contracts")
+   local out,key=C.out_key(92),C.ack_key(92)
+   local function launch(n,options)
+    T.store[out]={schema=C.SCHEMA,block=92,gen="b",records={{id="92.b."..n,gen="b",act="start",at=os.time(),payload={cwd="/work",prompt="go",options=options}}}}
+    api.act_now(lcx,92)
+    return T.store[key].acks["92.b."..n].status
+   end
+   files[yml]="{}"
+   assert(launch(1,opts)=="making" and #opened==0,"no tab opens before the profile answers")
+   answer()
+   assert(#opened==1 and opened[1]==feed,"the start's own answer picks the command: "..tostring(opened[1]))
+   files[yml]="disabledExtensions: [extension-module:simul-feed]"
+   assert(launch(2,opts)=="making")
+   answer()
+   assert(#opened==2 and opened[2]==flags,"a feed disabled after the last start does not lose the choices: "..tostring(opened[2]))
+   files[link]=STALL
+   launch(3,opts)
+   answer()
+   assert(#opened==3 and opened[3]==flags,"a profile that does not answer still starts the agent")
+   launch(4,{model="default",thinking="auto"})
+   dispatch()
+   assert(#opened==4 and opened[4]=="omp" and #jobs==0,"a start on omp's own model waits for nothing")
+   T.store[out],T.store[key]=nil,nil
+   api.actions.reset()
+   api.unread_fills()
+  end
+  assert(sync==0,"no link or config lookup on the hook")
+  row.launch, Bare.look = launch, look
+  T.tern.now, T.tern.timer, T.tern.process.run = now, timer, run
   T.tern.getenv, T.tern.fs, T.tern.plugin.data = getenv, fs, data
   print("ok production: the active profile and main config decide whether the feed loads")
  end
@@ -406,19 +566,102 @@ function T.run(api)
  end
  api.restart_outdated(cx)
  R.restart_plan=plan
- -- The read just before omp stops: work the review did not name is new.
- local read=function() return {state="idle"} end
- local two=T.agents[2]
- two.stops="Its background job stops: make"
- assert(api.restart_reader({},read)(cx,2).new_work==true,"work that started after the confirm is new")
- assert(api.restart_reader({[2]=two.stops},read)(cx,2).new_work==false,"work the review named may stop")
- two.stops=nil
- assert(api.restart_reader({[2]="Its subagent stops"},read)(cx,2).new_work==false,"work that ended holds nothing")
- assert(api.restart_reader({},function() return nil end)(cx,2)==nil,"a failed read stays unknown")
- local before=two.state
- two.state="idle"
- assert(api.restart_reader({},function() return {state="working"} end,true)(cx,2).state=="idle","the palette's restart reads the corrected state")
- two.state=before
+ do
+  -- The poll has not committed: the plan sees an idle agent. The script
+  -- asks again only after taking the lock. Nothing here starts a process.
+  local Feed=require("../lib/feed")
+  local two=T.agents[2]
+  local before,process,cli,fs,decode=two.state,T.tern.process,T.store.cli,T.tern.fs,T.tern.json.decode
+  local file="/sessions/test_s2.jsonl"
+  two.state,two.omp_session_file,two.latest="idle",file,"19.8.1"
+  two.launch={pid=98,file=file,version="19.8.0",argv={"omp"},cwd=two.cwd}
+  local live={pane=2,cwd=two.cwd,state="idle",pid=98,omp_session_file=file}
+  local host={session={focused=function() return 2 end,tab_of=noop,pane=function() return {} end},
+   agents={get=noop,list=function() return {live} end},toast=noop}
+  local reply,hook
+  T.store.cli={path="/stub/tern"}
+  T.tern.fs={read=noop,list=function() return {} end}
+  T.tern.process={spawn=function(_,callbacks)
+   hook=callbacks
+   return {write=function(_,s) reply=s end,close_stdin=noop}
+  end}
+  local function check_lock(command,change,want)
+   reply,hook=nil,nil
+   command(host)
+   assert(hook and not reply,"the restart waits for the script's check")
+   change()
+   hook.stdout("check-idle",host)
+   assert(reply==want.."\n","expected "..want..", got "..tostring(reply))
+   hook.exit({status=13,stderr="refused"},host)
+  end
+  check_lock(api.restart_outdated,function() live.state="working" end,"busy")
+  live.state="idle"
+  check_lock(api.restart_outdated,function() live.omp_session_file="/sessions/test_new.jsonl" end,"changed")
+  live.omp_session_file=file
+  check_lock(T.commands["restart-agent"],function() live.pid=99 end,"changed")
+  live.pid=98
+  two.launch.shell=97
+  local feed={schema=1,writer="tern-radar-feed",session_id="s2",session_file=file,pid=98,pane=2,state="idle",
+   state_since=os.time()-100,turn={working=false,started_at=50},run={started_at=50,ended_at=60,will_continue=false}}
+  two.turn_started=50
+  T.tern.fs={read=function() return "feed" end}
+  T.tern.json.decode=function() feed.updated_at=os.time(); return feed end
+  check_lock(api.restart_outdated,function() feed.jobs={{status="running",label="make"}} end,"work")
+  local read=api.verbs.agent
+  local function verdict(named)
+   return api.restart_reader(named or {},read)(host,2,two)
+  end
+  assert(verdict({[2]="Its background job stops: make"})=="idle","work the review named may stop")
+  feed.jobs=nil
+  assert(verdict({[2]="Its subagent stops"})=="idle","work that ended holds nothing")
+  feed.subagents={{state="working",name="Review"}}
+  assert(verdict()=="work","a new subagent holds the restart")
+  feed.subagents=nil
+  feed.state="working"
+  assert(verdict()=="busy","the feed can see a new turn before Tern")
+  feed.state="idle"
+  feed.run.will_continue=true
+  assert(verdict()=="busy","an agent_end with a continuation is not the end")
+  feed.run.will_continue=false
+  feed.turn.working=true
+  assert(verdict()=="busy","the prompt has no completed turn yet")
+  feed.turn.working=false
+  feed.compactions={{state="waiting"}}
+  assert(verdict()=="busy","a pending compaction survives the lock wait")
+  feed.compactions=nil
+  feed.sends={{state="held"}}
+  assert(verdict()=="busy","a follow-up is pending")
+  feed.sends=nil
+  local old=table.clone(feed)
+  old.pid,old.state,old.updated_at=99,"working",os.time()
+  local files={"s2.json"}
+  T.tern.fs={list=function() return files end,read=function(path)
+   return if string.find(path,"other.json",1,true) then '{"pane":2,"pid":98}' else '{"pane":2,"pid":99}'
+  end}
+  T.tern.json.decode=function(raw) return if string.find(raw,"99",1,true) then old else feed end
+  assert(verdict()=="idle","a fresh file left by the previous process cannot block an idle restart")
+  feed.session_id,feed.session_file,feed.updated_at="other","/sessions/test_other.jsonl",old.updated_at-1
+  table.insert(files,"other.json")
+  assert(verdict()=="changed","the old process cannot mask a /resume by the current process")
+  feed.session_id,feed.session_file="s2",file
+  T.tern.json.decode=function() feed.updated_at=os.time(); return feed end
+  T.tern.fs={read=function() return "feed" end}
+  live.state="working"
+  assert(verdict()=="busy","a stale idle feed does not excuse a new working spell")
+  Feed.refused(2,os.time())
+  Feed.settle(2,feed,"working",os.time())
+  assert(verdict()=="idle","a prompt omp refused never started a turn")
+  live.progress={state="indeterminate"}
+  assert(verdict()=="busy","real progress overrides the refused prompt")
+  live.progress=nil
+  feed.turn.started_at=70
+  assert(verdict()=="changed","a later completed turn is not the refused prompt")
+  Feed.settle(2,nil,"idle",os.time())
+  assert(api.restart_reader({},function() return nil end)(host,2,two)=="unknown","a failed read stays unknown")
+  api.verbs.agent=read
+  two.state,two.launch,two.latest,two.omp_session_file,two.turn_started=before,nil,nil,nil,nil
+  T.tern.process,T.store.cli,T.tern.fs,T.tern.json.decode=process,cli,fs,decode
+ end
  T.jumps={}
  api.back(cx); assert(api.back_pane()==1 and #T.jumps==0,"hidden back target remains stored without a jump")
  local notices,sounds=T.notices,T.sounds
@@ -554,6 +797,74 @@ function T.run(api)
   and T.store.settings==saved,"a stale request for File cannot reuse a path the other roster cleared")
  assert(saved.mark_icons.same=="terminal" and saved.display_names.same=="Renamed" and saved.colors==nil,
   "changing just the kind and path keeps inactive icon and title")
+ do
+  -- This window knows only a subset of the settings another version wrote.
+  other_wrote("settings",table.freeze({
+   palette="future",other_lanes="outline",quiet=true,arrival_banner=false,
+   mark_kinds=table.freeze({next="monogram"}),display_names={next="  Keep spacing  "},
+   pins={next={rank=2},old=true},primary={next={path="/work"},old="/old"},
+  }))
+  api.change_setting(cx,"sound",true)
+  local raw=T.store.settings
+  assert(raw.sound and raw.palette=="future" and raw.other_lanes=="outline" and raw.arrival_banner==false
+   and raw.classify_model==nil,"a sound change neither normalizes other choices nor writes absent defaults")
+  api.change_setting(cx,"appearance",{project="here",kind="initial",label="Here"})
+  api.change_setting(cx,"pins",{here=true},C.built_on("pins",{old=true}))
+  api.change_setting(cx,"primary",{here="/here"},C.built_on("primary",{old="/old"}))
+  raw=T.store.settings
+  assert(raw.mark_kinds.here=="initial" and raw.mark_kinds.next=="monogram" and raw.display_names.next=="  Keep spacing  ",
+   "editing one project preserves other raw entries in the same maps")
+  assert(raw.pins.here and not raw.pins.old and raw.pins.next.rank==2 and raw.primary.here=="/here"
+   and raw.primary.old==nil and raw.primary.next.path=="/work","only visible pins and folders can be removed")
+  api.change_setting(cx,"other_lanes","dim")
+  assert(T.store.settings.other_lanes=="dim" and T.store.settings.palette=="future","an explicit change replaces the unknown choice")
+  other_wrote("settings",{actions={
+   {label="A",prompt="one",when={"turn","future"},mode="later",extra={id=1}},
+   {kind="future row"},
+   {label="B",prompt="two",when={"done"},extra={id=2}},
+  }})
+  local list=C.read_actions(T.store.settings)
+  local base=C.built_on("actions",list)
+  list[1].prompt="changed"
+  api.change_setting(cx,"actions",list,base)
+  raw=T.store.settings.actions
+  assert(raw[1].prompt=="changed" and raw[1].mode=="later" and raw[1].when[2]=="future"
+   and raw[1].extra.id==1 and raw[2].kind=="future row" and raw[3].extra.id==2,"editing a prompt preserves unread action data")
+  local count=writes
+  api.change_setting(cx,"actions",list,base)
+  assert(writes==count,"the visible result already matches even with extra stored fields")
+  api.change_setting(cx,"actions",{list[2],list[1]},C.built_on("actions",list))
+  raw=T.store.settings.actions
+  assert(raw[1].label=="B" and raw[1].extra.id==2 and raw[3].label=="A" and raw[3].extra.id==1 and raw[3].mode=="later",
+   "metadata follows the action when the list moves")
+  list=C.read_actions(T.store.settings)
+  list[2].when={"asks"}
+  api.change_setting(cx,"actions",list)
+  raw=T.store.settings.actions
+  assert(raw[3].when[1]=="asks" and raw[3].when[2]=="future" and raw[3].mode=="later",
+   "an older block can change known states without removing a newer state")
+  list=C.read_actions(T.store.settings)
+  api.change_setting(cx,"actions",{list[2],list[2]},C.built_on("actions",list))
+  raw=T.store.settings.actions
+  assert(raw[1].extra.id==2 and raw[3].extra.id==1 and raw[3].mode=="later",
+   "editing an action to match another does not swap their metadata")
+  -- Two actions look the same; only the unread data tells them apart.
+  local first={label="Twin",prompt="same",when={"turn"},extra={id=1}}
+  local second={label="Twin",prompt="same",when={"turn"},extra={id=2}}
+  other_wrote("settings",{actions={first,{kind="future row"},second}})
+  list=C.read_actions(T.store.settings)
+  api.change_setting(cx,"actions",{list[2]},C.built_on("actions",list),{remove=1})
+  raw=T.store.settings.actions
+  assert(#raw==2 and raw[1].kind=="future row" and raw[2].extra.id==2,"the action that survives a deletion keeps its own metadata")
+  list=C.read_actions(T.store.settings)
+  api.change_setting(cx,"actions",{list[1],list[1]},C.built_on("actions",list),{insert=1,row=first})
+  raw=T.store.settings.actions
+  assert(#raw==3 and raw[2].extra.id==1 and raw[3].extra.id==2,"Undo restores the removed row beside its twin")
+  list=C.read_actions(T.store.settings)
+  api.change_setting(cx,"actions",{list[1],list[2],{label="New",prompt="new",when={"turn"}}},C.built_on("actions",list),{insert=3,row=first})
+  raw=T.store.settings.actions
+  assert(#raw==4 and raw[4].label=="New" and raw[4].extra==nil,"a row that is not the restored action is not stored")
+ end
  T.tern.kv.set=set
  print("ok production: widget, chrome, head chord, all jump routes, raw claims, hidden sound, Q5, export and lease")
  do
@@ -620,6 +931,49 @@ function T.run(api)
   api.cross_serving(9,ms-31000)
   api.wind_down(wcx,9,true)
   assert(not api.cross_serving(9) and #forgot==3,"a remote service that ends keeps the records")
+  -- A roster reload drops the send record, but the remote key still
+  -- holds its timed-out claim. Only another roster runs after teardown.
+  local remote=C.window_ack_key(9,here)
+  local fp=api.actions.fingerprint("same message")
+  local receipt={fp=fp,at=99,state="taken",via="message"}
+  local function send(id,state)
+   return {status=state,at=100,gen="w",dispatch={draft=id,pane=5,text_fp=fp,state=state,
+    gen="w",prompt=true,omp_session="s5",floor=98,deadline=100+C.TIME.receipt_timeout_s}}
+  end
+  local timeout=send("9.b.1","unconfirmed")
+  timeout.dispatch.receipt,timeout.dispatch.watch_until=receipt.at,100+2*C.TIME.receipt_timeout_s
+  T.store[remote]={schema=C.SCHEMA,window=here,gen="w",acks={["9.b.1"]=timeout}}
+  local ctx={window=here,gen="w",now=101,roster_pane=9,agents={{pane=5,omp_session="s5"}},
+   verbs={delivery_error=function() return nil end,receipts=function() return {receipt} end}}
+  api.actions.handle(nil,{schema=C.SCHEMA,block=9,gen="reloaded",records={}},T.store[remote],ctx)
+  api.cross_serving(9,ms-31000)
+  api.wind_down(wcx,9,true)
+  assert(T.store[remote]==nil,"the remote ack key goes when its roster closes")
+  ctx.roster_pane=10
+  local other={schema=C.SCHEMA,window=here,gen="w",acks={["10.b.1"]=send("10.b.1","confirming")}}
+  local function check_receipt(now)
+   ctx.now=now
+   other=api.actions.handle(nil,nil,other,ctx)
+   other=api.actions.tick(nil,other,ctx)
+   return other.acks["10.b.1"].status
+  end
+  assert(check_receipt(101)=="confirming","another roster cannot reuse the closed roster's receipt during replay")
+  assert(check_receipt(101+C.TIME.action_expiry_s)=="sent","another roster releases the expired claim without a pass for the closed roster")
+  api.actions.reset()
+  -- If the roster comes back with its old send still in the outbox,
+  -- the claim is live again even before a new key has an answer.
+  T.store[remote]={schema=C.SCHEMA,window=here,gen="w",acks={["9.b.1"]=timeout}}
+  api.cross_serving(9,ms-31000)
+  api.wind_down(wcx,9,true)
+  ctx.roster_pane=9
+  local recovered=outbox()
+  recovered.gen="reloaded"
+  api.actions.handle(nil,recovered,nil,ctx)
+  ctx.roster_pane=10
+  other.acks["10.b.1"]=send("10.b.1","confirming")
+  other.acks["10.b.1"].dispatch.deadline=ctx.now+C.TIME.receipt_timeout_s
+  assert(check_receipt(ctx.now+1)=="confirming","a recovering roster still owns its receipt after one reload")
+  api.actions.reset()
   api.actions.forget=forget
   T.store[C.BLOCKS_KEY],T.store[out],T.store[ack],T.store[list],T.store[C.closed_key("main")]=nil,nil,nil,nil,nil
   T.tern.now=clock
@@ -650,10 +1004,10 @@ function T.run(api)
   local here=C.window_name("main")
   local fcx={window_key=function() return "main" end,session={pane=function(_,pane) if pane==9 and not open then return nil end return {} end,
    panes=function() return {} end,focused=function() return nil end,surface=function() return nil end,event=function() end}}
-  local function submit(id)
+  local function submit(id,window)
    shown,sent,open=form(),{},true
    T.store[C.ack_key(9)]=nil
-   T.store[C.out_key(9)]={schema=C.SCHEMA,block=9,gen="b",records={{id=id,gen="b",act="answer",at=os.time(),pane=1,
+   T.store[C.out_key(9)]={schema=C.SCHEMA,block=9,gen="b",records={{id=id,gen="b",act="answer",at=os.time(),pane=1,window=window,
     identity={pane=1,cwd=asker.cwd,state="waiting_input",since=asker.since},
     payload={question="q",step="question",form={ask="v",tabs={""},changes={
      {t=1,j=1,f=0,kind="one",multi=false,picks={2},off={},notes={},labels={"Stable","Beta"}}}}}}}}
@@ -671,12 +1025,68 @@ function T.run(api)
   submit("9.b.2")
   api.wind_down(fcx,9); api.wind_down(fcx,9); api.wind_down(fcx,9)
   assert(#sent==2 and sent[2]=="submit","the action loop goes on with it")
-  -- The roster moved to another window: it stays in the registry, and that
-  -- window fills the form.
-  submit("9.b.3")
+  -- Only the roster moves. The chase sees it leave before its next list,
+  -- and the fallback loop sees the new home before it confirms Submit.
+  local returned=C.window_ack_key(9,here)
   T.store[C.BLOCKS_KEY]={panes={9}}
+  T.store[C.list_key(9)]={gen=api.owner(),rev=1,window=here}
+  submit("9.b.4",here)
+  local records=T.store[C.out_key(9)].records
+  local other=table.clone(records[1])
+  other.id,other.window="9.b.5",nil
+  table.insert(records,other)
+  api.act_now(fcx,9)
+  assert(#sent==2 and sent[2]=="submit" and T.store[returned]==nil,"the agent's window submits while the roster moves")
+  local home={schema=C.SCHEMA,window="other",gen="theirs",acks={}}
+  T.store[C.ack_key(9)]=home
+  T.store[C.list_key(9)]={gen="theirs",rev=2,window="other"}
+  api.wind_down(fcx,9)
+  api.act_now(fcx,9)
+  api.wind_down(fcx,9)
+  local final=T.store[returned].acks
+  assert(#sent==2 and final["9.b.4"].status=="done" and final["9.b.5"]==nil and T.store[C.ack_key(9)]==home,
+   "the original window answers once on its own key and leaves the new home's records alone")
+  assert(api.cross_serving(9),"the return key has a cleanup owner with All windows off")
+  api.cross_serving(9,T.tern.now()-C.TIME.list_stale_s*1000)
+  api.wind_down(fcx,9,true)
+  assert(T.store[returned]==nil and T.store[C.ack_key(9)]==home,"the return key expires without deleting the new home's ack")
+  do
+   -- The first write of the final ack fails after the move: the next step
+   -- writes it, with no second Submit.
+   submit("9.b.7",here)
+   T.store[C.ack_key(9)]=home
+   api.act_now(fcx,9)
+   local set=T.tern.kv.set
+   T.tern.kv.set=function(k,v) if k==returned then error("disk full") end set(k,v) end
+   local wrote=pcall(api.wind_down,fcx,9)
+   T.tern.kv.set=set
+   assert(not wrote and T.store[returned]==nil and #sent==2,"the final ack's write failed after Submit")
+   api.wind_down(fcx,9)
+   assert(T.store[returned].acks["9.b.7"].status=="done" and T.store[C.ack_key(9)]==home,"the moved roster still gets the final ack")
+   api.wind_down(fcx,9)
+   assert(#sent==2 and sent[2]=="submit","omp gets Submit once")
+   api.cross_serving(9,T.tern.now()-C.TIME.list_stale_s*1000)
+   api.wind_down(fcx,9,true)
+   assert(T.store[returned]==nil,"a stored final ack does not hold the return key")
+  end
+  -- A roster can return between Submit and its receipt. A second delivery
+  -- of the same outbox, even with its ack lost, cannot submit again.
+  submit("9.b.6",here)
+  api.wind_down(fcx,9)
+  open=true
+  api.act_now(fcx,9)
+  assert(T.store[C.ack_key(9)].acks["9.b.6"].status=="done","the home route takes the receipt when the roster returns")
+  T.store[C.ack_key(9)]=nil
+  shown=form()
+  api.act_now(fcx,9)
+  assert(#sent==2 and sent[2]=="submit" and T.store[C.ack_key(9)].acks["9.b.6"].status=="done","a lost ack does not replay the form")
+  api.act_now(fcx,9)
+  api.cross_serving(9,T.tern.now()-C.TIME.list_stale_s*1000)
+  api.wind_down(fcx,9,true)
+  -- An older block without a window on its record only reads home acks.
+  submit("9.b.3")
   api.act_now(fcx,9); api.wind_down(fcx,9)
-  assert(#sent==1 and T.store[C.ack_key(9)]==nil,"a moved roster's form is left to its new window, with no ack of this one")
+  assert(#sent==1 and T.store[C.ack_key(9)]==nil,"the old window does not write another home's ack")
   -- It closed with no `pane_closed`: reported after 4 s, unless its list names
   -- another window.
   T.store[C.closed_key("main")]=nil
@@ -755,6 +1165,233 @@ function T.run(api)
   T.tern.kv.get,T.tern.kv.set=get,set
   F.poll=focus_poll
   print("ok production: a failed read of since writes nothing, and an empty poll keeps the history")
+ end
+ do
+  -- The form's explicit off beats a configured create. A caller without the
+  -- choice inherits it. Concurrent tabs must keep different overlays.
+  local fs,data=T.tern.fs,T.tern.plugin.data
+  local files,fail={},true
+  T.tern.plugin.data="/config-test"
+  T.tern.fs={exists=function(path) return files[path]~=nil end,read=function(path) return files[path] end,mkdir=noop,
+   write=function(path,text) if fail then error("disk full") end files[path]=text end}
+  local command,why=api.start_command({worktree=false})
+  assert(command==nil and string.find(why,"disk full",1,true),"a failed overlay must not fall back to create")
+  fail=false
+  local off=assert(api.start_command({worktree=false}))
+  local on=assert(api.start_command({worktree=true}))
+  local function setting(cmd)
+   local path=string.match(cmd,"^omp %-%-config (.+)$")
+   if not path then assert(cmd=="omp"); return "create" end -- the inherited setting
+   return string.match(assert(files[path]),'^worktree:\n  onStart: "?([%a]+)"?\n$')
+  end
+  assert(setting(off)=="off" and setting(on)=="create" and setting(api.start_command({worktree=false}))=="off")
+  assert(setting(api.start_command({}))=="create" and api.start_command(nil)=="omp")
+  T.tern.fs,T.tern.plugin.data=fs,data
+ end
+ do
+  local C=require("../lib/contracts")
+  local J=require("./helpers/json")
+  local fs,json,data,move=T.tern.fs,T.tern.json,T.tern.plugin.data,api.verbs.to_project
+  local path="/resume-data/"..C.fills_file("main")
+  local hash=api.actions.sha256
+  api.actions.sha256=require("./helpers/fake_sha256")
+  local files={["/work/."]=true,["/past.jsonl"]="session"}
+  local ready,fail,copied,notice=false,false,nil,nil
+  local opened,edits={},{}
+  T.tern.plugin.data="/resume-data"
+  T.tern.json={encode=J.encode,decode=J.decode,null=json.null,array=json.array}
+  T.tern.fs={exists=function(p) return files[p]~=nil end,read=function(p) return files[p] end,mkdir=noop,
+   remove=function(p) files[p]=nil end,
+   write=function(p,text)
+    if fail and p==path..".new" then error("disk full") end
+    files[p]=text
+   end}
+  api.verbs.to_project=noop
+  local field={id="input",k="editor",p={text="existing"}}
+  local line={k="row",p={role="omp.composer.line"},c={field}}
+  local dock={main={k="col",c={{k="col",p={role="omp.editor"},c={line}}}}}
+  local fcx={window_key=function() return "main" end,copy=function(_,text) copied=text end,toast=function(_,_,_,why) notice=why end,
+   layout={new_tab=function(_,opts) table.insert(opened,opts) return 7000+#opened end},
+   session={pane=function() return {} end,panes=function() return {} end,focused=noop,
+    surface=function(_,_,opts) return if ready and opts.root=="dock" then dock else nil end,
+    event=function(_,pane,ev)
+     if pane~=91 then
+      assert(ev.ev=="edit","a resume never submits the message")
+      table.insert(edits,{pane=pane,text=ev.text})
+      field.p.text=ev.text
+     end
+    end}}
+  local out,key=C.out_key(91),C.ack_key(91)
+  local function reload() api.actions.reset(); api.unread_fills() end
+  local function step()
+   api.act_now(fcx,91)
+   return T.store[key].acks[T.store[out].records[1].id]
+  end
+  local function resume(n,payload)
+   T.store[out]={schema=C.SCHEMA,block=91,gen="b",records={{id="91.b."..n,gen="b",act="resume",at=os.time(),payload=payload}}}
+   return step()
+  end
+  reload()
+  local missing=resume(1,{cwd="/work",file="/missing.jsonl",text="keep this"})
+  assert(#opened==0 and missing.status=="failed" and string.find(missing.detail,"/missing.jsonl",1,true))
+  assert(copied=="keep this" and string.find(notice,"/missing.jsonl",1,true),"a missing file returns the draft and the reason")
+  for i,text in {"keep through reload","kept in a spill file"} do
+   local payload={cwd="/work",file="/past.jsonl",text=text}
+   if i==2 then
+    local spill="/resume-data/outbox/send-1-test-91.b.3.txt"
+    payload.text,payload.spill=nil,{field="text",path=spill,bytes=#text}
+    files[spill]=text
+   end
+   field.p.text,ready,fail="existing",false,true
+   local ack=resume(i+1,payload)
+   assert(#opened==i and opened[i].command=="omp --resume /past.jsonl" and #edits==i-1)
+   assert(ack.status=="confirming" and files[path]==nil and not string.find(J.encode(ack),text,1,true),
+    "a failed save keeps the outbox, without a second copy of the text in the ack")
+   reload()
+   if i==1 then
+    fail=false
+    ack=step()
+    assert(#opened==1 and J.decode(files[path])["7001"].text==text,"a window reload recovers the message without a second launch")
+    assert(ack.status=="done" and ack.detail=="7001","the roster can drop the draft once it is durable")
+    T.store[out].records={}
+    reload()
+    ready=true
+    api.act_now(fcx,91)
+   else
+    T.store[out].gen="new" -- the roster adopted the old record too
+    assert(step().status=="confirming","the old record still owns its spill while the store is down")
+    ready=true
+    ack=step()
+    assert(ack.status=="done" and ack.detail=="7002","delivery also releases the record without waiting for the store")
+    reload()
+    step()
+   end
+   assert(#opened==i and #edits==i and edits[i].pane==7000+i and edits[i].text=="existing\n\n"..text)
+   assert(not api.actions.watching() and files[path]==nil and files[path..".new"]==nil,"no saved message remains after delivery")
+  end
+  -- The composer has the message, but no store hears of it before a reload.
+  for n,change in {"unchanged","replaced","prefix"} do
+   local edited=change~="unchanged"
+   local text,tabs,before="put in once "..n,#opened,#edits
+   field.p.text,ready,fail="existing",false,true
+   local id=3+n
+   assert(resume(id,{cwd="/work",file="/past.jsonl",text=text}).status=="confirming")
+   ready,copied,notice=true,nil,nil
+   local set=T.tern.kv.set
+   T.tern.kv.set=function(k,v)
+    if k==key and v~=nil and v.acks["91.b."..id].status=="done" then error("kv is down") end
+    set(k,v)
+   end
+   local stored=pcall(step)
+   T.tern.kv.set=set
+   assert(not stored and #edits==before+1,"the message went in and its last ack was lost")
+   if edited then field.p.text=if change=="prefix" then "different\n\n"..text else "my own words" end
+   local held=field.p.text
+   reload()
+   local ack=step()
+   assert(#opened==tabs+1 and #edits==before+1 and field.p.text==held,"a reload neither resumes nor puts the message in again")
+   assert(ack.status=="done" and not api.actions.watching(),"the launch still ends")
+   assert(copied==(if edited then text else nil) and (notice~=nil)==edited,"a message the composer no longer shows is on the clipboard")
+  end
+  do
+   -- The kept copy could not be removed after the message went in.
+   local before,remove=#edits,T.tern.fs.remove
+   field.p.text,ready,fail,copied="existing",false,false,nil
+   assert(resume(7,{cwd="/work",file="/past.jsonl",text="kept, then put in"}).status=="done")
+   T.tern.fs.remove=function() error("read-only") end
+   ready=true
+   step()
+   assert(#edits==before+1 and files[path]~=nil)
+   T.tern.fs.remove=remove
+   reload()
+   step()
+   assert(#edits==before+1 and copied==nil and files[path]==nil,"a kept copy left behind does not go in again")
+  end
+  do
+   -- A claim is not an edit. The original field already contains the draft.
+   local event,before=fcx.session.event,#edits
+   field.p.text,ready,fail,copied="wishlist",true,true,nil
+   fcx.session.event=function(self,pane,ev)
+    if ev.ev=="edit" then error("editor closed") end
+    event(self,pane,ev)
+   end
+   assert(resume(8,{cwd="/work",file="/past.jsonl",text="list"}).status=="confirming")
+   fcx.session.event=event
+   reload()
+   local set=T.tern.kv.set
+   T.tern.kv.set=function(k,v)
+    if k==key then error("cannot save the rescue claim") end
+    set(k,v)
+   end
+   local ok,ack=pcall(step)
+   T.tern.kv.set=set
+   assert(ok and ack.status=="confirming" and copied==nil and api.actions.watching(),"a failed rescue claim retains the draft")
+   assert(step().status=="done" and copied=="list" and field.p.text=="wishlist" and #edits==before,
+    "a substring in the unchanged field cannot confirm an edit")
+  end
+  do
+   -- The file owns the message, but the outbox never got its final ack.
+   local set,before,tabs=T.tern.kv.set,#edits,#opened
+   ready,fail,copied=false,false,nil
+   T.tern.kv.set=function(k,v)
+    if k==key and v.acks["91.b.11"].status=="done" then error("lost final ack") end
+    set(k,v)
+   end
+   local stored=pcall(resume,11,{cwd="/work",file="/past.jsonl",text="still waiting"})
+   T.tern.kv.set=set
+   assert(not stored and T.store[key].acks["91.b.11"].status=="confirming")
+   local saved=J.decode(files[path])
+   saved[tostring(7000+#opened)].at=os.time()-api.actions.START_WATCH_S-1
+   files[path]=J.encode(saved)
+   reload()
+   T.tern.kv.set=function(k,v)
+    if k==key then error("cannot mark the outbox") end
+    set(k,v)
+   end
+   local ok=pcall(step)
+   T.tern.kv.set=set
+   assert(not ok and copied==nil and files[path]~=nil,"the file survives the failed claim")
+   reload()
+   ready,field.p.text=true,"new draft"
+   local copy=fcx.copy
+   fcx.copy=function() error("clipboard unavailable") end
+   ok=pcall(step)
+   fcx.copy=copy
+   assert(not ok and copied==nil and files[path]~=nil,"a failed copy keeps the saved message")
+   reload()
+   local remove=T.tern.fs.remove
+   T.tern.fs.remove=function() error("read-only") end
+   assert(step().status=="done" and copied=="still waiting" and files[path]~=nil)
+   T.tern.fs.remove=remove
+   copied="later clipboard"
+   reload()
+   assert(step().status=="done" and copied=="later clipboard" and not api.actions.watching() and files[path]==nil)
+   assert(#opened==tabs+1 and #edits==before and field.p.text=="new draft","only the clipboard fallback retries")
+  end
+  for n,available in {false,true} do
+   local before=#edits
+   ready,fail,copied=false,true,nil
+   local ack=resume(8+n,{cwd="/work",file="/past.jsonl",text="recover once"})
+   assert(ack.status=="confirming")
+   ack.at=os.time()-api.actions.START_WATCH_S-1
+   reload()
+   local set=T.tern.kv.set
+   T.tern.kv.set=function(k,v)
+    if k==key and v.acks["91.b."..(8+n)].status=="done" then error("lost the last ack") end
+    set(k,v)
+   end
+   local stored=pcall(step)
+   T.tern.kv.set=set
+   assert(not stored and copied=="recover once","the timeout returned the draft before the final ack failed")
+   field.p.text,ready,copied="recover once",available,"new clipboard"
+   reload()
+   assert(step().status=="done" and not api.actions.watching() and #edits==before and copied=="new clipboard",
+    "a reload after timeout neither edits the field nor replaces the clipboard")
+  end
+  api.actions.sha256=hash
+  T.store[out],T.store[key]=nil,nil
+  T.tern.fs,T.tern.json,T.tern.plugin.data,api.verbs.to_project=fs,json,data,move
+  reload()
  end
  do
   -- The waiting messages of resumed sessions are written whole or not at all.

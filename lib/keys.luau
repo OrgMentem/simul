@@ -191,7 +191,7 @@ local KEYS: { Key } = {
 	{ scope = "settings sheet", keys = { "⇥" }, label = "Switch quick action fields", when = "sheet:settings-field" },
 	{ scope = "settings sheet", keys = { "↑", "↓" }, label = "Choose classifier role or model", when = "sheet:settings-model" },
 	{ scope = "keys sheet", keys = { "esc" }, label = "Close (also ?)", act = "sheet-cancel", when = "sheet:keys" },
-	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "Cancel or confirm (starts on confirm)", when = "sheet:confirm" },
+	{ scope = "confirm sheets", keys = { "⇥", "←", "→" }, label = "Switch buttons (m menu: Cancel first)", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "⏎" }, label = "Do the chosen button", act = "sheet-confirm", when = "sheet:confirm" },
 	{ scope = "confirm sheets", keys = { "esc" }, label = "Cancel", act = "sheet-cancel", when = "sheet:confirm" },
 	{ scope = "new agent sheet", keys = { "↑", "↓", "←", "→" }, label = "Choose", when = "sheet:new-list" },

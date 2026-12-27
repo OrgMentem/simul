@@ -368,7 +368,10 @@ done
 # The newest 100 failed operations (more are read at the end, while time
 # remains) and the queue.
 get "/operations?status=failed&limit=100&offset=0" "$tmp/page0" || fail "reading the failed operations failed: $(why "$tmp/page0")"
-jq -e '(.operations | type == "array") and all(.operations[]; .created_at | type == "string")' "$tmp/page0" >/dev/null 2>&1 \
+failed_page_def="$epoch_def"'
+	def failed_page: (.operations | type == "array") and all(.operations[];
+		(.created_at | epoch | type == "number") and ((.operation_type // .task_type // "other") | type == "string"));'
+jq -se "$failed_page_def"' .[0] | failed_page' "$tmp/page0" >/dev/null 2>&1 \
 	|| fail "the operations answer is out of shape"
 get "/operations?status=pending&limit=1" "$tmp/pending" || fail "reading the queued operations failed: $(why "$tmp/pending")"
 jq -e '.total | type == "number"' "$tmp/pending" >/dev/null 2>&1 || fail "the operations answer is out of shape"
@@ -566,12 +569,10 @@ while [ -z "$act" ] && jq -s -e --argjson cut "$cut" "$epoch_def"'
 	budget=$((DEADLINE_S - ($(date +%s) - started) - 3))
 	if [ -z "$prev" ] || [ "$off" -ge 990 ] || [ "$budget" -lt 1 ] \
 		|| ! get "/operations?status=failed&limit=100&offset=$off" "$tmp/page" $((budget < 5 ? budget : 5)) \
-		|| ! jq -s -e --arg prev "$prev" --slurpfile seen "$tmp/failed" "$epoch_def"'
+		|| ! jq -s -e --arg prev "$prev" --slurpfile seen "$tmp/failed" "$failed_page_def"'
 			($seen | map(.operation_id // .id | strings | { key: ., value: true }) | from_entries) as $counted
-			| length == 1 and (.[0] | (.operations | type == "array") and (.operations[0] | .operation_id // .id) == $prev
-			and (.operations[1:] | map(.operation_id // .id) | all(type == "string") and (unique | length) == length and all($counted[.] | not))
-			and all(.operations[]; ((.created_at | epoch) | type == "number")
-				and ((.operation_type // .task_type // "other") | type == "string")))' "$tmp/page" >/dev/null 2>&1; then
+			| length == 1 and (.[0] | failed_page and (.operations[0] | .operation_id // .id) == $prev
+			and (.operations[1:] | map(.operation_id // .id) | all(type == "string") and (unique | length) == length and all($counted[.] | not)))' "$tmp/page" >/dev/null 2>&1; then
 		break
 	fi
 	jq -c '.operations[1:][]' "$tmp/page" >>"$tmp/failed"

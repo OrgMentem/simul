@@ -22,9 +22,12 @@ local Remote = {
 	WINDOW_S = 120,
 	-- A clock further off than this is not corrected: every age on the card
 	-- would be wrong by as much.
-	SKEW_S = 30,
+	SKEW_S = RemoteClock.SKEW_S,
 	-- A transcript read that no window took, or brought back, by then failed.
 	READ_MS = 12000,
+	-- No answer is under way longer: a window waits 5 s for the host and 5 s
+	-- for this half (lib/remote_window.luau SEND_MS).
+	LATE_MS = 15000,
 	PREFIX = "remote:",
 	-- omp's own feeds nest 6 levels. Tern stores no value nested over 127.
 	DEPTH = 16,
@@ -34,9 +37,16 @@ local Remote = {
 
 type Session = { cursor: string, raw: string, ask: string?, live: boolean?, live_at: number, at: number } -- `at`: when `raw` came (`api.now`)
 type Read = { token: string, session: string, offset: number, id: string?, deadline: number, window: string?, done: (any) -> () }
+-- The newest answer about a session: its place among those of `service` (nil:
+-- an older package, which has only the host's clock), and when it came (`api.now`).
+type Seen = { order: number, service: string?, at: number }
 type Host = {
 	windows: { [string]: { at: number, panes: { [number]: string } } },
 	sessions: { [string]: Session },
+	observed: { [string]: Seen },
+	service: string?, -- the load of the host's service that answers now
+	service_at: number?, -- last reply from that load, in api.now time
+	retired: { [string]: number }, -- the ones before it, and when each went
 	clock: RemoteClock.Clock,
 	reader: any,
 	read: Read?,
@@ -56,7 +66,7 @@ local KEEP = set("schema writer session_id session_file cwd pid omp_version boun
 	.. "forked_from forked_copy inbox state state_since wait compacting retrying run step turn tree dialog ask_file tool tools tools_full_omitted "
 	.. "todo jobs jobs_other subagents subagents_live usage cache context composer prediction sphere_policy idle_compaction "
 	.. "model model_role cycle_role role_overrides effort effort_configured images spotlight keys")
-local KEEP_TURN = set("started_at working work prompt prompt_from guest start_irc say say_at needs_you last replies items items_omitted items_whole "
+local KEEP_TURN = set("started_at working work prompt prompt_id prompt_from guest start_irc say say_at needs_you last replies items items_omitted items_whole "
 	.. "answers answers_at answers_after answers_timed_out answers_cancelled")
 
 local function deeper(value: any, left: number): boolean
@@ -137,7 +147,7 @@ function Remote.new(api: any): any
 	end
 
 	local function new_host(): Host
-		local host = { windows = {}, sessions = {}, clock = RemoteClock.new(), read = nil } :: any
+		local host = { windows = {}, sessions = {}, observed = {}, retired = {}, clock = RemoteClock.new(), read = nil } :: any
 		host.reader = Feed.new({
 			dir = "remote",
 			read = function(path: string, limit: number): string
@@ -201,8 +211,8 @@ function Remote.new(api: any): any
 					out[pane] = { path = Remote.PREFIX .. file, host = key, session = session, pane = pane }
 				end
 			end
-			for session in host.sessions do
-				if not wanted[session] then host.sessions[session] = nil end
+			for session in host.observed do
+				if not wanted[session] then host.sessions[session], host.observed[session] = nil, nil end
 			end
 			if next(host.windows) == nil then
 				local read = host.read
@@ -238,22 +248,33 @@ function Remote.new(api: any): any
 		end
 	end
 
-	-- As Feed's reader: the fresh feed of a live omp and its change key. Its
-	-- write time, its state's start and its last branch move are in this machine's time, which they
-	-- are compared with; the turn's own times stay the host's (they compare
-	-- with its transcript's).
+	-- As Feed's reader: the fresh feed of a live omp and its change key.
+	-- Move the times compared with this machine's clock on a copy. The
+	-- reader reuses its decoded feed, and the turn still compares with the
+	-- host's transcript.
 	function self.read(row: Row, now: number): (any, string?)
 		local host = hosts[row.host]
-		if host == nil or math.abs(skew(host)) > Remote.SKEW_S then return nil, nil end
+		if host == nil or host.sessions[row.session] == nil or math.abs(skew(host)) > Remote.SKEW_S then return nil, nil end
 		local value, key = host.reader:read(row.path, host_now(host, now))
 		if value == nil then return nil, nil end
 		Far.compacted[row.pane] = value.compacted
 		local out: any = Kv.shallow(value)
-		out.updated_at = math.min(now, value.updated_at + skew(host))
-		if type(value.state_since) == "number" then out.state_since = math.min(now, value.state_since + skew(host)) end
+		local by = skew(host)
+		out.updated_at = math.min(now, value.updated_at + by)
+		if type(value.state_since) == "number" then out.state_since = math.min(now, value.state_since + by) end
 		if type(value.tree) == "table" then
 			out.tree = Kv.shallow(value.tree)
-			out.tree.at = math.min(now, value.tree.at + skew(host))
+			out.tree.raw_at = value.tree.at -- The history stamp must not move when the clock offset changes.
+			out.tree.at = math.min(now, value.tree.at + by)
+		end
+		if by ~= 0 then
+			if type(value.written_at) == "number" then out.written_at = value.written_at + by end
+			if type(value.cache) == "table" then
+				out.cache = Kv.shallow(value.cache)
+				out.cache.at = value.cache.at + by
+			end
+			-- The host republishes the cache only on a change or a heartbeat.
+			if key ~= nil then key ..= ":" .. tostring(by) end
 		end
 		-- Its settings and keys are its own: no reader takes them for this machine's.
 		out.remote = true
@@ -301,17 +322,62 @@ function Remote.new(api: any): any
 		return out
 	end
 
-	local function take(host: Host, answer: any, now: number)
+	local function started(service: string): number?
+		local stamp = string.match(service, "^m(%d+%.%d+)%.")
+		return tonumber(stamp)
+	end
+
+	local function take(host: Host, wanted: { [string]: boolean }, answer: any, now: number)
 		if type(answer) ~= "table" or answer.v ~= Service.VERSION or type(answer.now) ~= "number" or type(answer.sessions) ~= "table" then return end
+		local at = api.now()
+		local service = if type(answer.service) == "string" and #answer.service <= 100 then answer.service else nil
+		for id, left in host.retired do
+			if at - left >= Remote.LATE_MS then host.retired[id] = nil end
+		end
+		if service ~= nil then
+			local current = host.service
+			if service ~= current then
+				if host.retired[service] ~= nil then return end
+				if current ~= nil then
+					-- Another window can deliver the old load's first reply
+					-- after the new one. A reboot resets the clock, so compare
+					-- only while a late reply can still arrive.
+					if host.service_at ~= nil and at - host.service_at < Remote.LATE_MS then
+						local incoming, held = started(service), started(current)
+						if incoming ~= nil and held ~= nil and incoming < held then return end
+					end
+					host.retired[current] = at
+				end
+				host.service = service
+			end
+			host.service_at = at
+		end
 		RemoteClock.note(host.clock, now - answer.now)
-		for session in wanted_of(host) do
-			local row = answer.sessions[session]
-			if type(row) ~= "table" then continue end
+		-- Older services have only whole seconds, measured at reply time.
+		-- Keep the order even after removal, but only for sessions still shown.
+		local stamped = type(answer.snapshot) == "number"
+		local order = if stamped then answer.snapshot else answer.now * 1000
+		for session, row in answer.sessions do
+			if not wanted[session] or type(row) ~= "table" then continue end
+			local seen = host.observed[session]
 			local held = host.sessions[session]
+			local restarted = seen ~= nil and service ~= nil and service ~= seen.service
+			if seen ~= nil and not restarted and order < seen.order then
+				if service ~= nil then continue end
+				-- An older package does not say that it restarted, and its clock
+				-- can have gone back. The cursor tells: a removal of the held
+				-- write, or another write (`older` below). Else wait until no
+				-- late answer can come.
+				local fits = held ~= nil and (held.cursor == row.cursor) == (row.gone == true)
+				if not fits and at - seen.at < Remote.LATE_MS then continue end
+			end
 			if row.gone == true then
-				if held ~= nil and held.cursor == row.cursor then host.sessions[session] = nil end
+				if held == nil or held.cursor == row.cursor or restarted or (stamped and seen ~= nil and order > seen.order) then
+					host.sessions[session], host.observed[session] = nil, { order = order, service = service, at = at }
+				end
 				continue
 			end
+			if held == nil and seen ~= nil and order == seen.order and not stamped and at - seen.at < Remote.LATE_MS then continue end
 			if type(row.cursor) == "string" and held ~= nil and older(row.cursor, held.cursor, api.now() - held.at >= Feed.FRESH_S * 1000) then continue end
 			if type(row.feed) == "string" and #row.feed <= Service.FEED_BYTES and type(row.cursor) == "string" then
 				local ask = if type(row.ask) == "string" and #row.ask <= Service.ASK_BYTES then row.ask else nil
@@ -321,8 +387,9 @@ function Remote.new(api: any): any
 				host.sessions[session] = held
 			end
 			-- An answer about another write than the held one proves nothing here.
-			if held ~= nil and held.cursor == row.cursor and type(row.live) == "boolean" then
-				held.live, held.live_at = row.live, now
+			if held ~= nil and held.cursor == row.cursor then
+				host.observed[session] = { order = order, service = service, at = at }
+				if type(row.live) == "boolean" then held.live, held.live_at = row.live, now end
 			end
 		end
 	end
@@ -370,9 +437,10 @@ function Remote.new(api: any): any
 		local name = window
 		if data.up == false then Far.refuse(name, owns) end
 		host.windows[name] = if next(panes) ~= nil then { at = api.now(), panes = panes } else nil
-		take(host, data.answer, now)
+		local wanted = wanted_of(host)
+		take(host, wanted, data.answer, now)
 		local sessions: { [string]: string } = {}
-		for session in wanted_of(host) do
+		for session in wanted do
 			local held = host.sessions[session]
 			sessions[session] = if held ~= nil then held.cursor else ""
 		end

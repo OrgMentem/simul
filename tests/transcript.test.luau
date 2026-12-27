@@ -554,6 +554,8 @@ do
 		{ "an older entry with no request leaves it unknown", { said("a1", "no", "q1"), told({ id = "r1" }) }, nil },
 		{ "an older second report keeps the request", { said("a1", "no", "q1"), told({ id = "r1", reply_to = "t0" }), told({ id = "r2" }) }, "r1" },
 		{ "an entry gives the turn's request", { said("a1", "no", "q1"), told({ id = "r1", to = 16, reply_to = "t0", turn = turn("a1", false, "q1", "t0", true) }) }, "r1" },
+		{ "a report on a later request of the turn counts", { said("t1", "yes", "-"), told({ id = "r1", to = 16, reply_to = "t2", turn = turn("t1", true, nil, "t2") }) }, "r1" },
+		{ "also when an older writer kept the first request", { said("t1", "yes", "-"), told({ id = "r1", to = 16, reply_to = "t2", turn = turn("t1", true, nil, "t1") }) }, "r1" },
 		{ "a follow-up to a report asks nothing", { said("a1", "no", "r0"), told({ id = "r1", to = 16, turn = turn("a1", false, "r0", nil, false) }) }, "r1" },
 		{ "the lead's answer with no known request stays unknown", { said("a1", "no", "q1"), told({ id = "r1", to = 16, turn = turn("a1", false, "q1", nil, true) }) }, nil },
 		{ "a prompt out of reach comes from the entry", { told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") }) }, "r1" },
@@ -580,6 +582,19 @@ do
 		local got = read(case[2])
 		check("report entry: " .. case[1], got == case[3], tostring(got))
 	end
+	local done = { type = "message", message = { role = "assistant", stopReason = "stop", content = "Done." } }
+	local report = told({ id = "r1", to = 16, reply_to = "t1", turn = turn("t1", true, nil, "t1") })
+	for _, from in { "Reviewer", "412", "412/Helper-2" } do
+		local notice = { type = "custom_message", customType = "irc:incoming", details = { id = "n1", from = from } }
+		local before = read({ said("t1", "yes", "-"), done, report, notice })
+		local after = read({ said("t1", "yes", "-"), done, notice, report })
+		local expected = if from == "Reviewer" then "r1" else nil
+		check("report entry: sender " .. from .. " after the report", before == expected, tostring(before))
+		check("report entry: sender " .. from .. " before the report", after == expected, tostring(after))
+	end
+	local peer = { type = "message", message = { role = "custom", customType = "irc:incoming", details = { id = "n2", from = "412" } } }
+	check("report entry: a peer in a custom-role message also wakes omp", read({ said("t1", "yes", "-"), done, peer, report }) == nil)
+	check("report entry: a gap forgets the wake before it", read({ said("t1", "yes", "-"), done, peer, { gap = "read" }, report }) == "r1")
 	local _, facts = read({ said("t1", "yes", "-"), told({ id = "r1", reply_to = "t1" }) })
 	check("report entry: its hand", #facts.handoffs == 1 and facts.handoffs[1].to == 16 and facts.handoffs[1].at == 1798200009 and facts.handoffs[1].expects_reply == false)
 	facts = Transcript.parse(n, { told({ id = "r1", reply_to = "t1" }) }, facts, 101)
@@ -1315,15 +1330,16 @@ do
 	local earlier, after = Transcript.earlier(pane)
 	check("transcript fallback leaves an omp message inside the last turn", facts.start_irc == nil
 		and earlier ~= nil and earlier[1].text == "Old reply." and after ~= nil and after[1] == "irc:incoming")
+	check("the prompt keeps its session entry through later replies", (Transcript.stream(pane) :: C.Stream).prompt_id == "prompt")
 	Transcript.adopt_feed(pane, { pid = 7, bound_at = 100, rev = 1, tools = {}, subagents = {}, turn = {
-		started_at = 102, working = false, items = {}, prompt = "New work.",
+		started_at = 102, working = false, items = {}, prompt = "New work.", prompt_id = "incoming",
 		start_irc = { id = "note:42", from = "412/Helper", label = "Review agent" },
 		last = { id = "after", at = 103, stop = "stop", final_tail = "New reply.", final_chars = 10 },
 	} }, true)
 	local stream = Transcript.stream(pane)
 	check("the live feed shows the IRC sender and body without adopting the older fold",
 		stream ~= nil and stream.start_irc ~= nil and stream.start_irc.label == "Review agent"
-		and stream.prompt == "New work." and not Transcript.blocks_ready(pane))
+		and stream.prompt == "New work." and stream.prompt_id == "incoming" and not Transcript.blocks_ready(pane))
 end
 
 do
@@ -1350,9 +1366,29 @@ do
 	facts = Transcript.parse(pane, { guest({ { type = "text", text = "Parts." } }, " \n") }, facts, 103)
 	stream = Transcript.stream(pane)
 	check("a guest without a name is Guest", stream ~= nil and stream.prompt == "Parts." and stream.guest == "Guest")
-	Transcript.parse(pane, { { type = "message", message = { role = "user", content = "Mine." } } }, facts, 104)
+	facts = Transcript.parse(pane, { { type = "message", message = { role = "user", content = "Mine." } } }, facts, 104)
 	stream = Transcript.stream(pane)
 	check("your next prompt is yours again", stream ~= nil and stream.prompt == "Mine." and stream.guest == nil)
+	facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "assistant", stopReason = "toolUse", content = {
+			{ type = "toolCall", name = "ask", id = "q1", arguments = {} },
+		} } },
+		{ type = "message", message = { role = "toolResult", toolName = "ask", toolCallId = "q1",
+			details = { answers = { { question = "Go?", answer = "Yes" } } } } },
+	}, facts, 104)
+	stream = Transcript.stream(pane)
+	check("the host's turn has an answer", stream ~= nil and stream.answers ~= nil and #stream.answers == 1 and stream.answers[1].answer == "Yes")
+	facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "custom", customType = "collab-prompt", attribution = "user",
+			content = { { type = "text", text = said } }, details = { from = "Sam" }, timestamp = 104500 } },
+		{ type = "message", message = { role = "custom", customType = "collab-prompt", attribution = "agent",
+			content = "Not a guest.", details = { from = "Other" } } },
+		{ type = "message", id = "c", message = { role = "assistant", content = "For Sam.", stopReason = "stop" } },
+	}, facts, 105)
+	stream = Transcript.stream(pane)
+	check("a custom-role guest starts a turn without the host's answers or a forged envelope",
+		stream ~= nil and stream.prompt == said and stream.guest == "Sam" and stream.started == 104.5 and stream.answers == nil
+		and facts.prompt_env == nil and facts.turn == "c")
 	Transcript.adopt_feed(pane, { pid = 7, bound_at = 100, rev = 1, tools = {}, subagents = {}, turn = {
 		started_at = 105, working = true, items = {}, prompt = "From the feed.", guest = "Gus" } })
 	stream = Transcript.stream(pane)
@@ -2737,6 +2773,24 @@ do
 	check("ask posts: the post the cut falls in ends in an ellipsis, the ask's own post stays whole",
 		#cut == 3 and cut[1].text == big and string.sub(cut[2].text, -#"…") == "…" and cut[3].text == "Pick one of the two."
 		and cut[3].own == true, show(#cut))
+	facts = Transcript.parse(pane, {
+		{ type = "message", message = { role = "user", content = "Another gate." } },
+		msg({
+			call("w7", "write", { path = "out://ok.md", content = big }),
+			call("w8", "write", { path = "out://broken.md", content = big }),
+			{ type = "text", text = "Keep this?" }, call("a6", "ask", { html = form }),
+		}),
+	}, nil, 106)
+	facts = Transcript.parse(pane, { res("w7", "write"), res("w8", "write", true) }, facts, 107)
+	local kept = Transcript.ask_posts(pane) or {}
+	check("ask posts: a late failure drops only the failed, clipped write from the open question",
+		#kept == 2 and kept[1].text == big and kept[2].own == true and Transcript.ask_text(pane) == big .. "\n\nKeep this?")
+	facts = Transcript.parse(pane, {
+		res("a6", "ask"), msg({ call("w9", "write", { path = "out://broken.md", content = "Not sent." }), call("a7", "ask", { html = form }) }),
+	}, facts, 108)
+	Transcript.parse(pane, { res("w9", "write", true) }, facts, 109)
+	check("ask posts: losing the only write leaves the form without a post",
+		Transcript.ask_posts(pane) == nil and Transcript.ask_text(pane) == nil and Transcript.ask_form(pane) ~= nil)
 	Transcript.forget(pane)
 end
 

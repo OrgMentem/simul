@@ -1315,9 +1315,12 @@ local function unsure_row(R)
 		end
 		return table.concat(out, "|")
 	end
-	R.perform(r, "quick", "105:1")
+	R.perform(r, "leave-editor")
+	local agent = require("../../lib/model").by_pane(list.agents, 105)
+	local tap = require("../../lib/v_quick").tap(agent, 1, r.settings.actions[1])
+	R.perform(r, "quick", tap)
 	check("a quick action that may have arrived asks once more", sent() == "" and draft.armed ~= nil and draft.buf.text == "mine", sent())
-	R.perform(r, "quick", "105:1")
+	R.perform(r, "quick", tap)
 	check("and goes at the second press", sent() == "/skill:review" and draft.buf.text == "mine", sent())
 	-- The same words typed again ask too; other words go at once.
 	for _, words in { "/skill:review ", "/skill:review more" } do

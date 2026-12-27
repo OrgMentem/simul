@@ -578,6 +578,22 @@ trap 'rm -rf "$tmp"' 0
 trap 'exit 1' HUP INT TERM
 tab=$(printf '\t')
 
+# A negative fetch refspec can subtract heads from a wildcard, in either
+# order. Check each remote separately. Excluding tags does not hide heads.
+tracks_all_heads() {
+	rgit -C "$1" config --get-regexp '^remote\..*\.fetch$' 2>/dev/null | LC_ALL=C awk '
+		$2 ~ /^[+]?refs\/heads\/[*]:refs\/remotes\// { full[$1] = 1 }
+		$2 ~ /^\^/ {
+			sub(/^\^/, "", $2)
+			wild = sub(/[*].*/, "", $2)
+			if (index($2, "refs/heads/") == 1 || (wild && ($2 == "" || index("refs/heads/", $2) == 1))) excluded[$1] = 1
+		}
+		END {
+			for (remote in full) if (!excluded[remote]) exit 0
+			exit 1
+		}'
+}
+
 # Git gives changed paths (including each untracked file), commits to push,
 # and the last commit. Without origin/HEAD, main and master count as defaults.
 # A folder whose own config defines a filter driver is skipped: unknown, not clean.
@@ -614,7 +630,7 @@ if [ "$want_git" = 1 ]; then
 			range='@{upstream}..HEAD'
 		elif ! printf '%s\n' "$s" | LC_ALL=C grep -q '^# branch\.head (detached)$' &&
 			[ -z "$(rgit -C "$d" config --get-all "branch.$b.merge" 2>/dev/null)" ] &&
-			[ -n "$(rgit -C "$d" config --get-regexp '^remote\..*\.fetch$' '^\+?refs/heads/\*:refs/remotes/' 2>/dev/null)" ]; then
+			tracks_all_heads "$d"; then
 			# A branch never pushed: the commits that no remote's branch
 			# holds. Not when an upstream is set but gone: a branch merged by a
 			# squash and deleted there would show commits that are not to push.

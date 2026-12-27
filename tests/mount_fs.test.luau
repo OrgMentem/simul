@@ -251,11 +251,28 @@ do
 	answer()
 	check("a checkout that ovnfs does not list has its own name, and nobody keeps it", look("/u/checkouts/fix/pkg") == "fix nil true false", look("/u/checkouts/fix/pkg"))
 	w.files["/u/checkouts/linked/.git"] = "gitdir: /u/work/app/.git/worktrees/linked\n"
+	w.files["/u/work/app/src/."] = "dir"
 	look("/u/checkouts/linked/src")
 	answer()
 	check("a linked worktree has its main checkout", look("/u/checkouts/linked/src") == "app /u/work/app/src true false", look("/u/checkouts/linked/src"))
 	w.files["/u/work/app/.git"] = "dir"
 	check("outside the mount every answer is kept", look("/u/work/app/src") == "app nil true true" and look("/u/none") == "u nil true true", look("/u/none"))
+end
+
+do
+	local w = world()
+	local cwd = "/u/wt/topic/src/branch/only"
+	w.files["/u/wt/topic/.git"] = "gitdir: /u/work/app/.git/worktrees/topic\n"
+	w.files["/u/work/app/."], w.files["/u/work/app/src/."] = "dir", "dir"
+	w.files["/u/work/app/src/branch"] = "file"
+	local name, home, sure = w.fs.repo(cwd, require("../lib/simul").repo)
+	local agent = { project = name, cwd = cwd, home = home, lane = "idle", session_file = "topic.jsonl" }
+	local card = require("../lib/model").projects({ agents = { agent } }, 1)[1]
+	check("New agent in a direct worktree uses the nearest existing main folder",
+		sure and card.name == "app" and card.cwd == "/u/work/app/src")
+	local closed = {}
+	require("../lib/recent_closed").land(closed, nil, 1, card.agents[1], "sent", 1)
+	check("Resume keeps the branch-only folder", closed["topic.jsonl"].cwd == cwd)
 end
 
 do

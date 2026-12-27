@@ -41,13 +41,71 @@ function Saving.with_note(dialog: C.Dialog, n: number, text: string): C.Dialog?
 	return shown
 end
 
--- Whether the list's `dialog` shows the note `saving` sent.
-local function shows(dialog: C.Dialog, saving: C.Saving): boolean
-	local live = dialog.live
-	if live == nil or live.step ~= "question" then
+-- A reordered list must still have exactly the same options. Only a unique
+-- label can tell us where the note went when the order changed.
+local function option(before: { string }, after: { string }, n: number): number?
+	if #before ~= #after or before[n] == nil then return nil end
+	for i, label in before do
+		if after[i] ~= label then
+			local counts: { [string]: number } = {}
+			for _, word in before do counts[word] = (counts[word] or 0) + 1 end
+			if counts[before[n]] ~= 1 then return nil end
+			for _, word in after do
+				if (counts[word] or 0) == 0 then return nil end
+				counts[word] -= 1
+			end
+			return table.find(after, before[n])
+		end
+	end
+	return n
+end
+
+-- Use the options the note field opened on, including on the first draw:
+-- the list can change before the send as well as while it waits for an ack.
+local function show(held: C.Saving, agent: C.Agent): boolean
+	local base, truth = held.base, agent.dialog
+	local before, live = base.live, if truth ~= nil then truth.live else nil
+	if agent.state ~= "waiting_input" or agent.since ~= held.since or agent.turn_started ~= held.turn_started
+		or (agent.exact_session or agent.omp_session) ~= held.session or truth == nil or live == nil or before == nil
+		or truth.question ~= base.question or live.key ~= before.key or truth.form ~= base.form
+		or (truth.tree and truth.tree.id) ~= (base.tree and base.tree.id) then
 		return false
 	end
-	return live.note ~= nil and live.note.n == saving.n and live.note.text == saving.text
+	if live.step == "question" then
+		if live.form or live.bare or live.deck ~= nil or live.multi ~= before.multi or live.other ~= before.other
+			or live.at ~= before.at or live.of ~= before.of or live.tab ~= before.tab or live.more ~= before.more or truth.more ~= base.more then
+			return false
+		end
+		local n = option(base.options, truth.options, held.n)
+		if n == nil or (live.note ~= nil and live.note.n == n and live.note.text == held.text) then return false end
+		held.base, held.n = truth, n
+	elseif live.step == "note" then
+		-- The note editor can name its option without listing any options.
+		if live.note_for ~= nil and live.note_for ~= base.options[held.n] then return false end
+		if #truth.options == 0 then
+			if live.note_for == nil then return false end
+		elseif option(base.options, truth.options, held.n) == nil then
+			return false
+		end
+	else
+		return false
+	end
+	local shown = Saving.with_note(held.base, held.n, held.text)
+	if shown == nil then return false end
+	held.truth, agent.dialog = truth, shown
+	return true
+end
+
+function Saving.start(ui: C.Ui, agent: C.Agent, base: C.Dialog, n: number, text: string, id: string, now: number)
+	local held: C.Saving = {
+		id = id, session = agent.exact_session or agent.omp_session, since = agent.since, turn_started = agent.turn_started,
+		base = base, n = n, text = Saving.line(text), at = now,
+	}
+	if show(held, agent) then
+		local saving = ui.saving or {}
+		saving[tostring(agent.pane)] = held
+		ui.saving = saving
+	end
 end
 
 -- The roster's dialog for a new list: each note still on its way stands in
@@ -62,22 +120,8 @@ function Saving.sync(ui: C.Ui, list: C.List, find: (C.List?, number?) -> C.Agent
 	end
 	for key, held in table.clone(saving) do
 		local agent = find(list, tonumber(key))
-		local truth = if agent ~= nil and agent.state == "waiting_input" then agent.dialog else nil
-		local live = if truth ~= nil then truth.live else nil
 		local late = if held.done_at ~= nil then now - held.done_at >= Saving.SETTLE_S else now - held.at > C.TIME.receipt_timeout_s
-		local shown: C.Dialog? = nil
-		if agent ~= nil and truth ~= nil and live ~= nil and truth.question == held.question and not late and not shows(truth, held) then
-			if live.step == "question" then
-				held.base = truth
-				shown = Saving.with_note(truth, held.n, held.text)
-			elseif live.step == "note" then
-				shown = Saving.with_note(held.base, held.n, held.text)
-			end
-		end
-		if agent ~= nil and shown ~= nil then
-			held.truth = truth
-			agent.dialog = shown
-		else
+		if agent == nil or late or not show(held, agent) then
 			saving[key] = nil
 		end
 	end

@@ -69,6 +69,67 @@ check("malformed snapshot falls back", M.select({ owner = "holder", rev = 1, win
 local read = simul.lease(lease)
 check("lease parsing preserves merged publication fields", read ~= nil and read.rev == lease.rev and read.merged_at == lease.merged_at and read.merged_until == lease.merged_until)
 
+-- The inputs stay byte-for-byte the same while the remote cache runs out.
+do
+	local main, remote = own("main", 1, "waiting_input"), own("2", 2, "waiting_input")
+	main.agents[1].cache = { tone = "warm", deadline = 140, ttl = 40 }
+	remote.agents[1].cache = { tone = "warm", deadline = 106, ttl = 16 }
+	local worker = own("3", 3, "working")
+	worker.agents[1].cache = { tone = "expiring", deadline = 101, ttl = 16 }
+	local lists = { main, remote, worker }
+	local function head(held: M.Snapshot): number?
+		for _, agent in held.windows.main.list.agents do
+			if agent.queue == 1 then return agent.pane end
+		end
+		return nil
+	end
+	local first = M.build(nil, "holder", lists, 100)
+	local reused, invalidated = M.build(first, "holder", lists, 101)
+	check("a cache outside the queue does not invalidate its order", head(first) == 2 and reused == first and not invalidated)
+	local red, red_changed = M.build(first, "holder", lists, 102)
+	check("the last quarter starts a new queue state", red_changed and head(red) == 2)
+	local held, early = M.build(red, "holder", lists, 105)
+	check("the same cache state reuses the view", held == red and not early)
+	local advertised = table.clone(lease)
+	advertised.rev = red.rev
+	check("readers stop using the old queue at the deadline", M.select(red, advertised, main, 105) ~= nil and M.select(red, advertised, main, 106) == nil)
+	local cold, expired = M.build(red, "holder", lists, 106)
+	check("an expired remote yields the head to a warm local card", expired and head(cold) == 1 and cold.windows.main.list.facts.next_cold_s == 34)
+	local later, again = M.build(cold, "holder", lists, 107)
+	check("the expired card does not force another publication", later == cold and not again)
+	local back, reversed = M.build(cold, "holder", lists, 105)
+	check("a clock rollback restores the remote head without changing the source", reversed and head(back) == 2 and (remote.agents[1].cache :: C.Cache).tone == "warm")
+end
+
+-- The host can show a parked pane in every window. Only Tern's listed
+-- copy identifies the window that can receive Bring back.
+do
+	local Model = require("../lib/model")
+	local function parked(window: string, unlisted: boolean?): C.List
+		local list = assert(WModel.build({
+			window = window, gen = "gen-" .. window, now = 100, queue = {}, others = {},
+			agents = {{ pane = 7, state = "parked", parked = true, parked_state = "idle", unlisted = unlisted,
+				name = window, project = window, cwd = "/" .. window, since = 90, focused = false, alert = false }},
+		}))
+		local row = list.agents[1]
+		row.context, row.context_thresholds = 0.95, { warn = 0.7, bad = 0.9 }
+		row.omp = { outdated = true }
+		list.facts.context_hot, list.facts.outdated = 1, 1
+		return assert(Model.read(list))
+	end
+	local copy, other, listed = parked("main", true), parked("2", true), parked("3", nil)
+	local cached = M.build(nil, "holder", { copy, other }, 100)
+	local fallback = cached.windows.main.list
+	check("the local cache card remains when no window lists it", #fallback.agents == 1 and fallback.agents[1].window == nil and fallback.agents[1].unlisted == true)
+	local relisted, moved = M.build(cached, "holder", { copy, parked("2", nil) }, 101)
+	check("the owner alone changing reroutes the card", moved and relisted.windows.main.list.agents[1].window == "2")
+	local merged = M.build(nil, "holder", { copy, listed, other }, 100)
+	local main = merged.windows.main.list
+	check("a listed owner beats both a local copy and a later remote copy", #main.agents == 1 and main.agents[1].window == "3" and main.agents[1].title == "3" and not main.agents[1].unlisted)
+	check("Bring back stays local for the owner", merged.windows["3"].list.agents[1].window == nil)
+	check("a parked pane counts once in lane, project, context and version totals", main.facts.counts.idle == 1 and main.facts.projects == 1 and main.facts.context_hot == 1 and main.facts.outdated == 1)
+end
+
 -- A merged view changes when only time passes: a message nobody took turns
 -- into a failure after GRACE, and closes after KEEP. The next build after
 -- that second rebuilds, the builds before it do not.

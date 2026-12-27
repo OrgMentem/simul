@@ -116,7 +116,8 @@ function Cases.run(R)
 	for n, a in roster.settings.actions do
 		if a.label == "unblock" then n_unblock, unblock = n, a end
 	end
-	R.perform(roster, "quick", "104:" .. n_unblock)
+	R.select(roster, 104)
+	R.perform(roster, "quick", VQuick.tap(agent(104), n_unblock, unblock))
 	c = counts()
 	check("a quick action counts as an action, and as itself", get(c, "blocked", "action") == 1 and c.actions[SendCounts.id(unblock)] == 1)
 
@@ -147,7 +148,8 @@ function Cases.run(R)
 		if draft.id ~= nil then R.absorb(roster, draft.id, { status = "sent" }) end
 		Reply.clear(draft)
 	end
-	R.perform(roster, "quick", "106:" .. n_compact)
+	R.select(roster, 106)
+	R.perform(roster, "quick", VQuick.tap(agent(106), n_compact, compact))
 	local held_cmd = Reply.draft(ui, agent(106), os.time())
 	check("a held quick action waits in the field as that action", held_cmd.after_turn == true and held_cmd.held_source == "action:" .. SendCounts.id(compact), tostring(held_cmd.held_source))
 	Reply.insert(held_cmd, " now")
@@ -162,7 +164,8 @@ function Cases.run(R)
 	finish(105)
 	agent(105).state = "working"
 	local turn_actions = get(counts(), "turn", "action")
-	R.perform(roster, "quick", "105:" .. n_compact)
+	R.select(roster, 105)
+	R.perform(roster, "quick", VQuick.tap(agent(105), n_compact, compact))
 	agent(105).state = "idle"
 	R.stopped(roster)
 	H.clock += 1000

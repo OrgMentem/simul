@@ -17,11 +17,16 @@ trap 'chmod -R u+rwx "$tmp"; rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 # The stub logs each call; STUB_EXIT rejects it (logged, not applied). It keeps
 # the bar's drawing state for `simul` from applied `--set simul … drawing=X`
-# calls and answers `--query` with it, as the script checks that a hide applied.
+# calls, plus the first marker's state and hidden icon for draw confirmation.
 cat >"$tmp/bin/sketchybar" <<'STUB'
 #!/bin/bash
 if [ "${1:-}" = --query ]; then
-	printf '{"geometry":{"drawing":"%s"}}\n' "$(cat "$STUB_LOG.drawing" 2>/dev/null || echo off)"
+	if [ "$2" = simul.m0 ]; then
+		printf '{"geometry":{"drawing":"%s"},"icon":{"value":"%s"}}\n' \
+			"$(cat "$STUB_LOG.m0" 2>/dev/null || echo off)" "$(cat "$STUB_LOG.icon" 2>/dev/null)"
+	else
+		printf '{"geometry":{"drawing":"%s"}}\n' "$(cat "$STUB_LOG.drawing" 2>/dev/null || echo off)"
+	fi
 	exit 0
 fi
 { printf '%s\n' "$@"; echo "--end--"; } >>"$STUB_LOG"
@@ -36,6 +41,11 @@ for arg in "$@"; do
 			item=$arg
 		elif [ "$item" = simul ] && [ "${arg#drawing=}" != "$arg" ]; then
 			printf '%s' "${arg#drawing=}" >"$STUB_LOG.drawing"
+		elif [ "$item" = simul.m0 ]; then
+			case "$arg" in
+			drawing=*) printf '%s' "${arg#drawing=}" >"$STUB_LOG.m0" ;;
+			icon=*) printf '%s' "${arg#icon=}" >"$STUB_LOG.icon" ;;
+			esac
 		fi
 		;;
 	esac

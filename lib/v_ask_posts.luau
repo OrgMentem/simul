@@ -12,11 +12,12 @@
 -- Where the card holds the conversation (lib/v_history.luau), the turn's work
 -- up to the question stands over it, one scroll up, as the working card showed
 -- it (`VAskPosts.work`). The fold over the question then has only the `out://`
--- posts, and one at the start of the work the messages older than the items
--- that the stream keeps.
+-- posts. Older messages fold at the start of the work; a block the stream
+-- cut folds in its own place, with the full text inside.
 
 local C = require("./contracts")
 local Model = require("./model")
+local Progress = require("./progress")
 local U = require("./ui")
 local Stream = require("./v_stream")
 local trim = require("./trim")
@@ -83,10 +84,10 @@ local function fold_id(text: string, n: number): string
 end
 
 -- The posts on one line, which opens to them.
-local function fold(ctx: C.ViewCtx, agent: C.Agent, posts: { C.AskPost }): any
+local function fold(ctx: C.ViewCtx, agent: C.Agent, posts: { C.AskPost }, work: string?): any
 	local n = #posts
 	local newest = posts[n]
-	local key = tostring(agent.pane) .. ":" .. fold_id(newest.text, n)
+	local key = tostring(agent.pane) .. ":" .. (if work then "w" .. work else "") .. fold_id(newest.text, n)
 	local open = ctx.ui.folds ~= nil and ctx.ui.folds[key] == true
 	local head_kids: { any } = {
 		U.el("span", { class = "ar-earlier-chev ar-aposts-chev", key = "chev" }, { U.icon(if open then "chev-up" else "chev") }),
@@ -109,7 +110,7 @@ local function fold(ctx: C.ViewCtx, agent: C.Agent, posts: { C.AskPost }): any
 			table.insert(kids, U.div("ar-apost", items, "p" .. i))
 		end
 	end
-	return U.div("ar-aposts" .. (if open then " is-open" else ""), kids, "posts")
+	return U.div("ar-aposts" .. (if open then " is-open" else ""), kids, work or "posts")
 end
 
 -- The turn's stream when its work stands over the question; nil when it does not.
@@ -119,35 +120,28 @@ local function over(agent: C.Agent, detail: C.Detail?): C.Stream?
 	return stream
 end
 
--- A stream message's text, without the mark of a cut one.
-local function head_of(item: C.StreamItem): string
-	local text = item.text or ""
-	return if U.clipped(text, C.LIMIT.stream_text) then string.sub(text, 1, -#"…" - 1) else text
-end
-
--- The messages that `stream` does not show: a post starts with its first text.
-local function unseen(posts: { C.AskPost }, stream: C.Stream): { C.AskPost }
-	local out: { C.AskPost } = {}
-	for _, post in posts do
-		local seen = post.said ~= true
-		for _, item in stream.items do
-			local head = if item.k == "text" then head_of(item) else ""
-			if string.find(head, "%S") ~= nil and string.sub(post.text, 1, #head) == head then
-				seen = true
-				break
-			end
+-- A stream holds a suffix of the turn. Match each retained text block to
+-- its position in the same entry, even across calls. A missing id, a gap
+-- or different text leaves the full post available, never just a prefix.
+local function positions(post: C.AskPost, stream: C.Stream): { number }?
+	if post.message == nil then return nil end
+	local blocks = post.blocks
+	local n = if blocks then #blocks else 1
+	local found: { number } = {}
+	local previous = 0
+	for i, item in stream.items do
+		if item.k ~= "text" or item.message ~= post.message then continue end
+		local block, text = item.block, item.text
+		if block == nil or block < 1 or block > n or text == nil or (previous > 0 and block ~= previous + 1) then return nil end
+		local whole = if blocks then blocks[block] else post.text
+		if text ~= whole and (not U.clipped(text, C.LIMIT.stream_text) or Progress.clip(whole, C.LIMIT.stream_text) ~= text) then
+			return nil
 		end
-		if not seen then table.insert(out, post) end
+		previous = block
+		table.insert(found, i)
 	end
-	return out
-end
-
--- The text that stays open right over the question, which its work leaves out.
-local function kept(detail: C.Detail): string?
-	local posts = detail.posts
-	if posts == nil or #posts == 0 then return detail.text end
-	local last = posts[#posts]
-	return if last.own == true and detail.form_context ~= true then last.text else nil
+	if previous ~= n or #found + stream.omitted < n then return nil end
+	return found
 end
 
 -- The turn's work before the open question, for the text over it: each node
@@ -156,31 +150,35 @@ function VAskPosts.work(ctx: C.ViewCtx, agent: C.Agent, kit: Stream.Kit): { any 
 	local stream = over(agent, ctx.detail)
 	if stream == nil then return {} end
 	local detail = ctx.detail :: C.Detail
-	local own = kept(detail) or ""
-	local older = unseen(detail.posts or {}, stream)
-	-- The message that asks ends the stream, but for the call that asked.
-	local drop: { [number]: boolean } = {}
-	if own ~= "" then
-		for i = #stream.items, 1, -1 do
-			local item = stream.items[i]
-			if item.k == "text" then
-				if string.find(own, head_of(item), 1, true) == nil then break end
-				drop[i] = true
-			elseif item.k == "call" and next(drop) ~= nil then
-				break
+	local older: { C.AskPost } = {}
+	local texts: { [number]: any } = {}
+	local posts = detail.posts
+	if posts ~= nil then
+		for i, post in posts do
+			if not post.said then continue end
+			local keep = i == #posts and post.own == true and detail.form_context ~= true
+			local found = positions(post, stream)
+			if found == nil then
+				if not keep then table.insert(older, post) end
+				continue
+			end
+			local blocks = post.blocks
+			if not keep and blocks ~= nil and #blocks > #found then
+				table.insert(older, { text = table.concat(blocks, "\n", 1, #blocks - #found), at = post.at })
+			end
+			for _, at in found do
+				local item = stream.items[at]
+				if keep then
+					texts[at] = false
+				elseif U.clipped(item.text :: string, C.LIMIT.stream_text) then
+					local full = if blocks then blocks[item.block :: number] else post.text
+					texts[at] = fold(ctx, agent, { { text = full, at = post.at } }, "i" .. (stream.omitted + at))
+				end
 			end
 		end
 	end
-	if next(drop) ~= nil then
-		local items: { C.StreamItem } = {}
-		for i, item in stream.items do
-			if not drop[i] then table.insert(items, item) end
-		end
-		stream = table.clone(stream)
-		stream.items = items
-	end
-	local nodes = Stream.nodes(ctx, agent, stream, kit, false)
-	if #older > 0 then table.insert(nodes, if stream.omitted > 0 then 2 else 1, fold(ctx, agent, older)) end
+	local nodes = Stream.nodes(ctx, agent, stream, kit, false, texts)
+	if #older > 0 then table.insert(nodes, if stream.omitted > 0 then 2 else 1, fold(ctx, agent, older, "older")) end
 	for _, node in nodes do node.p.class ..= " ar-ask-work" end
 	return nodes
 end
@@ -196,11 +194,9 @@ function VAskPosts.nodes(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail): { an
 	local last = posts[#posts]
 	local keep = last.own == true and detail.form_context ~= true
 	local stream = over(agent, detail)
-	local folded = table.move(posts, 1, if keep then #posts - 1 else #posts, 1, {})
-	if stream ~= nil then
-		for i = #folded, 1, -1 do
-			if folded[i].said then table.remove(folded, i) end
-		end
+	local folded: { C.AskPost } = {}
+	for i = 1, if keep then #posts - 1 else #posts do
+		if stream == nil or not posts[i].said then table.insert(folded, posts[i]) end
 	end
 	local out: { any } = {}
 	if #folded > 0 then table.insert(out, fold(ctx, agent, folded)) end

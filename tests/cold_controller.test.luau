@@ -633,6 +633,23 @@ do
 	V.hold(roster8, agent8, "Go on with the fetch.", function() end, receipts(roster8, agent8, calls8))
 	check("a pick on an old drawing saves the drawn price, so the send asks", #calls8 == 0 and V.popped(roster8.ui, 7), calls8[1])
 
+	-- A cheaper model need not have room to restore the original context.
+	do
+		local small, card, commands, _, _, _, store = make()
+		store[Cold.SETTINGS_KEY] = { ask = "follow" }
+		store[Cold.CATALOG_KEY].models[SONNET].window = 200000
+		V.act(small, "cold-pick", "7:full", function() end)
+		card.model_key, card.current_model = SONNET, SONNET
+		local delivered = {}
+		V.hold(small, card, "Go on.", function(text) table.insert(delivered, text) end, receipts(small, card, commands))
+		check("a smaller window reopens the choices without restoring or sending", V.popped(small.ui, 7)
+			and #commands == 0 and #delivered == 0 and string.find(words(sheet(small, card)), "no longer fits", 1, true) ~= nil)
+		V.act(small, "cold-pick", "7:full", function() end)
+		check("a stale full-context press cannot bypass the new limit", #commands == 0 and #delivered == 0 and V.popped(small.ui, 7))
+		V.act(small, "cold-pick", "7:keep", function() end)
+		check("the summary can still send the original draft", #commands == 0 and delivered[1] == "Go on.")
+	end
+
 	-- A plan picked at the cached price, sent after the cache has gone: ask.
 	local roster4, agent4, calls4 = make()
 	agent4.cache.undo_until = os.time() + 3000

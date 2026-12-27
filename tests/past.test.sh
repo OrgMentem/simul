@@ -68,6 +68,17 @@ run "2026-10-01T00-00-00-000Z_s1.jsonl
 2026-10-04T00-00-00-000Z_s4.jsonl" 10 4096
 check "several live files, one per line on stdin" '[ "$(files | sed "s|.*_||" | tr "\n" " ")" = "s3.jsonl s5.jsonl " ]'
 
+# Inject a directory read error without depending on permission bits or uid.
+printf '' | sh -c 'ls() { if [ "$3" = "$bad" ]; then return 1; fi; command ls "$@"; }
+bad=$4
+'"$script" sh 10 4096 "$os" "$a" "$b" > "$tmp/out"
+check "one listing failure identifies only that folder and still lists its neighbor" \
+	'[ "$(sed -n "2p" "$tmp/out")" = "@@@ failed" ] && [ "$(grep -c "^@@@ failed" "$tmp/out")" = 1 ] && [ "$(files)" = "$b/2026-10-05T00-00-00-000Z_s5.jsonl" ]'
+printf '' | sh -c 'head() { case "$4" in *_s4.jsonl) return 1 ;; esac; command head "$@"; }
+'"$script" sh 10 4096 "$os" "$a" "$b" > "$tmp/out"
+check "a failed header read marks its folder incomplete and the next folder still answers" \
+	'grep -q "^@@@ failed$" "$tmp/out" && grep -q "\"title\":\"long\"" "$tmp/out"'
+
 # A folder of 400 sessions reads only the ten selected headers.
 many="$tmp/sessions/-@dev-many"
 mkdir -p "$many"

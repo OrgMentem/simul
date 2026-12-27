@@ -377,20 +377,35 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 		else problem("unknown_sphere", at) end
 	end
 	-- Kit edits the raw entries. Keep the parts that the project page and access check can read.
+	-- Null is a problem here, as in the TypeScript reader.
 	local projects = J.get(tree, "projects")
+	if projects ~= nil and not J.is_obj(projects) then problem("invalid_projects", "/projects") end
 	for _, path in keys(projects) do
-		local folder = folder_path(path, base)
-		if not folder then continue end
+		local folder, at = folder_path(path, base), J.pointer("/projects", path)
+		if not folder then
+			problem("invalid_project_path", at)
+			continue
+		end
 		local entry, deny = J.get(projects, path), {}
-		for _, name in items(J.get(entry, "deny")) do
-			if reg.lists[name] then table.insert(deny, name) end
+		if not J.is_obj(entry) then
+			problem("invalid_project", at)
+			continue
+		end
+		local raw_deny, raw_bundles = J.get(entry, "deny"), J.get(entry, "bundles")
+		if raw_deny ~= nil and not J.is_arr(raw_deny) then problem("unknown_list", at .. "/deny") end
+		for k, name in items(raw_deny) do
+			if reg.lists[name] then table.insert(deny, name)
+			else problem("unknown_list", at .. "/deny/" .. (k - 1)) end
 		end
 		local bundles: { string }? = nil
-		for _, value in items(J.get(entry, "bundles")) do
+		if raw_bundles ~= nil and not J.is_arr(raw_bundles) then problem("invalid_bundle", at .. "/bundles") end
+		for k, value in items(raw_bundles) do
 			local bundle = folder_path(value, base)
 			if bundle then
 				bundles = bundles or {}
 				if not table.find(bundles, bundle) then table.insert(bundles, bundle) end
+			else
+				problem("invalid_bundle", at .. "/bundles/" .. (k - 1))
 			end
 		end
 		if #deny > 0 or bundles then table.insert(reg.projects, { folder = folder, deny = deny, bundles = bundles }) end

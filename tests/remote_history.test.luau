@@ -5,6 +5,7 @@
 -- requests over, and the other host's service (omp/FEED.md §10).
 local Net = require("./helpers/remote_net")
 local json = require("./helpers/json")
+local fake_sha256 = require("./helpers/fake_sha256")
 local Service = require("../lib/remote_service")
 local Remote = require("../lib/remote_feed")
 local Window = require("../lib/remote_window")
@@ -41,6 +42,7 @@ local function world(script)
 		table.insert(net.runs, argv)
 		return (if script ~= nil then script(net, argv) else nil) or { status = 0, stdout = "", stderr = "" }
 	end
+	net.there.sha256 = fake_sha256
 	net.here.log.warn = function() end -- (A read that fails says so.)
 	Service.install(net.there, function() return false end)
 	local remote = Remote.new(net.here)
@@ -221,11 +223,40 @@ do
 end
 
 do
+	-- Another card's run writes a large index anew, of the same size, between
+	-- two parts of it.
+	local room = Service.HISTORY_BYTES
+	Service.HISTORY_BYTES = 4096
+	local path = DIR .. "/index.json"
+	local turns = {}
+	for i = 1, 100 do turns[i] = turn(i, "a") end
+	local old = index(turns, { page("a", 1, 100) })
+	local new = string.gsub(old, "Question", "Answered")
+	local w = world(function(net) net.files[path] = old end)
+	local read, reads = w.net.there.fs.read, 0
+	w.net.there.fs.read = function(name, limit)
+		local text = read(name, limit)
+		if name == path then
+			reads += 1
+			w.net.files[path] = new
+		end
+		return text
+	end
+	w.follow()
+	Service.HISTORY_BYTES = room
+	local one = w.src.index ~= nil and #w.src.index.turns == 100
+	for _, item in if one then w.src.index.turns else {} do one = one and string.find(item.head, "^Answered") ~= nil end
+	check("an index written anew in the same size is never a mix of two", #old == #new and #old > 2 * 4096 and one)
+	check("and each part takes one read of the file", reads == brought(w.net), tostring(reads))
+	History.leave(w.src)
+end
+
+do
 	-- The whole of one unit.
 	local w = world(function(net, argv)
 		net.files[DIR .. "/index.json"] = index({ turn(1, "a") }, { page("a", 1, 1) })
 		if argv[5] == "--unit" then
-			net.files[DIR .. "/u-e1_0.json"] = if argv[6] == "e1:0" then Net.encode({ items = { { k = "call", id = "c", name = "bash", target = "ls" } }, omitted = 3 }) else nil
+			net.files[DIR .. "/u-e1_0.json"] = if argv[6] == "e1:0" then Net.encode({ items = { { k = "call", id = "c", name = "bash", target = "ls" } }, omitted = 3, revision = "done" }) else nil
 			return if argv[6] == "e1:0" then nil else { status = 1, stdout = "", stderr = "history: no prompt or run of steps has the id" }
 		end
 		return nil
@@ -234,7 +265,7 @@ do
 	local got, left
 	History.unit(w.src, "e1:0", w.hands, function(value, gone) got, left = value, gone end)
 	w.net.pump()
-	check("the steps of a run come", got ~= nil and got.items[1].name == "bash" and got.omitted == 3 and left == nil)
+	check("the steps of a run come", got ~= nil and got.items[1].name == "bash" and got.omitted == 3 and got.revision == "done" and left == nil)
 	got = "?"
 	History.unit(w.src, "e7", w.hands, function(value) got = value end)
 	w.net.pump()
@@ -354,6 +385,14 @@ do
 		{ ["p-a.json"] = { from = 0, size = 3, text = "xyz" } },
 	}, { "a" })
 	check("a file that was written anew comes from its start", whole == true and store.raw.a == "xyz" and sent[3]["p-a.json"] == 0)
+	store, sent, whole = play({
+		{ ["p-a.json"] = { from = 0, size = 4, text = "ab", revision = "1" } },
+		{ ["p-a.json"] = { from = 2, size = 4, text = "", revision = "2" } },
+		{ ["p-a.json"] = { from = 0, size = 4, text = "wx", revision = "2" } },
+		{ ["p-a.json"] = { from = 2, size = 4, text = "yz", revision = "2" } },
+	}, { "a" })
+	check("also in the same size, and with no room for its next character", whole == true and store.raw.a == "wxyz" and sent[3]["p-a.json"] == 0)
+	check("a part of a file written anew begins with a whole character", Service.slice("a日b", 2, 9) == "b")
 	local many = {}
 	for i = 1, 200 do many[i] = "p" .. i end
 	store, sent = play({ {} }, many)
@@ -433,12 +472,12 @@ do
 	check("text that is no index is none", Far.index(api, S, "[") == nil and Far.index(api, S, nil) == nil)
 	local units = Far.units(api, Net.encode({
 		{ k = "answers", n = 1, id = "q", items = { { q = "Which?", a = { "This" } }, { q = "Bad", a = "x" } }, timed_out = true },
-		{ k = "work", n = 1, id = "w", calls = 2, thoughts = 1, failed = 0, kinds = { { "read", 2 }, { "x" } }, took = 1.5 },
+		{ k = "work", n = 1, id = "w", calls = 2, thoughts = 1, failed = 0, revision = "done", kinds = { { "read", 2 }, { "x" } }, took = 1.5 },
 		{ k = "after", n = 1, id = "g", kinds = { "job" }, to = false },
 		{ k = "text", n = 1, id = "t", text = "Done", full = 1 },
 	}))
 	check("a page's units are taken", #units == 4 and #units[1].items == 1 and units[1].timed_out == true and #units[2].kinds == 1 and units[2].kinds[1][2] == 2
-		and units[2].took == 1.5 and units[3].kinds[1] == "job" and units[3].to == false and units[4].full ~= nil)
+		and units[2].took == 1.5 and units[2].revision == "done" and units[3].kinds[1] == "job" and units[3].to == false and units[4].full ~= nil)
 	local compacted = Far.units(api, Net.encode({
 		{ k = "compaction", n = 1, id = "c", tokens = 182400, after = 23000, method = "snapcompact" },
 		{ k = "compaction", n = 1, id = "d", after = -1, method = "bad\nlabel" },
@@ -471,6 +510,8 @@ do
 	for id in have do store.used[id] = true end
 	check("and never of one that it uses", not Far.room(store, all, have, "p2", each) and have.p1 ~= nil and have.p3 ~= nil)
 	check("a step that no card can draw is none", Far.whole(api, '{"items":[{"k":"call"}]}') == nil and Far.whole(api, '{"text":"All"}').text == "All")
+	check("a malformed revision cannot pass for an older reader", Far.whole(api, '{"items":[],"revision":12}') == nil
+		and Far.whole(api, '{"items":[]}').revision == nil and Far.whole(api, '{"items":[],"revision":""}').revision == "")
 end
 
 T.done()

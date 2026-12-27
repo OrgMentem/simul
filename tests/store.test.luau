@@ -1,6 +1,7 @@
 --!strict
 -- Pure injected filesystem/kv tests. No real files or runtime are used.
 local Store = require("../lib/store")
+local Kv = require("../lib/kv")
 local C = require("../lib/contracts")
 local T = require("./helpers/check")
 local check = T.check
@@ -153,6 +154,45 @@ do
 	writer.set(C.TURNS_KEY, turns(3))
 	check("the writer's next revision stays above the one it wrote", f.kv[C.store_key(C.TURNS_KEY)].rev == 3)
 	check("and the reader takes it", reader.get(C.TURNS_KEY).at == 3)
+end
+
+do
+	local f = fixture()
+	local writer, key = Store.new(f.api), C.store_key(C.TURNS_KEY)
+	writer.set(C.TURNS_KEY, turns(1))
+	local first = f.kv[key]
+	writer.set(C.TURNS_KEY, turns(2))
+	local committed = selected(f)
+	f.kv[key] = first
+	local set = f.api.kv.set
+	local refused = false
+	f.api.kv.set = function(name, value)
+		if name == key and value.rev == 3 then
+			refused = true
+			error("publication failed")
+		end
+		set(name, value)
+	end
+	local ok = pcall(writer.set, C.TURNS_KEY, turns(3))
+	check("rollback repairs the pointer before staging a revision that fails publication",
+		not ok and refused and selected(f) == committed and f.kv[key].rev == 2)
+	Kv.check(f.api)
+	check("a cold reader can still restore the last commit", Store.new(f.api).restore(C.TURNS_KEY).at == 2)
+end
+
+do
+	local f = fixture()
+	local writer, key = Store.new(f.api), C.store_key(C.TURNS_KEY)
+	writer.set(C.TURNS_KEY, turns(1))
+	local first = f.kv[key]
+	writer.set(C.TURNS_KEY, turns(2))
+	f.kv[key], f.fail_pointer = first, true
+	local before = #f.events
+	check("a failed rollback repair stops before either slot changes",
+		not pcall(writer.set, C.TURNS_KEY, turns(3)) and #f.events == before)
+	f.fail_pointer = false
+	Kv.check(f.api)
+	check("a later repair restores the committed revision for a cold reader", Store.new(f.api).restore(C.TURNS_KEY).at == 2)
 end
 
 do

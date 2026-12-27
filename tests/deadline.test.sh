@@ -131,6 +131,19 @@ check("a hung grandchild: the reserved status at the limit", status == 211 and t
 check("the script's trap ran and its words arrived", out == b"trapped\n", out)
 check("a hung grandchild: nothing is left", all(gone(p) for p in pids("hung")))
 
+# A transcript listing waits for a pipeline whose reader blocks on a file.
+# A FIFO with no writer keeps it blocked without a timing race.
+entry = os.path.join(tmp, "session.jsonl")
+os.mkfifo(entry)
+listing = sh('head -n 1 "$1" | awk \'{ print $0 }\'', entry)
+status, _, _, _ = run(listing, 1000)
+check("a blocked listing pipeline reaches its deadline", status == 211, status)
+os.unlink(entry)
+with open(entry, "wb") as f:
+    f.write(b'{"type":"session"}\n')
+status, out, _, _ = run(listing)
+check("a later listing can read the transcript", (status, out) == (0, b'{"type":"session"}\n'), (status, out))
+
 status, _, _, took = run(sh('trap "" TERM; sleep 60 & echo "$$ $!" >"$1"; wait; sleep 60', os.path.join(tmp, "deaf")), 500)
 check("a command that ignores TERM is killed", status == 211 and took < 15 and all(gone(p) for p in pids("deaf")), (status, took))
 

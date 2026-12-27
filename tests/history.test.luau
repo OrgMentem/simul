@@ -137,6 +137,22 @@ check("a rescue on the same compaction refreshes its size", #runs == 3)
 finish(3)
 check("a very long conversation's index leaves the oldest turns out, and the others keep their numbers",
 	#src.index.turns == 5 and src.index.turns[5].n == 5 and src.index.turns[4].n == 4 and History.old(src.index, 500) == 4 and src.index.turns[1].page == "")
+-- The agent stayed idle under the same prompt, but /tree discarded a reply.
+compacted.tree = { from = "reply2", to = "reply1", at = 520 }
+History.follow(src, compacted, hands)
+check("a move within the same turn reads the new branch", #runs == 4 and not src.ran)
+compacted.tree = table.clone(compacted.tree)
+History.follow(src, compacted, hands)
+finish(4)
+compacted.tree = nil
+History.follow(src, compacted, hands)
+compacted.tree = { from = "reply2", to = "reply1", at = 521, raw_at = 520 }
+History.follow(src, compacted, hands)
+check("the same move costs no second read, even after a missed feed or clock correction", #runs == 4 and src.ran)
+compacted.tree = { from = "reply1", to = "reply2", at = 520 }
+History.follow(src, compacted, hands)
+check("a different branch at the same time reads again", #runs == 5)
+finish(5)
 -- A script that fails each time.
 local waits = {}
 History.follow(src, agent("s1", 600), hands)
@@ -163,6 +179,16 @@ check("nor when the file dates it a second apart", History.old(index, 301.2) == 
 check("a prompt that the file does not hold yet makes every turn old", History.old(index, 400) == 3)
 check("a newer prompt that the feed has not told yet is not old", History.old(index, 200) == 1)
 check("without a feed the last turn is the card's", History.old(index, nil) == 2)
+do
+	local close = { turns = { { n = 1, id = "a", at = 20 }, { n = 2, id = "b", at = 21 } } }
+	local old, unsure = History.old(close, 20)
+	check("two close starts give only a display position, not a rewind", old == 0 and unsure)
+	old, unsure = History.old(close, 21, nil, "a")
+	check("the visible prompt's entry wins over an exact clock match", old == 0 and not unsure)
+	old, unsure = History.old(close, 20, nil, "b")
+	check("the later entry also works without a distinct date", old == 1 and not unsure)
+	check("a known entry makes the index current despite clock skew", History.fresh({ index = close, ran = false } :: any, 50, nil, "b"))
+end
 check("an empty conversation has none", History.old({ turns = {}, pages = {} }, 5) == 0 and History.old({ turns = {}, pages = {} }, nil) == 0)
 
 check("an index with the turn that began then, or a later one, is complete before it",

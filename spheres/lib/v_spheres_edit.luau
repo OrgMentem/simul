@@ -754,7 +754,8 @@ function V.layer(st, ctx)
 				"New projects go here.", "Projects in it join the sphere.", "Its .agents folder supplies the sphere’s own bundle.",
 			}, { below = true, align = "start" })))
 			table.insert(body, input("folder", sheet.folder, "No projects folder", "sph-path", "Projects folder"))
-			table.insert(body, U.text("ar-faint", why or (if count == 0 then "No project joins yet"
+			table.insert(body, U.text("ar-faint", why or (if count == nil then "Checking this folder…"
+				elseif count == 0 then "No project joins yet"
 				else U.plural(count, "project joins", "projects join") .. " this sphere"), "joins"))
 		end
 		local create = commit("create", if sheet.aim then "Use name" else "Create")

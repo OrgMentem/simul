@@ -271,6 +271,39 @@ do
 	check("tray: an unmarked ask's group sits on the edge, numbered among the asks, its words alone in their row", edge ~= nil and string.match(Fake.text(edge), "^3") ~= nil
 		and Fake.by_key(Fake.by_key(t, "i5"), "k") == nil and string.find(Fake.text(t), "Say when to start", 1, true) ~= nil)
 end
+do
+	local context = ctx_of()
+	local requests = {
+		{ quote = "Where to?", kind = "inform", need = "choose a folder" },
+		{ quote = "When?", kind = "decide", need = "choose a date" },
+	}
+	local a = agent_of({ turn_started = 90, reason = { kind = "asks", source = "classifier", requests = requests } })
+	local function tray_node()
+		return VAsks.tray(context, a)
+	end
+	local function tap(value)
+		Asks.act(context.ui, a, "ask-quote", value, "", TEXT)
+	end
+	Asks.act(context.ui, a, "ask-tray", "7", "", TEXT)
+	local value = string.match(Fake.act(Fake.by_key(Fake.by_key(tray_node(), "i1"), "w")), "^ask%-quote=(.+)$")
+	tap(value)
+	check("quote: a tap shows only the request's own words", Fake.by_key(tray_node(), "q").p.text == "Where to?")
+	tap(value)
+	check("quote: the next tap hides them", Fake.by_key(tray_node(), "q") == nil)
+	requests[1], requests[2] = requests[2], requests[1]
+	Asks.act(context.ui, a, "ask-tray", "7", "", TEXT)
+	tap(value)
+	check("quote: a late tap after a reorder does not show the new occupant",
+		Fake.by_key(tray_node(), "i1") ~= nil and Fake.by_key(tray_node(), "q") == nil)
+	tap("7:1")
+	check("quote: a bare index cannot show the new occupant", Fake.by_key(tray_node(), "q") == nil)
+	requests[1], requests[2] = requests[2], requests[1]
+	a.turn_started = 95
+	Asks.act(context.ui, a, "ask-tray", "7", "", TEXT)
+	tap(value)
+	check("quote: an identical request in a later turn ignores the old tap",
+		Fake.by_key(tray_node(), "i1") ~= nil and Fake.by_key(tray_node(), "q") == nil)
+end
 ctx.ui.ask_pop = nil
 local one = table.clone(agent)
 one.reason = table.clone(agent.reason)

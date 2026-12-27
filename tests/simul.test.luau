@@ -276,10 +276,45 @@ do
 	local cleared = idle(ended, 1160, 1150)
 	check("after /clear it does not", not needs(cleared) and cleared["1"].from == nil and cleared["1"].at == 1160)
 	check("and the plain spell stays", idle(cleared, 1163, 1150)["1"].at == 1160)
+	local function reply(at: number)
+		return simul.track(simul.since(cleared), { { pane = 1, state = "idle", omp_session = "a", alert = true, turn_at = at } }, 1161)
+	end
+	check("an old reply cannot revive the alert after /clear", not simul.spell_alert(reply(1159)["1"], true))
+	local short = reply(1160)
+	check("a same-second reply after /clear keeps its alert across a reload", simul.spell_alert(short["1"], true) and needs(simul.since(short)))
+	local first = simul.track({}, { { pane = 1, state = "idle", omp_session = "a", alert = true, cleared_at = 1160 } }, 1160)
+	check("an empty conversation on the first poll ignores a standing alert", not needs(first) and not simul.spell_alert(first["1"], true))
 	-- A short turn after the clear: the facts from before it say "cleared" still.
 	local again = idle(simul.track(cleared, { { pane = 1, state = "working", omp_session = "a" } }, 1200, 100), 1203, 1150)
 	check("a turn after the clear needs you", needs(again) and needs(idle(again, 1206, 1150)))
 	check("a snoozed one goes too", not needs(idle(simul.dismiss(ended, 1, nil, nil, true), 1160, 1150)) and idle(simul.dismiss(ended, 1, nil, nil, true), 1160, 1150)["1"].snoozed == nil)
+end
+
+-- Tern names the new session before the feed or transcript arrives, but
+-- its alert for the unread turn of the old session still stands.
+do
+	local function poll(since, state, session, at, turn)
+		return simul.track(since, { { pane = 1, state = state, program = "omp", omp_session = session,
+			alert = state == "idle", turn_at = turn } }, at)
+	end
+	local function needs(times)
+		local e = times["1"]
+		return simul.needs_you(agent(1, e.state, e.at, { from = e.from, alerted = e.alerted, alert = simul.spell_alert(e, true) }))
+	end
+	local old = poll(poll({}, "working", "old", 100), "idle", "old", 120)
+	check("the unread turn needs you", needs(old))
+	local switched = poll(old, "idle", "new", 121)
+	check("a new session drops the old raw alert without a feed", not needs(switched) and switched["1"].session == "new")
+	check("the stale alert stays out after a reload", not needs(poll(simul.since(switched), "idle", "new", 125)))
+	local quick = poll(switched, "idle", "new", 132, 131)
+	check("a new turn between polls keeps its alert", needs(quick) and simul.spell_alert(quick["1"], true))
+	local working = poll(old, "working", "old", 140)
+	local done = poll(working, "idle", "new", 151, 150)
+	check("a turn that names its session on completion keeps its alert", needs(done) and simul.spell_alert(done["1"], true))
+	local plain = simul.track({}, { { pane = 1, state = "idle", program = "omp", omp_session = "old" } }, 160)
+	local unseen = poll(plain, "idle", "new", 171, 170)
+	check("a new alert and a new reply on a session switch count even without a working poll",
+		needs(unseen) and simul.spell_alert(unseen["1"], true))
 end
 
 -- track: a daemon that stands still for minutes. A running window shows its
@@ -684,6 +719,13 @@ do
 	end
 	local text = table.concat(order, ",")
 	check("queue order: expiring, warm, unknown, cold", text == "2,1,4,3,6,5,8,7,9", text)
+	local tied = {
+		agent(1, "waiting_input", 9950, { cache = facts(9900, 300) }),
+		agent(2, "idle", 9900, { from = "working", reason_kind = "done", cache = facts(9900, 300) }),
+	}
+	check("equal warm deadlines put the longer wait ahead of the question", simul.attention(tied, now)[1].pane == 2)
+	check("equal expiring deadlines still put the longer wait first", simul.attention(tied, 10150)[1].pane == 2)
+	check("once both caches expire the question comes first", simul.attention(tied, 10201)[1].pane == 1)
 	check("the roster keeps its own order", (function()
 		local roster = table.clone(list)
 		simul.sort(roster)
@@ -1927,6 +1969,21 @@ do
 		not simul.may_poll(both, 3, 30000, T, sleep_off) and simul.may_poll({ both[1], both[2], run(0, 130000, 10000) }, 3, 130000, T, sleep_off))
 end
 
+-- A focused pane gets no alert, and a non-omp agent has no transcript fallback.
+do
+	local rows = { { pane = 3, state = "idle", program = "codex", focused = true } }
+	for _, result in { "done", "failed" } do
+		local before = simul.track({}, rows, 100)
+		local ended = simul.finish(before, 3, result, 110)
+		local after = simul.track(simul.since(ended), rows, 111)
+		local spell = after["3"]
+		local card = agent(3, "idle", spell.at, { from = spell.from, result = spell.result, focused = true, looked = spell.looked })
+		check("an unseen " .. result .. " turn queues even in the focused pane", simul.needs_you(card) and card.result == result and card.since == 110)
+		local duplicate = simul.finish(after, 3, result, 111)
+		check("a second window's finish keeps the same spell", duplicate["3"].at == spell.at and duplicate["3"].looked == true)
+	end
+end
+
 -- finish and track: the result of a finished turn stays on the spell.
 do
 	local working = simul.track({}, { { pane = 1, state = "working" } }, 100)
@@ -2109,6 +2166,7 @@ do
 	}
 	local written = simul.attention_json(simul.attention_file({}, true, 5, nil, nil, nil, "2"), json)
 	check("a live file carries the window that wrote it", written.window == "2")
+	check("a named exporter advertises the bar handoff", written.bar_click == 1)
 	local alone = simul.attention_json(simul.attention_file({}, true, 5), json)
 	check("a live file written with no window names none", alone.window == nil)
 	local mark = simul.attention_json(simul.attention_file({}, false, 5, nil, nil, nil, "2"), json)

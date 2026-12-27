@@ -129,6 +129,36 @@ do
 	open.ui.sheet = {}
 	check("an open sheet holds an update", holds(open))
 	open = window()
+	local drafts = require("../lib/form_drafts")
+	open.mp_api, open.page_hooks = {}, {}
+	drafts.put(open.mp_api, "settings:model", "partial-model")
+	check("closing Settings with a partial classifier name holds an update", holds(open))
+	drafts.take(open.mp_api, "settings:model")
+	check("clearing the classifier draft releases the update", not holds(open))
+	local ViewState = require("../lib/view_state")
+	local action_key = drafts.quick_key({ label = "Review", prompt = "Review this", when = {} })
+	local saved: any = nil
+	local fail = true
+	open.cx = { save = function()
+		if fail then error("cannot save block") end
+		saved = ViewState.dump(open.ui)
+	end }
+	drafts.put(open.ui, action_key, { label = "Review", prompt = "Review my changes", when = {} })
+	check("a closed quick draft holds the update if the block cannot save", holds(open))
+	fail = false
+	check("a saved draft for a removed quick action permits the update", not holds(open))
+	local restored = window()
+	ViewState.restore(saved, restored.ui)
+	check("the closed quick draft survives reload", drafts.take(restored.ui, action_key).prompt == "Review my changes")
+	drafts.put(open.ui, action_key, { label = "Review", prompt = "Review again", when = {} })
+	fail = true
+	check("an earlier save does not cover a later edit of the same action", holds(open))
+	drafts.put(open.page_hooks, "page:project", { label = "new name" })
+	drafts.put(open.ui, action_key, nil)
+	check("a project draft still holds the update", holds(open))
+	drafts.take(open.page_hooks, "page:project")
+	check("clearing the last closed draft releases the update", not holds(open))
+	open = window()
 	open.ui.drafts[1] = "reply"
 	check("a typed reply holds an update", holds(open))
 	open = window()

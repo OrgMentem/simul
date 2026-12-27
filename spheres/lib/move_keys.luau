@@ -1,10 +1,7 @@
 -- Move only path data that Simul owns. Destination keys belong to their
 -- existing owners; a conflict leaves both values alone.
+-- Spheres also moves its own Kit choices. Load Simul-only modules at their use sites.
 local Kv = require("./kv")
-local C = require("./contracts")
-local Model = require("./model")
-local Simul = require("./simul")
-local Places = require("./places")
 local Packed = require("./packed")
 local Keys = table.clone(require("./move_paths"))
 local require = require("./once")(function(path: string): any return (require(path)) end)
@@ -13,12 +10,13 @@ local function conflict(issues, key, dest)
 	table.insert(issues, { id = key .. ":" .. dest, file = dest, kind = "state", why = "The destination already has " .. key })
 end
 
-local function rekey(values, from, to, issues, key, item)
+local function rekey(values, from, to, issues, key, item, move_key)
 	local out
+	move_key = move_key or Keys.path
 	for old, value in values do
-		local dest = Keys.path(old, from, to)
+		local dest, file = move_key(old, from, to)
 		if dest == nil then continue end
-		if values[dest] ~= nil or (out and out[dest] ~= nil) then conflict(issues, key, dest); continue end
+		if values[dest] ~= nil or (out and out[dest] ~= nil) then conflict(issues, key, file or dest); continue end
 		out = out or Kv.shallow(values)
 		out[old], out[dest] = nil, if item then item(value) else value
 	end
@@ -48,6 +46,7 @@ local function history(list, from, to)
 end
 
 local function project(api, dir, move)
+	local Simul = require("./simul")
 	local function disk(path)
 		local old = move and Keys.path(path, move.to, move.from)
 		return if old and api.fs.exists(old .. "/.git") then old else path
@@ -138,6 +137,7 @@ end
 
 -- Assign all new names in one pass before using any of them as a settings key.
 local function names_after(api, r, rows)
+	local Model = require("./model")
 	local names, repos, anchors = {}, {}, {}
 	for _, row in rows do
 		local dest = Keys.path(row.cwd, r.from, r.to)
@@ -150,7 +150,8 @@ local function names_after(api, r, rows)
 			table.insert(repos, { c = cwd, n = base })
 		end
 	end
-	for _, row in Model.named_repos({ agents = anchors }, repos) do names[row.c] = row.n end
+	local macos = api.runtime and api.runtime.os == "macos"
+	for _, row in Model.named_repos({ agents = anchors }, repos, macos) do names[row.c] = row.n end
 	local first, duplicate, changed, conflicts = {}, {}, {}, {}
 	for _, row in rows do
 		local name = names[Keys.path(row.cwd, r.from, r.to) or row.cwd]
@@ -219,8 +220,77 @@ local function settings(api, raw, r, issues)
 	return result
 end
 
-function Keys.apply(api, r)
+-- kit_model.seen_key keeps the item kind and name (one file can hold several
+-- servers). notice_key keeps the line. Stack suggestions have no path.
+local function fault_key(old, from, to)
+	if type(old) ~= "string" or old:sub(1, 6) == "stack\t" then return nil end
+	local prefix, path, suffix
+	if old:sub(1, 7) == "secret\t" then
+		prefix, path, suffix = old:match("^(secret\t)(/.*)(\t%d+)$")
+	else
+		prefix, path = old:match("^([^\t]+\t.-\t)(/.*)$")
+	end
+	local dest = Keys.path(path, from, to)
+	if dest then return prefix .. dest .. (suffix or ""), dest end
+end
+
+-- Only older saved Undo records lack a choice id. For those, follow the newest
+-- departure from each folder, stopping at a choice left behind by a conflict.
+-- The move view lists completed moves newest first, then there may be one
+-- more in progress that has already moved the keys.
+function Keys.kit_undo(view, fault, records, key, applied)
+	local move_key = if fault then fault_key else Keys.path
+	local moves = view.records or {}
+	local function follow(r)
+		if not (r and r.disk and r.disk.outcome == "success") then return false end
+		local dest = move_key(key, r.from, r.to)
+		if not dest then return false end
+		key = dest
+		return true
+	end
+	if not follow(view.active) then
+		for i, move in moves do
+			if not follow(move) then continue end
+			for j = i - 1, 1, -1 do
+				if records[key] ~= nil then break end
+				follow(moves[j])
+			end
+			if records[key] == nil then follow(view.active) end
+			break
+		end
+	end
+	if records[key] ~= nil and (applied == nil or records[key] == applied) then return key end
+end
+
+function Keys.kit(api, r)
 	local issues = {}
+	for _, key in { "kit_reviewed_v1", "kit_faults_left_v1" } do
+		local records = Packed.raw(api, key)
+		if type(records) ~= "table" then continue end
+		local move_key = if key == "kit_faults_left_v1" then fault_key else Keys.path
+		local moved = rekey(records, r.from, r.to, issues, "a Kit review choice", nil, move_key)
+		if moved then
+			-- Older records have only the stamp. Move any identity with it.
+			local ids = records["~ids"]
+			if type(ids) == "table" then
+				local next_ids = { serial = tonumber(ids.serial) or 0 }
+				for old in records do
+					local id = ids[old]
+					if old == "~ids" or type(id) ~= "number" then continue end
+					local dest = if moved[old] == nil then move_key(old, r.from, r.to) else old
+					next_ids[dest] = id
+				end
+				moved["~ids"] = next_ids
+			end
+			Kv.shared(api, key, moved)
+		end
+	end
+	return issues
+end
+
+function Keys.apply(api, r)
+	local C = require("./contracts")
+	local issues = Keys.kit(api, r)
 	for _, key in { C.RUN_CMDS_KEY, C.RUN_PINS_KEY, "probe_history_v1", "probes_v1", "settings" } do
 		-- A lost write of this window goes back first (Packed.raw, the read of a
 		-- writer): the rekey builds on it. The probe keys may be packed
@@ -267,7 +337,8 @@ end
 
 -- Owner-only. Write and replace the window's cached copy in one callback.
 function Keys.places(api, window, from, to)
-	local key = C.places_key(window)
+	local Places = require("./places")
+	local key = require("./contracts").places_key(window)
 	local read, raw = Kv.fresh(api, key)
 	if not read then error(raw, 0) end
 	local memory = Places.read_memory(raw)

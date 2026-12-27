@@ -389,7 +389,7 @@ fi
 # The policy keeps its mode (0600 when new), and its data and the rename reach the disk. The steps above can take
 # seconds, and an editor holds no lock: the last compare and the rename are one process, after the sync.
 perl -MIO::Handle -MErrno=EEXIST -MPOSIX=uname -e '
-	my ($candidate, $reg, $prior, $mode, $selected) = @ARGV;
+	my ($candidate, $reg, $prior, $mode, $selected, $script, $configured) = @ARGV;
 	$SIG{__DIE__} = sub { warn @_; exit 1 };
 	sub bytes { open(my $f, "<:raw", $_[0]) or return undef; local $/; return scalar(<$f>) // ""; }
 	my @s = stat $reg;
@@ -398,6 +398,12 @@ perl -MIO::Handle -MErrno=EEXIST -MPOSIX=uname -e '
 	$f->sync or die "fsync: $!\n";
 	my $conflict = 0;
 	if ($mode eq "absent") {
+		# A dangling link has no inode to compare. Recheck the configured path, including the stable
+		# policy entry, after the history queue and sync. Only the destination matters, not the link kind.
+		open(my $check, "-|", "/bin/sh", $script, "--resolve", $configured) or die "resolve: $!\n";
+		local $/;
+		my $target = <$check>;
+		exit 4 unless close($check) && ($target eq "$reg\nlink\n" || $target eq "$reg\nfile\n");
 		# Neither an exclusive rename nor a link replaces a file that appeared. The rename comes first: a death
 		# between a link and its unlink would leave a file with two names, which Kit refuses.
 		my $arch = (uname())[4];
@@ -420,7 +426,7 @@ perl -MIO::Handle -MErrno=EEXIST -MPOSIX=uname -e '
 	}
 	exit 4 if $conflict;
 	rename($candidate, $reg) or die "rename: $!\n";
-' -- "$candidate" "$reg" "$prior" "$mode" "$selected"
+' -- "$candidate" "$reg" "$prior" "$mode" "$selected" "$0" "$1"
 status=$?
 if [ "$status" != 0 ]; then
 	# A write that did not happen removes its own record before the candidate goes (release).

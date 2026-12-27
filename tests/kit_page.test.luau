@@ -121,6 +121,20 @@ check("an unrun provider is unknown and retains its reason", Model.cell(model.it
 check("a missing projects folder does not read as a deny", Model.cell(model.items[1], model.columns[2]).label == "Varies by project")
 do
 	local raw = scan(2)
+	raw.items[2].resolvedPath, raw.items[3].resolvedPath = "/store/review.md", "/store/review.md"
+	raw.columns[1].cells = {
+		["2"] = { state = "open", alias = true },
+		["3"] = { state = "open", tokens = 23 },
+	}
+	local loaded = Model.load(raw)
+	local col = loaded.columns[1]
+	check("both links stay available but only the bundle omp loaded contributes to the project totals",
+		Model.cell(loaded.items[2], col).tone == "open" and Model.cell(loaded.items[3], col).tone == "open"
+			and col.count == 1 and col.tokens == 23 and not col.summary[loaded.items[2].group]
+			and col.summary[loaded.items[3].group].count == 1 and col.summary[loaded.items[3].group].tokens == 23)
+end
+do
+	local raw = scan(2)
 	table.insert(raw.bundles, { kind = "spheres", path = "/rel/spheres/bundle", owner = { kind = "unmanaged", writable = false } })
 	table.insert(raw.items, { name = "spheres-kit", kind = "skill", path = "/rel/spheres/bundle/skills/spheres-kit/SKILL.md", bundle = "/rel/spheres/bundle" })
 	local loaded = Model.load(raw)
@@ -201,6 +215,112 @@ check("Dismiss hides the review entry without changing the learned skill", Model
 Kit.act(state, "kit-refresh")
 finish(scan(3))
 check("an update to the learned source returns it to review", Model.review(state.model, state.seen) == 1)
+do
+	local from, to = "/home/before", "/home/after"
+	local function server(root, name)
+		return { kind = "mcp", name = name, path = root .. "/mcp.json", disabled = true, mtime = 5 }
+	end
+	local function notice(root)
+		return { kind = "rule-secret", path = root .. "/rules/review.md", line = 17, action = { label = "Review rule" } }
+	end
+	local function skill(root) return root .. "/learned/annotation/SKILL.md" end
+	for package, apply in { Simul = require("../lib/move_keys").apply, Spheres = require("../spheres/lib/move_keys").kit } do
+		local other = Model.seen_key(server(to, "other"))
+		local stack = "stack\talpha\tnext@15"
+		local stored = {
+			kit_reviewed_v1 = { [skill(from)] = 2, [skill(from .. "-copy")] = 3, [from .. "/taken"] = 4, [to .. "/taken"] = 8 },
+			kit_faults_left_v1 = {
+				[Model.seen_key(server(from, "alerts"))] = 5, [Model.seen_key(server(from, "other"))] = 5, [other] = 9,
+				[Model.notice_key(notice(from))] = 7, [stack] = 1,
+			},
+		}
+		local store = { kv = { get = function(key) return stored[key] end, set = function(key, value) stored[key] = value end } }
+		local move = { from = from, to = to }
+		apply(store, move)
+		apply(store, move)
+		local seen, left = stored.kit_reviewed_v1, stored.kit_faults_left_v1
+		local raw = scan(2)
+		raw.bundles[3].path = to .. "/learned"
+		raw.items[4].bundle, raw.items[4].path = raw.bundles[3].path, skill(to)
+		raw.items[2].path, raw.items[2].mtime = notice(to).path, 7
+		raw.notices = { notice(to) }
+		table.insert(raw.items, server(to, "alerts"))
+		table.insert(raw.items, server(to, "other"))
+		local moved = Model.load(raw)
+		local new, faults = Model.review(moved, seen, left)
+		check(package .. " keeps the reviewed skill and the dismissals for the server and rule after a folder move",
+			new == 0 and faults == 1 and Model.is_fault({ left = left }, moved.items[7]) and moved.row_notices[1].left)
+		check(package .. " leaves a newer destination choice and a sibling folder alone",
+			seen[to .. "/taken"] == 8 and left[other] == 9 and seen[skill(from .. "-copy")] == 3 and left[stack] == 1)
+		check(package .. " removes the old review keys only for choices that moved",
+			seen[skill(from)] == nil and left[Model.seen_key(server(from, "alerts"))] == nil
+				and left[Model.notice_key(notice(from))] == nil and seen[from .. "/taken"] == 4)
+		moved.items[4].mtime, moved.items[6].mtime, moved.items[2].mtime = 8, 8, 8
+		new, faults = Model.review(moved, seen, left)
+		check(package .. " shows the skill and both faults again if their files change", new == 1 and faults == 3)
+
+		local Page = if package == "Simul" then Kit else require("../spheres/lib/kit_state")
+		local mail, chat = Model.seen_key(server(to, "mail")), Model.seen_key(server(to, "chat"))
+		stored = { kit_faults_left_v1 = { [chat] = 5 } }
+		store = { kv = store.kv }
+		local page = Page.init({}, store, nil, { render = function() end })
+		local before = scan(2)
+		table.insert(before.items, server(from, "mail"))
+		table.insert(before.items, server(from, "chat"))
+		page.model, page.active, page.review = Model.load(before), true, "fault"
+		Page.act(page, "kit-chip-pick", "0:6")
+		Page.act(page, "kit-chip-pick", "0:7")
+		Page.act(page, "kit-seen-picks", "0:6,7")
+		apply(store, move)
+		stored.folder_moves_v1 = { records = { { from = from, to = to, phase = "finished", disk = { outcome = "success" } } } }
+		check(package .. " carries the dismissal to the new folder", stored.kit_faults_left_v1[mail] == 5)
+		local after_move, saved_page = table.clone(stored), Page.save(page)
+		page = Page.init({}, store, saved_page, { render = function() end })
+		page.active = true
+		Page.act(page, "kit-undo-local")
+		check(package .. " Undo restores the moved fault but keeps an equal destination dismissal",
+			Model.is_fault(page, server(to, "mail")) and not Model.is_fault(page, server(to, "chat"))
+				and stored.kit_faults_left_v1[mail] == nil
+				and stored.kit_faults_left_v1[Model.seen_key(server(from, "chat"))] == nil)
+		-- From the same first move, a second page dismisses an equally old
+		-- fault at the reused path. Chat stayed there after the conflict.
+		stored, store = after_move, { kv = store.kv }
+		local reused = Page.init({}, store, nil, { render = function() end })
+		reused.model, reused.active, reused.review = Model.load(before), true, "fault"
+		Page.act(reused, "kit-seen", "0:6")
+		local later = { from = from, to = "/home/later", phase = "finished", disk = { outcome = "success" } }
+		apply(store, later)
+		table.insert(stored.folder_moves_v1.records, 1, later)
+		page = Page.init({}, store, saved_page, { render = function() end })
+		page.active = true
+		Page.act(page, "kit-undo-local")
+		check(package .. " Undo follows each dismissal through the move that carried it",
+			stored.kit_faults_left_v1[mail] == nil and stored.kit_faults_left_v1[chat] == 5
+				and stored.kit_faults_left_v1[Model.seen_key(server(later.to, "mail"))] == 5
+				and stored.kit_faults_left_v1[Model.seen_key(server(later.to, "chat"))] == nil)
+
+		stored, store = {}, { kv = store.kv }
+		page = Page.init({}, store, nil, { render = function() end })
+		page.model, page.active, page.review = Model.load(before), true, "fault"
+		Page.act(page, "kit-seen", "0:6")
+		local original = Model.seen_key(server(from, "mail"))
+		local set = store.kv.set
+		store.kv.set = function(key, value)
+			if key == "kit_faults_left_v1" then error("disk full") end
+			set(key, value)
+		end
+		page.model.items[6].mtime = 6
+		local dismissed = pcall(Page.act, page, "kit-seen", "0:6")
+		local relocated = pcall(apply, store, move)
+		store.kv.set = set
+		check(package .. " keeps the first dismissal after a failed replacement and move",
+			not dismissed and not relocated and stored.kit_faults_left_v1[original] == 5 and stored.kit_faults_left_v1[mail] == nil)
+		apply(store, move)
+		Page.act(page, "kit-undo-local")
+		check(package .. " can still Undo the first dismissal after retrying the move",
+			stored.kit_faults_left_v1[mail] == nil and stored.kit_faults_left_v1[original] == nil)
+	end
+end
 Kit.act(state, "kit-row", "1:4")
 check("an action from an old scan cannot open a new row", state.selected == nil)
 Kit.act(state, "kit-refresh")
@@ -948,8 +1068,11 @@ check("a project check can still be waiting when Undo completes", after_undo.pro
 finish({ version = 1, phase = "done", id = "checked", op = "deny" })
 finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
 finish(pattern_scan())
-check("Undo also clears the wide project result and keeps the checked path",
-	after_undo.project_result == nil and after_undo.project_pending == nil and after_undo.project.text == "/home/alpha/nested")
+check("Undo clears the old result and checks the requested path again against the new rows",
+	after_undo.project_result == nil and after_undo.project_pending ~= nil and after_undo.project.text == "/home/alpha/nested"
+		and #requests == 1 and requests[1].argv[6] == "discover" and table.find(requests[1].argv, "/home/alpha/nested"))
+finish({ version = 1, status = "checked", project = "/home/alpha/nested", cells = {} })
+check("the new check completes after Undo", after_undo.project_pending == nil and after_undo.project_result.checked)
 
 local function visible(node, text)
 	if not node then return false end
@@ -976,6 +1099,68 @@ local function getting_scan()
 	local data = pattern_scan()
 	data.columns[1].cells["2"] = { state = "open" }
 	return data
+end
+-- A project check on a different item outlives the write, whichever reply arrives first.
+for _, order in { "write", "scan", "check", "failed scan", "manual retry" } do
+	local focused
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function(id) focused = id end,
+		reveal = function() end, save = function() return true end })
+	open_page(page)
+	local raw = getting_scan()
+	raw.columns[1].folders = { "/home/alpha/web", "/home/alpha/other" }
+	finish(raw)
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":4:1")
+	Kit.act(page, "kit-row", page.stamp .. ":2")
+	Kit.act(page, "kit-projects")
+	Kit.act(page, "kit-project-pick", "/home/alpha/web")
+	check("the reader checks review while Kit changes annotation",
+		#requests == 2 and requests[1].argv[6] == "plan" and requests[2].argv[6] == "discover")
+	local field = "main.app.body.kit.kit-item.body.ib.cols.rest.projects-box.project-field.project"
+	Kit.event(page, { ev = "focus", id = field })
+	local refreshed = getting_scan()
+	refreshed.columns[2].project = "/home/alpha/web"
+	local old = { version = 1, status = "checked", cells = {} }
+	local function second(response)
+		local first = table.remove(requests, 1)
+		finish(response)
+		table.insert(requests, 1, first)
+	end
+	if order == "check" then second(old) end
+	finish({ version = 1, id = "other", op = "deny", phase = "done" })
+	if order == "scan" then second(refreshed) end
+	if order ~= "check" then finish(old) end
+	if order == "failed scan" then
+		table.remove(requests, 1).done({ status = 1, stderr = "omp failed" })
+		check("a failed scan does not check the project against its old sphere",
+			#requests == 0 and page.project_result == nil and page.error == "omp failed")
+		Kit.act(page, "kit-refresh")
+		finish({ version = 1 })
+		check("an incomplete scan still leaves the project check waiting", #requests == 0 and page.project_result == nil)
+		Kit.act(page, "kit-refresh")
+	elseif order == "manual retry" then
+		table.remove(requests, 1).done({ status = 1, stderr = "omp failed" })
+		Kit.key(page, { name = "enter" })
+		check("Enter retries the scan instead of checking the old sphere",
+			#requests == 1 and requests[1].argv[6] == "scan" and table.find(requests[1].argv, "--reach"))
+		Kit.act(page, "kit-project-pick", "/home/alpha/other")
+		check("another folder waits for the same scan", #requests == 1 and page.project.text == "~/alpha/other")
+		finish({ version = 1 })
+		Kit.event(page, { ev = "action", act = "kit-project-pick=/home/alpha/web" })
+		check("a folder click after an incomplete scan retries with the last pick",
+			#requests == 1 and requests[1].argv[6] == "scan" and page.project.text == "~/alpha/web")
+		table.remove(refreshed.columns, 1)
+		refreshed.columns[1].cells["2"] = { state = "open" }
+	end
+	if order ~= "scan" then finish(refreshed) end
+	check("the check follows the folder's new sphere without taking the caret or showing the old answer",
+		#requests == 1 and requests[1].argv[6] == "discover" and table.find(requests[1].argv, "beta")
+			and table.find(requests[1].argv, "/home/alpha/web") and page.project_result == nil and page.project_focus and focused == field)
+	finish({ version = 1, status = "checked", cells = {
+		{ kind = "rule", name = "review", path = "/home/alpha/.agents/rules/review.md", state = "open" },
+	} })
+	check("review shows the fresh check without another press", visible(View.body(page, nil, phone), "Loads in web")
+		and page.project_pending == nil and #requests == 0)
+	Kit.leave(page)
 end
 Kit.act(after_undo, "kit-refresh")
 finish(getting_scan())
@@ -1482,6 +1667,11 @@ do
 			set(key, value)
 		end
 		local function copy(value) local out = {}; for k, v in value or {} do out[k] = v end; return out end
+		local function choices(records)
+			local out = copy(records)
+			out["~ids"] = nil
+			return out
+		end
 		local function same(a, b)
 			for k, v in a do if b[k] ~= v then return false end end
 			for k in b do if a[k] == nil then return false end end
@@ -1512,7 +1702,7 @@ do
 		fails = nil
 		Kit.act(many, "kit-undo-local")
 		Kit.progress(many)
-		check("the next press of that Undo brings all of them back", many.faults == count and many.local_undo == nil and same(copy(kv[LEFT]), before))
+		check("the next press of that Undo brings all of them back", many.faults == count and many.local_undo == nil and same(choices(kv[LEFT]), choices(before)))
 
 		-- The files are older than every record, and the batch passes the limit by one.
 		local full = {}
@@ -1521,11 +1711,11 @@ do
 		pick({ "off-one", "off-two" })
 		Kit.act(many, "kit-seen-picks", many.stamp .. ":" .. (base + 1) .. "," .. (base + 2))
 		local size = 0
-		for _ in kv[LEFT] do size += 1 end
+		for _ in choices(kv[LEFT]) do size += 1 end
 		check("a batch at the limit evicts an older record, never its own", size == 512 and kv[LEFT]["old\t1"] == nil
 			and kv[LEFT][Model.seen_key(many.model.items[base + 1])] == 5 and kv[LEFT][Model.seen_key(many.model.items[base + 2])] == 6)
 		Kit.act(many, "kit-undo-local")
-		check("its Undo puts the evicted record back", same(kv[LEFT], full))
+		check("its Undo puts the evicted record back", same(choices(kv[LEFT]), full))
 		kv[LEFT] = nil
 
 		-- An Undo that an earlier version saved, one record inside the other: its second dismissal evicted its first.
@@ -1533,7 +1723,7 @@ do
 		many.local_undo = { what = "Dismiss 2 faults", record = { fault = true, key = "b", back = "a", back_stamp = 5,
 			before = { fault = true, key = "a", back = "gone", back_stamp = 100 } } }
 		Kit.act(many, "kit-undo-local")
-		check("an Undo saved by an earlier version still works", same(kv[LEFT], { gone = 100, old = 200 }))
+		check("an Undo saved by an earlier version still works", same(choices(kv[LEFT]), { gone = 100, old = 200 }))
 		kv[LEFT] = nil
 
 		-- Another process's write puts back what the faults' record held before a
@@ -1550,8 +1740,10 @@ do
 		local first = copy(kv[LEFT])
 		kv[LEFT], kv[stamp] = old, old_stamp
 		dismiss_one("off-two", 2)
-		local both = next(first) ~= nil
-		for k, v in first do both = both and kv[LEFT][k] == v end
+		local both = next(choices(first)) ~= nil
+		for k, v in choices(first) do
+			both = both and kv[LEFT][k] == v and first["~ids"][k] ~= nil and kv[LEFT]["~ids"][k] == first["~ids"][k]
+		end
 		check("a Dismiss after a lost write keeps the one before it", both)
 		Kit.act(many, "kit-undo-local")
 		Kit.progress(many)
@@ -1563,7 +1755,7 @@ do
 		Kit.act(many, "kit-chip-clear")
 		-- Take these dismissals back for the checks below.
 		local dismissed = {}
-		for key in kv[LEFT] do table.insert(dismissed, { key = key }) end
+		for key in choices(kv[LEFT]) do table.insert(dismissed, { key = key }) end
 		many.local_undo = { what = "Dismiss", record = { fault = true, records = dismissed } }
 		Kit.act(many, "kit-undo-local")
 		Kit.progress(many)
@@ -1696,9 +1888,10 @@ do
 		Kit.leave(reloaded)
 		many.local_undo = nil
 		many.left = kv.kit_faults_left_v1
+		local before = table.clone(many.left)
 		dismiss(513)
 		check("a batch over the limit is refused and changes nothing", many.write.error == "Pick no more than 512 items"
-			and next(kv.kit_faults_left_v1 or {}) == nil and many.local_undo == nil and #many.chip_extra == 513)
+			and require("../lib/kv").equal(before, kv.kit_faults_left_v1) and many.local_undo == nil and #many.chip_extra == 513)
 		Kit.key(many, { name = "escape" })
 		check("closing that message keeps the picks", many.write.error == nil and many.selecting and #many.chip_extra == 513)
 
@@ -2577,7 +2770,7 @@ do
 	for i = 1, 512 do full["old\t" .. i] = 100 + i end
 	kv.kit_faults_left_v1, kv["kit_faults_left_v1~w"] = full, { w = "other", n = 4 }
 	Kit.act(page, "kit-secret-no", page.stamp .. ":2:2")
-	local function size(t) local n = 0; for _ in t do n += 1 end; return n end
+	local function size(t) local n = 0; for key in t do if key ~= "~ids" then n += 1 end end; return n end
 	local stored = kv.kit_faults_left_v1
 	check("a set-aside on a full record evicts the oldest entry", size(stored) == 512 and stored["old\t1"] == nil
 		and stored[Model.notice_key(page.model.row_notices[2])] == 7)
@@ -5466,26 +5659,22 @@ do
 		#requests == 1 and inputs.request.op == "attach-bundle" and inputs.request.destination == "/home/shared"
 		and inputs.request.spheres[1] == "beta" and Write.pending_cell(page, lint, beta) == "open" and page.write.form == nil)
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
-	check("a click on another absent cell meanwhile waits as a Give, not a deny, and shows the sphere getting it", #requests == 1
-		and page.cell_queue and #page.cell_queue == 1 and page.cell_queue[1].after == "open"
-		and Write.pending_cell(page, page.model.items[2], beta) == "open")
+	check("another Give that needs a choice does not wait behind the write", #requests == 1
+		and not page.cell_queue and not page.write.form and not Write.pending_cell(page, page.model.items[2], beta))
 	finish({ version = 1, id = "use", op = "attach-bundle", effect = "u", phase = "planned", surprises = {}, destination = "/home/shared",
 		selection = { { kind = "bundle", path = "/home/shared", name = "shared" } }, before = { projects = {} }, after = { projects = {} },
 		warnings = {}, steps = {} })
 	check("Also use with no surprise applies at once", #requests == 1 and requests[1].argv[6] == "apply")
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":3:2")
-	check("a click on another empty cell while the change applies waits its turn too", page.cell_queue and #page.cell_queue == 2
-		and page.cell_queue[2].after == "open" and page.cell_queue[2].column == "beta")
+	check("a Give with one way waits while the change applies", page.cell_queue and #page.cell_queue == 1
+		and page.cell_queue[1].column == "beta" and Write.pending_cell(page, page.model.items[3], beta) == "open")
 	Kit.act(page, "kit-w-cell-row", page.stamp .. ":3:2")
-	check("and a second click on it takes it back out", page.cell_queue and #page.cell_queue == 1)
+	check("and a second click on it takes it back out", page.cell_queue == nil and not Write.pending_cell(page, page.model.items[3], beta))
 	finish({ version = 1, id = "use", op = "attach-bundle", phase = "done" })
 	check("the Undo line names the effect", page.undo.id == "use" and page.undo.what == "Also use shared in beta · +2 items")
 	finish(give_scan())
 	drain_lists()
-	check("after the scan, the waiting Give runs for its own item and sphere: two ways open their sheet",
-		page.write.form and page.write.form.kind == "give" and page.write.form.item == page.model.items[2].key
-		and page.write.form.column == "beta" and page.cell_queue == nil)
-	Kit.act(page, "kit-w-close")
+	check("the scan opens no Give sheet over the reader's work", not page.write.form and not page.cell_queue and not page.write_busy)
 	-- A Shelf item has one way: the tap moves it at once, with no sheet.
 	Kit.act(page, "kit-row", page.stamp .. ":3")
 	check("a Shelf item's chips give it, with a plus", any_node(View.body(page, nil, wide), function(p)
@@ -6011,6 +6200,52 @@ do
 	tick()
 	unchanged()
 	check("also after a later timer check failed over it", page.error ~= nil)
+	Kit.leave(page)
+end
+
+-- Start the scan before typing: a press on Refresh after typing would deliberately leave the field.
+for _, change in { "gone", "picked", "project", "managed", "source" } do
+	table.clear(requests)
+	table.clear(field_reads)
+	local focused
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function(id) focused = id end,
+		reveal = function() end, save = function() return true end })
+	open_page(page)
+	finish(pattern_scan())
+	Kit.progress(page)
+	local key, neighbour = page.model.items[1].key, page.model.items[2].key
+	if change == "picked" then Kit.act(page, "kit-w-pick", page.stamp .. ":2") end
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("Before")
+	if change == "project" then Kit.act(page, "kit-projects") end
+	Kit.act(page, "kit-refresh")
+	if change == "project" then
+		Kit.event(page, { ev = "focus", id = "main.app.body.kit.kit-item.body.ib.cols.rest.projects-box.project-field.project" })
+	else type_field(page, "description", "Mine") end
+	local raw = pattern_scan()
+	if change == "managed" then raw.managedOn = "studio"
+	elseif change == "source" then raw.bundles[1].managedSource = true
+	else
+		table.remove(raw.items, 1)
+		raw.columns[1].cells = {}
+	end
+	finish(raw)
+	Kit.progress(page)
+	local before = #requests
+	Kit.key(page, { name = "backspace" })
+	check(change .. ": losing the editor ends input without saving or deleting another item",
+		page.fields == nil and not page.project_focus and focused == "main.app" and page.model.by_key[neighbour] ~= nil
+			and (change == "project" or page.field_drafts[key].description.text == "Mine") and #requests == before and not page.write.request)
+	if change == "gone" or change == "picked" or change == "project" then
+		check("no row inherits the editor's keys", page.selected == nil and page.cursor_key == nil)
+		Kit.key(page, { name = "j", text = "j" }, Keys.command({ name = "j" }))
+		check("a navigation key chooses a row again", page.cursor_key == page.visible[1].key)
+	else
+		check("a listed item without an editor offers its draft for review", page.model.by_key[key] ~= nil
+			and visible(View.body(page), "Unsaved text: publish-manual"))
+		Kit.act(page, "kit-drafts-review")
+		check("Review still shows the typed description", visible(View.sheet(page), "publish-manual · description: Mine"))
+	end
 	Kit.leave(page)
 end
 

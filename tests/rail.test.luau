@@ -201,6 +201,8 @@ do
 	check("a pip of another card acts head=<pane>", pip ~= nil and Fake.act(pip) == "head=" .. needs[3].pane)
 	local open_pip = Fake.by_key(node, "s" .. needs[2].pane)
 	check("the open card's pip has no act and is open", open_pip ~= nil and Fake.act(open_pip) == nil and Fake.has_class(open_pip, "is-open"))
+	check("the rail names each choice and identifies the open card", pip.p.attrs["aria-label"] == pip.p.title
+		and pip.p.attrs["aria-pressed"] == "false" and open_pip.p.attrs["aria-pressed"] == "true")
 	check("a pip carries its tone, unseen and title", Fake.has_class(Fake.by_key(node, "s104"), "is-t-stuck") and Fake.has_class(Fake.by_key(node, "s104"), "is-unseen") and not Fake.has_class(Fake.by_key(node, "s101"), "is-unseen") and Fake.by_key(node, "s104").p.title == "Test the phone layout · blocked · 2 to-dos open · not seen")
 	check("no rail, no node", Rail.node(context(list, nil), list, "needs") == nil)
 end
@@ -258,6 +260,10 @@ do
 	check("the expired snoozed pip is out of the sleeve, after the one gap", not Fake.has_class(pip(expired), "is-warm") and #Fake.by_class(pip(expired), "ar-rail-trk") == 0
 		and Fake.has_class(pip(expired), "is-tier-start") and #Fake.by_class(node, "is-tier-start") == 1)
 	check("the unknown pip is out of the sleeve", not Fake.has_class(pip(unknown), "is-warm"))
+	ctx.ui.open = warm.pane
+	node = Snooze.idle_rail(ctx, list)
+	check("the selected idle card includes its cache time in its accessible name", pip(warm).p.attrs["aria-pressed"] == "true"
+		and pip(warm).p.attrs["aria-label"] == warm.title .. " · cache 30m" and pip(expired).p.attrs["aria-pressed"] == "false")
 end
 
 -- In the lanes ---------------------------------------------------------------------------------------

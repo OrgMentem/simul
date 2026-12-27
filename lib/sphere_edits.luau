@@ -31,7 +31,9 @@ export type Op =
 	| Restore
 	| Batch
 type Batch = { kind: "batch", ops: { Op } }
-type ResolvePath = (string) -> string?
+-- The path on disk: nil while no answer is in, false when it leads nowhere.
+type RealPath = string | false | nil
+type ResolvePath = (string) -> RealPath
 type Restore = { kind: "restore", run: (tree: any, home: string, resolve: ResolvePath?) -> (Op?, string?), sphere: string?, key: string? }
 
 local function restore(run: (any, string, ResolvePath?) -> (Op?, string?)): Restore
@@ -438,7 +440,7 @@ end
 
 local function placement_path(key: string, home: string, resolve: ResolvePath?): string?
 	local normal = Spheres.norm(key, home)
-	return if normal and resolve then resolve(normal) else normal
+	return if normal and resolve then resolve(normal) or nil else normal
 end
 
 local checking_path = "A placement path is still unresolved. Try again after the path check."
@@ -805,6 +807,29 @@ local function order_undo(name: string, from: number, to: number, seen: { string
 	end)
 end
 
+-- Why `folder` cannot be the projects folder of `node` once links are followed.
+-- Ask for every path before the first answer counts: the caller collects them.
+local function folder_refusal(tree: any, node: any, folder: string, home: string, resolve: ResolvePath): string?
+	local target, real_home = resolve(folder), resolve(home)
+	local unknown, holder: any = target == nil or real_home == nil, nil
+	for _, other in members(tree, "spheres") do
+		local value = J.get(other, "projects_folder")
+		local path = if other ~= node and value ~= "~" then Spheres.norm(value, home) else nil
+		if path == nil then continue end
+		local real = resolve(path)
+		if real == nil then unknown = true end
+		-- A folder in the file that leads nowhere does not block this one.
+		if target and real == target then holder = holder or other end
+	end
+	if target == false then return "Cannot follow the links of this folder." end
+	if target == "/" then return "This folder leads to the top folder /." end
+	if target and target == (real_home or home) then
+		return "This folder leads to your home folder: every folder in it would join this sphere."
+	end
+	if holder then return "sphere " .. tostring(J.get(holder, "name")) .. " has this projects folder" end
+	return if unknown then "The folder check did not finish. Try again." else nil
+end
+
 local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, maintain_last: boolean): (Op?, string?)
 	if op.kind == "restore" then return op.run(tree, home, resolve) end
 	if op.kind == "batch" then
@@ -1026,6 +1051,11 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 			local normal = Spheres.norm(op.path, home)
 			if normal == nil then return nil, "Use an absolute or ~/ projects folder." end
 			if before.value ~= "~" and normal == Spheres.norm(before.value, home) then return nil, nil end
+			local holder = Spheres.find_projects_folder(tree, op.path, home)
+			if resolve and (holder == nil or holder == node) then
+				local why = folder_refusal(tree, node, normal, home, resolve)
+				if why then return nil, why end
+			end
 			local err = Spheres.set_projects_folder(tree, name, op.path, home)
 			if err then return nil, err end
 		else

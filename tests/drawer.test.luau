@@ -193,7 +193,7 @@ end
 check("the rows are omp's: Beta, Stable, Both at once, Other…", #rows == 4 and label(rows[1]) == "Beta" and label(rows[2]) == "Stable" and label(rows[4]) == "Other…",
 	#rows .. " rows")
 check("the card's pick lights Stable, not omp's Beta", rows[2] ~= nil and rows[2].p.tone == "accent" and rows[1].p.tone == nil)
-local tap = find(all, function(node) return node.p.key == "keep-drawer-other=" .. FORM .. ":1" end)
+local tap = find(all, function(node) return string.match(node.p.key or "", "^keep%-drawer%-other=" .. FORM .. ":1%-q") ~= nil end)
 check("Other… has its tap field, so a tap raises the phone's keyboard", tap ~= nil and Fake.has_class(tap.node, "ar-keep-tap"))
 
 -- The dialog keys' cursor shows on Other… too, not on a row tapped before.
@@ -400,6 +400,53 @@ do
 		table.concat(legends, "|"))
 	check("card: the channel's radios (Other included) and the tier's, Stable picked",
 		#radios == 5 and radios[1].p.tone == "accent", tostring(#radios))
+	-- The form supplies disabled options even when the pane's pills omit
+	-- the flag. The pane can also disable a row or pill on its own.
+	do
+		local restricted = string.gsub(html, 'value="lint"', 'value="lint" disabled')
+		restricted = string.gsub(restricted, 'value="free"', 'value="free" disabled')
+		local source = assert(Form.parse(restricted))
+		FormAnswers.source = function() return source end
+		local raw = json.decode(cards.pills)
+		local beta = assert(Fake.find(raw.main, function(node) return node.k == "item" and label(node) == "Beta" end))
+		local pro = assert(Fake.find(raw.main, function(node) return node.p.role == "omp.ask.pill" and node.p.text == "Pro" end))
+		beta.p.disabled, pro.p.disabled = true, true
+		local reading = assert(Ask.read(raw))
+		local shown = list_with(CARD, Ask.dialog(reading))
+		local owner = assert(Model.by_pane(shown.agents, CARD))
+		local dialog = assert(owner.dialog)
+		local live = assert(dialog.live)
+		local state = assert(FormAnswers.start(source, dialog, live))
+		local view = ctx_of(shown, CARD)
+		local entries = paths(VDrawer.card(view, owner, stub_field), CARD)
+		calls = {}
+		for _, name in { "Beta", "Lint", "Free", "Pro" } do
+			local row = assert(find(entries, function(node) return node.k == "item" and label(node) == name end))
+			check("disabled row has no note menu: " .. name, row.node.p.disabled and row.node.p.actions == nil)
+			Drawer.select({ ui = view.ui, list = shown, forms = { [CARD] = state } },
+				{ ev = "select", id = string.match(row.path, "^(.+)%.[^.]+$"), item = row.path })
+		end
+		check("disabled rows take no tap", #calls == 0)
+		FormAnswers.kinds(shown)
+		AskKeys.focus(view.ui, owner, dialog, live)
+		AskKeys.move(view.ui, owner, dialog, live, 2)
+		local stop = AskKeys.stops(dialog, live)[assert(AskKeys.at(view.ui, owner, dialog, live))]
+		check("the cursor passes disabled Beta and Lint, stopping on Tests after Other",
+			stop.kind == "option" and stop.fi == 2 and stop.n == 2)
+		for _, pick in { { field = 1, pick = 2 }, { field = 2, pick = 1 }, { field = 4, pick = 1 }, { field = 4, pick = 2 } } do
+			check("the store refuses disabled option " .. pick.field .. ":" .. pick.pick, FormAnswers.apply(state, pick) == nil)
+		end
+		check("the store refuses a note on a disabled option", FormAnswers.apply(state, { field = 2, note = 1, text = "later" }) == nil)
+		local fields = assert(assert(FormAnswers.dialog(state).live).fields)
+		check("disabled taps keep the radio, checkbox and select answers",
+			fields[1].picked[1] and not fields[2].picked[1] and fields[2].picked[2] and fields[4].picked[2])
+		local ready = FormAnswers.apply(state, { submit = true })
+		local target = FormAnswers.target(state)
+		local events = Ask.converge(reading, target, { submitted = false })
+		check("a disabled tap does not block Submit or send a pick",
+			ready == "ready" and #target.changes == 0 and #events == 1 and events[1].act == "submit")
+		FormAnswers.source = function() return spec end
+	end
 	-- A fieldset's own text, which omp's tree shows only for its open
 	-- fieldset, comes from the form, under its legend (2026-11-25, ARENA's
 	-- 19 fieldsets each said what to judge in a <p>).

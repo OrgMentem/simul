@@ -93,53 +93,48 @@ local function flow_close(value: string, first: number): number?
 	return if stop <= #value then stop else nil
 end
 
-local function set_binding(out: Bindings, name: string, value: string, close: number?)
+type Add = ({ string }, string) -> ()
+
+local function set_values(out: { [string]: { string } }, name: string, value: string, close: number?, add: Add)
 	local found: { string } = {}
 	if string.sub(value, 1, 1) == "[" then
 		local last = if close ~= nil then close - 1 else #value
 		local first = 2
 		while first <= last do
 			local stop = separator(value, first, ",")
-			add_chord(found, string.sub(value, first, math.min(stop - 1, last)))
+			add(found, string.sub(value, first, math.min(stop - 1, last)))
 			first = stop + 1
 		end
 	else
-		add_chord(found, value)
+		add(found, value)
 	end
-	if #found > 0 then (out :: any)[name] = found end
+	if #found > 0 then out[name] = found end
 end
 
 type Flow = { name: string, parts: { string } }
 
-local function set_flow(out: Bindings, flow: Flow)
-	set_binding(out, flow.name, table.concat(flow.parts, " "))
-end
-
--- YAML scalar, flow or block sequence values, or the JSON object omp also
--- reads. The file's chords override omp's defaults.
-function OmpKeys.parse(text: string?): Bindings
-	local out: Bindings = {
-		model_next = OmpKeys.DEFAULTS.model_next,
-		model_prev = OmpKeys.DEFAULTS.model_prev,
-		thinking = OmpKeys.DEFAULTS.thinking,
-		follow_up = OmpKeys.DEFAULTS.follow_up,
-	}
-	if type(text) ~= "string" then
-		return out
+-- The two omp files share top-level YAML block and flow sequences. Only
+-- keybindings accept a single chord and salvage chords from unfinished lists.
+local function read_values(text: string, names: { [string]: string }, out: { [string]: { string } }, add: Add, lists_only: boolean)
+	local function set_flow(flow: Flow)
+		set_values(out, flow.name, table.concat(flow.parts, " "), nil, add)
 	end
 	local root_indent: number? = nil
 	local json = string.find(text, "^%s*{") ~= nil
 	local block: { name: string, list: { string }, item_indent: number? }? = nil
 	local flow: Flow? = nil
 	for line in string.gmatch(text, "[^\r\n]+") do
-		local indent, key, value = string.match(line, "^( *)([^%s:#][^:]-)%s*:(.*)$")
+		-- Stop at the first colon before trimming. Otherwise a long run of
+		-- spaces in an unrelated config value can make the match quadratic.
+		local indent, key, value = string.match(line, "^( *)([^%s:#][^:]*):(.*)$")
+		if key ~= nil then key = string.match(key, "^.*%S") end
 		local action = if key ~= nil then unquote(key) else nil
 		-- An unclosed array must not borrow the closing bracket of the next
 		-- action. For YAML, require separation after the mapping colon.
 		if flow ~= nil and indent ~= nil and #indent == root_indent and key ~= nil and action ~= nil and value ~= nil
 			and (action ~= key or string.find(key, "%s#") == nil)
 			and (json or value == "" or string.match(value, "^%s") ~= nil) then
-			set_flow(out, flow)
+			if not lists_only then set_flow(flow) end
 			flow = nil
 		end
 		if flow ~= nil then
@@ -147,7 +142,7 @@ function OmpKeys.parse(text: string?): Bindings
 			local close = flow_close(part, 1)
 			if close ~= nil then
 				if close > 1 then table.insert(flow.parts, string.sub(part, 1, close - 1)) end
-				set_flow(out, flow)
+				set_flow(flow)
 				flow = nil
 			elseif part ~= "" then
 				table.insert(flow.parts, part)
@@ -159,8 +154,8 @@ function OmpKeys.parse(text: string?): Bindings
 			local item_spaces, item = string.match(line, "^( *)%-%s+(.*)$")
 			if item_spaces ~= nil and #item_spaces >= (root_indent :: number) and (block.item_indent == nil or #item_spaces == block.item_indent) then
 				block.item_indent = #item_spaces
-				add_chord(block.list, uncommented(item :: string))
-				if #block.list > 0 then (out :: any)[block.name] = block.list end
+				add(block.list, uncommented(item :: string))
+				if #block.list > 0 then out[block.name] = block.list end
 				continue
 			end
 			block = nil
@@ -168,7 +163,7 @@ function OmpKeys.parse(text: string?): Bindings
 		if indent == nil or key == nil or value == nil then continue end
 		if root_indent == nil then root_indent = #indent end
 		if #indent ~= root_indent then continue end
-		local name = if action ~= nil then ACTIONS[action] else nil
+		local name = if action ~= nil then names[action] else nil
 		if name ~= nil then
 			value = uncommented(value)
 			if json and string.sub(value, -1) == "," then value = trim(string.sub(value, 1, -2)) end
@@ -177,17 +172,37 @@ function OmpKeys.parse(text: string?): Bindings
 			elseif string.sub(value, 1, 1) == "[" then
 				local close = flow_close(value, 2)
 				if close ~= nil then
-					set_binding(out, name, value, close)
+					set_values(out, name, value, close, add)
 				else
 					local parts: { string } = { value }
 					flow = { name = name, parts = parts }
 				end
-			else
-				set_binding(out, name, value)
+			elseif not lists_only then
+				set_values(out, name, value, nil, add)
 			end
 		end
 	end
-	if flow ~= nil then set_flow(out, flow) end
+	if flow ~= nil and not lists_only then set_flow(flow) end
+end
+
+-- Unlike chords, extension names are case-sensitive.
+function OmpKeys.list_has(text: string, name: string, wanted: string): boolean
+	local found = false
+	read_values(text, { [name] = name }, {}, function(_, item)
+		if unquote(trim(item)) == wanted then found = true end
+	end, true)
+	return found
+end
+
+-- The file's chords override omp's defaults.
+function OmpKeys.parse(text: string?): Bindings
+	local out: Bindings = {
+		model_next = OmpKeys.DEFAULTS.model_next,
+		model_prev = OmpKeys.DEFAULTS.model_prev,
+		thinking = OmpKeys.DEFAULTS.thinking,
+		follow_up = OmpKeys.DEFAULTS.follow_up,
+	}
+	if type(text) == "string" then read_values(text, ACTIONS, out :: any, add_chord, false) end
 	return out
 end
 

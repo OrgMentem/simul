@@ -317,6 +317,10 @@ do
 	value.jobs = { { id = "bg_1", kind = "bash", label = "Tests", command = "npm test",
 		status = "running", caption = "Checking", started = 990 } }
 	check("stream/jobs: valid optional fields", Feed.validate(value, PATH) ~= nil)
+	value.turn.prompt_id = "user-3"
+	check("a saved prompt names its own entry", (Feed.validate(value, PATH) :: any).turn.prompt_id == "user-3")
+	value.turn.prompt_id = string.rep("p", 257)
+	check("a long prompt id is absent, never cut to a different entry", (Feed.validate(value, PATH) :: any).turn.prompt_id == nil)
 	value.turn.answers_after = 2
 	local placed: any = Feed.validate(value, PATH)
 	check("stream: the place of the answers", placed ~= nil and placed.turn.answers_after == 2)
@@ -582,6 +586,18 @@ local function rig(persistence: any?)
 	return reader, state
 end
 
+for _, ids in { false, 7 } do
+	local poller, state = rig()
+	local waiting = state.values["/feeds/alpha.json"]
+	waiting.state, waiting.wait.ids = "waiting-for-input", ids
+	poller:poll({ PATH, OTHER }, NOW)
+	state.callbacks[1]({ status = 0, stdout = " 42\n 43\n", timed_out = false })
+	local first, second = poller:read(PATH, NOW), poller:read(OTHER, NOW)
+	check("a poll ignores scalar wait ids and keeps both feeds: " .. tostring(ids),
+		first ~= nil and first.wait.label == "Which?" and Feed.waits({ feed = first }, NOW) == nil
+			and second ~= nil and second.session_id == "beta")
+end
+
 local reader, io = rig()
 reader:poll({ PATH, OTHER, PATH }, NOW)
 check("batch reads unique paths once", io.reads == 2)
@@ -777,6 +793,25 @@ carried.todo.at = 985
 check("a list closed in this turn is its progress", Feed.facts(carried, NOW).progress == carried.todo.progress)
 carried.todo.at, carried.todo.progress = 970, { done = 1, total = 2 }
 check("an open list from before the prompt carries over", Feed.facts(carried, NOW).progress == carried.todo.progress)
+do
+	local value: any = sample()
+	local todo = value.todo
+	todo.phases = {}
+	for i = 1, 100 do
+		table.insert(todo.phases, { name = "Work", tasks = { { content = "Task", status = if i == 100 then "blocked" else "completed" } } })
+	end
+	todo.progress = { done = 99, total = 100, phase_i = 100, phase_n = 100, current = "Task" }
+	check("100 phases with 100 tasks fit the feed", Feed.validate(value, PATH) ~= nil)
+	table.insert(todo.phases, { name = "Later", tasks = {} })
+	todo.progress.phase_n = 101
+	check("even an empty extra phase exceeds the feed limit", Feed.validate(value, PATH) == nil)
+	todo.phases, todo.phases_omitted = nil, true
+	local feed = Feed.validate(value, PATH)
+	local facts = if feed then Feed.facts(feed, NOW) else nil
+	check("omitting over-limit phase detail keeps the counts and blockers",
+		facts ~= nil and facts.progress.done == 99 and facts.progress.total == 100 and facts.progress.phase_n == 101
+		and facts.feed.todo.phases_omitted and facts.feed.todo.blocked[1] == "Need input")
+end
 local older = sample()
 older.turn.hands = nil
 check("older writer keeps same-turn transcript hands", Feed.facts(older, NOW, facts).handoffs == facts.handoffs)
@@ -838,11 +873,30 @@ check("a just-sent prompt stays working before the feed writes again",
 check("an idle feed written UNSTARTED_S after Tern's working began makes it idle",
 	Feed.settle(11, idle_feed(900, 1030), "working", 1030) == "idle"
 		and Feed.settle(11, idle_feed(900, 1090), "working", 1090) == "idle")
-Feed.refused(14)
-check("a prompt omp refused for its session makes it idle at once, until omp works",
-	Feed.settle(14, idle_feed(1010, 1011), "working", 1011) == "idle" and Feed.unstarted(14)
-		and Feed.settle(14, sample(), "working", 1012) == "working"
-		and Feed.settle(14, idle_feed(1010, 1013), "working", 1013) == "working")
+do
+	local old, new = sample(), idle_feed(1010, 1011)
+	new.session_id, new.session_file = "beta", OTHER
+	Feed.refused(14, 1010.5)
+	check("the old session's working feed does not consume a refusal",
+		Feed.settle(14, old, "working", 1011) == "working" and not Feed.unstarted(14)
+			and Feed.settle(14, new, "working", 1011) == "idle" and Feed.unstarted(14))
+	old.updated_at = 1012
+	check("a heartbeat of the earlier work is not a new turn",
+		Feed.settle(14, old, "working", 1012) == "working"
+			and Feed.settle(14, new, "working", 1012) == "idle")
+	local next_turn = sample(OTHER)
+	next_turn.state_since, next_turn.updated_at = 1012.5, 1013
+	check("a later working spell ends the correction",
+		Feed.settle(14, next_turn, "working", 1013) == "working"
+			and Feed.settle(14, new, "working", 1014) == "working" and not Feed.unstarted(14))
+	Feed.refused(16, 1010.5)
+	check("leaving Tern's working spell ends the correction",
+		Feed.settle(16, new, "idle", 1011) == "idle" and Feed.settle(16, new, "working", 1012) == "working")
+	Feed.refused(17, 1010.5)
+	new.run.started_at, new.state_since, new.updated_at = 1011, 1012, 1013
+	check("a later run that ended between polls also ends the correction",
+		Feed.settle(17, new, "working", 1013) == "working")
+end
 check("a turn that ended after Tern's working began keeps Tern's word",
 	Feed.settle(12, idle_feed(900, 1000), "working", 1000) == "working"
 		and Feed.settle(12, idle_feed(1010, 1060), "working", 1060) == "working")
@@ -1286,6 +1340,29 @@ do
 	check("nor a transcript alone", Feed.cleared_at({ at = NOW, cleared = "" }) == nil)
 end
 
+
+do
+	local Steps = require("../lib/steps")
+	local value: any = sample()
+	value.tool = { name = "wait", started_at = NOW - 5, failed = false }
+	value.tools = { { name = "wait", started_at = NOW - 10, ended_at = NOW - 8, failed = false }, value.tool }
+	value.turn.items = { { k = "call", name = "wait", started = NOW - 10, ended = NOW - 8 } }
+	local facts = Feed.facts(value, NOW)
+	check("the last wait still runs when only an earlier wait ended",
+		Steps.step(facts.step, facts.tool) == "Waiting for Worker" and facts.step.since == NOW - 5)
+	value.tool.ended_at = NOW
+	table.insert(value.turn.items, { k = "call", name = "wait", started = NOW - 5, ended = NOW })
+	facts = Feed.facts(value, NOW)
+	check("a finished wait leaves no waiting line while the turn and the worker run",
+		Steps.waiting(facts.step, facts.tool) == nil and Steps.step(facts.step, facts.tool) == nil)
+	table.insert(value.turn.items, { k = "text", text = "I have the results." })
+	facts = Feed.facts(value, NOW)
+	check("the message after a wait replaces the wait", Steps.step(facts.step, facts.tool) == "I have the results.")
+	value.tool = { name = "wait", failed = false }
+	value.tools, value.turn.items = {}, nil
+	facts = Feed.facts(value, NOW)
+	check("a writer with no tool times keeps the wait line", Steps.step(facts.step, facts.tool) == "Waiting for Worker")
+end
 
 -- More subagents than a card draws: the wait line counts them all, and says
 -- so where the writer's list was cut (omp/FEED.md §4.6).

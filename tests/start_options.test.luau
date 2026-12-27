@@ -12,7 +12,7 @@ end
 
 command("no options uses omp defaults", nil, "omp")
 command("empty options uses omp defaults", {}, "omp")
-command("form defaults add no flags", { worktree = false, thinking = "auto" }, "omp")
+command("auto thinking without a worktree choice inherits omp defaults", { thinking = "auto" }, "omp", "/tmp/start.yml")
 command("default role adds no model flag", { model = "default", thinking = "auto" }, "omp")
 command("default role permits explicit thinking", { model = "default", thinking = "low" }, "SIMUL_START_THINKING=low omp")
 command("empty model adds no flag", { model = "", thinking = "auto" }, "omp")
@@ -27,7 +27,7 @@ for _, level in { "off", "low", "medium", "high", "xhigh", "max" } do
 	command("thinking choice " .. level, { thinking = level }, "SIMUL_START_THINKING=" .. level .. " omp")
 end
 command("worktree adds its overlay", { worktree = true }, "omp --config /tmp/start.yml", "/tmp/start.yml")
-command("worktree off ignores an overlay path", { worktree = false }, "omp", "/tmp/start.yml")
+command("worktree off uses its own overlay", { worktree = false }, "omp --config /tmp/off.yml", "/tmp/off.yml")
 command("combined options: the start before omp, the overlay after", { worktree = true, model = "smol", thinking = "low" }, "SIMUL_START_MODEL=smol SIMUL_START_THINKING=low omp --config /tmp/start.yml", "/tmp/start.yml")
 command("spaces and single quotes in model and path are shell data", { worktree = true, model = "it's a role", thinking = "auto" }, "SIMUL_START_MODEL='it'\\''s a role' omp --config '/tmp/it'\\''s config.yml'", "/tmp/it's config.yml")
 command("shell substitutions in model remain quoted", { model = "$(touch /tmp/nope);model" }, "SIMUL_START_MODEL='$(touch /tmp/nope);model' omp")
@@ -36,8 +36,24 @@ check("the program of a start is still omp", require("../lib/simul").program(Sta
 -- Without Simul's extension (its feed is optional) omp's own flags carry the choice.
 check("no extension: a role and a level go as omp's flags",
 	StartOptions.command({ worktree = true, model = "smol", thinking = "low" }, "/tmp/start.yml", true) == "omp --model smol --thinking low --config /tmp/start.yml")
+local function not_json(_: string): any
+	error("invalid JSON")
+end
+for _, config in {
+	"{disabledExtensions: ['extension-module:simul-feed']}",
+	"# profile\n---\n{other: true, disabledExtensions: [extension-module:simul-feed]}",
+} do
+	local flags = StartOptions.disabled(config, not_json)
+	check("a YAML flow map can disable the feed: " .. config,
+		StartOptions.command({ model = "slow", thinking = "high" }, nil, flags) == "omp --model slow --thinking high")
+end
+check("a flow map with a longer extension name keeps the feed",
+	not StartOptions.disabled("{disabledExtensions: [extension-module:simul-feed-dev]}", not_json))
+check("a flow map that only enables the feed keeps it",
+	not StartOptions.disabled("{extensions: [extension-module:simul-feed]}", not_json))
 check("worktree cannot silently omit a missing overlay", not pcall(StartOptions.command, { worktree = true }))
 check("worktree cannot silently omit an empty overlay", not pcall(StartOptions.command, { worktree = true }, ""))
+check("worktree off cannot silently inherit create", not pcall(StartOptions.command, { worktree = false }))
 
 check("no cached record exposes default only", table.concat(StartOptions.roles(nil), ",") == "default")
 check("a malformed record exposes default only", table.concat(StartOptions.roles(false), ",") == "default")

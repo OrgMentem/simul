@@ -207,6 +207,69 @@ do
 	end
 end
 
+-- The previous release reads and writes the same changes. A trip through
+-- both releases must keep false picks and text, but never a password.
+do
+	local html = string.gsub(HTML, "</fieldset></form>", '<label>Token <input name="token" type="password"></label></fieldset></form>')
+	local spec = assert(Form.parse(html))
+	local pane = truth("pills")
+	local fields = assert(live_of(pane).fields)
+	table.insert(fields, { label = "Token", kind = "text", options = {}, picked = {}, other = false, open = false })
+	local state = assert(FormAnswers.start(spec, pane, live_of(pane)))
+	local previous = FormAnswers.source
+	FormAnswers.source = function() return spec end
+	local agent: any = { pane = 5, state = "waiting_input", omp_session = "s", since = 1, dialog = pane }
+	local list: any = { agents = { agent } }
+	local function find() return agent end
+	local function reload(current: FormAnswers.State): FormAnswers.State
+		local saved = json.encode(FormAnswers.dump({ [5] = current }, {}, list, find))
+		check("a saved form omits the password", string.find(saved, "secret-value", 1, true) == nil)
+		local decoded = json.decode(saved)
+		local edits = decoded[1].edits
+		check("0.499.0 can read the saved untick and text",
+			edits[1].changes.picks["2"] == false and edits[2].changes.text == "keep this")
+		local restored: { [number]: FormAnswers.State } = {}
+		FormAnswers.restore(restored, FormAnswers.saved(decoded), list, find, function() return false end)
+		return assert(restored[5])
+	end
+	FormAnswers.apply(state, { field = 2, pick = 2 })
+	FormAnswers.apply(state, { field = 3, text = "keep this" })
+	FormAnswers.apply(state, { field = 5, text = "secret-value" })
+	local older = reload(state)
+	check("the previous reader sees the text and the unchecked option",
+		field_at(FormAnswers.dialog(older), 3).value == "keep this" and not field_at(FormAnswers.dialog(older), 2).picked[2])
+	FormAnswers.apply(older, { field = 2, pick = 1 })
+	local changes = FormAnswers.target(reload(older)).changes
+	check("a roll forward keeps the new tick, the earlier untick and the text without a password",
+		#changes == 2 and changes[1].j == 2 and changes[1].off[1] == 2 and changes[1].picks[1] == 1
+			and changes[2].j == 3 and changes[2].text == "keep this")
+	-- An older card could save a pick before learning that it was disabled.
+	C.disable_option(fields[2], 1)
+	local kept = FormAnswers.target(reload(older)).changes
+	check("a reload skips a disabled tick without dropping the untick or the text",
+		#kept == 2 and #kept[1].picks == 0 and kept[1].off[1] == 2 and kept[2].text == "keep this")
+	FormAnswers.source = previous
+end
+
+do
+	local pane = truth("pills")
+	local state = assert(FormAnswers.start(Form.parse(HTML), pane, live_of(pane)))
+	FormAnswers.apply(state, { field = 2, pick = 1 })
+	FormAnswers.apply(state, { field = 2, pick = 2 })
+	local read = assert(Ask.read(json.decode(cards.pills)))
+	local items = assert(read.fields)[2].items
+	items[1].disabled = true
+	local events, status = Ask.converge(read, FormAnswers.target(state), { submitted = false })
+	check("a pick disabled after Submit refuses before sending any changes", status == "refused" and #events == 0)
+	local agent: any = { pane = 5, state = "waiting_input", dialog = Ask.dialog(read) }
+	local previous = FormAnswers.source
+	FormAnswers.source = function() return Form.parse(HTML) end
+	FormAnswers.sync({ [5] = state }, { agents = { agent } } :: any, function() return agent end)
+	FormAnswers.source = previous
+	local remaining = FormAnswers.target(state).changes
+	check("the next read removes only the disabled edit", #remaining == 1 and #remaining[1].picks == 0 and remaining[1].off[1] == 2)
+end
+
 -- The agent's next ask with the same fields does not take the edits.
 do
 	local function form(intro: string, code: string?): any

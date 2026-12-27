@@ -28,6 +28,7 @@ return { git = real_verbs.git, close_background = real_verbs.close_background, r
 		session_rows, places_at, places, place_memory = keep, at, found, nil
 		if not ok then error(why, 0) end
 	end, wake = real_verbs.wake, remote = real_verbs.remote, parked = parked_agents, dismiss = dismiss_agent, report_omp = report_omp, rows = agent_rows, versions = attach_versions, poll = poll, contexts = refresh_contexts, Cross = Cross,
+	safe_poll = safe_poll, publish = publish_rosters,
 	ctx = make_ctx, agents = function() return agents end, set_agents = function(list) agents = list end }
 end
 T.run(entry(T.tern), function() return entry(T.tern) end)

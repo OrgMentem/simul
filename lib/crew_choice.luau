@@ -7,10 +7,36 @@
 -- list. roster.luau's `crew-leave` and `crew-join`, and a reply you send a
 -- released worker (roster.luau do_send).
 local C = require("./contracts")
+local Feed = require("./feed")
 local Links = require("./links")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local CrewChoice = {}
+
+-- The omp sessions whose requests to `agent` are its lead's: the parent's own
+-- and, when that one is gone, those of the agent that stands for it now
+-- (Links.lead_of, as the ledger resolves it), back to the parent. The host's
+-- facts add the panes that only other windows list.
+local function lead_sessions(api: any, list: C.List?, agent: C.Agent, parent: string): { [string]: boolean }
+	local agents: { [number]: any } = {}
+	local turns = require("./store").get(api, C.TURNS_KEY)
+	for key, facts in (if turns ~= nil then turns.panes else {}) do
+		local pane = tonumber(key) :: number
+		agents[pane] = { pane = pane, omp_session = facts.omp_session, remote = facts.remote,
+			forked_from = C.read_forked_from(facts.forked_from) }
+	end
+	for _, a in (if list ~= nil then list.agents else {}) do agents[a.pane] = a end
+	local out = { [parent] = true }
+	local lead = Links.lead_of(agents, parent, agent.pane)
+	if lead ~= nil and lead.omp_session ~= nil and lead.omp_session ~= parent then
+		out[lead.omp_session :: string] = true
+		for _, session in lead.forked_from or {} do
+			if session == parent then break end
+			out[session] = true
+		end
+	end
+	return out
+end
 
 -- Saves the choice for `agent`, a child with a lineage and an omp session.
 -- `api` is `tern`; `notice` says why nothing was saved; `moved` runs once it
@@ -47,9 +73,11 @@ function CrewChoice.save(api: any, list: C.List?, agent: C.Agent, leaving: boole
 		-- may be in a window this list does not show) and this list's
 		-- crew edges. Other senders' keys are harmless: L.cancelled
 		-- drops only messages from the parent's session.
+		local function cancel(k: string)
+			if table.find(cancelled, k) == nil then table.insert(cancelled, k) end
+		end
 		local function add(e: { to: number, id: string?, at: number })
-			local k = Links.edge_key(e)
-			if e.to == agent.pane and table.find(cancelled, k) == nil then table.insert(cancelled, k) end
+			if e.to == agent.pane then cancel(Links.edge_key(e)) end
 		end
 		local ok_ledger, ledger = pcall(api.kv.get, C.LINKS_KEY)
 		if not ok_ledger then
@@ -59,6 +87,27 @@ function CrewChoice.save(api: any, list: C.List?, agent: C.Agent, leaving: boole
 		for _, e in Links.read(ledger) do add(e) end
 		for _, crew in (if list ~= nil then list.crews else nil) or {} do
 			for _, e in crew.edges do add(e) end
+		end
+		-- The sender publishes this mark before the inbox message. A receipt
+		-- can still be pending after omp took the file. Only read the exact
+		-- worker's inbox and only take requests from its lead.
+		local session = agent.omp_session :: string
+		if session ~= "." and session ~= ".." and string.match(session, "^[A-Za-z0-9._%-]+$") then
+			local folder = Feed.dir(api) .. "/inbox/" .. session .. "/.requests"
+			local present, exists = pcall(api.fs.exists, folder)
+			local listed, names = true, {}
+			if present and exists then listed, names = pcall(api.fs.list, folder) end
+			if not present or not listed then
+				notice("Could not read the open messages, try again")
+				return false
+			end
+			local senders = if #names > 0 then lead_sessions(api, list, agent, agent.lineage.parent_session) else {}
+			for _, name in names do
+				local id, sender = string.match(name, "^([A-Za-z0-9_%-]+)%.(.+)$")
+				if sender ~= nil and senders[sender] and Feed.message_id(id) then
+					cancel("id:" .. id)
+				end
+			end
 		end
 	end
 	-- Rounded up: a choice must order after a lineage stamped in the same second.

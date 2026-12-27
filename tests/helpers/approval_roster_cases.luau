@@ -102,19 +102,30 @@ function Cases.run(R)
 	-- An equal call that omp asks for later is another one.
 	roster = start(first, true)
 	tap(roster, "101:1:" .. first.key)
-	roster.ui.answers["101"].done = true
+	local original = answers(roster)[1]
+	R.absorb(roster, original.id, { status = "done", gen = "window", at = os.time() })
+	-- Let the first answer's fold expire before the new wait appears.
+	H.clock += 5000
 	local later = list_with(first)
-	Model.by_pane(later.agents, 101).since += 3
+	local next_wait = original.identity.since + 5
+	Model.by_pane(later.agents, 101).since = next_wait
 	R.adopt(roster, later, os.time() + 1)
 	check("a later, equal call is not answered yet", roster.ui.answers["101"] == nil and Model.answering(roster.ui, Model.by_pane(roster.list.agents, 101)) == nil)
 
 	-- The answer moved the focus to the next agent: back to this card.
-	roster.ui.open, roster.ui.cursor.needs = 101, 101
+	H.block.view(roster, H.cx)
+	R.select(roster, 101)
 	key(roster, 1)
-	check("a later, equal call takes no key as it appears", #answers(roster) == 1)
-	H.clock += C.LIMIT.approval_arm_ms
+	check("a later, equal call takes no key as it appears", #answers(roster) == 0)
+	H.clock += C.LIMIT.approval_arm_ms - 1
+	R.adopt(roster, copy(later), os.time() + 1)
 	key(roster, 1)
-	check("then it takes its own answer", #answers(roster) == 2)
+	check("the same wait still refuses a key just before it arms", #answers(roster) == 0)
+	H.clock += 1
+	key(roster, 1)
+	local again = answers(roster)
+	check("then it takes its own answer", #again == 1 and again[1].id ~= original.id
+		and again[1].identity.since == next_wait and again[1].payload.key == first.key and again[1].payload.pick == 1)
 
 	-- The dialog keys go with their call: also when it shows more of itself.
 	local AskKeys = require("../../lib/ask_keys")

@@ -46,6 +46,7 @@ local Model = require("./model")
 local Card = require("./v_card")
 local NewFolder = require("./new_folder")
 local Nav = require("./navrow")
+local RecentClosed = require("./v_recent_closed")
 local Route = require("./route")
 local Search = require("./search")
 local Snooze = require("./snooze")
@@ -213,8 +214,9 @@ function Row.lane_rows(ctx: C.ViewCtx, counts: { [string]: number }, cur: string
 		for _, tier in tiers do
 			table.insert(out, { id = "row-open=" .. tostring(tier.agents[1].pane), label = "Idle: " .. (if tier.n == 0 then "warm" else "cold"), icon = TIER_ICON[tier.n] or "pause", detail = tostring(#tier.agents) })
 		end
-	elseif cur ~= "idle" and counts.idle > 0 then
-		table.insert(out, { id = "lane=idle", label = Top.LABEL.idle, icon = ICON.idle, detail = tostring(counts.idle) })
+	elseif cur ~= "idle" and (counts.idle > 0 or RecentClosed.has(ctx, "idle")) then
+		-- Closed sessions keep Idle reachable but do not count as agents.
+		table.insert(out, { id = "lane=idle", label = Top.LABEL.idle, icon = ICON.idle, detail = if counts.idle > 0 then tostring(counts.idle) else nil })
 	end
 	return out
 end

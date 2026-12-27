@@ -20,12 +20,24 @@ function Inspect.paths(home: string): { string }
 	}
 end
 
--- The Tern CLI: kv `tern`, else the first of Inspect.paths that exists. Raises
--- when the kv read does.
+-- The CLI that installed this package on a host (tools/remote-setup.sh writes
+-- the file; no other package has it), while it exists.
+local function installer(api: any): string?
+	if api.plugin == nil then return nil end
+	local ok, path = pcall(api.fs.read, api.plugin.dir .. "/tern-cli", 4096)
+	return if ok and type(path) == "string" and string.sub(path, 1, 1) == "/" and api.fs.exists(path) then path else nil
+end
+
+-- The Tern CLI: kv `tern`, else the one that installed the package, else the
+-- first of Inspect.paths that exists. Raises when the kv read does.
 function Inspect.cli(api: any): string?
 	local configured = api.kv.get("tern")
 	if type(configured) == "string" and configured ~= "" then
 		return configured
+	end
+	local installed = installer(api)
+	if installed ~= nil then
+		return installed
 	end
 	for _, path in Inspect.paths(api.getenv("HOME") or "") do
 		if api.fs.exists(path) then

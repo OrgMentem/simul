@@ -226,6 +226,41 @@ return { run = function(R)
 	step(R, r, { [101] = 108 }, lead_hidden)
 	check("your reply keeps the hidden lead's crew", r, "lane=needs open=108 shows=101 editing=101 text=@0")
 
+	-- The raw crew needs you, but its only visible member is the idle lead.
+	do
+		local Fake = require("./fake_ui")
+		local crews = { [101] = 108 }
+		local function worker_hidden(list)
+			spheres(list)
+			by(list, 101).spheres = { "pim" }
+		end
+		local lead = start(R, crews, 108, "needs", false, worker_hidden)
+		assert(by(lead.list, 108).lane == "needs" and by(R.ctx(lead).list, 108).lane == "idle")
+		local path = C.path_card("idle", 108)
+		table.clear(lead.frame.reveals)
+		H.block.resize(lead, H.cx.cols, H.cx.rows, H.cx)
+		local reveal = lead.frame.reveals[1]
+		assert(reveal and reveal.path == path and reveal.align == "start", "resize places the visible Idle card")
+		H.block.key(lead, { name = "m", text = "m" }, H.cx)
+		local view = H.block.view(lead, H.cx)
+		local menu = Fake.by_key(view.layer, "kmenu")
+		local header = Fake.by_key(Fake.by_key(view.main, "a108"), "main")
+		assert(menu and menu.p.anchor.node == path .. ".main" and menu.p.anchor.node == Fake.event_id(view.main, header, "main"),
+			"m anchors to the visible Idle lead's header")
+		local saved = H.block.save(lead)
+		local back = R.init(H.cx, saved)
+		R.adopt(back, make(crews, worker_hidden), os.time())
+		check("a reload keeps the lead open in the shown spheres", back, "lane=idle open=108 shows=108 editing=nil text=nil@nil")
+		assert(back.ui.cursor.idle == 108 and back.ui.cursor.needs ~= 108, "only Idle selects the lead")
+		step(R, back, crews, function(list)
+			worker_hidden(list)
+			local agent = by(list, 108)
+			agent.lane, agent.state = "working", "working"
+		end)
+		check("the lead follows its visible lane while the hidden worker still waits", back,
+			"lane=working open=108 shows=108 editing=nil text=nil@nil")
+	end
+
 	-- A sent close: its card is not drawn until the list drops the agent, so
 	-- `j` steps past it; it is back in the order once the card shows again.
 	local Close = require("../../lib/close_undo")

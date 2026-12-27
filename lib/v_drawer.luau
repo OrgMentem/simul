@@ -269,6 +269,7 @@ type Ctx = {
 	s: PaneState,
 	store: any?,
 	field: FieldMaker,
+	stamp: string,
 	stop: AskKeys.Stop?,
 	busy: boolean,
 	j: number,
@@ -361,7 +362,7 @@ end
 -- Other's text and notes over omp's rows, and Other…'s tap field, in the
 -- wrapper `opts`.
 local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j: number): any
-	local key = V.key(node.id)
+	local key = V.key(node.id) .. m.stamp
 	local mine = path .. ".opts." .. key
 	local p = table.clone(node.p or {})
 	p.key = key
@@ -382,10 +383,11 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 		local tail = string.match(item.id, "/([^/]+)$") or ""
 		local at = tonumber(string.match(tail, "^o(%d+)$"))
 		if at ~= nil then
-			local n = at + 1
-			m.s.nodes[ipath] = { kind = "row", field = j, n = n, multi = multi, form = true }
+			local i = at + 1
+			local n = if lf ~= nil and lf.at ~= nil then lf.at[i] else i
 			if lf ~= nil then
-				local picked = lf.picked[n] == true
+				if lf.disabled ~= nil and lf.disabled[n] then ip.disabled = true end
+				local picked = lf.picked[i] == true
 				ip.tone = if picked then "accent" else nil
 				ip.icon = if picked and multi then "check" else nil
 				local noted = note_detail(if lf.notes ~= nil then lf.notes[tostring(n)] else nil, picked)
@@ -393,9 +395,10 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 					ip.detail = noted
 				end
 			end
-			ip.actions = if ip.disabled or m.busy then nil else { menu = { { id = string.format("answer-note=%d:%d:%d", m.pane, j, n), label = "Add a note", icon = "pen" } } }
-			if lit == n then
-				selected = ipath
+			ip.actions = if ip.disabled or m.busy then nil else { menu = { { id = string.format("answer-note=%d:%d:%d", m.pane, j, n) .. m.stamp, label = "Add a note", icon = "pen" } } }
+			if not ip.disabled then
+				m.s.nodes[ipath] = { kind = "row", field = j, n = n, multi = multi, form = true }
+				if lit == n then selected = ipath end
 			end
 		elseif tail == "other" then
 			m.s.nodes[ipath] = { kind = "row", field = j, other = true, multi = multi, form = true }
@@ -429,7 +432,7 @@ local function form_options(node: any, m: Ctx, path: string, lf: C.FormField?, j
 	p.actions = act(m, "select")
 	local kids: { any } = { U.node("list", p, rows) }
 	if lf ~= nil and lf.other and not m.busy and editing_key(m) ~= "f" .. j then
-		table.insert(kids, other_tap(string.format("%d:%d", m.pane, j), tall))
+		table.insert(kids, other_tap(string.format("%d:%d", m.pane, j) .. m.stamp, tall))
 	end
 	return U.div("ar-dw-opts", kids, "opts")
 end
@@ -447,7 +450,7 @@ local function form_field(node: any, m: Ctx, path: string, at: number?): any
 	local mine = path .. "." .. key
 	local lf = if m.live.fields ~= nil then m.live.fields[j] else nil
 	local open, group = editing_key(m)
-	local gkey, fkey = "g" .. j, "f" .. j
+	local gkey, fkey = "g" .. j .. m.stamp, "f" .. j
 	local fields = m.s.fields
 	local kids: { any } = {}
 	local had_error = false
@@ -538,7 +541,7 @@ end
 local function plain_options(node: any, m: Ctx, path: string): any
 	-- omp's node ids may repeat from one question to the next: the key names the
 	-- question too, so a late tap on an old row finds none (lib/drawer.luau).
-	local key = V.key(node.id) .. "-q" .. AskKeys.id(m.dialog, m.live)
+	local key = V.key(node.id) .. m.stamp
 	local mine = path .. ".opts." .. key
 	local p = table.clone(node.p or {})
 	p.key = key
@@ -567,7 +570,7 @@ local function plain_options(node: any, m: Ctx, path: string): any
 			local on = picked[n] == true
 			ip.tone = if on then "accent" else nil
 			ip.icon = if on and live.multi then "check" else nil
-			ip.actions = if m.busy then nil else { menu = { { id = string.format("answer-note=%d:%d", m.pane, n), label = "Add a note", icon = "pen" } } }
+			ip.actions = if m.busy then nil else { menu = { { id = string.format("answer-note=%d:%d", m.pane, n) .. m.stamp, label = "Add a note", icon = "pen" } } }
 			if lit == n then
 				selected = ipath
 			end
@@ -595,7 +598,7 @@ local function plain_options(node: any, m: Ctx, path: string): any
 		local note = open ~= "other"
 		table.insert(kids, U.div("ar-dw-group", { m.field(m.ctx, m.agent, open :: string, if note then "Your note…" else "Your answer…", true, nil) }, "g0"))
 	elseif live.other and not m.busy then
-		table.insert(kids, other_tap(tostring(m.pane), tall))
+		table.insert(kids, other_tap(tostring(m.pane) .. m.stamp, tall))
 	end
 	return U.div("ar-dw-opts", kids, "opts")
 end
@@ -741,7 +744,7 @@ local function button_node(node: any, m: Ctx): any?
 		end
 		return U.div("ar-keep-control ar-dw-tapped", {
 			U.node("button", p),
-			U.tap_field("ar-keep-tap", "keep-" .. mapped .. "=" .. m.pane),
+			U.tap_field("ar-keep-tap", "keep-" .. mapped .. "=" .. m.pane .. m.stamp),
 		}, key)
 	end
 	-- Hide carries an icon: the phone draws it icon-only so omp's five
@@ -941,8 +944,9 @@ local function answered(lf: C.FormField, sf: any?): boolean
 	if lf.unseen or lf.beyond ~= nil then
 		return true
 	end
-	for _, on in lf.picked do
-		if on then
+	for i, on in lf.picked do
+		local n = if lf.at ~= nil then lf.at[i] else i
+		if on and not (lf.disabled ~= nil and lf.disabled[n]) and not (sf ~= nil and sf.options[n] ~= nil and sf.options[n].disabled) then
 			return true
 		end
 	end
@@ -988,8 +992,10 @@ local function card_field(m: Ctx, path: string, j: number, spec: any?, labelled:
 		local multi = if sf ~= nil then sf.kind == "many" else lf.kind == "many"
 		local role = if multi then "omp.ask.check" else "omp.ask.option"
 		local items: { any } = {}
-		for n, label in card_options(m, j, lf) do
-			table.insert(items, { id = id .. "/f/o" .. (n - 1), k = "item", p = { role = role, label = { span(label) } } })
+		for n, label in lf.options do
+			local option = if sf ~= nil then sf.options[n] else nil
+			local disabled = if option ~= nil and option.disabled then true else nil
+			table.insert(items, { id = id .. "/f/o" .. (n - 1), k = "item", p = { role = role, label = { span(label) }, disabled = disabled } })
 		end
 		-- The form has Other; omp's tree shows it only once it holds an answer.
 		if (if sf ~= nil then sf.other else lf.other) then
@@ -1258,7 +1264,8 @@ local function hidden(dialog: C.Dialog, live: C.Live, tree: any, agent: C.Agent,
 		U.node("text", { key = "sum", role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(title) }, truncate = "end" }),
 	}
 	if cancel then
-		table.insert(kids, U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = if busy then nil else { click = "drawer-cancel=" .. pane .. (if live.deck == nil then question_tail(agent) else "") } }))
+		local tail = if live.deck ~= nil then ":" .. live.deck.at .. ":" .. tostring(tree.id) else question_tail(agent)
+		table.insert(kids, U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = if busy then nil else { click = "drawer-cancel=" .. pane .. tail } }))
 	end
 	table.insert(kids, U.node("button", { key = "show", role = "omp.btn", text = "Show", tone = "accent", actions = if busy then nil else { click = show .. "=" .. pane } }))
 	return U.node("col", { key = "drawer", role = "omp.editor.ask.hidden", gap = "md" }, {
@@ -1336,6 +1343,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 		s = s,
 		store = if ctx.forms ~= nil then ctx.forms[pane] else nil,
 		field = field,
+		stamp = if live.step == "question" then AskKeys.field_id(dialog, live) else "",
 		stop = if at ~= nil then AskKeys.stops(dialog, live)[at] else nil,
 		busy = Model.answering(ctx.ui, agent) ~= nil or stale,
 		j = 0,
@@ -1488,7 +1496,7 @@ function V.stop_path(ui: C.Ui, agent: C.Agent, live: C.Live, stop: AskKeys.Stop,
 	end
 	local ask = card .. "." .. C.ask_box(ui, agent.pane) .. ".inner." .. C.ask_key(agent) .. "."
 	if stop.fi ~= nil then
-		return ask .. "g" .. stop.fi .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
+		return ask .. "g" .. stop.fi .. AskKeys.field_id(agent.dialog :: C.Dialog, live) .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
 	end
 	return ask .. (if stop.n == nil then "other" elseif live.bare then "o" .. stop.n else "note" .. stop.n)
 end

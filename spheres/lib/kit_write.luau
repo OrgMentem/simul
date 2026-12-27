@@ -62,9 +62,13 @@ end
 
 -- What a quick click on this cell changes now: "deny" an open cell, "open" a lift of a list's deny or a Give,
 -- and the list that the lift takes the item out of.
--- A sphere that does not get the item and can get it (Give, `give_ways`): "open".
+-- A Give waits only if it needs no sheet. Remember which change and destination the press meant.
 local function quick_result(st, item, col)
-	if Write.left_out(item, col) then return if Write.give_count(st, item, col) > 0 then "open" else nil end
+	if Write.left_out(item, col) then
+		local _, give, destination = Write.give_count(st, item, col)
+		if give then return "open", nil, give, destination end
+		return nil
+	end
 	local cell = Model.cell(item, col)
 	if cell.manual then return nil end
 	if cell.tone == "open" then return "deny" end
@@ -77,8 +81,11 @@ Write.quick_result = quick_result
 -- Whether the cell or chip takes a click: it gives the item to a sphere that does not get it (the second
 -- result), or denies or lifts there.
 function Write.cell_takes(st, item, col)
-	local give = Write.left_out(item, col) and Write.give_count(st, item, col) > 0
-	return give or (Model.cell(item, col).tone ~= "absent" and Write.can_deny(item)), give
+	if Write.left_out(item, col) then
+		local count, quick = Write.give_count(st, item, col)
+		return count > 0 and (not st.write_busy or quick ~= nil and Write.queues(st)), count > 0
+	end
+	return Write.can_deny(item), false
 end
 
 -- Kit's own write runs: a direct change, an Apply or an Undo. A gesture made meanwhile waits its turn.
@@ -151,12 +158,18 @@ local function forget_left(st, sheet)
 	if st.left_fields and #st.left_fields == 0 then st.left_fields = nil end
 end
 
+-- Every regex and Try on text leave and save together, even if the rows change before the save runs.
+local function save_name(name)
+	return if name:match("^regex%-") then "try" else name
+end
+
 -- An item has one sheet: what `old`, a sheet left before, waits to save saves from `sheet`, with its newer text
 -- (`field_drafts`). A row opened by its old name just after a rename gives a second sheet.
 local function absorb(st, sheet, old)
 	forget_left(st, old)
+	local focus = sheet.focus and save_name(sheet.focus)
 	for _, name in old.unsaved or {} do
-		if name:match("^regex%-") then name = "try" end
+		if name == focus then continue end
 		sheet.unsaved = sheet.unsaved or {}
 		if not table.find(sheet.unsaved, name) then table.insert(sheet.unsaved, name) end
 	end
@@ -192,10 +205,10 @@ local function enqueue_cell(st, item, value)
 			return
 		end
 	end
-	local after, list = quick_result(st, item, col)
+	local after, list, give, destination = quick_result(st, item, col)
 	if not after then return end
 	table.insert(queue, { key = item.key, path = item.path, name = item.name, kind = item.kind, column = col.name,
-		after = after, list = list, at = now(st) })
+		after = after, list = list, give = give, destination = destination, at = now(st) })
 	st.cell_queue = queue
 end
 
@@ -278,9 +291,9 @@ local function queued_run(st, item, row)
 		if not QUEUED[row.act].offered(item) then return nil end
 		return function() Write.act(st, row.act, nil, item) end
 	end
-	local after, list
-	if col then after, list = quick_result(st, item, col) end
-	if after ~= row.after or list ~= row.list then return nil end
+	if not col then return nil end
+	local after, list, give, destination = quick_result(st, item, col)
+	if after ~= row.after or list ~= row.list or give ~= row.give or destination ~= row.destination then return nil end
 	return function() Write.act(st, "kit-w-cell-quick", tostring(col.index), item) end
 end
 
@@ -441,10 +454,19 @@ local function give_ways(st, item, col)
 	return use, home
 end
 
--- How many ways Give has: a cell or chip with none takes no tap; with one, the tap applies it.
+local function use_blocked(st, use)
+	return use.managedSource and Write.use_source_blocked and Write.use_source_blocked(st)
+end
+
+-- Count the choices without building their hints for every cell. Only a single runnable choice also
+-- returns its action and destination: a blocked source needs a sheet even when it is the only choice.
 function Write.give_count(st, item, col)
 	local use, home = give_ways(st, item, col)
-	return (if use then 1 else 0) + (if home then 1 else 0)
+	if use and home then return 2 end
+	if home then return 1, "move", home.path end
+	if not use then return 0 end
+	if use_blocked(st, use) then return 1 end
+	return 1, if use.managedSource then "source" else "use", use.path
 end
 
 -- Give's choices, each named by its effect: Also use brings the bundle's other items too; Move takes the item
@@ -459,7 +481,7 @@ function Write.give_choices(st, item, col)
 		end
 		-- A Git source's bundle joins through its Use in, which cannot start over picks or another change: the row
 		-- says why and takes no tap (C17).
-		local blocked = use.managedSource and Write.use_source_blocked and Write.use_source_blocked(st)
+		local blocked = use_blocked(st, use)
 		table.insert(out, { key = "use", text = "Also use " .. use.label .. " in " .. col.name, act = if blocked then nil else "kit-w-give-use",
 			icon = "plus", hint = blocked or ("+" .. tostring(n) .. (if n == 1 then " item" else " items")) })
 	end
@@ -869,6 +891,21 @@ function Write.resume_edit(st)
 	if sheet and sheet.rule then validate_regex(st, sheet) end
 end
 
+local function bundle_name(name)
+	return name ~= nil and #name <= 32 and name:match("^[a-z0-9][a-z0-9_%-]*$") ~= nil
+end
+
+-- A bundle in the Kit folder already has this name.
+local function kit_bundle(st, name)
+	local folder = st.model.kit_folder
+	if not folder then return false end
+	local path = folder .. "/bundles/" .. name
+	for _, bundle in st.model.bundles do
+		if bundle.path == path then return true end
+	end
+	return false
+end
+
 -- What a form sheet still needs before its verb can run, live as the reader types: the verb stays
 -- off with this as its title, and the field shows it once it holds text.
 function Write.form_problem(st, sheet)
@@ -889,13 +926,19 @@ function Write.form_problem(st, sheet)
 		if b.path.text ~= "" then
 			if not absolute(b.path.text) then return "Enter an absolute folder path", "path" end
 		elseif b.name.text == "" then return "Enter a bundle name", "name"
-		elseif not b.name.text:match("^[a-z0-9][a-z0-9_%-]*$") or #b.name.text > 32 then
+		elseif not bundle_name(b.name.text) then
 			return "Use lowercase letters, numbers, dashes or underscores", "name"
 		end
 	elseif kind == "new-list" then
 		if b.name.text == "" then return "Enter a list name", "name" end
 	elseif kind == "adopt-bundle" and sheet.target then
 		if b.name.text == "" then return "Enter a bundle name", "name" end
+		if not bundle_name(b.name.text) then return "Use up to 32 lowercase letters, numbers, dashes or underscores", "name" end
+		local bundle = project_bundle(st, sheet.target)
+		if not bundle or not bundle.adoptable or not bundle.exists or bundle.adoptBlock or bundle.ownSphere ~= sheet.ownSphere then
+			return "The bundle changed. Choose the bundle again.", "name"
+		end
+		if kit_bundle(st, b.name.text) then return "Kit already has a bundle with this name", "name" end
 	end
 	return nil
 end
@@ -1275,17 +1318,6 @@ function Write.restore(st, failed)
 	return true
 end
 
--- A bundle in the Kit folder already has this name.
-local function kit_bundle(st, name)
-	local folder = st.model.kit_folder
-	if not folder then return false end
-	local path = folder .. "/bundles/" .. name
-	for _, bundle in st.model.bundles do
-		if bundle.path == path then return true end
-	end
-	return false
-end
-
 local function cell_choices(st, item, col, cell)
 	local form = fields_sheet("cell", item)
 	form.column, form.list, form.tone = col.name, cell.list, cell.tone
@@ -1462,7 +1494,7 @@ function plan(st, draft, quick_cell, direct, opts)
 				return
 			end
 		end
-		-- A Move to Kit that named the bundle after its folder asks for the name only when that refuses.
+		-- The scan may not have seen a name that the planner finds occupied.
 		local name_form = write.name_form
 		-- The paths draft of a Move to Kit, kept while Kit plans Also use for it.
 		local paths = write.paths_plan
@@ -1500,7 +1532,7 @@ function plan(st, draft, quick_cell, direct, opts)
 			end
 		elseif write.pending and why and not (raw and raw.consentTarget) then
 			restore_pending(st)
-		elseif name_form and why and not (raw and raw.consentTarget) then
+		elseif name_form and why and not (raw and raw.consentTarget) and (not name_form.ownSphere or raw and raw.field == "name") then
 			write.form, write.request = name_form, nil
 		elseif form and refusal_sheets[form.kind] and why
 			and not (raw and (raw.consentTarget or raw.chezmoiOwner or raw.code or raw.manualEdit)) then
@@ -1734,7 +1766,11 @@ end
 function settled(st, cmd, id, choice, exact, complete)
 	local write = st.write
 	return function(raw, why)
-		st.project_result, st.project_pending, st.project_error = nil, nil, nil
+		-- A write can change shared lists or source order, even for a different item. Drop the old
+		-- answer, but repeat a pending check or one made during this write against the new rows.
+		local check = st.project_pending or (st.project_result and st.project_result.during == id and st.project_result)
+		st.project_pending = if check and check.typed == st.project.text then { restart = true, typed = check.typed } else nil
+		st.project_result, st.project_error, st.project_next = nil, nil, nil
 		local again = if cmd == "recover" and choice == "put-back" and st.write.stage_again then st.write.request else nil
 		local owner = Write.owner_result(st)
 		-- An Undo of a change that another window undid already changed nothing now.
@@ -2125,10 +2161,19 @@ local LIST_FIELDS = { args = true, globs = true }
 local MULTILINE = { description = true, question = true }
 local FIELD_PATH = "main.app.body.kit.kit-item.body.ib.cols.rest.kit-fields.field-%s.editor"
 
--- A field Kit opens itself sends no focus event: note the caret here too, so the field stays in view
--- when a phone's keyboard rises.
-local function caret_to(st, name)
-	st.caret = string.format(FIELD_PATH, name)
+-- A field Kit opens itself sends no focus event. Both paths take back a waiting save, not the draft
+-- or a save already in flight, and keep the caret in view when the keyboard rises.
+local function caret_to(st, name, id)
+	local sheet = st.fields
+	sheet.focus = name
+	if sheet.unsaved then
+		local at = table.find(sheet.unsaved, save_name(name))
+		if at then
+			table.remove(sheet.unsaved, at)
+			if #sheet.unsaved == 0 then sheet.unsaved = nil end
+		end
+	end
+	st.caret = id or string.format(FIELD_PATH, name)
 	st.project_focus, st.find = nil, nil
 	st.callbacks.reveal(st.caret, "nearest")
 	st.callbacks.focus(st.caret)
@@ -2143,7 +2188,7 @@ function Write.fields(st, item)
 end
 
 local function condition_part(name)
-	return name == "try" or name:match("^regex%-") ~= nil
+	return save_name(name) == "try"
 end
 
 local function field_text(sheet, name)
@@ -2659,7 +2704,6 @@ function Write.focus_wanted(st)
 	sheet.shown[if condition_part(name) then "condition" else name] = true
 	-- Make conditional: the switch it turned off stays in view beside Globs.
 	if want == "globs" then sheet.shown.alwaysApply = true end
-	sheet.focus = name
 	caret_to(st, name)
 end
 local focus_wanted = Write.focus_wanted
@@ -2697,6 +2741,7 @@ function Write.commit_field(st, name, left)
 	if not item or sheet.loading or sheet.load_error or st.write.form then return false end
 	-- While a write runs or Kit reads the fields again, the save waits: for its turn, and the values it must expect.
 	if st.write_busy or st.recover_id or sheet.reload then
+		name = save_name(name)
 		sheet.unsaved = sheet.unsaved or {}
 		if not table.find(sheet.unsaved, name) then table.insert(sheet.unsaved, name) end
 		return false
@@ -2765,7 +2810,6 @@ local function field_act(st, act, value)
 		-- The switch opens off; a text field opens with the caret.
 		if name == "alwaysApply" then return true end
 		Write.leave_field(st, name)
-		sheet.focus = name
 		caret_to(st, name)
 	elseif act == "kit-w-field-save" and value then
 		-- Save beside "Not saved yet": the field's text, or the rule's conditions (`try` stands for them).
@@ -2780,22 +2824,18 @@ local function field_act(st, act, value)
 		validate_regex(st, sheet)
 		note_draft(st, sheet, "condition")
 		local key = sheet.conditions[1]
-		if key then
-			sheet.focus = key
-			caret_to(st, key)
-		end
+		if key then caret_to(st, key) end
 	elseif act == "kit-w-field-mine" and sheet.mine and sheet.buffers[sheet.mine.key] then
 		-- The text the reader typed before the file changed: back in the field, saved when they leave it.
 		local key = sheet.mine.key
 		Edit.set(sheet.buffers[key], sheet.mine.text)
-		sheet.mine, sheet.errors[key], sheet.focus = nil, nil, key
+		sheet.mine, sheet.errors[key] = nil, nil
 		note_draft(st, sheet, key)
 		caret_to(st, key)
 	elseif act == "kit-w-add-regex" and sheet.rule then
 		add_condition(sheet, "")
 		local key = sheet.conditions[#sheet.conditions]
 		Write.leave_field(st, key)
-		sheet.focus = key
 		caret_to(st, key)
 	elseif act == "kit-w-drop-regex" and sheet.rule and type(value) == "string" and sheet.buffers[value] and value:match("^regex%-") then
 		-- The × names its result: the condition saves without the row.
@@ -3173,23 +3213,20 @@ function Write.act(st, act, value, row_item)
 		reopen(st, form)
 	elseif act == "kit-w-adopt-folder" and st.model.kit_folder then
 		st.write.form = fields_sheet("adopt-bundle")
-	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" then
+	elseif act == "kit-w-folder-pick" and sheet and sheet.kind == "adopt-bundle" and not sheet.target then
 		for _, bundle in st.model.bundles do
 			if bundle.path == value and not bundle.managedSource and bundle.adoptable and bundle.exists and not bundle.adoptBlock then
-				if bundle.ownSphere then plan(st, { op = "adopt-bundle", path = bundle.path }, nil, true)
-				else
-					sheet.target = bundle.path
-					local name = bundle.path:match("/([^/]+)$")
-					local valid = name ~= nil and name:match("^[a-z0-9][a-z0-9_%-]*$") ~= nil
-					add_field(sheet, "name", if valid then name else "")
-					local key = Write.draft_key(sheet)
-					local kept = st.drafts[key] or (write.parked and Write.draft_key(write.parked) == key)
-					if valid and not kit_bundle(st, name) and not kept then
-						-- The folder's own name works: no question. A refusal opens the name form with it (`plan`).
-						write.name_form = sheet
-						plan(st, { op = "adopt-bundle", path = bundle.path, name = name }, nil, true)
-					else reopen(st, sheet) end
-				end
+				local name = bundle.ownSphere or bundle.path:match("/([^/]+)$")
+				local valid = bundle_name(name)
+				local form = fields_sheet(sheet.kind)
+				form.target, form.ownSphere = bundle.path, bundle.ownSphere
+				add_field(form, "name", if valid then name else "")
+				local key = Write.draft_key(form)
+				local kept = st.drafts[key] or (write.parked and Write.draft_key(write.parked) == key)
+				if valid and not kit_bundle(st, name) and not kept then
+					write.name_form = form
+					plan(st, { op = sheet.kind, path = bundle.path, ownSphere = bundle.ownSphere, name = name }, nil, true)
+				else reopen(st, form) end
 				break
 			end
 		end
@@ -3323,10 +3360,18 @@ function Write.act(st, act, value, row_item)
 		elseif sheet.kind == "setup-folder" or sheet.kind == "init-existing" then
 			local folder = b.folder.text
 			if folder:sub(1, 2) == "~/" then folder = st.model.home .. folder:sub(2) end
-			-- A new Kit folder applies at once; a Shelf that moves with it, and an existing folder's links, draft.
-			plan(st, { op = sheet.kind, destination = folder }, nil, sheet.kind == "setup-folder")
+			local draft = { op = sheet.kind, destination = folder }
+			if sheet.kind == "setup-folder" and st.callbacks.projects then
+				-- The roster knows projects outside the spheres file. Send only the enclosing project.
+				local dest, enclosing = Model.normal(folder), nil
+				for _, project in st.callbacks.projects() do
+					if Paths.under(dest, project) and (not enclosing or #project > #enclosing) then enclosing = project end
+				end
+				if enclosing then draft.projects = { enclosing } end
+			end
+			plan(st, draft, nil, sheet.kind == "setup-folder")
 		elseif sheet.kind == "adopt-bundle" and sheet.target then
-			plan(st, { op = sheet.kind, path = sheet.target, name = b.name.text }, nil, true)
+			plan(st, { op = sheet.kind, path = sheet.target, ownSphere = sheet.ownSphere, name = b.name.text }, nil, true)
 		elseif sheet.kind == "new-bundle" then
 			local draft = { op = "new-bundle" }
 			if b.path.text ~= "" then draft.destination = b.path.text else draft.name = b.name.text end
@@ -3676,11 +3721,7 @@ function Write.event(st, ev)
 		if not buf or fields.loading then return true end
 		if ev.ev == "focus" then
 			if fields.focus ~= in_place then Write.leave_field(st, in_place) end
-			fields.focus, st.caret = in_place, ev.id
-			-- One field has the keys: not the project folder's or Find's too.
-			st.project_focus, st.find = nil, nil
-			st.callbacks.reveal(ev.id, "nearest")
-			st.callbacks.focus(ev.id)
+			caret_to(st, in_place, ev.id)
 		elseif ev.ev == "edit" and Edit.native(buf, ev, not Write.multiline(fields, in_place)) == "changed" then
 			fields.errors[in_place], fields.test = nil, nil
 			if in_place:match("^regex%-") then validate_regex(st, fields) end

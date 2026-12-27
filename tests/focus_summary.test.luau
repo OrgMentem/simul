@@ -31,6 +31,36 @@ assert(other.needs==0 and other.working==1,"read_others and WModel.others keep t
 list.focus=nil
 local off=W.summary(list)
 assert(off.needs==1 and off.working==1 and off.focus_agents==nil,"switch off keeps existing summary counts and shape")
+-- The host's parked list is shared. Only its owner can advertise a pane
+-- to other windows, and the local widget still counts every visible card.
+do
+	local function parked(pane,unlisted,sphere)
+		local a=table.clone(sample.list.agents[1])
+		a.pane,a.parked,a.unlisted,a.spheres=pane,true,unlisted,{sphere}
+		a.state,a.parked_state,a.lane="parked","idle","needs"
+		a.crew,a.hidden_in_crew,a.own_lane=nil,nil,nil
+		return a
+	end
+	local local_list=table.clone(list)
+	local_list.agents={parked(41,true,"dev"),parked(42,true,"pim")}
+	local_list.facts=table.clone(list.facts)
+	local_list.facts.counts={needs=2,working=0,idle=0}
+	local note,lanes=W.summary(local_list)
+	assert(note.needs==0 and lanes.needs==2,"cached parked cards count in local lanes, not the other windows' notes")
+	local owner=table.clone(local_list)
+	owner.agents={parked(41,nil,"dev"),parked(43,nil,"dev")}
+	local advertised=W.summary(owner)
+	assert(advertised.needs==2,"a listed parked pane counts for its owner")
+	local plain=W.others({advertised},nil,local_list.agents)[1]
+	assert(plain.needs==1,"the other window's note excludes a parked pane already here")
+	local_list.focus={view={"dev"}}
+	local filtered,visible=W.summary(local_list)
+	assert(filtered.needs==0 and #filtered.focus_agents==0 and visible.needs==1,"Focus keeps the local count but exports no cache copies")
+	owner.focus=local_list.focus
+	local from_owner=W.summary(owner)
+	local focused=W.others({from_owner},local_list.focus,local_list.agents)[1]
+	assert(focused.needs==1 and #focused.focus_agents==1 and focused.focus_agents[1].pane==43,"a view change cannot count the same parked pane twice")
+end
 -- Two members of one crew in view need you: one card, so one count.
 list.focus={view=nil}
 list.agents={table.clone(root),member}

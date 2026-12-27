@@ -212,6 +212,59 @@ Spheres.which = which
 print("ok   sphere poll: first 30, quiet 0, render 0; linked worktree, remote host, spheres file invalidation and merged rows")
 
 do
+	-- Sphere links resolve after the first poll, and the file text never changes.
+	local Store = require("../lib/spheres_file")
+	Store.reset()
+	local function policy(child)
+		return '{"version":2,"spheres":[{"name":"base","modes":["Work"]},{"name":"child","projects_folder":"/linked/child"' .. child
+			.. '}],"editors":{"simul":{"based_on":{"child":{"sphere":"base"}}}}}'
+	end
+	local files = {
+		["/tmp/focus-test/config/simul/spheres.json"] = policy(""),
+		["/tmp/focus-test/state/simul/focus.json"] = '{"version":1,"mode":"Work"}',
+	}
+	local answer = nil
+	local linked = { getenv = io.getenv, now = io.now, plugin_dir = "/plugin", fs = {
+		exists = function(path) return files[path] ~= nil end,
+		read = function(path) return assert(files[path], "absent") end,
+	}, run = function(argv, _, done)
+		assert(argv[#argv] == "--resolve" and answer == nil)
+		answer = done
+	end }
+	local one = { { pane = 1, cwd = "/linked/child/app" } }
+	local function poll()
+		F.poll(one, linked)
+		F.folders({ { cwd = "/linked/child/spare" } }, {}, function() return nil end)
+	end
+	local function resolve(child)
+		local done = assert(answer, "the resolver runs")
+		answer = nil
+		done({ status = 0, stdout = policy(child), stderr = "" })
+	end
+	poll()
+	assert(F.current.focus.view == nil and #F.current.spheres[1] == 0, "no policy while the links resolve")
+	poll()
+	resolve(',"modes":["Work"]')
+	poll()
+	assert(table.concat(F.current.focus.view or {}, ",") == "base,child", "Focus follows the resolved policy without a file edit")
+	assert(F.current.spheres[1][1] == "child" and F.current.folder_spheres["/linked/child/spare"][1] == "child",
+		"cached agents and folders leave Other when the policy arrives")
+	local focus, hit = F.current.focus, F.current.spheres[1]
+	clock += Store.PATH_MS
+	poll()
+	assert(answer ~= nil and F.current.focus == focus and F.current.spheres[1] == hit, "a repeated link check keeps the resolved policy and the caches")
+	resolve(',"modes":["Work"]')
+	poll()
+	assert(F.current.focus == focus and F.current.spheres[1] == hit, "the same resolved policy keeps the caches")
+	clock += Store.PATH_MS
+	poll()
+	resolve(',"modes":["Personal"]')
+	poll()
+	assert(table.concat(F.current.focus.view or {}, ",") == "base", "a changed resolved policy updates Focus")
+	print("ok   the resolved policy invalidates Focus and membership; a repeated check does not")
+end
+
+do
 	local Store = require("../lib/spheres_file")
 	Store.reset()
 	local config = "/tmp/focus-test/config/simul/spheres.json"

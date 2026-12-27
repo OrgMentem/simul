@@ -203,7 +203,8 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	if list == nil or chosen == nil then
 		cache = nil
 	elseif cache == nil or cache.list ~= list or cache.chosen ~= chosen then
-		cache = { list = list, chosen = chosen, named = Model.named_repos(list, chosen) }
+		local macos = tern and tern.runtime and tern.runtime.os == "macos"
+		cache = { list = list, chosen = chosen, named = Model.named_repos(list, chosen, macos) }
 	end
 	roster.repo_names = cache
 	local repos = if cache then cache.named else nil

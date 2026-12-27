@@ -252,6 +252,33 @@ do
 	RunLayer.fixture = nil
 end
 
+-- A replacement keeps the name and key, not the command that failed.
+do
+	local cwd, key = "/w/app", "yours:test"
+	local old = { id = "8-" .. key, cwd = cwd, key = key, label = "test", cmd = "make test", pane = 8, started = 100,
+		status = "failed", code = 1, ended = 120, parked = true, window = "main" }
+	local own = { [cwd] = { { label = "test", cmd = "npm test" } } }
+	RunLayer.set({ old :: any }, own, {})
+	local f = RunLayer.fact(cwd, 150, true, "main") :: any
+	local sent: { any } = {}
+	local hooks = { window = "main", ui = {}, send = function(p: any) table.insert(sent, p) end, open = function() end }
+	local failed, more = f.lines.failed[1], f.lines.commands[1]
+	RunLayer.act(failed.actions[1], cwd, failed.key, hooks)
+	check("retry runs the command on the failed line", #sent == 1 and sent[1].op == "run" and sent[1].key == key and sent[1].cmd == "make test")
+	RunLayer.act(f.actions[1], cwd, nil, hooks)
+	RunLayer.act(more.actions[1], cwd, more.key, hooks)
+	check("both Run buttons use the replacement", #sent == 3 and sent[2].cmd == "npm test" and sent[3].cmd == "npm test")
+	RunLayer.set({ old :: any }, {}, {})
+	RunLayer.act(failed.actions[1], cwd, failed.key, hooks)
+	check("retry still works after Forget", #sent == 4 and sent[4].cmd == "make test")
+	local next_run = table.clone(old)
+	next_run.id, next_run.pane, next_run.cmd = "9-" .. key, 9, "npm test"
+	RunLayer.set({ next_run :: any }, own, {})
+	RunLayer.act(failed.actions[1], cwd, failed.key, hooks)
+	check("a stale retry cannot start a different run with the same name", #sent == 4)
+	RunLayer.set({}, {}, {})
+end
+
 -- A run's address: it shows once its page loads on this Mac, where the
 -- redirects lead (zensical prints it while its site is still a 404 and
 -- answers `/` with `302 → /simul/`; the iPhone keeps a 404 or a redirect as
@@ -923,6 +950,13 @@ do
 		runs[#runs].done({ status = status, stdout = out })
 		return table.concat(runs[#runs].folders, " ")
 	end
+	read(pkg("dev") .. pkg("old"), 0, 0)
+	read("f 0 mkdocs.yml\nx\n" .. pkg("new"), 0, 61)
+	check("files: a read error discards partial facts but keeps the last commands", buttons("/w/h") == "dev")
+	check("files: the next folder still gets its own commands", buttons("/w/o") == "new")
+	read(pkg("new") .. pkg("fixed"), 0, 121)
+	check("files: the next successful read replaces the retained commands", buttons("/w/h") == "fixed")
+	RunLayer.set({}, {}, {})
 	read("", -1, 0)
 	read("e\n", 0, 1)
 	check("files: a folder that stopped a read is not due after a minute", read("e\n", 0, 61) == "/w/o")

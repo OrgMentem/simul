@@ -3,14 +3,12 @@
 # payload from stdin lands in attention.json with mode 600, in a folder made
 # mode 700 when it was not there (a folder that was there keeps its mode); the
 # old file is replaced whole; a failed write leaves no tmp file and exits 1; a
-# SketchyBar stub gets the trigger, and a stub that fails exits 2. Exits
-# non-zero when a check fails.
+# SketchyBar stub gets the separate trigger. A stuck rename cannot outlive
+# the write deadline and replace a newer file.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 T=$(mktemp -d "${TMPDIR:-/tmp}/publish-test.XXXXXX") || exit 1
 trap 'chmod -R u+rwx "$T"; rm -rf "$T"' EXIT
-script=$(luau tests/helpers/publish_script.luau) || { echo "FAIL cannot print the publish script"; exit 1; }
-[ -n "$script" ] || { echo "FAIL the publish script is empty"; exit 1; }
 
 failures=0
 check() {
@@ -22,10 +20,13 @@ check() {
 	fi
 }
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
-# publish BODY DIR [SKETCHYBAR]: what the channel spawns, with the shell's umask
-# the way a daemon has it (022).
+# publish BODY DIR [SKETCHYBAR [LIMIT_MS]]: what the channel spawns, with
+# the shell's umask the way a daemon has it (022).
 publish() {
-	(umask 022; printf '%s' "$1" | /bin/sh -c "$script" sh "$2" "$2/.attention.json.1.2.tmp" "$2/attention.json" "${3:-}" simul_changed 2>"$T/err")
+	local script
+	script=$(luau tests/helpers/publish_script.luau -a "${@:2}") || return 125
+	[ -n "$script" ] || return 125
+	(umask 022; printf '%s' "$1" | /bin/sh -c "$script" 2>"$T/err")
 }
 
 # A new folder under a new parent: the folder and the file are private.
@@ -61,6 +62,31 @@ fi
 publish 'x' "$T/blocker/sub"; rc=$?
 check "a folder that cannot be made: exit 1" "$([ $rc -eq 1 ] && echo ok || echo no)" "rc=$rc"
 
+# The old mv ignores TERM and waits for the new write. Descriptor 8 keeps
+# the pipe open until even a surviving grandchild has finished its rename.
+if [ -x /usr/bin/perl ]; then
+	mkdir "$T/slow"
+	cat > "$T/slow/mv" <<'S'
+#!/bin/bash
+trap '' TERM
+: > "$READY"
+read -r -t 15 _ <&9 || exit 1
+exec /bin/mv "$@"
+S
+	chmod +x "$T/slow/mv"
+	mkfifo "$T/release"
+	(
+		exec 9<>"$T/release"
+		PATH="$T/slow:$PATH" READY="$T/ready" publish 'old' "$d" "" 1500
+		echo "$?" > "$T/old-status"
+		publish 'new' "$d"
+		echo "$?" > "$T/new-status"
+		echo go >&9
+	) 8>&1 | cat >/dev/null
+	check "the old rename reached its gate and timed out" "$([ -f "$T/ready" ] && [ "$(cat "$T/old-status")" = 211 ] && echo ok || echo no)"
+	check "the old rename cannot replace the new payload" "$([ "$(cat "$T/new-status")" = 0 ] && [ "$(cat "$d/attention.json")" = new ] && echo ok || echo no)"
+fi
+
 # The trigger.
 cat > "$T/sb" <<'S'
 #!/bin/sh
@@ -72,8 +98,11 @@ g="$T/trig"
 publish '{}' "$g" "$T/sb"; rc=$?
 check "the trigger: exit 0" "$([ $rc -eq 0 ] && echo ok || echo no)" "rc=$rc"
 check "the trigger: sketchybar gets the event" "$([ "$(cat "$T/sb.log")" = "--trigger simul_changed" ] && echo ok || echo no)" "$(cat "$T/sb.log" 2>&1)"
-SB_EXIT=1 publish '{}' "$g" "$T/sb"; rc=$?
-check "a refused trigger: exit 2" "$([ $rc -eq 2 ] && echo ok || echo no)" "rc=$rc"
-check "a refused trigger: the file was still written" "$([ "$(cat "$g/attention.json")" = '{}' ] && echo ok || echo no)"
+SB_EXIT=1 publish '{"next":1}' "$g" "$T/sb"; rc=$?
+check "a refused trigger: the client exits 1" "$([ $rc -eq 1 ] && echo ok || echo no)" "rc=$rc"
+check "a refused trigger: the file was still written" "$([ "$(cat "$g/attention.json")" = '{"next":1}' ] && echo ok || echo no)"
+rm -f "$T/sb.log"
+publish 'x' "$T/blocker/sub" "$T/sb"
+check "a failed write does not trigger the bar" "$([ ! -e "$T/sb.log" ] && echo ok || echo no)"
 
 [ "$failures" -eq 0 ]

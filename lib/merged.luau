@@ -14,10 +14,23 @@ export type View = { key: string, list: C.List }
 -- `times`: when each message of the inputs was sent; a merge depends on its age.
 export type Snapshot = { owner: string, rev: number, at: number, windows: { [string]: View }, ledger: any?, times: { number } }
 
+-- Only actual queue entries can change rank. A snapshot keeps the tone
+-- the merge used, so the same test works after a clock rollback.
+local function queue_changed(list: C.List, now: number): boolean
+	for _, agent in list.agents do
+		local cache = agent.cache
+		if agent.queue ~= nil and cache ~= nil and cache.deadline ~= nil then
+			local _, tone = Model.clock(cache, now)
+			if tone ~= cache.tone then return true end
+		end
+	end
+	return false
+end
+
 -- Every target gets its own merge: places, background sessions, duplicate-pane
 -- precedence and remote action routes must stay relative to that target.
 -- Unchanged inputs reuse the previous result, including its revision, until a
--- message's age says something else than it did when that result was built.
+-- message changes state or a queue crosses a cache boundary.
 function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: number, ledger: any?): (Snapshot, boolean)
 	local keys: { [string]: string } = {}
 	local changed = previous == nil or previous.owner ~= owner or not Kv.equal(previous.ledger, ledger)
@@ -44,9 +57,15 @@ function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: num
 				break
 			end
 		end
-		if not changed then
-			return held, false
+		if not changed and #lists > 1 and now ~= held.at then
+			for _, view in held.windows do
+				if queue_changed(view.list, now) then
+					changed = true
+					break
+				end
+			end
 		end
+		if not changed then return held, false end
 	end
 	local times: { number } = {}
 	for _, edge in Links.read(ledger) do
@@ -88,7 +107,7 @@ function M.select(raw: any, lease: simul.Lease?, own: C.List, now: number, ledge
 		return nil
 	end
 	local list = Model.read(view.list)
-	if list == nil or list.window ~= own.window or list.gen ~= own.gen then
+	if list == nil or list.window ~= own.window or list.gen ~= own.gen or queue_changed(list, now) then
 		return nil
 	end
 	-- Lists stored for a roster use that window's current beat and own revision.

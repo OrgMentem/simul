@@ -180,6 +180,9 @@ type Link = {
 	facts: Contracts.TurnFacts?,
 	feed_fresh: boolean?,
 	feed_detail: boolean?,
+	previous_path: string?, -- an exact switch Tern saw before we read the new feed
+	previous_look: number?, -- start of the inspect that named the new file
+	identity: Contracts.TurnFacts?, -- the exact session before the first read
 	-- The classifier wants the transcript's whole visible text for this
 	-- finished turn (its id) while the feed is fresh: next_extract reads the
 	-- transcript for it, out of the feed's turn. `blocks_for`: the turn it
@@ -194,6 +197,7 @@ type Link = {
 }
 
 local links: { [number]: Link } = {}
+local feed_reader: any = nil
 -- What `tern inspect` said at its last run: pane to session file.
 local exact: { [number]: string } = {}
 -- Whether a `tern inspect` has answered in this run: until then the links are
@@ -261,9 +265,14 @@ local Proc = {
 	-- a change there still waits for a look to start.
 	files = nil :: { [string]: any }?,
 	look_due = false,
+	-- A Return-key look can also serve a periodic pane look that falls due.
+	client_look = nil :: ("pending" | "shared")?,
+	-- Start of the pane look that the next Return-key look can join.
+	offered_at = nil :: number?,
 	-- By pane: the sessions omp left and the one its feed names since
 	-- (`Proc.sessions`), for the seconds in which Tern still names the old one.
-	switched = {} :: { [number]: { from: { [string]: boolean }, to: string, at: number } },
+	switched = {} :: { [number]: { from: { [string]: number }, to: string, at: number, first: number?, confirmed: number? } },
+	other_started = {} :: { [number]: number },
 	identify_at = nil :: number?, -- tern.now() of the last identity probe
 	identify = nil :: any,
 	latest_at = -math.huge,
@@ -283,9 +292,10 @@ local Proc = {
 	closed_busy = false,
 	window_keys = function(): { string } return {} end,
 	-- The panes of the other open windows' last answers, by window key.
-	others = {} :: { [string]: { any } },
+	others = {} :: { [string]: { panes: { any }, started: number } },
 	-- The first window's newest answer: what a late one of theirs joins.
 	first = nil :: any,
+	first_at = -math.huge,
 	every_pane = function(info: any): any return info end,
 	closed_windows = "", -- the open windows of the last look, encoded
 	closed_layout_at = -math.huge, -- when they last changed (tern.now() ms)
@@ -421,8 +431,7 @@ end
 -- an omp in count; that of a window it found no sessions kept for counts for
 -- nothing. An open window's map wins over a closed one's, and both
 -- over `omp`, which a window half of an older Simul still writes.
-local function omp_panes(): { { pane: number, cwd: string } }
-	local bg = tern.kv.get(BACKGROUND_KEY)
+local function omp_panes(bg: any): { { pane: number, cwd: string } }
 	local looked: { [string]: boolean } = {}
 	local running: any = {}
 	local gone: { [string]: boolean } = {}
@@ -487,7 +496,7 @@ local function relink()
 		relink_again = true
 		return
 	end
-	local panes = omp_panes()
+	local panes = omp_panes(tern.kv.get(BACKGROUND_KEY))
 	-- Keyed by the folder (Probe.canon), as cache.fallback counts the panes
 	-- of one: `/private/tmp/app` and `/tmp/app` are one directory.
 	local folders: { [string]: string } = {}
@@ -518,7 +527,17 @@ local function relink()
 				old.via = via
 				out[pane] = old
 			else
-				out[pane] = { via = via, path = path, level = 1 }
+				local previous = if via == "exact" and old ~= nil and old.via == "exact" then old.path else nil
+				if previous ~= nil and path ~= nil and Feed.session_id(previous) ~= Feed.session_id(path) then
+					-- Even an unwritten session replaces the old card's message.
+					-- Do not resurrect a pre-reload turn on a return to its file.
+					carried_turns[pane], carried_cache[pane] = nil, nil
+					Transcript.forget(pane)
+				end
+				out[pane] = {
+					via = via, path = path, level = 1, previous_path = previous,
+					previous_look = if previous ~= nil then Proc.other_started[pane] or Proc.first_at else nil,
+				}
 			end
 		end
 		for pane, path in exact do
@@ -606,7 +625,7 @@ local function relink()
 		table.insert(args, dir)
 	end
 	local started, err = pcall(function()
-		tern.process.run(args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, args, { timeout_ms = TAIL_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			local found: { [string]: { cache.Listed } } = {}
 			local listed = result.status == 0 and result.timed_out ~= true
 			if listed then
@@ -661,8 +680,8 @@ local function publish_parked(info: any)
 	Background.keep(found, { [Background.PARKED] = true })
 	local encoded = tern.json.encode(panes)
 	if encoded ~= parked_published then
-		parked_published = encoded
 		require("./lib/kv").set(host_api, "parked", { panes = panes })
+		parked_published = encoded
 	end
 end
 
@@ -731,6 +750,7 @@ end
 -- The first window's inspect answer with the other open windows' panes: its
 -- own word wins for a pane that moved to it since their answers.
 function Proc.every_pane(info: any): any
+	table.clear(Proc.other_started)
 	if next(Proc.others) == nil or type(info.panes) ~= "table" then
 		return info
 	end
@@ -743,9 +763,12 @@ function Proc.every_pane(info: any): any
 			first[row.pane] = true
 		end
 	end
-	for _, panes in Proc.others do
-		for _, row in panes do
+	for _, other in Proc.others do
+		for _, row in other.panes do
 			if type(row) == "table" and not first[row.pane] then
+				if type(row.pane) == "number" and type(row.omp_session_file) == "string" and row.omp_session_file ~= "" then
+					Proc.other_started[row.pane] = other.started
+				end
 				table.insert(rows, row)
 			end
 		end
@@ -756,11 +779,49 @@ end
 -- The session file of each pane as Tern names it, but the one omp's own feed
 -- names while Tern is behind it (`poll_feeds`).
 Proc.SWITCH_S = 30
+function Proc.adopt(pane: number, previous: string, to: string, now: number, first: number?)
+	-- Two switches in a row: Tern can still name the first session.
+	local last = Proc.switched[pane]
+	if last ~= nil and last.to == to then return end
+	local from = if last ~= nil and last.to == previous then last.from else {}
+	-- Repeated switches must not extend the lifetime of every older file.
+	for path, left in from do
+		if now - left >= Proc.SWITCH_S then from[path] = nil end
+	end
+	from[previous] = now
+	from[to] = nil
+	Proc.switched[pane] = { from = from, to = to, at = now, first = first }
+end
+
 function Proc.sessions(all: any): { [number]: string }
 	local out = cache.sessions(all)
 	for pane, switch in Proc.switched do
-		if out[pane] ~= nil and switch.from[out[pane]] and os.time() - switch.at < Proc.SWITCH_S then
-			out[pane] = switch.to
+		-- A merged answer can still contain an older window's snapshot.
+		-- Only a look started after agreement can report a return.
+		local path = out[pane]
+		local started = Proc.other_started[pane] or Proc.first_at
+		local now = os.time()
+		if now - switch.at >= Proc.SWITCH_S or path == nil then
+			Proc.switched[pane] = nil
+		elseif path == switch.to then
+			-- Merging a cached row again is not a second confirmation.
+			if started > (switch.confirmed or switch.first or -math.huge) then
+				switch.confirmed = started
+			end
+		elseif switch.from[path] and now - switch.from[path] < Proc.SWITCH_S then
+			-- If inspect led the feed, its first answer already counts. Until
+			-- another look agrees, a still-live feed can refute a stale Tern ID.
+			local agreed = switch.confirmed or switch.first
+			local stale = agreed == nil or started <= agreed
+			if not stale and switch.confirmed == nil then
+				local current = feed_reader:read(switch.to, now)
+				stale = current ~= nil and (current.pane == nil or current.pane == pane)
+			end
+			if stale then
+				out[pane] = switch.to
+			else
+				Proc.switched[pane] = nil
+			end
 		else
 			Proc.switched[pane] = nil
 		end
@@ -768,23 +829,40 @@ function Proc.sessions(all: any): { [number]: string }
 	return out
 end
 
-local function run_inspect()
-	inspect_busy = true
-	Proc.look_due = false
+local function run_inspect(clients_only: boolean)
+	if clients_only then
+		Proc.client_look = "pending"
+	else
+		inspect_busy = true
+		-- A new pane or a changed session needs a look that starts after
+		-- the change. Only the periodic look can join an earlier one.
+		if Proc.client_look == "pending" and not Proc.look_due then
+			Proc.client_look = "shared"
+			return
+		end
+		Proc.look_due = false
+	end
 	local started = tern.now()
 	local started_s = os.time()
+	if not clients_only then Proc.offered_at = started end
 	inspect(function(info: any?)
-		inspect_busy = false
-		inspect_at = tern.now()
+		local panes = not clients_only or Proc.client_look == "shared"
+		if clients_only then Proc.client_look = nil end
+		if panes then
+			Proc.offered_at = nil
+			inspect_busy = false
+			inspect_at = tern.now()
+		end
 		-- Whether a phone is attached: the roster's Return key (lib/return_key.luau).
 		local ReturnKey = require("./lib/return_key")
 		ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.kinds(info))
+		if not panes then return end
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no
 		-- pane's facts blank until it is read again.
 		local all = info
 		if info ~= nil then
-			Proc.first = info
+			Proc.first, Proc.first_at = info, started
 			if type(info.panes) == "table" then
 				Proc.confirm_unlinked(info.panes, started)
 			end
@@ -830,21 +908,28 @@ end
 
 -- The roster looks at once when a key or a tap comes while its pane has a
 -- phone's size (lib/return_key.luau `check`), and every 1.5 seconds while no
--- phone was found (`watch`): one `tern inspect` read for its clients alone,
--- so the fixture's sandbox runs it too.
+-- phone was found (`watch`). Every pane look already checks the clients.
+-- Count a shared look once. A slow pane look cannot take the next watch
+-- too, and one started before a resize cannot rule out a phone at that size.
 do
 	local ReturnKey = require("./lib/return_key")
-	local busy = false
 	ReturnKey.clients.look = function(): boolean
-		if busy then
+		if Proc.client_look ~= nil then
 			return false
 		end
-		busy = true
-		local started = tern.now()
-		inspect(function(info: any?)
-			busy = false
-			ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.kinds(info))
-		end)
+		local offered = Proc.offered_at
+		if offered ~= nil then
+			Proc.offered_at = nil
+			local current = true
+			for ui in ReturnKey.clients.small do
+				if ui.touch_since ~= nil and ui.touch_since >= offered then
+					current = false
+					break
+				end
+			end
+			if current then return true end
+		end
+		run_inspect(true)
 		return true
 	end
 	local function watch()
@@ -1283,6 +1368,18 @@ local function publish_turns()
 	for pane, link in sources() do
 		if link.facts ~= nil then
 			facts_of[pane] = moves.facts(Feed.kept(link.facts :: Contracts.TurnFacts, link.path, link.via), Proc.moves)
+		elseif link.via == "exact" and link.path ~= nil then
+			-- Tern can name a session before omp writes its first line. Publish
+			-- the identity, not a claim that the conversation is empty. A
+			-- reload still keeps the last read of this same session.
+			if link.identity == nil then
+				local session = Feed.session_id(link.path)
+				if session ~= nil then link.identity = { at = os.time(), omp_session = session } end
+			end
+			local held = carried_turns[pane]
+			if held == nil or (held.omp_session ~= nil and link.identity ~= nil and held.omp_session ~= link.identity.omp_session) then
+				facts_of[pane] = link.identity
+			end
 		end
 	end
 	for pane, facts in carried_turns do
@@ -1910,7 +2007,7 @@ local function lead_reply(facts: Contracts.TurnFacts): string
 	if hand == nil then return "classify" end
 	local link = sources()[hand.to]
 	local reported = false
-	for _, row in omp_panes() do
+	for _, row in omp_panes(tern.kv.get(BACKGROUND_KEY)) do
 		if row.pane == hand.to then reported = true end
 	end
 	if link == nil or not reported then return "classify" end
@@ -2087,14 +2184,14 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 	local lines, after, restart = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
 	local at = 1
 	local first = true
+	local snapshot = link.facts
 	local function slice()
-		if sources()[pane] ~= link or outdated(link, key) or link.read_gen ~= gen then
-			-- A read of a feed's detail that stopped after some of its lines
-			-- were folded: its offset did not move, so going on from it would
-			-- fold them twice. It starts over instead (a new read_gen already
-			-- did). A pane with no feed keeps its offset, as before: its facts
-			-- come only from this read, and one that starts over sees only the
-			-- last progress_first_bytes.
+		-- Without a feed, finish this bounded answer even if the file grows.
+		-- The fold has already consumed the earlier slices. Commit the facts
+		-- and offset together under the old key; the new key stays due.
+		if sources()[pane] ~= link or link.read_gen ~= gen or (link.feed_fresh and outdated(link, key)) then
+			-- A stopped feed-detail read must restart rather than fold the
+			-- same lines again from its old offset.
 			if not first and link.feed_fresh and sources()[pane] == link and link.read_gen == gen then
 				link.read, link.detail_facts = nil, nil
 				link.read_gen = (link.read_gen or 0) + 1
@@ -2118,7 +2215,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		-- to it, also when the feed's new revision dropped `detail_facts`: a
 		-- previous of nil would start the fold again and lose the turn's earlier
 		-- blocks (the classifier's input).
-		local previous = if link.feed_fresh then (link.detail_facts or (if state.offset >= 0 then { at = now } :: Contracts.TurnFacts else nil)) else link.facts
+		local previous = if link.feed_fresh then (link.detail_facts or (if state.offset >= 0 then { at = now } :: Contracts.TurnFacts else nil)) else snapshot
 		local facts = Transcript.parse(pane, entries, if first and restart then nil else previous, now,
 			if link.feed_fresh then link.feed_value else nil)
 		-- The session's id is in its file name; its lineage and the sessions
@@ -2145,7 +2242,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 			require("./lib/failure").adopt(link.facts, facts)
 			Transcript.adopt_feed(pane, link.feed_value, true)
 		else
-			link.facts = facts
+			snapshot = facts
 		end
 		if at <= #lines then
 			tern.timer(0, function()
@@ -2157,6 +2254,7 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 			end)
 			return
 		end
+		if not link.feed_fresh then link.facts = facts end
 		link.read = after
 		Transcript.release(pane)
 		link.xseen, link.xat = key, now
@@ -2555,12 +2653,12 @@ done
 
 -- The panes to look at: those Tern links to an omp session, and the omp panes
 -- the windows reported; only panes the daemon lists.
-local function version_panes(): { number }
+local function version_panes(rows: { { pane: number, cwd: string } }): { number }
 	local wanted: { [number]: boolean } = {}
 	for pane in exact do
 		wanted[pane] = true
 	end
-	for _, row in omp_panes() do
+	for _, row in rows do
 		wanted[row.pane] = true
 	end
 	local out: { number } = {}
@@ -2586,13 +2684,15 @@ end
 
 -- Stores the versions (`versions`) when they changed, and after a window
 -- asked (its `at` then tells the window the look is newer than its request).
-local function publish_versions(now: number, asked: boolean)
+-- Only a synchronous publication can reuse the tick's list. A process
+-- callback takes a fresh look if it needs to check a carried pane.
+local function publish_versions(now: number, asked: boolean, current: { number }?)
 	if not primary.owns() then return end
 	local panes: { [string]: any } = {}
 	local restored, carried = pcall(require("./lib/store").restore, host_api, VERSIONS_KEY)
 	if not restored then
 		if not inspected then return end
-		for _, pane in version_panes() do
+		for _, pane in current or version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY))) do
 			if Proc.info[pane] == nil then return end
 		end
 		carried = nil
@@ -2601,7 +2701,7 @@ local function publish_versions(now: number, asked: boolean)
 		-- A stored pane not looked at here keeps its entry, unless the last
 		-- `tern inspect` lists it and nothing names it an omp pane: a failed
 		-- look, or one that leaves the pane out, is no proof that omp quit.
-		local omp = version_panes()
+		local omp = current or version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY)))
 		for key, entry in carried.panes do
 			local pane = tonumber(key)
 			if pane ~= nil and listed[pane] and Proc.looked[pane] == nil
@@ -2719,7 +2819,7 @@ end
 -- `omp --version` for a binary Tern does not manage. Stores `versions` when
 -- anything in it changed (a pane's build stamp and session file come from the
 -- transcript links, so they change it without a look).
-local function check_versions()
+local function check_versions(rows: { { pane: number, cwd: string } })
 	if not primary.owns() then return end
 	if versions_busy then
 		return
@@ -2759,7 +2859,7 @@ local function check_versions()
 		end
 	end
 	-- The panes whose process is due for a look.
-	local panes = version_panes()
+	local panes = version_panes(rows)
 	local current: { [number]: boolean } = {}
 	local ask: { number } = {}
 	local latest = Proc.latest
@@ -2801,11 +2901,11 @@ local function check_versions()
 			Proc.dirty = true
 		end
 	end
-	local cli = tern_cli()
-	if (cli ~= nil and #ask > 0) or ask_bin ~= nil then
+	local cli = if #ask > 0 then tern_cli() else nil
+	if cli ~= nil or ask_bin ~= nil then
 		run_versions(cli, ask, ask_bin, requested)
 	elseif Proc.dirty or requested then
-		publish_versions(os.time(), requested)
+		publish_versions(os.time(), requested, panes)
 	end
 end
 
@@ -2969,7 +3069,7 @@ function Proc.look_closed(info: any, started_s: number)
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
-					Proc.others[window :: string] = other.panes
+					Proc.others[window :: string] = { panes = other.panes, started = asked }
 					Proc.confirm_unlinked(other.panes, asked)
 					add(other.panes, window :: string, others_at)
 					got += 1
@@ -3017,8 +3117,8 @@ local function publish_background(found: { [string]: any }, closed: { string }, 
 	table.sort(gone)
 	local encoded = tern.json.encode(found) .. "\n" .. table.concat(closed, ",") .. "\n" .. table.concat(gone, ",")
 	if encoded ~= background_published or asked then
-		background_published = encoded
 		require("./lib/kv").set(host_api, BACKGROUND_KEY, { at = now, closed = tern.json.array(closed), gone = tern.json.array(gone), panes = found })
+		background_published = encoded
 	end
 end
 
@@ -3262,8 +3362,9 @@ end
 local PAST_TIMEOUT_MS = 10000
 local past_busy = false
 local past_at = -math.huge
--- The directories and live files of the last look, to notice a change.
-local past_seen = ""
+-- Only a complete publication earns the long interval. A failure defers
+-- another attempt with the same inputs, not a look at a different project.
+local past_seen = { current = "", failed = "", retry_at = 0, delay_s = 0 }
 
 
 -- Commit the in-memory signature only after the file and pointer succeed.
@@ -3287,33 +3388,9 @@ end
 -- its directory) is live and left out, so this waits for the first inspect:
 -- before it, any file could be live.
 -- With no roster open there is nothing to look at, and the last look stays.
-local function run_past(now: number)
-	if past_busy or not inspected then
-		return
-	end
-	local dirs = Past.wanted()
-	if #dirs == 0 then
-		return
-	end
-	-- One look per session folder; the directories that share one (omp gives
-	-- `/a-b` and `/a/b` one folder) split its sessions by header (Past.assign).
-	local folders: { string } = {}
-	local dirs_of: { [string]: { string } } = {}
-	for _, cwd in dirs do
-		local folder = folder_of(cwd)
-		if folder ~= nil then
-			if dirs_of[folder] == nil then
-				dirs_of[folder] = {}
-				table.insert(folders, folder)
-			end
-			table.insert(dirs_of[folder], cwd)
-		end
-	end
-	-- Directories that share a folder share its look: each still gets LIMIT.past.
-	local keep = Contracts.LIMIT.past
-	for _, shared in dirs_of do
-		keep = math.max(keep, Contracts.LIMIT.past * #shared)
-	end
+local function run_past(now: number, bg: any)
+	if not inspected then return end
+	-- Find needs the current live set even without cards or during a scan.
 	local live: { string } = {}
 	for pane, path in exact do
 		if listed[pane] then
@@ -3326,8 +3403,7 @@ local function run_past(now: number)
 		end
 	end
 	-- A closed window's omps write theirs too (the last background look).
-	local ok_bg, bg = pcall(tern.kv.get, BACKGROUND_KEY)
-	if ok_bg and type(bg) == "table" and type(bg.panes) == "table" then
+	if type(bg) == "table" and type(bg.panes) == "table" then
 		for key, row in bg.panes do
 			local pane = tonumber(key)
 			if pane ~= nil and listed[pane] and exact[pane] == nil and type(row) == "table" and type(row.file) == "string" and row.file ~= "" then
@@ -3335,44 +3411,97 @@ local function run_past(now: number)
 			end
 		end
 	end
-	table.sort(live)
 	require("./lib/archive").live(live)
+	if past_busy then return end
+	local dirs = Past.wanted()
+	if #dirs == 0 then return end
+	table.sort(live)
+	-- One look per session folder; the directories that share one (omp gives
+	-- `/a-b` and `/a/b` one folder) split its sessions by header (Past.assign).
+	local folders: { string } = {}
+	local dirs_of: { [string]: { string } } = {}
+	local keep = Contracts.LIMIT.past
+	for _, cwd in dirs do
+		local folder = folder_of(cwd)
+		if folder ~= nil then
+			if dirs_of[folder] == nil then
+				dirs_of[folder] = {}
+				table.insert(folders, folder)
+			end
+			local shared = dirs_of[folder]
+			table.insert(shared, cwd)
+			keep = math.max(keep, Contracts.LIMIT.past * #shared)
+		end
+	end
 	-- The directories too: which directories share a session folder decides
 	-- whose its sessions are.
 	local key = table.concat(dirs, "\n") .. "\n\n" .. table.concat(folders, "\n") .. "\n\n" .. table.concat(live, "\n")
-	if key == past_seen and now - past_at < Contracts.TIME.past_s then
-		return
+	if key == past_seen.current and now - past_at < Contracts.TIME.past_s then return end
+	if key == past_seen.failed and tern.now() < past_seen.retry_at then return end
+	local function retry()
+		-- A permanently unreadable folder falls back to the normal cadence.
+		past_seen.delay_s = if key == past_seen.failed then math.min(Contracts.TIME.past_s, past_seen.delay_s * 2) else 10
+		past_seen.failed, past_seen.retry_at = key, tern.now() + past_seen.delay_s * 1000
 	end
-	past_seen, past_at = key, now
+	local function finish(out: string)
+		local found, cwds = Past.parse(out, tern.json.decode, keep)
+		local by_dir = Past.assign(found, cwds, dirs_of, Probe.canon, HOME)
+		-- A missing marker or a failed read is not an empty folder. Keep
+		-- its last rows, but let the other folders publish and finish.
+		local failed: { [string]: boolean } = {}
+		for folder, shared in dirs_of do
+			if found[folder] == nil then
+				for _, dir in shared do failed[dir] = true end
+			end
+		end
+		local partial = next(failed) ~= nil
+		local covered = if partial then {} else dirs
+		for _, dir in dirs do
+			if failed[dir] then
+				by_dir[dir] = Past.all()[dir]
+			else
+				-- No session folder on disk: the index can still have rows.
+				by_dir[dir] = by_dir[dir] or {}
+				if partial then table.insert(covered, dir) end
+			end
+		end
+		publish_past(by_dir)
+		Past.cover(covered)
+		if partial then
+			past_seen.current = ""
+			retry()
+			warn_once("past-folder", "cannot read a past session folder")
+		else
+			Past.running(live)
+			past_seen.current, past_seen.failed, past_at = key, "", now
+		end
+	end
+	local function accept(out: string)
+		local ok, failure = pcall(finish, out)
+		if not ok then
+			retry()
+			warn_once("past-read", "cannot read the past sessions", tostring(failure))
+		end
+	end
 	if #folders == 0 then
-		publish_past({})
-		Past.cover(dirs)
+		accept("")
 		return
 	end
 	past_busy = true
 	local started, err = pcall(function()
-		tern.process.run(Past.argv(folders, tern.runtime.os, keep), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
+		require("./lib/deadline").run(tern, Past.argv(folders, tern.runtime.os, keep), { stdin = Past.stdin(live), timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			past_busy = false
-			if result.status ~= 0 then
+			if result.status ~= 0 or result.timed_out then
+				retry()
 				warn_once("past", "listing past sessions failed", result.status, result.stderr)
 				return
 			end
-			local ok, failure = pcall(function()
-				local found, cwds = Past.parse(result.stdout, tern.json.decode, keep)
-				local by_dir = Past.assign(found, cwds, dirs_of, Probe.canon, HOME)
-				publish_past(by_dir)
-				Past.cover(dirs)
-				-- A session being resumed that this look left out as running is
-				-- out of every later look too: its claim ends.
-				Past.running(live)
-			end)
-			if not ok then
-				warn_once("past-read", "cannot read the past sessions", tostring(failure))
-			end
+			accept(result.stdout)
 		end)
 	end)
 	if not started then
 		past_busy = false
+		retry()
 		warn_once("past-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
@@ -3385,9 +3514,7 @@ end
 -- changed file reads it.
 local function run_summaries()
 	Past.read_next(tern.runtime.os, tern.json.decode, function(argv: { string }, done: (result: any) -> ())
-		tern.process.run(argv, { timeout_ms = PAST_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
-			done(result)
-		end)
+		require("./lib/deadline").run(tern, argv, { timeout_ms = PAST_TIMEOUT_MS }, done)
 	end, warn_once)
 end
 
@@ -3515,7 +3642,9 @@ end
 type ProviderEntry = {
 	path: string, describe_at: number, retry_at: number, facts_due: number?, kicked: boolean?, at: number,
 	dirs_key: string?, forge_key: string?, options_key: string?, context_seen: string, context_at: number?,
+	facts_options: { [string]: string }?,
 }
+type ProviderLink = { id: string, path: string, invalid: boolean?, pending: boolean? }
 local Providers = {
 	LIST_S = 30,
 	MAX_RUNNING = 4,
@@ -3525,26 +3654,75 @@ local Providers = {
 	MAX_OUT = 1024 * 1024,
 	PATH = "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:" .. HOME .. "/.local/bin",
 	listing = false,
-	links = {} :: { [string]: string },
-	folder_links = {} :: { [string]: string },
+	candidates = {} :: { [string]: { string } },
+	links = {} :: { [string]: ProviderLink },
+	TARGET = [[test -f "$1" && test -x "$1"]],
+	targets = {} :: { [number]: ProviderLink },
+	first = 1, last = 0, checking = 0,
 	listed_at = -math.huge,
 	known = {} :: { [string]: ProviderEntry },
 }
 
--- A program link retargeted to a directory keeps precedence until its
--- describe fails. Only inspect targets that conflict with a pushed file.
-function Providers.check_folder(id: string, path: string, entry: ProviderEntry?)
-	if not Providers.pushed[id] then return end
-	pcall(tern.process.run, { "/bin/sh", "-c", "test -d \"$1\"", "simul-target", path }, { timeout_ms = 1000 }, function(result: ProcessResult)
-		if result.timed_out or Providers.links[id] ~= path or Providers.known[id] ~= entry then return end
-		if result.status == 1 then Providers.folder_links[id] = nil end
-		if result.status ~= 0 or entry == nil then return end
-		Providers.folder_links[id] = path
+-- The first program wins. Skip a link only after a separate child has
+-- found no executable file there, never just because the program failed.
+function Providers.choose(id: string, now: number, recheck: boolean?)
+	local path: string? = nil
+	local candidates = Providers.candidates[id]
+	if candidates then
+		for _, candidate in candidates do
+			local link = Providers.links[candidate]
+			if not link or not link.invalid then
+				path = candidate
+				break
+			end
+			if recheck then Providers.queue_target(link) end
+		end
+	end
+	local old = Providers.known[id]
+	if (if old then old.path else nil) == path then return end
+	local pushed = Providers.pushed[id]
+	if old or pushed then Layers.provider_drop(id) end
+	if path then
+		if pushed then pushed.text = nil end
+		Providers.known[id] = { path = path, describe_at = now, retry_at = now, at = -math.huge, context_seen = "" }
+	else
 		Providers.known[id] = nil
-		Layers.provider_drop(id)
-		local pushed = Providers.pushed[id]
-		if pushed and not pushed.busy and not table.find(Providers.read_queue, id) then table.insert(Providers.read_queue, id) end
-	end)
+		if pushed and not pushed.busy and not table.find(Providers.read_queue, id) then
+			pushed.due_at = now
+			table.insert(Providers.read_queue, id)
+		end
+	end
+end
+
+function Providers.queue_target(link: ProviderLink)
+	if link.pending then return end
+	link.pending = true
+	Providers.last += 1
+	Providers.targets[Providers.last] = link
+end
+
+-- A stalled target must not block the listing or probes for other ids.
+-- Recheck skipped links on later listings without displacing the current
+-- program or pushed file while the result is unknown.
+function Providers.check_targets(now: number)
+	for _ = 1, math.min(Providers.last - Providers.first + 1, Providers.MAX_RUNNING - Providers.checking) do
+		local link = Providers.targets[Providers.first]
+		Providers.targets[Providers.first] = nil
+		Providers.first += 1
+		if Providers.links[link.path] ~= link then continue end
+		Providers.checking += 1
+		local started = pcall(tern.process.run, { "/bin/sh", "-c", Providers.TARGET, "simul-target", link.path }, { timeout_ms = 1000 }, function(result: ProcessResult)
+			Providers.checking -= 1
+			link.pending = nil
+			if Providers.links[link.path] ~= link or result.timed_out or (result.status ~= 0 and result.status ~= 1) then return end
+			link.invalid = result.status == 1
+			Providers.choose(link.id, now)
+		end)
+		if not started then
+			Providers.checking -= 1
+			link.pending = nil
+		end
+	end
 end
 
 function Providers.dir(): string
@@ -3573,6 +3751,7 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 		if draft ~= nil then
 			Layers.finish_prompt(id, draft, nil)
 		elseif not full then
+			entry.facts_options = nil
 			Layers.provider_drop(id)
 		end
 	end
@@ -3584,7 +3763,8 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 		if Providers.known[id] ~= entry then return end
 		if result.status ~= 0 or result.timed_out then
 			refused("run", "failed", result.status, result.timed_out, string.sub(result.stderr, 1, 400))
-			if not full and Providers.links[id] == entry.path then Providers.check_folder(id, entry.path, entry) end
+			local link = Providers.links[entry.path]
+			if not full and link then Providers.queue_target(link) end
 		elseif #result.stdout > Providers.MAX_OUT then
 			refused("size", "answered more than 1 MiB")
 		else
@@ -3592,7 +3772,11 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 			local why = if not ok then "no JSON object"
 				elseif draft ~= nil then Layers.finish_prompt(id, draft, raw)
 				else Layers.provider_take(id, raw, full, forge_dirs, full and #dirs > 0)
-			if why ~= nil then refused("answer", "refused:", why) end
+			if why ~= nil then
+				refused("answer", "refused:", why)
+			elseif draft == nil and full and (#dirs > 0 or type(raw.dirs) == "table") then
+				entry.facts_options = options
+			end
 		end
 	end
 	local started, err = pcall(function()
@@ -3603,7 +3787,8 @@ function Providers.spawn(id: string, entry: ProviderEntry, dirs: { string }, for
 		Providers.busy[id] = nil
 		Providers.running -= 1
 		refused("spawn", "cannot run:", tostring(err))
-		if not full and Providers.links[id] == entry.path then Providers.check_folder(id, entry.path, entry) end
+		local link = Providers.links[entry.path]
+		if not full and link then Providers.queue_target(link) end
 	end
 end
 
@@ -3636,7 +3821,7 @@ for path do
     [ "$name" = "$id.json" ] || continue
   elif [ -L "$path" ]; then
     printf "@%s\0" "$path"; continue
-  elif [ -d "$path" ]; then
+  elif [ ! -f "$path" ] || [ ! -x "$path" ]; then
     continue
   fi
   printf "%s\0" "$path"
@@ -3666,53 +3851,33 @@ wait "$pid"
 end
 
 function Providers.take_programs(dir: string, names: string, now: number)
-	local found: { [string]: string } = {}
-	table.clear(Providers.links)
+	local found: { [string]: { string } } = {}
+	local links: { [string]: ProviderLink } = {}
 	for record in string.gmatch(names, "([^%z]+)%z") do
 		local name = string.match(record, "^@?%./(.+)$")
 		if not name then continue end
 		local id = string.match(name, "^([^.]+)")
+		if id == nil or not Layers.valid_id(id) then continue end
 		local path = dir .. "/" .. name
-		-- Never follow symlinks during discovery. A link to a folder can
-		-- therefore shadow a later program name with the same id.
-		if id ~= nil and Layers.valid_id(id) and (found[id] == nil or path < found[id]) then
-			found[id] = path
-			Providers.links[id] = if string.sub(record, 1, 1) == "@" then path else nil
+		if not found[id] then found[id] = {} end
+		table.insert(found[id], path)
+		if string.sub(record, 1, 1) == "@" then
+			links[path] = Providers.links[path] or { id = id, path = path }
 		end
 	end
-	for id, path in Providers.folder_links do
-		if Providers.links[id] == path then
-			found[id] = nil
-			Providers.check_folder(id, path, nil)
-		else
-			Providers.folder_links[id] = nil
-		end
+	Providers.candidates, Providers.links = found, links
+	for id in Providers.known do
+		if not found[id] then Providers.choose(id, now) end
 	end
-	for id, entry in Providers.known do
-		if found[id] ~= entry.path then
-			Providers.known[id] = nil
-			Layers.provider_drop(id)
-			local pushed = Providers.pushed[id]
-			if pushed and not pushed.busy and not table.find(Providers.read_queue, id) then
-				pushed.due_at = now
-				table.insert(Providers.read_queue, id)
-			end
-		end
-	end
-	for id, path in found do
-		if Providers.known[id] == nil then
-			local pushed = Providers.pushed[id]
-			if pushed then
-				pushed.text = nil
-				Layers.provider_drop(id)
-			end
-			Providers.known[id] = { path = path, describe_at = now, retry_at = now, at = -math.huge, context_seen = "" }
-		end
+	for id, candidates in found do
+		if #candidates > 1 then table.sort(candidates) end
+		Providers.choose(id, now, true)
 	end
 end
 
 function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, fallback_dirs: { string })
 	Providers.list(now)
+	Providers.check_targets(now)
 	if next(Providers.known) == nil then return end
 	local by_id = {}
 	for _, p in Layers.view().providers do by_id[p.id] = p end
@@ -3800,7 +3965,8 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, f
 	end
 	local ready = {}
 	for id, entry in Providers.known do
-		if not Providers.busy[id] then
+		local link = Providers.links[entry.path]
+		if not Providers.busy[id] and not (link and link.pending) then
 			entry.facts_due = poll_facts(id, entry, false)
 			if Providers.running < Providers.MAX_RUNNING and next_job(id) <= now then table.insert(ready, id) end
 		end
@@ -3817,7 +3983,8 @@ function Providers.step(now: number, on: Contracts.LayersOn, dirs: { string }, f
 		local _, describe = next_job(id)
 		if describe then
 			entry.describe_at, entry.retry_at = now + HAVE_S, now + Providers.LIST_S
-			Providers.spawn(id, entry, {}, nil, false)
+			-- A describe updates the label but keeps the last accepted figures.
+			Providers.spawn(id, entry, {}, nil, false, nil, entry.facts_options)
 			slots -= 1
 		else
 			entry.facts_due = nil
@@ -3855,7 +4022,6 @@ function Providers.take_pushed(dir: string, names: string, now: number)
 	for id in Providers.pushed do
 		if found[id] == nil then
 			Providers.pushed[id] = nil
-			Providers.folder_links[id] = nil
 			local p = Layers.provider(id)
 			if p ~= nil and p.pushed then Layers.provider_drop(id) end
 		end
@@ -4136,14 +4302,13 @@ local function publish_cli()
 	local cli = tern_cli()
 	local path = if cli ~= nil then cli else ""
 	if path ~= cli_published then
-		cli_published = path
 		require("./lib/kv").set(host_api, "cli", { path = if cli ~= nil then cli else tern.json.null })
+		cli_published = path
 	end
 end
 
 -- File reads happen in the host. One batched pid check covers all due sessions,
 -- at most once a minute per session; no process is started per pane per tick.
-local feed_reader: any = nil
 local function poll_feeds(now: number)
 	if feed_reader == nil then
 		feed_reader = Feed.new({
@@ -4165,12 +4330,7 @@ local function poll_feeds(now: number)
 		if link.via == "exact" and link.path ~= nil and link.feed_value ~= nil and feed_reader:read(link.path, now) == nil then
 			local to = feed_reader:successor(link.path, pane, now)
 			if to ~= nil then
-				-- Two switches in a row: Tern can still name the first session.
-				local last = Proc.switched[pane]
-				local from = if last ~= nil and last.to == link.path then table.clone(last.from) else {}
-				from[link.path] = true
-				from[to] = nil
-				Proc.switched[pane] = { from = from, to = to, at = now }
+				Proc.adopt(pane, link.path, to, now, nil)
 				exact[pane] = to
 				moved = true
 			end
@@ -4212,6 +4372,10 @@ local function poll_feeds(now: number)
 				if ask_file ~= nil then ask_file.cell else nil)
 		end
 		if value ~= nil and key ~= nil then
+			if link.previous_path ~= nil then
+				Proc.adopt(pane, link.previous_path, value.session_file, now, link.previous_look)
+				link.previous_path, link.previous_look = nil, nil
+			end
 			local changed = link.feed_key ~= key
 			local refresh = changed or link.feed_seq ~= value.seq or not link.feed_fresh
 			link.feed_fresh = true
@@ -4339,6 +4503,9 @@ local Probing = {
 	loaded = false,
 	generation = 0,
 	probes = {} :: { string },
+	-- When the last request taken for each folder was made. A rollback of kv,
+	-- or a client's repair of its own lost write, can put a taken one back.
+	taken = {} :: { [string]: number },
 	removals = {} :: { { cwd: string, path: string, stamp: string? } },
 	-- The folder of the probe or removal that runs now.
 	running = nil :: string?,
@@ -4493,6 +4660,7 @@ function Probing.reset()
 	Probing.pane_store_busy, Probing.pane_store_loaded = false, false
 	Probing.active_job, Probing.active_probe, Probing.running = nil, nil, nil
 	table.clear(Probing.probes)
+	table.clear(Probing.taken)
 	table.clear(Probing.removals)
 	Probing.baseline = nil
 end
@@ -5075,13 +5243,21 @@ function Probing.take(wake: boolean?)
 		local retained = {}
 		for cwd, at in requests do
 			if type(cwd) ~= "string" or string.sub(cwd, 1, 1) ~= "/" then continue end
+			-- A time after now is from before the clock was set back.
+			local last = Probing.taken[cwd]
+			if last and type(at) == "number" and at <= last and last <= os.time() then continue end
 			if wake and #Probing.probes > 0 then
 				retained[cwd] = at
 			elseif Probing.Move.fenced(cwd) then
 				local active = Probing.Move.state().active
 				if active and (cwd == active.to or string.sub(cwd, 1, #active.to + 1) == active.to .. "/") then retained[cwd] = at end
-			elseif not table.find(Probing.probes, cwd) and #Probing.probes < Probing.QUEUE_MAX then
-				table.insert(Probing.probes, cwd)
+			else
+				local queued = table.find(Probing.probes, cwd) ~= nil
+				if not queued and #Probing.probes < Probing.QUEUE_MAX then
+					table.insert(Probing.probes, cwd)
+					queued = true
+				end
+				if queued and type(at) == "number" then Probing.taken[cwd] = at end
 			end
 		end
 		if not kv.equal(requests, retained) or next(retained) == nil then
@@ -5225,7 +5401,8 @@ local function step()
 		if not ok then warn_once("daemon-panes", "cannot store the daemon's panes", tostring(why)) end
 	end
 	-- A new omp pane the windows reported counts as fresh, too.
-	local panes = omp_panes()
+	local bg = tern.kv.get(BACKGROUND_KEY)
+	local panes = omp_panes(bg)
 	local key = tern.json.encode(panes)
 	if key ~= reported then
 		reported = key
@@ -5302,8 +5479,9 @@ local function step()
 		end
 		Proc.files = map
 	end
-	if not inspect_busy and (fresh or Proc.look_due or tern.now() - inspect_at >= INSPECT_MS) then
-		run_inspect()
+	if fresh then Proc.look_due = true end
+	if not inspect_busy and (Proc.look_due or tern.now() - inspect_at >= INSPECT_MS) then
+		run_inspect(false)
 	end
 	-- The windows' record of when each agent's state began (read-only here).
 	local ok_since, raw_since = pcall(tern.kv.get, "since")
@@ -5382,7 +5560,7 @@ local function step()
 		watch_at = now
 		watch_export(now)
 	end
-	local ok_versions, failure_versions = pcall(check_versions)
+	local ok_versions, failure_versions = pcall(check_versions, panes)
 	if not ok_versions then
 		versions_busy = false
 		warn_once("versions-step", "cannot look at the omp versions", tostring(failure_versions))
@@ -5392,7 +5570,7 @@ local function step()
 		background_busy = false
 		warn_once("background-step", "cannot look at the background agents", tostring(failure_background))
 	end
-	local ok, failure = pcall(run_past, now)
+	local ok, failure = pcall(run_past, now, bg)
 	if not ok then
 		past_busy = false
 		warn_once("past-step", "cannot look at the past sessions", tostring(failure))

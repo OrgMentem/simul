@@ -104,6 +104,49 @@ function Cases.run(R)
 	check("the card stays on the next needs-you card", where(roster) == "needs:104", where(roster))
 	check("the working lane's cursor lands on the folded card", roster.ui.cursor.working == 101, tostring(roster.ui.cursor.working))
 
+	-- The last card in Needs you keeps a position, not a shortcut target.
+	do
+		local function fold()
+			local scene = copy(sample.list)
+			local only, other = by_pane(scene, 101), by_pane(scene, 108)
+			only.omp = other.omp
+			scene.agents = { only, other }
+			local r = fresh(R, scene)
+			r.settings.actions = {
+				{ label = "first", prompt = "First reply", when = { "turn" } },
+				{ label = "second", prompt = "Second reply", when = { "turn" } },
+			}
+			R.select(r, 101)
+			H.block.key(r, { name = "1", ctrl = true }, H.cx)
+			local sent = r.ui.drafts["101"]
+			check("a quick reply folds the only card but keeps its place", sent ~= nil and sent.state == "sending"
+				and r.leaving_at[101] ~= nil and r.ui.open == nil and r.ui.cursor.needs == 101, where(r))
+			return r, sent.id, scene
+		end
+		local r = fold()
+		H.block.key(r, { name = "x", text = "x" }, H.cx)
+		check("x cannot close a folded card", not require("../../lib/close_undo").held(r, 101) and r.ui.sheet == nil)
+		H.block.key(r, { name = "r", text = "r" }, H.cx)
+		local restarted = false
+		for _, out in r.outbox do
+			if out.act == "restart" then restarted = true end
+		end
+		check("r cannot restart a folded agent on an older omp", not restarted)
+
+		local again, id, scene = fold()
+		R.perform(again, "lane", "idle")
+		check("another lane opens its card", where(again) == "idle:108", where(again))
+		R.perform(again, "lane", "needs")
+		check("a lane with only a folded card closes the previous card", where(again) == "needs:nil", where(again))
+		R.absorb(again, id, { status = "failed", detail = "no pane" })
+		take(R, again, copy(scene), 1000)
+		check("repair restores the cursor without leaving a different card open", again.ui.cursor.needs == 101 and again.ui.open == nil)
+		H.block.key(again, { name = "2", ctrl = true }, H.cx)
+		local retried = again.ui.drafts["101"]
+		check("the restored cursor takes the current second reply", retried.id ~= id and retried.sent_text == "Second reply"
+			and retried.state == "sending")
+	end
+
 	-- Your own send to an idle card starts the agent's turn: the open card
 	-- hands on in its lane.
 	roster, list = fresh(R)

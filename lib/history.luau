@@ -51,7 +51,7 @@ export type Unit = {
 	k: string, n: number, id: string, at: number?, who: ("you" | "agent" | "guest")?, from: string?, to: (string | boolean)?,
 	text: string?, images: number?, more: number?, full: boolean?, steps: number?, edits: number?,
 	items: { { q: string, a: { string } } }?, timed_out: boolean?, cancelled: boolean?,
-	calls: number?, thoughts: number?, failed: number?, kinds: { any }?, took: number?,
+	calls: number?, thoughts: number?, failed: number?, kinds: { any }?, took: number?, revision: string?,
 	title: string?, method: string?, tokens: number?, after: number?, -- before and estimated after
 }
 
@@ -59,6 +59,7 @@ export type Unit = {
 export type Who = {
 	omp_session: string?, session_file: string?, turn_started: number?, state: string?, remote: any?,
 	compaction: any?, -- the last one (`id`, `after`); of an agent on another host: `Far.compacted`
+	tree: { from: string, to: string?, at: number, raw_at: number? }?, -- last move within this session
 	pane: number?, -- needed of an agent on another host
 	opened_by_agent: boolean?,
 }
@@ -75,6 +76,7 @@ export type Source = {
 	file: string?,
 	far: Far.Store?, -- its omp is on another host
 	stamp: string?, -- the agent's turns when the last run started
+	move: string?, -- last observed tree move, even while the feed is absent
 	index: Index?,
 	pages: { [string]: { Unit } }, -- decoded, those of the index only
 	wanted: { [string]: boolean }, -- pages a draw asked for and did not get
@@ -218,7 +220,9 @@ function History.follow(src: Source, agent: Who?, h: Hands)
 	-- it by the session's id.
 	src.file = agent.session_file or src.file or session
 	local compacted = if pane ~= nil then Far.compacted[pane] else Far.compaction_stamp(agent.compaction)
-	local stamp = tostring(agent.turn_started) .. "|" .. tostring(agent.state) .. "|" .. tostring(compacted or "")
+	local tree = agent.tree
+	if tree ~= nil then src.move = tree.from .. ">" .. (tree.to or "") .. "@" .. tostring(tree.raw_at or tree.at) end
+	local stamp = tostring(agent.turn_started) .. "|" .. tostring(agent.state) .. "|" .. tostring(compacted or "") .. "|" .. (src.move or "")
 	local again = src.failed_at ~= nil and h.now() - (src.failed_at :: number) >= History.RETRY_S * 2 ^ math.min(src.fails - 1, 5)
 	-- What failed while the host was away does not wait on when it is back.
 	local far = src.far
@@ -241,6 +245,7 @@ function History.leave(src: Source)
 	local far = src.far
 	src.session, src.file, src.far, src.stamp, src.index, src.failed_at, src.lost_at = nil, nil, nil, nil, nil, nil, nil
 	src.pages, src.wanted, src.ran, src.running, src.due, src.fails = {}, {}, false, false, false, 0
+	src.move = nil
 	src.epoch += 1
 	if far ~= nil then Far.leave(far) end
 end
@@ -283,9 +288,17 @@ end
 
 -- Whether what began at `at` (`msg`: by that omp message) is what began at `at2`.
 -- The feed and the file can date one turn a second apart.
-function History.same(at: number?, msg: string?, at2: number?, msg2: string?): boolean
+function History.same(at: number?, msg: string?, at2: number?, msg2: string?, id: string?, id2: string?): boolean
+	if id ~= nil and id2 ~= nil then return id == id2 end
 	if msg ~= nil or msg2 ~= nil then return msg == msg2 end
 	return at == at2 or (at ~= nil and at2 ~= nil and math.abs(at - at2) <= History.SAME_TURN_S)
+end
+
+-- The feed can shorten the visible prompt again under size pressure. A
+-- matching prefix does not identify a prompt, but a mismatch rules it out.
+function History.agrees(prompt: string?, text: string?): boolean
+	if prompt == nil or prompt == text then return true end
+	return text ~= nil and string.sub(prompt, -3) == "…" and string.sub(text, 1, #prompt - 3) == string.sub(prompt, 1, -4)
 end
 
 -- How many turns come before the one the card draws from the feed, which
@@ -294,33 +307,55 @@ end
 -- newer prompt that the feed has not told yet it is one too many. `msg`: the omp
 -- message that opened it. The file dates such a turn when the message came, and
 -- omp can keep the message for long before it takes it.
-function History.old(index: Index, started: number?, msg: string?): number
-	local count = #index.turns
-	if started == nil then return math.max(count - 1, 0) end
-	for n = if msg ~= nil then count else 0, 1, -1 do
-		if index.turns[n].msg == msg then return n - 1 end
-	end
-	for n = count, 1, -1 do
-		local turn = index.turns[n]
-		if turn.at ~= nil and turn.at <= started + History.SAME_TURN_S then
-			return if History.same(turn.at, turn.msg, started, msg) then n - 1 else n
+-- The second result marks a position suitable only for display. Never use
+-- proximity to choose a rewind between two prompts or across a branch change.
+function History.old(index: Index, started: number?, msg: string?, id: string?): (number, boolean)
+	local count, first = #index.turns, (index.skip or 0) + 1
+	if id ~= nil or msg ~= nil then
+		for n = count, first, -1 do
+			local turn = index.turns[n]
+			if (id ~= nil and turn.id == id) or (id == nil and turn.msg == msg) then return n - 1, false end
 		end
 	end
-	return 0
+	if started == nil then return math.max(count - 1, 0), count > 0 end
+	local match: number? = nil
+	local ambiguous = false
+	for n = count, first, -1 do
+		local turn = index.turns[n]
+		if turn.at == nil or turn.at > started + History.SAME_TURN_S then continue end
+		if turn.at < started - History.SAME_TURN_S then
+			if match == nil then return n, n < count end
+			break
+		end
+		if id ~= nil or msg ~= nil or turn.msg ~= nil then
+			if match ~= nil then continue end
+			if turn.at > started then return n - 1, true end
+			return n, n < count
+		end
+		if match == nil then
+			match = n
+		else
+			ambiguous = true
+			if math.abs(turn.at - started) < math.abs((index.turns[match].at :: number) - started) then match = n end
+		end
+	end
+	if match ~= nil then return match - 1, ambiguous end
+	return 0, count > 0
 end
 
 -- Whether what the index says about the turns before the card's own (`started`,
 -- `msg`) is complete: a run read them since they changed, or an earlier run left
 -- an index that holds the card's own turn or a later one.
-function History.fresh(src: Source, started: number?, msg: string?): boolean
+function History.fresh(src: Source, started: number?, msg: string?, id: string?): boolean
 	local index = src.index
 	if index == nil then return false end
 	if src.ran then return true end
-	if started == nil then return false end
-	for n = #index.turns, 1, -1 do
+	if started == nil and id == nil and msg == nil then return false end
+	for n = #index.turns, (index.skip or 0) + 1, -1 do
 		local turn = index.turns[n]
-		if msg ~= nil and turn.msg == msg then return true end
-		if turn.at ~= nil and turn.at - started >= (if msg ~= nil then History.SAME_TURN_S else -History.SAME_TURN_S) then return true end
+		if id ~= nil and turn.id == id then return true end
+		if id == nil and msg ~= nil and turn.msg == msg then return true end
+		if started ~= nil and turn.at ~= nil and turn.at - started >= (if msg ~= nil or id ~= nil then History.SAME_TURN_S else -History.SAME_TURN_S) then return true end
 	end
 	return false
 end

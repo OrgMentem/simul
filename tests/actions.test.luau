@@ -67,7 +67,7 @@ local function new_world()
 		-- the writer records for it ("started", "not_started"), or nil for no
 		-- run yet.
 		side_state = "started",
-		-- The feed's live facts by pane (`{ model, effort, run_started }`, lib/feed.luau
+		-- The feed's live facts by pane (`{ model, effort, run_started, turn_started }`, lib/feed.luau
 		-- `Feed.live_facts`); a pane without an entry has none (an older writer).
 		live_facts = {},
 		unreceipted = false, -- true: omp writes no receipt for what it gets
@@ -294,24 +294,24 @@ local function make_verbs(world)
 		seen = function(_cx, pane)
 			log("seen", pane)
 		end,
-		close_parked = function(_cx, pane, done)
-			log("close_parked", pane)
+		close_parked = function(_cx, pane, file, idle, review, done)
+			log("close_parked", pane, { file = file, idle = idle, review = review })
 			if world.close_error ~= nil then
 				return false, world.close_error
 			end
 			if world.hold_close then world.close_done = done else done(true) end
 			return true, nil
 		end,
-		bring = function(_cx, pane, window, cwd, file, idle, done)
-			log("bring", pane, { window = window, cwd = cwd, file = file, idle = idle })
+		bring = function(_cx, pane, window, cwd, file, idle, review, done)
+			log("bring", pane, { window = window, cwd = cwd, file = file, idle = idle, review = review })
 			if world.bring_error ~= nil then
 				return false, world.bring_error
 			end
 			if world.hold_close then world.close_done = done else done(true) end
 			return true, nil
 		end,
-		close_background = function(_cx, pane, window, idle, done)
-			log("close_background", pane, { window = window, idle = idle })
+		close_background = function(_cx, pane, window, file, idle, review, done)
+			log("close_background", pane, { window = window, file = file, idle = idle, review = review })
 			if world.hold_close then world.close_done = done else done(true) end
 			return true, nil
 		end,
@@ -408,7 +408,7 @@ local function make_verbs(world)
 			if source == nil then
 				return nil, "no such agent"
 			end
-			return { state = source.state, cwd = source.cwd, session = source.session, omp_session_file = source.omp_session_file }, nil
+			return { state = source.state, cwd = source.cwd, session = source.session, omp_session_file = source.omp_session_file, pid = source.pid }, nil
 		end,
 		delivery_error = function(_cx, pane)
 			log("delivery_error", pane)
@@ -544,6 +544,7 @@ end
 -- has none unless `extra` gives one.
 local function row(pane: number, state: string?, since: number?, extra)
 	local agent = { pane = pane, state = state or "idle", since = since or 100, cwd = CWD, session = pane * 10 }
+	if state == "parked" then agent.omp_session_file = "/s/parked.jsonl" end
 	for k, v in extra or {} do
 		agent[k] = v
 	end
@@ -554,7 +555,8 @@ local function row(pane: number, state: string?, since: number?, extra)
 end
 
 local function identity(pane: number, state: string?, since: number?)
-	return { pane = pane, cwd = CWD, session = pane * 10, state = state or "idle", since = since or 100 }
+	return { pane = pane, cwd = CWD, session = pane * 10, state = state or "idle", since = since or 100,
+		parked_file = if state == "parked" then "/s/parked.jsonl" else nil }
 end
 
 local function make_ctx(world, agents, gen: string?)
@@ -589,8 +591,8 @@ local function make_ctx(world, agents, gen: string?)
 		log("unpark", pane)
 		return ctx.unpark_ok
 	end
-	ctx.settings = function(_cx, name, value, base)
-		log("settings", nil, { name = name, value = value, base = base })
+	ctx.settings = function(_cx, name, value, base, change)
+		log("settings", nil, { name = name, value = value, base = base, change = change })
 		if ctx.raise ~= nil then
 			error(ctx.raise)
 		end
@@ -699,6 +701,32 @@ do
 	goes("a card that knew no session file sends", nil, "/x/1_b.jsonl")
 	goes("a pane Tern names no file for refuses nothing", "b", nil)
 	goes("a resend keeps its own guard", "a", "/x/1_b.jsonl", { rewound = "key", resend = true })
+end
+
+-- The dialog in s5 ended. Only the fresh read sees a subsequent /resume;
+-- neither idle nor the enclosing Tern session changed.
+do
+	for _, chord in { "shift+tab", "ctrl+p" } do
+		for _, case in {
+			{ "unchanged", "s5", nil, 1 },
+			{ "another file", "s6", nil, 0 },
+			{ "another file before the feed changes", "s6", "s5", 0 },
+			{ "feed ahead of Tern", "s4", "s5", 1, "s4" },
+			{ "another live session", "s5", "s6", 0 },
+		} do
+			Actions.reset()
+			local world = new_world()
+			local ctx = make_ctx(world, { row(5, "idle", 100, { omp_session_file = "/x/1_" .. (case[5] or "s5") .. ".jsonl" }) })
+			world.fresh[5] = row(5, "idle", 100, { omp_session_file = "/x/1_" .. case[2] .. ".jsonl", pid = 42 })
+			ctx.verbs.session_now = function(_, _, pid) return if pid == 42 then case[3] else nil end
+			local id = identity(5)
+			id.omp_session = "s5"
+			local record = rec("900.b1.1", "model-cycle", { pane = 5, identity = id, payload = { chord = chord } })
+			local got = ack_of(cycle(box({ record }), nil, ctx), record.id)
+			check("deferred " .. chord .. ", " .. case[1], count(world, "keys") == case[4]
+				and (if case[4] == 1 then got.status == "done" else got.status == "refused" and got.detail == "its session changed"), show(got))
+		end
+	end
 end
 
 -- A reply to a pane Tern hibernated goes by `ask`: Tern keeps it, wakes the
@@ -1242,6 +1270,110 @@ do
 	check("a non-omp pane keeps the original command", last_call(world, "steer").text == "/compact handoff")
 end
 
+-- The command reached omp, but only the pre-dispatch ack survived. A
+-- generic receipt must not overrule the run, or replace missing rules.
+for _, legacy in { false, true } do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local id = "900.b1.1"
+	local outbox = box({ send_rec(id, 5, "/compact:soft") })
+	local saved = roundtrip((Actions.handle(nil, outbox, nil, ctx)))
+	Actions.dispatch(nil, roundtrip(saved), ctx)
+	settle(world, 5, "taken", "free")
+	world.compactions[5] = { { fp = Actions.fingerprint("/compact soft"), at = NOW + 0.1, asked = "soft", state = "not_started" } }
+	if legacy then
+		saved.acks[id].dispatch.command = nil
+		saved.acks[id].dispatch.text_fp = Actions.fingerprint("/compact soft")
+	end
+	Actions.reset()
+	ctx = make_ctx(world, nil, "g2")
+	ctx.now = NOW + 5
+	local recovered = ack_of(tick(cycle(outbox, saved, ctx), ctx), id)
+	check("reload: a free composer is no compaction, legacy " .. tostring(legacy),
+		recovered.status == "unconfirmed" and count(world, "steer") == 1 and count(world, "ask") == 0,
+		show(recovered))
+end
+
+-- The window saved the command but reloaded before it typed it. The same
+-- command run directly in omp, or its effect, does not confirm the send.
+do
+	local id = "900.b1.1"
+	local function reloaded(text: string, act: (any, any) -> ())
+		Actions.reset()
+		local world = new_world()
+		world.live_facts[5] = { model = "a/b", run_started = NOW - 20 }
+		world.side_runs[5] = {}
+		local ctx = make_ctx(world)
+		local outbox = box({ send_rec(id, 5, text) })
+		local saved = roundtrip((Actions.handle(nil, roundtrip(outbox), nil, ctx)))
+		Actions.reset()
+		ctx = make_ctx(world, nil, "g2")
+		ctx.now = NOW + 5
+		act(world, ctx)
+		local acks = tick(cycle(outbox, saved, ctx), ctx)
+		check("reload before typing: " .. text .. " is never typed", count(world, "steer") == 0 and count(world, "ask") == 0, show(world.calls))
+		return world, ctx, acks
+	end
+	for _, text in { "/compact", "/compact soft", "/handoff" } do
+		local _, _, acks = reloaded(text, function(world)
+			world.compactions[5] = { { fp = Actions.fingerprint(text), at = NOW + 2, asked = if text == "/handoff" then "handoff" else string.match(text, " (%a+)$"), state = "done", done_at = NOW + 3 } }
+		end)
+		check("reload before typing: a direct " .. text .. " does not confirm it", ack_of(acks, id).status == "unconfirmed", show(acks))
+	end
+	local _, _, acks = reloaded("/usage", function(world)
+		got(world, 5, "/usage")
+		settle(world, 5, "taken", "free")
+	end)
+	check("reload before typing: a direct /usage does not confirm it", ack_of(acks, id).status == "unconfirmed", show(acks))
+	_, _, acks = reloaded("c", function(_, ctx)
+		ctx.agents[1].state, ctx.agents[1].turn_started = "working", NOW + 2
+	end)
+	check("reload before typing: another turn is not the continue", ack_of(acks, id).status == "unconfirmed", show(acks))
+
+	_, _, acks = reloaded("/switch x/y", function(world) world.live_facts[5].model = "x/y" end)
+	check("reload: a model change alone does not confirm /switch", ack_of(acks, id).status == "unconfirmed", show(acks))
+	_, _, acks = reloaded("/btw why now", function(world)
+		table.insert(world.side_runs[5], { fp = "x", at = NOW + 0.2, state = "started" })
+	end)
+	check("reload: a side question without its words does not confirm /btw", ack_of(acks, id).status == "unconfirmed", show(acks))
+
+	-- Even a matching receipt and effect cannot identify who typed it.
+	for _, text in { "/switch x/y", "/btw why now" } do
+		local _, ctx, interrupted = reloaded(text, function(world)
+			got(world, 5, text)
+			settle(world, 5, "taken", "command")
+			if text == "/switch x/y" then
+				world.live_facts[5].model = "x/y"
+			else
+				table.insert(world.side_runs[5], { fp = Actions.fingerprint(text), qfp = Actions.fingerprint("why now"), at = world.sends[5][1].at, state = "started" })
+			end
+		end)
+		local draft = { id = id, pane = 5, state = "sending", buf = { text = text }, sent_text = text }
+		local Reply = require("../lib/reply")
+		Reply.on_ack(draft, ack_of(interrupted, id))
+		Reply.on_ack(draft, ack_of(tick(interrupted, ctx), id))
+		check("reload before typing: a direct " .. text .. " leaves the draft", draft.state == "unconfirmed" and draft.buf.text == text, show(draft))
+	end
+end
+
+-- Once the window saved that it typed the command, a reload still finds its run.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local id = "900.b1.1"
+	local outbox = box({ send_rec(id, 5, "/compact soft") })
+	local acks = cycle(outbox, nil, ctx)
+	check("reload after typing: the compaction waits", ack_of(acks, id).status == "confirming", show(acks))
+	Actions.reset()
+	ctx = make_ctx(world, nil, "g2")
+	ctx.now = NOW + 5
+	world.compactions[5] = { { fp = Actions.fingerprint("/compact soft"), at = NOW + 0.2, asked = "soft", state = "done", done_at = NOW + 3 } }
+	acks = tick(cycle(outbox, acks, ctx), ctx)
+	check("reload after typing: its run confirms it", ack_of(acks, id).status == "sent" and count(world, "steer") == 1, show(acks))
+end
+
 -- Every other /compact goes as `/compact` and its arguments trimmed as omp's
 -- composer trims them, and ends by its run like a handoff (FEED.md §4.12),
 -- in the words of a compaction; only a handoff omp started moves the card
@@ -1505,6 +1637,25 @@ do
 	check("side: omp's emoji for an emoticon is claimed by its words", emoji.status == "sent" and emoji.dispatch.command.run == NOW + 0.3, show(emoji))
 
 	world, ctx, acks = setup("/btw is this right :)")
+	local converted = Actions.fingerprint("/btw is this right \u{1F642}")
+	input(world, converted, "btw this right", "is this right \u{1F642}", NOW + 0.3)
+	local run = world.side_runs[5][1]
+	run.state, run.started_at = "waiting", nil
+	acks = tick(acks, ctx)
+	world.feed = false
+	ctx.now = ack_of(acks, "900.b1.1").dispatch.deadline
+	acks = tick(acks, ctx)
+	check("side: a lost waiting question times out", ack_of(acks, "900.b1.1").status == "unconfirmed", show(acks))
+	world.feed = true
+	run.state, run.started_at = "started", ctx.now
+	run.fp = Actions.fingerprint("/btw is this right :)")
+	acks = tick(acks, ctx)
+	check("side: the original text is not the claimed input", ack_of(acks, "900.b1.1").status == "unconfirmed", show(acks))
+	run.fp = converted
+	acks = tick(acks, ctx)
+	check("side: the converted input confirms the late start", ack_of(acks, "900.b1.1").status == "sent", show(acks))
+
+	world, ctx, acks = setup("/btw is this right :)")
 	world.unreceipted = true
 	local later = send_rec("900.b1.2", 5, "/btw is this right")
 	later.payload.draft = "900.b1.2"
@@ -1659,6 +1810,19 @@ do
 	local stopped = ack_of(tick(acks, ctx), id)
 	check("receipt: held once the turn ended, unconfirmed at the deadline", stopped.status == "unconfirmed" and stopped.detail == "omp still holds it", show(stopped))
 
+	-- A late skill needs the receipt from the skill itself. A free
+	-- composer after the deadline cannot prove that omp ran it.
+	world, ctx, acks, id = setup("/skill:review the plan")
+	ctx.now = ack_of(acks, id).dispatch.deadline
+	acks = cycle(box({}), tick(acks, ctx), ctx)
+	settle(world, 5, "taken", "free")
+	ctx.now += 1
+	acks = tick(acks, ctx)
+	check("late skill: free does not confirm execution", ack_of(acks, id).status == "unconfirmed", show(acks))
+	world.sends[5][1].via = "command"
+	local proved = ack_of(tick(acks, ctx), id)
+	check("late skill: the claimed command receipt confirms it without replay", proved.status == "sent" and count(world, "steer") == 1, show(proved))
+
 	-- A slash command goes as typed, trimmed only at both ends as omp's
 	-- composer trims it: its newlines and indentation stay. omp trims Unicode
 	-- spaces (a trailing NBSP) before it fingerprints the text, so the send's
@@ -1727,6 +1891,16 @@ do
 	world, ctx, acks, id = setup("working")
 	world.live_facts[5].model = "x/y"
 	check("switch: a model change before the receipt settles also counts", ack_of(tick(acks, ctx), id).status == "sent")
+
+	-- A switch sent during a turn may be dropped by /new. Neither a
+	-- different session's model nor a free composer proves execution.
+	world, ctx, acks, id = setup("working")
+	settle(world, 5, "taken", "free")
+	world.sends[15] = world.sends[5]
+	ctx.agents[1].omp_session, ctx.agents[1].omp_session_file = "s15", "/x/2_s15.jsonl"
+	ctx.verbs.live_facts = function() return { model = "x/y" } end
+	local moved = ack_of(tick(acks, ctx), id)
+	check("switch: another session's model cannot confirm the command", moved.status == "unconfirmed" and moved.detail == "its session changed", show(moved))
 
 	-- omp refused it: the receipt is taken (free) as for a switch it ran.
 	world, ctx, acks, id = setup()
@@ -1951,17 +2125,81 @@ do
 		end
 	end
 
+	-- After the card's /new, a send follows the pane, without a guard.
+	-- A second /new can drop that input before omp takes it.
+	for _, text in { "Check the plan", "/skill:review the plan" } do
+		for _, how in { "file first", "feed first", "no second switch" } do
+			Actions.reset()
+			local sent = new_world()
+			local current = row(5, "working", 100, { omp_session_file = "/x/1_s5.jsonl", pid = 42 })
+			local live = make_ctx(sent, { current })
+			local guarded = false
+			live.verbs.expect = function() guarded = true end
+			local record = send_rec("900.b1.9", 5, text, identity(5, "working"))
+			record.payload.mode = "steer"
+			local first, _, ids = Actions.handle(nil, box({ record }), nil, live)
+			-- The pane has switched to s15 since the dispatch was prepared.
+			if how == "file first" then
+				sent.fresh[5] = row(5, "working", 100, { omp_session_file = "/x/2_s15.jsonl", pid = 42 })
+			else
+				live.verbs.session_now = function(_, _, pid) return if pid == 42 then "s15" else nil end
+			end
+			local receipts = live.verbs.receipts
+			live.verbs.receipts = function(cx, session, pane)
+				if session == "s5" then return nil end
+				return receipts(cx, session, pane)
+			end
+			local pending = roundtrip((Actions.dispatch(nil, roundtrip(first), live, ids)))
+			local queued = ack_of(pending, record.id)
+			check(text .. ", " .. how .. ": no guard, but a receipt for s15", not guarded and queued.dispatch.omp_session == "s15"
+				and queued.status == (if text == "Check the plan" then "queued" else "confirming"), show(queued))
+			if how == "no second switch" then
+				sent.sends[15] = sent.sends[5]
+				settle(sent, 5, "taken", "free")
+				local got = ack_of(tick(pending, live), record.id)
+				check(text .. ": Tern still names s5 but the receipt came from s15", got.status == "sent", show(got))
+			else
+				current.omp_session, current.omp_session_file = "s25", "/x/3_s25.jsonl"
+				sent.sends[25] = sent.sends[5]
+				settle(sent, 5, "taken", "free")
+				local got = ack_of(tick(pending, live), record.id)
+				check(text .. ", " .. how .. ": a second /new is no delivery", got.status == (if text == "Check the plan" then "not_sent" else "unconfirmed")
+					and got.detail == "its session changed", show(got))
+			end
+		end
+	end
+
 	-- The card already shows the session omp is in, and Tern still names the old
 	-- one: the message goes. With no word of omp it stays back.
 	for _, case in { { "s6", "queued" }, { "s7", "not_sent" }, { nil, "not_sent" }, { "s6", "not_sent", "s5" } } do
 		Actions.reset()
 		local ahead = new_world()
-		local ahead_ctx = make_ctx(ahead, { row(5, "idle", 100, { omp_session = case[3] or "s6", omp_session_file = "/x/1_s5.jsonl", program = "omp" }) })
-		ahead_ctx.verbs.session_now = function() return case[1] end
+		local ahead_ctx = make_ctx(ahead, { row(5, "idle", 100, { omp_session = case[3] or "s6", omp_session_file = "/x/1_s5.jsonl", program = "omp", pid = 42 }) })
+		ahead_ctx.verbs.session_now = function(_, _, pid) return if pid == 42 then case[1] else nil end
 		local record = send_rec("900.b1.8", 5, "Carry on")
 		record.payload.omp_session = "s6"
 		local got = ack_of(cycle(box({ record }), nil, ahead_ctx), "900.b1.8")
 		check("omp is in " .. tostring(case[1]) .. " and the list names " .. (case[3] or "s6") .. ": " .. case[2], got.status == case[2], show(got))
+	end
+
+	-- The card and a dead process still say s5. Tern's fresh row names the
+	-- replacement, a new omp without the extension. Only a matching writer
+	-- can explain a disagreement as Tern lag, for the interrupt too.
+	for _, pid in { 41, 42 } do
+		for _, act in { "send", "interrupt" } do
+			Actions.reset()
+			local replaced = new_world()
+			local state = if act == "send" then "idle" else "working"
+			local live = make_ctx(replaced, { row(5, state, 100, { omp_session_file = "/x/1_s5.jsonl" }) })
+			replaced.fresh[5] = row(5, state, 100, { omp_session_file = "/x/2_s15.jsonl", pid = pid })
+			live.verbs.session_now = function(_, _, current) return if current == nil or current == 41 then "s5" else nil end
+			local record = send_rec("900.b1.6", 5, "Carry on", identity(5, state))
+			record.act, record.identity.omp_session, record.payload.omp_session = act, "s5", "s5"
+			local got = ack_of(cycle(box({ record }), nil, live), record.id)
+			check(act .. ": only the current writer can overrule Tern, pid " .. pid,
+				count(replaced, if act == "send" then "ask" else "interrupt") == (if pid == 41 then 1 else 0)
+					and (pid == 41 or got.detail == "its session changed"), show(got))
+		end
 	end
 
 	-- omp writes the receipt of `/new` in the new session's feed, which Tern
@@ -2297,6 +2535,46 @@ do
 	end
 end
 
+-- Two roster keys share a destination. Both sends precede the first feed
+-- write; consuming the first roster's ack does not release its evidence.
+for _, text in { "same message", "/handoff" } do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local home, away = make_ctx(world), make_ctx(world)
+	away.roster_pane = 901
+	local first, second = send_rec("900.b1.1", 5, text), send_rec("901.b1.1", 5, text)
+	second.window = away.window
+	local a = cycle(box({ first }), nil, home)
+	local out = box({ second })
+	out.block = away.roster_pane
+	local b = cycle(out, nil, away)
+	local function publish(at)
+		local fp = Actions.fingerprint(text)
+		world.sends[5] = world.sends[5] or {}
+		table.insert(world.sends[5], { fp = fp, at = at, state = "taken", via = "message" })
+		if text == "/handoff" then
+			world.compactions[5] = world.compactions[5] or {}
+			table.insert(world.compactions[5], { fp = fp, at = at, asked = "handoff", state = "done", done_at = at + 1 })
+		end
+	end
+	publish(NOW + 0.2)
+	home.now, away.now = NOW + 2, NOW + 2
+	a = tick(a, home)
+	check(text .. ": the first roster confirms delivery", ack_of(a, first.id).status == "sent", show(a))
+	b = tick(b, away)
+	check(text .. ": the other roster cannot share the evidence", ack_of(b, second.id).status == "confirming", show(b))
+	a = cycle(box({}), a, home)
+	b = tick(b, away)
+	check(text .. ": the claim outlives the first ack", ack_of(a, first.id) == nil and ack_of(b, second.id).status == "confirming", show(b))
+	Actions.forget(home.roster_pane)
+	b = tick(b, away)
+	check(text .. ": closing the first roster does not free the claim", ack_of(b, second.id).status == "confirming", show(b))
+	publish(NOW + 0.4)
+	b = tick(b, away)
+	check(text .. ": a second submission confirms the other roster", ack_of(b, second.id).status == "sent", show(b))
+end
+
 -- The same text sent again: a receipt omp wrote before the send's record
 -- never stands for it (an earlier send, or the same words typed in omp's
 -- pane), and two sends of the same text claim one receipt each, in order.
@@ -2408,6 +2686,26 @@ do
 	ctx = make_ctx(world)
 	acks = cycle(box({ send_rec("900.b1.1", 5, "$ git status") }), nil, ctx)
 	check("code: a pasted shell prompt is a plain prompt", count(world, "ask", 5) == 1 and ack_of(acks, "900.b1.1").status == "queued", show(ack_of(acks, "900.b1.1")))
+end
+
+-- Continue can interrupt a working turn. Even a run that began in the
+-- send's second is old if the window already saw it before submitting.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "working", nil, { turn_started = NOW }) })
+	world.live_facts[5] = { run_started = NOW + 0.1 }
+	local id = "900.b1.1"
+	local record = send_rec(id, 5, ".", identity(5, "working"))
+	record.payload.mode = "steer"
+	local acks = cycle(box({ record }), nil, ctx)
+	check("continue: the running turn does not confirm its own interruption", ack_of(acks, id).status == "confirming", show(acks))
+	ctx.now += 1
+	acks = tick(acks, ctx)
+	check("continue: seeing the same run again is no proof", ack_of(acks, id).status == "confirming", show(acks))
+	world.live_facts[5].run_started = NOW + 0.8
+	acks = tick(acks, ctx)
+	check("continue: a new feed run confirms it without a new user turn", ack_of(acks, id).status == "sent" and count(world, "steer") == 1, show(acks))
 end
 
 -- omp's continue shortcut (`c` or `.` alone) goes through its composer. omp
@@ -2618,6 +2916,97 @@ do
 	check("deadline: a receipt seen at the deadline is sent", ack_of(acks, "900.b1.1").status == "sent")
 end
 
+-- A vanished receipt can return after the block has removed the send.
+-- Only the original session, fingerprint and claimed timestamp count.
+do
+	local Reply = require("../lib/reply")
+	local function timeout()
+		Actions.reset()
+		local world = new_world()
+		local ctx = make_ctx(world)
+		local draft = Reply.blank(ctx.agents[1], NOW)
+		Reply.insert(draft, "Keep going")
+		local record = Reply.action({ gen = "b1", counter = 1 }, draft, 900, NOW)
+		record.payload.omp_session = "s5"
+		local acks = tick(cycle(box({ record }), nil, ctx), ctx)
+		Reply.on_ack(draft, ack_of(acks, record.id))
+		world.feed = false
+		ctx.now += 1
+		acks = tick(acks, ctx)
+		ctx.now += C.TIME.receipt_timeout_s
+		acks = tick(acks, ctx)
+		Reply.on_ack(draft, ack_of(acks, record.id))
+		check("late: the missing receipt leaves the text and warning", draft.state == "unconfirmed" and draft.buf.text == "Keep going", show(draft))
+		world.feed = true
+		ctx.now += 1
+		return world, ctx, draft, record.id, cycle(box({}), acks, ctx)
+	end
+	for _, edit in { "none", "new draft", "same words" } do
+		local world, ctx, draft, id, acks = timeout()
+		if edit ~= "none" then Reply.replace(draft, "New words") end
+		if edit == "same words" then Reply.replace(draft, "Keep going") end
+		settle(world, 5, "taken", "message")
+		local late = ack_of(tick(acks, ctx), id)
+		check("late: only the original send went to omp", late ~= nil and late.status == "sent" and count(world, "ask") == 1, show(late))
+		Reply.on_ack(draft, late)
+		local want = if edit == "none" then "" elseif edit == "new draft" then "New words" else "Keep going"
+		check("late: confirmation preserves edits, " .. edit, draft.buf.text == want and draft.state == (if edit == "none" then "sent" else "draft"), show(draft))
+	end
+	for _, cause in { "new session", "same words again", "ambiguous timestamp", "different words" } do
+		local world, ctx, draft, id, acks = timeout()
+		local receipt = world.sends[5][1]
+		settle(world, 5, "taken", "message")
+		if cause == "new session" then
+			ctx.agents[1].omp_session = "s15"
+			world.sends[15] = world.sends[5]
+		elseif cause == "same words again" then
+			receipt.at = ctx.now
+		elseif cause == "ambiguous timestamp" then
+			table.insert(world.sends[5], table.clone(receipt))
+		else
+			receipt.fp = Actions.fingerprint("Other text")
+		end
+		local checked, changed = Actions.tick(nil, acks, ctx)
+		check("late: no new ack for " .. cause, not changed and ack_of(checked, id).status == "unconfirmed" and draft.buf.text == "Keep going", show(checked))
+		ctx.now += C.TIME.action_expiry_s
+		local reads = receipt_reads(world)
+		local expired = tick(cycle(box({}), checked, ctx), ctx)
+		check("late: the watch expires without a send", ack_of(expired, id) == nil and count(world, "ask") == 1 and receipt_reads(world) == reads, show(expired))
+	end
+end
+
+-- omp may change the text (an emoticon). The late look accepts the receipt
+-- the send claimed by its words, but not a free composer: /new can drop a
+-- held prompt, and /resume brings the session back before the next look.
+do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local ctx = make_ctx(world)
+	local id = "900.b1.1"
+	local record = send_rec(id, 5, "ship it :)")
+	record.payload.omp_session = "s5"
+	local acks = cycle(box({ record }), nil, ctx)
+	world.sends[5] = { { fp = "11:0000000000000000", loose = Actions.fingerprint("ship"), at = NOW + 0.5, state = "held" } }
+	acks = tick(acks, ctx)
+	check("late words: the held receipt is claimed", ack_of(acks, id).status == "queued" and ack_of(acks, id).dispatch.receipt == NOW + 0.5, show(acks))
+	world.feed = false
+	ctx.now += 1
+	acks = tick(acks, ctx)
+	ctx.now += C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx)
+	check("late words: unconfirmed without the feed", ack_of(acks, id).status == "unconfirmed", show(acks))
+	world.feed = true
+	ctx.now += 1
+	acks = cycle(box({}), acks, ctx)
+	settle(world, 5, "taken", "free")
+	acks = tick(acks, ctx)
+	check("late words: a free composer does not confirm a prompt", ack_of(acks, id).status == "unconfirmed", show(acks))
+	world.sends[5][1].via = "message"
+	acks = tick(acks, ctx)
+	check("late words: its delivered message does, without a second send", ack_of(acks, id).status == "sent" and count(world, "ask") == 1, show(acks))
+end
+
 -- At most one receipt check per tick, the longest-waiting first.
 do
 	Actions.reset()
@@ -2692,7 +3081,9 @@ do
 	ctx = make_ctx(world, { row(5), row(9, "parked", 300) })
 	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), nil, ctx)
 	check("close parked: done through tern close", ack_of(acks, "900.b1.1").status == "done" and count(world, "close_parked", 9) == 1, show(acks))
-	check("close parked: no fresh read and no stop", count(world, "agent") == 0 and count(world, "stop") == 0, show(world.calls))
+	local parked = last_call(world, "close_parked")
+	check("close parked: only the script can check the idle pane and its file", count(world, "agent") == 0 and count(world, "stop") == 0
+		and parked.idle and parked.file == "/s/parked.jsonl", show(world.calls))
 	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), acks, ctx)
 	check("close parked: a handled record is not run again", count(world, "close_parked") == 1)
 
@@ -2767,14 +3158,49 @@ do
 	Actions.reset()
 	world = new_world()
 	ctx = make_ctx(world, { row(9, "parked", 100, { parked_state = "working" }) })
-	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = identity(9, "parked", 100) }) }), nil, ctx)
-	check("close parked: a confirmed close of a working one goes", count(world, "close_parked", 9) == 1, show(acks))
+	local seen = identity(9, "parked", 100)
+	seen.parked_working, seen.review = true, { pid = 42, turn = 95 }
+	ctx.close_review = function() return { pid = 42, turn = 95 } end
+	acks = cycle(box({ rec("900.b1.1", "close", { pane = 9, identity = seen }) }), nil, ctx)
+	local acted = last_call(world, "close_parked")
+	check("close parked: the reviewed working turn goes to the script", acted and not acted.idle and acted.review.turn == 95, show(acks))
+	ctx.close_review = function() return { pid = 42, turn = 99 } end
+	acks = cycle(box({ rec("900.b1.2", "close", { pane = 9, identity = seen }) }), acks, ctx)
+	check("close parked: no second close for a new turn with unchanged since", ack_of(acks, "900.b1.2").status == "refused" and count(world, "close_parked") == 1, show(acks))
+
+	-- A crew sheet must freeze each parked member at review, not when
+	-- the preceding member finally closes.
+	do
+		local Route = require("../lib/route")
+		local worker = row(9, "parked", 100, { parked_state = "working", parked_file = "/s/parked.jsonl", session_file = "/s/live.jsonl" })
+		local list = { agents = { row(5), worker, row(6) }, crews = { { root = 5, members = { 5, 9, 6 }, needs = {} } } }
+		local turn = 95
+		local function review(file, member)
+			assert(file == worker.omp_session_file and member == 9)
+			return { pid = 42, turn = turn }
+		end
+		local crew = Route.close_crew({}, list, 5, review)
+		check("crew close: the other member goes first", Route.outcome(crew).pane == 6)
+		turn = 96
+		assert(Route.close_next(crew, "done"))
+		local outcome = Route.outcome(crew)
+		check("crew close: the parked member keeps its original turn", outcome.pane == 9 and outcome.identity.review.turn == 95)
+		Actions.reset()
+		local crew_world = new_world()
+		local crew_ctx = make_ctx(crew_world, list.agents)
+		crew_ctx.close_review = review
+		local result = cycle(box({ rec("900.b1.1", "close", outcome) }), nil, crew_ctx)
+		local status = ack_of(result, "900.b1.1").status
+		check("crew close: the next turn keeps both the worker and its lead", status == "refused" and not Route.close_next(crew, status) and #crew_world.calls == 0)
+	end
 
 	local cases = {
 		{ "brought back meanwhile", { row(9, "idle", 300) }, "its state changed" },
 		{ "at work since the block saw it", { row(9, "parked", 300, { parked_state = "working" }) }, "its state changed" },
 		{ "gone", { row(5) }, "the agent is gone" },
 		{ "moved directory", { row(9, "parked", 300, { cwd = "/work/other" }) }, "its directory changed" },
+		{ "new file in the same pane", { row(9, "parked", 100, { omp_session_file = "/s/new.jsonl" }) }, "its session changed" },
+		{ "working with unchanged since", { row(9, "parked", 100, { parked_state = "working" }) }, "its state changed" },
 	}
 	for _, case in cases do
 		Actions.reset()
@@ -2802,17 +3228,57 @@ do
 		return { { pane = 4294967298, window = "2", title = "PILOT", project = "pilot", cwd = "/work/pilot", file = "/s1.jsonl", working = true, since = 100 } }
 	end
 	local payload = { window = "2", file = "/s1.jsonl" }
+	local reviewed = { window = "2", file = "/s1.jsonl", review = { pid = 42, turn = 95 } }
+	local function same_turn() return { pid = 42, turn = 95 } end
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
-	ctx.background = behind()
-	local acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = payload }) }), nil, ctx)
+	ctx.background, ctx.close_review = behind(), same_turn
+	local acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = reviewed }) }), nil, ctx)
 	local call = last_call(world, "bring")
 	check("bring: done through the bring verb", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.window == "2" and call.cwd == "/work/pilot" and call.file == "/s1.jsonl", show(world.calls))
 	check("bring: no fresh read and no stop", count(world, "agent") == 0 and count(world, "stop") == 0 and count(world, "close_background") == 0)
-	local confirmed = { window = "2", file = "/s1.jsonl", idle = false }
+	check("bring: the verb receives the reviewed turn", call.review.turn == 95 and not call.idle)
+	local confirmed = { window = "2", file = "/s1.jsonl", idle = false, review = reviewed.review }
 	acks = cycle(box({ rec("900.b1.2", "close", { pane = 4294967298, payload = confirmed }) }), acks, ctx)
 	check("close: a background agent's close goes to its window, not to stop", ack_of(acks, "900.b1.2").status == "done" and count(world, "close_background", 4294967298) == 1 and count(world, "stop") == 0, show(world.calls))
+	local closed = last_call(world, "close_background")
+	check("close: the verb receives the reviewed file and turn", closed.file == "/s1.jsonl" and closed.review.turn == 95)
+
+	-- Confirm after the next prompt starts, without a background poll.
+	local Route = require("../lib/route")
+	for _, kind in { "close", "bring" } do
+		for _, change in { "same turn", "new turn", "no live turn", "replacement omp", "no reviewed turn" } do
+			Actions.reset()
+			world = new_world()
+			ctx = make_ctx(world)
+			ctx.background = behind()
+			local row = ctx.background[1]
+			row.file = "/s/start_s1.jsonl"
+			local live = { schema = 1, writer = "tern-radar-feed", session_file = row.file, session_id = "s1", pane = row.pane,
+				pid = 42, updated_at = NOW, state = "working", turn = { working = true, started_at = 95 }, subagents = {} }
+			local api = { getenv = function() return "/feeds" end, fs = { read = function() return "feed" end },
+				json = { decode = function() return live end } }
+			local sheet = Route.sheet(kind, row.pane)
+			local extra = Route.extra(sheet)
+			extra.background = row
+			if change ~= "no reviewed turn" then extra.review = Actions.close_review(api, row.file, row.pane, NOW) end
+			if change == "new turn" then live.turn.started_at = 96
+			elseif change == "no live turn" then live.turn.started_at = nil
+			elseif change == "replacement omp" then live.pid = 43 end
+			ctx.close_review = function(file, pane) return Actions.close_review(api, file, pane, NOW) end
+			local outcome = Route.outcome(sheet)
+			acks = cycle(box({ rec("900.b1.1", kind, outcome) }), nil, ctx)
+			local ack = ack_of(acks, "900.b1.1")
+			if change == "same turn" then
+				local acted = last_call(world, if kind == "bring" then "bring" else "close_background")
+				check(kind .. " carries the original prompt to the script", ack.status == "done" and acted.review.turn == 95, show(acks))
+			else
+				check(kind .. " refuses " .. change .. " in the same background pane", ack.status == "refused"
+					and string.find(ack.detail, "Reopen", 1, true) ~= nil and #world.calls == 0, show(acks))
+			end
+		end
+	end
 
 	local cases = {
 		{ "gone", {}, payload, "the agent is gone" },
@@ -2834,8 +3300,8 @@ do
 	world = new_world()
 	world.bring_error = "no such directory: /work/pilot"
 	ctx = make_ctx(world)
-	ctx.background = behind()
-	acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = payload }) }), nil, ctx)
+	ctx.background, ctx.close_review = behind(), same_turn
+	acks = cycle(box({ rec("900.b1.1", "bring", { pane = 4294967298, payload = reviewed }) }), nil, ctx)
 	check("bring: one that cannot start gives failed with why", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == world.bring_error)
 
 	-- One tap's bring (`idle`): a row this window reads as working is refused
@@ -2870,6 +3336,7 @@ do
 		ctx = make_ctx(world)
 		ctx.background = behind()
 		ctx.background[1].working = case[3]
+		ctx.close_review = same_turn
 		acks = cycle(box({ rec("900.b1.1", "close", { pane = 4294967298, payload = case[2] }) }), nil, ctx)
 		call = last_call(world, "close_background")
 		if case[2] ~= confirmed and case[3] then
@@ -2956,6 +3423,29 @@ do
 		local ack = ack_of(acks, "900.b1.1")
 		check(if again then "approval: a later, equal call leaves the first answer done" else "approval: an equal call at once does not say that omp took nothing",
 			if again then ack.status == "done" else ack.status == "failed" and string.find(ack.detail or "", "second, equal call", 1, true) ~= nil, tostring(ack.status) .. " " .. tostring(ack.detail))
+	end
+
+	-- A confirm can immediately replace another with identical text and ids.
+	-- A new wait proves delivery. The same wait proves neither outcome.
+	for _, name in { "confirm", "confirm_198" } do
+		for _, again in { true, false } do
+			Actions.reset()
+			world = new_world()
+			local question = read(name)
+			world.dialogs[5] = question
+			local waiting = row(5, "waiting_input")
+			ctx = make_ctx(world, { waiting })
+			local answer = answer_rec("900.b1.1", 5, { question = Ask.dialog(question).question, step = "question", pick = 1, label = "Yes" })
+			acks = cycle(box({ answer }), nil, ctx)
+			world.dialogs[5] = read(name)
+			if again then waiting.since += 1 end
+			ctx.now = NOW + Actions.ANSWER_CHECK_S
+			acks = tick(acks, ctx)
+			local ack = ack_of(acks, answer.id)
+			check(name .. (if again then ": a new wait confirms the first answer" else ": the same wait leaves a second confirmation possible"),
+				count(world, "event") == 1 and (if again then ack.status == "done"
+					else ack.status == "failed" and string.find(ack.detail or "", "second confirmation", 1, true) ~= nil), show(ack))
+		end
 	end
 
 	-- omp's console: no keys ever go to the pane. Text goes as one action on
@@ -3125,6 +3615,62 @@ do
 		end
 		return table.concat(out, " | ")
 	end
+	-- Equal replacements keep the wording, options and card number. Only
+	-- the root tells them apart, even when the list omits a large tree.
+	do
+		local Model = require("../lib/model")
+		local decks = require("./samples/decks")
+		for _, large in { false, true } do
+			for _, deck in { false, true } do
+				local read = if deck then assert(Ask.read(json.decode(decks.start))) else form("start")
+				if large then
+					for i = 1, 500 do
+						table.insert(read.root.c, { id = "extra" .. i, k = "text", p = {} })
+					end
+				end
+				local raw = roundtrip(require("./samples/model").list)
+				raw.agents[1].dialog = Ask.dialog(read)
+				local dialog = assert(Model.read(raw)).agents[1].dialog
+				local ask = C.ask_id(dialog)
+				local what = (if deck then "keyboard verdict" else "form Cancel") .. (if large then " without a tree" else "")
+				check(what .. ": the list keeps the root", ask == read.root.id and (dialog.tree == nil) == large)
+				local payload = { question = dialog.question, step = dialog.live.step, ask = ask }
+				if deck then
+					payload.at, payload.verdict = dialog.live.deck.at, "yes"
+				else
+					payload.cancel = true
+				end
+				local id = "900.b1.1"
+				Actions.reset()
+				local world = new_world()
+				local ctx = make_ctx(world, { row(5, "waiting_input") })
+				local replacement = table.clone(read)
+				replacement.root = table.clone(read.root)
+				replacement.root.id ..= "-next"
+				world.dialogs[5] = replacement
+				local acks = cycle(box({ answer_rec(id, payload) }), nil, ctx)
+				check(what .. ": the replacement gets no event", ack_of(acks, id).status == "refused" and events(world) == "", events(world))
+
+				Actions.reset()
+				world.dialogs[5] = read
+				acks = cycle(box({ answer_rec(id, payload) }), nil, ctx)
+				check(what .. ": the original gets its event", ack_of(acks, id).status == "confirming"
+					and events(world) == (if deck then "action yes" else "action cancel"), events(world))
+				if not deck then
+					read.fields[1].error = "Required"
+					ctx.now += 1
+					acks = tick(acks, ctx)
+					check("Cancel: a change on the same form does not confirm it", ack_of(acks, id).status == "confirming")
+					read.fields[1].error = nil
+				end
+				world.dialogs[5] = replacement
+				ctx.now += 1
+				acks = tick(acks, ctx)
+				check(what .. ": an equal new ask confirms the event", ack_of(acks, id).status == "done" and count(world, "event") == 1)
+			end
+		end
+	end
+
 	local choice = form("start")
 	local function target(changes)
 		return { form = { ask = "v", tabs = { "" }, changes = changes }, question = "q", step = "question" }
@@ -3294,6 +3840,78 @@ do
 	check("form: omp's errors after Submit refuse it, marked as shown on the card (no notice repeats them)", ack_of(acks, "900.b1.3") ~= nil and ack_of(acks, "900.b1.3").status == "refused"
 		and ack_of(acks, "900.b1.3").detail == "First: Required" and ack_of(acks, "900.b1.3").inline == true, show(ack_of(acks, "900.b1.3")))
 
+	-- The transcript and its last card are separate surface reads. Neither
+	-- failure means omp closed the card. The next frame can still refuse it.
+	-- A minimized console found after a failed read is no proof either.
+	for _, failure in { "main", "minimized console", "missing card", "broken card", "timeout", "closed" } do
+		Actions.reset()
+		world = new_world()
+		world.dialogs[5] = form("more")
+		ctx = make_ctx(world, { row(5, "waiting_input") })
+		acks = cycle(box(plain), nil, ctx)
+		local recovered = false
+		ctx.verbs.dialog = function()
+			return Ask.read_pane(function(opts)
+				if opts.root == "main" then
+					if not recovered and (failure == "main" or failure == "minimized console") then error("no frame") end
+					if recovered and failure == "closed" then return { main = { id = "main", c = {} } } end
+					return { main = { id = "main", c = { { id = "v", p = { role = "omp.ask.card" } } } } }
+				elseif opts.root == "v" then
+					if recovered then return tree("error") end
+					if failure == "broken card" then return { main = { id = "v", k = "col", p = { role = "omp.ask.card" } } } end
+				elseif opts.root == "dock" and failure == "minimized console" then
+					return { main = { id = "dock", k = "col", c = {
+						{ id = "job", k = "row", p = { role = "omp.hud.job", status = "running", actions = { click = "console.show=c1" } }, c = {
+							{ id = "job/name", k = "text", p = { role = "omp.hud.job.name", title = "make" } },
+						} },
+					} } }
+				end
+				return nil
+			end)
+		end
+		ctx.now = NOW + Actions.FORM_S - 1
+		acks = cycle(box(plain), acks, ctx)
+		check("form: unreadable " .. failure .. " is no receipt", ack_of(acks, "900.b1.3") == nil
+			and count(world, "seen") == 0 and events(world) == "action submit", show(acks))
+		recovered = failure ~= "timeout"
+		ctx.now = NOW + Actions.FORM_S
+		acks = cycle(box(plain), acks, ctx)
+		local final = ack_of(acks, "900.b1.3")
+		-- The next pass reads the stored ack and lets the form go.
+		acks = cycle(box(plain), acks, ctx)
+		check("form: " .. failure .. " settles once without a second Submit",
+			final ~= nil and not Actions.forming(900) and events(world) == "action submit"
+				and (if failure == "closed" then final.status == "done" and count(world, "seen") == 1
+					elseif failure == "timeout" then final.status == "refused" and not final.inline and count(world, "seen") == 0
+					else final.status == "refused" and final.inline == true and final.detail == "First: Required" and count(world, "seen") == 0),
+			show(final))
+	end
+
+	-- An active Submit still belongs to the original wait and must not run
+	-- after the moved block has stopped looking for its window's answer.
+	for _, cause in { "new wait", "new session", "late", "new block" } do
+		Actions.reset()
+		world = new_world()
+		world.dialogs[5] = choice
+		local waiting = row(5, "waiting_input")
+		ctx = make_ctx(world, { waiting })
+		local record = answer_rec("900.b1.7", target({ beta }))
+		record.window = ctx.window
+		if cause == "late" then record.at = NOW - C.TIME.list_stale_s + 1 end
+		local outbox = box({ record })
+		acks = cycle(outbox, nil, ctx)
+		world.dialogs[5] = picked
+		if cause == "new wait" then waiting.since += 1
+		elseif cause == "new session" then world.fresh[5] = row(5, "waiting_input", nil, { session = 88 })
+		elseif cause == "new block" then outbox.gen = "b2"
+		else ctx.now += 1 end
+		acks = Actions.handle(nil, outbox, acks, ctx, true)
+		local final = ack_of(acks, record.id)
+		acks = Actions.handle(nil, outbox, acks, ctx, true)
+		check("form: no Submit on " .. cause, events(world) == pick and not Actions.forming(900)
+			and (if cause == "new block" then final == nil else final ~= nil and final.status == "refused"), show(acks))
+	end
+
 	-- A pane that never moves: refused after FORM_S, with why.
 	Actions.reset()
 	world = new_world()
@@ -3409,6 +4027,46 @@ do
 		ack_of(acks, "900.b1.3").status == "failed" and ack_of(acks, "900.b1.3").detail == "no such directory: " .. CWD and #toasts == before and count(world, "ask") == asked
 	)
 	check("start: a failed open moves nothing", count(world, "project") == 4)
+end
+
+-- A first command may never start a model turn. Wait for the new pane's
+-- composer, not a pending `ask`, and never replay a lost completion.
+for _, text in { "!echo hello", "$ print(1)", "/model" } do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local pane, id = world.start_pane, "900.b1.1"
+	world.messages[pane] = {}
+	local outbox = box({ rec(id, "start", { payload = { cwd = CWD, prompt = text } }) })
+	local pending = cycle(outbox, nil, ctx)
+	ctx.now += 1
+	pending = cycle(outbox, pending, ctx)
+	check("first command waits without ask: " .. text, count(world, "ask") == 0 and count(world, "steer") == 0 and ack_of(pending, id).status == "making", show(pending))
+	world.composer = { [pane] = "" }
+	local sent = cycle(outbox, pending, ctx)
+	local replay = cycle(outbox, pending, ctx)
+	check("first command goes once without a turn: " .. text, ack_of(sent, id).status == "done" and ack_of(replay, id).status == "done"
+		and count(world, "open") == 1 and count(world, "steer", pane) == 1 and last_call(world, "steer").text == text and count(world, "ask") == 0, show(world.calls))
+	Actions.reset()
+	local reloaded = cycle(outbox, pending, make_ctx(world, nil, "g2"))
+	check("first command: a reload after submission cannot replay " .. text, ack_of(reloaded, id).unknown and count(world, "open") == 1 and count(world, "steer") == 1 and count(world, "ask") == 0, show(reloaded))
+end
+
+-- A folder created in stages must also give the command to the composer,
+-- never to `ask` or a second tab.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local id = "900.b1.1"
+	local outbox = box({ rec(id, "start", { payload = { cwd = CWD, prompt = "!pwd", make = { git = true } } }) })
+	local acks = cycle(outbox, nil, ctx)
+	world.init_done(true)
+	acks = cycle(outbox, acks, ctx)
+	world.messages[world.start_pane], world.composer = {}, { [world.start_pane] = "" }
+	acks = cycle(outbox, acks, ctx)
+	check("first command after git init goes once in the opened tab", ack_of(acks, id).status == "done"
+		and count(world, "open") == 1 and count(world, "steer", world.start_pane) == 1 and count(world, "ask") == 0, show(world.calls))
 end
 
 -- A new agent's first message, in omp's receipts: `back` (omp refused it,
@@ -4178,7 +4836,7 @@ do
 		rec("900.b1.2", "dismiss", { pane = 6 }),
 		rec("900.b1.3", "unpark", { pane = 5 }),
 		rec("900.b1.4", "restart", { payload = { targets = { { pane = 5, identity = identity(5) }, { pane = 6, identity = identity(6) } } } }),
-		rec("900.b1.5", "settings", { payload = { name = "sound", value = false, base = "b" } }),
+		rec("900.b1.5", "settings", { payload = { name = "sound", value = false, base = "b", change = { remove = 2 } } }),
 	}), nil, ctx)
 	local all_done = true
 	for id = 2, 5 do
@@ -4188,6 +4846,7 @@ do
 	check("acts: dismiss and unpark get their pane", last_call(world, "dismiss").pane == 6 and last_call(world, "unpark").pane == 5)
 	check("acts: restart gets the frozen targets", #last_call(world, "restart").targets == 2 and last_call(world, "restart").targets[2].pane == 6)
 	check("acts: settings get name and a false value", last_call(world, "settings").name == "sound" and last_call(world, "settings").value == false and last_call(world, "settings").base == "b")
+	check("acts: settings get the row a save removed", last_call(world, "settings").change.remove == 2)
 
 	ctx.unpark_ok = false
 	ctx.raise = "unknown setting"
@@ -4238,6 +4897,36 @@ do
 	acks = cycle(box({ rec("900.b1.17", "read", { pane = 6, payload = { at = 4321, state = "working", request = 4400.25 } }) }), acks, ctx)
 	local asked = last_call(world, "read")
 	check("acts: a mid-turn card's read names its request", ack_of(acks, "900.b1.17").status == "done" and asked.request == 4400.25, show(asked))
+end
+
+-- Only admission expires with the other roster's wait. Accepted work can
+-- still get a receipt after that, even if a KV write has to be repaired.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local first, late = send_rec("900.b1.1", 5, "in time"), send_rec("900.b1.2", 5, "too late")
+	first.window, late.window = ctx.window, ctx.window
+	ctx.now = NOW + C.TIME.list_stale_s
+	local acks = tick(cycle(box({ first }), nil, ctx), ctx)
+	check("remote: a send at the deadline can still queue", ack_of(acks, first.id).status == "queued" and count(world, "ask") == 1)
+	ctx.now += 1
+	local close = rec("900.b1.3", "close", { pane = 6, window = ctx.window, identity = identity(6) })
+	acks = cycle(box({ first, late, close }), nil, ctx)
+	check("remote: a late request never sends or closes", ack_of(acks, late.id).status == "refused" and ack_of(acks, close.id).status == "refused"
+		and count(world, "ask") == 1 and count(world, "stop") == 0, show(acks))
+	settle(world, 5, "taken", "message")
+	acks = tick(acks, ctx)
+	check("remote: an accepted send still confirms", ack_of(acks, first.id).status == "sent" and count(world, "ask") == 1, show(acks))
+	-- No dispatch followed the failed first write. Repairing it after the
+	-- roster's deadline must not type the still-pending text.
+	Actions.reset()
+	ctx.now = NOW
+	Actions.handle(nil, box({ late }), nil, ctx)
+	ctx.now += C.TIME.list_stale_s + 1
+	acks = cycle(box({ late }), nil, ctx)
+	check("remote: a failed admission write cannot cause a late send", ack_of(acks, late.id).status == "refused"
+		and count(world, "ask") == 1, show(acks))
 end
 
 -- Expiry, other generations and other schemas.
@@ -4432,6 +5121,34 @@ do
 		local acks = cycle(box({ rec("900.b1.1", act, { pane = 5, identity = identity(5) }) }), nil, ctx)
 		n = last_index(world, verb)
 		check("fresh " .. act .. ": the read comes right before the call", ack_of(acks, "900.b1.1").status == "done" and n > 1 and world.calls[n - 1].verb == "agent" and world.calls[n - 1].pane == 5)
+		-- A queued follow-up can start without a change of the working spell.
+		-- Neither the spell nor the run has to start at the prompt's time.
+		local prompt = NOW - 4.25
+		for _, case in {
+			{ "new prompt in the fresh feed", prompt, prompt, prompt + 0.5, "refused" },
+			{ "new prompt in the list since confirmation", prompt, prompt + 0.5, nil, "refused" },
+			{ "the same prompt in another run", prompt, prompt, prompt, "done" },
+			{ "no feed on an older writer", prompt, prompt, nil, "done" },
+			{ "an older record on the same turn", nil, prompt, prompt, "done" },
+			{ "an older record before a follow-up", nil, prompt, prompt + 0.5, "refused" },
+		} do
+			Actions.reset()
+			world = new_world()
+			ctx = make_ctx(world, { row(5, "working", 100, { turn_started = case[3] }) })
+			local reviewed = identity(5, "working", 100)
+			reviewed.turn_started = case[2]
+			if case[2] ~= nil then reviewed.omp_session = "s5" end
+			if case[4] ~= nil then world.live_facts[5] = { turn_started = case[4], run_started = NOW - 1 } end
+			acks = cycle(box({ rec("900.b1.1", act, { pane = 5, identity = reviewed }) }), nil, ctx)
+			local calls = if case[5] == "done" then 1 else 0
+			check("fresh " .. act .. ": " .. case[1], ack_of(acks, "900.b1.1").status == case[5]
+				and count(world, verb) == calls and count(world, "seen") == (if act == "interrupt" then calls else 0))
+		end
+		Actions.reset()
+		world = new_world()
+		ctx = make_ctx(world, { row(5, "working", 100, { program = "codex" }) })
+		acks = cycle(box({ rec("900.b1.1", act, { pane = 5, identity = identity(5, "working") }) }), nil, ctx)
+		check("fresh " .. act .. ": another agent needs no omp feed", ack_of(acks, "900.b1.1").status == "done" and count(world, verb) == 1)
 		local refusals = {
 			{ "state changed", row(5, "working", 200), "its state changed" },
 			{ "directory changed", row(5, "idle", 100, { cwd = "/work/other" }), "its directory changed" },
@@ -4499,6 +5216,30 @@ do
 	local call = last_call(world, "restart")
 	check("restart idle: the window gets the idle condition", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.idle == true
 		and call.reason == nil, show(call))
+end
+
+-- A KV rollback can leave a valid, nonempty outbox that predates a send.
+-- Its repair must restore the result, not type a second steer.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "working"), row(6) })
+	local older = rec("900.b1.1", "dismiss", { pane = 6 })
+	local steer = send_rec("900.b1.2", 5, "steer once", identity(5, "working"))
+	steer.payload.mode = "steer"
+	local out = box({ older, steer })
+	local acks = cycle(out, nil, ctx)
+	settle(world, 5, "taken", "message")
+	acks = tick(acks, ctx)
+	acks = cycle(box({ older }), acks, ctx)
+	check("rollback: only the old record still has an ack", ack_of(acks, older.id) ~= nil and ack_of(acks, steer.id) == nil)
+	ctx.now += C.TIME.action_expiry_s
+	acks = cycle(out, acks, ctx)
+	check("rollback: the steer cannot replay even at the admission limit", count(world, "steer") == 1 and ack_of(acks, steer.id).status == "sent", show(acks))
+	ctx.now += 1
+	acks = cycle(box({ older }), acks, ctx)
+	acks = cycle(out, acks, ctx)
+	check("rollback: past the replay window the record expires", count(world, "steer") == 1 and ack_of(acks, steer.id).status == "refused", show(acks))
 end
 
 -- Never a second dispatch for a draft, whatever the key reads gave.

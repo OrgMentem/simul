@@ -160,7 +160,11 @@ function Cases.run(R)
 	roster.pasting[waiting.buf] = 1
 	roster.ui.notice = nil
 	at = #roster.outbox
-	R.perform(roster, "quick", fourth .. ":1")
+	-- The earlier send folded this card in Needs you. It now shows the
+	-- working agent's quick row, with its field closed.
+	roster.leaving_at[fourth], roster.leaving_from[fourth] = nil, nil
+	roster.ui.open, roster.ui.editing = fourth, nil
+	R.perform(roster, "quick", require("../../lib/v_quick").tap(agent_one, 1, roster.settings.actions[1]))
 	check("a held quick command says why, with no text left", #roster.outbox == at and waiting.buf.text == ""
 		and roster.ui.notice ~= nil and string.find(roster.ui.notice.text, Images.PASTING, 1, true) ~= nil, waiting.buf.text)
 	roster.pasting[waiting.buf] = nil

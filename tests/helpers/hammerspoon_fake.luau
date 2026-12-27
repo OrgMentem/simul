@@ -40,6 +40,12 @@ function F.new(source, attention)
 		logger = { new = function() return { i = function(line) table.insert(f.logs, line) end,
 			e = function(line) table.insert(f.errors, line) end } end },
 		json = { decode = function(text) return J.decode(text) end },
+		task = { new = function()
+			return { start = function(self) return self end, terminate = function() end }
+		end },
+		caffeinate = { watcher = { new = function()
+			return { start = function() end, stop = function() end }
+		end } },
 		timer = { doEvery = function(delay, fn) return timer(delay, fn, true) end,
 			doAfter = function(delay, fn) return timer(delay, fn, false) end,
 			secondsSinceEpoch = function() return f.now end },

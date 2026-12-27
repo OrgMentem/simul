@@ -55,6 +55,7 @@ type Changes = {
 
 type FieldState = {
 	pane: Value, -- the pane's latest read
+	disabled: { boolean }?, -- by option number, including folded pills
 	known: boolean,
 	summary: boolean?, -- the pane showed folded text instead of its full value
 	unseen: boolean?, -- so many ticks that omp's pills may leave one out
@@ -86,7 +87,7 @@ export type State = {
 	-- A Submit went out: the pane may hold what it sent before a list shows
 	-- it, so a change taken back is sent, not dropped.
 	sent: boolean?,
-	-- The record of a Submit with no outcome yet, and whether one went
+	-- The record of a Submit or Cancel with no outcome yet, and whether one went
 	-- through (lib/field.luau `form_ended`).
 	sent_id: string?,
 	went: boolean?,
@@ -155,7 +156,7 @@ end
 
 -- The answer omp's Review shows for a field (omp's `Xye` over its data), in
 -- omp's words (OmpWords.mask, OmpWords.OTHER).
-local function answer_text(field: Form.Field, value: Value): string
+local function answer_text(field: Form.Field, value: Value, disabled: { boolean }?): string
 	if field.kind == "text" then
 		if field.password then
 			return OmpWords.mask(value.text)
@@ -164,7 +165,7 @@ local function answer_text(field: Form.Field, value: Value): string
 	end
 	local parts: { string } = {}
 	for i, option in field.options do
-		if value.picks[i] and not option.disabled then
+		if value.picks[i] and not option.disabled and not (disabled ~= nil and disabled[i]) then
 			table.insert(parts, option.label)
 		end
 	end
@@ -212,8 +213,8 @@ end
 
 FormAnswers.value = view
 
-local function review_answer(field: Form.Field, value: Value): string
-	local answer = trim(answer_text(field, value))
+local function review_answer(field: Form.Field, value: Value, disabled: { boolean }?): string
+	local answer = trim(answer_text(field, value, disabled))
 	return if answer == "" then "—" else simul.clip(answer, LIMIT.answer)
 end
 
@@ -226,7 +227,7 @@ local function update_review(state: State, fi: number)
 	if i ~= nil then
 		local row = review.answers[i]
 		local entry = state.fields[fi]
-		local shown = review_answer(state.spec.fields[fi], view(state.spec.fields[fi], entry))
+		local shown = review_answer(state.spec.fields[fi], view(state.spec.fields[fi], entry), entry.disabled)
 		if row.v ~= shown then
 			review.answers[i] = { k = row.k, v = shown }
 		end
@@ -248,7 +249,7 @@ local function read_review(state: State, live: C.Live)
 			if row.k == simul.clip(trim(label), LIMIT.answer) then
 				rows[fi] = i
 				local entry = state.fields[fi]
-				if entry.known and row.v ~= review_answer(field, entry.pane) then
+				if entry.known and row.v ~= review_answer(field, entry.pane, entry.disabled) then
 					-- The pane has a newer answer, but Review has no full value.
 					entry.known = false
 					if entry.ch == nil then
@@ -287,9 +288,9 @@ end
 -- What omp says is wrong with a field as it is (omp's `z_`), and whether the
 -- store can tell: a `pattern` is a JavaScript regular expression the store
 -- does not run, so a field that has one and some text cannot be judged.
-local function check(field: Form.Field, value: Value, summary: boolean?): (string?, boolean)
+local function check(field: Form.Field, value: Value, summary: boolean?, disabled: { boolean }?): (string?, boolean)
 	if field.kind ~= "text" then
-		if not field.required or answer_text(field, value) ~= "" then
+		if not field.required or answer_text(field, value, disabled) ~= "" then
 			return nil, true
 		end
 		return if field.kind == "many" and #field.options > 1 then "Select at least one" else "Required", true
@@ -360,7 +361,35 @@ local function check_entry(field: Form.Field, entry: FieldState): (string?, bool
 	if ch == nil and not entry.known then
 		return nil, false
 	end
-	return check(field, view(field, entry), nil)
+	return check(field, view(field, entry), nil, entry.disabled)
+end
+
+local function enabled(field: Form.Field, entry: FieldState, n: number): boolean
+	local option = field.options[n]
+	return option ~= nil and not option.disabled and not (entry.disabled ~= nil and entry.disabled[n])
+end
+
+-- Drops a field's changes once none is left.
+local function tidy(entry: FieldState)
+	local ch = entry.ch
+	if ch ~= nil and next(ch.picks) == nil and next(ch.notes) == nil and ch.own == nil and ch.text == nil then
+		entry.ch = nil
+	end
+end
+
+-- An older card could save a disabled pick. A new pane read can also
+-- disable an option after an edit. Keep the other edits on the field.
+local function drop_disabled(field: Form.Field, entry: FieldState)
+	local ch = entry.ch
+	if ch == nil then return end
+	for n in ch.picks do
+		if not enabled(field, entry, n) then ch.picks[n] = nil end
+	end
+	for key in ch.notes do
+		local n = tonumber(key)
+		if n == nil or not enabled(field, entry, n) then ch.notes[key] = nil end
+	end
+	tidy(entry)
 end
 
 -- Shape local edits with Ask.dialog, the same way it shapes the pane's read.
@@ -403,7 +432,7 @@ local function read_of(state: State): Ask.Read
 				end
 			end
 			if seen == nil and field.name ~= "" then
-				local answer = answer_text(field, view(field, entry))
+				local answer = answer_text(field, view(field, entry), entry.disabled)
 				table.insert(read.answers, { k = field.question, v = if answer ~= "" then answer else "—" })
 			end
 		end
@@ -442,6 +471,7 @@ local function read_of(state: State): Ask.Read
 					n = i,
 					label = option.label,
 					picked = value.picks[i] == true and (not pending or field.kind ~= "one"),
+					disabled = if enabled(field, entry, i) then nil else true,
 					recommended = false,
 					note = value.notes[tostring(i)],
 				} :: Ask.Item)
@@ -499,6 +529,7 @@ function FormAnswers.dialog(state: State): C.Dialog
 	(dialog :: any).answers = true
 	-- omp's drawer as the pane last drew it (lib/v_drawer.luau).
 	dialog.tree = if state.truth ~= nil then state.truth.tree else nil
+	dialog.ask = if state.truth ~= nil then state.truth.ask else nil
 	dialog.form = state.key
 	-- omp 19's card keeps every field in one tab (`start`), as the card shows.
 	if state.flat and dialog.live ~= nil then
@@ -622,6 +653,8 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 				value.text, entry.summary = text, true
 			end
 		else
+			entry.disabled = seen.disabled
+			if entry.disabled ~= nil then drop_disabled(field, entry) end
 			local picks: { boolean } = seen.picked
 			local at = if seen.folded then seen.at else nil
 			table.clear(value.picks)
@@ -701,13 +734,6 @@ local function key_of(spec: Form.Spec): string
 	return string.format("%08x%08x", a, b)
 end
 
--- The ask a dialog's card belongs to: its root id (nil when the card is too
--- large to copy; then `key_of` tells forms apart).
-local function ask_of(dialog: C.Dialog?): string?
-	local tree = if dialog ~= nil then dialog.tree else nil
-	return if type(tree) == "table" and type(tree.id) == "string" then tree.id else nil
-end
-
 -- A store of the form the pane shows (`dialog`, as the list read it), from the
 -- whole form; nil when the form does not match what the pane shows. The shown
 -- tab's fields start as the pane shows them, the others as the form sets them.
@@ -756,14 +782,6 @@ local function changes_of(entry: FieldState): Changes
 	local ch: Changes = entry.ch or { picks = {}, notes = {} }
 	entry.ch = ch
 	return ch
-end
-
--- Drops a field's changes once none is left.
-local function tidy(entry: FieldState)
-	local ch = entry.ch
-	if ch ~= nil and next(ch.picks) == nil and next(ch.notes) == nil and ch.own == nil and ch.text == nil then
-		entry.ch = nil
-	end
 end
 
 -- One change the card makes (roster.luau, lib/form_answers' callers):
@@ -815,7 +833,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 	-- Whether the pane's read can stand for a change (`State.sent`).
 	local known = entry.known and not state.sent
 	if type(change.note) == "number" and type(change.text) == "string" then
-		if field.kind == "text" or field.options[change.note] == nil then
+		if field.kind == "text" or not enabled(field, entry, change.note) then
 			return nil
 		end
 		local key = tostring(change.note)
@@ -857,7 +875,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			return nil
 		end
 		return "changed"
-	elseif type(change.pick) == "number" and field.kind ~= "text" and field.options[change.pick] ~= nil then
+	elseif type(change.pick) == "number" and field.kind ~= "text" and enabled(field, entry, change.pick) then
 		local pick = change.pick
 		entry.pending_other = nil
 		if field.kind == "one" then
@@ -923,7 +941,7 @@ function FormAnswers.target(state: State): Target
 			end
 		end
 	end
-	return { ask = ask_of(state.truth), tabs = tabs, changes = changes }
+	return { ask = C.ask_id(state.truth), tabs = tabs, changes = changes }
 end
 
 -- The card shows the store on `agent`'s card now (after a change).
@@ -956,9 +974,13 @@ function FormAnswers.kinds(list: C.List)
 		-- The list keeps a form's first LIMIT.fields fields (Live.more).
 		if fields ~= nil and spec ~= nil and #fields == math.min(#spec.fields, LIMIT.fields) then
 			for i, shown in fields do
-				local kind = spec.fields[i].kind
-				if shown.folded and shown.kind ~= "text" and kind ~= "text" then
-					shown.kind = kind
+				local field = spec.fields[i]
+				if shown.kind ~= "text" and field.kind ~= "text" then
+					if shown.folded then shown.kind = field.kind end
+					-- Keyboard stops and cards without a drawer use the list too.
+					for n = 1, math.min(#field.options, LIMIT.field_options) do
+						if field.options[n].disabled then C.disable_option(shown, n) end
+					end
 				end
 			end
 		end
@@ -1015,7 +1037,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			continue
 		end
 		local source = FormAnswers.source(pane)
-		local was, now = ask_of(state.truth), ask_of(truth)
+		local was, now = C.ask_id(state.truth), C.ask_id(truth)
 		local same = live ~= nil
 			and (was == nil or now == nil or was == now)
 			and (live.form == true or live.step == "note")
@@ -1048,14 +1070,29 @@ end
 -- yet (`waiting`). Each names its ask (the drawer's root id, the omp session
 -- and when the wait began): a root id repeats after omp restarts. A password
 -- field's answer is never saved. `sent`: the panes whose Submit went through.
-function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C.List?, find: (C.List?, number?) -> C.Agent?, sent: { [string]: C.Answering }?): { any }
+function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C.List?, find: (C.List?, number?) -> C.Agent?, sent: { [string]: C.Answering }?, outbox: { C.Action }?, held: { [string]: any }?): { any }
 	local out: { any } = table.clone(waiting)
+	-- Cancel never sends the edits. Keep its receipt address until the reload
+	-- checks it, even if the question ended before the receipt arrived.
+	local cancels: { [string]: C.Action }? = nil
+	if outbox ~= nil then
+		for _, record in outbox do
+			if record.act ~= "answer" or record.payload == nil or record.payload.cancel ~= true then continue end
+			local ended = if held ~= nil then held[record.id] else nil
+			if ended ~= nil then
+				table.insert(out, { pane = ended.pane, words = ended.words, cancel_id = record.id, cancel_window = record.window })
+			else
+				cancels = cancels or {}
+				cancels[record.id] = record
+			end
+		end
+	end
 	for pane, state in states do
 		local agent = find(list, pane)
 		local answer = if sent ~= nil then sent[tostring(pane)] else nil
 		local session, since = state.session, state.since
 		if agent ~= nil then session, since = agent.omp_session, agent.since end
-		if since == nil or (answer ~= nil and answer.done) then continue end
+		if since == nil or (answer ~= nil and answer.done and (answer.ask == nil or answer.ask == C.ask_id(state.truth))) then continue end
 		local edits: { any } = {}
 		for fi, field in state.spec.fields do
 			local ch = state.fields[fi].ch
@@ -1070,7 +1107,14 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		if #edits > 0 then
 			-- `pictures`: the files its texts name, so a Submit after a reload
 			-- still knows them.
-			table.insert(out, { pane = pane, key = state.key, ask = ask_of(state.truth), session = session, since = since, tab = state.tab, sent = state.sent, unsure = if state.sent_id ~= nil or state.unsure then true else nil, edits = edits, pictures = (state :: any).pictures })
+			local cancel = if cancels ~= nil and state.sent_id ~= nil then cancels[state.sent_id] else nil
+			table.insert(out, {
+				pane = pane, key = state.key, ask = C.ask_id(state.truth), session = session, since = since,
+				tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures,
+				unsure = if (state.sent_id ~= nil and cancel == nil) or state.unsure then true else nil,
+				cancel_id = if cancel ~= nil then cancel.id else nil,
+				cancel_window = if cancel ~= nil then cancel.window else nil,
+			})
 		end
 	end
 	return out
@@ -1080,7 +1124,8 @@ end
 function FormAnswers.saved(raw: any): { any }
 	local out: { any } = {}
 	for _, item in if type(raw) == "table" then raw else {} do
-		if type(item) == "table" and type(item.pane) == "number" and type(item.key) == "string" and type(item.edits) == "table" then
+		if type(item) == "table" and type(item.pane) == "number"
+			and ((type(item.key) == "string" and type(item.edits) == "table") or type(item.words) == "string") then
 			table.insert(out, item)
 		end
 	end
@@ -1104,6 +1149,10 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 	end
 	for _, item in waiting do
 		local agent = find(list, item.pane)
+		if type(item.words) == "string" then
+			if ended ~= nil then ended(item.pane, { words = item.words }, agent) end
+			continue
+		end
 		if states[item.pane] ~= nil then
 			over(item, agent)
 			continue
@@ -1123,7 +1172,9 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			table.insert(left, item)
 			continue
 		end
-		if ask_of(dialog) ~= item.ask then
+		-- Older saves of oversized cards have no root. Keep the previous
+		-- session, wait and form-key checks for those saves only.
+		if C.ask_id(dialog) ~= item.ask and not (item.ask == nil and dialog.tree == nil) then
 			over(item, agent)
 			continue
 		end
@@ -1169,7 +1220,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 				if type(note) == "string" then ch.notes[tostring(i)] = note end
 			end
 			entry.ch = ch
-			tidy(entry)
+			drop_disabled(field, entry)
 			update_review(state, edit.f)
 		end
 		state.session, state.since, state.sent = item.session, item.since, item.sent == true or nil

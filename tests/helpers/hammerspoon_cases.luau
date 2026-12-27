@@ -31,6 +31,7 @@ return function(source: string)
 			keys = {},
 			activated = 0,
 			timers = {},
+			tasks = {},
 			sockets = {},
 			front = nil,
 			tern = nil,
@@ -85,6 +86,33 @@ return function(source: string)
 			end
 			return out, true
 		end,
+		task = {
+			new = function(path, done, args)
+				local command = path .. " " .. table.concat(args, " ")
+				local task = {}
+				function task:start()
+					table.insert(S.tasks, self)
+					return self
+				end
+				function task:terminate()
+					self.cancelled = true
+				end
+				function task:finish(status)
+					local text = S.exec[command]
+					done(status or (if text then 0 else 1), text or "")
+				end
+				return task
+			end,
+		},
+		caffeinate = { watcher = {
+			systemDidWake = 1,
+			new = function(fn)
+				local watcher = { fire = fn }
+				function watcher:start() S.watcher = self end
+				function watcher:stop() S.watcher = nil end
+				return watcher
+			end,
+		} },
 		json = { decode = json.decode },
 		application = {
 			infoForBundlePath = function(_path: string)
@@ -116,11 +144,12 @@ return function(source: string)
 			end,
 		},
 		hotkey = {
-			bind = function(_mods: any, _key: string, _fn: () -> ())
-				return { delete = function() end }
+			bind = function(_mods: any, _key: string, fn: () -> ())
+				S.hotkey = fn
+				return { delete = function() S.hotkey = nil end }
 			end,
 		},
-		urlevent = { bind = function(_name: string, _fn: any) end },
+		urlevent = { bind = function(_name: string, fn: any) S.url = fn end },
 		socket = {
 			new = function(on_data: (string) -> ())
 				local socket = { on_data = on_data, connected_now = false, reads = 0, dropped = false }
@@ -241,6 +270,51 @@ return function(source: string)
 	S.files[STATE] = state(10, true, 0)
 	check("go: inside Tern posts the queue chord", M.go("test") == true and S.keys[1] == "ctrl+alt+cmd+i" and S.activated == 0, tostring(S.keys[1]))
 
+	-- The bar names main, but Tern brings window 2 forward. Only the URL
+	-- requests the exported queue (tests/bar_markers.test.sh drives the route).
+	reset()
+	S.files[STATE] = '{"schema":3,"live":true,"at":1000000,"window":"main","queue":[{"pane":7}]}'
+	M.start()
+	S.url()
+	S.front = S.tern_app
+	tick(#S.timers)
+	S.hotkey()
+	S.url()
+	check("bar: activation and an in-app click request the exported window",
+		S.activated == 1 and S.keys[1] == "ctrl+alt+cmd+shift+f12" and S.keys[3] == S.keys[1])
+	check("bar: the hotkey in the other window still asks for its own queue", S.keys[2] == "ctrl+alt+cmd+i")
+	M.stop()
+
+	reset()
+	S.files[STATE] = state(0, true, 0)
+	S.files["/home/fixture/.local/state/simul/bar-markers"] = "999000 main 7\n"
+	M.start()
+	S.hotkey()
+	check("bar: a rejected hide does not change the empty-queue hotkey", S.activated == 0)
+	S.url()
+	S.front = S.tern_app
+	tick(#S.timers)
+	check("bar: a rejected hide leaves the previous draw clickable outside Tern",
+		S.activated == 1 and S.keys[1] == "ctrl+alt+cmd+shift+f12")
+	M.stop()
+
+	reset()
+	S.files[STATE] = state(0, true, 0)
+	local click = "/home/fixture/.local/state/simul/bar-click"
+	S.files[click] = tostring(S.now - 16) .. " main 1-2-3\n"
+	M.start()
+	S.url()
+	check("bar: an expired handoff cannot override an empty queue", S.activated == 0)
+	S.files[click] = tostring(S.now) .. " main 1-2-3\n"
+	S.hotkey()
+	check("bar: a first draw handoff does not change the hotkey", S.activated == 0)
+	S.url()
+	S.front = S.tern_app
+	tick(#S.timers)
+	check("bar: a first draw remains clickable without a marker map after a rejected hide",
+		S.activated == 1 and S.keys[1] == "ctrl+alt+cmd+shift+f12")
+	M.stop()
+
 	-- A sandbox Tern shares Tern's bundle id: it gets no chord, behind or in
 	-- front. Its own pid, as the answer for a pid is kept.
 	for _, front in { false, true } do
@@ -317,6 +391,7 @@ return function(source: string)
 	reset()
 	machine(HEADER .. listen("tcp4", "127.0.0.1", "evil", 555), { [555] = "  501 /tmp/evil\n" })
 	M.start()
+	S.tasks[1]:finish()
 	check("start: a foreign listener gets no connection", #S.sockets == 0)
 	check("start: the refusal is logged", #S.logs == 1 and string.find(S.logs[1], "not connecting", 1, true) ~= nil, tostring(S.logs[1]))
 	M.stop()
@@ -324,15 +399,46 @@ return function(source: string)
 	reset()
 	machine(HEADER, {})
 	M.start()
+	tick(1)
+	tick(1)
+	check("probe: timer ticks do not overlap a pending netstat", #S.tasks == 1)
+	S.tasks[1]:finish()
 	check("start: no listener is quiet and makes no socket", #S.sockets == 0 and #S.logs == 0)
+	for i = 2, 5 do
+		tick(1)
+		S.tasks[i]:finish()
+	end
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 " .. KANATA .. "\n" })
+	tick(1)
+	S.tasks[6]:finish()
+	check("probe: the first tick after repeated misses sees a new listener", #S.sockets == 1)
 	M.stop()
 
 	reset()
 	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 " .. KANATA .. "\n" })
 	M.start()
+	S.watcher.fire(hs.caffeinate.watcher.systemDidWake)
+	check("probe: wake replaces a pending check immediately", #S.tasks == 2 and S.tasks[1].cancelled)
+	S.tasks[1]:finish()
+	check("probe: a late pre-sleep result cannot open a socket", #S.sockets == 0)
+	S.tasks[2]:finish(1)
+	check("probe: a failed netstat cannot authorize a socket from partial output", #S.sockets == 0)
+	tick(1)
+	M.stop()
+	S.tasks[3]:finish()
+	check("probe: stop cancels the watcher and ignores late results", S.watcher == nil and S.tasks[3].cancelled and #S.sockets == 0)
+
+	reset()
+	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 " .. KANATA .. "\n" })
+	M.start()
+	S.tasks[1]:finish()
 	check("start: root's kanata gets a connection", #S.sockets == 1 and S.sockets[1].host == "127.0.0.1" and S.sockets[1].port == PORT)
 	S.sockets[1].on_connect()
 	check("start: the connection is read", S.sockets[1].reads == 1 and not S.sockets[1].dropped)
+	S.sockets[1].connected_now = true
+	tick(1)
+	S.watcher.fire(hs.caffeinate.watcher.systemDidWake)
+	check("probe: a connected listener needs no timer or wake probe", #S.tasks == 1 and not S.sockets[1].dropped)
 	-- A command that arrives: dismiss posts its chord in Tern.
 	S.front = S.tern_app
 	S.sockets[1].on_data('{"MessagePush":{"message":["agent:dismiss"]}}\n')
@@ -343,6 +449,7 @@ return function(source: string)
 	reset()
 	machine(HEADER .. listen("tcp4", "127.0.0.1", "kanata", 321), { [321] = "    0 " .. KANATA .. "\n" })
 	M.start()
+	S.tasks[1]:finish()
 	machine(HEADER .. listen("tcp4", "127.0.0.1", "evil", 555), { [555] = "  501 /tmp/evil\n" })
 	S.sockets[1].on_connect()
 	check("start: a listener that took the port after the check is dropped unread", S.sockets[1].dropped and S.sockets[1].reads == 0)

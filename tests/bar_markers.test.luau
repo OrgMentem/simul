@@ -10,11 +10,23 @@ T.tern = {
 	kv = { get = function(k) return T.store[k] end, set = function(k, v) T.store[k] = v end },
 	json = { null = newproxy(), array = function(t) return t or {} end, encode = function() return "{}" end },
 	command = function(c) T.commands[c.id] = c.run end, on = function(k, f) T.events[k] = f end,
+	bind = function(chord, run) T.commands[chord] = run end,
 	route = { link = noop, open = noop }, chrome = { status = noop, widget = noop, refresh = noop },
-	timer = function() return { cancel = noop } end, sleep = function() return { next = noop } end,
+	timer = function(delay, fn)
+		if delay == 0 and T.dispatch then
+			if T.held then table.insert(T.held, fn) else fn(T.dispatch) end
+		end
+		return { cancel = noop }
+	end,
+	sleep = function(delay)
+		return { next = function(_, fn)
+			if delay == 0 and T.dispatch then T.wake = fn end
+		end }
+	end,
 	process = { run = noop }, log = { warn = noop, info = noop },
 	fs = {
 		exists = function(path) return T.files[path] ~= nil end,
+		remove = function(path) T.files[path] = nil end,
 		read = function(path)
 			local text = T.files[path]
 			if text == nil or T.unreadable then error("cannot read") end
@@ -76,6 +88,115 @@ function T.run(api)
 	-- An old map is still the map: the bar keeps the file in step with its screen.
 	press(1, line(3600, "2", "31 7 8"))
 	check("an old marker map is still used", #T.crossed == 1 and T.crossed[1].pane == 31 and #T.revealed == 0)
+
+	-- The URL lands in window 2, which has no queue. Only main (the
+	-- exporter) can open its roster and ask for the card of its live head.
+	local Q = require("../lib/queue_open")
+	local click = T.commands["ctrl+cmd+alt+shift+f12"]
+	local other = { window_key = function() return "2" end, session = cx.session, toast = cx.toast }
+	T.crossed, T.toasts = {}, {}
+	T.files[MARKERS] = nil
+	T.export = { schema = 3, live = true, at = now, window = "main", queue = { { pane = 7 } } }
+	api.setup({})
+	click(other)
+	api.bar_step(other)
+	check("a click in the empty window does not announce all clear", #T.toasts == 0 and T.store[Q.KEY] == nil)
+	T.commands["queue-head"](other)
+	check("the hotkey still checks the empty window", T.toasts[1] == "All agents clear")
+	api.setup(rows)
+	T.dispatch, T.held = cx, {}
+	local replay = T.store.bar_queue
+	api.bar_step(cx)
+	T.events.budget({ hook = "timer", state = "paused", paused_ms = 30000 }, cx)
+	local function wake()
+		local fn = T.wake
+		T.wake = nil
+		if fn then fn(nil, nil, cx) end
+	end
+	wake()
+	check("a timer pause after scheduling cannot strand a click", #T.crossed == 1)
+	T.events.budget({ hook = "timer", state = "resumed" }, cx)
+	for _, fn in T.held do fn(cx) end
+	T.held = nil
+	T.store.bar_queue = replay
+	api.bar_step(cx)
+	wake()
+	T.dispatch = nil
+	local requests = T.store[Q.KEY]
+	check("the exporter opens the head card and focuses its own roster once",
+		requests and requests["77"].pane == 7 and requests["88"] == nil and #T.crossed == 1
+			and T.crossed[1].window == "main" and T.crossed[1].pane == 77)
+	T.export.window, T.export.at = "2", now - 181
+	T.store[Q.KEY] = nil
+	click(cx)
+	check("a stale export leaves the click in the receiving window", T.store[Q.KEY] and T.store[Q.KEY]["77"].pane == 7)
+
+	-- The bar rejected window 2's draw, then its hide. Both clicks still
+	-- belong to main, even when the newest file says the queue is empty.
+	T.files[MARKERS] = line(3600, "main", "7 8")
+	T.export.at = now
+	T.store[Q.KEY] = nil
+	click(cx)
+	check("a rejected draw keeps a local click in the drawn window",
+		T.store[Q.KEY] and T.store[Q.KEY]["77"].pane == 7 and T.store.bar_queue == nil)
+	T.export.queue = {}
+	T.store[Q.KEY], T.crossed = nil, {}
+	api.setup({})
+	click(other)
+	api.setup(rows)
+	T.events.budget({ hook = "timer", state = "paused", paused_ms = 30000 }, cx)
+	T.dispatch, T.held = cx, {}
+	api.bar_step(cx)
+	wake()
+	check("after a rejected hide the drawn window opens its card before timers resume",
+		T.store[Q.KEY] and T.store[Q.KEY]["77"].pane == 7 and #T.crossed == 1 and T.crossed[1].window == "main")
+	T.events.budget({ hook = "timer", state = "resumed" }, cx)
+	local held = T.held
+	T.held = nil
+	for _, fn in held do fn(cx) end
+	api.bar_step(cx)
+	T.dispatch = nil
+	check("resuming timers does not open the forwarded card again", #T.crossed == 1)
+
+	-- A query failed after applying a different window's draw. The old
+	-- marker map and a newer export both name the receiving window.
+	local handoff = "/state/bar-click"
+	T.files[MARKERS] = line(0, "2", "8")
+	T.export.queue = { { pane = 8 } }
+	T.dispatch, T.crossed = cx, {}
+	for n = 1, 2 do
+		T.files[handoff] = string.format("%d main 21-32-44-55-%d\n", now, n)
+		T.store[Q.KEY] = nil
+		click(other)
+		api.bar_step(cx)
+		if n == 1 and T.wake then
+			T.wake(nil, "interrupted", nil)
+			T.wake = nil
+			api.bar_step(cx)
+		end
+		wake()
+		check("the exporter handles distinct clicks on one draw: " .. n,
+			T.store[Q.KEY] and T.store[Q.KEY]["77"].pane == 7 and #T.crossed == n and T.files[handoff] == nil)
+	end
+	T.store.bar_queue = replay
+	api.bar_step(cx)
+	wake()
+	check("a much earlier restored request also stays consumed", #T.crossed == 2)
+	T.store[Q.KEY] = nil
+	T.files[handoff] = line(0, "-", "21-32-44-55-3")
+	click(other)
+	check("a click without an exporter cannot open another window", T.store[Q.KEY] == nil and T.store.bar_queue == nil)
+	T.files[handoff] = line(Q.STALE_S + 1, "2", "21-32-44-55-4")
+	click(cx)
+	check("an expired click cannot fall through to the marker map", T.store[Q.KEY] == nil and T.store.bar_queue == nil)
+	T.store.bar_queue = { window = "3", at = now - Q.STALE_S - 1, id = "closed" }
+	api.bar_step(cx)
+	check("a closed exporter leaves no live request or local fallback", T.store[Q.KEY] == nil and T.store.bar_queue == nil)
+	T.files[handoff] = line(0, "main", "21-32-44-55-5")
+	click(cx)
+	check("a local click takes its draw once", T.store[Q.KEY] and T.store[Q.KEY]["77"].pane == 7 and T.files[handoff] == nil)
+	T.dispatch = nil
+	T.export = nil
 
 	-- No file: no bar draws markers, so the window's own queue counts.
 	press(1, nil)

@@ -596,6 +596,22 @@ function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?
 	return out
 end
 
+-- The card's step and tool from a feed. The writer keeps the last call
+-- after it ends. Drop a finished wait from both lines, not from the trail:
+-- the tool name alone would still say "Waiting". An older writer without
+-- times gives no evidence that the wait ended.
+function Steps.feed(value: { [string]: any }): (C.Step?, C.Tool?)
+	local step = Steps.facts(value.turn.items)
+	local tool = value.tool
+	if tool == nil or string.lower(tool.name) ~= "wait" then return step, tool end
+	if tool.ended_at ~= nil then return step, nil end
+	local current: C.Step = step or {}
+	current.since = tool.started_at or current.since
+	local subs = if value.subagents ~= nil then Subagents.feed_rows(value) else nil
+	current.waits = Steps.waits(subs, value.jobs, value.turn.hands, current.since, Subagents.cut(value))
+	return current, tool
+end
+
 local function lower_first(text: string): string
 	return string.lower(string.sub(text, 1, 1)) .. string.sub(text, 2)
 end

@@ -35,6 +35,7 @@ do
 			return { models = {
 				{ selector = "test/atlas", name = "Atlas" },
 				{ selector = "test/atlas-mini", name = "Atlas Mini" },
+				{ selector = "test/~atlas(large)", name = "Atlas Large" },
 			} }
 		end },
 	}
@@ -51,6 +52,9 @@ do
 	end
 	local draw_one, one = roster_picker("test/atlas-mini")
 	local draw_two, two = roster_picker("test/atlas")
+	local large = restored("atlas", "test/~atlas(large)")
+	local large_api = api(function() return nil end, noop)
+	NewPick.layer(large, large_api)
 	local loaded_state, second_state = draw_one().state, draw_two().state
 	check("first restored layers show loading and share one catalogue read (simul-31055d352c6e7bb9)",
 		loaded_state == "loading" and second_state == "loading" and reads == 1, loaded_state .. " / " .. second_state)
@@ -59,6 +63,9 @@ do
 		one().state == "ready" and two().state == "ready" and one().query == "atlas" and two().query == "atlas"
 		and one().selected == "test/atlas-mini" and two().selected == "test/atlas"
 		and table.find(one().order, "test/atlas") ~= nil and table.find(two().order, "test/atlas-mini") ~= nil)
+	NewPick.key(large, { name = "enter" }, noop, large_api)
+	check("a catalogue alias with parentheses reaches the start options unchanged",
+		large.ui.sheet.options.model == "test/~atlas(large)", large.ui.sheet.options.model)
 	getfenv(Pick.prefetch).tern = nil
 end
 

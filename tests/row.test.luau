@@ -108,6 +108,22 @@ do
 	check("from idle the tiers stay", ids(Row.lane_rows(warm, counts, "idle")) == "row-open=109,row-open=108")
 end
 
+-- The last idle agent closed while another agent kept working.
+do
+	local ctx = ctx_of()
+	ctx.list.agents = { by_pane(ctx.list, 105) }
+	ctx.list.facts.outdated = 0
+	ctx.recent_closed = { rows = { { id = 1, file = "/s/1", title = "Old", cwd = "/w", at = ctx.now - 60 } }, open = false, all = false, new = false }
+	local function held(lane)
+		ctx.ui.lane = lane
+		return ids(Fake.by_key(Row.render(ctx), "lane").p.actions.hold or {})
+	end
+	check("the hold reaches closed sessions from Needs and Working", held("needs") == "lane=idle" and held("working") == "lane=idle")
+	check("the hold skips the closed sessions already on screen", held("idle") == "")
+	ctx.matched_projects = {}
+	check("the hold skips Idle when Find hides the closed sessions", held("working") == "")
+end
+
 -- The view switch's hold: other windows that need you, the tour and settings.
 do
 	local ctx = ctx_of()

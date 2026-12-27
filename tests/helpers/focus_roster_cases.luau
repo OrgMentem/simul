@@ -108,9 +108,110 @@ end
 function Cases.run(R)
 	folder_refresh(R)
 	do
+		local out, home, away = C.out_key(H.cx.pane), C.ack_key(H.cx.pane), C.window_ack_key(H.cx.pane, "other")
+		local old_out, old_home, old_away = H.values[out], H.values[home], H.values[away]
+		for _, scenario in { "missing", "queued", "confirming", "reload empty", "reload edited" } do
+			local reload = scenario == "reload empty" or scenario == "reload edited"
+			local state = if reload then "confirming" else scenario
+			local queued, command = state == "queued", state == "confirming"
+			local edited = command and scenario ~= "reload empty"
+			local text = if command then "/compact" else "check the totals"
+			H.values[out], H.values[home], H.values[away] = nil, nil, nil
+			local now, pane = os.time(), 101
+			local r = R.init(H.cx, nil)
+			local list = scene(nil)
+			local agent = Model.by_pane(list.agents, pane)
+			agent.window, agent.cache = "other", nil
+			if queued then agent.state, agent.lane = "working", "working" end
+			r.settings.all_windows = true
+			R.adopt(r, list, now)
+			r.ui.view, r.ui.lane, r.ui.open = "agents", agent.lane, pane
+			local draft = Reply.draft(r.ui, agent, now)
+			TextEdit.set(draft.buf, text)
+			local record = assert(Reply.action(r.ui, draft, r.pane, now, nil, nil, if queued then "steer" else nil))
+			record.window = "other"
+			r.outbox = { record }
+			R.flush(r)
+			if queued or command then
+				H.values[away] = { schema = C.SCHEMA, acks = { [record.id] = {
+					status = state, gen = "g", at = now, dispatch = { draft = record.id,
+						command = if command then { name = "compact", text = text, at = now } else nil },
+				} } }
+			end
+			R.acks(r, now + C.TIME.list_stale_s)
+			check("a remote send has the full admission window", #r.outbox == 1)
+			if queued or command then
+				R.acks(r, now + C.TIME.list_stale_s + 1)
+				check("an accepted remote send still waits", #r.outbox == 1 and (if queued then draft.flights[1].state else draft.state) == state)
+				if command then check("a confirming remote command frees the field", draft.buf.text == "") end
+				if edited then Reply.insert(draft, "new draft") end
+				H.values[away] = nil
+				if reload then
+					r = R.init(H.cx, H.block.save(r))
+					R.adopt_outbox(r)
+					r.settings.all_windows = true
+					R.adopt(r, list, now)
+					draft = assert(r.ui.drafts[tostring(pane)])
+				end
+			end
+			R.acks(r, now + C.TIME.list_stale_s + 2)
+			local kept = if queued or edited then draft.flights[1] else draft
+			check(scenario .. ": a missing remote ack keeps the warning and text", #r.outbox == 0 and #H.values[out].records == 0
+				and kept.state == "unconfirmed" and kept.detail == "Delivery not confirmed"
+				and (if queued or edited then kept.text else draft.buf.text) == text)
+			if edited then
+				check("an uncertain command keeps the next draft", draft.buf.text == "new draft")
+			elseif not queued then
+				R.send(r, pane)
+				check("retrying an unanswered remote send needs confirmation", #r.outbox == 0 and draft.armed ~= nil)
+			end
+		end
+		H.values[out], H.values[home], H.values[away] = old_out, old_home, old_away
+	end
+	do
+		local out = C.out_key(H.cx.pane)
+		local home = C.ack_key(H.cx.pane)
+		local away = C.window_ack_key(H.cx.pane, "other")
+		local old_out, old_home, old_away = H.values[out], H.values[home], H.values[away]
+		for _, act in { "restart", "close" } do
+			H.values[out], H.values[home], H.values[away] = nil, nil, nil
+			local r = R.init(H.cx, nil)
+			R.adopt(r, scene(nil), os.time())
+			local now, id = os.time(), "900.remote.1"
+			r.arrived_at[101] = nil
+			local pane = if act == "close" then 101 else nil
+			r.outbox = { { id = id, gen = r.ui.gen, act = act, window = "other", pane = pane, at = now - 15 } }
+			local result
+			if pane then
+				r.closing[id] = { pane = pane, after = function(status) result = status end }
+				local draft = Reply.draft(r.ui, Model.by_pane(r.list.agents, pane), now)
+				TextEdit.set(draft.buf, "keep this")
+			end
+			R.flush(r)
+			local opened = #H.opened
+			H.values[away] = { schema = C.SCHEMA, acks = { [id] = { status = "making", gen = "g", at = now, detail = "late" } } }
+			R.acks(r, now)
+			R.acks(r, now + C.TIME.remote_making_s - 1)
+			check(act .. ": the remote process has time to answer", #r.outbox == 1 and result == nil)
+			R.acks(r, now + C.TIME.remote_making_s + 1)
+			check(act .. ": a stalled remote process releases its slot without retry", #r.outbox == 0 and #H.values[out].records == 0
+				and #H.opened == opened and r.ui.notice ~= nil and string.find(r.ui.notice.text, "cannot confirm", 1, true) ~= nil)
+			if pane then
+				check("an uncertain close keeps the draft and stops the crew close", result == "unconfirmed" and r.closing[id] == nil
+					and r.ui.drafts[tostring(pane)].buf.text == "keep this")
+			end
+			local notice = r.ui.notice
+			H.values[away].acks[id] = { status = "done", gen = "g", at = now + C.TIME.remote_making_s + 2, panes = { 101 } }
+			R.acks(r, now + C.TIME.remote_making_s + 2)
+			check(act .. ": a late answer cannot claim success", r.ui.notice == notice and r.arrived_at[101] == nil
+				and (not pane or result == "unconfirmed"))
+		end
+		H.values[out], H.values[home], H.values[away] = old_out, old_home, old_away
+	end
+	do
 		local r = R.init(H.cx, nil)
 		local list = copy(sample.list)
-		list.background = {{pane=901,window="closed",title="t",project="p",cwd="/p",needs=true,working=false,since=os.time()}}
+		list.background = {{pane=901,window="closed",title="t",project="p",cwd="/p",file="/s/old_bg.jsonl",needs=true,working=false,since=os.time()}}
 		R.adopt(r, list, os.time())
 		r.settings.all_windows = true
 		r.ui.view = "agents"
@@ -390,6 +491,8 @@ function Cases.layer_taps(R)
 	r.ui.cursor_keys = true
 	_, selected = table_row()
 	check("the tapped row is the cursor a key then shows", selected == current.item)
+	H.block.event(r, {ev = "action", id = current.id, act = "Open the project page", item = current.item}, H.cx)
+	check("the native row menu still opens its project", r.ui.page ~= nil and r.ui.page.name == "ledger-app")
 	H.tern.ui.table = old_table
 	Layers.provider_drop(id)
 end
@@ -581,6 +684,32 @@ function Cases.layer_review(R)
 		review.check("layer navigation: the arriving Git row keeps the saved cursor",
 			r.ui.cursor_file == saved and Projects.order(R.ctx(r))[1].file == saved)
 		Past.reset()
+	end
+	do
+		local list = scene(nil)
+		list.agents, list.places = {}, {{name = "a", cwd = "/work/a"}, {name = "b", cwd = "/work/b"}}
+		answer({
+			["/work/a"] = {bits = {{text = "A"}}, vals = {n = 1}},
+			["/work/b"] = {bits = {{text = "B"}}, vals = {n = 2}},
+		})
+		local r = setup(list, true)
+		r.ui.layer_views[id].shape = "table"
+		local old_table = H.tern.ui.table
+		H.tern.ui.table = function(_, rows, opts) return {k = "table", p = {rows = rows, selected = opts.selected}} end
+		draw(r)
+		local order = Projects.order(R.ctx(r))
+		r.ui.cursor_file, r.ui.cursor_keys = order[1].file, true
+		step(r)
+		H.block.key(r, {name = "m", text = "m"}, H.cx)
+		local view = H.block.view(r, H.cx)
+		local native = Fake.find(view.main, function(n) return n.k == "table" and n.p.selected ~= nil end)
+		local menu = Fake.by_key(view.layer, "menu")
+		local second = string.match(order[2].file, "^layer:[^:]+:(.*)$")
+		check("j selects the second native row and m offers its project page",
+			native ~= nil and native.p.selected == native.p.rows[2].id and menu ~= nil and menu.p.active == "page-at=top:" .. second)
+		H.block.key(r, {name = "enter"}, H.cx)
+		check("Return opens the second row's project, not the first", r.ui.page ~= nil and r.ui.page.name == string.match(second, "([^/]+)$"))
+		H.tern.ui.table = old_table
 	end
 	do
 		answer({[cwd] = {bits = {{text = "Report"}}, vals = {n = 1}, tap = {kind = "open", path = "/tmp/layer-report"}}})
@@ -821,6 +950,81 @@ function Cases.boundaries(R)
 	local SpheresEditor=require("../../lib/spheres_editor")
 	local file=r.list.focus_spheres_file
 	SpheresEditor.use({getenv=H.tern.getenv,now=H.tern.now,fs={exists=function() return true end,read=function() return file end},plugin_dir="."})
+	-- Deletes and Undo from the real list, through the merge the window uses.
+	for _,way in {"delete","clear"} do
+		local before=H.values.settings
+		local rows={}
+		for id=1,3 do rows[id]={label="Twin",prompt="same",when={"turn"},extra={id=id}} end
+		H.values.settings={actions=rows}
+		local q=H.block.init(H.cx,{},nil)
+		R.adopt(q,scene("Work"),os.time())
+		local ui=q.ui
+		act(q,"sheet-settings"); act(q,"settings-page","2")
+		local function remove()
+			if way=="delete" then act(q,"qa-del","1"); return end
+			act(q,"qa-edit","1")
+			local edit=Route.extra(ui.sheet).edit
+			TextEdit.set(edit.label,""); TextEdit.set(edit.prompt,"")
+			act(q,"sheet-change")
+		end
+		local function land()
+			for _,record in table.clone(q.outbox) do
+				if record.act~="settings" then continue end
+				local sent,stored=copy(record.payload),copy(H.values.settings)
+				C.apply_list(stored,"actions",sent.value,sent.base,sent.change)
+				H.values.settings=stored
+				R.absorb(q,record.id,{status="done",gen=record.gen,at=os.time()})
+				R.sync(q,os.time())
+			end
+			return H.values.settings.actions
+		end
+		-- The second goes before the window answers the first.
+		remove(); remove()
+		local left=land()
+		check(way.." keeps the metadata of the action that stays",#left==1 and left[1].extra.id==3)
+		act(q,"qa-undo")
+		local back=land()
+		check("Undo of a "..way.." restores that action's metadata",#back==2 and back[1].extra.id==2 and back[2].extra.id==3)
+		H.values.settings=before
+	end
+	do
+		local before=H.values.settings
+		local rows={{label="Twin",prompt="same",extra=1},{label="Twin",prompt="same",extra=2}}
+		H.values.settings={actions=rows}
+		local function settings()
+			local q=H.block.init(H.cx,{},nil)
+			R.adopt(q,scene("Work"),os.time())
+			act(q,"sheet-settings"); act(q,"settings-page","2")
+			return q
+		end
+		local function apply(q)
+			local record=q.outbox[#q.outbox]
+			local sent=copy(record.payload)
+			C.apply_list(H.values.settings,"actions",sent.value,sent.base,sent.change)
+			R.absorb(q,record.id,{status="done",gen=record.gen,at=os.time()})
+			R.sync(q,os.time())
+		end
+		local a,b=settings(),settings()
+		act(a,"qa-del","1"); act(b,"qa-del","2")
+		apply(a)
+		local ok,why=pcall(apply,b)
+		check("a stale deletion of the other twin fails",not ok and why=="the list changed in another window"
+			and #H.values.settings.actions==1 and H.values.settings.actions[1].extra==2)
+		for i=3,C.LIMIT.actions+1 do rows[i]={label="Go",prompt="go",extra=i} end
+		table.insert(rows,2,{future=true})
+		H.values.settings={actions=rows}
+		local q=settings()
+		act(q,"qa-defaults"); apply(q)
+		check("defaults replace even the rows past the limit",require("../../lib/kv").equal(H.values.settings.actions,C.ACTIONS))
+		act(q,"qa-undo"); apply(q)
+		check("Undo restores skipped rows, overflow and extensions in order",require("../../lib/kv").equal(H.values.settings.actions,rows))
+		H.values.settings.actions[1].extra=string.rep("x",C.LIMIT.actions_bytes)
+		q=settings()
+		local pending=#q.outbox
+		act(q,"qa-defaults")
+		check("a reset too large to undo keeps the list",not q.ui.sheet.reset and q.settings.actions[1].label=="Twin" and #q.outbox==pending)
+		H.values.settings=before
+	end
 	local saved=H.values.settings
 	H.values.settings={}
 	u.view="projects"; u.layers={repos=true,git=true}
@@ -1138,7 +1342,8 @@ function Cases.side_question(R)
 	r,a,d = card("omp","working")
 	TextEdit.set(d.buf,"keep my draft")
 	r.settings.actions = {{label="ask",prompt=question,when={"working"},mode="after"}}
-	R.perform(r,"quick",tostring(a.pane)..":1",nil,nil)
+	R.select(r,a.pane)
+	R.perform(r,"quick",require("../../lib/v_quick").tap(a,1,r.settings.actions[1]),nil,nil)
 	-- perform also requests the open card's transcript. Use the send's own record.
 	local quick = submitted(r,d)
 	check("the quick question sends its own prompt",quick ~= nil and quick.act == "send"
@@ -1202,6 +1407,44 @@ function Cases.crew_regression(R)
 end
 
 function Cases.new_regression(R)
+	do
+		local saved = H.values.settings
+		H.values.settings = {}
+		local list, roster = scene("Work"), R.init(H.cx, nil)
+		local root, shown, primary = "/work/ledger-app", "/work/papyrus/client", "/work/ledger-app/tools"
+		-- Two hidden agents keep the raw papyrus card at the root.
+		list.agents[2].project, list.agents[2].cwd = "papyrus", shown
+		table.insert(list.places, { name = "ledger-app", cwd = primary })
+		list.folder_spheres[shown], list.folder_spheres[primary] = { "dev" }, { "dev" }
+		roster.ui.layers = { git = true }
+		R.adopt(roster, list, os.time())
+		local wanted = Past.wanted()
+		check("Focus requests the shown representative as well as the raw folder",
+			Page.project(R.ctx(roster), "papyrus").cwd == shown and table.find(wanted, shown)
+			and table.find(wanted, "/work/papyrus") and table.find(wanted, root))
+		local _, dirs = Layers.wanted()
+		check("the shown representative does not expand the layer request",
+			table.find(dirs, "/work/papyrus") and not table.find(dirs, shown) and not table.find(dirs, primary))
+		local want, calls = Layers.want, 0
+		Layers.want = function(...)
+			calls += 1
+			return want(...)
+		end
+		assert(R.commit_map(roster, "primary", { ["ledger-app"] = primary }))
+		check("making a folder primary requests its history and keeps the representative",
+			New.project(R.ctx(roster), primary).name == "ledger-app" and table.find(Past.wanted(), primary)
+			and table.find(Past.wanted(), root))
+		H.values.settings = { primary = { ["ledger-app"] = primary } }
+		R.sync(roster, os.time())
+		H.values.settings = { primary = { ["ledger-app"] = "/work/gone" } }
+		R.sync(roster, os.time())
+		wanted = Past.wanted()
+		Layers.want = want
+		check("local and shared primary changes make no extra layer requests", calls == 0)
+		check("a shared primary change drops the old folder and ignores a stale setting",
+			not table.find(wanted, primary) and not table.find(wanted, "/work/gone") and table.find(wanted, root))
+		H.values.settings = saved
+	end
 	for _,on in {false,true} do
 		local list=scene("Work")
 		if not on then list.focus=nil end
@@ -1684,12 +1927,12 @@ function Cases.held_sends(R)
 		R.stopped(r)
 		R.stopped(r)
 	end
-	local function setup(text)
+	local function setup(text, file)
 		local r = R.init(H.cx, nil)
 		local list = copy(sample.list)
 		list.at = os.time()
 		for _, a in list.agents do
-			if a.pane == pane then a.state, a.omp_session, a.exact_session, a.program, a.dialog, a.lane = "working", "a", "a", "omp", nil, "working" end
+			if a.pane == pane then a.state, a.omp_session, a.exact_session, a.program, a.dialog, a.lane = "working", "a", file or "a", "omp", nil, "working" end
 		end
 		R.adopt(r, list, os.time())
 		r.ui.view, r.ui.lane, r.ui.open = "agents", "working", pane
@@ -1714,6 +1957,36 @@ function Cases.held_sends(R)
 		R.send(r, pane, nil, if way == "interrupt" then "interrupt" else nil)
 		relist(r, list, "idle", "a")
 		check(way .. ": a held text goes to its own session", sent(r) == d.sent_text and sent(r) ~= "", sent(r))
+	end
+	-- The feed can name a new session first too. The command and the
+	-- interrupt both belong to the session shown, not the old file.
+	for _, way in { "after the turn", "interrupt" } do
+		local mode = if way == "interrupt" then "interrupt" else nil
+		local text = if way == "interrupt" then "Stop and do this." else "/compact"
+		local function ahead()
+			local r, list, d = setup(text, "old")
+			R.send(r, pane, nil, mode)
+			return r, list, d
+		end
+		for _, file in { "old", "a" } do
+			local r, list, d = ahead()
+			if mode == "interrupt" then
+				local saved = Reply.restore(Reply.dump(d))
+				check("a saved interrupt remembers both the card and Tern's lag", saved.held_session == "a" and saved.held_before == "old")
+			end
+			relist(r, list, "idle", file)
+			local target
+			for _, record in r.outbox do
+				if record.act == "send" then target = record.payload.omp_session end
+			end
+			check(way .. ": Tern names " .. file .. ", the held send still targets a", sent(r) == text
+				and target == "a" and d.held_before == nil, sent(r))
+		end
+		local r, list, d = ahead()
+		relist(r, list, "working", "a")
+		relist(r, list, "idle", "old")
+		check(way .. ": switching back after Tern caught up stops the send", sent(r) == "" and d.buf.text == text
+			and d.detail == "Not sent: its session changed", sent(r))
 	end
 	-- Tern lists omp idle a little before it names a new session's file.
 	local function idle(r, list, state, session)
@@ -1775,14 +2048,18 @@ function Cases.held_sends(R)
 	for _, way in { "after the turn", "interrupt" } do
 		local mode = if way == "interrupt" then "interrupt" else nil
 		local text = if way == "interrupt" then "Stop and do this." else "/compact"
-		local function held()
+		local function held(file)
 			feed("working")
-			local r, list, d = setup(text)
+			local r, list, d = setup(text, file)
 			R.send(r, pane, nil, mode)
 			return r, list, d
 		end
+		local r, list, d = held("old")
+		feed("idle")
+		idle(r, list, "idle", "old")
+		check(way .. ": the shown session's feed ends the wait before Tern catches up", sent(r) == text, sent(r))
 		-- /loop: the next turn starts 800 ms after one ends.
-		local r, list, d = held()
+		r, list, d = held()
 		feed("idle")
 		idle(r, list, "idle", "a")
 		check(way .. ": a turn omp ended sends at once", sent(r) == text, sent(r))
@@ -1846,7 +2123,7 @@ function Cases.held_sends(R)
 	r, list, d = setup("half a note")
 	r.settings.actions = { { label = "compact", prompt = "/compact", when = { "working" } } }
 	r.ui.notice = nil
-	R.perform(r, "quick", pane .. ":1")
+	R.perform(r, "quick", require("../../lib/v_quick").tap(Model.by_pane(r.list.agents, pane), 1, r.settings.actions[1]))
 	check("a held quick action beside a draft says why it does nothing", sent(r) == "" and d.buf.text == "half a note"
 		and not d.after_turn and r.ui.notice ~= nil and r.ui.notice.text == "omp refuses this while it works: choose it again when the turn ends")
 	do

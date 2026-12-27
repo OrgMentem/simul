@@ -1147,6 +1147,7 @@ local io = {
 		end)
 	end,
 	keys = function(r, done)
+		if standalone then return done(require("./move_keys").kit(tern, r)) end
 		local issues = simul.keys.apply(tern, r)
 		local lease = coordinator
 		windows(Window.protect_job(done, function(owners, why)
@@ -1196,7 +1197,7 @@ function Window.tick(cx, places)
 		if not coordinator then
 			if tern.kv.get(COMMAND) then Kv.shared(tern, COMMAND, nil) end
 			local owned = table.clone(io)
-			if standalone then owned.controller, owned.keys = "Spheres", nil end
+			if standalone then owned.controller = "Spheres" end
 			local instance
 			owned.owns = function() return coordinator == instance and owns() end
 			instance = Move.new(owned)

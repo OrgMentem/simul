@@ -79,6 +79,9 @@ do
 	check("parse: the next folder's sessions are its own", found["/s/-@dev-b"] ~= nil and #found["/s/-@dev-b"] == 1 and found["/s/-@dev-b"][1].title == "Only one")
 	local none = Past.parse("", decode)
 	check("parse: no output, no folders", next(none) == nil)
+	local failed = Past.parse(out .. "@@@ failed\n@@@ dir /s/after\n", decode)
+	check("parse: a read error discards only the failed folder, even after a header",
+		failed["/s/-@dev-b"] == nil and #failed["/s/-@dev-a"] == 2 and #failed["/s/after"] == 0)
 	local many = { "@@@ dir /d" }
 	for i = 1, C.LIMIT.past + 3 do
 		table.insert(many, string.format("@@@ file %d /d/%d.jsonl", 2000 - i, i))
@@ -133,6 +136,14 @@ do
 	check("assign: directories sharing a folder each keep up to LIMIT.past", #split["/u/x-y"] == C.LIMIT.past and titles(split["/u/x/y"]) == "s")
 	local starved = Past.assign(cf, cc, { ["/s/-x-y"] = { "/u/x-y", "/u/x/y", "/u/x:y" } }, canon, "/u")
 	check("assign: a directory sharing the folder with no session here keeps an empty list for the index to fill", starved["/u/x:y"] ~= nil and #starved["/u/x:y"] == 0)
+	local single = Past.assign(cf, cc, { ["/s/-x-y"] = { "/u/x:y" } }, canon, "/u")
+	check("assign: even the only requested directory can lose all the recent rows to another header",
+		single["/u/x:y"] ~= nil and #single["/u/x:y"] == 0 and single["/u/x-y"] == nil)
+	local restored = Past.read(Past.value(single, 1, function() return 100 end))
+	check("read: a stored empty history stays available for the index", restored["/u/x:y"] ~= nil and #restored["/u/x:y"] == 0)
+	local aliases = Past.assign(found2, cwds, { ["/s/--private-tmp-t--"] = { "/private/tmp/t", "/tmp/t" } }, canon, "/u")
+	check("assign: the card and its primary can spell one directory differently",
+		titles(aliases["/private/tmp/t"]) == "tmp" and titles(aliases["/tmp/t"]) == "tmp")
 end
 
 -- The command line and stdin ------------------------------------------------------
@@ -222,7 +233,7 @@ do
 	check("claim: run out, it shows again", #Past.view(100)["/w"] == 2)
 	Past.claim(s2.file, 200)
 	Past.claim(s1.file, 200)
-	check("claim: a directory with every session claimed has none", Past.view(150)["/w"] == nil)
+	check("claim: a directory with every session claimed keeps its empty history for the index", #Past.view(150)["/w"] == 0)
 	Past.release(s1.file)
 	Past.release(s2.file)
 	check("release: both show again", #Past.view(150)["/w"] == 2)

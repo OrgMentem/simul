@@ -12,7 +12,7 @@ local T = require("./tests/bar_markers.test")
 local native_require = require
 local function entry(tern)
 local function require(path)
- if path == "./lib/publish" then return {channel=function() return {send=function() end} end,dir=function() return "/state" end,read=function() return nil end} end
+ if path == "./lib/publish" then return {channel=function() return {send=function() end} end,dir=function() return "/state" end,read=function() return T.export end} end
  if path == "./lib/store" then return {get=function(_,key) return T.store[key] end} end
  return native_require(path)
 end
@@ -26,10 +26,12 @@ return {
   load_shared()
   poll_if_due=function() end
   reveal=function(_,pane) table.insert(T.revealed,pane) end
+  show=function(cx) return if cx:window_key()=="" then 77 else 88 end
   Cross.jump=function(_,pane,window) table.insert(T.crossed,{pane=pane,window=window}) end
  end,
  owner=function(pane,window) Cross.owner[pane]=window end,
  marker=jump_marker,
+ bar_step=Cross.bar_step,
 }
 end
 T.run(entry(T.tern))

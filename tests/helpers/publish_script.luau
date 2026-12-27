@@ -1,25 +1,35 @@
--- Prints the shell script of publish.channel (the `sh -c` argument), for
--- tests/publish.test.sh.
+-- Replay the channel's actual commands in tests/publish.test.sh. The second
+-- command follows only a successful write, as in the process callback.
 local publish = require("../../lib/publish")
-
-local script = ""
+local dir, bar, limit = ...
 getfenv(publish.channel).tern = {
+	runtime = { os = "macos" },
 	now = function()
-		return 0
+		return if limit then 1 else 0
 	end,
 	kv = {
-		get = function(_key: string)
-			return nil
+		get = function(key: string)
+			return if key == "sketchybar" then bar else nil
 		end,
 	},
 	fs = {
-		exists = function(_path: string)
-			return false
+		exists = function(path: string)
+			return limit ~= nil and path == "/usr/bin/perl"
 		end,
 	},
 	process = {
-		run = function(argv: { string }, _opts: any, _cb: any)
-			script = argv[3]
+		run = function(argv: { string }, opts: any, cb: any)
+			if limit and opts.stdin then
+				assert(argv[1] == "/usr/bin/perl", "write has no process-group deadline")
+				argv[4] = limit
+			end
+			for i, arg in argv do
+				argv[i] = "'" .. string.gsub(arg, "'", "'\\''") .. "'"
+			end
+			print(table.concat(argv, " ") .. " || exit $?")
+			if opts.stdin then
+				cb({ status = 0 }, nil)
+			end
 		end,
 	},
 	json = {
@@ -29,5 +39,4 @@ getfenv(publish.channel).tern = {
 	},
 	log = { warn = function(...) end, info = function(...) end },
 }
-publish.channel().send("/unused", "x")
-print(script)
+publish.channel().send(dir, "x")

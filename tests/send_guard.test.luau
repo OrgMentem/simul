@@ -66,6 +66,20 @@ for name, value in {
 end
 check("a file that cannot be written says nothing", Guard.expect((api(true)), feed(), 5, WANT) == nil)
 
+-- A killed writer can leave a newer file than the replacement in its pane.
+do
+	local dead = feed({ session_id = "old", pid = 41 })
+	local feeds = { ["old.json"] = dead }
+	local host, files = api(false, feeds)
+	local want = { id = WANT.id, session = WANT.session, fp = WANT.fp, pid = 42 }
+	check("a fresh file from the previous process cannot overrule Tern", Guard.by_pane(host, 5, now, true, 42) == nil)
+	check("the previous process gets no guard file", Guard.expect(host, dead, 5, want) == nil and next(files) == nil)
+	feeds["new.json"] = feed({ updated_at = now - 1 })
+	check("only the current process can name its session ahead of Tern", Guard.by_pane(host, 5, now, true, 42) == feeds["new.json"])
+	local back, told = Guard.expect(host, dead, 5, want)
+	check("the guard reaches the current process instead", back ~= nil and told == "new" and string.find((next(files)) :: any, "/feed/expect/42/", 1, true) == 1)
+end
+
 -- omp has moved to its new session, and Tern still names the old one: its
 -- feed file is gone, and the new one names the pane.
 do

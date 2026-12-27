@@ -89,6 +89,15 @@ end
 local hot = { tone = "warm", deadline = now + 1800, ttl = 3600 }
 local half = { tone = "warm", deadline = now + 900, ttl = 3600 }
 local gone = { tone = "cold", deadline = now - 10, ttl = 3600 }
+do
+	local card = { pane = 2, lane = "idle", dismissed = true, dismissed_at = now - 600, since = 1, cache = gone }
+	local missed = { settings = { snooze_alert = "5", snooze_return = "back" }, now = now, list = { agents = { card } } } :: any
+	check("Return catches a dismissal whose whole alert interval passed between polls", Snooze.to_wake(missed, {})[1] == 2)
+	card.dismissed_at = gone.deadline - 300
+	check("Return leaves a card dismissed at its alert out after expiry", #Snooze.to_wake(missed, {}) == 0)
+	card.dismissed_at = now
+	check("Return leaves a card dismissed while cold out", #Snooze.to_wake(missed, {}) == 0)
+end
 local mixed = crew_list({
 	{ pane = 10, lane = "idle", cache = hot },
 	{ pane = 11, lane = "needs", cache = gone },
@@ -122,6 +131,10 @@ end
 local wctx = { settings = { snooze_alert = "5" }, now = now } :: any
 wctx.list = slept(gone, half)
 check("a cold member does not wake a crew while another is warm", #Snooze.to_wake(wctx, {}) == 0)
+wctx.list.agents[2].snoozed_at, wctx.list.agents[3].snoozed_at = now - 600, now - 600
+check("a member warm at snooze wakes the crew even if its cache expired between polls", #Snooze.to_wake(wctx, {}) == 2)
+wctx.list.agents[2].snoozed_at = gone.deadline - 100
+check("expiry of a member too cold to snooze alone does not wake the crew", #Snooze.to_wake(wctx, {}) == 0)
 wctx.list = slept(gone, { tone = "warm", deadline = now + 200, ttl = 3600 })
 check("a warm member at its wake time wakes the whole crew", #Snooze.to_wake(wctx, {}) == 2)
 wctx.list = slept(gone, gone)

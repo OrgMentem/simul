@@ -68,8 +68,8 @@ local publish = require("../lib/publish")
 -- A module has its own globals: the fake goes where publish looks for `tern`.
 getfenv(publish.channel).tern = fake
 
--- The shell gets the folder, the tmp file, the final path, the SketchyBar
--- binary and the event, and the payload on stdin.
+-- The shell gets the folder, the tmp file, the final path and the payload
+-- on stdin. Only a successful write can start the separate trigger.
 local function body_of(run): string?
 	return run.opts.stdin
 end
@@ -88,7 +88,7 @@ check("a: sends while busy start no second run", #runs == 1)
 done(runs[1])
 check("a: after the callback exactly one more run", #runs == 2)
 check("a: that run writes the last payload", runs[2] ~= nil and body_of(runs[2]) == "C")
-check("a: the final path and the event reach the shell", runs[1].argv[5] == "/d" and runs[1].argv[7] == "/d/attention.json" and runs[1].argv[9] == publish.EVENT)
+check("a: the final path reaches the shell", runs[1].argv[5] == "/d" and runs[1].argv[7] == "/d/attention.json")
 done(runs[2])
 check("a: nothing is left to write", #runs == 2)
 
@@ -97,10 +97,10 @@ check("a: nothing is left to write", #runs == 2)
 reset()
 ch = publish.channel()
 ch.send("/d", "A")
-clock += 5999
+clock += runs[1].opts.timeout_ms + require("../lib/deadline").MARGIN_MS + 999
 ch.send("/d", "B")
 check("b: just inside the timeout the send waits", #runs == 1)
-clock += 2 -- 6001 ms since A
+clock += 2
 ch.send("/d", "D")
 check("b: after the timeout the next send runs", #runs == 2 and body_of(runs[2]) == "D")
 done(runs[1]) -- A answers late
@@ -120,14 +120,26 @@ check("c: a failed write warns", warns == 1)
 ch.send("/d", "B")
 check("c: the channel is free after a failed move", #runs == 2)
 
--- (d) exit 2 (SketchyBar did not take the trigger) is said once per channel.
+-- (d) Only successful writes trigger the bar. Its callback never holds or
+-- releases a write, and a refused trigger is said once per channel.
 reset()
+kv.sketchybar = "/x/sketchybar"
 ch = publish.channel()
 ch.send("/d", "A")
-done(runs[1], 2)
 ch.send("/d", "B")
-done(runs[2], 2)
-check("d: a refused trigger is logged once", infos == 1, tostring(infos))
+done(runs[1], -1)
+check("d: a failed write skips the trigger and starts the next write", #runs == 2 and body_of(runs[2]) == "B" and warns == 1)
+done(runs[2])
+check("d: the bar gets the event", table.concat(runs[3].argv, " ") == "/x/sketchybar --trigger simul_changed" and body_of(runs[3]) == nil)
+ch.send("/d", "C")
+check("d: the next write starts while the trigger waits", #runs == 4 and body_of(runs[4]) == "C")
+done(runs[3], 1)
+ch.send("/d", "D")
+check("d: the trigger callback does not release a write", #runs == 4)
+done(runs[4])
+done(runs[5], 1)
+check("d: a refused trigger is logged once", infos == 1 and warns == 1, tostring(infos))
+check("d: the pending write runs without waiting for the trigger", #runs == 6 and body_of(runs[6]) == "D")
 
 -- (e) a spawn that raises frees the channel.
 reset()

@@ -564,6 +564,40 @@ function Cases.run(R)
 	settle()
 	check("a start leaves nothing behind", ui.sheet == nil and ui.new_kept == nil)
 
+	-- A failed start has the resolved folder, not the name you typed.
+	-- Supply a readable policy: the harness cannot resolve a missing file's link.
+	local Store = require("../../lib/spheres_file")
+	local registry = assert(Store.paths(H.tern.getenv, H.tern.fs)).spheres_file
+	local previous = H.files[registry]
+	H.files[registry] = [[{"version":2,"spheres":[{"name":"work","projects_folder":"/work"}]}]]
+	Store.forget()
+	local external = "/tmp/elsewhere/Client Site"
+	tap("sheet-new")
+	tap("new-project")
+	TextEdit.set(form().filter, external)
+	tap("new-next")
+	check("an absolute new project path overrides the sphere folder", form().step == 2 and form().form.cwd == external)
+	TextEdit.set(form().form.prompt, "write the tests")
+	tap("sheet-do")
+	local project = assert(form().pending)
+	tap("sheet-cancel")
+	settle()
+	R.absorb(r, project, failed)
+	ViewState.restore(copy(ViewState.dump(ui, nil, nil, nil)), again, nil)
+	ui.new_kept = again.new_kept
+	tap("sheet-new")
+	tap("new-back")
+	tap("new-next")
+	tap("sheet-do")
+	local retry = r.outbox[#r.outbox]
+	check("Back and Next keep a recovered new project outside the default root", retry ~= nil and retry.id == form().pending
+		and retry.act == "start" and retry.payload.make ~= nil and retry.payload.make.temp == nil
+		and retry.payload.cwd == external and retry.payload.prompt == "write the tests")
+	R.absorb(r, retry.id, { status = "done", gen = "window", at = os.time(), detail = "79" })
+	settle()
+	H.files[registry] = previous
+	Store.forget()
+
 	-- Typed into the project search before a project was chosen.
 	tap("sheet-new")
 	TextEdit.set(form().filter, "please tidy the docs index")
@@ -649,15 +683,39 @@ function Cases.run(R)
 	check("a refused resume keeps its message", ui.new_kept ~= nil and ui.new_kept[1].prompt.text == "for the session")
 	ui.new_kept = nil
 	local slow = resume("a slow one")
-	form().pending, form().late = nil, { id = slow, text = "a slow one" }
+	R.resumes(r, os.time() + 3600)
+	tap("new-back")
+	tap("new-pick", "/work/papyrus")
 	tap("sheet-cancel")
 	settle()
 	check("a resume that took too long leaves the message yours", #ui.new_kept == 1)
 	R.absorb(r, slow, { status = "done", gen = "window", at = os.time(), detail = "79" })
 	check("its session has the message in the end: the kept copy goes", ui.new_kept == nil)
 
+	for _, closed in { false, true } do
+		slow = resume("same message, new folder")
+		R.resumes(r, os.time() + 3600)
+		tap("new-back")
+		tap("new-pick", "/work/ledger-app")
+		if closed then
+			tap("sheet-cancel")
+			settle()
+		end
+		R.absorb(r, slow, done)
+		if closed then tap("sheet-new") end
+		check("a late success keeps the new target in the " .. (if closed then "kept draft" else "open form"),
+			ui.sheet ~= nil and form().step == 2 and form().form.cwd == "/work/ledger-app"
+				and form().form.prompt.text == "same message, new folder")
+		tap("new-clear")
+		tap("sheet-cancel")
+		settle()
+	end
+
 	-- The form had its message back when the wait ran out: a late refusal adds no copy.
 	slow = resume("sent another way")
+	-- Real storage does not share the in-memory record that the timeout changes.
+	local key = require("../../lib/contracts").out_key(r.pane)
+	H.values[key] = copy(H.values[key])
 	local wait = ui.resumes[next(ui.resumes)]
 	wait.at -= 3600
 	R.resumes(r, os.time())
@@ -667,6 +725,43 @@ function Cases.run(R)
 	settle()
 	R.absorb(r, slow, { status = "refused", gen = "window", at = os.time(), detail = "it waited too long" })
 	check("a late refusal does not bring back what you cleared", ui.new_kept == nil)
+
+	slow = resume("cleared before reload")
+	H.values[key] = copy(H.values[key])
+	R.resumes(r, os.time() + 3600)
+	tap("new-clear")
+	local restored = R.init(H.cx, copy(H.block.save(r)))
+	R.adopt_outbox(restored)
+	check("a reload keeps the empty form and its unanswered resume", restored.ui.sheet.form.prompt.text == ""
+		and #restored.outbox == 1 and restored.outbox[1].id == slow)
+	R.perform(restored, "sheet-cancel", nil, nil, nil)
+	R.absorb(restored, slow, { status = "refused", gen = "window", at = os.time(), detail = "it waited too long" })
+	check("a late refusal after a reload does not restore the cleared draft", restored.ui.sheet == nil and restored.ui.new_kept == nil)
+
+	-- A reload while the window still puts the message in: the wait goes on
+	-- from the send, and its end gives the form back.
+	tap("sheet-cancel")
+	settle()
+	ui.new_kept = nil
+	slow = resume("still on its way")
+	local sent_at = r.outbox[1].at
+	local Contracts = require("../../lib/contracts")
+	local ack_key = Contracts.ack_key(r.pane)
+	local acks_were = H.values[ack_key]
+	H.values[key] = copy(H.values[key])
+	H.values[ack_key] = { schema = Contracts.SCHEMA, window = "main", gen = "window",
+		acks = { [slow] = { status = "confirming", detail = "resume:79", gen = "window", at = sent_at } } }
+	restored = R.init(H.cx, copy(H.block.save(r)))
+	R.adopt_outbox(restored)
+	R.acks(restored, sent_at + 1)
+	R.resumes(restored, sent_at + 1)
+	check("a reloaded form waits for its confirming resume", restored.ui.sheet.pending == slow)
+	R.acks(restored, sent_at + Contracts.TIME.resume_wait_s + 1)
+	R.resumes(restored, sent_at + Contracts.TIME.resume_wait_s + 1)
+	check("a confirming resume that takes too long gives the reloaded form back", restored.ui.sheet.pending == nil
+		and restored.ui.sheet.form.prompt.text == "still on its way")
+	check("and asks for no second tab", #restored.outbox == 1 and restored.outbox[1].id == slow)
+	H.values[ack_key] = acks_were
 
 	-- A saved list with wrong types.
 	local Kept = require("../../lib/new_kept")

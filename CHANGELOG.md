@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.8
+
+- On iPhone, you can scroll long conversations in both directions without the text springing back when you lift your finger.
+
 ## Changes in 0.496.7
 
 - The new-agent form hides **Worktree** outside Git repositories. If you already turned it on, you can still turn it off.

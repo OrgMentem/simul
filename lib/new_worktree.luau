@@ -158,12 +158,26 @@ function NewWorktree.forget(ui: any)
 	states[ui] = nil
 end
 
+local function current(ui: any): (State?, any)
+	local state = states[ui]
+	local sheet, cwd = target(ui)
+	if state == nil or state.sheet ~= sheet or state.cwd ~= cwd then return nil, sheet end
+	return state, sheet
+end
+
+-- Do not flash a Git control while the first check runs. A choice carried
+-- from another folder must stay visible until the user turns it off.
+function NewWorktree.visible(ui: any): boolean
+	local state, sheet = current(ui)
+	if sheet == nil then return false end
+	return state == nil or sheet.options.worktree == true or (state.code ~= nil and state.code ~= "none")
+end
+
 -- Why the open form's folder can have no worktree, as the pill's label; nil
 -- while it can, or when that is not known (the start asks again).
 function NewWorktree.cause(ui: any): string?
-	local state = states[ui]
-	local sheet, cwd = target(ui)
-	if state == nil or state.code == nil or state.sheet ~= sheet or state.cwd ~= cwd then return nil end
+	local state = current(ui)
+	if state == nil or state.code == nil then return nil end
 	return LABEL[state.code :: string]
 end
 

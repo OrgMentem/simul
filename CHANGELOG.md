@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.7
+
+- The new-agent form hides **Worktree** outside Git repositories. If you already turned it on, you can still turn it off.
+
 ## Changes in 0.496.6
 
 - On Tern 1.0.4, the iPhone could jump back to a pane you had already left after **Open pane**. Simul now clears the jump on the host so Tern does not repeat it when the phone reconnects.

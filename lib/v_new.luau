@@ -391,9 +391,7 @@ local function options(ctx: C.ViewCtx, extra: any, inert: boolean): any
 		table.insert(pills, option("git", "commit", "git init",
 			"Run git init in the new folder · " .. chord_text(state, "new-option=git"), fresh.git == true, inert))
 	end
-	-- A new folder has no commit (and a temp one no git), so omp's worktree
-	-- cannot be made there: no pill.
-	if fresh == nil then
+	if state.new_worktree then
 		local cause = require("./new_worktree").cause(ctx.ui)
 		local on = selected.worktree == true
 		local pill = option("worktree", "branch", if cause == nil then "Worktree" elseif on then "Worktree: " .. string.lower(string.sub(cause, 1, 1)) .. string.sub(cause, 2) else cause,

@@ -817,9 +817,9 @@ do
 					if Route.holds(full, row.when) then seen = true end
 					full.field = nil
 					if Route.holds(full, row.when) then seen = true end
-					full.new_step, full.new_empty = 2, true
+					full.new_step, full.new_empty, full.new_worktree = 2, true, kind == "new"
 					if Route.holds(full, row.when) then seen = true end
-					full.new_made = true
+					full.new_made, full.new_worktree = true, false
 					if Route.holds(full, row.when) then seen = true end
 					full.new_step, full.new_naming = 1, true
 					if Route.holds(full, row.when) then seen = true end

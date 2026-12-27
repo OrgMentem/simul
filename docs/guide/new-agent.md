@@ -127,11 +127,11 @@ For Return behaviour, see [**Settings › Replies › Return key**](settings.md#
 
 Each form starts with the `default` role and `auto` thinking.
 
-- **Worktree** appears only for existing folders and starts off. It uses a
-  separate linked worktree that omp manages, or an ovnfs checkout when omp
-  finds `ovnfs` (omp's `isolation.backend` set to `auto`, its default). omp
-  makes none in some folders. The control is then off and names the cause:
-  **No Git repository**, **No commit yet** or **Already a worktree**, which
+- **Worktree** starts off. Simul hides it outside Git repositories unless you
+  already turned it on. It uses a separate linked worktree that omp manages,
+  or an ovnfs checkout when omp finds `ovnfs` (omp's `isolation.backend` set
+  to `auto`, its default). If omp cannot make a worktree in a repository,
+  the control says **No commit yet** or **Already a worktree**. The latter
   includes an ovnfs checkout that omp made. Press it to turn it on and check the folder again.
   A start with **Worktree** on checks the folder first. If omp can make no
   worktree there, or Git does not answer in time, no agent opens: the form

@@ -1128,6 +1128,32 @@ do
 		local control = Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts." .. option)
 		check("new form: " .. option .. " changes once through its keyboard tap field", control ~= nil and Fake.act(control) == nil and Fake.by_key(Fake.by_key(control, "tap"), "editor") ~= nil)
 	end
+	do
+		local W = require("../lib/new_worktree")
+		local answer: any
+		local api = {
+			getenv = function() return "/home/me" end, runtime = { os = "macos" },
+			fs = { exists = function() return false end },
+			process = { run = function(_argv, _opts, done) answer = done end },
+		}
+		local roster = { ui = ctx.ui, cx = { render = function() end } }
+		local function worktree() return Fake.path(form_tree(), "main.app.new.body.prompt.bar.opts.worktree") end
+		local function unexpected(text: string): () error(text) end
+		W.sync(roster, api, unexpected)
+		check("new form: no Worktree flash while checking the folder", worktree() == nil)
+		answer({ status = 0, stdout = "none\n" })
+		check("new form: a plain folder has neither a Worktree control nor its dock hint", worktree() == nil
+			and not Route.holds(Route.state(ctx), "sheet:new-worktree"))
+		New.option(new_sheet, "worktree")
+		check("new form: a requested worktree can still be turned off", Fake.has_class(assert(worktree()), "is-on"))
+		New.option(new_sheet, "worktree")
+		check("new form: turning it off hides it again", worktree() == nil)
+		W.forget(ctx.ui)
+		W.sync(roster, api, unexpected)
+		answer({ status = 0, stdout = "ok\n" })
+		check("new form: a Git checkout offers Worktree and its dock hint", worktree() ~= nil
+			and Route.holds(Route.state(ctx), "sheet:new-worktree"))
+	end
 	-- The start arrow sits in the composer's own bar (0.64.0), not on a line of its own.
 	local send = Fake.path(form_tree(), "main.app.new.body.prompt.bar.send") :: Fake.Node
 	check("new form: the start waits for a prompt", Fake.act(send) == nil and Fake.has_class(send, "is-off"))

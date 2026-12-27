@@ -335,15 +335,55 @@ fi
 get /stats "$tmp/stats" || fail "reading the bank $bank at $url failed: $(why "$tmp/stats")"
 jq -e 'type == "object" and (.total_nodes | type == "number")' "$tmp/stats" >/dev/null 2>&1 \
 	|| fail "the stats of the bank $bank are out of shape"
+# After the bank accepts the request, overlap the independent first pages.
+# Reap every curl before reporting an error or removing the header file.
+get "/documents?limit=1" "$tmp/newest" & newest_pid=$!
+get "/tags?q=project%3A%2A&limit=1000&offset=0" "$tmp/page" & tags_pid=$!
+get "/mental-models?detail=metadata&limit=100&offset=0" "$tmp/model_page" & models_pid=$!
+get "/operations?status=failed&limit=100&offset=0" "$tmp/page0" & failed_pid=$!
+get "/operations?status=pending&limit=1" "$tmp/pending" & pending_pid=$!
+
+# While the bank reads are in flight, resolve the requested folders and
+# find sessions that are recent, idle and have a user prompt.
+while IFS= read -r d; do
+	[ -d "$d" ] && tag_of "$d"
+done <"$tmp/dirs" >"$tmp/req_tags"
+now=$(date +%s)
+bank_error=
+awk -F "$tab" 'FILENAME == ARGV[1] { dir[$0] = 1; next } $2 in dir' "$tmp/dirs" "$tmp/sessions" \
+	| perl -e '
+		my ($now, $window, $idle) = @ARGV;
+		while (<STDIN>) {
+			chomp;
+			my ($id, $cwd, $file, $start, $title) = split /\t/, $_, 5;
+			my $at = (stat $file)[9];
+			next unless defined $at && $now - $at <= $window && $now - $at >= $idle;
+			open my $session, "<", $file or next;
+			while (<$session>) {
+				next unless /"role":"user"/;
+				print join("\t", $cwd, $id, $at, $start, $title), "\n";
+				last;
+			}
+		}
+	' "$now" "$WINDOW_S" "$IDLE_S" >"$tmp/due" || bank_error="cannot check recent sessions"
+await_page() {
+	if ! wait "$1"; then bank_error="reading $2 failed: $(why "$tmp/$3")"; fi
+}
+await_page "$newest_pid" "the newest document" newest
+await_page "$tags_pid" "the tags" page
+await_page "$models_pid" "the mental models" model_page
+await_page "$failed_pid" "the failed operations" page0
+await_page "$pending_pid" "the queued operations" pending
+[ -z "$bank_error" ] || fail "$bank_error"
+
 # The bank's last write: its newest document (the stats' own time is cached).
-get "/documents?limit=1" "$tmp/newest" || fail "reading the newest document failed: $(why "$tmp/newest")"
 jq -e '.items | type == "array"' "$tmp/newest" >/dev/null 2>&1 || fail "the documents answer is out of shape"
 
 # Every project tag with its memory count, 1,000 a page.
 off=0 page=0
 : >"$tmp/tags"
 while :; do
-	get "/tags?q=project%3A%2A&limit=1000&offset=$off" "$tmp/page" || fail "reading the tags failed: $(why "$tmp/page")"
+	[ "$off" -eq 0 ] || get "/tags?q=project%3A%2A&limit=1000&offset=$off" "$tmp/page" || fail "reading the tags failed: $(why "$tmp/page")"
 	jq -e '(.items | type == "array") and all(.items[]; (.tag | type == "string") and (.count | type == "number"))' "$tmp/page" >/dev/null 2>&1 \
 		|| fail "the tags answer is out of shape"
 	n=$(jq '.items | length' "$tmp/page")
@@ -357,56 +397,24 @@ done
 off=0 page=0
 : >"$tmp/models"
 while :; do
-	get "/mental-models?detail=metadata&limit=100&offset=$off" "$tmp/page" || fail "reading the mental models failed: $(why "$tmp/page")"
-	jq -e '.items | type == "array"' "$tmp/page" >/dev/null 2>&1 || fail "the mental models answer is out of shape"
-	n=$(jq '.items | length' "$tmp/page")
-	jq -c '.items[] | { id, name, tags: (.tags // []), last_refreshed_at, last_refresh_failed_at, is_stale }' "$tmp/page" >>"$tmp/models"
+	[ "$off" -eq 0 ] || get "/mental-models?detail=metadata&limit=100&offset=$off" "$tmp/model_page" || fail "reading the mental models failed: $(why "$tmp/model_page")"
+	jq -e '.items | type == "array"' "$tmp/model_page" >/dev/null 2>&1 || fail "the mental models answer is out of shape"
+	n=$(jq '.items | length' "$tmp/model_page")
+	jq -c '.items[] | { id, name, tags: (.tags // []), last_refreshed_at, last_refresh_failed_at, is_stale }' "$tmp/model_page" >>"$tmp/models"
 	off=$((off + n)) page=$((page + 1))
-	[ "$n" -eq 100 ] && [ "$off" -lt "$(jq '.total // 0' "$tmp/page")" ] || break
+	[ "$n" -eq 100 ] && [ "$off" -lt "$(jq '.total // 0' "$tmp/model_page")" ] || break
 	[ "$page" -lt 20 ] || fail "the bank has over 2,000 mental models"
 done
 
 # The newest 100 failed operations (more are read at the end, while time
 # remains) and the queue.
-get "/operations?status=failed&limit=100&offset=0" "$tmp/page0" || fail "reading the failed operations failed: $(why "$tmp/page0")"
 failed_page_def="$epoch_def"'
 	def failed_page: (.operations | type == "array") and all(.operations[];
 		(.created_at | epoch | type == "number") and ((.operation_type // .task_type // "other") | type == "string"));'
 jq -se "$failed_page_def"' .[0] | failed_page' "$tmp/page0" >/dev/null 2>&1 \
 	|| fail "the operations answer is out of shape"
-get "/operations?status=pending&limit=1" "$tmp/pending" || fail "reading the queued operations failed: $(why "$tmp/pending")"
 jq -e '.total | type == "number"' "$tmp/pending" >/dev/null 2>&1 || fail "the operations answer is out of shape"
 
-# omp's tag of each folder that exists: Simul's folders, then the other
-# session folders. A session folder that is gone keeps its name's tag, so
-# a lost tag can name where it was.
-while IFS= read -r d; do
-	[ -d "$d" ] && tag_of "$d"
-done <"$tmp/dirs" >"$tmp/req_tags"
-cut -f2 "$tmp/sessions" | sort -u >"$tmp/session_dirs"
-comm -13 "$tmp/dirs" "$tmp/session_dirs" | while IFS= read -r d; do
-	if [ -d "$d" ]; then
-		tag_of "$d"
-	else
-		printf '%s\t%s\n' "$d" "project:$(basename "$d" | omp_lower)" >>"$tmp/gone_tags"
-	fi
-done >"$tmp/other_tags"
-[ -f "$tmp/gone_tags" ] || : >"$tmp/gone_tags"
-
-# The sessions that should be in memory: in one of Simul's folders, from
-# the window, idle for IDLE_S, with a prompt of yours.
-now=$(date +%s)
-# GNU first: GNU stat -f is filesystem status and prints to stdout before it
-# fails, while BSD stat -c fails with nothing on stdout.
-mtime() { stat -c %Y "$1" 2>/dev/null || stat -f %m "$1"; }
-find "$sessions_dir" -maxdepth 2 -type f -name '*.jsonl' -mtime -8 2>/dev/null >"$tmp/recent"
-awk -F "$tab" 'FILENAME == ARGV[1] { dir[$0] = 1; next } FILENAME == ARGV[2] { recent[$0] = 1; next }
-	($2 in dir) && ($3 in recent)' "$tmp/dirs" "$tmp/recent" "$tmp/sessions" | while IFS="$tab" read -r id cwd file start title; do
-	at=$(mtime "$file") || continue
-	[ $((now - at)) -le "$WINDOW_S" ] && [ $((now - at)) -ge "$IDLE_S" ] || continue
-	grep -q -m 1 '"role":"user"' "$file" || continue
-	printf '%s\t%s\t%s\t%s\t%s\n' "$cwd" "$id" "$at" "$start" "$title"
-done >"$tmp/due"
 
 # Keep three seconds for the answer after optional reads.
 docs_budget() {
@@ -422,11 +430,7 @@ fetch() {
 	dir=$tmp/$1
 	mkdir "$dir" || exit 1
 	count=$(wc -l <"$dir.list")
-	rounds=$(((count + JOBS - 1) / JOBS))
-	if [ "$rounds" -gt 0 ] && docs_budget; then
-		share=$((budget / rounds))
-		[ "$share" -ge 1 ] || share=1
-		[ "$share" -le 10 ] || share=10
+	if [ "$count" -gt 0 ] && docs_budget; then
 		mkfifo "$dir/slots" || exit 1
 		exec 3<>"$dir/slots"
 		i=0
@@ -439,7 +443,11 @@ fetch() {
 				if [ "$#" -eq 3 ]; then
 					"$3" "$path" "$file" "$tag"
 				else
-					get "$path" "$file" $((budget < share ? budget : share))
+					# Reclaim spare time when earlier reads finish quickly.
+					remaining=$(((count - i) / JOBS + 1))
+					share=$((budget / remaining))
+					[ "$share" -ge 1 ] || share=1
+					get "$path" "$file" $((share < 10 ? share : 10))
 				fi && jq -cse --arg tag "$tag" "$epoch_def"'
 					select(length == 1) | .[0] | ('"$2"') | { ($tag): . }
 				' "$file" >"$file.part" 2>/dev/null && mv "$file.part" "$file.row"
@@ -478,15 +486,6 @@ jq -r --slurpfile tags "$tmp/tags" 'to_entries[] | select(.value.newest == null)
 	| select(any($tags[]; .tag == $t and .count > 0)) | "\($t)\t/documents?tags=\($t | @uri)&limit=1"' "$tmp/win.json" >"$tmp/last.list"
 fetch last 'if (.items | type) != "array" then error("no items")
 	elif .items == [] then null else (.items[0].updated_at | epoch // error("bad write time")) end'
-
-# The lost-tag candidates, tags that no live folder maps to: the memories
-# with that tag and no other one, which no session recalls.
-cut -f2 "$tmp/req_tags" "$tmp/other_tags" | sort -u | jq -R . | jq -s . >"$tmp/live.json"
-jq -r -s --slurpfile live "$tmp/live.json" '
-	($live[0] | map({ key: ., value: true }) | from_entries) as $is
-	| .[] | select(.count > 0 and ($is[.tag] | not)) | "\(.tag)\t/memories/list?tags=\(.tag | @uri)&tags_match=exact&limit=1"' \
-	"$tmp/tags" >"$tmp/exact.list"
-fetch exact '.total | select(type == "number" and . >= 0 and floor == .)'
 
 # Try up to 19 more pages per tag after the needed reads. Overlap by one
 # document to detect a moved boundary. Never count a repeated document or
@@ -540,6 +539,39 @@ lost|merge) printf '{}\n' >"$tmp/more_docs.json" ;;
 	fetch more_docs '.' read_more_docs
 	;;
 esac
+
+# Do not classify tags as lost from a partial folder inventory. An empty
+# exact result leaves every candidate unchecked and disables the fix.
+: >"$tmp/gone_tags"
+cut -f2 "$tmp/sessions" | sort -u >"$tmp/session_dirs"
+comm -13 "$tmp/dirs" "$tmp/session_dirs" >"$tmp/others" || fail "cannot compare session folders"
+scanned=0
+while IFS= read -r d; do
+	if [ $((scanned % JOBS)) -eq 0 ] && ! docs_budget; then
+		: >"$tmp/incomplete"
+		break
+	fi
+	scanned=$((scanned + 1))
+	if [ -d "$d" ]; then
+		tag_of "$d"
+	elif [ "$act" = lost ]; then
+		# Only the fix draft names the old folders.
+		printf '%s\t%s\n' "$d" "project:$(basename "$d" | omp_lower)" >>"$tmp/gone_tags"
+	fi
+done <"$tmp/others" >"$tmp/other_tags"
+
+# The lost-tag candidates, tags that no live folder maps to: the memories
+# with that tag and no other one, which no session recalls.
+cut -f2 "$tmp/req_tags" "$tmp/other_tags" | sort -u | jq -R . | jq -s . >"$tmp/live.json"
+if [ -e "$tmp/incomplete" ]; then
+	printf '{}\n' >"$tmp/exact.json"
+else
+	jq -r -s --slurpfile live "$tmp/live.json" '
+		($live[0] | map({ key: ., value: true }) | from_entries) as $is
+		| .[] | select(.count > 0 and ($is[.tag] | not)) | "\(.tag)\t/memories/list?tags=\(.tag | @uri)&tags_match=exact&limit=1"' \
+		"$tmp/tags" >"$tmp/exact.list"
+	fetch exact '.total | select(type == "number" and . >= 0 and floor == .)'
+fi
 
 jq -R 'split("\t") | select(length == 3)' "$tmp/req_tags" | jq -s . >"$tmp/req_tags.json"
 jq -R 'split("\t") | select(length == 5) | { dir: .[0], id: .[1], at: (.[2] | tonumber), title: .[4] }' "$tmp/due" | jq -s . >"$tmp/due.json"
@@ -664,6 +696,13 @@ fi
 
 # --- The answer. No project could refresh: preserve the last snapshot.
 if jq -e '[.dirs[] | select(.needed)] | length > 0 and all(.unavailable)' "$tmp/picture.json" >/dev/null; then
+	if [ ! -s "$tmp/win.each" ]; then
+		for reason in "$tmp"/win/*.why; do
+			[ -s "$reason" ] || continue
+			fail "no project answered the document checks: $(head -n 1 "$reason")"
+		done
+		[ -e "$tmp/win/slots" ] || fail "no project answered the document checks: the deadline passed before the first read"
+	fi
 	fail "no project answered the document checks"
 fi
 jq -c --argjson chip "$chip" --arg window "$window" '

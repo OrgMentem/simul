@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.3
+
+- Hindsight now checks your current projects before it looks for lost tags in past session folders. A slow search for lost tags no longer uses up the time for project checks.
+
 ## Changes in 0.502.2
 
 - Prompt marks stay in place when you click or tap them. They appear and fade with the scrollbar.

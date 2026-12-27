@@ -199,29 +199,17 @@ jq -e --arg w "$w" --argjson now "$now" '.dirs as $d |
 	|| fail "missed: $(jq -c --arg w "$w" '.dirs | with_entries(select(.key | test("/(simul|wt|ran)$")))' "$out")"
 echo "ok   missed sessions: idle, recent, with a prompt and no document; not a running, empty, old or other folder's session"
 
-# The mtime of a session file with GNU stat, whose -f (filesystem status)
-# prints to stdout before it fails on the format, and with a BSD stat
-# without -c.
-for kind in gnu bsd; do
-	mkdir -p "$tmp/$kind"
-	cat >"$tmp/$kind/stat" <<SH
-#!/bin/sh
-case "$kind \$1" in
-"gnu -c" | "bsd -f") exec date -r "\$3" +%s ;;
-"gnu -f") printf '  File: "%s"\n    ID: 1000004 Namelen: 255 Type: ext2/ext3\n' "\$3"
-	echo "stat: cannot read file system information for '\$2': No such file or directory" >&2 ;;
-*) echo "stat: illegal option -- \${1#-}" >&2 ;;
-esac
-exit 1
-SH
-	chmod +x "$tmp/$kind/stat"
-	run "stat_$kind" PATH="$tmp/$kind:$tmp/bin:/usr/bin:/bin" -- "$req"
-	ok "stat_$kind"
-	jq -e --arg w "$w" '.dirs as $d | ($d["\($w)/simul"].lines.missed | map(.key)) == ["s-missed"]
-		and ($d["\($w)/ran"].lines.missed | map(.key)) == ["s-ran"]' "$tmp/run/stat_$kind.out" >/dev/null \
-		|| fail "$kind stat: $(jq -c '.dirs | map_values(.lines.missed)' "$tmp/run/stat_$kind.out")"
-done
-echo "ok   missed sessions with GNU stat and with a BSD stat"
+# The session title is optional. A user message after the header still
+# makes a session eligible, even when it comes after an assistant message.
+session s-untitled "" "$w/ran" 14400
+printf '%s\n' '{"type":"message","message":{"role":"assistant"}}' '{"type":"message","message":{"role":"user"}}' >>"$s/-ran/x_s-untitled.jsonl"
+touch -t "$(stamp $((now - 14400)))" "$s/-ran/x_s-untitled.jsonl"
+run untitled -- "$req"
+ok untitled
+jq -e --arg d "$w/ran" '.dirs[$d].lines.missed | map([.key,.text]) == [["s-untitled","Untitled session"],["s-ran","Ran here"]]' \
+	"$tmp/run/untitled.out" >/dev/null || fail "missing an untitled session with a later prompt"
+rm "$s/-ran/x_s-untitled.jsonl"
+echo "ok   an untitled idle session with a later prompt counts as missed"
 
 jq -e --arg w "$w" '.dirs as $d |
 	($d["\($w)/simul"].lines.models == [{ key: "project-decisions-simul", text: "Project Decisions", sub: "refreshed 1h ago" }])
@@ -448,6 +436,29 @@ ok splitbad
 jq -e --arg d "$w/Big" '.dirs[$d] | .vals.split == null and .lines.split == null and .items[0].text == "Split tag check incomplete"' \
 	"$tmp/run/splitbad.out" >/dev/null || fail "unchecked split tag"
 echo "ok   incomplete lost and split checks hide only the affected drafts"
+
+# Expire the optional budget after the fallback newest document read.
+# A session folder outside the request must not turn into a lost tag.
+mkdir "$tmp/clock"
+cat >"$tmp/clock/date" <<'SH'
+#!/bin/sh
+if [ "$1" = +%s ] && grep -q 'tags=project%3Abig&limit=1$' "$HS_STUB_LOG"; then
+	echo $(( $(/bin/date +%s) + 60 ))
+else
+	exec /bin/date "$@"
+fi
+SH
+chmod +x "$tmp/clock/date"
+run budget PATH="$tmp/clock:$tmp/bin:/usr/bin:/bin" -- "$req"
+ok budget
+jq -e --arg w "$w" '
+	.dirs["\($w)/simul"].vals.missed == 1 and .dirs["\($w)/Big"].vals.last != null
+	and .totals[4].value == "0+" and .totals[4].tone == "warn"
+	and [.actions[].kind] == ["refresh"]
+' "$tmp/run/budget.out" >/dev/null || fail "an expired tag scan changed project facts or gave a false lost count"
+run firstpage HS_STUB_TIMEOUT='/operations?status=pending' -- "$req"
+refused firstpage "reading the queued operations failed"
+echo "ok   current projects refresh before the lost-tag scan; a failed shared bank read still fails the run"
 
 # Oversized context models cannot displace the other projects.
 jq '.models[0].name = ("x" * 600000)' "$data" >"$tmp/large.json"

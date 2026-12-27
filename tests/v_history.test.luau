@@ -55,7 +55,7 @@ local function card(title: string, live: any, given: any?): Card
 		-- Tern refuses a whole view for it.
 		local twice = Fake.duplicate_key(U.div("", self.kids)) or Fake.duplicate_key(U.div("", { body }))
 		if twice ~= nil then check("no two children of a node have the same key", false, twice) end
-		self.box = { p = body.p, c = { U.node("scroll", { key = "inner", stick = "end" }, body.c) } }
+		self.box = U.el("div", body.p, { U.node("scroll", { key = "inner", stick = "end" }, body.c) })
 		V.boxed(ctx, self.agent, self.box)
 		self.last_body = body
 		V.after(self.hands(), self.path, body)
@@ -82,8 +82,8 @@ local function card(title: string, live: any, given: any?): Card
 		return self.draw()
 	end
 	-- A report of Tern's: the text's start is `top` over the box's.
-	function self.scroll(top, height)
-		local _, again = V.scrolled(self.ui, self.agent, { top = top, content = { h = height or 2000 }, view = { h = HIGH } }, "x." .. self.path .. "." .. self.body.p.key .. ".inner")
+	function self.scroll(top, height, width)
+		local _, again = V.scrolled(self.ui, self.agent, { top = top, content = { h = height or 2000 }, view = { h = HIGH, w = width or 500 } }, "x." .. self.path .. "." .. self.body.p.key .. ".inner")
 		if again then self.draw() end
 	end
 	-- Time goes on: the timers run, and the scroll that a join asked for is told.
@@ -149,10 +149,24 @@ do
 	check("your older turns join over it, in the same box", body.p.key == key and string.match(numbers(body), "26$") ~= nil)
 	check("a part of them at first", #turns(body) <= V.JOIN)
 	local n = #turns(body)
+	c.scroll(7020, 9000)
+	local marks = Fake.by_class(c.box, "ar-hist-tick")
+	local weight = 0
+	for _, tick in marks do weight += tick.p.grow end
+	check("the newest prompt starts one measured reply from the end of the scrollbar",
+		#marks == n + 1 and Fake.has_class(marks[#marks], "is-cur") and math.abs(marks[#marks].p.grow / weight - 1980 / 9000) < 0.001)
 	c.scroll(200, 9000)
 	body = c.settle()
 	check("and more as you come near the first one", #turns(body) > n and string.match(numbers(body), "^1 ") ~= nil and body.p.key == key)
 	check("in order, each once", numbers(body) == "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26", numbers(body))
+	marks = Fake.by_class(c.box, "ar-hist-tick")
+	check("a backward join adds only the prompts and spaces them by the lengths of the turns",
+		#marks == 27 and marks[1].p.grow ~= marks[2].p.grow and not Fake.has_class(marks[27], "is-cur"))
+	c.scroll(3000, 9000)
+	local reading = Fake.by_class(c.box, "is-cur")[1]
+	c.scroll(5500, 9000)
+	check("a drag between old turns moves the reading mark without a step",
+		reading ~= nil and Fake.by_class(c.box, "is-cur")[1].p.key ~= reading.p.key)
 	check("the text reports where it rests, and a long reply does not follow its end", c.box.c[1].p.report == true and c.box.c[1].p.stick == nil)
 	check("an old turn has one line for its work, not the steps", has(body, "Worked 1m · ") and not has(body, "drift.sql"))
 	check("a short reply rests at its end", (function()
@@ -174,6 +188,8 @@ do
 	check("a note says what came since, and how the newest reply begins", note ~= nil and has(note, "W1, W2, W3 · 3 messages · 5m ago") and has(note, "All three checks are done"))
 	body = c.act("hist-side", "7:3")
 	check("the line opens in its place", has(body, "The build is clean in all nine languages.") and body.p.key == "body")
+	c.settle()
+	check("agents who write after your prompt do not get marks of their own", #Fake.by_class(c.box, "ar-hist-tick") == 3)
 	body = c.act("hist-since", "7")
 	check("the note leads to what came since, with the turn before it", body.p.key ~= "body" and Fake.by_key(body, "mine") ~= nil and Fake.has_class(began(body)[1], "ar-hist-lead"))
 end
@@ -183,7 +199,110 @@ do
 	local c = card("W3: Tests", { prompt = "[LEAD session] Run the release tests.", started = NOW - 60, text = "Done." })
 	c.draw()
 	check("a worker's card steps through its lead's messages", numbers(c.settle()) == "1 2 3")
+	check("a conversation between agents has no prompt marks", Fake.by_key(c.box, "marks") == nil)
 	check("and rests at the newest", c.box.c[1].p.stick == "end")
+	local direct = card("W3: Tests", { prompt = "Run my tests too.", started = NOW - 60, text = "Done." })
+	direct.draw()
+	direct.settle()
+	local ticks = Fake.by_class(direct.box, "ar-hist-tick")
+	local strip = Fake.by_key(direct.box, "marks")
+	check("the first prompt you send to a worker starts below its lead's messages",
+		#ticks == 1 and strip ~= nil and strip.c ~= nil and strip.c[1] ~= ticks[1] and strip.c[1].p.grow > 0)
+end
+
+-- The scrollbar uses the same boundaries to place the marks and read the
+-- one at the top. Two equally weighted old turns need not be equally tall.
+do
+	local function pair(id: string, first: string, second: string, live: any?)
+		local own = live or ledger
+		local index = { schema = 2, session = "s1", last = "u3", turns = {}, pages = { { id = id, first = 1, last = 3, bytes = 22000 } } }
+		local page = {}
+		for n, text in { first, second, own.prompt } do
+			local at = own.started - (3 - n) * 200
+			index.turns[n] = { n = n, id = "u" .. n, at = at, who = "you", head = string.sub(text, 1, 140), steps = 0, edits = 0, page = id }
+			table.insert(page, { k = "prompt", n = n, id = "u" .. n, at = at, who = "you", text = text })
+			table.insert(page, { k = "text", n = n, id = "t" .. n, text = LONG, full = true })
+		end
+		return card("MARKS", own, { session = "s1", index = index, pages = { [id] = page }, wanted = {}, ran = true })
+	end
+	local function ticks(c) return Fake.by_class(c.box, "ar-hist-tick") end
+	local function newest_start(c)
+		local t = ticks(c)
+		return (t[1].p.grow + t[2].p.grow) / (t[1].p.grow + t[2].p.grow + t[3].p.grow)
+	end
+	local c = pair("reflow", "First", "Second")
+	c.draw()
+	c.scroll(0, 1200)
+	c.settle()
+	c.scroll(1200, 2400)
+	check("the measured newest prompt is halfway down", math.abs(newest_start(c) - 0.5) < 0.001)
+	c.scroll(2300, 3600, 300)
+	check("a narrower view does not count all wrapped lines against the newest turn", math.abs(newest_start(c) - 2 / 3) < 0.05)
+	c.act("hist-to", "7:2")
+	c.scroll(200, 2600)
+	c.scroll(300, 2600)
+	check("reading down after a jump cannot move the highlight above the jump", Fake.has_class(ticks(c)[2], "is-cur"))
+
+	c = pair("widen", "First", "Second", { prompt = "Third", started = NOW - 60, text = "Done." })
+	c.draw()
+	c.scroll(0, HIGH)
+	c.settle()
+	c.scroll(2500, 2500 + HIGH)
+	c.scroll(900 - HIGH, 900, 800)
+	check("at the bottom after widening, a short newest turn still fills its viewport",
+		Fake.has_class(ticks(c)[3], "is-cur") and math.abs(newest_start(c) - (900 - HIGH) / 900) < 0.001)
+
+	c = pair("append", "First", "Second", { prompt = "Third", started = NOW - 60, text = "Working." })
+	c.agent.state, c.kind = "working", "ar-card-body ar-s-body"
+	c.draw()
+	c.act("hist-to", "7:2")
+	c.scroll(400, 1800)
+	c.live.text = LONG
+	c.draw()
+	c.scroll(500, 3800)
+	check("a reply growing below the jump leaves the second prompt at its measured start",
+		Fake.has_class(ticks(c)[2], "is-cur") and math.abs(ticks(c)[1].p.grow - 400) < 0.01)
+
+	local big = string.rep("A long prompt. ", 530)
+	c = pair("folded", big, big)
+	c.draw()
+	c.settle()
+	local before = ticks(c)
+	c.act("hist-fold", "7:1.1p")
+	local after = ticks(c)
+	check("only the expanded prompt occupies its full height",
+		before[1].p.grow == before[2].p.grow and after[1].p.grow > 2 * after[2].p.grow)
+
+	c.act("hist-to", "7:2")
+	c.scroll(1500, 2800)
+	c.act("hist-fold", "7:2.1p")
+	c.scroll(0, 3900)
+	check("the first drag after unfolding a prompt can reach the previous turn",
+		Fake.has_class(ticks(c)[1], "is-cur") and math.abs(ticks(c)[1].p.grow - 1500) < 0.01)
+
+	c = pair("answered", "First", "Second", { prompt = big, text = LONG, started = NOW - 600,
+		answers = { { question = "Ready?", answer = "Yes" } }, answers_at = NOW - 500 })
+	c.draw()
+	c.scroll(0, 1000)
+	c.settle()
+	c.scroll(2000, 3000)
+	c.scroll(1700, 3000)
+	check("the original prompt above an answer belongs to the newest mark",
+		newest_start(c) < 1700 / 3000 and Fake.has_class(ticks(c)[3], "is-cur"))
+
+	c = pair("sender", "[PLAN session] Run the checks.", "My question")
+	c.draw()
+	c.settle()
+	check("a sender prefix still excludes an agent message when the index says you", #ticks(c) == 2 and ticks(c)[1].p.key == "t2")
+
+	c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	c.scroll(0, 9100)
+	local first = ticks(c)[1].p.key
+	c.settle()
+	check("a join above the top keeps the reading mark without another report",
+		ticks(c)[1].p.key ~= first and Fake.by_class(c.box, "is-cur")[1].p.key == first)
 end
 
 -- No index yet, or one from before this turn: the card as it was.
@@ -418,6 +537,12 @@ do
 	check("a jump draws nearby turns in both directions at once", string.find(numbers(body), "^1 2 3 4 5 6 7 8") ~= nil and string.match(numbers(began(body)[1]), "^5 ") ~= nil, numbers(body))
 	c.settle()
 	c.scroll(1800, 6400)
+	local before, total = 0, 0
+	for i, tick in Fake.by_class(c.box, "ar-hist-tick") do
+		if i < 5 then before += tick.p.grow end
+		total += tick.p.grow
+	end
+	check("a jump puts the fifth mark at the measured start of turn five", math.abs(before / total - 1800 / 6400) < 0.001)
 	-- A report sent before the two rapid steps arrives after both of them.
 	V.scrolled(c.ui, c.agent, { top = 0, content = { h = 6400 }, view = { h = HIGH } }, old)
 	body = c.act("hist-step", nil, 1)
@@ -470,6 +595,11 @@ do
 	c.act("hist-step", nil, -1)
 	check("a step up from a short one goes to the turn before", st.at == total - 1, tostring(st.at))
 	c, st, total = runs(900)
+	c.scroll(4500, 4900)
+	check("scrolling up inside a running turn keeps its mark", Fake.by_class(c.box, "is-cur")[1].p.key == "t" .. total)
+	c.scroll(3920, 4900)
+	check("scrolling past that prompt lights the previous mark", Fake.by_class(c.box, "is-cur")[1].p.key == "t" .. (total - 1))
+	c.scroll(4600, 4900)
 	c.act("hist-step", nil, -1)
 	check("from one that is higher than its box, first to its start", st.at == total and st.began, tostring(st.at))
 	c.act("hist-step", nil, -1)
@@ -557,6 +687,9 @@ do
 	c.act("hist-to", "7:1")
 	local body = c.settle()
 	check("a jump to its first turn does not draw all that follows", #turns(body) <= V.JOIN + 3 and numbers(body) ~= "" and not has(body, "Turn 300"))
+	local marks = Fake.by_class(c.box, "ar-hist-tick")
+	check("the scrollbar covers this page, without a mark for the absent newest turn",
+		#marks == #turns(body) and Fake.has_class(marks[1], "is-cur"))
 	c.scroll(3000, 3400)
 	check("the next ones come as you read on", #turns(c.settle()) > V.JOIN + 3)
 	check("the first drag from the start releases that turn", c.ui.history.cards[7].at == nil)

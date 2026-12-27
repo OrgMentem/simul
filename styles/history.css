@@ -14,7 +14,7 @@
 		--hb: 22px; --hp: 28px; --hh: calc(var(--hb) + var(--hp)); --hg: 8px;
 		/* Its text gives the box no height: where that was its height (a phone on its
 		   side, a project's page), it is what such a box is high at most. */
-		height: var(--_2);
+		position: relative; height: var(--_2);
 		&.has-pill { --hb: 52px; }
 		&.ar-s-body { --hg: 2px; }
 		&.ar-card-scroll { --hg: 0px; height: var(--_5); }
@@ -32,6 +32,20 @@
 				/* Its text lies under the context line's press area, the note over it. */
 				& > :is(.ar-hist-from, .ar-hist-mine) { z-index: auto; }
 			}
+		}
+		/* The thumb still owns the whole hit area. The ticks stay put when it fades. */
+		& > .ar-hist-marks {
+			position: absolute; inset: 9px 3px 10px auto; width: 7px; z-index: 1; pointer-events: none;
+			display: none; flex-direction: column;
+			& > div { position: relative; flex-basis: 0; min-height: 0; }
+			& > .ar-hist-tick::before {
+				content: ''; position: absolute; right: 0; top: 0; width: 5px; height: 2px; border-radius: 999px; background: var(--t3);
+			}
+			& > .is-cur::before { width: 7px; background: var(--accent); }
+		}
+		& > .can {
+			& + .ar-hist-marks:not(.is-short), &:has(> .sf-scroll-view.down) + .ar-hist-marks { display: flex; }
+			&:has(+ .ar-hist-marks) > .sf-scroll-bar > .sf-scroll-thumb { background: rgb(from var(--t1) r g b / 24%); }
 		}
 		& .sf-scroll-jump { display: none; }
 		/* The field behind the text while you type (cards.css) adds no gap. */

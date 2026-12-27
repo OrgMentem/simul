@@ -908,6 +908,11 @@ do
 	local first, last = Sheets.page_bounds(sctx)
 	check("Replies cursor runs from its first settings row to the add line", first == rows_by_name.return_key and last == #Sheets.SETTINGS + #C.ACTIONS + 1 and sctx.ui.sheet.sel == first)
 	check("the settings sheet has Alerts, Replies, Display and Projects", table.concat(Sheets.PAGES, ",") == "Alerts,Replies,Display,Projects")
+	Sheets.select_page(sctx, Sheets.DISPLAY)
+	first, last = Sheets.page_bounds(sctx)
+	check("Display: the Phone group keeps both switches in keyboard reach",
+		Fake.by_key(tabs[Sheets.DISPLAY], "g-phone") ~= nil and first <= rows_by_name.bar_hide and last == rows_by_name.phone_return
+			and row_switch(rows_by_name.bar_hide) ~= nil and row_switch(rows_by_name.phone_return) ~= nil)
 	Sheets.select_page(sctx, Sheets.PROJECTS)
 	local projects = Sheets.render(sctx)
 	first, last = Sheets.page_bounds(sctx)

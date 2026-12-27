@@ -455,7 +455,6 @@ local function read_settings(raw: any): C.Settings
 		palette = base.palette,
 		snooze_alert = base.snooze_alert,
 		snooze_return = base.snooze_return,
-		thumb = base.thumb,
 		key_hints = base.key_hints,
 		start_budget = base.start_budget,
 		discovery = base.discovery,
@@ -495,7 +494,7 @@ local function settings_sig(s: C.Settings): string
 		tostring(s.return_key),
 		tostring(s.classify_model),
 		tostring(s.project_root),
-		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.thumb), tostring(s.key_hints),
+		tostring(s.palette), tostring(s.snooze_alert), tostring(s.snooze_return), tostring(s.key_hints),
 		tostring(s.start_budget), tostring(s.discovery),
 		actions_sig(s.actions), map_sig(s.logos), map_sig(s.colors), map_sig(s.pins), map_sig(s.primary),
 		map_sig(s.display_names), map_sig(s.mark_kinds), map_sig(s.mark_icons),
@@ -7682,8 +7681,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		else
 			close_search(roster, true)
 		end
-	elseif act == "row-thumb" then
-		toggle_setting(roster, "thumb", value)
 	elseif act == "row-note" then
 		-- Another window's line in the view switch's hold: news only.
 	elseif act == "edit" then
@@ -9454,7 +9451,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 		SphereView.mode.sync(spheres, ctx)
 		local board = Projects.render(ctx)
 		local app = U.div("ar-app sph-app sph-view" .. (if ctx.settings.bar_hide then " is-barless" else "")
-			.. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. C.pane_class((C.desk(ui))),
+			.. C.pane_class((C.desk(ui))),
 			{ U.div("ar-body", { board }, "body"), SphereView.bar(spheres) }, "app")
 		if ui.vm_sort_open then app.p.actions = { click = "pop-close" } end
 		local reveal = SphereView.tour(spheres, app)
@@ -9552,9 +9549,8 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	end
 	-- The region is the path's first segment ("main.app…"), as in the Desk
 	-- prototype: the wrapping col carries no key of its own.
-	-- The `thumb` setting at `left` mirrors the one row and the rail (top.css,
-	-- rail.css); `bar_hide` hides Tern's phone top bar (base.css).
-	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. (if rewinding ~= nil then " has-rewind" else "") .. NewView.app_class(ctx) .. (if ctx.settings.thumb == "left" then " is-thumb-left" else "") .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
+	-- `bar_hide` hides Tern's phone top bar (base.css).
+	local class = C.root_class(ui, ctx.list) .. (if new_form then " has-new-form" else "") .. (if page ~= nil then " has-page" else "") .. (if rewinding ~= nil then " has-rewind" else "") .. NewView.app_class(ctx) .. (if ctx.settings.bar_hide == true then " is-barless" else "") .. require("./lib/arrival").root_class(ctx) .. C.pane_class((C.desk(ui)))
 	if kit then class ..= " is-kit" end
 	if page == nil and not kit and not new_form then class ..= require("./lib/text_leave").root_class(ui, ctx.list) end
 	-- The phone's keyboard goes down after the field let go (lib/text_leave.luau).

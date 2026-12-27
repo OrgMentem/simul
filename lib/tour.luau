@@ -69,7 +69,7 @@ local TOUCH: { Step } = {
 	{ title = "Find", body = { "Tap ", { icon = "search" }, " and type an agent name, project name, or folder path. Results update as you type." } },
 	{ title = "New agent", body = { "Tap ", { icon = "plus" }, " to choose a project for a new agent." } },
 	{ title = "Arena and settings", delta = true, body = {
-		"Tap this button to open Arena. Touch and hold it to open Settings, move the controls to the other side, or show the tour again.",
+		"Tap this button to open Arena. Touch and hold it to open Settings or show the tour again.",
 	} },
 }
 
@@ -359,7 +359,7 @@ local function card(s: State, mode: string?, inside: boolean, touch: boolean): a
 end
 
 -- The foot row's control with `class` and without `but` (a touch layout
--- shows the row's phone set: the projects toggle, find, ＋, the lane toggle).
+-- shows the row's phone set: the lane toggle, ＋, find, the projects toggle).
 local function control(row: any, class: string, but: string?): any
 	for _, child in row.c or {} do
 		if has(child, class) and (but == nil or not has(child, but)) then

@@ -235,8 +235,8 @@
 /* The away banner (0.387.0, `arrival_banner` at everywhere; lib/arrival.luau
    Arrival.away_node): where the needs-you lane is out of sight, a callout
    over the one row at the control that opens Needs you, its point turned
-   down at it: the Mac's Agents tab (left), the phone's lane toggle (the
-   thumb's side). The owner chose it (design A) from three on 2026-12-12. It
+   down at it: the Mac's Agents tab or the phone's lane toggle on the left.
+   The owner chose it (design A) from three on 2026-12-12. It
    takes the lane banner's box, in a holder of its own, a full-round edge in
    the reason's tone and the hold's line inside the edge. */
 .sf-region.sf-region {
@@ -262,48 +262,27 @@
 }
 .ar-ld-ban.is-aw:not(.is-out) { animation: ar-xa 380ms cubic-bezier(0.2, 0.9, 0.3, 1) both; }
 @keyframes ar-xa { 0% { opacity: 0; transform: translateY(14px) scale(0.96); } }
-/* One lane at a time (the phone, a narrow pane, a short window): at the
-   lane toggle's needs-you half, on the thumb's side. Arena's toggle is two
-   glyphs; the agents view's lights the lane shown, so its needs half sits
-   further in. Two equal blocks: no sheet here uses a media list. */
+/* Needs is first in the toggle except in Idle. A narrow Mac window
+   also has a 44 px Settings button and an 8 px gap before the toggle. */
+html:not(.tn-touch) .ar-aw { --_ns: 52px; }
+.ar-app.is-lane-idle .ar-aw.is-lanes { --_ni: 55px; }
 @media (max-width: 640px) {
-	.sf-region.sf-region {
-	& .ar-aw {
-		left: auto;
-		right: 8px;
-		width: min(360px, calc(100% - 16px));
-		& > .ar-ld-ban::after { left: auto; right: 61px; }
-	}
-	& .ar-aw.is-lanes {
-		display: block;
-		& > .ar-ld-ban::after { right: 116px; }
-	}
-	& .ar-app.is-thumb-left .ar-aw {
+	/* + short: tools/short_css.py */
+	.sf-region.sf-region .ar-aw {
 		left: 8px;
-		right: auto;
-		& > .ar-ld-ban::after { left: 61px; right: auto; }
-		&.is-lanes > .ar-ld-ban::after { left: 116px; }
-	}
+		width: min(360px, calc(100% - 16px));
+		& > .ar-ld-ban::after { left: calc(20px + var(--_ns, 0px) + var(--_ni, 0px)); }
+		&.is-lanes { display: block; }
 	}
 }
+/* short copy (tools/short_css.py) */
 @media (max-height: 500px) {
-	.sf-region.sf-region {
-	& .ar-aw {
-		left: auto;
-		right: 8px;
-		width: min(360px, calc(100% - 16px));
-		& > .ar-ld-ban::after { left: auto; right: 61px; }
-	}
-	& .ar-aw.is-lanes {
-		display: block;
-		& > .ar-ld-ban::after { right: 116px; }
-	}
-	& .ar-app.is-thumb-left .ar-aw {
+	.sf-region.sf-region .ar-aw {
 		left: 8px;
-		right: auto;
-		& > .ar-ld-ban::after { left: 61px; right: auto; }
-		&.is-lanes > .ar-ld-ban::after { left: 116px; }
-	}
+		width: min(360px, calc(100% - 16px));
+		& > .ar-ld-ban::after { left: calc(20px + var(--_ns, 0px) + var(--_ni, 0px)); }
+		&.is-lanes { display: block; }
 	}
 }
+/* end short copy */
 

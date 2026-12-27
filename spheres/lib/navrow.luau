@@ -59,7 +59,7 @@ function Nav.arena_button(current: string, lit: boolean, phone: boolean, action:
 	return U.el("button", U.slide({
 		key = key, class = "ar-row-lane ar-arena-toggle " .. (if phone then "ar-row-lt ar-row-pt" else "ar-row-tabs ar-row-pivot")
 			.. (if not lit then " is-off" else "") .. (if dot then " has-dot" else ""),
-		title = title .. (if hold then " · Touch and hold for Settings, control placement, and the tour" else ""),
+		title = title .. (if hold then " · Touch and hold for Settings and the tour" else ""),
 		attrs = { ["aria-label"] = title }, actions = { click = action(target), hold = hold },
 	}), kids)
 end

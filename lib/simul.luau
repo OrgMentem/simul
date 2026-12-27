@@ -1730,9 +1730,6 @@ export type Settings = {
 	-- 0.79.0 (Contracts.CHOICES): snooze's alert time and what happens then.
 	snooze_alert: string?,
 	snooze_return: string?,
-	-- 0.84.0 (Contracts.CHOICES): the side of the one row's lane toggle and
-	-- of the lane rail on a narrow screen.
-	thumb: string?,
 	-- 0.168.0: on the phone, Tern's own top bar goes while the roster is on
 	-- screen (base.css, root class `is-barless`); on by default since 0.169.0.
 	bar_hide: boolean,
@@ -1760,7 +1757,7 @@ export type Settings = {
 -- Settings from what `tern.kv` holds: known keys of the right type, else the
 -- defaults.
 function simul.settings(raw: any): Settings
-	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, remote_messages = false, bar_hide = true, phone_return = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", thumb = "right", key_hints = "learn", start_budget = "32000", discovery = "off" }
+	local out: Settings = { sound = false, all_windows = false, other_lanes = "normal", auto_dismiss = false, ask_marks = true, update_check = true, update_auto = false, keep_awake = true, remote_messages = false, bar_hide = true, phone_return = true, follow_focus = true, arrival_banner = "everywhere", tern_banners = "hide", return_key = "auto", classify_model = Contracts.CLASSIFY.model, palette = "signal", snooze_alert = "5", snooze_return = "stay", key_hints = "learn", start_budget = "32000", discovery = "off" }
 	if type(raw) ~= "table" then
 		return out
 	end
@@ -1769,7 +1766,6 @@ function simul.settings(raw: any): Settings
 	out.palette = Contracts.read_choice("palette", raw.palette)
 	out.snooze_alert = Contracts.read_choice("snooze_alert", raw.snooze_alert)
 	out.snooze_return = Contracts.read_choice("snooze_return", raw.snooze_return)
-	out.thumb = Contracts.read_choice("thumb", raw.thumb)
 	-- Before 0.394, Compact and desktop Spotlight could both be on.
 	out.other_lanes = if raw.other_lanes ~= nil then Contracts.read_choice("other_lanes", raw.other_lanes)
 		elseif raw.quiet == true then "compact"

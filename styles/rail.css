@@ -92,7 +92,7 @@
 }
 .ar-rail {
 	position: absolute;
-	right: 0;
+	left: 0;
 	top: 44px;
 	bottom: 24px;
 	width: 14px;
@@ -103,8 +103,15 @@
 	z-index: 6;
 }
 .ar-app {
-	& .ar-lane.has-rail .ar-lane-body.ar-lane-body {
-		scrollbar-width: none;
+	/* Only a lane with a rail trades its right scrollbar gutter for a
+	   left rail gutter. Keep the header aligned with the cards. */
+	& .ar-lane.has-rail {
+		& > .ar-lhead { margin: 0 8px 0 14px; }
+		& > .ar-lane-body {
+			padding-left: 14px;
+			padding-right: 8px;
+			scrollbar-width: none;
+		}
 	}
 	/* Auto margins centre without pushing pips above the top. */
 	& .ar-rail.ar-rail {
@@ -123,7 +130,7 @@
 			display: flex;
 			flex: 1 1 0;
 			justify-content: center;
-			width: 14px;
+			width: 100%;
 			min-height: 6px;
 			max-height: 56px;
 			padding: 1.5px 0;
@@ -231,26 +238,20 @@
 	}
 }
 
-/* Narrow and short windows. Tern ignores comma-separated media queries, so
-   the rules the upright phone and the short window share sit in a marked
-   width block, and tools/short_css.py writes their short copy after it. The
-   left thumb's rules (0.84.0: mirrored, the bar at the edge) sit beside the
-   right thumb's: `.ar-app.is-thumb-left` gives them more specificity, so only
-   their order among themselves counts, and it is the order of the blocks. */
-
-/* 521-640px: rail at the lane top; thumb gutter. */
+/* One lane, no header. Keep the whole tap target outside the card so
+   a drag or a press on the first word always reaches the message. */
 @media (max-width: 640px) {
 	/* + short: tools/short_css.py */
 	.ar-rail {
 		top: 0;
 		width: 22px;
 	}
-	.ar-app .ar-rail-pip.ar-rail-pip {
-		width: 22px;
-	}
 	.ar-rail-trk {
 		left: 6.5px;
 		right: 6.5px;
+	}
+	.ar-app .ar-lane.has-rail > .ar-lane-body {
+		padding-left: 28px;
 	}
 }
 /* short copy (tools/short_css.py) */
@@ -259,163 +260,33 @@
 		top: 0;
 		width: 22px;
 	}
-	.ar-app .ar-rail-pip.ar-rail-pip {
-		width: 22px;
-	}
 	.ar-rail-trk {
 		left: 6.5px;
 		right: 6.5px;
 	}
-}
-/* end short copy */
-
-@media (max-width: 640px) {
-	.ar-app {
-		& .ar-lane.has-rail .ar-lane-body.ar-lane-body {
-			padding-right: 28px;
-		}
-		&.is-thumb-left .ar-rail {
-			right: auto;
-			left: 0;
-		}
-		&.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
-			padding-left: 28px;
-			padding-right: 8px;
-		}
-	}
-}
-/* Phone (docs/guide/phone.md): rail in the 10px padding, bar 3px in (a tap
-   past it reaches Tern). Left thumb: Tern keeps the screen's left 20px for
-   its back swipe, so the rail is wider and taps land at x 20 to 42. */
-@media (max-width: 520px) {
-	/* + short: tools/short_css.py */
-	.ar-app {
-		& .ar-rail-pip {
-			&.ar-rail-pip {
-				justify-content: flex-end;
-				padding: 1.5px 3px 1.5px 0;
-			}
-			/* The open 6 px bar sits 3 px off the edge: clear its width. */
-			&.is-open > .ar-rail-trk {
-				border-left-width: 0;
-				border-right-width: 3px;
-			}
-		}
-		&.ar-app.is-thumb-left .ar-rail-pip {
-			width: 100%;
-			justify-content: flex-start;
-			padding: 1.5px 0 1.5px 3px;
-		}
-		/* The sleeve round the bar at the edge. */
-		& .ar-rail-trk {
-			left: auto;
-			right: 0;
-			width: 9px;
-		}
-		&.is-thumb-left {
-			& .ar-rail-trk {
-				left: 0;
-				right: auto;
-			}
-			& .ar-rail-pip.is-open > .ar-rail-trk {
-				border-left-width: 3px;
-				border-right-width: 0;
-			}
-		}
-	}
-}
-/* short copy (tools/short_css.py) */
-@media (max-height: 500px) {
-	.ar-app {
-		& .ar-rail-pip {
-			&.ar-rail-pip {
-				justify-content: flex-end;
-				padding: 1.5px 3px 1.5px 0;
-			}
-			/* The open 6 px bar sits 3 px off the edge: clear its width. */
-			&.is-open > .ar-rail-trk {
-				border-left-width: 0;
-				border-right-width: 3px;
-			}
-		}
-		&.ar-app.is-thumb-left .ar-rail-pip {
-			width: 100%;
-			justify-content: flex-start;
-			padding: 1.5px 0 1.5px 3px;
-		}
-		/* The sleeve round the bar at the edge. */
-		& .ar-rail-trk {
-			left: auto;
-			right: 0;
-			width: 9px;
-		}
-		&.is-thumb-left {
-			& .ar-rail-trk {
-				left: 0;
-				right: auto;
-			}
-			& .ar-rail-pip.is-open > .ar-rail-trk {
-				border-left-width: 3px;
-				border-right-width: 0;
-			}
-		}
+	.ar-app .ar-lane.has-rail > .ar-lane-body {
+		padding-left: 28px;
 	}
 }
 /* end short copy */
 
-@media (max-width: 520px) {
-	.ar-app {
-		& .ar-lane.has-rail .ar-lane-body.ar-lane-body {
-			padding-right: 10px;
-		}
-		&.is-thumb-left .ar-rail {
-			width: 32px;
-		}
-		&.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
-			padding-left: 10px;
-			padding-right: 0;
-		}
-	}
-}
-/* Sideways phone: rail in the 8px side padding. */
+/* A short window has 8 px of outer padding on each side. */
 @media (max-height: 500px) {
-	.ar-lane.has-rail {
-		overflow: visible;
-	}
-	.ar-rail {
-		right: -8px;
-	}
-	.ar-app {
-		& .ar-lane.has-rail .ar-lane-body.ar-lane-body {
-			padding-right: 4px;
-		}
-		&.is-thumb-left .ar-rail {
-			right: auto;
-			left: -8px;
-			width: 26px;
-		}
-		&.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
-			padding-left: 4px;
-		}
+	.ar-app .ar-lane.has-rail > .ar-lane-body {
+		padding-left: 22px;
+		padding-right: 4px;
 	}
 }
-/* Keyboard up: rail at the right edge. */
-@media (max-width: 520px) and (max-height: 500px) {
+
+/* Upright phone, including with the keyboard up: Tern keeps the screen's
+   left 20 px for Back. Centre each pip in the tap target at x 20–42. */
+@media (max-width: 520px) {
 	.ar-rail {
-		right: 0;
+		left: 10px;
 	}
-	.ar-app {
-		& .ar-lane.has-rail .ar-lane-body.ar-lane-body {
-			padding-right: 10px;
-		}
-		&.is-thumb-left .ar-rail {
-			left: 0;
-			width: 32px;
-		}
-		&.ar-app.is-thumb-left .ar-lane.has-rail .ar-lane-body {
-			padding-left: 10px;
-			padding-right: 0;
-		}
+	.ar-app .ar-lane.has-rail > .ar-lane-body {
+		padding-left: 32px;
+		padding-right: 0;
 	}
 }
 

@@ -125,8 +125,8 @@ the lane.
 
 ### Read the rail
 
-A **Needs you** or **Working** lane shows its rail when it has an open card
-and at least two cards. Each pip marks one card, in lane order. The open
+A **Needs you** or **Working** lane shows a rail on the left when it has an
+open card and at least two cards. Each pip marks one card, in lane order. The open
 card's pip stays wide and bright. In **Needs you**, another bright pip means
 you have not seen that card since it began waiting.
 
@@ -229,6 +229,10 @@ turns stand above it in the same text: scroll up to read them. An old turn shows
 your message, the answers you gave in it, and omp's replies. The work between
 them is one line, such as **Worked 2m · 4 reads · 2 edits**; press it to see each
 step.
+
+On the right, short marks on the scrollbar show roughly where your prompts
+start. The longer mark shows the turn you are reading. As Simul loads older
+turns, their marks appear at the top.
 
 While you read an older turn, a small pill at the lower edge of the text shows
 which one it is, such as **12/27**. Its arrows go to your turn before and after

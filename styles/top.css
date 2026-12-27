@@ -189,7 +189,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .sf-region.sf-region .ar-row-cfg.has-dot::after { content: ''; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 4px; background: var(--warn); }
 
 /* ------------------------------------------- the one row (lib/v_row.luau) */
-/* At the foot at every size (user, 2026-11-21: "the desktop navrow should be bottom screen, like mobile"). Wide: the Mac's set, 34px, the base sizes below. Narrow: the phone's set, 44px, gives way to a focused field (`:has()`). `thumb` = `left` mirrors, the open row excepted. No `min-width` or comma lists in Tern media queries. */
+/* At the foot at every size (user, 2026-11-21: "the desktop navrow should be bottom screen, like mobile"). Wide: the Mac's set, 34px, the base sizes below. Narrow: the phone's set, 44px, gives way to a focused field (`:has()`). No `min-width` or comma lists in Tern media queries. */
 .ar-row { display: flex; flex: none; align-items: center; gap: 8px; padding: 7px 14px; }
 /* Edge fade, no rule over the row (user, 2026-11-28: "a small translucent
    gradient ... same as the top/bottom of a cards content sphere"): the
@@ -418,7 +418,9 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   start alignment beat this rule in focus.css. The eye sat 4 px low
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
+		/* Place the lane toggle on the left. Find and the Spheres bars
+		   keep their own order. */
+		&:not(.sph-app) > .ar-row:not(.is-open) { flex-direction: row-reverse; }
 		/* "By project" needs about 400 px of phone; "Project" fits down to 360
 		   (the long word carries .ar-row-wl, hidden below). The short word is a
 		   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
@@ -451,7 +453,9 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 		   start alignment beat this rule in focus.css. The eye sat 4 px low
 		   (user, 2026-12-13: "the eye icon is vertically misaligned"). */
 		& .ar-fc-scope.ar-fc-scope { height: 44px; margin-top: -1px; margin-bottom: -1px; align-self: center; }
-		&.is-thumb-left .ar-row:not(.is-open) { flex-direction: row-reverse; }
+		/* Place the lane toggle on the left. Find and the Spheres bars
+		   keep their own order. */
+		&:not(.sph-app) > .ar-row:not(.is-open) { flex-direction: row-reverse; }
 		/* "By project" needs about 400 px of phone; "Project" fits down to 360
 		   (the long word carries .ar-row-wl, hidden below). The short word is a
 		   block, not a flex box, so `.ar-row-fit`'s `text-align: center` holds
@@ -565,8 +569,8 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 .sf-layer[data-surface='plugin.simul.roster'] {
 	& .sf-hold-row { padding: 0 16px; font: 400 15px/1 var(--sans); }
 	& .sf-hold-lift { display: none; }
+	& .sf-hold-menu { align-self: flex-start; transform-origin: top left; }
 }
-:root:has(.ar-app.is-thumb-left) .sf-layer[data-surface='plugin.simul.roster'] .sf-hold-menu { align-self: flex-start; transform-origin: top left; }
 
 /* Find's closed sessions (0.134.0, lib/v_row.luau closed_chip): a chip in the open field before ×, "+6 closed" off, lit "6 closed" on; narrow and short keep icon and number (no new row). The closed pill's funnel gets a history mark while on. */
 .sf-region.sf-region .ar-app {

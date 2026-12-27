@@ -18,13 +18,13 @@ open card’s header to fold it and see the whole lane at normal brightness.
 
 ## Use the bottom bar
 
-- The Arena toggle returns to the last page you used in [Arena](projects-view.md).
-  In Arena, it switches between **Projects** and [**Kit**](kit.md).
-- The lane toggle switches between **Needs** and **Working**. From **Idle**
+- The lane toggle on the left switches between **Needs** and **Working**. From **Idle**
   it returns to **Needs**, and from Arena it returns to Agents. The
   numbers count cards. **Working** can also count agents from crews in
   **Needs you**. See [Read the Working count](crews.md#read-the-working-count).
 - **＋** opens the project picker for a [new agent](#new-agent).
+- The Arena toggle on the right returns to the last page you used in [Arena](projects-view.md).
+  In Arena, it switches between **Projects** and [**Kit**](kit.md).
 
 After you [close an agent](agents-view.md#open-a-card), the active half of the
 toggle becomes **Undo** for six seconds. The ring around it shows the time
@@ -43,9 +43,8 @@ Hold the toggle to see which windows need you. An open window's entry shows
 its count but does not switch windows. For a closed window, see
 [Troubleshooting](../reference/troubleshooting.md#an-agent-is-in-a-closed-window).
 
-The same menu offers **Show the tour**, **Settings**, and **Left thumb** or
-**Right thumb**. A narrow Mac window uses the same bar without the hold
-menus. Use [Simul keys](../reference/keys.md) there.
+The same menu offers **Show the tour** and **Settings**. A narrow Mac window
+uses the same bar without the hold menus. Use [Simul keys](../reference/keys.md) there.
 
 ### Find a card
 
@@ -68,6 +67,10 @@ for the drag grip.
 ![A layer's sheet in Projects](../assets/screenshots/phone-layer-sheet.png)
 
 ## Browse and open cards
+
+Tap a pip on the [rail](agents-view.md#read-the-rail) to open a card.
+The rail sits just inside the left edge, clear of Tern's back gesture.
+The card's scrollbar stays on the right.
 
 An open card scrolls its message without moving the lane. The headers above
 and below it open the previous and next cards. Its own header folds the
@@ -178,12 +181,8 @@ far up or down. The bottom bar changes with your picks.
 
 ## Settings that matter on the phone
 
-Two of the [phone settings](settings.md#phone) affect the screen edge:
-
-- When **Controls side** puts the rail on the left, tap inside the screen
-  edge to select a card. Tern uses the edge for its back gesture.
-- With **Hide Tern top bar** on, a swipe from the left edge opens Tern's
-  menu. Turn the phone upright first if it is on its side.
+With [**Hide Tern top bar**](settings.md#phone) on, a swipe from the left
+edge opens Tern's menu. Turn the phone upright first if it is on its side.
 
 Notices such as **Busy, try again** appear below the cards.
 

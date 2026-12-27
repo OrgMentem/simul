@@ -54,7 +54,7 @@ export type Input = {
 	-- Whether a local omp runs without Simul's extension, and whether this
 	-- omp profile lacks it (lib/bare_omp.luau).
 	bare: ((agent: simul.Agent, facts: C.TurnFacts?, now: number) -> boolean)?,
-	no_extension: (() -> boolean)?,
+	no_extension: ((agent: simul.Agent) -> boolean?)?,
 	-- A safe point of the window's poll (`lib/slice.luau`), called after
 	-- each agent: a build of many agents does not run past Tern's 50 ms of
 	-- Lua in one call (the user's Mac, 2026-12-15: 30 agents, 30 ms of Lua
@@ -583,6 +583,7 @@ function WModel.auto_dismissals(agents: { simul.Agent }, turns: C.Turns?, enable
 			and agent.from == "working"
 			and began ~= nil
 			and agent.restarted ~= true
+			and agent.woke ~= true
 			and agent.undrawn ~= true
 			and simul.finished(agent)
 		then
@@ -715,7 +716,7 @@ function WModel.build(input: Input): C.List?
 	local counts = { needs = 0, working = 0, idle = 0 }
 	local context_warm, context_hot = 0, 0
 	local outdated, restartable = 0, 0
-	local no_feed, fed = false, false
+	local no_feed, fed, all_missing = false, false, true
 	local oldest_idle: number? = nil
 	local named: { [string]: boolean } = {}
 	local projects = 0
@@ -802,6 +803,7 @@ function WModel.build(input: Input): C.List?
 			handing_off = agent.handing_off,
 			parked = if agent.parked == true or agent.state == "parked" then true else nil,
 			parked_state = agent.parked_state :: C.State?,
+			unlisted = agent.unlisted,
 		}
 		if input.spheres ~= nil then
 			row.spheres = input.spheres[agent.pane] or {}
@@ -879,7 +881,7 @@ function WModel.build(input: Input): C.List?
 			end
 			if cached ~= nil and cached.deadline ~= nil then
 				cached.compacts_at = Idle.at(settings, agent.cache, {
-					program = agent.program, state = agent.state, since = agent.since, tokens = row.context_tokens, model_key = row.model_key,
+					program = agent.program, state = simul.activity(agent), since = agent.since, tokens = row.context_tokens, model_key = row.model_key,
 				})
 				local plan = if settings ~= nil then settings.plan else nil
 				cached.compacts_with = if cached.compacts_at ~= nil and plan ~= nil then plan.timer[1] else nil
@@ -901,8 +903,14 @@ function WModel.build(input: Input): C.List?
 			row.compaction, row.compact_server = last.compaction, last.compact_server
 			row.model_key = last.model or row.model_key
 		end
-		-- A path on another host opens nothing here.
-		if agent.remote ~= nil then row.session_file = nil end
+		if agent.remote ~= nil then
+			-- A path on another host opens nothing here.
+			row.session_file = nil
+		elseif row.parked then
+			-- Guard pane actions with Tern's path, but copy the live feed's path when available.
+			row.parked_file = agent.omp_session_file
+			row.session_file = row.session_file or row.parked_file
+		end
 		-- The context from before any compaction stays cached until its own
 		-- deadline (cache.State `undo_until`), but Simul restores it only behind
 		-- omp's idle summary (Cold.summary): only then does the line run on
@@ -960,9 +968,14 @@ function WModel.build(input: Input): C.List?
 		local can_restart = launch ~= nil and simul.restart_blocker(agent) == nil
 		if launch ~= nil and agent.sleep ~= "asleep" then
 			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated, restartable = if can_restart then true else nil,
+				pid = launch.pid, session = if launch.file then Feed.session_id(launch.file) or launch.file else nil,
 				stops = if row.state == "idle" or agent.undrawn == true then agent.stops else nil,
 				bare = if input.bare ~= nil and input.bare(agent, facts, now) then true else nil }
-			no_feed = no_feed or row.omp.bare == true
+			if row.omp.bare then
+				no_feed = true
+				if input.no_extension ~= nil then row.omp.no_extension = input.no_extension(agent) end
+				all_missing = all_missing and row.omp.no_extension == true
+			end
 		end
 		if is_outdated and agent.sleep ~= "asleep" then
 			outdated += 1
@@ -1027,11 +1040,11 @@ function WModel.build(input: Input): C.List?
 			outdated = outdated,
 			restartable = restartable,
 			has_extension = if fed then true else nil,
-			no_extension = if no_feed and not fed and input.no_extension ~= nil and input.no_extension() then true else nil,
+			no_extension = if no_feed and not fed and all_missing then true else nil,
 			latest = input.latest,
 			idle = idle_settings,
 			projects = projects,
-			others = WModel.others(input.others, input.focus),
+			others = WModel.others(input.others, input.focus, agents),
 		},
 		places = places,
 		background = background,
@@ -1063,8 +1076,8 @@ function WModel.key(list: C.List): string
 		local thresholds = agent.context_thresholds
 		local parts: { string } = {
 			field(agent.pane), agent.lane, agent.state, field(agent.sleep), field(agent.since), agent.title,
-			agent.project, agent.cwd, field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview), field(agent.markdown),
-			field(agent.queue), field(agent.parked), field(agent.parked_state), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
+			agent.project, agent.cwd, field(agent.home), field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview), field(agent.markdown),
+			field(agent.queue), field(agent.parked), field(agent.parked_file), field(agent.parked_state), field(agent.unlisted), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",
 			field(agent.context_total), field(agent.prediction), if agent.guesses ~= nil then table.concat(agent.guesses, "\1") else "", field(agent.rewound), field(agent.rewound_in), field(agent.rewound_card), field(agent.rewound_undo), field(agent.resend_undo), field(agent.window), field(agent.turn_chars),
 			field(if thresholds ~= nil then thresholds.warn else nil), field(if thresholds ~= nil then thresholds.bad else nil),
@@ -1073,7 +1086,7 @@ function WModel.key(list: C.List): string
 		table.insert(parts, (if agent.guess_turn == nil then "" else ":" .. agent.guess_turn) .. "\1" .. field(agent.guess_blocked))
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
-		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens), field(agent.context_window) }, "\1"))
 		if agent.omp_keys ~= nil then
 			local keys = agent.omp_keys
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
@@ -1109,7 +1122,7 @@ function WModel.key(list: C.List): string
 		end
 		local dialog = agent.dialog
 		if dialog ~= nil then
-			table.insert(parts, dialog.question .. "\1" .. table.concat(dialog.options, "\1"))
+			table.insert(parts, field(C.ask_id(dialog)) .. "\1" .. dialog.question .. "\1" .. table.concat(dialog.options, "\1"))
 			local live = dialog.live
 			if live ~= nil then
 				local picked: { string } = {}
@@ -1188,7 +1201,7 @@ function WModel.key(list: C.List): string
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
-			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable), field(omp.stops), field(omp.bare) }, "\1"))
+			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable), field(omp.stops), field(omp.bare), field(omp.no_extension), field(omp.pid), field(omp.session) }, "\1"))
 		else
 			table.insert(parts, "")
 		end
@@ -1239,8 +1252,8 @@ end
 -- all of them (`simul.queue_before`), the lanes counted again, the roster
 -- order kept (`simul.state_before`). `remotes` are the other windows' lists as
 -- they published them, read and fresh (the caller drops a stale one); an agent
--- listed by two windows stays that of the first. The facts add up, so a pane
--- two windows list counts twice in the context and version counts.
+-- listed by two windows stays that of the first. A listed agent always wins
+-- over a copy from the host's parked list, even a copy in this window.
 -- Places and background rows stay this window's: a place's session is a
 -- session of this window. The notes of the merged windows go, since their
 -- agents are in the list.
@@ -1248,62 +1261,65 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	if #remotes == 0 then
 		return own
 	end
-	local agents: { C.Agent } = {}
-	local listed: { [number]: boolean } = {}
+	local by_pane: { [number]: C.Agent } = {}
+	local owner: { [number]: string } = {}
 	for _, agent in own.agents do
-		listed[agent.pane] = true
-		table.insert(agents, table.clone(agent))
+		by_pane[agent.pane] = agent
 	end
 	local merged: { [string]: boolean } = {}
-	local named: { [string]: boolean } = {}
-	for _, agent in own.agents do
-		named[agent.project] = true
-	end
-	for _, place in own.places or {} do
-		named[place.name] = true
-	end
 	local facts = table.clone(own.facts)
-	facts.counts = { needs = 0, working = 0, idle = 0 }
 	-- Every merged window's own union of extension, skill and prompt commands
 	-- (lib/commands.luau); an agent of another window keeps its own commands.
 	local commands: { { string }? } = { own.facts.commands }
-	local added_projects = 0
 	for _, list in remotes do
 		merged[list.window] = true
 		for _, agent in list.agents do
-			if not listed[agent.pane] then
-				listed[agent.pane] = true
-				local copy = table.clone(agent)
-				copy.window = list.window
-				if own.focus == nil then copy.spheres = nil end
-				table.insert(agents, copy)
-				if agent.project ~= "" and not named[agent.project] then
-					named[agent.project] = true
-					added_projects += 1
-				end
+			local current = by_pane[agent.pane]
+			if current == nil or (current.unlisted and not agent.unlisted) then
+				by_pane[agent.pane] = agent
+				owner[agent.pane] = list.window
 			end
 		end
 		local other = list.facts
 		table.insert(commands, other.commands)
-		facts.context_warm += other.context_warm
-		facts.context_hot += other.context_hot
-		facts.outdated += other.outdated
-		facts.restartable += other.restartable
 		facts.has_extension = facts.has_extension or other.has_extension
-		facts.no_extension = facts.no_extension or other.no_extension
-		if other.oldest_idle_s ~= nil and (facts.oldest_idle_s == nil or other.oldest_idle_s > facts.oldest_idle_s) then
-			facts.oldest_idle_s = other.oldest_idle_s
+	end
+	-- The list-wide hint for older readers must not hide a restart in
+	-- another profile. Use only the winning bare rows, including unknowns.
+	local no_feed, all_missing = false, true
+	facts.commands = Commands.join(commands)
+	-- Copy and count only the winning rows. Placement and crew projection
+	-- below change the copies, never the window lists used by other views.
+	local agents: { C.Agent } = {}
+	local named: { [string]: boolean } = {}
+	for _, place in own.places or {} do named[place.name] = true end
+	facts.context_warm, facts.context_hot, facts.outdated, facts.restartable = 0, 0, 0, 0
+	facts.projects, facts.oldest_idle_s = 0, nil
+	for pane, source in by_pane do
+		local a = table.clone(source)
+		a.window = owner[pane]
+		if a.window ~= nil and own.focus == nil then a.spheres = nil end
+		if a.own_lane then a.lane = a.own_lane end
+		a.own_lane, a.crew, a.hidden_in_crew, a.queue = nil, nil, nil, nil
+		by_pane[pane] = a
+		table.insert(agents, a)
+		named[a.project] = true
+		local thresholds = a.context_thresholds
+		if a.context ~= nil and thresholds ~= nil then
+			if a.context >= thresholds.bad then facts.context_hot += 1
+			elseif a.context >= thresholds.warn then facts.context_warm += 1 end
+		end
+		if a.omp ~= nil and a.omp.bare then
+			no_feed = true
+			all_missing = all_missing and a.omp.no_extension == true
+		end
+		if a.omp ~= nil and a.omp.outdated then
+			facts.outdated += 1
+			if a.state == "idle" and a.omp.restartable then facts.restartable += 1 end
 		end
 	end
-	-- One window's omp can have the extension that another's profile lacks.
-	if facts.has_extension then facts.no_extension = nil end
-	facts.commands = Commands.join(commands)
-	local by_pane: { [number]: C.Agent } = {}
-	for _, a in agents do
-		if a.own_lane then a.lane = a.own_lane end
-		a.own_lane, a.crew, a.hidden_in_crew = nil, nil, nil
-		by_pane[a.pane] = a
-	end
+	facts.no_extension = if no_feed and not facts.has_extension and all_missing then true else nil
+	for _ in named do facts.projects += 1 end
 	-- A row lacks what its window knew a report by (the turn's `task`, a
 	-- hand's receipt): a report that window saw taken stays taken.
 	local reported: { [number]: string } = {}
@@ -1331,18 +1347,25 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 			a.reason = nil
 		end
 	end
-	facts.projects += added_projects
 	table.sort(agents, function(a: C.Agent, b: C.Agent): boolean
 		return simul.state_before(a, b)
 	end)
 
+	local Model = require("./model")
 	local queued: { { agent: C.Agent, key: simul.QueueKey } } = {}
 	for _, agent in agents do
-		local tally: { [string]: number } = facts.counts
-		tally[agent.lane] += 1
-		if agent.lane == "needs" then
-			local tone = if agent.cache ~= nil then agent.cache.tone else "unknown"
-			local deadline = if agent.cache ~= nil and agent.cache.deadline ~= nil then agent.cache.deadline else math.huge
+		if agent.lane == "idle" then
+			facts.oldest_idle_s = math.max(facts.oldest_idle_s or 0, now - agent.since)
+		elseif agent.lane == "needs" then
+			local cached = agent.cache
+			local _, tone = Model.clock(cached, now)
+			local deadline = if cached ~= nil and cached.deadline ~= nil then cached.deadline else math.huge
+			if cached ~= nil and cached.tone ~= tone then
+				local current = table.clone(cached)
+				current.tone = tone
+				current.left_s = if cached.deadline ~= nil then math.max(0, cached.deadline - now) else nil
+				agent.cache = current
+			end
 			local kind = simul.queue_kind(agent.reason)
 			table.insert(queued, {
 				agent = agent,
@@ -1363,12 +1386,9 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	for i, item in queued do
 		item.agent.queue = i
 	end
-	local head = if queued[1] ~= nil then queued[1].agent else nil
-	if head ~= nil and head.cache ~= nil and (head.cache.tone == "warm" or head.cache.tone == "expiring") and head.cache.deadline ~= nil then
-		local left = head.cache.deadline - now
-		if left > 0 then
-			facts.next_cold_s = left
-		end
+	local head = queued[1]
+	if head ~= nil and head.key.deadline > now and head.key.deadline < math.huge then
+		facts.next_cold_s = head.key.deadline - now
 	end
 	local others: { C.Other } = {}
 	for _, other in own.facts.others do
@@ -1397,7 +1417,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	if own.background ~= nil then
 		local left: { C.Background } = {}
 		for _, row in own.background do
-			if not listed[row.pane] then table.insert(left, row) end
+			if not by_pane[row.pane] then table.insert(left, row) end
 		end
 		list.background = left
 	end
@@ -1405,37 +1425,78 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	return list
 end
 
--- This window's summary for other windows' notes.
-function WModel.summary(list: C.List): C.Summary
+-- Other windows' notes count only panes Tern lists here. The local widget
+-- and status line also count the parked cards this window knows by cache.
+function WModel.summary(list: C.List): (C.Summary, { needs: number, working: number, idle: number })
+	local counts = list.facts.counts
 	local summary: C.Summary = {
 		schema = list.schema, window = list.window, gen = list.gen, at = list.at,
-		needs = list.facts.counts.needs, working = list.facts.counts.working, idle = list.facts.counts.idle,
+		needs = counts.needs, working = counts.working, idle = counts.idle,
 	}
-	if list.focus ~= nil then
-		-- One row per agent by its own lane: a view splits a crew, so who in
-		-- it needs you, under which lead, decides the count
-		-- (Contracts.count_rows).
-		local rows: { C.FocusRow } = {}
-		local parent = Links.parents(list.agents)
-		for _, agent in list.agents do
-			table.insert(rows, { spheres = agent.spheres or {}, lane = agent.own_lane or agent.lane, pane = agent.pane, up = parent[agent.pane] } :: C.FocusRow)
-		end
-		summary.needs, summary.working, summary.idle = 0, 0, 0
-		C.count_rows(summary, rows, list.focus.view)
-		summary.focus_agents = rows
+	local copies, parked = false, false
+	for _, agent in list.agents do
+		if agent.unlisted then copies = true
+		elseif agent.parked then parked = true end
 	end
-	return summary
+	if list.focus == nil and not copies and not parked then return summary, counts end
+
+	-- A view can split a crew. Count each member by its own lane and
+	-- parent, so a missing lead does not hide its listed workers.
+	local view = if list.focus ~= nil then list.focus.view else nil
+	local rows: { C.FocusRow } = {}
+	local parent = Links.parents(list.agents)
+	local local_rows: { C.FocusRow }? = if copies and view ~= nil then {} else nil
+	for _, agent in list.agents do
+		if agent.unlisted and local_rows == nil then continue end
+		local row: C.FocusRow = { spheres = agent.spheres or {}, lane = agent.own_lane or agent.lane, pane = agent.pane, up = parent[agent.pane] }
+		if not agent.unlisted then table.insert(rows, row) end
+		if local_rows ~= nil then table.insert(local_rows, row) end
+	end
+	summary.needs, summary.working, summary.idle = 0, 0, 0
+	C.count_rows(summary, rows, view)
+	-- Even without Focus, a receiver can already show our parked pane.
+	if list.focus ~= nil or parked then summary.focus_agents = rows end
+	if local_rows ~= nil then
+		counts = { needs = 0, working = 0, idle = 0 }
+		C.count_rows(counts, local_rows, view)
+	elseif not copies then
+		return summary, summary
+	end
+	return summary, counts
 end
 
 -- Never use a remote window's filtered totals under a different local view.
-function WModel.others(others: { C.Other }, focus: C.Focus?): { C.Other }
-	if focus == nil then return others end
+-- A listed parked pane can already be in our lanes as a host-cache copy.
+function WModel.others(others: { C.Other }, focus: C.Focus?, agents: { C.Agent }?): { C.Other }
+	if #others == 0 then return others end
+	local cached: { [number]: boolean }? = nil
+	if agents ~= nil then
+		for _, agent in agents do
+			if agent.unlisted then
+				cached = cached or {}
+				cached[agent.pane] = true
+			end
+		end
+	end
+	if focus == nil and cached == nil then return others end
+	local view = if focus ~= nil then focus.view else nil
 	local out = {}
 	for _, other in others do
 		local row = table.clone(other)
-		if other.focus_agents ~= nil or focus.view ~= nil then
+		if cached ~= nil and other.focus_agents ~= nil then
+			local remaining: { C.FocusRow }? = nil
+			for i, member in other.focus_agents do
+				if member.pane ~= nil and cached[member.pane] then
+					if remaining == nil then remaining = table.move(other.focus_agents, 1, i - 1, 1, {}) end
+				elseif remaining ~= nil then
+					table.insert(remaining, member)
+				end
+			end
+			if remaining ~= nil then row.focus_agents = remaining end
+		end
+		if row.focus_agents ~= other.focus_agents or (focus ~= nil and (row.focus_agents ~= nil or view ~= nil)) then
 			row.needs, row.working, row.idle = 0, 0, 0
-			C.count_rows(row, other.focus_agents or {}, focus.view)
+			C.count_rows(row, row.focus_agents or {}, view)
 		end
 		table.insert(out, row)
 	end

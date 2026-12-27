@@ -29,12 +29,13 @@ local Window = {
 	HISTORY_MS = 24000,
 	-- Answers lost in a row before the card says so.
 	LOST = 3,
-	SKEW_S = 30,
+	SKEW_S = RemoteClock.SKEW_S,
 }
 
 type Relay = {
 	key: string, name: string, state: string, answered: boolean?, busy_until: number, due: number, lost: number,
 	request: any?, reading: string?, clock: RemoteClock.Clock, gone: { [string]: boolean },
+	generation: number, pending: { string },
 	-- That host's id while it is connected, whether it sends conversations,
 	-- and until when a request for one can be on its way.
 	id: any?, history: boolean?, pulling: number,
@@ -91,11 +92,15 @@ end
 -- The same for any agent: one the relay does not know (yet), or that is no
 -- omp, still is another host's when that host lists its pane and this machine
 -- does not. A pane that nobody lists just opened: nil.
-function Window.where(cx: any, pane: number): { host: string, state: string, history: boolean? }?
+function Window.where(cx: any, pane: number, hosts: { any }?): { host: string, state: string, history: boolean? }?
 	local status = Window.status(pane)
 	if status ~= nil then return status end
-	local ok, hosts = pcall(function() return cx.hosts:list() end)
-	for _, host in if ok and type(hosts) == "table" then hosts else {} do
+	if hosts == nil then
+		local ok, rows = pcall(function() return cx.hosts:list() end)
+		if not ok or type(rows) ~= "table" then return nil end
+		hosts = rows
+	end
+	for _, host in hosts do
 		if type(host.panes) == "table" and table.find(host.panes, pane) ~= nil then
 			if host.kind ~= "remote" then return nil end
 			status = { host = tostring(host.name), state = "ready" }
@@ -117,9 +122,9 @@ local function shift(rows: any, by: number)
 end
 
 -- The decoded feed file of the omp in `pane`, whose session is `session`, as
--- Feed.read_file, wherever it runs. A remote one's write time and its
--- receipts' times are in this machine's time: a send is matched by when it
--- went. The pane decides, never the session alone: a host could name a
+-- Feed.read_file, wherever it runs. A remote one's write, receipt and run
+-- times use this machine's clock. The prompt keeps the writer's time until
+-- `turn_started`. The pane decides, never the session alone: a host could name a
 -- session of this machine's.
 function Window.file(api: any, session: string, pane: number): any?
 	local row = known[pane]
@@ -142,6 +147,18 @@ function Window.file(api: any, session: string, pane: number): any?
 	return value
 end
 
+-- Compare a fresh prompt with the card using the same clock correction.
+-- The relay and host half can round the same sample in different seconds.
+-- Leave the cached feed alone: another action can read it again.
+function Window.turn_started(pane: number, value: any, facts: any): number?
+	local started = if type(value.turn) == "table" then value.turn.started_at else nil
+	if type(started) ~= "number" then return nil end
+	local row = known[pane]
+	if row == nil then return started end
+	local by = if Window.reads(pane, facts) and type(facts.remote) == "table" then facts.remote.skew else nil
+	return started + (if type(by) == "number" then by else row.relay.clock.value or 0)
+end
+
 local function refused(err: string): string?
 	if string.find(err, "isn't running on this host", 1, true) or string.find(err, "has no `message` handler", 1, true) then return "missing" end
 	if string.find(err, "too old", 1, true) then return "tern" end
@@ -150,7 +167,7 @@ end
 
 -- Takes in the answer to `asked` (the sessions of the request). Returns what
 -- the host half gets of it: only those sessions, each at most its size.
-local function take(relay: Relay, answer: any, asked: { [string]: string }): any?
+local function take(relay: Relay, answer: any, asked: { [string]: string }, cursors: { [string]: string }): any?
 	relay.lost, relay.answered = 0, true
 	if type(answer) ~= "table" or answer.v ~= Service.VERSION or answer.error ~= nil or type(answer.sessions) ~= "table" or type(answer.now) ~= "number" then
 		relay.state = "old"
@@ -164,12 +181,16 @@ local function take(relay: Relay, answer: any, asked: { [string]: string }): any
 	for session in asked do
 		local row = answer.sessions[session]
 		if type(row) ~= "table" then continue end
+		if row.later == true then
+			table.insert(relay.pending, session)
+			continue
+		end
 		relay.gone[session] = if row.gone == true then true else nil
 		if row.gone == true then
 			kept[kept_key(relay, session)] = nil
-			-- With the write the host half held when it asked: a feed that
-			-- reached it since is newer than this answer.
-			rows[session] = { gone = true, cursor = asked[session] }
+			-- Older services have no snapshot order. Keep the host half's
+			-- original cursor even if this window needed a full copy.
+			rows[session] = { gone = true, cursor = cursors[session] }
 			continue
 		end
 		local out: any = { cursor = row.cursor, live = row.live }
@@ -180,7 +201,7 @@ local function take(relay: Relay, answer: any, asked: { [string]: string }): any
 		end
 		rows[session] = out
 	end
-	return { v = answer.v, now = answer.now, sessions = rows }
+	return { v = answer.v, now = answer.now, service = if type(answer.service) == "string" then answer.service else nil, snapshot = if type(answer.snapshot) == "number" then answer.snapshot else nil, sessions = rows }
 end
 
 -- Has the host read a transcript for the host half, once for each request.
@@ -250,16 +271,49 @@ local function mail(api: any, cx: any, relay: Relay, me: string, ours: { any }, 
 	end)
 end
 
+-- Finish one pass over the wanted sessions before asking again for writes
+-- that fit. `later` goes back on top, so a busy feed cannot fill every
+-- answer. Keep only names from this pass; always use the current cursors.
+local function batch(relay: Relay, sessions: { [string]: string }): { [string]: string }
+	local asked: { [string]: string } = {}
+	local pending = relay.pending
+	local count = 0
+	while #pending > 0 and count < Service.SESSIONS do
+		local session = table.remove(pending) :: string
+		if sessions[session] ~= nil then
+			asked[session] = sessions[session]
+			count += 1
+		end
+	end
+	if count == 0 then
+		for session, cursor in sessions do
+			if count < Service.SESSIONS then
+				asked[session] = cursor
+				count += 1
+			else
+				table.insert(pending, session)
+			end
+		end
+	end
+	return asked
+end
+
 -- One round for one host: ask it, hand the answer over, keep the next request.
 local function round(api: any, cx: any, id: any, relay: Relay, panes: { [string]: string }, every: number)
 	-- From this round's start, less half a step: the loop's steps are never
 	-- exactly STEP_MS apart.
 	local start = api.now()
+	relay.generation += 1
+	local generation = relay.generation
+	local function current(): boolean
+		return relays[relay.key] == relay and relay.generation == generation
+	end
 	local function finish(ms: number)
 		relay.busy_until, relay.due = 0, start + ms - Window.STEP_MS / 2
 	end
 	local function hand(cx2: any, answer: any, first: boolean?)
 		cx2.hosts:send("local", { op = "remote_sync", host = relay.key, panes = panes, answer = answer, up = id ~= nil }, { timeout_ms = Window.SEND_MS }):next(function(request: any, err: any, cx3: any)
+			if not current() then return end
 			relay.request = if err == nil and type(request) == "table" and type(request.sessions) == "table" then request else nil
 			-- The host half holds a feed only of a host that answered: this window
 			-- can have reloaded since.
@@ -280,16 +334,14 @@ local function round(api: any, cx: any, id: any, relay: Relay, panes: { [string]
 	if id == nil or request == nil then return hand(cx, nil, true) end
 	-- The host half names the write it holds. This window needs that write too,
 	-- for the receipts: a window that opened or reloaded since asks for it.
-	local asked: { [string]: string } = {}
-	for session, cursor in request.sessions do
-		asked[session] = cursor
-	end
+	local asked = batch(relay, request.sessions)
 	for _, file in panes do
 		local session = Feed.session_id(file) :: string
 		local held = kept[kept_key(relay, session)]
 		if asked[session] ~= nil and (held == nil or held.cursor ~= asked[session]) then asked[session] = "" end
 	end
 	cx.hosts:send(id, { op = "remote_feed", v = Service.VERSION, sessions = asked }, { timeout_ms = Window.SEND_MS }):next(function(answer: any, err: any, cx2: any)
+		if not current() then return end
 		if err ~= nil then
 			local why = refused(tostring(err))
 			relay.lost += 1
@@ -298,7 +350,7 @@ local function round(api: any, cx: any, id: any, relay: Relay, panes: { [string]
 			relay.request = nil
 			return finish(if why ~= nil then Window.MISSING_MS else every)
 		end
-		hand(cx2, take(relay, answer, request.sessions))
+		hand(cx2, take(relay, answer, asked, request.sessions))
 	end)
 end
 
@@ -352,7 +404,8 @@ function Window.step(api: any, cx: any, agents: { any }, asks: boolean?, mails: 
 			local session = if here[agent.pane] and agent.state ~= "exited" and type(file) == "string" then Feed.session_id(file) else nil
 			if session == nil then continue end
 			if relay == nil then
-				relay = { key = key, name = tostring(host.name), state = "ready", busy_until = 0, due = 0, lost = 0, clock = RemoteClock.new(), gone = {}, pulling = 0, mail_due = 0 } :: any
+				relay = { key = key, name = tostring(host.name), state = "ready", busy_until = 0, due = 0, lost = 0, clock = RemoteClock.new(),
+					gone = {}, generation = 0, pending = {}, pulling = 0, mail_due = 0 } :: any
 				relays[key] = relay
 			end
 			panes[tostring(agent.pane)] = file
@@ -368,12 +421,16 @@ function Window.step(api: any, cx: any, agents: { any }, asks: boolean?, mails: 
 			continue
 		end
 		local up = host.state == "connected"
-		relay.id = if up then host.id else nil
-		if not up then
-			relay.state, relay.request, relay.reading = "offline", nil, nil
-		elseif relay.state == "offline" then
+		local id = if up then host.id else nil
+		if relay.id ~= id then
+			-- Invalidate both legs of the old round, even if Tern reused the
+			-- host slot on reconnect or changed it between two steps.
+			relay.id, relay.request, relay.reading = id, nil, nil
+			relay.generation += 1
+			table.clear(relay.pending)
 			relay.state, relay.due, relay.lost, relay.busy_until = "ready", 0, 0, 0
 		end
+		if not up then relay.state = "offline" end
 		local now = api.now()
 		if now >= relay.busy_until and now >= relay.due then
 			round(api, cx, if up then host.id else nil, relay, panes, if active then Window.STEP_MS else Window.IDLE_MS)
@@ -388,8 +445,11 @@ function Window.step(api: any, cx: any, agents: { any }, asks: boolean?, mails: 
 		end
 	end
 	known = shown
-	for key in relays do
-		if not seen[key] then relays[key] = nil end
+	for key, relay in relays do
+		if not seen[key] then relays[key] = nil; continue end
+		for session in relay.gone do
+			if not sessions[kept_key(relay, session)] then relay.gone[session] = nil end
+		end
 	end
 	for key in kept do
 		if not sessions[key] then kept[key] = nil end

@@ -118,6 +118,7 @@ end
 -- back into it, emptying it or a dialog's own text there ends it.
 function Reply.release(draft: C.Draft)
 	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+	draft.held_session, draft.held_before, draft.feed_working = nil, nil, nil
 	draft.settle_at, draft.waits_at, draft.missed = nil, nil, nil
 end
 
@@ -897,6 +898,28 @@ function Reply.pictures(draft: C.Draft, text: string?): boolean
 	return Images.expand(words, draft.buf.images) ~= words
 end
 
+-- Undo only the send that Reply.action stages before the outbox write. A
+-- move note can delay that write: keep the buffer and any edits made since.
+function Reply.send_rollback(draft: C.Draft): () -> ()
+	local id, state, detail, sent, mode = draft.id, draft.state, draft.detail, draft.sent_text, draft.mode
+	local beside, quick, console = draft.beside, draft.quick, draft.sent_console
+	local images, pastes, edited = draft.sent_images, draft.sent_pastes, draft.sent_edited
+	local text, doubt, seen, armed = draft.buf.text, draft.doubt, draft.unsure_seen, draft.armed
+	local late, dropped = draft.late, draft.dropped
+	local rewound, off, from, resending = draft.rewound, draft.rewound_off, draft.from_rewind, draft.resending
+	return function()
+		draft.id, draft.state, draft.detail, draft.sent_text, draft.mode = id, state, detail, sent, mode
+		draft.beside, draft.quick, draft.sent_console = beside, quick, console
+		local unchanged = draft.buf.text == text and not (draft.sent_edited and not edited)
+		draft.sent_images, draft.sent_pastes, draft.sent_edited = images, pastes, edited
+		if unchanged then
+			draft.doubt, draft.unsure_seen, draft.armed = doubt, seen, draft.armed or armed
+			draft.late, draft.dropped = late, dropped
+			draft.rewound, draft.rewound_off, draft.from_rewind, draft.resending = rewound, off, from, resending
+		end
+	end
+end
+
 -- The send action for the outbox (id from ui.gen and ui.counter, which it
 -- advances); nil for an empty text or a draft already sending. `text` sends a
 -- quick reply's prompt instead of the typed text, which stays in the editor.
@@ -1112,12 +1135,17 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 	end
 	if draft.id == nil or id ~= draft.id then return end
 	local status, was = ack.status, draft.state
+	-- Editing a timed-out message makes a new draft, even when you type
+	-- the same words again. A passive receipt belongs to the old one.
+	if ack.dispatch ~= nil and ack.dispatch.watch_until ~= nil and was == "draft" then return end
 	-- A slash command never waits in omp's queue: while omp works on it the
 	-- draft says what omp shows (lib/commands.luau), and the field is free
 	-- for the next text (user, 2026-11-25: "when i send /handoff or
 	-- /compact … i want to prepare my next msg").
 	local command = ack.dispatch ~= nil and ack.dispatch.command ~= nil
-	local released = command and draft.state == "confirming"
+	-- A remote timeout has only the draft id, not the command dispatch.
+	local released = was == "confirming" and (command or draft.command_released == true)
+	draft.command_released = if status == "confirming" and (command or released) then true else nil
 	if (status == "queued" or status == "confirming") and draft.mode ~= nil and draft.mode ~= "interrupt" and not command then
 		pin(draft, status)
 	elseif IN_FLIGHT[status] then
@@ -1137,7 +1165,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 		-- after a late or repeated ack only the same text goes.
 		local console = if answered then Reply.console(draft) else nil
 		local whole = draft.buf.text
-		if not released and (IN_FLIGHT[was] or whole == sent) then release(draft) end
+		if not released and (IN_FLIGHT[was] or (whole == sent and not draft.sent_edited)) then release(draft) end
 		if draft.buf.text ~= whole then
 			draft.console = if console ~= nil and Reply.has_words(draft) then { id = console, text = draft.buf.text } else nil
 		end
@@ -1643,6 +1671,7 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		last_sent = draft.last_sent,
 		sent_text = draft.sent_text,
 		sent_edited = draft.sent_edited,
+		command_released = draft.command_released,
 		beside = draft.beside,
 		sent_console = draft.sent_console,
 		sent_pastes = draft.sent_pastes,
@@ -1665,6 +1694,7 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		-- The field's message waits in Simul: `restore` says that it did not go.
 		waited = if draft.after_turn or waits then true else nil,
 		held_session = draft.held_session,
+		held_before = draft.held_before,
 		flights = flights,
 		doubt = if draft.doubt ~= nil and draft.doubt.text == draft.buf.text then draft.doubt else nil,
 		outcome_at = draft.outcome_at,
@@ -1731,6 +1761,7 @@ function Reply.restore(raw: any): C.Draft?
 		last_sent = if type(raw.last_sent) == "string" then raw.last_sent else nil,
 		sent_text = if type(raw.sent_text) == "string" then raw.sent_text else nil,
 		sent_edited = if raw.sent_edited == true then true else nil,
+		command_released = if raw.state == "confirming" and raw.command_released == true then true else nil,
 		beside = if raw.beside == true then true else nil,
 		sent_console = if raw.sent_console == true then true else nil,
 		sent_pastes = Pastes.read(raw.sent_pastes),
@@ -1749,6 +1780,7 @@ function Reply.restore(raw: any): C.Draft?
 		mode = if type(raw.mode) == "string" and MODES[raw.mode] then raw.mode else nil,
 		stopping = if raw.stopping == true then true else nil,
 		held_session = if type(raw.held_session) == "string" then raw.held_session else nil,
+		held_before = if type(raw.held_before) == "string" then raw.held_before else nil,
 		-- A hold for the turn's end never survives a reload: the text loads in
 		-- the field, unsent. Simul 0.299.0 to 0.299.3 saved holds for a
 		-- handoff's end that look like a turn's, so no saved hold can be told

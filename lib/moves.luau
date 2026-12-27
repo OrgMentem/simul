@@ -89,7 +89,8 @@ end
 -- `/resume` there) is left out too: that pane is another agent now. A session
 -- that continues the recorded one (`session_of`'s second value, `forked_from`:
 -- an edit of a sent message or a rewind) is the same agent. The second value
--- holds those panes, whose carried ledger edges go (`Links.publish`).
+-- flags a destination with at least one mismatched move. A later move there
+-- may still match: Links.publish checks each carried edge's own session.
 function Moves.read(raw: any, now: number, session_of: ((number) -> (string?, { string }?))?): (Map, { [number]: boolean })
 	local stored = entries(raw, now)
 	local out: Map = {}

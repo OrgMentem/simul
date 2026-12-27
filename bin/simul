@@ -46,7 +46,7 @@ import {
 	updateSpheresFile, whichExplain, writeFocus, isMap, type Entry, type Look, type SpheresFile,
 	readSpheresFile, projectFacts, tied, validFocus,
 } from "../spheres/src/index.ts";
-import { doctor } from "../spheres/src/doctor.ts";
+import { doctor, doctorVersion } from "../spheres/src/doctor.ts";
 import { whyCli } from "../spheres/src/why-cli.ts";
 import { readForWrite } from "../spheres/src/write.ts";
 import { cmdMove } from "../spheres/src/move/cli.ts";
@@ -103,8 +103,11 @@ function cmdExplain(args: string[]): number {
 	const L: string[] = [];
 	L.push(`path      ${p}`);
 	L.push(`anchor 1  ${a.anchors[0]}  (the path, symbolic links resolved)`);
-	if (a.worktree) L.push(`anchor 2  ${a.anchors[1]}  (linked git worktree ${a.worktree.top}; primary checkout ${a.worktree.primary})`);
-	else L.push(`          no second anchor: not inside a linked git worktree`);
+	for (let i = 1; i < a.anchors.length; i++) {
+		const detail = i === 1 && a.worktree ? `linked git worktree ${a.worktree.top}; primary checkout ${a.worktree.primary}` : "from the ovnfs source folder";
+		L.push(`anchor ${i + 1}  ${a.anchors[i]}  (${detail})`);
+	}
+	if (a.anchors.length === 1 && !a.worktree) L.push(`          no second anchor: not inside a linked git worktree`);
 	L.push(`spheres file  ${F.spheresFile}  ${reg.present ? `(owner ${reg.owner}, ${reg.spheres.length} spheres)` : `(${reg.reason}: no spheres)`}`);
 	if (!w.hits.length) L.push("spheres   none");
 	for (const h of w.hits) {
@@ -261,24 +264,29 @@ function cmdEdit(args: string[]): number {
 	});
 }
 
+function diagnosticTimeout(args: string[], fallback: number): number {
+	const seconds = Number(takeOpt(args, "--timeout") ?? fallback);
+	if (!(seconds > 0) || !Number.isFinite(seconds * 1000)) throw new Usage("--timeout needs a finite positive number of seconds");
+	return seconds;
+}
+
 async function cmdDoctor(args: string[]): Promise<number> {
 	const extension = takeOpt(args, "--extension") ?? path.join(import.meta.dir, "..", "spheres", "extension", "simul-spheres.ts");
-	const timeout = Number(takeOpt(args, "--timeout") ?? "40");
+	const timeout = diagnosticTimeout(args, 40);
 	const tmp = takeOpt(args, "--tmp") ?? os.tmpdir();
-	fs.mkdirSync(tmp, { recursive: true });
 	const keep = takeFlag(args, "--keep");
 	noMore(args);
-	if (!(timeout > 0)) throw new Usage("--timeout needs a positive number of seconds");
+	fs.mkdirSync(tmp, { recursive: true });
 	loadSpheresFile();
 	if (!fs.existsSync(extension)) throw new Usage(`no extension file: ${extension}`);
 	const omp = Bun.which("omp");
 	if (!omp) throw new Usage("omp is not on PATH");
-	const version = Bun.spawnSync([omp, "--version"]);
-	if (!version.success) {
-		console.log(`${version.stderr.toString().trim()}\nFAIL: omp does not run: ${omp}`);
+	const version = await doctorVersion(omp, timeout);
+	if (version?.exit !== 0) {
+		console.log(`${version ? version.stderr.trim() : "omp --version timed out"}\nFAIL: omp does not run: ${omp}`);
 		return 1;
 	}
-	console.log(`doctor: ${omp} (${version.stdout.toString().trim()}), extension ${path.resolve(extension)}`);
+	console.log(`doctor: ${omp} (${version.stdout.trim()}), extension ${path.resolve(extension)}`);
 	const r = await doctor({
 		extension,
 		observer: path.join(import.meta.dir, "..", "spheres", "probes", "observer.ts"),
@@ -288,7 +296,6 @@ async function cmdDoctor(args: string[]): Promise<number> {
 		tmp,
 		log: line => console.log(line),
 	});
-	if (keep) console.log(`scratch: ${r.root}`);
 	console.log(r.ok ? "ok: the extension attached the skill, the rule, the MCP server and the extension module on both launches, and the rule stayed after /new" : "FAIL: the extension did not attach everything on both launches, or the rule went at /new");
 	return r.ok ? 0 : 1;
 }
@@ -296,11 +303,10 @@ async function cmdDoctor(args: string[]): Promise<number> {
 async function cmdWhy(args: string[]): Promise<number> {
 	const json = takeFlag(args, "--json");
 	const models = takeFlag(args, "--models");
-	const timeout = Number(takeOpt(args, "--timeout") ?? "30");
+	const timeout = diagnosticTimeout(args, 30);
 	const ompArg = takeOpt(args, "--omp");
 	const dirArg = args.shift();
 	noMore(args);
-	if (!(timeout > 0)) throw new Usage("--timeout needs a positive number of seconds");
 	if (dirArg?.startsWith("-")) throw new Usage(`unknown option: ${dirArg}`);
 	const omp = ompArg ? path.resolve(ompArg) : Bun.which("omp");
 	if (!omp || !fs.existsSync(omp)) throw new Usage(ompArg ? `no omp file: ${ompArg}` : "omp is not on PATH");

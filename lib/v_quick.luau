@@ -41,6 +41,13 @@ local function chip_node(chip: Quick.Chip, mini: boolean?): any
 	return U.el("span", { key = "chip", class = "ar-qa-chip is-" .. chip.tone .. (if mini then " is-mini" else ""), title = chip.title }, kids)
 end
 
+-- The index alone can name a different button by the time a tap arrives.
+-- SendCounts.id covers the label and prompt; the same words can also change
+-- from an ordinary reply to a steer or a follow-up.
+function VQuick.tap(agent: C.Agent, n: number, a: C.QuickAction): string
+	return string.format("%d:%d:%s:%s:%s:%s", agent.pane, n, agent.state, a.mode or "", table.concat(a.when, "."), SendCounts.id(a))
+end
+
 -- The row of a card that takes a quick action. `sending`: the action whose
 -- send is on its way or just went, `state` its draft's state
 -- (lib/composer_mark.luau `quiet`): its button pulses on the way, holds a clock while omp queues
@@ -138,7 +145,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			key = "q" .. it.n,
 			class = class,
 			title = (if chip ~= nil and chip.title ~= nil then chip.title .. " · " else "") .. how .. sends,
-			actions = { click = string.format("quick=%d:%d", agent.pane, it.n) },
+			actions = { click = "quick=" .. VQuick.tap(agent, it.n, a) },
 		}, kids))
 	end
 	if #buttons == 0 and ask == nil then
@@ -404,6 +411,12 @@ local function edit_row(ctx: C.ViewCtx, extra: any, n: number, i: number, cur: s
 	-- the text kept (C17).
 	if extra.qa_error ~= nil then
 		table.insert(fields, U.el("div", { class = "ar-set-h", key = "err" }, { U.text("ar-fail", extra.qa_error, "t") }))
+	end
+	-- Other versions that were not saved (lib/form_drafts.luau).
+	if require("./form_drafts").other_quick(ctx.ui, edit) then
+		table.insert(fields, choice_button({
+			key = "draft", class = "ar-qa-link", title = "Keep this draft and show another unsaved draft",
+		}, { U.text("ar-qa-link-t", "Next draft", "t") }, "qa-draft=" .. n, keep))
 	end
 	return U.el("div", { key = "row-" .. i, class = "ar-set ar-qa-set is-editing" .. cur }, {
 		U.div("ar-set-r is-wide is-fields ar-qa-fields ar-qa-edit", fields, "r"),

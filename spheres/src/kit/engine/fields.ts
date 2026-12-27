@@ -82,7 +82,8 @@ function location(data: Raw, keys: Key[], make?: number[]): [Raw | undefined, st
 			current = current[part];
 		} else {
 			const hits: unknown[] = Array.isArray(current) ? current.filter(entry => isMap(entry) && entry.name === part.sphere) : [];
-			if (hits.length !== 1) refuse(`The sphere is not unique: ${part.sphere}`);
+			if (!hits.length) refuse(`The sphere is missing or has a new name: ${part.sphere}`);
+			if (hits.length > 1) refuse(`The sphere is not unique: ${part.sphere}`);
 			current = hits[0];
 		}
 	}

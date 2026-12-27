@@ -125,8 +125,7 @@ export function applyWorktree(change: WorktreeChange, at: (file: string) => stri
 		effect(`${change.id}:${slot}`, () => {
 			requireParent(file, parent);
 			requireRegular(file);
-			if (fs.readFileSync(file, "utf8") !== change.expected[i]) throw new Error(`${file} changed during repair`);
-			writeTextAtomic(file, change.desired[i]);
+			writeTextAtomic(file, change.desired[i], undefined, change.expected[i]);
 			syncFile(file);
 			syncFile(path.dirname(file));
 		});

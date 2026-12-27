@@ -248,6 +248,14 @@ local function read_live(v: any): C.Live?
 			if f == nil or str(f.label) == nil or (kind ~= "one" and kind ~= "many" and kind ~= "text") then
 				return nil
 			end
+			local disabled: { boolean }? = nil
+			local flags = tbl(f.disabled)
+			if flags ~= nil then
+				disabled = {}
+				for j = 1, math.min(#flags, C.LIMIT.field_options) do
+					(disabled :: { boolean })[j] = flags[j] == true
+				end
+			end
 			local options: { string } = {}
 			local picks: { boolean } = {}
 			local opts, marks = tbl(f.options), tbl(f.picked)
@@ -285,6 +293,7 @@ local function read_live(v: any): C.Live?
 				kind = kind :: "one" | "many" | "text",
 				options = options,
 				picked = picks,
+				disabled = disabled,
 				other = f.other == true,
 				own = str(f.own),
 				other_on = if f.other_on == true then true else nil,
@@ -364,7 +373,7 @@ local function read_dialog(v: any): C.Dialog?
 	end
 	-- omp's drawer as the pane drew it (lib/v_drawer.luau draws it again).
 	return { question = question, options = options,
-		more = num(t.more), live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil }
+		more = num(t.more), live = read_live(t.live), tree = if type(t.tree) == "table" then t.tree else nil, ask = str(t.ask) }
 end
 
 local function read_cache(v: any): C.Cache?
@@ -517,7 +526,8 @@ local function read_omp(v: any): C.Omp?
 	if outdated == nil then
 		return nil
 	end
-	return { version = str(t.version), latest = str(t.latest), outdated = outdated, restartable = bool(t.restartable), stops = str(t.stops), bare = if t.bare == true then true else nil }
+	return { version = str(t.version), latest = str(t.latest), outdated = outdated, restartable = bool(t.restartable), stops = str(t.stops),
+		pid = num(t.pid), session = str(t.session), bare = if t.bare == true then true else nil, no_extension = bool(t.no_extension) }
 end
 
 local function read_agent(v: any): C.Agent?
@@ -543,6 +553,7 @@ local function read_agent(v: any): C.Agent?
 		home = str(t.home),
 		spheres = read_spheres(t.spheres),
 		parked_state = if type(t.parked_state) == "string" and STATES[t.parked_state] then t.parked_state :: C.State else nil,
+		unlisted = if t.unlisted == true then true else nil,
 		sphere_local = if t.sphere_local == true then true else nil,
 		sphere_policy = C.read_sphere_policy(t.sphere_policy),
 		cwd = cwd,
@@ -1387,14 +1398,17 @@ end
 
 -- Assign project names before focus filters the list or its chosen repositories.
 -- Pins, folds, search and project pages all use the resulting name as their key.
-function Model.named_repos(list: C.List, repos: { C.LayerRepo }): { C.LayerRepo }
+function Model.named_repos(list: C.List, repos: { C.LayerRepo }, macos: boolean?): { C.LayerRepo }
 	if #repos == 0 then return repos end
+	-- Compare the host's aliases without changing the paths that actions use.
+	local place_key = if macos then require("./spheres").place_key else nil
 	local taken: { [string]: boolean } = {}
 	local folders: { [string]: boolean } = {}
 	-- Folders that agents and places of each project run in: an agent in a
 	-- subfolder of a repository names its project after the repository root.
 	local inside: { [string]: { string } } = {}
 	local function hold(name: string, cwd: string)
+		if place_key then cwd = place_key(cwd) end
 		folders[cwd] = true
 		local cwds = inside[name]
 		if cwds == nil then
@@ -1415,9 +1429,11 @@ function Model.named_repos(list: C.List, repos: { C.LayerRepo }): { C.LayerRepo 
 		hold(place.name, place.cwd)
 	end
 	-- The repository is that project's own root when one of its folders is in it.
-	local function holds(repo: C.LayerRepo): boolean
-		local prefix = repo.c .. "/"
-		for _, cwd in inside[repo.n] or {} do
+	local function holds(name: string, dir: string): boolean
+		local cwds = inside[name]
+		if cwds == nil then return false end
+		local prefix = dir .. "/"
+		for _, cwd in cwds do
 			if string.sub(cwd, 1, #prefix) == prefix then return true end
 		end
 		return false
@@ -1431,8 +1447,9 @@ function Model.named_repos(list: C.List, repos: { C.LayerRepo }): { C.LayerRepo 
 	local named: { C.LayerRepo } = {}
 	local clashes: { C.LayerRepo } = {}
 	for _, repo in ordered do
-		if folders[repo.c] or holds(repo) then continue end
-		folders[repo.c] = true
+		local dir = if place_key then place_key(repo.c) else repo.c
+		if folders[dir] or holds(repo.n, dir) then continue end
+		folders[dir] = true
 		if taken[repo.n] then
 			table.insert(clashes, repo)
 		else
@@ -1679,6 +1696,7 @@ function Model.answering(ui: C.Ui, agent: C.Agent): C.Answering?
 	local answer = if answers ~= nil then answers[tostring(agent.pane)] else nil
 	local dialog, live = Model.live(agent)
 	if answer == nil or dialog == nil or live == nil or answer.question ~= dialog.question or answer.key ~= live.key
+		or (answer.ask ~= nil and answer.ask ~= C.ask_id(dialog))
 		-- An approval of an equal call, which omp asked for later.
 		or (live.key ~= nil and answer.since ~= agent.since) then
 		return nil
@@ -1749,12 +1767,11 @@ end
 -- as omp does, so there the card tells a form's field; the form is checked at
 -- the commit (roster.luau `form_text`).
 function Model.holds(held: { question: string, form: string?, card: string? }, dialog: C.Dialog): boolean
-	local tree = dialog.tree
-	local same_card = held.form ~= nil and dialog.form == nil and held.card ~= nil
-		and tree ~= nil and held.card == tostring((tree :: any).id)
+	local card = C.ask_id(dialog)
+	local same_card = held.form ~= nil and dialog.form == nil and held.card ~= nil and held.card == card
 	return (held.question == dialog.question or same_card)
 		and (held.form == nil or dialog.form == nil or held.form == dialog.form)
-		and (held.card == nil or tree == nil or held.card == tostring((tree :: any).id))
+		and (held.card == nil or card == nil or held.card == card)
 end
 
 -- Whether the card's own field of a form is open: a text field's or Other's
@@ -1829,13 +1846,10 @@ function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 	local ask = "." .. C.ask_box(ui, agent.pane) .. ".inner." .. C.ask_key(agent) .. "."
 	local key = Model.answer_input_key(ui, agent)
 	-- A form's field sits in its field's group (v_card.luau `form_nodes`).
-	local group = string.match(key, "^f(%d+)$")
+	local group = tonumber(string.match(key, "^f(%d+)$")) or Model.answer_input_group(ui, agent)
 	if group ~= nil then
-		return ask .. "g" .. group .. "." .. key
-	end
-	local note_group = Model.answer_input_group(ui, agent)
-	if note_group ~= nil then
-		return ask .. "g" .. note_group .. "." .. key .. ".target"
+		local dialog = agent.dialog :: C.Dialog
+		ask ..= "g" .. group .. AskKeys.field_id(dialog, dialog.live :: C.Live) .. "."
 	end
 	return ask .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
 end

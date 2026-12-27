@@ -580,7 +580,7 @@ end
 local function press_words(st, item, col, give, phone)
 	local request = st.write.request
 	if give then
-		return if (not request or Write.queues(st)) and Write.give_count(st, item, col) == 1 then "Press to give"
+		return if (not request or Write.queues(st)) and Write.quick_result(st, item, col) then "Press to give"
 			else "Press for choices"
 	end
 	if phone then return "Press for choices" end
@@ -1031,12 +1031,15 @@ end
 
 hold_rows = function(st, item, col, cell, value)
 	local rows = {}
-	local give = if col and cell and Write.left_out(item, col) then Write.give_count(st, item, col) else 0
+	local give, quick = 0, nil
+	if col and cell and Write.left_out(item, col) then give, quick = Write.give_count(st, item, col) end
 	if give > 0 then
-		-- The same as a tap on its chip: one way applies at once, two open their choices (a sheet: `kit-chip-hold`).
-		local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
-		table.insert(rows, { id = if give > 1 then "kit-chip-hold=" .. cell_act else cell_act,
-			label = "Give to " .. col.name .. (if give > 1 then "…" else ""), icon = "plus" })
+		-- A sheet must open from the press itself, never from the queue after a write.
+		if not st.write_busy or quick and Write.queues(st) then
+			local cell_act = "kit-chip-cell=" .. value .. ":" .. col.index
+			table.insert(rows, { id = if quick then cell_act else "kit-chip-hold=" .. cell_act,
+				label = "Give to " .. col.name .. (if quick then "" else "…"), icon = "plus" })
+		end
 	elseif col and cell and Write.can_deny(item) and cell.tone ~= "absent" then
 		-- The same test as kit_write's `kit-w-cell-quick`: only these apply at once; the rest open the choices.
 		-- Allow opens the item in this sphere only: other spheres that deny the same list keep the deny.
@@ -1056,7 +1059,7 @@ hold_rows = function(st, item, col, cell, value)
 				detail = if allow or restricted then cell.list else nil })
 		end
 	end
-	if #rows == 0 and col then
+	if #rows == 0 and col and give == 0 then
 		table.insert(rows, { id = "kit-chip-hold=kit-row=" .. value, label = "Change in " .. col.name .. "…", icon = "pen",
 			detail = if cell and cell.tone == "absent" then "Not loaded here" else "See item details" })
 	end

@@ -1,4 +1,4 @@
-import { awaitProcessSignals, refresh, stop, track } from "./procs.ts";
+import { awaitProcessSignals, refresh, stop, withTrackedChild } from "./procs.ts";
 
 // One `omp --mode rpc` session, the RPC client for spheres/ (dev/spheres/design-history.md "See the policy outside a session
 // (brief 4B1)" §3): start omp in a folder with a given environment, negotiate protocol 2, send commands and
@@ -61,16 +61,36 @@ export async function rpcSession(o: RpcOptions): Promise<RpcResult> {
 		stdout: "pipe",
 		stderr: "pipe",
 	});
-	track(proc.pid);
+	return withTrackedChild(proc, () => runSession(proc, o, command));
+}
+
+async function runSession(proc: Bun.Subprocess<"pipe", "pipe", "pipe">, o: RpcOptions, command: string): Promise<RpcResult> {
 	// Read stderr while omp runs, so a full pipe never blocks it.
 	const stderr = new Response(proc.stderr).text();
+	let result;
+	let finished;
 	try {
-		const r = await talk(proc, o);
-		await stop(proc.pid);
-		const finished = await awaitProcessSignals(`${command} --mode rpc`, { exit: proc.exited, stderr }, 5000);
-		return { ...r, ...finished };
+		result = await talk(proc, o);
 	} finally {
 		await stop(proc.pid);
+		// If ps never saw the child, stop cannot safely signal it. End RPC
+		// through its own pipe, after stop has had a chance to find descendants.
+		const stdin = proc.exitCode === null && proc.signalCode === null ? closeInput(proc.stdin) : undefined;
+		try {
+			finished = await awaitProcessSignals(`${command} --mode rpc`,
+				{ exit: proc.exited, stderr, ...(stdin && { stdin }) }, 5000);
+		} finally {
+			await stop(proc.pid);
+		}
+	}
+	return { ...result, exit: finished.exit, stderr: finished.stderr };
+}
+
+async function closeInput(input: Bun.FileSink): Promise<void> {
+	try {
+		await input.end();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "EPIPE") throw error;
 	}
 }
 

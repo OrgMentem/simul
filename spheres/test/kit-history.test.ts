@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
 import { layout } from "./kit-folder-fixture";
+import { sourceFixture, type SourceDraft } from "./kit-source-fixture";
 import { fileURLToPath } from "node:url";
 
 import type { Fixture, HistoryRow } from "./kit-engine-fixture";
@@ -153,6 +154,26 @@ test("A spheres file with a byte order mark and a key twice stays as it is", () 
 		write(f.policy, text);
 		f.refuse(["plan", "-"], /is there twice/, { op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
 		expect(read(f.policy)).toBe(text);
+	} finally { f.close(); }
+});
+
+test("Undo distinguishes a renamed sphere from two spheres with the same name", () => {
+	const f = fixture();
+	try {
+		skill(f.a, "shared-notes");
+		const attach = f.plan({ op: "attach-bundle", destination: f.a, spheres: ["b"] });
+		f.apply(attach);
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[1].name = "renamed";
+		json(f.policy, raw);
+		const renamed = read(f.policy);
+		f.refuse(["undo", attach.id, "--yes"], /sphere is missing or has a new name: b/);
+		expect(read(f.policy)).toBe(renamed);
+		raw.spheres[0].name = raw.spheres[1].name = "b";
+		json(f.policy, raw);
+		const duplicate = read(f.policy);
+		f.refuse(["undo", attach.id, "--yes"], /sphere is not unique: b/);
+		expect(read(f.policy)).toBe(duplicate);
 	} finally { f.close(); }
 });
 
@@ -452,6 +473,22 @@ test("A reverse gesture's Undo refuses once what decides loading changed; the Un
 	}
 });
 
+test("Two incomplete source scans cannot authorize a reverse gesture, but explicit Undo still works", () => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		f.grant(f.b);
+		write(path.join(f.aProject, ".omp", "settings.json"), "{");
+		const moved = skill(f.a, "moved");
+		const draft = f.plan({ op: "move", path: moved, destination: f.b });
+		f.apply(draft);
+		expect(f.refuse(["undo", draft.id, "--if-exact", "--yes"], /Something changed/).code).toBe("undo-refused");
+		expect(fs.existsSync(moved)).toBe(false);
+		f.undo(draft);
+		expect(fs.existsSync(moved)).toBe(true);
+	} finally { f.close(); }
+});
+
 test("Every Undo checks every step first: an occupied place or a folder without write access changes nothing", () => {
 	const f = fixture();
 	try {
@@ -514,6 +551,20 @@ test("A change that would leave a Delete without Undo says so in its draft", () 
 		expect(adopt.surprises).toContain("Delete · old can no longer be undone");
 		f.applyPlan(adopt);
 		expect(history(f).find(row => row.op === "delete")).toMatchObject({ blocked: "later", by: { op: "adopt-bundle" } });
+	} finally { f.close(); }
+});
+
+test("Attaching another source warns before it blocks Undo of Remove in the same sphere", () => {
+	const f = sourceFixture();
+	try {
+		const first = f.install(f.remote("first").url, ["a"]), second = f.install(f.remote("second").url, ["b"]);
+		const removed = f.source<{ draft: SourceDraft & { source: { name: string } } }>("remove", { id: first.id, spheres: ["a"] }).draft;
+		f.apply(removed);
+		const attach = f.source<{ draft: SourceDraft & { surprises: string[] } }>("attach", { id: second.id, spheres: ["a"] }).draft;
+		expect(attach.surprises).toContain(`Remove · ${removed.source.name} can no longer be undone`);
+		f.apply(attach);
+		const { entries } = f.ok<{ entries: HistoryRow[] }>(["history", "--json"]);
+		expect(entries.find(row => row.id === removed.id)).toMatchObject({ blocked: "later", by: { id: attach.id } });
 	} finally { f.close(); }
 });
 
@@ -664,6 +715,29 @@ test("A change or an Undo that stopped part way is a row that says Recover, and 
 		expect(rows()).toEqual([[draft.id, "undo", undefined], [older.id, undefined, "recovery"]]);
 		recover(draft.id);
 		expect(rows()).toEqual([[older.id, undefined, undefined]]);
+	} finally { f.close(); }
+});
+
+test.each(["done", "rollback-kept"])("Recent changes offers recovery until Undo finishes its parent after %s", point => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const older = edit(f, skill(f.a, "first"), "First edit");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const keep = point === "rollback-kept";
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, keep ? "receipt:0" : "done").crash).toBe("SIGKILL");
+		if (keep) expect(f.cli(["recover", draft.id, "keep", "--yes"], undefined, point).crash).toBe("SIGKILL");
+		expect(history(f).map(row => [row.id, row.recover, row.blocked])).toEqual([[draft.id, "undo", undefined], [older.id, undefined, "recovery"]]);
+		f.refuse(["undo", older.id, "--yes"], /Finish the last change first/);
+		const parent = f.ok(["recover", draft.id]);
+		expect(parent.actions).toEqual([keep ? "keep" : "finish Undo"]);
+		const held = f.ok(["recover", parent.undo!]).steps.find(step => step.type === "hold-folders")!.paths[1];
+		expect(fs.statSync(held).isDirectory()).toBe(true);
+		f.ok(["recover", draft.id, keep ? "keep" : "finish", "--yes"]);
+		expect(fs.existsSync(held)).toBe(keep);
+		expect(f.ok(["recover", draft.id]).phase).toBe(keep ? "kept" : "undone");
+		expect(history(f).map(row => [row.id, row.recover, row.blocked])).toEqual([[older.id, undefined, undefined]]);
 	} finally { f.close(); }
 });
 

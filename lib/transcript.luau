@@ -584,9 +584,9 @@ end
 
 -- The text of a user or assistant message's content: a string, or the `text`
 -- and narration blocks of a list joined by newlines.
-local function text_of(content: any): string
+local function message_text(content: any): (string, { string }?)
 	if type(content) == "string" then
-		return content
+		return content, nil
 	end
 	local parts: { string } = {}
 	if type(content) == "table" then
@@ -599,7 +599,11 @@ local function text_of(content: any): string
 			end
 		end
 	end
-	return table.concat(parts, "\n")
+	return table.concat(parts, "\n"), if #parts > 1 then parts else nil
+end
+
+local function text_of(content: any): string
+	return (message_text(content))
 end
 
 -- Whether an assistant message's content holds nothing: no text and no tool
@@ -874,7 +878,7 @@ type Memo = {
 	pending_hands: { [string]: { C.Hand } },
 	-- Agents' messages omp put in its context after you stopped it: no turn
 	-- has them yet (simul-feed.ts `owed`).
-	owed: { { env: C.PromptEnv, text: string, at: number } }?,
+	owed: { { env: C.PromptEnv, text: string, at: number, id: string? } }?,
 	-- The newest reply ended as your stop, and no turn began since
 	-- (simul-feed.ts `userStopped`).
 	user_stopped: boolean?,
@@ -1026,8 +1030,7 @@ end
 -- Keep the newest LIMIT.posts of each kind. A message cannot displace an
 -- `out://` post that the form refers to. If the card runs out of space,
 -- drop message text before post text.
-type Post = { id: string?, text: string, said: boolean?, at: number? }
-local posts: { [number]: { Post } } = {}
+local posts: { [number]: { C.AskPost } } = {}
 
 -- `said` stays under the roster's cut (roster.luau `cut_text` marks a text of
 -- LIMIT.full_text bytes or more as cut), so the ask's own text is never cut.
@@ -1046,7 +1049,7 @@ local function clip_bytes(text: string, limit: number): string
 end
 
 -- The index of `list`'s oldest message text, nil when it holds none.
-local function oldest_said(list: { Post }): number?
+local function oldest_said(list: { C.AskPost }): number?
 	for i, item in list do
 		if item.said then return i end
 	end
@@ -1055,7 +1058,7 @@ end
 
 -- Adds a post to `pane`'s list; past LIMIT.posts of its kind (message texts,
 -- `out://` writes) the oldest of that kind goes.
-local function add_post(pane: number, post: Post)
+local function add_post(pane: number, post: C.AskPost)
 	local list = posts[pane] or {}
 	posts[pane] = list
 	table.insert(list, post)
@@ -1084,21 +1087,43 @@ local function fit_posts(pane: number, room: number): { C.AskPost }
 		size -= #list[drop].text + (if #list > 1 then 2 else 0)
 		table.remove(list, drop)
 	end
-	local out: { C.AskPost } = {}
+	if size <= room then return list end
 	local left = room
 	for i, item in list do
-		local gap = if i > 1 then 2 else 0
-		if #item.text + gap <= left then
-			table.insert(out, { text = item.text, at = item.at, said = item.said })
-			left -= #item.text + gap
-		else
-			if left - gap >= 4 then
-				table.insert(out, { text = clip_bytes(item.text, left - gap), at = item.at, said = item.said })
+		if i > 1 then left -= 2 end
+		if #item.text > left then
+			local keep = i - 1
+			if left >= 4 then
+				local cut = table.clone(item)
+				cut.text = clip_bytes(item.text, left)
+				list[i] = cut
+				keep = i
 			end
+			for j = #list, keep + 1, -1 do list[j] = nil end
 			break
 		end
+		left -= #item.text
 	end
-	return out
+	return list
+end
+
+local function show_posts(seen: Asked, shown: { C.AskPost })
+	if #shown == 0 then
+		seen.posts, seen.said = nil, nil
+		return
+	end
+	local texts: { string } = {}
+	for i, post in shown do texts[i] = post.text end
+	seen.posts, seen.said = shown, table.concat(texts, "\n\n")
+end
+
+local function drop_post(list: { C.AskPost }?, id: string): boolean
+	if list == nil then return false end
+	local before = #list
+	for i = before, 1, -1 do
+		if list[i].id == id then table.remove(list, i) end
+	end
+	return #list ~= before
 end
 
 local memos: { [number]: Memo } = {}
@@ -1328,7 +1353,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 			for _, row in answers do table.insert(rows :: { C.Answer }, { question = row.question, answer = row.answer }) end
 		end
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
-			prompt = turn.prompt, started = turn.started_at, start_irc = start_irc, guest = turn.guest, answers = rows,
+			prompt = turn.prompt, prompt_id = turn.prompt_id, started = turn.started_at, start_irc = start_irc, guest = turn.guest, answers = rows,
 			answers_at = if own then (seen :: Asked).at else turn.answers_at,
 			answers_after = turn.answers_after,
 			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out,
@@ -2330,12 +2355,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		table.insert(facts.handoffs, hand)
 	end
 
-	-- The report that the writer sent for the agent when its turn ended
-	-- (omp/FEED.md §4.3): no tool result shows it. `turn` is what the feed said
-	-- of that turn, so the read knows it also when the prompt is out of its
-	-- reach; an entry that came after the next prompt names another turn. An
-	-- older writer's entry has the id and `reply_to` alone.
-	local function reported(data: any, at: number)
+	-- A report's `turn` keeps the feed's attribution when the prompt is
+	-- out of reach. An entry after the next prompt names another turn. An
+	-- older automatic report has the id and `reply_to` alone. An explicit
+	-- reply already has a hand from its tool result.
+	local function reported(data: any, at: number, explicit: C.Hand?)
 		if type(data) ~= "table" or memo.woken then return end
 		local turn, to = data.turn, data.to
 		if type(turn) == "table" then
@@ -2346,15 +2370,17 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		end
 		local env = facts.prompt_env
 		if env == nil or (type(turn) == "table" and turn.env.id ~= env.id) then return end
-		local hand = { id = data.id, to = to or env.from_pane, at = at, expects_reply = false, reply_to = data.reply_to, recalled = true }
+		local hand = explicit or { id = data.id, to = to or env.from_pane, at = at, expects_reply = false, reply_to = data.reply_to, recalled = true }
 		if hand.id == nil or not Feed.hand(hand) then return end
 		if type(turn) == "table" then
-			facts.task = if Feed.message_id(turn.task) then turn.task else nil
+			-- The request the report answered, which can be a later one than
+			-- the turn began on (an older writer's `task` names the first).
+			facts.task = hand.reply_to or (if Feed.message_id(turn.task) then turn.task else nil)
 			facts.re_question = if type(turn.re_question) == "boolean" then turn.re_question else nil
 		else
 			facts.task = hand.reply_to or facts.task
 		end
-		handed(hand)
+		if explicit == nil then handed(hand) end
 	end
 
 	-- A new prompt starts a turn: what the last turn handed over and asked ends.
@@ -2371,7 +2397,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.owed = nil
 	end
 
-	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?)
+	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?, id: string?)
 		memo.started = at
 		memo.woken = nil
 		facts.handoffs = nil
@@ -2391,6 +2417,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		memo.tools = {}
 		reset_work(memo, at, text ~= nil)
 		memo.stream = { items = {}, omitted = 0, whole = text ~= nil, started = at, start_irc = irc, guest = guest,
+			prompt_id = if type(id) == "string" and id ~= "" then id else nil,
 			prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil }
 		memo.say = nil
 		memo.say_at = nil
@@ -2409,7 +2436,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.steers = nil
 		join_owed()
 		facts.task = nil
-		-- Only omp's feed knows the requests a turn may still owe (`task`).
+		-- The feed or a report can name the request this turn works on.
 		facts.re_question = nil
 		-- The last turn's finished list is not this turn's progress.
 		if Progress.closed(facts.progress) then
@@ -2424,7 +2451,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- The turn and its conversation are unknown or over: the list, the blocked
 	-- tasks and the lineage stay.
 	local function forget()
-		memo.owed, memo.user_stopped = nil, nil
+		memo.owed, memo.user_stopped, memo.woken = nil, nil, nil
 		facts.turn = nil
 		facts.turn_at = nil
 		facts.text = nil
@@ -2556,22 +2583,26 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			continue
 		end
-		if entry.type == "custom_message" then
-			if entry.customType == "collab-prompt" and entry.attribution ~= "agent" then
-				-- simul-feed.ts `guestOf`
-				local from = if type(entry.details) == "table" then entry.details.from else nil
+		local message = if entry.type == "custom_message" then entry elseif entry.type == "message" then entry.message else nil
+		if type(message) ~= "table" then continue end
+		local role = message.role
+		if entry.type == "custom_message" or role == "custom" then
+			local details = if type(message.details) == "table" then message.details else nil
+			if message.customType == "collab-prompt" and message.attribution ~= "agent" then
+				-- omp/turns.ts `guestOf`
+				local from = if details then details.from else nil
 				local name = if type(from) == "string" then Progress.line((string.gsub(from, "%c", " ")), 64) else ""
-				prompted(text_of(entry.content), entry_time(entry, entry) or now, nil, if name ~= "" then name else "Guest")
+				prompted(text_of(message.content), entry_time(entry, message) or now, nil, if name ~= "" then name else "Guest", entry.id)
 				continue
 			end
-			if start_irc ~= nil and entry.customType == "irc:incoming" and type(entry.details) == "table" and entry.details.id == start_irc.id then
+			if start_irc ~= nil and message.customType == "irc:incoming" and details and details.id == start_irc.id then
 				-- The live feed knows which native message woke omp. Replay alone does not.
 				local turn = live_turn :: Feed.Value
-				prompted(turn.prompt, turn.started_at, start_irc)
+				prompted(turn.prompt, turn.started_at, start_irc, nil, entry.id)
 				continue
 			end
-			if entry.customType == "background-tan-dispatch" and type(entry.details) == "table" then
-				local file = entry.details.sessionFile
+			if message.customType == "background-tan-dispatch" and details then
+				local file = details.sessionFile
 				local dir = Transcript.sub_dir(sessions[pane])
 				local child = if type(file) == "string" then string.match(file, "([^/]+%.jsonl)$") else nil
 				if dir and child and file == dir .. "/" .. child then
@@ -2585,12 +2616,14 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			end
 			-- Another omp's message reached the turn: it ends the agent's open
 			-- request to you (simul-feed.ts #heard).
-			if entry.customType == "irc:incoming" then
+			if message.customType == "irc:incoming" then
 				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
-				-- With no turn working it woke omp: what the agent said since is
-				-- not in the report of the turn before (`reported`), whose entry
-				-- can still follow.
-				if not memo.working then
+				-- A local subagent continues the turn that started it. Only a
+				-- peer can wake a new one (omp/turns.ts `PEER`). Older stubs
+				-- without a sender still rule out a possibly stale report.
+				local from = if details then details.from else nil
+				if not memo.working and (from == nil or (type(from) == "string" and #from <= 64
+					and (string.match(from, "^%d+$") or string.match(from, "^%d+/[%w_.%-]+$")))) then
 					memo.woken = true
 					local kept: { C.Hand } = {}
 					for _, hand in facts.handoffs or {} do
@@ -2599,17 +2632,12 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					facts.handoffs = if #kept > 0 then kept else nil
 				end
 			end
-			if entry.customType == "async-result" and type(entry.details) == "table" and type(entry.details.jobs) == "table" then
-				jobs_ended(memo, entry.details.jobs, entry_time(entry, entry))
+			if message.customType == "async-result" and details and type(details.jobs) == "table" then
+				jobs_ended(memo, details.jobs, entry_time(entry, message))
 			end
-			went_on(fold, entry.customType)
+			went_on(fold, message.customType)
 			continue
 		end
-		local message = entry.message
-		if entry.type ~= "message" or type(message) ~= "table" then
-			continue
-		end
-		local role = message.role
 		local stamped = entry_time(entry, message) -- nil when the entry carries no time
 		local at = stamped or now
 		if role == "user" then
@@ -2640,7 +2668,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				for i = #owed, 1, -1 do
 					if owed[i].env.id == env.id then table.remove(owed, i) end
 				end
-				table.insert(owed, { env = env, text = text :: string, at = at })
+				table.insert(owed, { env = env, text = text :: string, at = at, id = entry.id })
 				if #owed > C.LIMIT.steers then table.remove(owed, 1) end
 				memo.owed = owed
 			elseif steer ~= nil then
@@ -2664,13 +2692,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 				end
 				went_on(fold, if message.attribution == "agent" then "agent" else "custom")
 			else
-				prompted(text, at)
+				prompted(text, at, nil, nil, entry.id)
 			end
 		elseif role == "developer" then
 			if message.userInitiated == true then join_owed() end
 			went_on(fold, "developer")
-		elseif role == "custom" then
-			went_on(fold, message.customType)
 		elseif role == "assistant" then
 			local stop = message.stopReason
 			-- omp writes an empty aborted message when it resumes a session whose
@@ -2690,7 +2716,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- omp. omp's resume notice is no reply.
 			if memo.owed ~= nil and (answers or not cut) then
 				local first = table.remove(memo.owed, 1)
-				if first ~= nil then prompted(first.text, first.at) end
+				if first ~= nil then prompted(first.text, first.at, nil, nil, first.id) end
 			end
 			memo.user_stopped = stop == "aborted" and message.errorMessage == OmpWords.USER_INTERRUPT
 			local work = work_of(memo)
@@ -2698,7 +2724,9 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			facts.dialog = nil
 			memo.ask = nil
 			local calls = 0
-			local written = text_of(message.content)
+			local written, blocks = message_text(message.content)
+			-- Do not keep a large message behind its byte-limited post.
+			if #written > SAID_BYTES or (blocks ~= nil and #blocks > C.LIMIT.stream_items) then blocks = nil end
 			-- Newer text ends the open request; a needs_you call in this same
 			-- message opens one below (simul-feed.ts #foldAssistant).
 			if string.find(written, "%S") ~= nil then
@@ -2713,30 +2741,28 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						and (part.name == "ask" or eval_ask(part.name, part.arguments) ~= nil) then asks = true end
 				end
 			end
-			if not asks then
-				local said = text_of(message.content)
-				if string.find(said, "%S") ~= nil then
-					add_post(pane, { text = clip_bytes(said, SAID_BYTES), said = true, at = stamped })
-				end
+			local message_id = if type(entry.id) == "string" and entry.id ~= "" then entry.id else nil
+			if not asks and string.find(written, "%S") ~= nil then
+				add_post(pane, { text = clip_bytes(written, SAID_BYTES), said = true, at = stamped, message = message_id, blocks = blocks })
 			end
 			if type(message.content) == "string" and message.content ~= "" then
-				add_item(memo, { k = "text", text = Progress.clip(message.content, C.LIMIT.stream_text) })
+				add_item(memo, { k = "text", text = Progress.clip(message.content, C.LIMIT.stream_text), message = message_id, block = 1 })
 				add_block(fold, message.content)
 			end
 			if type(message.content) == "table" then
+				local block = 0
 				for _, part in message.content do
-					local said = if type(part) == "table" then narration(part) else nil
-					if said ~= nil then
-						add_item(memo, { k = "text", text = Progress.clip(said, C.LIMIT.stream_text) })
+					if type(part) ~= "table" then continue end
+					local said = if part.type == "text" and type(part.text) == "string" then part.text else narration(part)
+					if said ~= nil and said ~= "" then
+						block += 1
+						add_item(memo, { k = "text", text = Progress.clip(said, C.LIMIT.stream_text), message = message_id, block = block })
 						add_block(fold, said)
-					elseif type(part) == "table" and part.type == "thinking" then
+					elseif part.type == "thinking" then
 						work.thoughts = (work.thoughts or 0) + 1
 						add_item(memo, thought(part))
-					elseif type(part) == "table" and part.type == "text" and type(part.text) == "string" and part.text ~= "" then
-						add_item(memo, { k = "text", text = Progress.clip(part.text, C.LIMIT.stream_text) })
-						add_block(fold, part.text)
 					end
-					if type(part) == "table" and part.type == "toolCall" and type(part.name) == "string" then
+					if part.type == "toolCall" and type(part.name) == "string" then
 						calls += 1
 						local name = part.name :: string
 						count_call(memo, name, part.id)
@@ -2796,20 +2822,16 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 								asked[pane].form = nil
 								asked[pane].last = { call = part.id, html = asked[pane].html, file = asked[pane].file, dialog = dialog }
 								-- The call's own text stays whole; the posts take the room left.
-								local own = text_of(message.content)
-								own = if string.find(own, "%S") ~= nil then clip_bytes(own, SAID_BYTES) else ""
+								local own = if string.find(written, "%S") ~= nil then clip_bytes(written, SAID_BYTES) else ""
 								local shown: { C.AskPost }
 								if own ~= "" then
 									local room = SAID_BYTES - #own - 2
 									shown = if room > 3 then fit_posts(pane, room) else {}
-									table.insert(shown, { text = own, at = stamped, said = true, own = true })
+									table.insert(shown, { text = own, at = stamped, said = true, own = true, message = message_id, blocks = blocks })
 								else
 									shown = fit_posts(pane, SAID_BYTES)
 								end
-								local texts: { string } = {}
-								for _, post in shown do table.insert(texts, post.text) end
-								asked[pane].said = if #texts > 0 then table.concat(texts, "\n\n") else nil
-								asked[pane].posts = if #shown > 0 then shown else nil
+								show_posts(asked[pane], shown)
 								asked[pane].said_at = stamped
 							end
 							if dialog ~= nil then
@@ -2891,6 +2913,10 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 							delivered = if details.delivered == true then true else nil }
 						if Feed.hand(hand) and Feed.message_id(hand.id) and type(hand.expects_reply) == "boolean" then
 							handed(hand :: C.Hand)
+							if message.toolName == "simul_message" and not hand.expects_reply and type(details.turn) == "table"
+								and Feed.message_id(hand.reply_to) and details.turn.task == hand.reply_to then
+								reported(details, hand.at, hand :: C.Hand)
+							end
 						end
 					end
 				elseif pending ~= nil then
@@ -2941,11 +2967,11 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 						break
 					end
 				end
-				local list = posts[pane]
-				if list ~= nil then
-					for i = #list, 1, -1 do
-						if list[i].id == message.toolCallId then table.remove(list, i) end
-					end
+				-- A write can share the ask's message: its result follows
+				-- the snapshot, sometimes in the next read.
+				drop_post(posts[pane], message.toolCallId)
+				if seen_ask and seen_ask.posts and drop_post(seen_ask.posts, message.toolCallId) then
+					show_posts(seen_ask, seen_ask.posts)
 				end
 			end
 			if message.toolName == "todo" then

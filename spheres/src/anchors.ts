@@ -220,11 +220,12 @@ export function anchorsOfCanonical(first: string): Anchors {
 function gitAnchors(first: string): Anchors {
 	const repo = repository(existingDir(first));
 	const worktree = repo?.worktree ?? null;
-	const stale = repo?.stale;
-	if (stale) return { anchors: [first], worktree: null, repo, denyAnchors: [path.join(stale.primary, path.relative(stale.top, first))] };
-	if (!worktree) return { anchors: [first], worktree: null, repo };
-	const rel = path.relative(worktree.top, first);
-	return { anchors: [first, path.join(worktree.primary, rel)], worktree, repo };
+	const link = worktree ?? repo?.stale;
+	if (!link) return { anchors: [first], worktree: null, repo };
+	// A folder in the worktree can be a link in the primary checkout, even above a missing suffix.
+	const primary = first === link.top ? link.primary : canonicalPath(path.join(link.primary, path.relative(link.top, first)));
+	if (!worktree) return { anchors: [first], worktree: null, repo, denyAnchors: [primary] };
+	return { anchors: [first, primary], worktree, repo };
 }
 
 /** The spheres file with sphere paths through canonicalPath, so links on either side compare equal. */

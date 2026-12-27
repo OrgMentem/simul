@@ -192,6 +192,14 @@ local function price_of(f: Cold.Facts, way: string): number?
 	return nil
 end
 
+-- Apply the same limit as the Full context row, including on an old press.
+local function full_fits(f: Cold.Facts): boolean
+	for _, way in f.here.ways do
+		if way.id == "full" then return not way.off end
+	end
+	return false
+end
+
 -- What a send held to ask recommends at these facts: by cost and room while
 -- the full context is cached (Cold.decide_warm; not once a restore of this
 -- summary went unconfirmed), else the judge's verdict or the plain rule.
@@ -201,7 +209,7 @@ local function recommend(s: any, pane: number, f: Cold.Facts, pending: any): Col
 	local decision = warm or pending.judged or Cold.decide(summary, pending.text, nil)
 	if pending.lapsed then
 		decision = table.clone(decision)
-		decision.reason = "Your pick costs more now than when you made it. " .. decision.reason
+		decision.reason = pending.lapsed .. " " .. decision.reason
 	end
 	return decision
 end
@@ -467,6 +475,11 @@ local function pick_held(roster: any, pane: number, way: string)
 	local f = if agent ~= nil then facts(context(roster), agent) else nil
 	if f == nil or f.summary == nil then stop(roster, pane); redraw(roster); return end
 	refresh(s, pane, f, agent, pending)
+	if way == "full" and not full_fits(f) then
+		pending.refused = "The full context no longer fits. Nothing was sent."
+		redraw(roster)
+		return
+	end
 	-- A press never runs words or a price the sheet has not shown, nor ones it
 	-- changed to a moment ago: the press was for those before.
 	local seen = if pending.seen ~= nil then pending.seen[way] else nil
@@ -521,13 +534,15 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	if f == nil or f.summary == nil or agent.omp_session == nil or agent.session_file == nil then return false end
 	-- A plan picked in the drawer runs now, with no question.
 	local plan = plan_of(s, pane, f)
-	-- A plan picked at a price now far passed (the full context's cache has
-	-- gone, the model changed) asks again.
-	local lapsed = false
-	if plan ~= nil and plan.price ~= nil then
+	-- Ask again if the model cannot fit the full context or the price rose.
+	local lapsed: string? = nil
+	if plan ~= nil and plan.way == "full" and not full_fits(f) then
+		lapsed = "The full context no longer fits."
+	elseif plan ~= nil and plan.price ~= nil then
 		local price = price_of(f, plan.way)
-		if price ~= nil and price > plan.price * 1.5 then lapsed, plan, s.plan[pane] = true, nil, nil end
+		if price ~= nil and price > plan.price * 1.5 then lapsed = "Your pick costs more now than when you made it." end
 	end
+	if lapsed then plan, s.plan[pane] = nil, nil end
 	if plan ~= nil then
 		s.plan[pane], s.pop[pane] = nil, nil
 		pending = { text = text, session = agent.omp_session, compaction = (f.summary :: Cold.Compaction).id, send = send, command = run,
@@ -688,7 +703,7 @@ function V.line(ctx: any, agent: any): any
 	local node = U.context_line(agent.context, agent.context_total, ModelRole.identity(ctx.model_roles, agent.role_overrides, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, ctx.model_cycle), agent.context_thresholds)
 	if agent.omp ~= nil and agent.omp.bare == true then
 		node.p.title = (if node.p.title ~= nil then node.p.title .. " · " else "") .. require("./bare_omp").WORDS
-			.. (if ctx.list ~= nil and ctx.list.facts.no_extension then "" else ": restart it for live details")
+			.. (if agent.omp.no_extension == false then ": restart it for live details" else ": check the install guide in the card menu")
 	end
 	local neutral = if string.sub(node.p.role, -8) == ".neutral" then ".neutral" else ""
 	-- A compaction that was not omp's idle one, before the next prompt.

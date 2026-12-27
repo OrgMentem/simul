@@ -26,7 +26,10 @@ function AskKeys.stops(dialog: C.Dialog, live: C.Live): { Stop }
 	if live.form then
 		for fi, field in (live.fields or {}) :: { C.FormField } do
 			for i in field.options do
-				table.insert(out, { kind = "option", fi = fi, n = if field.at ~= nil then field.at[i] else i } :: Stop)
+				local n = if field.at ~= nil then field.at[i] else i
+				if field.disabled == nil or not field.disabled[n] then
+					table.insert(out, { kind = "option", fi = fi, n = n } :: Stop)
+				end
 			end
 			if field.kind == "text" or field.other then
 				table.insert(out, { kind = "field", fi = fi } :: Stop)
@@ -113,13 +116,7 @@ function AskKeys.where(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.Live)
 	return if at ~= nil then agent.pane .. ":" .. at .. ":" .. place(dialog, live) else nil
 end
 
--- Which question an option or button was drawn for: an approval's call key,
--- else a fingerprint of the question and its options.
-function AskKeys.id(dialog: C.Dialog, live: C.Live): string
-	if live.key ~= nil then
-		return live.key
-	end
-	local text = dialog.question .. "\0" .. table.concat(dialog.options, "\0")
+local function fingerprint(text: string): string
 	local a, b = 5381, 52711
 	for i = 1, #text do
 		local byte = string.byte(text, i)
@@ -127,6 +124,31 @@ function AskKeys.id(dialog: C.Dialog, live: C.Live): string
 		b = (b * 131 + byte) % 2147483629
 	end
 	return string.format("%x-%x", a, b)
+end
+
+-- Which question an option or button was drawn for: an approval's call key,
+-- else a fingerprint of the question and its options.
+function AskKeys.id(dialog: C.Dialog, live: C.Live): string
+	return live.key or fingerprint(dialog.question .. "\0" .. table.concat(dialog.options, "\0"))
+end
+
+-- The field numbers in a tap belong to this ask, tab and ordered set of
+-- fields. Before the card starts its store there is no `dialog.form` yet.
+-- Never put the answers in a node key: the path must hold as you type.
+function AskKeys.field_id(dialog: C.Dialog, live: C.Live): string
+	local parts = { C.ask_id(dialog) or "", dialog.form or "", live.step, tostring(live.at), live.tab or "", dialog.question }
+	if live.form then
+		for _, field in live.fields or {} do
+			table.insert(parts, field.kind)
+			table.insert(parts, field.label)
+			table.insert(parts, if field.other then "other" else "")
+			table.insert(parts, table.concat(field.options, "\0"))
+			if field.at ~= nil then table.insert(parts, table.concat(field.at, ",")) end
+		end
+	else
+		table.insert(parts, table.concat(dialog.options, "\0"))
+	end
+	return "-q" .. fingerprint(table.concat(parts, "\1"))
 end
 
 -- Whether the keys were given to a card that now asks something else: another

@@ -290,20 +290,30 @@ local function sums(text: string): string
 	return string.format("%08x%08x", a, b)
 end
 
--- What tells one turn's asks from another's: when the turn began
--- (`turn_started`, from the transcript) and each request's words and options.
--- A chip's act names it, so a tap that comes after the card asks something
--- else writes nothing; a new message of a working agent changes neither.
-function Asks.turn_key(agent: C.Agent): string
-	local parts = { tostring(agent.turn_started or "") }
-	for _, it in Asks.items(agent) do
+-- The tray and its taps name the same turn and ordered requests. Include
+-- each option count so the next request cannot be read as more options.
+local function turn_key(agent: C.Agent, items: { Item }): string
+	local parts = {
+		agent.exact_session or agent.omp_session or "", tostring(agent.since), tostring(agent.turn_started or ""),
+		if agent.state == "idle" then agent.text or "" else "",
+	}
+	for _, it in items do
+		table.insert(parts, it.kind or "")
 		table.insert(parts, it.quote)
 		table.insert(parts, it.need or "")
-		for _, option in it.options or {} do
-			table.insert(parts, option)
+		table.insert(parts, it.answer or "")
+		table.insert(parts, tostring(if it.options ~= nil then #it.options else 0))
+		if it.options ~= nil then
+			for _, option in it.options do
+				table.insert(parts, option)
+			end
 		end
 	end
 	return sums(table.concat(parts, "\0"))
+end
+
+function Asks.turn_key(agent: C.Agent): string
+	return turn_key(agent, Asks.items(agent))
 end
 
 -- What the bar's "done" for a sign-in names, so a tap that comes after the
@@ -1086,11 +1096,7 @@ export type AskUi = C.AskUi
 -- The tray's own state for this agent's turn (folded, the quote shown);
 -- a new turn starts it again.
 function Asks.state(ui: C.Ui, agent: C.Agent, items: { Item }): AskUi
-	local parts = { tostring(agent.since) }
-	for _, it in items do
-		table.insert(parts, it.quote)
-	end
-	local key = table.concat(parts, "|")
+	local key = turn_key(agent, items)
 	local all = ui.asks or {}
 	ui.asks = all
 	local st = all[tostring(agent.pane)]
@@ -1129,17 +1135,23 @@ end
 -- path after the reply's node).
 export type Effect = { text: string?, cursor: number?, focus: boolean?, reveal: string? }
 
--- One `ask-` act on agent's turn (`value` is `<pane>`, `<pane>:<n>` or
--- `<pane>:<n>:<answer>`), with the field's text now and the reply's text.
+-- One `ask-` act on agent's turn. Quote carries the turn key here; the
+-- roster already checked and stripped it for a pick.
 function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: string, reply: string?): Effect
 	local items = Asks.items(agent)
 	if #items == 0 then
 		return {}
 	end
 	local st = Asks.state(ui, agent, items)
+	local n = tonumber(string.match(value or "", "^%d+:(%d+)") or "")
+	if act == "ask-quote" then
+		if n ~= nil and items[n] ~= nil and value == string.format("%d:%d:%s", agent.pane, n, st.key) then
+			st.quote = if st.quote == n then nil else n
+		end
+		return {}
+	end
 	local layout = if reply ~= nil then Asks.layout(items, reply) else nil
 	local picks, typed, extra = Asks.read(items, field)
-	local n = tonumber(string.match(value or "", "^%d+:(%d+)") or "")
 	local function open(to: number?): Effect
 		if to == nil or layout == nil or layout.paths[to] == nil then
 			ui.ask_pop = nil
@@ -1164,8 +1176,6 @@ function Asks.act(ui: C.Ui, agent: C.Agent, act: string, value: string?, field: 
 		-- opened only by a mark, else folds it.
 		local hidden = Asks.folded(st) or st.auto == true
 		st.folded, st.auto = not hidden, nil
-	elseif act == "ask-quote" then
-		st.quote = if st.quote == n then nil else n
 	elseif act == "ask-pick" and n ~= nil then
 		local id = string.match(value or "", "^%d+:%d+:(%w+)$")
 		local it = items[n]

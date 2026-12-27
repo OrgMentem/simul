@@ -363,14 +363,15 @@ function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 	-- is that folder.
 	if path then
 		local home = string.match(query, "^%s*~/?%s*$") ~= nil
-		local typed = string.gsub(expand(ctx, (string.match(query, "^%s*(.-)%s*$") :: string)), "/+$", "")
+		local input = string.match(query, "^%s*(.-)%s*$") :: string
+		local typed = string.gsub(expand(ctx, input), "/+$", "")
 		if typed == "" then typed = "/" end
 		local exact = false
 		for _, project in rows do
 			if string.lower(project.cwd) == string.lower(typed) and not (home and hidden[project.cwd]) then exact = true; break end
 		end
 		if not exact and (#rows == 0 or home or NewFolder.resolve(query, "") ~= nil) then
-			local card = custom(query)
+			local card = custom(input)
 			table.insert(rows, card)
 			if home then fits[card.cwd] = 5 end
 		end
@@ -522,6 +523,9 @@ end
 
 local function to_message(extra: any, cwd: string, fresh: any?)
 	if extra.step ~= 2 then turn(extra, "fwd") end
+	-- Back alone keeps the resume's claim. A different target takes the
+	-- message for itself, even if you later pick the old folder again.
+	if cwd ~= extra.form.cwd or fresh ~= nil then extra.late = nil end
 	extra.step = 2
 	extra.naming = nil
 	extra.form.cwd = cwd

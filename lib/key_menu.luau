@@ -31,8 +31,10 @@ end
 local function target(ui: any): string
 	if C.on_closed(ui) then return "closed" end
 	if ui.view == "projects" then return "projects " .. tostring(ui.cursor_file or ui.cursor.projects) end
-	local pane = (ui.cursor or {})[ui.lane]
-	return "agents " .. tostring(pane) .. " " .. tostring(pane ~= nil and (ui.crew_pick or {})[pane])
+	local pane = ui.cursor[ui.lane]
+	-- Crew.sync also tracks a followed tab or a new first unanswered worker.
+	local member = if pane == ui.open then ui.crew_active else nil
+	return "agents " .. tostring(pane) .. " " .. tostring(member)
 end
 
 -- `path`: gives the selected node's path, asked at each draw: a new order of
@@ -146,6 +148,11 @@ function KeyMenu.key(ui: any, key: any): (boolean, string?)
 		open[ui] = nil
 		return false, nil
 	end
+	-- A new list can move the selection before the next draw closes the menu.
+	if state.target ~= target(ui) then
+		open[ui] = nil
+		return true, nil
+	end
 	local list = level(state)
 	if #list == 0 then
 		open[ui] = nil
@@ -225,6 +232,9 @@ local function menu_in(node: any, prefer: string?): { any }?
 	if type(node) ~= "table" then return nil end
 	local p = node.p
 	if p ~= nil and p.hidden == true then return nil end
+	if prefer == nil and node.k == "table" and p ~= nil and type(p.selected) == "string" then
+		return require("./v_layer_shapes").row_menu(p.selected)
+	end
 	if p ~= nil and p.actions ~= nil and p.actions.menu ~= nil and (prefer == nil or p.key == prefer) then return p.actions.menu end
 	for _, child in node.c or {} do
 		local found = menu_in(child, prefer)

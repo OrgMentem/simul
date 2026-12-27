@@ -62,7 +62,7 @@ function Kept.keep(roster: any)
 	local cwd = if search ~= nil or (sheet.step == 1 and sheet.naming == true) then "" else sheet.form.cwd
 	-- The same buffer: an image or a paste still on its way lands in it.
 	add(ui, { cwd = cwd, fresh = sheet.form.fresh, prompt = prompt, search = search, options = sheet.options,
-		bx_folder = sheet.bx_folder, bx_base = sheet.bx_base, bundles = sheet.bundles, late = sheet.late })
+		bx_folder = sheet.bx_folder, bx_base = sheet.bx_base, bundles = sheet.bundles, late = if cwd ~= "" then sheet.late else nil })
 end
 
 -- The resume `id` answered after its form had closed. Opened: its session has
@@ -74,6 +74,8 @@ function Kept.resumed(ui: any, id: string, opened: boolean, payload: any)
 			if opened and entry.prompt.text == entry.late.text then
 				table.remove(ui.new_kept, i)
 				if #ui.new_kept == 0 then ui.new_kept = nil end
+			else
+				entry.late = nil
 			end
 			return
 		end
@@ -122,8 +124,9 @@ function Kept.failed(ui: any, payload: any)
 	if type(make) == "table" then
 		bundles = if type(make.choices) == "table" then make.choices else nil
 		local temp = make.temp ~= nil
+		-- Back restores the name field. A basename would resolve under today's root.
 		fresh = { kind = if temp then "temp" else "project", cwd = payload.cwd, git = make.git == true,
-			name = if temp then "temp" else string.match(payload.cwd, "([^/]+)/*$") or payload.cwd }
+			name = if temp then "temp" else payload.cwd }
 	end
 	local options = if type(payload.options) == "table" then payload.options else {}
 	add(ui, { cwd = payload.cwd, fresh = fresh, bundles = bundles, prompt = { text = payload.prompt, cursor = 0 },

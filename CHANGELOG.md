@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.0
+
+- Simul checks the session and the turn again before it sends a delayed reply, closes an agent or restarts it.
+- If a save fails, you can recover your answer or quick action. **Next draft** switches between unsaved versions.
+- Remote sessions recover after a restart even when the clock changes. A late reply cannot clear a newer request.
+- Kit keeps a record of unfinished Git work. Return to the original branch to finish the update without a second commit.
+- If an update stops, Simul keeps your local edits and leaves a branch you switched to alone.
+
 ## Changes in 0.501.0
 
 - When you name a new project, a line over the message says what its agents get. Select **Use bundle…** (`⌃⌥k`, or `+` on the phone) to give the project more of Kit's bundles before its first agent opens.
@@ -118,11 +126,11 @@
 
 ## Changes in 0.495.0
 
-- Agents on two hosts can message each other: turn on **Settings › Replies › Messages between hosts**. An agent here can ask one on another host that your windows show, and gets its answer, and the other way round. It is off by default, because a message can start a turn. Update Simul's part on the other host with `tools/remote-install HOST`, and restart the agents on both. See [Agents that message another host](docs/install.md#agents-that-message-another-host).
+- Agents on two hosts can message each other: turn on **Settings › Replies › Messages between hosts**. An agent here can ask one on another host that your windows show, and gets its answer, and the other way round. It is off by default, because a message can start a turn. Update Simul's part on the other host with `tools/remote-install HOST`, and restart the agents on both. See [Agents that message another host][].
 
 ## Changes in 0.494.0
 
-- One command installs or updates the part of Simul on another host: `tools/remote-install HOST`. It checks the result, puts the older version back when a step fails, and says if omp needs a restart there. See [Show agents on another host](docs/install.md#show-agents-on-another-host).
+- One command installs or updates the part of Simul on another host: `tools/remote-install HOST`. It checks the result, puts the older version back when a step fails, and says if omp needs a restart there. See [Show agents on another host][].
 - A skill or command that you send while an agent works, and that `/new` drops from omp's queue, no longer shows as sent: the card says "Delivery not confirmed" and gives you the text back. For agents that start with this version, Simul can tell a dropped skill from one that already ran.
 
 ## Changes in 0.493.0
@@ -154,7 +162,7 @@
 ## Changes in 0.489.0
 
 - The card of an omp on another host holds the whole conversation too: scroll up, or use the pill, to read your older turns. The other host reads its session itself and sends the parts you look at.
-- Update the part of Simul on that host to get this: see [Show agents on another host](docs/install.md#show-agents-on-another-host). Until then its cards show the newest turn alone, as before.
+- Update the part of Simul on that host to get this: see [Show agents on another host][]. Until then its cards show the newest turn alone, as before.
 - That part now also writes: the turns of a conversation you open go to a folder beside omp's feed on that host, and leave with the session. A rewind from such a card is still not possible.
 
 ## Changes in 0.488.0
@@ -204,7 +212,7 @@
 
 ## Changes in 0.486.0
 
-- The card of an omp on another host shows your prompt with its time, the to-dos, the tools and the whole reply. You answer its question forms on the card, and omp confirms what you send. The other host needs a small part of Simul: see [Show agents on another host](docs/install.md#show-agents-on-another-host). It needs Tern 1.0.3 or later.
+- The card of an omp on another host shows your prompt with its time, the to-dos, the tools and the whole reply. You answer its question forms on the card, and omp confirms what you send. The other host needs a small part of Simul: see [Show agents on another host][]. It needs Tern 1.0.3 or later.
 - A card of another host says why it shows less: the host is offline, Simul is missing or too old there, omp has no feed, or the clocks differ by more than 30 seconds.
 - The card of an agent on another host no longer offers **Run**, which ran the command on this computer, and shows no picture from a file of that name here.
 - Such an agent joins no crew. The rewind on its card, a cold return with a summary and **Changed by** do not work there, and its card does not change while no window shows the host.
@@ -2025,7 +2033,7 @@
   own Edit & resend on that message, and the message waits in the card's
   reply field. **Earlier messages** loads more. A refusal stays on the page
   with its cause. See
-  [Rewind to an earlier message](docs/guide/replying.md#rewind-to-an-earlier-message).
+  [Rewind to an earlier message][].
 - **An omp started from a shell line counts as omp.** Tern names an agent
   started as `cd /work && omp` by its first word, `cd`. Simul then did not
   read its composer, so a rewind in its pane never filled the card's field.
@@ -2111,7 +2119,7 @@
   the Trash. Simul reads only regular image files directly in the folder, and
   the folder must be your own real folder, not a link. Nothing changes while
   the folder is empty or missing. See
-  [Images from the inbox](docs/guide/replying.md#images-from-the-inbox).
+  [Images from the inbox][].
 - **A tap on an attached image opens it while you type.** While the reply
   field was in use, a tap on an image's thumbnail under the field opened
   nothing (since Agent Radar 0.64.9). Now Tern's image viewer opens. On the
@@ -3361,3 +3369,8 @@ spheres are columns and bundles are groups of rows.
   projects, and Simul can follow the Mac's Focus.
 - **Earlier changes.** See the [changelog history](https://github.com/OrgMentem/simul/commits/main/CHANGELOG.md)
   for changes before the first public release.
+
+[Agents that message another host]: docs/install.md#agents-that-message-another-host
+[Show agents on another host]: docs/install.md#show-agents-on-another-host
+[Rewind to an earlier message]: docs/guide/replying.md#rewind-to-an-earlier-message
+[Images from the inbox]: docs/guide/replying.md#images-from-the-inbox

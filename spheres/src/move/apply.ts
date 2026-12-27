@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
 import { files, isUnder, linkTarget } from "../paths.ts";
-import { type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, markerAt, markerName, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, syncFile, text, markerRefusal, stateDir } from "./common.ts";
+import { type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, markerAt, markerName, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, sameParent, syncFile, text, markerRefusal } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
 import { projectedRelays } from "./search.ts";
@@ -20,7 +20,7 @@ import { abortIntent, dropImage, recordIntent, recordLanded, withImageQueue } fr
 import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, KitBridgeLinkConflict, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
-import { resumePermission, type Resume } from "./resume.ts";
+import { requireDestination, resumePermission, type Resume } from "./resume.ts";
 
 type Outcome = "pending" | "success" | "refused" | "unknown";
 type RepairScope = { op: "retry"; change: string } | { op: "rollback-retry" } | { op: "recover-confirm"; confirmation: string };
@@ -242,6 +242,7 @@ function kitRoute(plan: Plan, change: SpheresChange) {
 	const mapped = (map: Record<string, string>) => (file: string) => Object.hasOwn(map, file) ? map[file] : relocatedPath(file, plan.from, plan.to, h);
 	return { from: plan.from, to: plan.to, parents: change.kit!.parents, home: h, policy: change.target.path, drops: change.drops,
 		folderPath: folderPaths && mapped(folderPaths), bundlePath: aliasPaths && mapped(aliasPaths),
+		legacyPolicy: change.expected.choices === undefined,
 		links: plan.changes.filter((row): row is LinkChange => row.kind === "link") };
 }
 
@@ -604,16 +605,17 @@ export function storedMovePlan(id: string, allowRelease = false): Plan {
 }
 
 function confirmMoved(plan: Plan) {
-	if (canonicalPath(plan.to) !== plan.to || !sameIdentity(dirIdentity(plan.to), plan.source) || lstat(plan.from) || markerFor(plan))
+	requireDestination(plan.to, plan);
+	if (lstat(plan.from) || markerFor(plan))
 		throw new Refused("target-changed", "The destination no longer proves this move");
 }
 
 function recoveryPosition(plan: Plan, journal: Journal): RecoveryPosition {
-	const { from, to, source, parent } = plan, dir = path.dirname(to);
+	const { from, to, source, parent } = plan;
 	if (!journal.intent || !equal(journal.intent.source, source) || !equal(journal.intent.parent, parent)
 		|| journal.intent.profile !== plan.omp_profile) return { blocked: "No verified omp move intent" };
 	if (markerFor(plan)) return { blocked: "omp still has an incomplete move marker" };
-	if (canonicalPath(dir) !== dir || !sameIdentity(dirIdentity(dir), parent)) return { blocked: "The new parent folder changed" };
+	if (!sameParent(to, parent)) return { blocked: "The new parent folder changed" };
 	if (!lstat(from) && canonicalPath(to) === to && sameIdentity(dirIdentity(to), source)) return "moved";
 	if (!lstat(to) && canonicalPath(from) === from && sameIdentity(dirIdentity(from), source)) return "stayed";
 	return { blocked: "Could not verify the original folder at the new path" };

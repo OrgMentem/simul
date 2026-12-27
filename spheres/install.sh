@@ -38,8 +38,6 @@ import * as path from "node:path";
 
 const [home, ext, bin, oldExt, oldBin, extSource, binSource] = process.argv.slice(2);
 const v1 = path.basename(oldBin);
-const v1Data = path.join(home, ".local", "share", v1) + path.sep;
-const releases = path.join(home, ".local", "share", "tern-plugins", "simul") + path.sep;
 const groups = [
 	{ link: ext, source: extSource, old: oldExt, suffix: path.join(v1, "extension", path.basename(oldExt)) },
 	{ link: bin, source: binSource, old: oldBin, suffix: path.join(v1, "bin", v1) },
@@ -69,6 +67,20 @@ function isLink(file) {
 	return true;
 }
 
+// Resolve aliases before handling "..", keeping names from removed releases.
+function legacyPath(file) {
+	let resolved = path.isAbsolute(file) ? path.sep : process.cwd();
+	for (const part of file.split(path.sep)) {
+		if (!part || part === ".") continue;
+		resolved = path.join(resolved, part);
+		try { resolved = fs.realpathSync(resolved); }
+		catch (error) {
+			if (error.code !== "ENOENT") throw error;
+		}
+	}
+	return resolved;
+}
+
 async function move(from, to) {
 	checkSignal();
 	fs.renameSync(from, to);
@@ -84,7 +96,12 @@ try {
 			throw new Error(`${g.link} links to a directory; not touching it`);
 		g.hadOld = isLink(g.old);
 		if (g.hadOld) {
-			const target = path.resolve(path.dirname(g.old), fs.readlinkSync(g.old));
+			// Relative links start in the physical directory. The old target may be gone.
+			const raw = fs.readlinkSync(g.old);
+			const target = legacyPath(path.isAbsolute(raw) ? raw : `${path.dirname(g.old)}/${raw}`);
+			const share = `${home}/.local/share`;
+			const v1Data = legacyPath(`${share}/${v1}`) + path.sep;
+			const releases = legacyPath(`${share}/tern-plugins/simul`) + path.sep;
 			const release = target.startsWith(releases) ? target.slice(releases.length).split("/") : [];
 			const releaseId = release[0] === "releases" || release[0] === "versions" ? release[1] : release[0];
 			const isRelease = releaseId === "current" || /^\d+\.\d+\.\d+(?:[-+][\w.-]+)?$/.test(releaseId ?? "");

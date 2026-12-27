@@ -208,7 +208,7 @@ local recent: { number } = stored_history.recent
 local history_sent = tern.json.encode({ recent = recent, back = back or tern.json.null })
 -- Project name per working directory, and the directory's place in the main
 -- checkout when it is a linked worktree (simul.repo).
-local projects: { [string]: { name: string, home: string? } } = {}
+local projects: { [string]: { name: string, home: string?, refresh: number? } } = {}
 -- omp's context and composer per pane and when `tern.now()` they were read;
 -- each is nil for a pane that reports none, which is asked again like any other.
 -- `drawn` is whether the pane had a surface at that read (nil when the read
@@ -291,36 +291,10 @@ local function has_git(dir: string): boolean
 	return ok and yes == true
 end
 
--- Panes of the local machine, from `cx.hosts`. Nil when Tern cannot say, and
--- then every pane is checked as local.
-local function local_panes(cx: WindowCx): { [number]: boolean }?
-	local ok, hosts = pcall(function()
-		return cx.hosts:list()
-	end)
-	if not ok then
-		return nil
-	end
-	local out: { [number]: boolean } = {}
-	for _, host in hosts do
-		if host.kind == "local" then
-			for _, pane in host.panes do
-				out[pane] = true
-			end
-		end
-	end
-	return out
-end
-
--- Whether `pane` runs on this machine, as `local_panes` says. A pane just
--- opened may not be listed yet: it opened on the host the window shows, so
--- that host's kind decides then. True when Tern cannot say.
-local function pane_is_local(cx: WindowCx, pane: number): boolean
-	local ok, hosts = pcall(function()
-		return cx.hosts:list()
-	end)
-	if not ok then
-		return true
-	end
+-- A pane just opened may not be listed yet: it opened on the host the
+-- window shows, so that host's kind decides then. True when Tern cannot say.
+local function pane_is_local(hosts: { ManagedHost }?, pane: number): boolean
+	if hosts == nil then return true end
 	for _, host in hosts do
 		if table.find(host.panes, pane) ~= nil then
 			return host.kind == "local"
@@ -345,15 +319,16 @@ local function project_of(cwd: string, is_local: boolean): (string, string?, boo
 	local known = projects[key]
 	-- A mount behind a link is known only later (Spheres.known_mount): what was kept for a folder in it goes then.
 	if known ~= nil and is_local and mount_fs.checkout(cwd) ~= nil then known = nil end
+	if known ~= nil and known.refresh ~= nil and tern.now() >= known.refresh then known = nil end
 	if known == nil then
 		if not is_local then
 			known = { name = (simul.repo(cwd)) }
 			projects[key] = known
 			return known.name, nil, true
 		end
-		local name, home, sure, lasting = mount_fs.repo(cwd, simul.repo)
+		local name, home, sure, lasting, refresh = mount_fs.repo(cwd, simul.repo)
 		if not lasting then return name, home, sure end
-		known = { name = name, home = home }
+		known = { name = name, home = home, refresh = refresh }
 		projects[key] = known
 	end
 	return known.name, known.home, true
@@ -492,8 +467,9 @@ local Cross: {
 	paused: { [string]: number },
 	-- The sleep loop's beat in an `await` call of its own (`sleep_loop`).
 	sleep_drive: (result: nil, err: string?, cx: WindowCx?) -> (),
-	-- One poll soon, shared by the events that come before it runs.
-	poll_soon: (gap_ms: number) -> (),
+	hosts: (cx: WindowCx) -> { ManagedHost }?,
+	-- A fresh poll for an event, or just the next slice with no gap given.
+	poll_soon: (gap_ms: number?) -> (),
 	-- The poll that goes on over several calls when one call cannot finish it
 	-- (`lib/slice.luau`: a napped app runs Lua about four times slower).
 	slice: any,
@@ -510,12 +486,13 @@ local Cross: {
 	-- outside a poll (`background_done`): a publish that waited at a safe point
 	-- stops when the count moved meanwhile, as its facts are old.
 	published: number,
-	-- When (`os.time()`) a script's `idle_check` last refused a background
+	-- When (`os.time()`) a script's `close_check` last refused a background
 	-- pane: its row works until a look stored after that (`read_background`).
 	-- `unchecked`: it could not check, which says nothing of a `stale` row.
 	background_refused: { [number]: { at: number, unchecked: boolean } },
 	background_works: (number, string) -> (),
-	IDLE_CHECK: string,
+	CLOSE_CHECK: string,
+	close_args: (script: string, cli: string, window: string, pane: number, file: string, idle: boolean, review: Contracts.CloseReview?, place: string) -> { string },
 	-- Counts the dismissals that changed `agents` in place (`dismiss_pane`):
 	-- a list build that waited stops when it moved meanwhile.
 	placed: number,
@@ -550,17 +527,19 @@ local Cross: {
 	feed_roles: string?,
 	feed_keys: string?,
 	feed_cycle: string?,
-	overlay_ready: boolean?,
+	overlay_ready: { [string]: boolean },
 	refresh_model_roles: (now: number) -> (),
 	read_omp_keys: (text: string?) -> (),
-	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?) -> (string?, string?),
+	no_extension: (agent: Agent) -> boolean?,
+	loads_feed: (done: (loads: boolean, cx: WindowCx?) -> ()) -> (),
+	start_command: (options: { worktree: boolean?, model: string?, thinking: string? }?, feed: boolean?) -> (string?, string?),
+	resume_blocker: (file: string) -> string?,
 	-- Tern 0.9.17's widget bar: Simul's queue widget (lib/widget.luau).
 	Widget: typeof(require("./lib/widget")),
 	Cold: typeof(require("./lib/cold_window")),
 	Hibernate: typeof(require("./lib/hibernate")),
 	Restart: any,
-	new_work: (pane: number, named: string?) -> boolean,
-	restart_reader: (named: { [number]: string }, polled: boolean?) -> (cx: WindowCx, pane: number) -> any,
+	restart_reader: (named: { [number]: string }) -> (cx: WindowCx, pane: number, target: Agent) -> string,
 	FolderMove: any,
 	MoveWindow: any,
 	move_tick: (nil, string?, WindowCx?) -> (),
@@ -573,13 +552,20 @@ local Cross: {
 	fills_read: boolean?,
 	load_fills: (cx: any) -> (),
 	save_fills: (cx: any) -> (),
+	claim_fill: (cx: any, id: string?, kept: boolean) -> boolean,
 	-- Whether a poll of this window half has built `agents`. Until then the
 	-- list is empty, and a record that names an agent waits for it
 	-- (lib/actions.luau `handle`, `ctx.listed`).
 	listed: boolean?,
 	-- Hyper+A's card in Simul (lib/queue_open.luau): the command, and the
 	-- request and the dismissal it sends a roster.
-	queue_head: (cx: WindowCx) -> (),
+	queue_head: (cx: WindowCx, forwarded: string?) -> (),
+	bar_step: (cx: WindowCx) -> (),
+	bar_map: () -> string?,
+	bar_waiting: boolean?,
+	bar_seen: { [string]: number }?,
+	bar_serial: number?,
+	bar_take: (id: string, at: number) -> boolean,
 	queue_ask: (cx: WindowCx, roster: number, pane: number) -> (),
 	queue_dismiss: (cx: WindowCx, roster: number) -> (),
 	-- By pane, the time of each working agent's mid-turn request the last
@@ -609,6 +595,27 @@ function Cross.change_since(put: (simul.Since) -> simul.Since)
 	end)
 end
 
+function Cross.hosts(cx: WindowCx): { ManagedHost }?
+	local ok, hosts = pcall(function() return cx.hosts:list() end)
+	return if ok then hosts else nil
+end
+
+-- The poll shares one snapshot with its rows and its list build. A failed
+-- read treats every pane as local; the empty snapshot prevents a retry per row.
+local function local_panes(cx: WindowCx): ({ [number]: boolean }?, { ManagedHost })
+	local hosts = Cross.hosts(cx)
+	if hosts == nil then return nil, {} end
+	local out: { [number]: boolean } = {}
+	for _, host in hosts do
+		if host.kind == "local" then
+			for _, pane in host.panes do
+				out[pane] = true
+			end
+		end
+	end
+	return out, hosts
+end
+
 function Cross.visible(): { Agent }
 	return Cross.Focus.visible(agents)
 end
@@ -628,7 +635,7 @@ function Cross.to_session(cx: any, pane: number, cwd: string, what: string): (bo
 	-- A session can come of it, so not from an answer that is older than the agent.
 	mount_fs.forget_checkout(cwd)
 	return require("./lib/project_session").move_known(tern.timer, cx, pane, function(now_cx: any): string?
-		local project, _, known = project_of(cwd, pane_is_local(now_cx, pane))
+		local project, _, known = project_of(cwd, pane_is_local(Cross.hosts(now_cx), pane))
 		return if known then project else nil
 	end, cwd, tern.getenv("HOME"), function(why: string)
 		tern.log.warn("simul: cannot move " .. what .. " to its project's session", tostring(pane), plain_error(why))
@@ -638,6 +645,7 @@ Cross.Focus = require("./lib/focus")
 Cross.Slice = require("./lib/slice")
 Cross.slice = Cross.Slice.new(tern.now)
 Cross.StartOptions = require("./lib/start_options")
+Cross.overlay_ready = {}
 Cross.Widget = require("./lib/widget")
 Cross.Cold = require("./lib/cold_window")
 Cross.Hibernate = require("./lib/hibernate")
@@ -762,52 +770,124 @@ function Cross.refresh_model_roles(now: number)
 	end
 end
 
--- Use Tern's environment to check the feed's link and configuration. A
--- login shell can choose a different profile, which this check cannot see.
-local function loads_extension(): boolean
-	local dir = require("./lib/omp_agent").dir(tern.getenv)
-	if dir == nil then return false end
-	local ok, found = pcall(tern.fs.exists, dir .. "/extensions/simul-feed.ts")
-	if not ok or found ~= true then
-		return false
+-- Starts use Tern's profile. A running pane can use a different one.
+-- A slow link or config never holds a hook: a process reads them. The poll
+-- asks one profile at a time and keeps its last answer even on a timeout. A
+-- start asks for itself, as the config can change after the last answer.
+do
+	type Look = { at: number, used: number, wanted: boolean, missing: boolean? }
+	local profiles: { [string]: Look } = {}
+	local scheduled: number? = nil
+	local Fs = require("./lib/mount_fs")
+	local function disabled(config: any): boolean?
+		if config == nil or config.kind ~= "f" or config.size ~= #config.text then return nil end
+		return Cross.StartOptions.disabled(config.text, tern.json.decode)
 	end
-	local file = dir .. "/config.yml"
-	local checked, present = pcall(tern.fs.exists, file)
-	if checked and present == false then file = dir .. "/config.yaml" end
-	local read, config = pcall(tern.fs.read, file, 262144)
-	return not (read and type(config) == "string" and string.find(config, "extension-module:simul-feed", 1, true) ~= nil)
-end
 
--- The list is built often: one look at the disk holds for ten seconds.
-function Cross.no_extension(): boolean
-	local now = os.time()
-	local last = Cross.extension_look
-	if last == nil or now < last.at or now - last.at >= 10 then
-		last = { at = now, missing = not loads_extension() }
-		Cross.extension_look = last
+	-- `done` gets whether an omp of the profile runs without the extension;
+	-- nil when that is not known within READ_MS. omp reads `config.yaml` only
+	-- with no `config.yml`, so a slow one it does not use is not asked.
+	local function read_profile(dir: string, done: (missing: boolean?, cx: WindowCx?) -> ())
+		local began = tern.now()
+		local function ask(files: { string }, got: (answers: { any }, cx: WindowCx?) -> ())
+			local argv = { if tern.runtime.os == "windows" then "perl" else "/usr/bin/perl", "-e", Fs.READER, "--" }
+			table.move(files, 1, #files, #argv + 1, argv)
+			local left = math.max(1, math.floor(Fs.READ_MS - (tern.now() - began)))
+			local opts = { timeout_ms = left, env = { PERL5LIB = "", PERL5OPT = "", PERL_UNICODE = "0" } }
+			local ok = pcall(require("./lib/deadline").run, tern, argv, opts, function(result: ProcessResult, cx: WindowCx?)
+				got(if result.timed_out or result.status ~= 0 then {} else Fs.answers(result.stdout), cx)
+			end)
+			if not ok then got({}, nil) end
+		end
+		ask({ "0:" .. dir .. "/extensions/simul-feed.ts", "262144:" .. dir .. "/config.yml" }, function(files, cx)
+			local link, config = files[1], files[2]
+			if link == nil or link.kind == "?" then return done(nil, cx) end
+			if link.kind ~= "f" then return done(true, cx) end
+			if config == nil or config.kind ~= "-" then return done(disabled(config), cx) end
+			ask({ "262144:" .. dir .. "/config.yaml" }, function(other, later)
+				local fallback = other[1]
+				done(if fallback ~= nil and fallback.kind == "-" then false else disabled(fallback), later)
+			end)
+		end)
 	end
-	return last.missing
+
+	-- For a start: whether an omp opened now loads the extension, read now.
+	function Cross.loads_feed(done: (loads: boolean, cx: WindowCx?) -> ())
+		local dir = require("./lib/omp_agent").dir(tern.getenv)
+		if dir == nil then return done(false, nil) end
+		read_profile(dir, function(missing, cx) done(missing == false, cx) end)
+	end
+
+	local function read_next()
+		local now = tern.now()
+		local dir: string? = nil
+		local look: Look? = nil
+		for path, entry in profiles do
+			if now - entry.used > Fs.KEEP_MS then
+				profiles[path] = nil
+			elseif entry.wanted and (look == nil or entry.at < look.at) then
+				dir, look = path, entry
+			end
+		end
+		if dir == nil or look == nil then scheduled = nil; return end
+		local entry = look
+		entry.at, entry.wanted, scheduled = now, false, now
+		read_profile(dir, function(missing)
+			if scheduled ~= now then return end
+			if missing ~= nil and missing ~= entry.missing then
+				entry.missing = missing
+				Cross.poll_soon(0)
+			end
+			read_next()
+		end)
+	end
+
+	function Cross.no_extension(agent: Agent): boolean?
+		local dir = require("./lib/bare_omp").profile(agent, tern.getenv)
+		if dir == nil then return nil end
+		local now = tern.now()
+		local look = profiles[dir]
+		if look == nil then
+			look = { at = -math.huge, used = now, wanted = true }
+			profiles[dir] = look
+		end
+		look.used = now
+		if now < look.at or now - look.at >= Fs.FRESH_MS then
+			look.wanted = true
+			if scheduled == nil or now - scheduled >= Fs.LOST_MS then
+				scheduled = now
+				tern.timer(0, function() if scheduled == now then read_next() end end)
+			end
+		end
+		return look.missing
+	end
 end
 
 -- The overlay only changes onStart; omp retains the user's worktree projects folder.
--- Reuse the file across starts and reloads. A write failure must fail the
--- start, not silently start in the original checkout.
-function Cross.start_command(options: { worktree: boolean?, model: string?, thinking: string? }?): (string?, string?)
-	local overlay = tern.plugin.data .. "/new-agent-worktree.yml"
-	if options ~= nil and options.worktree == true and not Cross.overlay_ready then
-		local ok, err = pcall(function()
-			local content = "worktree:\n  onStart: create\n"
-			if not tern.fs.exists(overlay) or tern.fs.read(overlay, 1024) ~= content then
-				tern.fs.write(overlay, content)
+-- Keep both files: another tab can still be starting, and Tern can replay its
+-- command later. No choice means no overlay, not an explicit "off".
+-- `feed`: this start's own look (`Cross.loads_feed`) found the extension.
+function Cross.start_command(options: { worktree: boolean?, model: string?, thinking: string? }?, feed: boolean?): (string?, string?)
+	local overlay: string? = nil
+	if options ~= nil and options.worktree ~= nil then
+		local path = tern.plugin.data .. (if options.worktree then "/new-agent-worktree.yml" else "/new-agent-worktree-off.yml")
+		if not Cross.overlay_ready[path] then
+			local content = "worktree:\n  onStart: " .. (if options.worktree then "create" else '"off"') .. "\n"
+			local ok, err = pcall(function()
+				if not tern.fs.exists(path) or tern.fs.read(path, 1024) ~= content then
+					tern.fs.mkdir(tern.plugin.data)
+					tern.fs.write(path, content)
+				end
+			end)
+			if not ok then
+				return nil, "cannot write worktree config: " .. plain_error(err)
 			end
-		end)
-		if not ok then
-			return nil, "cannot write worktree config: " .. plain_error(err)
+			Cross.overlay_ready[path] = true
 		end
-		Cross.overlay_ready = true
+		overlay = path
 	end
-	local flags = options ~= nil and (options.model ~= nil or options.thinking ~= nil) and not loads_extension()
-	return Cross.StartOptions.command(options, overlay, flags), nil
+	-- Unless the extension is known to load, keep the user's choices via omp's flags.
+	return Cross.StartOptions.command(options, overlay, feed ~= true), nil
 end
 
 -- With the setting on, stores this window's whole list under its own key when
@@ -862,7 +942,6 @@ end
 
 function Cross.read(window: string, now: number): { Contracts.List }
 	local out: { Contracts.List } = {}
-	Cross.owner = {}
 	if fixture.enabled then
 		for _, list in fixture.window_lists(now) do
 			table.insert(out, list)
@@ -888,11 +967,6 @@ function Cross.read(window: string, now: number): { Contracts.List }
 			end
 		end
 	end
-	for _, list in out do
-		for _, agent in list.agents do
-			Cross.owner[agent.pane] = list.window
-		end
-	end
 	return out
 end
 
@@ -902,13 +976,13 @@ end
 -- back to the original local merge. No shared failure may hide local agents.
 function Cross.merge(list: Contracts.List, window: string, now: number, needed: boolean): Contracts.List
 	window = Contracts.window_name(window)
-	if fixture.enabled then
-		return if needed then WModel.merge(list, Cross.read(window, now), now, tern.kv.get(Contracts.LINKS_KEY)) else list
-	end
 	local M = require("./lib/merged")
 	local Store = require("./lib/store")
-	local ok, raw = pcall(tern.kv.get, LEASE_KEY)
-	local held = if ok then simul.lease(raw) else nil
+	local held: simul.Lease? = nil
+	if not fixture.enabled then
+		local ok, raw = pcall(tern.kv.get, LEASE_KEY)
+		if ok then held = simul.lease(raw) end
+	end
 	local remotes: { Contracts.List }? = nil
 	local shared: Contracts.List? = nil
 	if held ~= nil and held.owner == OWNER and not simul.lease_stale(held, now) then
@@ -951,16 +1025,12 @@ function Cross.merge(list: Contracts.List, window: string, now: number, needed: 
 		Cross.owner = {}
 		return list
 	end
-	if shared ~= nil then
-		Cross.owner = {}
-		for _, agent in shared.agents do
-			if agent.window ~= nil then
-				Cross.owner[agent.pane] = agent.window
-			end
-		end
-		return shared
+	local whole = shared or WModel.merge(list, remotes or Cross.read(window, now), now, tern.kv.get(Contracts.LINKS_KEY))
+	Cross.owner = {}
+	for _, agent in whole.agents do
+		if agent.window ~= nil then Cross.owner[agent.pane] = agent.window end
 	end
-	return WModel.merge(list, remotes or Cross.read(window, now), now, tern.kv.get(Contracts.LINKS_KEY))
+	return whole
 end
 
 -- Builds the list from the last poll and stores what changed: the list of
@@ -975,7 +1045,7 @@ end
 -- every other VM then reads again, so nothing is stored without a change or a
 -- beat. A change held back by `TIME.write_min_ms` sets `dirty`, so the next
 -- action step (within a second) stores it.
-local function publish_rosters(cx: WindowCx, opened: number?)
+local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHost }?)
 	Cross.published += 1
 	local run = Cross.published
 	-- Safe points (`lib/slice.luau`) between the steps: in a poll's run a call
@@ -1021,7 +1091,10 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 		-- folder does not exist; the fixture names its own
 		-- (prototype/fixture.luau `cwd_gone`).
 		gone = if fixture.enabled then fixture.cwd_gone else function(pane: number, cwd: string): boolean
-			if cwd == "" or not pane_is_local(cx, pane) then return false end
+			if cwd == "" then return false end
+			-- Outside a poll, take a fresh snapshot only if a path needs it.
+			if hosts == nil then hosts = Cross.hosts(cx) or {} end
+			if not pane_is_local(hosts, pane) then return false end
 			local misses = mount_fs.misses
 			local ok, found = pcall(mount_fs.exists, cwd .. "/.")
 			return ok and found == false and mount_fs.misses == misses
@@ -1046,8 +1119,8 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
 	-- the settings' warning about an action omp cannot run.
 	list.facts.commands = require("./lib/commands").union(list.agents, turns_view)
-	local summary = WModel.summary(list)
-	lanes = { needs = summary.needs, working = summary.working, idle = summary.idle }
+	local summary, visible = WModel.summary(list)
+	lanes = { needs = visible.needs, working = visible.working, idle = visible.idle }
 	refresh_segments()
 	-- The widget's view (lib/widget.luau): the queue's head and its cache clock,
 	-- one entry per needs-you card (simul.cards).
@@ -1125,7 +1198,16 @@ local function publish_rosters(cx: WindowCx, opened: number?)
 	end
 	summary.lists = revs
 	local summary_key = string.format("%d\t%d\t%d\t%s", summary.needs, summary.working, summary.idle, table.concat(rev_parts, ","))
-	if list.focus ~= nil then summary_key ..= "\n" .. WModel.key(list) end
+	if list.focus ~= nil then
+		summary_key ..= "\n" .. WModel.key(list)
+	elseif summary.focus_agents ~= nil then
+		-- The owner can change without changing a lane count.
+		local rows = {}
+		for _, row in summary.focus_agents do
+			table.insert(rows, tostring(row.pane) .. ":" .. row.lane .. ":" .. tostring(row.up))
+		end
+		summary_key ..= "\n" .. table.concat(rows, ",")
+	end
 	local summary_due = summary_key ~= summary_written.key or now - summary_written.s >= TIME.heartbeat_s
 	-- A list just stored is named at once, so its roster reads it.
 	if summary_due and (stored or ms - summary_written.ms >= TIME.write_min_ms) then
@@ -1517,7 +1599,8 @@ local function make_agent(
 	locals: { [number]: boolean }?,
 	since: number,
 	from: string?,
-	looked: boolean?
+	looked: boolean?,
+	hosts: { ManagedHost }?
 ): Agent
 	local extra = item :: any
 	local cwd = str(item.cwd) or ""
@@ -1537,7 +1620,7 @@ local function make_agent(
 		model = str(item.model),
 		program = simul.program(str(item.command) or str((item :: any).program)),
 		omp_session_file = str(extra.omp_session_file),
-		remote = if locals ~= nil and not locals[item.pane] then require("./lib/remote_window").where(cx, item.pane) else nil,
+		remote = if locals ~= nil and not locals[item.pane] then require("./lib/remote_window").where(cx, item.pane, hosts) else nil,
 		session = if type(extra.session) == "number" then extra.session else nil,
 		since = since,
 		from = from,
@@ -1609,6 +1692,7 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					cwd = cwd,
 					home = home,
 					program = "omp",
+					omp_session_file = str(entry.file),
 					since = if type(entry.since) == "number" then entry.since else now,
 					from = if entry.needs == true then "working" else nil,
 					focused = false,
@@ -1865,9 +1949,9 @@ end
 
 -- The dialog a pane shows (lib/ask.luau `Ask.read_pane`), from the caller's
 -- read when it has one. The fixture supplies the dialog surface directly.
-local function read_dialog(cx: WindowCx, pane: number, tree: any?): Ask.Read?
+local function read_dialog(cx: WindowCx, pane: number, tree: any?): (Ask.Read?, boolean?)
 	if fixture.enabled then
-		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane))
+		return Ask.read(if tree ~= nil then tree else fixture.verbs.dialog(pane)), nil
 	end
 	return Ask.read_pane(function(opts: { [string]: any }): any
 		return Perf.native(perf, function() return cx.session:surface(pane, opts) end)
@@ -2338,7 +2422,7 @@ local function poll(cx: WindowCx)
 	Perf.mark(perf, "agent_rows")
 	part()
 	local now = os.time()
-	local locals = local_panes(cx)
+	local locals, hosts = local_panes(cx)
 	local turns = read_turns()
 	Perf.mark(perf, "turns")
 	part()
@@ -2359,8 +2443,20 @@ local function poll(cx: WindowCx)
 			rows[i] = item
 		end
 		local extra = item :: any
+		local session = if facts ~= nil then facts.omp_session else nil
+		-- An exact file alone can retire an older idle turn. It cannot
+		-- distinguish a resume from a new session for a dismissal, or
+		-- date a reply that only just named its session. Wait for the read.
+		if session ~= nil and facts ~= nil and facts.feed == nil and facts.turn_at == nil
+			and facts.turn_started == nil and facts.cleared == nil and not facts.guessed then
+			local previous = stored[tostring(item.pane)]
+			if previous ~= nil and previous.session ~= nil and previous.session ~= session
+				and (previous.dismissed or previous.state ~= "idle" or previous.at >= facts.at) then
+				session = nil
+			end
+		end
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil,
-			omp_session = if facts ~= nil then facts.omp_session else nil, forked_from = if facts ~= nil then facts.forked_from else nil,
+			omp_session = session, forked_from = if facts ~= nil then facts.forked_from else nil,
 			guessed = if facts ~= nil then facts.guessed else nil,
 			cleared_at = if facts ~= nil then Feed.cleared_at(facts) else nil,
 			remote = locals ~= nil and not locals[item.pane],
@@ -2425,7 +2521,7 @@ local function poll(cx: WindowCx)
 	local parked, parked_ids = parked_agents(cx, rows)
 	for i, item in rows do
 		local entry = times[tostring(item.pane)]
-		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked)
+		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked, hosts)
 		-- A row with no command (an omp whose surface Tern lost, or one a shell
 		-- line started: `cd /work && omp`) takes its pane's program.
 		if str(item.command) == nil then
@@ -2437,6 +2533,7 @@ local function poll(cx: WindowCx)
 		agent.dismissed_at = entry.dismissed_at
 		agent.dismissed_alert = entry.dismissed_alert
 		agent.auto_dismissed = entry.auto
+		agent.woke = entry.woke
 		agent.snoozed = entry.snoozed
 		agent.snooze_alert = entry.snooze_alert
 		agent.snoozed_at = entry.snoozed_at
@@ -2447,9 +2544,7 @@ local function poll(cx: WindowCx)
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
 		agent.alerted = entry.alerted
-		-- `/clear` or `/new` emptied the conversation: an alert that still
-		-- stands is of the turn that left it. A later turn's facts are not empty.
-		if entry.returned and agent.state == "idle" and states[i].cleared_at ~= nil then agent.alert = false end
+		agent.alert = simul.spell_alert(entry, agent.alert)
 		agent.result = entry.result
 		-- omp works on this idle agent's /handoff (when it was sent): the
 		-- working lane, real state kept.
@@ -2534,6 +2629,7 @@ local function poll(cx: WindowCx)
 				agent.dismissed_at = entry.dismissed_at
 				agent.dismissed_alert = entry.dismissed_alert
 				agent.auto_dismissed = entry.auto
+				agent.woke = entry.woke
 				agent.snoozed = entry.snoozed
 				agent.snooze_alert = entry.snooze_alert
 				agent.snoozed_at = entry.snoozed_at
@@ -2662,9 +2758,13 @@ local function poll(cx: WindowCx)
 		others = read_others(Contracts.window_name(cx:window_key()), now)
 	end
 	last_error = nil
-	publish_rosters(cx)
+	publish_rosters(cx, nil, hosts)
 	Perf.mark(perf, "publish")
 end
+
+-- The timer can serve both a continuation and a request for fresh rows.
+-- Only the start of a new run consumes the shortest requested gap.
+local soon: { at: number?, gen: number, gap: number? } = { at = nil, gen = 0, gap = nil }
 
 -- Polls. A poll is a run of `lib/slice.luau`: when one call cannot finish it
 -- (in App Nap a call runs about four times slower), it waits at a safe point
@@ -2680,6 +2780,7 @@ local function safe_poll(cx: WindowCx)
 	local started, native = tern.now(), perf.native
 	if not Slice.waiting(Cross.slice) then
 		last_poll = started
+		soon.gap = nil
 	end
 	-- `cb.step`, `cb.prefs` and `cb.runs` (with `.lua`) split a call's time.
 	local status, err = Perf.call(perf, "step", Slice.step, Cross.slice, cx, poll)
@@ -2699,9 +2800,16 @@ local function safe_poll(cx: WindowCx)
 		tern.log.warn("simul poll slow", slow)
 	end
 	if status == "waiting" then
-		Cross.poll_soon(0)
+		Cross.poll_soon()
 		return
 	end
+	-- A driver or command can finish the run before its timer fires. Retire
+	-- that timer, then honor any event that came after the run began.
+	if soon.at ~= nil then
+		soon.gen += 1
+		soon.at = nil
+	end
+	if soon.gap ~= nil then Cross.poll_soon(soon.gap) end
 	if Cross.slice.calls > 1 then
 		Perf.add(perf, "poll.calls", Cross.slice.calls)
 	end
@@ -2892,18 +3000,18 @@ local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	end
 end
 
--- One poll soon, for an event: at once (`gap_ms` 0), or `gap_ms` after the
--- last poll, so a burst of events (a title can change many times a second)
--- shares one poll. A request that wants it sooner than the one scheduled
--- schedules again; the later one then finds its generation old. On older
--- clients a lost callback must not block another event for more than 5 s.
-local soon: { at: number?, gen: number } = { at = nil, gen = 0 }
 -- A first answer from a checkout (lib/mount_fs.luau) can name a card's project.
 mount_fs.news = function() Cross.poll_soon(0) end
 
-function Cross.poll_soon(gap_ms: number)
+-- Events share one poll at least `gap_ms` after the last start (0: now).
+-- A continuation (nil) goes at once without asking for a new poll. On older
+-- clients a lost callback must not block another event for more than 5 s.
+function Cross.poll_soon(gap_ms: number?)
+	if gap_ms ~= nil and (soon.gap == nil or gap_ms < soon.gap) then
+		soon.gap = gap_ms
+	end
 	local now = tern.now()
-	local at = math.max(now, last_poll + gap_ms)
+	local at = if gap_ms == nil or Cross.Slice.waiting(Cross.slice) then now else math.max(now, last_poll + (soon.gap or 0))
 	if soon.at ~= nil and soon.at <= at and now - soon.at < 5000 then
 		return
 	end
@@ -3050,7 +3158,7 @@ end
 -- sandbox gets that answer for a pane that another window parked, then "block
 -- is not parked" from unpark and "unknown block" from arrange: no window API
 -- reaches such a pane. Its close still works: it goes through `tern close`
--- (CLOSE_PARKED_SCRIPT), and the notice says so.
+-- (CLOSE_SCRIPT), and the notice says so.
 local function bring_back(cx: WindowCx, pane: number): boolean
 	-- A pane this window already holds in a tab (see `parked_agents`) only
 	-- needs showing: Tern refuses to move it ("sole block already there").
@@ -3226,7 +3334,7 @@ end
 -- Hyper+A (0.360.0): Simul with the head card of Needs you open, from any
 -- app and any pane, Simul included (`⏎` there goes to the pane). Nothing
 -- needs you: a toast, and you stay.
-function Cross.queue_head(cx: WindowCx)
+function Cross.queue_head(cx: WindowCx, forwarded: string?)
 	poll_if_due(cx)
 	if last_error then
 		return
@@ -3238,8 +3346,147 @@ function Cross.queue_head(cx: WindowCx)
 	end
 	local roster = show(cx)
 	if roster ~= nil then
+		if forwarded ~= nil then
+			-- macOS raised a different window. Focus the roster here, not
+			-- the agent: going to its pane would clear its alert.
+			local ok, err = pcall(Cross.jump, cx, roster, forwarded)
+			if not ok then cx:toast("error", "Simul cannot jump", plain_error(err)) end
+		end
 		Cross.queue_ask(cx, roster, target.pane)
 	end
+end
+
+-- A rejected draw or hide leaves the previous map valid, regardless of age.
+function Cross.bar_map(): string?
+	if fixture.enabled then return nil end
+	local path = publish.dir() .. "/" .. simul.BAR_MARKERS_FILE
+	if not tern.fs.exists(path) then return nil end
+	local ok, text = pcall(tern.fs.read, path, 4096)
+	-- An unreadable map is invalid, not absent: do not guess from the export.
+	return if ok then text else ""
+end
+
+-- A lost kv clear can put a request back even after another click. Keep
+-- receipts here, outside that same store, for the lifetime of each request.
+function Cross.bar_take(id: string, at: number): boolean
+	local now, lifetime = os.time(), require("./lib/queue_open").STALE_S
+	local seen = Cross.bar_seen or {}
+	Cross.bar_seen = seen
+	local count = 0
+	for key, time in seen do
+		if math.abs(now - time) > lifetime then seen[key] = nil else count += 1 end
+	end
+	if seen[id] then return false end
+	if count >= 128 then
+		tern.log.warn("simul: too many bar clicks; click again")
+		return false
+	end
+	seen[id] = at
+	return true
+end
+
+-- The Hammerspoon URL alone sends this chord. The hotkey, widget and
+-- palette command still open the receiving window's own queue.
+if tern.runtime.os == "macos" then
+	tern.bind("ctrl+cmd+alt+shift+f12", function(cx: WindowCx)
+		local now = os.time()
+		local path = if not fixture.enabled then publish.dir() .. "/bar-click" else nil
+		local window, id, at
+		if path and tern.fs.exists(path) then
+			-- This chord can arrive after another draw, even one that
+			-- SketchyBar applied but did not acknowledge.
+			local ok, text = pcall(tern.fs.read, path, 512)
+			if not ok then
+				tern.log.warn("simul: cannot read bar click", tostring(text))
+				return
+			end
+			local stamp, owner, token = string.match(text, "^(%d+) ([%w_-]+) ([%d-]+)%s*$")
+			at = tonumber(stamp)
+			if not at or not token or owner == "-" or math.abs(now - at) > require("./lib/queue_open").STALE_S then
+				tern.log.warn("simul: invalid or expired bar click; click again")
+				tern.fs.remove(path)
+				return
+			end
+			window, id = owner, token
+		end
+		-- Older click scripts send just the URL. Prefer the marker map,
+		-- even if a marker lacks a pane. Earlier scripts had no map.
+		local map = if not id then Cross.bar_map() else nil
+		if map then
+			window = string.match(map, "^%d+ (%S+)")
+		elseif not id and not fixture.enabled then
+			local file = publish.read(publish.dir())
+			if type(file) == "table" and file.schema == simul.EXPORT_SCHEMA and file.live == true
+				and type(file.at) == "number" and now - file.at <= 180
+				and type(file.queue) == "table" and file.queue[1] ~= nil
+				and type(file.window) == "string" and file.window ~= ""
+			then
+				window = file.window
+			end
+		end
+		if window ~= nil and window ~= "-" and window ~= Contracts.window_name(cx:window_key()) then
+			local request = id
+			if not request then
+				Cross.bar_serial = (Cross.bar_serial or 0) + 1
+				request = string.format("%s:%s:%d", cx:window_key(), tostring(tern.now()), Cross.bar_serial)
+			end
+			require("./lib/kv").shared(tern, "bar_queue", {
+				window = window, at = at or now, id = request, drawn = id ~= nil,
+			})
+			return
+		end
+		if path and id and at then
+			tern.fs.remove(path)
+			if not Cross.bar_take(id, at) then return end
+		end
+		Cross.queue_head(cx)
+	end)
+end
+
+-- Only the exporting window can show or create its roster. Give the
+-- command its own hook budget and choose the live head there, just once.
+function Cross.bar_step(cx: WindowCx)
+	if Cross.bar_waiting then return end
+	local request = tern.kv.get("bar_queue")
+	if type(request) ~= "table" then return end
+	-- A closed exporter has no sleep loop to retire its own request.
+	if type(request.at) ~= "number" or math.abs(os.time() - request.at) > require("./lib/queue_open").STALE_S then
+		require("./lib/kv").shared(tern, "bar_queue", nil)
+		tern.log.warn("simul: expired bar click; click again")
+		return
+	end
+	if request.window ~= Contracts.window_name(cx:window_key()) then return end
+	-- A timer can pause after scheduling. Keep the request until the
+	-- independent sleep callback gets a window, even across a VM reload.
+	require("./lib/step").next(tern.sleep(0), function(_: nil, err: string?, fresh: WindowCx?)
+		Cross.bar_waiting = nil
+		if not fresh or err then
+			tern.log.warn("simul: bar click still pending", err or "no window")
+			return
+		end
+		local current = tern.kv.get("bar_queue")
+		if type(current) ~= "table" or current.window ~= request.window
+			or current.id ~= request.id or current.at ~= request.at then return end
+		if math.abs(os.time() - request.at) > require("./lib/queue_open").STALE_S then
+			require("./lib/kv").shared(tern, "bar_queue", nil)
+			tern.log.warn("simul: expired bar click; click again")
+			return
+		end
+		local id = if type(request.id) == "string" then request.id else tostring(request.at)
+		if request.drawn then
+			-- The handoff outlives a VM reload, but not a successful take.
+			-- A restored request cannot take a later draw's handoff.
+			local path = publish.dir() .. "/bar-click"
+			if not tern.fs.exists(path) or string.match(tern.fs.read(path, 512), " ([%d-]+)%s*$") ~= id then
+				require("./lib/kv").shared(tern, "bar_queue", nil)
+				return
+			end
+			tern.fs.remove(path)
+		end
+		require("./lib/kv").shared(tern, "bar_queue", nil)
+		if Cross.bar_take(id, request.at) then Cross.queue_head(fresh, request.window) end
+	end)
+	Cross.bar_waiting = true
 end
 
 -- Asks roster pane `roster` to open `pane`'s card (lib/queue_open.luau):
@@ -3292,20 +3539,7 @@ local function jump_marker(cx: WindowCx, n: number)
 	if last_error then
 		return
 	end
-	local marker: { pane: number, window: string? }? = nil
-	local why: string? = "absent"
-	if not fixture.enabled then
-		local path = publish.dir() .. "/" .. simul.BAR_MARKERS_FILE
-		-- A file that exists but cannot be read is not "no bar": no guess.
-		if tern.fs.exists(path) then
-			local read_ok, text = pcall(tern.fs.read, path, 4096)
-			if read_ok then
-				marker, why = simul.drawn_marker(text, n)
-			else
-				why = "unreadable"
-			end
-		end
-	end
+	local marker, why = simul.drawn_marker(Cross.bar_map(), n)
 	if marker == nil and why == "absent" then
 		local target = simul.cards(simul.attention(Cross.visible(), os.time()), Cross.visible())[n]
 		if target == nil then
@@ -3426,6 +3660,7 @@ local function dismiss_pane(cx: WindowCx, agent: Agent, mode: string?, alert: st
 				Cross.change(Contracts.CREW_WOKE_KEY, function(raw) return simul.woke_mark(raw, agent.snooze_group, os.time()) end)
 			end
 		end
+		agent.woke = true
 		agent.woke_group = agent.snooze_group or agent.woke_group
 		agent.dismissed, agent.dismissed_at, agent.dismissed_alert, agent.auto_dismissed, agent.snoozed, agent.snooze_alert, agent.snoozed_at = nil, nil, nil, nil, nil, nil, nil
 		agent.snooze_group, agent.snooze_panes = nil, nil
@@ -3513,56 +3748,130 @@ local function tern_cli(): string?
 	return nil
 end
 
--- Closes a pane in no tab through the Tern CLI, which acts in the session
--- daemon: it reaches a pane that Tern lists in no tab but that every window
--- call refuses (proven in a 0.9.9 sandbox and on two of the user's panes,
--- 2026-11-02). Arguments: the Tern CLI and the id of the pane. The first try
--- runs in this window's sessions (Tern gives the process TERN_WINDOW_KEY), the
--- second in the first window's, where the host half's `tern inspect` found
--- the parked panes. A failure prints Tern's answer on stderr.
-local CLOSE_PARKED_SCRIPT = [==[
-PATH=/usr/bin:/bin
-"$1" close "$2" --json >/dev/null 2>&1 && exit 0
-out=$("$1" close "$2" --window "" --json 2>&1) && exit 0
-printf '%s\n' "$out" >&2
-exit 1
-]==]
-
--- How long `tern close` may take, in milliseconds.
+-- How long one Tern CLI call may take, in milliseconds.
 local CLOSE_TIMEOUT_MS = 10000
 
--- `idle_check CLI KEY PANE`, a shell function for the two scripts below (it
--- goes in front of each): exits 5 unless a fresh `tern inspect` of that window
--- shows the pane not working ("it started working", or that it cannot tell).
-Cross.IDLE_CHECK = [==[
-idle_check() {
+-- Both scripts inspect the same window they close in. For a parked pane,
+-- check membership just as simul.parked_panes does. A lost tab also needs
+-- a live omp. An idle action needs no feed on older clients. A working
+-- action needs the same fresh prompt; a wait or a job must be one the
+-- sheet named. Tern cannot make this look and the close atomic.
+Cross.CLOSE_CHECK = [==[
+PATH=/usr/bin:/bin
+close_check() {
   look=$("$1" inspect --window "$2" --json 2>/dev/null) || look=
-  printf '%s' "$look" | /usr/bin/perl -MJSON::PP -e 'local $/; my $d = eval { JSON::PP->new->decode(<STDIN>) }; exit 2 unless ref $d eq "HASH" && ref $d->{panes} eq "ARRAY"; for my $p (@{$d->{panes}}) { next unless ref $p eq "HASH" && defined $p->{pane} && "$p->{pane}" eq $ARGV[0]; exit($p->{working} ? 1 : 0) } exit 2' "$3"
-  case $? in
-    0) ;;
-    1) echo "it started working" >&2; exit 5 ;;
-    *) echo "Simul cannot check whether it is still idle" >&2; exit 5 ;;
-  esac
+  printf '%s' "$look" | /usr/bin/perl -MJSON::PP -e '
+    use strict;
+    my ($pane, $file, $place, $dir, $id, $fresh, $review, $mode) = @ARGV;
+    sub refuse { print STDERR "$_[0]\n"; exit 6 }
+    sub unknown { print STDERR "Simul cannot check whether it is still idle\n"; exit 5 }
+    sub changed { refuse("Simul cannot confirm the same turn. Reopen its window.") }
+    sub work { refuse("its background work changed") }
+    local $/;
+    my $json = JSON::PP->new->utf8;
+    my $d = eval { $json->decode(<STDIN>) };
+    unknown() unless ref $d eq "HASH" && ref $d->{panes} eq "ARRAY";
+    my @rows = grep { ref $_ eq "HASH" && defined $_->{pane} && $_->{pane} eq $pane } @{$d->{panes}};
+    unknown() unless @rows == 1;
+    my $p = $rows[0];
+    utf8::decode($file) or unknown();
+    refuse("its session changed") unless length($file) && $p->{omp_session_file} eq $file;
+    refuse("its omp has exited") if $place ne "parked" && defined $p->{exited}
+      && !(JSON::PP::is_bool($p->{exited}) && !$p->{exited});
+    if ($place ne "background") {
+      unknown() unless ref $d->{sessions} eq "ARRAY";
+      for my $s (@{$d->{sessions}}) {
+        unknown() unless ref $s->{tabs} eq "ARRAY";
+        for my $t (@{$s->{tabs}}) {
+          unknown() unless ref $t->{blocks} eq "ARRAY";
+          for my $b (@{$t->{blocks}}) {
+            unknown() unless defined $b->{id};
+            refuse("it is no longer parked") if $b->{id} eq $pane;
+          }
+        }
+      }
+    }
+    unknown() unless JSON::PP::is_bool($p->{working});
+    my $idle = $mode eq "idle";
+    if ($idle && $p->{working}) { print STDERR "it started working\n"; exit 5 }
+    changed() unless $idle || ($mode eq "working" && $p->{working} && $place ne "lost");
+    my $r = $json->decode($review);
+    my $needed = !$idle || defined $r->{pid};
+    my $f;
+    if (length $id && open(my $fh, "<:raw", "$dir/$id.json")) {
+      my $n = read($fh, my $raw, 65537);
+      unknown() unless $n && $n <= 65536;
+      $f = eval { $json->decode($raw) };
+      unknown() unless ref $f eq "HASH";
+    }
+    if (!$f || time - $f->{updated_at} >= $fresh) {
+      changed() if $needed;
+      exit 0;
+    }
+    changed() unless $f->{updated_at} <= time + 1 && $f->{schema} == 1 && $f->{writer} eq "tern-radar-feed"
+      && $f->{session_id} eq $id && $f->{session_file} eq $file
+      && ($f->{pane} eq $pane || (!$needed && !defined $f->{pane}))
+      && (!$needed || ($r->{pid} > 0 && $f->{pid} == $r->{pid}));
+    if ($f->{state} eq "waiting-for-input") {
+      changed() unless defined $r->{wait} && $f->{wait}{since} == $r->{wait};
+    } elsif ($idle) {
+      changed() unless $f->{state} eq "idle";
+    } else {
+      changed() unless $f->{state} eq "working";
+    }
+    if (!$idle || $f->{state} eq "waiting-for-input") {
+      changed() unless $r->{turn} > 0 && JSON::PP::is_bool($f->{turn}{working}) && $f->{turn}{working}
+        && $f->{turn}{started_at} == $r->{turn};
+    }
+    # Reviewed work can finish or change order. Consume each match once.
+    my @work = @{$r->{work} // []};
+    my $reviewed = sub {
+      my ($kind, $id, $label, $start) = @_;
+      for my $i (0 .. $#work) {
+        my $w = $work[$i];
+        next unless $w->[0] eq $kind && $w->[1] eq $id && $w->[2] eq $label && $w->[3] == $start;
+        splice @work, $i, 1;
+        return;
+      }
+      work();
+    };
+    my ($jobs, $subs) = (0, 0);
+    for my $j (@{$f->{jobs} // []}) {
+      next unless $j->{status} eq "running";
+      work() unless length($j->{id});
+      $reviewed->("job", $j->{id}, $j->{label}, $j->{started} // 0);
+      ++$jobs unless $j->{kind} eq "task";
+    }
+    for my $s (@{$f->{subagents} // []}) {
+      next if $s->{state} eq "done";
+      my $start = $s->{spawned_at} // $s->{started_at} // 0;
+      work() unless length($s->{id}) || $start > 0;
+      $reviewed->("sub", $s->{id} // "", $s->{name} // "", $start);
+      ++$subs;
+    }
+    work() if $f->{jobs_other} > $jobs || $f->{subagents_live} > $subs;
+  ' -- "$3" "$4" "$5" "$6" "$7" "$8" "$9" "${10}" || exit $?
 }
 ]==]
+
+function Cross.close_args(script: string, cli: string, window: string, pane: number, file: string, idle: boolean, review: Contracts.CloseReview?, place: string): { string }
+	local Feed = require("./lib/feed")
+	return { "/bin/sh", "-c", Cross.CLOSE_CHECK .. script, "sh", cli, window, tostring(pane), file, place,
+		Feed.dir(tern), Feed.session_id(file) or "", tostring(Feed.FRESH_S), if review then tern.json.encode(review) else "{}", if idle then "idle" else "working" }
+end
 
 -- Brings a background agent here, first step: its pane in the closed window
 -- (which no window call reaches) closes through the Tern CLI, and omp, which
 -- that ends, has exited before omp resumes the session here (one omp writes a
--- session file). Arguments: the Tern CLI, the window's key, the pane's id and
--- `idle` for a bring that must not stop a turn (one tap on an agent the roster
--- saw idle): `idle_check`, just before the close, else nothing closes. That
--- leaves the time of one `tern inspect` for a turn to start; only Tern could
--- close on a condition.
+-- session file). Check after `process`, not before that extra CLI round trip.
 -- A failure prints why on stderr; once the pane has closed the script prints
 -- `closed` on stdout, so a failure after that (omp still exiting, or the
 -- timeout) is told from one before it (`simul.bring_failure`).
 local BRING_SCRIPT = [==[
-PATH=/usr/bin:/bin
-cli=$1; key=$2; pane=$3; idle=${4:-}
+cli=$1; key=$2; pane=$3
 info=$("$cli" process "$pane" --window "$key" --json 2>&1) || { printf 'it is gone: %s\n' "$info" >&2; exit 2; }
 pid=$(printf '%s' "$info" | tr -d ' \n' | sed -n 's/.*"foreground":{"pid":\([0-9][0-9]*\).*/\1/p')
-[ -z "$idle" ] || idle_check "$cli" "$key" "$pane"
+close_check "$@"
 out=$("$cli" close "$pane" --window "$key" --json 2>&1) || { printf 'cannot close its pane: %s\n' "$out" >&2; exit 3; }
 echo closed
 [ -n "$pid" ] || exit 0
@@ -3577,13 +3886,9 @@ exit 0
 -- How long that may take, in milliseconds.
 local BRING_TIMEOUT_MS = 25000
 
--- Closes a background agent's pane in its closed window. Arguments: the Tern
--- CLI, the window's key, the pane's id and `idle` for a close that no sheet
--- confirmed as the end of a turn: as for a bring, `idle_check` first. A
--- failure of `tern close` prints Tern's answer on stderr.
-local CLOSE_BACKGROUND_SCRIPT = [==[
-PATH=/usr/bin:/bin
-[ -z "${4:-}" ] || idle_check "$1" "$2" "$3"
+-- Parked panes and panes of closed windows share the same guarded close.
+local CLOSE_SCRIPT = [==[
+close_check "$@"
 out=$("$1" close "$3" --window "$2" --json 2>&1) && exit 0
 printf '%s\n' "$out" >&2
 exit 1
@@ -3619,7 +3924,7 @@ local function background_done(pane: number)
 	end)
 end
 
--- A script's `idle_check` did not show the pane idle: its row works until the
+-- A script's `close_check` did not show the pane idle: its row works until the
 -- host half's next look, asked for now, says otherwise.
 function Cross.background_works(pane: number, why: string)
 	local unchecked = string.find(why, "cannot check", 1, true) ~= nil
@@ -3631,7 +3936,7 @@ function Cross.background_works(pane: number, why: string)
 	pcall(require("./lib/kv").shared, tern, BACKGROUND_REQUEST_KEY, os.time())
 end
 
-local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read_agent: ((WindowCx, number) -> any)?, ended: ((boolean, string?, any?, { number }?) -> ())?)
+local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, named: { [number]: string }, ended: ((boolean, string?, any?, { number }?) -> ())?)
 	local success_toast = palette == true
 	if success_toast then
 		local focused = cx.session:focused()
@@ -3652,12 +3957,12 @@ local function restart(cx: WindowCx, targets: { Agent }, palette: boolean?, read
 		if success_toast then -- c11-ok: fixture palette restart with no roster in view.
 			cx:toast("info", string.format("Fixture restarted %d agents", #done), "No real omp process is restarted.")
 		end
-		if ended ~= nil then ended(true, nil, cx, panes) end
+		if ended ~= nil then ended(#done > 0, nil, cx, done) end
 		return
 	end
 	Cross.Restart.normal(cx, targets, {
-		cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
-		read_agent = read_agent, done = ended,
+		api = tern, cli = tern_cli(), bin = versions_bin, locals = local_panes(cx), toast = success_toast,
+		read_agent = Cross.restart_reader(named), done = ended,
 		restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
 		versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
 	})
@@ -3673,7 +3978,7 @@ local function restart_outdated(cx: WindowCx)
 			"Background jobs or subagents run there and would stop. Restart older omp in Simul lists them.")
 	end
 	if #ready > 0 then
-		restart(cx, ready, true, Cross.restart_reader({}, true))
+		restart(cx, ready, true, {})
 	elseif #held > 0 then
 		return
 	elseif #outdated == 0 then
@@ -3697,7 +4002,7 @@ local function restart_focused(cx: WindowCx)
 		cx:toast("info", "Cannot restart this agent now", blocker)
 		return
 	end
-	restart(cx, { agent }, true)
+	restart(cx, { agent }, true, {})
 end
 
 local function jump_back(cx: WindowCx)
@@ -3983,7 +4288,8 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 		if item.pane == ev.pane then
 			-- The turn ended now, unless a poll already saw the pane idle.
 			local began = simul.began(load_since(), ev.pane, "idle", os.time())
-			local agent = make_agent(cx, item, local_panes(cx), began, nil, nil)
+			local locals, hosts = local_panes(cx)
+			local agent = make_agent(cx, item, locals, began, nil, nil, hosts)
 			local kind = simul.finish_kind(ev.result, agent)
 			if kind then
 				announce(kind, { agent })
@@ -4088,6 +4394,18 @@ local function through_composer(cx: any, pane: number, text: string, press: (fie
 	return ok, err
 end
 
+-- A history entry can outlive its file. Check before closing a background
+-- pane and again before opening the tab, without reading a whole session.
+function Cross.resume_blocker(file: string): string?
+	local blocked = simul.resume_blocker(file)
+	if blocked ~= nil then return blocked end
+	local ok, present = pcall(tern.fs.exists, file)
+	if not ok or not present then return "no such session file: " .. file end
+	local checked, directory = pcall(tern.fs.exists, file .. "/.")
+	if not checked or directory then return "not a session file: " .. file end
+	return nil
+end
+
 -- omp at its idle prompt, with no first message, as a tab of the session
 -- you are in, without moving your focus; `start` (the new-agent sheet, a
 -- project card's line) then gives it the message through `ask` at once, and
@@ -4098,14 +4416,14 @@ end
 -- folder: Tern opens a tab whose folder is missing or not a full path in the
 -- home folder instead, with no error (probed 2026-11-01), and `exists` of
 -- `<dir>/.` is true only for a folder.
-local function open_omp(cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?): (number?, string?)
+local function open_omp(cx: any, cwd: string, file: string?, options: { worktree: boolean?, model: string?, thinking: string? }?, feed: boolean?): (number?, string?)
 	if Cross.FolderMove.fenced(cwd) then return nil, "This folder is moving" end
 	local found, is_dir = pcall(tern.fs.exists, cwd .. "/.")
 	if string.sub(cwd, 1, 1) ~= "/" or not found or is_dir ~= true then
 		-- A session closed before its folder moved is on the project's card with its new file.
 		return nil, if file ~= nil then "Its folder moved or is gone: " .. cwd .. ". If it moved, open the session from its project's card in Projects" else "no such directory: " .. cwd
 	end
-	local blocked = Jump.away(cx) or (if file ~= nil then simul.resume_blocker(file) else nil)
+	local blocked = Jump.away(cx) or (if file ~= nil then Cross.resume_blocker(file) else nil)
 	if blocked ~= nil then
 		return nil, blocked
 	end
@@ -4113,7 +4431,7 @@ local function open_omp(cx: any, cwd: string, file: string?, options: { worktree
 	if file ~= nil then
 		command = "omp --resume " .. simul.shell_quote(file)
 	else
-		command, failure = Cross.start_command(options)
+		command, failure = Cross.start_command(options, feed)
 	end
 	if command == nil then
 		return nil, failure
@@ -4283,7 +4601,8 @@ local real_verbs = {
 		if field == nil then
 			return false, "its pane shows no omp composer"
 		end
-		local last = simul.queue_next(simul.queue(tree))
+		local queue = simul.queue(tree)
+		local last = simul.queue_next(queue)
 		-- omp trimmed the message when it took it (JavaScript's trim): its row
 		-- and its Edit give it without the white space at its ends.
 		local held = Contracts.composer_body(text, 1)
@@ -4292,7 +4611,40 @@ local real_verbs = {
 		elseif last.text ~= require("./lib/omp_words").queue_text(held) then
 			return false, "it is not omp's newest queued message"
 		end
+		-- Edit always pops the newest message. The row ids identify controls,
+		-- not submissions, so equal rows cannot tell us which one we sent.
+		for _, item in queue do
+			if item ~= last and item.text == last.text then
+				return false, "more than one queued message matches: check the queue in the pane"
+			end
+		end
 		local saved = field.text
+		-- Alt+Up can leave just one equal row. Check the returned block even
+		-- before the feed catches up, and both claims if the draft changed.
+		local function returned(prefix: string): boolean
+			local len = #prefix + #held
+			return (#saved == len or string.sub(saved, len + 1, len + 2) == "\n\n")
+				and string.find(saved, prefix .. held, 1, true) == 1
+		end
+		if returned("") or returned("=> ") then
+			return false, "the message is also in omp's field: check the queue in the pane"
+		end
+		local listed = Model.by_pane(agents, pane)
+		local session = if listed ~= nil then listed.omp_session else nil
+		if session ~= nil then
+			local feed = require("./lib/remote_window").file(tern, session, pane)
+			local receipts = require("./lib/feed").receipts(feed, session, os.time(), pane)
+			if receipts ~= nil and #receipts > 1 then
+				local fp = require("./lib/actions").fingerprint(held)
+				local found = false
+				for _, receipt in receipts do
+					if receipt.state == "held" and receipt.fp == fp then
+						if found then return false, "more than one send matches: check the queue in the pane" end
+						found = true
+					end
+				end
+			end
+		end
 		-- omp merges a follow-up with a queued draft into one numbered list.
 		if not last.steer and string.match(saved, "^%s*[-=]>") ~= nil then
 			return false, "omp's field holds a queued draft: send or clear it in the pane first"
@@ -4598,14 +4950,15 @@ local real_verbs = {
 	end,
 	-- The new-agent form's message for a session it resumed, after what
 	-- omp's composer holds (a blank line between), unsent. False while omp
-	-- shows no composer yet: it is still starting.
-	fill = function(cx: any, pane: number, text: string): (boolean, string?)
+	-- shows no composer yet: it is still starting. `claim` may refuse the edit.
+	fill = function(cx: any, pane: number, text: string, claim: (string) -> boolean): (boolean, string?)
 		if Cross.MoveWindow.fenced_pane(cx, pane) then return false, "This folder is moving" end
 		local field, why = read_composer(cx, pane)
 		if field == nil then
 			return false, why
 		end
 		local saved = field.text
+		if not claim(saved) then return false, "the message was not put in" end
 		local now = if string.find(saved, "%S") ~= nil then saved .. "\n\n" .. text else text
 		local len = Ask.utf16_len(saved)
 		return attempt(function()
@@ -4719,17 +5072,18 @@ local real_verbs = {
 	seen = function(cx: any, pane: number)
 		Alert.clear(cx, pane)
 	end,
-	-- `tern close` (CLOSE_PARKED_SCRIPT), started here; its end hides the row
-	-- until the host half lists the parked panes again, or toasts why not.
-	close_parked = function(_cx: any, pane: number, done: (boolean, string?, any?) -> ()): (boolean, string?)
+	-- A listed pane belongs here. The host found unlisted ones in the first
+	-- window. Never try a second window after a refusal.
+	close_parked = function(cx: any, pane: number, file: string, idle: boolean, review: Contracts.CloseReview?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
 		end
 		local known = Model.by_pane(agents, pane)
 		local name = if known ~= nil then known.name else tostring(pane)
-		local args = { "/bin/sh", "-c", CLOSE_PARKED_SCRIPT, "sh", cli, tostring(pane) }
-		local started, err = pcall(tern.process.run, args, { timeout_ms = CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
+		local key = if known ~= nil and known.unlisted then "" else cx:window_key()
+		local args = Cross.close_args(CLOSE_SCRIPT, cli, key, pane, file, idle, review, "parked")
+		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = 2 * CLOSE_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				unparked[pane] = os.time()
 				dirty = true
@@ -4738,7 +5092,7 @@ local real_verbs = {
 			end
 			local reason = simul.clip(result.stderr or "", 120)
 			if result.timed_out then
-				reason = "tern close took longer than 10 s"
+				reason = "tern close took longer than 20 s"
 			elseif reason == "" then
 				reason = string.format("exit %d", result.status)
 			end
@@ -4761,7 +5115,7 @@ local real_verbs = {
 	-- `idle`: the pane closes only while it is not working (BRING_SCRIPT);
 	-- one that started working, or that Tern cannot show idle, keeps
 	-- working there, and its row says it works, so the next Bring reviews it.
-	bring = function(cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
+	bring = function(cx: any, pane: number, window: string, cwd: string, file: string, idle: boolean, review: Contracts.CloseReview?, done: (boolean, string?, any?) -> (), lost: boolean?): (boolean, string?)
 		if Cross.FolderMove.fenced(cwd, pane) then return false, "This folder is moving" end
 		local cli = tern_cli()
 		if cli == nil then
@@ -4773,14 +5127,17 @@ local real_verbs = {
 		end
 		-- Before the pane closes: a file that cannot be resumed must not stop the agent.
 		-- So must a window that shows another host (`open_omp`).
-		local blocked = Jump.away(cx) or simul.resume_blocker(file)
+		local blocked = Jump.away(cx) or Cross.resume_blocker(file)
 		if blocked ~= nil then
 			return false, blocked
 		end
-		local args = { "/bin/sh", "-c", Cross.IDLE_CHECK .. BRING_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
+		local args = Cross.close_args(BRING_SCRIPT, cli, window, pane, file, idle, review, if lost then "lost" else "background")
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = BRING_TIMEOUT_MS }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status ~= 0 then
-				if idle and result.status == 5 and not result.timed_out then
+				if lost then
+					unparked[pane] = nil
+					dirty = true
+				elseif idle and result.status == 5 and not result.timed_out then
 					Cross.background_works(pane, result.stderr or "")
 				end
 				local label = window_label(window)
@@ -4835,16 +5192,14 @@ local real_verbs = {
 		return true, nil
 	end,
 	-- A background agent's pane closed in its closed window
-	-- (CLOSE_BACKGROUND_SCRIPT, started here), or a toast says why not.
-	-- `idle`: as for `bring`, the pane closes only while it is not working.
-	close_background = function(_cx: any, pane: number, window: string, idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
+	-- (CLOSE_SCRIPT, started here), or a toast says why not.
+	close_background = function(_cx: any, pane: number, window: string, file: string, idle: boolean, review: Contracts.CloseReview?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local cli = tern_cli()
 		if cli == nil then
 			return false, "the host half has not found the Tern CLI"
 		end
-		local args = { "/bin/sh", "-c", Cross.IDLE_CHECK .. CLOSE_BACKGROUND_SCRIPT, "sh", cli, window, tostring(pane), if idle then "idle" else "" }
-		-- The look before a conditional close takes its own time.
-		local limit = if idle then 2 * CLOSE_TIMEOUT_MS else CLOSE_TIMEOUT_MS
+		local args = Cross.close_args(CLOSE_SCRIPT, cli, window, pane, file, idle, review, "background")
+		local limit = 2 * CLOSE_TIMEOUT_MS
 		local started, err = pcall(require("./lib/deadline").run, tern, args, { timeout_ms = limit }, function(result: ProcessResult, now_cx: WindowCx?)
 			if result.status == 0 then
 				background_done(pane)
@@ -4876,6 +5231,13 @@ local real_verbs = {
 		return true, nil
 	end,
 	open = open_omp,
+	loads_feed = function(cx: any, _cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		-- What `open_omp` would refuse in any case comes first.
+		local away = Jump.away(cx)
+		if away ~= nil then return false, away end
+		Cross.loads_feed(function(loads, now_cx) done(loads, nil, now_cx) end)
+		return true, nil
+	end,
 	-- The session you are in: a start in a new folder keeps its agent there
 	-- while git init runs.
 	current_session = function(cx: any): number?
@@ -5149,9 +5511,9 @@ local real_verbs = {
 		local value = require("./lib/send_guard").by_pane(tern, pane, now, true)
 		return if value ~= nil then require("./lib/feed").receipts(value, value.session_id, now, pane) else nil
 	end,
-	session_now = function(cx: any, pane: number): string?
+	session_now = function(cx: any, pane: number, pid: number?): string?
 		if require("./lib/remote_window").where(cx, pane) ~= nil then return nil end
-		local value = require("./lib/send_guard").by_pane(tern, pane, os.time(), true)
+		local value = require("./lib/send_guard").by_pane(tern, pane, os.time(), true, pid)
 		return if value ~= nil then value.session_id else nil
 	end,
 	-- Says to that omp which session the text typed next is for (FEED.md §4.17).
@@ -5169,16 +5531,23 @@ local real_verbs = {
 		local Feed = require("./lib/feed")
 		return Feed.side_runs(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
 	end,
-	-- The model and run start from the same file (lib/feed.luau `Feed.live_facts`).
-	live_facts = function(_cx: any, session: string, pane: number): { model: string?, run_started: number?, effort: string? }?
+	-- The prompt marker for Stop and Close must pass the same session,
+	-- pane and freshness checks as the model and run start.
+	live_facts = function(_cx: any, session: string, pane: number): { model: string?, run_started: number?, effort: string?, turn_started: number? }?
 		local Feed = require("./lib/feed")
-		return Feed.live_facts(require("./lib/remote_window").file(tern, session, pane), session, os.time(), pane)
+		local Remote = require("./lib/remote_window")
+		local value = Remote.file(tern, session, pane)
+		local facts: { model: string?, run_started: number?, effort: string?, turn_started: number? }? = Feed.live_facts(value, session, os.time(), pane)
+		if facts ~= nil then
+			facts.turn_started = Remote.turn_started(pane, value, if turns_view ~= nil then turns_view.panes[tostring(pane)] else nil)
+		end
+		return facts
 	end,
 	-- A fresh read of one agent before an unsafe verb: `cx.agents:get` raises
 	-- when the pane runs no agent, and the listing gives its state and
 	-- directory. A pane in no tab counts as parked unless it waits for input,
 	-- as in the poll. Nil and the reason when any read fails.
-	agent = function(cx: any, pane: number): ({ state: string, cwd: string, session: number?, omp_session_file: string? }?, string?)
+	agent = function(cx: any, pane: number): ({ state: string, cwd: string, session: number?, omp_session_file: string?, pid: number?, progressing: boolean? }?, string?)
 		local got, failure = pcall(function()
 			cx.agents:get(pane)
 		end)
@@ -5225,13 +5594,16 @@ local real_verbs = {
 				if parked and state ~= "waiting_input" and not asking then
 					state = "parked"
 				end
-				return { state = state, cwd = str(item.cwd) or "", session = session, omp_session_file = str((item :: any).omp_session_file) }, nil
+				local progress = (item :: any).progress
+				return { state = state, cwd = str(item.cwd) or "", session = session, omp_session_file = str((item :: any).omp_session_file),
+					pid = if type(item.pid) == "number" then item.pid else nil,
+					progressing = type(progress) == "table" and (progress.state == "indeterminate" or progress.state == "set") }, nil
 			end
 		end
 		return nil, "the agent is gone"
 	end,
 	-- The ask dialog open in the pane, read again right before an answer.
-	dialog = function(cx: any, pane: number): Ask.Read?
+	dialog = function(cx: any, pane: number): (Ask.Read?, boolean?)
 		return read_dialog(cx, pane)
 	end,
 	-- One event to the pane's surface: omp takes it as a click or an edit in
@@ -5347,7 +5719,8 @@ local fixture_verbs = {
 		require("./lib/store").set(tern, check.key, read)
 		return "done", nil
 	end,
-	fill = function(_cx: any, pane: number, text: string): (boolean, string?)
+	fill = function(_cx: any, pane: number, text: string, claim: (string) -> boolean): (boolean, string?)
+		if not claim("") then return false, "the message was not put in" end
 		return fixture.verbs.fill(pane, text)
 	end,
 	undo_rewind = function(_cx: any, pane: number, _rewound: string?, _resend: boolean?): (boolean, string?)
@@ -5369,7 +5742,7 @@ local fixture_verbs = {
 	end,
 	-- The fixture's background agents leave its scenario; one brought here
 	-- comes back as an idle agent with that title.
-	bring = function(_cx: any, pane: number, _window: string, cwd: string, file: string, _idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
+	bring = function(_cx: any, pane: number, _window: string, cwd: string, file: string, _idle: boolean, _review: Contracts.CloseReview?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local ok, err = fixture.verbs.bring(pane, cwd, file)
 		if ok then
 			background_done(pane)
@@ -5377,7 +5750,7 @@ local fixture_verbs = {
 		end
 		return ok, err
 	end,
-	close_background = function(_cx: any, pane: number, _window: string, _idle: boolean?, done: (boolean, string?, any?) -> ()): (boolean, string?)
+	close_background = function(_cx: any, pane: number, _window: string, _file: string, _idle: boolean, _review: Contracts.CloseReview?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		local ok, err = fixture.verbs.close_background(pane)
 		if ok then
 			background_done(pane)
@@ -5386,7 +5759,7 @@ local fixture_verbs = {
 		return ok, err
 	end,
 	-- The fixture has no `tern close`: the parked agent exits, as a stop does.
-	close_parked = function(_cx: any, pane: number, done: (boolean, string?, any?) -> ()): (boolean, string?)
+	close_parked = function(_cx: any, pane: number, _file: string, _idle: boolean, _review: Contracts.CloseReview?, done: (boolean, string?, any?) -> ()): (boolean, string?)
 		fixture.verbs.stop(pane)
 		done(true)
 		return true, nil
@@ -5396,7 +5769,7 @@ local fixture_verbs = {
 		if file ~= nil then
 			command = "omp --resume " .. simul.shell_quote(file)
 		else
-			command, failure = Cross.start_command(options)
+			command, failure = Cross.start_command(options, not fixture.no_extension())
 		end
 		if command == nil then
 			return nil, failure
@@ -5498,7 +5871,7 @@ local fixture_verbs = {
 		end
 		return nil, "the agent is gone"
 	end,
-	dialog = function(cx: any, pane: number): Ask.Read?
+	dialog = function(cx: any, pane: number): (Ask.Read?, boolean?)
 		return read_dialog(cx, pane)
 	end,
 	event = function(_cx: any, pane: number, ev: Ask.Event): (boolean, string?)
@@ -5646,9 +6019,11 @@ local function dismiss_agent(cx: WindowCx, pane: number, mode: string?, alert: s
 		-- alone: the card was dismissed again, maybe in another window, after
 		-- the roster sent the wake. The stored dismissal is read fresh from
 		-- the store that holds it: `since`, else an unlisted card's
-		-- `background_done` mark.
+		-- `background_done` mark. A lost write of this window goes back
+		-- before the check, not between it and the wake's own write.
 		if at ~= nil and not fixture.enabled then
-			local entry = load_since()[tostring(pane)]
+			local read, times = require("./lib/kv").fresh(tern, SINCE_KEY)
+			local entry = simul.since(if read then times else nil)[tostring(pane)]
 			local stored: number? = if entry ~= nil then simul.acted(entry).dismissed_at else nil
 			if stored == nil and agent.unlisted then
 				local Background = require("./lib/background")
@@ -5677,17 +6052,10 @@ end
 -- agent once more just before omp stops (lib/restart.luau `run_feed`), so a
 -- turn that started meanwhile is never stopped. A target whose background work
 -- is not what the review named (`stops`; none for one tap) is left alone too.
-function Cross.new_work(pane: number, named: string?): boolean
-	local agent = Model.by_pane(agents, pane)
-	return agent ~= nil and agent.stops ~= nil and agent.stops ~= named
-end
--- The read just before omp stops; `named`: the work each review named, by pane.
--- `polled`: the last poll's state, not Tern's own, which can stay "working"
--- after omp refused a prompt (Feed.settle); the palette lists agents by it.
-function Cross.restart_reader(named: { [number]: string }, polled: boolean?)
-	return function(cx: WindowCx, pane: number): any
-		local fresh: any = if polled then Model.by_pane(agents, pane) else active_verbs.agent(cx, pane)
-		return if fresh == nil then nil else { state = fresh.state, new_work = Cross.new_work(pane, named[pane]) }
+function Cross.restart_reader(named: { [number]: string })
+	return function(cx: WindowCx, pane: number, target: Agent): string
+		if Cross.FolderMove.fenced(target.cwd, pane) then return "changed" end
+		return Cross.Restart.check(tern, target, active_verbs.agent(cx, pane), named[pane], Model.by_pane(agents, pane))
 	end
 end
 local function restart_agents(cx: WindowCx, targets: { { pane: number, identity: Contracts.Identity, stops: string? } }, restart_reason: "feed"?, idle: boolean?, done: (boolean, string?, any?, { number }?) -> ())
@@ -5715,7 +6083,15 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 			reason = "its session changed"
 		elseif agent == nil then
 			reason = "the agent is gone"
-		elseif Cross.new_work(target.pane, target.stops) then
+		elseif agent.state ~= target.identity.state or agent.since ~= target.identity.since
+			or agent.cwd ~= target.identity.cwd or agent.session ~= target.identity.session then
+			reason = "its agent changed"
+		elseif agent.launch ~= nil and target.identity.restart_pid ~= nil and agent.launch.pid ~= target.identity.restart_pid then
+			reason = "its process changed"
+		elseif agent.launch ~= nil and agent.launch.file ~= nil and target.identity.restart_session ~= nil
+			and (require("./lib/feed").session_id(agent.launch.file) or agent.launch.file) ~= target.identity.restart_session then
+			reason = "its session changed"
+		elseif agent.stops ~= nil and agent.stops ~= target.stops then
 			reason = "its background work changed"
 		else
 			reason = simul.restart_refusal(agent, restart_reason)
@@ -5730,7 +6106,7 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	if #ready == 0 then
 		error("none of these agents can restart now" .. (if first_reason ~= nil then ": " .. first_reason else ""), 0)
 	end
-	restart(cx, ready, nil, if idle_only then Cross.restart_reader(named) else nil, done)
+	restart(cx, ready, nil, named, done)
 	dirty = true
 end
 
@@ -5750,7 +6126,7 @@ end
 -- Only the first window does it: a pane parked in its deck is listed in no
 -- tab as well, and only that window can unpark it with nothing lost, so
 -- another window's refusal is no proof that the pane is out of reach.
-local function unpark_agent(cx: WindowCx, pane: number): boolean
+local function unpark_agent(cx: WindowCx, pane: number, seen: string?): boolean
 	local moved: boolean
 	if fixture.enabled then
 		moved = fixture.verbs.unpark(pane)
@@ -5762,7 +6138,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 			local entry = if got and type(raw) == "table" and type(raw.panes) == "table" then raw.panes[tostring(pane)] else nil
 			local file = if type(entry) == "table" and type(entry.file) == "string" and entry.file ~= "" then entry.file else nil
 			local cli = tern_cli()
-			if file == nil or type(entry.cwd) ~= "string" or cli == nil then
+			if file == nil or file ~= seen or type(entry.cwd) ~= "string" or cli == nil then
 				error(result, 0)
 			end
 			local in_first, key = pcall(function() return cx:window_key() end)
@@ -5787,7 +6163,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 					if live ~= nil then
 						for _, row in info.panes do
 							if type(row) == "table" and row.pane == pane then
-								exited = row.exited ~= nil
+								exited = row.exited ~= nil and row.exited ~= false
 							end
 						end
 					end
@@ -5797,7 +6173,7 @@ local function unpark_agent(cx: WindowCx, pane: number): boolean
 						elseif now_cx == nil then "no window to resume it in"
 						else nil
 					if why == nil then
-						local brought, failure = real_verbs.bring(now_cx, pane, "", cwd, file, nil, function() end)
+						local brought, failure = real_verbs.bring(now_cx, pane, "", cwd, file, true, nil, function() end, true)
 						why = if brought then nil else (failure or "could not restart it here")
 					end
 					if why ~= nil then
@@ -5826,16 +6202,9 @@ end
 
 -- Start every settings write from one fresh read. An appearance patch owns
 -- only the fields edited in one project, even if another page edited that project too.
-local function change_setting(_cx: WindowCx, name: string, value: any, base: string?)
+local function change_setting(_cx: WindowCx, name: string, value: any, base: string?, change: Contracts.ActionChange?)
 	local kept = load_shared(true)
 	local saved = if type(kept) == "table" then table.clone(kept) else {}
-	-- A whole list built on another one than the stored would drop what
-	-- another window or Simul tab saved. An older block names no base.
-	local stored: string? = nil
-	if base ~= nil and (name == "actions" or name == "pins" or name == "primary") then
-		stored = Contracts.built_on(name, if name == "actions" then Contracts.read_actions(kept)
-			else (Contracts :: any)["read_" .. name](if type(kept) == "table" then kept[name] else nil))
-	end
 	if name == "actions" then
 		if type(value) ~= "table" or #value > Contracts.LIMIT.actions then
 			error(string.format("the quick actions must be a list of at most %d", Contracts.LIMIT.actions), 0)
@@ -5855,7 +6224,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any, base: str
 			end
 			table.insert(list, a)
 		end
-		saved.actions = list
+		if not Contracts.apply_list(saved, name, list, base, change) then return end
 	elseif name == "appearance" then
 		local maps = {}
 		Contracts.read_appearance_maps(maps, kept, value)
@@ -5873,13 +6242,13 @@ local function change_setting(_cx: WindowCx, name: string, value: any, base: str
 				error(string.format("%s: a project name and a valid value, at most %d of them", name, Contracts.LIMIT.marks), 0)
 			end
 		end
-		saved[name] = read
+		if not Contracts.apply_list(saved, name, read, base) then return end
 	elseif name == "classify_model" then
 		-- An omp role (`@smol`), a model selector or `off` (lib/model_pick.luau).
 		if Contracts.read_model(value) ~= value then
 			error("classify_model is an omp role (@name), a model (provider/id) or off", 0)
 		end
-		settings.classify_model = value
+		saved.classify_model = value
 	elseif Contracts.CHOICES[name] ~= nil then
 		if Contracts.read_choice(name, value) ~= value then
 			local values: { string } = {}
@@ -5888,7 +6257,7 @@ local function change_setting(_cx: WindowCx, name: string, value: any, base: str
 			end
 			error(name .. " must be one of " .. table.concat(values, ", "), 0)
 		end
-		(settings :: any)[name] = value
+		saved[name] = value
 	else
 		local current = (settings :: any)[name]
 		if type(current) ~= "boolean" then
@@ -5897,20 +6266,13 @@ local function change_setting(_cx: WindowCx, name: string, value: any, base: str
 		if value ~= nil and type(value) ~= "boolean" then
 			error("a setting is on or off", 0)
 		end
-		if value == nil or value ~= current then
-			settings = simul.toggle(settings, name)
-		end
+		saved[name] = if value == nil then not current else value
 	end
-	if stored ~= nil and stored ~= base then
-		-- What it would write is there already (the same change twice).
-		if stored == Contracts.built_on(name, saved[name]) then return end
-		error("the list changed in another window", 0)
-	end
-	-- Keep unrelated keys, including ones this version does not know.
-	for key, current in settings do
-		if key ~= "project_root" then saved[key] = current end
-	end
+	-- Migrate the pre-0.394 choices once. A present value this version
+	-- cannot display still belongs to the version that wrote it.
+	if saved.other_lanes == nil then saved.other_lanes = settings.other_lanes end
 	require("./lib/kv").shared(tern, SETTINGS_KEY, saved)
+	if (settings :: any)[name] ~= nil then (settings :: any)[name] = saved[name] end
 	refresh_segments()
 end
 
@@ -6003,12 +6365,18 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 		end,
 		restart = restart_agents,
 		unpark = unpark_agent,
+		close_review = function(file: string, target: number)
+			return require("./lib/actions").close_review(tern, file, target, os.time())
+		end,
 		settings = change_setting,
 		toast = function(toast_cx: any, text: string, detail: string?)
 			toast_cx:toast("error", text, detail)
 		end,
 		copy = function(copy_cx: any, text: string)
 			copy_cx:copy(text)
+		end,
+		claim_fill = function(id: string?, kept: boolean): boolean
+			return Cross.claim_fill(cx, id, kept)
 		end,
 		-- A `git init` ended: this roster's records are handled now.
 		wake = function(wake_cx: any)
@@ -6115,6 +6483,32 @@ function Cross.save_fills(cx: any)
 	if ok then Actions.fills_kept() end
 end
 
+-- Mark the kept messages before the launch ack. For clipboard fallback
+-- the file owns the retry; the ack only prevents replay from the outbox.
+-- After the copy, a nil id commits the whole kept batch without another ack.
+function Cross.claim_fill(cx: any, id: string?, kept: boolean): boolean
+	local Actions = require("./lib/actions")
+	if kept then
+		Cross.save_fills(cx)
+		if Actions.fills_saved() ~= nil then return false end
+	end
+	-- A record's id starts with its roster's pane.
+	local roster = if id ~= nil then tonumber((string.match(id, "^(%d+)%."))) else nil
+	if id == nil or roster == nil then return kept end
+	local key = Contracts.ack_key(roster)
+	local read, acks = read_acks_at(key)
+	if not read then return false end
+	local ack = if acks ~= nil then acks.acks[id] else nil
+	local filling = if ack ~= nil then Actions.filling(ack) else nil
+	if acks == nil or filling == nil then return kept end
+	if filling == ack then return true end
+	local Kv = require("./lib/kv")
+	local marked = Kv.shallow(acks)
+	marked.acks = Kv.shallow(acks.acks)
+	marked.acks[id] = filling
+	return (pcall(Kv.set, tern, key, marked))
+end
+
 -- One look at a roster's outbox: handles its new records and stores the acks,
 -- sends what the acks say to send (the app sees the dispatch before `ask`;
 -- the daemon may see only the result), and checks one pending receipt. Acks are
@@ -6164,7 +6558,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 		outbox = { schema = outbox.schema, block = outbox.block, gen = outbox.gen, records = mine }
 	end
 	local records = outbox ~= nil and #outbox.records > 0
-	if not records and (held == nil or next(held.acks) == nil) then
+	if not records and (held == nil or next(held.acks) == nil) and not require("./lib/actions").forming(pane) then
 		require("./lib/handoffs").note(key, nil)
 		if Cross.starting then
 			local Actions = require("./lib/actions")
@@ -6178,8 +6572,8 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	local ctx = make_ctx(cx, pane, remote)
 	Perf.step(perf, "act handle")
 	local acks, changed, outbox_ids = Actions.handle(cx, outbox, held, ctx)
-	-- A resume's message is kept before its ack can let the roster drop it.
-	Cross.save_fills(cx)
+	-- Record the launched pane before trying to save or deliver the message.
+	changed = Actions.hold_fills(outbox, acks, ctx) or changed
 	local wrote = changed
 	if changed then
 		require("./lib/kv").set(tern, key, acks)
@@ -6190,6 +6584,13 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 		wrote = true
 		require("./lib/kv").set(tern, key, acks)
 	end
+	Actions.watch_starts(cx, ctx)
+	Cross.starting = Actions.watching()
+	Cross.save_fills(cx)
+	if Actions.finish_fills(acks, ctx) then
+		wrote = true
+		require("./lib/kv").set(tern, key, acks)
+	end
 	-- The roster takes its acks now, not at its next look.
 	if wrote and remote ~= true then
 		Cross.wake_roster(cx, pane)
@@ -6197,9 +6598,6 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 	Perf.step(perf, "act receipts")
 	acks = tick_receipts(cx, key, acks, ctx)
 	require("./lib/handoffs").note(key, acks)
-	Actions.watch_starts(cx, ctx)
-	Cross.starting = Actions.watching()
-	Cross.save_fills(cx)
 	-- A rewind on the card waits: check it soon.
 	if remote ~= true and require("./lib/rewind_card").pending(acks) then Cross.rewind_fast(cx, pane) end
 end
@@ -6254,34 +6652,56 @@ local gone_at: { [number]: number } = {}
 -- window's. A closed roster also leaves this half's memory of its records
 -- (`Actions.forget`); a moved or remote one keeps it, so a final ack that
 -- went before the block read it cannot make a second send.
-local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
-	local key = if remote == true then Contracts.window_ack_key(pane, Contracts.window_name(cx:window_key())) else Contracts.ack_key(pane)
+local function wind_down(cx: WindowCx, pane: number, remote: boolean?, served: boolean?)
+	local Actions = require("./lib/actions")
+	local active, owner = Actions.forming(pane, os.time())
+	-- A normal pass already serves this roster (or will in this step).
+	-- Never send two steps against the same frame.
+	if active and served then return end
+	local name = Contracts.window_name(cx:window_key())
+	local away = remote == true or (active and owner == name)
+	local key = if away then Contracts.window_ack_key(pane, name) else Contracts.ack_key(pane)
 	local read_ack, held = read_acks_at(key)
 	if not read_ack then
 		error(string.format("cannot read the actions of roster %d", pane), 0)
 	end
-	-- You closed Simul right after a form's Submit: some answers are in omp
-	-- already, so the rest follow. Only once the pane left the registry: until
-	-- then it can be a roster that moved to another window, which fills the
-	-- form itself from this one's outbox.
-	if require("./lib/actions").forming(pane) then
-		if table.find(roster_blocks(true), pane) == nil then
-			act_for(cx, pane, remote)
-			return
-		end
+	-- The agent stays here when the roster moves. Its window alone can
+	-- finish the form, even with All windows off. Do not act on new records
+	-- or dispatch an unrelated send from the old home.
+	if active then
+		local registered = table.find(roster_blocks(true), pane) ~= nil
 		-- Tern can close a pane without `pane_closed`: the form cannot wait
 		-- for the report below. A moved roster's list names its new window
 		-- by now, and the host keeps a pane that Tern lists.
 		local gone = gone_at[pane]
-		if remote ~= true and gone ~= nil and tern.now() - gone >= 4000 and cx.session:pane(pane) == nil then
+		if registered and remote ~= true and gone ~= nil and tern.now() - gone >= 4000 and cx.session:pane(pane) == nil then
 			local ok_list, list = pcall(require("./lib/store").get, tern, Contracts.list_key(pane))
-			if ok_list and (type(list) ~= "table" or list.window == nil or list.window == Contracts.window_name(cx:window_key())) then
+			if ok_list and (type(list) ~= "table" or list.window == nil or list.window == name) then
 				pcall(require("./lib/registry").report, tern, cx:window_key(), pane, os.time())
 			end
 		end
+		-- Older blocks only read the home ack. Keep their closed-pane
+		-- behavior without writing over the new home's key.
+		if not away and registered then return end
+		local ok, outbox = read_outbox(pane)
+		if not ok then error(string.format("cannot read the actions of roster %d", pane), 0) end
+		if away then
+			-- The remote wind-down removes this key after the roster has
+			-- had time to take the answer, even without All windows.
+			Cross.serving[pane], Cross.gone_at[pane] = true, nil
+		end
+		local acks, changed = Actions.handle(cx, outbox, held, make_ctx(cx, pane, away), true)
+		if changed then require("./lib/kv").set(tern, key, acks) end
+		return
 	end
 	if held ~= nil and has_pending(held) then
-		require("./lib/handoffs").note(key, tick_receipts(cx, key, held, make_ctx(cx, pane)))
+		local ctx = make_ctx(cx, pane)
+		-- A roster closed before the save worked. The window still watches
+		-- its fill; finish the launch ack so its keys can go too.
+		if Actions.finish_fills(held, ctx) then
+			require("./lib/kv").set(tern, key, held)
+		end
+		require("./lib/handoffs").note(key, tick_receipts(cx, key, held, ctx))
 		return
 	end
 	require("./lib/handoffs").note(key, nil)
@@ -6326,6 +6746,8 @@ local function wind_down(cx: WindowCx, pane: number, remote: boolean?)
 		serving[pane] = nil
 	else
 		require("./lib/kv").set(tern, key, nil)
+		-- A move home leaves this VM serving the same roster on its home key.
+		if not served then Actions.retire_remote(pane, held) end
 		Cross.serving[pane] = nil
 	end
 	missed[pane] = nil
@@ -6347,6 +6769,7 @@ function act_step(cx: WindowCx?)
 	end
 	local ok, err = pcall(function()
 		local failure: string? = nil
+		if tern.runtime.os == "macos" and not fixture.enabled then Cross.bar_step(cx) end
 		Cross.load_fills(cx)
 		local home = home_rosters(cx)
 		for _, pane in home do
@@ -6357,24 +6780,24 @@ function act_step(cx: WindowCx?)
 				failure = tostring(why)
 			end
 		end
-		for pane in serving do
-			if not table.find(home, pane) then
-				if gone_at[pane] == nil then
-					gone_at[pane] = tern.now()
-				end
-				local wound, why = pcall(wind_down, cx, pane)
-				if not wound then
-					failure = tostring(why)
-				end
-			end
-		end
-		-- The rosters of other windows: this window handles the records that
-		-- name one of its agents (only with the setting on).
+		-- With All windows on, the regular remote pass below already
+		-- advances a moved roster's forms.
 		local away: { number } = {}
 		if settings.all_windows then
 			for _, pane in roster_blocks() do
 				if not table.find(home, pane) then
 					table.insert(away, pane)
+				end
+			end
+		end
+		for pane in serving do
+			if not table.find(home, pane) then
+				if gone_at[pane] == nil then
+					gone_at[pane] = tern.now()
+				end
+				local wound, why = pcall(wind_down, cx, pane, false, table.find(away, pane) ~= nil)
+				if not wound then
+					failure = tostring(why)
 				end
 			end
 		end
@@ -6391,7 +6814,7 @@ function act_step(cx: WindowCx?)
 				if Cross.gone_at[pane] == nil then
 					Cross.gone_at[pane] = tern.now()
 				end
-				local wound, why = pcall(wind_down, cx, pane, true)
+				local wound, why = pcall(wind_down, cx, pane, true, serving[pane])
 				if not wound then
 					failure = tostring(why)
 				end
@@ -6460,7 +6883,7 @@ end
 -- the caller; the action loop tries again within ACTION_MS.
 function Cross.act_now(cx: WindowCx, pane: number)
 	if cx.session:pane(pane) == nil then
-		-- A closed roster's form goes on at the pace of omp's drawing.
+		-- A closed or moved roster's form follows omp's drawing here.
 		if serving[pane] and require("./lib/actions").forming(pane) then wind_down(cx, pane) end
 		return
 	end
@@ -6495,6 +6918,14 @@ end
 -- answer that waited for this window's pane), as the action loop does
 -- (`act_step`, with the `all_windows` setting).
 function Cross.act_remote(cx: WindowCx, pane: number)
+	if cx.session:pane(pane) ~= nil then
+		Cross.act_now(cx, pane)
+		return
+	end
+	if not settings.all_windows or table.find(roster_blocks(), pane) == nil then
+		if require("./lib/actions").forming(pane) then wind_down(cx, pane, true) end
+		return
+	end
 	Cross.serving[pane] = true
 	Cross.gone_at[pane] = nil
 	act_for(cx, pane, true)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the live Kit view with the saved variant A captures. Use a scratch CLI, never live Git."""
+"""Capture Kit with a scratch CLI, never live Git. Pass --reference to compare Variant A."""
 import argparse
 import json
 import os
@@ -11,9 +11,8 @@ import time
 
 HOME = Path.home()
 ROOT = Path(__file__).resolve().parent.parent
-SANDBOX = HOME / '@dev/tern-plugins/tools/tern-sandbox'
-NAME = 'kit-sources-12-shots'
-BASE = Path('/tmp/tern-sandbox/spheres') / NAME
+SANDBOX = os.environ.get('TERN_SANDBOX') or shutil.which('tern-sandbox') or HOME / '@dev/tern-plugins/tools/tern-sandbox'
+TERN = shutil.which('tern') or HOME / '.local/bin/tern'
 SIZES = {'wide': (1280, 894), 'narrow': (760, 934), 'phone': (402, 908)}
 THEMES = ('dark', 'light')
 SCREENS = ('kit', 'source-detail', 'tracking', 'remove', 'update-draft', 'file-change', 'add-source',
@@ -21,22 +20,33 @@ SCREENS = ('kit', 'source-detail', 'tracking', 'remove', 'update-draft', 'file-c
 
 
 class Capture:
-    def __init__(self, out, plugin, home):
-        self.out, self.plugin = out, plugin
-        self.env = dict(os.environ, SIMUL_KIT_FIXTURE_HOME=str(home), XDG_CONFIG_HOME=str(home / 'cfg'),
-                        XDG_STATE_HOME=str(home / 'state'), PI_CODING_AGENT_DIR=str(home / 'agent'))
+    def __init__(self, out, plugin, home, plugin_id='spheres', command='plugin.spheres.kit'):
+        self.out, self.plugin, self.command = out, plugin, command
+        self.name = home.parent.name
+        self.base = Path('/tmp/tern-sandbox') / plugin_id / self.name
+        if self.base.exists():
+            raise RuntimeError(f'Screenshot sandbox already exists: {self.base}')
+        self.env = {k: os.environ[k] for k in ('HOME', 'USER', 'LOGNAME', 'SHELL', 'TMPDIR', 'PATH', 'LANG', 'AGENT')
+                    if k in os.environ}
+        self.env.update(SIMUL_FIXTURE='1', SIMUL_KIT_FIXTURE_HOME=str(home), SIMUL_SPHERES_HOME=str(home),
+                        SIMUL_FIXTURE_ROOT=str(home / 'work'), SIMUL_FIXTURE_NEW_ROOT=str(home / 'Studio'),
+                        XDG_CONFIG_HOME=str(home / 'cfg'), XDG_STATE_HOME=str(home / 'state'),
+                        XDG_CACHE_HOME=str(home / 'cache'), XDG_DATA_HOME=str(home / 'data'),
+                        PI_CODING_AGENT_DIR=str(home / 'agent'))
         self.ctl_env = {'HOME': str(HOME), 'USER': os.environ.get('USER', ''), 'LOGNAME': os.environ.get('LOGNAME', ''),
-                        'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'TERN_CONFIG_DIR': str(BASE / 'config'),
-                        'TERN_DAEMON_SOCKET': str(BASE / 'config/daemon.sock'), 'STENCIL_LOG_DIR': str(BASE / 'logs')}
+                        'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'TERN_CONFIG_DIR': str(self.base / 'config'),
+                        'TERN_DAEMON_SOCKET': str(self.base / 'config/daemon.sock'), 'STENCIL_LOG_DIR': str(self.base / 'logs')}
         self.serial = 0
 
     def sandbox(self, *args):
-        subprocess.run([SANDBOX, '--plugin', self.plugin, '--open', 'plugin.spheres.kit', NAME, *args],
+        subprocess.run([SANDBOX, '--plugin', self.plugin, '--open', self.command, self.name, *args],
                        env=self.env, check=True)
 
     def ctl(self, *args):
-        result = subprocess.run([HOME / '.local/bin/tern', 'ctl', '--control', BASE / 'control.sock', *map(str, args)],
-                                env=self.ctl_env, text=True, capture_output=True, timeout=7)
+        return self.tern('ctl', '--control', self.base / 'control.sock', *args)
+
+    def tern(self, *args):
+        result = subprocess.run([TERN, *map(str, args)], env=self.ctl_env, text=True, capture_output=True, timeout=10)
         if result.returncode:
             raise RuntimeError(f'{args}: {result.stdout}{result.stderr}')
         return result.stdout
@@ -44,18 +54,22 @@ class Capture:
     def tree(self, selector):
         return json.loads(self.ctl('tree', selector)).get('nodes') or []
 
-    def node(self, selector, text=None, missing=False):
-        for _ in range(24):
+    def node(self, selector, text=None, missing=False, stable=False):
+        deadline = time.monotonic() + 7
+        previous = None
+        while time.monotonic() < deadline:
             matches = [n for n in self.tree(selector) if min(n['rect'][2:]) > 0 and (text is None or n.get('text') == text)]
             if missing and not matches:
                 return
-            if not missing and matches:
+            if not missing and matches and (not stable or previous == matches[0]['rect']):
                 return matches[0]
+            previous = matches[0]['rect'] if matches else None
             time.sleep(.1)
         raise RuntimeError(f'{"Still visible" if missing else "Missing"}: {selector} {text or ""}')
 
-    def click(self, selector):
-        x, y, w, h = self.node(selector)['rect']
+    def click(self, selector, text=None):
+        # A sheet can still move after the tree first names its buttons.
+        x, y, w, h = self.node(selector, text, stable=True)['rect']
         x, y = int(x + w / 2), int(y + h / 2)
         if self.size == 'phone':
             self.ctl('touch', 'down', 1, x, y)
@@ -65,80 +79,106 @@ class Capture:
             self.ctl('click', x, y)
         time.sleep(.38 if self.size == 'phone' else .12)
 
-    def source_verb(self, trigger, title):
-        # A phone has no toolbar row: its source verbs sit in Kit display.
+    def source_verb(self, title):
         if self.size == 'phone':
             self.click('[title="Kit display"]')
-            self.click(f'.kit-vm.is-phone [title="{title}"]')
+            menu = '.kit-vm.is-phone'
         else:
-            self.click(trigger)
+            self.click('.kit-add-b[title="Add to Kit"]:not(.is-off)')
+            menu = '.kit-add-menu'
+        self.click(f'{menu} [title="{title}"]')
 
-    def show_row(self):
-        selector = '[title="Source details: papertrail/agent-skills"]'
-        row = self.node(selector)
-        view = self.node('.kit-mx-b' if self.size != 'phone' else '.kit-ph')
-        _, top, _, height = view['rect']
-        x, y, w, h = row['rect']
-        if top <= y and y + h <= top + height:
+    def show_row(self, selector):
+        _, top, _, height = self.node('.kit-mx-b')['rect']
+        bottom = top + height
+        if self.size != 'phone':
+            top += self.node('.kit-mx-h')['rect'][3]
+        x, y, w, h = self.node(selector)['rect']
+        if top <= y and y + h <= bottom:
             return
-        self.ctl('move', int(x + w / 2), int(top + height / 2))
-        self.ctl('wheel', 0, int(y - top - height * .38))
-        time.sleep(.3)
+        middle = (top + bottom) / 2
+        self.ctl('move', int(x + w / 2), int(middle))
+        self.ctl('wheel', 0, int(y - middle))
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            _, y, _, h = self.node(selector)['rect']
+            if top <= y and y + h <= bottom:
+                return
+            time.sleep(.1)
+        raise RuntimeError(f'Row outside the Kit list: {selector}')
 
     def shot(self, label, selector):
-        self.node(selector)
+        self.node(selector, stable=True)
         self.ctl('move', 4, 4)
         self.serial += 1
-        png = Path(json.loads(self.ctl('shot', f'kit_sources_12_{self.serial}'))['png'])
-        if not png.is_absolute():
-            png = BASE / png
+        png = self.base / json.loads(self.ctl('shot', f'kit_{self.serial}'))['png']
         folder = self.out / 'live' / f'{self.size}-{self.theme}'
         folder.mkdir(parents=True, exist_ok=True)
         shutil.move(png, folder / f'{label}.png')
         png.with_suffix('.layout.json').unlink(missing_ok=True)
 
-    def close(self, selector=None):
-        if selector:
-            self.click(selector)
+    def close(self):
+        # The sandbox sends the key with pane focus even when the phone is not typing.
+        self.sandbox('key', 'escape')
+        self.node('.kit-layer', missing=True)
+
+    def back(self, screen):
+        self.click('.ks-foot [title="Back"]:not(.is-off)')
+        self.node(f'.ks-screen-{screen}')
+
+    def close_detail(self):
+        self.back('detail')
+        if self.tree('.ks-detail-close'):
+            self.click('.ks-detail-close')
         else:
-            self.ctl('key', 'escape')
-        self.node('.ks-sheet', missing=True)
+            self.close()
+        self.node('.ks-screen-detail', missing=True)
+
+    def skip_tour(self):
+        self.node('.kit-mx-b')
+        if self.tree('[title="Skip tour"]'):
+            self.click('[title="Skip tour"]')
+            self.node('.kit-layer', missing=True)
 
     def context(self, size, theme):
         self.size, self.theme = size, theme
         self.ctl('phone', 'on' if size == 'phone' else 'off')
         self.ctl('home-indicator', 34 if size == 'phone' else 0)
         self.ctl('resize', *SIZES[size])
-        self.ctl('plugins', 'run', 'appearance:' + theme)
-        for _ in range(12):
+        self.sandbox('theme', theme)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
             if json.loads(self.ctl('state'))['theme'] == theme:
+                self.node('html.tn-phone', missing=size != 'phone')
                 return
             time.sleep(.1)
-        raise RuntimeError(f'Tern did not switch to {theme}')
+        raise RuntimeError(f'Tern did not switch to {size} {theme}')
 
     def capture(self):
-        if self.tree('[title="Skip tour"]'):
-            self.click('[title="Skip tour"]')
-        self.show_row()
-        self.shot('kit', '.ks-bundle .ks-update')
-        self.node('.ks-short-commit', 'f20c1a7')
+        self.skip_tour()
+        group = '.ks-index.kit-ch-ph' if self.size == 'phone' else '.ks-bundle'
+        row = f'{group} [title="Source details: papertrail/agent-skills"]'
+        self.show_row(row)
+        self.node(f'{row} .ks-short-commit', 'f20c1a7')
+        self.shot('kit', f'{group} .ks-update')
         if self.size != 'phone':
-            self.node('.kit-pk-r')
+            self.node('.kit-mx-h .kit-sh-t', 'acme')
             self.node('.kit-sh-n', 'No own bundle')
-            self.node('.ks-footer .ks-add-trigger')
+            self.node('.ks-footer [title="Add to Kit"]')
         if self.size == 'wide':
             self.node('.kit-sum-total', '16 items · ≈12k')
-        self.click('[title="Source details: papertrail/agent-skills"]')
-        self.shot('source-detail', '.ks-screen-detail')
-        self.click('.ks-pin')
+        self.click(row)
+        self.node('.ks-screen-detail .kit-fl', 'Accepted commit')
+        self.shot('source-detail', '.ks-screen-detail [title="pr-review"]')
+        self.click('.ks-pin:not(.is-off)')
         self.shot('tracking', '.ks-screen-pin')
-        self.click('.ks-foot [title="Back"]')
-        self.click('.ks-remove')
+        self.back('detail')
+        self.click('.ks-remove:not(.is-off)')
         self.shot('remove', '.ks-screen-remove')
-        self.click('.ks-foot [title="Back"]')
+        self.back('detail')
         self.click('.ks-screen-detail [title="Use my Git login"]')
-        self.shot('source-login', '.ks-screen-login')
-        self.click('.ks-foot [title="Back"]')
+        self.shot('source-login', '.ks-screen-login .ks-section')
+        self.back('detail')
         self.click('.ks-screen-detail .ks-update')
         self.node('.ks-mode', '100644 → 100755')
         self.node('.ks-screen-diff .kit-g-t', 'pr-review → diff-review')
@@ -147,19 +187,21 @@ class Capture:
         self.click('.ks-screen-diff .ks-file[title="scripts/collect.sh"]')
         self.shot('file-change', '.ks-screen-file')
         self.click('.ks-file-back')
+        self.node('.ks-screen-diff')
         if self.size == 'wide' and self.theme == 'dark':
             self.click('.ks-screen-diff [title="changelog-lint"]')
             self.click('.ks-screen-diff [title="Keep mine"]')
             self.click('.ks-foot [title="Review choices"]')
             self.node('.ks-screen-diff [title="changelog-lint"] .ks-check.is-on')
             self.node('.ks-foot .ks-update-apply[title="Follow rename"]')
-        self.click('.ks-foot [title="Back"]')
-        self.close('.ks-detail-close' if self.size == 'wide' else None)
-        self.click('.ks-clash')
+        self.close_detail()
+        clash = '.kit-ny [title="Use this bundle"]' if self.size == 'phone' else '.ks-clash'
+        self.show_row(clash)
+        self.click(clash)
+        self.node('.ks-screen-diff .kit-ro', 'Use this bundle')
         self.shot('skill-order', '.ks-screen-diff')
-        self.click('.ks-foot [title="Back"]')
-        self.close('.ks-detail-close' if self.size == 'wide' else None)
-        self.source_verb('.ks-add-trigger', 'Add source…')
+        self.close_detail()
+        self.source_verb('Add source…')
         self.node('.ks-screen-paste')
         editor = '.ks-screen-paste [data-role="kit-in-m"]'
         self.click(editor)
@@ -169,51 +211,68 @@ class Capture:
             self.ctl('type', json.dumps(url))
         self.node(editor, url)
         self.shot('add-source', '.ks-screen-paste')
-        self.click('.ks-next')
+        self.click('.ks-next[title="Find skills"]:not(.is-off)')
         self.node('.ks-screen-skills [title="link-check"] .ks-check.is-on')
         self.click('.ks-screen-skills [title="docs-review"]')
         # The skills and the spheres share one screen; Add drafts here because the fixture's draft has no surprise list.
         self.click('.ks-screen-skills [title="acme"]')
         self.click('.ks-screen-skills [title="docs"]')
         self.shot('choose-skills', '.ks-screen-skills')
-        self.click('.ks-next')
+        self.click('.ks-next[title="Add"]:not(.is-off)')
         self.node('.ks-screen-add .ks-path', 'scripts/check-links.py')
         self.shot('add-draft', '.ks-screen-add')
-        self.click('.ks-foot [title="Back"]')
-        self.click('.ks-foot [title="Back"]')
+        self.back('skills')
+        self.back('paste')
         self.close()
-        self.source_verb('.ks-import-trigger', 'Import from skills CLI…')
-        self.shot('import', '.ks-screen-import .ks-adopt')
+        self.source_verb('Import from skills CLI…')
+        self.node('.ks-screen-import')
+        # While the lock scan runs, the previous list still has buttons with the old serial.
+        self.node('.ks-foot', missing=True)
+        self.shot('import', '.ks-screen-import .ks-adopt[title="Move to Kit"]')
         self.click('.ks-screen-import .ks-adopt')
         self.click('.ks-screen-spheres [title="docs"]')
-        self.click('.ks-next')
+        self.click('.ks-next[title="Review draft"]:not(.is-off)')
+        self.node('.ks-screen-add .kit-fl', 'Original install')
         self.shot('adopt-draft', '.ks-screen-add')
-        self.click('.ks-foot [title="Back"]')
-        self.click('.ks-foot [title="Back"]')
+        self.back('spheres')
+        self.back('import')
         self.close()
+
+
+def output_folder(args, prefix):
+    if args.compose_only:
+        if args.out is None:
+            raise SystemExit('--compose-only requires --out pointing to the capture folder')
+        return
+    if args.out is None:
+        args.out = Path(tempfile.mkdtemp(prefix=prefix + '-'))
+        print(f'Captures: {args.out}', flush=True)
+    else:
+        args.out.mkdir(parents=True, exist_ok=True)
 
 
 def compose(out, reference, sizes, themes, screens=SCREENS):
-    if not shutil.which('magick'):
-        raise RuntimeError('ImageMagick is required for the pixel comparisons')
     def magick(*args):
         subprocess.run(['magick', *args], check=True)
     ref_out = out / 'prototype-A'
-    ref_out.mkdir(exist_ok=True)
     diffs = out / 'diff'
-    diffs.mkdir(exist_ok=True)
     font = '/System/Library/Fonts/Helvetica.ttc'
+    sheets = []
     for size in sizes:
         for theme in themes:
             context = f'{size}-{theme}'
-            (ref_out / context).mkdir(exist_ok=True)
-            (diffs / context).mkdir(exist_ok=True)
+            folder = out / 'live' / context
+            names = [name for name in screens if (folder / f'{name}.png').is_file()]
+            if not names:
+                continue
+            if not sheets and not shutil.which('magick'):
+                raise RuntimeError('ImageMagick is required for the pixel comparisons')
+            (ref_out / context).mkdir(parents=True, exist_ok=True)
+            (diffs / context).mkdir(parents=True, exist_ok=True)
             pairs = []
-            for name in screens:
+            for name in names:
                 baseline = reference / context / f'{name}.png'
-                live = out / 'live' / context / f'{name}.png'
-                if not live.exists():
-                    continue
+                live = folder / f'{name}.png'
                 pair = diffs / context / f'{name}-pair.png'
                 if baseline.exists():
                     old = ref_out / context / baseline.name
@@ -230,58 +289,60 @@ def compose(out, reference, sizes, themes, screens=SCREENS):
                            '-gravity', 'northwest', '-splice', '0x24', '-font', font, '-pointsize', '14', '-fill', 'white',
                            '-annotate', '+8+4', f'{name} | Live Kit only', pair)
                 pairs.append(pair)
-            if pairs:
-                magick('montage', *pairs, '-tile', '1x', '-geometry', '+2+2', '-background', '#17191f', out / f'{context}-pixel-sheet.png')
-    sheets = [out / f'{s}-{t}-pixel-sheet.png' for s in sizes for t in themes if (out / f'{s}-{t}-pixel-sheet.png').exists()]
-    if sheets:
-        magick('montage', *sheets, '-thumbnail', '520x1500', '-tile', '3x', '-geometry', '+4+4', '-background', '#17191f',
-               out / 'contact-sheet.png')
+            sheet = out / f'{context}-pixel-sheet.png'
+            magick('montage', *pairs, '-tile', '1x', '-geometry', '+2+2', '-background', '#17191f', sheet)
+            sheets.append(sheet)
+    if not sheets:
+        raise SystemExit(f'No matching Kit captures in {out / "live"}')
+    magick('montage', *sheets, '-thumbnail', '520x1500', '-tile', '3x', '-geometry', '+4+4', '-background', '#17191f',
+           out / 'contact-sheet.png')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--out', type=Path, default=HOME / '.cache/simul-kit-sources-12')
-    parser.add_argument('--reference', type=Path, default=HOME / '.cache/simul-kit-sources/A')
-    parser.add_argument('--prototype', type=Path, default=HOME / '.omp/wt/simul-kit-sources/prototype/kit-sources')
+    parser.add_argument('--out', type=Path, help='Output folder (default: a new temporary folder)')
+    parser.add_argument('--reference', type=Path, help='Variant A captures to compare with ImageMagick')
+    parser.add_argument('--prototype', type=Path, default=ROOT / 'prototype/kit-sources')
     parser.add_argument('--size', choices=SIZES, action='append')
     parser.add_argument('--theme', choices=THEMES, action='append')
-    parser.add_argument('--compose-only', action='store_true')
+    parser.add_argument('--compose-only', action='store_true', help='Compare existing captures in --out (required)')
     args = parser.parse_args()
     sizes, themes = args.size or list(SIZES), args.theme or THEMES
-    args.out.mkdir(parents=True, exist_ok=True)
+    output_folder(args, 'simul-kit-sources-12')
     if not args.compose_only:
-        if (BASE / 'control.sock').exists():
-            raise SystemExit(f'A screenshot sandbox is already open at {BASE}')
-        with tempfile.TemporaryDirectory(prefix='kit-source-shots-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='kit-source-shots-', dir='/tmp') as tmp:
             root = Path(tmp)
             plugin, home = root / 'plugin', root / 'home'
-            for key in ('cfg', 'state', 'agent'):
+            for key in ('cfg', 'state', 'agent', 'cache', 'data'):
                 (home / key).mkdir(parents=True)
             for side in ('before', 'after'):
                 target = home / 'review' / side
                 target.mkdir(parents=True)
                 (target / 'collect.sh').write_text('git log --oneline\n')
                 (target / 'SKILL.md').write_text(f'List the changes ({side}).\n')
-            shutil.copytree(ROOT / 'spheres', plugin, ignore=shutil.ignore_patterns('node_modules', 'tern.d.luau', 'tests'))
+            shutil.copytree(ROOT / 'spheres', plugin, ignore=shutil.ignore_patterns('node_modules', 'tern.d.luau', 'test', 'tests'))
             shutil.copyfile(args.prototype / 'fixture.json', plugin / 'kit-source-fixture.json')
             shutil.copyfile(ROOT / 'tools/kit-source-shot-fixture.ts', plugin / 'src/kit/read-cli.ts')
             capture = Capture(args.out, plugin, home)
             try:
                 capture.sandbox('start')
                 capture.sandbox('pump', 'start')
-                capture.node('.kit-mx')
+                capture.ctl('reduce-motion', 'on')
                 for size in sizes:
                     for theme in themes:
                         capture.context(size, theme)
                         capture.capture()
                         print(size, theme, flush=True)
             except Exception:
-                print(capture.tree('.ks-sheet') or capture.tree('.kit-a'), flush=True)
-                capture.sandbox('log')
+                if (capture.base / 'control.sock').exists():
+                    print(capture.tree('.ks-sheet') or capture.tree('.kit-a'), flush=True)
+                    capture.sandbox('log')
                 raise
             finally:
-                capture.sandbox('stop')
-    compose(args.out, args.reference, sizes, themes)
+                if capture.base.exists():
+                    capture.sandbox('stop')
+    if args.reference or args.compose_only:
+        compose(args.out, args.reference or HOME / '.cache/simul-kit-sources/A', sizes, themes)
 
 
 if __name__ == '__main__':

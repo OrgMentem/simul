@@ -134,6 +134,7 @@ local function pip_node(ctx: C.ViewCtx, pip: Pip, tiers: string): any
 		key = "s" .. pip.pane,
 		class = class,
 		title = pip.title,
+		attrs = { ["aria-label"] = pip.title, ["aria-pressed"] = tostring(pip.open) },
 		actions = if pip.open then nil else { click = "head=" .. pip.pane },
 	}, RailTiers.kids(pip.warm, inner))
 end

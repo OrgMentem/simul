@@ -1,0 +1,45 @@
+{
+  "spheres": ["acme", "docs"],
+  "localBundles": [
+    {"name": "acme", "kind": "sphere", "spheres": ["acme"], "skills": ["review-bot"], "rules": ["docs-guide"]},
+    {"name": "Global", "kind": "global", "skills": ["pr-review", "review-tests", "api-contract", "schema-check", "issue-search", "data-quality", "style-checks", "trace-builds", "create-release"], "rules": ["branching-rules"]}
+  ],
+  "attached": [
+    {"source": "papertrail", "generation": 1, "skills": ["pr-review", "release-notes", "issue-labels"], "spheres": ["acme"], "pending": true},
+    {"source": "kiln", "generation": 1, "skills": ["build-check"], "spheres": ["acme"], "tracking": "tag"}
+  ],
+  "sources": [
+    {
+      "id": "papertrail", "name": "papertrail/agent-skills", "remote": "https://example.invalid/papertrail/agent-skills.git", "branch": "main",
+      "generations": [
+        {"commit": "f20c1a7", "skills": [
+          {"id": "pr-review", "name": "pr-review", "path": "skills/pr-review", "files": [["SKILL.md", "Review the patch."]]},
+          {"id": "release-notes", "name": "release-notes", "path": "skills/release-notes", "files": [["SKILL.md", "List the changes."], ["scripts/collect.sh", "git log --oneline"]]},
+          {"id": "issue-labels", "name": "issue-labels", "path": "skills/issue-labels", "files": [["SKILL.md", "Label an issue."]]}
+        ]},
+        {"commit": "ad539dc", "skills": [
+          {"id": "diff-review", "name": "diff-review", "path": "skills/diff-review", "files": [["SKILL.md", "Review the diff."]]},
+          {"id": "release-notes", "name": "release-notes", "path": "skills/release-notes", "files": [["SKILL.md", "Group the changes."], ["scripts/collect.sh", "git log --oneline", "100755"], ["scripts/format.mjs", "console.log('Changes')"]]},
+          {"id": "changelog-lint", "name": "changelog-lint", "path": "skills/changelog-lint", "files": [["SKILL.md", "Check the changelog."]]}
+        ]}
+      ]
+    },
+    {
+      "id": "kiln", "name": "kiln/build-skills", "remote": "https://example.invalid/kiln/build-skills.git", "tag": "v1.0",
+      "generations": [{"commit": "ce73ba6", "skills": [
+        {"id": "build-check", "name": "build-check", "path": "skills/build-check", "files": [["SKILL.md", "Check the build."]]}
+      ]}]
+    },
+    {
+      "id": "fieldwork", "name": "fieldwork/docs-skills", "remote": "https://example.invalid/fieldwork/docs-skills.git", "branch": "main",
+      "generations": [{"commit": "36d42fb", "skills": [
+        {"id": "link-check", "name": "link-check", "path": "skills/link-check", "files": [["SKILL.md", "Check the links."], ["scripts/check-links.py", "print('Links')"]]},
+        {"id": "docs-review", "name": "docs-review", "path": "skills/docs-review", "files": [["SKILL.md", "Review the guide."]]}
+      ]}]
+    }
+  ],
+  "installs": [{
+    "file": "~/.agents/.skill-lock.json", "scope": "global", "onDisk": ["link-check"],
+    "lock": {"skills": {"link-check": {"source": "fieldwork/docs-skills", "commit": "36d42fb", "skillPath": "skills/link-check"}}}
+  }]
+}

@@ -67,10 +67,13 @@ function Service.transcript(value: any, session: string): string?
 	return file
 end
 
--- At most `room` bytes of `raw` after the first `from`, no half character.
+-- At most `room` bytes of `raw` after the first `from`, no half character. (A
+-- file written anew since the last part can have one at `from`.)
 function Service.slice(raw: string, from: number, room: number): string
+	local function inside(at: number): boolean return at < #raw and bit32.band(string.byte(raw, at + 1), 0xC0) == 0x80 end
+	while from > 0 and inside(from) do from += 1 end
 	local to = math.min(#raw, from + room)
-	while to > from and to < #raw and bit32.band(string.byte(raw, to + 1), 0xC0) == 0x80 do to -= 1 end
+	while to > from and inside(to) do to -= 1 end
 	return string.sub(raw, from + 1, to)
 end
 
@@ -88,8 +91,16 @@ function Service.install(api: any, mails: () -> boolean): boolean
 		return raw, value
 	end
 
+	-- The service takes snapshots in order, but a process check can make the
+	-- answers arrive out of order. Break ties even within the same second.
+	local last_snapshot = 0
+	-- Luau's monotonic clock on macOS and Linux spans processes on one
+	-- boot. Keep the stamp in the opaque id so older windows relay it too.
+	local service = string.format("m%.9f.%x.%x", os.clock(), math.random(0, 0x7fffffff), math.random(0, 0x7fffffff))
 	local function feeds(ev: any, wanted: any): any
 		local now = os.time()
+		local snapshot = math.max(now * 1000, last_snapshot + 1)
+		last_snapshot = snapshot
 		for pid, seen in alive do
 			if now - seen.at >= Service.LIVE_S or seen.at > now then alive[pid] = nil end
 		end
@@ -136,7 +147,7 @@ function Service.install(api: any, mails: () -> boolean): boolean
 				local seen = alive[pid]
 				if seen ~= nil then rows[session].live = seen.live end
 			end
-			return { v = Service.VERSION, now = os.time(), history = Service.HISTORY, mail = if mails() then Mail.VERSION else nil, sessions = rows }
+			return { v = Service.VERSION, now = os.time(), service = service, snapshot = snapshot, history = Service.HISTORY, mail = if mails() then Mail.VERSION else nil, sessions = rows }
 		end
 		if #pids == 0 then return answer() end
 		local started = pcall(api.process.run, { "/bin/ps", "-p", table.concat(pids, ","), "-o", "pid=" }, { timeout_ms = 2000 }, function(result: any)
@@ -194,7 +205,8 @@ function Service.install(api: any, mails: () -> boolean): boolean
 				end
 				local text = Service.slice(raw, from, room)
 				room -= #text
-				files[name] = { from = from, size = #raw, text = text }
+				-- Parts of one file join only when they name the same content.
+				files[name] = { from = from, size = #raw, text = text, revision = if #text < #raw then api.sha256(raw) else nil }
 			end
 			return { v = Service.VERSION, status = 0, files = files }
 		end

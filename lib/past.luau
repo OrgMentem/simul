@@ -45,6 +45,7 @@ Past.KEY = C.PAST_KEY
 -- newline. A JSON line never starts with "@@@ ", so the markers cannot be
 -- forged by a session's text. Files in subfolders (subagents) are not sessions
 -- of the folder. One `stat` per folder names the times of all its chosen files.
+-- `@@@ failed` discards just this folder, even after some files were read.
 Past.SCRIPT = [==[
 PATH=/usr/bin:/bin
 set -f
@@ -54,7 +55,11 @@ nl='
 live=$nl$(cat)$nl
 for d in "$@"; do
   printf '@@@ dir %s\n' "$d"
-  names=$(ls -t -- "$d" 2>/dev/null) || continue
+  [ -e "$d" ] || continue
+  if [ ! -d "$d" ] || ! names=$(ls -t -- "$d" 2>/dev/null); then
+    printf '@@@ failed\n'
+    continue
+  fi
   n=0
   files=
   IFS=$nl
@@ -73,12 +78,19 @@ for d in "$@"; do
     [ "$n" -lt "$keep" ] || break
   done
   if [ -n "$files" ]; then
-    if [ "$os" = macos ]; then st=$(stat -f '%m %N' -- $files 2>/dev/null); else st=$(stat -c '%Y %n' -- $files 2>/dev/null); fi
+    if ! st=$(if [ "$os" = macos ]; then stat -f '%m %N' -- $files; else stat -c '%Y %n' -- $files; fi 2>/dev/null); then
+      printf '@@@ failed\n'
+      unset IFS
+      continue
+    fi
     for line in $st; do
       m=${line%% *}; f=${line#* }
       case $m in '' | *[!0-9]*) continue ;; esac
       printf '@@@ file %s %s\n' "$m" "$f"
-      head -c "$bytes" -- "$f" 2>/dev/null
+      if ! head -c "$bytes" -- "$f" 2>/dev/null; then
+        printf '\n@@@ failed\n'
+        break
+      fi
       printf '\n'
     done
   fi
@@ -194,8 +206,8 @@ end
 
 -- The script's output: the past sessions of each folder, newest first, at
 -- most `keep` each (LIMIT.past). A folder that was listed but holds none has
--- an empty list. The second result: the folder each session's header names,
--- by file (`Past.assign`).
+-- an empty list; a failed look has no key. The second result: the folder
+-- each session's header names, by file (`Past.assign`).
 function Past.parse(out: string, decode: (string) -> any, keep: number?): ({ [string]: { C.PastSession } }, { [string]: string })
 	local cap = keep or C.LIMIT.past
 	local result: { [string]: { C.PastSession } } = {}
@@ -226,6 +238,10 @@ function Past.parse(out: string, decode: (string) -> any, keep: number?): ({ [st
 				if result[dir] == nil then
 					result[dir] = {}
 				end
+			elseif line == "@@@ failed" and folder ~= nil then
+				result[folder] = nil
+				folder, file = nil, nil
+				table.clear(lines)
 			elseif mtime ~= nil and path ~= nil then
 				flush()
 				file, at = path, tonumber(mtime) or 0
@@ -254,6 +270,19 @@ function Past.assign(found: { [string]: { C.PastSession } }, cwds: { [string]: s
 		local dirs = dirs_of[folder]
 		local slug = string.match(folder, "([^/]+)$")
 		if dirs ~= nil and #dirs > 0 then
+			-- Even a single wanted directory can lose every recent row to
+			-- another directory with the same slug. The index fills its list.
+			if #dirs == 1 then
+				out[dirs[1]] = {}
+			else
+				-- A card and its primary can spell a macOS alias differently.
+				local lists: { [string]: { C.PastSession } } = {}
+				for _, d in dirs do
+					local key = canon(d)
+					lists[key] = lists[key] or {}
+					out[d] = lists[key]
+				end
+			end
 			for _, session in sessions do
 				local named = cwds[session.file]
 				local dir: string? = dirs[1]
@@ -271,18 +300,8 @@ function Past.assign(found: { [string]: { C.PastSession } }, cwds: { [string]: s
 				end
 				if dir ~= nil then
 					local list = out[dir]
-					if list == nil then
-						list = {}
-						out[dir] = list
-					end
 					if #list < C.LIMIT.past then table.insert(list, session) end
 				end
-			end
-			-- A directory that shares the folder keeps a list, empty too: the
-			-- session index (lib/archive.luau, by header) adds older sessions to it
-			-- when the folder's newest belong to the other directory.
-			if #dirs > 1 then
-				for _, d in dirs do out[d] = out[d] or {} end
 			end
 		end
 	end
@@ -517,7 +536,7 @@ function Past.read(raw: any): { [string]: { C.PastSession } }
 					table.insert(sessions, session)
 				end
 			end
-			if #sessions > 0 then
+			if #sessions > 0 or next(list) == nil then
 				out[dir] = sessions
 			end
 		end
@@ -540,12 +559,12 @@ function Past.value(by_dir: { [string]: { C.PastSession } }, at: number, size: (
 				most = dir
 			end
 		end
-		if most == nil or #dirs[most] == 0 then
-			break
-		end
-		table.remove(dirs[most])
+		if most == nil then break end
 		if #dirs[most] == 0 then
+			-- The directory names alone exceed the byte cap.
 			dirs[most] = nil
+		else
+			table.remove(dirs[most])
 		end
 	end
 	return value
@@ -557,8 +576,11 @@ local store: { [string]: { C.PastSession } } = {}
 local store_sig = ""
 local revision = 0
 local claims: { [string]: number } = {}
--- The directories a finished look of this run covered. The store leaves out a
--- directory with no sessions, so only this tells "none" from "not looked yet".
+local live_names: { [string]: boolean } = {}
+local visible: { [string]: { C.PastSession } }? = nil
+local visible_rev = -1
+-- The directories a finished look of this run covered, independent of
+-- what an older or size-limited store restored.
 local covered: { [string]: boolean } = {}
 local wants: { [number]: { string } } = {}
 local extras: { [number]: { string } } = {}
@@ -674,32 +696,40 @@ function Past.claimed(file: string, now: number): boolean
 	return until_s ~= nil and until_s > now
 end
 
--- The sessions to show by directory: the store without the claimed files (an
--- expired claim is dropped).
+-- Archive.live supplies a new set on change. A restored or retained list can
+-- still include a file that a pane now writes, even after its claim ends.
+function Past.live(names: { [string]: boolean })
+	live_names = names
+	revision += 1
+end
+
+-- Keep empty lists so the index can still supply the older sessions.
 function Past.view(now: number): { [string]: { C.PastSession } }
-	local any = false
 	for file, until_s in claims do
 		if until_s <= now then
 			claims[file] = nil
-		else
-			any = true
+			revision += 1
 		end
 	end
-	if not any then
-		return store
-	end
-	local out: { [string]: { C.PastSession } } = {}
+	if next(claims) == nil and next(live_names) == nil then return store end
+	if visible ~= nil and visible_rev == revision then return visible end
+	local out = store
 	for dir, sessions in store do
-		local kept: { C.PastSession } = {}
-		for _, session in sessions do
-			if claims[session.file] == nil then
+		local kept: { C.PastSession }? = nil
+		for i, session in sessions do
+			local file = session.file
+			if claims[file] or live_names[string.match(file, "([^/]+)$") or file] then
+				if kept == nil then kept = table.move(sessions, 1, i - 1, 1, {}) end
+			elseif kept ~= nil then
 				table.insert(kept, session)
 			end
 		end
-		if #kept > 0 then
+		if kept ~= nil then
+			if out == store then out = table.clone(store) end
 			out[dir] = kept
 		end
 	end
+	visible, visible_rev = out, revision
 	return out
 end
 
@@ -869,6 +899,7 @@ end
 -- Forgets the store, the claims, the coverage, the wants and the summaries (tests).
 function Past.reset()
 	store, store_sig, revision, claims, covered, wants, extras = {}, "", 0, {}, {}, {}, {}
+	live_names, visible, visible_rev = {}, nil, -1
 	asks, sums, sum_at, reading = {}, {}, {}, false
 	Past.wake = nil
 end

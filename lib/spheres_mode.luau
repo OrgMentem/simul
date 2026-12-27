@@ -564,7 +564,10 @@ local function want(st)
 			if st.records[path] ~= r then updates[path] = r end
 			table.insert(requested, r)
 		end
-		Store.refresh_paths(st.io, st.real, real, false, st.paths_changed, true)
+		-- The count of a New sphere sheet can wait for a path of this batch.
+		Store.refresh_paths(st.io, st.real, real, false, st.paths_changed, true, if #real > 0 then function()
+			if states[st.ui] == st and st.sheet and st.sheet.kind == "new" then st.render() end
+		end else nil)
 		Store.refresh_paths(st.io, st.marker_paths, markers, true, st.paths_changed, true)
 		Signals.want(requested, st.signals_changed)
 		if finished then
@@ -651,6 +654,8 @@ function Mode.sync(st, ctx)
 		-- The fields are back with their text, so that warning is over.
 		if sheet.unsaved and not st.reason then sheet.unsaved, st.error = nil, nil end
 		Mode.rebase(st, sheet)
+	elseif sheet and sheet.kind == "new" then
+		Mode.check_folder(st, sheet)
 	end
 end
 
@@ -941,6 +946,16 @@ local PREFLIGHT_MS = 2500
 local PREFLIGHT_CHECKOUTS = 64
 local PREFLIGHT_PATHS = 256
 
+-- Whether an edit compares its projects with the placement keys of the file.
+-- An Undo step (restore) can.
+local function checks_placements(op)
+	if op.kind == "batch" then
+		for _, step in op.ops do if checks_placements(step) then return true end end
+		return false
+	end
+	return op.kind == "place" or op.kind == "auto" or op.kind == "delete" or op.kind == "restore"
+end
+
 -- Use private caches: neither a previous render nor a probe that happened
 -- to be in flight when the person pressed the control proves freshness.
 local function prepare(st, request, deadline, done)
@@ -982,13 +997,14 @@ local function prepare(st, request, deadline, done)
 		local checkout_paths, seen, paths = {}, {}, {}
 		-- A placement edit must check every possible alias. Read the keys in
 		-- batches instead of counting them against the optional path budget.
+		-- Other edits leave them alone: one can be in a mount that stands still.
 		for path in request.extra do Store.lookup_path(sample.real, path, now, paths) end
-		if next(request.extra) ~= nil then
+		if request.placements and next(request.extra) ~= nil then
 			for path in request.before.placements do Store.lookup_path(sample.real, path, now, paths) end
 		end
 		local limit = #paths + PREFLIGHT_PATHS
 		local function resolve(path) return want(sample.real, paths, path, limit) end
-		for _, policy in { request.before, request.after } do
+		for _, policy in if request.checkouts then { request.before, request.after } else {} do
 			Spheres.canonical(policy, resolve, true)
 			for marker in policy.markers do
 				reg.markers[marker] = true
@@ -1146,13 +1162,15 @@ local function apply(st, job, confirmed)
 		local sample = if prepared and prepared.bytes == bytes and prepared.known == st.roots then prepared else nil
 		prepared = nil -- A CAS retry needs a new sample, even with the same file text.
 		local now, extra = st.io.now(), {}
-		local function resolve(path)
+		-- The answer for a path: false when it leads nowhere, nil when none is in.
+		local function answer(path)
 			extra[path] = true
-			if sample then return if sample.timed_out then nil else cache_value(sample.real, path, now) or nil end
-			return cache_value(st.real, path, now) or nil
+			if sample then return if sample.timed_out then nil else cache_value(sample.real, path, now) end
+			return cache_value(st.real, path, now)
 		end
+		local function resolve(path) return answer(path) or nil end
 		local why
-		inverse, why = Edits.apply(tree, job.op, st.home, resolve, st.source.standalone)
+		inverse, why = Edits.apply(tree, job.op, st.home, answer, st.source.standalone)
 		local after = if inverse then parse(tree, st.home) else before
 		if inverse and (Spheres.has_link_graph(before.tree) or Spheres.has_link_graph(tree)) then
 			local next_bytes = J.encode(tree)
@@ -1174,7 +1192,9 @@ local function apply(st, job, confirmed)
 		local risky = inverse ~= nil and can_lift(st, before, after)
 		if (not sample and (risky or next(extra) ~= nil))
 			or (risky and sample and not sample.timed_out and sample.after_bytes ~= J.encode(after.tree)) then
-			request = { bytes = bytes, known = st.roots, before = before, after = after, extra = extra, checkouts = risky or inverse == nil }
+			-- With no result yet, only the edit's own paths: a risky result asks again for the access facts.
+			request = { bytes = bytes, known = st.roots, before = before, after = after, extra = extra, checkouts = risky,
+				placements = checks_placements(job.op) }
 			return "This change needs fresh project facts"
 		end
 		if not inverse then return why end
@@ -1253,7 +1273,8 @@ local function apply(st, job, confirmed)
 				local sheet = job.back
 				if sheet and sheet.kind == "edit" and sheet.name == from then
 					sheet.name = to
-					if sheet.field.text == from then Text.set(sheet.field, to) end
+					-- The old name typed again since the write began is a new draft.
+					if sheet.field.text == from and (sheet.field.edits or 0) == job.name_edits then Text.set(sheet.field, to) end
 				end
 			end
 		end
@@ -1270,6 +1291,8 @@ end
 
 local function write(st, job, confirmed)
 	if st.reason then err(st, job.control, st.reason); return end
+	-- A job that comes back from its question keeps the count of its first start.
+	if job.rename and job.back and job.name_edits == nil then job.name_edits = job.back.field.edits or 0 end
 	if not st.authorize then apply(st, job, confirmed); return end
 	start(st, job.control)
 	st.authorize(function(status)
@@ -1349,13 +1372,82 @@ local function place_picks(st, to, ops)
 	return ops
 end
 
+-- The typed folder of a New sphere sheet as a normal path; nil for none or
+-- one that is not valid.
+function Mode.new_folder(st, sheet)
+	local folder = Store.valid_folder(sheet.folder.text, st.home)
+	return if folder then Spheres.norm(folder, st.home) else nil
+end
+
+-- The folders that decide whether a sphere can have `path`: Create follows
+-- the links of the home folder and of each other sphere's folder too.
+local function compared_folders(st, path)
+	local paths = { path, st.home }
+	for _, sphere in st.snap.reg.spheres do
+		local folder = Spheres.projects_folder(sphere, st.home)
+		if folder then table.insert(paths, folder) end
+	end
+	return paths
+end
+
+-- Follows the links of those folders in the background, for the count. One
+-- check runs at a time: the draw after its reply asks for newer text. The
+-- answers are kept by path, so a late one never counts for another folder.
+function Mode.check_folder(st, sheet)
+	if st.folder_check or not sheet.folder then return end
+	local path = Mode.new_folder(st, sheet)
+	if path == nil then return end
+	local now, batch, retry = st.io.now(), {}, st.folder_retry
+	if retry and retry.path == path and now < retry.at then return end
+	for _, at in compared_folders(st, path) do Store.lookup_path(st.real, at, now, batch) end
+	if #batch == 0 then return end
+	st.folder_check = true
+	tern.timer(0, function()
+		if states[st.ui] ~= st then return end
+		Store.refresh_paths(st.io, st.real, batch, false, nil, nil, function()
+			st.folder_check, st.folder_retry = nil, nil
+			if states[st.ui] ~= st then return end
+			local at = st.io.now()
+			for _, asked in batch do
+				if cache_value(st.real, asked, at) == nil then
+					-- No answer: wait, or each draw would start the check again.
+					-- An answer that expired meanwhile is not in the batch: the
+					-- next draw asks for it at once.
+					st.folder_retry = { path = path, at = at + Store.RETRY_MS }
+					break
+				end
+			end
+			if st.sheet and st.sheet.kind == "new" then st.render() end
+		end)
+	end)
+end
+
+-- A person changed the text of a field.
+function Mode.text_changed(st, buf)
+	local sheet = st.sheet
+	if not sheet then return end
+	sheet.typed = true
+	buf.edits = (buf.edits or 0) + 1
+	if sheet.kind == "new" and buf == sheet.folder then Mode.check_folder(st, sheet) end
+end
+
 -- How many projects of the board the open New sphere sheet brings into the
 -- sphere, by its folder and as picks, and why the folder cannot be used. One
--- that another sphere takes stays there.
+-- that another sphere takes stays there. No count while the links of a
+-- compared folder are not followed yet, or their answers have expired.
 function Mode.joins(st, sheet)
 	local text, last = trim(sheet.folder.text) .. "\0" .. table.concat(st.picks, "\0"), sheet.joined
-	if last and last.text == text and last.snap == st.snap then return last.count, last.why end
-	local out = { text = text, snap = st.snap, count = 0 }
+	local path, real = Mode.new_folder(st, sheet), {}
+	if path then
+		local now = st.io.now()
+		for _, at in compared_folders(st, path) do
+			local value = cache_value(st.real, at, now)
+			if value == nil then return nil, nil end
+			real[at] = value
+		end
+	end
+	if last and last.text == text and last.snap == st.snap and equal_values(last.real, real) then return last.count, last.why end
+	local out = { text = text, snap = st.snap, real = real, count = 0 }
 	sheet.joined = out
 	if text == "\0" then return 0, nil end
 	local tree = J.copy(st.snap.reg.tree) or Spheres.fresh()
@@ -1364,10 +1456,18 @@ function Mode.joins(st, sheet)
 	while st.snap.names[name] do name ..= "-1" end
 	local ops, why = new_ops(st, sheet, name)
 	local inverse
-	local resolve = snap_resolver(st)
+	local board = snap_resolver(st)
+	local function resolve(at)
+		local value = real[at]
+		if value ~= nil then return value end
+		return board(at)
+	end
 	-- As the write does: a placement can name a project through a link.
 	if ops then
-		inverse, why = Edits.apply(tree, { kind = "batch", ops = place_picks(st, name, ops) }, st.home, function(path) return resolve(path) or path end)
+		inverse, why = Edits.apply(tree, { kind = "batch", ops = place_picks(st, name, ops) }, st.home, function(at)
+			local found = resolve(at)
+			return if found == nil then at else found
+		end)
 	end
 	if not inverse then
 		out.why = why
@@ -2133,6 +2233,7 @@ function Mode.act(st, act, value, ev)
 			label = (if act == "sph:hide" then "Hide " else "Show ") .. name, control = "hide" })
 	elseif act == "sph:new" and not sheet then
 		form(st, new_sheet(st), "field")
+		Mode.check_folder(st, st.sheet)
 	elseif act == "sph:discover" and sheet and sheet.kind == "edit" then
 		if not (v == "default" or v == "none" or v == "git" or v == "folders") or v == sheet.discover then return end
 		if st.save_draft then sheet.discover = v
@@ -2342,7 +2443,7 @@ function Mode.event(st, ev)
 	else
 		local was = buf.text
 		if Text.native(buf, ev, true) then st.error = nil end
-		if st.sheet and buf.text ~= was then st.sheet.typed = true end
+		if buf.text ~= was then Mode.text_changed(st, buf) end
 	end
 	return true
 end
@@ -2410,7 +2511,7 @@ function Mode.key(st, key)
 		if st.busy and sheet and sheet.left then return true end
 		local was = buf.text
 		if (not st.busy or st.busy ~= "delete" and sheet and sheet.kind == "edit") and Text.key(buf, key, false) then st.error = nil end
-		if sheet and buf.text ~= was then sheet.typed = true end
+		if buf.text ~= was then Mode.text_changed(st, buf) end
 		return true
 	end
 	if not sheet and (act == "sph:undo" or act == "sph:find") then Mode.act(st, act) end

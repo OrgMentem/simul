@@ -9,13 +9,13 @@ import { itemMatches, type ItemKind } from "../plan.ts";
 import { discoverKit, discoveryFailure, DISCOVERY_WORKER_MS, startDiscoveryBatch, type DiscoveryBatch, NEEDS_COMPILED } from "./discover.ts";
 import { installedOmp, installedOmpVersion, ompAbsence, ompState, type OmpHost } from "./omp-host.ts";
 import { ompProfileName } from "../move/common.ts";
-import { kitLocation, kitPolicy, projectKit, scanKit, type KitScan } from "./scan.ts";
+import { attachedBundle, kitLocation, kitPolicy, projectKit, scanKit, type KitScan } from "./scan.ts";
 import { discoveryEnv, DISCOVERY_TIMEOUT } from "./discovery-isolation.ts";
 import { summarize, type FileProjection, type ProjectKit } from "./engine/plan.ts";
 import { linksIntoMirror, nativeSources, previewFiles } from "./preview-files.ts";
 import { projectFolders, projectSources, type ProjectSources } from "./project-sources.ts";
 import type { DeclarativeInput, WorkerResult } from "./discovery-worker.ts";
-import { KitRefusal, under } from "./engine/disk.ts";
+import { exists, KitRefusal, under } from "./engine/disk.ts";
 import { checkRetained, kitWriteCli } from "./engine/cli.ts";
 import { ompProfile } from "../move/common";
 import { KIT_VERSION, type KitCell, type KitItem } from "./types.ts";
@@ -35,7 +35,7 @@ import { UNAVAILABLE_REASON } from "./devbox-unavailable";
 const OUTPUT_LIMIT = 4 * 1024 * 1024;
 const ITEM_LIMIT = 3_000;
 interface SourceFacts { bytes?: number; mtime?: number; resolvedPath?: string }
-type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "policyClose" | "loadedAs" | "loadedFrom" | "tokens">;
+type CellFacts = Pick<KitCell, "state" | "list" | "reason" | "policyClose" | "loadedAs" | "loadedFrom" | "tokens"> & { alias?: true };
 const ITEM_DIRS: Record<string, true> = { skills: true, rules: true, agents: true, commands: true, "mcp.json": true, "mcp.jsonc": true };
 
 const key = (item: Pick<KitItem, "kind" | "path" | "name">, resolved = canonicalPath(item.path)) => JSON.stringify([item.kind, resolved, item.name]);
@@ -72,18 +72,22 @@ function bundleFacts(bundle: KitScan["bundles"][number]) {
 	return { ...bundle, exists, other };
 }
 
-interface AdoptionSnapshot { ids: Set<string>; closed: Set<string>; kept: NonNullable<Journal["retained"]> }
+/** `relocations`: closed Kit folder setups that moved the Shelf and can still hold its original. */
+interface AdoptionSnapshot { ids: Set<string>; closed: Set<string>; relocations: Set<string>; kept: NonNullable<Journal["retained"]> }
 
 function adoptionSnapshot(profile: string): AdoptionSnapshot {
-	const ids = new Set<string>(), closed = new Set<string>();
+	const ids = new Set<string>(), closed = new Set<string>(), relocations = new Set<string>();
 	const kept: AdoptionSnapshot["kept"] = [];
-	for (const j of entries(localState(profile), "adopt-bundle")) {
-		if (j.plan.op !== "adopt-bundle" || j.phase !== "done" || j.undo) continue;
+	for (const j of entries(localState(profile), ["adopt-bundle", "setup-folder"])) {
+		if (j.phase !== "done" || j.undo) continue;
+		if (j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation &&
+			j.plan.steps.some(step => step.type === "hold-original" && (exists(step.to) || exists(`${step.to}-dispose`)))) relocations.add(j.plan.id);
+		if (j.plan.op !== "adopt-bundle") continue;
 		if (j.closed) closed.add(j.plan.id);
 		else ids.add(j.plan.id);
 		for (const notice of j.retained ?? []) if (fs.existsSync(notice.path)) kept.push(notice);
 	}
-	return { ids, closed, kept };
+	return { ids, closed, relocations, kept };
 }
 
 function ownerSourceStamps(paths: Iterable<string>, stamps: Record<string, string> = {}) {
@@ -238,14 +242,20 @@ function projectChoices(folder: string | null): string[] {
 }
 const PROJECT_CHOICES = 50;
 
+/**
+ * An item's row in the reply. `link`: the real path of the attached sphere bundle that holds it; such a bundle keeps its
+ * own row for a file that other bundles link to. `common`: every project can get it, with no attachment.
+ */
+interface ItemRow { index: number; link?: string; common: boolean }
+
 /** A full scan's omp check, and the project sources as they were before it started. */
-interface ReachCheck { batch: DiscoveryBatch; sources: ProjectSources }
+interface ReachCheck { omp: OmpHost | null; batch?: DiscoveryBatch; sources?: ProjectSources }
 
 // `check` is undefined for a light refresh, which checks nothing; its `omp` is null when omp is not installed.
 async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, probes }: ReturnType<typeof startContext>,
 	check?: ReachCheck, since?: string, watched?: Record<string, string>) {
 	const { policy, home, bundles, notices } = scan;
-	const omp = check?.batch.omp;
+	const omp = check?.omp;
 	const absent = omp === null ? ompAbsence() : undefined;
 	notices.push(...adoptions.kept);
 	mcpStartupNotices(scan);
@@ -253,18 +263,40 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	skillUsageNotices(scan);
 	const costs = contextCosts(scan, projectKit, startBudget, probes);
 	const items: (ProjectDenied & SourceFacts)[] = [];
-	const identities = new Map<string, number>();
+	const rows = new Map<string, ItemRow[]>();
+	const origins = new Map(bundles.map(bundle => {
+		const attached = attachedBundle(bundle), stored = !attached && (bundle.kind === "sphere" || bundle.kind === "shelf");
+		return [bundle.path, { link: attached ? canonicalPath(bundle.path) : undefined, stored, common: !attached && !stored }];
+	}));
 	const facts = new Map<string, SourceFacts>();
 	let capped = false;
 	function add(item: KitItem, discovered = false) {
-		const resolved = canonicalPath(item.path), id = key(item, resolved), old = identities.get(id);
-		if (old !== undefined) return old;
+		const resolved = canonicalPath(item.path), id = key(item, resolved);
+		const origin = item.bundle === null ? undefined : origins.get(item.bundle);
+		let same = rows.get(id);
+		// A copy that nothing attaches, such as an adoption that stopped part way, is the item that links to it.
+		const old = same?.find(row => row.link === origin?.link) ?? (origin?.stored ? same?.[0] : undefined);
+		if (old) return old.index;
 		if (items.length >= ITEM_LIMIT) { capped = true; return; }
 		const index = items.length;
-		identities.set(id, index);
+		if (!same) rows.set(id, same = []);
+		same.push({ index, link: origin?.link, common: origin?.common === true });
 		if (!facts.has(item.path)) facts.set(item.path, sourceFacts(item.path));
 		items.push({ ...item, ...facts.get(item.path), ...(resolved !== item.path && { resolvedPath: resolved }), ...(discovered && { discovered }) });
 		return index;
+	}
+	/** Sets a file's cell on each row that the project gets it through, or on `other`. One row counts the tokens. */
+	function place(cells: Record<number, CellFacts>, attached: ReadonlySet<string>, item: Pick<KitItem, "kind" | "path" | "name">, cell: CellFacts, other?: () => number | undefined) {
+		const found = rows.get(key(item))?.filter(row => row.link === undefined ? row.common : attached.has(row.link)) ?? [];
+		if (!found.length) {
+			const index = other?.();
+			if (index !== undefined) cells[index + 1] = cell;
+			return;
+		}
+		// Discovery matches by real path, so its inventory item can differ from the link omp loaded.
+		const loaded = cell.loadedFrom && cell.loadedFrom !== item.path ? found.find(row => items[row.index].path === cell.loadedFrom) : undefined;
+		const counted = loaded ?? found.find(row => items[row.index].path === item.path) ?? found[0];
+		for (const row of found) cells[row.index + 1] = row === counted ? cell : { ...cell, alias: true, tokens: undefined };
 	}
 	for (const item of scan.items) add(item);
 	const spheres = policy.present ? policy.spheres : [];
@@ -294,11 +326,11 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		return { version: KIT_VERSION, unchanged: true, sourceSupport: true, startBudget, ...unverified };
 	const remoteDependent = policy.present && policy.spheres.some(sphere => sphere.auto_adds.some(rule => rule.kind === "remote"));
 	// One omp start checks every project; consume results in policy order so row IDs and the limit stay stable.
-	check?.batch.attach(scan);
+	check?.batch?.attach(scan);
 	const results = await Promise.all(spheres.map(sphere => omp
 		? discoverKit(sphere.name, { omp }, scan).catch((error: unknown) => error instanceof Error ? error : new Error(String(error))) : null));
 	// A project source that changed while omp checked: no later refresh may match this reply.
-	if (check && JSON.stringify(projectSources(scan, projects)) !== JSON.stringify(check.sources)) {
+	if (check?.sources && JSON.stringify(projectSources(scan, projects)) !== JSON.stringify(check.sources)) {
 		reach = createHash("sha256").update(reach + randomUUID()).digest("hex");
 		fingerprint = createHash("sha256").update(reach + context).digest("hex");
 	}
@@ -307,25 +339,22 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		const sphere = spheres[i], failure = result instanceof Error ? discoveryFailure(omp?.version ?? null, result)
 			: result?.status === "unchecked" ? result.notices.at(-1)?.message : undefined;
 		const report = result instanceof Error ? null : result;
-		const cells: Record<number, CellFacts> = {};
-		for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of report?.cells ?? []) {
-			const index = add(item, true);
-			if (index !== undefined) cells[index + 1] = { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens };
-		}
+		const cells: Record<number, CellFacts> = {}, attached = new Set(report?.bundles.map(canonicalPath));
+		for (const { state, list, reason, policyClose, loadedAs, loadedFrom, ...item } of report?.cells ?? [])
+			place(cells, attached, item, { state, list, reason, policyClose, loadedAs, loadedFrom, tokens: item.tokens }, () => add(item, true));
 		const checked = report?.status === "checked" && report.ompVersion === omp?.version;
 		const folder = sphere.projects_folder;
 		const needsRemote = omp === undefined && remoteDependent;
 		const estimate = !needsRemote && !checked && folder && projects.has(folder)
 			? summarize(scan, [folder], projectKit).projects[0] : undefined;
+		const estimated = new Set(estimate?.bundles.map(canonicalPath));
 		if (estimate) for (const cell of estimate.cells) {
-			const index = identities.get(key(cell));
-			if (index === undefined) continue;
-			cells[index + 1] = { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
+			place(cells, estimated, cell, { state: cell.kind === "extension" ? "unknown" : cell.open ? "open" : "closed", list: cell.list ?? undefined,
 				reason: cell.reason === "disabled in file" ? "Off in its source file" : cell.reason === "disabled in settings" ? "Disabled in omp settings"
 					: cell.reason === "unavailable" ? UNAVAILABLE_REASON
 					: cell.list ? cell.reason : "Estimate of what loads",
 				policyClose: cell.member ? { reason: cell.reason === "restricted" ? "restricted" : "deny", member: cell.member } : undefined,
-				tokens: cell.tokens ?? undefined };
+				tokens: cell.tokens ?? undefined });
 		}
 		const reason = checked ? undefined : estimate ? "Estimate · " + (failure ?? "omp has not checked what loads")
 			: needsRemote ? "Check what loads to read this project's Git remote"
@@ -340,7 +369,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	if (omp && scan.kitFolder && policy.present) {
 		const checked = columns.filter(col => col.checked);
 		if (checked.length) {
-			const cleanup = checkRetained(ompProfile(), { policy: policy.raw, bundles: new Set(checked.flatMap(col => col.bundles ?? [])), adoptions: adoptions.ids });
+			const cleanup = checkRetained(ompProfile(), { policy: policy.raw, bundles: new Set(checked.flatMap(col => col.bundles ?? [])),
+				adoptions: adoptions.ids, relocations: adoptions.relocations });
 			notices.push(...cleanup.notices);
 			for (const id of cleanup.closed) adoptions.closed.add(id);
 		}
@@ -358,6 +388,29 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const projectEntries = markProjectDenies(policy, items, table =>
 		OUTPUT_LIMIT - Buffer.byteLength(JSON.stringify({ ...reply, projectEntries: table })));
 	return projectEntries ? { ...reply, projectEntries } : reply;
+}
+
+/** Discovery returns one cell per file. A project check looks up each row by its exact path. */
+function projectCells(scan: KitScan, cells: KitCell[], bundles: string[]) {
+	const attached = new Set(bundles);
+	const visible = new Set(scan.bundles.filter(bundle => bundle.kind !== "shelf" &&
+		(bundle.kind !== "sphere" || attached.has(canonicalPath(bundle.path)))).map(bundle => bundle.path));
+	const byFile = new Map(cells.map((cell, index) => [key(cell), index]));
+	const result: (KitCell & { alias?: true })[] = [];
+	for (const item of scan.items) {
+		if (item.bundle && !visible.has(item.bundle)) continue;
+		const index = byFile.get(key(item));
+		if (index === undefined) continue;
+		const cell = cells[index];
+		if (cell.path === item.path) continue;
+		if (!result.length) result.push(...cells);
+		// Keep the one charge on the link omp loaded, even when discovery kept another spelling.
+		if (cell.loadedFrom === item.path) {
+			result[index] = { ...cell, ...item, tokens: cell.tokens };
+			result.push({ ...cell, alias: true, tokens: undefined });
+		} else result.push({ ...cell, ...item, alias: true, tokens: undefined });
+	}
+	return result.length ? result : cells;
 }
 
 function effectiveProjection() {
@@ -612,9 +665,14 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			if (flags.length) {
 				// omp checks the projects while the chezmoi owner check (synchronous, about 0.5 s) runs here.
 				// Both scans read one spheres file; the reply takes owners and notices from the full scan.
-				const policy = kitPolicy(), light = scanKit({ ...policy, chezmoi: false });
-				const sources = projectSources(light, projectFolders(light));
-				check = { batch: startDiscoveryBatch(light, installedOmp(light.home) ?? null), sources };
+				const policy = kitPolicy(), omp = installedOmp(os.homedir()) ?? null;
+				check = { omp };
+				// Only a running discovery needs a second inventory and before/after source stamps.
+				if (omp && policy.policy?.present && policy.policy.spheres.some(sphere => sphere.projects_folder)) {
+					const light = scanKit({ ...policy, chezmoi: false });
+					check.sources = projectSources(light, projectFolders(light));
+					check.batch = startDiscoveryBatch(light, omp);
+				}
 				scan = scanKit(policy);
 			} else scan = scanKit();
 			// Kit 0.411.1 and older kept an omp SDK copy here for each omp version, about 350 MB each.
@@ -652,13 +710,16 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			else throw new Usage(`Unexpected argument: ${flag}`);
 		}
 		if (!sphere && !project) throw new Usage("Give --sphere NAME or --project DIR");
-		const profile = ompProfile(), adoptions = project ? adoptionSnapshot(profile).ids : undefined;
+		const profile = ompProfile(), adoptions = project ? adoptionSnapshot(profile) : undefined;
 		const scan = scanKit(), report = await discoverKit(sphere ?? null, { project, trust }, scan);
-		if (adoptions?.size && scan.policy.present && report.project && report.status === "checked" && report.ompVersion === installedOmpVersion(scan.home)) {
-			const cleanup = checkRetained(profile, { policy: scan.policy.raw, bundles: new Set(report.bundles), adoptions, project: report.project });
+		if (adoptions && (adoptions.ids.size || adoptions.relocations.size) && scan.policy.present && report.project
+			&& report.status === "checked" && report.ompVersion === installedOmpVersion(scan.home)) {
+			const cleanup = checkRetained(profile, { policy: scan.policy.raw, bundles: new Set(report.bundles),
+				adoptions: adoptions.ids, relocations: adoptions.relocations, project: report.project });
 			report.notices.push(...cleanup.notices);
 		}
-		result = report;
+		result = project && report.status === "checked"
+			? { ...report, cells: projectCells(scan, report.cells, report.bundles) } : report;
 	} else throw new Usage("Kit scan|discover|plan|apply|undo|recover|consent|rule-support");
 	const text = JSON.stringify(result);
 	if (Buffer.byteLength(text) > OUTPUT_LIMIT) throw new Error("Kit output exceeds the limit");

@@ -2,11 +2,20 @@ import * as path from "node:path";
 import { readText } from "../kit/engine/disk";
 import { files } from "../paths.ts";
 import { spheresFileFrom } from "../spheres-file.ts";
+import { Refused } from "../write.ts";
 import type { Journal } from "./apply.ts";
-import { dirIdentity, home, lstat, sameIdentity } from "./common.ts";
+import { dirIdentity, home, lstat, sameIdentity, sameParent, type Identity } from "./common.ts";
 
 type ResumeReason = { id: string; why: string; action?: "recover" };
 export type Resume = { state: "allowed" } | { state: "blocked"; reasons: ResumeReason[] };
+
+/** A native receipt proves where the folder was, not where a repair or a resumed agent would run now. */
+export function requireDestination(to: string, expected: { source: Identity; parent: Identity }) {
+	if (!sameParent(to, expected.parent))
+		throw new Refused("target-changed", `${path.dirname(to)} no longer names the planned folder`);
+	if (!sameIdentity(dirIdentity(to), expected.source))
+		throw new Refused("target-changed", `Put the original folder back at ${to} before you retry the move repairs.`);
+}
 
 /** Read the receipts under the move lock. A permission is a reply, never a saved receipt. */
 export function resumePermission(file: string, journal: Journal | null, live: boolean, unsealed = false): Resume {
@@ -14,6 +23,10 @@ export function resumePermission(file: string, journal: Journal | null, live: bo
 	if (live) reasons.push({ id: "move", why: "A move is still running" });
 	else if (unsealed || journal?.outcome === "pending" || journal?.outcome === "unknown")
 		reasons.push({ id: "move", why: "The move has no confirmed outcome" });
+	else if (journal?.outcome === "success" && journal.intent && journal.to) {
+		try { requireDestination(journal.to, journal.intent); }
+		catch (error) { reasons.push({ id: "move", why: (error as Error).message }); }
+	}
 
 	const bridge = journal?.kit_bridge, rollback = bridge && (!bridge.done || bridge.relayBlocked);
 	const conflict = rollback && journal?.outcome === "refused" && bridge.relayBlocked?.startsWith("link:/")

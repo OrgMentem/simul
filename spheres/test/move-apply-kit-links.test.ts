@@ -89,7 +89,7 @@ test.each(["ordinary", "after:kit-policy-receipt", "fence:kit"])("A source-only 
 
 // The link-first case makes two extra Retry calls and verifies a saved failure.
 for (const scenario of ["ordinary", "interrupted", "conflict", "conflict after receipt", "parent replaced", "missing", "permission", "loop", "dependent permission",
-	"foreign active fence", "foreign completed fence", "refused rollback", "refused replaced store", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])
+	"foreign active fence", "foreign completed fence", "destination replaced", "refused rollback", "refused replaced store", "refused link first", "refused provider first", "refused together", "refused neither", "refused crash between"])
 test(`settles an outside relay before restoring its dependent Kit link (${scenario})`, () => {
 	f = fixture();
 	const kit = kitCommand(f), clone = path.join(f.root, "kit"), source = path.join(f.from, ".agents");
@@ -134,15 +134,45 @@ else {
 		const bytes = fs.readFileSync(fence), receipt = fs.readFileSync(owner), policy = fs.readFileSync(f.spheres), calls = f.callsCount();
 		expect(JSON.parse(bytes.toString()).file).toBe(owner);
 		const older = f.json(["apply", "--exec-id", "relay-forward", "--only", "release:independent"]);
+		const movedBack = point === "after:kit-policy-receipt";
 		expect(older).toMatchObject({ outcome: "success", failed: [], done: expect.arrayContaining(["release:independent"]),
-			resume: { state: "blocked", reasons: [{ id: "fence" }] } });
+			resume: { state: "blocked", reasons: movedBack ? [{ id: "move" }, { id: "fence" }] : [{ id: "fence" }] } });
 		expect(fs.readFileSync(fence)).toEqual(bytes);
 		expect(fs.readFileSync(owner)).toEqual(receipt);
 		expect(fs.readFileSync(f.spheres)).toEqual(policy);
 		expect(f.callsCount()).toBe(calls);
 		expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: point === "fence:kit" ? "refused" : "success", resume: { state: "allowed" } });
 		expect(fs.existsSync(fence)).toBe(false);
-		expect(f.json(["status", "--exec-id", "relay-forward"])).toMatchObject({ resume: { state: "allowed" } });
+		// Releasing the hold still works. Only a pane whose original folder
+		// remains at the recorded destination can resume there.
+		expect(f.json(["status", "--exec-id", "relay-forward"])).toMatchObject({
+			resume: movedBack ? { state: "blocked", reasons: [{ id: "move" }] } : { state: "allowed" },
+		});
+		return;
+	}
+	if (scenario === "destination replaced") {
+		const stopped = f.cmd(["apply", "--plan", "-", "--exec-id", id], back, { SIMUL_MOVE_TEST_CRASH: "after:omp" });
+		expect(stopped.signal, stopped.stderr).toBe("SIGKILL");
+		const saved = path.join(f.root, "keep"), before = f.json<{ journal: Journal }>(["status", "--exec-id", id]).journal;
+		expect(before.kit_bridge?.links?.length).toBeGreaterThan(0);
+		const fence = path.join(f.env.XDG_STATE_HOME, "simul/kit-journal/.folder-move");
+		const held = fs.readFileSync(fence);
+		fs.renameSync(f.from, saved);
+		fs.mkdirSync(f.from);
+		const request = ["recover", "--exec-id", id, "--request", "try-repair"];
+		const refused = f.json<Journal>(request);
+		expect(refused).toMatchObject({ outcome: "success", resume: { state: "blocked" }, kit_bridge: before.kit_bridge });
+		expect(refused.repairs?.["try-repair"]?.why).toContain(f.from);
+		expect(fs.readFileSync(fence)).toEqual(held);
+		expect(fs.readdirSync(f.from)).toEqual([]);
+		fs.rmdirSync(f.from);
+		fs.renameSync(saved, f.from);
+		expect(f.json<Journal>(request).repairs).toEqual(refused.repairs);
+		expect(f.json(["recover", "--exec-id", id, "--request", "try-again"])).toMatchObject({
+			outcome: "success", failed: [], resume: { state: "allowed" },
+		});
+		expect(f.callsCount()).toBe(2);
+		expect(fs.realpathSync(path.join(dependent, "relayed/SKILL.md"))).toBe(stored);
 		return;
 	}
 	if (scenario.startsWith("refused")) {

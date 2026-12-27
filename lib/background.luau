@@ -62,7 +62,7 @@ function Background.merge(panes: any, scope: string?)
 end
 
 -- Whether a pane that went quiet at `quiet_since` did so after `at`.
-local function after(quiet_since: number, at: number): boolean
+function Background.after(quiet_since: number, at: number): boolean
 	return quiet_since > at + SLACK_S
 end
 
@@ -75,7 +75,7 @@ function Background.note(pane: number, now: number, working: boolean, quiet_sinc
 		seen[pane] = entry
 	end
 	entry.scope = scope
-	return entry.at, not working and after(quiet_since, entry.at)
+	return entry.at, not working and Background.after(quiet_since, entry.at)
 end
 
 -- After a look of the scopes in `looked`: drops their panes it did not find
@@ -100,7 +100,7 @@ function Background.refresh(found: { [string]: any }, now: number)
 		if pane ~= nil and type(entry) == "table" then
 			local at = if seen[pane] ~= nil then seen[pane].at else now
 			entry.seen = at
-			entry.needs = entry.working ~= true and type(entry.since) == "number" and after(entry.since, at)
+			entry.needs = entry.working ~= true and type(entry.since) == "number" and Background.after(entry.since, at)
 		end
 	end
 end
@@ -177,7 +177,7 @@ end
 -- once the pane works again or a turn ended after it.
 function Background.snoozed(done: any, pane: number, entry: any): Snooze?
 	local snooze = Background.snooze_of(done, pane)
-	if snooze == nil or entry.working == true or (type(entry.since) == "number" and after(entry.since, snooze.at)) then
+	if snooze == nil or entry.working == true or (type(entry.since) == "number" and Background.after(entry.since, snooze.at)) then
 		return nil
 	end
 	return snooze
@@ -196,7 +196,7 @@ end
 function Background.was_read(done: any, pane: number, entry: any): boolean
 	local read = if type(done) == "table" then done[tostring(pane) .. ":read"] else nil
 	return type(read) == "table" and type(read.turn) == "number" and entry.working ~= true
-		and not (type(entry.since) == "number" and after(entry.since, read.turn))
+		and not (type(entry.since) == "number" and Background.after(entry.since, read.turn))
 end
 
 -- The marks above are made while Tern does not list a parked pane. Once it is
@@ -205,7 +205,8 @@ end
 -- at `turn_at`. `rows` are the states `simul.track` read. Returns the new map,
 -- whether it changed, and by pane the time of each dismissal or snooze mark
 -- the spell covers now: the caller removes those (`unmark_done`), so that a
--- later Return stays. A read mark stays: nothing takes a read back.
+-- later Return stays. A read stays on the parked card. Keep its turn on the
+-- spell too, so late facts can retire it without a later guess reviving it.
 function Background.take_marks(since: any, rows: { any }, done: any): (any, boolean, { [number]: number })
 	local out, changed = since, false
 	local taken: { [number]: number } = {}
@@ -221,7 +222,7 @@ function Background.take_marks(since: any, rows: { any }, done: any): (any, bool
 		local began = entry.from_at or entry.at
 		local turn_at = if row.guessed then nil else row.turn_at
 		local function holds(made: number, turn: number): boolean
-			return made >= began and not (turn_at ~= nil and after(turn_at, turn))
+			return made >= began and not (turn_at ~= nil and Background.after(turn_at, turn))
 		end
 		local snooze = Background.snooze_of(done, row.pane)
 		local at: number? = if snooze ~= nil then snooze.at else Background.done_at(done, row.pane, nil)
@@ -240,10 +241,11 @@ function Background.take_marks(since: any, rows: { any }, done: any): (any, bool
 				marked.snooze_panes = if snooze ~= nil then snooze.panes else nil
 			end
 		end
-		if entry.read ~= true and type(read) == "table" and type(read.turn) == "number" and type(read.at) == "number"
-			and holds(read.at, read.turn) then
+		if type(read) == "table" and type(read.turn) == "number" and type(read.at) == "number" and read.at >= began
+			and (if entry.parked_read_turn ~= nil then read.turn > entry.parked_read_turn else entry.read ~= true) then
 			marked = marked or table.clone(entry)
-			marked.read = true
+			marked.parked_read_turn = read.turn
+			marked.read = if holds(read.at, read.turn) then true else nil
 		end
 		if marked ~= nil then
 			if not changed then

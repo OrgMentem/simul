@@ -17,6 +17,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
+import { Database } from "bun:sqlite";
 // What the history reader (history.ts) reads the same way.
 import {
 	addKind, answerRows, ASK_CANCELLED, callItem, clip, compactionMethod, compactionTitle, editOf, endsTurn, ENVELOPE, entryAt, FULL_CHARS, fullOf, guestOf,
@@ -135,7 +136,7 @@ const LIMIT = {
 	guess: 500, // one guess (LIMIT.guess): omp drops a longer line
 	task_subagents: 8, // task names per task call (Transcript subagents_of)
 	todo_text: 200, // phases[].name, tasks[].content, tasks[].blocker before the reader's own cut
-	todo_tasks: 100, // more tasks than this: phases omitted, progress kept
+	todo_tasks: 100, // more phases or tasks than this: phases omitted, progress kept
 	step: 120,
 	need: 160,
 	blocked: 8,
@@ -197,16 +198,18 @@ function sideTopics(sessionFile: string | null): Set<string> | null {
 			if (match) topics.add(match[1]);
 		}
 		return topics;
-	} catch {
-		return null;
+	} catch (err) {
+		return obj(err)?.code === "ENOENT" ? new Set() : null;
 	}
 }
 
-// The fingerprint of a topic file's `question`, or null when it is unreadable.
-function topicQuestionFp(sessionFile: string, id: string): string | null {
+// Topic ids can be opaque. Only the topic itself dates the question.
+type TopicQuestion = { fp: string; at: number | null };
+function topicQuestion(sessionFile: string, id: string): TopicQuestion | null {
 	try {
-		const question = obj(JSON.parse(fs.readFileSync(path.join(sessionFile.replace(/\.jsonl$/, ""), "btw-history", `entry-${id}.json`), "utf8")))?.question;
-		return typeof question === "string" ? fingerprint(question.trim()) : null;
+		const topic = obj(JSON.parse(fs.readFileSync(path.join(sessionFile.replace(/\.jsonl$/, ""), "btw-history", `entry-${id}.json`), "utf8")));
+		if (typeof topic?.question !== "string") return null;
+		return { fp: fingerprint(topic.question.trim()), at: typeof topic.createdAt === "number" ? topic.createdAt / 1000 : null };
 	} catch {
 		return null;
 	}
@@ -424,12 +427,15 @@ function sphereConfigExists(): boolean {
 const START_MODEL_ENV = "SIMUL_START_MODEL";
 const START_THINKING_ENV = "SIMUL_START_THINKING";
 const START_WORD = /^[A-Za-z0-9._:/@,+-]{1,200}$/;
+// Contracts.model_selector: catalogue ids also take ~ and parentheses.
+// Keep the longer limit and comma lists of existing starts out of this grammar.
+const START_SELECTOR = /^[A-Za-z0-9~][A-Za-z0-9._:/@~+()-]{0,159}$/;
 const LEVELS: Record<string, true> = { off: true, minimal: true, low: true, medium: true, high: true, xhigh: true, max: true, auto: true };
 let startWith: { model: string | null; thinking: string | null } | null = (() => {
 	const model = process.env[START_MODEL_ENV], thinking = process.env[START_THINKING_ENV];
 	delete process.env[START_MODEL_ENV];
 	delete process.env[START_THINKING_ENV];
-	const start = { model: model && START_WORD.test(model) ? model : null, thinking: thinking && LEVELS[thinking] ? thinking : null };
+	const start = { model: model && (START_WORD.test(model) || START_SELECTOR.test(model)) ? model : null, thinking: thinking && LEVELS[thinking] ? thinking : null };
 	return start.model === null && start.thinking === null ? null : start;
 })();
 
@@ -815,13 +821,6 @@ const REWIND_FRESH_S = 4;
 // Why a rewind did not run: the branch grew since the card read it.
 export const REWIND_MOVED = "the session moved on since the card read it";
 const SIDE_FILES = [".outline", ".rewind", ".rewound"] as const;
-
-// The files that go with a session's feed file.
-function sideFiles(feedFile: string): string[] {
-	// Last: the folder of the conversation that history.ts writes for Simul.
-	const history = path.join(path.dirname(feedFile), "history", path.basename(feedFile, ".json"));
-	return [...SIDE_FILES.map(ext => feedFile.replace(/\.json$/, ext)), history];
-}
 
 // What Simul says before it types a text into this omp (FEED.md §4.17): one
 // file for each text, in a folder of this process.
@@ -1249,10 +1248,30 @@ function writeMessage(folder: string, name: string, value: Obj): string {
 	}
 	return file;
 }
+// Leave crew can precede the receipt, even after omp removed the message
+// and queued its text. Publish the exact request id before the message is
+// visible. An answer removes the mark; the inbox sweep takes any left over.
+// Neither the message nor its envelope needs a new shape.
+function requestMark(worker: string, sender: string, id: string): string {
+	return path.join(INBOX_DIR, worker, ".requests", `${id}.${sender}`);
+}
+function markRequest(worker: string, sender: string, id: string): string {
+	const mark = requestMark(worker, sender, id);
+	fs.mkdirSync(path.dirname(mark), { recursive: true, mode: 0o700 });
+	fs.writeFileSync(mark, "", { mode: 0o600, flag: "wx" });
+	return mark;
+}
 // The message names the receiving omp's pid: another live omp of the same
-// session leaves it. Returns the file.
-function postToInbox(target: InboxTarget, message: InboxMessage): string {
-	return writeMessage(path.join(INBOX_DIR, target.session), inboxName(message.id), { ...message, pid: target.pid });
+// session leaves it.
+function postToInbox(target: InboxTarget, message: InboxMessage, sender: string | undefined) {
+	const mark = message.expects_reply && sender !== undefined ? markRequest(target.session, sender, message.id) : undefined;
+	try {
+		const file = writeMessage(path.join(INBOX_DIR, target.session), inboxName(message.id), { ...message, pid: target.pid });
+		return { file, mark };
+	} catch (err) {
+		if (mark !== undefined) removeQuietly(mark);
+		throw err;
+	}
 }
 
 // What became of a posted message within `ms`: `started` once the receiver's
@@ -1438,18 +1457,59 @@ function replyView(text: string): { tail: string | null; chars: number } {
 	return { tail: chars.length <= keep ? text : chars.slice(-keep).join(""), chars: chars.length };
 }
 
-// Whether omp's composer holds `text` as one of its blocks: omp joins the
-// messages it gives back with blank lines, and marks a follow-up with a short
-// sign before it (`=> `, omp 19.4.11 after Alt+Up on a queued follow-up).
-function composerHolds(composer: string, text: string): boolean {
-	if (text === "") return false;
-	for (let at = composer.indexOf(text); at !== -1; at = composer.indexOf(text, at + 1)) {
-		const block = at === 0 ? -1 : composer.lastIndexOf("\n\n", at - 1);
-		const lead = composer.slice(block < 0 ? 0 : block + 2, at);
-		const end = at + text.length;
-		if (/^(?:[^\p{L}\p{N}\s]{1,3} ?)?$/u.test(lead) && (end === composer.length || composer.startsWith("\n\n", end))) return true;
+// omp can join queued inputs with blank lines. For each complete prefix keep
+// the set of receipts that can spell it in submission order (at most 16 bits).
+// Two paths to the same prefix make every continuation ambiguous.
+function joinedSends(text: string, held: Map<SendReceipt, string>): { mask: number; ambiguous: boolean } | undefined {
+	const paths = new Map([[0, { mask: 0, ambiguous: false }]]);
+	let bit = 1;
+	let whole = false;
+	for (const input of held.values()) {
+		const next = bit;
+		bit <<= 1;
+		if (input === text) whole = true;
+		if (!input || input.length >= text.length) continue;
+		// Only extend prefixes made before this input: never use it twice.
+		for (const [at, path] of [...paths]) {
+			if (!text.startsWith(input, at)) continue;
+			const end = at + input.length;
+			if (end !== text.length && !text.startsWith("\n\n", end)) continue;
+			const offset = end === text.length ? end : end + 2;
+			const other = paths.get(offset);
+			paths.set(offset, { mask: path.mask | next | (other?.mask ?? 0), ambiguous: path.ambiguous || other !== undefined });
+		}
 	}
-	return false;
+	const joined = paths.get(text.length);
+	// A single multi-paragraph input can also spell the whole prompt.
+	if (joined && whole) joined.ambiguous = true;
+	return joined;
+}
+
+// A returned message can itself hold blank lines. Count disjoint whole blocks,
+// including omp's short follow-up sign (`=> `), not substrings. Two different
+// inputs covering the same block cannot both use it as proof.
+type ComposerMatch = { held: SendReceipt[]; back: SendReceipt[]; count: number; end: number; overlap: boolean };
+function countReturns(composer: string, groups: Map<string, ComposerMatch>): void {
+	for (let start = 0; start < composer.length;) {
+		// At most three signs (two UTF-16 units each) and one space.
+		const marker = /^[^\p{L}\p{N}\s]{1,3} ?/u.exec(composer.slice(start, start + 7))?.[0] ?? "";
+		for (const [text, group] of groups) {
+			if (!text || group.end > start) continue;
+			for (let at = start; at <= start + marker.length; at++) {
+				const end = at + text.length;
+				if (!composer.startsWith(text, at) || (end !== composer.length && !composer.startsWith("\n\n", end))) continue;
+				for (const other of groups.values()) {
+					if (other.end > start) other.overlap = group.overlap = true;
+				}
+				group.count++;
+				group.end = end;
+				break;
+			}
+		}
+		const next = composer.indexOf("\n\n", start);
+		if (next < 0) break;
+		start = next + 2;
+	}
 }
 
 // omp's guesses at the user's next message in one composer-prediction reply
@@ -2183,11 +2243,14 @@ function blockedOf(phases: TodoPhase[]): string[] {
 
 // The phases as written to the file: texts cut at LIMIT.todo_text (the
 // reader's own Progress.line cut gives the same result), or null over
-// LIMIT.todo_tasks tasks.
+// LIMIT.todo_tasks phases or tasks (lib/feed.luau checks both).
 function cappedPhases(phases: TodoPhase[]): TodoPhase[] | null {
+	if (phases.length > LIMIT.todo_tasks) return null;
 	let count = 0;
-	for (const phase of phases) count += phase.tasks.length;
-	if (count > LIMIT.todo_tasks) return null;
+	for (const phase of phases) {
+		count += phase.tasks.length;
+		if (count > LIMIT.todo_tasks) return null;
+	}
 	return phases.map(phase => ({
 		name: line(phase.name, LIMIT.todo_text),
 		tasks: phase.tasks.map(task =>
@@ -2690,8 +2753,15 @@ class Feed {
 	#watchTimer: unknown = undefined;
 	#inboxTimer: unknown = undefined;
 	#sends: SendReceipt[] = [];
-	// Keep the full text only while matching it to a prompt. Never write it in a receipt.
+	// Keep full text only while matching prompts and outstanding composer
+	// blocks. Never write it in a receipt.
 	#heldSends = new Map<SendReceipt, string>();
+	// Once free, omit unresolved holds from the feed. Keep their place for
+	// late evidence until the next input, never matching a retry to them.
+	#retiredSends = new Set<SendReceipt>();
+	#composerBack = new Map<SendReceipt, string>();
+	// An empty queue cannot settle conflicting evidence, even after a switch.
+	#ambiguousSends = new WeakSet<SendReceipt>();
 	#sendFreeSince: number | undefined;
 	// Whether omp's composer is empty (FEED.md §4.14), read on each inbox poll.
 	#composer: { empty: boolean; at: number } | null = null;
@@ -2711,7 +2781,7 @@ class Feed {
 	// lineage when its session entry could not be written.
 	spawned: { session: string | null; lineage: Lineage } | undefined;
 	#lastBody: string | undefined;
-	#writtenPath: string | undefined;
+	#written: Publication | undefined;
 	#seq = 0; // writes, heartbeats included
 	#rev = 0; // writes whose content changed
 	#changedAt: number | null = null;
@@ -2775,6 +2845,7 @@ class Feed {
 	// Facts folded from messages (Transcript.parse, cache.observe).
 	turnStarted: number | null = null;
 	prompt: string | undefined;
+	#promptId: string | null = null;
 	// The user's newest `ask` answers of this turn, when, after how many of
 	// the turn's items, whether omp's timeout submitted them, and whether the
 	// user cancelled that question instead (answers `[]`; the card's bubble);
@@ -2786,6 +2857,7 @@ class Feed {
 	answersCancelled = false;
 	askPasswords = new Map<string, Set<string>>();
 	items: StreamItem[] = [];
+	#pendingIds?: { byMessage: WeakMap<Obj, (id: string) => void>; count: number };
 	itemsOmitted = 0;
 	itemsWhole = false;
 	working = true;
@@ -2794,14 +2866,15 @@ class Feed {
 	startIrc: IrcStart | undefined;
 	guest: string | undefined;
 	// The request this turn works on (`task()` when the turn began), for
-	// readers: a later hand that answers it must not change it.
+	// readers: a later hand that answers it must not change it. The automatic
+	// report moves it to the request it answers, which can be a later steer.
 	turnTask: string | undefined;
 	steers: PromptEnv[] = [];
 	// The newest reply ended as your stop, and no run or turn began since.
 	userStopped = false;
 	// Agents' messages omp put in its context without starting a turn (you
 	// had stopped it): no turn has them yet.
-	owed: Array<{ env: PromptEnv; text: string; at: number }> = [];
+	owed: Array<{ env: PromptEnv; text: string; at: number; entryId: string | null }> = [];
 	// Event order, not the clock: `seq` counts each steer and each hand as the
 	// feed folds it, so a hand and a steer in the same millisecond still have an
 	// order. `steerSeq` holds the newest steer's number by sender pane (this
@@ -2848,7 +2921,11 @@ class Feed {
 	askId: string | null = null;
 	// The open ask's form file (FEED.md §4.10): its call, size and path, and
 	// for an ask from an `eval` cell the cell's call.
-	askFile: { call: string; bytes: number; path: string; cell: string | null } | null = null;
+	// Keep the serialized form only until the publication lock is available.
+	askFile: ({ call: string; bytes: number; sessionId: string; cell: string | null } & (
+		{ file: Publication } | { file: undefined; text: string }
+	)) | null = null;
+	#busyFlushes = 0;
 	// The `eval` cells omp moved to the background, by call id, with their
 	// job: the call has a result, but an ask the cell made can still be open.
 	cellJobs = new Map<string, string>();
@@ -2875,6 +2952,7 @@ class Feed {
 	// The response for a long request can arrive after its own warm refresh.
 	#refresh: { provider: string; model: string; sent: number; touched: number | null; missed: boolean; ttl: number | null } | null = null;
 	#cleared = false;
+	#resetAt: number | undefined;
 	ttls = new Map<string, number>();
 	requested = new Map<string, number | null>();
 	writtenAt: number | null = null;
@@ -2887,14 +2965,13 @@ class Feed {
 	// keep a subagent in the folder of an old one.
 	#sessionFiles = new Set<string>();
 
-	// `writtenPath`: the file a retired binding of this process wrote, so a
-	// session change still removes it.
-	constructor(pi: FeedApi, ctx: FeedCtx, writtenPath?: string) {
+	// A reload inherits the exact publication, not ownership of its path.
+	constructor(pi: FeedApi, ctx: FeedCtx, written?: Publication) {
 		this.pi = pi;
 		this.ctx = ctx;
 		this.version = ompVersion(pi);
 		this.commands = commandsOf(pi);
-		this.#writtenPath = writtenPath;
+		this.#written = written;
 	}
 
 	get starting(): boolean {
@@ -3009,6 +3086,11 @@ class Feed {
 	}
 
 	#addSend(text: string, state: "held" | "refused"): SendReceipt {
+		if (this.#retiredSends.size > 0) {
+			for (const receipt of this.#retiredSends) this.#heldSends.delete(receipt);
+			this.#sends = this.#sends.filter(send => !this.#retiredSends.has(send));
+			this.#retiredSends.clear();
+		}
 		const receipt: SendReceipt = { fp: fingerprint(text), at: round3(nowS())!, state };
 		const loose = looseprint(text);
 		if (loose !== undefined) receipt.loose = loose;
@@ -3017,6 +3099,7 @@ class Feed {
 			const done = this.#sends.findIndex(send => send.state !== "held" && send !== receipt);
 			const [oldest] = this.#sends.splice(done < 0 ? 0 : done, 1);
 			this.#heldSends.delete(oldest);
+			this.#composerBack.delete(oldest);
 		}
 		this.dirty();
 		return receipt;
@@ -3180,7 +3263,9 @@ class Feed {
 	// Each waiting run's topic ids at its input (`base`) and its session file.
 	// A run's `qfp` is the fingerprint of its question (the text after
 	// `/btw`, trimmed, as omp writes the topic's `question`).
-	#sideWait = new Map<SideRun, { base: Set<string>; file: string }>();
+	#sideWait = new Map<SideRun, { base: Set<string> | null; file: string; ambiguous?: boolean }>();
+	// Keep the session of an expired run, but not its whole directory listing.
+	#sideExpired = new WeakMap<SideRun, string>();
 
 	// No session file (omp `--no-session`): omp keeps no topics to watch, so
 	// the writer makes no run and writes `side_runs: null`.
@@ -3190,9 +3275,9 @@ class Feed {
 		if (file === null) return;
 		const run: SideRun = { fp, qfp: fingerprint(text.replace(/^\/btw[\s:]/, "").trim()), at, state: "waiting" };
 		this.#sideRuns.push(run);
-		this.#sideWait.set(run, { base: sideTopics(file) ?? new Set(), file });
+		this.#sideWait.set(run, { base: sideTopics(file), file });
 		while (this.#sideRuns.length > SIDE_RUNS_MAX) {
-			const ended = this.#sideRuns.findIndex(one => one.state !== "waiting");
+			const ended = this.#sideRuns.findIndex(one => !this.#sideWait.has(one));
 			const [gone] = this.#sideRuns.splice(ended < 0 ? 0 : ended, 1);
 			this.#sideWait.delete(gone);
 		}
@@ -3205,7 +3290,7 @@ class Feed {
 	#pollSideRuns(now: number): void {
 		for (let i = 0; i < this.#sideRuns.length; i++) {
 			const run = this.#sideRuns[i];
-			if (run.state === "waiting") continue;
+			if (this.#sideWait.has(run)) continue;
 			// A run ends at its start, or SIDE_START_S after its input.
 			if (now > (run.started_at ?? run.at + SIDE_START_S) + SIDE_KEEP_S) {
 				this.#sideRuns.splice(i--, 1);
@@ -3217,22 +3302,25 @@ class Feed {
 		// A switch, resume, branch or new session: a waiting run's baseline
 		// belongs to the old session, so it never starts.
 		for (const [run, wait] of this.#sideWait) {
-			if (wait.file === file) continue;
-			run.state = "not_started";
+			if (wait.file === file && now < run.at + SIDE_START_S) continue;
+			// Stop polling, but leave an ambiguous run waiting on the wire:
+			// side_step reaches its unconfirmed deadline, not a refusal.
+			if (!wait.ambiguous) run.state = "not_started";
+			this.#sideExpired.set(run, wait.file);
 			this.#sideWait.delete(run);
 			this.dirty();
 		}
 		if (this.#sideWait.size === 0) return;
 		const topics = file === null ? null : sideTopics(file);
 		const taken = new Set(this.#sideRuns.map(run => run.topic));
-		const qfps = new Map<string, string | null>();
-		const qfpOf = (id: string): string | null => {
-			if (!qfps.has(id)) qfps.set(id, topicQuestionFp(file!, id));
-			return qfps.get(id)!;
+		const questions = new Map<string, TopicQuestion | null>();
+		const questionOf = (id: string) => {
+			if (!questions.has(id)) questions.set(id, topicQuestion(file!, id));
+			return questions.get(id);
 		};
 		const fresh = (run: SideRun): string[] => {
 			const { base } = this.#sideWait.get(run)!;
-			return [...topics ?? []].filter(id => !base.has(id) && !taken.has(id));
+			return base === null ? [] : [...topics ?? []].filter(id => !base.has(id) && !taken.has(id));
 		};
 		const start = (run: SideRun, topic: string): void => {
 			run.state = "started";
@@ -3242,28 +3330,60 @@ class Feed {
 			this.#sideWait.delete(run);
 			this.dirty();
 		};
-		const live = [...this.#sideWait.keys()].filter(run => now < run.at + SIDE_START_S);
-		for (const run of live) {
-			const topic = fresh(run).find(id => qfpOf(id) === run.qfp);
-			if (topic !== undefined) start(run, topic);
+		// Do not give a late topic to another question by time order. For
+		// repeats, require one new topic dated inside only this input's window.
+		const asked = new Map<string, SideRun[]>();
+		for (const run of this.#sideRuns) {
+			if (!this.#sideWait.has(run) && this.#sideExpired.get(run) !== file) continue;
+			const group = asked.get(run.qfp);
+			if (group) group.push(run);
+			else asked.set(run.qfp, [run]);
 		}
-		const asked = new Set(live.filter(run => run.state === "waiting").map(run => run.qfp));
-		for (const run of live) {
-			if (run.state !== "waiting") continue;
-			const topic = fresh(run).find(id => { const qfp = qfpOf(id); return qfp === null || !asked.has(qfp); });
-			if (topic !== undefined) start(run, topic);
+		for (const [run, wait] of this.#sideWait) {
+			const group = asked.get(run.qfp)!;
+			const candidates = fresh(run);
+			if (group.length === 1) {
+				const topic = candidates.find(id => questionOf(id)?.fp === run.qfp);
+				if (topic !== undefined) start(run, topic);
+				continue;
+			}
+			const matches = candidates.filter(id => {
+				const question = questionOf(id);
+				if (question?.fp !== run.qfp) return false;
+				const at = question.at;
+				if (at !== null && (at < run.at || at > now)) return false;
+				if (at === null || group.some(other => other !== run && at >= other.at && at < other.at + SIDE_START_S)) {
+					wait.ambiguous = true;
+					return false;
+				}
+				return true;
+			});
+			if (matches.length === 1) start(run, matches[0]);
+			else if (matches.length > 1) wait.ambiguous = true;
 		}
-		for (const run of [...this.#sideWait.keys()]) {
-			if (now < run.at + SIDE_START_S) continue;
-			run.state = "not_started";
-			this.#sideWait.delete(run);
-			this.dirty();
+		for (const run of this.#sideWait.keys()) {
+			if (asked.get(run.qfp)!.length > 1) continue;
+			const topic = fresh(run).find(id => { const qfp = questionOf(id)?.fp; return qfp === undefined || !asked.has(qfp); });
+			if (topic !== undefined) start(run, topic);
 		}
 	}
 
 	takeSend(content: unknown): void {
 		if (this.#heldSends.size === 0) return;
 		const text = textOf(content).trim();
+		const joined = this.#heldSends.size > 1 && text.includes("\n\n") ? joinedSends(text, this.#heldSends) : undefined;
+		if (joined !== undefined) {
+			const now = nowS();
+			let bit = 1;
+			for (const [receipt, held] of this.#heldSends) {
+				if ((joined.mask & bit) !== 0 || held === text) {
+					if (joined.ambiguous) this.#ambiguousSends.add(receipt);
+					else this.#completeSend(receipt, "taken", "message", now);
+				}
+				bit <<= 1;
+			}
+			return;
+		}
 		for (const [receipt, held] of this.#heldSends) {
 			if (held !== text) continue;
 			this.#completeSend(receipt, "taken", "message", nowS());
@@ -3286,11 +3406,50 @@ class Feed {
 
 	#completeSend(receipt: SendReceipt, state: "taken" | "back", via: "message" | "command" | "free" | "composer", now: number): void {
 		this.#heldSends.delete(receipt);
-		if (this.#heldSends.size === 0) this.#sendFreeSince = undefined;
+		this.#retiredSends.delete(receipt);
+		if (this.#heldSends.size === this.#retiredSends.size) this.#sendFreeSince = undefined;
 		receipt.state = state;
 		receipt.done_at = round3(now)!;
 		receipt.via = via;
 		this.dirty();
+	}
+
+	#pollReturns(now: number, editor: string): void {
+		if (editor === "") {
+			this.#composerBack.clear();
+			return;
+		}
+		if (this.#heldSends.size === 0) {
+			if (this.#composerBack.size === 0) return;
+			if (this.#composerBack.size === 1 && this.#composerBack.values().next().value === editor) return;
+		}
+		const groups = new Map<string, ComposerMatch>();
+		const group = (text: string): ComposerMatch => {
+			let match = groups.get(text);
+			if (!match) {
+				match = { held: [], back: [], count: 0, end: 0, overlap: false };
+				groups.set(text, match);
+			}
+			return match;
+		};
+		for (const [receipt, text] of this.#composerBack) group(text).back.push(receipt);
+		for (const [receipt, text] of this.#heldSends) group(text).held.push(receipt);
+		countReturns(editor, groups);
+		for (const [text, { held, back, count, overlap }] of groups) {
+			// A block still in the editor cannot return a later input too.
+			for (let i = count; i < back.length; i++) this.#composerBack.delete(back[i]);
+			if (count <= back.length) continue;
+			for (const receipt of held) {
+				if (overlap || count - back.length < held.length) {
+					// Even a brief Alt+Up before the minimum age rules out
+					// treating every copy as taken when the queue clears.
+					this.#ambiguousSends.add(receipt);
+				} else if (now >= receipt.at + SEND_MIN_HELD_S) {
+					this.#composerBack.set(receipt, text);
+					this.#completeSend(receipt, "back", "composer", now);
+				}
+			}
+		}
 	}
 
 	// `editor` is this poll's composer text (#readComposer); a missing editor
@@ -3300,25 +3459,26 @@ class Feed {
 		for (let i = this.#sends.length - 1; i >= 0; i--) {
 			const done = this.#sends[i].done_at;
 			if (done === undefined || now <= done + SEND_KEEP_S) continue;
+			this.#composerBack.delete(this.#sends[i]);
+			if (this.#retiredSends.delete(this.#sends[i])) this.#heldSends.delete(this.#sends[i]);
 			this.#sends.splice(i, 1);
 			this.dirty();
 		}
-		const composer = editor ?? "";
-		let checked = false;
-		for (const [receipt, text] of this.#heldSends) {
-			if (now < receipt.at + SEND_MIN_HELD_S) continue;
-			checked = true;
-			if (composerHolds(composer, text)) this.#completeSend(receipt, "back", "composer", now);
-		}
-		if (this.#heldSends.size === 0 || this.compacting || this.retrying
+		if (editor !== null) this.#pollReturns(now, editor);
+		if (this.#heldSends.size === this.#retiredSends.size || this.compacting || this.retrying
 			|| this.ctx.isIdle?.() !== true || this.ctx.hasPendingMessages?.() !== false) {
 			this.#sendFreeSince = undefined;
 			return;
 		}
 		const since = this.#sendFreeSince ??= now;
-		if (now < since + SEND_FREE_S || !checked) return;
+		if (now < since + SEND_FREE_S) return;
 		for (const receipt of this.#heldSends.keys()) {
-			if (now >= receipt.at + SEND_MIN_HELD_S) this.#completeSend(receipt, "taken", "free", now);
+			if (now < receipt.at + SEND_MIN_HELD_S || this.#retiredSends.has(receipt)) continue;
+			if (this.#ambiguousSends.has(receipt)) {
+				this.#retiredSends.add(receipt);
+				receipt.done_at = round3(now)!;
+				this.dirty();
+			} else this.#completeSend(receipt, "taken", "free", now);
 		}
 	}
 
@@ -3352,7 +3512,8 @@ class Feed {
 		const sessionId = str(sm?.getSessionId?.());
 		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
 		const feedFile = path.join(FEED_DIR, `${sessionId}.json`);
-		if (this.#writtenPath !== feedFile) {
+		const written = this.#written;
+		if (written?.path !== feedFile) {
 			this.#outlinePending = true;
 			return;
 		}
@@ -3361,8 +3522,11 @@ class Feed {
 		const body = JSON.stringify(outlineOf(branch, sessionId));
 		if (body === this.#outlineBody) return;
 		try {
-			writeAtomic(outlineFile(feedFile), `${body.slice(0, -1)},"at":${round3(nowS())}}`);
-			this.#outlineBody = body;
+			if (writeAtomic(outlineFile(feedFile), `${body.slice(0, -1)},"at":${round3(nowS())}}`, () => current(written))) {
+				this.#outlineBody = body;
+			} else {
+				this.#outlinePending = true;
+			}
 		} catch (err) {
 			report(this.pi, "outline write", err);
 		}
@@ -3373,6 +3537,8 @@ class Feed {
 	// fork of the whole session).
 	resetSession(jobsKept = false): void {
 		this.#cancelStart();
+		this.#busyFlushes = 0;
+		if (!jobsKept || this.askFile?.sessionId !== this.ctx.sessionManager?.getSessionId?.()) this.dropAsk();
 		this.#needsReplay = true;
 		this.#lastBody = undefined;
 		// The outline too, also when it says the same: its `at` tells a reader
@@ -3419,6 +3585,7 @@ class Feed {
 	#clearFacts(): void {
 		this.turnStarted = null;
 		this.prompt = undefined;
+		this.#promptId = null;
 		this.answers = undefined;
 		this.answersAt = undefined;
 		this.answersAfter = undefined;
@@ -3428,6 +3595,7 @@ class Feed {
 		this.items = [];
 		this.itemsOmitted = 0;
 		this.itemsWhole = false;
+		this.#pendingIds = undefined;
 		this.working = true;
 		this.promptFrom = null;
 		this.promptEnv = undefined;
@@ -3466,6 +3634,7 @@ class Feed {
 		this.#lastOutcome = 0;
 		this.#refresh = null;
 		this.#cleared = false;
+		this.#resetAt = undefined;
 		this.ttls.clear();
 		this.writtenAt = null;
 	}
@@ -3528,13 +3697,36 @@ class Feed {
 		const text = JSON.stringify({ schema: SCHEMA, session_id: sessionId, pid: process.pid, call, html });
 		const bytes = Buffer.byteLength(text);
 		if (bytes > ASK_FILE_BYTES) return;
-		const file = path.join(FEED_DIR, `${sessionId}.ask`);
+		this.askFile = { call, bytes, sessionId, cell, file: undefined, text };
+		this.#busyFlushes = 0;
+		this.#publishAsk();
+	}
+
+	// Retry on the managed flush timer, then leave prolonged contention to
+	// the heartbeat. Each flush rechecks the current ask and feed ownership.
+	#deferBusy(err: unknown): boolean {
+		if (obj(err)?.code !== "SQLITE_BUSY") return false;
+		if (this.#busyFlushes < 4) {
+			this.#busyFlushes++;
+			this.dirty();
+		}
+		return true;
+	}
+
+	#publishAsk(): boolean {
+		const ask = this.askFile;
+		if (!ask || !("text" in ask)) return true;
+		const { sessionId, text, call, bytes, cell } = ask;
 		try {
-			writeAtomic(file, text);
-			this.askFile = { call, bytes, path: file, cell };
+			const target = path.join(FEED_DIR, `${sessionId}.ask`);
+			const file = writeAtomic(target, text, () => this.#mayPublish(path.join(FEED_DIR, `${sessionId}.json`)));
+			this.askFile = file ? { call, bytes, sessionId, file, cell } : null;
 		} catch (err) {
+			if (this.#deferBusy(err)) return false;
+			this.askFile = null;
 			report(this.pi, "ask", err);
 		}
+		return true;
 	}
 
 	// Removes the ask's form file: any, or only the one call `callId` made
@@ -3542,7 +3734,7 @@ class Feed {
 	dropAsk(callId?: unknown): void {
 		const id = callId === undefined ? undefined : str(callId);
 		if (this.askFile === null || (id !== undefined && (id === null || (id !== this.askFile.call && id !== this.askFile.cell)))) return;
-		removeQuietly(this.askFile.path);
+		if (this.askFile.file) removePublication(this.askFile.file);
 		this.askFile = null;
 	}
 
@@ -3561,7 +3753,7 @@ class Feed {
 		const opening = first && message.role === "custom" ? ircOpening(message) : undefined;
 		if (opening !== undefined) {
 			this.#refresh = null;
-			this.#startTurn(opening.body, at, undefined, opening.origin);
+			this.#startTurn(opening.body, at, null, undefined, opening.origin);
 			this.runFresh = false; // a Simul aside already has a turn to join
 		} else this.foldMessage(this.#outdatedTodo(message) ? { ...message, details: undefined } : message, at, null);
 	}
@@ -3580,7 +3772,7 @@ class Feed {
 
 	foldMessage(message: Obj, at: number, entryId: string | null): void {
 		if (message.role !== "assistant") this.#refresh = null;
-		if (message.role === "user") this.#foldUser(message, at, entryId === null);
+		if (message.role === "user") this.#foldUser(message, at, entryId);
 		else if (message.role === "assistant") {
 			// A reply with no prompt since. Live, the old turn goes on: a message
 			// that wakes omp comes after `agent_start` and never waits. In a
@@ -3590,8 +3782,8 @@ class Feed {
 			if (!notice && this.owed.length > 0) {
 				if (entryId === null) this.#joinOwed();
 				else {
-					const first = this.owed.shift() as { env: PromptEnv; text: string; at: number };
-					this.#startTurn(first.text, first.at, first.env);
+					const first = this.owed.shift()!;
+					this.#startTurn(first.text, first.at, first.entryId, first.env);
 				}
 			}
 			this.#foldAssistant(message, at, entryId);
@@ -3602,16 +3794,16 @@ class Feed {
 			if (message.userInitiated === true) this.#joinOwed();
 			this.#wentOn("developer");
 		}
-		else if (message.role === "custom") this.#foldCustom(message, at);
+		else if (message.role === "custom") this.#foldCustom(message, at, entryId);
 		if (message.role === "assistant" && this.runFresh !== null) this.runFresh = false;
 	}
 
 	// A custom message, or its session entry in a replay. A guest's prompt
 	// starts a turn as yours does; its text is never read as an envelope.
-	#foldCustom(message: Obj, at: number): void {
+	#foldCustom(message: Obj, at: number, entryId: string | null): void {
 		const guest = guestOf(message);
 		if (guest !== undefined) {
-			this.#startTurn(textOf(message.content), at, undefined, undefined, guest);
+			this.#startTurn(textOf(message.content), at, entryId, undefined, undefined, guest);
 			return;
 		}
 		if (message.customType === "irc:incoming") this.heard();
@@ -3641,14 +3833,15 @@ class Feed {
 	// a message, omp only adds it to its context: it waits (`owed`) for the turn that gives it to the model.
 	// That is a message after your stop (omp emits it before `agent_end`), and,
 	// live, also one with no run.
-	#foldUser(message: Obj, at: number, live: boolean): void {
+	#foldUser(message: Obj, at: number, entryId: string | null): void {
+		const live = entryId === null;
 		const text = textOf(message.content);
 		const env = promptEnv(text);
 		const agent = message.attribution === "agent";
 		const running = this.runFresh === null ? this.working : !this.runFresh;
 		if (env !== undefined && agent && message.steering !== true && (this.userStopped || (live && !this.agentActive))) {
 			this.owed = this.owed.filter(item => item.env.id !== env.id);
-			this.owed.push({ env, text, at });
+			this.owed.push({ env, text, at, entryId });
 			if (this.owed.length > LIMIT.steers) this.owed.shift();
 			return;
 		}
@@ -3667,7 +3860,9 @@ class Feed {
 			this.#wentOn(agent ? "agent" : "custom");
 			return;
 		}
-		this.#startTurn(text, at, env);
+		this.#startTurn(text, at, entryId, env);
+		// A live message can reach us before omp writes its entry.
+		if (live) this.#pendingId(message, id => { this.#promptId = id; });
 	}
 
 	#takeSteer(steer: PromptEnv): void {
@@ -3685,11 +3880,12 @@ class Feed {
 		for (const { env } of this.owed.splice(0)) this.#takeSteer(env);
 	}
 
-	#startTurn(text: string, at: number, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
+	#startTurn(text: string, at: number, entryId: string | null, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
 		this.#newReplies();
 		this.retryCancelled = false;
 		this.turnStarted = at;
 		this.prompt = clip(text, LIMIT.prompt);
+		this.#promptId = entryId;
 		this.answers = undefined;
 		this.answersAt = undefined;
 		this.answersAfter = undefined;
@@ -3699,6 +3895,7 @@ class Feed {
 		this.items = [];
 		this.itemsOmitted = 0;
 		this.itemsWhole = true;
+		this.#pendingIds = undefined;
 		this.hands = [];
 		this.bashHands.clear();
 		this.promptEnv = env;
@@ -3734,36 +3931,38 @@ class Feed {
 		if (this.sent.size > LIMIT.sent) this.sent.delete(this.sent.keys().next().value as string);
 	}
 
-	// Whether this turn sent `pane` a hand (but one in `except`) after that pane's newest steer
-	// and after the turn's newest failure report went (`failedSeq`), by send order.
-	messaged(pane: number, except: ReadonlySet<string>): boolean {
-		const since = Math.max(this.steerSeq.get(pane) ?? 0, this.failedSeq);
-		return this.hands.some(hand => hand.to === pane && (this.handSeq.get(hand) ?? 0) > since && !except.has(hand.id ?? ""));
+	// All the lead's panes share one send order. A hand must follow both the
+	// lead's newest steer and the turn's newest failure report (`failedSeq`).
+	messaged(isLead: (pane: number) => boolean, except: ReadonlySet<string>): boolean {
+		let since = this.failedSeq;
+		for (const [pane, seq] of this.steerSeq) if (seq > since && isLead(pane)) since = seq;
+		return this.hands.some(hand => (this.handSeq.get(hand) ?? 0) > since && !except.has(hand.id ?? "") && isLead(hand.to));
 	}
 
-	// Whether this agent waits for `pane` to answer a question: one this turn asked, or an earlier
+	// Whether this agent waits for the lead to answer a question: one this turn asked, or an earlier
 	// one about `task` (`topics`). An old question about other work, which the parent left for a
 	// new request, does not hold this turn's report.
-	asking(pane: number, task: string | undefined): boolean {
+	asking(isLead: (pane: number) => boolean, task: string): boolean {
 		for (const [id, to] of this.questions) {
-			if (to === pane && (this.hands.some(hand => hand.id === id) || (task !== undefined && this.topics.get(id) === task))) return true;
+			if (isLead(to) && (this.hands.some(hand => hand.id === id) || this.topics.get(id) === task)) return true;
 		}
 		return false;
 	}
 
-	// The newest steer from `pane` in this turn that expects a reply and still waits for one.
-	openSteer(pane: number): string | undefined {
-		for (let i = this.steers.length - 1; i >= 0; i -= 1) {
-			const steer = this.steers[i];
-			if (steer.from_pane === pane && steer.expects_reply && this.asks.some(item => item.id === steer.id)) return steer.id;
-		}
-		return undefined;
+	// A restart can come between a question and its answer, in either receipt order.
+	#samePane(a: number, b: number): boolean {
+		if (a === b) return true;
+		const kv = this.#replayKv?.() ?? readKv() ?? {};
+		return movedPane(a, kv).pane === movedPane(b, kv).pane;
 	}
 
 	// A request that expects this agent's reply joins `asks` until a hand answers it.
 	// The asked pane's prompt or steer that answers one of this agent's questions closes it.
 	#asked(env: PromptEnv): void {
-		if (env.reply_to !== undefined && this.questions.get(env.reply_to) === env.from_pane) this.questions.delete(env.reply_to);
+		if (env.reply_to !== undefined) {
+			const to = this.questions.get(env.reply_to);
+			if (to !== undefined && this.#samePane(to, env.from_pane)) this.questions.delete(env.reply_to);
+		}
 		if (!env.expects_reply) return;
 		this.asks = this.asks.filter(item => item.id !== env.id);
 		this.asks.push(env);
@@ -3779,6 +3978,24 @@ class Feed {
 		if (env.expects_reply) return env.id;
 		const id = env.reply_to !== undefined ? this.topics.get(env.reply_to) : undefined;
 		return id !== undefined && this.asks.some(item => item.id === id) ? id : undefined;
+	}
+
+	// A manual report can answer the original task after a clarification,
+	// or a steer that replaced a closed or cancelled task in this turn.
+	manualReport(session: string, to: number, reply: string) {
+		const env = this.promptEnv, lineage = this.lineage;
+		if (!env || !lineage || !this.asks.some(item => item.id === reply)) return;
+		const kv = readKv() ?? {};
+		const lead = movedPane(env.from_pane, kv).pane;
+		if (movedPane(to, kv).pane !== lead) return;
+		const choice = reportsTo(lineage, session, this.continues(session), kv);
+		if (choice.to !== "parent" || choice.cancelled.includes(`id:${reply}`)) return;
+		const began = this.turnTask;
+		const cancelled = choice.cancelled.includes(`id:${env.id}`) || (began !== undefined && choice.cancelled.includes(`id:${began}`));
+		if (!cancelled && began !== undefined && this.asks.some(item => item.id === began)) {
+			if (reply !== began || env.expects_reply || env.reply_to === undefined) return;
+		} else if (!this.steers.some(steer => steer.id === reply && steer.expects_reply && movedPane(steer.from_pane, kv).pane === lead)) return;
+		return { env, started_at: round3(this.turnStarted), task: reply, re_question: this.turnReQuestion };
 	}
 
 	#countCall(name: string, id: unknown): void {
@@ -3935,16 +4152,21 @@ class Feed {
 		// Newer text ends the open request; a needs_you call in this same
 		// message opens one below (transcript.luau needs_you).
 		if (NON_WS.test(said)) this.needsYou = null;
-		if (typeof message.content === "string" && message.content) this.#addItem({ k: "text", text: clip(message.content, LIMIT.stream_text) });
+		const first = this.itemsOmitted + this.items.length;
+		let block = 0;
+		const addText = (text: string) => this.#addItem({
+			k: "text", text: clip(text, LIMIT.stream_text), message: entryId ?? undefined, block: ++block,
+		});
+		if (typeof message.content === "string" && message.content) addText(message.content);
 		if (Array.isArray(message.content)) {
 			for (const item of message.content) {
 				const part = obj(item);
 				const said = narrationOf(part);
-				if (said !== null) this.#addItem({ k: "text", text: clip(said, LIMIT.stream_text) });
+				if (said !== null) addText(said);
 				else if (part?.type === "thinking") {
 					if (this.work !== null) this.work.thoughts += 1;
 					this.#addItem(thoughtItem(part));
-				} else if (part?.type === "text" && typeof part.text === "string" && part.text) this.#addItem({ k: "text", text: clip(part.text, LIMIT.stream_text) });
+				} else if (part?.type === "text" && typeof part.text === "string" && part.text) addText(part.text);
 				if (part?.type !== "toolCall" || typeof part.name !== "string") continue;
 				calls += 1;
 				const name = line(part.name, LIMIT.tool);
@@ -3991,6 +4213,16 @@ class Feed {
 					}
 				}
 			}
+		}
+		if (block && entryId === null) {
+			const end = this.itemsOmitted + this.items.length;
+			this.#pendingId(message, id => {
+				// More messages can push part of this one out before the write.
+				for (let i = Math.max(first, this.itemsOmitted); i < end; i++) {
+					const item = this.items[i - this.itemsOmitted];
+					if (item.k === "text") item.message = id;
+				}
+			});
 		}
 		const ended = endsTurn(stop, calls);
 		if (!ended) {
@@ -4164,7 +4396,8 @@ class Feed {
 			// A question opens until the asked pane answers it; its receipt (and so this record) may
 			// come after the answer, which the turn then already holds.
 			const id = hand.id, to = hand.to;
-			if (hand.expects_reply && ![this.promptEnv, ...this.steers].some(env => env?.reply_to === id && env.from_pane === to)) {
+			const answers = (env: PromptEnv | undefined) => env?.reply_to === id && this.#samePane(env.from_pane, to);
+			if (hand.expects_reply && !answers(this.promptEnv) && !this.steers.some(answers)) {
 				this.questions.delete(id);
 				this.questions.set(id, to);
 				if (this.questions.size > LIMIT.sent) this.questions.delete(this.questions.keys().next().value as string);
@@ -4191,7 +4424,12 @@ class Feed {
 				if (this.topics.size > LIMIT.sent) this.topics.delete(this.topics.keys().next().value as string);
 			}
 		}
-		if (typeof hand.reply_to === "string") this.asks = this.asks.filter(item => item.id !== hand.reply_to);
+		if (typeof hand.reply_to === "string") {
+			const turn = obj(hand.turn);
+			if (!hand.expects_reply && turn?.task === hand.reply_to && this.promptEnv !== undefined
+				&& obj(turn.env)?.id === this.promptEnv.id) this.turnTask = hand.reply_to;
+			this.asks = this.asks.filter(item => item.id !== hand.reply_to);
+		}
 	}
 
 	// A `todo` result's details: the list, unless they are not shaped like one.
@@ -4349,7 +4587,7 @@ class Feed {
 	// offers it only then. Returns whether `prediction` changed.
 	#notePrediction(entry: Obj): boolean {
 		let next = this.prediction;
-		if (entry.type === "message") {
+		if (entry.type === "message" || entry.type === "reset_boundary") {
 			next = null;
 		} else if (entry.type === "model_usage" && entry.purpose === "composer-prediction" && (entry.activeLeafId === undefined
 			|| (this.#lastMessage(str(entry.parentId)) ?? false) === this.#lastMessage(str(this.ctx.sessionManager?.getLeafId?.())))) {
@@ -4373,6 +4611,7 @@ class Feed {
 		let cursor = id === null ? undefined : obj(sm?.getEntry?.(id));
 		for (let hops = 0; cursor && hops < REPLAY_ENTRIES; hops++) {
 			if (cursor.type === "message") return str(cursor.id);
+			if (cursor.type === "reset_boundary") return null;
 			const parent = str(cursor.parentId);
 			cursor = parent === null ? undefined : obj(sm?.getEntry?.(parent));
 		}
@@ -4595,6 +4834,30 @@ class Feed {
 
 	// Write ------------------------------------------------------------------
 
+	// Under the publication lock. A heartbeat from the older pane must not
+	// take the file back just before that pane closes. Read the other writer
+	// only after a replacement, and let a silent writer expire as in Feed.fresh.
+	#mayPublish(target: string): boolean {
+		const stat = fs.statSync(target, { bigint: true, throwIfNoEntry: false });
+		if (this.#written?.path === target) {
+			if (stat && current(this.#written, stat)) return true;
+			// A writer that took the file and then left also removed the outline.
+			this.#outlineBody = undefined;
+			this.#outlinePending = true;
+		}
+		if (!stat || stat.size > MAX_BYTES) return true;
+		let other: Obj | undefined;
+		try { other = obj(JSON.parse(fs.readFileSync(target, "utf8"))); }
+		catch (err) {
+			if (err instanceof SyntaxError) return true;
+			throw err;
+		}
+		const bound = num(other?.bound_at), updated = num(other?.updated_at), pid = num(other?.pid);
+		const now = nowS();
+		return other?.writer !== WRITER || bound === null || bound <= this.boundAt || updated === null
+			|| updated > now + 1 || now - updated >= 90 || pid === null || !pidAlive(pid);
+	}
+
 	flush(heartbeat: boolean): void {
 		if (this.closed || this.starting) return;
 		const ctx = this.ctx;
@@ -4606,8 +4869,11 @@ class Feed {
 		this.#watchContextMetadata();
 		this.pollJobs();
 		const sessionId = str(sm?.getSessionId?.());
+		if (this.askFile && this.askFile.sessionId !== sessionId) this.dropAsk();
 		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
+		if (!this.#publishAsk()) return;
 		const sessionFile = str(sm?.getSessionFile?.());
+		if (this.#pendingIds) this.#resolvePendingIds();
 		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
 		if (this.#contextDirty) {
 			this.#contextDirty = false;
@@ -4617,25 +4883,24 @@ class Feed {
 		}
 		const body = this.#body(sessionId, sessionFile);
 		const target = path.join(FEED_DIR, `${sessionId}.json`);
-		if (body !== this.#lastBody || heartbeat || target !== this.#writtenPath) {
+		if (body !== this.#lastBody || heartbeat || target !== this.#written?.path) {
 			this.#seq += 1;
 			if (body !== this.#lastBody) {
 				this.#rev += 1;
 				this.#changedAt = nowS();
 			}
 			try {
-				writeAtomic(target, this.#finish(body));
+				const written = writeAtomic(target, this.#finish(body), () => this.#mayPublish(target), this.#written);
+				this.#written = written;
+				if (!written) return;
 				this.#lastBody = body;
-				if (this.#writtenPath !== undefined && this.#writtenPath !== target) {
-					removeQuietly(this.#writtenPath);
-					for (const file of sideFiles(this.#writtenPath)) removeQuietly(file);
-				}
-				this.#writtenPath = target;
 			} catch (err) {
+				if (this.#deferBusy(err)) return;
 				report(this.pi, "write", err);
 			}
 		}
-		if (this.#outlinePending && this.#writtenPath === target) {
+		this.#busyFlushes = 0;
+		if (this.#outlinePending && this.#written?.path === target) {
 			this.#outlinePending = false;
 			this.outlineDirty();
 		}
@@ -4644,9 +4909,9 @@ class Feed {
 	}
 
 	// Stops this binding's timers and hands back its file, which stays.
-	retire(): string | undefined {
-		const written = this.#writtenPath;
-		this.#writtenPath = undefined;
+	retire(): Publication | undefined {
+		const written = this.#written;
+		this.#written = undefined;
 		this.close();
 		return written;
 	}
@@ -4666,11 +4931,8 @@ class Feed {
 		this.#jobTimer = undefined;
 		this.#watchTimer = undefined;
 		this.#inboxTimer = undefined;
-		if (this.#writtenPath !== undefined) {
-			removeQuietly(this.#writtenPath);
-			for (const file of sideFiles(this.#writtenPath)) removeQuietly(file);
-		}
-		this.#writtenPath = undefined;
+		if (this.#written) removePublication(this.#written);
+		this.#written = undefined;
 		this.dropAsk();
 		// Once: a later binding of this process has the folder then.
 		if (this.guarded) {
@@ -4858,6 +5120,36 @@ class Feed {
 		return changed;
 	}
 
+	// Live messages can reach us before omp appends their entries. Match the
+	// actual message objects on the next write, never by time or text. If the
+	// session manager returns a copy, leave the optional id out.
+	#pendingId(message: Obj, assign: (id: string) => void): void {
+		const pending = this.#pendingIds ??= { byMessage: new WeakMap<Obj, (id: string) => void>(), count: 0 };
+		pending.byMessage.set(message, assign);
+		pending.count++;
+	}
+
+	#resolvePendingIds(): void {
+		const pending = this.#pendingIds;
+		this.#pendingIds = undefined;
+		if (!pending) return;
+		const sm = this.ctx.sessionManager;
+		try {
+			let entry = obj(sm?.getLeafEntry?.());
+			for (let hops = 0; entry && hops < 40; hops++) {
+				const message = entry.type === "message" ? obj(entry.message) : undefined;
+				const assign = message && pending.byMessage.get(message);
+				if (message && assign && typeof entry.id === "string" && entry.id) {
+					assign(entry.id);
+					pending.byMessage.delete(message);
+					if (--pending.count === 0) return;
+				}
+				const parent = str(entry.parentId);
+				entry = parent !== null ? obj(sm?.getEntry?.(parent)) : undefined;
+			}
+		} catch {}
+	}
+
 	// The session entry id of the last ended turn (what the transcript reader
 	// keys turns on): omp persists the message after `message_end`, so look it
 	// up from the leaf at write time.
@@ -4905,6 +5197,9 @@ class Feed {
 		// `/clear` keeps the entries before it on the branch: the conversation
 		// starts at its boundary.
 		const boundary = branch.findLastIndex(entry => obj(entry)?.type === "reset_boundary");
+		// A new run can start before the host sees the empty turn. Keep the
+		// branch's boundary even when it predates the replay window.
+		if (boundary >= 0) this.#resetAt = isoToS(obj(branch[boundary])?.timestamp) ?? undefined;
 		const from = Math.max(0, boundary, branch.length - REPLAY_ENTRIES);
 		// The newest to-do list before the window, so a long turn keeps it.
 		for (let i = from - 1; i >= 0; i -= 1) {
@@ -4931,6 +5226,9 @@ class Feed {
 			const entry = obj(entries[i]);
 			if (!entry) continue;
 			if (entry !== branch[next]) {
+				// A delayed prediction names the active leaf. Ordinary usage
+				// from an unselected branch is never a prediction for this one.
+				if (entry.type === "model_usage" && entry.activeLeafId !== undefined) this.#notePrediction(entry);
 				if (entry.type === "model_usage" && typeof entry.parentId === "string" && owners.has(entry.parentId)) {
 					this.#applyRefresh(entry);
 					if (typeof entry.id === "string") owners.add(entry.id);
@@ -4947,7 +5245,7 @@ class Feed {
 			} else if (entry.type === "custom_message") {
 				owners.clear();
 				this.#refresh = null;
-				this.#foldCustom(entry, at);
+				this.#foldCustom(entry, at, str(entry.id));
 			} else if (entry.type === "compaction") {
 				owners.clear();
 				this.compaction(at);
@@ -4973,6 +5271,9 @@ class Feed {
 				// The report's own id: the lead's answer to it asks nothing (`turn.re_question`).
 				const reported = str(data?.id);
 				if (reported !== null && ENVELOPE_ID.test(reported)) this.remember(reported, false);
+				// The request that the report answered is the one its turn worked on.
+				if (answered !== null && ENVELOPE_ID.test(answered) && this.promptEnv !== undefined
+					&& str(obj(obj(data?.turn)?.env)?.id) === this.promptEnv.id) this.turnTask = answered;
 			} else if (entry.type === "model_usage") this.#applyRefresh(entry);
 			else if (entry.type === "reset_boundary") {
 				this.cache = null;
@@ -5079,6 +5380,7 @@ class Feed {
 			pane: /^[0-9]+$/.test(process.env.TERN_PANE ?? "") ? Number(process.env.TERN_PANE) : null,
 			omp_version: bounded(this.version, 64),
 			bound_at: round3(this.boundAt),
+			reset_at: this.#resetAt,
 			// Senders write messages to this session's inbox only when this is set (FEED.md §9):
 			// omp 19.1 is the first whose sendUserMessage takes an aside from an agent. An older
 			// one would give a message to the model as the user's steer.
@@ -5092,7 +5394,7 @@ class Feed {
 				.map(key => createHash("sha256").update(key).digest("hex").slice(0, 12)) } : null,
 			compacting: this.compacting,
 			retrying: this.retrying,
-			sends: this.#sends,
+			sends: this.#retiredSends.size === 0 ? this.#sends : this.#sends.filter(send => !this.#retiredSends.has(send)),
 			guard: this.guarded ? GUARD_VERSION : undefined,
 			compactions: this.#compactions,
 			// null: no session file, so no topics to watch (FEED.md §4.13).
@@ -5122,6 +5424,7 @@ class Feed {
 				re_question: this.turnReQuestion ?? null,
 				steers: this.steers.map(steer => ({ ...steer })),
 				prompt: this.prompt,
+				prompt_id: bounded(this.#promptId, RESTORE_FROM_BYTES) ?? undefined,
 				answers: this.answers ?? [],
 				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
 				answers_after: this.answersAfter,
@@ -5149,7 +5452,7 @@ class Feed {
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
 			},
 			dialog: this.dialog,
-			ask_file: this.askFile !== null && this.askFile.path === path.join(FEED_DIR, `${sessionId}.ask`)
+			ask_file: this.askFile?.file && this.askFile.sessionId === sessionId
 				? { call: this.askFile.call, bytes: this.askFile.bytes, ...(this.askFile.cell !== null ? { cell: this.askFile.cell } : {}) }
 				: null,
 			tool: this.tool
@@ -5344,9 +5647,56 @@ type FeedDoc = {
 
 let dirReady = false;
 
+// As in history.ts, SQLite holds a kernel lock, not a lease to reclaim on
+// crash. One empty file covers the folder; only final renames and ownership
+// checks run inside it, never the body write or recursive history removal.
+function publicationLock<T>(run: () => T): T {
+	const db = new Database(path.join(FEED_DIR, ".publication.db"));
+	try {
+		db.run("PRAGMA busy_timeout = 25");
+		db.run("BEGIN EXCLUSIVE");
+		return run();
+	} finally {
+		db.close();
+	}
+}
+
+type Publication = { path: string; stat: fs.BigIntStats };
+
+function current(file: Publication, stat = fs.statSync(file.path, { bigint: true, throwIfNoEntry: false })): boolean {
+	return stat !== undefined && stat.dev === file.stat.dev && stat.ino === file.stat.ino && stat.ctimeNs === file.stat.ctimeNs;
+}
+
+// Detach the old tree before giving up the lock. A new history writer can
+// now use the original name while deletion of the old pages finishes.
+function removeHistory(folder: string): void {
+	if (!fs.existsSync(folder)) return;
+	const old = path.join(FEED_DIR, `.history-${randomBytes(8).toString("hex")}.${process.pid}.tmp`);
+	fs.renameSync(folder, old);
+	void fs.promises.rm(old, { recursive: true, force: true }).catch(() => {});
+}
+
+function removePublicationLocked(file: Publication): void {
+	if (!current(file)) return;
+	fs.unlinkSync(file.path);
+	if (!file.path.endsWith(".json")) return;
+	const session = path.basename(file.path, ".json");
+	if (!session || session === "." || session === "..") return;
+	try {
+		for (const ext of SIDE_FILES) fs.rmSync(path.join(FEED_DIR, session + ext), { force: true });
+		removeHistory(path.join(FEED_DIR, "history", session));
+	} catch { /* The feed is gone. A sweep can collect orphaned side files. */ }
+}
+
+function removePublication(file: Publication): void {
+	try {
+		publicationLock(() => removePublicationLocked(file));
+	} catch { /* A sweep can collect files left at shutdown. */ }
+}
+
 // temp file + rename in the same directory: a reader sees the old or the new
 // file whole, never a partial one. Mode 0600 in a 0700 directory.
-function writeAtomic(target: string, text: string): void {
+function writeAtomic(target: string, text: string, allowed?: () => boolean, previous?: Publication): Publication | undefined {
 	const temp = path.join(FEED_DIR, `.${path.basename(target)}.${process.pid}.tmp`);
 	try {
 		if (!dirReady) {
@@ -5360,7 +5710,19 @@ function writeAtomic(target: string, text: string): void {
 		} finally {
 			fs.closeSync(fd);
 		}
-		fs.renameSync(temp, target);
+		const written = publicationLock(() => {
+			let next: Publication | undefined;
+			if (!allowed || allowed()) {
+				fs.renameSync(temp, target);
+				next = { path: target, stat: fs.statSync(target, { bigint: true }) };
+			}
+			// A switch also leaves the previous session when another pane owns
+			// the destination. Never release the lock between the two operations.
+			if (previous && previous.path !== target) removePublicationLocked(previous);
+			return next;
+		});
+		if (!written) removeQuietly(temp);
+		return written;
 	} catch (err) {
 		// The folder may be gone: make it again on the next write.
 		removeQuietly(temp);
@@ -5384,10 +5746,17 @@ async function sweep(): Promise<void> {
 		for (const name of await fs.promises.readdir(FEED_DIR)) {
 			const file = path.join(FEED_DIR, name);
 			try {
-				let pid: number | null = null;
-				if (name.endsWith(".tmp")) pid = num(Number(/\.(\d+)\.tmp$/.exec(name)?.[1]));
-				else if (name.endsWith(".json")) pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid);
-				if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(file, { force: true });
+				if (name.endsWith(".tmp")) {
+					const pid = num(Number(/\.(\d+)\.tmp$/.exec(name)?.[1]));
+					if (pid !== null && pid !== process.pid && !pidAlive(pid)) {
+						await fs.promises.rm(file, { force: true, recursive: name.startsWith(".history-") });
+					}
+				} else if (name.endsWith(".json") || name.endsWith(".ask")) {
+					const stat = await fs.promises.stat(file, { bigint: true });
+					if (stat.size > (name.endsWith(".ask") ? ASK_FILE_BYTES : MAX_BYTES)) continue;
+					const pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid);
+					if (pid !== null && pid !== process.pid && !pidAlive(pid)) removePublication({ path: file, stat });
+				}
 			} catch {}
 		}
 	} catch {}
@@ -5398,23 +5767,18 @@ async function sweep(): Promise<void> {
 		for (const name of await fs.promises.readdir(FEED_DIR)) {
 			if (name.startsWith(".")) continue;
 			const file = path.join(FEED_DIR, name);
-			const side = SIDE_FILES.find(ext => name.endsWith(ext));
-			if (side !== undefined) {
-				if (!fs.existsSync(path.join(FEED_DIR, `${name.slice(0, -side.length)}.json`))) await fs.promises.rm(file, { force: true }).catch(() => {});
-				continue;
-			}
-			if (!name.endsWith(".ask")) continue;
-			let pid: number | null = null;
-			try { pid = num(obj(JSON.parse(await fs.promises.readFile(file, "utf8")))?.pid); } catch {}
-			const orphan = !fs.existsSync(path.join(FEED_DIR, `${name.slice(0, -4)}.json`));
-			if (orphan || (pid !== null && pid !== process.pid && !pidAlive(pid))) await fs.promises.rm(file, { force: true }).catch(() => {});
+			const side = name.endsWith(".ask") ? ".ask" : SIDE_FILES.find(ext => name.endsWith(ext));
+			if (side === undefined) continue;
+			const feed = path.join(FEED_DIR, `${name.slice(0, -side.length)}.json`);
+			if (!fs.existsSync(feed)) publicationLock(() => { if (!fs.existsSync(feed)) removeQuietly(file); });
 		}
 	} catch {}
 	// The conversation of a session with no feed file goes too.
 	try {
 		const root = path.join(FEED_DIR, "history");
 		for (const session of await fs.promises.readdir(root)) {
-			if (!fs.existsSync(path.join(FEED_DIR, `${session}.json`))) await fs.promises.rm(path.join(root, session), { recursive: true, force: true }).catch(() => {});
+			const feed = path.join(FEED_DIR, `${session}.json`);
+			if (!fs.existsSync(feed)) publicationLock(() => { if (!fs.existsSync(feed)) removeHistory(path.join(root, session)); });
 		}
 	} catch {}
 	// What Simul said to an omp that is gone (FEED.md §4.17).
@@ -5572,17 +5936,25 @@ export default function simulFeed(pi: FeedApi) {
 	// report passes `ready`, its last check right before the message goes,
 	// with the session that the receiving pane runs then; the report goes
 	// nowhere when that check fails.
-	type Ready = (session: string, id: string, woken: boolean) => boolean;
+	// Without an id, check before waking a pane but commit nothing yet.
+	type Ready = (session: string, id: string | undefined, woken: boolean) => boolean;
 	let sendMessage: ((params: MessageArgs, ready: Ready) => Promise<unknown>) | undefined;
 	if (pi.registerTool && pi.zod) {
 		const z = pi.zod;
 		const senderTitle = (panes: Obj[], from: string) => clip(str(panes.find(pane => String(pane.pane) === from)?.title) ?? pi.getSessionName?.() ?? `Pane ${from}`, 200);
-		const deliver = async (params: MessageArgs, ready: Ready | undefined, signal?: AbortSignal) => {
+		const deliver = async (params: MessageArgs, ready: Ready | undefined, signal?: AbortSignal, ctx = feed?.ctx) => {
 			const from = process.env.TERN_PANE;
 			if (!from || !/^[0-9]+$/.test(from)) throw new Error("message requires a Tern pane (TERN_PANE is missing).");
 			if (!/^[0-9]+$/.test(params.to) || !Number.isSafeInteger(Number(params.to)) || Number(params.to) <= 0)
 				throw new Error(`simul_message.to must be a positive pane id.${remoteChoices()}`);
 			if (params.reply_to !== undefined && !ENVELOPE_ID.test(params.reply_to)) throw new Error("Invalid simul_message reply_to id.");
+			const sessionId = str(ctx?.sessionManager?.getSessionId?.());
+			const sender = sessionId !== null && sessionId !== "." && sessionId !== ".." && /^[A-Za-z0-9._-]{1,128}$/.test(sessionId) ? sessionId : undefined;
+			// Preserve this turn, not one that starts during delivery. Only
+			// the parent, or the session that stands for it, can receive this report.
+			const parent = feed?.lineage?.parent_session;
+			const turn = !ready && params.expects_reply !== true && params.reply_to !== undefined && sender !== undefined
+				? feed?.manualReport(sender, Number(params.to), params.reply_to) : undefined;
 			const panes = await inspect(true, signal);
 			const target = panes.find(pane => String(pane.pane) === params.to);
 			if (target === undefined) {
@@ -5639,6 +6011,7 @@ export default function simulFeed(pi: FeedApi) {
 					throw new NotSent(`Tern hibernated the agent in pane ${params.to} and its session file names no session, so the message was not sent.`);
 				}
 				if (signal?.aborted) throw new NotSent("Message cancelled before delivery.");
+				if (ready && !ready(receiver.session, undefined, true)) return undefined;
 				try { await wake(params.to, signal); }
 				catch (err) {
 					if (signal?.aborted) throw new NotSent("Message cancelled before delivery.");
@@ -5654,8 +6027,8 @@ export default function simulFeed(pi: FeedApi) {
 			}
 			if (signal?.aborted) throw new Error("Message cancelled before delivery.");
 			if (ready && !ready(receiver.session, id, wokeAt !== undefined)) return undefined;
-			const file = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
-				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text });
+			const { file, mark } = postToInbox(receiver, { id, from_pane: Number(from), from_title: senderTitle(panes, from), kind, expects_reply: expects,
+				...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }), body: params.text }, sender);
 			// A woken omp needs as long to start as a spawned one.
 			const within = wokeAt === undefined ? 3000 : SPAWN_TAKE_MS;
 			let outcome = await inboxReceipt(receiver.feedFile, file, id, signal, within);
@@ -5683,13 +6056,16 @@ export default function simulFeed(pi: FeedApi) {
 					awake = true;
 					break;
 				}
+				if (mark !== undefined) removeQuietly(mark);
 				const why = pane === undefined ? "the pane closed" : pane.exited != null ? "its omp ended" : `it is still hibernated after ${TERN_WAKE_MS / 1000} s`;
 				throw new NotSent(`Tern hibernated the agent in pane ${params.to} and could not wake it (${why}), so the message was not sent.`);
 			}
 			if (outcome.kind === "refused") {
+				if (mark !== undefined) removeQuietly(mark);
 				throw new Error(`Pane ${params.to} did not take message ${id}: ${outcome.reason}. `
 					+ `Check the pane (tern capture ${params.to}) before you send it again.`);
 			}
+			if (sender !== undefined && params.reply_to !== undefined) removeQuietly(requestMark(sender, receiver.session, params.reply_to));
 			const sentence = outcome.kind === "started"
 				? `Sent message ${id} to pane ${params.to}; it started.`
 				: outcome.kind === "queued"
@@ -5700,6 +6076,7 @@ export default function simulFeed(pi: FeedApi) {
 			const receipt = awake ? `${sentence} Tern had hibernated that agent and woke it.` : sentence;
 			return { content: [{ type: "text", text: receipt }],
 				details: { id, to: Number(params.to), expects_reply: expects, delivered: outcome.kind === "started",
+					...(turn !== undefined && parent !== undefined && leads(receiver.session, parent) ? { turn } : {}),
 					...(params.reply_to === undefined ? {} : { reply_to: params.reply_to }) } };
 		};
 		pi.registerTool<MessageArgs>({
@@ -5712,7 +6089,7 @@ export default function simulFeed(pi: FeedApi) {
 				expects_reply: z.boolean().optional().default(false), reply_to: z.string().optional() }),
 			execute: async (callId: string, params: MessageArgs, signal?: AbortSignal, _update?: unknown, ctx?: FeedCtx) => {
 				requireMainAgent("simul_message", ctx);
-				return handed(await deliver(params, undefined, signal), callId, ctx);
+				return handed(await deliver(params, undefined, signal, ctx), callId, ctx);
 			},
 		});
 		sendMessage = (params: MessageArgs, ready: Ready) => deliver(params, ready);
@@ -5989,6 +6366,8 @@ export default function simulFeed(pi: FeedApi) {
 					const folder = path.join(INBOX_DIR, session);
 					fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
 					fs.renameSync(path.join(SPAWN_INBOX, `${spawn.spawn_id}.json`), path.join(folder, `${"0".repeat(15)}${inboxName(spawn.spawn_id).slice(15)}`));
+					// The worker's session is known now, before its first feed.
+					if (spawn.reports_to === "parent") markRequest(session, spawn.parent_session, spawn.spawn_id);
 				} catch (err) { if (obj(err)?.code !== "ENOENT") report(pi, "first prompt", err); }
 			}
 		}
@@ -6480,38 +6859,45 @@ export default function simulFeed(pi: FeedApi) {
 			const forked = f.continues(session);
 			const failed = last.stop === "error";
 			const key = failed ? `${env.id}:failed` : env.id;
-			// The request the report answers: the request the turn began on (`turnTask`, fixed then),
-			// or, once this turn answered that, the parent's newest steer that still waits for a reply,
-			// else `Feed.task`. Open while no hand has answered it yet (`Feed.asks`).
-			// The parent's pane: another one than the envelope names once a restart moved it.
-			const lead = movedPane(env.from_pane).pane;
-			const reportTask = (): string | undefined => {
+			const kv = readKv() ?? {};
+			const lead = movedPane(env.from_pane, kv).pane;
+			const isLead = (pane: number) => pane === lead || movedPane(pane, kv).pane === lead;
+			let choice = reportsTo(lineage, session, forked, kv);
+			// Prefer the open task, then the newest open steer from the lead.
+			// A leave cancels a request, not a later request in the same turn.
+			// null means cancelled: never send that result as an unlinked report.
+			const reportTask = (): string | null | undefined => {
 				const began = f.turnTask;
-				const open = began !== undefined && f.asks.some(item => item.id === began) ? undefined : f.openSteer(lead) ?? f.openSteer(env.from_pane);
-				return open ?? f.task();
+				let cancelled = choice.cancelled.includes(`id:${env.id}`) || (began !== undefined && choice.cancelled.includes(`id:${began}`));
+				if (!cancelled && began !== undefined && f.asks.some(item => item.id === began)) return began;
+				for (let i = f.steers.length - 1; i >= 0; i -= 1) {
+					const steer = f.steers[i];
+					if (!steer.expects_reply || !isLead(steer.from_pane) || !f.asks.some(item => item.id === steer.id)) continue;
+					if (!choice.cancelled.includes(`id:${steer.id}`)) return steer.id;
+					cancelled = true;
+				}
+				return cancelled ? null : f.task();
 			};
-			// A message to the parent since its newest steer stands in for the report only when it
-			// leaves no request open, or when the worker waits for the parent's answer to a question:
-			// a status message that leaves the request open is no reply, and placement would find
-			// the worker silent.
-			const toldParent = (task: string | undefined) => (lead === env.from_pane || f.openSteer(lead) === undefined || f.messaged(lead, failureReports))
-				&& [env.from_pane, lead].some(pane => f.messaged(pane, failureReports)
-					&& (task === undefined || f.asking(pane, task) || !f.asks.some(item => item.id === task)));
 			// Rechecked after each wait: omp went on, the turn changed or reported, or it messaged the parent
 			// since the parent's newest steer. Returns why the report is stale, else undefined.
-			const stale = (): string | undefined => {
+			const stale = (task: string | null | undefined): string | undefined => {
 				if (f.closed) return "feed closed";
 				if (f.agentActive) return "agent active";
 				if (ctx?.hasPendingMessages?.() === true) return "messages pending";
 				if (f.promptEnv?.id !== env.id) return "turn changed";
 				if (f.last !== last) return "last message changed";
 				if (reportedTurns.has(key)) return "already reported";
-				if (toldParent(reportTask())) return "already messaged the parent";
+				if (choice.to !== "parent") return "reports to the user";
+				if (task === null) return "request cancelled";
+				// A status that leaves the task open stands in for no report unless
+				// the worker still waits for the lead to answer a question.
+				if (f.messaged(isLead, failureReports) && (task === undefined || f.asking(isLead, task) || !f.asks.some(item => item.id === task)))
+					return "already messaged the parent";
 				return undefined;
 			};
 			if (!failed && last.stop !== "stop") return skip(`stop reason ${last.stop}`);
 			if (!failed && last.raw.trim() === "") return skip("empty text");
-			const first = stale();
+			const first = stale(reportTask());
 			if (first !== undefined) return skip(first);
 			if (failed) {
 				// omp may retry the request: give it time to say so, and send nothing while it retries.
@@ -6521,12 +6907,10 @@ export default function simulFeed(pi: FeedApi) {
 				await promise;
 				if (f.retrying) return skip("retrying");
 				if (f.retryCancelled) return skip("retry cancelled");
-				const later = stale();
+				choice = reportsTo(lineage, session, forked);
+				const later = stale(reportTask());
 				if (later !== undefined) return skip(later);
 			}
-			const choice = reportsTo(lineage, session, forked);
-			if (choice.to !== "parent") return skip("reports to the user");
-			if (choice.cancelled.includes(`id:${env.id}`)) return skip("request cancelled");
 			// Say here that the lead did not get it.
 			const lost = (err: unknown) => {
 				pi.sendMessage?.({ customType: "simul-report", display: true,
@@ -6535,13 +6919,14 @@ export default function simulFeed(pi: FeedApi) {
 			};
 			const panes = await inspect(true).catch(err => {
 				// A turn that went on keeps its report for its new end.
-				if (stale() === undefined) lost(err);
+				if (stale(reportTask()) === undefined) lost(err);
 				throw err;
 			});
 			const sender = panes.find(pane => num(pane.pane) === lead);
 			if (sender === undefined || !isOmp(sender)) return skip("sender pane not found");
 			if (!leads(sessionOfFile(sender.omp_session_file), lineage.parent_session)) return skip("sender pane runs another session");
-			const checked = stale();
+			const task = reportTask();
+			const checked = stale(task);
 			if (checked !== undefined) return skip(checked);
 			if (failed && f.retryCancelled) return skip("retry cancelled");
 			const pane = process.env.TERN_PANE;
@@ -6550,10 +6935,7 @@ export default function simulFeed(pi: FeedApi) {
 			const text = !failed ? said : simulNote(`This turn failed before it sent a result. omp's error: ${last.error ?? "none given"}. `
 				+ `Pane ${pane} shows the whole turn. Use simul_message to ask that agent to retry or to go on, or tell the user if only the user can fix the cause `
 				+ `(a sign-in, a quota, an outage).`) + (last.raw.trim() === "" ? "" : `\nIts last text:\n${said}`);
-			const task = reportTask();
-			const replyTo = task !== undefined && !choice.cancelled.includes(`id:${task}`) ? task : undefined;
-			// A cancelled request leaves nothing open for the report to answer.
-			if (replyTo === undefined && toldParent(undefined)) return skip("already messaged the parent");
+			const replyTo = task ?? undefined;
 			const to = String(lead);
 			// The last check, right before the message goes (the delivery reads the pane list again):
 			// the lead's pane still runs the lead, the report still answers the same request, your
@@ -6563,7 +6945,7 @@ export default function simulFeed(pi: FeedApi) {
 			// wait, so an answer that comes during it still finds it.
 			let refused = false;
 			// What `ready` marked answered, for a woken lead that never got the report.
-			let answered: { at: number; ask: (typeof f.asks)[number] } | undefined;
+			let answered: { at: number; ask: (typeof f.asks)[number]; task: string | undefined } | undefined;
 			let entry: Obj | undefined; // the `REPORTED` entry not written yet
 			const writeReported = () => {
 				if (entry !== undefined && str(ctx?.sessionManager?.getSessionId?.()) === session) pi.appendEntry?.(REPORTED, entry);
@@ -6571,29 +6953,35 @@ export default function simulFeed(pi: FeedApi) {
 			};
 			const refusal = (receiver: string): string | undefined => {
 				if (!leads(receiver, lineage.parent_session)) return "receiver pane runs another session";
-				const why = stale();
+				choice = reportsTo(lineage, session, forked);
+				const current = reportTask();
+				const why = stale(current);
 				if (why !== undefined) return why;
-				if (reportTask() !== task) return "request changed";
-				const now = reportsTo(lineage, session, forked);
-				if (now.to !== "parent") return "reports to the user";
-				if (now.cancelled.includes(`id:${env.id}`) || (replyTo !== undefined && now.cancelled.includes(`id:${replyTo}`))) return "request cancelled";
+				if (current !== task) return "request changed";
 				if (failed && f.retryCancelled) return "retry cancelled";
 				return undefined;
 			};
-			const ready = (receiver: string, id: string, woken: boolean) => {
+			const ready: Ready = (receiver, id, woken) => {
 				const why = refusal(receiver);
 				if (why !== undefined) {
 					refused = true;
 					skip(why);
 					return false;
 				}
+				if (id === undefined) return true;
 				reportedTurns.add(key);
 				f.remember(id, false);
 				if (failed) f.failedSeq = ++f.seq;
 				const at = replyTo === undefined ? -1 : f.asks.findIndex(item => item.id === replyTo);
 				if (at >= 0) {
-					answered = { at, ask: f.asks[at] };
+					answered = { at, ask: f.asks[at], task: f.turnTask };
 					f.asks = f.asks.toSpliced(at, 1);
+				}
+				// Readers match the report with the request it answers, not with
+				// one that a leave cancelled or an earlier reply closed.
+				if (replyTo !== undefined && replyTo !== f.turnTask) {
+					f.turnTask = replyTo;
+					f.dirty();
 				}
 				entry = { id, to: lead, ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
 					turn: { env: f.promptEnv, started_at: round3(f.turnStarted), ...(f.turnTask !== undefined ? { task: f.turnTask } : {}),
@@ -6612,6 +7000,7 @@ export default function simulFeed(pi: FeedApi) {
 				// The lead's request is open again.
 				else if (answered !== undefined && !f.closed && str(ctx?.sessionManager?.getSessionId?.()) === session) {
 					f.asks = f.asks.toSpliced(answered.at, 0, answered.ask);
+					if (f.promptEnv?.id === env.id) f.turnTask = answered.task;
 					f.dirty();
 				}
 				lost(err);
@@ -6737,13 +7126,23 @@ export default function simulFeed(pi: FeedApi) {
 	// idle omp) comes with the prompt too. The lineage is the prompt's own
 	// session's: a switch replays the feed later. Returns the note and whom
 	// the worker reports to, or undefined.
-	const crewAtPrompt = async (f: Feed, session: string, ctx: FeedCtx | undefined): Promise<{ to: To; text: string } | undefined> => {
+	const crewAtPrompt = async (f: Feed, session: string, ctx: FeedCtx | undefined, resent?: PromptEnv): Promise<{ to: To; text: string } | undefined> => {
 		const lineage = lineageIn(ctx?.sessionManager) ?? (f.spawned !== undefined && f.spawned.session === session ? f.spawned.lineage : null);
 		if (lineage === null) return undefined;
+		if (resent !== undefined && (resent.id !== lineage.spawn_id || resent.from_pane !== lineage.parent_pane)) return undefined;
 		const kv = readKv();
 		if (kv === undefined) return undefined;
 		const forked = f.continues(session);
-		let to = reportsTo(lineage, session, forked, kv).to;
+		const choice = reportsTo(lineage, session, forked, kv);
+		let to = choice.to;
+		// Edit & resend restores the spawn prompt, including its original
+		// reporting instructions. Correct them without changing the crew.
+		if (resent !== undefined) {
+			const text = to === "user" ? "You report to the user now. Ignore the earlier instruction to send your questions or result to the lead."
+				: choice.cancelled.includes(`id:${resent.id}`) ? "You report to your lead now, but this request was cancelled. Do not send its result to the lead."
+				: "You report to your lead now.";
+			return { to, text };
+		}
 		let left = false;
 		let panes: Obj[] | undefined;
 		const mark = obj(obj(obj(kv.links_v1)?.released)?.[session]);
@@ -6869,20 +7268,27 @@ export default function simulFeed(pi: FeedApi) {
 			const at = typed.findLastIndex(text => prompt.includes(text.slice(0, 80)));
 			if (at < 0) return undefined;
 			typed.splice(0, at + 1);
-			if (ENVELOPE.test(prompt) || PREFIX.test(prompt)) return undefined;
+			if (PREFIX.test(prompt)) return undefined;
+			const resent = promptEnv(prompt);
+			if (resent === undefined && ENVELOPE.test(prompt)) return undefined;
 			const session = str(ctx?.sessionManager?.getSessionId?.());
 			if (session === null) return undefined;
 			const notes: string[] = [];
 			let customType = "tern-radar-workers";
 			let carried: To | undefined;
 			try {
-				const said = feed === undefined || feed.closed ? undefined : await crewAtPrompt(feed, session, ctx);
+				const said = feed === undefined || feed.closed ? undefined : await crewAtPrompt(feed, session, ctx, resent);
+				if (resent !== undefined) return said === undefined ? undefined
+					: { message: { customType: "tern-radar-crew", display: true, content: simulNote(said.text) } };
 				if (said !== undefined) {
 					notes.push(said.text);
 					customType = "tern-radar-crew";
 					carried = said.to;
 				}
-			} catch (err) { report(pi, "leave by prompt", err); }
+			} catch (err) {
+				report(pi, "leave by prompt", err);
+				if (resent !== undefined) return undefined;
+			}
 			try {
 				const workers = openWorkers(session);
 				const panes = workers.length === 0 ? [] : await inspect(false, AbortSignal.timeout(PROMPT_INSPECT_MS));

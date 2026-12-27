@@ -60,6 +60,14 @@ function Shapes.row_folder(item: string): string?
 	return string.match(string.sub(item, first :: number, last), "^layer:[^:]+:(/.*)$")
 end
 
+-- A native row's menu sends its label and row id separately. The keyboard
+-- menu needs the same folder in the action itself, not the table's first row.
+function Shapes.row_menu(item: string): { any }?
+	local cwd = Shapes.row_folder(item)
+	if cwd == nil then return nil end
+	return { { id = "page-at=top:" .. cwd, label = Shapes.PAGE_MENU } }
+end
+
 -- The class of a node whose tap shows only on the Mac (LayerAct.mac_only):
 -- the phone draws it without a tap (projects.css `is-mac`).
 function Shapes.mac(act: string?, kind: string?, layer: string?): string

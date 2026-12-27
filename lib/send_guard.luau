@@ -17,7 +17,7 @@ local Guard = {}
 -- (C.TIME.receipt_timeout_s), so a refusal always finds the card waiting.
 Guard.UNTIL_S = 50
 
-export type Want = { id: string, session: string, fp: string, loose: string? }
+export type Want = { id: string, session: string, fp: string, loose: string?, pid: number? }
 
 -- Whether the decoded feed file `value` is a fresh one of an omp in `pane`.
 local function writes(value: any, pane: number, now: number): boolean
@@ -38,8 +38,9 @@ end
 
 -- The pane's newest feed file of this machine: omp's feed has the new
 -- session's name some seconds before Tern does. `any_omp`: also of one that
--- keeps no text back.
-function Guard.by_pane(api: any, pane: number, now: number, any_omp: boolean?): any?
+-- keeps no text back. With Tern's current pid, a fresh file left by an
+-- earlier process in the same pane cannot stand for the new one.
+function Guard.by_pane(api: any, pane: number, now: number, any_omp: boolean?, pid: number?): any?
 	local best: any = nil
 	local ok, names = pcall(api.fs.list, Feed.dir(api))
 	for _, name in if ok and type(names) == "table" then names else {} do
@@ -48,7 +49,10 @@ function Guard.by_pane(api: any, pane: number, now: number, any_omp: boolean?): 
 		local read, raw = pcall(api.fs.read, Feed.dir(api) .. "/" .. name, 65536)
 		if not read or type(raw) ~= "string" or string.find(raw, string.format("\"pane\":%d[^%%d]", pane)) == nil then continue end
 		local decoded, value = pcall(api.json.decode, raw)
-		if decoded and (if any_omp then writes(value, pane, now) else guarded(value, pane, now) ~= nil) and (best == nil or value.updated_at > best.updated_at) then best = value end
+		if decoded and (if any_omp then writes(value, pane, now) else guarded(value, pane, now) ~= nil)
+			and (pid == nil or value.pid == pid) and (best == nil or value.updated_at > best.updated_at) then
+			best = value
+		end
 	end
 	return best
 end
@@ -59,8 +63,11 @@ end
 -- the feed that omp's receipt for it comes in; nil when that omp has no guard.
 function Guard.expect(api: any, value: any, pane: number, want: Want): ((() -> ())?, string?)
 	local now = os.time()
-	if guarded(value, pane, now) == nil then value = Guard.by_pane(api, pane, now) end
 	local pid = guarded(value, pane, now)
+	if pid == nil or (want.pid ~= nil and pid ~= want.pid) then
+		value = Guard.by_pane(api, pane, now, false, want.pid)
+		pid = if value ~= nil then value.pid else nil
+	end
 	if pid == nil then return nil, nil end
 	local name = string.gsub(want.id, "[^%w]", "-")
 	local file = string.format("%s/expect/%d/%015d-%s.json", Feed.dir(api), pid, now * 1000, name)

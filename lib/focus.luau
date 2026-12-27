@@ -15,8 +15,8 @@
 -- 3. A stale export has no focus key. Repository discovery uses spheres
 --    with a projects folder.
 -- 4. Only a poll calls Spheres.which, cached by cwd + the main-checkout
---    anchor from project_of/simul.repo. Spheres file content changes clear the
---    cache. A quiet poll and a render make zero calls. Remote agents have
+--    anchor from project_of/simul.repo. Spheres file content or resolved policy
+--    changes clear the cache. A quiet poll and a render make zero calls. Remote agents have
 --    no spheres: spheres file paths describe this Mac, not another host's disk.
 -- 5. Schema 3 live exports include the Focus mode and view when known.
 --    Every queue item names its display sphere or has an empty list for Other.
@@ -151,6 +151,9 @@ local F = {}
 
 F.current = nil :: any
 local spheres_file_key: string? = nil
+-- Sphere links resolve after the first read, so the policy can change while the text stays.
+local policy_key: string? = nil
+local policy_present = false
 local which_cache: { [string]: { string } } = {}
 type FolderHit = { names: { string }, counterpart: string?, source: string? }
 local folder_cache: { [string]: FolderHit } = {}
@@ -224,9 +227,9 @@ function F.memberships(agents: { any }, io: any?, locals: { [number]: boolean }?
 	home = home or io.getenv("HOME") or ""
 	view = view or Store.view(io, {}, home)
 	local reg, key = view.reg, view.text
-	local spheres_file_changed = key ~= spheres_file_key
+	local spheres_file_changed = key ~= spheres_file_key or view.effective_text ~= policy_key or reg.present ~= policy_present
 	if spheres_file_changed then
-		spheres_file_key = key
+		spheres_file_key, policy_key, policy_present = key, view.effective_text, reg.present
 		which_cache, folder_cache = {}, {}
 	end
 	local spheres: { [number]: { string } } = {}

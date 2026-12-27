@@ -309,7 +309,7 @@ function Model.load(raw)
 			if cell.fault and not item.fault then item.fault, item.fault_label = cell.reason, cell.label end
 			Model.say(model, item, cell)
 			if cell.tone == "deny" then col.deny_lists[cell.list] = true end
-			if cell.received and cell.tone ~= "unknown" then
+			if cell.received and cell.tone ~= "unknown" and not raw_cell.alias then
 				col.count += 1
 				col.tokens += cell.tokens or 0
 				if item.kind == "mcp" and not cell.tokens then col.mcp += 1 end

@@ -4,12 +4,14 @@ import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { exchange, exists, hash, KitRefusal, real, refuse, renameNew, stat, under } from "./engine/disk";
+import { document, get, set } from "./engine/fields";
 import { stepPaths, type Step } from "./engine/steps";
 import { checkpoint, entries, journalPath, load, save, withJournal, type GitBlob, type Journal, type KitCommit, type SecretHit } from "./journal";
 import { mcpFindings, scanBlobs, secretFiles } from "./secrets";
 import { authorize, type LocalState } from "./owners/index";
 import { clearImages, destinationOf, dropImage, inodeOf, listImages, readFlag, safeIntent, saveImage, SNAPSHOT, withQueue, writeFlag, type ImageFile } from "./policy-image";
 import { deliveredCopy } from "./kit-owner";
+import { fieldKeys, mac } from "./secret-steps";
 import { linkTarget } from "../paths";
 import { withLock } from "../write";
 
@@ -26,13 +28,16 @@ export class GitRefusal extends KitRefusal {
 
 /** Git ran but did not do what Kit asked. The message is Git's own, never file content. */
 class GitFailed extends Error {}
+// Publication succeeded, but only the original checkout may finish its index and snapshot.
+class CheckoutMoved extends GitFailed {}
 
-interface Run { code: number; out: string; bytes: Uint8Array; err: string }
+interface Run { code: number; out: string; bytes: Buffer; err: string }
 
 /** A private object store: Kit writes blobs, trees and commits here and reads the repository's objects through an
  * alternate. Only objects of a commit that passed the secret scan reach the repository (see importObjects). */
 interface Store { dir: string; repo: string }
-interface Options { input?: string | Uint8Array; index?: string; objects?: Store }
+/** A filter runs Git as its child and owns its exit status. */
+interface Options { input?: string | Uint8Array; index?: string; objects?: Store; filter?: string[] }
 
 function run(root: string, args: string[], options: Options = {}): Run {
 	// Kit reads the real history: replacement refs and grafts never stand in for the commits that leave the repository.
@@ -45,7 +50,8 @@ function run(root: string, args: string[], options: Options = {}): Run {
 	// Git packs a blob over core.bigFileThreshold in the store, and importObjects copies loose objects only.
 	const config = options.objects ? ["-c", "core.bigFileThreshold=2047m"] : [];
 	// core.fsmonitor names a program in the repository's config, which reading the index would start.
-	const p = Bun.spawnSync(["git", "-c", "core.fsmonitor=false", ...config, ...args], { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
+	const command = ["git", "-c", "core.fsmonitor=false", ...config, ...args];
+	const p = Bun.spawnSync(options.filter ? [...options.filter, ...command] : command, { cwd: root, env, stdin: options.input === undefined ? "ignore" : Buffer.from(options.input),
 		stdout: "pipe", stderr: "pipe" });
 	return { code: p.exitCode ?? 1, out: p.stdout.toString(), bytes: p.stdout, err: p.stderr.toString() };
 }
@@ -157,9 +163,177 @@ const imageKey = (j: Journal, side: "before" | "after") => `${j.plan.id}:${side}
  * editor's change after Kit's write stays an outside change. */
 const policyRun = new Map<string, { start: Buffer | null; base?: Buffer | null; next?: Buffer | null; broken?: true }>();
 
+/** One file as Git stores it: its mode, and its bytes or its link target. */
+interface Leaf { mode: string; bytes: Buffer }
+/** What is at a path: its files by name relative to the root, and the digest `evidence` gives the same tree. */
+interface Sample { files: Map<string, Leaf>; digest?: string }
+
+/** The files of an Apply that runs in this process, followed from step to step. `base` is what Kit's steps found and
+ * `now` what they left, so `base` to `now` is Kit's change alone and an editor's save at any point stays outside it.
+ * `touched` names the files Kit wrote or removed: an outside change there that a later step then met cannot be told
+ * from Kit's. `broken`: the bytes do not prove what a step did, and Kit does not commit the operation. */
+interface Track { base: Map<string, Leaf>; now: Map<string, Leaf>; touched: Set<string>; policy: Buffer | null; rebased?: true; broken?: true }
+const tracks = new Map<string, Track>();
+
+const sameLeaf = (a?: Leaf, b?: Leaf) => a === b || !!a && !!b && a.mode === b.mode && a.bytes.equals(b.bytes);
+const inside = (name: string, dir: string) => name === dir || name.startsWith(`${dir}/`);
+
+function sampleTree(root: string, name: string): Sample {
+	const files = new Map<string, Leaf>(), nodes: object[] = [];
+	const visit = (file: string, inner: string) => {
+		const info = fs.lstatSync(file, { throwIfNoEntry: false });
+		if (!info) return;
+		const mode = info.mode & 0o777;
+		if (info.isDirectory()) {
+			nodes.push({ name: inner, type: "dir", mode });
+			for (const child of fs.readdirSync(file).sort()) if (child !== ".git") visit(path.join(file, child), path.join(inner, child));
+			return;
+		}
+		const link = info.isSymbolicLink();
+		if (!link && !info.isFile()) return;
+		const bytes = link ? Buffer.from(fs.readlinkSync(file)) : fs.readFileSync(file), at = slash(root, file);
+		nodes.push({ name: inner, type: link ? "link" : "file", mode, digest: hash(bytes) });
+		if (!at.includes("\n")) files.set(at, { mode: link ? "120000" : mode & 0o111 ? "100755" : "100644", bytes });
+	};
+	visit(path.join(root, name), "");
+	return { files, ...(nodes.length && { digest: hash(JSON.stringify(nodes)) }) };
+}
+
+function startTrack(root: string, names: string[], staged: string | undefined, policy: Buffer | null): Track {
+	const now = new Map<string, Leaf>();
+	for (const name of names) if (!names.some(other => other !== name && inside(name, other)))
+		for (const [file, leaf] of sampleTree(root, name).files) now.set(file, leaf);
+	// The staged generation is this operation's own write already.
+	const touched = new Set(staged ? [...now.keys()].filter(name => inside(name, staged)) : []);
+	return { base: new Map([...now].filter(([name]) => !touched.has(name))), now, touched, policy };
+}
+
+/** The paths whose files a step writes or removes. */
+function writtenPaths(step: Step): string[] {
+	switch (step.type) {
+		case "patch": case "file": case "source-marker": case "link": case "secret-file": case "secret-ref": case "drop-copy": return [step.path];
+		case "move": case "publish-bundle": case "hold-original": case "restore-original": return [step.from, step.to];
+		case "retire": return [step.from];
+		case "publish": case "stage-tree": return [step.to];
+		case "backup": case "deploy": return [step.target];
+		case "chez-add": case "chez-forget": return [step.source];
+		default: return [];
+	}
+}
+
+/** Whether `after` is `before` with only this step's field changed, as the step renders it. */
+function onlySecretField(step: Extract<Step, { type: "secret-ref" }>, before: Buffer, after: Buffer) {
+	const doc = document(before.toString("utf8"), "mcp"), keys = fieldKeys(step), side = step.after;
+	const next = get(document(after.toString("utf8"), "mcp").data, keys);
+	if (side.kind === "absent" ? next.present : typeof next.value !== "string" || (side.kind === "ref" ? next.value !== side.ref : mac(side.key, next.value) !== side.mac)) return false;
+	const drop = side.kind === "absent" ? !side.container : !get(doc.data, keys.slice(0, 3)).present;
+	set(doc.data, keys, next, drop ? [2] : undefined);
+	return doc.render() === after.toString("utf8");
+}
+
+/** Carry one finished step into the track: `before` holds what was at its paths just before it ran, `ran` is the step
+ * with what it recorded while it wrote. Each write must match bytes or a digest that the step itself proved. */
+function follow(root: string, track: Track, step: Step, ran: Step, receipt: Step | null, before: Map<string, { name: string; sample: Sample }>) {
+	const carry = (name: string, found: Map<string, Leaf>, left: Map<string, Leaf>) => {
+		const known = [...track.now.keys()].filter(file => inside(file, name));
+		for (const file of new Set([...known, ...found.keys()])) {
+			const leaf = found.get(file);
+			if (sameLeaf(track.now.get(file), leaf)) continue;
+			if (track.touched.has(file)) { track.broken = true; return; }
+			if (leaf) track.base.set(file, leaf);
+			else track.base.delete(file);
+			track.rebased = true;
+		}
+		for (const file of [...known, ...found.keys()]) { track.now.delete(file); track.touched.add(file); }
+		for (const [file, leaf] of left) { track.now.set(file, leaf); track.touched.add(file); }
+	};
+	const removed = (file: string) => {
+		const at = before.get(file);
+		if (at) carry(at.name, at.sample.files, new Map());
+	};
+	const wrote = (file: string, proved: (after: Sample, leaf: Leaf | undefined) => boolean, found?: (leaf: Leaf) => Map<string, Leaf>) => {
+		const at = before.get(file);
+		if (!at) return;
+		const after = sampleTree(root, at.name), leaf = after.files.get(at.name);
+		if (after.digest === undefined || !proved(after, leaf)) { track.broken = true; return; }
+		carry(at.name, found && leaf ? found(leaf) : at.sample.files, after.files);
+	};
+	const linked = (target: string) => (_: Sample, leaf: Leaf | undefined) => leaf?.mode === "120000" && leaf.bytes.toString() === target;
+	const single = (file: string) => { const at = before.get(file); return at?.sample.files.get(at.name)?.bytes; };
+	switch (step.type) {
+		case "patch": {
+			const staged = ran.type === "patch" ? ran.staged : undefined, at = before.get(step.path);
+			if (!at) return;
+			if (!staged) return removed(step.path);
+			// The receipt keeps the text the patch replaced; a new spheres file records an empty one instead.
+			const text = receipt?.type === "patch" ? receipt.exact?.text : undefined;
+			const created = text === undefined || step.format === "policy" && at.sample.digest === undefined;
+			return wrote(step.path, after => after.digest === staged.digest,
+				leaf => new Map(created ? [] : [[at.name, { mode: leaf.mode, bytes: Buffer.from(text) }]]));
+		}
+		case "file": case "source-marker":
+			return step.create ? wrote(step.path, (_, leaf) => leaf?.bytes.equals(Buffer.from(step.text)) === true) : removed(step.path);
+		case "link": return step.create ? wrote(step.path, linked(step.target)) : removed(step.path);
+		case "secret-file": {
+			const old = single(step.path), next = step.after;
+			if (before.has(step.path) && (old && hash(old)) !== step.before?.digest) { track.broken = true; return; }
+			return next ? wrote(step.path, (_, leaf) => !!leaf && hash(leaf.bytes) === next.digest) : removed(step.path);
+		}
+		case "secret-ref": {
+			const old = single(step.path);
+			return wrote(step.path, (_, leaf) => !!old && !!leaf && onlySecretField(step, old, leaf.bytes));
+		}
+		case "move": removed(step.from); return wrote(step.to, after => after.digest === step.item.digest);
+		case "publish-bundle":
+			removed(step.from);
+			return wrote(step.to, after => receipt?.type === "move" && after.digest === receipt.item.digest);
+		case "hold-original":
+			if (step.link === undefined) removed(step.from);
+			else wrote(step.from, linked(step.link));
+			return wrote(step.to, after => after.digest === step.item.digest);
+		case "restore-original": {
+			// Kit puts the kept original back by its inode, so it can hold a later edit.
+			const kept = before.get(step.from)?.sample.digest;
+			removed(step.from);
+			return wrote(step.to, after => after.digest === step.item.digest || after.digest === kept);
+		}
+		case "retire": return removed(step.from);
+		case "drop-copy": return removed(step.path);
+		case "publish": case "stage-tree": return wrote(step.to, after => after.digest === step.item.digest);
+		case "backup": return wrote(step.target, after => after.digest === step.item.digest);
+		case "deploy": {
+			const old = single(step.target), desired = receipt?.type === "deploy" ? receipt.before : undefined;
+			return wrote(step.target, (_, leaf) => !!old && !!leaf && hash(leaf.bytes) === desired && [step.before, desired].includes(hash(old)));
+		}
+		case "chez-add": return wrote(step.source, after => receipt?.type === "chez-forget" && after.digest === receipt.manifest);
+		case "chez-forget": return removed(step.source);
+	}
+}
+
+/** Run one Apply step and follow the files it writes in the Kit folder. */
+export function policyStep<T extends Step | null>(ctx: LocalState, j: Journal, step: Step, write: () => T): T {
+	const run = () => policyWrite(ctx, j, step, write);
+	const track = j.git?.state === "applying" ? tracks.get(j.plan.id) : undefined;
+	if (!track || track.broken) return run();
+	const root = j.git!.root, before = new Map<string, { name: string; sample: Sample }>();
+	try {
+		for (const file of writtenPaths(step)) {
+			const at = gitName(file);
+			if (at === root || !under(at, root)) continue;
+			const name = slash(root, at);
+			before.set(file, { name, sample: sampleTree(root, name) });
+		}
+	} catch { track.broken = true; }
+	let receipt: T;
+	try { receipt = run(); }
+	catch (error) { track.broken = true; throw error; }
+	if (!track.broken) try { follow(root, track, step, j.plan.steps[j.cursor], receipt, before); } catch { track.broken = true; }
+	return receipt;
+}
+
 /** Run one Apply step; when it can write the spheres file, keep the bytes it found and left. A policy patch must leave
  * exactly the text its receipt names. */
-export function policyStep<T>(ctx: LocalState, j: Journal, step: Step, write: () => T): T {
+function policyWrite<T>(ctx: LocalState, j: Journal, step: Step, write: () => T): T {
 	const run = j.git?.policy && j.git.state === "applying" ? policyRun.get(j.plan.id) : undefined;
 	// Without a policy run (history off, or an operation that never locks the policy) the policy link is never resolved.
 	if (!run) return write();
@@ -179,15 +353,34 @@ export function policyStep<T>(ctx: LocalState, j: Journal, step: Step, write: ()
 	return out;
 }
 
-/** Snapshot `names` and keep the image: sealed, plain when no secret is in it, or in this process only. With history
- * on, `policy` is the spheres file side, read by the caller under the policy lock this Apply holds. */
-function captureImage(ctx: LocalState, j: Journal, side: "before" | "after", skip: Set<string>, policy: Buffer | null = null) {
+/** Snapshot `files`, the bytes Kit's steps found or left, and keep the image: sealed, plain when no secret is in it, or
+ * in this process only. With history on, `policy` is the spheres file side, read by the caller under the policy lock
+ * this Apply holds. */
+function captureImage(ctx: LocalState, j: Journal, side: "before" | "after", skip: Set<string>, files: Map<string, Leaf>, policy: Buffer | null) {
 	const record = j.git!, root = record.root;
 	return withStore(ctx, root, store => {
-		const blobs = snapshot(root, record.paths, store, record.policy ? new Set([...skip, SNAPSHOT]) : skip);
+		if (record.policy) skip = new Set([...skip, SNAPSHOT]);
+		const blobs = snapshot(root, record.paths, store, skip);
+		const image = readObjects(root, store, Object.values(blobs).map(blob => blob.oid));
+		// Git reads the live files in one call. A file that no longer holds the bytes in `files` is hashed from those.
+		for (const name of Object.keys(blobs)) if (!files.has(name)) delete blobs[name];
+		const skipped = [...skip];
+		const other = [...files].filter(([name, leaf]) => {
+			const blob = blobs[name];
+			return !(blob && blob.mode === leaf.mode && image.get(blob.oid)?.equals(leaf.bytes))
+				&& owns(record, name) && !skipped.some(dir => inside(name, dir));
+		});
+		const ignored = ignoredNames(root, other.map(([name]) => name).filter(name => !blobs[name]));
+		for (const [name, { mode, bytes }] of other) {
+			if (ignored.has(name)) continue;
+			// The attributes of the path apply as they do to a file Git reads itself.
+			blobs[name] = { mode, oid: git(root, ["hash-object", "-w", ...(mode === "120000" ? [] : [`--path=${name}`]), "--stdin"], { input: bytes, objects: store }).trim() };
+		}
 		const live = record.policy ? policy : null;
 		if (live) blobs[SNAPSHOT] = { mode: "100644", oid: git(root, ["hash-object", "-w", "--stdin"], { input: live, objects: store }).trim() };
-		const image = readObjects(root, store, Object.values(blobs).map(blob => blob.oid));
+		const oids = new Set(Object.values(blobs).map(blob => blob.oid));
+		for (const oid of image.keys()) if (!oids.has(oid)) image.delete(oid);
+		for (const [oid, bytes] of readObjects(root, store, [...oids].filter(oid => !image.has(oid)))) image.set(oid, bytes);
 		held.set(imageKey(j, side), image);
 		const text = JSON.stringify(Object.fromEntries([...image].map(([oid, bytes]) => [oid, bytes.toString("base64")])));
 		const dir = path.join(ctx.dir, "git-images");
@@ -403,14 +596,14 @@ function scanChanges(root: string, changes: Change[], objects?: Store, commit?: 
 const secretMessage = (hits: SecretHit[]) =>
 	`Plaintext secret in ${hits[0].path} line ${hits[0].line}${hits[0].commit ? ` (commit ${hits[0].commit})` : ""}${hits.length > 1 ? ` and ${hits.length - 1} more` : ""}`;
 
-/** One commit on the reviewed branch from a temporary index, built in `store`. Kit imports its objects, lets `publish`
- * record it, then moves `target.ref` only if HEAD still names that ref and the ref is still `target.old`. */
 /** The branch that holds `commit` at its tip, or else the first branch that contains it. */
 function landedOn(root: string, commit: string) {
 	const tip = git(root, ["for-each-ref", "--format=%(refname)", `--points-at=${commit}`, "refs/heads/"]).split("\n").find(Boolean);
 	return tip ?? git(root, ["for-each-ref", "--format=%(refname)", `--contains=${commit}`, "refs/heads/"]).split("\n").find(Boolean);
 }
 
+/** One commit on the reviewed branch from a temporary index, built in `store`. Kit imports its objects, lets `publish`
+ * record it, then moves `target.ref`, and no other branch, only if it is still `target.old`. */
 function commitChanges(root: string, target: Target, changes: Change[], message: string, store: Store, publish?: (commit: string) => void): string | undefined {
 	const index = path.join(gitPath(root, "."), `kit-index-${randomUUID()}`);
 	let tree: string;
@@ -430,10 +623,10 @@ function commitChanges(root: string, target: Target, changes: Change[], message:
 		throw new GitFailed("Git did not put every file of this commit into the repository");
 	publish?.(commit);
 	if (symbolicHead(root) !== target.ref) throw new GitFailed("The Kit folder switched to another branch; retry commits on the branch it is on now");
-	// Kit moves HEAD, not a branch by name: Git locks HEAD and the branch it names in one transaction, so a checkout
-	// cannot switch between the check and the update, and only the checked-out branch can move. Git refuses to verify
-	// HEAD and update its branch by name in one transaction, so this is the form that keeps the branch stable.
-	const moved = run(root, ["update-ref", "-m", message.split("\n")[0], "HEAD", commit, target.old ?? ""]);
+	// Kit moves the reviewed branch by name, never HEAD: a checkout can switch HEAD to another branch at the same commit
+	// after the check above, and Git would then move that one. Git cannot verify HEAD in the same transaction, so the
+	// reviewed branch can still advance just after a checkout left it; `finish` then leaves the checkout alone.
+	const moved = run(root, ["update-ref", "--no-deref", "-m", message.split("\n")[0], target.ref, commit, target.old ?? ""]);
 	if (moved.code !== 0 || !landedOn(root, commit))
 		throw new GitFailed("Someone committed in the Kit folder at the same time; retry commits on top of it");
 	return commit;
@@ -454,15 +647,29 @@ function readIndex(root: string, names: string[], index: string) {
 /** Bring the real index forward without dropping the user's staged work: an entry that matched the old HEAD takes the
  * new blob; a staged change gets the commit's change merged in, or stays and gets a notice. Kit holds Git's index lock
  * from the read to the replacement, so a `git add` cannot fall between them. */
-function reconcileIndex(root: string, ref: string, old: Map<string, GitBlob>, changes: Change[]) {
+function finish(root: string, ref: string, commit: string, old: Map<string, GitBlob>, changes: Change[],
+	options: { retry?: boolean; policy?: boolean; requireTip?: boolean; start?: () => void } = {}) {
 	const notices: string[] = [], rows: Change[] = [];
 	const file = gitPath(root, "index"), lock = `${file}.lock`;
-	if (!lockIndex(lock)) return ["Another Git command was using the staging area; Kit left it as it was, so it may still show Kit's change"];
+	if (!lockIndex(lock)) {
+		const busy = "Another Git command was using the staging area; Kit left it as it was, so it may still show Kit's change";
+		if (options.retry || options.start) throw new GitFailed(busy);
+		return [busy];
+	}
 	const temp = path.join(path.dirname(file), `kit-index-${randomUUID()}`);
 	try {
-		// A checkout takes this lock too: with it held, HEAD cannot move to another branch under Kit.
-		if (symbolicHead(root) !== ref) return [`The Kit folder is no longer on ${ref.replace(/^refs\/heads\//, "")}; Kit left the staging area as it was`];
-		if (exists(file)) fs.copyFileSync(file, temp);
+		// A checkout takes this lock too. A different branch can point at the very same commit.
+		const moved = () => {
+			const notice = symbolicHead(root) !== ref
+				? `The Kit folder is no longer on ${ref.replace(/^refs\/heads\//, "")}; Kit left the staging area as it was`
+				: git(root, ["rev-parse", "--verify", ref]).trim() !== commit
+					? "Later commits are on top of Kit's commit; Kit left the staging area as it was" : undefined;
+			if (notice && (options.start || options.requireTip)) throw new CheckoutMoved(notice);
+			return notice;
+		};
+		const before = moved();
+		if (before) return [before];
+		if (changes.length && exists(file)) fs.copyFileSync(file, temp);
 		const index = readIndex(root, changes.map(change => change.path), temp);
 		for (const change of changes) {
 			const found = index.get(change.path);
@@ -476,15 +683,64 @@ function reconcileIndex(root: string, ref: string, old: Map<string, GitBlob>, ch
 		}
 		if (rows.length) {
 			const r = run(root, ["update-index", "-z", "--index-info"], { input: indexInfo(root, rows), index: temp });
-			if (r.code !== 0) notices.push(`Kit could not update the staging area: ${brief(r.err)}`);
-			else fs.renameSync(temp, file);
+			if (r.code !== 0) {
+				const failure = `Kit could not update the staging area: ${brief(r.err)}`;
+				if (options.retry || options.start) throw new GitFailed(failure);
+				notices.push(failure);
+				rows.length = 0;
+			}
 		}
+		const snapshot = options.policy && changes.find(change => change.path === SNAPSHOT);
+		if (snapshot) {
+			const bytes = (blob: GitBlob | null | undefined): Buffer | null => {
+				if (!blob) return null;
+				const r = run(root, ["cat-file", "blob", blob.oid]);
+				if (r.code !== 0) throw new GitFailed(brief(r.err));
+				return r.bytes;
+			};
+			const previous = bytes(old.get(SNAPSHOT)), next = bytes(snapshot.to);
+			const allowed = [previous, next].filter((value): value is Buffer => value !== null);
+			const changed = moved();
+			if (changed) return [changed];
+			checkReserved(root, SNAPSHOT, allowed);
+			writeSnapshot(root, next, allowed);
+		} else if (options.start || rows.length) {
+			const changed = moved();
+			if (changed) return [changed];
+			options.start?.();
+		}
+		if (rows.length) fs.renameSync(temp, file);
 	} finally {
 		fs.rmSync(temp, { force: true });
 		fs.rmSync(`${temp}.lock`, { force: true });
 		fs.rmSync(lock, { force: true });
 	}
 	return notices;
+}
+
+// Start and Commit outside changes have neither an Apply journal nor a writer image. Keep the same publication
+// receipt in the host journal until finish succeeds. Only the reviewed checkout at that exact tip can replay it.
+const policyReceipt = (ctx: LocalState, root: string) => path.join(ctx.dir, `policy-publishing-${hash(root)}`);
+
+function readReceipt(file: string): KitCommit["publishing"] {
+	try { return JSON.parse(fs.readFileSync(file, "utf8")); }
+	catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+}
+
+// A failed publication or a superseded tip needs no repair. A different checkout proves neither.
+function stillTip(root: string, p: { ref: string; commit: string }) {
+	const tip = run(root, ["show-ref", "--verify", "--hash", p.ref]);
+	if (tip.code === 0) return tip.out.trim() === p.commit;
+	if (run(root, ["show-ref", "--verify", "--quiet", p.ref]).code === 1) return false;
+	throw new GitFailed(brief(tip.err));
+}
+
+function repairPolicy(ctx: LocalState, root: string) {
+	const file = policyReceipt(ctx, root), p = readReceipt(file);
+	if (!p) return;
+	if (stillTip(root, p))
+		finish(root, p.ref, p.commit, treeOf(root, p.old), p.changes, { retry: true, policy: true, requireTip: true });
+	dropImage(file);
 }
 
 /** Take Git's index lock. Kit writes `kit:PID:nonce` into a private file first and links it to `index.lock`, which fails
@@ -516,14 +772,6 @@ function lockIndex(lock: string): boolean {
 function alive(pid: number) {
 	try { process.kill(pid, 0); return true; }
 	catch (error) { return (error as NodeJS.ErrnoException).code !== "ESRCH"; }
-}
-
-/** After the commit landed: reconcile the index only while HEAD still names the branch whose tip it is. */
-function finish(root: string, commit: string, old: Map<string, GitBlob>, changes: Change[]) {
-	const tips = git(root, ["for-each-ref", "--format=%(refname)", `--points-at=${commit}`, "refs/heads/"]).split("\n").filter(Boolean);
-	const head = symbolicHead(root), ref = head && tips.includes(head) ? head : tips[0];
-	if (!ref) return ["Later commits are on top of Kit's commit; Kit left the staging area as it was"];
-	return reconcileIndex(root, ref, old, changes);
 }
 
 function commitMessage(j: Journal) {
@@ -560,7 +808,7 @@ export function commitRemoved(ctx: LocalState, folders: string[], message: strin
 		if (!changes.length) return;
 		withStore(ctx, root, store => {
 			const commit = commitChanges(root, target, changes, message, store);
-			if (commit) finish(root, commit, tree, changes);
+			if (commit) finish(root, target.ref, commit, tree, changes);
 		});
 	} catch { /* Commit outside changes still offers it. */ }
 }
@@ -601,9 +849,9 @@ export function captureApply(ctx: LocalState, j: Journal) {
 	if (!names.length) return;
 	j.git = { root, paths: names, state: "applying", ...(policy && { policy: true as const }), ...(folded.length && { folded }) };
 	try {
-		const before = captureImage(ctx, j, "before", hostOnly(ctx, root), base);
-		if (staged) for (const name of Object.keys(before)) if (name === staged || name.startsWith(`${staged}/`)) delete before[name];
-		j.git.before = before;
+		const track = startTrack(root, names, staged, base);
+		j.git.before = captureImage(ctx, j, "before", hostOnly(ctx, root), track.base, base);
+		tracks.set(j.plan.id, track);
 		if (policy) policyRun.set(j.plan.id, { start });
 		unbroken.add(j.plan.id);
 	}
@@ -613,8 +861,8 @@ export function captureApply(ctx: LocalState, j: Journal) {
 	}
 }
 
-/** Right after the last step's effect, before its receipt is saved: record the files the operation left, so the
- * commit holds that result and never a later edit. Only an operation whose steps all ran in this process records it
+/** Right after the last step's effect, before its receipt is saved: record the files the operation's steps left, so the
+ * commit holds that result and never another program's edit. Only an operation whose steps all ran in this process records it
  * (a resumed last step does not call this at all); after any stop Kit cannot tell the result from a later edit, so
  * the operation stays applied, not committed. */
 export function recordAfter(ctx: LocalState, j: Journal) {
@@ -622,6 +870,8 @@ export function recordAfter(ctx: LocalState, j: Journal) {
 	if (!record || record.state !== "applying" || record.after || !record.before) return;
 	const run = policyRun.get(j.plan.id);
 	policyRun.delete(j.plan.id);
+	const track = tracks.get(j.plan.id);
+	tracks.delete(j.plan.id);
 	if (!unbroken.has(j.plan.id)) {
 		record.state = "not-committed";
 		record.reason = "Apply stopped and finished later, so Kit cannot tell its result from a later edit; use Commit outside changes";
@@ -632,8 +882,16 @@ export function recordAfter(ctx: LocalState, j: Journal) {
 		record.reason = "The spheres file changed outside Kit during Apply, so Kit cannot tell its write from the other edit; use Commit outside changes";
 		return;
 	}
+	if (!track || track.broken) {
+		record.state = "not-committed";
+		record.reason = "A file changed outside Kit during Apply, so Kit cannot tell its write from the other edit; use Commit outside changes";
+		return;
+	}
 	try {
-		record.after = captureImage(ctx, j, "after", new Set([...hostOnly(ctx, record.root), ...cleanupNames(record.root, j)]),
+		const host = hostOnly(ctx, record.root);
+		// A step replaced other bytes than Kit first recorded: the change starts from those.
+		if (track.rebased) record.before = captureImage(ctx, j, "before", host, track.base, track.policy);
+		record.after = captureImage(ctx, j, "after", new Set([...host, ...cleanupNames(record.root, j)]), track.now,
 			run ? run.next !== undefined ? run.next : run.start : null);
 	} catch (error) {
 		record.state = "not-committed";
@@ -669,7 +927,7 @@ function buildFrom(j: Journal, store: Store, persist: () => void) {
 		persist();
 	}) : undefined;
 	if (!commit) { record.state = "unchanged"; return; }
-	settle(record, commit, finish(root, commit, tree, changes));
+	settle(record, commit, finish(root, target.ref, commit, tree, changes, { retry: true, policy: record.policy }));
 }
 
 function settle(record: KitCommit, commit: string, notices: string[]) {
@@ -680,12 +938,12 @@ function settle(record: KitCommit, commit: string, notices: string[]) {
 }
 
 /** A commit Kit recorded before it moved the ref: report it when the ref has it, and finish the index work only
- * when the ref is still exactly that commit. Returns whether it was published. */
+ * when the ref is still exactly that commit. The record of it stays until that work is done, so a retry after a
+ * failure here does the work again. Returns whether it was published. */
 function settlePublished(record: KitCommit) {
 	const p = record.publishing!, root = record.root;
-	delete record.publishing;
-	if (!landedOn(root, p.commit)) return false;
-	settle(record, p.commit, finish(root, p.commit, treeOf(root, p.old), p.changes));
+	if (!landedOn(root, p.commit)) { delete record.publishing; return false; }
+	settle(record, p.commit, finish(root, p.ref, p.commit, treeOf(root, p.old), p.changes, { retry: true, policy: record.policy }));
 	return true;
 }
 
@@ -710,7 +968,6 @@ function attempt(ctx: LocalState, j: Journal) {
 		for (const file of record.folded) dropImage(file);
 		delete record.folded;
 	}
-	if (record.policy && record.state === "committed") writeSnapshot(record.root, snapshotAt(record.root, record.commit!));
 }
 
 /** After Apply (or Undo) finishes: one commit. A failure leaves it "applied, not committed". Returns whether the journal changed. */
@@ -799,6 +1056,10 @@ function commitOutside(ctx: LocalState, token: string) {
 		// With history off, confirmation never resolves or locks the spheres file.
 		return withStore(ctx, root, store => {
 			const confirm = () => {
+				if (historyOn(ctx, root)) {
+					try { repairPolicy(ctx, root); }
+					catch (error) { refuse(reason(error), "Retry"); }
+				}
 				const { head, ref, tree, files, chain, token: now } = outsideFiles(ctx, root, store);
 				if (now !== token) refuse("The outside changes changed: review them again", "Review again");
 				if (!files.length) refuse("There are no outside changes to commit");
@@ -814,6 +1075,12 @@ function commitOutside(ctx: LocalState, token: string) {
 					sweep(ctx, root, store, { ref: ref!, old: head });
 					refuse("Kit committed its recorded spheres file changes first: review the outside change again", "Review again");
 				}
+				// An earlier sweep may have moved HEAD without writing its snapshot. Finish it before a new
+				// commit makes that receipt stale or drops the image that carries it.
+				if (chain) {
+					try { for (const row of chain.settled) repairImage(root, row); }
+					catch (error) { refuse(reason(error), "Retry"); }
+				}
 				const changes = files.map(file => ({ path: file.path, to: file.blob }));
 				const secrets = scanChanges(root, changes, store);
 				if (secrets.length) throw new GitRefusal(secretMessage(secrets), { secrets }, ["Open in editor", "Store as secret"]);
@@ -827,7 +1094,11 @@ function commitOutside(ctx: LocalState, token: string) {
 				// Push scans blobs, not messages: a file name can hold a token too.
 				if (scanBlobs([{ path: "message", text: message }]).length) refuse("A file name in the outside changes holds a plaintext secret", "Open in editor");
 				let commit: string | undefined;
-				try { commit = commitChanges(root, target, changes, message, store); }
+				const receipt = policy && policyReceipt(ctx, root);
+				try {
+					commit = commitChanges(root, target, changes, message, store,
+						receipt ? id => save(receipt, { ...target, commit: id, changes }) : undefined);
+				}
 				catch (error) { refuse(reason(error)); }
 				// An ambiguous record whose file already matches HEAD: approval accepts the live file, so the record goes.
 				if (!commit && policy && files.length === 1 && chain?.ambiguous.length) {
@@ -835,9 +1106,7 @@ function commitOutside(ctx: LocalState, token: string) {
 					return { files: files.map(({ blob: _blob, ...row }) => row), settled: [] };
 				}
 				if (!commit) refuse("There are no outside changes to commit");
-				const notices = finish(root, commit, tree, changes);
 				if (policy && chain) {
-					writeSnapshot(root, chain.live);
 					for (const { file } of [...chain.settled, ...chain.publish.flatMap(row => [...row.folded, row]), ...chain.waiting, ...chain.ambiguous]) dropImage(file);
 				}
 				const settled: string[] = [];
@@ -856,6 +1125,14 @@ function commitOutside(ctx: LocalState, token: string) {
 					dropImages(j);
 					save(journalPath(ctx, j.plan.id), j);
 					settled.push(j.plan.id);
+				}
+				let notices: string[];
+				try {
+					notices = finish(root, target.ref, commit, tree, changes, { policy: !!policy, retry: !!policy, requireTip: !!policy });
+					if (receipt) dropImage(receipt);
+				} catch (error) {
+					if (!(error instanceof CheckoutMoved)) refuse(reason(error), "Retry");
+					notices = [error.message];
 				}
 				return { commit, files: files.map(({ blob: _blob, ...row }) => row), settled, ...(notices.length && { notices }) };
 			};
@@ -969,7 +1246,7 @@ function init(ctx: LocalState) {
 					const blob = git(root, ["hash-object", "-w", "--stdin"], { input: text, objects: store }).trim();
 					const change = [{ path: ".gitignore", to: { mode: "100644", oid: blob } }], target = targetOf(root);
 					const made = commitChanges(root, target, change, "Kit: start the Kit folder history\n", store);
-					if (made) warnings.push(...finish(root, made, new Map(), change));
+					if (made) warnings.push(...finish(root, target.ref, made, new Map(), change));
 					return made;
 				});
 			} catch (error) { failure = reason(error); }
@@ -1228,28 +1505,34 @@ function policyChain(ctx: LocalState, root: string, head: string | undefined): C
 }
 
 /** The working-tree snapshot (mode 0444) beside its commit. Kit leaves a `policy` entry that is not a folder. */
-/** `allowed`: Start replaces only an entry with one of these contents and keeps any other entry it displaces. */
-export function writeSnapshot(root: string, bytes: Buffer | null, allowed?: Buffer[]) {
+/** `allowed`: Kit keeps any entry it displaces with other contents, even on deletion. */
+export function writeSnapshot(root: string, bytes: Buffer | null, allowed: Buffer[]) {
 	const dir = path.join(root, "policy"), info = stat(dir), file = path.join(root, SNAPSHOT);
 	if (info && !info.isDirectory()) return;
-	if (!bytes) { fs.rmSync(file, { force: true }); return; }
+	const current = info && stat(file);
+	if (!bytes && !current) return;
 	if (!info) fs.mkdirSync(dir, { mode: 0o755 });
-	const current = stat(file);
-	if (current?.isFile() && Number(current.mode & 0o777n) === 0o444 && fs.readFileSync(file).equals(bytes)) return;
+	if (bytes && current?.isFile() && Number(current.mode & 0o777n) === 0o444 && fs.readFileSync(file).equals(bytes)) return;
 	const temp = path.join(dir, `.kit-snapshot-${randomUUID()}`);
-	// Set once the exchange may have put another entry at `temp`: from then on Kit deletes `temp` only after it proves
-	// the entry is one Start approved, and on any error it keeps the entry and names where it is.
+	// Delete a displaced entry only after proving its contents. On error keep it and name where it is.
 	let held: string | undefined;
 	try {
-		const fd = fs.openSync(temp, "wx", 0o444);
-		try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-		if (!allowed) fs.renameSync(temp, file);
-		else if (!current) renameNew(temp, file);
+		if (bytes) {
+			const fd = fs.openSync(temp, "wx", 0o444);
+			try { fs.writeFileSync(fd, bytes); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+		}
+		if (!current) renameNew(temp, file);
 		else {
 			held = temp;
-			exchange(temp, file);
+			if (bytes) exchange(temp, file);
+			else renameNew(file, temp);
 			let approved = false;
-			try { approved = stat(temp)?.isFile() === true && allowed.some(bytes => fs.readFileSync(temp).equals(bytes)); }
+			try {
+				if (stat(temp)?.isFile()) {
+					const displaced = fs.readFileSync(temp);
+					approved = allowed.some(bytes => displaced.equals(bytes));
+				}
+			}
 			catch { /* An entry Kit cannot read is kept. */ }
 			if (approved) { held = undefined; return; }
 			const kept = path.join(dir, `spheres.kept-${randomUUID()}.json`);
@@ -1268,6 +1551,15 @@ function sweep(ctx: LocalState, root: string, store: Store, reviewed?: Target) {
 	return withQueue(ctx.dir, () => sweepLocked(ctx, root, store, reviewed));
 }
 
+/** A commit that landed before the sweep stopped: finish its staging-area work and its working-tree copy. */
+function repairImage(root: string, row: ImageFile) {
+	const p = row.record.publishing;
+	if (p && stillTip(root, p)) {
+		const blob = treeOf(root, p.commit).get(SNAPSHOT) ?? null;
+		finish(root, p.ref, p.commit, treeOf(root, p.old), [{ path: SNAPSHOT, to: blob }], { retry: true, policy: true, requireTip: true });
+	}
+}
+
 /** Publish the records in order: one commit each, against the expected ref. Stops at a gap, a secret, or a running writer. */
 function sweepLocked(ctx: LocalState, root: string, store: Store, reviewed?: Target) {
 	// A detached HEAD refuses before any record changes. The sweep stays on the branch and commit it checked: the
@@ -1275,16 +1567,11 @@ function sweepLocked(ctx: LocalState, root: string, store: Store, reviewed?: Tar
 	const expected = targetOf(root);
 	if (reviewed && (reviewed.ref !== expected.ref || reviewed.old !== expected.old))
 		refuse("Someone committed in the Kit folder at the same time: review the outside changes again", "Review again");
+	repairPolicy(ctx, root);
 	const chain = policyChain(ctx, root, expected.old), commits: string[] = [];
 	for (const row of chain.landed) { row.record.state = "landed"; saveImage(row.file, row.record); }
 	for (const row of chain.settled) {
-		// A commit that landed before the sweep stopped: finish its staging-area work and its working-tree copy.
-		const p = row.record.publishing;
-		if (p && landedOn(root, p.commit)) {
-			const blob = treeOf(root, p.commit).get(SNAPSHOT) ?? null;
-			finish(root, p.commit, treeOf(root, p.old), [{ path: SNAPSHOT, to: blob }]);
-			writeSnapshot(root, snapshotAt(root, headOf(root)));
-		}
+		repairImage(root, row);
 		// A rename that never happened: its record goes, then its temp file (when it is still that file).
 		const { afterPath, afterIno, state } = row.record;
 		dropImage(row.file);
@@ -1307,8 +1594,15 @@ function sweepLocked(ctx: LocalState, root: string, store: Store, reviewed?: Tar
 			checkpoint("policy-sweep:publishing");
 		});
 		checkpoint("policy-sweep:ref");
-		if (commit) { finish(root, commit, tree, changes); commits.push(commit); expected.old = commit; }
-		writeSnapshot(root, image);
+		if (commit) {
+			commits.push(commit);
+			try { finish(root, target.ref, commit, tree, changes, { retry: true, policy: true, requireTip: true }); }
+			catch (error) {
+				if (error instanceof CheckoutMoved) break; // Keep the publishing image for the original checkout.
+				throw error;
+			}
+			expected.old = commit;
+		}
 		for (const done of [...row.folded, row]) dropImage(done.file);
 	}
 	return commits;
@@ -1328,9 +1622,25 @@ function policyOwner(ctx: LocalState) {
 function policyView(ctx: LocalState, root: string | undefined) {
 	const owner = policyOwner(ctx);
 	if (!root || !historyOn(ctx, root)) return { enabled: false, pending: 0, gap: false, secret: false, owner };
-	if (!symbolicHead(root)) return { enabled: true, pending: 0, gap: false, secret: false, owner };
-	const chain = policyChain(ctx, root, headOf(root));
-	return { enabled: true, pending: chain.publish.length, gap: chain.gap, secret: chain.secret, owner };
+	const ref = symbolicHead(root);
+	if (!ref) return { enabled: true, pending: 0, gap: false, secret: false, owner };
+	const head = headOf(root), chain = policyChain(ctx, root, head);
+	// A published tip can still need its index and snapshot. Only the reviewed checkout can finish it.
+	let pending = chain.publish.length;
+	// The sweep has to repair earlier writes before it can publish another.
+	const repair = (p?: { ref: string; commit: string }) => {
+		if (!p) return;
+		if (p.ref !== ref) return stillTip(root, p) ? "blocked" : undefined;
+		if (p.commit === head) return "here";
+	};
+	let state = repair(readReceipt(policyReceipt(ctx, root)));
+	for (const row of chain.settled) {
+		if (state === "blocked") break;
+		state = repair(row.record.publishing) ?? state;
+	}
+	if (state === "blocked") pending = 0;
+	else if (state === "here" && !pending) pending = 1;
+	return { enabled: true, pending, gap: chain.gap, secret: chain.secret, owner };
 }
 
 /** History state for `kit scan`: detection without a writer. */
@@ -1344,7 +1654,8 @@ function checkReserved(root: string, rel: string, allowed: Buffer[]) {
 	let info: fs.Stats | undefined;
 	try { info = fs.lstatSync(file); }
 	catch (error) { if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return; throw error; }
-	if (!info.isFile() || !allowed.some(bytes => fs.readFileSync(file).equals(bytes)))
+	const current = info.isFile() && fs.readFileSync(file);
+	if (!current || !allowed.some(bytes => current.equals(bytes)))
 		refuse(`The Kit folder already has ${rel}, and it differs from the committed version. Move it away or commit it first`, "Open in editor");
 }
 
@@ -1354,7 +1665,7 @@ function readmeText(ctx: LocalState) {
 }
 
 /** Keep spheres file history: commit the live file as the snapshot under its lock, then set the host flag. The
- * caller holds the journal lock. A crash after the commit leaves the same snapshot, and Start only sets the flag. */
+ * caller holds the journal lock. Start replays unfinished index work before it checks for an existing snapshot. */
 function startHistory(ctx: LocalState, root: string) {
 	if (deliveredCopy(ctx.kit, os.homedir())) refuse("This Kit is a copy omp-devbox-sync delivers; keep spheres file history on the host that manages it");
 	const physical = linkTarget(ctx.policy);
@@ -1363,6 +1674,8 @@ function startHistory(ctx: LocalState, root: string) {
 	return withLock(`${physical}.lock`, () => {
 		// Start again while history is on changes nothing: the recorded writes stay queued.
 		if (historyOn(ctx, root)) return { policy: policyView(ctx, root) };
+		try { repairPolicy(ctx, root); }
+		catch (error) { refuse(reason(error), "Retry"); }
 		const bytes = livePolicy(ctx) ?? refuse("There is no spheres file yet");
 		const hits = scanBlobs([{ path: SNAPSHOT, text: bytes.toString("utf8") }]);
 		if (hits.length) {
@@ -1379,6 +1692,11 @@ function startHistory(ctx: LocalState, root: string) {
 		// committed snapshot nor the bytes Start writes (an untracked file, an unstaged edit) would be lost.
 		const committed = snapshotAt(root, target.old), allowed = committed ? [bytes, committed] : [bytes];
 		checkReserved(root, SNAPSHOT, allowed);
+		const start = () => {
+			checkReserved(root, SNAPSHOT, allowed);
+			writeSnapshot(root, bytes, allowed);
+			if (!stat(path.join(root, README))) fs.writeFileSync(path.join(root, README), readme, { mode: 0o644, flag: "wx" });
+		};
 		let commit: string | undefined;
 		if (!kept) {
 			checkpoint("policy-start:commit");
@@ -1386,15 +1704,21 @@ function startHistory(ctx: LocalState, root: string) {
 				commit = withStore(ctx, root, store => {
 					const blob = (input: Buffer) => ({ mode: "100644", oid: git(root, ["hash-object", "-w", "--stdin"], { input, objects: store }).trim() });
 					const changes: Change[] = [{ path: README, to: blob(readme) }, { path: SNAPSHOT, to: blob(bytes) }], tree = treeOf(root, target.old);
-					const made = commitChanges(root, target, changes, "Kit: keep spheres file history\n", store);
-					if (made) finish(root, made, tree, changes);
+					const receipt = policyReceipt(ctx, root);
+					const made = commitChanges(root, target, changes, "Kit: keep spheres file history\n", store,
+						id => save(receipt, { ...target, commit: id, changes }));
+					if (made) {
+						finish(root, target.ref, made, tree, changes, { start });
+						dropImage(receipt);
+					}
 					return made;
 				});
 			} catch (error) { refuse(reason(error)); }
 		}
-		checkReserved(root, SNAPSHOT, allowed);
-		writeSnapshot(root, bytes, allowed);
-		if (!stat(path.join(root, README))) fs.writeFileSync(path.join(root, README), readme, { mode: 0o644 });
+		if (!commit) {
+			try { finish(root, target.ref, target.old!, new Map(), [], { start }); }
+			catch (error) { refuse(reason(error)); }
+		}
 		checkpoint("policy-start:flag");
 		for (const row of listImages(ctx.dir)) dropImage(row.file);
 		writeFlag(ctx.dir, { version: 1, snapshot: hash(bytes) });
@@ -1446,21 +1770,34 @@ function logOptions(args: (string | undefined)[]) {
 	return { before, limit };
 }
 
+/** Up to `count` snapshot commits after `cursor` in the walk from `head`; undefined when the walk does not list
+ *  `cursor`. The walk stops at the last commit of the page, so older history is not read. */
+function logAfter(root: string, head: string, cursor: string, count: number) {
+	const filter = [process.execPath, "--no-env-file", path.join(import.meta.dir, "policy-page.ts"), cursor, String(count)];
+	const lines = git(root, ["log", "--no-show-signature", "--format=%H", head, "--", SNAPSHOT], { filter }).split("\n").filter(Boolean);
+	return lines.length ? lines.slice(1) : undefined;
+}
+
 /** Commits on the current branch that changed the snapshot, newest first, one page at a time. `next` is the
- *  `--before` value for the page after this one; it is present only when `more` is true. */
+ *  `--before` value for the page after this one; it is present only when `more` is true. A later page continues the
+ *  walk from HEAD after that commit: a walk from the commit itself has only its ancestors, not a branch merged beside it. */
 function policyLog(ctx: LocalState, args: (string | undefined)[]) {
 	const { before, limit } = logOptions(args);
 	const root = kitRepo(ctx);
 	const head = root && headOf(root);
 	if (!root || !head) return { commits: [], more: false };
-	let start = "HEAD", skip: string | undefined;
+	let walk = ["-n", String(limit + 2), head, "--", SNAPSHOT], cursor: string | undefined;
 	if (before) {
 		const resolved = run(root, ["rev-parse", "--verify", "--quiet", `${before}^{commit}`]).out.trim();
 		if (!resolved || run(root, ["merge-base", "--is-ancestor", resolved, head]).code !== 0) refuse("That commit is not in this branch's history", "Show older");
-		start = skip = resolved;
+		cursor = resolved;
+		const after = logAfter(root, head, resolved, limit + 1);
+		if (after && !after.length) return { commits: [], more: false };
+		// A commit that is not a row of the list has no place in the walk: the page starts at its ancestors.
+		walk = after ? ["--no-walk=unsorted", ...after] : ["-n", String(limit + 2), resolved, "--", SNAPSHOT];
 	}
-	const out = git(root, ["log", "-n", String(limit + 2), "--format=%H%x00%cI%x00%s%x00%b%x1e", start, "--", SNAPSHOT]);
-	const rows = out.split("\x1e").map(row => row.replace(/^\n/, "")).filter(Boolean).filter(row => row.slice(0, row.indexOf("\0")) !== skip);
+	const out = git(root, ["log", "--format=%H%x00%cI%x00%s%x00%b%x1e", ...walk]);
+	const rows = out.split("\x1e").map(row => row.replace(/^\n/, "")).filter(Boolean).filter(row => row.slice(0, row.indexOf("\0")) !== cursor);
 	const more = rows.length > limit;
 	const commits = rows.slice(0, limit).map(row => {
 		const [commit, when, subject, body] = row.split("\0");

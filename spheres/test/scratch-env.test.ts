@@ -6,20 +6,26 @@ import { startOnce } from "./start-once.ts";
 
 const cwd = path.resolve(import.meta.dir, "..");
 
+function fixtureEnv(root: string): NodeJS.ProcessEnv {
+	return {
+		...process.env,
+		HOME: root,
+		PATH: `${root}:${process.env.PATH}`,
+		XDG_CONFIG_HOME: path.join(root, "config"),
+		XDG_STATE_HOME: path.join(root, "state"),
+		OMP_PROFILE: "caller-profile",
+		PI_PROFILE: "fallback-profile",
+		PI_CODING_AGENT_DIR: path.join(root, "caller-agent"),
+		PI_CONFIG_DIR: undefined,
+		SIMUL_SPHERES_PROBE_ROOT: root,
+		SIMUL_SPHERES_PID_LOG: undefined,
+	};
+}
+
 function fixture(run: (root: string, env: NodeJS.ProcessEnv) => void) {
 	const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-scratch-env-"));
 	try {
-		run(root, {
-			...process.env,
-			HOME: root,
-			PATH: `${root}:${process.env.PATH}`,
-			OMP_PROFILE: "caller-profile",
-			PI_PROFILE: "fallback-profile",
-			PI_CODING_AGENT_DIR: path.join(root, "caller-agent"),
-			PI_CONFIG_DIR: undefined,
-			SIMUL_SPHERES_PROBE_ROOT: root,
-			SIMUL_SPHERES_PID_LOG: undefined,
-		});
+		run(root, fixtureEnv(root));
 	} finally {
 		fs.rmSync(root, { recursive: true, force: true });
 	}
@@ -36,6 +42,129 @@ const capture = 'printf "%s|%s|%s\\n" "${OMP_PROFILE-unset}" "${PI_PROFILE-unset
 
 // Each omp process of the doctor: its first argument, its profile, its agent folder and its daemon folder.
 const doctorCapture = 'printf "%s|%s|%s|%s|%s\\n" "$1" "${OMP_PROFILE-unset}" "${PI_PROFILE-unset}" "$PI_CODING_AGENT_DIR" "${OMP_DAEMON_DIR-unset}"';
+
+const doctorCli = [process.execPath, path.resolve(cwd, "../bin/simul"), "doctor", "--tmp", "scratch"];
+
+function fakeDoctor(root: string) {
+	const program = (name: string, body: string) => {
+		const file = path.join(root, name);
+		fs.writeFileSync(file, `#!/bin/sh\nset -e\n${body}\n`, { mode: 0o755 });
+		startOnce(file);
+	};
+	program("script", '[ "$1" = --version ] && { echo "script from util-linux"; exit 0; }\nexec "$SHELL" -c "$3"');
+	program("sleep", "exit 0");
+	program("omp", `
+[ "$1" = --version ] && exit 0
+if [ "$1" = ps ]; then
+	if [ -f "$OMP_DAEMON_DIR/status" ]; then
+		# A second signal during cleanup must not interrupt the lookup or change the exit code.
+		[ "$PPID" = "$(cat "$HOME/doctor-pid")" ] && kill -TERM "$PPID"
+		# Keep stderr open past the lookup deadline, but stop when doctor removes the scratch folder.
+		(
+			n=20
+			while [ -f "$OMP_DAEMON_DIR/status" ] && [ "$n" -gt 0 ]; do
+				/bin/sleep 1
+				n=$((n - 1))
+			done
+		) >/dev/null &
+		cat "$OMP_DAEMON_DIR/status"
+	fi
+	exit 0
+fi
+echo "$OMP_DAEMON_DIR" >> "$HOME/launches"
+if [ "\${OMP_DAEMON_DIR##*/}" = "$INTERRUPT_AT" ]; then
+	mkdir -p "$OMP_DAEMON_DIR"
+	touch "$HOME/ready"
+	exec /bin/sleep 90
+fi
+if [ -n "$BAD_OBSERVATION" ]; then
+	echo broken > "$SIMUL_SPHERES_OBSERVE"
+	exit 0
+fi
+skills=$SIMUL_SPHERES_OBSERVE_SKILLS
+touch "\${SIMUL_SPHERES_OBSERVE%/*}/markers.txt" "\${SIMUL_SPHERES_OBSERVE%/*}/module-marker.txt"
+printf '{"event":"command","agent":{"kind":"main"},"skills":{"%s":true,"%s":true}}\\n' "\${skills%,*}" "\${skills#*,}" > "$SIMUL_SPHERES_OBSERVE"
+`);
+}
+
+test("doctor --tmp resolves a relative path before the launches change folders", () => {
+	fixture((root, env) => {
+		fakeDoctor(root);
+		const result = Bun.spawnSync([...doctorCli, "--timeout", "5"], { cwd: root, env, timeout: 30_000, killSignal: "SIGKILL" });
+		expect(result.exitCode).toBe(0);
+		expect(result.stdout.toString()).toContain("ok: the extension attached");
+		const first = fs.readFileSync(path.join(root, "launches"), "utf8").split("\n")[0];
+		expect(path.isAbsolute(first)).toBe(true);
+		expect(fs.realpathSync(path.resolve(first, "../../.."))).toBe(fs.realpathSync(path.join(root, "scratch")));
+		expect(fs.readdirSync(path.join(root, "scratch"))).toEqual([]);
+	});
+}, 120_000);
+
+test.each([false, true])("doctor cleans up a failed launch unless --keep: %s", keep => {
+	fixture((root, env) => {
+		fakeDoctor(root);
+		const result = Bun.spawnSync([...doctorCli, "--timeout", "5", ...(keep ? ["--keep"] : [])], {
+			cwd: root, env: { ...env, BAD_OBSERVATION: "1" }, timeout: 30_000, killSignal: "SIGKILL",
+		});
+		expect(result.exitCode).toBe(2);
+		const launch = fs.readFileSync(path.join(root, "launches"), "utf8").trim();
+		expect(path.basename(launch)).toBe("1");
+		const scratch = path.dirname(path.dirname(launch));
+		expect(fs.existsSync(scratch)).toBe(keep);
+		if (keep) expect(result.stdout.toString()).toContain(`scratch: ${scratch}`);
+	});
+}, 120_000);
+
+test.each([
+	["SIGINT", 130, "1"],
+	["SIGTERM", 143, "rpc"],
+] as const)("doctor catches %s and stops a detached daemon even when a helper holds stderr open", async (signal, code, stage) => {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "simul-interrupt-"));
+	try {
+		fakeDoctor(root);
+		const run = Bun.spawn([...doctorCli, "--timeout", "60"], {
+			cwd: root, env: { ...fixtureEnv(root), INTERRUPT_AT: stage },
+			stdin: "ignore", stdout: "ignore", stderr: "pipe", timeout: 45_000, killSignal: "SIGKILL",
+		});
+		try {
+			const ready = path.join(root, "ready");
+			const started = Promise.withResolvers<void>();
+			const watcher = fs.watch(root, () => {
+				if (fs.existsSync(ready)) started.resolve();
+			});
+			try {
+				if (!fs.existsSync(ready)) await Promise.race([started.promise, run.exited]);
+				if (!fs.existsSync(ready)) throw new Error(await new Response(run.stderr).text());
+			} finally {
+				watcher.close();
+			}
+			const log = path.join(root, "launches");
+			const launches = fs.readFileSync(log, "utf8");
+			const dir = launches.trim().split("\n").at(-1)!;
+			// The fixture owns this daemon outside the CLI's process tree. Only `omp ps`
+			// in the interrupted launch's daemon folder can discover it.
+			const daemon = Bun.spawn(["/bin/sleep", "30"], { detached: true, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+			try {
+				fs.writeFileSync(path.join(root, "doctor-pid"), String(run.pid));
+				fs.writeFileSync(path.join(dir, "status"), JSON.stringify({ daemon: { pid: daemon.pid } }));
+				run.kill(signal);
+				expect(await run.exited).toBe(code);
+				expect(fs.readFileSync(log, "utf8")).toBe(launches);
+				expect(fs.readdirSync(path.join(root, "scratch"))).toEqual([]);
+				await daemon.exited;
+				expect(daemon.signalCode).toBe("SIGTERM");
+			} finally {
+				if (daemon.exitCode === null && daemon.signalCode === null) daemon.kill("SIGKILL");
+				await daemon.exited;
+			}
+		} finally {
+			if (run.exitCode === null && run.signalCode === null) run.kill("SIGTERM");
+			await run.exited;
+		}
+	} finally {
+		fs.rmSync(root, { recursive: true, force: true });
+	}
+}, 120_000);
 
 test("doctor runs every scratch omp process without the caller's named profile, and stops each launch's own daemon", () => {
 	fixture((root, env) => {

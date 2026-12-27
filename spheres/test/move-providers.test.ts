@@ -133,6 +133,7 @@ test("a provider cannot replace a mandatory Kit receipt repair", () => {
 	const layer = provider(f, "claims-kit", { changes: [change(f, receipt)], holds: true });
 	const p = f.plan();
 	expect(p.refuse).toBe("provider");
+	expect(p.refuse_at).toBe(receipt);
 	const repair = p.changes.find(row => row.kind === "spheres_file");
 	expect(repair?.kind === "spheres_file" && repair.kit?.files.includes(receipt)).toBe(true);
 	expect(p.manual.some(row => row.kind === "provider_collision" && row.file === receipt)).toBe(true);
@@ -425,6 +426,31 @@ test("a drifted file blocks the whole first apply batch", () => {
 		failed: p.changes.slice(1).map(row => ({ id: row.id, why })) });
 	expect(status(f, "test-exec").journal.provider_calls?.find(call => call.phase === "apply")?.files).toEqual(claims.map(row => row.file));
 	expect(moves(a, "apply")).toEqual([]);
+});
+
+test("recovery checks the moved files before dispatch and keeps the planned names on Retry", () => {
+	f = fixture();
+	const { from, to, root } = f, id = "moved-drift";
+	const claims = ["allowed", "blocked"].map(name => change(f!, path.join(from, name)));
+	for (const { file } of claims) put(file, from);
+	const a = provider(f, "a", { changes: claims }, `if (move?.phase === "apply") {
+ for (const {file} of move.changes) fs.writeFileSync(move.to + file.slice(move.from.length), move.to);
+}`);
+	const p = f.plan(), blocked = path.join(to, "blocked"), outside = path.join(root, "outside");
+	expect(f.cmd(["apply", "--exec-id", id, "--plan", "-"], p, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	fs.renameSync(blocked, outside);
+	fs.symlinkSync(outside, blocked);
+	const why = `${blocked} is not the file you approved; Simul did not run the batch`;
+	expect(f.json<Journal>(["recover", "--exec-id", id])).toMatchObject({ done: ["omp"],
+		failed: p.changes.slice(1).map(row => ({ id: row.id, why })) });
+	expect(moves(a, "apply")).toEqual([]);
+	expect(fs.readFileSync(outside, "utf8")).toBe(from);
+	expect(fs.readFileSync(path.join(to, "allowed"), "utf8")).toBe(from);
+	fs.renameSync(outside, blocked);
+	const retry = `provider:a:${claims[1].file}`;
+	expect(f.json<Journal>(["apply", "--exec-id", id, "--only", retry]).done).toContain(retry);
+	expect(moves(a, "apply").map(e => e.request.move.changes)).toEqual([[claims[1]]]);
+	expect(fs.readFileSync(blocked, "utf8")).toBe(to);
 });
 
 test("recovery never replays part of an unanswered batch after a file drifts", () => {

@@ -412,10 +412,12 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	for i, row in rows do
 		local agent = row.agent
 		local left = row.left
+		local title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else "")
 		table.insert(kids, U.el("button", {
 			key = "s" .. agent.pane,
 			class = "ar-rail-pip is-t-" .. row.tone .. (if row.open then " is-open" else "") .. RailTiers.classes(warms, i),
-			title = agent.title .. (if left ~= nil then " · cache " .. tostring(math.ceil(left / 60)) .. "m" else ""),
+			title = title,
+			attrs = { ["aria-label"] = title, ["aria-pressed"] = tostring(row.open) },
 			actions = if row.open then nil else { click = "head=" .. agent.pane },
 		}, RailTiers.kids(warms[i], U.div("ar-rail-bar", nil, "bar"))))
 	end
@@ -425,14 +427,13 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 	return U.div("ar-rail is-idle", kids, "rail")
 end
 
--- Whether a card's cache is known to be cold (its deadline passed, or the
--- cache says so).
-local function cold(agent: C.Agent, now: number): boolean
+-- Unlike the idle lane's alert (Snooze.due), a wake stays due if the roster
+-- missed the whole alert interval. A reset leaves no deadline to compare.
+local function wake_due(ctx: C.ViewCtx, agent: C.Agent): boolean
 	local cache = agent.cache
-	if cache == nil then
-		return false
-	end
-	return (cache.deadline ~= nil and cache.deadline <= now) or (cache.deadline == nil and cache.tone == "cold")
+	if cache == nil then return false end
+	if cache.deadline == nil then return agent.snoozed == true and cache.tone == "cold" end
+	return ctx.now >= cache.deadline - Snooze.alert_s(ctx, agent)
 end
 
 -- Whether a card marked done was dismissed before its cache reached its wake
@@ -496,8 +497,8 @@ function Snooze.to_wake(ctx: C.ViewCtx, woken: { [number]: number }, waking: { [
 			end
 			continue
 		end
-		local due = Snooze.due(ctx, agent) or (agent.snoozed == true and cold(agent, ctx.now))
-		if agent.dismissed and own_lane(agent) == "idle" and (agent.snoozed or (back and dismissed_before_wake(ctx, agent))) and fresh and due then
+		if fresh and agent.dismissed and own_lane(agent) == "idle"
+			and (agent.snoozed or (back and dismissed_before_wake(ctx, agent))) and wake_due(ctx, agent) then
 			table.insert(out, agent.pane)
 		end
 	end
@@ -550,9 +551,12 @@ function Snooze.crew_wakes(ctx: C.ViewCtx, list: C.List, crew: C.Crew, marks: an
 			for _, target in member.snooze_panes or {} do
 				g.targets[target] = true
 			end
-			if Snooze.left(member, ctx.now) ~= nil and (at == nil or warm_enough(member, at)) then
+			-- Only a member warm enough at snooze can trigger a missed wake.
+			-- For older snoozes with no timestamp, count only a still-warm cache.
+			local eligible = if at ~= nil then warm_enough(member, at) else Snooze.left(member, ctx.now) ~= nil
+			if eligible then
 				g.warm = true
-				g.due = g.due or Snooze.due(ctx, member)
+				g.due = g.due or wake_due(ctx, member)
 			end
 		end
 	end

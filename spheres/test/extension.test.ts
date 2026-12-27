@@ -107,8 +107,9 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: strin
 	const toolChanges: string[][] = [];
 	let active = ["read", "write", "grep"];
 	let current = models[0];
-	const commands: string[] = [];
-	let command!: { handler(args: string, ctx: object): Promise<void> };
+	// As omp: registrations go to the extension object that the API holds.
+	const commands = new Map<string, { handler(args: string, ctx: object): Promise<void> }>();
+	const registered = { handlers: events, commands };
 	const ctx = {
 		cwd, sessionManager: { getEntries: () => [] }, agent: { id: opts.id ?? (opts.child ? "child" : "main"), kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
 		...(opts.skills ? { skills: opts.skills.map(name => ({ name })) } : {}),
@@ -119,9 +120,9 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: strin
 		} },
 	};
 	const pi = {
-		pi: { settings: opts.root ?? settings }, logger: { warn: (message: string) => warnings.push(message) }, cwd, registerMessageRenderer() {},
+		extension: registered, pi: { settings: opts.root ?? settings }, logger: { warn: (message: string) => warnings.push(message) }, cwd, registerMessageRenderer() {},
 		on(name: string, f: Handler) { const list = events.get(name) ?? []; list.push(f); events.set(name, list); },
-		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; else commands.push(name); },
+		registerCommand(name: string, config: { handler(args: string, ctx: object): Promise<void> }) { commands.set(name, config); },
 		getActiveTools: () => {
 			if (fault === "session_start") throw new Error("session start failed");
 			return [...active];
@@ -132,7 +133,9 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: strin
 		async setModel(model: typeof current) { current = model; changes.push(modelRef(model)); return true; },
 	};
 	return {
-		pi, settings, changes, toolChanges, warnings, commands,
+		pi, settings, changes, toolChanges, warnings,
+		/** The commands of bundle modules. */
+		get commands() { return [...commands.keys()].filter(name => name !== "why"); },
 		bind: () => extension(pi as unknown as Parameters<typeof extension>[0]),
 		async emit(name: string, event: Raw = {}) {
 			let result: unknown;
@@ -140,7 +143,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: strin
 			return result;
 		},
 		async report(): Promise<WhyReport> {
-			await command.handler("--json", ctx);
+			await commands.get("why")!.handler("--json", ctx);
 			return JSON.parse(notices.at(-1)!);
 		},
 	};
@@ -355,6 +358,46 @@ test("a bundle module that failed to bind during a folder move keeps needs_resta
 	} finally { await h.emit("session_shutdown"); }
 }));
 
+for (const failure of ["import", "factory"]) for (const moving of [false, true])
+	test(`a bundle module with a failed ${failure} leaves no registration (${moving ? "folder move: the others stay" : "failed startup: none stays"})`, () => scratch(async (dir, file) => {
+		const cwd = path.join(dir, "work");
+		fs.mkdirSync(cwd);
+		const bundle = (name: string, end = "") => {
+			const root = path.join(dir, name), module = path.join(root, "index.ts");
+			fs.mkdirSync(root);
+			fs.writeFileSync(module, `export default pi => {
+				pi.registerCommand("${name}", { handler() {} });
+				pi.registerProvider("${name}", {});
+				pi.on("tool_call", () => ({ from: "${name}" }));
+				pi.on("bundle_event", () => "${name}");
+				${end}
+			};`);
+			return { root, module };
+		};
+		const good = bundle("a-good"), bad = bundle("b-bad", 'throw new Error("factory failed");');
+		fixtureModules.add(good.module);
+		if (failure === "factory") fixtureModules.add(bad.module);
+		fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [{ name: "work", projects_folder: cwd, bundles: [good.root, bad.root] }], lists: {} }));
+		if (moving) movingKit = { id: "move-1" };
+		const h = host(cwd);
+		const runtime = { pendingProviderRegistrations: ["existing"] };
+		// Exercise both host layouts. omp consumes this queue when the extension returns.
+		Object.assign(h.pi, failure === "factory" ? { binding: { runtime } } : { runtime }, {
+			registerProvider(name: string) { runtime.pendingProviderRegistrations.push(name); },
+		});
+		await h.bind();
+		try {
+			expect(runtime.pendingProviderRegistrations).toEqual(moving ? ["existing", "a-good"] : ["existing"]);
+			await h.emit("session_start");
+			expect(h.warnings).toContainEqual(expect.stringContaining(bad.module));
+			expect(h.commands).toEqual(moving ? ["a-good"] : []);
+			expect(await h.emit("tool_call", { toolName: "read", input: {} })).toEqual(moving ? { from: "a-good" } : undefined);
+			expect(await h.emit("bundle_event")).toBe(moving ? "a-good" : undefined);
+			if (moving) await checkState(h, "degraded", "needs_restart");
+			else await checkState(h, "unavailable", "plan_failed");
+		} finally { await h.emit("session_shutdown"); }
+	}));
+
 /** The task record omp keeps for an ovnfs checkout, in a scratch worktrees dir. */
 function taskRecord(dir: string, checkout: string) {
 	worktreesRoot = path.join(dir, "wt");
@@ -491,6 +534,57 @@ test("an ACP session joins again the tree that a new first session starts", () =
 	} finally {
 		process.argv = realArgv;
 		await next.emit("session_shutdown");
+	}
+}));
+
+test("/new in either ACP session keeps the denies of the other open session's folder", () => scratch(async (dir, file) => {
+	const work = path.join(dir, "work"), sec = path.join(dir, "sec");
+	fs.mkdirSync(work); fs.mkdirSync(sec);
+	fs.writeFileSync(file, JSON.stringify({ version: 2, spheres: [], projects: { [sec]: { deny: ["no-sec"] } }, lists: { "no-sec": { items: ["tool:write"] } } }));
+	const realArgv = process.argv;
+	process.argv = [...realArgv.slice(0, 2), "acp"];
+	const first = host(work, { id: "acp:1" }), other = host(sec, { id: "acp:2", root: first.settings });
+	try {
+		for (const h of [first, other]) {
+			await h.bind();
+			await h.emit("session_start");
+		}
+		for (const h of [first, other]) {
+			await h.emit("session_switch", { reason: "new" });
+			for (const open of [first, other]) expect(await open.emit("tool_call", { toolName: "write", input: {} })).toMatchObject({ block: true });
+		}
+		await other.emit("session_shutdown");
+		await first.emit("session_switch", { reason: "new" });
+		expect(await first.emit("tool_call", { toolName: "write", input: {} })).toBeUndefined();
+	} finally {
+		process.argv = realArgv;
+		await first.emit("session_shutdown");
+	}
+}));
+
+test("an ACP session hears nothing about a project bundle that the first session's sphere supplies", () => scratch(async (dir, file) => {
+	const work = path.join(dir, "work"), project = path.join(dir, "project"), shared = path.join(dir, "shared");
+	for (const folder of [work, project, shared]) fs.mkdirSync(folder);
+	const module = path.join(shared, "index.ts");
+	fs.writeFileSync(module, 'export default pi => pi.registerCommand("shared", { handler() {} });');
+	fixtureModules.add(module);
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: [{ name: "work", projects_folder: work, bundles: [shared] }],
+		projects: { [project]: { bundles: [shared] } }, lists: {},
+	}));
+	const realArgv = process.argv;
+	process.argv = [...realArgv.slice(0, 2), "acp"];
+	const first = host(work, { id: "acp:1" }), other = host(project, { id: "acp:2", root: first.settings });
+	try {
+		for (const h of [first, other]) {
+			await h.bind();
+			await h.emit("session_start");
+		}
+		expect(other.commands).toEqual(["shared"]);
+		expect(await other.emit("before_agent_start")).toBeUndefined();
+	} finally {
+		process.argv = realArgv;
+		await first.emit("session_shutdown");
 	}
 }));
 

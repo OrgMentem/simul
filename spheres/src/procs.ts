@@ -17,18 +17,46 @@ interface Rec {
 }
 
 const known = new Map<number, Rec>();
-let hooked = false;
+type Child = Pick<Bun.Subprocess, "pid" | "kill" | "exitCode" | "signalCode">;
+const owned = new Set<Child>();
+let unhook: (() => void) | undefined;
+let permanent = false;
 let stopping: Promise<void> | null = null;
+const interrupted = new AbortController();
+const draining = new Set<Promise<void>>();
+let stoppingChildren: Promise<void> | undefined;
+let exiting: Promise<void> | undefined;
 
 /** Every process of the system: its parent and its start time (`ps -A -o pid=,ppid=,lstart=`). */
+const ps = ["ps", "-A", "-o", "pid=,ppid=,lstart="];
 function table(): Map<number, Row> {
-	const r = Bun.spawnSync(["ps", "-A", "-o", "pid=,ppid=,lstart="], { stdout: "pipe", stderr: "ignore" });
+	const timeout = 2000;
+	const r = Bun.spawnSync(ps, { stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL" });
+	return parseTable(r.stdout.toString());
+}
+
+function parseTable(text: string): Map<number, Row> {
 	const out = new Map<number, Row>();
-	for (const line of r.stdout.toString().split("\n")) {
+	for (const line of text.split("\n")) {
 		const m = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
 		if (m) out.set(Number(m[1]), { ppid: Number(m[2]), start: m[3] });
 	}
 	return out;
+}
+
+/** Keep the signal handler runnable even when ps stalls or its output pipe stays open. */
+async function snapshot(ms: number, interrupt?: AbortSignal): Promise<Map<number, Row>> {
+	interrupt?.throwIfAborted();
+	const proc = Bun.spawn(ps, { stdout: "pipe", stderr: "ignore", stdin: "ignore" });
+	try {
+		const { stdout } = await awaitProcessSignals("ps", { stdout: new Response(proc.stdout).text(), exit: proc.exited }, ms, interrupt);
+		return parseTable(stdout);
+	} catch (error) {
+		if (error instanceof ProcessSignalTimeout) return new Map();
+		throw error;
+	} finally {
+		killChild(proc);
+	}
 }
 
 /** A recorded process that still runs as the same process. */
@@ -61,13 +89,52 @@ export function refresh(t = table()): void {
 
 /** Record a process that this script has just started. */
 export function track(pid: number): void {
-	const row = table().get(pid);
-	if (!row) return; // it has already ended
+	let row = table().get(pid);
+	let snapshot: Map<number, Row> | undefined;
+	if (!row) {
+		// A failed or incomplete ps can miss a running child. Use the snapshot
+		// normally taken by refresh, but never adopt a late PID from another parent.
+		snapshot = table();
+		row = snapshot.get(pid);
+	}
+	if (!row || (snapshot && row.ppid !== process.pid)) return;
 	record(pid, { start: row.start, root: pid });
 	// The script is being stopped: a process that its code starts now gets no time to run.
-	if (stopping) return signal(pid, "SIGKILL");
-	refresh();
+	if (stopping) signal(pid, "SIGKILL");
+	else refresh(snapshot);
 	hookExit();
+}
+
+function recordDirect(child: Child, t: Map<number, Row>): void {
+	const row = t.get(child.pid);
+	if (row?.ppid !== process.pid || child.exitCode !== null || child.signalCode !== null) return;
+	record(child.pid, { start: row.start, root: child.pid });
+	refresh(t);
+}
+
+function killChild(child: Child): void {
+	if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+}
+
+/** Keep the spawn handle until cleanup finishes, even if neither ps snapshot saw the child. */
+export async function withTrackedChild<T>(child: Child, run: () => Promise<T>): Promise<T> {
+	hookExit(false);
+	owned.add(child);
+	try {
+		recordDirect(child, await snapshot(2000, interrupted.signal));
+		const next = await snapshot(2000, interrupted.signal);
+		if (known.has(child.pid)) refresh(next);
+		else recordDirect(child, next);
+		if (stopping) killChild(child);
+		return await run();
+	} finally {
+		// The doctor's finally block must run before the CLI can finish draining.
+		if (stoppingChildren) await stoppingChildren;
+		if (exiting && !draining.size) await exiting;
+		owned.delete(child);
+		killChild(child);
+		if (!permanent && !owned.size && !known.size) unhook?.();
+	}
 }
 
 /** Clean up probe files after tracked children stop, even on a signal. */
@@ -76,19 +143,62 @@ export function cleanupOnExit(cleanup: () => void): void {
 	process.on("exit", cleanup);
 }
 
-function hookExit(): void {
-	if (hooked) return;
-	hooked = true;
-	for (const [sig, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
-		process.on(sig, () => {
-			void stopAll().finally(() => process.exit(code));
-		});
-	// A last, synchronous pass when the script ends some other way (an uncaught error).
-	process.on("exit", () => {
+/**
+ * Let a bounded operation unwind its own finally blocks before signal exit. In
+ * particular, doctor must still be able to launch `omp ps` to find its daemon.
+ * Join the same exit here so a CLI's normal process.exit cannot win the race.
+ */
+export async function withSignalCleanup<T>(run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+	hookExit();
+	const done = Promise.withResolvers<void>();
+	draining.add(done.promise);
+	try {
+		interrupted.signal.throwIfAborted();
+		return await run(interrupted.signal);
+	} finally {
+		draining.delete(done.promise);
+		done.resolve();
+		if (exiting) await exiting;
+	}
+}
+
+function hookExit(keep = true): void {
+	permanent ||= keep;
+	if (unhook) return;
+	const quit = (code: number) => {
+		if (exiting) return;
+		// Stop RPC before waiting for its caller. The caller may still have to
+		// query the detached daemon and remove its scratch folder.
+		stoppingChildren = (async () => {
+			if (!owned.size) return;
+			const t = await snapshot(900);
+			for (const child of owned) recordDirect(child, t);
+			for (const child of owned) {
+				await stop(child.pid);
+				killChild(child);
+			}
+		})();
+		exiting = Promise.all([stoppingChildren, ...draining]).then(() => stopAll()).finally(() => process.exit(code));
+		interrupted.abort();
+	};
+	const int = () => quit(130);
+	const term = () => quit(143);
+	// A last, synchronous pass also covers uncaught errors and failed ps lookups.
+	const exit = () => {
+		for (const child of owned) killChild(child);
 		if (known.size === 0) return;
 		const t = table();
 		for (const [pid, rec] of known) if (alive(pid, rec, t)) signal(pid, "SIGKILL");
-	});
+	};
+	process.on("SIGINT", int);
+	process.on("SIGTERM", term);
+	process.on("exit", exit);
+	unhook = () => {
+		process.off("SIGINT", int);
+		process.off("SIGTERM", term);
+		process.off("exit", exit);
+		unhook = undefined;
+	};
 }
 
 function signal(pid: number, sig: NodeJS.Signals): void {
@@ -136,9 +246,12 @@ export class ProcessSignalTimeout extends Error {
 }
 
 /** Bound the result separately from the child's lifetime. A dead child can still miss a notification. */
-export async function awaitProcessSignals<S extends Record<string, Promise<unknown>>>(command: string, signals: S, ms: number) {
+export async function awaitProcessSignals<S extends Record<string, Promise<unknown>>>(command: string, signals: S, ms: number, interrupt?: AbortSignal) {
 	const missing = new Set(Object.keys(signals));
 	const deadline = Promise.withResolvers<never>();
+	const abort = () => deadline.reject(interrupt?.reason);
+	interrupt?.throwIfAborted();
+	interrupt?.addEventListener("abort", abort);
 	const timer = setTimeout(() => deadline.reject(new ProcessSignalTimeout(command, [...missing])), ms);
 	try {
 		const complete = Promise.all(Object.entries(signals).map(async ([name, signal]) => {
@@ -148,5 +261,8 @@ export async function awaitProcessSignals<S extends Record<string, Promise<unkno
 		}));
 		const results = await Promise.race([complete, deadline.promise]);
 		return Object.fromEntries(results) as { [K in keyof S]: Awaited<S[K]> };
-	} finally { clearTimeout(timer); }
+	} finally {
+		clearTimeout(timer);
+		interrupt?.removeEventListener("abort", abort);
+	}
 }

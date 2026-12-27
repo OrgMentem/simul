@@ -20,7 +20,8 @@ quoted() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 
 # A command over ssh gets a short PATH.
 PATH=$PATH:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/Applications/Tern.app/Contents/MacOS
-command -v tern >/dev/null || fail "Tern is not installed on $host."
+tern=$(command -v tern) || fail "Tern is not installed on $host."
+case $tern in /*) ;; *) tern=$(cd "$(dirname "$tern")" && pwd)/tern ;; esac
 
 ours() { grep -qx 'name = "Simul for a remote host"' "$1/plugin.toml" 2>/dev/null; }
 version_of() { sed -n '/^version = "/{s/^version = "\(.*\)"$/\1/p;q;}' "$1/plugin.toml"; }
@@ -116,8 +117,13 @@ fi
 old=$(mktemp -d "$(dirname "$plugins")/.simul-old.XXXXXX")
 [ ! -e "$plugins/simul" ] || cp -R "$plugins/simul" "$old/simul"
 version=$(version_of "$here")
+# Tern's daemon has a PATH of its own, so its copy names the tern that this
+# found (lib/inspect.luau). The package's folder stays as it came.
+mkdir "$old/new"
+cp -R "$here/." "$old/new"
+printf %s "$tern" >"$old/new/tern-cli"
 changed=1
-tern plugin install "$here" --force >/dev/null || fail "Tern on $host did not install Simul $version."
+tern plugin install "$old/new" --force >/dev/null || fail "Tern on $host did not install Simul $version."
 [ "$(state)" = "$version ready" ] || { tern plugin list >&2 || :; fail "Tern on $host did not load Simul $version."; }
 sh "$plugins/simul/omp/install.sh" >/dev/null
 finished=1

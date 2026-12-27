@@ -1,13 +1,13 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalExisting } from "../../anchors";
+import { canonicalExisting, canonicalPath } from "../../anchors";
 import { moduleFileProblem } from "../../bundle";
 import { linkTarget, portablePath } from "../../paths";
-import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile, problemText } from "../../spheres-file";
+import { array, folderPath, isMap, KIT_ITEMS, kitAttachmentPath, kitFolderOf, kitItemName, NAME_RE, parseSpheresFile, type SpheresFile, problemText, sphereFolders } from "../../spheres-file";
 import { entries as journals } from "../journal";
 import type { HostOwnerCheck } from "../scan-owners";
 import type { LocalState, Owner } from "../owners/index";
-import { absolute, accessList, attributes, equal, evidence, exists, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under, type AccessEntry } from "./disk";
+import { absolute, accessList, attributes, equal, evidence, exists, FieldRefusal, matches, plainPath, readText, real, refuse, refuseAt, refuseNotPlain, stat, under, type AccessEntry } from "./disk";
 import { linkedEntries, linkFolder } from "../../paths";
 import { get, value, type Edit, type Key } from "./fields";
 import type { Item, Request, Scan } from "./plan";
@@ -94,6 +94,22 @@ export function setupFolder(p: FolderPlanner, request: Request): NonNullable<Pla
 	if (checkedKitFolder(scan.policy, scan.home)) refuse("The Kit folder is already set up");
 	const dest = request.destination === undefined ? ctx.kit : absolute(request.destination);
 	localSafety(ctx, dest);
+	// Move folder must leave Kit in place. Name the closest known folder that would have to stay with it.
+	let enclosing: string | undefined;
+	const consider = (folder: string) => {
+		if ((!enclosing || folder.length > enclosing.length) && under(dest, folder)) enclosing = folder;
+	};
+	if (scan.policy.present) {
+		for (const sphere of scan.policy.spheres) for (const folder of sphereFolders(sphere)) consider(folder);
+		for (let dir = dest; dir !== path.dirname(dir); dir = path.dirname(dir)) {
+			if (Object.hasOwn(scan.policy.placements, dir) || Object.hasOwn(scan.policy.projects, dir)) {
+				consider(dir);
+				break;
+			}
+		}
+	}
+	for (const project of request.projects ?? []) consider(canonicalPath(absolute(project)));
+	if (enclosing) p.warnings.add(`You cannot move ${enclosing} with Move folder while the Kit folder is here.`);
 	if (!under(dest, ctx.config)) p.owner(path.dirname(dest), "create");
 	const shelf = plainPath(path.join(ctx.config, "shelf")), nextShelf = path.join(dest, "shelf");
 	busy(p, [shelf, dest]);
@@ -170,10 +186,13 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 	if (!roots.includes(source) || overlap(source, kitPath) || overlap(source, ctx.global)) refuse(`Select a sphere bundle outside the Kit folder: ${source}`);
 	const own = scan.policy.spheres.filter(s => s.projects_folder && real(path.join(s.projects_folder, ".agents")) === source);
 	if (own.length > 1) refuse(`Two spheres have the same own bundle: ${source}`);
-	const name = own[0]?.name ?? (typeof request.name === "string" ? request.name : path.basename(source));
-	if (!NAME_RE.test(name)) refuse("Give the bundle a name with lower-case letters, numbers, underscores or dashes");
-	const dest = plainPath(path.join(kitPath, "bundles", name));
-	if (exists(dest) || Object.hasOwn(kit.bundles, name) || Object.values(kit.bundles).some(b => real(b.source) === source)) refuse(`The bundle name or path is already in use: ${dest}`);
+	if (request.ownSphere !== undefined && request.ownSphere !== own[0]?.name) refuse(`The sphere for ${source} changed. Choose the bundle again.`);
+	const name = request.name === undefined ? own[0]?.name ?? path.basename(source) : request.name;
+	if (typeof name !== "string" || !NAME_RE.test(name)) throw new FieldRefusal("Give the bundle a name with lower-case letters, numbers, underscores or dashes", "name");
+	if (Object.values(kit.bundles).some(b => real(b.source) === source)) refuse(`The bundle is already in Kit: ${source}`);
+	const dest = path.join(kitPath, "bundles", name);
+	if (exists(dest) || Object.hasOwn(kit.bundles, name)) throw new FieldRefusal(`The bundle name or path is already in use: ${dest}`, "name");
+	plainPath(dest);
 	if ([...roots, ...Object.values(kit.bundles).map(b => b.source)].some(root => real(root) !== source && overlap(real(root), source) || overlap(real(root), dest)))
 		refuse(`An attachment root overlaps ${source} or ${dest}`, "Open in editor");
 	if (["package.json", "plugin.json"].some(file => exists(path.join(source, file)))) refuse(`A package owns ${source}`, "Open source");
@@ -278,8 +297,8 @@ export function adoptFolder(p: FolderPlanner, request: Request) {
 		{ type: "publish-bundle", from: stagedRoot, to: dest });
 	const attachment = kitAttachmentPath(kitPath, name, source);
 	if (attachment !== dest) {
+		if (exists(attachment)) throw new FieldRefusal(`The attachment path is occupied: ${attachment}`, "name");
 		plainPath(attachment);
-		if (exists(attachment)) refuse(`The attachment path is occupied: ${attachment}`);
 		builder.mkdir(path.dirname(attachment));
 		builder.made.add(attachment);
 		builder.steps.push({ type: "link", path: attachment, target: path.relative(path.dirname(attachment), dest), create: true, attachment: true });

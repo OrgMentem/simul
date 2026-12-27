@@ -5,7 +5,8 @@ import type { ThinkingLevel } from "@oh-my-pi/pi-agent-core";
 import type { Api, Model as AiModel } from "@oh-my-pi/pi-ai";
 import type { ModelRegistry } from "@oh-my-pi/pi-coding-agent/config/model-registry";
 import {
-	formatModelStringWithRouting, normalizeModelPatternList, resolveAdvisorRoleSelection, resolveModelRoleValue, resolveRoleChain, rolePriorityDefaults,
+	formatModelStringWithRouting, normalizeModelPatternList, resolveAdvisorRoleSelection, resolveConfiguredModelPatterns, resolveModelRoleValue, resolveRoleChain,
+	rolePriorityDefaults,
 } from "@oh-my-pi/pi-coding-agent/config/model-resolver";
 import { getKnownRoleIds, getRoleInfo, isKindRole, MODEL_ROLE_IDS, roleCandidatePool } from "@oh-my-pi/pi-coding-agent/config/model-roles";
 import { lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
@@ -14,7 +15,7 @@ import {
 	formatRetryFallbackSelector, isRetryFallbackWildcardKey, parseRetryFallbackSelector, parseRetryFallbackWildcard,
 } from "@oh-my-pi/pi-coding-agent/session/retry-fallback-chains";
 import { splitUpstreamRouting } from "@oh-my-pi/pi-coding-agent/config/model-selector";
-import type { ModelName, ModelRef, RoleCandidate, RoleResolver } from "../src/index.ts";
+import { allowedRoute, type ModelName, type ModelRef, type RoleCandidate, type RoleResolver } from "../src/index.ts";
 
 type Model = AiModel<Api>;
 type Keep = (model: ModelName) => boolean;
@@ -32,7 +33,8 @@ export function modelName(m: ModelRef): ModelName {
  * `exact: true` is the oracle (dev/spheres/design-history.md §8): every call asks omp again (`roleCandidatePool`,
  * `resolveRoleChain`). The default caches, inside this one plan, the pools, each pool filtered by a `keep`,
  * each model's name and each selector resolved over a pool, and walks a role chain itself with omp's
- * `resolveModelRoleValue`, as `resolveRoleChain` does (`config/model-resolver.ts:1646-1690`).
+ * `resolveModelRoleValue`, as `resolveRoleChain` does (`config/model-resolver.ts:1646-1690`). omp's functions
+ * see only the filtered pool, so a selector with an `@upstream` pin goes through `allowedRoute` in both.
  */
 export function roleResolver(settings: Settings, modelRegistry: ModelRegistry, opts: { exact?: boolean } = {}): RoleResolver {
 	const exact = opts.exact === true;
@@ -68,41 +70,65 @@ export function roleResolver(settings: Settings, modelRegistry: ModelRegistry, o
 		const byKeep = memo(filtered, pool, () => new Map<Keep, Model[]>());
 		return memo(byKeep, keep, () => pool.filter(m => keep(nameOf(m))));
 	};
-	type Resolved = { model: Model | undefined; thinkingLevel: unknown };
+	type Resolved = { model?: Model; thinkingLevel?: unknown };
 	const resolved = new Map<Model[], Map<string, Resolved>>();
 	const resolve = (selector: string, pool: Model[]): Resolved => {
 		const bySelector = memo(resolved, pool, () => new Map<string, Resolved>());
 		return memo(bySelector, selector, () => resolveModelRoleValue(selector, pool, { settings }));
 	};
+	const expanded = new Map<string, string[]>();
+	/** A selector's patterns in order: its comma list, with every role alias expanded. */
+	const patterns = (selector: string) => memo(expanded, selector, () => resolveConfiguredModelPatterns(selector, settings));
+	const pinned = (selector: string) => patterns(selector).some(p => p.includes("@"));
+	const picked = new Map<Model[], Map<string, Resolved>>();
+	/** The model a selector gives among those that pass `keep`; `ask` is omp's own answer over the filtered pool. */
+	const pick = (selector: string, pool: Model[], keep: Keep, ask: (kept: Model[]) => Resolved | undefined = kept => resolve(selector, kept)): Resolved => {
+		const kept = filter(pool, keep);
+		const bySelector = memo(picked, kept, () => new Map<string, Resolved>());
+		return memo(bySelector, selector, () => {
+			if (!pinned(selector)) {
+				const r = ask(kept);
+				if (!r?.model) return {};
+				if (keep(nameOf(r.model))) return r;
+			}
+			return allowedRoute(patterns(selector), (p, whole) => {
+				const { model, thinkingLevel } = resolve(p, whole ? pool : kept);
+				return model && { model, thinkingLevel };
+			}, r => keep(nameOf(r.model))) ?? {};
+		});
+	};
 
 	/**
-	 * A role's candidates over one pool, each model once, in attempt order. omp's retry gives a chat role
+	 * A role's candidates over one pool that pass `keep`, each route once, in attempt order. omp's retry gives a chat role
 	 * with no chain of its own the `default` chain (expandDefaultRetryFallbackChains); resolveRoleChain gives
 	 * it the built-in defaults. Both views count: the role's value, the default chain, then the rest.
 	 */
-	const ordered = (role: string, pool: Model[]) => {
+	const ordered = (role: string, pool: Model[], keep: Keep) => {
 		const out: { model: Model; level: unknown; routed: string }[] = [];
 		const add = (model: Model, level: unknown) => {
 			const routed = nameOf(model).routed;
 			if (!out.some(c => c.routed === routed)) out.push({ model, level, routed });
 		};
+		const addAll = (selectors: unknown[]) => {
+			for (const selector of selectors) {
+				if (typeof selector !== "string") continue;
+				const r = pick(selector, pool, keep);
+				if (r.model) add(r.model, r.thinkingLevel);
+			}
+		};
 		const cs = chains();
 		const own = cs[role];
 		const primary = settings.getModelRole(role)?.trim() || `@${role}`;
-		if (!Array.isArray(own) && role !== "default" && !isKindRole(role) && Array.isArray(cs.default)) {
-			for (const selector of [primary, ...cs.default]) {
-				if (typeof selector !== "string") continue;
-				const r = resolve(selector, pool);
-				if (r.model) add(r.model, r.thinkingLevel);
+		if (!Array.isArray(own) && role !== "default" && !isKindRole(role) && Array.isArray(cs.default)) addAll([primary, ...cs.default]);
+		const selectors: unknown[] = [primary, ...(Array.isArray(own) ? own : rolePriorityDefaults(role))];
+		if (exact && !selectors.some(s => typeof s === "string" && pinned(s))) {
+			const chain = resolveRoleChain(role, settings, filter(pool, keep));
+			if (chain.every(c => keep(nameOf(c.model)))) {
+				for (const c of chain) add(c.model, c.thinkingLevel);
+				return out;
 			}
 		}
-		if (exact) for (const c of resolveRoleChain(role, settings, pool)) add(c.model, c.thinkingLevel);
-		else
-			for (const selector of [primary, ...(Array.isArray(own) ? own : rolePriorityDefaults(role))]) {
-				if (typeof selector !== "string") continue;
-				const r = resolve(selector, pool);
-				if (r.model) add(r.model, r.thinkingLevel);
-			}
+		addAll(selectors);
 		return out;
 	};
 	const candidate = (model: Model, level: unknown): RoleCandidate => ({ name: nameOf(model), selector: formatRetryFallbackSelector(model, level as ThinkingLevel | undefined) });
@@ -110,43 +136,42 @@ export function roleResolver(settings: Settings, modelRegistry: ModelRegistry, o
 
 	return {
 		roles,
-		chain: (role, keep) => ordered(role, filter(rolePool(role), keep)).map(c => candidate(c.model, c.level)),
+		chain: (role, keep) => ordered(role, rolePool(role), keep).map(c => candidate(c.model, c.level)),
 		// The role's own pool, the chat pool (`getAvailable()`: ctx.models, the advisor, skill descriptions) and
 		// every kind (`getAvailable("all")`): a comma list can resolve to another model in each.
-		reach: (role, keep) => [rolePool(role), chat(), all()].flatMap(pool => ordered(role, filter(pool, keep)).map(c => nameOf(c.model))),
+		reach: (role, keep) => [rolePool(role), chat(), all()].flatMap(pool => ordered(role, pool, keep).map(c => nameOf(c.model))),
 		entry: (selector, keep) => {
-			const every = filter(all(), keep);
 			if (isRetryFallbackWildcardKey(selector)) {
 				// A `provider/*` entry swaps the failing model's provider: it can reach any model of that provider under the prefix.
 				const { provider, idPrefix } = parseRetryFallbackWildcard(selector, p => modelRegistry.hasProvider(p));
-				return every.filter(m => m.provider === provider && (idPrefix === undefined || m.id.startsWith(`${idPrefix}/`))).map(nameOf);
+				return filter(all(), keep).filter(m => m.provider === provider && (idPrefix === undefined || m.id.startsWith(`${idPrefix}/`))).map(nameOf);
 			}
 			// Retry parses an entry as an exact model, and resolves its text over the chat pool; a role chain
 			// resolves it as a pattern over every kind. Each counts.
 			const parsed = parseRetryFallbackSelector(selector, modelRegistry);
 			const found = parsed ? modelRegistry.find(parsed.provider, parsed.id) : undefined;
 			const hit = found && keep(nameOf(found)) ? found : undefined;
-			const matched = [every, filter(chat(), keep)].map(pool => resolve(selector, pool).model);
+			const matched = [all(), chat()].map(pool => pick(selector, pool, keep).model);
 			return [hit, ...matched].filter((m): m is Model => m !== undefined).map(nameOf);
 		},
 		advisor: keep => {
 			// The advisor consumer resolves over the chat pool (session/session-advisors.ts:1194).
-			const pool = filter(chat(), keep);
-			const sel = resolveAdvisorRoleSelection(settings, pool);
-			const pick = sel ? candidate(sel.model, sel.thinkingLevel) : undefined;
+			const pool = chat();
+			const sel = pick("@advisor", pool, keep, kept => resolveAdvisorRoleSelection(settings, kept));
+			const first = sel.model ? candidate(sel.model, sel.thinkingLevel) : undefined;
 			const value = settings.getModelRole("advisor")?.trim();
 			const own = chains().advisor;
 			const named: RoleCandidate[] = [];
 			if (value) {
 				for (const selector of [...normalizeModelPatternList(value), ...(Array.isArray(own) ? own : [])]) {
 					if (typeof selector !== "string") continue;
-					const r = resolve(selector, pool);
+					const r = pick(selector, pool, keep);
 					if (!r.model) continue;
 					const c = candidate(r.model, r.thinkingLevel);
-					if (c.name.routed !== pick?.name.routed && !named.some(x => x.name.routed === c.name.routed)) named.push(c);
+					if (c.name.routed !== first?.name.routed && !named.some(x => x.name.routed === c.name.routed)) named.push(c);
 				}
 			}
-			return { pick, configured: Boolean(value), named };
+			return { pick: first, configured: Boolean(value), named };
 		},
 		universe: () => {
 			const cs = chains();

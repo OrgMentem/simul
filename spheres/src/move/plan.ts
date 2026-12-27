@@ -12,6 +12,7 @@ import { discoverPrograms, startProviderPlans, type ProviderPlan } from "./provi
 import { chezmoiRows } from "./chezmoi.ts";
 import { duplicateKey } from "../json-text.ts";
 import { adoptionInMove } from "../kit/journal";
+import { KitRefusal } from "../kit/engine/disk";
 import { localState } from "../kit/owners/index";
 import { subtreeCopyRefusal } from "../kit/move-bridge";
 
@@ -58,8 +59,10 @@ function mergeProviders(plan: Plan, reply: ProviderPlan) {
 			const write = rebase(entry, plan.from, plan.to);
 			if (!claimed.has(write)) continue;
 			collisions.add(write);
-			if (mandatory.has(change.id)) plan.refuse ??= "provider";
-			else keep = false;
+			if (mandatory.has(change.id)) {
+				plan.refuse ??= "provider";
+				if (plan.refuse === "provider") plan.refuse_at ??= write;
+			} else keep = false;
 		}
 		return keep;
 	});
@@ -156,8 +159,13 @@ export async function makePlan(rawFrom: string, rawTo: string, rawProjects: stri
 			if (otherProjects.some(project => isUnder(dir, project))) venvs.folders.add(dir);
 		}, manifestIndex);
 		plan.changes.push({ id: "omp", kind: "omp_mv", target: to, expected: { source, parent }, desired: { destination: source } });
-		const spheres = sphereChange(from, to, discovery, ctx, links);
-		const refusal = subtreeCopyRefusal(spheres?.kit?.root, from, links.values());
+		let spheres;
+		try { spheres = sphereChange(from, to, discovery, ctx, links); }
+		catch (error) {
+			if (!(error instanceof KitRefusal)) throw error;
+			plan.refuse = `In the spheres file ${error.message}`;
+		}
+		const refusal = plan.refuse ?? subtreeCopyRefusal(spheres?.kit?.root, from, links.values());
 		if (refusal) {
 			await providerPlans;
 			plan.refuse = refusal;

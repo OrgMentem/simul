@@ -73,6 +73,23 @@ for (const scope of ["project", "global", "legacy global"] as const) {
 	});
 }
 
+test("Adopt removes an indirect agent link and Undo restores its relative target", () => {
+	const f = sourceFixture();
+	try {
+		const setup = makeInstall(f, f.remote(), "global");
+		const slots = f.rel(".claude/skills"), alias = path.join(slots, skillName), target = `shared/${skillName}`;
+		fs.mkdirSync(slots, { recursive: true });
+		fs.symlinkSync(path.dirname(setup.installed), path.join(slots, "shared"));
+		fs.symlinkSync(target, alias);
+		const { draft } = f.source<{ draft: SourceDraft }>("adopt", { lock: setup.lock, name: skillName, spheres: ["a", "b"] });
+		f.apply(draft);
+		expect(fs.readdirSync(slots)).not.toContain(skillName);
+		f.undo(draft.id);
+		expect(fs.readlinkSync(alias)).toBe(target);
+		expect(fs.realpathSync(alias)).toBe(setup.installed);
+	} finally { f.close(); }
+});
+
 test("Adopt refuses a changed install without trashing it or changing the lock", () => {
 	const f = sourceFixture();
 	try {
@@ -92,6 +109,19 @@ test.each([
 		(installed: string) => write(path.join(installed, "guide.txt"), "Edited after the draft.\n")],
 	["a link to the installed skill", /An installed skill link changed; make a new adoption draft/,
 		(_installed: string, alias: string) => { fs.unlinkSync(alias); fs.symlinkSync("elsewhere", alias); }],
+	["the set of links to the installed skill", /The links to the installed skill changed; make a new adoption draft/,
+		(installed: string, alias: string) => {
+			const added = path.resolve(path.dirname(alias), "../../.codex/skills", skillName);
+			fs.mkdirSync(path.dirname(added), { recursive: true });
+			fs.symlinkSync(installed, added);
+		}],
+	["an indirect link to the installed skill", /The links to the installed skill changed; make a new adoption draft/,
+		(installed: string, alias: string) => {
+			const slots = path.resolve(path.dirname(alias), "../../.codex/skills");
+			fs.mkdirSync(slots, { recursive: true });
+			fs.symlinkSync(path.dirname(installed), path.join(slots, "shared"));
+			fs.symlinkSync(`shared/${skillName}`, path.join(slots, skillName));
+		}],
 ])("Adopt moves nothing after %s changed since the draft", (_what, refusal, change) => {
 	const f = sourceFixture();
 	try {

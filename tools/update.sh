@@ -25,8 +25,7 @@
 #            the same version, or that this script updated from that clone
 #            before (DATA_DIR/update-source). Also a copy of a tern-release
 #            folder from another Mac: with no release clone, `run` makes
-#            one at the tag it installs and keeps the installed copy to put
-#            back if the new version does not start.
+#            one at the tag it installs.
 #   url      a copy installed from a Git URL (`.tern-origin.json`): unsupported,
 #            the notice links to the install guide.
 #   manual   any other copy (pinned, or installed from another folder): the
@@ -45,12 +44,17 @@
 # ref, checks the top-level plugin ID and version of that one commit, refuses
 # a clone with local changes or commits, fast-forwards to exactly that commit
 # and, for a copy, installs a clean export of it. The new version must then
-# load (`tern plugin list` shows it ready); else the old commit goes back the
-# same way and the run fails at step `verify`. A linked clone never holds
-# a tree that is not Simul. `feed=1` while a new omp feed that omp loads from
-# SOURCE waits for omp restarts (DATA_DIR/update-feed; OK after a finished
-# update removes it). A `done` run has a `message` only when a Spheres link
-# could not move (tools/spheres-links.sh). One run at a time (DATA_DIR/update.lock): a second run
+# load (`tern plugin list` shows it ready); else the run fails at step `verify`.
+# An install that fails, does not start or gets a signal puts back the exact
+# files that were installed, from DATA_DIR/simul-backup.*, and the clone's old
+# commit; a pull puts back the old commit. If the files cannot go back, the
+# backup stays and `message` has its path; the next finished update removes it.
+# A linked clone never holds a tree that is not Simul. `feed=1` while a new
+# omp feed that any omp profile loads from SOURCE or from the installed copy
+# waits for omp restarts (DATA_DIR/update-feed; OK after a finished
+# update removes it). A `done` run has a `message` only when Spheres did not
+# update or start, or a Spheres link could not move (tools/spheres-links.sh).
+# One run at a time (DATA_DIR/update.lock): a second run
 # exits 3 and writes nothing. SIMUL_UPDATE_AUTO=1 claims VERSION in
 # DATA_DIR/update-auto under the lock before any fetch. A repeat exits 4
 # and writes nothing. An automatic run that finds a busy roster exits 5
@@ -262,6 +266,30 @@ take_lock() (
 	echo $$ >"$lock/pid" || { rm -rf "$lock"; exit 1; }
 )
 
+# Whether two folders hold the same files, links and executable bits.
+same_tree() {
+	perl -MFile::Find -MFile::Compare -e '
+		sub tree {
+			my ($root) = @_;
+			my %tree;
+			find({ no_chdir => 1, wanted => sub {
+				my @stat = lstat($_) or die;
+				$tree{substr($File::Find::name, length $root)} =
+					(-l _) ? "link " . readlink($_) : (-d _) ? "folder" : ($stat[2] & 0111) ? "program" : "file";
+			} }, $root);
+			return %tree;
+		}
+		my ($x, $y) = @ARGV;
+		my %x = tree($x);
+		my %y = tree($y);
+		exit 1 if keys %x != keys %y;
+		for (keys %x) {
+			exit 1 if !defined $y{$_} || $x{$_} ne $y{$_};
+			exit 1 if $x{$_} =~ /^(file|program)$/ && compare("$x$_", "$y$_") != 0;
+		}
+	' "$1" "$2" 2>/dev/null
+}
+
 clear() {
 	data=$1 expect=$2
 	file=$data/update-run.txt
@@ -281,6 +309,14 @@ clear() {
 
 run() {
 	kind=$1 src=$2 data=$3 cli=$4 want=$5
+	# Older clipboard commands inherit the terminal's instance. When this
+	# script runs from an installed copy, check it before touching either one.
+	if [ "$kind" = install ] && [ "${0%/simul/tools/update.sh}" != "$0" ] && [ ! -e "$here/../.git" ]; then
+		plugins=$("$cli" plugin dir 2>/dev/null) && [ -n "$plugins" ] && [ "$plugins/simul" -ef "$here/.." ] || {
+			echo "Run this command in the Tern instance that supplied it" >&2
+			exit 1
+		}
+	fi
 	mkdir -p "$data" || exit 1
 	file=$data/update-run.txt
 	feedmark=$data/update-feed
@@ -294,17 +330,89 @@ run() {
 	pinned=
 	new_clone=
 	backup=
+	keep_backup=0
+	undo= # what a failure puts back: clone, pull (the clone, which Tern runs) or copy (the clone and the installed copy)
+	verified=0
+	message=
+	said=
 	pending() { if [ -e "$feedmark" ]; then echo 1; else echo 0; fi; }
 	status() { # state step message
 		printf 'id=%s\nstate=%s\nstep=%s\nversion=%s\nfeed=%s\nat=%s\nmessage=%s\nauto=%s\n' \
 			"$id" "$1" "$2" "$want" "$(pending)" "$at" "$3" "$auto" >"$file.tmp" &&
 			mv -f "$file.tmp" "$file" || return 1
-		run_state=$1 run_step=$2
+		run_state=$1 run_step=$2 said=$3
 	}
-	fail() { status failed "$1" "$2"; exit 1; }
+	# Lock the named branch at the expected tip before changing the release
+	# tree. A reset would follow HEAD if someone switched branches, even
+	# to a branch at the same commit. Closing the pipe aborts a prepared
+	# transaction if the checkout has changed or read-tree refuses it.
+	move_release() {
+		perl -MIPC::Open2 -e '
+			my ($dir, $from, $to) = @ARGV;
+			chdir $dir or die "$!\n";
+			$SIG{$_} = "IGNORE" for qw(HUP INT TERM);
+			my $pid = open2(my $out, my $in, qw(git update-ref --stdin));
+			END { if ($pid) { local $?; close $in; waitpid($pid, 0) } }
+			print $in "start\nupdate refs/heads/release $to $from\nprepare\n";
+			die "Cannot lock the release branch\n" unless <$out> eq "start: ok\n" && <$out> eq "prepare: ok\n";
+			die "The release checkout changed\n" unless
+				`git symbolic-ref -q HEAD` eq "refs/heads/release\n" &&
+				`git rev-parse HEAD` eq "$from\n" &&
+				!system(qw(git diff-index --cached --quiet), $from, "--");
+			system(qw(git read-tree -m -u), $from, $to) == 0 or exit 1;
+			print $in "commit\n";
+			close $in;
+			waitpid($pid, 0);
+			$pid = 0;
+			exit($? != 0);
+		' "$src" "$1" "$2"
+	}
+	clone_back() {
+		[ "$new" = "$old" ] || move_release "$new" "$old" 2>/dev/null
+	}
+	# The installed files go back through Tern. If it refuses them or leaves
+	# other files, they go back by a rename, staged outside its plugin folder.
+	copy_back() {
+		same_tree "$backup" "$plugins/simul" && return 0
+		"$cli" plugin install "$backup" --force >/dev/null 2>&1
+		same_tree "$backup" "$plugins/simul" && return 0
+		hold=$(mktemp -d "$(phys "$plugins/..")/.simul-restore.XXXXXX" 2>/dev/null) || return 1
+		if mkdir "$hold/new" && cp -RPp "$backup/." "$hold/new/" && same_tree "$backup" "$hold/new" &&
+			{ [ ! -e "$plugins/simul" ] || mv "$plugins/simul" "$hold/failed"; }; then
+			mv "$hold/new" "$plugins/simul" || mv "$hold/failed" "$plugins/simul"
+		fi 2>/dev/null
+		rm -rf "$hold"
+		same_tree "$backup" "$plugins/simul" || return 1
+		"$cli" plugin reload simul >/dev/null 2>&1
+		return 0
+	}
+	# The one way back, for an error, a version that does not start and a
+	# signal. Exit 1: $restore_error says what did not go back.
+	restore() {
+		trap '' HUP INT TERM
+		what=$undo undo= restore_error=
+		if ! clone_back; then
+			restore_error="the release folder did not go back to its previous version"
+		elif [ "$what" = pull ]; then
+			"$cli" plugin reload simul >/dev/null 2>&1
+		fi
+		case $what in
+			copy)
+				if ! copy_back; then
+					keep_backup=1
+					restore_error="${restore_error:+$restore_error; }the installed Simul did not go back: its backup is in $backup"
+				fi ;;
+		esac
+		[ -z "$restore_error" ]
+	}
+	fail() {
+		why=$2
+		[ -z "$undo" ] || restore || why="$why; $restore_error"
+		status failed "$1" "$why"
+		exit 1
+	}
 	fail_install() {
-		git -C "$src" reset --quiet --keep "$old" 2>/dev/null ||
-			fail install "$1; the release folder did not go back to its previous version"
+		undo=${undo:-clone}
 		fail install "$1"
 	}
 	busy_now() {
@@ -322,8 +430,7 @@ run() {
 	pause_if_busy() {
 		[ "$auto" = 1 ] && busy_now || return 0
 		if [ "$1" = install ]; then
-			git -C "$src" reset --quiet --keep "$old" 2>/dev/null ||
-				fail install "The release folder did not go back to its previous version"
+			clone_back || fail install "The release folder did not go back to its previous version"
 		fi
 		{ grep -Fvx -- "$want" "$attempts" >"$attempts.tmp" || [ "$?" -eq 1 ]; } &&
 			mv -f "$attempts.tmp" "$attempts" && rm -f "$file" ||
@@ -331,40 +438,69 @@ run() {
 		run_state=
 		exit 5
 	}
-	# Tern reports VERSION as loaded and ready within SIMUL_UPDATE_WAIT
-	# seconds (default 30); else $err holds Tern's line for Simul.
-	loaded() {
+	# Tern reports the plugin ID as loaded and ready at VERSION within
+	# SIMUL_UPDATE_WAIT seconds (default 30); else $err holds its line for ID.
+	loaded() { # ID VERSION
 		n=0
 		while :; do
-			line=$("$cli" plugin list 2>/dev/null | awk '$1 == "simul"' | head -n 1)
-			case $line in "simul $1 "*" ready") return 0 ;; esac
+			line=$("$cli" plugin list 2>/dev/null | awk -v id="$1" '$1 == id' | head -n 1)
+			case $line in "$1 $2 "*" ready") return 0 ;; esac
 			n=$((n + 1))
 			[ "$n" -lt "${SIMUL_UPDATE_WAIT:-30}" ] || break
 			sleep 1
 		done
-		printf '%s\n' "${line:-Tern does not list Simul}" >"$err"
+		printf '%s\n' "${line:-Tern does not list $1}" >"$err"
 		return 1
 	}
 	last() { tr '\n' ' ' <"$1" | sed 's/[[:space:]]*$//' | cut -c1-200; }
-	take_lock || exit $?
-	trap '
-		if [ "$run_state" = running ]; then
-			status failed "$run_step" "The update stopped before it finished"
+	finish() {
+		trap '' HUP INT TERM
+		if [ "$run_state" = running ] && [ "$verified" = 1 ]; then
+			status done done "${message:+$message; }The update stopped before it finished with Spheres"
+		elif [ "$run_state" = running ]; then
+			why="The update stopped before it finished"
+			[ -z "$undo" ] || restore || why="$why; $restore_error"
+			status failed "$run_step" "$why"
 		fi
 		[ -z "$export_dir" ] || rm -rf "$export_dir"
-		[ -z "$backup" ] || rm -rf "$backup"
+		if [ "$run_state" = done ]; then
+			rm -rf "$data"/simul-backup.*
+		else
+			[ -z "$backup" ] || [ "$keep_backup" = 1 ] || rm -rf "$backup"
+		fi
 		# A release clone this run made goes again unless the update finished.
 		# While its temporary folder is there, it is not in place yet.
 		if [ -n "$new_clone" ] && [ -e "$new_clone" ]; then
 			rm -rf "$new_clone"
-		else
-			[ "$fresh" = 0 ] || [ "$run_state" = done ] || rm -rf "$src"
+		elif [ "$fresh" = 1 ] && [ "$run_state" != done ]; then
+			# Never discard a branch or files added after the clone appeared.
+			refs=$(git -C "$src" for-each-ref --format='%(refname) %(objectname)') &&
+				[ "$refs" = "refs/heads/release $fresh_tip" ] &&
+				[ "$(git -C "$src" symbolic-ref -q HEAD)" = refs/heads/release ] &&
+				changes=$(git -C "$src" status --porcelain --untracked-files=all --ignored) &&
+				[ -z "$changes" ] && rm -rf "$src"
 		fi
 		# A pinned clone stays pinned unless the update finished.
-		[ -z "$pinned" ] || [ "$run_state" = done ] ||
-			{ git -C "$src" checkout --quiet --detach "$pinned" && git -C "$src" branch --quiet -D release; } 2>/dev/null
+		if [ -n "$pinned" ] && [ "$run_state" != done ]; then
+			[ "$(git -C "$src" symbolic-ref -q HEAD)" = refs/heads/release ] &&
+				[ "$(git -C "$src" rev-parse HEAD)" = "$pinned" ] &&
+				git -C "$src" checkout --quiet --detach "$pinned" &&
+				git -C "$src" update-ref -d refs/heads/release "$pinned"
+		fi
 		rm -rf "$lock"
-	' EXIT
+		# The copied command runs in a terminal, away from the settings row.
+		[ -t 1 ] || return 0
+		case $run_state in
+			done) echo "Simul $want is installed${said:+; $said}" ;;
+			failed) printf '%s\n' "$said" ;;
+		esac
+	}
+	take_lock || {
+		code=$?
+		[ ! -t 1 ] || echo "Another update of Simul runs"
+		exit "$code"
+	}
+	trap finish EXIT
 	trap 'exit 1' HUP INT TERM
 	[ "${SIMUL_UPDATE_AUTO:-0}" != 1 ] || auto=1
 	at=$(date +%s)
@@ -403,6 +539,7 @@ run() {
 		git -C "$new_clone" remote add origin "${SIMUL_UPDATE_REMOTE:-https://github.com/OrgMentem/simul.git}" &&
 			git -C "$new_clone" config branch.release.remote origin &&
 			git -C "$new_clone" config branch.release.merge refs/heads/release || fail start "Cannot set up the release folder $src"
+		fresh_tip=$(git -C "$new_clone" rev-parse HEAD) || fail start "Cannot read $new_clone"
 		fresh=1
 		# rename(2), unlike mv, never moves the clone into a folder that
 		# appeared here meanwhile.
@@ -442,6 +579,19 @@ run() {
 	if [ "$kind" = install ]; then
 		src=$(phys "$src") || fail start "Cannot locate the release folder"
 	fi
+	# Whether an omp loads the feed from DIR, in the default folder, a named
+	# profile or OMP_EXTENSIONS_DIR. `-ef` follows relative links and aliases.
+	. "$here/omp-agent-dir.sh"
+	feed_linked() { # DIR
+		omp_root=$HOME/${PI_CONFIG_DIR:-.omp}
+		agent=$(omp_agent_dir 2>/dev/null) || agent=
+		for ext in "${agent:+$agent/extensions}" "${OMP_EXTENSIONS_DIR:-}" "$omp_root/agent/extensions" "$omp_root"/profiles/*/agent/extensions; do
+			[ -n "$ext" ] && [ "$ext/simul-feed.ts" -ef "$1/omp/simul-feed.ts" ] && return 0
+		done
+		return 1
+	}
+	source_feed=0
+	! feed_linked "$src" || source_feed=1
 	status running pull ""
 	pause_if_busy pull
 	# Record the release folder before the clone moves past the installed
@@ -452,13 +602,25 @@ run() {
 		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
 			fail pull "Cannot record the release folder"
 	fi
-	git -C "$src" merge --ff-only --quiet "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
+	if [ "$kind" = pull ] || [ -n "$pinned" ]; then
+		# Defer signals until we know whether this run moved the branch.
+		interrupted=0
+		trap 'interrupted=1' HUP INT TERM
+		move_release "$old" "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
+		if [ "$old" != "$new" ]; then
+			if [ "$kind" = pull ]; then undo=pull; else undo=clone; fi
+		fi
+		trap 'exit 1' HUP INT TERM
+		[ "$interrupted" = 0 ] || exit 1
+	else
+		git -C "$src" merge --ff-only --quiet "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
+	fi
 	# Tests stop the run here, with the clone ahead of the installed copy.
 	[ -z "${SIMUL_UPDATE_TEST_CRASH:-}" ] || kill -s "$SIMUL_UPDATE_TEST_CRASH" $$
 	[ "$(git -C "$src" rev-parse HEAD)" = "$new" ] || fail pull "The release folder did not move to $want"
 	# A run stopped after an earlier pull leaves the clone ahead of the
-	# installed copy: $old is then not what is installed, so it is no release
-	# to go back to, and the feed omp runs is the installed copy's.
+	# installed copy: $old is then not what is installed, and the feed omp
+	# runs is the installed copy's.
 	behind=0
 	if [ "$kind" = install ] && [ "$fresh" = 0 ]; then
 		installed=$(version_of "$("$cli" plugin dir 2>/dev/null)/simul/plugin.toml" 2>/dev/null) || installed=
@@ -466,15 +628,6 @@ run() {
 	fi
 	# A new feed that omp loads from this folder waits for omp restarts; the
 	# mark stays through a failed install until a finished update's OK.
-	feed_linked() {
-		link=
-		if . "$here/omp-agent-dir.sh" 2>/dev/null; then
-			link=$(omp_agent_dir 2>/dev/null)/extensions/simul-feed.ts
-		fi
-		target=$(readlink "$link" 2>/dev/null) || target=
-		case $target in "$src"/*) return 0 ;; esac
-		return 1
-	}
 	# The clone's own feed changed: an omp started since the earlier pull
 	# loaded the clone's. A retry also compares the installed copy's feed
 	# below, as an omp started before that pull loaded that one.
@@ -486,7 +639,7 @@ run() {
 		return 1
 	}
 	new_feed=0
-	if ! git -C "$src" diff --quiet "$old" "$new" -- omp/simul-feed.ts omp/turns.ts 2>/dev/null && feed_linked; then
+	if [ "$source_feed" = 1 ] && ! git -C "$src" diff --quiet "$old" "$new" -- omp/simul-feed.ts omp/turns.ts 2>/dev/null; then
 		new_feed=1
 	fi
 	if [ "$kind" = install ]; then
@@ -497,16 +650,16 @@ run() {
 		# beside it.
 		export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") || fail_install "Cannot make a temporary folder"
 		git -C "$src" archive "$new" | tar -x -C "$export_dir" 2>"$err" || fail_install "Cannot export the release: $(last "$err")"
-		if [ "$new_feed" = 0 ] && [ "$behind" = 1 ] && feed_differs "$plugins/simul/omp" "$export_dir/omp" && feed_linked; then
+		if [ "$new_feed" = 0 ] && feed_differs "$plugins/simul/omp" "$export_dir/omp" &&
+			{ { [ "$behind" = 1 ] && [ "$source_feed" = 1 ]; } || feed_linked "$plugins/simul"; }; then
 			new_feed=1
 		fi
-		if [ "$fresh" = 1 ] || [ "$behind" = 1 ]; then
-			# The clone holds no commit of the installed version: keep the
-			# installed copy to put back if the new version does not start.
-			backup=$(mktemp -d "${TMPDIR:-/tmp}/simul-backup.XXXXXX") && cp -R "$plugins/simul/." "$backup/" ||
-				fail_install "Cannot keep a copy of the installed Simul"
-		fi
+		# The installed files, not the clone's commit, are what goes back:
+		# they can differ, also at the same version.
+		backup=$(mktemp -d "$data/simul-backup.XXXXXX") && cp -RPp "$plugins/simul/." "$backup/" 2>/dev/null &&
+			same_tree "$plugins/simul" "$backup" || fail_install "Cannot keep a copy of the installed Simul"
 		pause_if_busy install
+		undo=copy
 	fi
 	[ "$new_feed" = 0 ] || : >"$feedmark"
 	if [ "$kind" = install ]; then
@@ -514,42 +667,43 @@ run() {
 	else
 		"$cli" plugin reload simul >/dev/null 2>&1
 	fi
-	# The new version must load. Else the old commit goes back, the same way.
+	# The new version must load. Else the previous one goes back.
 	status running verify ""
-	if ! loaded "$want"; then
-		why=$(last "$err")
-		git -C "$src" reset --quiet --keep "$old" 2>/dev/null
-		if [ -n "$backup" ]; then
-			"$cli" plugin install "$backup" --force >/dev/null 2>&1
+	if ! loaded simul "$want"; then
+		reason=$(last "$err")
+		if [ "$kind" = install ]; then
 			was=$(version_of "$backup/plugin.toml")
-		elif [ "$kind" = install ]; then
-			rm -rf "$export_dir" && export_dir=$(mktemp -d "${TMPDIR:-/tmp}/simul-update.XXXXXX") &&
-				git -C "$src" archive "$old" | tar -x -C "$export_dir" &&
-				"$cli" plugin install "$export_dir" --force >/dev/null 2>&1
 		else
-			"$cli" plugin reload simul >/dev/null 2>&1
+			was=$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)
 		fi
-		[ -n "$backup" ] || was=$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)
-		if loaded "$was"; then
-			fail verify "Simul $want did not start ($why), so Simul $was is back"
+		restore || fail verify "Simul $want did not start ($reason); $restore_error"
+		if loaded simul "$was"; then
+			fail verify "Simul $want did not start ($reason), so Simul $was is back"
 		fi
-		fail verify "Simul $want did not start ($why), and Simul $was did not start again: install it with the install guide's steps"
+		fail verify "Simul $want did not start ($reason), and Simul $was did not start again: install it with the install guide's steps"
 	fi
+	verified=1 undo=
 	# Kit draws with the styles of the installed Spheres: give an installed
 	# copy the Spheres of this release too. A linked Spheres follows its own
 	# folder, a newer one stays, and an absent one stays absent until Kit
-	# installs it. Simul is updated whatever this gives.
+	# installs it. Simul is updated whatever this gives: a Spheres that does
+	# not install or start is the message.
 	if [ "$kind" = install ]; then spheres_src=$export_dir/spheres; else spheres_src=$src/spheres; fi
 	plugins=${plugins:-$("$cli" plugin dir 2>/dev/null)} || plugins=
 	if [ -n "$plugins" ] && [ -d "$plugins/spheres" ] && [ ! -e "$plugins/spheres.path" ] && [ -f "$spheres_src/plugin.toml" ] &&
 		! above "$(version_of "$plugins/spheres/plugin.toml" 2>/dev/null)" "$(version_of "$spheres_src/plugin.toml")"; then
-		"$cli" plugin install "$spheres_src" --force >/dev/null 2>&1 || :
+		spheres=$(version_of "$spheres_src/plugin.toml")
+		if ! "$cli" plugin install "$spheres_src" --force >/dev/null 2>"$err"; then
+			message="Simul cannot update Spheres: $(last "$err")"
+		elif ! loaded spheres "$spheres"; then
+			message="Spheres $spheres did not start: $(last "$err")"
+		fi
 	fi
 	# spheres/install.sh run from a tern-release folder of another Mac links
 	# into that folder, which no update moves: link the installed copy instead.
-	# The update is done whatever the links give: one that stays is the message.
-	message=
-	[ "$kind" != install ] || sh "$here/spheres-links.sh" "$plugins/simul" 2>"$err" || message=$(last "$err")
+	# The update is done whatever the links give: one that stays is a message too.
+	[ "$kind" != install ] || sh "$here/spheres-links.sh" "$plugins/simul" 2>"$err" ||
+		message="${message:+$message; }$(last "$err")"
 	status done done "$message"
 }
 

@@ -56,10 +56,13 @@ work_pid='' watch_pid=''
 # Stop a background job: its process group (below), else, when the shell
 # could not make one, the job itself.
 stop() { kill -TERM -- "-$1" 2>/dev/null || kill -TERM "$1" 2>/dev/null; }
-# On exit, stop the reads and the deadline, then delete the folder.
-cleanup() {
+stop_jobs() {
 	[ -n "$work_pid" ] && stop "$work_pid"
 	[ -n "$watch_pid" ] && stop "$watch_pid"
+}
+# On exit, stop the reads and the deadline, then delete the folder.
+cleanup() {
+	stop_jobs
 	rm -rf "$tmp"
 }
 trap cleanup 0
@@ -299,14 +302,18 @@ FOLDER_JQ='
 	($r | issues("kata ready")) as $ready
 	| ($o | issues("kata list")) as $open
 	| ($ready | map(.uid)) as $ready_uids
-	| (reduce $ready_uids[] as $uid ({}; .[$uid] = true)) as $ready_set
+	| ($open | map(.uid)) as $open_uids
+	# An issue can close between the two reads. Never offer its draft.
+	| (reduce $open_uids[] as $uid ({}; .[$uid] = false)
+		| reduce $ready_uids[] as $uid (.;
+			if has($uid) then .[$uid] = true else error("kata ready: an issue is missing from the open list") end)) as $ready_set
 	| ($open | map(select($ready_set[.uid] | not))) as $blocked
 	| ($ready | map(.priority) | if any(. == 0) then 3 elif any(. == 1) then 2 elif length > 0 then 1 else 0 end) as $weight
 	| (($ready[0].qualified_id // $open[0].qualified_id // "") | split("#")[0] // "") as $project
 	| { dir: $dir,
 		ready_uids: $ready_uids,
 		blocked_uids: ($blocked | map(.uid)),
-		open_uids: ($open | map(.uid)),
+		open_uids: $open_uids,
 		facts: ({
 			vals: { ready: ($ready | length), blocked: ($blocked | length), open: ($open | length) },
 			weight: $weight,
@@ -324,7 +331,7 @@ why() {
 # Keep the CLI diagnostic for the log, not the card: stderr can contain
 # private endpoint details.
 failed_read() {
-	jq -nc --arg dir "$d" --arg error "$1" --arg detail "$2" \
+	jq -nc --arg dir "$d" --arg error "$1" --arg detail "${2:-$1}" \
 		'{dir: $dir, error: $error, detail: $detail}' >"$f.json"
 }
 
@@ -370,19 +377,85 @@ fetch() {
 	return 0
 }
 
+# Give the read and its timer separate process groups. Stop the whole
+# group, including a kata call or a sleep that the shell is waiting for.
+# When time is up, the command in $3 creates the $2 file; if it cannot, the
+# read goes on.
+timed() {
+	seconds=$1 late=$2 expire=$3
+	shift 3
+	set -m
+	( set +m; "$@" ) &
+	work_pid=$!
+	(
+		set +m
+		sleep "$seconds"
+		"$expire" "$late" && stop "$work_pid"
+	) &
+	watch_pid=$!
+	wait "$work_pid" 2>/dev/null
+	rc=$?
+	work_pid=''
+	stop "$watch_pid"
+	wait "$watch_pid" 2>/dev/null
+	watch_pid=''
+	set +m
+	return "$rc"
+}
+
+# Take one waiting folder's ticket as the file $1. The rename lets only one
+# read take each ticket. No ticket: every folder has a slot or gets one.
+take_ticket() {
+	for ticket in "$tmp"/queue/*; do
+		[ -f "$ticket" ] || continue
+		mv -f "$ticket" "$1" 2>/dev/null && return 0
+	done
+	return 1
+}
+
+read_folder() {
+	if [ -z "$folder_s" ]; then fetch; return $?; fi
+	# The request deadline reaches this supervisor, not its child groups.
+	trap 'stop_jobs; exit 1' HUP INT TERM
+	timed "$folder_s" "$f.late" take_ticket fetch && return 0
+	[ -e "$f.late" ] || return 1
+	failed_read "kata did not answer within $folder_s seconds"
+}
+
 # Each completion frees one slot. A slow read must not hold up the next
 # batch. Only the rename publishes a complete record (empty if unbound).
 work() {
+	# If folders queue, share the deadline across as many rounds as we
+	# need. Keep at least a second for a normal read even in a large queue.
+	# A read past its share stops only to give its slot to a waiting folder.
+	folder_s=$(awk -v jobs="$JOBS" -v seconds="$DEADLINE_S" 'END {
+		if (NR > jobs) {
+			share = seconds / int((NR + jobs - 1) / jobs)
+			print (share < 1 && seconds > 1 ? 1 : share)
+		}
+	}' "$tmp/dirs") || exit 1
 	mkfifo "$tmp/slots" || exit 1
 	exec 3<>"$tmp/slots"
+	mkdir "$tmp/queue" || exit 1
 	n=0
 	while IFS= read -r d; do
 		n=$((n + 1))
-		if [ "$n" -gt "$JOBS" ]; then read -r slot <&3 || exit 1; fi
+		[ "$n" -le "$JOBS" ] || : >"$tmp/queue/$n"
+	done <"$tmp/dirs"
+	n=0
+	while IFS= read -r d; do
+		n=$((n + 1))
+		if [ "$n" -gt "$JOBS" ]; then
+			read -r slot <&3 || exit 1
+		fi
 		(
 			f=$tmp/f/$n
-			fetch </dev/null 3>&- && mv "$f.json" "$f.done"
-			echo done >&3
+			read_folder </dev/null 3>&- && mv "$f.json" "$f.done"
+			# Reserve the next folder before waking the scheduler. Otherwise
+			# another timer can take its ticket while the slot is already free.
+			if [ -e "$f.late" ] || { [ -n "$folder_s" ] && take_ticket "$f.ticket"; }; then
+				echo done >&3
+			fi
 		) &
 	done <"$tmp/dirs"
 	wait
@@ -422,29 +495,12 @@ answer() {
 		}' "$tmp/records" >"$tmp/answer" || fail "the answer did not build"
 }
 
-# The work and the deadline each run in a process group of their own, so
-# the deadline stops the work with its kata calls, and the exit (cleanup)
-# stops the deadline's sleep. Neither holds Simul's pipes: the work writes
-# its reasons to a file, so a kata call that outlives a work stopped without
-# its group (stop, above) cannot keep Simul waiting.
-set -m
-(
-	set +m
-	if [ "$move_phase" = plan ]; then move_plan; else work; fi
-) </dev/null >/dev/null 2>"$tmp/why" &
-work_pid=$!
-(
-	sleep "$DEADLINE_S"
-	: >"$tmp/late"
-	stop "$work_pid"
-) </dev/null >/dev/null 2>&1 &
-watch_pid=$!
-wait "$work_pid" 2>/dev/null
+# Neither group holds Simul's pipes: a call that outlives a shell stopped
+# without its group (stop, above) cannot keep Simul waiting.
+job=work
+if [ "$move_phase" = plan ]; then job=move_plan; fi
+timed "$DEADLINE_S" "$tmp/late" touch "$job" </dev/null >/dev/null 2>"$tmp/why"
 rc=$?
-work_pid=''
-stop "$watch_pid"
-watch_pid=''
-set +m
 if [ "$rc" != 0 ]; then
 	if [ ! -e "$tmp/late" ]; then cat "$tmp/why" >&2; exit 1; fi
 	[ -z "$move_phase" ] || fail "kata did not answer within $DEADLINE_S seconds"

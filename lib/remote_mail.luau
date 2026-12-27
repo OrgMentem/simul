@@ -15,7 +15,9 @@
 --                        became of it, once for all: `msg` not in the inbox
 --                        yet, `no` refused (why it was, or the message and
 --                        beside it `why`), neither: it was put there
---   wake/<session>       when this host began to wake that omp
+--   wake/<session>       when this host began to wake that omp: written before
+--                        Tern gets the command, by one host half
+--   .wake-lock           held while a script takes or releases a claim
 -- More than one host half can run on a host (lib/primary.luau), and any of
 -- them can stop at any step: so what they decide is in these files.
 --
@@ -185,6 +187,34 @@ for file; do mv "$file" "$file.sent" 2>/dev/null; done
 exit 0
 ]==]
 
+-- Claims the wake of a session: exit 0 for the one call that may run it. `$3` is
+-- what the caller read there; with anything else there, another call came
+-- first. An empty `$4` releases that exact claim. The kernel holds the lock for as
+-- long as this script runs and frees it however that ends; its file stays, so
+-- no call can take away the lock of another one. A call that finds it held, for
+-- any session, ends: its message comes again.
+Mail.WAKE = [==[
+umask 077
+mkdir -p "$1" && cd "$1" || exit 3
+exec 9>>../.wake-lock || exit 3
+if command -v flock >/dev/null 2>&1; then
+	flock -n 9
+elif command -v perl >/dev/null 2>&1; then
+	perl -MFcntl=:flock -e 'open(my $f, ">&=", 9) or exit 1; flock($f, LOCK_EX | LOCK_NB) or exit 1'
+else
+	exit 4
+fi || exit 1
+code=1
+if [ "$(cat "./$2" 2>/dev/null)" = "$3" ]; then
+	if [ -n "$4" ]; then
+		printf %s "$4" >../.wake-next && mv -f ../.wake-next "./$2" && code=0
+	else
+		rm -f "./$2" && code=0
+	fi
+fi
+exit $code
+]==]
+
 -- `tern`: the path of this host's Tern command line, nil when there is none.
 -- `allowed`: whether you let agents of other hosts write to the ones here.
 function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): boolean
@@ -319,15 +349,15 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 		run(argv, nil, collect)
 	end
 
-	-- Wakes the hibernated pane of `session`: `done` gets nil when that began,
-	-- else why not. A Tern command sees one window's panes, so it looks in each.
-	local function wake(session: string, done: (string?) -> ())
+	-- The command that wakes the hibernated pane of `session`, nil when it has
+	-- none. A Tern command sees one window's panes, so it looks in each.
+	local function sleeping(session: string, done: ({ string }?) -> ())
 		local cli = tern()
-		if cli == nil then return done("its omp has ended") end
+		if cli == nil then return done(nil) end
 		local windows: { string | false } = { false }
 		local function look(i: number)
 			local key = windows[i]
-			if key == nil then return done("its omp has ended") end
+			if key == nil then return done(nil) end
 			local function argv(command: string): { string }
 				local out = { cli, command }
 				if key ~= false then
@@ -352,8 +382,7 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 						and string.sub(row.omp_session_file, -(#session + 7)) == "_" .. session .. ".jsonl" then
 						local command = argv("wake")
 						table.insert(command, string.format("%d", row.pane))
-						if not allowed() then return done(nil) end
-						return run(command, nil, function(woke) done(if woke == 0 then nil else "Tern hibernated it and could not wake it") end)
+						return done(command)
 					end
 				end
 				look(i + 1)
@@ -365,7 +394,7 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 	-- One message that came: into its session's inbox. `done` gets true when it
 	-- was put there, false and why when it never will be, and nil when that is
 	-- not known yet: the other host sends it again.
-	local function post(host: string, name: string, given: any, done: (boolean?, string?) -> ())
+	local function post(host: string, name: string, window: string, given: any, done: (boolean?, string?) -> ())
 		local message = Mail.message(given)
 		if message == nil then return done(false, "it is no message that this host takes") end
 		local session = message.to_session
@@ -391,23 +420,72 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 			decide("", why, function(status) said(status, why) end)
 		end
 		if math.abs(os.time() - (written(given.file) or 0)) > Mail.LATE_S then return done(false, "it came too late") end
+		local function served(): any?
+			local value = read(root .. "/" .. session .. ".json")
+			return if value ~= nil and value.session_id == session and type(value.pid) == "number" and value.pid % 1 == 0 and value.pid > 1 then value else nil
+		end
+		local function held_claim(): string
+			local ok, raw = pcall(api.fs.read, waking, 1000)
+			return if ok and type(raw) == "string" then (string.gsub(raw, "\n+$", "")) else ""
+		end
+		local function release(held: string, next_step: () -> ())
+			run({ "/bin/sh", "-c", Mail.WAKE, "simul-mail", dir .. "/wake", session, held, "" }, nil, next_step)
+		end
+		-- A successful post clears only the claim that preceded this feed.
+		local prior = held_claim()
+		local feed = served()
+		local live = feed ~= nil
+		-- Whether another omp has written the feed since this look at it.
+		local function started(): boolean
+			local value = served()
+			return value ~= nil and (feed == nil or value.pid ~= feed.pid or value.bound_at ~= feed.bound_at)
+		end
+		-- The claim on this session's wake as it is on disk, "" for none, and how
+		-- long ago it was made: nil when it counts no more.
+		local function claim(): (string, number?)
+			local raw = held_claim()
+			if raw == "" then return "", nil end
+			local decoded, held = pcall(api.json.decode, raw)
+			if not decoded or type(held) ~= "table" or type(held.at) ~= "number" then return raw, nil end
+			local since = os.time() - held.at
+			return raw, if since >= 0 and since < 2 * Mail.WAKE_S then since else nil
+		end
 		local function asleep()
-			local held = read(waking)
-			local since = if held ~= nil and type(held.at) == "number" then os.time() - held.at else nil
-			if since ~= nil and since >= 0 and since < 2 * Mail.WAKE_S then
-				if since < Mail.WAKE_S then return done(nil) end
+			local before, since = claim()
+			if since ~= nil then
+				if since < Mail.WAKE_S or started() then return done(nil) end
 				return refuse("Tern hibernated it, and its omp did not start again")
 			end
-			wake(session, function(why)
-				if why ~= nil then return refuse(why) end
+			sleeping(session, function(command)
 				if not allowed() then return done(nil) end
-				api.fs.mkdir(dir .. "/wake")
-				api.fs.write(waking, api.json.encode({ at = os.time() }))
-				done(nil)
+				if command == nil then
+					-- Another window can have begun the wake during the look: then its
+					-- pane sleeps no more, and its omp has no feed yet. The claim goes
+					-- only after that feed came, so it is read first.
+					local _, begun = claim()
+					if begun ~= nil or started() then return done(nil) end
+					return refuse("its omp has ended")
+				end
+				-- Windows can claim in the same second, even for the same message.
+				local owner = string.format("%s:%.9f:%d", line(window, 60), os.clock(), math.random(2 ^ 31 - 1))
+				local mine = api.json.encode({ at = os.time(), owner = owner })
+				run({ "/bin/sh", "-c", Mail.WAKE, "simul-mail", dir .. "/wake", session, before, mine }, nil, function(status)
+					if status == 4 then return refuse("Simul needs flock or Perl on this host to wake the agent") end
+					if status ~= 0 then return done(nil) end
+					if not allowed() or started() then
+						return release(mine, function() done(nil) end)
+					end
+					run(command, nil, function(woke)
+						-- With no status the wake can still go on: the claim stays.
+						if woke == nil or woke == 0 then return done(nil) end
+						release(mine, function()
+							if started() then return done(nil) end
+							refuse("Tern hibernated it and could not wake it")
+						end)
+					end)
+				end)
 			end)
 		end
-		local feed = read(root .. "/" .. session .. ".json")
-		local live = feed ~= nil and feed.session_id == session and type(feed.pid) == "number" and feed.pid % 1 == 0 and feed.pid > 1
 		if live and feed.inbox ~= 2 then return refuse("its omp runs without a current Simul inbox; restart that omp") end
 		local text = api.json.encode({ id = message.id, pid = if live then feed.pid else nil, from_pane = Mail.address(host, message.from_session), from_host = line(name, 100),
 			from_title = message.from_title, kind = message.kind, expects_reply = message.expects_reply, reply_to = message.reply_to, body = message.body })
@@ -417,7 +495,7 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 		-- no omp has the pid 0x7fffffff.
 		decide(string.format("%d", if live then feed.pid else 0x7fffffff), text, function(status)
 			if status == 4 then return asleep() end
-			if status == 0 then pcall(api.fs.remove, waking) end
+			if status == 0 and prior ~= "" then return release(prior, function() said(status) end) end
 			said(status)
 		end)
 	end
@@ -426,7 +504,8 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 	-- became of it and what waits here.
 	local function exchange(ev: any, data: any)
 		local host, name = data.host, line(data.name, 100)
-		local told, err = pcall(peers, host, name, tostring(ev.window or ""), data.peers)
+		local window = tostring(ev.window or "")
+		local told, err = pcall(peers, host, name, window, data.peers)
 		if not told then api.log.warn("simul: cannot write the agents of another host", tostring(err)) end
 		local came = if type(data.deliver) == "table" then data.deliver else {}
 		local done: { any } = {}
@@ -440,7 +519,7 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 					end)
 				end)
 			end
-			post(host, name, given, function(ok, reason)
+			post(host, name, window, given, function(ok, reason)
 				if ok ~= nil and type(given) == "table" and written(given.file) ~= nil then table.insert(done, { file = given.file, ok = ok, reason = reason }) end
 				step(i + 1)
 			end)

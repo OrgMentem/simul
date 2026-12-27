@@ -84,7 +84,7 @@ NAME_MAX=16      # characters kept from the project name or title
 LINES_MAX=6
 COLD_MAX=3
 MARKERS=$((LINES_MAX + COLD_MAX)) # the item script declares this many
-HIDE_RETRY=5     # seconds between tries of a hide the bar has not confirmed
+RETRY=5          # seconds between tries of a draw or hide the bar has not confirmed
 
 SB="${SKETCHYBAR:-/opt/homebrew/bin/sketchybar}"
 [[ -x "$SB" ]] || SB=$(command -v sketchybar) || exit 0
@@ -97,10 +97,16 @@ MARKERS_FILE="${FILE%/*}/bar-markers"
 # Holds the pill's shape while it is drawn; the item script clears it when it
 # declares the items.
 SHOWN_FLAG="${XDG_STATE_HOME:-$HOME/.local/state}/sketchybar/simul-shown"
+# An unanswered first draw may need a hide even without a confirmed shape.
+UNCONFIRMED="${SHOWN_FLAG%/*}/simul-unconfirmed"
 # Holds the key of the last problem said (see `diagnose`); the item script
 # clears it too, so a restart says a standing problem again.
 DIAG_FLAG="${SHOWN_FLAG%/*}/simul-diagnosed"
 LOCK_FILE="${SHOWN_FLAG%/*}/simul.render-lock"
+# Clicks must not hold up a redraw while the previous chord is in flight.
+if [[ ${1:-} == --click ]]; then
+    LOCK_FILE="${SHOWN_FLAG%/*}/simul.click-lock"
+fi
 # The app whose name means "Tern is in front": what lsappinfo prints first and
 # what front_app_switched puts in $INFO.
 TERN_APP=Tern
@@ -223,18 +229,24 @@ def until_drop($left; $ttl):
              (if $named.red then $named.left - ((($named.left / 60) | ceil) - 1) * 60 else empty end)
            ] | map(select(. >= 0)) | min // 60 | ceil
            | if . < 1 then 1 elif . > 3600 then 3600 else . end) as $wake
+        # A draw can reach the screen even if its query never returns.
+        # Install the same exporter on every clickable part in this batch.
+        | (if .bar_click == 1 then [$script, "--click", $draw_token, $window]
+           else [$script, "--legacy-click"] end) as $command
+        | ("click_script=/bin/bash " + ($command | @sh)) as $click
         | "on",
           "\($name)|\($shown | length)|\($more)|\($named.red)",
           "\($at) \($window) \($shown | map(.pane | tostring) | join(" "))",
-          "--set", "simul", "drawing=on", "update_freq=\($wake)", "icon=\($name)", "icon.color=\($color)",
+          "--set", "simul", "drawing=on", "update_freq=\($wake)", "icon=\($name)", "icon.color=\($color)", $click,
           (if $named.red
            then "label=\(($named.left / 60) | ceil)m", "label.color=\($red)", "label.drawing=on"
            else "label.drawing=off" end),
           (range(0; $lines_max + $cold_max) as $i
             | "--set", "simul.m\($i)",
+              (if $i == 0 then "icon=\($draw_token)" else empty end),
               ($shown[$i] as $m
                | if $m == null then "drawing=off"
-                 else "drawing=on",
+                 else "drawing=on", $click,
                    "label.background.border_width=\(if $active != null and $m.pane == $active then 1 else 0 end)",
                    (if $m.cold then "label.background.color=\(if $m.seen then $dot_seen else $dot end)", "label.background.height=\($line_min)"
                     else "label.background.color=\(if $m.red then (if $m.seen then $red_seen else $red end) elif $m.seen then $amber_seen else $amber end)",
@@ -242,7 +254,7 @@ def until_drop($left; $ttl):
                     end)
                  end)),
           "--set", "simul.more",
-          (if $more > 0 then "drawing=on", "label=+\($more)" else "drawing=off" end)
+          (if $more > 0 then "drawing=on", "label=+\($more)", $click else "drawing=off" end)
       end
   end
 JQ
@@ -267,12 +279,56 @@ diagnose() {
 # $SIMUL_STATE, else the same default.
 ALIGN="the Tern plugin writes it to its export_dir setting (default \${XDG_STATE_HOME:-~/.local/state}/simul) and this script reads \$SIMUL_STATE (default the same): make them name one folder"
 
+# Older exporters cannot consume a handoff. Keep their URL-only protocol.
+if [[ ${1:-} == --legacy-click ]]; then
+    exec /usr/bin/open -g "hammerspoon://simul"
+fi
+
 (umask 077; mkdir -p "${LOCK_FILE%/*}" && : >>"$LOCK_FILE") 2>/dev/null
 # Perl takes the flock on fd 9, which this shell keeps open: the lock belongs to
 # that open file and holds until this run exits.
 if ! { exec 9>>"$LOCK_FILE"; } 2>/dev/null ||
     ! /usr/bin/perl -MFcntl=:flock -MErrno=EWOULDBLOCK -e 'open(my $f, ">&=", 9) or exit 2; for (0 .. $ARGV[0] * 10) { exit 0 if flock($f, LOCK_EX | LOCK_NB); exit 2 unless $!{EWOULDBLOCK}; select(undef, undef, undef, 0.1) } exit 3' "${SIMUL_LOCK_WAIT:-3}"; then
+    if [[ ${1:-} == --click ]]; then
+        echo "simul: click lock unavailable; click again" >&2
+        exit 1
+    fi
     echo "simul: render lock unavailable; the next event or wake timer renders" >&2
+    exit 0
+fi
+
+# Hammerspoon sends a fixed chord, not URL parameters. Leave exactly one
+# private handoff for it beside the marker map. A second click waits briefly
+# for the exporter to take the first, never replacing a live destination.
+if [[ ${1:-} == --click ]]; then
+    click="${FILE%/*}/bar-click"
+    if [[ -z ${3:-} || $3 == - ]]; then
+        echo "simul: the drawn queue has no exporting window" >&2
+        exit 1
+    fi
+    now=$(/bin/date +%s) || exit 1
+    if [[ -f "$click" ]] && read -r at _ <"$click" && [[ "$at" =~ ^[0-9]+$ ]] &&
+        (( now - at <= 15 && at - now <= 15 )); then
+        for ((i=0; i<40; i++)); do
+            [[ -e "$click" ]] || break
+            /bin/sleep 0.05
+        done
+        if [[ -e "$click" ]]; then
+            echo "simul: the previous bar click is still pending; click again" >&2
+            exit 1
+        fi
+        now=$(/bin/date +%s) || exit 1
+    fi
+    umask 077
+    if ! printf '%s %s %s-%s-%s\n' "$now" "$3" "$2" "$$" "$RANDOM" >"$click.tmp" ||
+        ! mv -f "$click.tmp" "$click"; then
+        rm -f "$click.tmp"
+        exit 1
+    fi
+    if ! /usr/bin/open -g "hammerspoon://simul"; then
+        rm -f "$click"
+        exit 1
+    fi
     exit 0
 fi
 
@@ -282,6 +338,9 @@ if [[ ! -x "$JQ" ]]; then
 elif [[ -e "$FILE" && ! -r "$FILE" ]]; then
     diagnose "unreadable:$FILE" "cannot read $FILE (not readable by this user); $ALIGN"
 elif [[ -r "$FILE" ]]; then
+    # m0 always draws with the pill. Its icon is off (items/simul.sh), so it
+    # can carry a receipt for this batch without changing the marker or click.
+    draw_token="$$-$RANDOM-$RANDOM"
     tern_front=false
     [[ "$(front_app)" == "$TERN_APP" ]] && tern_front=true
     if out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
@@ -290,6 +349,7 @@ elif [[ -r "$FILE" ]]; then
         --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \
         --argjson name_max "$NAME_MAX" --argjson stale_after "$STALE_AFTER" \
         --argjson tern_front "$tern_front" --argjson clock "${SIMUL_TEST_NOW:-null}" \
+        --arg draw_token "$draw_token" --arg script "$0" \
         "$PROGRAM" "$FILE" 2>&1); then
         case "${out%%$'\n'*}" in
         on | off) diagnose ok ;;
@@ -328,21 +388,27 @@ was=""
 # removed once SketchyBar took the hide (or when nothing was ever drawn), so it
 # is valid as long as it exists. No file means no bar.
 if [[ "$mode" == on ]]; then
-    # The map is written only once SketchyBar took the draw: a rejected update
-    # leaves the previous markers on screen, and so the previous map.
-    if "$SB" "${args[@]}"; then
-        last=""
-        [[ -e "$MARKERS_FILE" ]] && last=$(<"$MARKERS_FILE")
-        if [[ "$last" != "$markers" ]]; then
-            (umask 077; printf '%s\n' "$markers" > "$MARKERS_FILE.tmp" && mv -f "$MARKERS_FILE.tmp" "$MARKERS_FILE") 2>/dev/null || true
-        fi
+    # "on" alone could describe the previous draw. Do not change the map
+    # or announce a new shape until this batch's token comes back.
+    if ! "$SB" "${args[@]}" ||
+        ! query=$("$SB" --query "$ITEM.m0" 2>/dev/null) ||
+        ! "$JQ" -se --arg token "$draw_token" 'length == 1 and .[0].geometry.drawing == "on" and .[0].icon.value == $token' <<<"$query" >/dev/null 2>&1; then
+        [[ -e "$SHOWN_FLAG" ]] || (umask 077; : >"$UNCONFIRMED")
+        "$SB" --set "$ITEM" update_freq="$RETRY" >/dev/null 2>&1 || true
+        exit 0
+    fi
+    [[ ! -e "$UNCONFIRMED" ]] || rm -f "$UNCONFIRMED"
+    last=""
+    [[ -e "$MARKERS_FILE" ]] && last=$(<"$MARKERS_FILE")
+    if [[ "$last" != "$markers" ]]; then
+        (umask 077; printf '%s\n' "$markers" > "$MARKERS_FILE.tmp" && mv -f "$MARKERS_FILE.tmp" "$MARKERS_FILE") 2>/dev/null || true
     fi
     if [[ ! -e "$SHOWN_FLAG" || "$was" != "$shape" ]]; then
         # The flag holds the pill's name (a project): private, whatever the umask.
         (umask 077; mkdir -p "${SHOWN_FLAG%/*}" && rm -f "$SHOWN_FLAG" && printf '%s' "$shape" > "$SHOWN_FLAG")
         "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
     fi
-elif [[ ! -e "$SHOWN_FLAG" ]]; then
+elif [[ ! -e "$SHOWN_FLAG" && ! -e "$UNCONFIRMED" ]]; then
     # Nothing is drawn.
     [[ ! -e "$MARKERS_FILE" ]] || rm -f "$MARKERS_FILE"
 else
@@ -357,13 +423,15 @@ else
     # failed call (bar restarting, item missing) leaves both and a later run
     # hides again. A client can exit 0 after a failed send, so the bar's own
     # drawing state, not the exit status, is the proof; an unanswered query
-    # keeps the flag too. Unconfirmed, the timer stays on (HIDE_RETRY), as the
+    # keeps the flag too. Unconfirmed, the timer stays on (RETRY), as the
     # hide turned it off and no event may come.
     if "$SB" "${hide[@]}" && [[ "$(drawing_state "$ITEM")" == off ]]; then
-        rm -f "$SHOWN_FLAG" "$MARKERS_FILE"
-        "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
+        rm -f "$SHOWN_FLAG" "$MARKERS_FILE" "$UNCONFIRMED"
+        if [[ -n "$was" ]]; then
+            "$SB" --trigger showy_quota_layout >/dev/null 2>&1 || true
+        fi
     else
-        "$SB" --set "$ITEM" update_freq="$HIDE_RETRY" >/dev/null 2>&1 || true
+        "$SB" --set "$ITEM" update_freq="$RETRY" >/dev/null 2>&1 || true
     fi
 fi
 exit 0

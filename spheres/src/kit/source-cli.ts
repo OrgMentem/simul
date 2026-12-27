@@ -335,7 +335,8 @@ function clashes(scan: Scan, sources: Managed[]) {
 	const scope = new Map<string, { bundle: string; folder: string; global: boolean }[]>();
 	const bundles = new Map(scan.bundles.map(bundle => [bundle.path, bundle.kind]));
 	for (const item of scan.items) {
-		if (item.kind !== "skill" || !item.bundle) continue;
+		// omp skips a copy that its own file turns off, so it neither wins nor loses a clash.
+		if (item.kind !== "skill" || !item.bundle || item.disabled) continue;
 		const kind = bundles.get(item.bundle);
 		if (kind && kind !== "sphere" && kind !== "global" && kind !== "external" && kind !== "learned") continue;
 		const found = scope.get(item.name) ?? [];
@@ -418,7 +419,7 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 			if (off) out.push(`${sphere}: ${off}`);
 			const others = new Set<string>();
 			for (const item of scan.items) {
-				if (item.kind !== "skill" || item.name !== name || !item.bundle || leaving && under(item.path, leaving)) continue;
+				if (item.kind !== "skill" || item.name !== name || !item.bundle || item.disabled || leaving && under(item.path, leaving)) continue;
 				const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
 				if (other === bundle || kind === "shelf" || kind === "sphere" && !order.has(other)) continue;
 				others.add(other);
@@ -461,7 +462,7 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 		if (after.includes(sphere) || !policy.policy.present) continue;
 		const order = new Set(spherePlan(next, sphere).bundles);
 		for (const name of names.keys()) for (const item of scan.items) {
-			if (item.kind !== "skill" || item.name !== name || !item.bundle) continue;
+			if (item.kind !== "skill" || item.name !== name || !item.bundle || item.disabled) continue;
 			const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
 			if (other === bundle || kind === "shelf" || kind === "sphere" && !order.has(other)) continue;
 			surprises.push(`${sphere}: ${name} loads from ${path.basename(other)} instead`);
@@ -798,6 +799,23 @@ function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolve
 	return store(ctx, "update", receipt, view, steps);
 }
 
+/** Move to Kit moves the install away, so its draft must name each link to it: one made since would dangle, and Undo
+ * would not own it. The steps already prove the links that the draft names. */
+function checkInstallLinks({ plan }: Journal, home: string) {
+	const reviewed = new Map<string, string>();
+	let install: Install | undefined;
+	for (const step of plan.steps) {
+		if (step.type === "link" && !step.create) reviewed.set(step.path, step.target);
+		if (step.type !== "patch" || step.format !== "json") continue;
+		// The lock's entry is at skills.NAME; a source record's own `skills` is a list.
+		const [key, name] = step.edits[0]?.keys ?? [];
+		if (key === "skills" && typeof name === "string") install = installAt(step.path, home, name);
+	}
+	if (!install || install.path !== plan.source!.original || install.links.length !== reviewed.size
+		|| install.links.some(link => reviewed.get(link.path) !== link.target))
+		refuse("The links to the installed skill changed; make a new adoption draft");
+}
+
 export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 	const draft = journal.plan.source!;
 	if (!holdsDraft(journal)) refuse("This source draft is closed or expired");
@@ -854,6 +872,7 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		if (journal.plan.op === "source-adopt" && step.type === "link" && (stat(step.path)?.isSymbolicLink() !== true || fs.readlinkSync(step.path) !== step.target))
 			refuse("An installed skill link changed; make a new adoption draft");
 	}
+	if (journal.plan.op === "source-adopt") checkInstallLinks(journal, scan.home);
 	// A draft with no surprise applies at once. Under the lock, check it again against the spheres file as it is now:
 	// a sphere linked since (Also use) or a setting that now keeps a skill off makes it a draft to review.
 	const direct = draft.direct;
@@ -1203,7 +1222,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 			const before = spherePlan(scan, notice.sphere).bundles;
 			const winner = before.indexOf(notice.other!);
 			const displaced = new Set(before.slice(0, winner < 0 ? before.length : winner));
-			const losing = scan.items.filter(item => item.kind === "skill" && item.name === notice.name && item.bundle && displaced.has(canonicalPath(item.bundle)));
+			const losing = scan.items.filter(item => item.kind === "skill" && !item.disabled && item.name === notice.name && item.bundle && displaced.has(canonicalPath(item.bundle)));
 			const edits: Edit[] = [];
 			for (const item of losing) {
 				const source = sources.find(row => row.bundle === canonicalPath(item.bundle!));

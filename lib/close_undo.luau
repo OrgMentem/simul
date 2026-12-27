@@ -93,7 +93,7 @@ end
 -- the agent's crew. A crew's lead stands in its crew's lane (its own is
 -- `own_lane`), and a working agent that waits for you mid-turn in Needs you.
 local function guarded(agent: any): boolean
-	return agent.state == "working" or (agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane
+	return agent.state == "working" or agent.parked_state == "working" or (agent.own_lane or agent.lane) == "working" or agent.crew == agent.pane
 end
 
 -- Whether the close a held sheet names now needs the sheet: the agent began
@@ -231,7 +231,7 @@ end
 function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): boolean
 	local extra = Route.extra(sheet)
 	-- A stale tap can leave the previous confirmation open.
-	if sheet.pane ~= pane or extra.members ~= nil then return false end
+	if sheet.pane ~= pane or extra.members ~= nil or extra.stops ~= nil then return false end
 	local view = roster.ui.view
 	if view ~= "agents" and view ~= "projects" then
 		return false

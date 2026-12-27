@@ -188,7 +188,7 @@ local state = {
 }
 
 -- A folder's commands as read last (`cmds`; nil before the first answer),
--- when a read began last, how many reads in a row stopped at this folder,
+-- when a read began last, how many reads in a row failed for this folder,
 -- and whether a view asked for it since.
 type Found = { cmds: { Cmd }?, at: number?, failed: number, asked: boolean }
 
@@ -197,7 +197,8 @@ RunLayer.fixture = nil :: ((cwd: string) -> { Cmd }?)?
 
 -- Prints, for each folder argument, `f BYTES NAME` and the content of each
 -- file that detection reads or looks for (a lock file's content stays out),
--- then `e`: a folder without its `e` was not read to the end.
+-- then `e` on success or `x` on a read error. No marker means the reader
+-- stopped before it reached the end of this folder.
 RunLayer.READER = [==[
 LC_ALL=C; export LC_ALL
 for d in "$@"; do
@@ -206,7 +207,9 @@ for d in "$@"; do
 		[ -f "$d/$f" ] || continue
 		case $f in
 			pnpm-lock.yaml|bun.lock|bun.lockb|yarn.lock) t= ;;
-			*) t=$(head -c 262144 "$d/$f" 2>/dev/null; printf x); t=${t%x} ;;
+			*)
+				t=$(head -c 262144 "$d/$f" 2>/dev/null && printf x) || { printf 'x\n'; continue 2; }
+				t=${t%x} ;;
 		esac
 		printf 'f %s %s\n%s' "${#t}" "$f" "$t"
 	done
@@ -214,14 +217,16 @@ for d in "$@"; do
 done
 ]==]
 
--- The files of each folder that READER read to the end, in its order.
-function RunLayer.files(out: string): { { [string]: string } }
-	local folders: { { [string]: string } } = {}
+-- Keep a failed folder's place so the next folder gets its own files.
+type FolderRead = { [string]: string } | false
+function RunLayer.files(out: string): { FolderRead }
+	local folders: { FolderRead } = {}
 	local files: { [string]: string } = {}
 	local at = 1
 	while true do
-		if string.sub(out, at, at + 1) == "e\n" then
-			table.insert(folders, files)
+		local marker = string.sub(out, at, at + 1)
+		if marker == "e\n" or marker == "x\n" then
+			table.insert(folders, if marker == "e\n" then files else false)
 			files, at = {}, at + 2
 			continue
 		end
@@ -265,6 +270,11 @@ function RunLayer.refresh(api: any, now: number)
 		for i, files in read do
 			local cwd, hit = due[i], hits[i]
 			if hit == nil then break end
+			if not files then
+				hit.failed += 1
+				hit.asked = true
+				continue
+			end
 			local cmds = RunLayer.detect(cwd, {
 				read = function(path: string): string? return files[string.sub(path, #cwd + 2)] end,
 				exists = function(path: string): boolean return files[string.sub(path, #cwd + 2)] ~= nil end,
@@ -415,7 +425,7 @@ local function run_actions(r: Run): { C.LayerAction }
 			else a("log", "Log", "terminal", "log", "Show its terminal beside Simul"))
 		table.insert(out, a("stop", "", "stop", "stop", "Stop it (⌃C)"))
 	else
-		table.insert(out, a("run", "", "refresh", "run", "Run `" .. r.cmd .. "` again in a new terminal (this one closes if you never opened it from Simul)"))
+		table.insert(out, a("run", "", "refresh", "retry:" .. r.id, "Run `" .. r.cmd .. "` again in a new terminal (this one closes if you never opened it from Simul)"))
 		table.insert(out, if r.parked == false then a("hide", "Hide", "eye-off", "log", "Put its terminal back in the deck")
 			else a("log", "Log", "terminal", "log", "Show its terminal and what it printed"))
 		table.insert(out, a("close", "", "x", "close", "Close its terminal"))
@@ -699,13 +709,23 @@ function RunLayer.act(a: C.LayerAction, cwd: string?, item: string?, hooks: Hook
 		pin_op("pin", cwd, key, kind == "pin", hooks)
 		return
 	end
-	local r = run_of(cwd, key, hooks.window)
 	if kind == "run" then
-		local c = command(cwd, key)
-		if c == nil and r ~= nil then c = { key = r.key, label = r.label, cmd = r.cmd, yours = false } end
-		if c == nil then return end
+		-- Only a run line promises the old command. The row, menu and
+		-- expanded list all name the current command, even with the same key.
+		local c: (Run | Cmd)?
+		if a.key ~= nil and string.sub(a.key, 1, 6) == "retry:" then
+			local r = run_of(cwd, key, hooks.window)
+			if r == nil or r.id ~= string.sub(a.key, 7) then return end
+			c = r
+		else
+			c = command(cwd, key)
+			if c == nil then return end
+		end
 		hooks.send({ op = "run", cwd = cwd, key = c.key, label = c.label, cmd = c.cmd })
-	elseif r ~= nil and kind == "open" then
+		return
+	end
+	local r = run_of(cwd, key, hooks.window)
+	if r ~= nil and kind == "open" then
 		if r.url ~= nil then hooks.open(r.url) end
 	elseif r ~= nil and (kind == "stop" or kind == "log" or kind == "hide" or kind == "close") then
 		hooks.send({ op = kind, run = r.id })

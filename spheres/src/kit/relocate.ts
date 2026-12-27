@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { canonicalPath } from "../anchors";
 import { sortedProjects } from "./engine/steps";
-import { basedOn, bundleSources } from "../based-on";
 import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
 import type { LinkChange } from "../move/common";
@@ -34,6 +33,8 @@ export type KitRelocation = {
 	/** A placement, a projects folder or a folder rule moves. A plan of an older version does not say so. */
 	rules?: true;
 	folderPaths?: Record<string, string>;
+	/** Canonical exceptions to normalized receipt keys before the rename. Absent on older plans. */
+	receiptAliases?: Record<string, string>;
 	/** Bundle, logo and adopted-source paths that named the folder by another path and no longer reach it. */
 	aliasPaths?: Record<string, string>;
 } & ({ root: string; identity: Pick<NodeEvidence, "dev" | "ino" | "birth"> } | { root?: never; identity?: never });
@@ -49,6 +50,9 @@ interface Route {
 	links: readonly LinkChange[];
 	drops: readonly { path: string; sphere: string }[];
 	folderPath?(file: string): string;
+	/** Plans before Discovery relocation prepared receipts with the original policy edit rules. */
+	legacyPolicy?: boolean;
+	receiptAliases?: Record<string, string>;
 	/** The rule for bundle, logo and adopted-source paths. */
 	bundlePath?(file: string): string;
 }
@@ -67,6 +71,72 @@ export function relocatedPath(file: string, from: string, to: string, home: stri
 export function relocatedFolderPath(file: string, from: string, to: string, home: string): string {
 	const local = normalize(file, home);
 	return relocateNormalizedPath(file, local && (under(local, from) ? local : canonicalPath(local)), from, to, home);
+}
+
+function folderIdentity(key: string, home: string) {
+	const local = normalize(key, home);
+	return local === null ? key : canonicalPath(local);
+}
+
+/** Rename in file order. Only aliases of the source with the same placement can merge.
+ * A refused live move and an unsafe historical image both keep the conflicting entries. */
+export function relocatePlacements(raw: Raw, folder: (key: string) => string, home: string, conflict: (why: string) => void,
+	identity = (key: string) => folderIdentity(key, home)): Raw {
+	const keys = Object.keys(raw), moved = new Map<string, string>();
+	for (const key of keys) {
+		const next = folder(key);
+		if (next !== key) moved.set(key, next);
+	}
+	if (!moved.size) return raw;
+	const fixed = new Set<string>(), first = new Map<string, string>();
+	for (const key of keys) if (!moved.has(key)) fixed.add(identity(key));
+	const result: Raw = Object.create(null);
+	for (const key of keys) {
+		const next = moved.get(key);
+		if (next === undefined) { result[key] = raw[key]; continue; }
+		const target = identity(next), prior = first.get(target);
+		if (prior !== undefined && raw[prior] === raw[key]) continue;
+		if (fixed.has(target) || prior !== undefined) {
+			conflict(prior === undefined ? `A placement already names ${normalize(next, home) ?? next}`
+				: `The placements for ${prior} and ${key} disagree`);
+			result[key] = raw[key];
+		} else {
+			first.set(target, key);
+			result[next] = raw[key];
+		}
+	}
+	return result;
+}
+
+const choicePrefix = (key: string) => key.startsWith("repo-in:") ? "repo-in:" : key.startsWith("repo-out:") ? "repo-out:" : "";
+
+/** Discovery reads both choices by folder. A choice already there wins, even over the other kind. */
+export function relocateChoices(editor: Raw, folder: (key: string) => string, home: string,
+	identity = (key: string) => folderIdentity(key, home)): Raw {
+	const keys = Object.keys(editor);
+	let moved: Map<string, string> | undefined;
+	for (const key of keys) {
+		const prefix = choicePrefix(key);
+		if (!prefix) continue;
+		const file = key.slice(prefix.length), next = folder(file);
+		if (next !== file) (moved ??= new Map()).set(key, next);
+	}
+	if (!moved) return editor;
+	const fixed = new Set<string>();
+	for (const key of keys) {
+		const prefix = choicePrefix(key);
+		if (prefix && !moved.has(key)) fixed.add(identity(key.slice(prefix.length)));
+	}
+	const result: Raw = Object.create(null);
+	for (const key of keys) {
+		const next = moved.get(key);
+		if (next === undefined) result[key] = editor[key];
+		else if (!fixed.has(identity(next))) {
+			const target = choicePrefix(key) + next;
+			if (!Object.hasOwn(result, target)) result[target] = editor[key];
+		}
+	}
+	return result;
 }
 
 export function relocateBundleRoles(roles: unknown[], move: (file: string) => string) {
@@ -169,9 +239,19 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 	};
 	// The live policy refuses a collision before the rename (move/spheres.ts). An older record, such as a Restore's
 	// Undo, can still hold both folders: its moved entry keeps the old key, and the step that holds it refuses to run.
-	let collided = false;
-	// Keys compare as folders, as the live move compares them: `~/B` and `/home/me/B` name one entry.
-	const identity = (key: string) => { const local = normalize(key, route.home); return local === null ? key : canonicalPath(local); };
+	let collision: string | undefined;
+	// A dangling link can start resolving at the rename. Replay even the negative
+	// alias decisions from the plan instead of consulting the new filesystem.
+	const identity = (key: string) => {
+		const aliases = route.receiptAliases;
+		if (!aliases) return folderIdentity(key, route.home);
+		const local = normalize(key, route.home);
+		if (local === null) return key;
+		if (movedPolicy) return aliases[local] ?? local;
+		const real = canonicalPath(local);
+		if (real !== local) aliases[local] = real;
+		return real;
+	};
 	const projectMap = (value: unknown) => {
 		if (!isMap(value)) return value;
 		const keys = Object.keys(value), taken = new Set(keys.filter(key => folder(key) === key).map(identity));
@@ -180,7 +260,7 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 			const next = folder(key);
 			const moved = next !== key;
 			const kept = moved && taken.has(identity(next)) ? key : next;
-			if (moved && kept === key) collided = true;
+			if (moved && kept === key) collision = `A folder move gave two project entries in this change one folder (${route.to})`;
 			taken.add(identity(kept));
 			paths(value[key], "bundles");
 			projects[kept] = value[key];
@@ -195,13 +275,20 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 			.sort((a, b) => a[0].localeCompare(b[0]));
 		return JSON.stringify(parts);
 	};
+	const simul = (editor: Raw) => {
+		fields(editor, "kit_folder");
+		if (isMap(editor.adopted_bundles)) for (const record of Object.values(editor.adopted_bundles)) bundleSource(record);
+		if (isMap(editor.based_on)) for (const entry of Object.values(editor.based_on)) basedOnEntry(entry);
+		const roles = editor.bundle_sources;
+		if (isMap(roles)) for (const [id, list] of Object.entries(roles))
+			if (Array.isArray(list)) roles[id] = relocateBundleRoles(list, bundle);
+		return route.legacyPolicy ? editor : relocateChoices(editor, folder, route.home, identity);
+	};
+	// Restore keeps each changed top-level field on both sides of an edit. The exact text and Kit guard
+	// must apply the same rules to those fields, including the spelling and order of map keys.
 	const policy = (raw: Raw) => {
 		if (Array.isArray(raw.spheres)) for (const sphere of raw.spheres) sphereRow(sphere);
-		for (const entry of Object.values(basedOn(raw) ?? {})) basedOnEntry(entry);
-		const roles = bundleSources(raw);
-		if (roles) for (const [id, list] of Object.entries(roles))
-			if (Array.isArray(list)) roles[id] = relocateBundleRoles(list, bundle);
-		if (isMap(raw.placements)) {
+		if (route.legacyPolicy && isMap(raw.placements)) {
 			const placements: Raw = Object.create(null);
 			for (const [key, value] of Object.entries(raw.placements)) {
 				const next = folder(key);
@@ -209,12 +296,14 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 				if (!route.drops.some(drop => drop.path === normalize(next, route.home) && drop.sphere === value)) placements[next] = value;
 			}
 			raw.placements = placements;
+		} else if (isMap(raw.placements)) {
+			const placements = relocatePlacements(raw.placements, folder, route.home, why => { collision = why; }, identity);
+			if (route.drops.length) for (const key of Object.keys(placements))
+				if (route.drops.some(drop => drop.path === normalize(key, route.home) && drop.sphere === placements[key])) delete placements[key];
+			raw.placements = placements;
 		}
 		if (isMap(raw.projects)) raw.projects = projectMap(raw.projects);
-		const editor = isMap(raw.editors) ? raw.editors.simul : undefined;
-		if (!isMap(editor)) return;
-		fields(editor, "kit_folder");
-		if (isMap(editor.adopted_bundles)) for (const record of Object.values(editor.adopted_bundles)) bundleSource(record);
+		if (isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul = simul(raw.editors.simul);
 	};
 	const policyText = (text: string) => {
 		const doc = document(text, "policy"), before = JSON.stringify(doc.data);
@@ -255,27 +344,78 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 				break;
 			case "patch":
 				fields(step, "path");
-				collided = false;
 				if (step.format === "policy") {
+					collision = undefined;
 					for (const edit of step.edits) {
-						const leaf = edit.keys.at(-1);
+						const [root, row, field, , overrides, setting] = edit.keys;
+						// Replay the old writer's exact selection of fields. Even one extra path
+						// changes the digest that an interrupted move has already committed to.
+						if (route.legacyPolicy) {
+							const leaf = edit.keys.at(-1);
+							if (typeof edit.member === "string" && (leaf === "bundles" ||
+								(root === "editors" && field === "based_on" && overrides === "overrides" && setting === "bundles")))
+								edit.member = bundle(edit.member);
+							if (root === "projects" && typeof row === "string") edit.keys[1] = folder(row);
+							for (const side of [edit.before, edit.after]) {
+								if (edit.keys.length === 1 && root === "projects") side.value = projectMap(side.value);
+								else if (leaf === "projects_folder" && typeof side.value === "string") side.value = folder(side.value);
+								else if (leaf === "auto_adds") folderRules(side.value);
+								else if (leaf === "kit_folder") fields(side, "value");
+								else if (leaf === "bundles") paths(side, "value");
+								else if (root === "editors" && field === "adopted_bundles") bundleSource(side.value);
+								else if (root === "editors" && field === "based_on") basedOnEntry(side.value);
+								else if (root === "editors" && field === "bundle_sources" && Array.isArray(side.value))
+									side.value = relocateBundleRoles(side.value, bundle);
+								else if (edit.sphere) sphereRow(side.value);
+							}
+							continue;
+						}
+						const editor = root === "editors" && row === "simul";
+						const bundleDelta = editor && field === "based_on" && overrides === "overrides" && setting === "bundles";
+						if ((root === "projects" || root === "placements") && typeof row === "string") edit.keys[1] = folder(row);
+						if (editor && typeof field === "string") {
+							const prefix = choicePrefix(field);
+							if (prefix) {
+								edit.keys[2] = prefix + folder(field.slice(prefix.length));
+								continue; // Only the key holds a path.
+							}
+						}
 						// A list membership edit keeps the bundle path in its member. Its sides hold only true or false.
-						if (typeof edit.member === "string" && (leaf === "bundles"
-							|| (edit.keys[0] === "editors" && edit.keys[2] === "based_on" && edit.keys[4] === "overrides" && edit.keys[5] === "bundles")))
-							edit.member = bundle(edit.member);
-						// A project entry's key is its folder.
-						if (edit.keys[0] === "projects" && typeof edit.keys[1] === "string") edit.keys[1] = folder(edit.keys[1]);
+						if (edit.member !== undefined) {
+							if (((root === "spheres" || root === "projects") && field === "bundles") || bundleDelta)
+								edit.member = bundle(edit.member);
+							continue;
+						}
 						for (const side of [edit.before, edit.after]) {
-							if (edit.keys.length === 1 && edit.keys[0] === "projects") side.value = projectMap(side.value);
-							else if (leaf === "projects_folder" && typeof side.value === "string") side.value = folder(side.value);
-							else if (leaf === "auto_adds") folderRules(side.value);
-							else if (leaf === "kit_folder") fields(side, "value");
-							else if (leaf === "bundles") paths(side, "value");
-							else if (edit.keys[0] === "editors" && edit.keys[2] === "adopted_bundles") bundleSource(side.value);
-							else if (edit.keys[0] === "editors" && edit.keys[2] === "based_on") basedOnEntry(side.value);
-							else if (edit.keys[0] === "editors" && edit.keys[2] === "bundle_sources" && Array.isArray(side.value))
-								side.value = relocateBundleRoles(side.value, bundle);
-							else if (edit.sphere) sphereRow(side.value);
+							if (!side.present) continue;
+							if (edit.sphere !== undefined) sphereRow(side.value);
+							else if (edit.keys.length === 1 && typeof root === "string") {
+								const raw = { [root]: side.value };
+								policy(raw);
+								side.value = raw[root];
+							} else if (root === "spheres" && typeof field === "string") {
+								const sphere = { [field]: side.value };
+								sphereRow(sphere);
+								side.value = sphere[field];
+							} else if (root === "projects") {
+								if (edit.keys.length === 2) paths(side.value, "bundles");
+								else if (field === "bundles") paths(side, "value");
+							} else if (editor) {
+								if (edit.keys.length === 2 && isMap(side.value)) side.value = simul(side.value);
+								else if (edit.keys.length === 3 && field === "kit_folder") fields(side, "value");
+								else if (edit.keys.length === 3 && (field === "adopted_bundles" || field === "based_on" || field === "bundle_sources"))
+									simul({ [field]: side.value });
+								else if (field === "adopted_bundles" && edit.keys[4] === "source" && typeof side.value === "string")
+									side.value = bundle(side.value);
+								else if (field === "adopted_bundles") bundleSource(side.value);
+								else if (bundleDelta) {
+									if (edit.keys.length === 6) paths(side.value, "add", "remove", "order");
+									else paths(side, "value");
+								} else if (field === "based_on" && edit.keys.length === 5 && overrides === "overrides")
+									basedOnEntry({ overrides: side.value });
+								else if (field === "based_on") basedOnEntry(side.value);
+								else if (field === "bundle_sources" && Array.isArray(side.value)) side.value = relocateBundleRoles(side.value, bundle);
+							}
 						}
 					}
 					if (step.policyGuard) {
@@ -296,7 +436,7 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 					if (step.nextDigest) step.nextDigest = digests.get(step.nextDigest) ?? step.nextDigest;
 					if (step.templateDigest) step.templateDigest = digests.get(step.templateDigest) ?? step.templateDigest;
 					if (movedPolicy && matches(step.staged ?? null, movedPolicy.before)) step.staged = movedPolicy.after;
-					if (collided) step.unsafe = `A folder move gave two project entries in this change one folder (${route.to}). Edit the spheres file by hand.`;
+					if (collision) step.unsafe = `${collision}. Edit the spheres file by hand.`;
 				}
 				for (const deploy of [step.deploy, step.sourceRollback]) if (deploy) {
 					fields(deploy, "target", "source");
@@ -469,6 +609,7 @@ export function kitMoveReceipts(ctx: LocalState, route: Route): KitReceipt[] {
  * a new receipt takes, never what an already prepared digest says. */
 export function rebaseKitReceipts(ctx: LocalState, route: Route, planned: KitRelocation, currentPolicy: NodeEvidence,
 	proofs: readonly NodeEvidence[], prepared: Record<string, string>, mark: (key: string, digest: string) => void, written: (key: string) => void) {
+	if (planned.receiptAliases) route = { ...route, receiptAliases: planned.receiptAliases };
 	for (const row of planned.receipts) {
 		const consent = row.key.startsWith("consent");
 		const file = consent ? consentFile(ctx, row.key) : journalPath(ctx, row.key);

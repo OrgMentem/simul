@@ -902,7 +902,22 @@ local function code_words(r, code, short)
 end
 
 local function refusal_reason(r, refusal, short)
-	if refusal == "provider" or not (refusal or r.error) then return nil end
+	if refusal == "provider" then
+		local at = r.plan.refuse_at
+		-- Older plans have no path here. A provider's own hold already has a row.
+		if not at then
+			for _, p in r.plan.providers or {} do if type(p.refuse) == "string" then return nil end end
+		end
+		local collision
+		for _, row in r.plan.manual or {} do
+			if row.kind ~= "provider_collision" or (at and row.file ~= at) then continue end
+			if collision then return "Kit cannot move this folder until the tools stop trying to change the same files" end
+			collision = row
+		end
+		if collision then return collision.why .. ": " .. short(collision.file) .. ". Kit must update it for the move" end
+		return nil
+	end
+	if not (refusal or r.error) then return nil end
 	return if refusal then code_words(r, refusal, short) or (r.controller or "Simul") .. " cannot move this folder: " .. refusal
 		else code_words(r, r.error, short) or r.error
 end
@@ -1033,6 +1048,8 @@ local function grouped_followups(r, short, folds, out, warnings)
 		table.insert(out, grouped_row(warning.id, label, longer, nil, "ar-mv-sub"))
 	end
 	for i, m in manual do
+		-- A mandatory repair blocks Move; it cannot wait until after the move.
+		if plan.refuse == "provider" and m.kind == "provider_collision" and m.file == plan.refuse_at then continue end
 		local file, tool = manual_label(m, r.from, short)
 		local label = if m.kind == "chezmoi" or not m.todo then path_text(file)
 			elseif m.provider and m.file and m.kind ~= "provider_unavailable" then path_phrase(m.todo .. " · ", file)

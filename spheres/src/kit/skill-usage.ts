@@ -9,6 +9,7 @@ import { isMap } from "../spheres-file";
 import { whichExplain } from "../which";
 import { hash } from "./engine/disk";
 import { JournalBusy, save, withJournal } from "./journal";
+import { skillOrder } from "./proactive";
 import { kitLocation, projectKit, type KitScan } from "./scan";
 import type { KitNotice } from "./types";
 
@@ -297,7 +298,7 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 		if (performance.now() >= deadline) { result.complete = false; result.limited = true; result.unused.length = 0; return result; }
 		if (!sphere.projects_folder || unchecked.has(sphere.name) || (active.get(sphere.name)?.size ?? 0) < 2) continue;
 		const project = projectKit(scan, sphere.projects_folder, undefined, [], false, `none,+${sphere.name}`);
-		const exposed = new Map(project.plan.sources.bundles.filter(bundle => bundle.loadPath).map(bundle => [canonicalPath(bundle.path), bundle.loadPath!]));
+		const orderOf = skillOrder(project.plan);
 		const names = new Map<string, number>();
 		for (const item of project.items) if (item.kind === "skill") names.set(item.name, (names.get(item.name) ?? 0) + 1);
 		for (const item of project.items) {
@@ -306,8 +307,7 @@ function snapshot(scan: KitScan, cursors: Record<string, Cursor>, complete: bool
 				names.get(item.name) !== 1 ||
 				project.filters.ignoredSkills.some(glob => skillMatches(glob, item.name)) || project.filters.disabled.includes(`skill:${item.name}`) ||
 				!itemDecision(policy, project.plan.allow, project.plan.deny, { kind: "skill", id: item.name }).open) continue;
-			const generation = exposed.get(canonicalPath(item.bundle));
-			if (generation && !fs.existsSync(path.join(generation, path.basename(path.dirname(item.path)), "SKILL.md"))) continue;
+			if (orderOf(item) === undefined) continue;
 			const file = canonicalPath(item.path);
 			if (unknown.has(file) || counts.get(sphere.name)?.has(file)) continue;
 			let stat: fs.Stats | undefined;

@@ -934,6 +934,28 @@ test("Undo removes a first sphere after normal use, but keeps newer editor metad
 	} finally { f.close(); }
 });
 
+test("Undo of Create clears only that sphere's choices before another sphere reuses the name", () => {
+	const f = fixture();
+	try {
+		const request = { op: "new-sphere", name: "clients", destination: f.rel("clients") };
+		const draft = f.plan(request);
+		f.apply(draft);
+		const later = JSON.parse(read(f.policy));
+		Object.assign(later.editors.simul, {
+			"pattern-kept:clients": true, "pattern-kept:a": true,
+			source_skill_denies: { shared: { clients: ["one"], a: ["two"] }, own: { clients: ["three"] }, other: { b: ["four"] } },
+		});
+		json(f.policy, later);
+		f.undo(draft);
+		const kept = { "pattern-kept:a": true, source_skill_denies: { shared: { a: ["two"] }, other: { b: ["four"] } } };
+		expect(JSON.parse(read(f.policy)).editors.simul).toEqual(kept);
+		f.apply(f.plan({ ...request, destination: f.rel("new-clients") }));
+		const editor = JSON.parse(read(f.policy)).editors.simul;
+		expect(editor["pattern-kept:clients"]).toBeUndefined();
+		expect(editor.source_skill_denies).toEqual(kept.source_skill_denies);
+	} finally { f.close(); }
+});
+
 test("The reviewed seed rows and the child publish together; Undo keeps a later parent edit", () => {
 	const f = fixture();
 	try {

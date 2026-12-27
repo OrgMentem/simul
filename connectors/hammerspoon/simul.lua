@@ -20,6 +20,8 @@
 -- Hyper+A inside Tern: post the same chord at once; the plugin says when
 -- nothing needs you. The hotkey never has to reach Tern itself, so it stays
 -- bound in every app.
+-- A bar click instead posts a private chord: Tern routes it to the window
+-- that exported the queue, not necessarily the window macOS brought forward.
 --
 -- The kanata layer sends `push-msg` messages ("agent:prev", ...) to the TCP
 -- clients of kanata's server. This module is one of them: it brings Tern
@@ -31,6 +33,7 @@
 local M = {}
 
 local hyper = { "ctrl", "alt", "cmd" }
+local bar_queue = { mods = { "ctrl", "alt", "cmd", "shift" }, key = "f12" }
 
 -- Shared constants: nothing below spells a chord or a path twice.
 M.config = {
@@ -65,7 +68,7 @@ M.config = {
   key_delay = 10000, -- microseconds between key down and key up
 }
 
-local function state_file()
+local function state_dir()
   local dir = os.getenv("SIMUL_STATE")
   if not dir or dir == "" then
     local xdg = os.getenv("XDG_STATE_HOME")
@@ -75,7 +78,11 @@ local function state_file()
       dir = (os.getenv("HOME") or "") .. "/.local/state/simul"
     end
   end
-  return dir .. "/attention.json"
+  return dir
+end
+
+local function state_file()
+  return state_dir() .. "/attention.json"
 end
 M.state_file = state_file
 
@@ -187,16 +194,35 @@ local function failed(source, text)
   hs.alert.show("Simul: " .. text)
 end
 
--- The action behind both the hotkey and the URL. `source` is for the log only.
+-- A rejected hide leaves the previous draw clickable even with an empty export.
+local function bar_drawn()
+  local dir = state_dir()
+  local f = io.open(dir .. "/bar-markers", "r")
+  if f then
+    f:close()
+    return true
+  end
+  -- An unconfirmed first draw has no marker map. Match Tern's handoff lease.
+  f = io.open(dir .. "/bar-click", "r")
+  if not f then return false end
+  local text = f:read(513) or ""
+  f:close()
+  if #text > 512 then return false end
+  local stamp, owner = text:match("^(%d+) ([%w_-]+) [%d-]+%s*$")
+  return stamp ~= nil and owner ~= "-" and math.abs(os.time() - tonumber(stamp)) <= 15
+end
+
+-- Only the bar URL follows the exported window. The hotkey and agent:next
+-- always use the queue of the window that receives the chord.
 function M.go(source)
   -- Inside Tern, Tern decides from its live state; no file is read.
-  if not tern_is_frontmost() and nothing_to_do(read_state()) then
+  if not tern_is_frontmost() and nothing_to_do(read_state()) and not (source == "url" and bar_drawn()) then
     dbg("%s: queue empty, nothing to do", tostring(source))
     return false
   end
   -- A stale or missing file is unknown, not empty: Tern is brought forward and
   -- its live state decides what the queue chord does.
-  return M.send(M.config.queue, source)
+  return M.send(source == "url" and bar_queue or M.config.queue, source)
 end
 
 -- Posts `chord` to Tern, bringing Tern forward first when another app is in
@@ -284,8 +310,7 @@ end
 -- macOS, not the program's path, so the name is only a second check.
 -- Returns true, or false and the reason; no listener is false with no reason
 -- (kanata is down or restarting).
-function M.kanata_listening()
-  local netstat = hs.execute("/usr/sbin/netstat -anv -p tcp") or ""
+local function listening(netstat)
   local pids = M.listener_pids(netstat, M.config.kanata_port)
   if #pids == 0 then
     return false, nil
@@ -300,15 +325,17 @@ function M.kanata_listening()
   return true, nil
 end
 
+local netstat = "/usr/sbin/netstat"
+local netstat_args = { "-anv", "-p", "tcp" }
+
+-- Check synchronously once the socket opens, before reading from it.
+function M.kanata_listening()
+  local text, ok = hs.execute(netstat .. " " .. table.concat(netstat_args, " "))
+  return listening(ok and text or "")
+end
+
 M.kanata_refused = nil -- the reason last said, so the timer says it once
-local function connect_kanata()
-  if M.kanata and M.kanata:connected() then
-    return
-  end
-  if M.kanata then
-    M.kanata:disconnect()
-  end
-  local ok, reason = M.kanata_listening()
+local function open_kanata(ok, reason)
   if not ok then
     -- Said once per reason: the timer asks every few seconds.
     if reason and reason ~= M.kanata_refused then
@@ -318,28 +345,62 @@ local function connect_kanata()
     return
   end
   M.kanata_refused = nil
-  M.kanata = hs.socket.new(function(data)
+  local socket
+  socket = hs.socket.new(function(data)
+    if M.kanata ~= socket then return end
     on_kanata_line(data)
-    if M.kanata then
-      M.kanata:read("\n")
-    end
+    socket:read("\n")
   end)
-  M.kanata:connect(M.config.kanata_host, M.config.kanata_port, function()
+  M.kanata = socket
+  socket:connect(M.config.kanata_host, M.config.kanata_port, function()
+    if M.kanata ~= socket then return end
     -- What answered the connect is checked again before a byte is read: a
     -- process that took the port after the first check never gets to send.
     local still, why = M.kanata_listening()
     if not still then
       M.log.w("kanata: dropping the connection, " .. tostring(why or "the listener went away"))
-      M.kanata:disconnect()
+      M.kanata = nil
+      socket:disconnect()
       return
     end
     dbg("kanata: connected")
-    M.kanata:read("\n")
+    socket:read("\n")
   end)
+end
+
+-- Keep the same retry interval without blocking hotkeys on netstat while
+-- kanata is down. Never overlap checks, or use a result from before sleep.
+local function cancel_probe()
+  local task = M.kanata_probe
+  if task then
+    M.kanata_probe = nil
+    task:terminate()
+  end
+end
+
+local function connect_kanata()
+  if M.kanata_probe or (M.kanata and M.kanata:connected()) then return end
+  if M.kanata then
+    M.kanata:disconnect()
+    M.kanata = nil
+  end
+  local task
+  task = hs.task.new(netstat, function(status, text)
+    if M.kanata_probe ~= task then return end
+    M.kanata_probe = nil
+    if status == 0 then open_kanata(listening(text)) end
+  end, netstat_args)
+  M.kanata_probe = task
+  if task and not task:start() then M.kanata_probe = nil end
 end
 
 function M.stop()
   stop_poll()
+  cancel_probe()
+  if M.kanata_wake then
+    M.kanata_wake:stop()
+    M.kanata_wake = nil
+  end
   if M.hotkey then
     M.hotkey:delete()
     M.hotkey = nil
@@ -367,6 +428,13 @@ function M.start()
   end)
   connect_kanata()
   M.kanata_timer = hs.timer.doEvery(M.config.reconnect_every, connect_kanata)
+  M.kanata_wake = hs.caffeinate.watcher.new(function(event)
+    if event == hs.caffeinate.watcher.systemDidWake then
+      cancel_probe()
+      connect_kanata()
+    end
+  end)
+  M.kanata_wake:start()
   return M
 end
 

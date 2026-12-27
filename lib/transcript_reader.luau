@@ -102,20 +102,22 @@ index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 &
   if (match($0, /"toolCallId":"[^"]*"/)) print "{\"type\":\"tool_start\"," tool "," substr($0, RSTART, RLENGTH) "}"
   next
 }
-# The opening id comes from details, not from the id of the entry.
-# Keep at most 64 escaped Unicode code points (12 JSON bytes each).
-function irc_id(line, tail, i) {
-  if (!match(line, /,"details":\{/)) return ""
+# The opening id and sender come from details, never the entry or body.
+# Keep at most 64 escaped Unicode code points each (12 JSON bytes apiece).
+function irc_stub(line, prefix, suffix, tail, i, opening, sender, stub) {
+  if (!match(line, /,"details":\{/)) return prefix suffix
   tail = substr(line, RSTART + RLENGTH)
   for (i = 0; i < 8 && match(tail, /^"([^"\\]|\\.)*":("([^"\\]|\\.)*"|true|false|null|[-+0-9.eE]+)[,}]/); i++) {
-    if (index(tail, "\"id\":\"") == 1) {
-      if (RLENGTH <= 776) return substr(tail, 1, RLENGTH - 1)
-      return ""
-    }
-    if (substr(tail, RLENGTH, 1) == "}") return ""
+    if (index(tail, "\"id\":\"") == 1 && RLENGTH <= 776) opening = substr(tail, 1, RLENGTH - 1)
+    if (index(tail, "\"from\":\"") == 1 && RLENGTH <= 778) sender = substr(tail, 1, RLENGTH - 1)
+    if ((opening != "" && sender != "") || substr(tail, RLENGTH, 1) == "}") break
     tail = substr(tail, RLENGTH + 1)
   }
-  return ""
+  if (opening == "" && sender == "") return prefix suffix
+  stub = prefix ",\"details\":{" opening (opening != "" && sender != "" ? "," : "") sender "}" suffix
+  if (length(stub) <= cap) return stub
+  stub = prefix ",\"details\":{" opening "}" suffix
+  return (opening != "" && length(stub) <= cap ? stub : prefix suffix)
 }
 index($0, "{\"type\":\"custom_message\"") == 1 {
   kind = match($0, /"customType":"[^"]*"/) ? substr($0, RSTART, RLENGTH) "," : ""
@@ -124,11 +126,8 @@ index($0, "{\"type\":\"custom_message\"") == 1 {
     next
   }
   if (kind == "\"customType\":\"irc:incoming\",") {
-    opening = irc_id($0)
-    if (opening != "") {
-      stub = "{" kind "\"type\":\"custom_message\",\"details\":{" opening "}}"
-      if (length(stub) <= cap) { print stub; next }
-    }
+    print irc_stub($0, "{" kind "\"type\":\"custom_message\"", "}")
+    next
   }
   if (kind == "\"customType\":\"background-tan-dispatch\"," &&
       match($0, /,"details":\{("(jobId|work)":"([^"\\]|\\.)*",)*"sessionFile":/)) {
@@ -273,9 +272,15 @@ index($0, "\"role\":\"assistant\"") || index($0, "\"role\":\"user\"") ||
 match($0, /"role":"[^"]*"/) && (substr($0, RSTART, RLENGTH) == "\"role\":\"developer\"" || substr($0, RSTART, RLENGTH) == "\"role\":\"custom\"") {
   role = substr($0, RSTART + 8, RLENGTH - 9)
   kind = match($0, /"customType":"[^"]*"/) ? "," substr($0, RSTART, RLENGTH) : ""
+  if (role == "custom" && kind == ",\"customType\":\"collab-prompt\"") {
+    if (length($0) > cap) print substr($0, 1, cap + 1); else print $0
+    next
+  }
   # A continue of a stopped turn, which you asked for.
   if (role == "developer" && index($0, "\"userInitiated\":true")) kind = kind ",\"userInitiated\":true"
-  print "{\"type\":\"message\",\"message\":{\"role\":\"" role "\"" kind "}}"
+  stub = "{\"type\":\"message\",\"message\":{\"role\":\"" role "\"" kind
+  if (role == "custom" && kind == ",\"customType\":\"irc:incoming\"") print irc_stub($0, stub, "}}")
+  else print stub "}}"
   next
 }
 index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {

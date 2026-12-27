@@ -189,25 +189,90 @@ else
 	[ "$newest" = "$tag" ] || fail "$newest is already published; $tag would move the release branch back"
 	policy scan "$tree"
 
-	# The copy must install and load in a Tern of its own (no daemon: list reads the folder).
+	# Without a daemon, list checks the catalog but never loads the Luau entries.
 	tern=$(command -v tern) || fail "tern is not on PATH"
-	cfg=$tmp/tern
-	mkdir "$tmp/home"
-	tclean() { env -i HOME="$tmp/home" USER="${USER:-}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-		TMPDIR="$tmp" TERN_CONFIG_DIR="$cfg" TERN_DAEMON_SOCKET="$cfg/daemon.sock" \
-		STENCIL_LOG_DIR="$tmp/tern-logs" "$tern" "$@"; }
-	check_install() {
-		local root=$1 id=$2 expected=$3
-		tclean plugin install "$root" >"$tmp/install.log" 2>&1 || { cat "$tmp/install.log" >&2; exit 1; }
-		if ! tclean plugin list --json | jq -e --arg id "$id" --arg version "$expected" \
-			'any(.plugins[]; .id == $id and .version == $version and .status == "ready")' >/dev/null; then
-			tclean plugin list >&2 || true
-			echo "$id does not list as ready in a scratch Tern" >&2
-			exit 1
-		fi
-	}
-	check_install "$pkg" simul "$version"
-	check_install "$pkg/spheres" spheres "$version"
+	python3 - "$tern" "$pkg" "$version" <<'PY'
+from contextlib import suppress
+import json
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import sys
+
+tern, package = (Path(arg).absolute() for arg in sys.argv[1:3])
+version = sys.argv[3]
+plugins = {"simul": package, "spheres": package / "spheres"}
+
+
+def interrupt(number, frame):
+    sys.exit(128 + number)
+
+
+signal.signal(signal.SIGTERM, interrupt)
+signal.signal(signal.SIGHUP, interrupt)
+
+
+def run(home, *args):
+    # Tern asks a login shell for PATH. Do not let it recover the caller's tools.
+    env = {key: os.environ[key] for key in ("USER", "LOGNAME") if key in os.environ}
+    env.update(HOME=home, TMPDIR=home, SHELL="/usr/bin/false", PATH="/usr/bin:/bin:/usr/sbin:/sbin",
+               TERN_CONFIG_DIR=home / "config", TERN_DAEMON_SOCKET=home / "daemon.sock",
+               STENCIL_LOG_DIR=home / "logs", SIMUL_UPDATE_REMOTE=str(home / "no-remote"))
+    with subprocess.Popen([tern, "plugin", *args], cwd=home, env=env, start_new_session=True,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          text=True, errors="replace") as proc:
+        try:
+            out, err = proc.communicate(timeout=60)
+        except subprocess.TimeoutExpired:
+            sys.exit(f"tern plugin {args[0]} did not answer within 60 seconds")
+        finally:
+            # Stop helpers too, including on a timeout or an interrupted publish.
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+    return proc.returncode, out, err
+
+
+catalog = package.parent / "catalog"
+catalog.mkdir()
+for plugin, root in plugins.items():
+    code, out, err = run(catalog, "install", root)
+    if code:
+        sys.exit(f"{plugin} install failed: {out}{err}")
+    code, out, err = run(catalog, "list", "--json")
+    if code or not any(p.get("id") == plugin and p.get("version") == version and p.get("status") == "ready"
+                       for p in json.loads(out)["plugins"]):
+        sys.exit(f"{plugin} does not list as ready in a scratch Tern: {out}{err}")
+
+for plugin, root in plugins.items():
+    # Give each plugin its own writable copy of the stripped public files.
+    home = package.parent / f"load-{plugin}"
+    home.mkdir()
+    clone = shutil.copytree(root, home / "plugin", symlinks=True)
+    if plugin == "simul":
+        # These helpers also have absolute lookup paths outside PATH.
+        data = home / "config/plugin-data/simul"
+        data.mkdir(parents=True)
+        (data / "kv.json").write_text('{"sketchybar":"/usr/bin/true","tern":"/usr/bin/false"}')
+    scenario = home / "load.txt"
+    scenario.write_text("wait 1500\nshot load\n")
+    code, out, err = run(home, "test", clone, scenario, "--out", home / "shots")
+    if code == 2:
+        # Tern 1.0.1 has no test verb. Do not mistake a bad invocation for that version.
+        _, usage, _ = run(home, "--help")
+        if "tern plugin link" in usage and "tern plugin test" not in usage:
+            print("note: this Tern has no `plugin test`; checked installation only")
+            break
+    # A failed entry can exit zero. Ignore messages from the plugin (tern::plugin:).
+    failures = (f'WARN tern: plugin window entry failed to load plugin="{plugin}"',
+                f'WARN tern_plugins: plugin failed to load plugin="{plugin}"')
+    text = (out + "\n" + err).strip()
+    errors = [line for line in text.splitlines() if line.lstrip().startswith(failures)]
+    if errors or code or not text:
+        reason = "\n".join(errors) or f"exit {code}: {text or 'no output'}"
+        sys.exit(f"{plugin} load test failed: {reason}")
+PY
 
 	if [ "$run_tests" = 1 ]; then
 		policy export "$commit" "$tmp/test-source"

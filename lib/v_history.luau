@@ -49,8 +49,11 @@ local function ms(): number return if tern ~= nil then tern.now() else 0 end
 -- A turn of yours, and the turns that other agents opened after it.
 export type Group = { turn: Turn, after: { Turn } }
 -- What was read of a run of steps or of a long message: nil while it is on its way.
-type Read = { items: { C.StreamItem }?, omitted: number?, text: string?, failed: boolean? }
-type Shown = { at: number?, msg: string?, agent: C.Agent, detail: C.Detail?, over: boolean }
+type Read = {
+	items: { C.StreamItem }?, omitted: number?, text: string?, failed: boolean?, revision: string?,
+	recovery: ("mismatch" | "retry" | "retried")?,
+}
+type Shown = { at: number?, msg: string?, id: string?, agent: C.Agent, detail: C.Detail?, over: boolean }
 
 export type St = {
 	-- What the last render knew: your turns before the newest one; the newest one,
@@ -61,12 +64,13 @@ export type St = {
 	total: number?, indexed: boolean?, -- your turns, and whether an index told them, at the last draw
 	old: { Group }, own: Group?, side: { Turn }, session: string?,
 	own_at: number?, own_msg: string?, -- the card's own turn: when it began, and the omp message that opened it
+	own_id: string?, uncertain: boolean?, -- prompt entry, and whether the index cannot identify the visible turn
 	told: number?, -- that date once the session was read after the turn's end
 	-- What the card drew its own turn from, and the same for those that are over: what
 	-- you read keeps its form when another turn takes the card's own place.
 	last: Shown?, over: { Shown },
 	-- What is open, what was read for that, and what a draw missed of it.
-	open: { [string]: boolean }, reads: { [string]: Read }, wants: { [string]: boolean }, waiting: boolean?,
+	open: { [string]: boolean }, reads: { [string]: Read }, wants: { [string]: Read }, waiting: boolean?,
 	folded: number, -- how many of `side` are on its line: what the text began with, so nothing you read folds away
 	-- The box: the key Simul gives it, the key it has, the key on the screen, how
 	-- many times it was new, and its card's path. `pin`: at rest it keeps to its end
@@ -254,6 +258,7 @@ end
 -- The entry of the item at `place`, nil while the index has none.
 local function id_at(st: St, place: number): string?
 	local n, i = split(place)
+	if n == st.n and i == 1 and st.own_id ~= nil then return st.own_id end
 	local turn = if st.index ~= nil then st.index.turns[n] else nil
 	if turn == nil or i == 1 then return if turn ~= nil then turn.id else nil end
 	local units = History.turn(st.src :: any, n)
@@ -269,28 +274,64 @@ local function refresh(ctx: C.ViewCtx, st: St, agent: C.Agent)
 	local stream = own_stream(ctx, agent)
 	local started = if stream ~= nil then stream.started else nil
 	local msg = if stream ~= nil and stream.start_irc ~= nil then stream.start_irc.id else nil
+	local id = if stream ~= nil then stream.prompt_id else nil
 	-- An index from before the card's own turn can miss turns: until one held it, the card has none.
 	if index ~= nil and not st.known then
-		if stream ~= nil and History.fresh(src :: any, started, msg) then st.known = true else index = nil end
+		if stream ~= nil and History.fresh(src :: any, started, msg, id) then st.known = true else index = nil end
 	end
-	local count = if index ~= nil then History.old(index, started, msg) else 0
-	local had, n, at, by = st.index, st.n, st.own_at, st.own_msg
-	st.src, st.index, st.n, st.own_at, st.own_msg = src, index, count + 1, started, msg
+	local count, uncertain = 0, false
+	if index ~= nil then
+		count, uncertain = History.old(index, started, msg, id)
+		-- A newer turn is not on screen. Its id cannot vouch for this rewind.
+		uncertain = uncertain or count + 1 < #index.turns
+		local turn = index.turns[count + 1]
+		if not uncertain and turn ~= nil and id == nil and msg == nil and stream ~= nil then
+			-- An older writer may have only the time. A single nearby entry
+			-- on a different branch can still belong to a different prompt.
+			local prompt = stream.prompt
+			if by_you(stream) then
+				uncertain = turn.who ~= "you" or (prompt ~= nil and prompt ~= turn.head
+					and not History.agrees(require("./progress").line(prompt, 140), turn.head))
+			else
+				uncertain = turn.who ~= (if stream.guest ~= nil then "guest" else "agent")
+			end
+		end
+	end
+	local had, n, at, by, previous = st.index, st.n, st.own_at, st.own_msg, st.own_id
+	st.src, st.index, st.n, st.own_at, st.own_msg, st.own_id, st.uncertain = src, index, count + 1, started, msg, id, uncertain
+	if index ~= nil and index ~= had then
+		-- A rewind can restore the very same page before we see the change.
+		for _, read in st.reads do
+			if read.recovery == "mismatch" then
+				read.failed, read.recovery = nil, "retry"
+			end
+		end
+	end
 	if agent.state ~= "idle" then st.told = nil elseif src ~= nil and src.ran then st.told = started end
 	-- The place of an item in the new index, and whether it is not there any more.
-	local function stays(place: number, id: string?): (number, boolean)
+	local function stays(place: number, expected: string?): (number, boolean)
 		local on, i = split(place)
+		if on == n and expected == nil then
+			-- A cut opened before either reader knew the entry. Do not let
+			-- the first index move it onto a prompt that came in the meantime.
+			local detail = if st.last ~= nil then st.last.detail else nil
+			local was = if detail ~= nil then detail.stream else nil
+			if at ~= started or by ~= msg or (was ~= nil and stream ~= nil and was.prompt ~= stream.prompt) then return place, true end
+		end
 		if index ~= nil and index ~= had then
 			-- The turn that was the card's own can have another number now: an index that
 			-- comes, or has more, tells of turns before it.
-			if on == n then on = History.old(index, at, by) + 1 end
+			local indexed = i == 1 and had ~= nil and had.turns[on] ~= nil
+			if on == n then on = History.old(index, at, by, if i == 1 then expected else previous) + 1 end
 			place = place_of(on, i)
-			-- omp can be on another branch now, without that item.
+			-- Once the index held this prompt, only the index can say it
+			-- survived a branch change. The feed may still show the old one.
+			if indexed and expected ~= nil then return place, index.turns[on] == nil or index.turns[on].id ~= expected end
 			local now = id_at(st, place)
-			return place, id ~= nil and now ~= id and (now ~= nil or index.turns[on] == nil or have(st, { index.turns[on] }))
+			return place, expected ~= nil and now ~= expected and (now ~= nil or index.turns[on] == nil or have(st, { index.turns[on] }))
 		end
 		-- (Another turn came, and no index tells which number that one has now.)
-		return place, id == nil and on == n and at ~= nil and started ~= nil and not History.same(at, by, started, msg)
+		return place, on == n and expected ~= nil and id_at(st, place) ~= expected
 	end
 	local gone = false
 	if st.cut ~= nil then st.cut, gone = stays(st.cut, st.cut_id) end
@@ -522,6 +563,7 @@ end
 -- entry: so an item of another kind names the entry before it (`to`, false when
 -- there is none to go to).
 local function target_of(st: St, place: number): (string?, boolean)
+	if st.uncertain then return nil, false end
 	local n, i = split(place)
 	local index = st.index
 	local turn: any = if index ~= nil then index.turns[n] else nil
@@ -654,7 +696,7 @@ local function over_of(st: St, turn: Turn): Shown?
 	local turns = (st.index :: History.Index).turns
 	for i = #st.over, 1, -1 do
 		local was = st.over[i]
-		local function is(one: Turn?): boolean return one ~= nil and History.same(one.at, one.msg, was.at, was.msg) end
+		local function is(one: Turn?): boolean return one ~= nil and History.same(one.at, one.msg, was.at, was.msg, one.id, was.id) end
 		if is(turn) then return if is(turns[turn.n - 1]) or is(turns[turn.n + 1]) then nil else was end
 	end
 	return nil
@@ -668,10 +710,14 @@ local message_over: (ctx: C.ViewCtx, st: St, agent: C.Agent, n: number) -> any?
 
 -- What was read of unit `id`: the steps of a run, or a long message's text. What
 -- is not here yet is read after the draw (`V.after`).
-local function read_of(st: St, id: string): Read?
+local function read_of(st: St, id: string, revision: string?): Read?
 	local read = st.reads[id]
-	if read == nil then st.wants[id] = true end
-	if read == nil or not (read.failed or read.items ~= nil or read.text ~= nil) then
+	if read == nil or read.revision ~= revision or read.recovery == "retry" then
+		local retry = read ~= nil and read.revision == revision and read.recovery == "retry"
+		read = { revision = revision, recovery = if retry then "retried" else nil }
+		st.reads[id], st.wants[id] = read, read
+	end
+	if not (read.failed or read.items ~= nil or read.text ~= nil) then
 		st.waiting = true
 		return nil
 	end
@@ -732,7 +778,7 @@ local function run_words(units: { any }): (string, number)
 	return Stream.words(kinds, secs, thoughts, false), failed
 end
 local function run_inside(d: Draw, unit: any): { any }
-	local read = read_of(d.st, unit.id)
+	local read = read_of(d.st, unit.id, unit.revision)
 	if read == nil then return { U.div("ar-card-note", { U.wait_spinner("Reading the steps"), U.text("", "Reading the steps", "t") }, "wait") } end
 	if read.items == nil then return { U.text("ar-card-note", "These steps did not read", "bad") } end
 	local out: { any } = {}
@@ -1033,7 +1079,9 @@ local function opened_in(st: St, ui: any, agent: C.Agent, group: Group, g: numbe
 	if #words == 1 then return words[1] end
 	-- What was read for them, and the steps that are open in it (`Stream.toggle`).
 	for id, read in st.reads do
-		if read.items ~= nil or read.text ~= nil or read.failed then table.insert(words, id .. (if read.failed then "!" else "")) end
+		if read.items ~= nil or read.text ~= nil or read.failed then
+			table.insert(words, id .. ":" .. (read.revision or "") .. (if read.failed then "!" else ""))
+		end
 	end
 	local prefix = agent.pane .. ":"
 	for key, on in ui.folds or {} do
@@ -1344,9 +1392,9 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	st.can = require("./rewind_page").can(agent, if drafts ~= nil then drafts[tostring(agent.pane)] else nil)
 	-- The turn that was the card's own keeps its form when another comes.
 	local was, detail = st.last, own_detail(ctx, agent)
-	if was ~= nil and was.over and sides and not History.same(was.at, was.msg, st.own_at, st.own_msg) then table.insert(st.over, was) end
+	if was ~= nil and was.over and sides and not History.same(was.at, was.msg, st.own_at, st.own_msg, was.id, st.own_id) then table.insert(st.over, was) end
 	-- (Without its whole reply it is drawn from the session.)
-	st.last = { at = st.own_at, msg = st.own_msg, agent = agent, detail = detail, over = agent.state == "idle" and detail ~= nil and detail.text ~= nil }
+	st.last = { at = st.own_at, msg = st.own_msg, id = st.own_id, agent = agent, detail = detail, over = agent.state == "idle" and detail ~= nil and detail.text ~= nil }
 	-- At rest a long reply and a question open at their start, and so does a turn
 	-- that others wrote after; a turn that runs, and a short one, keep to their end.
 	st.wants_pin = not asks and not sides and (st.runs or not (long or top))
@@ -1400,13 +1448,18 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- A question rests alone. What led to it in its turn, your message first, joins
 	-- over it as the old turns do, with their pill.
 	if asks then
-		local last = 0
+		-- Prompt.decorate can place the previous answer after the final step.
+		-- Stop at the question's body, head or fields, not at the final step.
+		local last, work = 0, false
 		for i, node in nodes do
-			if class_has(node, "ar-ask-work") then last = i end
+			if class_has(node, "ar-ask-work") then work = true
+			elseif not class_has(node, "ar-prompt") then break end
+			last = i
 		end
-		if last > 0 then
+		if work then
 			local kids: { any } = if opener ~= nil then opener.c else {}
-			table.move(own_nodes(ctx, st, agent, table.move(nodes, 1, last, 1, {}), st.n, false), 1, last, #kids + 1, kids)
+			local before = own_nodes(ctx, st, agent, table.move(nodes, 1, last, 1, {}), st.n, false)
+			table.move(before, 1, #before, #kids + 1, kids)
 			local bytes = 0
 			for _, item in ((detail :: C.Detail).stream :: C.Stream).items do
 				if item.k == "text" then bytes += #(item.text or "") end
@@ -1812,9 +1865,10 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		-- that is too new for the index is in omp's outline, for a rewind to that one alone.
 		local index = st.index
 		if sheet.going == nil then st.cut_of = { at = st.own_at, msg = st.own_msg } end
-		local new = st.cut == place_of(st.n, 1) and (index == nil or index.turns[st.n] == nil) and by_you(own_stream(ctx, agent))
-		Rewind.aim(sheet, to, mine, if new then nil elseif index ~= nil then index.last else "",
-			to == nil and not new and index ~= nil and index.turns[(split(st.cut :: number))] ~= nil, st.own_at)
+		local stream = own_stream(ctx, agent)
+		local new = not st.uncertain and st.cut == place_of(st.n, 1) and (index == nil or index.turns[st.n] == nil) and by_you(stream)
+		Rewind.aim(sheet, to, mine, if new then nil elseif not st.uncertain and index ~= nil then index.last else "",
+			to == nil and not new and index ~= nil and index.turns[(split(st.cut :: number))] ~= nil, st.own_at, st.own_id, if stream ~= nil then stream.prompt else nil)
 	end
 end
 
@@ -1886,13 +1940,25 @@ export type Hands = {
 }
 
 -- Reads the whole of a unit.
-local function read_unit(st: St, h: Hands, id: string)
+local function read_unit(st: St, h: Hands, id: string, read: Read)
 	local src = st.src :: any
-	if src == nil or st.reads[id] ~= nil then return end
-	st.reads[id] = {}
+	if st.reads[id] ~= read then return end
+	if src == nil then st.reads[id] = nil; return end
 	local function done(value: any, left: boolean?)
-		-- (You left the card meanwhile: its next draw asks again.)
-		st.reads[id] = if left then nil elseif type(value) == "table" and (value.items ~= nil or value.text ~= nil) then value else { failed = true }
+		-- A later result can replace this request before its answer arrives.
+		if st.reads[id] ~= read then return end
+		if left then
+			st.reads[id] = nil
+		elseif type(value) == "table" and value.items ~= nil and value.revision ~= nil and value.revision ~= (read.revision or "") then
+			-- Ask for one fresh index. A second mismatch waits for an independent
+			-- index change or a manual reopen, never a loop of reads.
+			if read.recovery ~= "retried" then src.stamp = nil end
+			read.failed, read.recovery = true, "mismatch"
+		elseif type(value) == "table" and (value.items ~= nil or value.text ~= nil) then
+			read.items, read.omitted, read.text = value.items, value.omitted, value.text
+		else
+			read.failed = true
+		end
 		h.render()
 	end
 	if src.units ~= nil then done(src.units[id]) else History.unit(src, id, h.reader, done) end
@@ -1960,7 +2026,7 @@ function V.after(h: Hands, path: string?, body: any)
 	if next(wants) ~= nil then
 		st.wants = {}
 		tern.timer(0, function()
-			for id in wants do read_unit(st, h, id) end
+			for id, read in wants do read_unit(st, h, id, read) end
 		end)
 	end
 	-- A new box gets more on its own once; then only as you come near an end of it.
@@ -2265,7 +2331,11 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 		-- Keep the step's boundary. The next report can already be a drag
 		-- away from it, not a fresh measurement of where the step landed.
 		st.free, st.touched, st.back = true, true, nil
-		st.grew = if g == total_of(st) then nil elseif g >= st.from then "under" else "over"
+		if g == total_of(st) then
+			st.grew = if not st.asks then nil elseif st.began then "under" else "over"
+		else
+			st.grew = if g >= st.from then "under" else "over"
+		end
 	elseif act == "hist-to" or act == "hist-prompt" then
 		go(st, h, tonumber(rest) or 1, act == "hist-prompt")
 	elseif act == "hist-step" then
@@ -2390,8 +2460,11 @@ function V.tick(roster: any)
 		roster.history = src
 	end
 	roster.history_ticks = true
-	local who = if agent ~= nil and V.can(agent) then {
-		omp_session = session_of(agent), session_file = agent.session_file or (agent :: any).omp_session_file,
+	local session = if agent ~= nil and V.can(agent) then session_of(agent) else nil
+	local feed = if session ~= nil and agent ~= nil then Transcript.feed(agent.pane, os.time()) else nil
+	local who = if agent ~= nil and session ~= nil then {
+		omp_session = session, session_file = agent.session_file or (agent :: any).omp_session_file,
+		tree = if feed ~= nil and feed.session_id == session then feed.tree else nil,
 		turn_started = agent.turn_started, state = agent.state, compaction = agent.compaction, remote = agent.remote, pane = agent.pane,
 	} else nil
 	local ok, err = pcall(History.follow, src, who, reader(roster))

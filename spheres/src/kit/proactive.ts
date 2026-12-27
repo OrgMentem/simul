@@ -3,9 +3,10 @@ import * as path from "node:path";
 import { canonicalPath, projectFacts } from "../anchors";
 import { whichExplain } from "../which";
 import { projectsFolderOf } from "../spheres-file";
-import { itemDecision, skillMatches } from "../plan";
+import { itemDecision, skillMatches, type Plan } from "../plan";
+import { isUnder } from "../paths";
 import type { projectKit, KitScan } from "./scan";
-import type { KitBundle, KitNotice } from "./types";
+import type { KitBundle, KitItem, KitNotice } from "./types";
 
 export function itemNotice(bundle: KitBundle, file: string, kind: string, message: string, verb: string, label: string, extra: Partial<KitNotice> = {}): KitNotice {
 	return { kind, bundle: bundle.path, sphere: bundle.ownSphere ?? bundle.spheres[0] ?? null, urgency: "warning", path: file,
@@ -42,6 +43,22 @@ export function heaviest(weights: readonly { kind: string; name: string; path: s
 	return out;
 }
 
+/** The place of a skill's bundle in the start order, Infinity for a skill outside the start's bundles, or undefined
+ * when the start does not load the skill from its bundle. */
+export function skillOrder({ bundles, skillDirs }: Pick<Plan, "bundles" | "skillDirs">) {
+	const orders = new Map(bundles.map((bundle, index) => [bundle, index]));
+	return (item: KitItem): number | undefined => {
+		if (!item.bundle) return Infinity;
+		const folder = path.dirname(item.path);
+		// A skill that Move to Kit kept in its source has the Kit bundle, but omp loads it from the source.
+		const bundle = canonicalPath(isUnder(item.path, item.bundle) ? item.bundle : path.resolve(folder, "../.."));
+		const order = orders.get(bundle);
+		if (order === undefined) return Infinity;
+		const dir = skillDirs.get(bundle);
+		return dir !== undefined && fs.existsSync(path.join(dir, path.basename(folder), "SKILL.md")) ? order : undefined;
+	};
+}
+
 export interface StartProbe { startTokens: number; baseTokens?: number }
 
 export function contextCosts(scan: KitScan, project: typeof projectKit, startBudget: number | null, probes: ReadonlyMap<string, StartProbe>) {
@@ -49,7 +66,7 @@ export function contextCosts(scan: KitScan, project: typeof projectKit, startBud
 	const bundles = new Map(scan.bundles.map(bundle => [bundle.path, bundle]));
 	return scan.policy.spheres.map(sphere => {
 		const selected = project(scan, projectsFolderOf(sphere) ?? scan.home, undefined, [], false, `none,+${sphere.name}`);
-		const sources = new Map(selected.plan.sources.bundles.map((entry, index) => [canonicalPath(entry.path), { index, path: entry.loadPath }]));
+		const orderOf = skillOrder(selected.plan);
 		const skills = new Map<string, { order: number; item: KitScan["items"][number] }>();
 		const rules = new Set<string>(), contributions = new Map<string, number>();
 		const weights: { kind: string; name: string; path: string; tokens: number }[] = [];
@@ -66,9 +83,9 @@ export function contextCosts(scan: KitScan, project: typeof projectKit, startBud
 			if (!itemDecision(scan.policy, selected.plan.allow, selected.plan.deny, { kind: item.kind, id: item.name }).open) continue;
 			if (item.kind === "skill") {
 				if (selected.filters.ignoredSkills.some(glob => skillMatches(glob, item.name))) continue;
-				const source = item.bundle ? sources.get(canonicalPath(item.bundle)) : undefined;
-				if (source?.path && !fs.existsSync(path.join(source.path, path.basename(path.dirname(item.path)), "SKILL.md"))) continue;
-				const order = source?.index ?? Infinity, winner = skills.get(item.name);
+				const order = orderOf(item);
+				if (order === undefined) continue;
+				const winner = skills.get(item.name);
 				if (!winner || order < winner.order) skills.set(item.name, { order, item });
 			} else if (item.tokens) {
 				const file = canonicalPath(item.path);

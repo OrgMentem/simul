@@ -50,6 +50,8 @@ export type Agent = {
 	-- The dismissal was automatic (the experimental `auto_dismiss` setting):
 	-- the classifier read the finished turn as a report.
 	auto_dismissed: boolean?,
+	-- A wake brought this spell back. Do not automatically dismiss it again.
+	woke: boolean?,
 	-- The user snoozed it (0.79.0): out of the queue as a dismissal is, but it
 	-- shows as its needs-you card at the top of the idle lane, and wakes back
 	-- into the queue by hand, when its state changes, or (the `snooze_return`
@@ -240,6 +242,7 @@ export type Spell = {
 	from_at: number?,
 	looked: boolean?,
 	read: boolean?,
+	parked_read_turn: number?, -- last parked read taken or ruled out on this spell
 	dismissed: boolean?,
 	dismissed_at: number?,
 	dismissed_alert: string?,
@@ -248,6 +251,7 @@ export type Spell = {
 	dismissed_waits: { string }?,
 	dismissed_waits_at: number?, -- when the feed that named them was written
 	auto: boolean?,
+	woke: boolean?,
 	snoozed: boolean?,
 	snooze_alert: string?,
 	snoozed_at: number?,
@@ -258,6 +262,7 @@ export type Spell = {
 	turn: boolean?,
 	alerted: boolean?,
 	returned: boolean?,
+	empty: boolean?, -- the feed confirmed that this idle spell had no turn
 	unstarted: boolean?,
 	result: string?,
 	session: string?,
@@ -337,12 +342,14 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		from_at = if type(entry.from_at) == "number" then entry.from_at else nil,
 		looked = if entry.looked == true then true else nil,
 		read = if entry.read == true then true else nil,
+		parked_read_turn = if type(entry.parked_read_turn) == "number" then entry.parked_read_turn else nil,
 		dismissed = if entry.dismissed == true then true else nil,
 		dismissed_at = if entry.dismissed == true and type(entry.dismissed_at) == "number" then entry.dismissed_at else nil,
 		dismissed_alert = if entry.dismissed == true and Contracts.read_choice("snooze_alert", entry.dismissed_alert) == entry.dismissed_alert then entry.dismissed_alert else nil,
 		dismissed_waits = if entry.dismissed == true then simul.waits(entry.dismissed_waits) else nil,
 		dismissed_waits_at = if entry.dismissed == true and type(entry.dismissed_waits_at) == "number" then entry.dismissed_waits_at else nil,
 		auto = if entry.dismissed == true and entry.auto == true then true else nil,
+		woke = if entry.woke == true then true else nil,
 		snoozed = if entry.dismissed == true and entry.snoozed == true then true else nil,
 		snooze_alert = if entry.dismissed == true and entry.snoozed == true and type(entry.snooze_alert) == "string" then entry.snooze_alert else nil,
 		snoozed_at = if entry.dismissed == true and entry.snoozed == true and type(entry.snoozed_at) == "number" then entry.snoozed_at else nil,
@@ -353,6 +360,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		turn = if entry.turn == true then true else nil,
 		alerted = if entry.alerted == true then true else nil,
 		returned = if entry.returned == true then true else nil,
+		empty = if entry.empty == true then true else nil,
 		unstarted = if entry.unstarted == true then true else nil,
 		result = if type(entry.result) == "string" then entry.result else nil,
 		session = if type(entry.session) == "string" then entry.session else nil,
@@ -445,6 +453,13 @@ function simul.waits_on(entry: Spell, open: { string }?, at: number?): boolean
 		if table.find(open, id) == nil then return true end
 	end
 	return false
+end
+
+-- The raw alert can outlive the spell that earned it. A replacement's
+-- plain idle spell ignores it just as track does. A later finish, even
+-- one between polls, starts a spell of its own.
+function simul.spell_alert(entry: Spell, alert: boolean): boolean
+	return alert and not (entry.state == "idle" and entry.returned == true and entry.from == nil and entry.alerted ~= true)
 end
 
 -- Records when each listed pane entered its current state, and the state it
@@ -546,9 +561,9 @@ function simul.track(
 		local last = if entry ~= nil then acted(entry) else nil
 		-- `/clear` keeps the session and ends its finished turn. Facts read
 		-- before this spell began may miss the turn that just ended.
-		local emptied = last ~= nil and row.state == "idle" and last.state == "idle" and not row.guessed
-			and (last.from ~= nil or last.alerted == true or last.turn == true)
-			and row.cleared_at ~= nil and row.cleared_at >= last.at + TURN_UNSEEN
+		local empty = if row.state == "idle" and not row.guessed then row.cleared_at else nil
+		local emptied = empty ~= nil and (last == nil or (last.state == "idle" and not last.empty
+			and (if last.from ~= nil or last.alerted or last.turn then empty >= last.at + TURN_UNSEEN else not last.dismissed)))
 		-- The entry, when its working or waiting state can be another one than
 		-- the pane's now, and since when a window waits for the feed to tell.
 		local doubt: Spell?, unsure: number? = nil, nil
@@ -559,19 +574,26 @@ function simul.track(
 			local other = if row.state_since ~= nil then math.floor(row.state_since) > entry.seen else kept > entry.seen
 			if other then doubt = entry end
 		end
-		if last ~= nil and row.state ~= "exited" and (emptied or replaced(last, program, session, row.forked_from, turn_at)) then
+		if emptied or (last ~= nil and row.state ~= "exited" and replaced(last, program, session, row.forked_from, turn_at)) then
 			local fresh: Spell = {
 				state = row.state,
 				at = now,
 				seen = now,
 				looked = if row.focused == true then true else nil,
 				returned = if row.state == "idle" then true else nil,
+				empty = if empty then true else nil,
 				unstarted = row.unstarted,
 				session = session,
 				guess = guess,
 				program = program,
 			}
-			if row.state == "idle" and turn_at ~= nil and last.dismissed then
+			-- A first alert together with a reply written since the last
+			-- idle observation belongs to this session, not its predecessor.
+			if last ~= nil and row.state == "idle" and row.alert == true and last.state == "idle" and not last.alerted and not last.dismissed
+				and session ~= nil and session ~= last.session and turn_at ~= nil and turn_at >= last.seen then
+				fresh.alerted = true
+			end
+			if last ~= nil and row.state == "idle" and turn_at ~= nil and last.dismissed then
 				for _, field in DISMISSAL do
 					(fresh :: any)[field] = (last :: any)[field]
 				end
@@ -637,8 +659,12 @@ function simul.track(
 			changed = true
 		elseif entry and entry.state == row.state then
 			local looked = entry.looked or row.focused == true
+			-- After a confirmed empty conversation even a same-second reply
+			-- can own the alert. A resumed transcript alone proves no such turn.
+			local replied = entry.empty and session ~= nil and session == entry.session
+				and turn_at ~= nil and turn_at >= entry.at
 			local marked = entry.alerted == true
-				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and entry.returned ~= true)
+				or (row.state == "idle" and row.alert == true and entry.from ~= "exited" and (entry.returned ~= true or replied == true))
 			local renamed = row.state ~= "exited" and ((session ~= nil and session ~= entry.session) or (program ~= nil and program ~= entry.program)
 				or (guess ~= nil and guess ~= entry.guess and entry.dismissed ~= true))
 			if now - entry.seen >= renew_s or looked ~= (entry.looked or false) or marked ~= (entry.alerted or false) or renamed
@@ -647,6 +673,9 @@ function simul.track(
 				renewed.seen = now
 				renewed.looked = if looked then true else nil
 				renewed.alerted = if marked then true else nil
+				if marked and replied then
+					renewed.empty, renewed.returned = nil, nil
+				end
 				renewed.unstarted = row.unstarted
 				renewed.unsure = nil
 				if renamed then
@@ -695,6 +724,18 @@ function simul.track(
 				program = program or (if entry ~= nil then entry.program else nil),
 				held = held,
 			}
+			changed = true
+		end
+		-- The pane can return before its transcript, with a turn that ended
+		-- before this idle spell began. Only a read from the parked card expires.
+		local tracked = out[key]
+		if tracked.parked_read_turn ~= nil and tracked.read and not row.remote and not row.guessed
+			and row.turn_at ~= nil and require("./background").after(row.turn_at, tracked.parked_read_turn) then
+			if tracked == entry then
+				tracked = table.clone(tracked)
+				out[key] = tracked
+			end
+			tracked.read = nil
 			changed = true
 		end
 	end
@@ -757,6 +798,8 @@ function simul.dismiss(since: Since, pane: number, auto: boolean?, spell: { stat
 		return since
 	end
 	local target = acted(entry)
+	-- Another window may have woken the report since the poll chose it.
+	if auto and target.woke then return since end
 	if spell ~= nil and (target.state ~= spell.state or target.at ~= spell.at or target.from_at ~= spell.from_at) then
 		return since
 	end
@@ -832,6 +875,7 @@ function simul.mark_read(since: Since, pane: number, at: number, state: string?)
 	end
 	local marked = table.clone(target)
 	marked.read = true
+	marked.parked_read_turn = nil
 	return put_acted(since, key, entry, marked), true
 end
 
@@ -906,6 +950,7 @@ function simul.wake(since: Since, pane: number): Since
 		return since
 	end
 	local marked = table.clone(acted(entry))
+	marked.woke = true
 	marked.woke_group = marked.snooze_group or marked.woke_group
 	marked.dismissed_waits, marked.dismissed_waits_at = nil, nil
 	marked.dismissed, marked.dismissed_at, marked.dismissed_alert, marked.auto, marked.snoozed, marked.snooze_alert, marked.snoozed_at = nil, nil, nil, nil, nil, nil, nil
@@ -920,6 +965,9 @@ end
 -- lost before the first poll; it counts as exited for "exited" and "closed",
 -- else idle (a wrong guess is replaced by the next poll's state).
 --
+-- A turn can fit between two idle polls, even in a focused pane where Tern
+-- raises no alert. Its finish establishes the turn on a plain idle spell;
+-- it does not start another spell if a poll already saw the turn end.
 -- A turn that ends ("done" or "failed") while the pane holds the spell from
 -- before an exit is a new turn that no poll saw work, so it ends that spell
 -- with its dismissal and marks: stored as exited with a held spell (omp ran
@@ -935,7 +983,15 @@ function simul.finish(since: Since, pane: number, result: string, now: number): 
 	local entry = since[key]
 	local out = table.clone(since)
 	local turn = result == "done" or result == "failed"
-	if entry == nil then
+	if turn and (entry == nil or (entry.state == "idle" and not entry.restarted and not entry.dismissed
+		and not entry.alerted and entry.from ~= "working" and entry.from ~= "waiting_input")) then
+		out[key] = {
+			state = "idle", at = now, seen = now, from = "working", from_at = now, result = result, guess_after = now,
+			session = if entry then entry.session else nil,
+			guess = if entry then entry.guess else nil,
+			program = if entry then entry.program else nil,
+		}
+	elseif entry == nil then
 		local state = if result == "exited" or result == "closed" then "exited" else "idle"
 		out[key] = { state = state, at = now, seen = now, result = result }
 	elseif turn and entry.state == "exited" and entry.held ~= nil then
@@ -2516,6 +2572,7 @@ end
 function simul.attention_json(file: Attention, json: any): any
 	local out: { [string]: any } = {
 		schema = file.schema, live = file.live, at = file.at, window = file.window,
+		bar_click = if file.window ~= nil then 1 else nil,
 		queue = json.null, active = if file.active ~= nil then file.active else json.null,
 	}
 	if file.queue ~= nil then

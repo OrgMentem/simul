@@ -153,6 +153,7 @@ export type Call = { verb: string, pane: number, at: number, options: StartOptio
 -- A transcript message as `Verbs.transcript` (lib/actions.luau) returns it.
 type Message = { role: string, text: string }
 
+-- prototype/run reads this list too. Keep one quoted name per line.
 fixture.SCENARIOS = {
 	"baseline",
 	"policy",
@@ -316,6 +317,7 @@ type Mut = {
 	dismissed: { [string]: boolean },
 	-- Of those, the ones the experimental `auto_dismiss` setting dismissed.
 	auto: { [string]: boolean },
+	woke: { [string]: boolean },
 	-- Of those, the ones snoozed (0.79.0), and a snoozed one's own wake time
 	-- (0.83.0).
 	snoozed: { [string]: boolean },
@@ -339,7 +341,7 @@ type Mut = {
 }
 
 local function fresh_mut(): Mut
-	return { states = {}, restarted = {}, dismissed = {}, auto = {}, snoozed = {}, alerts = {}, seen = {}, read = {}, sessions = {}, started = {}, forms = {}, decks = {}, sides = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
+	return { states = {}, restarted = {}, dismissed = {}, auto = {}, woke = {}, snoozed = {}, alerts = {}, seen = {}, read = {}, sessions = {}, started = {}, forms = {}, decks = {}, sides = {}, gone = {}, cold = {}, next_pane = FIRST_STARTED_PANE }
 end
 
 local function mutations(): Mut
@@ -348,7 +350,7 @@ local function mutations(): Mut
 		return fresh_mut()
 	end
 	local out = fresh_mut()
-	for _, name in { "states", "restarted", "dismissed", "auto", "snoozed", "alerts", "seen", "read", "sessions", "started", "forms", "decks", "sides", "gone", "cold" } do
+	for _, name in { "states", "restarted", "dismissed", "auto", "woke", "snoozed", "alerts", "seen", "read", "sessions", "started", "forms", "decks", "sides", "gone", "cold" } do
 		if type(raw[name]) == "table" then
 			(out :: any)[name] = raw[name]
 		end
@@ -2962,6 +2964,7 @@ type View = {
 	version: string?,
 	dismissed: boolean,
 	auto_dismissed: boolean,
+	woke: boolean,
 	snoozed: boolean,
 	snooze_alert: string?,
 	seen: boolean,
@@ -2991,6 +2994,7 @@ local function views(now: number): { View }
 			version = spec.version,
 			dismissed = spec.dismissed == true or m.dismissed[key] == true,
 			auto_dismissed = spec.dismissed ~= true and m.dismissed[key] == true and m.auto[key] == true,
+			woke = m.woke[key] == true,
 			snoozed = spec.dismissed ~= true and m.dismissed[key] == true and m.snoozed[key] == true,
 			snooze_alert = if spec.dismissed ~= true and m.dismissed[key] == true and m.snoozed[key] == true then m.alerts[key] else nil,
 			seen = m.seen[key] == true,
@@ -3159,7 +3163,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 	local launch: simul.Launch? = nil
 	if live and not spec.nolaunch then
 		local built: simul.Launch = {
-			pid = 41000 + spec.pane,
+			pid = (if view.restarted then 141000 else 41000) + spec.pane,
 			version = view.version,
 			via = "process",
 			argv = { "omp" },
@@ -3201,6 +3205,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 		from_at = if view.from == "working" then view.since - 300 else nil,
 		dismissed = view.dismissed,
 		auto_dismissed = if view.auto_dismissed then true else nil,
+		woke = if view.woke then true else nil,
 		snoozed = if view.snoozed then true else nil,
 		snooze_alert = view.snooze_alert,
 		restarted = if view.restarted then true else nil,
@@ -4085,6 +4090,7 @@ function fixture.wake(pane: number)
 	local m = mutations()
 	m.dismissed[tostring(pane)] = nil
 	m.auto[tostring(pane)] = nil
+	m.woke[tostring(pane)] = true
 	m.snoozed[tostring(pane)] = nil
 	m.alerts[tostring(pane)] = nil
 	put(K.mut, m)
@@ -4095,6 +4101,7 @@ end
 local function change(pane: number, state: string, from: string?, result: string?, now: number)
 	local m = mutations()
 	m.states[tostring(pane)] = { state = state, at = now, from = from, result = result }
+	m.woke[tostring(pane)] = nil
 	-- A new state is a new spell: Tern raises the alert again when a turn
 	-- ends, and the new spell is unread.
 	if m.seen[tostring(pane)] ~= nil then
@@ -5315,6 +5322,7 @@ function verbs.restart(panes: { number }): { number }
 		if view ~= nil and view.spec.nolaunch ~= true and ((view.state == "idle" and (view.version ~= LATEST or fixture.bare(view.spec))) or (lost and live)) then
 			local key = tostring(pane)
 			m.restarted[key] = { at = now, turn = view.state == "idle" and view.from == "working" and not view.dismissed }
+			m.woke[key] = nil
 			if view.state ~= "idle" then
 				m.states[key] = { state = "idle", at = now, from = view.state }
 			end

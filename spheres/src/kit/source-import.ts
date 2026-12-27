@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { isMap, type Raw } from "../spheres-file";
-import { KitRefusal, plainPath, readText, refuse, stat } from "./engine/disk";
+import { errno, KitRefusal, plainPath, readText, refuse, stat } from "./engine/disk";
 import { parseKitJson } from "./engine/fields";
 import { parseSource, OID } from "./source-git";
 
@@ -35,7 +35,15 @@ function installPaths(root: string, name: string, global: boolean) {
 	}
 	if (folders.size !== 1) return { links: [], problem: folders.size ? "More than one installed copy" : "Skill path not found" };
 	const folder = [...folders][0];
-	return { path: folder, links: links.filter(link => path.resolve(path.dirname(link.path), link.target) === folder) };
+	// Follow the slot itself, including any directory links. Undo needs the original readlink text.
+	const installed = links.filter(link => {
+		try { return fs.realpathSync(link.path) === folder; }
+		catch (error) {
+			if (["ENOENT", "ENOTDIR", "ELOOP"].includes(errno(error) ?? "")) return false;
+			throw error;
+		}
+	});
+	return { path: folder, links: installed };
 }
 
 function readLock(file: string) {

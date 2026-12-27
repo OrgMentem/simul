@@ -233,7 +233,7 @@ async function finishCheck(check: SphereCheck, { omp, project }: WorkerJob, opti
 	for (const row of [...result.candidates, ...result.active]) {
 		const id = key(row);
 		if (known.has(id)) continue;
-		const bundle = sourceBundle(kit.bundles, row.path);
+		const bundle = sourceBundle(kit, row.path, attached);
 		const packageItem = packageProvider.test(row.provider ?? "") || !bundle && row.provider === "omp-plugins";
 		known.set(id, { kind: row.kind, name: row.name, path: row.path, bundle: bundle?.path ?? null, description: row.description,
 			tokens: row.tokens, disabled: row.disabled, owner: packageItem ? { kind: "package", root: bundle?.path ?? row.path, writable: false, reason: "Installed omp package" } : bundle?.owner });

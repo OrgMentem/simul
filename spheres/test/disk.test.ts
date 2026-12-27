@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import {
 	anchorsFor, canonicalSpheresFile, readForWrite, readSpheresFile, Refused, spheresFileFrom, seedMerge, updateSpheresFile,
-	which, withLock, writeFocus, writeMode, type Raw,
+	readFocus, which, withLock, writeFocus, writeMode, type Raw,
 	projectFacts, whichExplain, parseSpheresFile,
 } from "../src/index.ts";
 import { canonicalPath } from "../src/anchors.ts";
@@ -350,6 +350,25 @@ describe("focus writers", () => {
 		writeMode(file(), "Work", "hs", ["Work", "Sleep"]);
 		writeFocus(file(), ["a"], "radar");
 		expect(read().modes).toEqual(["Work", "Sleep"]);
+	});
+	test("a writer stops when it cannot read the existing file, and keeps its bytes; a reader falls back", () => {
+		const bytes = '{"version":2,"mode":"Work","modes":["Work"],"looks":{"Work":{"symbol":"b"}},"at":1,"by":"hook"}';
+		fs.writeFileSync(file(), bytes);
+		const real = fs.readFileSync;
+		for (const code of ["EACCES", "EIO"]) {
+			const failing = spyOn(fs, "readFileSync").mockImplementation(((p: fs.PathOrFileDescriptor, ...rest: []) => {
+				if (p === file()) throw Object.assign(new Error(`${code}: read refused`), { code });
+				return real(p, ...rest);
+			}) as typeof fs.readFileSync);
+			try {
+				expect(readFocus(file())).toBeNull();
+				expect(() => writeFocus(file(), ["a"], "radar")).toThrow(code);
+				expect(() => writeMode(file(), "Sleep", "hs")).toThrow(code);
+				expect(() => writeMode(file(), "Sleep", "hs", ["Sleep"], {})).toThrow(code);
+			} finally { failing.mockRestore(); }
+			expect(fs.readFileSync(file(), "utf8")).toBe(bytes);
+			expect(fs.readdirSync(dir)).toEqual(["focus.json"]);
+		}
 	});
 	test("the mode writer writes no spheres", () => {
 		writeFocus(file(), ["a"], "radar");

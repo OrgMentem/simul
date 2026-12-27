@@ -2,7 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
-import { kitSourceCli, sourceFixture } from "./kit-source-fixture";
+import { adopt, layout } from "./kit-folder-fixture";
+import { kitSourceCli, skillName, sourceFixture } from "./kit-source-fixture";
 import type { KitNotice } from "../src/kit/types";
 import type { Journal } from "../src/kit/journal";
 import { ruleSecrets } from "../src/kit/rule-secrets";
@@ -276,6 +277,56 @@ test("Start cost uses the requested budget and labels an estimate with no probe"
 		expect(off.startBudget).toBeNull();
 		expect(warnings(off)).toEqual([]);
 		expect(warnings(scan("--start-budget", "48000", ...probes))).toEqual([]);
+	} finally { f.close(); }
+});
+
+test("Move to Kit keeps the start cost and the unused-skill notice of a bundle", () => {
+	const f = layout();
+	try {
+		const draft = adopt(f);
+		const costs = () => {
+			const p = run(f, ["scan"]);
+			expect(p.status).toBe(0);
+			return JSON.parse(p.stdout).contextCosts;
+		};
+		const before = costs();
+		expect(before).toContainEqual(expect.objectContaining({ sphere: "a", skills: 1 }));
+		f.applyPlan(draft);
+		// The attachment has another name than the Kit bundle, so omp reads the bundle through an alias.
+		expect(fs.existsSync(f.rel("config/simul/kit/bundles/.attach/a/.agents"))).toBe(true);
+		expect(costs()).toEqual(before);
+
+		const now = Date.now() + 34 * 86_400_000, start = new Date(now - 86_400_000);
+		for (const id of ["first", "second"]) {
+			const session = write(f.rel("omp/sessions/cwd", `${id}.jsonl`),
+				JSON.stringify({ type: "session", version: 3, id, cwd: f.aProject, timestamp: start.toISOString() }) + "\n");
+			fs.utimesSync(session, start, start);
+		}
+		const code = `import {scanKit} from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/scan.ts"))};
+			import {refreshSkillUsage,skillUsageNotices} from ${JSON.stringify(path.join(import.meta.dir, "../src/kit/skill-usage.ts"))};
+			const scan = scanKit({ chezmoi: false }); refreshSkillUsage(scan, ${now}); skillUsageNotices(scan, ${now}); console.log(JSON.stringify(scan.notices));`;
+		const usage = Bun.spawnSync([process.execPath, "-e", code], { env: f.env, stdout: "pipe", stderr: "pipe" });
+		if (!usage.success) throw new Error(usage.stderr.toString());
+		expect((JSON.parse(usage.stdout.toString()) as KitNotice[]).filter(n => n.kind === "unused-skill").map(n => n.path))
+			.toEqual([path.join(f.destination, "skills/item/SKILL.md")]);
+	} finally { f.close(); }
+});
+
+test("A source skill that one sphere denies costs nothing in that sphere only", () => {
+	const f = sourceFixture();
+	try {
+		const source = f.install(f.remote().url, ["a", "b"]);
+		const costs = () => Object.fromEntries(f.ok<{ contextCosts: { sphere: string; skills: number; startTokens: number }[] }>(["scan", "--json"])
+			.contextCosts.map(row => [row.sphere, row]));
+		const before = costs();
+		expect(before.a.skills).toBe(1);
+		expect(before.b.skills).toBe(1);
+		const policy = JSON.parse(read(f.policy));
+		((policy.editors ??= {}).simul ??= {}).source_skill_denies = { [source.id]: { a: [skillName] } };
+		json(f.policy, policy);
+		const after = costs();
+		expect(after.a).toMatchObject({ skills: 0, startTokens: 0 });
+		expect(after.b).toEqual(before.b);
 	} finally { f.close(); }
 });
 

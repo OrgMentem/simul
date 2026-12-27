@@ -87,7 +87,8 @@ function Arena.init(roster, saved, frame, ask)
 			-- The same primary folder as each project page. The New agent
 			-- form would also offer roots that hold an entire sphere.
 			local Page = require("./v_page")
-			local repos = roster.raw_repo_projects or roster.repo_projects
+			-- Kit includes projects outside Focus, with the names Projects assigned before filtering.
+			local repos = if roster.repo_names then roster.repo_names.named else roster.repo_projects
 			for _, project in require("./model").projects(roster.list, os.time(), repos) do
 				local path = Page.primary(roster, project)
 				if path and not seen[path] then

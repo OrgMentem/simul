@@ -59,7 +59,7 @@ export function localState(profile: string, policy?: string, homePath = os.homed
 		get host() { return host ??= hostId(dir, consentFile); } };
 	if (declared) {
 		ctx.kitNeedsConsent = true;
-		for (const j of entries(ctx)) {
+		for (const j of entries(ctx, "setup-folder")) {
 			if (j.plan.op !== "setup-folder" || j.phase !== "done" || j.plan.kitFolder?.path !== kit) continue;
 			const created = j.plan.steps.find(step => step.type === "mkdir" && step.path === kit);
 			const identity = j.plan.kitFolder.identity ?? (created?.type === "mkdir" ? created.created : undefined);

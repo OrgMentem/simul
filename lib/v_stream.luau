@@ -59,6 +59,14 @@ function Stream.toggle(ui: C.Ui, value: string?)
 	local key = pane .. ":" .. id
 	folds[key] = not folds[key]
 	ui.folds = folds
+	-- On an asking card only the question's own posts (q) grow below its
+	-- start. Work above it must not move that boundary on the next report.
+	local history = (ui :: any).history
+	local st = if history ~= nil then history.cards[tonumber(pane)] else nil
+	if st ~= nil and st.asks and st.opener ~= nil and string.sub(id, 1, 1) ~= "q" then
+		st.grew = if st.began then "under" else "over"
+		st.back = nil
+	end
 end
 
 function Stream.pick(ui: C.Ui, value: string?)
@@ -488,7 +496,10 @@ function Stream.fold(act: string, words: string, failed: number, inner: { any }?
 	return U.div("ar-s-foldw", fold, key)
 end
 
-local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, kit: Kit, working: boolean, blank: boolean): { any }
+-- An open question can show a full post in place of a cut text block, or
+-- show that block with the question (false). Keep every item's position.
+type TextNodes = { [number]: any }
+local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, kit: Kit, working: boolean, blank: boolean, texts: TextNodes?): { any }
 	local pane = agent.pane
 	local items, offset, ui = stream.items, stream.omitted, ctx.ui
 	local owner = ctx.ui_root or ui
@@ -508,7 +519,10 @@ local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, ki
 				if heads ~= nil then heads[pane] = nil end
 			end
 		end
-		if g.kind == "text" then
+		if g.kind == "text" and texts ~= nil and texts[g.first - offset] ~= nil then
+			local node = texts[g.first - offset]
+			if node then table.insert(kids, node) end
+		elseif g.kind == "text" then
 			local text, cut = cut_message(g.items[1].text or "")
 			local msg: { any } = { U.agent_md(agent, text, "md", cut) }
 			if cut then
@@ -814,8 +828,8 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 end
 
 -- The nodes of `stream`, under the count of the items it left out.
-function Stream.nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, kit: Kit, working: boolean): { any }
-	local kids = stream_nodes(ctx, agent, stream, kit, working, agent.undrawn == true)
+function Stream.nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, kit: Kit, working: boolean, texts: TextNodes?): { any }
+	local kids = stream_nodes(ctx, agent, stream, kit, working, agent.undrawn == true, texts)
 	if stream.omitted > 0 then
 		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
 	end

@@ -32,7 +32,6 @@ type Hooks = {
 	commit: (roster: any, agent: any) -> boolean,
 	find_agent: (list: any, pane: number?) -> any?,
 	notice: (roster: any, text: string) -> (),
-	drop_form: (roster: any, pane: number, agent: any?) -> (),
 	blocked: (roster: any, agent: any) -> (),
 }
 local hooks: Hooks? = nil
@@ -46,6 +45,25 @@ local function agent_of(roster: any, pane: number?): C.Agent?
 		return nil
 	end
 	return (hooks :: Hooks).find_agent(roster.list, pane)
+end
+
+-- A field can disappear between the touch and its focus event. Keep typing
+-- off the shortcuts without taking the keys from another editor.
+function Drawer.missed(roster: any, pane: number)
+	local ui = roster.ui
+	if ui.editing == nil and not ui.search_open and ui.sheet == nil and ui.page == nil then
+		require("./text_leave").typed(roster, pane, tern.now())
+	end
+end
+
+-- Check before committing any open field: even the last render's paths may
+-- still name a different question. Only a drawer requires an open card.
+function Drawer.current_field(roster: any, pane: number, stamp: string?, drawer: boolean): boolean
+	local agent = agent_of(roster, pane)
+	if agent == nil or (drawer and not C.card_on_screen(roster.ui, pane)) then return false end
+	local dialog, live = Model.live(agent)
+	return dialog ~= nil and live ~= nil and (not drawer or not VDrawer.question_folded(roster.ui, pane, dialog, live))
+		and stamp == AskKeys.field_id(dialog, live)
 end
 
 -- omp's drawer keeps typed text where it is: a field of the card's own that is
@@ -102,17 +120,23 @@ local function note_target(ui: C.Ui, agent: C.Agent, dialog: C.Dialog, live: C.L
 	end
 	local j, row = VDrawer.last_touched(ui, agent.pane)
 	if type(row) == "number" then
-		return if live.form then j else nil, row
+		local field = if live.form and live.fields ~= nil and j ~= nil then live.fields[j] else nil
+		if field == nil or field.disabled == nil or not field.disabled[row] then
+			return if live.form then j else nil, row
+		end
 	end
 	if live.form then
 		for fi, field in live.fields or {} do
 			if field.kind ~= "text" then
-				for n, on in field.picked do
-					if on then
-						return fi, if field.at ~= nil then field.at[n] else n
+				local first: number? = nil
+				for i in field.options do
+					local n = if field.at ~= nil then field.at[i] else i
+					if field.disabled == nil or not field.disabled[n] then
+						if field.picked[i] then return fi, n end
+						first = first or n
 					end
 				end
-				return fi, 1
+				if first ~= nil then return fi, first end
 			end
 		end
 		return nil, nil
@@ -160,15 +184,10 @@ local function undo_queue(roster: any, pane: number, live: C.Live?, ask: string?
 	return entry
 end
 
-local function ask_of(dialog: C.Dialog?): string?
-	local tree = if dialog ~= nil then dialog.tree else nil
-	return if tree ~= nil then tostring(tree.id) else nil
-end
-
 -- Undo (one card back) or Start over (back to the first card), from where
 -- the queue left omp, else from the list's card; while another answer to
--- the deck is on its way, from the card it leads to. A deck whose tree the
--- list does not hold (no `ask`) takes one Undo at a time, as before.
+-- the deck is on its way, from the card it leads to. Older lists without
+-- a root id cannot queue undos.
 local function send_undos(roster: any, agent: C.Agent, dialog: C.Dialog, live: C.Live, ask: string?, all: boolean)
 	local deck = live.deck :: C.Deck
 	if ask == nil then
@@ -216,21 +235,33 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 	local h = hooks :: Hooks
 	local pane = tonumber(string.match(value or "", "^(%d+)"))
 	local agent = agent_of(roster, pane)
+	local typing = act == "drawer-other" or act == "drawer-note"
+	if typing and pane ~= nil then
+		local bare, stamp = string.match(value or "", "^(.-)(%-q%x+%-%x+)$")
+		if stamp ~= nil and not Drawer.current_field(roster, pane, stamp, true) then
+			Drawer.missed(roster, pane)
+			return true
+		end
+		value = bare or value
+	end
 	if agent == nil or pane == nil then
+		if typing and pane ~= nil then Drawer.missed(roster, pane) end
 		return true
 	end
 	local dialog, live = Model.live(agent)
+	if typing and (dialog == nil or live == nil) then
+		Drawer.missed(roster, pane)
+		return true
+	end
 	-- A swipe deck's act names the card on top and the ask it was drawn for
 	-- (lib/v_drawer.luau `deck_tail`; no other drawer act has two places):
 	-- unless the pane still shows that deck it is dropped, so a stale
 	-- Cancel or Submit never reaches the ask that replaced it; another card
 	-- refuses it in the window (lib/ask.luau `deck_plan`).
+	local ask = C.ask_id(dialog)
 	local deck_at, deck_ask = string.match(value or "", "^%d+:(%d+):(.+)$")
-	if deck_ask ~= nil then
-		local tree = if dialog ~= nil then dialog.tree else nil
-		if live == nil or live.deck == nil or tree == nil or tostring(tree.id) ~= deck_ask then
-			return true
-		end
+	if deck_ask ~= nil and (live == nil or live.deck == nil or ask ~= deck_ask) then
+		return true
 	end
 	-- A plain drawer's Next, Submit and Cancel name their question
 	-- (`<pane>:<AskKeys.id>`): a tap drawn for an earlier one answers nothing.
@@ -241,7 +272,7 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 	end
 	-- A form's name its ask (`<pane>:ask:<root id>`).
 	local form_ask = string.match(value or "", "^%d+:ask:(.+)$")
-	if form_ask ~= nil and form_ask ~= ask_of(dialog) then
+	if form_ask ~= nil and (form_ask ~= ask or live == nil or not live.form) then
 		h.notice(roster, STALE)
 		return true
 	end
@@ -266,9 +297,9 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 		return true
 	elseif act == "drawer-cancel" then
 		local d, l = truth(roster, agent)
-		local payload: { [string]: any } = { cancel = true, ask = deck_ask }
-		if d ~= nil and l ~= nil and h.send_answer(roster, agent, d, l, payload, nil) then
-			h.drop_form(roster, pane, agent)
+		-- Keep the answers until the window confirms that this ask ended.
+		if d ~= nil and l ~= nil and Model.answering(roster.ui, agent) == nil then
+			h.send_answer(roster, agent, d, l, { cancel = true, ask = ask, at = tonumber(deck_at) }, nil)
 		end
 	elseif act == "drawer-other" then
 		VDrawer.touch(roster.ui, pane, field or 0, "other")
@@ -313,23 +344,23 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 		if live.deck ~= nil then
 			require("./deck_fill").enter(roster, agent, dialog, live, true)
 		end
-		if live.deck ~= nil and Model.answering(roster.ui, agent) == nil and undo_queue(roster, pane, live, ask_of(dialog)) == nil then
+		if live.deck ~= nil and Model.answering(roster.ui, agent) == nil and undo_queue(roster, pane, live, ask) == nil then
 			local payload: { [string]: any } = { verdict = string.sub(act, #"drawer-" + 1) }
-			payload.at, payload.ask = tonumber(deck_at), deck_ask
+			payload.at, payload.ask = tonumber(deck_at) or live.deck.at, ask
 			h.send_answer(roster, agent, dialog, live, payload, nil)
 		end
 	elseif act == "drawer-undo" or act == "drawer-restart" then
 		-- Undo, or Start over (every verdict back), at once (`send_undos`).
 		if live.deck ~= nil then
 			require("./deck_fill").enter(roster, agent, dialog, live, true)
-			send_undos(roster, agent, dialog, live, deck_ask or ask_of(dialog), act == "drawer-restart")
+			send_undos(roster, agent, dialog, live, ask, act == "drawer-restart")
 		end
 	elseif act == "drawer-submit" then
 		if live.deck ~= nil then
 			-- A deck's Submit sends the verdicts so far, at any card: not while
 			-- undos are on their way, which would leave omp's verdicts unknown.
-			if Model.answering(roster.ui, agent) == nil and undo_queue(roster, pane, live, ask_of(dialog)) == nil then
-				h.send_answer(roster, agent, dialog, live, { submit = true, at = tonumber(deck_at), ask = deck_ask }, nil)
+			if Model.answering(roster.ui, agent) == nil and undo_queue(roster, pane, live, ask) == nil then
+				h.send_answer(roster, agent, dialog, live, { submit = true, at = tonumber(deck_at), ask = ask }, nil)
 			end
 		elseif live.form and live.step == "question" and (live.of or 1) > 1 then
 			-- omp's Submit on the last tab: the Review, then its Submit.
@@ -372,6 +403,10 @@ function Drawer.select(roster: any, ev: any): boolean
 	if pane == nil or node == nil then
 		-- A row or list of options that another question's replaced.
 		if string.match(ev.id, "%.opts%.m[%w_]*%-q%x[%x%-]*$") ~= nil then
+			if type(ev.item) == "string" and string.match(ev.item, "_other$") then
+				local was = tonumber(string.match(ev.id, "%.ask%-(%d+)%.") or string.match(ev.id, "%.a(%d+)%."))
+				if was ~= nil then Drawer.missed(roster, was) end
+			end
 			h.notice(roster, STALE)
 			return true
 		end
@@ -385,6 +420,11 @@ function Drawer.select(roster: any, ev: any): boolean
 		return true
 	end
 	if row == nil then
+		return true
+	end
+	if not Drawer.current_field(roster, pane, string.match(ev.id, "(%-q%x+%-%x+)$"), true) then
+		if row.other then Drawer.missed(roster, pane) end
+		h.notice(roster, STALE)
 		return true
 	end
 	local agent = agent_of(roster, pane)
@@ -420,11 +460,12 @@ function Drawer.focus(roster: any, id: string): boolean
 		return false
 	end
 	local agent = agent_of(roster, pane)
-	if agent == nil then
+	if agent == nil or Model.live(agent) == nil then
 		return true
 	end
 	local ui = roster.ui
-	if ui.editing == pane and Model.answer_field(ui, agent) and Model.answer_input_key(ui, agent) == key then
+	if ui.editing == pane and Model.answer_field(ui, agent) and Model.answer_input_key(ui, agent) == key
+		and (string.match(key, "^note") == nil or Model.answer_input_group(ui, agent) == group) then
 		return true
 	end
 	local field = tonumber(string.match(key, "^f(%d+)$"))
@@ -471,7 +512,7 @@ function Drawer.after(roster: any)
 			if agent ~= nil then
 				dialog, live = Model.live(agent)
 			end
-			undo_queue(roster, pane, live, ask_of(dialog))
+			undo_queue(roster, pane, live, C.ask_id(dialog))
 		end
 	end
 	local moving: Moves? = moves[roster]

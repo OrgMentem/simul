@@ -129,10 +129,52 @@ function isDir(p: string): boolean {
 	}
 }
 
+/** Remember the contents of an array or a map (and of the arrays in it); the result puts them back in place. */
+function keep(value: unknown): () => void {
+	if (Array.isArray(value)) {
+		const items = [...value];
+		return () => void value.splice(0, value.length, ...items);
+	}
+	if (!(value instanceof Map)) return () => {};
+	const entries = [...value].map(([key, item]) => ({ key, item, restore: keep(item) }));
+	return () => {
+		value.clear();
+		for (const { key, item, restore } of entries) {
+			restore();
+			value.set(key, item);
+		}
+	};
+}
+
+/**
+ * Remember what this extension has registered; the result drops every later registration. Bundle modules share
+ * this extension's API object, and omp drops registrations only when the whole extension fails. That would also
+ * drop `/why` and the policy bridge. The modules still register directly, so order, validation and `getFlag`
+ * work as in omp. ConcreteExtensionAPI (loader.ts) keeps the runtime under `binding` in omp 19.8.15 and
+ * directly on the API in older versions. Effects outside these fields, such as timers and event bus listeners, stay.
+ */
+function registrations(pi: ExtensionAPI): () => void {
+	type Runtime = { flagValues?: unknown; pendingProviderRegistrations?: unknown };
+	const { extension = {}, binding, runtime: legacy } = pi as unknown as {
+		extension?: Record<string, unknown>;
+		binding?: { runtime?: Runtime };
+		runtime?: Runtime;
+	};
+	const runtime = binding?.runtime ?? legacy;
+	const fields = { ...extension };
+	const restores = [...Object.values(fields), runtime?.flagValues, runtime?.pendingProviderRegistrations].map(keep);
+	return () => {
+		for (const key of Object.keys(extension)) if (!Object.hasOwn(fields, key)) delete extension[key];
+		Object.assign(extension, fields);
+		for (const restore of restores) restore();
+	};
+}
+
 async function bind(pi: ExtensionAPI, modules: string[], cwd: string, missing: (error: string) => boolean): Promise<string[]> {
 	let kept: string[] | undefined;
 	for (let i = 0; i < modules.length; i++) {
 		const file = modules[i];
+		const rollback = registrations(pi);
 		// omp's own module loader: it rewrites `@oh-my-pi/*` imports in the module graph as for any extension.
 		try {
 			const prepared = await importExtensionModule(file, cwd);
@@ -140,6 +182,7 @@ async function bind(pi: ExtensionAPI, modules: string[], cwd: string, missing: (
 			await prepared.factory(pi);
 			kept?.push(file);
 		} catch (error) {
+			rollback();
 			const message = `simul-spheres: bundle module ${file}: ${error}`;
 			if (!missing(message)) throw new Error(message, { cause: error });
 			// Do not publish a failed module to children. Keep the parent's list intact.
@@ -194,7 +237,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 
 	const facts: FactsCache = new Map();
 	const generations = new Map<string, string | null>();
-	const plan = (acp = false) => {
+	/** `hosted`: the bundles that the first ACP session already gives to this one. */
+	const plan = (acp = false, hosted: readonly string[] = []) => {
 		const { policy, warnings } = readActivePolicy(files().spheresFile, HOME, getAgentDir, handle("disabledExtensions")?.type === "array");
 		const spheresFile = canonicalSpheresFile(policy);
 		if (!spheresFile.present) return { plan: null, spheresFile, remotes: false, projectBundlesSkipped: false };
@@ -239,7 +283,10 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		p.warnings.push(...warnings);
 		const projectBundlesSkipped = acp && p.start.projectEntries.some(folder =>
 			project.anchors.some(anchor => isUnder(anchor, folder))
-			&& spheresFile.projects[folder].bundles?.some(bundle => !p.bundles.includes(pathKey(bundle))));
+			&& spheresFile.projects[folder].bundles?.some(bundle => {
+				const root = pathKey(bundle);
+				return !p.bundles.includes(root) && !hosted.includes(root);
+			}));
 		return { plan: p, spheresFile, remotes, projectBundlesSkipped };
 	};
 
@@ -337,7 +384,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		// A later session of the process (an ACP host opens several), or a subagent, in another folder.
 		if (role === "child" && start === prior!.start && prior!.acpProjectBundlesSkipped) acpNotice(pi, [], false, true);
 		if (role === "child" && start !== prior!.start) {
-			const other = acpHost() ? plan(true) : null;
+			const other = acpHost() ? plan(true, prior!.status === "applied" ? prior!.plan?.bundles : undefined) : null;
 			if (other?.plan && prior!.plan) {
 				const first = prior!.plan;
 				const reached = new Set(settingDenies(other.spheresFile, first));
@@ -426,6 +473,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	const undo = () => {
 		try { policy?.undo(); } finally { attach?.undo(); }
 	};
+	// Set before the bundle modules bind: a failed start keeps none of their registrations.
+	let unbind: (() => void) | undefined;
 	// Set once the tree exists: re-checks the restart items before each prompt, after a skill loaded mid-session.
 	let refreshPolicy: (() => void) | undefined;
 	pi.on("before_agent_start", (_event, ctx) => {
@@ -571,6 +620,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		tree.modelPolicy = !noModelPolicy(tree);
 		if (fault === "after-first-write" && policy.written.length) throw new Error("simul-spheres: test fault after the first write");
 		if (fault === "after-all-writes") throw new Error("simul-spheres: test fault after every write");
+		unbind = registrations(pi);
 		modules = await bind(pi, modules, cwd, message => {
 			if (!spheresFile.present || !spheresFile.movingKit) return false;
 			const warning = `Folder move ${spheresFile.movingKit.id}: ${message}`;
@@ -616,6 +666,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		trace({ role, cwd, start, status: state.status, spheres: p.spheres, allow: p.allow, deny: p.deny, bundles: p.bundles, wrote: written(), bound: modules, warnings: p.warnings });
 	} catch (error) {
 		state.status = "failed";
+		unbind?.();
 		delete gt[TREE];
 		process.env.SIMUL_SPHERES_STARTUP = "failed";
 		const wrote = written();

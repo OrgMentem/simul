@@ -10,6 +10,7 @@
 -- meanwhile collapse into one write of the latest payload. The spawn is
 -- asynchronous, which keeps a window hook far inside its 50 ms budget.
 
+local Deadline = require("./deadline")
 local publish = {}
 
 publish.EVENT = "simul_changed"
@@ -20,14 +21,15 @@ publish.FILE = "attention.json"
 local SKETCHYBAR_PATHS = { "/opt/homebrew/bin/sketchybar", "/usr/local/bin/sketchybar" }
 
 -- Makes the folder when it is not there, writes the payload from stdin to the
--- temporary file, moves it into place, then triggers the event when a
--- SketchyBar binary was found. Positional arguments: nothing is parsed by the
--- shell. The file holds project names and session titles, so the shell makes
--- it mode 600 (umask 077), in a folder it makes mode 700; a folder that was
--- there keeps its mode, and the file in it is still 600. Exit 1: the folder,
--- the write or the move failed (the temporary file is removed); 2: SketchyBar
--- did not take the trigger (usually: it is not running).
-local SCRIPT = 'umask 077; [ -d "$1" ] || mkdir -p "$1" || exit 1; cat > "$2" && mv -f "$2" "$3" || { rm -f "$2"; exit 1; }; [ -n "$4" ] || exit 0; "$4" --trigger "$5" >/dev/null 2>&1 || exit 2'
+-- temporary file and moves it into place. The file holds project names and
+-- session titles, so it is private from the start. Leave an existing folder's
+-- mode alone. Deadline stops the shell AND its children, including a stuck mv.
+local SCRIPT = [[
+umask 077
+[ -d "$1" ] || mkdir -p "$1" || exit 1
+trap 'rm -f "$2"; exit 1' HUP INT TERM
+cat > "$2" && mv -f "$2" "$3" || { rm -f "$2"; exit 1; }
+]]
 
 -- Where `attention.json` goes: kv `export_dir`, else `$XDG_STATE_HOME/simul`,
 -- else `~/.local/state/simul`. The item and the hotkey read the same path
@@ -78,15 +80,35 @@ export type Channel = {
 -- a pause can be long, so a write with no answer after its timeout counts as
 -- ended, and the export goes on from the hooks that still run.
 local WRITE_TIMEOUT_MS = 5000
+local LOST_CALLBACK_MS = WRITE_TIMEOUT_MS + Deadline.MARGIN_MS + 1000
 
 function publish.channel(): Channel
 	local busy_at: number? = nil
 	local pending: { dir: string, body: string }? = nil
 	local warned = false
 
+	-- A slow bar must not hold the write channel. Its answer only affects
+	-- logging: SketchyBar may simply not be running.
+	local function refused(reason: any)
+		if not warned then
+			warned = true
+			tern.log.info("simul: sketchybar did not take", publish.EVENT, reason)
+		end
+	end
+	local function trigger()
+		local bar = publish.sketchybar()
+		if bar then
+			tern.process.run({ bar, "--trigger", publish.EVENT }, { timeout_ms = WRITE_TIMEOUT_MS }, function(result: ProcessResult)
+				if result.status ~= 0 then
+					refused(result.status)
+				end
+			end)
+		end
+	end
+
 	local flush
 	flush = function()
-		if pending == nil or (busy_at ~= nil and tern.now() - busy_at < WRITE_TIMEOUT_MS + 1000) then
+		if pending == nil or (busy_at ~= nil and tern.now() - busy_at < LOST_CALLBACK_MS) then
 			return
 		end
 		local job = pending :: { dir: string, body: string }
@@ -97,21 +119,24 @@ function publish.channel(): Channel
 		local at = tern.now()
 		busy_at = at
 		local started, spawn_err = pcall(function()
-			tern.process.run(
-				{ "/bin/sh", "-c", SCRIPT, "sh", job.dir, tmp, final, publish.sketchybar() or "", publish.EVENT },
+			Deadline.run(
+				tern,
+				{ "/bin/sh", "-c", SCRIPT, "sh", job.dir, tmp, final },
 				{ timeout_ms = WRITE_TIMEOUT_MS, stdin = job.body },
 				function(result: ProcessResult, _cx: WindowCx?)
 					-- A late answer to a write the channel already gave up on
 					-- leaves the newer write alone.
-					if busy_at == at then
-						busy_at = nil
+					if busy_at ~= at then
+						return
 					end
-					if result.status == 1 then
-						tern.log.warn("simul: cannot write", final, result.stderr)
-					elseif result.status ~= 0 and not warned then
-						-- Expected while SketchyBar is not running; said once per VM.
-						warned = true
-						tern.log.info("simul: sketchybar did not take", publish.EVENT, result.status)
+					busy_at = nil
+					if result.status ~= 0 then
+						tern.log.warn("simul: cannot write", final, if result.timed_out then "timed out" else result.stderr)
+					else
+						local ok, err = pcall(trigger)
+						if not ok then
+							refused(err)
+						end
 					end
 					flush()
 				end

@@ -304,7 +304,11 @@ function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) 
 	const result = edits.map(e => {
 		if (!e.sphere || !removed.has(e.sphere)) return e;
 		const name = e.sphere, row = rows.find(row => isMap(row) && row.name === name);
-		if (!row) return e; // A resumed Undo already removed it.
+		if (!row) {
+			// A resumed Undo already removed it. Do not claim any choices made since.
+			removed.delete(name);
+			return e;
+		}
 		const id = isMap(e.before.value) ? e.before.value.template_id : undefined;
 		if (typeof id !== "string" || row.template_id !== id || created?.[id] !== true)
 			refuse(`The sphere ${name} does not match this Create`, "Keep the disk as it is", "Open in editor");
@@ -320,11 +324,27 @@ function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) 
 		}
 		return { ...e, before: value(row) };
 	});
-	const lastKey = ["editors", "simul", "last"], last = get(data, lastKey);
-	if (typeof last.value === "string" && removed.has(last.value)) {
-		const after = get(before, lastKey);
-		if (!compare(last, after)) result.push({ keys: lastKey, before: last, after,
-			parents: [0, 1].filter(i => !get(before, lastKey.slice(0, i + 1)).present) });
+	const editor = get(data, ["editors", "simul"]).value;
+	if (!removed.size || !isMap(editor)) return result;
+	// A staged patch already records its choices. Keep those checks on recovery,
+	// and never replace a whole source's rows to undo one sphere's choices.
+	const restore = (keys: string[], current: unknown) => {
+		if (edits.some(e => e.keys.length === keys.length && e.keys.every((k, i) => k === keys[i]))) return;
+		const prior = get(before, keys), live = value(current);
+		if (compare(live, prior)) return;
+		const parents: number[] = [];
+		for (let i = 0; i < keys.length - 1; i++) if (!get(before, keys.slice(0, i + 1)).present) parents.push(i);
+		result.push({ keys, before: live, after: prior, parents });
+	};
+	if (typeof editor.last === "string" && removed.has(editor.last)) restore(["editors", "simul", "last"], editor.last);
+	for (const name of removed) {
+		const key = `pattern-kept:${name}`;
+		if (Object.hasOwn(editor, key)) restore(["editors", "simul", key], editor[key]);
+	}
+	if (isMap(editor.source_skill_denies)) for (const [source, choices] of Object.entries(editor.source_skill_denies)) {
+		if (!isMap(choices)) continue;
+		for (const name of Object.keys(choices)) if (removed.has(name))
+			restore(["editors", "simul", "source_skill_denies", source, name], choices[name]);
 	}
 	return result;
 }
@@ -426,9 +446,13 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	if (previous && missing && side === "before") restoreProjectOrder(doc.data, previous, missing);
 	if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 		refuse(`The policy now loads different items for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
-	if (side === "after" && !resumed) changed(step.path);
-	if (step.create && step.format === "policy" && baseline !== undefined &&
-		(side === "before" || !step.staged || !matches(evidence(step.path), step.staged))) changed(step.path);
+	if (side === "after") {
+		// An intent alone proves nothing. The prepared file must have reached the destination.
+		// A later in-place edit outside the approved fields can stay there.
+		if (!resumed || !step.staged || !info || !sameNode(nodeId(info), step.staged)) changed(step.path);
+		if (step.deploy && hash(baseline!) !== step.nextDigest) changed(step.path, step.deploy.target);
+		if (step.create && step.format === "policy" && !matches(evidence(step.path), step.staged)) changed(step.path);
+	} else if (step.create && step.format === "policy" && baseline !== undefined) changed(step.path);
 	if (side === "before") {
 		if (step.templateDigest && hash(baseline!) !== step.templateDigest)
 			refuse(`The spheres file changed before publication: ${step.path}`, "Keep the disk as it is", "Make a new plan");
@@ -447,6 +471,22 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 		}
 	}
 	return { step, info, baseline, doc, guard, original, previous, owned, side };
+}
+
+function patchReceipt(step: Extract<Step, { type: "patch" }>, owned: Edit[], guard = step.policyGuard,
+	nextDigest = step.nextDigest, reverseText = step.reverseText): Extract<Step, { type: "patch" }> {
+	const edits = owned.map(e => ({ ...e, before: e.after, after: e.before }));
+	return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined,
+		templateDigest: undefined, sourceRollback: undefined, exact: reverseText, reverseText: undefined,
+		policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
+		deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
+}
+
+/** Put back can recover a missing receipt, but must never run a forward patch to obtain it. */
+export function completedPatch(step: Extract<Step, { type: "patch" }>) {
+	plainPath(step.path);
+	const current = checkedPatch(step, true);
+	if (current?.side === "after") return patchReceipt(current.step, current.owned);
 }
 
 export function deploymentBytes(step: Extract<Step, { type: "deploy" }>) {
@@ -645,7 +685,6 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				let { guard } = current;
 				let nextDigest = step.nextDigest;
 				let reverseText = step.reverseText;
-				if (side === "after" && step.deploy && hash(baseline!) !== nextDigest) changed(step.path, step.deploy.target);
 				if (side === "before") {
 					const twice = step.format === "policy" && baseline !== undefined && duplicateKey(baseline);
 					if (twice) refuse(`${step.path}: ${twice}`, "Open source");
@@ -706,11 +745,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						})) continue;
 					}
 				}
-				const edits = owned.map(e => ({ ...e, before: e.after, after: e.before }));
-				return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined,
-					templateDigest: undefined, sourceRollback: undefined, exact: reverseText, reverseText: undefined,
-					policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
-					deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
+				return patchReceipt(step, owned, guard, nextDigest, reverseText);
 			}
 			refuse(`The file keeps changing during Apply: ${step.path}`, "Retry when the other editor is idle");
 		}

@@ -505,10 +505,9 @@ local function option_node(c: Asks.Choice, on: boolean, act: string, title: stri
 	return U.el("button", { key = c.id, class = "ar-mk-pick ar-ao-chip" .. (if on then " is-on" else "") .. (if c.rec then " is-rec" else ""), title = title, actions = { click = act } }, kids)
 end
 
-local function chips(agent: C.Agent, it: Asks.Item, picks: { [number]: string }, typed: { [number]: string }?): any
+local function chips(agent: C.Agent, it: Asks.Item, picks: { [number]: string }, typed: { [number]: string }?, turn: string): any
 	local set = if picks[it.n] == "set" then Asks.members(it, (typed or {})[it.n] or "") or {} else {}
 	local kids: { any } = {}
-	local turn = Asks.turn_key(agent)
 	for _, c in Asks.choices(it) do
 		local on = if c.toggle then set[c.option :: number] == true else picks[it.n] == c.id
 		local act = string.format("ask-pick=%d:%d:%s:%s", agent.pane, it.n, c.id, turn)
@@ -561,7 +560,7 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 			key = "w",
 			class = "ar-mk-need",
 			title = "The agent's words",
-			actions = { click = string.format("ask-quote=%d:%d", agent.pane, it.n) },
+			actions = { click = string.format("ask-quote=%d:%d:%s", agent.pane, it.n, st.key) },
 		}, { U.text("ar-mk-need-t", it.need or "The agent asks:", "t") }),
 	}
 	local kids: { any } = {}
@@ -575,7 +574,7 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 			key = "a",
 			class = "ar-mk-pick is-on",
 			title = "Take this answer back",
-			actions = { click = string.format("ask-pick=%d:%d:%s:%s", agent.pane, it.n, pick, Asks.turn_key(agent)) },
+			actions = { click = string.format("ask-pick=%d:%d:%s:%s", agent.pane, it.n, pick, st.key) },
 		}, { U.icon("check"), U.text("ar-mk-pick-l", Asks.label(it, pick, typed[it.n]), "l") }))
 		table.insert(kids, U.div("ar-mk-top", top, "top"))
 		return U.div("ar-mk-item is-done", kids, "i" .. it.n)
@@ -584,7 +583,7 @@ local function item_node(agent: C.Agent, it: Asks.Item, st: Asks.AskUi, picks: {
 	if (st.quote == it.n or it.need == nil) and it.quote ~= "" then
 		table.insert(kids, U.text("ar-mk-quote", it.quote, "q"))
 	end
-	table.insert(kids, chips(agent, it, picks, typed))
+	table.insert(kids, chips(agent, it, picks, typed, st.key))
 	return U.div("ar-mk-item", kids, "i" .. it.n)
 end
 
@@ -734,7 +733,7 @@ function VAsks.popover(ctx: C.ViewCtx, agent: C.Agent?, path: string?): any?
 			U.ibutton("next", "arrow-right", "The next request", if nxt ~= nil then string.format("ask-open=%d:%d", agent.pane, nxt) else nil, "ar-mk-step" .. (if nxt ~= nil then "" else " is-off")),
 		}, "nav")
 	end
-	local kids: { any } = { U.div("ar-mk-top", top, "top"), chips(agent, it, picks, typed) }
+	local kids: { any } = { U.div("ar-mk-top", top, "top"), chips(agent, it, picks, typed, pop.turn) }
 	if nav ~= nil then
 		table.insert(kids, nav)
 	end

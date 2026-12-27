@@ -151,7 +151,11 @@ function Store.new(api: any): any
 	function self.set(key: string, value: any)
 		assert(value == nil or shape(key, value), "invalid stored value: " .. key)
 		local held = state(key)
-		local raw = api.kv.get(C.store_key(key))
+		-- A rolled-back pointer names the spare slot. Settle this writer's
+		-- guard first, or a failed publication destroys the committed file.
+		local pointer_key = C.store_key(key)
+		local ok, raw = Kv.fresh(api, pointer_key)
+		if not ok then error(raw, 0) end
 		assert(raw == nil or pointer(key, raw), "invalid store pointer: " .. key)
 		if not held.seeded then
 			-- A slot whose revision cannot be read may hold one a reader has:
@@ -170,7 +174,7 @@ function Store.new(api: any): any
 		local text = api.json.encode({ schema = C.STORE_SCHEMA, key = key, rev = rev, file = file, value = value, deleted = if value == nil then true else nil })
 		assert(#text <= C.LIMIT.store_bytes, "stored value exceeds byte limit")
 		api.fs.write(api.plugin.data .. "/" .. file, text)
-		Kv.set(api, C.store_key(key), { file = file, rev = rev })
+		Kv.set(api, pointer_key, { file = file, rev = rev })
 		held.high = rev
 		-- The old list goes; the slot the tombstone pointer names stays, so the
 		-- revision goes on if a value is ever written again. A failed remove

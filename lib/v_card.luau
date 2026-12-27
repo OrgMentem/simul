@@ -766,6 +766,7 @@ end
 -- Submit sends them.
 local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, answer: C.Answering?): { any }
 	local rows: { any } = {}
+	local stamp = AskKeys.field_id(dialog, live)
 	local fields = live.fields or {}
 	local editing = ctx.ui.editing == agent.pane and Model.answer_field(ctx.ui, agent)
 	local open_key = if editing then Model.answer_input_key(ctx.ui, agent) else nil
@@ -783,10 +784,16 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			local one = { multi = field.kind == "many", note = if note ~= nil then { n = n, text = note } else nil } :: any
 			local chosen = answer ~= nil and answer.pick == "f" .. fi .. ":" .. n
 			local row = option_row(agent, n, label, one, field.picked[i] == true, answer)
-			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) } else nil
+			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) .. stamp } else nil
 			row.c[1] = mark(field.picked[i] == true, answer, chosen)
 			-- ⌃n answers a dialog's options, not a form's.
 			table.remove(row.c)
+			if field.disabled ~= nil and field.disabled[n] then
+				row.p.disabled, row.p.actions, row.p.title = true, nil, nil
+				row.p.class ..= " is-off"
+				table.insert(group, row)
+				continue
+			end
 			if at_stop(stop, "option", n, fi) then
 				cursor_on(row)
 			end
@@ -813,7 +820,7 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 		if field.error ~= nil then
 			table.insert(group, U.text("ar-s-bad", field.error, "err"))
 		end
-		table.insert(rows, U.div(if field.kind == "many" then "ar-ask is-multi" else "ar-ask", group, "g" .. fi))
+		table.insert(rows, U.div(if field.kind == "many" then "ar-ask is-multi" else "ar-ask", group, "g" .. fi .. stamp))
 	end
 	if live.more ~= nil and live.more > 0 then
 		table.insert(rows, U.text("ar-card-note", string.format("%d more field%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
@@ -1059,7 +1066,12 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		if detail.after ~= nil then
 			table.insert(out, after_line(detail.after, "after"))
 		end
-		if detail.text ~= nil and (detail.text ~= "" or cancelled == nil) then
+		-- A prompt, answer or rewind still needs the text box that
+		-- Prompt.decorate fills, even when the turn has no final text.
+		local stream = detail.stream
+		local prompt = stream ~= nil and (stream.started ~= nil or stream.prompt ~= nil or (stream.answers ~= nil and #stream.answers > 0)
+			or stream.answers_cancelled == true or agent.rewound ~= nil)
+		if detail.text ~= nil and (detail.text ~= "" or (cancelled == nil and prompt)) then
 			-- What it asks, marked where the agent wrote it (lib/v_asks.luau).
 			table.insert(out, VAsks.reply(ctx, agent, "text") or U.agent_md(agent, detail.text, "text", detail.cut))
 			if detail.cut then

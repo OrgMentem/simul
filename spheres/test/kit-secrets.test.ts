@@ -136,6 +136,26 @@ test.skipIf(!tools)(`Move to secrets stores the token, writes a reference, and U
 	} finally { h.close(); }
 });
 
+test.skipIf(!tools)(`Store warns before it blocks Undo of another server's Delete in the same file${toolNote}`, () => {
+	const h = harness({ MODE: "fast" });
+	try {
+		h.ok(["secret", "init-key", "-"], {});
+		const config = JSON.parse(read(h.mcp));
+		config.mcpServers.gone = { command: "x" };
+		json(h.mcp, config);
+		const deleted = h.f.plan({ op: "delete", path: h.mcp, name: "gone", kind: "mcp" });
+		h.f.apply(deleted);
+		const before = read(h.mcp);
+		const { draft } = h.ok(["secret", "store", "-"], { name: "api_token", value: TOKEN, item: h.item });
+		expect(draft.warnings).toContain("Delete · gone can no longer be undone");
+		expect(read(h.mcp)).toBe(before);
+		h.ok(["apply", draft.id, draft.effect, "--yes"]);
+		expect(h.field()).toStartWith("!SOPS_AGE_KEY_FILE=");
+		h.f.refuse(["undo", deleted.id, "--yes"], /Changed again by secret-store/);
+		expect(h.leaks([])).toEqual([]);
+	} finally { h.close(); }
+});
+
 test.skipIf(!tools)(`Store as secret takes the value on stdin only and Undo removes it${toolNote}`, () => {
 	const h = harness({ MODE: "fast" });
 	try {

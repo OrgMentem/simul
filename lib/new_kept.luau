@@ -27,6 +27,7 @@ end
 export type Entry = {
 	cwd: string, fresh: any?, prompt: any, search: string?, options: any?,
 	bx_folder: any?, bx_base: any?,
+	bundles: { [string]: boolean }?, -- its Kit, as you chose it (lib/new_kit.luau)
 	late: { id: string, text: string }?, -- a resume it went with, whose answer is still out
 }
 
@@ -61,7 +62,7 @@ function Kept.keep(roster: any)
 	local cwd = if search ~= nil or (sheet.step == 1 and sheet.naming == true) then "" else sheet.form.cwd
 	-- The same buffer: an image or a paste still on its way lands in it.
 	add(ui, { cwd = cwd, fresh = sheet.form.fresh, prompt = prompt, search = search, options = sheet.options,
-		bx_folder = sheet.bx_folder, bx_base = sheet.bx_base, late = sheet.late })
+		bx_folder = sheet.bx_folder, bx_base = sheet.bx_base, bundles = sheet.bundles, late = sheet.late })
 end
 
 -- The resume `id` answered after its form had closed. Opened: its session has
@@ -108,7 +109,7 @@ function Kept.fill(sheet: any, entry: Entry)
 	if entry.cwd ~= "" and entry.search == nil then
 		sheet.step, sheet.field = 2, "prompt"
 		sheet.form.cwd, sheet.form.fresh = entry.cwd, entry.fresh
-		sheet.bx_folder, sheet.bx_base = entry.bx_folder, entry.bx_base
+		sheet.bx_folder, sheet.bx_base, sheet.bundles = entry.bx_folder, entry.bx_base, entry.bundles
 		sheet.pick = sheet.pick or { how = "kept" }
 	end
 end
@@ -117,14 +118,15 @@ end
 function Kept.failed(ui: any, payload: any)
 	if type(payload) ~= "table" or type(payload.cwd) ~= "string" or not filled(payload.prompt) then return end
 	local make = payload.make
-	local fresh = nil
+	local fresh, bundles = nil, nil
 	if type(make) == "table" then
+		bundles = if type(make.choices) == "table" then make.choices else nil
 		local temp = make.temp ~= nil
 		fresh = { kind = if temp then "temp" else "project", cwd = payload.cwd, git = make.git == true,
 			name = if temp then "temp" else string.match(payload.cwd, "([^/]+)/*$") or payload.cwd }
 	end
 	local options = if type(payload.options) == "table" then payload.options else {}
-	add(ui, { cwd = payload.cwd, fresh = fresh, prompt = { text = payload.prompt, cursor = 0 },
+	add(ui, { cwd = payload.cwd, fresh = fresh, bundles = bundles, prompt = { text = payload.prompt, cursor = 0 },
 		options = { worktree = options.worktree == true, model = options.model or "default", thinking = options.thinking or "auto" } })
 end
 
@@ -145,7 +147,7 @@ function Kept.read(raw: any): { Entry }?
 			local function part(from: any, name: string, kind: string)
 				if type(from[name]) ~= kind then from[name] = nil end
 			end
-			for _, name in { "fresh", "options", "late" } do part(entry, name, "table") end
+			for _, name in { "fresh", "options", "late", "bundles" } do part(entry, name, "table") end
 			for _, name in { "images", "pastes" } do part(entry.prompt, name, "table") end
 			part(entry, "search", "string")
 			table.insert(out, entry)

@@ -2,7 +2,7 @@
 local Model = require("./kit_model")
 local Edit = require("./textedit")
 local Kv = require("./kv")
-local Move = require("./folder_move")
+local Cli = require("./kit_cli")
 local Write = require("./kit_write")
 local Sources = require("./kit_sources")
 local Git = require("./kit_git")
@@ -41,28 +41,9 @@ local REACH = ROWS .. ".headings.cells.c%d.reach"
 -- group without a bundle) it shows FOLD_SHOW and folds the rest.
 local FOLD_OVER, FOLD_SHOW = 20, 12
 
-local function argv(api, args)
-	local dir = api.plugin.dir
-	if api.plugin.id == "simul" then
-		local argv = { "kit" }
-		for _, arg in args do table.insert(argv, arg) end
-		return Move.bun_args(dir .. "/bin/simul", argv)
-	end
-	return Move.bun_args(dir .. "/src/kit/read-cli.ts", args)
-end
-
-local function child_env(api)
-	local home = api.getenv("SIMUL_KIT_FIXTURE_HOME")
-	local config = api.getenv("TERN_CONFIG_DIR")
-	return if home and config and config:find("/tmp/tern-sandbox/", 1, true) then {
-		HOME = home, XDG_CONFIG_HOME = home .. "/cfg", XDG_STATE_HOME = home .. "/state", PI_CODING_AGENT_DIR = home .. "/agent",
-		XDG_CACHE_HOME = home .. "/cache", XDG_DATA_HOME = home .. "/data",
-	} else nil
-end
-
 local function cli(st, args, timeout, done, stdin)
 	local api = st.api
-	local ok = pcall(api.process.run, argv(api, args), { timeout_ms = timeout, env = child_env(api), stdin = stdin }, done)
+	local ok = pcall(api.process.run, Cli.argv(api, args), { timeout_ms = timeout, env = Cli.env(api), stdin = stdin }, done)
 	if not ok then done({ status = 1, stderr = "Kit cannot start Bun on this host" }) end
 end
 
@@ -519,7 +500,7 @@ local function select_sphere(st, sphere)
 end
 
 local function cache_key(api)
-	local env = child_env(api)
+	local env = Cli.env(api)
 	local parts = { if env then env.HOME else api.getenv("HOME") or "" }
 	for _, name in CACHE_ENV do table.insert(parts, name .. "=" .. ((env and env[name]) or api.getenv(name) or "")) end
 	return table.concat(parts, "\n")

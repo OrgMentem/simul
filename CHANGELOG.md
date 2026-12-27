@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.501.0
+
+- When you name a new project, a line over the message says what its agents get. Select **Use bundle…** (`⌃⌥k`, or `+` on the phone) to give the project more of Kit's bundles before its first agent opens.
+- A bundle that most projects in the same folder use starts on, and the line says so. A word in the name or the message can offer a bundle, but only your choice adds it.
+- **Recent changes** in Kit shows the bundles of a new project as one change, with its **Undo**.
+
 ## Changes in 0.500.0
 
 - Click or tap a mark beside the card's scrollbar to jump to that prompt.

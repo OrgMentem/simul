@@ -398,6 +398,27 @@ local function sorted(names: Names): { string }
 	return out
 end
 
+-- What the policy closes for a project with these facts, by an item's name in a list
+-- (`skill:journal-daily`): the entry that closes it, or nil when the project can load it. A glob that Lua
+-- cannot match (`opaque`) closes nothing here.
+function Access.closes(reg: Spheres.SpheresFile, facts: Spheres.ProjectFacts, home: string): (string) -> string?
+	local items: { [string]: Item } = {}
+	for _, list in reg.lists do
+		for _, text in list.items do
+			if items[text] == nil then items[text] = compile(text) end
+		end
+	end
+	local p = policy(reg, items)
+	local deny, allow = in_force(p, facts, home)
+	close_skill_globs(deny, p.restricted, allow)
+	return function(text: string): string?
+		local item = compile(text)
+		local rule = first_taking(deny, item)
+		if rule == nil and first_taking(allow, item) == nil then rule = first_taking(p.restricted, item) end
+		return if rule then rule.item.text else nil
+	end
+end
+
 function Access.opened(before: Spheres.SpheresFile, after: Spheres.SpheresFile,
 	projects: { Project }, home: string, policy_paths_unknown: boolean?): Result
 	local result: Result = { status = "safe", lists = {}, unknown = {} }

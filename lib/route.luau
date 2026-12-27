@@ -130,6 +130,8 @@ export type Extra = {
 	model_roles: { [string]: string }?,
 	omp_keys: any?, -- omp's chords (lib/omp_keys.luau), snapshotted when the form opens
 	backspace_at: number?,
+	bundles: { [string]: boolean }?, -- a new project's Kit, as you chose it (lib/new_kit.luau)
+	kit_list: { cursor: number?, quiet: boolean? }?, -- its list of bundles is open; `quiet`: the message has no caret
 	identity: C.Identity?,
 	title: string?,
 	targets: { Target }?,
@@ -174,6 +176,8 @@ export type State = {
 	new_naming: boolean?, -- step 1's search is the name of a new project
 	new_made: boolean?, -- step 2 starts in a new project's folder (its `git init` pill)
 	new_worktree: boolean?, -- the Worktree control and its dock hint
+	new_kit: boolean?, -- the line of a new project's Kit
+	new_kit_list: boolean?, -- its list has the arrows, space, ⏎ and esc
 	new_prompt: boolean?, -- the message contains text
 	omp_keys: OmpKeys.Bindings?, -- the open form's omp chords for model and thinking
 	answer_line: boolean, -- the editor takes an answer of your own to a dialog (no quick replies)
@@ -513,6 +517,7 @@ function Route.state(ctx: C.ViewCtx): State
 	local field_pending = pending ~= nil and (pending.pick == "note" or pending.pick == "other") and pending.cancel ~= true
 	local answer_line = replying and edited ~= nil and Model.answer_field(ui, edited)
 	local extra = if sheet ~= nil and sheet.kind == "new" then Route.extra(sheet) else nil
+	local new_kit = extra ~= nil and require("./new_kit").facts(ctx, sheet) ~= nil
 	return {
 		kit = projects and (ui :: any).arena_kit == true and ui.page == nil,
 		view = ui.view,
@@ -533,6 +538,8 @@ function Route.state(ctx: C.ViewCtx): State
 		new_naming = extra ~= nil and extra.naming == true,
 		new_made = extra ~= nil and extra.form ~= nil and extra.form.fresh ~= nil and extra.form.fresh.kind == "project",
 		new_worktree = extra ~= nil and require("./new_worktree").visible(ui),
+		new_kit = new_kit,
+		new_kit_list = new_kit and extra ~= nil and extra.kit_list ~= nil,
 		new_prompt = extra ~= nil and extra.form ~= nil and extra.form.prompt.text ~= "",
 		omp_keys = if extra ~= nil then OmpKeys.read(extra.omp_keys) else nil,
 		answer_line = replying and edited ~= nil and Model.answer_field(ui, edited),
@@ -714,7 +721,10 @@ function Route.holds(state: State, when: string?): boolean
 	if kind == nil or state.sheet == nil then
 		return false
 	end
-	if kind == "confirm" then
+	if state.new_kit_list == true then
+		-- The open list of a new project's bundles has the keys.
+		return kind == "new-kit-list"
+	elseif kind == "confirm" then
 		return CONFIRM[state.sheet] == true
 	elseif kind == "rewind-card" then
 		return state.sheet == "rewind" and state.rewind_card == true
@@ -732,6 +742,8 @@ function Route.holds(state: State, when: string?): boolean
 		return state.sheet == "new" and state.new_step == 2
 	elseif kind == "new-worktree" then
 		return state.new_worktree == true
+	elseif kind == "new-kit" then
+		return state.new_kit == true
 	elseif kind == "new-made" then
 		return state.sheet == "new" and state.new_step == 2 and state.new_made == true
 	elseif kind == "new2-empty" then
@@ -955,6 +967,8 @@ function Route.sheet_key(state: State, key: any): Command?
 		elseif chord and name == "g" then
 			-- A new project's `git init` pill.
 			return { act = "new-option", value = "git", n = 1 }
+		elseif chord and name == "k" and state.new_kit == true then
+			return { act = "new-bundles", key = key }
 		elseif is_plain and name == "backspace" then
 			return { act = "new-backspace", key = key }
 		elseif ReturnKey.submit(key, state.return_sends ~= false) then

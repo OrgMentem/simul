@@ -4928,6 +4928,12 @@ local real_verbs = {
 			return true, nil
 		end)
 	end,
+	-- Then its own bundles, written by Kit before omp opens there and reads them.
+	use_bundles = function(_cx: any, cwd: string, bundles: { string }, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		return Cross.FolderMove.project_step(cwd, function()
+			return require("./lib/kit_cli").new_project(tern, cwd, bundles, done)
+		end)
+	end,
 	can_worktree = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		-- What `open_omp` would refuse in any case comes first.
 		local away = Jump.away(cx)
@@ -5432,6 +5438,11 @@ local fixture_verbs = {
 	end,
 	init_repo = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		return real_verbs.init_repo(cx, cwd, done)
+	end,
+	-- Only into a sandbox's own Kit home, never the user's spheres file.
+	use_bundles = function(cx: any, cwd: string, bundles: { string }, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+		if require("./lib/kit_cli").env(tern) == nil then return false, "the fixture has no Kit home" end
+		return real_verbs.use_bundles(cx, cwd, bundles, done)
 	end,
 	-- The fixture's folders are not on disk (`gone`): only a real one is refused.
 	can_worktree = function(cx: any, cwd: string, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)

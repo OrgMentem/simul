@@ -680,12 +680,20 @@ function Write.summary(st, draft, request, full)
 		return line
 	end
 	if draft.op == "attach-bundle" or draft.op == "detach-bundle" then
-		local bundle = draft.destination or (req and req.destination) or "bundle"
+		local bundle = draft.destination or (req and req.destination)
 		local project = req and req.inProjects and req.inProjects[1]
 		if project then
 			local action = if draft.op == "detach-bundle" then labels["detach-bundle"] else "Use"
-			return action .. " " .. Write.assignment_label(st, bundle) .. " in " .. Write.assignment_label(st, project)
+			local what = bundle and Write.assignment_label(st, bundle)
+			if not what then
+				-- The start of a new project sets all its bundles at once, or clears an old entry.
+				local names = {}
+				for _, row in draft.selection or {} do table.insert(names, row.name) end
+				what = if #names > 0 then table.concat(names, ", ") else "no bundle"
+			end
+			return action .. " " .. what .. " in " .. Write.assignment_label(st, project)
 		end
+		bundle = bundle or "bundle"
 		for _, b in st.model.bundles do if b.path == bundle then bundle = b.label; break end end
 		local spheres = if req and req.op == "attach-bundle" and type(req.spheres) == "table" then table.concat(req.spheres, ", ") else nil
 		return verb .. " " .. Model.short(bundle, st.model.home) .. (if spheres then " in " .. spheres else "")
@@ -1336,12 +1344,6 @@ local function undo_instead(st, flight, ended, fallback)
 	end)
 end
 
--- An ID for a change that one call plans and writes: saved before the call.
-local function operation_id()
-	local function hex() return string.format("%04x", math.random(0, 0xffff)) end
-	return hex() .. hex() .. "-" .. hex() .. "-" .. hex() .. "-" .. hex() .. "-" .. hex() .. hex() .. hex()
-end
-
 -- `direct`: the gesture named its result (a cell, Delete, Move to a bundle, a field left). One call plans it and,
 -- when nothing surprises, writes it (`--direct`), and Undo takes it back; a change with surprises
 -- waits in the bar with those lines and Apply. A direct gesture that takes back the last change runs its Undo
@@ -1531,7 +1533,7 @@ function plan(st, draft, quick_cell, direct, opts)
 	local function send() request(st, "plan", { "-" }, input, replied) end
 	if not direct or st.write_busy or st.recover_id or st.recovery or st.consent_pending then send(); return end
 	writable(st, function()
-		local id = operation_id()
+		local id = require("./kit_cli").operation_id()
 		if not begin_write(st, id, "apply") then
 			write.error = CANNOT_SAVE
 			replied(nil, CANNOT_SAVE)

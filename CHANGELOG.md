@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.500.0
+
+- Click or tap a mark beside the card's scrollbar to jump to that prompt.
+
 ## Changes in 0.499.1
 
 - Agent cards use the space beside the left rail again.

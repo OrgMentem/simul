@@ -73,6 +73,8 @@ export type St = {
 	-- (a turn that runs, a short reply), else it opens at the newest turn's start.
 	base: string?, box: string?, seen: string?, gen: number, path: string?, asks: boolean, runs: boolean, pin: boolean, wants_pin: boolean,
 	began: boolean, -- the text began at a turn, not at rest
+	at_prompt: boolean?, -- the newest turn starts at its original prompt, not the answers or question
+	missing_prompt: boolean?, -- the answers are here but their original prompt is not
 	-- The turn it began at; one past the old ones: your newest; a half more: what
 	-- other agents sent after it.
 	from: number,
@@ -371,14 +373,23 @@ local function state(ctx: C.ViewCtx, agent: C.Agent, look: boolean?): St
 	return st
 end
 
+-- A jump to the newest message can already be at rest. In that case
+-- keep the quick replies, just as when the card first opened.
+local function away_at(st: St, at: number): boolean
+	local total = total_of(st)
+	return at < total or (at == total and (st.runs or st.opener ~= nil))
+end
+
 -- A new box, whose text begins at turn `at` (nil: at rest).
-local function renew(st: St, at: number?)
+local function renew(st: St, at: number?, prompt: boolean?)
 	local total = total_of(st)
 	st.gen += 1
 	other_key(st)
-	-- The newest turn's start is its place of rest, but not while it runs.
-	if at ~= nil and ((at == total and not st.runs) or (at > total and #st.side == 0)) then at = nil end
-	st.at, st.began, st.away = at, at ~= nil, at ~= nil and at <= total
+	-- An ordinary step returns to the question or reply. A prompt mark
+	-- targets the message above it, even in a turn that has finished.
+	if at ~= nil and ((at == total and not st.runs and not prompt) or (at > total and #st.side == 0)) then at = nil end
+	st.at_prompt = at == total and prompt
+	st.at, st.began, st.away = at, at ~= nil, at ~= nil and away_at(st, at)
 	if at == nil then st.pin = st.wants_pin end
 	st.from = at or total
 	st.back, st.measured, st.marked = nil, nil, nil
@@ -392,9 +403,10 @@ end
 -- it: Tern makes a new scroller there, at its top.
 local current: (st: St) -> (number, boolean)
 local function anew(st: St)
-	if st.cut ~= nil then renew(st, number_of(st, (split(st.cut))))
+	local prompt = st.at_prompt and st.from == total_of(st)
+	if st.cut ~= nil then renew(st, number_of(st, (split(st.cut))), prompt)
 	elseif not st.began and not st.away then renew(st, nil)
-	else renew(st, if st.at ~= nil and not st.listed then st.at else math.floor((current(st)))) end
+	else renew(st, if st.at ~= nil and not st.listed then st.at else math.floor((current(st))), prompt) end
 end
 
 -- Reading ----------------------------------------------------------------------------------
@@ -449,8 +461,8 @@ end
 -- For a step the text on both sides must exist before the first drag.
 -- It is the same bounded page as a join, without a delayed scroll or a
 -- dependency on the viewer reporting that it came to rest.
-local function begin(st: St, at: number?, dir: number?)
-	renew(st, at)
+local function begin(st: St, at: number?, dir: number?, prompt: boolean?)
+	renew(st, at, prompt)
 	local total = total_of(st)
 	-- At rest, open an unpinned turn at the top of its own box and join
 	-- older turns above it as on first open. A reveal can move the lane.
@@ -462,7 +474,7 @@ local function begin(st: St, at: number?, dir: number?)
 			if st.upto ~= nil then st.upto = reach(st, math.floor(st.from), 1) + 0.5 end
 			st.joined = true
 		end
-		if (st.began or st.cut ~= nil) and (st.first < math.ceil(st.from) or (st.opener and st.from >= total)) then
+		if (st.began or st.cut ~= nil) and (st.first < math.ceil(st.from) or (st.opener and st.from == total and not st.at_prompt)) then
 			st.land = true
 		end
 	end
@@ -1278,10 +1290,24 @@ local function turned(st: St, total: number)
 		st.from, st.first, st.total = total, total, total -- (It is at rest, with no old turns.)
 		return
 	end
-	if st.cut ~= nil and not comes then return end -- (Nothing moves in a rewind.)
+	-- The first index, or one that catches up after another send, can
+	-- renumber the same live prompt. Compare two draws of the feed, not
+	-- the file's rounded date. A genuinely new prompt must not take over.
+	local last = st.last
+	local renumbered = st.at_prompt and st.from == had and had ~= total and #st.side == 0
+		and last ~= nil and last.at == st.own_at and last.msg == st.own_msg
+	if st.cut ~= nil and not comes and not renumbered then return end -- (Nothing moves in a rewind.)
 	st.total, st.indexed = total, st.index ~= nil
 	if had == nil then return end
-	if comes then
+	if renumbered then
+		if st.at ~= nil then st.at = total end
+		st.from = total
+		if st.first == had or total < had then
+			st.first, st.joined = total, nil
+		else
+			st.grew = "over"
+		end
+	elseif comes then
 		-- The turns before join over what the card shows, which stays.
 		if #st.side == 0 then
 			st.from, st.first = total, total
@@ -1361,10 +1387,14 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- Where your answers stand in the place of your message, that is over them, with
 	-- the old turns.
 	local opener: any? = nil
-	st.opener = nil
-	if mine_nodes ~= nil and st.index ~= nil and st.index.turns[mine_n] ~= nil then
+	st.opener, st.missing_prompt = nil, nil
+	if mine_nodes ~= nil then
 		for _, node in mine_nodes do
-			if class_has(node, "is-answers") or class_has(node, "is-cancelled") then opener = message_over(ctx, st, agent, mine_n) end
+			if class_has(node, "is-answers") or class_has(node, "is-cancelled") then
+				if st.index ~= nil and st.index.turns[mine_n] ~= nil then opener = message_over(ctx, st, agent, mine_n) end
+				st.missing_prompt = opener == nil
+				break
+			end
 		end
 	end
 	-- A question rests alone. What led to it in its turn, your message first, joins
@@ -1394,7 +1424,8 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	local out: { any } = {}
 	local from, joined = st.from, st.first < math.ceil(st.from) or (st.from % 1 ~= 0 and st.first <= total)
 	-- (It joins as they do, and stands in the text that began at one of them.)
-	if from >= total and not st.joined then opener = nil end
+	local at_prompt = from == total and st.at_prompt
+	if from >= total and not st.joined and not at_prompt then opener = nil end
 	local ends = total - 0.5 -- the last place of the old turns
 	if st.upto ~= nil and st.upto >= ends then st.upto = nil end
 	local to = st.upto or ends
@@ -1409,8 +1440,10 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 			table.insert(out, U.div("ar-hist-from", began, "from"))
 		end
 	end
+	-- On a jump to the newest prompt, put the snap point before the
+	-- opener, not between it and the answers or question.
 	local function part(list: { any }, a: number, b: number, key: string)
-		local over = if b == ends then opener else nil
+		local over = if b == ends and not at_prompt then opener else nil
 		if (total == 1 or b < a) and over == nil then return end
 		local turns = blocks(ctx, st, agent, a, b)
 		if over ~= nil then table.insert(turns, over) end
@@ -1456,6 +1489,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	elseif from == total then
 		if joined or opener ~= nil then part(out, st.first, ends, "join") end
 		start()
+		if at_prompt and opener ~= nil then table.insert(began, U.div("ar-hist-old", { opener }, "opener")) end
 		mine(began, true)
 	else
 		if joined then part(out, st.first, from - 0.5, "join") end
@@ -1506,24 +1540,25 @@ local function mark_scales(st: St, total: number, last: number): (number, number
 	if height == nil or st.grew ~= nil then return last, 1, 1 end
 	local start = if st.began then st.from else total
 	local tail = (if st.began then st.at_end else st.rest) or 0
+	local opener = if start == total and not st.at_prompt then st.opener or 0 else 0
 	if not st.measured or start % 1 ~= 0 or start <= st.first or start > last or tail <= 0 or tail >= height then
 		local scale = turn_scale(st, st.first, last, height)
 		-- After a reflow the old measurement is stale, but .ar-hist-from
 		-- still fills at least one viewport, even for a one-line reply.
 		local high = st.high or 0
-		if st.from < total or st.first >= total or height <= high or ((st.sizes[total] or 0) - (st.opener or 0)) * scale >= high then
+		if st.from < total or st.first >= total or height <= high or ((st.sizes[total] or 0) - opener) * scale >= high then
 			return st.first, 1, scale
 		end
 		start, tail = total, high
 	end
-	local opener = if start == total then st.opener or 0 else 0
 	local before = turn_scale(st, st.first, start - 1, height - tail, opener)
 	return start, before, turn_scale(st, start, last, tail + opener * before)
 end
 
--- One strip beside the viewport, not inside its scrolling text. Other writers
--- take up space but get no mark. A turn split at a step still has one start.
-local function prompt_marks(st: St, stream: C.Stream?): any
+-- The strip sticks to the viewport inside the scroller, so a drag or wheel
+-- on a mark scrolls the text. Other writers take space but get no mark.
+local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
+	local stream, editing = own_stream(ctx, agent), typing(ctx)
 	local total = total_of(st)
 	local last = math.floor(st.upto or total)
 	local start, before, after = mark_scales(st, total, last)
@@ -1546,7 +1581,7 @@ local function prompt_marks(st: St, stream: C.Stream?): any
 			marked = { turn = g, top = y, bottom = y + height }
 		end
 		y += height
-		if not prompt then
+		if not prompt or (g == total and st.missing_prompt) then
 			if #slots == 0 then gap += height else slots[#slots].p.grow += height end
 			continue
 		end
@@ -1555,14 +1590,23 @@ local function prompt_marks(st: St, stream: C.Stream?): any
 			gap = 0
 		end
 		local class = if marked ~= nil and marked.turn == g then "ar-hist-tick is-cur" else "ar-hist-tick"
-		table.insert(slots, U.el("div", { key = "t" .. g, class = class, grow = height }))
+		local act = "hist-prompt=" .. agent.pane .. ":" .. g
+		local label = "Go to prompt " .. g
+		local head = if group ~= nil then group.turn.head else (stream :: C.Stream).prompt :: string
+		-- A touch and hold can focus a field without a tap. Only the
+		-- button's click jumps; the field just keeps the keyboard.
+		local jump = U.el("button", {
+			key = "go", class = "ar-hist-jump", title = if head == "" then label else label .. ": " .. U.clip(head, 72),
+			attrs = { ["aria-label"] = label }, actions = { click = act },
+		}, if editing then { U.tap_field("ar-keep-tap", "keep-stay") } else nil)
+		table.insert(slots, U.el("div", { key = "t" .. g, class = class, grow = height }, { jump }))
 	end
 	st.marked = if #slots > 0 then marked else nil
 	if #slots == 0 then return nil end
 	-- A short card has a 1px scroll range for the keys (cards.css). Before
 	-- the first report, show a lone mark only if there is more text below.
 	local long = #slots > 1 or (st.content ~= nil and st.high ~= nil and st.content > st.high + 1)
-	return U.el("div", { key = "marks", class = "ar-hist-marks" .. (if long then "" else " is-short"), attrs = { ["aria-hidden"] = "true" } }, slots)
+	return U.div("ar-hist-marks" .. (if long then "" else " is-short"), slots, "marks")
 end
 
 -- The scroller of that text (lib/v_card.luau `text_box`): it reports where it
@@ -1571,8 +1615,12 @@ function V.boxed(ctx: C.ViewCtx, agent: C.Agent, wrapped: any)
 	local all = store(owner(ctx))
 	local st = all.cards[agent.pane]
 	if st == nil or st.box == nil or not V.can(agent) then return end
-	if all.shown == agent.pane then wrapped.c[2] = prompt_marks(st, own_stream(ctx, agent)) end
-	local inner = wrapped.c[1].p
+	local scroll = wrapped.c[1]
+	if all.shown == agent.pane and st.held == nil then
+		local marks = prompt_marks(st, ctx, agent)
+		if marks ~= nil then table.insert(scroll.c, marks) end
+	end
+	local inner = scroll.p
 	inner.report = true
 	inner.stick = nil
 	local follow = if st.began then st.at == nil and st.off == false else not (st.waits and st.top == nil)
@@ -1916,7 +1964,7 @@ function V.after(h: Hands, path: string?, body: any)
 		end)
 	end
 	-- A new box gets more on its own once; then only as you come near an end of it.
-	local behind = st.first > 1 or (st.opener ~= nil and not st.joined and st.from >= total_of(st))
+	local behind = st.first > 1 or (st.opener ~= nil and not st.at_prompt and not st.joined and st.from >= total_of(st))
 	if st.waits or not (st.more or (not st.joined and (behind or st.upto ~= nil))) then return end
 	st.waits = true
 	local gen = st.gen
@@ -2024,7 +2072,7 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	end
 	if st.at == nil and st.off then st.touched = true end
 	-- As the styles show the pill.
-	st.away = if st.at ~= nil then st.at <= total_of(st) else st.upto ~= nil or (st.from_end :: number) > (if st.pin then high else st.rest or high) + (if st.runs then 40 else 90)
+	st.away = if st.at ~= nil then away_at(st, st.at) else st.upto ~= nil or (st.from_end :: number) > (if st.pin then high else st.rest or high) + (if st.runs then 40 else 90)
 	-- The old prefix can go once we are well inside the measured text
 	-- below it. Keep the same box and turn keys so the reader stays put.
 	local back = st.back
@@ -2078,27 +2126,27 @@ end
 
 -- Goes to your turn `g` (a half more: to what agents sent after it), or moves the
 -- cut to it.
-local function go(st: St, h: Hands, g: number)
+local function go(st: St, h: Hands, g: number, prompt: boolean?)
 	local total = total_of(st)
 	g = math.clamp(g, 1, if #st.side > 0 then total + 0.5 else total)
 	if st.cut ~= nil then
 		local group = group_at(st, math.floor(g))
 		local cut = place_of(if group ~= nil then group.turn.n else st.n, 1)
 		unlist(st)
-		if cut == st.cut then return end
+		if cut == st.cut and not prompt then return end
 		local dir = if cut > st.cut then 1 else -1
 		cut_at(st, cut)
 		st.moved = true
-		begin(st, math.floor(g), dir)
+		begin(st, math.floor(g), dir, prompt)
 		load(st, h, st.first, math.floor(st.upto or total))
 		return
 	end
 	local here, start = current(st)
-	if g == total and not st.away and st.at == nil and start then unlist(st); return end -- it rests there
+	if not prompt and g == total and not st.away and st.at == nil and start then unlist(st); return end -- it rests there
 	leave_question(h)
 	-- A line of the list opens what it goes to.
 	if g < total and g % 1 ~= 0 then st.open[math.floor(g) .. "-s"] = true end
-	begin(st, g, if g > here then 1 else -1)
+	begin(st, g, if g > here then 1 else -1, prompt)
 	load(st, h, st.first, math.floor(st.upto or total))
 end
 
@@ -2189,7 +2237,7 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 	if pane == nil or rest == nil or tonumber(pane) ~= agent.pane then return end
 	local st = store(h.ui).cards[agent.pane]
 	-- The mark stays where it is while its rewind is on its way.
-	if st ~= nil and st.cut ~= nil and sheet ~= nil and sheet.going ~= nil and (act == "hist-rewind" or act == "hist-cut" or act == "hist-to") then return end
+	if st ~= nil and st.cut ~= nil and sheet ~= nil and sheet.going ~= nil and (act == "hist-rewind" or act == "hist-cut" or act == "hist-to" or act == "hist-prompt") then return end
 	-- (After one, what it took out is there to read only.)
 	if st ~= nil and st.held ~= nil and act ~= "hist-step" and act ~= "hist-new" then return end
 	if act == "hist-rewind" then
@@ -2218,8 +2266,8 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 		-- away from it, not a fresh measurement of where the step landed.
 		st.free, st.touched, st.back = true, true, nil
 		st.grew = if g == total_of(st) then nil elseif g >= st.from then "under" else "over"
-	elseif act == "hist-to" then
-		go(st, h, tonumber(rest) or 1)
+	elseif act == "hist-to" or act == "hist-prompt" then
+		go(st, h, tonumber(rest) or 1, act == "hist-prompt")
 	elseif act == "hist-step" then
 		if total_of(st) == 1 and #st.side == 0 then return end
 		local g, start = current(st)

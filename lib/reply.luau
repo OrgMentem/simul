@@ -525,7 +525,9 @@ function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?, t
 	if list ~= nil and offered == before and held ~= nil then
 		at = table.find(list, held)
 	end
-	draft.guess_n = if at ~= nil and at > 1 then at else nil
+	-- Keep an explicit step back to the first choice distinct from the
+	-- default. A delayed pane move must respect that choice too.
+	draft.guess_n = if at ~= nil and (at > 1 or draft.guess_n ~= nil) then at else nil
 	if draft.predicted ~= nil then
 		if at == nil then
 			-- The new guess never swaps under the one you are about to edit.
@@ -543,7 +545,7 @@ function Reply.sync(draft: C.Draft, prediction: string?, guesses: { string }?, t
 		end
 		draft.dropped = offered
 	elseif offered ~= nil and draft.late == offered then
-		Reply.use_guess(draft)
+		Reply.use_guess(draft, true)
 		draft.late = nil
 	elseif offered ~= nil and offered ~= draft.dropped then
 		local choice = if at ~= nil and list ~= nil then list[at] else offered
@@ -587,12 +589,13 @@ Reply.GUESS_TAP_MS = 400
 
 -- Puts the guess the empty field offers in it (⇥, the take button), styled
 -- as a guess until you edit it. Returns whether it did.
-function Reply.use_guess(draft: C.Draft): boolean
+function Reply.use_guess(draft: C.Draft, automatic: boolean?): boolean
 	local ghost = Reply.ghost(draft)
 	if ghost == nil then
 		return false
 	end
 	TextEdit.set(draft.buf, ghost)
+	if not automatic then draft.guess_n = draft.guess_n or 1 end
 	draft.predicted, draft.dropped, draft.armed, draft.late = ghost, nil, nil, nil
 	return true
 end
@@ -738,17 +741,39 @@ end
 local function sync_guesses(draft: C.Draft, agent: C.Agent, typing: boolean)
 	local session, turn = agent.omp_session, agent.guess_turn
 	local known = session ~= nil and not agent.guessed and turn ~= nil and turn ~= ""
-	if draft.guess_turn ~= nil and (turn == "" or agent.rewound ~= nil
+	-- A live ghost can beat the host's turn ID. Show that ghost on
+	-- its own, without borrowing alternatives from an older answer.
+	local live = agent.prediction ~= nil and session ~= nil and not agent.guessed and turn == nil
+		and (agent.exact_session == nil or agent.exact_session == session)
+	if draft.guess_session ~= nil and (turn == "" or agent.rewound ~= nil
 		or (agent.exact_session ~= nil and agent.exact_session ~= draft.guess_session)
 		or (session ~= nil and not agent.guessed and session ~= draft.guess_session)
-		or (known and turn ~= draft.guess_turn)) then
-		draft.guess_session, draft.guess_turn = nil, nil
+		or (draft.guess_turn ~= nil and ((known and turn ~= draft.guess_turn)
+			or (live and draft.guesses ~= nil and agent.prediction ~= draft.guesses[1])))) then
+		draft.guess_session, draft.guess_turn, draft.guess_blocked = nil, nil, nil
 		draft.guesses, draft.guess_n, draft.dropped, draft.late = nil, nil, nil, nil
+	end
+	-- Sleep and failed reads say nothing about a draft in omp.
+	if agent.guess_blocked ~= nil or agent.prediction ~= nil then
+		draft.guess_blocked = if agent.guess_blocked then true else nil
 	end
 	if IN_FLIGHT[draft.state] or draft.stopping or draft.after_turn then return end
 	local prediction, guesses = agent.prediction, agent.guesses
 	draft.guess_hidden = nil
-	if draft.guess_turn ~= nil and (not known or agent.state ~= "idle" or agent.guess_blocked) then
+	if live then draft.guess_session, guesses = session, nil end
+	-- Confirmation invalidates the cached surface. Until it is read
+	-- again, remember × without turning an unconfirmed guess into text.
+	local pending = draft.guess_session ~= nil and draft.guess_turn == nil and prediction == nil
+	if pending and known and draft.dropped ~= nil then
+		-- Bind the rejection to this answer, not to identical words
+		-- offered after a later turn. No live reading, so no saved text.
+		draft.guess_turn, draft.guesses, draft.guess_n = turn, nil, nil
+	end
+	-- A returning first ghost alone cannot confirm or replace a selected
+	-- alternative. Wait for the answer before offering that choice.
+	local waiting = not known and (not live or (draft.guesses ~= nil and #draft.guesses > 1))
+	if pending or (draft.guess_turn ~= nil and (waiting or agent.state ~= "idle" or draft.guess_blocked
+		or (draft.guesses == nil and prediction == nil))) then
 		-- No trustworthy match yet, or the pane has its own draft. Hide
 		-- only unedited text, keeping the choice and the user's ×.
 		draft.guess_hidden = true
@@ -1445,7 +1470,16 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 		local here = ui.drafts[name]
 		if here ~= nil and (busy(here) or here.after_turn or here.stopping or here.resend ~= nil) then continue end
 		if draft.after_turn or draft.stopping then Reply.unhold(draft) end
-		if here == nil or (blank(Reply.typed(here)) and here.flights == nil) then
+		-- A late move must not replace a selection or × made in the new
+		-- pane. An untouched first guess still yields to the saved choice.
+		local chose = here ~= nil and ((here.dropped ~= nil and here.late == nil) or here.guess_n ~= nil)
+		if here == nil or (not chose and blank(Reply.typed(here)) and here.flights == nil) then
+			if ui.editing == to and draft.predicted ~= nil and draft.buf.text == draft.predicted then
+				-- Preserve the old selection as a hint, not text under the caret.
+				TextEdit.set(draft.buf, "")
+				Reply.keep_guess(draft)
+				draft.late = draft.dropped
+			end
 			draft.pane, draft.identity.pane = to, to
 			ui.drafts[name] = draft
 		else
@@ -1476,10 +1510,11 @@ function Reply.carry(ui: C.Ui, list: C.List, moves: { [number]: number }, cold: 
 			-- You may have typed in the new pane before the move arrived.
 			-- Carry the choices, not the old field's prediction. Keep them
 			-- hidden until sync_guesses matches the new pane's session and turn.
-			if here.guess_turn == nil and draft.guess_turn ~= nil then
+			if not chose and here.guess_turn == nil and draft.guess_turn ~= nil then
 				here.guess_session, here.guess_turn = draft.guess_session, draft.guess_turn
 				here.guesses, here.guess_n = draft.guesses, draft.guess_n
 				here.dropped, here.guess_hidden = draft.dropped, true
+				here.guess_blocked = here.guess_blocked or draft.guess_blocked
 			end
 			-- Text for another console, or for none, stays a row above the new
 			-- card's; the rest joins it, warning and all.
@@ -1615,9 +1650,10 @@ function Reply.dump(draft: C.Draft, waits: boolean?): { [string]: any }
 		predicted = draft.predicted,
 		console = draft.console,
 		private = draft.private,
-		dropped = draft.dropped,
+		dropped = if draft.guess_session == nil or draft.guess_turn ~= nil then draft.dropped else nil,
 		late = draft.late,
-		guess_session = draft.guess_session,
+		guess_session = if draft.guess_turn ~= nil then draft.guess_session else nil,
+		guess_blocked = draft.guess_blocked,
 		guess_turn = draft.guess_turn,
 		guesses = if draft.guess_turn ~= nil then draft.guesses else nil,
 		guess_n = draft.guess_n,
@@ -1722,8 +1758,10 @@ function Reply.restore(raw: any): C.Draft?
 		doubt = if type(raw.doubt) == "table" and type(raw.doubt.text) == "string" and STATES[raw.doubt.state]
 			then { text = raw.doubt.text, state = raw.doubt.state, detail = if type(raw.doubt.detail) == "string" then raw.doubt.detail else nil } else nil,
 	} :: any
-	if type(raw.guess_session) == "string" and type(raw.guess_turn) == "string" and raw.guess_turn ~= ""
-		and type(raw.guesses) == "table" and #raw.guesses >= 1 and #raw.guesses <= C.LIMIT.guesses then
+	local scoped = type(raw.guess_session) == "string" and type(raw.guess_turn) == "string" and raw.guess_turn ~= ""
+	if scoped and raw.guesses == nil and restored.dropped ~= nil then
+		restored.guess_session, restored.guess_turn, restored.guess_hidden = raw.guess_session, raw.guess_turn, true
+	elseif scoped and type(raw.guesses) == "table" and #raw.guesses >= 1 and #raw.guesses <= C.LIMIT.guesses then
 		local choices: { string } = {}
 		for i = 1, #raw.guesses do
 			local text = raw.guesses[i]
@@ -1732,6 +1770,7 @@ function Reply.restore(raw: any): C.Draft?
 		end
 		if #choices == #raw.guesses then
 			restored.guess_session, restored.guess_turn, restored.guesses = raw.guess_session, raw.guess_turn, choices
+			restored.guess_blocked = if raw.guess_blocked == true then true else nil
 			if type(raw.guess_n) == "number" and choices[raw.guess_n] ~= nil then restored.guess_n = raw.guess_n end
 			if raw.late == choices[1] then restored.late = raw.late end
 		end

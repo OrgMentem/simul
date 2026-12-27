@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.15
+
+- A short turn no longer brings back an old reply hint. Sleep keeps hints hidden while you have text in omp. A restart keeps your latest choice.
+
 ## Changes in 0.496.14
 
 - Repeated Page Up commands after a step no longer pull you back to that turn. An open card glides again when it changes lanes.

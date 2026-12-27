@@ -22,7 +22,7 @@ export type Agent = {
 	name: string,
 	project: string,
 	cwd: string,
-	home: string?, -- `cwd` in the main checkout when `cwd` is in a linked worktree (simul.repo)
+	home: string?, -- `cwd` in the main checkout or the source folder when `cwd` is in a linked worktree (simul.repo) or an ovnfs checkout
 	model: string?,
 	session: number?,
 	since: number, -- os.time() when it entered `state`
@@ -1875,6 +1875,8 @@ function simul.repo(cwd: string, has_git: ((dir: string) -> boolean)?, git_file:
 			local text = if git_file ~= nil then git_file(dir) else nil
 			local main = if text ~= nil then string.match(text, "^gitdir:%s*(.-)/%.git/worktrees/[^/\r\n]+%s*$") else nil
 			if main ~= nil and main ~= "" then
+				-- Git can write the link relative to the worktree.
+				if string.sub(main, 1, 1) == "." then main = require("./spheres").norm(dir .. "/" .. main, "") or main end
 				return basename(main), main .. string.sub(cwd, #(dir :: string) + 1)
 			end
 			return basename(dir), nil

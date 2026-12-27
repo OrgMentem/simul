@@ -335,12 +335,15 @@ end
 
 -- `.git` checks read this machine only, so a remote agent's project is the
 -- name of its directory. The second result: `cwd` in the main checkout when
--- `cwd` is in a linked worktree (an omp `worktree.onStart` start), else nil.
+-- `cwd` is in a linked worktree (an omp `worktree.onStart` start), or in the
+-- source folder when `cwd` is in an ovnfs checkout, else nil.
 -- The third result: false while the files of a checkout are not read yet. The
 -- checkout's name then stands in, or for a folder in no checkout its own.
 local function project_of(cwd: string, is_local: boolean): (string, string?, boolean)
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
+	-- A mount behind a link is known only later (Spheres.known_mount): what was kept for a folder in it goes then.
+	if known ~= nil and is_local and mount_fs.checkout(cwd) ~= nil then known = nil end
 	if known == nil then
 		if not is_local then
 			known = { name = (simul.repo(cwd)) }
@@ -2067,8 +2070,9 @@ end
 -- The file checks of this machine for lib/places.luau.
 local PLACE_IO: Places.Io = {
 	home = tern.getenv("HOME"),
-	project = function(cwd: string): string
-		return (project_of(cwd, true))
+	project = function(cwd: string): (string, string?)
+		local project, home = project_of(cwd, true)
+		return project, home
 	end,
 	folder = function(dir: string): boolean
 		local misses = mount_fs.misses

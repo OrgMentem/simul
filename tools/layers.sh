@@ -246,6 +246,25 @@ sub main_checkout {
 	return defined($real) && git_marker($real) ? $real : $dir;
 }
 
+# A session in an ovnfs checkout counts for the folder the checkout was opened
+# on, as a linked worktree's does for its main checkout. The host names the
+# sources (lib/mount_fs.luau `checkouts`), so the mount is not asked. A folder
+# that only the checkout has counts for the source itself.
+my $checkouts = $request->{checkouts} // {};
+my @mounts = grep { defined && $_ ne '' } map { path_key($_) } @{$checkouts->{mounts} // []};
+sub checkout_source {
+	my ($path) = @_;
+	my $key = path_key($path) // return $path;
+	for my $mount (@mounts) {
+		next unless index($key, "$mount/") == 0;
+		my ($name, $rest) = substr($key, length($mount) + 1) =~ m{^([^/]+)(.*)$};
+		my $source = defined($name) ? resolve_dir(path_key($checkouts->{sources}{$name})) : undef;
+		return $path if !defined($source) || index("$source/", "$mount/") == 0;
+		return -d "$source$rest" ? "$source$rest" : $source;
+	}
+	return $path;
+}
+
 my $git_runs;
 sub last_commit {
 	my ($dir) = @_;
@@ -317,6 +336,10 @@ sub visit {
 	if (($row->{generation} // 0) != $generation) {
 		$row->{generation} = $generation;
 		delete $row->{base};
+		# Except the facts of a session that is this row's no more (a checkout
+		# or worktree removed or made anew): its later time would keep out the
+		# row's other sessions.
+		delete @$row{qw(session_at source)} if defined($row->{source}) && !known_session($dir, $row->{source});
 	}
 	$row->{base} = $base if defined $base;
 	if (defined($session_at) && $session_at > ($row->{session_at} // 0)) {
@@ -360,7 +383,7 @@ sub session_project {
 	my $entry = session_entry($fh);
 	close $fh;
 	return unless $entry;
-	my $dir = project_folder($entry->{cwd});
+	my $dir = project_folder(checkout_source($entry->{cwd}));
 	for (1..32) {
 		last unless defined $dir && $dir ne $home_root && $dir ne '/';
 		return (main_checkout($dir), $stat[9]) if git_marker($dir);

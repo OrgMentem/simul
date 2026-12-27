@@ -1038,7 +1038,7 @@ function write_records(st, fault, changes, room)
 			key = locations[change.id]
 			if not key or records[key] ~= change.applied then continue end
 		elseif not room and records[key] == nil and (change.applied ~= nil or stamp == nil) then
-			moves = moves or st.api.kv.get(Move.KEY) or {}
+			moves = moves or st.api.kv.get(require("./folder_move").KEY) or {}
 			key = require("./move_keys").kit_undo(moves, fault, records, key, change.applied)
 			if not key then continue end
 		end

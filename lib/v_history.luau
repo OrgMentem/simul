@@ -79,6 +79,7 @@ export type St = {
 	-- sides as you come near them (`upto` nil: to the end). `waits`: some are on
 	-- their way; `room`: down to this one, with a line of room for them.
 	first: number, upto: number?, waits: boolean, room: number?, more: boolean?, joined: boolean?,
+	back: { first: number, height: number }?, -- the text before the last backward join
 	opener: boolean?, -- your message of the card's own turn stands over your answers in it
 	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
 	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
@@ -131,8 +132,11 @@ local LINE = 20
 local HELD_MS = 5000
 -- How many later turns to include when rebuilding a card at a new path.
 local SOON = 2
--- How many turns join above at a time, and how many bytes of pages at most.
-V.JOIN, V.JOIN_BYTES = 24, 160 * 1024
+-- Keep the offset small. Above 32768px Tern 1.0.4 can round a touch
+-- delta far enough to stop a flick mid-scroll. Page bytes approximate
+-- the space the turns take; allow a whole turn even if it alone is larger.
+V.JOIN, V.JOIN_BYTES = 24, 24 * 1024
+local TRIM_AT = 24 * 1024 -- px, leaving room for another flick
 -- The list draws this many turns before and after the one it opens at.
 V.ROWS = 60
 
@@ -374,6 +378,7 @@ local function renew(st: St, at: number?)
 	st.at, st.began, st.away = at, at ~= nil, at ~= nil and at <= total
 	if at == nil then st.pin = st.wants_pin end
 	st.from = at or total
+	st.back = nil
 	st.folded = #st.side - 1
 	st.first, st.upto = math.ceil(st.from), if at == nil or at >= total then nil else math.floor(at) + SOON + 0.5
 	st.waits, st.room, st.more, st.joined, st.top, st.at_end, st.content, st.grew, st.off, st.free = false, nil, nil, nil, nil, nil, nil, nil, nil, nil
@@ -427,7 +432,11 @@ local function reach(st: St, g: number, step: number): number
 	end
 	local bytes, to = 0, g
 	while st.old[to + step] ~= nil and math.abs(to - g) < V.JOIN do
-		bytes += weight[st.old[to + step].turn.n] or 0
+		local group = st.old[to + step]
+		bytes += weight[group.turn.n] or 0
+		for _, turn in group.after do
+			if st.open[(to + step) .. "-s"] or (turn.compactions or 0) > 0 then bytes += weight[turn.n] or 0 end
+		end
 		if bytes > V.JOIN_BYTES and to ~= g then break end
 		to += step
 	end
@@ -1721,6 +1730,14 @@ local function read_unit(st: St, h: Hands, id: string)
 	if src.units ~= nil then done(src.units[id]) else History.unit(src, id, h.reader, done) end
 end
 
+local function near_start(st: St): boolean
+	return st.first > 1 and st.top ~= nil and st.high ~= nil and st.top < 3 * st.high
+end
+
+local function near_end(st: St): boolean
+	return st.upto ~= nil and st.from_end ~= nil and st.high ~= nil and st.from_end < 4 * st.high
+end
+
 -- After a draw. The turns around those the text began with join it, and what you
 -- see stays. A box at its very top does not hold its place while text comes in
 -- above. So it goes one line down, with one line of room at the text's top, and
@@ -1793,21 +1810,27 @@ function V.after(h: Hands, path: string?, body: any)
 	tern.timer(if not st.joined and st.dir ~= 0 then 220 else 60, function()
 		if over() then return end
 		st.more = nil
-		local first = reach(st, math.min(st.first, #st.old + 1), -1)
-		local last = if st.upto ~= nil then reach(st, math.floor(st.upto), 1) else 0
+		-- Reading on must not also add a page above the reader.
+		local above = if st.joined then near_start(st) else behind
+		local below = if st.joined then near_end(st) else st.upto ~= nil
+		if not above and not below then st.waits = false; return end
+		local first = if above then reach(st, math.min(st.first, #st.old + 1), -1) else st.first
+		local last = if below then reach(st, math.floor(st.upto :: number), 1) else st.first
 		first = math.min(first, st.first)
-		load(st, h, first, if st.upto ~= nil then last else st.first)
+		load(st, h, first, last)
 		-- From another host they come later: then a draw comes here again. (A
 		-- text that grows after its report would count as the newest turn.)
-		if coming(st, drawn_of(st, first, if st.upto ~= nil then last else st.first)) then
+		if coming(st, drawn_of(st, first, last)) then
 			st.more, st.waits = true, false
 			return
 		end
-		if st.upto ~= nil then
-			st.upto = last + 0.5
+		if below then
+			st.upto, st.back = last + 0.5, nil
 			if st.content ~= nil then st.grew = "under" end
+		elseif st.joined and st.content ~= nil and st.grew == nil then
+			st.back = { first = st.first, height = st.content }
 		end
-		if not behind then
+		if not above then
 			st.joined, st.waits = true, false
 			h.render()
 		elseif (st.top or 0) < 1 then
@@ -1863,8 +1886,15 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	if st.at == nil and st.off then st.touched = true end
 	-- As the styles show the pill.
 	st.away = if st.at ~= nil then st.at <= total_of(st) else st.upto ~= nil or (st.from_end :: number) > (if st.pin then high else st.rest or high) + (if st.runs then 40 else 90)
+	-- The old prefix can go once we are well inside the measured text
+	-- below it. Keep the same box and turn keys so the reader stays put.
+	local back = st.back
+	if back ~= nil and top >= TRIM_AT and height - top + 4 * high < back.height and not st.waits and st.cut == nil then
+		st.first, st.back, st.grew, st.more = back.first, nil, "over", nil
+		return true, true
+	end
 	-- Near an end of what is drawn, more turns come before you are there.
-	st.more = (st.first > 1 and top < 3 * high) or (st.upto ~= nil and height - top < 4 * high) or nil
+	st.more = near_start(st) or near_end(st) or nil
 	return true, st.away ~= away or st.at ~= at or (st.more == true and not st.waits)
 end
 
@@ -2041,7 +2071,7 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 			if read.failed then st.reads[unit] = nil end
 		end
 		-- What you open stays under the pointer. (What came since your newest turn is below its start.)
-		st.free, st.at_end, st.touched = true, nil, true
+		st.free, st.at_end, st.touched, st.back = true, nil, true, nil
 		st.grew = if g == total_of(st) then nil else "over"
 	elseif act == "hist-to" then
 		go(st, h, tonumber(rest) or 1)

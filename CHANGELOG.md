@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.11
+
+- Newest returns to your latest turn without moving the open card in the carousel.
+
 ## Changes in 0.496.10
 
 - Long conversations load older messages in smaller groups so a flick on iPhone keeps scrolling after you lift your finger.

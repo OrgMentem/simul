@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.1
+
+- The Hindsight layer now refreshes other projects when one tag fails or takes too long. A warning shows which checks are incomplete. Simul keeps the last results if the whole bank fails.
+- **Lost tags** shows a `+` for an incomplete count. **Fix lost tags** waits for a complete check.
+
 ## Changes in 0.502.0
 
 - Simul checks the session and the turn again before it sends a delayed reply, closes an agent or restarts it.

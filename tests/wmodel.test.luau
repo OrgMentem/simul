@@ -109,6 +109,23 @@ do
 	check("publishing an earlier idle feed again is not confirmation", after_work(NOW + 2, "omp", { state = "idle", updated_at = NOW - 1 }).guess_turn == nil)
 	check("a new idle read can confirm the same answer after compaction", after_work(NOW + 2, "omp", { state = "idle", updated_at = NOW + 2 }).guess_turn == "old")
 	check("another program in the pane ends omp's hints", after_work(NOW + 2, "codex").guess_turn == "")
+	local before = { ["1"] = { state = "idle", at = NOW - 100, seen = NOW - 1 } }
+	local reloaded = simul.since(simul.finish(before, 1, "done", NOW))["1"]
+	local missed = mk(1, "idle", reloaded.at, { omp_session = "s", guess_after = reloaded.guess_after })
+	local stale = find(build({ missed }, { tf({ turn = "old", turn_at = NOW - 100, omp_session = "s" }) }), 1)
+	check("a finish between two idle polls suspends the old answer", stale.guess_turn == nil and stale.prediction == nil)
+	local fresh = find(build({ missed }, { tf({ at = NOW + 2, turn = "new", turn_at = NOW, omp_session = "s" }) }), 1)
+	check("the host's next read confirms the new answer", fresh.guess_turn == "new")
+	missed.prediction = "New guess"
+	local early = find(build({ missed }, { tf({ turn = "new", turn_at = NOW, omp_session = "s", feed = { state = "idle", updated_at = NOW } }) }), 1)
+	check("a fresh ghost works before the host confirms the turn", early.prediction == "New guess" and early.guess_turn == nil)
+	missed.guesses = { "New guess", "Old alternative" }
+	local overlap = find(build({ missed }, { tf({ turn = "old", turn_at = NOW - 0.1, omp_session = "s" }) }), 1)
+	check("an identical first guess never brings along stale alternatives", overlap.prediction == "New guess" and overlap.guesses == nil and overlap.guess_turn == nil)
+	local ended = finished(1, NOW, { omp_session = "s", from_at = NOW - 20, guess_after = NOW,
+		prediction = "New guess", guesses = { "New guess", "New alternative" } })
+	local seen = find(build({ ended }, { tf({ turn = "new", turn_at = NOW - 0.1, omp_session = "s" }) }), 1)
+	check("a finish after the host confirmed the observed work keeps alternatives", seen.guess_turn == "new" and seen.guesses ~= nil and seen.guesses[2] == "New alternative")
 end
 
 -- An agent on another host: its host and how that host's feed does.

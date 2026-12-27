@@ -89,7 +89,8 @@ export type Agent = {
 	-- omp's prediction of the user's next message, read with the context
 	-- from its composer (`simul.composer`); nil when it offers none.
 	prediction: string?,
-	guess_blocked: boolean?, -- omp's composer has text of its own
+	guess_blocked: boolean?, -- true: text, false: empty, nil: no reading
+	guess_after: number?, -- a finish the host may not have read yet
 	-- All of omp's guesses, the first being `prediction`, from its feed
 	-- (lib/feed.luau `Feed.guesses`); nil for one guess.
 	guesses: { string }?,
@@ -228,6 +229,7 @@ export type Spell = {
 	state: string,
 	at: number,
 	seen: number,
+	guess_after: number?, -- a turn ended without a poll seeing it work
 	-- When a window last kept this entry only because the daemon holds the
 	-- pane: no window had listed it for a while.
 	kept: number?,
@@ -328,6 +330,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		state = entry.state,
 		at = entry.at,
 		seen = if type(entry.seen) == "number" then entry.seen else entry.at,
+		guess_after = if type(entry.guess_after) == "number" then entry.guess_after else nil,
 		kept = if type(entry.kept) == "number" then entry.kept else nil,
 		unsure = if type(entry.unsure) == "number" then entry.unsure else nil,
 		from = if type(entry.from) == "string" then entry.from else nil,
@@ -943,6 +946,9 @@ function simul.finish(since: Since, pane: number, result: string, now: number): 
 	else
 		local marked = table.clone(entry)
 		marked.result = result
+		-- A quick turn may leave the idle spell unchanged. Keep the
+		-- finish across a reload until the host catches up.
+		if turn and entry.state == "idle" then marked.guess_after = now end
 		out[key] = marked
 	end
 	return out

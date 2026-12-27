@@ -214,7 +214,7 @@ local projects: { [string]: { name: string, home: string? } } = {}
 -- `drawn` is whether the pane had a surface at that read (nil when the read
 -- failed).
 local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number, shown: simul.Context?,
-	session: string?, turn: string?, state: string } } = {}
+	session: string?, turn: string?, state: string, message: string?, guess_after: number? } } = {}
 -- When each listed omp was first seen bare (no model, no surface), by pane
 -- (`simul.undrawn`).
 local blank: { [number]: number } = {}
@@ -1299,17 +1299,25 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 		if agent.state ~= "exited" and agent.state ~= "parked" then
 			live[agent.pane] = true
 			local held = contexts[agent.pane]
+			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
+			local turn = if facts ~= nil then facts.turn else nil
+			-- Work can begin and end between polls. Do not pair the old
+			-- ghost or answer with a finish the host has yet to read.
+			if held and held.session == agent.omp_session and held.turn == turn then
+				if held.message ~= nil and agent.last_message ~= nil and held.message ~= agent.last_message then
+					held.guess_after, held.message, held.composer = now, agent.last_message, nil
+				end
+				if held.guess_after ~= nil then agent.guess_after = math.max(agent.guess_after or 0, held.guess_after) end
+			end
 			-- Keep the pane's undo records. Its surface returns only after wake,
 			-- so its meter stays at what the card last showed.
 			if agent.sleep == "asleep" then
 				agent.context = if held then held.shown else nil
 				continue
 			end
-			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
 			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
 			-- A cached ghost belongs to the turn we read, never to the one
 			-- that replaced it while another pane had the read budget.
-			local turn = if facts ~= nil then facts.turn else nil
 			if held and (held.session ~= agent.omp_session or held.turn ~= turn or held.state ~= agent.state) then
 				held.composer = nil
 			end
@@ -1349,7 +1357,8 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 					end
 				end
 				held = { context = context, composer = composer, drawn = drawn, at = started,
-					session = agent.omp_session, turn = turn, state = agent.state }
+					session = agent.omp_session, turn = turn, state = agent.state,
+					message = agent.last_message, guess_after = if held and held.turn == turn and held.session == agent.omp_session then held.guess_after else nil }
 				contexts[agent.pane] = held
 				read_text = if composer ~= nil then composer.text else nil
 			end
@@ -1369,7 +1378,9 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			-- text itself is display, read from the screen.
 			local empty = Feed.composer(if facts ~= nil then facts.feed else nil, now)
 			local composer = if held then held.composer else nil
-			agent.guess_blocked = if empty == false or (composer ~= nil and composer.text ~= "") then true else nil
+			if composer ~= nil or empty ~= nil then
+				agent.guess_blocked = empty == false or (composer ~= nil and composer.text ~= "")
+			end
 			agent.prediction = simul.prediction(composer, agent.state, empty)
 			-- omp's other guesses (FEED.md §4.15), while the ghost is the first.
 			agent.guesses = Feed.guesses(if facts ~= nil then facts.feed else nil, now, agent.prediction)
@@ -2432,6 +2443,7 @@ local function poll(cx: WindowCx)
 		agent.snooze_group, agent.snooze_panes, agent.woke_group = entry.snooze_group, entry.snooze_panes, entry.woke_group
 		agent.request_dismissed, agent.request_read = entry.request_dismissed, entry.request_read
 		agent.from_at = entry.from_at
+		agent.guess_after = entry.guess_after
 		agent.restarted = entry.restarted
 		agent.turn = entry.turn
 		agent.alerted = entry.alerted
@@ -3961,6 +3973,8 @@ tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
 	if ev.result ~= "done" and ev.result ~= "failed" then
 		return
 	end
+	local held = contexts[ev.pane]
+	if held then held.guess_after, held.composer = os.time(), nil end
 	pcall(function()
 		require("./lib/notes").clear(cx, ev.pane)
 	end)

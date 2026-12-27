@@ -1445,7 +1445,7 @@ export type Agent = {
 	-- A finished message in omp_session. Nil while unknown, "" when a
 	-- prompt or branch change leaves no applicable turn.
 	guess_turn: string?,
-	guess_blocked: boolean?, -- omp's composer holds text
+	guess_blocked: boolean?, -- true: text, false: empty, nil: no reading
 	-- The prompt omp's Edit & resend (or Rewind to here…) gave back to its
 	-- composer, while the composer holds it word for word (lib/rewound.luau):
 	-- the card's field shows it too (Reply.sync_rewound). `rewound_in`: the
@@ -2018,6 +2018,7 @@ export type Draft = {
 	-- Keep the set and the choice only for this session's finished turn.
 	guess_session: string?,
 	guess_turn: string?,
+	guess_blocked: boolean?, -- the last reading found text in omp's composer
 	guess_hidden: boolean?, -- suspended until the same turn is idle and the pane's field empty
 	-- Which guess the field holds or offers (1-based; nil is the first).
 	guesses: { string }?,

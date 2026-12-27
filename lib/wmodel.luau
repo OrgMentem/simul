@@ -264,13 +264,21 @@ end
 -- for an idle reading after it, unless the answer itself proves newer.
 -- Compaction may also look like work without changing the answer.
 local function awaiting_answer(agent: simul.Agent, facts: C.TurnFacts): boolean
-	if agent.state ~= "idle" or agent.restarted or agent.from_at == nil
-		or (agent.from ~= "working" and agent.from ~= "waiting_input")
-		or (facts.turn_at ~= nil and facts.turn_at >= agent.from_at + 1) then return false end
+	local after = agent.guess_after
+	-- The host may already have published this spell's answer before
+	-- Tern delivers its finish. A later finish still needs its own read.
+	if after ~= nil and after == agent.since and agent.from == "working" and agent.from_at ~= nil
+		and facts.turn_at ~= nil and facts.turn_at >= agent.from_at + 1 then return false end
+	if agent.state == "idle" and not agent.restarted and agent.from_at ~= nil
+		and (agent.from == "working" or agent.from == "waiting_input")
+		and (facts.turn_at == nil or facts.turn_at < agent.from_at + 1) then
+		after = math.max(after or 0, agent.since)
+	end
+	if after == nil then return false end
 	local feed = facts.feed
-	if feed == nil then return facts.at <= agent.since end
+	if feed == nil then return facts.at <= after end
 	local skew = if facts.remote ~= nil then facts.remote.skew else 0
-	return feed.state ~= "idle" or type(feed.updated_at) ~= "number" or feed.updated_at + skew < agent.since + 1
+	return feed.state ~= "idle" or type(feed.updated_at) ~= "number" or feed.updated_at + skew < after + 1
 end
 
 -- Whether `facts` belong to the agent's idle spell: their turn was written at
@@ -818,7 +826,10 @@ function WModel.build(input: Input): C.List?
 				row.guess_turn = ""
 				row.prediction, row.guesses = nil, nil
 			elseif awaiting_answer(agent, facts) then
-				row.prediction, row.guesses = nil, nil
+				-- The window drops the cached composer on a finish. Its
+				-- freshly read ghost can stand alone, but a matching first
+				-- choice does not prove the feed's other guesses are current.
+				row.guesses = nil
 			else
 				row.guess_turn = facts.turn
 			end

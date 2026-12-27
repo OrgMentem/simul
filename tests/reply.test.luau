@@ -1088,13 +1088,23 @@ do
 	card.guesses = nil
 	Reply.draft(ui, card, 1001)
 	check("a stale feed does not remove the selected alternative", chosen.buf.text == B and Reply.guess_count(chosen) == 3)
+	card.guess_turn = nil
+	Reply.draft(ui, card, 1001)
+	check("the first ghost cannot confirm a selected alternative", chosen.buf.text == "" and Reply.ghost(chosen) == nil)
+	card.guess_turn = "answer"
+	Reply.draft(ui, card, 1001)
+	check("the same answer restores the selected alternative", chosen.predicted == B and Reply.guess_count(chosen) == 3)
 	card.prediction, card.state = nil, "working"
 	Reply.draft(ui, card, 1002)
 	check("a working agent offers nothing", chosen.buf.text == "" and Reply.ghost(chosen) == nil)
 	card.state, card.guess_blocked = "idle", true
 	Reply.draft(ui, card, 1003)
 	check("the pane's own text wins", chosen.buf.text == "" and Reply.ghost(chosen) == nil)
-	card.guess_blocked = nil
+	card.guess_blocked, card.sleep = nil, "asleep"
+	ui.drafts["72"] = Reply.restore(Reply.dump(chosen))
+	chosen = Reply.draft(ui, card, 1004)
+	check("sleep and reload do not imply an empty omp composer", chosen.buf.text == "" and Reply.ghost(chosen) == nil)
+	card.guess_blocked, card.sleep = false, nil
 	Reply.draft(ui, card, 1004)
 	check("the selected alternative returns on the same turn after compaction", chosen.predicted == B and chosen.buf.text == B)
 	Reply.clear(chosen)
@@ -1120,6 +1130,27 @@ do
 	Reply.draft(ui, card, 1011)
 	Reply.clear(chosen)
 	check("a rewind leaves no abandoned guesses under the edit", Reply.ghost(chosen) == nil)
+
+	local early = guessing(73, { A, C })
+	early.omp_session, early.guess_turn = "s", "old"
+	local pending = Reply.draft(ui, early, 1000)
+	early.guess_turn, early.prediction, early.guesses = nil, B, nil
+	Reply.draft(ui, early, 1001)
+	check("a live new ghost beats the previous saved answer", pending.predicted == B and Reply.guess_count(pending) == 0)
+	Reply.clear(pending)
+	early.guess_turn, early.prediction = "new", nil
+	Reply.draft(ui, early, 1002)
+	check("confirmation alone does not restore an unconfirmed guess", pending.buf.text == "" and Reply.ghost(pending) == nil)
+	local next_ui = new_ui()
+	next_ui.drafts["73"] = Reply.restore(Reply.dump(pending))
+	early.prediction, early.guess_turn = B, "later"
+	check("a reload never applies an early × to a later answer", Reply.draft(next_ui, early, 1003).predicted == B)
+	early.guess_turn = "new"
+	Reply.draft(ui, early, 1003)
+	check("the next live reading respects × before turn confirmation", pending.buf.text == "" and Reply.ghost(pending) == B)
+	early.guess_turn = nil
+	Reply.draft(ui, early, 1004)
+	check("an identical live guess before confirmation respects ×", pending.buf.text == "" and Reply.ghost(pending) == B)
 
 	-- No stepping while a guess is on its way: the send holds its text.
 	local flying = Reply.draft(ui, guessing(71, { A, B, C }), 1000)
@@ -1350,6 +1381,62 @@ do
 	Reply.take(draft, draft.flights[1].id)
 	check("take: and back, the reply goes as a reply", draft.buf.text == "and a reply" and Reply.console_refusal(draft, nil) == nil
 		and draft.flights[1].console.id == "c1", draft.buf.text)
+end
+
+for _, clear in { true, false } do
+	local ui = new_ui()
+	ui.cursor = {}
+	local a, b = agent(13), agent(14)
+	for _, card in { a, b } do
+		card.omp_session, card.guess_turn = "s", "answer"
+		card.prediction, card.guesses = "Apply", { "Apply", "Explain" }
+	end
+	Reply.draft(ui, a, 1000)
+	local new = Reply.draft(ui, b, 1001)
+	if clear then Reply.clear(new) else Reply.step_guess(new, 1) end
+	Reply.carry(ui, { agents = { b } }, { [13] = 14 }, function() return false end)
+	local kept = Reply.draft(ui, b, 1002)
+	check("a delayed restart keeps the new pane's choice", if clear then kept.buf.text == "" and Reply.ghost(kept) == "Explain" else kept.predicted == "Explain")
+end
+
+for _, focus in { true, false } do
+	local ui = new_ui()
+	ui.cursor = {}
+	local a, b = agent(13), agent(14)
+	for _, card in { a, b } do
+		card.omp_session, card.guess_turn = "s", "answer"
+		card.prediction, card.guesses = "Apply", { "Apply", "Explain" }
+	end
+	Reply.step_guess(Reply.draft(ui, a, 1000), 1)
+	if focus then ui.editing = b.pane end
+	local new = Reply.draft(ui, b, 1001)
+	if not focus then
+		Reply.step_guess(new, 1)
+		Reply.step_guess(new, 1)
+		Reply.draft(ui, b, 1002)
+	end
+	Reply.carry(ui, { agents = { b } }, { [13] = 14 }, function() return false end)
+	local kept = Reply.draft(ui, b, 1003)
+	check("a delayed move distinguishes focus from choosing the first guess",
+		if focus then kept.buf.text == "" and Reply.ghost(kept) == "Explain" else kept.predicted == "Apply")
+end
+
+for _, take in { true, false } do
+	local ui = new_ui()
+	ui.cursor = {}
+	local a, b = agent(13), agent(14)
+	a.omp_session, a.guess_turn = "s", "answer"
+	a.prediction, a.guesses = "Apply", { "Apply", "Explain" }
+	Reply.step_guess(Reply.draft(ui, a, 1000), 1)
+	b.prediction = "Apply"
+	if take then ui.editing = b.pane end
+	local new = Reply.draft(ui, b, 1001)
+	if take then Reply.key(new, { name = "tab" }) else Reply.clear(new) end
+	Reply.carry(ui, { agents = { b } }, { [13] = 14 }, function() return false end)
+	b.omp_session, b.guess_turn, b.guesses = "s", "answer", a.guesses
+	local kept = Reply.draft(ui, b, 1003)
+	check("the new pane's choice wins before its turn id arrives",
+		if take then kept.predicted == "Apply" else kept.buf.text == "" and Reply.ghost(kept) == "Apply")
 end
 
 -- A restart's move may arrive after you type in the new pane.

@@ -1925,9 +1925,9 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	for key, draft in ui.drafts do
 		local agent = listed[draft.pane]
 		if agent ~= nil then
-			local turn, choices = draft.guess_turn, draft.guesses
+			local turn, choices, blocked = draft.guess_turn, draft.guesses, draft.guess_blocked
 			Reply.draft(ui, agent, now)
-			if turn ~= draft.guess_turn or (turn ~= nil and choices ~= draft.guesses) then guesses_changed = true end
+			if turn ~= draft.guess_turn or (turn ~= nil and (choices ~= draft.guesses or blocked ~= draft.guess_blocked)) then guesses_changed = true end
 			Reply.lapse(draft)
 			-- Text typed just before Simul showed the console may be its answer.
 			if draft.private ~= true and Model.console_input(agent) ~= nil and not blank(Reply.typed(draft)) then draft.private = true end

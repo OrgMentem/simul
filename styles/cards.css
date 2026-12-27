@@ -28,21 +28,28 @@
 		width:1px;
 		pointer-events:none;
 	}
-	/* No thumb flash when a card opens. Tern flashes a scroller's thumb for 1.3 s
-	   (`sf-scroll-fa`) when it mounts, and again on each scroll, swapping `.fa`
-	   and `.fb` to replay it. A card opening does both: its text box mounts (the
-	   1px range above makes even a short one scrollable), or a dialog card's box,
-	   drawn while closed, takes the open card's first scroll (lib/v_prompt.luau,
-	   lib/scroll_memory.luau). `ar-z` starts when the card opens, as the
-	   rule starts to match, and keeps its name across the swap, so it plays once.
-	   It comes last, so it wins over Tern's animation. 1.31 s is just past the
-	   1.3 s flash: the flash of the first scroll starts about 30 ms after the
-	   card opens (roster.luau FRAME_MS), so its last 30 ms, under 10 %, may
-	   show. A key scroll (`.always`, lib/v_card.luau) still shows the thumb. */
-	& [data-role=ar-card-text].can:not(.always) {
-		& > .sf-scroll-bar {
-			&.fa > .sf-scroll-thumb { animation:sf-scroll-fa 1.3s linear, ar-z 1.31s linear; }
-			&.fb > .sf-scroll-thumb { animation:sf-scroll-fb 1.3s linear, ar-z 1.31s linear; }
+	/* Tern swaps fa and fb on scroll and pointer entry. Use one clock for
+	   the thumb and the marks. Hide both during the flash when a card opens,
+	   not when a jump replaces its text box. The hush keeps its name across
+	   the first scroll, which follows the mount by about one frame. */
+	& .ar-hist-e.is-stepped { --hz: none; }
+	& [data-role=ar-card-text].can {
+		&:has(> .sf-scroll-bar.fa) { --hf: ar-fa; }
+		&:has(> .sf-scroll-bar.fb) { --hf: ar-fb; }
+		& > .sf-scroll-bar > .sf-scroll-thumb, & > .sf-scroll-view > .ar-hist-marks {
+			/* Reduce Motion shortens the fade, not the time to tap. */
+			animation: var(--hf, none) .3s linear 1s backwards, var(--hz, ar-z) .01s linear 1.3s backwards;
+		}
+		/* The shared flash handles opacity. Do not fade the thumb twice. */
+		& > .sf-scroll-bar > .sf-scroll-thumb { transition-duration: 0s, 120ms, 120ms; }
+		/* A hold can outlast the flash. Pin its end frame too: Tern applies
+		   keyframes after the cascade. Keep a tap target until release. */
+		&:is(.always, :has(> .sf-scroll-bar:is(:hover, .held)), :has(.ar-hist-jump:is(:active, :focus-visible))),
+		&:not(html.tn-touch *):has(.ar-hist-marks:hover) {
+			--hi: 1; --hx: visible;
+			& > .sf-scroll-bar > .sf-scroll-thumb, & > .sf-scroll-view > .ar-hist-marks {
+				opacity: 1; visibility: visible;
+			}
 		}
 	}
 }
@@ -527,7 +534,19 @@ html.tn-phone .ar-app {
 		& > .ar-phead.sf-holds, &.ar-card > .sf-holds { -stencil-hold:auto; }
 	}
 }
-@keyframes ar-z { from, to { opacity:0; } }
+/* The last 300ms of Tern's sf-scroll-fa/b. Visibility takes the faded
+   buttons and their keyboard-preserving fields out of hit testing. */
+@keyframes ar-fa {
+	from, to { visibility: visible; }
+	from { opacity: 1; }
+	to { opacity: var(--hi, 0); }
+}
+@keyframes ar-fb {
+	from, to { visibility: visible; }
+	from { opacity: 1; }
+	to { opacity: var(--hi, 0); }
+}
+@keyframes ar-z { from, to { opacity: var(--hi, 0); visibility: var(--hx, hidden); } }
 /* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
 [data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb {
 	inset:2px 0 2px auto; z-index:2; background:none;

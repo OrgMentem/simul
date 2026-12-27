@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.2
+
+- Prompt marks stay in place when you click or tap them. They appear and fade with the scrollbar.
+
 ## Changes in 0.502.1
 
 - The Hindsight layer now refreshes other projects when one tag fails or takes too long. A warning shows which checks are incomplete. Simul keeps the last results if the whole bank fails.

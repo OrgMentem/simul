@@ -230,9 +230,10 @@ your message, the answers you gave in it, and omp's replies. The work between
 them is one line, such as **Worked 2m · 4 reads · 2 edits**; press it to see each
 step.
 
-On the right, short marks beside the scrollbar show roughly where your prompts
-start. Click or tap a mark to jump to that prompt. The longer mark shows the
-turn you are reading. As Simul loads older turns, their marks appear at the top.
+Scroll the card to see marks beside the scrollbar on the right. Each mark
+shows roughly where one of your prompts starts. Click or tap it to jump to
+that prompt. The marks stay in place as you jump and fade with the scrollbar.
+The longer mark shows the turn you are reading.
 
 While you read an older turn, a small pill at the lower edge of the text shows
 which one it is, such as **12/27**. Its arrows go to your turn before and after

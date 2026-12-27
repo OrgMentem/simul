@@ -215,8 +215,8 @@ do
 		#ticks == 1 and strip ~= nil and strip.c ~= nil and strip.c[1] ~= ticks[1] and strip.c[1].p.grow > 0)
 end
 
--- The scrollbar uses the same boundaries to place the marks and read the
--- one at the top. Two equally weighted old turns need not be equally tall.
+-- A click can improve the measured position without moving its target.
+-- Two equally weighted old turns need not be equally tall.
 do
 	local function pair(id: string, first: string, second: string, live: any?)
 		local own = live or ledger
@@ -235,7 +235,33 @@ do
 		local t = ticks(c)
 		return (t[1].p.grow + t[2].p.grow) / (t[1].p.grow + t[2].p.grow + t[3].p.grow)
 	end
-	local c = pair("reflow", "First", "Second")
+	local c = pair("taps", "First", "Second")
+	c.draw()
+	c.scroll(0, 1200)
+	c.settle()
+	c.scroll(1200, 2400)
+	local function starts()
+		local t = ticks(c)
+		return t[1].p.grow / (t[1].p.grow + t[2].p.grow + t[3].p.grow), newest_start(c)
+	end
+	local middle, last = starts()
+	for _, landing in { { 2, 330 }, { 1, 0 }, { 3, 1420 }, { 2, 330 } } do
+		local index, top = landing[1], landing[2]
+		press_mark(c, index)
+		local a, b = starts()
+		-- A resize can reach the screen before the first scroll report
+		-- of the replacement box. It must not undo the tap.
+		c.scroll(top, 2400, if index == 1 then 300 else 500)
+		local x, y = starts()
+		check("the marks stay put on the jump to prompt " .. index .. " and after the scroll report",
+			a == middle and b == last and x == middle and y == last and Fake.has_class(ticks(c)[index], "is-cur"))
+	end
+	c.scroll(365, 2400)
+	check("the highlight tracks the measured turn even if the mark is farther down", Fake.has_class(ticks(c)[2], "is-cur"))
+	c.scroll(0, 2400)
+	check("the highlight can still scroll back to the first prompt", Fake.has_class(ticks(c)[1], "is-cur"))
+
+	c = pair("reflow", "First", "Second")
 	c.draw()
 	c.scroll(0, 1200)
 	c.settle()
@@ -285,6 +311,16 @@ do
 	check("the first drag after unfolding a prompt can reach the previous turn",
 		Fake.has_class(ticks(c)[1], "is-cur") and math.abs(ticks(c)[1].p.grow - 1500) < 0.01)
 
+	c = pair("before-join", "First", "Second", { prompt = big, text = LONG, started = NOW - 600,
+		answers = { { question = "Ready?", answer = "Yes" } }, answers_at = NOW - 500 })
+	c.draw()
+	c.scroll(300, 1000)
+	local only = ticks(c)[1]
+	local before_join = press_mark(c, 1)
+	c.scroll(2000, 3400)
+	check("a tap before the join adds the original prompt without moving its mark",
+		has(began(before_join)[1], big) and #ticks(c) == 1 and ticks(c)[1].p.key == only.p.key and Fake.has_class(ticks(c)[1], "is-cur"))
+
 	c = pair("answered", "First", "Second", { prompt = big, text = LONG, started = NOW - 600,
 		answers = { { question = "Ready?", answer = "Yes" } }, answers_at = NOW - 500 })
 	c.draw()
@@ -295,10 +331,11 @@ do
 	check("the original prompt above an answer belongs to the newest mark",
 		newest_start(c) < 1700 / 3000 and Fake.has_class(ticks(c)[3], "is-cur"))
 
+	local original = newest_start(c)
 	press_mark(c, 3)
 	c.scroll(1600, 3000)
-	check("the newest mark jumps to the prompt before the answers and measures from there",
-		has(began(c.body)[1], big) and not has(began(c.body)[1], "Ready?") and math.abs(newest_start(c) - 1600 / 3000) < 0.001)
+	check("the newest mark stays put and jumps to the prompt before the answers",
+		has(began(c.body)[1], big) and not has(began(c.body)[1], "Ready?") and newest_start(c) == original)
 
 	c.path = "page.card7"
 	check("a move to another page keeps the original prompt above the answers in sight", has(began(c.draw())[1], big))
@@ -749,9 +786,74 @@ do
 	c.draw()
 	check("a long session draws the turns near its end", #turns(c.settle()) == V.JOIN)
 	local target = 300 - V.JOIN
+	local page = Fake.by_class(c.box, "ar-hist-tick")
 	local selected = press_mark(c, 1)
 	check("the first mark on a later page goes to its absolute turn, not turn one",
 		string.match(numbers(began(selected)[1]), "^" .. target .. " ") ~= nil and has(began(selected)[1], "Turn " .. target))
+	c.scroll(3900, 8800)
+	c.settle()
+	local same = Fake.by_class(c.box, "ar-hist-tick")
+	check("a tap on the first mark keeps the page of targets while older turns load",
+		#same == #page and same[1].p.key == page[1].p.key and same[#page].p.key == page[#page].p.key)
+	c.scroll(200, 8800)
+	check("scrolling to an earlier turn shows the marks above that page", Fake.by_class(c.box, "ar-hist-tick")[1].p.key ~= page[1].p.key)
+	for _, top in { 200, 2000, 3800, 3900 } do
+		c.act("hist-to", "7:300")
+		-- The old page ends at the bottom of both boxes. Once we know its
+		-- height, even a small flick past the boundary is distinguishable.
+		if top >= 3800 then c.scroll(2000, 4900) end
+		local placed = press_mark(c, 1)
+		if top >= 3800 then
+			local snap = Fake.by_key(placed, "from")
+			local mine = Fake.by_key(placed, "mine")
+			check("the newest reply keeps its own viewport below the jump to an older prompt",
+				has(snap, "Turn " .. target) and not has(snap, "Reply 300") and has(mine, "Reply 300")
+				and string.find(V.path(c.ui, 7, "body"), ".inner.mine", 1, true) ~= nil)
+		end
+		c.scroll(top, 8800)
+		local first = Fake.by_class(c.box, "ar-hist-tick")[1]
+		if top == 3900 then
+			check("a tap that lands on the measured page edge keeps the targets", first.p.key == page[1].p.key)
+		else
+			check("a first flick past the page edge shows earlier marks at " .. top .. " without a separate landing report",
+				first.p.key ~= page[1].p.key and c.ui.history.cards[7].at == nil)
+		end
+	end
+	local answered = card("LONG", { prompt = "Turn 300", started = NOW - 100, text = "Yes.",
+		answers = { { question = "Ready?", answer = "Yes" } }, answers_at = NOW - 50 }, source)
+	answered.draw()
+	answered.settle()
+	press_mark(answered, #Fake.by_class(answered.box, "ar-hist-jump"))
+	answered.path = "page.card7"
+	answered.draw()
+	answered.settle()
+	answered.scroll(4600, 4900)
+	local original_prompt = Fake.by_class(answered.box, "ar-hist-tick")[1]
+	press_mark(answered, 1)
+	-- The old viewport contained both the original prompt and answers.
+	answered.scroll(3900, 8900)
+	local selected_prompt = Fake.by_class(answered.box, "ar-hist-tick")[1]
+	check("the original prompt moving above the answers does not look like a flick",
+		selected_prompt.p.key == original_prompt.p.key and Fake.has_class(selected_prompt, "is-cur"))
+	local running = card("LONG", { prompt = "Turn 300", started = NOW - 100, text = "Reply 300" }, source)
+	running.agent.state, running.kind = "working", "ar-card-body ar-s-body"
+	running.draw()
+	running.settle()
+	running.scroll(2000, 4900)
+	local original = Fake.by_class(running.box, "ar-hist-tick")
+	press_mark(running, 1)
+	running.live.text = LONG
+	running.draw()
+	running.scroll(3900, 9400)
+	local grown = Fake.by_class(running.box, "ar-hist-tick")
+	check("reply growth before landing is not a swipe into the preceding page",
+		grown[1].p.key == original[1].p.key and Fake.has_class(grown[1], "is-cur") and grown[1].p.grow == original[1].p.grow)
+	c.act("hist-to", "7:150")
+	local old = Fake.by_class(c.box, "ar-hist-jump")
+	local act, value = string.match(Fake.act(old[#old]) :: string, "^([^=]+)=(.+)$")
+	c.act("hist-to", "7:149")
+	check("a late tap on a mark from a replaced page does not land beyond the text",
+		has(began(c.act(act, value))[1], "Turn 149"))
 	c.act("hist-to", "7:1")
 	local body = c.settle()
 	check("a jump to its first turn does not draw all that follows", #turns(body) <= V.JOIN + 3 and numbers(body) ~= "" and not has(body, "Turn 300"))
@@ -797,8 +899,30 @@ do
 	check("reading on releases the distant page without another jump", numbers(back) == "2 3 4 5 6" and back.p.key == recent.p.key and #many.scrolls == 0)
 	many.scroll(500, 6500)
 	check("scrolling back again can restore that page", has(many.settle(), "Reply 1"))
+	press_mark(many, 6)
+	check("jumping to a prompt leaves the heavy page out of the scroller", numbers(many.settle()) == "2 3 4 5 6")
+	check("the heavy prompt keeps its mark and loads when tapped", has(began(press_mark(many, 1))[1], "Reply 1"))
 	many.act("hist-to", "7:6")
 	check("a step also leaves the distant page out", numbers(many.settle()) == "2 3 4 5 6")
+
+	-- The previous page is large in bytes but short on screen. Code need
+	-- not wrap, so loading it must not look like a swipe back through it.
+	local wide = table.clone(heavy)
+	wide.turns, wide.pages = table.clone(heavy.turns), table.clone(heavy.pages)
+	wide.turns[1] = table.clone(heavy.turns[1])
+	wide.turns[1].page = "code"
+	wide.pages[1] = { id = "code", first = 1, last = 1, bytes = 21 * 1024 }
+	local code = { pages.p1[1], { k = "text", n = 1, id = "wide", full = true, text = "```\n" .. string.rep("x", 20480) .. "\n```" } }
+	local narrow = card("WIDE", { prompt = "Turn 7", started = NOW - 100, text = LONG },
+		{ session = "s1", index = wide, pages = setmetatable({ code = code, tail = {} }, { __index = pages }), wanted = {}, ran = true })
+	narrow.agent.state, narrow.kind = "working", "ar-card-body ar-s-body"
+	narrow.draw()
+	narrow.settle()
+	press_mark(narrow, 1)
+	narrow.scroll(195, 1800)
+	local wide_marks = Fake.by_class(narrow.box, "ar-hist-tick")
+	check("a long unwrapped line before the page cannot move the tapped mark",
+		wide_marks[1].p.key == "t2" and Fake.has_class(wide_marks[1], "is-cur") and has(narrow.body, string.rep("x", 200)))
 
 	-- The first page hits the byte limit, but its folded turns fit on screen.
 	local short = table.clone(index)
@@ -813,8 +937,13 @@ do
 	live.draw()
 	live.settle()
 	live.act("hist-to", "7:1")
+	press_mark(live, 1)
 	local first = live.settle()
 	check("folded history fills past the first byte limit without a drag", has(first, "Reply 5") and not has(first, "Reply 35"))
+	-- Only three marks were present when the first prompt was tapped.
+	-- The next page arrived before the first scroll.
+	live.scroll(2300, 3400)
+	check("scrolling into the forward join exposes the new targets", #Fake.by_class(live.box, "ar-hist-tick") > 3)
 	live.scroll(3100, 3400)
 	check("the final page joins without pulling the reader to the newest turn", has(live.settle(), "Reply 35") and live.box.c[1].p.stick == nil)
 	live.scroll(4100, 4400)

@@ -54,6 +54,9 @@ type Read = {
 	recovery: ("mismatch" | "retry" | "retried")?,
 }
 type Shown = { at: number?, msg: string?, id: string?, agent: C.Agent, detail: C.Detail?, over: boolean }
+-- A tap keeps this page of targets. The new snap point measures the text
+-- for tracking the reader, not for moving buttons under the pointer.
+type Strip = { first: number, last: number, heights: { [number]: number }, height: number?, padded: boolean }
 
 export type St = {
 	-- What the last render knew: your turns before the newest one; the newest one,
@@ -97,6 +100,8 @@ export type St = {
 	sizes: { [number]: number }, -- estimated heights of the turns in the scroller
 	wide: number?, measured: boolean?, -- viewport width; this box still has a valid measured turn boundary
 	marked: { turn: number, top: number, bottom: number }?, -- the reading mark and its interval in the text
+	strip: Strip?, -- positions held across taps on this page
+	padded: boolean?, -- the newest reply keeps its old viewport of space for this box
 	off: boolean?, free: boolean?, -- the box is not at its end; it lets go of it
 	away: boolean, touched: boolean?,
 	list: boolean, opened: boolean?, listed: boolean?, closed: number?, around: number?, -- the list; it just came; it told `at`; when a press beside it closed it; the turn it is drawn around
@@ -433,7 +438,7 @@ local function renew(st: St, at: number?, prompt: boolean?)
 	st.at, st.began, st.away = at, at ~= nil, at ~= nil and away_at(st, at)
 	if at == nil then st.pin = st.wants_pin end
 	st.from = at or total
-	st.back, st.measured, st.marked = nil, nil, nil
+	st.back, st.measured, st.marked, st.strip, st.padded = nil, nil, nil, nil, nil
 	st.folded = #st.side - 1
 	st.first, st.upto = math.ceil(st.from), if at == nil or at >= total then nil else math.floor(at) + SOON + 0.5
 	st.waits, st.room, st.more, st.joined, st.top, st.at_end, st.content, st.grew, st.off, st.free = false, nil, nil, nil, nil, nil, nil, nil, nil, nil
@@ -502,13 +507,19 @@ end
 -- For a step the text on both sides must exist before the first drag.
 -- It is the same bounded page as a join, without a delayed scroll or a
 -- dependency on the viewer reporting that it came to rest.
-local function begin(st: St, at: number?, dir: number?, prompt: boolean?)
-	renew(st, at, prompt)
+local function begin(st: St, at: number?, dir: number?, strip: Strip?)
+	renew(st, at, strip ~= nil)
 	local total = total_of(st)
 	-- At rest, open an unpinned turn at the top of its own box and join
 	-- older turns above it as on first open. A reveal can move the lane.
 	if st.began or st.cut ~= nil or st.pin then
+		-- The marks keep their positions, not the old page of text. A tap
+		-- can load any of those turns with the usual byte limit.
+		st.strip = strip
 		st.first = reach(st, math.min(total, st.first), -1)
+		-- Preserve a measured page's lower edge if we add text above it.
+		-- Keep this layout even after scrolling releases the targets.
+		st.padded = strip ~= nil and strip.padded and st.first < strip.first
 		-- The first turn needs no placement. Keep its automatic forward join:
 		-- a byte-heavy page of folded work can fit without a scroll report.
 		if st.from ~= 1 or st.upto == nil then
@@ -1334,6 +1345,7 @@ end
 -- What a draw finds changed since the last one: the index came, or a turn of yours.
 local function turned(st: St, total: number)
 	local had, comes = st.total, st.indexed == false and st.index ~= nil
+	if had ~= total then st.strip = nil end
 	if st.held ~= nil then
 		st.from, st.first, st.total = total, total, total -- (It is at rest, with no old turns.)
 		return
@@ -1423,6 +1435,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	local moves = if st.dir ~= 0 and ms() - st.begun < 300 then (if st.dir < 0 then " is-from-up" else " is-from-down") .. (if st.quick then " is-quick" else "") else ""
 	child.p.class = class .. " ar-hist-e" .. (if asks then " is-ask" else "") .. (if st.held ~= nil then " is-held" else "") .. moves
 	if st.land ~= nil then child.p.class ..= " is-landing" end
+	if st.began then child.p.class ..= " is-stepped" end
 
 	st.size = 0
 	local pane = agent.pane
@@ -1482,6 +1495,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	local ends = total - 0.5 -- the last place of the old turns
 	if st.upto ~= nil and st.upto >= ends then st.upto = nil end
 	local to = st.upto or ends
+	local padded = st.padded and to == ends and from < total and not asks and not sides
 	-- What the text began with can stand at the upper edge, however short it is: from
 	-- there on the text is in a part as high as its box at least. (Round a question a
 	-- part would give its fields other paths: there a mark reaches as far down.)
@@ -1508,7 +1522,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	if sides then lead, replies = since(ctx, st, agent, nodes) end
 	local function mine(list: { any }, whole: boolean)
 		local height = turn_height(#nodes, if detail ~= nil then #(detail.text or "") else 0)
-		if from == total then height = math.max(height, st.high or 0) end
+		if from == total or padded then height = math.max(height, st.high or 0) end
 		st.sizes[total] = height + (if opener ~= nil then st.opener or 0 else 0)
 		if asks then
 			for _, node in own_nodes(ctx, st, agent, nodes, st.n, false) do table.insert(list, node) end
@@ -1548,7 +1562,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 		if joined then part(out, st.first, from - 0.5, "join") end
 		start()
 		part(began, from, to, "old")
-		if to == ends then mine(began, true) end
+		if to == ends then mine(if padded then out else began, true) end
 	end
 	if from >= total or to == ends then table.move(replies, 1, #replies, #began + 1, began) end
 	-- (The old turns keep their own, `content`; what is new in this draw is here.)
@@ -1567,7 +1581,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	end
 	child.c = out
 	st.last_text, st.seen = { key = child.p.key, class = child.p.class, c = out }, child.p.key
-	st.nest = if asks then "" elseif sides then ".from.s" .. st.n else ".from.mine"
+	st.nest = if asks then "" elseif sides then ".from.s" .. st.n elseif padded then ".mine" else ".from.mine"
 end
 
 -- The path under its card of the open card's own texts, for a reveal. `box`:
@@ -1608,6 +1622,55 @@ local function mark_scales(st: St, total: number, last: number): (number, number
 	return start, before, turn_scale(st, start, last, tail + opener * before)
 end
 
+-- A running reply can grow. A jump to or from an answered prompt can
+-- put it inside or outside the viewport of space above the answers.
+-- Only use a shared end if both boxes have a fixed boundary.
+local function fixed_tail(st: St): boolean
+	return st.upto ~= nil or (not st.runs and not st.asks and #st.side == 0 and st.opener == nil)
+end
+
+-- Save the weights only on the first tap, before the new box resets its
+-- measurements. A page can include unmarked turns between your prompts.
+local function keep_strip(st: St): Strip
+	if st.strip ~= nil then return st.strip end
+	local total = total_of(st)
+	local last = math.floor(st.upto or total)
+	local start, before, after = mark_scales(st, total, last)
+	local heights = {}
+	for g = st.first, last do
+		heights[g] = (st.sizes[g] or 0) * (if g < start then before else after)
+	end
+	local height = if fixed_tail(st) and st.grew == nil and not st.waiting then st.content else nil
+	local padded = height ~= nil and (st.from == total or st.padded == true)
+	return { first = st.first, last = last, heights = heights, height = height, padded = padded }
+end
+
+-- Without a measurement, count only compact turns: a prompt, its
+-- byline, a reply and the gaps. A whole file can be one line of code.
+local function compact_height(st: St, first: number, last: number): number
+	local height = 0
+	for g = first, last do
+		height += math.min(5 * LINE, st.sizes[g] or 0)
+	end
+	return height
+end
+
+-- Tern reports only when scrolling stops. A flick straight after a tap
+-- can leave the page before that first report. If the two boxes share
+-- an end, the measured height of the old page locates its other end.
+local function outside_strip(st: St, strip: Strip, top: number, height: number, high: number): boolean
+	local first, last = st.first, math.floor(st.upto or total_of(st))
+	if first >= strip.first and last <= strip.last then return false end
+	if strip.height ~= nil and fixed_tail(st) then
+		if last == strip.last then return height - top > strip.height + 24 end
+		if first == strip.first then return top > strip.height + 24 end
+	end
+	-- Only give up the snap point if even a compact page puts it more
+	-- than a viewport away. Do not scale the prefix by a growing reply.
+	return top + high < compact_height(st, first, strip.first - 1)
+		or height - top + high < compact_height(st, strip.last + 1, last)
+end
+
 -- The strip sticks to the viewport inside the scroller, so a drag or wheel
 -- on a mark scrolls the text. Other writers take space but get no mark.
 local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
@@ -1621,19 +1684,26 @@ local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
 	if reading == nil and (st.grew ~= nil or st.content == nil) then
 		reading = if st.marked ~= nil and st.away then math.min(last, math.max(st.first, st.marked.turn)) else last
 	end
+	-- The reading position belongs to the text in the new box. Its edges
+	-- can differ from those of the page of buttons the reader tapped.
 	local marked, y, top = nil, 0, st.top or 0
-	local slots: { any }, gap = {}, 0
 	for g = st.first, last do
+		local height = (st.sizes[g] or 0) * (if g < start then before else after)
+		if reading == g or (reading == nil and (top + 0.5 < y + height or g == last)) then
+			marked = { turn = g, top = y, bottom = y + height }
+			break
+		end
+		y += height
+	end
+	local strip = st.strip
+	local slots: { any }, gap = {}, 0
+	local first = if strip ~= nil then strip.first else st.first
+	local finish = if strip ~= nil then strip.last else last
+	for g = first, finish do
 		local group = group_at(st, g)
 		local prompt = if group ~= nil then group.turn.who == "you" and Transcript.prefix(group.turn.head) == nil
 			else stream ~= nil and stream.prompt ~= nil and string.find(stream.prompt, "%S") ~= nil and by_you(stream)
-		local height = (st.sizes[g] or 0) * (if g < start then before else after)
-		-- Read from the same intervals that position the marks. Leaving a
-		-- pinned end does not mean leaving the running turn.
-		if reading == g or (reading == nil and marked == nil and (top + 0.5 < y + height or g == last)) then
-			marked = { turn = g, top = y, bottom = y + height }
-		end
-		y += height
+		local height = if strip ~= nil then strip.heights[g] else (st.sizes[g] or 0) * (if g < start then before else after)
 		if not prompt or (g == total and st.missing_prompt) then
 			if #slots == 0 then gap += height else slots[#slots].p.grow += height end
 			continue
@@ -2097,7 +2167,10 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
 	local landed = V.release_step(ui, agent.pane)
 	local reflow = high ~= st.high or wide ~= st.wide
-	if reflow then st.measured = nil end
+	if reflow then
+		st.measured = nil
+		if st.strip ~= nil then st.strip.height = nil end
+	end
 	st.wide = wide
 	if st.room ~= nil then
 		if top <= 0 then return true, false end
@@ -2126,17 +2199,26 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	-- The bottom of a partial page is not the end. Do not follow the
 	-- newest turn when the final page joins below the reader.
 	st.off = st.upto ~= nil or height - top > high + 1
-	local at, away = st.at, st.away
+	local at, away, strip = st.at, st.away, st.strip
 	if at ~= nil and not st.listed then
-		-- A jump to the first turn has no placement scroll: the first
-		-- report there is already a movement away from the top.
-		if st.at_end == nil then
-			st.at_end = if st.first == 1 and st.from == 1 then height else st.from_end
-			if st.began then st.measured = true end
+		if st.at_end == nil and strip ~= nil and outside_strip(st, strip, top, height, high) then
+			st.at = nil
+		else
+			-- A jump to the first turn has no placement scroll: the first
+			-- report there is already a movement away from the top.
+			if st.at_end == nil then
+				st.at_end = if st.first == 1 and st.from == 1 then height else st.from_end
+				if st.began then st.measured = true end
+			end
+			if math.abs((st.from_end :: number) - (st.at_end :: number)) > 24 then st.at = nil end
 		end
-		if math.abs((st.from_end :: number) - (st.at_end :: number)) > 24 then st.at = nil end
 	end
 	if st.at == nil and st.off then st.touched = true end
+	-- Expose newly joined turns when the reader scrolls into the next
+	-- page, not when a tap merely brought them into the buffer.
+	if strip ~= nil and st.at == nil and (resized or strip.first ~= st.first or strip.last ~= math.floor(st.upto or total_of(st))) then
+		st.strip = nil
+	end
 	-- As the styles show the pill.
 	st.away = if st.at ~= nil then away_at(st, st.at) else st.upto ~= nil or (st.from_end :: number) > (if st.pin then high else st.rest or high) + (if st.runs then 40 else 90)
 	-- The old prefix can go once we are well inside the measured text
@@ -2192,27 +2274,27 @@ end
 
 -- Goes to your turn `g` (a half more: to what agents sent after it), or moves the
 -- cut to it.
-local function go(st: St, h: Hands, g: number, prompt: boolean?)
+local function go(st: St, h: Hands, g: number, strip: Strip?)
 	local total = total_of(st)
 	g = math.clamp(g, 1, if #st.side > 0 then total + 0.5 else total)
 	if st.cut ~= nil then
 		local group = group_at(st, math.floor(g))
 		local cut = place_of(if group ~= nil then group.turn.n else st.n, 1)
 		unlist(st)
-		if cut == st.cut and not prompt then return end
+		if cut == st.cut and strip == nil then return end
 		local dir = if cut > st.cut then 1 else -1
 		cut_at(st, cut)
 		st.moved = true
-		begin(st, math.floor(g), dir, prompt)
+		begin(st, math.floor(g), dir, strip)
 		load(st, h, st.first, math.floor(st.upto or total))
 		return
 	end
 	local here, start = current(st)
-	if not prompt and g == total and not st.away and st.at == nil and start then unlist(st); return end -- it rests there
+	if strip == nil and g == total and not st.away and st.at == nil and start then unlist(st); return end -- it rests there
 	leave_question(h)
 	-- A line of the list opens what it goes to.
 	if g < total and g % 1 ~= 0 then st.open[math.floor(g) .. "-s"] = true end
-	begin(st, g, if g > here then 1 else -1, prompt)
+	begin(st, g, if g > here then 1 else -1, strip)
 	load(st, h, st.first, math.floor(st.upto or total))
 end
 
@@ -2330,14 +2412,18 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 		-- What you open stays under the pointer. (What came since your newest turn is below its start.)
 		-- Keep the step's boundary. The next report can already be a drag
 		-- away from it, not a fresh measurement of where the step landed.
-		st.free, st.touched, st.back = true, true, nil
+		st.free, st.touched, st.back, st.strip = true, true, nil, nil
 		if g == total_of(st) then
 			st.grew = if not st.asks then nil elseif st.began then "under" else "over"
 		else
 			st.grew = if g >= st.from then "under" else "over"
 		end
 	elseif act == "hist-to" or act == "hist-prompt" then
-		go(st, h, tonumber(rest) or 1, act == "hist-prompt")
+		local g = tonumber(rest) or 1
+		local strip = if act == "hist-prompt" then keep_strip(st) else nil
+		-- A tap from the previous box can arrive after a step.
+		if strip ~= nil and (g < strip.first or g > strip.last) then return end
+		go(st, h, g, strip)
 	elseif act == "hist-step" then
 		if total_of(st) == 1 and #st.side == 0 then return end
 		local g, start = current(st)

@@ -43,11 +43,16 @@
 			position: sticky; bottom: calc(100% - 1px); height: var(--hm); transform: translateY(100%);
 			margin: calc(-1 * var(--hm) - var(--hg) - 8px) -12px 8px 0;
 			align-self: flex-end; width: 12px; flex: none; z-index: 0; pointer-events: none;
-			display: none; flex-direction: column; overflow-anchor: none;
-			html.tn-touch & .ar-hist-jump { max-height: 24px; }
+			display: none; flex-direction: column; overflow-anchor: none; visibility: hidden;
+			/* The Mac pointer can cross the gaps from the scrollbar. Let it
+			   reveal the strip without making hidden buttons take clicks. */
+			&:not(html.tn-touch *)::before {
+				content: ''; position: absolute; inset: 0; visibility: visible; pointer-events: auto;
+			}
 			& > div { position: relative; flex-basis: 0; min-height: 0; }
 			& .ar-hist-jump {
 				position: absolute; top: 0; right: 0; width: 100%; height: 100%; max-height: 18px;
+				&:where(html.tn-touch *) { max-height: 24px; }
 				padding: 0; background: none; overflow: hidden; pointer-events: auto; cursor: pointer;
 				&::before { content: ''; position: absolute; right: 0; top: calc(50% - 1px); width: 5px; height: 2px; border-radius: 999px; background: var(--t3); }
 			}
@@ -129,6 +134,10 @@
 
 	/* What a text began with can stand at the upper edge: from there on it is as high as its box. */
 	& .ar-hist-from { display: flex; flex-direction: column; flex: none; gap: var(--hg); min-width: 0; min-height: 100%; & > * { position: relative; } }
+	/* When a jump adds older turns above a measured page, leave the
+	   viewport of space on the newest reply, not the new snap point. */
+	& .ar-hist-from:has(+ .ar-hist-mine) { min-height: 0; }
+	& .ar-hist-from + .ar-hist-mine { min-height: 100%; }
 	/* (With a question that is up to 32px more.) */
 	& .ar-hist-start { flex: none; height: 0; margin-bottom: calc(-1 * var(--hg)); pointer-events: none; }
 	/* A step scrolls only the new view to its one snap point. Tern adds
@@ -260,47 +269,49 @@
 	.sf-main[data-surface='plugin.simul.roster'] .ar-card :is(.ar-hist-e *, .ar-hist-pill, .ar-hist-pop, .ar-hist-takes, .ar-rwc-bar) { animation: none; }
 }
 /* The box's height, in steps of 32px. */
-@container (min-height: 96px) { .ar-hist-e .sf-scroll-view { --hv: 96px; } }
-@container (min-height: 128px) { .ar-hist-e .sf-scroll-view { --hv: 128px; } }
-@container (min-height: 160px) { .ar-hist-e .sf-scroll-view { --hv: 160px; } }
-@container (min-height: 192px) { .ar-hist-e .sf-scroll-view { --hv: 192px; } }
-@container (min-height: 224px) { .ar-hist-e .sf-scroll-view { --hv: 224px; } }
-@container (min-height: 256px) { .ar-hist-e .sf-scroll-view { --hv: 256px; } }
-@container (min-height: 288px) { .ar-hist-e .sf-scroll-view { --hv: 288px; } }
-@container (min-height: 320px) { .ar-hist-e .sf-scroll-view { --hv: 320px; } }
-@container (min-height: 352px) { .ar-hist-e .sf-scroll-view { --hv: 352px; } }
-@container (min-height: 384px) { .ar-hist-e .sf-scroll-view { --hv: 384px; } }
-@container (min-height: 416px) { .ar-hist-e .sf-scroll-view { --hv: 416px; } }
-@container (min-height: 448px) { .ar-hist-e .sf-scroll-view { --hv: 448px; } }
-@container (min-height: 480px) { .ar-hist-e .sf-scroll-view { --hv: 480px; } }
-@container (min-height: 512px) { .ar-hist-e .sf-scroll-view { --hv: 512px; } }
-@container (min-height: 544px) { .ar-hist-e .sf-scroll-view { --hv: 544px; } }
-@container (min-height: 576px) { .ar-hist-e .sf-scroll-view { --hv: 576px; } }
-@container (min-height: 608px) { .ar-hist-e .sf-scroll-view { --hv: 608px; } }
-@container (min-height: 640px) { .ar-hist-e .sf-scroll-view { --hv: 640px; } }
-@container (min-height: 672px) { .ar-hist-e .sf-scroll-view { --hv: 672px; } }
-@container (min-height: 704px) { .ar-hist-e .sf-scroll-view { --hv: 704px; } }
-@container (min-height: 736px) { .ar-hist-e .sf-scroll-view { --hv: 736px; } }
-@container (min-height: 768px) { .ar-hist-e .sf-scroll-view { --hv: 768px; } }
-@container (min-height: 800px) { .ar-hist-e .sf-scroll-view { --hv: 800px; } }
-@container (min-height: 832px) { .ar-hist-e .sf-scroll-view { --hv: 832px; } }
-@container (min-height: 864px) { .ar-hist-e .sf-scroll-view { --hv: 864px; } }
-@container (min-height: 896px) { .ar-hist-e .sf-scroll-view { --hv: 896px; } }
-@container (min-height: 928px) { .ar-hist-e .sf-scroll-view { --hv: 928px; } }
-@container (min-height: 960px) { .ar-hist-e .sf-scroll-view { --hv: 960px; } }
-@container (min-height: 992px) { .ar-hist-e .sf-scroll-view { --hv: 992px; } }
-@container (min-height: 1024px) { .ar-hist-e .sf-scroll-view { --hv: 1024px; } }
-@container (min-height: 1056px) { .ar-hist-e .sf-scroll-view { --hv: 1056px; } }
-@container (min-height: 1088px) { .ar-hist-e .sf-scroll-view { --hv: 1088px; } }
-@container (min-height: 1120px) { .ar-hist-e .sf-scroll-view { --hv: 1120px; } }
-@container (min-height: 1152px) { .ar-hist-e .sf-scroll-view { --hv: 1152px; } }
-@container (min-height: 1184px) { .ar-hist-e .sf-scroll-view { --hv: 1184px; } }
-@container (min-height: 1216px) { .ar-hist-e .sf-scroll-view { --hv: 1216px; } }
-@container (min-height: 1248px) { .ar-hist-e .sf-scroll-view { --hv: 1248px; } }
-@container (min-height: 1280px) { .ar-hist-e .sf-scroll-view { --hv: 1280px; } }
-@container (min-height: 1312px) { .ar-hist-e .sf-scroll-view { --hv: 1312px; } }
-@container (min-height: 1344px) { .ar-hist-e .sf-scroll-view { --hv: 1344px; } }
-@container (min-height: 1376px) { .ar-hist-e .sf-scroll-view { --hv: 1376px; } }
-@container (min-height: 1408px) { .ar-hist-e .sf-scroll-view { --hv: 1408px; } }
-@container (min-height: 1440px) { .ar-hist-e .sf-scroll-view { --hv: 1440px; } }
-@container (min-height: 1472px) { .ar-hist-e .sf-scroll-view { --hv: 1472px; } }
+.ar-hist-e .sf-scroll-view {
+	@container (min-height: 96px) { --hv: 96px; }
+	@container (min-height: 128px) { --hv: 128px; }
+	@container (min-height: 160px) { --hv: 160px; }
+	@container (min-height: 192px) { --hv: 192px; }
+	@container (min-height: 224px) { --hv: 224px; }
+	@container (min-height: 256px) { --hv: 256px; }
+	@container (min-height: 288px) { --hv: 288px; }
+	@container (min-height: 320px) { --hv: 320px; }
+	@container (min-height: 352px) { --hv: 352px; }
+	@container (min-height: 384px) { --hv: 384px; }
+	@container (min-height: 416px) { --hv: 416px; }
+	@container (min-height: 448px) { --hv: 448px; }
+	@container (min-height: 480px) { --hv: 480px; }
+	@container (min-height: 512px) { --hv: 512px; }
+	@container (min-height: 544px) { --hv: 544px; }
+	@container (min-height: 576px) { --hv: 576px; }
+	@container (min-height: 608px) { --hv: 608px; }
+	@container (min-height: 640px) { --hv: 640px; }
+	@container (min-height: 672px) { --hv: 672px; }
+	@container (min-height: 704px) { --hv: 704px; }
+	@container (min-height: 736px) { --hv: 736px; }
+	@container (min-height: 768px) { --hv: 768px; }
+	@container (min-height: 800px) { --hv: 800px; }
+	@container (min-height: 832px) { --hv: 832px; }
+	@container (min-height: 864px) { --hv: 864px; }
+	@container (min-height: 896px) { --hv: 896px; }
+	@container (min-height: 928px) { --hv: 928px; }
+	@container (min-height: 960px) { --hv: 960px; }
+	@container (min-height: 992px) { --hv: 992px; }
+	@container (min-height: 1024px) { --hv: 1024px; }
+	@container (min-height: 1056px) { --hv: 1056px; }
+	@container (min-height: 1088px) { --hv: 1088px; }
+	@container (min-height: 1120px) { --hv: 1120px; }
+	@container (min-height: 1152px) { --hv: 1152px; }
+	@container (min-height: 1184px) { --hv: 1184px; }
+	@container (min-height: 1216px) { --hv: 1216px; }
+	@container (min-height: 1248px) { --hv: 1248px; }
+	@container (min-height: 1280px) { --hv: 1280px; }
+	@container (min-height: 1312px) { --hv: 1312px; }
+	@container (min-height: 1344px) { --hv: 1344px; }
+	@container (min-height: 1376px) { --hv: 1376px; }
+	@container (min-height: 1408px) { --hv: 1408px; }
+	@container (min-height: 1440px) { --hv: 1440px; }
+	@container (min-height: 1472px) { --hv: 1472px; }
+}

@@ -266,6 +266,14 @@ do
 	check("the moved card keeps its key in the new lane", working ~= nil and working.p.motionKey == "agent:101")
 	check("the successor opens in the old lane at once", Fake.has_class(Fake.by_key(root, "a104"), "is-open"))
 
+	local followed = context(101)
+	followed.open_path = C.path_card("needs", 101)
+	Carousel.decorate(cs, followed, 100)
+	Lanes.render(followed)
+	followed.list, followed.ui.lane, followed.open_path = moved, "working", C.path_card("working", 101)
+	Carousel.decorate(cs, followed, 200)
+	check("the open card glides to a new lane even though its text box changes", Lanes.render(followed).p.transition == "layout")
+
 	-- A card's own entrance or exit (cards.css keyframes) draws without the
 	-- transition, so one node never moves two ways at once; a close its undo
 	-- time holds out of the lane is not drawn, so the cards round it glide.

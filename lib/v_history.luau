@@ -1850,6 +1850,15 @@ function V.after(h: Hands, path: string?, body: any)
 	end)
 end
 
+-- A key can take the box back to its top before Tern reports the step.
+-- Drop the snap point before scrolling, or the next key can hit it again.
+function V.release_step(ui: any, pane: number): boolean
+	local st = if ui.history ~= nil then ui.history.cards[pane] else nil
+	if st == nil or st.land ~= false then return false end
+	st.land = nil
+	return true
+end
+
 -- The text of box `id` came to rest. Whether it is this view's, and whether to draw again.
 function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, boolean)
 	local st = store(ui).cards[agent.pane]
@@ -1857,8 +1866,7 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	local own = if st ~= nil and st.box ~= nil and st.path ~= nil then st.path .. "." .. st.box .. ".inner" else nil
 	if st == nil or own == nil or string.sub(id, -#own) ~= own then return false, false end
 	local top, height, high = value.top, value.content.h, value.view.h
-	local landed = st.land == false
-	if landed then st.land = nil end
+	local landed = V.release_step(ui, agent.pane)
 	if st.room ~= nil then
 		if top <= 0 then return true, false end
 		if st.top == nil and st.upto == nil then

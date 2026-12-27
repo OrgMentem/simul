@@ -143,6 +143,16 @@ function Cases.run(R)
 	key("up", { alt = true, shift = true })
 	check("⇧⌥↑ goes to your turn before", box().at == 3 and box().began)
 	check("a step does not animate the surrounding cards", Fake.by_key(shown, "lanes").p.transition == nil)
+	-- No scroll report between the step and the page keys, even on repeat
+	-- when the bar is already lit and a key normally needs no render.
+	for _, g in { 2, 3 } do
+		act("hist-to", "101:" .. g)
+		draw()
+		check("the step has a snap point for turn " .. g, #Fake.by_class(shown, "is-landing") == 1)
+		H.block.key(roster, { name = "up", alt = true }, H.cx)
+		check("Page Up releases the snap point before repeat on turn " .. g, #Fake.by_class(shown, "is-landing") == 0)
+		H.block.key(roster, { name = "up", alt = true }, H.cx)
+	end
 	key("escape")
 	check("esc goes back to your newest turn, and the card stays open", not box().began and ui.open == 101)
 	key("escape")

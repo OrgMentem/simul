@@ -568,14 +568,20 @@ export function watchRefresh(t: Tree, wait: (signal: AbortSignal) => Promise<voi
 		.catch(() => {});
 }
 
-/** `/new`: dev/spheres/design-history.md §6. The tree goes back to the start allow and deny. */
+/**
+ * `/new`: dev/spheres/design-history.md §6. The tree goes back to the start allow and deny, unless another
+ * session still uses it: a live child, or another main session of an ACP host.
+ */
 export function reset(t: Tree): Promise<void> {
 	return run(t, async () => {
 		const start = t.state.start;
-		// R6: a child that outlives /new would get the start allowances back. Keep the tree narrow then.
-		const live = [...t.sessions.values()].filter(e => !e.main).map(e => e.id);
+		// R6: a child that outlives /new would get the start allowances back, and another main session would
+		// lose the denies its folder added when it joined. Keep the tree narrow then.
+		const sessions = [...t.sessions.values()];
+		const shared = sessions.filter(e => e.main).length > 1;
+		const live = sessions.filter(e => shared || !e.main).map(e => e.id);
 		if (live.length || t.pending.size) {
-			t.trace("reset", { kept: live.length ? `children still live: ${live.join(", ")}` : "a model switch has not settled" });
+			t.trace("reset", { kept: live.length ? `sessions still live: ${live.join(", ")}` : "a model switch has not settled" });
 			return;
 		}
 		const plan = replaceOrBreak(t, start.allow, start.deny);

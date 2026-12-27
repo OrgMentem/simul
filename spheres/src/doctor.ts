@@ -1,10 +1,34 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { awaitProcessSignals, refresh, stop, track } from "./procs.ts";
+import { awaitProcessSignals, ProcessSignalTimeout, refresh, stop, track, withSignalCleanup } from "./procs.ts";
 import { type RpcResult, rpcSession } from "./rpc.ts";
 import { scratchEnv } from "./scratch-env.ts";
 import { launchEnv } from "./why-cli.ts";
+
+// A wrapper can stall, or exit while a child still holds its pipes open. Bound
+// both the process and its output, and stop only the tracked probe tree.
+async function probe(omp: string, args: string[], ms: number, options: { cwd?: string; env?: Record<string, string>; stderr: "pipe" | "ignore" }, signal?: AbortSignal) {
+	const proc = Bun.spawn([omp, ...args], { ...options, stdin: "ignore", stdout: "pipe" });
+	try {
+		track(proc.pid);
+		return await awaitProcessSignals(`${omp} ${args.join(" ")}`, {
+			exit: proc.exited,
+			stdout: new Response(proc.stdout).text(),
+			stderr: proc.stderr ? new Response(proc.stderr).text() : Promise.resolve(""),
+		}, ms, signal);
+	} catch (error) {
+		if (error instanceof ProcessSignalTimeout) return null;
+		throw error;
+	} finally {
+		await stop(proc.pid, 0);
+		if (proc.exitCode === null && proc.signalCode === null) proc.kill("SIGKILL");
+	}
+}
+
+export function doctorVersion(omp: string, timeout: number) {
+	return withSignalCleanup(signal => probe(omp, ["--version"], Math.min(10_000, Math.ceil(timeout * 1000)), { stderr: "pipe" }, signal));
+}
 
 export interface DoctorOptions {
 	/** The extension file under test; linked into the scratch agent folder. */
@@ -59,12 +83,23 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 	if (!script) throw new Error("doctor cannot make a terminal: `script` is not on PATH");
 	// util-linux takes the command as one shell string (`-c`); BSD script, which has no `--version`, takes it
 	// after the file.
-	const utilLinux = Bun.spawnSync([script, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 }).stdout.toString().includes("util-linux");
+	const utilLinux = Bun.spawnSync([script, "--version"], { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000, killSignal: "SIGKILL" }).stdout.toString().includes("util-linux");
 	if (!utilLinux && process.platform === "linux") throw new Error(`doctor cannot make a terminal: ${script} is not util-linux \`script\``);
 	// util-linux runs the string with $SHELL, whose startup files could replace the scratch variables: /bin/sh
 	// reads none. The string names omp by a variable, so no path needs quoting.
 	const terminal = utilLinux ? `SHELL=/bin/sh "$1" -q -c 'exec "$SIMUL_SPHERES_DOCTOR_OMP" --no-session' /dev/null` : `"$1" -q /dev/null "$2" --no-session`;
-	const root = fs.mkdtempSync(path.join(o.tmp, "simul-spheres-doctor-"));
+	return withSignalCleanup(async signal => {
+		const root = fs.mkdtempSync(path.resolve(o.tmp, "simul-spheres-doctor-"));
+		try {
+			return await runDoctor(o, root, script, terminal, signal);
+		} finally {
+			if (o.keep) o.log(`scratch: ${root}`);
+			else fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+}
+
+async function runDoctor(o: DoctorOptions, root: string, script: string, terminal: string, signal: AbortSignal): Promise<DoctorResult> {
 	const tag = path.basename(root).slice(-6).toLowerCase().replace(/[^a-z0-9]/g, "x");
 	const skill = `doctor-skill-${tag}`;
 	const rule = `doctor-rule-${tag}`;
@@ -79,13 +114,13 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 	fs.mkdirSync(d("domain", ".agents", "skills", skill));
 	fs.writeFileSync(d("domain", ".agents", "skills", skill, "SKILL.md"), `---\nname: ${skill}\ndescription: simul doctor skill ${skill}. Use for nothing.\n---\n\n# ${skill}\n`);
 	fs.writeFileSync(d("domain", ".agents", "rules", `${rule}.md`), `---\nalwaysApply: true\n---\n${rule}: simul doctor rule. It asks for nothing.\n`);
-	fs.writeFileSync(d("mcp-marker.sh"), `#!/bin/sh\necho "$1" >> "${d("markers.txt")}"\nexec cat >/dev/null\n`);
+	fs.writeFileSync(d("mcp-marker.sh"), `#!/bin/sh\necho "$1" >> "\${0%/*}/markers.txt"\nexec cat >/dev/null\n`);
 	fs.chmodSync(d("mcp-marker.sh"), 0o755);
 	fs.writeFileSync(d("domain", ".agents", "mcp.json"), `${JSON.stringify({ mcpServers: { "doctor-mcp": { command: d("mcp-marker.sh"), args: ["doctor-mcp"] } } }, null, 2)}\n`);
 	// The bundle's extension module: omp's discovery does not list the bundle, so only the extension binds it.
 	fs.writeFileSync(d("domain", ".agents", "doctor-module.ts"), `import * as fs from "node:fs";\nexport default function () {\n\tfs.appendFileSync(${JSON.stringify(d("module-marker.txt"))}, "bound\\n");\n}\n`);
 	// The work folder is a git repo, so omp's own project discovery stops there and only the extension can attach the bundle.
-	Bun.spawnSync(["git", "init", "-q", d("domain", "work")]);
+	Bun.spawnSync(["git", "init", "-q", d("domain", "work")], { timeout: 10_000, killSignal: "SIGKILL" });
 	fs.writeFileSync(d("config", "simul", "spheres.json"), `${JSON.stringify({ version: 2, owner: "tools", spheres: [{ name: "doctor", projects_folder: d("domain") }] }, null, 2)}\n`);
 
 	const made = scratchEnv(d("agent"));
@@ -119,11 +154,12 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 		const proc = Bun.spawn(["sh", "-c", `sleep "$0" | ${terminal}`, String(o.timeout + 5), script, o.omp], { cwd: d("domain", "work"), env: { ...launchEnv, SIMUL_SPHERES_DOCTOR_OMP: o.omp }, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
 		// The shell, `sleep`, `script` and omp (in its own terminal session): each is recorded while it runs and
 		// stopped by its process id (src/procs.ts), also on a throw and on SIGINT or SIGTERM of the CLI.
-		track(proc.pid);
 		let launch: Launch = { skill: false, rule: false, mcp: false, module: false, seconds: 0 };
 		try {
+			track(proc.pid);
 			while (Date.now() - started < o.timeout * 1000) {
 				await Bun.sleep(250);
+				signal.throwIfAborted();
 				refresh();
 				const seen = fs.existsSync(d("observe.jsonl")) ? fs.readFileSync(d("observe.jsonl"), "utf8") : "";
 				const line = seen.split("\n").filter(Boolean).map(l => JSON.parse(l)).find(x => x.agent?.kind === "main");
@@ -131,10 +167,13 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 				if (line && launch.mcp && launch.module) break;
 			}
 		} finally {
-			await stop(proc.pid);
-			await stopDaemon(o.omp, launchEnv, d("domain", "work"));
+			try {
+				await stop(proc.pid);
+			} finally {
+				await stopDaemon(o.omp, launchEnv, d("domain", "work"));
+			}
 		}
-		await awaitProcessSignals(`script ${o.omp}`, { exit: proc.exited }, 5000);
+		await awaitProcessSignals(`script ${o.omp}`, { exit: proc.exited }, 5000, signal);
 		launches.push(launch);
 		o.log(`launch ${i}: skill ${launch.skill ? "yes" : "no"}, rule ${launch.rule ? "yes" : "no"}, mcp ${launch.mcp ? "yes" : "no"}, module ${launch.module ? "yes" : "no"} (${launch.seconds.toFixed(1)} s)`);
 	}
@@ -151,20 +190,20 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
 			args: ["--no-session"],
 			commands: [{ id: "new", type: "new_session" }],
 			stages: [{ after: seen => "new" in seen.responses, commands: [{ id: "observe", type: "prompt", message: "/observe" }] }],
-			done: () => commandLine() !== undefined,
+			done: () => signal.aborted || commandLine() !== undefined,
 			timeoutMs: o.timeout * 1000,
 			settleMs: 0,
 		});
 	} finally {
 		await stopDaemon(o.omp, rpcEnv, d("domain", "work"));
 	}
+	signal.throwIfAborted();
 	const ruleAfterNew = commandLine()?.skills?.[rule] === true;
 	const why = ruleAfterNew ? "" : ` (ready ${r.ready ? "yes" : "no"}, closed ${r.eof ? "yes" : "no"}, timed out ${r.timedOut ? "yes" : "no"}, observed ${commandLine() ? "yes" : "no"}; ${r.stderr.trim().split("\n").slice(-2).join(" | ")})`;
 	o.log(`after /new: rule ${ruleAfterNew ? "yes" : "no"}${why}`);
 	const ok = launches.every(l => l.skill && l.rule && l.mcp && l.module) && ruleAfterNew;
 	// omp exits on the hangup of its terminal; give it time to close agent.db before the folder goes.
 	await Bun.sleep(1500);
-	if (!o.keep) fs.rmSync(root, { recursive: true, force: true });
 	return { ok, root, launches, ruleAfterNew };
 }
 
@@ -175,13 +214,18 @@ export async function doctor(o: DoctorOptions): Promise<DoctorResult> {
  * none runs there.
  */
 async function stopDaemon(omp: string, env: Record<string, string>, cwd: string): Promise<void> {
-	const r = Bun.spawnSync([omp, "ps", "--json"], { cwd, env, stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+	// Only stdout carries the PID. A wrapper's helper can keep stderr open after the wrapper exits.
+	const r = await probe(omp, ["ps", "--json"], 10_000, { cwd, env, stderr: "ignore" });
+	if (r?.exit !== 0) return;
 	let pid: unknown;
 	try {
-		pid = JSON.parse(r.stdout.toString()).daemon?.pid;
+		pid = JSON.parse(r.stdout).daemon?.pid;
 	} catch {}
-	if (typeof pid !== "number") return;
-	track(pid);
-	await stop(pid);
+	if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid || pid === process.ppid) return;
+	try {
+		track(pid);
+	} finally {
+		await stop(pid);
+	}
 }
 

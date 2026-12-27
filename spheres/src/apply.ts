@@ -49,7 +49,7 @@ function getByPath(obj: unknown, segments: readonly string[]): unknown {
 export class Overrides {
 	#captured = new Map<string, Captured>();
 	/**
-	 * The settings that hold a write of ours, in first-write order: the value in force, and the `before` of the
+	 * The settings that hold a write of ours or whose restore failed, in first-write order: the value written, and the `before` of the
 	 * first write since the last restore (dev/spheres/design-history.md "See the policy" §2). A record; no decision reads `before`.
 	 */
 	#current = new Map<string, Write>();
@@ -88,7 +88,10 @@ export class Overrides {
 		return [...this.#current.values()].map(w => ({ ...w }));
 	}
 
-	/** Take back every write, last first. Collects errors and throws the first after trying all. */
+	/**
+	 * Take back every write, last first. Tries all, then throws the first error. A setting whose restore failed
+	 * stays recorded, so a later undo tries it again.
+	 */
 	undo(): void {
 		let first: unknown;
 		for (const id of [...this.#current.keys()].reverse()) {
@@ -99,11 +102,11 @@ export class Overrides {
 					c.handle.pinDefault(this.settings);
 				} else if (c.had) c.handle.override(this.settings, structuredClone(c.value));
 				else c.handle.clearOverride(this.settings);
+				this.#current.delete(id);
 			} catch (e) {
 				first ??= e;
 			}
 		}
-		this.#current.clear();
 		if (first !== undefined) throw first;
 	}
 
@@ -152,6 +155,9 @@ export class Overrides {
 				for (const [id, c] of this.#captured) {
 					const want = earlier.has(id) ? earlier.get(id) : c.had ? c.value : undefined;
 					if (!Bun.deepEquals(getByPath(layer, c.handle.segments), want)) restored = false;
+					// A new write that was refused, as was its restore, left the baseline: there is nothing to take back,
+					// and a later failed replacement must not write it as an earlier policy.
+					else if (!earlier.has(id) && c.soft === (c.had && !this.settings.hasRuntimeOverride(c.handle as never))) this.#current.delete(id);
 				}
 			} catch {
 				restored = false;

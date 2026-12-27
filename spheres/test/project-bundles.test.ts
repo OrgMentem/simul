@@ -84,6 +84,28 @@ test("a symlink between two spellings of a project keeps its place at startup an
 	} finally { f.close(); }
 }, HANG_MS);
 
+test("a worktree inherits a project through a link in the primary checkout, including below a missing folder", () => {
+	const f = fixture();
+	try {
+		const policy = { version: 2, spheres: [], projects: { "~/ap/src": { bundles: ["~/a"], deny: ["Off"] } }, lists: { Off: { items: ["mcp:test"] } } };
+		json(f.policy, policy);
+		const gitdir = f.rel("ap/.git/worktrees/branch"), project = f.rel("ap/real");
+		fs.mkdirSync(project);
+		fs.symlinkSync("real", f.rel("ap/src"));
+		fs.mkdirSync(f.rel("branch/src"), { recursive: true });
+		write(f.rel("branch/.git"), `gitdir: ${gitdir}\n`);
+		write(path.join(gitdir, "commondir"), "../..\n");
+		for (const folder of ["ap/src", "branch/src", "branch/src/missing/deep"]) {
+			expect(startup(f, policy, f.rel(folder)).plan.sources.bundles).toEqual([{ path: f.a, project }]);
+			expect(cli(f, ["which", f.rel(folder), "--json"])).toMatchObject({ project_bundles: [f.a], project_deny: ["Off"] });
+		}
+		fs.rmSync(gitdir, { recursive: true });
+		const { plan, writes } = startup(f, policy, f.rel("branch/src/missing/deep"));
+		expect(plan.bundles).toEqual([]);
+		expect(writes.disabledExtensions).toEqual(["mcp:test"]);
+	} finally { f.close(); }
+}, HANG_MS);
+
 test("a verified worktree inherits the project bundle, but a stale gitdir keeps only the deny", () => {
 	const f = fixture();
 	try {
@@ -170,6 +192,16 @@ test("scan, reach and refresh keep project-only roots and notice a changed alias
 		fs.mkdirSync(checkout, { recursive: true });
 		json(f.rel("state/ovnfs/state.json"), { bases: [{ id: "base", dir: f.bProject }], checkouts: [{ name: "topic", base: "base" }] });
 		expect(cli(f, ["which", checkout, "--json"]).project_bundles).toContain(f.a);
+		const explanation = cli(f, ["explain", checkout]);
+		expect(explanation).toContain(`anchor 2  ${f.rel("bp/src")}`);
+		expect(explanation).not.toContain("no second anchor");
+		// A linked source adds its primary checkout after the source itself.
+		const gitdir = f.rel("ap/.git/worktrees/topic");
+		write(f.rel("bp/.git"), `gitdir: ${gitdir}\n`);
+		write(path.join(gitdir, "commondir"), "../..\n");
+		const linked = cli(f, ["explain", checkout]);
+		expect(linked).toContain(`anchor 2  ${f.rel("bp/src")}`);
+		expect(linked).toContain(`anchor 3  ${f.rel("ap/src")}`);
 	} finally { f.close(); }
 }, HANG_MS);
 

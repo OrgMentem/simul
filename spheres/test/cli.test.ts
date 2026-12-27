@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { canonicalPath } from "../src/index.ts";
+import { startOnce } from "./start-once.ts";
 
 const cli = path.resolve(import.meta.dir, "../../bin/simul");
 
@@ -83,11 +84,41 @@ test("import merges a null-root sphere by its first folder and keeps its numeric
 	}]);
 }));
 
+test.each(["doctor", "why"])("%s refuses unbounded timeouts before starting omp", command => scratch(async (dir, _file, env) => {
+	const omp = path.join(dir, "omp");
+	const ran = path.join(dir, "ran");
+	fs.writeFileSync(omp, '#!/bin/sh\ntouch "$RAN"\nexit 1\n', { mode: 0o755 });
+	for (const value of ["Infinity", "1e308", "0", "NaN"]) {
+		const r = Bun.spawnSync([cli, command, "--timeout", value], { cwd: dir, env: { ...env, PATH: `${dir}:${env.PATH}`, RAN: ran } });
+		expect(r.exitCode).toBe(2);
+		expect(r.stderr.toString()).toContain("--timeout");
+	}
+	expect(fs.existsSync(ran)).toBe(false);
+}));
+
+test("doctor stops a stalled version check before it starts a launch", () => scratch(async (dir, _file, env) => {
+	const omp = path.join(dir, "omp");
+	fs.writeFileSync(omp, `#!/bin/sh
+[ "$1" = --version ] || exit 1
+[ -n "$STALL_VERSION" ] || exit 0
+trap '' TERM
+exec /bin/sleep 60
+`, { mode: 0o755 });
+	startOnce(omp);
+	const r = Bun.spawnSync([cli, "doctor", "--timeout", "0.5", "--tmp", dir], {
+		env: { ...env, PATH: `${dir}:${env.PATH}`, STALL_VERSION: "1" }, timeout: 15_000, killSignal: "SIGKILL",
+	});
+	expect(r.exitCode).toBe(1);
+	expect(r.stdout.toString()).toContain("omp --version timed out");
+	expect(r.stdout.toString()).not.toContain("launch 1");
+}), 30_000);
+
 test("doctor says that omp does not run, with its error", () => scratch(async (dir, _file, env) => {
 	const omp = path.join(dir, "bin", "omp");
 	fs.mkdirSync(path.dirname(omp), { recursive: true });
-	fs.writeFileSync(omp, "#!/bin/sh\necho 'error: cannot load native addon' >&2\nexit 1\n", { mode: 0o755 });
-	const result = Bun.spawnSync([cli, "doctor", "--timeout", "1", "--tmp", dir], { env: { ...env, PATH: `${path.dirname(omp)}:${env.PATH}` } });
+	fs.writeFileSync(omp, "#!/bin/sh\n[ \"$FAIL_VERSION\" = 1 ] || exit 0\necho 'error: cannot load native addon' >&2\nexit 1\n", { mode: 0o755 });
+	startOnce(omp);
+	const result = Bun.spawnSync([cli, "doctor", "--timeout", "1", "--tmp", dir], { env: { ...env, PATH: `${path.dirname(omp)}:${env.PATH}`, FAIL_VERSION: "1" } });
 	expect(result.exitCode).toBe(1);
 	expect(result.stdout.toString()).toContain("error: cannot load native addon\nFAIL: omp does not run");
 	expect(result.stdout.toString()).not.toContain("launch 1");
@@ -105,10 +136,10 @@ test("CLI readers write parser problems only to stderr", () => scratch(async (di
 	}
 }));
 
-test.each(["spheres", "omp"])("the %s installer links into the active omp profile", kind => scratch(async (dir) => {
+test.each(["spheres", "omp"])("the %s installer links into the active omp profile", kind => scratch(async (dir, _file, base) => {
 	const installer = path.resolve(import.meta.dir, "../..", kind, "install.sh");
 	const custom = path.join(dir, "override");
-	const env = { ...process.env, HOME: dir, OMP_PROFILE: "\u00a0work\t", PI_PROFILE: "other", PI_CONFIG_DIR: "",
+	const env = { ...base, HOME: dir, OMP_PROFILE: "\u00a0work\t", PI_PROFILE: "other", PI_CONFIG_DIR: "",
 		PI_CODING_AGENT_DIR: custom, OMP_EXTENSIONS_DIR: "", SIMUL_BIN_DIR: path.join(dir, "bin") };
 	const file = kind === "spheres" ? "simul-spheres.ts" : "simul-feed.ts";
 	const selected = path.join(dir, ".omp/profiles/work/agent/extensions", file);
@@ -125,7 +156,50 @@ test.each(["spheres", "omp"])("the %s installer links into the active omp profil
 	expect(invalid.stderr.toString()).toContain('Invalid OMP profile "bad/name"');
 }));
 
-test("the installer replaces v1 links but refuses a v1 regular file", () => scratch(async (dir) => {
+test("the installer resolves relative v1 links from the physical extensions folder", () => scratch(async (dir, _file, base) => {
+	const installer = path.resolve(import.meta.dir, "../install.sh");
+	const physical = path.join(dir, "profile", "extensions"), extensions = path.join(dir, "extensions");
+	fs.mkdirSync(physical, { recursive: true });
+	fs.symlinkSync(physical, extensions);
+	const env = { ...base, HOME: dir, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: path.join(dir, "bin") };
+	const old = path.join(extensions, "agent-areas.ts");
+	const suffix = ".local/share/tern-plugins/simul/current/agent-areas/extension/agent-areas.ts";
+	// This looks like a v1 install only when read from the alias.
+	fs.symlinkSync(`../${suffix}`, old);
+	const refused = Bun.spawnSync(["sh", installer], { env });
+	expect(refused.exitCode).toBe(1);
+	expect(refused.stderr.toString()).toContain("does not point to a v1 install");
+	expect(fs.readlinkSync(old)).toBe(`../${suffix}`);
+	expect(fs.existsSync(env.SIMUL_BIN_DIR)).toBe(false);
+
+	fs.unlinkSync(old);
+	fs.symlinkSync(`../../${suffix}`, old);
+	expect(Bun.spawnSync(["sh", installer], { env }).exitCode).toBe(0);
+	expect(fs.lstatSync(old, { throwIfNoEntry: false })).toBeUndefined();
+	expect(fs.realpathSync(path.join(physical, "simul-spheres.ts"))).toBe(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"));
+	expect(fs.realpathSync(path.join(env.SIMUL_BIN_DIR, "simul"))).toBe(cli);
+}));
+
+test("the installer migrates a dangling v1 link through a home alias only for that home", () => scratch(async (dir, _file, base) => {
+	const installer = path.resolve(import.meta.dir, "../install.sh");
+	const home = path.join(dir, "home"), extensions = path.join(dir, "extensions");
+	fs.mkdirSync(extensions);
+	fs.symlinkSync("config", home);
+	const env = { ...base, HOME: home, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: path.join(dir, "bin") };
+	const old = path.join(extensions, "agent-areas.ts");
+	const suffix = ".local/share/tern-plugins/simul/current/agent-areas/extension/agent-areas.ts";
+	fs.symlinkSync(`../other/${suffix}`, old);
+	expect(Bun.spawnSync(["sh", installer], { env }).exitCode).toBe(1);
+	expect(fs.readlinkSync(old)).toBe(`../other/${suffix}`);
+
+	fs.unlinkSync(old);
+	fs.symlinkSync(`../home/${suffix}`, old);
+	expect(Bun.spawnSync(["sh", installer], { env }).exitCode).toBe(0);
+	expect(fs.lstatSync(old, { throwIfNoEntry: false })).toBeUndefined();
+	expect(fs.realpathSync(path.join(extensions, "simul-spheres.ts"))).toBe(path.resolve(import.meta.dir, "../extension/simul-spheres.ts"));
+}));
+
+test("the installer replaces v1 links but refuses a v1 regular file", () => scratch(async (dir, _file, base) => {
 	const installer = path.resolve(import.meta.dir, "../install.sh");
 	const extensions = path.join(dir, "extensions"), bin = path.join(dir, "bin");
 	fs.mkdirSync(extensions); fs.mkdirSync(bin);
@@ -136,7 +210,7 @@ test("the installer replaces v1 links but refuses a v1 regular file", () => scra
 	const knownExt = "../.local/share/tern-plugins/simul/versions/0.319.1/agent-areas/extension/agent-areas.ts";
 	fs.symlinkSync(knownBin, oldBin);
 	const install = (extra: Record<string, string> = {}) => Bun.spawnSync(["sh", installer],
-		{ env: { ...process.env, HOME: dir, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: bin, ...extra } });
+		{ env: { ...base, HOME: dir, OMP_EXTENSIONS_DIR: extensions, SIMUL_BIN_DIR: bin, ...extra } });
 	expect(install().exitCode).toBe(1);
 	expect(fs.readFileSync(oldExt, "utf8")).toBe("keep");
 	expect(fs.readlinkSync(oldBin)).toBe(knownBin);

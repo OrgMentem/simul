@@ -218,6 +218,90 @@ describe("the text of a role the block leaves with no model", () => {
 
 describe("the RPC helper stops the process tree", () => {
 	const pidsOf = (file: string) => (fs.existsSync(file) ? fs.readFileSync(file, "utf8").trim().split(/\s+/).map(Number) : []);
+	for (const miss of ["first", "every"]) test(`RPC ends when ps misses the child ${miss === "first" ? "once" : "each time"}`, async () => {
+		const dir = path.join(tmp, `missed-root-${miss}`);
+		fs.mkdirSync(dir);
+		fs.writeFileSync(path.join(dir, "ps"), `#!/bin/sh
+if [ "${miss}" = every ] || [ ! -f missed ]; then
+	: > missed
+	exit 1
+fi
+exec /bin/ps "$@"
+`, { mode: 0o755 });
+		fs.writeFileSync(path.join(dir, "omp"), `#!/bin/bash
+trap 'echo stopped >&2; exit 0' TERM
+echo '{"type":"ready"}'
+while :; do
+	read -r -t 10 line || { [ "$?" -eq 1 ] || exit 2; break; }
+done
+echo eof >&2
+`, { mode: 0o755 });
+		const script = `import { rpcSession } from ${JSON.stringify(path.join(import.meta.dir, "..", "src", "rpc.ts"))};
+const counts = () => ["SIGINT", "SIGTERM", "exit"].map(name => process.listenerCount(name));
+const before = counts();
+const result = await rpcSession({ omp: "./omp", cwd: process.cwd(), env: {}, commands: [], done: s => s.frames.some(f => f.type === "ready"), timeoutMs: 3000 });
+console.log(JSON.stringify({ ...result, leaks: counts().some((n, i) => n !== before[i]) }));`;
+		const run = Bun.spawnSync([process.execPath, "-e", script], {
+			cwd: dir, env: { PATH: `${dir}:/bin:/usr/bin`, HOME: dir }, timeout: 12_000, killSignal: "SIGKILL",
+		});
+		expect(run.exitCode).toBe(0);
+		expect(JSON.parse(run.stdout.toString())).toMatchObject({ ready: true, stderr: miss === "first" ? "stopped\n" : "eof\n", exit: 0, leaks: false });
+	}, 15_000);
+	for (const [signal, code] of [["INT", 130], ["TERM", 143]] as const) test(`on SIG${signal} during a stalled first ps`, () => {
+		const dir = path.join(tmp, `stalled-${signal}`);
+		fs.mkdirSync(dir);
+		expect(spawnSync("mkfifo", ["ready"], { cwd: dir }).status).toBe(0);
+		fs.writeFileSync(path.join(dir, "omp"), `#!/bin/sh
+echo $$ > child
+echo ready > ready
+exec sleep 10
+`, { mode: 0o755 });
+		// The FIFO ensures both children exist before ps signals the driver.
+		fs.writeFileSync(path.join(dir, "ps"), `#!/bin/sh
+if [ ! -f lookup ]; then
+	read -r line < ready || exit 1
+	echo $$ > lookup
+	kill -${signal} "$PPID"
+fi
+exec sleep 10
+`, { mode: 0o755 });
+		const script = `import { rpcSession } from ${JSON.stringify(path.join(import.meta.dir, "..", "src", "rpc.ts"))};
+await rpcSession({ omp: "./omp", cwd: process.cwd(), env: process.env, commands: [], done: () => false });`;
+		// A blocked synchronous lookup cannot meet this deadline, even on its first pass.
+		const run = Bun.spawnSync([process.execPath, "-e", script], {
+			cwd: dir, env: { PATH: `${dir}:/bin:/usr/bin`, HOME: dir }, timeout: 1700, killSignal: "SIGKILL",
+		});
+		expect(run.exitCode).toBe(code);
+		for (const file of ["lookup", "child"]) {
+			const [pid] = pidsOf(path.join(dir, file));
+			expect(pid).toBeGreaterThan(1);
+			const state = spawnSync("/bin/ps", ["-p", String(pid), "-o", "state="], { encoding: "utf8" }).stdout;
+			expect(state.trim().split(/\s+/).filter(s => s && !s.startsWith("Z"))).toEqual([]);
+		}
+	});
+	test("on SIGTERM when neither ps snapshot sees the RPC child", () => {
+		const dir = path.join(tmp, "missed-signal");
+		fs.mkdirSync(dir);
+		fs.writeFileSync(path.join(dir, "ps"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+		fs.writeFileSync(path.join(dir, "omp"), `#!/bin/sh
+echo $$ > child
+echo '{"type":"ready"}'
+exec sleep 10
+`, { mode: 0o755 });
+		const script = `import { rpcSession } from ${JSON.stringify(path.join(import.meta.dir, "..", "src", "rpc.ts"))};
+await rpcSession({ omp: "./omp", cwd: process.cwd(), env: process.env, commands: [], done: s => {
+	if (s.frames.some(f => f.type === "ready")) process.kill(process.pid, "SIGTERM");
+	return false;
+} });`;
+		const run = Bun.spawnSync([process.execPath, "-e", script], {
+			cwd: dir, env: { PATH: `${dir}:/bin:/usr/bin`, HOME: dir }, timeout: 8000, killSignal: "SIGKILL",
+		});
+		expect(run.exitCode).toBe(143);
+		const [pid] = pidsOf(path.join(dir, "child"));
+		expect(pid).toBeGreaterThan(1);
+		const state = spawnSync("/bin/ps", ["-p", String(pid), "-o", "state="], { encoding: "utf8" }).stdout;
+		expect(state.trim().split(/\s+/).filter(s => s && !s.startsWith("Z"))).toEqual([]);
+	}, 10_000);
 	test("on a throw", async () => {
 		const pids = path.join(tmp, "throw.pids");
 		const p = rpcSession({

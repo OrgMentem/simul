@@ -363,6 +363,29 @@ describe("restricted models (brief 3C1)", () => {
 		const w = Object.fromEntries(p.writes.map(x => [x.id, x.value])) as Record<string, Record<string, unknown>>;
 		expect(w.modelRoles.plan).toBe(NO_MODEL);
 		expect(w.modelRoles.advisor).toBe(NO_MODEL);
+
+		// A blocked pin gives way to the next entry, in the role's value and in its chain, for a chat role and the advisor.
+		const glm = "openrouter/z-ai/glm-5.3";
+		const lists = { ...REG.lists, pin: { restricted: true, items: ["model:*@cerebras"] }, aggregator: { restricted: true, items: ["model:openrouter/*"] } };
+		const rewrite = (role: string, value: string, chain: string[], opts: { open?: boolean } = {}) => {
+			const s = settings({ modelRoles: { default: "anthropic/opus", best: `${pinned}, anthropic/haiku`, [role]: value }, "retry.fallbackChains": { best: [], [role]: chain } });
+			const read = (id: string): SettingView | undefined => s[id];
+			const { aggregator: _, ...closedPin } = lists;
+			const spheresFile = spheresFileFrom({ ...REG, lists: opts.open ? lists : closedPin }, HOME);
+			const p = planPolicy({ spheresFile, allow: opts.open ? ["pin"] : [], deny: [], read, roles: fakeRoles(read, ["anthropic/opus", "anthropic/haiku", "mistral/zai-glm-5-3", glm]) });
+			const w = Object.fromEntries(p.writes.map(x => [x.id, x.value])) as Record<string, Record<string, unknown>>;
+			// The plan omits settings whose effective value did not change.
+			return [w.modelRoles[role], w["retry.fallbackChains"] ? w["retry.fallbackChains"][role] : chain];
+		};
+		for (const role of ["plan", "advisor"]) {
+			expect(rewrite(role, `${pinned}, anthropic/haiku:low`, [])).toEqual(["anthropic/haiku:low", []]);
+			expect(rewrite(role, "@best", [])).toEqual(["anthropic/haiku", []]);
+			// Another pin of the same model is another route; the retry order stays.
+			expect(rewrite(role, `${pinned}, ${glm}@fireworks:low`, ["anthropic/haiku", `${pinned}, ${glm}@groq`])).toEqual([`${glm}@fireworks:low`, ["anthropic/haiku", `${glm}@groq`]]);
+			expect(rewrite(role, `${pinned}, nothing/here`, [pinned, "nothing/here"])).toEqual([NO_MODEL, []]);
+			// An allowance for the pinned route keeps it, also while the unpinned model is blocked.
+			expect(rewrite(role, `mistral/zai-glm-5-3, ${pinned}:low`, [`${glm}@fireworks`, "anthropic/haiku"], { open: true })).toEqual([`${pinned}:low`, ["anthropic/haiku"]]);
+		}
 	});
 
 	test("whether a role needs a write is decided after the denies' providers are denied", () => {

@@ -367,6 +367,20 @@ describe("subagents, a model picked by hand, /new", () => {
 	});
 });
 
+test("/new keeps the denies of a tree that two main sessions share, until one is left", async () => {
+	const L = lab([]);
+	L.session("acp:1", STRICT, { main: true });
+	L.session("acp:2", STRICT, { main: true });
+	await touch(L.tree, "read", { path: `${tmp}/red/x` }, `${tmp}/work/proj`);
+	await reset(L.tree);
+	expect(L.tree.state.deny).toEqual(["no-red"]);
+	expect(L.tree.rule).toEqual(ruleOf(L.last));
+	expect(L.replaces).toEqual([{ allow: [], deny: ["no-red"] }]);
+	await unregister(L.tree, "acp:2");
+	await reset(L.tree);
+	expect(L.tree.state).toEqual(startState([], []));
+});
+
 describe("the main session's start", () => {
 	const roles = () => ({ roles: () => [], chain: () => [], reach: () => [], entry: () => [], advisor: () => ({ pick: undefined, configured: false, named: [] }), universe: () => [] });
 

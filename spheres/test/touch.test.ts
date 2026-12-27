@@ -668,6 +668,52 @@ describe("policy replacement", () => {
 		expect([...o.pinned]).toEqual(["disabledProviders"]);
 	});
 
+	test("a restore that fails once stays recorded, and a later undo restores only that setting", () => {
+		// No earlier value, an earlier value and a soft-pinned default: each restore fails at its last call.
+		for (const refused of ["clear extensions", "override modelRoles", "pin disabledProviders"]) {
+			let fail = false;
+			const ops: string[] = [];
+			const o = omp({ modelRoles: { default: "cli/model" } }, ["disabledProviders"], (_call, op) => {
+				ops.push(op);
+				if (!fail || op !== refused) return;
+				fail = false;
+				throw new Error("refused once");
+			});
+			const was = o.runtime();
+			const set = new Overrides(o.settings, o.lookup, ["disabledProviders", "modelRoles", "extensions"]);
+			set.write({ id: "disabledProviders", value: ["mistral"], before: ["xai"] });
+			set.write({ id: "modelRoles", value: { default: "a/b" }, before: { default: "cli/model" } });
+			set.write({ id: "extensions", value: ["/bundle"], before: [] });
+			fail = true;
+			expect(() => set.undo()).toThrow("refused once");
+			const id = refused.split(" ")[1];
+			expect(set.written).toEqual([id]);
+			ops.length = 0;
+			set.undo();
+			expect(ops.every(op => op.endsWith(` ${id}`))).toBe(true);
+			expect(o.runtime()).toEqual(was);
+			expect([...o.pinned]).toEqual(["disabledProviders"]);
+			expect(set.written).toEqual([]);
+		}
+	});
+
+	test("a refused write whose restore is refused too leaves no record of a value that was never in force", () => {
+		const o = omp({ modelRoles: { default: "cli/model" } }, [], (_call, op) => {
+			if (op === "override modelRoles") throw new Error("refused");
+		});
+		const was = o.runtime();
+		const policy = new Overrides(o.settings, o.lookup, ["modelRoles"]);
+		let err: unknown;
+		try {
+			policy.replace(() => ({ writes: [{ id: "modelRoles", value: { default: "a/b" }, before: { default: "cli/model" } }] }));
+		} catch (e) {
+			err = e;
+		}
+		expect((err as ReplaceError).restored).toBe(true);
+		expect(o.runtime()).toEqual(was);
+		expect(policy.current).toEqual([]);
+	});
+
 	test("a throw at any point of a replacement puts back the policy before it, or says that it could not", () => {
 		const ids = ["disabledProviders", "modelRoles", "retry.fallbackChains"];
 		// Count the settings calls of one clean replacement, then fail each one in turn.

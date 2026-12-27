@@ -88,12 +88,28 @@ export function readFocus(file: string): unknown {
 	}
 }
 
+/** What a writer keeps from: null for no file or no JSON. An existing file that cannot be read throws, so it is not replaced. */
+function focusForWrite(file: string): unknown {
+	let text: string;
+	try {
+		text = fs.readFileSync(file, "utf8");
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code === "ENOENT") return null;
+		throw e;
+	}
+	try {
+		return JSON.parse(text);
+	} catch {
+		return null;
+	}
+}
+
 /**
  * The `spheres` writer (CONTRACT §4): keeps the `mode`, `modes` and `looks` that the file has.
  * Temp file in the same folder and a rename; no lock (last writer wins).
  */
 export function writeFocus(file: string, spheres: string[] | null, by: string, now = Date.now()): FocusFile {
-	const old = readFocus(file);
+	const old = focusForWrite(file);
 	const body = { version: 2, spheres } as FocusFile;
 	if (valid(old)) {
 		if (typeof old.mode === "string" || old.mode === null) body.mode = old.mode;
@@ -112,7 +128,7 @@ export function writeFocus(file: string, spheres: string[] | null, by: string, n
  * the file's stays.
  */
 export function writeMode(file: string, mode: string | null, by: string, known?: readonly string[], looks?: Readonly<Record<string, Look>>, now = Date.now()): FocusFile {
-	const old = readFocus(file);
+	const old = focusForWrite(file);
 	const body = { version: 2, mode } as FocusFile;
 	const list = known ? names([...known]) : valid(old) && Array.isArray(old.modes) ? names(old.modes) : undefined;
 	if (list) body.modes = list;

@@ -90,6 +90,8 @@ export interface Plan {
 	deny: string[];
 	/** Bundle folders, in session order, each once. */
 	bundles: string[];
+	/** The skills folder that this start loads for each bundle of `bundles` that has one: a managed bundle gives its generation or its per-sphere view. */
+	skillDirs: ReadonlyMap<string, string>;
 	/** The `SIMUL_SPHERES` change; null when the variable is unset or empty. */
 	envSpheres: SpheresChange | null;
 	sources: AttachSources;
@@ -223,7 +225,7 @@ export function planStartup(input: PlanInput): Plan {
 	const problems = [...spheresFile.problems];
 	const warnings = problems.map(({ code, at }) => `${code}${at ? ` at ${at}` : ""}`);
 	const start = whichExplain(input.project ?? input.anchors, spheresFile, home);
-	const empty: Plan = { start, spheres: [], allow: [], deny: [], bundles: [], envSpheres: null, sources: { bundles: [], remove: [], settings: [] }, startupSources: [], denySpheres: {}, writes: [], policy: [], warnings, problems, policyState: policyState(spheresFile), startOnly: new Set() };
+	const empty: Plan = { start, spheres: [], allow: [], deny: [], bundles: [], skillDirs: new Map(), envSpheres: null, sources: { bundles: [], remove: [], settings: [] }, startupSources: [], denySpheres: {}, writes: [], policy: [], warnings, problems, policyState: policyState(spheresFile), startOnly: new Set() };
 	if (!spheresFile.present) return empty;
 
 	const byName = new Map<string, Sphere>(spheresFile.spheres.map(d => [d.name, d]));
@@ -426,10 +428,14 @@ export function planStartup(input: PlanInput): Plan {
 		sources.remove.push({ sphere: denySpheres[list]?.[0], list, id, setting, value });
 	}
 	addAll("extensions", sources.bundles.map(root => root.loadPath ?? root.path));
-	addAll("skills.customDirectories", [...bundles.map(b => {
-		const generation = input.sourceSkills?.(b, spheres);
-		return generation === undefined ? path.join(b, "skills") : generation;
-	}), input.ownSkills ?? null].filter((p): p is string => p !== null && input.isDir(p)).map(input.pathKey));
+	const skillDirs = new Map<string, string>();
+	for (const bundle of bundles) {
+		const generation = input.sourceSkills?.(bundle, spheres);
+		const dir = generation === undefined ? path.join(bundle, "skills") : generation;
+		if (dir !== null && input.isDir(dir)) skillDirs.set(bundle, input.pathKey(dir));
+	}
+	const { ownSkills } = input;
+	addAll("skills.customDirectories", [...skillDirs.values(), ...(ownSkills !== undefined && input.isDir(ownSkills) ? [input.pathKey(ownSkills)] : [])]);
 	addAll("disabledExtensions", removeDisabled);
 	addAll("skills.ignoredSkills", removeIgnored);
 	addAll("task.disabledAgents", removeAgents);
@@ -442,6 +448,7 @@ export function planStartup(input: PlanInput): Plan {
 		allow,
 		deny,
 		bundles,
+		skillDirs,
 		envSpheres,
 		sources,
 		startupSources,
@@ -519,9 +526,9 @@ export interface RoleCandidate {
 }
 
 /**
- * omp's role and chain resolution (dev/spheres/design-history.md "Restricted models" §3). Reads the settings live. `keep` filters
- * the model pools before omp resolves; a resolved model can still differ from every pool entry (omp adds an
- * `@upstream` pin), so the plan checks each result again.
+ * omp's role and chain resolution (dev/spheres/design-history.md "Restricted models" §3). Reads the settings live. Every model
+ * that a method returns passes its `keep`. A resolved model can differ from every pool entry (omp adds an
+ * `@upstream` pin), so a filter of the pools is not enough: see allowedRoute.
  */
 export interface RoleResolver {
 	/** Every built-in role, every role the config names, every role key of `retry.fallbackChains`. */
@@ -545,6 +552,21 @@ export interface RoleResolver {
 	 * those with every `@upstream` pin that a role value, a chain entry or a built-in default names.
 	 */
 	universe(): ModelName[];
+}
+
+/**
+ * What the first of a selector's `patterns` (role aliases expanded) with an allowed result resolves to. A pattern
+ * with an `@` resolves over the whole pool first: the rule decides about the pinned route, and can allow it
+ * while it blocks the unpinned model. Every other pattern resolves over the models that pass the rule.
+ */
+export function allowedRoute<T>(patterns: readonly string[], resolve: (pattern: string, whole: boolean) => T | undefined, allowed: (found: T) => boolean): T | undefined {
+	for (const pattern of patterns) {
+		for (const whole of pattern.includes("@") ? [true, false] : [false]) {
+			const found = resolve(pattern, whole);
+			if (found !== undefined && allowed(found)) return found;
+		}
+	}
+	return undefined;
 }
 
 /** The role value of a role with no allowed model: provider-qualified, so omp resolves it to nothing. */
@@ -775,10 +797,10 @@ export function planPolicy(input: PolicyInput): PolicyPlan {
 					// omp's advisor rule (resolveAdvisorRoleSelection): a configured advisor wins outright and gets
 					// no built-in default; with no allowed model omp runs no advisor.
 					const a = input.roles.advisor(allowed);
-					const pick = a.pick && allowed(a.pick.name) ? a.pick : undefined;
+					const pick = a.pick;
 					const rest = a.configured ? a.named : input.roles.chain(role, allowed);
-					ok = pick ? [pick, ...rest.filter(c => allowed(c.name) && c.name.routed !== pick.name.routed)] : [];
-				} else ok = input.roles.chain(role, allowed).filter(c => allowed(c.name));
+					ok = pick ? [pick, ...rest.filter(c => c.name.routed !== pick.name.routed)] : [];
+				} else ok = input.roles.chain(role, allowed);
 				roles[role] = ok[0]?.selector ?? NO_MODEL;
 				chains[role] = ok.slice(1).map(c => c.selector);
 				written.add(role);

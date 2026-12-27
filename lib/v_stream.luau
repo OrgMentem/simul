@@ -813,6 +813,15 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 	return panel
 end
 
+-- The nodes of `stream`, under the count of the items it left out.
+function Stream.nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, kit: Kit, working: boolean): { any }
+	local kids = stream_nodes(ctx, agent, stream, kit, working, agent.undrawn == true)
+	if stream.omitted > 0 then
+		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
+	end
+	return kids
+end
+
 -- Adds the open working card's body to `out`: the stream, then the pill's
 -- box (a zero-height anchor after the body that the pill and its hovercard
 -- hang from). False when the turn was not read yet: the card keeps its fill.
@@ -825,10 +834,7 @@ function Stream.render(ctx: C.ViewCtx, agent: C.Agent, kit: Kit, out: { any }, l
 		return false
 	end
 	local stream = detail.stream
-	local kids = stream_nodes(ctx, agent, stream, kit, agent.state == "working" and last == nil, agent.undrawn == true)
-	if stream.omitted > 0 then
-		table.insert(kids, 1, U.text("ar-s-note", "Earlier: " .. U.plural(stream.omitted, "item", "items"), "earlier"))
-	end
+	local kids = Stream.nodes(ctx, agent, stream, kit, agent.state == "working" and last == nil)
 	if last ~= nil then
 		table.insert(kids, last)
 	end

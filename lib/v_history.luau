@@ -81,7 +81,7 @@ export type St = {
 	-- their way; `room`: down to this one, with a line of room for them.
 	first: number, upto: number?, waits: boolean, room: number?, more: boolean?, joined: boolean?,
 	back: { first: number, height: number }?, -- the text before the last backward join
-	opener: number?, -- estimated height of the original prompt above your answers
+	opener: number?, -- estimated height of what the newest turn has over its place of rest: the original prompt above your answers, or the work above a question
 	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
 	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
 	at: number?, -- the turn a step went to, until you scroll
@@ -1367,6 +1367,30 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 			if class_has(node, "is-answers") or class_has(node, "is-cancelled") then opener = message_over(ctx, st, agent, mine_n) end
 		end
 	end
+	-- A question rests alone. What led to it in its turn, your message first, joins
+	-- over it as the old turns do, with their pill.
+	if asks then
+		local last = 0
+		for i, node in nodes do
+			if class_has(node, "ar-ask-work") then last = i end
+		end
+		if last > 0 then
+			local kids: { any } = if opener ~= nil then opener.c else {}
+			table.move(own_nodes(ctx, st, agent, table.move(nodes, 1, last, 1, {}), st.n, false), 1, last, #kids + 1, kids)
+			local bytes = 0
+			for _, item in ((detail :: C.Detail).stream :: C.Stream).items do
+				if item.k == "text" then bytes += #(item.text or "") end
+			end
+			st.opener = turn_height(#kids, bytes)
+			if st.cut == nil then
+				local hold = U.div("ar-hist-hold is-rest", { U.div("ar-hist-dock", { turn_pill(st, pane, total, total - 1) }, "d") }, "hr")
+				if typing(ctx) then keep({ hold }) end
+				table.insert(kids, hold)
+			end
+			opener = U.div("ar-hist-turn is-own is-work", kids, "own-message")
+			nodes = table.move(nodes, last + 1, #nodes, 1, {})
+		end
+	end
 	local out: { any } = {}
 	local from, joined = st.from, st.first < math.ceil(st.from) or (st.from % 1 ~= 0 and st.first <= total)
 	-- (It joins as they do, and stands in the text that began at one of them.)
@@ -2028,8 +2052,11 @@ function current(st: St): (number, boolean)
 	end
 	local last = math.min(#st.old, math.floor(st.upto or #st.old))
 	local newest = if st.upto ~= nil then 0 else st.rest or 0
-	local scale = turn_scale(st, st.first, last, st.content - newest)
-	local left = st.from_end - newest
+	local opener = if st.upto == nil and (st.joined or st.from < total) then st.opener or 0 else 0
+	local scale = turn_scale(st, st.first, last, st.content - newest, opener)
+	local left = st.from_end - newest - opener * scale
+	-- In the newest turn's own part over its place of rest, up is the turn before.
+	if opener > 0 and left <= 20 then return total, true end
 	for g = last, st.first, -1 do
 		left -= (st.sizes[g] or 0) * scale
 		if left <= 20 then return g, left > -64 end

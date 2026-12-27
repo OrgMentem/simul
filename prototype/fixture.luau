@@ -2565,6 +2565,25 @@ local function askposts(): { Spec }
 		{ ago = 1800, text = "The release build is running on all three platforms. I check the beta crash report while it runs." },
 		{ ago = 600, own = true, text = ship.turn_text :: string },
 	}
+	-- What they did before they asked, with those messages in it. SHIP's last one
+	-- stays with its question.
+	for _, spec in { panes[9231], ship } do
+		for _, post in spec.posts :: { any } do post.said = true end
+	end
+	panes[9231].script = {
+		{ k = "call", name = "read", target = "src/gallery/export.ts", full = "src/gallery/export.ts", out = "", secs = 2 },
+		{ k = "text", text = panes[9231].posts[1].text },
+		{ k = "call", name = "bash", target = "npm test export", full = "npm test export", out = "48 passed", secs = 46 },
+		{ k = "text", text = panes[9231].posts[2].text },
+		{ k = "think", title = "Comparing the two places", text = "The gallery needs two files, the export page three." },
+		{ k = "call", name = "bash", target = "npm run size", full = "npm run size", out = "No script: size", failed = true, secs = 1 },
+		{ k = "text", text = panes[9231].posts[3].text },
+	}
+	ship.script = {
+		{ k = "text", text = ship.posts[1].text },
+		{ k = "call", name = "bash", target = "npm run crashes", full = "npm run crashes", out = "2 reports", secs = 12 },
+		{ k = "text", text = ship.turn_text },
+	}
 	for _, spec in { panes[9231], ship } do
 		local texts: { string } = {}
 		for _, post in spec.posts :: { { text: string, ago: number, own: boolean? } } do
@@ -3669,7 +3688,16 @@ local function own_stream(pane: number): C.Stream?
 		if cancelled ~= nil then
 			answered = { ago = cancelled.ago, cancelled = true, answers = {} }
 		end
-		return { items = {}, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
+		-- What an asking agent did before its question (`script`).
+		local items: { C.StreamItem } = {}
+		local at = epoch(os.time()) - spec.age - 200
+		for i, item in if spec.state == "waiting_input" then spec.script or {} else {} do
+			local copy: C.StreamItem = { k = item.k, text = item.text, title = item.title, name = item.name, id = "fixture-" .. i, target = item.target, full = item.full, out = item.out, failed = item.failed }
+			if item.k == "call" then copy.started, copy.ended = at, at + (item.secs or 1) end
+			at += item.secs or 2
+			table.insert(items, copy)
+		end
+		return { items = items, omitted = 0, whole = true, started = epoch(os.time()) - spec.age - 240,
 			prompt = if cancelled ~= nil then cancelled.prompt else spec.prompt or PROTO_PROMPTS[pane] or ("Work on: " .. string.gsub(spec.title, "^[^%w]*", "")),
 			answers = if answered ~= nil then answered.answers else nil,
 			answers_at = if answered ~= nil then epoch(os.time()) - answered.ago else nil,
@@ -3828,7 +3856,7 @@ function fixture.ask_posts(pane: number): { C.AskPost }?
 	local now = epoch(os.time())
 	local out: { C.AskPost } = {}
 	for _, post in spec.posts do
-		table.insert(out, { text = post.text, at = now - post.ago, own = post.own })
+		table.insert(out, { text = post.text, at = now - post.ago, said = (post :: any).said, own = post.own })
 	end
 	return out
 end

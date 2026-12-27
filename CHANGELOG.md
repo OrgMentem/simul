@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.5
+
+- Messages and rewind buttons no longer cover the turn counter as you scroll back.
+
 ## Changes in 0.496.4
 
 - When you scroll or step through a crew member's messages, the card keeps your place as other workers start and stop.

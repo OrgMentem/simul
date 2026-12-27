@@ -38,6 +38,9 @@
 		display: flex; flex-direction: column; flex: none; z-index: 2; pointer-events: none;
 		/* The pill comes about 100px up: the last old turn's hold ends 64px short. */
 		&:not(.is-mid) > .ar-hist-turn:last-child > .is-rest { bottom: calc(64px - var(--hk)); }
+		/* Earlier turns share a stacking context. Their pill reaches over the
+		   next group, whether the scroll starts at a marker or a wrapper. */
+		&:has(+ .ar-hist-start, + .ar-hist-from) { z-index: 3; }
 		/* The room between two turns is the first one's: each begins with its message, as the newest does at rest. */
 		& > .ar-hist-turn { position: relative; padding-bottom: 22px; pointer-events: auto; &.is-own { padding-bottom: 8px; } }
 	}

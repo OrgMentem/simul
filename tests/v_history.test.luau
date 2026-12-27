@@ -540,6 +540,42 @@ do
 	c.act("hist-list", "7:1")
 	check("its list draws a part, with a way to the rest", #Fake.by_class(parts(c), "ar-hist-row") < 80 and button_with(parts(c), "hist-around=7:61") ~= nil)
 
+	c.act("hist-to", "7:150")
+	local middle = numbers(c.settle())
+	c.scroll(9000, 9400)
+	local onward = numbers(c.settle())
+	check("reading forward adds only later turns", #onward > #middle and string.sub(onward, 1, #middle) == middle)
+	c.scroll(200, 14500)
+	local earlier = numbers(c.settle())
+	check("reading back adds only earlier turns", #earlier > #onward and string.sub(earlier, -#onward) == onward)
+
+	-- The first turn spans multiple pages. Loading it with the newest
+	-- would put a phone's scroll offset beyond the range of smooth flicks.
+	local heavy = table.clone(index)
+	heavy.turns, heavy.pages, heavy.last = {}, {}, "u7"
+	table.move(index.turns, 1, 7, 1, heavy.turns)
+	heavy.turns[7] = table.clone(heavy.turns[7])
+	heavy.turns[7].at = NOW - 100
+	heavy.pages[1] = { id = "p1", first = 1, last = 1, bytes = 27000 }
+	heavy.pages[2] = { id = "tail", first = 1, last = 1, bytes = 22000 }
+	table.move(index.pages, 2, 7, 3, heavy.pages)
+	local many = card("MANY", { prompt = "Turn 7", started = NOW - 100, text = LONG },
+		{ session = "s1", index = heavy, pages = setmetatable({ tail = {} }, { __index = pages }), wanted = {}, ran = true })
+	many.draw()
+	local recent = many.settle()
+	check("opening near the end leaves distant heavy text out", numbers(recent) == "2 3 4 5 6")
+	many.scroll(400, 6500)
+	check("scrolling back still brings in the whole large turn", has(many.settle(), "Reply 1"))
+	many.scroll(31200, 37500)
+	check("within a screen of the old page it stays in place", has(many.settle(), "Reply 1"))
+	many.scroll(34500, 37500)
+	local back = many.settle()
+	check("reading on releases the distant page without another jump", numbers(back) == "2 3 4 5 6" and back.p.key == recent.p.key and #many.scrolls == 0)
+	many.scroll(500, 6500)
+	check("scrolling back again can restore that page", has(many.settle(), "Reply 1"))
+	many.act("hist-to", "7:6")
+	check("a step also leaves the distant page out", numbers(many.settle()) == "2 3 4 5 6")
+
 	-- The first page hits the byte limit, but its folded turns fit on screen.
 	local short = table.clone(index)
 	short.turns, short.pages, short.last = {}, {}, "u35"

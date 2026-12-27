@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.10
+
+- Long conversations load older messages in smaller groups so a flick on iPhone keeps scrolling after you lift your finger.
+
 ## Changes in 0.496.9
 
 - An agent, a shell or a past session in an ovnfs checkout now belongs to the project of the folder you opened the checkout on. Before, each checkout had a project card of its own. A new agent in a checkout opens in that project's Tern session.

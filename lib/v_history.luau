@@ -1454,14 +1454,28 @@ function V.boxed(ctx: C.ViewCtx, agent: C.Agent, wrapped: any)
 	end
 end
 
+local function off_rest(st: St): boolean
+	if st.pin then return st.off == true end
+	return st.from_end ~= nil and st.rest ~= nil and math.abs(st.from_end - st.rest) > 24
+end
+
+-- A crew member you are reading keeps both its tab and its card's lane.
+-- A step counts before the first report. A drag need not cross a turn
+-- boundary, and can be in a running turn, whose box is never kept on close.
+function V.crew_reader(ui: any): number?
+	local pane, all = ui.crew_active, ui.history
+	if ui.view ~= "agents" or ui.open == nil or pane == nil or all == nil or all.shown ~= pane then return nil end
+	local st: St? = all.cards[pane]
+	if st ~= nil and st.held == nil and (st.at ~= nil or st.away or (st.off ~= nil and off_rest(st))) then return pane end
+	return nil
+end
+
 -- A card you left keeps its text box, hidden, and so your place in it
 -- (lib/scroll_memory.luau): with the same text, old turns and all. At rest there
 -- is no place to keep: a new box opens there.
 local function has_place(st: St): boolean
 	if st.asks or st.last_text == nil or st.runs then return false end
-	if st.began or st.away or next(st.open) ~= nil then return true end
-	if st.pin then return st.off == true end
-	return st.from_end ~= nil and st.rest ~= nil and math.abs(st.from_end - st.rest) > 24
+	return st.began or st.away or next(st.open) ~= nil or off_rest(st)
 end
 -- Whether `child` is that box now. Nil: this view draws no such card.
 function V.kept(ctx: C.ViewCtx, agent: C.Agent, child: any): boolean?

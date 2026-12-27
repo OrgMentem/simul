@@ -1813,7 +1813,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	local kept = open_was
 	local previous, previous_view = roster.list, Search.Focus.view(roster)
 	-- The focus's view as it was drawn: derived again from `previous`, a card
-	-- kept in its lane for its rewind (lib/rewind_card.luau `keep_lane`)
+	-- kept in its lane while reading (lib/rewind_card.luau `keep_lane`)
 	-- would read as one that moved.
 	local previous_scope = roster.focus_scope
 	roster.list = list
@@ -3055,11 +3055,10 @@ local function look(roster: Roster): boolean
 			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
 		end
 	end
-	-- A card kept in its lane for its rewind (lib/rewind_card.luau
-	-- `keep_lane`) goes back to the list's lane once the rewind closes:
-	-- the list is read again then, until a list is taken in.
+	-- Read the real lane again when the rewind closes or you leave
+	-- scrollback, until a list comes in, even if its revision is unchanged.
 	local kept_for = (roster :: any).lane_kept
-	if kept_for ~= nil and not require("./lib/rewind_card").keeps(roster.ui, kept_for) then
+	if kept_for ~= nil and require("./lib/rewind_card").lane_owner(roster.ui, roster.acted_at) ~= kept_for then
 		roster.list_key, current = nil, false
 	end
 	if not current then
@@ -3076,12 +3075,10 @@ local function look(roster: Roster): boolean
 				if list ~= nil then
 					take, again = require("./lib/arrival").hold(roster, list, key)
 				end
-				-- While a card's rewind is open, the card keeps its lane
-				-- (lib/rewind_card.luau `keep_lane`).
 				if take ~= nil then
-					local kept = require("./lib/rewind_card").keep_lane(roster.ui, roster.list, take)
+					local kept, pane = require("./lib/rewind_card").keep_lane(roster.ui, roster.list, take, roster.acted_at)
 					if kept ~= nil then take = kept end
-					(roster :: any).lane_kept = if kept ~= nil then roster.ui.sheet.pane else nil
+					(roster :: any).lane_kept = pane
 				end
 				if again then
 					roster.list_key = nil

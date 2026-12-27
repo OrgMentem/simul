@@ -79,6 +79,10 @@ function Crew.picked(ui: C.Ui, crew: C.Crew): number
 		-- from the text you type.
 		local editing = ui.editing
 		if ui.view == "agents" and editing ~= nil and table.find(crew.members, editing) ~= nil then return editing end
+		-- A new need can also change the default tab without moving the
+		-- card. Keep the text on screen until the reader returns to rest.
+		local reading = if ui.crew_active ~= nil then require("./v_history").crew_reader(ui) else nil
+		if reading ~= nil and table.find(crew.members, reading) ~= nil then return reading end
 	end
 	return Crew.need(ui, crew) or crew.root
 end
@@ -122,6 +126,7 @@ function Crew.clear(ui: C.Ui, list: C.List?, pane: number)
 		if table.find(crew.members, pane) == nil then continue end
 		if ui.crew_pick ~= nil then ui.crew_pick[crew.root] = nil end
 		if ui.crew_follow ~= nil and (ui.crew_follow :: any).root == crew.root then ui.crew_follow = nil end
+		if ui.open == crew.root then ui.crew_active = nil end
 	end
 	Crew.sync(ui, list)
 end

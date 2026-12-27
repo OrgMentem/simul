@@ -569,36 +569,42 @@ end
 
 -- The card that draws `pane` in `list` (its crew's root for a crew member,
 -- lib/links.luau `project`) and the lane it stands in.
-local function card_of(list: C.List, pane: number): (number?, C.Lane?)
+local function card_of(list: C.List, pane: number, crew_only: boolean): (number?, C.Lane?)
 	for _, agent in list.agents do
 		if agent.pane == pane then
 			for _, crew in list.crews or {} do
 				if agent.crew ~= nil and crew.root == agent.crew then return crew.root, crew.lane end
 			end
+			if crew_only then return nil, nil end
 			return pane, agent.lane
 		end
 	end
 	return nil, nil
 end
 
--- While a card's rewind is open, its card keeps the lane it stands in in
--- `before` (the list in hand). A card in another lane is another node, and
--- Tern draws its text box anew at its top: a crew card, whose lane follows
--- every member, threw the rows back each time a worker started or stopped
--- (the user, 2026-12-19, of a crew's lead: "scroll attempts bounce back to
--- the anchor"; disbanding the crew ended it). A copy of `list` with the card
--- in its lane from `before` (a crew's root and the crew: the root's own
--- lane stays in `own_lane`), or nil when the card did not move. The roster
--- takes it for each new list (roster.luau `look`) and for the focus's view
--- of it (lib/search.luau `refresh`); the rewind's close lets the card go.
--- The copy keeps the list's rev, so the roster does not read the list again
--- until it changes; it reads it once when the rewind closes (RC.keeps).
-function RC.keep_lane(ui: any, before: C.List?, list: C.List?): C.List?
-	local sheet = ui.sheet
-	if not RC.is(sheet) or before == nil or list == nil or sheet.pane == nil then return nil end
-	local was_card, was_lane = card_of(before, sheet.pane)
-	local card, lane = card_of(list, sheet.pane)
-	if was_card == nil or was_card ~= card or was_lane == nil or was_lane == lane then return nil end
+-- A rewind holds its card. In ordinary scrollback only crews need the
+-- hold: another member can move the card without changing the text you
+-- read. Your own actions still hand the card on (roster.luau `repair`).
+function RC.lane_owner(ui: any, acted: any): number?
+	if RC.is(ui.sheet) then return ui.sheet.pane end
+	if ui.crew_active == nil then return nil end
+	local pane = require("./v_history").crew_reader(ui)
+	if pane ~= nil and acted ~= nil and acted[ui.open] ~= nil
+		and require("./own_moves").yours(acted, ui.open, ui.lane, tern.now() :: number) then return nil end
+	return pane
+end
+
+-- A move creates a new text box at the start of the turn. Keep the path
+-- in both the roster and its focus view. Keep the revision too: read the
+-- list again only when it changes or the reader lets the card go.
+function RC.keep_lane(ui: any, before: C.List?, list: C.List?, acted: any?): (C.List?, number?)
+	local pane = RC.lane_owner(ui, acted)
+	if pane == nil or before == nil or list == nil then return nil, nil end
+	local crew_only = not RC.is(ui.sheet)
+	local was_card, was_lane = card_of(before, pane, crew_only)
+	local card, lane = card_of(list, pane, crew_only)
+	if was_card == nil or was_card ~= card or was_lane == nil or was_lane == lane then return nil, nil end
+	if crew_only and card ~= ui.open then return nil, nil end
 	local copy = table.clone(list)
 	copy.agents = table.clone(list.agents)
 	for i, agent in copy.agents do
@@ -624,13 +630,7 @@ function RC.keep_lane(ui: any, before: C.List?, list: C.List?): C.List?
 	if list.facts.in_crews ~= nil then
 		copy.facts.in_crews = C.in_crews(copy.agents)
 	end
-	return copy
-end
-
--- Whether the card rewind on `pane` is still open, so its card still keeps
--- its lane (RC.keep_lane).
-function RC.keeps(ui: any, pane: number): boolean
-	return RC.is(ui.sheet) and ui.sheet.pane == pane
+	return copy, pane
 end
 
 return RC

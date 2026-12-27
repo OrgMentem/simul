@@ -236,10 +236,11 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	roster.focus_page_edit = ui.page ~= nil and ui.page.edit ~= nil
 	local view = Search.Focus.view(roster)
 	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_spheres
-	-- While a card's rewind is open, the card keeps its lane in the focus's
-	-- view too (lib/rewind_card.luau `keep_lane`).
+	-- Focus rebuilds crews, so the card can move in this view alone.
 	local scope = Search.Focus.list(list, view, ui)
-	roster.focus_scope = require("./rewind_card").keep_lane(ui, roster.focus_scope, scope) or scope
+	local kept, pane = require("./rewind_card").keep_lane(ui, roster.focus_scope, scope, roster.acted_at)
+	roster.focus_scope = kept or scope
+	if kept ~= nil then roster.lane_kept = pane end
 	roster.focus_others = if view ~= nil then roster.focus_scope.facts.others else Search.Focus.others(list.facts.others, view)
 	roster.focus_past = Search.Focus.past(past, folders, view, ui)
 	roster.focus_layers = Search.Focus.layers(layers, folders, view)

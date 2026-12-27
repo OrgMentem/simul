@@ -55,6 +55,39 @@ function Cases.run(R)
 		return draft
 	end
 
+	-- The roster sees a guess even if the card sleeps before its first
+	-- open. A reload must save an empty field after ×, not just its text.
+	do
+		local first = R.init(H.cx, nil)
+		local cards = copy(list)
+		local a = Model.by_pane(cards.agents, 108)
+		a.omp_session, a.guess_turn = "session", "answer"
+		a.prediction, a.guesses = "Proceed", { "Proceed", "Wait", "Explain" }
+		R.adopt(first, cards, os.time())
+		local asleep = copy(cards)
+		local sleeping = Model.by_pane(asleep.agents, 108)
+		sleeping.sleep, sleeping.prediction, sleeping.guesses = "asleep", nil, nil
+		R.adopt(first, asleep, os.time())
+		local d = Reply.draft(first.ui, sleeping, os.time())
+		check("an unopened sleeping card keeps its guess", d.buf.text == "Proceed" and Reply.typed(d) == "")
+		Reply.clear(d)
+		local second = R.init(H.cx, H.block.save(first))
+		R.adopt(second, asleep, os.time())
+		local restored = Reply.draft(second.ui, sleeping, os.time())
+		check("reload keeps the empty field and its selected hint", restored.buf.text == "" and Reply.ghost(restored) == "Wait")
+		Reply.use_guess(restored)
+		local third = R.init(H.cx, H.block.save(second))
+		R.adopt(third, asleep, os.time())
+		local held = Reply.draft(third.ui, sleeping, os.time())
+		check("reload keeps a taken alternative as a guess", held.buf.text == "Wait" and held.predicted == "Wait" and Reply.guess_count(held) == 3)
+		local moved = copy(asleep)
+		Model.by_pane(moved.agents, 108).pane = 208
+		H.values.moves_v1 = { schema = 1, panes = { ["108"] = { to = 208, at = os.time(), session = "session" } } }
+		R.adopt(third, moved, os.time())
+		H.values.moves_v1 = nil
+		check("a direct restart carries the guess to the same session's new pane", third.ui.drafts["208"] and third.ui.drafts["208"].predicted == "Wait")
+	end
+
 	-- 109: idle, no reason, context 88 %.
 	local sent = #roster.outbox
 	type_into(109, "prune the rest")

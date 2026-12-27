@@ -80,6 +80,37 @@ local function find(list: C.List, pane: number): C.Agent
 	error("no agent " .. pane)
 end
 
+-- A ghost can be missing for several turns in a row. A changed answer
+-- must reach the roster even when the card otherwise looks the same.
+do
+	local function offer(turn: string?, started: number, blocked: boolean?, session: string?): C.List
+		local a = finished(1, NOW, { omp_session = "s", omp_session_file = "/s/1_" .. (session or "s") .. ".jsonl",
+			prediction = "Go ahead", guess_blocked = blocked })
+		return build({ a }, { tf({ omp_session = "s", turn = turn, turn_at = NOW, turn_started = started }) })
+	end
+	local list = offer("a", NOW - 2, true)
+	local read = require("../lib/model").read(list)
+	local row = if read then find(read, 1) else nil
+	check("the roster knows the answer and the pane's own text blocks a saved hint", row ~= nil and row.guess_turn == "a" and row.guess_blocked == true)
+	check("a new answer or an empty composer changes the list", WModel.key(list) ~= WModel.key(offer("b", NOW - 2, true))
+		and WModel.key(list) ~= WModel.key(offer("a", NOW - 2)))
+	for _, invalid in { offer("a", NOW + 1), offer("a", NOW - 2, nil, "different") } do
+		local held = find(invalid, 1)
+		check("an old answer cannot supply a guess after a prompt or session change", held.prediction == nil and held.guess_turn == "")
+	end
+end
+
+do
+	local function after_work(read_at: number, program: string?, feed: any?): C.Agent
+		local a = finished(1, NOW, { omp_session = "s", program = program, from_at = NOW - 2 })
+		return find(build({ a }, { tf({ at = read_at, turn = "old", turn_at = NOW - 100, omp_session = "s", feed = feed }) }, nil, NOW + 3), 1)
+	end
+	check("an earlier read cannot restore the last turn's hints after work", after_work(NOW - 1).guess_turn == nil)
+	check("publishing an earlier idle feed again is not confirmation", after_work(NOW + 2, "omp", { state = "idle", updated_at = NOW - 1 }).guess_turn == nil)
+	check("a new idle read can confirm the same answer after compaction", after_work(NOW + 2, "omp", { state = "idle", updated_at = NOW + 2 }).guess_turn == "old")
+	check("another program in the pane ends omp's hints", after_work(NOW + 2, "codex").guess_turn == "")
+end
+
 -- An agent on another host: its host and how that host's feed does.
 do
 	local Model = require("../lib/model")

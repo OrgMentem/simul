@@ -267,7 +267,9 @@ the phone.
 
 omp can guess your next message after each turn. Simul shows the guess in an
 idle card's empty field: send it as it stands, or edit it into your draft.
-An untouched guess disappears when the agent starts work.
+Simul remembers the guesses for that turn, even if you have not opened the
+card. Compaction, sleep and a reload keep your choice. If you cleared the
+guess, it stays a hint. A new turn or a change of session ends those guesses.
 
 A guess never comes in while you are in the empty field: the field shows it
 as a hint there, and takes it when you leave the field empty.

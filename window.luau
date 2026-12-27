@@ -213,7 +213,8 @@ local projects: { [string]: { name: string, home: string? } } = {}
 -- each is nil for a pane that reports none, which is asked again like any other.
 -- `drawn` is whether the pane had a surface at that read (nil when the read
 -- failed).
-local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number, shown: simul.Context? } } = {}
+local contexts: { [number]: { context: simul.Context?, composer: simul.Composer?, drawn: boolean?, at: number, shown: simul.Context?,
+	session: string?, turn: string?, state: string } } = {}
 -- When each listed omp was first seen bare (no model, no surface), by pane
 -- (`simul.undrawn`).
 local blank: { [number]: number } = {}
@@ -1306,6 +1307,12 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			end
 			local facts = if turns ~= nil then turns.panes[tostring(agent.pane)] else nil
 			local feed_context = Feed.context(if facts ~= nil then facts.feed else nil, now)
+			-- A cached ghost belongs to the turn we read, never to the one
+			-- that replaced it while another pane had the read budget.
+			local turn = if facts ~= nil then facts.turn else nil
+			if held and (held.session ~= agent.omp_session or held.turn ~= turn or held.state ~= agent.state) then
+				held.composer = nil
+			end
 			local waiting = agent.state == "waiting_input"
 			-- A poll a little early (the timer's jitter) still reads, and so
 			-- does every poll while a rewind waits for its prompt.
@@ -1341,7 +1348,8 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 						docks[agent.pane] = if ok and type(tree) == "table" then tree else false
 					end
 				end
-				held = { context = context, composer = composer, drawn = drawn, at = started }
+				held = { context = context, composer = composer, drawn = drawn, at = started,
+					session = agent.omp_session, turn = turn, state = agent.state }
 				contexts[agent.pane] = held
 				read_text = if composer ~= nil then composer.text else nil
 			end
@@ -1359,7 +1367,10 @@ local function refresh_contexts(cx: WindowCx, list: { Agent }, turns: Contracts.
 			if held then held.shown = agent.context end
 			-- The feed says whether the composer is empty (§4.14); the ghost
 			-- text itself is display, read from the screen.
-			agent.prediction = if held then simul.prediction(held.composer, agent.state, Feed.composer(if facts ~= nil then facts.feed else nil, now)) else nil
+			local empty = Feed.composer(if facts ~= nil then facts.feed else nil, now)
+			local composer = if held then held.composer else nil
+			agent.guess_blocked = if empty == false or (composer ~= nil and composer.text ~= "") then true else nil
+			agent.prediction = simul.prediction(composer, agent.state, empty)
 			-- omp's other guesses (FEED.md §4.15), while the ghost is the first.
 			agent.guesses = Feed.guesses(if facts ~= nil then facts.feed else nil, now, agent.prediction)
 			agent.stops = Feed.stops(if facts ~= nil then facts.feed else nil, now, agent.pane)

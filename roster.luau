@@ -1896,8 +1896,10 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	end
 	derive_search(roster)
 	-- A draft whose pane is gone goes to the pane its agent runs in now.
+	local listed: { [number]: C.Agent } = {}
+	for _, agent in list.agents do listed[agent.pane] = agent end
 	for _, draft in Route.Field.all(ui) do
-		if find_agent(list, draft.pane) == nil and (not blank(Reply.typed(draft)) or draft.flights ~= nil or Reply.put_above(draft) ~= nil) then
+		if listed[draft.pane] == nil and (draft.guess_turn ~= nil or not blank(Reply.typed(draft)) or draft.flights ~= nil or Reply.put_above(draft) ~= nil) then
 			local Moves = require("./lib/moves")
 			local ok_moves, raw_moves = pcall(tern.kv.get, Moves.KEY)
 			local function cold(pane: number): boolean
@@ -1905,25 +1907,38 @@ local function adopt(roster: Roster, list: C.List, now: number)
 			end
 			local moves = if ok_moves then Moves.read(raw_moves, now) else {}
 			for old in moves do
-				if find_agent(list, old) == nil then Route.Field.leave(ui, old) end
+				if listed[old] == nil then Route.Field.leave(ui, old) end
 			end
 			if ok_moves and Reply.carry(ui, list, moves, cold) then save_now(roster) end
 			break
 		end
 	end
+	-- A card can sleep before its first open. Remember an actual offer
+	-- when it arrives, not just when the field first draws.
+	local guesses_changed = false
+	for _, agent in list.agents do
+		if agent.prediction ~= nil and agent.guess_turn ~= nil and not ui.drafts[tostring(agent.pane)] then
+			ui.drafts[tostring(agent.pane)] = Reply.blank(agent, now)
+		end
+	end
 	-- A draft follows its agent's identity; an empty one of an agent that is gone goes.
 	for key, draft in ui.drafts do
-		local agent = Model.by_pane(if list ~= nil then list.agents else nil, draft.pane)
+		local agent = listed[draft.pane]
 		if agent ~= nil then
+			local turn, choices = draft.guess_turn, draft.guesses
 			Reply.draft(ui, agent, now)
+			if turn ~= draft.guess_turn or (turn ~= nil and choices ~= draft.guesses) then guesses_changed = true end
 			Reply.lapse(draft)
 			-- Text typed just before Simul showed the console may be its answer.
 			if draft.private ~= true and Model.console_input(agent) ~= nil and not blank(Reply.typed(draft)) then draft.private = true end
 		-- Queued rows are text too: they stay as long as a typed draft does.
-		elseif blank(Reply.typed(draft)) and draft.flights == nil and Reply.put_above(draft) == nil and (draft.state == "draft" or draft.state == "sent") then
+		elseif blank(Reply.typed(draft)) and draft.flights == nil and Reply.put_above(draft) == nil and (draft.state == "draft" or draft.state == "sent")
+			and (draft.guess_turn == nil or gone(draft.pane)) then
+			if draft.guess_turn ~= nil then guesses_changed = true end
 			ui.drafts[key] = nil
 		end
 	end
+	if guesses_changed then save_now(roster) end
 	-- The cards whose answer is on its way, before the passes below end it: the
 	-- question it leads to took no one's place (lib/model.luau `note_calls`).
 	local answered = table.clone(ui.answers or {})
@@ -9195,7 +9210,7 @@ local function dump(roster: Roster): any
 	local ui = roster.ui
 	local drafts = tern.json.array()
 	for _, draft in ui.drafts do
-		if draft.buf.text ~= "" or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil or Reply.put_above(draft) ~= nil then
+		if draft.buf.text ~= "" or draft.guess_turn ~= nil or draft.state == "sending" or draft.state == "queued" or draft.state == "confirming" or draft.flights ~= nil or draft.rewound_off ~= nil or Reply.put_above(draft) ~= nil then
 			table.insert(drafts, Reply.dump(draft, require("./lib/v_cold").own(roster.ui, draft.pane)))
 		end
 	end

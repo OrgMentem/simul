@@ -1071,13 +1071,55 @@ do
 	Reply.draft(ui, guessing(69, { A, D }), 1001)
 	check("guesses: an offer the new list no longer holds goes back to the first", Reply.ghost(offer) == A and Reply.guess_at(offer) == 1 and Reply.guess_count(offer) == 2)
 
-	-- A guess saved with the draft goes when omp offers none after a reload.
+	-- An unscoped guess cannot survive a reload.
 	local saved = Reply.restore(Reply.dump(Reply.draft(ui, guessing(70, { A, B, C }), 1000)))
 	check("guesses: a saved guess comes back as a guess", saved ~= nil and saved.predicted == A)
 	local reloaded = new_ui()
 	reloaded.drafts["70"] = saved
 	Reply.draft(reloaded, guessing(70, nil, nil), 1001)
 	check("guesses: a saved guess goes once omp offers none", saved.buf.text == "" and saved.predicted == nil)
+
+	-- A missing ghost, a missing feed and an occupied pane are different
+	-- from the conversation moving on.
+	local card = guessing(72, { A, B, C })
+	card.omp_session, card.guess_turn = "session", "answer"
+	local chosen = Reply.draft(ui, card, 1000)
+	Reply.step_guess(chosen, 1)
+	card.guesses = nil
+	Reply.draft(ui, card, 1001)
+	check("a stale feed does not remove the selected alternative", chosen.buf.text == B and Reply.guess_count(chosen) == 3)
+	card.prediction, card.state = nil, "working"
+	Reply.draft(ui, card, 1002)
+	check("a working agent offers nothing", chosen.buf.text == "" and Reply.ghost(chosen) == nil)
+	card.state, card.guess_blocked = "idle", true
+	Reply.draft(ui, card, 1003)
+	check("the pane's own text wins", chosen.buf.text == "" and Reply.ghost(chosen) == nil)
+	card.guess_blocked = nil
+	Reply.draft(ui, card, 1004)
+	check("the selected alternative returns on the same turn after compaction", chosen.predicted == B and chosen.buf.text == B)
+	Reply.clear(chosen)
+	card.guessed = true
+	Reply.draft(ui, card, 1005)
+	check("a folder match cannot supply a hint", Reply.ghost(chosen) == nil)
+	card.guessed = nil
+	Reply.draft(ui, card, 1006)
+	check("the exact match recovers the cleared hint", Reply.ghost(chosen) == C)
+	card.guess_turn, card.prediction, card.guesses = "next", A, { A, B }
+	Reply.draft(ui, card, 1007)
+	check("a new turn can offer the same first guess again", chosen.predicted == A and chosen.buf.text == A and Reply.guess_at(chosen) == 1)
+	card.prediction, card.guesses, card.omp_session = nil, nil, "another"
+	Reply.draft(ui, card, 1008)
+	check("a new session with the same answer id has no hint", chosen.buf.text == "" and Reply.ghost(chosen) == nil)
+	card.prediction, card.guesses = B, { B, C }
+	Reply.draft(ui, card, 1009)
+	Reply.insert(chosen, " Please.")
+	card.prediction, card.guesses = nil, nil
+	Reply.draft(ui, card, 1010)
+	check("a missing ghost never overwrites edited text", chosen.buf.text == B .. " Please." and chosen.predicted == nil)
+	card.guess_turn = ""
+	Reply.draft(ui, card, 1011)
+	Reply.clear(chosen)
+	check("a rewind leaves no abandoned guesses under the edit", Reply.ghost(chosen) == nil)
 
 	-- No stepping while a guess is on its way: the send holds its text.
 	local flying = Reply.draft(ui, guessing(71, { A, B, C }), 1000)
@@ -1308,6 +1350,24 @@ do
 	Reply.take(draft, draft.flights[1].id)
 	check("take: and back, the reply goes as a reply", draft.buf.text == "and a reply" and Reply.console_refusal(draft, nil) == nil
 		and draft.flights[1].console.id == "c1", draft.buf.text)
+end
+
+-- A restart's move may arrive after you type in the new pane.
+do
+	local ui = new_ui()
+	ui.cursor = {}
+	local a, b = agent(13), agent(14)
+	a.omp_session, a.guess_turn = "s", "answer"
+	b.omp_session, b.guess_turn = "s", "answer"
+	a.prediction, a.guesses = "Apply", { "Apply", "Explain" }
+	Reply.clear(Reply.draft(ui, a, 1000))
+	local new = Reply.draft(ui, b, 1001)
+	typed(new, "My own reply")
+	Reply.carry(ui, { agents = { b } }, { [13] = 14 }, function() return false end)
+	Reply.draft(ui, b, 1002)
+	check("carry: a delayed move keeps the new text", Reply.typed(new) == "My own reply")
+	Reply.clear(new)
+	check("carry: the selected hint stays under the new text", Reply.ghost(new) == "Explain")
 end
 
 -- A draft that joins a new pane's field keeps the reply its edit was above.

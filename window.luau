@@ -335,7 +335,8 @@ end
 
 -- `.git` checks read this machine only, so a remote agent's project is the
 -- name of its directory. The second result: `cwd` in the main checkout when
--- `cwd` is in a linked worktree (an omp `worktree.onStart` start), else nil.
+-- `cwd` is in a linked worktree (an omp `worktree.onStart` start), or in the
+-- source folder when `cwd` is in an ovnfs checkout, else nil.
 -- The third result: false while the files of a checkout are not read yet. The
 -- checkout's name then stands in, or for a folder in no checkout its own.
 local function project_of(cwd: string, is_local: boolean): (string, string?, boolean)
@@ -2048,7 +2049,10 @@ local function session_rows(cx: WindowCx, locals: { [number]: boolean }?, panes:
 				cwds = {}
 				by_tab[tab] = cwds
 			end
-			table.insert(cwds, cwd)
+			-- A shell in a worktree or a checkout stands for the project's own
+			-- folder: with its own, the project would have a second card.
+			local _, home = project_of(cwd, true)
+			table.insert(cwds, home or cwd)
 		end
 	end
 	local out: { Places.Session } = {}

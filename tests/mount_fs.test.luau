@@ -237,13 +237,41 @@ do
 	w.now += MountFs.FRESH_MS + 1
 	look("/u/checkouts/fix/pkg")
 	answer()
-	check("the checkout's own .git is kept", look("/u/checkouts/fix/pkg") == "fix nil true true", look("/u/checkouts/fix/pkg"))
+	check("a checkout that ovnfs does not list has its own name, and nobody keeps it", look("/u/checkouts/fix/pkg") == "fix nil true false", look("/u/checkouts/fix/pkg"))
 	w.files["/u/checkouts/linked/.git"] = "gitdir: /u/work/app/.git/worktrees/linked\n"
 	look("/u/checkouts/linked/src")
 	answer()
-	check("a linked worktree has its main checkout", look("/u/checkouts/linked/src") == "app /u/work/app/src true true", look("/u/checkouts/linked/src"))
+	check("a linked worktree has its main checkout", look("/u/checkouts/linked/src") == "app /u/work/app/src true false", look("/u/checkouts/linked/src"))
 	w.files["/u/work/app/.git"] = "dir"
 	check("outside the mount every answer is kept", look("/u/work/app/src") == "app nil true true" and look("/u/none") == "u nil true true", look("/u/none"))
+end
+
+do
+	-- An ovnfs checkout is the project of the folder it was opened on.
+	local repo = require("../lib/simul").repo
+	local w = world()
+	local function state(source)
+		w.files["/u/.local/state/ovnfs/state.json"] = '{"bases":[{"id":"b","dir":"' .. source .. '"}],"checkouts":[{"name":"so-1","base":"b"}]}'
+	end
+	local function look(cwd)
+		local name, home, sure, lasting = w.fs.repo(cwd, repo)
+		return name .. " " .. tostring(home) .. " " .. tostring(sure) .. " " .. tostring(lasting)
+	end
+	w.files["/u/work/www"], w.files["/u/work/www/.git"], w.files["/u/work/notes"] = "dir", "dir", "dir"
+	w.files["/u/wt/www-fix"], w.files["/u/wt/www-fix/.git"] = "dir", "gitdir: /u/work/www/.git/worktrees/www-fix\n"
+	state("/u/work/www")
+	check("a checkout is its source's project, at once", look("/u/checkouts/so-1") == "www /u/work/www true false"
+		and look("/u/checkouts/so-1/src") == "www /u/work/www/src true false" and #w.timers == 0, look("/u/checkouts/so-1/src"))
+	state("/u/wt/www-fix")
+	w.now += MountFs.SOURCES_MS
+	check("a checkout of a linked worktree is the main checkout's project", look("/u/checkouts/so-1/src") == "www /u/work/www/src true false", look("/u/checkouts/so-1/src"))
+	state("/u/work/notes")
+	w.fs.forget_checkout("/u/checkouts/so-1")
+	check("a name that comes back has its new source, also without Git", look("/u/checkouts/so-1") == "notes /u/work/notes true false", look("/u/checkouts/so-1"))
+	w.files["/u/work/notes"] = nil
+	check("a checkout whose source is gone is not guessed", look("/u/checkouts/so-1") == "so-1 nil false false", look("/u/checkouts/so-1"))
+	local list = w.fs.checkouts()
+	check("the project scan gets the mount and the sources", list.mounts[1] == "/u/checkouts" and list.sources["so-1"] == "/u/work/notes")
 end
 
 do

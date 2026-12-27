@@ -21,6 +21,7 @@ local MountFs = {}
 MountFs.FRESH_MS = 10000 -- an older answer is asked again when somebody needs it
 MountFs.KEEP_MS = 600000 -- an answer that nobody needed for this long goes
 MountFs.GONE_MS = 60000 -- "no such folder" goes sooner: a checkout can come back under its name
+MountFs.SOURCES_MS = 1000 -- ovnfs's list of checkouts, a local file, is read again after this
 MountFs.READ_MS = 3000
 MountFs.LOST_MS = 30000 -- Tern can stop a hook: a child or timer that is this late does not come any more
 MountFs.BATCH = 256
@@ -86,7 +87,8 @@ function MountFs.of(api: any): any
 	local disk = api.fs
 	if disk == nil then return nil end
 	if made[disk] ~= nil then return made[disk] end
-	local mount = Spheres.mount_dir((api.getenv and api.getenv("HOME")) or "", api.getenv)
+	local user_home = (api.getenv and api.getenv("HOME")) or ""
+	local mount = Spheres.mount_dir(user_home, api.getenv)
 	local entries: { [string]: Entry } = {}
 	local waiting: { () -> () } = {}
 	local reading: number? = nil -- when the running child started
@@ -286,17 +288,36 @@ function MountFs.of(api: any): any
 		end
 	end
 
+	-- The place of `path` in the folder that its checkout was opened on; nil
+	-- outside the checkouts. ovnfs's own list says it, so the mount is not asked.
+	local roots, roots_at = {}, nil :: number?
+	function out.source(path: string): string?
+		local now = api.now()
+		if roots_at == nil or now - roots_at >= MountFs.SOURCES_MS then
+			roots, roots_at = {}, now
+		end
+		return Spheres.checkout_source(path, out, user_home, roots)
+	end
+
+	-- The mount as spelled and behind links, and each checkout's source folder
+	-- by name: what tools/layers.sh `repos` needs to do the same as `source`.
+	function out.checkouts(): { mounts: { string }, sources: { [string]: string } }
+		local at, sources = Spheres.checkouts(out, user_home)
+		return { mounts = { at, Spheres.known_mount(at) }, sources = sources }
+	end
+
 	-- `repo` (lib/simul.luau `repo`) of a folder: the project's name, the same
 	-- place in the main checkout, whether this is known, and whether it can be
-	-- kept. Until it is known, the checkout's name stands in. "No .git" can be
-	-- some seconds old, from before the checkout was made: only a .git in the
-	-- checkout itself is kept, not none and not one of a folder above the mount.
+	-- kept. A checkout is its source folder's project, as a linked worktree is
+	-- its main checkout's. For one that ovnfs does not list, its own .git
+	-- decides, and until that is read the checkout's name stands in. Nothing
+	-- about a checkout is kept: its name can come back with another source.
 	function out.repo(cwd: string, repo: (string, (string) -> boolean, (string) -> string?) -> (string, string?)): (string, string?, boolean, boolean)
-		local misses, own = out.misses, false
-		local checkout, root = out.checkout(cwd)
-		local name, home = repo(cwd, function(dir: string): boolean
+		local source = out.source(cwd)
+		local misses = out.misses
+		local checkout = out.checkout(cwd)
+		local name, home = repo(source or cwd, function(dir: string): boolean
 			local ok, found = pcall(out.exists, dir .. "/.git")
-			own = ok and found == true and (root == nil or #dir >= #root)
 			return ok and found == true
 		end, function(dir: string): string?
 			-- A linked worktree's `gitdir:` line; a folder or a missing file does not read.
@@ -304,10 +325,11 @@ function MountFs.of(api: any): any
 			return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
 		end)
 		if out.misses ~= misses then return checkout or name, nil, false, false end
-		return name, home, true, root == nil or own
+		return name, home or source, true, checkout == nil
 	end
 
 	function out.forget_checkout(path: string)
+		roots_at = nil
 		local _, folder = out.checkout(path)
 		if folder ~= nil then out.forget(folder) end
 	end

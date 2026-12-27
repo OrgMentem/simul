@@ -116,8 +116,9 @@ also uses it unless the page targets a specific folder for a move.
 
 Simul uses the [chosen primary folder](project-page.md#pin-the-project-or-change-its-primary-folder)
 while it still belongs to the project. Otherwise it uses the card's folder:
-the folder with the most agents, counting linked worktrees under their main
-checkout, or the session or repository folder for a card with no agents.
+the folder with the most agents, or the session or repository folder for a
+card with no agents. A linked worktree counts under its main checkout, and an
+ovnfs checkout under the folder you opened it on.
 
 **Header** for **New agent** in the **Agents** layer's sheet keeps the plus
 available even on a folded card, provided the project has a primary folder.

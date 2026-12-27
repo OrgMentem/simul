@@ -165,6 +165,35 @@ jq -e --arg main "$wt_main" '(.repos | map(.c)) == [$main] and .repos[0].session
 	|| { echo "FAIL a worktree session did not count for its main checkout: $wt_out"; exit 1; }
 echo 'ok   Discovery counts a worktree session for its main checkout'
 
+# A session in an ovnfs checkout counts for the folder the checkout was opened
+# on, also from a folder that only the checkout has. One of a linked worktree
+# counts for the main checkout. A checkout that ovnfs does not list, or whose
+# source is gone, keeps its own card.
+ov_mount="$tmp/checkouts"
+for name in so-1 so-2 lost gone; do
+	git init -q "$ov_mount/$name"
+	mkdir -p "$ov_mount/$name/only here" "$tmp/ov sessions/-$name"
+	omp_session "$ov_mount/$name/only here" "OV: $name" >"$tmp/ov sessions/-$name/s.jsonl"
+done
+git init -q "$tmp/ov source"
+ov_request=$(jq -nc --argjson at "$stamp" --arg home "$HOME" --arg mount "$ov_mount" --arg one "$tmp/ov source" --arg two "$wt_abs" --arg gone "$tmp/ov gone" \
+	'{at:$at,input:[7,[],[],[],$home],checkouts:{mounts:[$mount,$mount],sources:{"so-1":$one,"so-2":$two,gone:$gone}}}')
+ov_out=$(sh tools/layers.sh repos "$tmp/ov sessions" <<<"$ov_request")
+for pass in {1..4}; do
+	jq -e '.scan.more' <<<"$ov_out" >/dev/null || break
+	ov_out=$(sh tools/layers.sh repos "$tmp/ov sessions" <<<"$(jq -c --argjson request "$ov_request" '$request + {scan:.scan}' <<<"$ov_out")")
+done
+jq -e --arg one "$tmp/ov source" --arg main "$wt_main" --arg mount "$ov_mount" \
+	'(.repos | map(.c) | sort) == ([$one, $main, $mount + "/lost", $mount + "/gone"] | sort) and all(.repos[]; .session_at > 0) and (.repos_partial | not)' <<<"$ov_out" >/dev/null \
+	|| { echo "FAIL an ovnfs checkout's session did not count for its source folder: $ov_out"; exit 1; }
+# A scan from before the host named the sources held the checkout's own card.
+ov_old=$(sh tools/layers.sh repos "$tmp/ov sessions" <<<"$(jq -c 'del(.checkouts)' <<<"$ov_request")")
+jq -e --arg own "$ov_mount/so-1" 'any(.repos[]; .c == $own)' <<<"$ov_old" >/dev/null
+ov_out=$(sh tools/layers.sh repos "$tmp/ov sessions" <<<"$(jq -c --argjson request "$ov_request" '$request + {scan:.scan}' <<<"$ov_old")")
+jq -e --arg own "$ov_mount/so-1" 'all(.repos[]; .c != $own)' <<<"$ov_out" >/dev/null \
+	|| { echo "FAIL the card of an ovnfs checkout outlived its source: $ov_out"; exit 1; }
+echo 'ok   Discovery counts an ovnfs checkout session for its source folder'
+
 # A parent of home is not permission to enter home. Both a direct exclusion
 # and an exclusion through a symlink must protect the same real repository.
 parent="$tmp/explicit"

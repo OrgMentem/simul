@@ -4069,7 +4069,8 @@ local function run_layers(now: number)
 	poll.scope, poll.outs = whole, outs
 	local interval = if poll.scan ~= nil and poll.scan.more == true then 0 else LAYERS_S
 	if layer_due(poll, key, now, interval) then
-		local request = { input = tern.json.decode(input :: string), scan = poll.scan, at = now }
+		local request = { input = tern.json.decode(input :: string), scan = poll.scan, at = now,
+			checkouts = require("./lib/mount_fs").of(tern).checkouts() }
 		spawn_layers({ "repos", sessions or "" }, function(raw: any)
 			local current, current_sessions = discovery_input()
 			if poll.key ~= key or current ~= input or current_sessions ~= sessions then return end

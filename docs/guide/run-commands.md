@@ -23,8 +23,9 @@ The list under **⋯ N more** or **⋯** leaves out commands that already run.
 
 The [header menus](../reference/menus.md) use the project card's folder.
 An agent card uses its project's folder, which is the main checkout for an
-agent in a linked worktree. With no commands or live runs, the folder has no
-Run entries. Only live runs from this Tern window appear in the menu.
+agent in a linked worktree and the source folder for one in an ovnfs
+checkout. With no commands or live runs, the folder has no Run entries. Only
+live runs from this Tern window appear in the menu.
 
 The full **Run** submenu lists the Run row's commands first, then the rest.
 **Add command…** uses a prompt in the Mac window. A pane with 77 columns or

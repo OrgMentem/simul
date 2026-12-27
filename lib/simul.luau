@@ -22,7 +22,7 @@ export type Agent = {
 	name: string,
 	project: string,
 	cwd: string,
-	home: string?, -- `cwd` in the main checkout when `cwd` is in a linked worktree (simul.repo)
+	home: string?, -- `cwd` in the main checkout or the source folder when `cwd` is in a linked worktree (simul.repo) or an ovnfs checkout
 	model: string?,
 	session: number?,
 	since: number, -- os.time() when it entered `state`

@@ -119,7 +119,9 @@ The totals on the layer's card cover the whole bank:
 
 The provider needs `curl`, `git`, `jq`, `perl` and omp's `per-project-tagged` scoping. Other scoping values prevent the chip from appearing. It takes `HINDSIGHT_API_URL`, `HINDSIGHT_API_TOKEN`, `HINDSIGHT_BANK_ID` and `HINDSIGHT_SCOPING` from the environment, then from the `.env` files that omp loads (`~/.omp/agent/.env`, `~/.omp/.env` and `~/.env`), then from the `hindsight` section in omp's `config.yml`. It does not read a project's `.env`.
 
-The provider asks Hindsight for facts every 10 minutes. A run has 25 seconds. If Hindsight fails to answer, refuses the token or returns an unknown format, Simul keeps the last facts. Check Tern's log for the reason.
+The provider checks Hindsight every 10 minutes. A run has 25 seconds. If a project tag fails to answer, the other projects still refresh. **Partial folders** counts folders with incomplete checks. Each affected row shows what Simul could not check. Simul does not count sessions as missed without a complete document list.
+
+A `+` after **Lost tags** means the count is incomplete. **Fix lost tags** returns after a complete check. If the bank fails or no project answers, Simul keeps the last results. Check Tern's log for the reason. If the answer exceeds 1 MiB, the provider keeps the counts and omits the largest lists first.
 
 1. Run these commands to link the provider. If you installed Simul from another folder, use that folder in place of the default.
 

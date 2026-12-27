@@ -400,6 +400,65 @@ ok draft_many
 	|| fail "page offsets: $(grep -- '/operations?status=failed&' "$tmp/run/many_7d.log" | grep -o 'offset=[0-9]*' | tr '\n' ' ')"
 echo "ok   failed operations: overlapping pages to the window's or the list's end, at most 10, never for a draft, never exact (+); a moved list, a failed later read or a row that does not parse stops the paging"
 
+# Project reads fail independently. A worktree shares a failed read, but
+# only the folder with due sessions needs a warning about missed sessions.
+run tagbad HS_STUB_BAD='tags=project%3Asimul&start' -- "$req"
+run timeout HS_STUB_TIMEOUT='tags=project%3Asimul&start' -- "$req"
+for r in tagbad timeout; do
+	ok "$r"
+	jq -e --arg w "$w" --slurpfile full "$out" '
+		.dirs as $d | ($d["\($w)/simul"] |
+			.vals == {units:227,models:1} and .lines.missed == null and .tones.missed == null
+			and .items[0].tone == "warn" and (.items[0].text | contains("Missed sessions unknown"))
+			and .tap.key == "brief" and (.title | contains("last write unknown")))
+		and ($d["\($w)/wt"] | .vals.last == null and .items[0].text == "Last write unavailable" and .quiet == null)
+		and $d["\($w)/ran"].lines.missed[0].key == "s-ran"
+		and $d["\($w)/Big"].vals == $full[0].dirs["\($w)/Big"].vals
+		and .totals[:5] == $full[0].totals and .totals[5].value == "2" and .totals[5].tone == "warn"
+	' "$tmp/run/$r.out" >/dev/null || fail "$r: a failed read changed other tags or invented missed sessions"
+done
+run lastfail HS_STUB_FAIL='tags=project%3Abig&limit=1' -- "$req"
+ok lastfail
+jq -e --arg w "$w" '
+	(.dirs["\($w)/Big"] | .vals.last == null and .vals.split == 1 and .items[0].tone == "warn")
+	and .dirs["\($w)/simul"].vals.missed == 1
+' "$tmp/run/lastfail.out" >/dev/null || fail "a failed fallback lost healthy facts"
+# More tags than concurrent reads. Failed first reads must free their
+# slots and never count a response body that curl left behind.
+mkdir -p "$w"/queue{1..9}
+jq '.tags += [range(1;10) | {tag: "project:queue\(.)", count: 2}]' "$data" >"$tmp/queue.json"
+run queue HS_STUB_DATA="$tmp/queue.json" HS_STUB_TIMEOUT='tags=project%3Aqueue' -- \
+	"$(jq -nc --args '{simul_layer: 1, dirs:$ARGS.positional}' "$w"/queue{1..9} "$w/simul")"
+ok queue
+jq -e --arg w "$w" '.totals[-1].value == "9" and .dirs["\($w)/simul"].vals.missed == 1
+	and .dirs["\($w)/queue9"].items[0].tone == "warn"' "$tmp/run/queue.out" >/dev/null || fail "queued projects did not refresh"
+run outage HS_STUB_FAIL='/documents?tags=' -- "$req"
+refused outage "no project answered"
+echo "ok   project failures, malformed replies and timeouts leave other folders intact; a complete outage keeps the last snapshot"
+
+# The lost-tag check has its own coverage. Do not offer to move tags on
+# the strength of a partial count, or merge an unconfirmed split tag.
+run tagfail HS_STUB_FAIL='tags=project%3Aold' -- "$req"
+ok tagfail
+jq -e --arg w "$w" '.totals[4].value == "1+" and .totals[4].tone == "warn" and (.totals[4].sub | contains("Partial"))
+	and [.actions[].kind] == ["refresh"] and .dirs["\($w)/Big"].lines.split[0].actions[0].key == "merge"
+	and .dirs["\($w)/simul"].vals.missed == 1' "$tmp/run/tagfail.out" >/dev/null || fail "unchecked lost tag"
+run splitbad HS_STUB_BAD='tags=project%3ABig&tags_match' -- "$req"
+ok splitbad
+jq -e --arg d "$w/Big" '.dirs[$d] | .vals.split == null and .lines.split == null and .items[0].text == "Split tag check incomplete"' \
+	"$tmp/run/splitbad.out" >/dev/null || fail "unchecked split tag"
+echo "ok   incomplete lost and split checks hide only the affected drafts"
+
+# Oversized context models cannot displace the other projects.
+jq '.models[0].name = ("x" * 600000)' "$data" >"$tmp/large.json"
+run large HS_STUB_DATA="$tmp/large.json" -- "$req"
+ok large
+[ "$(wc -c <"$tmp/run/large.out")" -le 1048576 ] && jq -e --arg w "$w" '
+	(.dirs["\($w)/simul"] | .vals.units == 227 and .items[0].tone == "warn" and .lines == null)
+	and .dirs["\($w)/Big"].lines.split[0].key == "project:Big"
+' "$tmp/run/large.out" >/dev/null || fail "oversized models hid the other lists"
+echo "ok   oversized project lists keep counts and leave smaller lists intact"
+
 # --- Simul's parser takes the answer.
 long_string() {
 	local text eq=""
@@ -410,6 +469,7 @@ long_string() {
 {
 	echo 'local DESCRIBE = '"$(long_string "$tmp/run/describe.out")"
 	echo 'local FULL = '"$(long_string "$out")"
+	echo 'local PARTIAL = '"$(long_string "$tmp/run/timeout.out")"
 	cat <<'LUA'
 local Layers = require("./lib/layers")
 local J = require("./lib/ojson")
@@ -473,6 +533,19 @@ for dir, raw in full.dirs do
 end
 check(folders == 6, "six folders")
 print("ok   Layers.provider_take keeps every col, value, total, line and draft of the actual answer")
+local partial = decode(PARTIAL)
+check(Layers.provider_take("hindsight", partial, true, nil, true) == nil, "partial run refused")
+local mixed = Layers.provider("hindsight") :: any
+check(mixed.totals[6].label == "Partial folders", "partial coverage")
+for dir, raw in partial.dirs do
+	local f = mixed.dirs[dir]
+	if raw.items then
+		check(f.items[1].tone == "warn" and not f.vals.last and not f.vals.missed and not f.lines.missed, "stale facts: " .. dir)
+	else
+		check(f.vals.units == raw.vals.units and f.tap.key == "brief", "healthy folder: " .. dir)
+	end
+end
+print("ok   Simul replaces stale facts with warnings while healthy folders keep their briefs")
 LUA
 } >"$tmp/take.luau"
 cp -R lib "$tmp/lib"
@@ -524,10 +597,10 @@ run down HS_STUB_DOWN=1 -- "$req"
 refused down "reading the bank pre-demo-bank at http://hs.test:8888 failed: curl: (7)"
 run token HS_STUB_TOKEN=other -- "$req"
 refused token "error: 401"
-run tagfail HS_STUB_FAIL='tags=project%3Aold' -- "$req"
-refused tagfail "reading project:old failed: curl: (22) The requested URL returned error: 500"
-run tagbad HS_STUB_BAD='tags=project%3Asimul&start' -- "$req"
-refused tagbad "the answer for project:simul is out of shape"
+run lostfail HS_STUB_FAIL='tags=project%3Aold' -- "$(act lost "" "")"
+refused lostfail "the lost-tag check is incomplete"
+run mergefail HS_STUB_BAD='tags=project%3ABig&tags_match' -- "$(act merge "$w/Big" project:Big)"
+refused mergefail "cannot confirm the split tag"
 run modelsbad HS_STUB_BAD='/mental-models' -- "$req"
 refused modelsbad "the mental models answer is out of shape"
 jq '.failed = [{ operation_type: "retain", created_at: "unknown" }]' "$data" >"$tmp/bad-first.json"

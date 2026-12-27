@@ -11,6 +11,7 @@
 #   HS_STUB_DOWN=1: no server (exit 7).
 #   HS_STUB_FAIL: a URL part that answers HTTP 500.
 #   HS_STUB_BAD: a URL part that answers a list instead of an object.
+#   HS_STUB_TIMEOUT: a URL part that times out after writing a body.
 #   HS_STUB_DOCS_LIMIT: the maximum number of documents per page.
 #   HS_STUB_DOCS_IGNORE_OFFSET=1: return the first page for every offset.
 #   HS_STUB_DOCS_NO_TOTAL=1: omit the document total.
@@ -50,6 +51,7 @@ fi
 case $url in
 *"${HS_STUB_FAIL:-//none//}"*) echo "curl: (22) The requested URL returned error: 500" >&2; exit 22 ;;
 *"${HS_STUB_BAD:-//none//}"*) echo '[]' >"$out"; exit 0 ;;
+*"${HS_STUB_TIMEOUT:-//none//}"*) echo '{"items":[],"total":0}' >"$out"; echo 'curl: (28) Operation timed out' >&2; exit 28 ;;
 esac
 rest=${url#"$HS_STUB_BASE"}
 path=${rest%%\?*}

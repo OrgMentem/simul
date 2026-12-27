@@ -37,8 +37,9 @@
 # a file, never on the command line.
 #
 # It only reads Hindsight. The drafts ask the new agent to show a plan and
-# wait for your yes before it writes. A failed read, an answer out of shape,
-# or a run over DEADLINE_S exits 1 and says why: Simul keeps the last facts.
+# wait for your yes before it writes. An unavailable tag leaves only its
+# own facts unknown. A failed bank read or a complete project outage exits
+# 1 so Simul keeps the last facts.
 #
 # Link the provider with these commands. If you installed Simul from another
 # folder, use that folder in place of "$HOME/.local/share/simul-release".
@@ -413,38 +414,43 @@ docs_budget() {
 	[ "$budget" -ge 1 ]
 }
 
-# fetch KIND [READER] <LIST: reads each "tag<TAB>path" line of LIST into
-# $tmp/KIND/<n>, JOBS at a time, and lists "n<TAB>tag" in $tmp/KIND.index.
-# The reader defaults to get. Fails with the first tag whose read failed.
-# An optional reader does not start after the paging budget runs out.
+# fetch KIND FILTER [READER]: keep only complete, validated answers by tag.
+# A missing key means unknown, unlike a successful null (no last write).
+# Give queued reads a share of the remaining time. Each completion frees
+# a slot immediately, even when another tag is still waiting for curl.
 fetch() {
-	mkdir "$tmp/$1"
-	: >"$tmp/$1.index"
-	i=0
-	while IFS="$tab" read -r tag path; do
-		[ "$#" -ne 2 ] || docs_budget || break
-		i=$((i + 1))
-		printf '%s\t%s\n' "$i" "$tag" >>"$tmp/$1.index"
-		if [ "$#" -eq 2 ]; then
-			"$2" "$path" "$tmp/$1/$i" "$tag" &
-		else
-			get "$path" "$tmp/$1/$i" &
-		fi
-		[ $((i % JOBS)) -ne 0 ] || wait
-	done
-	wait
-	while IFS="$tab" read -r n tag; do
-		[ ! -s "$tmp/$1/$n.why" ] && [ -s "$tmp/$1/$n" ] || fail "reading $tag failed: $(why "$tmp/$1/$n")"
-	done <"$tmp/$1.index"
-}
-# collect KIND JQ: one object {tag: value} from each answer of fetch KIND,
-# through JQ; JQ fails on an answer out of shape.
-collect() {
-	while IFS="$tab" read -r n tag; do
-		jq -c --arg tag "$tag" "$2"' | { ($tag): . }' "$tmp/$1/$n" 2>/dev/null || { echo "$tag" >"$tmp/$1.bad"; break; }
-	done <"$tmp/$1.index" >"$tmp/$1.each"
-	[ ! -s "$tmp/$1.bad" ] || fail "the answer for $(cat "$tmp/$1.bad") is out of shape"
-	jq -s 'add // {}' "$tmp/$1.each" >"$tmp/$1.json"
+	dir=$tmp/$1
+	mkdir "$dir" || exit 1
+	count=$(wc -l <"$dir.list")
+	rounds=$(((count + JOBS - 1) / JOBS))
+	if [ "$rounds" -gt 0 ] && docs_budget; then
+		share=$((budget / rounds))
+		[ "$share" -ge 1 ] || share=1
+		[ "$share" -le 10 ] || share=10
+		mkfifo "$dir/slots" || exit 1
+		exec 3<>"$dir/slots"
+		i=0
+		while IFS="$tab" read -r tag path; do
+			i=$((i + 1))
+			if [ "$i" -gt "$JOBS" ]; then read -r slot <&3 || exit 1; fi
+			docs_budget || break
+			(
+				file=$dir/$i
+				if [ "$#" -eq 3 ]; then
+					"$3" "$path" "$file" "$tag"
+				else
+					get "$path" "$file" $((budget < share ? budget : share))
+				fi && jq -cse --arg tag "$tag" "$epoch_def"'
+					select(length == 1) | .[0] | ('"$2"') | { ($tag): . }
+				' "$file" >"$file.part" 2>/dev/null && mv "$file.part" "$file.row"
+				echo done >&3
+			) </dev/null &
+		done <"$dir.list"
+		wait
+		exec 3>&-
+	fi
+	find "$dir" -name '*.row' -exec cat {} + >"$dir.each" || fail "cannot read $1 results"
+	jq -s 'add // {}' "$dir.each" >"$dir.json" || fail "cannot collect $1 results"
 }
 
 # The documents of each tag of Simul's folders since the start of its
@@ -460,7 +466,6 @@ awk -F "$tab" 'FILENAME == ARGV[1] { due[$0] = 1; next } FILENAME == ARGV[2] { h
 	($1 in due) || ($2 in has) { print $2 }' "$tmp/due_dirs" "$tmp/has_tags" "$tmp/req_tags" \
 	| sort -u | jq -R -r --arg since "$since" '
 	"\(.)\t/documents?tags=\(@uri)&start_date=\($since | @uri)&limit=1000"' >"$tmp/win.list"
-fetch win <"$tmp/win.list"
 # Keep only the fields needed to check the session ids and the page boundary.
 doc_page='if (.items | type) == "array" and
 	(.total == null or (.total | type == "number" and . >= 0 and floor == .))
@@ -468,11 +473,11 @@ doc_page='if (.items | type) == "array" and
 		newest: (.items[0].updated_at // null), ids: [.items[].id], count: (.items | length), total }
 	else error("bad documents page") end
 	| .valid = (.ids | all(type == "string") and (unique | length) == length)'
-collect win "$doc_page"
+fetch win "$doc_page"' | .newest |= (if . == null then null else epoch // error("bad write time") end)'
 jq -r --slurpfile tags "$tmp/tags" 'to_entries[] | select(.value.newest == null) | .key as $t
 	| select(any($tags[]; .tag == $t and .count > 0)) | "\($t)\t/documents?tags=\($t | @uri)&limit=1"' "$tmp/win.json" >"$tmp/last.list"
-fetch last <"$tmp/last.list"
-collect last 'if (.items | type) == "array" then (.items[0].updated_at // null) else error("no items") end'
+fetch last 'if (.items | type) != "array" then error("no items")
+	elif .items == [] then null else (.items[0].updated_at | epoch // error("bad write time")) end'
 
 # The lost-tag candidates, tags that no live folder maps to: the memories
 # with that tag and no other one, which no session recalls.
@@ -481,8 +486,7 @@ jq -r -s --slurpfile live "$tmp/live.json" '
 	($live[0] | map({ key: ., value: true }) | from_entries) as $is
 	| .[] | select(.count > 0 and ($is[.tag] | not)) | "\(.tag)\t/memories/list?tags=\(.tag | @uri)&tags_match=exact&limit=1"' \
 	"$tmp/tags" >"$tmp/exact.list"
-fetch exact <"$tmp/exact.list"
-collect exact 'if (.total | type) == "number" then .total else error("no total") end'
+fetch exact '.total | select(type == "number" and . >= 0 and floor == .)'
 
 # Try up to 19 more pages per tag after the needed reads. Overlap by one
 # document to detect a moved boundary. Never count a repeated document or
@@ -533,8 +537,7 @@ lost|merge) printf '{}\n' >"$tmp/more_docs.json" ;;
 		| to_entries[] | .key as $tag | .value
 		| select($tags[$tag] and .valid and (.total == null or (.count > 0 and .total > .count)))
 		| "\($tag)\t/documents?tags=\($tag | @uri)&start_date=\($since | @uri)&limit=1000"' "$tmp/win.json" >"$tmp/more_docs.list"
-	fetch more_docs read_more_docs <"$tmp/more_docs.list"
-	collect more_docs '.'
+	fetch more_docs '.' read_more_docs
 	;;
 esac
 
@@ -600,17 +603,22 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 		total: $stats[0].total_nodes,
 		lower: $lower[0],
 		bank_last: ($newest[0].items[0].updated_at | epoch),
-		lost: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: ($exact[0][.tag] // 0), was: ($was[.tag] // []) }
+		unchecked: [$tags[0][] | select(.count > 0 and ($is_live[.tag] | not) and $exact[0][.tag] == null) | .tag],
+		lost: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: $exact[0][.tag], was: ($was[.tag] // []) }
 			| select(.alone > 0)] | sort_by(-.alone, .tag)),
 		failed: [$failed[] | select((.created_at | epoch) >= $cut) | .operation_type // .task_type // "other"],
 		failed_full: $more,
 		pending: $pending[0].total,
 		dirs: [$dirtags[0][] | .[0] as $dir | .[1] as $tag | .[2] as $root
-			| ($win[0][$tag] // { sessions: [], newest: null, count: 0, total: 0, valid: true }) as $w
+			| $win[0][$tag] as $w
 			| ($more_docs[0][$tag] // { sessions: [], complete: ($w.valid and $w.total == $w.count) }) as $rest
 			| [$due[0][] | select(.dir == $dir)] as $eligible
-			| { dir: $dir, tag: $tag, root: $root, units: ($count[$tag] // 0),
-				wrote: (($w.newest // $last[0][$tag]) | epoch),
+			| ($count[$tag] // 0) as $units
+			| { dir: $dir, tag: $tag, root: $root, units: $units,
+				needed: ($units > 0 or ($eligible | length) > 0),
+				unavailable: (if $w == null then $units > 0 or ($eligible | length) > 0
+					else $units > 0 and $w.newest == null and ($last[0] | has($tag) | not) end),
+				wrote: ($w.newest // $last[0][$tag]),
 				missed: (if ($eligible | length) == 0 then []
 					elif $rest.complete then ($w.sessions + $rest.sessions) as $ids
 					| [$eligible[] | select(.id as $id | $ids | index($id) | not)] | sort_by(-.at)
@@ -622,6 +630,14 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 
 # --- Drafts that need the picture: the lost-tag fix and a split-tag merge.
 if [ "$act" = lost ] || [ "$act" = merge ]; then
+	if [ "$act" = lost ]; then
+		jq -e '.unchecked == []' "$tmp/picture.json" >/dev/null || fail "the lost-tag check is incomplete"
+	else
+		jq -e --arg item "$act_item" --arg dir "$act_dir" '
+			.lower[$item] as $tag | any(.lost[]; .tag == $item) and any(.dirs[]; .dir == $dir and .tag == $tag)
+		' "$tmp/picture.json" >/dev/null \
+			|| fail "cannot confirm the split tag"
+	fi
 	jq -c --arg act "$act" --arg dir "$act_dir" --arg item "$act_item" --arg api "$api" --arg home "$HOME" \
 		--arg auth "$auth" --arg sessions "$sessions_dir" '
 		def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
@@ -646,7 +662,10 @@ if [ "$act" = lost ] || [ "$act" = merge ]; then
 	exit 0
 fi
 
-# --- The answer.
+# --- The answer. No project could refresh: preserve the last snapshot.
+if jq -e '[.dirs[] | select(.needed)] | length > 0 and all(.unavailable)' "$tmp/picture.json" >/dev/null; then
+	fail "no project answered the document checks"
+fi
 jq -c --argjson chip "$chip" --arg window "$window" '
 	.now as $now
 	| def ago($s): ($now - $s) as $d
@@ -656,11 +675,17 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 	def plural($k; $one; $many): "\($k) \(if $k == 1 then $one else $many end)";
 	def clip($n): if length > $n then .[0:$n - 1] + "…" else . end;
 	.lost as $lost
-	| .dirs as $all
 	| .lower as $lower
+	| .unchecked as $unchecked
+	| (.dirs | map(. as $d | .warnings = [
+		(if .unavailable then "Last write unavailable" else empty end),
+		(if .missed == null then "Missed sessions unknown" else empty end),
+		(if any($unchecked[]; $lower[.] == $d.tag) then "Split tag check incomplete" else empty end)
+	])) as $all
+	| ($all | map(select(.warnings != []))) as $partial
 	| ([.failed[] | select(test("retain"))] | length) as $failed_retains
 	| $chip + {
-		actions: ($chip.actions + (if ($lost | length) > 0 then
+		actions: ($chip.actions + (if ($lost | length) > 0 and $unchecked == [] then
 			[{ kind: "draft", prompt_from: "run", key: "lost", label: "Fix lost tags", icon: "wrench",
 				title: "Draft a first message for an agent that moves the lost tags to their folders" }] else [] end)),
 		totals: [
@@ -670,15 +695,19 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 				+ (if (.failed | length) > 0 then { tone: (if $failed_retains > 0 then "bad" else "warn" end),
 					sub: (.failed | group_by(.) | map("\(length) \(.[0] | gsub("_"; " "))") | join(" · ")) } else {} end)),
 			({ label: "Queued", value: (.pending | tostring) } + (if .pending >= 50 then { tone: "warn" } else {} end)),
-			({ label: "Lost tags", value: ($lost | length | tostring) }
+			(if $unchecked != [] then { label: "Lost tags", value: "\($lost | length)+", tone: "warn",
+				sub: "Partial · \($unchecked | length) unchecked" }
+			else { label: "Lost tags", value: ($lost | length | tostring) }
 				+ (if ($lost | length) > 0 then { tone: "warn",
-					sub: ($lost[0:4] | map("\(.tag | ltrimstr("project:")) \(.alone | big)") | join(" · ")) } else {} end))
+					sub: ($lost[0:4] | map("\(.tag | ltrimstr("project:")) \(.alone | big)") | join(" · ")) } else {} end) end),
+			(if $partial != [] then {label: "Partial folders", value: ($partial | length | tostring), tone: "warn",
+				sub: ($partial | map(.tag | ltrimstr("project:")) | unique | .[:4] | join(" · "))} else empty end)
 		],
 		dirs: ([$all[] | . as $d
 			| ($lost | map(select(.tag != $d.tag and $lower[.tag] == $d.tag))) as $split
 			| ([$d.models[] | select(.failed != null and (.refreshed == null or .failed > .refreshed))] | length) as $broken
 			| ([$d.models[] | select(.stale)] | length) as $stale
-			| select($d.units > 0 or ($split | length) > 0 or $d.missed == null or ($d.missed | length) > 0)
+			| select($d.units > 0 or ($split | length) > 0 or $d.warnings != [] or ($d.missed | length) > 0)
 			| ([$all[] | select(.tag == $d.tag and .root != $d.root)] | length) as $shared
 			| (($d.missed | length) > 0) as $missing
 			| { key: $d.dir, value: ({
@@ -689,8 +718,8 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 				tones: ((if $missing then { missed: "bad" } else {} end)
 					+ (if ($split | length) > 0 then { split: "warn" } else {} end)
 					+ (if $broken > 0 then { models: "bad" } elif $stale > 0 then { models: "warn" } else {} end)),
-				weight: (if $missing then 3 elif ($split | length) > 0 or $broken > 0 then 2 elif $stale > 0 then 1 else 0 end),
-				title: ([$d.tag, plural($d.units; "memory"; "memories"), (if $d.wrote != null then "last write \(ago($d.wrote))" else "no write" end)]
+				weight: (if $missing then 3 elif $d.warnings != [] or ($split | length) > 0 or $broken > 0 then 2 elif $stale > 0 then 1 else 0 end),
+				title: ([$d.tag, plural($d.units; "memory"; "memories"), (if $d.unavailable then "last write unknown" elif $d.wrote != null then "last write \(ago($d.wrote))" else "no write" end)]
 					+ (if $d.missed == null then ["missed sessions unknown"] elif $missing then ["\(plural($d.missed | length; "session"; "sessions")) of the last 7 days not in memory"] else [] end)
 					+ (if ($split | length) > 0 then ["\($split | map(.alone) | add) memories only under \(plural($split | length; "split tag"; "split tags"))"] else [] end)
 					+ (if $broken > 0 then ["\(plural($broken; "context model"; "context models")) failed to refresh"]
@@ -713,9 +742,27 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 						sub: "\(plural(.alone; "memory"; "memories")) only under this tag; recall here skips them",
 						actions: [{ kind: "draft", prompt_from: "run", key: "merge", label: "Merge", icon: "merge",
 							title: "Draft a first message for an agent that merges this tag into the folder tag" }] })) } else {} end))
-			} + (if $missing or ($split | length) > 0 or $broken > 0 or $stale > 0 then {} else { quiet: true } end)) }]
+			} + (if $d.warnings != [] then {items: [{key: "partial", text: ($d.warnings | join(" · ")), tone: "warn"}]}
+				elif $missing or ($split | length) > 0 or $broken > 0 or $stale > 0 then {} else { quiet: true } end)) }]
 			| from_entries)
 	}' "$tmp/picture.json" >"$tmp/answer" || fail "building the answer failed"
 size=$(wc -c <"$tmp/answer")
+if [ "$size" -gt "$MAX_BYTES" ]; then
+	# As in the Kata layer, keep counts and omit the largest lists first.
+	# Keep any read warning on a folder whose lists no longer fit.
+	jq -c --argjson limit "$MAX_BYTES" --argjson size "$size" '
+		(.dirs | to_entries | map({dir: .key, bytes: (.value.lines | tojson | utf8bytelength)})
+			| sort_by(-.bytes, .dir)) as $lists
+		| reduce $lists[] as $list ({answer: ., bytes: $size};
+			if .bytes <= $limit then . else
+				.answer.dirs[$list.dir] as $old
+				| ($old | del(.lines) | .items += [{key: "size", text: "Lists too large to show", tone: "warn"}]) as $new
+				| (($old | tojson | utf8bytelength) - ($new | tojson | utf8bytelength)) as $saved
+				| if $saved > 0 then .answer.dirs[$list.dir] = $new | .bytes -= $saved else . end
+			end)
+		| .answer' "$tmp/answer" >"$tmp/small" || fail "cannot shorten the lists"
+	mv "$tmp/small" "$tmp/answer" || fail "cannot save the shortened answer"
+	size=$(wc -c <"$tmp/answer")
+fi
 [ "$size" -le "$MAX_BYTES" ] || fail "the answer is $size bytes, over the 1 MiB that Simul takes"
 cat "$tmp/answer"

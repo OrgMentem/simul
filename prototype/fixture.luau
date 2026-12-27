@@ -204,7 +204,7 @@ fixture.SCENARIOS = {
 	"askdrawer", -- EXPORT (a form with rich text), FORM, SHIP and GALLERY
 	"deck", -- busy3 and an omp 19.4 swipe deck of three cards (TRIAGE)
 	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
-	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers
+	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers, TITLES's work around them
 	"interrupted", -- baseline; LEDGER's turn was interrupted before it replied (Esc): its card says so
 	"midturn", -- pair and two working agents that wait for you to act outside the chat (mid-turn requests): NAS by its text, SIGN by its needs_you call
 	-- The README's captures (tools/shots.sh readme): four cards that need you,
@@ -2587,6 +2587,25 @@ local function askposts(): { Spec }
 		cache = { age = 600, ttl = 3600 },
 		reason = { kind = "offers", source = "classifier", need = "Pick the form and the colour.", confidence = 0.8 },
 	})
+	-- A turn that runs on after your answer (PROTO_ANSWERS): its work before the
+	-- question stands over your answer, what it does since under it.
+	table.insert(specs, {
+		pane = 9251, state = "working", title = "TITLES: Render the title cards", project = "pixel-forge", age = 200,
+		model = "Opus 5.5", session = 2, version = LATEST, context = 0.4, cache = { age = 10, ttl = 3600 },
+		tool = { name = "bash", target = "npm run render -- --all" },
+		prompt = "Render the title cards and check each one.",
+		script = {
+			{ k = "text", text = "I will render one card first, then the others." },
+			{ k = "call", name = "read", target = "titles/intro.json", full = "titles/intro.json", out = "Font: Montserrat", secs = 2 },
+			{ k = "call", name = "bash", target = "npm run render -- intro", full = "npm run render -- intro", out = "Font not found: Montserrat", secs = 30 },
+			{ k = "think", title = "Scoping before asking", text = "The fonts are a choice of the user." },
+			{ k = "text", text = "The first render stopped: this Mac does not have two of the title fonts." },
+			{ k = "think", title = "Planning the fonts", text = "Install both, then render again." },
+			{ k = "call", name = "bash", target = "npm run fonts -- install", full = "npm run fonts -- install", out = "Installed 2 fonts", secs = 4 },
+			{ k = "text", text = "Both fonts are installed. I render all the cards now." },
+			{ k = "call", name = "bash", target = "npm run render -- --all", full = "npm run render -- --all", out = "", secs = 5 },
+		},
+	})
 	return specs
 end
 
@@ -3577,8 +3596,8 @@ local PROTO_PROMPTS: { [number]: string } = {
 -- bubble shows them in place of the prompt), how long ago, and whether
 -- omp's timeout submitted them or the user cancelled the question: a single
 -- choice, a multi-select, typed "Other" text, a notes textarea and a field
--- left empty.
-local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out: boolean?, cancelled: boolean? } } = {
+-- left empty. `after`: in a turn that runs, how many of its items came before.
+local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, after: number?, timed_out: boolean?, cancelled: boolean? } } = {
 	[9001] = { ago = 300, timed_out = true, answers = {
 		{ question = "Which reader should the exports use?", answer = "Keep both readers for a week" },
 	} },
@@ -3592,6 +3611,9 @@ local PROTO_ANSWERS: { [number]: { answers: { C.Answer }, ago: number, timed_out
 	[9250] = { ago = 300, answers = {
 		{ question = "f2 · Abstract symbol: the shared stem", answer = "No" },
 		{ question = "f3 · Own choice: the joined initial", answer = "No" },
+	} },
+	[9251] = { ago = 12, after = 5, answers = {
+		{ question = "How should I handle the missing fonts?", answer = "Install them for my account" },
 	} },
 }
 
@@ -3675,6 +3697,10 @@ local function own_stream(pane: number): C.Stream?
 		end
 		at += item.secs or 2
 		table.insert(stream.items, copy)
+	end
+	local answered = PROTO_ANSWERS[pane]
+	if answered ~= nil and answered.after ~= nil then
+		stream.answers, stream.answers_at, stream.answers_after = answered.answers, epoch(os.time()) - answered.ago, answered.after
 	end
 	return stream
 end

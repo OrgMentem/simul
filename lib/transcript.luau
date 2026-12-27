@@ -1330,6 +1330,7 @@ function Transcript.adopt_feed(pane: number, value: any, preserve_detail: boolea
 		memo.stream = { items = {}, omitted = turn.items_omitted or 0, whole = turn.items_whole == true,
 			prompt = turn.prompt, started = turn.started_at, start_irc = start_irc, guest = turn.guest, answers = rows,
 			answers_at = if own then (seen :: Asked).at else turn.answers_at,
+			answers_after = turn.answers_after,
 			answers_timed_out = if own then (seen :: Asked).timed_out else turn.answers_timed_out,
 			answers_cancelled = if own then (seen :: Asked).cancelled else turn.answers_cancelled }
 		for _, item in turn.items or {} do table.insert((memo.stream :: C.Stream).items, Kv.shallow(item)) end
@@ -2976,6 +2977,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 					seen.timed_out = if not cancelled and message.details.timedOut == true then true else nil
 					seen.cancelled = if cancelled then true else nil
 					stream.answers, stream.answers_at, stream.answers_timed_out = answers, at, seen.timed_out
+					stream.answers_after = stream.omitted + #stream.items
 					stream.answers_cancelled = seen.cancelled
 				end
 				if memo.ask == nil then continue end

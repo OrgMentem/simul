@@ -905,6 +905,9 @@ html.tn-touch .ar-card.is-open {
 	font-size: 13px;
 }
 
+/* Your answers between its work (lib/v_prompt.luau). */
+.ar-s-body .ar-pre-ans + .ar-prompt { margin-top: 10px; }
+
 /* A fold: Tern's quiet work line, a chevron at its end. */
 .ar-s-foldw,
 .ar-s-thinkw,

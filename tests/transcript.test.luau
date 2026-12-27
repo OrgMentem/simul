@@ -2178,6 +2178,7 @@ do
 	check("stream: an ask's answers keep each question and answer as omp shows them", #got == 5 and got[1].question == "Push?"
 		and got[1].answer == "Other: after CI" and got[2].answer == "npm, GitHub" and got[3].answer == "line one\nline two"
 		and got[4].answer == "" and stream.prompt == "Next prompt")
+	check("stream: the answers know how many of the turn's items came before them", stream.answers_after == 0)
 	check("stream: a password field's answer is masked", got[5].answer == "•••••••")
 	Transcript.parse(pane, { ask("q2"), msg("toolResult", nil, { toolCallId = "q2", toolName = "ask", isError = true, details = {} }) }, facts, 102)
 	check("stream: a cancelled ask keeps the last answers", #((Transcript.stream(pane) :: C.Stream).answers or {}) == 5)
@@ -2198,6 +2199,11 @@ do
 	got = (Transcript.stream(pane) :: C.Stream).answers or {}
 	check("stream: an omp before HTML forms gives the same rows", #got == 1 and got[1].question == "Old omp?" and got[1].answer == "A, Other: mine"
 		and (Transcript.stream(pane) :: C.Stream).answers_cancelled == nil)
+	Transcript.parse(pane, { msg("assistant", { { type = "text", text = "Two fonts are missing." }, { type = "toolCall", id = "q4", name = "ask", arguments = { html = form } } }, { stopReason = "toolUse" }),
+		msg("toolResult", nil, { toolCallId = "q4", toolName = "ask", details = { question = "Old omp?", selectedOptions = { "A" }, customInput = "mine" } }),
+		msg("assistant", { { type = "text", text = "Installed." }, { type = "toolCall", id = "r4", name = "read", arguments = { path = "a" } } }, { stopReason = "toolUse" }) }, facts, 102)
+	stream = Transcript.stream(pane) :: C.Stream
+	check("stream: what omp does after your answers does not move them", stream.answers_after == 1 and #stream.items == 3, tostring(stream.answers_after))
 	local function answer_feed(started: number, answers: any?): any
 		return { pid = 2, bound_at = 2, rev = started, turn = { working = false, started_at = started, prompt = "Next prompt",
 			items = {}, answers = answers }, tools = {}, tools_full_omitted = true, subagents = {} }
@@ -2229,13 +2235,13 @@ do
 		and utf8.len(stream.items[1].title :: string) == 120 and not stream.whole)
 	local value: any = { pid = 1, bound_at = 1, rev = 1, turn = { working = true, started_at = 90,
 		prompt = "Feed prompt", items = { { k = "call", id = "c", name = "bash", out = "Output", started = 91 } },
-		items_omitted = 7, items_whole = true }, tools = {},
+		items_omitted = 7, items_whole = true, answers = { { question = "Q", answer = "A" } }, answers_at = 92, answers_after = 8 }, tools = {},
 		jobs = { { id = "bg_1", label = "Tests", status = "running", started = 80 } },
 		subagents = { { name = "Worker", state = "done", started_at = 70, ended_at = 89 } } }
 	Transcript.adopt_feed(pane, value)
 	stream = Transcript.stream(pane) :: C.Stream
 	check("stream: feed maps all turn fields", stream.prompt == "Feed prompt" and stream.started == 90
-		and stream.whole and stream.omitted == 7 and stream.items[1].out == "Output")
+		and stream.whole and stream.omitted == 7 and stream.items[1].out == "Output" and stream.answers_after == 8)
 	local jobs = Transcript.jobs(pane) :: { C.Job }
 	check("jobs: feed rows map", #jobs == 1 and jobs[1].started == 80)
 	jobs[1].label = "mutated"

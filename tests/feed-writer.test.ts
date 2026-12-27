@@ -127,6 +127,7 @@ const document = (raw: string) => {
 		composer: value.composer as { empty: boolean; at: number } | null | undefined,
 		turn: { working: turn.working as boolean, work, prompt: turn.prompt, answers: turn.answers as Array<{ question: string; answer: string }> | undefined,
 			answersTimedOut: turn.answers_timed_out as boolean | undefined, answersCancelled: turn.answers_cancelled as boolean | undefined,
+			answersAfter: turn.answers_after,
 			started: turn.started_at, hands: ((turn.hands ?? []) as unknown[]).map(record), items: (turn.items as unknown[]).map(record),
 			task: turn.task as string | null, reQuestion: turn.re_question as boolean | null | undefined,
 			omitted: turn.items_omitted, whole: turn.items_whole }, seq: value.seq, rev: value.rev };
@@ -1276,6 +1277,10 @@ try {
 	const asked = flush().turn;
 	assert.deepEqual(asked.answers, [{ question: "Publish to", answer: "npm, GitHub" }, { question: "Key", answer: "••••••" }]);
 	assert.equal(asked.answersTimedOut, true);
+	assert.equal(asked.answersAfter, 6, "the answers came after the turn's six items");
+	message("assistant", [{ type: "text", text: "It is published." }, { type: "toolCall", id: "r9", name: "read", arguments: { path: "a.ts" } }], { stopReason: "toolUse" });
+	const resumed = flush().turn;
+	assert.deepEqual([resumed.items.length, resumed.answersAfter], [8, 6], "what comes after them does not move them");
 	message("toolResult", [], { toolCallId: "q2", toolName: "ask", isError: true, details: {} });
 	emit("tool_execution_end", { toolCallId: "unseen", toolName: "ask", result: { details: { answers: [{ name: "to", question: "Q", answer: "A" }] } } });
 	assert.equal(flush().turn.answers?.length, 2);
@@ -1403,7 +1408,7 @@ try {
 	message("assistant", Array.from({ length: 65 }, (_, i) => ({ type: "text", text: `${i}` })), { stopReason: "toolUse" });
 	value = flush();
 	assert.equal(value.turn.items.length, 60);
-	assert.equal(value.turn.omitted, 11);
+	assert.equal(value.turn.omitted, 13);
 	assert.equal(value.turn.items[0].text, "5");
 	message("user", "Reset stream");
 	value = flush();

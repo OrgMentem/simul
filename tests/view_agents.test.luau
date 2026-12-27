@@ -1405,6 +1405,48 @@ do
 		check("stream: kinds with one word add up, in the order of the first",
 			line == "Worked · 3\u{a0}edits · 2\u{a0}searches · 2\u{a0}commands · 2\u{a0}web lookups", line)
 	end
+	-- Your answers stand where you gave them: the work before the question over
+	-- them, what omp did since under them, each in a fold of its own.
+	do
+		local function order(change: (any) -> ()): string
+			local c2 = open_ctx()
+			local stream = c2.detail.stream
+			stream.items = {
+				{ k = "call", name = "bash", started = NOW - 50, ended = NOW - 45 },
+				{ k = "think", title = "Asking" },
+				{ k = "text", text = "Two fonts are missing." },
+				{ k = "think", title = "Planning" },
+				{ k = "call", name = "bash", started = NOW - 10, ended = NOW - 9 },
+				{ k = "text", text = "Both are installed." },
+			}
+			stream.answers, stream.answers_at = { { question = "Fonts?", answer = "Install" } }, NOW - 20
+			change(stream)
+			local keys = {}
+			for _, node in Fake.by_key(Fake.by_key(open_card_of(c2), "body"), "mine").c do table.insert(keys, node.p.key) end
+			return table.concat(keys, " ")
+		end
+		local function counted(after: number, omitted: number?): string
+			return order(function(stream)
+				stream.answers_after, stream.omitted = after, omitted or 0
+			end)
+		end
+		local got = counted(3)
+		check("stream: your answers stand after the work before them", got == "g1 i3 p-prompt g4 i6", got)
+		got = counted(34, 31)
+		check("stream: also when the turn's oldest items are left out", got == "earlier g32 i34 p-prompt g35 i37", got)
+		got = counted(20, 31)
+		check("stream: answers older than all it shows stand over it", got == "p-prompt earlier g32 i34 g35 i37", got)
+		got = counted(6)
+		check("stream: answers you gave just now end it", got == "g1 i3 g4 i6 p-prompt", got)
+		got = counted(2)
+		check("stream: a question with no message splits the work round it", got == "g1 p-prompt i3 g4 i6", got)
+		got = order(function() end)
+		check("stream: with no count from an older writer the times of the calls tell", got == "g1 i3 p-prompt g4 i6", got)
+		got = order(function(stream)
+			for i = 4, 6 do stream.items[i] = nil end
+		end)
+		check("stream: also before omp goes on", got == "g1 i3 p-prompt", got)
+	end
 	local crew = open_ctx()
 	crew.detail.stream.items = {
 		{ k = "call", name = "task", agents = 2, started = NOW - 9, ended = NOW - 9 },

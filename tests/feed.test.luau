@@ -317,6 +317,14 @@ do
 	value.jobs = { { id = "bg_1", kind = "bash", label = "Tests", command = "npm test",
 		status = "running", caption = "Checking", started = 990 } }
 	check("stream/jobs: valid optional fields", Feed.validate(value, PATH) ~= nil)
+	value.turn.answers_after = 2
+	local placed: any = Feed.validate(value, PATH)
+	check("stream: the place of the answers", placed ~= nil and placed.turn.answers_after == 2)
+	for _, bad in { -1, 0.5, "2" } :: { any } do
+		value.turn.answers_after = bad
+		placed = Feed.validate(value, PATH)
+		check("stream: a bad place of the answers reads as absent: " .. tostring(bad), placed ~= nil and placed.turn.answers_after == nil)
+	end
 	for _, change in {
 		function(v) v.turn.prompt = {} end,
 		function(v) v.turn.prompt = string.rep("x", 2001) end,

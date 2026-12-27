@@ -31,7 +31,8 @@ export interface DiscoveryOptions {
 
 export interface KitDiscovery {
 	version: number;
-	sphere: string;
+	/** Null for a check of a project without a named sphere. */
+	sphere: string | null;
 	project: string | null;
 	ompVersion: string | null;
 	status: "checked" | "unchecked";
@@ -107,9 +108,9 @@ function snapshotCache(kit: KitScan) {
 	if (!cache) snapshotResults.set(kit, cache = new Map());
 	return cache;
 }
-const cacheKey = (sphere: string, options: DiscoveryOptions) => JSON.stringify([sphere, options.project, options.trust, options.omp]);
+const cacheKey = (sphere: string | null, options: DiscoveryOptions) => JSON.stringify([sphere, options.project, options.trust, options.omp]);
 
-export function discoverKit(sphere: string, options: DiscoveryOptions = {}, kit = scanKit()): Promise<KitDiscovery> {
+export function discoverKit(sphere: string | null, options: DiscoveryOptions = {}, kit = scanKit()): Promise<KitDiscovery> {
 	const cache = snapshotCache(kit), id = cacheKey(sphere, options);
 	let result = cache.get(id);
 	if (!result) {
@@ -134,17 +135,18 @@ function workerJob(project: string | null, omp: OmpHost | undefined, kit: KitSca
 
 /** One sphere's check as the static scan sees it, and its report when omp does not check the project. */
 interface SphereCheck {
-	sphere: string;
+	sphere: string | null;
 	project: string | null;
 	omp: OmpHost | undefined;
 	notices: KitNotice[];
 	fallback(reason: string): KitDiscovery;
 }
 
-function sphereCheck(sphere: string, options: DiscoveryOptions, kit: KitScan): SphereCheck {
-	const spec = kit.policy.present && kit.policy.spheres.find(s => s.name === sphere);
-	if (!spec) throw new Error(`Unknown sphere: ${sphere}`);
-	const project = options.project ? path.resolve(options.project) : spec.projects_folder;
+function sphereCheck(sphere: string | null, options: DiscoveryOptions, kit: KitScan): SphereCheck {
+	const spec = sphere !== null && kit.policy.present ? kit.policy.spheres.find(s => s.name === sphere) : undefined;
+	if (sphere !== null && !spec) throw new Error(`Unknown sphere: ${sphere}`);
+	if (sphere === null && !options.project) throw new Error("Give a project folder or a sphere");
+	const project = options.project ? path.resolve(options.project) : spec?.projects_folder ?? null;
 	const notices = [...kit.notices];
 	const omp = options.omp === undefined ? installedOmp(kit.home) : options.omp ?? undefined;
 	const version = omp?.version;
@@ -152,12 +154,13 @@ function sphereCheck(sphere: string, options: DiscoveryOptions, kit: KitScan): S
 	const staticItems = projection?.items ?? kit.items.filter(item => kit.bundles.some(b => b.path === item.bundle && ["global", "learned", "external", "spheres"].includes(b.kind)));
 	const fallback = (reason: string): KitDiscovery => ({
 		version: KIT_VERSION, sphere, project, ompVersion: version ?? null, status: "unchecked", notices: [...notices, { message: reason }],
-		cells: staticItems.map(item => ({ ...item, state: "unknown", reason })), spheres: projection?.plan.spheres ?? [sphere], bundles: projection?.plan.bundles ?? [],
+		cells: staticItems.map(item => ({ ...item, state: "unknown", reason })), spheres: projection?.plan.spheres ?? (spec ? [spec.name] : []),
+		bundles: projection?.plan.bundles ?? [],
 	});
 	return { sphere, project, omp, notices, fallback };
 }
 
-async function discoverSnapshot(sphere: string, options: DiscoveryOptions, kit: KitScan): Promise<KitDiscovery> {
+async function discoverSnapshot(sphere: string | null, options: DiscoveryOptions, kit: KitScan): Promise<KitDiscovery> {
 	const check = sphereCheck(sphere, options, kit), job = workerJob(check.project, check.omp, kit);
 	if (typeof job === "string") return check.fallback(job);
 	let outcome: WorkerOutcome;

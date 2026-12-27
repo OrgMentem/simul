@@ -563,6 +563,32 @@ test("adoption Undo follows the own bundle source after Edit spheres renames its
 	} finally { f.close(); }
 });
 
+test("Use in project in Other loads retained rules before the Kit copy and loads the skill once", () => {
+	const f = layout();
+	try {
+		const project = f.rel("other"), rules = f.rel("shared/rules");
+		fs.mkdirSync(project);
+		write(path.join(rules, "linked.md"), "Linked\n");
+		fs.symlinkSync(rules, path.join(f.own, "rules"));
+		f.applyPlan(adopt(f));
+		f.applyPlan(f.plan({ op: "attach-bundle", destination: f.destination, inProjects: [project] }));
+		const data = JSON.parse(read(f.policy));
+		const start = () => kitPlan(parseSpheresFile(JSON.stringify(data), f.root), f.root, project, {
+			read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] } : undefined,
+			refuse: () => null, projectBundleAllowed: () => true,
+		});
+		const plan = start();
+		const loadPath = f.rel("config/simul/kit/bundles/.attach/a/.agents");
+		expect(plan.spheres).toEqual([]);
+		expect(plan.sources.bundles).toEqual([{ project, path: f.own }, { project, path: f.destination, loadPath }]);
+		expect(plan.writes.find(w => w.id === "extensions")?.value).toEqual([f.own, loadPath]);
+		const skills = path.join(f.destination, "skills");
+		expect((plan.writes.find(w => w.id === "skills.customDirectories")?.value as string[]).filter(p => p === skills)).toEqual([skills]);
+		data.projects["~/other"].bundles.push(f.own);
+		expect(start().sources.bundles).toEqual(plan.sources.bundles);
+	} finally { f.close(); }
+});
+
 test("Move to Kit leaves a linked entry where it is, and names where a bundle of links lives", () => {
 	const f = layout();
 	try {

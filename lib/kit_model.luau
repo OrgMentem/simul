@@ -544,9 +544,8 @@ function Model.groups(st)
 				table.insert(if Model.attached_fault(model, item, col) then rows else rest, item)
 			else table.insert(rows, item) end
 		end
-		-- A bundle with no items shows only when its folder exists: a new
-		-- bundle, or one that holds only other files. The Shelf always shows
-		-- while it is on, even when it is empty.
+		-- Keep a missing bundle with a project assignment so it can still be detached.
+		-- Otherwise an empty bundle shows only when its folder exists, or it is the Shelf.
 		local stack_notice = false
 		if not st.by_kind and not st.review and query == "" then
 			for _, index in model.stack_by_bundle[source.path] or {} do
@@ -555,7 +554,7 @@ function Model.groups(st)
 			end
 		end
 		if #rows > 0 or stack_notice or (not st.by_kind and not st.review and query == "" and (source.kind == "shelf"
-			or (#source.rows == 0 and (source.other or (source.kind == "sphere" and source.exists == true))))) then
+			or (#source.rows == 0 and (source.other or (source.kind == "sphere" and (source.exists or source.plainDirectory or source.projects)))))) then
 			table.insert(groups, { source = source, rows = rows })
 		end
 	end

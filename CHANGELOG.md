@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.497.0
+
+- Select **Use bundle…** on the project page or **Use in project…** in Kit. New agents in that folder get the bundle without a change to the sphere.
+- Select **Stop using** to remove the bundle from the project's list. Other projects keep their choices.
+- ACP hosts skip project bundles to keep one project's commands out of other projects in the same process.
+
 ## Changes in 0.496.15
 
 - A short turn no longer brings back an old reply hint. Sleep keeps hints hidden while you have text in omp. A restart keeps your latest choice.

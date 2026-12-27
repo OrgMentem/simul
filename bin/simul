@@ -17,7 +17,7 @@
 //   simul move check --plan FILE|- | --exec-id ID --json
 //   simul move status|seal|recover --exec-id ID --json
 //   simul kit scan [--reach] --json
-//   simul kit discover --sphere NAME [--project DIR] [--trust-provider FILE] --json
+//   simul kit discover (--sphere NAME [--project DIR] | --project DIR) [--trust-provider FILE] --json
 //   simul kit plan REQUEST.json|-
 //   simul kit apply PLAN_ID EFFECT_HASH --yes
 //   simul kit undo PLAN_ID --yes
@@ -85,10 +85,12 @@ function cmdWhich(args: string[]): number {
 	const facts = projectFacts(p);
 	const { anchors } = facts;
 	const w = whichExplain(facts, canonicalSpheresFile(reg), HOME);
-	const out = { path: p, anchors, spheres_file: regInfo(reg), spheres: w.spheres, allow: w.allow, deny: w.deny, project_deny: w.projectDeny, in_sphere: w.in_sphere };
+	const bundles = w.projectBundles && [...new Set(Object.values(w.projectBundles).flat())];
+	const out = { path: p, anchors, spheres_file: regInfo(reg), spheres: w.spheres, allow: w.allow, deny: w.deny, project_deny: w.projectDeny,
+		project_bundles: bundles, in_sphere: w.in_sphere };
 	if (json) console.log(JSON.stringify(out, null, 2));
 	else
-		console.log(`spheres    ${words(w.spheres)}\nallow    ${words(w.allow)}\ndeny     ${words(w.deny)}${w.projectDeny.length ? `  (project entry: ${words(w.projectDeny)})` : ""}\nin_sphere  ${w.in_sphere ?? "Other"}`);
+		console.log(`spheres    ${words(w.spheres)}\nallow    ${words(w.allow)}\ndeny     ${words(w.deny)}${w.projectDeny.length ? `  (project entry: ${words(w.projectDeny)})` : ""}${bundles ? `\nproject bundles  ${words(bundles)}` : ""}\nin_sphere  ${w.in_sphere ?? "Other"}`);
 	return 0;
 }
 
@@ -114,7 +116,11 @@ function cmdExplain(args: string[]): number {
 		L.push(`allow     ${words(w.allow)}  (${w.otherByHand ? "Other by hand" : `from ${top.map(h => h.name).join(", ")}`})`);
 		L.push(`deny      ${words(w.deny)}  (every deny of every matching sphere${w.projectDeny.length ? ", and the project entry" : ""})`);
 	} else if (w.projectDeny.length) L.push(`deny      ${words(w.deny)}  (the project entry)`);
-	for (const entry of w.projectEntries) L.push(`project   ${entry}: deny ${words(canon.present ? canon.projects[entry].deny : [])}`);
+	if (canon.present) for (const entry of w.projectEntries) {
+		const { deny } = canon.projects[entry], bundles = w.projectBundles?.[entry];
+		if (deny.length) L.push(`project   ${entry}: deny ${words(deny)}`);
+		if (bundles) L.push(`project   ${entry}: bundles ${words(bundles)}`);
+	}
 	L.push(`in_sphere   ${w.in_sphere ?? "Other"}`);
 	console.log(L.join("\n"));
 	return 0;

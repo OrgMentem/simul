@@ -1,6 +1,7 @@
 --!nonstrict
 local Edit = require("./textedit")
 local Model = require("./kit_model")
+local Paths = require("./move_paths")
 local Write = {}
 local labels = { move = "Move to…", remove = "Move to the Shelf", delete = "Delete", ["remove-link"] = "Remove link", replace = "Replace",
 	edit = "Edit", deny = "Deny", lift = "Lift deny", allow = "Allow", ["other-list"] = "Other list…", ["new-list"] = "New list…",
@@ -15,6 +16,8 @@ labels["source-add"], labels["source-adopt"], labels["source-update"], labels["s
 labels["source-attach"] = "Also use"
 labels["source-detach"] = "Stop using"
 labels["attach-bundle"] = "Also use"
+labels["detach-bundle"] = "Stop using"
+labels["bundle-projects"], labels["project-attach"] = "Use in project", "Use bundle"
 labels["move-learned"] = "Move learned skill"
 labels["restore-policy"] = "Restore spheres file"
 labels["secret-store"], labels["secret-move"], labels["secret-keychain"], labels["secret-add-recipient"] =
@@ -502,13 +505,55 @@ end
 -- A sphere's projects folder, or a folder above one: not a project of its
 -- own, and the sphere's chip is where that deny is.
 local function sphere_root(st, path)
-	local key = Model.short(path, st.model.home)
 	for _, col in st.model.columns do
-		if not col.project then continue end
-		local root = Model.short(col.project, st.model.home):gsub("/+$", "")
-		if key == root or root:sub(1, #key + 1) == key .. "/" then return true end
+		if Paths.under(col.project, path) then return true end
 	end
 	return false
+end
+
+-- Another host manages the Kit, or the owner edits the spheres file by hand.
+function Write.read_only(st)
+	return st.model ~= nil and (st.model.managed_on ~= nil and st.model.managed_on ~= false)
+		or st.callbacks.read_only ~= nil and st.callbacks.read_only() == true
+end
+
+function Write.can_attach(bundle)
+	return bundle.kind == "sphere" and not bundle.managedSource and bundle.plainDirectory == true
+end
+
+-- The project roster may spell /private/tmp as /tmp. Use the scan's spelling for changes.
+function Write.assignment_label(st, path)
+	return Model.short(Paths.canon(path), st.model.home)
+end
+
+local function project_bundle(st, path)
+	local key = Paths.canon(path)
+	for _, b in st.model.bundles do
+		if b.kind == "sphere" and not b.managedSource and Paths.canon(b.path) == key then return b end
+	end
+	return nil
+end
+
+local function assigned(bundle, project)
+	if not bundle.projects then return nil end
+	local key = Paths.canon(project)
+	for _, folder in bundle.projects do
+		if Paths.canon(folder) == key then return folder end
+	end
+	return nil
+end
+
+local function project_path(st, text)
+	if text:sub(1, 2) == "~/" then text = st.model.home .. text:sub(2) end
+	return if text:sub(1, 1) == "/" then Model.normal(text) else nil
+end
+
+local function project_problem(st, path)
+	if not path then return "Enter an absolute project folder path" end
+	if path == "/" or Paths.under(st.model.home, path) or sphere_root(st, path) then
+		return "Choose one project, not a folder that holds projects"
+	end
+	return nil
 end
 
 -- The project change for the folder the field names, as soon as it names a folder: Off by default,
@@ -634,8 +679,13 @@ function Write.summary(st, draft, request, full)
 		end
 		return line
 	end
-	if draft.op == "attach-bundle" then
-		local bundle = draft.destination or "bundle"
+	if draft.op == "attach-bundle" or draft.op == "detach-bundle" then
+		local bundle = draft.destination or (req and req.destination) or "bundle"
+		local project = req and req.inProjects and req.inProjects[1]
+		if project then
+			local action = if draft.op == "detach-bundle" then labels["detach-bundle"] else "Use"
+			return action .. " " .. Write.assignment_label(st, bundle) .. " in " .. Write.assignment_label(st, project)
+		end
 		for _, b in st.model.bundles do if b.path == bundle then bundle = b.label; break end end
 		local spheres = if req and req.op == "attach-bundle" and type(req.spheres) == "table" then table.concat(req.spheres, ", ") else nil
 		return verb .. " " .. Model.short(bundle, st.model.home) .. (if spheres then " in " .. spheres else "")
@@ -704,9 +754,8 @@ local function fields_sheet(kind, item)
 		spheres = {}, conditions = {}, original_conditions = {}, condition_id = 0, lists = {}, errors = {} }
 end
 
--- What a Move destination's button names beside the folder: the sheet and the scan that drew it, so a click
--- captured from another sheet or before a rescan moves nothing.
-local function move_token(st, sheet)
+-- A path choice names its sheet and scan too. A click from another sheet or before a rescan does nothing.
+local function choice_token(st, sheet)
 	return tostring(sheet.serial) .. ":" .. tostring(st.stamp)
 end
 
@@ -761,6 +810,7 @@ function Write.draft_key(sheet)
 	local kind = sheet and sheet.kind
 	if kind == "new-list" then return "new-list\0" .. sheet.item .. "\0" .. sheet.column
 	elseif kind == "adopt-bundle" then return if sheet.target then "adopt-bundle\0" .. sheet.target else nil
+	elseif kind == "bundle-projects" then return "bundle-projects\0" .. sheet.target
 	elseif kind == "new-bundle" or kind == "setup-folder" or kind == "init-existing" then return kind end
 	return nil
 end
@@ -820,6 +870,13 @@ function Write.form_problem(st, sheet)
 	end
 	if kind == "setup-folder" or kind == "init-existing" then
 		if not absolute(b.folder.text) then return "Enter an absolute folder path", "folder" end
+	elseif kind == "bundle-projects" then
+		local bundle = project_bundle(st, sheet.target)
+		if not bundle or not Write.can_attach(bundle) then return "This project cannot use this bundle", "project" end
+		local path = project_path(st, b.project.text)
+		local problem = project_problem(st, path)
+		if problem then return problem, "project" end
+		if assigned(bundle, path) then return "This project already uses the bundle", "project" end
 	elseif kind == "new-bundle" then
 		if b.path.text ~= "" then
 			if not absolute(b.path.text) then return "Enter an absolute folder path", "path" end
@@ -1236,7 +1293,8 @@ local function restore_pending(st)
 end
 
 -- Choice sheets that start a plan and show its plain refusal, instead of the bar.
-local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true, give = true }
+local refusal_sheets = { ["adopt-bundle"] = true, move = true, cell = true, give = true,
+	["bundle-projects"] = true, ["project-attach"] = true }
 
 -- `change` runs a journal command; a direct plan with no surprise applies through it.
 local change
@@ -1384,7 +1442,7 @@ function plan(st, draft, quick_cell, direct, opts)
 		-- A project verb: omp's check of the folder, part of the plan, shows no change there. The
 		-- folder is the normalized one the plan names; the item must turn the way the verb asked.
 		local project = draft.inProjects and draft.inProjects[1]
-		local verb = project and st.project_verb == project
+		local verb = project and draft.path and st.project_verb == project
 		if verb then st.project_verb = nil end
 		if verb and raw and not why and raw.phase == "planned" then
 			local turned, on = false, draft.op == "lift"
@@ -1801,6 +1859,47 @@ function Write.can_replace(st)
 	return not item or not item.group.managedSource
 end
 
+-- Direct assignments lead, even if those projects no longer appear in the roster.
+-- Standalone Kit knows the scanned project folders but has no roster.
+local function project_choices(st, sheet, out)
+	local token = choice_token(st, sheet) .. "\31"
+	if sheet.kind == "project-attach" then
+		for i, bundle in st.model.bundles do
+			if Write.can_attach(bundle) and not assigned(bundle, sheet.project) then
+				table.insert(out, { key = "bundle" .. i, text = bundle.label, icon = "box", count = #bundle.rows,
+					path = Write.assignment_label(st, bundle.path), act = "kit-w-bundle-attach=" .. token .. bundle.path })
+			end
+		end
+		return
+	end
+	local bundle = project_bundle(st, sheet.target)
+	if not bundle then return end
+	local query = Paths.canon(sheet.buffers.project.text):lower()
+	local seen = {}
+	local function add(path, detach)
+		local key = Paths.canon(path)
+		if seen[key] then return end
+		seen[key] = true
+		local short = Model.short(key, st.model.home)
+		if query ~= "" and not short:lower():find(query, 1, true) and not key:lower():find(query, 1, true) then return end
+		if not detach and project_problem(st, path) then return end
+		table.insert(out, { key = "project" .. (#out + 1), text = short, icon = "folder",
+			hint = if detach then labels["detach-bundle"] else "Use",
+			act = (if detach then "kit-w-bundle-detach=" else "kit-w-bundle-attach=") .. token .. path })
+	end
+	for _, path in bundle.projects or {} do add(path, true) end
+	if sheet.detach_only or not Write.can_attach(bundle) then return end
+	if st.callbacks.projects then
+		for _, path in st.callbacks.projects() do add(path) end
+	end
+	for _, col in st.model.columns do
+		for _, path in col.folders or {} do add(path) end
+	end
+	for _, b in st.model.bundles do
+		for _, path in b.projects or {} do add(path) end
+	end
+end
+
 -- The rows of a sheet that offers a choice: where an item moves, which bundle
 -- to give, what a cell does. A row with no `act` is the current place. The
 -- view draws them and the keys walk them, so both read one list.
@@ -1810,7 +1909,9 @@ function Write.choices(st, sheet)
 		table.insert(out, { key = key, text = text, act = act, icon = icon, hint = hint })
 	end
 	local kind = sheet.kind
-	if kind == "move" or kind == "file-in" then
+	if kind == "bundle-projects" or kind == "project-attach" then
+		project_choices(st, sheet, out)
+	elseif kind == "move" or kind == "file-in" then
 		local sources, learned = {}, false
 		for _, key in sheet.items or { sheet.item } do
 			local source = Write.item(st, key)
@@ -1832,7 +1933,7 @@ function Write.choices(st, sheet)
 				local who = if current then "Current" elseif bundle.kind == "global" then "Every agent on this host"
 					elseif bundle.kind == "shelf" then "No sphere" elseif bundle.exists == false then "Makes " .. Model.short(bundle.path, st.model.home)
 					elseif bundle.spheres and #bundle.spheres > 0 then table.concat(bundle.spheres, " + ") else "No sphere"
-				choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. move_token(st, sheet) .. "\31" .. bundle.path,
+				choice("to" .. i, bundle.label, if current then nil else "kit-w-target=" .. choice_token(st, sheet) .. "\31" .. bundle.path,
 					if bundle.kind == "global" then "laptop" else "box", who)
 			end
 		end
@@ -2761,6 +2862,8 @@ local form_actions = {
 	give = { ["kit-w-give-use"] = true, ["kit-w-give-move"] = true },
 	["new-list"] = { ["kit-w-restricted"] = true, ["kit-w-review"] = true },
 	["new-bundle"] = { ["kit-w-sphere"] = true, ["kit-w-review"] = true },
+	["bundle-projects"] = { ["kit-w-bundle-attach"] = true, ["kit-w-bundle-detach"] = true, ["kit-w-review"] = true },
+	["project-attach"] = { ["kit-w-bundle-attach"] = true },
 	consent = { ["kit-w-grant"] = true },
 	["setup-folder"] = { ["kit-w-review"] = true },
 	["init-existing"] = { ["kit-w-review"] = true },
@@ -2804,6 +2907,22 @@ function project_draft(st, item, act, value)
 	draft.inProjects, draft.projects = { result.path }, { result.path }
 	if act == "kit-w-project-on" then draft.list = result.list end
 	return draft
+end
+
+-- Both pickers plan the same one-folder change. Even a routine attachment waits for Apply.
+local function plan_assignment(st, project, path, detach)
+	if Write.read_only(st) then st.write.error = "Kit is read only"; return end
+	local bundle = project_bundle(st, path)
+	local why
+	if not bundle then why = "This bundle is no longer in Kit"
+	elseif detach then
+		project = assigned(bundle, project)
+		if not project then why = "This project no longer lists the bundle" end
+	elseif not Write.can_attach(bundle) then why = "This project cannot use this bundle"
+	elseif assigned(bundle, project) then why = "This project already uses the bundle"
+	else why = project_problem(st, project) end
+	if why then st.write.error = why; return end
+	plan(st, { op = if detach then "detach-bundle" else "attach-bundle", destination = bundle.path, inProjects = { project } })
 end
 
 function Write.act(st, act, value, row_item)
@@ -2867,6 +2986,7 @@ function Write.act(st, act, value, row_item)
 	if write.parked and not st.unattended and not sheet and not write.request and not write.plan and act ~= "kit-w-resume" and act ~= "kit-w-discard"
 		and act ~= "kit-w-undo" and act ~= "kit-w-recover" and act ~= "kit-w-recover-choice"
 		and act ~= "kit-w-new-bundle" and act ~= "kit-w-setup-folder" and act ~= "kit-w-init-existing"
+		and act ~= "kit-w-bundle-projects" and act ~= "kit-w-project-attach" and act ~= "kit-w-project-detach"
 		and not (act == "kit-w-clear" and write.error) then return true end
 	if sheet and act ~= "kit-w-close" and act ~= "kit-w-refusal-open" and not form_actions[sheet.kind][act] then return true end
 	local item = row_item or Write.item(st, st.selected)
@@ -2952,9 +3072,40 @@ function Write.act(st, act, value, row_item)
 		local source = Write.item(st, sheet.item)
 		local command = source and Write.owner_command(source)
 		if command and value == tostring(st.stamp) then st.callbacks.copy(command) end
+	elseif act == "kit-w-bundle-projects" and st.full_at and not write.request and not Write.read_only(st) then
+		local bundle = project_bundle(st, value)
+		if not bundle or not (Write.can_attach(bundle) or bundle.projects) then return true end
+		local form = fields_sheet("bundle-projects")
+		form.target, form.detach_only = bundle.path, not Write.can_attach(bundle)
+		add_field(form, "project", "")
+		reopen(st, form)
+		if st.find then st.find = nil; st.callbacks.focus("main.app") end
+	elseif (act == "kit-w-project-attach" or act == "kit-w-project-detach") and type(value) == "table"
+		and not write.request and not Write.read_only(st) then
+		local project = project_path(st, value.project)
+		if act == "kit-w-project-detach" then
+			-- Prefer the scan's project path. Let the planner resolve links and
+			-- remove entries that the inventory no longer accepts.
+			local bundle = project_bundle(st, value.bundle)
+			local folder = bundle and assigned(bundle, project) or project
+			plan(st, { op = "detach-bundle", destination = value.bundle, inProjects = { folder } })
+		else
+			local problem = project_problem(st, project)
+			if problem then write.error = problem
+			else
+				local form = fields_sheet("project-attach")
+				form.project = project
+				reopen(st, form)
+			end
+		end
+	elseif (act == "kit-w-bundle-attach" or act == "kit-w-bundle-detach") and sheet then
+		local token, path = (value or ""):match("^(.-)\31(.*)$")
+		if token ~= choice_token(st, sheet) then return true end
+		keep(st, sheet, false)
+		plan_assignment(st, sheet.project or path, sheet.target or path, act == "kit-w-bundle-detach")
 	elseif act == "kit-w-target" and sheet then
 		local token, destination = (value or ""):match("^(.-)\31(.*)$")
-		if token ~= move_token(st, sheet) then return true end
+		if token ~= choice_token(st, sheet) then return true end
 		local sources = {}
 		if sheet.items then
 			for _, key in sheet.items do
@@ -3165,7 +3316,9 @@ function Write.act(st, act, value, row_item)
 		if Write.form_problem(st, sheet) then return true end
 		keep(st, sheet, false)
 		local b = sheet.buffers
-		if sheet.kind == "setup-folder" or sheet.kind == "init-existing" then
+		if sheet.kind == "bundle-projects" then
+			plan_assignment(st, project_path(st, b.project.text), sheet.target, false)
+		elseif sheet.kind == "setup-folder" or sheet.kind == "init-existing" then
 			local folder = b.folder.text
 			if folder:sub(1, 2) == "~/" then folder = st.model.home .. folder:sub(2) end
 			-- A new Kit folder applies at once; a Shelf that moves with it, and an existing folder's links, draft.
@@ -3204,6 +3357,10 @@ function Write.act(st, act, value, row_item)
 		if draft and Write.owner_recheck(Write.owner_result(st)) then plan(st, draft, write.quick_cell) end
 	elseif act == "kit-w-apply" and not Write.owner_result(st) and write.plan and type(write.plan.effect) == "string"
 		and value == write.plan.id .. ":" .. write.plan.effect then
+		if write.request and write.request.inProjects and write.request.destination and Write.read_only(st) then
+			write.error = "Kit is read only"
+			return true
+		end
 		local commit = write.request and field_commits[write.request]
 		apply_plan(st, write.plan.id, write.plan.effect, if commit then function(done)
 			if done and done.phase == "done" then Write.field_saved(st, commit) end
@@ -3543,7 +3700,7 @@ function Write.event(st, ev)
 	local name = ev.id:match("%.kit%-write%.field%-(.-)%.editor$")
 	local buf = name and sheet.buffers[name]
 	if not buf then return false end
-	if ev.ev == "focus" then st.write_focus = name; st.callbacks.focus(ev.id); return true end
+	if ev.ev == "focus" then st.write_focus, sheet.choice = name, nil; st.callbacks.focus(ev.id); return true end
 	if ev.ev ~= "edit" then return false end
 	if Edit.native(buf, ev, true) == "changed" then
 		sheet.test, st.write.error = nil, nil
@@ -3581,7 +3738,7 @@ function Write.key(st, key, item)
 				persist(st)
 			end
 		end
-		-- A sheet of choices has no field: the arrows walk its rows and Return takes one; a digit takes the
+		-- Outside a field, the arrows walk the choices and Return takes one; a digit takes the
 		-- row with that cap (`Write.digit_rows`).
 		if not buf and plain then
 			local form = st.write.form

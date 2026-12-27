@@ -1,5 +1,5 @@
 import * as path from "node:path";
-import { array, folderPath, kitAttachmentPath, kitFolderOf, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SphereList, type SpheresFile } from "./spheres-file.ts";
+import { array, folderPath, kitAttachmentPath, kitFolderOf, projectBundleScope, projectsFolderOf, isMap, pointer, spherePointer, splitItem, startOnly, type ItemKind, type Problem, type Sphere, type SphereList, type SpheresFile } from "./spheres-file.ts";
 import { PROJECT_DENY, starPattern, tied, whichExplain, type Explained, type ProjectFacts } from "./which.ts";
 import { hasSkippedDeny, policyState, type PolicyState, type RestartItem } from "./policy-state.ts";
 import type { TreeState } from "./touch.ts";
@@ -35,6 +35,8 @@ export interface PlanInput {
 	isDir(p: string): boolean;
 	/** Compare key of an `extensions` or `skills.customDirectories` entry: `~` expanded, symlinks resolved. */
 	pathKey(p: string): string;
+	/** Reject managed sources and roots reserved for another kind of Kit bundle. */
+	projectBundleAllowed?(bundle: string, kitFolder?: string): boolean;
 	/** Resolve a managed bundle's active skill generation for this start. */
 	sourceSkills?(bundle: string, spheres: readonly string[]): string | null | undefined;
 	/** Spheres' own skills folder (SPHERES_SKILLS). It joins `skills.customDirectories` at every start, after the spheres' bundles. */
@@ -65,10 +67,12 @@ export interface SpheresChange {
 export interface StartupRemoval { sphere?: string; list: string; id: string; setting: string; value: string }
 export interface StartupSource { setting: "bundles" | "skills.customDirectories" | "extensions"; path: string }
 
-/** Which sphere gave each entry that the attach plan took (dev/spheres/design-history.md "See the policy" §2). */
+type BundleOrigin = { sphere: string; project?: never } | { project: string; sphere?: never };
+
+/** The source of each entry that the attach plan took (dev/spheres/design-history.md "See the policy" §2). */
 export interface AttachSources {
-	/** Each bundle of `Plan.bundles`, with the first sphere in session order that gave it. */
-	bundles: { path: string; sphere: string; loadPath?: string }[];
+	/** Each bundle of `Plan.bundles`, with the first sphere or project entry that gave it. */
+	bundles: (BundleOrigin & { path: string; loadPath?: string })[];
 	/** Each start-only item and the setting that enforces it. */
 	remove: StartupRemoval[];
 	/**
@@ -312,39 +316,70 @@ export function planStartup(input: PlanInput): Plan {
 	const bundles: string[] = [];
 	const bundleKeys = new Set<string>();
 	const missingBundles = new Set<string>();
+	const canonicalHome = start.projectBundles ? input.pathKey(home) : home;
 	const kit = kitFolderOf(spheresFile, home);
-	const adopted = new Map(Object.entries(kit?.bundles ?? {}).map(([name, record]) =>
-		[input.pathKey(record.source), { path: path.join(kit!.path, "bundles", name),
-			loadPath: kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source), keepSource: record.keepSource }]));
+	type Adoption = { source: string; path: string; loadPath: string; keepSource?: true };
+	const adopted = new Map<string, Adoption>();
+	// Use in project stores the Kit copy, while the original sphere still names the source.
+	const projectCopies = start.projectBundles && new Map<string, Adoption>();
+	if (kit) for (const [name, record] of Object.entries(kit.bundles)) {
+		const copy = path.join(kit.path, "bundles", name);
+		const entry: Adoption = { source: record.source, path: copy, keepSource: record.keepSource,
+			loadPath: kitAttachmentPath(kit.path, name, record.attachmentBase ?? record.source) };
+		adopted.set(input.pathKey(record.source), entry);
+		projectCopies?.set(input.pathKey(copy), entry);
+	}
+	// Look up the original spelling and index only on a warning. Parsing can have merged several project keys.
+	const problemAt = (from: BundleOrigin, p: string, i: number) => {
+		if (from.sphere !== undefined) return `${spherePointer(spheresFile, from.sphere)}/bundles/${i}`;
+		const projects = spheresFile.raw.projects;
+		if (isMap(projects)) for (const [key, entry] of Object.entries(projects)) {
+			if (!isMap(entry)) continue;
+			const index = array(entry.bundles).findIndex(value => folderPath(value, home) === p);
+			const folder = index < 0 ? null : folderPath(key, home);
+			if (folder && input.pathKey(folder) === from.project) return `/projects/${pointer(key)}/bundles/${index}`;
+		}
+		return `/projects/${pointer(from.project)}/bundles/${i}`;
+	};
+	const attach = (from: BundleOrigin, p: string, own: boolean, i?: number) => {
+		const key = input.pathKey(p);
+		const warn = (code: string, why: string) => {
+			if (i === undefined) return;
+			const at = problemAt(from, p, i);
+			if (missingBundles.has(at)) return;
+			missingBundles.add(at);
+			const label = from.sphere !== undefined ? `sphere ${from.sphere}` : `project ${from.project}`;
+			warnings.push(`${label}: bundle ${p} ${why}; skipped`);
+			problems.push({ code, at });
+		};
+		const take = (folder: string, real: string, loadPath?: string) => {
+			if (bundleKeys.has(real)) return;
+			if (!input.isDir(folder)) return warn("bundle_not_folder", "is not a folder");
+			// An attached root is exempt from sphere touch checks. It cannot cover home or a whole sphere.
+			if (from.project !== undefined && (!projectBundleScope(spheresFile, real, canonicalHome)
+				|| input.projectBundleAllowed?.(real, kit?.path) === false))
+				return warn("invalid_bundle", "is not a plain project bundle");
+			bundleKeys.add(real);
+			bundles.push(real);
+			sources.bundles.push({ path: real, ...from, ...(loadPath && loadPath !== folder && { loadPath }) });
+			startupSources.push({ setting: "bundles", path: loadPath ?? real });
+		};
+		const copy = from.project !== undefined ? projectCopies?.get(key) : undefined;
+		if (copy) {
+			if (copy.keepSource) take(copy.source, input.pathKey(copy.source));
+			const alias = copy.loadPath !== copy.path && input.isDir(copy.loadPath) && input.pathKey(copy.loadPath) === key;
+			return take(copy.path, key, alias ? copy.loadPath : undefined);
+		}
+		const given = adopted.get(key);
+		const copied = given && input.isDir(given.loadPath);
+		if (!copied || own || given.keepSource) take(p, key);
+		if (copied) take(given.path, input.pathKey(given.path), given.loadPath);
+	};
 	const takeBundles = (sphere: Sphere) => {
 		const at = spherePointer(spheresFile, sphere.name);
-		const take = (p: string, i?: number, loadPath?: string) => {
-			if (!input.isDir(p)) {
-				if (i !== undefined) {
-					const loc = `${at}/bundles/${i}`;
-					if (!missingBundles.has(loc)) {
-						missingBundles.add(loc);
-						warnings.push(`sphere ${sphere.name}: bundle ${p} is not a folder; skipped`);
-						problems.push({ code: "bundle_not_folder", at: loc });
-					}
-				}
-				return;
-			}
-			const key = input.pathKey(p);
-			if (bundleKeys.has(key)) return;
-			bundleKeys.add(key);
-			bundles.push(key);
-			sources.bundles.push({ path: key, sphere: sphere.name, ...(loadPath && loadPath !== p && { loadPath }) });
-			startupSources.push({ setting: "bundles", path: loadPath ?? key });
-		};
-		const attach = (p: string, own: boolean, i?: number) => {
-			const given = adopted.get(input.pathKey(p));
-			const copied = given && input.isDir(given.loadPath);
-			if (!copied || own || given.keepSource) take(p, i);
-			if (copied) take(given.path, i, given.loadPath);
-		};
+		const from = { sphere: sphere.name };
 		const projects = projectsFolderOf(sphere);
-		if (projects !== null) attach(path.join(projects, ".agents"), true);
+		if (projects !== null) attach(from, path.join(projects, ".agents"), true);
 		const raw = array(spheresFile.raw.spheres)[Number(at.slice("/spheres/".length))];
 		const refs = isMap(raw) ? array(raw.bundles) : [];
 		if (sphere.bundleRoles) {
@@ -352,17 +387,29 @@ export function planStartup(input: PlanInput): Plan {
 			for (const [i, value] of refs.entries()) if (typeof value === "string") indices.set(value, i);
 			for (const source of sphere.bundleRoles) {
 				const p = folderPath(source.path, home);
-				if (p !== null) attach(p, source.role === "own", indices.get(source.path));
+				if (p !== null) attach(from, p, source.role === "own", indices.get(source.path));
 			}
 		} else for (const [i, value] of refs.entries()) {
 			const p = folderPath(value, home);
-			if (p !== null) attach(p, false, i);
+			if (p !== null) attach(from, p, false, i);
 		}
 	};
 	for (const name of spheres) {
 		const sphere = byName.get(name)!;
 		takeBundles(sphere);
 		for (const also of sphere.also_use) takeBundles(byName.get(also)!);
+	}
+	// A project adds roots after every sphere, even in Other. It never joins the membership or settings loops.
+	if (start.projectBundles) {
+		for (const [project, paths] of Object.entries(start.projectBundles)) {
+			const from = { project };
+			if (!projectBundleScope(spheresFile, project, canonicalHome)) {
+				warnings.push(`project ${project}: cannot use project bundles for home or a whole sphere; skipped`);
+				problems.push({ code: "invalid_bundle", at: problemAt(from, paths[0], 0) });
+				continue;
+			}
+			for (const [i, p] of paths.entries()) attach(from, p, false, i);
+		}
 	}
 	const removeDisabled: string[] = [], removeIgnored: string[] = [], removeAgents: string[] = [];
 	const closed = startOnlyItems(spheresFile, allow, deny);

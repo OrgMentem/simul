@@ -85,12 +85,17 @@ export interface ProjectSources {
 	unverified: boolean;
 }
 
-/** The projects folders that exist: the folders that a check starts omp in. */
+/** Also watch the project sources that can change a project-only attachment, even with no sphere column. */
 export function projectFolders(scan: KitScan): Set<string> {
-	return new Set((scan.policy.present ? scan.policy.spheres : []).flatMap(({ projects_folder: folder }) => {
-		try { return folder && fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory() ? [folder] : []; }
-		catch { return []; }
-	}));
+	const folders = new Set<string>();
+	if (!scan.policy.present) return folders;
+	const add = (folder: string) => {
+		try { if (fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) folders.add(folder); }
+		catch { /* The folder is not accessible. */ }
+	};
+	for (const sphere of scan.policy.spheres) if (sphere.projects_folder) add(sphere.projects_folder);
+	for (const bundle of scan.bundles) if (bundle.projects) for (const project of bundle.projects) if (!folders.has(project)) add(project);
+	return folders;
 }
 
 /** `dir` is home or a folder above it. */
@@ -204,6 +209,8 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 		const layers = [layer(path.join(folder, ".omp", "config.yml"), yaml), layer(path.join(folder, ".omp", "settings.json"), json), userYaml, userJson];
 		const resolve = (entry: string) => path.resolve(folder, entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry);
 		const startup = projectKit(scan, folder).plan.startupSources;
+		// Retargeting a link can change the winner without changing the policy, inventory or set of roots.
+		if (scan.policy.present && scan.policy.projects[folder]?.bundles) stamps.push(`${folder}\0bundles\0${JSON.stringify(startup)}`);
 		const skills = configured(layers, userYaml, config => isMap(config.skills) ? config.skills.customDirectories : undefined);
 		const extensions = configured(layers, userYaml, config => config.extensions);
 		if (!skills || !extensions) unverified = true;

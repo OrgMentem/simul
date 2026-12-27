@@ -377,6 +377,31 @@ export function cleanHeldFolders(step: Extract<Step, { type: "hold-folders" }>) 
 	return !exists(step.to);
 }
 
+// Patch recreates pruned project entries at the end. On a non-exact Undo that
+// would change which bundle wins in a nested project. Insert just those entries
+// before their next surviving neighbour, leaving other edits in their new order.
+function restoreProjectOrder(data: Raw, previous: Raw, missing: Set<string>) {
+	const projects = data.projects;
+	if (!isMap(projects) || !isMap(previous.projects)) return;
+	const before = new Map<string, string[]>();
+	let pending: string[] = [];
+	for (const key of Object.keys(previous.projects)) {
+		if (missing.has(key)) pending.push(key);
+		else if (pending.length && Object.hasOwn(projects, key)) {
+			before.set(key, pending);
+			pending = [];
+		}
+	}
+	const ordered: Raw = Object.create(null);
+	for (const key of Object.keys(projects)) {
+		if (missing.has(key)) continue;
+		for (const earlier of before.get(key) ?? []) ordered[earlier] = projects[earlier];
+		ordered[key] = projects[key];
+	}
+	for (const key of pending) ordered[key] = projects[key];
+	data.projects = ordered;
+}
+
 export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: boolean) {
 	if (step.unsafe) refuse(step.unsafe, "Open in editor");
 	const info = stat(step.path);
@@ -390,7 +415,15 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	const original = step.format === "policy" && hasBasedOnPolicy(doc.data) ? document(baseline!, "policy").data : undefined;
 	const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
 	const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
+	let missing: Set<string> | undefined;
+	if (previous && isMap(doc.data.projects)) for (const edit of owned) {
+		const [root, key, field] = edit.keys;
+		if (root === "projects" && typeof key === "string" && field === "bundles" && edit.after.present &&
+			!Object.hasOwn(doc.data.projects, key) && isMap(previous.projects) && Object.hasOwn(previous.projects, key))
+			(missing ??= new Set()).add(key);
+	}
 	const side = patch(doc.data, owned, step.path);
+	if (previous && missing && side === "before") restoreProjectOrder(doc.data, previous, missing);
 	if (guard && footprint !== (side === "before" ? guard.before : guard.after))
 		refuse(`The policy now loads different items for ${guard.key}: ${step.path}`, "Make a new plan", "Open in editor");
 	if (side === "after" && !resumed) changed(step.path);

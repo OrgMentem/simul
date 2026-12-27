@@ -70,13 +70,14 @@ function ownerCommand(step: Step) {
 }
 /**
  * Whether this write meets project denies that an older extension would skip: the live file has one, or a step
- * still to run writes a project entry (a patch of `projects`, a new spheres file, or a link to one). This also
+ * still to run can write a deny (a project bundle field alone cannot). This also
  * covers a journal from an earlier version, which has no `projectDeny` record.
  */
 function meetsProjectDenies(ctx: LocalState, journal: Journal) {
 	if (holdsProjectDenies(readSpheresFile(ctx.policy, os.homedir()))) return true;
 	for (const step of journal.plan.steps.slice(journal.cursor)) {
-		if (step.type === "patch" && step.format === "policy" && step.edits.some(edit => edit.keys[0] === "projects" && edit.after.present)) return true;
+		if (step.type === "patch" && step.format === "policy" && step.edits.some(edit =>
+			edit.keys[0] === "projects" && edit.keys[2] !== "bundles" && edit.after.present)) return true;
 		// A deployment of the spheres file from its source (chezmoi): the source text is what lands.
 		if (step.type === "deploy" && real(step.target) === real(ctx.policy) && exists(step.source)
 			&& holdsProjectDenies(parseSpheresFile(readText(step.source), os.homedir()))) return true;
@@ -494,7 +495,8 @@ const policyText = (ctx: LocalState) => exists(ctx.policy) ? readText(real(ctx.p
 function appliesAtOnce(plan: Plan, request: Request) {
 	if (plan.surprises?.length !== 0) return false;
 	const dir = request.inProjects?.[0];
-	if (dir === undefined) return true;
+	// Bundle plans check the folder's bundle paths, not an individual item's on/off state.
+	if (dir === undefined || request.op === "attach-bundle" || request.op === "detach-bundle") return true;
 	const folder = (file: string) => canonicalPath(normalize(file, os.homedir()) ?? file);
 	const wanted = folder(dir);
 	return (plan.changes ?? []).some(change => folder(change.project) === wanted && change.items.some(item =>
@@ -1098,7 +1100,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
 					"init-existing": ["destination (absolute path)"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
-					"attach-bundle": ["destination (a bundle Kit shows)", "spheres"],
+					"attach-bundle": ["destination (absolute path of a bundle Kit shows)", "spheres or inProjects (one absolute project path)"],
+					"detach-bundle": ["destination (absolute path of a project bundle)", "inProjects (one absolute project path)"],
 					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustFrom (plan ID shown in Adjust for a linked sphere)"],
 					"break-link": ["name"],
 					"relink": ["name", "template"],

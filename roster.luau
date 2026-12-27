@@ -7117,10 +7117,20 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		require("./lib/rewind_page").act(ui, act, value, n, hooks)
 		return
 	end
-	-- Settings › Projects › Kit (lib/kit_settings.luau): Open needs no Kit;
-	-- the forms are Kit's, so Settings closes and Kit opens with the form.
-	local kit_form = nil
-	if act == "settings-kit" then
+	-- Settings and the project page open the same Kit sheets as Arena.
+	local kit_form, kit_project, kit_bundle = nil, nil, nil
+	if act == "page-kit-attach" or act == "page-kit-detach" then
+		local cwd = ui.page and ui.page.cwd
+		if not cwd or not value or ui.sheet then return end
+		if act == "page-kit-detach" then
+			-- Match the full folder on screen, including any colons in its name.
+			if string.sub(value, 1, #cwd + 2) ~= cwd .. ":/" then return end
+			kit_bundle = string.sub(value, #cwd + 2)
+		elseif value ~= cwd then return end
+		kit_form = if kit_bundle then "kit-w-project-detach" else "kit-w-project-attach"
+		kit_project = cwd
+		act, value = "view-kit", nil
+	elseif act == "settings-kit" then
 		-- A project edit keeps Kit closed (`view-kit` below), so Settings stays.
 		if not ui.sheet or ui.sheet.kind ~= "settings" or (ui.page and ui.page.edit) then return end
 		if value == "open" then
@@ -7152,7 +7162,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			open_sheet(roster, "new", nil, brief)
 		end, value)
 		;(roster :: any).restored_kit_view = nil
-		if kit_form then require("./lib/kit_state").queue(require("./lib/kit_state").get(ui), kit_form) end
+		if kit_form then
+			local Kit = require("./lib/kit_state")
+			Kit.queue(Kit.get(ui), kit_form, kit_project, kit_bundle)
+		end
 		return
 	end
 	if act == "sph:open" or act == "sph:pick-open" or act == "kit-new-sphere" then

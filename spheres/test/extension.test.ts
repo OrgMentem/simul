@@ -60,10 +60,18 @@ mock.module("@oh-my-pi/pi-coding-agent/cli/args", () => ({
 		return result;
 	},
 }));
-mock.module("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots", () => ({ injectOmpExtensionCliRoots() {} }));
+const injectedRoots: string[] = [];
+const fixtureModules = new Set<string>();
+mock.module("@oh-my-pi/pi-coding-agent/discovery/omp-extension-roots", () => ({
+	injectOmpExtensionCliRoots(roots: string[]) { injectedRoots.push(...roots); },
+}));
 mock.module("@oh-my-pi/pi-coding-agent/extensibility/extensions/loader", () => ({
 	discoverExtensionPaths: async (paths: string[], _cwd: string, _disabled: string[], options?: { ambient: boolean }) => options?.ambient === false ? paths : [],
-	importExtensionModule() { throw new Error("this fixture should not load a bundle module"); },
+	async importExtensionModule(file: string) {
+		if (!fixtureModules.has(file)) throw new Error("this fixture should not load a bundle module");
+		// Each test creates its extension module in a fresh scratch folder at runtime.
+		return { factory: (await import(file)).default };
+	},
 }));
 mock.module("@oh-my-pi/pi-utils", () => ({ getAgentDir: () => process.env.PI_CODING_AGENT_DIR ?? "", getWorktreesDir: () => worktreesRoot }));
 mock.module("../extension/roles.ts", () => ({
@@ -99,6 +107,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: strin
 	const toolChanges: string[][] = [];
 	let active = ["read", "write", "grep"];
 	let current = models[0];
+	const commands: string[] = [];
 	let command!: { handler(args: string, ctx: object): Promise<void> };
 	const ctx = {
 		cwd, sessionManager: { getEntries: () => [] }, agent: { id: opts.id ?? (opts.child ? "child" : "main"), kind: opts.child ? "sub" : "main" }, hasUI: true, ui: { notify: (line: string) => notices.push(line) },
@@ -112,7 +121,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: strin
 	const pi = {
 		pi: { settings: opts.root ?? settings }, logger: { warn: (message: string) => warnings.push(message) }, cwd, registerMessageRenderer() {},
 		on(name: string, f: Handler) { const list = events.get(name) ?? []; list.push(f); events.set(name, list); },
-		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; },
+		registerCommand(name: string, config: typeof command) { if (name === "why") command = config; else commands.push(name); },
 		getActiveTools: () => {
 			if (fault === "session_start") throw new Error("session start failed");
 			return [...active];
@@ -123,7 +132,7 @@ function host(cwd: string, opts: { loaded?: boolean; child?: boolean; id?: strin
 		async setModel(model: typeof current) { current = model; changes.push(modelRef(model)); return true; },
 	};
 	return {
-		pi, settings, changes, toolChanges, warnings,
+		pi, settings, changes, toolChanges, warnings, commands,
 		bind: () => extension(pi as unknown as Parameters<typeof extension>[0]),
 		async emit(name: string, event: Raw = {}) {
 			let result: unknown;
@@ -161,6 +170,8 @@ async function scratch(run: (dir: string, file: string) => Promise<void>) {
 		for (const [key, value] of prior) if (value === undefined) delete process.env[key]; else process.env[key] = value;
 		fault = "";
 		movingKit = undefined;
+		injectedRoots.length = 0;
+		fixtureModules.clear();
 		fs.rmSync(dir, { recursive: true, force: true });
 	}
 }
@@ -520,6 +531,47 @@ test("an isolated task in an ovnfs checkout takes the parent folder's denies and
 	} finally {
 		worktreesRoot = "/no-task-copies";
 		await parent.emit("session_shutdown");
+	}
+}));
+
+for (const inherited of [false, true]) test(`ACP excludes project-only commands and roots but keeps project denies (${inherited ? "inherited sphere bundle" : "no spheres"})`, () => scratch(async (dir, file) => {
+	const work = path.join(dir, "work"), a = path.join(work, "a"), b = path.join(work, "b");
+	for (const folder of [a, b]) fs.mkdirSync(folder, { recursive: true });
+	const bundle = (name: string) => {
+		const root = path.join(dir, name), module = path.join(root, "index.ts");
+		fs.mkdirSync(path.join(root, "skills"), { recursive: true });
+		fs.writeFileSync(module, `export default pi => pi.registerCommand("${name}", { handler() {} });`);
+		fixtureModules.add(module);
+		return root;
+	};
+	const local = bundle("project-only"), shared = inherited ? [bundle("shared")] : [];
+	fs.writeFileSync(file, JSON.stringify({ version: 2,
+		spheres: inherited ? [{ name: "work", projects_folder: work, also_use: ["common"] }, { name: "common", bundles: shared }] : [],
+		projects: { [a]: { bundles: [local, ...shared], deny: ["no-write"] } },
+		lists: { "no-write": { items: ["tool:write"] } },
+	}));
+	const realArgv = process.argv;
+	process.argv = [...realArgv.slice(0, 2), ...(inherited ? ["--mode", "acp"] : ["acp"])];
+	const first = host(a, { id: "acp:1" });
+	try {
+		const sibling = host(b, { id: "acp:2", root: first.settings });
+		const same = host(a, { id: "acp:3", root: first.settings });
+		for (const h of [first, sibling, same]) {
+			await h.bind();
+			await h.emit("session_start");
+			expect(h.commands).toEqual(inherited ? ["shared"] : []);
+			expect(await h.emit("tool_call", { toolName: "write", input: {} })).toMatchObject({ block: true });
+			const notice = await h.emit("before_agent_start");
+			if (h === sibling) expect(notice).toBeUndefined();
+			else expect(notice).toMatchObject({ message: { display: true, content: expect.stringContaining("Use in project") } });
+		}
+		expect(injectedRoots).toEqual(shared);
+		expect(first.settings.overlay.extensions ?? []).toEqual(shared);
+		expect(first.settings.overlay["skills.customDirectories"] ?? []).not.toContain(path.join(local, "skills"));
+		expect(readWorkerStartup()?.modules).toEqual(shared.map(root => path.join(root, "index.ts")));
+	} finally {
+		process.argv = realArgv;
+		await first.emit("session_shutdown");
 	}
 }));
 

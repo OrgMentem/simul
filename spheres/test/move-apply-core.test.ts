@@ -388,6 +388,44 @@ test("a move that stops after the rename and before its repair still denies at t
 	expect(which.project_deny).toEqual(["Private"]);
 });
 
+test("project bundles follow a move without changing project order, denies or unrelated data", () => {
+	const d = f = fixture(), from = path.join(d.home, "old"), to = path.join(d.home, "new");
+	fs.mkdirSync(path.join(from, "tools"), { recursive: true });
+	const policy = (folder: string) => ({ version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } },
+		projects: {
+			[`~/${folder}`]: { bundles: ["~/shared", `~/${folder}/tools`], deny: ["Private"], note: "~/old/tools" },
+			"~/other": { bundles: [path.join(d.home, folder, "tools")] },
+			"~/untouched": { bundles: ["~/oldest/tools"], note: "kept" },
+		} });
+	put(d.spheres, policy("old"));
+	const forward = d.json<Plan>(["plan", "--from", from, "--to", to]);
+	expect(d.apply(forward)).toMatchObject({ outcome: "success", failed: [] });
+	const moved = JSON.parse(fs.readFileSync(d.spheres, "utf8"));
+	expect(moved).toEqual(policy("new"));
+	expect(Object.keys(moved.projects)).toEqual(Object.keys(policy("new").projects));
+	const back = d.json<Plan>(["plan", "--from", to, "--to", from]);
+	expect(d.apply(back, "back")).toMatchObject({ outcome: "success", failed: [] });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy("old"));
+});
+
+test("moving only a project's bundle repairs its path and refuses an attachment collision", () => {
+	const d = f = fixture(), old = path.join(d.from, "tools"), next = path.join(d.to, "tools");
+	fs.mkdirSync(old);
+	const policy = (bundles: string[]) => ({ version: 2, owner: "tools", spheres: [], projects: { "~/other": { bundles } } });
+	put(d.spheres, policy([old, next]));
+	expect(d.apply(d.plan(), "conflict")).toMatchObject({ outcome: "refused", moved: false });
+	expect(d.callsCount()).toBe(0);
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy([old, next]));
+	const split = { ...policy([old]), projects: { "~/other": { bundles: [next] }, [path.join(d.home, "other")]: { bundles: [old] } } };
+	put(d.spheres, split);
+	expect(d.apply(d.plan(), "alias-conflict")).toMatchObject({ outcome: "refused", moved: false });
+	expect(d.callsCount()).toBe(0);
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(split);
+	put(d.spheres, policy([old]));
+	expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy([next]));
+});
+
 test("a project entry that the destination already has refuses the move before the rename", () => {
 	const d = f = fixture();
 	const policy = { version: 2, owner: "tools", spheres: [], lists: { Private: { items: ["tool:edit"] } },

@@ -277,7 +277,8 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		items.map(({ owner, ...item }, index) => owner?.kind === "skills-cli" ? items[index] : item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
 		// The owner depends on chezmoi, which only a full scan asks; the grant reads the same in both scans.
-		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other]),
+		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other, b.plainDirectory, b.managedSource,
+			b.projects, b.projects && canonicalPath(b.path)]),
 		// A cost warning follows the start context, which the fingerprint adds below. Only a full scan asks chezmoi.
 		notices.filter(n => !n.ownerCheckFailed && n.kind !== "high-context-cost"),
 		// A light refresh after an omp upgrade must find a change, so it asks the version that a check would use.
@@ -475,6 +476,7 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 		for (const row of j.plan.after.projects) if (isMap(row) && typeof row.path === "string") projects.add(row.path);
 	if (scan.policy.present)
 		for (const row of scan.policy.spheres) if (row.projects_folder) projects.add(row.projects_folder);
+	for (const project of scan.bundles.find(row => row.path === bundle)?.projects ?? []) projects.add(project);
 	const omp = installedOmp(scan.home);
 	const ctx = localState(profile), reply = { version: KIT_VERSION, id: j.plan.id, op: j.plan.op, phase: j.phase };
 	const refused = (message: string, extra?: object) => {
@@ -483,7 +485,7 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 		return 1;
 	};
 	if (request && j.adoptionRefusals && Object.hasOwn(j.adoptionRefusals, request)) return refused(j.adoptionRefusals[request].why);
-	if (!scan.policy.present || !sphere || !omp) return refused("Kit needs omp to check the projects first");
+	if (!scan.policy.present || !omp) return refused("Kit needs omp to check the projects first");
 	const dirs = [...projects];
 	const key = createHash("sha256").update(JSON.stringify([omp.version, bundle, dirs, scan.policy.raw])).digest("hex");
 	const previous = j.reachProgress?.key === key ? j.reachProgress : undefined;
@@ -512,7 +514,7 @@ async function finishAdoption(profile: string, j: Journal, preferred?: string, r
 				return refused(`${remaining} ${remaining === 1 ? "project" : "projects"} left to check`, { remaining, unchecked });
 			}
 			const batch = dirs.slice(next, next + (next === 0 && preferred ? 1 : 2));
-			const results = await Promise.all(batch.map(project => discoverKit(sphere.name, { project, omp }, scan)));
+			const results = await Promise.all(batch.map(project => discoverKit(sphere?.name ?? null, { project, omp }, scan)));
 			for (const [i, result] of results.entries()) {
 				if (result.status !== "checked" || result.ompVersion !== omp.version) {
 					unchecked.push({ path: batch[i], message: result.notices.at(-1)?.message ?? "omp could not check this project" });
@@ -649,9 +651,9 @@ export async function kitReadCli(args: string[]): Promise<number> {
 			else if (flag === "--trust-provider") trust.push(value);
 			else throw new Usage(`Unexpected argument: ${flag}`);
 		}
-		if (!sphere) throw new Usage("--sphere needs a sphere name");
+		if (!sphere && !project) throw new Usage("Give --sphere NAME or --project DIR");
 		const profile = ompProfile(), adoptions = project ? adoptionSnapshot(profile).ids : undefined;
-		const scan = scanKit(), report = await discoverKit(sphere, { project, trust }, scan);
+		const scan = scanKit(), report = await discoverKit(sphere ?? null, { project, trust }, scan);
 		if (adoptions?.size && scan.policy.present && report.project && report.status === "checked" && report.ompVersion === installedOmpVersion(scan.home)) {
 			const cleanup = checkRetained(profile, { policy: scan.policy.raw, bundles: new Set(report.bundles), adoptions, project: report.project });
 			report.notices.push(...cleanup.notices);

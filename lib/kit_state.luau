@@ -149,7 +149,12 @@ function Kit.init(ui, api, saved, callbacks)
 		write_records(st, fault, changes)
 	end
 	-- Installing Spheres for Kit reloads every plugin: the asked form survives it.
-	if saved.queued == "kit-w-setup-folder" or saved.queued == "kit-w-init-existing" then st.queued = saved.queued end
+	local queued = saved.queued
+	if queued == "kit-w-setup-folder" or queued == "kit-w-init-existing"
+		or type(queued) == "table" and type(queued.project) == "string" and (queued.act == "kit-w-project-attach"
+			or queued.act == "kit-w-project-detach" and type(queued.bundle) == "string") then
+		st.queued = queued
+	end
 	st.write = if saved.source_recovery and st.recover_id then { source_only = true }
 		elseif type(saved.write) == "table" then saved.write else {}
 	-- An earlier version's journal review has no sheet now.
@@ -275,25 +280,28 @@ local function merge_scan(st, data, light)
 	end
 end
 
--- A form asked for from outside Kit (Simul's Settings › Projects › Kit): it
+-- A form asked for from a project or Settings: it
 -- opens once a scan has loaded the model, before the tour, which waits. Rows
 -- from disk or estimates are not that scan.
 local function run_queued(st)
-	local act = st.queued
-	if not act or not st.model or st.provisional or not st.active then return end
+	local asked = st.queued
+	if not asked or not st.model or st.provisional or not st.active then return end
 	-- A write or a grant that still runs would refuse the form; its scan reply opens it.
 	if st.write_busy or st.recover_id or st.recovery or st.consent_pending then return end
+	-- A project request waits for any draft and the full scan after a write.
+	-- Otherwise the picker can offer a bundle that Apply just added.
+	if type(asked) == "table" and (not st.full_at or st.write.request or st.write.plan or Write.hold_sheet(st)) then return end
 	-- A tour that began before the scan comes back after the form.
 	if st.tour then st.tour_pending = true end
 	st.queued, st.tour, st.tip, st.display = nil, nil, nil, nil
 	-- The asked form replaces an open one; a form with typed text keeps it as its draft.
 	if st.write.form then Kit.act(st, "kit-w-close") end
-	Kit.act(st, act)
+	if type(asked) == "table" then Kit.act(st, asked.act, asked) else Kit.act(st, asked) end
 end
 
-function Kit.queue(st, act)
+function Kit.queue(st, act, project, bundle)
 	if not st then return end
-	st.queued = act
+	st.queued = if project then { act = act, project = project, bundle = bundle } else act
 	run_queued(st)
 	if st.queued and st.callbacks.save then st.callbacks.save() end
 	st.callbacks.render()
@@ -561,6 +569,13 @@ local function load_cache(st)
 	return if complete(data, "cache") and data.version == 1 then data else nil
 end
 
+-- A project page needs only the items and their bundle paths, not a new scan.
+function Kit.snapshot(ui, api)
+	local st = states[ui]
+	if st and st.model then return st.model end
+	return if api then load_cache({ api = api }) else nil
+end
+
 local function now(st)
 	return if st.api.now then st.api.now() else 0
 end
@@ -762,12 +777,7 @@ function Kit.enter(st)
 	st.tour_pending = st.api.kv.get(TOUR_SEEN) ~= 1
 end
 
--- Whether Kit can change no sphere here: another host manages the Kit, or the
--- spheres file is read only (its owner edits it by hand).
-function Kit.read_only(st)
-	return st.model ~= nil and (st.model.managed_on ~= nil and st.model.managed_on ~= false)
-		or st.callbacks.read_only ~= nil and st.callbacks.read_only() == true
-end
+Kit.read_only = Write.read_only
 
 -- The tour starts with the choice of a sphere: it waits for the scan and the
 -- first one, and stays off while Kit is read only.
@@ -816,6 +826,8 @@ function Kit.open(st, sphere)
 		if not unwritten then
 			if not busy then st.visit += 1 end
 			st.writes += 1
+			st.full_at = nil
+			if st.callbacks.policy_changed then st.callbacks.policy_changed() end
 		end
 		-- A write that ends while Kit is hidden checks at the next open.
 		if st.active and not busy then scan(st) else queue(st, "full") end
@@ -854,7 +866,7 @@ function Kit.leave(st)
 	Write.drop_waiting(st)
 	st.write_focus, st.fields, st.left_fields = nil, nil, nil
 	st.secrets, st.history = nil, nil
-	-- A form asked for from Settings belongs to that visit, and so do cells clicked during a change.
+	-- A form asked for from outside Kit belongs to that visit, as do cells clicked during a change.
 	st.queued = nil
 	st.keys, st.focus, st.walk, st.body_walk, st.shown = nil, nil, nil, nil, nil
 end
@@ -1077,7 +1089,9 @@ Kit.open_item = select_item
 local function run_check(st, job)
 	local item, ticket, path, path_text = job.item, job.ticket, job.path, job.typed
 	st.project_running = true
-	cli(st, { "discover", "--sphere", job.sphere, "--project", path, "--json" }, 12000, function(res)
+	local args = if job.sphere then { "discover", "--sphere", job.sphere, "--project", path, "--json" }
+		else { "discover", "--project", path, "--json" }
+	cli(st, args, 12000, function(res)
 		local queued = st.project_next
 		st.project_running, st.project_next = nil, nil
 		if queued and st.active and st.project_pending == queued.ticket then run_check(st, queued) end
@@ -1095,19 +1109,19 @@ local function run_check(st, job)
 	end)
 end
 
--- omp's check of the folder the field names, as the sphere whose projects folder holds it (else `col`).
+-- Prefer the sphere whose projects folder holds the path. Without a column, ask omp for the folder alone.
 -- A new check drops the answer of an earlier one.
-local function project_check(st, item, col)
+local function project_check(st, item)
 	local path_text = st.project.text
 	local path = path_text
 	if path:sub(1, 2) == "~/" then path = st.model.home .. path:sub(2) end
 	if path:sub(1, 1) ~= "/" then st.project_pending, st.project_error = nil, "Enter an absolute project folder path"; return end
 	path = Model.normal(path)
-	col = Model.folder_sphere(st.model, path) or col
+	local col = Model.folder_sphere(st.model, path) or st.model.columns[st.column]
 	local ticket = {}
 	st.project_pending, st.project_focus, st.project_error = ticket, nil, nil
 	st.callbacks.focus("main.app")
-	local job = { item = item, ticket = ticket, path = path, typed = path_text, sphere = col.name }
+	local job = { item = item, ticket = ticket, path = path, typed = path_text, sphere = col and col.name }
 	if st.project_running then st.project_next = job else run_check(st, job) end
 end
 
@@ -1284,14 +1298,17 @@ function Kit.act(st, act, value)
 			if act == "kit-w-row-fix" or act == "kit-w-row-rename" then select_item(st, item) end
 			return Write.act(st, act:gsub("%-row%-", "-"), nil, item)
 		end
-		return Write.act(st, act, value)
+		local handled = Write.act(st, act, value)
+		if st.queued and act == "kit-w-clear" then run_queued(st) end
+		return handled
 	end
 	if st.write.form then return true end
 	-- Tern feedback 68: the press that chooses a hold row also sends outside to
 	-- a sheet it opens. Wait for that press to finish before opening the sheet.
 	if act == "kit-chip-hold" and value then
 		local inner, rest = value:match("^([^=]+)=(.*)$")
-		if inner == "kit-chip-cell" or inner == "kit-w-row-move" or inner == "kit-w-row-delete" or inner == "kit-row" then
+		if inner == "kit-chip-cell" or inner == "kit-w-row-move" or inner == "kit-w-row-delete" or inner == "kit-row"
+			or inner == "kit-w-bundle-projects" then
 			local visit = st.visit
 			st.api.timer(250, function()
 				if st.active and st.visit == visit then Kit.act(st, inner, rest); st.callbacks.render() end
@@ -1543,7 +1560,7 @@ function Kit.act(st, act, value)
 		if item and col and st.model.omp.status == "ready" then
 			Edit.set(st.project, Model.short(value, st.model.home))
 			note_project(st)
-			project_check(st, item, col)
+			project_check(st, item)
 		end
 	elseif act == "kit-column" then
 		st.selected, st.project_focus, st.project_pending = nil, nil, nil
@@ -1844,8 +1861,7 @@ function Kit.key(st, key, bound)
 		end
 		if plain and name == "enter" then
 			local item = st.selected and st.model.items[st.model.by_key[st.selected]]
-			local col = st.model.columns[st.column]
-			if item and col and st.model.omp.status == "ready" then project_check(st, item, col) end
+			if item and st.model.omp.status == "ready" then project_check(st, item) end
 			return true
 		end
 		if name ~= "enter" and #(key.text or "") <= 2048 then

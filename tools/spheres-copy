@@ -39,7 +39,7 @@ SUPPORT = ("lib/once.luau", "lib/deadline.luau", "lib/info.luau", "lib/kv.luau",
 # its writer changes in a way an older Spheres cannot read or lock. An older
 # Spheres with the same contract still works; Simul installs its own copy of
 # Spheres when the contract differs (lib/spheres_presence.luau).
-CONTRACT = 7
+CONTRACT = 8
 
 
 def stripped_css(tool, path, data):

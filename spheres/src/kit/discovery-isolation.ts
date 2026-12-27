@@ -4,7 +4,8 @@ import { awaitProcessSignals, ProcessSignalTimeout } from "../procs.ts";
 
 const SYSTEM_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 // The profile is not here: the hosted worker gets it in its request (omp-host.ts).
-const SDK_ENV = ["PI_CONFIG_DIR", "PI_NATIVES_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OMP_WORKTREE_DIR"];
+const SDK_ENV = ["PI_CONFIG_DIR", "PI_NATIVES_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OMP_WORKTREE_DIR",
+	"OVNFS_STATE", "OVNFS_MOUNT"];
 
 export function discoveryEnv(home: string, agentDir?: string): Record<string, string> {
 	const env: Record<string, string> = { HOME: home, PATH: SYSTEM_PATH, LC_ALL: "C", DO_NOT_TRACK: "1", BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" };

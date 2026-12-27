@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { canonicalPath, canonicalSpheresFile } from "../anchors.ts";
 import { kitPlan } from "./scan.ts";
 import { spheresFileFrom, type Raw } from "../spheres-file.ts";
+import { configuredPackages, projectBundleAccess } from "../source-generation.ts";
 import { readMcpCosts } from "./mcp-cost.ts";
 import type { KitKind } from "./types.ts";
 import { under } from "./engine/disk.ts";
@@ -161,6 +162,7 @@ async function declarative(agentDir: string, home: string, project: string, prof
 		const policy = canonicalSpheresFile(spheresFileFrom(rawPolicy, home));
 		const created = new Set<string>(plannedDirs);
 		const plan = kitPlan(policy, home, cwd, {
+			projectBundleAllowed: projectBundleAccess(home, () => agentDir, () => configuredPackages(get("extensions"), home)),
 			read: id => {
 				const setting = config.lookup(id);
 				if (!setting) return;

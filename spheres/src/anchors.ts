@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { ANY_PROJECT, type ProjectPolicy, type SpheresFile } from "./spheres-file.ts";
+import { ANY_PROJECT, mergeProject, type ProjectPolicy, type SpheresFile } from "./spheres-file.ts";
 import { isUnder } from "./paths.ts";
 import type { ProjectFacts } from "./which.ts";
 
@@ -230,24 +230,28 @@ function gitAnchors(first: string): Anchors {
 /** The spheres file with sphere paths through canonicalPath, so links on either side compare equal. */
 export function canonicalSpheresFile(r: SpheresFile): SpheresFile {
 	if (!r.present) return r;
-	return {
+	const file = {
 		...r,
 		spheres: r.spheres.map(d => ({
 			...d, projects_folder: d.projects_folder === null ? null : canonicalPath(d.projects_folder),
 			auto_adds: d.auto_adds.map(a => a.kind === "folder" ? { ...a, value: canonicalPath(a.value) } : a),
 		})),
 		placements: Object.fromEntries(Object.entries(r.placements).reverse().map(([p, value]) => [canonicalPath(p), value])),
-		projects: canonicalProjects(r.projects),
+		projects: canonicalProjects(r),
 		issues: r.issues.map(issue => issue.project === undefined || issue.project === ANY_PROJECT ? issue : { ...issue, project: canonicalPath(issue.project) }),
 	};
+	if (r.projectRows) delete file.projectRows;
+	return file;
 }
 
-/** Two spellings of one project folder unite their denies. */
-function canonicalProjects(projects: Record<string, ProjectPolicy>): Record<string, ProjectPolicy> {
+/** Two spellings of one project folder unite denies and bundle paths in file order. */
+function canonicalProjects({ projects, projectRows }: Extract<SpheresFile, { present: true }>): Record<string, ProjectPolicy> {
 	const out: Record<string, ProjectPolicy> = Object.create(null);
-	for (const [p, entry] of Object.entries(projects)) {
-		const key = canonicalPath(p);
-		out[key] = { deny: [...new Set([...(out[key]?.deny ?? []), ...entry.deny])] };
+	const keys = projectRows && new Map<string, string>();
+	for (const [p, entry] of projectRows ?? Object.entries(projects)) {
+		const key = keys?.get(p) ?? canonicalPath(p);
+		keys?.set(p, key);
+		out[key] = mergeProject(out[key], entry);
 	}
 	return out;
 }

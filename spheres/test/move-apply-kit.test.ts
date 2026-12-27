@@ -356,6 +356,24 @@ test.each([undefined, "receipt:1"])("A folder move waits for adoption Undo (%s)"
 	expect(fs.readFileSync(path.join(f.to, path.relative(f.from, file)))).toEqual(bytes);
 });
 
+test("Undo detaches a project bundle after the project and bundle move together", () => {
+	const d = f = fixture(), kit = kitCommand(d);
+	const project = path.join(d.from, "client"), bundle = path.join(d.from, "review");
+	fs.mkdirSync(project);
+	skill(bundle, "review");
+	const movedBundle = path.join(d.to, "review");
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", bundles: [bundle] }] });
+	const draft = kit(["plan", "-"], { op: "attach-bundle", destination: bundle, inProjects: [project] });
+	kit(["apply", draft.id, draft.effect, "--yes"]);
+	expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
+	const moved = JSON.parse(fs.readFileSync(d.spheres, "utf8"));
+	expect(moved.projects).toMatchObject({ [path.join(d.to, "client")]: { bundles: [movedBundle] } });
+	expect(kit(["undo", draft.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual({
+		version: 2, owner: "tools", spheres: [{ name: "work", bundles: [movedBundle] }],
+	});
+});
+
 test("Undo of a project deny still works after its folder moves", () => {
 	const d = f = fixture(), kit = kitCommand(d);
 	const bundle = path.join(d.root, "bundle"), file = skill(bundle, "x");
@@ -443,6 +461,9 @@ test.each([["an edit elsewhere in the file", (policy: any) => { policy.note = "t
 test.each([
 	["a changed deny", (policy: any) => { Object.values<any>(policy.projects)[0].deny = ["other"]; }],
 	["a removed project entry", (policy: any) => { policy.projects = {}; }],
+	["a new attachment under the old folder", (policy: { projects: Record<string, unknown> }) => {
+		policy.projects["~/other"] = { bundles: [path.join(f!.from, "tools")] };
+	}],
 	["a new placement under the old folder", (policy: any) => { policy.placements = { [path.join(f!.from, "sub")]: "work" }; }],
 	["a new sphere with a folder under the old folder", (policy: any) => { policy.spheres.push({ name: "late", projects_folder: f!.from }); }],
 ])("a save during omp mv that the move cannot follow stops the policy step until it is undone: %s", (_name, outside) => {

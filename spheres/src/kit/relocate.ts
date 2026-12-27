@@ -182,6 +182,7 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 			const kept = moved && taken.has(identity(next)) ? key : next;
 			if (moved && kept === key) collided = true;
 			taken.add(identity(kept));
+			paths(value[key], "bundles");
 			projects[kept] = value[key];
 		}
 		return projects;
@@ -365,7 +366,9 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 			if ("enrollment" in owner) enrollment(owner.enrollment);
 			else config(owner.checkConfig);
 		}
-		fields(plan, "destination");
+		const attachment = /^(?:undo-)?(?:attach|detach)-bundle$/.test(plan.op);
+		if (attachment && plan.destination) plan.destination = bundle(plan.destination);
+		else fields(plan, "destination");
 		if (plan.folderRefs) {
 			plan.folderRefs = Object.fromEntries(Object.entries(plan.folderRefs).map(([root, refs]) => [at(root), refs.map(ref => {
 				const [a, b, c] = JSON.parse(ref);
@@ -398,7 +401,10 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 		for (const image of Object.keys(j.git?.images ?? {})) fields(j.git!.images, image);
 		fields(plan.source, "bundle", "original");
 		for (const row of plan.source?.files ?? []) fields(row, "mine", "theirs");
-		for (const row of plan.selection ?? []) fields(row, "path");
+		for (const row of plan.selection ?? []) {
+			if (attachment) row.path = bundle(row.path);
+			else fields(row, "path");
+		}
 		for (const row of plan.changes ?? []) {
 			fields(row, "project");
 			for (const item of row.items) fields(item, "path", "shadowedBy");
@@ -410,11 +416,14 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 		}
 		summary(plan.before);
 		summary(plan.after);
-		fields(j.request, "path", "destination", "projectFolder");
+		fields(j.request, "path", "projectFolder");
+		if (attachment && j.request?.destination) j.request.destination = bundle(j.request.destination);
+		else fields(j.request, "destination");
 		sphereRow(j.request?.adjusted);
 		if (Array.isArray(j.request?.seeds)) for (const sphere of j.request.seeds) sphereRow(sphere);
 		paths(j, "keptFolders");
-		paths(j.request, "projects");
+		if (Array.isArray(j.request?.projects)) j.request.projects = j.request.projects.map(folder);
+		if (Array.isArray(j.request?.inProjects)) j.request.inProjects = j.request.inProjects.map(folder);
 		for (const item of j.request?.items ?? []) fields(item, "path");
 		fields(j, "checkedProject");
 		for (const notice of j.retained ?? []) fields(notice, "path");

@@ -2,7 +2,10 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
-import { isMap, type SpheresFile } from "./spheres-file";
+import { array, isMap, type SpheresFile } from "./spheres-file";
+import { canonicalPath } from "./anchors.ts";
+import { SPHERES_BUNDLE } from "./bundle.ts";
+import { files, policyAddress } from "./paths.ts";
 
 export const SOURCE_RECORD = "kit-source.json";
 export const SOURCE_DRAFT_MARKER = ".kit-source-draft";
@@ -33,6 +36,31 @@ export function managedSourceAt(file: string) {
 		if (sourceRecord(folder) !== undefined) return true;
 		if (folder === path.dirname(folder)) return false;
 	}
+}
+
+/** The extension roots that Kit inventories as configured packages. */
+export function* configuredPackages(extensions: unknown, home: string) {
+	for (const entry of array(extensions)) {
+		if (typeof entry !== "string" || !(entry.startsWith("~/") || path.isAbsolute(entry))) continue;
+		const pkg = entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry;
+		if (fs.existsSync(path.join(pkg, "package.json")) || fs.existsSync(path.join(pkg, "plugin.json"))) yield pkg;
+	}
+}
+
+/** A project entry must not turn a special root or a managed generation into an ordinary bundle.
+ * Resolve these only at a start that uses a project bundle, once for that plan. */
+export function projectBundleAccess(home: string, profile: () => string, packages?: () => Iterable<string>) {
+	let reserved: Set<string> | undefined;
+	return (bundle: string, kitFolder?: string) => {
+		if (!reserved) {
+			const agent = profile();
+			const config = path.dirname(policyAddress(files(process.env, home).spheresFile, process.env, home));
+			reserved = new Set([agent, path.join(agent, "managed-skills"), path.join(home, ".agents"), SPHERES_BUNDLE,
+				path.join(config, "shelf"), path.join(kitFolder ?? path.join(config, "kit"), "shelf")].map(canonicalPath));
+			if (packages) for (const pkg of packages()) reserved.add(canonicalPath(pkg));
+		}
+		return !reserved.has(bundle) && !managedSourceAt(bundle);
+	};
 }
 
 /** Missing marker: ordinary bundle. Inactive marker: do not fall back to its folder. */

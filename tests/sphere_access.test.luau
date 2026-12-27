@@ -94,4 +94,13 @@ local unknown = opened("/link/p", { known("/work/p", false) })
 T.check("so it does for a checkout whose facts are unknown", unknown.status == "uncertain"
 	and unknown.unknown[1] ~= nil and unknown.unknown[1].lists[1].patterns[1] == "tool:bash", unknown.status)
 
+do
+	local before = Spheres.read([[{"version":2,"spheres":[{"name":"w","projects_folder":"/work","deny":["L"]}],
+		"lists":{"L":{"items":["tool:bash"]}},"projects":{"/work/app":{"bundles":["~/kit"]}}}]], home)
+	local after = Spheres.read([[{"version":2,"spheres":[]}]], home)
+	T.check("a bundle alone does not supply a project deny to check", Access.opened(before, after, {}, home).status == "safe")
+	T.check("a known project with a bundle still checks the sphere's deny",
+		Access.opened(before, after, { known("/work/app", true) }, home).status == "opened")
+end
+
 T.done()

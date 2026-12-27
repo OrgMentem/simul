@@ -166,6 +166,44 @@ do
 	check("omp: a button per screen, each with the folder", table.concat(screens, ",") == "omp-screen=extensions:" .. CWD .. ",omp-screen=context:" .. CWD .. ",omp-screen=model:" .. CWD .. ",omp-screen=settings:" .. CWD, table.concat(screens, ","))
 end
 
+-- A parent bundle applies here too, but only its own folder can detach it.
+do
+	local editor = require("../lib/spheres_editor")
+	local policy = [[{"version":2,"owner":"tools","spheres":[],"projects":{
+		"/work":{"bundles":["~/kit/inherited"]},
+		"/work/raven-kit":{"bundles":["~/kit/colour:tools","~/kit/uncached"]},
+		"/work/sibling":{"bundles":["~/kit/unrelated"]}
+	}}]]
+	local io = {
+		getenv = function(name) return if name == "HOME" then "/home/user" else nil end,
+		fs = {
+			exists = function(path) return path == "/home/user/.config/simul/spheres.json" end,
+			read = function(path) return assert(if path:match("spheres%.json$") then policy else nil) end,
+		},
+		now = function() return 0 end,
+	}
+	editor.use(io)
+	local ctx = ctx_of("raven-kit")
+	local st = require("../lib/kit_state").init(ctx.ui, Page.api, nil, {})
+	st.model = { items = {
+		{ kind = "mcp", bundle = "/home/user/kit/colour:tools" },
+		{ kind = "skill", bundle = "/home/user/kit/colour:tools" },
+		{ kind = "skill", bundle = "/home/user/kit/colour:tools" },
+	} }
+	local kit = Fake.path(tree(ctx), "main.app.body.pg.scroll.cols.side.kit")
+	local text = Fake.text(kit)
+	check("Kit offers an attachment without a sphere", Fake.act(Fake.by_key(kit, "attach")) == "page-kit-attach=" .. CWD)
+	check("only direct attachments have controls", not text:find("inherited") and not text:find("unrelated")
+		and Fake.act(Fake.by_key(kit, "detach")) == "page-kit-detach=" .. CWD .. ":/home/user/kit/colour:tools")
+	check("Kit shows counts from its last scan or a folder when unknown", text:find("2 skills · 1 MCP server") and text:find("~/kit/uncached") ~= nil)
+	policy = policy:gsub('"tools"', '"hand"')
+	editor.use(io)
+	local locked = Fake.path(tree(ctx), "main.app.body.pg.scroll.cols.side.kit")
+	check("a hand-edited policy still lists the bundle but offers no writes", Fake.text(locked):find("colour:tools")
+		and not Fake.by_key(locked, "attach") and not Fake.by_key(locked, "detach"))
+	editor.use(nil)
+end
+
 -- Folders --------------------------------------------------------------------------------------------
 
 do

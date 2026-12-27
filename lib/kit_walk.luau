@@ -41,7 +41,9 @@ function Walk.identity(st, act)
 	if not name then return act end
 	-- The switch's act names the state it turns to.
 	if name == "kit-w-always" or name == "kit-w-picks-delete" or name == "kit-seen-picks" then return name end
-	if name == "kit-w-target" then return name .. "=" .. (string.match(value, "\31(.*)$") or value) end
+	if name == "kit-w-target" or name == "kit-w-bundle-attach" or name == "kit-w-bundle-detach" then
+		return name .. "=" .. (string.match(value, "\31(.*)$") or value)
+	end
 	if name == "kit-w-drop-regex" then
 		local buf = st.fields and st.fields.buffers[value]
 		return name .. "=" .. (if buf then buf.text else value)

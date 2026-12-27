@@ -198,19 +198,23 @@ The pattern text does not prove which items exist in a running session.
 
 ### Project entries
 
-A project entry adds denies to one folder. Use this key in each entry:
+A project entry can supply bundles, deny items or do both:
 
 | Key | Meaning |
 | --- | --- |
 | `deny` | Array of names of open or restricted lists that the folder denies. |
+| `bundles` | Array of bundle folder paths for new sessions. Use absolute paths or paths that start with `~/`. |
+
+Choose a project folder for `bundles`. Do not use your home folder, a sphere's projects folder
+or a folder that contains either one.
 
 The entry applies to every path in its folder, also when the folder is in
 no sphere. In a linked Git worktree, the entry of the primary checkout
 applies too. In an ovnfs checkout, so does the entry of its source folder. The denies of the entry join the denies of every sphere that
 holds the folder. A project entry has no `allow`.
 
-A session applies the entry when it starts in the folder. It also applies
-the entry when a tool reads a path in the folder, or when a search
+A session loads project bundles only at startup. The usual list rules still apply.
+A running session applies only the denies when a tool reads a path in the folder, or when a search
 by an omp tool goes into the folder from above. [Known limits](limits.md) lists the paths in a shell
 command that it does not see.
 
@@ -308,7 +312,8 @@ With Discovery off, no sphere shows these cards.
 ## 3. Which spheres hold a folder
 
 Run `simul which PATH` to see the matches. Its `project_deny` gives the denies
-of the project entries that hold the path. Use the real folder path
+of the project entries that hold the path. `project_bundles` lists their bundle paths when present.
+Use the real folder path
 as the first anchor. In a linked Git worktree, use the same relative
 path in the primary checkout as the second anchor. For placements,
 check the real project root first, then the primary checkout's root.

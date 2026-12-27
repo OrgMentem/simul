@@ -8,6 +8,7 @@
 --   the start    what a new agent starts with, its parts, what changed
 --   in Simul     pin to the top; the header (at the foot) edits the name and mark
 --   folders      the primary one is where the plus on the card starts omp
+--   kit          extra bundles for new agents in the primary folder
 --   in omp       buttons that open omp's own screens in a card over Simul
 -- Two columns on a wide window (3:2, capped), one under 900 px.
 --
@@ -19,7 +20,7 @@
 -- `probe_actions` and asks the window to open an omp screen or a file.
 --
 -- Node keys: `pg` > `head`, `scroll` > `cols` > `main` (`checks`, `start`)
--- and `side` (`look`, `folders`, `omp`).
+-- and `side` (`look`, `folders`, `kit`, `commands`, `omp`).
 
 local C = require("./contracts")
 local Checks = require("./checks")
@@ -441,6 +442,60 @@ local function folders_card(folders: { string }): any
 	return block("folders", "Folders", rows)
 end
 
+-- Only the policy decides which rows exist. Use the last Kit inventory for
+-- counts, once per page; opening a project never starts a Kit scan.
+local function kit_counts(ui: C.Ui): { [string]: string }
+	local data = require("./kit_state").snapshot(ui, Page.api or tern)
+	local counts: { [string]: string } = {}
+	if not data then return counts end
+	local groups: { [string]: { [string]: number } } = {}
+	for _, item in data.items do
+		if not item.bundle then continue end
+		local path = Probe.canon(item.bundle)
+		local group = groups[path] or {}
+		local kind = if item.kind == "skill" or item.kind == "mcp" then item.kind else "other"
+		group[kind] = (group[kind] or 0) + 1
+		groups[path] = group
+	end
+	for path, group in groups do
+		local parts = {}
+		if group.skill then table.insert(parts, U.plural(group.skill, "skill", "skills")) end
+		if group.mcp then table.insert(parts, U.plural(group.mcp, "MCP server", "MCP servers")) end
+		if group.other then table.insert(parts, U.plural(group.other, "other item", "other items")) end
+		counts[path] = table.concat(parts, " · ")
+	end
+	return counts
+end
+
+local function kit_card(ctx: C.ViewCtx, page: C.PageUi, view: any, cwd: string): any
+	local rows, seen = {}, {}
+	local why = require("./spheres_mode").reason(view)
+	local folder = Probe.canon(cwd)
+	for _, entry in view.reg.projects do
+		-- Never offer to detach an assignment from a parent or a sphere.
+		if not entry.bundles or Probe.canon(entry.folder) ~= folder then continue end
+		for _, path in entry.bundles do
+			local key = Probe.canon(path)
+			if seen[key] then continue end
+			seen[key] = true
+			local label = string.match(path, "/([^/]+)/%.agents$") or string.match(path, "([^/]+)$") or path
+			local counts = page.kit_counts or kit_counts(ctx.ui)
+			page.kit_counts = counts
+			local short = require("./spheres").short(path, view.reg.home)
+			local controls = {}
+			if not why then
+				table.insert(controls, U.button("detach", "Detach", "page-kit-detach=" .. cwd .. ":" .. path,
+					{ class = "ar-pg-detach", title = "Detach " .. short .. " from this folder" }))
+			end
+			table.insert(rows, setting("bundle" .. (#rows + 1), label, counts[key] or short, controls))
+		end
+	end
+	table.insert(rows, U.text("ar-pg-m", why or "For new agents in this folder", "scope"))
+	return block("kit", "Kit", rows, if why then nil else {
+		button("attach", "Attach bundle", "page-kit-attach=" .. cwd, "ar-pg-attach", "plus"),
+	})
+end
+
 local function omp_card(cwd: string?): any
 	local rows: { any } = {}
 	for i, screen in Page.SCREENS do
@@ -465,7 +520,8 @@ function Page.render(ctx: C.ViewCtx): any?
 	local Move = require("./v_move")
 	local project = open_project(ctx, page, Move)
 	if project == nil and ctx.focus_view ~= nil and ctx.focus_view.spheres ~= nil then return nil end
-	local reg = if project then require("./spheres_editor").view(ctx).reg else nil
+	local view = if project then require("./spheres_editor").view(ctx) else nil
+	local reg = if view then view.reg else nil
 	local folders = if project ~= nil then Page.folders(ctx, project) else {}
 	local move_root = if project then Move.project_root(reg, project, project.cwd or folders[1]) else nil
 	if move_root then Move.bind(page, move_root) end
@@ -474,6 +530,9 @@ function Page.render(ctx: C.ViewCtx): any?
 	page.cwd = cwd
 	local probe: any = if cwd ~= nil and ctx.probes ~= nil then ctx.probes[cwd] else nil
 	local side = { look_card(ctx, page), folders_card(folders) }
+	if cwd and view and (view.reg.present or view.writable) then
+		table.insert(side, kit_card(ctx, page, view, cwd))
+	end
 	-- The Run layer's commands of the card's own folder, where its Run row
 	-- reads them (lib/run_layer.luau), else the primary one.
 	local run_cwd = if project ~= nil and project.cwd ~= nil then Move.page_path(page, Probe.canon(project.cwd)) else cwd

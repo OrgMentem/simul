@@ -223,6 +223,7 @@ local function in_force(p: Policy, facts: Spheres.ProjectFacts, home: string): (
 	end
 	-- A project entry denies in its whole folder, in any sphere and in none.
 	for _, entry in p.reg.projects do
+		if #entry.deny == 0 then continue end
 		for _, anchor in facts.anchors do
 			local normal = Spheres.norm(anchor, home)
 			if normal and Spheres.under(normal, entry.folder) then
@@ -400,14 +401,14 @@ end
 function Access.opened(before: Spheres.SpheresFile, after: Spheres.SpheresFile,
 	projects: { Project }, home: string, policy_paths_unknown: boolean?): Result
 	local result: Result = { status = "safe", lists = {}, unknown = {} }
-	-- An entry can name a folder below a known project, or in none: check each entry's folder as well.
-	if #before.projects > 0 then
-		projects = table.clone(projects)
-		for _, entry in before.projects do
-			local anchors = { entry.folder }
-			table.insert(projects, { id = entry.folder, root = entry.folder, key = entry.folder,
-				facts = { anchors = anchors, project_keys = anchors } })
-		end
+	-- A project deny can name a folder below a known project, or in none.
+	local known = projects
+	for _, entry in before.projects do
+		if #entry.deny == 0 then continue end
+		if projects == known then projects = table.clone(known) end
+		local anchors = { entry.folder }
+		table.insert(projects, { id = entry.folder, root = entry.folder, key = entry.folder,
+			facts = { anchors = anchors, project_keys = anchors } })
 	end
 	if #projects == 0 then return result end
 	local has_deny = false

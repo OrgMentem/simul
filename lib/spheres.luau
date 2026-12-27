@@ -37,8 +37,8 @@ export type SpheresFile = {
 	owner: string,
 	spheres: { Sphere },
 	placements: { [string]: any },
-	-- The lists that a project entry denies in its folder, in file order.
-	projects: { { folder: string, deny: { string } } },
+	-- Project policies in file order. Bundle paths use the same form as a sphere's.
+	projects: { { folder: string, deny: { string }, bundles: { string }? } },
 	lists: { [string]: List },
 	problems: { Problem },
 	tree: any,
@@ -376,20 +376,30 @@ function Spheres.read(text: string?, home: string?, unreadable: string?): Sphere
 			if reg.placements[normal] == nil then reg.placements[normal] = name end
 		else problem("unknown_sphere", at) end
 	end
-	-- Read for the access check alone: Simul does not edit the entries, so a broken one is left out.
+	-- Kit edits the raw entries. Keep the parts that the project page and access check can read.
 	local projects = J.get(tree, "projects")
 	for _, path in keys(projects) do
-		local folder, deny = folder_path(path, base), {}
-		for _, name in items(J.get(J.get(projects, path), "deny")) do
+		local folder = folder_path(path, base)
+		if not folder then continue end
+		local entry, deny = J.get(projects, path), {}
+		for _, name in items(J.get(entry, "deny")) do
 			if reg.lists[name] then table.insert(deny, name) end
 		end
-		if folder and #deny > 0 then table.insert(reg.projects, { folder = folder, deny = deny }) end
+		local bundles: { string }? = nil
+		for _, value in items(J.get(entry, "bundles")) do
+			local bundle = folder_path(value, base)
+			if bundle then
+				bundles = bundles or {}
+				if not table.find(bundles, bundle) then table.insert(bundles, bundle) end
+			end
+		end
+		if #deny > 0 or bundles then table.insert(reg.projects, { folder = folder, deny = deny, bundles = bundles }) end
 	end
 	return reg
 end
 
 -- Use the same path form on both sides of a membership comparison.
-function Spheres.canonical(reg: SpheresFile, resolve: (string) -> string?): SpheresFile
+function Spheres.canonical(reg: SpheresFile, resolve: (string) -> string?, for_access: boolean?): SpheresFile
 	if not reg.present then return reg end
 	local out = table.clone(reg)
 	out.spheres = table.clone(reg.spheres)
@@ -414,8 +424,11 @@ function Spheres.canonical(reg: SpheresFile, resolve: (string) -> string?): Sphe
 		out.spheres[i] = entry
 	end
 	out.projects = {}
-	for i, entry in reg.projects do
-		out.projects[i] = { folder = resolve(entry.folder) or entry.folder, deny = entry.deny }
+	for _, entry in reg.projects do
+		-- An unavailable folder with bundles alone cannot make a deny uncertain.
+		if for_access and #entry.deny == 0 then continue end
+		local folder = resolve(entry.folder) or entry.folder
+		table.insert(out.projects, { folder = folder, deny = entry.deny, bundles = entry.bundles })
 	end
 	out.placements = {}
 	for _, key in keys(J.get(reg.tree, "placements")) do

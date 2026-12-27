@@ -35,6 +35,10 @@ export interface KitBundle {
 	path: string;
 	kind: "sphere" | "global" | "learned" | "external" | "package" | "shelf" | "spheres";
 	spheres: string[];
+	/** Project entries that name this bundle directly, not projects that inherit it from a sphere. */
+	projects?: string[];
+	/** The path itself is an existing directory, not a link. Required to add a project attachment. */
+	plainDirectory?: boolean;
 	owner: KitOwner;
 	ownSphere?: string;
 	managedSource?: true;

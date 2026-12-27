@@ -45,6 +45,7 @@ folder, in [match order](../reference/spheres-file.md#3-which-spheres-hold-a-fol
   rules, prompts and MCP servers. For each sphere, omp takes `.agents` from
   its projects folder, then its extra bundles. It takes the same bundles
   from spheres in **Also use**, without following their **Also use** entries.
+  Next, omp adds the [project bundles](kit.md#attach-a-bundle-to-one-project) for the start folder, even in Other.
   omp uses each real bundle folder once and skips missing folders.
 - **The Spheres skill:** with a readable spheres file, every session
   also gets the `spheres-kit` skill.

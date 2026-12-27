@@ -13,6 +13,22 @@ do
 	check("the spheres file reports a wildcard rule stem", #policy.problems == 1 and policy.problems[1].code == "exact_item_wildcard")
 end
 
+do
+	local reg = Spheres.read([[{"version":2,"spheres":[],"lists":{"L":{"items":["tool:edit"]}},"projects":{
+		"~/app":{"bundles":["~/tools/./","/u/tools","relative","~","/shared//a/../b"]},
+		"/link":{"deny":["L"],"bundles":["~/extra"]},
+		"/private":{"deny":["L"],"bundles":[]}
+	}}]], "/u")
+	local app = reg.projects[1]
+	check("a project with no deny keeps its ordered bundle paths once", app.folder == "/u/app"
+		and #app.deny == 0 and table.concat(app.bundles, ",") == "/u/tools,/shared/b")
+	local canon = Spheres.canonical(reg, function(path) return if path == "/link" then "/real" else path end)
+	local linked = canon.projects[2]
+	check("a canonical project keeps both its bundles and its deny", linked.folder == "/real"
+		and linked.deny[1] == "L" and linked.bundles[1] == "/u/extra" and reg.projects[2].folder == "/link")
+	check("a deny alone has no bundle field", canon.projects[3].bundles == nil and canon.projects[3].deny[1] == "L")
+end
+
 local function plain(v: any): any
 	if type(v) ~= "table" or v == J.null then
 		return if v == J.null then "null" else v

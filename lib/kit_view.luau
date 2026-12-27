@@ -823,7 +823,23 @@ local function row(st, item, cols, fault)
 	), "r" .. item.index)
 end
 
-local function group_head(st, group, index, cols)
+-- The fold and the project action are separate controls. A missing folder keeps only Detach.
+local function bundle_action(st, bundle, writable)
+	if not writable or bundle.kind ~= "sphere" or bundle.managedSource or st.sources.by_bundle[bundle.path] then return nil end
+	local attach = Write.can_attach(bundle)
+	if not attach and not bundle.projects then return nil end
+	local label = if attach then "Attach to project…" else "Detach from project…"
+	local title = label .. " · " .. Write.assignment_label(st, bundle.path)
+	local act = "kit-w-bundle-projects=" .. bundle.path
+	local node = button("projects", label, act, "ks-update kit-bundle-projects")
+	table.insert(node.c, 1, U.icon("folder"))
+	table.insert(node.c, U.text("kit-project-short", if attach then "Attach…" else "Detach…", "short"))
+	node.p.title, node.p.attrs["aria-label"] = title, title
+	local menu = { { id = "kit-chip-hold=" .. act, label = label, icon = "folder" } }
+	return node, menu
+end
+
+local function group_head(st, group, index, cols, writable)
 	local source, model = group.source, st.model
 	local kind = source.kind
 	local folded = Kit.folded(st, source)
@@ -850,13 +866,19 @@ local function group_head(st, group, index, cols)
 		if shown_path then U.text("kit-g-p" .. (if kind == "learned" then " is-keep" else ""), shown_path, "p") else nil,
 		if label and not span then U.text("kit-g-w kit-only-ph", label, "reach") else nil,
 		if not kind or kind == "rest" or kind == "review" then U.text("kit-g-w", tostring(#group.rows), "n")
-			elseif #group.rows == 0 and not source.other then U.text("kit-g-w", "Empty", "empty") else nil)
+			elseif #group.rows == 0 and not source.other then U.text("kit-g-w", if source.exists == false then "Missing" else "Empty", "empty") else nil)
 	local right = cells(st, cols, if span then nil else function(c)
 		if c.own == source then return U.el("span", { class = "kit-dot is-own", title = c.name .. ": own bundle" }) end
 		if path and c.bundles_by_path[path] then return U.el("span", { class = "kit-dot is-own is-also", title = c.name .. ": Also use" }) end
 		return nil
 	end)
 	if span then table.insert(right.c, U.text("kit-span" .. (if kind == "shelf" then " is-none" else ""), span, "span")) end
+	local projects, menu = bundle_action(st, source, writable)
+	if projects then
+		local caption = U.el("div", { key = "fold", class = "kit-bundle-fold", title = path, attrs = attrs,
+			actions = { click = fold, hold = menu, menu = menu } }, head)
+		return U.div("kit-r kit-g", { U.div("kit-n", { caption, projects }, "n"), right }, "head")
+	end
 	local name = if source_nodes then U.div("kit-n ks-bundle", source_nodes, "n")
 		elseif kind == "review" then U.div("kit-n", head, "n")
 		else U.el("div", { key = "n", class = "kit-n", title = path or nil, attrs = attrs, actions = { click = fold } }, head)
@@ -1187,7 +1209,7 @@ end
 
 -- The phone's last group: what the sphere in view does not get, by bundle,
 -- folded to one line. The Mac keeps these rows in their bundles.
-local function not_loaded(st, col, shelf)
+local function not_loaded(st, col, shelf, writable)
 	-- By the item's bundle, also when Kit groups by kind or the Mac's
 	-- "does not get" group (`rest`) holds them.
 	local bundles, by_bundle, total = {}, {}, 0
@@ -1197,7 +1219,7 @@ local function not_loaded(st, col, shelf)
 			if Model.out(st.model, item, col) or (shelf and item.group.kind == "shelf") then
 				local entry = by_bundle[item.group]
 				if not entry then
-					entry = { label = item.group.label, items = {} }
+					entry = { bundle = item.group, items = {} }
 					by_bundle[item.group] = entry
 					table.insert(bundles, entry)
 				end
@@ -1218,7 +1240,10 @@ local function not_loaded(st, col, shelf)
 		-- The chips' foot reads this to know a chip is in view.
 		st.not_loaded_shown = {}
 		for i, entry in bundles do
-			table.insert(kids, U.div("kit-ch-ph kit-kh", { U.text("kit-kh-t", entry.label, "t"), U.text("kit-kh-n", tostring(#entry.items), "n") }, "kh" .. i))
+			local projects, menu = bundle_action(st, entry.bundle, writable)
+			table.insert(kids, U.el("div", { key = "kh" .. i, class = "kit-ch-ph kit-kh",
+				actions = if menu then { hold = menu, menu = menu } else nil }, nodes(
+				U.text("kit-kh-t", entry.bundle.label, "t"), U.text("kit-kh-n", tostring(#entry.items), "n"), projects)))
 			local chips = {}
 			for _, item in entry.items do
 				st.not_loaded_shown[item.key] = true
@@ -1436,7 +1461,7 @@ local function needs_you(st, col, clashes)
 	return U.div("kit-grp kit-ny kit-ch-ph", lines, "notice-list")
 end
 
-local function loadout(st, col)
+local function loadout(st, col, writable)
 	local model = st.model
 	local finding = st.query.text ~= ""
 	local kinds = {}
@@ -1505,7 +1530,7 @@ local function loadout(st, col)
 		table.insert(kids, U.div("kit-ch-ph kit-chp", chips, "chp-" .. kind))
 	end
 	if #kids > 0 then table.insert(out, U.div("kit-grp kit-lo kit-ch-ph", kids, "loadout")) end
-	local rest = not_loaded(st, col, true)
+	local rest = not_loaded(st, col, true, writable)
 	if rest then table.insert(out, rest) end
 	return out
 end
@@ -1514,6 +1539,7 @@ end
 -- keeps them at the top and each row's name at the left.
 local function grid(st, cols, head)
 	local groups = { head, U.div("kit-grid-top", {}, "top") }
+	local writable = not st.review and not st.provisional and Write.ready(st) and not st.write.request and not Kit.read_only(st)
 	-- The phone's states lead its list; a failed check has its row above the headings.
 	local states = status_rows(st, true)
 	if #states > 0 then table.insert(groups, U.div("kit-only-ph kit-ph-status", states, "ph-status")) end
@@ -1595,7 +1621,7 @@ local function grid(st, cols, head)
 		if prev ~= entry.group then
 			finish_group()
 			prev = entry.group
-			rows = { group_head(st, group, prev, cols) }
+			rows = { group_head(st, group, prev, cols, writable) }
 			local source = st.sources.by_bundle[group.source.path]
 			if shown_stack and not Kit.folded(st, group.source) then
 				for _, line in bundle_notices(st, group.source.path, shown_stack) or {} do
@@ -1671,11 +1697,11 @@ local function grid(st, cols, head)
 	st.row_lines, st.table_lines = under, table_lines
 	finish_group()
 	if chips and col then
-		local section = not_loaded(st, col)
+		local section = not_loaded(st, col, false, writable)
 		if section then table.insert(groups, section) end
 	end
 	if lo then
-		for i, node in loadout(st, col) do
+		for i, node in loadout(st, col, writable) do
 			table.insert(groups, lo_at + i - 1, node)
 			base += 1
 		end
@@ -1794,7 +1820,14 @@ local function cost_rows(st, drawer)
 end
 
 local function first_sphere(st)
-	return U.first_sphere(if Kit.read_only(st) then nil else "kit-new-sphere")
+	local first = U.first_sphere(if Kit.read_only(st) then nil else "kit-new-sphere")
+	for _, bundle in st.model.bundles do
+		if Write.can_attach(bundle) then
+			first.p.text = "A project can use a bundle without a sphere."
+			break
+		end
+	end
+	return first
 end
 
 local function sphere_inspector(st)
@@ -2246,8 +2279,8 @@ end
 local function projects_block(st, item)
 	local model = st.model
 	local entries, more = item.project_denies or {}, item.projectDenyMore or 0
-	-- A project can load an item that no sphere's own folder loads. omp checks it as a sphere, so Kit needs one.
-	local checks = model.columns[st.column] ~= nil and model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
+	-- A project can load an item even when no sphere exists.
+	local checks = model.omp.status == "ready" and item.group.kind ~= "shelf" and item.kind ~= "extension"
 	local spheres = if checks then Model.project_spheres(model, item, st.column) else {}
 	if not checks and #entries == 0 and more == 0 then return nil end
 	local open = st.projects_open == true
@@ -2590,7 +2623,15 @@ function V.walk(st, tree)
 			tostring(form and form.serial or st.write.request or ""), st.recovery and st.recovery.id or "" }, ":"),
 			list = Walk.collect(st, tree, "layer", {}) }
 		if st.hints_box then
-			st.hints_box.c = Keys.hints(if form and next(form.buffers) == nil and #Write.choices(st, form) > 0 then "choices"
+			-- A project picker has both a field and choices. Read the rows already drawn,
+			-- rather than asking the host for its projects a second time.
+			local choices = false
+			if form and not st.write_focus then
+				for _, entry in walk.list do
+					if entry.act and (entry.node.p.class or ""):find("sph-choice-row", 1, true) then choices = true; break end
+				end
+			end
+			st.hints_box.c = Keys.hints(if choices then "choices"
 				elseif panel.p.key == "kit-draft-sheet" and Write.must_choose(st) then "choose" else "sheet")
 		end
 	end

@@ -78,8 +78,25 @@ function Arena.init(roster, saved, frame, ask)
 			return require("./spheres_mode").reason(view) ~= nil
 		end,
 		check_write = function(done) Presence.check(tern, done) end,
+		policy_changed = Store.forget_text,
 		budget = function() return tostring(C.budget(roster.settings) or "off") end,
 		start_probes = function() return start_probes(roster) end,
+		projects = function()
+			local paths, seen = {}, {}
+			if not roster.list then return paths end
+			-- The same primary folder as each project page. The New agent
+			-- form would also offer roots that hold an entire sphere.
+			local Page = require("./v_page")
+			local repos = roster.raw_repo_projects or roster.repo_projects
+			for _, project in require("./model").projects(roster.list, os.time(), repos) do
+				local path = Page.primary(roster, project)
+				if path and not seen[path] then
+					seen[path] = true
+					table.insert(paths, path)
+				end
+			end
+			return paths
+		end,
 		-- Kit's ten-second tick goes into the perf summary as `cb.kit.tick`.
 		timed = function(name, fn, ...)
 			local Perf = require("./perf")

@@ -8,7 +8,7 @@ export interface ProjectFacts {
 	root_entries?: readonly string[];
 	markerExists?(relative: string, bridge?: MarkerRoots): boolean;
 	kata_project: string | null;
-	/** Anchors that only match project entries (Anchors.denyAnchors). */
+	/** Unverified anchors that can keep project denies but cannot supply bundles (Anchors.denyAnchors). */
 	deny_anchors?: readonly string[];
 }
 export interface Which {
@@ -33,6 +33,8 @@ export interface Explained extends Which {
 	projectDeny: string[];
 	/** The project entries that matched, as the spheres file names them after normalising. */
 	projectEntries: string[];
+	/** Ordered bundle paths by project folder, through verified anchors only. */
+	projectBundles?: Record<string, string[]>;
 }
 export const tied = (a: Hit, b: Hit) => a.rank === b.rank && a.depth === b.depth;
 /** The source of a project's own deny where a record names the spheres that give a deny. Not a valid sphere name. */
@@ -77,6 +79,7 @@ export function whichExplain(input: readonly string[] | ProjectFacts, file: Sphe
 	// `placedAt`: the key that holds the entry, which in a linked worktree is its primary checkout.
 	let placement: string | null | undefined, placedAt = "";
 	const projectDeny = new Set<string>(), projectEntries: string[] = [];
+	let projectBundles: Explained["projectBundles"];
 	if (file.present) {
 		const anchors = facts.anchors.map(p => normalize(p, home)).filter(p => p !== null);
 		for (const key of facts.project_keys) {
@@ -84,11 +87,13 @@ export function whichExplain(input: readonly string[] | ProjectFacts, file: Sphe
 			if (p !== null && Object.hasOwn(file.placements, p)) { placement = file.placements[p]; placedAt = p; break; }
 		}
 		// A deny holds in the whole folder: any subfolder, and a linked worktree through its primary-checkout anchor.
-		const denyAnchors = [...anchors, ...(facts.deny_anchors ?? []).map(p => normalize(p, home)).filter(p => p !== null)];
+		const denyOnly = facts.deny_anchors?.map(p => normalize(p, home)).filter(p => p !== null);
 		for (const [folder, entry] of Object.entries(file.projects)) {
-			if (!denyAnchors.some(a => isUnder(a, folder))) continue;
+			const verified = anchors.some(a => isUnder(a, folder));
+			if (!verified && !denyOnly?.some(a => isUnder(a, folder))) continue;
 			projectEntries.push(folder);
 			for (const list of entry.deny) projectDeny.add(list);
+			if (verified && entry.bundles) (projectBundles ??= {})[folder] = entry.bundles;
 		}
 		let remotes: (string | null)[] | undefined;
 		for (const sphere of file.spheres) {
@@ -129,7 +134,7 @@ export function whichExplain(input: readonly string[] | ProjectFacts, file: Sphe
 		in_sphere: otherByHand ? null : hits[0]?.name ?? null,
 		allow: otherByHand ? [] : [...new Set(hits.filter(h => tied(h, hits[0])).flatMap(h => h.allow))],
 		deny: [...new Set([...hits.flatMap(h => h.deny), ...projectDeny])],
-		projectDeny: [...projectDeny], projectEntries,
+		projectDeny: [...projectDeny], projectEntries, ...(projectBundles && { projectBundles }),
 	};
 }
 

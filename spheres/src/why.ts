@@ -219,7 +219,10 @@ export function whyText(r: WhyReport, home: string): string {
 	if (od) out.push(`SIMUL_SPHERES ${JSON.stringify(od.text)}: added ${list(od.added)}; dropped ${list(od.dropped)}${od.warnings.length ? `; ${od.warnings.join("; ")}` : ""}`);
 	const a = r.attach;
 	if (a) {
-		for (const b of a.bundles) out.push(`bundle ${tilde(b.path, home)} (${b.sphere})`);
+		for (const b of a.bundles) {
+			const from = typeof b.project === "string" ? `project ${tilde(b.project, home)}` : b.sphere;
+			out.push(`bundle ${tilde(b.path, home)} (${from})`);
+		}
 		for (const x of a.remove) out.push(`remove ${x.id} (${x.sphere ?? x.list}): ${x.setting} + ${x.value}`);
 		for (const x of a.settings) out.push(`setting ${x.id} = ${JSON.stringify(x.value)} (${x.sphere})`);
 		for (const w of a.writes) out.push(`${w.id}: ${changed(w)}`);

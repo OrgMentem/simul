@@ -242,12 +242,16 @@ export function canonicalSpheresFile(r: SpheresFile): SpheresFile {
 	};
 }
 
-/** Two spellings of one project folder unite their denies. */
+/** Two spellings of one project folder unite denies and bundle paths in file order. */
 function canonicalProjects(projects: Record<string, ProjectPolicy>): Record<string, ProjectPolicy> {
 	const out: Record<string, ProjectPolicy> = Object.create(null);
 	for (const [p, entry] of Object.entries(projects)) {
 		const key = canonicalPath(p);
-		out[key] = { deny: [...new Set([...(out[key]?.deny ?? []), ...entry.deny])] };
+		const prior = out[key];
+		if (!prior) { out[key] = entry; continue; }
+		const merged: ProjectPolicy = { deny: [...new Set([...prior.deny, ...entry.deny])] };
+		if (prior.bundles || entry.bundles) merged.bundles = [...new Set([...(prior.bundles ?? []), ...(entry.bundles ?? [])])];
+		out[key] = merged;
 	}
 	return out;
 }

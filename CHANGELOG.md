@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.497.0
+
+- Attach a bundle from the project page or the bundle menu in Kit. New agents in that folder get the bundle without a change to the sphere.
+- Use **Detach** on the project page to remove the link. Other projects keep their links.
+
 ## Changes in 0.496.15
 
 - A short turn no longer brings back an old reply hint. Sleep keeps hints hidden while you have text in omp. A restart keeps your latest choice.

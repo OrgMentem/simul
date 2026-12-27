@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { activePolicyFile, files, normalize } from "./paths.ts";
+import { activePolicyFile, files, isUnder, normalize } from "./paths.ts";
 import { resolveBasedOn, type BasedOnState, type BundleRole } from "./based-on.ts";
 import { canonicalPath } from "./anchors.ts";
 
@@ -26,8 +26,8 @@ export interface Sphere {
 }
 export interface SphereList { restricted: boolean; items: string[] }
 export interface MarkerRoots { copy: string; kit: string }
-/** One project's own policy: lists it denies on top of its spheres' denies. */
-export interface ProjectPolicy { deny: string[] }
+/** A project adds denies and startup bundles, never allowances or settings. */
+export interface ProjectPolicy { deny: string[]; bundles?: string[] }
 export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; projects: Record<string, ProjectPolicy>; lists: Record<string, SphereList>; movingKit?: { id: string; markers?: MarkerRoots } }
 export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 /** A problem in words for a person, with the wording of Edit spheres. */
@@ -259,7 +259,18 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			if (typeof v !== "string" || !Object.hasOwn(lists, v)) { report("unknown_list", `${at}/deny/${i}`, { project: p }); continue; }
 			deny.add(v);
 		}
-		projects[p] = { deny: [...deny] };
+		const project: ProjectPolicy = { deny: [...deny] };
+		if (entry.bundles !== undefined && !Array.isArray(entry.bundles)) report("invalid_bundle", `${at}/bundles`);
+		if (projects[p]?.bundles || Array.isArray(entry.bundles) && entry.bundles.length) {
+			const bundles = new Set(projects[p]?.bundles);
+			for (const [i, value] of array(entry.bundles).entries()) {
+				const folder = folderPath(value, home);
+				if (folder === null || folder.includes("\0")) report("invalid_bundle", `${at}/bundles/${i}`);
+				else bundles.add(folder);
+			}
+			if (bundles.size) project.bundles = [...bundles];
+		}
+		projects[p] = project;
 	}
 	return { present: true, raw: effective, links: resolved.states, owner: effective.owner === "tools" ? "tools" : "hand", spheres, placements, projects, lists, problems, issues };
 }
@@ -279,6 +290,12 @@ export const projectsFolderOf = (sphere: Sphere) => sphere.projects_folder;
 export function* sphereFolders(sphere: Sphere): Iterable<string> {
 	if (sphere.projects_folder !== null) yield sphere.projects_folder;
 	for (const a of sphere.auto_adds) if (a.kind === "folder") yield a.value;
+}
+/** Canonical paths on all three inputs. A project cannot attach a bundle for a whole sphere or home. */
+export function projectBundleScope(policy: SpheresFile, folder: string, home: string): boolean {
+	if (!policy.present || isUnder(home, folder)) return false;
+	for (const sphere of policy.spheres) for (const root of sphereFolders(sphere)) if (isUnder(root, folder)) return false;
+	return true;
 }
 export function spherePointer(file: Extract<SpheresFile, { present: true }>, name: string): string {
 	return `/spheres/${array(file.raw.spheres).findIndex(x => isMap(x) && x.name === name)}`;

@@ -6,13 +6,13 @@ import { bundleModules, moduleName, SPHERES_BUNDLE, SPHERES_SKILLS } from "../bu
 import { ompProfile } from "../move/common.ts";
 import { files, isUnder, linkedEntries, linkFolder, policyAddress } from "../paths.ts";
 import { planStartup, type PlanInput } from "../plan.ts";
-import { array, isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectsFolderOf, type SpheresFile, problemText } from "../spheres-file.ts";
+import { isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectBundleScope, projectsFolderOf, type SpheresFile, problemText } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { deployedLink, ownerIndex } from "./scan-owners.ts";
 import { localState, plainConsent } from "./owners/index.ts";
 import { KIT_VERSION, type KitBundle, type KitItem, type KitKind, type KitNotice, type KitOwner } from "./types.ts";
-import { managedSourceAt, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
+import { configuredPackages, managedSourceAt, projectBundleAccess, scopedSourceSkills, sourceGeneration } from "../source-generation.ts";
 import { itemNotice, provenanceSphere } from "./proactive.ts";
 import { ruleSecrets } from "./rule-secrets.ts";
 import { unavailableServers } from "./devbox-unavailable";
@@ -229,14 +229,6 @@ function adoptBlock(root: string, home: string): KitBundle["adoptBlock"] {
 	return { why: "links", ...(target && { target }) };
 }
 
-function* configuredPackages(config: Record<string, unknown> | undefined, home: string) {
-	for (const entry of array(config?.extensions)) {
-		if (typeof entry !== "string" || !(entry.startsWith("~/") || path.isAbsolute(entry))) continue;
-		const pkg = entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry;
-		if (fs.existsSync(path.join(pkg, "package.json")) || fs.existsSync(path.join(pkg, "plugin.json"))) yield pkg;
-	}
-}
-
 function itemSettings(config?: Record<string, unknown>, base?: ItemSettings): ItemSettings {
 	const strings = (value: unknown, previous?: string[]) => Array.isArray(value)
 		? value.filter((entry): entry is string => typeof entry === "string") : previous ?? [];
@@ -253,6 +245,11 @@ export function kitPolicy(): Pick<ScanOptions, "policy" | "policyWarnings"> {
 	const home = os.homedir(), agentDir = ompProfile();
 	const { policy, warnings } = readActivePolicy(kitLocation(home).policyFile, home, () => agentDir);
 	return { policy, policyWarnings: warnings };
+}
+
+function plainDirectory(folder: string): boolean {
+	try { return fs.lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === true; }
+	catch { return false; }
 }
 
 export function scanKit(options: ScanOptions = {}): KitScan {
@@ -278,11 +275,14 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		const root = path.resolve(raw);
 		const key = canonicalPath(root);
 		const entry = roots.get(key);
-		if (entry) { if (sphere && !entry.spheres.includes(sphere)) entry.spheres.push(sphere); return; }
+		if (entry) { if (sphere && !entry.spheres.includes(sphere)) entry.spheres.push(sphere); return entry; }
 		const managedSource = managedSourceAt(key);
-		roots.set(key, { path: root, kind, spheres: sphere ? [sphere] : [],
+		const bundle: KitBundle = { path: root, kind, spheres: sphere ? [sphere] : [],
+			...(kind === "sphere" && { plainDirectory: plainDirectory(root) }),
 			owner: own(root, root, kind === "package"), ...(managedSource && { managedSource: true }),
-			...(writable(key) !== undefined && { consent: true }) });
+			...(writable(key) !== undefined && { consent: true }) };
+		roots.set(key, bundle);
+		return bundle;
 	};
 	addRoot(agentDir, "global");
 	addRoot(path.join(agentDir, "managed-skills"), "learned");
@@ -306,8 +306,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		const folder = projectsFolderOf(sphere);
 		for (const root of [...(folder ? [path.join(folder, ".agents")] : []), ...sphere.bundles]) {
 			const real = canonicalPath(root);
-			addRoot(adoptedSources.get(real) ?? root, "sphere", sphere.name);
-			const bundle = roots.get(canonicalPath(adoptedSources.get(real) ?? root))!;
+			const bundle = addRoot(adoptedSources.get(real) ?? root, "sphere", sphere.name);
 			if (folder && root === path.join(folder, ".agents")) bundle.ownSphere = sphere.name;
 			if (configured && !bundle.managedSource && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root) {
 				bundle.adoptable = true;
@@ -328,7 +327,31 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		if (sourceGeneration(root)) addRoot(root, "sphere");
 	}
 	const config = profileConfig(agentDir, notices);
-	for (const pkg of configuredPackages(config, home)) addRoot(pkg, "package");
+	for (const pkg of configuredPackages(config?.extensions, home)) addRoot(pkg, "package");
+	// A project can be the only reference. Keep the kind and spelling of any root Kit already knows.
+	let canonicalHome: string | undefined;
+	if (policy.present) for (const [project, entry] of Object.entries(policy.projects)) {
+		if (!entry.bundles) continue;
+		canonicalHome ??= canonicalPath(home);
+		if (!projectBundleScope(policy, project, canonicalHome)) {
+			notices.push({ project, message: "A project cannot attach bundles for home or a whole sphere" });
+			continue;
+		}
+		for (const root of entry.bundles) {
+			const real = canonicalPath(root);
+			if (!projectBundleScope(policy, real, canonicalHome)) {
+				notices.push({ path: root, project, message: "A bundle cannot cover home or a whole sphere" });
+				continue;
+			}
+			const bundle = addRoot(adoptedSources.get(real) ?? root, "sphere");
+			if (bundle.kind !== "sphere" || bundle.managedSource) {
+				notices.push({ path: root, project, message: "A project can only use a plain bundle" });
+				continue;
+			}
+			// All references from one project are consecutive, including aliases for the same bundle.
+			if (bundle.projects?.at(-1) !== project) (bundle.projects ??= []).push(project);
+		}
+	}
 	const bundles = [...roots.values()];
 	const items: KitItem[] = [];
 	const origins = new Map<string, string[]>();
@@ -374,7 +397,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	return scan;
 }
 
-export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse">, remotes?: string[], plannedDirs?: ReadonlySet<string>,
+export function kitPlan(policy: SpheresFile, home: string, project: string, settings: Pick<PlanInput, "read" | "refuse" | "projectBundleAllowed">, remotes?: string[], plannedDirs?: ReadonlySet<string>,
 	previewMarker?: (file: string, root: string) => boolean | undefined, newRepo = false, envSpheres?: string) {
 	const facts = projectFacts(project, undefined, remotes === undefined && policy.present &&
 		policy.spheres.some(s => s.auto_adds.some(a => a.kind === "remote")), newRepo);
@@ -394,6 +417,7 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 		sourceSkills: (bundle, spheres) => scopedSourceSkills(bundle, policy, spheres),
 		ownSkills: SPHERES_SKILLS,
 		...settings,
+		projectBundleAllowed: settings.projectBundleAllowed ?? projectBundleAccess(home, ompProfile, () => configuredPackages(settings.read("extensions")?.value, home)),
 	});
 }
 
@@ -401,6 +425,9 @@ export function kitPlan(policy: SpheresFile, home: string, project: string, sett
 export function projectKit(kit: KitScan, project: string, plannedDirs?: ReadonlySet<string>, remotes?: string[], newRepo = false, envSpheres?: string) {
 	const baseline = itemSettings(profileConfig(path.join(project, ".omp"), []), kit.baseline);
 	const plan = kitPlan(kit.policy, kit.home, project, {
+		projectBundleAllowed: projectBundleAccess(kit.home, () => kit.agentDir, function* () {
+			for (const bundle of kit.bundles) if (bundle.kind === "package") yield bundle.path;
+		}),
 		read: id => id === "extensions" || id === "skills.customDirectories" ? { kind: "array", value: [] }
 			: Object.hasOwn(baseline, id) ? { kind: "array", value: baseline[id as keyof ItemSettings] } : undefined,
 		refuse: () => null,

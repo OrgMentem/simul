@@ -971,15 +971,22 @@ function V.sheet(st, button, overlay, field)
 	-- typed text keeps its draft, kit_write `reopen`). The foot holds only verbs.
 	local kids, foot = {}, {}
 	local function add(text, key, class) table.insert(kids, U.text(class or "kit-note-text", text, key)) end
+	local assignment = kind == "project-attach" or kind == "bundle-projects"
 	local function choices()
 		local rows = Write.choices(st, sheet)
 		local digits = Write.digit_rows(rows)
 		for _, row in rows do
 			local digit = table.find(digits, row)
-			table.insert(kids, U.el("button", { key = row.key, title = row.text,
-				class = "sph-choice-row" .. (if row.act then "" else " is-current") .. (if row.act and row.act == sheet.choice then " is-cur" else ""),
-				actions = row.act and { click = row.act } or nil }, nodes(U.icon(row.icon), U.text("sph-value", row.text, "title"),
-					U.text("kit-o kit-to-w", row.hint or "", "hint"),
+			local hint = if row.count then U.plural(row.count, "item", "items") else row.hint or ""
+			local title = if assignment then (if row.path then row.path .. " · " .. hint else hint .. " · " .. row.text) else row.text
+			local text = U.text("sph-value", row.text, "title")
+			if row.path then text = U.div("kit-off-t", { text, U.text("kit-off-why", row.path, "path") }, "bundle") end
+			table.insert(kids, U.el("button", { key = row.key, title = title,
+				attrs = if assignment then { ["aria-label"] = title } else nil,
+				class = "sph-choice-row" .. (if assignment then " kit-assignment" else "")
+					.. (if row.act then "" else " is-current") .. (if row.act and row.act == sheet.choice then " is-cur" else ""),
+				actions = row.act and { click = row.act } or nil }, nodes(U.icon(row.icon), text,
+					U.text("kit-o kit-to-w", hint, "hint"),
 					-- The digit that takes the row.
 					if digit then U.keycap({ keys = { tostring(digit) } }) else nil)))
 		end
@@ -1013,6 +1020,22 @@ function V.sheet(st, button, overlay, field)
 		return overlay("kit-write", verb .. (if item then " " .. item.name else ""), "box", close, { U.div("kit-ib", kids, "kit-write") }, foot)
 	elseif kind == "move" then
 		choices()
+	elseif assignment then
+		add(Write.assignment_label(st, sheet.project or sheet.target), "target", "kit-folder-path")
+		if kind == "bundle-projects" and not sheet.detach_only then
+			local buf = sheet.buffers.project
+			local problem = Write.form_problem(st, sheet)
+			local bad = problem and (buf.text:sub(1, 1) == "/" or buf.text:sub(1, 2) == "~/")
+			table.insert(kids, U.div("kit-field" .. (if bad then " is-bad" else ""), {
+				U.text("kit-fl", "Project folder", "label"),
+				field(buf, "editor", "Search or enter a path", true),
+			}, "field-project"))
+			if bad then add(problem, "problem", "kit-write-error") end
+			-- The arrows give Return to a row; the field gives it to Review.
+			if not problem then
+				table.insert(foot, button("review", "Review change", "kit-w-review", if sheet.choice then nil else "is-primary"))
+			end
+		end
 	elseif kind == "adopt-bundle" and not sheet.target then
 		add("Kit moves the bundle's files into the Kit folder and leaves links at the old paths. Agents keep their items.", "lede")
 		local shown = choices()
@@ -1093,11 +1116,19 @@ function V.sheet(st, button, overlay, field)
 		if st.write.refusal then table.insert(foot, 1, button("refusal-open", st.write.refusal.label, "kit-w-refusal-open")) end
 		plaintext_controls(st, button, kids, foot)
 	end
+	-- Keep a refusal above a long list of choices, next to the folder.
+	if assignment and choices() == 0 then
+		if kind == "project-attach" then add("No more bundles to attach", "none")
+		elseif sheet.detach_only then add("No projects use this bundle", "none")
+		elseif sheet.buffers.project.text ~= "" and not sheet.buffers.project.text:match("^~?/") then
+			add("No matching project. Enter an absolute path or a path starting with ~/.", "none")
+		end
+	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	local several = kind == "consent" and sheet.targets and #sheet.targets > 1
-	local title = if kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "cell" then "Who gets it"
+	local title = if sheet.detach_only then "Detach from project" elseif kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "cell" then "Who gets it"
 		elseif several then "Let Kit change these folders" else "Let Kit change this folder")
-	return overlay("kit-write", title, if kind == "move" then "arrow-right" elseif kind == "give" then "plus" else "pen", close, { form }, foot,
+	return overlay("kit-write", title, if assignment then "folder" elseif kind == "move" then "arrow-right" elseif kind == "give" then "plus" else "pen", close, { form }, foot,
 		kind == "move" or kind == "cell" or kind == "give")
 end
 

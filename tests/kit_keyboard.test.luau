@@ -71,6 +71,18 @@ local function scan(opts)
 		},
 		columns = columns, kitFolder = "/kit",
 	}
+	if opts.bundles then
+		columns[1].folders = { "/home/alpha/tool" }
+		if opts.bare then raw.columns = {} end
+		table.insert(raw.bundles, { kind = "sphere", path = "/kit/docs", plainDirectory = true, exists = true })
+		table.insert(raw.items, { name = "draft", kind = "rule", path = "/kit/docs/rules/draft.md", bundle = "/kit/docs" })
+		table.insert(raw.bundles, { kind = "sphere", path = "/kit/shared", plainDirectory = true, exists = true,
+			projects = { "/private/tmp/app" } })
+		table.insert(raw.bundles, { kind = "sphere", path = "/kit/gone", plainDirectory = false, exists = false,
+			projects = { "/home/old" } })
+		table.insert(raw.bundles, { kind = "sphere", path = "/kit/linked", plainDirectory = false, exists = true })
+		table.insert(raw.bundles, { kind = "sphere", path = "/kit/source", plainDirectory = true, exists = true, managedSource = true })
+	end
 	if opts.rule then
 		table.insert(raw.items, { name = "lint", kind = "rule", path = "/g/rules/lint.md", bundle = "/g" })
 		for _, column in columns do column.cells["5"] = { state = "open" } end
@@ -388,6 +400,118 @@ do
 	check("a held enter does nothing", take("apply") == nil)
 	press(st, "enter", nil, 1000)
 	check("enter applies the draft", take("apply") ~= nil)
+	Kit.leave(st)
+end
+
+-- A bundle heading keeps its fold. The project picker takes a known folder, or one that no sphere lists.
+do
+	local opts = { bundles = true }
+	local st = open(opts, { projects = function() return { "/home/alpha", "/tmp/app", "/home/other", "/home/alpha/tool" } end })
+	local heads = labels(body(st))
+	local title = "Attach to project… · /kit/docs"
+	check("a standalone bundle has a project action separate from its fold", heads[title] and heads.docs
+		and heads.docs.p.actions.click:find("kit-fold-group=", 1, true) and heads.docs.p.actions.hold[1].label == "Attach to project…")
+	check("linked and managed bundles offer no attachment", not heads["Attach to project… · /kit/linked"]
+		and not heads["Attach to project… · /kit/source"])
+	-- A check already in flight can land while the sheet is open.
+	Kit.act(st, "kit-refresh")
+	local refresh = assert(take("scan"))
+	tab_to(st, title)
+	press(st, "enter")
+	local _, sheet = body(st)
+	local roster = labels(sheet)
+	check("the picker includes Other and excludes a sphere root", roster["Attach · ~/other"] and roster["Attach · ~/alpha/tool"]
+		and not roster["Attach · ~/alpha"])
+	local stale = roster["Attach · ~/other"].p.actions.click
+	reply(refresh, scan(opts))
+	body(st)
+	Kit.event(st, { ev = "action", act = stale })
+	check("a click from a previous scan cannot attach", wrote() == nil)
+	tab_to(st, "Attach · ~/other")
+	press(st, "enter")
+	local plan = assert(take("plan"))
+	check("a roster selection only attaches to its own project", plan.input.op == "attach-bundle"
+		and plan.input.destination == "/kit/docs" and plan.input.inProjects[1] == "/home/other" and #plan.input.inProjects == 1
+		and not plan.input.spheres and not plan.input.projects)
+	reply(plan, { version = 1, refused = "This folder is unavailable" })
+	check("a refusal stays in the project picker", st.write.form and st.write.form.kind == "bundle-projects"
+		and st.write.error and st.write.error:find("unavailable", 1, true))
+	Kit.event(st, { ev = "focus", id = "layer.scrim.kit-write.body.kit-write.field-project.editor" })
+	for letter in ("~/alpha"):gmatch(".") do press(st, letter) end
+	press(st, "enter")
+	check("a typed sphere root cannot take a project assignment", wrote() == nil)
+	for letter in ("/../other/new"):gmatch(".") do press(st, letter) end
+	press(st, "enter")
+	local typed = assert(take("plan"))
+	check("a typed folder outside all spheres is absolute and normalised", typed.input.destination == "/kit/docs"
+		and typed.input.inProjects[1] == "/home/other/new")
+	Kit.leave(st)
+end
+
+-- A project can open Kit before its first scan. Without a roster or a sphere the reverse picker still works.
+do
+	local opts = { bundles = true, bare = true }
+	local changed = 0
+	table.clear(requests)
+	local ui = {}
+	local st = Kit.init(ui, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		policy_changed = function() changed += 1 end })
+	Kit.enter(st)
+	Kit.open(st)
+	Kit.queue(st, "kit-w-project-attach", "/tmp/app")
+	while #requests > 0 do reply(table.remove(requests, 1), scan(opts)) end
+	local tree, sheet = body(st)
+	check("a Kit with no spheres keeps its standalone heading and exposes the model", labels(tree)["Attach to project… · /kit/docs"]
+		and Kit.snapshot(ui, api) == st.model)
+	local choices = labels(sheet)
+	check("the project sees the item count and no missing, linked, managed or already attached bundle",
+		choices["/kit/docs · 1 item"] and #Write.choices(st, st.write.form) == 1)
+	press(st, "down")
+	press(st, "enter")
+	local plan = assert(take("plan"))
+	check("the selected bundle goes to the queued project", plan.input.op == "attach-bundle" and plan.input.destination == "/kit/docs"
+		and plan.input.inProjects[1] == "/tmp/app" and not plan.input.spheres)
+	reply(plan, { version = 1, id = "attach", effect = "e", op = "attach-bundle", phase = "planned", destination = "/kit/docs",
+		surprises = {}, warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
+	body(st)
+	check("an attachment awaits Apply even without surprises", take("apply") == nil
+		and Write.summary(st, st.write.plan) == "Attach /kit/docs to /tmp/app")
+	press(st, "enter")
+	reply(assert(take("apply")), { version = 1, id = "attach", phase = "done", op = "attach-bundle" })
+	check("Apply identifies the project beside Undo and invalidates the host policy", changed == 1 and st.undo
+		and st.undo.what == "Attach /kit/docs to /tmp/app")
+	Kit.leave(st)
+end
+
+do
+	local opts = { bundles = true, bare = true }
+	local st = open(opts)
+	Kit.act(st, "kit-w-bundle-projects", "/kit/shared")
+	local _, sheet = body(st)
+	check("standalone Kit shows the direct assignment even without a roster", labels(sheet)["Detach · /tmp/app"] ~= nil)
+	press(st, "1")
+	local detach = assert(take("plan")).input
+	check("a digit detaches only the direct assignment", detach.op == "detach-bundle" and detach.destination == "/kit/shared"
+		and detach.inProjects[1] == "/private/tmp/app" and not detach.spheres)
+	Kit.leave(st)
+	st = open(opts)
+	Kit.queue(st, "kit-w-project-detach", "/tmp/app", "/kit/shared")
+	detach = assert(take("plan")).input
+	check("the project page detaches the scan's canonical folder", detach.op == "detach-bundle" and detach.destination == "/kit/shared"
+		and detach.inProjects[1] == "/private/tmp/app")
+	Kit.leave(st)
+	st = open(opts)
+	Kit.event(st, { ev = "action", act = labels(body(st))["Detach from project… · /kit/gone"].p.actions.click })
+	body(st)
+	press(st, "1")
+	detach = assert(take("plan")).input
+	check("a missing bundle can still be detached", detach.op == "detach-bundle" and detach.inProjects[1] == "/home/old")
+	Kit.leave(st)
+	st = open(opts, { read_only = function() return true end })
+	Kit.queue(st, "kit-w-project-detach", "/tmp/app", "/kit/shared")
+	Kit.act(st, "kit-w-bundle-projects", "/kit/docs")
+	check("a read-only host offers no attachment and plans neither direction", not labels(body(st))["Attach to project… · /kit/docs"]
+		and not st.write.form and not wrote())
 	Kit.leave(st)
 end
 

@@ -5102,8 +5102,14 @@ do
 		raw.columns = {}
 		local bare = new_page(raw)
 		Kit.act(bare, "kit-row", bare.stamp .. ":1")
-		check("a Kit without spheres offers no project check, since omp checks a folder as a sphere",
-			by_key(View.body(bare, nil, phone), "kit-item") ~= nil and by_key(View.body(bare, nil, phone), "projects-box") == nil)
+		Kit.act(bare, "kit-projects")
+		check("without spheres an item can still be checked in one project", by_key(View.body(bare, nil, phone), "project-field") ~= nil)
+		table.clear(requests)
+		bare.project_focus, bare.project.text = true, "/home/other"
+		Kit.key(bare, { name = "enter" })
+		check("the check names only the project when there is no sphere", #requests == 1
+			and table.find(requests[1].argv, "--sphere") == nil and table.find(requests[1].argv, "/home/other") ~= nil)
+		finish({ version = 1, status = "checked", cells = {} })
 		Kit.leave(bare)
 		raw = two_spheres()
 		raw.projectEntries = { { project = "/home/alpha/web", list = "One" }, { project = "/home/alpha/web", list = "Two" }, { project = "/home/alpha/web", list = "Three" } }
@@ -5115,8 +5121,8 @@ do
 		check("three lists of one project count as one project", visible(View.body(lists, nil, phone), "off in web"))
 		Kit.act(lists, "kit-row", lists.stamp .. ":2")
 		if not lists.projects_open then Kit.act(lists, "kit-projects") end
-		check("without a sphere, an entry that is only counted shows no field that could not check it",
-			visible(View.body(lists, nil, phone), "Off in 1 more project") and by_key(View.body(lists, nil, phone), "project-field") == nil)
+		check("an entry that is only counted can be checked by folder without a sphere",
+			visible(View.body(lists, nil, phone), "Off in 1 more project") and by_key(View.body(lists, nil, phone), "project-field") ~= nil)
 		Kit.leave(lists)
 	end
 

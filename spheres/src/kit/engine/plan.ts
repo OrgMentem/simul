@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { anchorsOfCanonical, canonicalPath, canonicalSpheresFile, projectFacts } from "../../anchors";
-import { parseSpheresFile, isMap, kitFolderOf, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, type ItemKind, type SpheresFile, type Raw } from "../../spheres-file";
+import { parseSpheresFile, isMap, kitFolderOf, NAME_RE, splitItem, startOnly, sphereFolders, projectsFolderOf, projectBundleScope, type ItemKind, type SpheresFile, type Raw } from "../../spheres-file";
 import { normalize, portablePath } from "../../paths";
 import { starPattern, which } from "../../which";
 import { basedOn, breakBasedOn, bundleSources, hasBasedOnPolicy, isInheritedField, prepareBasedOn, recordSphereCreations, relinkBasedOn, resolveBasedOn, sphereCreations, stageBasedOn, type Adjustment } from "../../based-on";
@@ -492,9 +492,11 @@ class Planner {
 		this.patch(to, dest, "mcp", [{ keys, before: there, after: before }], !dstPresent);
 		this.patch(item.path, src, "mcp", [{ keys, before, after: absent }]);
 	}
-	policyEdit(edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">) {
+	policyEdit(edits: Edit[], guard: Omit<PolicyGuard, "before" | "after">, create = false) {
 		if (!edits.length) refuse("The policy already has this value");
-		const owner = this.owner(this.ctx.policy, "policy"), doc = document(readText(owner.physical), "policy");
+		const owner = this.owner(this.ctx.policy, "policy");
+		if (create && exists(owner.physical)) refuse("The spheres file changed. Make a new plan");
+		const doc = document(create ? EMPTY_SPHERES_FILE : readText(owner.physical), "policy");
 		const original = doc.data;
 		const linked = hasBasedOnPolicy(original);
 		if (linked) guard.locals = [...new Set(edits.flatMap(e => typeof e.keys[1] === "object" ? [e.keys[1].sphere] : []))];
@@ -510,7 +512,7 @@ class Planner {
 		}
 		this.policy = selectRulePolicy(candidate, this.scan.home, () => ruleProfileSupport(this.scan.home, this.scan.agentDir)).policy;
 		const writes = linked ? policyMembershipEdits(original, next, edits, candidate.links) : edits;
-		this.patch(this.ctx.policy, owner, "policy", writes, false, { ...guard, before, after: policyFootprint(next, guard) });
+		this.patch(this.ctx.policy, owner, "policy", writes, create, { ...guard, before, after: policyFootprint(next, guard) });
 	}
 	updateBasedOn(request: Request) {
 		const owner = this.owner(this.ctx.policy, "policy");
@@ -1331,6 +1333,66 @@ export function consentFolder(scan: Scan, file: string) {
 	return stat(folder)?.isDirectory() ? folder : undefined;
 }
 
+/** A project attachment changes only its own bundles field. Keep the raw spellings and order of the other
+ * entries, even when several keys or bundle paths resolve to the same folder on this host. */
+function projectBundle(p: Planner, request: Request) {
+	const { home, bundles } = p.scan;
+	if (request.spheres !== undefined || !Array.isArray(request.inProjects) || request.inProjects.length !== 1)
+		refuse("Choose one project in inProjects and no spheres");
+	const adding = request.op === "attach-bundle";
+	const create = adding && !p.scan.policy.present && p.scan.policy.reason === "no file";
+	const policy = create ? parseSpheresFile(EMPTY_SPHERES_FILE, home) : p.scan.policy;
+	if (!policy.present || policy.problems.length) refuse("Check the spheres file before changing project bundles", "Open in editor");
+	const folder = canonicalPath(absolute(request.inProjects[0])), canonicalHome = canonicalPath(home);
+	if (!projectBundleScope(policy, folder, canonicalHome))
+		refuse("Choose a project, not home, a sphere folder or an ancestor of either");
+	const target = absolute(request.destination), real = canonicalPath(target);
+	const bundle = bundles.find(row => row.path === target) ?? bundles.find(row => canonicalPath(row.path) === real);
+	if (adding) {
+		if (!stat(folder)?.isDirectory()) refuse(`Choose an existing project folder: ${folder}`);
+		if (bundle?.kind !== "sphere" || bundle.managedSource || !projectBundleScope(policy, real, canonicalHome)
+			|| !stat(bundle.path)?.isDirectory()) refuse(`Kit does not attach this bundle to a project: ${target}`);
+	}
+	const dir = bundle?.path ?? target;
+	const roots = new Set([real]);
+	// A path kept by Move to Kit still names the bundle that the scan shows at its new location.
+	const kit = kitFolderOf(policy, home);
+	if (kit) for (const [name, record] of Object.entries(kit.bundles))
+		if (canonicalPath(path.join(kit.path, "bundles", name)) === real) roots.add(canonicalPath(record.source));
+	const matches = (entry: unknown) => {
+		const file = normalize(entry, home);
+		return file !== null && roots.has(canonicalPath(file));
+	};
+	const edits: Edit[] = [];
+	let key = portablePath(folder, home);
+	if (isMap(policy.raw.projects)) for (const spelling of Object.keys(policy.raw.projects)) {
+		const local = normalize(spelling, home);
+		if (local === null || canonicalPath(local) !== folder) continue;
+		key = spelling;
+		const field = ["projects", key, "bundles"], before = get(policy.raw, field);
+		if (!before.present) continue;
+		if (!Array.isArray(before.value)) refuse(`The bundles of ${key} are not a list`);
+		if (adding) {
+			if (before.value.some(matches)) refuse(`${folder} already has this project bundle`);
+		} else {
+			const kept = before.value.filter(entry => !matches(entry));
+			if (kept.length !== before.value.length)
+				edits.push({ keys: field, before, after: kept.length ? value(kept) : absent, parents: [0, 1] });
+		}
+	}
+	if (adding) {
+		const field = ["projects", key, "bundles"], before = get(policy.raw, field);
+		const parents = [0, 1].filter(i => !get(policy.raw, field.slice(0, i + 1)).present);
+		const entries = Array.isArray(before.value) ? before.value : [];
+		edits.push({ keys: field, before, after: value([...entries, portablePath(dir, home)]), parents });
+	} else if (!edits.length) refuse(`${folder} does not have this project bundle`);
+	p.policyEdit(edits, { kind: "bundle", key: dir }, create);
+	const warning = adding ? `Attach ${dir} to project ${folder}` : `Detach ${dir} from project ${folder}`;
+	p.warnings.add(warning);
+	p.routine.add(warning);
+	return { folder, dir };
+}
+
 function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request, scan: T, scanKit: (options?: ScanOptions) => T, project: ProjectKit<T>,
 	id: string, createdAt: number): Plan {
 	const op = request.op;
@@ -1367,6 +1429,11 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	} else if (op === "new-sphere" || op === "break-link" || op === "relink") {
 		p.updateBasedOn(request);
 		destinationLabel = request.destination;
+	} else if (op === "detach-bundle" || op === "attach-bundle" && request.inProjects !== undefined) {
+		const { dir, folder } = projectBundle(p, request);
+		destinationLabel = dir;
+		selection.push({ kind: "bundle", path: dir, name: path.basename(dir) });
+		request = { ...request, destination: dir, inProjects: [folder], projects: [...(request.projects ?? []), folder] };
 	} else if (op === "attach-bundle") {
 		// Also use: a bundle that Kit already shows joins one sphere's `bundles`, and its items reach that sphere.
 		if (!scan.policy.present) refuse("Configure spheres before attaching a bundle");
@@ -1609,7 +1676,9 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 	if (!p.builder.steps.length && op !== "init-existing") refuse("There is no change to apply");
 	checkExtraOwners(p.checkChezmoi, ctx, op, p.access, p.builder.steps);
 	checkHostOwners(scan.home, [...p.chezmoiPaths], [...p.chezmoiThrough]);
-	const after = scanKit({ policy: p.policy, items: op === "new-sphere" ? undefined : p.preview, chezmoi: false });
+	// A first policy also makes the Spheres bundle available.
+	const rescan = op === "new-sphere" || op === "attach-bundle" && !scan.policy.present;
+	const after = scanKit({ policy: p.policy, items: rescan ? undefined : p.preview, chezmoi: false });
 	const launch = op === "new-sphere" && request.projectFolder !== undefined ? absolute(request.projectFolder) : undefined;
 	if (launch && path.dirname(launch) !== absolute(request.destination)) refuse("Choose a project directly inside the projects folder");
 	const sampleFolder = launch ?? request.destination;
@@ -1657,6 +1726,20 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 			for (const change of delta.policyChanges) p.warnings.add(`${dir}: ${change.after.open ? "allows" : "denies"} ${change.member}${note}`);
 			for (const change of delta.patternChanges) p.warnings.add(`${dir}: ${change.added ? "add" : "remove"} ${change.mode} pattern ${change.member} · What loads is unchecked`);
 		} : undefined, afterUncertain);
+	if ((op === "attach-bundle" || op === "detach-bundle") && request.inProjects && destinationLabel) {
+		const folder = request.inProjects[0], key = canonicalPath(destinationLabel);
+		for (const [i, next] of projected.projects.entries()) {
+			const old = before.projects[i];
+			const loaded = old.bundles.some(dir => canonicalPath(dir) === key);
+			const loads = next.bundles.some(dir => canonicalPath(dir) === key);
+			if (next.path === folder) {
+				if (estimated(old) || estimated(next)) p.warnings.add(`${folder}: omp did not check the project bundle`);
+				else if (op === "detach-bundle" && loads) p.warnings.add(`${folder}: still gets ${destinationLabel} from another attachment`);
+				else if (op === "attach-bundle" && !loads) p.warnings.add(`${folder}: does not load ${destinationLabel}`);
+			} else if (loaded !== loads && canonicalPath(next.path) !== folder)
+				p.warnings.add(`${next.path}: also ${loads ? "gets" : "loses"} ${destinationLabel}`);
+		}
+	}
 	if (op === "relink" && p.policy.present) {
 		const checked = new Set(projected.projects.filter(row => row.checked).flatMap(row => row.spheres));
 		for (const sphere of relinkDependants(p.policy, request.name as string)) {
@@ -1870,6 +1953,8 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 		}
 		if (renamed) editSurprises.push(...renameSettingSurprises(scan, itemAt(scan, request), renamed.name, before.projects));
 		plan.surprises = [...new Set([...plan.warnings.filter(warning => !p.routine.has(warning)), ...editSurprises])];
+	} else if (direct && (op === "attach-bundle" || op === "detach-bundle")) {
+		plan.surprises = attachSurprises(plan, p.routine, projected.projects, request);
 	} else if (direct) {
 		const list = p.reach?.list;
 		const listProjects = new Set<string>();
@@ -2163,7 +2248,7 @@ function ruleBodyLength(text: string) {
 
 /** The ops whose gesture names their result: Kit applies them at once when their plan has no surprise. */
 const DIRECT_OPS: Record<string, true> = { deny: true, lift: true, allow: true, remove: true, move: true, "file-in": true, edit: true, rename: true,
-	"other-list": true, "new-list": true, "new-bundle": true, delete: true, "setup-folder": true, "attach-bundle": true };
+	"other-list": true, "new-list": true, "new-bundle": true, delete: true, "setup-folder": true, "attach-bundle": true, "detach-bundle": true };
 
 /**
  * What a one-item change does beyond what its gesture said: warnings that do not restate the request, other items
@@ -2180,7 +2265,6 @@ function surprises(plan: Plan, routine: Set<string>, request: Request, home: str
 	// The asked items by kind, name and path, as the plan found them: an MCP server shares its file with others.
 	const refs = plan.selection ?? [];
 	const destination = typeof request.destination === "string" ? request.destination : undefined;
-	if (request.op === "attach-bundle") return attachSurprises(plan, out, destination, request.spheres ?? []);
 	const moving = request.op === "move" || request.op === "file-in";
 	// A move needs omp's check of a project that loads each item from its destination.
 	const loaded = new Set<number>();
@@ -2242,17 +2326,18 @@ function bundleReach(policy: SpheresFile, home: string, bundle: string) {
 }
 
 /**
- * Also use asks that the bundle's items reach the chosen spheres, each as the sphere's lists and settings decide (a
- * restricted list keeps its own). Every other change is a surprise: an item of the bundle that reaches a project of
- * another sphere (one linked to a chosen sphere), and another item that the bundle turns off by its name.
+ * Only this bundle's own items in the chosen project or spheres are routine. A project in Other has no sphere.
+ * Check it by folder, and show changes in other projects, including nested projects and linked worktrees.
  */
-function attachSurprises(plan: Plan, out: string[], bundle: string | undefined, spheres: string[]): string[] {
-	const rows = (plan.after as { projects?: { path: string; spheres: string[] }[] } | undefined)?.projects ?? [];
+function attachSurprises(plan: Plan, routine: ReadonlySet<string>, rows: readonly { path: string; spheres: readonly string[] }[], request: Request) {
+	const out = plan.warnings.filter(warning => !routine.has(warning));
+	const folder = request.inProjects?.[0];
 	for (const change of plan.changes ?? []) {
-		const row = rows.find(entry => canonicalPath(entry.path) === canonicalPath(change.project));
-		const chosen = row !== undefined && row.spheres.length > 0 && row.spheres.every(sphere => spheres.includes(sphere));
+		const chosen = folder ? canonicalPath(change.project) === folder : rows.some(row => row.path === change.project
+			&& row.spheres.length && row.spheres.every(sphere => request.spheres?.includes(sphere)));
 		for (const item of change.items) {
-			if (bundle !== undefined && under(item.path, bundle) && chosen && !change.estimate) continue;
+			if (plan.destination && under(item.path, plan.destination) && chosen && !change.estimate
+				&& (!folder || !item.shadowedBy && !item.loadedAfter)) continue;
 			out.push(`${change.project}: ${change.estimate ? "Estimate · " : ""}${item.name} ${item.before} → ${item.after}${item.shadowedBy ? ` by ${item.shadowedBy}` : ""}`);
 		}
 	}

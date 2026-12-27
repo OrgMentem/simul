@@ -215,6 +215,17 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
    icon stands over the icons of its items, its name over their names. */
 .kit-g { margin-top: 10px; background: var(--_h); }
 .kit-g > .kit-n { gap: 7px; padding-left: 8px; cursor: pointer; }
+.kit-bundle-fold { display: flex; flex: 1; min-width: 0; align-items: center; align-self: stretch; gap: 7px; }
+.kit-bundle-fold .kit-g-t, .kit-nl .kit-kh-t { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kit-bundle-projects { flex: none; margin-left: auto; gap: 4px; }
+.kit-bundle-projects .sf-icon { width: 13px; height: 13px; }
+.kit-g > .kit-n:has(.kit-bundle-projects) { container: kitname / inline-size; }
+.kit-project-short, .kit-nl .kit-bundle-projects .ar-btn-l { display: none; }
+.kit-nl .kit-project-short { display: inline; }
+@container kitname (width < 340px) {
+	.kit-bundle-projects .ar-btn-l { display: none; }
+	.kit-project-short { display: inline; }
+}
 /* A head with no fold: its icon keeps the icons' column. */
 .kit-g.is-flat > .kit-n { padding-left: 29px; cursor: default; }
 .kit-g-t { flex: none; font: 600 13px/1.2 var(--sans); }
@@ -451,6 +462,8 @@ html:not(.tn-touch) .kit-mx:not(.is-picking) .kit-r:is(:hover,.is-cur) .kit-pick
 [data-role='kit-sheet'] .sph-choice-row.is-current { opacity: .55; }
 [data-role='kit-sheet'] .sph-choice-row.is-cur { box-shadow: inset 0 0 0 1px var(--l3); background: var(--sf-shade); }
 [data-role='kit-sheet'] .kit-ib:has(> .sph-choice-row) { gap: 0; }
+.kit-ib:has(> .kit-assignment) > :is(.kit-folder-path, .kit-field, .kit-write-error) { margin-bottom: 8px; }
+.kit-assignment .sph-value { padding-block: 4px; overflow-wrap: anywhere; }
 /* Move to Kit: a bundle with nothing to move, with why and a way to where its items live. */
 [data-role='kit-sheet'] .kit-off { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 6px 9px; margin-bottom: 4px; }
 [data-role='kit-sheet'] .kit-off > .sf-icon { width: 13px; height: 13px; color: var(--t3); }

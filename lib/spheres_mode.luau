@@ -467,7 +467,7 @@ local function policy_registry(reg, resolve)
 		local real = resolve(path)
 		if real == nil then unknown = true end
 		return real
-	end)
+	end, true)
 	return resolved, unknown
 end
 
@@ -989,7 +989,7 @@ local function prepare(st, request, deadline, done)
 		local limit = #paths + PREFLIGHT_PATHS
 		local function resolve(path) return want(sample.real, paths, path, limit) end
 		for _, policy in { request.before, request.after } do
-			Spheres.canonical(policy, resolve)
+			Spheres.canonical(policy, resolve, true)
 			for marker in policy.markers do
 				reg.markers[marker] = true
 				if string.sub(marker, 1, 5) == "kata:" then need_signals = true end

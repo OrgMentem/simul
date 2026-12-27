@@ -526,7 +526,7 @@ export function loadStamp(scan: KitScan) {
 
 /** What a history row names: the parts of the plan and request that the window words its line from. */
 export function describe(j: Journal) {
-	const request = j.request as { op?: unknown; spheres?: unknown; fields?: unknown; path?: unknown; name?: unknown } | undefined;
+	const request = j.request;
 	const { plan } = j, { source, reach, restore, secret, kitFolder, proposal } = plan;
 	const path = typeof request?.path === "string" ? request.path : undefined;
 	// The verb a field's control named: a value set to null would not survive the window's JSON.
@@ -535,7 +535,7 @@ export function describe(j: Journal) {
 	const verb = field === "enabled" ? set === false ? "Turn off" : "Turn on" : field === "alwaysApply" ? set === true ? "Always on" : "Always off" : undefined;
 	return {
 		id: plan.id, op: plan.op,
-		request: request && { op: request.op, spheres: request.spheres, path, verb },
+		request: request && { op: request.op, spheres: request.spheres, inProjects: request.inProjects, path, verb },
 		draft: {
 			op: plan.op,
 			selection: plan.selection?.map(({ name }) => ({ name })) ?? (typeof request?.name === "string" ? [{ name: request.name }] : undefined),

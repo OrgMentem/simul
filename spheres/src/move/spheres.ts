@@ -17,15 +17,17 @@ import { load } from "../kit/journal";
 import { stepPaths } from "../kit/engine/steps";
 import { policyEntryMoves, restoreKitLinkText, type PolicyEntryMove } from "../kit/move-bridge";
 
-/** `knownKeys`: the placement and project keys the plan moves, before and after. */
-function operands(raw: Raw, from: string, to: string, knownKeys: Set<string>, names: Set<string>, records: ReadonlySet<string>): SphereOperands {
+/** The placement and project keys the plan changes, before and after. */
+type PolicyKeys = Record<"placements" | "projects", Set<string>>;
+
+function operands(raw: Raw, from: string, to: string, knownKeys: PolicyKeys, names: Set<string>, records: ReadonlySet<string>): SphereOperands {
 	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
 	const projects: Record<string, unknown> = Object.create(null);
 	for (const [field, out] of [["placements", placements], ["projects", projects]] as const) {
 		const entries = raw[field];
 		if (isMap(entries)) for (const [key, value] of Object.entries(entries)) {
 			const local = normalize(key, h);
-			if (knownKeys.has(key) || (local && (isUnder(local, from) || isUnder(local, to)))) out[key] = value;
+			if (knownKeys[field].has(key) || (local && (isUnder(local, from) || isUnder(local, to)))) out[key] = value;
 		}
 	}
 	for (const sphere of array(raw.spheres)) {
@@ -232,9 +234,31 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			nextPlacements[nextKey] = value;
 		}
 		movedRules ||= movedKeys.size > 0;
-		// A project entry follows its folder, so its deny stays in force there.
-		const projectEntries = isMap(raw.projects) ? raw.projects : undefined, nextProjects = { ...projectEntries };
-		const movedProjects = new Map<string, string>();
+		// A project and one of its bundles can move together or independently.
+		const projectEntries = isMap(raw.projects) ? raw.projects : undefined, nextProjects: Raw = Object.create(null);
+		const movedProjects = new Set<string>();
+		function projectEntry(key: string, entry: unknown) {
+			if (!isMap(entry) || !Array.isArray(entry.bundles)) return entry;
+			let bundles: unknown[] | undefined;
+			for (const [i, file] of entry.bundles.entries()) {
+				if (typeof file !== "string") continue;
+				const next = bundlePath(file);
+				if (next !== file) (bundles ??= entry.bundles.slice())[i] = next;
+			}
+			if (!bundles) return entry;
+			// Two different attachments must not become one: Undo could detach the wrong one.
+			const origins = new Map<string, string>();
+			for (const [i, file] of bundles.entries()) {
+				const local = normalize(file, h);
+				if (!local) continue;
+				const next = canonicalPath(local), prior = origins.get(next);
+				const source = normalize(entry.bundles[i], h)!;
+				if (prior && prior !== source && canonicalPath(prior) !== canonicalPath(source))
+					conflict = `The project ${key} already attaches ${next}`;
+				origins.set(next, source);
+			}
+			return { ...entry, bundles };
+		}
 		if (projectEntries) {
 			const projectKeys = new Set(Object.keys(projectEntries).map(key => {
 				const p = normalize(key, h);
@@ -242,14 +266,16 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			}));
 			for (const [key, value] of Object.entries(projectEntries)) {
 				if (!budget.left) { budget.mark(folder); return null; }
-				const nextKey = folderPath(key);
-				if (nextKey === key) continue;
-				const next = normalize(nextKey, h)!;
-				if (projectKeys.has(next)) conflict = `A project entry already names ${next}`;
-				projectKeys.add(next);
-				movedProjects.set(key, nextKey);
-				delete nextProjects[key];
-				nextProjects[nextKey] = value;
+				const nextKey = folderPath(key), entry = projectEntry(key, value);
+				nextProjects[nextKey] = entry;
+				if (nextKey === key && entry === value) continue;
+				movedProjects.add(key);
+				movedProjects.add(nextKey);
+				if (nextKey !== key) {
+					const next = normalize(nextKey, h)!;
+					if (projectKeys.has(next)) conflict = `A project entry already names ${next}`;
+					projectKeys.add(next);
+				}
 			}
 		}
 		// Keep each adopted bundle's source with its sphere's projects folder.
@@ -269,7 +295,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		// Every placement moves with its folder, also where a folder rule shows the same sphere there: it also
 		// narrows the allows, and it holds for the linked worktrees and checkouts in other folders.
 		const drops: SpheresChange["drops"] = [];
-		const known = new Set([...movedKeys.keys(), ...movedKeys.values(), ...movedProjects.keys(), ...movedProjects.values()]);
+		const known = { placements: new Set([...movedKeys.keys(), ...movedKeys.values()]), projects: movedProjects };
 		const nextRaw = { ...raw, spheres: nextSpheres, placements: nextPlacements, ...(projectEntries && { projects: nextProjects }) };
 		if (records.size || kitMoving) {
 			const editors = isMap(raw.editors) ? raw.editors : {};
@@ -315,7 +341,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			...(Object.keys(aliasPaths).length ? { aliasPaths } : {}) }) : undefined;
 		const change: SpheresChange = { id: "spheres", kind: "spheres_file", file, target: { path: target, parent }, expected, desired, drops,
 			...(kit && { kit }), ...(bundlePaths.length && { bundlePaths }), ...(conflict && { conflict }) };
-		if ((bindings || sources) && writesPolicy) try { patchMovePolicy(structuredClone(raw), change); }
+		if ((bindings || sources) && writesPolicy) try { patchMovePolicy(structuredClone(raw), change, from, to, h); }
 		catch (error) { budget.mark(file); change.conflict = error instanceof Error ? error.message : String(error); }
 		return change;
 	} catch { budget.mark(folder); return null; }
@@ -325,7 +351,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
  * move's stable link. Keep portable aliases unchanged in the actual policy. */
 export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, to: string, h: string, bridgeRoot?: string) {
 	const root = change.kit!.root;
-	const after = change.kit!.readOnlyPolicy ? structuredClone(raw) : patchMovePolicy(structuredClone(raw), change);
+	const after = change.kit!.readOnlyPolicy ? structuredClone(raw) : patchMovePolicy(structuredClone(raw), change, from, to, h);
 	keepOldPaths(after, change);
 	if (!root) return { configured: change.file, from, to, before: raw, after };
 	const next = rebase(root, from, to), before = structuredClone(raw);
@@ -342,6 +368,8 @@ export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, t
 		}
 		for (const sphere of array(view.spheres))
 			if (isMap(sphere) && Array.isArray(sphere.bundles)) sphere.bundles = sphere.bundles.map(translate);
+		if (isMap(view.projects)) for (const [key, entry] of Object.entries(view.projects))
+			if (isMap(entry) && Array.isArray(entry.bundles)) view.projects[key] = { ...entry, bundles: entry.bundles.map(translate) };
 		for (const entry of Object.values(basedOn(view) ?? {})) {
 			const bundles = isMap(entry) && isMap(entry.overrides) && entry.overrides.bundles;
 			if (isMap(bundles)) for (const field of ["add", "remove", "order"] as const)
@@ -353,18 +381,21 @@ export function kitStartupViews(raw: Raw, change: SpheresChange, from: string, t
 	return { configured: change.file, from, to, before, after };
 }
 
-/** A linked worktree outside the move names the old primary checkout until its Git repair, and only project
- * entries reach it then. So the after view keeps each moved project entry at the old path too, and gives the old
- * path of each moved placement and folder rule its sphere's denies. */
+/** A linked worktree can still name the old primary checkout until its Git repair. Keep denies there,
+ * but do not grant the moved project's bundles to a new folder at the old path. */
 function keepOldPaths(after: Raw, change: SpheresChange) {
 	const projects: Raw = isMap(after.projects) ? after.projects : {};
-	for (const [key, entry] of Object.entries(change.expected.projects ?? {})) if (!Object.hasOwn(projects, key)) projects[key] = entry;
+	for (const [key, entry] of Object.entries(change.expected.projects ?? {})) {
+		if (Object.hasOwn(projects, key)) continue;
+		if (!isMap(entry)) projects[key] = entry;
+		else if (Object.hasOwn(entry, "deny")) projects[key] = { deny: entry.deny };
+	}
 	const spheres = array(after.spheres).filter(isMap);
 	const keep = (folder: string, name: unknown) => {
 		const deny = array(spheres.find(sphere => sphere.name === name)?.deny);
 		if (!deny.length) return;
-		const entry = projects[folder];
-		projects[folder] = { deny: [...new Set([...array(isMap(entry) ? entry.deny : undefined), ...deny])] };
+		const entry = isMap(projects[folder]) ? projects[folder] : {};
+		projects[folder] = { ...entry, deny: [...new Set([...array(entry.deny), ...deny])] };
 	};
 	for (const [key, name] of Object.entries(change.expected.placements)) if (!Object.hasOwn(change.desired.placements, key)) keep(key, name);
 	const rules = (part: Raw) => [...(typeof part.projects_folder === "string" ? [part.projects_folder] : []),
@@ -396,17 +427,25 @@ function patchBundlePaths(raw: Raw, change: SpheresChange) {
 }
 
 /** Project exactly the approved fields for the live startup reader and the final write. */
-export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
+export function patchMovePolicy(raw: Raw, change: SpheresChange, from: string, to: string, h: string): Raw {
 	patchBundlePaths(raw, change);
 	if (Object.keys(change.expected.placements).length || Object.keys(change.desired.placements).length) {
 		const next = { ...(isMap(raw.placements) ? raw.placements : {}) };
 		for (const key of Object.keys(change.expected.placements)) delete next[key];
 		raw.placements = Object.assign(next, change.desired.placements);
 	}
-	if (change.expected.projects || change.desired.projects) {
-		const next = { ...(isMap(raw.projects) ? raw.projects : {}) };
-		for (const key of Object.keys(change.expected.projects ?? {})) delete next[key];
-		raw.projects = Object.assign(next, change.desired.projects);
+	if (change.expected.projects && isMap(raw.projects)) {
+		// Overlapping entries supply bundles in file order. Rename in place rather than appending.
+		const next: Raw = Object.create(null);
+		for (const [key, entry] of Object.entries(raw.projects)) {
+			if (!Object.hasOwn(change.expected.projects, key)) { next[key] = entry; continue; }
+			const aliases = change.kit?.folderPaths;
+			const folder = aliases && Object.hasOwn(aliases, key) ? aliases[key] : relocatedPath(key, from, to, h);
+			if (!change.desired.projects || !Object.hasOwn(change.desired.projects, folder))
+				throw new Error(`The project entry for ${key} changed since the plan`);
+			next[folder] = change.desired.projects[folder];
+		}
+		raw.projects = next;
 	}
 	for (const sphere of array(raw.spheres)) {
 		if (!isMap(sphere) || typeof sphere.name !== "string" || !Object.hasOwn(change.desired.folders, sphere.name)) continue;
@@ -431,8 +470,7 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange): Raw {
 	return prepareBasedOn(null, raw);
 }
 
-/** Whether a sphere still has a rule or a bundle under `from`. The move rewrites these, so one that is left came
- * from a save after the plan, in a sphere that the operands do not cover. */
+/** A rule or bundle left under `from` can come from an outside save in an entry the plan did not cover. */
 function leftBehind(raw: Raw, from: string, to: string): boolean {
 	const h = home();
 	// A bundle or a logo can keep another path to the folder on purpose: only its text counts.
@@ -441,6 +479,7 @@ function leftBehind(raw: Raw, from: string, to: string): boolean {
 	const folder = (value: unknown) => typeof value === "string" && relocatedFolderPath(value, from, to, h) !== value;
 	return array(raw.spheres).some(sphere => isMap(sphere) && (folder(sphere.projects_folder) || moved(sphere.logo)
 			|| array(sphere.bundles).some(moved) || array(sphere.auto_adds).some(add => isMap(add) && add.kind === "folder" && folder(add.value))))
+		|| (isMap(raw.projects) && Object.values(raw.projects).some(entry => isMap(entry) && array(entry.bundles).some(moved)))
 		|| Object.values(basedOn(raw) ?? {}).some(link => isMap(link) && isMap(link.overrides) && isMap(link.overrides.bundles)
 			&& Object.values(link.overrides.bundles).some(list => array(list).some(moved)))
 		|| Object.values(bundleSources(raw) ?? {}).some(roles => !equal(roles, relocateBundleRoles(array(roles), relocate)));
@@ -453,7 +492,9 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		/** False: the file no longer holds `base`, and nothing was written. */
 		publish(file: string, raw: Raw, base: string): boolean; finish(file: string): void }) {
 	const file = at(change.target.path);
-	const knownKeys = new Set([change.expected, change.desired].flatMap(side => [...Object.keys(side.placements), ...Object.keys(side.projects ?? {})]));
+	const sides = [change.expected, change.desired];
+	const knownKeys = { placements: new Set(sides.flatMap(side => Object.keys(side.placements))),
+		projects: new Set(sides.flatMap(side => Object.keys(side.projects ?? {}))) };
 	const names = new Set(Object.keys(change.expected.folders)), records = new Set(Object.keys(change.expected.adopted ?? {}));
 	requireParent(file, change.target.parent);
 	withLock(`${file}.lock`, () => {
@@ -494,11 +535,15 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			const actual = operands(raw, from, to, knownKeys, names, records);
 			let next: Raw;
 			if (equal(actual, change.desired)) {
-				if (!patchBundlePaths(raw, change)) { kit?.finish(file); return; }
+				if (!patchBundlePaths(raw, change)) {
+					if (outside && leftBehind(raw, from, to)) throw new Error(`${file} has different placement or folder rules`);
+					kit?.finish(file);
+					return;
+				}
 				next = prepareBasedOn(null, raw);
 			} else {
 				if (!equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
-				next = patchMovePolicy(raw, change);
+				next = patchMovePolicy(raw, change, from, to, home());
 			}
 			if (outside && leftBehind(next, from, to)) throw new Error(`${file} has different placement or folder rules`);
 			if (change.drops.length) {

@@ -163,6 +163,19 @@ On the Mac, you can do each change in Kit without the pointer. In Simul, two thi
 
 On a Kit that another host manages, no key changes what agents get. Return alone does not press **Manage here**: press Tab to put the ring on it, then press Return.
 
+## Attach a bundle to one project
+
+To give new agents a bundle without changing a sphere, start from either end:
+
+- Open the project page. Under **Kit**, select **Attach bundle** and choose a bundle.
+- In Kit, open the bundle menu. Select **Attach to project…** and choose a project folder.
+
+Check the folder before you confirm. Simul uses the project's primary folder when you start from the project page.
+The [project entry](../reference/spheres-file.md#project-entries) stays in the spheres file. Simul writes nothing in the project.
+
+Use **Detach** on the project page to remove that link. Other projects keep their links.
+If a sphere or a parent folder also supplies the bundle, new agents still get it.
+
 ## Change a bundle
 
 **Move to…** lists bundles and the Shelf. No sphere gets items on the Shelf. A learned skill cannot go to the Shelf. **Delete** ⌫ sends an item straight to the Trash, including a learned skill. **Undo** restores it to its original folder while the Trash still holds it. If you empty the Trash first, **Undo** says so and changes nothing.

@@ -84,7 +84,7 @@ export type St = {
 	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
 	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
 	at: number?, -- the turn a step went to, until you scroll
-	land: boolean?, -- the step's marker: nil absent, true to reveal, false placed
+	land: boolean?, -- one inner scroll: true pending, false sent, nil released
 	at_end: number?, rest: number?, from_end: number?, -- how far that turn, the place of rest and you are from the text's end
 	content: number?, grew: string?, -- its height, and what changed it, when not the newest turn: "over" or "under" what you read
 	sizes: { [number]: number }, -- the old turns drawn, by their text
@@ -1337,6 +1337,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- A step's motion is for what it brought, not for what joins later.
 	local moves = if st.dir ~= 0 and ms() - st.begun < 300 then (if st.dir < 0 then " is-from-up" else " is-from-down") .. (if st.quick then " is-quick" else "") else ""
 	child.p.class = class .. " ar-hist-e" .. (if asks then " is-ask" else "") .. (if st.held ~= nil then " is-held" else "") .. moves
+	if st.land ~= nil then child.p.class ..= " is-landing" end
 
 	st.size = 0
 	local pane = agent.pane
@@ -1367,11 +1368,11 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- part would give its fields other paths: there a mark reaches as far down.)
 	local began: { any } = if asks then out else {}
 	local function start()
-		if asks or st.land ~= nil then
-			local class = if asks then "ar-hist-start" else "ar-hist-start is-land"
-			table.insert(out, U.div(class, { U.div("ar-hist-reach", nil, "r") }, "start"))
+		if asks then
+			table.insert(out, U.div("ar-hist-start", { U.div("ar-hist-reach", nil, "r") }, "start"))
+		else
+			table.insert(out, U.div("ar-hist-from", began, "from"))
 		end
-		if not asks then table.insert(out, U.div("ar-hist-from", began, "from")) end
 	end
 	local function part(list: { any }, a: number, b: number, key: string)
 		local over = if b == ends then opener else nil
@@ -1769,9 +1770,9 @@ function V.after(h: Hands, path: string?, body: any)
 	end
 	if st.land then
 		st.land = false
-		-- The marker is taller than the text viewport, but fits in its
-		-- lane. Nearest aligns its start without scrolling the lane too.
-		h.frame({ { "reveal", path .. "." .. (st.box :: string) .. ".inner.start.r", "nearest" } })
+		-- Only this box scrolls. Its sole snap point is the start of the
+		-- chosen turn. A reveal would also snap the lane around it.
+		h.frame({ { "scroll", path .. "." .. (st.box :: string) .. ".inner", "start" } })
 	end
 	if st.opened then
 		st.opened = nil
@@ -1856,6 +1857,8 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	local own = if st ~= nil and st.box ~= nil and st.path ~= nil then st.path .. "." .. st.box .. ".inner" else nil
 	if st == nil or own == nil or string.sub(id, -#own) ~= own then return false, false end
 	local top, height, high = value.top, value.content.h, value.view.h
+	local landed = st.land == false
+	if landed then st.land = nil end
 	if st.room ~= nil then
 		if top <= 0 then return true, false end
 		if st.top == nil and st.upto == nil then
@@ -1899,7 +1902,7 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	end
 	-- Near an end of what is drawn, more turns come before you are there.
 	st.more = near_start(st) or near_end(st) or nil
-	return true, st.away ~= away or st.at ~= at or (st.more == true and not st.waits)
+	return true, landed or st.away ~= away or st.at ~= at or (st.more == true and not st.waits)
 end
 
 -- Steps -----------------------------------------------------------------------------------------------------

@@ -41,7 +41,7 @@ local layouts: { [C.Ui]: Layout } = setmetatable({}, { __mode = "k" }) :: any
 -- panel; per block like `layouts`, never saved) and when it took that shape
 -- (ViewCtx.now_ms): the renders of the next GLIDE_MS move every lane at once
 -- (Lanes.render).
-type Shape = { key: string, at: number? }
+type Shape = { key: string, at: number?, pane: number?, box: string?, first: number?, upto: number? }
 local shapes: { [C.Ui]: Shape } = setmetatable({}, { __mode = "k" }) :: any
 -- The lane glide's time (ms): Carousel.MS without its linger.
 local GLIDE_MS = 220
@@ -465,7 +465,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 	-- lanes container carries Tern's layout transition (Tern 0.9.27), so a
 	-- card that changes lane glides across the scrollers on its motionKey,
 	-- in 220 ms, the roll's own time (Carousel.MS; the user chose it in the
-	-- motion review, 2026-11-18). Three kinds of render draw without it:
+	-- motion review, 2026-11-18). These renders draw without it:
 	-- - A carousel step (an active roll, lib/carousel.luau): the roll moves
 	--   the cards alone. Under both, a card moved two ways at two speeds
 	--   ("very janky"); under the glide alone, the glide moved the card's
@@ -491,17 +491,29 @@ function Lanes.render(ctx: C.ViewCtx): any
 	--   too: a toggle's reveal renders again 25 ms later, before Tern has
 	--   drawn the change, and that render's transition faded the cards in
 	--   all the same (sandbox, 2026-11-23).
+	-- - A step or a page joining the same conversation. Tern can animate
+	--   every card by the height added above the inner scroll anchor.
 	local lanes = U.div("ar-lanes n-" .. tostring(in_a + in_b), { a, b }, "lanes")
 	local shape = a.p.class .. "|" .. b.p.class .. (if all_clear(ctx) then "|clear" else "")
 		.. "|" .. tostring(ctx.ui.settings_cols) .. "x" .. tostring(ctx.ui.settings_rows)
 		.. (if ctx.ui.return_touch == true then "|" .. ctx.ui.lane else "")
+	local all = (ctx.ui :: any).history
+	local pane = C.open_pane(ctx.ui)
+	local text = if all ~= nil and pane ~= nil then all.cards[pane] else nil
+	local box = if text ~= nil then text.box else nil
+	local first = if text ~= nil then text.first else nil
+	local upto = if text ~= nil then text.upto else nil
 	local was = shapes[ctx.ui]
 	local now = ctx.now_ms
-	local settled = was ~= nil and was.key == shape
-		and (now == nil or was.at == nil or now < was.at or now - was.at >= GLIDE_MS)
-	if was == nil or was.key ~= shape then
-		shapes[ctx.ui] = { key = shape, at = now }
+	if was == nil or was.key ~= shape or (was.pane == pane
+		and (was.box ~= box or was.first ~= first or was.upto ~= upto)) then
+		shapes[ctx.ui] = { key = shape, at = now, pane = pane, box = box, first = first, upto = upto }
+		return lanes
 	end
+	if was.pane ~= pane then
+		was.pane, was.box, was.first, was.upto = pane, box, first, upto
+	end
+	local settled = now == nil or was.at == nil or now < was.at or now - was.at >= GLIDE_MS
 	if settled and (ctx.carousel == nil or ctx.carousel.roll == nil) and not hand_motion(ctx, list) then
 		lanes.p.transition, lanes.p.transitionMs = "layout", GLIDE_MS
 	end

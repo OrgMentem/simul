@@ -1118,7 +1118,7 @@ function V.sheet(st, button, overlay, field)
 	end
 	-- Keep a refusal above a long list of choices, next to the folder.
 	if assignment and choices() == 0 then
-		if kind == "project-attach" then add("No more bundles to attach", "none")
+		if kind == "project-attach" then add("No other bundles available", "none")
 		elseif sheet.detach_only then add("No projects use this bundle", "none")
 		elseif sheet.buffers.project.text ~= "" and not sheet.buffers.project.text:match("^~?/") then
 			add("No matching project. Enter an absolute path or a path starting with ~/.", "none")
@@ -1126,7 +1126,7 @@ function V.sheet(st, button, overlay, field)
 	end
 	local form = U.div("kit-ib", kids, "kit-write")
 	local several = kind == "consent" and sheet.targets and #sheet.targets > 1
-	local title = if sheet.detach_only then "Detach from project" elseif kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "cell" then "Who gets it"
+	local title = if sheet.detach_only then label["detach-bundle"] elseif kind == "give" then "Give to " .. sheet.column else label[kind] or (if kind == "cell" then "Who gets it"
 		elseif several then "Let Kit change these folders" else "Let Kit change this folder")
 	return overlay("kit-write", title, if assignment then "folder" elseif kind == "move" then "arrow-right" elseif kind == "give" then "plus" else "pen", close, { form }, foot,
 		kind == "move" or kind == "cell" or kind == "give")

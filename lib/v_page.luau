@@ -484,15 +484,15 @@ local function kit_card(ctx: C.ViewCtx, page: C.PageUi, view: any, cwd: string):
 			local short = require("./spheres").short(path, view.reg.home)
 			local controls = {}
 			if not why then
-				table.insert(controls, U.button("detach", "Detach", "page-kit-detach=" .. cwd .. ":" .. path,
-					{ class = "ar-pg-detach", title = "Detach " .. short .. " from this folder" }))
+				table.insert(controls, U.button("detach", "Stop using", "page-kit-detach=" .. cwd .. ":" .. path,
+					{ class = "ar-pg-detach", title = "Stop using " .. short .. " in this folder" }))
 			end
 			table.insert(rows, setting("bundle" .. (#rows + 1), label, counts[key] or short, controls))
 		end
 	end
 	table.insert(rows, U.text("ar-pg-m", why or "For new agents in this folder", "scope"))
 	return block("kit", "Kit", rows, if why then nil else {
-		button("attach", "Attach bundle", "page-kit-attach=" .. cwd, "ar-pg-attach", "plus"),
+		button("attach", "Use bundle…", "page-kit-attach=" .. cwd, "ar-pg-attach", "plus"),
 	})
 end
 

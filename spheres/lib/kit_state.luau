@@ -288,9 +288,9 @@ local function run_queued(st)
 	if not asked or not st.model or st.provisional or not st.active then return end
 	-- A write or a grant that still runs would refuse the form; its scan reply opens it.
 	if st.write_busy or st.recover_id or st.recovery or st.consent_pending then return end
-	-- Never replace a draft awaiting Apply with a project's request. Cancelling it or
-	-- the scan after Apply gives the project its turn.
-	if type(asked) == "table" and (st.write.request or st.write.plan or Write.hold_sheet(st)) then return end
+	-- A project request waits for any draft and the full scan after a write.
+	-- Otherwise the picker can offer a bundle that Apply just added.
+	if type(asked) == "table" and (not st.full_at or st.write.request or st.write.plan or Write.hold_sheet(st)) then return end
 	-- A tour that began before the scan comes back after the form.
 	if st.tour then st.tour_pending = true end
 	st.queued, st.tour, st.tip, st.display = nil, nil, nil, nil
@@ -826,6 +826,7 @@ function Kit.open(st, sphere)
 		if not unwritten then
 			if not busy then st.visit += 1 end
 			st.writes += 1
+			st.full_at = nil
 			if st.callbacks.policy_changed then st.callbacks.policy_changed() end
 		end
 		-- A write that ends while Kit is hidden checks at the next open.

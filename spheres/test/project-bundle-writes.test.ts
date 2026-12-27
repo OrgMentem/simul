@@ -110,9 +110,44 @@ test("detaching a missing bundle removes only its assignment, including duplicat
 		expect(JSON.parse(read(f.policy)).projects).toEqual({ "~/bp/one": { other: 1 }, [folder]: { bundles: [f.a] },
 			"~/elsewhere": { bundles: ["~/missing"] } });
 		f.refuse(["plan", "-"], /does not have this project bundle/, request);
-		f.refuse(["plan", "-"], /does not attach/, { ...request, op: "attach-bundle" });
+		f.refuse(["plan", "-"], /cannot use this bundle/, { ...request, op: "attach-bundle" });
 		f.undo(detach);
 		expect(read(f.policy)).toBe(original);
+	} finally { f.close(); }
+});
+
+test("Undo restores a pruned project before its child after another policy edit", () => {
+	const f = fixture();
+	try {
+		fs.mkdirSync(f.rel("app/sub"), { recursive: true });
+		const raw = JSON.parse(read(f.policy));
+		const projects = { "~/app": { bundles: ["~/a"] }, "~/app/sub": { bundles: ["~/b"] } };
+		json(f.policy, { ...raw, projects });
+		const draft = f.plan({ op: "detach-bundle", destination: f.a, inProjects: [f.rel("app")] });
+		f.apply(draft);
+		const after = JSON.parse(read(f.policy));
+		expect(Object.keys(after.projects)).toEqual(["~/app/sub"]);
+		after.projects["~/other"] = { note: "kept" };
+		json(f.policy, after);
+		f.undo(draft);
+		const restored = JSON.parse(read(f.policy)).projects;
+		expect(Object.keys(restored)).toEqual(["~/app", "~/app/sub", "~/other"]);
+		expect(restored).toEqual({ ...projects, "~/other": { note: "kept" } });
+	} finally { f.close(); }
+});
+
+test("Stop using can remove a link after the project becomes a sphere root", () => {
+	const f = fixture();
+	try {
+		const raw = JSON.parse(read(f.policy));
+		fs.symlinkSync(f.b, f.rel("alias"));
+		json(f.policy, { ...raw, projects: { "~/ap": { bundles: ["~/alias"] } } });
+		const request = { destination: f.rel("alias"), inProjects: [f.aProject] };
+		f.refuse(["plan", "-"], /not home, a sphere folder/, { ...request, op: "attach-bundle" });
+		const draft = f.plan({ ...request, op: "detach-bundle" });
+		f.apply(draft);
+		expect(JSON.parse(read(f.policy))).toEqual(raw);
+		expect(fs.realpathSync(f.rel("alias"))).toBe(f.b);
 	} finally { f.close(); }
 });
 
@@ -180,7 +215,7 @@ test("Kit refuses broad, mixed or invalid scopes and unknown, managed or non-sph
 		f.refuse(["plan", "-"], /absolute path/, { ...request, inProjects: ["app"] });
 		f.refuse(["plan", "-"], /absolute path/, { ...request, destination: "~/a" });
 		for (const destination of [f.shelf, f.env.PI_CODING_AGENT_DIR, folder, f.b, f.aProject, ancestor])
-			f.refuse(["plan", "-"], /does not attach/, { ...request, destination });
+			f.refuse(["plan", "-"], /cannot use this bundle/, { ...request, destination });
 		expect(read(f.policy)).toBe(original);
 	} finally { f.close(); }
 });

@@ -2,8 +2,9 @@
 
 ## Changes in 0.497.0
 
-- Attach a bundle from the project page or the bundle menu in Kit. New agents in that folder get the bundle without a change to the sphere.
-- Use **Detach** on the project page to remove the link. Other projects keep their links.
+- Select **Use bundle…** on the project page or **Use in project…** in Kit. New agents in that folder get the bundle without a change to the sphere.
+- Select **Stop using** to remove the bundle from the project's list. Other projects keep their choices.
+- ACP hosts skip project bundles to keep one project's commands out of other projects in the same process.
 
 ## Changes in 0.496.15
 

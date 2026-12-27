@@ -1344,14 +1344,14 @@ function projectBundle(p: Planner, request: Request) {
 	const policy = create ? parseSpheresFile(EMPTY_SPHERES_FILE, home) : p.scan.policy;
 	if (!policy.present || policy.problems.length) refuse("Check the spheres file before changing project bundles", "Open in editor");
 	const folder = canonicalPath(absolute(request.inProjects[0])), canonicalHome = canonicalPath(home);
-	if (!projectBundleScope(policy, folder, canonicalHome))
+	if (adding && !projectBundleScope(policy, folder, canonicalHome))
 		refuse("Choose a project, not home, a sphere folder or an ancestor of either");
 	const target = absolute(request.destination), real = canonicalPath(target);
 	const bundle = bundles.find(row => row.path === target) ?? bundles.find(row => canonicalPath(row.path) === real);
 	if (adding) {
 		if (!stat(folder)?.isDirectory()) refuse(`Choose an existing project folder: ${folder}`);
 		if (bundle?.kind !== "sphere" || bundle.managedSource || !projectBundleScope(policy, real, canonicalHome)
-			|| !stat(bundle.path)?.isDirectory()) refuse(`Kit does not attach this bundle to a project: ${target}`);
+			|| !stat(bundle.path)?.isDirectory()) refuse(`This project cannot use this bundle: ${target}`);
 	}
 	const dir = bundle?.path ?? target;
 	const roots = new Set([real]);
@@ -1387,7 +1387,7 @@ function projectBundle(p: Planner, request: Request) {
 		edits.push({ keys: field, before, after: value([...entries, portablePath(dir, home)]), parents });
 	} else if (!edits.length) refuse(`${folder} does not have this project bundle`);
 	p.policyEdit(edits, { kind: "bundle", key: dir }, create);
-	const warning = adding ? `Attach ${dir} to project ${folder}` : `Detach ${dir} from project ${folder}`;
+	const warning = `${adding ? "Use" : "Stop using"} ${dir} in ${folder}`;
 	p.warnings.add(warning);
 	p.routine.add(warning);
 	return { folder, dir };
@@ -1734,7 +1734,7 @@ function planWith<T extends Scan>(p: Planner, ctx: LocalState, request: Request,
 			const loads = next.bundles.some(dir => canonicalPath(dir) === key);
 			if (next.path === folder) {
 				if (estimated(old) || estimated(next)) p.warnings.add(`${folder}: omp did not check the project bundle`);
-				else if (op === "detach-bundle" && loads) p.warnings.add(`${folder}: still gets ${destinationLabel} from another attachment`);
+				else if (op === "detach-bundle" && loads) p.warnings.add(`${folder}: still gets ${destinationLabel} from another source`);
 				else if (op === "attach-bundle" && !loads) p.warnings.add(`${folder}: does not load ${destinationLabel}`);
 			} else if (loaded !== loads && canonicalPath(next.path) !== folder)
 				p.warnings.add(`${next.path}: also ${loads ? "gets" : "loses"} ${destinationLabel}`);

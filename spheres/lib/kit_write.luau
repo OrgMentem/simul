@@ -16,8 +16,8 @@ labels["source-add"], labels["source-adopt"], labels["source-update"], labels["s
 labels["source-attach"] = "Also use"
 labels["source-detach"] = "Stop using"
 labels["attach-bundle"] = "Also use"
-labels["detach-bundle"] = "Detach"
-labels["bundle-projects"], labels["project-attach"] = "Attach to project", "Attach bundle"
+labels["detach-bundle"] = "Stop using"
+labels["bundle-projects"], labels["project-attach"] = "Use in project", "Use bundle"
 labels["move-learned"] = "Move learned skill"
 labels["restore-policy"] = "Restore spheres file"
 labels["secret-store"], labels["secret-move"], labels["secret-keychain"], labels["secret-add-recipient"] =
@@ -683,9 +683,8 @@ function Write.summary(st, draft, request, full)
 		local bundle = draft.destination or (req and req.destination) or "bundle"
 		local project = req and req.inProjects and req.inProjects[1]
 		if project then
-			local detach = draft.op == "detach-bundle"
-			return (if detach then "Detach " else "Attach ") .. Write.assignment_label(st, bundle)
-				.. (if detach then " from " else " to ") .. Write.assignment_label(st, project)
+			local action = if draft.op == "detach-bundle" then labels["detach-bundle"] else "Use"
+			return action .. " " .. Write.assignment_label(st, bundle) .. " in " .. Write.assignment_label(st, project)
 		end
 		for _, b in st.model.bundles do if b.path == bundle then bundle = b.label; break end end
 		local spheres = if req and req.op == "attach-bundle" and type(req.spheres) == "table" then table.concat(req.spheres, ", ") else nil
@@ -873,7 +872,7 @@ function Write.form_problem(st, sheet)
 		if not absolute(b.folder.text) then return "Enter an absolute folder path", "folder" end
 	elseif kind == "bundle-projects" then
 		local bundle = project_bundle(st, sheet.target)
-		if not bundle or not Write.can_attach(bundle) then return "Kit cannot attach this bundle", "project" end
+		if not bundle or not Write.can_attach(bundle) then return "This project cannot use this bundle", "project" end
 		local path = project_path(st, b.project.text)
 		local problem = project_problem(st, path)
 		if problem then return problem, "project" end
@@ -1885,7 +1884,7 @@ local function project_choices(st, sheet, out)
 		if query ~= "" and not short:lower():find(query, 1, true) and not key:lower():find(query, 1, true) then return end
 		if not detach and project_problem(st, path) then return end
 		table.insert(out, { key = "project" .. (#out + 1), text = short, icon = "folder",
-			hint = if detach then "Detach" else "Attach",
+			hint = if detach then labels["detach-bundle"] else "Use",
 			act = (if detach then "kit-w-bundle-detach=" else "kit-w-bundle-attach=") .. token .. path })
 	end
 	for _, path in bundle.projects or {} do add(path, true) end
@@ -2918,8 +2917,8 @@ local function plan_assignment(st, project, path, detach)
 	if not bundle then why = "This bundle is no longer in Kit"
 	elseif detach then
 		project = assigned(bundle, project)
-		if not project then why = "This project no longer has that attachment" end
-	elseif not Write.can_attach(bundle) then why = "Kit cannot attach this bundle"
+		if not project then why = "This project no longer lists the bundle" end
+	elseif not Write.can_attach(bundle) then why = "This project cannot use this bundle"
 	elseif assigned(bundle, project) then why = "This project already uses the bundle"
 	else why = project_problem(st, project) end
 	if why then st.write.error = why; return end
@@ -3073,7 +3072,7 @@ function Write.act(st, act, value, row_item)
 		local source = Write.item(st, sheet.item)
 		local command = source and Write.owner_command(source)
 		if command and value == tostring(st.stamp) then st.callbacks.copy(command) end
-	elseif act == "kit-w-bundle-projects" and not write.request and not Write.read_only(st) then
+	elseif act == "kit-w-bundle-projects" and st.full_at and not write.request and not Write.read_only(st) then
 		local bundle = project_bundle(st, value)
 		if not bundle or not (Write.can_attach(bundle) or bundle.projects) then return true end
 		local form = fields_sheet("bundle-projects")
@@ -3085,7 +3084,11 @@ function Write.act(st, act, value, row_item)
 		and not write.request and not Write.read_only(st) then
 		local project = project_path(st, value.project)
 		if act == "kit-w-project-detach" then
-			plan_assignment(st, project, value.bundle, true)
+			-- Prefer the scan's project path. Let the planner resolve links and
+			-- remove entries that the inventory no longer accepts.
+			local bundle = project_bundle(st, value.bundle)
+			local folder = bundle and assigned(bundle, project) or project
+			plan(st, { op = "detach-bundle", destination = value.bundle, inProjects = { folder } })
 		else
 			local problem = project_problem(st, project)
 			if problem then write.error = problem

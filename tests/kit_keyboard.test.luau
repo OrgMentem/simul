@@ -408,11 +408,11 @@ do
 	local opts = { bundles = true }
 	local st = open(opts, { projects = function() return { "/home/alpha", "/tmp/app", "/home/other", "/home/alpha/tool" } end })
 	local heads = labels(body(st))
-	local title = "Attach to project… · /kit/docs"
+	local title = "Use in project… · /kit/docs"
 	check("a standalone bundle has a project action separate from its fold", heads[title] and heads.docs
-		and heads.docs.p.actions.click:find("kit-fold-group=", 1, true) and heads.docs.p.actions.hold[1].label == "Attach to project…")
-	check("linked and managed bundles offer no attachment", not heads["Attach to project… · /kit/linked"]
-		and not heads["Attach to project… · /kit/source"])
+		and heads.docs.p.actions.click:find("kit-fold-group=", 1, true) and heads.docs.p.actions.hold[1].label == "Use in project…")
+	check("linked and managed bundles offer no project action", not heads["Use in project… · /kit/linked"]
+		and not heads["Use in project… · /kit/source"])
 	-- A check already in flight can land while the sheet is open.
 	Kit.act(st, "kit-refresh")
 	local refresh = assert(take("scan"))
@@ -420,14 +420,14 @@ do
 	press(st, "enter")
 	local _, sheet = body(st)
 	local roster = labels(sheet)
-	check("the picker includes Other and excludes a sphere root", roster["Attach · ~/other"] and roster["Attach · ~/alpha/tool"]
-		and not roster["Attach · ~/alpha"])
-	local stale = roster["Attach · ~/other"].p.actions.click
+	check("the picker includes Other and excludes a sphere root", roster["Use · ~/other"] and roster["Use · ~/alpha/tool"]
+		and not roster["Use · ~/alpha"])
+	local stale = roster["Use · ~/other"].p.actions.click
 	reply(refresh, scan(opts))
 	body(st)
 	Kit.event(st, { ev = "action", act = stale })
 	check("a click from a previous scan cannot attach", wrote() == nil)
-	tab_to(st, "Attach · ~/other")
+	tab_to(st, "Use · ~/other")
 	press(st, "enter")
 	local plan = assert(take("plan"))
 	check("a roster selection only attaches to its own project", plan.input.op == "attach-bundle"
@@ -461,7 +461,7 @@ do
 	Kit.queue(st, "kit-w-project-attach", "/tmp/app")
 	while #requests > 0 do reply(table.remove(requests, 1), scan(opts)) end
 	local tree, sheet = body(st)
-	check("a Kit with no spheres keeps its standalone heading and exposes the model", labels(tree)["Attach to project… · /kit/docs"]
+	check("a Kit with no spheres keeps its standalone heading and exposes the model", labels(tree)["Use in project… · /kit/docs"]
 		and Kit.snapshot(ui, api) == st.model)
 	local choices = labels(sheet)
 	check("the project sees the item count and no missing, linked, managed or already attached bundle",
@@ -475,11 +475,30 @@ do
 		surprises = {}, warnings = {}, steps = {}, before = { projects = {} }, after = { projects = {} } })
 	body(st)
 	check("an attachment awaits Apply even without surprises", take("apply") == nil
-		and Write.summary(st, st.write.plan) == "Attach /kit/docs to /tmp/app")
+		and Write.summary(st, st.write.plan) == "Use /kit/docs in /tmp/app")
 	press(st, "enter")
 	reply(assert(take("apply")), { version = 1, id = "attach", phase = "done", op = "attach-bundle" })
 	check("Apply identifies the project beside Undo and invalidates the host policy", changed == 1 and st.undo
-		and st.undo.what == "Attach /kit/docs to /tmp/app")
+		and st.undo.what == "Use /kit/docs in /tmp/app")
+	check("the bundle menu cannot show the old Use action while the scan runs",
+		not labels(body(st))["Use in project… · /kit/docs"])
+	Kit.leave(st)
+	Kit.open(st)
+	Kit.queue(st, "kit-w-project-attach", "/tmp/app")
+	check("the project picker waits for the new assignment after Apply", not st.write.form)
+	local refreshed = scan(opts)
+	for _, bundle in refreshed.bundles do
+		if bundle.path == "/kit/docs" then bundle.projects = { "/private/tmp/app" } end
+	end
+	reply(assert(take("scan")), refreshed)
+	local _, picker = body(st)
+	check("the picker no longer offers the bundle that Apply just added",
+		st.write.form and not labels(picker)["/kit/docs · 1 item"])
+	Kit.act(st, "kit-w-close")
+	Kit.queue(st, "kit-w-project-detach", "/tmp/app", "/kit/docs-alias")
+	local removal = assert(take("plan")).input
+	check("Stop using passes the project's spelling to the planner even when the inventory uses another path",
+		removal.op == "detach-bundle" and removal.destination == "/kit/docs-alias" and removal.inProjects[1] == "/tmp/app")
 	Kit.leave(st)
 end
 
@@ -488,7 +507,7 @@ do
 	local st = open(opts)
 	Kit.act(st, "kit-w-bundle-projects", "/kit/shared")
 	local _, sheet = body(st)
-	check("standalone Kit shows the direct assignment even without a roster", labels(sheet)["Detach · /tmp/app"] ~= nil)
+	check("standalone Kit shows the direct assignment even without a roster", labels(sheet)["Stop using · /tmp/app"] ~= nil)
 	press(st, "1")
 	local detach = assert(take("plan")).input
 	check("a digit detaches only the direct assignment", detach.op == "detach-bundle" and detach.destination == "/kit/shared"
@@ -501,7 +520,7 @@ do
 		and detach.inProjects[1] == "/private/tmp/app")
 	Kit.leave(st)
 	st = open(opts)
-	Kit.event(st, { ev = "action", act = labels(body(st))["Detach from project… · /kit/gone"].p.actions.click })
+	Kit.event(st, { ev = "action", act = labels(body(st))["Stop using… · /kit/gone"].p.actions.click })
 	body(st)
 	press(st, "1")
 	detach = assert(take("plan")).input
@@ -510,7 +529,7 @@ do
 	st = open(opts, { read_only = function() return true end })
 	Kit.queue(st, "kit-w-project-detach", "/tmp/app", "/kit/shared")
 	Kit.act(st, "kit-w-bundle-projects", "/kit/docs")
-	check("a read-only host offers no attachment and plans neither direction", not labels(body(st))["Attach to project… · /kit/docs"]
+	check("a read-only host offers no project action and plans neither direction", not labels(body(st))["Use in project… · /kit/docs"]
 		and not st.write.form and not wrote())
 	Kit.leave(st)
 end

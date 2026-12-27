@@ -65,6 +65,25 @@ test("project aliases unite bundle paths in file order and warnings name the ori
 	} finally { f.close(); }
 });
 
+test("a symlink between two spellings of a project keeps its place at startup and in which", () => {
+	const f = fixture();
+	try {
+		fs.symlinkSync(f.aProject, f.rel("alias"));
+		fs.mkdirSync(f.rel("c"));
+		const policy = { version: 2, spheres: [], lists: { A: { items: [] }, B: { items: [] }, C: { items: [] } }, projects: {
+			"~/ap": { bundles: ["~/a"], deny: ["A"] },
+			"~/alias": { bundles: ["~/b"], deny: ["B"] },
+			"~/ap/.": { bundles: ["~/c", "~/b"], deny: ["C", "B"] },
+		} };
+		const bundles = [f.a, f.b, f.rel("c")], deny = ["A", "B", "C"];
+		const { plan } = startup(f, policy, f.aProject);
+		expect(plan.bundles).toEqual(bundles);
+		expect(plan.deny).toEqual(deny);
+		json(f.policy, policy);
+		expect(cli(f, ["which", f.aProject, "--json"])).toMatchObject({ project_bundles: bundles, project_deny: deny });
+	} finally { f.close(); }
+}, HANG_MS);
+
 test("a verified worktree inherits the project bundle, but a stale gitdir keeps only the deny", () => {
 	const f = fixture();
 	try {

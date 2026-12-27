@@ -318,9 +318,17 @@ export function planStartup(input: PlanInput): Plan {
 	const missingBundles = new Set<string>();
 	const canonicalHome = start.projectBundles ? input.pathKey(home) : home;
 	const kit = kitFolderOf(spheresFile, home);
-	const adopted = new Map(Object.entries(kit?.bundles ?? {}).map(([name, record]) =>
-		[input.pathKey(record.source), { path: path.join(kit!.path, "bundles", name),
-			loadPath: kitAttachmentPath(kit!.path, name, record.attachmentBase ?? record.source), keepSource: record.keepSource }]));
+	type Adoption = { source: string; path: string; loadPath: string; keepSource?: true };
+	const adopted = new Map<string, Adoption>();
+	// Use in project stores the Kit copy, while the original sphere still names the source.
+	const projectCopies = start.projectBundles && new Map<string, Adoption>();
+	if (kit) for (const [name, record] of Object.entries(kit.bundles)) {
+		const copy = path.join(kit.path, "bundles", name);
+		const entry: Adoption = { source: record.source, path: copy, keepSource: record.keepSource,
+			loadPath: kitAttachmentPath(kit.path, name, record.attachmentBase ?? record.source) };
+		adopted.set(input.pathKey(record.source), entry);
+		projectCopies?.set(input.pathKey(copy), entry);
+	}
 	// Look up the original spelling and index only on a warning. Parsing can have merged several project keys.
 	const problemAt = (from: BundleOrigin, p: string, i: number) => {
 		if (from.sphere !== undefined) return `${spherePointer(spheresFile, from.sphere)}/bundles/${i}`;
@@ -335,8 +343,6 @@ export function planStartup(input: PlanInput): Plan {
 	};
 	const attach = (from: BundleOrigin, p: string, own: boolean, i?: number) => {
 		const key = input.pathKey(p);
-		const given = adopted.get(key);
-		const copied = given && input.isDir(given.loadPath);
 		const warn = (code: string, why: string) => {
 			if (i === undefined) return;
 			const at = problemAt(from, p, i);
@@ -358,6 +364,14 @@ export function planStartup(input: PlanInput): Plan {
 			sources.bundles.push({ path: real, ...from, ...(loadPath && loadPath !== folder && { loadPath }) });
 			startupSources.push({ setting: "bundles", path: loadPath ?? real });
 		};
+		const copy = from.project !== undefined ? projectCopies?.get(key) : undefined;
+		if (copy) {
+			if (copy.keepSource) take(copy.source, input.pathKey(copy.source));
+			const alias = copy.loadPath !== copy.path && input.isDir(copy.loadPath) && input.pathKey(copy.loadPath) === key;
+			return take(copy.path, key, alias ? copy.loadPath : undefined);
+		}
+		const given = adopted.get(key);
+		const copied = given && input.isDir(given.loadPath);
 		if (!copied || own || given.keepSource) take(p, key);
 		if (copied) take(given.path, input.pathKey(given.path), given.loadPath);
 	};
@@ -390,7 +404,7 @@ export function planStartup(input: PlanInput): Plan {
 		for (const [project, paths] of Object.entries(start.projectBundles)) {
 			const from = { project };
 			if (!projectBundleScope(spheresFile, project, canonicalHome)) {
-				warnings.push(`project ${project}: cannot attach bundles for home or a whole sphere; skipped`);
+				warnings.push(`project ${project}: cannot use project bundles for home or a whole sphere; skipped`);
 				problems.push({ code: "invalid_bundle", at: problemAt(from, paths[0], 0) });
 				continue;
 			}

@@ -334,7 +334,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		if (!entry.bundles) continue;
 		canonicalHome ??= canonicalPath(home);
 		if (!projectBundleScope(policy, project, canonicalHome)) {
-			notices.push({ project, message: "A project cannot attach bundles for home or a whole sphere" });
+			notices.push({ project, message: "Home and whole spheres cannot use project bundles" });
 			continue;
 		}
 		for (const root of entry.bundles) {

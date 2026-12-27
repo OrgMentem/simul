@@ -203,8 +203,9 @@ the session.
 
 An ACP host is `omp acp` or `omp --mode acp`, which an editor such as Zed starts. One process holds its sessions.
 
-- In the first session, skill, rule, agent, MCP server and extension denies and restricted lists do not apply. Sphere settings, and the skills, rules, agents and commands of sphere bundles, do not load. Extension modules of a bundle do load.
-- A later session in the same start folder gets the full policy.
+- ACP sessions share bundle folders and extension modules. To keep one project's commands out of other projects, Simul skips bundles that only **Use in project** supplies. Start `omp` without ACP to use these bundles. A sphere can still supply the same bundle. Project denies follow the same limits as sphere denies.
+- In the first session, skill, rule, agent, MCP server and extension denies and restricted lists do not apply. Sphere settings, and the skills, rules, agents and commands of sphere bundles, do not load. Extension modules of sphere bundles do load.
+- A later session in the same start folder gets the full policy except for project-only bundles.
 - A later session in another folder counts as a touch of that folder: its tool denies and the check of the selected model apply to every open session, and it gets the settings of the first folder. Its own skill, rule, agent, MCP server and extension denies, bundles and settings do not apply.
 - A session can therefore have denies of another folder that was open in the same process. A session in a folder outside all spheres keeps the allows of the first folder.
 - In the first session and in a session of another folder, retry chains and model roles can still use a denied model.

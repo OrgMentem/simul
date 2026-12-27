@@ -17,7 +17,7 @@ import { injectOmpExtensionCliRoots } from "@oh-my-pi/pi-coding-agent/discovery/
 import { discoverExtensionPaths, importExtensionModule } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/loader";
 import { getAgentDir, getWorktreesDir } from "@oh-my-pi/pi-utils";
 import {
-	adopt, bundleModules, canonicalPath, canonicalSpheresFile, correct, type Entry, recount, register, unregister, files, moduleName, type ModelRef,
+	adopt, bundleModules, canonicalPath, canonicalSpheresFile, correct, type Entry, recount, register, unregister, files, isUnder, moduleName, type ModelRef,
 	noModelPolicy, Overrides, planPolicy, planStartup, policyOverrides, reset, run, snapshot, spawn, start as startTree, startState,
 	join, taskCopyRelative, tooLarge, touch, TREE, type Plan, type SettingHandle, type SettingView, type Tree, touchDeadline, SET_MODEL_MS, SPAWN_MS,
 	watchRefresh, whyReport, whyText, type Write, type PolicyState, type PolicyBridge, type DegradedReason, type UnavailableReason,
@@ -45,6 +45,8 @@ interface StartupState {
 	warnings: string[];
 	/** An ACP session of this process holds a deny that no settings write reaches. */
 	acpSkipped?: boolean;
+	/** Later ACP sessions in the same folder miss the same project bundles. */
+	acpProjectBundlesSkipped?: boolean;
 }
 
 type Role = "main" | "child" | "isolated-child" | "worker";
@@ -102,17 +104,20 @@ function settingDenies(file: SpheresFile, { allow, deny }: Pick<Plan, "allow" | 
  * omp clones an ACP session's settings before it binds extensions, so some of the plan never reaches that
  * session. Say what stays open in it, once: ACP mode drops `ctx.ui.notify`, and shows a displayed message.
  */
-function acpNotice(pi: ExtensionAPI, open: readonly string[], unloaded: boolean): void {
+function acpNotice(pi: ExtensionAPI, open: readonly string[], unloaded: boolean, projectBundlesSkipped: boolean): void {
 	const parts = [
 		...(open.length ? [`these stay open: ${[...new Set(open)].join(", ")}`] : []),
 		...(unloaded ? ["skills, rules, agents and commands of this folder's sphere bundles, and its sphere settings, do not load"] : []),
+		...(projectBundlesSkipped ? ["project-only bundles from “Use in project” do not load"] : []),
 	];
 	if (!parts.length) return;
+	const policy = open.length || unloaded ? " Tool denies and the check of the selected model stay on. Retry chains and model roles can still use a denied model." : "";
+	const advice = projectBundlesSkipped ? " Start omp without ACP to use project-only bundles." : "";
 	let told = false;
 	pi.on("before_agent_start", (_event, ctx) => {
 		if (told || ctx.agent.kind !== "main") return undefined;
 		told = true;
-		return { message: { customType: "simul-spheres", content: `simul-spheres: in this ACP session ${parts.join("; ")}. Tool denies and the check of the selected model stay on. Retry chains and model roles can still use a denied model.`, display: true } };
+		return { message: { customType: "simul-spheres", content: `simul-spheres: in this ACP session ${parts.join("; ")}.${policy}${advice}`, display: true } };
 	});
 }
 
@@ -189,15 +194,24 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 
 	const facts: FactsCache = new Map();
 	const generations = new Map<string, string | null>();
-	const plan = () => {
+	const plan = (acp = false) => {
 		const { policy, warnings } = readActivePolicy(files().spheresFile, HOME, getAgentDir, handle("disabledExtensions")?.type === "array");
 		const spheresFile = canonicalSpheresFile(policy);
-		if (!spheresFile.present) return { plan: null, spheresFile, remotes: false };
+		if (!spheresFile.present) return { plan: null, spheresFile, remotes: false, projectBundlesSkipped: false };
 		const remotes = spheresFile.spheres.some(s => s.auto_adds.some(a => a.kind === "remote"));
 		const pathKey = (p: string) => canonicalPath(path.resolve(settingsCwd, p.startsWith("~/") || p === "~" ? HOME + p.slice(1) : p));
 		const project = projectFacts(start, facts, remotes);
+		// ACP shares settings, bound modules and CLI roots across projects. Omit project roots before
+		// planning any of them, but keep project denies and roots supplied independently by a sphere.
+		let startup = spheresFile;
+		if (acp) for (const folder in spheresFile.projects) {
+			const entry = spheresFile.projects[folder];
+			if (!entry.bundles) continue;
+			if (startup === spheresFile) startup = { ...spheresFile, projects: { ...spheresFile.projects } };
+			startup.projects[folder] = { deny: entry.deny };
+		}
 		const p = planStartup({
-			spheresFile,
+			spheresFile: startup,
 			anchors: project.anchors,
 			project,
 			home: HOME,
@@ -223,7 +237,10 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 			ownSkills: SPHERES_SKILLS,
 		});
 		p.warnings.push(...warnings);
-		return { plan: p, spheresFile, remotes };
+		const projectBundlesSkipped = acp && p.start.projectEntries.some(folder =>
+			project.anchors.some(anchor => isUnder(anchor, folder))
+			&& spheresFile.projects[folder].bundles?.some(bundle => !p.bundles.includes(pathKey(bundle))));
+		return { plan: p, spheresFile, remotes, projectBundlesSkipped };
 	};
 
 	/**
@@ -318,8 +335,9 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		}
 		const modules = await bind(pi, prior!.status === "applied" && role === "child" ? prior!.modules : [], cwd, missing);
 		// A later session of the process (an ACP host opens several), or a subagent, in another folder.
+		if (role === "child" && start === prior!.start && prior!.acpProjectBundlesSkipped) acpNotice(pi, [], false, true);
 		if (role === "child" && start !== prior!.start) {
-			const other = acpHost() ? plan() : null;
+			const other = acpHost() ? plan(true) : null;
 			if (other?.plan && prior!.plan) {
 				const first = prior!.plan;
 				const reached = new Set(settingDenies(other.spheresFile, first));
@@ -327,7 +345,7 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 				const bundles = new Set(first.bundles);
 				const settings = new Set(first.sources.settings.map(s => JSON.stringify([s.id, s.value])));
 				acpNotice(pi, open, other.plan.bundles.some(b => !bundles.has(b))
-					|| other.plan.sources.settings.some(s => !settings.has(JSON.stringify([s.id, s.value]))));
+					|| other.plan.sources.settings.some(s => !settings.has(JSON.stringify([s.id, s.value]))), other.projectBundlesSkipped);
 				if (open.length) skipped = prior!.acpSkipped = true;
 			}
 		}
@@ -425,7 +443,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		try { undo(); } catch (error) { pi.logger.warn(`simul-spheres: ${String(error)}`); }
 	});
 	try {
-		const { plan: p, spheresFile, remotes } = plan();
+		const acp = acpHost();
+		const { plan: p, spheresFile, remotes, projectBundlesSkipped } = plan(acp);
 		if (!p) {
 			state.policyState = policyState(spheresFile);
 			state.status = spheresFile.present || spheresFile.reason !== "no file" ? "failed" : "no spheres file";
@@ -461,9 +480,10 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		if (loaded.size) reasons.add("deny_skipped");
 		if (p.policyState.reason) reasons.add(p.policyState.reason);
 		// The first ACP session: its settings were cloned before any write below.
-		if (acpHost()) {
+		if (acp) {
 			const open = settingDenies(spheresFile, p);
-			acpNotice(pi, open, p.bundles.length > 0 || p.sources.settings.length > 0);
+			state.acpProjectBundlesSkipped = projectBundlesSkipped;
+			acpNotice(pi, open, p.bundles.length > 0 || p.sources.settings.length > 0, projectBundlesSkipped);
 			if (open.length) {
 				state.acpSkipped = true;
 				reasons.add("deny_skipped");

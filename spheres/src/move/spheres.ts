@@ -237,6 +237,7 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 		// A project and one of its bundles can move together or independently.
 		const projectEntries = isMap(raw.projects) ? raw.projects : undefined, nextProjects: Raw = Object.create(null);
 		const movedProjects = new Set<string>();
+		const projectOrigins = new Map<string, Map<string, string>>();
 		function projectEntry(key: string, entry: unknown) {
 			if (!isMap(entry) || !Array.isArray(entry.bundles)) return entry;
 			let bundles: unknown[] | undefined;
@@ -245,19 +246,24 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 				const next = bundlePath(file);
 				if (next !== file) (bundles ??= entry.bundles.slice())[i] = next;
 			}
-			if (!bundles) return entry;
-			// Two different attachments must not become one: Undo could detach the wrong one.
-			const origins = new Map<string, string>();
-			for (const [i, file] of bundles.entries()) {
-				const local = normalize(file, h);
-				if (!local) continue;
-				const next = canonicalPath(local), prior = origins.get(next);
-				const source = normalize(entry.bundles[i], h)!;
-				if (prior && prior !== source && canonicalPath(prior) !== canonicalPath(source))
-					conflict = `The project ${key} already attaches ${next}`;
-				origins.set(next, source);
+			// Include unchanged paths under every spelling of the same project.
+			// Otherwise two distinct assignments can collapse into one during the move.
+			const folder = normalize(key, h);
+			if (folder && entry.bundles.length) {
+				const project = canonicalPath(folder);
+				let origins = projectOrigins.get(project);
+				if (!origins) projectOrigins.set(project, origins = new Map());
+				for (const [i, file] of (bundles ?? entry.bundles).entries()) {
+					const local = normalize(file, h);
+					if (!local) continue;
+					const next = canonicalPath(local), prior = origins.get(next);
+					const source = normalize(entry.bundles[i], h)!;
+					if (prior && prior !== source && canonicalPath(prior) !== canonicalPath(source))
+						conflict = `The project ${key} already uses ${next}`;
+					origins.set(next, source);
+				}
 			}
-			return { ...entry, bundles };
+			return bundles ? { ...entry, bundles } : entry;
 		}
 		if (projectEntries) {
 			const projectKeys = new Set(Object.keys(projectEntries).map(key => {

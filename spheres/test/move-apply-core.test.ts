@@ -416,6 +416,11 @@ test("moving only a project's bundle repairs its path and refuses an attachment 
 	expect(d.apply(d.plan(), "conflict")).toMatchObject({ outcome: "refused", moved: false });
 	expect(d.callsCount()).toBe(0);
 	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy([old, next]));
+	const split = { ...policy([old]), projects: { "~/other": { bundles: [next] }, [path.join(d.home, "other")]: { bundles: [old] } } };
+	put(d.spheres, split);
+	expect(d.apply(d.plan(), "alias-conflict")).toMatchObject({ outcome: "refused", moved: false });
+	expect(d.callsCount()).toBe(0);
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(split);
 	put(d.spheres, policy([old]));
 	expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
 	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy([next]));

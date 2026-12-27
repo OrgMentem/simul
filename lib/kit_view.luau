@@ -823,17 +823,18 @@ local function row(st, item, cols, fault)
 	), "r" .. item.index)
 end
 
--- The fold and the project action are separate controls. A missing folder keeps only Detach.
+-- The fold and the project action are separate controls. A missing folder keeps only Stop using.
 local function bundle_action(st, bundle, writable)
-	if not writable or bundle.kind ~= "sphere" or bundle.managedSource or st.sources.by_bundle[bundle.path] then return nil end
+	-- A scan after Apply can switch the same row from Use to Stop using.
+	if not writable or not st.full_at or bundle.kind ~= "sphere" or bundle.managedSource or st.sources.by_bundle[bundle.path] then return nil end
 	local attach = Write.can_attach(bundle)
 	if not attach and not bundle.projects then return nil end
-	local label = if attach then "Attach to project…" else "Detach from project…"
+	local label = if attach then "Use in project…" else "Stop using…"
 	local title = label .. " · " .. Write.assignment_label(st, bundle.path)
 	local act = "kit-w-bundle-projects=" .. bundle.path
 	local node = button("projects", label, act, "ks-update kit-bundle-projects")
 	table.insert(node.c, 1, U.icon("folder"))
-	table.insert(node.c, U.text("kit-project-short", if attach then "Attach…" else "Detach…", "short"))
+	table.insert(node.c, U.text("kit-project-short", if attach then "Use…" else "Stop using…", "short"))
 	node.p.title, node.p.attrs["aria-label"] = title, title
 	local menu = { { id = "kit-chip-hold=" .. act, label = label, icon = "folder" } }
 	return node, menu

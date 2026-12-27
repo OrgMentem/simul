@@ -28,7 +28,16 @@ export interface SphereList { restricted: boolean; items: string[] }
 export interface MarkerRoots { copy: string; kit: string }
 /** A project adds denies and startup bundles, never allowances or settings. */
 export interface ProjectPolicy { deny: string[]; bundles?: string[] }
-export interface Parsed { owner: "tools" | "hand"; spheres: Sphere[]; placements: Record<string, string | null>; projects: Record<string, ProjectPolicy>; lists: Record<string, SphereList>; movingKit?: { id: string; markers?: MarkerRoots } }
+export interface Parsed {
+	owner: "tools" | "hand";
+	spheres: Sphere[];
+	placements: Record<string, string | null>;
+	projects: Record<string, ProjectPolicy>;
+	/** Original order for canonicalisation, only when normalising merged two project keys. */
+	projectRows?: [string, ProjectPolicy][];
+	lists: Record<string, SphereList>;
+	movingKit?: { id: string; markers?: MarkerRoots };
+}
 export type FileReason = "unreadable" | "invalid_file" | "wrong_version";
 /** A problem in words for a person, with the wording of Edit spheres. */
 export function problemText({ code, at }: Problem): string {
@@ -144,6 +153,23 @@ function autoAdd(entry: unknown, home: string): AutoAdd | null {
 	return depth ? { kind, value } : null;
 }
 
+function union(first: string[], next: string[]): string[] {
+	if (!first.length) return next;
+	if (!next.length) return first;
+	const values = new Set(first);
+	for (const value of next) values.add(value);
+	return values.size === first.length ? first : [...values];
+}
+
+/** Both lexical and physical aliases keep the first occurrence of each list and bundle. */
+export function mergeProject(prior: ProjectPolicy | undefined, entry: ProjectPolicy): ProjectPolicy {
+	if (!prior) return entry;
+	const merged: ProjectPolicy = { deny: union(prior.deny, entry.deny) };
+	if (prior.bundles && entry.bundles) merged.bundles = union(prior.bundles, entry.bundles);
+	else if (prior.bundles || entry.bundles) merged.bundles = prior.bundles ?? entry.bundles;
+	return merged;
+}
+
 export function unavailable(reason: FileReason, at = ""): SpheresFile {
 	return { present: false, reason, problems: [{ code: reason, at }] };
 }
@@ -246,23 +272,30 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 		else if (!Object.hasOwn(placements, p)) placements[p] = value as string | null;
 	}
 	const projects: Parsed["projects"] = Object.create(null);
+	let projectRows: Parsed["projectRows"];
+	const addProject = (p: string, project: ProjectPolicy) => {
+		// A symlink to this folder may occur between its two spellings.
+		if (projects[p]) projectRows ??= Object.entries(projects);
+		projectRows?.push([p, project]);
+		projects[p] = mergeProject(projects[p], project);
+	};
 	if (effective.projects !== undefined && !isMap(effective.projects)) report("invalid_projects", "/projects", { project: ANY_PROJECT });
 	if (isMap(effective.projects)) for (const [key, entry] of Object.entries(effective.projects)) {
 		const at = `/projects/${pointer(key)}`;
 		const p = folderPath(key, home);
 		if (p === null) { report("invalid_project_path", at); continue; }
 		// A broken entry still matches its project, so a start there reports the skipped deny.
-		if (!isMap(entry)) { report("invalid_project", at, { project: p }); projects[p] ??= { deny: [] }; continue; }
+		if (!isMap(entry)) { report("invalid_project", at, { project: p }); addProject(p, { deny: [] }); continue; }
 		if (entry.deny !== undefined && !Array.isArray(entry.deny)) report("unknown_list", `${at}/deny`, { project: p });
-		const deny = new Set(projects[p]?.deny);
+		const deny = new Set<string>();
 		for (const [i, v] of array(entry.deny).entries()) {
 			if (typeof v !== "string" || !Object.hasOwn(lists, v)) { report("unknown_list", `${at}/deny/${i}`, { project: p }); continue; }
 			deny.add(v);
 		}
 		const project: ProjectPolicy = { deny: [...deny] };
 		if (entry.bundles !== undefined && !Array.isArray(entry.bundles)) report("invalid_bundle", `${at}/bundles`);
-		if (projects[p]?.bundles || Array.isArray(entry.bundles) && entry.bundles.length) {
-			const bundles = new Set(projects[p]?.bundles);
+		if (Array.isArray(entry.bundles) && entry.bundles.length) {
+			const bundles = new Set<string>();
 			for (const [i, value] of array(entry.bundles).entries()) {
 				const folder = folderPath(value, home);
 				if (folder === null || folder.includes("\0")) report("invalid_bundle", `${at}/bundles/${i}`);
@@ -270,9 +303,10 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			}
 			if (bundles.size) project.bundles = [...bundles];
 		}
-		projects[p] = project;
+		addProject(p, project);
 	}
-	return { present: true, raw: effective, links: resolved.states, owner: effective.owner === "tools" ? "tools" : "hand", spheres, placements, projects, lists, problems, issues };
+	return { present: true, raw: effective, links: resolved.states, owner: effective.owner === "tools" ? "tools" : "hand", spheres, placements,
+		projects, ...(projectRows && { projectRows }), lists, problems, issues };
 }
 
 /**

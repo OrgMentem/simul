@@ -1,3 +1,4 @@
+import { dlopen } from "bun:ffi";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -37,7 +38,7 @@ test("one start sets the ordered bundles without starting omp, and one Undo rest
 	} finally { f.close(); }
 });
 
-test("a new project replaces stale lists across aliases and keeps denies, extra fields and retained source spellings", () => {
+test("a start takes off only what it names and keeps the rest of an old entry, across aliases and moved bundles", () => {
 	const f = fixture();
 	try {
 		const folder = f.rel("app"), kit = f.rel("config/simul/kit"), docs = path.join(kit, "bundles/docs");
@@ -55,16 +56,25 @@ test("a new project replaces stale lists across aliases and keeps denies, extra 
 			"~/alias": { bundles: [f.a, "~/stale"], extra: true }, "~/other": { bundles: ["~/old"] } };
 		json(f.policy, raw);
 		const original = read(f.policy);
-		const done = f.ok(direct(), start(folder, f.a, docs, f.b));
-		expect(done.phase).toBe("done");
-		expect(JSON.parse(read(f.policy)).projects).toEqual({ [folder]: { deny: ["Local"], custom: 7, bundles: ["~/link", "~/source", "~/b"] },
-			"~/alias": { extra: true }, "~/other": { bundles: ["~/old"] } });
+		// The start names the project by its link. `a` is there by two spellings, `docs` by the path before its move.
+		const done = f.ok(direct(), { ...start(f.rel("alias"), f.a, f.b), without: [f.rel("source"), f.rel("stale")] });
+		expect(done).toMatchObject({ phase: "done", op: "attach-bundle", selection: [{ name: "b" }], warnings: [`Use ${f.b} in ${folder}`,
+			`Stop using ${docs} in ${folder}`, `Stop using ${f.rel("stale")} in ${folder}`] });
+		expect(JSON.parse(read(f.policy)).projects).toEqual({ [folder]: { deny: ["Local"], custom: 7, bundles: ["~/old", "~/link"] },
+			"~/alias": { bundles: [f.a, "~/b"], extra: true }, "~/other": { bundles: ["~/old"] } });
 		f.undo(done);
 		expect(read(f.policy)).toBe(original);
+		// Either path of the moved bundle adds it once, at its place now.
+		const fresh = f.rel("fresh");
+		fs.mkdirSync(fresh);
+		for (const paths of [[f.rel("source")], [docs, f.rel("source")]]) {
+			f.ok(direct(), start(fresh, ...paths));
+			expect(JSON.parse(read(f.policy)).projects["~/fresh"]).toEqual({ bundles: ["~/config/simul/kit/bundles/docs"] });
+		}
 	} finally { f.close(); }
 });
 
-test("an empty choice prunes the last project list and never creates a file; the first bundle can create one", () => {
+test("a start that only takes off prunes the entry, and one with nothing to change writes no file; the first bundle can create one", () => {
 	const f = fixture();
 	try {
 		const folder = f.rel("app"), bundle = f.rel("config/simul/kit/bundles/notes");
@@ -72,10 +82,14 @@ test("an empty choice prunes the last project list and never creates a file; the
 		skill(bundle, "notes");
 		const original = read(f.policy);
 		json(f.policy, { ...JSON.parse(original), projects: { "~/app": { bundles: ["~/missing"] } } });
-		const draft = f.plan(start(folder));
+		const held = read(f.policy);
+		expect(f.ok(direct(), { ...start(folder), without: [f.a] })).toMatchObject({ unchanged: true });
+		expect(read(f.policy)).toBe(held);
+		const draft = f.plan({ ...start(folder), without: [f.rel("missing")] });
 		expect(draft.phase).toBe("planned");
 		expect(f.ok(["apply", draft.id, draft.effect, "--yes"])).toMatchObject({ phase: "done", after: { projects: [] }, changes: [] });
 		expect(read(f.policy)).toBe(original);
+		expect(f.ok(["history"]).entries).toMatchObject([{ draft: { op: "detach-bundle", selection: [{ name: "missing" }] } }]);
 		fs.unlinkSync(f.policy);
 		expect(f.ok(direct(), start(folder))).toEqual({ version: 1, phase: "done", unchanged: true, id: null });
 		expect(fs.existsSync(f.policy)).toBe(false);
@@ -110,7 +124,7 @@ test("the new project shortcut refuses other operations, mixed scopes and invali
 		fs.mkdirSync(folder);
 		const request = start(folder, f.a);
 		for (const fields of [{ op: "detach-bundle" }, { newProject: false }, { newProject: undefined }, { spheres: [] }, { destination: f.a },
-			{ inProjects: [] }, { inProjects: [folder, folder] }, { destinations: undefined }, { destinations: f.a }, { destinations: Array(25).fill(f.a) }])
+			{ inProjects: [] }, { inProjects: [folder, folder] }, { destinations: undefined }, { destinations: f.a }, { without: f.a }])
 			f.refuse(direct(), /attach-bundle/, { ...request, ...fields });
 		for (const destinations of [["~/a"], [f.a, null], [7]]) f.refuse(direct(), /absolute path/, { ...request, destinations });
 		f.refuse(direct(), /not home, a sphere folder/, start(f.aProject, f.a));
@@ -127,7 +141,7 @@ test("a nonempty project or one unavailable bundle refuses the whole start witho
 		for (const invalid of [f.env.PI_CODING_AGENT_DIR, f.rel("missing")])
 			f.refuse(direct(), /This project cannot use this bundle/, start(folder, f.a, invalid));
 		write(path.join(folder, ".env"), "test");
-		f.refuse(direct(), /empty project folder/, start(folder, f.a, f.b));
+		f.refuse(direct(), /project folder is not empty/, start(folder, f.a, f.b));
 		expect(read(f.policy)).toBe(original);
 		expect(f.ok(["history"]).entries).toEqual([]);
 	} finally { f.close(); }
@@ -152,23 +166,111 @@ test("a roster write while the start takes the policy lock survives both the new
 		const done = await new Response(run.stdout).json();
 		expect(await run.exited).toBe(0);
 		expect(done.phase).toBe("done");
-		expect(JSON.parse(read(f.policy))).toEqual({ ...changed, projects: { "~/app": { bundles: ["~/a", "~/b"] } } });
+		expect(JSON.parse(read(f.policy))).toEqual({ ...changed, projects: { "~/app": { bundles: ["~/old", "~/a", "~/b"] } } });
 		f.undo(done);
 		expect(JSON.parse(read(f.policy))).toEqual(changed);
 	} finally { watcher.close(); f.close(); }
 });
 
-test("recovery finishes an interrupted list as one change with one Undo", () => {
+test("recovery settles a list that the start wrote as one change with one Undo, also once the project has files", () => {
 	const f = fixture();
 	try {
-		const folder = f.rel("app"), id = randomUUID(), original = read(f.policy);
+		const folder = f.rel("app"), original = read(f.policy);
 		fs.mkdirSync(folder);
-		expect(f.cli(direct(id), start(folder, f.a, f.b), "intent:0").crash).toBe("SIGKILL");
-		const done = f.ok(["recover", id, "finish", "--yes"]);
-		expect(JSON.parse(read(f.policy)).projects).toEqual({ "~/app": { bundles: ["~/a", "~/b"] } });
-		f.undo(done);
+		for (const point of ["effect:0", "receipt:0", "done"]) {
+			const id = randomUUID();
+			expect(f.cli(direct(id), start(folder, f.a, f.b), point).crash).toBe("SIGKILL");
+			const file = write(path.join(folder, "README.md"), "# App\n");
+			const done = f.ok(["recover", id, "finish", "--yes"]);
+			expect(done.phase).toBe("done");
+			expect(JSON.parse(read(f.policy)).projects).toEqual({ "~/app": { bundles: ["~/a", "~/b"] } });
+			f.undo(done);
+			expect(read(f.policy)).toBe(original);
+			fs.unlinkSync(file);
+		}
+	} finally { f.close(); }
+});
+
+test("recovery never writes the list of a start that is over: it only puts the change back", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("app"), original = read(f.policy);
+		fs.mkdirSync(folder);
+		for (const point of ["pending", "intent:0", "scratch-written:0", "prepared:0", "staged:0"]) {
+			const id = randomUUID();
+			expect(f.cli(direct(id), start(folder, f.a), point).crash).toBe("SIGKILL");
+			expect(f.ok(["recover", id]).actions).toEqual(["keep", "put-back"]);
+			f.refuse(["recover", id, "finish", "--yes"], /start that chose these bundles ended/);
+			expect(read(f.policy)).toBe(original);
+			expect(f.ok(["recover", id, "put-back", "--yes"]).phase).toBe("done");
+			expect(f.ok(["history"]).entries).toEqual([]);
+			expect(fs.readdirSync(path.dirname(f.policy)).filter(name => name.startsWith(".kit-write"))).toEqual([]);
+		}
+		// Someone took the list out again, in the same file, before the recovery.
+		const id = randomUUID();
+		expect(f.cli(direct(id), start(folder, f.a), "effect:0").crash).toBe("SIGKILL");
+		fs.writeFileSync(f.policy, original);
+		f.refuse(["recover", id, "finish", "--yes"], /start that chose these bundles ended/);
 		expect(read(f.policy)).toBe(original);
 	} finally { f.close(); }
+});
+
+test.if(Boolean(Bun.which("chezmoi")))("recovery does not deploy the list of a start that is over, and takes it out of the chezmoi source", () => {
+	const f = fixture();
+	try {
+		const chez = Bun.which("chezmoi")!, root = f.rel("chez-source"), destination = f.rel("config");
+		const config = { binary: chez, source: root, destination, config: write(f.rel("chez-conf/config.toml"), ""),
+			state: f.rel("chez-state.db"), cache: f.rel("chez-cache") };
+		const folder = f.rel("app"), original = read(f.policy), source = write(path.join(root, path.relative(destination, f.policy)), original);
+		fs.mkdirSync(folder);
+		Bun.spawnSync([chez, "-S", root, "-D", destination, "-c", config.config, "--persistent-state", config.state, "--cache", config.cache,
+			"--refresh-externals=never", "--no-tty", "--force", "apply"], { env: f.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+		f.ok(["consent", "grant", "-", "--yes"], { kind: "chezmoi", target: f.policy, source, exact: true, config });
+		for (const point of ["effect:0", "receipt:0", "intent:1"]) {
+			const id = randomUUID();
+			expect(f.cli(direct(id), start(folder, f.a), point).crash).toBe("SIGKILL");
+			expect(read(source)).not.toBe(original);
+			f.refuse(["recover", id, "finish", "--yes"], /start that chose these bundles ended/);
+			expect(read(f.policy)).toBe(original);
+			expect(f.ok(["recover", id]).actions).toEqual(["keep", "put-back"]);
+			expect(f.ok(["recover", id, "put-back", "--yes"]).phase).toBe("done");
+			expect([read(source), read(f.policy)]).toEqual([original, original]);
+		}
+		// The list reached the spheres file: recovery only records it.
+		const id = randomUUID();
+		expect(f.cli(direct(id), start(folder, f.a), "effect:1").crash).toBe("SIGKILL");
+		const done = f.ok(["recover", id, "finish", "--yes"]);
+		expect(JSON.parse(read(f.policy)).projects).toEqual({ "~/app": { bundles: ["~/a"] } });
+		f.undo(done);
+		expect([read(source), read(f.policy)]).toEqual([original, original]);
+		// Recovery still opens when the source is gone.
+		const lost = randomUUID();
+		expect(f.cli(direct(lost), start(folder, f.a), "intent:1").crash).toBe("SIGKILL");
+		fs.unlinkSync(source);
+		expect(f.ok(["recover", lost]).actions).toEqual(["finish", "keep"]);
+		expect(f.ok(["recover", lost, "keep", "--yes"]).phase).toBe("kept");
+	} finally { f.close(); }
+}, 60_000);
+
+test("a start waits for another Kit command, and another change does not", async () => {
+	const f = fixture();
+	const libc = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", { flock: { args: ["i32", "i32"], returns: "i32" } });
+	const folder = f.rel("app");
+	fs.mkdirSync(folder);
+	f.ok(["history"]);
+	fs.mkdirSync(f.rel("state/simul/kit-journal"), { recursive: true, mode: 0o700 });
+	const fd = fs.openSync(f.rel("state/simul/kit-journal/.lock"), fs.constants.O_CREAT | fs.constants.O_RDWR, 0o600);
+	try {
+		expect(libc.symbols.flock(fd, 2 | 4)).toBe(0);
+		f.refuse(direct(), /Another Kit command/, { op: "attach-bundle", destination: f.a, inProjects: [folder] });
+		const preload = write(f.rel("waits.ts"), 'const nap = Bun.sleepSync; Bun.sleepSync = ms => { process.stderr.write("waits\\n"); nap(ms); };\n');
+		const run = Bun.spawn([process.execPath, "--preload", preload, cli, "kit", ...direct()], { env: f.env,
+			stdin: Buffer.from(JSON.stringify(start(folder, f.a))), stdout: "pipe", stderr: "pipe" });
+		const { value } = await run.stderr.getReader().read();
+		expect(new TextDecoder().decode(value)).toStartWith("waits\n");
+		expect(libc.symbols.flock(fd, 8)).toBe(0);
+		expect((await new Response(run.stdout).json()).phase).toBe("done");
+	} finally { fs.closeSync(fd); f.close(); }
 });
 
 test("a project in Other gets only its own bundle; direct attach, detach and Undo touch only the spheres file", () => {

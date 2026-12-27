@@ -4326,26 +4326,51 @@ do
 	local function kit_start(id: string, git: boolean, bundles: any): any
 		return box({ rec(id, "start", { payload = { cwd = DIR .. id, prompt = "go", make = { git = git, bundles = bundles } } }) })
 	end
+	local two = { use = { "/kit/one", "/kit/two" }, stop = { "/kit/old" } }
 	world.calls = {}
-	acks = cycle(kit_start("900.b1.11", true, { "/kit/one", "/kit/two" }), acks, ctx)
+	acks = cycle(kit_start("900.b1.11", true, two), acks, ctx)
 	world.init_done(true, nil, nil)
-	acks = cycle(kit_start("900.b1.11", true, { "/kit/one", "/kit/two" }), acks, ctx)
+	acks = cycle(kit_start("900.b1.11", true, two), acks, ctx)
 	check("kit: omp waits for the bundles", ack_of(acks, "900.b1.11").status == "making" and order() == "make,init,kit", order())
-	check("kit: all of them go to the project's folder in one write", last_call(world, "kit").cwd == DIR .. "900.b1.11" and table.concat(last_call(world, "kit").bundles, " ") == "/kit/one /kit/two")
+	local wrote = last_call(world, "kit")
+	check("kit: all of them go to the project's folder in one write", wrote.cwd == DIR .. "900.b1.11"
+		and table.concat(wrote.bundles.use, " ") == "/kit/one /kit/two" and table.concat(wrote.bundles.stop, " ") == "/kit/old")
 	world.kit_done(true, nil, nil)
-	acks = cycle(kit_start("900.b1.11", true, { "/kit/one", "/kit/two" }), acks, ctx)
+	acks = cycle(kit_start("900.b1.11", true, two), acks, ctx)
 	check("kit: then omp opens, once", ack_of(acks, "900.b1.11").status == "done" and order() == "make,init,kit,open,ask,project", order())
 
 	world.calls = {}
-	acks = cycle(kit_start("900.b1.12", false, {}), acks, ctx)
-	check("kit: without git, an empty list still clears an old project's entry", order() == "make,kit" and #last_call(world, "kit").bundles == 0, order())
+	local off = { stop = { "/kit/old" } } -- an empty list does not survive the store
+	acks = cycle(kit_start("900.b1.12", false, off), acks, ctx)
+	check("kit: without git, one that only takes a bundle off goes too", order() == "make,kit" and #last_call(world, "kit").bundles.use == 0, order())
 	world.kit_done(false, "Kit did not add the bundles: This project cannot use this bundle", nil)
-	acks = cycle(kit_start("900.b1.12", false, {}), acks, ctx)
+	acks = cycle(kit_start("900.b1.12", false, off), acks, ctx)
 	check("kit: a refused write fails the start with its reason and opens nothing", ack_of(acks, "900.b1.12").status == "failed"
 		and string.find(ack_of(acks, "900.b1.12").detail, "cannot use this bundle", 1, true) ~= nil and count(world, "open") == 0, show(ack_of(acks, "900.b1.12")))
 	world.calls = {}
 	acks = cycle(kit_start("900.b1.13", false, nil), acks, ctx)
 	check("kit: a start without a choice writes nothing", ack_of(acks, "900.b1.13").status == "done" and count(world, "kit") == 0)
+	acks = cycle(kit_start("900.b1.14", false, { use = { "kit/one" } }), acks, ctx)
+	check("kit: a path that is not full makes nothing", ack_of(acks, "900.b1.14").status == "failed" and count(world, "make") == 1)
+
+	-- A reload while Kit writes: the process goes on, so the message comes back only after it.
+	for _, git in { true, false } do
+		world.calls = {}
+		local id = if git then "900.b1.15" else "900.b1.16"
+		acks = cycle(kit_start(id, git, two), acks, ctx)
+		if git then
+			world.init_done(true, nil, nil)
+			acks = cycle(kit_start(id, git, two), acks, ctx)
+		end
+		Actions.reset()
+		local after = make_ctx(world, nil, "g2")
+		after.home, after.now = "/Users/e", NOW + Actions.KIT_WAIT_S
+		acks = cycle(kit_start(id, git, two), acks, after)
+		check("kit: a reload keeps the start waiting while the write can still run", ack_of(acks, id).status == "making", show(ack_of(acks, id)))
+		after.now += 1
+		acks = cycle(kit_start(id, git, two), acks, after)
+		check("kit: then it fails and opened nothing", ack_of(acks, id).status == "failed" and count(world, "kit") == 1 and count(world, "open") == 0, show(ack_of(acks, id)))
+	end
 
 	-- A reload while git init ran: the new half knows nothing of it.
 	world.calls = {}

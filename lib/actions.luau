@@ -48,6 +48,10 @@ local MAIN_ROWS = { as = "table", root = "main", depth = 1, nodes = 5000 }
 -- the panes a restart left its agents in.
 export type ActDone = (ok: boolean, why: string?, cx: any?, panes: { number }?) -> ()
 
+-- What the start of a new project gives Kit to write: the bundles to add to its folder's entry, and the
+-- ones to take off it.
+export type Bundles = { use: { string }, stop: { string } }
+
 export type Verbs = {
 	-- `rewound`: the prompt a rewind gave back to omp's composer that the
 	-- text stands for (lib/rewound.luau `Rewound.key`), which then does not
@@ -164,7 +168,7 @@ export type Verbs = {
 	-- Starts Kit's write that gives a new project's folder `cwd` its own bundles
 	-- (lib/kit_cli.luau `new_project`) and returns at once; `done` gets the
 	-- outcome as `init_repo`'s does. False and why when it did not start.
-	use_bundles: (cx: any, cwd: string, bundles: { string }, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
+	use_bundles: (cx: any, cwd: string, bundles: Bundles, done: (ok: boolean, why: string?, cx: any?) -> ()) -> (boolean, string?),
 	-- Starts the check whether omp can make a worktree for `cwd`
 	-- (lib/new_worktree.luau) and returns at once; `done` gets the outcome as
 	-- `init_repo`'s does: false and why when it cannot, or when that is not known.
@@ -368,7 +372,7 @@ type Making = {
 	-- A temp start's stamp; `cwd` is the folder `make_temp` made, once it ended.
 	temp: string?,
 	-- A new project's own bundles, which Kit writes before omp opens and reads them.
-	bundles: { string }?,
+	bundles: Bundles?,
 	stage: string, result: { ok: boolean, why: string?, cwd: string? }?, final: C.Ack?,
 	-- When (`ctx.now`) a pass began the next step. It stays only if Tern stopped
 	-- the pass in it (`cut_short`), which nothing else tells.
@@ -416,6 +420,9 @@ Actions.FORM_S = 20
 -- How long a new agent's first message is watched for omp's refusal: Tern
 -- holds it until omp can take it, which a slow start delays.
 Actions.START_WATCH_S = 120
+-- When Kit's write of a new project's bundles has surely ended: longer than the
+-- process's own limit (lib/kit_cli.luau PROJECT_MS), which holds over a reload.
+Actions.KIT_WAIT_S = 25
 
 -- Forgets everything, as a reload does.
 function Actions.reset()
@@ -1251,7 +1258,7 @@ local function proceed(cx: any, ctx: Ctx, id: string, wait: Making): C.Ack
 		if not started then
 			return start_failed(ctx, err or fallback)
 		end
-		return make_ack(ctx, "making", nil)
+		return make_ack(ctx, "making", if stage == "kit" then stage else nil)
 	end
 	local ended = wait.stage
 	local temp = if wait.temp ~= nil then { session = wait.session } else nil
@@ -1319,8 +1326,8 @@ end
 -- the start refused when that fails (it exists and holds something, or cannot
 -- be made). With `make.git`, `git init` runs in it before omp opens, which
 -- takes a process: the ack is `making`, and `Actions.dispatch` ends the start
--- when the process has ended. `make.bundles` (full paths) waits the same way:
--- the folder's own Kit, written before omp opens there. With `make.temp` (the stamp), `payload.cwd` is
+-- when the process has ended. `make.bundles` (full paths to add and to take
+-- off) waits the same way: the folder's own Kit, written before omp opens there. With `make.temp` (the stamp), `payload.cwd` is
 -- only what the form shows: a process makes a new folder in this user's own
 -- temporary folder and omp opens there. A start in an existing folder that asks
 -- for a worktree waits in the same way for `can_worktree`, and each start on a
@@ -1346,16 +1353,19 @@ local function act_start(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	-- first, so no agent runs in the folder itself by surprise.
 	local worktree = make == nil and type(options) == "table" and options.worktree == true
 	if make ~= nil or worktree or asks_feed(ctx, options) then
-		local bundles: { string }? = nil
+		local bundles: Bundles? = nil
 		if temp == nil and make ~= nil and type((make :: any).bundles) == "table" then
-			local paths = {}
-			for _, path in (make :: any).bundles do
-				if type(path) ~= "string" or string.sub(path, 1, 1) ~= "/" then
-					return start_failed(ctx, "not a bundle's path: " .. tostring(path))
+			local change = { use = {}, stop = {} }
+			for side, paths in change :: any do
+				local given = (make :: any).bundles[side]
+				for _, path in if type(given) == "table" then given else {} do
+					if type(path) ~= "string" or string.sub(path, 1, 1) ~= "/" then
+						return start_failed(ctx, "not a bundle's path: " .. tostring(path))
+					end
+					table.insert(paths, path)
 				end
-				table.insert(paths, path)
 			end
-			bundles = paths
+			bundles = change
 		end
 		local wait: Making = {
 			bundles = bundles,
@@ -3329,12 +3339,15 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			-- This half forgot the start: the roster dropped the record
 			-- (`handle`), or this half reloaded. A roster that still holds the
 			-- record says it; one that does not (or an outbox not read) cannot,
-			-- so a toast from here.
-			local why = "Simul reloaded while the new agent waited; nothing was opened"
-			if (held == nil or not held[id]) and ctx.toast ~= nil then
-				ctx.toast(cx, "Simul could not open the new agent", why)
+			-- so a toast from here. Kit's write goes on without this half: the
+			-- message comes back after it, so that no second start races it.
+			if ack.detail ~= "kit" or ctx.now - ack.at > Actions.KIT_WAIT_S then
+				local why = "Simul reloaded while the new agent waited; nothing was opened"
+				if (held == nil or not held[id]) and ctx.toast ~= nil then
+					ctx.toast(cx, "Simul could not open the new agent", why)
+				end
+				final = start_failed(ctx, why)
 			end
-			final = start_failed(ctx, why)
 		elseif wait.result ~= nil then
 			local result = wait.result
 			wait.result = nil
@@ -3354,6 +3367,10 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 				wait.began = nil
 				if next_ack.status ~= "making" or next_ack.detail == "composer" then
 					final = next_ack
+				elseif next_ack.detail ~= ack.detail then
+					-- The ack says that Kit writes, for a half that reloads now.
+					out.acks[id], changed = next_ack, true
+					if memo[id] ~= nil then memo[id] = next_ack end
 				end
 			end
 			if final ~= nil then

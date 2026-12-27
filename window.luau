@@ -5293,7 +5293,7 @@ local real_verbs = {
 		end)
 	end,
 	-- Then its own bundles, written by Kit before omp opens there and reads them.
-	use_bundles = function(_cx: any, cwd: string, bundles: { string }, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+	use_bundles = function(_cx: any, cwd: string, bundles: { use: { string }, stop: { string } }, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		return Cross.FolderMove.project_step(cwd, function()
 			return require("./lib/kit_cli").new_project(tern, cwd, bundles, done)
 		end)
@@ -5815,7 +5815,7 @@ local fixture_verbs = {
 		return real_verbs.init_repo(cx, cwd, done)
 	end,
 	-- Only into a sandbox's own Kit home, never the user's spheres file.
-	use_bundles = function(cx: any, cwd: string, bundles: { string }, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
+	use_bundles = function(cx: any, cwd: string, bundles: { use: { string }, stop: { string } }, done: (ok: boolean, why: string?, cx: any?) -> ()): (boolean, string?)
 		if require("./lib/kit_cli").env(tern) == nil then return false, "the fixture has no Kit home" end
 		return real_verbs.use_bundles(cx, cwd, bundles, done)
 	end,

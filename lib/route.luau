@@ -132,6 +132,7 @@ export type Extra = {
 	omp_keys: any?, -- omp's chords (lib/omp_keys.luau), snapshotted when the form opens
 	backspace_at: number?,
 	bundles: { [string]: boolean }?, -- a new project's Kit, as you chose it (lib/new_kit.luau)
+	kit_lost: { [string]: boolean }?, -- the bundles that the form said Kit cannot do any more: the next send goes without them
 	kit_list: { cursor: number?, quiet: boolean? }?, -- its list of bundles is open; `quiet`: the message has no caret
 	identity: C.Identity?,
 	title: string?,

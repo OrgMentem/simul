@@ -163,7 +163,8 @@ get yet.
 - The line starts with the sphere's kit, or with the global kit in a folder
   outside every sphere. Under it are the skills, the MCP servers and the
   tokens at the start. A `+` after the tokens means that Kit cannot count
-  the tools of some server. A start over your
+  the tools of some server. **up to** before the skills means that only omp
+  can match the pattern of some deny. A start over your
   [start budget](settings.md#start-budget) has a warning mark.
 - **Use bundle…** lists the bundles that you can add; on the phone it is
   `+`. Choose a bundle to add it, and choose it again to take it off. The
@@ -171,8 +172,9 @@ get yet.
   [**Use bundle…** on the project page](kit.md#use-a-bundle-in-one-project)
   does.
 - If more than half of the projects in the same folder use a bundle, and at
-  least two do, that bundle starts on. The line says how many use it. Choose
-  the bundle to take it off.
+  least two do, that bundle starts on. The line says how many use it. A
+  bundle that the last project in this folder used starts on too. Choose the
+  bundle to take it off.
 - If the name or the message has a word that only the skills of one bundle
   use, the line offers that bundle with a dashed outline. Choose it to add
   it. Simul compares the words on your Mac, and only for bundles that belong

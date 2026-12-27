@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.5
+
+- If the folder of a new project has an old entry, a bundle that you add joins the ones it has. Simul removed those that the form could not show.
+- A bundle starts on only if more than half of all projects in the folder use it. Projects without bundles of their own count now.
+- The line over the first message follows your spheres file as it is now: what a sphere uses since Kit's last check, what a project entry denies, and the spheres that **git init** puts the project in. It counts every skill and names every MCP server that loads, also outside every sphere and in a sphere inside another one, and leaves out what your omp settings switch off.
+- The start does what the line shows. If Kit can no longer add one of the bundles, the form says so instead of starting the agent without it. Your choice stays when a bundle moves to the Kit folder or back.
+- With a linked spheres file, the line no longer disappears while Simul reads the links again. The form knows a bundle also by a path that leads to it through a link.
+- If Simul reloads while Kit writes the bundles, your message comes back after the write, so that a second start cannot meet the first.
+- If a start stops before Kit wrote its bundles, Kit offers **Put back** for that change, not **Finish**.
+
 ## Changes in 0.502.4
 
 - A worker that reported to its lead stays out of **Needs you** when Tern hibernates it. Before, the crew card stayed in **Needs you** and opened that worker's tab when you prompted the lead.

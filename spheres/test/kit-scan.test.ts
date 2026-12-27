@@ -398,6 +398,42 @@ test("Kit shows Spheres' own skill as a read-only bundle that every project reac
 	expect(none.bundles.some(b => b.kind === "spheres")).toBe(false);
 });
 
+test("an item that the user's omp settings switch off says so, also by a pattern", () => {
+	const f = fixture("switched-off");
+	const config = Bun.YAML.parse(fs.readFileSync(f.p("agent", "config.yml"), "utf8")) as Record<string, unknown>;
+	put(f.p("agent", "config.yml"), Bun.YAML.stringify({ ...config, disabledExtensions: ["skill:global-off", "extension-module:helper"],
+		skills: { ignoredSkills: ["publish-*"] }, task: { disabledAgents: ["fixture-agent"] }, mcp: { allowedServers: ["listed", "hidden"] } }));
+	put(f.p("agent", "mcp.json"), JSON.stringify({ mcpServers: { listed: { command: "true" } }, disabledServers: ["hidden"] }));
+	put(path.join(f.alpha, "mcp.json"), JSON.stringify({ mcpServers: { hidden: { command: "true" }, unlisted: { command: "true" } } }));
+	put(path.join(f.alpha, "helper.ts"), "export default () => {};\n");
+	agent(f.alpha, "An agent.");
+	const { items } = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home), chezmoi: false });
+	expect([...new Set(items.filter(item => item.switchedOff).map(item => item.name))].sort())
+		.toEqual(["fixture-agent", "global-off", "helper", "hidden", "publish-no", "publish-ok", "unlisted"]);
+	for (const name of ["kit-clash", "listed"]) expect(items.find(item => item.name === name)?.switchedOff).toBeUndefined();
+});
+
+test("a bundle has the paths that the spheres file uses for it: before Move to Kit, and through links", () => {
+	const f = fixture("bundle-names"), kit = f.p("real-kit"), shared = f.p("shared");
+	for (const folder of [shared, path.join(kit, "bundles", "moved"), path.join(kit, "bundles", "tools")]) skill(folder, "item", "An item.");
+	fs.symlinkSync(kit, f.p("kit"));
+	fs.symlinkSync(shared, f.p("link"));
+	fs.symlinkSync(f.projects, f.p("projects"));
+	const policy = spheresFileFrom({ version: 2, owner: "tools", spheres: [
+		{ name: "alpha", projects_folder: "~/projects", bundles: ["~/shared", "~/link", "~/kit/bundles/tools"] },
+		{ name: "extra", projects_folder: "~/extra", bundles: ["~/before"] },
+	], projects: { "~/app": { bundles: ["~/link", "~/before", "~/kit/bundles/moved"] } }, editors: { simul: { kit_folder: "~/kit",
+		adopted_bundles: { moved: { source: "~/before", entries: ["skills"] } } } } }, f.home);
+	const rows = scanKit({ policy, home: f.home, agentDir: f.agentDir, chezmoi: false }).bundles;
+	const named = (at: string) => { const { movedFrom, names } = rows.find(b => b.path === at)!; return { movedFrom, names }; };
+	expect(named(f.alpha)).toEqual({ movedFrom: undefined, names: [f.p("projects", ".agents")] });
+	expect(named(f.also)).toEqual({ movedFrom: undefined, names: undefined });
+	expect(named(shared)).toEqual({ movedFrom: undefined, names: [f.p("link")] });
+	// The first path in the file is the bundle's own.
+	expect(named(f.p("kit", "bundles", "tools"))).toEqual({ movedFrom: undefined, names: undefined });
+	expect(named(path.join(kit, "bundles", "moved"))).toEqual({ movedFrom: f.p("before"), names: [f.p("kit", "bundles", "moved")] });
+});
+
 test("Kit lists only the skills that omp reads: a SKILL.md in a skill's own folders is not a skill", () => {
 	const f = fixture("nested-skill");
 	const outer = skill(f.agentDir, "writing", "Outer skill.");

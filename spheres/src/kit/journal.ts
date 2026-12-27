@@ -79,11 +79,15 @@ function privateDir(dir: string) {
 	if (!info?.isDirectory() || Number(info.mode & 0o077n) || Number(info.uid) !== process.getuid!()) refuse(`Kit needs a private journal directory: ${dir}`);
 }
 
-export function withJournal<T>(ctx: Pick<LocalState, "dir">, work: (fd: number) => T, move?: string): T {
+export function withJournal<T>(ctx: Pick<LocalState, "dir">, work: (fd: number) => T, move?: string, waitMs = 0): T {
 	privateDir(ctx.dir);
 	const fd = fs.openSync(path.join(ctx.dir, ".lock"), fs.constants.O_CREAT | fs.constants.O_NOFOLLOW | fs.constants.O_RDWR, 0o600);
 	try {
-		if (kernel.symbols.flock(fd, 2 | 4) !== 0) throw new JournalBusy();
+		const until = Date.now() + waitMs;
+		while (kernel.symbols.flock(fd, 2 | 4) !== 0) {
+			if (Date.now() >= until) throw new JournalBusy();
+			Bun.sleepSync(50);
+		}
 		const stale = checkMoveFence(ctx.dir, move);
 		if (stale) { fs.unlinkSync(stale); sync(ctx.dir); }
 		return work(fd);

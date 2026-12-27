@@ -30,14 +30,15 @@ end
 
 Cli.PROJECT_MS = 20000
 
--- Makes `bundles` all that the empty folder of a new project names in the spheres file: one change, which
--- Kit's Recent changes shows and Undo takes back. `done(ok, why, cx)` when the process ends. False and why
--- when it did not start.
-function Cli.new_project(api, folder, bundles, done)
+-- Adds the bundles `change.use` to the entry of a new project's empty folder in the spheres file, and takes
+-- `change.stop` off it: one change, which Kit's Recent changes shows and Undo takes back. Kit keeps the
+-- other bundles of an old entry. `done(ok, why, cx)` when the process ends. False and why when it did not start.
+function Cli.new_project(api, folder, change, done)
 	local json = api.json
 	-- An empty Lua table has no list form in JSON.
+	local function list(paths) return if #paths > 0 then json.encode(paths) else "[]" end
 	local input = '{"op":"attach-bundle","newProject":true,"inProjects":' .. json.encode({ folder })
-		.. ',"destinations":' .. (if #bundles > 0 then json.encode(bundles) else "[]") .. "}"
+		.. ',"destinations":' .. list(change.use) .. ',"without":' .. list(change.stop) .. "}"
 	local started, err = pcall(api.process.run, Cli.argv(api, { "plan", "-", "--direct=" .. Cli.operation_id(), "--yes", "--json", "--view" }),
 		{ timeout_ms = Cli.PROJECT_MS, env = Cli.env(api), stdin = input }, function(res, cx)
 			local ok, raw = pcall(json.decode, res.stdout or "")

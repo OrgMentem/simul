@@ -82,6 +82,26 @@ test("recover uses the saved plan and leaves recorded failures for explicit Retr
 	expect(f.callsCount()).toBe(1);
 });
 
+test("the guide's move commands apply a saved plan for the work sphere", () => {
+	f = fixture();
+	const { root, env, from, to, spheres } = f;
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: path.dirname(to) }], placements: { [from]: "work" } });
+	const run = (command: string) => {
+		const r = Bun.spawnSync([process.execPath, cli, ...command.split(" ")], { cwd: root, env, timeout: HANG_MS });
+		if (r.exitCode !== 0) throw new Error(r.stderr.toString());
+		return r.stdout.toString();
+	};
+	const plan = run("move plan --from old/app --to new/app --sphere work --projects-folder new --json");
+	put(path.join(root, "plan.json"), plan);
+	expect(JSON.parse(plan)).toMatchObject({ sphere: "work", projects_folder: path.dirname(to) });
+	expect(f.cmd(["apply", "--plan", path.join(root, "plan.json"), "--exec-id", "missing-context"]).stderr).toContain("sphere context does not match");
+	expect(f.callsCount()).toBe(0);
+	const result = run("move apply --plan plan.json --exec-id move-app --sphere work --projects-folder new --json");
+	expect(JSON.parse(result)).toMatchObject({ outcome: "success", moved: true });
+	expect(fs.existsSync(to)).toBe(true);
+	expect(fs.existsSync(from)).toBe(false);
+});
+
 test("the sphere projects folder binds the consent digest and the apply flags", () => {
 	f = fixture();
 	const opts = ["--sphere", "work", "--projects-folder"], folder = path.dirname(f.to), other = f.root;

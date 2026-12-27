@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalPath, readText } from "../anchors.ts";
+import { anchorsOfCanonical, canonicalPath, readText } from "../anchors.ts";
 import { isMap } from "../spheres-file.ts";
 import { projectKit, type KitScan } from "./scan.ts";
 import { ompProfileName } from "../move/common.ts";
@@ -77,6 +77,8 @@ const DISCOVERY_SETTINGS = ["extensions", "disabledExtensions", "enabledExtensio
 const IN_HOME = [".agent/skills", ".agent/rules", ".agent/commands"];
 const IN_PLUGINS_DIR = ["installed_plugins.json", "omp-plugins.lock.json", "package.json"];
 const IN_EXTENSION_ROOT = ["package.json", "plugin.json", "skills", "commands", "rules", "agents", "mcp.json", ".mcp.json"];
+/** The folders that omp lists with its ignore-aware walk (preview-files.ts), and the ignore files that the walk reads. */
+const WALKED = ["rules", "commands"], IGNORE_FILES = [".gitignore", ".ignore"];
 const STAMP_LIMIT = 4_000;
 
 export interface ProjectSources {
@@ -165,12 +167,69 @@ export function offSettings(agentDir: string, folder?: string) {
 		return { "disabledExtensions": disabledExtensions, "skills.ignoredSkills": ignoredSkills, "task.disabledAgents": disabledAgents };
 }
 
+/** The global excludes file, as omp's walk finds it: the first `excludesFile` in Git's config files, else Git's default. */
+function globalExcludes(home: string): string {
+	const config = process.env.XDG_CONFIG_HOME || path.join(home, ".config");
+	for (const file of [path.join(home, ".gitconfig"), path.join(config, "git", "config"), "/etc/gitconfig"]) {
+		const named = /^[ \t]*excludesfile[ \t]*=[ \t]*"?[ \t]*(\S+?)[ \t]*"?[ \t\r]*$/im.exec(readText(file) ?? "");
+		if (named) return named[1].replaceAll("~", home);
+	}
+	return path.join(config, "git", "ignore");
+}
+
+/**
+ * The files whose rules can hide a rule or command in `dirs`: the ignore files beside the items and, inside a
+ * repository, those of each folder up to its root, its `info/exclude` and the global excludes file.
+ */
+function ignoreSources(dirs: Iterable<string>, home: string) {
+	const files = new Set<string>(), held = new Map<string, boolean>();
+	let left = STAMP_LIMIT;
+	const add = (dir: string) => { for (const name of IGNORE_FILES) files.add(path.join(dir, name)); };
+	/** `dir` is a repository's root. */
+	const marked = (dir: string) => {
+		const git = path.join(dir, ".git"), found = fs.existsSync(git);
+		if (!found && !fs.existsSync(path.join(dir, ".jj"))) return false;
+		// A linked worktree and a submodule keep the file in the Git folder that `.git` names.
+		const repo = found ? anchorsOfCanonical(dir).repo : null;
+		files.add(path.join(repo?.top === dir ? repo.common : git, "info", "exclude"));
+		return true;
+	};
+	/** `dir` is in a repository. Each folder is looked at once, however many of `dirs` it holds. */
+	const inside = (dir: string): boolean => {
+		let known = held.get(dir);
+		if (known === undefined) {
+			if (left-- <= 0) return false;
+			const parent = path.dirname(dir);
+			held.set(dir, known = marked(dir) || parent !== dir && inside(parent));
+			if (known) add(dir);
+		}
+		return known;
+	};
+	const walked = new Set<string>();
+	let repository = false;
+	for (const source of dirs) {
+		if (left-- <= 0) break;
+		// The walk starts at the folder's real path. A missing folder has no items to hide.
+		try { if (!fs.statSync(source, { throwIfNoEntry: false })?.isDirectory()) continue; }
+		catch { continue; }
+		const dir = canonicalPath(source);
+		if (walked.has(dir)) continue;
+		walked.add(dir);
+		add(dir);
+		const own = marked(dir), above = inside(path.dirname(dir));
+		repository ||= own || above;
+	}
+	if (repository) files.add(globalExcludes(home));
+	return { files, limited: left < 0 };
+}
+
 /**
  * A stamp of each project source of each folder: its kind, and a file's size
  * and modification time. A missing source counts, so a new file changes the
  * stamp. Folders are read in name order without dot entries, as omp's own
- * scans skip them. After 4000 entries in all the stamp ends with a fixed mark
- * and is unverified.
+ * scans skip them. The ignore files that can hide a source count too, and so do
+ * the spheres that each folder matches, which a project marker can change.
+ * After 4000 entries in all the stamp ends with a fixed mark and is unverified.
  */
 export function projectSources(scan: KitScan, folders: Iterable<string>): ProjectSources {
 	const { home, agentDir } = scan;
@@ -195,6 +254,10 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 	for (const name of IN_AGENT_DIR) sources.add(path.join(agentDir, name));
 	for (const name of IN_HOME) sources.add(path.join(home, name));
 	for (const dir of pluginDirs) for (const name of IN_PLUGINS_DIR) sources.add(path.join(dir, name));
+	// A lone sphere always matches its own folder. Keep the old receipt when no other
+	// sphere, placement or project entry can change that match through a second anchor.
+	const variableMatch = scan.policy.present && (scan.policy.spheres.length > 1 ||
+		Object.keys(scan.policy.placements).length > 0 || Object.keys(scan.policy.projects).length > 0);
 	for (const folder of folders) {
 		for (const name of AT_FOLDER) sources.add(path.join(folder, name));
 		for (let dir = folder; !aboveProjects(dir, home); dir = path.dirname(dir)) {
@@ -208,7 +271,8 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 		// Folders that the settings name, as omp resolves them for this folder. Kit already reads its bundles.
 		const layers = [layer(path.join(folder, ".omp", "config.yml"), yaml), layer(path.join(folder, ".omp", "settings.json"), json), userYaml, userJson];
 		const resolve = (entry: string) => path.resolve(folder, entry.startsWith("~/") ? path.join(home, entry.slice(2)) : entry);
-		const startup = projectKit(scan, folder).plan.startupSources;
+		const { plan } = projectKit(scan, folder), startup = plan.startupSources;
+		if (variableMatch) stamps.push(`${folder}\0spheres\0${JSON.stringify([plan.spheres, plan.allow, plan.deny])}`);
 		// Retargeting a link can change the winner without changing the policy, inventory or set of roots.
 		if (scan.policy.present && scan.policy.projects[folder]?.bundles) stamps.push(`${folder}\0bundles\0${JSON.stringify(startup)}`);
 		const skills = configured(layers, userYaml, config => isMap(config.skills) ? config.skills.customDirectories : undefined);
@@ -222,6 +286,19 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 			if (fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) for (const name of IN_EXTENSION_ROOT) sources.add(path.join(root, name));
 			else sources.add(root);
 		}
+	}
+	function* walked() {
+		for (const file of sources) if (WALKED.includes(path.basename(file))) yield file;
+		for (const bundle of scan.bundles) if (bundle.kind !== "shelf") for (const name of WALKED) {
+			const file = path.join(bundle.path, name);
+			if (!sources.has(file)) yield file;
+		}
+	}
+	const ignores = ignoreSources(walked(), home);
+	for (const file of ignores.files) sources.add(file);
+	if (ignores.limited) {
+		stamps.push("\0ignore-limit");
+		unverified = true;
 	}
 	let left = STAMP_LIMIT;
 	// Each source and each folder entry read takes one from the budget, so a huge folder cannot make the walk long.

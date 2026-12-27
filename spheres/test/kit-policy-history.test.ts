@@ -2,6 +2,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
+import { fixture as moveFixture } from "./move-fixture.ts";
+import { kitCommand } from "./move-apply-fixture.ts";
 
 // Slice 15, option D (dev/kit/spheres-file-in-kit.md section 7): the live spheres file stays put, each write records
 // an ordered after-image, and Kit commits one snapshot per image to policy/spheres.json.
@@ -400,6 +402,46 @@ test("a checkout of an old commit, a conflict in the snapshot and a branch switc
 	} finally { f.close(); }
 }, 120_000);
 
+test.each([false, true])("Undo of Restore follows a folder move unless the old policy has both placements (collision: %s)", collision => {
+	const d = moveFixture();
+	try {
+		const kit = kitCommand(d);
+		d.env.GIT_CONFIG_GLOBAL = write(path.join(d.home, ".gitconfig"), "[user]\n\tname = Kit Test\n\temail = kit@example.invalid\n");
+		json(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: d.from }, { name: "other" }],
+			placements: { [d.from]: "work", [d.search]: "other" }, editors: { simul: { [`repo-in:${d.from}`]: true } } });
+		const setup = kit(["plan", "-"], { op: "setup-folder" });
+		kit(["apply", setup.id, setup.effect, "--yes"]);
+		const old = kit(["git", "init", "--yes"]).policy.commit;
+		const later = JSON.parse(read(d.spheres));
+		withDeny(later, "later");
+		later.placements[d.from] = "other";
+		if (collision) later.placements[d.to] = "work";
+		delete later.editors.simul[`repo-in:${d.from}`];
+		later.editors.simul[`repo-out:${d.from}`] = true;
+		json(d.spheres, later);
+		const outside = kit(["git", "outside"]);
+		kit(["git", "outside", outside.token, "--yes"]);
+		const draft = kit(["plan", "restore-policy", "--commit", old]);
+		kit(["apply", draft.id, draft.effect, "--yes"]);
+		expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
+		const moved = read(d.spheres);
+		expect(JSON.parse(moved).spheres[0].projects_folder).toBe(d.to);
+		if (collision) {
+			expect(() => kit(["undo", draft.id, "--yes"])).toThrow("A placement already names");
+			expect(read(d.spheres)).toBe(moved);
+		} else {
+			expect(kit(["undo", draft.id, "--yes"])).toMatchObject({ phase: "done" });
+			later.spheres[0].projects_folder = d.to;
+			later.placements = { [d.to]: "other", [d.search]: "other" };
+			delete later.editors.simul[`repo-out:${d.from}`];
+			later.editors.simul[`repo-out:${d.to}`] = true;
+			const restored = JSON.parse(read(d.spheres));
+			expect(restored).toEqual(later);
+			expect(Object.keys(restored.placements)).toEqual([d.to, d.search]);
+		}
+	} finally { d.cleanup(); }
+}, 120_000);
+
 test("Restore drafts an old snapshot through the owner path, with Undo, and a hand-owned policy gets only Copy edit", () => {
 	const f = history();
 	try {
@@ -463,6 +505,27 @@ test.if(Boolean(Bun.which("chezmoi")))("Restore writes a chezmoi-owned policy th
 		expect(f.committed()).toBe(read(f.policy));
 	} finally { f.close(); }
 }, 120_000);
+
+test("Start retries the index after publishing both history files without disturbing a later staged edit", () => {
+	const f = history(false);
+	try {
+		f.sh(["init", "-q"]);
+		const lock = path.join(f.kit, ".git/index.lock");
+		write(lock, "another command");
+		expect(f.kitGit("policy", "start", "--yes").reply?.refused).toContain("Another Git command");
+		expect(f.status().enabled).toBe(false);
+		const published = f.sh(["rev-parse", "HEAD"]);
+		expect(read(lock)).toBe("another command");
+		fs.rmSync(lock);
+		write(path.join(f.kit, "notes"), "staged");
+		f.sh(["add", "notes"]);
+		expect(f.gitOk("policy", "start", "--yes").policy?.enabled).toBe(true);
+		expect(f.sh(["rev-parse", "HEAD"])).toBe(published);
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("notes\n");
+		expect(f.sh(["show", ":policy/README.md"])).toBe(read(path.join(f.kit, "policy/README.md")));
+		expect(f.sh(["show", `:${SNAPSHOT}`])).toBe(read(f.policy));
+	} finally { f.close(); }
+});
 
 test("Start commits the README that is there and leaves it unchanged", () => {
 	const f = history();
@@ -549,9 +612,98 @@ test("the history list pages with --before and --limit, newest first, with no co
 		expect(pages.flatMap(page => page.commits.map(c => c.commit))).toEqual(all.commits.map(c => c.commit));
 		expect(pages[0].commits.map(c => c.subject)).toEqual(["Kit: spheres file: step 7", "Kit: spheres file: step 6", "Kit: spheres file: step 5"]);
 		expect(all.commits.some(c => c.subject === "Kit: other file")).toBe(false);
+		// A commit the list does not show gives the page of its ancestors; the oldest row has no page after it.
+		const other = f.sh(["log", "-1", "--format=%H", "--", "other.md"]).trim();
+		const older = f.gitOk("policy", "log", "--before", other, "--limit", "2") as unknown as Page;
+		expect(older.commits.map(c => c.subject)).toEqual(["Kit: spheres file: step 4", "Kit: spheres file: step 3"]);
+		expect(f.gitOk("policy", "log", "--before", all.commits.at(-1)!.commit)).toMatchObject({ commits: [], more: false });
 		f.refuse(["git", "policy", "log", "--before", "0123456789abcdef0123456789abcdef01234567"], /not in this branch/);
 		f.refuse(["git", "policy", "log", "--limit", "0"], /policy log \[--before COMMIT\]/);
 		f.refuse(["git", "policy", "log", "--limit", "201"], /policy log/);
+	} finally { f.close(); }
+}, 120_000);
+
+test("a short history page does not read the older history after it", () => {
+	const f = history();
+	try {
+		const snapshot = path.join(f.kit, SNAPSHOT), made: string[] = [];
+		for (let i = 1; i <= 9; i++) {
+			fs.chmodSync(snapshot, 0o644);
+			fs.writeFileSync(snapshot, `{"n": ${i}}\n`);
+			// Distinct dates keep the order of every walk the order of the commits.
+			Object.assign(f.env, { GIT_COMMITTER_DATE: `@${4_000_000_000 + i} +0000` });
+			f.sh(["commit", "-q", "-m", `Kit: spheres file: step ${i}`, "--", SNAPSHOT]);
+			made.push(f.sh(["rev-parse", "HEAD"]).trim());
+		}
+		// Git cannot read step 2, so a walk that goes past the page fails.
+		fs.rmSync(path.join(f.kit, ".git/objects", made[1].slice(0, 2), made[1].slice(2)));
+		type Page = { commits: { commit: string }[]; more: boolean; next?: string };
+		for (const [before, row] of [[made[8], made[7]], [made[7], made[6]]]) {
+			const page = f.gitOk("policy", "log", "--before", before, "--limit", "1") as unknown as Page;
+			expect(page.commits.map(c => c.commit)).toEqual([row]);
+			expect(page).toMatchObject({ more: true, next: row });
+		}
+		// A page that needs the missing commit is an error, not the end of the list.
+		expect(f.kitGit("policy", "log", "--before", made[7], "--limit", "50").status).not.toBe(0);
+	} finally { f.close(); }
+}, 120_000);
+
+test("a full history page stops Git even when the rest of the walk writes no rows", () => {
+	const f = history();
+	try {
+		const snapshot = path.join(f.kit, SNAPSHOT);
+		fs.chmodSync(snapshot, 0o644);
+		for (const n of [1, 2]) {
+			fs.writeFileSync(snapshot, `{"n": ${n}}\n`);
+			f.sh(["commit", "-q", "-m", `step ${n}`, "--", SNAPSHOT]);
+		}
+		const [cursor, row] = f.sh(["log", "--format=%H", "--", SNAPSHOT]).trim().split("\n");
+		// Block after the real rows. Only the signal, not a pipe closure or
+		// the safety deadline, can report that the page stopped the walk.
+		const bin = f.rel("git-hook"), wrapper = path.join(bin, "git");
+		write(wrapper, String.raw`#!/bin/bash
+case " $* " in *" --format=%H "*) ;; *) exec "$REAL_GIT" "$@" ;; esac
+mkfifo walk-gate || exit 1
+exec 3<>walk-gate
+trap 'printf stopped >walk-state; exit 0' TERM
+"$REAL_GIT" "$@" || exit 1
+read -r -t 10 line <&3
+exit 1
+`);
+		fs.chmodSync(wrapper, 0o755);
+		Object.assign(f.env, { REAL_GIT: Bun.which("git")!, PATH: `${bin}:${f.env.PATH}` });
+		expect(f.gitOk("policy", "log", "--before", cursor, "--limit", "1")).toMatchObject({ more: true, next: row });
+		expect(read(path.join(f.kit, "walk-state"))).toBe("stopped");
+	} finally { f.close(); }
+}, 120_000);
+
+test("one-row history pages list both sides of a merge", () => {
+	const f = history();
+	try {
+		const snapshot = path.join(f.kit, SNAPSHOT);
+		const commit = (n: number) => {
+			fs.chmodSync(snapshot, 0o644);
+			fs.writeFileSync(snapshot, `{"n": ${n}}\n`);
+			f.sh(["commit", "-q", "-a", "-m", `Kit: spheres file: step ${n}`]);
+		};
+		commit(1);
+		f.sh(["switch", "-q", "-c", "side"]);
+		commit(2);
+		f.sh(["switch", "-q", "main"]);
+		commit(3);
+		// The merge result differs from both parents, so Git keeps both sides in the history of the file.
+		f.sh(["merge", "-q", "-s", "ours", "--no-commit", "side"]);
+		commit(4);
+		type Page = { commits: { commit: string; subject: string }[]; more: boolean; next?: string };
+		const all = f.gitOk("policy", "log") as unknown as Page;
+		expect(all.commits.slice(0, 4).map(row => row.subject).sort()).toEqual([1, 2, 3, 4].map(n => `Kit: spheres file: step ${n}`));
+		const rows: string[] = [];
+		for (let next: string | undefined, more = true; more && rows.length <= all.commits.length;) {
+			const page = f.gitOk("policy", "log", ...(next ? ["--before", next] : []), "--limit", "1") as unknown as Page;
+			rows.push(...page.commits.map(row => row.commit));
+			({ next, more } = page);
+		}
+		expect(rows).toEqual(all.commits.map(row => row.commit));
 	} finally { f.close(); }
 }, 120_000);
 
@@ -730,19 +882,104 @@ test("Start again while history is on keeps the queue and makes no commit", () =
 	} finally { f.close(); }
 }, 120_000);
 
+for (const source of ["writer", "outside"])
+test(`Commit stays available to finish a ${source} policy commit after an index lock`, () => {
+	const f = history();
+	try {
+		const previous = f.committed(), next = withDeny(f.raw(), "one"), lock = path.join(f.kit, ".git/index.lock");
+		if (source === "writer") f.tsWrite(next);
+		else write(f.policy, JSON.stringify(next) + "\n");
+		const args = source === "writer" ? ["policy"] : ["outside", f.gitOk("outside").token!];
+		write(lock, "another command");
+		expect(f.kitGit(...args, "--yes").reply?.refused).toContain("Another Git command");
+		const published = f.sh(["rev-parse", "HEAD"]);
+		expect(f.committed()).toBe(read(f.policy));
+		expect(f.status().pending).toBe(1);
+		expect(f.kitGit("policy", "--yes").status).toBe(1);
+		expect(f.status().pending).toBe(1);
+		expect(read(lock)).toBe("another command");
+		fs.rmSync(lock);
+		f.sh(["switch", "-q", "-c", "other"]);
+		expect(f.status().pending).toBe(0);
+		expect(f.kitGit("policy", "--yes").reply?.refused).toContain("no longer on main");
+		expect(f.sh(["show", `:${SNAPSHOT}`])).toBe(previous);
+		expect(read(path.join(f.kit, SNAPSHOT))).toBe(previous);
+		f.sh(["switch", "-q", "main"]);
+		expect(f.status().pending).toBe(1);
+		expect(f.sweep().commits).toEqual([]);
+		expect(f.status().pending).toBe(0);
+		expect(f.sh(["rev-parse", "HEAD"])).toBe(published);
+		expect(read(path.join(f.kit, SNAPSHOT))).toBe(read(f.policy));
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
+	} finally { f.close(); }
+}, 120_000);
+
+test("an outside edit after a blocked sweep finishes both snapshot updates in order", () => {
+	const f = history();
+	try {
+		const lock = path.join(f.kit, ".git/index.lock");
+		f.tsWrite(withDeny(f.raw(), "one"));
+		write(lock, "another command");
+		expect(f.kitGit("policy", "--yes").status).toBe(1);
+		fs.rmSync(lock);
+		write(f.policy, JSON.stringify(withDeny(f.raw(), "two")) + "\n");
+		f.gitOk("outside", f.gitOk("outside").token!, "--yes");
+		expect(f.committed()).toBe(read(f.policy));
+		expect(read(path.join(f.kit, SNAPSHOT))).toBe(read(f.policy));
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
+		expect(f.status().pending).toBe(0);
+	} finally { f.close(); }
+}, 120_000);
+
+test("the sweep preserves an edit to the snapshot and retries the published commit after the edit moves away", () => {
+	const f = history();
+	try {
+		const previous = f.committed(), snapshot = path.join(f.kit, SNAPSHOT);
+		f.tsWrite(withDeny(f.raw(), "one"));
+		const done = hooked(f, ["git", "policy", "--yes"], "policy-sweep:ref",
+			`fs.rmSync(process.env.SNAPSHOT); fs.writeFileSync(process.env.SNAPSHOT, "editor")`, { SNAPSHOT: snapshot });
+		expect(done.status).toBe(1);
+		expect(done.reply.refused).toContain(SNAPSHOT);
+		expect(read(snapshot)).toBe("editor");
+		expect(f.sh(["show", `:${SNAPSHOT}`])).toBe(previous);
+		const published = f.sh(["rev-parse", "HEAD"]);
+		expect(f.committed()).toBe(read(f.policy));
+		fs.rmSync(snapshot);
+		expect(f.sweep().commits).toEqual([]);
+		expect(f.sh(["rev-parse", "HEAD"])).toBe(published);
+		expect(read(snapshot)).toBe(read(f.policy));
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
+		expect(f.images()).toEqual([]);
+	} finally { f.close(); }
+}, 120_000);
+
 test("the sweep stops when HEAD moves to another branch between two commits", () => {
 	const f = history();
 	try {
 		f.tsWrite(withDeny(f.raw(), "one"));
 		f.tsWrite(withDeny(f.raw(), "two"));
-		const start = f.sh(["rev-parse", "HEAD"]).trim();
+		const start = f.sh(["rev-parse", "HEAD"]).trim(), previous = f.committed();
 		const done = hooked(f, ["git", "policy", "--yes"], "policy-sweep:ref",
-			`Bun.spawnSync(["git", "switch", "-q", "-c", "other"], { cwd: process.env.KIT, env: process.env })`);
+			`Bun.spawnSync(["git", "switch", "-q", "-c", "other"], { cwd: process.env.KIT, env: process.env });
+			fs.rmSync(process.env.SNAPSHOT); fs.writeFileSync(process.env.SNAPSHOT, "editor")`, { SNAPSHOT: path.join(f.kit, SNAPSHOT) });
 		expect(done.status).toBe(0);
 		expect(f.sh(["rev-parse", "--abbrev-ref", "HEAD"]).trim()).toBe("other");
 		expect(f.sh(["rev-list", "--count", `${start}..main`]).trim()).toBe("1");
 		expect(f.sh(["rev-parse", "main"]).trim()).toBe(f.sh(["rev-parse", "other"]).trim());
-		expect(f.images()).toHaveLength(1);
+		expect(f.sh(["show", `:${SNAPSHOT}`])).toBe(previous);
+		expect(read(path.join(f.kit, SNAPSHOT))).toBe("editor");
+		expect(f.status().pending).toBe(0);
+		expect(f.kitGit("policy", "--yes").reply?.refused).toContain("no longer on main");
+		expect(read(path.join(f.kit, SNAPSHOT))).toBe("editor");
+		expect(f.sh(["show", `:${SNAPSHOT}`])).toBe(previous);
+		write(path.join(f.kit, SNAPSHOT), previous);
+		f.sh(["switch", "-q", "main"]);
+		expect(f.status().pending).toBe(1);
+		expect(f.sweep().commits).toHaveLength(1);
+		expect(f.sh(["rev-list", "--count", `${start}..main`]).trim()).toBe("2");
+		expect(read(path.join(f.kit, SNAPSHOT))).toBe(read(f.policy));
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
+		expect(f.images()).toEqual([]);
 	} finally { f.close(); }
 }, 120_000);
 

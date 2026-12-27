@@ -507,6 +507,9 @@ export function reverseRefusal(ctx: LocalState, scan: KitScan, j: Journal, steps
 
 /** The list members, a rule's too, the sphere files and source records: every file omp reads for an item. */
 export function loadStamp(scan: KitScan) {
+	const sources = projectSources(scan, projectFolders(scan));
+	// Two partial walks can look identical even when a source outside the walk changed.
+	if (sources.unverified) return;
 	const files: string[] = [];
 	const walk = (file: string) => {
 		const info = stat(file);
@@ -521,7 +524,7 @@ export function loadStamp(scan: KitScan) {
 		for (const name of [".gitignore", ".ignore"]) walk(path.join(dir, name));
 	const { policy, home } = scan;
 	return hash(JSON.stringify([policy.present && policy.raw, scan.items, scan.bundles.map(bundle => [bundle.path, bundle.kind]),
-		scan.baseline, projectSources(scan, projectFolders(scan)).stamps, installedOmpVersion(home) ?? null, files]));
+		scan.baseline, sources.stamps, installedOmpVersion(home) ?? null, files]));
 }
 
 /** What a history row names: the parts of the plan and request that the window words its line from. */
@@ -565,18 +568,19 @@ interface Tools {
 }
 
 /**
- * The changes that stopped part way, newest first: a change that is pending, or one whose Undo is. Recovery runs on the
- * change, also for its Undo. The caller holds the journal lock, so none of them is a write that still runs.
+ * Recovery runs on the change, also for its Undo. A child records Done or Keep before cleanup and the parent receipt.
+ * Until that receipt, its parent still needs recovery. The caller holds the journal lock, so no write still runs.
  */
 function stoppedChanges(all: Journal[]) {
 	const byId = new Map(all.map(j => [j.plan.id, j]));
 	const stopped = new Set<Journal>();
 	for (const j of all) {
-		if (j.phase !== "pending") continue;
 		const parent = j.parent ? byId.get(j.parent) : undefined;
-		stopped.add(parent?.undo === j.plan.id ? parent : j);
+		if (j.phase === "pending") stopped.add(parent?.undo === j.plan.id ? parent : j);
+		else if ((j.phase === "done" || j.phase === "kept") && parent?.phase === "done" && parent.undo === j.plan.id)
+			stopped.add(parent);
 	}
-	return [...stopped].sort((a, b) => when(b) - when(a));
+	return stopped;
 }
 
 /** Done changes that an Undo can still take back, newest first. */
@@ -588,8 +592,7 @@ function openChanges(all: Journal[]) {
 
 /** An unfinished change or Undo is recovered before anything else is undone. */
 export function pendingRecovery(all: Journal[]) {
-	const byId = new Map(all.map(j => [j.plan.id, j]));
-	return all.some(j => j.phase === "pending" || j.undo && byId.get(j.undo)?.phase === "pending");
+	return stoppedChanges(all).size > 0;
 }
 
 /** The open Deletes and Remove sources that this change would leave no Undo for, as surprise lines of its draft. */
@@ -609,15 +612,14 @@ export function blockedUndos(ctx: LocalState, plan: Pick<Plan, "op" | "steps" | 
  * stopped, the change or its Undo. `blocked` says why a row has no button. */
 export function recentChanges(ctx: LocalState, tools: Tools, managed?: string) {
 	const all = [...entries(ctx)];
-	const pending = pendingRecovery(all);
 	const stopped = stoppedChanges(all);
-	const rows: object[] = stopped.map(j => ({ ...describe(j), recover: j.phase === "pending" ? "apply" : "undo",
+	const rows: object[] = [...stopped].sort((a, b) => when(b) - when(a)).map(j => ({ ...describe(j), recover: j.phase === "pending" ? "apply" : "undo",
 		...(!tools.recovers(j) && { blocked: "managed", host: managed }) }));
 	for (const j of openChanges(all)) {
 		if (rows.length >= HISTORY_LIMIT) break;
-		if (stopped.includes(j)) continue;
+		if (stopped.has(j)) continue;
 		const row = describe(j);
-		if (pending) { rows.push({ ...row, blocked: "recovery" }); continue; }
+		if (stopped.size) { rows.push({ ...row, blocked: "recovery" }); continue; }
 		if (managed !== undefined) { rows.push({ ...row, blocked: "managed", host: managed }); continue; }
 		const { newest, conflict, related } = laterChange(ctx, j, all);
 		if (conflict) { rows.push({ ...row, blocked: "later", by: describe(conflict) }); continue; }

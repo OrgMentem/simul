@@ -172,6 +172,26 @@ test("a sphere's logo inside the moved folder keeps its file; another logo stays
 	expect(bare).toEqual({ name: "bare", projects_folder: path.join(f.to, "bare") });
 });
 
+test("a worktree repair preserves a pointer replaced after the temporary file syncs", () => {
+	f = fixture();
+	const { root, from } = f, wt = path.join(root, "linked"), pointer = path.join(wt, ".git");
+	repo(from);
+	git(from, "worktree", "add", "-qb", "linked", wt);
+	const plan = f.plan(), save = path.join(root, "save-pointer.ts"), outside = `gitdir: ${path.join(root, "other")}\n`;
+	put(`${pointer}.swp`, outside);
+	put(save, `const fs = require("node:fs"), wt = ${JSON.stringify(wt)}, pointer = ${JSON.stringify(pointer)};
+const sync = fs.fsyncSync;
+fs.fsyncSync = (fd: number) => {
+	sync(fd);
+	if (!fs.readdirSync(wt).some((name: string) => name.endsWith(".tmp"))) return;
+	fs.fsyncSync = sync;
+	fs.renameSync(pointer + ".swp", pointer);
+};`);
+	const result = f.apply(plan, "pointer-save", { BUN_OPTIONS: `--preload=${save}` });
+	expect(result.failed).toContainEqual({ id: `wt:${wt}`, why: `${pointer} changed during the write; nothing written` });
+	expect(fs.readFileSync(pointer, "utf8")).toBe(outside);
+});
+
 test("moving a linked checkout resumes its external backlink repair", () => {
 	f = fixture();
 	const primary = path.join(f.root, "primary");
@@ -613,6 +633,36 @@ test.each(["a missing plan", "a new parent folder"])("an unknown move that recov
 	expect(onward()).toBeNull();
 });
 
+test("a hard-linked spheres file names the hard link before the folder moves", () => {
+	f = fixture();
+	const { from, spheres, root } = f;
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } });
+	const other = path.join(root, "policy-copy");
+	fs.linkSync(spheres, other);
+	const plan = f.plan();
+	expect(plan.refuse).toContain(`${spheres} has other hard links`);
+	expect(f.apply(plan)).toMatchObject({ outcome: "refused", moved: false, refused: plan.refuse });
+	expect(fs.statSync(spheres).ino).toBe(fs.statSync(other).ino);
+	expect(f.callsCount()).toBe(0);
+});
+
+test("equal placement aliases move once in the first position; conflicting aliases stop the move", () => {
+	f = fixture();
+	const { from, to, spheres, root } = f, other = path.join(root, "other"), alias = path.join(root, "alias");
+	fs.symlinkSync(from, alias);
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work" }],
+		placements: { [alias]: "work", [other]: "work", [from]: "work" } };
+	put(spheres, { ...policy, placements: { ...policy.placements, [from]: null } });
+	const conflict = f.plan();
+	expect(conflict.refuse).toContain(alias);
+	expect(conflict.refuse).toContain(from);
+	expect(f.apply(conflict, "conflict")).toMatchObject({ outcome: "refused", moved: false });
+	expect(f.callsCount()).toBe(0);
+	put(spheres, policy);
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+	expect(Object.entries(JSON.parse(fs.readFileSync(spheres, "utf8")).placements)).toEqual([[to, "work"], [other, "work"]]);
+});
+
 test.each(["hand-owned file", "old placement"])("a spheres repair that cannot be written refuses the move before the rename: %s", state => {
 	f = fixture();
 	const { from, to, spheres } = f, hand = state === "hand-owned file";
@@ -628,6 +678,28 @@ test.each(["hand-owned file", "old placement"])("a spheres repair that cannot be
 	expect(f.apply(plan, "older")).toMatchObject({ outcome: "refused", moved: false, refused: why });
 	expect([fs.existsSync(from), f.callsCount()]).toEqual([true, 0]);
 	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(policy);
+});
+
+test("Retry accepts only a complete hand repair on a current plan and never writes the policy", () => {
+	f = fixture();
+	const { from, to, spheres } = f;
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" },
+		editors: { simul: { [`repo-out:${from}`]: true } } };
+	put(spheres, policy);
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "current"], f.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	const retry = () => f!.json<Result>(["apply", "--exec-id", "current", "--only", "spheres"]);
+	const partial = { ...policy, owner: "hand", placements: { [to]: "work" } };
+	for (const data of [{ ...policy, owner: "hand" }, partial]) {
+		put(spheres, data);
+		expect(retry()).toMatchObject({ failed: [{ id: "spheres" }], resume: { state: "blocked" } });
+		expect(fs.readFileSync(spheres, "utf8")).toBe(JSON.stringify(data));
+	}
+	const corrected = { ...partial, editors: { simul: { [`repo-out:${to}`]: true } } };
+	put(spheres, corrected);
+	const inode = fs.statSync(spheres).ino;
+	expect(retry()).toMatchObject({ failed: [], done: expect.arrayContaining(["spheres"]), resume: { state: "allowed" } });
+	expect(fs.statSync(spheres).ino).toBe(inode);
+	expect(fs.readFileSync(spheres, "utf8")).toBe(JSON.stringify(corrected));
 });
 
 test("Retry ends a move whose spheres conflict someone corrected by hand", () => {

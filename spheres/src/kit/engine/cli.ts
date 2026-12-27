@@ -17,7 +17,7 @@ import { checkStowLinks, stowArgs } from "../owners/stow";
 import { cleanLinkStage, equal, evidence, exists, FieldRefusal, hash, KitRefusal, matches, plainPath, readBytes, readText, real, refuse, renameNew, publishText, sameNode, stat, sync, under } from "./disk";
 import { buildPlan, checkExtraOwners, checkNewProject, ClaimedProjectsFolder, compareSetup, consentFolder, CopyPolicyEdit, folderOwnerChecks, trash, type ProjectKit, type Request, type Scan, type ScanOptions } from "./plan";
 import { folderReferences } from "./folders";
-import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, completedMove, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkReturnedFolder, checkedPatch, cleanHeldFolders, clearWriteScratch, completedMove, completedPatch, deploymentBytes, folderStillHeld, located, runStep, stepPaths, StepBuilder, type Plan, type Step } from "./steps";
 import { checkRuleEdit, document, editableFields, get, isRulePathFilter, parseKitJson, ruleRegex } from "./fields";
 import { isLink, sameInode } from "./folder-steps";
 import { checkHostOwners, ChezmoiOwnerRefusal, type HostOwnerCheck } from "../scan-owners";
@@ -342,8 +342,17 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 			persist();
 		}
 		checkpoint("pending");
+		let checkSetup = j.plan.op === "undo-setup-folder" && !configParents;
 		while (j.cursor < end) {
 			const i = j.cursor, step = protectLegacyRulePatch(j.plan, steps[i]), resumed = j.intent === i;
+			// Put back can start before the policy intent, or resume after the inverse policy receipt.
+			// Check the live file under its lock before moving the Shelf or removing any Kit folder.
+			if (checkSetup && step.type !== "patch" && step.type !== "deploy" && step.type !== "file") {
+				const home = os.homedir(), policy = readSpheresFile(ctx.policy, home);
+				if (policy.present ? kitFolderOf(policy, home) : policy.reason !== "no file")
+					refuse(`Cannot confirm that the spheres file no longer uses the Kit folder: ${ctx.policy}`, "Keep the disk as it is", "Open in editor");
+				checkSetup = false;
+			}
 			j.intent = i;
 			persist();
 			if (step.type === "check-staged") verify?.();
@@ -523,21 +532,35 @@ function rewindFolderIntent(ctx: LocalState, j: Journal, fd: number) {
 	const step = j.plan.steps[i];
 	if (step.type === "deploy" && deploymentRollback(j.plan.steps, j)) return;
 	checked(ctx, j, policyFd => {
-		const where = stepPaths(step).at(-1)!;
-		const temp = path.join(path.dirname(where), `.kit-write-${j.plan.id}-${i}`);
+		const temp = tempFor(j, step, i, ctx.dir);
+		let patch: Extract<Step, { type: "patch" }> | undefined;
+		if (step.type === "patch") {
+			if (j.plan.op !== "setup-folder" || step.format !== "policy") patch = completedPatch(step);
+			else if (!step.staged) {
+				// Before staging, unrelated editor settings need not match the plan.
+				// Still require the original fields: a legacy intent alone cannot prove publication.
+				plainPath(temp);
+				patch = completedPatch({ ...step, policyGuard: undefined });
+			} else if (sameInode(plainPath(temp), step.staged)) {
+				// Publication renames this inode. clearWriteScratch verifies its contents below.
+				plainPath(step.path);
+			} else patch = completedPatch(step);
+		}
 		const ran = step.type === "mkdir" ? step.created && sameInode(step.path, step.created)
 			: step.type === "stage-tree" ? step.staged && sameInode(step.to, step.staged)
 			: step.type === "publish-bundle" ? step.staged && sameInode(step.to, step.staged)
 			: step.type === "hold-original" || step.type === "move" ? sameInode(step.to, step.item)
 			: step.type === "link" ? stat(step.path)?.isSymbolicLink() && fs.readlinkSync(step.path) === step.target
-			: step.type === "patch" ? step.staged && sameInode(step.path, step.staged)
-			: step.type === "file" ? step.created && sameInode(step.path, step.created)
+			: step.type === "patch" ? patch !== undefined
+			: step.type === "file" ? exists(step.path)
 			: step.type === "deploy" ? step.expected !== undefined && stat(step.target)?.isFile() && hash(readBytes(step.target)) === step.expected
 			: step.type === "check-staged" ? false
 			: refuse("Finish the owner step before putting it back", "Finish");
 		if (ran) {
 			checkFolderOwners(ctx, j.plan.op, [step]);
-			j.inverse[i] = runStep(step, true, temp, policyFd === undefined ? [fd] : [fd, policyFd], () => {}, () => {});
+			j.inverse[i] = patch ?? runStep(step, true, temp, policyFd === undefined ? [fd] : [fd, policyFd], () => {}, () => {});
+			const next = j.plan.steps[i + 1];
+			if (patch?.deploy && next?.type === "deploy") next.expected = patch.deploy.before;
 			j.cursor++;
 		} else if (step.type === "hold-original" && step.link !== undefined && exists(step.to)) {
 			plainPath(path.dirname(step.to));
@@ -643,12 +666,15 @@ function checkHostLocal(ctx: LocalState, j: Journal) {
 	}
 }
 
-interface ReachProof { policy: Raw; bundles: ReadonlySet<string>; adoptions: ReadonlySet<string>; only?: string; project?: string }
+/** `adoptions` and `relocations`: the receipts that can need work. Kit reads no other journal. */
+interface ReachProof { policy: Raw; bundles: ReadonlySet<string>; adoptions: ReadonlySet<string>; relocations?: ReadonlySet<string>; only?: string; project?: string }
 
 /** A successful reach scan may remove only unchanged originals from completed adoptions. */
-export function checkRetained(profile: string, { policy, bundles, adoptions, only, project }: ReachProof) {
-	const ctx = localState(profile), closed: string[] = [];
-	const notices: { path: string; message: string }[] = [];
+export function checkRetained(profile: string, { policy, bundles, adoptions, relocations, only, project }: ReachProof) {
+	const closed: string[] = [], notices: { path: string; message: string }[] = [];
+	const receipts = only ? [only] : [...adoptions, ...relocations ?? []];
+	if (!receipts.length) return { notices, closed };
+	const ctx = localState(profile);
 	if (!stat(ctx.dir)) return { notices, closed };
 	let image: string | undefined;
 	try {
@@ -656,8 +682,9 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 			// Disposal deletes originals and moves the journal on: only the managing host does it. Checked under
 			// the journal lock, because a synced spheres file can hand the Kit to another host at any time.
 			if (managedOn(readSpheresFile(ctx.policy, os.homedir()), os.homedir()) !== undefined) return;
-			for (const j of entries(ctx)) {
-				if (only && j.plan.id !== only) continue;
+			for (const id of receipts) {
+				// The caller's snapshot is older than this lock: read each receipt again.
+				const j = load(ctx, id);
 				if ((j.plan.op !== "adopt-bundle" && !(j.plan.op === "setup-folder" && j.closed && j.plan.shelfRelocation)) || j.phase !== "done" || j.undo) continue;
 				if (j.plan.op === "adopt-bundle") {
 					if (j.closed) {
@@ -665,7 +692,7 @@ export function checkRetained(profile: string, { policy, bundles, adoptions, onl
 						if (only) notices.push(...(j.retained ?? []));
 						continue;
 					}
-					if (!adoptions.has(j.plan.id) || !j.plan.kitFolder || !bundles.has(j.plan.kitFolder.path)) continue;
+					if (!j.plan.kitFolder || !bundles.has(j.plan.kitFolder.path)) continue;
 					if (j.reachChecked && !only && (!project || j.checkedProject === project)) continue;
 				}
 				checked(ctx, j, () => {
@@ -911,7 +938,7 @@ function keepRecovery(ctx: LocalState, j: Journal) {
 }
 
 function recoveryView(ctx: LocalState, j: Journal) {
-	if (j.parent && (j.phase === "kept" || j.phase === "done" && j.plan.op === "restore-new-sphere-folders")) {
+	if (j.parent && (j.phase === "kept" || j.phase === "done")) {
 		const parent = load(ctx, j.parent);
 		if (parent.undo === j.plan.id && (parent.phase === "pending" || parent.phase === "done"))
 			return { ...show(j), phase: "pending", actions: [j.phase === "kept" ? "keep" : "finish"] };
@@ -1097,7 +1124,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"other-list": ["path", "name (for a file with multiple items)", "list", "action (add or remove; optional)", "spheres", "inProjects (project folders; optional)"],
 					"new-list": ["path", "name (for a file with multiple items)", "list", "restricted (optional)", "spheres", "inProjects (project folders; optional)"],
 					"setup-folder": ["destination (absolute path; optional)"],
-					"adopt-bundle": ["path", "name (for a path bundle; optional)", "alsoUse (optional)"],
+					"adopt-bundle": ["path", "name (optional)", "alsoUse (optional)"],
 					"init-existing": ["destination (absolute path)"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
 					"attach-bundle": ["destination (absolute path of a bundle Kit shows)", "spheres or inProjects (one absolute project path)",
@@ -1171,13 +1198,19 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 		/** An older open Delete or Remove source that the change would leave without Undo: its draft says so. */
 		const warnBlocked = (plan: Plan) => {
 			const lines = blockedUndos(ctx, plan);
-			if (lines.length) (plan.surprises ?? plan.warnings).push(...lines);
-			return plan;
+			if (!lines.length) return plan;
+			return plan.surprises ? { ...plan, surprises: plan.surprises.concat(lines) } : { ...plan, warnings: plan.warnings.concat(lines) };
+		};
+		// Source drafts already have a saved effect. Add the warning to the review only:
+		// Apply compares the source's own surprises with a fresh plan under the lock.
+		const sourceReview = (journal: Journal) => {
+			const plan = warnBlocked(journal.plan);
+			return plan === journal.plan ? journal : { ...journal, plan };
 		};
 		const run = (fd: number) => {
 			if (command === "source" && arg && choice && rest.length === 2) {
 				const result = sourceCommand(ctx, scanKit({ chezmoi: false }), arg, readArgument(choice), {
-					draft: show,
+					draft: journal => show(sourceReview(journal)),
 					apply(j) {
 						operation = j;
 						active = j.plan.id;
@@ -1187,7 +1220,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return { version: KIT_PROTOCOL, ...result };
 			}
 			if (command === "secret" && arg && choice && rest.length === 2) {
-				return { version: KIT_PROTOCOL, ...secretDraft(ctx, arg, readArgument(choice), choice === "-", plan => {
+				return { version: KIT_PROTOCOL, ...secretDraft(ctx, arg, readArgument(choice), choice === "-", draft => {
+					const plan = warnBlocked(draft);
 					const journal: Journal = { version: 1, host: ctx.host, plan, effect: hash(JSON.stringify(plan)), createdAt: Date.now(), phase: "planned", cursor: 0, inverse: [] };
 					save(journalPath(ctx, plan.id), journal);
 					return show(journal);
@@ -1370,7 +1404,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					// A reverse gesture stands for a new plan only while what decides loading is as the change left it.
 					if (gesture) {
 						const scan = scanKit({ chezmoi: false });
-						if (j.loads !== loadStamp(scan)) throw new ChangedSince("Something changed since that change");
+						if (!j.loads || j.loads !== loadStamp(scan)) throw new ChangedSince("Something changed since that change");
 						const why = reverseRefusal(ctx, scan, j, inverse(ctx, source).plan.steps);
 						if (why) throw new ChangedSince(why);
 					}
@@ -1500,6 +1534,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				return out;
 			}
 			catch (error) {
+				if (error instanceof SourceReview) throw new SourceReview(sourceReview(error.replacement));
 				if (requestToken && operation?.plan.op === "adopt-bundle" && !(error instanceof JournalBusy)) {
 					const undo = command === "undo" || command === "recover" && (choice === "put-back" || operation.undo);
 					recordAdoptionRefusal(ctx, operation.plan.id, requestToken, undo ? "undo" : "done", error instanceof Error ? error.message : String(error));

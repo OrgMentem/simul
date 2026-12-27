@@ -27,12 +27,16 @@ export interface RemoteChange extends Operand<{ file: string; parent: Identity; 
 	id: string; kind: "remote"; repo: string; name: string; dir: "fetch" | "push"; old: string; new: string;
 }
 export interface SphereOperands { placements: Record<string, unknown>; folders: Record<string, { projects_folder?: unknown; auto_adds?: unknown; bundles?: unknown; logo?: unknown }>;
+	/** Discovery choices under the source and destination, including their original spelling. */
+	choices?: Record<string, unknown>;
 	/** Project entries the move touches, keyed as the file spells them; absent when none. */
 	projects?: Record<string, unknown>;
 	/** Each adopted bundle's source, before and after, keyed by bundle name. */
 	adopted?: Record<string, { source?: unknown; attachment_base?: unknown }>; kit_folder?: string }
 export interface SpheresChange extends Operand<{ path: string; parent: Identity }, SphereOperands> {
 	id: "spheres"; kind: "spheres_file"; file: string; conflict?: string;
+	/** Choices outside the move before a dangling link can start resolving. */
+	otherChoices?: Record<string, unknown>;
 	/** The placements that the move removes. Only a journal of an older version names one. */
 	drops: { path: string; sphere: string }[];
 	bundlePaths?: { sphere: string; field: "bundles" | "add" | "remove" | "order" | "bundle_sources"; expected: unknown[]; desired: unknown[]; sphereId?: string; parentId?: string }[];
@@ -278,10 +282,12 @@ export const gitEnv = { ...process.env, GIT_OPTIONAL_LOCKS: "0", LC_ALL: "C" };
 for (const k of ["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS"])
 	delete gitEnv[k];
 
-export function requireParent(file: string, expected: Identity) {
+export function sameParent(file: string, expected: Identity) {
 	const parent = path.dirname(file);
-	if (canonicalPath(parent) !== parent || !sameIdentity(dirIdentity(parent), expected))
-		throw new Error(`${parent} no longer names the planned folder`);
+	return canonicalPath(parent) === parent && sameIdentity(dirIdentity(parent), expected);
+}
+export function requireParent(file: string, expected: Identity) {
+	if (!sameParent(file, expected)) throw new Error(`${path.dirname(file)} no longer names the planned folder`);
 }
 export function requireRegular(file: string) {
 	if (!lstat(file)?.isFile()) throw new Error(`${file} is no longer a regular file`);

@@ -308,10 +308,18 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 			const real = canonicalPath(root);
 			const bundle = addRoot(adoptedSources.get(real) ?? root, "sphere", sphere.name);
 			if (folder && root === path.join(folder, ".agents")) bundle.ownSphere = sphere.name;
-			if (configured && !bundle.managedSource && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root) {
-				bundle.adoptable = true;
-				const block = adoptBlock(root, home);
-				if (block) bundle.adoptBlock = block;
+			// Several spheres can name one bundle: probe it once.
+			if (configured && bundle.adoptable === undefined && !bundle.managedSource && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root) {
+				try {
+					const block = adoptBlock(root, home);
+					bundle.adoptable = true;
+					if (block) bundle.adoptBlock = block;
+				} catch (error) {
+					if (!(error as NodeJS.ErrnoException).code) throw error;
+					// Kit cannot offer this folder for Move to Kit; the other bundles still show.
+					bundle.adoptable = false;
+					notices.push({ path: root, message: "Cannot read folder" });
+				}
 			}
 		}
 	}
@@ -439,8 +447,27 @@ export function projectKit(kit: KitScan, project: string, plannedDirs?: Readonly
 		items: kit.items.filter(item => !item.bundle || visible.has(item.bundle) || bundles.has(canonicalPath(item.bundle))) };
 }
 
-export function sourceBundle(bundles: readonly KitBundle[], file: string): KitBundle | undefined {
+/** A sphere or a project uses this bundle, so its link to a file is an item of its own. */
+export const attachedBundle = (bundle: KitBundle) => bundle.kind === "sphere" && (bundle.spheres.length > 0 || bundle.projects !== undefined);
+
+/**
+ * The bundle of a file that omp found. `attached`: the real paths of the bundles that the checked project uses. A link
+ * from elsewhere into another sphere's bundle is not that bundle's item, but a path in an adopted bundle's old folder
+ * is still the Kit copy's.
+ */
+export function sourceBundle(kit: KitScan, file: string, attached: ReadonlySet<string>): KitBundle | undefined {
 	if (!path.isAbsolute(file)) return;
 	const real = canonicalPath(file);
-	return bundles.findLast(bundle => isUnder(file, bundle.path) || isUnder(real, canonicalPath(bundle.path)));
+	const found = kit.bundles.findLast(bundle => {
+		if (isUnder(file, bundle.path)) return true;
+		const root = canonicalPath(bundle.path);
+		return isUnder(file, root) || isUnder(real, root) && (!attachedBundle(bundle) || attached.has(root));
+	});
+	if (found) return found;
+	const folder = kitFolderOf(kit.policy, kit.home);
+	if (folder) for (const [name, { source }] of Object.entries(folder.bundles)) {
+		if (!isUnder(file, source) && !isUnder(file, canonicalPath(source))) continue;
+		const copy = canonicalPath(path.join(folder.path, "bundles", name));
+		if (isUnder(real, copy)) return kit.bundles.find(bundle => canonicalPath(bundle.path) === copy);
+	}
 }

@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { fixture, write } from "./kit-engine-fixture";
 
 type Git = { state: string; commit?: string; reason?: string; secrets?: { path: string; line: number; category: string; commit?: string }[]; notices?: string[] };
-type Reply = { id: string; effect: string; refused?: string; code?: string; git?: Git; secrets?: Git["secrets"]; push?: { reason: string; detail: string };
+type Reply = { id: string; effect: string; refused?: string; code?: string; git?: Git; notices?: string[]; secrets?: Git["secrets"]; push?: { reason: string; detail: string };
 	token?: string; files?: { path: string; change: string; kit?: string }[]; pending?: { id: string; review?: boolean }[]; settled?: string[]; ahead?: number; committed?: boolean };
 
 // A recognisable fixture token; it must never appear in a reply.
@@ -60,6 +60,104 @@ function repo(start = true) {
 	};
 	return { ...f, kit, file, sh, kitGit, gitOk: ok, edit, count, journalsWithoutToken, stored, journal, hostKey };
 }
+
+const ENGINE = path.join(import.meta.dir, "../src/kit/engine/cli.ts"), SCANNER = path.join(import.meta.dir, "../src/kit/scan.ts");
+/** Apply `draft` where the checkpoint `point` runs `hook` (JavaScript) instead of a stop, and Kit goes on: an editor's
+ * save at exactly that boundary. */
+function applyWith(f: ReturnType<typeof repo>, draft: { id: string; effect: string }, point: string, hook: string) {
+	const code = `import * as fs from "node:fs"; const kill = process.kill.bind(process); let fired = false;
+		process.kill = (pid, signal) => { if (pid === process.pid && signal === "SIGKILL") { if (!fired) { fired = true; eval(process.env.HOOK); } return true; } return kill(pid, signal); };
+		const {kitWriteCli} = await import(${JSON.stringify(ENGINE)}); const {scanKit,projectKit} = await import(${JSON.stringify(SCANNER)});
+		process.exit(kitWriteCli(process.argv.slice(1), scanKit, (scan,dir,planned,files,forecast)=>projectKit(scan,dir,planned,undefined,forecast==="init")));`;
+	const p = Bun.spawnSync([process.execPath, "-e", code, "--", "apply", draft.id, draft.effect, "--yes"],
+		{ env: { ...f.env, SIMUL_KIT_TEST_CRASH: point, HOOK: hook, FILE: f.file }, stdout: "pipe", stderr: "pipe" });
+	if (p.exitCode !== 0) throw new Error(`${p.stdout} ${p.stderr}`);
+	return JSON.parse(p.stdout.toString()) as Reply;
+}
+
+/** Run `body` with a `git` on PATH that first runs `script` (shell, in the Kit folder) when Kit updates a ref. */
+function beforeRefUpdate<T>(f: ReturnType<typeof repo>, script: string, body: () => T): T {
+	const bin = f.rel("git-hook"), wrapper = path.join(bin, "git"), real = Bun.which("git")!, saved = f.env.PATH;
+	write(wrapper, `#!/bin/sh\ncase " $* " in *" update-ref "*)\n${script.replaceAll("GIT", `'${real}'`)}\n;; esac\nexec '${real}' "$@"\n`);
+	fs.chmodSync(wrapper, 0o755);
+	f.env.PATH = `${bin}:${saved}`;
+	try { return body(); } finally { f.env.PATH = saved; }
+}
+
+for (const [when, point] of [["before Kit's write", "intent:0"], ["after Kit's write", "effect:0"]])
+test(`a body edit saved during an Apply, ${when}, stays out of its commit and in the file`, () => {
+	const f = repo();
+	try {
+		const draft = f.plan({ op: "edit", path: f.file, fields: { description: "Kit value" } });
+		const done = applyWith(f, draft, point, `fs.writeFileSync(process.env.FILE, fs.readFileSync(process.env.FILE, "utf8").replace("Body line 12", "Editor line"))`);
+		expect(done.git?.state).toBe("committed");
+		const live = fs.readFileSync(f.file, "utf8");
+		expect(live).toContain("Kit value");
+		expect(live).toContain("Editor line");
+		const committed = live.replace("Editor line", "Body line 12");
+		expect(f.sh(["show", `HEAD:${ITEM}`])).toBe(committed);
+		expect(f.sh(["show", `:${ITEM}`])).toBe(committed);
+		expect(f.gitOk("outside").files).toEqual([{ path: ITEM, change: "changed" }]);
+	} finally { f.close(); }
+});
+
+test("a switch to another branch just before the ref update never moves that branch or its staging area", () => {
+	const f = repo();
+	try {
+		const old = f.sh(["rev-parse", "main"]).trim();
+		const done = beforeRefUpdate(f, "GIT switch -q -c other", () => f.edit("Kit value"));
+		expect(done.git?.state).toBe("committed");
+		expect(done.git?.notices?.join(" ")).toMatch(/no longer on main/);
+		expect(f.sh(["symbolic-ref", "HEAD"]).trim()).toBe("refs/heads/other");
+		expect(f.sh(["rev-parse", "other"]).trim()).toBe(old);
+		expect(f.sh(["rev-parse", "main"]).trim()).toBe(done.git!.commit!);
+		expect(f.sh(["rev-parse", "main^"]).trim()).toBe(old);
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
+		expect(fs.readFileSync(f.file, "utf8")).toContain("Kit value");
+	} finally { f.close(); }
+});
+
+test("a policy commit stays on the reviewed branch and leaves the other branch's snapshot and index alone", () => {
+	const f = repo();
+	try {
+		const snapshot = "policy/spheres.json", old = f.sh(["rev-parse", "main"]).trim();
+		const previous = f.sh(["show", `main:${snapshot}`]);
+		fs.appendFileSync(f.policy, "\n");
+		const outside = f.gitOk("outside");
+		const done = beforeRefUpdate(f, `GIT switch -q -c other && rm ${snapshot} && echo editor > ${snapshot}`,
+			() => f.gitOk("outside", outside.token!, "--yes"));
+		expect(f.sh(["rev-parse", "--abbrev-ref", "HEAD"]).trim()).toBe("other");
+		expect(f.sh(["rev-parse", "other"]).trim()).toBe(old);
+		expect(f.sh(["rev-parse", "main^"]).trim()).toBe(old);
+		expect(f.sh(["show", `main:${snapshot}`])).toBe(`${previous}\n`);
+		expect(f.sh(["show", `:${snapshot}`])).toBe(previous);
+		expect(fs.readFileSync(path.join(f.kit, snapshot), "utf8")).toBe("editor\n");
+		expect(done.files).toContainEqual(expect.objectContaining({ path: snapshot }));
+		expect(done.notices?.join(" ")).toContain("no longer on main");
+		expect(f.kitGit("policy", "--yes").reply?.refused).toContain("no longer on main");
+		expect(fs.readFileSync(path.join(f.kit, snapshot), "utf8")).toBe("editor\n");
+		expect(f.sh(["show", `:${snapshot}`])).toBe(previous);
+	} finally { f.close(); }
+});
+
+test("a staging area that Kit cannot repair twice is repaired by the next retry, without another commit", () => {
+	const f = repo();
+	try {
+		const before = f.count(), index = path.join(f.kit, ".git/index");
+		// From the ref update on, the index is a link to itself: Kit cannot copy it.
+		const done = beforeRefUpdate(f, "mv .git/index .git/index.saved && ln -s index .git/index", () => f.edit("Kit value"));
+		expect(done.git?.state).toBe("not-committed");
+		const commit = f.sh(["rev-parse", "HEAD"]).trim();
+		expect(f.count()).toBe(before + 1);
+		expect(f.kitGit("retry", done.id, "--yes").status).toBe(1);
+		fs.rmSync(index);
+		fs.renameSync(`${index}.saved`, index);
+		expect(f.sh(["diff", "--cached", "--name-only"]).trim()).toBe(ITEM);
+		expect(f.gitOk("retry", done.id, "--yes").git).toMatchObject({ state: "committed", commit });
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
+		expect(f.count()).toBe(before + 1);
+	} finally { f.close(); }
+});
 
 test("an Apply commits only Kit's change and keeps staged and unstaged changes in the same file", () => {
 	const f = repo();
@@ -434,10 +532,16 @@ test("Kit clears its own index lock left by a stopped Kit process, and never ano
 		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
 		write(lock, "written by another Git\n");
 		const other = f.edit("Beside a foreign lock");
-		expect(other.git?.state).toBe("committed");
-		expect(other.git?.notices?.join(" ")).toMatch(/Another Git command/);
+		expect(other.git?.state).toBe("not-committed");
+		expect(other.git?.reason).toMatch(/Another Git command/);
+		const commit = f.sh(["rev-parse", "HEAD"]).trim();
+		expect(f.sh(["show", `HEAD:${ITEM}`])).toContain("Beside a foreign lock");
+		expect(f.kitGit("retry", other.id, "--yes").status).toBe(1);
 		expect(fs.readFileSync(lock, "utf8")).toBe("written by another Git\n");
 		fs.rmSync(lock);
+		expect(f.gitOk("retry", other.id, "--yes").git).toMatchObject({ state: "committed", commit });
+		expect(f.sh(["rev-parse", "HEAD"]).trim()).toBe(commit);
+		expect(f.sh(["diff", "--cached", "--name-only"])).toBe("");
 	} finally { f.close(); }
 });
 
@@ -530,7 +634,7 @@ test("an Apply that stopped before its steps and finished later is not committed
 	} finally { f.close(); }
 });
 
-test("a commit moves the branch through Git's HEAD check, and leaves no Kit lock files", () => {
+test("a commit moves the checked-out branch, and leaves no Kit lock files", () => {
 	const f = repo();
 	try {
 		write(path.join(f.kit, ".git/kit-lock-stopped"), "kit:999999:0b7c6d1e-1111-4222-8333-944455556666\n");

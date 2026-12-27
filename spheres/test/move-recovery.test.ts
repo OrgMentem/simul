@@ -232,6 +232,28 @@ test("The ordinary receipt still permits recovery without any session evidence",
 	expect(d.callsCount()).toBe(1);
 });
 
+test.each(["missing folder", "replacement parent"])("An earlier move receipt does not permit repairs or resume with a %s", change => {
+	const d = f = fixture(), link = start(d, "after:omp");
+	const parent = path.dirname(d.to), saved = path.join(d.root, "saved");
+	if (change === "missing folder") fs.renameSync(d.to, saved);
+	else {
+		fs.renameSync(parent, saved);
+		fs.mkdirSync(parent);
+		fs.renameSync(path.join(saved, path.basename(d.to)), d.to);
+	}
+	expect(d.json(command)).toMatchObject({ outcome: "success", failed: [{ id: `link:${link}` }], resume: { state: "blocked" } });
+	expect(fs.readlinkSync(link)).toBe(d.from);
+	if (change === "missing folder") fs.renameSync(saved, d.to);
+	else {
+		fs.renameSync(d.to, path.join(saved, path.basename(d.to)));
+		fs.rmdirSync(parent);
+		fs.renameSync(saved, parent);
+	}
+	expect(d.json(["apply", "--exec-id", "recovery", "--only", `link:${link}`])).toMatchObject({ failed: [], resume: { state: "allowed" } });
+	expect(fs.readlinkSync(link)).toBe(d.to);
+	expect(d.callsCount()).toBe(1);
+});
+
 test("Confirmation cannot substitute for the original folder", () => {
 	const d = f = fixture(), link = start(d, "after-side-effect:omp");
 	const review = d.json<Result>(command);
@@ -271,6 +293,27 @@ test.each(["prepared", "written", "written then prepared"].flatMap(kills => [fal
 		// The setup's Undo refuses an edited spheres file, after any move.
 		if (!edit) expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
 	});
+
+test("A closed Kit setup keeps both old placements without blocking a move or another Undo", () => {
+	const d = f = fixture(), kit = kitCommand(d);
+	const placements = { [d.from]: "work", [d.to]: "other" };
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }, { name: "other" }], placements });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	kit(["done", setup.id, "--yes"]);
+	expect(d.plan().refuse).toBe(`A placement already names ${d.to}`);
+	const live = JSON.parse(fs.readFileSync(d.spheres, "utf8"));
+	delete live.placements[d.to];
+	put(d.spheres, live);
+	const bundle = kit(["plan", "-"], { op: "new-bundle", name: "library", spheres: ["work"] });
+	kit(["apply", bundle.id, bundle.effect, "--yes"]);
+	expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
+	const saved = JSON.parse(fs.readFileSync(path.join(d.home, "state/simul/kit-journal", `${setup.id}.json`), "utf8"));
+	const patch = saved.inverse.find((step: { type: string } | null) => step?.type === "patch");
+	expect(JSON.parse(patch.exact.text).placements).toEqual(placements);
+	expect(kit(["undo", bundle.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).placements).toEqual({ [d.to]: "work" });
+});
 
 test("Retry finishes a move that an edit after a prepared Kit receipt left failed", () => {
 	const d = f = fixture(), kit = kitCommand(d), id = "recovery";

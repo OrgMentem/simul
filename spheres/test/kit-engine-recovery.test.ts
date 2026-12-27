@@ -677,6 +677,23 @@ test("The first sphere can recover before publication and Undo removes the new f
 	} finally { f.close(); }
 });
 
+test.each(["intent", "prepared"])("Finish cannot claim a matching description an editor saved after %s", point => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item", "Original");
+		const draft = f.plan({ op: "edit", path: file, fields: { description: "Matching edit" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `${point}:0`).crash).toBe("SIGKILL");
+		const saved = read(file).replace("description: Original", 'description: "Matching edit"');
+		write(file, saved);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		f.refuse(["undo", draft.id, "--yes"], /not ready for Undo/);
+		expect(f.ok(["recover", draft.id, "keep", "--yes"]).phase).toBe("kept");
+		expect(f.ok(["history"]).entries).toEqual([]);
+		expect(read(file)).toBe(saved);
+	} finally { f.close(); }
+});
+
 test("A save between field staging and publish does not overwrite either writer", () => {
 	for (const key of ["other", "description"]) {
 		const f = fixture();

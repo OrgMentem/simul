@@ -284,6 +284,134 @@ test("moving a Kit bundle refuses the full copy bridge before staging but admits
 	expect(fs.existsSync(from)).toBe(false);
 });
 
+test("setup Undo keeps a placement whose dangling link starts resolving during the move", () => {
+	f = fixture();
+	const { from, to, spheres, root } = f, alias = path.join(root, "future");
+	fs.symlinkSync(to, alias);
+	const choices = { [`repo-out:${alias}`]: true, [`repo-in:${from}`]: true };
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work", [alias]: "work" },
+		editors: { simul: choices } });
+	const kit = kitCommand(f), setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const id = "future-link";
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", id], f.plan(), { SIMUL_MOVE_TEST_CRASH: "prepared:kit-receipt" }).signal).toBe("SIGKILL");
+	expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+	expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({ [to]: "work", [alias]: "work" });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).editors.simul).toEqual({ [`repo-out:${alias}`]: true, [`repo-in:${to}`]: true });
+});
+
+test("Recover preserves the old Discovery keys in a prepared setup receipt", () => {
+	const d = f = fixture(), kit = kitCommand(d), id = "legacy-choices";
+	const choice = `repo-out:${d.from}`;
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [d.from]: "work" },
+		editors: { simul: { [choice]: true } } });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	// The choice survives only in the receipt. The current policy can still pass the pre-move review.
+	const live = JSON.parse(fs.readFileSync(d.spheres, "utf8"));
+	delete live.editors.simul[choice];
+	put(d.spheres, live);
+	const plan = d.plan(), change = plan.changes.find(row => row.kind === "spheres_file")!;
+	delete change.kit!.receiptAliases;
+	delete change.expected.choices;
+	delete change.desired.choices;
+	plan.id = digest(plan);
+	expect(d.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: "prepared:kit-receipt" }).signal).toBe("SIGKILL");
+	expect(d.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+	const saved = JSON.parse(fs.readFileSync(path.join(d.home, "state/simul/kit-journal", `${setup.id}.json`), "utf8"));
+	const patch = saved.inverse.find((step: { type: string } | null) => step?.type === "patch");
+	const policy = JSON.parse(patch.exact.text);
+	expect(policy.placements).toEqual({ [d.to]: "work" });
+	expect(policy.editors.simul).toEqual({ [choice]: true });
+});
+
+test("Recover finishes a setup receipt from a plan without alias or Discovery snapshots", () => {
+	f = fixture();
+	const { from, to, spheres } = f;
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } });
+	const kit = kitCommand(f), setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const plan = f.plan(), change = plan.changes.find(row => row.kind === "spheres_file")!;
+	delete change.kit!.receiptAliases;
+	delete change.expected.choices;
+	delete change.desired.choices;
+	plan.id = digest(plan);
+	const id = "older-setup";
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: "prepared:kit-receipt" }).signal).toBe("SIGKILL");
+	expect(f.json(["recover", "--exec-id", id])).toMatchObject({ outcome: "success", failed: [] });
+	expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8")).placements).toEqual({ [to]: "work" });
+});
+
+test("setup Undo keeps placement order and Discovery choices after a move", () => {
+	f = fixture();
+	const { from, to, spheres, root } = f, other = path.join(root, "other");
+	const choices = { [`repo-out:${from}`]: true, [`repo-in:${from}/nested`]: true,
+		[`repo-in:${from}/hidden`]: true, [`repo-out:${other}`]: true, [`repo-out:${to}/hidden`]: true };
+	put(spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }],
+		placements: { [from]: "work", [other]: "work" }, editors: { simul: choices } });
+	const kit = kitCommand(f), setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
+	const moved = () => {
+		const policy = JSON.parse(fs.readFileSync(spheres, "utf8"));
+		expect(Object.entries(policy.placements)).toEqual([[to, "work"], [other, "work"]]);
+		expect(Object.entries(policy.editors.simul).filter(([key]) => key.startsWith("repo-"))).toEqual([
+			[`repo-out:${to}`, true], [`repo-in:${to}/nested`, true], [`repo-out:${other}`, true], [`repo-out:${to}/hidden`, true],
+		]);
+	};
+	moved();
+	expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
+	moved();
+});
+
+test("Retry preserves a first Discovery choice saved after a placement move", () => {
+	f = fixture();
+	const { from, spheres } = f;
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work" }], placements: { [from]: "work" } };
+	put(spheres, policy);
+	const plan = f.plan();
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "first-choice"], plan, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	const outside = { ...policy, editors: { simul: { [`repo-out:${from}`]: true } } };
+	put(spheres, outside);
+	expect(f.apply(plan, "first-choice", {}, ["spheres"])).toMatchObject({ failed: [{ id: "spheres" }], resume: { state: "blocked" } });
+	expect(fs.readFileSync(spheres, "utf8")).toBe(JSON.stringify(outside));
+});
+
+test("a new destination choice after rename stops a choice-only repair", () => {
+	f = fixture();
+	const { from, to, spheres } = f;
+	const policy = { version: 2, owner: "tools", spheres: [], editors: { simul: { [`repo-out:${from}`]: true } } };
+	put(spheres, policy);
+	const plan = f.plan();
+	expect(f.cmd(["apply", "--plan", "-", "--exec-id", "choice"], plan, { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	policy.editors.simul[`repo-in:${to}`] = true;
+	put(spheres, policy);
+	expect(f.apply(plan, "choice", {}, ["spheres"])).toMatchObject({ failed: [{ id: "spheres" }] });
+	expect(JSON.parse(fs.readFileSync(spheres, "utf8"))).toEqual(policy);
+});
+
+test("Setup Undo keeps moved Discovery choices in order and respects a destination choice", () => {
+	const d = f = fixture(), kit = kitCommand(d);
+	const choices = (dir: string) => ({
+		[`repo-in:${dir}/active`]: true, note: d.from, [`repo-out:${dir}/hidden`]: true,
+		[`repo-out:${d.to}/kept`]: true,
+	});
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work" }],
+		editors: { simul: { [`repo-in:${d.from}/kept`]: true, ...choices(d.from) } } });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
+	const moved = JSON.parse(fs.readFileSync(d.spheres, "utf8")).editors.simul;
+	expect(moved).toMatchObject(choices(d.to));
+	expect(moved[`repo-in:${d.to}/kept`]).toBeUndefined();
+	expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
+	const kept = JSON.parse(fs.readFileSync(d.spheres, "utf8")).editors.simul;
+	expect(kept).toEqual(choices(d.to));
+	expect(Object.keys(kept)).toEqual(Object.keys(choices(d.to)));
+});
+
 test("Undo of a bundle attach drops the moved path after a folder move", () => {
 	f = fixture();
 	put(f.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: f.from }] });

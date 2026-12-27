@@ -308,6 +308,42 @@ test("A same-name skill clash reports the loaded bundle and can change the winne
 	// Two installs and three omp sessions. Measured 6.7-16.8 s alone at load average 45-176.
 }, 240_000);
 
+test("A skill copy turned off in its file is no clash", () => {
+	const f = sourceFixture();
+	try {
+		const first = f.install(f.remote("first", "First bundle.").url, ["a"]);
+		const second = f.install(f.remote("second", "Second bundle.").url, ["a"]);
+		const clash = () => f.list().notices.find(notice => notice.kind === "clash" && notice.name === skillName);
+		const notice = clash();
+		const winner = [first, second].find(source => source.bundle === notice?.winner);
+		if (!notice || !winner) throw new Error("The two copies did not clash");
+		const file = skillFile(winner), text = read(file);
+		write(file, text.replace("description:", "enabled: false\ndescription:"));
+		expect(clash()).toBeUndefined();
+		const stale = f.run(["source", notice.action.verb, "-", "--json"], notice.action.request);
+		expect(JSON.parse(stale.stdout).refused).toMatch(/clash changed/);
+		write(file, text);
+		expect(clash()).toMatchObject({ winner: notice.winner, other: notice.other });
+	} finally { f.close(); }
+});
+
+test("A bundle copy turned off in its file does not stop a clash change between the copies that load", () => {
+	const f = sourceFixture();
+	try {
+		const off = skill(f.a, skillName, "Off in its file.");
+		write(off, read(off).replace("description:", "enabled: false\ndescription:"));
+		skill(f.env.PI_CODING_AGENT_DIR, skillName, "Global skill.");
+		const installed = f.install(f.remote().url, ["a"]);
+		const clashes = () => f.list().notices.filter(notice => notice.kind === "clash" && notice.sphere === "a" && notice.name === skillName);
+		const [notice, ...rest] = clashes();
+		expect(rest).toEqual([]);
+		expect(notice).toMatchObject({ winner: installed.bundle, other: f.env.PI_CODING_AGENT_DIR });
+		const { draft } = f.source<{ draft: SourceDraft }>(notice.action.verb, notice.action.request);
+		f.apply(draft);
+		expect(clashes()).toEqual([]);
+	} finally { f.close(); }
+});
+
 test("A clash with a global skill can make it win in just one sphere", async () => {
 	const f = sourceFixture();
 	try {

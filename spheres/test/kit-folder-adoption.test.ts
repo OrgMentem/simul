@@ -361,6 +361,40 @@ test("A refused adoption leaves the source and policy as they were", () => {
 	} finally { f.close(); }
 });
 
+test("An own bundle can use a free Kit name without taking the existing bundle or losing its sphere", () => {
+	const f = layout();
+	try {
+		const other = skill(f.a, "existing"), bytes = read(other), original = read(f.file);
+		f.grant(f.a);
+		f.applyPlan(f.plan({ op: "setup-folder" }));
+		f.applyPlan(f.plan({ op: "adopt-bundle", path: f.a }));
+		const before = read(f.policy), existing = fs.realpathSync(other);
+		expect(existing).toBe(path.join(f.destination, "skills/existing/SKILL.md"));
+		const request = { op: "adopt-bundle", path: f.own };
+		expect(f.refuse(["plan", "-"], /already in use/, request)).toMatchObject({ field: "name" });
+		f.refuse(["plan", "-"], /sphere.*changed/, { ...request, ownSphere: "old", name: "alternate" });
+		const draft = f.plan({ ...request, ownSphere: "a", name: "alternate" });
+		const dest = f.rel("config/simul/kit/bundles/alternate");
+		expect(draft.kitFolder?.path).toBe(dest);
+		expect(read(f.policy)).toBe(before);
+		f.applyPlan(draft);
+		const records = JSON.parse(read(f.policy)).editors.simul.adopted_bundles;
+		expect(records.a).toEqual(JSON.parse(before).editors.simul.adopted_bundles.a);
+		expect(records.alternate).toMatchObject({ sphere: "a", source: "~/ap/.agents" });
+		expect(fs.realpathSync(f.file)).toBe(path.join(dest, "skills/item/SKILL.md"));
+		expect(fs.realpathSync(f.rel("config/simul/kit/bundles/.attach/alternate/.agents"))).toBe(dest);
+		expect(kitPlan(parseSpheresFile(read(f.policy), f.root), f.root, f.aProject, { read: () => undefined, refuse: () => null }).bundles)
+			.toEqual([f.own, dest, f.destination]);
+		f.undo(draft);
+		expect(read(f.policy)).toBe(before);
+		expect(fs.existsSync(dest)).toBe(false);
+		expect(fs.realpathSync(f.file)).toBe(f.file);
+		expect(read(f.file)).toBe(original);
+		expect(fs.realpathSync(other)).toBe(existing);
+		expect(read(existing)).toBe(bytes);
+	} finally { f.close(); }
+});
+
 test("An occupied basename attachment blocks adoption without touching the store or source", () => {
 	const f = layout();
 	try {

@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
 import { canonicalPath } from "../anchors.ts";
-import { Budget, canonicalJSON, cmp, envPath, home, rebase, syncFile, type Manual, type ProviderChange, type ProviderEdit, type MoveProvider, type Plan } from "./common.ts";
+import { Budget, canonicalJSON, cmp, envPath, home, lstat, rebase, syncFile, type Manual, type ProviderChange, type ProviderEdit, type MoveProvider, type Plan } from "./common.ts";
 
 const describe = { simul_layer: 1, dirs: [], forge: [] };
 const maxAnswer = 1024 * 1024;
@@ -164,11 +164,15 @@ export async function runProviderPhase(input: PhaseRequest) {
 		const budget = new Budget(Math.max(0, input.deadline - Date.now()));
 		if (!budget.left) throw new ProviderTimeout();
 		pinnedProgram(input.program, budget);
-		const { move } = input.request as { move: { phase: string; changes?: { file: string }[] } };
+		const { move } = input.request as { move: { phase: string; from: string; to: string; changes?: { file: string }[] } };
 		if (move.phase === "apply" && move.changes) {
 			for (const { file } of move.changes) {
-				try { if (canonicalPath(file) === file) continue; } catch { /* cannot prove the file */ }
-				throw new Error(`${file} is not the file you approved; Simul did not run the batch`);
+				// The request keeps the planned name, but the provider opens the file at its new path.
+				const target = rebase(file, move.from, move.to);
+				try {
+					if (!lstat(target)?.isSymbolicLink() && canonicalPath(target) === target) continue;
+				} catch { /* cannot prove the file */ }
+				throw new Error(`${target} is not the file you approved; Simul did not run the batch`);
 			}
 		}
 		return await invokeChecked(input.program, input.request, budget);

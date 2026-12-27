@@ -72,6 +72,36 @@ test("A sphere link that is not valid is named as such", () => {
 	} finally { f.close(); }
 });
 
+test.each(["sphere", "placement", "project entry", "roster"])("Setup warns before it prevents a project move (%s)", source => {
+	const f = fixture();
+	try {
+		const project = source === "sphere" ? f.aProject : f.rel("outside");
+		fs.mkdirSync(project, { recursive: true });
+		const policy = JSON.parse(read(f.policy));
+		if (source === "placement") policy.placements = { [project]: "a" };
+		if (source === "project entry") policy.projects = { [project]: { deny: [] } };
+		json(f.policy, policy);
+		f.grant(project);
+		const destination = path.join(project, "kit"), before = read(f.policy);
+		const draft = f.ok(["plan", "-", `--direct=${randomUUID()}`, "--yes"], {
+			op: "setup-folder", destination, ...(source === "roster" && { projects: [project] }),
+		});
+		expect(draft.phase).toBe("planned");
+		const warning = draft.warnings.find(line => line.includes(project) && /cannot move.*Kit folder/.test(line));
+		expect(warning).toBeDefined();
+		expect(draft.surprises).toContain(warning);
+		expect(read(f.policy)).toBe(before);
+		expect(fs.existsSync(destination)).toBe(false);
+		if (source === "sphere") {
+			f.ok(["apply", draft.id, draft.effect, "--yes"]);
+			expect(fs.statSync(path.join(destination, "shelf")).isDirectory()).toBe(true);
+			f.undo(draft);
+			expect(read(f.policy)).toBe(before);
+			expect(fs.existsSync(destination)).toBe(false);
+		}
+	} finally { f.close(); }
+});
+
 test("Before setup, Kit shows the Shelf the writer uses", () => {
 	const f = fixture();
 	try {
@@ -272,6 +302,85 @@ for (const choice of choices) for (const point of ["scratch-allocated", "scratch
 			f.undo(draft);
 		}
 		expect(fs.readdirSync(config).sort()).toEqual(before);
+	} finally { f.close(); }
+});
+
+test.each(["intent", "scratch-allocated", "scratch", "scratch-written", "prepared"])("Put back discards an unpublished setup patch at %s and keeps a later editor setting", point => {
+	const f = fixture();
+	try {
+		const original = skill(f.shelf, "unpublished"), bytes = read(original);
+		const draft = f.plan({ op: "setup-folder" });
+		const index = draft.steps.findIndex(step => step.type === "patch" && step.paths[0] === f.policy);
+		expect(index).toBeGreaterThan(-1);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `${point}:${index}`).crash).toBe("SIGKILL");
+		const temp = path.join(path.dirname(f.policy), `.kit-write-${draft.id}-${index}`);
+		if (point === "prepared") expect(JSON.parse(read(temp)).editors.simul.kit_folder).toBe("~/config/simul/kit");
+		json(f.policy, { ...JSON.parse(read(f.policy)), editors: { simul: { last: "b" } } });
+		const edited = read(f.policy);
+		f.ok(["recover", draft.id, "put-back", "--yes"]);
+		expect(read(f.policy)).toBe(edited);
+		expect(read(original)).toBe(bytes);
+		expect(fs.existsSync(temp)).toBe(false);
+		expect(fs.existsSync(f.rel("config/simul/kit"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Put back refuses a published setup policy without a staged inode in a legacy journal", () => {
+	const f = fixture();
+	try {
+		const original = skill(f.shelf, "legacy"), bytes = read(original);
+		const draft = f.plan({ op: "setup-folder" });
+		const index = draft.steps.findIndex(step => step.type === "patch" && step.paths[0] === f.policy);
+		expect(index).toBeGreaterThan(-1);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `effect:${index}`).crash).toBe("SIGKILL");
+		const file = f.rel(`state/simul/kit-journal/${draft.id}.json`), journal = JSON.parse(read(file));
+		delete journal.plan.steps[index].staged;
+		delete journal.plan.steps[index].scratch;
+		json(file, journal);
+		const published = read(f.policy);
+		f.refuse(["recover", draft.id, "put-back", "--yes"], /disk does not match/);
+		expect(read(f.policy)).toBe(published);
+		expect(read(f.rel("config/simul/kit/shelf", path.relative(f.shelf, original)))).toBe(bytes);
+		expect(f.ok(["recover", draft.id]).phase).toBe("pending");
+	} finally { f.close(); }
+});
+
+test.each(["patch", "file"])("Put back preserves the Kit folder when an editor replaces the published policy before its %s receipt", type => {
+	const f = fixture();
+	try {
+		if (type === "file") fs.unlinkSync(f.policy);
+		const original = skill(f.shelf, "kept"), bytes = read(original);
+		const draft = f.plan({ op: "setup-folder" });
+		const index = draft.steps.findIndex(step => step.type === type && step.paths[0] === f.policy);
+		expect(index).toBeGreaterThan(-1);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, `effect:${index}`).crash).toBe("SIGKILL");
+		const published = read(f.policy);
+		expect(JSON.parse(published).editors.simul.kit_folder).toBe("~/config/simul/kit");
+		fs.renameSync(write(`${f.policy}.editor`, published), f.policy);
+		f.refuse(["recover", draft.id, "put-back", "--yes"], /disk does not match/);
+		expect(read(f.policy)).toBe(published);
+		expect(read(f.rel("config/simul/kit/shelf", path.relative(f.shelf, original)))).toBe(bytes);
+		expect(fs.existsSync(original)).toBe(false);
+		expect(f.ok(["recover", draft.id]).phase).toBe("pending");
+	} finally { f.close(); }
+});
+
+test("Finish Undo checks the live Kit path again after the policy receipt", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "setup-folder" });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const published = read(f.policy);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "receipt:0").crash).toBe("SIGKILL");
+		const restored = read(f.policy);
+		expect(JSON.parse(restored).editors?.simul?.kit_folder).toBeUndefined();
+		fs.renameSync(write(`${f.policy}.editor`, published), f.policy);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /still uses|no longer uses/);
+		expect(read(f.policy)).toBe(published);
+		expect(fs.statSync(f.rel("config/simul/kit/shelf")).isDirectory()).toBe(true);
+		write(f.policy, restored);
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		expect(fs.existsSync(f.rel("config/simul/kit"))).toBe(false);
 	} finally { f.close(); }
 });
 

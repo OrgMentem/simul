@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { canonicalPath } from "../anchors";
 import { ompLogLocations } from "../move/common";
 import { isMap } from "../spheres-file";
 import { itemNotice } from "./proactive";
@@ -46,22 +47,32 @@ function* logs() {
 }
 
 export function mcpStartupNotices(scan: KitScan) {
-	const servers = scan.items.filter(item => item.kind === "mcp" && !item.disabled && !item.unavailable);
-	if (!servers.length) return;
-	const names = new Set(servers.map(item => `mcp:${item.name}`)), failures = new Map<string, number>();
+	// The log names a server, not its bundle. Two links to one file still name one definition.
+	const bundles = new Map(scan.bundles.filter(bundle => bundle.kind !== "shelf").map(bundle => [bundle.path, bundle]));
+	const servers = new Map<string, KitScan["items"][number] | null>();
+	for (const item of scan.items) {
+		if (item.kind !== "mcp" || item.disabled || item.unavailable || !item.bundle || !bundles.has(item.bundle)) continue;
+		const key = `mcp:${item.name}`;
+		const first = servers.get(key);
+		if (first === undefined) servers.set(key, item);
+		else if (first && canonicalPath(first.path) !== canonicalPath(item.path)) servers.set(key, null);
+	}
+	if (!servers.size) return;
+	const failures = new Map<string, number>();
 	for (const file of logs()) for (const line of logTail(file).split("\n")) {
 		if (!line.includes(START_FAILURE)) continue;
 		let row: unknown;
 		try { row = JSON.parse(line); } catch { continue; }
 		if (!isMap(row) || row.message !== START_FAILURE || row.level !== "error" || typeof row.error !== "string" ||
-			typeof row.path !== "string" || !names.has(row.path) || typeof row.timestamp !== "string") continue;
+			typeof row.path !== "string" || !servers.get(row.path) || typeof row.timestamp !== "string") continue;
 		const at = Date.parse(row.timestamp);
 		if (at > (failures.get(row.path) ?? 0)) failures.set(row.path, at);
 	}
 	if (!failures.size) return;
-	const bundles = new Map(scan.bundles.map(bundle => [bundle.path, bundle])), stamps = new Map<string, number>();
-	for (const item of servers) {
-		const at = failures.get(`mcp:${item.name}`), bundle = item.bundle && bundles.get(item.bundle);
+	const stamps = new Map<string, number>();
+	for (const [key, item] of servers) {
+		if (!item) continue;
+		const at = failures.get(key), bundle = item.bundle && bundles.get(item.bundle);
 		if (at === undefined || !bundle) continue;
 		let mtime = stamps.get(item.path);
 		if (mtime === undefined) {

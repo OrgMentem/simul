@@ -15,7 +15,7 @@ import type { Plan } from "../src/kit/engine/steps";
 import { installedOmp, runHostedWorker } from "../src/kit/omp-host.ts";
 import "./omp-natives.ts";
 import { startOnce } from "./start-once.ts";
-import { projectKit, scanKit } from "../src/kit/scan.ts";
+import { projectKit, scanKit, type KitScan } from "../src/kit/scan.ts";
 import { markProjectDenies } from "../src/kit/read-cli.ts";
 import { rpcSession } from "../src/rpc.ts";
 import { spheresFileFrom, type Raw } from "../src/spheres-file.ts";
@@ -453,6 +453,43 @@ test.if(hasOmp)("a rule or command of a provider that omp has switched off is no
 	expect(cells.some(c => c.path === unlisted)).toBe(false);
 }, 120_000);
 
+test("a startup failure names a file only when one MCP server matches the log", () => {
+	const f = fixture("ambiguous-mcp"), before = new Date("2026-12-01T01:00:00Z");
+	const alpha = put(path.join(f.alpha, "mcp.json"), JSON.stringify({ mcpServers: { shared: { command: "x" }, only: { command: "y" } } }));
+	const beta = put(path.join(f.beta, "mcp.json"), JSON.stringify({ mcpServers: { shared: { command: "z" } } }));
+	for (const file of [alpha, beta]) fs.utimesSync(file, before, before);
+	put(path.join(f.agentDir, "omp-debug.log"), ["shared", "only"].map(name => JSON.stringify({
+		timestamp: "2026-12-01T01:00:01Z", level: "error", message: "MCP tool load failed", path: `mcp:${name}`, error: "failed",
+	})).join("\n") + "\n");
+	const scan = (): KitScan => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin" } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	const { items, notices } = scan();
+	expect(items.filter(item => item.kind === "mcp" && item.name === "shared").map(item => item.path).sort()).toEqual([alpha, beta].sort());
+	expect(notices.filter(notice => notice.kind === "mcp-start-failure")).toEqual([expect.objectContaining({ name: "only", path: alpha })]);
+
+	const source = f.p("shared.json");
+	fs.renameSync(alpha, source);
+	fs.unlinkSync(beta);
+	for (const file of [alpha, beta]) fs.symlinkSync(source, file);
+	const aliases = scan();
+	expect(aliases.items.filter(item => item.kind === "mcp" && item.name === "shared").map(item => item.path).sort()).toEqual([alpha, beta].sort());
+	const failures = aliases.notices.filter(notice => notice.kind === "mcp-start-failure");
+	expect(failures.map(notice => notice.name).sort()).toEqual(["only", "shared"]);
+	for (const notice of failures) expect(canonicalPath(notice.path!)).toBe(source);
+
+	const shelf = f.p("cfg", "simul", "shelf");
+	fs.mkdirSync(shelf, { recursive: true });
+	fs.symlinkSync(source, path.join(shelf, "mcp.json"));
+	fs.unlinkSync(beta);
+	const active = scan().notices.filter(notice => notice.kind === "mcp-start-failure");
+	expect(active.map(notice => notice.name).sort()).toEqual(["only", "shared"]);
+	for (const notice of active) expect(notice.path).toBe(alpha);
+});
+
 test("the light refresh finds a new file that has only a fault, and agrees with a check", () => {
 	const f = fixture("broken-file");
 	const kit = (args: string[]) => {
@@ -734,6 +771,147 @@ test("the fingerprint follows the user sources that omp reads and Kit does not l
 	changed("a plugin registry in the named profile's plugins folder");
 	expect(kit(["--refresh", last]).unchanged).toBe(true);
 });
+
+test("a project marker or an ignore rule alone changes the fingerprint", () => {
+	const f = fixture("marker-ignore");
+	const spheres = [...f.raw.spheres, { name: "guarded", auto_adds: [{ kind: "marker", value: "guard.toml" }], deny: ["quiet"] }];
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ ...f.raw, spheres, lists: { ...f.raw.lists, quiet: { items: ["skill:kit-clash"] } } }));
+	const kit = (args: string[]) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin" } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	let last = kit(["--refresh"]).fingerprint;
+	for (const [file, text] of [
+		[path.join(f.projects, "guard.toml"), ""],
+		[path.join(f.projects, ".gitignore"), ".agents/rules/double.md\n"],
+		[path.join(f.alpha, "rules", ".ignore"), "double.md\n"],
+		[path.join(f.projects, ".git", "info", "exclude"), "double.md\n"],
+		[f.p(".gitconfig"), "[core]\n\texcludesFile = ~/global-ignore\n"],
+		[f.p("global-ignore"), "double.md\n"],
+	]) {
+		put(file, text);
+		const light = kit(["--refresh", last]);
+		expect(light.unchanged, file).toBeUndefined();
+		expect(light.fingerprint, file).not.toBe(last);
+		last = light.fingerprint;
+	}
+	expect(kit(["--reach"]).fingerprint).toBe(last);
+	// No rule or command is below this folder, so its ignore file hides nothing that omp reads.
+	put(path.join(f.projects, "docs", ".gitignore"), "*.md\n");
+	last = kit(["--refresh"]).fingerprint;
+	put(path.join(f.projects, "docs", ".gitignore"), "*.markdown\n");
+	expect(kit(["--refresh", last]).unchanged).toBe(true);
+});
+
+test("a folder that Kit cannot read is no Move to Kit candidate and hides no other bundle", () => {
+	const f = fixture("unreadable-candidate"), sealed = f.p("sealed"), inner = f.p("inner"), healthy = f.p("healthy");
+	for (const dir of [sealed, inner, healthy]) skill(dir, `in-${path.basename(dir)}`, "A bundle skill.");
+	const spheres = [{ name: "alpha", projects_folder: f.projects, bundles: [sealed, inner] }, { name: "extra", projects_folder: f.extra, bundles: [sealed, healthy] }];
+	const policy = spheresFileFrom({ version: 2, owner: "tools", spheres, editors: { simul: { kit_folder: f.p("managed-kit") } } }, f.home);
+	// The first has no list of names; the second lists its names but not the skills.
+	fs.chmodSync(sealed, 0o300);
+	fs.chmodSync(path.join(inner, "skills"), 0);
+	try {
+		const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy, chezmoi: false });
+		const bundle = (dir: string) => kit.bundles.find(b => b.path === dir);
+		expect([sealed, inner, healthy].map(dir => bundle(dir)?.adoptable)).toEqual([false, false, true]);
+		for (const dir of [sealed, inner]) expect(kit.notices.filter(n => n.path === dir)).toHaveLength(1);
+		expect(kit.items.some(item => item.name === "in-healthy" && item.bundle === healthy)).toBe(true);
+	} finally {
+		fs.chmodSync(sealed, 0o755);
+		fs.chmodSync(path.join(inner, "skills"), 0o755);
+	}
+});
+
+test.if(Boolean(isolatedCommand([process.execPath])))("each sphere shows a shared file under its own bundle, and an adopted bundle's old path stays one item", () => {
+	const f = fixture("shared-links"), a = f.p("a-links"), b = f.p("b-links"), kitFolder = f.p("managed-kit"), old = f.p("moved-source");
+	const store = path.join(kitFolder, "bundles", "moved");
+	const shared = path.dirname(skill(f.p("store"), "shared", "One file that two bundles link to."));
+	for (const dir of [a, b]) {
+		fs.mkdirSync(path.join(dir, "skills"), { recursive: true });
+		fs.symlinkSync(shared, path.join(dir, "skills", "shared"));
+	}
+	// Only a project's own link reaches b's skill from alpha.
+	const solo = path.dirname(skill(b, "solo", "A skill of one bundle.")), native = path.join(f.projects, ".claude", "skills", "solo");
+	fs.mkdirSync(path.dirname(native), { recursive: true });
+	fs.symlinkSync(solo, native);
+	skill(store, "moved", "A skill that moved to Kit.");
+	fs.mkdirSync(old);
+	fs.symlinkSync(path.join(store, "skills"), path.join(old, "skills"));
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ version: 2, owner: "tools", spheres: [
+		{ name: "alpha", projects_folder: f.projects, bundles: [a, old] },
+		{ name: "beta", projects_folder: f.overlap, bundles: [b] },
+		{ name: "extra", projects_folder: f.extra, bundles: [b] },
+	], editors: { simul: { kit_folder: kitFolder, adopted_bundles: { moved: { source: old, entries: ["skills"] } } } } }));
+	const checked = (spheres: string[], bundles: string[], files: string[]): WorkerResult => ({
+		active: files.map(dir => ({ kind: "skill", name: path.basename(dir), path: path.join(dir, "SKILL.md"), tokens: 7 })),
+		candidates: [], switchedOff: [], spheres, allow: [], deny: [], bundles, startupSources: [], warnings: 0,
+		removals: [], disabled: [], ignoredSkills: [], disabledAgents: [] });
+	const skillAt = (dir: string, name: string) => path.join(dir, "skills", name);
+	const result = [
+		checked(["alpha"], [a, store], [skillAt(a, "shared"), native, skillAt(store, "moved")]),
+		// Inventory sees b last, but omp loaded the shared skill through a.
+		checked(["beta", "alpha"], [b, a, store], [skillAt(a, "shared"), skillAt(b, "solo"), skillAt(store, "moved")]),
+		checked(["extra"], [b], [skillAt(b, "shared"), skillAt(b, "solo"), skillAt(old, "moved")]),
+	];
+	const fake = fakeOmp(f.p("fake"), `await Bun.write(Bun.stdout, ${JSON.stringify(`\u001esimul-kit ${JSON.stringify({ result })}\n`)});`);
+	const scan = (mode: string, env: Record<string, string>) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", mode, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, ...env }, timeout: HANG_MS });
+		if (!run.success) throw new Error(run.stderr.toString());
+		const view = JSON.parse(run.stdout.toString());
+		const open = (sphere: string, name: string) => Object.entries<{ state: string; tokens?: number; alias?: boolean }>(view.columns.find(c => c.name === sphere).cells)
+			.flatMap(([index, cell]) => view.items[Number(index) - 1].name === name && cell.state === "open"
+				? [{ bundle: view.items[Number(index) - 1].bundle, path: view.items[Number(index) - 1].path, tokens: cell.tokens, alias: cell.alias }] : []);
+		return { view, open };
+	};
+	const light = scan("--refresh", { PATH: "/usr/bin:/bin" }), full = scan("--reach", fake);
+	expect(full.view.columns.map(c => c.checked)).toEqual([true, true, true]);
+	for (const { open } of [light, full]) {
+		expect(open("alpha", "shared").map(row => row.bundle)).toEqual([a]);
+		expect(open("extra", "shared").map(row => row.bundle)).toEqual([b]);
+		// Both links reach a project of both spheres, which loads the file once.
+		const both = open("beta", "shared");
+		expect(both.map(row => row.bundle).sort()).toEqual([a, b]);
+		expect(both.filter(row => row.tokens !== undefined)).toHaveLength(1);
+		expect(both.filter(row => !row.alias)).toEqual(both.filter(row => row.tokens !== undefined));
+	}
+	expect(full.open("beta", "shared").filter(row => !row.alias)).toMatchObject([{ bundle: a, tokens: 7 }]);
+	expect(full.open("alpha", "solo")).toMatchObject([{ bundle: null, path: path.join(native, "SKILL.md") }]);
+	expect(full.open("extra", "solo")).toMatchObject([{ bundle: b, path: path.join(solo, "SKILL.md") }]);
+	expect(full.view.items.filter((item: { name: string }) => item.name === "moved")).toHaveLength(1);
+	for (const sphere of ["alpha", "beta", "extra"]) expect(full.open(sphere, "moved").map(row => row.bundle)).toEqual([store]);
+}, 120_000);
+
+test.if(Boolean(isolatedCommand([process.execPath])))("a project check shows every attached skill link and charges only the loaded link", () => {
+	const f = fixture("project-links"), bundles = ["a", "b", "c"].map(name => f.p(name));
+	const shared = path.dirname(skill(f.p("store"), "shared", "A linked skill."));
+	for (const dir of [...bundles, f.p("detached"), f.p("cfg", "simul", "shelf")]) {
+		fs.mkdirSync(path.join(dir, "skills"), { recursive: true });
+		fs.symlinkSync(shared, path.join(dir, "skills", "shared"));
+	}
+	put(f.p("cfg", "simul", "spheres.json"), JSON.stringify({ version: 2, owner: "tools", spheres: [
+		{ name: "alpha", projects_folder: f.projects, bundles },
+		{ name: "extra", projects_folder: f.extra, bundles: [f.p("detached")] },
+	] }));
+	const paths = bundles.map(dir => path.join(dir, "skills", "shared", "SKILL.md"));
+	const result: WorkerResult = {
+		active: [{ kind: "skill", name: "shared", path: paths[0], tokens: 7 }],
+		candidates: [], switchedOff: [], spheres: ["alpha"], allow: [], deny: [], bundles, startupSources: [], warnings: 0,
+		removals: [], disabled: [], ignoredSkills: [], disabledAgents: [] };
+	const fake = fakeOmp(f.p("fake"), `await Bun.write(Bun.stdout, ${JSON.stringify(`\u001esimul-kit ${JSON.stringify({ result })}\n`)});`);
+	const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "discover", "--project", f.projects, "--json"], {
+		env: { HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, ...fake }, timeout: HANG_MS });
+	if (!run.success) throw new Error(run.stderr.toString());
+	const cells: { name: string; path: string; tokens?: number; alias?: boolean }[] = JSON.parse(run.stdout.toString()).cells;
+	const links = cells.filter(cell => cell.name === "shared");
+	expect(links.map(cell => cell.path).sort()).toEqual(paths);
+	for (const cell of links) expect(cell).toMatchObject({ state: "open", loadedFrom: paths[0], loadedAs: "shared" });
+	expect(links.filter(cell => !cell.alias)).toMatchObject([{ path: paths[0], tokens: 7 }]);
+	expect(links.filter(cell => cell.tokens !== undefined)).toHaveLength(1);
+}, 120_000);
 
 test("a batch check keeps each finished job, the error of a failed job, and null for jobs past its deadline", async () => {
 	// The worker races a job that never settles against the platform clock inside omp, where fake timers do not reach.

@@ -80,6 +80,7 @@ const catalog: Record<string, Model> = {
 	"fixture/nokey": { provider: "fixture", id: "nokey" },
 	"fixture/fable": { provider: "fixture", id: "fable" },
 	"fixture/model@rev": { provider: "fixture", id: "model@rev" },
+	"test/~atlas(large)": { provider: "test", id: "~atlas(large)" },
 	"pi/my-model": { provider: "pi", id: "my-model" },
 	"local/custom:latest": { provider: "local", id: "custom:latest" },
 	// A literal id that ends like a thinking level.
@@ -262,6 +263,18 @@ try {
 		return { calls, notes, write, emit: (event: string) => handlers.get(event)!({}, live), file: path.join(dir, `${tag}.json`) };
 	};
 
+	delete globals[policyKey];
+	{
+		const pick = await bindStart("catalogue", "test/~atlas(large)");
+		await pick.emit("session_start");
+		assert.deepEqual(pick.calls, ["model test/~atlas(large)", "entry test/~atlas(large) temporary"],
+			"the start environment preserves the picker's catalogue alias and parentheses");
+		for (const [i, model] of ["test/~atlas(large)?", "test/~atlas(large),fixture/sol", `test/~${"a".repeat(155)}`].entries()) {
+			const rejected = await bindStart(`unsupported-${i}`, model, () => catalog["fixture/sol"]);
+			await rejected.emit("session_start");
+			assert.deepEqual(rejected.calls, [], `the picker grammar does not admit ${model}`);
+		}
+	}
 	for (const nested of [false, true]) {
 		for (const policyFirst of [true, false]) {
 			const smol = roles.smol;

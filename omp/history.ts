@@ -34,7 +34,8 @@
 //   prompt { at, who, from?, to?, text, images?, more?, steps?, edits? }
 //   answers { at, to, items: { q, a[] }[], timed_out?, cancelled?, steps?, edits? }
 //   text { text, full? } (`full`: the reply that ends the turn, or that asks)
-//   work { calls, thoughts, failed, kinds: [name, count][], took? }
+//   work { calls, thoughts, failed, kinds: [name, count][], took?, revision? }
+//     `revision`: the last entry that changed the steps after the first message
 //   compaction { at, title, method?, tokens?, after?, to?, steps?, edits? }
 //     `tokens`: before; `after`: omp's estimate after the rewrite
 //   after { at, kinds, to?, steps?, edits? }: omp went on after a complete reply
@@ -60,7 +61,7 @@ import {
 } from "./turns.ts";
 
 const SCHEMA = 2; // index.json
-const STATE_VERSION = 6; // state.json: raise it when a fact or a page's shape changes
+const STATE_VERSION = 7; // state.json: raise it when a fact or a page's shape changes
 const PAGE_BYTES = 16384;
 // What a unit weighs on a page besides its text, so runs of steps fill pages too.
 const UNIT_BYTES = 64;
@@ -87,9 +88,11 @@ type Call = [key: string, kind: string, agents?: number];
 // One block of an assistant message: a text (its block number and bytes), or a
 // run of thinking and tool calls (block number, thoughts, calls).
 type Part = [block: number, bytes: number] | [block: number, thoughts: number, calls: Call[]];
-// A tool result: the short id of its call, when it came (ms), whether omp
-// marked it an error, and how omp ended a call that is no failure.
-type Result = [key: string, at: number, error?: 1, halt?: Halt];
+// A tool result: the short id of its call, when it came (ms), then 1 for
+// an error (with how omp stopped it), or the job id if it runs on.
+type Result = [key: string, at: number, outcome?: 1 | string, halt?: Halt];
+// The call's own result stays at `node` even after its job ends.
+type Outcome = { node: number; at: number; failed: boolean; halt?: Halt; bg?: string; job_end?: number; jobNode?: number };
 // Where a rewind goes: an entry, or nowhere.
 type To = string | false;
 
@@ -105,7 +108,7 @@ type Fact =
 	// A message that is no prompt: `kind` says why omp went on; `join`: you told
 	// omp to go on, so what waited goes with it.
 	// `user`: a custom message that omp gives you, so a rewind to it goes before it.
-	| { k: "hidden"; kind?: string; join?: 1; user?: 1 }
+	| { k: "hidden"; kind?: string; join?: 1; user?: 1; jobs?: [id: string, failed: boolean][]; at?: number }
 	| { k: "refusal" }
 	| { k: "reset" };
 
@@ -144,12 +147,13 @@ type Unit = {
 	full?: 1;
 	kinds?: string[];
 	work?: Run[];
+	revision?: string; // for a requested run, from the page tally
 };
 
 type Turn = {
 	n: number; node: number; // its prompt's entry; -1 for what came before the first prompt
 	at: number | null; who: Author; to?: To;
-	steps: number; editCalls: [key: string, node: number, files: number][];
+	steps: number; editCalls: [call: Call, node: number, files: number][];
 	edits: number; // edited files, once every result is in
 	ended?: "aborted" | "error";
 	said: number; // the entry of its last complete reply with text, -1 for none
@@ -175,6 +179,7 @@ const STAMP_KEY = Buffer.from(',"timestamp":"');
 const ACTIVE_KEY = Buffer.from('"activeLeafId":');
 const ROLE_KEY = Buffer.from('"message":{"role":"');
 const ASK_RESULT = Buffer.from('"toolName":"ask"');
+const ASYNC_KEY = Buffer.from('"async":');
 const CALL_KEY = Buffer.from('"toolCallId":"');
 const ERROR_KEY = Buffer.from('"isError":');
 // What `haltOf` reads: a failed result with none of these is a failure.
@@ -378,7 +383,20 @@ function decode(entry: Obj): Read {
 	if (message.role === "developer") return { fact: { k: "hidden", kind: "developer", ...(message.userInitiated === true ? { join: 1 } : {}) } };
 	// Every custom message says why omp went on.
 	const custom = entry.type === "custom_message" || message.role === "custom";
-	return { fact: { k: "hidden", ...(custom ? { kind: str(message.customType) ?? "custom", ...(message.attribution === "user" ? { user: 1 } : {}) } : {}) } };
+	if (!custom) return { fact: { k: "hidden" } };
+	const fact: Extract<Fact, { k: "hidden" }> = { k: "hidden", kind: str(message.customType) ?? "custom" };
+	if (message.attribution === "user") fact.user = 1;
+	const jobs = fact.kind === "async-result" ? obj(message.details)?.jobs : undefined;
+	if (Array.isArray(jobs)) {
+		for (const value of jobs) {
+			const job = obj(value);
+			const id = str(job?.jobId);
+			if (id === null || (job?.status !== "completed" && job?.status !== "failed")) continue;
+			(fact.jobs ??= []).push([id, job.status === "failed"]);
+		}
+		if (fact.jobs !== undefined) fact.at = entryAt(entry) ?? undefined;
+	}
+	return { fact };
 }
 
 // A result that is no answer of yours says when its call ended, and how.
@@ -387,7 +405,11 @@ function decodeResult(entry: Obj, message: Obj): Read {
 	const at = Date.parse(str(entry.timestamp) ?? "");
 	const halt = message.isError === true ? haltOf(message.details, message.content) : undefined;
 	const result: Result = message.isError !== true ? [key, at] : halt === undefined ? [key, at, 1] : [key, at, 1, halt];
-	if (message.toolName !== "ask") return { fact: result };
+	if (message.toolName !== "ask") {
+		const job = obj(obj(message.details)?.async);
+		if (message.isError !== true && job?.state === "running") result[2] = str(job.jobId) ?? "";
+		return { fact: result };
+	}
 	if (message.isError === true) {
 		if (textOf(message.content).trim() !== ASK_CANCELLED) return { fact: result };
 		return { fact: { k: "answers", at: entryAt(entry), key, bytes: 0, cancelled: 1 }, body: { k: "answers", details: undefined } };
@@ -510,7 +532,7 @@ function factOf(b: Buffer, type: string, stamp: string): Read | undefined {
 		const role = b.subarray(0, 600).indexOf(ROLE_KEY);
 		// "user", "assistant", "toolResult", "custom", "developer", …
 		const first = role < 0 ? "" : String.fromCharCode(b[role + ROLE_KEY.length]);
-		if (first === "t" && b.subarray(0, 2048).indexOf(ASK_RESULT) < 0) {
+		if (first === "t" && b.subarray(0, 2048).indexOf(ASK_RESULT) < 0 && !b.includes(ASYNC_KEY)) {
 			const key = short(headString(b, CALL_KEY) ?? "");
 			// The last one is the message's own: `details` comes before it.
 			const error = b.lastIndexOf(ERROR_KEY);
@@ -527,7 +549,9 @@ function factOf(b: Buffer, type: string, stamp: string): Read | undefined {
 	else if (type === "custom") return { fact: headString(b, CUSTOM_KEY) === PROVIDER_REFUSAL ? { k: "refusal" } : 0 };
 	else if (type !== "compaction") return { fact: 0 };
 	// Found anywhere on the line: a false hit only takes a button away.
-	if (custom !== undefined && custom !== "collab-prompt" && custom !== "irc:incoming") {
+	// A custom message can put its output before the type, beyond headString.
+	if (custom !== undefined && custom !== "collab-prompt" && custom !== "irc:incoming" && custom !== "async-result"
+		&& !(custom === "custom" && b.includes('"customType":"async-result"'))) {
 		return { fact: { k: "hidden", kind: custom, ...(b.includes(USER_MESSAGE) ? { user: 1 } : {}) } };
 	}
 	const entry = entryOf(b);
@@ -648,7 +672,7 @@ type Built = {
 	from: number; // where the conversation starts on the branch
 	covered: Set<number>; // entries that gave a unit
 	passwords: Map<string, string[]>; // each `ask` call's password fields
-	results: Map<string, { node: number; at: number; failed: boolean; halt?: Halt }>;
+	results: Map<Call, Outcome>;
 	newest: number; // the last assistant entry: only its calls can still run
 	last: string; // the newest user-role message
 };
@@ -659,6 +683,10 @@ function build(nodes: Node[], branch: number[]): Built {
 	const covered = new Set<number>();
 	const passwords: Built["passwords"] = new Map();
 	const results: Built["results"] = new Map();
+	// A later turn can reuse a call id while an earlier job still runs.
+	// Keep each result with its own call, and only pending jobs by job id.
+	const waiting = new Map<string, Call>();
+	const jobs = new Map<string, Outcome>();
 	let turn: Turn | undefined;
 	let prompted = false, working = false, newest = -1, last = "", from = 0;
 	// You stopped omp: another agent's message starts no turn; it waits for
@@ -745,7 +773,20 @@ function build(nodes: Node[], branch: number[]): Built {
 		if (fact === 0) continue;
 		const before = point;
 		if (Array.isArray(fact)) {
-			results.set(fact[0], { node: i, at: fact[1], failed: fact[2] === 1, halt: fact[3] });
+			const [key, ended, outcome, halt] = fact;
+			const call = waiting.get(key);
+			if (call !== undefined) {
+				waiting.delete(key);
+				const result: Outcome = { node: i, at: ended, failed: outcome === 1, halt };
+				results.set(call, result);
+				if (key !== "" && typeof outcome === "string") {
+					const name = call[1].toLowerCase();
+					if (name === "bash" || name === "eval") {
+						result.bg = outcome;
+						if (outcome !== "") jobs.set(outcome, result);
+					}
+				}
+			}
 			point = id;
 			working = true;
 			continue;
@@ -793,6 +834,7 @@ function build(nodes: Node[], branch: number[]): Built {
 					continue;
 				}
 				const [block, thoughts, calls] = part;
+				for (const call of calls) waiting.set(call[0], call);
 				let unit = units.at(-1);
 				if (unit?.work === undefined || unit.n !== turn!.n) {
 					unit = add("work", i, `${id}.${block}`, block, 0);
@@ -806,7 +848,7 @@ function build(nodes: Node[], branch: number[]): Built {
 			stopped = fact.byUser === 1;
 			if (turn === undefined) continue;
 			turn.steps += fact.steps;
-			for (const [key, files] of fact.edits ?? []) turn.editCalls.push([key, i, files]);
+			for (const [key, files] of fact.edits ?? []) turn.editCalls.push([waiting.get(key)!, i, files]);
 			turn.ended = fact.stop === "error" ? "error" : fact.byUser ? "aborted" : undefined;
 			if (!working && (fact.stop === undefined || fact.stop === "stop" || fact.stop === "length")) {
 				replied = true;
@@ -836,6 +878,17 @@ function build(nodes: Node[], branch: number[]): Built {
 			turn!.compactions += 1;
 		} else if (fact.k === "hidden") {
 			point = fact.user ? false : id;
+			if (fact.jobs !== undefined) {
+				for (const [job, failed] of fact.jobs) {
+					const result = jobs.get(job);
+					if (result === undefined) continue;
+					jobs.delete(job);
+					delete result.bg;
+					result.jobNode = i;
+					result.job_end = fact.at;
+					result.failed = failed;
+				}
+			}
 			if (fact.join) takeOwed();
 			if (fact.kind !== undefined) wentOn(fact.kind, before);
 		} else if (fact.k === "refusal") {
@@ -851,7 +904,7 @@ function build(nodes: Node[], branch: number[]): Built {
 	// a call that omp skipped, which only its result says.
 	const sums = turns.map(turn => {
 		const before = [0];
-		for (const [key, , files] of turn.editCalls) before.push(turn.edits += results.get(key)?.halt === "skipped" ? 0 : files);
+		for (const [call, , files] of turn.editCalls) before.push(turn.edits += results.get(call)?.halt === "skipped" ? 0 : files);
 		return before;
 	});
 	for (const unit of units) unit.edits = sums[unit.n - 1][unit.edits];
@@ -907,30 +960,36 @@ function reread(fd: number, [id, , offset, length]: Node): Obj {
 	return entry;
 }
 
-type Steps = { calls: number; thoughts: number; failed: number; kinds: [string, number][]; took?: number };
+type Steps = { calls: number; thoughts: number; failed: number; kinds: [string, number][]; took?: number; revision?: string };
 
 // The tally of a run of steps. `took`: for each message, from the message to
 // the last result of its calls.
 function tally(runs: Run[], nodes: Node[], results: Built["results"]): Steps {
 	const kinds = new Map<string, number>();
 	let calls = 0, thoughts = 0, failed = 0, took = 0;
+	// Entries are immutable and follow their parents. The newest contributing
+	// entry identifies the whole run, even when a job ends without a failure.
+	let latest = runs[runs.length - 1].node;
 	for (const run of runs) {
 		thoughts += run.thoughts;
 		const started = (nodes[run.node][4] as Extract<Fact, { k: "assistant" }>).at;
 		let ended = 0;
-		for (const [key, kind, agents] of run.calls) {
+		for (const call of run.calls) {
 			calls += 1;
-			const result = results.get(key);
+			const [, kind, agents] = call;
+			const result = results.get(call);
 			// A refused call started none of its agents (lib/v_stream.luau).
 			const refused = result !== undefined && result.failed && result.halt === undefined;
 			kinds.set(kind, (kinds.get(kind) ?? 0) + (refused ? 1 : agents ?? 1));
 			if (result === undefined) continue;
+			latest = Math.max(latest, result.jobNode ?? result.node);
 			if (refused) failed += 1;
 			if (result.at > ended) ended = result.at;
 		}
 		if (started !== null && ended > 0) took += Math.max(0, ended - started * 1000);
 	}
-	return { calls, thoughts, failed, kinds: [...kinds], ...(took > 0 ? { took: Math.round(took) / 1000 } : {}) };
+	const revision = latest === runs[0].node ? undefined : nodes[latest][0];
+	return { calls, thoughts, failed, kinds: [...kinds], took: took > 0 ? Math.round(took) / 1000 : undefined, revision };
 }
 
 // The fields of a unit that are not text.
@@ -985,11 +1044,12 @@ function runItems(fd: number, nodes: Node[], runs: Run[], results: Built["result
 				const args = obj(part.arguments);
 				item = callItem(str(part.id), line(part.name, TOOL_CHARS), args, targetOf(args));
 				item.started = started;
-				const result = results.get(run.calls[next]?.[0]);
-				next += 1;
+				const result = results.get(run.calls[next++]);
 				if (result !== undefined) {
 					item.out = outputTail(obj(reread(fd, nodes[result.node]).message)?.content);
 					item.ended = result.at / 1000;
+					if (result.bg !== undefined) item.bg = result.bg;
+					if (result.job_end !== undefined) item.job_end = result.job_end;
 					if (result.halt !== undefined) item.halt = result.halt;
 					if (result.failed) item.failed = true;
 				}
@@ -1001,24 +1061,6 @@ function runItems(fd: number, nodes: Node[], runs: Run[], results: Built["result
 	return { items, omitted };
 }
 
-// Whether the run of steps in `file` lists what `runs` holds now.
-function sameItems(file: string, runs: Run[], results: Built["results"]): boolean {
-	const held = readJson<{ items?: StreamItem[] }>(readIfThere(file))?.items;
-	let thoughts = 0;
-	const calls: Call[] = [];
-	for (const run of runs) {
-		thoughts += run.thoughts;
-		calls.push(...run.calls);
-	}
-	if (held?.length !== Math.min(ITEMS_MAX, thoughts + calls.length)) return false;
-	const shown = held.filter(item => item.k === "call");
-	return shown.every((item, i) => {
-		const [key, kind] = calls[calls.length - shown.length + i] ?? [];
-		const result = results.get(key);
-		return countKind(item.name ?? "", item.target ?? null) === kind && (item.ended !== undefined) === (result !== undefined) && (item.failed ?? false) === (result?.failed ?? false) && item.halt === result?.halt;
-	});
-}
-
 // JSON for Tern to read: its reader refuses half a character, which a cut to
 // a length can leave.
 function json(value: unknown): string {
@@ -1027,11 +1069,13 @@ function json(value: unknown): string {
 	return JSON.stringify(value, (_key, held: unknown) => typeof held === "string" ? held.toWellFormed() : held);
 }
 
-// What `u-<id>.json` holds: the items of a run of steps (`runs`), else the
+// What `u-<id>.json` holds: the items and revision of a run of steps, else the
 // whole text of the prompt at `node`.
-function wholeUnit(fd: number, nodes: Node[], node: number, runs: Run[] | undefined, results: Built["results"]): string {
-	if (runs === undefined) return json({ text: (decode(reread(fd, nodes[node])).body as Extract<Body, { k: "user" }>).text });
-	return json(runItems(fd, nodes, runs, results));
+function wholeUnit(fd: number, nodes: Node[], node: number, unit: Unit | undefined, results: Built["results"]): string {
+	if (unit?.work === undefined) return json({ text: (decode(reread(fd, nodes[node])).body as Extract<Body, { k: "user" }>).text });
+	// The first message alone has revision "". Older readers omit the field.
+	const revision = unit.revision ?? tally(unit.work, nodes, results).revision ?? "";
+	return json({ revision, ...runItems(fd, nodes, unit.work, results) });
 }
 
 function writeUnit(out: string, asked: string, fd: number, nodes: Node[], ids: Map<string, number>, built: Built): void {
@@ -1041,7 +1085,7 @@ function writeUnit(out: string, asked: string, fd: number, nodes: Node[], ids: M
 	const isPrompt = typeof fact === "object" && !Array.isArray(fact) && fact.k === "user";
 	const unit = isPrompt ? undefined : built.units.find(u => u.id === asked && u.work !== undefined);
 	if (!isPrompt && unit === undefined) throw new Error(`no prompt or run of steps has the id ${safe(asked)}`);
-	write(path.join(out, `u-${safe(asked)}.json`), wholeUnit(fd, nodes, unit?.node ?? i!, unit?.work, built.results));
+	write(path.join(out, `u-${safe(asked)}.json`), wholeUnit(fd, nodes, unit?.node ?? i!, unit, built.results));
 }
 
 // Writes the pages that are new, then the state, then the index, so the index
@@ -1075,9 +1119,9 @@ function writeOutput(out: string, fd: number, state: State, leaf: string | null,
 			reply = kept !== undefined && saidBefore.get(id ?? "") === nodes[turn.said][0] ? kept.said
 				: gist([...(body(turn.said) as Extract<Body, { k: "assistant" }>).texts.values()].join("\n"));
 		}
-		const unsure = turn.editCalls.some(([key, node]) => {
+		const unsure = turn.editCalls.some(([call, node]) => {
 			// lib/steps.luau's rules, as `editOf` has them.
-			const result = results.get(key);
+			const result = results.get(call);
 			return result === undefined ? node === newest : result.failed && result.halt !== "skipped";
 		});
 		const msg = turn.node < 0 ? undefined : (nodes[turn.node][4] as Extract<Fact, { k: "user" }>).msg;
@@ -1118,7 +1162,12 @@ function writeOutput(out: string, fd: number, state: State, leaf: string | null,
 		// Pages are cut from the oldest unit all the same, so the cut moves none.
 		if (units[end - 1].n <= skip) continue;
 		const held = units.slice(start, end);
-		const steps = held.map(unit => unit.work === undefined ? undefined : tally(unit.work, nodes, results));
+		const steps = held.map(unit => {
+			if (unit.work === undefined) return undefined;
+			const step = tally(unit.work, nodes, results);
+			unit.revision = step.revision ?? "";
+			return step;
+		});
 		// Entries never change in one file, so what is not text names the content.
 		const signature = sha1(JSON.stringify(held.map((unit, i) => [frame(unit), steps[i]])));
 		let page = known.get(signature);
@@ -1166,9 +1215,10 @@ function writeOutput(out: string, fd: number, state: State, leaf: string | null,
 			// A run of steps can also differ from a page that stayed: `--unit` may
 			// have written it for another branch. Before the index: a run stopped
 			// here does it again.
-			const { work } = units[i];
-			if (!stayed.has(pages[at].id) || (work !== undefined && !sameItems(path.join(out, name), work, results))) {
-				write(path.join(out, name), wholeUnit(fd, nodes, units[i].node, work, results));
+			const unit = units[i];
+			const file = path.join(out, name);
+			if (!stayed.has(pages[at].id) || (unit.work !== undefined && readJson<{ revision?: string }>(readIfThere(file))?.revision !== unit.revision)) {
+				write(file, wholeUnit(fd, nodes, unit.node, unit, results));
 			}
 		}
 	}

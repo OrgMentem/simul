@@ -314,6 +314,8 @@ export function agentsOf(name: string, args: Obj | undefined): number {
 export type StreamItem = {
 	k: "text" | "think" | "call";
 	text?: string; title?: string; id?: string; name?: string; target?: string;
+	// Assistant entry id and one-based position among its text and narration blocks.
+	message?: string; block?: number;
 	// The other files of an edit that names several, and how omp ended a call
 	// that is no failure.
 	more?: string[]; halt?: Halt;

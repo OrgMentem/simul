@@ -75,7 +75,7 @@ const envelope = (id: string, body: string) =>
 type Unit = {
 	k: string; n: number; id: string; at?: number; text?: string; who?: string; from?: string; to?: string | false; images?: number; more?: number;
 	items?: { q: string; a: string[] }[]; timed_out?: boolean; cancelled?: boolean; calls?: number; thoughts?: number; failed?: number;
-	kinds?: unknown[]; took?: number; steps?: number; edits?: number; full?: boolean; method?: string; tokens?: number; after?: number;
+	kinds?: unknown[]; took?: number; revision?: string; steps?: number; edits?: number; full?: boolean; method?: string; tokens?: number; after?: number;
 };
 type Page = { id: string; first: number; last: number; bytes: number };
 type Turn = {
@@ -84,7 +84,7 @@ type Turn = {
 };
 type Index = { schema: number; session: string; leaf: string | null; last: string; skip?: number; turns: Turn[]; pages: Page[] };
 // The items of a run of steps, as far as the tests compare them.
-type Item = { k: string; id?: string; name?: string; title?: string; text?: string; target?: string; more?: string[]; halt?: string; full?: string; out?: string; failed?: boolean; agents?: number; started?: number; ended?: number };
+type Item = { k: string; id?: string; name?: string; title?: string; text?: string; target?: string; more?: string[]; halt?: string; full?: string; out?: string; failed?: boolean; agents?: number; started?: number; ended?: number; bg?: string; job_end?: number };
 
 function run(session: Session, ...args: string[]) {
 	return spawnSync(process.execPath, [script, session.file, session.out, ...args], { encoding: "utf8" });
@@ -131,7 +131,7 @@ test("turns, units and the index of a plain session", () => {
 	s.result("c1", { isError: true });
 	s.result("c2", { toolName: "todo" });
 	s.assistant([thinking(), call("c3", "edit", { input: "[b.ts#AB12]" })], "toolUse");
-	s.result("c3");
+	const lastResult = s.result("c3");
 	s.assistant([text("Fixed.")]);
 	s.user("again");
 	s.assistant([], "error", { errorMessage: "boom" });
@@ -155,7 +155,7 @@ test("turns, units and the index of a plain session", () => {
 	assert.equal(units[4].full, true);
 	// The thought before the text is one run; the calls after it and the next message's merge.
 	assert.deepEqual(units[1], { k: "work", n: 1, id: `${a1}.0`, calls: 0, thoughts: 1, failed: 0, kinds: [] });
-	assert.deepEqual(units[3], { k: "work", n: 1, id: `${a1}.2`, calls: 2, thoughts: 1, failed: 1, kinds: [["Read", 1], ["edit", 1]], took: 2 });
+	assert.deepEqual(units[3], { k: "work", n: 1, id: `${a1}.2`, calls: 2, thoughts: 1, failed: 1, kinds: [["Read", 1], ["edit", 1]], took: 2, revision: lastResult });
 	assert.equal(index.last, s.entries.at(-2)!.id);
 	assert.equal(new Set(units.map(u => u.id)).size, units.length, "unit ids are unique");
 	assert.equal(fs.statSync(s.out).mode & 0o777, 0o700);
@@ -178,6 +178,7 @@ test("a unit's file follows its unit: written again when it grew, deleted after 
 	const calls = () => json<{ items: Item[] }>(s, unit).items.map(i => [i.name, i.out, i.failed]);
 	items(s, `${a1}.0`);
 	assert.deepEqual(calls(), [["read", undefined, undefined]]);
+	assert.equal(json<{ revision: string }>(s, unit).revision, "");
 	s.result("c1", { isError: true });
 	s.assistant([call("c2", "bash", { command: "ls" })], "toolUse");
 	read(s);
@@ -197,13 +198,16 @@ test("a refresh writes a run of steps again when --unit wrote what a rewind took
 	const a1 = s.assistant([call("c1", "read", { path: "a.ts" })], "toolUse");
 	const r1 = s.result("c1");
 	s.assistant([call("c2", "bash", { command: "ls" })], "toolUse");
-	s.result("c2");
+	const r2 = s.result("c2");
 	const file = outline(s, r1);
 	const page = read(s, "--outline", file);
 	assert.equal(page.units[1].calls, 1);
 	// Without the outline, the file's branch.
 	assert.equal(items(s, `${a1}.0`).length, 2);
+	const revision = () => json<{ revision: string }>(s, `u-${a1}.0.json`).revision;
+	assert.equal(revision(), r2);
 	assert.deepEqual(read(s, "--outline", file).index, page.index, "no page changed");
+	assert.equal(revision(), r1);
 	assert.deepEqual(json<{ items: Item[] }>(s, `u-${a1}.0.json`).items.map(i => i.name), ["read"]);
 });
 
@@ -426,6 +430,73 @@ test("a run of steps: its kinds in order, the agents of a task, how long it took
 	assert.deepEqual(work.kinds, [["grep", 2], ["read", 1], ["agent_message", 1], ["task", 4]]);
 	// The last of its calls ended six seconds after the message; the answer is not work.
 	assert.deepEqual([work.calls, work.failed, work.took], [6, 1, 6]);
+});
+
+test("a background job updates an opened call and its old fold, without adding its time to the fold", () => {
+	const s = new Session();
+	s.user("go");
+	const a = s.assistant([call("b", "bash"), call("e", "eval")], "toolUse");
+	const start = clock / 1000;
+	s.result("b", { details: { async: { state: "running", jobId: "bg_b" } } });
+	s.result("e", { toolName: "eval", details: { async: { state: "running", jobId: "bg_e" } } });
+	const reply = s.assistant([text("Started.")]);
+	const fold = (failed: number) => {
+		const work = read(s).units.find(u => u.k === "work")!;
+		assert.deepEqual([work.calls, work.failed, work.took], [2, failed, 2]);
+		return work.revision;
+	};
+	const opened = () => json<{ items: Item[] }>(s, `u-${a}.0.json`).items;
+	const running = fold(0);
+	assert.deepEqual(items(s, `${a}.0`).map(item => item.bg), ["bg_b", "bg_e"]);
+	const expandedRevision = () => json<{ revision: string }>(s, `u-${a}.0.json`).revision;
+	assert.equal(expandedRevision(), running);
+	// A success changes no count but invalidates the expanded steps.
+	s.message({ role: "custom", content: "x".repeat(3000), customType: "async-result", details: { jobs: [{ jobId: "bg_e", status: "completed" }] } });
+	const passed = clock / 1000;
+	const oneDone = fold(0);
+	assert.equal(expandedRevision(), oneDone);
+	assert.notEqual(oneDone, running);
+	assert.deepEqual(opened().map(item => [item.bg, item.job_end]), [["bg_b", undefined], [undefined, passed]]);
+	s.add(s.entry("custom_message", { customType: "async-result", details: { jobs: [
+		{ jobId: "other", status: "failed" }, { jobId: "bg_b", status: "failed" }, { jobId: "bg_e", status: "failed" },
+	] } }));
+	const failed = clock / 1000;
+	s.assistant([text("One failed.")]);
+	const bothDone = fold(1);
+	assert.notEqual(bothDone, oneDone);
+	s.user("Next.");
+	assert.equal(fold(1), bothDone);
+	const refreshed = opened();
+	assert.deepEqual(refreshed.map(i => [i.id, i.ended, i.bg, i.job_end, i.failed, i.out]), [
+		["b", start + 1, undefined, failed, true, "out"], ["e", start + 2, undefined, passed, undefined, "out"],
+	]);
+	assert.deepEqual(items(s, `${a}.0`), refreshed);
+	// The cached facts still name the running jobs on the branch before the notices.
+	const back = read(s, "--outline", outline(s, reply));
+	assert.equal(back.units.find(u => u.k === "work")!.failed, 0);
+	assert.equal(back.units.find(u => u.k === "work")!.revision, running);
+	assert.equal(expandedRevision(), running);
+	assert.deepEqual(opened().map(item => item.bg), ["bg_b", "bg_e"]);
+});
+
+test("after an interruption a reused call id does not join two jobs", () => {
+	const s = new Session();
+	s.user("first");
+	const a = s.assistant([call("c", "eval")], "toolUse");
+	s.result("c", { toolName: "eval", details: { async: { state: "running", jobId: "old" } } });
+	s.assistant([], "aborted", interrupted);
+	read(s);
+	s.user("second");
+	const b = s.assistant([call("c", "bash"), call("missing", "bash"), call("other", "read")], "toolUse");
+	s.result("c", { details: { async: { state: "running", jobId: "new" } } });
+	s.result("missing", { details: { async: { state: "running" } } });
+	s.result("other", { toolName: "read", details: { async: { state: "running", jobId: "other" } } });
+	s.add(s.entry("custom_message", { customType: "async-result", details: { jobs: [
+		{ jobId: "new", status: "cancelled" }, { jobId: "", status: "failed" }, { jobId: "other", status: "failed" }, { jobId: "old", status: "failed" },
+	] } }));
+	assert.deepEqual(read(s).units.filter(u => u.k === "work").map(u => u.failed), [1, 0]);
+	assert.equal(items(s, `${a}.0`)[0].failed, true);
+	assert.deepEqual(items(s, `${b}.0`).map(i => [i.bg, i.failed]), [["new", undefined], ["", undefined], [undefined, undefined]]);
 });
 
 test("what a turn's counts say without a page: edits that are not sure, your answers, `last`", () => {

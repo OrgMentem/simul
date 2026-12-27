@@ -19,7 +19,7 @@ a reader needs nothing from the TypeScript.
 | Created | Within 250 ms after omp binds the session (`session_start`) or finishes a pending start-model choice (§9.1). omp writes no transcript at bind, so the feed closes the "fresh omp has no file" gap (O10). |
 | Rewritten | Within 250 ms after any change, at most 4 times a second. A write with no change in content is skipped. |
 | Heartbeat | Rewritten every `heartbeat_s` (60) seconds even with no change: `updated_at` and `seq` move, `rev` does not. |
-| Removed | On `session_shutdown` (omp exits normally). When the session changes inside one process (`/new`, `/resume`, fork, branch), the file of the new `session_id` is written and the old file is removed. |
+| Removed | On `session_shutdown` or a change of session (`/new`, `/resume`, fork, branch), the departing writer removes its publication only if it still owns the file. A second pane can publish the same session. Writers serialise publication and cleanup with the lock in `.publication.db`. |
 | Stale files | A killed or crashed omp leaves its file. The next omp to start removes files whose `pid` is dead (5 s after its start). Until then the reader must reject them (§3). |
 
 Not written: omp in `print` or `json` mode, ordinary `rpc` mode (including
@@ -117,6 +117,7 @@ value it stands in for.
 | `pane` | N? | The Tern pane this omp runs in (`TERN_PANE`), `null` outside Tern. Only a session in a pane can stand for a lead (below). Older writers omit it. | every write | — |
 | `omp_version` | S? | omp build, e.g. `"18.16.0"`. | load | `Link.version` (`cache.runtime_version`) |
 | `bound_at` | T | When this extension instance bound the session (process start, or extension reload). | `session_start` | — |
+| `reset_at` | T? | Time of the last `reset_boundary` in this session. The reader can retire requests from before `/clear` even if it missed the empty turn. | replay | `Links` |
 | `inbox` | N? | The inbox message shape (§9): `2` since 0.213.0, `1` in 0.212.0; `null` when its omp is older than 19.1, whose `sendUserMessage` cannot give the model a message as an agent's. Writers before 0.212.0 omit it. A sender sends only to its own shape. | load | — |
 | `heartbeat_s` | N | Heartbeat period, seconds (60). | — | — |
 | `updated_at` | T | When this file was written. | every write | — |
@@ -240,6 +241,7 @@ part of the work, not a kind.
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
 | `turn.started_at` | T? | Time of the current turn's prompt. | `Transcript.turn_start(pane)` |
+| `turn.prompt_id` | S? | Session entry ID of the prompt, when known. Rewind uses it to distinguish nearby prompts. | `Stream.prompt_id` |
 | `turn.working` | B | A prompt, another agent's steer, a tool call or a tool result came after the last ended turn, or no turn ended yet. | `not Transcript.finished(pane)` |
 | `turn.prompt_from` | S? | NAME of a prompt that starts with `[NAME session]` (NAME ≤ 40 bytes). | `TurnFacts.prompt_from` |
 | `turn.start_env` | object? | The envelope of the prompt that began this turn. The field is absent when the opening prompt has no Simul envelope. A steer never replaces it. | `TurnFacts.prompt_env` |
@@ -251,7 +253,7 @@ part of the work, not a kind.
 | `turn.start_env.reply_to` | S? | Id of the message this message answers, with the same id syntax. | closes that edge |
 | `turn.start_irc` | object? | `{ id: S, from: S, label: S? }` for a native omp message that began a live turn. `id` and `from` are nonempty opaque strings, at most 64 code points each. `label` is a single line of at most 200 code points, absent when empty. | `TurnFacts.start_irc`, `Stream.start_irc` |
 | `turn.guest` | S? | The name of the `/collab` guest whose prompt began this turn: one line of at most 64 code points, `Guest` when omp gives none. Absent for every other turn, and from writers before 0.476.5. Never beside `turn.start_env` or `turn.start_irc`. | `Stream.guest`; the bubble says `<name> (guest)` |
-| `turn.task` | S? | The request this turn works on, fixed when the turn began: `turn.start_env.id` when that envelope expects a reply, else the request that the hand it answers was about while that request still waits for a reply (§4.3, the report's `re:`): the writer records, for every hand this agent sends to a turn's sender (before any steer from that sender in the turn), the request that turn worked on, so the answer to a question, and the reply to an acknowledgement of that answer, both work on it; `null` when there is none, also for a turn you began and for a follow-up to a report that answered its request. A later hand that answers it does not clear it. Writers before 0.225.1 omit it. | `TurnFacts.task`: only a reply to it keeps a worker reported (`Links.prepare`) |
+| `turn.task` | S? | The request this turn works on, set when the turn began: `turn.start_env.id` when that envelope expects a reply, else the request that the hand it answers was about while that request still waits for a reply (§4.3, the report's `re:`): the writer records, for every hand this agent sends to a turn's sender (before any steer from that sender in the turn), the request that turn worked on, so the answer to a question, and the reply to an acknowledgement of that answer, both work on it; `null` when there is none, also for a turn you began and for a follow-up to a report that answered its request. A later hand that answers it does not clear it. When the automatic report answers a later request that the turn took (a steer, after a leave cancelled the first request or a reply closed it), the field names that request from then on, also after a replay (the `simul-answered` entry). Writers before 0.225.1 omit it. | `TurnFacts.task`: only a reply to it keeps a worker reported (`Links.prepare`) |
 | `turn.re_question` | B? | Whether the prompt that began this turn answers a question of this agent, fixed when the turn began (like `turn.task`; a steer never changes it): `true` when `turn.start_env.reply_to` names a hand of this session that expected a reply, `false` when it names one that expected none (a report, a reply or a message, the automatic report included: its id is known before the delivery waits for the receipt, and a `simul-answered` entry keeps it across a replay), `null` when there is no start envelope, no `reply_to`, or a hand id this writer does not know (the writer keeps its newest 64 hands). Writers before this field omit it. | `TurnFacts.re_question`: used by `Links` `request`: `false` makes the turn's request known: none (an answer to a report asks for nothing, and no request closed), unless `turn.task` names an open one |
 | `turn.steers` | object[] | Another agent's messages that omp took into this turn as steers, and those that waited for it (above), oldest first, at most 16 (the newest kept), each an envelope with the keys of `turn.start_env`. Each counts as delivered: a reply among them closes its request, a request among them is taken. The writer sends `[]` when there are none. Resets with `turn.hands`. | `TurnFacts.steers` |
 | `turn.say` | S? | omp's newest text of the current turn while `turn.working` (≤ 400); `null` once the turn ended, and after another agent's message joins the turn (a steer, an aside or an `irc:incoming` message) or an `ask` gets its result, until the agent writes text again (text of white space alone is none). | `Transcript.say(pane)` |
@@ -382,7 +384,7 @@ Each assistant content part produces one item in its original order:
 
 | Item | Fields |
 | --- | --- |
-| Text | `k: "text"`, `text: S` (≤ 2 000). A `thinking` block with `narration: true` (the model's words to the user between calls) is text too, and so is it everywhere the feed reads an assistant message's text. |
+| Text | `k: "text"`, `text: S` (≤ 2 000). Text includes `thinking` blocks with `narration: true`. Optional `message: S` names the assistant entry. `block: N` counts its text and narration blocks from 1. Both identify the matching text above a question. |
 | Thought | `k: "think"`, `title: S` (line ≤ 120), `text: S?` (≤ 1 200). The title is the first bold `**…**` heading, else the first words. A block without readable thinking text uses `Thinking` and omits `text`. |
 | Call | `k: "call"`, `id: S?`, `name: S` (nonempty line ≤ 120), `target: S?` (line ≤ 120, same `target_of` as tools), `more: S[]?`, `full: S?` (≤ 600, same `full_of`), `out: S?` (last 600 code points of result text), `failed: B?`, `halt: S?`, `started: T?`, `ended: T?`. |
 
@@ -409,7 +411,7 @@ turn's plan, not this turn's progress.
 | --- | --- | --- | --- |
 | `todo.at` | T | When that result or entry came. | — |
 | `todo.progress` | object | `{ done: N, total: N, phase: S?, phase_i: N?, phase_n: N?, current: S? }`, computed exactly as `Progress.from_details(details, false)`. | `TurnFacts.progress` |
-| `todo.phases` | object[]? | omp's phases in its own shape, `{ name: S, tasks: { { content: S, status: S, blocker: S? } } }`, texts as lines of ≤ 200. Pass `{ phases = todo.phases }` to `Progress.from_details(…, true)` for the task list and to `Progress.blocked` for the reasons: the results equal those from the raw details. `null` when the list has more than 100 tasks or the size guard dropped it. | `Transcript.tasks(pane)` |
+| `todo.phases` | object[]? | omp's phases in its own shape, `{ name: S, tasks: { { content: S, status: S, blocker: S? } } }`, texts as lines of ≤ 200. Pass `{ phases = todo.phases }` to `Progress.from_details(…, true)` for the task list and to `Progress.blocked` for the reasons: the results equal those from the raw details. `null` when the list has more than 100 phases or 100 tasks, or the size guard dropped it. | `Transcript.tasks(pane)` |
 | `todo.phases_omitted` | B | `todo.phases` is `null` for one of those reasons; `progress` and `blocked` are still exact. | — |
 | `todo.blocked` | S[] | The blocked tasks' reasons, as `Progress.blocked` (≤ 8 lines of ≤ 160). | `Transcript.blocked(pane)` |
 
@@ -1145,6 +1147,8 @@ that the receiver's extension reads.
 | Folder | `<feed folder>/inbox/<session_id>/` (mode 0700), one per receiving session. |
 | Message | `<time>-<pid>-<n>-<id>.json` (mode 0600): `{ "id": S, "pid": N, "from_pane": N, "from_title": S, "kind": S, "expects_reply": B, "reply_to": S?, "body": S }` (`inbox: 2`). `<time>` is the sender's epoch milliseconds in 15 digits (monotonic within the sender process), `<pid>` the sender's pid in 7 digits, `<n>` a 6-digit counter of the sender process, so names sort in send order. `pid` is the receiving omp's pid from its feed. `kind` is `request` (it expects a reply), `reply` (it answers `reply_to`), `report` (a worker's automatic result, §4.3), `message`, or `task` (a spawned omp's first prompt). `body` is the sender's text. The file is at most 1 MiB, escapes and fields included. |
 | Write | A temp file `.<name>.tmp` in the same folder, then `rename`. A reader ignores names that start with `.` or do not end in `.json`. |
+| Pending request | Before posting a request, a sender that knows its session ID creates `.requests/<id>.<sender session>` in the receiving inbox. **Leave crew** uses the lead's marks (the parent session's, and those of the session that stands for it) to cancel automatic reports even before the first receipt. A reply removes the mark. |
+| Explicit report | After a clarification, a reply to the original task can include `details.turn` in the tool result, when the receiver runs the parent session or stands for it. It names the start envelope (`env`), `started_at`, `task` and `re_question`. The transcript reader can then match the report after the worker exits. The inbox message does not change. |
 | Who may send | A sender writes only to a live feed (`pid` alive) with `inbox: 2` whose `session_file` is the pane's `omp_session_file` in `tern inspect`. It looks at `<session_id>.json` for the id in that file name, then at every feed (a session resumed from a file with another name). Without one the tool fails and sends nothing: the receiver is an omp older than 19.1, one that started before 0.213.0, or one without the extension. A hibernated pane is the exception (below). |
 | Hibernated receiver | A pane with `hibernated: true` in `tern inspect` has no running omp. When a live feed serves its session (a second pane resumed it), the sender writes there and wakes nothing. Else it runs `tern wake <pane>` (for a pane of another window, with `--window`), then writes the message without `pid` to the inbox of the session that the file's header names. A failed `tern wake` sends nothing. `tern wake` only starts the wake: when the message is unread after 15 s, the sender looks at the pane again, waits at most Tern's 30 s wake limit, and then removes the message and fails if the pane is still hibernated, closed, or its omp ended. A report that fails this way leaves the request open. |
 | Ended receiver | A pane with an `exited` status gets nothing. The error names `simul_spawn(resume=…)`. |
@@ -1245,6 +1249,16 @@ two hosts list names no remote agent. One window fetches each `read`.
 A cursor is `pid:bound_at:seq`. `seq` counts a heartbeat, so a quiet agent
 stays fresh. A request with another `v` gets `{ v, error = "version" }`.
 
+The window rotates requests when the session or byte limit defers a feed.
+The optional `service` string changes each time the service starts.
+Its `m<seconds>.<suffix>` form gives the start time on the host's monotonic
+clock, with nine fractional digits. The receiver compares these times only
+within the 15-second relay deadline because a reboot resets the clock.
+Older services can send an opaque ID instead.
+The optional `snapshot` number orders replies from that instance, including
+`gone` replies. It counts from the start of the read, before the pid check.
+Older services can omit either field. Their `now` is in whole seconds.
+
 **The conversation.** A `remote_feed` answer with `history` comes from a host
 that also sends the turns of an open card (omp/history.ts, which runs there),
 in the index schema of that number. With another one the card shows its newest
@@ -1260,7 +1274,7 @@ window -> the other host      remote_history    that request
 
 | Message | Request | Answer |
 | --- | --- | --- |
-| `remote_history` | `v`, `session`, `files`: file name to the first byte that is missing (`index.json`, `p-<page id>.json`, `u-<unit id>.json`). `run`: bring the files up to date first. `unit`: write that unit's file, too. | `status` (0: read), `error`, and per file `from`, `size` and `text`, or `gone`. A file that is not named had no room: at most 512 KB in one answer. |
+| `remote_history` | `v`, `session`, `files`: file name to the first byte that is missing (`index.json`, `p-<page id>.json`, `u-<unit id>.json`). `run`: bring the files up to date first. `unit`: write that unit's file, too. | `status` (0: read), `error`, and per file `from`, `size` and `text`, or `gone`. A partial file can include `revision`, the SHA-256 of the whole file. The reader starts again at byte zero if the size or revision changes. A file that is not named had no room: at most 512 KB in one answer. |
 
 A window looks for requests when a round's reply says `pull`, and at once when
 a card opens.

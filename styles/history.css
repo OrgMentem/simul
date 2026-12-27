@@ -22,6 +22,10 @@
 			container-type: size; position: relative; z-index: 0;
 			& > .sf-scroll-view {
 				height: 100%;
+				/* Past 32768px, rounding a fractional touch delta can exceed Tern
+				   1.0.4's 0.001px edge tolerance (input/scroll.rs, pan). Its spring
+				   then takes the rest of the drag even in the middle of the text. */
+				overscroll-behavior-y: none;
 				/* A turn that runs has a pill too, away from its end: under the old turns'. */
 				& > .ar-hist-dock.is-base { position: sticky; top: auto; bottom: 0; z-index: 1; margin: calc(-1 * var(--hh) - var(--hg)) 0 0; }
 				& > .ar-hist-cold { position: sticky; bottom: 0; z-index: 1; flex: none; height: 44px; margin: calc(-44px - var(--hg)) calc(-1 * var(--_c)) 0 0; pointer-events: none; & > button { pointer-events: auto; } }

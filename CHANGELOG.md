@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.0
+
+- Simul checks the session and the turn again before it sends a delayed reply, closes an agent or restarts it.
+- If a save fails, you can recover your answer or quick action. **Next draft** switches between unsaved versions.
+- Remote sessions recover after a restart even when the clock changes. A late reply cannot clear a newer request.
+- Kit keeps a record of unfinished Git work. Return to the original branch to finish the update without a second commit.
+- If an update stops, Simul keeps your local edits and leaves a branch you switched to alone.
+
 ## Changes in 0.501.0
 
 - When you name a new project, a line over the message says what its agents get. Select **Use bundle…** (`⌃⌥k`, or `+` on the phone) to give the project more of Kit's bundles before its first agent opens.

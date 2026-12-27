@@ -37,6 +37,7 @@ local Model = require("./model")
 local Prompt = require("./v_prompt")
 local Steps = require("./steps")
 local Stream = require("./v_stream")
+local Transcript = require("./transcript")
 local TurnCopy = require("./turn_copy")
 
 local V = {}
@@ -80,14 +81,16 @@ export type St = {
 	-- their way; `room`: down to this one, with a line of room for them.
 	first: number, upto: number?, waits: boolean, room: number?, more: boolean?, joined: boolean?,
 	back: { first: number, height: number }?, -- the text before the last backward join
-	opener: boolean?, -- your message of the card's own turn stands over your answers in it
+	opener: number?, -- estimated height of the original prompt above your answers
 	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
 	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
 	at: number?, -- the turn a step went to, until you scroll
 	land: boolean?, -- one inner scroll: true pending, false sent, nil released
 	at_end: number?, rest: number?, from_end: number?, -- how far that turn, the place of rest and you are from the text's end
 	content: number?, grew: string?, -- its height, and what changed it, when not the newest turn: "over" or "under" what you read
-	sizes: { [number]: number }, -- the old turns drawn, by their text
+	sizes: { [number]: number }, -- estimated heights of the turns in the scroller
+	wide: number?, measured: boolean?, -- viewport width; this box still has a valid measured turn boundary
+	marked: { turn: number, top: number, bottom: number }?, -- the reading mark and its interval in the text
 	off: boolean?, free: boolean?, -- the box is not at its end; it lets go of it
 	away: boolean, touched: boolean?,
 	list: boolean, opened: boolean?, listed: boolean?, closed: number?, around: number?, -- the list; it just came; it told `at`; when a press beside it closed it; the turn it is drawn around
@@ -378,7 +381,7 @@ local function renew(st: St, at: number?)
 	st.at, st.began, st.away = at, at ~= nil, at ~= nil and at <= total
 	if at == nil then st.pin = st.wants_pin end
 	st.from = at or total
-	st.back = nil
+	st.back, st.measured, st.marked = nil, nil, nil
 	st.folded = #st.side - 1
 	st.first, st.upto = math.ceil(st.from), if at == nil or at >= total then nil else math.floor(at) + SOON + 0.5
 	st.waits, st.room, st.more, st.joined, st.top, st.at_end, st.content, st.grew, st.off, st.free = false, nil, nil, nil, nil, nil, nil, nil, nil, nil
@@ -663,7 +666,13 @@ local function read_of(st: St, id: string): Read?
 	return read
 end
 
-type Draw = { ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn, words: (number?) -> string, size: number }
+-- A folded prompt keeps all its bytes in scroll memory, but only its
+-- visible lines take up space on the scrollbar.
+local function turn_height(count: number, bytes: number): number
+	return 40 + count * 40 + bytes / 52 * LINE
+end
+
+type Draw = { ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn, words: (number?) -> string, size: number, hidden: number }
 
 local function message(d: Draw, unit: any, i: number, long: boolean): any
 	local st, pane, n = d.st, d.agent.pane, d.turn.n
@@ -677,6 +686,7 @@ local function message(d: Draw, unit: any, i: number, long: boolean): any
 		if read ~= nil and read.text ~= nil then text = read.text end
 	end
 	d.size += #text
+	if cuttable and not isopen then d.hidden += math.max(0, #text - 40 * Prompt.CLAMP_LINES) end
 	local theirs = unit.who ~= "you"
 	local bubble = U.div("ar-prompt-b" .. (if string.find(text, "%S") == nil then " is-empty" else ""), { U.agent_md(d.agent, text, "md", cuttable and not isopen) }, "b")
 	local rewind = button(st, pane, place)
@@ -853,14 +863,9 @@ local function came_words(list: { Turn }, to: number, from: number, earlier: boo
 end
 
 local function draw(ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn): Draw
-	return { ctx = ctx, st = st, agent = agent, turn = turn, size = 0, words = function(at: number?): string return V.when(at, ctx.now) end }
+	return { ctx = ctx, st = st, agent = agent, turn = turn, size = 0, hidden = 0, words = function(at: number?): string return V.when(at, ctx.now) end }
 end
 
--- A turn that another agent opened after yours: smaller, on a line of its own at its left.
-local function exchange(ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn): (any, number)
-	local d = draw(ctx, st, agent, turn)
-	return U.div("ar-hist-x", turn_nodes(d), "x" .. turn.n), d.size
-end
 -- The card's own nodes of a turn that is over, among that turn's units: the unit
 -- each one is, and the compactions, which the card does not draw. Nil: the
 -- session does not tell yet, or another thing than the card shows.
@@ -976,15 +981,16 @@ end
 
 -- What other agents sent after your turn `g`, on one line that opens in its
 -- place. `count`: the first ones of the list.
-local function side_line(ctx: C.ViewCtx, st: St, agent: C.Agent, g: number, list: { Turn }, count: number, earlier: boolean, out: { any }): number
-	local pane, size = agent.pane, 0
+local function side_line(ctx: C.ViewCtx, st: St, agent: C.Agent, g: number, list: { Turn }, count: number, earlier: boolean, out: { any }): (number, number)
+	local pane, size, hidden = agent.pane, 0, 0
 	local isopen = st.open[g .. "-s"] == true
 	table.insert(out, mark(st, pane, Stream.fold("hist-side=" .. pane .. ":" .. g, came_words(list, count, 1, earlier), 0, if isopen then {} else nil, "side"), place_of(list[1].n, 1)))
 	for i = 1, count do
 		if isopen then
-			local node, bytes = exchange(ctx, st, agent, list[i])
-			table.insert(out, node)
-			size += bytes
+			local d = draw(ctx, st, agent, list[i])
+			table.insert(out, U.div("ar-hist-x", turn_nodes(d), "x" .. list[i].n))
+			size += d.size
+			hidden += d.hidden
 		elseif (list[i].compactions or 0) > 0 then
 			-- A compaction is a landmark of the whole conversation.
 			local d = draw(ctx, st, agent, list[i])
@@ -993,11 +999,12 @@ local function side_line(ctx: C.ViewCtx, st: St, agent: C.Agent, g: number, list
 			end
 		end
 	end
-	return size
+	return size, hidden
 end
 
 -- What a card can draw again as it is: old turns do not change. `size`: their text.
-local built: { [string]: { nodes: { any }, size: number, blocks: { [string]: any } } } = {}
+type Block = { nodes: { any }, size: number, height: number, blocks: { [string]: any } }
+local built: { [string]: Block } = {}
 local held = 0
 -- What is open in the turns of group `g`, which makes it another drawing.
 local function opened_in(st: St, ui: any, agent: C.Agent, group: Group, g: number): string
@@ -1026,7 +1033,7 @@ end
 
 -- The nodes of your turn `g`, and of what other agents sent after it: all of it,
 -- the turn alone ("o") or what came after alone ("s").
-local function content(ctx: C.ViewCtx, st: St, agent: C.Agent, group: Group, g: number, part: string, newest: boolean?): { nodes: { any }, size: number, blocks: { [string]: any } }
+local function content(ctx: C.ViewCtx, st: St, agent: C.Agent, group: Group, g: number, part: string, newest: boolean?): Block
 	local turn, after, cut, now = group.turn, if part == "o" then {} else group.after, st.cut, ctx.now
 	local index = st.index :: History.Index
 	local last = after[#after] or turn
@@ -1041,18 +1048,22 @@ local function content(ctx: C.ViewCtx, st: St, agent: C.Agent, group: Group, g: 
 	-- Times and folds make new ones; the old ones go now and then.
 	held += 1
 	if held > 800 then table.clear(built); held = 1 end
-	local nodes: { any }, size = {}, 0
+	local nodes: { any }, size, hidden = {}, 0, 0
 	st.waiting = nil
 	if part ~= "s" then
 		local d = draw(ctx, st, agent, turn)
 		-- Your newest turn tells its age as the card's own does.
 		if newest then d.words = function(at: number?): string return if at == nil then "" else Model.age(math.max(0, now - at), true) end end
 		nodes = turn_nodes(d)
-		size = d.size
+		size, hidden = d.size, d.hidden
 	end
-	if #after > 0 then size += side_line(ctx, st, agent, g, after, #after, false, nodes) end
+	if #after > 0 then
+		local bytes, clipped = side_line(ctx, st, agent, g, after, #after, false, nodes)
+		size += bytes
+		hidden += clipped
+	end
 	if typing(ctx) then keep(nodes) end
-	local one = { nodes = nodes, size = size, blocks = {} }
+	local one: Block = { nodes = nodes, size = size, height = turn_height(#nodes, size - hidden), blocks = {} }
 	-- What is not here yet is drawn anew when it comes.
 	local shown: { Turn } = if part ~= "s" then { turn } else {}
 	for _, other in after do
@@ -1081,8 +1092,7 @@ local function blocks(ctx: C.ViewCtx, st: St, agent: C.Agent, a: number, b: numb
 		local part = if not mine then "s" elseif #group.after > 0 and not side then "o" else ""
 		local one = content(ctx, st, agent, group, g, part)
 		st.size += one.size
-		-- About how high it is, for a key that asks which turn is in view.
-		st.sizes[g] = (st.sizes[g] or 0) + 40 + #one.nodes * 40 + one.size / 52 * 20
+		st.sizes[g] = (st.sizes[g] or 0) + one.height
 		local key = g .. "/" .. total .. (if st.cut ~= nil then "c" else "")
 		if one.blocks[key] == nil then
 			local kids = table.clone(one.nodes)
@@ -1115,6 +1125,7 @@ function message_over(ctx: C.ViewCtx, st: St, agent: C.Agent, n: number): any?
 	local d = draw(ctx, st, agent, (st.index :: any).turns[n])
 	local kids: { any } = { mark(st, agent.pane, message(d, unit, 1, false), place_of(n, 1), true) }
 	st.size += d.size
+	st.opener = turn_height(1, d.size)
 	if typing(ctx) then keep(kids) end
 	return U.div("ar-hist-turn is-own", kids, "own-message")
 end
@@ -1350,6 +1361,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- Where your answers stand in the place of your message, that is over them, with
 	-- the old turns.
 	local opener: any? = nil
+	st.opener = nil
 	if mine_nodes ~= nil and st.index ~= nil and st.index.turns[mine_n] ~= nil then
 		for _, node in mine_nodes do
 			if class_has(node, "is-answers") or class_has(node, "is-cancelled") then opener = message_over(ctx, st, agent, mine_n) end
@@ -1358,7 +1370,6 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	local out: { any } = {}
 	local from, joined = st.from, st.first < math.ceil(st.from) or (st.from % 1 ~= 0 and st.first <= total)
 	-- (It joins as they do, and stands in the text that began at one of them.)
-	st.opener = opener ~= nil
 	if from >= total and not st.joined then opener = nil end
 	local ends = total - 0.5 -- the last place of the old turns
 	if st.upto ~= nil and st.upto >= ends then st.upto = nil end
@@ -1386,6 +1397,9 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	local lead: any, replies: { any } = nil, {}
 	if sides then lead, replies = since(ctx, st, agent, nodes) end
 	local function mine(list: { any }, whole: boolean)
+		local height = turn_height(#nodes, if detail ~= nil then #(detail.text or "") else 0)
+		if from == total then height = math.max(height, st.high or 0) end
+		st.sizes[total] = height + (if opener ~= nil then st.opener or 0 else 0)
 		if asks then
 			for _, node in own_nodes(ctx, st, agent, nodes, st.n, false) do table.insert(list, node) end
 			return
@@ -1396,6 +1410,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 		else
 			local one = content(ctx, st, agent, own :: Group, total, "o", true)
 			st.size += one.size
+			st.sizes[total] += one.height
 			table.insert(kids, U.div("ar-hist-turn", one.nodes, "own"))
 		end
 		if sides and whole then
@@ -1452,11 +1467,87 @@ function V.path(ui: any, pane: number, box: string): string
 	return "." .. st.box .. ".inner" .. (st.nest or "")
 end
 
+-- Tern reports the height of the text, not each turn. Fit a run of
+-- estimated turn heights to the space between two known positions.
+local function turn_scale(st: St, first: number, last: number, height: number, extra: number?): number
+	local sum = extra or 0
+	for g = first, last do sum += st.sizes[g] or 0 end
+	return math.max(1, height) / math.max(1, sum)
+end
+
+-- A step measures the start of its turn. At rest the measurement starts
+-- at the newest reply, after any original prompt above the answers.
+local function mark_scales(st: St, total: number, last: number): (number, number, number)
+	local height = st.content
+	if height == nil or st.grew ~= nil then return last, 1, 1 end
+	local start = if st.began then st.from else total
+	local tail = (if st.began then st.at_end else st.rest) or 0
+	if not st.measured or start % 1 ~= 0 or start <= st.first or start > last or tail <= 0 or tail >= height then
+		local scale = turn_scale(st, st.first, last, height)
+		-- After a reflow the old measurement is stale, but .ar-hist-from
+		-- still fills at least one viewport, even for a one-line reply.
+		local high = st.high or 0
+		if st.from < total or st.first >= total or height <= high or ((st.sizes[total] or 0) - (st.opener or 0)) * scale >= high then
+			return st.first, 1, scale
+		end
+		start, tail = total, high
+	end
+	local opener = if start == total then st.opener or 0 else 0
+	local before = turn_scale(st, st.first, start - 1, height - tail, opener)
+	return start, before, turn_scale(st, start, last, tail + opener * before)
+end
+
+-- One strip beside the viewport, not inside its scrolling text. Other writers
+-- take up space but get no mark. A turn split at a step still has one start.
+local function prompt_marks(st: St, stream: C.Stream?): any
+	local total = total_of(st)
+	local last = math.floor(st.upto or total)
+	local start, before, after = mark_scales(st, total, last)
+	-- A join changes the height without necessarily sending a scroll report.
+	-- Hold the reading mark until the new geometry is known.
+	local reading = if st.at ~= nil then math.floor(st.at) else nil
+	if reading == nil and (st.grew ~= nil or st.content == nil) then
+		reading = if st.marked ~= nil and st.away then math.min(last, math.max(st.first, st.marked.turn)) else last
+	end
+	local marked, y, top = nil, 0, st.top or 0
+	local slots: { any }, gap = {}, 0
+	for g = st.first, last do
+		local group = group_at(st, g)
+		local prompt = if group ~= nil then group.turn.who == "you" and Transcript.prefix(group.turn.head) == nil
+			else stream ~= nil and stream.prompt ~= nil and string.find(stream.prompt, "%S") ~= nil and by_you(stream)
+		local height = (st.sizes[g] or 0) * (if g < start then before else after)
+		-- Read from the same intervals that position the marks. Leaving a
+		-- pinned end does not mean leaving the running turn.
+		if reading == g or (reading == nil and marked == nil and (top + 0.5 < y + height or g == last)) then
+			marked = { turn = g, top = y, bottom = y + height }
+		end
+		y += height
+		if not prompt then
+			if #slots == 0 then gap += height else slots[#slots].p.grow += height end
+			continue
+		end
+		if gap > 0 then
+			table.insert(slots, U.el("div", { key = "gap", grow = gap }))
+			gap = 0
+		end
+		local class = if marked ~= nil and marked.turn == g then "ar-hist-tick is-cur" else "ar-hist-tick"
+		table.insert(slots, U.el("div", { key = "t" .. g, class = class, grow = height }))
+	end
+	st.marked = if #slots > 0 then marked else nil
+	if #slots == 0 then return nil end
+	-- A short card has a 1px scroll range for the keys (cards.css). Before
+	-- the first report, show a lone mark only if there is more text below.
+	local long = #slots > 1 or (st.content ~= nil and st.high ~= nil and st.content > st.high + 1)
+	return U.el("div", { key = "marks", class = "ar-hist-marks" .. (if long then "" else " is-short"), attrs = { ["aria-hidden"] = "true" } }, slots)
+end
+
 -- The scroller of that text (lib/v_card.luau `text_box`): it reports where it
 -- comes to rest, and keeps to its end only where the text rests there.
 function V.boxed(ctx: C.ViewCtx, agent: C.Agent, wrapped: any)
-	local st = store(owner(ctx)).cards[agent.pane]
+	local all = store(owner(ctx))
+	local st = all.cards[agent.pane]
 	if st == nil or st.box == nil or not V.can(agent) then return end
+	if all.shown == agent.pane then wrapped.c[2] = prompt_marks(st, own_stream(ctx, agent)) end
 	local inner = wrapped.c[1].p
 	inner.report = true
 	inner.stick = nil
@@ -1801,7 +1892,7 @@ function V.after(h: Hands, path: string?, body: any)
 		end)
 	end
 	-- A new box gets more on its own once; then only as you come near an end of it.
-	local behind = st.first > 1 or (st.opener == true and not st.joined and st.from >= total_of(st))
+	local behind = st.first > 1 or (st.opener ~= nil and not st.joined and st.from >= total_of(st))
 	if st.waits or not (st.more or (not st.joined and (behind or st.upto ~= nil))) then return end
 	st.waits = true
 	local gen = st.gen
@@ -1865,28 +1956,34 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	-- (The report of a card you left can come after the next one opened.)
 	local own = if st ~= nil and st.box ~= nil and st.path ~= nil then st.path .. "." .. st.box .. ".inner" else nil
 	if st == nil or own == nil or string.sub(id, -#own) ~= own then return false, false end
-	local top, height, high = value.top, value.content.h, value.view.h
+	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
 	local landed = V.release_step(ui, agent.pane)
+	local reflow = high ~= st.high or wide ~= st.wide
+	if reflow then st.measured = nil end
+	st.wide = wide
 	if st.room ~= nil then
 		if top <= 0 then return true, false end
 		if st.top == nil and st.upto == nil then
 			local to_end = height - math.min(top, LINE)
 			if st.began then st.at_end = to_end else st.rest = to_end end
+			st.measured, st.high = true, high
 		end
 		st.first, st.joined, st.room, st.waits, st.top, st.content = st.room, true, nil, false, top, nil
 		return true, true
 	end
 	-- With no turn over it, the newest one is the whole text.
-	if st.rest == nil and not st.began and st.first >= math.ceil(st.from) then st.rest = height end
+	if not st.began and st.first >= math.ceil(st.from) then
+		if st.rest == nil then st.rest = height end
+		st.measured = true
+	end
 	-- What grew since is the newest turn, but for a fold of an old one and turns that joined.
 	if st.content ~= nil then
 		local more = height - st.content
-		if st.grew == "under" then
-			if st.at_end ~= nil then st.at_end += more end
-		elseif st.grew == nil and st.rest ~= nil then
-			st.rest += more
-		end
+		-- A live reply grows below the step, just like a forward join.
+		if st.grew ~= "over" and st.at_end ~= nil then st.at_end += more end
+		if st.grew == nil and st.rest ~= nil then st.rest += more end
 	end
+	local resized = height ~= st.content or reflow or st.grew ~= nil
 	st.top, st.high, st.from_end, st.content, st.grew = top, high, height - top, height, nil
 	-- The bottom of a partial page is not the end. Do not follow the
 	-- newest turn when the final page joins below the reader.
@@ -1895,7 +1992,10 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	if at ~= nil and not st.listed then
 		-- A jump to the first turn has no placement scroll: the first
 		-- report there is already a movement away from the top.
-		if st.at_end == nil then st.at_end = if st.first == 1 and st.from == 1 then height else st.from_end end
+		if st.at_end == nil then
+			st.at_end = if st.first == 1 and st.from == 1 then height else st.from_end
+			if st.began then st.measured = true end
+		end
 		if math.abs((st.from_end :: number) - (st.at_end :: number)) > 24 then st.at = nil end
 	end
 	if st.at == nil and st.off then st.touched = true end
@@ -1910,7 +2010,9 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	end
 	-- Near an end of what is drawn, more turns come before you are there.
 	st.more = near_start(st) or near_end(st) or nil
+	local mark = st.marked
 	return true, landed or st.away ~= away or st.at ~= at or (st.more == true and not st.waits)
+		or (mark ~= nil and (resized or top + 0.5 < mark.top or top + 0.5 >= mark.bottom))
 end
 
 -- Steps -----------------------------------------------------------------------------------------------------
@@ -1925,9 +2027,8 @@ function current(st: St): (number, boolean)
 		return total, not st.runs or st.rest == nil or st.high == nil or st.rest <= st.high + LINE
 	end
 	local last = math.min(#st.old, math.floor(st.upto or #st.old))
-	local newest, sum = if st.upto ~= nil then 0 else st.rest or 0, 0
-	for g = st.first, last do sum += st.sizes[g] or 0 end
-	local scale = math.max(1, st.content - newest) / math.max(1, sum)
+	local newest = if st.upto ~= nil then 0 else st.rest or 0
+	local scale = turn_scale(st, st.first, last, st.content - newest)
 	local left = st.from_end - newest
 	for g = last, st.first, -1 do
 		left -= (st.sizes[g] or 0) * scale
@@ -2086,8 +2187,10 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 			if read.failed then st.reads[unit] = nil end
 		end
 		-- What you open stays under the pointer. (What came since your newest turn is below its start.)
-		st.free, st.at_end, st.touched, st.back = true, nil, true, nil
-		st.grew = if g == total_of(st) then nil else "over"
+		-- Keep the step's boundary. The next report can already be a drag
+		-- away from it, not a fresh measurement of where the step landed.
+		st.free, st.touched, st.back = true, true, nil
+		st.grew = if g == total_of(st) then nil elseif g >= st.from then "under" else "over"
 	elseif act == "hist-to" then
 		go(st, h, tonumber(rest) or 1)
 	elseif act == "hist-step" then

@@ -10,10 +10,8 @@
 -- cap, the layers, ＋ new agent and settings.
 --
 --   views   a tap goes agents ⇄ projects (its icon is the view it goes to);
---           a hold lists other windows whose agents need you (a closed
---           one's row finds its agents), settings, the restart of agents on
---           an older omp (0.133.0: the fleet's care card, which went) and
---           the other thumb (the layers: the floating button, 0.193.0)
+--           a hold lists updates, other windows whose agents need you
+--           (a closed one's row finds its agents), the tour and settings
 --   find    the search's field in the row (Search.ROW): a tap raises the
 --           keyboard with the spheres over the field (lib/find_spheres.luau),
 --           and typing folds them into find's eye and filters the lanes;
@@ -41,8 +39,7 @@
 -- tap, and a lift over a row does not choose it: a hold row is there only
 -- when no tap path is as short (the user: "there is little point in having a
 -- hold menu if the same action can occur in the same number of taps without
--- holding"). The `thumb` setting mirrors the row and the lane rail (root
--- class is-thumb-left, CSS).
+-- holding").
 
 local C = require("./contracts")
 local Model = require("./model")
@@ -333,7 +330,7 @@ end
 -- Its hold: the update notice, then what the header and its settings icon
 -- offer and the row has no room for: the note's windows (a closed one's row
 -- finds its agents), the first-run tour again (0.264.0, lib/tour.luau; the
--- Mac starts it from the keys sheet), settings and the thumb side.
+-- Mac starts it from the keys sheet) and settings.
 function Row.view_rows(ctx: C.ViewCtx): { any }
 	local rows: { any } = {}
 	local update = Row.update_notice(ctx)
@@ -347,8 +344,6 @@ function Row.view_rows(ctx: C.ViewCtx): { any }
 	end
 	table.insert(rows, { id = "show-tour", label = "Show the tour", icon = "play" })
 	table.insert(rows, { id = "sheet-settings", label = "Settings", icon = "sliders" })
-	local other = if ctx.settings.thumb == "left" then "right" else "left"
-	table.insert(rows, { id = "row-thumb=" .. other, label = (if other == "right" then "Right" else "Left") .. " thumb", icon = "arrow-" .. other })
 	return rows
 end
 

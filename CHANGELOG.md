@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.498.0
+
+- The rail now sits on the left of each lane, opposite the card's scrollbar. On the phone, the lane toggle stays at the bottom left. The **Controls side** setting and the shortcut in the Arena menu are gone.
+- Marks on the scrollbar show roughly where your prompts start in an omp conversation. The longer mark follows the turn you read.
+
 ## Changes in 0.497.3
 
 - The kata layer refreshes your projects even when Kata suggests a project for an unknown Git alias or rejects a local Git path.

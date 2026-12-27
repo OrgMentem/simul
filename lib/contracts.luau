@@ -2420,10 +2420,6 @@ export type Settings = {
 	-- when it was dismissed before that time: Snooze.to_wake).
 	snooze_alert: string?,
 	snooze_return: string?,
-	-- On a narrow screen, the side of the one row's lane toggle and of the
-	-- lane rail (0.84.0): `right` (default) or `left`, for the thumb that
-	-- holds the phone (lib/v_row.luau).
-	thumb: string?,
 	-- On the phone, Tern's own top bar goes while the roster is on screen
 	-- (0.168.0; user, 2026-11-18: "deploy the top-bar hide (configurable)",
 	-- then "works! make it default"); base.css, root class `is-barless`. On
@@ -2498,7 +2494,6 @@ Contracts.CHOICES = {
 	palette = { { "signal", "Signal" }, { "multicolour", "Multicolour" }, { "mono", "Mono" } },
 	snooze_alert = { { "5", "5m" }, { "2", "2m" }, { "10", "10m" }, { "15", "15m" } },
 	snooze_return = { { "stay", "Stay idle" }, { "back", "Return" } },
-	thumb = { { "right", "Right" }, { "left", "Left" } },
 	other_lanes = { { "normal", "Normal" }, { "dim", "Dim" }, { "compact", "Compact" } },
 	key_hints = { { "learn", "Learning" }, { "always", "Always" }, { "off", "Off" } },
 	arrival_banner = { { "everywhere", "Everywhere" }, { "lane", "Needs you" }, { "off", "Off" } },

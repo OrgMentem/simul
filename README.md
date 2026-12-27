@@ -76,7 +76,7 @@ On the Mac, Tern needs [permission to read the Focus](https://github.com/OrgMent
 
 Away from your desk, read, answer and take the next card with your thumb. With omp, you can also swipe through a deck of questions or open a new agent. The [phone layout](https://github.com/OrgMentem/simul/blob/main/docs/guide/phone.md) is made for one hand:
 
-- The controls sit at the bottom, set for your left or right thumb.
+- Switch lanes at the bottom left. Tap the rail on the left to open a card.
 - Tap the title above or below an open card to move to it.
 - The reply field stays above the keyboard, and a deck takes the whole lane once you enter it.
 - Closed the wrong agent? **Undo** stays in the bar for six seconds.

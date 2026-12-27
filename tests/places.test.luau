@@ -51,6 +51,35 @@ local function show(places: { C.Place }): string
 	return table.concat(out, ",")
 end
 
+-- Worktrees and ovnfs checkouts ------------------------------------------------------
+
+do
+	local COPY = HOME .. "/checkouts/fix"
+	local io = table.clone(IO)
+	local only_there = HOME .. "/wt/branch/new"
+	io.project = function(cwd: string): (string, string?)
+		if cwd == COPY then return "raven-kit", DEV .. "/raven-kit" end
+		if cwd == only_there then return "raven-kit", DEV .. "/raven-kit/new" end
+		return IO.project(cwd)
+	end
+	local places = Places.derive({ session(1, "raven-kit", { COPY, COPY }) }, {}, io)
+	check("a shell in a checkout stands for the project's own folder", show(places) == "raven-kit@1:" .. DEV .. "/raven-kit", show(places))
+	-- Remembered as its own project by an older release, with its shell still open and with none.
+	local old: Places.Memory = { ["1"] = { name = "fix", project = "fix", cwd = COPY } }
+	for _, cwds in { { COPY }, {} } do
+		local found, kept = Places.derive({ session(1, "fix", cwds) }, old, io)
+		check("a remembered checkout becomes its source's project", show(found) == "raven-kit@1:" .. DEV .. "/raven-kit"
+			and (kept["1"] :: Places.Memo).project == "raven-kit", show(found))
+	end
+	places = Places.derive({ session(1, "raven-kit", { DEV .. "/courier-kit" }) }, { ["1"] = { name = "raven-kit", project = "fix", cwd = COPY } }, io)
+	check("the memory's project is named before it is compared", show(places) == "raven-kit@1:" .. DEV .. "/raven-kit", show(places))
+	gone[DEV .. "/raven-kit/new"] = true
+	local _, kept = Places.derive({ session(1, "x", { only_there }) }, {}, io)
+	places = Places.derive({ session(1, "x", {}) }, kept, io)
+	check("a folder that only the worktree has keeps its own place", show(places) == "raven-kit@1:" .. only_there, show(places))
+	gone[DEV .. "/raven-kit/new"] = nil
+end
+
 -- The project from the panes ---------------------------------------------------------
 
 do

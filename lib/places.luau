@@ -38,7 +38,9 @@ export type Memory = { [string]: Memo }
 
 export type Io = {
 	home: string?, -- the home folder, which is never a project's
-	project: (cwd: string) -> string, -- the project a directory is in (simul.project)
+	-- The project a directory is in, and its place in the project's own folder
+	-- when it is in a linked worktree or an ovnfs checkout (simul.repo).
+	project: (cwd: string) -> (string, string?),
 	folder: (dir: string) -> boolean, -- whether the directory is there
 	repo: (dir: string) -> boolean, -- whether the directory holds `.git`
 }
@@ -51,6 +53,13 @@ local function usable(cwd: string, home: string?): boolean
 	return string.sub(cwd, 1, 1) == "/" and cwd ~= "/" and cwd ~= home and #cwd <= LIMIT.place_path
 end
 
+-- The project of `cwd` and its place in the project's own folder, when that is
+-- there: with a worktree's or a checkout's own the project would have a second card.
+local function project_at(cwd: string, io: Io): Pick
+	local project, home = io.project(cwd)
+	return { project = project, cwd = if home ~= nil and usable(home, io.home) and io.folder(home) then home else cwd }
+end
+
 -- A session's projects in the order first seen: how many of its panes are in
 -- each, and the directory most of them are in (the first one on a tie).
 type Group = { project: string, n: number, cwd: string, counts: { [string]: number } }
@@ -60,7 +69,9 @@ local function groups_of(session: Session, io: Io): { Group }
 	local by: { [string]: Group } = {}
 	for _, cwd in session.cwds do
 		if usable(cwd, io.home) then
-			local project: string = io.project(cwd)
+			local at = project_at(cwd, io)
+			local project = at.project
+			cwd = at.cwd
 			if project ~= "" then
 				local group = by[project]
 				if group == nil then
@@ -181,6 +192,11 @@ function Places.derive(sessions: { Session }, memory: Memory, io: Io): ({ C.Plac
 		local function remembered(): boolean
 			if memo_there == nil then
 				memo_there = memo ~= nil and usable(memo.cwd, io.home) and io.folder(memo.cwd)
+				if memo_there and memo ~= nil then
+					-- A checkout remembered as its own project before it was its source's.
+					local at = project_at(memo.cwd, io)
+					if at.cwd ~= memo.cwd then memo = { name = memo.name, project = at.project, cwd = at.cwd } end
+				end
 			end
 			return memo_there == true
 		end
@@ -191,7 +207,7 @@ function Places.derive(sessions: { Session }, memory: Memory, io: Io): ({ C.Plac
 				break
 			end
 		end
-		if pick == nil and memo ~= nil and string.lower(memo.project) == name and remembered() then
+		if pick == nil and memo ~= nil and remembered() and string.lower(memo.project) == name then
 			pick = { project = memo.project, cwd = memo.cwd }
 		end
 		if pick == nil then

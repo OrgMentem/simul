@@ -342,6 +342,8 @@ end
 local function project_of(cwd: string, is_local: boolean): (string, string?, boolean)
 	local key = (if is_local then "l:" else "r:") .. cwd
 	local known = projects[key]
+	-- A mount behind a link is known only later (Spheres.known_mount): what was kept for a folder in it goes then.
+	if known ~= nil and is_local and mount_fs.checkout(cwd) ~= nil then known = nil end
 	if known == nil then
 		if not is_local then
 			known = { name = (simul.repo(cwd)) }
@@ -2049,10 +2051,7 @@ local function session_rows(cx: WindowCx, locals: { [number]: boolean }?, panes:
 				cwds = {}
 				by_tab[tab] = cwds
 			end
-			-- A shell in a worktree or a checkout stands for the project's own
-			-- folder: with its own, the project would have a second card.
-			local _, home = project_of(cwd, true)
-			table.insert(cwds, home or cwd)
+			table.insert(cwds, cwd)
 		end
 	end
 	local out: { Places.Session } = {}
@@ -2071,8 +2070,9 @@ end
 -- The file checks of this machine for lib/places.luau.
 local PLACE_IO: Places.Io = {
 	home = tern.getenv("HOME"),
-	project = function(cwd: string): string
-		return (project_of(cwd, true))
+	project = function(cwd: string): (string, string?)
+		local project, home = project_of(cwd, true)
+		return project, home
 	end,
 	folder = function(dir: string): boolean
 		local misses = mount_fs.misses

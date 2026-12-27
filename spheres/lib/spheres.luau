@@ -1634,6 +1634,12 @@ local function sources_of(ovnfs: Ovnfs, fs: any): { [string]: string }
 	if ovnfs.sources == nil then
 		local host: any = tern
 		local text = read_text(fs, ovnfs.file, 4 * 1024 * 1024)
+		if text == nil and exists(fs, ovnfs.file) then
+			-- The state is there and cannot be read now: the last list stands in,
+			-- and nobody may keep what they derive (lib/mount_fs.luau `misses`).
+			if fs.misses then fs.misses += 1 end
+			return ovnfs_last
+		end
 		if text ~= ovnfs_text then
 			local first, old = ovnfs_text == nil, ovnfs_last
 			ovnfs_last = if text then Spheres.ovnfs_sources(text, if host and host.json then host.json.decode else nil) else {}

@@ -9,7 +9,7 @@ local function world(env)
 	local api = {
 		fs = {
 			exists = function(path) table.insert(w.direct, path); return w.files[path] ~= nil end,
-			read = function(path) table.insert(w.direct, path); return assert(w.files[path], "absent") end,
+			read = function(path) table.insert(w.direct, path); return assert(path ~= w.unreadable and w.files[path], "absent") end,
 			write = function(path, text) w.files[path] = text end,
 		},
 		getenv = function(key) return (env or { HOME = "/u" })[key] end,
@@ -218,6 +218,18 @@ do
 end
 
 do
+	-- Before the first good read of ovnfs's list, no answer about a checkout is final. Runs first: the list is kept for the VM.
+	local w = world()
+	w.unreadable = "/u/.local/state/ovnfs/state.json"
+	w.files[w.unreadable], w.files["/u/checkouts/fix/.git"] = "{}", "gitdir: g\n"
+	w.fs.exists("/u/checkouts/fix/.git")
+	w.tick()
+	w.answer()
+	local name, home, sure = w.fs.repo("/u/checkouts/fix", require("../lib/simul").repo)
+	check("without ovnfs's list a checkout's project is not known", name == "fix" and home == nil and sure == false, tostring(sure))
+end
+
+do
 	-- A project's name, with the real `repo`, below a home folder that is a repository itself.
 	local repo = require("../lib/simul").repo
 	local w = world()
@@ -258,11 +270,20 @@ do
 		return name .. " " .. tostring(home) .. " " .. tostring(sure) .. " " .. tostring(lasting)
 	end
 	w.files["/u/work/www"], w.files["/u/work/www/.git"], w.files["/u/work/notes"] = "dir", "dir", "dir"
+	w.files["/u/work/www/src/."], w.files["/u/work/www/assets"] = "dir", "a file here, a folder in the checkout"
 	w.files["/u/wt/www-fix"], w.files["/u/wt/www-fix/.git"] = "dir", "gitdir: /u/work/www/.git/worktrees/www-fix\n"
 	state("/u/work/www")
 	check("a checkout is its source's project, at once", look("/u/checkouts/so-1") == "www /u/work/www true false"
 		and look("/u/checkouts/so-1/src") == "www /u/work/www/src true false" and #w.timers == 0, look("/u/checkouts/so-1/src"))
+	check("a folder that only the checkout has stands for the source folder", look("/u/checkouts/so-1/new/dir") == "www /u/work/www true false", look("/u/checkouts/so-1/new/dir"))
+	check("a file in the source's place is no folder", look("/u/checkouts/so-1/assets") == "www /u/work/www true false", look("/u/checkouts/so-1/assets"))
+	local read = w.files["/u/.local/state/ovnfs/state.json"]
+	w.unreadable = "/u/.local/state/ovnfs/state.json"
+	w.now += MountFs.SOURCES_MS
+	check("a state that cannot be read now keeps the card, but nothing is sure", look("/u/checkouts/so-1") == "www /u/work/www false false", look("/u/checkouts/so-1"))
+	w.unreadable, w.files["/u/.local/state/ovnfs/state.json"] = nil, read
 	state("/u/wt/www-fix")
+	w.files["/u/wt/www-fix/src/."] = "dir"
 	w.now += MountFs.SOURCES_MS
 	check("a checkout of a linked worktree is the main checkout's project", look("/u/checkouts/so-1/src") == "www /u/work/www/src true false", look("/u/checkouts/so-1/src"))
 	state("/u/work/notes")

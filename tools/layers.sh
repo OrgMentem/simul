@@ -336,6 +336,10 @@ sub visit {
 	if (($row->{generation} // 0) != $generation) {
 		$row->{generation} = $generation;
 		delete $row->{base};
+		# Except the facts of a session that is this row's no more (a checkout
+		# or worktree removed or made anew): its later time would keep out the
+		# row's other sessions.
+		delete @$row{qw(session_at source)} if defined($row->{source}) && !known_session($dir, $row->{source});
 	}
 	$row->{base} = $base if defined $base;
 	if (defined($session_at) && $session_at > ($row->{session_at} // 0)) {

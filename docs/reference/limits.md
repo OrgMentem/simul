@@ -412,7 +412,7 @@ See [Simul keys](keys.md) for lane navigation and
 See [Find closed sessions](../guide/find-sessions.md#find-closed-sessions)
 for history outside the project's folder.
 
-- A project card's history omits sessions in subfolders and worktrees.
+- A project card's history omits sessions in subfolders, worktrees and ovnfs checkouts. Find lists them.
 - A session open outside Tern can appear closed. Resuming it opens another omp, which can write later turns to a new file.
 - The **Worktree** control cannot tell an ovnfs checkout that omp made if `ovnfs` is only in omp's `ovnfs.path` setting and not on the `PATH`.
 - A folder without a card has its history in Find. **New agent** also shows it

@@ -192,6 +192,17 @@ jq -e --arg own "$ov_mount/so-1" 'any(.repos[]; .c == $own)' <<<"$ov_old" >/dev/
 ov_out=$(sh tools/layers.sh repos "$tmp/ov sessions" <<<"$(jq -c --argjson request "$ov_request" '$request + {scan:.scan}' <<<"$ov_old")")
 jq -e --arg own "$ov_mount/so-1" 'all(.repos[]; .c != $own)' <<<"$ov_out" >/dev/null \
 	|| { echo "FAIL the card of an ovnfs checkout outlived its source: $ov_out"; exit 1; }
+# A checkout made anew from another folder takes its session along; the first
+# source keeps its card by its own, older session.
+omp_session "$tmp/ov source" "OV: own" >"$tmp/ov sessions/-so-1/own.jsonl"
+touch -t "$(date -r $((stamp - 3600)) +%Y%m%d%H%M.%S 2>/dev/null || date -d "@$((stamp - 3600))" +%Y%m%d%H%M.%S)" "$tmp/ov sessions/-so-1/own.jsonl"
+ov_out=$(sh tools/layers.sh repos "$tmp/ov sessions" <<<"$ov_request")
+ov_moved=$(jq -c --arg two "$wt_abs" '.checkouts.sources["so-1"] = $two' <<<"$ov_request")
+for pass in 1 2; do
+	ov_out=$(sh tools/layers.sh repos "$tmp/ov sessions" <<<"$(jq -c --argjson request "$ov_moved" '$request + {scan:.scan}' <<<"$ov_out")")
+done
+jq -e --arg one "$tmp/ov source" 'any(.repos[]; .c == $one)' <<<"$ov_out" >/dev/null \
+	|| { echo "FAIL a checkout's lost session hid its source's own: $ov_out"; exit 1; }
 echo 'ok   Discovery counts an ovnfs checkout session for its source folder'
 
 # A parent of home is not permission to enter home. Both a direct exclusion

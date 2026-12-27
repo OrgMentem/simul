@@ -1068,6 +1068,9 @@ do
 	check("a repo whose .git is a folder keeps its name", simul.project("/Users/fixture/Projects/raven-kit", wt_git, git_file) == "raven-kit")
 	local _, home = simul.repo("/Users/fixture/.omp/wt/wt-20000101-000000-abc1234/src", wt_git, git_file)
 	check("a linked worktree's folder in the main checkout", home == "/Users/fixture/Projects/raven-kit/src", tostring(home))
+	files["/Users/fixture/.omp/wt/rel"], wt["/Users/fixture/.omp/wt/rel"] = "gitdir: ../../../Projects/raven-kit/.git/worktrees/rel\n", true
+	_, home = simul.repo("/Users/fixture/.omp/wt/rel/src", wt_git, git_file)
+	check("a relative link gives a full path", home == "/Users/fixture/Projects/raven-kit/src", tostring(home))
 	local _, none = simul.repo("/Users/fixture/Projects/raven-kit/src", wt_git, git_file)
 	check("the main checkout has no home of its own", none == nil)
 	files["/Users/fixture/.omp/wt/x"] = "gitdir: /Users/fixture/Projects/raven-kit/.git/modules/sub\n"

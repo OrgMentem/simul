@@ -290,13 +290,17 @@ function MountFs.of(api: any): any
 
 	-- The place of `path` in the folder that its checkout was opened on; nil
 	-- outside the checkouts. ovnfs's own list says it, so the mount is not asked.
+	-- For a folder that only the checkout has, the source folder itself.
 	local roots, roots_at = {}, nil :: number?
 	function out.source(path: string): string?
 		local now = api.now()
 		if roots_at == nil or now - roots_at >= MountFs.SOURCES_MS then
 			roots, roots_at = {}, now
 		end
-		return Spheres.checkout_source(path, out, user_home, roots)
+		local source = Spheres.checkout_source(path, out, user_home, roots)
+		if source == nil or out.exists(source .. "/.") then return source end
+		local _, folder = out.checkout(path)
+		return if folder ~= nil then Spheres.checkout_source(folder, out, user_home, roots) else nil
 	end
 
 	-- The mount as spelled and behind links, and each checkout's source folder
@@ -313,8 +317,8 @@ function MountFs.of(api: any): any
 	-- decides, and until that is read the checkout's name stands in. Nothing
 	-- about a checkout is kept: its name can come back with another source.
 	function out.repo(cwd: string, repo: (string, (string) -> boolean, (string) -> string?) -> (string, string?)): (string, string?, boolean, boolean)
-		local source = out.source(cwd)
 		local misses = out.misses
+		local source = out.source(cwd)
 		local checkout = out.checkout(cwd)
 		local name, home = repo(source or cwd, function(dir: string): boolean
 			local ok, found = pcall(out.exists, dir .. "/.git")
@@ -324,8 +328,9 @@ function MountFs.of(api: any): any
 			local ok, text = pcall(out.read, dir .. "/.git", 1024)
 			return if ok and type(text) == "string" and string.sub(text, 1, 7) == "gitdir:" then text else nil
 		end)
-		if out.misses ~= misses then return checkout or name, nil, false, false end
-		return name, home or source, true, checkout == nil
+		local sure = out.misses == misses
+		if not sure and source == nil then return checkout or name, nil, false, false end
+		return name, home or source, sure, checkout == nil
 	end
 
 	function out.forget_checkout(path: string)

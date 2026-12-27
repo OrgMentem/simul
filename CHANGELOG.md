@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.6
+
+- On Tern 1.0.4, the iPhone could jump back to a pane you had already left after **Open pane**. Simul now clears the jump on the host so Tern does not repeat it when the phone reconnects.
+
 ## Changes in 0.496.5
 
 - Messages and rewind buttons no longer cover the turn counter as you scroll back.

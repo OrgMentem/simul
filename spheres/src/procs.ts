@@ -24,12 +24,13 @@ let permanent = false;
 let stopping: Promise<void> | null = null;
 const interrupted = new AbortController();
 const draining = new Set<Promise<void>>();
+let stoppingChildren: Promise<void> | undefined;
 let exiting: Promise<void> | undefined;
 
 /** Every process of the system: its parent and its start time (`ps -A -o pid=,ppid=,lstart=`). */
 const ps = ["ps", "-A", "-o", "pid=,ppid=,lstart="];
 function table(): Map<number, Row> {
-	const timeout = interrupted.signal.aborted && owned.size ? 200 : 2000;
+	const timeout = 2000;
 	const r = Bun.spawnSync(ps, { stdout: "pipe", stderr: "ignore", timeout, killSignal: "SIGKILL" });
 	return parseTable(r.stdout.toString());
 }
@@ -127,7 +128,9 @@ export async function withTrackedChild<T>(child: Child, run: () => Promise<T>): 
 		if (stopping) killChild(child);
 		return await run();
 	} finally {
-		if (exiting) await exiting;
+		// The doctor's finally block must run before the CLI can finish draining.
+		if (stoppingChildren) await stoppingChildren;
+		if (exiting && !draining.size) await exiting;
 		owned.delete(child);
 		killChild(child);
 		if (!permanent && !owned.size && !known.size) unhook?.();
@@ -164,16 +167,18 @@ function hookExit(keep = true): void {
 	if (unhook) return;
 	const quit = (code: number) => {
 		if (exiting) return;
-		exiting = Promise.all(draining).then(async () => {
-			// A signal can beat the first snapshot. Give descendants one short
-			// chance to be found before the exit hook kills the direct child.
-			const missing = [...owned].filter(child => !known.has(child.pid));
-			if (missing.length) {
-				const t = await snapshot(200);
-				for (const child of missing) recordDirect(child, t);
+		// Stop RPC before waiting for its caller. The caller may still have to
+		// query the detached daemon and remove its scratch folder.
+		stoppingChildren = (async () => {
+			if (!owned.size) return;
+			const t = await snapshot(900);
+			for (const child of owned) recordDirect(child, t);
+			for (const child of owned) {
+				await stop(child.pid);
+				killChild(child);
 			}
-			await stopAll();
-		}).finally(() => process.exit(code));
+		})();
+		exiting = Promise.all([stoppingChildren, ...draining]).then(() => stopAll()).finally(() => process.exit(code));
 		interrupted.abort();
 	};
 	const int = () => quit(130);

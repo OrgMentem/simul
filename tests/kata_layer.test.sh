@@ -1,7 +1,7 @@
 #!/bin/bash
 # The kata layer provider (connectors/kata/layer.sh) against a stub kata
 # (tests/fixtures/kata/kata) that answers by its arguments and by folder,
-# from synthetic cases in the kata 0.23.0 format. Then Simul's own parser
+# from synthetic cases for kata 0.23 through 0.28. Then Simul's own parser
 # (Layers.provider_take) takes the provider's actual answer.
 set -eu
 cd "$(dirname "$0")/.."
@@ -291,6 +291,29 @@ sort "$tmp/run/full.log" >"$tmp/run/full.calls"
 	printf 'unbound-remote\tkata ready --limit 0 --workspace %s --json\n' "$w/git-remote"
 } | sort | diff - "$tmp/run/full.calls" >/dev/null || fail "kata calls: $(cat "$tmp/run/full.calls")"
 echo "ok   kata calls: ready and list with --limit 0, --workspace and --json; one call for an unbound folder"
+
+# Kata 0.28 suggests a project for an unknown alias. It rejects a Git
+# remote that names a local folder before it can look up the alias.
+for d in suggested local-path bad-url; do
+	mkdir -p "$w/$d" "$gen/$d"
+	printf '%s\t%s\n' "$w/$d" "$gen/$d" >>"$map"
+done
+jq '.error.data.project = "nothing"' "$fixtures/cases/unbound-remote/ready.err" >"$gen/suggested/ready.err"
+echo 4 >"$gen/suggested/ready.exit"
+for d in local-path bad-url; do
+	remote='/work/other checkout'
+	[ "$d" != bad-url ] || remote='https://'
+	jq -nc --arg url "$remote" '{error: {kind: "validation", exit_code: 3,
+		message: "parse remote url \"\($url)\": not a recognized form"}}' >"$gen/$d/ready.err"
+	echo 3 >"$gen/$d/ready.exit"
+done
+run mixed -- "$(req "$w/app" "$w/suggested" "$w/local-path")"
+[ "$(rc mixed)" = 0 ] && jq -e --arg dir "$w/app" '
+	(.dirs | keys) == [$dir] and .dirs[$dir].vals.ready == 3 and .totals[0].value == "3"
+' "$tmp/run/mixed.out" >/dev/null || fail "mixed bindings: $(cat "$tmp/run/mixed.err")"
+run badurl -- "$(req "$w/app" "$w/bad-url")"
+refused badurl "$w/bad-url" "parse remote url"
+echo "ok   unregistered aliases with suggestions and local Git paths do not block other projects; invalid URLs still fail"
 
 # --- Counts use the full lists; display clips each list after sorting.
 # The stub stops at 200 rows without --limit, as kata does.

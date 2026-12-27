@@ -75,7 +75,7 @@ Each list shows up to 64 issues, and its count covers the full list. Issues with
 
 Select an issue on a card to open the new-agent form for its folder. Select one in the second step of the form to fill the current message. The draft asks the agent to read the issue with `kata show` and to use `kata claim` only if the issue is open and unclaimed. It asks the agent to close the issue with evidence once it verifies the work. Review the draft before you open the agent. The provider does not write to kata.
 
-Kata finds the project from `.kata.toml` in the folder or one above it, or from a Git remote that kata knows. A folder without a project gets no line. The totals count each issue once even when several folders share it. The provider needs `kata` and `jq` and expects `kata_api_version: 1`.
+Kata finds the project from `.kata.toml` in the folder or one above it, or from a Git remote that kata knows. A folder without a project gets no line. This includes folders where Kata suggests a project for an unknown alias or cannot use a local path as a Git remote. The totals count each issue once even when several folders share it. The provider needs `kata` and `jq` and expects `kata_api_version: 1`.
 
 If a read fails, Simul keeps the last facts. Check Tern's log if the kata daemon is unavailable, the project is unknown or the answer has an unexpected shape or version. An incomplete issue list also counts as a read failure. The provider also refuses runs that take more than 25 seconds or return more than 1 MiB.
 

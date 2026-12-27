@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.497.3
+
+- The kata layer refreshes your projects even when Kata suggests a project for an unknown Git alias or rejects a local Git path.
+
 ## Changes in 0.497.2
 
 - When you answer a question and the agent goes on, your answer stands where you gave it: after the work before the question and before the new work. Before, it stood over all the work of the turn.

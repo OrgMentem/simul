@@ -12,8 +12,8 @@
 #
 # Per folder it runs `kata ready` and `kata list --status open`, both with
 # --limit 0 (the list stops at 200 rows without it), --workspace and --json.
-# A folder that kata finds no binding for (exit 4 with the diagnostic
-# project_not_initialized, no configured project) gets no entry. Every other
+# A folder with no binding, an unregistered Git alias or a local path
+# that kata cannot use as a remote gets no entry. Every other
 # failure (a configured project kata does not know, any other error, exit 7
 # when the daemon is unavailable, an answer out of shape, a kata_api_version
 # other than 1) exits 1 and names the folder: an unknown ledger is not an
@@ -327,7 +327,20 @@ fetch() {
 	d=$2 f=$tmp/f/$1
 	kata ready --limit 0 --workspace "$d" --json </dev/null >"$f.ready" 2>"$f.ready.err"
 	rc=$?
-	if [ "$rc" = 4 ] && jq -e -s 'any(.[]; .error.code? == "project_not_initialized" and .error.data.project? == null)' "$f.ready.err" >/dev/null 2>&1; then
+	# Kata 0.28 suggests a project name for an unregistered alias. Only
+	# a project without an alias names a missing configured project.
+	if [ "$rc" = 4 ] && jq -es '
+		length == 1 and (.[0].error | .code == "project_not_initialized" and
+			(.data.project == null or (.data.alias | type == "string" and length > 0)))
+	' "$f.ready.err" >/dev/null 2>&1; then
+		return 0
+	fi
+	# A local Git remote can fail before alias lookup. Kata gives that
+	# validation error no code, so match only its local-path diagnostic.
+	if [ "$rc" = 3 ] && jq -es '
+		length == 1 and (.[0].error | .kind == "validation" and .code == null and
+			(.message | startswith("parse remote url \"/") and endswith("\": not a recognized form")))
+	' "$f.ready.err" >/dev/null 2>&1; then
 		return 0
 	fi
 	# A folder that is gone has no binding (kata refuses it with exit 3).

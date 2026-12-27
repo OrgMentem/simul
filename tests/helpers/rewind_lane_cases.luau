@@ -52,8 +52,8 @@ local function crew_list(lane, rev, focus)
 	return list
 end
 
-local function scenario(R, focus)
-	local tag = if focus then " (focus view)" else ""
+local function scenario(R, focus, drag)
+	local tag = (if drag then " (drag)" else "") .. (if focus then " (focus view)" else "")
 	local r = R.init(H.cx, nil)
 	local stored, reads = nil, 0
 	local get = Store.get
@@ -80,12 +80,29 @@ local function scenario(R, focus)
 	R.look(r)
 	r.ui.view, r.ui.lane, r.ui.open = "agents", "needs", 101
 	r.ui.cursor.needs = 101
-	r.ui.sheet = { kind = "rewind", card = true, pane = 101, sel = 1, cancel = false }
+	if not drag then r.ui.sheet = { kind = "rewind", card = true, pane = 101, sel = 1, cancel = false } end
 	-- One list with nothing moved settles the open card's place.
 	H.clock += 1000
 	put(crew_list("needs", 51, focus))
 	R.look(r)
 	check("the crew card opens in needs you" .. tag, lane_of_card() == "needs", tostring(lane_of_card()) .. " crews=" .. #(R.ctx(r).list.crews or {}) .. " agents=" .. #R.ctx(r).list.agents)
+
+	-- The default tab shows the worker. A drag, with no step or rewind,
+	-- must keep that tab and its box when the worker leaves Needs you.
+	local V = require("../../lib/v_history")
+	local function scroll(top)
+		V.scrolled(r.ui, { pane = 105 }, { top = top, content = { h = 2000 }, view = { h = 300 } },
+			C.path_card("needs", 101) .. ".body-105.inner")
+	end
+	if drag then
+		local st = V.new()
+		st.path, st.box, st.pin = C.path_card("needs", 101), "body-105", true
+		r.ui.history = { shown = 105, cards = { [105] = st } }
+		scroll(1400)
+		local moving = { [101] = { lane = "needs", till = H.clock + 1000 } }
+		check("your own action can still move the card" .. tag,
+			require("../../lib/rewind_card").keep_lane(r.ui, r.list, crew_list("working", 52, focus), moving) == nil)
+	end
 
 	for rev = 52, 53 do
 		H.clock += 1000
@@ -95,7 +112,8 @@ local function scenario(R, focus)
 		put(list)
 		R.look(r)
 		local lane, shown = lane_of_card()
-		check("list " .. rev .. ": the card stays in needs you while its rewind is open" .. tag, lane == "needs", tostring(lane))
+		check("list " .. rev .. ": the card stays in needs you while reading" .. tag, lane == "needs", tostring(lane))
+		if drag then check("the worker stays on screen" .. tag, C.open_pane(r.ui) == 105) end
 		local moved = {}
 		for _, reveal in r.frame.reveals do
 			if string.find(reveal.path, "a101", 1, true) ~= nil then table.insert(moved, reveal.path .. "@" .. tostring(reveal.align)) end
@@ -114,7 +132,7 @@ local function scenario(R, focus)
 	end
 	check("no new list: the roster does not read the list again" .. tag, reads == before, tostring(reads - before))
 
-	r.ui.sheet = nil
+	if drag then scroll(1700) else r.ui.sheet = nil end
 	table.clear(r.frame.reveals)
 	-- The first read after the close fails: the next look reads again.
 	local held = stored
@@ -124,7 +142,7 @@ local function scenario(R, focus)
 	-- The focus's view is derived again from the list's members at the
 	-- close, so there the card goes to its lane at once.
 	check("a failed read at the close leaves the list in hand" .. tag,
-		lane_of_card() == (if focus then "working" else "needs") and reads == before + 1)
+		lane_of_card() == (if focus and not drag then "working" else "needs") and reads == before + 1)
 	stored = held
 	H.clock += 250
 	R.look(r)
@@ -141,8 +159,10 @@ local function scenario(R, focus)
 end
 
 function Cases.run(R)
-	scenario(R, false)
-	scenario(R, true)
+	for _, focus in { false, true } do
+		scenario(R, focus, false)
+		scenario(R, focus, true)
+	end
 end
 
 return Cases

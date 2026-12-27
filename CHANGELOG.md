@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.496.4
+
+- When you scroll or step through a crew member's messages, the card keeps your place as other workers start and stop.
+
 ## Changes in 0.496.3
 
 - After you step to another turn, you can scroll in either direction without the card pulling you back.

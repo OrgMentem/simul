@@ -455,6 +455,34 @@ do
 	check("Newest follows its end again", st.at == nil and c.box.c[1].p.stick == "end")
 end
 
+-- The lead's text and keys belong to the same tab when a worker
+-- needs attention, including before the phone reports a step's position.
+do
+	local Crew = require("../lib/v_crew")
+	local RC = require("../lib/rewind_card")
+	local c = card("LEDGER", { prompt = "Check the export.", started = NOW - 60, text = "I look." })
+	c.agent.state, c.kind = "working", "ar-card-body ar-s-body"
+	c.ui.lane, c.ui.crew_active, c.ui.cursor = "working", 7, { working = 7 }
+	local function crew(lane)
+		return { agents = { { pane = 7, crew = 7, lane = lane, own_lane = "working" }, { pane = 8, crew = 7, lane = lane, hidden_in_crew = true } },
+			crews = { { root = 7, members = { 7, 8 }, needs = if lane == "needs" then { 8 } else {}, lane = lane } }, facts = {} }
+	end
+	local before, after = crew("working"), crew("needs")
+	c.draw()
+	c.settle()
+	c.act("hist-step", nil, -1)
+	local kept = RC.keep_lane(c.ui, before, after)
+	check("a step holds the crew before the first scroll report", kept ~= nil and kept.crews[1].lane == "working" and Crew.picked(c.ui, kept.crews[1]) == 7)
+	c.scroll(1400, 3000)
+	c.scroll(1190, 3000)
+	check("a drag off the step keeps the crew", RC.keep_lane(c.ui, before, after) ~= nil)
+	Crew.choose(c.ui, after, 7, 8)
+	check("a tab pick releases the hold", C.open_pane(c.ui) == 8 and RC.keep_lane(c.ui, before, after) == nil)
+	Crew.choose(c.ui, before, 7, 7)
+	c.act("hist-new", "7")
+	check("Newest lets the crew move", RC.keep_lane(c.ui, before, after) == nil)
+end
+
 -- The context line's press area lies in the text, under the pill; over a question
 -- it is the card's until there is a pill.
 do

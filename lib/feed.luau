@@ -293,6 +293,8 @@ function Feed.validate(value: any, path: string): Value?
 		or not optional(turn.answers_cancelled, boolean)
 		or (turn.items ~= nil and not array(turn.items, C.LIMIT.stream_items, stream_item))
 		or not optional(turn.items_omitted, integer) or not optional(turn.items_whole, boolean) then return nil end
+	-- Additive (Simul 0.497.2): a bad place of the answers reads as absent.
+	if turn.answers_after ~= nil and not integer(turn.answers_after) then turn.answers_after = nil end
 	-- The newest text's time and the open needs_you request are additive
 	-- schema-1 detail (Simul 0.413.4): a bad value reads as absent.
 	if turn.say_at ~= nil and not number(turn.say_at) then turn.say_at = nil end

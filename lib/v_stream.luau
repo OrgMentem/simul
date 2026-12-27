@@ -129,12 +129,34 @@ end
 
 type Group = { kind: string, first: number, items: { C.StreamItem }, idx: { number } }
 
+-- How many of the stream's items came before your newest answers in the turn.
+-- A feed writer before 0.497.2 does not count them: then the times of the calls
+-- tell, and the first message after the last of those calls is the one that
+-- asked.
+local function before_answers(stream: C.Stream): number
+	local at, after = stream.answers_at, stream.answers_after
+	if at == nil then return 0 end
+	if after ~= nil then return math.clamp(after - stream.omitted, 0, #stream.items) end
+	local n, asked = 0, false
+	for i, item in stream.items do
+		if item.k == "call" and item.started ~= nil then
+			if item.started > at then break end
+			n, asked = i, false
+		elseif item.k == "text" and not asked then
+			n, asked = i, true
+		end
+	end
+	return n
+end
+
 -- The stream's units: a message, a lone thought, or a fold of work (calls
--- and the thoughts among them) between two messages.
-local function group(items: { C.StreamItem }, offset: number): { Group }
+-- and the thoughts among them) between two messages. `before`: how many items
+-- came before your answers, which end a unit too.
+local function group(items: { C.StreamItem }, offset: number, before: number): { Group }
 	local out: { Group } = {}
 	local work: Group? = nil
 	for i, item in items do
+		if i == before + 1 then work = nil end
 		if item.k == "text" then
 			work = nil
 			table.insert(out, { kind = "text", first = offset + i, items = { item }, idx = { offset + i } })
@@ -470,10 +492,12 @@ local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, ki
 	local pane = agent.pane
 	local items, offset, ui = stream.items, stream.omitted, ctx.ui
 	local owner = ctx.ui_root or ui
-	local groups = group(items, offset)
+	local before = before_answers(stream)
+	local groups = group(items, offset, before)
 	local kids: { any } = {}
 	for gi, g in groups do
 		local is_last = gi == #groups
+		local from = #kids + 1
 		-- Only the first stretch can have lost its first items.
 		local head = g.first
 		if gi == 1 then
@@ -520,6 +544,10 @@ local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, ki
 					table.insert(kids, call_node(ui, pane, g.idx[k], item, kit, true))
 				end
 			end
+		end
+		-- Your answers go after what omp did before them (lib/v_prompt.luau).
+		if g.first <= offset + before then
+			for k = from, #kids do kids[k].p.class ..= " ar-pre-ans" end
 		end
 	end
 	return kids

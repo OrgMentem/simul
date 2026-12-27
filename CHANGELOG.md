@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.497.2
+
+- When you answer a question and the agent goes on, your answer stands where you gave it: after the work before the question and before the new work. Before, it stood over all the work of the turn.
+
 ## Changes in 0.497.1
 
 - A table with marks in a reply has the cell spacing of Tern 1.0.5's own tables again. On a narrow card its long text stays readable, and the table scrolls sideways with a faded edge.

@@ -2775,12 +2775,13 @@ class Feed {
 	// Facts folded from messages (Transcript.parse, cache.observe).
 	turnStarted: number | null = null;
 	prompt: string | undefined;
-	// The user's newest `ask` answers of this turn, when, whether omp's
-	// timeout submitted them, and whether the user cancelled that question
-	// instead (answers `[]`; the card's bubble); the password field names
-	// of this turn's `ask` calls, by call id.
+	// The user's newest `ask` answers of this turn, when, after how many of
+	// the turn's items, whether omp's timeout submitted them, and whether the
+	// user cancelled that question instead (answers `[]`; the card's bubble);
+	// the password field names of this turn's `ask` calls, by call id.
 	answers: Answer[] | undefined;
 	answersAt: number | undefined;
+	answersAfter: number | undefined;
 	answersTimedOut = false;
 	answersCancelled = false;
 	askPasswords = new Map<string, Set<string>>();
@@ -3420,6 +3421,7 @@ class Feed {
 		this.prompt = undefined;
 		this.answers = undefined;
 		this.answersAt = undefined;
+		this.answersAfter = undefined;
 		this.answersTimedOut = false;
 		this.answersCancelled = false;
 		this.askPasswords.clear();
@@ -3690,6 +3692,7 @@ class Feed {
 		this.prompt = clip(text, LIMIT.prompt);
 		this.answers = undefined;
 		this.answersAt = undefined;
+		this.answersAfter = undefined;
 		this.answersTimedOut = false;
 		this.answersCancelled = false;
 		this.askPasswords.clear();
@@ -4130,6 +4133,7 @@ class Feed {
 		if (answers === null) return;
 		this.answers = answers;
 		this.answersAt = at;
+		this.answersAfter = this.itemsOmitted + this.items.length;
 		this.answersTimedOut = obj(details)?.timedOut === true;
 		this.answersCancelled = false;
 	}
@@ -4141,6 +4145,7 @@ class Feed {
 		if (textOf(content).trim() !== ASK_CANCELLED) return;
 		this.answers = [];
 		this.answersAt = at;
+		this.answersAfter = this.itemsOmitted + this.items.length;
 		this.answersTimedOut = false;
 		this.answersCancelled = true;
 	}
@@ -5119,6 +5124,7 @@ class Feed {
 				prompt: this.prompt,
 				answers: this.answers ?? [],
 				answers_at: this.answersAt !== undefined ? round3(this.answersAt) : undefined,
+				answers_after: this.answersAfter,
 				answers_timed_out: this.answers !== undefined && this.answersTimedOut ? true : undefined,
 				answers_cancelled: this.answersCancelled ? true : undefined,
 				items: this.items,

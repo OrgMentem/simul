@@ -57,7 +57,7 @@ local KEEP = set("schema writer session_id session_file cwd pid omp_version boun
 	.. "todo jobs jobs_other subagents subagents_live usage cache context composer prediction sphere_policy idle_compaction "
 	.. "model model_role cycle_role role_overrides effort effort_configured images spotlight keys")
 local KEEP_TURN = set("started_at working work prompt prompt_from guest start_irc say say_at needs_you last replies items items_omitted items_whole "
-	.. "answers answers_at answers_timed_out answers_cancelled")
+	.. "answers answers_at answers_after answers_timed_out answers_cancelled")
 
 local function deeper(value: any, left: number): boolean
 	if type(value) ~= "table" then return false end

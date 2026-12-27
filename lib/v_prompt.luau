@@ -356,7 +356,8 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, over: boole
 	end
 	local long = lines_of(kids, LINE_CHARS) > Prompt.LONG_LINES
 	-- Your answers go where you gave them: after the replies omp wrote before
-	-- them (`ar-pre-ans`, lib/v_card.luau open_text); your prompt goes first.
+	-- them, and in a turn that runs after its work before them (`ar-pre-ans`,
+	-- lib/v_card.luau open_text, lib/v_stream.luau); your prompt goes first.
 	local pre_at = 1
 	for i, kid in kids do
 		if type(kid) == "table" and type(kid.p) == "table" and type(kid.p.class) == "string"

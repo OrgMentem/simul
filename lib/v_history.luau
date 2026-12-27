@@ -449,15 +449,19 @@ end
 local function begin(st: St, at: number?, dir: number?)
 	renew(st, at)
 	local total = total_of(st)
-	st.first = reach(st, math.min(total, st.first), -1)
-	-- The first turn needs no placement. Keep its automatic forward join:
-	-- a byte-heavy page of folded work can fit without a scroll report.
-	if st.from ~= 1 or st.upto == nil then
-		if st.upto ~= nil then st.upto = reach(st, math.floor(st.from), 1) + 0.5 end
-		st.joined = true
-	end
-	if (st.first < math.ceil(st.from) or (st.opener and st.from >= total)) and (st.began or not st.pin or st.cut ~= nil) then
-		st.land = true
+	-- At rest, open an unpinned turn at the top of its own box and join
+	-- older turns above it as on first open. A reveal can move the lane.
+	if st.began or st.cut ~= nil or st.pin then
+		st.first = reach(st, math.min(total, st.first), -1)
+		-- The first turn needs no placement. Keep its automatic forward join:
+		-- a byte-heavy page of folded work can fit without a scroll report.
+		if st.from ~= 1 or st.upto == nil then
+			if st.upto ~= nil then st.upto = reach(st, math.floor(st.from), 1) + 0.5 end
+			st.joined = true
+		end
+		if (st.began or st.cut ~= nil) and (st.first < math.ceil(st.from) or (st.opener and st.from >= total)) then
+			st.land = true
+		end
 	end
 	local now = ms()
 	st.dir, st.begun = dir or 0, now

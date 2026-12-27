@@ -431,6 +431,20 @@ do
 	check("a message you send brings you back too", Fake.has_class(began(c.draw())[1], "ar-hist-mine"))
 end
 
+do
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	local old = c.act("hist-step", nil, -1)
+	table.clear(c.scrolls)
+	local newest = c.act("hist-new", "7")
+	check("Newest opens the long reply at the top without revealing through the lane",
+		newest.p.key ~= old.p.key and newest.c[1].p.key == "from" and has(newest, "Check the export.")
+		and c.box.c[1].p.stick == nil and #c.scrolls == 0)
+	local joined = c.settle()
+	check("older turns return above the same reply box", joined.p.key == newest.p.key and string.match(numbers(joined), "26$") ~= nil)
+end
+
 -- A turn that runs rests at its end.
 do
 	local function runs(newest: number)

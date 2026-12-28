@@ -394,6 +394,89 @@ do
 		ticks(c)[1].p.key ~= first and Fake.by_class(c.box, "is-cur")[1].p.key == first)
 end
 
+-- The styles light a mark while the text scrolls: this is their sum
+-- (styles/history.css, `--ma` and `animation-range`), for a text of `height`.
+do
+	local function px(bound): number return tonumber(string.match(bound.w, "^(.+)ch$")) :: number end
+	local function lit(c, top: number, height: number): string
+		local marks = Fake.by_key(c.box, "marks") :: any
+		local out = {}
+		for _, tick in Fake.by_class(c.box, "ar-hist-tick") do
+			if not Fake.has_class(tick, "is-live") then
+				if Fake.has_class(tick, "is-cur") then table.insert(out, tick.p.key) end
+				continue
+			end
+			local anchor = px(marks.p.min)
+			local range = height - px(marks.p.max)
+			local ma = if Fake.has_class(marks, "is-tail") then range + px(marks.p.max) - anchor else anchor
+			local mb = range + px(marks.p.max) - ma
+			local function edge(x: number): number return math.min(x, 1) * ma + math.max(x - 1, 0) * mb end
+			if top >= edge(px(tick.p.min)) and top < edge(px(tick.p.max)) then table.insert(out, tick.p.key) end
+		end
+		return table.concat(out, " ")
+	end
+	local function live(c): number return #Fake.by_class(c.box, "is-live") end
+	local function class(c): string
+		local tick = Fake.by_class(c.box, "is-cur")[1]
+		return if tick ~= nil then tick.p.key else ""
+	end
+
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.settle()
+	c.scroll(7020, 9000)
+	local wrong, seen = {}, {}
+	for top = 8700, 6200, -37 do
+		local now = lit(c, top, 9000)
+		seen[now] = true
+		-- The same place, reported to a card of its own.
+		local other = card("LEDGER", ledger)
+		other.draw()
+		other.settle()
+		other.scroll(7020, 9000)
+		other.scroll(top, 9000)
+		if now ~= class(other) then table.insert(wrong, top .. ": " .. now .. ", not " .. class(other)) end
+	end
+	local n = 0
+	for _ in seen do n += 1 end
+	check("with no report, the mark that lights during a scroll is the one that a rest there marks", #wrong == 0 and n > 1, table.concat(wrong, "; "))
+
+	c.scroll(200, 9000)
+	local before, first = lit(c, 200, 9000), Fake.by_class(c.box, "ar-hist-tick")[1].p.key
+	c.settle()
+	check("after older turns join above, the scroll still starts from the newest turn's measured place",
+		Fake.by_class(c.box, "ar-hist-tick")[1].p.key ~= first and before == first and live(c) == 27
+		and lit(c, 14000 - 1980, 14000) == "t27" and lit(c, 14000 - 1981, 14000) == "t26")
+
+	press_mark(c, 5)
+	check("a jump keeps its mark until its landing is measured", live(c) == 0 and lit(c, 400, 9000) == "t5")
+	c.scroll(3000, 14000)
+	check("and then the next drag moves it", live(c) > 0 and lit(c, 3000, 14000) == "t5" and lit(c, 2980, 14000) == "t5"
+		and lit(c, 2900, 14000) == "t4" and lit(c, 13000, 14000) ~= "t5", lit(c, 3000, 14000) .. " " .. lit(c, 2900, 14000))
+	press_mark(c, 1)
+	check("the first prompt needs no landing", lit(c, 0, 9000) == "t1" and lit(c, 5000, 9000) ~= "t1")
+
+	c = card("LEDGER", { prompt = "Check the export.", started = NOW - 60, text = "Working." })
+	c.agent.state, c.kind = "working", "ar-card-body ar-s-body"
+	c.draw()
+	c.settle()
+	c.scroll(3000, 3400)
+	local at = lit(c, 3000, 3400)
+	check("a reply that grows below you does not move the marks above it", at == lit(c, 3000, 9000) and lit(c, 2000, 3400) == lit(c, 2000, 9000) and at ~= lit(c, 1000, 9000))
+
+	-- Tern draws old turns shorter than it took them for, once you reach them.
+	c = card("LEDGER", { prompt = "Check the export.", started = NOW - 600, text = "Done." })
+	c.draw()
+	c.scroll(0, HIGH + 1)
+	c.settle()
+	c.scroll(2000, 4000)
+	c.scroll(500, 3960)
+	check("the end of the text lights the newest mark, whatever height the old turns lost",
+		lit(c, 3960 - HIGH, 3960) == "t27" and lit(c, 3960 - HIGH - 40, 3960) == "t26")
+	c.scroll(3960 - HIGH, 3960)
+	check("at rest too", class(c) == "t27")
+end
+
 -- No index yet, or one from before this turn: the card as it was.
 do
 	local c = card("ATLAS", atlas, false)

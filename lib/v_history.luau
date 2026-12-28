@@ -97,6 +97,7 @@ export type St = {
 	land: boolean?, -- one inner scroll: true pending, false sent, nil released
 	at_end: number?, rest: number?, from_end: number?, -- how far that turn, the place of rest and you are from the text's end
 	content: number?, grew: string?, -- its height, and what changed it, when not the newest turn: "over" or "under" what you read
+	reported: number?, -- the first turn drawn when that height was reported
 	sizes: { [number]: number }, -- estimated heights of the turns in the scroller
 	wide: number?, measured: boolean?, -- viewport width; this box still has a valid measured turn boundary
 	marked: { turn: number, top: number, bottom: number }?, -- the reading mark and its interval in the text
@@ -1622,13 +1623,25 @@ local function turn_scale(st: St, first: number, last: number, height: number, e
 	return math.max(1, height) / math.max(1, sum)
 end
 
+-- How far the start of the measured turn is from the text's end. Tern
+-- corrects the height of old turns as they come into view, and a report does
+-- not say whose height changed. The newest turn still fills its box
+-- (history.css), so the bottom of the text belongs to it.
+local function measured_tail(st: St, start: number, total: number): number?
+	local tail = if st.began then st.at_end else st.rest
+	if tail ~= nil and st.high ~= nil and start == total and not st.asks and (st.from == total or st.padded) then
+		return math.max(tail, st.high + 1)
+	end
+	return tail
+end
+
 -- A step measures the start of its turn. At rest the measurement starts
 -- at the newest reply, after any original prompt above the answers.
 local function mark_scales(st: St, total: number, last: number): (number, number, number)
 	local height = st.content
 	if height == nil or st.grew ~= nil then return last, 1, 1 end
 	local start = if st.began then st.from else total
-	local tail = (if st.began then st.at_end else st.rest) or 0
+	local tail = measured_tail(st, start, total) or 0
 	local opener = if start == total and not st.at_prompt then st.opener or 0 else 0
 	if not st.measured or start % 1 ~= 0 or start <= st.first or start > last or tail <= 0 or tail >= height then
 		local scale = turn_scale(st, st.first, last, height)
@@ -1693,6 +1706,75 @@ local function outside_strip(st: St, strip: Strip, top: number, height: number, 
 		or height - top + high < compact_height(st, strip.last + 1, last)
 end
 
+-- Tern reports a scroll only once it rests, so the styles light the marks
+-- meanwhile, from where each turn begins (history.css). `edges`: that place for
+-- each turn, and the last one's end: 0 is the text's top, 1 the anchor, 2 the
+-- text's end. `anchor`: a turn boundary that text joining or growing on its
+-- other side does not move, in px from the top, or from the end with `tail`.
+-- Nil while no boundary is known: the drawn mark stays until the next report.
+type Range = { edges: { [number]: number }, anchor: number, tail: boolean, high: number }
+local function live_marks(st: St, total: number, last: number, marked: number?): Range?
+	local first, high, content, top = st.first, st.high, st.content, st.top
+	if high == nil or first > last then return nil end
+	local start = if st.began then st.from else total
+	-- A step's turn stays the current one this near its start (`V.scrolled`).
+	local slack = if st.at ~= nil then 24 else 0
+	local edges: { [number]: number } = {}
+	if content ~= nil and top ~= nil and st.grew == nil then
+		local from, before, after = mark_scales(st, total, last)
+		local y = 0
+		for g = first, last do
+			edges[g] = y
+			y += (st.sizes[g] or 0) * (if g < from then before else after)
+		end
+		edges[last + 1] = content
+		-- After a reflow only the step says which turn this is.
+		if st.at ~= nil and marked ~= nil then
+			for g = first, marked do edges[g] = math.min(edges[g], math.max(0, top - slack)) end
+			for g = marked + 1, last do edges[g] = math.max(edges[g], top + slack + 1) end
+		end
+		local anchor = edges[from] or 0
+		for g = first, last + 1 do
+			local at = edges[g]
+			edges[g] = if at < anchor then at / anchor else 1 + (at - anchor) / math.max(1, content - anchor)
+		end
+		return { edges = edges, anchor = anchor, tail = false, high = high }
+	end
+	-- The text changed since the last report. What it did not change is the
+	-- distance of the measured turn from one of its two ends.
+	local tail = measured_tail(st, start, total)
+	if start % 1 ~= 0 or start < first or start > last then return nil end
+	local anchor, from_end = 0, false
+	if start > first or (start == total and st.opener ~= nil and not st.at_prompt) then
+		if not st.measured or tail == nil then return nil end
+		if st.grew ~= "under" then
+			anchor, from_end = tail + slack, true
+		elseif content ~= nil and st.reported == first then
+			anchor = math.max(0, content - tail - slack)
+		else
+			return nil
+		end
+	end
+	local opener = if start == total and not st.at_prompt then st.opener or 0 else 0
+	local over, under = opener, -opener
+	for g = first, last do
+		if g < start then over += st.sizes[g] or 0 else under += st.sizes[g] or 0 end
+	end
+	local y = 0
+	for g = first, last do
+		edges[g] = if y < over then y / over else 1 + (y - over) / math.max(1, under)
+		y += st.sizes[g] or 0
+	end
+	edges[last + 1] = 2
+	return { edges = edges, anchor = anchor, tail = from_end, high = high }
+end
+
+-- A number for the styles. Tern gives a node's bounds to them as
+-- `--sf-min-w` and `--sf-max-w`; history.css undoes the bounds.
+local function css_number(value: number): string
+	return string.format("%.6fch", value)
+end
+
 -- The strip belongs to the scroller for drags and wheel events, but
 -- paints against its frame. Other writers take space but get no mark.
 local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
@@ -1717,6 +1799,7 @@ local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
 		end
 		y += height
 	end
+	local live = live_marks(st, total, last, if marked ~= nil then marked.turn else nil)
 	local strip = st.strip
 	local slots: { any }, gap = {}, 0
 	local first = if strip ~= nil then strip.first else st.first
@@ -1744,14 +1827,23 @@ local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
 			key = "go", class = "ar-hist-jump", title = if head == "" then label else label .. ": " .. U.clip(head, 72),
 			attrs = { ["aria-label"] = label }, actions = { click = act },
 		}, if editing then { U.tap_field("ar-keep-tap", "keep-stay") } else nil)
-		table.insert(slots, U.el("div", { key = "t" .. g, class = class, grow = height }, { jump }))
+		local slot: { [string]: any } = { key = "t" .. g, class = class, grow = height }
+		-- (A page of marks can reach further than the text that is drawn.)
+		local a, b = if live ~= nil then live.edges[g] else nil, if live ~= nil then live.edges[g + 1] else nil
+		if a ~= nil and b ~= nil then
+			slot.class ..= " is-live"
+			slot.min, slot.max = { w = css_number(a) }, { w = css_number(b) }
+		end
+		table.insert(slots, U.el("div", slot, { jump }))
 	end
 	st.marked = if #slots > 0 then marked else nil
 	if #slots == 0 then return nil end
 	-- A short card has a 1px scroll range for the keys (cards.css). Before
 	-- the first report, show a lone mark only if there is more text below.
 	local long = #slots > 1 or (st.content ~= nil and st.high ~= nil and st.content > st.high + 1)
-	return U.div("ar-hist-marks" .. (if long then "" else " is-short"), slots, "marks")
+	local marks = U.div("ar-hist-marks" .. (if long then "" else " is-short") .. (if live ~= nil and live.tail then " is-tail" else ""), slots, "marks")
+	if live ~= nil then marks.p.min, marks.p.max = { w = css_number(live.anchor) }, { w = css_number(live.high) } end
+	return marks
 end
 
 -- The scroller of that text (lib/v_card.luau `text_box`): it reports where it
@@ -2217,7 +2309,7 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 		if st.grew == nil and st.rest ~= nil then st.rest += more end
 	end
 	local resized = height ~= st.content or reflow or st.grew ~= nil
-	st.top, st.high, st.from_end, st.content, st.grew = top, high, height - top, height, nil
+	st.top, st.high, st.from_end, st.content, st.grew, st.reported = top, high, height - top, height, nil, st.first
 	-- The bottom of a partial page is not the end. Do not follow the
 	-- newest turn when the final page joins below the reader.
 	st.off = st.upto ~= nil or height - top > high + 1

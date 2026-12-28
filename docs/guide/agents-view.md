@@ -233,7 +233,8 @@ step.
 Scroll the card to see marks beside the scrollbar on the right. Each mark
 shows roughly where one of your prompts starts. Click or tap it to jump to
 that prompt. The marks stay in place as you jump and fade with the scrollbar.
-The longer mark shows the turn you are reading.
+The longer mark shows the turn you are reading and follows the text as you
+scroll.
 
 While you read an older turn, a small pill at the lower edge of the text shows
 which one it is, such as **12/27**. Its arrows go to your turn before and after

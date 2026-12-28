@@ -996,6 +996,23 @@ do
 	assert(h.view.records[1].failed[1].why == "The replacement pane exited.")
 end
 
+-- Retirement may commit just before the owner reloads. The repair must
+-- remain available even when every pane resumed successfully.
+do
+	local h = harness()
+	h.lose_retire = true
+	h.disk_fail = {{ id = "link:x", why = "Review this link" }}
+	h.open(); h.confirm(); h.tick(12)
+	assert(h.archived and not h.panes)
+	h.reload(); h.tick(2)
+	local state = Move.state(h.queue_api)
+	assert(not state.active and #state.records == 1 and state.records[1].id == h.archived.id)
+	assert(state.records[1].failed[1].id == "link:x")
+	h.ask("retry", { id = h.archived.id, change = "link:x" })
+	h.tick(4)
+	assert(#h.view.records[1].failed == 0 and h.count("apply") == 1 and h.count("resume") == 1)
+end
+
 -- A finished move can leave a stopped agent for Check again without keeping
 -- the fence. A lost reply must not reopen the move or start the agent twice.
 for _, host in { "Simul", "Spheres" } do
@@ -1305,6 +1322,18 @@ do
 	assert(h.count("seal") == 0 and h.count("resume") == 0)
 	h.tick(7)
 	assert(h.count("seal") == 1 and h.path("resume") == FROM .. "/sub" and h.count("apply") == 1)
+end
+
+-- A previous seal must not shorten a new execution's launch grace period.
+do
+	local h = harness()
+	h.agents, h.expect = {}, "pending"
+	h.open(); h.confirm(); h.tick(8)
+	assert(h.count("seal") == 1 and not h.view.active)
+	h.open(); h.confirm(); h.tick(3)
+	assert(h.count("apply") == 2 and h.count("seal") == 1)
+	h.tick()
+	assert(h.count("seal") == 2)
 end
 
 -- R2: another command reply and a second owner reload cannot replace the

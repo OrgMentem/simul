@@ -59,8 +59,11 @@ function Window.merge(api, panes, max_window)
 	for i = 1, max_window do
 		local key = if i == 1 then "" else tostring(i)
 		local ok, packet = pcall(api.kv.get, Window.PREFIX .. key)
-		if not ok or type(packet) ~= "table" or now - packet.at > TTL then continue end
+		-- A stamp ahead of this host's clock can survive a daemon restart.
+		if not ok or type(packet) ~= "table" or type(packet.at) ~= "number" or packet.at > now
+			or now - packet.at > TTL or type(packet.rows) ~= "table" then continue end
 		for _, row in packet.rows do
+			if type(row) ~= "table" then continue end
 			local p = indexed[row.pane]
 			if p then
 				p.window, p.kind, p.parked, p.session, p.state = key, row.kind, row.parked, row.session, row.state

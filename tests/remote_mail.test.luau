@@ -392,6 +392,19 @@ end
 
 do
 	local net, mac, nas = world()
+	net.step(3)
+	net.down = true
+	net.step()
+	net.down = false
+	net.sent = {}
+	nas.on = false
+	local path = mac.send("dev@server", NAS_S)
+	net.step(3)
+	check("a reconnect waits for mail support before claiming a message", mails(net) == 0 and mac.files[path] ~= nil)
+end
+
+do
+	local net, mac, nas = world()
 	-- An older Simul there says nothing of messages in its answer.
 	local hook = nas.hooks
 	for i, fn in hook do

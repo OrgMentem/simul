@@ -455,7 +455,7 @@ function Move.new(io)
 				if view.storage_error ~= text then view.storage_error = text; save() end
 				return
 			end
-			self.loaded, view.storage_error = true, nil
+			self.loaded, view.storage_error, self.absent_since = true, nil, nil
 			remember_parked(record)
 			if record then
 				if record.resume_request then
@@ -546,7 +546,7 @@ function Move.new(io)
 		table.insert(view.records, 1, compact(r))
 	end
 
-	local function publish_finished(r, remembered)
+	local function publish_finished(r)
 		view.active = nil
 		if r.cancelled then
 			view.sheet = nil
@@ -554,12 +554,7 @@ function Move.new(io)
 			if io.ack_cancel then io.ack_cancel(r.generation) end
 			return
 		end
-		if r.resume_request or (r.disk and r.disk.outcome == "success") then
-			if not remembered then remember_finished(r) end
-		else
-			if not remembered and #r.failed > 0 then
-				remember_finished(r)
-			end
+		if not r.resume_request and not (r.disk and r.disk.outcome == "success") then
 			-- Obtain fresh consent. Do not let the old pane facts authorize a stop.
 			sheet({ from = r.from, to = r.to, sphere = r.sphere, home = r.home, owner = r.owner, controller = r.controller,
 				project = r.project, projects = r.projects, project_rows = r.project_rows, costs = r.costs, aliases = r.aliases }, r.error)
@@ -586,13 +581,13 @@ function Move.new(io)
 
 	local function finish(r)
 		local function retire()
-			local remembered = r.resume_request ~= nil
-			for _, row in r.failed do
-				if row.kind == "resume" then remembered = true; break end
+			-- After retirement, discovery can no longer rebuild the receipt if
+			-- the reply is lost. Save it while the pane journal still exists.
+			if not r.cancelled and (r.resume_request or (r.disk and r.disk.outcome == "success") or #r.failed > 0) then
+				remember_finished(r)
+				save()
 			end
-			-- Make Check again visible even if the host loses its retire reply.
-			if remembered then remember_finished(r); save() end
-			self.pending = { op = "retire", record = r, after = function() publish_finished(r, remembered) end }
+			self.pending = { op = "retire", record = r, after = function() publish_finished(r) end }
 			flush()
 		end
 		if r.finishing then return retire() end
@@ -806,7 +801,7 @@ function Move.new(io)
 					save(); if complete then complete() end; return
 				end
 				fresh.id, fresh.phase = fresh.move_id, "stopping"
-				self.proved, self.preflight = nil, nil
+				self.proved, self.preflight, self.absent_since = nil, nil, nil
 				fresh.done, fresh.failed, fresh.marked = {}, {}, {}
 				for _, a in fresh.agents do a.stop = "planned" end
 				checkpoint(fresh, function()

@@ -82,7 +82,7 @@ local function str(v: any, max: number?): string?
 	if type(v) ~= "string" then
 		return nil
 	end
-	return if max ~= nil and #v > max then string.sub(v, 1, max) else v
+	return if max ~= nil and #v > max then string.sub(v, 1, (utf8.offset(v, 0, max + 1) or 1) - 1) else v
 end
 
 local function finite(v: any): boolean
@@ -329,7 +329,7 @@ function RecentClosed.note(panes: { Pane }, marks: Marks, now: number, settled: 
 	end
 	m.gone = gone
 	for file, p in running do
-		local title = string.sub(p.title, 1, TITLE_MAX)
+		local title = str(p.title, TITLE_MAX) :: string
 		local window = p.window
 		-- A stored background row is no sign that it runs again.
 		if not p.background and shut[file] ~= nil then

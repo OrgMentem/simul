@@ -160,7 +160,8 @@ function Host.read(api, ctx, reg, home, text)
 	else
 		snapshot = EMPTY
 	end
-	local seconds = math.floor(now / 1000)
+	-- Git and session times are epoch seconds. Only scan deadlines use the monotonic clock.
+	local seconds = os.time()
 	local period = ctx.settings.discovery or "off"
 	if state.snapshot ~= snapshot or state.period ~= period or state.applied_reg ~= state.reg or (state.expiry and seconds >= state.expiry) then
 		state.snapshot, state.period, state.applied_reg = snapshot, period, state.reg

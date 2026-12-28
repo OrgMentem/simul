@@ -144,7 +144,7 @@ local GONE: Turn = { n = 0, who = "you", head = "", steps = 0, edits = 0, page =
 -- the ones already read.
 local function adopt(src: Source, h: Hands, given: any?): boolean
 	local index = if src.far ~= nil then given else read_json(h.api, Run.folder(h.api, src.session :: string) .. "/index.json", History.INDEX_BYTES)
-	if index == nil or index.schema ~= History.SCHEMA or type(index.turns) ~= "table" or type(index.pages) ~= "table" then return false end
+	if index == nil or index.session ~= src.session or index.schema ~= History.SCHEMA or type(index.turns) ~= "table" or type(index.pages) ~= "table" then return false end
 	if src.far ~= nil then Far.keep(src.far, index.pages) end
 	local pages: { [string]: { Unit } } = {}
 	local wanted: { [string]: boolean } = {}
@@ -218,6 +218,8 @@ function History.follow(src: Source, agent: Who?, h: Hands)
 	end
 	-- A pane Tern hibernated has no feed that names the file: the script finds
 	-- it by the session's id.
+	-- A feed can supply the exact file after a lookup by id, or after a move.
+	if pane == nil and agent.session_file ~= nil and agent.session_file ~= src.file then src.stamp = nil end
 	src.file = agent.session_file or src.file or session
 	local compacted = if pane ~= nil then Far.compacted[pane] else Far.compaction_stamp(agent.compaction)
 	local tree = agent.tree

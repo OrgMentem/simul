@@ -208,6 +208,15 @@ check "a linked extensions folder with a relative link updates" [ "$code" = 0 ]
 check "it compares the feed that omp used" says "needs no restart of omp"
 check "a linked extensions folder gets the new link" linked
 
+# The previous link can name a different feed beside the current one.
+new_host
+mkdir -p "$(dirname "$link")"
+"$tmp/2.0.0/tools/remote-package" "$FAR/kept" >/dev/null
+echo '// earlier feed' >"$FAR/kept/omp/previous.ts"
+ln -s "$FAR/kept/omp/previous.ts" "$link"
+install 2.0.0
+check "a different feed beside the same one asks for a restart" says "Restart the omp sessions"
+
 for place in simul simul-local a-simul; do
 	new_host
 	mkdir -p "$plugins/$place"

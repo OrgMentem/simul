@@ -111,7 +111,7 @@ old_link=$(readlink "$link") || old_link=
 same=
 if [ -e "$link" ]; then
 	feed=$(cd -P "$(dirname "$link")" && cd -P "$(dirname "$old_link")" && pwd -P)
-	if cmp -s "$feed/simul-feed.ts" "$here/omp/simul-feed.ts" && cmp -s "$feed/turns.ts" "$here/omp/turns.ts"; then same=1; fi
+	if cmp -s "$link" "$here/omp/simul-feed.ts" && cmp -s "$feed/turns.ts" "$here/omp/turns.ts"; then same=1; fi
 fi
 
 old=$(mktemp -d "$(dirname "$plugins")/.simul-old.XXXXXX")

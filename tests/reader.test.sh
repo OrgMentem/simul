@@ -90,6 +90,14 @@ check "a to-do edit passes whole, /clear as its type" 'body_is "$TE" "{\"type\":
 { printf '%s\n' "$TE"; numbered 60; } > "$tmp/edit.jsonl"
 reader "$tmp/edit.jsonl" -1 - $big 65536 2000
 check "a cut read keeps the last to-do edit" '[ "$(head -n 1 "$tmp/body")" = "$TE" ]'
+{ printf '%s\n' "$TE" "$RB"; numbered 60; } > "$tmp/edit.jsonl"
+reader "$tmp/edit.jsonl" -1 - $big 65536 2000
+check "a cut read keeps /clear instead of the earlier to-do list" '[ "$(head -n 1 "$tmp/body")" = "{\"type\":\"reset_boundary\"}" ]'
+if /bin/sh -c 'awk() { return 1; }
+'"$script" sh "$tmp/edit.jsonl" -1 - $big 65536 2000 > "$tmp/failed"; then
+	check "a filter failure makes the host retry" false
+fi
+check "a failed filter publishes no new offset" '[ ! -s "$tmp/failed" ]'
 
 # A provider's refusal: omp keeps only a `provider_refusal` entry (omp
 # 19.4.10, as written on 2026-12-10), and the reader turns it into the

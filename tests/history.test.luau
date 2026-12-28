@@ -115,6 +115,11 @@ fresh()
 src = History.new()
 History.follow(src, { omp_session = "s3", turn_started = nil, state = "idle" }, hands)
 check("a hibernated agent is read by its session's id", runs[1].argv[3] == "s3")
+files["/feed/history/s3/index.json"] = '{"schema":2,"session":"other","turns":[],"pages":[]}'
+finish(1)
+check("an index from another session never reaches the card", src.index == nil and not src.ran)
+History.follow(src, agent("s3", nil), hands)
+check("a feed that names the file retries the lookup without waiting for another turn", #runs == 2 and runs[2].argv[3] == "/s/s3.jsonl")
 
 fresh()
 files["/feed/history/gone/index.json"], files["/feed/history/live/index.json"], files["/feed/live.json"] = "{}", "{}", "{}"

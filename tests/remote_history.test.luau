@@ -278,6 +278,22 @@ do
 end
 
 do
+	local w = world(function(net)
+		net.files[DIR .. "/index.json"] = index({ turn(1, "a"), turn(2, "b") }, { page("a", 1, 1), page("b", 2, 2) })
+		put_page(net, "b", 2)
+	end)
+	w.follow()
+	History.turn(w.src, 2); History.fetch(w.src, w.hands); w.net.pump()
+	-- The neighbour was missing when the visible page arrived.
+	put_page(w.net, "a", 1)
+	History.turn(w.src, 1); History.fetch(w.src, w.hands); w.net.pump()
+	History.turn(w.src, 1); History.fetch(w.src, w.hands)
+	local units = History.turn(w.src, 1)
+	check("a missing neighbour gets its own request when opened", units ~= nil and units[1].text == "Question 1")
+	History.leave(w.src)
+end
+
+do
 	-- The connection.
 	local w = world(function(net) net.files[DIR .. "/index.json"] = index({ turn(1, "a") }, { page("a", 1, 1) }) end)
 	w.net.lose = true

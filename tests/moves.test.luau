@@ -22,6 +22,13 @@ do
 	local count = 0
 	for _ in full.panes do count += 1 end
 	check("at most LIMIT moves are kept, the newest", count == Moves.LIMIT and full.panes["2"] == nil and full.panes[tostring((Moves.LIMIT + 10) * 2)] ~= nil)
+	local tied = { schema = 1, panes = {} }
+	for i = 1, Moves.LIMIT do
+		tied.panes[tostring(i)] = { to = i + Moves.LIMIT, at = 100 }
+	end
+	local pane = Moves.LIMIT * 2
+	local latest = Moves.read(Moves.record(tied, pane, pane + 1, 100), 100)
+	check("a full second of restarts keeps the latest destination", latest[pane] == pane + 1 and latest[1] == Moves.LIMIT + 1)
 	check("maps compare by their moves", Moves.same({ [1] = 2 }, { [1] = 2 }) and not Moves.same({ [1] = 2 }, { [1] = 3 }) and not Moves.same({}, { [1] = 2 }))
 	local sessions = { [21] = "s1", [31] = "other" }
 	local raw2 = Moves.record(Moves.record(nil, 20, 21, 100, "s1"), 30, 31, 100, "s3")

@@ -109,6 +109,7 @@ do
 	check("missing file retains last good", reader.get(C.TURNS_KEY) == good)
 	f.files[path] = "partial JSON"
 	check("decode error retains last good", reader.get(C.TURNS_KEY) == good)
+	check("restore never treats the reader's older fallback as the committed revision", not pcall(reader.restore, C.TURNS_KEY))
 	f.files[path] = string.rep("x", C.LIMIT.store_bytes + 1)
 	check("oversize read retains last good", reader.get(C.TURNS_KEY) == good)
 	f.files[path] = bytes
@@ -151,6 +152,7 @@ do
 	check("reader holds the newer revision", newer.at == 2)
 	f.kv[C.store_key(C.TURNS_KEY)] = old
 	check("a pointer put back to an older revision never rolls the reader back", reader.get(C.TURNS_KEY) == newer)
+	check("restore keeps the newer commit through a pointer rollback", reader.restore(C.TURNS_KEY) == newer)
 	writer.set(C.TURNS_KEY, turns(3))
 	check("the writer's next revision stays above the one it wrote", f.kv[C.store_key(C.TURNS_KEY)].rev == 3)
 	check("and the reader takes it", reader.get(C.TURNS_KEY).at == 3)

@@ -41,8 +41,9 @@ end
 function Whole.write(api: any, path: string, text: string, max_bytes: number)
 	-- When `path` is broken, the spare may hold the only whole value: write
 	-- `path` itself and leave the spare until that worked.
-	local ok, state = pcall(look, api, path, max_bytes)
-	if ok and state ~= "broken" then api.fs.write(spare(path), text) end
+	assert(#text <= max_bytes, "stored file exceeds read limit")
+	local state = look(api, path, max_bytes)
+	if state ~= "broken" then api.fs.write(spare(path), text) end
 	api.fs.write(path, text)
 	if api.fs.exists(spare(path)) then pcall(api.fs.remove, spare(path)) end
 end

@@ -5,7 +5,7 @@ local Spheres = require("../spheres/lib/spheres")
 local Edits = require("../spheres/lib/sphere_edits")
 local J = require("../spheres/lib/ojson")
 
-local now, home = 9000000, "/home/test"
+local now, home = os.time(), "/home/test"
 local bytes = [[{"version":2,"owner":"tools","spheres":[
 	{"name":"dev","projects_folder":"/src","deny":["secret"]},
 	{"name":"closed","projects_folder":"/closed","discover":"none"}],
@@ -18,11 +18,12 @@ local input = { host = "fixture", rows = {
 	{ path = "/closed/boring", real = "/closed/boring", repo = "git-c", at = now },
 	{ path = "/named", real = "/named", panes = { { pane = 22, session = "Named session", state = "working" } } },
 	{ path = "/missing", at = now },
-	{ path = "/old", real = "/old", at = 1 },
+	{ path = "/old", real = "/old", repo = "old", at = now - 31 * 86400 },
 	{ path = "/explicit", real = "/explicit", fixed = true },
 }, repos = {
 	{ key = "git-a", primary = "/src/demo", at = now, trees = { { path = "/src/demo", exists = true }, { path = "/tmp/side", exists = true, branch = "side" } } },
 	{ key = "git-b", primary = "/clone/demo", at = now - 120, trees = {} },
+	{ key = "old", primary = "/old", at = now - 40 * 86400, trees = {} },
 	{ key = "git-c", primary = "/closed/boring", at = now, trees = {} },
 } }
 local function by_dir(cards)
@@ -95,7 +96,7 @@ local function finish(i)
 	payloads["scan" .. i] = snapshot
 	runs[i]({ status = 0, stdout = "scan" .. i })
 end
-local ctx = { ui = {}, now_ms = now * 1000, settings = { discovery = "30" } }
+local ctx = { ui = {}, now_ms = 5000, settings = { discovery = "30" } }
 local hide_tree = J.copy(reg.tree)
 assert(Edits.apply(hide_tree, { kind = "hide", path = "/clone/demo", on = true }, home))
 local hide_bytes = J.encode(hide_tree)
@@ -105,6 +106,7 @@ assert(#first == 0 and info.pending and info.unread and #runs == 1)
 finish(1)
 local scanned = by_dir((Host.read(api, ctx, reg, home, bytes)))
 assert(scanned["/clone/demo"] and scanned["/src/demo"])
+assert(not scanned["/old"], "a fresh daemon does not make old activity recent")
 local after_hide, _, hide_info = Host.read(api, ctx, Spheres.read(hide_bytes, home), home, hide_bytes)
 local kept = by_dir(after_hide)
 assert(not kept["/clone/demo"] and kept["/src/demo"] and #hide_info.gaps == 0 and #runs == 1)
@@ -176,5 +178,13 @@ do
 	store[Window.REQUEST] = 35000
 	tick()
 	assert(store[Window.PREFIX].at == 35000, "the next request is answered too")
+	local panes = { { pane = 7, cwd = "/current" } }
+	app_now = 1000
+	store[Window.PREFIX .. "2"] = { rows = {} }
+	Window.merge(wapi, panes, 2)
+	assert(panes[1].cwd == "/current", "a reply from before a host restart cannot replace the current folder")
+	app_now = 36000
+	Window.merge(wapi, panes, 2)
+	assert(panes[1].session == "work", "a recent reply still supplies the session")
 end
 print("ok a window answers inventory requests stamped by another process's clock")

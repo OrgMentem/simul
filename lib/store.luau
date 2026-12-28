@@ -194,7 +194,9 @@ function Store.new(api: any): any
 		if raw ~= nil then
 			assert(pointer(key, raw), "invalid store pointer: " .. key)
 			local held = state(key)
-			assert(value ~= nil or (held.rev == raw.rev and held.file == raw.file), "cannot restore stored value: " .. key)
+			-- A rollback can leave us ahead of kv, but an older fallback cannot
+			-- stand in for a newer commit that failed to load.
+			assert(held.rev > raw.rev or (held.rev == raw.rev and held.file == raw.file), "cannot restore stored value: " .. key)
 		end
 		return value
 	end

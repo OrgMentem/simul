@@ -41,6 +41,17 @@ local function files(raw, marks, now)
 	return table.concat(out, ",")
 end
 
+do
+	RecentClosed.restore(nil, 0)
+	local p = pane(1, "/s/1")
+	local prefix = string.rep("a", 159)
+	p.title = prefix .. "é"
+	local _, saved = look({ p }, 10)
+	RecentClosed.restore(saved, 11)
+	local _, closed = looks({}, 12)
+	check("a restored title stops before a split UTF-8 character", closed.rows[1].title == prefix)
+end
+
 -- A pane the host knows a script closed, in a window that gives no answer: one
 -- look is enough. Its session running again takes the row away.
 do

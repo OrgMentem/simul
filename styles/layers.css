@@ -202,7 +202,7 @@
    need the same opaque fill or scrolling text can show through them. */
 .ar-lcard {
 	&.is-table {
-		--_tb: linear-gradient(var(--bg-1) 0 0), linear-gradient(rgb(from var(--_a) r g b / 100%) 0 0);
+		--_tb: var(--_lift, linear-gradient(transparent 0 0)), linear-gradient(var(--bg-1) 0 0), linear-gradient(rgb(from var(--_a) r g b / 100%) 0 0);
 		background-image: var(--_tb);
 	}
 	/* A card's name gives room to the line order's chip at the head's end (view-menu.css). */

@@ -66,6 +66,14 @@
 	}
 }
 
+/* Lift the rows without changing the sticky header or an open agent card. */
+@media (prefers-color-scheme: dark) {
+	.ar-projects .ar-pbox {
+		--_lift: linear-gradient(color-mix(in srgb, var(--t1) 2.5%, transparent) 0 0);
+		background-image: var(--_lift);
+	}
+}
+
 /* Ordinals restart inside each masonry band (LayerCards.BAND). */
 .ar-ord-1 { order: 1; }
 .ar-ord-2 { order: 2; }

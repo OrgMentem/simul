@@ -62,6 +62,9 @@ check "return: a file outside the private folder stays" "$([ -e "$T/other/d.png"
 printf z > "$T/in/z.png"
 out=$(run return "$T/in" "$second" z.png)
 check "return: never over a file that is there" "$([ "$(cat "$T/in/z.png")" = z ] && [ -e "$second" ] && echo ok || echo bad)"
+mkdir "$T/in/taken.png"
+out=$(run return "$T/in" "$second" taken.png)
+check "return: a folder with the same name leaves the taken file in place" "$([ -f "$second" ] && [ ! -e "$T/in/taken.png/${second##*/}" ] && echo ok || echo bad)"
 
 # copy puts a copy back with the file's time and keeps the taken file, which
 # a send may still name; never over a file that is there.

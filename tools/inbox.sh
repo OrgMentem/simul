@@ -107,12 +107,13 @@ return | copy)
 		shift 2
 		case $name in '' | .* | */* | *$'\n'*) continue ;; esac
 		[ "${path%/*}" = "$dir" ] && [ -f "$path" ] && [ ! -L "$path" ] || continue
+		# mv -n treats an existing directory as a container, not a collision.
+		[ -e "$inbox/$name" ] && continue
 		if [ "$mode" = return ]; then
 			mv -n "$path" "$inbox/$name" 2>/dev/null
 		else
 			# Under a new dot name first: a scan never offers a half-copied
 			# file, and another tool's dot file stays its own.
-			[ -e "$inbox/$name" ] && continue
 			tmp=$(mktemp "$inbox/.simul-copy.XXXXXX") || continue
 			cp -p "$path" "$tmp" 2>/dev/null && mv -n "$tmp" "$inbox/$name" 2>/dev/null
 			rm -f "$tmp"

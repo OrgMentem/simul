@@ -98,6 +98,19 @@ Offer.poll(ui, 1000)
 check("b: outside a fixture expired files go to the Trash", runs[1].argv[6] == "trash")
 env.SIMUL_FIXTURE = "1"
 
+reset()
+files = { "gone.png" }
+Offer.poll(ui, 1000)
+files = {}
+Offer.poll(ui, 2000)
+finish(1, "100\tgone.png\n")
+Offer.poll(ui, 3000)
+check("b: a late scan cannot restore an offer after the inbox empties", #Offer.waiting() == 0)
+files = { "next.png" }
+Offer.poll(ui, 4000)
+finish(2, "200\tnext.png\n")
+check("b: the next arrival still appears", join(Offer.waiting()) == DIR .. "/next.png")
+
 -- (c) The field with the chip.
 check("c: the open card's reply", Offer.target({ drafts = {}, open = 7 }) == "r7")
 check("c: the reply being typed wins", Offer.target({ drafts = {}, open = 7, editing = 9 }) == "r9")

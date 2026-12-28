@@ -1184,6 +1184,7 @@ nopath) printf '{"data":{"r0":null},"errors":[{"type":"NOT_FOUND"}]}\n'; exit 1 
 other) printf '{"data":{"r0":null,"r1":null},"errors":[{"type":"NOT_FOUND","path":["r1"]}]}\n'; exit 1 ;;
 rate) printf '{"data":{"r0":null},"errors":[{"type":"RATE_LIMITED"}]}\n'; exit 1 ;;
 absent) printf '{"data":{}}\n' ;;
+invalid) printf '{"data":{"r0":{"pullRequests":{"totalCount":-1},"issues":{"totalCount":2}}}}\n' ;;
 partial) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":null}},"errors":[{"type":"INTERNAL","path":["r0","issues"]}]}\n'; exit 1 ;;
 mixed) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":5}},"r1":null,"r2":null},"errors":[{"type":"NOT_FOUND","path":["r1"]},{"type":"FORBIDDEN","path":["r2"]}]}\n'; exit 1 ;;
 errors) printf '{"errors":[{"message":"Bad credentials"}]}\n' ;;
@@ -1280,6 +1281,8 @@ out=$(GH_MODE=rate forge_run "$gh_repo")
 forge_is 'gh: a rate-limit error on a null is a failure' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
 out=$(GH_MODE=absent forge_run "$gh_repo")
 forge_is 'gh: a repo with no entry in the data is a failure' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
+out=$(GH_MODE=invalid forge_run "$gh_repo")
+forge_is 'gh: negative counts fail the read so the last counts survive' '.forge == {} and .forge_failed == [$d]' --arg d "$gh_repo"
 out=$(GH_MODE=partial forge_run "$gh_repo")
 forge_is 'gh: counts that are not both numbers are a failure, not a crash' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
 out=$(GH_MODE=other forge_run "$gh_repo" "$gh_repo2")
@@ -1339,7 +1342,7 @@ done
 
 # Any other answer that holds no counts is a failed read too: a refused
 # request, or a 2xx with an empty or another body.
-for case_ in "400:{}" "408:" "410:" "200:" "200:{}" "204:"; do
+for case_ in "400:{}" "408:" "410:" "200:" "200:{}" "204:" '200:{"open_pr_counter":2,"open_issues_count":1000000000}'; do
 	out=$(CURL_CODE=${case_%%:*} CURL_BODY=${case_#*:} forge_run "$fj_repo")
 	forge_is "Forgejo ${case_%%:*} with no counts (${case_#*:}): the folder is named failed" ".forge == {} and .forge_failed == [\"$fj_repo\"]"
 done

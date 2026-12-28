@@ -174,10 +174,23 @@ cat >"$tmp/bin/git" <<EOF
 #!/bin/sh
 "$(command -v git)" "\$@" || exit \$?
 for arg do
-	[ "\$arg" != --no-write-fetch-head ] || : >"\$STUB_BUSY_FETCH"
+	[ "\$arg" = --no-write-fetch-head ] || continue
+	if [ -n "\${STUB_SWITCH_FETCH:-}" ]; then
+		"$(command -v git)" -C "\$STUB_SWITCH_FETCH" checkout -q -b local || exit 1
+	else
+		: >"\$STUB_BUSY_FETCH"
+	fi
 done
 EOF
 chmod +x "$tmp/bin/git"
+scratch=$tmp/switch-fetch
+q clone --branch release "$remote" "$scratch"
+q -C "$scratch" reset --hard v1.3.0
+PATH="$tmp/bin:$PATH" STUB_SWITCH_FETCH="$scratch" sh "$script" run install "$scratch" "$tmp/switch-data" "$cli" 1.3.1
+check "switching branches during download stops a copy update before install" \
+	test $? -eq 1 -a ! -s "$tmp/installs"
+check "the branch selected during download stays at its original tip" \
+	test "$(git -C "$scratch" symbolic-ref HEAD):$(git -C "$scratch" rev-parse HEAD)" = "refs/heads/local:$(git -C "$src" rev-parse v1.3.0)"
 auto_run() { SIMUL_UPDATE_AUTO=1 sh "$script" run "$1" "$rel" "$data" "$cli" 1.3.1; }
 clean_pause() {
 	[ "$1" -eq 5 ] && [ ! -e "$run" ] && [ ! -e "$data/update.lock" ] &&

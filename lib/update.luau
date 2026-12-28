@@ -47,7 +47,7 @@ Update.GUIDE = "https://github.com/OrgMentem/simul/blob/main/docs/install.md#upd
 
 export type Record = { at: number, dir: string?, kind: string, reason: string?, source: string?, current: string?, latest: string?, answer: string? }
 export type Run = { id: string?, state: string, step: string, version: string?, feed: boolean, automatic: boolean?, message: string, at: number }
-type NotesRecord = { version: string, lines: { string }?, claim_at: number?, retry_at: number? }
+type NotesRecord = { version: string, current: string?, lines: { string }?, claim_at: number?, retry_at: number? }
 export type View = {
 	phase: string, -- off, none, unknown, checking, current, available, noanswer, running, done, failed
 	current: string?, latest: string?, kind: string?, step: string?, message: string?, feed: boolean, checked: number?,
@@ -153,9 +153,11 @@ local function skipped_version(api: any): string?
 	return if ok and type(version) == "string" then version else nil
 end
 
-local function notes_record(api: any, version: string): NotesRecord?
+local function notes_record(api: any, version: string, current: string?): NotesRecord?
 	local ok, raw = pcall(api.kv.get, NOTES_KEY)
-	return if ok and type(raw) == "table" and raw.version == version then raw else nil
+	if not ok or type(raw) ~= "table" or raw.version ~= version then return nil end
+	-- A summary omits changes already present in the running version.
+	return if raw.lines == nil or raw.current == current then raw else nil
 end
 
 local function auto_attempted(api: any, version: string): boolean
@@ -215,13 +217,13 @@ local function fetch_notes(api: any, latest: string, current: string, now: numbe
 	local dir, started_at = api.plugin.dir, os.time()
 	local function finish(result: any)
 		local record = Update.record(api)
-		local cached = notes_record(api, latest)
+		local cached = notes_record(api, latest, current)
 		local ok, owner = pcall(api.kv.get, stamp_key)
 		-- A late answer must not replace a new version or a renewed claim.
 		if record == nil or record.dir ~= dir or record.latest ~= latest or cached == nil
 			or cached.claim_at ~= now or not ok or not Kv.equal(stamp, owner) then return end
 		if result ~= nil and result.status == 0 and type(result.stdout) == "string" then
-			pcall(Kv.shared, api, NOTES_KEY, { version = latest, lines = Notes.summary(result.stdout, current, latest, 3) })
+			pcall(Kv.shared, api, NOTES_KEY, { version = latest, current = current, lines = Notes.summary(result.stdout, current, latest, 3) })
 		else
 			local retry_at = now + math.max(0, os.time() - started_at) + NOTES_RETRY_S
 			pcall(Kv.shared, api, NOTES_KEY, { version = latest, retry_at = retry_at })
@@ -374,7 +376,7 @@ function Update.view(api: any, enabled: boolean, include_notes: boolean?): View
 	if out.phase == "available" and out.latest ~= nil then
 		out.skipped = out.latest == skipped_version(api)
 		if include_notes ~= false and not out.skipped then
-			local notes = notes_record(api, out.latest)
+			local notes = notes_record(api, out.latest, out.current)
 			out.notes = if notes ~= nil then notes.lines else nil
 		end
 	end
@@ -538,7 +540,7 @@ function Update.tick(api: any, now: number, enabled: boolean, auto: boolean?, bu
 	local lines: { string }? = nil
 	local auto_version: string? = nil
 	if view.phase == "available" and latest ~= nil and current ~= nil and latest ~= skipped then
-		local notes = notes_record(api, latest)
+		local notes = notes_record(api, latest, current)
 		lines = if notes ~= nil then notes.lines else nil
 		if enabled and lines == nil then fetch_notes(api, latest, current, now, notes) end
 		if record ~= nil and record.source ~= nil then

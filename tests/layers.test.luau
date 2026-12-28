@@ -906,6 +906,14 @@ do
 	Layers.provider_take("rumen", sums, true, nil, true)
 	local sums_vals = (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"].vals or {}
 	check("v2: a stacked total its parts do not add up to goes with its parts", sums_vals.total == nil and sums_vals.own == nil and sums_vals.above == nil)
+	table.insert(sums.cols, { id = "extra", label = "Extra" })
+	table.insert(sums.cols, { id = "second", label = "Second", stack = { "own", "extra" } })
+	sums.dirs["/work/a"].vals.extra = 500
+	sums.dirs["/work/a"].vals.second = 1500
+	Layers.provider_take("rumen", sums, true, nil, true)
+	local shared = (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"].vals or {}
+	check("v2: an invalid stack keeps the part another valid stack needs",
+		shared.total == nil and shared.above == nil and shared.own == 1000 and shared.extra == 500 and shared.second == 1500)
 	Layers.provider_take("rumen", { simul_layer = 2, label = "Rumen", forge = {} }, true, { "/work/b" }, false)
 	check("v2: a forge-only run without dirs keeps the project facts", (Layers.provider("rumen") :: C.LayerProvider).dirs["/work/a"] ~= nil)
 	Layers.provider_take("rumen", { simul_layer = 2, label = "Rumen" }, true, nil, true)

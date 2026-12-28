@@ -756,6 +756,7 @@ if [ "$want_forge" = 1 ]; then
 				repo=$(jq -c --arg u "$site/$o/$r" '
 					select(.open_pr_counter != null and .open_issues_count != null)
 					| {pr: (.open_pr_counter | tonumber), is: (.open_issues_count | tonumber), u: $u}
+					| select(all(.pr, .is; . >= 0 and . < 1e9))
 				' "$tmp/fj.body.$i" 2>/dev/null) || { printf '%s\n' "$d" >"$tmp/faildir.fj.$i"; exit; }
 				[ -n "$repo" ] || { printf '%s\n' "$d" >"$tmp/faildir.fj.$i"; exit; }
 				: >"$tmp/fj.prs.$i"
@@ -796,7 +797,7 @@ if [ "$want_forge" = 1 ]; then
 				| $data[$alias] as $v
 				| if $v == null then
 					(if ($data | has($alias)) and ($errs | any(.[]; ((.path // [])[0] == $alias) and .type == "NOT_FOUND")) then empty else ["fail", $d] end)
-				  elif ($v.pullRequests.totalCount | type) == "number" and ($v.issues.totalCount | type) == "number" then
+				  elif all($v.pullRequests.totalCount, $v.issues.totalCount; type == "number" and . >= 0 and . < 1e9) then
 					["ok", ({key: $d, value: ({pr: $v.pullRequests.totalCount, is: $v.issues.totalCount, u: $u,
 						prs: ($v.pullRequests.nodes | list), iss: ($v.issues.nodes | list)} | with_entries(select(.value != [])))} | tojson)]
 				  else ["fail", $d] end

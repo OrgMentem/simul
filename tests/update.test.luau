@@ -599,6 +599,13 @@ do
 	Update.tick(api, 1004, true)
 	check("a new VM reads the same notes without fetching", texts(Update.settings_row(Update.view(api, true), {}, 1004)) == texts(row)
 		and #api.runs == 1)
+	Update.reset()
+	api.files[DIR .. "/plugin.toml"] = 'schema = 1\nversion = "1.2.4"\n'
+	check("an intermediate install hides the old summary", Update.view(api, true).notes == nil)
+	Update.tick(api, 1005, true)
+	answer(api, NOTES)
+	local lines = Update.view(api, true).notes
+	check("the new summary excludes changes already installed", lines ~= nil and table.concat(lines, "|") == "Latest fix.|Another fix.")
 end
 
 do

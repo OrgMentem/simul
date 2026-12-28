@@ -317,9 +317,9 @@ if [ "$act" = brief ]; then
 		($sessions | split("\n") | map(split("\t") | select(length == 5) | { key: .[0], value: { title: .[4], cwd: .[1] } }) | from_entries) as $s
 		| def clip($n): if length > $n then .[0:$n - 1] + "…" else . end;
 		def day: if type == "string" then .[0:10] else "" end;
-		($r[0].results | map(select(.text | type == "string")) | .[0:15]
-			| sort_by(.mentioned_at // .occurred_start // "") | reverse) as $facts
-		| ($r[0].results | map(.metadata.session_id // empty | select(type == "string"))
+		($r[0].results | map(select(.text | type == "string"))
+			| sort_by(.mentioned_at // .occurred_start // "") | reverse | .[0:15]) as $facts
+		| ($facts | map(.metadata.session_id // empty | select(type == "string"))
 			| group_by(.) | map({ id: .[0], n: length }) | sort_by(-.n) | .[0:5]) as $from
 		| ($facts | map("- \((.mentioned_at // .occurred_start) | day | if . != "" then . + ": " else "" end)\(.text | gsub("[[:cntrl:]]"; " ") | clip(400))") | join("\n")) as $lines
 		| ($from | map("- \($s[.id].title // "" | if . == "" then "(untitled)" else clip(80) end) · session \(.id) · \(.n) of the facts above (omp --resume \(.id))") | join("\n")) as $past
@@ -688,11 +688,18 @@ if [ "$act" = lost ] || [ "$act" = merge ]; then
 			+ "4. Count the memories left only under the old tag before and after: GET \($api)/memories/list?tags=<old>&tags_match=exact&limit=1. Observations rebuild after a tag change; if the count does not drop, tell me. Delete nothing.\n"
 			+ $auth;
 		if $act == "lost" then
-			{ simul_layer: 3, cwd: $home, prompt: (
-				"Some of omp'"'"'s Hindsight memories sit under project tags that no folder on this Mac uses any more, so no session recalls them. omp tags a folder project: + the lower-case name of its main Git checkout.\n\n"
-				+ "Lost tags (memories only under the tag / all under it):\n"
-				+ (.lost | map("- \(.tag): \(.alone) / \(.count)" + (if (.was | length) > 0 then "; omp ran in \(.was[0:3] | join(", "))" else "" end)) | join("\n"))
-				+ "\n\nFind where each folder went (moved or renamed checkouts, Git remotes, omp'"'"'s session store in \($sessions)). A tag with no clear new folder stays as it is: say so.\n\n" + steps) }
+			("Some of omp'"'"'s Hindsight memories sit under project tags that no folder on this Mac uses any more, so no session recalls them. omp tags a folder project: + the lower-case name of its main Git checkout.\n\n"
+				+ "Lost tags (memories only under the tag / all under it):\n") as $head
+			| ("\nFind where each folder went (moved or renamed checkouts, Git remotes, omp'"'"'s session store in \($sessions)). A tag with no clear new folder stays as it is: say so.\n\n" + steps) as $tail
+			# Keep whole rows and reserve room for the confirmation step.
+			| (8000 - ($head | length) - ($tail | length) - 60) as $limit
+			| (.lost | length) as $total
+			| (reduce .lost[] as $row ({text: "", n: 0};
+				("- \($row.tag): \($row.alone) / \($row.count)" + (if ($row.was | length) > 0 then "; omp ran in \($row.was[0:3] | join(", "))" else "" end) + "\n") as $line
+				| if (.text | length) + ($line | length) <= $limit then .text += $line | .n += 1 else . end))
+			| if .n == 0 then error("no lost tag fits the draft")
+			  else { simul_layer: 3, cwd: $home, prompt: ($head + .text
+				+ (if .n < $total then "\($total - .n) more tags omitted. Check only the tags above.\n" else "" end) + $tail) } end
 		else
 			(.dirs[] | select(.dir == $dir)) as $d
 			| ($d.tag) as $new

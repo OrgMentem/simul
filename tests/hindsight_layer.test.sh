@@ -604,6 +604,13 @@ tail -n 1 "$tmp/brief.txt" | grep -qx 'Task: ' || fail "brief ends without a tas
 [ "$(wc -l <"$tmp/run/brief.log" | tr -d ' ')" = 1 ] || fail "a brief makes one call: $(cat "$tmp/run/brief.log")"
 echo "ok   brief: one recall on the folder's tag (a worktree's main checkout), facts newest first, the sessions they came from"
 
+jq '.recall["project:simul"].results = ([range(15) | {text:"Earlier", mentioned_at:"2026-01-01", metadata:{session_id:"early"}}]
+	+ [{text:"Latest", mentioned_at:"2026-01-02", metadata:{session_id:"late"}}])' "$data" >"$tmp/brief-many.json"
+run brief_many HS_STUB_DATA="$tmp/brief-many.json" -- "$(act brief "$w/wt" "")"
+ok brief_many
+jq -e '.prompt | contains("Latest") and contains("session early · 14 of the facts above")' \
+	"$tmp/run/brief_many.out" >/dev/null || fail "brief counted facts outside the displayed selection"
+
 run brief_empty -- "$(act brief "$w/quiet" "")"
 ok brief_empty
 jq -r .prompt "$tmp/run/brief_empty.out" | grep -qF 'Memory has nothing on this project yet.' || fail "empty brief: $(cat "$tmp/run/brief_empty.out")"
@@ -622,6 +629,13 @@ grep -qF -- "omp's session store in $store" "$tmp/lost.txt" || fail "lost: wrong
 grep -qF -- "hindsight.apiToken in $agent/config.yaml" "$tmp/lost.txt" || fail "lost: wrong config file"
 ! grep -q sekrit "$tmp/lost.txt" || fail "the lost-tag draft holds the token"
 echo "ok   lost-tag fix: every lost tag with its counts and old folder, a plan first, the token out of the prompt"
+
+jq '.tags += [range(10) | {tag: ("project:" + ("x" * 850) + tostring), count:1}]
+	| reduce .tags[].tag as $tag (.; .exact[$tag] //= 1)' "$data" >"$tmp/lost-many.json"
+run lost_many HS_STUB_DATA="$tmp/lost-many.json" -- "$(act lost "" "")"
+ok lost_many
+jq -e '.prompt | length <= 8000 and contains("more tags omitted") and contains("wait for my yes before any write")' \
+	"$tmp/run/lost_many.out" >/dev/null || fail "the lost-tag list displaced the confirmation step"
 
 run merge -- "$(act merge "$w/Big" project:Big)"
 ok merge

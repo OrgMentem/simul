@@ -352,9 +352,12 @@ end
 function Shapes.stacked(col: Facts.Column, c: C.LayerCol, vals: { [string]: any }, hi: number): any
 	local bars: { any } = {}
 	local total = num(vals[c.id])
-	for i, id in c.stack or {} do
-		local node = seg("p" .. tostring(i), "is-p" .. tostring(i), num(vals[id]), hi)
-		if node ~= nil then table.insert(bars, node) end
+	-- A missing total can still have parts shared with another stack.
+	if vals[c.id] ~= nil then
+		for i, id in c.stack or {} do
+			local node = seg("p" .. tostring(i), "is-p" .. tostring(i), num(vals[id]), hi)
+			if node ~= nil then table.insert(bars, node) end
+		end
 	end
 	local rest = seg("r", "is-rest", hi - total, hi)
 	if rest ~= nil then table.insert(bars, rest) end

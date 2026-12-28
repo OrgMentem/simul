@@ -359,6 +359,9 @@ do
 		local shade = "is-p" .. tostring(i)
 		check("bar and legend share shade " .. tostring(i), #Fake.by_class(bar, shade) == 1 and #Fake.by_class(legend, shade) == 1)
 	end
+	local empty = Shapes.stacked(col, cols[1], { part1 = 1 }, 8)
+	check("a shared part alone does not fill a bar without a total",
+		#Fake.by_class(empty, "is-p1") == 0 and #Fake.by_class(empty, "is-rest") == 1)
 end
 
 -- Project order is the project cards' order with their sort (`Row.sorted`),

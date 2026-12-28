@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.6
+
+- Hindsight allows more time for slow projects and queued bank reads. A bad write date no longer hides missed sessions. The table warns when it cannot check split tags.
+
 ## Changes in 0.502.5
 
 - If the folder of a new project has an old entry, a bundle that you add joins the ones it has. Simul removed those that the form could not show.

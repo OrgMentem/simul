@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.9
+
+- The longer prompt mark beside the scrollbar follows the text while you scroll. Before, it moved only when the scroll stopped.
+- At the end of a conversation the newest prompt's mark is always the longer one. After a scroll through older turns, the mark before it could keep that place.
+
 ## Changes in 0.502.8
 
 - A tap on a prompt mark takes you straight to the prompt. The text no longer slides into place, and the mark stays the same size under your finger.

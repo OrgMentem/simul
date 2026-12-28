@@ -426,6 +426,19 @@ try {
 		fs.mkdirSync(folder, { recursive: true });
 		fs.writeFileSync(path.join(folder, "index.json"), "{}");
 	}
+	// A fresh request mark inside an existing .requests directory does not
+	// advance the inbox directory's timestamp. Only the old files can go.
+	const inbox = path.join(dir, "inbox", "gone");
+	const marks = path.join(inbox, ".requests");
+	fs.mkdirSync(marks, { recursive: true });
+	const stale = [path.join(inbox, "old.json"), path.join(marks, "old.sender")];
+	for (const file of stale) {
+		fs.writeFileSync(file, "");
+		fs.utimesSync(file, 0, 0);
+	}
+	fs.utimesSync(inbox, 0, 0);
+	const fresh = path.join(marks, "new.sender");
+	fs.writeFileSync(fresh, "");
 	for (const [id, timer] of [...timers]) {
 		if (timer.ms !== 5000) continue;
 		timers.delete(id);
@@ -436,6 +449,9 @@ try {
 	assert.ok(!fs.existsSync(orphan), "a sweep removes the history of a session with no feed file");
 	assert.ok(fs.existsSync(history));
 	console.log("ok   writer: a sweep removes a history folder that has no feed file");
+	for (let i = 0; i < 1000 && stale.some(file => fs.existsSync(file)); i++) await fs.promises.stat(dir);
+	assert.ok(stale.every(file => !fs.existsSync(file)), "the sweep removes expired messages and marks");
+	assert.ok(fs.existsSync(fresh), "a new request mark survives a sweep of its old inbox");
 
 	handlers.get("session_shutdown")!({}, ctx);
 	assert.ok(!fs.existsSync(outlinePath), "the outline goes with the feed file");

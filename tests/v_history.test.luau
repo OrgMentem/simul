@@ -1344,6 +1344,17 @@ do
 	c.ui.sheet = nil
 	check("also after Cancel", keys(c.draw()) == "p-prompt reply1 after c2.5 text c2.7")
 	c.source.ran = true
+	c.act("hist-rewind", "7:2:5")
+	c.source.index = table.clone(index)
+	c.source.pages.a = nil
+	c.draw()
+	local changed = table.clone(units)
+	changed[7] = table.clone(units[7])
+	changed[7].id, changed[7].to = "replacement", "other"
+	c.source.pages.a = changed
+	c.draw()
+	check("a late page cannot move the cut onto another compaction", c.ui.sheet == nil)
+	c.source.pages.a = units
 	c.agent.state = "working"
 	check("a turn that runs has none of it", keys(c.draw()) == "p-prompt reply1 after text")
 	c.agent.state = "idle"

@@ -61,7 +61,7 @@ import {
 } from "./turns.ts";
 
 const SCHEMA = 2; // index.json
-const STATE_VERSION = 7; // state.json: raise it when a fact or a page's shape changes
+const STATE_VERSION = 8; // state.json: raise it when a fact or a page's shape changes
 const PAGE_BYTES = 16384;
 // What a unit weighs on a page besides its text, so runs of steps fill pages too.
 const UNIT_BYTES = 64;
@@ -147,6 +147,7 @@ type Unit = {
 	full?: 1;
 	kinds?: string[];
 	work?: Run[];
+	passwords?: string[]; // the form in effect when these answers arrived
 	revision?: string; // for a requested run, from the page tally
 };
 
@@ -258,7 +259,7 @@ function scan(fd: number, from: number, size: number, each: (line: Buffer, offse
 		for (;;) {
 			const end = buffer.indexOf(10, start);
 			if (end < 0 || end >= have) break;
-			each(buffer.subarray(start, end), offset);
+			each(buffer.subarray(start, end > start && buffer[end - 1] === 13 ? end - 1 : end), offset);
 			offset += end + 1 - start;
 			start = end + 1;
 		}
@@ -551,7 +552,7 @@ function factOf(b: Buffer, type: string, stamp: string): Read | undefined {
 	// Found anywhere on the line: a false hit only takes a button away.
 	// A custom message can put its output before the type, beyond headString.
 	if (custom !== undefined && custom !== "collab-prompt" && custom !== "irc:incoming" && custom !== "async-result"
-		&& !(custom === "custom" && b.includes('"customType":"async-result"'))) {
+		&& custom !== "custom") {
 		return { fact: { k: "hidden", kind: custom, ...(b.includes(USER_MESSAGE) ? { user: 1 } : {}) } };
 	}
 	const entry = entryOf(b);
@@ -671,7 +672,6 @@ type Built = {
 	turns: Turn[]; units: Unit[];
 	from: number; // where the conversation starts on the branch
 	covered: Set<number>; // entries that gave a unit
-	passwords: Map<string, string[]>; // each `ask` call's password fields
 	results: Map<Call, Outcome>;
 	newest: number; // the last assistant entry: only its calls can still run
 	last: string; // the newest user-role message
@@ -681,7 +681,7 @@ function build(nodes: Node[], branch: number[]): Built {
 	const turns: Turn[] = [];
 	const units: Unit[] = [];
 	const covered = new Set<number>();
-	const passwords: Built["passwords"] = new Map();
+	const passwords = new Map<string, string[]>();
 	const results: Built["results"] = new Map();
 	// A later turn can reuse a call id while an earlier job still runs.
 	// Keep each result with its own call, and only pending jobs by job id.
@@ -861,10 +861,13 @@ function build(nodes: Node[], branch: number[]): Built {
 			point = id;
 			working = true;
 			// Only a call of this branch: its form says which answers to mask.
-			if (passwords.has(fact.key)) {
+			const fields = passwords.get(fact.key);
+			if (fields !== undefined) {
 				if (turn === undefined) open(-1, fact.at, "agent", false);
 				// No rewind, for good: an extension cannot make omp ask again (`allowAskReopen`).
-				add("answers", i, id, 0, fact.bytes).to = false;
+				const unit = add("answers", i, id, 0, fact.bytes);
+				unit.to = false;
+				unit.passwords = fields;
 				if (!fact.cancelled) turn!.answers += 1;
 			}
 		} else if (fact.k === "compaction") {
@@ -908,7 +911,7 @@ function build(nodes: Node[], branch: number[]): Built {
 		return before;
 	});
 	for (const unit of units) unit.edits = sums[unit.n - 1][unit.edits];
-	return { turns, units, from, covered, passwords, results, newest, last };
+	return { turns, units, from, covered, results, newest, last };
 }
 
 // A wrong history is worse than none: every prompt and answer of the outline
@@ -998,7 +1001,7 @@ function frame(unit: Unit): Obj {
 	return { k, n, id, at, to, kinds, steps: unit.steps || undefined, edits: unit.edits || undefined, full: unit.full ? true : undefined };
 }
 
-function unitJson(unit: Unit, nodes: Node[], steps: Steps | undefined, body: (node: number) => Body, passwords: Built["passwords"]): Obj {
+function unitJson(unit: Unit, nodes: Node[], steps: Steps | undefined, body: (node: number) => Body): Obj {
 	const out = frame(unit);
 	if (steps !== undefined) return { ...out, steps: undefined, edits: undefined, ...steps };
 	if (unit.k === "after") return out;
@@ -1012,7 +1015,7 @@ function unitJson(unit: Unit, nodes: Node[], steps: Steps | undefined, body: (no
 	if (read.k === "compaction") return { ...out, ...read };
 	const answers = fact as Extract<Fact, { k: "answers" }>;
 	const { details } = read as Extract<Body, { k: "answers" }>;
-	const items = answers.cancelled ? [] : answerRows(details, new Set(passwords.get(answers.key))) ?? [];
+	const items = answers.cancelled ? [] : answerRows(details, new Set(unit.passwords)) ?? [];
 	return { ...out, at: answers.at, items, timed_out: obj(details)?.timedOut === true || undefined, cancelled: answers.cancelled ? true : undefined };
 }
 
@@ -1091,7 +1094,7 @@ function writeUnit(out: string, asked: string, fd: number, nodes: Node[], ids: M
 // Writes the pages that are new, then the state, then the index, so the index
 // never names a page that is missing.
 function writeOutput(out: string, fd: number, state: State, leaf: string | null, built: Built, body: (node: number) => Body, grew: boolean): void {
-	const { turns, units, passwords, results, newest } = built;
+	const { turns, units, results, newest } = built;
 	const nodes = state.nodes;
 	const indexFile = path.join(out, "index.json");
 	const before = readIfThere(indexFile);
@@ -1172,7 +1175,7 @@ function writeOutput(out: string, fd: number, state: State, leaf: string | null,
 		const signature = sha1(JSON.stringify(held.map((unit, i) => [frame(unit), steps[i]])));
 		let page = known.get(signature);
 		if (page === undefined || !fs.existsSync(path.join(out, `p-${page.id}.json`))) {
-			const text = json(held.map((unit, i) => unitJson(unit, nodes, steps[i], body, passwords)));
+			const text = json(held.map((unit, i) => unitJson(unit, nodes, steps[i], body)));
 			page = { id: `${safe(held[held.length - 1].id)}.${sha1(text).slice(0, 8)}`, bytes: Buffer.byteLength(text) };
 			const file = path.join(out, `p-${page.id}.json`);
 			if (!fs.existsSync(file)) write(file, text);

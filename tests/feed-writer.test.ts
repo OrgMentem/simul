@@ -4970,6 +4970,9 @@ try {
 						Database.prototype.close = close;
 						contender.close();
 					}
+					first.heartbeat();
+					assert.equal(JSON.parse(fs.readFileSync(path.join(folder, "moved.outline"), "utf8")).leaf, "first",
+						"the heartbeat restores the outline after contention without another message");
 				} else {
 					fs.mkdirSync(moved);
 					first.move();

@@ -3528,7 +3528,10 @@ class Feed {
 				this.#outlinePending = true;
 			}
 		} catch (err) {
-			report(this.pi, "outline write", err);
+			// The feed can already be current when the outline loses the lock.
+			// Retry on the next flush, even if only a heartbeat follows.
+			this.#outlinePending = true;
+			if (obj(err)?.code !== "SQLITE_BUSY") report(this.pi, "outline write", err);
 		}
 	}
 
@@ -5706,7 +5709,7 @@ function writeAtomic(target: string, text: string, allowed?: () => boolean, prev
 		const fd = fs.openSync(temp, "w", 0o600);
 		try {
 			fs.fchmodSync(fd, 0o600);
-			fs.writeSync(fd, text);
+			fs.writeFileSync(fd, text);
 		} finally {
 			fs.closeSync(fd);
 		}
@@ -5735,6 +5738,37 @@ function removeQuietly(file: string): void {
 	try {
 		fs.rmSync(file, { force: true, recursive: true });
 	} catch {}
+}
+
+// Inbox messages and request marks have unique names. Snapshot those names
+// before the final checks: a sender can add either while cleanup runs. Never
+// recursively remove a live path, even when it was empty a moment ago.
+async function sweepInbox(session: string): Promise<void> {
+	const folder = path.join(INBOX_DIR, session);
+	const feed = path.join(FEED_DIR, `${session}.json`);
+	const cutoff = Date.now() - INBOX_KEEP_S * 1000;
+	if (fs.existsSync(feed) || (await fs.promises.stat(folder)).mtimeMs > cutoff) return;
+	const marks = path.join(folder, ".requests");
+	const files: string[] = [];
+	let hasMarks = false;
+	for (const entry of await fs.promises.readdir(folder, { withFileTypes: true })) {
+		if (entry.isFile()) files.push(path.join(folder, entry.name));
+		else if (entry.isDirectory() && entry.name === ".requests") {
+			hasMarks = true;
+			for (const mark of await fs.promises.readdir(marks, { withFileTypes: true })) {
+				if (mark.isFile()) files.push(path.join(marks, mark.name));
+			}
+		}
+	}
+	if ((await fs.promises.stat(folder)).mtimeMs > cutoff || fs.existsSync(feed)) return;
+	for (const file of files) {
+		const stat = await fs.promises.stat(file).catch(() => undefined);
+		if (!stat || stat.mtimeMs > cutoff) continue;
+		if (fs.existsSync(feed)) return;
+		await fs.promises.unlink(file).catch(() => {});
+	}
+	if (hasMarks) await fs.promises.rmdir(marks).catch(() => {});
+	if (!fs.existsSync(feed)) await fs.promises.rmdir(folder).catch(() => {});
 }
 
 // Removes the files of omp processes that ended without `session_shutdown`
@@ -5811,11 +5845,7 @@ async function sweep(): Promise<void> {
 	}
 	try {
 		for (const session of await fs.promises.readdir(INBOX_DIR)) {
-			if (session.startsWith(".") || fs.existsSync(path.join(FEED_DIR, `${session}.json`))) continue;
-			const folder = path.join(INBOX_DIR, session);
-			const changed = (await fs.promises.stat(folder).catch(() => undefined))?.mtimeMs;
-			if (changed === undefined || Date.now() - changed < INBOX_KEEP_S * 1000) continue;
-			await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => {});
+			if (!session.startsWith(".")) await sweepInbox(session).catch(() => {});
 		}
 	} catch {}
 }

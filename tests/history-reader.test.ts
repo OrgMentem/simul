@@ -729,6 +729,26 @@ test("a long prompt is cut at a line end and --unit writes it whole; a long repl
 	assert.equal(run(s, "--unit", "nothing").status, 1);
 });
 
+test("each answer keeps its own form when a later ask reuses the call id", () => {
+	const s = new Session();
+	s.user("go");
+	for (const type of ["password", "text"]) {
+		s.assistant([call("q", "ask", { html: `<input type="${type}" name="field">` })], "toolUse");
+		s.result("q", { toolName: "ask", details: { answers: [{ name: "field", question: "Value?", answer: "abc" }] } });
+	}
+	assert.deepEqual(read(s).units.slice(1).map(u => u.items?.[0].a), [["•••"], ["abc"]]);
+});
+
+test("a long custom prompt before its type survives CRLF and an incremental read", () => {
+	const s = new Session();
+	const content = "go ".repeat(900);
+	s.add(s.entry("custom_message", { content, customType: "collab-prompt", details: { from: "Guest" } }));
+	fs.writeFileSync(s.file, fs.readFileSync(s.file, "utf8").replaceAll("\n", "\r\n"));
+	assert.deepEqual(said(read(s).units), [content]);
+	s.assistant([text("done")]);
+	assert.deepEqual(said(read(s).units), [content, "done"]);
+});
+
 test("the answers to an ask: given, timed out, cancelled", () => {
 	const s = new Session();
 	s.user("go");

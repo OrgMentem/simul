@@ -310,7 +310,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 		[...adoptions.closed], adoptions.kept,
 		// The owner depends on chezmoi, which only a full scan asks; the grant reads the same in both scans.
 		bundleInfo.map(b => [b.path, b.consent === true, b.exists, b.other, b.plainDirectory, b.managedSource,
-			b.projects, b.projects && canonicalPath(b.path)]),
+			b.projects, b.projects && canonicalPath(b.path), b.movedFrom, b.names]),
 		// A cost warning follows the start context, which the fingerprint adds below. Only a full scan asks chezmoi.
 		notices.filter(n => !n.ownerCheckFailed && n.kind !== "high-context-cost"),
 		// A light refresh after an omp upgrade must find a change, so it asks the version that a check would use.

@@ -55,7 +55,9 @@ end
 
 -- The block over the message, or nil, and whether its list is open. `inert`: the form slides away.
 function V.line(ctx, sheet, inert, chord)
-	local facts = require("./new_kit").facts(ctx, sheet)
+	local NewKit = require("./new_kit")
+	local facts = NewKit.facts(ctx, sheet)
+	if not inert then NewKit.drawn(sheet, facts) end
 	if not facts then return nil, false end
 	local narrow = sheet.row == true
 	local open = if inert or sheet.pending ~= nil then nil else sheet.kit_list

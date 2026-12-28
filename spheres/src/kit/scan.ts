@@ -5,8 +5,8 @@ import { canonicalPath, canonicalSpheresFile, projectFacts } from "../anchors.ts
 import { bundleModules, moduleName, SPHERES_BUNDLE, SPHERES_SKILLS } from "../bundle.ts";
 import { ompProfile } from "../move/common.ts";
 import { files, isUnder, linkedEntries, linkFolder, policyAddress } from "../paths.ts";
-import { planStartup, type PlanInput } from "../plan.ts";
-import { isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectBundleScope, projectsFolderOf, type SpheresFile, problemText } from "../spheres-file.ts";
+import { planStartup, skillMatches, type PlanInput } from "../plan.ts";
+import { array, isMap, KIT_ITEMS, kitFolderOf, kitItemName, projectBundleScope, projectsFolderOf, type SpheresFile, problemText } from "../spheres-file.ts";
 import { readActivePolicy } from "./deny-policy.ts";
 import { isRulePathFilter, ruleRegex } from "./engine/fields.ts";
 import { deployedLink, ownerIndex } from "./scan-owners.ts";
@@ -198,6 +198,14 @@ export function profileConfig(agentDir: string, notices: KitNotice[]) {
 	} catch { notices.push({ path: agentDir, message: "Cannot read omp's configuration" }); }
 }
 
+/** The servers that `/mcp disable` hides, whatever source defines them. */
+function userDisabledServers(agentDir: string): unknown[] {
+	try {
+		const file: unknown = Bun.JSONC.parse(metadata(path.join(agentDir, "mcp.json"), []) ?? "{}");
+		return array(isMap(file) && file.disabledServers);
+	} catch { return []; }
+}
+
 const SPHERES_OWNER: KitOwner = { kind: "unmanaged", root: SPHERES_BUNDLE, writable: false, reason: "Spheres ships this; a release updates it" };
 
 /** What the Move to Kit picker says instead of offering `root`: the plan would refuse it. */
@@ -299,15 +307,28 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 	}
 	const adoptedSources = new Map<string, string>();
 	for (const [name, record] of Object.entries(configured?.bundles ?? {})) {
-		adoptedSources.set(canonicalPath(record.source), path.join(selectedFolder, "bundles", name));
+		const root = path.join(selectedFolder, "bundles", name);
+		adoptedSources.set(canonicalPath(record.source), root);
+		addRoot(root, "sphere").movedFrom = record.source;
 	}
-	for (const root of adoptedSources.values()) addRoot(root, "sphere");
-	if (policy.present) for (const sphere of policy.spheres) {
-		const folder = projectsFolderOf(sphere);
+	const addName = (bundle: KitBundle, name: string) => {
+		if (name !== bundle.path && name !== bundle.movedFrom && !bundle.names?.includes(name)) (bundle.names ??= []).push(name);
+	};
+	/** The bundle that a path in the spheres file means. */
+	const addNamed = (root: string, sphere?: string) => {
+		const bundle = addRoot(adoptedSources.get(canonicalPath(root)) ?? root, "sphere", sphere);
+		addName(bundle, path.resolve(root));
+		return bundle;
+	};
+	if (policy.present && selected.policy.present) for (const [i, sphere] of policy.spheres.entries()) {
+		const folder = projectsFolderOf(sphere), written = projectsFolderOf(selected.policy.spheres[i]);
 		for (const root of [...(folder ? [path.join(folder, ".agents")] : []), ...sphere.bundles]) {
 			const real = canonicalPath(root);
-			const bundle = addRoot(adoptedSources.get(real) ?? root, "sphere", sphere.name);
-			if (folder && root === path.join(folder, ".agents")) bundle.ownSphere = sphere.name;
+			const bundle = addNamed(root, sphere.name);
+			if (folder && root === path.join(folder, ".agents")) {
+				bundle.ownSphere = sphere.name;
+				addName(bundle, path.join(written!, ".agents"));
+			}
 			// Several spheres can name one bundle: probe it once.
 			if (configured && bundle.adoptable === undefined && !bundle.managedSource && !adoptedSources.has(real) && !isUnder(real, selectedFolder) && real === root) {
 				try {
@@ -351,7 +372,7 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 				notices.push({ path: root, project, message: "A bundle cannot cover home or a whole sphere" });
 				continue;
 			}
-			const bundle = addRoot(adoptedSources.get(real) ?? root, "sphere");
+			const bundle = addNamed(root);
 			if (bundle.kind !== "sphere" || bundle.managedSource) {
 				notices.push({ path: root, project, message: "A project can only use a plain bundle" });
 				continue;
@@ -392,7 +413,14 @@ export function scanKit(options: ScanOptions = {}): KitScan {
 		}
 	}
 	if (capped || budget.left === 0) notices.push({ message: "Static scan reached its item or folder limit" });
-	const baseline = itemSettings(config);
+	const baseline = itemSettings(config), allowedServers = array(isMap(config?.mcp) && config.mcp.allowedServers), disabledServers = userDisabledServers(agentDir);
+	for (const item of items) {
+		const { kind, name } = item;
+		if (baseline.disabledExtensions.includes(kind === "extension" ? `extension-module:${name}` : `${kind}:${name}`)
+			|| kind === "skill" && baseline["skills.ignoredSkills"].some(glob => skillMatches(glob, name))
+			|| kind === "agent" && baseline["task.disabledAgents"].includes(name)
+			|| kind === "mcp" && (disabledServers.includes(name) || allowedServers.length > 0 && !allowedServers.includes(name))) item.switchedOff = true;
+	}
 	const scan: KitScan = { version: KIT_VERSION, home, agentDir, policyFile: state.policy, policy, bundles, items: options.items ?? items, notices, baseline,
 		defaultKitFolder: kitFolder, kitFolder: configured?.path };
 	const learned = bundles.find(bundle => bundle.kind === "learned");

@@ -708,10 +708,10 @@ function Write.summary(st, draft, request, full)
 			local action = if draft.op == "detach-bundle" then labels["detach-bundle"] else "Use"
 			local what = bundle and Write.assignment_label(st, bundle)
 			if not what then
-				-- The start of a new project sets all its bundles at once, or clears an old entry.
+				-- The start of a new project adds or takes off several bundles at once.
 				local names = {}
 				for _, row in draft.selection or {} do table.insert(names, row.name) end
-				what = if #names > 0 then table.concat(names, ", ") else "no bundle"
+				what = if #names > 0 then table.concat(names, ", ") else "bundle"
 			end
 			return action .. " " .. what .. " in " .. Write.assignment_label(st, project)
 		end

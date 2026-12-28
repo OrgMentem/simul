@@ -5279,8 +5279,15 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		end
 		payload.prompt = prompt
 		if payload.make ~= nil then
+			local extra = Route.extra(sheet)
+			local bundles, why = require("./lib/new_kit").chosen(ctx_of(roster), sheet)
+			if why ~= nil then
+				extra.error, extra.resume_error, extra.error_at = why, nil, os.time()
+				require("./lib/fx").render_later(roster, 3200)
+				return
+			end
 			-- `choices` comes back with the message if the start fails after the form closed (lib/new_kept.luau).
-			payload.make.bundles, payload.make.choices = require("./lib/new_kit").chosen(ctx_of(roster), sheet), Route.extra(sheet).bundles
+			payload.make.bundles, payload.make.choices = bundles, extra.bundles
 		end
 	end
 	local record = if hold then nil elseif outcome.act == "restart" then Route.send_restart(outcome.payload, function(pane) return window_of(roster, pane) end, function(part, window) return make_action(roster, "restart", nil, nil, part, nil, nil, window) end)

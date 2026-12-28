@@ -24,6 +24,8 @@ export interface KitItem {
 	hidden?: boolean;
 	/** Explicitly disabled in the source file. */
 	disabled?: boolean;
+	/** The user's own omp settings, or `disabledServers` in the user's mcp.json, switch it off in every project. */
+	switchedOff?: true;
 	/** Front matter that omp can reject: discovery names it when omp does not load the item. */
 	skip?: "no-description" | "name-separator";
 	/** Only in the devbox record (devbox-unavailable.ts): the file omp loads has no such server. Read-only. */
@@ -33,6 +35,10 @@ export interface KitItem {
 
 export interface KitBundle {
 	path: string;
+	/** The path that the bundle had before Move to Kit. The spheres file still uses it. */
+	movedFrom?: string;
+	/** Other paths in the spheres file that lead to the bundle, such as a link. */
+	names?: string[];
 	kind: "sphere" | "global" | "learned" | "external" | "package" | "shelf" | "spheres";
 	spheres: string[];
 	/** Project entries that name this bundle directly, not projects that inherit it from a sphere. */

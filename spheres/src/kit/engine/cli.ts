@@ -353,6 +353,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 					refuse(`Cannot confirm that the spheres file no longer uses the Kit folder: ${ctx.policy}`, "Keep the disk as it is", "Open in editor");
 				checkSetup = false;
 			}
+			if (!forward && unwrittenStart(j)) refuse("The start that chose these bundles ended before Kit wrote them", "Put back");
 			j.intent = i;
 			persist();
 			if (step.type === "check-staged") verify?.();
@@ -937,6 +938,15 @@ function keepRecovery(ctx: LocalState, j: Journal) {
 	return show(j);
 }
 
+/** A project's first start that Kit stopped before the spheres file had its list, also when the owner's source has
+ * it. The start has failed by now, its retry makes its own plan, and this plan checked an empty folder: recovery
+ * only settles what the spheres file has already. */
+function unwrittenStart(j: Journal) {
+	const step = j.request?.newProject ? j.plan.steps[j.cursor] : undefined;
+	return step?.type === "deploy" ? deploymentBytes(step).needsApply
+		: step?.type === "patch" && step.format === "policy" && checkedPatch(step, j.intent === j.cursor)?.side === "before";
+}
+
 function recoveryView(ctx: LocalState, j: Journal) {
 	if (j.parent && (j.phase === "kept" || j.phase === "done")) {
 		const parent = load(ctx, j.parent);
@@ -957,6 +967,8 @@ function recoveryView(ctx: LocalState, j: Journal) {
 		: undo.phase === "kept" ? ["keep"] : ["finish Undo", "keep"];
 	if (returnable) actions.push("put-back");
 	if (restoring && canCancelReturn(undo ?? j)) actions.push("cancel-put-back");
+	try { if (!undo && unwrittenStart(j)) actions.shift(); }
+	catch { /* The spheres file changed since, or is gone. Finish says why it cannot go on. */ }
 	const next = j.plan.steps[j.intent ?? j.cursor];
 	if (!undo && !restoring && j.plan.op !== "undo-new-sphere" && !crossVolumeOpen(j) &&
 		(folderOperation(j) && j.intent !== undefined || j.plan.secret !== undefined && !j.parent ||
@@ -1128,7 +1140,7 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 					"init-existing": ["destination (absolute path)"],
 					"new-bundle": ["name (in the Kit folder) or destination (absolute path)", "spheres"],
 					"attach-bundle": ["destination (absolute path of a bundle Kit shows)", "spheres or inProjects (one absolute project path)",
-						"or newProject: true, inProjects (one empty project folder), destinations (0 to 24 absolute bundle paths)"],
+						"or newProject: true, inProjects (one empty project folder), destinations (absolute bundle paths to add), without (bundle paths to take off; optional)"],
 					"detach-bundle": ["destination (absolute path of a project bundle)", "inProjects (one absolute project path)"],
 					"new-sphere": ["name", "destination", "template (optional)", "adjusted (optional)", "adjustFrom (plan ID shown in Adjust for a linked sphere)"],
 					"break-link": ["name"],
@@ -1541,7 +1553,8 @@ export function kitWriteCli<T extends Scan>(args: string[], scanKit: (options?: 
 				}
 				throw error;
 			}
-		});
+			// A start does not fail because Kit finishes something else at this moment.
+		}, undefined, planned?.newProject ? 5000 : 0);
 		print(flags.includes("--view") ? viewResult(result) : result);
 		// Consent lets this host change the Kit, which only the managing host does.
 		if (command === "init" && !flags.includes("--json") && process.stdin.isTTY && operation?.plan.kitFolder?.consent

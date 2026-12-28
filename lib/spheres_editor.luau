@@ -125,6 +125,19 @@ function B.view(ctx: C.ViewCtx): Store.View
 	return Store.view(get_io(), entries(ctx), B.home(), s and s.rerender)
 end
 
+-- Whether there is something at `path`.
+function B.exists(path: string): boolean
+	local fs = get_io().fs
+	local ok, found = pcall(function() return fs.exists(path) end)
+	return ok and found == true
+end
+
+-- What places the folder `path`, which need not exist yet, in its spheres.
+function B.facts(path: string, reg: Spheres.SpheresFile): Spheres.ProjectFacts
+	local from = get_io()
+	return (Spheres.project_facts(path, nil, from.facts_fs or from.fs, reg))
+end
+
 local function short(path: string): string
 	return Spheres.short(path, B.home())
 end

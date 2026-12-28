@@ -124,6 +124,11 @@ for _,bad in {"unmapped","spheres"} do
 		local segs=Fake.by_class(VM.panel(ctx),"ar-fc-seg")
 		check("direct Focus keeps Follow Focus lit, not dimmed",not Fake.has_class(segs[1],"is-dim") and Fake.has_class(segs[1],"is-on"))
 		check("direct Focus shows sphere rows, not the no-Focus hint",#Fake.by_class(VM.panel(ctx),"ar-fc-hint")==0 and #Fake.by_class(VM.panel(ctx),"ar-fc-row")>0)
+		run("focus-sphere","pim")
+		local chosen=Fake.text(VM.panel(ctx))
+		check("Choose reports hidden agents instead of claiming all spheres show",r.focus_counts.hidden>0
+			and string.find(chosen,"agents hidden",1,true)~=nil and string.find(chosen,"showing all spheres",1,true)==nil)
+		run("focus-follow")
 	end
 end
 list=copy(list); list.focus={mode=nil,view=nil,how="absent"}; list.focus_spheres_file=nil; r.list=list; ctx=refresh(); r.ui.focus_panel=true
@@ -157,6 +162,9 @@ list.focus={mode="Personal",view={"pim"},mapped={"pim"},how="mode"}; ctx=refresh
 local ended=Fake.by_class(VM.panel(ctx),"ar-fc-ended")
 check("the note names the Focus that came on",#ended==1 and string.find(Fake.text(ended[1]),"Personal came on",1,true)~=nil)
 check("its button stops following",clicks(Fake.by_key(ended[1],"stop"),"focus-stop"))
+list.focus={mode="Work",view={"dev"},mapped={"dev"},how="mode"}; ctx=refresh()
+check("a second Focus change names the current Focus and retains the choice",r.focus_ended.override.all
+	and string.find(Fake.text(VM.panel(ctx)),"Work came on",1,true)~=nil)
 Search.Focus.change(r,"focus-follow"); ctx=refresh()
 check("any pick drops the note",#Fake.by_class(VM.panel(ctx),"ar-fc-ended")==0)
 

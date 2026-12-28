@@ -28,7 +28,7 @@ end
 -- A Focus file that names only unknown spheres has an unresolved mapping.
 -- A Focus with no spheres mapped shows every agent without reporting a fault.
 function F.unresolved(view: any): boolean
-	return view.follow ~= false and view.how == "spheres" and (view.file.mapped or view.file.view) == nil and #(view.unknown or {}) > 0
+	return view.kind == "follow" and view.how == "spheres" and (view.file.mapped or view.file.view) == nil and #(view.unknown or {}) > 0
 end
 
 local function mode(view: any): any
@@ -105,7 +105,7 @@ end
 
 local function info(view: any, counts: any): { string }
 	local follow = view.follow ~= false
-	local reason = if not follow then nil
+	local reason = if view.kind ~= "follow" then nil
 		elseif view.how == "unmapped" then (view.file.mode or "Focus") .. " has no spheres. Simul shows every agent."
 		elseif F.unresolved(view) then "The Focus file names no known sphere. Simul shows every agent."
 		else nil

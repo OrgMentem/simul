@@ -36,7 +36,7 @@ local function provider(selector: string): string
 end
 
 -- The visible ids in order. Only the layer needs the rendered items and headers.
-local function rows(sheet: any, list: { Pick.Model }?, render: boolean?): ({ string }, { any }?, { any }?)
+local function rows(sheet: any, list: { Pick.Model }?, render: boolean?): ({ string }, { any }?, { any }?, number)
 	local words: { string } = {}
 	for word in string.gmatch(string.lower(sheet.mpick.query.text), "%S+") do
 		table.insert(words, word)
@@ -50,10 +50,19 @@ local function rows(sheet: any, list: { Pick.Model }?, render: boolean?): ({ str
 	local items: { any }? = if render then {} else nil
 	local order: { any }? = if render then {} else nil
 	local ids: { string } = {}
-	for _, r in Pick.roles(sheet.model_roles) do
+	local roles = Pick.roles(sheet.model_roles)
+	-- Pick.roles always puts smol first. A start can use omp's default
+	-- even when its role record has no default selector.
+	if type((sheet.model_roles or {}).default) ~= "string" then
+		table.insert(roles, 2, { "default", "" })
+	end
+	local role_count = 0
+	for _, r in roles do
 		local role, selector = r[1], r[2]
 		local set = string.find(selector, "/", 1, true) ~= nil
-		if hit(string.lower(role .. " " .. selector)) and (set or role == "default") then
+		if not set and role ~= "default" then continue end
+		role_count += 1
+		if hit(string.lower(role .. " " .. selector)) then
 			local id = "@" .. role
 			table.insert(ids, id)
 			if items ~= nil then
@@ -71,7 +80,7 @@ local function rows(sheet: any, list: { Pick.Model }?, render: boolean?): ({ str
 		table.insert(order, { group = "roles", label = "Roles", count = #ids })
 		for _, id in ids do table.insert(order, id) end
 	end
-	if list == nil then return ids, items, order end
+	if list == nil then return ids, items, order, role_count end
 	local groups: { string } = {}
 	local by: { [string]: { any } } = {}
 	local shown = 0
@@ -102,7 +111,7 @@ local function rows(sheet: any, list: { Pick.Model }?, render: boolean?): ({ str
 			table.insert(ids, m.selector)
 		end
 	end
-	return ids, items, order
+	return ids, items, order, role_count
 end
 
 -- The saved choice can refer to a model that has not loaded. It remains a
@@ -153,7 +162,7 @@ function M.layer(ctx: any, api: Pick.Api): any?
 	-- prefetch starts a read only when the cache and retry delay allow it.
 	Pick.prefetch(api, os.time(), p)
 	local list, loading, failed = Pick.catalogue()
-	local ids, items, order = rows(sheet, list, true)
+	local ids, items, order, role_count = rows(sheet, list, true)
 	return U.node("col", nil, { U.node("picker", {
 		key = "mpick",
 		role = "simul.mpick",
@@ -168,7 +177,7 @@ function M.layer(ctx: any, api: Pick.Api): any?
 		state = if list == nil and loading then "loading" elseif list == nil and failed ~= nil then "error" else "ready",
 		message = if failed ~= nil then { { t = failed } } else nil,
 		-- Roles plus the catalogue, so the head reads "<shown> of <all>".
-		total = if list ~= nil then #list + #Pick.roles(sheet.model_roles) else nil,
+		total = if list ~= nil then #list + role_count else nil,
 		items = items,
 		order = order,
 		selected = active_id(p.sel, ids, list),

@@ -165,6 +165,24 @@ key("down")
 local want = sheet.pick.rows[sheet.pick.cur].value
 check("leave: a row the arrows chose saves as ⏎ would", sheet.pick.cur == 2 and Pick.leave(sheet, api) == nil and #saved == count + 1 and saved[#saved] == want, saved[#saved])
 
+do
+	local ctx = { ui = {}, settings = {}, model_roles = { task = "test/a" } }
+	Pick.begin(sheet, 11, api)
+	Pick.row(ctx, sheet, 11, "Model", "")
+	key("down")
+	ctx.model_roles.default = "test/b"
+	Pick.row(ctx, sheet, 11, "Model", "")
+	check("a role refresh keeps the role chosen with the arrows", Pick.leave(sheet, api) == nil and saved[#saved] == "@task")
+
+	Pick.begin(sheet, 11, api)
+	Pick.row(ctx, sheet, 11, "Model", "")
+	key("down")
+	ctx.model_roles.default = nil
+	Pick.row(ctx, sheet, 11, "Model", "")
+	local prior = #saved
+	check("a vanished role does not save its replacement on blur", Pick.leave(sheet, api) == nil and #saved == prior)
+end
+
 -- A part of a name that matches several rows: the typing ends with no row
 -- chosen, so nothing is saved, and the filter stays for the next tap.
 Pick.begin(sheet, 11, api)

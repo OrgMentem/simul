@@ -112,6 +112,17 @@ local function draw(roster, live)
 end
 
 do
+	local roster = restored("", "@default")
+	roster.ui.sheet.model_roles = { slow = "test/large", task = "alias" }
+	local live = api(function() return {} end, noop)
+	local view = draw(roster, live)
+	check("an implicit default stays selected and the total excludes roles without selectors",
+		view.selected == "@default" and view.total == 2 and #view.items == 2)
+	NewPick.key(roster, { name = "enter" }, noop, live)
+	check("Enter keeps omp's implicit default instead of switching roles", roster.ui.sheet.options.model == "default")
+end
+
+do
 	for _, method in { "enter", "pick" } do
 		local catalog = pending_catalogue()
 		local roster = restored("atlas", "test/atlas")

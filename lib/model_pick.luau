@@ -396,7 +396,7 @@ function Pick.key(sheet: any, key: any, api: Api, copy: (text: string) -> ()): b
 	local plain = not key.alt and not key.ctrl and not key.meta
 	if plain and (key.name == "up" or key.name == "down") then
 		e.cur = math.clamp(e.cur + (if key.name == "up" then -1 else 1), 1, math.max(1, #e.rows))
-		e.chose = true
+		e.chose = e.rows[e.cur] ~= nil
 		api.reveal({ Pick.row_path(sheet.sel) .. ".list.o" .. e.cur })
 		return true
 	elseif plain and key.name == "tab" then
@@ -601,6 +601,18 @@ function Pick.row(ctx: any, sheet: any, i: number, label: string, hint: string):
 	local list: any = nil
 	if e ~= nil then
 		local rows, more = Pick.matches(Pick.roles(ctx.model_roles), cat.list, e.buf.text)
+		-- A catalogue or role refresh can move the row the arrows chose.
+		-- Leaving the field must never save its replacement.
+		if e.chose then
+			local chosen = e.rows[e.cur]
+			e.chose = nil
+			for n, row in rows do
+				if chosen ~= nil and row.value == chosen.value then
+					e.cur, e.chose = n, true
+					break
+				end
+			end
+		end
 		e.rows, e.more = rows, more
 		e.cur = math.clamp(e.cur, 1, math.max(1, #rows))
 		local kids: { any } = {}

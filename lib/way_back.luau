@@ -135,6 +135,11 @@ function WayBack.look(api: any, roster: any, now: number, warn: (key: string, ..
 			return
 		end
 		roster.way_back = nil
+		-- A roster refresh during inspect can withdraw a provisional prompt
+		-- or remove its pane. Neither should take the phone away.
+		local agent = if roster.list ~= nil then require("./model").by_pane(roster.list.agents, back.pane) else nil
+		if agent == nil or agent.window ~= nil or roster.settings.phone_return == false
+			or agent.user_prompt_at == nil or agent.user_prompt_at < back.since then return end
 		if WayBack.on_phone(info, back.pane) then
 			require("./jump").follow(api, roster.pane, window, function(why: string)
 				warn("way_back", "cannot bring the phone back", why)

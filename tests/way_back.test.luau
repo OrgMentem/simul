@@ -99,6 +99,18 @@ do
 	check("an agent of another window has no way back", r.way_back == nil)
 end
 
+for name, change in {
+	["the pane closes"] = function(r: any) r.list.agents = {} end,
+	["the prompt turns out to be from another agent"] = function(r: any) r.list.agents[1].user_prompt_at = nil end,
+	["the setting turns off"] = function(r: any) r.settings.phone_return = false end,
+} do
+	local r = roster(agent(130))
+	WayBack.opened(r, r.list.agents[1], 100)
+	local a = api(info(PHONE, true), function() change(r) end)
+	WayBack.look(a, r, 131, none)
+	check("no return if " .. name .. " during inspect", #a.runs == 1 and r.way_back == nil)
+end
+
 -- A message Simul sends: waiting in omp's queue, or still in the outbox.
 for name, set in {
 	["a queued message of the card's"] = function(r: any, on: boolean) r.ui.drafts[tostring(PANE)] = { flights = if on then { { state = "queued" } } else nil } end,

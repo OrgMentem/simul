@@ -141,6 +141,9 @@ function V.resolve(roster: any)
 	if previous ~= nil and previous.identity ~= identity then
 		if follow and previous.follow and roster.focus_override ~= nil then
 			roster.focus_ended = { override = roster.focus_override, mode = file.mode }
+		elseif roster.focus_ended ~= nil then
+			-- Keep the choice available to restore, but name the current Focus.
+			roster.focus_ended.mode = file.mode
 		end
 		roster.focus_override = nil
 	end

@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.7
+
+- In dark mode, Projects shows slightly lighter rows in both **Cards by project** and **Cards by layer**. Headers and open agent cards keep their colours.
+
 ## Changes in 0.502.6
 
 - Hindsight allows more time for slow projects and queued bank reads. A bad write date no longer hides missed sessions. The table warns when it cannot check split tags.

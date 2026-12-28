@@ -62,7 +62,9 @@ If you turn on **Install updates automatically**, Simul can also download and in
 [**Messages between hosts**](../guide/settings.md#agents) is off by default.
 When it is on, each host that your windows show gets the title, folder, state
 and session ID of the agents on this computer, and the messages that agents
-send there. They travel over Tern's connection to that host.
+send there. They travel over Tern's connection to that host. Simul saves
+the list of agents in `remote/peers/` and incoming messages in `inbox/` in the
+receiving host's feed folder.
 
 ## Kit source updates
 

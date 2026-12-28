@@ -206,8 +206,10 @@ extension, then restart omp.
 
 Tern shows another host's panes in your window. For the prompt, to-dos,
 tools and conversation of an omp there, that host needs a small part of Simul.
-It adds nothing to Tern's window. When you open a card, it writes the turns of
-that conversation beside omp's feed on that host; otherwise it only reads.
+It adds nothing to Tern's window. When you open a card, it saves the
+conversation beside omp's feed on that host. If you turn on
+**Messages between hosts**, it also saves the
+list of agents from this computer and delivers messages to the agents' inboxes.
 
 In the shell where you set `release_dir`, run this with the name or address
 that you use for `ssh`:

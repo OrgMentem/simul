@@ -141,6 +141,18 @@ describe("spheres file writer", () => {
 		updateSpheresFile(fresh, () => ({ version: 2, owner: "tools", spheres: [] }));
 		expect(fs.statSync(fresh).mode & 0o7777).toBe(0o600);
 	});
+	test("overlapping writes in the same millisecond keep separate temporary files", () => {
+		const file = path.join(dir, "focus.json");
+		const clock = spyOn(Date, "now").mockReturnValue(123);
+		try {
+			writeTextAtomic(file, "last", () => {
+				writeTextAtomic(file, "first");
+				expect(fs.readFileSync(file, "utf8")).toBe("first");
+			});
+		} finally { clock.mockRestore(); }
+		expect(fs.readFileSync(file, "utf8")).toBe("last");
+		expect(fs.readdirSync(dir)).toEqual(["focus.json"]);
+	});
 	test("a write through a linked parent folder succeeds", () => {
 		fs.mkdirSync(path.join(dir, "real"));
 		fs.symlinkSync(path.join(dir, "real"), path.join(dir, "linked"));
@@ -502,6 +514,9 @@ describe("anchors", () => {
 			save({ fix: repo });
 			expect(projectFacts(path.join(mount, "fix/wt")).project_keys).toEqual([path.join(mount, "fix/wt"), inner, repo]);
 			save({ fix: path.join(dir, "gone") });
+			expect(at(path.join(mount, "fix/src"))).toEqual(none);
+			// A regular file at the former source path is not a source folder.
+			save({ fix: path.join(plain, "a.md") });
 			expect(at(path.join(mount, "fix/src"))).toEqual(none);
 			// A state that cannot be read leaves the checkout its own spheres; it never throws.
 			save({ fix: repo });

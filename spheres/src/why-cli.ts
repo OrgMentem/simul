@@ -79,7 +79,7 @@ export interface WhyCliOptions {
  * command or a skill named `why` is a prompt to a model; another extension's `why` is not this report.
  */
 const listed = (r: unknown) =>
-	isRec(r) && isRec(r.data) && Array.isArray(r.data.commands) &&
+	isRec(r) && r.success === true && isRec(r.data) && Array.isArray(r.data.commands) &&
 	r.data.commands.some((c: unknown) => isRec(c) && c.name === "why" && c.source === "extension" && typeof c.description === "string" && c.description.startsWith("simul-spheres:"));
 const parse = (s: unknown) => {
 	try {
@@ -107,10 +107,11 @@ export async function whyCli(o: WhyCliOptions): Promise<number> {
 		commands: [{ id: "cmds", type: "get_available_commands" }],
 		stages: [
 			{ after: s => listed(s.responses.cmds), commands: [{ id: "models", type: "get_available_models" }] },
-			{ after: s => s.responses.models !== undefined && ((pos = s.frames.length), true), commands: [{ id: "why", type: "prompt", message }] },
+			{ after: s => isRec(s.responses.models) && s.responses.models.success === true && ((pos = s.frames.length), true), commands: [{ id: "why", type: "prompt", message }] },
 		],
-		// The end: the list has no `why` (nothing is sent), or the prompt_result of `/why`. Its response is not the end.
-		done: s => (s.responses.cmds !== undefined && !listed(s.responses.cmds)) || s.frames.some(f => f.type === "prompt_result" && f.id === "why"),
+		// Stop on a failed prerequisite or the prompt_result of `/why`, not its initial response.
+		done: s => (isRec(s.responses.models) && s.responses.models.success !== true) ||
+			(s.responses.cmds !== undefined && !listed(s.responses.cmds)) || s.frames.some(f => f.type === "prompt_result" && f.id === "why"),
 		timeoutMs: o.timeoutMs,
 	});
 	const fail = (why: string) => {
@@ -129,6 +130,8 @@ export async function whyCli(o: WhyCliOptions): Promise<number> {
 		return 1;
 	}
 	if (!r.responses.models) return fail(`no response to get_available_models (omp's model refresh did not end): ${early}`);
+	const models = r.responses.models;
+	if (!isRec(models) || models.success !== true) return fail(`get_available_models failed: ${JSON.stringify(isRec(models) ? models.error ?? models : models)}`);
 	const result = r.frames.find(f => f.type === "prompt_result" && f.id === "why") as Record<string, any> | undefined;
 	if (!result) return fail(`no prompt_result for /why: ${early}`);
 	if (result.agentInvoked !== false || result.status !== "completed") return fail(`/why did not complete as a local command: ${JSON.stringify({ agentInvoked: result.agentInvoked, status: result.status, error: result.error })}`);

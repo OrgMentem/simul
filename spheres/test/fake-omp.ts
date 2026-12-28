@@ -49,7 +49,8 @@ for await (const chunk of process.stdin) {
 			} else out({ type: "response", id: c.id, command: c.type, success: true, data: { commands: [{ name: "model", source: "builtin" }, { name: "why", description: "simul-spheres: why this session", source: "extension" }] } });
 		} else if (c.type === "get_available_models") {
 			// omp answers after its background model refresh; `nomodels`: a refresh that never ends.
-			if (mode !== "nomodels") out({ type: "response", id: c.id, command: c.type, success: true, data: { models: [] } });
+			if (mode === "failedmodels") out({ type: "response", id: c.id, command: c.type, success: false, error: "refresh failed" });
+			else if (mode !== "nomodels") out({ type: "response", id: c.id, command: c.type, success: true, data: { models: [] } });
 		} else if (c.type === "prompt") {
 			// The response comes before the handler ends; then the notify, then the prompt_result.
 			out({ type: "response", id: c.id, command: "prompt", success: true });

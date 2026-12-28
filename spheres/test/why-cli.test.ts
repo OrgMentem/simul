@@ -87,6 +87,13 @@ describe("simul why against a fake omp", () => {
 			expect(JSON.parse(r.prompts[0]).message).toBe("/why --json");
 			if (code === 1) expect(r.err).toContain("unavailable (plan_failed)");
 		});
+	test("a failed model refresh stops before the prompt", async () => {
+		const r = await run("failedmodels");
+		expect(r.code).toBe(2);
+		expect(r.err).toContain('get_available_models failed: "refresh failed"');
+		expect(r.prompts).toEqual([]);
+		expect(r.out).toBe("");
+	});
 	test("--json prints the report object only; --models goes to /why", async () => {
 		const r = await run("report-applied", { json: true, models: true });
 		expect(r.code).toBe(0);

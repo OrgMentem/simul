@@ -197,7 +197,11 @@ function checkoutSource(real: string): string | null {
 		if (!isUnder(real, mount)) return null;
 	}
 	const root = ovnfsSource(path.join(mount, path.relative(mount, real).split("/")[0]), mount, ovnfsState.sources);
-	return root !== null && fs.existsSync(root) ? canonicalPath(ovnfsSource(real, mount, ovnfsState.sources)!) : null;
+	if (root === null) return null;
+	try {
+		if (!fs.statSync(root).isDirectory()) return null;
+	} catch { return null; }
+	return canonicalPath(ovnfsSource(real, mount, ovnfsState.sources)!);
 }
 
 /**

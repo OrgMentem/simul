@@ -337,11 +337,14 @@ jq -e 'type == "object" and (.total_nodes | type == "number")' "$tmp/stats" >/de
 	|| fail "the stats of the bank $bank are out of shape"
 # After the bank accepts the request, overlap the independent first pages.
 # Reap every curl before reporting an error or removing the header file.
-get "/documents?limit=1" "$tmp/newest" & newest_pid=$!
-get "/tags?q=project%3A%2A&limit=1000&offset=0" "$tmp/page" & tags_pid=$!
-get "/mental-models?detail=metadata&limit=100&offset=0" "$tmp/model_page" & models_pid=$!
-get "/operations?status=failed&limit=100&offset=0" "$tmp/page0" & failed_pid=$!
-get "/operations?status=pending&limit=1" "$tmp/pending" & pending_pid=$!
+# A bank can serialize these requests. Let left() cap their combined
+# queue and service time at the remaining deadline.
+bank_time=$DEADLINE_S
+get "/documents?limit=1" "$tmp/newest" "$bank_time" & newest_pid=$!
+get "/tags?q=project%3A%2A&limit=1000&offset=0" "$tmp/page" "$bank_time" & tags_pid=$!
+get "/mental-models?detail=metadata&limit=100&offset=0" "$tmp/model_page" "$bank_time" & models_pid=$!
+get "/operations?status=failed&limit=100&offset=0" "$tmp/page0" "$bank_time" & failed_pid=$!
+get "/operations?status=pending&limit=1" "$tmp/pending" "$bank_time" & pending_pid=$!
 
 # While the bank reads are in flight, resolve the requested folders and
 # find sessions that are recent, idle and have a user prompt.
@@ -422,43 +425,48 @@ docs_budget() {
 	[ "$budget" -ge 1 ]
 }
 
-# fetch KIND FILTER [READER]: keep only complete, validated answers by tag.
+# fetch KIND FILTER [more_docs]: keep complete, validated answers by tag.
 # A missing key means unknown, unlike a successful null (no last write).
-# Give queued reads a share of the remaining time. Each completion frees
-# a slot immediately, even when another tag is still waiting for curl.
+# Queue extra pages behind exact checks in the same pool. A fast tag
+# frees its slot immediately, even when another tag is still waiting.
 fetch() {
-	dir=$tmp/$1
-	mkdir "$dir" || exit 1
-	count=$(wc -l <"$dir.list")
-	if [ "$count" -gt 0 ] && docs_budget; then
-		mkfifo "$dir/slots" || exit 1
-		exec 3<>"$dir/slots"
-		i=0
+	i=0
+	for kind in "$1" ${3:+"$3"}; do
+		mkdir "$tmp/$kind" || fail "cannot prepare $kind reads"
+	done
+	mkfifo "$tmp/$1/slots" || fail "cannot prepare $1 queue"
+	exec 3<>"$tmp/$1/slots"
+	for kind in "$1" ${3:+"$3"}; do
 		while IFS="$tab" read -r tag path; do
 			i=$((i + 1))
 			if [ "$i" -gt "$JOBS" ]; then read -r slot <&3 || exit 1; fi
-			docs_budget || break
+			if [ "$kind" = more_docs ]; then
+				docs_budget || break
+			elif [ "$(date +%s)" -ge $((started + DEADLINE_S)) ]; then
+				break 2
+			fi
 			(
-				file=$dir/$i
-				if [ "$#" -eq 3 ]; then
-					"$3" "$path" "$file" "$tag"
+				file=$tmp/$kind/$i
+				filter=$2
+				if [ "$kind" = more_docs ]; then
+					filter=.
+					read_more_docs "$path" "$file" "$tag"
 				else
-					# Reclaim spare time when earlier reads finish quickly.
-					remaining=$(((count - i) / JOBS + 1))
-					share=$((budget / remaining))
-					[ "$share" -ge 1 ] || share=1
-					get "$path" "$file" $((share < 10 ? share : 10))
+					get "$path" "$file"
 				fi && jq -cse --arg tag "$tag" "$epoch_def"'
-					select(length == 1) | .[0] | ('"$2"') | { ($tag): . }
+					select(length == 1) | .[0] | ('"$filter"') | { ($tag): . }
 				' "$file" >"$file.part" 2>/dev/null && mv "$file.part" "$file.row"
 				echo done >&3
 			) </dev/null &
-		done <"$dir.list"
-		wait
-		exec 3>&-
-	fi
-	find "$dir" -name '*.row' -exec cat {} + >"$dir.each" || fail "cannot read $1 results"
-	jq -s 'add // {}' "$dir.each" >"$dir.json" || fail "cannot collect $1 results"
+		done <"$tmp/$kind.list"
+	done
+	wait
+	exec 3>&-
+	for kind in "$1" ${3:+"$3"}; do
+		dir=$tmp/$kind
+		find "$dir" -name '*.row' -exec cat {} + >"$dir.each" || fail "cannot read $kind results"
+		jq -s 'add // {}' "$dir.each" >"$dir.json" || fail "cannot collect $kind results"
+	done
 }
 
 # The documents of each tag of Simul's folders since the start of its
@@ -481,7 +489,8 @@ doc_page='if (.items | type) == "array" and
 		newest: (.items[0].updated_at // null), ids: [.items[].id], count: (.items | length), total }
 	else error("bad documents page") end
 	| .valid = (.ids | all(type == "string") and (unique | length) == length)'
-fetch win "$doc_page"' | .newest |= (if . == null then null else epoch // error("bad write time") end)'
+# A bad date does not invalidate the session ids.
+fetch win "$doc_page"' | .newest |= (try epoch catch null)'
 jq -r --slurpfile tags "$tmp/tags" 'to_entries[] | select(.value.newest == null) | .key as $t
 	| select(any($tags[]; .tag == $t and .count > 0)) | "\($t)\t/documents?tags=\($t | @uri)&limit=1"' "$tmp/win.json" >"$tmp/last.list"
 fetch last 'if (.items | type) != "array" then error("no items")
@@ -527,7 +536,7 @@ read_more_docs() {
 # Only tags with a due session need more than the first page.
 # Without a total, another read must confirm the end, even after a short page.
 case $act in
-lost|merge) printf '{}\n' >"$tmp/more_docs.json" ;;
+lost|merge) : >"$tmp/more_docs.list" ;;
 *)
 	jq -r --arg since "$since" --rawfile dirs "$tmp/due_dirs" --rawfile dirtags "$tmp/req_tags" '
 		($dirs | split("\n") | map({key: ., value: true}) | from_entries) as $due
@@ -536,7 +545,6 @@ lost|merge) printf '{}\n' >"$tmp/more_docs.json" ;;
 		| to_entries[] | .key as $tag | .value
 		| select($tags[$tag] and .valid and (.total == null or (.count > 0 and .total > .count)))
 		| "\($tag)\t/documents?tags=\($tag | @uri)&start_date=\($since | @uri)&limit=1000"' "$tmp/win.json" >"$tmp/more_docs.list"
-	fetch more_docs '.' read_more_docs
 	;;
 esac
 
@@ -547,7 +555,8 @@ cut -f2 "$tmp/sessions" | sort -u >"$tmp/session_dirs"
 comm -13 "$tmp/dirs" "$tmp/session_dirs" >"$tmp/others" || fail "cannot compare session folders"
 scanned=0
 while IFS= read -r d; do
-	if [ $((scanned % JOBS)) -eq 0 ] && ! docs_budget; then
+	# The inventory feeds exact checks, not optional document paging.
+	if [ $((scanned % JOBS)) -eq 0 ] && [ "$(date +%s)" -ge $((started + DEADLINE_S)) ]; then
 		: >"$tmp/incomplete"
 		break
 	fi
@@ -564,14 +573,14 @@ done <"$tmp/others" >"$tmp/other_tags"
 # with that tag and no other one, which no session recalls.
 cut -f2 "$tmp/req_tags" "$tmp/other_tags" | sort -u | jq -R . | jq -s . >"$tmp/live.json"
 if [ -e "$tmp/incomplete" ]; then
-	printf '{}\n' >"$tmp/exact.json"
+	: >"$tmp/exact.list"
 else
 	jq -r -s --slurpfile live "$tmp/live.json" '
 		($live[0] | map({ key: ., value: true }) | from_entries) as $is
 		| .[] | select(.count > 0 and ($is[.tag] | not)) | "\(.tag)\t/memories/list?tags=\(.tag | @uri)&tags_match=exact&limit=1"' \
 		"$tmp/tags" >"$tmp/exact.list"
-	fetch exact '.total | select(type == "number" and . >= 0 and floor == .)'
 fi
+fetch exact '.total | select(type == "number" and . >= 0 and floor == .)' more_docs
 
 jq -R 'split("\t") | select(length == 3)' "$tmp/req_tags" | jq -s . >"$tmp/req_tags.json"
 jq -R 'split("\t") | select(length == 5) | { dir: .[0], id: .[1], at: (.[2] | tonumber), title: .[4] }' "$tmp/due" | jq -s . >"$tmp/due.json"
@@ -647,7 +656,6 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 			| [$due[0][] | select(.dir == $dir)] as $eligible
 			| ($count[$tag] // 0) as $units
 			| { dir: $dir, tag: $tag, root: $root, units: $units,
-				needed: ($units > 0 or ($eligible | length) > 0),
 				unavailable: (if $w == null then $units > 0 or ($eligible | length) > 0
 					else $units > 0 and $w.newest == null and ($last[0] | has($tag) | not) end),
 				wrote: ($w.newest // $last[0][$tag]),
@@ -695,14 +703,11 @@ if [ "$act" = lost ] || [ "$act" = merge ]; then
 fi
 
 # --- The answer. No project could refresh: preserve the last snapshot.
-if jq -e '[.dirs[] | select(.needed)] | length > 0 and all(.unavailable)' "$tmp/picture.json" >/dev/null; then
-	if [ ! -s "$tmp/win.each" ]; then
-		for reason in "$tmp"/win/*.why; do
-			[ -s "$reason" ] || continue
-			fail "no project answered the document checks: $(head -n 1 "$reason")"
-		done
-		[ -e "$tmp/win/slots" ] || fail "no project answered the document checks: the deadline passed before the first read"
-	fi
+if [ -s "$tmp/win.list" ] && [ ! -s "$tmp/win.each" ]; then
+	for reason in "$tmp"/win/*.why; do
+		[ -s "$reason" ] || continue
+		fail "no project answered the document checks: $(head -n 1 "$reason")"
+	done
 	fail "no project answered the document checks"
 fi
 jq -c --argjson chip "$chip" --arg window "$window" '
@@ -716,10 +721,10 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 	.lost as $lost
 	| .lower as $lower
 	| .unchecked as $unchecked
-	| (.dirs | map(. as $d | .warnings = [
+	| (.dirs | map(. as $d | .split_unknown = any($unchecked[]; $lower[.] == $d.tag) | .warnings = [
 		(if .unavailable then "Last write unavailable" else empty end),
 		(if .missed == null then "Missed sessions unknown" else empty end),
-		(if any($unchecked[]; $lower[.] == $d.tag) then "Split tag check incomplete" else empty end)
+		(if .split_unknown then "Split tag check incomplete" else empty end)
 	])) as $all
 	| ($all | map(select(.warnings != []))) as $partial
 	| ([.failed[] | select(test("retain"))] | length) as $failed_retains
@@ -761,6 +766,7 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 				title: ([$d.tag, plural($d.units; "memory"; "memories"), (if $d.unavailable then "last write unknown" elif $d.wrote != null then "last write \(ago($d.wrote))" else "no write" end)]
 					+ (if $d.missed == null then ["missed sessions unknown"] elif $missing then ["\(plural($d.missed | length; "session"; "sessions")) of the last 7 days not in memory"] else [] end)
 					+ (if ($split | length) > 0 then ["\($split | map(.alone) | add) memories only under \(plural($split | length; "split tag"; "split tags"))"] else [] end)
+					+ (if $d.split_unknown then ["split tag check incomplete"] else [] end)
 					+ (if $broken > 0 then ["\(plural($broken; "context model"; "context models")) failed to refresh"]
 						elif $stale > 0 then ["\(plural($stale; "context model"; "context models")) stale"] else [] end)
 					+ (if $shared > 0 then ["shares its tag with \(plural($shared; "other folder"; "other folders"))"] else [] end)

@@ -272,7 +272,12 @@ jq --arg newer "$(iso $((now - 4000)))" --arg older "$(iso $((now - 6000)))" '
 		updated_at: (if . < 1000 then $newer else $older end) }]
 		+ [range(0; 501) | { id: "big-\(.)", tags: ["project:big"], updated_at: $older }]
 	' "$data" >"$tmp/many_docs.json"
-run docs_paged HS_STUB_DATA="$tmp/many_docs.json" -- "$req"
+mkfifo "$tmp/page_gate"
+jq '.tags += [range(9) | {tag: "project:extra\(.)", count: 1}]' "$tmp/many_docs.json" >"$tmp/page_tags.json"
+run docs_paged HS_STUB_DATA="$tmp/page_tags.json" HS_STUB_PAGE_GATE="$tmp/page_gate" HS_STUB_SLOW='tags_match=exact' HS_STUB_SECONDS=8 -- "$req"
+ok docs_paged
+jq -e --arg d "$w/Big" '.totals[4].value == "2" and .dirs[$d].lines.split[0].actions[0].key == "merge"' "$tmp/run/docs_paged.out" >/dev/null \
+	|| fail "a pending page blocked the split-tag check"
 run docs_capped HS_STUB_DATA="$tmp/many_docs.json" HS_STUB_DOCS_LIMIT=500 -- "$req"
 run docs_no_total HS_STUB_DATA="$tmp/many_docs.json" HS_STUB_DOCS_LIMIT=500 HS_STUB_DOCS_NO_TOTAL=1 -- "$req"
 for r in docs_paged docs_capped docs_no_total; do
@@ -420,6 +425,22 @@ run queue HS_STUB_DATA="$tmp/queue.json" HS_STUB_TIMEOUT='tags=project%3Aqueue' 
 ok queue
 jq -e --arg w "$w" '.totals[-1].value == "9" and .dirs["\($w)/simul"].vals.missed == 1
 	and .dirs["\($w)/queue9"].items[0].tone == "warn"' "$tmp/run/queue.out" >/dev/null || fail "queued projects did not refresh"
+mkdir -p "$w"/queue{10..17}
+jq '.tags += [range(10;18) | {tag: "project:queue\(.)", count: 2}]' "$tmp/queue.json" >"$tmp/slow.json"
+run slow HS_STUB_DATA="$tmp/slow.json" HS_STUB_SLOW='tags=project%3Aqueue1&start' HS_STUB_SECONDS=8 -- \
+	"$(jq -nc --args '{simul_layer: 3, dirs:$ARGS.positional}' "$w"/queue{1..17})"
+ok slow
+jq -e --arg d "$w/queue1" '.dirs[$d].quiet and (.totals | length) == 5' "$tmp/run/slow.out" >/dev/null \
+	|| fail "a slow project lost its results despite spare time"
+run serial HS_STUB_SLOW='/operations?status=pending' HS_STUB_SECONDS=21 -- "$req"
+ok serial
+jq -e '.totals[3].value == "3"' "$tmp/run/serial.out" >/dev/null || fail "a queued bank read lost the refresh"
+jq '.docs[0].updated_at = "unknown"' "$data" >"$tmp/badtime.json"
+run badtime HS_STUB_DATA="$tmp/badtime.json" -- "$(jq -nc --arg d "$w/simul" '{simul_layer:3, dirs:[$d]}')"
+ok badtime
+jq -e --arg d "$w/simul" '.dirs[$d] | (.lines.missed | map(.key)) == ["s-missed"]
+	and .vals.last == null and (.title | contains("last write unknown"))' "$tmp/run/badtime.out" >/dev/null \
+	|| fail "a bad timestamp hid a valid session check"
 run outage HS_STUB_FAIL='/documents?tags=' -- "$req"
 refused outage "no project answered"
 echo "ok   project failures, malformed replies and timeouts leave other folders intact; a complete outage keeps the last snapshot"
@@ -433,7 +454,8 @@ jq -e --arg w "$w" '.totals[4].value == "1+" and .totals[4].tone == "warn" and (
 	and .dirs["\($w)/simul"].vals.missed == 1' "$tmp/run/tagfail.out" >/dev/null || fail "unchecked lost tag"
 run splitbad HS_STUB_BAD='tags=project%3ABig&tags_match' -- "$req"
 ok splitbad
-jq -e --arg d "$w/Big" '.dirs[$d] | .vals.split == null and .lines.split == null and .items[0].text == "Split tag check incomplete"' \
+jq -e --arg d "$w/Big" '.dirs[$d] | .vals.split == null and .lines.split == null and .items[0].text == "Split tag check incomplete"
+	and (.title | contains("split tag check incomplete"))' \
 	"$tmp/run/splitbad.out" >/dev/null || fail "unchecked split tag"
 echo "ok   incomplete lost and split checks hide only the affected drafts"
 
@@ -443,13 +465,17 @@ mkdir "$tmp/clock"
 cat >"$tmp/clock/date" <<'SH'
 #!/bin/sh
 if [ "$1" = +%s ] && grep -q 'tags=project%3Abig&limit=1$' "$HS_STUB_LOG"; then
-	echo $(( $(/bin/date +%s) + 60 ))
+	echo $(( HS_CLOCK_START + HS_CLOCK_ELAPSED ))
 else
-	exec /bin/date "$@"
+	if [ "$1" = +%s ]; then echo "$HS_CLOCK_START"; else exec /bin/date "$@"; fi
 fi
 SH
 chmod +x "$tmp/clock/date"
-run budget PATH="$tmp/clock:$tmp/bin:/usr/bin:/bin" -- "$req"
+run late PATH="$tmp/clock:$tmp/bin:/usr/bin:/bin" HS_CLOCK_START="$now" HS_CLOCK_ELAPSED=22 -- "$req"
+ok late
+jq -e --arg d "$w/Big" '.totals[4].value == "2" and .dirs[$d].lines.split[0].actions[0].key == "merge"' \
+	"$tmp/run/late.out" >/dev/null || fail "the paging cutoff hid a confirmed split tag"
+run budget PATH="$tmp/clock:$tmp/bin:/usr/bin:/bin" HS_CLOCK_START="$now" HS_CLOCK_ELAPSED=60 -- "$req"
 ok budget
 jq -e --arg w "$w" '
 	.dirs["\($w)/simul"].vals.missed == 1 and .dirs["\($w)/Big"].vals.last != null

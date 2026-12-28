@@ -12,6 +12,8 @@
 #   HS_STUB_FAIL: a URL part that answers HTTP 500.
 #   HS_STUB_BAD: a URL part that answers a list instead of an object.
 #   HS_STUB_TIMEOUT: a URL part that times out after writing a body.
+#   HS_STUB_SLOW, HS_STUB_SECONDS: simulate a minimum time for a matching URL.
+#   HS_STUB_PAGE_GATE: hold later pages until the split-tag read starts.
 #   HS_STUB_DOCS_LIMIT: the maximum number of documents per page.
 #   HS_STUB_DOCS_IGNORE_OFFSET=1: return the first page for every offset.
 #   HS_STUB_DOCS_NO_TOTAL=1: omit the document total.
@@ -31,6 +33,7 @@ while [ $# -gt 0 ]; do
 	-X) method=$2; shift ;;
 	--data-binary) body=${2#@}; shift ;;
 	-o) out=$2; shift ;;
+	--max-time) timeout=$2; shift ;;
 	--) url=$2; shift ;;
 	esac
 	shift
@@ -49,6 +52,7 @@ if [ -n "${HS_STUB_AUTH:-}" ] && ! grep -qxF "$HS_STUB_AUTH" "$headers"; then
 	exit 22
 fi
 case $url in
+*"${HS_STUB_SLOW:-//none//}"*) [ "$timeout" -ge "$HS_STUB_SECONDS" ] || exit 28 ;;
 *"${HS_STUB_FAIL:-//none//}"*) echo "curl: (22) The requested URL returned error: 500" >&2; exit 22 ;;
 *"${HS_STUB_BAD:-//none//}"*) echo '[]' >"$out"; exit 0 ;;
 *"${HS_STUB_TIMEOUT:-//none//}"*) echo '{"items":[],"total":0}' >"$out"; echo 'curl: (28) Operation timed out' >&2; exit 28 ;;
@@ -67,6 +71,9 @@ GET/stats) jq -c '.stats' "$HS_STUB_DATA" ;;
 GET/tags) jq -c --argjson off "$(num offset 0)" '{ total: (.tags | length), items: .tags[$off:] }' "$HS_STUB_DATA" ;;
 GET/documents)
 	off=$(num offset 0)
+	if [ "$off" -gt 0 ] && [ -n "${HS_STUB_PAGE_GATE:-}" ]; then
+		perl -e 'alarm 5; open my $gate, "<", $ARGV[0] or die $!; <$gate>' "$HS_STUB_PAGE_GATE" || exit 28
+	fi
 	[ "${HS_STUB_DOCS_IGNORE_OFFSET:-0}" != 1 ] || off=0
 	jq -c --arg t "$(param tags)" --arg since "$(param start_date)" --argjson off "$off" \
 		--argjson limit "$(num limit 100)" --argjson cap "${HS_STUB_DOCS_LIMIT:-1000}" \
@@ -79,6 +86,9 @@ GET/documents)
 		  then .items[1].id = .items[0].id else . end' "$HS_STUB_DATA"
 	;;
 GET/memories/list)
+	if [ -n "${HS_STUB_PAGE_GATE:-}" ] && [ "$(param tags)" = project:Big ]; then
+		perl -e 'alarm 5; open my $gate, ">", $ARGV[0] or die $!; print $gate "ready\n"' "$HS_STUB_PAGE_GATE" || exit 28
+	fi
 	[ "$(param tags_match)" = exact ] || { echo "curl stub: memories/list without exact" >&2; exit 3; }
 	jq -c --arg t "$(param tags)" '{ total: (.exact[$t] // 0), items: [] }' "$HS_STUB_DATA"
 	;;

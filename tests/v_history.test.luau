@@ -215,6 +215,21 @@ do
 		#ticks == 1 and strip ~= nil and strip.c ~= nil and strip.c[1] ~= ticks[1] and strip.c[1].p.grow > 0)
 end
 
+do
+	local c = card("roster", ledger)
+	c.draw()
+	c.settle()
+	for _, index in { 2, 4, 4, 1 } do
+		local body = press_mark(c, index)
+		check("a tap lands on prompt " .. index .. " without sliding the text again",
+			Fake.has_class(Fake.by_class(c.box, "ar-hist-tick")[index], "is-cur")
+			and not Fake.has_class(body, "is-from-up") and not Fake.has_class(body, "is-from-down"))
+	end
+	check("the first prompt shows the whole small conversation before the first scroll report",
+		has(c.body, ledger.prompt) and numbers(c.body) == "1 2 3 4 5 6")
+	check("the next arrow still shows the direction of travel", Fake.has_class(c.act("hist-step", nil, 1), "is-from-down"))
+end
+
 -- A click can improve the measured position without moving its target.
 -- Two equally weighted old turns need not be equally tall.
 do
@@ -784,7 +799,24 @@ do
 	local source = { session = "s1", index = index, pages = pages, wanted = {}, ran = true }
 	local c = card("LONG", { prompt = "Turn 300", started = NOW - 100, text = "Reply 300" }, source)
 	c.draw()
-	check("a long session draws the turns near its end", #turns(c.settle()) == V.JOIN)
+	check("a long session draws the turns near its end", #turns(c.settle()) == V.JOIN
+		and Fake.has_class(c.body, "has-earlier") and not Fake.has_class(c.body, "is-partial"))
+	-- The first three turns are here. A page of the next few is on
+	-- its way from another host when the first mark is pressed.
+	local far = table.clone(source)
+	far.pages, far.wanted = table.clone(pages), {}
+	far.pages.p4 = nil
+	far.far = { used = {}, asked = { p4 = true }, bad = {} }
+	local remote = card("LONG", c.live, far)
+	remote.draw()
+	remote.act("hist-to", "7:1")
+	local waiting = press_mark(remote, 1)
+	check("a tap at the start waits for the rest of the page without a row of placeholders",
+		has(waiting, "Reply 3") and not has(waiting, "Reading this turn") and not has(waiting, "Reply 5"))
+	remote.settle()
+	far.pages.p4 = pages.p4
+	remote.draw()
+	check("the replies join under the first prompt when they arrive", has(remote.settle(), "Reply 5"))
 	local target = 300 - V.JOIN
 	local page = Fake.by_class(c.box, "ar-hist-tick")
 	local selected = press_mark(c, 1)
@@ -939,13 +971,15 @@ do
 	live.act("hist-to", "7:1")
 	press_mark(live, 1)
 	local first = live.settle()
-	check("folded history fills past the first byte limit without a drag", has(first, "Reply 5") and not has(first, "Reply 35"))
+	check("folded history fills past the first byte limit without a drag", has(first, "Reply 5") and not has(first, "Reply 35")
+		and Fake.has_class(first, "is-partial"))
 	-- Only three marks were present when the first prompt was tapped.
 	-- The next page arrived before the first scroll.
 	live.scroll(2300, 3400)
 	check("scrolling into the forward join exposes the new targets", #Fake.by_class(live.box, "ar-hist-tick") > 3)
 	live.scroll(3100, 3400)
-	check("the final page joins without pulling the reader to the newest turn", has(live.settle(), "Reply 35") and live.box.c[1].p.stick == nil)
+	check("the final page joins without pulling the reader to the newest turn", has(live.settle(), "Reply 35")
+		and not Fake.has_class(live.body, "is-partial") and live.box.c[1].p.stick == nil)
 	live.scroll(4100, 4400)
 	check("reaching the actual end restores following", live.box.c[1].p.stick == "end")
 end

@@ -19,8 +19,9 @@
 		-webkit-line-clamp: none;
 		overflow: visible;
 	}
-	/* Give short card scrollers a 1px range so keys cannot reach the lane. */
-	& > :is(.ar-card-body,.ar-card-scroll) > [data-role=ar-card-text] > .sf-scroll-view::after {
+	/* Give short card scrollers a 1px range so keys cannot reach the lane.
+	   The conversation has its own minimum height (history.css). */
+	& > :is(.ar-card-body,.ar-card-scroll):not(.ar-hist-e) > [data-role=ar-card-text] > .sf-scroll-view::after {
 		content:"";
 		position:absolute;
 		top:100%;
@@ -487,7 +488,8 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 
 /* Bounded so the reply area stays in reach. */
 .ar-card-body {
-	gap: 8px;
+	--hg: 8px;
+	gap: var(--hg);
 	max-height: var(--_2);
 	overflow: hidden;
 	padding: 12px var(--_c);
@@ -554,7 +556,7 @@ html.tn-phone .ar-app {
 }
 /* Keep a field behind the viewport while a reply or search is active. */
 .ar-keep-active > [data-role=ar-card-text] {
-	& > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:none; margin-top:auto; }
+	& > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:none; margin-top:auto; order:2; }
 	/* Short text: the view, and the field at its foot, still fill the box, so a
 	   tap below the words finds the card's field, not the lane's
 	   (lib/text_leave.luau). */
@@ -920,7 +922,7 @@ html.tn-touch .ar-card.is-open {
 /* The stream shares the text box (`[data-role=ar-card-text]`, lib/v_card.luau);
    its items sit closer and smaller than a reply's text. */
 .ar-card-body.ar-s-body {
-	gap: 2px;
+	--hg: 2px;
 	font-size: 13px;
 }
 
@@ -3537,7 +3539,8 @@ html.tn-touch .ar-card.is-open {
    on an 18px band that goes from clear to the card's colour (a transparency
    gradient, no blur: "instead of a blur, can that just be a transparency
    gradient"), its percentage over the text, with no gap to the quick replies.
-   The scroller's 16px bottom padding lets the last line clear the band.
+   The scroller's 16px bottom padding clears the band. A reply gets
+   one more line of room, also when it ends above the HUD pill.
    0.132.2: the HUD pill's `.ar-s-box` can sit between the text box and the
    line (Tern matches no `~`). 0.132.3: the working stream uses the same text
    box as every other card, so these rules cover it with no copies. */
@@ -3554,6 +3557,13 @@ html.tn-touch .ar-card.is-open {
 			padding-top: 8px;
 			padding-bottom: 16px;
 		}
+	}
+	/* Leave one blank line after the text, before the field that keeps
+	   the keyboard up. In a shallow box keep room for the last row first.
+	   ::after already holds the scroll keys on a card without history. */
+	& > .ar-card-body > [data-role=ar-card-text] > .sf-scroll-view {
+		--hroom: clamp(0px, calc(100% - 42px), var(--sf-lh));
+		&::before { content: ""; order: 1; flex: none; height: var(--hroom); margin-top: calc(-1 * var(--hg)); pointer-events: none; }
 	}
 	/* The HUD pill sits 4px over the band; the stream's foot clears both. */
 	& > .ar-s-body.has-pill > [data-role=ar-card-text] > .sf-scroll-view {

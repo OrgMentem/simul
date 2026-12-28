@@ -11,39 +11,44 @@
    text's parts. */
 .sf-main[data-surface='plugin.simul.roster'] .ar-card {
 	& .ar-hist-e {
-		--hb: 22px; --hp: 28px; --hh: calc(var(--hb) + var(--hp)); --hg: 8px;
+		--hb: 22px; --hp: 28px; --hh: calc(var(--hb) + var(--hp));
 		/* Its text gives the box no height: where that was its height (a phone on its
 		   side, a project's page), it is what such a box is high at most. */
 		position: relative; height: var(--_2);
 		&.has-pill { --hb: 52px; }
-		&.ar-s-body { --hg: 2px; }
 		&.ar-card-scroll { --hg: 0px; height: var(--_5); }
+		/* A held stretch survives a page join. Keep one flick clear
+		   of an unloaded top, even if a single pan update crosses it. */
+		&.has-earlier { --hedge: 8192px; }
+		&.is-partial > [data-role=ar-card-text] > .sf-scroll-view { animation: none; }
 		& > [data-role=ar-card-text] {
 			container-type: size; position: relative; z-index: 0;
 			& > .sf-scroll-view {
-				height: 100%;
-				/* Past 32768px, rounding a fractional touch delta can exceed Tern
-				   1.0.4's 0.001px edge tolerance (input/scroll.rs, pan). Its spring
-				   then takes the rest of the drag even in the middle of the text. */
-				overscroll-behavior-y: none;
+				/* The frame, not its bouncing text, positions the marks
+				   and the context line's press area. Both still scroll
+				   this view when a drag starts on them. */
+				height: 100%; position: static; overscroll-behavior-y: none;
+				/* Above 32768px Tern can take rounding for a pull and
+				   swallow a drag (input/scroll.rs, pan). The timeline
+				   reads that offset even after zoom or reflow. Keep a
+				   flick's headroom, as for TRIM_AT in v_history.luau. */
+				animation: ar-hist-range linear;
+				animation-timeline: scroll(self);
+				animation-range: var(--hedge, 0px) 24576px;
+				@media (prefers-reduced-motion: reduce) { animation: none; }
 				/* A turn that runs has a pill too, away from its end: under the old turns'. */
 				& > .ar-hist-dock.is-base { position: sticky; top: auto; bottom: 0; z-index: 1; margin: calc(-1 * var(--hh) - var(--hg)) 0 0; }
-				& > .ar-hist-cold { position: sticky; bottom: 0; z-index: 1; flex: none; height: 44px; margin: calc(-44px - var(--hg)) calc(-1 * var(--_c)) 0 0; pointer-events: none; & > button { pointer-events: auto; } }
+				& > .ar-hist-cold { position: absolute; inset: auto 0 0; z-index: 1; height: 44px; pointer-events: none; & > button { pointer-events: auto; } }
 				/* Its text lies under the context line's press area, the note over it. */
 				& > :is(.ar-hist-from, .ar-hist-mine) { z-index: auto; }
 			}
 		}
-		/* Pin the last row's bottom to the top and paint the marks below
-		   it. Otherwise the strip scrolls away over the bottom padding or
-		   the reach of a short question. Take back the row, gap and 8px of
-		   top padding. Leave the outer 12px for Tern's scrollbar. Buttons
-		   that reach into the next 12px take the press before the marks. */
+		/* Leave the outer 12px for Tern's scrollbar. Buttons that reach
+		   into the next 12px take the press before the marks. */
 		& > [data-role=ar-card-text] > .sf-scroll-view > .ar-hist-marks {
-			--hm: calc(var(--hv, 64px) - 19px);
-			position: sticky; bottom: calc(100% - 1px); height: var(--hm); transform: translateY(100%);
-			margin: calc(-1 * var(--hm) - var(--hg) - 8px) -12px 8px 0;
-			align-self: flex-end; width: 12px; flex: none; z-index: 0; pointer-events: none;
-			display: none; flex-direction: column; overflow-anchor: none; visibility: hidden;
+			position: absolute; top: 1px; right: 12px; height: calc(var(--hv, 64px) - 19px);
+			width: 12px; z-index: 0; pointer-events: none;
+			display: none; flex-direction: column; visibility: hidden;
 			/* The Mac pointer can cross the gaps from the scrollbar. Let it
 			   reveal the strip without making hidden buttons take clicks. */
 			&:not(html.tn-touch *)::before {
@@ -56,8 +61,9 @@
 				padding: 0; background: none; overflow: hidden; pointer-events: auto; cursor: pointer;
 				&::before { content: ''; position: absolute; right: 0; top: calc(50% - 1px); width: 5px; height: 2px; border-radius: 999px; background: var(--t3); }
 			}
+			/* A touch may just stop a flick. Mark the turn once, on arrival. */
+			& .ar-hist-jump:where(:focus-visible, :hover:not(html.tn-touch *))::before { background: var(--t1); }
 			& .is-cur > .ar-hist-jump::before { width: 7px; background: var(--accent); }
-			& .ar-hist-jump:is(:hover, :focus-visible, :active)::before { width: 100%; height: 3px; background: var(--accent); }
 		}
 		& > [data-role=ar-card-text].can {
 			& > .sf-scroll-view:has(> .ar-hist-marks) {
@@ -68,8 +74,9 @@
 				& > .ar-hist-old > .ar-hist-turn, & > .ar-card-body { padding-right: 0; }
 				& > .ar-prompt { margin-right: 0; min-width: calc(100% - 12px); }
 			}
-			&:has(> .sf-scroll-view > .ar-hist-marks) > .sf-scroll-bar > .sf-scroll-thumb { background: rgb(from var(--t1) r g b / 24%); }
 		}
+		/* Give the thumb its final colour before Tern sets .can. */
+		& > [data-role=ar-card-text]:has(> .sf-scroll-view > .ar-hist-marks) > .sf-scroll-bar > .sf-scroll-thumb { background: rgb(from var(--t1) r g b / 24%); }
 		& .sf-scroll-jump { display: none; }
 		/* The field behind the text while you type (cards.css) adds no gap. */
 		& .ar-keep-back { margin-top: calc(-1 * var(--hg)); }
@@ -132,12 +139,12 @@
 		&.is-num::before, &.is-num + .ar-hist-seg::before { display: none; }
 	}
 
-	/* What a text began with can stand at the upper edge: from there on it is as high as its box. */
-	& .ar-hist-from { display: flex; flex-direction: column; flex: none; gap: var(--hg); min-width: 0; min-height: 100%; & > * { position: relative; } }
-	/* When a jump adds older turns above a measured page, leave the
-	   viewport of space on the newest reply, not the new snap point. */
-	& .ar-hist-from:has(+ .ar-hist-mine) { min-height: 0; }
-	& .ar-hist-from + .ar-hist-mine { min-height: 100%; }
+	/* The first text can stand at the upper edge. Count the blank
+	   line once; an extra pixel keeps scroll keys in a short card.
+	   If a jump adds older turns above a measured page, keep this
+	   room on the newest reply, not the new snap point. */
+	& .ar-hist-from { display: flex; flex-direction: column; flex: none; gap: var(--hg); min-width: 0; & > * { position: relative; } }
+	& .ar-hist-from:not(:has(+ .ar-hist-mine)), & .ar-hist-from + .ar-hist-mine { min-height: calc(100% + 1px - var(--hroom, 0px)); }
 	/* (With a question that is up to 32px more.) */
 	& .ar-hist-start { flex: none; height: 0; margin-bottom: calc(-1 * var(--hg)); pointer-events: none; }
 	/* A step scrolls only the new view to its one snap point. Tern adds
@@ -233,6 +240,7 @@
 	& .ar-hist-e.is-from-down :is(.ar-hist-turn > :not(.ar-hist-hold), .ar-hist-mine > :not(.ar-hist-hold), .ar-hist-lead > *, .ar-hist-since > :not(.ar-hist-hold), .ar-hist-start ~ :not(.ar-hist-old, .ar-hist-dock, .ar-hist-marks)) { animation: ar-hist-down 200ms ease-out; }
 	& .ar-hist-e.is-quick :is(.ar-hist-turn > :not(.ar-hist-hold), .ar-hist-mine > :not(.ar-hist-hold), .ar-hist-lead > *, .ar-hist-since > :not(.ar-hist-hold), .ar-hist-start ~ *) { animation-duration: 110ms; }
 }
+@keyframes ar-hist-range { from, to { overscroll-behavior-y: contain; } }
 /* The rewind's buttons in a narrow lane. */
 @container (max-width: 310px) {
 	.sf-main[data-surface='plugin.simul.roster'] .ar-card .ar-rwc-bar {

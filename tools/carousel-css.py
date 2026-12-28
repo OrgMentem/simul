@@ -487,7 +487,7 @@ STATIC = f"""/* The open card's place in its lane, `2 of 6`, after the lane's na
 /* The room of an open working-lane card with nothing of its own below its
    header (lib/v_card.luau fill_box): muted and labelled. */
 .ar-card-body.ar-fill {{
-	gap: 4px;
+	--hg: 4px;
 	color: var(--t2);
 }}
 .ar-fill-label {{

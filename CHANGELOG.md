@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.8
+
+- A tap on a prompt mark takes you straight to the prompt. The text no longer slides into place, and the mark stays the same size under your finger.
+- A card leaves one blank line below the last reply when there is room. Pull past the bottom to see the text spring back. The text stops without a bounce near a page that has yet to load, on very long pages and with Reduce Motion.
+
 ## Changes in 0.502.7
 
 - In dark mode, Projects shows slightly lighter rows in both **Cards by project** and **Cards by layer**. Headers and open agent cards keep their colours.

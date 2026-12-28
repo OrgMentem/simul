@@ -140,6 +140,11 @@ local function read_place(text: string): number?
 	return if n ~= nil then place_of(tonumber(n) :: number, tonumber(i) :: number) else nil
 end
 
+-- The upper edge may still move when we join older turns.
+local function more_above(st: St, total: number): boolean
+	return st.first > 1 or (st.opener ~= nil and not st.at_prompt and not st.joined and st.from >= total)
+end
+
 -- A scrolled line is not higher than this.
 local LINE = 20
 -- How long the text stands after a rewind, at most, for the turn that is left.
@@ -520,18 +525,29 @@ local function begin(st: St, at: number?, dir: number?, strip: Strip?)
 		-- Preserve a measured page's lower edge if we add text above it.
 		-- Keep this layout even after scrolling releases the targets.
 		st.padded = strip ~= nil and strip.padded and st.first < strip.first
-		-- The first turn needs no placement. Keep its automatic forward join:
-		-- a byte-heavy page of folded work can fit without a scroll report.
-		if st.from ~= 1 or st.upto == nil then
-			if st.upto ~= nil then st.upto = reach(st, math.floor(st.from), 1) + 0.5 end
+		-- At the first prompt there is no placement scroll to ask for more.
+		-- A tap includes the usual automatic join in the first draw. Otherwise
+		-- the thumb grows to cover three turns, then shrinks again.
+		if st.upto == nil then
 			st.joined = true
+		elseif st.from ~= 1 then
+			st.upto, st.joined = reach(st, math.floor(st.from), 1) + 0.5, true
+		elseif strip ~= nil then
+			local edge = math.floor(st.upto)
+			local last = reach(st, edge, 1)
+			-- Leave an outstanding remote join to V.after. Do not extend
+			-- the page with placeholders for turns still in transit.
+			if st.src == nil or st.src.far == nil or not coming(st, drawn_of(st, edge + 1, last)) then
+				st.upto, st.joined = last + 0.5, true
+			end
 		end
 		if (st.began or st.cut ~= nil) and (st.first < math.ceil(st.from) or (st.opener and st.from == total and not st.at_prompt)) then
 			st.land = true
 		end
 	end
 	local now = ms()
-	st.dir, st.begun = dir or 0, now
+	-- The mark identifies the destination. Only steps slide the text in.
+	st.dir, st.begun = if strip ~= nil then 0 else dir or 0, now
 	st.quick = st.dir ~= 0 and st.stepped ~= nil and now - (st.stepped :: number) < 450 or nil
 	st.stepped = if st.dir ~= 0 then now else nil
 end
@@ -1494,6 +1510,12 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	if from >= total and not st.joined and not at_prompt then opener = nil end
 	local ends = total - 0.5 -- the last place of the old turns
 	if st.upto ~= nil and st.upto >= ends then st.upto = nil end
+	-- A page boundary is not the end of the conversation.
+	if st.upto ~= nil then
+		child.p.class ..= " is-partial"
+	elseif more_above(st, total) then
+		child.p.class ..= " has-earlier"
+	end
 	local to = st.upto or ends
 	local padded = st.padded and to == ends and from < total and not asks and not sides
 	-- What the text began with can stand at the upper edge, however short it is: from
@@ -1671,8 +1693,8 @@ local function outside_strip(st: St, strip: Strip, top: number, height: number, 
 		or height - top + high < compact_height(st, strip.last + 1, last)
 end
 
--- The strip sticks to the viewport inside the scroller, so a drag or wheel
--- on a mark scrolls the text. Other writers take space but get no mark.
+-- The strip belongs to the scroller for drags and wheel events, but
+-- paints against its frame. Other writers take space but get no mark.
 local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
 	local stream, editing = own_stream(ctx, agent), typing(ctx)
 	local total = total_of(st)
@@ -2100,7 +2122,7 @@ function V.after(h: Hands, path: string?, body: any)
 		end)
 	end
 	-- A new box gets more on its own once; then only as you come near an end of it.
-	local behind = st.first > 1 or (st.opener ~= nil and not st.at_prompt and not st.joined and st.from >= total_of(st))
+	local behind = more_above(st, total_of(st))
 	if st.waits or not (st.more or (not st.joined and (behind or st.upto ~= nil))) then return end
 	st.waits = true
 	local gen = st.gen

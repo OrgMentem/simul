@@ -247,4 +247,22 @@ do
 	check("the shared merge of a window with a parked agent is taken", M.select(snapshot, lease, built, 101) ~= nil)
 end
 
+-- A stale host snapshot must not let a worker rejoin an exited lead.
+do
+	local Choice = require("../lib/crew_choice")
+	local Store = require("../lib/store")
+	local worker, lead = agent(2, "worker", 10, "idle"), agent(1, "lead", 10, "exited")
+	worker.omp_session, lead.omp_session = "child", "parent"
+	worker.lineage = { parent_session = "parent", parent_pane = 1, spawn_id = "job", reports_to = "user", at = 10 }
+	local held = {}
+	local api = { kv = { get = function(k) return held[k] end, set = function(k, v) held[k] = v end } }
+	local get = Store.get
+	Store.get = function() return { panes = { ["1"] = { at = 10, omp_session = "parent" } } } end
+	local notice
+	local joined = Choice.save(api, list({ worker, lead }), worker, false, function(text) notice = text end, function() end)
+	Store.get = get
+	check("an exited lead overrides stale host facts on join",
+		not joined and notice == "Its parent is closed: there is no crew to join" and held[C.report_key("child")] == nil)
+end
+
 T.done()

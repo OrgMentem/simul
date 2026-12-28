@@ -178,6 +178,7 @@ def until_drop($left; $ttl):
   (($line_min + ($line_max - $line_min) * ($left / $ttl)) | round) as $h
   | if $h <= $line_min then $left
     else $left - ($h - 0.5 - $line_min) * $ttl / ($line_max - $line_min) end;
+(if length == 1 then .[0] else null end) |
 ($clock // (now | floor)) as $now
 | if (type != "object") or .schema != 3
   then "invalid"
@@ -343,7 +344,7 @@ elif [[ -r "$FILE" ]]; then
     draw_token="$$-$RANDOM-$RANDOM"
     tern_front=false
     [[ "$(front_app)" == "$TERN_APP" ]] && tern_front=true
-    if out=$("$JQ" -r --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
+    if out=$("$JQ" -sr --arg amber "$AMBER" --arg red "$RED" --arg grey "$GREY" --arg dot "$DOT" \
         --arg amber_seen "$AMBER_SEEN" --arg red_seen "$RED_SEEN" --arg dot_seen "$DOT_SEEN" \
         --argjson line_min "$LINE_MIN" --argjson line_max "$LINE_MAX" \
         --argjson lines_max "$LINES_MAX" --argjson cold_max "$COLD_MAX" \

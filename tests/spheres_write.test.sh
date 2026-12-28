@@ -37,6 +37,13 @@ t=$(newtmp '{"v":2}')
 sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg"
 check "the text read still there: replaced" $([ $? = 0 ] && [ "$(cat "$reg")" = '{"v":2}' ] && echo 0 || echo 1)
 
+# Preserve the last readable policy when the candidate exceeds the editor's read bound.
+t=$(newtmp '{}')
+perl -e 'print " " x (1024 * 1024)' >>"$t"
+out=$(sh "$SCRIPT" "$reg" "$lock" "$t" present <"$reg")
+rc=$?
+check "an oversized write leaves the readable policy intact" $([ "$rc" = 1 ] && [[ $out == *"1 MiB"* ]] && [ "$(cat "$reg")" = '{"v":2}' ] && [ ! -e "$t" ] && [ ! -e "$lock" ] && echo 0 || echo 1)
+
 # The policy keeps the mode the person gave it; a new file is 0600.
 check "no file: the new file is 0600" $([ "$(perl -e 'printf "%o", (stat shift)[2] & 07777' "$reg")" = 600 ] && echo 0 || echo 1)
 chmod 640 "$reg"

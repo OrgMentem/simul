@@ -217,6 +217,15 @@ run tools/publish-release --preflight HEAD
 [ "$rc" = 1 ] && [[ $out != *'Preflight passed'* ]] || fail "preflight of a missing style: $out"
 git reset -q --hard HEAD~1
 ok '--preflight stops when it cannot measure the styles'
+# The raw files fit exactly, but Tern inserts a newline between them.
+printf 'id = "simul"\nversion = "1.0.2"\nstyles = ["styles/a.css", "styles/b.css"]\n' >plugin.toml
+printf '%262143s' '' >styles/a.css
+printf x >styles/b.css
+commit 'Fill the style budget before separators'
+run tools/publish-release --preflight HEAD
+[ "$rc" = 1 ] && [[ $out == *'styles total 262145 bytes'* ]] || fail "style separators: $out"
+git reset -q --hard HEAD~1
+ok '--preflight counts missing newlines between styles'
 git reset -q --soft "$next"
 git commit -qm 'Release 1.0.2'
 final=$(git rev-parse HEAD)

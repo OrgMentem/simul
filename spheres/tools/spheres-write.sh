@@ -360,6 +360,8 @@ if [ -n "$5" ]; then
 			fail 1 "Could not resolve the sphere links"
 		}
 fi
+# Check the final bytes after link resolution. Store.read_text cannot reopen a larger file.
+[ "$(wc -c <"$candidate")" -le 1048576 ] || fail 1 "The spheres file would exceed the 1 MiB read limit"
 # Spheres file history (slice 15): with the host flag on, record the after-image before the rename and mark it
 # landed after it, both under the lock. A failed record stops the write; a lost mark only delays the commit.
 # The image queue lock (policy-image.ts withQueue) is held from the record to the mark, whatever the link names.

@@ -123,6 +123,15 @@ got=$(q sub '[.dirs[].vals.sessions, .totals[0].value, .totals[1].value] | map(t
 [ "$got" = '1 $2 1' ] || fail "subagent sessions or old totals: $got"
 ok "a subagent's session is not counted, and the totals leave out older rows"
 
+mkdir "$home/w/unknown"
+sql "INSERT INTO messages VALUES ('-w-unknown', 's13', 'main', $(at -60), NULL, 1, 1);"
+printf '.headers on\n.mode column\n' >"$home/.sqliterc"
+run unknown "$db" 7d "$home/w/unknown"
+rm "$home/.sqliterc"
+jq -e '.dirs[] | .vals.failed == 0 and (.title | contains("0 failed requests"))' "$tmp/unknown.out" >/dev/null ||
+	fail "a missing stop reason or interactive SQLite settings broke the failure count"
+ok "requests without a stop reason have no recorded failures, regardless of SQLite display settings"
+
 # Without OMP_STATS_DB the index is where omp puts it: the profile's, or the
 # XDG data folder's. The provider runs through a link, as from the layers folder.
 mkdir -p "$home/.omp/profiles/work" "$tmp/xdg/omp/profiles/work" "$tmp/layers"

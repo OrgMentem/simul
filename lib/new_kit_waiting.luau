@@ -140,7 +140,7 @@ function Waiting.shown(ui)
 end
 
 local function close(roster, state, frame)
-	state.show, state.error = nil, nil
+	state.show, state.error, state.recheck = nil, nil, nil
 	leave_kit(state)
 	frame(roster, nil, "main.app.new.body.prompt.editor")
 end
@@ -173,9 +173,11 @@ function Waiting.event(roster, ev, frame)
 	local notice = tonumber(serial) == state.serial and state.notices[tonumber(index)]
 	local request = notice and notice.action and notice.action.request
 	if not request or state.reading or state.candidate then return true end
-	state.error = nil
+	state.error, state.recheck = nil, request
 	read(roster, state, function(notices)
-		if not state.show then return end
+		-- Closing cancels the press even if the reader has reopened the list.
+		if state.recheck ~= request then return end
+		state.recheck = nil
 		for _, next_notice in notices or {} do
 			if next_notice.action and next_notice.action.request and next_notice.action.request.id == request.id then
 				local kit = Arena.init(roster, roster.restored_kit_view, frame)

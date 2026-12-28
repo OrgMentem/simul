@@ -211,6 +211,7 @@ invalid_case "an empty queue" "{\"schema\":3,\"live\":true,\"at\":$NOW,\"queue\"
 invalid_case "a stale at" "{\"schema\":3,\"live\":true,\"at\":$(( NOW - 300 )),\"queue\":[$A]}"
 invalid_case "a missing at" "{\"schema\":3,\"live\":true,\"queue\":[$A]}"
 invalid_case "malformed JSON" "{not json"
+invalid_case "two snapshots" "{\"schema\":3,\"live\":true,\"at\":$NOW,\"queue\":[$A]} {\"schema\":3,\"live\":false}"
 
 # ── colour matrix and line height ───────────────────────────────────
 # Queue order: warm lines first (amber, amber seen, red, red seen, unknown

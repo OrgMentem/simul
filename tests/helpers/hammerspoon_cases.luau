@@ -216,6 +216,25 @@ return function(source: string)
 
 	-- The hotkey outside Tern.
 	reset()
+	local info = hs.application.infoForBundlePath
+	hs.application.infoForBundlePath = function() return nil end
+	S.other_app.bundleID = function() return nil end
+	S.exec["/bin/ps -o args= -p 7"] = "other"
+	check("go: missing bundle IDs do not identify Tern", not M.go("test") and #S.keys == 0)
+	hs.application.infoForBundlePath = info
+
+	reset()
+	S.tern_app.pid = function() return 4345 end
+	check("go: an unreadable process receives no activation", not M.go("test") and S.activated == 0)
+	S.exec["/bin/ps -o args= -p 4345"] = "tern"
+	check("go: a later process lookup can recover", M.go("test") and S.activated == 1)
+
+	for _, text in { '{"schema":3,"live":true,"queue":[]}', '{"schema":3,"live":true,"at":1000000}' } do
+		reset()
+		S.files[STATE] = text
+		check("go: an incomplete export lets Tern decide", M.go("test") and S.activated == 1)
+	end
+	reset()
 	S.files[STATE] = state(10, true, 2)
 	check("go: a fresh queue activates Tern", M.go("test") == true and S.activated == 1)
 	S.front = S.tern_app

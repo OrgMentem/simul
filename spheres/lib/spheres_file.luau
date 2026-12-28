@@ -533,17 +533,22 @@ local seq = 0
 -- why it refuses (then nothing is written). `done(ok, why)`.
 local attempt_safe: (io: Io, job: any, tries: number) -> ()
 
+local function complete(job: any, ok: boolean, why: string?)
+	job.finished = true
+	Store.forget()
+	-- A completion callback can submit another write. Keep it behind earlier jobs.
+	pcall(job.done, ok, why)
+	local next_job = table.remove(queue, 1)
+	if next_job then
+		attempt_safe(next_job.io, next_job, 1)
+	else
+		busy = false
+	end
+end
+
 local function attempt(io: Io, job: any, tries: number)
 	local function finish(ok: boolean, why: string?)
-		job.finished = true
-		Store.forget()
-		busy = false
-		pcall(job.done, ok, why)
-		local next_job = table.remove(queue, 1)
-		if next_job ~= nil then
-			busy = true
-			attempt_safe(io, next_job, 1)
-		end
+		complete(job, ok, why)
 	end
 	local paths, off = Store.paths(io.getenv, io.fs)
 	if paths == nil then
@@ -662,22 +667,14 @@ end
 function attempt_safe(io: Io, job: any, tries: number)
 	local ok, err = pcall(attempt, io, job, tries)
 	if not ok and not job.finished then
-		job.finished = true
-		Store.forget()
-		busy = false
-		pcall(job.done, false, "the write failed: " .. tostring(err))
-		local next_job = table.remove(queue, 1)
-		if next_job ~= nil then
-			busy = true
-			attempt_safe(io, next_job, 1)
-		end
+		complete(job, false, "the write failed: " .. tostring(err))
 	end
 end
 
 -- Queues a change; `done(ok, why)` runs when it is written or refused.
 -- `entries`: the pending seed (Store.seed_entries).
 function Store.change(io: Io, entries: { any }, home: string, change: (tree: any) -> string?, done: (ok: boolean, why: string?) -> (), rename: { string }?)
-	local job = { entries = entries, home = home, change = change, done = done, rename = rename }
+	local job = { io = io, entries = entries, home = home, change = change, done = done, rename = rename }
 	if busy then
 		table.insert(queue, job)
 		return

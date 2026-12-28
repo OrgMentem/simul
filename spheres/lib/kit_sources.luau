@@ -702,7 +702,7 @@ function S.event(st, ev)
 	if not form or not form.input or not ev.id:match("%.kit%-source%.body%.[^.]+%.editor$") then return false end
 	if ev.ev == "focus" then form.focus = true; st.callbacks.focus(ev.id); return true end
 	if ev.ev == "edit" then
-		if Edit.native(form.input, ev, true) == "changed" then edited(form) end
+		if not st.sources.busy and Edit.native(form.input, ev, true) == "changed" then edited(form) end
 		return true
 	end
 	return false

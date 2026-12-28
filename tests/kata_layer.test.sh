@@ -364,6 +364,14 @@ run changed_only -- "$(req "$w/changed")"
 refused changed_only "$w/changed" "missing from the open list"
 echo "ok   Ready issues missing from Open take only their own folder out of the results"
 
+for list in ready list; do
+	cp "$fixtures"/cases/demo/{ready,list}.json "$gen/changed/"
+	jq '.issues += [.issues[0]]' "$fixtures/cases/demo/$list.json" >"$gen/changed/$list.json"
+	run "duplicate_$list" -- "$(req "$w/changed")"
+	refused "duplicate_$list" "$w/changed" "duplicate issue UID"
+done
+echo "ok   duplicate issue IDs cannot inflate the Ready or Open counts"
+
 # With no successful project, keep the last snapshot. An unbound folder
 # does not count as a success; an actual empty project does.
 run outage -- "$(req "$w/plain" "$w/daemon" "$w/listdaemon")"

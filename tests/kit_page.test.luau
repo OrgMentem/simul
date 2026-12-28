@@ -3024,6 +3024,9 @@ do
 	click("kit-s-resolve")
 	check("Find skills supplies the version and folder for the exact suggested URL",
 		inputs.request.input == next_url and inputs.request.sourceHint.tag == hint.tag and inputs.request.sourceHint.prefix == hint.prefix)
+	Kit.event(page, { ev = "edit", id = "main.layer.scrim.kit-source.body.remote.editor",
+		from = 0, to = 0, text = "x", cursor = 1, len = #next_url })
+	check("a native edit cannot change the address while Find skills checks it", page.sources.form.input.text == next_url)
 	finish({ version = 1, refused = "The source folder is not at this revision" })
 	click("kit-s-local-skills")
 	check("a refused source keeps the local skill files available", text(sheet_or_item(page, cx), "router") and #requests == 0)
@@ -3395,20 +3398,35 @@ do
 end
 do
 	local Waiting = require("../lib/new_kit_waiting")
-	local timers = {}
+	local timers, answer, response = {}, nil, nil
 	local api = {
 		plugin = { id = "simul", dir = "/simul" }, getenv = function() return nil end,
 		kv = { get = function() return nil end, set = function() end },
 		timer = function(_, callback) table.insert(timers, callback) end,
-		json = { decode = function() return nil end },
-		process = { run = function() end },
+		json = { decode = function() return response end },
+		process = { run = function(_, _, done) answer = done end },
 	}
 	local env = getfenv(Waiting.sync)
 	local saved_tern = env.tern
 	env.tern = api
 	local ui = { view = "agents", sheet = { kind = "new", step = 2, form = { cwd = "/fixture/closed" } } }
-	Waiting.sync({ ui = ui, cx = { render = function() end } })
+	local roster = { ui = ui, cx = { render = function() end } }
+	Waiting.sync(roster)
 	check("an open New agent form arms the waiting check", #timers == 1)
+	local function press(act)
+		Waiting.event(roster, { ev = "action", act = act }, function() end)
+	end
+	response = { count = 1, notices = { { action = { request = { id = "source" } } } } }
+	answer({ status = 0, stdout = "notices" })
+	press("new-kit-review")
+	answer({ status = 0, stdout = "notices" })
+	press("new-kit-update=2:1")
+	press("new-kit-close")
+	press("new-kit-review")
+	response = { count = 0, notices = {} }
+	answer({ status = 0, stdout = "empty" })
+	check("reopening the list refreshes it without a refusal from the cancelled update",
+		by_key(Waiting.layer(ui), "empty") ~= nil)
 	Waiting.close(ui)
 	table.remove(timers, 1)()
 	check("a closed roster's waiting check does not arm again", #timers == 0)
@@ -3895,6 +3913,10 @@ do
 	type_remote("ssh://git@example.org/me/other.git")
 	Kit.key(page, { name = "enter" })
 	check("⏎ in the remote field saves it", queue[1].argv:find("git remote set ssh://git@example.org/me/other.git --json --yes", 1, true) ~= nil)
+	local submitted = page.git.form.remote.text
+	Kit.event(page, { ev = "edit", id = "main.layer.scrim.kit-git.body.remote.editor",
+		from = 0, to = 0, text = "x", cursor = 1, len = #submitted })
+	check("a native edit cannot replace the URL that the pending save will confirm", page.git.form.remote.text == submitted)
 	reply({ version = 1, remote = { name = "origin", url = "ssh://git@example.org/me/other.git" } })
 	while #queue > 0 do reply(status({ head = "abc1234def", branch = "main", remote = { name = "origin", url = "ssh://git@example.org/me/other.git" }, ahead = 0 })) end
 	check("a saved remote pops a check at its label, with no saved words", page.git.form.saved_n == 1

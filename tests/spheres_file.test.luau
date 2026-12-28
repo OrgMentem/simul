@@ -458,6 +458,25 @@ do
 	check("queued writes both land, in order", table.concat(order, ",") == "a,b" and Spheres.find(tree, "a") ~= nil and Spheres.find(tree, "b") ~= nil)
 end
 
+-- A callback must not start a second writer over the job already waiting.
+do
+	Store.reset()
+	local w = world(ENV)
+	local pending, order = {}, {}
+	local run = w.io.run
+	w.io.run = function(argv, opts, cb)
+		table.insert(pending, function() run(argv, opts, cb) end)
+	end
+	Store.change(w.io, {}, HOME, add("a"), function()
+		Store.change(w.io, {}, HOME, add("c"), function() table.insert(order, "c") end)
+	end)
+	Store.change(w.io, {}, HOME, add("b"), function() table.insert(order, "b") end)
+	table.remove(pending, 1)()
+	check("a callback leaves only one writer in flight", #pending == 1)
+	while #pending > 0 do table.remove(pending, 1)() end
+	check("a callback write follows earlier jobs without a conflict", table.concat(order, ",") == "b,c" and w.runs == 3 and not Store.busy())
+end
+
 -- Mode mappings survive every existing editor operation through the writer.
 do
 	Store.reset()

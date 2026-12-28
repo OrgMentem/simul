@@ -1125,6 +1125,18 @@ do
 		end
 	end
 	check("a new worker turn invalidates the confirmation before the first close", not Route.close_ready(close, changed))
+	local working = table.clone(list)
+	working.agents = table.clone(list.agents)
+	for i, agent in working.agents do
+		if agent.pane == 106 then
+			local lead = table.clone(agent)
+			working.agents[i] = lead
+			lead.state, lead.turn_started = "working", 100
+			local review = Route.close_crew(ctx.ui, working, 106)
+			lead.turn_started = 101
+			check("a queued lead turn protects the workers even in the same working spell", not Route.close_ready(review, working))
+		end
+	end
 	list.crews = nil
 	close.cancel = true
 	check("cancel leaves the entire crew alone", Route.outcome(close, list) == nil)

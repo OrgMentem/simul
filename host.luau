@@ -2698,13 +2698,13 @@ local function publish_versions(now: number, asked: boolean, current: { number }
 		carried = nil
 	end
 	if carried ~= nil and not fixture.enabled then
-		-- A stored pane not looked at here keeps its entry, unless the last
+		-- A stored pane with no process answer here keeps its entry, unless the last
 		-- `tern inspect` lists it and nothing names it an omp pane: a failed
 		-- look, or one that leaves the pane out, is no proof that omp quit.
 		local omp = current or version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY)))
 		for key, entry in carried.panes do
 			local pane = tonumber(key)
-			if pane ~= nil and listed[pane] and Proc.looked[pane] == nil
+			if pane ~= nil and listed[pane] and Proc.info[pane] == nil
 				and (Proc.program[pane] == nil or table.find(omp, pane) ~= nil) then
 				panes[key] = entry
 			end
@@ -2745,6 +2745,10 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 			table.insert(args, tostring(pane))
 		end
 	end
+	-- An event during this look may already have scheduled an earlier check.
+	local function retry(pane: number)
+		Proc.due[pane] = math.min(Proc.due[pane] or math.huge, tern.now() + 30000)
+	end
 	versions_busy = true
 	local started, err = pcall(function()
 		require("./lib/deadline").run(tern, args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
@@ -2753,7 +2757,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 				-- The panes' last looks stand; these are looked at again in 30 s.
 				warn_once("versions", "version look failed", result.status, result.timed_out, result.stderr)
 				for _, pane in panes do
-					Proc.due[pane] = tern.now() + 30000
+					retry(pane)
 				end
 				return
 			end
@@ -2779,7 +2783,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 								-- again three times, then with the heartbeat only.
 								local tries = (Proc.unanswered[pane] or 0) + 1
 								Proc.unanswered[pane] = tries
-								if tries <= 3 then Proc.due[pane] = tern.now() + 30000 end
+								if tries <= 3 then retry(pane) end
 							end
 						end
 					end
@@ -2793,6 +2797,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 	end)
 	if not started then
 		versions_busy = false
+		for _, pane in panes do retry(pane) end
 		warn_once("versions-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
@@ -3057,7 +3062,7 @@ function Proc.look_closed(info: any, started_s: number)
 			Proc.closed_busy = false
 			-- An answer for windows that have changed since is not this
 			-- layout's: its panes count for nothing live.
-			if result.status ~= 0 or Proc.closed_windows ~= layout then
+			if result.status ~= 0 or result.timed_out or Proc.closed_windows ~= layout then
 				Proc.live = nil
 				return
 			end
@@ -3159,7 +3164,7 @@ local function run_background(asked: boolean)
 		require("./lib/deadline").run(tern, args, { timeout_ms = Proc.look_ms(#args - 5) }, function(result: ProcessResult, _cx: any)
 			background_busy = false
 			background_at = if Proc.closed_layout_at > launched then -math.huge else tern.now()
-			if result.status ~= 0 then
+			if result.status ~= 0 or result.timed_out then
 				Proc.background_live, Proc.live = nil, nil
 				warn_once("background", "background look failed", result.status, result.stderr)
 				return
@@ -3191,14 +3196,12 @@ local function run_background(asked: boolean)
 				if key ~= nil and not open[key] then
 					ok, info = pcall(tern.json.decode, rest)
 				end
-				if ok then
+				if ok and type(info) == "table" and type(info.panes) == "table" then
 					table.insert(closed, key :: string)
 					looked[key :: string] = true
 					answered[key :: string] = true
 					Proc.background_read[key :: string] = now
-					if type(info) == "table" and type(info.panes) == "table" then
-						Proc.keep_awake(key :: string, info.panes, launched_s)
-					end
+					Proc.keep_awake(key :: string, info.panes, launched_s)
 					local n = tonumber(key)
 					if n ~= nil and n + BACKGROUND_PAST > background_high then
 						background_high = n + BACKGROUND_PAST

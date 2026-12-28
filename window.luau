@@ -1048,6 +1048,7 @@ end
 local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHost }?)
 	Cross.published += 1
 	local run = Cross.published
+	local placed = Cross.placed
 	-- Safe points (`lib/slice.luau`) between the steps: in a poll's run a call
 	-- that has run Slice.MS waits there, and the next call goes on with its
 	-- own cx; called from anywhere else, they pass through. True when this
@@ -1060,13 +1061,12 @@ local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHo
 			return false
 		end
 		Perf.resume(perf)
-		return Cross.published ~= run
+		return Cross.published ~= run or Cross.placed ~= placed
 	end
 	local now = os.time()
 	local ms = tern.now()
 	local window = cx:window_key()
 	local queue = simul.attention(agents, now)
-	local placed = Cross.placed
 	local built = WModel.build({
 		window = Contracts.window_name(window),
 		gen = OWNER,
@@ -1103,15 +1103,13 @@ local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHo
 		no_extension = if fixture.enabled then fixture.no_extension else Cross.no_extension,
 		-- A safe point after each agent: a wait takes the next call's cx, and
 		-- a publish or a dismissal that came meanwhile stops this one.
-		pause = function(): boolean
-			return superseded() or Cross.placed ~= placed
-		end,
+		pause = superseded,
 		on_held = function(agent: Agent, seconds: number)
 			tern.log.warn(string.format("simul: a poll ended in the text of agent %d (last message: %d bytes); its card shows no text for %d s",
 				agent.pane, #(agent.last_message or ""), seconds))
 		end,
 	})
-	if built == nil or superseded() or Cross.placed ~= placed then
+	if built == nil or superseded() then
 		return
 	end
 	local list = built :: Contracts.List
@@ -1211,8 +1209,8 @@ local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHo
 	local summary_due = summary_key ~= summary_written.key or now - summary_written.s >= TIME.heartbeat_s
 	-- A list just stored is named at once, so its roster reads it.
 	if summary_due and (stored or ms - summary_written.ms >= TIME.write_min_ms) then
-		summary_written = { key = summary_key, ms = ms, s = now }
 		Perf.timed(perf, "set.summary", require("./lib/kv").set, tern, Contracts.win_key(window), summary)
+		summary_written = { key = summary_key, ms = ms, s = now }
 	elseif summary_due then
 		dirty = true
 	end

@@ -2074,8 +2074,16 @@ local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end
 	local agent = Model.by_pane(ctx.agents, record.pane)
 	local identity = record.identity
-	if agent == nil or identity == nil or agent.cwd ~= identity.cwd then
+	-- The draft can predate this turn. Check its owner, not its state spell:
+	-- a follow-up can remain queued across several turns.
+	if agent == nil or identity == nil or identity.pane ~= record.pane or agent.cwd ~= identity.cwd or agent.session ~= identity.session then
 		return make_ack(ctx, "refused", "the agent changed")
+	end
+	local fresh, why, _, row = fresh_ok(cx, ctx, record.pane, identity, true, true)
+	if not fresh then return make_ack(ctx, "refused", why) end
+	if (identity.omp_session ~= nil and agent.omp_session ~= nil and identity.omp_session ~= agent.omp_session)
+		or elsewhere(cx, ctx, record.pane, row, identity.omp_session or agent.omp_session) then
+		return make_ack(ctx, "refused", "its session changed")
 	end
 	local worked, err = ctx.verbs.recall(cx, record.pane, text)
 	return verb_ack(ctx, worked, err)

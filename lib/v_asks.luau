@@ -689,7 +689,7 @@ function VAsks.tray(ctx: C.ViewCtx, agent: C.Agent): any?
 		table.insert(links, U.el("button", { key = "next", class = "ar-mk-link", title = "Answer the first marked question with no answer", actions = { click = "ask-next=" .. agent.pane } }, { U.text("ar-mk-link-t", "Next unanswered ›", "t") }))
 	end
 	if many and done < #items and Asks.bulk_left(items, answered) then
-		table.insert(links, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every question not answered yet", actions = { click = "ask-all=" .. agent.pane } }, { U.text("ar-mk-link-t", "Your call on the rest", "t") }))
+		table.insert(links, U.el("button", { key = "all", class = "ar-mk-link", title = "Your call on every question not answered yet", actions = { click = "ask-all=" .. agent.pane .. ":" .. st.key } }, { U.text("ar-mk-link-t", "Your call on the rest", "t") }))
 	end
 	if #links > 0 then
 		table.insert(kids, U.div("ar-mk-foot", links, "foot"))

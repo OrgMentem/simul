@@ -37,8 +37,18 @@ end
 local cx = { window_key = function() return "" end, session = { pane = function() return { pane = 1 } end, panes = function() return {} end, sessions = function() return {} end },
 	open = function() end, agents = { list = function() return {} end } }
 w.set({ agent(2), agent(3) }, { 1 })
+local summary = native_require("./lib/contracts").win_key("")
+local set = P.tern.kv.set
+P.tern.kv.set = function(key, value)
+	if key == summary then error("summary unavailable", 0) end
+	set(key, value)
+end
+local ok, err = pcall(w.publish, cx)
+assert(not ok and tostring(err):find("summary unavailable", 1, true), "the first summary write fails")
+P.tern.kv.set = set
 w.publish(cx)
-assert(#writes == 1, "the first list is written")
+assert(P.tern.kv.get(summary).lists["1"] == writes[1].rev, "the next publish retries the summary before its heartbeat")
+assert(#writes == 1, "the retry keeps the stored list")
 clock += 100
 w.set({ agent(3) }, { 1 })
 w.publish(cx)

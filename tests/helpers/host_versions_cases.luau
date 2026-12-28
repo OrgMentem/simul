@@ -27,7 +27,8 @@ end
 
 function Cases.run()
 	H.time = function() return 1000000 + H.clock // 1000 end
-	H.tern.on = function() end
+	local events = {}
+	H.tern.on = function(name, callback) events[name] = callback end
 	H.tern.pane = { list = function() return { { pane = 7, title = "x" }, { pane = 8, title = "y" } } end }
 	H.tern.json.decode = json.decode
 	H.tern.json.encode = encode
@@ -40,6 +41,8 @@ function Cases.run()
 	local inspected: string? = nil
 	-- The version look: it can fail, or give a pane no `tern process` answer.
 	local broken, silent = false, false
+	local hold, held = false, nil
+	local pid = 111
 	H.tern.process.run = function(argv, _opts, callback)
 		local out, status = "", 0
 		if argv[2] == "inspect" then
@@ -48,7 +51,11 @@ function Cases.run()
 			if broken then status = 1 end
 			out = "@@ latest omp/19.9.0\n"
 			for i = 7, #argv do
-				out ..= "@@ " .. argv[i] .. if silent then " \n" else ' {"foreground":{"pid":111,"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
+				out ..= "@@ " .. argv[i] .. if silent then " \n" else ' {"foreground":{"pid":' .. pid .. ',"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
+			end
+			if hold then
+				held = function() callback({ status = status, stdout = out, stderr = "" }, H.cx) end
+				return
 			end
 		end
 		if callback then callback({ status = status, stdout = out, stderr = "" }, H.cx) end
@@ -74,6 +81,10 @@ function Cases.run()
 	panes = look()
 	check("a pane listed as another program loses the stored version", panes["8"] == nil and panes["7"] ~= nil)
 	inspected = '{"panes":[{"pane":7,"program":"zsh","omp_session_file":"' .. session .. '"}]}'
+	silent = true
+	panes = look()
+	check("no process answer after reload keeps the stored version", panes["7"] ~= nil and panes["7"].pid == 90)
+	silent = false
 	panes = look()
 	check("a live omp is looked at", panes["7"] ~= nil and panes["7"].pid == 111)
 	silent = true
@@ -98,6 +109,15 @@ function Cases.run()
 	broken = false
 	for _ = 1, 4 do tick() end
 	check("and the window's request is answered by the next look", stored_at() > before)
+	hold, broken = true, true
+	H.values.versions_request = H.clock
+	tick()
+	events.command_started({ pane = 7 }, H.cx)
+	held()
+	hold, broken, pid = false, false, 222
+	H.clock += 2000
+	host.tick()
+	check("a late failure does not delay the new command's process check", Store.get(H.tern, "versions").panes["7"].pid == 222)
 	inspected = '{"panes":[{"pane":7,"program":"claude"}]}'
 	panes = look()
 	check("an omp that quit for another agent in its pane loses its version", panes["7"] == nil, encode(panes))

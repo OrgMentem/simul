@@ -77,6 +77,17 @@ do
 	check("a different form does not inherit edits", states[5] == nil and agent.dialog == replacement)
 	FormAnswers.source = function() return Form.parse(HTML) end
 
+	local previous = assert(FormAnswers.start(spec, opened, live_of(opened)))
+	previous.session = "first"
+	FormAnswers.apply(previous, { field = 3, text = "only for the first session" })
+	states[5] = previous
+	sync(truth("text"))
+	agent.omp_session = "second"
+	local fresh = truth("text")
+	sync(fresh)
+	check("a reused drawer in another session gets no previous answer", states[5] == nil and agent.dialog == fresh)
+	agent.omp_session = nil
+
 	local beta = truth("start")
 	field_at(beta, 1).picked = { false, true }
 	local noop = assert(FormAnswers.start(spec, pane, live_of(pane)))

@@ -1512,7 +1512,13 @@ function Route.close_ready(sheet: C.Sheet, list: C.List?): boolean
 	local Actions = require("./actions")
 	for _, member in members do
 		local agent = Model.by_pane(if list then list.agents else nil, member.identity.pane)
-		if not Actions.identity_ok(agent, member.identity) then return false end
+		local id = member.identity
+		if agent == nil or not Actions.identity_ok(agent, id) then return false end
+		-- A queued prompt can start without changing the working spell.
+		-- Catch a stale lead before closing any of its workers.
+		if id.turn_started ~= nil and agent.turn_started ~= nil and id.turn_started ~= agent.turn_started then return false end
+		if id.omp_session ~= nil and agent.omp_session ~= nil and id.omp_session ~= agent.omp_session then return false end
+		if id.state == "parked" and (id.parked_file ~= agent.parked_file or id.parked_working ~= (agent.parked_state == "working")) then return false end
 	end
 	return true
 end

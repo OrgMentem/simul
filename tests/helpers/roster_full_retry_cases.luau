@@ -204,6 +204,31 @@ local function copy_after_a_new_turn(R)
 end
 
 function Cases.run(R)
+	do
+		local Store = require("../../lib/store")
+		local get = Store.get
+		local r = R.init(H.cx, nil)
+		local raw = copy(sample.list)
+		local key = C.win_key(raw.window)
+		local previous = H.values[key]
+		H.values[key] = nil
+		Store.get = function(api, name)
+			if name == C.list_key(r.pane) then return raw end
+			return get(api, name)
+		end
+		raw.at = os.time() - C.TIME.list_stale_s - 10
+		R.look(r)
+		local old = raw.at
+		raw.rev += 1
+		raw.agents = nil
+		H.values[key] = { schema = C.SCHEMA, gen = raw.gen, at = os.time(), lists = { [tostring(r.pane)] = raw.rev } }
+		R.look(r)
+		check("a newer unreadable list does not refresh the old cards", r.list.at == old)
+		raw.agents = {}
+		R.look(r)
+		check("the corrected revision removes the old cards", #r.list.agents == 0 and r.ui.open == nil and r.list.at > old)
+		Store.get, H.values[key] = get, previous
+	end
 	copy_after_a_new_turn(R)
 	local retries = #C.TIME.full_retry_s
 	local roster = R.init(H.cx, nil)

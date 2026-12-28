@@ -182,6 +182,8 @@ function Cases.run(R)
 	-- Typed words, then a pick taken back: what is left is your own text.
 	type_into(101, "my own words")
 	local turn = require("../../lib/asks").turn_key(agent(101))
+	R.perform(roster, "ask-all", "101:00")
+	check("Your call from another turn leaves the draft intact", Reply.draft(ui, agent(101), os.time()).buf.text == "my own words")
 	R.perform(roster, "ask-pick", "101:1:o1:00")
 	check("a chip of another turn writes nothing", Reply.draft(ui, agent(101), os.time()).buf.text == "my own words")
 	R.perform(roster, "ask-pick", "101:1:o1:" .. turn)

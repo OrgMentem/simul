@@ -137,6 +137,14 @@ do
 		local ev, status, why = Ask.converge(read, { tabs = { "" }, changes = fields }, p)
 		return show(ev), status, why, p
 	end
+	do
+		local partial = card("start")
+		table.remove(assert(partial.fields)[1].items, 2)
+		for _, edit in { { picks = { 2 } }, { notes = { ["2"] = "only on this option" } } } do
+			local events, result = step(partial, { want(1, edit) })
+			check("a missing open option stops Submit without dropping its edit", result == "refused" and events == "", events)
+		end
+	end
 	local ev, status = step(start, { want(4, { picks = { 2 } }), want(2, { kind = "many", multi = true, picks = { 1, 2 } }) })
 	check("folded choices pick through their pills, the open field stays",
 		ev == "action v.body/g1/g1.summary/p0 pick:1:0 | action v.body/g1/g1.summary/p1 pick:1:1 | action v.body/g2/q3/q3.summary/p1 pick:3:1" and status == "wait", ev)

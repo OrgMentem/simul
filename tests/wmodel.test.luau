@@ -1136,6 +1136,9 @@ do
 	steps.agents[1].compact_server = false
 	check("the key changes when omp's server compaction answer changes alone", WModel.key(steps) ~= custom_key)
 	custom_key = WModel.key(steps)
+	steps.agents[1].compact_server, steps.agents[1].model_images = nil, false
+	check("a switch from no server compaction to no image support updates the roster", WModel.key(steps) ~= custom_key)
+	steps.agents[1].compact_server, steps.agents[1].model_images = false, nil
 	steps.agents[1].cold_plan = { "smolscan" }
 	check("the key changes when omp's cold step for the agent changes alone", WModel.key(steps) ~= custom_key)
 	steps.agents[1].compact_server, steps.agents[1].cold_plan = nil, nil

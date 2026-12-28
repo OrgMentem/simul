@@ -959,6 +959,10 @@ do
 	local reads = receipt_reads(world)
 	acks = tick(acks, ctx)
 	check("recall: a recalled send is never read again", receipt_reads(world) == reads)
+	local previous = identity(5, "working")
+	previous.session += 1
+	local stale = cycle(box({ rec("900.b1.5", "recall", { pane = 5, identity = previous, payload = { draft = "900.b1.9", text = "use the cache" } }) }), acks, ctx)
+	check("recall leaves identical text in a different session alone", ack_of(stale, "900.b1.5").status == "refused" and count(world, "recall", 5) == 1)
 	world.recall_fails = true
 	local refused = cycle(box({ rec("900.b1.4", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.9", text = "x" } }) }), acks, ctx)
 	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))

@@ -187,6 +187,12 @@ local step = Asks.act(ui, agent, "ask-pick", "7:4:you", "", TEXT)
 check("ask-pick on a step: its line by its words, and its pop-out closes (no step is in the asks' sequence)", step.text == "Say if it should archive last year's rules: go ahead, you do it" and ui.ask_pop == nil, step.text)
 local all = Asks.act(ui, agent, "ask-all", "7", "1. Give the account name for the rules: user", TEXT)
 local empty_all = Asks.act(ui, agent, "ask-all", "7", "1. Give the account name for the rules: ", TEXT)
+do
+	local head = "1. Give the account name for the rules: "
+	local both = Asks.act(ui, agent, "ask-all", "7", head .. "first\n" .. head .. "second", TEXT)
+	check("ask-all keeps both lines when the same request starts two lines",
+		string.find(both.text, head .. "first", 1, true) ~= nil and string.find(both.text, head .. "second", 1, true) ~= nil, both.text)
+end
 check("ask-all: a line you have not written yet gets your call too", string.find(empty_all.text, "1. Give the account name for the rules: your call, go with what you recommend", 1, true) ~= nil, empty_all.text)
 check("ask-all: your call on every ask with no answer; the steps keep none, your words stay",
 	string.find(all.text, "1. Give the account name for the rules: user", 1, true) ~= nil
@@ -205,6 +211,9 @@ do
 	local read = Asks.read(Asks.items(recommended), choice.text :: string)
 	check("ask-all: a recommended yes on an inform request keeps its answer identity",
 		choice.text == "1. Confirm the source: yes" and read[1] == "yes" and read[2] == nil, read[1])
+	local turn = Asks.turn_key(recommended)
+	recommended.reason.requests[1].recommended = "no"
+	check("a changed bulk answer invalidates an earlier tap", Asks.turn_key(recommended) ~= turn)
 end
 
 -- The open card ------------------------------------------------------------------------
@@ -254,7 +263,7 @@ Asks.act(ctx.ui, agent, "ask-tray", "7", "", TEXT)
 local tray = VAsks.tray(ctx, agent)
 check("tray: the ask button shows a tray a mark opened", not Fake.has_class(tray, "is-folded") and not Fake.has_class(tray, "is-auto"))
 check("tray: next and your call on all at its foot, no head row or Optional", Fake.act(Fake.by_key(Fake.by_key(tray, "foot"), "next")) == "ask-next=7"
-	and Fake.act(Fake.by_key(Fake.by_key(tray, "foot"), "all")) == "ask-all=7" and Fake.by_key(tray, "head") == nil and string.find(Fake.text(tray), "Optional", 1, true) == nil)
+	and Fake.act(Fake.by_key(Fake.by_key(tray, "foot"), "all")) == "ask-all=7:" .. Asks.turn_key(agent) and Fake.by_key(tray, "head") == nil and string.find(Fake.text(tray), "Optional", 1, true) == nil)
 Asks.act(ctx.ui, agent, "ask-tray", "7", "", TEXT)
 check("tray: the ask button folds a shown tray", Fake.has_class(VAsks.tray(ctx, agent), "is-folded"))
 Asks.act(ctx.ui, agent, "ask-open", "7:3", "", TEXT)

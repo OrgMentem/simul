@@ -33,6 +33,8 @@ function Cases.run()
 					out ..= '@@ [quick] {"panes":[{"pane":8,"title":"Q","cwd":"/w/app","omp_session_file":"/s/q.jsonl"}]}\n'
 				elseif argv[i] ~= "2" then
 					out ..= "@@- [" .. argv[i] .. "]\n"
+				elseif probe == "incomplete" then
+					out ..= "@@ [2] {}\n"
 				elseif probe == "panes" then
 					out ..= "@@ [2] " .. row .. "\n"
 				elseif probe == "none" then
@@ -68,6 +70,9 @@ function Cases.run()
 	check("its agent has its row once it answers", kept() ~= nil and kept().window == "2" and kept().stale == nil)
 
 	local answered = H.time()
+	probe = "incomplete"
+	run(330000)
+	check("an answer without a pane list cannot close an agent", kept() ~= nil and kept().stale ~= nil and closed_rows() == 0)
 	probe = "fails"
 	run(330000)
 	local held = kept()

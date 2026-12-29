@@ -97,7 +97,7 @@ local function scenario(R, focus, drag)
 	if drag then
 		local st = V.new()
 		st.path, st.box, st.pin = C.path_card("needs", 101), "body-105", true
-		r.ui.history = { shown = 105, cards = { [105] = st } }
+		r.ui.history = { shown = 105, cards = { [105] = st }, spots = {} }
 		scroll(1400)
 		local moving = { [101] = { lane = "needs", till = H.clock + 1000 } }
 		check("your own action can still move the card" .. tag,

@@ -292,7 +292,10 @@ See [Simul keys](keys.md) for lane navigation and
   navigation. If the selected lane empties, card movement needs a lane change.
 - See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)
   for the phone's menu height limit.
-- Reloading Simul can clear your scroll position and selection outside fields.
+- Reloading Simul can clear your selection outside fields. An omp conversation
+  goes back to where you stopped reading; other scroll positions start again.
+- A card goes back to your place in the conversation to about half a line. If
+  the card has another width than when you left it, the place is approximate.
 - Press Return only once to jump to an agent. After the jump, the agent's
   pane takes further presses, which can send a draft.
 - Simul counts a lane change as yours only if it is the agent's first

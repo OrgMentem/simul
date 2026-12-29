@@ -109,6 +109,9 @@
 		& > .ar-hist-turn { position: relative; padding-bottom: 22px; pointer-events: auto; &.is-own { padding-bottom: 8px; } &.is-work { gap: 2px; padding-bottom: 22px; font-size: 13px; } }
 	}
 	& .ar-hist-turn { display: flex; flex-direction: column; flex: none; gap: 6px; min-width: 0; }
+	/* Tern lays out Markdown far from view by an estimate. A place in the text is
+	   a distance from its top, so every block here has its own height. */
+	& .ar-hist-e .md > *, & .ar-hist-e .md :is(li, .md-lines) { content-visibility: visible !important; }
 	& .ar-hist-reply { flex: none; min-width: 0; margin-top: 4px; }
 	& .ar-hist-work { flex: none; min-width: 0; font-size: 13px; }
 	& .ar-hist-images { font: 12px/16px var(--sans); color: var(--t3); }

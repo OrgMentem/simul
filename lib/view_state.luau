@@ -1,7 +1,8 @@
 --!strict
 -- The block owns these choices, not the window VM. Keep them in block save,
--- beside the existing draft/outbox recovery. Renderer-owned scroll offsets and
--- context menus are not exposed by Tern 0.9.12 and cannot be saved here.
+-- beside the existing draft/outbox recovery. Tern keeps scroll offsets and
+-- context menus to itself; a conversation's place goes by its turns
+-- (lib/v_history.luau `Spot`).
 local Drafts = require("./form_drafts")
 local ViewState = {}
 
@@ -60,7 +61,8 @@ end
 -- `rows`: the settings rows' layout (lib/v_sheets.luau `Sheets.layout`),
 -- kept with an open settings sheet. An open session explorer keeps its
 -- selection as its session's file (`sel_file`, lib/v_sessions.luau `sync`).
-function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
+-- `agents`: the list's, nil before there is one.
+function ViewState.dump(ui: any, past: any?, state: State?, rows: string?, agents: { any }?): any
 	local choices: any = {}
 	for name, kind in FIELDS do
 		if type(ui[name]) == kind then choices[name] = copy(ui[name]) end
@@ -113,7 +115,8 @@ function ViewState.dump(ui: any, past: any?, state: State?, rows: string?): any
 			if cursor_cwd == cwd then break end
 		end
 	end
-	return { schema = SCHEMA, choices = choices, selections = selections, cursor_cwd = cursor_cwd,
+	-- The places in the cards' conversations: the new block's boxes start at their top.
+	return { schema = SCHEMA, choices = choices, selections = selections, cursor_cwd = cursor_cwd, reading = require("./v_history").dump(ui, agents),
 		prompt_shown = if state ~= nil then state.prompt_shown else nil }
 end
 
@@ -231,6 +234,7 @@ function ViewState.restore(raw: any, ui: any, rows: string?): State
 			end
 		end
 	end
+	require("./v_history").restore(ui, raw.reading)
 	state.restored, state.pending = true, true
 	state.cursor_file = ui.cursor_file
 	state.cursor_cwd = if type(raw.cursor_cwd) == "string" then raw.cursor_cwd else nil

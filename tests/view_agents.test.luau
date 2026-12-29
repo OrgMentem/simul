@@ -3368,7 +3368,7 @@ do
 	local lamps = Fake.by_class(Fake.by_class(tree, "ar-crew-heading")[1], "ar-crew-dot")
 	check("the crew header has a lamp per worker in its own lane, and no pointer row elsewhere", #lamps == 2
 		and #Fake.by_class(tree, "ar-crew-pointer") == 0)
-	-- A big crew's lamps: one per worker up to 12, then one per state.
+	-- A crew's lamps: a grid of one dot per worker up to 12, then one per state.
 	do
 		local function lamps_of(specs: { { any } }): any
 			local agents, members, needs = { root }, { root.pane }, {}
@@ -3384,24 +3384,33 @@ do
 		end
 		local WORKS, WAITS, IDLE = { "working", "working" }, { "working", "idle" }, { "idle", "idle" }
 		local DONE, ASKS = { "needs", "idle", { kind = "done" } }, { "needs", "idle", { kind = "question" } }
-		local twelve = {}
-		for i = 1, 12 do twelve[i] = WORKS end
-		local each = lamps_of(twelve)
-		check("a crew of 12 workers has a lamp per worker and their count", #Fake.by_class(each, "ar-crew-dot") == 12
-			and #Fake.by_class(each, "ar-crew-state") == 0 and Fake.text(Fake.by_class(each, "ar-crew-n")[1]) == "12")
-		table.insert(twelve, WORKS)
-		local alike = Fake.by_class(lamps_of(twelve), "ar-crew-state")
-		check("13 workers in one state share one lamp with their count", #alike == 1 and Fake.text(alike[1]) == "13")
+		local function columns_of(tree: any): string
+			local grid = Fake.by_class(tree, "ar-crew-grid")[1]
+			return if grid ~= nil then string.match(grid.p.class, "is%-w(%d)") or "?" else "none"
+		end
+		local crew, bad, widths = {}, {}, {}
+		for n = 1, 12 do
+			crew[n] = WORKS
+			local each = lamps_of(crew)
+			if #Fake.by_class(each, "ar-crew-dot") ~= n or #Fake.by_class(each, "ar-crew-state") > 0 or Fake.text(each) ~= "" then table.insert(bad, n) end
+			table.insert(widths, columns_of(each))
+		end
+		check("a crew of 1 to 12 workers has a dot per worker and no number", #bad == 0, table.concat(bad, " "))
+		check("the dots grow as squares, then to three rows of four", table.concat(widths) == "122233333444", table.concat(widths))
+		local asks = lamps_of({ WORKS, DONE, IDLE, ASKS })
+		check("workers that need you are dots too, before the others", #Fake.by_class(asks, "is-kind") == 0
+			and #Fake.by_class(asks, "is-needs") == 2 and string.find(Fake.by_class(asks, "ar-crew-dot")[2].p.class, "is-needs", 1, true) ~= nil)
+		table.insert(crew, WORKS)
+		local alike = Fake.by_class(lamps_of(crew), "ar-crew-state")
+		check("13 workers in one state share one dot with their count", #alike == 1 and Fake.text(alike[1]) == "13")
 		local mixed = lamps_of({ IDLE, WAITS, WORKS, WORKS, ASKS, WORKS, DONE, WORKS, WORKS, WORKS, DONE, WORKS, WORKS, IDLE })
 		local texts, titles = {}, {}
 		for _, state in Fake.by_class(mixed, "ar-crew-state") do
 			table.insert(texts, Fake.text(state))
 			table.insert(titles, state.p.title)
 		end
-		check("a big mixed crew's lamps: each kind that needs you in queue order, working, waiting, idle; no count of one",
-			table.concat(texts, "|") == "|2|8||2" and #Fake.by_class(mixed, "ar-crew-n") == 0)
-		check("a state's lamp names its workers", titles[5] == "T1: idle\nT14: idle"
-			and titles[4] == "T2: waiting on another agent")
+		check("a big mixed crew's dots: needs you, working, waiting, idle; no count of one", table.concat(texts, "|") == "3|8||2", table.concat(texts, "|"))
+		check("a state's dot names its workers", titles[4] == "T1: idle\nT14: idle" and titles[3] == "T2: waiting on another agent")
 	end
 	Crew.choose(ctx.ui, ctx.list, 106, 106)
 	check("choosing the root opens the crew and selects it", ctx.ui.open == 106 and ctx.ui.lane == "needs" and ctx.ui.crew_active == 106)

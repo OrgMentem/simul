@@ -519,7 +519,6 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	box-sizing: border-box;
 	border-radius: 3px;
 	background: var(--t3);
-	&.is-needs { background: var(--warn); }
 	&.is-parked { background: none; border: 1px dashed var(--t3); }
 }
 .ar-pdots-more { flex: none; font-size: 9px; line-height: 6px; color: var(--t3); }

@@ -476,46 +476,52 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	return Card.finish(ctx, root, kids, class, place, nil, main, heading, wake, whole)
 end
 
--- The most workers whose marks the header draws one by one: three rows of
--- four (cards.css `.ar-crew-marks`).
-local MARKS_MAX = 12
--- The order of the lanes' marks past that, after those that need you.
-local STATES = { "is-working", "is-waits", "is-idle" }
+-- The most workers whose dots the header draws one by one: three rows of four
+-- (cards.css `.ar-crew-grid`).
+local DOTS_MAX = 12
+-- The order of the states' dots past that.
+local STATES = { "is-needs", "is-working", "is-waits", "is-idle" }
 
--- One mark per state, with how many workers share it when more than one:
--- first each kind that needs you, in queue order, then the lanes. A mark's
--- title names its workers.
-local function state_marks(workers: { C.Agent }, palette: string?, said: (C.Agent) -> string): { any }
-	local groups: { [string]: { C.Agent } }, order = {}, {}
+-- A worker's dot: its lane alone. One that needs you is orange, as a project's
+-- dot is, without its kind's icon: marks of one size and centre make a grid
+-- that reads as one shape. The kind is in the title, the card and the tabs.
+local function dot(member: C.Agent, key: string, title: string?): any
+	local class = if member.lane == "needs" then "is-needs" else U.lane_class(member.lane, member)
+	return U.el("span", { key = key, class = "ar-crew-dot " .. class, title = title })
+end
+
+-- One dot per state, with how many workers share it when more than one. A
+-- dot's title names its workers.
+local function state_marks(workers: { C.Agent }, said: (C.Agent) -> string): { any }
+	local groups: { [string]: { C.Agent } } = {}
 	for _, member in workers do
-		local look = U.lane_look(member.lane, member, palette)
-		if groups[look] == nil then
-			groups[look] = {}
-			if member.lane == "needs" then table.insert(order, look) end
-		end
+		local look = if member.lane == "needs" then "is-needs" else U.lane_class(member.lane, member)
+		groups[look] = groups[look] or {}
 		table.insert(groups[look], member)
 	end
-	for _, look in STATES do
-		if groups[look] ~= nil then table.insert(order, look) end
-	end
 	local out = {}
-	for _, look in order do
+	for _, look in STATES do
 		local group, lines = groups[look], {}
+		if group == nil then continue end
 		for _, member in group do table.insert(lines, said(member)) end
-		local first = group[1]
-		local parts = { U.lane_mark(first.lane, first, palette, "ar-crew-dot", "mark") }
+		local parts = { dot(group[1], "mark") }
 		if #group > 1 then table.insert(parts, U.text("ar-crew-state-n", tostring(#group), "n")) end
 		table.insert(out, U.el("span", { key = look, class = "ar-crew-state", title = table.concat(lines, "\n") }, parts))
 	end
 	return out
 end
 
--- The crew header's right end: a mark per worker (U.lane_mark: its lane's
--- dot, or the kind's icon of one that needs you, its reason in the title),
--- and their count; past MARKS_MAX workers, a mark per state with its own
--- count (state_marks). On an open card these toggle the member list.
+-- The dots' columns: the grid grows as a square (2 by 2, 3 by 3), then to
+-- four columns, and fills row by row from the left, so only its last row can
+-- be short.
+local function columns(n: number): number
+	return if n < 2 then 1 elseif n < 5 then 2 elseif n < 10 then 3 else 4
+end
+
+-- The crew header's right end: a dot per worker, those that need you first;
+-- past DOTS_MAX workers, a dot per state with its count (state_marks). The
+-- total is in the tooltip. On an open card these toggle the member list.
 function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, picked: number?): any
-	local palette = ctx.settings.palette
 	local workers: { C.Agent }, policies, failed = {}, nil, false
 	for _, pane in Crew.order(crew) do
 		local member = Crew.agent(ctx.list, pane)
@@ -536,17 +542,15 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 	end
 	local n = #crew.members - 1
 	local kids: { any }? = nil
-	if #workers > MARKS_MAX then
-		kids = { U.el("span", { key = "marks", class = "ar-crew-marks is-states" }, state_marks(workers, palette, said)) }
-	elseif n > 0 then
-		local marks = {}
-		for _, member in workers do
-			table.insert(marks, U.lane_mark(member.lane, member, palette, "ar-crew-dot", "d" .. member.pane, said(member)))
-		end
-		kids = { U.el("span", { key = "marks", class = "ar-crew-marks" }, marks), U.text("ar-crew-n", tostring(n), "n") }
+	if #workers > DOTS_MAX then
+		kids = { U.el("span", { key = "marks", class = "ar-crew-marks" }, state_marks(workers, said)) }
+	elseif #workers > 0 then
+		local dots = {}
+		for _, member in workers do table.insert(dots, dot(member, "d" .. member.pane, said(member))) end
+		kids = { U.el("span", { key = "dots", class = "ar-crew-grid is-w" .. columns(#dots) }, dots) }
 	end
 	local out = {}
-	-- Every worker closing (the undo time): no lamps and no count.
+	-- Every worker closing (the undo time): no lamps.
 	if kids ~= nil then
 		table.insert(out, U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids))
 	end

@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.503.6
+
+- The dots in a crew's header are easier to count. Each worker is one dot of the same size, in rows that fill from the left, at most three rows of four. A worker that needs you is an orange dot at the start, and its tooltip, tab and row in the member list say why. The header no longer repeats the number of workers; it is in the tooltip.
+- A crew of 13 or more workers shows one dot per state with its count, and all workers that need you share one.
+
 ## Changes in 0.503.5
 
 - In the new-agent form, the chip that offers images from the inbox is now inside the message, at its right edge, as in a reply. On a phone, the model has more room in the row of buttons.

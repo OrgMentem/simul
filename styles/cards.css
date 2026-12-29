@@ -516,21 +516,11 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
    response and let it go again. The menu (Card.hold_text) still opens. */
 html.tn-phone .ar-app {
 	& [data-role=ar-card-text] :is(.sf-holds,.sf-md .md .code) { -stencil-hold:none; }
-	/* An open card's header holds the card's menu itself, so it presses in alone
-	   and the darker card showed at its sides and top. Its band runs on past it, as
-	   a shadow the card clips, so only what is on the band moves. The cache line
-	   lies over that shadow and hides it with the card's own colour. The fade under
-	   the header runs on past it too. */
-	& .ar-card.is-open:not(.is-parked) {
-		& > .ar-card-main > :is(.ar-card-head,.ar-crew-heading),
-		&.is-idle > .ar-card-main.is-row { box-shadow:0 -16px 0 16px var(--_h); }
-		& > .ar-card-main::after { left:-16px; right:-16px; }
-		& > .ar-card-cache.ar-card-cache { z-index:4; background:var(--_a); }
-		&.is-idle > .ar-card-cache.ar-card-cache { background:color-mix(in srgb, var(--t1) 6%, var(--_a)); }
-	}
-	/* A project card, and a closed card whose parts hold its menu (it shows a text
-	   field, Card.closed_menu), press in whole, as every other closed card does. */
-	& :is(.ar-pbox,.ar-card:not(.is-open)):has(> .sf-holds) {
+	/* A project card, an open card and a closed card with a text field
+	   (Card.closed_menu) hold their menu on their parts. The menu is about the
+	   whole card, so it presses in whole, as every other closed card does. What
+	   has a menu of its own (a crew's tab) still presses in alone. */
+	& :is(.ar-pbox,.ar-card):has(> .sf-holds) {
 		-stencil-hold:var(--tp-hold-wide, 0.97);
 		& > :not(.sf-holds) { -stencil-hold:none; }
 		& > .ar-phead.sf-holds, &.ar-card > .sf-holds { -stencil-hold:auto; }

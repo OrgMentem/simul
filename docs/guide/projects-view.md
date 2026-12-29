@@ -19,8 +19,9 @@ In the [**Agents** layer's sheet](project-layers.md#place-a-layer-and-shape-its-
 **Row** gives each agent a line. You can use both. **Idle** includes parked
 agents.
 
-- A warning-coloured dot means the agent waits for your answer. A green dot
-  means it is done and asks for nothing. Both are in **Needs you**. While the agent works,
+- A warning-coloured dot means the agent needs you: it waits for an answer, it
+  failed, or Simul does not know yet why it stopped. A green dot means it is
+  done and asks for nothing. Both are in **Needs you**. While the agent works,
   its dot takes Tern's colour for running work. A solid ring in the same
   colour means it only waits: for a busy agent, a subagent, a job or a reply.
 - A grey dot means idle, and a dashed ring means parked. A count after

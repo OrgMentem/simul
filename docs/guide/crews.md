@@ -21,8 +21,8 @@ The header starts with the lead's project mark, as the lead's own card
 does, with a badge for the lead's reason. A star on the mark stands for the
 whole crew: it moves while any member works, and stands still and dim when
 the members only wait. The dots at the right end show the workers, at most three
-rows of four. A warning-coloured dot means the worker waits for your answer, and
-a green dot means it is done. The other dots mean what they do in
+rows of four. A warning-coloured dot means the worker needs you, and a green dot
+means it is done and asks for nothing. The other dots mean what they do in
 [Projects](projects-view.md). With more than 12 workers, the header shows one
 dot for each state, with the number of workers in that state if there is
 more than one. Point at a dot to see the names.

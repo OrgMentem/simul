@@ -296,6 +296,9 @@ See [Simul keys](keys.md) for lane navigation and
   goes back to where you stopped reading; other scroll positions start again.
 - A card goes back to your place in the conversation to about half a line. If
   the card has another width than when you left it, the place is approximate.
+  So is the first return after you install Simul or change the font size.
+  Just after Simul reloads, the card can take back a scroll that you make in
+  the moment it goes to your place.
 - Press Return only once to jump to an agent. After the jump, the agent's
   pane takes further presses, which can send a draft.
 - Simul counts a lane change as yours only if it is the agent's first

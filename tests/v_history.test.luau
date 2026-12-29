@@ -1749,14 +1749,13 @@ do
 	check("a card whose box is gone draws the same turns and scrolls to your place in the first draw",
 		c.ui.history.cards[7].first == first and #c.lines == 1 and c.lines[1] == 60, c.lines[1])
 	c.scroll(60 * PX, 4000)
-	check("its report tells how high a line is, and the rest of the way follows", c.lines[2] == 13 and math.abs(c.ui.history.line - PX) < 0.01, c.lines[2])
-	c.scroll(73 * PX, 4000)
-	check("then it is there, and keeps the scroll to you", goal(c) == nil and #c.lines == 2)
+	check("one report does not tell a line from a drag: nothing corrects it", #c.lines == 1 and goal(c) == nil)
+	c.scroll(1200, 4000)
 	leave(c)
 	c.lines = {}
 	c.draw()
 	c.scroll(73 * PX, 4000)
-	check("the next time one scroll is enough", #c.lines == 1 and c.lines[1] == 73 and goal(c) == nil)
+	check("the next time it goes there in one scroll", #c.lines == 1 and c.lines[1] == 73 and goal(c) == nil, c.lines[1])
 
 	-- A load of the plugin: the new block has only what was saved.
 	local saved = V.dump(c.ui, { { pane = 7 } })
@@ -1768,6 +1767,105 @@ do
 	local bad = card("LEDGER", ledger)
 	V.restore(bad.ui, { spots = { x = {}, ["7"] = { session = "s1" }, ["8"] = 4 } })
 	check("a saved place that does not read is none", next(bad.ui.history.spots) == nil)
+
+	local first_box = again.body.p.key
+	clock += 701
+	again.draw()
+	again.draw()
+	check("no report after a load: it asks again, in a new box", #again.lines == 2 and again.lines[2] == 73 and again.body.p.key ~= first_box, #again.lines)
+	again.scroll(73 * PX, 4000)
+	clock += 5000
+	again.draw()
+	check("until one comes", #again.lines == 2 and goal(again) == nil)
+	timers = {}
+	-- A step of the clock, with the timers that are due.
+	local function pass(wait)
+		clock += wait
+		local due = timers
+		timers = {}
+		for _, one in due do
+			if one.at <= clock then one.fn() else table.insert(timers, one) end
+		end
+	end
+	local lost = counted(card("LEDGER", ledger))
+	V.restore(lost.ui, saved)
+	lost.draw()
+	for _ = 1, 8 do pass(750) end
+	local boxes, tries = lost.body.p.key, #lost.lines
+	check("it asks a few times in a new box", tries >= 4 and tries <= 6, tries)
+	for _ = 1, 100 do pass(2000) end
+	check("with one timer at a time", #timers <= 2, #timers)
+	check("then, on a hidden tab, for as long as it takes, always from the top of a box",
+		lost.body.p.key ~= boxes and #lost.lines >= tries + 30 and lost.lines[#lost.lines] == 73 and goal(lost) ~= nil and lost.ui.history.spots[7].top == saved.spots["7"].top, #lost.lines - tries)
+	lost.path = "lane9.card7"
+	lost.draw()
+	tries = #lost.lines
+	for _ = 1, 20 do pass(1000) end
+	check("also when the card changes lanes there", goal(lost) ~= nil and #lost.lines > tries + 4)
+	local away_hands = lost.hands()
+	away_hands.agent = nil
+	V.after(away_hands)
+	tries = #lost.lines
+	lost.draw()
+	for _ = 1, 10 do pass(1000) end
+	check("and when you come back to it", #lost.lines > tries)
+	lost.scroll(73 * PX, 4000)
+	tries = #lost.lines
+	pass(2000)
+	pass(2000)
+	check("until it is there", goal(lost) == nil and #lost.lines == tries)
+	timers = {}
+	local left_alone = counted(card("LEDGER", ledger))
+	V.restore(left_alone.ui, saved)
+	left_alone.draw()
+	for _ = 1, 12 do pass(750) end
+	V.release_step(left_alone.ui, 7)
+	tries = #left_alone.lines
+	for _ = 1, 5 do pass(2000) end
+	check("or you press a key there", goal(left_alone) == nil and #left_alone.lines == tries)
+	timers = {}
+	-- The same for the turn of a step, whose scroll is a snap.
+	local source_of = card("LEDGER", ledger)
+	source_of.draw()
+	source_of.settle()
+	source_of.act("hist-to", "7:10")
+	local step = V.dump(source_of.ui, nil)
+	timers = {}
+	local function loaded_step()
+		local one = card("LEDGER", ledger)
+		V.restore(one.ui, step)
+		one.draw()
+		return one
+	end
+	local snap = loaded_step()
+	local snap_box = snap.body.p.key
+	pass(730)
+	pass(1)
+	check("a step's turn is asked for again too", snap.ui.history.cards[7].at == 10 and snap.body.p.key ~= snap_box and #snap.scrolls >= 2)
+	snap.scroll(1100, 4000)
+	snap_box = snap.body.p.key
+	pass(730)
+	pass(1)
+	check("until it reports", snap.body.p.key == snap_box)
+	local listed_step = loaded_step()
+	listed_step.act("hist-list", "7:10")
+	snap_box = listed_step.body.p.key
+	pass(730)
+	pass(1)
+	pass(2001)
+	check("or you open the list", listed_step.body.p.key == snap_box and goal(listed_step) == nil)
+	local new_step = loaded_step()
+	new_step.live = table.clone(new_step.live)
+	new_step.live.text = "Another reply. " .. new_step.live.text
+	new_step.draw()
+	check("and a new reply opens at rest", goal(new_step) == nil and Fake.has_class(began(new_step.body)[1], "ar-hist-mine"))
+	local pressed_step = loaded_step()
+	snap_box = pressed_step.body.p.key
+	V.release_step(pressed_step.ui, 7)
+	pass(730)
+	pass(1)
+	check("or you press a key", pressed_step.body.p.key == snap_box)
+	timers = {}
 
 	-- Another lane while it is open.
 	c.lines = {}
@@ -1833,6 +1931,49 @@ do
 	check("a turn that still runs keeps your place in it", busy.lines[1] == 60 or busy.lines[1] == 73, busy.lines[1])
 	busy.scroll(busy.lines[1] * PX, 4000)
 	leave(busy)
+	local answered = table.clone(busy.live)
+	answered.answers, answered.answers_at = { { question = "Which?", answer = "The first" } }, NOW - 5
+	local replied = counted(card("LEDGER", busy.live))
+	V.restore(replied.ui, V.dump(busy.ui, nil))
+	running(replied, true)
+	replied.live = answered
+	replied.draw()
+	check("after your answer elsewhere the card follows the turn again", goal(replied) == nil and #replied.lines == 0, #replied.lines)
+	timers = {}
+	local function resumes(change)
+		local one = counted(card("LEDGER", answered))
+		running(one, true)
+		one.draw()
+		one.settle()
+		one.ui.history.cards[7].rest = 3500
+		one.scroll(1200, 4000)
+		local next_one = counted(card("LEDGER", table.clone(answered)))
+		V.restore(next_one.ui, V.dump(one.ui, nil))
+		running(next_one, true)
+		change(next_one)
+		next_one.draw()
+		timers = {}
+		return #next_one.lines == 1
+	end
+	check("an unchanged running turn keeps its place", resumes(function() end))
+	check("not after another answer a moment later", not resumes(function(one)
+		one.live.answers, one.live.answers_at = { { question = "Which?", answer = "The second" } }, NOW - 4.25
+	end))
+	check("nor once its first steps were dropped", not resumes(function(one)
+		local detail = one.detail
+		one.detail = function()
+			local d = detail()
+			d.stream.omitted = 20
+			return d
+		end
+	end))
+	local retried = counted(reading(busy.live))
+	leave(retried)
+	retried.lines = {}
+	running(retried, true)
+	retried.draw()
+	check("an agent that works again under the same prompt is followed", goal(retried) == nil and #retried.lines == 0, #retried.lines)
+	timers = {}
 	busy.lines = {}
 	running(busy, false)
 	busy.draw()
@@ -1874,11 +2015,294 @@ do
 	dragged.scroll(3700, 4000)
 	check("nor one to the end", #dragged.lines == 1 and goal(dragged) == nil)
 	leave(dragged)
-	dragged.ui.history.spots[7].top, dragged.ui.history.line, dragged.lines = 1000, nil, {}
+	dragged.ui.history.spots[7].top, dragged.ui.history.spots[7].wide, dragged.ui.history.line, dragged.lines = 1000, 250, 20, {}
 	dragged.draw()
-	dragged.scroll(800, 4000)
-	dragged.scroll(1400, 4000)
+	dragged.scroll(1000, 2000)
+	check("in a box of another width it goes on to the same share of the text", dragged.lines[2] == -25, dragged.lines[2])
+	dragged.scroll(1400, 2000)
 	check("nor one during the rest of the way", #dragged.lines == 2 and goal(dragged) == nil, #dragged.lines)
+
+	-- The first return, with no line known.
+	local fresh = counted(reading())
+	leave(fresh)
+	fresh.ui.history.line, fresh.ui.history.near = nil, nil
+	fresh.draw()
+	fresh.scroll(1080, 4000)
+	check("nor one on the first return", #fresh.lines == 1 and goal(fresh) == nil and fresh.ui.history.spots[7].top == 1080)
+	local known = counted(reading())
+	leave(known)
+	known.ui.history.line, known.ui.history.near = PX, PX
+	known.draw()
+	known.scroll(1300, 4000)
+	check("a drag leaves the known line as it is", known.ui.history.line == PX and goal(known) == nil)
+
+	-- Another font: the first return is short, the next one exact.
+	local font = counted(reading(nil, 2400))
+	font.ui.history.line, font.ui.history.near = 20, 20
+	leave(font)
+	font.lines = {}
+	font.draw()
+	font.scroll(120 * PX, 4000)
+	font.scroll(2400, 4000)
+	leave(font)
+	font.lines = {}
+	font.draw()
+	font.scroll(font.lines[1] * PX, 4000)
+	check("after another font the second return is exact", font.lines[1] == 145 and font.ui.history.line == PX, font.lines[1])
+	-- After a drag, the known height still corrects.
+	font.ui.history.near, font.ui.history.doubt = 18, true
+	leave(font)
+	font.lines = {}
+	font.draw()
+	font.scroll(font.lines[1] * PX, 4000)
+	check("after a drag the known line height counts again", font.lines[2] ~= nil and font.lines[1] + font.lines[2] == 145 and font.ui.history.doubt == nil, font.lines[2])
+
+	-- A reply that comes while the card still waits.
+	local mid = counted(reading())
+	mid.act("hist-fold", "7:5.2w")
+	mid.scroll(1200, 4000)
+	mid.ui.history.spots[7].pending = nil
+	leave(mid)
+	mid.lines, mid.now = {}, NOW + 4 * 86400
+	mid.draw()
+	check("it waits for the open steps", goal(mid) ~= nil and goal(mid).drawn == true and #mid.lines == 0)
+	mid.live = table.clone(mid.live)
+	mid.live.text = "Another reply. " .. mid.live.text
+	mid.draw()
+	check("a reply that comes meanwhile opens at rest", at_rest(mid))
+
+	local after = counted(reading())
+	leave(after)
+	after.draw()
+	local sent_to = after.body.p.key
+	after.live = table.clone(after.live)
+	after.live.text = "Another reply. " .. after.live.text
+	after.lines = {}
+	after.draw()
+	check("so does one that comes after the scroll was sent", at_rest(after) and after.body.p.key ~= sent_to)
+
+	-- Steps that came after the last report join once the card is at its place.
+	local slow = counted(reading())
+	slow.act("hist-fold", "7:6.2w")
+	slow.now = NOW + 5 * 86400
+	slow.draw()
+	local reads = slow.ui.history.cards[7].reads
+	local wait_id = next(reads)
+	reads[wait_id].items = nil
+	slow.scroll(1200, 4000)
+	reads[wait_id].items = { { k = "call", id = "x", name = "read", target = "held.ts" } }
+	slow.draw()
+	leave(slow)
+	slow.ui.history.line, slow.ui.history.near, slow.lines = PX, PX, {}
+	slow.draw()
+	check("the place counts in the text without them", slow.lines[1] == 73 and has(slow.body, "Reading the steps") and next(slow.ui.history.cards[7].reads) == nil, slow.lines[1])
+	slow.scroll(73 * PX, 4000)
+	check("then they are read", goal(slow) == nil and (next(slow.ui.history.cards[7].reads) ~= nil))
+	check("and the place still counts without them", slow.ui.history.spots[7].pending ~= nil)
+	timers = {}
+
+	-- The parts of the text are as they were at the report.
+	local parts_of = counted(card("LEDGER", ledger))
+	parts_of.draw()
+	parts_of.settle()
+	local half
+	for i, group in parts_of.ui.history.cards[7].old do
+		if #group.after > 0 then half = i end
+	end
+	parts_of.act("hist-to", "7:" .. half .. ".5")
+	parts_of.settle()
+	parts_of.scroll(900, 4000)
+	parts_of.scroll(1160, 4000)
+	local as_drawn = parts_of.ui.history.cards[7].first
+	leave(parts_of)
+	parts_of.draw()
+	local back = parts_of.ui.history.cards[7]
+	check("a place after a step comes back in a text that begins where it did", back.from == half + 0.5 and back.first == as_drawn and goal(parts_of) ~= nil, back.from)
+	local before = counted(card("LEDGER", { prompt = "Pick one.", started = NOW - 60, text = LONG, answers = { { question = "Which?", answer = "The first" } }, answers_at = NOW - 40 }))
+	local session = before.source
+	before.source = nil
+	before.draw()
+	before.scroll(330, 1500)
+	leave(before)
+	before.source = session
+	before.draw()
+	check("your message that was not over the answers waits", goal(before) ~= nil and Fake.by_key(before.body, "own-message") == nil)
+	check("nor do the older turns count as joined", before.ui.history.cards[7].joined == nil)
+	before.scroll(before.lines[#before.lines] * 20, 1500)
+	before.settle()
+	check("and joins once the card is there", Fake.by_key(before.body, "own-message") ~= nil)
+
+	local bare = counted(card("LEDGER", before.live))
+	bare.draw()
+	bare.settle()
+	bare.scroll(1200, 4000)
+	check("it is part of the place where it was", bare.ui.history.spots[7].headed == true)
+	bare.ui.history.spots[7].headed = nil
+	leave(bare)
+	bare.draw()
+	check("and not where it was not read yet", goal(bare) ~= nil and Fake.by_key(bare.body, "own-message") == nil)
+
+	local page = counted(card("LEDGER", before.live))
+	page.draw()
+	page.settle()
+	local whole_page = V.JOIN
+	V.JOIN = 3
+	page.act("hist-to", "7:2")
+	page.scroll(300, 4000)
+	page.scroll(500, 4000)
+	check("on a page without it, it is not part of the place", page.ui.history.cards[7].upto ~= nil and page.ui.history.spots[7].headed == nil)
+	V.JOIN = whole_page
+
+	-- A line on from where a step went.
+	local on = card("LEDGER", ledger)
+	on.draw()
+	on.settle()
+	on.act("hist-to", "7:10")
+	on.scroll(1100, 4000)
+	check("a step that landed is its turn", on.ui.history.spots[7].turn ~= nil)
+	on.scroll(1116, 4000)
+	check("a line further is that line", on.ui.history.spots[7].turn == nil and on.ui.history.spots[7].top == 1116)
+
+	-- The newest reply to another agent.
+	local irc = { prompt = "Go on.", started = NOW - 30, text = LONG, irc = { id = "m9", from = "W1", label = "W1" } }
+	local function said(one, text)
+		one.live = table.clone(one.live)
+		one.live.text = text
+	end
+	local agents = counted(reading(irc))
+	check("another agent opened the newest turn", agents.ui.history.cards[7].own ~= nil and agents.ui.history.spots[7].live ~= nil)
+	leave(agents)
+	agents.draw()
+	check("the same reply to it keeps the place", goal(agents) ~= nil)
+	check("a new one opens at rest", (function()
+		local one = reopened(irc, function(one) said(one, "Another reply. " .. LONG) end)
+		return goal(one) == nil and #one.lines == 0
+	end)())
+
+	local pair = LONG .. "\n\nAa"
+	check("a reply with the same simple sum opens at rest", at_rest(reopened({ prompt = "Run it.", started = NOW - 60, text = pair }, function(one) said(one, LONG .. "\n\nBB") end)))
+	local old_save = reopened(nil, function(one)
+		local spot = one.ui.history.spots[7]
+		spot.said = string.match(spot.said, "^%d+:%d+")
+		spot.from, spot.live = nil, nil
+	end)
+	check("a place that 0.503.2 saved comes back", goal(old_save) ~= nil and #old_save.lines == 1)
+
+	-- It changes lanes while you read it.
+	local sender = counted(reading({ prompt = "Go on.", started = NOW - 60, text = LONG }))
+	sender.act("hist-to", "7:10")
+	sender.scroll(1100, 4000)
+	sender.scroll(1300, 4000)
+	sender.live = { prompt = "Go on again.", started = NOW - 10, text = LONG }
+	sender.source, sender.path = Turns.source("s1", "LEDGER", sender.live, NOW), "lane2.card7"
+	sender.lines = {}
+	sender.draw()
+	check("with a new message of yours the place goes", goal(sender) == nil and #sender.lines == 0)
+	local woken = counted(reading())
+	woken.live, woken.path, woken.lines = irc, "lane2.card7", {}
+	woken.source = Turns.source("s1", "LEDGER", ledger, NOW)
+	woken.source = table.clone(woken.source)
+	woken.source.index = table.clone(woken.source.index)
+	woken.draw()
+	check("with another agent's the place in an older turn stays", woken.ui.history.cards[7].own ~= nil and goal(woken) ~= nil and #woken.lines == 1, #woken.lines)
+
+	-- (The session has less of that reply than the card showed.)
+	local shows = counted(reading({ prompt = ledger.prompt, started = ledger.started, text = (ledger.text or LONG) .. "\n\nOnly the card has this line." }))
+	shows.live, shows.path, shows.source = irc, "lane2.card7", woken.source
+	shows.draw()
+	check("and the reply the card showed stays as it was", goal(shows) ~= nil and has(shows.body, "Only the card has this line."))
+	local newest = counted(reading(nil, 0))
+	newest.ui.history.cards[7].rest = 1200
+	newest.scroll(3000, 4000)
+	newest.live, newest.path, newest.lines, newest.source = irc, "lane2.card7", {}, woken.source
+	newest.draw()
+	check("one in your newest turn does not: its text is another one then", #newest.lines == 0 and goal(newest) == nil, #newest.lines)
+	local fork = counted(reading())
+	V.after(fork.hands(), nil, { p = {} }) -- (A page lies over it.)
+	fork.agent.omp_session, fork.lines = "s2", {}
+	fork.source = Turns.source("s2", "LEDGER", fork.live, NOW)
+	fork.draw()
+	check("a place does not go to another session with the same turns", goal(fork) == nil and #fork.lines == 0)
+
+	-- What other agents sent has to be read first.
+	local group = counted(card("ATLAS", atlas))
+	group.draw()
+	timers = {}
+	do
+		group.ui.history.cards[7].folded = 0
+		group.draw()
+		group.scroll(650, 4000)
+		leave(group)
+		group.lines = {}
+		-- A page for each turn; those of the other agents' are still to come.
+		local own_n = group.ui.history.cards[7].own.turn.n
+		local all_pages, some, list = {}, {}, {}
+		for n = 1, #group.source.index.turns do
+			local id = "one" .. n
+			all_pages[id] = {}
+			table.insert(list, { id = id, first = n, last = n, bytes = 1 })
+			for _, page in group.source.pages do
+				for _, unit in page do
+					if unit.n == n then table.insert(all_pages[id], unit) end
+				end
+			end
+			if n <= own_n then some[id] = all_pages[id] end
+		end
+		group.source = table.clone(group.source)
+		group.source.index = table.clone(group.source.index)
+		group.source.index.pages = list
+		group.source.pages, group.source.wanted, group.source.far = some, {}, { bad = {}, used = {} }
+		group.draw()
+		check("it waits for the messages of other agents", goal(group) ~= nil and #group.lines == 0, #group.lines)
+		timers = {}
+		group.source.pages = all_pages
+		group.draw()
+		check("and then goes there", #group.lines == 1, #group.lines)
+		timers = {}
+		local only = counted(card("ATLAS", atlas))
+		V.restore(only.ui, { line = PX, spots = { ["7"] = (function()
+			local spot = table.clone(group.ui.history.spots[7])
+			spot.over, spot.alone, spot.half = true, true, true
+			return spot
+		end)() } })
+		only.source = table.clone(group.source)
+		only.source.pages, only.source.wanted = table.clone(all_pages), {}
+		only.source.pages["one" .. own_n] = nil
+		only.draw()
+		check("a view of the agents alone does not wait for your turn", #only.lines == 1, #only.lines)
+		timers = {}
+	end
+
+	-- What a save can hold.
+	local function restores(change)
+		local ui = {}
+		local raw = { line = PX, spots = { ["7"] = table.clone(saved.spots["7"]) } }
+		change(raw.spots["7"], raw)
+		V.restore(ui, raw)
+		return next(ui.history.spots) ~= nil, ui.history
+	end
+	check("a whole place reads", (restores(function() end)))
+	for name, value in { open = "x", pending = { 4 }, top = 0 / 0, wide = "w", from = 3, live = { at = "x" }, half = 1 } :: { [string]: any } do
+		check("a place with a bad " .. name .. " does not", not restores(function(spot) spot[name] = value end))
+	end
+	check("a bad line is none", select(2, restores(function(_, raw) raw.line = 0 end)).line == nil)
+	local deep = counted(card("LEDGER", ledger))
+	V.restore(deep.ui, { line = 20, spots = { ["7"] = (function() local one = table.clone(saved.spots["7"]); one.top = 100000; return one end)() } })
+	deep.draw()
+	check("one frame has a limit", deep.lines[1] == 2000, deep.lines[1])
+	deep.scroll(40000, 200000)
+	check("and the next one goes on", deep.lines[2] == 2000, deep.lines[2])
+	local vast = counted(card("LEDGER", ledger))
+	V.restore(vast.ui, { line = 20, spots = { nan = saved.spots["7"], ["7"] = (function() local one = table.clone(saved.spots["7"]); one.top, one.content = 240000, 300000; return one end)() } })
+	vast.draw()
+	for n = 1, 6 do vast.scroll(40000 * n, 300000) end
+	check("however far that is", goal(vast) == nil and #vast.lines == 6, #vast.lines)
+	local many = {}
+	for pane = 1, 60 do many[tostring(pane)] = saved.spots["7"] end
+	local crowd = {}
+	V.restore(crowd, { spots = many })
+	V.dump(crowd, { { pane = 7 } })
+	check("places of agents that went do not pile up", next(crowd.history.spots) == 7 and next(crowd.history.spots, 7) == nil)
 
 	-- Your key and your press end the way to a place.
 	local keyed = reading()
@@ -1923,6 +2347,16 @@ do
 	check("a place at the top of a page needs no scroll", goal(top) == nil and top.ui.history.cards[7].first == 9)
 	top.settle()
 	check("and the turns before it join", top.ui.history.cards[7].first < 9, top.ui.history.cards[7].first)
+	leave(top)
+	top.draw()
+	check("it comes back there the next time too", top.ui.history.cards[7].first == 9 and top.ui.history.spots[7] ~= nil and top.ui.history.spots[7].top == 0)
+	top.settle()
+	top.act("hist-fold", "7:9.2w")
+	check("with the folds as they are now", table.find(top.ui.history.spots[7].open or {}, "9.2w") ~= nil)
+	top.act("hist-fold", "7:9.2w")
+	check("also when you close one", table.find(top.ui.history.spots[7].open or {}, "9.2w") == nil and top.ui.history.spots[7].top == 0)
+	top.scroll(700, 6000)
+	check("until you scroll", top.ui.history.spots[7].top == 700)
 
 	-- An open row of steps is read before the scroll.
 	local steps = counted(reading())

@@ -10784,7 +10784,8 @@ tern.block.define("roster", {
 			if box ~= nil and agent ~= nil and command.value ~= nil then
 				local path = card_path(roster, agent) .. box.suffix
 				local flash = roster.scroll_flash
-				local redraw = require("./lib/v_history").release_step(roster.ui, agent.pane)
+				local stepped = require("./lib/v_history").release_step(roster.ui, agent.pane)
+				local redraw = stepped
 				if flash == nil or flash.pane ~= agent.pane then
 					flash = { pane = agent.pane, until_ms = 0 }
 					roster.scroll_flash = flash
@@ -10793,6 +10794,10 @@ tern.block.define("roster", {
 				flash.until_ms = tern.now() + 1200
 				if redraw then cx:render() end
 				local ops: { any } = {}
+				-- Tern adds equal ops that it has not drawn yet. The other way first
+				-- keeps your key out of a scroll that Simul asked for (V.release_step).
+				local other = ({ ["line-down"] = "line-up", ["line-up"] = "line-down", ["page-down"] = "page-up", ["page-up"] = "page-down" })[command.value]
+				if stepped and other ~= nil then table.insert(ops, { "scroll", path, other }) end
 				for _ = 1, command.n or 1 do table.insert(ops, { "scroll", path, command.value }) end
 				cx:frame(ops)
 			end

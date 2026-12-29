@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.505.1
+
+- After Simul loads again, for example at an update, a card could stay at the start of its text instead of where you stopped reading. It now always goes back.
+- When a card goes back to its place, it no longer takes back a scroll you make at that moment.
+- A card goes back to the right line also after a jump to a turn, after steps you opened were read, and in a turn with messages from other agents. Places in such turns from before this version open at the start once.
+- A new reply to another agent, or one that arrives while the card is still on its way to your place, opens at its start.
+
 ## Changes in 0.505.0
 
 - See how much of each provider's quota is left: click or tap the left end of the open card's context line. Each ring shows the percent left, with a blue mark for the time left in its window. The ring of the card's own provider is highlighted, and a tap on a ring gives its reset time. The numbers come from `omp usage`.

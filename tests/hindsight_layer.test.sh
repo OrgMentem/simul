@@ -84,7 +84,8 @@ mkdir -p "$s/-junk" && mv "$s/-junk.jsonl" "$s/-junk/d.jsonl"
 
 # The bank. project:Big differs from Big's tag only in case; old's folder
 # is gone; alias has no folder but every memory also carries another tag;
-# live-only is live through the session store only.
+# live-only is live through the session store only. The answers give ages, and a
+# busy machine needs minutes for all the runs: no age is near its next step.
 data=$tmp/data.json
 jq -n --argjson now "$now" --arg w "$w" '
 	def iso($s): $s | todate | sub("Z$"; ".123456+00:00");
@@ -99,7 +100,7 @@ jq -n --argjson now "$now" --arg w "$w" '
 		{ id: "d2", session_id: "s-older", tags: ["project:simul"], updated_at: iso($now - 5 * 86400) },
 		{ id: "d3", session_id: "s-big", tags: ["project:big"], updated_at: iso($now - 20 * 86400) },
 		{ id: "d4", session_id: "s-app", tags: ["project:app"], updated_at: iso($now - 86400) },
-		{ id: "d5", session_id: "s-x", tags: ["project:live-only"], updated_at: iso($now - 600) },
+		{ id: "d5", session_id: "s-x", tags: ["project:live-only"], updated_at: iso($now - 3900) },
 		{ id: "d6", session_id: "s-long", tags: ["project:simul"], updated_at: iso($now - 11 * 86400) }],
 	exact: { "project:Big": 7, "project:old": 40, "project:alias": 0 },
 	models: [
@@ -237,7 +238,7 @@ echo "ok   two folders with one tag and different roots say so; every folder off
 
 jq -e '.totals == [
 	{ label: "Memories", value: "12.3k" },
-	{ label: "Last write", value: "10m ago" },
+	{ label: "Last write", value: "1h ago" },
 	{ label: "Failed, 24h", value: "2", tone: "bad", sub: "1 refresh mental model · 1 retain" },
 	{ label: "Queued", value: "3" },
 	{ label: "Lost tags", value: "2", tone: "warn", sub: "old 40 · Big 7" }]' "$out" >/dev/null \

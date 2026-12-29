@@ -9576,7 +9576,7 @@ local function dump(roster: Roster): any
 		focus = Search.Focus.dump(roster, tern.json.array),
 		-- The open session explorer's selection saves as its session's file
 		-- (lib/v_sessions.luau `sel_file`, on the sheet), not by index.
-		view_state = ViewState.dump(ui, Past.all(), roster.view_state, Sheets.layout()),
+		view_state = ViewState.dump(ui, Past.all(), roster.view_state, Sheets.layout(), if roster.list ~= nil then roster.list.agents else nil),
 		kit_view = require("./lib/kit_arena").save(ui) or (roster :: any).restored_kit_view,
 	}
 end

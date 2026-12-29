@@ -30,7 +30,8 @@
 -- does not draw (a search, the projects view, a project page, its close's
 -- undo time) loses its box, as Tern loses the node, and takes no part of
 -- the limit. The memory lives with the roster: a reload or a restart starts
--- it empty.
+-- it empty. An omp's card without its box still goes back to its place, by
+-- its turns and a scroll (lib/v_history.luau `Spot`).
 --
 -- A crew card (0.216.0; user, 2026-11-23: "simul doesnt remember my scroll
 -- position on the crew card") keeps one box per member, keyed by the member

@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.503.2
+
+- On an iPhone with a Tern older than 1.0.6, the prompt marks beside a conversation's scrollbar did not show since 0.502.12. They are back, and the scrollbar is as easy to see as before.
+
+## Changes in 0.503.1
+
+- A card goes back to where you stopped reading in an omp conversation. Before, Simul lost the place when you had read long conversations in several cards, when the agent was at work or changed lanes, when you went to Projects and back, and at each Simul update. A new reply still opens at its start.
+
 ## Changes in 0.503.0
 
 - Agents at work, their running tool calls and the commands that run in Projects take the colour Tern 1.0.6 uses for running work. The accent colour now marks only what you select, what is new and what you can press.

@@ -43,10 +43,10 @@
 				/* Its text lies under the context line's press area, the note over it. */
 				& > :is(.ar-hist-from, .ar-hist-mine) { z-index: auto; }
 			}
-			/* Leave the outer 12px for Tern's scrollbar. Buttons that reach
+			/* Leave the outer 14px for Tern's scrollbar. Buttons that reach
 			   into the next 12px take the press before the marks. */
 			& > .sf-scroll-view > .ar-hist-marks {
-				position: absolute; top: 1px; right: 12px; height: calc(var(--hv, 64px) - 19px);
+				position: absolute; top: 1px; right: 14px; height: calc(var(--hv, 64px) - 19px);
 				width: 12px; z-index: 0; pointer-events: none;
 				display: none; flex-direction: column; visibility: hidden;
 				/* The Mac pointer can cross the gaps from the scrollbar. Let it
@@ -92,8 +92,6 @@
 					& > .ar-prompt { margin-right: 0; min-width: calc(100% - 12px); }
 				}
 			}
-			/* Give the thumb its final colour before Tern sets .can. */
-			&:has(> .sf-scroll-view > .ar-hist-marks) > .sf-scroll-bar > .sf-scroll-thumb { background: rgb(from var(--t1) r g b / 24%); }
 		}
 		& .sf-scroll-jump { display: none; }
 		/* The field behind the text while you type (cards.css) adds no gap. */

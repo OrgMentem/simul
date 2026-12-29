@@ -29,29 +29,26 @@
 		width:1px;
 		pointer-events:none;
 	}
-	/* Tern swaps fa and fb on scroll and pointer entry. Use one clock for
-	   the thumb and the marks. Hide both during the flash when a card opens,
+	/* The marks show and fade with Tern's scroll bar, which has `.on` while
+	   it shows after a scroll. Hide both during the flash when a card opens,
 	   not when a jump replaces its text box. The hush keeps its name across
 	   the first scroll, which follows the mount by about one frame. */
 	& .ar-hist-e.is-stepped { --hz: none; }
 	& [data-role=ar-card-text].can {
-		&:has(> .sf-scroll-bar.fa) { --hf: ar-fa; }
-		&:has(> .sf-scroll-bar.fb) { --hf: ar-fb; }
-		& > .sf-scroll-bar > .sf-scroll-thumb, & > .sf-scroll-view > .ar-hist-marks {
-			/* Reduce Motion shortens the fade, not the time to tap. */
-			animation: var(--hf, none) .3s linear 1s backwards, var(--hz, ar-z) .01s linear 1.3s backwards;
-		}
-		/* The shared flash handles opacity. Do not fade the thumb twice. */
-		& > .sf-scroll-bar > .sf-scroll-thumb { transition-duration: 0s, 120ms, 120ms; }
-		/* A hold can outlast the flash. Pin its end frame too: Tern applies
+		& > .kit-bar, & > .sf-scroll-view > .ar-hist-marks { animation: var(--hz, ar-z) .01s linear 1.3s backwards; }
+		/* Visibility takes the faded buttons and their keyboard-preserving
+		   fields out of hit testing. The bar itself can be caught at once. */
+		& > .sf-scroll-view > .ar-hist-marks { opacity: 0; transition: opacity .35s var(--ease), visibility 0s .35s; }
+		& > .kit-bar { --hx: visible; }
+		/* A hold can outlast the flash. Pin the hush's frame too: Tern applies
 		   keyframes after the cascade. Keep a tap target until release. */
-		&:is(.always, :has(> .sf-scroll-bar:is(:hover, .held)), :has(.ar-hist-jump:is(:active, :focus-visible))),
+		&:is(.always, :has(> .kit-bar:is(:hover, .drag)), :has(.ar-hist-jump:is(:active, :focus-visible))),
 		&:not(html.tn-touch *):has(.ar-hist-marks:hover) {
 			--hi: 1; --hx: visible;
-			& > .sf-scroll-bar > .sf-scroll-thumb, & > .sf-scroll-view > .ar-hist-marks {
-				opacity: 1; visibility: visible;
-			}
+			& > .kit-bar { opacity: 1; }
+			& > .sf-scroll-view > .ar-hist-marks { opacity: 1; visibility: visible; transition: none; }
 		}
+		&:has(> .kit-bar.on) > .sf-scroll-view > .ar-hist-marks { opacity: 1; visibility: visible; transition: none; }
 	}
 }
 /* Needs-you: lane, reason icon and cache line mark it. */
@@ -508,7 +505,6 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 		overscroll-behavior:contain;
 		& > :not(.ar-keep-back) { position:relative; z-index:1; }
 	}
-	& > .sf-scroll-bar > .sf-scroll-thumb { background:var(--t3); }
 }
 /* The text stays still under a thumb. Tern shrinks what a touch and hold opens
    a menu on (`.sf-holds`), and a Markdown code block, from the moment the
@@ -526,24 +522,10 @@ html.tn-phone .ar-app {
 		& > .ar-phead.sf-holds, &.ar-card > .sf-holds { -stencil-hold:auto; }
 	}
 }
-/* The last 300ms of Tern's sf-scroll-fa/b. Visibility takes the faded
-   buttons and their keyboard-preserving fields out of hit testing. */
-@keyframes ar-fa {
-	from, to { visibility: visible; }
-	from { opacity: 1; }
-	to { opacity: var(--hi, 0); }
-}
-@keyframes ar-fb {
-	from, to { visibility: visible; }
-	from { opacity: 1; }
-	to { opacity: var(--hi, 0); }
-}
 @keyframes ar-z { from, to { opacity: var(--hi, 0); visibility: var(--hx, hidden); } }
-/* Tern's phone CSS styles `.fb` (its file browser) after a scroll. */
-[data-surface^='plugin.simul.'] .sf-scroll > .sf-scroll-bar.fb {
-	inset:2px 0 2px auto; z-index:2; background:none;
-	&::after { content:none; }
-}
+/* Tern stands its bar 3px off the edge, but a card's text leaves it only the
+   outer 12px. */
+[data-surface^='plugin.simul.'] .sf-scroll > .kit-bar { --bar-aside:-4px; }
 /* Keep a field behind the viewport while a reply or search is active. */
 .ar-keep-active > [data-role=ar-card-text] {
 	& > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:none; margin-top:auto; order:2; }
@@ -3185,7 +3167,6 @@ html.tn-touch .ar-card.is-open {
 		& > [data-role=ar-crew-scroll] {
 			flex: 0 1 auto; min-height: 0;
 			& > .sf-scroll-view { display: flex; flex-direction: column; gap: 2px; padding: 2px 12px 2px 2px; overscroll-behavior: contain; }
-			& > .sf-scroll-bar > .sf-scroll-thumb { background: var(--t3); }
 		}
 		& .ar-crew-workers { display: flex; flex-direction: column; gap: 2px; margin-left: 13px; padding-left: 4px; border-left: 1px solid var(--l3); }
 		& .ar-ct {

@@ -119,7 +119,7 @@ local function project_choices(st, col)
 		local name = folder:match("([^/]+)$") or folder
 		if part ~= "" and not string.find(string.lower(name), part, 1, true) then continue end
 		local short = shorts[i]
-		local node = button("p" .. i, name, "kit-project-pick=" .. folder, "kit-chip", nil, short == typed)
+		local node = button("p" .. i, name, "kit-project-pick=" .. folder, "sph-kit-chip", nil, short == typed)
 		node.p.title = "Check " .. short
 		table.insert(chips, node)
 		if #chips == CHOICES then break end
@@ -1277,7 +1277,7 @@ local function review_head(st)
 			end
 			local title = (if r.id == "fault" then "Faults" else "New learned skills") .. " · " .. count
 			return U.div("kit-grp kit-rvh kit-ch-ph is-" .. r.id, { U.div("kit-ib-h", {
-				U.icon(r.icon), U.text("kit-ib-t", title, "t"), button("close", "Close the review", "kit-review=" .. r.id, "kit-bar-x", "x"),
+				U.icon(r.icon), U.text("kit-ib-t", title, "t"), button("close", "Close the review", "kit-review=" .. r.id, "sph-kit-bar-x", "x"),
 			}, "head") }, "review-head")
 		end
 	end
@@ -1740,7 +1740,7 @@ local function grid(st, cols, head)
 		walked(notices, "notices")
 	end
 	-- `base` counts the loadout's nodes too: "No matches" shows on the phone under its review lines.
-	local empty = if #groups == base then U.div("kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
+	local empty = if #groups == base then U.div("sph-kit-empty", { U.text("", if st.query.text ~= "" then "No matches"
 		elseif st.review == "fault" then "No faults" elseif st.review then "No new learned skills" else "Kit is empty", "t") }, "empty") else nil
 	-- The rows sit in one box as tall as they are: a sticky heading stays inside
 	-- its parent's box (Tern `sticky_offset`), and the scroller's own box is only
@@ -1863,7 +1863,7 @@ local function sphere_inspector(st)
 		if #lists > 0 then
 			local chips = {}
 			for i, list in lists do
-				table.insert(chips, U.div("kit-chip is-list", { U.icon(STATE_ICONS.deny), U.text("", list, "t") }, "list" .. i))
+				table.insert(chips, U.div("sph-kit-chip is-list", { U.icon(STATE_ICONS.deny), U.text("", list, "t") }, "list" .. i))
 			end
 			table.insert(body, U.div("kit-field", { U.text("kit-fl", "Denies", "l"), U.div("kit-chips", chips, "lists") }, "denies"))
 		end
@@ -1907,7 +1907,7 @@ function V.body(st, status_text, cx)
 				U.text("ar-draft-text", st.install_error, "t") }, "install-error") else nil
 		), "empty"))
 	elseif not st.model then
-		table.insert(children, U.div("kit-empty", nodes(U.text("", st.error or "Reading Kit…", "state"),
+		table.insert(children, U.div("sph-kit-empty", nodes(U.text("", st.error or "Reading Kit…", "state"),
 			if st.error then button("retry", "Try again", "kit-refresh") else nil
 		), "empty"))
 	else
@@ -2027,7 +2027,7 @@ local function chip_bar(st)
 	local find = if review then nil else U.el("div", { key = "find", class = "ar-btn kit-chipbar-find" .. (if st.query.text ~= "" then " is-on" else ""),
 		title = "Find", attrs = { ["aria-label"] = "Find" }, actions = { click = "kit-find" } },
 		{ U.icon("search"), Nav.field(st.query.text, Edit.cursor16(st.query), "", true) })
-	return U.div("kit-bar kit-chipbar kit-ch-ph" .. (if review then " is-review" else ""), nodes(U.div("kit-chipbar-t", lines, "t"), find,
+	return U.div("sph-kit-bar kit-chipbar kit-ch-ph" .. (if review then " is-review" else ""), nodes(U.div("kit-chipbar-t", lines, "t"), find,
 		U.div("kit-chipbar-a", acts, "acts"), button("done", "Done", "kit-chip-clear", "kit-select")), "chipbar")
 end
 
@@ -2185,7 +2185,7 @@ local function who_chip(st, item, value, sphere)
 			elseif action then ". Press for the reason" else "")
 	local pressed = if pending then staged == "open" else reach.tone == "open" or reach.tone == "namespace"
 	return U.el(if action then "button" else "span", { key = "c" .. sphere.index,
-		class = "kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
+		class = "sph-kit-chip is-" .. tone .. (if pending then " is-pending" elseif staged then " is-flip" else ""),
 		title = title, attrs = { ["aria-label"] = name, ["aria-pressed"] = if cell_act then tostring(pressed) else nil },
 		actions = if action then { click = action } else nil,
 	}, { mark, U.text("", sphere.name, "name") })
@@ -2592,6 +2592,7 @@ local function sheet_tree(st)
 				"Open skill", "kit-proactive-skill=" .. i))
 		end
 		-- Not now sets the suggestion aside in its sphere, with Undo in the foot.
+		-- class-ok: kit-stack: a node key, not a class.
 		return overlay("kit-stack", "Review skills", "puzzle", "kit-proactive-close", body,
 			{ button("later", "Not now", "kit-stack-later=sheet") })
 	elseif panel then

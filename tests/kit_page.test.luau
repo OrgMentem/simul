@@ -1975,7 +1975,7 @@ do
 	local open_item = page.selected
 	check("Who gets it offers Other list… as a link", visible(View.body(page, nil, phone), "Other list…"))
 	check("a sphere chip carries the scan's stamp, the item and the column", any_node(View.body(page, nil, phone), function(p)
-		return p.actions and p.actions.click == "kit-w-cell-row=" .. page.stamp .. ":4:1" and p.class and p.class:find("kit-chip", 1, true) ~= nil end))
+		return p.actions and p.actions.click == "kit-w-cell-row=" .. page.stamp .. ":4:1" and p.class and p.class:find("sph-kit-chip", 1, true) ~= nil end))
 	Kit.act(page, "kit-w-cell-pick", page.stamp .. ":4:1")
 	check("Other list… opens the choices for the sphere in view", page.write.form.kind == "cell" and page.write.form.column == "alpha")
 	Kit.act(page, "kit-w-close")
@@ -3449,7 +3449,7 @@ do
 		visible(body, "This Kit is managed on studio · Manage here") and visible(View.body(page, nil, phone), "This Kit is managed on studio"))
 	View.body(page, nil, wide)
 	check("another host's Kit has no draft bar, no source toolbar and no Pick or Move hints",
-		not any_node({ c = View.footer(page) }, function(p) return string.find(p.class or "", "kit-bar", 1, true) ~= nil end)
+		not any_node({ c = View.footer(page) }, function(p) return string.find(p.class or "", "sph-kit-bar", 1, true) ~= nil end)
 			and not visible(View.hints(page), "Add source") and not visible(View.hints(page), "Move"))
 	local before = #requests
 	Kit.act(page, "kit-row", page.stamp .. ":1")
@@ -6111,7 +6111,7 @@ do
 		followed and page.write.picked ~= nil and page.write.picked[1] == page.selected)
 	local bars = {}
 	for _, node in View.footer(page)[1].c do
-		if (node.p.class or ""):find("kit-bar", 1, true) then table.insert(bars, node.p.class) end
+		if (node.p.class or ""):find("sph-kit-bar", 1, true) then table.insert(bars, node.p.class) end
 	end
 	check("under an open item a phone draws no picks bar", #bars == 1 and bars[1]:find("kit-ch-dk", 1, true) ~= nil)
 	Kit.act(page, "kit-w-clear")

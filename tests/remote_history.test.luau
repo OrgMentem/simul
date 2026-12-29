@@ -100,6 +100,18 @@ do
 	check("the same turns start no run", #w.net.runs == 1)
 	w.follow(200)
 	check("a new turn does, and the pages that stayed are kept", #w.net.runs == 2 and History.turn(w.src, 1) ~= nil)
+	local V = require("../lib/v_history")
+	w.net.down = true
+	w.step()
+	check("the open card keeps its conversation offline", V.can({ state = "idle", program = "omp", remote = Window.status(PANE) }))
+	w.net.down = false
+	w.step()
+	check("the card still has its conversation before the first feed reply", V.can({ state = "idle", program = "omp", remote = Window.status(PANE) }))
+	local sent = brought(w.net)
+	w.follow(300)
+	check("the new connection gets no conversation request before its feed reply", brought(w.net) == sent)
+	w.step(Window.STEP_MS)
+	check("the host can send the conversation after its feed reply", brought(w.net) > sent)
 	History.leave(w.src)
 	check("a card that closes holds nothing", w.src.far == nil and w.src.index == nil)
 end

@@ -39,6 +39,8 @@ type Relay = {
 	-- That host's id while it is connected, whether it sends conversations,
 	-- and until when a request for one can be on its way.
 	id: any?, history: boolean?, pulling: number,
+	-- The card keeps its pages while the next connection negotiates history.
+	last_history: boolean?,
 	-- Whether it takes messages, when the next look for some is, and what it
 	-- answered that this machine's host half has not got yet.
 	mail: boolean?, mail_due: number, mail_back: any?,
@@ -86,7 +88,7 @@ function Window.status(pane: number): { host: string, state: string, history: bo
 	local row = known[pane]
 	if row == nil then return nil end
 	local relay = row.relay
-	return { host = relay.name, state = if relay.state == "ready" and relay.gone[row.session] then "nofeed" else relay.state, history = relay.history }
+	return { host = relay.name, state = if relay.state == "ready" and relay.gone[row.session] then "nofeed" else relay.state, history = relay.last_history }
 end
 
 -- The same for any agent: one the relay does not know (yet), or that is no
@@ -174,6 +176,7 @@ local function take(relay: Relay, answer: any, asked: { [string]: string }, curs
 		return nil
 	end
 	relay.history = if answer.history == Service.HISTORY then true else nil
+	relay.last_history = relay.history
 	relay.mail = if answer.mail == Mail.VERSION then true else nil
 	RemoteClock.note(relay.clock, os.time() - answer.now)
 	relay.state = if math.abs(relay.clock.value or 0) > Window.SKEW_S then "clock" else "ready"

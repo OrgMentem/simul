@@ -257,7 +257,7 @@ function V.fields(st, item, button, editor, read_only)
 				local act = "kit-w-add-field=" .. name
 				local text = if name == "alwaysApply" then "Always" elseif name == "condition" then "Condition"
 					else field_labels[name] or name
-				local choice = button(name, text, act, "kit-chip")
+				local choice = button(name, text, act, "sph-kit-chip")
 				-- A text field opens with the caret: its pick is a field, so a phone's keyboard comes up.
 				table.insert(choices, if name == "alwaysApply" then choice else field_tap(choice, act))
 			end
@@ -612,7 +612,7 @@ function V.bar(st, button, place, ny)
 	if place == "foot" then
 		if Write.hold_sheet(st) then return nil end
 		if st.write_busy and st.write.request then
-			return U.div("kit-bar", { U.wait_spinner("Kit") }, "kbar")
+			return U.div("sph-kit-bar", { U.wait_spinner("Kit") }, "kbar")
 		end
 	end
 	local parked = st.write.parked
@@ -648,12 +648,12 @@ function V.bar(st, button, place, ny)
 	local changed = not owner and draft and st.write.error and st.write.error:find("The draft changed", 1, true)
 	if changed then line(st.write.error, "kit-write-error") end
 	if empty then
-		table.insert(kids, button("clear", "Done", "kit-chip-clear", "kit-bar-x", "x"))
+		table.insert(kids, button("clear", "Done", "kit-chip-clear", "sph-kit-bar-x", "x"))
 		local extra = #(st.chip_extra or {})
 		line(if extra > 0 then extra .. " picked · cannot move" else "Pick items")
 	end
 	if (req or #items > 0) and place ~= "sheet" then
-		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action and free then "kit-w-clear" else nil, "kit-bar-x", "x"))
+		table.insert(kids, button("clear", if req then "Cancel draft" else "Clear picks", if action and free then "kit-w-clear" else nil, "sph-kit-bar-x", "x"))
 	end
 	if draft then
 		line(Write.summary(st, draft), "kit-strong")
@@ -846,7 +846,7 @@ function V.bar(st, button, place, ny)
 	end
 	-- Recent changes: every change that Kit can still undo, from the line beside the last one.
 	local function history_button()
-		return button("history", "Recent changes", "kit-w-history", "kit-bar-x", "history")
+		return button("history", "Recent changes", "kit-w-history", "sph-kit-bar-x", "history")
 	end
 	if st.consent_pending and not st.write_busy then
 		table.insert(controls, button("recover-consent", "Recover consent", "kit-w-recover-consent", "is-primary"))
@@ -883,13 +883,13 @@ function V.bar(st, button, place, ny)
 	end
 	if st.write_busy then table.insert(controls, U.wait_spinner("Kit")) end
 	for _, control in controls do table.insert(kids, control) end
-	return U.div("kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else "") .. (if mac_only then " kit-only-dk" else ""), kids, "kbar"), slim
+	return U.div("sph-kit-bar" .. (if req or #items > 0 then " is-live" else "") .. (if slim then " is-slim" else "") .. (if mac_only then " kit-only-dk" else ""), kids, "kbar"), slim
 end
 
 -- The one bar of a host that does not manage the Kit: a set-aside is this host's own record, so its Undo works there.
 function V.local_bar(st, button)
 	if not st.local_undo then return nil end
-	return U.div("kit-bar is-slim", { U.div("kit-draft", { U.div("kit-draft-lines", { U.text("kit-draft-t", st.local_undo.what, "line0") }, "lines") }, "draft"),
+	return U.div("sph-kit-bar is-slim", { U.div("kit-draft", { U.div("kit-draft-lines", { U.text("kit-draft-t", st.local_undo.what, "line0") }, "lines") }, "draft"),
 		button("undo", "Undo", "kit-undo-local", "kit-undo") }, "kbar")
 end
 

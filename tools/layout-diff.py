@@ -63,9 +63,9 @@ def load(path):
             arrival_icon = ("ar-card" not in classes
                             and any(c.startswith("ar-ld-") for c in classes))
         if not ignored(name, text) and not (arrival_icon and icon):
-            # Tern alternates these classes to replay its scrollbar fade.
-            if "sf-scroll-bar" in classes:
-                classes = [c for c in classes if c not in {"fa", "fb"}]
+            # Tern keeps this class on its scroll bar for a moment after a scroll.
+            if "kit-bar" in classes:
+                classes = [c for c in classes if c != "on"]
             canonical = " ".join(sorted(classes))
             line = canonical + "\t" + line.split("\t", 1)[1]
             nodes.append((line, canonical, rect, text))

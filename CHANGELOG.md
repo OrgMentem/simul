@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.12
+
+- On Tern 1.0.6, with Spheres installed, every scrollbar in Tern shrank to a small stub. Scrollbars have their full size again.
+- On Tern 1.0.6, the bar with **Move to…** and **Delete** was missing when you picked items in Kit. It is back.
+- On Tern 1.0.6, the prompt marks beside a conversation's scrollbar did not show. They come and go with the scrollbar again.
+
 ## Changes in 0.502.11
 
 - On the phone, an open card now shrinks as a whole while you touch and hold its header, as a closed card does. Before, only the header's contents shrank, although the menu is for the whole session.

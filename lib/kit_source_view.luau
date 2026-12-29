@@ -305,7 +305,7 @@ local function detail(st, source)
 		local action = if not busy and not linked and not form.flip then act("use", source.version .. "/" .. name) else nil
 		local title = if linked then name .. " gets it through another sphere" elseif shown then "Stop using in " .. name else "Use in " .. name
 		table.insert(spheres, U.el(if action then "button" else "span", { key = "s" .. i,
-			class = "kit-chip is-" .. (if shown then "on" else "none") .. (if flip then " is-pending" else ""), title = title,
+			class = "sph-kit-chip is-" .. (if shown then "on" else "none") .. (if flip then " is-pending" else ""), title = title,
 			attrs = { ["aria-label"] = title, ["aria-pressed"] = if action then tostring(shown) else nil },
 			actions = if action then { click = action } else nil }, { U.icon(if shown then "check" else "plus"), U.text("", name, "name") }))
 	end

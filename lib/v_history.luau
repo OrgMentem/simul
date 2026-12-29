@@ -2463,7 +2463,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 				bar = nil
 			end
 		end
-		if (quick and cut == nil and (st.away or st.list)) or (cut ~= nil and key == "pillbox") then node.p.class = (node.p.class or "") .. " is-hist-off" end
+		if cut ~= nil and key == "pillbox" then node.p.class = (node.p.class or "") .. " is-hist-off" end
 		table.insert(out, node)
 		local over = cut == nil and st.at ~= nil and st.at > total_of(st)
 		if (key == "body" or key == "scroll") and (over or (total_of(st) > 1 and (cut ~= nil or st.list))) then

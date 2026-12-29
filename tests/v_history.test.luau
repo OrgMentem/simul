@@ -381,8 +381,7 @@ do
 	check("a gap before the first mark does not send a press to the agent's turn",
 		has(began(body)[1], "My question") and not has(began(body)[1], "Run the checks."))
 	body = press_mark(c, 2)
-	check("the newest mark returns to the prompt and leaves quick replies available",
-		has(began(body)[1], ledger.prompt) and not Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
+	check("the newest mark returns to the prompt", has(began(body)[1], ledger.prompt))
 
 	c = card("LEDGER", ledger)
 	c.draw()
@@ -731,7 +730,7 @@ do
 	c.scroll(1800, 6400)
 	check("the step releases its snap point before a drag back to the top", not Fake.has_class(c.body, "is-landing"))
 	check("a step goes to the turn before with older turns already above it", body.p.key ~= "body" and has(began(body)[1], "Show me the rollback") and has(Fake.by_key(body, "join"), "25/"))
-	check("quick replies wait while you read an old turn", Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
+	check("quick replies stay available while you read an old turn", not Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
 	body = c.act("hist-to", "7:5")
 	check("a jump draws nearby turns in both directions at once", string.find(numbers(body), "^1 2 3 4 5 6 7 8") ~= nil and string.match(numbers(began(body)[1]), "^5 ") ~= nil, numbers(body))
 	c.settle()
@@ -749,6 +748,7 @@ do
 	check("down places only the new text box", placed(body))
 	body = c.act("hist-list", "7:6")
 	local rows = Fake.by_class(parts(c), "ar-hist-row")
+	check("and while the list of turns is open", not Fake.has_class(Fake.by_key(parts(c), "quick"), "is-hist-off"))
 	check("the list has your turns, with the one in view marked", #rows > 20 and (function()
 		for _, row in rows do if Fake.has_class(row, "is-cur") then return Fake.act(row) == "hist-to=7:6" end end
 		return false
@@ -1649,7 +1649,7 @@ do
 	r.settle()
 	r.agent.state, r.agent.lane, r.kind, r.path = "idle", "idle", "ar-card-body", "lane3.card7"
 	r.draw()
-	check("a turn that ends in another lane leaves you at rest", not Fake.has_class(Fake.by_key(parts(r), "quick"), "is-hist-off") and has(Fake.by_key(r.body, "mine"), "Go on."))
+	check("a turn that ends in another lane leaves you at rest", not V.escape(r.ui, 7) and has(Fake.by_key(r.body, "mine"), "Go on."))
 	-- A crew takes the card: the place in the text stays.
 	r.settle()
 	r.act("hist-to", "7:6")

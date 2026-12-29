@@ -197,7 +197,6 @@
 	& :is(.ar-hist-note-l, .ar-hist-row-l) { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; }
 	& :is(.ar-hist-note-h, .ar-hist-note-t, .ar-hist-row-t, .ar-hist-row-s) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/17px var(--sans); font-variant-numeric: tabular-nums; color: var(--t2); }
 	& .ar-hist-note-t { font-size: 13px; color: var(--t1); }
-	& .ar-quicks { transition: opacity 160ms ease-out; }
 	& .is-hist-off { opacity: 0.4; pointer-events: none; }
 
 	/* A question's card: its parts bring their own margins, the old turns get theirs here. */

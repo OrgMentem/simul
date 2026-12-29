@@ -619,7 +619,7 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 	if text ~= nil then table.insert(kids, U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask")) end
 	if waits ~= nil then
 		local said, bad = Steps.wait_text(waits, owed)
-		table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, all)))
+		table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, all), Steps.helped(waits)))
 	elseif owed ~= nil then
 		table.insert(kids, Card.wait_line(owed, false, "Waiting for " .. all :: string))
 	end

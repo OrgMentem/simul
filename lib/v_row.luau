@@ -232,7 +232,8 @@ local function lane_mark(lane: string, n: number): any
 	elseif n > 0 then
 		return U.agent_spinner("i")
 	end
-	return U.text("ar-row-still", "✳", "i")
+	-- Of the starburst's frames, `✳` has an emoji form, which an iPhone draws.
+	return U.text("ar-row-still", "✻", "i")
 end
 
 -- Two halves: the lane shown, lit, with its word and count, and the lane a

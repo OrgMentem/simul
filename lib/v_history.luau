@@ -1959,6 +1959,8 @@ end
 
 -- The strip belongs to the scroller for drags and wheel events, but
 -- paints against its frame. Other writers take space but get no mark.
+-- cards.css shows it with the scroll bar of the viewer's own Tern.
+-- class-ok: sf-scroll-bar, sf-scroll-thumb: the bar before Tern 1.0.6, which a phone can still run.
 local function prompt_marks(st: St, ctx: C.ViewCtx, agent: C.Agent): any
 	local stream, editing = own_stream(ctx, agent), typing(ctx)
 	local total = total_of(st)

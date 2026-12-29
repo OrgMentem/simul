@@ -57,6 +57,7 @@ local require = require("./lib/once")(function(path: string): any return (requir
 if fixture.enabled then require("./lib/run_layer").fixture = fixture.run_commands end
 -- The hold menus' turn copies read the fixture's streams (lib/turn_copy.luau).
 if fixture.enabled then require("./lib/turn_copy").from_stream(fixture.stream) end
+require("./lib/quota").use(tern, if fixture.enabled then fixture.quota else nil)
 
 -- How often the block looks for news, in milliseconds.
 local LOOK_MS = 250
@@ -3528,6 +3529,7 @@ local function publish_blocks()
 			roster.pivot_hold = nil
 			require("./lib/model_pick").unwatch((roster :: any).mp_api)
 			require("./lib/health_layers").close(roster.ui)
+			require("./lib/quota").close(roster.ui)
 			require("./lib/new_kit_waiting").close(roster.ui)
 			require("./lib/kit_arena").leave(roster.ui)
 			Past.want(pane, nil)
@@ -7585,6 +7587,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	if require("./lib/quota").act(roster.ui, act, value, function() roster.cx:render() end) then return end
 	if act == "bare-guide" then
 		perform(roster, "open-url", require("./lib/bare_omp").GUIDE, nil, nil)
 		return
@@ -10120,6 +10123,7 @@ tern.block.define("roster", {
 			old.pivot_hold = nil
 			require("./lib/model_pick").unwatch((old :: any).mp_api)
 			require("./lib/health_layers").close(old.ui)
+			require("./lib/quota").close(old.ui)
 		end
 		rosters[pane] = roster
 		if type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
@@ -10396,6 +10400,12 @@ tern.block.define("roster", {
 		if layer == nil and ui.sheet == nil then
 			layer, drawn.compact_drawn, drawn.compact_asks = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
+		-- The quota rings (lib/quota.luau), above the open card's context line.
+		if layer == nil and ui.sheet == nil and not covered then
+			layer = require("./lib/quota").layer(ui, open_agent, if open_agent ~= nil then card_path(roster, open_agent, ctx) else nil)
+		else
+			require("./lib/quota").close(ui)
+		end
 		if layer == nil and ui.sheet == nil and not covered then
 			layer = require("./lib/key_menu").layer(ui, main)
 		else
@@ -10521,6 +10531,10 @@ tern.block.define("roster", {
 		if roster.excess then
 			require("./lib/slow_render").drop_key()
 			return false
+		end
+		if require("./lib/quota").key(roster.ui, key) then
+			cx:render()
+			return true
 		end
 		-- Whether this key, with its modifiers, comes as fast after the one
 		-- before as a held key's repeats do. Your own presses in quick

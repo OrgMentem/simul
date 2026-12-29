@@ -252,12 +252,13 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	end
 	-- The header leads with the lead's own mark, as the lead's card of its
 	-- own would (Card.head_parts in its own lane: its project tile, with its
-	-- reason badge or spinner; the project's name in the tile's tooltip).
+	-- reason badge; the project's name in the tile's tooltip). The star on it
+	-- is the crew's (Crew.star).
 	-- Nothing else marks the crew: the worker lamps and count say it closed,
 	-- the member tabs open (user, 2026-12-12, prototype crew-head design A:
 	-- "a crew card should not have a different logo at the start of it's
 	-- header; it should show the project logo of the lead").
-	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
+	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root, Crew.star(ctx.list, crew, names))
 	local head_lead = if parts ~= nil then parts.lead else {}
 	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
 	-- With its workers closing, the lead alone is left to close.
@@ -476,46 +477,52 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	return Card.finish(ctx, root, kids, class, place, nil, main, heading, wake, whole)
 end
 
--- The most workers whose marks the header draws one by one: three rows of
--- four (cards.css `.ar-crew-marks`).
-local MARKS_MAX = 12
--- The order of the lanes' marks past that, after those that need you.
-local STATES = { "is-working", "is-waits", "is-idle" }
+-- The most workers whose dots the header draws one by one: three rows of four
+-- (cards.css `.ar-crew-grid`).
+local DOTS_MAX = 12
+-- The order of the states' dots past that.
+local STATES = { "is-needs", "is-working", "is-waits", "is-idle" }
 
--- One mark per state, with how many workers share it when more than one:
--- first each kind that needs you, in queue order, then the lanes. A mark's
--- title names its workers.
-local function state_marks(workers: { C.Agent }, palette: string?, said: (C.Agent) -> string): { any }
-	local groups: { [string]: { C.Agent } }, order = {}, {}
+-- A worker's dot: its lane alone. One that needs you is orange, as a project's
+-- dot is, without its kind's icon: marks of one size and centre make a grid
+-- that reads as one shape. The kind is in the title, the card and the tabs.
+local function dot(member: C.Agent, key: string, title: string?): any
+	local class = if member.lane == "needs" then "is-needs" else U.lane_class(member.lane, member)
+	return U.el("span", { key = key, class = "ar-crew-dot " .. class, title = title })
+end
+
+-- One dot per state, with how many workers share it when more than one. A
+-- dot's title names its workers.
+local function state_marks(workers: { C.Agent }, said: (C.Agent) -> string): { any }
+	local groups: { [string]: { C.Agent } } = {}
 	for _, member in workers do
-		local look = U.lane_look(member.lane, member, palette)
-		if groups[look] == nil then
-			groups[look] = {}
-			if member.lane == "needs" then table.insert(order, look) end
-		end
+		local look = if member.lane == "needs" then "is-needs" else U.lane_class(member.lane, member)
+		groups[look] = groups[look] or {}
 		table.insert(groups[look], member)
 	end
-	for _, look in STATES do
-		if groups[look] ~= nil then table.insert(order, look) end
-	end
 	local out = {}
-	for _, look in order do
+	for _, look in STATES do
 		local group, lines = groups[look], {}
+		if group == nil then continue end
 		for _, member in group do table.insert(lines, said(member)) end
-		local first = group[1]
-		local parts = { U.lane_mark(first.lane, first, palette, "ar-crew-dot", "mark") }
+		local parts = { dot(group[1], "mark") }
 		if #group > 1 then table.insert(parts, U.text("ar-crew-state-n", tostring(#group), "n")) end
 		table.insert(out, U.el("span", { key = look, class = "ar-crew-state", title = table.concat(lines, "\n") }, parts))
 	end
 	return out
 end
 
--- The crew header's right end: a mark per worker (U.lane_mark: its lane's
--- dot, or the kind's icon of one that needs you, its reason in the title),
--- and their count; past MARKS_MAX workers, a mark per state with its own
--- count (state_marks). On an open card these toggle the member list.
+-- The dots' columns: the grid grows as a square (2 by 2, 3 by 3), then to
+-- four columns, and fills row by row from the left, so only its last row can
+-- be short.
+local function columns(n: number): number
+	return if n < 2 then 1 elseif n < 5 then 2 elseif n < 10 then 3 else 4
+end
+
+-- The crew header's right end: a dot per worker, those that need you first;
+-- past DOTS_MAX workers, a dot per state with its count (state_marks). The
+-- total is in the tooltip. On an open card these toggle the member list.
 function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, picked: number?): any
-	local palette = ctx.settings.palette
 	local workers: { C.Agent }, policies, failed = {}, nil, false
 	for _, pane in Crew.order(crew) do
 		local member = Crew.agent(ctx.list, pane)
@@ -531,22 +538,20 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 	end
 	local function said(member: C.Agent): string
 		local lane = member.lane
-		local state = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on another agent" else lane
+		local state = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting" else lane
 		return (names[member.pane] or Crew.short(member)) .. ": " .. state
 	end
 	local n = #crew.members - 1
 	local kids: { any }? = nil
-	if #workers > MARKS_MAX then
-		kids = { U.el("span", { key = "marks", class = "ar-crew-marks is-states" }, state_marks(workers, palette, said)) }
-	elseif n > 0 then
-		local marks = {}
-		for _, member in workers do
-			table.insert(marks, U.lane_mark(member.lane, member, palette, "ar-crew-dot", "d" .. member.pane, said(member)))
-		end
-		kids = { U.el("span", { key = "marks", class = "ar-crew-marks" }, marks), U.text("ar-crew-n", tostring(n), "n") }
+	if #workers > DOTS_MAX then
+		kids = { U.el("span", { key = "marks", class = "ar-crew-marks" }, state_marks(workers, said)) }
+	elseif #workers > 0 then
+		local dots = {}
+		for _, member in workers do table.insert(dots, dot(member, "d" .. member.pane, said(member))) end
+		kids = { U.el("span", { key = "dots", class = "ar-crew-grid is-w" .. columns(#dots) }, dots) }
 	end
 	local out = {}
-	-- Every worker closing (the undo time): no lamps and no count.
+	-- Every worker closing (the undo time): no lamps.
 	if kids ~= nil then
 		table.insert(out, U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids))
 	end
@@ -562,19 +567,37 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 	return U.el("span", { key = "count", class = "ar-crew-count" }, out)
 end
 
+-- The crew's star: it moves while any member works, and stands still when the
+-- members that go on only wait. The dots and tabs say who does which.
+function Crew.star(list: C.List?, crew: C.Crew, names: { [number]: string }): { work: string?, title: string }
+	local who: { [string]: { string } } = { works = {}, waits = {} }
+	for _, pane in Crew.order(crew) do
+		local member = Crew.agent(list, pane)
+		local work = if member ~= nil then U.work(member) else nil
+		if member ~= nil and work ~= nil then table.insert(who[work], names[pane] or Crew.short(member)) end
+	end
+	local work = if #who.works > 0 then "works" elseif #who.waits > 0 then "waits" else nil
+	return { work = work, title = if work == nil then "" else (if work == "works" then "Working: " else "Waiting: ") .. table.concat(who[work], ", ") }
+end
+
 -- A closed crew's line when nobody needs you: the lead's step while it
--- works, else whom it waits on (user, 2026-11-15: "yes" to the lead's step
--- line on a working crew card).
+-- works (user, 2026-11-15: "yes" to the lead's step line on a working crew
+-- card), with what it waits for at the end, and that alone when it has no
+-- open to-do or its turn is over.
 function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [number]: string }): any?
+	local Card, Steps = require("./v_card"), require("./steps")
 	local text: string? = nil
+	local waits = if root.state == "working" then Steps.waiting(root.step, root.tool) else nil
 	if root.state == "working" then
 		local progress, tool = root.progress, root.tool
 		if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
 			text = progress.current
-		elseif tool ~= nil then
+		elseif tool ~= nil and waits == nil then
 			text = tool.name .. (if tool.target ~= nil then " " .. tool.target else "")
 		end
-	else
+	end
+	local owed = if waits ~= nil then Card.owed(ctx, waits.from, names) else nil
+	if root.state ~= "working" then
 		-- A working member is waited for only on an open message that awaits it
 		-- (CONTEXT.md: agent wait), the lead's or another member's.
 		local awaited: { [number]: boolean } = {}
@@ -584,14 +607,19 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 		local busy = {}
 		for _, pane in Crew.order(crew) do
 			local member = if pane ~= crew.root and awaited[pane] then Crew.agent(ctx.list, pane) else nil
-			if member ~= nil and member.lane == "working" then table.insert(busy, names[pane] or Crew.short(member)) end
+			if member ~= nil and member.lane == "working" then table.insert(busy, pane) end
 		end
-		if #busy > 0 then text = "Waits on " .. table.concat(busy, ", ") end
+		owed = Card.owed(ctx, busy, names)
 	end
-	if text == nil then
-		return nil
+	local kids = {}
+	if text ~= nil then table.insert(kids, U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask")) end
+	if waits ~= nil then
+		local said, bad = Steps.wait_text(waits, owed)
+		table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, owed)))
+	elseif owed ~= nil then
+		table.insert(kids, Card.wait_line(owed, false, "Waiting for " .. owed))
 	end
-	return U.div("ar-crew-preview", { U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask") }, "preview")
+	return if #kids > 0 then U.div("ar-crew-preview", kids, "preview") else nil
 end
 
 -- The live agent a worker reports to (its parent's omp session, or one that

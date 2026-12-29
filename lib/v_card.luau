@@ -109,6 +109,11 @@ local function in_state(ctx: C.ViewCtx, agent: C.Agent): string
 	if agent.handing_off ~= nil then
 		return "Handing off " .. Model.age(math.max(0, ctx.now - agent.handing_off))
 	end
+	-- A turn that only waits (its `wait` call), timed from the call.
+	if agent.state == "working" and U.work(agent) == "waits" then
+		local since = if agent.step ~= nil then agent.step.since else nil
+		return "Waiting " .. Model.age(math.max(0, ctx.now - (since or agent.since)))
+	end
 	local word = STATE_WORD[agent.state] or agent.state
 	return word .. " " .. Model.age(math.max(0, ctx.now - agent.since))
 end
@@ -322,7 +327,7 @@ local function reason_marks(ctx: C.ViewCtx, agent: C.Agent, age: string): (any?,
 	return badge, U.el("span", { class = "ar-hd-reason" .. tone, key = "kind", title = tip }, kids)
 end
 
-function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
+function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent, star: { work: string?, title: string }?): HeadParts?
 	if ctx.ui.view == "projects" then
 		return nil
 	end
@@ -352,12 +357,13 @@ function Card.head_parts(ctx: C.ViewCtx, agent: C.Agent): HeadParts?
 	local badge, words = nil, nil
 	if needs then
 		badge, words = reason_marks(ctx, agent, said)
-	elseif agent.state == "working" or agent.handing_off then
-		if holder ~= nil then
+	else
+		local work = if star ~= nil then star.work else U.work(agent)
+		if work ~= nil and holder ~= nil then
 			holder.p.class ..= " has-badge"
-			table.insert(holder.c, U.el("span", { class = "ar-hd-badge is-spin", key = "spin", title = said }, { U.lamp("working") }))
-		else
-			table.insert(lead, 1, U.lamp("working"))
+			table.insert(holder.c, U.el("span", { class = "ar-hd-badge is-spin", key = "spin", title = if star ~= nil then star.title else said }, { U.star(work) }))
+		elseif work ~= nil then
+			table.insert(lead, 1, U.star(work))
 		end
 	end
 	if badge ~= nil then
@@ -1926,18 +1932,16 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
+		require("./quota").decorate(agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
 end
 
--- The step line: what a `wait` call waits for, else the open to-do, else a
--- fresh thought heading or message, else the last call in plain words
--- (lib/steps.luau).
+-- The step line: the open to-do, else a fresh thought heading or message, else
+-- the last call in plain words (lib/steps.luau). What a `wait` call waits for
+-- has its own line (Card.wait_line).
 local function step_of(agent: C.Agent): string?
-	if Steps.waiting(agent.step, agent.tool) ~= nil then
-		return Steps.step(agent.step, agent.tool)
-	end
 	local progress = agent.progress
 	if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
 		return progress.current
@@ -1984,6 +1988,27 @@ local function fill_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	return box
 end
 
+-- The agents that owe a waiting one its reply, by name; past three, their
+-- number. `names`: a crew's (Crew.names).
+function Card.owed(ctx: C.ViewCtx, panes: { number }?, names: { [number]: string }?): string?
+	local out: { string } = {}
+	for _, pane in panes or {} do
+		local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, pane)
+		if agent ~= nil then table.insert(out, (if names ~= nil then names[pane] else nil) or require("./v_crew").short(agent)) end
+	end
+	if #out == 0 then return nil end
+	return if #out > 3 then #out .. "\u{a0}agents" else table.concat(out, ", ")
+end
+
+-- What a card waits for, in a few words beside the icon Tern gives omp's
+-- `wait` call; the rest is in the tooltip.
+function Card.wait_line(text: string, bad: boolean, tip: string?): any
+	return U.el("span", { class = "ar-card-signal " .. (if bad then "is-bad" else "is-wait"), key = "wait", title = tip }, {
+		U.icon(if bad then "x-circle" else "timer"),
+		U.text("ar-card-wait-t", text, "t"),
+	})
+end
+
 -- "Waiting for you · <need>" in the request's tone (Model.waits_for_you):
 -- the line of a mid-turn request's card where a working card says what it
 -- waits for, closed in its header and open at its stream's end.
@@ -2005,7 +2030,8 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	if tab ~= nil then
 		if stop then table.insert(tab, stop_icon(ctx, agent, "ar-ct-x is-stop")) end
 	else
-		local lead = if parts ~= nil then parts.lead else { U.lamp(if agent.state == "working" or agent.handing_off then "working" else "idle") }
+		local work = U.work(agent)
+		local lead = if parts ~= nil then parts.lead else { if work ~= nil then U.star(work) else U.lamp("idle") }
 		local trail = if parts ~= nil then parts.trail else {}
 		local mark = draft_mark(ctx, agent)
 		if mark ~= nil then table.insert(trail, 1, mark) end
@@ -2051,14 +2077,6 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		local current = agent.progress ~= nil and agent.progress.current ~= nil and agent.progress.current ~= ""
 		local raw = if not current and agent.tool ~= nil then agent.tool.target else nil
 		table.insert(main_kids, U.el("span", { class = "ar-card-step", key = "step", text = step, title = raw }))
-		-- A waiting card says how what it waits for goes.
-		local waits = Steps.waiting(agent.step, agent.tool)
-		if waits ~= nil then
-			local _, note, bad = Steps.wait_lines(waits)
-			if note ~= nil then
-				table.insert(main_kids, U.text("ar-card-signal is-wait" .. (if bad then " is-bad" else ""), note, "wait"))
-			end
-		end
 	end
 	-- A stuck or long step asks for a look, open or closed (0.87.0).
 	local signal, kind = Steps.signal(agent.step, agent.tool, ctx.now)
@@ -2085,6 +2103,21 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 			else progress_line(progress)
 		table.insert(main_kids, U.text("ar-card-progress" .. (if wrapping then " is-wrapping" else ""), line, "progress"))
 	end
+	-- What a `wait` call waits for, at the end of the to-dos' line, else in
+	-- place of the step.
+	local waits = if streamed or request ~= nil then nil else Steps.waiting(agent.step, agent.tool)
+	if waits ~= nil then
+		local from = Card.owed(ctx, waits.from)
+		local reply = if from ~= nil then "Reply from " .. from else nil
+		local text, bad = Steps.wait_text(waits, reply)
+		local wait = Card.wait_line(text, bad, Steps.wait_tip(waits, reply))
+		local last = main_kids[#main_kids]
+		if last ~= nil and last.p.key == "progress" then
+			main_kids[#main_kids] = U.div("ar-card-goes", { last, wait }, "goes")
+		else
+			table.insert(main_kids, wait)
+		end
+	end
 	local out: { any } = {}
 	if #main_kids > 0 then table.insert(out, main_area(agent, "is-working", main_kids)) end
 	if open then
@@ -2098,6 +2131,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
+		require("./quota").decorate(agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -2166,6 +2200,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { a
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
+		require("./quota").decorate(agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out

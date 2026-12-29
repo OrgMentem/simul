@@ -281,11 +281,10 @@ end
 -- Agents' dots: one per agent (`list`: each one's state, needs, working,
 -- waits, idle or parked), needs you first, then working, waits, idle and
 -- parked, coloured by that state (projects.css), at most MAX_DOTS and then a
--- count. `waits`: in the working lane while it waits on a working agent
--- (U.waits). They take no tap. nil with no agent.
+-- count. `waits`: in the working lane while it only waits (U.waits). They take no tap. nil with no agent.
 local MAX_DOTS = 12
 local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, waits = 3, idle = 4, parked = 5 }
-local DOT_WORDS = { { "needs", "need you" }, { "working", "working" }, { "waits", "waiting on another agent" }, { "idle", "idle" }, { "parked", "parked" } }
+local DOT_WORDS = { { "needs", "need you" }, { "working", "working" }, { "waits", "waiting" }, { "idle", "idle" }, { "parked", "parked" } }
 local function dots_of(list: { string }): any?
 	if #list == 0 then return nil end
 	table.sort(list, function(a: string, b: string): boolean return DOT_ORDER[a] < DOT_ORDER[b] end)
@@ -985,7 +984,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	if needs then
 		class ..= " is-needs"
 	end
-	local lamp = if agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
+	local lamp = if U.work(agent) == "waits" then U.star("waits") elseif agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
 	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
 	local policy = Marks.policy(agent)
 	if policy ~= nil then table.insert(trail, 1, policy) end

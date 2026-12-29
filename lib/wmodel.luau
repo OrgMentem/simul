@@ -374,7 +374,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 					table.insert(w.subagents, { name = simul.clip(sub.name, LIMIT.tool), state = sub.state, doing = clip_opt(sub.doing, LIMIT.step) })
 				end
 				for _, job in s.waits.jobs do
-					table.insert(w.jobs, { label = simul.clip(job.label, LIMIT.tool), status = job.status, caption = clip_opt(job.caption, LIMIT.step) })
+					table.insert(w.jobs, { name = clip_opt(job.name, LIMIT.tool), status = job.status, caption = clip_opt(job.caption, LIMIT.step) })
 				end
 				waits = w
 			end
@@ -1052,6 +1052,7 @@ function WModel.build(input: Input): C.List?
 		background = background,
 		background_more = background_more,
 	}
+	Links.owed(list, if input.agents[1] then input.agents[1].crew_edges or {} else {})
 	Links.project(list, if input.agents[1] then input.agents[1].crew_edges or {} else {}, if input.turns ~= nil then input.turns.sessions else nil)
 	return list
 end
@@ -1188,10 +1189,10 @@ function WModel.key(list: C.List): string
 		local waits = if step ~= nil then step.waits else nil
 		local waited: { string } = {}
 		if waits ~= nil then
-			table.insert(waited, field(waits.reply))
+			table.insert(waited, field(waits.reply) .. "\2" .. table.concat(waits.from or {}, ","))
 			table.insert(waited, table.concat({ field(waits.more_agents), field(waits.more_jobs), field(waits.agents_plus), field(waits.jobs_plus) }, "\2"))
 			for _, sub in waits.subagents do table.insert(waited, sub.name .. "\2" .. sub.state .. "\2" .. field(sub.doing)) end
-			for _, job in waits.jobs do table.insert(waited, job.label .. "\2" .. job.status .. "\2" .. field(job.caption)) end
+			for _, job in waits.jobs do table.insert(waited, field(job.name) .. "\2" .. job.status .. "\2" .. field(job.caption)) end
 		end
 		table.insert(parts, if step ~= nil then table.concat({ field(step.lead), field(step.since), field(step.fails), field(step.files), field(step.tests), table.concat(waited, "\3") }, "\1") else "")
 		table.insert(parts, table.concat({ field(agent.crew), field(agent.hidden_in_crew), field(agent.own_lane), field(agent.turn_started), field(agent.turn_id), field(agent.from_read), field(agent.turn_reason), field(agent.reported), field(agent.reported_to) }, "\1"))
@@ -1423,6 +1424,7 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 		end
 		list.background = left
 	end
+	Links.owed(list, edges)
 	Links.project(list, edges)
 	return list
 end

@@ -168,14 +168,12 @@ local function agent_state(agent: C.Agent): string
 	if agent.lane == "needs" or (agent.reason ~= nil and agent.reason.kind == "awaits") then
 		return reason or "Needs you"
 	end
+	local state = if U.work(agent) == "waits" then "Waiting" else U.sentence(agent.state)
 	local p = agent.progress
-	if agent.lane == "working" and p ~= nil then
-		if p.unavailable then
-			return "Working"
-		end
-		return Model.progress_text(p) or "Working"
+	if agent.lane == "working" and p ~= nil and not p.unavailable then
+		return Model.progress_text(p) or state
 	end
-	return U.sentence(agent.state)
+	return state
 end
 
 -- An agent's lane for Agents' start slot: a parked agent goes with idle
@@ -209,7 +207,7 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 			-- neither closes the form (user, 2026-11-29: "sometimes a hold
 			-- or drag on the layer content is interpreted as a tap").
 			local kids: { any } = {
-				U.lamp(a.state),
+				if U.work(a) == "waits" then U.star("waits") else U.lamp(a.state),
 				U.text("ar-naf-line-title", a.title, "title"),
 				U.text("ar-naf-line-state", agent_state(a), "state"),
 				U.text("ar-naf-age", Model.age(ctx.now - a.since), "age"),
@@ -648,11 +646,19 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		-- Back and the project's tile lead the bar, where step 1's back is.
 		local lead: { any } = { U.icon("arrow-left") }
-		-- The × of a message takes the tile's room in the narrow bar: the model
-		-- chip keeps its chevron, and the project's head shows the tile too.
-		local clears = not inert and extra.pending == nil and string.find(form.prompt.text, "%S") ~= nil
-		if mark_node ~= nil and not (clears and in_row) then
+		if mark_node ~= nil then
 			table.insert(lead, mark_node)
+		end
+		-- The × sits inside the message's left edge, as in a reply.
+		local clears = not inert and extra.pending == nil and string.find(form.prompt.text, "%S") ~= nil
+		if clears then
+			table.insert(kids, require("./composer_mark").inset("clear", "ar-reply-clear", "new-clear", "Clear the message", { U.icon("x") }, true))
+		end
+		-- The inbox's chip sits inside the message's right edge, as in a reply:
+		-- the bar has no room for it on a phone (lib/inbox_offer.luau).
+		local inbox_chip = require("./inbox_offer").chip(ctx, "f")
+		if inbox_chip ~= nil then
+			table.insert(kids, inbox_chip)
 		end
 		table.insert(kids, U.div("ar-naf-bar" .. (if waiting > 0 then " has-updates" else ""), {
 			U.el("button", {
@@ -663,17 +669,11 @@ function V.form(ctx: C.ViewCtx): any
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
-			if clears then U.ibutton("clear", "x", "Clear the message", "new-clear") else nil,
 			if waiting > 0 then U.button("send", "Start anyway", if ready then "sheet-do" else nil,
 				{ class = "ar-naf-send is-labelled " .. (if extra.pending ~= nil then "is-primary is-flying" elseif ready then "is-primary" else "is-off"),
 					title = if extra.pending ~= nil then "Opening the new agent" else "Start anyway" })
 			else U.ibutton("send", "send", if extra.pending ~= nil then "Opening the new agent" else "Open the new agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
-		-- The inbox's chip, before send (lib/inbox_offer.luau).
-		local inbox_chip = require("./inbox_offer").chip(ctx, "f")
-		if inbox_chip ~= nil then
-			table.insert(kids[#kids].c, 3, inbox_chip)
-		end
 		-- The cause of a failed start stays as a line right above the field,
 		-- led by the failed glyph; nothing goes under the field.
 		if extra.error ~= nil then
@@ -691,7 +691,7 @@ function V.form(ctx: C.ViewCtx): any
 			-- A tap in the message, which has the phone's caret already, only closes the open list.
 			table.insert(kids, U.tap_field("ar-naf-tap", "keep-new-bundles"))
 		end
-		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
+		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else "") .. (if clears then " has-clear" else "") .. (if inbox_chip ~= nil then " has-inbox" else ""), kids, "prompt"))
 	end
 	-- Closed, the panel is empty and hidden (new-agent.css): the one row's
 	-- ＋ opens the form (lib/v_row.luau, 0.93.0; the launcher bar went).

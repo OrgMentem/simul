@@ -1164,13 +1164,15 @@ export type Step = { lead: string?, since: number?, fails: number?, files: numbe
 -- What a running `wait` call waits for (user, 2026-11-30: "Using wait" is
 -- opaque): the subagents and omp background jobs that run, or ended since the
 -- call began; `doing` is a running subagent's last call in plain words. `reply`:
--- a message of this turn expects a reply. omp's `wait` takes no input, so this
+-- a message of this turn expects a reply; `from`: the listed agents that owe
+-- one (Links.owed). omp's `wait` takes no input, so this
 -- is everything that can wake it, not what the call names.
 export type WaitSub = { name: string, state: string, doing: string? }
-export type WaitJob = { label: string, status: string, caption: string? }
+-- `name`: the job in a few words; nil when omp gives only a long command.
+export type WaitJob = { name: string?, status: string, caption: string? }
 -- `more_*`: running ones the lists left out; `*_plus`: there may be more.
 export type Waits = {
-	subagents: { WaitSub }, jobs: { WaitJob }, reply: boolean?,
+	subagents: { WaitSub }, jobs: { WaitJob }, reply: boolean?, from: { number }?,
 	more_agents: number?, more_jobs: number?, agents_plus: boolean?, jobs_plus: boolean?,
 }
 -- What the feed writer's lists leave out (lib/subagents.luau Subagents.cut).

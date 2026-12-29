@@ -1,5 +1,34 @@
 # Simul and Spheres changelog
 
+## Changes in 0.505.0
+
+- See how much of each provider's quota is left: click or tap the left end of the open card's context line. Each ring shows the percent left, with a blue mark for the time left in its window. The ring of the card's own provider is highlighted, and a tap on a ring gives its reset time. The numbers come from `omp usage`.
+- Another tool can supply these numbers: write them to `quota.json` in Simul's state folder.
+
+## Changes in 0.504.0
+
+- A card whose agent only waits says so in a few words, beside a timer: `1/4 subagents`, the name of a job, or `Reply from KEYS`. Before, a wait for one background job showed its whole shell command, and a second line repeated what the job does. Point at the line for the details.
+- The agent's to-do stays on the card while it waits. Before, the wait took its place.
+- The star on the project mark stands still and dims while the agent only waits. On a crew's card the star moves while any member works, and stands still when every member waits.
+- In a crew's dots and tabs, and in the dots under a project's name, a ring now marks each agent that only waits, also one that waits for its subagents or a job.
+
+## Changes in 0.503.6
+
+- The dots in a crew's header are easier to count. Each worker is one dot of the same size, in rows that fill from the left, at most three rows of four. A worker that needs you is an orange dot at the start, and its tooltip, tab and row in the member list say why. The header no longer repeats the number of workers; it is in the tooltip.
+- A crew of 13 or more workers shows one dot per state with its count, and all workers that need you share one.
+
+## Changes in 0.503.5
+
+- In the new-agent form, the chip that offers images from the inbox is now inside the message, at its right edge, as in a reply. On a phone, the model has more room in the row of buttons.
+
+## Changes in 0.503.4
+
+- The prompt marks of a conversation now stand on the scrollbar, against the card's edge. The text has the same space on its left and right again.
+
+## Changes in 0.503.3
+
+- In the new-agent form, the `×` that clears your message is now inside the field at its left edge, as in a reply. On a phone, the project's tile stays beside the back arrow while you type.
+
 ## Changes in 0.503.2
 
 - On an iPhone with a Tern older than 1.0.6, the prompt marks beside a conversation's scrollbar did not show since 0.502.12. They are back, and the scrollbar is as easy to see as before.

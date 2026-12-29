@@ -457,6 +457,39 @@ function L.crews(agents: Agents, edges: { SavedEdge }): { C.Crew }
 	return crews
 end
 
+-- Whose reply each agent in a `wait` call waits for (Waits.from): the listed
+-- agents with an open message that expects one, in pane order. From every
+-- edge of the list, so also between crews; a view that hides agents keeps the
+-- panes and names those it shows. The step can be a row's of another list, so
+-- a change goes into a copy.
+function L.owed(list: C.List, edges: { SavedEdge })
+	local asked: { [number]: { [number]: boolean } } = {}
+	for _, a in list.agents do
+		local waits = if a.step ~= nil then a.step.waits else nil
+		if waits ~= nil and (waits.reply or waits.from ~= nil) then asked[a.pane] = {} end
+	end
+	if next(asked) == nil then return end
+	local agents: Agents = {}
+	for _, a in list.agents do agents[a.pane] = a end
+	for _, e in edges do
+		local to, r = asked[e.from], agents[e.to]
+		if to ~= nil and e.awaits and r ~= nil and not returned(r, e.from, e.at, e.id) then to[e.to] = true end
+	end
+	for pane, to in asked do
+		local step = agents[pane].step :: C.Step
+		local waits = step.waits :: C.Waits
+		local from: { number } = {}
+		if waits.reply then
+			for other in to do table.insert(from, other) end
+			table.sort(from)
+		end
+		if table.concat(from, ",") == table.concat(waits.from or {}, ",") then continue end
+		step, waits = table.clone(step), table.clone(waits)
+		waits.from = if #from > 0 then from else nil
+		step.waits, agents[pane].step = waits, step
+	end
+end
+
 -- `sessions`: the omp sessions alive anywhere on this machine (the host's
 -- turn facts, every window's panes), so a parent that only another window
 -- lists is not taken for a closed one. Nil (a list merged again): an agent

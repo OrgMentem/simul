@@ -182,13 +182,14 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 					if reg ~= nil then spheres[project.cwd] = project_group(ctx, reg, project) end
 				end
 				carded[project.cwd] = true
-				local n = lanes[project.cwd] or { needs = 0, working = 0, idle = 0, done = 0 }
+				local n: C.LayerLanes = lanes[project.cwd] or { needs = 0, working = 0, idle = 0 }
 				n.needs += project.needs
-				for _, agent in project.agents do
-					if U.dot_state(agent.lane, agent) == "done" then n.done = (n.done or 0) + 1 end
-				end
 				n.working += project.working
 				n.idle += project.idle
+				for _, agent in project.agents do
+					local state = U.dot_state(agent.lane, agent)
+					if state == "done" then n.done = (n.done or 0) + 1 elseif state == "waits" then n.waits = (n.waits or 0) + 1 end
+				end
 				lanes[project.cwd] = n
 			end
 		end
@@ -345,8 +346,9 @@ end
 
 -- Agents' counts by lane (`kind = "lane"`) are dots in cards by layer too,
 -- as under the project's name (user, 2026-11-27): one dots node where the
--- first of them was, a dot per agent of each lane picked. The counts carry
--- no parked agents of their own: those go with idle.
+-- first of them was, a dot per agent of each lane picked, a ring for a working
+-- one that only waits. The counts carry no parked agents of their own: those
+-- go with idle.
 local function bit_nodes(cell: Facts.Cell): { any }
 	local title = if cell.tap then cell.title else nil
 	local parts, vals = cell.parts, cell.vals
@@ -362,8 +364,10 @@ local function bit_nodes(cell: Facts.Cell): { any }
 		if at == nil then at = #rest + 1 end
 		for _, id in Sources.LANES do
 			if (parts :: any)[id] == b then
-				local n, done = (vals :: any)[id] or 0, if id == "needs" then (vals :: any).done or 0 else 0
-				for i = 1, n do table.insert(list, if i <= done then "done" else id) end
+				-- The part of the lane that has a dot of its own (U.dot_state).
+				local look = if id == "needs" then "done" elseif id == "working" then "waits" else id
+				local marked = if look ~= id then (vals :: any)[look] or 0 else 0
+				for i = 1, (vals :: any)[id] or 0 do table.insert(list, if i <= marked then look else id) end
 			end
 		end
 	end
@@ -930,14 +934,13 @@ end
 -- Lines ---------------------------------------------------------------------------
 
 -- The progress wording is the card's (Model.progress_text).
-local function progress_text(progress: C.Progress?): string
-	if progress == nil then
-		return "Working"
-	end
-	if progress.unavailable then
+local function progress_text(agent: C.Agent): string
+	local progress = agent.progress
+	if progress ~= nil and progress.unavailable then
 		return "Progress unavailable"
 	end
-	return Model.progress_text(progress) or "Working"
+	return (if progress ~= nil then Model.progress_text(progress) else nil)
+		or (if U.work(agent) == "waits" then "Waiting" else "Working")
 end
 
 local function age_of(agent: C.Agent, now: number): string
@@ -960,7 +963,7 @@ local function state_node(agent: C.Agent, now: number, palette: string?): any
 	if agent.lane == "needs" then
 		return U.text("ar-pstate", "Needs you")
 	elseif agent.lane == "working" then
-		return U.text("ar-pstate", progress_text(agent.progress))
+		return U.text("ar-pstate", progress_text(agent))
 	elseif agent.state == "parked" then
 		return U.text("ar-pstate", "Parked " .. age_of(agent, now))
 	end
@@ -986,7 +989,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	if needs then
 		class ..= " is-needs"
 	end
-	local lamp = if U.work(agent) == "waits" then U.star("waits") elseif agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
+	local lamp = if agent.state ~= "parked" and U.work(agent) == "waits" then U.star("waits") elseif agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
 	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
 	local policy = Marks.policy(agent)
 	if policy ~= nil then table.insert(trail, 1, policy) end

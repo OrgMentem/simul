@@ -368,6 +368,22 @@ do
 	check("lines: only the lane in the row", line_keys() == "a3", line_keys())
 	ctx.ui.layer_views = { agents = { row = { "idle" } } }
 	check("lines: idle takes the parked agent too", line_keys() == "a1,a4", line_keys())
+	-- One in a `wait` call is a ring in both card kinds and says so in its
+	-- line; a parked one that works keeps its own ring.
+	local waits = ctx_of(list_of({ agent(1, "working", "dots"),
+		agent(2, "working", "dots", { tool = { name = "wait" }, step = { waits = { subagents = {}, jobs = {} } } }),
+		agent(4, "working", "dots", { state = "parked", parked_state = "working" }) }))
+	waits.ui.layer_views = { agents = { row = { "working", "idle" } } }
+	local waiter, parked = Fake.by_key(tree(waits), "a2") :: Fake.Node, Fake.by_key(tree(waits), "a4") :: Fake.Node
+	check("lines: an agent that only waits says so, beside a still star", Fake.by_class(waiter, "ar-pstate")[1].p.text == "Waiting" and #Fake.by_class(waiter, "ar-still") == 1)
+	check("lines: a parked agent that works keeps the parked ring", #Fake.by_class(parked, "ar-still") == 0 and #Fake.by_class(parked, "is-parked") == 1)
+	waits.ui.layer_views, waits.ui.pivot = nil, "layer"
+	local ring = Fake.by_key(Fake.by_class(assert(Fake.by_key(tree(waits), "l-agents")), "ar-lline")[1], "dots") :: Fake.Node
+	check("dots: cards by layer draw a ring for one that only waits", #Fake.by_class(ring, "is-waits") == 1 and #Fake.by_class(ring, "is-working") == 2
+		and ring.p.title == "2 working · 1 waiting", ring.p.title)
+	local fact = require("../lib/layer_sources").list(nil)[1].answer({ lanes = { ["/w"] = { needs = 2, done = 1, working = 2, waits = 1, idle = 1 } },
+		past = {}, carded = function() return true end, now = 0, recent_s = 0, short_age = function() return "" end } :: any).dirs["/w"]
+	check("dots: the line's tooltip counts as the dots do", fact.title == "1 needs you · 1 done · 1 working · 1 waiting · 1 idle", fact.title)
 	for i = 6, 15 do table.insert(agents, agent(i, "idle", "dots")) end
 	local more = ctx_of(list_of(agents))
 	more.ui.layer_views = nil

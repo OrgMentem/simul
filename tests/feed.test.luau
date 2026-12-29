@@ -1350,6 +1350,14 @@ do
 	local facts = Feed.facts(value, NOW)
 	check("the last wait still runs when only an earlier wait ended",
 		Steps.wait_text(Steps.waiting(facts.step, facts.tool)) == "Worker" and facts.step.since == NOW - 5)
+	local here, there = Feed.ended(facts, value.session_id, false), Feed.ended(facts, value.session_id, true)
+	check("a wait stands when its feed ends, until the transcript is read", here.feed == nil and here.last ~= nil and Steps.waiting(here.step, here.tool) ~= nil)
+	check("a remote agent has no such read: its wait ends with the feed, its to-dos stay",
+		there.feed == nil and there.last ~= nil and there.step == nil and there.tool == nil and there.progress == facts.progress and facts.step ~= nil)
+	check("another session keeps nothing of what the old one ran on", Feed.ended(facts, "other", false).last == nil)
+	local busy = table.clone(facts)
+	busy.tool, busy.step = { name = "edit" }, { files = 2 }
+	check("a remote agent's other step stands", Feed.ended(busy, value.session_id, true).step == busy.step)
 	value.tool.ended_at = NOW
 	table.insert(value.turn.items, { k = "call", name = "wait", started = NOW - 5, ended = NOW })
 	facts = Feed.facts(value, NOW)

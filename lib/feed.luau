@@ -801,6 +801,17 @@ function Feed.last(value: any): C.LastRun
 	}
 end
 
+-- `facts` once their feed ended, in a pane that runs `session` now. They stand
+-- until a transcript read replaces them. None is read for a remote agent, so
+-- what it waited for goes at once: its star would stand still for good.
+function Feed.ended(facts: C.TurnFacts, session: string?, remote: boolean): C.TurnFacts
+	local out: C.TurnFacts = require("./kv").shallow(facts)
+	if facts.feed ~= nil and facts.omp_session == session then out.last = Feed.last(facts.feed) end
+	out.feed = nil
+	if remote and out.step ~= nil and out.step.waits ~= nil then out.tool, out.step = nil, nil end
+	return out
+end
+
 -- The facts as they are stored for a pane whose link is `path`, found `via`:
 -- marked `guessed` when only the pane's folder matched it, and without `last`
 -- when the transcript is another session's (until its first read, the pane

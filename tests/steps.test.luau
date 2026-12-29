@@ -105,6 +105,8 @@ check("wait: the tooltip names what runs, with its step", Steps.wait_tip(waits) 
 check("wait: one subagent is named", (Steps.wait_text(Steps.waits({ subs[1] }, nil, nil, 20))) == "FixTotals")
 local failed, is_bad = Steps.wait_text({ subagents = { { name = "A", state = "running" } }, jobs = { { name = "Build", status = "failed" } } })
 check("wait: a failed job is bad", failed == "Failed: Build" and is_bad, failed)
+local alone, alone_bad = Steps.wait_text({ subagents = {}, jobs = { { name = "Lint", status = "failed" } }, reply = true })
+check("wait: a failure is told also when nothing runs", alone == "Failed: Lint" and alone_bad, alone)
 local function job_line(job: any): string
 	job.id, job.status = "bg_1", "running"
 	if job.command == nil then job.command = job.label elseif job.command == false then job.command = nil end
@@ -117,12 +119,21 @@ for _, case in {
 	{ "a number's comma ends no clause", { label = COMMAND, caption = "Reads 1,000 rows; then stops" }, "Reads 1,000 rows" },
 	{ "a short command gives way to its caption", { label = "./deploy --staging", caption = "Deploys to staging" }, "Deploys to staging" },
 	{ "a job's own name goes before its caption", { label = "Release build", command = "cargo build", caption = "Builds the release" }, "Release build" },
+	{ "a job's own name stays with a shell sign in it", { label = "Run QA & lint", command = "npm run lint", caption = "Checks code, then exits" }, "Run QA & lint" },
+	{ "a job's own name stays when its command starts with it", { label = "npm", command = "npm test", caption = "Runs the tests" }, "npm" },
+	{ "a blank caption gives way to the command", { label = "npm test", caption = " \n " }, "npm test" },
+	{ "a command that the feed cut is no name", { label = string.rep("a", 119) .. "…", command = string.rep("a", 200), caption = "Runs a" }, "Runs a" },
+	{ "a job with no label shows no id", { label = "bg_1", command = false }, "1\u{a0}job" },
+	{ "a job with no label gives way to its caption", { label = "bg_1", command = false, caption = "Checks changes" }, "Checks changes" },
+	{ "two short commands on two lines are only a job", { label = "npm test npm start", command = "npm test\nnpm start" }, "1\u{a0}job" },
 	{ "a job of an older feed, with no command, gives way to its caption", { label = "cargo test --workspace --all-features", command = false, caption = "Runs every test" }, "Runs every test" },
 	{ "a long command with no caption is only a job", { label = COMMAND }, "1\u{a0}job" },
 	{ "a short plain command names itself", { label = "npm test" }, "npm test" },
 } :: { any } do
 	check("wait: " .. case[1], job_line(case[2]) == case[3], job_line(case[2]))
 end
+check("wait: a blank caption adds nothing to the tooltip",
+	Steps.wait_tip(Steps.waits(nil, { { id = "a", label = "npm test", command = "npm test", status = "running", caption = "" } }, nil, 20)) == "Waiting for\nnpm test")
 local function broken(caption: string?): string
 	return (Steps.wait_text(Steps.waits(nil, { { id = "a", label = COMMAND, command = COMMAND, status = "failed", caption = caption, ended = 30 }, { id = "b", label = "Lint", status = "running" } }, nil, 20)))
 end
@@ -141,12 +152,15 @@ local cut = Steps.wait_text({ subagents = {}, jobs = gone("cancelled") })
 check("wait: a cancelled job is not counted done", cut == "3\u{a0}jobs", cut)
 local asked = Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20)
 check("wait: a message reply, named by the caller", Steps.wait_text(asked) == "Reply" and Steps.wait_text(asked, "Reply from KEYS") == "Reply from KEYS")
+check("wait: a reply from an agent that is gone, in the tooltip", Steps.wait_tip(asked) == "Waiting for a reply", Steps.wait_tip(asked))
 check("wait: a reply stands after what runs", (Steps.wait_text(Steps.waits({ subs[1] }, nil, nil, 20), "Reply from KEYS")) == "FixTotals · Reply from KEYS")
 check("wait: nothing known", (Steps.wait_text({ subagents = {}, jobs = {} })) == "Waiting" and Steps.wait_tip({ subagents = {}, jobs = {} }) == "Waiting")
 local many: { any } = {}
 for i = 1, 11 do many[i] = { name = "A" .. i, state = "running" } end
 local tip = Steps.wait_tip({ subagents = many, jobs = {}, more_agents = 4 })
 check("wait: a long tooltip ends with how many more", select(2, string.gsub(tip, "\n", "")) == 9 and string.sub(tip, -8) == "\n+7 more", tip)
+local replied = Steps.wait_tip({ subagents = many, jobs = {}, more_agents = 4 }, "Reply from KEYS, NOTES")
+check("wait: a long tooltip keeps the reply's names", select(2, string.gsub(replied, "\n", "")) == 9 and string.sub(replied, -31) == "\nReply from KEYS, NOTES\n+8 more", replied)
 check("step: a waiting call leaves no step line", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == nil)
 check("signal: a wait is never long", Steps.signal(long, { name = "wait" }, 3600) == nil)
 

@@ -4464,18 +4464,12 @@ local function poll_feeds(now: number)
 			Transcript.hold(pane, nil)
 			Transcript.clear_feed(pane)
 			if link.facts ~= nil then
-				local facts = require("./lib/kv").shallow(link.facts)
-				if facts.feed ~= nil and facts.omp_session == session then facts.last = Feed.last(facts.feed) end
-				facts.feed = nil
-				link.facts = facts
+				link.facts = Feed.ended(link.facts, session, link.via == "remote")
 				turns_dirty = true
 			end
 			local carried = carried_turns[pane]
 			if carried ~= nil and carried.feed ~= nil then
-				carried = require("./lib/kv").shallow(carried)
-				if carried.omp_session == session then carried.last = Feed.last(carried.feed) end
-				carried.feed = nil
-				carried_turns[pane] = carried
+				carried_turns[pane] = Feed.ended(carried, session, link.via == "remote")
 				turns_dirty = true
 			end
 		end

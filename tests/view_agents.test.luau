@@ -1193,6 +1193,15 @@ do
 			a.step.waits.reply, a.step.waits.from = true, { 101 }
 		end), "wait")
 		check("wait: a reply names the agent that owes it", Fake.text(reply) == "Reply from " .. require("../lib/v_crew").short(by_pane(ctx.list, 101)), Fake.text(reply))
+		local four = { 101, 102, 103, 104 }
+		local many = Fake.by_key(waiting(function(a)
+			a.progress = nil
+			a.step.waits.reply, a.step.waits.from = true, four
+		end), "wait")
+		local all = {}
+		for _, pane in four do table.insert(all, require("../lib/v_crew").short(by_pane(ctx.list, pane))) end
+		check("wait: past three agents the line counts them and the tooltip names them", Fake.text(many) == "Reply from 4\u{a0}agents"
+			and many.p.title == "Waiting for\nReply from " .. table.concat(all, ", "), many.p.title)
 	end
 	check("a working card's age leaves the state word to its lane", Fake.by_key(whead, "age").p.text == "12m" and Fake.by_key(whead, "age").p.title == "Working 12m")
 	local fresh = ctx_of({ lane = "working", cursor = { working = 105 } })
@@ -3626,6 +3635,13 @@ do
 	w2.tool, w2.step = { name = "wait" }, { waits = { subagents = {}, jobs = { { name = "npm test", status = "running" } } } }
 	check("crew star: it stands still when every member waits", star() == "still Waiting: Parse, Test", star())
 	check("a worker in a wait call is a ring", #Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew-grid")[1], "is-waits") == 1)
+	root.state, root.parked_state, root.tool = "parked", "working", { name = "edit" }
+	check("crew star: a parked lead that works moves it", star() == "moves Working: Parse", star())
+	root.tool = { name = "wait" }
+	local far = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
+	check("a parked lead that waits keeps its to-do and its wait text", Fake.text(Fake.by_key(far, "wait")) == "Test"
+		and string.find(Fake.text(Fake.by_class(far, "ar-crew-ask")[1]), "Collect the checks", 1, true) ~= nil)
+	root.state, root.parked_state = "working", nil
 	w2.tool, w2.step, w2.lane, w2.reason = nil, nil, "needs", { kind = "midturn", source = "signal", at = NOW - 5 }
 	check("crew star: a worker that needs you and works on moves it", star() == "moves Working: Test", star())
 	w2.state, w2.tool, w2.step, w2.lane, w2.reason = w2_state, w2_tool, w2_step, "working", nil

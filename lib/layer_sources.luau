@@ -154,8 +154,13 @@ local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, 
 	if needs > 0 then parts.needs = { text = tostring(needs) .. (if needs == 1 then " needs you" else " need you"), tone = "warn", kind = "lane" } end
 	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "live", kind = "lane" } end
 	if idle > 0 then parts.idle = { text = tostring(idle) .. " idle", kind = "lane" } end
+	-- The words of the dots' tooltip (lib/v_projects.luau dots_of).
+	local done, waits = if n ~= nil then n.done or 0 else 0, if n ~= nil then n.waits or 0 else 0
 	local titles: { string } = {}
-	if needs + working + idle > 0 then table.insert(titles, string.format("%d %s · %d working · %d idle", needs, if needs == 1 then "needs you" else "need you", working, idle)) end
+	if needs + working + idle > 0 then
+		table.insert(titles, string.format("%d %s%s · %d working%s · %d idle", needs - done, if needs - done == 1 then "needs you" else "need you",
+			if done > 0 then " · " .. done .. " done" else "", working - waits, if waits > 0 then " · " .. waits .. " waiting" else "", idle))
+	end
 	local week = table.create(7, 0)
 	local last = sessions[1]
 	if last ~= nil then
@@ -175,7 +180,7 @@ local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, 
 		title = table.concat(titles, " · "),
 		weight = if needs > 0 then 2 elseif working > 0 then 1 else 0,
 		quiet = needs == 0 and working == 0 and (last == nil or now - last.at > recent_s),
-		vals = { needs = needs, done = if n ~= nil then n.done else nil, working = working, idle = idle, n = #sessions, week = week },
+		vals = { needs = needs, done = done, working = working, waits = waits, idle = idle, n = #sessions, week = week },
 		parts = parts,
 	}
 end

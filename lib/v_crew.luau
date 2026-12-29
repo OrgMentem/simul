@@ -583,14 +583,14 @@ function Crew.star(list: C.List?, crew: C.Crew, names: { [number]: string }): { 
 end
 
 -- A closed crew's line when nobody needs you: the lead's step while it
--- works (user, 2026-11-15: "yes" to the lead's step line on a working crew
--- card), with what it waits for at the end, and that alone when it has no
+-- works, with what it waits for at the end, and that alone when it has no
 -- open to-do or its turn is over.
 function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [number]: string }): any?
 	local Card, Steps = require("./v_card"), require("./steps")
 	local text: string? = nil
-	local waits = if root.state == "working" then Steps.waiting(root.step, root.tool) else nil
-	if root.state == "working" then
+	local works = U.activity(root) == "working"
+	local waits = if works then Steps.waiting(root.step, root.tool) else nil
+	if works then
 		local progress, tool = root.progress, root.tool
 		if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
 			text = progress.current
@@ -598,8 +598,10 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 			text = tool.name .. (if tool.target ~= nil then " " .. tool.target else "")
 		end
 	end
-	local owed = if waits ~= nil then Card.owed(ctx, waits.from, names) else nil
-	if root.state ~= "working" then
+	local owed: string?, all: string? = nil, nil
+	if waits ~= nil then
+		owed, all = Card.owed(ctx, waits.from, names)
+	elseif not works then
 		-- A working member is waited for only on an open message that awaits it
 		-- (CONTEXT.md: agent wait), the lead's or another member's.
 		local awaited: { [number]: boolean } = {}
@@ -611,15 +613,15 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 			local member = if pane ~= crew.root and awaited[pane] then Crew.agent(ctx.list, pane) else nil
 			if member ~= nil and member.lane == "working" then table.insert(busy, pane) end
 		end
-		owed = Card.owed(ctx, busy, names)
+		owed, all = Card.owed(ctx, busy, names)
 	end
 	local kids = {}
 	if text ~= nil then table.insert(kids, U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask")) end
 	if waits ~= nil then
 		local said, bad = Steps.wait_text(waits, owed)
-		table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, owed)))
+		table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, all)))
 	elseif owed ~= nil then
-		table.insert(kids, Card.wait_line(owed, false, "Waiting for " .. owed))
+		table.insert(kids, Card.wait_line(owed, false, "Waiting for " .. all :: string))
 	end
 	return if #kids > 0 then U.div("ar-crew-preview", kids, "preview") else nil
 end

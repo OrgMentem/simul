@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.506.2
+
+- A waiting agent's card shows a failed job or subagent also when nothing else runs. Before, it could say only "Waiting".
+- A job with a name of its own always shows it, also when the name has a sign such as `&` or is the first word of its command.
+- When an agent waits for more than three replies, point at the line to read all the names.
+- The star of a crew moves also while a parked lead or worker works, and the crew's card shows a parked lead's step. In the projects view and the new-agent form, a parked agent that works keeps its ring.
+- When Simul loses contact with omp's data on another host, the star of a waiting agent there no longer stays still.
+- In the projects view, cards by layer mark each agent that only waits with a ring, as the project cards do. The line of such an agent with no to-dos says "Waiting", not "Working".
+
 ## Changes in 0.506.1
 
 - A tap on **Newest** in an older turn no longer opens the quota rings.

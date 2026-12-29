@@ -576,9 +576,11 @@
 /* The composer: the message, then its own bar of start options and send. */
 .ar-app {
 	& .ar-naf-field.is-message {
-		display: flex;
-		flex: 0 1 auto;
-		flex-direction: column;
+		/* The message's row holds its × too (cards.css `.ar-reply-clear`), centred on it. */
+		display: grid;
+		grid-template-columns: minmax(0, 1fr);
+		/* One line to start; the box grows with the text up to the field's share. */
+		grid-template-rows: minmax(34.5px, 1fr);
 		/* Min: one 19.5px line of message (34.5px with its padding), the bar (48px) and the border. */
 		min-height: 84.5px;
 		overflow: hidden;
@@ -588,28 +590,27 @@
 		border-radius: var(--_q);
 		background: var(--fill-2);
 
+		& > .ar-reply-clear { grid-column: 1; grid-row: 1; align-self: center; }
+		/* Clear of the × at each size (26px, 34px on a phone). */
+		&.has-clear > .sf-editor { padding-left: 38px; }
 		& > .sf-editor {
-			flex: auto;
-			/* One line to start; the box grows with the text up to the field's share. */
-			min-height: 34.5px;
+			grid-column: 1;
+			grid-row: 1;
 			overflow-y: auto;
 			padding: 9px 10px 6px;
 			border: none;
-			border-radius: var(--_q) var(--_q) 0 0;
 			background: transparent;
 			color: var(--t1);
 			font: 13px/1.5 var(--sans);
 		}
 	}
 	& .ar-naf-images {
-		flex: none;
 		max-height: 80px;
 		overflow-y: auto;
 		padding: 0 14px;
 	}
 	& .ar-naf-bar, & .ar-naf-opts { display: flex; align-items: center; min-width: 0; }
 	& .ar-naf-bar {
-		flex: none;
 		gap: 8px;
 		padding: 7px 8px 7px 10px;
 		&.has-updates .ar-naf-mc.is-text { flex: 0 1 auto; min-width: 0; }

@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.503.3
+
+- In the new-agent form, the `×` that clears your message is now inside the field at its left edge, as in a reply. On a phone, the project's tile stays beside the back arrow while you type.
+
 ## Changes in 0.503.2
 
 - On an iPhone with a Tern older than 1.0.6, the prompt marks beside a conversation's scrollbar did not show since 0.502.12. They are back, and the scrollbar is as easy to see as before.

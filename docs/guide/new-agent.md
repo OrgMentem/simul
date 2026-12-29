@@ -197,7 +197,7 @@ layer list or sheet where you opened it.
 A form that closes without a start keeps its message, project and options, also
 over a reload. The next **New agent** opens with them. If you open the form on
 a project, it brings back only a message for that project. Simul keeps the last
-20 messages in each Simul window. `×` beside the send button clears the
+20 messages in each Simul window. `×` at the left of the message clears the
 message, and a start clears it too. If a start or a resume fails after you
 closed the form, its message comes back in the same way.
 

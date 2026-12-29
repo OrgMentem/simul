@@ -648,11 +648,13 @@ function V.form(ctx: C.ViewCtx): any
 		end
 		-- Back and the project's tile lead the bar, where step 1's back is.
 		local lead: { any } = { U.icon("arrow-left") }
-		-- The × of a message takes the tile's room in the narrow bar: the model
-		-- chip keeps its chevron, and the project's head shows the tile too.
-		local clears = not inert and extra.pending == nil and string.find(form.prompt.text, "%S") ~= nil
-		if mark_node ~= nil and not (clears and in_row) then
+		if mark_node ~= nil then
 			table.insert(lead, mark_node)
+		end
+		-- The × sits inside the message's left edge, as in a reply.
+		local clears = not inert and extra.pending == nil and string.find(form.prompt.text, "%S") ~= nil
+		if clears then
+			table.insert(kids, require("./composer_mark").inset("clear", "ar-reply-clear", "new-clear", "Clear the message", { U.icon("x") }, true))
 		end
 		table.insert(kids, U.div("ar-naf-bar" .. (if waiting > 0 then " has-updates" else ""), {
 			U.el("button", {
@@ -663,7 +665,6 @@ function V.form(ctx: C.ViewCtx): any
 				actions = if inert then nil else { click = "new-back" },
 			}, lead),
 			options(ctx, extra, inert),
-			if clears then U.ibutton("clear", "x", "Clear the message", "new-clear") else nil,
 			if waiting > 0 then U.button("send", "Start anyway", if ready then "sheet-do" else nil,
 				{ class = "ar-naf-send is-labelled " .. (if extra.pending ~= nil then "is-primary is-flying" elseif ready then "is-primary" else "is-off"),
 					title = if extra.pending ~= nil then "Opening the new agent" else "Start anyway" })
@@ -691,7 +692,7 @@ function V.form(ctx: C.ViewCtx): any
 			-- A tap in the message, which has the phone's caret already, only closes the open list.
 			table.insert(kids, U.tap_field("ar-naf-tap", "keep-new-bundles"))
 		end
-		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else ""), kids, "prompt"))
+		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else "") .. (if clears then " has-clear" else ""), kids, "prompt"))
 	end
 	-- Closed, the panel is empty and hidden (new-agent.css): the one row's
 	-- ＋ opens the form (lib/v_row.luau, 0.93.0; the launcher bar went).

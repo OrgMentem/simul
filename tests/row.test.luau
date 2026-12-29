@@ -272,7 +272,7 @@ do
 		end
 	end
 	local still = working_half(calm_ctx)
-	check("with nothing working, the starburst holds still", Fake.find(still, function(n) return n.k == "spinner" end) == nil and Fake.text(still) == "✳ 0", Fake.text(still))
+	check("with nothing working, the starburst holds still", Fake.find(still, function(n) return n.k == "spinner" end) == nil and Fake.text(still) == "✻ 0", Fake.text(still))
 	local on = working_half(ctx_of({ lane = "working" }))
 	check("on the working lane, its half says working, no spinner", Fake.find(on, function(n) return n.k == "spinner" end) == nil and string.sub(Fake.text(on), 1, 7) == "Working", Fake.text(on))
 	check("the find field keeps one path, closed", Fake.path(U.div("", { row }, "app"), "app.row.find.field.editor") ~= nil)

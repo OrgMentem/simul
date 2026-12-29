@@ -2002,10 +2002,11 @@ function Card.owed(ctx: C.ViewCtx, panes: { number }?, names: { [number]: string
 end
 
 -- What a card waits for, in a few words beside the icon Tern gives omp's
--- `wait` call; the rest is in the tooltip.
-function Card.wait_line(text: string, bad: boolean, tip: string?): any
+-- `wait` call, or what its subagents do beside theirs (`helped`,
+-- Steps.helped); the rest is in the tooltip.
+function Card.wait_line(text: string, bad: boolean, tip: string?, helped: boolean?): any
 	return U.el("span", { class = "ar-card-signal " .. (if bad then "is-bad" else "is-wait"), key = "wait", title = tip }, {
-		U.icon(if bad then "x-circle" else "timer"),
+		U.icon(if bad then "x-circle" elseif helped then "users" else "timer"),
 		U.text("ar-card-wait-t", text, "t"),
 	})
 end
@@ -2110,7 +2111,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	if waits ~= nil then
 		local from, all = Card.owed(ctx, waits.from)
 		local text, bad = Steps.wait_text(waits, if from ~= nil then "Reply from " .. from else nil)
-		local wait = Card.wait_line(text, bad, Steps.wait_tip(waits, if all ~= nil then "Reply from " .. all else nil))
+		local wait = Card.wait_line(text, bad, Steps.wait_tip(waits, if all ~= nil then "Reply from " .. all else nil), Steps.helped(waits))
 		local last = main_kids[#main_kids]
 		if last ~= nil and last.p.key == "progress" then
 			main_kids[#main_kids] = U.div("ar-card-goes", { last, wait }, "goes")

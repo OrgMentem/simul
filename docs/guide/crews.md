@@ -19,7 +19,7 @@ If a parent leaves the list, its child can head a crew with its own workers.
 
 The header starts with the lead's project mark, as the lead's own card
 does, with a badge for the lead's reason. A star on the mark stands for the
-whole crew: it moves while any member works, and stands still and dim when
+whole crew: it moves while any member works, and stands still when
 the members only wait. The dots at the right end show the workers, at most three
 rows of four. A warning-coloured dot means the worker needs you, and a green dot
 means it is done and asks for nothing. The other dots mean what they do in
@@ -50,10 +50,11 @@ queue position come after those with one. Ties follow pane order.
 
 A dot shows the lane, except that an agent that needs you shows an icon
 for its reason. A ring marks an agent that only waits: for a busy agent, a
-subagent, a job or a reply.
+job or a reply.
 
 A closed crew that does not need you shows the lead's to-do. A timer at the
-end of that line names the workers whose replies the lead waits for.
+end of that line names the workers whose replies the lead waits for. While the
+lead's own subagents work, their newest step stands there.
 
 If the members run in more than one project, each tab shows the
 member's project mark in place of the dot, as on the card header. A

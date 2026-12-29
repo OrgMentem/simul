@@ -211,7 +211,7 @@ fixture.SCENARIOS = {
 	-- The README's captures (tools/shots.sh readme): four cards that need you,
 	-- a crew and three agents at work, five idle, over eight projects.
 	"showcase",
-	"waiting", -- agents whose turn only waits (omp's `wait` call): for subagents, a job, a reply, a failure; three crews, in one every member waits
+	"waiting", -- agents in omp's `wait` call: they work through subagents, or wait for a job or a reply; three crews, in one every member waits
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -2802,6 +2802,9 @@ local function waiting(): { Spec }
 			waits = waits({ subagents = { sub("Captions", "done"), sub("Titles", "running"), sub("Music", "running"), sub("Colour", "running") } }) }),
 		working(9702, "Redesign the roster", "raven-kit", 720, { tool = { name = "edit", target = "lanes.css" },
 			progress = { phase = "build", phase_i = 1, phase_n = 2, done = 3, total = 8, current = "Edit lanes.css" } }),
+		working(9706, "Review the film against the base", "ledger-app", 600, {
+			progress = { phase = "review", done = 2, total = 4, current = "Have a subagent review the corrected work" },
+			waits = waits({ subagents = { sub("ScreenReview", "running") }, jobs = build }) }),
 		working(9703, "Ship the desktop build", "harbor-ci", 540, { waits = waits({ jobs = build }) }),
 		working(9705, "Check the links", "quill-notes", 200, { waits = waits({ subagents = { sub("Anchors", "failed"), sub("Images", "running") } }) }),
 		-- The lead waits for two workers; one of them works.

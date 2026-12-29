@@ -1349,7 +1349,7 @@ do
 	value.turn.items = { { k = "call", name = "wait", started = NOW - 10, ended = NOW - 8 } }
 	local facts = Feed.facts(value, NOW)
 	check("the last wait still runs when only an earlier wait ended",
-		Steps.wait_text(Steps.waiting(facts.step, facts.tool)) == "Worker" and facts.step.since == NOW - 5)
+		Steps.wait_text(Steps.waiting(facts.step, facts.tool)) == "Reading b.luau" and facts.step.since == NOW - 5)
 	local here, there = Feed.ended(facts, value.session_id, false), Feed.ended(facts, value.session_id, true)
 	check("a wait stands when its feed ends, until the transcript is read", here.feed == nil and here.last ~= nil and Steps.waiting(here.step, here.tool) ~= nil)
 	check("a remote agent has no such read: its wait ends with the feed, its to-dos stay",
@@ -1369,7 +1369,7 @@ do
 	value.tool = { name = "wait", failed = false }
 	value.tools, value.turn.items = {}, nil
 	facts = Feed.facts(value, NOW)
-	check("a writer with no tool times keeps the wait line", (Steps.wait_text(Steps.waiting(facts.step, facts.tool))) == "Worker")
+	check("a writer with no tool times keeps the wait line", (Steps.wait_text(Steps.waiting(facts.step, facts.tool))) == "Reading b.luau")
 end
 
 -- More subagents than a card draws: the wait line counts them all, and says
@@ -1389,7 +1389,7 @@ do
 	line = waits({ subagents_live = 20, jobs_other = 0 })
 	check("waits: the writer's own count is told", line == "20\u{a0}subagents", line)
 	line = waits({ subagents_live = 20, jobs_other = 3 })
-	check("waits: jobs the list cut are counted", line == "20\u{a0}subagents · 3\u{a0}jobs", line)
+	check("waits: jobs beside subagents are not on the line", line == "20\u{a0}subagents", line)
 	subs[16].state = "done"
 	subs[16].ended_at = NOW
 	line = waits({ subagents_live = 15, jobs_other = 0 })

@@ -566,11 +566,10 @@ end
 -- omp's caption ("Builds the release, then polls it" gives "Builds the
 -- release"), else its command while that is short and plain ("npm test"). A
 -- job with no name has its command as its label, a long one cut to "...", and
--- an older feed does not say which it is. One with no label has its id there;
--- a subagent's task job is named by its id.
+-- an older feed does not say which it is. One with no label has its id there.
 local function job_name(job: C.Job, caption: string?): string?
 	local label = job.label
-	local labelled = job.kind == "task" or label ~= job.id
+	local labelled = label ~= job.id
 	if labelled and job.command ~= nil then
 		local command = one_line(job.command, math.huge)
 		local head = string.match(label, "^(.*)%.%.%.$") or string.match(label, "^(.*)…$")
@@ -586,19 +585,57 @@ local function job_name(job: C.Job, caption: string?): string?
 	return if labelled and not lines and #label <= 32 and string.find(label, "[;&|<>$`\"\\\n]") == nil then label else nil
 end
 
+-- A subagent's call in plain words for its parent's card: without the lines a
+-- read asked for ("steps.luau:10-40,90:raw") and other agents' names. Nil for
+-- its own wait, which says nothing of the work.
+local AGENT_STEP: { [string]: string } = { message = "Messaging an agent", settings = "Changing an agent's settings", result = "Reading an agent's result" }
+local function plain_step(tool: C.Tool): string?
+	local act, target = Steps.agent_call(tool), tool.target
+	if act ~= nil then return AGENT_STEP[act] end
+	if target ~= nil and string.lower(tool.name) == "read" then
+		local raw, lines
+		repeat
+			target, raw = string.gsub(target :: string, ":raw$", "")
+			target, lines = string.gsub(target :: string, ":[%d,+%-]+$", "")
+		until raw + lines == 0
+	end
+	local words = Steps.words({ name = tool.name, target = target })
+	return if words ~= "Waiting" then words else nil
+end
+
 -- What a running `wait` call waits for (C.Waits), from the feed's subagents
 -- and background jobs and the turn's messages. `since`: when the call began;
--- what ended after it counts as done. omp lists a subagent's async task as a
--- job too (kind `task`, its id the subagent's name): the subagent row stays.
+-- what ended after it counts as done, and so does a subagent that ended after
+-- the oldest one that runs began: `wait` returns at each end, and the next
+-- call still waits for the same group. omp lists a subagent's async task as a
+-- job too (kind `task`, its id the subagent's name): the subagent row stays,
+-- and a task with no row yet stands for one. A row can have another name than
+-- its job (a `/tan`, one that starts), so each running row with no job answers
+-- for one such task. The job says when a run began: a subagent's own `started`
+-- is that of its first run.
 function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?, since: number?, cut: C.SubCut?): C.Waits
 	local out: C.Waits = { subagents = {}, jobs = {} }
-	local names: { [string]: boolean } = {}
+	local rows: { [string]: C.Subagent } = {}
+	for _, sub in subs or {} do rows[sub.name] = sub end
+	local group = since or math.huge
+	local unnamed: { string }, named: { [string]: boolean } = {}, {}
+	for _, job in jobs or {} do
+		if job.kind ~= "task" or job.status ~= "running" then continue end
+		if job.started ~= nil then group = math.min(group, job.started) end
+		local row = rows[job.id]
+		-- A row that ended before this run began is of an earlier run.
+		if row == nil or (row.state ~= "running" and row.ended ~= nil and job.started ~= nil and row.ended < job.started) then
+			table.insert(unnamed, job.label)
+		else
+			named[job.id] = true
+		end
+	end
 	for _, sub in subs or {} do
-		names[sub.name] = true
 		local live = sub.state == "running"
-		if live or (since ~= nil and sub.ended ~= nil and sub.ended >= since) then
+		if live and not named[sub.name] then table.remove(unnamed) end
+		if live or (sub.ended ~= nil and sub.ended >= group) then
 			local tool = sub.tool
-			table.insert(out.subagents, { name = sub.name, state = Steps.sub_state(sub, jobs), doing = if live and tool ~= nil then Steps.words(tool) else nil })
+			table.insert(out.subagents, { name = sub.name, state = Steps.sub_state(sub, jobs), doing = if live and tool ~= nil then plain_step(tool) else nil })
 		end
 	end
 	local unlisted = Subagents.unlisted(subs, jobs, cut)
@@ -606,10 +643,12 @@ function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?
 	if unlisted.jobs > 0 then out.more_jobs = unlisted.jobs end
 	if unlisted.agents_plus then out.agents_plus = true end
 	if unlisted.jobs_plus then out.jobs_plus = true end
+	if not unlisted.hide then
+		for _, name in unnamed do table.insert(out.subagents, { name = name, state = "running" }) end
+	end
 	for _, job in jobs or {} do
-		if job.kind == "task" and (names[job.id] or (unlisted.hide and job.status == "running")) then
-			continue
-		end
+		-- A failed task whose row has another name is told here: that row says only that it ended.
+		if job.kind == "task" and (job.status ~= "failed" or rows[job.id] ~= nil) then continue end
 		if job.status == "running" or (since ~= nil and job.ended ~= nil and job.ended >= since) then
 			local caption = if job.caption ~= nil and string.find(job.caption, "%S") ~= nil then job.caption else nil
 			table.insert(out.jobs, { name = job_name(job, caption), status = job.status, caption = caption })
@@ -643,60 +682,76 @@ local function lower_first(text: string): string
 	return string.lower(string.sub(text, 1, 1)) .. string.sub(text, 2)
 end
 
--- What a waiting card says beside the timer: "FixTotals", "1/6 subagents"
--- (one is done), "Builds the release", "2 subagents · 1 job", or a failure
--- (true: "FixTotals failed", "Failed: Runs the tests"). `reply`: the caller's
--- words for the reply it waits for. With no such words the reply is told only
--- when nothing runs: `waits.reply` stays true after the answer came.
-function Steps.wait_text(waits: C.Waits, reply: string?): (string, boolean)
-	local failed: string? = nil
-	local function part(ended: { string }, live: number, plus: boolean?, name: string?, one: string, many: string): string?
-		local total, done = live + #ended, 0
-		for _, state in ended do
-			if state ~= "failed" and state ~= "cancelled" then done += 1 end
-		end
-		if live == 0 then return nil end
-		if total == 1 and not plus and name ~= nil then return name end
-		local count = (if done > 0 then done .. "/" else "") .. total .. (if plus then "+" else "")
-		return count .. "\u{a0}" .. (if total == 1 and not plus then one else many)
-	end
-	local ended: { string }, live, name = {}, waits.more_agents or 0, nil :: string?
+-- An agent whose subagents run works through them: it does not only wait
+-- (U.waits), and its card says what they do (helper_text).
+function Steps.helped(waits: C.Waits): boolean
+	if (waits.more_agents or 0) > 0 then return true end
 	for _, sub in waits.subagents do
-		if sub.state == "running" then
-			live, name = live + 1, sub.name
-		else
-			table.insert(ended, sub.state)
-			if sub.state == "failed" then failed = failed or sub.name .. " failed" end
-		end
+		if sub.state == "running" then return true end
 	end
-	local agents = part(ended, live, waits.agents_plus, name, "subagent", "subagents")
-	ended, live, name = {}, waits.more_jobs or 0, nil
+	return false
+end
+
+-- The newest step of the subagents that work, after how many are done of how
+-- many when there is more than one: "Reading steps.luau", "1/4 · Reading
+-- steps.luau". Their names say little, so only the tooltip has them.
+local function helper_text(waits: C.Waits): string
+	local total, done, doing = waits.more_agents or 0, 0, nil :: string?
+	for _, sub in waits.subagents do
+		if sub.state ~= "cancelled" then total += 1 end
+		if sub.state == "done" then done += 1 end
+		doing = doing or sub.doing
+	end
+	local count = (if done > 0 then done .. "/" else "") .. total .. (if waits.agents_plus then "+" else "")
+	if doing == nil then return count .. "\u{a0}" .. (if count == "1" then "subagent" else "subagents") end
+	return if count == "1" then doing else count .. " · " .. doing
+end
+
+-- What a card says while its `wait` call runs: what its subagents do while one
+-- works (helper_text), else what it waits for: "Builds the release", "1/3 jobs"
+-- (one is done), "1 job · Reply from KEYS", or a failure (true: "Failed: Runs
+-- the tests"). `reply`: the caller's words for the reply it waits for. With no
+-- such words the reply is told only when nothing runs: `waits.reply` stays true
+-- after the answer came.
+function Steps.wait_text(waits: C.Waits, reply: string?): (string, boolean)
+	if Steps.helped(waits) then return helper_text(waits), false end
+	local broken, failed = 0, nil :: string?
+	for _, sub in waits.subagents do
+		if sub.state == "failed" then broken += 1 end
+	end
+	if broken > 0 then failed = broken .. "\u{a0}" .. (if broken == 1 then "subagent" else "subagents") .. " failed" end
+	local total, done, live, name = waits.more_jobs or 0, 0, waits.more_jobs or 0, nil :: string?
 	for _, job in waits.jobs do
+		total += 1
 		if job.status == "running" then
 			live, name = live + 1, job.name
-		else
-			table.insert(ended, job.status)
-			if job.status == "failed" then
-				failed = failed or (if job.name ~= nil then "Failed: " .. job.name else "Job failed")
-			end
+		elseif job.status == "failed" then
+			failed = failed or (if job.name ~= nil then "Failed: " .. job.name else "Job failed")
+		elseif job.status ~= "cancelled" then
+			done += 1
 		end
 	end
 	local parts: { string } = {}
-	for _, text in { agents or "", part(ended, live, waits.jobs_plus, name, "job", "jobs") or "", reply or "" } do
-		if text ~= "" then table.insert(parts, text) end
+	if live > 0 then
+		local one = total == 1 and not waits.jobs_plus
+		table.insert(parts, if one and name ~= nil then name
+			else (if done > 0 then done .. "/" else "") .. total .. (if waits.jobs_plus then "+" else "") .. "\u{a0}" .. (if one then "job" else "jobs"))
 	end
+	if reply ~= nil then table.insert(parts, reply) end
 	if failed ~= nil then return failed, true end
 	if #parts == 0 then return if waits.reply then "Reply" else "Waiting", false end
 	return table.concat(parts, " · "), false
 end
 
--- The wait line's tooltip: each thing it waits for, a line apiece, at most
--- TIP_LINES; the reply always has its line.
+-- That line's tooltip: each thing it waits for, a line apiece, at most
+-- TIP_LINES. The reply always has its line; what failed comes first, and the
+-- jobs come before the subagents that work: the card's line names no job then.
 function Steps.wait_tip(waits: C.Waits, reply: string?): string
-	local lines: { string } = {}
+	local helped = Steps.helped(waits)
+	local lines: { string }, live: { string }, subs: { string } = {}, {}, {}
 	for _, sub in waits.subagents do
 		if sub.state == "running" then
-			table.insert(lines, sub.name .. (if sub.doing ~= nil then ": " .. lower_first(sub.doing) else ""))
+			table.insert(subs, sub.name .. (if sub.doing ~= nil then ": " .. lower_first(sub.doing) else ""))
 		elseif sub.state == "failed" then
 			table.insert(lines, sub.name .. " failed")
 		end
@@ -705,16 +760,18 @@ function Steps.wait_tip(waits: C.Waits, reply: string?): string
 		if job.status == "running" or job.status == "failed" then
 			local text = job.caption or job.name or "A job"
 			if job.name ~= nil and string.sub(text, 1, #job.name) ~= job.name then text = job.name .. ": " .. text end
-			table.insert(lines, (if job.status == "failed" then "Failed: " else "") .. text)
+			if job.status == "failed" then table.insert(lines, "Failed: " .. text) else table.insert(live, text) end
 		end
 	end
+	table.move(live, 1, #live, #lines + 1, lines)
+	table.move(subs, 1, #subs, #lines + 1, lines)
 	local shown = math.min(#lines, if reply ~= nil then TIP_LINES - 1 else TIP_LINES)
 	local more = #lines - shown + (waits.more_agents or 0) + (waits.more_jobs or 0)
 	local out = table.move(lines, 1, shown, 1, {} :: { string })
 	if reply ~= nil then table.insert(out, reply) end
 	if more > 0 then table.insert(out, "+" .. more .. " more") end
 	if #out == 0 then return if waits.reply then "Waiting for a reply" else "Waiting" end
-	return "Waiting for\n" .. table.concat(out, "\n")
+	return (if helped then "At work\n" else "Waiting for\n") .. table.concat(out, "\n")
 end
 
 -- The waits of a card whose running call is `wait`, else nil.

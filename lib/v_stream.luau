@@ -285,11 +285,13 @@ local function spinner(): any
 	return U.el("span", { class = "ar-s-spin" }, { U.busy_spinner("pending") })
 end
 
--- One call: its line, and open, its input and output.
-local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, kit: Kit, live: boolean): any
+-- One call: its line, and open, its input and output. `words`: the line of a
+-- `wait` call while subagents work (Steps.wait_text).
+local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, kit: Kit, live: boolean, words: string?): any
 	local id = "c" .. tostring(i)
 	local isopen = is_open(ui, pane, id)
 	local icon, line = kit.tool_summary(as_tool(item))
+	line = words or line
 	local kids: { any } = {
 		if live then spinner() else U.el("span", { class = "ar-s-ic" }, { U.icon(icon) }),
 		U.text("ar-s-call-t", line, "t"),
@@ -553,9 +555,11 @@ local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, ki
 			local inner = if isopen then run_nodes(ui, pane, g.items, g.idx, kit, runs) else nil
 			table.insert(kids, Stream.fold("stream-toggle=" .. tostring(pane) .. ":" .. id, line, failed, inner, "g" .. tostring(head)))
 			-- The calls it runs now, after their fold, in the turn's order.
+			local waits = if live then Steps.waiting(agent.step, agent.tool) else nil
+			local words = if waits ~= nil and Steps.helped(waits) then (Steps.wait_text(waits)) else nil
 			for k, item in g.items do
 				if runs[g.idx[k]] then
-					table.insert(kids, call_node(ui, pane, g.idx[k], item, kit, true))
+					table.insert(kids, call_node(ui, pane, g.idx[k], item, kit, true, if item.name == "wait" then words else nil))
 				end
 			end
 		end

@@ -99,11 +99,40 @@ local jobs = {
 local waits = Steps.waits(subs, jobs, nil, 20)
 check("waits: a subagent's task job is not counted twice, an older end is left out", #waits.subagents == 2 and #waits.jobs == 1)
 local line, bad = Steps.wait_text(waits)
-check("wait: subagents with how many are done, then the job by its name", line == "1/2\u{a0}subagents · Tests", line)
+check("wait: how many subagents are done, then the newest step, with no name and no job", line == "1/2 · Editing steps.luau", line)
+check("wait: work through subagents is told apart from a wait", Steps.helped(waits) and not Steps.helped(Steps.waits({ subs[2] }, { jobs[2] }, nil, 20)))
 check("wait: work that runs is not bad", not bad)
-check("wait: the tooltip names what runs, with its step", Steps.wait_tip(waits) == "Waiting for\nFixTotals: editing steps.luau\nTests: 12 passed", Steps.wait_tip(waits))
-check("wait: one subagent is named", (Steps.wait_text(Steps.waits({ subs[1] }, nil, nil, 20))) == "FixTotals")
-local failed, is_bad = Steps.wait_text({ subagents = { { name = "A", state = "running" } }, jobs = { { name = "Build", status = "failed" } } })
+check("wait: the tooltip names what runs, with its step", Steps.wait_tip(waits) == "At work\nTests: 12 passed\nFixTotals: editing steps.luau", Steps.wait_tip(waits))
+check("wait: one subagent shows its step alone", (Steps.wait_text(Steps.waits({ subs[1] }, nil, nil, 20))) == "Editing steps.luau")
+local function step_of(target: string): string
+	return (Steps.wait_text(Steps.waits({ { name = "A", state = "running", tool = { name = "read", target = target } } }, nil, nil, 20)))
+end
+check("wait: a step has no line numbers", step_of("/w/a.luau:10-40,90:raw") == "Reading a.luau" and step_of("/w/a.luau:50") == "Reading a.luau" and step_of("/w/a.luau") == "Reading a.luau"
+	and step_of("/w/a.luau:-12") == "Reading a.luau" and step_of("/w/a.luau:raw:10-40") == "Reading a.luau" and step_of("/w/draw") == "Reading draw", step_of("/w/a.luau:10-40,90:raw"))
+check("wait: a step names no other agent", step_of("agent://Reviewer") == "Reading an agent's result", step_of("agent://Reviewer"))
+check("wait: a subagent's own wait is no step", (Steps.wait_text(Steps.waits({ { name = "A", state = "running", tool = { name = "wait" } }, { name = "B", state = "running", tool = { name = "read", target = "a.luau" } } }, nil, nil, 20))) == "2 · Reading a.luau")
+local early = Steps.waits({}, { { id = "Review", kind = "task", label = "Review", status = "running", started = 10 } }, nil, 20)
+check("waits: a task with no subagent row yet is a subagent at work", Steps.helped(early) and #early.jobs == 0 and (Steps.wait_text(early)) == "1\u{a0}subagent", (Steps.wait_text(early)))
+check("wait: subagents with no step yet are counted", (Steps.wait_text({ subagents = { { name = "A", state = "running" } }, jobs = {} })) == "1\u{a0}subagent"
+	and (Steps.wait_text({ subagents = { { name = "A", state = "running" }, { name = "B", state = "done" } }, jobs = {} })) == "1/2\u{a0}subagents")
+-- `wait` returns at each end: the next call still counts the same group.
+local function count(rows: any, tasks: any): string
+	return (Steps.wait_text(Steps.waits(rows, tasks, nil, 20)))
+end
+check("waits: a task and its row under another name count once", count({ { name = "Flaky", state = "running", started = 12 } }, { { id = "bg_2", kind = "task", label = "bg_2", status = "running", started = 12 } }) == "1\u{a0}subagent")
+check("waits: a new run hides behind no row of an earlier one", count({ { name = "A", state = "done", started = 1, ended = 10 } }, { { id = "A", kind = "task", label = "A", status = "running", started = 23 } }) == "1\u{a0}subagent")
+check("waits: an ended task beside its row counts once", count({ { name = "Flaky", state = "done", ended = 25 }, { name = "B", state = "running" } },
+	{ { id = "bg_2", kind = "task", label = "bg_2", status = "failed", ended = 25 }, { id = "B", kind = "task", label = "B", status = "running", started = 5 } }) == "1/2\u{a0}subagents")
+local tan = { { name = "Flaky", state = "done", ended = 25 } }
+local tan_job = { { id = "bg_2", kind = "task", label = "/tan retries", status = "failed", ended = 25 } }
+check("waits: a failed task under another name than its row is told", count(tan, tan_job) == "Failed: /tan retries" and count(nil, tan_job) == "Failed: /tan retries", count(tan, tan_job))
+local worst = Steps.wait_tip({ subagents = { { name = "A", state = "running" } }, jobs = { { name = "Build", status = "running" }, { name = "Lint", status = "failed" } } })
+check("wait: what failed comes first in the tooltip", worst == "At work\nFailed: Lint\nBuild\nA", worst)
+local members = { { name = "A", state = "running", started = 1 }, { name = "B", state = "done", started = 11, ended = 15 }, { name = "C", state = "done", started = 1, ended = 9 } }
+local group = Steps.waits(members, { { id = "A", kind = "task", label = "A", status = "running", started = 10 } }, nil, 20)
+check("waits: one of the same group that ended before this call is done; one from before this run began is left out", (Steps.wait_text(group)) == "1/2\u{a0}subagents", (Steps.wait_text(group)))
+check("waits: with no job to say when the run began, only this call's ends count", (Steps.wait_text(Steps.waits(members, nil, nil, 20))) == "1\u{a0}subagent")
+local failed, is_bad = Steps.wait_text({ subagents = {}, jobs = { { name = "Build", status = "failed" }, { name = "Lint", status = "running" } } })
 check("wait: a failed job is bad", failed == "Failed: Build" and is_bad, failed)
 local alone, alone_bad = Steps.wait_text({ subagents = {}, jobs = { { name = "Lint", status = "failed" } }, reply = true })
 check("wait: a failure is told also when nothing runs", alone == "Failed: Lint" and alone_bad, alone)
@@ -144,16 +173,18 @@ check("wait: no tooltip shows a command", not string.find(Steps.wait_tip(Steps.w
 local ended = { { name = "A", state = "done", ended = 25 }, { name = "B", state = "running" }, { name = "C", state = "done", ended = 26 } }
 local function task_job(name, status) return { id = name, kind = "task", label = name, status = status, ended = 26 } end
 local broke, broke_bad = Steps.wait_text(Steps.waits(ended, { task_job("A", "failed") }, nil, 20))
-check("waits: a failed subagent is told, not counted done", broke == "A failed" and broke_bad == true, broke)
+check("waits: a failed subagent is not counted done, and the work goes on", broke == "1/3\u{a0}subagents" and broke_bad == false, broke)
+local lost, lost_bad = Steps.wait_text({ subagents = { { name = "A", state = "failed" }, { name = "B", state = "failed" } }, jobs = {} })
+check("wait: failed subagents are told once none works", lost == "2\u{a0}subagents failed" and lost_bad == true, lost)
 local dropped, dropped_bad = Steps.wait_text(Steps.waits(ended, { task_job("A", "cancelled") }, nil, 20))
-check("waits: a cancelled subagent is not counted done", dropped == "1/3\u{a0}subagents" and dropped_bad == false, dropped)
+check("waits: a cancelled subagent is not counted done", dropped == "1/2\u{a0}subagents" and dropped_bad == false, dropped)
 local function gone(status) return { { id = "j", label = "Build", status = status, ended = 26 }, { id = "k", label = "Lint", status = "running" }, { id = "l", label = "Docs", status = "running" } } end
 local cut = Steps.wait_text({ subagents = {}, jobs = gone("cancelled") })
 check("wait: a cancelled job is not counted done", cut == "3\u{a0}jobs", cut)
 local asked = Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20)
 check("wait: a message reply, named by the caller", Steps.wait_text(asked) == "Reply" and Steps.wait_text(asked, "Reply from KEYS") == "Reply from KEYS")
 check("wait: a reply from an agent that is gone, in the tooltip", Steps.wait_tip(asked) == "Waiting for a reply", Steps.wait_tip(asked))
-check("wait: a reply stands after what runs", (Steps.wait_text(Steps.waits({ subs[1] }, nil, nil, 20), "Reply from KEYS")) == "FixTotals · Reply from KEYS")
+check("wait: a reply stands after what runs", (Steps.wait_text(Steps.waits(nil, { jobs[2] }, nil, 20), "Reply from KEYS")) == "Tests · Reply from KEYS")
 check("wait: nothing known", (Steps.wait_text({ subagents = {}, jobs = {} })) == "Waiting" and Steps.wait_tip({ subagents = {}, jobs = {} }) == "Waiting")
 local many: { any } = {}
 for i = 1, 11 do many[i] = { name = "A" .. i, state = "running" } end

@@ -196,8 +196,7 @@ function U.chip(label: string, tone: Tone?, key: string?): any
 end
 
 -- The star of an agent's work (U.work): Tern's `starburst` spinner, or, while
--- the agent only waits, the same star held still and dim (`ar-still`,
--- base.css), as omp's tray in Tern marks such an agent.
+-- the agent only waits, the same star held still (`ar-still`, cards.css).
 function U.star(work: string): any
 	return if work == "waits" then U.el("span", { class = "ar-still" }, { U.agent_spinner() }) else U.agent_spinner()
 end
@@ -255,11 +254,13 @@ function U.activity(agent: C.Agent): C.State
 end
 
 -- Whether an agent in `lane` only waits: in the working lane, its turn runs a
--- `wait` call, or its turn and handoff are over and it waits on a working
--- agent (lib/links.luau).
+-- `wait` call while no subagent of its own works, or its turn and handoff are
+-- over and it waits on a working agent (lib/links.luau).
 function U.waits(lane: string, agent: C.Agent): boolean
-	return lane == "working" and agent.handing_off == nil
-		and (U.activity(agent) ~= "working" or Steps.waiting(agent.step, agent.tool) ~= nil)
+	if lane ~= "working" or agent.handing_off ~= nil then return false end
+	if U.activity(agent) ~= "working" then return true end
+	local waits = Steps.waiting(agent.step, agent.tool)
+	return waits ~= nil and not Steps.helped(waits)
 end
 
 -- The state a dot that counts agents shows (crew lamps, project dots;

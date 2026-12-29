@@ -161,8 +161,8 @@ The **Working** rail has no band, because it sorts by time.
 
 ## Read a card
 
-A star on the project mark moves while the agent works or hands off. It stands
-still and dims while the agent only waits, for example for its subagents. A
+A star on the project mark moves while the agent or its subagents work, and during
+a handoff. It stands still while the agent only waits, for example for a job or a reply. A
 working card shows its age in the header after the first minute. The project mark names the project on hover.
 
 **↳** links to the parent that spawned the agent or to the sender of the
@@ -216,10 +216,11 @@ one provider, the ring shows the average left, and a tap names the window of the
 ## Follow a working turn
 
 With omp, a working card can show a to-do, thought, message or tool call.
-Beside a timer it says in a few words what the agent waits for: `1/4 subagents`
-(one of four is done), a subagent or job by name, or the agent that owes it a
-reply. Point at the line to see each of them. If one fails while the others
-run, the line says so in the warning colour. A long step or repeated failure
+While its subagents work, it shows their newest step beside their icon:
+`1/4 · Running tests` means one of four is done. Beside a timer it says in a
+few words what the agent waits for: a job by name, or the agent that owes it a
+reply. When a job or a subagent failed and no subagent works, the line says so in the
+warning colour. Point at the line for the names, the failures and the jobs beside the subagents. A long step or repeated failure
 can show a warning. **wrapping up** means all to-dos have closed but the turn
 still runs. A new turn can show the previous turn's unfinished to-do list.
 

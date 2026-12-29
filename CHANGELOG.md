@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.507.0
+
+- An agent that works through its subagents counts as working: the star on its project mark moves, and its dot is filled. A still star and a ring now mean only that it waits for a job, a reply or another agent.
+- While subagents work, the card shows their newest step in place of their names, such as `1/4 · Running tests`. The count keeps the subagents of the same group that ended earlier. Point at the line for the names.
+- The still star is now the blue star on an iPhone too. The iPhone drew it as a green emoji, also on the phone's **Working** button.
+
 ## Changes in 0.506.3
 
 - The quick actions stay available while you read an older turn. Before, they dimmed and took no taps when you scrolled up. Sending one returns the card to your newest message, as a typed message does.

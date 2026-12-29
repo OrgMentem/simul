@@ -1163,7 +1163,8 @@ export type Step = { lead: string?, since: number?, fails: number?, files: numbe
 
 -- What a running `wait` call waits for (user, 2026-11-30: "Using wait" is
 -- opaque): the subagents and omp background jobs that run, or ended since the
--- call began; `doing` is a running subagent's last call in plain words. `reply`:
+-- call began or beside a subagent that still runs (Steps.waits); `doing` is a
+-- running subagent's last call in plain words. `reply`:
 -- a message of this turn expects a reply; `from`: the listed agents that owe
 -- one (Links.owed). omp's `wait` takes no input, so this
 -- is everything that can wake it, not what the call names.

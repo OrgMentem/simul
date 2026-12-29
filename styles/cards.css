@@ -156,13 +156,11 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	color: inherit;
 	transform: scale(1.1);
 }
-/* The star of an agent that only waits (lib/ui.luau U.star). */
-& .ar-still {
-	opacity: .65;
-	& .strip {
-		animation: none;
-		transform: translateY(-20%);
-	}
+/* The star of an agent that only waits (lib/ui.luau U.star): the strip's
+   frame `✻`. `✳` is a green emoji on an iPhone. */
+& .ar-still .strip {
+	animation: none;
+	transform: translateY(-40%);
 }
 }
 :is(.ar-card-head, .ar-crew-heading, .ar-mk-top, .ar-mk-steps, .ar-naf-card-top, .ar-qa-prev-row) {

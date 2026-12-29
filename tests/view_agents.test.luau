@@ -1170,24 +1170,26 @@ do
 		end
 		local planned = waiting(function(a)
 			a.progress = { done = 6, total = 9, current = "Add captions" }
-			a.step.waits.subagents = { { name = "A", state = "done" }, { name = "B", state = "running" }, { name = "C", state = "running" } }
+			a.step.waits.subagents = { { name = "A", state = "done" }, { name = "B", state = "running", doing = "Reading a.luau" }, { name = "C", state = "running" } }
 		end)
 		local spin = Fake.by_key(Fake.by_key(Fake.by_key(planned, "head"), "mark"), "spin")
-		check("wait: the star stands still and says since when", #Fake.by_class(spin, "ar-still") == 1 and spin.p.title == "Waiting 1m", spin.p.title)
+		check("subagents: their work moves the star", #Fake.by_class(spin, "ar-still") == 0 and string.sub(spin.p.title, 1, 8) == "Working ", spin.p.title)
 		check("wait: the to-do stays", Fake.by_key(planned, "step").p.text == "Add captions")
 		local goes = Fake.by_key(planned, "goes")
-		check("wait: the wait ends the to-dos' line", goes ~= nil and Fake.text(Fake.by_key(goes, "wait")) == "1/3\u{a0}subagents" and Fake.by_key(goes, "progress") ~= nil)
+		check("wait: the wait ends the to-dos' line", goes ~= nil and Fake.text(Fake.by_key(goes, "wait")) == "1/3 · Reading a.luau" and Fake.by_key(goes, "progress") ~= nil)
 		local plain = waiting(function(a)
 			a.progress = nil
 			a.step.waits.jobs = { { name = "Builds the app", status = "running", caption = "Builds the app, then installs it" } }
 		end)
 		check("wait: with no to-dos the wait is the only line", Fake.by_key(plain, "step") == nil and Fake.by_key(plain, "goes") == nil
 			and Fake.text(Fake.by_key(plain, "wait")) == "Builds the app")
+		local idle_star = Fake.by_key(Fake.by_key(Fake.by_key(plain, "head"), "mark"), "spin")
+		check("wait: for a job the star stands still and says since when", #Fake.by_class(idle_star, "ar-still") == 1 and idle_star.p.title == "Waiting 1m", idle_star.p.title)
 		local bad = Fake.by_key(waiting(function(a)
 			a.progress = nil
-			a.step.waits.subagents = { { name = "A", state = "failed" }, { name = "B", state = "running" } }
+			a.step.waits.subagents = { { name = "A", state = "failed" } }
 		end), "wait")
-		check("wait: a failure takes the warning look", Fake.text(bad) == "A failed" and Fake.has_class(bad, "is-bad") and not Fake.has_class(bad, "is-wait"))
+		check("wait: a failure takes the warning look", Fake.text(bad) == "1\u{a0}subagent failed" and Fake.has_class(bad, "is-bad") and not Fake.has_class(bad, "is-wait"))
 		local reply = Fake.by_key(waiting(function(a)
 			a.progress = nil
 			a.step.waits.reply, a.step.waits.from = true, { 101 }
@@ -1395,6 +1397,20 @@ do
 	clipped.detail.stream.items[2].text = string.rep("é", C.LIMIT.stream_text - 1) .. "…"
 	local clipped_md = Fake.find(Fake.by_key(open_card_of(clipped), "i2"), function(n) return n.k == "md" end)
 	check("stream: Run stays off for a capped message", clipped_md.p.run == false)
+	-- The open card's running `wait` call says what the subagents do.
+	do
+		local function waits_for(waits)
+			local c = ctx_of({ open = 105, cursor = { working = 105 }, detail = { pane = 105, cut = false, unavailable = false, pending = false,
+				stream = { items = { { k = "call", name = "wait", started = NOW - 9 } }, omitted = 0, whole = true, prompt = "Fix the totals.", started = NOW - 60 } } })
+			local a = by_pane(c.list, 105)
+			a.tool, a.step = { name = "wait" }, { since = NOW - 9, waits = waits }
+			return Fake.text(Fake.by_key(open_card_of(c), "body"))
+		end
+		local helped = waits_for({ subagents = { { name = "Scan", state = "running", doing = "Reading a.luau" } }, jobs = {} })
+		check("stream: a wait with subagents at work shows their step", string.find(helped, "Reading a.luau", 1, true) ~= nil and not string.find(helped, "Waiting", 1, true), helped)
+		local job = waits_for({ subagents = {}, jobs = { { name = "Build", status = "running" } } })
+		check("stream: a wait for a job says it waits", string.find(job, "Waiting", 1, true) ~= nil, job)
+	end
 	-- The band over a resend's turn (lib/resend.luau): it counts only calls
 	-- that changed a file, and claims no number when older items are missing.
 	do
@@ -3635,6 +3651,13 @@ do
 	w2.tool, w2.step = { name = "wait" }, { waits = { subagents = {}, jobs = { { name = "npm test", status = "running" } } } }
 	check("crew star: it stands still when every member waits", star() == "still Waiting: Parse, Test", star())
 	check("a worker in a wait call is a ring", #Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew-grid")[1], "is-waits") == 1)
+	w2.step = { waits = { subagents = { { name = "Unit", state = "running", doing = "Running tests" } }, jobs = {} } }
+	check("a worker that works through a subagent is a filled dot, and moves the star", star() == "moves Working: Test"
+		and #Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew-grid")[1], "is-waits") == 0, star())
+	root.step.waits.subagents = { { name = "Scan", state = "running", doing = "Reading a.luau" } }
+	check("a lead's line shows its subagent's step", Fake.text(Fake.by_key(Fake.by_class(app_of(ctx), "ar-crew-preview")[1], "wait")) == "Reading a.luau")
+	root.step.waits.subagents = {}
+	w2.step = { waits = { subagents = {}, jobs = { { name = "npm test", status = "running" } } } }
 	root.state, root.parked_state, root.tool = "parked", "working", { name = "edit" }
 	check("crew star: a parked lead that works moves it", star() == "moves Working: Parse", star())
 	root.tool = { name = "wait" }

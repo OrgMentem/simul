@@ -3435,8 +3435,12 @@ do
 		check("a crew of 1 to 12 workers has a dot per worker and no number", #bad == 0, table.concat(bad, " "))
 		check("the dots grow as squares, then to three rows of four", table.concat(widths) == "122233333444", table.concat(widths))
 		local asks = lamps_of({ WORKS, DONE, IDLE, ASKS })
-		check("workers that need you are dots too, before the others", #Fake.by_class(asks, "is-kind") == 0
-			and #Fake.by_class(asks, "is-needs") == 2 and string.find(Fake.by_class(asks, "ar-crew-dot")[2].p.class, "is-needs", 1, true) ~= nil)
+		local order = {}
+		for _, d in Fake.by_class(asks, "ar-crew-dot") do table.insert(order, string.match(d.p.class, "is%-(%a+)$") or "?") end
+		check("the dots' order: the worker that asks, though the queue has the done one first, then done, working, idle",
+			#Fake.by_class(asks, "is-kind") == 0 and table.concat(order, ",") == "needs,done,working,idle", table.concat(order, ","))
+		local unread = lamps_of({ { "needs", "idle", { kind = "finished" } }, { "needs", "idle" } })
+		check("a finished turn whose reason is not known yet is not done", #Fake.by_class(unread, "is-needs") == 2 and #Fake.by_class(unread, "is-done") == 0)
 		table.insert(crew, WORKS)
 		local alike = Fake.by_class(lamps_of(crew), "ar-crew-state")
 		check("13 workers in one state share one dot with their count", #alike == 1 and Fake.text(alike[1]) == "13")
@@ -3446,8 +3450,8 @@ do
 			table.insert(texts, Fake.text(state))
 			table.insert(titles, state.p.title)
 		end
-		check("a big mixed crew's dots: needs you, working, waiting, idle; no count of one", table.concat(texts, "|") == "3|8||2", table.concat(texts, "|"))
-		check("a state's dot names its workers", titles[4] == "T1: idle\nT14: idle" and titles[3] == "T2: waiting")
+		check("a big mixed crew's dots: needs you, done, working, waiting, idle; no count of one", table.concat(texts, "|") == "|2|8||2", table.concat(texts, "|"))
+		check("a state's dot names its workers", titles[5] == "T1: idle\nT14: idle" and titles[2] == "T7: done\nT11: done" and titles[4] == "T2: waiting")
 	end
 	Crew.choose(ctx.ui, ctx.list, 106, 106)
 	check("choosing the root opens the crew and selects it", ctx.ui.open == 106 and ctx.ui.lane == "needs" and ctx.ui.crew_active == 106)

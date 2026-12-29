@@ -175,7 +175,7 @@ local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, 
 		title = table.concat(titles, " · "),
 		weight = if needs > 0 then 2 elseif working > 0 then 1 else 0,
 		quiet = needs == 0 and working == 0 and (last == nil or now - last.at > recent_s),
-		vals = { needs = needs, working = working, idle = idle, n = #sessions, week = week },
+		vals = { needs = needs, done = if n ~= nil then n.done else nil, working = working, idle = idle, n = #sessions, week = week },
 		parts = parts,
 	}
 end

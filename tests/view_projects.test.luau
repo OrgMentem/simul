@@ -338,6 +338,23 @@ do
 	check("dots: cards by layer draw the lanes as dots, parked with idle", by_layer ~= nil and #Fake.by_class(by_layer, "ar-pdot") == 5
 		and #Fake.by_class(by_layer, "is-idle") == 2 and by_layer.p.title == "1 needs you · 2 working · 2 idle"
 		and Fake.find(line, function(n) return n.p ~= nil and n.p.text == "2 working" end) == nil)
+	-- A done agent is in needs you, but its dot is its own, in both views.
+	local with_done = table.clone(agents)
+	table.insert(with_done, agent(6, "needs", "dots", { queue = 2, reason = { kind = "done", source = "classifier" } }))
+	local mixed = ctx_of(list_of(with_done))
+	for _, pivot in { "project", "layer" } do
+		mixed.ui.layer_views, mixed.ui.pivot = nil, if pivot == "layer" then "layer" else nil
+		local whole = tree(mixed)
+		local from = if pivot == "layer" then Fake.by_class(assert(Fake.by_key(whole, "l-agents")), "ar-lline")[1] else Fake.path(whole, box_path(whole, 1))
+		local shown = Fake.by_key(from :: Fake.Node, "dots") :: Fake.Node
+		local said = {}
+		for _, d in shown.c do table.insert(said, string.match(d.p.class, "is%-(%a+)$") or "?") end
+		check("dots: done after needs you, cards by " .. pivot, string.find(table.concat(said, ","), "^needs,done,working,working,idle") ~= nil and #said == 6
+			and string.find(shown.p.title, "1 needs you · 1 done · 2 working", 1, true) == 1, table.concat(said, ",") .. " " .. shown.p.title)
+	end
+	mixed.ui.layer_views, mixed.ui.pivot = { agents = { head = { "working" } } }, nil
+	local hidden = tree(mixed)
+	check("dots: done goes with needs you out of the header", #Fake.by_class(Fake.by_key(Fake.path(hidden, box_path(hidden, 1)) :: Fake.Node, "dots") :: Fake.Node, "ar-pdot") == 2)
 	ctx.ui.pivot = nil
 	-- A lane's row box: a line for each agent in that lane, parked with idle.
 	local function line_keys(): string

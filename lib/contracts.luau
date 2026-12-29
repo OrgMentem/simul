@@ -3357,7 +3357,7 @@ export type LayerForge = {
 }
 export type LayerRepo = { n: string, c: string, t: number, session_at: number?, included_by: string?, s: number?, l: string?, f: boolean? }
 -- LayerLanes: the agents of one folder by lane, as a roster counts them.
-export type LayerLanes = { needs: number, working: number, idle: number }
+export type LayerLanes = { needs: number, working: number, idle: number, done: number? } -- `done`: of `needs` (U.dot_state)
 -- LayerBit: one fact's text, tone and look; `act` what a tap on it alone
 -- does (a built-in's only: the forge counts link to their pages); `solo`:
 -- a header pair never takes it (a name, a long label; a branch is solo by

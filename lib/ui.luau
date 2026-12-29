@@ -257,6 +257,15 @@ function U.waits(lane: string, agent: C.Agent): boolean
 		and (agent.state ~= "working" or Steps.waiting(agent.step, agent.tool) ~= nil)
 end
 
+-- The state a dot that counts agents shows (crew lamps, project dots;
+-- `is-<state>`, cards.css): the lane, except `waits` (U.waits) and, in needs
+-- you, `done`: a finished turn that asks for nothing. A turn whose reason is
+-- not known yet stays `needs`.
+function U.dot_state(lane: string, agent: C.Agent): string
+	if lane == "needs" and agent.reason ~= nil and agent.reason.kind == "done" then return "done" end
+	return if U.waits(lane, agent) then "waits" else lane
+end
+
 -- What an agent's star says: "works" (it moves), "waits" (it stands still) or
 -- nil (no star). A crew's root stands in its crew's lane, so its own counts.
 function U.work(agent: C.Agent): string?

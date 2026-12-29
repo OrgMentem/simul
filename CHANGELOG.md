@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.506.0
+
+- A finished agent that asks for nothing has a green dot in a crew's header and on its project card. An orange dot now means only that an agent waits for your answer. The orange dots come first, then the green ones.
+
 ## Changes in 0.505.1
 
 - After Simul loads again, for example at an update, a card could stay at the start of its text instead of where you stopped reading. It now always goes back.

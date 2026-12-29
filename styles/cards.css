@@ -32,20 +32,27 @@
 	/* The marks show and fade with Tern's scroll bar, which has `.on` while
 	   it shows after a scroll. Hide both during the flash when a card opens,
 	   not when a jump replaces its text box. The hush keeps its name across
-	   the first scroll, which follows the mount by about one frame. */
+	   the first scroll, which follows the mount by about one frame.
+	   A phone's Tern can be older than the Mac's. Before 1.0.6 its bar is
+	   .sf-scroll-bar, which swaps fa and fb at each flash and has no state
+	   while it shows: there the marks run on a clock of their own. */
 	& .ar-hist-e.is-stepped { --hz: none; }
 	& [data-role=ar-card-text].can {
-		& > .kit-bar, & > .sf-scroll-view > .ar-hist-marks { animation: var(--hz, ar-z) .01s linear 1.3s backwards; }
+		&:has(> .sf-scroll-bar.fa) { --hf: ar-fa; }
+		&:has(> .sf-scroll-bar.fb) { --hf: ar-fb; }
+		& > .kit-bar, & > .sf-scroll-bar > .sf-scroll-thumb, & > .sf-scroll-view > .ar-hist-marks {
+			animation: var(--hf, none) .3s linear 1s backwards, var(--hz, ar-z) .01s linear 1.3s backwards;
+		}
 		/* Visibility takes the faded buttons and their keyboard-preserving
 		   fields out of hit testing. The bar itself can be caught at once. */
 		& > .sf-scroll-view > .ar-hist-marks { opacity: 0; transition: opacity .35s var(--ease), visibility 0s .35s; }
 		& > .kit-bar { --hx: visible; }
 		/* A hold can outlast the flash. Pin the hush's frame too: Tern applies
 		   keyframes after the cascade. Keep a tap target until release. */
-		&:is(.always, :has(> .kit-bar:is(:hover, .drag)), :has(.ar-hist-jump:is(:active, :focus-visible))),
+		&:is(.always, :has(> :is(.kit-bar, .sf-scroll-bar):is(:hover, .drag, .held)), :has(.ar-hist-jump:is(:active, :focus-visible))),
 		&:not(html.tn-touch *):has(.ar-hist-marks:hover) {
 			--hi: 1; --hx: visible;
-			& > .kit-bar { opacity: 1; }
+			& > .kit-bar, & > .sf-scroll-bar > .sf-scroll-thumb { opacity: 1; }
 			& > .sf-scroll-view > .ar-hist-marks { opacity: 1; visibility: visible; transition: none; }
 		}
 		&:has(> .kit-bar.on) > .sf-scroll-view > .ar-hist-marks { opacity: 1; visibility: visible; transition: none; }
@@ -523,9 +530,19 @@ html.tn-phone .ar-app {
 	}
 }
 @keyframes ar-z { from, to { opacity: var(--hi, 0); visibility: var(--hx, hidden); } }
+/* The last 300ms of a flash before Tern 1.0.6. Two names, so that each flash
+   starts the clock again. */
+@keyframes ar-fa { from, to { visibility: visible; } from { opacity: 1; } to { opacity: var(--hi, 0); } }
+@keyframes ar-fb { from, to { visibility: visible; } from { opacity: 1; } to { opacity: var(--hi, 0); } }
 /* Tern stands its bar 3px off the edge, but a card's text leaves it only the
    outer 12px. */
-[data-surface^='plugin.simul.'] .sf-scroll > .kit-bar { --bar-aside:-4px; }
+[data-surface^='plugin.simul.'] .sf-scroll {
+	& > .kit-bar { --bar-aside:-4px; }
+	/* Before Tern 1.0.6: the thumb as dark as today's, and without the look that
+	   Tern's phone CSS gives to `.fb`, the class of its file browser. */
+	& .sf-scroll-thumb { background:var(--t3); }
+	& > .sf-scroll-bar.fb { inset:2px 0 2px auto; z-index:2; background:none; &::after { content:none; } }
+}
 /* Keep a field behind the viewport while a reply or search is active. */
 .ar-keep-active > [data-role=ar-card-text] {
 	& > .sf-scroll-view > .ar-keep-back { display:block; position:sticky; inset:auto; bottom:0; height:0; flex:none; margin-top:auto; order:2; }

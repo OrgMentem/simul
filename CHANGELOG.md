@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.503.2
+
+- On an iPhone with a Tern older than 1.0.6, the prompt marks beside a conversation's scrollbar did not show since 0.502.12. They are back, and the scrollbar is as easy to see as before.
+
 ## Changes in 0.503.1
 
 - A card goes back to where you stopped reading in an omp conversation. Before, Simul lost the place when you had read long conversations in several cards, when the agent was at work or changed lanes, when you went to Projects and back, and at each Simul update. A new reply still opens at its start.

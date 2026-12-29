@@ -31,11 +31,12 @@ type Open = { pane: number, pick: string?, rerender: () -> () }
 -- `omp usage --json`, which stands in for omp.
 local api: any, canned: (() -> any)? = nil, nil
 local open: { [any]: Open } = setmetatable({}, { __mode = "k" }) :: any
-local known = { rings = nil :: { Ring }?, busy = false, failed = nil :: string?, checked = -math.huge, available = false }
+-- `filed`: the rings came from the quota file.
+local known = { rings = nil :: { Ring }?, filed = false, busy = false, failed = nil :: string?, checked = -math.huge, available = false }
 
 function Quota.use(tern_api: any, fixture: (() -> any)?)
 	api, canned = tern_api, fixture
-	known = { rings = nil, busy = false, failed = nil, checked = -math.huge, available = false }
+	known = { rings = nil, filed = false, busy = false, failed = nil, checked = -math.huge, available = false }
 end
 
 -- Reading the sources ----------------------------------------------------------------------
@@ -158,10 +159,12 @@ function Quota.from_omp(doc: any, now: number): { Ring }?
 		local least, left, time, at = accounts[1], 0, 0 :: number?, math.huge
 		for _, account in accounts do
 			if account.left < least.left then least = account end
-			left += account.left / #accounts
+			left += account.left
 			at = math.min(at, account.at)
 			time = if time ~= nil and account.time ~= nil and account.window == accounts[1].window then time + account.time / #accounts else nil
 		end
+		-- Without the float's last digits, or a mean of exactly 40 is not green.
+		left = math.round(left / #accounts * 1e6) / 1e6
 		table.insert(out, { id = provider, name = name_of(provider), provider = provider, left = left, time_left = time,
 			window = least.window, resets_at = least.resets_at, tone = tone_of(left), at = at })
 	end
@@ -183,9 +186,14 @@ local function omp(): string?
 	return require("./model_pick").omp_bin()
 end
 
-local function done(rings: { Ring }?, failed: string?)
+-- After a failure the last rings stay, but not those of a file that is too old.
+local function done(rings: { Ring }?, failed: string?, filed: boolean?)
 	known.busy, known.failed = false, failed
-	if rings ~= nil then known.rings = rings end
+	if rings ~= nil then
+		known.rings, known.filed = rings, filed == true
+	elseif known.filed and known.rings ~= nil and os.time() - known.rings[1].at > Quota.FRESH_S then
+		known.rings = nil
+	end
 	for _, at in open do pcall(at.rerender) end
 end
 
@@ -216,7 +224,7 @@ local function read()
 	local started = path ~= nil and pcall(api.process.run, { "/usr/bin/head", "-c", tostring(Quota.FILE_MAX + 1), path }, { timeout_ms = 2000 }, function(result: any)
 		local rings = if result.status == 0 and not result.timed_out and #result.stdout <= Quota.FILE_MAX
 			then Quota.from_file(decode(result.stdout), os.time()) else nil
-		if rings ~= nil then done(rings, nil) else read_omp() end
+		if rings ~= nil then done(rings, nil, true) else read_omp() end
 	end)
 	if not started then read_omp() end
 end
@@ -283,13 +291,19 @@ local function ring(r: Ring, mine: string?, pick: string?, now: number): any
 end
 
 -- The tap area over the left end of the context line. Its right end is the
--- compaction sheet's (lib/compact_sheet.luau `decorate`).
+-- compaction sheet's (lib/compact_sheet.luau `decorate`, called first). Both
+-- are in one anchor, which the history puts under its pill (V.card there).
 function Quota.decorate(agent: any, out: { any })
 	if not available() then return end
 	for i, node in out do
 		if type(node) == "table" and node.p ~= nil and node.p.key == "ctx" then
-			table.insert(out, i + 1, U.div("ar-cold-anchor", { U.el("button", { key = "hit", class = "ar-cold-hit is-left", title = "Quota",
-				actions = { click = "quota-open=" .. tostring(agent.pane) } }) }, "quota"))
+			local hit = U.el("button", { key = "quota", class = "ar-cold-hit is-left", title = "Quota", actions = { click = "quota-open=" .. tostring(agent.pane) } })
+			local anchor = out[i + 1]
+			if type(anchor) == "table" and anchor.p ~= nil and anchor.p.key == "cold" then
+				table.insert(anchor.c, hit)
+			else
+				table.insert(out, i + 1, U.div("ar-cold-anchor", { hit }, "cold"))
+			end
 			return
 		end
 	end

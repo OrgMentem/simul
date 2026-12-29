@@ -565,18 +565,25 @@ end
 -- A job in a few words (WaitJob.name): its name, else the first clause of
 -- omp's caption ("Builds the release, then polls it" gives "Builds the
 -- release"), else its command while that is short and plain ("npm test"). A
--- job with no name has its command as its label, and an older feed does not
--- say which it is.
-local function job_name(job: C.Job): string?
-	local label = string.gsub(job.label, "%.%.%.$", "")
-	local command = if job.command ~= nil then one_line(job.command, C.LIMIT.tool) else nil
-	local plain = string.find(label, "[;&|<>$`\"\\\n]") == nil
-	if plain and command ~= nil and string.sub(command, 1, #label) ~= label then return one_line(label, LEAD) end
-	if job.caption ~= nil and job.caption ~= "" then
-		local caption = one_line(job.caption, LEAD)
-		return string.match(caption, "^(.-)[,;] ") or caption
+-- job with no name has its command as its label, a long one cut to "...", and
+-- an older feed does not say which it is. One with no label has its id there;
+-- a subagent's task job is named by its id.
+local function job_name(job: C.Job, caption: string?): string?
+	local label = job.label
+	local labelled = job.kind == "task" or label ~= job.id
+	if labelled and job.command ~= nil then
+		local command = one_line(job.command, math.huge)
+		local head = string.match(label, "^(.*)%.%.%.$") or string.match(label, "^(.*)…$")
+		local unnamed = label == command or (head ~= nil and string.sub(command, 1, #head) == head)
+		if not unnamed then return one_line(label, LEAD) end
 	end
-	return if plain and #label <= 32 then label else nil
+	if caption ~= nil then
+		local said = one_line(caption, LEAD)
+		return string.match(said, "^(.-)[,;] ") or said
+	end
+	-- The label shows a command of more than one line as one.
+	local lines = job.command ~= nil and string.find(job.command, "%S%s*\n%s*%S") ~= nil
+	return if labelled and not lines and #label <= 32 and string.find(label, "[;&|<>$`\"\\\n]") == nil then label else nil
 end
 
 -- What a running `wait` call waits for (C.Waits), from the feed's subagents
@@ -604,7 +611,8 @@ function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?
 			continue
 		end
 		if job.status == "running" or (since ~= nil and job.ended ~= nil and job.ended >= since) then
-			table.insert(out.jobs, { name = job_name(job), status = job.status, caption = job.caption })
+			local caption = if job.caption ~= nil and string.find(job.caption, "%S") ~= nil then job.caption else nil
+			table.insert(out.jobs, { name = job_name(job, caption), status = job.status, caption = caption })
 		end
 	end
 	for _, hand in hands or {} do
@@ -637,8 +645,9 @@ end
 
 -- What a waiting card says beside the timer: "FixTotals", "1/6 subagents"
 -- (one is done), "Builds the release", "2 subagents · 1 job", or a failure
--- while the rest runs (true: "FixTotals failed", "Failed: Runs the tests"). `reply`: the caller's words for
--- the reply it waits for.
+-- (true: "FixTotals failed", "Failed: Runs the tests"). `reply`: the caller's
+-- words for the reply it waits for. With no such words the reply is told only
+-- when nothing runs: `waits.reply` stays true after the answer came.
 function Steps.wait_text(waits: C.Waits, reply: string?): (string, boolean)
 	local failed: string? = nil
 	local function part(ended: { string }, live: number, plus: boolean?, name: string?, one: string, many: string): string?
@@ -676,12 +685,13 @@ function Steps.wait_text(waits: C.Waits, reply: string?): (string, boolean)
 	for _, text in { agents or "", part(ended, live, waits.jobs_plus, name, "job", "jobs") or "", reply or "" } do
 		if text ~= "" then table.insert(parts, text) end
 	end
-	if #parts == 0 then return if waits.reply then "Reply" else "Waiting", false end
 	if failed ~= nil then return failed, true end
+	if #parts == 0 then return if waits.reply then "Reply" else "Waiting", false end
 	return table.concat(parts, " · "), false
 end
 
--- The wait line's tooltip: each thing it waits for, a line apiece.
+-- The wait line's tooltip: each thing it waits for, a line apiece, at most
+-- TIP_LINES; the reply always has its line.
 function Steps.wait_tip(waits: C.Waits, reply: string?): string
 	local lines: { string } = {}
 	for _, sub in waits.subagents do
@@ -698,11 +708,13 @@ function Steps.wait_tip(waits: C.Waits, reply: string?): string
 			table.insert(lines, (if job.status == "failed" then "Failed: " else "") .. text)
 		end
 	end
-	if reply ~= nil then table.insert(lines, reply) end
-	local shown = math.min(#lines, TIP_LINES)
+	local shown = math.min(#lines, if reply ~= nil then TIP_LINES - 1 else TIP_LINES)
 	local more = #lines - shown + (waits.more_agents or 0) + (waits.more_jobs or 0)
-	if shown + more == 0 then return "Waiting" end
-	return "Waiting for\n" .. table.concat(lines, "\n", 1, shown) .. (if more > 0 then "\n+" .. more .. " more" else "")
+	local out = table.move(lines, 1, shown, 1, {} :: { string })
+	if reply ~= nil then table.insert(out, reply) end
+	if more > 0 then table.insert(out, "+" .. more .. " more") end
+	if #out == 0 then return if waits.reply then "Waiting for a reply" else "Waiting" end
+	return "Waiting for\n" .. table.concat(out, "\n")
 end
 
 -- The waits of a card whose running call is `wait`, else nil.

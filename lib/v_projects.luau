@@ -170,7 +170,7 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 	local carded: { [string]: boolean } = {}
 	local folders: { string } = {}
 	local spheres: { [string]: string } = {}
-	local lanes: { [string]: { needs: number, working: number, idle: number } } = {}
+	local lanes: { [string]: C.LayerLanes } = {}
 	local reg = if grouped(ctx) then group_spheres_file(ctx) else nil
 	if ctx.list ~= nil then
 		for _, project in Model.projects(ctx.list, ctx.now, ctx.repo_projects) do
@@ -182,10 +182,14 @@ local function columns(ctx: C.ViewCtx): { Facts.Column }
 					if reg ~= nil then spheres[project.cwd] = project_group(ctx, reg, project) end
 				end
 				carded[project.cwd] = true
-				local n = lanes[project.cwd] or { needs = 0, working = 0, idle = 0 }
+				local n: C.LayerLanes = lanes[project.cwd] or { needs = 0, working = 0, idle = 0 }
 				n.needs += project.needs
 				n.working += project.working
 				n.idle += project.idle
+				for _, agent in project.agents do
+					local state = U.dot_state(agent.lane, agent)
+					if state == "done" then n.done = (n.done or 0) + 1 elseif state == "waits" then n.waits = (n.waits or 0) + 1 end
+				end
 				lanes[project.cwd] = n
 			end
 		end
@@ -278,17 +282,16 @@ local function session_row(col: Facts.Column): boolean
 	return table.find(col.slots.row, Sources.SESSION_LINE) ~= nil
 end
 
--- Agents' dots: one per agent (`list`: each one's state, needs, working,
--- waits, idle or parked), needs you first, then working, waits, idle and
--- parked, coloured by that state (projects.css), at most MAX_DOTS and then a
--- count. `waits`: in the working lane while it only waits (U.waits). They take no tap. nil with no agent.
+-- Agents' dots: one per agent (`list`: each one's state, that of U.dot_state
+-- or parked) in the order of DOT_WORDS, coloured by that state (cards.css),
+-- at most MAX_DOTS and then a count. They take no tap. nil with no agent.
 local MAX_DOTS = 12
-local DOT_ORDER: { [string]: number } = { needs = 1, working = 2, waits = 3, idle = 4, parked = 5 }
-local DOT_WORDS = { { "needs", "need you" }, { "working", "working" }, { "waits", "waiting" }, { "idle", "idle" }, { "parked", "parked" } }
+local DOT_ORDER: { [string]: number } = { needs = 1, done = 2, working = 3, waits = 4, idle = 5, parked = 6 }
+local DOT_WORDS = { { "needs", "need you" }, { "done", "done" }, { "working", "working" }, { "waits", "waiting" }, { "idle", "idle" }, { "parked", "parked" } }
 local function dots_of(list: { string }): any?
 	if #list == 0 then return nil end
 	table.sort(list, function(a: string, b: string): boolean return DOT_ORDER[a] < DOT_ORDER[b] end)
-	local n: { [string]: number } = { needs = 0, working = 0, waits = 0, idle = 0, parked = 0 }
+	local n: { [string]: number } = { needs = 0, done = 0, working = 0, waits = 0, idle = 0, parked = 0 }
 	for _, state in list do n[state] += 1 end
 	local kids: { any } = {}
 	for i = 1, math.min(#list, MAX_DOTS) do
@@ -343,8 +346,9 @@ end
 
 -- Agents' counts by lane (`kind = "lane"`) are dots in cards by layer too,
 -- as under the project's name (user, 2026-11-27): one dots node where the
--- first of them was, a dot per agent of each lane picked. The counts carry
--- no parked agents of their own: those go with idle.
+-- first of them was, a dot per agent of each lane picked, a ring for a working
+-- one that only waits. The counts carry no parked agents of their own: those
+-- go with idle.
 local function bit_nodes(cell: Facts.Cell): { any }
 	local title = if cell.tap then cell.title else nil
 	local parts, vals = cell.parts, cell.vals
@@ -360,7 +364,10 @@ local function bit_nodes(cell: Facts.Cell): { any }
 		if at == nil then at = #rest + 1 end
 		for _, id in Sources.LANES do
 			if (parts :: any)[id] == b then
-				for _ = 1, (vals :: any)[id] or 0 do table.insert(list, id) end
+				-- The part of the lane that has a dot of its own (U.dot_state).
+				local look = if id == "needs" then "done" elseif id == "working" then "waits" else id
+				local marked = if look ~= id then (vals :: any)[look] or 0 else 0
+				for i = 1, (vals :: any)[id] or 0 do table.insert(list, if i <= marked then look else id) end
 			end
 		end
 	end
@@ -871,8 +878,7 @@ local function dots_node(agents: { C.Agent }, lanes: { [string]: boolean }): any
 	for _, agent in agents do
 		local state = if agent.state == "parked" then "parked" elseif agent.lane == "needs" or agent.lane == "working" then agent.lane else "idle"
 		local shown = if state == "parked" then "idle" else state
-		if U.waits(state, agent) then state = "waits" end
-		if lanes[shown] then table.insert(list, state) end
+		if lanes[shown] then table.insert(list, if state == "parked" then state else U.dot_state(state, agent)) end
 	end
 	return dots_of(list)
 end
@@ -928,14 +934,13 @@ end
 -- Lines ---------------------------------------------------------------------------
 
 -- The progress wording is the card's (Model.progress_text).
-local function progress_text(progress: C.Progress?): string
-	if progress == nil then
-		return "Working"
-	end
-	if progress.unavailable then
+local function progress_text(agent: C.Agent): string
+	local progress = agent.progress
+	if progress ~= nil and progress.unavailable then
 		return "Progress unavailable"
 	end
-	return Model.progress_text(progress) or "Working"
+	return (if progress ~= nil then Model.progress_text(progress) else nil)
+		or (if U.work(agent) == "waits" then "Waiting" else "Working")
 end
 
 local function age_of(agent: C.Agent, now: number): string
@@ -958,7 +963,7 @@ local function state_node(agent: C.Agent, now: number, palette: string?): any
 	if agent.lane == "needs" then
 		return U.text("ar-pstate", "Needs you")
 	elseif agent.lane == "working" then
-		return U.text("ar-pstate", progress_text(agent.progress))
+		return U.text("ar-pstate", progress_text(agent))
 	elseif agent.state == "parked" then
 		return U.text("ar-pstate", "Parked " .. age_of(agent, now))
 	end
@@ -984,7 +989,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	if needs then
 		class ..= " is-needs"
 	end
-	local lamp = if U.work(agent) == "waits" then U.star("waits") elseif agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
+	local lamp = if agent.state ~= "parked" and U.work(agent) == "waits" then U.star("waits") elseif agent.lane == "working" or agent.state == "parked" then U.lamp(agent.state) elseif needs then U.lamp("needs") else U.lamp("idle")
 	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
 	local policy = Marks.policy(agent)
 	if policy ~= nil then table.insert(trail, 1, policy) end

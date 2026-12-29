@@ -249,19 +249,33 @@ function U.lane_class(lane: string, agent: C.Agent, palette: string?): string
 	return "is-needs is-t-" .. Palette.mark(palette, agent.reason).tone
 end
 
+-- What an agent's program does: a parked one (its pane is in no tab) runs on.
+function U.activity(agent: C.Agent): C.State
+	return if agent.state == "parked" then agent.parked_state or "parked" else agent.state
+end
+
 -- Whether an agent in `lane` only waits: in the working lane, its turn runs a
 -- `wait` call, or its turn and handoff are over and it waits on a working
 -- agent (lib/links.luau).
 function U.waits(lane: string, agent: C.Agent): boolean
 	return lane == "working" and agent.handing_off == nil
-		and (agent.state ~= "working" or Steps.waiting(agent.step, agent.tool) ~= nil)
+		and (U.activity(agent) ~= "working" or Steps.waiting(agent.step, agent.tool) ~= nil)
+end
+
+-- The state a dot that counts agents shows (crew lamps, project dots;
+-- `is-<state>`, cards.css): the lane, except `waits` (U.waits) and, in needs
+-- you, `done`: a finished turn that asks for nothing. A turn whose reason is
+-- not known yet stays `needs`.
+function U.dot_state(lane: string, agent: C.Agent): string
+	if lane == "needs" and agent.reason ~= nil and agent.reason.kind == "done" then return "done" end
+	return if U.waits(lane, agent) then "waits" else lane
 end
 
 -- What an agent's star says: "works" (it moves), "waits" (it stands still) or
 -- nil (no star). A crew's root stands in its crew's lane, so its own counts.
 function U.work(agent: C.Agent): string?
 	if U.waits(agent.own_lane or agent.lane, agent) then return "waits" end
-	return if agent.state == "working" or agent.handing_off ~= nil then "works" else nil
+	return if U.activity(agent) == "working" or agent.handing_off ~= nil then "works" else nil
 end
 
 -- An agent's mark in a row of marks that each stand for one agent (crew tabs,

@@ -1988,16 +1988,17 @@ local function fill_box(ctx: C.ViewCtx, agent: C.Agent): any?
 	return box
 end
 
--- The agents that owe a waiting one its reply, by name; past three, their
--- number. `names`: a crew's (Crew.names).
-function Card.owed(ctx: C.ViewCtx, panes: { number }?, names: { [number]: string }?): string?
+-- The agents that owe a waiting one its reply, by name (past three, their
+-- number), and all their names for the tooltip. `names`: a crew's (Crew.names).
+function Card.owed(ctx: C.ViewCtx, panes: { number }?, names: { [number]: string }?): (string?, string?)
 	local out: { string } = {}
 	for _, pane in panes or {} do
 		local agent = Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, pane)
 		if agent ~= nil then table.insert(out, (if names ~= nil then names[pane] else nil) or require("./v_crew").short(agent)) end
 	end
-	if #out == 0 then return nil end
-	return if #out > 3 then #out .. "\u{a0}agents" else table.concat(out, ", ")
+	if #out == 0 then return nil, nil end
+	local all = table.concat(out, ", ")
+	return if #out > 3 then #out .. "\u{a0}agents" else all, all
 end
 
 -- What a card waits for, in a few words beside the icon Tern gives omp's
@@ -2107,10 +2108,9 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 	-- place of the step.
 	local waits = if streamed or request ~= nil then nil else Steps.waiting(agent.step, agent.tool)
 	if waits ~= nil then
-		local from = Card.owed(ctx, waits.from)
-		local reply = if from ~= nil then "Reply from " .. from else nil
-		local text, bad = Steps.wait_text(waits, reply)
-		local wait = Card.wait_line(text, bad, Steps.wait_tip(waits, reply))
+		local from, all = Card.owed(ctx, waits.from)
+		local text, bad = Steps.wait_text(waits, if from ~= nil then "Reply from " .. from else nil)
+		local wait = Card.wait_line(text, bad, Steps.wait_tip(waits, if all ~= nil then "Reply from " .. all else nil))
 		local last = main_kids[#main_kids]
 		if last ~= nil and last.p.key == "progress" then
 			main_kids[#main_kids] = U.div("ar-card-goes", { last, wait }, "goes")

@@ -56,6 +56,8 @@
 			& > .sf-scroll-view > .ar-hist-marks { opacity: 1; visibility: visible; transition: none; }
 		}
 		&:has(> .kit-bar.on) > .sf-scroll-view > .ar-hist-marks { opacity: 1; visibility: visible; transition: none; }
+		/* A mark lies over the bar: the bar keeps its look under the pointer. */
+		&:has(.ar-hist-jump:hover) > .kit-bar { padding-left: 3px; background: var(--pop-fill); -stencil-rail-thumb: var(--t2); }
 	}
 }
 /* Needs-you: lane, reason icon and cache line mark it. */

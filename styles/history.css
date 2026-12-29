@@ -23,11 +23,18 @@
 		&.is-partial > [data-role=ar-card-text] > .sf-scroll-view { animation: none; }
 		& > [data-role=ar-card-text] {
 			container-type: size; position: relative; z-index: 0;
+			/* Tern fades the view's lower edge with a mask, which would keep
+			   the marks under the scrollbar. The frame fades it instead,
+			   but not in their column. */
+			&:has(> .down) {
+				mask: linear-gradient(#000 calc(100% - 44px), transparent) 0 0 / calc(100% - 12px) 100% no-repeat, linear-gradient(#000, #000) 100% 0 / 12px 100% no-repeat;
+			}
 			& > .sf-scroll-view {
 				/* The frame, not its bouncing text, positions the marks
 				   and the context line's press area. Both still scroll
 				   this view when a drag starts on them. */
 				height: 100%; position: static; overscroll-behavior-y: none;
+				mask-image: none; -webkit-mask-image: none;
 				/* Above 32768px Tern can take rounding for a pull and
 				   swallow a drag (input/scroll.rs, pan). The timeline
 				   reads that offset even after zoom or reflow. Keep a
@@ -43,17 +50,13 @@
 				/* Its text lies under the context line's press area, the note over it. */
 				& > :is(.ar-hist-from, .ar-hist-mine) { z-index: auto; }
 			}
-			/* Leave the outer 14px for Tern's scrollbar. Buttons that reach
-			   into the next 12px take the press before the marks. */
+			/* In the column of Tern's scrollbar, over it: the bar would take
+			   their clicks. Low buttons leave the thumb room to be caught.
+			   A prompt's line stands where the thumb's top is at that prompt. */
 			& > .sf-scroll-view > .ar-hist-marks {
-				position: absolute; top: 1px; right: 14px; height: calc(var(--hv, 64px) - 19px);
-				width: 12px; z-index: 0; pointer-events: none;
+				position: absolute; inset: 7px 0 15px auto;
+				width: 12px; z-index: 5; pointer-events: none;
 				display: none; flex-direction: column; visibility: hidden;
-				/* The Mac pointer can cross the gaps from the scrollbar. Let it
-				   reveal the strip without making hidden buttons take clicks. */
-				&:not(html.tn-touch *)::before {
-					content: ''; position: absolute; inset: 0; visibility: visible; pointer-events: auto;
-				}
 				/* The bounds only carry numbers (`live_marks` in v_history.luau).
 				   Here: the anchor, from the text's top or its end, and the view's
 				   height. `--ma`: the anchor; `--mb`: from there to the end. */
@@ -63,10 +66,10 @@
 				&.is-tail { --ma: calc(100% + (var(--sf-max-w, 0) - var(--sf-min-w, 0)) * 1px); }
 				& > div { position: relative; flex-basis: 0; min-height: 0; min-width: 0 !important; max-width: none !important; }
 				& .ar-hist-jump {
-					position: absolute; top: 0; right: 0; width: 100%; height: 100%; max-height: 18px;
+					position: absolute; top: 0; right: 0; width: 100%; height: 100%; max-height: 10px;
 					&:where(html.tn-touch *) { max-height: 24px; }
 					padding: 0; background: none; overflow: hidden; pointer-events: auto; cursor: pointer;
-					&::before { content: ''; position: absolute; right: 0; top: calc(50% - 1px); width: 5px; height: 2px; border-radius: 999px; background: var(--t3); }
+					&::before { content: ''; position: absolute; right: 0; top: calc(50% - 1px); width: 5px; height: 2px; border-radius: 999px; background: var(--t2); }
 				}
 				/* A touch may just stop a flick. Mark the turn once, on arrival. */
 				& .ar-hist-jump:where(:focus-visible, :hover:not(html.tn-touch *))::before { background: var(--t1); }
@@ -84,12 +87,8 @@
 			}
 			&.can {
 				& > .sf-scroll-view:has(> .ar-hist-marks) {
-					padding-right: 24px;
 					& > .ar-hist-marks:not(.is-short), &.down > .ar-hist-marks { display: flex; }
 					& :is(.ar-hist-mine, .ar-hist-since) > :not(.ar-hist-hold), & .ar-hist-from > .ar-hist-lead { z-index: 1; }
-					/* A dialog pads its own parts. Do not charge that inset twice. */
-					& > .ar-hist-old > .ar-hist-turn, & > .ar-card-body { padding-right: 0; }
-					& > .ar-prompt { margin-right: 0; min-width: calc(100% - 12px); }
 				}
 			}
 		}

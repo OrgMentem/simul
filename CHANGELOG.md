@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.503.4
+
+- The prompt marks of a conversation now stand on the scrollbar, against the card's edge. The text has the same space on its left and right again.
+
 ## Changes in 0.503.3
 
 - In the new-agent form, the `×` that clears your message is now inside the field at its left edge, as in a reply. On a phone, the project's tile stays beside the back arrow while you type.

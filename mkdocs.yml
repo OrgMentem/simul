@@ -118,6 +118,7 @@ nav:
       - The layout file: reference/layout-file.md
       - The spheres file: reference/spheres-file.md
       - The focus file: reference/focus-file.md
+      - The quota file: reference/quota-file.md
   - How it decides:
       - Why an agent needs you: decides/index.md
       - How the queue is ordered: decides/queue.md

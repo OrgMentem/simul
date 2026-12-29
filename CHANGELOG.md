@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.505.0
+
+- See how much of each provider's quota is left: click or tap the left end of the open card's context line. Each ring shows the percent left, with a blue mark for the time left in its window. The ring of the card's own provider is highlighted, and a tap on a ring gives its reset time. The numbers come from `omp usage`.
+- Another tool can supply these numbers: write them to `quota.json` in Simul's state folder.
+
 ## Changes in 0.504.0
 
 - A card whose agent only waits says so in a few words, beside a timer: `1/4 subagents`, the name of a job, or `Reply from KEYS`. Before, a wait for one background job showed its whole shell command, and a second line repeated what the job does. Point at the line for the details.

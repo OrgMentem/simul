@@ -193,6 +193,25 @@ window the session uses. Red marks omp's error threshold. See
 [context line examples](../reference/menus.md#read-the-context-line) and the
 [context and model commands](../reference/menus.md#change-omps-context-or-model).
 
+### Quota rings: what each provider has left
+
+Click or tap the left end of the open card's context line to see how much of each
+provider's quota is left. This needs omp or a
+[quota file](../reference/quota-file.md). Without either, that end does nothing.
+
+- The arc and the number show the percent left. Green means 40 or more, amber 15 or more and red less.
+- The blue mark shows how much of the window's time is left. An arc that ends before the mark means
+  that you use the quota faster than the window runs.
+- The highlighted ring is the provider of the card's agent.
+- A dimmed ring is an old reading.
+
+Tap a ring for its window and reset time. Tap outside the rings or press esc to close them.
+
+The numbers come from `omp usage`. Simul runs it only when you open the rings and shows the last
+numbers until the new ones arrive. For each provider, the ring shows the window with the least left.
+It ignores limits for a single model when the provider has a general limit. With several accounts for
+one provider, the ring shows the average left, and a tap names the window of the account with the least.
+
 ## Follow a working turn
 
 With omp, a working card can show a to-do, thought, message or tool call.

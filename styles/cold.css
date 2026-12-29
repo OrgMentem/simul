@@ -9,7 +9,13 @@
    box (`.ar-s-box`, z 6) and the arrival banners, over the line and reply
    (0.405.2: at z 20 it took the pill's taps). */
 .ar-cold-anchor { position: relative; flex: none; height: 0; overflow: visible; z-index: 5; }
-.sf-region.sf-region button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer; }
+.sf-region.sf-region button.ar-cold-hit.ar-cold-hit { position: absolute; right: 0; bottom: 0; height: 44px; width: 176px; padding: 0; border: 0; background: none; cursor: pointer;
+
+	/* The quota rings' tap area, on the line's other end (lib/quota.luau). */
+	&.is-left { left: 0; right: auto; }
+}
+/* A pointer does not need a finger's height, and the text above stays selectable. */
+html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.is-left.is-left { height: 20px; }
 
 /* The compaction sheet's frame, in the roster's layer (lib/compact_sheet.luau;
    its rows: compact.css; user, 2026-11-17, prototype cold-sep C): Tern's
@@ -35,3 +41,18 @@
 .ar-cold-head { display: flex; flex: none; align-items: center; gap: 8px; }
 .ar-cold-title { flex: auto; min-width: 0; font-size: 13px; font-weight: 600; color: var(--t1); }
 .ar-cold-setting .ar-choice-segments { flex-wrap: wrap; justify-content: flex-end; }
+
+/* The quota rings (lib/quota.luau): the arc is what is left, the mark the time left. */
+.sf-overlay[data-role='ar.quota'] {
+	& > .sf-ov-dim { background: none; backdrop-filter: none; }
+	& .qr-row { display: flex; flex-wrap: wrap; justify-content: center; }
+	& .qr-ring { position: relative; display: flex; flex: 0 0 52px; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0; border-radius: 12px; cursor: pointer; }
+	& :is(.is-mine, .is-pick) { background: var(--fill-2); }
+	& .is-old { opacity: .5; }
+	& .sf-meter .sf-mt-ring { width: 44px; height: 44px; }
+	& .sf-meter .sf-mt-ring :is(.track, .arc) { stroke-width: 2; }
+	& .qr-n { position: absolute; top: 7px; font: 650 13px/44px var(--sans); color: var(--t1); }
+	& .is-warning .qr-n { color: var(--sf-c-warning); }
+	& .is-error .qr-n { color: var(--sf-c-error); }
+	& .qr-said { padding: 5px; text-align: center; color: var(--t2); font: 500 12px/16px var(--sans); }
+}

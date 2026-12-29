@@ -1932,6 +1932,7 @@ local function needs_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { 
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
+		require("./quota").decorate(agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -2130,6 +2131,7 @@ local function working_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, fill:
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
+		require("./quota").decorate(agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out
@@ -2198,6 +2200,7 @@ local function idle_card(ctx: C.ViewCtx, agent: C.Agent, open: boolean, tab: { a
 		table.insert(out, CompactSheet.line(ctx, agent, VCold.line(ctx, agent)))
 		answer_area(ctx, agent, out)
 		CompactSheet.decorate(ctx, agent, out)
+		require("./quota").decorate(agent, out)
 		require("./ask_bubble").lift(out, agent.pane)
 	end
 	return out

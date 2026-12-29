@@ -400,6 +400,25 @@ end
 -- The fixture projects' logos (prototype/logos), as a settings `logos` value
 -- names them; the roster uses them while the settings name none. Three of the
 -- eight projects have one, so a logo and an initial show side by side.
+-- What `omp usage --json` answers (lib/quota.luau): Claude on two accounts, a
+-- short window with less left than its week, an old reading and a balance.
+function fixture.quota(): any
+	local now = os.time() * 1000
+	local HOUR = 3600000
+	local function limit(id: string, used: number, hours: number?, resets: number?, tier: string?): any
+		return { id = id, amount = { usedFraction = used, unit = "percent" }, scope = { tier = tier },
+			window = if hours ~= nil then { id = id, label = id, durationMs = hours * HOUR, resetsAt = now + (resets :: number) * HOUR } else nil }
+	end
+	return { reports = {
+		{ provider = "openai-codex", fetchedAt = now, limits = { limit("codex:7d", 0.62, 168, 153) } },
+		{ provider = "anthropic", fetchedAt = now, limits = { limit("claude:5h", 0.1, 5, 3), limit("claude:7d", 0.84, 168, 37), limit("claude:7d:fable", 1, 168, 37, "fable") } },
+		{ provider = "anthropic", fetchedAt = now, limits = { limit("claude:5h", 0, 5, 5), limit("claude:7d", 0.6, 168, 90) } },
+		{ provider = "commandcode", fetchedAt = now, limits = { limit("cc:5h", 0.94, 5, 2), limit("cc:7d", 0.4, 168, 100), limit("cc:balance", 0) } },
+		{ provider = "cursor", fetchedAt = now - 2 * HOUR, limits = { limit("cursor:month", 0, 744, 297) } },
+		{ provider = "neuralwatt", fetchedAt = now, limits = { limit("nw:balance", 0.35) } },
+	} }
+end
+
 function fixture.logos(): { [string]: string }
 	if not fixture.enabled then
 		return {}

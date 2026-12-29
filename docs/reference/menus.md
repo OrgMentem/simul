@@ -225,6 +225,7 @@ level changes. If Simul cannot show the field, it gives a short notice.
 
 On an open omp card, the context line below the message can show the context
 window size, the session's role, model and thinking level, or a cache note.
+A tap on its left end opens the [quota rings](../guide/agents-view.md#quota-rings-what-each-provider-has-left).
 
 | What you see | Meaning |
 | --- | --- |

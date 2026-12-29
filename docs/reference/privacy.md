@@ -36,6 +36,13 @@ If your omp `judge` role names a model that does not support TypeSafe decisions,
 
 See [How Simul recommends](../decides/prompt-cache.md#how-simul-recommends) for what Simul shows.
 
+## Quota rings
+
+Open the [quota rings](../guide/agents-view.md#quota-rings-what-each-provider-has-left) to run `omp usage`.
+omp then asks your providers for your usage with the credentials it holds, unless it did so in the last few minutes.
+It hides account names from Simul. Simul stores none of the answer.
+With a fresh [quota file](quota-file.md), Simul does not run omp.
+
 ## Forge counts
 
 Use [**Forge**](../guide/project-layers.md#forge) to see pull request and issue counts.

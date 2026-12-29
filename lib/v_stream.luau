@@ -282,7 +282,7 @@ local function chev(isopen: boolean): any
 end
 
 local function spinner(): any
-	return U.el("span", { class = "ar-s-spin" }, { U.busy_spinner() })
+	return U.el("span", { class = "ar-s-spin" }, { U.busy_spinner("pending") })
 end
 
 -- One call: its line, and open, its input and output.
@@ -753,7 +753,7 @@ local function segments(detail: C.Detail, agent: C.Agent): { Segment }
 end
 
 -- The pill: segments of an icon and a count split by hairlines; agents &
--- jobs carries an accent dot (something runs, or it would not show).
+-- jobs carries a dot in the colour of running work.
 local function pill(ctx: C.ViewCtx, detail: C.Detail, segs: { Segment }): any
 	local kids: { any } = {}
 	for _, s in segs do

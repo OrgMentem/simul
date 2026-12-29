@@ -159,15 +159,15 @@ function U.ibutton(key: string, icon: string, label: string, act: string?, class
 	}, { U.icon(icon) })
 end
 
--- Two spinners, two meanings. `starburst` (omp's working glyph) means an
--- agent runs a turn; `braille` means Simul waits on its own work: a read, a
--- save, a check, a reply on its way.
+-- `starburst` marks an agent's turn. `braille` uses the accent while Simul
+-- waits for a read, a save, a check or a reply on its way. Pass `pending`
+-- when it marks an agent's work, in the same colour as the starburst.
 function U.agent_spinner(key: string?): any
-	return U.node("spinner", { key = key, style = "starburst", tone = "accent" })
+	return U.node("spinner", { key = key, style = "starburst", tone = "pending" })
 end
 
-function U.busy_spinner(): any
-	return U.node("spinner", { style = "braille", tone = "accent" })
+function U.busy_spinner(tone: string?): any
+	return U.node("spinner", { style = "braille", tone = tone or "accent" })
 end
 
 function U.wait_spinner(label: string, key: string?): any

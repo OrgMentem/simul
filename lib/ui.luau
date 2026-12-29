@@ -194,9 +194,8 @@ function U.chip(label: string, tone: Tone?, key: string?): any
 	return U.el("span", { class = "ar-chip" .. (if tone then " is-" .. tone else ""), key = key, text = label })
 end
 
--- A state lamp. A working agent shows Tern's own spinner, as omp's working
--- row does (`starburst` in the accent colour); idle is a plain dot; parked and
--- exited are rings.
+-- A state lamp. A working agent shows Tern's `starburst` spinner, as omp's
+-- working row does; idle is a plain dot; parked and exited are rings.
 function U.lamp(state: string): any
 	if state == "working" then
 		return U.agent_spinner()

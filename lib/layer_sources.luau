@@ -15,7 +15,7 @@ local LayerViews = require("./layer_views")
 local Sources = {}
 
 -- `kind`: a named fact look (branch, dirty, push, pr, issue, age);
--- `tone`: bad, warn, accent or strong.
+-- `tone`: bad, warn, accent or strong; built-ins also use live for running work.
 export type Bit = C.LayerBit
 -- One folder's facts: a provider's `dirs.*` (bits, title, quiet, vals,
 -- tones, weight, items, lines, tap, actions), plus what only a built-in
@@ -152,7 +152,7 @@ local function agents_fact(n: Lanes?, sessions: { C.PastSession }, now: number, 
 	local parts: { [string]: Bit } = {}
 	local needs, working, idle = if n ~= nil then n.needs else 0, if n ~= nil then n.working else 0, if n ~= nil then n.idle else 0
 	if needs > 0 then parts.needs = { text = tostring(needs) .. (if needs == 1 then " needs you" else " need you"), tone = "warn", kind = "lane" } end
-	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "accent", kind = "lane" } end
+	if working > 0 then parts.working = { text = tostring(working) .. " working", tone = "live", kind = "lane" } end
 	if idle > 0 then parts.idle = { text = tostring(idle) .. " idle", kind = "lane" } end
 	local titles: { string } = {}
 	if needs + working + idle > 0 then table.insert(titles, string.format("%d %s · %d working · %d idle", needs, if needs == 1 then "needs you" else "need you", working, idle)) end

@@ -266,8 +266,8 @@ end
 --   spin   a working agent's spinner (0.189.0; user, 2026-11-20, prototype
 --          work-badge design D: "what if they aren't within a pill - just the
 --          spinner overlay?"). It sits bare on the tile's top right corner,
---          where a needs-you card has its badge, at 110 %, in the accent
---          colour; it leads the row when the agent has no project. A
+--          where a needs-you card has its badge, at 110 %, in Tern's colour
+--          for running work; it leads the row when the agent has no project. A
 --          working-lane card that is not working has none: its age says
 --          `idle 2m`.
 -- nil in the projects view: its card keeps the meta line (the project card
@@ -1560,7 +1560,7 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 			class = "ar-btw-state is-running",
 			title = "Answering",
 			attrs = { ["aria-label"] = "Answering" },
-		}, { U.busy_spinner() }))
+		}, { U.busy_spinner("pending") }))
 	elseif BTW_STATE[record.status] ~= nil then
 		local kids: { any } = {}
 		if record.status == "error" then

@@ -383,7 +383,9 @@ function Far.pages(store: Store, h: any, pages: { any }, have: { [string]: any }
 			store.asked[id] = nil
 			local raw = if files ~= nil then files["p-" .. id .. ".json"] else nil
 			if raw == nil then
-				store.bad[id] = true
+				-- Only a requested miss tells the card to refresh the index.
+				-- Let it ask for a missing neighbour when it reaches that page.
+				if asked[id] then store.bad[id] = true end
 			elseif asked[id] or held + #raw <= Far.HELD_BYTES then
 				store.raw[id] = raw
 				held += #raw

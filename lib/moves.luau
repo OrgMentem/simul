@@ -70,6 +70,10 @@ function Moves.record(raw: any, old: number, new: number, now: number, session: 
 		if kept[a].at ~= kept[b].at then
 			return kept[a].at > kept[b].at
 		end
+		-- A full ledger can have several moves in the cutoff second.
+		if a == old or b == old then
+			return a == old and b ~= old
+		end
 		return a < b
 	end)
 	local panes: { [string]: Entry } = {}

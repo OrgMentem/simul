@@ -651,7 +651,9 @@ local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
 	end
 	-- A stacked col's value draws only when its parts can show it: every
 	-- part there and the parts adding up to it (within 1%). Else the
-	-- folder's value and its parts go, so its bar is empty, not wrong.
+	-- folder's value goes. Keep parts until every stack has had a chance
+	-- to use them: two totals can share a column.
+	local invalid = false
 	for _, c in cols do
 		if c.stack == nil then continue end
 		local total = out[c.id]
@@ -661,7 +663,18 @@ local function vals_of(raw: any, cols: { C.LayerCol }?): { [string]: any }?
 		end
 		if total == nil or math.abs(sum - total) > math.max(total * 0.01, 1e-9) then
 			out[c.id] = nil
-			for _, id in c.stack do out[id] = nil end
+			invalid = true
+		else
+			for _, id in c.stack do stacked[id] = nil end
+		end
+	end
+	if invalid then
+		for _, c in cols do
+			if c.stack ~= nil and out[c.id] == nil then
+				for _, id in c.stack do
+					if stacked[id] then out[id] = nil end
+				end
+			end
 		end
 	end
 	return if next(out) ~= nil then out else nil

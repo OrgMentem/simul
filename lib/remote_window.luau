@@ -39,6 +39,8 @@ type Relay = {
 	-- That host's id while it is connected, whether it sends conversations,
 	-- and until when a request for one can be on its way.
 	id: any?, history: boolean?, pulling: number,
+	-- The card keeps its pages while the next connection negotiates history.
+	last_history: boolean?,
 	-- Whether it takes messages, when the next look for some is, and what it
 	-- answered that this machine's host half has not got yet.
 	mail: boolean?, mail_due: number, mail_back: any?,
@@ -86,7 +88,7 @@ function Window.status(pane: number): { host: string, state: string, history: bo
 	local row = known[pane]
 	if row == nil then return nil end
 	local relay = row.relay
-	return { host = relay.name, state = if relay.state == "ready" and relay.gone[row.session] then "nofeed" else relay.state, history = relay.history }
+	return { host = relay.name, state = if relay.state == "ready" and relay.gone[row.session] then "nofeed" else relay.state, history = relay.last_history }
 end
 
 -- The same for any agent: one the relay does not know (yet), or that is no
@@ -174,6 +176,7 @@ local function take(relay: Relay, answer: any, asked: { [string]: string }, curs
 		return nil
 	end
 	relay.history = if answer.history == Service.HISTORY then true else nil
+	relay.last_history = relay.history
 	relay.mail = if answer.mail == Mail.VERSION then true else nil
 	RemoteClock.note(relay.clock, os.time() - answer.now)
 	relay.state = if math.abs(relay.clock.value or 0) > Window.SKEW_S then "clock" else "ready"
@@ -221,7 +224,7 @@ local function pull(api: any, cx: any, relay: Relay, token: any?, answer: any?)
 	relay.pulling = api.now() + Window.SEND_MS
 	cx.hosts:send("local", { op = "remote_pull", host = relay.key, token = token, answer = answer }, { timeout_ms = Window.SEND_MS }):next(function(reply: any, err: any, cx2: any)
 		local request = if err == nil and type(reply) == "table" then reply.request else nil
-		if type(request) ~= "table" or relay.id == nil then
+		if type(request) ~= "table" or relay.id == nil or not relay.history or relays[relay.key] ~= relay then
 			relay.pulling = 0
 			return
 		end
@@ -250,7 +253,7 @@ local function mail(api: any, cx: any, relay: Relay, me: string, ours: { any }, 
 	relay.mail_due = api.now() + Window.MAIL_MS
 	local function over() relay.mail_due = api.now() + Window.MAIL_STEP_MS end
 	-- This window can stop showing that host, or you allowing it, meanwhile.
-	local function open(): boolean return relays[relay.key] == relay and relay.id ~= nil and on() end
+	local function open(): boolean return relays[relay.key] == relay and relay.id ~= nil and relay.mail == true and on() end
 	local function some(list: any): boolean return type(list) == "table" and next(list) ~= nil end
 	local back = relay.mail_back or {}
 	cx.hosts:send("local", { op = "remote_mail", v = Mail.VERSION, host = relay.key, name = relay.name, peers = theirs,
@@ -426,6 +429,8 @@ function Window.step(api: any, cx: any, agents: { any }, asks: boolean?, mails: 
 			-- Invalidate both legs of the old round, even if Tern reused the
 			-- host slot on reconnect or changed it between two steps.
 			relay.id, relay.request, relay.reading = id, nil, nil
+			-- Only the new connection can say which requests it accepts.
+			relay.history, relay.mail = nil, nil
 			relay.generation += 1
 			table.clear(relay.pending)
 			relay.state, relay.due, relay.lost, relay.busy_until = "ready", 0, 0, 0

@@ -118,7 +118,8 @@ local function tern_is_sandbox(app)
   local pid = app:pid()
   if sandbox_pids[pid] == nil then
     local args, ok = hs.execute("/bin/ps -o args= -p " .. pid)
-    sandbox_pids[pid] = not ok or args:find("--control /tmp/tern-sandbox/", 1, true) ~= nil
+    if not ok or not args:find("%S") then return true end
+    sandbox_pids[pid] = args:find("--control /tmp/tern-sandbox/", 1, true) ~= nil
   end
   return sandbox_pids[pid]
 end
@@ -138,7 +139,8 @@ end
 
 local function tern_is_frontmost()
   local front = hs.application.frontmostApplication()
-  return front ~= nil and front:bundleID() == tern_bundle_id() and not tern_is_sandbox(front)
+  local id = tern_bundle_id()
+  return id ~= nil and front ~= nil and front:bundleID() == id and not tern_is_sandbox(front)
 end
 
 -- Returns the decoded attention.json, or nil when it is missing, unreadable,
@@ -168,10 +170,10 @@ local function nothing_to_do(state)
   if not state then
     return false
   end
-  if type(state.at) == "number" and os.time() - state.at > M.config.stale_after then
+  if type(state.at) ~= "number" or os.time() - state.at > M.config.stale_after then
     return false
   end
-  return state.live == false or type(state.queue) ~= "table" or state.queue[1] == nil
+  return state.live == false or (type(state.queue) == "table" and next(state.queue) == nil)
 end
 
 local function post(chord)

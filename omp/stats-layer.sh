@@ -155,7 +155,8 @@ point_ms=$((POINT_S * 1000))
 # totals always give a row; the folders may give none (sqlite3 then prints
 # no array for them).
 if [ -n "$values" ]; then
-	sqlite3 -readonly -json "$DB" "
+	# A full request can exceed the OS argument limit. Keep SQL on stdin.
+	sqlite3 -init /dev/null -readonly -bail -json "$DB" >"$tmp/out" 2>"$tmp/err" <<SQL || fail "reading $DB failed: $(head -c 300 "$tmp/err")"
 		BEGIN;
 		WITH want(dir, folder) AS (VALUES $values)
 		SELECT coalesce(sum(cost_total), 0) AS cost,
@@ -167,20 +168,21 @@ if [ -n "$values" ]; then
 		SELECT dir,
 			count(DISTINCT CASE WHEN agent_type = 'main' AND timestamp >= $since_ms THEN session_file END) AS sessions,
 			sum(timestamp >= $since_ms) AS requests,
-			sum(timestamp >= $since_ms AND stop_reason = 'error') AS failed,
+			count(CASE WHEN timestamp >= $since_ms AND stop_reason = 'error' THEN 1 END) AS failed,
 			coalesce(sum(CASE WHEN timestamp >= $since_ms THEN cost_total END), 0) AS cost,
 			coalesce(sum(CASE WHEN timestamp < $since_ms THEN cost_total END), 0) AS before,
 			coalesce(sum(CASE WHEN timestamp >= $since_ms THEN total_tokens END), 0) AS tokens,
 			max(timestamp) AS last,
 			json_group_array(CASE WHEN timestamp >= $since_ms THEN json_array((timestamp - $since_ms) / $point_ms, cost_total) END) AS points
 		FROM m GROUP BY dir;
-		COMMIT;" >"$tmp/out" 2>"$tmp/err" || fail "reading $DB failed: $(head -c 300 "$tmp/err")"
+		COMMIT;
+SQL
 	jq -s '.[0]' "$tmp/out" >"$tmp/totals" || fail "the totals did not read"
 	jq -s '.[1] // []' "$tmp/out" >"$tmp/rows" || fail "the folders did not read"
 fi
 [ -s "$tmp/rows" ] || echo '[]' >"$tmp/rows"
 [ -s "$tmp/totals" ] || echo '[{"cost":0,"sessions":0,"tokens":0}]' >"$tmp/totals"
-newest=$(sqlite3 -readonly "$DB" "SELECT coalesce(max(timestamp), 0) FROM messages" 2>/dev/null) || fail "reading $DB failed"
+newest=$(sqlite3 -init /dev/null -readonly "$DB" "SELECT coalesce(max(timestamp), 0) FROM messages" 2>/dev/null) || fail "reading $DB failed"
 
 n_points=$((WINDOW_S / POINT_S))
 jq -c --argjson chip "$chip" --argjson now "$now_ms" --argjson newest "${newest:-0}" --argjson n "$n_points" --arg words "$words" --slurpfile totals "$tmp/totals" '

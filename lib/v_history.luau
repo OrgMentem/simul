@@ -341,6 +341,11 @@ local function refresh(ctx: C.ViewCtx, st: St, agent: C.Agent)
 			local now = id_at(st, place)
 			return place, expected ~= nil and now ~= expected and (now ~= nil or index.turns[on] == nil or have(st, { index.turns[on] }))
 		end
+		-- A replacement index can arrive a draw before its pages.
+		if i > 1 and expected ~= nil and index ~= nil then
+			local units = History.turn(st.src :: any, on)
+			return place, units ~= nil and (units[i] == nil or units[i].id ~= expected)
+		end
 		-- (Another turn came, and no index tells which number that one has now.)
 		return place, on == n and expected ~= nil and id_at(st, place) ~= expected
 	end
@@ -2021,7 +2026,7 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		-- It opens in the text as it stands; only an item that may be out of view comes to the top.
 		local own = st.own
 		local cut = st.want or place_of(if own ~= nil then own.turn.n else st.n, 1)
-		cut_at(st, cut)
+		st.cut, st.cut_id = cut, st.want_id or id_at(st, cut)
 		st.rested = st.at == nil and not st.away
 		if st.far then begin(st, number_of(st, (split(cut))), -1) end
 	elseif not on and st.cut ~= nil then
@@ -2041,9 +2046,9 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		end
 		st.rested, st.moved, st.went = nil, nil, nil
 	end
-	st.want, st.far, st.aimed = nil, nil, st.cut
+	st.want, st.want_id, st.far, st.aimed = nil, nil, nil, st.cut
 	if st.cut ~= nil then
-		cut_at(st, st.cut)
+		if st.cut_id == nil then st.cut_id = id_at(st, st.cut) end
 		local to, mine = target_of(st, st.cut :: number)
 		-- omp goes only while its newest message is the newest one that this text shows. One
 		-- that is too new for the index is in omp's outline, for a rewind to that one alone.

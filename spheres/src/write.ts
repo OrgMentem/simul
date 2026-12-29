@@ -33,10 +33,10 @@ export function writeTextAtomic(file: string, text: string, beforeRename?: (temp
 	const dir = path.dirname(file);
 	fs.mkdirSync(dir, { recursive: true });
 	const mode = (fs.statSync(file, { throwIfNoEntry: false })?.mode ?? 0o600) & 0o7777;
-	const tmp = path.join(dir, `.${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
-	let abort: (() => void) | void;
+	const tmp = path.join(dir, `.simul-${crypto.randomUUID()}.tmp`);
+	const fd = fs.openSync(tmp, "wx", 0o600);
+	let abort: (() => void) | void = undefined;
 	try {
-		const fd = fs.openSync(tmp, "wx", 0o600);
 		try {
 			fs.fchmodSync(fd, mode);
 			fs.writeFileSync(fd, text);

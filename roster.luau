@@ -3205,13 +3205,19 @@ local send_stopped: (roster: Roster) -> boolean
 local function look(roster: Roster): boolean
 	local now = os.time()
 	local due = Reply.poll_moves(roster)
+	local function heartbeat(list: C.List): (number?, boolean)
+		local ok, raw = pcall(tern.kv.get, C.win_key(list.window))
+		if not ok then return nil, false end
+		local at, matches = Model.beat(list, raw, roster.pane)
+		-- A live window can name a newer list that the store cannot read.
+		-- Only a matching revision (or a legacy summary) refreshes this one.
+		if at ~= nil and not matches and raw.lists ~= nil then return nil, false end
+		return at, matches
+	end
 	local beat: number? = nil
 	local current = false
 	if roster.list ~= nil then
-		local ok_beat, raw_beat = pcall(tern.kv.get, C.win_key(roster.list.window))
-		if ok_beat then
-			beat, current = Model.beat(roster.list, raw_beat, roster.pane)
-		end
+		beat, current = heartbeat(roster.list)
 	end
 	-- Read the real lane again when the rewind closes or you leave
 	-- scrollback, until a list comes in, even if its revision is unchanged.
@@ -3224,7 +3230,6 @@ local function look(roster: Roster): boolean
 		if ok and type(raw) == "table" then
 			local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
 			if roster.list == nil or key ~= roster.list_key then
-				roster.list_key = key
 				local list = Model.read(raw)
 				-- While the thumb moves, a card that would come into the needs-you
 				-- lane keeps its last place (lib/arrival.luau `hold`); the list is
@@ -3238,15 +3243,13 @@ local function look(roster: Roster): boolean
 					if kept ~= nil then take = kept end
 					(roster :: any).lane_kept = pane
 				end
-				if again then
-					roster.list_key = nil
-				end
 				if take ~= nil then
 					adopt(roster, take, now)
+					-- A rejected list can become readable at the same revision.
+					roster.list_key = if again then nil else key
 					send_stopped(roster)
 					due = true
-					local ok_beat, raw_beat = pcall(tern.kv.get, C.win_key(take.window))
-					beat = if ok_beat then (Model.beat(take, raw_beat, roster.pane)) else nil
+					beat = heartbeat(list :: C.List)
 				end
 			elseif roster.list ~= nil and type(raw.at) == "number" and raw.at > roster.list.at then
 				-- A heartbeat of a window from before 0.49, which beats in the list.
@@ -7824,7 +7827,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if agent ~= nil then
 			local Asks = require("./lib/asks")
 			-- A chip writes only in the turn it was drawn for (Asks.turn_key).
-			if act == "ask-pick" then
+			if act == "ask-pick" or act == "ask-all" then
 				local pick, turn = string.match(value or "", "^(.*):(%x+)$")
 				if turn ~= Asks.turn_key(agent) then
 					notice(roster, "The agent asks something else now")

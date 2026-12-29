@@ -1,5 +1,16 @@
 # Simul and Spheres changelog
 
+## Changes in 0.502.11
+
+- On the phone, an open card now shrinks as a whole while you touch and hold its header, as a closed card does. Before, only the header's contents shrank, although the menu is for the whole session.
+
+## Changes in 0.502.10
+
+- An open card keeps the conversation on screen while a remote host reconnects.
+- If an agent starts a new turn while you confirm a crew close, Simul leaves the crew open.
+- When the list of models changes, Settings keeps the role you chose with the arrow keys. If the role disappears, Settings no longer saves its replacement.
+- An old inbox scan can no longer bring back an offer you dismissed.
+
 ## Changes in 0.502.9
 
 - The longer prompt mark beside the scrollbar follows the text while you scroll. Before, it moved only when the scroll stopped.

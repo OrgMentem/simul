@@ -28,7 +28,7 @@ local SCAN_MS = 60 * 1000
 local state = {
 	listed_at = -LIST_MS,
 	-- The last listing, joined: a change starts a scan.
-	listing = "",
+	listing = "" :: string?,
 	scanned_at = -SCAN_MS,
 	scanning = false,
 	-- A scan is due again once the running one ends.
@@ -64,9 +64,11 @@ local function scan(now_ms: number)
 	state.scanning, state.again, state.scanned_at = true, false, now_ms
 	Inbox.scan(function(names: { string })
 		state.scanning = false
-		set_names(names)
 		if state.again then
-			state.listing = "" -- the next listing scans again
+			state.listing = nil -- revisit even if the next listing is empty
+		elseif state.listing ~= nil and state.listing ~= "" then
+			-- A newer empty listing already cleared the offer.
+			set_names(names)
 		end
 	end)
 end
@@ -204,7 +206,7 @@ function O.perform(ui: any, value: string?, hooks: any)
 			state.taken[name] = nil
 		end
 		if #kept > 0 then
-			state.listing, state.listed_at = "", -LIST_MS
+			state.listing, state.listed_at = nil, -LIST_MS
 		end
 	end
 	-- A send from the field meanwhile would go without the image.
@@ -276,7 +278,7 @@ end
 -- `unattach`): the next look lists it and offers it again.
 function O.returned(name: string)
 	state.taken[name] = nil
-	state.listing, state.listed_at = "", -LIST_MS
+	state.listing, state.listed_at = nil, -LIST_MS
 end
 
 -- Tests: forget every listing and offer.

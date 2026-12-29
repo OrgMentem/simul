@@ -1712,7 +1712,7 @@ local function changed(want: any): { [number]: boolean }
 	return out
 end
 
-type FieldSteps = { edits: { Event }, picks: { Event }, open: Event?, blocked: boolean? }
+type FieldSteps = { edits: { Event }, picks: { Event }, open: Event?, blocked: boolean?, missing: boolean? }
 
 -- An option may have become disabled after the card queued Submit.
 local function blocked(item: Item, on: { [number]: boolean }, want: any): boolean
@@ -1797,18 +1797,29 @@ local function field_steps(have: Field, want: any, out: FieldSteps, settled: boo
 	end
 	local on = changed(want)
 	local other: Item? = nil
+	local notes = 0
+	for _ in want.notes or {} do notes += 1 end
 	for _, item in have.items do
 		if item.disabled and blocked(item, on, want) then
 			out.blocked = true
 			return
 		elseif item.kind == "other" then
 			other = item
-		elseif item.n ~= nil and on[item.n] ~= nil and on[item.n] ~= item.picked then
-			-- A radio's pick replaces the others; a check toggles.
-			table.insert(out.picks, { ev = "select", id = have.list, item = item.id } :: Event)
+		elseif item.n ~= nil then
+			if on[item.n] ~= nil and on[item.n] ~= item.picked then
+				-- A radio's pick replaces the others; a check toggles.
+				table.insert(out.picks, { ev = "select", id = have.list, item = item.id } :: Event)
+			end
+			on[item.n] = nil
+			if want.notes and want.notes[tostring(item.n)] ~= nil then notes -= 1 end
 		end
 	end
+	-- Unlike folded pills, an open list must show every edited option.
 	local own: string? = want.own
+	if next(on) ~= nil or notes ~= 0 or (own ~= nil and other == nil) then
+		out.missing = true
+		return
+	end
 	if other ~= nil and own ~= nil then
 		-- Other's open input holds omp's text as it is; its row's label shows
 		-- that text trimmed, each line break as a space.
@@ -1915,6 +1926,8 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 			field_steps(have, want, out, settled[want.j] == true)
 			if out.blocked then
 				return {}, "refused", "the option is disabled"
+			elseif out.missing then
+				return {}, "refused", "the form changed"
 			end
 			-- Once an open field settles, a later fold can confirm its text,
 			-- notes or picks that the folded summary does not show in full.

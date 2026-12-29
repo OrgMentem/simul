@@ -1039,6 +1039,8 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local source = FormAnswers.source(pane)
 		local was, now = C.ask_id(state.truth), C.ask_id(truth)
 		local same = live ~= nil
+			-- A session switch can reuse a drawer without a missing list.
+			and (state.session == nil or agent == nil or agent.omp_session == nil or agent.omp_session == state.session)
 			and (was == nil or now == nil or was == now)
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
@@ -1058,7 +1060,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 				read_pane(state, truth, live, false)
 			end
 			state.truth = truth
-			state.session, state.since, state.missed = agent.omp_session, agent.since, nil
+			state.session, state.since, state.missed = agent.omp_session or state.session, agent.since, nil
 			agent.dialog = FormAnswers.dialog(state)
 		end
 	end
@@ -1091,7 +1093,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		local agent = find(list, pane)
 		local answer = if sent ~= nil then sent[tostring(pane)] else nil
 		local session, since = state.session, state.since
-		if agent ~= nil then session, since = agent.omp_session, agent.since end
+		if agent ~= nil then session, since = session or agent.omp_session, since or agent.since end
 		if since == nil or (answer ~= nil and answer.done and (answer.ask == nil or answer.ask == C.ask_id(state.truth))) then continue end
 		local edits: { any } = {}
 		for fi, field in state.spec.fields do

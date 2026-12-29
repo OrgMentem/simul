@@ -302,6 +302,7 @@ local function turn_key(agent: C.Agent, items: { Item }): string
 		table.insert(parts, it.quote)
 		table.insert(parts, it.need or "")
 		table.insert(parts, it.answer or "")
+		table.insert(parts, tostring(it.rec or it.rec_yn or ""))
 		table.insert(parts, tostring(if it.options ~= nil then #it.options else 0))
 		if it.options ~= nil then
 			for _, option in it.options do
@@ -523,7 +524,9 @@ function Asks.read(items: { Item }, field: string): ({ [number]: string }, { [nu
 	for raw in string.gmatch(field .. "\n", "([^\n]*)\n") do
 		local line = string.gsub(raw :: string, "\r$", "")
 		local it, head = line_of(line)
-		if it ~= nil and head ~= nil then
+		-- A pick writes one line per request. A second matching line is
+		-- the user's text, not a replacement for the first line.
+		if it ~= nil and head ~= nil and picks[it.n] == nil then
 			local rest = string.sub(line, #head + 1)
 			local id = "answer"
 			-- Options take precedence over presets. Other text stays on

@@ -1095,7 +1095,7 @@ function WModel.key(list: C.List): string
 		end
 		if agent.waits ~= nil then table.insert(parts, "waits:" .. table.concat(agent.waits, ",")) end
 		if list.focus ~= nil and agent.spheres ~= nil then table.insert(parts, "spheres:" .. table.concat(agent.spheres, ",")) end
-		table.insert(parts, "compact:" .. field(agent.compact_server) .. field(agent.spotlight) .. field(agent.model_images) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
+		table.insert(parts, "compact:" .. field(agent.compact_server) .. "|" .. field(agent.spotlight) .. "|" .. field(agent.model_images) .. "|" .. (if agent.cold_plan ~= nil then table.concat(agent.cold_plan, ",") else "-"))
 		if agent.sphere_local then table.insert(parts, "sphere-local") end
 		local policy = agent.sphere_policy
 		if policy ~= nil then

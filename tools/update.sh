@@ -602,19 +602,16 @@ run() {
 		printf '%s\n' "$src" >"$data/update-source.tmp" && mv -f "$data/update-source.tmp" "$data/update-source" ||
 			fail pull "Cannot record the release folder"
 	fi
-	if [ "$kind" = pull ] || [ -n "$pinned" ]; then
-		# Defer signals until we know whether this run moved the branch.
-		interrupted=0
-		trap 'interrupted=1' HUP INT TERM
-		move_release "$old" "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
-		if [ "$old" != "$new" ]; then
-			if [ "$kind" = pull ]; then undo=pull; else undo=clone; fi
-		fi
-		trap 'exit 1' HUP INT TERM
-		[ "$interrupted" = 0 ] || exit 1
-	else
-		git -C "$src" merge --ff-only --quiet "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
+	# A checkout can switch branches during the download, even for a copy.
+	# Defer signals until we know whether this run moved the release branch.
+	interrupted=0
+	trap 'interrupted=1' HUP INT TERM
+	move_release "$old" "$new" 2>"$err" || fail pull "The pull failed: $(last "$err")"
+	if [ "$old" != "$new" ]; then
+		if [ "$kind" = pull ]; then undo=pull; elif [ -n "$pinned" ]; then undo=clone; fi
 	fi
+	trap 'exit 1' HUP INT TERM
+	[ "$interrupted" = 0 ] || exit 1
 	# Tests stop the run here, with the clone ahead of the installed copy.
 	[ -z "${SIMUL_UPDATE_TEST_CRASH:-}" ] || kill -s "$SIMUL_UPDATE_TEST_CRASH" $$
 	[ "$(git -C "$src" rev-parse HEAD)" = "$new" ] || fail pull "The release folder did not move to $want"

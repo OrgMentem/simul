@@ -38,7 +38,7 @@ export type ReadState = { path: string, offset: number, id: string?, size: numbe
 -- thinking text too when the entry is still over the cap. A stub leaves
 -- only the clipped fields omp shows. When
 -- the candidates exceed the output cap, the reader drops the oldest but
--- keeps the last todo result if it read one.
+-- keeps the last to-do update or reset if it read one.
 local READER = [==[
 PATH=/usr/bin:/bin
 LC_ALL=C
@@ -74,7 +74,7 @@ if [ "$skip" = 1 ]; then from=$((start - 1)); fi
 # the end). Only a file that grew after the stat goes through `head`, in
 # pipes, to keep to the stat's size. (`awk`'s `length` counts characters,
 # not bytes, even under LC_ALL=C: it cannot count them.)
-tail -c +$((from + 1)) -- "$path" 2>/dev/null > "$dir/raw"
+tail -c +$((from + 1)) -- "$path" 2>/dev/null > "$dir/raw" || exit 1
 budget=$((size - from))
 if [ "$(wc -c < "$dir/raw" | tr -d ' ')" -gt "$budget" ]; then
   n=$(head -c "$budget" "$dir/raw" | wc -l | tr -d ' ')
@@ -305,21 +305,23 @@ index($0, "\"role\":\"toolResult\"") && match($0, /"toolCallId":"[^"]*"/) {
   ts = match($0, /^\{[^{]*"timestamp":"[^"]*"/) ? substr($0, RSTART, RLENGTH) : ""
   if (ts != "" && match(ts, /"timestamp":"[^"]*"/)) ts = substr(ts, RSTART, RLENGTH) ","; else ts = ""
   print "{\"type\":\"message\"," ts "\"message\":{\"role\":\"toolResult\"," err bg id "}}"
-}' "$dir/raw" > "$dir/cand"
-cp "$dir/cand" "$dir/out"
+}' "$dir/raw" > "$dir/cand" || exit 1
+out="$dir/cand"
 if [ "$(wc -c < "$dir/cand" | tr -d ' ')" -gt "$out_cap" ]; then
   gap=1
   tail -c $((out_cap + 1)) "$dir/cand" | tail -n +2 > "$dir/kept"
   hidden=$(( $(wc -l < "$dir/cand" | tr -d ' ') - $(wc -l < "$dir/kept" | tr -d ' ') ))
-  last=$(grep -nE '"toolName":"todo"|^\{"type":"custom","customType":"user_todo_edit"' "$dir/cand" | tail -n 1 | cut -d: -f1)
+  # A reset supersedes every to-do update before it, even outside the kept tail.
+  last=$(grep -nE '"toolName":"todo"|^\{"type":"custom","customType":"user_todo_edit"|^\{"type":"reset_boundary"' "$dir/cand" | tail -n 1 | cut -d: -f1)
+  out="$dir/kept"
   if [ -n "$last" ] && [ "$last" -le "$hidden" ]; then
-    { sed -n "${last}p" "$dir/cand"; cat "$dir/kept"; } > "$dir/out"
-  else
-    cp "$dir/kept" "$dir/out"
+    out="$dir/out"
+    sed -n "${last}p" "$dir/cand" > "$out" || exit 1
+    cat "$dir/kept" >> "$out" || exit 1
   fi
 fi
 printf '@@ %s %s %s %s %s\n' "$size" "$id" "$next" "$restart" "$gap"
-cat "$dir/out"
+cat "$out"
 ]==]
 
 -- Byte counts and offsets as integers: `tostring` would switch to an exponent

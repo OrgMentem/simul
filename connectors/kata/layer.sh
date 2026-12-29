@@ -304,9 +304,12 @@ FOLDER_JQ='
 	| ($ready | map(.uid)) as $ready_uids
 	| ($open | map(.uid)) as $open_uids
 	# An issue can close between the two reads. Never offer its draft.
-	| (reduce $open_uids[] as $uid ({}; .[$uid] = false)
+	| (reduce $open_uids[] as $uid ({};
+			if has($uid) then error("kata list: duplicate issue UID") else .[$uid] = false end)
 		| reduce $ready_uids[] as $uid (.;
-			if has($uid) then .[$uid] = true else error("kata ready: an issue is missing from the open list") end)) as $ready_set
+			if has($uid) | not then error("kata ready: an issue is missing from the open list")
+			elif .[$uid] then error("kata ready: duplicate issue UID")
+			else .[$uid] = true end)) as $ready_set
 	| ($open | map(select($ready_set[.uid] | not))) as $blocked
 	| ($ready | map(.priority) | if any(. == 0) then 3 elif any(. == 1) then 2 elif length > 0 then 1 else 0 end) as $weight
 	| (($ready[0].qualified_id // $open[0].qualified_id // "") | split("#")[0] // "") as $project

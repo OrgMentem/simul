@@ -13,21 +13,23 @@ local require = require("./once")(function(path: string): any return (require(pa
 
 local CrewChoice = {}
 
--- The omp sessions whose requests to `agent` are its lead's: the parent's own
--- and, when that one is gone, those of the agent that stands for it now
--- (Links.lead_of, as the ledger resolves it), back to the parent. The host's
--- facts add the panes that only other windows list.
-local function lead_sessions(api: any, list: C.List?, agent: C.Agent, parent: string): { [string]: boolean }
+-- The host adds panes from other windows. A listed pane can already have
+-- exited or changed sessions since the host last published its facts.
+local function find_lead(turns: any, list: C.List?, agent: C.Agent, parent: string): C.Agent?
 	local agents: { [number]: any } = {}
-	local turns = require("./store").get(api, C.TURNS_KEY)
 	for key, facts in (if turns ~= nil then turns.panes else {}) do
 		local pane = tonumber(key) :: number
 		agents[pane] = { pane = pane, omp_session = facts.omp_session, remote = facts.remote,
 			forked_from = C.read_forked_from(facts.forked_from) }
 	end
 	for _, a in (if list ~= nil then list.agents else {}) do agents[a.pane] = a end
+	return Links.lead_of(agents, parent, agent.pane)
+end
+
+-- The parent's own requests and those from the sessions that continue it.
+local function lead_sessions(api: any, list: C.List?, agent: C.Agent, parent: string): { [string]: boolean }
 	local out = { [parent] = true }
-	local lead = Links.lead_of(agents, parent, agent.pane)
+	local lead = find_lead(require("./store").get(api, C.TURNS_KEY), list, agent, parent)
 	if lead ~= nil and lead.omp_session ~= nil and lead.omp_session ~= parent then
 		out[lead.omp_session :: string] = true
 		for _, session in lead.forked_from or {} do
@@ -53,7 +55,7 @@ function CrewChoice.save(api: any, list: C.List?, agent: C.Agent, leaving: boole
 		local session = agent.lineage.parent_session
 		local parent = Links.lead_of(if list ~= nil then list.agents else {}, session, agent.pane)
 		local turns = if parent == nil then require("./store").get(api, C.TURNS_KEY) else nil
-		if turns ~= nil and not Links.sessions(turns.panes)[session] then
+		if turns ~= nil and find_lead(turns, list, agent, session) == nil then
 			notice("Its parent is closed: there is no crew to join")
 			return false
 		end

@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.506.1
+
+- A tap on **Newest** in an older turn no longer opens the quota rings.
+- The quota rings now also open from the card of a session with no message yet.
+- If omp gives no quota, rings from a quota file that is too old no longer stay on screen.
+- With several accounts, an average of exactly 40% or 15% left now has the right colour.
+
 ## Changes in 0.506.0
 
 - A finished agent that asks for nothing has a green dot in a crew's header and on its project card. An orange dot now means only that an agent waits for your answer. The orange dots come first, then the green ones.

@@ -57,6 +57,10 @@ do
 	check("omp: two accounts share one ring, with the first reset", #two == 1 and near(two[1].left, 40) and near(two[1].time_left, 75) and two[1].resets_at == NOW + 84 * HOUR)
 	local uneven = omp({ { provider = "x", limits = { limit("5h", 1, 5, 2), limit("7d", 0.1, 168, 9) } }, { provider = "x", limits = { limit("7d", 0.2, 168, 90) } } })[1]
 	check("omp: every account counts, whichever window limits it", near(uneven.left, 40) and uneven.window == "5-hour" and uneven.time_left == nil)
+	local function mean(a: number, b: number): any
+		return omp({ { provider = "x", limits = { limit("7d", a, 168, 9) } }, { provider = "x", limits = { limit("7d", b, 168, 9) } } })[1]
+	end
+	check("omp: a mean of exactly 15 is amber and of exactly 40 green", mean(0.93, 0.77).tone == "warning" and mean(0.86, 0.34).tone == "success")
 	check("omp: a general balance goes before a limit of one model", near(omp({ { provider = "x", limits = { limit("bal", 0.2), limit("m", 1, 5, 2, { modelId = "m" }) } } })[1].left, 80))
 	local bare = omp({ { provider = "neural-watt", limits = { limit("bal", { used = 3, limit = 4, unit = "usd" }) } } })[1]
 	check("omp: a balance alone still shows, with no mark", near(bare.left, 25) and bare.time_left == nil and bare.name == "Neural Watt")
@@ -116,6 +120,12 @@ do
 	check("no source: the context line has no tap", tap(AGENT) == nil)
 	fake(nil, "/omp", USAGE)
 	check("omp installed: the left end opens the row", (tap(AGENT) :: any).c[1].p.actions.click == "quota-open=4")
+	do
+		-- The history moves one anchor, "cold", under its pill: a second one would take the pill's taps.
+		local parts: { any } = { Fake.ui.node("meter", { key = "ctx" }), Fake.ui.el("div", { key = "cold" }, { Fake.ui.el("button", { key = "hit" }) }) }
+		Quota.decorate(AGENT, parts)
+		check("the tap area shares the compaction's anchor", #parts == 2 and #parts[2].c == 2 and parts[2].c[2].p.actions.click == "quota-open=4" and (tap(AGENT) :: any).p.key == "cold")
+	end
 
 	local ui, draws = {}, 0
 	local function act(name: string, value: string?) return Quota.act(ui, name, value, function() draws += 1 end) end
@@ -151,6 +161,27 @@ do
 	drain(queue)
 	local shown = classes(Quota.layer(ui, AGENT, "card"))
 	check("an old file: omp's rings alone", ran[2] == "/omp usage --json --redact --no-extensions" and string.find(shown, "openai-codex:qr-ring", 1, true) ~= nil and string.find(shown, "claude:", 1, true) == nil)
+
+	-- The file is fresh at first, then too old, and omp fails.
+	local clock, real = os.time(), os.time
+	local aging = file()
+	getfenv(Quota.use).os = setmetatable({ time = function() return clock end }, { __index = os })
+	_, _, queue = fake(aging, "/omp", nil)
+	act("quota-open", "4")
+	drain(queue)
+	clock += 600
+	aging.simul_quota = 0
+	act("quota-open", "4")
+	drain(queue)
+	shown = classes(Quota.layer(ui, AGENT, "card"))
+	check("a broken file and no omp: the last rings stay while they are fresh", string.find(shown, "claude:qr-ring", 1, true) ~= nil and has(Quota.layer(ui, AGENT, "card"), "omp gave no quota"))
+	clock += 600
+	act("quota-open", "4")
+	drain(queue)
+	shown = classes(Quota.layer(ui, AGENT, "card"))
+	check("an expired file and no omp: its rings go", string.find(shown, "claude:qr-ring", 1, true) == nil and has(Quota.layer(ui, AGENT, "card"), "omp gave no quota"))
+	getfenv(Quota.use).os = nil
+	check("the clock is real again", math.abs(os.time() - real()) < 2)
 
 	_, ran, queue = fake(nil, "/omp", nil)
 	act("quota-open", "4")

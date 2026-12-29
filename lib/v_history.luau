@@ -118,7 +118,7 @@ export type St = {
 	-- card has the turn that is left.
 	cut: number?, aimed: number?, cut_id: string?, lost: boolean?, want: number?, want_id: string?, far: boolean?, rested: boolean?, moved: boolean?, went: boolean?,
 	cut_of: { at: number?, msg: string? }?, held: Held?,
-	cold: any, -- the context line's press area (lib/compact_sheet.luau)
+	cold: any, -- the context line's press areas (lib/compact_sheet.luau, lib/quota.luau)
 	can: boolean?, -- omp can rewind now
 	size: number, -- the text drawn, in bytes, for lib/scroll_memory.luau
 	last_text: any?, -- the text as the last render drew it, for the box a card keeps when you leave it
@@ -1951,9 +1951,9 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 			if key_of(node) == "dock" then keep({ node }) end
 		end
 	end
-	-- The context line's press area reaches over the text. In the text it lies
-	-- under the pill, whose presses it took from outside.
-	if st.cold ~= nil then table.insert(out, U.div("ar-hist-cold", { st.cold }, "cold")) end
+	-- The context line's press areas reach over the text. In the text they lie
+	-- under the pill, whose presses they took from outside.
+	if st.cold ~= nil then table.insert(out, U.div("ar-hist-cold", st.cold, "cold")) end
 	-- A turn that runs has a pill too, away from its end: under the old turns'.
 	if st.runs and st.cut == nil and st.away and total > 1 and (st.at == nil or st.at == total) then
 		table.insert(out, U.div("ar-hist-dock is-base", { turn_pill(st, pane, total, if st.at == nil then total else total - 1) }, "dock"))
@@ -2428,18 +2428,21 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 	local bar: any = if cut ~= nil then (require("./rewind_card") :: any).bar(ctx.ui.sheet, agent) else nil
 	local words: any = if cut ~= nil then takes(ctx, st, agent) else nil
 	local out: { any } = {}
-	local asks = false
+	local asks, texted = false, false
 	st.cold = nil
 	for _, node in kids do
 		local key = key_of(node)
-		asks = asks or key == "scroll"
+		asks, texted = asks or key == "scroll", texted or key == "body"
 		if key == "cold" and type(node.c) == "table" then
 			-- With a question it stays over the text until the pill comes: a short
 			-- question ends higher than its box, and would have it over its buttons.
 			if asks then
 				if cut == nil and not st.away and st.at == nil then table.insert(out, node) end
+			elseif not texted then
+				-- (A session with no message yet has no text, and no pill.)
+				table.insert(out, node)
 			elseif cut == nil then
-				st.cold = node.c[1]
+				st.cold = node.c
 			end
 			continue
 		end

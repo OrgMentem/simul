@@ -46,7 +46,7 @@ local function card(title: string, live: any, given: any?): Card
 	function self.draw()
 		local ctx = { now = self.now or NOW, ui = self.ui, history = self.source, detail = self.detail(), open_path = self.path }
 		local body = U.el("div", { key = self.key, class = self.kind }, if self.live.nodes ~= nil then self.live.nodes() elseif self.live.text ~= nil then { U.md(self.live.text, "text") } else {})
-		local kids = { U.div("ar-card-main", {}, "main"), body, U.div("ar-cold-anchor", { U.text("", "", "hit") }, "cold"), U.div("ar-quicks", { U.text("", "yes", "q") }, "quick"), U.div("ar-reply", { U.text("", "field", "f") }, "reply") }
+		local kids = { U.div("ar-card-main", {}, "main"), body, U.div("ar-cold-anchor", { U.text("", "", "hit"), U.text("", "", "quota") }, "cold"), U.div("ar-quicks", { U.text("", "yes", "q") }, "quick"), U.div("ar-reply", { U.text("", "field", "f") }, "reply") }
 		V.before(ctx, self.agent)
 		self.kids = V.card(ctx, self.agent, kids)
 		local long, between = Prompt.decorate(ctx, self.agent, body)
@@ -846,7 +846,9 @@ do
 	end
 	local c = card("LEDGER", ledger)
 	c.draw()
-	check("the context line's press area is in the text", Fake.by_key(c.body, "cold") ~= nil and not outside(c))
+	check("the context line's press areas are in the text", #Fake.by_key(c.body, "cold").c == 2 and not outside(c))
+	local bare = V.card({ now = NOW, ui = c.ui, history = c.source, detail = c.detail(), open_path = c.path }, c.agent, { U.div("ar-card-main", {}, "main"), U.div("ar-cold-anchor", { U.text("", "", "quota") }, "cold") })
+	check("a card with no text yet keeps them itself", #bare == 2 and bare[2].p.key == "cold")
 	c = card("LEDGER", ledger)
 	c.kind, c.key, c.agent.state = "ar-card-scroll", "scroll", "waiting_input"
 	c.draw()

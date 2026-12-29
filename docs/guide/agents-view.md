@@ -198,6 +198,7 @@ window the session uses. Red marks omp's error threshold. See
 Click or tap the left end of the open card's context line to see how much of each
 provider's quota is left. This needs omp or a
 [quota file](../reference/quota-file.md). Without either, that end does nothing.
+While you read an older turn, go back to the newest one first.
 
 - The arc and the number show the percent left. Green means 40 or more, amber 15 or more and red less.
 - The blue mark shows how much of the window's time is left. An arc that ends before the mark means

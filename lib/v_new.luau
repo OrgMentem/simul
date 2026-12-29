@@ -168,14 +168,12 @@ local function agent_state(agent: C.Agent): string
 	if agent.lane == "needs" or (agent.reason ~= nil and agent.reason.kind == "awaits") then
 		return reason or "Needs you"
 	end
+	local state = if U.work(agent) == "waits" then "Waiting" else U.sentence(agent.state)
 	local p = agent.progress
-	if agent.lane == "working" and p ~= nil then
-		if p.unavailable then
-			return "Working"
-		end
-		return Model.progress_text(p) or "Working"
+	if agent.lane == "working" and p ~= nil and not p.unavailable then
+		return Model.progress_text(p) or state
 	end
-	return U.sentence(agent.state)
+	return state
 end
 
 -- An agent's lane for Agents' start slot: a parked agent goes with idle
@@ -209,7 +207,7 @@ local function agent_sections(ctx: C.ViewCtx, p: New.Project?, inert: boolean, l
 			-- neither closes the form (user, 2026-11-29: "sometimes a hold
 			-- or drag on the layer content is interpreted as a tap").
 			local kids: { any } = {
-				U.lamp(a.state),
+				if U.work(a) == "waits" then U.star("waits") else U.lamp(a.state),
 				U.text("ar-naf-line-title", a.title, "title"),
 				U.text("ar-naf-line-state", agent_state(a), "state"),
 				U.text("ar-naf-age", Model.age(ctx.now - a.since), "age"),

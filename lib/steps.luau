@@ -28,6 +28,8 @@ Steps.STUCK_N = 3
 local LONG_OK: { [string]: boolean } = { task = true, wait = true }
 -- A lead line's length.
 local LEAD = 110
+-- The things a wait line's tooltip names.
+local TIP_LINES = 8
 
 local function one_line(text: string, limit: number): string
 	local flat = string.gsub(text, "%s+", " ")
@@ -560,6 +562,23 @@ function Steps.sub_state(sub: C.Subagent, jobs: { C.Job }?): string
 	return sub.state
 end
 
+-- A job in a few words (WaitJob.name): its name, else the first clause of
+-- omp's caption ("Builds the release, then polls it" gives "Builds the
+-- release"), else its command while that is short and plain ("npm test"). A
+-- job with no name has its command as its label, and an older feed does not
+-- say which it is.
+local function job_name(job: C.Job): string?
+	local label = string.gsub(job.label, "%.%.%.$", "")
+	local command = if job.command ~= nil then one_line(job.command, C.LIMIT.tool) else nil
+	local plain = string.find(label, "[;&|<>$`\"\\\n]") == nil
+	if plain and command ~= nil and string.sub(command, 1, #label) ~= label then return one_line(label, LEAD) end
+	if job.caption ~= nil and job.caption ~= "" then
+		local caption = one_line(job.caption, LEAD)
+		return string.match(caption, "^(.-)[,;] ") or caption
+	end
+	return if plain and #label <= 32 then label else nil
+end
+
 -- What a running `wait` call waits for (C.Waits), from the feed's subagents
 -- and background jobs and the turn's messages. `since`: when the call began;
 -- what ended after it counts as done. omp lists a subagent's async task as a
@@ -585,7 +604,7 @@ function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?
 			continue
 		end
 		if job.status == "running" or (since ~= nil and job.ended ~= nil and job.ended >= since) then
-			table.insert(out.jobs, { label = job.label, status = job.status, caption = job.caption })
+			table.insert(out.jobs, { name = job_name(job), status = job.status, caption = job.caption })
 		end
 	end
 	for _, hand in hands or {} do
@@ -616,87 +635,74 @@ local function lower_first(text: string): string
 	return string.lower(string.sub(text, 1, 1)) .. string.sub(text, 2)
 end
 
--- A waiting card's two lines: what it waits for ("Waiting for FixTotals",
--- "Waiting for 3 subagents", "Waiting for 2 subagents and 1 job") and how
--- that goes ("1 of 3 done · FixTotals: editing steps.luau"), or a failure
--- (`bad`: "Tests failed · waiting for the rest").
-function Steps.wait_lines(waits: C.Waits): (string, string?, boolean)
-	local subs: { C.WaitSub } = {}
-	local jobs: { C.WaitJob } = {}
-	local done, stopped = 0, 0 -- `stopped`: failed or cancelled ones
+-- What a waiting card says beside the timer: "FixTotals", "1/6 subagents"
+-- (one is done), "Builds the release", "2 subagents · 1 job", or a failure
+-- while the rest runs (true: "FixTotals failed", "Failed: Runs the tests"). `reply`: the caller's words for
+-- the reply it waits for.
+function Steps.wait_text(waits: C.Waits, reply: string?): (string, boolean)
 	local failed: string? = nil
+	local function part(ended: { string }, live: number, plus: boolean?, name: string?, one: string, many: string): string?
+		local total, done = live + #ended, 0
+		for _, state in ended do
+			if state ~= "failed" and state ~= "cancelled" then done += 1 end
+		end
+		if live == 0 then return nil end
+		if total == 1 and not plus and name ~= nil then return name end
+		local count = (if done > 0 then done .. "/" else "") .. total .. (if plus then "+" else "")
+		return count .. "\u{a0}" .. (if total == 1 and not plus then one else many)
+	end
+	local ended: { string }, live, name = {}, waits.more_agents or 0, nil :: string?
 	for _, sub in waits.subagents do
 		if sub.state == "running" then
-			table.insert(subs, sub)
-		elseif sub.state == "failed" or sub.state == "cancelled" then
-			stopped += 1
-			if sub.state == "failed" and failed == nil then
-				failed = sub.name
-			end
+			live, name = live + 1, sub.name
 		else
-			done += 1
+			table.insert(ended, sub.state)
+			if sub.state == "failed" then failed = failed or sub.name .. " failed" end
+		end
+	end
+	local agents = part(ended, live, waits.agents_plus, name, "subagent", "subagents")
+	ended, live, name = {}, waits.more_jobs or 0, nil
+	for _, job in waits.jobs do
+		if job.status == "running" then
+			live, name = live + 1, job.name
+		else
+			table.insert(ended, job.status)
+			if job.status == "failed" then
+				failed = failed or (if job.name ~= nil then "Failed: " .. job.name else "Job failed")
+			end
+		end
+	end
+	local parts: { string } = {}
+	for _, text in { agents or "", part(ended, live, waits.jobs_plus, name, "job", "jobs") or "", reply or "" } do
+		if text ~= "" then table.insert(parts, text) end
+	end
+	if #parts == 0 then return if waits.reply then "Reply" else "Waiting", false end
+	if failed ~= nil then return failed, true end
+	return table.concat(parts, " · "), false
+end
+
+-- The wait line's tooltip: each thing it waits for, a line apiece.
+function Steps.wait_tip(waits: C.Waits, reply: string?): string
+	local lines: { string } = {}
+	for _, sub in waits.subagents do
+		if sub.state == "running" then
+			table.insert(lines, sub.name .. (if sub.doing ~= nil then ": " .. lower_first(sub.doing) else ""))
+		elseif sub.state == "failed" then
+			table.insert(lines, sub.name .. " failed")
 		end
 	end
 	for _, job in waits.jobs do
-		if job.status == "running" then
-			table.insert(jobs, job)
-		else
-			if job.status == "failed" or job.status == "cancelled" then
-				stopped += 1
-				if job.status == "failed" and failed == nil then
-					failed = job.label
-				end
-			else
-				done += 1
-			end
+		if job.status == "running" or job.status == "failed" then
+			local text = job.caption or job.name or "A job"
+			if job.name ~= nil and string.sub(text, 1, #job.name) ~= job.name then text = job.name .. ": " .. text end
+			table.insert(lines, (if job.status == "failed" then "Failed: " else "") .. text)
 		end
 	end
-	local agents, running = #subs + (waits.more_agents or 0), #jobs + (waits.more_jobs or 0)
-	local function some(n: number, plus: boolean?, one: string, many: string): string
-		local text = counted(n, one, many)
-		return if plus then (string.gsub(text, "^%d+", "%0+")) else text
-	end
-	local agent_words = some(agents, waits.agents_plus, "subagent", "subagents")
-	-- "0+ jobs" says nothing: none counted and maybe some is "maybe more jobs".
-	local job_words = if running == 0 and waits.jobs_plus then "maybe more jobs" else some(running, waits.jobs_plus, "job", "jobs")
-	local line: string
-	if agents + running == 0 then
-		line = if waits.reply then "Waiting for a reply" else "Waiting"
-	elseif running == 0 and not waits.jobs_plus then
-		line = "Waiting for " .. (if agents == 1 and #subs == 1 and not waits.agents_plus then subs[1].name else agent_words)
-	elseif agents == 0 then
-		line = "Waiting for " .. (if running == 1 and #jobs == 1 and not waits.jobs_plus then jobs[1].label else job_words)
-	else
-		line = "Waiting for " .. agent_words .. " and " .. job_words
-	end
-	if failed ~= nil and agents + running > 0 then
-		return line, failed .. " failed · waiting for the rest", true
-	end
-	local parts: { string } = {}
-	if done > 0 and agents + running > 0 then
-		local plus = if waits.agents_plus or waits.jobs_plus then "+" else ""
-		table.insert(parts, string.format("%d of %d%s done", done, done + stopped + agents + running, plus))
-	end
-	local single = agents + running == 1
-	local live: string? = nil
-	for _, sub in subs do
-		if sub.doing ~= nil then
-			live = if single then sub.doing else sub.name .. ": " .. lower_first(sub.doing :: string)
-			break
-		end
-	end
-	if live == nil then
-		for _, job in jobs do
-			if job.caption ~= nil and job.caption ~= "" then
-				live = if single then job.caption else job.label .. ": " .. job.caption
-				break
-			end
-		end
-	end
-	if live ~= nil then
-		table.insert(parts, live)
-	end
-	return line, if #parts > 0 then table.concat(parts, " · ") else nil, false
+	if reply ~= nil then table.insert(lines, reply) end
+	local shown = math.min(#lines, TIP_LINES)
+	local more = #lines - shown + (waits.more_agents or 0) + (waits.more_jobs or 0)
+	if shown + more == 0 then return "Waiting" end
+	return "Waiting for\n" .. table.concat(lines, "\n", 1, shown) .. (if more > 0 then "\n+" .. more .. " more" else "")
 end
 
 -- The waits of a card whose running call is `wait`, else nil.
@@ -709,12 +715,12 @@ end
 
 -- The card's lines ----------------------------------------------------------------
 
--- The step line after the open to-do: what a `wait` call waits for, else a
--- fresh heading or message, else the last call in plain words.
+-- The step line after the open to-do: a fresh heading or message, else the
+-- last call in plain words. A `wait` call has a line of its own
+-- (Steps.wait_text).
 function Steps.step(step: C.Step?, tool: C.Tool?): string?
-	local waits = Steps.waiting(step, tool)
-	if waits ~= nil then
-		return (Steps.wait_lines(waits))
+	if Steps.waiting(step, tool) ~= nil then
+		return nil
 	end
 	if step ~= nil and step.lead ~= nil then
 		return step.lead

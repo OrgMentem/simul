@@ -21,7 +21,7 @@ agents.
 
 - A warning-coloured dot means the agent needs you. While the agent works,
   its dot takes Tern's colour for running work. A solid ring in the same
-  colour means it waits for a busy agent.
+  colour means it only waits: for a busy agent, a subagent, a job or a reply.
 - A grey dot means idle, and a dashed ring means parked. A count after
   the dots gives the number of agents beyond those shown. The dots' tip
   gives the counts.

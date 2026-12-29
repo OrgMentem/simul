@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.504.0
+
+- A card whose agent only waits says so in a few words, beside a timer: `1/4 subagents`, the name of a job, or `Reply from KEYS`. Before, a wait for one background job showed its whole shell command, and a second line repeated what the job does. Point at the line for the details.
+- The agent's to-do stays on the card while it waits. Before, the wait took its place.
+- The star on the project mark stands still and dims while the agent only waits. On a crew's card the star moves while any member works, and stands still when every member waits.
+- In a crew's dots and tabs, and in the dots under a project's name, a ring now marks each agent that only waits, also one that waits for its subagents or a job.
+
 ## Changes in 0.503.6
 
 - The dots in a crew's header are easier to count. Each worker is one dot of the same size, in rows that fill from the left, at most three rows of four. A worker that needs you is an orange dot at the start, and its tooltip, tab and row in the member list say why. The header no longer repeats the number of workers; it is in the tooltip.

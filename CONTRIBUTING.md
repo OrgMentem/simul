@@ -308,6 +308,7 @@ To switch the open sandbox, run `prototype/run scenario NAME` or choose
 | `tiers` | `baseline` with two warm idle agents before the cold agents. The rail has a gap before the first cold pip. |
 | `midturn` | `pair` and two working agents in Needs you that wait for you to act outside the chat: NAS asked in its text, SIGN called the `needs_you` tool. |
 | `showcase` | The README's images: four agents need you, four cards work (one is a crew) and five agents are idle, over eight projects in three spheres. |
+| `waiting` | Working cards whose turn only waits, in omp's `wait` call: for subagents, a background job, a reply or a failed subagent. Three crews: in SHIP and MAPS a worker works, in KEYS every member waits. |
 
 Use the palette commands `fixture-send-sent`, `fixture-send-not_delivered`,
 `fixture-send-unconfirmed`, `fixture-send-changed`, and `fixture-send-unreadable`

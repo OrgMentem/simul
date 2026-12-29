@@ -466,9 +466,15 @@ local function read_waits(v: any): C.Waits?
 	end
 	for _, job in (if type(t.jobs) == "table" then t.jobs else {}) :: { any } do
 		local j = tbl(job)
-		local label, status = if j then str(j.label) else nil, if j then str(j.status) else nil
-		if j ~= nil and label ~= nil and status ~= nil then
-			table.insert(out.jobs, { label = label, status = status, caption = str(j.caption) })
+		local status = if j then str(j.status) else nil
+		if j ~= nil and status ~= nil then
+			table.insert(out.jobs, { name = str(j.name), status = status, caption = str(j.caption) })
+		end
+	end
+	for _, pane in (if type(t.from) == "table" then t.from else {}) :: { any } do
+		if num(pane) ~= nil then
+			out.from = out.from or {}
+			table.insert(out.from :: { number }, pane)
 		end
 	end
 	return out

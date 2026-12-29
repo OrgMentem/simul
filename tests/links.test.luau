@@ -1299,6 +1299,26 @@ do
 	local ring = listed({ a, b })
 	L.project(ring, {})
 	check("two sessions that name each other make no crew", #ring.crews == 0)
+	-- A `wait` call's reply: the row names the agents that still owe one.
+	do
+		local asker, owes, answered = agent(11, "working", 10, "ASK"), agent(12, "working", 10, "OWES"), agent(13, "idle", 10, "DONE")
+		local step = { since = 30, waits = { subagents = {}, jobs = {}, reply = true } }
+		asker.step = step
+		answered.hands = { { to = 11, at = 25, reply_to = "m2", expects_reply = false } }
+		local edges = { { from = 11, to = 13, at = 20, awaits = true, id = "m2" }, { from = 11, to = 12, at = 20, awaits = true, id = "m1" },
+			{ from = 11, to = 99, at = 20, awaits = true, id = "m3" }, { from = 12, to = 11, at = 20, awaits = false, id = "m4" } }
+		L.owed(listed({ asker, owes, answered }), edges)
+		local from = asker.step.waits.from
+		check("a wait names the listed agent that owes the reply, not the one that sent it", from ~= nil and table.concat(from, ",") == "12")
+		check("the shared step is not written", step.waits.from == nil)
+		local held = asker.step
+		L.owed(listed({ asker, owes, answered }), edges)
+		check("the same answer keeps the same step", asker.step == held)
+		L.project(listed({ asker, owes }), {})
+		check("a view with only the crews' messages keeps the names", asker.step.waits.from ~= nil)
+		L.owed(listed({ asker, owes, answered }), {})
+		check("with no open message it names nobody", asker.step.waits.from == nil)
+	end
 	-- Released workers (CONTEXT.md): the lead closed, or it finished a turn
 	-- with no open message between them, whether or not that turn used the
 	-- idle worker. Unreported ones: a live lead that never took the worker's

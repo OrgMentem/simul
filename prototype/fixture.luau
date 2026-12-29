@@ -211,6 +211,7 @@ fixture.SCENARIOS = {
 	-- The README's captures (tools/shots.sh readme): four cards that need you,
 	-- a crew and three agents at work, five idle, over eight projects.
 	"showcase",
+	"waiting", -- agents whose turn only waits (omp's `wait` call): for subagents, a job, a reply, a failure; three crews, in one every member waits
 } :: { string }
 
 -- The outcomes of `ask`, set by `fixture.set_send`:
@@ -1373,7 +1374,8 @@ type Spec = {
 	earlier_ago: number?, -- an `asks` reminder: how long ago the requests in `reason.earlier` were asked
 	dialog: C.Dialog?, -- the transcript's dialog; one with `ask` gets its first question
 	ask: { AskQuestion }?, -- the dialog open in its pane (waiting_input only)
-	hands: { { to: number, ago: number } }?,
+	-- `id`: a native message that expects a reply.
+	hands: { { to: number, ago: number, id: string? } }?,
 	-- Its lead, for a worker the lead's turn never handed work to (a loose
 	-- child once the lead finishes; scenario `crew-loose`).
 	spawned_by: number?,
@@ -1412,7 +1414,13 @@ type Spec = {
 	midturn: { source: C.ReasonSource, need: string, short: string?, ago: number }?,
 	-- A working agent's stream (fixture.stream), in place of the default one.
 	script: { ScriptItem }?,
+	waits: C.Waits?, -- what its running `wait` call waits for
 }
+
+local function hand_of(hand: { to: number, ago: number, id: string? }, t0: number): C.Hand
+	local native = if hand.id ~= nil then true else nil
+	return { to = hand.to, at = t0 - hand.ago, id = hand.id, expects_reply = native, delivered = native }
+end
 
 local function idle_agent(pane: number, title: string, project: string, age: number, text: string): Spec
 	return { pane = pane, state = "idle", title = title, project = project, age = age, text = text, model = "Sonnet 5.5", session = 1 }
@@ -2747,6 +2755,60 @@ end
 
 local memo: { [string]: { Spec } } = {}
 
+-- The `waiting` scenario: cards that work beside cards whose turn only waits.
+local function waiting(): { Spec }
+	local function waits(more: { [string]: any }): C.Waits
+		local out: any = { subagents = {}, jobs = {} }
+		for key, value in more do out[key] = value end
+		return out
+	end
+	local function sub(name: string, state: string): C.WaitSub
+		return { name = name, state = state, doing = if state == "running" then "Reading storyboard.md" else nil }
+	end
+	local function working(pane: number, title: string, project: string, age: number, more: { [string]: any }): Spec
+		local spec: any = { pane = pane, state = "working", title = title, project = project, age = age, turn_age = age,
+			model = "Opus 5.5", session = 2, version = LATEST, context = 0.4, cache = { age = 60, ttl = 3600 } }
+		if more.waits ~= nil then spec.tool = { name = "wait" } end
+		for key, value in more do spec[key] = value end
+		return spec
+	end
+	local function job(name: string, caption: string?): { C.WaitJob }
+		return require("../lib/steps").waits(nil, { { id = "bg_1", kind = "bash", label = name, command = name, status = "running", caption = caption } }).jobs
+	end
+	local build = job("cargo clean --profile dev 2>&1 | tail -1; export CARGO_BUILD_JOBS=2; cargo build --release --...",
+		"Builds the release, then polls its status every 8s up to 2 min")
+	return {
+		working(9701, "Cut the launch film", "pixel-forge", 1500, {
+			progress = { phase = "cut", phase_i = 2, phase_n = 3, done = 6, total = 9, current = "Add captions to the cut" },
+			waits = waits({ subagents = { sub("Captions", "done"), sub("Titles", "running"), sub("Music", "running"), sub("Colour", "running") } }) }),
+		working(9702, "Redesign the roster", "raven-kit", 720, { tool = { name = "edit", target = "lanes.css" },
+			progress = { phase = "build", phase_i = 1, phase_n = 2, done = 3, total = 8, current = "Edit lanes.css" } }),
+		working(9703, "Ship the desktop build", "harbor-ci", 540, { waits = waits({ jobs = build }) }),
+		working(9705, "Check the links", "quill-notes", 200, { waits = waits({ subagents = { sub("Anchors", "failed"), sub("Images", "running") } }) }),
+		-- The lead waits for two workers; one of them works.
+		working(9710, "SHIP: Ship the release", "papyrus", 840, { waits = waits({ reply = true }), hands = { { to = 9711, ago = 600, id = "fx-notes" }, { to = 9712, ago = 600, id = "fx-tests" } },
+			progress = { phase = "release", done = 1, total = 4, current = "Collect the checks" } }),
+		working(9711, "NOTES: Check the release notes", "papyrus", 599, { spawned_by = 9710, tool = { name = "read", target = "NOTES.md" } }),
+		working(9712, "TESTS: Run the release tests", "papyrus", 580, { spawned_by = 9710, waits = waits({ jobs = job("npm test") }) }),
+		-- It asked another lead's worker (after SHIP, whose worker NOTES is).
+		working(9704, "Split the importer", "ledger-app", 380, { waits = waits({ reply = true }), hands = { { to = 9711, ago = 60, id = "fx-split" } } }),
+		-- The lead's turn is over; its worker works.
+		working(9720, "MAPS: Redraw the atlas", "atlas-docs", 700, { state = "idle", from = "working", result = "done",
+			text = "I handed the tiles to TILES and wait for its report.", reason = { kind = "awaits", source = "rules" }, hands = { { to = 9721, ago = 500 } } }),
+		working(9721, "TILES: Render the tiles", "atlas-docs", 500, { spawned_by = 9720, tool = { name = "bash", target = "make tiles" } }),
+		-- Everyone waits.
+		working(9730, "KEYS: Move the key store", "keystone", 420, { waits = waits({ reply = true }), hands = { { to = 9731, ago = 300, id = "fx-keys" } } }),
+		working(9731, "DOCS: Write the key docs", "keystone", 300, { spawned_by = 9730, waits = waits({ jobs = build }) }),
+		{
+			pane = 9740, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 180,
+			model = "Opus 5.5", from = "working", alert = true, session = 2, result = "done", version = LATEST, cache = { age = 600, ttl = 3600 },
+			text = "Which do you want: migrate now, or keep both readers for a week?",
+			reason = { kind = "asks", source = "classifier", need = "Which do you want: migrate now, or keep both readers for a week?", confidence = 0.97 },
+		},
+		idle_agent(9741, "Draft the release post", "papyrus", 5000, "The draft is ready."),
+	}
+end
+
 local function specs_of(name: string): { Spec }
 	local found = memo[name]
 	if found ~= nil then
@@ -2755,6 +2817,8 @@ local function specs_of(name: string): { Spec }
 	local built: { Spec }
 	if name == "empty" then
 		built = {}
+	elseif name == "waiting" then
+		built = waiting()
 	elseif name == "policy" then
 		built = baseline()
 		for _, spec in built do
@@ -3177,7 +3241,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 	local same = view.state == spec.state
 	local hands: { C.Hand } = {}
 	for _, hand in if same then spec.hands or {} else {} do
-		table.insert(hands, { to = hand.to, at = t0 - hand.ago })
+		table.insert(hands, hand_of(hand, t0))
 	end
 	local alert = spec.alert == true and same and view.from == spec.from and not view.seen
 	-- Tern lists an agent it no longer draws with no model, no context meter and
@@ -3380,7 +3444,8 @@ function fixture.turns(now: number): C.Turns
 			-- The step facts of its stream script, as the host reads them (lib/steps.luau).
 			if view.state == "working" and not perf_scenario then
 				local stream = fixture.stream(spec.pane)
-				facts.step = if stream ~= nil then require("../lib/steps").facts(stream.items) else nil
+				facts.step = if spec.waits ~= nil then { since = t0 - 90, waits = spec.waits }
+					elseif stream ~= nil then require("../lib/steps").facts(stream.items) else nil
 			end
 		end
 		if view.state == "idle" and (spec.text ~= nil or spec.turn_text ~= nil) and view.from == "working" then
@@ -3413,7 +3478,7 @@ function fixture.turns(now: number): C.Turns
 				facts.reason = reason
 			end
 			local hands: { C.Hand } = {}
-			for _, hand in spec.hands or {} do table.insert(hands, { to = hand.to, at = t0 - hand.ago }) end
+			for _, hand in spec.hands or {} do table.insert(hands, hand_of(hand, t0)) end
 			-- The lead's request began its last turn, and its report to the
 			-- lead was delivered.
 			if spec.report_to ~= nil then

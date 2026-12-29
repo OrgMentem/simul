@@ -156,6 +156,14 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	color: inherit;
 	transform: scale(1.1);
 }
+/* The star of an agent that only waits (lib/ui.luau U.star). */
+& .ar-still {
+	opacity: .65;
+	& .strip {
+		animation: none;
+		transform: translateY(-20%);
+	}
+}
 }
 :is(.ar-card-head, .ar-crew-heading, .ar-mk-top, .ar-mk-steps, .ar-naf-card-top, .ar-qa-prev-row) {
 	display: flex;
@@ -279,7 +287,7 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 		border-left: 0;
 	}
 }
-.ar-hd-reason, .ar-hd-ri { display: inline-flex; align-items: center; }
+.ar-hd-reason, .ar-hd-ri, .ar-btw-state.is-running, .ar-btw-state.is-bad { display: inline-flex; align-items: center; }
 .ar-hd-reason {
 	gap: 4px;
 	float: left;
@@ -382,7 +390,9 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 .ar-card-opts,
 .ar-card-note,
 .ar-card-todo,
-.ar-card-progress {
+.ar-card-progress,
+.ar-ask-q,
+.ar-rewind-s {
 	font-size: 12px;
 	color: var(--t2);
 }
@@ -397,7 +407,7 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	font-size: 11.5px;
 	color: var(--t3);
 }
-.ar-earlier, .ar-aposts { display: flex; flex-direction: column; min-width: 0; }
+.ar-earlier, .ar-aposts, .ar-apost, .ar-card-body, .ar-card-scroll, .ar-todos, .ar-todo-list { display: flex; flex-direction: column; min-width: 0; }
 /* An earlier reply of the turn (lib/v_card.luau, earlier_reply): cut to three
    lines under a fade, as the prompt bubble; a tap opens it. (`.ar-reply` is
    the card's answer area.) */
@@ -457,7 +467,6 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 	color: var(--t2);
 	line-height: 1.45;
 }
-.ar-apost, .ar-card-body, .ar-card-scroll { display: flex; flex-direction: column; min-width: 0; }
 .ar-apost {
 	gap: 2px;
 	padding-top: 6px;
@@ -801,7 +810,7 @@ html.tn-phone .ar-app {
 	60% { opacity: 1; transform: scale(1) rotate(0deg); }
 	100% { opacity: 0; transform: scale(1) rotate(0deg); }
 }
-.ar-md, .ar-todo-t { min-width: 0; overflow-wrap: anywhere; }
+.ar-md, .ar-todo-t, .ar-quick-l, .ar-ask-label, .ar-ask-q, .ar-ask-a, .ar-draft-text { min-width: 0; overflow-wrap: anywhere; }
 .ar-md {
 	line-height: 1.5;
 	& pre, & img { max-width: 100%; }
@@ -873,8 +882,6 @@ html.tn-touch .ar-card.is-open {
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
-.ar-todos, .ar-todo-list { display: flex; flex-direction: column; min-width: 0; }
-
 /* The open card's to-do rows and subagent rows (lib/v_card.luau). */
 .ar-todos {
 	gap: 4px;
@@ -1410,11 +1417,13 @@ html.tn-touch .ar-card.is-open {
 .ar-card-progress.is-wrapping {
 	color: var(--sf-c-success);
 }
-/* A stuck or long step under a working card's step (lib/steps.luau). */
+/* A stuck or long step under a working card's step (lib/steps.luau), and what
+   a waiting one waits for (lib/v_card.luau Card.wait_line). */
 .ar-card-signal {
 	display: flex;
 	align-items: center;
 	gap: 6px;
+	min-width: 0;
 	font-size: 12px;
 	color: var(--t2);
 	& .sf-icon {
@@ -1422,9 +1431,31 @@ html.tn-touch .ar-card.is-open {
 		width: 12px;
 		height: 12px;
 	}
+	&.is-wait {
+		color: var(--t1);
+		& .sf-icon {
+			color: var(--live-ink);
+		}
+	}
 	&.is-stuck,
 	&.is-bad {
 		color: var(--warn);
+	}
+}
+.ar-card-main > .is-wait {
+	font-size: 13px;
+}
+.ar-crew-preview > .ar-card-signal {
+	flex: none;
+	max-width: 70%;
+}
+/* The to-dos' count, then what the card waits for. */
+.ar-card-goes {
+	display: flex;
+	justify-content: space-between;
+	gap: 10px;
+	& > .ar-card-progress {
+		flex: none;
 	}
 }
 /* "Waiting for you · <need>" of a mid-turn request (lib/v_card.luau
@@ -1473,11 +1504,6 @@ html.tn-touch .ar-card.is-open {
 	color: var(--t3);
 	font-size: 11px;
 }
-.ar-quick-l {
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-
 /* One row: ×, field, send, centred on the field, inside it (user, 2026-11-04). */
 .ar-reply {
 	position: relative;
@@ -1832,6 +1858,7 @@ html.tn-touch .ar-card.is-open {
 	overflow: hidden;
 }
 .ar-btw-state.is-bad {
+	gap: 5px;
 	color: var(--sf-c-error);
 }
 .ar-btw-body {
@@ -2086,7 +2113,6 @@ html.tn-touch .ar-card.is-open {
 .ar-ask.is-multi .ar-ask-mark {
 	border-radius: 4px;
 }
-.ar-ask-label, .ar-ask-q, .ar-ask-a { min-width: 0; overflow-wrap: anywhere; }
 .ar-ask-label {
 	flex: auto;
 }
@@ -2167,10 +2193,6 @@ html.tn-touch .ar-card.is-open {
 	gap: 2px;
 	min-width: 0;
 	padding: 2px 0;
-}
-.ar-ask-q {
-	font-size: 12px;
-	color: var(--t2);
 }
 .sf-region.sf-region {
 & .ar-ask > .ar-btn, & .ar-ask-nav { align-self: flex-start; margin: 4px 0 0; }
@@ -2756,10 +2778,6 @@ html.tn-touch .ar-card.is-open {
 	from { opacity: 0; transform: translateY(8px) scale(0.97); }
 	to { opacity: 1; transform: none; }
 }
-.ar-btw-state.is-running {
-	display: inline-flex;
-	align-items: center;
-}
 @keyframes ar-a5 {
 	from { opacity: 0; transform: scale(0.6); }
 	to { opacity: 1; transform: none; }
@@ -2822,7 +2840,6 @@ html.tn-touch .ar-card.is-open {
 	}
 	&.is-bad > .ar-fail { align-self: flex-start; margin-top: 2px; }
 }
-.ar-draft-text { min-width: 0; overflow-wrap: anywhere; }
 /* A failed turn on its open card (lib/v_card.luau needs_text): the glyph,
    then the word and age in the error colour over omp's reason. */
 .ar-card-fail {
@@ -2859,11 +2876,6 @@ html.tn-touch .ar-card.is-open {
 .ar-qitem > .ar-wait,
 .ar-qitem > .ar-fail { margin-right: -2px; }
 /* A failed side question's word follows its x-circle. */
-.ar-btw-state.is-bad {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-}
 /* Copy check pops and fades. */
 .ar-card,
 .ar-prow { position: relative; }
@@ -3017,7 +3029,7 @@ html.tn-touch .ar-card.is-open {
 	display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 16px; color: var(--t3);
 	& > .sf-icon { flex: none; width: 12px; height: 12px; }
 }
-.ar-cxl-l, .ar-crew-preview, .ar-crew-ask { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-cxl-l, .ar-crew-preview, .ar-crew-ask, .ar-card-wait-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-cxl-when { flex: none; }
 .ar-cxl-b { margin-top: 6px; opacity: .72; }
 .ar-resend { display: flex; flex-direction: column; gap: 4px; margin: 8px 0 6px; padding: 8px 10px; border-radius: var(--_b); background: var(--fill-2); font-size: 12.5px; color: var(--t1); }
@@ -3049,7 +3061,6 @@ html.tn-touch .ar-card.is-open {
 	& > .sf-icon { flex: none; color: var(--accent); }
 }
 .ar-rewind-h { font-size: 13px; font-weight: 600; color: var(--t1); }
-.ar-rewind-s { font-size: 12px; color: var(--t2); }
 /* A message a resend sent. */
 .ar-prompt-edited {
 	display: inline-flex;

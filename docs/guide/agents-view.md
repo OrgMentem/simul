@@ -161,8 +161,9 @@ The **Working** rail has no band, because it sorts by time.
 
 ## Read a card
 
-A spinner can mark work or a handoff. A working card shows its age in the
-header after the first minute. The project mark names the project on hover.
+A star on the project mark moves while the agent works or hands off. It stands
+still and dims while the agent only waits, for example for its subagents. A
+working card shows its age in the header after the first minute. The project mark names the project on hover.
 
 **↳** links to the parent that spawned the agent or to the sender of the
 message that began this turn. A worker whose lead closed has no mark: it is
@@ -195,7 +196,10 @@ window the session uses. Red marks omp's error threshold. See
 ## Follow a working turn
 
 With omp, a working card can show a to-do, thought, message or tool call.
-A wait can name a subagent, a job or a reply. A long step or repeated failure
+Beside a timer it says in a few words what the agent waits for: `1/4 subagents`
+(one of four is done), a subagent or job by name, or the agent that owes it a
+reply. Point at the line to see each of them. If one fails while the others
+run, the line says so in the warning colour. A long step or repeated failure
 can show a warning. **wrapping up** means all to-dos have closed but the turn
 still runs. A new turn can show the previous turn's unfinished to-do list.
 

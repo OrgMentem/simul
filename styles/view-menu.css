@@ -21,7 +21,7 @@
 	   their scroll, and a tap on them closes it (roster.luau). */
 	& > .ar-row:has(.ar-vm-eye.is-on, .ar-vm) { position: relative; z-index: 7; }
 }
-.ar-vm, .ar-vm-sec {
+.ar-vm, .ar-vm-sec, .ar-vm-sortpop, .ar-vm-sortlist, .ar-vm-list {
 	display: flex;
 	flex-direction: column;
 }
@@ -75,10 +75,6 @@
 	0% { background: rgb(from var(--accent) r g b / 55%); transform: scale(1.08); }
 	30% { background: rgb(from var(--accent) r g b / 40%); transform: none; }
 	100% { background: var(--fill-2); }
-}
-.ar-vm-sortpop, .ar-vm-sortlist {
-	display: flex;
-	flex-direction: column;
 }
 .ar-vm-sortpop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 3; width: 290px; max-width: calc(100% - 4px); padding: 4px 6px 6px; border: 1px solid var(--l3); border-radius: 14px; box-shadow: 0 16px 36px -10px rgb(0 0 0 / 60%); animation: ar-i 140ms ease-out; }
 .ar-vm-sorthead { gap: 4px; min-height: 34px; padding-left: 8px; }
@@ -134,7 +130,6 @@
 	& .ar-vm-so:not(.is-on):hover { background: var(--sf-shade); }
 	& .ar-vm-sortlist { max-height: min(360px, calc(100vh - 240px)); }
 }
-.ar-vm-list { display: flex; flex-direction: column; }
 .ar-vm-line {
 	gap: 2px;
 	min-height: 40px;

@@ -94,30 +94,60 @@ local subs = {
 }
 local jobs = {
 	{ id = "FixTotals", kind = "task", label = "FixTotals", status = "running" },
-	{ id = "bg_1", kind = "bash", label = "Tests", status = "running", caption = "12 passed" },
+	{ id = "bg_1", kind = "bash", label = "Tests", command = "npm test", status = "running", caption = "12 passed" },
 }
 local waits = Steps.waits(subs, jobs, nil, 20)
 check("waits: a subagent's task job is not counted twice, an older end is left out", #waits.subagents == 2 and #waits.jobs == 1)
-local line, note, bad = Steps.wait_lines(waits)
-check("wait: subagents and jobs are counted", line == "Waiting for 1\u{a0}subagent and 1\u{a0}job", line)
-check("wait: what is done, then what runs", note == "1 of 3 done · FixTotals: editing steps.luau" and not bad, note)
-local one, one_note = Steps.wait_lines(Steps.waits({ subs[1] }, nil, nil, 20))
-check("wait: one subagent is named, with its step", one == "Waiting for FixTotals" and one_note == "Editing steps.luau", one_note)
-local _, failed, is_bad = Steps.wait_lines({ subagents = { { name = "A", state = "running" } }, jobs = { { label = "Build", status = "failed" } } })
-check("wait: a failed job is bad", failed == "Build failed · waiting for the rest" and is_bad)
+local line, bad = Steps.wait_text(waits)
+check("wait: subagents with how many are done, then the job by its name", line == "1/2\u{a0}subagents · Tests", line)
+check("wait: work that runs is not bad", not bad)
+check("wait: the tooltip names what runs, with its step", Steps.wait_tip(waits) == "Waiting for\nFixTotals: editing steps.luau\nTests: 12 passed", Steps.wait_tip(waits))
+check("wait: one subagent is named", (Steps.wait_text(Steps.waits({ subs[1] }, nil, nil, 20))) == "FixTotals")
+local failed, is_bad = Steps.wait_text({ subagents = { { name = "A", state = "running" } }, jobs = { { name = "Build", status = "failed" } } })
+check("wait: a failed job is bad", failed == "Failed: Build" and is_bad, failed)
+local function job_line(job: any): string
+	job.id, job.status = "bg_1", "running"
+	if job.command == nil then job.command = job.label elseif job.command == false then job.command = nil end
+	return (Steps.wait_text(Steps.waits(nil, { job }, nil, 20)))
+end
+local COMMAND = "cargo clean 2>&1 | tail -1; export JOBS=2; cargo build --release --..."
+for _, case in {
+	{ "a caption gives its first clause, not the command", { label = COMMAND, caption = "Builds the release, then polls it every 8s up to 2 min" }, "Builds the release" },
+	{ "a caption with no clause stays whole", { label = COMMAND, caption = "Runs the tests" }, "Runs the tests" },
+	{ "a number's comma ends no clause", { label = COMMAND, caption = "Reads 1,000 rows; then stops" }, "Reads 1,000 rows" },
+	{ "a short command gives way to its caption", { label = "./deploy --staging", caption = "Deploys to staging" }, "Deploys to staging" },
+	{ "a job's own name goes before its caption", { label = "Release build", command = "cargo build", caption = "Builds the release" }, "Release build" },
+	{ "a job of an older feed, with no command, gives way to its caption", { label = "cargo test --workspace --all-features", command = false, caption = "Runs every test" }, "Runs every test" },
+	{ "a long command with no caption is only a job", { label = COMMAND }, "1\u{a0}job" },
+	{ "a short plain command names itself", { label = "npm test" }, "npm test" },
+} :: { any } do
+	check("wait: " .. case[1], job_line(case[2]) == case[3], job_line(case[2]))
+end
+local function broken(caption: string?): string
+	return (Steps.wait_text(Steps.waits(nil, { { id = "a", label = COMMAND, command = COMMAND, status = "failed", caption = caption, ended = 30 }, { id = "b", label = "Lint", status = "running" } }, nil, 20)))
+end
+check("wait: a failed job is told by its caption, never its command", broken("Builds the release, then stops") == "Failed: Builds the release" and broken() == "Job failed", broken())
+check("wait: no tooltip shows a command", not string.find(Steps.wait_tip(Steps.waits(nil, { { id = "a", label = COMMAND, command = COMMAND, status = "running" } }, nil, 20)), "cargo", 1, true))
 -- A subagent's row says only that it stopped: its task job says it failed or
 -- was cancelled, and neither counts as done.
 local ended = { { name = "A", state = "done", ended = 25 }, { name = "B", state = "running" }, { name = "C", state = "done", ended = 26 } }
 local function task_job(name, status) return { id = name, kind = "task", label = name, status = status, ended = 26 } end
-local _, broke, broke_bad = Steps.wait_lines(Steps.waits(ended, { task_job("A", "failed") }, nil, 20))
-check("waits: a failed subagent is told, not counted done", broke == "A failed · waiting for the rest" and broke_bad == true, broke)
-local _, dropped, dropped_bad = Steps.wait_lines(Steps.waits(ended, { task_job("A", "cancelled") }, nil, 20))
-check("waits: a cancelled subagent is not counted done", dropped == "1 of 3 done" and dropped_bad == false, dropped)
+local broke, broke_bad = Steps.wait_text(Steps.waits(ended, { task_job("A", "failed") }, nil, 20))
+check("waits: a failed subagent is told, not counted done", broke == "A failed" and broke_bad == true, broke)
+local dropped, dropped_bad = Steps.wait_text(Steps.waits(ended, { task_job("A", "cancelled") }, nil, 20))
+check("waits: a cancelled subagent is not counted done", dropped == "1/3\u{a0}subagents" and dropped_bad == false, dropped)
 local function gone(status) return { { id = "j", label = "Build", status = status, ended = 26 }, { id = "k", label = "Lint", status = "running" }, { id = "l", label = "Docs", status = "running" } } end
-local _, cut = Steps.wait_lines({ subagents = {}, jobs = gone("cancelled") })
-check("wait: a cancelled job is not counted done", string.find(cut or "", "1 of 3 done", 1, true) == nil, cut)
-check("wait: a message reply", (Steps.wait_lines(Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20))) == "Waiting for a reply")
-check("step: the wait line replaces a lead", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == line)
+local cut = Steps.wait_text({ subagents = {}, jobs = gone("cancelled") })
+check("wait: a cancelled job is not counted done", cut == "3\u{a0}jobs", cut)
+local asked = Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }, 20)
+check("wait: a message reply, named by the caller", Steps.wait_text(asked) == "Reply" and Steps.wait_text(asked, "Reply from KEYS") == "Reply from KEYS")
+check("wait: a reply stands after what runs", (Steps.wait_text(Steps.waits({ subs[1] }, nil, nil, 20), "Reply from KEYS")) == "FixTotals · Reply from KEYS")
+check("wait: nothing known", (Steps.wait_text({ subagents = {}, jobs = {} })) == "Waiting" and Steps.wait_tip({ subagents = {}, jobs = {} }) == "Waiting")
+local many: { any } = {}
+for i = 1, 11 do many[i] = { name = "A" .. i, state = "running" } end
+local tip = Steps.wait_tip({ subagents = many, jobs = {}, more_agents = 4 })
+check("wait: a long tooltip ends with how many more", select(2, string.gsub(tip, "\n", "")) == 9 and string.sub(tip, -8) == "\n+7 more", tip)
+check("step: a waiting call leaves no step line", Steps.step({ lead = "Waiting now.", waits = waits }, { name = "wait" }) == nil)
 check("signal: a wait is never long", Steps.signal(long, { name = "wait" }, 3600) == nil)
 
 -- The latest test run is in the background: an earlier pass says nothing of it.

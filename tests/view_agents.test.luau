@@ -1156,7 +1156,44 @@ do
 	local still = ctx_of({ lane = "working", cursor = { working = 105 } })
 	by_pane(still.list, 105).state = "idle"
 	local shead = Fake.by_key(Fake.by_key(card_of(app_of(still), by_pane(still.list, 105)), "main"), "head")
-	check("a working-lane card that is not working has no spinner and no lamp; its age says its state", Fake.find(shead, function(n) return n.k == "spinner" end) == nil and #Fake.by_class(shead, "ar-lamp") == 0 and string.sub(Fake.by_key(shead, "age").p.text, 1, 4) == "Idle")
+	check("a working-lane card whose turn is over keeps a still star and no lamp; its age says its state", #Fake.by_class(shead, "ar-still") == 1 and #Fake.by_class(shead, "ar-lamp") == 0 and string.sub(Fake.by_key(shead, "age").p.text, 1, 4) == "Idle")
+	-- A turn that runs omp's `wait` call: its star stands still, its to-do
+	-- stays, and what it waits for ends the to-dos' line.
+	do
+		local function waiting(more: (any) -> ()): (any, any)
+			local c = ctx_of({ lane = "working", cursor = { working = 105 } })
+			local a = by_pane(c.list, 105)
+			a.tool = { name = "wait" }
+			a.step = { since = NOW - 60, waits = { subagents = {}, jobs = {} } }
+			more(a)
+			return Fake.by_key(card_of(app_of(c), a), "main"), c
+		end
+		local planned = waiting(function(a)
+			a.progress = { done = 6, total = 9, current = "Add captions" }
+			a.step.waits.subagents = { { name = "A", state = "done" }, { name = "B", state = "running" }, { name = "C", state = "running" } }
+		end)
+		local spin = Fake.by_key(Fake.by_key(Fake.by_key(planned, "head"), "mark"), "spin")
+		check("wait: the star stands still and says since when", #Fake.by_class(spin, "ar-still") == 1 and spin.p.title == "Waiting 1m", spin.p.title)
+		check("wait: the to-do stays", Fake.by_key(planned, "step").p.text == "Add captions")
+		local goes = Fake.by_key(planned, "goes")
+		check("wait: the wait ends the to-dos' line", goes ~= nil and Fake.text(Fake.by_key(goes, "wait")) == "1/3\u{a0}subagents" and Fake.by_key(goes, "progress") ~= nil)
+		local plain = waiting(function(a)
+			a.progress = nil
+			a.step.waits.jobs = { { name = "Builds the app", status = "running", caption = "Builds the app, then installs it" } }
+		end)
+		check("wait: with no to-dos the wait is the only line", Fake.by_key(plain, "step") == nil and Fake.by_key(plain, "goes") == nil
+			and Fake.text(Fake.by_key(plain, "wait")) == "Builds the app")
+		local bad = Fake.by_key(waiting(function(a)
+			a.progress = nil
+			a.step.waits.subagents = { { name = "A", state = "failed" }, { name = "B", state = "running" } }
+		end), "wait")
+		check("wait: a failure takes the warning look", Fake.text(bad) == "A failed" and Fake.has_class(bad, "is-bad") and not Fake.has_class(bad, "is-wait"))
+		local reply = Fake.by_key(waiting(function(a)
+			a.progress = nil
+			a.step.waits.reply, a.step.waits.from = true, { 101 }
+		end), "wait")
+		check("wait: a reply names the agent that owes it", Fake.text(reply) == "Reply from " .. require("../lib/v_crew").short(by_pane(ctx.list, 101)), Fake.text(reply))
+	end
 	check("a working card's age leaves the state word to its lane", Fake.by_key(whead, "age").p.text == "12m" and Fake.by_key(whead, "age").p.title == "Working 12m")
 	local fresh = ctx_of({ lane = "working", cursor = { working = 105 } })
 	by_pane(fresh.list, 105).since = fresh.now - 20
@@ -3410,7 +3447,7 @@ do
 			table.insert(titles, state.p.title)
 		end
 		check("a big mixed crew's dots: needs you, working, waiting, idle; no count of one", table.concat(texts, "|") == "3|8||2", table.concat(texts, "|"))
-		check("a state's dot names its workers", titles[4] == "T1: idle\nT14: idle" and titles[3] == "T2: waiting on another agent")
+		check("a state's dot names its workers", titles[4] == "T1: idle\nT14: idle" and titles[3] == "T2: waiting")
 	end
 	Crew.choose(ctx.ui, ctx.list, 106, 106)
 	check("choosing the root opens the crew and selects it", ctx.ui.open == 106 and ctx.ui.lane == "needs" and ctx.ui.crew_active == 106)
@@ -3566,7 +3603,34 @@ do
 	root.state, root.progress, w2.lane = "idle", nil, "working"
 	check("an idle lead that waits for nothing has no line for a working worker", #Fake.by_class(app_of(ctx), "ar-crew-preview") == 0)
 	ctx.list.crews[1].edges = { { from = 106, to = w2.pane, at = 1, awaits = true } }
-	check("an idle lead's line names the workers it waits on", string.find(Fake.text(Fake.by_class(app_of(ctx), "ar-crew-preview")[1]), "Waits on", 1, true) ~= nil)
+	local owed = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
+	check("an idle lead's line names the workers it waits on", Fake.text(owed) == "Test" and Fake.has_class(Fake.by_key(owed, "wait"), "is-wait"), Fake.text(owed))
+	-- The star on the crew's mark: it moves while any member works.
+	local function star(): string
+		local spin = Fake.by_key(Fake.by_class(app_of(ctx), "ar-crew-heading")[1], "spin")
+		return if spin == nil then "none" else (if #Fake.by_class(spin, "ar-still") > 0 then "still" else "moves") .. " " .. spin.p.title
+	end
+	local w2_state, w2_tool, w2_step = w2.state, w2.tool, w2.step
+	w2.state, w2.tool, w2.step = "working", nil, nil
+	check("crew star: it moves for a worker while the lead's turn is over", star() == "moves Working: Test", star())
+	root.state, root.tool, root.step = "working", { name = "wait" }, { waits = { subagents = {}, jobs = {}, reply = true, from = { w2.pane } } }
+	root.progress = { done = 1, total = 3, current = "Collect the checks" }
+	check("crew star: it moves for a worker while the lead waits", star() == "moves Working: Test", star())
+	local line = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
+	check("a waiting lead's line keeps its to-do, then names whom it waits for",
+		string.find(Fake.text(Fake.by_class(line, "ar-crew-ask")[1]), "Collect the checks", 1, true) ~= nil and Fake.text(Fake.by_key(line, "wait")) == "Test")
+	w2.tool, w2.step = { name = "wait" }, { waits = { subagents = {}, jobs = { { name = "npm test", status = "running" } } } }
+	check("crew star: it stands still when every member waits", star() == "still Waiting: Parse, Test", star())
+	check("a worker in a wait call is a ring", #Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew-grid")[1], "is-waits") == 1)
+	w2.tool, w2.step, w2.lane, w2.reason = nil, nil, "needs", { kind = "midturn", source = "signal", at = NOW - 5 }
+	check("crew star: a worker that needs you and works on moves it", star() == "moves Working: Test", star())
+	w2.state, w2.tool, w2.step, w2.lane, w2.reason = w2_state, w2_tool, w2_step, "working", nil
+	-- The lead waits for a job; another member's question names nobody.
+	root.step = { waits = { subagents = {}, jobs = { { name = "Builds the app", status = "running" } } } }
+	ctx.list.crews[1].edges = { { from = 104, to = w2.pane, at = 1, awaits = true } }
+	line = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
+	check("a waiting lead's line names no agent that another member waits for", Fake.text(Fake.by_key(line, "wait")) == "Builds the app", Fake.text(line))
+	root.state, root.tool, root.step, root.progress = "idle", nil, nil, nil
 	ctx.list.crews[1].edges = {}
 	-- A one-line idle row keeps its mark after the title.
 	local ictx = ctx_of({ lane = "idle" })
@@ -3972,8 +4036,8 @@ do
 	card, panel = panel_of(subs, tasks, {})
 	check("stream: no 0+ jobs", Fake.text(Fake.by_key(card, "s-activity")) == "12+" and string.find(text_of(panel), "12 subagents · maybe more jobs", 1, true) ~= nil, text_of(panel))
 	local Steps = require("../lib/steps")
-	local line = Steps.wait_lines(Steps.waits(subs, tasks, nil, nil, {}))
-	check("wait: the same words", line == "Waiting for 12\u{a0}subagents and maybe more jobs", line)
+	local line = Steps.wait_text(Steps.waits(subs, tasks, nil, nil, {}))
+	check("wait: jobs that may exist are not counted", line == "12\u{a0}subagents", line)
 end
 
 -- Closed windows' rows past LIMIT.background are counted in their lane.

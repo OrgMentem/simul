@@ -18,8 +18,9 @@ If a parent leaves the list, its child can head a crew with its own workers.
 ## Read a crew card
 
 The header starts with the lead's project mark, as the lead's own card
-does: a badge on the mark shows the lead's reason or a spinner shows that
-it works. The dots at the right end show the workers, then their count.
+does, with a badge for the lead's reason. A star on the mark stands for the
+whole crew: it moves while any member works, and stands still and dim when
+the members only wait. The dots at the right end show the workers, then their count.
 The dots fill rows of four. With more than 12 workers, the header shows one
 mark for each state, with the number of workers in that state if there is
 more than one. Point at a mark to see their names.
@@ -46,12 +47,16 @@ then the other workers in pane order. Workers who need you but have no
 queue position come after those with one. Ties follow pane order.
 
 A dot shows the lane, except that an agent that needs you shows an icon
-for its reason. A ring marks a wait for a busy agent.
+for its reason. A ring marks an agent that only waits: for a busy agent, a
+subagent, a job or a reply.
+
+A closed crew that does not need you shows the lead's to-do. A timer at the
+end of that line names the workers whose replies the lead waits for.
 
 If the members run in more than one project, each tab shows the
 member's project mark in place of the dot, as on the card header. A
-badge on the mark shows the reason of an agent that needs you, and a
-spinner shows an agent at work. The tab's tooltip names the project.
+badge on the mark shows the reason of an agent that needs you. A star
+moves while that agent works and stands still while it only waits. The tab's tooltip names the project.
 
 `;` and `'` go to the previous and the next tab. They stop at the first
 and the last tab.

@@ -11,6 +11,7 @@ local Palette = require("./palette")
 local Mark = require("./project_mark")
 local Code = require("./code")
 local Directives = require("./md_directives")
+local Steps = require("./steps")
 
 local U = require("./view_ui")
 local require = require("./once")(function(path: string): any return (require(path)) end)
@@ -194,6 +195,13 @@ function U.chip(label: string, tone: Tone?, key: string?): any
 	return U.el("span", { class = "ar-chip" .. (if tone then " is-" .. tone else ""), key = key, text = label })
 end
 
+-- The star of an agent's work (U.work): Tern's `starburst` spinner, or, while
+-- the agent only waits, the same star held still and dim (`ar-still`,
+-- base.css), as omp's tray in Tern marks such an agent.
+function U.star(work: string): any
+	return if work == "waits" then U.el("span", { class = "ar-still" }, { U.agent_spinner() }) else U.agent_spinner()
+end
+
 -- A state lamp. A working agent shows Tern's `starburst` spinner, as omp's
 -- working row does; idle is a plain dot; parked and exited are rings.
 function U.lamp(state: string): any
@@ -230,9 +238,8 @@ end
 -- A lamp's lane class (`is-<lane>`), and for one agent that needs you its
 -- reason's palette tone too (`is-t-<tone>`, rail.css): a mark that stands for
 -- one agent says its kind; totals of the lane keep the warning colour. An
--- agent in the working lane that does not work itself (it waits on an agent
--- that does, lib/links.luau) is `is-waits`: a ring, not the filled dot
--- (cards.css; user, 2026-11-30: the idle SPHERES lead showed the working dot).
+-- agent in the working lane that only waits (U.waits) is `is-waits`: a ring,
+-- not the filled dot (cards.css).
 function U.lane_class(lane: string, agent: C.Agent, palette: string?): string
 	if U.waits(lane, agent) then
 		return "is-waits"
@@ -242,10 +249,19 @@ function U.lane_class(lane: string, agent: C.Agent, palette: string?): string
 	return "is-needs is-t-" .. Palette.mark(palette, agent.reason).tone
 end
 
--- Whether an agent in `lane` is there only because it waits on a working
--- agent: the working lane, while its own turn and handoff are over.
+-- Whether an agent in `lane` only waits: in the working lane, its turn runs a
+-- `wait` call, or its turn and handoff are over and it waits on a working
+-- agent (lib/links.luau).
 function U.waits(lane: string, agent: C.Agent): boolean
-	return lane == "working" and agent.state ~= "working" and agent.handing_off == nil
+	return lane == "working" and agent.handing_off == nil
+		and (agent.state ~= "working" or Steps.waiting(agent.step, agent.tool) ~= nil)
+end
+
+-- What an agent's star says: "works" (it moves), "waits" (it stands still) or
+-- nil (no star). A crew's root stands in its crew's lane, so its own counts.
+function U.work(agent: C.Agent): string?
+	if U.waits(agent.own_lane or agent.lane, agent) then return "waits" end
+	return if agent.state == "working" or agent.handing_off ~= nil then "works" else nil
 end
 
 -- An agent's mark in a row of marks that each stand for one agent (crew tabs,

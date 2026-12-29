@@ -252,12 +252,13 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	end
 	-- The header leads with the lead's own mark, as the lead's card of its
 	-- own would (Card.head_parts in its own lane: its project tile, with its
-	-- reason badge or spinner; the project's name in the tile's tooltip).
+	-- reason badge; the project's name in the tile's tooltip). The star on it
+	-- is the crew's (Crew.star).
 	-- Nothing else marks the crew: the worker lamps and count say it closed,
 	-- the member tabs open (user, 2026-12-12, prototype crew-head design A:
 	-- "a crew card should not have a different logo at the start of it's
 	-- header; it should show the project logo of the lead").
-	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root)
+	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root, Crew.star(ctx.list, crew, names))
 	local head_lead = if parts ~= nil then parts.lead else {}
 	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
 	-- With its workers closing, the lead alone is left to close.
@@ -537,7 +538,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 	end
 	local function said(member: C.Agent): string
 		local lane = member.lane
-		local state = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting on another agent" else lane
+		local state = if lane == "needs" then Model.reason_label(member) or lane elseif U.waits(lane, member) then "waiting" else lane
 		return (names[member.pane] or Crew.short(member)) .. ": " .. state
 	end
 	local n = #crew.members - 1
@@ -566,19 +567,37 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 	return U.el("span", { key = "count", class = "ar-crew-count" }, out)
 end
 
+-- The crew's star: it moves while any member works, and stands still when the
+-- members that go on only wait. The dots and tabs say who does which.
+function Crew.star(list: C.List?, crew: C.Crew, names: { [number]: string }): { work: string?, title: string }
+	local who: { [string]: { string } } = { works = {}, waits = {} }
+	for _, pane in Crew.order(crew) do
+		local member = Crew.agent(list, pane)
+		local work = if member ~= nil then U.work(member) else nil
+		if member ~= nil and work ~= nil then table.insert(who[work], names[pane] or Crew.short(member)) end
+	end
+	local work = if #who.works > 0 then "works" elseif #who.waits > 0 then "waits" else nil
+	return { work = work, title = if work == nil then "" else (if work == "works" then "Working: " else "Waiting: ") .. table.concat(who[work], ", ") }
+end
+
 -- A closed crew's line when nobody needs you: the lead's step while it
--- works, else whom it waits on (user, 2026-11-15: "yes" to the lead's step
--- line on a working crew card).
+-- works (user, 2026-11-15: "yes" to the lead's step line on a working crew
+-- card), with what it waits for at the end, and that alone when it has no
+-- open to-do or its turn is over.
 function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [number]: string }): any?
+	local Card, Steps = require("./v_card"), require("./steps")
 	local text: string? = nil
+	local waits = if root.state == "working" then Steps.waiting(root.step, root.tool) else nil
 	if root.state == "working" then
 		local progress, tool = root.progress, root.tool
 		if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
 			text = progress.current
-		elseif tool ~= nil then
+		elseif tool ~= nil and waits == nil then
 			text = tool.name .. (if tool.target ~= nil then " " .. tool.target else "")
 		end
-	else
+	end
+	local owed = if waits ~= nil then Card.owed(ctx, waits.from, names) else nil
+	if root.state ~= "working" then
 		-- A working member is waited for only on an open message that awaits it
 		-- (CONTEXT.md: agent wait), the lead's or another member's.
 		local awaited: { [number]: boolean } = {}
@@ -588,14 +607,19 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 		local busy = {}
 		for _, pane in Crew.order(crew) do
 			local member = if pane ~= crew.root and awaited[pane] then Crew.agent(ctx.list, pane) else nil
-			if member ~= nil and member.lane == "working" then table.insert(busy, names[pane] or Crew.short(member)) end
+			if member ~= nil and member.lane == "working" then table.insert(busy, pane) end
 		end
-		if #busy > 0 then text = "Waits on " .. table.concat(busy, ", ") end
+		owed = Card.owed(ctx, busy, names)
 	end
-	if text == nil then
-		return nil
+	local kids = {}
+	if text ~= nil then table.insert(kids, U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask")) end
+	if waits ~= nil then
+		local said, bad = Steps.wait_text(waits, owed)
+		table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, owed)))
+	elseif owed ~= nil then
+		table.insert(kids, Card.wait_line(owed, false, "Waiting for " .. owed))
 	end
-	return U.div("ar-crew-preview", { U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask") }, "preview")
+	return if #kids > 0 then U.div("ar-crew-preview", kids, "preview") else nil
 end
 
 -- The live agent a worker reports to (its parent's omp session, or one that

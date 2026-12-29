@@ -1351,7 +1351,7 @@ do
 	local changed = table.clone(units)
 	changed[7] = table.clone(units[7])
 	changed[7].id, changed[7].to = "replacement", "other"
-	c.source.pages.a = changed
+	c.source.pages.a, c.source.wanted = changed, {}
 	c.draw()
 	check("a late page cannot move the cut onto another compaction", c.ui.sheet == nil)
 	c.source.pages.a = units

@@ -72,7 +72,7 @@ GET/tags) jq -c --argjson off "$(num offset 0)" '{ total: (.tags | length), item
 GET/documents)
 	off=$(num offset 0)
 	if [ "$off" -gt 0 ] && [ -n "${HS_STUB_PAGE_GATE:-}" ]; then
-		perl -e 'alarm 5; open my $gate, "<", $ARGV[0] or die $!; <$gate>' "$HS_STUB_PAGE_GATE" || exit 28
+		perl -e 'alarm 60; open my $gate, "<", $ARGV[0] or die $!; <$gate>' "$HS_STUB_PAGE_GATE" || exit 28
 	fi
 	[ "${HS_STUB_DOCS_IGNORE_OFFSET:-0}" != 1 ] || off=0
 	jq -c --arg t "$(param tags)" --arg since "$(param start_date)" --argjson off "$off" \
@@ -87,7 +87,7 @@ GET/documents)
 	;;
 GET/memories/list)
 	if [ -n "${HS_STUB_PAGE_GATE:-}" ] && [ "$(param tags)" = project:Big ]; then
-		perl -e 'alarm 5; open my $gate, ">", $ARGV[0] or die $!; print $gate "ready\n"' "$HS_STUB_PAGE_GATE" || exit 28
+		perl -e 'alarm 60; open my $gate, ">", $ARGV[0] or die $!; print $gate "ready\n"' "$HS_STUB_PAGE_GATE" || exit 28
 	fi
 	[ "$(param tags_match)" = exact ] || { echo "curl stub: memories/list without exact" >&2; exit 3; }
 	jq -c --arg t "$(param tags)" '{ total: (.exact[$t] // 0), items: [] }' "$HS_STUB_DATA"

@@ -18,7 +18,14 @@ ln -s "$PWD/tests/fixtures/hindsight/curl" "$tmp/bin/curl"
 
 fail() { echo "FAIL $*"; exit 1; }
 
+# The provider's clock stands still at `now`: a busy machine needs minutes for
+# all the runs, and neither an age nor the time a run has left may change.
 now=$(date +%s)
+cat >"$tmp/bin/date" <<'SH'
+#!/bin/sh
+if [ "$1" = +%s ]; then echo "$HS_STUB_NOW"; else exec /bin/date "$@"; fi
+SH
+chmod +x "$tmp/bin/date"
 iso() { jq -n -r --argjson s "$1" '$s | todate | sub("Z$"; ".123456+00:00")'; }
 stamp() { date -r "$1" +%Y%m%d%H%M.%S; }
 
@@ -84,8 +91,7 @@ mkdir -p "$s/-junk" && mv "$s/-junk.jsonl" "$s/-junk/d.jsonl"
 
 # The bank. project:Big differs from Big's tag only in case; old's folder
 # is gone; alias has no folder but every memory also carries another tag;
-# live-only is live through the session store only. The answers give ages, and a
-# busy machine needs minutes for all the runs: no age is near its next step.
+# live-only is live through the session store only.
 data=$tmp/data.json
 jq -n --argjson now "$now" --arg w "$w" '
 	def iso($s): $s | todate | sub("Z$"; ".123456+00:00");
@@ -100,7 +106,7 @@ jq -n --argjson now "$now" --arg w "$w" '
 		{ id: "d2", session_id: "s-older", tags: ["project:simul"], updated_at: iso($now - 5 * 86400) },
 		{ id: "d3", session_id: "s-big", tags: ["project:big"], updated_at: iso($now - 20 * 86400) },
 		{ id: "d4", session_id: "s-app", tags: ["project:app"], updated_at: iso($now - 86400) },
-		{ id: "d5", session_id: "s-x", tags: ["project:live-only"], updated_at: iso($now - 3900) },
+		{ id: "d5", session_id: "s-x", tags: ["project:live-only"], updated_at: iso($now - 600) },
 		{ id: "d6", session_id: "s-long", tags: ["project:simul"], updated_at: iso($now - 11 * 86400) }],
 	exact: { "project:Big": 7, "project:old": 40, "project:alias": 0 },
 	models: [
@@ -137,7 +143,7 @@ run() {
 	printf '%s' "$1" | env -i HOME="$tmp/home" TMPDIR="$tmp/run/tmp" PATH="$tmp/bin:/usr/bin:/bin" \
 		OMP_PROFILE=work PI_CODING_AGENT_DIR="$tmp/home/other-agent" XDG_DATA_HOME="$tmp/data" \
 		HS_STUB_DATA="$data" HS_STUB_LOG="$tmp/run/$name.log" HS_STUB_BASE=http://hs.test:8888/v1/default/banks/pre-demo-bank \
-		HS_STUB_TOKEN=sekrit-token ${extra[@]+"${extra[@]}"} \
+		HS_STUB_TOKEN=sekrit-token HS_STUB_NOW="$now" ${extra[@]+"${extra[@]}"} \
 		/bin/sh "$provider" >"$tmp/run/$name.out" 2>"$tmp/run/$name.err"
 	echo $? >"$tmp/run/$name.rc"
 	set -e
@@ -238,7 +244,7 @@ echo "ok   two folders with one tag and different roots say so; every folder off
 
 jq -e '.totals == [
 	{ label: "Memories", value: "12.3k" },
-	{ label: "Last write", value: "1h ago" },
+	{ label: "Last write", value: "10m ago" },
 	{ label: "Failed, 24h", value: "2", tone: "bad", sub: "1 refresh mental model · 1 retain" },
 	{ label: "Queued", value: "3" },
 	{ label: "Lost tags", value: "2", tone: "warn", sub: "old 40 · Big 7" }]' "$out" >/dev/null \

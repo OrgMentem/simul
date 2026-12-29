@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.503.5
+
+- In the new-agent form, the chip that offers images from the inbox is now inside the message, at its right edge, as in a reply. On a phone, the model has more room in the row of buttons.
+
 ## Changes in 0.503.4
 
 - The prompt marks of a conversation now stand on the scrollbar, against the card's edge. The text has the same space on its left and right again.

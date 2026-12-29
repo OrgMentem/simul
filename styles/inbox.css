@@ -1,7 +1,13 @@
 /* The inbox's chip (lib/inbox_offer.luau): an image waiting in Simul's
    inbox, offered inside the field being typed. The newest image and, for
-   several, their count; a tap attaches them all. */
+   several, their count; a tap attaches them all. Both fields are one-column
+   grids: it sits over the right edge of the text's row. */
 .ar-inbox-chip {
+	grid-column: 1;
+	grid-row: 2;
+	justify-self: end;
+	z-index: 1;
+	margin-right: 4px;
 	position: relative;
 	display: inline-flex;
 	align-items: center;
@@ -29,13 +35,6 @@
 }
 /* In a reply: inside the field, left of send (or stop, or next). */
 .ar-reply {
-	& > .ar-inbox-chip {
-		grid-column: 1;
-		grid-row: 2;
-		justify-self: end;
-		z-index: 1;
-		margin-right: 4px;
-	}
 	&:is(.has-send, .has-stop) > .ar-inbox-chip { margin-right: 36px; }
 	&.has-next > .ar-inbox-chip { margin-right: 62px; }
 	&.has-inbox {
@@ -62,9 +61,6 @@
 }
 /* end short copy */
 
-/* In the new-agent message: in its bar, before send. */
-.ar-naf-bar > .ar-inbox-chip {
-	flex: none;
-	margin-left: auto;
-	margin-right: 6px;
-}
+/* In the new-agent message: over its bar, whose buttons need the width. */
+.ar-naf-field > .ar-inbox-chip { grid-row: 1; align-self: center; }
+.ar-app .ar-naf-field.has-inbox > .sf-editor { padding-right: 64px; }

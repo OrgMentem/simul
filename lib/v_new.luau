@@ -656,6 +656,12 @@ function V.form(ctx: C.ViewCtx): any
 		if clears then
 			table.insert(kids, require("./composer_mark").inset("clear", "ar-reply-clear", "new-clear", "Clear the message", { U.icon("x") }, true))
 		end
+		-- The inbox's chip sits inside the message's right edge, as in a reply:
+		-- the bar has no room for it on a phone (lib/inbox_offer.luau).
+		local inbox_chip = require("./inbox_offer").chip(ctx, "f")
+		if inbox_chip ~= nil then
+			table.insert(kids, inbox_chip)
+		end
 		table.insert(kids, U.div("ar-naf-bar" .. (if waiting > 0 then " has-updates" else ""), {
 			U.el("button", {
 				key = "back",
@@ -670,11 +676,6 @@ function V.form(ctx: C.ViewCtx): any
 					title = if extra.pending ~= nil then "Opening the new agent" else "Start anyway" })
 			else U.ibutton("send", "send", if extra.pending ~= nil then "Opening the new agent" else "Open the new agent", if ready then "sheet-do" else nil, "ar-naf-send " .. (if extra.pending ~= nil then "is-flying" elseif ready then "is-on" else "is-off")),
 		}, "bar"))
-		-- The inbox's chip, before send (lib/inbox_offer.luau).
-		local inbox_chip = require("./inbox_offer").chip(ctx, "f")
-		if inbox_chip ~= nil then
-			table.insert(kids[#kids].c, 3, inbox_chip)
-		end
 		-- The cause of a failed start stays as a line right above the field,
 		-- led by the failed glyph; nothing goes under the field.
 		if extra.error ~= nil then
@@ -692,7 +693,7 @@ function V.form(ctx: C.ViewCtx): any
 			-- A tap in the message, which has the phone's caret already, only closes the open list.
 			table.insert(kids, U.tap_field("ar-naf-tap", "keep-new-bundles"))
 		end
-		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else "") .. (if clears then " has-clear" else ""), kids, "prompt"))
+		table.insert(body, U.div("ar-naf-field is-message" .. (if active then " is-active" else "") .. (if clears then " has-clear" else "") .. (if inbox_chip ~= nil then " has-inbox" else ""), kids, "prompt"))
 	end
 	-- Closed, the panel is empty and hidden (new-agent.css): the one row's
 	-- ＋ opens the form (lib/v_row.luau, 0.93.0; the launcher bar went).

@@ -242,9 +242,9 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 		line-height: 0;
 	}
 	/* A working agent's spinner on the same corner (0.189.0; user, 2026-11-20,
-	   prototype work-badge design D): bare, in the accent colour in both
-	   themes, at 110 % of Tern's starburst (about 16px), which keeps its own
-	   frame strip. A disc made the glyph too small to read. */
+	   prototype work-badge design D): bare, at 110 % of Tern's starburst
+	   (about 16px), which keeps its own frame strip. A disc made the glyph
+	   too small to read. */
 	&.is-spin {
 		top: -7px;
 		right: -7px;
@@ -252,7 +252,7 @@ html.tn-touch .ar-card.is-needs.has-cache { border-top-width: 0; }
 		height: 16px;
 		background: none;
 		box-shadow: none;
-		color: var(--sf-c-accent);
+		color: var(--live-ink);
 	}
 }
 /* The reason's words lead the need line, in its tone: they float at its
@@ -869,7 +869,7 @@ html.tn-touch .ar-card.is-open {
 	gap: 7px;
 	min-width: 0;
 	&.is-in_progress .ar-todo-m {
-		color: var(--sf-c-accent);
+		color: var(--live-ink);
 	}
 }
 .ar-todo-m {
@@ -1148,7 +1148,7 @@ html.tn-touch .ar-card.is-open {
 .ar-s-seg-n {
 	font-size: 11px;
 }
-/* Something runs: a small accent dot at the segment's corner. */
+/* Something runs: a small dot at the segment's corner. */
 .ar-s-seg-live {
 	position: absolute;
 	top: 3px;
@@ -1156,7 +1156,7 @@ html.tn-touch .ar-card.is-open {
 	width: 5px;
 	height: 5px;
 	border-radius: 3px;
-	background: var(--accent);
+	background: var(--live);
 }
 
 /* --------------------------------------------- the panel as a hovercard */
@@ -3072,8 +3072,8 @@ html.tn-touch .ar-card.is-open {
    kind's icon in its tone (U.lane_mark; project dots, which count, keep
    `is-needs`). User, 2026-11-30. */
 :is(.ar-crew-dot,.ar-naf-dot,.ar-pdot) {
-	&.is-working { background: var(--accent); }
-	&.is-waits { box-sizing: border-box; background: none; border: 1.5px solid var(--accent); }
+	&.is-working { background: var(--live); }
+	&.is-waits { box-sizing: border-box; background: none; border: 1.5px solid var(--live); }
 }
 :is(.ar-crew-dot,.ar-naf-dot).is-kind {
 	display: inline-flex; width: auto; height: auto; background: none; color: var(--_i);

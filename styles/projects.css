@@ -487,7 +487,7 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	/* Agents' dots under the name (lib/v_projects.luau dots_node): the name and
 	   the dots stack in the name's place, inside the header's 40px (user,
 	   2026-11-27: "without expanding the header"). One dot per agent, coloured
-	   as its lamp: needs you warning, working accent, idle muted, parked a
+	   as its lamp: needs you warning, working live, idle muted, parked a
 	   dashed ring. */
 	/* The tile and the widgets centre in the header, on the name and its dots
 	   together (user, 2026-11-27: "the logo vertically centred in the
@@ -594,18 +594,18 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	font-size: 12px;
 	color: var(--t1);
 }
-/* A provider's tones (docs/reference/layer-providers.md) share these, and
-   so do the tones of the layers' lines and their leads (`.ar-tt`,
+/* Layer facts share their tones with lines and their leads (`.ar-tt`,
    lib/v_layer_shapes.luau; their `ok` sits with `.ar-chip.is-ok` in
-   base.css, their `bad` below, not bold). */
+   base.css, their `bad` below, not bold). Only built-in layers use `live`
+   for running work. Providers keep their own `accent` tone. */
 
-/* Git's counts and the PR count are quiet: amber and the accent mean
-   needs you and working (user, 2026-11-27). Changes no agent works on
-   take the main text colour. Git's counts are Tern's `files` and `push`
-   icons with the number. */
+/* Git's counts and the PR count are quiet beside the agents' lamps.
+   Changes no agent works on take the main text colour. Git's counts are
+   Tern's `files` and `push` icons with the number. */
 .ar-lb.is-strong, .ar-tt.is-strong, .ar-lb.is-dirty.is-warn { color: var(--t1); }
 .ar-lb.is-warn, .ar-tt.is-warn { color: var(--sf-c-warning); }
 .ar-lb.is-accent, .ar-tt.is-accent { color: var(--sf-c-accent); }
+.ar-lb.is-live, .ar-tt.is-live { color: var(--live-ink); }
 .ar-lb, .ar-lquiet-names, .ar-pother .ar-pfolder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-lb {
 	max-width: 100%;

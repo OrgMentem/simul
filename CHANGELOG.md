@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.503.0
+
+- Agents at work, their running tool calls and the commands that run in Projects take the colour Tern 1.0.6 uses for running work. The accent colour now marks only what you select, what is new and what you can press.
+
 ## Changes in 0.502.12
 
 - On Tern 1.0.6, with Spheres installed, every scrollbar in Tern shrank to a small stub. Scrollbars have their full size again.

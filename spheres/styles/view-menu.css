@@ -303,7 +303,7 @@
 			& > .ar-row-n { position: absolute; top: -3px; right: -1px; z-index: 1; min-width: 17px; height: 17px; padding: 0 4px; box-sizing: border-box; border: 2px solid var(--_a); border-radius: 9px; background: var(--t3); color: var(--_a); font: 700 10px/13px var(--sans); text-align: center; }
 		}
 		& .is-needs.is-hot > .ar-row-n { background: var(--sf-c-warning); }
-		& .is-working:not(.is-zero) > .ar-row-n { background: var(--sf-c-accent); }
+		& .is-working:not(.is-zero) > .ar-row-n { background: var(--live-ink); }
 		& .is-idle.is-due > .ar-row-n { background: var(--sf-c-error); }
 		& .is-zero > .ar-row-n { display: none; }
 		& .ar-row-lane > .is-undo > .ar-row-n { opacity: 1; z-index: 3; }

@@ -1235,7 +1235,7 @@ local function note(ctx: C.ViewCtx, st: St, pane: number, from: number): any
 		U.el("button", { key = "note", class = "ar-hist-note", title = "Go to what came since your message", actions = { click = "hist-since=" .. pane } }, {
 			U.div("ar-hist-note-l", {
 				U.text("ar-hist-note-h", came_words(list, #list, from) .. (if last.at ~= nil then " · " .. V.when(last.at, ctx.now) else ""), "h"),
-				if last.busy then U.div("ar-hist-busy", { U.busy_spinner(), U.text("", "Working", "t") }, "busy")
+				if last.busy then U.div("ar-hist-busy", { U.busy_spinner("pending"), U.text("", "Working", "t") }, "busy")
 					else U.text("ar-hist-note-t", last.said or "", "t"),
 			}, "l"),
 			U.icon("chev"),

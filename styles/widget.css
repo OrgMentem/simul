@@ -5,6 +5,8 @@
 	&[data-tone='warn'] { --wg-fill: var(--warn); }
 	&[data-tone='error'] { --wg-fill: var(--bad); }
 	&[data-tone='muted'] { --wg-fill: var(--t4); }
+	/* Tern's widget tones have none for running work. */
+	&[data-widget='simul/runs'][data-tone='accent'] { color: var(--live-ink); }
 }
 
 /* The hover row API has no icon slot. Use the Tern icon paths in both
@@ -31,6 +33,7 @@
 			background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect fill='none' stroke='rgb(220,223,228)' stroke-width='1.45' x='3.5' y='3.5' width='9' height='9' rx='1.5'/></svg>");
 		}
 	}
+	& .wgc-plugin-row[data-tone='ok'] .wgc-plugin-v { color: var(--live-ink); }
 	/* The age stays neutral in both terminal states. */
 	& .wgc-plugin-row[data-tone='warn'] .wgc-plugin-v { color: var(--t4); }
 }

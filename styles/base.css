@@ -549,7 +549,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	color: var(--sf-c-warning);
 }
 
-/* Progress: a thin accent bar. */
+/* An agent's to-do progress. */
 .ar-meter {
 	height: 6px;
 	border-radius: 3px;
@@ -558,7 +558,7 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 }
 .ar-meter-fill {
 	height: 100%;
-	background: var(--accent);
+	background: var(--live);
 }
 
 /* Fill widths in 5 % steps (Tern's el takes no inline style). */

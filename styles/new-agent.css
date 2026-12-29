@@ -547,8 +547,8 @@
 	}
 }
 
+.ar-naf-line.is-working .ar-naf-line-state { color: var(--live-ink); }
 /* A draft line: its sparkle in the accent; a line that does nothing takes no hover. A layer line's tone: layers.css. */
-.ar-naf-line.is-working .ar-naf-line-state,
 .sf-region.sf-region .ar-naf-line.is-past:hover .ar-naf-line-state,
 .ar-app .ar-naf-line.is-draft > .sf-icon { color: var(--sf-c-accent); }
 .ar-naf-layer {

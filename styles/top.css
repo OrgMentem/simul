@@ -334,7 +334,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	& .sf-icon { width: 15px; height: 15px; }
 }
 & .is-needs.is-hot .ar-row-n { color: var(--sf-c-warning); }
-& .is-working:not(.is-zero) .ar-row-n { color: var(--sf-c-accent); }
+& .is-working:not(.is-zero) .ar-row-n { color: var(--live-ink); }
 & .is-idle.is-due .ar-row-n { color: var(--sf-c-error); }
 & .is-zero .ar-row-n { color: var(--t3); }
 & .ar-row-n {

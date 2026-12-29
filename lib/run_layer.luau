@@ -404,9 +404,9 @@ end
 function RunLayer.state_line(r: Run, now: number): (string?, string?, string?)
 	if r.status == "running" then
 		local head = if now - r.started < 60 then "running" else "running " .. Model.age(now - r.started)
-		return head .. (if r.url ~= nil then " · " .. (string.gsub(r.url, "^https?://", "")) else ""), "accent"
+		return head .. (if r.url ~= nil then " · " .. (string.gsub(r.url, "^https?://", "")) else ""), "live"
 	elseif r.status == "starting" then
-		return nil, "accent", "play"
+		return nil, "live", "play"
 	elseif r.status == "failed" then
 		return "failed" .. (if r.code ~= nil then " · exit " .. tostring(r.code) else "") .. " · " .. ago(now - (r.ended or now)), "bad"
 	end
@@ -462,7 +462,7 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?,
 	for _, r in runs do
 		if live(r) then
 			going += 1
-			local bit = { text = "● " .. r.label .. port(r.url), tone = "accent",
+			local bit = { text = "● " .. r.label .. port(r.url), tone = "live",
 				act = LayerAct.id(RunLayer.ID, cwd, r.key, 0, if r.url ~= nil then "open" else "log") }
 			table.insert(bits, bit)
 			table.insert(going_bits, bit)

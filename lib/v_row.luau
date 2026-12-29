@@ -242,7 +242,7 @@ end
 -- restarts it; top.css). The count
 -- keeps one key: keyed by the count (to 0.195.1), the iPhone kept the old
 -- node's text once the key went back to `n`, so the working half showed
--- its spinner and accent colour beside a stale `0` (user, 2026-11-21).
+-- its spinner and its colour beside a stale `0` (user, 2026-11-21).
 local function lane_toggle(ctx: C.ViewCtx): any
 	local list = ctx.visible or ctx.list
 	local counts = Top.counts(list, Top.background(ctx, list), Top.background_more(ctx, list))

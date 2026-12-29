@@ -306,8 +306,8 @@ end
 
 -- A cell's facts: each bit's class names its kind (`is-branch`, `is-dirty`,
 -- `is-push`, `is-pr`, `is-issue`) and its tone (`is-bad`, `is-warn`,
--- `is-accent`, `is-strong`). The built-ins keep their node keys. A bit with
--- an act of its own (the forge counts: their pages) is a link (`is-link`).
+-- `is-accent`, `is-strong`, `is-live`). The built-ins keep their node keys.
+-- A bit with an act of its own (the forge counts: their pages) is a link (`is-link`).
 local BIT_KEY: { [string]: string } = { branch = "br", dirty = "d", push = "a", pr = "pr", issue = "is" }
 local function fact_range(bits: { Facts.Bit }, first: number, last: number, title: string?): { any }
 	local out: { any } = table.create(last - first + 1)

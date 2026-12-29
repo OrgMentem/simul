@@ -2592,7 +2592,6 @@ local function sheet_tree(st)
 				"Open skill", "kit-proactive-skill=" .. i))
 		end
 		-- Not now sets the suggestion aside in its sphere, with Undo in the foot.
-		-- class-ok: kit-stack: a node key, not a class.
 		return overlay("kit-stack", "Review skills", "puzzle", "kit-proactive-close", body,
 			{ button("later", "Not now", "kit-stack-later=sheet") })
 	elseif panel then

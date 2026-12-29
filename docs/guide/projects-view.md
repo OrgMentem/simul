@@ -19,8 +19,9 @@ In the [**Agents** layer's sheet](project-layers.md#place-a-layer-and-shape-its-
 **Row** gives each agent a line. You can use both. **Idle** includes parked
 agents.
 
-- A warning-coloured dot means the agent needs you. An accent dot means it
-  is at work; a solid ring means it waits for a busy agent.
+- A warning-coloured dot means the agent needs you. While the agent works,
+  its dot takes Tern's colour for running work. A solid ring in the same
+  colour means it waits for a busy agent.
 - A grey dot means idle, and a dashed ring means parked. A count after
   the dots gives the number of agents beyond those shown. The dots' tip
   gives the counts.

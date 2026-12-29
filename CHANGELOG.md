@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.506.3
+
+- The quick actions stay available while you read an older turn. Before, they dimmed and took no taps when you scrolled up. Sending one returns the card to your newest message, as a typed message does.
+
 ## Changes in 0.506.2
 
 - A waiting agent's card shows a failed job or subagent also when nothing else runs. Before, it could say only "Waiting".
@@ -18,7 +22,7 @@
 
 ## Changes in 0.506.0
 
-- A finished agent that asks for nothing has a green dot in a crew's header and on its project card. An orange dot now means only that an agent waits for your answer. The orange dots come first, then the green ones.
+- A finished agent that asks for nothing has a green dot in a crew's header and on its project card. An orange dot still means that an agent needs you, for example for an answer or after a failure. The orange dots come first, then the green ones.
 
 ## Changes in 0.505.1
 

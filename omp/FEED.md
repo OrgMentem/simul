@@ -1301,6 +1301,18 @@ transcript only when the feed's `session_file` ends in that ID. It writes only
 the conversation's files, in `history/<session>/` beside the feed, and the
 messages of §10.1.
 
+**Spheres.** Which spheres a folder is in, only its own host can say: the
+spheres file, the links and the Git remotes are there. A window asks about the
+folders of the agents it shows on that host, whatever program they run
+(lib/remote_spheres.luau), every 15 seconds and at once for a new folder.
+
+| Message | Request | Answer |
+| --- | --- | --- |
+| `remote_spheres` | `v`, `folders`: absolute paths, at most 256. | `v`, `spheres`: for each folder in that order its spheres, the display sphere first, or an empty list. `pending`: a link there is not read yet, so a later answer can name more. |
+
+The window matches a name with the sphere of that name in this machine's
+spheres file. Without one, the agent counts as in no sphere.
+
 **This machine** trusts nothing it gets. Of a conversation it takes only the
 fields that `TURN` and `UNIT` in lib/remote_history.luau name, of a feed only
 those that `KEEP` in lib/remote_feed.luau names: a new field needs an entry

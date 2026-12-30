@@ -225,10 +225,11 @@ function Service.install(api: any, mails: () -> boolean): boolean
 
 	local heard = pcall(api.on, "message", function(ev: any): any
 		local data = ev.data
-		if type(data) ~= "table" or (data.op ~= "remote_feed" and data.op ~= "remote_read" and data.op ~= "remote_history") then return nil end
+		if type(data) ~= "table" or (data.op ~= "remote_feed" and data.op ~= "remote_read" and data.op ~= "remote_history" and data.op ~= "remote_spheres") then return nil end
 		if data.v ~= Service.VERSION then return { v = Service.VERSION, error = "version" } end
 		if data.op == "remote_history" then return history(ev, data) end
 		if data.op == "remote_read" then return read(ev, data) end
+		if data.op == "remote_spheres" then return require("./remote_spheres").answer(data.folders) end
 		return feeds(ev, if type(data.sessions) == "table" then data.sessions else {})
 	end)
 	return heard and Mail.install(api, function() return Inspect.cli(api) end, mails)

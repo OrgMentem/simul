@@ -3,7 +3,7 @@
 -- first (including after the last Mac window closes), patch the Projects view
 -- from the host file. Do not republish the agent list or change Focus.
 local C = require("./contracts")
-local Focus = require("./focus")
+local Membership = require("./membership")
 local Kv = require("./kv")
 local MountFs = require("./mount_fs")
 local Spheres = require("./spheres")
@@ -41,8 +41,8 @@ function ProjectSpheres.refresh(roster: any, view: Store.View, now: number): boo
 	if not same then
 		for _, agent in list.agents do if agent.sphere_local then locals[agent.pane] = true end end
 	end
-	local snapshot = Focus.memberships(list.agents, nil, locals, { text = view.text, reg = reg }, home)
-	Focus.folder_memberships(snapshot, list.places or EMPTY, list.background or EMPTY, anchor, repos)
+	local snapshot = Membership.of(list.agents, nil, locals, { text = view.text, reg = reg }, home)
+	Membership.folders(snapshot, list.places or EMPTY, list.background or EMPTY, anchor, repos)
 	if same and Kv.equal(old.agents, snapshot.spheres) and Kv.equal(old.folders, snapshot.folder_spheres) then
 		old.next_at = now + Store.CACHE_MS
 		return false

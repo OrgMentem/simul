@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.512.0
+
+- Agents on another host join your spheres. That host says which sphere the agent's folder is in, and Simul puts the agent in the sphere of the same name here. The spheres you choose, and the Focus, now apply to these agents too. Before, all of them were under **Other** and always showed.
+- **Arena** names the other host beside a project, or on the agent's line if the project has agents on two hosts.
+- To get this, update the part of Simul on the other host: run `tools/remote-install HOST` again.
+
 ## Changes in 0.511.3
 
 - Picks on a form that an agent's `eval` cell asks stay when omp moves the cell to the background. Before, Simul dropped them when the agent wrote its next reply, and **Submit** could send blank answers.

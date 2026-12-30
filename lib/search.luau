@@ -5,6 +5,7 @@ local C = require("./contracts")
 local Model = require("./model")
 local TextEdit = require("./textedit")
 local Archive = require("./archive")
+local Links = require("./links")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Search = {}
@@ -210,10 +211,13 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	local repos = if cache then cache.named else nil
 	Search.Focus.resolve(roster)
 	if roster.focus_view == nil then
-		roster.focus_scope, roster.focus_past, roster.focus_layers, roster.focus_folders = nil, nil, nil, nil
+		-- A crew whose last worker is closing has ended here (Links.without_ending).
+		local scope = if list ~= nil then Links.without_ending(list, ui.close_held) else nil
+		roster.focus_scope = if scope ~= list then scope else nil
+		roster.focus_past, roster.focus_layers, roster.focus_folders = nil, nil, nil
 		roster.focus_others = nil
 		roster.repo_projects = repos
-		roster.filtered = Search.derive(list, past, ui, now, nil, nil, names, roster.repo_projects)
+		roster.filtered = Search.derive(scope, past, ui, now, nil, nil, names, roster.repo_projects)
 		return
 	end
 	-- The closed sessions' folders get their spheres too (lib/archive.luau), so
@@ -239,6 +243,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_spheres
 	-- Focus rebuilds crews, so the card can move in this view alone.
 	local scope = Search.Focus.list(list, view, ui)
+	if scope ~= nil then scope = Links.without_ending(scope, ui.close_held) end
 	local kept, pane = require("./rewind_card").keep_lane(ui, roster.focus_scope, scope, roster.acted_at)
 	roster.focus_scope = kept or scope
 	if kept ~= nil then roster.lane_kept = pane end
@@ -256,7 +261,7 @@ end
 
 function Search.current(roster: any, now: number): C.List?
 	local list, ui = roster.list, roster.ui
-	if (list == nil or list.focus == nil) and roster.focus_view == nil and roster.focus_override == nil then return list end
+	if (list == nil or list.focus == nil) and roster.focus_view == nil and roster.focus_override == nil then return roster.focus_scope or list end
 	if roster.focus_view == nil or roster.focus_view.file ~= (list and list.focus)
 		or roster.focus_view.follow ~= Search.Focus.following(roster)
 		or roster.focus_pin ~= Search.Focus.engaged(ui) or roster.focus_sheet ~= ui.sheet

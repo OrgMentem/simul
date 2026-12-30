@@ -527,6 +527,40 @@ function L.project(list: C.List, edges: { SavedEdge }, sessions: { [string]: boo
 	list.facts.counts = C.lane_counts(list.agents)
 end
 
+-- Whether every worker of `crew` is closing (`held`: `ui.close_held`,
+-- lib/close_undo.luau), so only its lead is left.
+function L.ending(crew: C.Crew, held: { [number]: boolean }): boolean
+	for _, pane in crew.members do
+		if pane ~= crew.root and not held[pane] then return false end
+	end
+	return true
+end
+
+-- The list without each crew whose workers are all closing: its lead has a
+-- card of its own at once, in its own lane, as when the list drops the last
+-- worker. The workers stay listed for an undo, and stand in no lane. The same
+-- list when no crew ends; else a copy, so an undo brings the crew back.
+function L.without_ending(list: C.List, held: { [number]: boolean }?): C.List
+	if held == nil then return list end
+	local ended: { [number]: boolean } = {}
+	local crews = {}
+	for _, crew in list.crews or {} do
+		if L.ending(crew, held) then ended[crew.root] = true else table.insert(crews, crew) end
+	end
+	if next(ended) == nil then return list end
+	local out = table.clone(list)
+	out.crews, out.agents, out.facts = crews, table.clone(list.agents), table.clone(list.facts)
+	for i, a in out.agents do
+		if a.crew == nil or not ended[a.crew] then continue end
+		local own = table.clone(a)
+		own.lane = a.own_lane or a.lane
+		own.crew, own.own_lane = nil, nil
+		out.agents[i] = own
+	end
+	out.facts.counts, out.facts.in_crews = C.lane_counts(out.agents), C.in_crews(out.agents)
+	return out
+end
+
 -- Whether the live parent `p` no longer waits on its idle worker `a`: it
 -- neither works nor waits, ended its turn with a done report (no reason,
 -- `done` or `finished`), and no message between them is open. A dismissed

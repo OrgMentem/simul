@@ -3358,13 +3358,14 @@ do
 		and #Fake.by_class(crew_card, "ar-card-title") == 1)
 	check("the header closes the crew even when a worker is selected",
 		Fake.act(Fake.by_key(Fake.by_key(crew_card, "main"), "close-crew")) == "crew-close=106")
-	ctx.ui.close_held = { [101] = true, [104] = true }
-	local alone = Fake.by_class(app_of(ctx), "ar-crew")[1]
-	local alone_main = Fake.by_key(alone, "main")
-	check("a lead whose workers are all closing counts no worker and closes as one agent",
-		Fake.by_class(alone_main, "ar-crew-lamps")[1] == nil and Fake.by_key(alone_main, "close-crew").p.title == "Close (ends its program)",
-		Fake.by_key(alone_main, "close-crew").p.title)
-	ctx.ui.close_held = nil
+	do
+		local whole = ctx.list
+		ctx.list = require("../lib/links").without_ending(whole, { [101] = true, [104] = true })
+		local alone = app_of(ctx)
+		check("a lead whose workers are all closing has a card of its own",
+			#Fake.by_class(alone, "ar-crew") == 0 and Fake.by_key(alone, "crew-tabs") == nil and Fake.by_key(alone, "a106") ~= nil)
+		ctx.list = whole
+	end
 	-- The header's menu acts on the crew; each tab's on its member, as the
 	-- member's own card's (lib/menus.luau).
 	do

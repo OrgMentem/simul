@@ -304,6 +304,138 @@ return { run = function(R)
 	assert(order == "102,101,104,103", `a refused close is in the order again: {order}`)
 	print("ok crew follow: a refused close is in the keys' order again")
 
+	-- The close of a crew's last worker ends the crew at once, not when the
+	-- list drops the worker: the lead has a card of its own, in its own lane.
+	do
+		local Fake = require("./fake_ui")
+		local Crew = require("../../lib/v_crew")
+		local function commit()
+			H.clock += Close.MS
+			for _, timer in table.clone(H.timers) do
+				if timer.ms == Close.MS then timer.fn() end
+			end
+		end
+		-- What the lead 105 or 108 shows now: a crew's card or its own, and its lane.
+		local function drawn(r, lead, want)
+			local main = H.block.view(r, H.cx).main
+			local card = Fake.by_key(main, "a" .. lead)
+			local crew = Crew.find(R.ctx(r).list, lead) ~= nil
+			local lanes = {}
+			for _, lane in C.LANES do
+				if table.find(r.order[lane], lead) ~= nil then table.insert(lanes, lane) end
+			end
+			local got = `{if crew then "crew" else "own"} {if Fake.has_class(card, "ar-crew") then "crew" else "own"} {if Fake.by_key(card, "crew-tabs") ~= nil then "tabs" else "no tabs"} {table.concat(lanes, ",")}`
+			assert(got == want, `{got} (want {want})`)
+		end
+		local function idle_worker(list)
+			local agent = by(list, 106)
+			agent.state, agent.lane, agent.tool, agent.step = "idle", "idle", nil, nil
+		end
+		local function last_out(r)
+			return r.outbox[#r.outbox]
+		end
+
+		-- The lead's lane is its crew's: the open card stays and draws the lead.
+		r = start(R, { [106] = 105 }, 105, "working", false, idle_worker)
+		drawn(r, 105, "crew crew tabs working")
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "106", nil, nil)
+		check("the close of the last worker keeps the lead open", r, "lane=working open=105 shows=105 editing=nil text=nil@nil")
+		drawn(r, 105, "own own no tabs working")
+		step(R, r, { [106] = 105 }, idle_worker)
+		drawn(r, 105, "own own no tabs working")
+		R.perform(r, "close-undo", nil, nil, nil)
+		check("its undo opens the worker's tab again", r, "lane=working open=105 shows=106 editing=nil text=nil@nil")
+		drawn(r, 105, "crew crew tabs working")
+		R.perform(r, "sheet-close", "106", nil, nil)
+		commit()
+		assert(last_out(r).act == "close" and last_out(r).pane == 106, "the close goes at the clock's end")
+		drawn(r, 105, "own own no tabs working")
+		R.absorb(r, last_out(r).id, { status = "done", at = os.time() })
+		drawn(r, 105, "own own no tabs working")
+		step(R, r, {}, gone(106))
+		check("the list drops the worker: nothing moves", r, "lane=working open=105 shows=105 editing=nil text=nil@nil")
+		drawn(r, 105, "own own no tabs working")
+		print("ok crew follow: the last worker's close ends the crew at once")
+
+		-- The worker held the crew in Needs you: the lead goes to its own lane
+		-- and the open card hands on, as after a sent close; undo brings both back.
+		r = start(R, { [101] = 108 }, 108, "needs", false)
+		drawn(r, 108, "crew crew tabs needs")
+		table.clear(H.timers)
+		table.clear(r.arrived_at)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		drawn(r, 108, "own own no tabs idle")
+		assert(r.ui.lane == "needs" and r.ui.open ~= 108 and table.find(r.order.needs, r.ui.open) ~= nil, `the open card hands on: {state(r)}`)
+		assert(r.ui.cursor.idle == 108 and next(r.acted_at) == nil, "the idle lane's cursor is on the lead, and no act waits for a move")
+		local open = r.ui.open
+		step(R, r, { [101] = 108 })
+		assert(r.ui.open == open and next(r.arrived_at) == nil, "a new list in the undo time moves and lights nothing")
+		drawn(r, 108, "own own no tabs idle")
+		R.perform(r, "close-undo", nil, nil, nil)
+		check("its undo opens the crew in its lane", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+		drawn(r, 108, "crew crew tabs needs")
+
+		-- Refused: the crew comes back, and the card you are on stays open.
+		R.perform(r, "sheet-close", "101", nil, nil)
+		commit()
+		R.absorb(r, last_out(r).id, { id = last_out(r).id, status = "refused", at = os.time() })
+		drawn(r, 108, "crew crew no tabs needs")
+		assert(r.ui.lane == "needs" and r.ui.open == open, `a refused close opens nothing: {state(r)}`)
+		print("ok crew follow: a refused close of the last worker brings the crew back")
+
+		-- Done, but the list still holds the worker: the crew comes back in time.
+		r = start(R, { [101] = 108 }, 108, "needs", false)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		commit()
+		R.absorb(r, last_out(r).id, { status = "done", at = os.time() })
+		H.clock += Close.SENT_MS
+		for _, timer in table.clone(H.timers) do
+			if timer.ms == Close.SENT_MS + 50 then timer.fn() end
+		end
+		drawn(r, 108, "crew crew no tabs needs")
+		print("ok crew follow: a last worker that stays listed brings the crew back")
+
+		-- A held worker chosen on purpose is taken back, with its crew.
+		r = start(R, { [101] = 108 }, 108, "needs", false)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		R.select(r, 101, "start")
+		check("a held last worker that you select comes back in its crew", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+
+		-- Another worker stays: so does the crew.
+		r = start(R, { [101] = 108, [104] = 108 }, 108, "needs", false)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		drawn(r, 108, "crew crew tabs needs")
+		R.perform(r, "sheet-close", "104", nil, nil)
+		drawn(r, 108, "own own no tabs idle")
+		R.perform(r, "close-undo", nil, nil, nil)
+		check("one undo brings back the crew with that worker", r, "lane=needs open=108 shows=104 editing=nil text=nil@nil")
+
+		-- A worker that works closes through the sheet: its tab goes at the
+		-- confirm, and a refusal brings it back.
+		r = start(R, { [106] = 105 }, 105, "working", false)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "106", nil, nil)
+		assert(r.ui.sheet ~= nil and r.ui.sheet.kind == "close", "a working worker's close asks first")
+		drawn(r, 105, "crew crew tabs working")
+		R.perform(r, "sheet-confirm", nil, nil, nil)
+		assert(r.ui.sheet == nil and last_out(r).act == "close" and last_out(r).pane == 106, "the confirm sends the close")
+		drawn(r, 105, "own own no tabs working")
+		R.absorb(r, last_out(r).id, { id = last_out(r).id, status = "refused", at = os.time() })
+		drawn(r, 105, "crew crew tabs working")
+		print("ok crew follow: a confirmed close of the last worker ends the crew at once")
+
+		-- The same under a Focus, which builds its crews again.
+		r = start(R, { [101] = 108 }, 108, "needs", false, spheres)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		assert(r.focus_view ~= nil, "a Focus is on")
+		drawn(r, 108, "own own no tabs idle")
+		R.perform(r, "close-undo", nil, nil, nil)
+		drawn(r, 108, "crew crew tabs needs")
+		print("ok crew follow: the last worker's close ends the crew under a Focus too")
+	end
+
 	-- The tab the card followed to holds while the card is open, no longer.
 	r = start(R, {}, 101, "needs", false)
 	step(R, r, { [101] = 105 })

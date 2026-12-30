@@ -36,7 +36,8 @@ end
 -- The crew as its card draws it: without the workers whose close waits for
 -- its undo time (`ui.close_held`, lib/close_undo.luau), so their tabs,
 -- lamps and count go at once, as a card leaves its lane. The lead is never
--- held (its close keeps the sheet).
+-- held (its close keeps the sheet), and a crew with every worker held is not
+-- in the list (Links.without_ending).
 function Crew.shown(ui: C.Ui, crew: C.Crew): C.Crew
 	local held = (ui :: any).close_held
 	if held == nil then return crew end
@@ -261,8 +262,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local parts = Card.head_parts(ctx, Crew.agent(ctx.list, root.pane) or root, Crew.star(ctx.list, crew, names))
 	local head_lead = if parts ~= nil then parts.lead else {}
 	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
-	-- With its workers closing, the lead alone is left to close.
-	local close = U.ibutton("close-crew", "x", if #crew.members == 1 then "Close (ends its program)" else "Close all " .. #crew.members .. " crew members",
+	local close = U.ibutton("close-crew", "x", "Close all " .. #crew.members .. " crew members",
 		"crew-close=" .. root.pane, "ar-card-x is-close ar-press")
 	-- In the idle lane the header is the one-line row of every idle card
 	-- (v_card.luau idle_row), with the × only while open; a snoozed crew
@@ -393,7 +393,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				if menu ~= nil then tab.p.actions.menu = menu end
 				table.insert(if listing and not lead then workers else tabs, tab)
 				-- The tabs set the lead's apart from its workers' with a rule.
-				if lead and not listing and #crew.members > 1 then table.insert(tabs, U.el("i", { key = "sep", class = "ar-ct-sep" })) end
+				if lead and not listing then table.insert(tabs, U.el("i", { key = "sep", class = "ar-ct-sep" })) end
 			end
 		end
 		-- The list is Tern's scroll node: its thumb shows on each scroll, also
@@ -540,25 +540,21 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 		return (names[member.pane] or Crew.short(member)) .. ": " .. state
 	end
 	local n = #crew.members - 1
-	local kids: { any }? = nil
+	local kids: { any }
 	if count > DOTS_MAX then
 		-- Four states make a square, as four dots do.
 		local marks = state_marks(groups, said)
 		kids = { U.el("span", { key = "marks", class = "ar-crew-marks" .. (if #marks == 4 then " is-w2" else "") }, marks) }
-	elseif count > 0 then
+	else
 		local dots = {}
 		for _, state in STATES do
 			for _, member in groups[state] or {} do table.insert(dots, dot(state, "d" .. member.pane, said(member))) end
 		end
 		kids = { U.el("span", { key = "dots", class = "ar-crew-grid is-w" .. columns(#dots) }, dots) }
 	end
-	local out = {}
-	-- Every worker closing (the undo time): no lamps.
-	if kids ~= nil then
-		table.insert(out, U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids))
-	end
+	local out = { U.el("span", { key = "lamps", class = "ar-crew-lamps", title = n .. (if n == 1 then " worker" else " workers") }, kids) }
 	if policies ~= nil then table.insert(out, 1, Marks.policy_mark(table.concat(policies, "\n"), failed)) end
-	if picked ~= nil and n > 0 then
+	if picked ~= nil then
 		local id = "crew-titles-" .. crew.root
 		local listing = ctx.ui.info == id
 		return U.el("button", {

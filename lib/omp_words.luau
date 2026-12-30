@@ -190,6 +190,12 @@ function OmpWords.note_mark(text: string, style: any): boolean
 	return style == "dim" and string.sub(trim(text), 1, #NOTE_MARK) == NOTE_MARK
 end
 
+-- The badge on the row of a tool call that runs on in the background: its
+-- result is out, so a later call does not wait for it.
+-- Checked: omp 19.9.0, 2026-12-30 (its source, ui/tools/eval.tsx `evalHead`).
+-- Used by: lib/ask.luau `asker`.
+OmpWords.BACKGROUND = "background"
+
 -- What is left of a text omp cut with "…" (a folded field's pill: omp cuts
 -- one past 20 characters to its start and "…"); nil when it is not cut or
 -- nothing is left.

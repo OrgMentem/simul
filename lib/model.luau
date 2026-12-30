@@ -295,6 +295,7 @@ local function read_live(v: any): C.Live?
 				picked = picks,
 				disabled = disabled,
 				other = f.other == true,
+				asks = str(f.asks),
 				own = str(f.own),
 				other_on = if f.other_on == true then true else nil,
 				value = str(f.value),

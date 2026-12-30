@@ -168,6 +168,7 @@ export type Item = {
 -- live editor for text or Other; a refused Submit can show a field error.
 export type Field = {
 	label: string,
+	asks: string?, -- see C.FormField.asks
 	kind: "choice" | "text",
 	list: string?,
 	items: { Item },
@@ -208,6 +209,8 @@ export type Read = {
 	-- omp 19.7's note editor: the field (from 0, as `edit:<f>`) and the option
 	-- (from 1) it is for, from the editor's id.
 	note_at: { f: number, n: number }?,
+	-- The card's fields while its note editor is open.
+	noted: { Field }?,
 	form: boolean?,
 	fields: { Field }?,
 	-- omp 19's ask card: `fields` holds every field of the form, in order.
@@ -277,6 +280,15 @@ Ask.spans_text = spans_text
 
 local function trim(text: string): string
 	return string.match(text, "^%s*(.-)%s*$") or text
+end
+
+-- A label or a question as omp draws it: each run of spaces, of any kind that
+-- JavaScript's `\s` knows, is one plain space.
+local function drawn(text: string): string
+	for _, space in { "\194\160", "\225\154\128", "\226\128[\128-\138\168\169\175]", "\226\129\159", "\227\128\128", "\239\187\191" } do
+		text = string.gsub(text, space, " ")
+	end
+	return trim((string.gsub(text, "%s+", " ")))
 end
 
 -- The live dialog roots are an ask card, a selector or confirm card, or a
@@ -439,6 +451,7 @@ local function read_card(root: any, budget: { n: number }): Read?
 	local fields: { [number]: Field } = {}
 	local count = 0
 	local intro: { string } = {}
+	local before: string? = nil -- the text right above the next node
 	local noting = false
 	local broken = false
 	local function add(q: number?, field: Field)
@@ -463,6 +476,7 @@ local function read_card(root: any, budget: { n: number }): Read?
 			if role == "omp.ask.label" then
 				-- A required field's " *" is an error span.
 				made.label = trim(spans_text(p.spans, "error"))
+				made.asks = if made.label ~= "" then made.label else nil
 			elseif kind == "list" and role == "omp.ask.options" then
 				made.kind, made.list = "choice", str(kid.id)
 				for _, row in children(kid) do
@@ -517,6 +531,10 @@ local function read_card(root: any, budget: { n: number }): Read?
 		for _, kid in children(node) do
 			walk(kid)
 		end
+		-- omp's rule (its html-form/data.ts `fieldQuestions`).
+		local lone = made.items[1]
+		made.asks = made.asks or before or (if made.label ~= "" then made.label
+			elseif lone ~= nil and (made.items[2] == nil or made.items[2].kind ~= "option") then lone.label else nil)
 		if (made.kind == "choice" and #made.items == 0) or (made.kind == "text" and made.editor == nil) then
 			broken = true
 		end
@@ -536,6 +554,7 @@ local function read_card(root: any, budget: { n: number }): Read?
 			local role = str(p.role) or ""
 			if role == "omp.ask.fold.question" then
 				made.label = trim(spans_text(p.spans))
+				made.asks = made.label
 			elseif role == "omp.ask.pill" then
 				local item = pill_item(kid)
 				if item ~= nil then
@@ -566,10 +585,18 @@ local function read_card(root: any, budget: { n: number }): Read?
 		budget.n -= 1
 		local p = if type(node.p) == "table" then node.p else {}
 		local role = str(p.role) or ""
-		if role == "omp.ask.field" then
-			open_field(node, legend)
+		if role == "omp.ask.text" or role == "omp.ask.heading" then
+			-- "▣" starts the text omp draws for a picture, which is no question.
+			local text = trim(spans_text(p.spans))
+			before = if text ~= "" and string.sub(text, 1, #"▣") ~= "▣" then text else nil
 			return
-		elseif role == "omp.ask.fold" then
+		elseif role == "omp.ask.field" then
+			open_field(node, legend)
+			before = nil
+			return
+		end
+		before = nil
+		if role == "omp.ask.fold" then
 			folded_field(node)
 			return
 		elseif role == "omp.ask.open" or role == "omp.ask.group" then
@@ -599,6 +626,7 @@ local function read_card(root: any, budget: { n: number }): Read?
 		for _, kid in children(node) do
 			walk(kid, legend)
 		end
+		before = nil -- a list's last line is not the text above the field after it
 	end
 	walk(root, nil)
 	if broken or count == 0 then
@@ -612,24 +640,18 @@ local function read_card(root: any, budget: { n: number }): Read?
 	read.fields = fields
 	table.insert(intro, fields[1].label)
 	read.question = table.concat(intro, "\n")
-	-- What stays the same while the form is open. A field's name can change when
-	-- it folds, and a folded choice shows only some options: with several
-	-- fields, only their number holds.
+	-- What stays the same while the form is open: its questions. A folded choice
+	-- shows only some options, and not whether it takes one or many.
 	local about: { string } = { tostring(count) }
-	if count == 1 then
-		table.insert(about, read.question)
-		for _, item in fields[1].items do
-			if item.kind == "option" then
-				table.insert(about, item.label)
-			end
-		end
+	for _, field in fields do
+		table.insert(about, simul.clip(drawn(field.asks or ""), LIMIT.question))
 	end
 	read.about = table.concat(about, "\n")
 	if noting then
 		if read.field == nil or read.buttons["save-note"] == nil then
 			return nil
 		end
-		read.step, read.form, read.fields = "note", nil, nil
+		read.step, read.form, read.fields, read.noted = "note", nil, nil, fields
 		return read
 	end
 	return if read.buttons.submit ~= nil then read else nil
@@ -1374,34 +1396,49 @@ end
 
 -- What asks in a pane now, from its transcript: `@call/` and the call id of the
 -- first `ask` that runs (the slot shows one form at a time), else `@reply/` and
--- the newest reply (a form omp made of its question, an extension's, or an
--- `eval` cell's). Nil when the transcript did not read.
+-- the newest reply (a form omp made of its question, or an extension's). While
+-- an `eval` cell runs, the card can be that cell's: `@cell/` and the first one's
+-- call id, which stays when omp moves the cell to the background and the agent
+-- goes on (its newest reply does not). An `ask` waits for the calls before it in
+-- its batch, so it owns the card unless a cell runs before it, not in the
+-- background. Nil when the transcript did not read.
 local function asker(surface: (opts: { [string]: any }) -> any): string?
 	local top = transcript_top(surface)
 	if top == nil then
 		return nil
 	end
 	local reply = ""
+	local cell: string?, holds = nil, false
 	for _, node in children(top.main) do
 		local p = if type(node) == "table" and type(node.p) == "table" then node.p else {}
 		if p.role == "omp.tool.ask" and p.status == "running" then
-			return if str(p.key) ~= nil then "@call/" .. p.key else "@row/" .. (str(node.id) or "")
+			if not holds then
+				return if str(p.key) ~= nil then "@call/" .. p.key else "@row/" .. (str(node.id) or "")
+			end
+			break
+		elseif p.role == "omp.tool.eval" and p.status == "running" and str(p.key) ~= nil then
+			local behind = false
+			for _, badge in if type(p.badges) == "table" then p.badges else {} do
+				behind = behind or (type(badge) == "table" and badge.text == OmpWords.BACKGROUND)
+			end
+			cell = cell or p.key
+			holds = holds or not behind
 		elseif p.role == "omp.assistant" then
 			reply = str(node.id) or ""
 		end
 	end
-	return "@reply/" .. reply
+	return if cell ~= nil then "@cell/" .. cell else "@reply/" .. reply
 end
 
 -- The ask card in the dock (`opts`: the read that holds it), with a root id of
 -- its own. omp 19.9 gives every ask there the same node id, and an answer or a
 -- Cancel drawn for one ask must not reach the next. The id takes what asks
 -- (`asker`), read before and after the card: only one that is the same both
--- times asked this card. An extension can ask twice after one reply, so that id
--- also takes what the card is about; two equal questions in a row have nothing
--- that tells them apart. lib/transcript.luau `ask_form` reads which of the two it
--- is. The events name the read's own nodes, never this id. A card that cannot be
--- named is a failed read, as in `Ask.read_card`.
+-- times asked this card. An extension can ask twice after one reply, and a cell
+-- while it runs, so those ids also take the card's questions; two asks in a row
+-- with equal questions have nothing that tells them apart. lib/transcript.luau `ask_form` reads which of them it is. The
+-- events name the read's own nodes, never this id. A card that cannot be named
+-- is a failed read, as in `Ask.read_card`.
 local function docked_ask(surface: (opts: { [string]: any }) -> any, opts: { [string]: any }): (Read?, boolean?)
 	local by = asker(surface)
 	local ok, tree = pcall(surface, opts)
@@ -1412,7 +1449,7 @@ local function docked_ask(surface: (opts: { [string]: any }) -> any, opts: { [st
 		return read, nil
 	end
 	local root = table.clone(read.root)
-	root.id = tostring(root.id) .. by .. (if string.sub(by, 1, 7) == "@reply/" then "#" .. fingerprint(read.about or "") else "")
+	root.id = tostring(root.id) .. by .. (if Ask.shared(by) then "#" .. fingerprint(read.about or "") else "")
 	read.root = root
 	return read, nil
 end
@@ -1625,6 +1662,7 @@ function Ask.dialog(read: Read): C.Dialog
 				end
 				local shown: C.FormField = {
 					label = simul.clip(field.label, LIMIT.question),
+					asks = if field.asks ~= nil and field.asks ~= field.label then simul.clip(field.asks, LIMIT.question) else nil,
 					kind = if field.kind == "text" then "text" elseif field.multi then "many" else "one",
 					options = {},
 					picked = {},
@@ -1790,6 +1828,18 @@ local function collapsed(text: string): string
 	return trim((string.gsub(text, "%s+", " ")))
 end
 
+-- Whether an ask's id can stand for two forms: it says only which reply or cell
+-- asked (`docked_ask`).
+function Ask.shared(id: string?): boolean
+	local by = string.match(id or "", "^[^@]*@(%a+)/")
+	return by == "reply" or by == "cell"
+end
+
+-- Whether two questions are the same as omp draws them and as a card clips them.
+function Ask.alike(a: string, b: string): boolean
+	return simul.clip(drawn(a), LIMIT.question) == simul.clip(drawn(b), LIMIT.question)
+end
+
 -- Whether a folded text field (omp 19) shows `text`: its text collapsed, or
 -- a password's mask (OmpWords.mask).
 local function fold_shows(value: string, text: string): boolean
@@ -1825,7 +1875,35 @@ local function changed(want: any): { [number]: boolean }
 	return out
 end
 
-type FieldSteps = { edits: { Event }, picks: { Event }, open: Event?, blocked: boolean?, missing: boolean? }
+-- Whether an option's text `shown` is not `label`. "…" stands for a cut end only
+-- where one can be: omp cuts a `folded` field's pills, a card a text of
+-- LIMIT.option characters.
+local function unlike(shown: string, label: string, folded: boolean): boolean
+	local a, b = drawn(shown), drawn(label)
+	if a == b then
+		return false
+	end
+	local short = if folded then OmpWords.cut_head(a) else nil
+	if short ~= nil and string.sub(b, 1, #short) == short then
+		return false
+	end
+	short = if (utf8.len(b) or 0) >= LIMIT.option then OmpWords.cut_head(b) else nil
+	return short == nil or string.sub(a, 1, #short) ~= short
+end
+
+-- Whether `item` shows another label than the option that the card changed by
+-- its number.
+local function other_option(item: Item, on: { [number]: boolean }, want: any, folded: boolean): boolean
+	local n = item.n
+	local label: any = if n ~= nil and type(want.labels) == "table" then want.labels[n] else nil
+	return type(label) == "string" and (on[n :: number] ~= nil or (want.notes ~= nil and want.notes[tostring(n)] ~= nil))
+		and unlike(item.label, label, folded)
+end
+
+-- `shared`: the ask's id can stand for two forms (`Ask.shared`), so a change
+-- needs its field open each time: that shows each option's whole label, and
+-- whether the field takes one or many.
+type FieldSteps = { edits: { Event }, picks: { Event }, open: Event?, blocked: boolean?, missing: boolean?, shared: boolean }
 
 -- An option may have become disabled after the card queued Submit.
 local function blocked(item: Item, on: { [number]: boolean }, want: any): boolean
@@ -1846,6 +1924,9 @@ local function fold_steps(have: Field, want: any, out: FieldSteps, settled: bool
 		if item.disabled and blocked(item, on, want) then
 			out.blocked = true
 			return
+		elseif out.shared and other_option(item, on, want, true) then
+			out.missing = true
+			return
 		end
 		if item.picked then
 			ticked += 1
@@ -1859,9 +1940,10 @@ local function fold_steps(have: Field, want: any, out: FieldSteps, settled: bool
 	-- A tick that the pills leave out (lib/form_answers.luau `read_pane`).
 	local hidden = have.partial == true and ticked >= LIMIT.pills
 	local own: string? = want.own
-	local open = own ~= nil and (not pill_shows(typed, own, settled) or (own == "" and hidden and not settled))
+	local open = (out.shared and not settled) or (own ~= nil and (not pill_shows(typed, own, settled) or (own == "" and hidden and not settled)))
 	for n, tick in on do
-		open = open or (pills[n] == nil and not settled and (tick or hidden))
+		local pill = pills[n]
+		open = open or (if pill == nil then not settled and (tick or hidden) else out.shared and pill.picked ~= tick)
 	end
 	open = open or (not settled and type(want.notes) == "table" and next(want.notes) ~= nil)
 	if open then
@@ -1915,6 +1997,9 @@ local function field_steps(have: Field, want: any, out: FieldSteps, settled: boo
 	for _, item in have.items do
 		if item.disabled and blocked(item, on, want) then
 			out.blocked = true
+			return
+		elseif out.shared and other_option(item, on, want, false) then
+			out.missing = true
 			return
 		elseif item.kind == "other" then
 			other = item
@@ -1979,6 +2064,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 	if read.form ~= true and read.step ~= "note" then
 		return {}, "refused", if progress.submitted then "omp did not take the form" else "the pane shows no form"
 	end
+	local shared = Ask.shared(Ask.root_id(read))
 	-- Filter and sort the fields without reordering the caller's target.
 	local mine: { any } = {}
 	for _, want in target.changes do
@@ -1992,6 +2078,13 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		for _, want in mine do
 			for n, label in want.labels or {} do
 				local hit = if at ~= nil then want.f == at.f and n == at.n else label == read.note_for
+				-- The place can be another form's: its option must be the card's.
+				local noted = if hit and shared and at ~= nil and read.noted ~= nil then read.noted[at.f + 1] else nil
+				for _, item in if noted ~= nil then noted.items else {} do
+					if item.n == n and unlike(item.label, label, false) then
+						return {}, "refused", "the form changed"
+					end
+				end
 				if hit and read.field ~= nil then
 					local note: any = if type(want.notes) == "table" then want.notes[tostring(n)] else nil
 					local save = action(read, "save-note")
@@ -2017,7 +2110,7 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		return {}, "wait", nil
 	end
 	if #mine > 0 then
-		local out: FieldSteps = { edits = {}, picks = {}, open = nil }
+		local out: FieldSteps = { edits = {}, picks = {}, open = nil, shared = shared }
 		-- omp 19's open field first: what it still needs opened (Other's
 		-- input, a note) goes before another field's opening folds it.
 		table.sort(mine, function(a: any, b: any): boolean
@@ -2032,7 +2125,9 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 		progress.settled = settled
 		for _, want in mine do
 			local have = if read.fields ~= nil then read.fields[want.j] else nil
-			if have == nil or (have.kind == "text") ~= (want.kind == "text") then
+			if have == nil or (have.kind == "text") ~= (want.kind == "text")
+				-- A folded choice does not show whether it takes one or many.
+				or (shared and have.kind ~= "text" and have.fold == nil and want.multi ~= nil and have.multi ~= want.multi) then
 				return {}, "refused", "the form changed"
 			end
 			local opened = out.open

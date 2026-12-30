@@ -446,6 +446,31 @@ try {
 	assert.match(sideTurns[0], /<title-request>/);
 	assert.equal(sessionName, "\ue7a8 PKG: Check the package");
 	console.log("ok   lineage: a spawned omp's task names no lead title, and the omp names itself from its task");
+	{
+		// omp tells Tern how to resume the pane when the name changes, and names the session only once its file is there.
+		const manager = ctx.sessionManager as typeof ctx.sessionManager & { titleSource?: unknown; setSessionName?(name: string, source?: unknown): Promise<unknown> };
+		const getSessionFile = manager.getSessionFile;
+		const file = path.join(root, "time_fixture.jsonl");
+		const set: unknown[][] = [];
+		manager.getSessionFile = () => file;
+		manager.titleSource = "auto";
+		manager.setSessionName = async (...args) => { set.push(args); return true; };
+		const tool = () => {
+			emit("tool_execution_start", { toolCallId: "named", toolName: "read" });
+			emit("tool_execution_end", { toolCallId: "named", toolName: "read", result: {} });
+		};
+		tool();
+		assert.deepEqual(set, [], "no file yet");
+		fs.writeFileSync(file, "");
+		tool();
+		tool();
+		assert.deepEqual(set, [[sessionName, "auto"]], "once, with the name and source it had");
+		manager.getSessionFile = getSessionFile;
+		delete manager.titleSource;
+		delete manager.setSessionName;
+		flush();
+	}
+	console.log("ok   resume: a session named before its file exists is named again when it does");
 
 	{
 		// Use the existing inbox timer, but control the clock and queue state.

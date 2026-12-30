@@ -5998,14 +5998,15 @@ export function projectName(cwd: string): string | null {
 	let from = cwd;
 	const spelled = path.resolve(process.env.OVNFS_MOUNT?.replace(/^~(?=\/|$)/, home) || path.join(home, "checkouts"));
 	const state = path.join(process.env.OVNFS_STATE || path.join(process.env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
-	try {
+	const inside = (dir: string) => cwd !== dir && under(cwd, dir);
+	// Another device can be the mount behind a link. ovnfs's files are not read for any other folder.
+	if (inside(spelled) || stat(cwd)?.dev !== stat(home)?.dev) try {
 		const known = obj(JSON.parse(fs.readFileSync(state, "utf8")));
 		const rows = (list: unknown) => Array.isArray(list) ? list.map(obj) : [];
 		const checkouts = rows(known?.checkouts), parts = cwd.split(path.sep);
-		const inside = (dir: string) => cwd !== dir && under(cwd, dir);
 		// ovnfs serves its mount over NFS, and a call into it can wait for minutes: links to it
-		// are followed only for a folder on another device than home with a checkout's name in its path.
-		const linked = !inside(spelled) && stat(cwd)?.dev !== stat(home)?.dev && checkouts.some(row => parts.includes(str(row?.name) ?? ""));
+		// are followed only for a folder with a checkout's name in its path.
+		const linked = !inside(spelled) && checkouts.some(row => parts.includes(str(row?.name) ?? ""));
 		const mount = linked ? real(spelled) : spelled;
 		if (inside(mount)) {
 			const [name, ...rest] = path.relative(mount, cwd).split(path.sep);

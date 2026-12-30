@@ -68,6 +68,27 @@ test("pane records refuse stale owners and stay until a finished move retires", 
 	expect(run(["discover"])).toEqual({ record: intent });
 }));
 
+test("resume checks the sheet paths against the physical plan and journal", () => withPanes((root, dir, run) => {
+	const parent = path.join(root, "parent"), alias = path.join(root, "alias");
+	fs.mkdirSync(parent);
+	fs.symlinkSync(parent, alias);
+	const from = path.join(fs.realpathSync(parent), "old"), to = path.join(fs.realpathSync(parent), "new");
+	fs.mkdirSync(to);
+	const plan = { id: moved.id, from, to }, journal = path.join(dir, "receipt.json");
+	const record = { ...checking, revision: 1, plan, from: path.join(alias, "old"), to: path.join(alias, "new") };
+	run(["checkpoint", "receipt", "1"], record);
+	const claim = () => run(["claim-resume", "receipt"], { ...proof, revision: 1, resume_token: "owner" });
+	fs.writeFileSync(journal, JSON.stringify({ ...moved, from, to: `${to}-other` }));
+	expect(claim()).toEqual({ stale: true });
+	fs.writeFileSync(journal, JSON.stringify({ ...moved, from, to }));
+	fs.unlinkSync(alias);
+	fs.symlinkSync(root, alias);
+	expect(claim()).toEqual({ stale: true });
+	fs.unlinkSync(alias);
+	fs.symlinkSync(parent, alias);
+	expect(claim().revision).toBe(2);
+}));
+
 test("pane claims survive handoff without starting the agent twice", () => withPanes(async (root, dir, run) => {
 	run(["checkpoint", "receipt", "1"], intent);
 	expect(run(["verified-stop", "receipt"], { ...proof, pid: 128 })).toEqual({ stale: true });

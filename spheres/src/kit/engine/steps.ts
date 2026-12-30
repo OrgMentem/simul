@@ -13,7 +13,7 @@ import { checkStowLinks, stowOne, type StowConfig, type StowLink } from "../owne
 import type { Owner } from "../owners/index";
 import { copyTree, dropAccessList, equal, evidence, exists, hash, matches, mode, nodeId, plainPath, publishText, readBytes, readText, real, refuse, renameNew, sameNode, stat, sync, tree, under, withLinkStage, type NodeEvidence } from "./disk";
 import { duplicateKey } from "../../json-text";
-import { checkRuleEdit, compare, document, get, parseKitJson, patch, value, type Edit, type Format } from "./fields";
+import { checkRuleEdit, compare, document, get, parseKitJson, patch, sphereRow, value, type Edit, type Format } from "./fields";
 import { runFolderStep, sameInode, type FolderStep } from "./folder-steps";
 import type { DisposalEntry } from "./disposal";
 import { diskSkills, fingerprint } from "../source-files";
@@ -67,7 +67,16 @@ export interface Plan { version: 1; id: string; op: string; access: Access[]; st
 		/** The names omp loads the item under, before and after, when the change renames it (a namespace such as `b/docs`). */
 		loadedBefore?: string; loadedAfter?: string }[] }[] }
 interface Deploy { config: ChezmoiConfig; target: string; source: string; before: string; expected?: string }
-export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[] }
+export interface PolicyGuard { kind: "list" | "bundle" | "kit"; key: string; before: string; after: string; item?: Item; touchesReferences?: boolean; locals?: string[]; sphereIds?: Record<string, string> }
+
+/** A name still selects a row in an older file. Where the row has an ID, a new sphere cannot take its place. */
+export function policySphereIds(data: Raw, edits: Edit[]) {
+	const names = new Set(edits.flatMap(e => typeof e.keys[1] === "object" ? [e.keys[1].sphere] : []));
+	if (!names.size) return;
+	let ids: Record<string, string> | undefined;
+	for (const [id, name] of sphereNamesById(data)) if (name && names.has(name)) (ids ??= {})[name] = id;
+	return ids;
+}
 
 /** Project entries in key order: a folder move re-adds the keys it moves, which changes the file's own order. */
 export function sortedProjects(projects: unknown) {
@@ -147,10 +156,10 @@ function renamedAdoptionUndo(step: Extract<Step, { type: "patch" }>, data: Raw) 
 		const editor = editors?.simul;
 		const denies = isMap(editor) && isMap(editor.source_skill_denies) ? editor.source_skill_denies : {};
 		const saved = { ...denies };
-		renameEditorKeys(editor, old, name);
-		// What the rename in the live file left stays as saved: an older Simul moved no refused skills, and the
-		// standalone page does not move `last`.
+		// Older renames left some choices under the old name. Follow the live file without accepting changed values.
 		const live = isMap(data.editors) ? data.editors.simul : undefined;
+		const kept = isMap(live) && Object.hasOwn(live, `pattern-kept:${old}`);
+		renameEditorKeys(kept && isMap(editor) ? { adopted_bundles: editor.adopted_bundles, source_skill_denies: denies } : editor, old, name);
 		if (isMap(live) && isMap(live.source_skill_denies)) for (const [source, rows] of Object.entries(live.source_skill_denies))
 			if (isMap(rows) && Object.hasOwn(rows, old) && Object.hasOwn(saved, source)) denies[source] = saved[source];
 		if (isMap(editor) && editor.last === old && isMap(live) && live.last === name) editor.last = name;
@@ -187,6 +196,12 @@ export type Step = FolderStep
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
 	| { type: "return-folder"; from: string; to: string; created: NodeEvidence }
 	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch;
+		/** Undo of Create has already selected the sphere-specific choices it will restore. */
+		choicesRecorded?: true;
+		/** The original file a staged rename must replace. A failed rename can leave no scratch file. */
+		replacing?: Scratch;
+		/** Identity before unlinking a file that the forward patch created. */
+		removing?: Scratch;
 		/** A folder move made this step unsafe to run (relocate.ts): the reason it refuses. */
 		unsafe?: string }
 	| ({ type: "deploy" } & Deploy)
@@ -244,6 +259,7 @@ function ownedTemplateEdits(data: Raw, edits: Edit[], previous: Raw) {
 		const [root, row, key, child] = e.keys;
 		if (root === "spheres" && typeof row === "object" && key === "template_id" && typeof e.before.value === "string") {
 			const name = owners.get(e.before.value);
+			if (name === null) refuse(`The sphere ${row.sphere} no longer has a unique ID`, "Keep the disk as it is", "Open in editor");
 			if (name && name !== row.sphere) return { ...e, keys: [root, { sphere: name }, key] };
 		}
 		if (!linkEntry(e) || typeof child !== "string") return e;
@@ -291,26 +307,21 @@ function referencesTo(data: Raw, removed: Set<string>) {
 
 /** Remove only the spheres the draft added. Concurrent template publication
  * may change their materialized fields but not their local fields or links. */
-function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) {
+function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, step: Extract<Step, { type: "patch" }>) {
+	const file = step.path;
 	const removed = new Set(edits.flatMap(e => e.sphere && e.before.present && !e.after.present ? [e.sphere] : []));
 	if (!removed.size) return edits;
 	const known = referencesTo(before, removed);
 	for (const ref of referencesTo(data, removed)) if (!known.has(ref))
 		refuse(`A new reference uses the sphere in ${file}: ${ref}`, "Keep the disk as it is", "Open in editor");
 	const resolved = resolveBasedOn(data);
-	const rows = Array.isArray(data.spheres) ? data.spheres : [];
 	const effective = Array.isArray(resolved.raw.spheres) ? resolved.raw.spheres : [];
-	const created = sphereCreations(data);
+	const created = sphereCreations(data), owners = sphereNamesById(data);
 	const result = edits.map(e => {
 		if (!e.sphere || !removed.has(e.sphere)) return e;
-		const name = e.sphere, row = rows.find(row => isMap(row) && row.name === name);
-		if (!row) {
-			// A resumed Undo already removed it. Do not claim any choices made since.
-			removed.delete(name);
-			return e;
-		}
+		const name = e.sphere, { rows, index } = sphereRow(data.spheres, name), row = rows[index];
 		const id = isMap(e.before.value) ? e.before.value.template_id : undefined;
-		if (typeof id !== "string" || row.template_id !== id || created?.[id] !== true)
+		if (typeof id !== "string" || owners.get(id) !== name || created?.[id] !== true)
 			refuse(`The sphere ${name} does not match this Create`, "Keep the disk as it is", "Open in editor");
 		const linkKey = ["editors", "simul", "based_on", name];
 		const linkEdit = edits.find(e => e.keys.length === 4 && e.keys.every((k, i) => k === linkKey[i]));
@@ -325,13 +336,14 @@ function ownRemovedSpheres(data: Raw, edits: Edit[], before: Raw, file: string) 
 		return { ...e, before: value(row) };
 	});
 	const editor = get(data, ["editors", "simul"]).value;
-	if (!removed.size || !isMap(editor)) return result;
-	// A staged patch already records its choices. Keep those checks on recovery,
-	// and never replace a whole source's rows to undo one sphere's choices.
+	if (!isMap(editor)) return result;
+	// Restore only the entries for the removed sphere, never a whole source.
 	const restore = (keys: string[], current: unknown) => {
 		if (edits.some(e => e.keys.length === keys.length && e.keys.every((k, i) => k === keys[i]))) return;
 		const prior = get(before, keys), live = value(current);
 		if (compare(live, prior)) return;
+		// An older journal has only the scratch or stage to show that the choice set is fixed.
+		if (step.choicesRecorded || step.staged || step.scratch || step.reverseText) changed(file);
 		const parents: number[] = [];
 		for (let i = 0; i < keys.length - 1; i++) if (!get(before, keys.slice(0, i + 1)).present) parents.push(i);
 		result.push({ keys, before: live, after: prior, parents });
@@ -422,19 +434,34 @@ function restoreProjectOrder(data: Raw, previous: Raw, missing: Set<string>) {
 	data.projects = ordered;
 }
 
+const emptyMcp = '{"mcpServers":{}}';
+
 export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: boolean) {
 	if (step.unsafe) refuse(step.unsafe, "Open in editor");
 	const info = stat(step.path);
 	if (!info && step.remove && resumed) return null;
 	if (!info && !step.create) changed(step.path);
+	if (step.removing && (!info || !sameNode(nodeId(info), step.removing))) changed(step.path);
 	const baseline = info ? readText(step.path) : undefined;
-	const doc = document(baseline ?? (step.format === "policy" ? EMPTY_SPHERES_FILE : '{"mcpServers":{}}'), step.format);
+	const doc = document(baseline ?? (step.format === "policy" ? EMPTY_SPHERES_FILE : emptyMcp), step.format);
 	step = renamedAdoptionUndo(step, doc.data);
 	const guard = step.policyGuard;
+	const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
+	const ids = guard?.sphereIds ?? (previous && guard && guard.kind !== "kit" ? policySphereIds(previous, step.edits) : undefined);
+	if (ids) {
+		const owners = sphereNamesById(doc.data);
+		for (const [name, id] of Object.entries(ids)) if (owners.get(id) !== name) {
+			sphereRow(doc.data.spheres, name);
+			refuse(`The sphere ${name} no longer has the same unique ID`, "Keep the disk as it is", "Open in editor");
+		}
+	}
 	const footprint = guard && policyFootprint(doc.data, guard);
 	const original = step.format === "policy" && hasBasedOnPolicy(doc.data) ? document(baseline!, "policy").data : undefined;
-	const previous = step.format === "policy" && step.exact ? document(step.exact.text, "policy").data : undefined;
-	const owned = previous ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step.path) : step.edits;
+	// Once the staged inode arrived, check the edits that actually reached disk. Never claim later choices.
+	const published = resumed && step.staged && info && sameNode(nodeId(info), step.staged);
+	if (!published && !previous && step.format === "policy" && step.edits.some(e => e.sphere && e.before.present && !e.after.present))
+		refuse(`Undo cannot prove which sphere this Create added: ${step.path}`, "Keep the disk as it is", "Open in editor");
+	const owned = previous && !published ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step) : step.edits;
 	let missing: Set<string> | undefined;
 	if (previous && isMap(doc.data.projects)) for (const edit of owned) {
 		const [root, key, field] = edit.keys;
@@ -449,11 +476,13 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	if (side === "after") {
 		// An intent alone proves nothing. The prepared file must have reached the destination.
 		// A later in-place edit outside the approved fields can stay there.
-		if (!resumed || !step.staged || !info || !sameNode(nodeId(info), step.staged)) changed(step.path);
+		if (!published || !step.staged) changed(step.path);
 		if (step.deploy && hash(baseline!) !== step.nextDigest) changed(step.path, step.deploy.target);
 		if (step.create && step.format === "policy" && !matches(evidence(step.path), step.staged)) changed(step.path);
-	} else if (step.create && step.format === "policy" && baseline !== undefined) changed(step.path);
+	} else if (published || step.create && step.format === "policy" && baseline !== undefined) changed(step.path);
 	if (side === "before") {
+		const twice = step.format === "policy" && baseline !== undefined && duplicateKey(baseline);
+		if (twice) refuse(`${step.path}: ${twice}`, "Open source");
 		if (step.templateDigest && hash(baseline!) !== step.templateDigest)
 			refuse(`The spheres file changed before publication: ${step.path}`, "Keep the disk as it is", "Make a new plan");
 		if (step.sourceRollback) {
@@ -470,14 +499,21 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 			lastWrite(step.deploy.config, step.deploy.target, Buffer.from(baseline!));
 		}
 	}
-	return { step, info, baseline, doc, guard, original, previous, owned, side };
+	// The JSONC writer can detect duplicate fields that the reader cannot. Check before moving either entry.
+	const mcpText = step.format === "mcp" && side === "before" ? doc.render() : undefined;
+	// The folder check and the writer must agree on whether Undo leaves a file. Older receipts mark even an
+	// existing MCP file for removal, but only an existing one has prior bytes. Keep any later comments too.
+	const removesFile = step.remove && side === "before" && (step.format === "policy"
+		? compare(value(doc.data), value(JSON.parse(EMPTY_SPHERES_FILE))) : !step.exact && mcpText === `${emptyMcp}\n`);
+	return { step, info, baseline, doc, guard, original, previous, owned, side, removesFile, mcpText };
 }
 
 function patchReceipt(step: Extract<Step, { type: "patch" }>, owned: Edit[], guard = step.policyGuard,
 	nextDigest = step.nextDigest, reverseText = step.reverseText): Extract<Step, { type: "patch" }> {
 	const edits = owned.map(e => ({ ...e, before: e.after, after: e.before }));
-	return { ...step, edits, create: false, remove: step.create, nextDigest: undefined, staged: undefined, scratch: undefined,
-		templateDigest: undefined, sourceRollback: undefined, exact: reverseText, reverseText: undefined,
+	// A writer may have created the MCP file before Finish merged our entry. Its original bytes belong to it.
+	return { ...step, edits, create: false, remove: step.create && (step.format === "policy" || !reverseText), nextDigest: undefined, staged: undefined, scratch: undefined,
+		templateDigest: undefined, sourceRollback: undefined, exact: reverseText, reverseText: undefined, removing: undefined, replacing: undefined, choicesRecorded: undefined,
 		policyGuard: guard && { ...guard, before: guard.after, after: guard.before },
 		deploy: step.deploy && { ...step.deploy, before: nextDigest! } };
 }
@@ -677,7 +713,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			return null;
 		}
 		case "patch": {
-			const original = step;
+			let original = step;
 			for (let attempt = 0; attempt < 3; attempt++) {
 				const current = checkedPatch(original, resumed);
 				if (current === null) return null;
@@ -686,11 +722,16 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 				let nextDigest = step.nextDigest;
 				let reverseText = step.reverseText;
 				if (side === "before") {
-					const twice = step.format === "policy" && baseline !== undefined && duplicateKey(baseline);
-					if (twice) refuse(`${step.path}: ${twice}`, "Open source");
-					if (step.remove && (step.format === "policy" ? compare(value(doc.data), value(JSON.parse(EMPTY_SPHERES_FILE))) :
-						Object.keys(doc.data).length === 1 && Object.keys(doc.data.mcpServers as object).length === 0)) {
-						if (readText(step.path) !== baseline) continue;
+					// A failed rename also removes the stage. Retry without it only if the original inode and all
+					// its bytes remain. A later save that restored just the old fields is not this proof.
+					if (resumed && !attempt && step.staged && !exists(temp) &&
+						(!step.replacing || !info || !sameNode(nodeId(info), step.replacing) || baseline !== step.reverseText?.text)) changed(step.path);
+					if (current.removesFile) {
+						// After a crash between unlink and receipt, identical bytes can belong to a new file.
+						if (resumed) clearWriteScratch(temp, step);
+						const removing = step.removing ?? nodeId(info!);
+						if (!step.removing) prepare({ ...step, removing, staged: undefined, scratch: undefined });
+						if (readText(step.path) !== baseline || !sameInode(step.path, removing)) changed(step.path);
 						fs.unlinkSync(step.path); sync(path.dirname(step.path));
 					} else {
 						let exact = step.exact && baseline !== undefined && step.exact.digest === hash(baseline) ? step.exact.text : undefined;
@@ -712,7 +753,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 								}
 							}
 						}
-						const candidate = exact ?? (step.format === "policy" && (source || hasBasedOnPolicy(doc.data))
+						const candidate = exact ?? current.mcpText ?? (step.format === "policy" && (source || hasBasedOnPolicy(doc.data))
 							? `${JSON.stringify(prepareBasedOn(source ?? null, doc.data, "published"), null, 2)}\n`
 							: doc.render());
 						if (step.format === "rule") checkRuleEdit(candidate);
@@ -737,11 +778,13 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
 							staged("scratch-written");
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
-							prepare({ ...step, edits: owned, policyGuard: guard, nextDigest, reverseText, staged: evidence(stagedFile)! });
+							original = { ...step, edits: owned, policyGuard: guard, nextDigest, reverseText, removing: undefined,
+								replacing: info ? nodeId(info) : undefined, staged: evidence(stagedFile)! };
+							prepare(original);
 							staged();
 						}, fd => {
 							staged("scratch-allocated");
-							prepare({ ...step, staged: undefined, scratch: scratchInode(fd) });
+							prepare({ ...step, edits: owned, staged: undefined, removing: undefined, scratch: scratchInode(fd) });
 						})) continue;
 					}
 				}

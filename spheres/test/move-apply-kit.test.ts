@@ -10,6 +10,9 @@ import { skill } from "./kit-engine-fixture.ts";
 import { planStartup } from "../src/plan.ts";
 import { readSpheresFile } from "../src/spheres-file.ts";
 import { relocation } from "../src/kit/relocate.ts";
+import { EMPTY_SPHERES_FILE } from "../src/edit.ts";
+import { evidence } from "../src/kit/engine/disk.ts";
+import { checkedPatch, type Step } from "../src/kit/engine/steps.ts";
 import { toolProblem } from "../src/kit/secret-steps.ts";
 import { randomUUID } from "node:crypto";
 
@@ -366,6 +369,65 @@ test("setup Undo keeps placement order and Discovery choices after a move", () =
 	moved();
 });
 
+test.each(["after:omp", "published:kit-policy"])("Recover uses the planned home for Discovery and setup Undo (%s)", cut => {
+	const d = f = fixture(), kit = kitCommand(d), id = "portable";
+	const from = path.join(d.home, "old"), to = path.join(d.home, "new");
+	fs.mkdirSync(from);
+	const policy = (dir: string) => ({ version: 2, owner: "tools", spheres: [{ name: "work" }],
+		placements: { [`~/${dir}`]: "work", "~/old-copy": "work" },
+		editors: { simul: { [`repo-in:~/${dir}`]: true, "repo-out:~/old-copy": true, note: "~/old",
+			[`repo-out:~/${dir}/nested`]: true, "repo-in:~/home/old": true } } });
+	put(d.spheres, policy("old"));
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const plan = d.json<Plan>(["plan", "--from", from, "--to", to]);
+	expect(d.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { SIMUL_MOVE_TEST_CRASH: cut }).signal).toBe("SIGKILL");
+	for (let i = 0; i < 2; i++)
+		expect(d.json(["recover", "--exec-id", id], undefined, { HOME: cut === "after:omp" ? to : d.root }))
+			.toMatchObject({ outcome: "success", failed: [] });
+	expect(d.callsCount()).toBe(1);
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toMatchObject(policy("new"));
+	expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(policy("new"));
+});
+
+test("Recover waits for the planned Kit journal before writing the policy or its Undo record", () => {
+	const d = f = fixture(), kit = kitCommand(d), id = "kit-state";
+	put(d.spheres, { version: 2, owner: "tools", spheres: [], editors: { simul: { [`repo-out:${d.from}`]: true } } });
+	const setup = kit(["plan", "-"], { op: "setup-folder" });
+	kit(["apply", setup.id, setup.effect, "--yes"]);
+	const before = fs.readFileSync(d.spheres);
+	expect(d.cmd(["apply", "--plan", "-", "--exec-id", id], d.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	expect(d.json(["recover", "--exec-id", id], undefined, { XDG_STATE_HOME: path.join(d.home, "other-state") }))
+		.toMatchObject({ failed: [{ id: "spheres" }], resume: { state: "blocked" } });
+	expect(fs.readFileSync(d.spheres)).toEqual(before);
+	expect(d.json(["apply", "--exec-id", id, "--only", "spheres"])).toMatchObject({ failed: [], resume: { state: "allowed" } });
+	expect(kit(["undo", setup.id, "--yes"])).toMatchObject({ phase: "done" });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).editors.simul).toEqual({ [`repo-out:${d.to}`]: true });
+	expect(d.callsCount()).toBe(1);
+});
+
+test("recover only clears the Kit fence after a cleanup failure, without a failed policy receipt", () => {
+	const d = f = fixture(), id = "cleanup", hook = path.join(d.root, "cleanup.ts");
+	const fence = path.join(d.env.XDG_STATE_HOME, "simul/kit-journal/.folder-move");
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: d.from }] });
+	const plan = d.plan();
+	put(hook, `const fs = require("node:fs"), unlink = fs.unlinkSync;
+fs.unlinkSync = file => {
+	if (file === ${JSON.stringify(fence)}) throw new Error("Could not remove the fence");
+	return unlink(file);
+};`);
+	d.cmd(["apply", "--plan", "-", "--exec-id", id], plan, { BUN_OPTIONS: `--preload=${hook}` });
+	expect(fs.existsSync(fence)).toBe(true);
+	expect(d.json(["status", "--exec-id", id])).toMatchObject({ journal: { done: ["omp", "spheres"] }, resume: { state: "blocked" } });
+	const published = fs.statSync(d.spheres).ino;
+	expect(d.json(["recover", "--exec-id", id])).toMatchObject({ failed: [], done: ["omp", "spheres"], resume: { state: "allowed" } });
+	expect(fs.existsSync(fence)).toBe(false);
+	expect(fs.statSync(d.spheres).ino).toBe(published);
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).spheres[0].projects_folder).toBe(d.to);
+	expect(d.callsCount()).toBe(1);
+});
+
 test("Retry preserves a first Discovery choice saved after a placement move", () => {
 	f = fixture();
 	const { from, spheres } = f;
@@ -603,6 +665,26 @@ test.each([
 	expect(Object.keys(d.read().projects)).toEqual([f!.to]);
 });
 
+test.each(["bundle only", "project alias"])("a late rule under the old folder stops repair until corrected (%s)", kind => {
+	const d = f = fixture(), id = "late-rule";
+	const alias = path.join(d.root, "parent");
+	fs.symlinkSync(path.dirname(d.from), alias);
+	const policy = { version: 2, owner: "tools", spheres: [{ name: "work", bundles: [d.from] }],
+		...(kind === "project alias" && { placements: { [d.from]: "work" } }) };
+	put(d.spheres, policy);
+	expect(d.cmd(["apply", "--plan", "-", "--exec-id", id], d.plan(), { SIMUL_MOVE_TEST_CRASH: "after:omp" }).signal).toBe("SIGKILL");
+	const changed = kind === "bundle only"
+		? { ...policy, spheres: [...policy.spheres, { name: "late", projects_folder: d.from }] }
+		: { ...policy, projects: { [path.join(alias, path.basename(d.from), "nested")]: { deny: [] } } };
+	put(d.spheres, changed);
+	expect(d.json(["recover", "--exec-id", id])).toMatchObject({ failed: [{ id: "spheres" }], resume: { state: "blocked" } });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8"))).toEqual(changed);
+	put(d.spheres, policy);
+	expect(d.json(["apply", "--exec-id", id, "--only", "spheres"])).toMatchObject({ failed: [], resume: { state: "allowed" } });
+	expect(JSON.parse(fs.readFileSync(d.spheres, "utf8")).spheres[0].bundles).toEqual([d.to]);
+	expect(d.callsCount()).toBe(1);
+});
+
 test.each([false, true])("a key held twice refuses the plan before the folder moves (project entry: %j)", projects => {
 	f = fixture();
 	const entry = projects ? `,"projects":{${JSON.stringify(f.from)}:{"deny":[]}}` : "";
@@ -677,6 +759,29 @@ test.each([true, false])("Undo of one Allow for two folders still works after on
 	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
 	expect(kit(["consent", "undo", operation ?? receipt, "--yes"])).toMatchObject({ undone: true });
 }, 120_000);
+
+test("a pending Kit removal follows only the policy that the move replaced", () => {
+	const d = f = fixture(), old = { [d.from]: "work" };
+	put(d.spheres, { ...JSON.parse(EMPTY_SPHERES_FILE), placements: old });
+	const before = evidence(d.spheres)!;
+	const next = `${d.spheres}.new`;
+	put(next, { ...JSON.parse(EMPTY_SPHERES_FILE), placements: { [d.to]: "work" } });
+	fs.renameSync(next, d.spheres);
+	const after = evidence(d.spheres)!;
+	const step: Extract<Step, { type: "patch" }> = {
+		type: "patch", path: d.spheres, format: "policy", remove: true,
+		edits: [{ keys: ["placements"], before: { present: true, value: old }, after: { present: false } }],
+		removing: { dev: before.dev, ino: before.ino, birth: before.birth },
+	};
+	const stale = structuredClone(step);
+	stale.removing!.ino = "0";
+	const { journal } = relocation({ from: d.from, to: d.to, home: d.home, policy: d.spheres,
+		parents: {} as never, links: [], drops: [] }, { before, after });
+	journal({ plan: { steps: [step], access: [] }, inverse: [stale] } as never);
+	expect(step.removing).toEqual({ dev: after.dev, ino: after.ino, birth: after.birth });
+	expect(checkedPatch(step, true)?.removesFile).toBe(true);
+	expect(() => checkedPatch(stale, true)).toThrow(d.spheres);
+});
 
 test("a folder move relocates the paths of every Kit step type", () => {
 	// The union is the list: a new step type needs a sample here, and a case in relocate.ts.

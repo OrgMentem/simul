@@ -188,6 +188,14 @@ function removeEmpty(dir: string) {
 	if (stat(dir)?.isDirectory() && !fs.readdirSync(dir).length) { fs.rmdirSync(dir); sync(path.dirname(dir)); }
 }
 
+/** Put back replaces the Undo steps. Its interrupted policy write can still own a scratch file. */
+function returnScratch(j: Journal) {
+	const previous = j.returnFrom;
+	if (previous?.intent === undefined) return;
+	const step = previous.steps[previous.intent];
+	if (step.type === "patch") return { temp: tempFor(j, step, previous.intent), step };
+}
+
 /** Remove the original that a move across volumes kept. The journal names each entry before the removal starts, so a
  * death inside it can finish, and nothing that it does not name goes. False: what is there is not what Kit kept. */
 function dropOriginal(j: Journal, step: Extract<Step, { type: "retire" }>, persist: () => void) {
@@ -215,14 +223,18 @@ function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
 		if (step.type === "retire") { removals.add(step.tomb); removals.add(step.stage); }
 		if (step.type === "drop-copy" || step.type === "stage-tree" || step.type === "restore-original") removals.add(step.stage);
 	}
+	const write = returnScratch(j);
+	if (write) removals.add(write.temp);
 	checkHostOwners(os.homedir(), [...removals].filter(exists));
-	if (j.returnFrom) for (const [index, step] of j.returnFrom.steps.entries()) {
-		if (step.type !== "patch" || !step.staged) continue;
-		const temp = tempFor(j, step, index);
-		if (matches(evidence(temp), step.staged)) { fs.unlinkSync(temp); sync(path.dirname(temp)); }
-	}
 	let keptFolders: string[] | undefined;
 	const kept: string[] = [];
+	if (write) {
+		try { clearWriteScratch(write.temp, write.step); }
+		catch (error) {
+			if (!(error instanceof KitRefusal)) throw error;
+			kept.push(write.temp);
+		}
+	}
 	for (const step of j.plan.steps) {
 		if (step.type === "hold-folders") {
 			keptFolders ??= [];
@@ -311,14 +323,21 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 		last--;
 	}
 	const runThrough = (end: number, configParents = false) => checked(ctx, j, (policyFd, verify) => {
-		if (j.plan.op === "undo-new-sphere" && j.cursor < j.plan.steps.length) checkCreatedFolders(ctx, j);
+		const undoCreate = j.plan.op === "undo-new-sphere" && j.cursor < j.plan.steps.length;
+		const holdsFolders = undoCreate && j.plan.steps.some(step => step.type === "hold-folders");
+		if (holdsFolders) checkCreatedFolders(ctx, j);
 		if (j.plan.op === "restore-new-sphere-folders") {
 			for (const step of j.plan.steps.slice(j.cursor)) if (step.type === "return-folder") checkReturnedFolder(step);
 			const patch = j.plan.steps[0];
 			if (patch?.type === "patch" && !patchHasPublished(j, patch, 0)) checkedPatch(patch, j.intent === 0);
 		}
 		if (j.plan.source && j.phase === "planned" && j.parent) requireSourceUndo(load(ctx, j.parent));
-		if (j.phase === "planned") recheck?.();
+		if (j.phase === "planned") {
+			recheck?.();
+			// With no folder to protect, register the rollback before checking its choices. Keep can then close
+			// both journals if a new reference prevents Put back. Save the choices before the pending checkpoint.
+			if (undoCreate && !holdsFolders) checkCreatedFolders(ctx, j);
+		}
 		// Every step of a change is checked before its first write: one that no longer fits the disk refuses it whole.
 		if (forward && j.phase === "planned") proveSteps(j.plan.steps, true, false, () => {
 			const { target, entry } = policyTargets(ctx, j.plan.steps);
@@ -391,7 +410,7 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				j.plan.steps[i] = next;
 				persist();
 				const scratch = (next.type === "file" || next.type === "source-marker") && !next.created
-					|| (next.type === "patch" || next.type === "link") && !next.staged;
+					|| next.type === "patch" && !next.staged && !next.removing || next.type === "link" && !next.staged;
 				checkpoint(`${scratch ? "scratch" : "prepared"}:${i}`);
 			}, point => checkpoint(`${point ?? "staged"}:${i}`), j.plan.source ? undefined : checkSkillInstaller, !forward));
 			const next = j.plan.steps[i + 1];
@@ -492,7 +511,7 @@ function recoverDone(ctx: LocalState, j: Journal) {
 function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, index: number) {
 	if (j.cursor > index) return true;
 	if (j.intent !== index) return false;
-	if (step.remove && !exists(step.path)) return true;
+	if (step.remove && (!exists(step.path) || step.removing && !sameInode(step.path, step.removing))) return true;
 	if (!step.staged || matches(evidence(tempFor(j, step, index)), step.staged)) return false;
 	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
 }
@@ -919,6 +938,8 @@ function keepLeftovers(ctx: LocalState, j: Journal) {
 			if (sameInode(step.to, step.item)) left.add(step.to);
 		});
 	}
+	const write = returnScratch(j);
+	if (write) guard([write.temp], () => clearWriteScratch(write.temp, write.step));
 	for (const file of left) retain(j, file, `Kit kept a hidden file: ${file}`);
 }
 
@@ -943,8 +964,10 @@ function keepRecovery(ctx: LocalState, j: Journal) {
  * only settles what the spheres file has already. */
 function unwrittenStart(j: Journal) {
 	const step = j.request?.newProject ? j.plan.steps[j.cursor] : undefined;
-	return step?.type === "deploy" ? deploymentBytes(step).needsApply
-		: step?.type === "patch" && step.format === "policy" && checkedPatch(step, j.intent === j.cursor)?.side === "before";
+	if (step?.type === "deploy") return deploymentBytes(step).needsApply;
+	if (step?.type !== "patch" || step.format !== "policy") return false;
+	// An expired start can never install the list, even if a later writer put back the original text.
+	return !patchHasPublished(j, step, j.cursor) || checkedPatch(step, j.intent === j.cursor)?.side === "before";
 }
 
 function recoveryView(ctx: LocalState, j: Journal) {
@@ -999,10 +1022,16 @@ function holdReferenceConflict(ctx: LocalState, j: Journal, hold: Extract<Step, 
 }
 
 function checkCreatedFolders(ctx: LocalState, j: Journal) {
-	if (!j.plan.steps.some(step => step.type === "hold-folders")) return;
 	const patch = j.plan.steps.findIndex(step => step.type === "patch" && step.format === "policy");
 	const policy = j.plan.steps[patch];
-	if (patch >= j.cursor && policy.type === "patch") checkedPatch(policy, j.intent === patch);
+	if (patch >= j.cursor && policy.type === "patch") {
+		const checked = checkedPatch(policy, j.intent === patch);
+		if (j.phase === "planned" && checked) {
+			// Save the choices with the intent, before even the first folder moves.
+			policy.edits = checked.owned;
+			policy.choicesRecorded = true;
+		}
+	}
 	const next = j.plan.steps[j.cursor];
 	if (patch < j.cursor && next?.type === "deploy") deploymentBytes(next);
 	for (const [index, step] of j.plan.steps.entries()) {

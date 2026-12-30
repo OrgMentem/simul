@@ -24,9 +24,9 @@ function choiceFolder(key: string) {
 	return key.startsWith("repo-in:") ? key.slice(8) : key.startsWith("repo-out:") ? key.slice(9) : null;
 }
 
-function operands(raw: Raw, from: string, to: string, knownKeys: PolicyKeys, names: Set<string>, records: ReadonlySet<string>,
+function operands(raw: Raw, from: string, to: string, h: string, knownKeys: PolicyKeys, names: Set<string>, records: ReadonlySet<string>,
 	captureOtherChoices?: Raw): SphereOperands {
-	const h = home(), placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
+	const placements: SphereOperands["placements"] = Object.create(null), folders: SphereOperands["folders"] = Object.create(null);
 	const projects: Record<string, unknown> = Object.create(null);
 	for (const [field, out] of [["placements", placements], ["projects", projects]] as const) {
 		const entries = raw[field];
@@ -334,9 +334,9 @@ export function sphereChange(from: string, to: string, budget: Budget, ctx: Loca
 			} };
 		}
 		const otherChoices: Raw = Object.create(null);
-		const expected = operands(raw, from, to, known, names, records, otherChoices);
+		const expected = operands(raw, from, to, h, known, names, records, otherChoices);
 		known.otherChoices = otherChoices;
-		const desired = operands(nextRaw, from, to, known, names, records);
+		const desired = operands(nextRaw, from, to, h, known, names, records);
 		const writesPolicy = movedKeys.size || movedChoices || movedProjects.size || names.size || records.size || kitMoving || bundlePaths.length;
 		if (writesPolicy && raw.owner !== "tools") conflict = `${file} has owner "hand"; programs do not write it`;
 		const parents = moveParents(from, to);
@@ -517,12 +517,11 @@ export function patchMovePolicy(raw: Raw, change: SpheresChange, from: string, t
 		}
 	}
 	if (change.kit?.root && isMap(raw.editors) && isMap(raw.editors.simul)) raw.editors.simul.kit_folder = change.desired.kit_folder;
-	return prepareBasedOn(null, raw);
+	return prepareBasedOn(null, raw, "stored", { home: h });
 }
 
 /** A rule or bundle left under `from` can come from an outside save in an entry the plan did not cover. */
-function leftBehind(raw: Raw, from: string, to: string): boolean {
-	const h = home();
+function leftBehind(raw: Raw, from: string, to: string, h: string): boolean {
 	// A bundle or a logo can keep another path to the folder on purpose: only its text counts.
 	const relocate = (value: string) => relocatedPath(value, from, to, h);
 	const moved = (value: unknown) => typeof value === "string" && relocate(value) !== value;
@@ -530,7 +529,8 @@ function leftBehind(raw: Raw, from: string, to: string): boolean {
 	return array(raw.spheres).some(sphere => isMap(sphere) && (folder(sphere.projects_folder) || moved(sphere.logo)
 			|| array(sphere.bundles).some(moved) || array(sphere.auto_adds).some(add => isMap(add) && add.kind === "folder" && folder(add.value))))
 		|| (isMap(raw.placements) && Object.keys(raw.placements).some(folder))
-		|| (isMap(raw.projects) && Object.values(raw.projects).some(entry => isMap(entry) && array(entry.bundles).some(moved)))
+		|| (isMap(raw.projects) && Object.entries(raw.projects).some(([key, entry]) =>
+			folder(key) || isMap(entry) && array(entry.bundles).some(moved)))
 		|| Object.values(basedOn(raw) ?? {}).some(link => isMap(link) && isMap(link.overrides) && isMap(link.overrides.bundles)
 			&& Object.values(link.overrides.bundles).some(list => array(list).some(moved)))
 		|| Object.values(bundleSources(raw) ?? {}).some(roles => !equal(roles, relocateBundleRoles(array(roles), relocate)));
@@ -541,7 +541,7 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		/** Whether the planned policy bytes went before this step wrote them: a save from outside. */
 		arrived(file: string): boolean;
 		/** False: the file no longer holds `base`, and nothing was written. */
-		publish(file: string, raw: Raw, base: string): boolean; finish(file: string): void }) {
+		publish(file: string, raw: Raw, base: string): boolean; finish(file: string): void }, h = home()) {
 	const file = at(change.target.path);
 	const sides = [change.expected, change.desired];
 	const knownKeys = { placements: new Set(sides.flatMap(side => Object.keys(side.placements))),
@@ -560,7 +560,8 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 		// A save from outside between the read and the write: make the change again on the new text.
 		for (let attempt = 0; attempt < 5; attempt++) {
 			// The whole file can differ from the plan: the operands below decide.
-			const outside = kit?.arrived(file);
+			// An unfenced repair has no evidence that rules outside its planned fields stayed put.
+			const outside = !kit || kit.arrived(file);
 			if (change.kit?.readOnlyPolicy && !outside) { kit!.finish(file); return; }
 			const current = kit ? text(file) : fs.readFileSync(file);
 			const source = current?.toString();
@@ -576,10 +577,10 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 				throw new Error(`${file} is not a version 2 spheres file`);
 			const twice = (kit || change.conflict || raw.owner !== "tools") && duplicateKey(source);
 			if (twice) throw new Error(`${file}: ${twice}`);
-			const actual = operands(raw, from, to, knownKeys, names, records);
+			const actual = operands(raw, from, to, h, knownKeys, names, records);
 			const matches = equal(actual, change.desired);
 			if (matches && !patchBundlePaths(raw, change)) {
-				if ((outside || change.conflict || raw.owner !== "tools") && leftBehind(raw, from, to))
+				if ((outside || change.conflict || raw.owner !== "tools") && leftBehind(raw, from, to, h))
 					throw new Error(change.conflict ?? `${file} has different placement or folder rules`);
 				kit?.finish(file);
 				return;
@@ -589,12 +590,12 @@ export function applySpheres(change: SpheresChange, from: string, to: string, at
 			if (raw.owner !== "tools") throw new Error(`${file} must have the tools owner`);
 			if (!matches && !equal(actual, change.expected)) throw new Error(`${file} has different placement or folder rules`);
 			refuseNotPlain(file, lstat(file) ?? null);
-			const next = matches ? prepareBasedOn(null, raw) : patchMovePolicy(raw, change, from, to, home());
-			if (outside && leftBehind(next, from, to)) throw new Error(`${file} has different placement or folder rules`);
+			const next = matches ? prepareBasedOn(null, raw, "stored", { home: h }) : patchMovePolicy(raw, change, from, to, h);
+			if (outside && leftBehind(next, from, to, h)) throw new Error(`${file} has different placement or folder rules`);
 			if (change.drops.length) {
-				const policy = canonicalSpheresFile(spheresFileFrom({ ...next, placements: {} }, home()));
+				const policy = canonicalSpheresFile(spheresFileFrom({ ...next, placements: {} }, h));
 				for (const drop of change.drops) {
-					if (which([drop.path], policy, home()).in_sphere !== drop.sphere)
+					if (which([drop.path], policy, h).in_sphere !== drop.sphere)
 						throw new Error(`${drop.path} no longer has the planned display sphere`);
 				}
 			}

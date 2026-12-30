@@ -6,7 +6,7 @@ import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
 import type { LinkChange } from "../move/common";
 import { document } from "./engine/fields";
-import { hash, matches, readText, refuse, stat, under, type NodeEvidence } from "./engine/disk";
+import { hash, matches, readText, refuse, sameNode, stat, under, type NodeEvidence } from "./engine/disk";
 import type { Step } from "./engine/steps";
 import { entries, journalPath, load, save, type Journal } from "./journal";
 import type { LocalState } from "./owners/index";
@@ -436,6 +436,10 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 					if (step.nextDigest) step.nextDigest = digests.get(step.nextDigest) ?? step.nextDigest;
 					if (step.templateDigest) step.templateDigest = digests.get(step.templateDigest) ?? step.templateDigest;
 					if (movedPolicy && matches(step.staged ?? null, movedPolicy.before)) step.staged = movedPolicy.after;
+					if (movedPolicy && sameNode(step.removing, movedPolicy.before)) {
+						const { dev, ino, birth } = movedPolicy.after;
+						step.removing = { dev, ino, birth };
+					}
 					if (collision) step.unsafe = `${collision}. Edit the spheres file by hand.`;
 				}
 				for (const deploy of [step.deploy, step.sourceRollback]) if (deploy) {

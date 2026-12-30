@@ -243,7 +243,7 @@ function Keys.kit_undo(view, fault, records, key, applied)
 	local moves = view.records or {}
 	local function follow(r)
 		if not (r and r.disk and r.disk.outcome == "success") then return false end
-		local dest = move_key(key, r.from, r.to)
+		local dest = move_key(key, r.from, (r.plan and r.plan.to) or r.to)
 		if not dest then return false end
 		key = dest
 		return true
@@ -264,11 +264,13 @@ end
 
 function Keys.kit(api, r)
 	local issues = {}
+	-- Kit scans items at the physical destination in the repaired spheres file.
+	local to = (r.plan and r.plan.to) or r.to
 	for _, key in { "kit_reviewed_v1", "kit_faults_left_v1" } do
 		local records = Packed.raw(api, key)
 		if type(records) ~= "table" then continue end
 		local move_key = if key == "kit_faults_left_v1" then fault_key else Keys.path
-		local moved = rekey(records, r.from, r.to, issues, "a Kit review choice", nil, move_key)
+		local moved = rekey(records, r.from, to, issues, "a Kit review choice", nil, move_key)
 		if moved then
 			-- Older records have only the stamp. Move any identity with it.
 			local ids = records["~ids"]
@@ -277,7 +279,7 @@ function Keys.kit(api, r)
 				for old in records do
 					local id = ids[old]
 					if old == "~ids" or type(id) ~= "number" then continue end
-					local dest = if moved[old] == nil then move_key(old, r.from, r.to) else old
+					local dest = if moved[old] == nil then move_key(old, r.from, to) else old
 					next_ids[dest] = id
 				end
 				moved["~ids"] = next_ids

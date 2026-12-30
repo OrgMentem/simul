@@ -56,6 +56,20 @@ function Drawer.missed(roster: any, pane: number)
 	end
 end
 
+-- Two taps can come from the draw before the first pick made a store.
+-- The store checks the pane's field and option numbers when it reads
+-- them. Accept that draw only on the store's copy of that very tab.
+local function same_field(roster: any, agent: C.Agent, dialog: C.Dialog, live: C.Live, stamp: string?): boolean
+	if stamp == AskKeys.field_id(agent, dialog, live) then return true end
+	local store = if dialog.form ~= nil and roster.forms ~= nil then roster.forms[agent.pane] else nil
+	local truth = if store ~= nil and store.key == dialog.form then store.truth else nil
+	local before = if truth ~= nil then truth.live else nil
+	local root = C.ask_id(truth)
+	return before ~= nil and before.form == true and live.form == true and live.step == "question" and before.step == live.step
+		and before.at == live.at and before.of == live.of and root ~= nil and root == C.ask_id(dialog)
+		and stamp == AskKeys.field_id(agent, truth, before)
+end
+
 -- Check before committing any open field: even the last render's paths may
 -- still name a different question. Only a drawer requires an open card.
 function Drawer.current_field(roster: any, pane: number, stamp: string?, drawer: boolean): boolean
@@ -63,7 +77,16 @@ function Drawer.current_field(roster: any, pane: number, stamp: string?, drawer:
 	if agent == nil or (drawer and not C.card_on_screen(roster.ui, pane)) then return false end
 	local dialog, live = Model.live(agent)
 	return dialog ~= nil and live ~= nil and (not drawer or not VDrawer.question_folded(roster.ui, pane, dialog, live))
-		and stamp == AskKeys.field_id(dialog, live)
+		and same_field(roster, agent, dialog, live, stamp)
+end
+
+-- A drawer button and the card's own Go use the same form stamp. Cancel
+-- also works on a folded drawer, unlike a tap on a field.
+function Drawer.current_button(roster: any, agent: C.Agent, dialog: C.Dialog?, live: C.Live?, drawn: string): boolean
+	if dialog ~= nil and live ~= nil and (if live.form then same_field(roster, agent, dialog, live, drawn)
+		else drawn == AskKeys.id(dialog, live)) then return true end
+	(hooks :: Hooks).notice(roster, STALE)
+	return false
 end
 
 -- omp's drawer keeps typed text where it is: a field of the card's own that is
@@ -263,18 +286,14 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 	if deck_ask ~= nil and (live == nil or live.deck == nil or ask ~= deck_ask) then
 		return true
 	end
-	-- A plain drawer's Next, Submit and Cancel name their question
-	-- (`<pane>:<AskKeys.id>`): a tap drawn for an earlier one answers nothing.
-	local named = string.match(value or "", "^%d+:(%x+%-[%x%-]+)$")
-	if named ~= nil and (dialog == nil or live == nil or named ~= AskKeys.id(dialog, live)) then
-		h.notice(roster, STALE)
-		return true
-	end
-	-- A form's name its ask (`<pane>:ask:<root id>`).
-	local form_ask = string.match(value or "", "^%d+:ask:(.+)$")
-	if form_ask ~= nil and (form_ask ~= ask or live == nil or not live.form) then
-		h.notice(roster, STALE)
-		return true
+	if deck_ask == nil and (act == "drawer-next" or act == "drawer-submit" or act == "drawer-cancel") then
+		local drawn = string.match(value or "", "^%d+:(.+)$")
+		if drawn ~= nil then
+			if not Drawer.current_button(roster, agent, dialog, live, drawn) then return true end
+			-- Committing a field can reword the form. The forwarded Go is
+			-- now a local action on the tab we just checked.
+			if live ~= nil and live.form then value = tostring(pane) end
+		end
 	end
 	local field = tonumber(string.match(value or "", "^%d+:(%d+)$"))
 	-- Typed text in the card's open field stays: it goes into the answers

@@ -551,7 +551,7 @@ local function view_of(ctx: any, agent: any, mode: string): (View?, Facts?)
 		local held, reason = VCold.recommended(ui, agent.pane)
 		local summary = f.cf.summary
 		return send_view(f, agent.pane, VCold.choice(ui, agent), held, reason,
-			summary ~= nil and VCold.restore_failed(ui, agent.pane, summary.id)), f
+			summary ~= nil and VCold.restore_failed(ui, agent, summary.id)), f
 	end
 	return now_view(f, agent.pane), f
 end

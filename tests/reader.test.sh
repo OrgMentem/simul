@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the transcript reader's shell script (lib/transcript.luau) on real files
+# Runs the transcript reader's shell script (lib/transcript_reader.luau) on real files
 # in a temporary folder: the candidate filter, the byte offset that never passes
 # the last newline, a restart after a shrink or a new file identity, the first
 # read cap, the line cap and the output cap (small caps, so the files stay
@@ -304,6 +304,14 @@ IRCMSG='{"type":"message","id":"entry-4","message":{"role":"custom","customType"
 printf '%s\n' "$IRC" "$IRCBIG" "$IRCLOCAL" "$IRCMSG" > "$f"
 reader "$f" -1 - $big 65536 262144
 check "IRC stubs keep the escaped details id and sender, never the body or an overlong id" 'body_is "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\",\"details\":{\"id\":\"notice:\\\"42\",\"from\":\"412/Helper\"}}" "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\"}" "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\",\"details\":{\"id\":\"note:1\",\"from\":\"Reviewer\"}}" "{\"type\":\"message\",\"message\":{\"role\":\"custom\",\"customType\":\"irc:incoming\",\"details\":{\"id\":\"note:2\",\"from\":\"412\"}}}"'
+
+# The sender is the id in details, not the display label, message text or
+# session entry id. A custom-role message can put details first.
+LOCAL_NOTE='{"type":"custom_message","customType":"irc:incoming","content":"<irc>123/Other</irc>","attribution":"agent","details":{"id":"one","from":"Build.Test","message":"done","fromLabel":"123/Other"},"id":"entry-5"}'
+PEER_NOTE='{"type":"message","id":"entry-6","message":{"details":{"id":"two","fromLabel":"Build.Test","message":"\"from\":\"Build.Test\"","from":"123/Other"},"role":"custom","customType":"irc:incoming"}}'
+printf '%s\n' "$LOCAL_NOTE" "$PEER_NOTE" > "$f"
+reader "$f" -1 - $big 65536 262144
+check "IRC sender comes only from details.from in either message shape" 'body_is "{\"customType\":\"irc:incoming\",\"type\":\"custom_message\",\"details\":{\"id\":\"one\",\"from\":\"Build.Test\"}}" "{\"type\":\"message\",\"message\":{\"role\":\"custom\",\"customType\":\"irc:incoming\",\"details\":{\"id\":\"two\",\"from\":\"123/Other\"}}}"'
 
 # Dispatches keep the JSON-escaped path, never the work copied into both
 # content and details. Two long requests cannot crowd out the user prompt.

@@ -277,16 +277,17 @@ local function awaiting_answer(agent: simul.Agent, facts: C.TurnFacts): boolean
 	if after == nil then return false end
 	local feed = facts.feed
 	if feed == nil then return facts.at <= after end
-	local skew = if facts.remote ~= nil then facts.remote.skew else 0
-	return feed.state ~= "idle" or type(feed.updated_at) ~= "number" or feed.updated_at + skew < after + 1
+	-- The host half already puts a remote feed's updated_at on this clock.
+	return feed.state ~= "idle" or type(feed.updated_at) ~= "number" or feed.updated_at < after + 1
 end
 
 -- Whether `facts` belong to the agent's idle spell: their turn was written at
--- most TURN_SLACK seconds before the spell began. An older turn's reason and
--- text do not apply.
+-- most TURN_SLACK seconds before the spell began. The feed can still hold
+-- the previous turn's reply after a new prompt, even within that slack.
 local function of_spell(agent: simul.Agent, facts: C.TurnFacts?): boolean
 	local written = if facts ~= nil then facts.turn_at else nil
-	return type(written) == "number" and written >= agent.since - TURN_SLACK
+	return facts ~= nil and type(written) == "number" and written >= agent.since - TURN_SLACK
+		and (facts.turn_started == nil or written >= facts.turn_started)
 end
 
 -- `message` is the start of the agent's last message, `prev` what the pane's
@@ -393,8 +394,7 @@ local function derive(agent: simul.Agent, facts: C.TurnFacts?, message: string?,
 	local failed: number? = nil
 	local failure: string? = nil
 	local written = if facts ~= nil then facts.turn_at else nil
-	if facts ~= nil and of_spell(agent, facts) and type(written) == "number"
-		and (facts.turn_started == nil or written >= facts.turn_started) then
+	if facts ~= nil and of_spell(agent, facts) then
 		if facts.stop == "aborted" then
 			interrupted = written
 		elseif facts.stop == "error" then
@@ -507,8 +507,7 @@ local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?,
 	end
 	-- `result` is missing when no window got the turn's `agent_finished`: its
 	-- stop says the same (the guard of `derive`'s "Failed" block).
-	if agent.result == "failed" or (facts ~= nil and facts.stop == "error" and of_spell(agent, facts)
-		and (facts.turn_started == nil or (facts.turn_at :: number) >= facts.turn_started)) then
+	if agent.result == "failed" or (facts ~= nil and facts.stop == "error" and of_spell(agent, facts)) then
 		return { kind = "failed", source = "signal", open_todos = open }
 	elseif agent.link_reason and not unlinked then
 		return agent.link_reason
@@ -815,7 +814,6 @@ function WModel.build(input: Input): C.List?
 			row.spheres = input.spheres[agent.pane] or {}
 			if input.sphere_locals == nil or input.sphere_locals[agent.pane] == true then row.sphere_local = true end
 		end
-		if facts and facts.reason and facts.reason.kind == "awaits" then row.reason = facts.reason end
 		-- The final message's whole length, from the feed (quick actions' `long`).
 		local feed_last = if facts ~= nil and type(facts.feed) == "table" and type(facts.feed.turn) == "table" then facts.feed.turn.last else nil
 		if type(feed_last) == "table" and type(feed_last.final_chars) == "number" and feed_last.final_chars >= 0 then
@@ -877,11 +875,14 @@ function WModel.build(input: Input): C.List?
 			-- What omp runs before this agent's next send once its cache is
 			-- cold: its own plan's cold step, at or above its threshold
 			-- (lib/compact_sheet.luau); none for a model whose cache never
-			-- expires. Unknown without the feed's token count (the sheet
-			-- then reads the window's settings against the meter).
-			row.cold_plan = if settings == nil or plan == nil or row.context_tokens == nil then nil
-				elseif settings.enabled and settings.threshold > 0 and (row.context_tokens or 0) >= settings.threshold and not plan.persistent then plan.cold
-				else {}
+			-- expires. Only an unknown step falls back to the window's
+			-- settings and meter: a known "none" stays none.
+			row.cold_plan = if settings == nil then nil
+				elseif not settings.enabled or settings.threshold <= 0
+					or (row.context_tokens ~= nil and row.context_tokens < settings.threshold)
+					or (plan ~= nil and (plan.persistent or #plan.cold == 0)) then {}
+				elseif plan == nil or row.context_tokens == nil then nil
+				else plan.cold
 			if agent.remote == nil and (idle_settings == nil or (idle_settings.order == nil and settings ~= nil and settings.order ~= nil)) then
 				idle_settings = settings
 			end
@@ -941,6 +942,7 @@ function WModel.build(input: Input): C.List?
 		end
 		-- How the turn itself ended: what a message left open is not that.
 		row.turn_reason = (if row.reason ~= nil and row.reason ~= agent.link_reason then row.reason else reason_of(agent, facts, nil, nil, true)).kind
+		if lane ~= "needs" and row.turn_reason == "awaits" and facts ~= nil then row.reason = facts.reason end
 		if agent.state == "waiting_input" then
 			row.dialog = live or d.dialog
 			-- A prompt without a readable dialog can still have a question in
@@ -1344,7 +1346,11 @@ function WModel.merge(own: C.List, remotes: { C.List }, now: number, ledger: any
 	for _, a in agents do
 		a.lane = placed[a.pane].lane
 		-- A failed turn stays the reason (as `reason_of` ranks it).
-		if placed[a.pane].kind and not (a.reason ~= nil and a.reason.kind == "failed") then
+		if placed[a.pane].kind and a.turn_reason == "failed" and a.reason == nil then
+			-- The sender can leave working when the handoff's grace ends.
+			-- It had no needs-you reason in the window that published it.
+			a.reason = { kind = "failed", source = "signal" }
+		elseif placed[a.pane].kind and not (a.reason ~= nil and a.reason.kind == "failed") then
 			local p = placed[a.pane]
 			local target = if p.target then by_pane[p.target] else nil
 			local name = if target then select(2, simul.title_parts(target.title)) or target.title else "Agent"
@@ -1435,13 +1441,15 @@ end
 
 -- Other windows' notes count only panes Tern lists here. The local widget
 -- and status line also count the parked cards this window knows by cache.
-function WModel.summary(list: C.List): (C.Summary, { needs: number, working: number, idle: number })
+-- `parked_in_tab`: the host lists one of our live tabs as parked, so
+-- another window can already have a copy even when we have no parked card.
+function WModel.summary(list: C.List, parked_in_tab: boolean?): (C.Summary, { needs: number, working: number, idle: number })
 	local counts = list.facts.counts
 	local summary: C.Summary = {
 		schema = list.schema, window = list.window, gen = list.gen, at = list.at,
 		needs = counts.needs, working = counts.working, idle = counts.idle,
 	}
-	local copies, parked = false, false
+	local copies, parked = false, parked_in_tab == true
 	for _, agent in list.agents do
 		if agent.unlisted then copies = true
 		elseif agent.parked then parked = true end
@@ -1460,10 +1468,11 @@ function WModel.summary(list: C.List): (C.Summary, { needs: number, working: num
 		if not agent.unlisted then table.insert(rows, row) end
 		if local_rows ~= nil then table.insert(local_rows, row) end
 	end
-	summary.needs, summary.working, summary.idle = 0, 0, 0
-	C.count_rows(summary, rows, view)
 	-- Even without Focus, a receiver can already show our parked pane.
 	if list.focus ~= nil or parked then summary.focus_agents = rows end
+	if list.focus == nil and not copies then return summary, counts end
+	summary.needs, summary.working, summary.idle = 0, 0, 0
+	C.count_rows(summary, rows, view)
 	if local_rows ~= nil then
 		counts = { needs = 0, working = 0, idle = 0 }
 		C.count_rows(counts, local_rows, view)

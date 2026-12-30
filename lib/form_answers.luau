@@ -83,6 +83,7 @@ export type State = {
 	-- The agent's omp session and when its wait began, and whether a list
 	-- lacked its pane since (`sync`).
 	session: string?,
+	feed: string?,
 	since: number?,
 	missed: boolean?,
 	-- A Submit went out: the pane may hold what it sent before a list shows
@@ -724,6 +725,7 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 			entry.unseen = if field.kind == "many" and seen.folded and seen.partial and ticked >= LIMIT.pills then true else nil
 			value.own = seen.own or ""
 			value.other = value.own ~= ""
+			entry.summary = if seen.folded and seen.own ~= nil then true else nil
 			if not seen.folded then
 				table.clear(value.notes)
 				local notes: { [string]: string }? = seen.notes
@@ -745,10 +747,16 @@ local function read_pane(state: State, dialog: C.Dialog, live: C.Live, initial: 
 	return true
 end
 
+-- The transcript parses each form once. Its spec does not change with the
+-- answers, so a redraw need not hash the whole form again.
+local keys: { [Form.Spec]: string } = setmetatable({}, { __mode = "k" }) :: any
+
 -- What tells one form from another: its tabs and their text, and each field's
 -- name, words, context, kind and options (a parse of the same `html` gives the same
 -- key).
 local function key_of(spec: Form.Spec): string
+	local known = keys[spec]
+	if known ~= nil then return known end
 	local parts: { string } = {}
 	local function context(blocks: { Form.Lead }?)
 		for _, block in blocks or {} do
@@ -781,7 +789,9 @@ local function key_of(spec: Form.Spec): string
 		a = (a * 31 + c) % 4294967296
 		b = (b * 131 + c) % 4294967291
 	end
-	return string.format("%08x%08x", a, b)
+	local key = string.format("%08x%08x", a, b)
+	keys[spec] = key
+	return key
 end
 
 -- A store of the form the pane shows (`dialog`, as the list read it), from the
@@ -972,7 +982,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			local mine = state.sent and entry.ch ~= nil and (entry.ch.own ~= nil or (field.kind == "one" and next(entry.ch.picks) ~= nil))
 			local ch = changes_of(entry)
 			local own = if other then change.text else ""
-			local same = entry.known and not mine and own == pane.own
+			local same = entry.known and not mine and not entry.summary and own == pane.own
 			if field.kind == "one" then
 				-- omp cannot clear a radio: a blank takes your change back.
 				table.clear(ch.picks)
@@ -1059,6 +1069,37 @@ function FormAnswers.target(state: State): Target
 		end
 	end
 	return { ask = C.ask_id(state.truth), tabs = tabs, changes = changes }
+end
+
+local function session_of(agent: C.Agent): (string?, string?)
+	local feed = if not agent.guessed then agent.omp_session else nil
+	return agent.exact_session or feed, feed
+end
+
+-- A tap can arrive before the first edit starts a store. Include the form
+-- behind the pane's folded fields, not just the options that fit on screen.
+function FormAnswers.scope(agent: C.Agent, dialog: C.Dialog): (string, string, string)
+	local session, feed = session_of(agent)
+	local spec = if dialog.form == nil then FormAnswers.source_of(agent.pane, dialog) else nil
+	return session or "", feed or "", dialog.form or (if spec ~= nil then key_of(spec) else "")
+end
+
+-- A new wait can reuse the same root and question. Tern and the feed can
+-- report a session switch in either order. Remember the feed too, so its
+-- first change counts even while Tern still names the old session. A missing
+-- name filling in, or a lagging feed catching up, does not end an edit.
+function FormAnswers.bind(held: { since: number?, session: string?, feed: string? }, agent: C.Agent, restoring: boolean?): boolean
+	local session, feed = session_of(agent)
+	if held.feed ~= nil and feed ~= nil and held.feed ~= feed and feed ~= held.session then return false end
+	-- Across a reload there were no intervening looks. Require the saved
+	-- identity, and never write into the block's saved table.
+	if restoring then return held.since == agent.since and held.session == session end
+	if (held.since ~= nil and held.since ~= agent.since)
+		or (held.session ~= nil and session ~= nil and held.session ~= session) then
+		return false
+	end
+	held.since, held.session, held.feed = agent.since, session or held.session, feed or held.feed
+	return true
 end
 
 -- The card shows the store on `agent`'s card now (after a change).
@@ -1150,9 +1191,11 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local shown = if agent ~= nil then agent.dialog else nil
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
-		-- The question could not be read this time: the same wait of the same
-		-- session still asks it (as lib/field.luau `sync` waits).
-		if live == nil and agent ~= nil and agent.state == "waiting_input" and agent.omp_session == state.session and agent.since == state.since then
+		local session = if agent ~= nil then session_of(agent) else nil
+		local known = agent ~= nil and agent.since == state.since and session == state.session
+		local waiting = agent ~= nil and agent.state == "waiting_input" and (not state.missed or known) and FormAnswers.bind(state, agent)
+		-- A look without a readable question cannot end the same wait.
+		if live == nil and waiting then
 			continue
 		end
 		local was, now = C.ask_id(state.truth), C.ask_id(truth)
@@ -1161,9 +1204,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local source = if not state.of_pane then FormAnswers.source_of(pane, truth)
 			elseif live ~= nil and (live.step == "note" or (was ~= nil and was == now and live.fields ~= nil and live.fields[1] ~= nil and live.fields[1].folded)) then state.spec
 			else of_pane(truth, live)
-		local same = live ~= nil
-			-- A session switch can reuse a drawer without a missing list.
-			and (state.session == nil or agent == nil or agent.omp_session == nil or agent.omp_session == state.session)
+		local same = waiting and live ~= nil
 			and (was == nil or now == nil or was == now)
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
@@ -1171,12 +1212,13 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			-- the same id in the same wait of the same session. The pane's own
 			-- form must still show.
 			and (if source ~= nil then source == state.spec or key_of(source) == state.key
-				else not state.of_pane and was ~= nil and was == now and agent ~= nil
-					and state.session ~= nil and agent.omp_session == state.session and agent.since == state.since)
-			-- Back after a list without it: a restarted omp numbers its
-			-- drawers again, so only the same session and wait is the same ask.
-			and (not state.missed or (agent ~= nil and agent.omp_session == state.session and agent.since == state.since))
-		if agent == nil or agent.state ~= "waiting_input" or not same then
+				else not state.of_pane and was ~= nil and was == now and known and session ~= nil)
+		-- Two questions in one reply can share a root and a legend. A
+		-- different option list is not a lost feed: these picks no longer fit.
+		if same and truth ~= nil and live ~= nil and shown == truth and live.step ~= "note" then
+			same = read_pane(state, truth, live, false)
+		end
+		if agent == nil or not same then
 			states[pane] = nil
 			if agent ~= nil and FormAnswers.mine(shown) then
 				agent.dialog = truth
@@ -1184,11 +1226,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			if ended ~= nil then ended(pane, state, agent) end
 			changed = true
 		else
-			if truth ~= nil and live ~= nil and shown == truth then
-				read_pane(state, truth, live, false)
-			end
-			state.truth = truth
-			state.session, state.since, state.missed = agent.omp_session or state.session, agent.since, nil
+			state.truth, state.missed = truth, nil
 			agent.dialog = FormAnswers.dialog(state)
 		end
 	end
@@ -1221,7 +1259,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		local agent = find(list, pane)
 		local answer = if sent ~= nil then sent[tostring(pane)] else nil
 		local session, since = state.session, state.since
-		if agent ~= nil then session, since = session or agent.omp_session, since or agent.since end
+		if agent ~= nil then session, since = session or session_of(agent), since or agent.since end
 		if since == nil or (answer ~= nil and answer.done and (answer.ask == nil or answer.ask == C.ask_id(state.truth))) then continue end
 		local edits: { any } = {}
 		for fi, field in state.spec.fields do
@@ -1239,7 +1277,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			-- still knows them.
 			local cancel = if cancels ~= nil and state.sent_id ~= nil then cancels[state.sent_id] else nil
 			table.insert(out, {
-				pane = pane, key = state.key, ask = C.ask_id(state.truth), asks = 2, session = session, since = since,
+				pane = pane, key = state.key, ask = C.ask_id(state.truth), asks = 2, session = session, feed = state.feed, since = since,
 				tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures, of_pane = state.of_pane,
 				unsure = if (state.sent_id ~= nil and cancel == nil) or state.unsure then true else nil,
 				cancel_id = if cancel ~= nil then cancel.id else nil,
@@ -1291,7 +1329,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			if gone(item.pane) then over(item, nil) else table.insert(left, item) end
 			continue
 		end
-		if agent.state ~= "waiting_input" or agent.omp_session ~= item.session or agent.since ~= item.since then
+		if agent.state ~= "waiting_input" or not FormAnswers.bind(item, agent, true) then
 			over(item, agent)
 			continue
 		end
@@ -1359,7 +1397,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			drop_disabled(field, entry)
 			update_review(state, edit.f)
 		end
-		state.session, state.since, state.sent = item.session, item.since, item.sent == true or nil
+		state.session, state.feed, state.since, state.sent = item.session, item.feed, item.since, item.sent == true or nil
 		state.unsure = item.unsure == true or nil
 		state.of_pane = item.of_pane == true or nil
 		if type(item.pictures) == "table" then (state :: any).pictures = item.pictures end

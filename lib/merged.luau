@@ -27,6 +27,17 @@ local function queue_changed(list: C.List, now: number): boolean
 	return false
 end
 
+-- A reader can cross a message boundary before the holder's next poll.
+local function messages_changed(times: { number }, built: number, now: number): boolean
+	if now == built then return false end
+	for _, at in times do
+		if type(at) ~= "number" or Links.fresh(at, now) ~= Links.fresh(at, built) or Links.expired(at, now) ~= Links.expired(at, built) then
+			return true
+		end
+	end
+	return false
+end
+
 -- Every target gets its own merge: places, background sessions, duplicate-pane
 -- precedence and remote action routes must stay relative to that target.
 -- Unchanged inputs reuse the previous result, including its revision, until a
@@ -51,12 +62,7 @@ function M.build(previous: Snapshot?, owner: string, lists: { C.List }, now: num
 	end
 	if not changed then
 		local held = previous :: Snapshot
-		for _, at in held.times do
-			if Links.fresh(at, now) ~= Links.fresh(at, held.at) or Links.expired(at, now) ~= Links.expired(at, held.at) then
-				changed = true
-				break
-			end
-		end
+		changed = messages_changed(held.times, held.at, now)
 		if not changed and #lists > 1 and now ~= held.at then
 			for _, view in held.windows do
 				if queue_changed(view.list, now) then
@@ -99,7 +105,8 @@ function M.select(raw: any, lease: simul.Lease?, own: C.List, now: number, ledge
 		return nil
 	end
 	local held = lease :: simul.Lease
-	if raw.owner ~= held.owner or raw.rev ~= held.rev or type(raw.windows) ~= "table" or not Kv.equal(raw.ledger, ledger) then
+	if raw.owner ~= held.owner or raw.rev ~= held.rev or type(raw.windows) ~= "table" or not Kv.equal(raw.ledger, ledger)
+		or type(raw.at) ~= "number" or type(raw.times) ~= "table" or messages_changed(raw.times, raw.at, now) then
 		return nil
 	end
 	local view = raw.windows[own.window]

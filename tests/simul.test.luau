@@ -1175,6 +1175,13 @@ do
 	local dated = cache.observe({ turn(nil, "anthropic", "m", 10, 0, nil, "2000-01-01T00:00:00.302Z") })
 	check("without a message time the entry's own time is used", dated ~= nil and math.abs(dated.at - 946684800.302) < 0.001)
 	check("iso reads UTC times", cache.iso("1970-01-01T00:00:01Z") == 1 and cache.iso("2000-02-29T12:00:00Z") == 951825600 and cache.iso("soon") == nil and cache.iso(5) == nil)
+	check("an invalid clock cannot roll over into another cache deadline", cache.iso("2001-02-29T12:00:00Z") == nil
+		and cache.iso("2000-01-01T24:00:00Z") == nil and cache.iso("2000-01-01T00:00:00302Z") == nil)
+	local undated = turn(nil, "anthropic", "m", 0, 5, { ephemeral5m = 5 })
+	local older = turn(1e12, "anthropic", "m", 10, 5, { ephemeral1h = 5 })
+	check("a cache use with no clock cannot show the preceding hour-long deadline", cache.observe({ older, undated }) == nil)
+	local next_dated = cache.observe({ older, undated, turn(1e12 + 10000, "anthropic", "m", 5, 0, nil) })
+	check("the next request uses the latest measurement even without its clock", next_dated ~= nil and next_dated.ttl == 300)
 
 	-- A reset after the last turn drops the cache.
 	local base = turn(1e12, "anthropic", "claude-opus-5-5", 100, 20, { ephemeral1h = 20 })
@@ -1281,6 +1288,12 @@ do
 	local row: { [string]: any } = { [input] = { type = "message", id = "input", message = { role = "user" } }, [warmed] = early, [answer] = finished }
 	local overlapping = cache.observe(cache.entries(table.concat({ input, warmed, answer }, "\n"), false, function(line) return row[line] end, 1))
 	check("the bounded tail keeps a refresh that completed before its one retained reply", overlapping ~= nil and state(overlapping).left == 260)
+	local empty_tip = '{"type":"model_usage","id":"early","parentId":"a","activeLeafId":null,"cacheRefresh":{"hit":true}}'
+	local detached = table.clone(early)
+	detached.parentId = "a"
+	by_line[empty_tip] = detached
+	check("an off-leaf hit on an empty branch cannot revive its old parent", cache.observe(cache.entries(
+		lines[1] .. "\n" .. empty_tip, false, function(line) return by_line[line] end, 1)) == nil)
 end
 
 -- cache.rule: sourced lifetimes by provider and model.
@@ -1290,6 +1303,8 @@ do
 	check("OpenAI GPT-5.6 and later have 30 minutes", cache.rule("openai-codex", "gpt-5.6-sol").ttl == 1800 and cache.rule("openai", "gpt-6.1-sol").ttl == 1800 and cache.rule("openai-codex", "gpt-6-astra").ttl == 1800)
 	check("older OpenAI models have five minutes", cache.rule("openai", "gpt-5.5").ttl == 300 and cache.rule("openai", "gpt-4o").ttl == 300)
 	check("an OpenAI name that does not parse takes the shorter lifetime", cache.rule("openai", "codex-mini").ttl == 300 and cache.rule("openai", "o3").ttl == 300)
+	check("a fragment of a GPT version does not buy a longer lifetime", cache.rule("openai", "other-gpt-6").ttl == 300
+		and cache.rule("openai", "gpt-5.6x").ttl == 300 and cache.rule("openai", "gpt-6:high").ttl == 1800)
 	check("Google has a reported three minutes", cache.rule("google", "gemini-3").ttl == 180 and cache.rule("google-vertex", "gemini-3").confidence == "reported")
 	check("OpenRouter is the vendor in the model id", cache.rule("openrouter", "anthropic/claude-opus-5").ttl == 300 and cache.rule("openrouter", "openai/gpt-5.6-sol").ttl == 1800 and cache.rule("openrouter", "x-ai/grok-4") == nil and cache.rule("openrouter", "mystery") == nil)
 	check("a provider with no documented lifetime has no rule", cache.rule("muse-code", "muse-spark-1.3") == nil and cache.rule("commandcode", "meta/x") == nil and cache.rule(nil, nil) == nil)
@@ -1410,6 +1425,8 @@ do
 		return if cwd == "/tmp/app" or cwd == "/private/tmp/app" then "/s/app.jsonl" else nil
 	end)
 	check("two spellings of one folder are ambiguous", spelled[1].via == "ambiguous" and spelled[2].via == "ambiguous" and spelled[1].path == nil)
+	local alias = cache.fallback({ { pane = 1, cwd = "/a" } }, { [2] = "/private/tmp/s/a.jsonl" }, function() return "/tmp/s/a.jsonl" end)
+	check("an exact link owns the transcript under either spelling", alias[1].via == "ambiguous" and alias[1].path == nil)
 	-- What the window does with such a match: unknown, so amber and never red.
 	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }
 	local links = cache.links({ panes = { ["1"] = { via = "ambiguous", checked = 6000 } } })

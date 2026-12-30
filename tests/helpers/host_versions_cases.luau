@@ -40,7 +40,7 @@ function Cases.run()
 	-- What `tern inspect` answers: nil for a look that fails.
 	local inspected: string? = nil
 	-- The version look: it can fail, or give a pane no `tern process` answer.
-	local broken, silent = false, false
+	local broken, silent, cut = false, false, false
 	local hold, held = false, nil
 	local pid = 111
 	H.tern.process.run = function(argv, _opts, callback)
@@ -51,6 +51,7 @@ function Cases.run()
 			if broken then status = 1 end
 			out = "@@ latest omp/19.9.0\n"
 			for i = 7, #argv do
+				if cut then break end
 				out ..= "@@ " .. argv[i] .. if silent then " \n" else ' {"foreground":{"pid":' .. pid .. ',"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
 			end
 			if hold then
@@ -61,6 +62,8 @@ function Cases.run()
 		if callback then callback({ status = status, stdout = out, stderr = "" }, H.cx) end
 	end
 	local Store = require("../../lib/store")
+	local C = require("../../lib/contracts")
+	Store.set(H.tern, C.TURNS_KEY, { schema = C.SCHEMA, at = 1, panes = { ["17"] = { at = 1, text = "Closed" } } })
 	local stored = { pid = 90, version = "19.8.0", argv = { "omp" }, cwd = "/w/app" }
 	Store.set(H.tern, "versions", { v = 1, panes = { ["7"] = stored, ["8"] = stored }, at = 1 })
 	local host = require("../../host")
@@ -74,6 +77,7 @@ function Cases.run()
 	end
 	local panes = look()
 	check("a failed look keeps the stored versions", panes["7"] ~= nil and panes["8"] ~= nil)
+	check("no live turns clears the last closed pane after reload", next(Store.get(H.tern, C.TURNS_KEY).panes) == nil)
 	inspected = '{"panes":[]}'
 	panes = look()
 	check("a look that leaves a pane out keeps its version", panes["7"] ~= nil and panes["8"] ~= nil)
@@ -118,7 +122,27 @@ function Cases.run()
 	H.clock += 2000
 	host.tick()
 	check("a late failure does not delay the new command's process check", Store.get(H.tern, "versions").panes["7"].pid == 222)
+	hold, pid = true, 333
+	H.values.versions_request = H.clock
+	tick()
+	events.command_started({ pane = 7 }, H.cx)
+	held()
+	check("a result for the previous command cannot replace the launch", Store.get(H.tern, "versions").panes["7"].pid == 222)
+	hold, cut, pid = false, true, 444
+	H.clock += 2000
+	host.tick()
+	check("a missing process line keeps the last launch", Store.get(H.tern, "versions").panes["7"].pid == 222)
+	cut = false
+	for _ = 1, 3 do tick() end
+	check("a missing process line gets a retry without a window request", Store.get(H.tern, "versions").panes["7"].pid == 444)
+	hold, pid = true, 555
+	H.values.versions_request = H.clock
+	tick()
 	inspected = '{"panes":[{"pane":7,"program":"claude"}]}'
+	tick()
+	held()
+	check("a late success cannot restore an omp that quit", Store.get(H.tern, "versions").panes["7"] == nil)
+	hold = false
 	panes = look()
 	check("an omp that quit for another agent in its pane loses its version", panes["7"] == nil, encode(panes))
 end

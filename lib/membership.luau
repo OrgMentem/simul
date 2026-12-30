@@ -101,6 +101,9 @@ function Membership.of(agents: { any }, io: any?, locals: { [number]: boolean }?
 				for _, sphere in reg.spheres do
 					if sphere.name == name then table.insert(names, name); break end
 				end
+				-- Only the first name can be the display sphere. An unknown
+				-- one means Other, even if a later name exists here.
+				if #names == 0 then break end
 			end
 			spheres[agent.pane] = names
 		else

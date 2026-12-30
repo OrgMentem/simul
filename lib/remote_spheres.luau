@@ -35,9 +35,11 @@ function Remote.answer(folders: any): any
 		if #rows >= Remote.FOLDERS then break end
 		table.insert(rows, { pane = i, cwd = if folder_ok(path) then path else "" })
 	end
-	local view = Store.view(Store.io(), {}, home)
+	local io = Store.io()
+	local view = Store.view(io, {}, home)
+	local misses = io.facts_fs.misses
 	local snapshot = Membership.of(rows, nil, nil, view, home)
-	local pending = view.link_pending == true or Membership.waiting()
+	local pending = view.link_pending == true or Membership.waiting() or io.facts_fs.misses ~= misses
 	-- This also starts the look at the links that `paths` names.
 	Membership.folders(snapshot, {}, {}, function(): string? return nil end)
 	local spheres: { any } = {}
@@ -49,14 +51,17 @@ end
 
 -- `from`: how many folders the last requests of this round asked for already;
 -- `answers`: whether its last request got an answer.
-type Host = { id: any?, due: number, busy_until: number, from: number, answers: boolean, folders: { [string]: { string } } }
+type Host = { id: any?, due: number, busy_until: number, generation: number, from: number, answers: boolean, folders: { [string]: { string } } }
+-- Already asked, but no answer yet. Do not put it ahead of every new folder again.
+local UNKNOWN: { string } = {}
 local hosts: { [string]: Host } = {}
 local shown: { [number]: Host } = {}
 
 -- The spheres of an agent on another host by name, nil while they are unknown.
 function Remote.names(pane: number, cwd: string?): { string }?
 	local host = shown[pane]
-	return if host ~= nil and cwd ~= nil then host.folders[cwd] else nil
+	local names = if host ~= nil and cwd ~= nil then host.folders[cwd] else nil
+	return if names ~= UNKNOWN then names else nil
 end
 
 local function take(host: Host, asked: { string }, answer: any): boolean
@@ -67,7 +72,17 @@ local function take(host: Host, asked: { string }, answer: any): boolean
 			if type(name) == "string" and name ~= "" and #name <= 200 then table.insert(names, name) end
 		end
 		-- An unfinished answer never takes a sphere away.
-		if #names > 0 or answer.pending ~= true then host.folders[cwd] = names end
+		if answer.pending == true then
+			local previous = host.folders[cwd]
+			if #names == 0 then
+				host.folders[cwd] = previous or UNKNOWN
+				continue
+			end
+			for _, name in previous or UNKNOWN do
+				if not table.find(names, name) then table.insert(names, name) end
+			end
+		end
+		host.folders[cwd] = names
 	end
 	return true
 end
@@ -92,18 +107,18 @@ function Remote.step(api: any, cx: any, agents: { any })
 		local host = hosts[key]
 		local cwds: { string } = {}
 		local listed: { [string]: boolean } = {}
-		local new = false
+		local new = 0
 		for _, agent in agents do
 			if not here[agent.pane] or not folder_ok(agent.cwd) then continue end
 			if host == nil then
-				host = { due = 0, busy_until = 0, from = 0, answers = false, folders = {} }
+				host = { due = 0, busy_until = 0, generation = 0, from = 0, answers = false, folders = {} }
 				hosts[key] = host
 			end
 			panes[agent.pane] = host
 			if not listed[agent.cwd] then
 				listed[agent.cwd] = true
 				table.insert(cwds, agent.cwd)
-				new = new or host.folders[agent.cwd] == nil
+				if host.folders[agent.cwd] == nil then new += 1 end
 			end
 		end
 		if host == nil or #cwds == 0 then continue end
@@ -113,24 +128,30 @@ function Remote.step(api: any, cx: any, agents: { any })
 		if host.id ~= id then host.id, host.due, host.busy_until, host.from, host.answers = id, 0, 0, 0, false end
 		if id == nil or now < host.busy_until then continue end
 		-- A folder that is new to a host that answers is asked for at once.
-		if now < host.due and not (new and host.answers) then continue end
+		if now < host.due and not (new > 0 and host.answers) then continue end
 		host.busy_until = now + 2 * Remote.SEND_MS
+		host.generation += 1
+		local generation = host.generation
 		-- New folders first; more than one request holds go in turns.
 		table.sort(cwds, function(a: string, b: string): boolean
 			local na, nb = host.folders[a] == nil, host.folders[b] == nil
 			return if na ~= nb then na else a < b
 		end)
-		if new or host.from >= #cwds then host.from = 0 end
-		local asked = table.move(cwds, host.from + 1, math.min(#cwds, host.from + Remote.FOLDERS), 1, {})
-		local last = host.from + #asked >= #cwds
+		-- A batch of new folders changes the sort order. Never apply its
+		-- offset to the next, alphabetically sorted refresh.
+		local priority = new > 0 and #cwds > Remote.FOLDERS
+		if new > 0 or host.from >= #cwds then host.from = 0 end
+		local count = if priority then new else #cwds
+		local asked = table.move(cwds, host.from + 1, math.min(count, host.from + Remote.FOLDERS), 1, {})
+		local last = not priority and host.from + #asked >= #cwds
 		local function done(ok: boolean, pending: boolean?)
 			host.busy_until, host.answers = 0, ok
-			host.from = if ok and not last then host.from + #asked else 0
+			host.from = if ok and not priority and not last then host.from + #asked else 0
 			host.due = api.now() + (if not ok then Remote.MISSING_MS elseif pending or not last then Remote.PENDING_MS else Remote.EVERY_MS)
 		end
 		local sent = pcall(function()
 			cx.hosts:send(id, { op = "remote_spheres", v = Remote.VERSION, folders = asked }, { timeout_ms = Remote.SEND_MS }):next(function(answer: any, err: any)
-				if hosts[key] ~= host or host.id ~= id then return end
+				if hosts[key] ~= host or host.id ~= id or host.generation ~= generation then return end
 				local ok = err == nil and take(host, asked, answer)
 				done(ok, ok and answer.pending == true)
 			end)

@@ -170,6 +170,63 @@ function Cases.run()
 	end).facts
 	assert(ended.cleared == nil, "a reply with text ends the mark")
 
+	-- Deliver callbacks after cancellation as well: the result may already
+	-- have left the gateway by the time the host drops the request.
+	local normal, calls = Gateway.ask, {}
+	local function hold(body, _path, _version, done)
+		local call = { model = body.model, done = done }
+		table.insert(calls, call)
+		return function() call.cancelled = true end
+	end
+	Gateway.ask = hold
+	local function ask(id, text)
+		transcript ..= irc(id) .. assistant(id .. "-final", text)
+		finish(id, "Review this.", id .. "-final", text)
+		return calls[#calls]
+	end
+	local options = "1. Region. Which region?\n2. Time. Which time?\nWhich first?"
+	local pick = { answer = { requests = { { quote = "Which first?", category = 1, answer = "choice", options = { "1. Region", "2. Time" } } } } }
+	local first_call = ask("disable", options)
+	H.values.settings.classify_model = "off"
+	first_call.done(pick)
+	assert(#calls == 1 and host.links()[7].facts.reason.source == "rules", "Off ignores the late result and rules out a second request")
+	H.values.settings.classify_model = "@smol"
+	local old = ask("replace", options)
+	old.done(pick)
+	local recheck = calls[3]
+	assert(recheck ~= nil, "setup: the merged pick needs a second request")
+	H.values.settings.classify_model = "@other"
+	host.tick()
+	local replacement = calls[4]
+	assert(recheck.cancelled and replacement ~= nil and replacement.model == "@other", "a model change replaces a running recheck")
+	recheck.done({ answer = { requests = {} } })
+	assert(host.links()[7].facts.reason == nil, "the old answer cannot settle the new call")
+	replacement.done({ answer = { requests = {} } })
+	assert(host.links()[7].facts.reason.source == "classifier", "the replacement still owns the call")
+	local function working(say)
+		write(function(value)
+			value.state = "working"
+			value.turn = { started_at = now - 30, working = true, say = say, say_at = now - 20,
+				items = {}, hands = {}, steers = {}, answers = {} }
+		end)
+	end
+	working("Which region?")
+	local earlier = calls[5]
+	working("Which time?")
+	assert(earlier.cancelled and #calls == 6, "new text retires the old mid-turn call")
+	local stats = H.values[C.CLASSIFY_STATS_KEY]
+	earlier.done({ answer = { requests = { { quote = "Which region?", category = 1 } } } })
+	assert(H.values[C.CLASSIFY_STATS_KEY] == stats and host.links()[7].facts.midturn == nil, "a stale mid-turn result changes neither the call count nor the card")
+	local cleared_call = ask("clear", "What next?")
+	assert(calls[6].cancelled and #calls == 7, "a finished turn takes the old mid-turn slot")
+	write(function(value)
+		value.turn = { working = false, items = {}, hands = {}, steers = {}, answers = {} }
+	end)
+	cleared_call.done(pick)
+	assert(cleared_call.cancelled and #calls == 7 and host.links()[7].facts.reason == nil, "/clear drops the pending answer")
+	H.values.settings.classify_model, Gateway.ask = "@smol", normal
+	print("ok   host: changes of text, model and conversation retire old classifier calls")
+
 	-- Two panes on one session share the file; a restart into a new pane reads
 	-- its own omp's first write.
 	local stale = write(function(value) value.pane, value.bound_at = 9, now end)
@@ -210,6 +267,20 @@ function Cases.run()
 	assert(hand ~= nil and hand.id == "auto" and #after.facts.handoffs == 1 and after.facts.re_question == false,
 		"a turn keeps the report and the request its feed told of")
 	print("ok   host: a worker's report stays known when its feed ends")
+
+	Gateway.ask = hold
+	local dropped = ask("removed", options)
+	local count = #calls
+	assert(count == 8, "setup: the last pane has a request in flight")
+	H.tern.pane.list = function() return {} end
+	-- Inspect still names the closed pane's exact file.
+	H.clock += 11000
+	host.tick()
+	local before = H.values[C.CLASSIFY_STATS_KEY]
+	dropped.done(pick)
+	assert(dropped.cancelled and host.links()[7] == nil and #calls == count and H.values[C.CLASSIFY_STATS_KEY] == before,
+		"a closed pane frees its slot and ignores a late answer")
+	print("ok   host: a closed pane cannot recheck or record a stale answer")
 end
 
 return Cases

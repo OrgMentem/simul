@@ -51,6 +51,7 @@ export type Look = { since: number?, raw: any, away: boolean? }
 -- nil without a list: a phone has no daemon, and an older host half writes
 -- none. A failed read (`ok` false) takes the last list.
 function Daemon.look(look: Look, ok: boolean, raw: any, shown: { [number]: any }, now: number): (number, { [number]: boolean }?, { [number]: boolean }?)
+	local previous = look.raw
 	if ok then look.raw = raw end
 	local away: { [number]: boolean }? = nil
 	local held: { [number]: boolean }? = nil
@@ -63,7 +64,12 @@ function Daemon.look(look: Look, ok: boolean, raw: any, shown: { [number]: any }
 			panes[pane] = info == nil or info.parked == true
 		end
 	end
-	if look.since == nil or (look.away and away == nil) then look.since = now end
+	-- A restart after a long sleep can leave both lists empty before any
+	-- pane returns. Start track's ordinary grace once, not on every empty
+	-- poll. A window still showing tabs can account for its missing agents.
+	local blank = held ~= nil and next(held) == nil and next(shown) == nil
+		and type(previous) == "table" and type(previous.panes) == "table" and next(previous.panes) ~= nil
+	if look.since == nil or blank or (look.away and away == nil) then look.since = now end
 	look.away = away ~= nil
 	return look.since :: number, away, held
 end

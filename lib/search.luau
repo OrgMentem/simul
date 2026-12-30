@@ -42,9 +42,11 @@ function Search.words(query: string): { string }
 	return words
 end
 
-function Search.matches(words: { string }, title: string, project: string?, cwd: string?): boolean
+function Search.matches(words: { string }, title: string, project: string?, cwd: string?, window: string?): boolean
 	local fields = { string.lower(title), string.lower(project or ""), string.lower(cwd or "") }
 	for _, word in words do
+		-- A window selector is a whole word, not part of the agent's title.
+		if word == window then continue end
 		local found = false
 		for _, field in fields do
 			if string.find(field, word, 1, true) ~= nil then
@@ -81,15 +83,19 @@ end
 -- `keep(cwd)`: whether a closed session's folder is in the spheres in view (nil:
 -- every folder).
 function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?, names: { [string]: string }?, repos: { C.LayerRepo }?): Result?
-	list = Search.Focus.list(list, view, ui)
-	if list == nil or not Search.active(ui) then
+	if not Search.active(ui) then
 		-- A cleared search ends a refusal of the closed sessions that came by themselves.
 		ui.closed_refused = nil
 		return nil
 	end
+	list = Search.Focus.list(list, view, ui)
+	if list == nil then return nil end
 	local words = Search.words(Search.buffer(ui).text)
-	local cards: { [string]: string } = {}
-	local archive_labels: { [string]: string }? = if names then {} else nil
+	-- A Mac window and an omp session can spell the same local folder
+	-- differently. Compare by place, but use the card's path for its lines.
+	local place_key = if tern and tern.runtime and tern.runtime.os == "macos" then require("./spheres").place_key else nil
+	local cards: { [string]: Model.Project } = {}
+	local archive_labels: { [string]: string }? = if #Archive.list() > 0 then {} else nil
 	local visible = table.clone(list)
 	visible.agents = {}
 	local projects: { [string]: { C.Agent } } = {}
@@ -97,14 +103,14 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	local matched: { [number]: boolean } = {}
 	local crews: { [number]: boolean } = {}
 	for _, project in Model.projects(list, now, repos) do
-		if project.cwd ~= nil then cards[project.cwd] = project.name end
 		local terms = project_terms(project.name, names)
-		if archive_labels and project.cwd and names and names[project.name] then
-			archive_labels[project.cwd] = string.lower(names[project.name])
-		end
 		local whole = Search.matches(words, terms, nil, project.cwd)
 		local rows: { C.Agent } = {}
+		-- Projects can group agents from more than one host. A folder
+		-- used only on another host has no history on this machine.
+		local local_folder = #project.agents == 0
 		for _, agent in project.agents do
+			if agent.remote == nil and (agent.home or agent.cwd) == project.cwd then local_folder = true end
 			local match = Search.matches(words, agent.title, terms, agent.cwd)
 			if match then
 				matched[agent.pane] = true
@@ -112,14 +118,22 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 			end
 			if whole or match then table.insert(rows, agent) end
 		end
+		if whole or #rows > 0 then projects[project.name] = rows end
+		local cwd = project.cwd
+		if cwd == nil or not local_folder then continue end
+		if archive_labels then
+			local key = if place_key then place_key(cwd) else cwd
+			cards[key] = project
+			archive_labels[key] = string.lower(if names then names[project.name] or project.name else project.name)
+		end
 		local kept: { C.PastSession } = {}
-		for _, session in (if project.cwd ~= nil then past[project.cwd] or {} else {}) do
-			if whole or Search.matches(words, session.title, terms, project.cwd) then
+		for _, session in past[cwd] or {} do
+			if whole or Search.matches(words, session.title, terms, cwd) then
 				table.insert(kept, session)
 			end
 		end
-		if project.cwd ~= nil then sessions[project.cwd] = kept end
-		if whole or #rows > 0 or #kept > 0 then projects[project.name] = rows end
+		sessions[cwd] = kept
+		if #kept > 0 then projects[project.name] = rows end
 	end
 	-- The agents view keeps a whole crew when any member matches. Use original
 	-- rows: project rows restore member lanes and cannot stand in for crew cards.
@@ -136,8 +150,8 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	-- (`window:2`, the note's search: lib/v_top.luau Top.window_query).
 	local background: { C.Background } = {}
 	for _, row in list.background or {} do
-		local window = "window:" .. (if row.window == "" then "first" else row.window)
-		if Search.matches(words, row.title .. "\n" .. window, project_terms(row.project, names), row.cwd) then
+		local window = "window:" .. (if row.window == "" then "first" else string.lower(row.window))
+		if Search.matches(words, row.title, project_terms(row.project, names), row.cwd, window) then
 			table.insert(background, row)
 		end
 	end
@@ -150,7 +164,7 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		if row.file ~= nil then skip[row.file] = true end
 	end
 	local all: { Archive.Entry } = {}
-	for _, entry in Archive.matches(words, now, keep, archive_labels) do
+	for _, entry in Archive.matches(words, now, keep, archive_labels, place_key) do
 		if not skip[entry.file] then table.insert(all, entry) end
 	end
 	local live = #visible.agents + #background
@@ -166,27 +180,29 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		-- each folder's lines hold already.
 		local listed: { [string]: { [string]: boolean } } = {}
 		for _, entry in all do
-			local name = cards[entry.cwd]
-			if name == nil then
+			local card = cards[if place_key then place_key(entry.cwd) else entry.cwd]
+			if card == nil then
 				table.insert(orphans, entry)
 			else
-				local lines = sessions[entry.cwd] or {}
-				sessions[entry.cwd] = lines
-				local files = listed[entry.cwd]
+				local cwd = card.cwd :: string
+				local lines = sessions[cwd]
+				local files = listed[cwd]
 				if files == nil then
 					files = {}
 					for _, s in lines do files[s.file] = true end
-					listed[entry.cwd] = files
+					listed[cwd] = files
 				end
 				if not files[entry.file] then
 					files[entry.file] = true
 					table.insert(lines, { file = entry.file, title = entry.title, at = entry.at })
 				end
-				if projects[name] == nil then projects[name] = {} end
+				if projects[card.name] == nil then projects[card.name] = {} end
 			end
 		end
-		for _, lines in sessions do
-			table.sort(lines, function(a: C.PastSession, b: C.PastSession): boolean return a.at > b.at end)
+		for cwd in listed do
+			table.sort(sessions[cwd], function(a: C.PastSession, b: C.PastSession): boolean
+				return if a.at == b.at then a.file < b.file else a.at > b.at
+			end)
 		end
 	end
 	return { list = visible, projects = projects, past = sessions, closed = { all = all, on = on, auto = auto, orphans = orphans } }
@@ -249,6 +265,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	end
 	roster.focus_raw_past, roster.focus_raw_layers = past, layers
 	roster.focus_pin, roster.focus_sheet = Search.Focus.engaged(ui), ui.sheet
+	roster.focus_card = if roster.focus_pin and ui.view == "agents" then ui.open else nil
 	roster.focus_page_edit = ui.page ~= nil and ui.page.edit ~= nil
 	local view = Search.Focus.view(roster)
 	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_spheres
@@ -275,6 +292,7 @@ function Search.current(roster: any, now: number): C.List?
 	if roster.focus_view == nil or roster.focus_view.file ~= (list and list.focus)
 		or roster.focus_view.follow ~= Search.Focus.following(roster)
 		or roster.focus_pin ~= Search.Focus.engaged(ui) or roster.focus_sheet ~= ui.sheet
+		or roster.focus_card ~= (if roster.focus_pin and ui.view == "agents" then ui.open else nil)
 		or roster.focus_page_edit ~= (ui.page ~= nil and ui.page.edit ~= nil) then
 		Search.refresh(roster, roster.focus_raw_past or {}, roster.focus_raw_layers, now, false)
 		roster.focus_order = true

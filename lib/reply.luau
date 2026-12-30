@@ -1036,12 +1036,12 @@ end
 -- still begins with the sent text (`ok` typed over as `okay now`).
 local function release(draft: C.Draft)
 	-- A quick reply went beside your own text, which stays whole.
-	if draft.beside then return end
+	if draft.beside or draft.sent_edited then return end
 	local sent = draft.sent_text or draft.buf.text
 	if draft.buf.text == sent then
 		TextEdit.set(draft.buf, "")
 		draft.buf.images, draft.buf.pastes = nil, nil
-	elseif not draft.sent_edited and string.sub(draft.buf.text, 1, #sent) == sent then
+	elseif string.sub(draft.buf.text, 1, #sent) == sent then
 		-- Typed on after the send: only the new text stays.
 		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
 		TextEdit.set(draft.buf, rest)
@@ -1187,7 +1187,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			Reply.lapse(draft)
 		end
 	elseif released and (status == "not_delivered" or status == "not_sent" or status == "unconfirmed") and draft.sent_text ~= nil
-		and not blank(draft.buf.text) and (draft.buf.text ~= draft.sent_text or draft.sent_images ~= nil or draft.sent_pastes ~= nil) then
+		and not blank(draft.buf.text) and (draft.sent_edited or draft.buf.text ~= draft.sent_text or draft.sent_images ~= nil or draft.sent_pastes ~= nil) then
 		-- The field took your next text meanwhile, or held your own beside a
 		-- quick action: the command, which may not have reached omp, waits in
 		-- a row above it with its own warning. (The same words can name another

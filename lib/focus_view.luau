@@ -220,7 +220,6 @@ end
 -- No IO and no UI bindings. The roster refreshes once after a successful act.
 function V.change(roster: any, act: string, name: string?): boolean
 	if roster.focus_view == nil then return false end
-	roster.focus_ended = nil
 	if act == "focus-follow" then
 		-- The roster turns following on first (Settings has no switch).
 		if not V.following(roster) then return false end
@@ -258,6 +257,7 @@ function V.change(roster: any, act: string, name: string?): boolean
 	else
 		return false
 	end
+	roster.focus_ended = nil
 	return true
 end
 
@@ -302,9 +302,20 @@ end
 function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 	if list == nil or view == nil then return list end
 	local pin = if ui ~= nil then V.engaged(ui) else nil
-	local pinned_root: number? = nil
-	for _, a in list.agents do
-		if a.pane == pin then pinned_root = a.crew end
+	-- Only an open crew card needs its lead. A worker shown on its own
+	-- must not rejoin a hidden lead when its field takes focus.
+	local pinned: { [number]: boolean }? = nil
+	if pin ~= nil and ui ~= nil and ui.view == "agents" and ui.open ~= nil and ui.open ~= pin then
+		-- Focus can split a crew below its original lead. Keep the chain
+		-- up to the card that holds this field, and no lead above it.
+		local parents = Links.parents(list.agents)
+		local path: { [number]: boolean } = {}
+		local at = parents[pin]
+		while at ~= nil and not path[at] do
+			path[at] = true
+			if at == ui.open then pinned = path; break end
+			at = parents[at]
+		end
 	end
 	local out = table.clone(list)
 	out.agents, out.places, out.background = {}, {}, {}
@@ -317,7 +328,7 @@ function V.list(list: C.List?, view: { string }?, ui: C.Ui?): C.List?
 	local named = {}
 	for _, a in list.agents do
 		local page_pin = ui ~= nil and ui.page ~= nil and ui.page.edit ~= nil and ui.page.name == a.project
-		if not C.in_view(a.spheres, view) and a.pane ~= pin and a.pane ~= pinned_root and not page_pin then continue end
+		if not C.in_view(a.spheres, view) and a.pane ~= pin and not (pinned and pinned[a.pane]) and not page_pin then continue end
 		-- Crew projection mutates only these copies, never the raw rows.
 		local copy = table.clone(a)
 		if copy.own_lane ~= nil then copy.lane = copy.own_lane end
@@ -464,8 +475,9 @@ function V.prepare(roster: any, past: any, layers: any)
 		spheres[cwd] = hit
 	end
 	for _, a in list.agents do
-		-- Agent anchors already came from the window's project_of. Do not infer
-		-- spheres for remote agents whose window explicitly sent no spheres.
+		-- Only a local pane can supply the sphere of a local history or
+		-- repository folder. A remote pane keeps its own host's answer.
+		if not a.sphere_local then continue end
 		if a.cwd ~= "" then spheres[a.cwd] = a.spheres or {} end
 		if a.home ~= nil then folder(a.home, nil) end
 	end

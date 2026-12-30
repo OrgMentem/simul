@@ -173,7 +173,7 @@ local S = {
 	pid = nil :: number?,
 	who = nil :: Who?,
 	started = 0,
-	used = 0,
+	idle = nil :: any,
 	stale = false,
 	next_id = 0,
 	waiting = {} :: { [number]: Waiting },
@@ -235,8 +235,15 @@ end
 
 local function kill(child: any)
 	pcall(function()
-		child:kill()
+		-- No live request needs this child. A hung provider can ignore TERM.
+		child:kill("kill")
 	end)
+end
+
+local function cancel_timer(timer: any)
+	if timer ~= nil then
+		pcall(function() timer:cancel() end)
+	end
 end
 
 -- Whether child `pid` holds a request.
@@ -253,7 +260,8 @@ end
 -- nothing, else kept until its requests end.
 local function retire()
 	local child, pid = S.child, S.pid
-	S.child, S.pid, S.who, S.stale = nil, nil, nil, false
+	cancel_timer(S.idle)
+	S.child, S.pid, S.who, S.stale, S.idle = nil, nil, nil, false, nil
 	if child == nil then
 		return
 	end
@@ -269,32 +277,42 @@ end
 -- else, so a request that timed out dies with it, as the old per-call omp
 -- did); a retired child goes with its last request; and `done` gets the
 -- result (with `pause_until` when it started a rest).
-local function finish(id: number, result: Result, kind: string?)
+-- A cancelled request has no result. It neither changes health nor calls
+-- back, but its child must drain too: omp cannot cancel a single request.
+local function finish(id: number, result: Result?, kind: string?)
 	local w = S.waiting[id]
 	if w == nil then
 		return -- answered, timed out or failed already
 	end
 	S.waiting[id] = nil
-	if w.timer ~= nil then
-		pcall(function()
-			w.timer:cancel()
-		end)
+	cancel_timer(w.timer)
+	local started = false
+	if result ~= nil then
+		S.health, started = Gateway.health_after(S.health, kind, os.time())
+		if started then
+			result.pause_until = S.health.pause_until
+			S.rest_ms = tern.now() + Gateway.PAUSE_S * 1000
+		end
 	end
-	local started: boolean
-	S.health, started = Gateway.health_after(S.health, kind, os.time())
-	if started then
-		result.pause_until = S.health.pause_until
-		S.rest_ms = tern.now() + Gateway.PAUSE_S * 1000
-	end
-	if w.pid == S.pid and (started or kind == "timeout" or kind == "model") then
-		retire()
+	if w.pid == S.pid then
+		if result == nil or started or kind == "timeout" or kind == "model" then
+			retire()
+		elseif not holds(w.pid) then
+			-- One timer per idle spell. A wall-clock change cannot strand
+			-- the child, and an old timer cannot stop a later spell.
+			local timer: any
+			timer = tern.timer(Gateway.IDLE_S * 1000, function()
+				if S.idle == timer then retire() end
+			end)
+			S.idle = timer
+		end
 	end
 	local old = S.draining[w.pid]
 	if old ~= nil and not holds(w.pid) then
 		S.draining[w.pid] = nil
 		kill(old)
 	end
-	call(w.done, result)
+	if result ~= nil then call(w.done, result) end
 end
 
 -- Fails every request child `pid` holds as a transport failure (`why`).
@@ -316,26 +334,21 @@ local function on_line(line: string)
 	if not ok or type(frame) ~= "table" or type(frame.id) ~= "number" then
 		return -- the ready line, or noise
 	end
+	if S.waiting[frame.id] == nil then return end
 	local result = Gateway.result_of(frame, tern.json.decode)
 	finish(frame.id, result, if result.error == nil then nil else result.kind)
 end
 
 local function on_exit(pid: number, status: number)
 	if pid == S.pid then
-		S.child, S.pid, S.who = nil, nil, nil
+		cancel_timer(S.idle)
+		S.child, S.pid, S.who, S.idle = nil, nil, nil, nil
 	elseif S.draining[pid] ~= nil then
 		S.draining[pid] = nil
 	else
 		return -- a child that was ended on purpose
 	end
 	fail_held(pid, string.format("omp exited (status %d)", status))
-end
-
--- Stops a child that had nothing to do for IDLE_S.
-local function check_idle()
-	if S.child ~= nil and not holds(S.pid) and os.time() - S.used >= Gateway.IDLE_S then
-		retire()
-	end
 end
 
 -- Starts a child as `who`; returns why it could not.
@@ -367,8 +380,9 @@ end
 
 -- Sends one chat-completions `body` to omp `bin` (Tern's installed `version`
 -- of it, nil when not known) and calls `done` once, on a later tick, with its
--- Result, within TIME.classify_omp_s.
-function Gateway.ask(body: { [string]: any }, bin: string?, version: string?, done: (Result) -> ())
+-- Result, within TIME.classify_omp_s. Returns a cancellation function
+-- while a child holds the request.
+function Gateway.ask(body: { [string]: any }, bin: string?, version: string?, done: (Result) -> ()): (() -> ())?
 	local now = os.time()
 	if S.rest_ms ~= nil and not Gateway.resting() then
 		S.rest_ms = nil
@@ -376,11 +390,11 @@ function Gateway.ask(body: { [string]: any }, bin: string?, version: string?, do
 	end
 	if Gateway.resting() then
 		later(done, { error = Gateway.SKIPPED, kind = "skipped", pause_until = S.health.pause_until })
-		return
+		return nil
 	end
 	if bin == nil then
 		later(done, { error = "omp not found", kind = "transport", pause_until = rest(now) })
-		return
+		return nil
 	end
 	S.next_id += 1
 	local id = S.next_id
@@ -391,7 +405,7 @@ function Gateway.ask(body: { [string]: any }, bin: string?, version: string?, do
 	local encoded, json = pcall(tern.json.encode, { id = id, path = "/v1/chat/completions", body = copy })
 	if not encoded or type(json) ~= "string" then
 		later(done, { error = "the request could not be encoded", kind = "output" })
-		return
+		return nil
 	end
 	local line = json .. "\n"
 	local who: Who = { bin = bin, version = version, config = config_text() }
@@ -410,7 +424,7 @@ function Gateway.ask(body: { [string]: any }, bin: string?, version: string?, do
 			local why = start(who)
 			if why ~= nil then
 				later(done, { error = "omp could not start: " .. why, kind = "transport", pause_until = rest(now) })
-				return
+				return nil
 			end
 		end
 		if send(line) then
@@ -422,10 +436,11 @@ function Gateway.ask(body: { [string]: any }, bin: string?, version: string?, do
 		retire()
 		if try == 2 then
 			later(done, { error = "omp took no request", kind = "transport", pause_until = rest(now) })
-			return
+			return nil
 		end
 	end
-	S.used = now
+	cancel_timer(S.idle)
+	S.idle = nil
 	S.waiting[id] = {
 		done = done,
 		pid = S.pid :: number,
@@ -433,13 +448,16 @@ function Gateway.ask(body: { [string]: any }, bin: string?, version: string?, do
 			finish(id, { error = Gateway.TIMED_OUT, kind = "transport" }, "timeout")
 		end),
 	}
-	tern.timer(Gateway.IDLE_S * 1000 + 1000, check_idle)
+	return function() finish(id, nil, nil) end
 end
 
 -- Ends every child before a reload or when the plugin is turned off: a
 -- child left behind would run on with a request that hangs, and the next VM
 -- reads the turns it held again.
 function Gateway.unload()
+	cancel_timer(S.idle)
+	S.idle = nil
+	for _, w in S.waiting do cancel_timer(w.timer) end
 	if S.child ~= nil then
 		kill(S.child)
 	end

@@ -96,6 +96,9 @@ do
 		local ui: any = {}
 		AskKeys.focus(ui, { pane = 5 } :: any, form, form.live :: C.Live)
 		check("a note that omp opens on a form keeps the dialog keys", not AskKeys.stale(ui, note, false))
+		local next_form = Ask.dialog(card("start"))
+		next_form.tree.id ..= "-next"
+		check("a replacement form takes no keys from the previous Submit", AskKeys.stale(ui, next_form, true))
 		-- The same note on a plain question: the keys hold its words, not a form's card.
 		local plain: C.Dialog = { question = note.question, options = { "a", "b" }, live = { step = "question", multi = false, picked = {} } } :: any
 		AskKeys.focus(ui, { pane = 5 } :: any, plain, plain.live :: C.Live)
@@ -237,6 +240,8 @@ do
 	check("a cut pill of a field that was open confirms its Other: Submit", ev == "action s submit", ev)
 	ev = step(both, wants)
 	check("a cut pill of a field never open opens it", ev == "action fb open:1", ev)
+	ev = step(both, { want(2, { own = string.sub(long_b, 1, 12) .. "…" }) })
+	check("an edit to the literal pill must replace the hidden tail", ev == "action fb open:1", ev)
 	local other_b = form({
 		choice("A", { id = "A/other", kind = "other", label = "Other: " .. long_a, picked = true, recommended = false, detail = long_a },
 			{ editor = "in", text = long_a }),
@@ -293,11 +298,16 @@ do
 		events == "edit " .. editor .. " 0-0/0 10 check this | action " .. editor .. " save-note", events)
 	events = step(note, { want(1, { notes = { ["2"] = "only blue" }, labels = colour }) })
 	check("a note the card does not hold is kept", events == "action " .. editor .. " cancel", events)
+	note.text = "check this"
+	events = step(note, { want(1, noted) })
+	check("a matching unsaved note still needs Save", events == "action " .. editor .. " save-note", events)
 	local saved = card("noted")
 	local fields = (Ask.dialog(saved).live :: C.Live).fields or {}
 	check("a saved note is the option's whole detail", fields[1].notes ~= nil and fields[1].notes["1"] == "check this")
 	events = step(saved, { want(1, noted) })
 	check("with the note saved, the card submits", saved.buttons.submit ~= nil and events == "action " .. saved.buttons.submit .. " submit", events)
+	events = step(saved, { want(1, { notes = { ["1"] = "check\u{a0}this" }, labels = colour }) })
+	check("a note whose whitespace omp collapsed does not reopen", events == "action " .. tostring(saved.buttons.submit) .. " submit", events)
 	local other = card("other")
 	local plan_field = (other.fields :: { Ask.Field })[2]
 	check("Other's editor in its row is the open field's editor", plan_field.editor == "main/9/body/g1/q1/f1/other/input" and plan_field.text == "")
@@ -599,6 +609,17 @@ do
 		return if opts.root == "main" then sample("form_top") else nil
 	end)
 	check("a pane without a dock still proves that a dialog closed", read == nil and not failed)
+	for _, how in { "raised", "cut" } do
+		read, failed = Ask.read_pane(function(opts): any
+			if opts.root == "main" then return sample("form_top") end
+			if opts.root == "layer" then
+				if how == "raised" then error("no frame") end
+				return { layer = { id = "layer", k = "col", more = 1, c = {} } }
+			end
+			return nil
+		end)
+		check("a " .. how .. " layer does not confirm a selector answer", read == nil and failed == true)
+	end
 	-- Without the slot, the dock's own read must prove it.
 	for what, dock in { raised = function() error("no frame") end, cut = function() return { main = { id = "dock", k = "col", more = 3, c = {} } } end } :: { [string]: () -> any } do
 		read, failed = Ask.read_pane(function(opts): any
@@ -640,6 +661,15 @@ do
 	check("its question: the card's place and title, its text, then the form's text",
 		start.question == "1 of 3 · N+1 queries in /orders\nEach order row loads its customer again.\nWhich findings should I fix?", start.question)
 	check("the card keeps omp's nodes for the drawer", dialog.tree ~= nil and dialog.tree.p.role == "omp.ask.card")
+	do
+		local AskKeys = require("../lib/ask_keys")
+		local ui: any = {}
+		AskKeys.focus(ui, { pane = 5 } :: any, dialog, live)
+		local next_deck = Ask.dialog(deck("start"))
+		next_deck.tree.id ..= "-next"
+		check("another deck on the same first card takes neither the keys nor its tap",
+			AskKeys.stale(ui, next_deck, true) and AskKeys.id(dialog, live) ~= AskKeys.id(next_deck, next_deck.live :: C.Live))
+	end
 	-- omp 19.5.1 draws a text per pip; 19.4.0 one text with every pip.
 	local new = deck("start_19_5_1")
 	check("omp 19.5.1's pips, a text per card: 3 cards, card 1 on top",
@@ -908,6 +938,16 @@ do
 	check("only a checked box is picked", on[1] == false and on[2] == false and on[3] == true)
 	ev = plan(marks, asked(marks, { pick = 3, label = "Deny" }))
 	check("a marked option sends its row", ev == `select {DIALOG}/list {DIALOG}/list/2`, ev)
+	do
+		local AskKeys = require("../lib/ask_keys")
+		local ui: any = {}
+		AskKeys.focus(ui, { pane = 5 } :: any, shown, shown.live :: C.Live)
+		rows[1].p.label = { { s = "success", t = "Allow " }, { t = "in this folder" } }
+		local next_picker = assert(Ask.read_dock(marked))
+		check("a styled word is not a checkbox", next_picker.items[1].label == "Allow in this folder" and not next_picker.items[1].picked)
+		check("changed choices under the same heading release the keys and confirm the old answer",
+			AskKeys.stale(ui, Ask.dialog(next_picker), false) and Ask.signature(next_picker) ~= Ask.signature(marks))
+	end
 
 	-- omp disables a button with the reason, a text.
 	local off = sample("confirm_198")
@@ -1052,7 +1092,8 @@ do
 	check("the limit counts characters", Ask.dialog(Ask.read_dock(wide) :: Ask.Read).options[1] == "Approve")
 	local relabelled = call_of("bash")
 	by_id(relabelled.main, APPROVAL .. "/choices/session").p.label = { { t = "Approve everything" } }
-	check("another label is another key", (Ask.read_dock(relabelled) :: Ask.Read).key ~= bash.key)
+	local changed = assert(Ask.read_dock(relabelled))
+	check("another label changes both the approval key and the receipt", changed.key ~= bash.key and Ask.signature(changed) ~= Ask.signature(bash))
 	check("the slot's read takes a node for each line of a long call", Ask.SLOT_READ.nodes == 5000)
 
 	-- "Remember across sessions" and its grants, and omp's notes, added to the

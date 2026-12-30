@@ -130,11 +130,12 @@ end
 -- 30-minute lifetime. A name that does not parse is not guessed into it.
 local function openai_modern(model: string): boolean
 	local id = string.lower(string.match(model, "([^/]*)$") or model)
-	local major, minor = string.match(id, "gpt%-(%d+)%.(%d+)")
+	local major, minor, suffix = string.match(id, "^gpt%-(%d+)%.(%d+)(.*)$")
 	if major == nil then
-		major = string.match(id, "gpt%-(%d+)")
+		major, suffix = string.match(id, "^gpt%-(%d+)(.*)$")
 		minor = "0"
 	end
+	if suffix ~= nil and suffix ~= "" and not string.match(suffix, "^[-:]") then return false end
 	local maj, min = tonumber(major), tonumber(minor)
 	if maj == nil or min == nil then
 		return false
@@ -172,12 +173,14 @@ function cache.iso(text: any): number?
 		return nil
 	end
 	local y, mo, d, h, mi, s, frac = string.match(text, "^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)(%.?%d*)Z$")
-	if y == nil then
-		return nil
-	end
-	local seconds = days_from_civil(tonumber(y) :: number, tonumber(mo) :: number, tonumber(d) :: number) * 86400
-		+ (tonumber(h) :: number) * 3600 + (tonumber(mi) :: number) * 60 + (tonumber(s) :: number)
-	return seconds + (if #(frac :: string) > 1 then tonumber("0" .. (frac :: string)) :: number else 0)
+	if y == nil or (frac ~= "" and not string.match(frac :: string, "^%.%d+$")) then return nil end
+	local year, month, day = tonumber(y) :: number, tonumber(mo) :: number, tonumber(d) :: number
+	local hour, minute, second = tonumber(h) :: number, tonumber(mi) :: number, tonumber(s) :: number
+	if month < 1 or month > 12 or day < 1 or day > 31 or hour > 23 or minute > 59 or second > 59 then return nil end
+	local days = days_from_civil(year, month, day)
+	if day > 28 and days >= days_from_civil(year, month + 1, 1) then return nil end
+	local seconds = days * 86400 + hour * 3600 + minute * 60 + second
+	return seconds + (if frac ~= "" then tonumber(frac) :: number else 0)
 end
 
 -- The measured lifetime in a `usage.cttl` table (`{ ephemeral1h = tokens,
@@ -210,7 +213,7 @@ export type Obs = {
 }
 
 local function number_or_nil(value: any): number?
-	return if type(value) == "number" and value == value then value else nil
+	return if type(value) == "number" and math.abs(value) < math.huge then value else nil
 end
 
 local function text_or_nil(value: any): string?
@@ -259,25 +262,27 @@ function cache.observe(entries: { any }): Obs?
 			if kind == "message" and cache_reply(entry.message) then
 				local message = entry.message
 				local at = request_time(entry, message)
-				if at ~= nil then
-					local provider = text_or_nil(message.provider)
-					local model = text_or_nil(message.model)
-					local refresh = if latest and latest.provider == provider and latest.model == model and latest.sent >= at then latest else nil
-					latest = refresh
+				local provider = text_or_nil(message.provider)
+				local model = text_or_nil(message.model)
+				local refresh = if at ~= nil and latest and latest.provider == provider and latest.model == model and latest.sent >= at then latest else nil
+				latest = refresh
+				local ttl = (if refresh then refresh.ttl else nil) or cache.measured(message.usage.cttl)
+				if ttl ~= nil then ttls[provider or ""] = ttl end
+				switched, cleared = false, false
+				if at == nil then
+					-- Keep the measurement but not an older request's clock.
+					last, reset, last_outcome = nil, nil, 0
+				else
 					last = { at = math.max(at, if refresh then refresh.touched or 0 else 0), provider = provider, model = model }
 					last_outcome = if refresh then refresh.sent else at
 					reset = if refresh and refresh.missed then "miss" else nil
-					switched = false
-					cleared = false
-					local ttl = (if refresh then refresh.ttl else nil) or cache.measured(message.usage.cttl)
-					if ttl ~= nil then ttls[provider or ""] = ttl end
 				end
 			elseif kind == "model_usage" and type(entry.usage) == "table"
 				and (not last or switched or (entry.provider == last.provider and entry.model == last.model)) then
 				local outcome = entry.cacheRefresh
 				local ms = if type(outcome) == "table" then number_or_nil(outcome.sentAt) else nil
 				local provider, model = text_or_nil(entry.provider), text_or_nil(entry.model)
-				if ms and ms > 0 and ms < math.huge and ms / 1000 >= last_outcome and type(outcome.hit) == "boolean" and provider and model then
+				if ms and ms > 0 and ms / 1000 >= last_outcome and type(outcome.hit) == "boolean" and provider and model then
 					local sent = ms / 1000
 					local prior = if latest and latest.provider == provider and latest.model == model then latest else nil
 					if prior and prior.sent > sent then continue end
@@ -373,7 +378,10 @@ function cache.entries(text: string, truncated: boolean, decode: (string) -> any
 			if not have_leaf then
 				have_leaf = true
 				leaf = entry.activeLeafId or entry.id
-				if entry.activeLeafId == nil and string.match(line, '"activeLeafId"%s*:%s*null%s*}%s*$') then leaf = nil end
+				-- Tern drops null object members. An off-leaf append can
+				-- name an empty branch, in any field order.
+				if entry.activeLeafId == nil and (string.find(line, '"activeLeafId"%s*:%s*null%s*}%s*$')
+					or (entry.type == "model_usage" and string.find(line, '"activeLeafId"%s*:%s*null%s*,'))) then break end
 			end
 			if entry.id == leaf then
 				selected(entry.id, entry.parentId, entry.type, i)
@@ -773,7 +781,7 @@ function cache.fallback(
 	-- parked omp, which no window reports, that Tern still links exactly).
 	local taken: { [string]: boolean } = {}
 	for _, path in exact do
-		taken[path] = true
+		taken[Probe.canon(path)] = true
 	end
 	for _, row in panes do
 		if exact[row.pane] == nil then
@@ -786,7 +794,7 @@ function cache.fallback(
 		if exact[row.pane] == nil then
 			local path = newest(row.cwd)
 			if path ~= nil then
-				if unlinked[Probe.canon(row.cwd)] == 1 and not taken[path] then
+				if unlinked[Probe.canon(row.cwd)] == 1 and not taken[Probe.canon(path)] then
 					out[row.pane] = { via = "cwd", path = path }
 				else
 					out[row.pane] = { via = "ambiguous" }

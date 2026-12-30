@@ -81,7 +81,7 @@ end
 -- (lib/remote_mail.luau).
 function Service.install(api: any, mails: () -> boolean): boolean
 	local dir = Run.feed_dir(api)
-	local alive: { [number]: { at: number, live: boolean } } = {}
+	local alive: { [number]: { at: number, live: boolean, snapshot: number } } = {}
 
 	local function load(session: string): (string?, any)
 		local ok, raw = pcall(api.fs.read, dir .. "/" .. session .. ".json", Service.FEED_BYTES)
@@ -152,10 +152,21 @@ function Service.install(api: any, mails: () -> boolean): boolean
 		if #pids == 0 then return answer() end
 		local started = pcall(api.process.run, { "/bin/ps", "-p", table.concat(pids, ","), "-o", "pid=" }, { timeout_ms = 2000 }, function(result: any)
 			-- ps exits 1 when no process matched; any other failure proves nothing.
-			if result.timed_out ~= true and (result.status == 0 or result.status == 1) and type(result.stdout) == "string" then
+			if result.timed_out ~= true and type(result.stdout) == "string" and
+				(result.status == 0 or (result.status == 1 and result.stdout == "" and result.stderr == "")) then
 				local live: { [number]: boolean } = {}
-				for token in string.gmatch(result.stdout, "%d+") do live[tonumber(token) :: number] = true end
-				for pid in asked do alive[pid] = { at = os.time(), live = live[pid] == true } end
+				for token in string.gmatch(result.stdout, "%S+") do
+					local pid = tonumber(token)
+					if pid == nil or not asked[pid] then return ev:reply(answer()) end
+					live[pid] = true
+				end
+				for pid in asked do
+					local seen = alive[pid]
+					-- Another window's later process check can finish first.
+					if seen == nil or snapshot > seen.snapshot then
+						alive[pid] = { at = os.time(), live = live[pid] == true, snapshot = snapshot }
+					end
+				end
 			end
 			ev:reply(answer())
 		end)

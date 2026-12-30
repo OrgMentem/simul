@@ -149,6 +149,8 @@ act("focus-sphere","pim")
 local chosen=table.concat(r.focus_view.spheres,",")
 r.list.focus={mode="Personal",view={"pim"},mapped={"pim"},how="mode"}; refresh()
 check("a Focus change keeps the Choose it ended",r.focus_view.kind=="follow" and r.focus_ended~=nil and r.focus_ended.mode=="Personal" and table.concat(r.focus_ended.override.spheres,",")==chosen)
+check("a tap on a sphere that vanished does not discard the choice to restore",
+	not Search.Focus.change(r,"focus-sphere","gone") and r.focus_ended~=nil)
 local ended=r.focus_ended
 r.settings.follow_focus=false; Search.current(r,sample.now)
 check("turning following off drops the record",r.focus_ended==nil and r.focus_view.kind=="all")

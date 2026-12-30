@@ -927,6 +927,14 @@ function Model.revive_hold(pause: C.Pause?): number
 	return pause.paused_until + C.TIME.pause_grace_s
 end
 
+-- The next value for a window's pause key, or nil to keep the old one.
+-- Compare the reload times, not the hook times: a short load pause can
+-- hold off a reload long after a later timer pause ends.
+function Model.pause_after(raw: any, gen: string, hook: string, now: number, ms: number): (C.Pause & { schema: number })?
+	local pause = { schema = C.SCHEMA, gen = gen, hook = hook, at = now, paused_until = now + math.ceil(ms / 1000) }
+	return if Model.revive_hold(pause) > Model.revive_hold(Model.read_pause(raw)) then pause else nil
+end
+
 -- The reload of Simul the roster makes now because the window half that
 -- writes `list` stopped, or nil: Tern drops a window half whose load runs past
 -- its budget (500 ms of wall time on a busy Mac) and loads it again only at
@@ -1046,7 +1054,7 @@ end
 -- `queue`), longest working; the idle lane in tiers: warm first, the soonest
 -- to go cold first (a cold snoozed card last of them), then cold, newest
 -- first.
-function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
+function Model.lane(list: C.List, lane: C.Lane, at: number?): { C.Agent }
 	local members = in_lane(list, lane)
 	if lane == "needs" then
 		local queue: { [number]: number } = {}
@@ -1069,7 +1077,8 @@ function Model.lane(list: C.List, lane: C.Lane): { C.Agent }
 			return (a.handing_off or a.since) < (b.handing_off or b.since)
 		end)
 	end
-	local now = os.time()
+	-- A caller that groups this order into tiers uses the same instant.
+	local now = at or os.time()
 	local function left(agent: C.Agent): number
 		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 		return if deadline ~= nil and deadline > now then deadline - now else math.huge
@@ -1425,7 +1434,8 @@ function Model.named_repos(list: C.List, repos: { C.LayerRepo }, macos: boolean?
 	end
 	for _, agent in list.agents do
 		taken[agent.project] = true
-		if agent.project ~= "" then
+		-- A remote project reserves its name, not a folder on this host.
+		if agent.project ~= "" and agent.remote == nil then
 			hold(agent.project, agent.cwd)
 			if agent.home then hold(agent.project, agent.home) end
 		end
@@ -1856,7 +1866,7 @@ function Model.editor_suffix(ui: C.Ui, agent: C.Agent): string
 	local group = tonumber(string.match(key, "^f(%d+)$")) or Model.answer_input_group(ui, agent)
 	if group ~= nil then
 		local dialog = agent.dialog :: C.Dialog
-		ask ..= "g" .. group .. AskKeys.field_id(dialog, dialog.live :: C.Live) .. "."
+		ask ..= "g" .. group .. AskKeys.field_id(agent, dialog, dialog.live :: C.Live) .. "."
 	end
 	return ask .. key .. (if string.match(key, "^note%d+$") ~= nil then ".target" else "")
 end

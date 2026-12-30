@@ -418,10 +418,9 @@ Contracts.LAYER_CHOICES_KEY = "layer_choices_v1"
 
 -- A window half's paused hooks, as Tern's `budget` events told it (a block
 -- hears no such event): `{ schema, gen, hook, paused_until, at }`, the hook
--- of the pause written last and when (`os.time()`) the longest pause ends. The roster
--- reloads no plugin while its home window's hooks are paused
--- (`Model.revive_hold`). Written on a pause that ends later than those
--- this window half saw and on every `load` pause, never on a resume. Writer: that window.
+-- that holds off a reload longest (`Model.revive_hold`) and when its pause
+-- began and ends (`os.time()`). The window writes only when the hold grows,
+-- never on a resume.
 function Contracts.pause_key(window_key: string?): string
 	return "roster_pause_v1:" .. Contracts.window_name(window_key)
 end
@@ -2030,8 +2029,8 @@ export type Resend = {
 	key: string?,
 }
 -- The question a field of the card is for (Model.holds): its words, and for a
--- form the form and its card.
-export type Asked = { question: string, form: string?, card: string? }
+-- form the form, its card and the wait it opened on (FormAnswers.bind).
+export type Asked = { question: string, form: string?, card: string?, since: number?, session: string?, feed: string? }
 export type Draft = {
 	pane: number,
 	-- A question's field (lib/field.luau): the question, and the text the field

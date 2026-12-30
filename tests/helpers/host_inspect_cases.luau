@@ -146,6 +146,27 @@ function Cases.run()
 	host.tick()
 	check("a failed listing keeps no match to a transcript another pane has exactly",
 		host.links()[5] == nil and host.links()[6] ~= nil and host.links()[6].via == "exact" and host.links()[6].path == path)
+	do
+		local alias = "/tmp/sessions/2026-12-02T00-00-00-000Z_alias.jsonl"
+		listing = { status = 0, stdout = dir .. "\t" .. alias .. "\t/w/app\n", stderr = "" }
+		H.clock += 11000
+		host.tick()
+		check("setup: the directory match uses the short path", host.links()[5].path == alias)
+		local original = inspected
+		inspected = '{"panes":[{"pane":6,"omp_session_file":"/private' .. alias .. '"}]}'
+		listing = { status = 1, stdout = "", stderr = "ls: busy" }
+		H.clock += 11000
+		host.tick()
+		check("a failed listing cannot keep a short alias of another pane's exact transcript",
+			host.links()[5] == nil and host.links()[6].path == "/private" .. alias)
+		inspected = "{}"
+		H.clock += 11000
+		host.tick()
+		check("a look without a pane list cannot erase an exact match", host.links()[6].path == "/private" .. alias)
+		inspected = original
+		H.clock += 11000
+		host.tick()
+	end
 
 	do
 		local Past = require("../../lib/past")

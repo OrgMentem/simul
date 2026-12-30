@@ -702,11 +702,16 @@ end
 -- prompt of a long turn is out of the transcript reader's reach: the read has
 -- no start, or takes a message that came into the turn for its prompt. Its
 -- last message names the turn; until the first read of the session there is
--- none, and the exact session does. The live feed knows its own turn's start,
--- and a busy agent may be in a later turn.
+-- none, and the exact session does. A busy agent may be in a later turn.
+-- A live feed knows the start, except on replay: omp does not record which
+-- native message began a run. Only the same session's same reply can restore it.
 local function misread(a: C.Agent, prev: any): boolean
-	if a.start_irc ~= nil or a.cleared or busy(a) or (a.turn_started ~= nil and not a.from_read) then return false end
+	if a.start_irc ~= nil or a.cleared or busy(a) then return false end
 	if type(prev) ~= "table" or type(prev.started) ~= "number" or type(prev.session) ~= "string" or left(a, prev.session) then return false end
+	if prev.irc ~= nil then
+		return running(a) ~= nil and a.turn_id ~= nil and a.turn_id == prev.turn_id and C.read_start_irc(prev.irc) ~= nil
+	end
+	if a.turn_started ~= nil and not a.from_read then return false end
 	if a.turn_id == nil then return a.turn_started == nil and running(a) ~= nil end
 	return a.turn_id == prev.turn_id
 end
@@ -733,8 +738,17 @@ function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?):
 		local prev = old[key]
 		if misread(a, prev) then
 			-- What the read says of a prompt that began no turn goes with it.
-			if a.turn_started == nil or math.abs(a.turn_started - prev.started) >= L.SAME_TURN then
+			if prev.irc ~= nil then
+				a.start_irc = prev.irc
+				a.prompt_env, a.prompt_from, a.task, a.re_question = nil, nil, nil, nil
+			elseif a.turn_started == nil or math.abs(a.turn_started - prev.started) >= L.SAME_TURN
+				or (a.prompt_env ~= nil and type(prev.env) == "table" and prev.env.id ~= a.prompt_env.id) then
 				a.prompt_env, a.prompt_from, a.task, a.re_question = prev.env, nil, prev.task, prev.re_question
+			else
+				-- A short read of the same reply may lack the report that
+				-- named the request (for example, a later steer).
+				if a.task == nil then a.task = prev.task end
+				if a.re_question == nil then a.re_question = prev.re_question end
 			end
 			a.turn_started = prev.started
 		end
@@ -765,17 +779,29 @@ function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?):
 		a.closed_hands = closed
 		turns[key] = { known = if next(known) ~= nil then known else nil }
 	end
+	-- Another session can start at the same time in this pane. Its sender,
+	-- request and report do not belong to the one that runs here now.
+	local function previous(key: string, a: C.Agent): any
+		local prev = old[key]
+		return if type(prev) == "table" and not left(a, prev.session) then prev else nil
+	end
 	for pane, a in agents do
 		local key, started = tostring(pane), a.turn_started
 		local turn = turns[key]
-		if started == nil then continue end
-		local prev = old[key]
-		local same = type(prev) == "table" and prev.started == started
-		local after = if same then prev.after elseif type(prev) == "table" then prev.started else nil
-		local prior_cut = if same then prev.prior_cut elseif type(prev) == "table" then prev.cut else nil
+		if started == nil then
+			a.prompt_sender, a.user_prompt_at = nil, nil
+			continue
+		end
+		local prev = previous(key, a)
+		local same = prev ~= nil and prev.started == started
+		local after = if same then prev.after elseif prev ~= nil then prev.started else nil
+		local prior_cut = if same then prev.prior_cut elseif prev ~= nil then prev.cut else nil
 		if a.start_irc ~= nil then
 			a.prompt_sender, a.user_prompt_at = nil, prior_cut
 			turn.started, turn.cut, turn.after, turn.prior_cut = started, prior_cut, after, prior_cut
+			if not busy(a) and a.turn_id ~= nil then
+				turn.irc, turn.session, turn.turn_id = a.start_irc, running(a), a.turn_id
+			end
 			continue
 		end
 		if a.prompt_env == nil and same then a.prompt_env = prev.env end
@@ -845,8 +871,8 @@ function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?):
 		a.reported, a.reported_to, a.answers, a.settled = nil, nil, nil, nil
 		local sender, started = a.prompt_sender, a.turn_started
 		if started == nil then continue end
-		local turn, stored = turns[tostring(pane)], old[tostring(pane)]
-		local before: any = if type(stored) == "table" then stored else nil
+		local key = tostring(pane)
+		local turn, before = turns[key], previous(key, a)
 		local prev: any = if before ~= nil and type(before.started) == "number" and math.abs(before.started - started) < L.SAME_TURN then before else nil
 		-- Two messages that began turns within that second began two turns.
 		if prev ~= nil and prev.started ~= started

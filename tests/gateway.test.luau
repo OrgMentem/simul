@@ -92,8 +92,9 @@ local function new_child(argv: { string }, opts: any)
 		table.insert(self.lines, line)
 	end
 	function child:close_stdin() end
-	function child:kill()
-		self.killed = true
+	function child:kill(signal)
+		-- The fake provider refuses a graceful stop while a request hangs.
+		if signal == "kill" then self.killed = true end
 	end
 	table.insert(spawned, child)
 	return child
@@ -175,7 +176,7 @@ end
 
 local results: { any } = {}
 local function ask(tag: string, bin: string?, version: string?)
-	Gateway.ask({ model = "m", messages = { { role = "user", content = "SECRET" } } }, if bin == nil and tag ~= "nobin" then "/bin/omp" else bin, version, function(r)
+	return Gateway.ask({ model = "m", messages = { { role = "user", content = "SECRET" } } }, if bin == nil and tag ~= "nobin" then "/bin/omp" else bin, version, function(r)
 		table.insert(results, { tag = tag, r = r })
 	end)
 end
@@ -306,7 +307,7 @@ do
 	local count = #results
 	ask("m1")
 	local old = newest()
-	local m1_timer = timers[#timers - 1]
+	local m1_timer = timers[#timers]
 	local m1 = last_request().id
 	ask("m2")
 	local m2 = last_request().id
@@ -419,7 +420,7 @@ do
 	advance(Gateway.PAUSE_S)
 	ask("y1", nil, "19.4.0")
 	local old = newest()
-	local y1_timer = timers[#timers - 1]
+	local y1_timer = timers[#timers]
 	ask("y2", nil, "19.4.0")
 	y1_timer.cancelled = true
 	y1_timer.fn()
@@ -459,6 +460,40 @@ do
 	check("after the rest, a new child starts: none was kept from the failed start", #spawned == count + 1 and #newest().lines == 1 and result("after-nostart") == nil)
 	answer(newest())
 	Gateway.unload()
+end
+
+do
+	local cancel = ask("cancelled")
+	local child, id = newest(), last_request().id
+	ask("sibling")
+	local sibling = last_request().id
+	cancel()
+	reply(child, id, 503, "{}")
+	ask("replacement")
+	check("a cancelled call leaves its sibling alone but takes the child out of service",
+		newest() ~= child and not child.killed and not Gateway.resting())
+	answer(child, sibling)
+	check("the last sibling's reply ends the draining child", child.killed and result("sibling").answer ~= nil)
+	answer(newest())
+	local last = ask("last")
+	local active = newest()
+	last()
+	run_timers(ROUND)
+	check("cancelling the last request ends its child without a failure or a late callback",
+		active.killed and result("cancelled") == nil and result("last") == nil and not Gateway.resting())
+
+	ask("idle")
+	local idle = newest()
+	answer(idle)
+	local old = timers[#timers]
+	ask("new-work")
+	answer(idle)
+	old.fn()
+	check("an idle timer that already fired cannot stop a later idle spell", not idle.killed)
+	now -= 3600
+	mono += Gateway.IDLE_S * 1000
+	run_timers(Gateway.IDLE_S * 1000)
+	check("a wall-clock rollback cannot leave the idle child behind", idle.killed)
 end
 
 do

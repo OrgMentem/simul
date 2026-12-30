@@ -40,6 +40,7 @@
 	&.has-inbox {
 		& .sf-editor { padding-right: 64px; }
 		&:is(.has-send, .has-stop) .sf-editor { padding-right: 96px; }
+		&.has-next .sf-editor { padding-right: 126px; }
 	}
 }
 /* The phone's send, stop and next are 34 px high and send 34 px wide, 3 px

@@ -949,7 +949,8 @@ function Cases.boundaries(R)
 	check("ctx past hides excluded folder",ctx.past["/personal/empty-pim"]==nil and ctx.past["/work/empty-dev"]~=nil)
 	local SpheresEditor=require("../../lib/spheres_editor")
 	local file=r.list.focus_spheres_file
-	SpheresEditor.use({getenv=H.tern.getenv,now=H.tern.now,fs={exists=function() return true end,read=function() return file end},plugin_dir="."})
+	local editor_io={getenv=H.tern.getenv,now=H.tern.now,fs={exists=function() return true end,read=function() return file end},plugin_dir="."}
+	SpheresEditor.use(editor_io)
 	-- Deletes and Undo from the real list, through the merge the window uses.
 	for _,way in {"delete","clear"} do
 		local before=H.values.settings
@@ -1052,6 +1053,22 @@ function Cases.boundaries(R)
 	local text=Fake.text(Projects.render(ctx))
 	check("repo projects respect focus and the folder switches",string.find(text,"visible-repo",1,true)~=nil and not string.find(text,"hidden-repo",1,true) and not string.find(text,"left-out",1,true))
 	check("the repo project page opens",Page.project(ctx,"visible-repo").cwd=="/work/repo")
+	do
+		local linked = [[{"version":2,"spheres":[{"name":"base","discover":"none"},{"name":"dev","projects_folder":"/work"}],
+			"editors":{"simul":{"based_on":{"dev":{"sphere":"base"}}}}}]]
+		local resolve
+		SpheresEditor.use({getenv=H.tern.getenv,now=H.tern.now,plugin_dir=".",
+			fs={exists=function() return true end,read=function() return linked end},
+			run=function(argv,_,done) assert(argv[#argv]=="--resolve"); resolve=done end})
+		R.look(r)
+		check("the repository is in view before its sphere inherits Discovery",Page.project(R.ctx(r),"left-out")~=nil)
+		local policy = string.gsub(linked, '"/work"', '"/work","discover":"none"')
+		resolve({status=0,stdout=policy,stderr=""})
+		R.look(r)
+		check("resolving a link applies Discovery without a file edit or a new repository list",Page.project(R.ctx(r),"left-out")==nil)
+		SpheresEditor.use(editor_io)
+		R.look(r)
+	end
 	act(r,"choice","discovery:off")
 	check("explicit Off immediately stops discovery",not Layers.wanted().repos and not R.ctx(r).repo_projects)
 	H.values.settings=saved
@@ -1433,6 +1450,31 @@ function Cases.crew_regression(R)
 	list=copy(list); list.agents[2].spheres={"pim"}; list.agents[1].spheres={"dev"}
 	r=R.init(H.cx,nil); R.adopt(r,list,os.time())
 	check("member field path uses projected card",R.card(r,list.agents[1])==C.path_card("needs",102))
+	do
+		local raw = scene("Work")
+		local lead, worker = raw.agents[1], raw.agents[2]
+		lead.omp_session, worker.omp_session = "lead", "worker"
+		worker.reports_to, worker.lineage = "parent", {parent_session="lead"}
+		require("../../lib/links").project(raw,{})
+		local solo = R.init(H.cx,nil)
+		solo.ui.view = "agents"
+		R.adopt(solo,raw,os.time())
+		R.select(solo,worker.pane,"start")
+		local path = C.path_card("needs",worker.pane)
+		R.focus(solo,path..".reply.editor")
+		local shown = R.ctx(solo).list
+		check("typing on a worker's own card does not bring back its hidden lead",
+			solo.ui.editing==worker.pane and not contains(shown,lead.pane) and R.card(solo,worker)==path)
+		local together = R.init(H.cx,nil)
+		together.ui.view = "agents"
+		R.adopt(together,raw,os.time())
+		R.perform(together,"focus-all",nil,nil,nil)
+		R.perform(together,"crew-pick","102:101",nil,nil)
+		R.focus(together,C.path_card("needs",lead.pane)..".reply.editor")
+		R.perform(together,"focus-follow",nil,nil,nil)
+		check("an editor on the crew card keeps that lead until the edit ends",
+			together.ui.editing==worker.pane and contains(R.ctx(together).list,lead.pane) and R.card(together,worker)==C.path_card("needs",lead.pane))
+	end
 	list=scene("Work")
 	list.agents[1].reason={source="classifier",kind="asks",requests={{kind="decide",quote="Proceed?",answer="yes_no"}}}
 	r=R.init(H.cx,nil); R.adopt(r,list,os.time())
@@ -1664,6 +1706,34 @@ function Cases.override_actions(R)
 			and #kept.focus_view.spheres==1 and kept.focus_view.spheres[1]=="pim")
 		kept=reload(reload(p,nil),scene("Work"))
 		check("a reload before the first list keeps Choose for the next one",kept.focus_view.kind=="choose" and kept.focus_view.spheres[1]=="pim")
+		do
+			local Archive = require("../../lib/archive")
+			local before = Archive.list()
+			Archive.set({{file="report.jsonl",cwd="/personal/empty-pim",title="Publish the invoice receipt",at=os.time()}})
+			local function query(r,text)
+				TextEdit.set(Search.buffer(r.ui),text)
+				R.refilter(r)
+				return r.filtered.closed
+			end
+			local first = query(kept,"invoice")
+			check("a closed-only query adds the matches by itself",first.auto and #first.all==1)
+			R.perform(kept,"closed-toggle",nil,nil,nil)
+			local back = reload(kept,nil)
+			Search.refresh(back,{},nil,os.time(),true)
+			R.adopt(back,scene("Work"),os.time())
+			check("a reload before the first list keeps the refusal inside Choose",
+				not back.filtered.closed.on and #back.filtered.closed.all==1 and not query(back,"receipt").on)
+			R.perform(back,"search-clear",nil,nil,nil)
+			check("clearing the restored query ends the refusal",query(back,"invoice").auto)
+			query(back,"publish")
+			R.perform(back,"closed-toggle",nil,nil,nil)
+			back = reload(back,scene("Work"))
+			check("an explicit choice of closed sessions survives a reload beside live matches",
+				back.filtered.closed.on and not back.filtered.closed.auto and #back.filtered.list.agents>0)
+			R.perform(back,"search-clear",nil,nil,nil)
+			check("a later query keeps the explicit choice",query(back,"release").on)
+			Archive.set(before)
+		end
 		local changed=reload(p,scene("Personal"))
 		check("a Focus that changed meanwhile ends Choose and offers it back",changed.focus_override==nil
 			and changed.focus_view.kind=="follow" and changed.focus_ended~=nil

@@ -288,6 +288,14 @@ do
 	check("header and lane toggle counts equal the lane sizes", all_ok, detail)
 	check("the lane counts add up to the agents", total == #ctx.list.agents)
 	check("the header of the cursor lane is active", Fake.has_class(Fake.path(root, "main.app.body.lanes.a.needs.head"), "is-active") and not Fake.has_class(Fake.path(root, "main.app.body.lanes.a.working.head"), "is-active"))
+	do
+		local switched = ctx_of({ lane = "working", cursor = { working = 105 } })
+		switched.ui.search_open = true
+		local lanes = Lanes.render(switched)
+		check("the lane buttons report the new selection while Find owns the keys",
+			Fake.path(lanes, "lanes.a.working.head").p.attrs["aria-pressed"] == "true"
+			and Fake.path(lanes, "lanes.a.needs.head").p.attrs["aria-pressed"] == "false")
+	end
 end
 
 -- The open card passes the complete source and the agent's folder to Tern.
@@ -547,9 +555,15 @@ do
 			{ label = "Pick", kind = "one", options = { "A", "G" }, at = { 1, 7 }, picked = { false, true }, other = false, open = false, folded = true, unseen = true },
 		} }, { options = {} })
 		local pills = card_of(app_of(pillctx), pillagent)
-		local stamp = require("../lib/ask_keys").field_id(pillagent.dialog, pillagent.dialog.live)
+		local stamp = require("../lib/ask_keys").field_id(pillagent, pillagent.dialog, pillagent.dialog.live)
 		check("a tap on a pill's row names its option's number", has_act(pills, "answer-field=102:1:7" .. stamp) and not has_act(pills, "answer-field=102:1:2" .. stamp))
 		check("a card that cannot see every tick says so", string.find(text_of(pills), "More may be ticked in its pane", 1, true) ~= nil)
+		pillagent.dialog.live.fields[1].disabled = { true }
+		pills = card_of(app_of(pillctx), pillagent)
+		local first, last = Fake.by_key(pills, "o1"), Fake.by_key(pills, "o7")
+		check("a folded choice distinguishes a disabled option from the selected seventh option",
+			Fake.act(first) == nil and first.p.attrs["aria-disabled"] == "true" and first.p.attrs["aria-pressed"] == "false"
+			and last.p.attrs["aria-pressed"] == "true" and last.p.attrs["aria-disabled"] == nil and Fake.act(last) ~= nil)
 	end
 	check("one question shows no place", string.find(text_of(card), "question 1 of", 1, true) == nil)
 
@@ -575,6 +589,8 @@ do
 	check("a multi-select option is a check", string.find(Fake.act(Fake.by_key(ask, "o1")) or "", "^answer%-check=102:1:%x+%-%x+$") ~= nil and Fake.has_class(ask, "is-multi"))
 	check("its button sends the checks with the dialog's label", string.find(Fake.act(Fake.by_key(ask, "go")) or "", "^answer%-go=102:%x+%-%x+$") ~= nil and string.find(text_of(Fake.by_key(ask, "go")), "Next", 1, true) ~= nil)
 	check("the card's own checks show", not Fake.has_class(Fake.by_key(ask, "o1"), "is-picked") and Fake.has_class(Fake.by_key(ask, "o2"), "is-picked"))
+	check("the accessible choices report the card's edits, not the pane's earlier checks",
+		Fake.by_key(ask, "o1").p.attrs["aria-pressed"] == "false" and Fake.by_key(ask, "o2").p.attrs["aria-pressed"] == "true")
 	ctx, agent = live_ctx(question({ multi = true, submit = "Next", picked = { true, false } }), { checks = { ["102"] = { question = "An older question?", picked = { false, true } } } })
 	ask = Fake.by_key(card_of(app_of(ctx), agent), "ask")
 	check("checks made for another question are not shown", Fake.has_class(Fake.by_key(ask, "o1"), "is-picked") and not Fake.has_class(Fake.by_key(ask, "o2"), "is-picked"))
@@ -584,6 +600,8 @@ do
 	ctx, agent = live_ctx(question(), { answers = sending })
 	card = card_of(app_of(ctx), agent)
 	check("an answer on its way leaves nothing to tap", #answer_acts(card) == 0)
+	check("the chosen answer and its alternatives both report that they cannot take another answer",
+		Fake.by_key(card, "o1").p.attrs["aria-disabled"] == "true" and Fake.by_key(card, "o2").p.attrs["aria-disabled"] == "true")
 	check("the chosen row shows the spinner, the others fade", spinners(Fake.by_key(card, "o2")) == 1 and Fake.has_class(Fake.by_key(card, "o1"), "is-off") and not Fake.has_class(Fake.by_key(card, "o2"), "is-off"))
 	local sent = { ["102"] = { id = "900.g1.4", question = QUESTION, step = "question", pick = 2, done = true, at = NOW } }
 	ctx, agent = live_ctx(question(), { answers = sent })
@@ -604,6 +622,8 @@ do
 	ctx, agent = live_ctx(review, { question = "push", options = {}, answers = { ["102"] = { id = "900.g1.6", question = "push", step = "review", pick = nil, done = false, at = NOW } } })
 	local go = Fake.by_key(card_of(app_of(ctx), agent), "go")
 	check("the review's button keeps its label and breathes an arrow while its answer goes", go ~= nil and string.find(text_of(go), "Submit", 1, true) ~= nil and string.find(text_of(go), "Sending", 1, true) == nil and #Fake.by_class(go, "ar-wait") == 1 and Fake.act(go) == nil)
+	check("Submit reports the send instead of offering a second submission",
+		go.p.attrs["aria-label"] == "Sending your answer" and go.p.attrs["aria-disabled"] == "true")
 	ctx, agent = live_ctx({ step = "hidden", multi = false, picked = {}, other = false }, { options = {} })
 	card = card_of(app_of(ctx), agent)
 	check("a hidden question says so and shows it on a tap", string.find(text_of(card), "Hidden in its pane", 1, true) ~= nil and string.find(Fake.act(Fake.by_key(card, "go")) or "", "^answer%-go=102:%x+%-%x+$") ~= nil and string.find(text_of(Fake.by_key(card, "go")), "Show", 1, true) ~= nil)
@@ -623,6 +643,12 @@ do
 	check("its button answers", Fake.act(Fake.by_key(Fake.by_key(card, "other"), "send")) == "send=102" and string.find(text_of(Fake.by_key(card, "other")), "Answer", 1, true) ~= nil)
 	check("the open card offers no field button, only back", Fake.by_key(card, "own") == nil and Fake.act(Fake.by_key(card, "back")) == "answer-back=102")
 	check("an answer's field offers no quick replies", Fake.by_key(card, "quick") == nil)
+	do
+		draft.state = "sending"
+		local pending = Fake.by_key(Fake.by_key(card_of(app_of(ctx), agent), "other"), "send")
+		check("a typed answer reports the pending send even without an arrow",
+			Fake.act(pending) == nil and pending.p.attrs["aria-disabled"] == "true" and pending.p.attrs["aria-label"] == "Sending your answer")
+	end
 	-- A refused answer of your own: a red line above that field, the editor
 	-- under it, never under the field.
 	draft.state, draft.detail, draft.failed_at = "refused", "Not sent: the question changed", NOW
@@ -853,6 +879,8 @@ do
 	for _, state in { "sending", "confirming" } do
 		local arrow, mark = arrow_of(state, "continue")
 		check("a plain " .. state .. " send pulses the send glyph with no mark", mark == nil and arrow ~= nil and Fake.has_class(arrow, "is-flying") and Fake.act(arrow) == nil and glyph_of(arrow) == "send")
+		check("the " .. state .. " arrow reports progress, not an available send",
+			arrow.p.attrs["aria-disabled"] == "true" and arrow.p.attrs["aria-label"] == (if state == "sending" then "Sending" else "Sent: waiting for omp to confirm"))
 	end
 	-- A send omp holds shows a clock at the send control, breathing, no word;
 	-- a send to a working agent (a mode) breathes the arrow while it is sent.
@@ -871,6 +899,7 @@ do
 	end
 	local gone, sent_mark = arrow_of("sent", "")
 	check("a sent reply's arrow flies off the emptied field, with no mark and no act", sent_mark == nil and gone ~= nil and Fake.has_class(gone, "is-sent") and Fake.act(gone) == nil)
+	check("the outgoing arrow reports a completed send, not another action", gone.p.attrs["aria-label"] == "Sent" and gone.p.attrs["aria-disabled"] == "true")
 	-- Stepping onto a card draws its reply area again: an old send flies nothing.
 	local stale = arrow_of("sent", "", nil, nil, NOW - 60)
 	check("an old sent reply's arrow does not fly off again", stale == nil)
@@ -1872,6 +1901,13 @@ do
 	local stop = Fake.by_key(open_reply, "interrupt")
 	check("its empty reply field holds stop in the send slot, and the text keeps clear of it", stop ~= nil and string.find(Fake.act(stop) or "", "^interrupt=105@f") ~= nil and Fake.has_class(stop, "ar-reply-stop") and Fake.by_key(open_reply, "send") == nil and Fake.has_class(open_reply, "has-stop") and not Fake.has_class(open_reply, "has-clear"))
 	local typed_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
+	typed_ctx.stopping = { [105] = true }
+	do
+		local pending = Fake.by_key(card_of(app_of(typed_ctx), by_pane(typed_ctx.list, 105)), "interrupt")
+		check("a pending stop reports progress instead of offering to stop again",
+			Fake.act(pending) == nil and pending.p.attrs["aria-disabled"] == "true" and pending.p.attrs["aria-label"] == "Stopping the turn")
+	end
+	typed_ctx.stopping = nil
 	fill(Reply.draft(typed_ctx.ui, by_pane(typed_ctx.list, 105), NOW), "check the export too")
 	local typed_reply = Fake.by_key(card_of(app_of(typed_ctx), by_pane(typed_ctx.list, 105)), "reply")
 	check("text in the field puts send in the slot in place of stop, and the text keeps clear of send and ×", Fake.by_key(typed_reply, "interrupt") == nil and Fake.act(Fake.by_key(typed_reply, "send")) == "send=105" and Fake.has_class(typed_reply, "has-send") and Fake.has_class(typed_reply, "has-clear") and not Fake.has_class(typed_reply, "has-stop"))
@@ -2737,6 +2773,8 @@ do
 	queue = Fake.by_key(Fake.by_key(card_of(app_of(c4), by_pane(c4.list, 101)), "reply"), "queue")
 	local pencil = Fake.find(queue, function(n) return n.k == "el" and n.p.title == "Taking it back" end)
 	check("a send being taken back breathes its pencil, with no words", pencil ~= nil and Fake.has_class(pencil, "is-flying") and Fake.text(queue) == "one steer two Not delivered: no pane")
+	check("a pending recall disables only its own pencil",
+		Fake.act(pencil) == nil and pencil.p.attrs["aria-disabled"] == "true" and has_act(queue, "recall=101:f2") and has_act(queue, "unqueue=101:f2"))
 
 	-- The stack over the field holds only the sends omp holds or lost; what the
 	-- field says of its own text is a mark inside it, with its words in a note.
@@ -3183,6 +3221,13 @@ do
 	check("the closed-window note finds its agents", closed ~= nil and closed.p.tag == "button" and Fake.act(closed) == "find-window=2")
 	local held = Row.view_rows(ctx)[1]
 	check("the view hold also finds the closed window", held.id == "find-window=2" and held.label == "Window 2 is closed: 1 needs you")
+	ctx.held = { [behind[3].pane] = { title = behind[3].title, gen = 1 } }
+	check("a close waiting for Undo removes the last need from both the note and the view hold",
+		Top.note(ctx) == nil and Row.view_rows(ctx)[1].id ~= "find-window=2")
+	ctx.list.background[2].needs = true
+	check("another need in the same window still counts during Undo", Row.view_rows(ctx)[1].label == "Window 2 is closed: 1 needs you")
+	ctx.list.background[2].needs, ctx.held = false, nil
+	check("Undo restores the closed window's alert", Fake.act(Fake.by_key(Top.note(ctx), "c2")) == "find-window=2")
 	ctx.settings = table.clone(SETTINGS)
 	ctx.settings.all_windows = true
 	check("all windows shows the background rows", Top.background(ctx, ctx.list) == ctx.list.background)
@@ -4052,6 +4097,16 @@ do
 			Fake.has_class(Fake.by_key(foot, selected), "is-cursor")
 				and has_cap(cancel, "⏎") == (selected == "cancel") and has_cap(confirm, "⏎") == (selected == "confirm"))
 		check("Escape still cancels with the cursor on " .. selected, has_cap(cancel, "esc") and not has_cap(confirm, "esc"))
+		Route.toggle(ctx.ui.sheet)
+	end
+	ctx.ui.sheet = Route.sheet("restart")
+	Route.extra(ctx.ui.sheet).targets = {}
+	for _, position in { "initial", "switched" } do
+		local foot = Fake.by_key(Sheets.render(ctx), "foot")
+		local cancel = Fake.by_key(foot, "cancel")
+		check("nothing can restart: Return and Escape both cancel (" .. position .. ")",
+			Route.outcome(ctx.ui.sheet, ctx.list) == nil and Fake.by_key(foot, "confirm") == nil
+				and Fake.has_class(cancel, "is-cursor") and has_cap(cancel, "⏎") and has_cap(cancel, "esc"))
 		Route.toggle(ctx.ui.sheet)
 	end
 end

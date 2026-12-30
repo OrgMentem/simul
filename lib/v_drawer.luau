@@ -281,18 +281,6 @@ local function act(m: Ctx, value: string): any?
 	return if m.busy then nil else { click = value }
 end
 
--- A plain question's identity. A form is named by omp's root id: its question
--- reads otherwise once the card holds its answers (lib/form_answers.luau).
-local function question_tail(agent: C.Agent): string
-	local dialog, live = Model.live(agent)
-	if dialog == nil or live == nil then
-		return ""
-	elseif live.form == true then
-		return if type(dialog.tree) == "table" then ":ask:" .. tostring((dialog.tree :: any).id) else ""
-	end
-	return ":" .. AskKeys.id(dialog, live)
-end
-
 -- A deck's acts name what they were drawn for: the card on top and the id of
 -- omp's card (each ask has its own), after the pane (lib/drawer.luau).
 local function deck_tail(m: Ctx): string
@@ -772,7 +760,7 @@ local function button_node(node: any, m: Ctx): any?
 	local tail = deck_tail(m)
 	-- What answers names its question, as the card's own rows do.
 	if tail == "" and (click == "next" or click == "submit" or click == "cancel") then
-		tail = question_tail(m.agent)
+		tail = ":" .. AskKeys.button_id(m.agent, m.dialog, m.live, m.stamp)
 	end
 	p.actions = act(m, mapped .. "=" .. m.pane .. tail)
 	return U.node("button", p)
@@ -1265,7 +1253,7 @@ local function hidden(dialog: C.Dialog, live: C.Live, tree: any, agent: C.Agent,
 		U.node("text", { key = "sum", role = "omp.ask.summary", spans = { span("Question  ", "muted"), span(title) }, truncate = "end" }),
 	}
 	if cancel then
-		local tail = if live.deck ~= nil then ":" .. live.deck.at .. ":" .. tostring(tree.id) else question_tail(agent)
+		local tail = if live.deck ~= nil then ":" .. live.deck.at .. ":" .. tostring(tree.id) else ":" .. AskKeys.button_id(agent, dialog, live)
 		table.insert(kids, U.node("button", { key = "cancel", role = "omp.btn", text = "Cancel", actions = if busy then nil else { click = "drawer-cancel=" .. pane .. tail } }))
 	end
 	table.insert(kids, U.node("button", { key = "show", role = "omp.btn", text = "Show", tone = "accent", actions = if busy then nil else { click = show .. "=" .. pane } }))
@@ -1344,7 +1332,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, field: FieldMaker): any?
 		s = s,
 		store = if ctx.forms ~= nil then ctx.forms[pane] else nil,
 		field = field,
-		stamp = if live.step == "question" then AskKeys.field_id(dialog, live) else "",
+		stamp = if live.step == "question" or live.form then AskKeys.field_id(agent, dialog, live) else "",
 		stop = if at ~= nil then AskKeys.stops(dialog, live)[at] else nil,
 		busy = Model.answering(ctx.ui, agent) ~= nil or stale,
 		j = 0,
@@ -1497,7 +1485,7 @@ function V.stop_path(ui: C.Ui, agent: C.Agent, live: C.Live, stop: AskKeys.Stop,
 	end
 	local ask = card .. "." .. C.ask_box(ui, agent.pane) .. ".inner." .. C.ask_key(agent) .. "."
 	if stop.fi ~= nil then
-		return ask .. "g" .. stop.fi .. AskKeys.field_id(agent.dialog :: C.Dialog, live) .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
+		return ask .. "g" .. stop.fi .. AskKeys.field_id(agent, agent.dialog :: C.Dialog, live) .. (if stop.n ~= nil then ".note" .. stop.n else ".f" .. stop.fi)
 	end
 	return ask .. (if stop.n == nil then "other" elseif live.bare then "o" .. stop.n else "note" .. stop.n)
 end

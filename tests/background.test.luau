@@ -84,6 +84,40 @@ local was_read = Background.mark_read(nil, 5, 900, 1000)
 check("another card's mark a day later keeps a read", Background.was_read(Background.mark_done(was_read, 3, 1000 + 2 * 86400), 5, { since = 900 }))
 check("a month-old read goes", not Background.was_read(Background.mark_done(was_read, 3, 1000 + 30 * 86400), 5, { since = 900 }))
 check("a working pane is not snoozed", Background.snoozed(snoozed, 5, { working = true }) == nil)
+
+-- A pane can spend its whole first turn parked. Its first listing alone
+-- cannot distinguish that turn from another one in a reused pane.
+do
+	local simul = require("../lib/simul")
+	local file = "/sessions/t_alpha.jsonl"
+	local read = Background.mark_read(nil, 7, 100, 104, file)
+	local function poll(before: any, now: number, row: any): any
+		row.pane, row.state = 7, "idle"
+		local states = { row }
+		local tracked = simul.track(simul.since(before), states, now)
+		return (Background.take_marks(tracked, states, read))
+	end
+	local first = poll({}, 120, { guessed = true, omp_session = "alpha", turn_at = 100 })
+	check("a guess cannot match a read to the first listing", not first["7"].read)
+	check("a turn from another session cannot date the named file",
+		not poll(first, 123, { omp_session_file = file, omp_session = "beta", turn_at = 100 })["7"].read)
+	local late = poll(first, 123, { omp_session = "alpha", turn_at = 102 })
+	check("the exact session and turn keep a read from before the first listing", late["7"].read == true)
+	local later = poll(late, 126, { omp_session = "alpha", turn_at = 103 })
+	check("a newer reply before that listing is unread after reload", not later["7"].read)
+	check("another window with an older parked list cannot revive it",
+		not Background.was_read(read, 7, { since = 100, file = file }, later["7"]))
+	check("a reused pane with the same quiet time does not inherit a read",
+		not Background.was_read(read, 7, { since = 100, file = "/sessions/t_beta.jsonl" })
+			and not poll(first, 123, { omp_session = "beta", turn_at = 100 })["7"].read)
+	local work = { ["7"] = { state = "working", at = 80, seen = 90, program = "omp" } }
+	local early = poll(work, 120, {})
+	check("a tracked spell still takes the read before it has a session", early["7"].read == true)
+	local reused = poll(early, 123, { omp_session = "beta", turn_at = 100 })
+	check("an exact session that arrives late rules out the parked read", not reused["7"].read)
+	check("a later guess cannot restore it", not poll(reused, 126, { guessed = true, omp_session = "alpha", turn_at = 100 })["7"].read)
+	check("a remote pane with the same id does not take the read", not poll(work, 120, { remote = true })["7"].read)
+end
 Background.reset()
 
 T.done()

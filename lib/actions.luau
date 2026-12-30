@@ -352,6 +352,9 @@ local probed: { [string]: number } = {}
 -- Dispatches no longer in either key. Any roster's pass can retire them,
 -- even if their own roster has since closed.
 local retired: { [string]: boolean } = {}
+-- A closed roster leaves a claim and a draft id, not an ack to replay.
+-- In particular, a stale `sending` key must not recover a queued ack.
+local forgotten: { [string]: C.Ack } = {}
 -- The starts that wait for `git init` (by record id): what to open once it
 -- ends, and how it ended.
 -- `stage`: the step whose process runs (a sandbox's `guard`, `git`, `kit`, then
@@ -428,6 +431,7 @@ function Actions.reset()
 	table.clear(begun)
 	table.clear(probed)
 	table.clear(retired)
+	table.clear(forgotten)
 	asked, dispatched, pending_text, memo, making, waits, forms, starts, fills = {}, {}, {}, {}, {}, {}, {}, {}, {}
 	late_acts = {}
 	fills_dirty = false
@@ -509,9 +513,14 @@ local function writer_session(cx: any, ctx: Ctx, pane: number, row: any): string
 end
 
 local function elsewhere(cx: any, ctx: Ctx, pane: number, row: any?, seen: string?): boolean
+	if seen == nil or row == nil then return false end
+	-- Tern can still name the old file when the active writer has switched.
+	-- This matters especially for keys and interrupts: omp cannot guard them.
+	local writer = writer_session(cx, ctx, pane, row)
+	if writer ~= nil and writer ~= seen then return true end
 	if not moved_session(row, seen) then return false end
 	local listed = Model.by_pane(ctx.agents, pane)
-	return listed == nil or listed.omp_session ~= seen or writer_session(cx, ctx, pane, row) ~= seen
+	return listed == nil or listed.omp_session ~= seen or writer ~= seen
 end
 
 -- Whether omp left the session `seen`: the feed read now is another one's, and
@@ -664,10 +673,10 @@ end
 -- The feed belongs to the destination pane, not the roster that sent the
 -- text. Include the window's other rosters and recently consumed claims.
 -- The current pass may have advanced an ack since reading it from the key.
-local function other_dispatches(pane: number, id: string, acks: { [string]: C.Ack }, visit: (C.Dispatch, boolean, string) -> ())
+local function other_dispatches(d: C.Dispatch, id: string, acks: { [string]: C.Ack }, visit: (C.Dispatch, boolean, string) -> ())
 	local function check(other_id: string, ack: C.Ack)
 		local other = ack.dispatch
-		if other_id ~= id and other ~= nil and other.pane == pane then
+		if other_id ~= id and other ~= nil and other.pane == d.pane then
 			visit(other, not FINAL[ack.status], other_id)
 		end
 	end
@@ -676,6 +685,13 @@ local function other_dispatches(pane: number, id: string, acks: { [string]: C.Ac
 	end
 	for other_id, ack in acks do
 		if memo[other_id] == nil then check(other_id, ack) end
+	end
+	-- A forgotten draft can keep its own proof, never reserve new proof.
+	for draft, ack in forgotten do
+		local other = ack.dispatch
+		if draft ~= d.draft and other ~= nil and other.pane == d.pane then
+			visit(other, false, draft)
+		end
 	end
 end
 
@@ -689,21 +705,34 @@ end
 local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, source: string?): Feed.Receipt?
 	if #list == 0 then return nil end
 	local loose = d.loose_fp
+	-- omp timestamps inputs to the millisecond. Two identical inputs in
+	-- that millisecond cannot be told apart, even after an earlier claim.
+	local function unique(candidate: Feed.Receipt): Feed.Receipt?
+		for _, other in list do
+			if other ~= candidate and stamp(other) == stamp(candidate) and other.fp == candidate.fp then return nil end
+		end
+		return candidate
+	end
 	if d.receipt ~= nil then
 		for _, receipt in list do
 			if stamp(receipt) == d.receipt and (receipt.fp == d.text_fp or (loose ~= nil and receipt.loose == loose)) then
-				return receipt
+				return unique(receipt)
 			end
 		end
 		return nil
 	end
+	-- Receipts follow the process across /new. Only a claim made before
+	-- the switch identifies a carried submission. A refusal can first
+	-- appear in the new feed, as can the receipt for /new itself.
+	local foreign = source ~= nil and d.omp_session ~= nil and source ~= d.omp_session
+		and (d.command == nil or not Commands.leaves_session(d.command.text))
 	-- The sends that claimed a receipt of each time: two of omp's inputs can share
 	-- one millisecond, so a time alone takes no other text's receipt.
 	local claimed: { [number]: { C.Dispatch } } = {}
 	local feed = d.told or d.omp_session
 	local reserved: { C.Dispatch }? = nil
 	local awaited: { [string]: boolean } = {}
-	other_dispatches(d.pane, id, acks, function(other, pending, other_id)
+	other_dispatches(d, id, acks, function(other, pending, other_id)
 		if other.receipt ~= nil then
 			if other.text_fp ~= d.text_fp and not d.floor_here and d.floor ~= nil and other.receipt <= d.floor then return end
 			local at = claimed[other.receipt] or {}
@@ -729,6 +758,9 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 		return (if send.floor_here then receipt.at else stamp(receipt)) > (send.floor or -1)
 	end
 	local function available(receipt: Feed.Receipt): boolean
+		-- A free composer after a switch can report a dropped queue,
+		-- never successful execution of an unclaimed submission.
+		if foreign and receipt.state ~= "refused" and not (receipt.state == "taken" and receipt.via == "free") then return false end
 		local key = stamp(receipt)
 		local at = claimed[key]
 		if at ~= nil then
@@ -752,13 +784,13 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 	end
 	for _, receipt in list do
 		if receipt.fp == d.text_fp and available(receipt) then
-			return receipt
+			return unique(receipt)
 		end
 	end
 	if loose ~= nil then
 		for _, receipt in list do
 			if receipt.loose == loose and not awaited[receipt.fp] and available(receipt) then
-				return receipt
+				return unique(receipt)
 			end
 		end
 	end
@@ -967,18 +999,18 @@ end
 
 -- The window stopped serving this roster (window.luau `wind_down`).
 -- Keep its claims for the other rosters, even when it closed before it
--- could consume the ack. Their passes prune retired dispatches too.
+-- could consume the ack. A rolled-back outbox cannot submit it again.
 function Actions.forget(roster_pane: number)
 	local mine = tostring(roster_pane) .. "."
 	prune(probed, {}, mine)
 	prune(forms, {}, mine)
 	for id, ack in memo do
 		local d = ack.dispatch
-		if d ~= nil and (d.receipt ~= nil or (d.command ~= nil and d.command.run ~= nil)) and string.sub(id, 1, #mine) == mine then
-			retired[id] = true
+		if string.sub(id, 1, #mine) == mine then
+			if d ~= nil then forgotten[d.draft] = forgotten[d.draft] or ack end
+			memo[id], retired[id] = nil, nil
 		end
 	end
-	prune(memo, retired, mine)
 	prune(asked, {}, mine)
 	prune(dispatched, {}, mine)
 	prune(pending_text, {}, mine)
@@ -1112,7 +1144,7 @@ local function act_send(cx: any, record: C.Action, ctx: Ctx): C.Ack
 
 	local draft = if payload ~= nil and type(payload.draft) == "string" then payload.draft else record.id
 	-- A draft this half has dispatched never gets a second dispatch.
-	if dispatched[draft] then
+	if dispatched[draft] or forgotten[draft] ~= nil then
 		return make_ack(ctx, "unconfirmed", "already dispatched")
 	end
 	local literal = payload ~= nil and payload.literal == true
@@ -1607,10 +1639,14 @@ local function guard(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	end
 	-- A queued follow-up can leave Tern working through two prompts. Its
 	-- state spell (`since`) cannot identify the turn the user reviewed.
-	if (record.act == "interrupt" or record.act == "close") and (identity.state == "working" or identity.state == "waiting_input") then
-		local session = identity.omp_session or listed.omp_session
-		if (listed.omp_session ~= nil and session ~= listed.omp_session)
-			or (if record.act == "interrupt" then elsewhere(cx, ctx, record.pane, row, session) else moved_session(row, session)) then
+	if (record.act == "interrupt" or record.act == "close" or record.act == "answer")
+		and (identity.state == "working" or identity.state == "waiting_input") then
+		-- A field answer carries its target in the payload. Picks and forms
+		-- carry it in the identity. A later ask can reuse every node id.
+		local target = if record.act == "answer" and record.payload ~= nil then record.payload.omp_session else nil
+		local session = identity.omp_session or target or listed.omp_session
+		if (target ~= nil and session ~= target) or (listed.omp_session ~= nil and session ~= listed.omp_session)
+			or (if record.act == "close" then moved_session(row, session) else elsewhere(cx, ctx, record.pane, row, session)) then
 			return make_ack(ctx, "refused", "its session changed")
 		end
 		-- An older roster did not freeze the prompt. Its window may still
@@ -2109,7 +2145,7 @@ end
 
 -- Takes a queued send back out of a working omp (payload.text, as it was
 -- sent): only the agent the block saw, still working.
-local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
+local function act_recall(cx: any, record: C.Action, ctx: Ctx, acks: { [string]: C.Ack }): C.Ack
 	local text = if record.payload ~= nil then record.payload.text else nil
 	if type(text) ~= "string" or record.pane == nil then
 		return make_ack(ctx, "failed", "no message named")
@@ -2121,10 +2157,21 @@ local function act_recall(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	if agent == nil or identity == nil or identity.pane ~= record.pane or agent.cwd ~= identity.cwd or agent.session ~= identity.session then
 		return make_ack(ctx, "refused", "the agent changed")
 	end
+	-- The draft follows the card, even while an older message remains
+	-- pinned. Its dispatch, not identical text in a new queue, owns Edit.
+	local id = if record.payload ~= nil then record.payload.draft else nil
+	local held = if type(id) == "string" then memo[id] or acks[id] else nil
+	local send = if held ~= nil then held.dispatch else nil
+	if send ~= nil and (send.pane ~= record.pane or FINAL[send.state]) then
+		return make_ack(ctx, "refused", "it is not omp's newest queued message")
+	end
+	local session = if send ~= nil then send.omp_session else nil
+	session = session or identity.omp_session or agent.omp_session
 	local fresh, why, _, row = fresh_ok(cx, ctx, record.pane, identity, true, true)
 	if not fresh then return make_ack(ctx, "refused", why) end
-	if (identity.omp_session ~= nil and agent.omp_session ~= nil and identity.omp_session ~= agent.omp_session)
-		or elsewhere(cx, ctx, record.pane, row, identity.omp_session or agent.omp_session) then
+	if (identity.omp_session ~= nil and identity.omp_session ~= session)
+		or (agent.omp_session ~= nil and agent.omp_session ~= session)
+		or elsewhere(cx, ctx, record.pane, row, session) then
 		return make_ack(ctx, "refused", "its session changed")
 	end
 	local worked, err = ctx.verbs.recall(cx, record.pane, text)
@@ -2429,7 +2476,7 @@ local function act_cold_skip(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	return verb_ack(ctx, sent, err)
 end
 
-local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
+local function act(cx: any, record: C.Action, ctx: Ctx, acks: { [string]: C.Ack }): C.Ack?
 	local kind = record.act
 	local pane = record.pane
 	local payload = record.payload
@@ -2440,7 +2487,7 @@ local function act(cx: any, record: C.Action, ctx: Ctx): C.Ack?
 	elseif kind == "answer" then
 		return act_answer(cx, record, ctx)
 	elseif kind == "recall" then
-		return act_recall(cx, record, ctx)
+		return act_recall(cx, record, ctx, acks)
 	elseif kind == "model-cycle" then
 		return act_model_cycle(cx, record, ctx)
 	elseif kind == "edit-turn" then
@@ -2742,6 +2789,9 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx, fin
 	-- from the key above, but keep dispatches in memory through the replay
 	-- window. Count from the latest ack so even a long-held receipt stays
 	-- claimed after delivery. The text itself goes at dispatch.
+	for draft, ack in forgotten do
+		if ctx.now - ack.at > C.TIME.action_expiry_s then forgotten[draft] = nil end
+	end
 	local mine = tostring(ctx.roster_pane) .. "."
 	for id in probed do
 		if map[id] == nil and string.sub(id, 1, #mine) == mine then probed[id] = nil end
@@ -2891,10 +2941,10 @@ function Actions.handle(cx: any, outbox: C.Outbox?, acks: C.Acks?, ctx: Ctx, fin
 			continue
 		elseif wakes[full.id] ~= nil or needs_wake(cx, full, ctx) then
 			ack = act_awake(cx, full, ctx, function(awake: C.Action): C.Ack?
-				return act(cx, awake, ctx)
+				return act(cx, awake, ctx, map)
 			end)
 		else
-			ack = act(cx, full, ctx)
+			ack = act(cx, full, ctx, map)
 		end
 		if ack == nil then
 			if record.pane ~= nil then
@@ -3002,10 +3052,20 @@ local STARTED: { [string]: boolean } = { running = true, done = true, failed = t
 -- when there is none (yet), or the claimed one left omp's list.
 local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, now: number, worded: ((any) -> boolean)?): any?
 	local command = assert(d.command)
+	-- The stored run key is the writer's timestamp. If two runs have
+	-- that key, a later poll cannot tell which one it chose.
+	local function unique(candidate: any?): any?
+		if candidate ~= nil then
+			for _, run in list do
+				if run ~= candidate and stamp(run) == stamp(candidate) then return nil end
+			end
+		end
+		return candidate
+	end
 	if command.run ~= nil then
 		for _, run in list do
 			if stamp(run) == command.run then
-				return run
+				return unique(run)
 			end
 		end
 		return nil
@@ -3020,7 +3080,7 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 	local claimed: { [number]: boolean } = {}
 	-- The questions other sends still look for.
 	local awaited: { [string]: boolean } = {}
-	other_dispatches(d.pane, id, acks, function(other, pending)
+	other_dispatches(d, id, acks, function(other, pending)
 		local theirs = other.command
 		if theirs ~= nil and (theirs.name == "btw") == side then
 			if theirs.run ~= nil then
@@ -3071,7 +3131,7 @@ local function claim_run(list: { any }, written: number?, d: C.Dispatch, id: str
 		end
 		found = best(alike)
 	end
-	return found
+	return unique(found)
 end
 
 -- Keeps the run a send claimed (`stamp`) in its command record, so a later
@@ -3226,12 +3286,18 @@ local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, receipt: Feed.Rece
 	-- A different session's model cannot confirm a switch in this one.
 	local listed = if command.live then Model.by_pane(ctx.agents, d.pane) else nil
 	local facts = if listed ~= nil and listed.omp_session == d.omp_session then live_facts_for(cx, ctx, d.pane) else nil
-	if facts ~= nil
-		and (facts.model ~= command.model or (command.effort ~= nil and facts.effort ~= command.effort)) then
+	-- Losing a field during a feed update does not prove a switch. Only
+	-- compare values the writer supplied on both sides of the command.
+	if facts ~= nil and ((command.model ~= nil and facts.model ~= nil and facts.model ~= command.model)
+		or (command.effort ~= nil and facts.effort ~= nil and facts.effort ~= command.effort)) then
 		return "sent", nil
 	end
 	if receipt ~= nil then
-		d.receipt = stamp(receipt)
+		if d.receipt == nil and receipt.via == "free" and source ~= nil and d.omp_session ~= nil
+			and source ~= d.omp_session and not Commands.leaves_session(command.text) then
+			return "unconfirmed", "its session changed"
+		end
+		d.receipt, d.text_fp, d.loose_fp = stamp(receipt), receipt.fp, nil
 		if receipt.state == "taken" and receipt.via == "message" then
 			return "sent", if C.is_slash(command.text)
 				then "omp has no /" .. (Commands.parse(command.text) or command.name) .. " command: it sent the text to the model"
@@ -3266,7 +3332,8 @@ local function receipt_step(cx: any, ctx: Ctx, d: C.Dispatch, receipt: Feed.Rece
 		end
 	end
 	local settled = command.settled
-	if settled ~= nil and facts ~= nil then
+	if settled ~= nil and facts ~= nil and command.model ~= nil and facts.model ~= nil
+		and (command.effort == nil or facts.effort ~= nil) then
 		if ctx.now >= settled + SWITCH_S then
 			return "failed", notice_words(cx, ctx, d, false) or "omp did not change the model or its thinking level"
 		end
@@ -3326,6 +3393,12 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 		return "not_sent", "its session changed"
 	end
 	if command.feed then
+		local agent = Model.by_pane(ctx.agents, d.pane)
+		if command.run == nil and d.omp_session ~= nil and agent ~= nil and agent.omp_session ~= nil
+			and agent.omp_session ~= d.omp_session then
+			-- A new session's run of the same command is not proof.
+			return "unconfirmed", "its session changed"
+		end
 		if command.name == "btw" then
 			return side_step(cx, ctx, d, id, acks)
 		end
@@ -3527,24 +3600,36 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					state, detail = command_step(cx, ctx, d, id, out.acks)
 				elseif ok and runs then
 					state = "sent"
-				elseif ok and (not_omp(ctx, d.pane) or (not waking and take_back == nil and receipts_for(cx, ctx, d.pane, d.told) == nil)) then
-					-- Tern keeps no transcript of another agent (Claude Code,
-					-- Codex), and an omp without a fresh feed (one started
-					-- before Simul's extension, or without it) keeps no
-					-- receipts: Tern taking the text is all there is to know.
-					-- One that heard of the text may refuse it, and tells
-					-- so once Tern names its new session.
-					-- A sleeping omp's feed is old until Tern wakes it: its
-					-- receipt, Tern's delivery error or the wait tells (`tick`).
-					-- A text Tern only holds can still fail: not sent until
-					-- Tern typed it (`held_step`).
-					if holds then
-						state, d.tern_holds = "queued", true
-					else
-						state = "sent"
-					end
 				elseif ok then
-					state = "queued"
+					local omp = not not_omp(ctx, d.pane)
+					-- A sleeping omp's feed is old until Tern wakes it. An
+					-- omp that heard of the text can still refuse it. Wait
+					-- for either even without a fresh feed.
+					if omp and (waking or take_back ~= nil) then
+						state = "queued"
+					else
+						local list, source
+						if omp then list, source = receipts_for(cx, ctx, d.pane, d.told) end
+						if list ~= nil then
+							-- Claim what this read already shows. The next poll
+							-- can be in a different session of this process.
+							if source == d.omp_session then
+								local receipt = claim(list, d, id, out.acks, source)
+								if receipt ~= nil then d.receipt, d.text_fp, d.loose_fp = stamp(receipt), receipt.fp, nil end
+							end
+							state = "queued"
+						elseif omp and not d.floor_here then
+							-- It kept receipts before Tern typed. Losing that
+							-- feed during the send is not an acknowledgement.
+							state = "queued"
+						elseif holds then
+							-- Without receipts only Tern knows whether it
+							-- typed a held prompt (`held_step`).
+							state, d.tern_holds = "queued", true
+						else
+							state = "sent"
+						end
+					end
 				end
 				if ok then
 					ctx.verbs.seen(cx, d.pane)
@@ -3956,7 +4041,7 @@ local function late_proof(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { 
 		return false
 	end
 	local shared = false
-	other_dispatches(d.pane, id, acks, function(other)
+	other_dispatches(d, id, acks, function(other)
 		if other.receipt == key or (other.command ~= nil and other.command.run == key) then
 			shared = shared or other.text_fp == found.fp or (other.loose_fp ~= nil and other.loose_fp == found.loose)
 		end
@@ -4066,7 +4151,11 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx, early: { [string]: boolea
 	if type(err) == "string" then
 		d.state, detail = "not_delivered", err
 	elseif receipt ~= nil then
-		d.receipt, d.lost = stamp(receipt), nil
+		local foreign = d.receipt == nil and source ~= nil and d.omp_session ~= nil and source ~= d.omp_session
+		d.lost = nil
+		if not foreign or receipt.state == "refused" then
+			d.receipt, d.text_fp, d.loose_fp = stamp(receipt), receipt.fp, nil
+		end
 		-- /new and /resume drop omp's queue, and a free omp then counts what
 		-- it held as taken: that is no delivery. A held one stays queued (an
 		-- in-place /fork keeps omp's queue).
@@ -4075,6 +4164,8 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx, early: { [string]: boolea
 		elseif receipt.state == "refused" then
 			Feed.refused(d.pane, receipt.at)
 			d.state, detail = "not_sent", "its session changed"
+		elseif foreign then
+			d.state, detail = "unconfirmed", "its session changed"
 		elseif receipt.state == "taken" then
 			d.state = "sent"
 		elseif receipt.state == "back" then

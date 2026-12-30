@@ -203,6 +203,25 @@ ctx.ui.sph_repos_grid = nil
 check("an old unselected repository adds no project or sphere header", Fake.by_key(root, "g-empty") == nil and not repos["/empty/old"])
 
 do
+	local f = fixture({"dev"})
+	local away = agent(1, "app", "/work/app", {"pim"})
+	away.remote = {host="server",state="ready"}
+	local here = agent(2, "tools", "/work/tools", {"dev"})
+	here.sphere_local = true
+	f.list.agents, f.list.places = {away, here}, {}
+	f.layers.repos = {{n="app",c="/work/app",t=NOW},{n="tools",c="/work/tools",t=NOW}}
+	local view = f.context()
+	check("a hidden remote project reserves its name but not the same local folder",
+		#view.repo_projects == 1 and view.repo_projects[1].n == "app (work)" and view.repo_projects[1].c == "/work/app")
+	check("the local agent still holds its folder without a duplicate card",
+		#Model.projects(view.list, NOW, view.repo_projects) == 2 and placement(tree(view), "tools") == "dev")
+	f.roster.focus_override = {all=true}
+	local shown = tree(f.context())
+	check("All keeps the local repository and the remote project in their own spheres",
+		placement(shown, "app (work)") == "dev" and placement(shown, "app") == "pim")
+end
+
+do
 	local function cards(os_name)
 		local f = fixture(nil)
 		local live = agent(1, "app", "/checkouts/topic", {})

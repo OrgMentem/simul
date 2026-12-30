@@ -173,6 +173,7 @@ type Link = {
 	read: Transcript.ReadState?,
 	xseen: string?,
 	xat: number?,
+	xorder: number?, -- ties between several reads in the same second
 	-- Reads that failed in a row, and when the file they failed on is read
 	-- again (Transcript.read_timeout_ms, Transcript.retry_s).
 	xfails: number?,
@@ -246,7 +247,8 @@ local Proc = {
 	-- that every closed window's key answered, and when it started; nil after
 	-- a look that failed or left a key unknown.
 	background_live = nil :: { files: { string }, started: number }?,
-	last_read = nil :: number?, -- the pane whose transcript was read last (next_extract)
+	priority_read = {} :: { [string]: boolean }, -- the last read used the open-card priority, by lane
+	read_order = 0,
 	info = {} :: { [number]: any },
 	due = {} :: { [number]: number },
 	unanswered = {} :: { [number]: number }, -- by pane: the looks in a row that gave no answer
@@ -515,13 +517,16 @@ local function relink()
 			end
 		end
 	end
-	-- `listed`: whether the transcript listing answered (or nothing needed it).
+	-- `answered`: whether the transcript listing answered (or nothing needed it).
 	-- A listing that failed or timed out is no proof that a transcript changed
 	-- (as for a failed look, run_inspect): each pane it was for keeps its link.
-	local function finish(found: { [string]: { cache.Listed } }, listed: boolean)
+	local function finish(found: { [string]: { cache.Listed } }, answered: boolean)
 		relinking = false
 		local out: { [number]: Link } = {}
 		local function put(pane: number, via: string, path: string?)
+			-- The look or its directory listing can outlive the pane.
+			-- Still reserve every exact path in cache.fallback below.
+			if not listed[pane] or Proc.remote_rows[pane] ~= nil then return end
 			local old = links[pane]
 			if old ~= nil and old.path == path and (path ~= nil or old.via == via) then
 				old.via = via
@@ -550,17 +555,17 @@ local function relink()
 		for pane, match in cache.fallback(panes, exact, newest) do
 			put(pane, match.via, match.path)
 		end
-		if not listed then
+		if not answered then
 			-- As cache.fallback: a transcript Tern now names exactly for some
 			-- pane is that pane's, never a kept directory match.
 			local taken: { [string]: boolean } = {}
 			for _, path in exact do
-				taken[path] = true
+				taken[Probe.canon(path)] = true
 			end
 			for _, row in panes do
 				local old = links[row.pane]
-				if out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[Probe.canon(row.cwd)] ~= nil
-					and (old.path == nil or not taken[old.path]) then
+				if listed[row.pane] and out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[Probe.canon(row.cwd)] ~= nil
+					and (old.path == nil or not taken[Probe.canon(old.path)]) then
 					out[row.pane] = old
 				end
 			end
@@ -860,12 +865,11 @@ local function run_inspect(clients_only: boolean)
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no
 		-- pane's facts blank until it is read again.
+		if type(info) ~= "table" or type(info.panes) ~= "table" then info = nil end
 		local all = info
 		if info ~= nil then
 			Proc.first, Proc.first_at = info, started
-			if type(info.panes) == "table" then
-				Proc.confirm_unlinked(info.panes, started)
-			end
+			Proc.confirm_unlinked(info.panes, started)
 			local open = simul.open_windows(info)
 			if open ~= nil then
 				for window in Proc.others do
@@ -1037,18 +1041,8 @@ end
 -- call and none is dropped to be read again. Clears `tail_busy` at the end.
 local function read_tails(queue: { { pane: number, link: Link, size: string, mtime: string } }, now: number)
 	local i = 0
-	local function next_tail()
-		i += 1
-		local job = queue[i]
-		while job ~= nil and (links[job.pane] ~= job.link or job.link.path == nil or (job.link.feed_fresh and not job.link.feed_detail)) do
-			i += 1
-			job = queue[i]
-		end
-		if job == nil then
-			tail_busy = false
-			kick_extract()
-			return
-		end
+	local next_tail: () -> ()
+	local function start_tail(job: { pane: number, link: Link, size: string, mtime: string }): boolean
 		local link = job.link
 		local bytes = TAIL_BYTES[link.level]
 		local started, err = pcall(function()
@@ -1080,10 +1074,24 @@ local function read_tails(queue: { { pane: number, link: Link, size: string, mti
 				next_tail()
 			end)
 		end)
-		if not started then
-			tail_busy = false
-			warn_once("tail-spawn", "cannot run tail", tostring(err))
+		if not started then warn_once("tail-spawn", "cannot run tail", tostring(err)) end
+		return started
+	end
+	next_tail = function()
+		while i < #queue do
+			i += 1
+			local job = queue[i]
+			local link = job.link
+			if links[job.pane] ~= link or link.path == nil then continue end
+			if link.feed_fresh then
+				-- The feed owns the cache and version: detail only needs the stat.
+				if link.feed_detail then link.size, link.mtime = job.size, job.mtime end
+			elseif start_tail(job) then
+				return
+			end
 		end
+		tail_busy = false
+		kick_extract()
 	end
 	next_tail()
 end
@@ -1185,7 +1193,7 @@ local function lane_of(link: Link): string
 	return if link.via == "remote" then "remote:" .. (link.host or "") else "local"
 end
 local turns_at = -math.huge
-local turns_published = ""
+local turns_published: string? = ""
 -- The `at` of the last `turns_v2` stored: each store takes a later one, so a
 -- window can tell a new value by it without encoding the value.
 local turns_stamp = 0
@@ -1197,14 +1205,16 @@ local turns_stamp = 0
 -- later reminder points back to (Reasons.earlier).
 local settled: { [number]: { turn: string, reason: Contracts.Reason, session: string?, forked: { string }?, cleared: boolean?, at: number? } } = {}
 local attempted: { [number]: string } = {}
-local pending: { [number]: { turn: string, at: number, wait: Link? } } = {}
+type PendingTurn = { turn: string, at: number, queued: number, wait: Link? }
+local pending: { [number]: PendingTurn } = {}
 -- The turn whose classifier input fell back to the feed's reply ends, by pane
 -- (logged once per turn).
 local logged_turn: { [number]: string } = {}
 -- The panes whose turn the classifier reads now: one request each, at most
 -- lib/gateway.luau MAX_IN_FLIGHT in all. A pane's newer turn waits for its
 -- older one, so the newer can name the older's requests (Reasons.earlier).
-local classifying: { [number]: boolean } = {}
+type ClassifierCall = { link: Link, model: string, turn: string?, key: string?, cancel: (() -> ())? }
+local classifying: { [number]: ClassifierCall } = {}
 
 -- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
 -- reason whose turn is still the pane's finished turn, so no turn is classified
@@ -1223,6 +1233,9 @@ local function restore_values()
 		if ok then
 			if type(value) == "table" then
 				turns_stamp = math.max(turns_stamp, value.at)
+				-- A nonempty store can lose its last pane before the first
+				-- publication. The empty signature is then a change too.
+				if next(value.panes) ~= nil then turns_published = nil end
 				for key, facts in value.panes do
 					local pane = tonumber(key)
 					local link = if pane ~= nil then sources()[pane] else nil
@@ -1530,13 +1543,16 @@ local omp_binary: () -> (string?, string?)
 -- `off`: the phrase rules answer alone.
 local function classify_model(): string?
 	local ok, raw = pcall(tern.kv.get, "settings")
-	local model = simul.settings(if ok then raw else nil).classify_model
+	-- Do not send to the default model when the setting could not be read.
+	if not ok then return nil end
+	local model = Contracts.read_model(if type(raw) == "table" then raw.classify_model else nil)
 	return if model == "off" then nil else model
 end
 
 -- The classifier's calls, finished turns and mid-turn requests alike: the
 -- request (`ask`), its failure on the settings sheet (`note`) and its time
 -- (`stat`). `mid` keeps the mid-turn requests (CONTEXT.md) by pane, below.
+type PendingText = { key: string, at: number, queued: number, link: Link, input: Reasons.ClassifyInput }
 local Classify = {
 	mid = {
 		-- The working agent's newest text that the classifier read (`key`:
@@ -1545,9 +1561,8 @@ local Classify = {
 		-- A read that got no answer is read again at `due` (tern.now() ms),
 		-- at most LIMIT.classify_tries reads in all.
 		judged = {} :: { [number]: { key: string, model: string, reason: Contracts.Reason?, tries: number, due: number? } },
-		-- The texts waiting for the classifier, and those it reads now.
-		pending = {} :: { [number]: { key: string, at: number, input: Reasons.ClassifyInput } },
-		running = {} :: { [number]: boolean },
+		-- The texts waiting for the classifier. Both kinds share `classifying`.
+		pending = {} :: { [number]: PendingText },
 	},
 }
 
@@ -1579,17 +1594,17 @@ end
 -- A kv read can raise while another VM rewrites kv.json: the binary the
 -- version look found last stands in. No managed or usual omp: the first on
 -- the daemon's PATH. A raise in the gateway leaves the turn to the rules.
-function Classify.ask(body: { [string]: any }, done: (any) -> ())
+function Classify.ask(body: { [string]: any }, done: (any) -> ()): (() -> ())?
 	local Gateway = require("./lib/gateway")
 	local found, bin = pcall(omp_binary)
 	local path = (if found then bin else Proc.bin) or Gateway.on_path()
-	local sent, err = pcall(Gateway.ask, body, path, Proc.latest, done)
-	if not sent then
-		warn_once("classify-ask", "cannot ask the classifier", tostring(err))
-		tern.timer(0, function()
-			done({ error = "the classifier could not start: " .. string.sub(tostring(err), 1, 100), kind = "transport" })
-		end)
-	end
+	local sent, cancel = pcall(Gateway.ask, body, path, Proc.latest, done)
+	if sent then return cancel end
+	warn_once("classify-ask", "cannot ask the classifier", tostring(cancel))
+	tern.timer(0, function()
+		done({ error = "the classifier could not start: " .. string.sub(tostring(cancel), 1, 100), kind = "transport" })
+	end)
+	return nil
 end
 
 -- Keeps the first request's time, output tokens and outcome in kv
@@ -1643,6 +1658,49 @@ local function answered(pane: number, turn: string)
 			entry.due = math.min(entry.due, now)
 		end
 	end
+end
+
+-- A pane can disappear and return with the same turn while an answer waits
+-- in Tern's callback queue. Only the call that owns the slot can finish it.
+function Classify.cancel(pane: number)
+	local call = classifying[pane]
+	if call == nil then return end
+	classifying[pane] = nil
+	if call.cancel ~= nil then call.cancel() end
+end
+
+-- A newer turn of the same conversation can still use the older answer
+-- (Reasons.earlier). A replaced link, a clear, or another model cannot.
+-- Requeue an interrupted turn under the current setting, including Off.
+function Classify.current(pane: number, call: ClassifierCall, model: string?): boolean
+	if classifying[pane] ~= call then return false end
+	local link = sources()[pane]
+	local facts = if link ~= nil then link.facts else nil
+	if link == call.link and facts ~= nil and call.model == model and Feed.cleared_at(facts) == nil
+		and (call.key == nil or Classify.mid_key(pane) == call.key) then
+		return true
+	end
+	Classify.cancel(pane)
+	local turn = call.turn
+	if turn ~= nil and attempted[pane] == turn then
+		if link == call.link and facts ~= nil and facts.turn == turn then
+			pending[pane] = { turn = turn, at = facts.turn_at or 0, queued = tern.now() }
+		else
+			attempted[pane] = nil
+		end
+	end
+	return false
+end
+
+function Classify.accept(pane: number, call: ClassifierCall): boolean
+	if classifying[pane] ~= call then return false end
+	if not primary.owns() then
+		Classify.cancel(pane)
+		return false
+	end
+	if Classify.current(pane, call, classify_model()) then return true end
+	kick_classify()
+	return false
 end
 
 -- Starts the classifier for one finished turn. `input` is what it reads
@@ -1715,19 +1773,21 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 		local via = (out.via or "classifier") .. (if out.model ~= nil then " " .. string.sub(out.model, 1, 80) else "")
 		return parsed, via, out.answer
 	end
-	local ask = Classify.ask
-	classifying[pane] = true
+	local call: ClassifierCall = { link = sources()[pane], turn = turn, model = model }
+	classifying[pane] = call
 	local started_at = tern.now()
-	ask(Reasons.classify_body(input, model), function(out: any)
+	call.cancel = Classify.ask(Reasons.classify_body(input, model), function(out: any)
+		if not Classify.accept(pane, call) then return end
 		local reason, via, raw = read(out)
 		pcall(Classify.stat, model, tern.now() - started_at, out, reason ~= nil)
 		-- Not when this VM lost the primary role meanwhile: answer drops it.
 		local checked, quote, labels = pcall(Reasons.merged_pick, raw, input)
-		if reason ~= nil and checked and quote ~= nil and labels ~= nil and primary.owns() then
+		if reason ~= nil and checked and quote ~= nil and labels ~= nil and attempted[pane] == turn and primary.owns() then
 			local first = reason :: Contracts.Reason
 			local encoded, json = pcall(tern.json.encode, raw)
 			if encoded then
-				ask(Reasons.recheck_body(input, model, json, quote, labels), function(second: any)
+				call.cancel = Classify.ask(Reasons.recheck_body(input, model, json, quote, labels), function(second: any)
+					if not Classify.accept(pane, call) then return end
 					local better, better_via = read(second, true)
 					local more = better ~= nil and #((better :: Contracts.Reason).requests or {}) > #(first.requests or {})
 					warn_once("classify-recheck", "merged pick asked again; split:", more)
@@ -1773,11 +1833,13 @@ function Classify.settle_mid(pane: number, facts: Contracts.TurnFacts)
 	local reason: Contracts.Reason? = nil
 	local asked = if Transcript.finished(pane) then nil else Transcript.needs_you(pane)
 	local key = Classify.mid_key(pane)
-	local model = if CLASSIFY then classify_model() else nil
+	local call = classifying[pane]
+	if call ~= nil and call.key ~= nil and call.key ~= key then Classify.cancel(pane) end
+	local model = if CLASSIFY and key ~= nil then classify_model() else nil
 	-- A queued read of a text that is no longer the newest goes, and so does
 	-- every one while the classifier is off.
 	local job = mid.pending[pane]
-	if job ~= nil and (job.key ~= key or model == nil) then
+	if job ~= nil and (job.key ~= key or job.link ~= sources()[pane] or model == nil) then
 		mid.pending[pane] = nil
 	end
 	local at = Transcript.say_at(pane)
@@ -1798,11 +1860,11 @@ function Classify.settle_mid(pane: number, facts: Contracts.TurnFacts)
 			reason = known.reason
 		end
 		local due = not same or (known ~= nil and known.due ~= nil and known.due <= tern.now())
-		if due and not mid.running[pane] and mid.pending[pane] == nil and os.time() - at >= Contracts.TIME.midturn_quiet_s then
+		if due and not classifying[pane] and mid.pending[pane] == nil and os.time() - at >= Contracts.TIME.midturn_quiet_s then
 			local from_agent = facts.start_irc ~= nil or facts.prompt_env ~= nil or facts.prompt_from ~= nil
 			local input = Transcript.midturn_input(pane, Reasons.who(from_agent))
 			if input ~= nil then
-				mid.pending[pane] = { key = key, at = at, input = input }
+				mid.pending[pane] = { key = key, at = at, input = input, link = sources()[pane], queued = tern.now() }
 			end
 		end
 	end
@@ -1820,12 +1882,14 @@ end
 -- answer counts only while the pane is still linked, its newest text is
 -- still the one read (a pane that closed or moved on meanwhile keeps
 -- nothing: drop_pane's cleanup stands), and the setting still names `model`.
-function Classify.run_mid(pane: number, job: { key: string, at: number, input: Reasons.ClassifyInput }, model: string)
+function Classify.run_mid(pane: number, job: PendingText, model: string)
 	local mid = Classify.mid
-	mid.running[pane] = true
+	local call: ClassifierCall = { link = job.link, key = job.key, model = model }
+	classifying[pane] = call
 	local started_at = tern.now()
-	Classify.ask(Reasons.classify_body(job.input, model), function(out: any)
-		mid.running[pane] = nil
+	call.cancel = Classify.ask(Reasons.classify_body(job.input, model), function(out: any)
+		if not Classify.accept(pane, call) then return end
+		classifying[pane] = nil
 		local applied, failure = pcall(function()
 			if not primary.owns() or type(out) ~= "table" then return end
 			local reason: Contracts.Reason? = nil
@@ -1872,9 +1936,8 @@ end
 -- either kind. A job whose pane went or whose text is no longer the newest
 -- goes. False when none can start: none waits, the setting is off (the
 -- queue empties), or the classifier rests after a failure.
-function Classify.start_mid(): boolean
+function Classify.start_mid(model: string?, before: number): boolean
 	local mid = Classify.mid
-	local model = if CLASSIFY then classify_model() else nil
 	if model == nil then
 		table.clear(mid.pending)
 		return false
@@ -1883,12 +1946,12 @@ function Classify.start_mid(): boolean
 		return false
 	end
 	local best_pane: number? = nil
-	local best: { key: string, at: number, input: Reasons.ClassifyInput }? = nil
+	local best: PendingText? = nil
 	for pane, job in mid.pending do
-		if sources()[pane] == nil or Classify.mid_key(pane) ~= job.key then
+		if sources()[pane] ~= job.link or Classify.mid_key(pane) ~= job.key then
 			mid.pending[pane] = nil
-		elseif not mid.running[pane] and not classifying[pane]
-			and (best == nil or job.at < best.at or (job.at == best.at and pane < (best_pane :: number))) then
+		elseif not classifying[pane] and job.queued <= before
+			and (best == nil or job.queued < best.queued or (job.queued == best.queued and pane < (best_pane :: number))) then
 			best_pane, best = pane, job
 		end
 	end
@@ -1918,38 +1981,46 @@ end
 -- the turn's last message: logged once per turn.
 kick_classify = function()
 	if not primary.owns() then return end
+	if next(pending) == nil and next(classifying) == nil and next(Classify.mid.pending) == nil then return end
+	local model = if CLASSIFY then classify_model() else nil
+	local limit = require("./lib/gateway").MAX_IN_FLIGHT
+	for pane, call in classifying do Classify.current(pane, call, model) end
 	while true do
-		local running = 0
-		for _ in classifying do
+		local running, mid = 0, 0
+		for _, call in classifying do
 			running += 1
+			if call.key ~= nil then mid += 1 end
 		end
-		for _ in Classify.mid.running do
-			running += 1
-		end
-		if running >= require("./lib/gateway").MAX_IN_FLIGHT then
-			return
-		end
+		if running >= limit then return end
+		-- A burst favours new finished turns. After a full request timeout
+		-- in the queue, take the oldest job first even under constant load.
+		local overdue = tern.now() - Contracts.TIME.classify_omp_s * 1000
 		local best_pane = 0
-		local best: { turn: string, at: number, wait: Link? }? = nil
+		local best: PendingTurn? = nil
 		for pane, job in pending do
-			-- `wait` is the link whose read the job is for: a link that replaced it
-			-- reads nothing for the job.
-			if (job.wait == nil or job.wait ~= sources()[pane]) and not classifying[pane] and not Classify.mid.running[pane] and (best == nil or job.at > best.at or (job.at == best.at and pane < best_pane)) then
+			local wait = job.wait
+			if wait ~= nil then
+				if model ~= nil and wait == sources()[pane] and wait.feed_fresh and wait.facts ~= nil and wait.facts.turn == job.turn then
+					continue
+				end
+				if wait.want_blocks == job.turn then wait.want_blocks = nil end
+				job.wait = nil
+			end
+			if classifying[pane] then continue end
+			if best == nil or (if math.min(job.queued, best.queued) <= overdue
+				then job.queued < best.queued or (job.queued == best.queued and pane < best_pane)
+				else job.at > best.at or (job.at == best.at and pane < best_pane)) then
 				best_pane, best = pane, job
 			end
 		end
-		if best == nil then
-			-- The finished turns go first; then the working agents' texts,
-			-- which leave one request free for the next finished turn.
-			if running < require("./lib/gateway").MAX_IN_FLIGHT - 1 and Classify.start_mid() then
-				continue
-			end
-			return
+		if mid < limit - 1 and next(Classify.mid.pending) ~= nil
+			and Classify.start_mid(model, if best == nil then math.huge else math.min(overdue, best.queued)) then
+			continue
 		end
+		if best == nil then return end
 		local link = sources()[best_pane]
 		local facts = if link ~= nil then link.facts else nil
 		local replies = Transcript.turn_replies(best_pane)
-		local model = classify_model()
 		if link ~= nil and facts ~= nil and facts.turn == best.turn and replies ~= nil and model ~= nil and wants_transcript(best_pane, link, best.turn) then
 			link.want_blocks, link.xseen = best.turn, nil
 			best.wait = link
@@ -2100,7 +2171,7 @@ local function settle(pane: number, facts: Contracts.TurnFacts)
 	end
 	attempted[pane] = turn
 	if CLASSIFY and how == "classify" then
-		pending[pane] = { turn = turn, at = facts.turn_at or 0 }
+		pending[pane] = { turn = turn, at = facts.turn_at or 0, queued = tern.now() }
 		kick_classify()
 	else
 		record(pane, turn, Reasons.rules(replies, { open_todos = open_todos(facts), blocked = {} }), facts)
@@ -2124,7 +2195,7 @@ local function retry_missed(current: { [number]: Link })
 			missed_turns[pane] = nil
 		elseif entry.due <= now and pending[pane] == nil then
 			entry.due = math.huge
-			pending[pane] = { turn = entry.turn, at = facts.turn_at or 0 }
+			pending[pane] = { turn = entry.turn, at = facts.turn_at or 0, queued = now }
 		end
 	end
 end
@@ -2143,8 +2214,7 @@ end
 -- 2026-11-05: an open working card with an empty body; tern.log "await
 -- exceeded 50 ms"). Each slice decodes and folds lines for at most SLICE_MS,
 -- then the rest goes on in a timer. `done` runs once the last slice is in. A
--- reader that failed or timed out leaves the facts as they were; the file is
--- read again when it next changes.
+-- reader that failed or timed out leaves the facts as they were.
 local SLICE_MS = 20
 -- What a transcript read is keyed by: the file's size and mtime, or, for the
 -- classifier's own read while the feed is fresh, its turn.
@@ -2159,7 +2229,22 @@ end
 -- transcript: such a read stands, and the new key asks for the next one.
 local function outdated(link: Link, key: string): boolean
 	if extract_key(link) == key then return false end
-	return link.via ~= "remote" or link.want_blocks ~= nil or stat_key(link) == nil or string.sub(key, 1, 7) == "blocks:"
+	if link.want_blocks ~= nil or stat_key(link) == nil or string.sub(key, 1, 7) == "blocks:" then return true end
+	if link.via == "remote" then return false end
+	-- A growing local transcript can change during every process. As with
+	-- an append between slices, commit the bounded prefix under its old key.
+	local before = tonumber(string.match(key, "^(%d+)/"))
+	return link.feed_fresh == true or before == nil or (tonumber(link.size) or 0) <= before
+end
+
+function Proc.read_failed(link: Link, key: string, incomplete: boolean)
+	local now = os.time()
+	local fails = if incomplete and link.xseen ~= key then 1 else (link.xfails or 0) + 1
+	link.xseen, link.xat = key, now
+	link.xfails = fails
+	-- A timeout gets a longer deadline even while the file grows.
+	-- Bound retries of an unchanged file without a usable answer.
+	link.xretry = if incomplete and fails > 3 then nil else now + Transcript.retry_s(fails)
 end
 -- `started_gen`: the link's read_gen when the read started. A read from a
 -- kept offset that a new feed binding started over meanwhile is dropped,
@@ -2174,14 +2259,16 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 		return done()
 	end
 	if result.status ~= 0 or result.timed_out then
-		link.xseen, link.xat = key, now
-		link.xfails = (link.xfails or 0) + 1
-		link.xretry = now + Transcript.retry_s(link.xfails :: number)
+		Proc.read_failed(link, key, false)
 		warn_once("extract", "transcript reader failed", result.status, result.timed_out, result.stderr)
 		return done()
 	end
 	local gen = link.read_gen
-	local lines, after, restart = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
+	local lines, after, restart, complete = Transcript.advance(result.stdout, tonumber(link.size) or 0, state)
+	if not complete then
+		Proc.read_failed(link, key, true)
+		return done()
+	end
 	local at = 1
 	local first = true
 	local snapshot = link.facts
@@ -2268,17 +2355,17 @@ local function finish_extract(pane: number, link: Link, state: Transcript.ReadSt
 end
 
 -- The next link to read. First one whose open card waits for its message
--- (Transcript.waited_for), but never the same one twice in a row, so a file
--- that changes during every read leaves turns for the others. Then the link
+-- (Transcript.waited_for), but give every second slot to the oldest link
+-- even when several open cards change during every read. Then the link
 -- that waited longest: a changed file since its last
 -- read, a file whose last read failed since its retry fell due. A retry so
 -- never jumps ahead of a file that changed before it fell due, and a stream
 -- of changes elsewhere never starves it.
-local function next_extract(lane: string): (number?, Link?, string?)
+local function next_extract(lane: string): (number?, Link?, string?, boolean)
 	local best_pane: number? = nil
 	local best: Link? = nil
 	local best_key: string? = nil
-	local best_since = 0
+	local best_since, best_order = 0, 0
 	local best_open = false
 	local now = os.time()
 	for pane, link in sources() do
@@ -2291,17 +2378,23 @@ local function next_extract(lane: string): (number?, Link?, string?)
 		local due = not retry or (link.xretry ~= nil and now >= link.xretry)
 		if link.path ~= nil and (not link.feed_fresh or link.feed_detail or link.want_blocks ~= nil) and link.via ~= "ambiguous" and key ~= nil and due then
 			local since = if retry then link.xretry :: number else link.xat or 0
-			local open = Proc.last_read ~= pane and Transcript.waited_for(pane)
+			local open = not Proc.priority_read[lane] and Transcript.waited_for(pane)
+			-- Keep the usual pane order between looks. Inside a burst,
+			-- rotate equal timestamps rather than reread the lowest id.
+			local order = if since == now then link.xorder or 0 else 0
 			local before = best_pane == nil
 			if best_pane ~= nil then
-				before = if open ~= best_open then open else since < best_since or (since == best_since and pane < best_pane)
+				before = if open ~= best_open then open
+					elseif since ~= best_since then since < best_since
+					elseif order ~= best_order then order < best_order
+					else pane < best_pane
 			end
 			if before then
-				best_pane, best, best_key, best_since, best_open = pane, link, key, since, open
+				best_pane, best, best_key, best_since, best_open, best_order = pane, link, key, since, open, order
 			end
 		end
 	end
-	return best_pane, best, best_key
+	return best_pane, best, best_key, best_open
 end
 
 -- Reads the next changed transcript, one process at a time; the callback starts
@@ -2310,8 +2403,9 @@ local function kick_lane(lane: string)
 	if extracting[lane] then
 		return
 	end
-	local found_pane, found_link, found_key = next_extract(lane)
+	local found_pane, found_link, found_key, priority = next_extract(lane)
 	if found_pane == nil or found_link == nil or found_key == nil or found_link.path == nil then
+		Proc.priority_read[lane] = nil
 		return
 	end
 	local pane, link, key = found_pane, found_link, found_key
@@ -2320,7 +2414,9 @@ local function kick_lane(lane: string)
 	local wanted = link.want_blocks
 	local began = tern.now()
 	extracting[lane] = true
-	Proc.last_read = pane
+	Proc.priority_read[lane] = priority
+	Proc.read_order += 1
+	link.xorder = Proc.read_order
 	Transcript.sweep(tern.process.run)
 	local started, err = pcall(function()
 		local function run(take: (result: ProcessResult, cx: any) -> ())
@@ -2337,7 +2433,7 @@ local function kick_lane(lane: string)
 					-- The classifier's read is over, whatever it found: the turn goes on.
 					link.want_blocks, link.blocks_for = nil, wanted
 					local job = pending[pane]
-					if job ~= nil then
+					if job ~= nil and job.wait == link and job.turn == wanted then
 						job.wait = nil
 					end
 					tern.log.warn("simul host: classifier read the transcript:", #result.stdout, "bytes of lines,", tern.now() - began, "ms, header", string.match(result.stdout, "^[^\n]*") or "none")
@@ -2355,11 +2451,11 @@ local function kick_lane(lane: string)
 	end)
 	if not started then
 		extracting[lane] = false
-		link.xseen = key
+		Proc.read_failed(link, key, true)
 		if wanted ~= nil and link.want_blocks == wanted then
 			link.want_blocks, link.blocks_for = nil, wanted
 			local job = pending[pane]
-			if job ~= nil then
+			if job ~= nil and job.wait == link and job.turn == wanted then
 				job.wait = nil
 			end
 		end
@@ -2392,8 +2488,10 @@ local function drop_pane(pane: number)
 	if (facts ~= nil or reason ~= nil) and not (link ~= nil and link.via == "remote") then
 		Proc.parted[pane] = { facts = facts, settled = reason, at = os.time() }
 	end
+	Classify.cancel(pane)
 	Transcript.forget(pane)
 	Proc.unlinked[pane] = nil
+	stored[pane] = nil
 	settled[pane] = nil
 	attempted[pane] = nil
 	pending[pane] = nil
@@ -2682,17 +2780,29 @@ local function launch_of(pane: number): simul.Launch?
 	return simul.launch(info, exact[pane], if link ~= nil then link.version else nil)
 end
 
+-- Only these panes can contribute a process answer, including when a
+-- command started or a pane went away during the look.
+function Proc.version_members(panes: { number }): { [number]: boolean }
+	local current: { [number]: boolean } = {}
+	for _, pane in panes do current[pane] = true end
+	for pane in Proc.info do
+		if not current[pane] then
+			Proc.info[pane] = nil
+			Proc.dirty = true
+		end
+	end
+	return current
+end
+
 -- Stores the versions (`versions`) when they changed, and after a window
 -- asked (its `at` then tells the window the look is newer than its request).
--- Only a synchronous publication can reuse the tick's list. A process
--- callback takes a fresh look if it needs to check a carried pane.
-local function publish_versions(now: number, asked: boolean, current: { number }?)
+local function publish_versions(now: number, asked: boolean, current: { [number]: boolean })
 	if not primary.owns() then return end
 	local panes: { [string]: any } = {}
 	local restored, carried = pcall(require("./lib/store").restore, host_api, VERSIONS_KEY)
 	if not restored then
 		if not inspected then return end
-		for _, pane in current or version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY))) do
+		for pane in current do
 			if Proc.info[pane] == nil then return end
 		end
 		carried = nil
@@ -2701,11 +2811,10 @@ local function publish_versions(now: number, asked: boolean, current: { number }
 		-- A stored pane with no process answer here keeps its entry, unless the last
 		-- `tern inspect` lists it and nothing names it an omp pane: a failed
 		-- look, or one that leaves the pane out, is no proof that omp quit.
-		local omp = current or version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY)))
 		for key, entry in carried.panes do
 			local pane = tonumber(key)
 			if pane ~= nil and listed[pane] and Proc.info[pane] == nil
-				and (Proc.program[pane] == nil or table.find(omp, pane) ~= nil) then
+				and (Proc.program[pane] == nil or current[pane]) then
 				panes[key] = entry
 			end
 		end
@@ -2753,6 +2862,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 	local started, err = pcall(function()
 		require("./lib/deadline").run(tern, args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
 			versions_busy = false
+			if not primary.owns() then return end
 			if result.status ~= 0 or result.timed_out then
 				-- The panes' last looks stand; these are looked at again in 30 s.
 				warn_once("versions", "version look failed", result.status, result.timed_out, result.stderr)
@@ -2762,6 +2872,13 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 				return
 			end
 			local ok, failure = pcall(function()
+				local current = Proc.version_members(version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY))))
+				local missing: { [number]: boolean } = {}
+				if cli ~= nil then
+					for _, pane in panes do
+						if current[pane] and Proc.due[pane] == nil then missing[pane] = true end
+					end
+				end
 				for line in string.gmatch(result.stdout, "[^\n]+") do
 					local key, rest = string.match(line, "^@@ (%S+) ?(.*)$")
 					if key == "latest" then
@@ -2771,24 +2888,22 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 						end
 					elseif key ~= nil then
 						local pane = tonumber(key)
-						if pane ~= nil then
-							local decoded, info = false, nil
-							if rest ~= nil and rest ~= "" then
-								decoded, info = pcall(tern.json.decode, rest)
-							end
+						if pane ~= nil and missing[pane] and rest ~= nil and rest ~= "" then
+							local decoded, info = pcall(tern.json.decode, rest)
 							if decoded and type(info) == "table" then
-								Proc.info[pane], Proc.unanswered[pane] = info, nil
-							else
-								-- No answer for this pane: what was known stands. Asked
-								-- again three times, then with the heartbeat only.
-								local tries = (Proc.unanswered[pane] or 0) + 1
-								Proc.unanswered[pane] = tries
-								if tries <= 3 then retry(pane) end
+								Proc.info[pane], Proc.unanswered[pane], missing[pane] = info, nil, nil
 							end
 						end
 					end
 				end
-				publish_versions(os.time(), asked)
+				-- A truncated answer can omit the entire line. Like a blank
+				-- one it keeps the previous launch and gets three retries.
+				for pane in missing do
+					local tries = (Proc.unanswered[pane] or 0) + 1
+					Proc.unanswered[pane] = tries
+					if tries <= 3 then retry(pane) end
+				end
+				publish_versions(os.time(), asked, current)
 			end)
 			if not ok then
 				warn_once("versions-publish", "cannot store versions", tostring(failure))
@@ -2865,11 +2980,10 @@ local function check_versions(rows: { { pane: number, cwd: string } })
 	end
 	-- The panes whose process is due for a look.
 	local panes = version_panes(rows)
-	local current: { [number]: boolean } = {}
+	local current = Proc.version_members(panes)
 	local ask: { number } = {}
 	local latest = Proc.latest
 	for _, pane in panes do
-		current[pane] = true
 		local looked = Proc.looked[pane]
 		local due = Proc.due[pane]
 		local launch = if latest ~= nil and looked ~= nil then launch_of(pane) else nil
@@ -2900,17 +3014,11 @@ local function check_versions(rows: { { pane: number, cwd: string } })
 			Proc.looked[pane] = nil
 		end
 	end
-	for pane in Proc.info do
-		if not current[pane] then
-			Proc.info[pane] = nil
-			Proc.dirty = true
-		end
-	end
 	local cli = if #ask > 0 then tern_cli() else nil
 	if cli ~= nil or ask_bin ~= nil then
 		run_versions(cli, ask, ask_bin, requested)
 	elseif Proc.dirty or requested then
-		publish_versions(os.time(), requested, panes)
+		publish_versions(os.time(), requested, current)
 	end
 end
 
@@ -5352,6 +5460,12 @@ primary.protect({
 local was_primary = false
 local function elect_primary()
 	local owns = primary.tick()
+	if was_primary and not owns then
+		for pane in classifying do Classify.cancel(pane) end
+		table.clear(Classify.mid.pending)
+		table.clear(Classify.mid.judged)
+		table.clear(Proc.mid_seed)
+	end
 	if owns and not was_primary then
 		Probing.reset()
 		Probing.pack_old()

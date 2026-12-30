@@ -163,6 +163,12 @@ do
 	ui.cursor_file = "/s/2"
 	KeyMenu.layer(ui, sorted)
 	check("which closes when the line shows another session", not KeyMenu.is_open(ui))
+	local missing = { k = "col", c = { el("projects", { el("p1", { el("a8", { el("head", nil, ROWS) }), el("a9"), el("lr-git") }) }) } }
+	for _, line in { "a9", "lr-git" } do
+		KeyMenu.toggle(ui, at("main.projects.p1." .. line))
+		check("a line without a menu never borrows a sibling agent's actions: " .. line,
+			KeyMenu.layer(ui, missing) == nil and not KeyMenu.is_open(ui))
+	end
 	local box = { k = "col", p = {}, c = { el("projects", { el("p1", { el("head", nil, { { id = "terminal=/p", label = "Open terminal here" } }), el("lr-git") }) }) } }
 	KeyMenu.toggle(ui, at("main.projects.p1.lr-git"))
 	check("a layer's line opens its project's menu", node(KeyMenu.layer(ui, box)).p.active == "terminal=/p")
@@ -193,6 +199,38 @@ do
 			check("Return before the next draw opens neither worker", taken and act == nil and not KeyMenu.is_open(ui))
 		end
 	end
+end
+
+do
+	local stop = "layer:tracker:/work/a:b=c"
+	local id = #stop .. ":" .. stop .. "git=/work/a:b=c"
+	local page = "Open the project page"
+	local row = { id = id, menu = { page } }
+	local props = { rows = { row }, selected = id }
+	local ui = { view = "projects", cursor = {}, cursor_file = stop, cursor_keys = true }
+	local path = at("main.projects.l-tracker.table-ops")
+	local main = { k = "col", c = { el("projects", { el("l-tracker", {
+		el("table-dev", nil, ROWS), el("table-ops", { { k = "table", p = props } }),
+	}) }) } }
+	local function unavailable(why)
+		KeyMenu.toggle(ui, path)
+		check("table: no menu " .. why, KeyMenu.layer(ui, main) == nil and not KeyMenu.is_open(ui))
+	end
+	props.selected = nil
+	unavailable("without a selection")
+	props.selected = id
+	row.disabled = "Unavailable"
+	unavailable("for a disabled row")
+	row.disabled, row.menu = false, { "Other" }
+	unavailable("when the page action is missing")
+	row.menu = { page }
+	KeyMenu.toggle(ui, path)
+	local menu = node(KeyMenu.layer(ui, main))
+	check("table: only the native page action, not the row's tap or Copy row",
+		#menu.p.items == 1 and menu.p.items[1].label == page and menu.p.active == "page-at=top:/work/a:b=c")
+	props.rows = {}
+	check("a removed table row closes the menu even if the selection still names it",
+		KeyMenu.layer(ui, main) == nil and not KeyMenu.is_open(ui))
 end
 
 do

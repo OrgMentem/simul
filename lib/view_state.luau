@@ -11,6 +11,7 @@ local SCHEMA = 1
 local FIELDS: { [string]: string } = {
 	open = "number", open_in_projects = "boolean", cursor_file = "string",
 	editing = "number", choosing = "number", search_open = "boolean",
+	closed_on = "boolean", closed_refused = "boolean",
 	crew_active = "number",
 	-- The projects view's pivot, `project` or `layer` (lib/v_projects.luau).
 	pivot = "string",

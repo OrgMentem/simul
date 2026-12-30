@@ -42,12 +42,14 @@ end
 -- earlier process in the same pane cannot stand for the new one.
 function Guard.by_pane(api: any, pane: number, now: number, any_omp: boolean?, pid: number?): any?
 	local best: any = nil
-	local ok, names = pcall(api.fs.list, Feed.dir(api))
+	local dir = Feed.dir(api)
+	local pattern = string.format("\"pane\":%d[^%%d]", pane)
+	local ok, names = pcall(api.fs.list, dir)
 	for _, name in if ok and type(names) == "table" then names else {} do
 		if type(name) ~= "string" or string.match(name, "^[^%.].*%.json$") == nil then continue end
 		-- Decoded only when it names the pane: a folder can hold many.
-		local read, raw = pcall(api.fs.read, Feed.dir(api) .. "/" .. name, 65536)
-		if not read or type(raw) ~= "string" or string.find(raw, string.format("\"pane\":%d[^%%d]", pane)) == nil then continue end
+		local read, raw = pcall(api.fs.read, dir .. "/" .. name, 65536)
+		if not read or type(raw) ~= "string" or string.find(raw, pattern) == nil then continue end
 		local decoded, value = pcall(api.json.decode, raw)
 		if decoded and (if any_omp then writes(value, pane, now) else guarded(value, pane, now) ~= nil)
 			and (pid == nil or value.pid == pid) and (best == nil or value.updated_at > best.updated_at) then

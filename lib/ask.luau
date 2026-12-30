@@ -842,7 +842,7 @@ end
 -- style: "success" is a checked box.
 local function unmarked(label: any): (any, string?)
 	local first = if type(label) == "table" and #label > 1 then label[1] else nil
-	local style = if type(first) == "table" and type(first.s) == "string" then string.match(first.s, "^%l+") else nil
+	local style = if type(first) == "table" and type(first.s) == "string" then string.match(first.s, "^(%l+) icon$") else nil
 	if style ~= "accent" and style ~= "success" and style ~= "dim" then
 		return label, nil
 	end
@@ -1473,14 +1473,15 @@ function Ask.read_card(surface: (opts: { [string]: any }) -> any): (Read?, boole
 end
 
 -- omp's selector without a timeout, in the pane's `layer` region (see the
--- header), through `surface` as for `Ask.read_card`. Nil when there is none.
+-- header), through `surface` as for `Ask.read_card`. Nil when there is none;
+-- a true second result when a failed read could have hidden it.
 local LAYER = { root = "layer", nodes = Ask.MAX_NODES }
-function Ask.read_layer(surface: (opts: { [string]: any }) -> any): Read?
+function Ask.read_layer(surface: (opts: { [string]: any }) -> any): (Read?, boolean?)
 	local ok, tree = pcall(surface, LAYER)
-	if not ok or type(tree) ~= "table" then
-		return nil
-	end
-	return Ask.read(tree)
+	if not ok then return nil, true end
+	if type(tree) ~= "table" then return nil, nil end
+	local read = Ask.read(tree)
+	return read, if read == nil and simul.cut(tree) then true else nil
 end
 
 -- The composer's slot of the dock, which holds omp's selector while one is
@@ -1524,7 +1525,9 @@ function Ask.read_pane(surface: (opts: { [string]: any }) -> any, tree: any?): (
 	if lost or simul.cut(tree) or dock_card(tree) ~= nil then
 		failed = true
 	end
-	local read = Ask.read_layer(surface)
+	local read, layer_failed = Ask.read_layer(surface)
+	-- An unreadable layer cannot prove that a selector closed.
+	if layer_failed then failed = true end
 	if read ~= nil then
 		return read, failed
 	end
@@ -1823,11 +1826,6 @@ end
 -- can trust a folded summary after it applies the full answer.
 export type Progress = { submitted: boolean, settled: { [number]: boolean }? }
 
--- Whitespace collapsed and trimmed, as omp 19 shows a folded text field.
-local function collapsed(text: string): string
-	return trim((string.gsub(text, "%s+", " ")))
-end
-
 -- Whether an ask's id can stand for two forms: it says only which reply or cell
 -- asked (`docked_ask`).
 function Ask.shared(id: string?): boolean
@@ -1843,7 +1841,7 @@ end
 -- Whether a folded text field (omp 19) shows `text`: its text collapsed, or
 -- a password's mask (OmpWords.mask).
 local function fold_shows(value: string, text: string): boolean
-	if value == collapsed(text) then
+	if value == drawn(text) then
 		return true
 	end
 	return value ~= "" and value == OmpWords.mask(text)
@@ -1854,12 +1852,15 @@ end
 -- (OmpWords.cut_head). A cut pill confirms only a field that was open once
 -- (`settled`), since its start cannot tell two answers apart.
 local function pill_shows(typed: string, own: string, settled: boolean): boolean
-	local full = collapsed(own)
+	-- Even an equal pill may have lost line breaks, or the user may have
+	-- typed the literal ellipsis at its end. Check an explicit edit once.
+	if not settled then return own == "" and typed == "" end
+	local full = drawn(own)
 	if typed == own or typed == full then
 		return true
 	end
 	local head = OmpWords.cut_head(typed)
-	return settled and head ~= nil
+	return head ~= nil
 		and (string.sub(own, 1, #head) == head or string.sub(full, 1, #head) == head)
 end
 
@@ -2036,7 +2037,7 @@ local function field_steps(have: Field, want: any, out: FieldSteps, settled: boo
 	for _, item in have.items do
 		if item.kind == "option" and item.n ~= nil and out.open == nil then
 			local note: any = if type(want.notes) == "table" then want.notes[tostring(item.n)] else nil
-			if note ~= nil and (item.note or "") ~= trim(string.gsub(note, "%s+", " ")) then
+			if note ~= nil and drawn(item.note or "") ~= drawn(note) then
 				out.open = { ev = "action", id = item.id, act = "note" }
 			end
 		end
@@ -2088,7 +2089,10 @@ function Ask.converge(read: Read?, target: any, progress: Progress): ({ Event },
 				if hit and read.field ~= nil then
 					local note: any = if type(want.notes) == "table" then want.notes[tostring(n)] else nil
 					local save = action(read, "save-note")
-					if note ~= nil and (read.text or "") ~= note and save ~= nil then
+					if note ~= nil and save ~= nil then
+						-- The editor can already hold the requested text without
+						-- having saved it. Keep would restore the previous note.
+						if (read.text or "") == note then return { save }, "wait", nil end
 						return { edit(read.field, read.text or "", note), save }, "wait", nil
 					end
 				end
@@ -2172,7 +2176,11 @@ function Ask.signature(read: Read): string
 	}
 	for _, item in read.items do
 		table.insert(parts, item.id .. (if item.picked then "+" else "-") .. (item.note or "") .. "|" .. (item.detail or ""))
+		-- Consecutive selectors can reuse the title and every row id.
+		-- Approvals already include their labels in the call key.
+		if read.selector ~= nil and read.text == nil then table.insert(parts, item.label) end
 	end
+	if read.key ~= nil then table.insert(parts, read.key) end
 	-- An equal card at the same position in a new deck is a new question.
 	if read.deck ~= nil then
 		table.insert(parts, string.format("deck %s %d/%d%s", Ask.root_id(read) or "", read.deck.at, read.deck.of, if read.deck.done then " done" else ""))

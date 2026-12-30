@@ -17,7 +17,7 @@ local function world()
 	local net = Net.new()
 	Service.install(net.there, function() return false end)
 	local remote = Remote.new(net.here)
-	Window.step(net.here, net.cx, {}) -- forgets the world before
+	Window.step(net.here, net.cx, {}, false) -- forgets the world before without sending on its behalf
 	-- One window step and everything it leads to.
 	local function step(ms, list)
 		net.clock += ms or 60000
@@ -150,6 +150,45 @@ do
 	net.process = function() return { status = -1, stdout = "", stderr = "", timed_out = true } end
 	step(); step()
 	check("a failed process look proves no life", read() == nil)
+	net, _, step, read = world()
+	net.put(Net.feed(os.time()))
+	local process = net.process
+	net.process = function() return { status = 1, stdout = "", stderr = "could not list processes" } end
+	step(1000); step(1000)
+	check("a process error is not a positive result", read() == nil)
+	net.process = process
+	step(1000)
+	check("the service checks again rather than caching the error as an exit", read(os.time() + 1) ~= nil)
+end
+
+do
+	-- Two windows check the same process before either has its answer.
+	local net = world()
+	net.put(Net.feed(os.time()))
+	local checks = {}
+	net.there.process.run = function(_, _, done) table.insert(checks, done) end
+	local function ask()
+		return net.hooks.there[1]({ data = { op = "remote_feed", v = 1, sessions = { [S] = "" } }, reply = function() end })
+	end
+	ask(); ask()
+	checks[2]({ status = 1, stdout = "", stderr = "" })
+	checks[1]({ status = 0, stdout = "42\n", stderr = "" })
+	check("a late process check cannot revive an ended omp in the next snapshot", ask().sessions[S].live == false)
+end
+
+do
+	local net, _, step, read = world()
+	net.put(Net.feed(os.time()))
+	step(); step()
+	check("the host first reports a live writer", read() ~= nil)
+	local service = net.hooks.there[1]
+	net.hooks.there[1] = function(ev)
+		local answer = service(ev)
+		answer.sessions[S].live = false
+		return answer
+	end
+	step(1000)
+	check("a new negative process check supersedes the reader's cached positive one", read(os.time() + 1) == nil)
 end
 
 do
@@ -178,6 +217,7 @@ do
 	net.put(Net.feed(os.time() + 45))
 	step(); step()
 	check("a clock further off is refused, and the card says so", read() == nil and Window.status(PANE).state == "clock")
+	check("the window does not accept receipts from that clock either", Window.file(net.here, S, PANE) == nil)
 end
 
 do
@@ -189,6 +229,8 @@ do
 		net.put(Net.feed(there, function(v)
 			v.cache = { at = there - 125.5, ttl_measured = 300 }
 			v.written_at = there - 20.25
+			v.idle_compaction = { enabled = true, threshold = 1000, timeout_s = 60, changed_at = there - 10 }
+			v.run.ended_at = there - 40
 		end))
 		step(); step()
 		local value, _, rows = read(now)
@@ -198,6 +240,12 @@ do
 		check("the cache expires on this machine's clock (" .. skew .. ")", first.at + first.ttl == there + by + 174.5)
 		check("the last write uses this clock too (" .. skew .. ")", value.written_at == there + by - 20.25)
 		check("a second read never shifts either time twice (" .. skew .. ")", again.cache.at == first.at and again.written_at == value.written_at)
+		check("the stored run and its receipt use the same clock (" .. skew .. ")",
+			value.run.started_at == there + by - 60 and again.run.ended_at == there + by - 40)
+		local idle = require("../lib/idle")
+		local timer = idle.at(again.idle_compaction, { last = first.at, ttl = first.ttl, source = "measured" },
+			{ since = there + by - 40, program = "omp", state = "idle", tokens = 2000 })
+		check("a remote settings change restarts the compaction timer on this clock (" .. skew .. ")", timer == there + by + 50)
 	end
 end
 
@@ -268,6 +316,30 @@ do
 		local _, sessions = asked(net)
 		check("an old handoff cannot replace the new cursor", sessions[S] == Service.cursor(feed))
 	end
+end
+
+do
+	-- The host disappears altogether. Its former pane is immediately
+	-- available to a different host, even with the same session and path.
+	local net, _, step, read = world()
+	net.put(Net.feed(os.time()))
+	step(1000); step(1000)
+	local list = net.cx.hosts.list
+	local address = nil
+	net.cx.hosts.list = function()
+		local rows = list()
+		if address == nil then rows[2] = nil else rows[2].address = address end
+		return rows
+	end
+	step(1000)
+	local _, _, rows = read()
+	check("a detached host releases its last pane", rows[PANE] == nil)
+	address = "other@server"
+	net.put(Net.feed(os.time(), function(v) v.model = "other/model" end))
+	step(1000); step(1000)
+	local value, _, current = read()
+	check("the new host owns the reused pane without a window expiry", current[PANE] ~= nil and current[PANE].host == address
+		and value ~= nil and value.model == "other/model")
 end
 
 do
@@ -715,11 +787,15 @@ do
 	end
 	step(); step()
 	check("nor one that two hosts list", Window.status(PANE) == nil)
+	check("the fallback does not pick the last host for an ambiguous pane", Window.where(net.cx, PANE) == nil)
+	net.here.fs.read = function() return Net.encode(Net.feed(os.time())) end
+	check("a local copy never supplies receipts for an ambiguous remote pane",
+		Window.file(net.here, S, PANE) == nil and Window.file(net.here, S, 7).session_id == S)
 end
 
 do
-	-- Two hosts run copies of one session.
-	local net, _, step = world()
+	-- Two hosts with the same display name run copies of one session.
+	local net, remote, step = world()
 	local two = Net.new()
 	Service.install(two.there, function() return false end)
 	local first, second = net.cx.hosts, two.cx.hosts
@@ -727,7 +803,7 @@ do
 	local list, send = first.list, first.send
 	first.list = function()
 		local rows = list()
-		table.insert(rows, { id = 2, name = "second", kind = "remote", address = "dev@second", state = "connected", panes = { 55 } })
+		table.insert(rows, { id = 2, name = "server", kind = "remote", address = "dev@second", state = "connected", panes = { 55 } })
 		return rows
 	end
 	first.send = function(self, host, data, opts) return if host == 2 then second:send(1, data, opts) else send(self, host, data, opts) end
@@ -741,6 +817,9 @@ do
 		if a ~= nil and a.model ~= "a/one" or b ~= nil and b.model ~= "b/two" then good = false end
 	end
 	check("each pane reads the feed of its own host", good and Window.file(net.here, S, PANE) ~= nil and Window.file(net.here, S, 55) ~= nil)
+	local rows, now = remote.panes(), os.time()
+	remote.poll(rows, now)
+	check("the host half also keeps the two copies apart", remote.read(rows[PANE], now).model == "a/one" and remote.read(rows[55], now).model == "b/two")
 end
 
 do
@@ -752,7 +831,14 @@ do
 	local moved = Window.facts(PANE, facts)
 	check("the window compares a turn in this machine's time", moved.turn_at == 95.5 and moved.turn_started == 85 and facts.turn_at == 100.5)
 	check("and moves each facts once", Window.facts(PANE, facts) == moved)
-	check("facts of another session are not the pane's", Window.facts(PANE, { omp_session = "x" }) == nil and Window.facts(7, facts) == nil)
+	for _, skew in { -20, 20 } do
+		local original = { omp_session = S, step = { since = 110 }, remote = { skew = skew } }
+		local card = Window.facts(PANE, original)
+		check("the step's age uses the window clock without changing the stored step (" .. skew .. ")",
+			card.step.since == 110 + skew and original.step.since == 110)
+	end
+	check("facts of another session are not the pane's", Window.facts(PANE, { omp_session = "x", remote = { skew = 0 } }) == nil and Window.facts(7, facts) == nil)
+	check("a local copy with the same session and pane supplies no remote facts", Window.facts(PANE, { omp_session = S, turn_started = 90 }) == nil)
 end
 
 do
@@ -793,12 +879,51 @@ do
 	check("the round that learns of a read sends it", reads() == 1 and #results == 1)
 	want()
 	check("a window that does not reach the host gets no read", sync("away", false).read == nil)
-	check("one window takes it", sync("2").read ~= nil and sync("3").read == nil and sync("2").read ~= nil)
+	local taken = sync("2").read
+	check("one window takes it", taken ~= nil and sync("3").read == nil and sync("2").read ~= nil)
+	remote.message({ window = "3", data = { op = "remote_read_done", host = "dev@server", token = taken.token,
+		result = { status = 0, stdout = "an old read" } } })
+	check("a callback from a different window cannot finish this read", #results == 1)
 	net.clock += Remote.READ_MS - 1
 	read()
 	check("its time runs from there", #results == 1)
 	sync("2", false)
 	check("it fails when that window loses the host", #results == 2 and results[2].timed_out == true)
+end
+
+do
+	local net, remote, step, read = world()
+	net.put(Net.feed(os.time()))
+	step(1000); step(1000)
+	local _, _, rows = read()
+	local got, held = nil, nil
+	local send = net.cx.hosts.send
+	function net.cx.hosts:send(to, data, opts)
+		local sent = send(self, to, data, opts)
+		if data.op ~= "remote_read" or held ~= nil then return sent end
+		return { next = function(_, fn)
+			sent:next(function(value, err, cx) held = function() fn(value, err, cx) end end)
+		end }
+	end
+	net.transcript = "before"
+	remote.run(rows[PANE], { path = rows[PANE].path, offset = -1, size = 0 }, function(result) got = result end)
+	step(1000)
+	-- Tern changes slots between steps. The local request still has the
+	-- same token, so only the most recent fetch may complete it.
+	local list = net.cx.hosts.list
+	net.cx.hosts.list = function()
+		local current = list()
+		current[2].id = 2
+		return current
+	end
+	net.transcript = "after"
+	net.clock += 1000
+	Window.step(net.here, net.cx, agents)
+	table.remove(net.queue, 1)() -- local half assigns the read again
+	table.remove(net.queue, 1)() -- new fetch starts
+	held()
+	net.pump()
+	check("a late reply cannot win a transcript read after reconnect", got ~= nil and got.stdout == "after")
 end
 
 do

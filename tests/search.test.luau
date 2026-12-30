@@ -78,6 +78,16 @@ do
 	TextEdit.set(Search.buffer(ui), "window:first")
 	found = Search.derive(list, {}, ui, sample.now)
 	check("window:first matches the empty window key", #found.list.background == 1 and found.list.background[1].window == "")
+	TextEdit.set(Search.buffer(ui), "win")
+	found = Search.derive(list, {}, ui, sample.now)
+	check("only the real title contains win", #found.list.background == 1 and found.list.background[1].window == "")
+	local another = table.clone(list.background[1])
+	another.window, another.pane = "20", 4294967304
+	table.insert(list.background, another)
+	TextEdit.set(Search.buffer(ui), "WINDOW:2 rotate")
+	found = Search.derive(list, {}, ui, sample.now)
+	check("a window selector matches its whole key alongside a title word",
+		#found.list.background == 1 and found.list.background[1].window == "2")
 end
 for _, view in { "agents", "projects" } do
 	ui.view = view
@@ -169,6 +179,45 @@ r = derive("cron")
 check("closed: on, every match", r.closed.on and not r.closed.auto and #r.closed.all == 2)
 r = Search.derive(sample.list, {}, ui, sample.now, nil, function(cwd) return cwd == "/work/ledger-app" end)
 check("closed: a folder out of view is left out", #r.closed.all == 1)
+do
+	local list = table.clone(sample.list)
+	local remote = table.clone(sample.list.agents[1])
+	remote.cwd, remote.project, remote.remote = "/tmp/away", "server", { host = "server", state = "ready" }
+	list.agents = { remote }
+	list.places = { { name = "app", cwd = "/tmp/app" }, { name = "data", cwd = "/private/var/data" }, { name = "finance", cwd = "/work/book" } }
+	Archive.set({
+		{ file = "a", cwd = "/private/tmp/app", title = "Backup plan", at = sample.now },
+		{ file = "b", cwd = "/var/data", title = "Backup files", at = sample.now },
+		{ file = "c", cwd = "/private/tmp/App", title = "Case receipt", at = sample.now },
+		{ file = "d", cwd = "/private/tmp/away", title = "Server receipt", at = sample.now },
+		{ file = "e", cwd = "/tmp/away", title = "Server receipt", at = sample.now },
+		{ file = "f", cwd = "/work/book", title = "Local receipt", at = sample.now },
+	})
+	local past = { ["/tmp/app"] = { { file = "z", title = "Backup script", at = sample.now } } }
+	local names = { app = "Tools", data = "Tools" }
+	local function find(os_name)
+		local env = getfenv(Search.derive)
+		local saved = env.tern
+		env.tern = { runtime = { os = os_name } }
+		local result = Search.derive(list, past, ui, sample.now, nil, nil, names)
+		env.tern = saved
+		return result
+	end
+	TextEdit.set(Search.buffer(ui), "tools backup")
+	local mac = find("macos")
+	check("both macOS spellings find the display name and use the project card's folder",
+		#mac.closed.all == 2 and #mac.closed.orphans == 0 and mac.past["/private/var/data"][1].file == "b")
+	check("equal-time matches keep the explorer's file order", mac.past["/tmp/app"][1].file == "a" and mac.past["/tmp/app"][2].file == "z")
+	TextEdit.set(Search.buffer(ui), "receipt")
+	local distinct = find("macos")
+	check("a different case or a remote-only card cannot take a local folder's results",
+		#distinct.closed.orphans == 3 and distinct.projects.server == nil and distinct.projects.app == nil)
+	TextEdit.set(Search.buffer(ui), "finance receipt")
+	check("a project's own display name can differ from its folder", find("macos").past["/work/book"][1].file == "f")
+	TextEdit.set(Search.buffer(ui), "backup")
+	local linux = find("linux")
+	check("distinct Linux folders stay on Other folders", #linux.closed.orphans == 2 and #linux.past["/tmp/app"] == 1)
+end
 ui.closed_on = nil
 Archive.reset()
 

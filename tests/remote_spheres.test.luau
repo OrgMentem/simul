@@ -52,6 +52,18 @@ check("a second request during a look at a link is not final either", early[1].p
 for _, finish in held do finish() end
 held = nil
 check("the answer after it is", Remote.answer({ HOME .. "/slow/a" }).pending == false)
+check("a checkout whose files have not arrived is not a final non-match", answer({ HOME .. "/checkouts/app" }).pending == true)
+do
+	local Store = require("../lib/spheres_file")
+	files[FILE] = nil
+	Store.forget()
+	local missing = answer(asked)
+	check("without a spheres file the host answers for every folder, with no names",
+		not missing.pending and #missing.spheres == #asked and #missing.spheres[1] == 0 and #missing.spheres[2] == 0)
+	files[FILE] = text
+	Store.forget()
+	check("creating the file restores the remote spheres", answer(asked).spheres[1][1] == "house")
+end
 
 -- The window's side.
 local NAS, MAC = 900000001, 7
@@ -85,14 +97,25 @@ table.insert(agents, { pane = NAS + 1, cwd = asked[2] })
 table.insert(panes, NAS + 1)
 check("a new folder is asked for at once", step(1000) and Remote.names(NAS + 1, asked[2])[1] == "work")
 files[FILE] = '{"version":2,"spheres":[]}'
-step(16000, { v = 1, pending = true, spheres = { {}, {} } })
-check("an unfinished answer takes no sphere away", Remote.names(NAS, asked[1])[1] == "house")
+step(16000, { v = 1, pending = true, spheres = { {}, { "house" } } })
+check("an unfinished answer takes no sphere away", Remote.names(NAS, asked[1])[1] == "house"
+	and table.concat(Remote.names(NAS + 1, asked[2]), ",") == "house,work")
 check("and the window asks again soon", step(2000, { v = 1, spheres = { {}, { "work" } } }))
 check("a finished answer does take it away", #Remote.names(NAS, asked[1]) == 0)
 state = "reconnecting"
 check("a host that is away is not asked and keeps its spheres", not step(20000) and Remote.names(NAS + 1, asked[2])[1] == "work")
 state, id = "connected", 2
 check("it is asked as soon as it is back", step(1000, { v = 1, spheres = { { "house" }, { "work" } } }) and Remote.names(NAS, asked[1])[1] == "house")
+clock += 16000
+Remote.step(api, cx, agents)
+local late = reply
+state = "reconnecting"
+step(1000)
+state = "connected"
+step(1000, { v = 1, spheres = { { "house" }, { "work" } } })
+late({ v = 1, spheres = { { "work" }, {} } })
+check("an old reply cannot replace a new answer on a reused host slot", Remote.names(NAS, asked[1])[1] == "house"
+	and Remote.names(NAS + 1, asked[2])[1] == "work")
 fails = "plugin simul isn't running on this host"
 step(16000)
 check("a host without the service is left alone for a minute", not step(30000) and Remote.names(NAS, asked[1])[1] == "house")
@@ -118,6 +141,13 @@ do
 		Remote.step(api, cx, agents)
 		if reply ~= nil then reply(all(name)()) end
 	end
+	clock += 16000
+	Remote.step(api, cx, agents)
+	reply({ v = 1, spheres = {}, pending = true })
+	check("an unfinished first batch leaves the answer unknown", Remote.names(agents[1].pane, agents[1].cwd) == nil)
+	run(2000, "a")
+	local last = agents[#agents]
+	check("unresolved folders do not starve the next batch", (Remote.names(last.pane, last.cwd) or {})[1] == "a")
 	run(16000, "a"); run(2000, "a")
 	local missing = 0
 	for _, a in agents do if Remote.names(a.pane, a.cwd) == nil then missing += 1 end end
@@ -153,4 +183,32 @@ end
 local theirs, ours = spheres({ "house" })
 check("a sphere of the same name here holds the remote agent", theirs[1] == "house" and ours[1] == "house")
 check("one that is not in this file counts as none", #spheres({ "garden" }) == 0)
+
+-- Same name and path, separate hosts. A local policy edit can make one
+-- name unavailable, but must not match a remote folder against a local path.
+do
+	local list = {
+		{ id = 1, name = "build", address = "a@build", kind = "remote", state = "connected", panes = { NAS } },
+		{ id = 2, name = "build", address = "b@build", kind = "remote", state = "connected", panes = { NAS + 1 } },
+	}
+	local pair = { { pane = NAS, cwd = asked[1] }, { pane = NAS + 1, cwd = asked[1] } }
+	local peer = { hosts = { list = function() return list end, send = function(_, to)
+		return { next = function(_, fn) fn({ v = 1, spheres = { { if to == 1 then "house" else "work" } } }) end }
+	end } }
+	Remote.step(api, peer, pair)
+	for _, agent in pair do agent.spheres = Remote.names(agent.pane, agent.cwd) end
+	local roster = { list = { agents = pair, focus_spheres_file = text, focus_home = HOME } }
+	local Projects = require("../lib/v_projects")
+	local function groups(policy)
+		require("../lib/project_spheres").refresh(roster, { text = policy }, clock)
+		local function group(agent) return Projects.sphere_for(roster, { cwd = agent.cwd, agents = { agent } }) end
+		return group(pair[1]), group(pair[2])
+	end
+	local first, second = groups('{"version":2,"spheres":[{"name":"house"},{"name":"work"}]}')
+	check("two hosts with the same name and folder keep separate display spheres", first == "house" and second == "work")
+	first, second = groups('{"version":2,"spheres":[{"name":"renamed","projects_folder":"~/house"},{"name":"work"}]}')
+	check("a renamed sphere leaves only its remote project in Other", first == nil and second == "work")
+	first, second = groups('{"version":2,"spheres":[]}')
+	check("removing the remaining sphere leaves both projects in Other", first == nil and second == nil)
+end
 T.done()

@@ -20,6 +20,13 @@ return {
  ask=real_verbs.ask, steer=real_verbs.steer, follow_up=real_verbs.follow_up, recall=real_verbs.recall,
  interrupt=real_verbs.interrupt, keys=real_verbs.keys, held_prompt=real_verbs.held_prompt,
  start_command=Cross.start_command,
+ sleep_loop=sleep_loop,
+ refresh_settings=function(now,view)
+  local before=versions_bin
+  versions_bin="/bin/omp"
+  Cross.refresh_model_roles(now,view)
+  versions_bin=before
+ end,
  setup=function(rows,focus)
   agents=rows; listed=#rows; Cross.Focus=focus
   T.store.settings={sound=true}

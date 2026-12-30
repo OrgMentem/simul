@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.510.2
+
+- A tap that arrives late, for example from the phone on a slow link, no longer does something else than the button showed:
+  - A tap just after you type the first letter no longer stops the agent where **Send** comes up. A **Stop** for a turn that has ended does not stop the next one.
+  - **Dismiss**, **Snooze**, **Wake** and **Dismiss all that need you** leave a card alone that asks something new meanwhile, and Simul says so.
+  - A double tap on **Send** or a quick reply no longer confirms a warning before you can see it, such as the one for a shell command. The keyboard confirms as before.
+  - **Pin to the top** on a project's page changes only the project it was drawn for.
+- When the phone comes back and you tap in Simul before you type, Return adds a line at once. Before, it could send a half-written reply for about two seconds.
+
 ## Changes in 0.510.1
 
 - When several agents start agents of one project at the same moment, the tabs open in one Tern session, also when the folder names differ only in letter case, and a slow start no longer makes another one fail.

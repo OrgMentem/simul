@@ -76,6 +76,11 @@ local function agent(pane: number, lane: C.Lane, state: string, extra: { [string
 	return a
 end
 
+-- An entry's act and pane, without what it showed (lib/shown.luau).
+local function bare(id: string): string
+	return (string.gsub(id, "^(%l+=%d+)@.*$", "%1"))
+end
+
 -- The entry ids, in order (separators and headers left out). The Copy
 -- submenu's entries stand in its place.
 local function ids(menu: { any }): { string }
@@ -86,7 +91,7 @@ local function ids(menu: { any }): { string }
 				table.insert(out, id)
 			end
 		elseif type(e) == "table" and e.id ~= nil then
-			table.insert(out, e.id)
+			table.insert(out, bare(e.id))
 		end
 	end
 	return out
@@ -98,7 +103,7 @@ end
 
 local function entry(menu: { any }, id: string): any
 	for _, e in menu do
-		if type(e) == "table" and e.id == id then
+		if type(e) == "table" and e.id ~= nil and bare(e.id) == id then
 			return e
 		elseif type(e) == "table" and e.items ~= nil then
 			local found = entry(e.items, id)

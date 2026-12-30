@@ -141,6 +141,31 @@ do
 	check("no look at the Mac's size", looks == 4 and ui.touch_since == nil and enter(ui) == "send")
 end
 
+-- The phone comes back with the size it left and taps before the next look.
+do
+	reset()
+	local ui: any = {}
+	C.note_size(ui, 85, 21, 100)
+	ReturnKey.note(false, 200, { [1] = "window" })
+	ReturnKey.tapped(ui, 1, 1000)
+	check("a tap of the Mac's window keeps ⏎ sending", enter(ui) == "send")
+	ReturnKey.tapped(ui, 12, 1100)
+	check("a tap from a new connection adds a line at once", enter(ui) == "hello\n")
+	check("Return key Send still sends", ReturnKey.sends("send", ReturnKey.key_touch(ui)))
+	ReturnKey.note(false, 1050, { [1] = "window" })
+	check("a look from before the tap changes nothing", enter(ui) == "hello\n")
+	ReturnKey.note(true, 1200, { [1] = "window", [12] = "remote" })
+	check("the look that lists the phone keeps the line", enter(ui) == "hello\n")
+	ReturnKey.note(false, 1300, { [1] = "window" })
+	check("once a later look lists no phone, ⏎ sends", enter(ui) == "send")
+	ReturnKey.tapped(ui, 13, 1400)
+	ReturnKey.note(false, 1500, { [1] = "window", [13] = "window" })
+	check("a new window of the Mac sends after the next look", enter(ui) == "send")
+	C.note_size(ui, 217, 60, 1600)
+	ReturnKey.tapped(ui, 14, 1700)
+	check("a wide pane's new connection sends", enter(ui) == "send")
+end
+
 -- A look that ends after a newer one tells nothing new.
 do
 	reset()

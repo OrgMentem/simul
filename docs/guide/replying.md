@@ -332,7 +332,8 @@ when Tern names the pane's session file.
 In omp, a message that starts with `!` runs in the shell, and one that starts
 with `$` or `$$` and a space runs Python. The first message of a new agent
 runs at once. Simul warns before it sends such a reply, also a quick reply: the same text sent again confirms it, and an edit
-clears the warning. A tap on the warning's amber mark takes it back. omp can
+clears the warning. A tap confirms it only once the warning shows, so a double
+tap does not. A tap on the warning's amber mark takes it back. omp can
 take a pasted prompt such as `$ git status` as a message.
 
 ## What the reply field shows

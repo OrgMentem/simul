@@ -150,7 +150,7 @@ do
 	local root = tree(ctx)
 	local look = Fake.path(root, "main.app.body.pg.scroll.cols.side.look") :: Fake.Node
 	local switch = Fake.find(look, function(n) return n.k == "switch" end)
-	check("in Simul: the pin switch shows the setting", switch ~= nil and switch.p.on == true and Fake.act(Fake.by_key(look, "pin") :: Fake.Node) == "page-pin")
+	check("in Simul: the pin switch shows the setting", switch ~= nil and switch.p.on == true and Fake.act(Fake.by_key(look, "pin") :: Fake.Node) == "page-pin=raven-kit")
 	check("in Simul: the header owns the mark; the body has no duplicate controls",
 		not Fake.by_key(look, "logo") and not Fake.by_key(look, "colour") and Fake.act(Fake.by_key(root, "mark")) == "page-appearance")
 	check("in Simul: the mark takes the set colour", Fake.has_class(Fake.path(root, "main.app.body.pg.head.mark") :: Fake.Node, "is-c5"))
@@ -797,14 +797,14 @@ do
 	Page.poll(roster)
 	check("poll: a page that no longer draws its project asks nothing", roster.ui.page.cwd == nil and store.probe_requests == nil)
 
-	Page.act(roster, "page-pin", nil, hooks)
+	Page.act(roster, "page-pin", "raven-kit", hooks)
 	check("pin: a tap pins, keeping the other pins", log[#log] == "commit pins other=true,raven-kit=true", log[#log])
 	local pinned_ctx = ctx_of("raven-kit", { pins = { ["raven-kit"] = true } })
 	local pinned_roster, pinned_hooks, pinned_log = harness(pinned_ctx)
-	Page.act(pinned_roster, "page-pin", "true", pinned_hooks)
-	check("pin: a switch that agrees with the setting changes nothing", #pinned_log == 0)
-	Page.act(pinned_roster, "page-pin", "false", pinned_hooks)
-	check("pin: a switch turned off unpins", pinned_log[#pinned_log] == "commit pins ", tostring(pinned_log[#pinned_log]))
+	Page.act(pinned_roster, "page-pin", "other", pinned_hooks)
+	check("pin: a late tap from another project's page changes nothing", #pinned_log == 0)
+	Page.act(pinned_roster, "page-pin", "raven-kit", pinned_hooks)
+	check("pin: a second tap unpins", pinned_log[#pinned_log] == "commit pins ", tostring(pinned_log[#pinned_log]))
 	local before = #log
 	Page.act(roster, "page-primary", "/work/elsewhere", hooks)
 	check("primary: a folder the project does not know saves nothing", #log == before)

@@ -1321,6 +1321,9 @@ local function unsure_row(R)
 	R.perform(r, "quick", tap)
 	check("a quick action that may have arrived asks once more", sent() == "" and draft.armed ~= nil and draft.buf.text == "mine", sent())
 	R.perform(r, "quick", tap)
+	check("a second tap from before the warning does not confirm it", sent() == "" and draft.armed ~= nil, sent())
+	H.clock += 400
+	R.perform(r, "quick", tap .. "@" .. draft.armed.id)
 	check("and goes at the second press", sent() == "/skill:review" and draft.buf.text == "mine", sent())
 	-- The same words typed again ask too; other words go at once.
 	for _, words in { "/skill:review ", "/skill:review more" } do

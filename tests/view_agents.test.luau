@@ -1870,7 +1870,7 @@ do
 	end) ~= nil and not has_act(open_card, "jump=105"))
 	local open_reply = Fake.by_key(open_card, "reply")
 	local stop = Fake.by_key(open_reply, "interrupt")
-	check("its empty reply field holds stop in the send slot, and the text keeps clear of it", stop ~= nil and Fake.act(stop) == "interrupt=105" and Fake.has_class(stop, "ar-reply-stop") and Fake.by_key(open_reply, "send") == nil and Fake.has_class(open_reply, "has-stop") and not Fake.has_class(open_reply, "has-clear"))
+	check("its empty reply field holds stop in the send slot, and the text keeps clear of it", stop ~= nil and string.find(Fake.act(stop) or "", "^interrupt=105@f") ~= nil and Fake.has_class(stop, "ar-reply-stop") and Fake.by_key(open_reply, "send") == nil and Fake.has_class(open_reply, "has-stop") and not Fake.has_class(open_reply, "has-clear"))
 	local typed_ctx = ctx_of({ open = 105, cursor = { working = 105 } })
 	fill(Reply.draft(typed_ctx.ui, by_pane(typed_ctx.list, 105), NOW), "check the export too")
 	local typed_reply = Fake.by_key(card_of(app_of(typed_ctx), by_pane(typed_ctx.list, 105)), "reply")
@@ -2829,6 +2829,9 @@ do
 		local ok
 		if NO_VALUE[name] then
 			ok = value == nil
+		elseif name == "interrupt" or name == "dismiss" or name == "snooze" or name == "wake" then
+			-- The pane, then what the button showed (lib/shown.luau).
+			ok = value ~= nil and string.match(value, "^%d+@[^:=]+$") ~= nil
 		elseif PANE[name] and not (name == "send" and value ~= nil and string.find(value, ":", 1, true) ~= nil) then
 			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
 		elseif name == "sheet-restart" then
@@ -3363,7 +3366,7 @@ do
 			local out = {}
 			local function walk(entries: any)
 				for _, e in entries or {} do
-					if type(e) == "table" and e.id ~= nil then table.insert(out, e.id) end
+					if type(e) == "table" and e.id ~= nil then table.insert(out, (string.gsub(e.id, "^(%l+=%d+)@.*$", "%1"))) end
 					if type(e) == "table" and e.items ~= nil then walk(e.items) end
 				end
 			end
@@ -3861,7 +3864,7 @@ do
 		local _, reply, ctx = drawn(case[2])
 		local mark = Fake.by_key(reply, "mark")
 		check(case[1] .. " puts its mark where the × was", mark ~= nil and not Fake.has_class(mark, "is-aside") and Fake.by_key(reply, "clear") == nil
-			and Fake.has_class(reply, "has-clear") and Fake.act(Fake.by_key(reply, "send")) == "send=101")
+			and Fake.has_class(reply, "has-clear") and string.match(Fake.act(Fake.by_key(reply, "send")) or "", if case[1] == "an armed gate" then "^send=101@%d+$" else "^send=101$") ~= nil)
 		Mark.tap(ctx.ui, 101, string.match(Fake.act(mark), "^mark=101:(.+)$"), NOW * 1000)
 		local after = Fake.by_key(card_of(app_of(ctx), by_pane(ctx.list, 101)), "reply")
 		check("a tap on the mark of " .. case[1] .. " gives the × back, with the text kept", Fake.by_key(after, "mark") == nil

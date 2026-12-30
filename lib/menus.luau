@@ -408,16 +408,18 @@ end
 -- cold card (0.83.0). A crew's takes all its members that need you
 -- (lib/snooze.luau), so it needs the `list`.
 local function add_snooze(out: { Entry }, agent: C.Agent, now: number, list: C.List?)
-	if require("./snooze").can(agent, now, list) then
-		table.insert(out, item("snooze=" .. tostring(agent.pane), "Snooze", "snooze"))
+	local targets = require("./snooze").targets(list, agent, now)
+	if #targets > 0 then
+		table.insert(out, item("snooze=" .. require("./shown").snooze(agent, targets), "Snooze", "snooze"))
 	end
 end
 
 -- Wake: a snoozed card back to the queue; a crew's with all its snoozed
 -- members, so a crew back in Needs you can still offer it.
 local function add_wake(out: { Entry }, agent: C.Agent, list: C.List?)
-	if #require("./snooze").snoozed_in(list, agent) > 0 then
-		table.insert(out, item("wake=" .. tostring(agent.pane), "Wake: back to needs you", "wake"))
+	local targets = require("./snooze").snoozed_in(list, agent)
+	if #targets > 0 then
+		table.insert(out, item("wake=" .. require("./shown").wake(agent, targets), "Wake: back to needs you", "wake"))
 	end
 end
 
@@ -571,7 +573,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		add_snooze(out, agent, now, list)
 	end
 	if agent.lane == "needs" then
-		table.insert(out, item("dismiss=" .. pane, "Dismiss", "dismiss"))
+		table.insert(out, item("dismiss=" .. require("./shown").dismiss(agent), "Dismiss", "dismiss"))
 	end
 	if member ~= true then
 		add_wake(out, agent, list)
@@ -715,8 +717,8 @@ export type ProjectFacts = {
 	-- The project card's number in the view: the copy entries name the row
 	-- they came from, so a check pops on that one row (lib/fx.luau).
 	key: string?,
-	-- The panes of its agents in the needs lane.
-	needs: { number },
+	-- Its agents in the needs lane, each with what it asks (Shown.need).
+	needs: { string },
 	-- The Run submenu's entries (RunLayer.menu); nil: no submenu.
 	run: { Entry }?,
 }

@@ -19,7 +19,9 @@ See [Phone](../guide/phone.md#use-the-bottom-bar) for the bar on a narrow Mac pa
   420 px or narrower than about 640 px, the eye's spheres and the layers menu
   rise over the start of the bottom row instead of over Find.
 - After the phone returns, Simul can take about two seconds to detect it.
-  During that time, Return on the phone can send instead of adding a line.
+  If you type during that time without a tap in Simul first, Return on the
+  phone can send instead of adding a line. Set **Return key** to **New line**
+  to prevent this.
 - A Mac pane narrower than about 500 px or shorter than about 400 px keeps
   the last larger layout, even after a reload.
 - Cards can jump lanes during another card action, a resize or a change in

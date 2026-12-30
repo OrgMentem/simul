@@ -859,10 +859,10 @@ end
 -- What the project's right-click menus (menus.luau) offer. The Run
 -- submenu names this roster's runs (its home window's).
 local function facts_of(box: Box, ctx: C.ViewCtx): Menus.ProjectFacts
-	local needs: { number } = {}
+	local needs: { string } = {}
 	for _, agent in box.rows do
 		if agent.lane == "needs" then
-			table.insert(needs, agent.pane)
+			table.insert(needs, require("./shown").need(agent))
 		end
 	end
 	local project = box.project

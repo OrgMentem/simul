@@ -129,10 +129,20 @@ end
 -- Tern names the connection on a tap, never on a key. So a key is the last
 -- tap's client's while the pane keeps the phone's size of that tap: another
 -- client's key gives the pane its own size first.
-local taps: { [any]: { client: number, since: number? } } = setmetatable({}, { __mode = "k" }) :: any
+-- `at`: when it tapped (tern.now() ms).
+local taps: { [any]: { client: number, since: number?, at: number? } } = setmetatable({}, { __mode = "k" }) :: any
 
-function ReturnKey.tapped(ui: any, client: any)
-	taps[ui] = if type(client) == "number" then { client = client, since = ui.touch_since } else nil
+function ReturnKey.tapped(ui: any, client: any, now: number?)
+	taps[ui] = if type(client) == "number" then { client = client, since = ui.touch_since, at = now } else nil
+end
+
+-- Whether the last tap came from a connection that is no known window of this
+-- machine, and no look has started since: a phone that came back with the
+-- size it left has a new connection. The next look tells.
+local function unplaced(ui: any): boolean
+	local tap = taps[ui]
+	return tap ~= nil and tap.at ~= nil and tap.since == ui.touch_since and tap.at >= clients.at
+		and (clients.kinds == nil or clients.kinds[tap.client] ~= "window")
 end
 
 function ReturnKey.typing(ui: any): number?
@@ -171,9 +181,11 @@ function ReturnKey.stale(since: number?): boolean
 end
 
 -- The Return key's touch guess for a roster's `ui` (Contracts.Ui): its pane
--- has a phone's size, and that size was not left by a phone that has gone.
+-- has a phone's size, and that size was not left by a phone that has gone, or
+-- a client that can be that phone tapped since. So a reply you started on the
+-- phone just after it came back does not go at ⏎.
 function ReturnKey.key_touch(ui: any): boolean
-	return ui.return_touch == true and not ReturnKey.stale(ui.touch_since)
+	return ui.return_touch == true and (not ReturnKey.stale(ui.touch_since) or unplaced(ui))
 end
 
 -- A key or a tap while the pane has a phone's size: look again, at most once

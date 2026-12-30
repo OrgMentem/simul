@@ -5715,7 +5715,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			Reply.release(draft)
 			draft.armed = nil
 		end
-		if Reply.arm(draft, gate, said) then
+		if Reply.arm(draft, gate, said, tern.now() :: number) then
 			if held then save_now(roster) end
 			if not Search.Focus.on_screen(roster, pane) then
 				notice(roster, said)
@@ -5840,7 +5840,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local doubt = if prompt == nil then draft.doubt else nil
 	if answer == nil and (draft.state == "unconfirmed" and (if prompt == nil then not Reply.foreign(draft, draft.buf.text) else prompt == draft.sent_text)
 		or not later and Reply.unsure_row(draft, text)
-		or doubt ~= nil and doubt.state == "unconfirmed" and doubt.text == draft.buf.text) and Reply.arm(draft, if pasted ~= nil then pasted else text, "May have arrived: send again to confirm") then
+		or doubt ~= nil and doubt.state == "unconfirmed" and doubt.text == draft.buf.text) and Reply.arm(draft, if pasted ~= nil then pasted else text, "May have arrived: send again to confirm", tern.now() :: number) then
 		if not Search.Focus.on_screen(roster, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
 		end
@@ -7264,6 +7264,15 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 			value = bare
 		end
+	end
+	-- A button names what it showed; a tap that came too late does nothing.
+	if value ~= nil then
+		local bare, why = require("./lib/shown").admit(roster, act, value, tern.now() :: number)
+		if bare == nil then
+			if why ~= nil then notice(roster, why) end
+			return
+		end
+		value = bare
 	end
 	if act == "inbox-add" then
 		require("./lib/inbox_offer").perform(ui, value, {
@@ -8747,16 +8756,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			make_action(roster, "files", nil, nil, { pane = agent.pane })
 		end
 	elseif act == "dismiss-all" then
-		-- A right-click entry on a project card (`dismiss-all=p:<panes>:<name>`):
-		-- the check of the cards that needed you when the menu was built, so one
-		-- that arrives meanwhile keeps its place.
-		local panes, name = string.match(value or "", "^p:([%d,]*):(.*)$")
+		-- A right-click entry on a project card (`dismiss-all=p:<needs>:<name>`,
+		-- each a Shown.need): the check of the cards that needed you when the
+		-- menu was built, so one that arrives or asks anew keeps its place.
+		local Shown = require("./lib/shown")
+		local needs, name = string.match(value or "", "^p:([^:]*):(.*)$")
 		if name ~= nil and roster.list ~= nil then
-			local listed: { [string]: boolean } = {}
-			for pane in string.gmatch(panes :: string, "%d+") do listed[pane] = true end
+			local listed: { [string]: string } = {}
+			for _, mark in string.split(needs :: string, ",") do listed[string.match(mark, "^%d*") or ""] = mark end
 			for _, agent in (Search.current(roster, os.time()) :: C.List).agents do
 				-- A crew's lead can stand in its worker's lane (lib/links.luau): it does not need you itself.
-				if listed[tostring(agent.pane)] and (agent.own_lane or agent.lane) == "needs" and agent.project == name then
+				local mark = listed[tostring(agent.pane)]
+				if mark ~= nil and Shown.asks(mark, agent) and (agent.own_lane or agent.lane) == "needs" and agent.project == name then
 					dismiss_soon(roster, agent.pane)
 				end
 			end
@@ -10929,7 +10940,7 @@ tern.block.define("roster", {
 		end
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now());
 		(roster :: any).client = (ev :: any).client -- whose tap it is (jump_to)
-		require("./lib/return_key").tapped(roster.ui, (ev :: any).client)
+		require("./lib/return_key").tapped(roster.ui, (ev :: any).client, tern.now())
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		-- Input for a card's read, and a prompt in a pane you jumped to is no
 		-- longer yours (lib/own_moves.luau), but not Spheres' move link, which

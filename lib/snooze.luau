@@ -206,7 +206,8 @@ end
 function Snooze.corner(ctx: C.ViewCtx, agent: C.Agent, corner: { any }): { any }
 	if not agent.snoozed and own_lane(agent) == "needs" and Snooze.can(agent, ctx.now, ctx.list) then
 		local title = if agent.crew ~= nil then "Snooze the crew (s)" else "Snooze (s)"
-		table.insert(corner, 1, U.ibutton("snooze", "moon", title, "snooze=" .. agent.pane, "ar-card-x is-snooze ar-press"))
+		local value = require("./shown").snooze(agent, Snooze.targets(ctx.list, agent, ctx.now))
+		table.insert(corner, 1, U.ibutton("snooze", "moon", title, "snooze=" .. value, "ar-card-x is-snooze ar-press"))
 	end
 	return corner
 end

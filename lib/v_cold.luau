@@ -758,7 +758,6 @@ function V.line(ctx: any, agent: any): any
 		node.p.title = (if summary ~= nil then "Summary · from idle compaction, no turn since · next send " else "Cold · next send ")
 			.. Cold.short(f.tokens) .. (if f.here.price ~= nil then " ≈ " .. Cold.money(f.here.price) else " tokens")
 			.. (if f.undo ~= nil then " · full context cached " .. cached_for(f, ctx.now) .. " more" else "")
-		node.p.actions = { click = "compact-open=" .. tostring(agent.pane) .. ":auto" }
 		return node
 	end
 	if ran ~= nil then

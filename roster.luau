@@ -3536,7 +3536,7 @@ local function publish_blocks()
 			roster.pivot_hold = nil
 			require("./lib/model_pick").unwatch((roster :: any).mp_api)
 			require("./lib/health_layers").close(roster.ui)
-			require("./lib/quota").close(roster.ui)
+			require("./lib/ctx_bar").close(roster.ui)
 			require("./lib/new_kit_waiting").close(roster.ui)
 			require("./lib/kit_arena").leave(roster.ui)
 			Past.want(pane, nil)
@@ -7153,6 +7153,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(pane_text))
 		local text = if command ~= nil and (command == "handoff" or command == "compact" or command == "shake"
 			or require("./lib/commands").compact_method(command) ~= nil
+			or command == "context" or command == "model"
 			or command == "simul-uncompact snapcompact" or command == "simul-uncompact full"
 			or string.match(command, "^switch [%w%._:/%-]+$") ~= nil) then "/" .. command else nil
 		if agent ~= nil and text ~= nil then
@@ -7637,10 +7638,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local pane = tonumber(value) :: number
 		require("./lib/ask_bubble").toggle(pane, (ui.asks or {})[tostring(pane)], function() pcall(function() roster.cx:render() end) end)
 	end
+	-- The context line's panels (lib/ctx_bar.luau), which also see the acts below.
+	if require("./lib/ctx_bar").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
-	if require("./lib/quota").act(roster.ui, act, value, function() roster.cx:render() end) then return end
+	if require("./lib/quota").act(roster.ui, act, value) then return end
 	if act == "bare-guide" then
 		perform(roster, "open-url", require("./lib/bare_omp").GUIDE, nil, nil)
 		return
@@ -10195,7 +10198,7 @@ tern.block.define("roster", {
 			old.pivot_hold = nil
 			require("./lib/model_pick").unwatch((old :: any).mp_api)
 			require("./lib/health_layers").close(old.ui)
-			require("./lib/quota").close(old.ui)
+			require("./lib/ctx_bar").close(old.ui)
 		end
 		rosters[pane] = roster
 		if type(saved) == "table" then (roster :: any).restored_kit_view = saved.kit_view end
@@ -10473,11 +10476,11 @@ tern.block.define("roster", {
 		if layer == nil and ui.sheet == nil then
 			layer, drawn.compact_drawn, drawn.compact_asks = require("./lib/compact_sheet").layer(ctx, open_agent)
 		end
-		-- The quota rings (lib/quota.luau), above the open card's context line.
+		-- The open card's Context or Model panel (lib/ctx_bar.luau), above its context line.
 		if layer == nil and ui.sheet == nil and not covered then
-			layer = require("./lib/quota").layer(ui, open_agent, if open_agent ~= nil then card_path(roster, open_agent, ctx) else nil)
+			layer = require("./lib/ctx_bar").layer(ctx, open_agent, if open_agent ~= nil then card_path(roster, open_agent, ctx) else nil)
 		else
-			require("./lib/quota").close(ui)
+			require("./lib/ctx_bar").close(ui)
 		end
 		if layer == nil and ui.sheet == nil and not covered then
 			layer = require("./lib/key_menu").layer(ui, main)
@@ -10606,7 +10609,7 @@ tern.block.define("roster", {
 			require("./lib/slow_render").drop_key()
 			return false
 		end
-		if require("./lib/quota").key(roster.ui, key) then
+		if require("./lib/ctx_bar").key(roster.ui, key) then
 			cx:render()
 			return true
 		end

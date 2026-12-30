@@ -1,11 +1,10 @@
 --!strict
 -- One way into omp's compaction (user, 2026-12-12: "consider our other
 -- compaction screens for a holistic approach"). One sheet for two moments:
---   Compact context      the card's menu ("Compact context…") or a tap on
---                        the context line of a warm card: what runs now.
---   Before your message  a tap on the context line of a cold card, or a send
---                        Simul holds to ask (lib/v_cold.luau V.hold): what
---                        runs before the next send. omp 19.5 compacts a cold
+--   Compact context      the card's menu ("Compact context…") or the ⓘ of a warm
+--                        card's Context panel (lib/ctx_bar.luau): what runs now.
+--   Before your message  that ⓘ on a cold card, or a send Simul holds to ask
+--                        (lib/v_cold.luau V.hold): what runs before the next send. omp 19.5 compacts a cold
 --                        agent itself before a person's send (its idle
 --                        order's cold step, the message as the query), so the
 --                        default is omp's own method; a pick changes it for
@@ -751,19 +750,12 @@ function M.layer(ctx: any, open: any): (any?, number?, any?)
 	return U.node("col", nil, { U.div("ar-cold-layer", { U.node("overlay", props, { U.div("ar-cold-pop cpx-pop", body(ctx, view, known, s.more[sheet.pane] == true), "pop") }) }, "scrim") }), sheet.pane, if view.mode == "send" then VCold.asking(ui, sheet.pane) else nil
 end
 
-local function find(nodes: { any }, key: string): number?
-	for i, node in nodes do if type(node) == "table" and node.p ~= nil and node.p.key == key then return i end end
-	return nil
-end
-
--- The open card's way in: a tap on the right of its context line (where
--- its note is) opens the sheet for the moment it is in.
-function M.decorate(_ctx: any, agent: any, out: { any })
-	if not Menus.takes_compact(agent) then return end
-	local at = find(out, "ctx")
-	if at == nil then return end
-	local hit = U.el("button", { key = "hit", class = "ar-cold-hit", title = "Compaction", actions = { click = "compact-open=" .. agent.pane .. ":auto" } })
-	table.insert(out, at + 1, U.div("ar-cold-anchor", { hit }, "cold"))
+-- What the Context panel of the context line shows (lib/ctx_bar.luau): a view and
+-- its facts, and the rows of its choices with their heads.
+M.view = view_of
+function M.rows(v: View): { any }
+	local parts = choices(v)
+	return { parts[1], parts[2] }
 end
 
 -- The context line of a cold card names what runs before the send: omp's
@@ -777,7 +769,6 @@ function M.line(ctx: any, agent: any, node: any): any
 	node.p.role = (string.gsub(node.p.role or "ar.context", "%.model", ""))
 	node.p.total = "before send: " .. string.lower(name)
 	if string.sub(node.p.title or "", 1, #"Cold ·") ~= "Cold ·" then node.p.title = "Cold · before send: " .. name end
-	node.p.actions = { click = "compact-open=" .. tostring(agent.pane) .. ":auto" }
 	return node
 end
 

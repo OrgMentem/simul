@@ -587,7 +587,9 @@ if [ "${1:-}" = cold ]; then
 	scenario cold-rule
 	t key 1
 	open_title "Speed up the catalog"
-	t click '.ar-cold-hit'
+	t click '.ar-cold-hit.is-ctx'
+	sleep 1
+	t click '.cxp-info'
 	sleep 1.5
 	t click '.cpx-more'
 	shot cold-drawer-wide-dark
@@ -595,7 +597,9 @@ if [ "${1:-}" = cold ]; then
 	t key escape
 	sleep 0.5
 	open_title "Close the quarter"
-	t click '.ar-cold-hit'
+	t click '.ar-cold-hit.is-ctx'
+	sleep 1
+	t click '.cxp-info'
 	sleep 1.5
 	t click '.ar-cold-head .ar-info-b'
 	shot compact-info-wide-dark

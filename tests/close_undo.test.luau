@@ -41,6 +41,7 @@ local function roster()
 		list = { agents = { agent(1, "needs"), agent(2, "needs"), agent(3, "idle"), agent(4, "working") } },
 		ui = { view = "agents" },
 		leaving_at = {},
+		acted_at = {},
 		rc_landing = {},
 		leaving_from = {},
 		cx = { render = function() end },

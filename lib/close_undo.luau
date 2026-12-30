@@ -186,6 +186,9 @@ local function mark_sent(roster: any, hooks: Hooks, panes: { number })
 		for _, agent in (if list ~= nil then list.agents else nil) or {} do
 			if table.find(ended, agent.pane) ~= nil then
 				listed, worker = true, worker or agent.hidden_in_crew == true
+				-- Its close did not end it: a crew that comes back is no move
+				-- of yours, as after a refusal.
+				OwnMoves.forget(roster.acted_at, agent.pane, list, nil)
 			end
 		end
 		if worker then
@@ -261,8 +264,8 @@ end
 -- once, by your act: the open card hands on to its old lane's next card.
 -- Only when the lane changes, so the note never outlives the refresh that
 -- follows. A picked worker's tab goes, a picked lead's stays: a crew that
--- comes back stays on the lead you read or type to (an undo picks its worker
--- itself).
+-- comes back stays on the lead you picked or type to (an undo picks its
+-- worker itself).
 local function note_ending(roster: any, pane: number, now: number)
 	local shown: any = roster.focus_scope or roster.list
 	for _, crew in (if shown ~= nil then shown.crews else nil) or {} do

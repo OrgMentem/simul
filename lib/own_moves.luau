@@ -74,8 +74,10 @@ local function cards(pane: number, raw: C.List?, shown: C.List?): { number }
 end
 
 -- Notes your act at `now` (tern.now() ms) on each of `panes` and on the crew
--- card each one sits on, with the lane the card is in now. `jump`: you went
--- to the agent's pane: the act's part of a note stays. Expired notes go.
+-- card each one sits on, with the lane the card is in now. A lead that `shown`
+-- draws alone gets no note for its worker: its crew has ended there (the
+-- worker closes, Links.without_ending), so the act cannot move it. `jump`: you
+-- went to the agent's pane: the act's part of a note stays. Expired notes go.
 function OwnMoves.note(acted: Notes, panes: { number }, raw: C.List?, shown: C.List?, now: number, jump: boolean?)
 	for pane, note in acted do
 		if not live(note, now) then
@@ -84,8 +86,9 @@ function OwnMoves.note(acted: Notes, panes: { number }, raw: C.List?, shown: C.L
 	end
 	for _, pane in panes do
 		for _, card in cards(pane, raw, shown) do
-			local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, card)
-				or Model.by_pane(if raw ~= nil then raw.agents else nil, card)
+			local drawn = Model.by_pane(if shown ~= nil then shown.agents else nil, card)
+			if card ~= pane and drawn ~= nil and drawn.crew == nil then continue end
+			local agent = drawn or Model.by_pane(if raw ~= nil then raw.agents else nil, card)
 			local was = acted[card]
 			local lane = if agent ~= nil then agent.lane else nil
 			if jump then

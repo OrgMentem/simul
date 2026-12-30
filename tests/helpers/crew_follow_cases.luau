@@ -473,6 +473,39 @@ return { run = function(R)
 		assert(Crew.find(R.ctx(r).list, 108) ~= nil, "the crew is back when the mark ends")
 		print("ok crew follow: a late answer brings the crew back on time")
 
+		-- The lead you opened in its own lane keeps its card open through what
+		-- follows: its worker's close moves it no more. A crew that comes back
+		-- shows the worker that needs you, as any crew does.
+		local OwnMoves = require("../../lib/own_moves")
+		local function lead_open()
+			r = start(R, { [101] = 108 }, 108, "needs", false)
+			table.clear(H.timers)
+			R.perform(r, "sheet-close", "101", nil, nil)
+			R.perform(r, "head", "108", nil, nil)
+			run(Close.MS)
+			answer(r, 101, "done")
+		end
+		lead_open()
+		run(Close.SENT_MS + 50)
+		R.ctx(r)
+		check("a crew that comes back keeps its card open", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+		lead_open()
+		OwnMoves.note(r.acted_at, { 108 }, r.list, R.ctx(r).list, H.clock, true)
+		run(Close.SENT_MS + 50)
+		R.ctx(r)
+		check("also after a jump to the lead's pane", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+		lead_open()
+		step(R, r, { [101] = 108, [104] = 108 })
+		check("a new worker of the lead keeps the card open", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+		lead_open()
+		step(R, r, {}, gone(101))
+		step(R, r, {}, function(list)
+			gone(101)(list)
+			local agent = by(list, 108)
+			agent.lane, agent.state = "working", "working"
+		end)
+		check("a lead that starts by itself takes its open card along", r, "lane=working open=108 shows=108 editing=nil text=nil@nil")
+
 		-- The lead's tab that you picked stays picked when the close is refused.
 		local function lead_needs(list)
 			by(list, 108).lane = "needs"

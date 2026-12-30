@@ -736,6 +736,17 @@ function Steps.wait_text(waits: C.Waits, reply: string?): (string, boolean)
 	return table.concat(parts, " · "), false
 end
 
+-- Whether that text names work or a failure, not only a reply or nothing.
+function Steps.tells(waits: C.Waits): boolean
+	if Steps.helped(waits) or (waits.more_jobs or 0) > 0 then return true end
+	for _, list in { waits.subagents, waits.jobs } :: { any } do
+		for _, row in list do
+			if row.status == "running" or row.status == "failed" or row.state == "failed" then return true end
+		end
+	end
+	return false
+end
+
 -- That line's tooltip: each thing it waits for, a line apiece, at most
 -- TIP_LINES. The reply always has its line; what failed comes first, and the
 -- jobs come before the subagents that work: the card's line names no job then.

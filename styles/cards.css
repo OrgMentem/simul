@@ -1440,7 +1440,7 @@ html.tn-touch .ar-card.is-open {
 .ar-card-main > .is-wait {
 	font-size: 13px;
 }
-.ar-crew-preview > .ar-card-signal {
+.ar-crew-preview .ar-card-signal {
 	flex: none;
 	max-width: 70%;
 }
@@ -3251,7 +3251,9 @@ html.tn-touch .ar-card.is-open {
 	.ar-crew-count { font-size: 11px; }
 }
 .ar-crew { min-width: 0; max-width: 100%; }
-.ar-crew-preview { display: flex; gap: 8px; min-width: 0; width: 100%; }
+.ar-crew-preview, .ar-crew-line { display: flex; gap: 8px; min-width: 0; width: 100%; }
+.ar-crew-preview.is-lines { flex-direction: column; gap: 5px; }
+.ar-crew-line { align-items: center; & > .ar-crew-dot { flex: none; & + .ar-crew-ask { color: var(--t1); } } }
 .ar-crew-ask { flex: 1 1 0; min-width: 0; }
 .ar-crew-more { flex: none; }
 @media (max-height: 500px) {

@@ -52,9 +52,13 @@ A dot shows the lane, except that an agent that needs you shows an icon
 for its reason. A ring marks an agent that only waits: for a busy agent, a
 job or a reply.
 
-A closed crew that does not need you shows the lead's to-do. A timer at the
-end of that line names the workers whose replies the lead waits for. While the
-lead's own subagents work, their newest step stands there.
+A closed crew that does not need you shows the lead's to-do. Below it, each
+worker that the lead waits for has a line: its open to-do and the count, else
+its last step or what it waits for, else its title. The card shows at most three
+such lines, and the last one counts the rest. The dot is the one of the header:
+filled while the worker works, a ring while it waits. A timer at the end of the
+lead's line says what else the lead waits for. While the lead's own subagents
+work, their newest step stands there.
 
 If the members run in more than one project, each tab shows the
 member's project mark in place of the dot, as on the card header. A

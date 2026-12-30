@@ -189,6 +189,8 @@ local asked = Steps.waits(nil, nil, { { to = 3, at = 1, expects_reply = true } }
 check("wait: a message reply, named by the caller", Steps.wait_text(asked) == "Reply" and Steps.wait_text(asked, "Reply from KEYS") == "Reply from KEYS")
 check("wait: a reply from an agent that is gone, in the tooltip", Steps.wait_tip(asked) == "Waiting for a reply", Steps.wait_tip(asked))
 check("wait: a reply stands after what runs", (Steps.wait_text(Steps.waits(nil, { jobs[2] }, nil, 20), "Reply from KEYS")) == "Tests · Reply from KEYS")
+check("wait: a job is told by its data, not by its name", Steps.tells({ subagents = {}, jobs = { { name = "Waiting", status = "running" } } }) and not Steps.tells(asked)
+	and not Steps.tells({ subagents = { { name = "A", state = "done" } }, jobs = { { name = "B", status = "completed" } } }))
 check("wait: nothing known", (Steps.wait_text({ subagents = {}, jobs = {} })) == "Waiting" and Steps.wait_tip({ subagents = {}, jobs = {} }) == "Waiting")
 local many: { any } = {}
 for i = 1, 11 do many[i] = { name = "A" .. i, state = "running" } end

@@ -3637,7 +3637,34 @@ do
 	check("an idle lead that waits for nothing has no line for a working worker", #Fake.by_class(app_of(ctx), "ar-crew-preview") == 0)
 	ctx.list.crews[1].edges = { { from = 106, to = w2.pane, at = 1, awaits = true } }
 	local owed = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
-	check("an idle lead's line names the workers it waits on", Fake.text(owed) == "Test" and Fake.has_class(Fake.by_key(owed, "wait"), "is-wait"), Fake.text(owed))
+	check("an idle lead shows the task of a worker it waits on", Fake.text(owed) == w2.title and Fake.by_key(owed, "wait") == nil and #Fake.by_class(owed, "ar-crew-dot") == 1, Fake.text(owed))
+	w2.progress = { done = 1, total = 5, current = "Run the unit tests" }
+	owed = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
+	check("a worker's open to-do and its count are its line", Fake.text(owed) == "Test: Run the unit tests 1/5", Fake.text(owed))
+	w2.progress, w2.tool = nil, { name = "read", target = "/w/a.luau" }
+	owed = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
+	check("a worker with no to-do shows its last step", Fake.text(owed) == "Test: Reading a.luau", Fake.text(owed))
+	w2.tool = nil
+	do
+		local Crew = require("../lib/v_crew")
+		local before, w2_title = Crew.MEMBER_LINES, w2.title
+		Crew.MEMBER_LINES = 1
+		local crew = ctx.list.crews[1]
+		local extra = by_pane(ctx.list, 105)
+		local members, lane, edges = crew.members, extra.lane, crew.edges
+		crew.members, extra.lane = table.clone(members), "working"
+		if table.find(crew.members, 105) == nil then table.insert(crew.members, 105) end
+		crew.edges = { edges[1], { from = 106, to = 105, at = 1, awaits = true } }
+		local short = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
+		check("past the most lines the last one counts the rest", #Fake.by_class(short, "ar-crew-dot") == 1 and string.find(Fake.text(short), "+1 more", 1, true) ~= nil
+			and Fake.by_class(short, "ar-crew-more")[1].p.title == Crew.short(extra), Fake.text(short))
+		w2.title, extra.title = extra.title, extra.title
+		Crew.MEMBER_LINES = 3
+		local twins = Fake.by_class(app_of(ctx), "ar-crew-ask")
+		check("two workers with one title keep their own names", #twins == 2 and Fake.text(twins[1]) ~= Fake.text(twins[2]), Fake.text(twins[1]))
+		w2.title = w2_title
+		crew.members, extra.lane, crew.edges, Crew.MEMBER_LINES = members, lane, edges, before
+	end
 	-- The star on the crew's mark: it moves while any member works.
 	local function star(): string
 		local spin = Fake.by_key(Fake.by_class(app_of(ctx), "ar-crew-heading")[1], "spin")
@@ -3651,7 +3678,7 @@ do
 	check("crew star: it moves for a worker while the lead waits", star() == "moves Working: Test", star())
 	local line = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
 	check("a waiting lead's line keeps its to-do, then names whom it waits for",
-		string.find(Fake.text(Fake.by_class(line, "ar-crew-ask")[1]), "Collect the checks", 1, true) ~= nil and Fake.text(Fake.by_key(line, "wait")) == "Test")
+		string.find(Fake.text(Fake.by_class(line, "ar-crew-ask")[1]), "Collect the checks", 1, true) ~= nil and Fake.by_key(line, "wait") == nil and #Fake.by_class(line, "ar-crew-line") == 2 and string.find(Fake.text(line), w2.title, 1, true) ~= nil, Fake.text(line))
 	w2.tool, w2.step = { name = "wait" }, { waits = { subagents = {}, jobs = { { name = "npm test", status = "running" } } } }
 	check("crew star: it stands still when every member waits", star() == "still Waiting: Parse, Test", star())
 	check("a worker in a wait call is a ring", #Fake.by_class(Fake.by_class(app_of(ctx), "ar-crew-grid")[1], "is-waits") == 1)
@@ -3666,7 +3693,7 @@ do
 	check("crew star: a parked lead that works moves it", star() == "moves Working: Parse", star())
 	root.tool = { name = "wait" }
 	local far = Fake.by_class(app_of(ctx), "ar-crew-preview")[1]
-	check("a parked lead that waits keeps its to-do and its wait text", Fake.text(Fake.by_key(far, "wait")) == "Test"
+	check("a parked lead that waits keeps its to-do, and its worker says what it waits for", string.find(Fake.text(far), "Test: npm test", 1, true) ~= nil
 		and string.find(Fake.text(Fake.by_class(far, "ar-crew-ask")[1]), "Collect the checks", 1, true) ~= nil)
 	root.state, root.parked_state = "working", nil
 	w2.tool, w2.step, w2.lane, w2.reason = nil, nil, "needs", { kind = "midturn", source = "signal", at = NOW - 5 }

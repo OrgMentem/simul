@@ -2821,6 +2821,17 @@ local function waiting(): { Spec }
 		-- Everyone waits.
 		working(9730, "KEYS: Move the key store", "keystone", 420, { waits = waits({ reply = true }), hands = { { to = 9731, ago = 300, id = "fx-keys" } } }),
 		working(9731, "DOCS: Write the key docs", "keystone", 300, { spawned_by = 9730, waits = waits({ jobs = build }) }),
+		-- The lead's turn is over; it asked four workers, each with its own to-dos.
+		working(9750, "SITE: Judge the page designs", "atlas-docs", 860, { state = "idle", from = "working", result = "done",
+			text = "Four judges look at the pages. I compare their notes next.", reason = { kind = "awaits", source = "rules" },
+			hands = { { to = 9751, ago = 400 }, { to = 9752, ago = 400 }, { to = 9753, ago = 400 }, { to = 9754, ago = 400 } } }),
+		working(9751, "START: Judge the start page", "atlas-docs", 398, { spawned_by = 9750, tool = { name = "read", target = "start.png" },
+			progress = { phase = "judge", done = 8, total = 17, current = "Capture motion frames over 20 seconds for each page" } }),
+		working(9752, "PRICE: Judge the price page", "atlas-docs", 397, { spawned_by = 9750, waits = waits({ jobs = job("npm test") }),
+			progress = { phase = "judge", done = 11, total = 23, current = "Check the page in dark and light" } }),
+		working(9753, "GUIDE: Judge the guide page", "atlas-docs", 396, { spawned_by = 9750, tool = { name = "read", target = "guide.png" },
+			progress = { phase = "judge", done = 2, total = 9, current = "Compare the pictures with the brief" } }),
+		working(9754, "BLOG: Judge the blog page", "atlas-docs", 395, { spawned_by = 9750, tool = { name = "bash", target = "npm test" } }),
 		{
 			pane = 9740, state = "idle", title = "LEDGER: Pick a migration path", project = "ledger-app", age = 180,
 			model = "Opus 5.5", from = "working", alert = true, session = 2, result = "done", version = LATEST, cache = { age = 600, ttl = 3600 },

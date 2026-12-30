@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.509.0
+
+- The open card says what its agent waits for, as the closed card does: `Waiting · Release build`, or `Waiting · Reply from` and the name of the other agent. Before, it said only "Waiting".
+- A closed crew card shows what each worker does that the lead waits for: its open to-do and the count, such as `NOTES: Check the links 2/9`, for at most three workers. Before, it showed only their names.
+- A `/tan` that failed no longer counts as done while other subagents work.
+- A subagent that fails before it starts no longer shows as running for up to two minutes.
+- A `/tan` or a subagent that starts counts once in the line of a waiting card, in the open card's counts and in the warning before you close a pane. Restart an omp session that runs since before this version to get this there.
+- Simul's styles are 7 KB smaller as Tern loads them, with no change on the screen. They were close to Tern's limit, which left no room for new parts.
+
 ## Changes in 0.508.0
 
 This version makes Simul smoother on an iPhone.

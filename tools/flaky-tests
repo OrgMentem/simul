@@ -5,11 +5,11 @@ needs one again must be repaired.
 
 Usage: tools/flaky-tests LIST VERSION <NAMES
   Add the tests on stdin, one a line, to LIST: date, version and test, with
-  tabs between. Then print every test that LIST has for VERSION, and how often
-  it is there if that is more than once. tools/release-gate and
-  tools/publish-release use one LIST, so the publish, the last step of a
-  release, names the tests of the gate too. A LIST that cannot be read or
-  written stops them.
+  tabs between. A check that fails on another test adds them too. Then print
+  every test that LIST has for VERSION, and how often it is there if that is
+  more than once. tools/release-gate and tools/publish-release use one LIST, so
+  the publish, the last step of a release, names the tests of the gate too. A
+  LIST that cannot be read or written stops them.
 """
 from datetime import date
 import fcntl
@@ -28,15 +28,24 @@ def main():
     names = [name for name in sys.stdin.read().split("\n") if name]
     if names:
         path.parent.mkdir(parents=True, exist_ok=True)
-        # Another release can write at the same time; the lock ends with the file.
-        with path.open("a", **TEXT) as f:
-            fcntl.flock(f, fcntl.LOCK_EX)
-            f.write("".join(f"{date.today()}\t{version}\t{name}\n" for name in names))
-    elif not path.exists():
+    try:
+        f = path.open("a+" if names else "r", **TEXT)
+    except FileNotFoundError:
+        if names:
+            raise
         return
-    with path.open(**TEXT) as f:
-        fcntl.flock(f, fcntl.LOCK_SH)
-        rows = [line.split("\t", 2) for line in f.read().split("\n") if line.count("\t") > 1]
+    with f:
+        # Another release can write at the same time; the lock ends with the file.
+        fcntl.flock(f, fcntl.LOCK_EX if names else fcntl.LOCK_SH)
+        f.seek(0)
+        text = f.read()
+        if names:
+            # An edit by hand can leave the last line without its end.
+            new = "\n" if text and not text.endswith("\n") else ""
+            new += "".join(f"{date.today()}\t{version}\t{name}\n" for name in names)
+            f.write(new)
+            text += new
+    rows = [line.split("\t", 2) for line in text.split("\n") if line.count("\t") > 1]
     for name in dict.fromkeys(name for _, at, name in rows if at == version):
         seen = [at for _, at, other in rows if other == name]
         print(f"FLAKY: failed, then passed alone: {name}")

@@ -79,6 +79,10 @@ note a=b.tsv 1.10 <<< 10
 note a=b.tsv 1.10 <<< 10
 [ "${out#*$'\n'}" = 'FLAKY AGAIN: 2 times (1.10, 1.10): 10. Repair it, then delete its lines from a=b.tsv' ] || fail "again: $out"
 ok 'the list keeps every name as it is'
+printf '2026-01-01\t1\told' >edited.tsv
+note edited.tsv 1 <<< new
+[ "$out" = $'FLAKY: failed, then passed alone: old\nFLAKY: failed, then passed alone: new' ] || fail "after an edit: $out"
+ok 'a last line without its end stays a line'
 
 name=$(printf '%5000s' '' | tr ' ' n)
 for writer in 1 2 3 4; do
@@ -94,4 +98,10 @@ if [ ! -w both.tsv ]; then
 	note both.tsv 1 <<< more
 	[ "$rc" = 1 ] && [[ $out == 'flaky-tests: '* ]] || fail "a read-only list: $rc: $(cut -c1-200 <<< "$out")"
 	ok 'a list that cannot be written is an error'
+	mkdir closed
+	chmod a-x closed
+	note closed/list.tsv 1 </dev/null
+	chmod a+x closed
+	[ "$rc" = 1 ] && [[ $out == 'flaky-tests: '* ]] || fail "a closed folder: $rc: $out"
+	ok 'a list that cannot be read is an error'
 fi

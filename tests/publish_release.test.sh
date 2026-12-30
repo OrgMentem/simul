@@ -152,9 +152,12 @@ FLAKY AGAIN: 2 times (1.0.0, 1.0.1): tests/f2.test.sh. Repair it, then delete it
 [ "$(tail -n 2 "$list" | cut -f 2-)" = $'1.0.1\ttests/f0.test.luau\n1.0.1\ttests/f2.test.sh' ] || fail "the list: $(<"$list")"
 ok 'tests that fail once pass, and the publish names them and those of the gate'
 rm "$list"
+echo once >"$tmp/fails/f1.test.sh"
 printf 'one\ntwo\n' >"$tmp/fails/f3.test.sh"
 rejected 'a test that fails twice stops both pushes' 'Running tests/f3.test.sh again.'
-[[ $out == *'public tests failed'* ]] && [ ! -e "$list" ] || fail "fails twice: $out"
+[[ $out == *'public tests failed'* ]] && [ "$(cut -f 2- "$list")" = $'1.0.1\ttests/f1.test.sh' ] ||
+	fail "fails twice: $out"
+rm "$list"
 for test in f0.test.luau f{1,2,3,4,5}.test.sh; do echo once >"$tmp/fails/$test"; done
 rejected 'more than 5 failed tests stop both pushes at once' '6 tests failed'
 [[ $out != *Running* ]] || fail "they ran again: $out"
@@ -165,7 +168,11 @@ ok 'without --flaky a failed test does not run again'
 rm "$tmp"/fails/*
 mkdir "$list"
 echo once >"$tmp/fails/f1.test.sh"
-rejected 'a list that cannot be written stops both pushes' 'flaky-tests: '
+rejected 'a list that cannot be written stops both pushes' 'cannot keep the list'
+echo once >"$tmp/fails/f1.test.sh"
+printf 'one\ntwo\n' >"$tmp/fails/f3.test.sh"
+rejected 'nor does it hide a test that fails twice' 'public tests failed'
+[[ $out == *'flaky-tests: '* ]] || fail "no word on the list: $out"
 rmdir "$list"
 
 : >"$tmp/tern-broken"

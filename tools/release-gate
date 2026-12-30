@@ -84,10 +84,11 @@ for test in tests/spheres.test.luau tests/focus_contract.test.luau; do
 done
 
 # rerun_failed REPORT: run each test file with a failure in this JUnit report
-# again, unless they are more than 5: that is no matter of load. The tests go
-# into the list of tools/flaky-tests; a gate by hand leaves that list alone.
+# again, unless they are more than 5: that is no matter of load. The tests of
+# the files that then pass go into the list of tools/flaky-tests, also when
+# another file fails again; a gate by hand leaves that list alone.
 rerun_failed() {
-	local report=$1 failed file files=() list=$state.flaky.tsv
+	local report=$1 failed file files=() passed='' twice='' listed=1 list=$state.flaky.tsv
 	[[ -n $tree ]] || list=$lab_root/flaky.tsv
 	[[ -s $report ]] || fail 'the Bun tests failed and left no report'
 	failed=$(python3 - "$report" <<'PY'
@@ -104,9 +105,15 @@ PY
 	(( ${#files[@]} <= 5 )) || fail "${#files[@]} test files failed; more than 5 do not run again"
 	for file in "${files[@]}"; do
 		printf 'Running %s again, alone.\n' "$file"
-		bash tests/spheres.test.sh --only-failures "./$file" || fail "$file failed twice"
+		if ! bash tests/spheres.test.sh --only-failures "./$file"; then
+			twice=$file
+			break
+		fi
+		passed+=$(FILE=$file awk -F '\t' '$1 == ENVIRON["FILE"] { print $1 ": " $2 }' <<< "$failed")$'\n'
 	done
-	sed $'s/\t/: /' <<< "$failed" | "$gate_tools/flaky-tests" "$list" "$release_version"
+	[[ -z $passed ]] || "$gate_tools/flaky-tests" "$list" "$release_version" <<< "$passed" || listed=0
+	[[ -z $twice ]] || fail "$twice failed twice"
+	(( listed )) || fail 'cannot keep the list of flaky tests'
 }
 
 full=1

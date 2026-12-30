@@ -78,7 +78,9 @@ S
 echo ./test/c.test.ts >"$tmp/fails-alone"
 gate 'a file that fails twice stops the gate and leaves no record' 1 1 3 ''
 grep -qF 'test/c.test.ts failed twice' "$tmp/out" || fail "the gate does not name the file: $(<"$tmp/out")"
-[ ! -e "$state.flaky.tsv" ] || fail "a real failure is on the list: $(<"$state.flaky.tsv")"
+[ "$(cut -f 2- "$state.flaky.tsv")" = $'1.0.0\ttest/a.test.ts: slow > one
+1.0.0\ttest/a.test.ts: two' ] || fail "not the tests that passed: $(<"$state.flaky.tsv")"
+rm "$state.flaky.tsv"
 : >"$tmp/fails-alone"
 gate 'files that pass alone pass the gate, each run once more' 1 0 3 'one omp/1 missing'
 [ "$(grep '^FLAKY' "$tmp/out")" = 'FLAKY: failed, then passed alone: test/a.test.ts: slow > one
@@ -106,6 +108,11 @@ printf '<testsuites>%s</testsuites>\n' "$(files 5)" >"$tmp/report"
 mv "$state.flaky.tsv" "$tmp/kept"
 mkdir "$state.flaky.tsv"
 gate 'a list that cannot be written stops the gate' 1 1 6 ''
+grep -qF 'cannot keep the list' "$tmp/out" || fail "the gate does not say why: $(<"$tmp/out")"
+echo ./test/f2.test.ts >"$tmp/fails-alone"
+gate 'nor does it hide a file that fails twice' 1 1 3 ''
+grep -q '^flaky-tests: ' "$tmp/out" && grep -qF 'test/f2.test.ts failed twice' "$tmp/out" || fail "one is missing: $(<"$tmp/out")"
+: >"$tmp/fails-alone"
 rmdir "$state.flaky.tsv"
 mv "$tmp/kept" "$state.flaky.tsv"
 gate '5 failed files run again' 1 0 6 'one omp/1 missing'

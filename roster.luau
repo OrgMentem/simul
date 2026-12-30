@@ -5363,7 +5363,7 @@ local function form_store(roster: Roster, agent: C.Agent): any?
 		notice(roster, "Answer this form in its pane")
 		return nil
 	end
-	local state = FormAnswers.start(FormAnswers.source(agent.pane), dialog, live)
+	local state = FormAnswers.open(agent.pane, dialog, live, roster.forms_saved)
 	if state ~= nil then
 		state.session, state.since = agent.omp_session, agent.since
 		roster.forms[agent.pane] = state
@@ -9848,7 +9848,7 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 	-- The ask's form may come from the transcript after the list that showed
 	-- its card, so each render settles omp 19's folded choices' kinds.
 	if roster.list ~= nil then
-		require("./lib/form_answers").kinds(roster.list)
+		require("./lib/form_answers").kinds(roster.list, roster.forms)
 	end
 	-- The spheres over find: shown or folded (lib/find_spheres.luau). When they
 	-- begin to fold, one more render after the fold drops them.
@@ -9959,11 +9959,11 @@ end
 -- The whole form of a pane's open ask, which the cards' own answers to it
 -- start from (lib/form_answers.luau): the transcript's ask call, or the
 -- fixture's.
-require("./lib/form_answers").source = function(pane: number): any
+require("./lib/form_answers").source = function(pane: number, ask: string?): any
 	if fixture.enabled then
 		return fixture.ask_form(pane)
 	end
-	return Transcript.ask_form(pane)
+	return Transcript.ask_form(pane, ask)
 end
 
 -- The agent's last turn's calls, for the cold choices' cost and room

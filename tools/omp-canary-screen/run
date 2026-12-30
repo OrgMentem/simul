@@ -87,7 +87,8 @@ DEFS='
 def nodes(r): [r | .. | objects | select(has("id"))];
 def composer: [.dock | .. | objects | select(.p.role? == "omp.composer.line") | .c[]? | select(.k == "editor")][0];
 def working: (nodes(.dock) | map(select(.p.role? == "omp.working")) | length) > 0;
-def card: [.rows[]? | select(.p.role? == "omp.ask.card")] | last;
+# omp 19.9 draws the ask card in the composer slot of the dock, 19.0 to 19.8 in the transcript.
+def card: [(.rows[]?, (.dock | nodes(.)[])) | select(.p.role? == "omp.ask.card")] | last;
 def group(i): card as $c | nodes($c) | map(select(.id == "\($c.id)/body/g\(i)")) | first;
 '
 newest() { local f; f=$(ls "$SNAPS" | grep "^$PANE-" | tail -1); [[ -n $f ]] && echo "$SNAPS/$f"; }

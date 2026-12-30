@@ -18,7 +18,8 @@
 --
 -- Pure apart from `FormAnswers.source`, which the roster sets: the whole form
 -- of the pane's open ask (lib/transcript.luau `Transcript.ask_form`, or the
--- fixture's).
+-- fixture's). Without one, the form is the one the pane shows, when that is
+-- whole (`of_pane`).
 
 local C = require("./contracts")
 local Ask = require("./ask")
@@ -95,6 +96,8 @@ export type State = {
 	unsure: boolean?,
 	-- omp 19's card: `spec` holds every field in one tab (`FormAnswers.start`).
 	flat: boolean?,
+	-- `spec` is the form as the pane shows it (`of_pane`).
+	of_pane: boolean?,
 }
 
 -- One changed field of the Submit record (`FormAnswers.target`). `t`: its
@@ -119,8 +122,9 @@ export type TargetField = {
 -- list it knows and refuses.
 export type Target = { ask: string?, tabs: { string }, changes: { TargetField } }
 
--- The whole form of a pane's open ask, or nil (set by the roster).
-FormAnswers.source = function(_pane: number): Form.Spec?
+-- The whole form of a pane's open ask, or nil (set by the roster). `ask`: the id
+-- of the ask the pane shows (C.ask_id), so another ask's form does not stand in.
+FormAnswers.source = function(_pane: number, _ask: string?): Form.Spec?
 	return nil
 end
 
@@ -530,6 +534,7 @@ function FormAnswers.dialog(state: State): C.Dialog
 	-- omp's drawer as the pane last drew it (lib/v_drawer.luau).
 	dialog.tree = if state.truth ~= nil then state.truth.tree else nil
 	dialog.ask = if state.truth ~= nil then state.truth.ask else nil
+	if state.of_pane and state.truth ~= nil then dialog.question = state.truth.question end
 	dialog.form = state.key
 	-- omp 19's card keeps every field in one tab (`start`), as the card shows.
 	if state.flat and dialog.live ~= nil then
@@ -580,6 +585,26 @@ local function same_field(field: Form.Field, shown: C.FormField): boolean
 		end
 	end
 	return true
+end
+
+-- The source's form for the ask that `dialog` shows. The form of a closing
+-- question names no call, so the last one's could stand in for the next: its
+-- legends and options must be those the pane shows. omp puts each question of
+-- such a form in a legend, with nothing before it, so it shows the same open or
+-- folded.
+function FormAnswers.source_of(pane: number, dialog: C.Dialog?): Form.Spec?
+	local spec = FormAnswers.source(pane, C.ask_id(dialog))
+	local live = if dialog ~= nil then dialog.live else nil
+	if spec == nil or spec.closing ~= true or live == nil or live.fields == nil then
+		return spec
+	end
+	for i, shown in live.fields do
+		local field = spec.fields[i]
+		if field == nil or simul.clip(field.section, LIMIT.question) ~= shown.label or not same_field(field, shown) then
+			return nil
+		end
+	end
+	return spec
 end
 
 -- Takes what the pane shows into the store. Only the initial read follows the
@@ -756,6 +781,62 @@ function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): St
 		state.fields[fi] = { pane = new_value(field), known = false }
 	end
 	return if read_pane(state, dialog, live, true) then state else nil
+end
+
+-- The form as the pane shows it, for an ask whose form nothing else gives: omp
+-- 19.9 makes one of a reply that ends with a question (lib/ask.luau's header),
+-- which the feed gives (omp/FEED.md §4.10) unless the omp still runs an older
+-- extension. Nil unless the pane shows all of it: a folded choice does not say
+-- whether it takes one answer or many, nor all its options, and a text field not
+-- what it checks. omp folds every field but one, so this serves one question.
+local function of_pane(dialog: C.Dialog?, live: C.Live?): Form.Spec?
+	local shown = if live ~= nil and live.all == true and live.step == "question" and live.more == nil then live.fields else nil
+	if dialog == nil or shown == nil or #shown == 0 then
+		return nil
+	end
+	local fields: { Form.Field } = {}
+	local all: { number } = {}
+	for i, field in shown do
+		if field.kind == "text" or field.folded or field.partial or field.more ~= nil then
+			return nil
+		end
+		local options: { Form.Option } = {}
+		for n, label in field.options do
+			table.insert(options, { label = label, value = label, picked = field.picked[n] == true, disabled = false })
+		end
+		table.insert(all, i)
+		table.insert(fields, {
+			name = field.label, label = field.label, question = field.label, section = "",
+			kind = field.kind, select = false, options = options, other = field.other,
+			value = "", multiline = false, password = false, placeholder = "", required = false, type = "",
+			lead = {}, after = {},
+		} :: Form.Field)
+	end
+	-- The question whole, its context included, tells the form from another. The
+	-- card shows it as the pane has it (`FormAnswers.dialog`).
+	return { tabs = { { label = "", fields = all, texts = { dialog.question } } :: Form.Tab }, fields = fields }
+end
+
+-- A store for the form that `pane` shows: from its `ask` call, else from the
+-- pane; nil when neither gives the whole form. `saved`: the answers a reload
+-- has not put back yet (`restore`). Those of a call's form wait for that form,
+-- and a store from the pane would take their place.
+function FormAnswers.open(pane: number, dialog: C.Dialog, live: C.Live, saved: { any }?): State?
+	local ask = C.ask_id(dialog)
+	local spec = FormAnswers.source_of(pane, dialog)
+	if spec ~= nil then
+		return FormAnswers.start(spec, dialog, live)
+	end
+	for _, item in saved or {} do
+		if item.pane == pane and item.edits ~= nil and not item.of_pane and (item.ask == ask or (item.ask == nil and dialog.tree == nil)) then
+			return nil
+		end
+	end
+	local state = FormAnswers.start(of_pane(dialog, live), dialog, live)
+	if state ~= nil then
+		state.of_pane = true
+	end
+	return state
 end
 
 -- Submit, as omp's: every field is checked; with no error the form may go
@@ -964,13 +1045,15 @@ end
 
 -- After each list: omp 19's folded choices show no sign of checkboxes, so
 -- each takes its kind from the ask's form, while the form's fields match the
--- card's (lib/ask.luau `read_card`).
-function FormAnswers.kinds(list: C.List)
+-- card's (lib/ask.luau `read_card`). A store of the pane's own form (`states`)
+-- takes nothing from another form.
+function FormAnswers.kinds(list: C.List, states: { [number]: State }?)
 	for _, agent in list.agents do
 		local dialog = agent.dialog
 		local live = if dialog ~= nil then dialog.live else nil
 		local fields = if live ~= nil and live.all == true then live.fields else nil
-		local spec = if fields ~= nil then FormAnswers.source(agent.pane) else nil
+		local held = if states ~= nil then states[agent.pane] else nil
+		local spec = if fields ~= nil and not (held ~= nil and held.of_pane) then FormAnswers.source_of(agent.pane, dialog) else nil
 		-- The list keeps a form's first LIMIT.fields fields (Live.more).
 		if fields ~= nil and spec ~= nil and #fields == math.min(#spec.fields, LIMIT.fields) then
 			for i, shown in fields do
@@ -1036,7 +1119,10 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		if live == nil and agent ~= nil and agent.state == "waiting_input" and agent.omp_session == state.session and agent.since == state.since then
 			continue
 		end
-		local source = FormAnswers.source(pane)
+		-- omp's own note step shows no fields: the ask's id tells it is the same.
+		local source = if not state.of_pane then FormAnswers.source_of(pane, truth)
+			elseif live ~= nil and live.step == "note" then state.spec
+			else of_pane(truth, live)
 		local was, now = C.ask_id(state.truth), C.ask_id(truth)
 		local same = live ~= nil
 			-- A session switch can reuse a drawer without a missing list.
@@ -1044,7 +1130,12 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 			and (was == nil or now == nil or was == now)
 			and (live.form == true or live.step == "note")
 			and (live.of == nil or live.of == tab_count(state))
-			and source ~= nil and (source == state.spec or key_of(source) == state.key)
+			-- A lost feed takes the form of a closing question away, not the ask:
+			-- the same id in the same wait of the same session. The pane's own
+			-- form must still show.
+			and (if source ~= nil then source == state.spec or key_of(source) == state.key
+				else not state.of_pane and was ~= nil and was == now and agent ~= nil
+					and state.session ~= nil and agent.omp_session == state.session and agent.since == state.since)
 			-- Back after a list without it: a restarted omp numbers its
 			-- drawers again, so only the same session and wait is the same ask.
 			and (not state.missed or (agent ~= nil and agent.omp_session == state.session and agent.since == state.since))
@@ -1112,7 +1203,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			local cancel = if cancels ~= nil and state.sent_id ~= nil then cancels[state.sent_id] else nil
 			table.insert(out, {
 				pane = pane, key = state.key, ask = C.ask_id(state.truth), session = session, since = since,
-				tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures,
+				tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures, of_pane = state.of_pane,
 				unsure = if (state.sent_id ~= nil and cancel == nil) or state.unsure then true else nil,
 				cancel_id = if cancel ~= nil then cancel.id else nil,
 				cancel_window = if cancel ~= nil then cancel.window else nil,
@@ -1169,8 +1260,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 		end
 		local dialog = agent.dialog
 		local live = if dialog ~= nil then dialog.live else nil
-		local spec = FormAnswers.source(item.pane)
-		if dialog == nil or live == nil or spec == nil then
+		if dialog == nil or live == nil then
 			table.insert(left, item)
 			continue
 		end
@@ -1178,6 +1268,13 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 		-- session, wait and form-key checks for those saves only.
 		if C.ask_id(dialog) ~= item.ask and not (item.ask == nil and dialog.tree == nil) then
 			over(item, agent)
+			continue
+		end
+		-- Each store goes back on the form it was made from: until the call's
+		-- form is read, the pane's own has another key.
+		local spec = if item.of_pane == true then of_pane(dialog, live) else FormAnswers.source_of(item.pane, dialog)
+		if spec == nil then
+			table.insert(left, item)
 			continue
 		end
 		local state = FormAnswers.start(spec, dialog, live)
@@ -1227,6 +1324,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 		end
 		state.session, state.since, state.sent = item.session, item.since, item.sent == true or nil
 		state.unsure = item.unsure == true or nil
+		state.of_pane = item.of_pane == true or nil
 		if type(item.pictures) == "table" then (state :: any).pictures = item.pictures end
 		if type(item.tab) == "number" and item.tab >= 1 and item.tab <= tab_count(state) + 1 then state.tab = item.tab end
 		states[item.pane] = state

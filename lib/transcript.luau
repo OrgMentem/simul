@@ -1632,21 +1632,34 @@ end
 -- `html` in the transcript (lib/form.luau), or for an `eval` cell's ask the
 -- file it read the form from. The roster's cards keep their own answers to
 -- the form from it (lib/form_answers.luau, which checks it against the form
--- the pane shows).
-function Transcript.ask_form(pane: number): any?
+-- the pane shows). `ask`: the id of the ask the pane shows (lib/ask.luau
+-- `docked_ask`), when the caller has it: an ask of a call (`…@call/<id>`) has only
+-- that call's form. omp's form of a closing question (FEED.md §4.10, `closing`
+-- on the form) belongs to an ask that a reply opened (`…@reply/…`), whatever
+-- call the transcript still holds open.
+function Transcript.ask_form(pane: number, ask: string?): any?
 	local fed = fed_asks[pane]
 	local seen = asked[pane]
 	-- The transcript holds the calling `eval` cell's code. The code can build
 	-- the form at runtime rather than include its HTML directly.
 	local held = if fed ~= nil then fed.cell or fed.call else nil
-	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= held and (seen == nil or seen.call == nil or seen.call == held) then
+	local closing = fed ~= nil and string.sub(fed.call, 1, 13) == "yield-to-ask:"
+	-- The first mark counts: a call id can hold any text.
+	local by, call = string.match(ask or "", "^[^@]*@(%a+)/(.*)$")
+	if by ~= "call" then call = nil end
+	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= held and (call == nil or fed.call == call) and not (closing and by ~= nil and by ~= "reply")
+		and ((closing and by == "reply") or seen == nil or seen.call == nil or seen.call == held) then
 		if fed.form == nil then
 			local ok, form = pcall(require("./form").parse, fed.html)
+			if ok and form ~= nil then form.closing = closing or nil end
 			fed.form = if ok and form ~= nil then form else false
 		end
 		if fed.form ~= false then
 			return fed.form
 		end
+	end
+	if seen ~= nil and call ~= nil and seen.call ~= call then
+		return nil
 	end
 	if seen ~= nil and seen.call ~= nil and seen.html == nil and seen.file ~= nil then
 		local html, known = file_html(pane, seen.file)

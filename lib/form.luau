@@ -111,7 +111,8 @@ export type Tab = {
 	parts: { Part }?,
 }
 
-export type Spec = { tabs: { Tab }, fields: { Field } }
+-- `closing`: omp made it of a reply's closing question (lib/transcript.luau `ask_form`).
+export type Spec = { tabs: { Tab }, fields: { Field }, closing: boolean? }
 
 local trim = require("./trim")
 

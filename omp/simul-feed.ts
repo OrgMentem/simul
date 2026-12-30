@@ -2926,6 +2926,9 @@ class Feed {
 		{ file: Publication } | { file: undefined; text: string }
 	)) | null = null;
 	#busyFlushes = 0;
+	// The form of a closing question that can be open (`#noteClosing`): its
+	// `call` in the feed, its session, and its html once rendered.
+	#closing: { readonly call: string; readonly sessionId: string | null; html: string | null } | null = null;
 	// The `eval` cells omp moved to the background, by call id, with their
 	// job: the call has a result, but an ask the cell made can still be open.
 	cellJobs = new Map<string, string>();
@@ -3539,6 +3542,7 @@ class Feed {
 	// history. `jobsKept`: omp leaves its subagents running (a tree move, a
 	// fork of the whole session).
 	resetSession(jobsKept = false): void {
+		this.endClosing();
 		this.#cancelStart();
 		this.#busyFlushes = 0;
 		if (!jobsKept || this.askFile?.sessionId !== this.ctx.sessionManager?.getSessionId?.()) this.dropAsk();
@@ -3689,7 +3693,7 @@ class Feed {
 	// `cell`: the `eval` cell that asked (`tool.ask`). The transcript holds
 	// only the cell's code, which can build the form at run time.
 	writeAsk(callId: unknown, args: unknown, cell: string | null = null): void {
-		this.dropAsk();
+		this.#removeAsk();
 		const call = str(callId);
 		// omp also takes a bare string as the form (`tool.ask(html)` in a cell).
 		const html = typeof args === "string" ? args : str(obj(args)?.html);
@@ -3703,6 +3707,63 @@ class Feed {
 		this.askFile = { call, bytes, sessionId, cell, file: undefined, text };
 		this.#busyFlushes = 0;
 		this.#publishAsk();
+	}
+
+	// omp 19.9 can make a form of a reply that ends with a question (its setting
+	// features.yieldToAsk), with no `ask` call (FEED.md §4.10). Before it shows the
+	// form it logs the model reply that it makes the form from. The form is open
+	// until your answer, a message, or the turn's end. A replay finds only old ones.
+	#noteClosing(entry: Obj): void {
+		if (entry.type === "message" || entry.type === "reset_boundary") this.endClosing();
+		if (entry.type !== "model_usage" || entry.purpose !== "yield-to-ask:extract" || !this.agentActive) return;
+		const id = str(entry.id), reply = str(obj(entry.completion)?.reply);
+		// omp asks its next model when a reply is no form: the newest one counts.
+		this.endClosing();
+		if (id === null || reply === null) return;
+		void this.#renderClosing(id, reply);
+	}
+
+	async #renderClosing(id: string, reply: string): Promise<void> {
+		const closing = { call: `yield-to-ask:${id}`, sessionId: str(this.ctx.sessionManager?.getSessionId?.()), html: null as string | null };
+		this.#closing = closing;
+		try {
+			// omp's own parser and renderer, so the form is the one omp shows. Not
+			// a static import: an omp before 19.9 lacks the module, and the feed
+			// would not load there.
+			const omp = await import("@oh-my-pi/pi-coding-agent/session/yield-to-ask");
+			const spec = omp.parseExtractedAskSpec(reply);
+			const form = spec === undefined ? undefined : omp.renderExtractedAskHtml(spec);
+			if (form === undefined || this.#closing !== closing) return;
+			closing.html = form.html;
+			this.#publishClosing();
+		} catch (err) {
+			report(this.pi, "closing question", err);
+		}
+	}
+
+	// An `eval` cell in the background can ask at the same time. omp shows one
+	// form at a time, so the cell's file stays, and this one waits for its end.
+	#publishClosing(): void {
+		const closing = this.#closing;
+		if (closing === null || closing.html === null || this.askFile !== null || this.closed
+			|| closing.sessionId !== str(this.ctx.sessionManager?.getSessionId?.())) return;
+		this.writeAsk(closing.call, closing.html);
+		this.dirty();
+	}
+
+	endClosing(): void {
+		const closing = this.#closing;
+		if (closing === null) return;
+		this.#closing = null;
+		this.dropAsk(closing.call);
+		this.dirty();
+	}
+
+	// The run ended, also one that goes on: a form logged before this point is
+	// closed, seen or not.
+	retireClosing(): void {
+		this.#watchCacheRefresh();
+		this.endClosing();
 	}
 
 	// Retry on the managed flush timer, then leave prolonged contention to
@@ -3737,7 +3798,12 @@ class Feed {
 	dropAsk(callId?: unknown): void {
 		const id = callId === undefined ? undefined : str(callId);
 		if (this.askFile === null || (id !== undefined && (id === null || (id !== this.askFile.call && id !== this.askFile.cell)))) return;
-		if (this.askFile.file) removePublication(this.askFile.file);
+		this.#removeAsk();
+		this.#publishClosing();
+	}
+
+	#removeAsk(): void {
+		if (this.askFile?.file) removePublication(this.askFile.file);
 		this.askFile = null;
 	}
 
@@ -4538,7 +4604,10 @@ class Feed {
 		let changed = false;
 		for (; this.#entriesScanned < entries.length; this.#entriesScanned++) {
 			const entry = obj(entries[this.#entriesScanned]);
-			if (entry !== undefined) changed = this.#notePrediction(entry) || changed;
+			if (entry !== undefined) {
+				changed = this.#notePrediction(entry) || changed;
+				this.#noteClosing(entry);
+			}
 			if (entry?.type === "reset_boundary") {
 				changed ||= this.cache !== null;
 				this.cache = null;
@@ -4939,6 +5008,7 @@ class Feed {
 		this.#inboxTimer = undefined;
 		if (this.#written) removePublication(this.#written);
 		this.#written = undefined;
+		this.#closing = null;
 		this.dropAsk();
 		// Once: a later binding of this process has the folder then.
 		if (this.guarded) {
@@ -6913,6 +6983,7 @@ export default function simulFeed(pi: FeedApi) {
 			feed.firstRunMessage = false;
 			feed.run.ended_at = nowS();
 			feed.run.will_continue = willContinue;
+			feed.retireClosing();
 			if (!willContinue) {
 				feed.agentActive = false;
 				feed.dropWaits("ask");

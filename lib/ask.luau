@@ -4,9 +4,16 @@
 -- publishes what `Ask.dialog` makes of the read, and sends the events
 -- `Ask.plan` or `Ask.converge` returns (`cx.session:event`).
 --
--- omp 19 draws the form as one card in the transcript (tests/samples/cards.luau).
--- The window finds it as the last child of `main` and reads it alone.
---   col role omp.ask.card                its id is new for each ask
+-- omp 19 draws the form as one card. Up to omp 19.8 the card is the last child
+-- of `main` (tests/samples/cards.luau), and the window reads it alone. omp 19.9
+-- (read from a real omp 19.9.0 on 2026-12-30, tests/samples/asks_19_9.luau)
+-- draws it in the composer's slot of the dock, as it does an approval, in a col
+-- role omp.dock.dialog. It has the same parts, but no head: the count of answers
+-- (omp.ask.card.progress) is in the actions row. Its id is `dock/composer/ask/0`
+-- for every ask, so `docked_ask` tells them apart. omp 19.9 also opens such a form
+-- after a reply that ends with a question (its setting features.yieldToAsk),
+-- with no `ask` call in the transcript.
+--   col role omp.ask.card                up to 19.8 its id is new for each ask
 --     col role omp.ask.card.body
 --       col role omp.ask.intro > text role omp.ask.text|heading   context
 --       one node per top-level fieldset, and per field outside them (`g<i>`):
@@ -185,6 +192,7 @@ export type Field = {
 export type Read = {
 	step: C.AskStep,
 	question: string,
+	about: string?, -- an ask card's: what tells it from another (`docked_ask`)
 	list: string?,
 	items: { Item },
 	multi: boolean,
@@ -604,6 +612,19 @@ local function read_card(root: any, budget: { n: number }): Read?
 	read.fields = fields
 	table.insert(intro, fields[1].label)
 	read.question = table.concat(intro, "\n")
+	-- What stays the same while the form is open. A field's name can change when
+	-- it folds, and a folded choice shows only some options: with several
+	-- fields, only their number holds.
+	local about: { string } = { tostring(count) }
+	if count == 1 then
+		table.insert(about, read.question)
+		for _, item in fields[1].items do
+			if item.kind == "option" then
+				table.insert(about, item.label)
+			end
+		end
+	end
+	read.about = table.concat(about, "\n")
 	if noting then
 		if read.field == nil or read.buttons["save-note"] == nil then
 			return nil
@@ -701,6 +722,7 @@ local function read_deck(root: any, budget: { n: number }): Read?
 			end
 		end
 	end
+	read.about = "deck " .. of .. "\n" .. table.concat(intro, "\n")
 	local top, done = nil :: any?, nil :: any?
 	for _, kid in children(deck) do
 		local kr = if type(kid) == "table" and type(kid.p) == "table" then kid.p.role else nil
@@ -1151,6 +1173,17 @@ local function read_selector(root: any): Read?
 	return read
 end
 
+-- omp's ask card, a swipe deck or a form.
+local function read_ask(root: any): Read?
+	return read_deck(root, { n = Ask.MAX_NODES }) or read_card(root, { n = Ask.MAX_NODES })
+end
+
+-- The ask card in a read of the dock (omp 19.9), readable or not.
+local function dock_card(tree: any): any?
+	local root = find_root(tree, { n = Ask.MAX_NODES })
+	return if root ~= nil and type(root.p) == "table" and root.p.role == "omp.ask.card" then root else nil
+end
+
 -- A terminal's rows as plain text: ANSI codes and carriage returns go,
 -- trailing spaces and blank rows at the end go, and the last
 -- LIMIT.console_lines rows stay, each cut at LIMIT.console_line.
@@ -1261,7 +1294,7 @@ function Ask.read(tree: any): Read?
 		return nil
 	end
 	local read = if console then read_console(root)
-		elseif root.p.role == "omp.ask.card" then read_deck(root, { n = Ask.MAX_NODES }) or read_card(root, { n = Ask.MAX_NODES })
+		elseif root.p.role == "omp.ask.card" then read_ask(root)
 		else read_selector(root)
 	if read ~= nil then
 		read.root = root
@@ -1270,10 +1303,17 @@ function Ask.read(tree: any): Read?
 	return read
 end
 
--- A selector is the only ask dialog in the dock (see the header).
+-- The dialog in the dock (see the header): a selector or an approval, else omp
+-- 19.9's ask card. A read that left out a part of the card may lack a field.
 function Ask.read_dock(tree: any): Read?
 	local root = find_root(tree, { n = Ask.MAX_NODES }, true)
-	local read = if root ~= nil then read_selector(root) else nil
+	local read: Read? = nil
+	if root ~= nil then
+		read = read_selector(root)
+	else
+		root = dock_card(tree)
+		read = if root ~= nil and not simul.cut({ main = root }) then read_ask(root) else nil
+	end
 	if read ~= nil then
 		read.root, read.sf = root, Ask.surface_id(tree)
 	end
@@ -1318,18 +1358,72 @@ function Ask.card_id(tree: any): string?
 	return str(last.id)
 end
 
--- omp 19's open ask card in a pane, through `surface` (the window's
--- `cx.session:surface` for that pane): one shallow read of `main` to find it,
--- then a read of the card alone. A second result of true means the read
--- failed: only a readable transcript without the card proves it went away.
--- The shallow read takes as many nodes as Tern gives: a budget cuts `main`'s
--- children from the end, where the card is, and a long session holds more
--- than MAX_NODES of them (649 in one, 2026-11-25).
+-- The top of a pane's transcript, or nil when the read failed or is cut.
+-- It takes as many nodes as Tern gives: a budget cuts `main`'s children from
+-- the end, where the open ask is, and a long session holds more than MAX_NODES
+-- of them (649 in one, 2026-11-25).
 local MAIN_TOP = { root = "main", depth = 1, nodes = 5000 }
-function Ask.read_card(surface: (opts: { [string]: any }) -> any): (Read?, boolean?)
+local function transcript_top(surface: (opts: { [string]: any }) -> any): any?
 	local ok, top = pcall(surface, MAIN_TOP)
 	if not ok or type(top) ~= "table" or type(top.main) ~= "table"
 		or (type(top.main.more) == "number" and top.main.more > 0) then
+		return nil
+	end
+	return top
+end
+
+-- What asks in a pane now, from its transcript: `@call/` and the call id of the
+-- first `ask` that runs (the slot shows one form at a time), else `@reply/` and
+-- the newest reply (a form omp made of its question, an extension's, or an
+-- `eval` cell's). Nil when the transcript did not read.
+local function asker(surface: (opts: { [string]: any }) -> any): string?
+	local top = transcript_top(surface)
+	if top == nil then
+		return nil
+	end
+	local reply = ""
+	for _, node in children(top.main) do
+		local p = if type(node) == "table" and type(node.p) == "table" then node.p else {}
+		if p.role == "omp.tool.ask" and p.status == "running" then
+			return if str(p.key) ~= nil then "@call/" .. p.key else "@row/" .. (str(node.id) or "")
+		elseif p.role == "omp.assistant" then
+			reply = str(node.id) or ""
+		end
+	end
+	return "@reply/" .. reply
+end
+
+-- The ask card in the dock (`opts`: the read that holds it), with a root id of
+-- its own. omp 19.9 gives every ask there the same node id, and an answer or a
+-- Cancel drawn for one ask must not reach the next. The id takes what asks
+-- (`asker`), read before and after the card: only one that is the same both
+-- times asked this card. An extension can ask twice after one reply, so that id
+-- also takes what the card is about; two equal questions in a row have nothing
+-- that tells them apart. lib/transcript.luau `ask_form` reads which of the two it
+-- is. The events name the read's own nodes, never this id. A card that cannot be
+-- named is a failed read, as in `Ask.read_card`.
+local function docked_ask(surface: (opts: { [string]: any }) -> any, opts: { [string]: any }): (Read?, boolean?)
+	local by = asker(surface)
+	local ok, tree = pcall(surface, opts)
+	local read = if ok then Ask.read_dock(tree) else nil
+	if by == nil or read == nil or by ~= asker(surface) then
+		return nil, true
+	elseif read.selector ~= nil then
+		return read, nil
+	end
+	local root = table.clone(read.root)
+	root.id = tostring(root.id) .. by .. (if string.sub(by, 1, 7) == "@reply/" then "#" .. fingerprint(read.about or "") else "")
+	read.root = root
+	return read, nil
+end
+
+-- omp 19.0 to 19.8's open ask card in a pane, through `surface` (the window's
+-- `cx.session:surface` for that pane): one shallow read of `main` to find it,
+-- then a read of the card alone. A second result of true means the read
+-- failed: only a readable transcript without the card proves it went away.
+function Ask.read_card(surface: (opts: { [string]: any }) -> any): (Read?, boolean?)
+	local top = transcript_top(surface)
+	if top == nil then
 		return nil, true
 	end
 	local id = Ask.card_id(top)
@@ -1353,35 +1447,45 @@ function Ask.read_layer(surface: (opts: { [string]: any }) -> any): Read?
 end
 
 -- The composer's slot of the dock, which holds omp's selector while one is
--- open (25 nodes, omp 19.8.12), and its approval of a tool call, which has a
--- node for each line of the call. The whole dock is no safe read for it: omp
--- draws its subagent tray first, and 42 subagents fill MAX_NODES (lib/simul.luau
--- `COMPOSER_READ`).
+-- open (25 nodes, omp 19.8.12), its approval of a tool call, which has a
+-- node for each line of the call, and from omp 19.9 its ask card. The whole
+-- dock is no safe read for it: omp draws its subagent tray first, and 42
+-- subagents fill MAX_NODES (lib/simul.luau `COMPOSER_READ`).
 Ask.SLOT_READ = { as = "table", root = "dock/composer", nodes = simul.DOCK_NODES } :: { [string]: any }
 Ask.DOCK_READ = { as = "table", root = "dock", nodes = Ask.MAX_NODES } :: { [string]: any }
 
 -- The dialog a pane shows, through `surface` as for `Ask.read_card`: a selector
--- in the composer's slot, an ask card in the transcript, an older omp's untimed
--- selector or omp's console in the layer, and last a console omp minimized into
--- the dock's jobs row. `tree`: a SLOT_READ or DOCK_READ the caller already has.
--- A failed card read is passed on, also with a dialog found after it: that
--- one does not prove the card went away. A missing optional region (the
--- layer, for example) is normal even on a readable surface.
+-- or an ask card in the composer's slot, an older omp's ask card in the
+-- transcript, its untimed selector or omp's console in the layer, and last a
+-- console omp minimized into the dock's jobs row. `tree`: a SLOT_READ or
+-- DOCK_READ the caller already has (`docked_ask` reads a card in it again). A failed
+-- card read is passed on, also with a dialog found after it: that one does not
+-- prove the card went away. Nor does a slot whose read raised or was cut, or
+-- that holds a card Simul cannot read. A missing region (the layer, for example)
+-- is normal even on a readable surface.
 function Ask.read_pane(surface: (opts: { [string]: any }) -> any, tree: any?): (Read?, boolean?)
+	local lost = false -- a read of the dock or its slot raised
 	local function get(opts: { [string]: any }): any
 		local ok, got = pcall(surface, opts)
+		lost = lost or not ok
 		return if ok then got else nil
 	end
 	if tree == nil then
 		tree = get(Ask.SLOT_READ)
 	end
-	local selector = Ask.read_dock(tree)
-	if selector ~= nil then
-		return selector, nil
+	local docked = Ask.read_dock(tree)
+	if docked ~= nil then
+		if docked.selector ~= nil then
+			return docked, nil
+		end
+		return docked_ask(surface, if tree.main ~= nil and tree.main.id == "dock" then Ask.DOCK_READ else Ask.SLOT_READ)
 	end
 	local card, failed = Ask.read_card(surface)
 	if card ~= nil then
 		return card, nil
+	end
+	if lost or simul.cut(tree) or dock_card(tree) ~= nil then
+		failed = true
 	end
 	local read = Ask.read_layer(surface)
 	if read ~= nil then
@@ -1389,7 +1493,16 @@ function Ask.read_pane(surface: (opts: { [string]: any }) -> any, tree: any?): (
 	end
 	local main = if type(tree) == "table" then tree.main else nil
 	local dock = if type(main) == "table" and main.id == "dock" then tree else get(Ask.DOCK_READ)
-	return Ask.read_dock(dock) or Ask.read_minimized(dock), failed
+	docked = Ask.read_dock(dock)
+	if docked ~= nil and docked.selector == nil then
+		return docked_ask(surface, Ask.DOCK_READ)
+	end
+	-- Without the slot, the dock is the only proof. Its tray can cut it beside a
+	-- slot read whole, which proves enough.
+	if type(tree) ~= "table" and (lost or simul.cut(dock) or dock_card(dock) ~= nil) then
+		failed = true
+	end
+	return docked or Ask.read_minimized(dock), failed
 end
 
 -- Copy the card's nodes for lib/v_drawer.luau. Past TREE_NODES, the list
@@ -1433,7 +1546,7 @@ function Ask.more_line(field: C.FormField): string?
 	return if unseen ~= nil then line .. " · " .. unseen else line
 end
 
--- Each ask card gets a new root, even for an identical question.
+-- Each ask card gets a new root id, even for an identical question (`docked_ask`).
 function Ask.root_id(read: Read): string?
 	local id = if type(read.root) == "table" then read.root.id else nil
 	return if type(id) == "string" and id ~= "" then id else nil

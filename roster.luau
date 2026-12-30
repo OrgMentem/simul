@@ -1126,10 +1126,10 @@ local function select_pane(roster: Roster, pane: number, align: string?, own: ("
 	local ui = roster.ui
 	ui.closed_cursor = nil
 	roster.picks += 1
-	local list = Search.current(roster, os.time())
 	-- A card whose close waits for its undo time, selected on purpose, is
-	-- taken back first (lib/close_undo.luau claim).
+	-- taken back first (lib/close_undo.luau claim); its crew can come back with it.
 	require("./lib/close_undo").claim(roster, pane)
+	local list = Search.current(roster, os.time())
 	local agent = if ui.view == "agents" and list ~= nil then Model.by_pane(list.agents, pane) else nil
 	-- A tap on a header that just left must not cancel the current card's placement.
 	if ui.view == "agents" and agent == nil then return end
@@ -1887,7 +1887,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	roster.list = list
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
-	local before_visible = if previous_scope ~= nil and view ~= nil and Search.Focus.same(previous_view, view)
+	local before_visible = if previous_scope ~= nil and Search.Focus.same(previous_view, view)
 		then previous_scope else Search.Focus.list(previous, view, ui)
 	local after_visible = Search.current(roster, now)
 	if not Search.Focus.same(previous_view, view) then
@@ -2663,7 +2663,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
 				require("./lib/recent_closed").landed(roster.rc_landing, pane, nil)
 				require("./lib/close_undo").refused(roster, pane)
-				derive_search(roster)
+				-- A worker's crew can come back with it, which moves the open card.
+				local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				if agent ~= nil and agent.hidden_in_crew then refilter(roster) else derive_search(roster) end
 			end
 		elseif record.act == "start" then
 			-- A completed start closes the form; a failure keeps its project
@@ -5209,7 +5211,11 @@ local function fold_out(roster: Roster, agent: C.Agent, target: number?): number
 	roster.leaving_from[pane] = agent.lane
 	-- The card shows again if the list still holds it when the mark ends.
 	require("./lib/fx").render_later(roster, LEAVING_MS + 50)
-	local hand_to = target or require("./lib/fold").target(roster, agent, nearest)
+	-- By the lane it stands in on screen: a lead whose crew ends with a close
+	-- in its undo time has left its crew's lane (Links.without_ending).
+	local list = Search.current(roster, os.time())
+	local shown = Model.by_pane(if list ~= nil then list.agents else nil, pane) or agent
+	local hand_to = target or require("./lib/fold").target(roster, shown, nearest)
 	if hand_to == nil and ui.open == pane and ui.view == "agents" and not ui.open_in_projects then
 		ui.open = nil
 	end
@@ -5318,6 +5324,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		end
 	end
 	local hand_to: number? = nil
+	local worker: number? = nil -- a crew's worker whose close went from its own sheet
 	if outcome.act == "close" and outcome.pane ~= nil then
 		Lanes.release(ui)
 		local pane = outcome.pane
@@ -5346,6 +5353,7 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 		local closed = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
 		if closed ~= nil and (outcome.payload == nil or outcome.payload.window == nil) then
 			hand_to = fold_out(roster, closed)
+			if record ~= nil and held == nil and Route.extra(sheet).members == nil and closed.hidden_in_crew then worker = pane end
 		end
 		local ok_rc, raw_rc = pcall(tern.kv.get, C.RECENT_CLOSED_KEY)
 		if require("./lib/recent_closed").land(roster.rc_landing, if ok_rc then raw_rc else nil, pane, closed, if hold then "held" else "sent", os.time()) then
@@ -5363,6 +5371,9 @@ local function sheet_confirm(roster: Roster, held: C.Sheet?, hold: boolean?)
 	end
 	if held == nil then
 		close_sheet(roster)
+	end
+	if worker ~= nil then
+		require("./lib/close_undo").sent(roster, worker, { api = tern, confirm = sheet_confirm, refresh = refilter, order = derive_search })
 	end
 	if hand_to ~= nil then
 		select_pane(roster, hand_to, "start")

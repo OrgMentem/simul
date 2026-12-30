@@ -21,6 +21,9 @@
 -- rows"): the crew card drops the worker's tab and lamp (lib/v_crew.luau
 -- Crew.shown, Crew.picked skip ui.close_held), the projects view its line
 -- (lib/v_projects.luau), the lanes the row (lib/v_top.luau Top.background).
+-- The close of a crew's last worker ends the crew at once: its lead has a
+-- card of its own (Links.without_ending, in lib/search.luau's list). A worker
+-- closed through the sheet (it worked) leaves the same way, from the confirm.
 --
 -- Several closes share one clock (the user: "i can close 5 agents in quick
 -- succession, and likewise undo in quick succession?"): each close and each
@@ -32,6 +35,9 @@
 -- A roster that reloads during the undo time drops its held closes: the
 -- agents stay open, the safe side.
 
+local Links = require("./links")
+local Model = require("./model")
+local OwnMoves = require("./own_moves")
 local Route = require("./route")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
@@ -146,6 +152,46 @@ local function render(roster: any)
 	end)
 end
 
+-- Marks `panes` sent: out of sight until the list drops them, or SENT_MS
+-- after the answer at most (`view`); one the list still holds then shows
+-- again.
+local function mark_sent(roster: any, hooks: Hooks, panes: { number })
+	local s = state_of(roster)
+	local now = hooks.api.now() :: number
+	local marks = s.sent or {}
+	s.sent = marks
+	for _, pane in panes do marks[pane] = now + CloseUndo.SENT_MS end
+	mirror(roster, s)
+	local waiting = panes
+	local function shown_again()
+		CloseUndo.view(roster)
+		-- Each one whose mark ended shows now; the others wait on.
+		local ended: { number }, still: { number } = {}, {}
+		for _, pane in waiting do
+			table.insert(if s.sent ~= nil and s.sent[pane] ~= nil then still else ended, pane)
+		end
+		waiting = still
+		if #still > 0 then hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again) end
+		if #ended == 0 then return end
+		local list = roster.list
+		local listed, worker = false, false
+		for _, agent in (if list ~= nil then list.agents else nil) or {} do
+			if table.find(ended, agent.pane) ~= nil then
+				listed, worker = true, worker or agent.hidden_in_crew == true
+			end
+		end
+		if worker then
+			-- Its crew can come back, which moves the open card (`refresh`).
+			pcall(hooks.refresh, roster)
+		elseif listed and hooks.order ~= nil then
+			-- Still listed: its card shows again, so the keys reach it.
+			pcall(hooks.order, roster)
+		end
+		render(roster)
+	end
+	hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again)
+end
+
 -- The clock ran out with no newer close or undo: every held close goes, as
 -- the sheet's confirm sends it, but for an agent that began to work in the
 -- meantime: that close is dropped and its card comes back, as an undo's
@@ -156,8 +202,8 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 	if gen ~= s.gen then
 		return
 	end
-	local now = hooks.api.now() :: number
-	local sent: { number } = {}
+	local sending: { Held } = {}
+	local panes: { number } = {}
 	for _, pane in table.clone(s.order) do
 		local h = s.held[pane]
 		forget(roster, s, pane)
@@ -165,35 +211,14 @@ local function commit_all(roster: any, hooks: Hooks, gen: number)
 			roster.leaving_at[pane], roster.leaving_from[pane] = nil, nil
 			require("./recent_closed").landed(roster.rc_landing, pane, nil)
 		elseif h ~= nil then
-			-- Marked first: a confirm that cannot send calls `refused`.
-			s.sent = s.sent or {}
-			s.sent[pane] = now + CloseUndo.SENT_MS
-			table.insert(sent, pane)
-			pcall(hooks.confirm, roster, h.sheet, nil)
+			table.insert(sending, h)
+			table.insert(panes, pane)
 		end
 	end
-	mirror(roster, s)
-	if s.sent ~= nil then
-		-- The sent ones show again at SENT_MS if the list still holds them.
-		local function shown_again()
-			CloseUndo.view(roster)
-			for _, pane in sent do
-				if s.sent ~= nil and s.sent[pane] ~= nil then
-					hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again)
-					return
-				end
-			end
-			local list = roster.list
-			for _, agent in (if list ~= nil then list.agents else nil) or {} do
-				if hooks.order ~= nil and table.find(sent, agent.pane) ~= nil then
-					-- Still listed: its card shows again, so the keys reach it.
-					pcall(hooks.order, roster)
-					break
-				end
-			end
-			render(roster)
-		end
-		hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again)
+	if #panes > 0 then
+		-- Marked first: a confirm that cannot send calls `refused`.
+		mark_sent(roster, hooks, panes)
+		for _, h in sending do pcall(hooks.confirm, roster, h.sheet, nil) end
 	end
 	pcall(hooks.refresh, roster)
 	render(roster)
@@ -222,6 +247,25 @@ local function restart(roster: any, hooks: Hooks)
 	hooks.api.timer(CloseUndo.MS, function()
 		commit_all(roster, hooks, gen)
 	end)
+end
+
+-- The close of a crew's last worker takes the lead's card to its own lane at
+-- once, by your act: the open card hands on to its old lane's next card.
+-- Only when the lane changes, so the note never outlives the refresh that
+-- follows. The crew's picked tab goes: a crew that comes back stays on the
+-- lead you read or type to (an undo picks its worker itself).
+local function note_ending(roster: any, pane: number, now: number)
+	local shown: any = roster.focus_scope or roster.list
+	for _, crew in (if shown ~= nil then shown.crews else nil) or {} do
+		if table.find(crew.members, pane) == nil or not Links.ending(crew, roster.ui.close_held) then continue end
+		local ui = roster.ui
+		if ui.crew_pick ~= nil then ui.crew_pick[crew.root] = nil end
+		if ui.crew_follow ~= nil and ui.crew_follow.root == crew.root then ui.crew_follow = nil end
+		local lead = Model.by_pane(shown.agents, crew.root)
+		if lead ~= nil and lead.own_lane ~= nil and lead.own_lane ~= lead.lane then
+			OwnMoves.note(roster.acted_at, { lead.pane }, nil, shown, now)
+		end
+	end
 end
 
 -- roster.luau perform, after open_confirm or open_background made the close
@@ -256,8 +300,18 @@ function CloseUndo.hold(roster: any, sheet: any, pane: number, hooks: Hooks): bo
 	table.insert(s.order, pane)
 	mirror(roster, s)
 	restart(roster, hooks)
+	note_ending(roster, pane, hooks.api.now())
 	hooks.refresh(roster)
 	return true
+end
+
+-- roster.luau sheet_confirm, after a sheet's confirm sent the close of a
+-- crew's worker: its tab goes now, not when the list drops it.
+function CloseUndo.sent(roster: any, pane: number, hooks: Hooks)
+	state_of(roster).hooks = hooks
+	mark_sent(roster, hooks, { pane })
+	note_ending(roster, pane, hooks.api.now())
+	hooks.refresh(roster)
 end
 
 -- Takes a held close back, the newest without a pane: nothing was sent, and

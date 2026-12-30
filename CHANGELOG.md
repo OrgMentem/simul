@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.512.1
+
+- When you close the last worker of a crew, the lead has its own card at once, in its own lane. Before, the crew card and its tab row stayed for several seconds, until the worker's pane had closed. **Undo** brings the crew back.
+- When you confirm the close of a worker that works, its tab goes at once.
+
 ## Changes in 0.512.0
 
 - Agents on another host join your spheres. That host says which sphere the agent's folder is in, and Simul puts the agent in the sphere of the same name here. The spheres you choose, and the Focus, now apply to these agents too. Before, all of them were under **Other** and always showed.

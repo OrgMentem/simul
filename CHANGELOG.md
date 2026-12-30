@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.509.2
+
+- On an upright phone, the rail beside the cards ends above the navigation row. Before, its last bar ran down behind the row and faded out.
+
 ## Changes in 0.509.1
 
 - When a compaction or a restore runs before your message, the card leaves **Needs you** as soon as you send, as at any other reply. Before, it stayed until the step ended, which could take minutes. If the step or the message fails, the card comes back with the reason, and your message stays in the field.

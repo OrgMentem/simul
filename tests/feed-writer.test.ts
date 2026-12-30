@@ -1390,6 +1390,22 @@ try {
 	assert.deepEqual(jobOf(settled), [[undefined, false], [undefined, true]]);
 	assert.equal(settled.work.failed, 1);
 	console.log("ok   writer: a backgrounded command ends with its job");
+	{
+		message("user", "Run two long checks");
+		message("assistant", [call("early", "bash"), call("late", "eval")], { stopReason: "toolUse" });
+		const first = { async: { state: "running", jobId: "early-job" } };
+		emit("tool_execution_end", { toolName: "bash", toolCallId: "early", result: { details: first } });
+		message("custom", [], { customType: "async-result", details: { jobs: [{ jobId: "early-job", status: "completed" }] } });
+		message("toolResult", [], { toolName: "bash", toolCallId: "early", details: first });
+		assert.equal(flush().turn.items[0].bg, undefined, "a delayed tool result cannot restart a completed job");
+		message("toolResult", [], { toolName: "eval", toolCallId: "late", details: { async: { state: "running", jobId: "late-job" } } });
+		message("assistant", Array.from({ length: 60 }, (_, i) => call(`extra-${i}`, "read")), { stopReason: "toolUse" });
+		const failure = { customType: "async-result", details: { jobs: [{ jobId: "late-job", status: "failed" }] } };
+		message("custom", [], failure);
+		message("custom", [], failure);
+		const long = flush().turn;
+		assert.deepEqual([long.omitted, long.work.calls, long.work.failed], [2, 62, 1], "the whole tally counts a late failure once, outside both tails");
+	}
 
 	message("user", "Many kinds");
 	message("assistant", Array.from({ length: 32 }, (_, i) => call(`k${i}`, `tool${i}`)), { stopReason: "toolUse" });
@@ -1700,6 +1716,11 @@ try {
 		try { beats[0].callback(); } finally { Date.now = real; }
 		assert.equal(doc().seq, Number(before.seq) + 1, "a heartbeat writes");
 		assert.equal(doc().rev, before.rev, "a heartbeat with the same usage moves no revision");
+		emit("auto_retry_end", { success: true }); // arms a write but changes no fact
+		beats[0].callback();
+		flush();
+		assert.equal(doc().seq, Number(before.seq) + 2, "a pending unchanged write still publishes the heartbeat");
+		assert.equal(doc().rev, before.rev);
 	}
 	// omp 19.5.1 reports more than 100 % after a large tool result: the feed clamps it.
 	usage = { tokens: 131700, contextWindow: 100000, percent: 131.7 };
@@ -2030,6 +2051,7 @@ try {
 		usage: { input: 100, cacheRead: 900, totalTokens: 1000 },
 	});
 	assert.equal(record(flush() && currentDocument().cache).ttl_requested, 86400, "the request's own provider keeps its asked lifetime");
+	assert.equal(record(currentDocument().cache).reset, "model", "a late reply warmed the previous model, not the current pick");
 	ctx.model = { id: "provider-unknown" };
 	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
 	flush();
@@ -2132,6 +2154,22 @@ try {
 	assert.equal(turn.replies, undefined);
 	assert.equal(record(turn.last).after, undefined);
 	console.log("ok   writer: a new prompt starts the replies again");
+	{
+		const timestamp = Date.now();
+		message("user", "Two quick replies");
+		message("assistant", "First in this millisecond.", { stopReason: "stop", timestamp });
+		persist({ type: "custom_message", customType: "advisor" });
+		message("assistant", "Second in this millisecond.", { stopReason: "stop", timestamp });
+		assert.deepEqual(record(turnOf().last).after, ["advisor"], "two replies at one timestamp still bound the hidden entries");
+		const later = { role: "assistant", content: "Not on disk yet.", stopReason: "stop", timestamp };
+		emit("message_end", { message: later });
+		assert.equal(record(turnOf().last).id, null, "an unpersisted reply cannot take the previous reply's entry id");
+		persist({ type: "message", message: later });
+		assert.equal(record(turnOf().last).id, branch.at(-1)!.id);
+		branch = [{ type: "message", message: later }];
+		emit("session_switch");
+		assert.equal(record(turnOf().last).id, `ts:${timestamp}`, "a matching replay entry without an id uses the timestamp fallback");
+	}
 
 	// omp keeps a refused message only as a `provider_refusal` entry: a
 	// replay reads it as the failed end of its turn, with omp's words.
@@ -2941,6 +2979,11 @@ echo '{"session":1,"tab":2,"block":21}'
 	emit("agent_end", {});
 	await turns();
 	assert.equal(reports("lead-session", mark).length, 1, "one report per turn");
+	message("user", "[simul_message id: noReply; from: 16; title: LEAD; reply: yes; re: -]\nA different task.");
+	emit("agent_end");
+	await turns();
+	assert.ok(!appended.some(item => item.customType === "simul-answered" && record(item.data).reply_to === "noReply"),
+		"an unanswered request cannot get the previous turn's result");
 	// A turn that already messaged the lead, a turn you started, and a worker
 	// you moved out of the crew send none (each stops before any delivery).
 	mark = taken.length;
@@ -3592,6 +3635,26 @@ echo '{"session":1,"tab":2,"block":21}'
 	settle();
 	await turns();
 	assert.equal(none(), 0, "a retry you cancelled reports nothing");
+	{
+		const hold = Promise.withResolvers<void>();
+		inspectHold = hold.promise;
+		try {
+			message("user", "[simul_message id: retryLate; from: 16; title: LEAD; reply: yes; re: -]\nCheck it again.");
+			message("assistant", [], { stopReason: "error", errorMessage: "overloaded" });
+			emit("agent_end");
+			settle();
+			await turns();
+			emit("auto_retry_start");
+			hold.resolve();
+			await turns();
+			assert.deepEqual(skipped("retryLate").map(item => item.why), ["retrying"], "a retry during inspect cancels the old failure report");
+			assert.equal(none(), 0);
+		} finally {
+			hold.resolve();
+			inspectHold = undefined;
+			emit("auto_retry_end", { success: true });
+		}
+	}
 	// A status, then a failure: the failure report goes, and a retry you run still reports its
 	// result on the request (the status sent before the failure does not stand in for it).
 	mark = taken.length;
@@ -4021,6 +4084,74 @@ echo '{"session":1,"tab":2,"block":21}'
 		fs.rmSync(inbox, { recursive: true });
 		warnings.length = 0;
 	});
+	await regression("a task title that arrives after a session switch cannot rename the new session", async () => {
+		const original = sessionName;
+		const folder = path.join(dir, "inbox", "fixture");
+		fs.mkdirSync(folder, { recursive: true });
+		fs.writeFileSync(path.join(folder, "title.json"), JSON.stringify({ id: "title", kind: "task", from_pane: 16,
+			from_title: "LEAD", expects_reply: true, body: "Check the package" }));
+		try {
+			sessionName = undefined;
+			const before = sideTurns.length;
+			tick();
+			emit("message_end", { message: { role: "user", content: userMessages.at(-1), attribution: "agent" } });
+			assert.equal(sideTurns.length, before + 1);
+			// The title turn holds its original context, not the one in this event.
+			handlers.get("session_switch")!({}, { ...ctx, sessionManager: { ...ctx.sessionManager, getSessionId: () => "new-title" } });
+			await turns();
+			assert.equal(sessionName, undefined);
+		} finally {
+			sessionName = original;
+			emit("session_switch");
+			flush();
+		}
+	});
+	await regression("a switch pauses the old inbox and a pending old prompt cannot block or release the new one", async () => {
+		const { getSessionId, getSessionFile } = ctx.sessionManager;
+		const send = userMessageResult;
+		const old = Promise.withResolvers<void>(), next = Promise.withResolvers<void>();
+		const start = userMessages.length;
+		const post = (session: string, id: string) => {
+			const folder = path.join(dir, "inbox", session);
+			fs.mkdirSync(folder, { recursive: true });
+			fs.writeFileSync(path.join(folder, `${id}.json`), JSON.stringify({
+				id, from_pane: 16, from_title: "LEAD", kind: "message", expects_reply: false, body: id,
+			}));
+		};
+		try {
+			userMessageResult = () => userMessages.length === start + 1 ? old.promise : next.promise;
+			post("fixture", "old1");
+			emit("session_before_switch", { reason: "resume" });
+			tick();
+			assert.equal(userMessages.length, start, "do not remove a prompt between the two switch hooks");
+			emit("session_switch");
+			tick();
+			assert.match(userMessages.at(-1)!, /id: old1;/);
+			ctx.sessionManager.getSessionId = () => "new-inbox";
+			ctx.sessionManager.getSessionFile = () => "/fixture/time_new-inbox.jsonl";
+			emit("session_switch");
+			post("new-inbox", "new1");
+			post("new-inbox", "new2");
+			tick();
+			assert.match(userMessages.at(-1)!, /id: new1;/);
+			old.resolve();
+			await turns();
+			tick();
+			assert.deepEqual(posted("new-inbox").map(item => item.id), ["new2"]);
+			emit("agent_start");
+			tick();
+			assert.match(userMessages.at(-1)!, /id: new2;/);
+		} finally {
+			old.resolve();
+			next.resolve();
+			await turns();
+			userMessageResult = send;
+			ctx.sessionManager.getSessionId = getSessionId;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+			emit("session_switch");
+			flush();
+		}
+	});
 	await regression("an agent's aside joins the run that has it; a message that begins a run starts a turn", async () => {
 		const said = (id: string) => `[simul_message id: ${id}; from: 16; title: LEAD; reply: no; re: -]\n<simul-message from-pane="16" kind="message">\nA message.\n\nBody\n</simul-message>`;
 		const turnNow = () => record(record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8"))).turn);
@@ -4048,6 +4179,10 @@ echo '{"session":1,"tab":2,"block":21}'
 		flush();
 		assert.equal(record(turnNow().start_env).id, "next1");
 		assert.deepEqual(turnNow().steers, []);
+		message("user", said("early1"), { attribution: "agent" });
+		flush();
+		assert.equal(record(turnNow().start_env).id, "next1", "a second prompt before the first model reply keeps the opening sender");
+		assert.deepEqual((turnNow().steers as unknown[]).map(item => record(item).id), ["early1"]);
 		message("assistant", [{ type: "text", text: "Ok." }], { stopReason: "stop" });
 		emit("agent_end", {});
 		await turns();
@@ -4461,6 +4596,61 @@ echo '{"session":1,"tab":2,"block":21}'
 		if ([...timers.values()].some(timer => timer.ms === 250)) flush();
 	};
 	const list = (...statuses: string[]) => ({ phases: [{ name: "Work", tasks: statuses.map((status, i) => ({ content: `Task ${i}`, status })) }] });
+	await regression("a replay matches the selected branch by entry id, even when the two views give copies", async () => {
+		const model = ctx.model;
+		try {
+			ctx.model = { provider: "anthropic", id: "fresh" };
+			branch = [
+				{ type: "model_change", id: "pick", model: "anthropic/fresh", role: "slow" },
+				{ type: "message", id: "request", parentId: "pick", message: { role: "user", content: "Kept" } },
+				{ type: "message", id: "answer", parentId: "request", message: { role: "assistant", content: "Only once.", stopReason: "stop",
+					provider: "anthropic", model: "old", usage: { totalTokens: 20, cacheRead: 10 } } },
+			];
+			physical = branch.map(item => ({ ...item }));
+			physical.splice(2, 0, { type: "message", id: "sibling", parentId: "request",
+				message: { role: "assistant", content: "Discarded.", stopReason: "stop" } });
+			emit("session_tree");
+			flush();
+			const doc = shownFeed();
+			assert.deepEqual([doc.turn.prompt_id, doc.turn.last.id, doc.turn.items.map((item: Entry) => item.text)], ["request", "answer", ["Only once."]]);
+			assert.deepEqual([doc.model_role, doc.cache.model, doc.cache.reset], ["slow", "old", "model"]);
+		} finally {
+			physical = undefined;
+			ctx.model = model;
+			branch = [];
+			emit("session_switch"); flush();
+		}
+	});
+	await regression("a new session has no run, step, composer or jobs from the old one", async () => {
+		const { getSessionId, getSessionFile } = ctx.sessionManager;
+		const { ui, getAsyncJobSnapshot } = ctx;
+		try {
+			ctx.ui = { notify() {}, getEditorText: () => "old draft" };
+			ctx.getAsyncJobSnapshot = () => ({ running: [{ id: "old-job", type: "bash", label: "Old", startTime: Date.now() }], recent: [], delivery: {} });
+			emit("agent_start");
+			emit("turn_start", { turnIndex: 3 });
+			tick();
+			flush();
+			const old = shownFeed();
+			assert.deepEqual([old.step.index, old.composer.empty, old.jobs[0].id], [3, false, "old-job"]);
+			ctx.sessionManager.getSessionId = () => "new-facts";
+			ctx.sessionManager.getSessionFile = () => "/fixture/time_new-facts.jsonl";
+			ctx.ui = undefined;
+			ctx.getAsyncJobSnapshot = () => Object.create(null);
+			emit("session_switch");
+			flush("new-facts");
+			const doc = JSON.parse(fs.readFileSync(path.join(dir, "new-facts.json"), "utf8"));
+			assert.deepEqual(doc.run, { started_at: null, ended_at: null, will_continue: false });
+			assert.deepEqual(doc.step, { index: null, started_at: null, ended_at: null });
+			assert.deepEqual([doc.composer, doc.jobs, doc.jobs_other], [null, undefined, undefined]);
+		} finally {
+			ctx.ui = ui;
+			ctx.getAsyncJobSnapshot = getAsyncJobSnapshot;
+			ctx.sessionManager.getSessionId = getSessionId;
+			ctx.sessionManager.getSessionFile = getSessionFile;
+			emit("session_switch"); flush();
+		}
+	});
 	await regression("a to-do list over either detail limit keeps its progress and blockers", async () => {
 		branch = [];
 		emit("session_switch"); flush();
@@ -4849,6 +5039,9 @@ echo '{"session":1,"tab":2,"block":21}'
 			assert.equal(record(body.turn).prompt, "Models prompt two");
 			assert.deepEqual(body.models, { "anthropic/small": { name: "small", window: 200000,
 				cost: { ...prices, longContext: { input: 6, output: 22, inputThreshold: 200000 } } } });
+			current = row("small", "A different catalog", prices);
+			emit("session_switch"); flush();
+			assert.equal(shownFeed().models["anthropic/small"].name, "A different catalog", "a new session can resolve the same id differently");
 			// The catalog goes before the last prompt cut when the document is over by less than it holds.
 			current = row("third", "N".repeat(200), prices);
 			ctx.model = { provider: "anthropic", id: "third" };
@@ -5161,6 +5354,7 @@ echo '{"session":1,"tab":2,"block":21}'
 				close() { events.get("session_shutdown")!({}, live); },
 				move() { session = "moved"; events.get("session_switch")!({ reason: "new" }, live); drain(); },
 				heartbeat() { assert.ok(beat); beat(); drain(); },
+				drain,
 			};
 		};
 		try {
@@ -5170,6 +5364,7 @@ echo '{"session":1,"tab":2,"block":21}'
 			if (exit === "switch_contention" || exit === "switch_error") {
 				const old = path.join(folder, "shared.json");
 				const moved = path.join(folder, "moved.json");
+				const before = JSON.parse(fs.readFileSync(old, "utf8"));
 				if (exit === "switch_contention") {
 					const contender = new Database(path.join(folder, ".publication.db"));
 					const close = Database.prototype.close;
@@ -5205,12 +5400,28 @@ echo '{"session":1,"tab":2,"block":21}'
 					fs.rmdirSync(moved);
 					first.heartbeat();
 				}
-				assert.equal(JSON.parse(fs.readFileSync(moved, "utf8")).session_id, "moved");
+				const after = JSON.parse(fs.readFileSync(moved, "utf8"));
+				assert.equal(after.session_id, "moved");
+				assert.equal(after.rev, before.rev + 1, "a failed publication consumes no revision");
+				if (exit === "switch_error") assert.equal(after.seq, before.seq + 1, "only a published feed counts as a write");
 				assert.equal(fs.existsSync(old), false);
 				assert.equal(fs.existsSync(path.join(folder, "shared.outline")), false);
 				first.close();
 				assert.equal(fs.existsSync(moved), false);
 				continue;
+			}
+			if (exit === "heartbeat") {
+				const file = path.join(folder, "shared.json");
+				const before = JSON.parse(fs.readFileSync(file, "utf8"));
+				const lock = new Database(path.join(folder, ".publication.db"));
+				try {
+					lock.run("BEGIN EXCLUSIVE");
+					first.heartbeat();
+					lock.run("ROLLBACK");
+				} finally { lock.close(); }
+				first.drain();
+				const after = JSON.parse(fs.readFileSync(file, "utf8"));
+				assert.deepEqual([after.seq, after.rev], [before.seq + 1, before.rev], "a deferred heartbeat still publishes exactly once");
 			}
 			now += 1000;
 			const second = await writer("second");
@@ -5225,6 +5436,8 @@ echo '{"session":1,"tab":2,"block":21}'
 				first.heartbeat();
 				assert.equal(shared("json").turn.prompt, "first", "the remaining pane can resume publication");
 				assert.equal(shared("outline").leaf, "first", "a takeover restores its outline even without a new message");
+				assert.equal(shared("ask").call, "first", "the remaining pane restores its own still-open form");
+				assert.equal(shared("json").ask_file.bytes, fs.statSync(path.join(folder, "shared.ask")).size);
 				first.close();
 				continue;
 			}

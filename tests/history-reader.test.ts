@@ -560,6 +560,20 @@ test("one edit of several files counts each file", async () => {
 	assert.deepEqual(items(s, `${a}.0`).map(i => [i.target, i.more]), [["a.ts", ["b.ts"]]]);
 });
 
+test("a later skipped edit with a reused call id cannot erase an earlier edit from the outline", async () => {
+	const s = new Session();
+	s.user("one");
+	s.assistant([call("same", "edit", twoFiles)], "toolUse");
+	s.result("same");
+	s.assistant([text("done")]);
+	s.user("two");
+	s.assistant([call("same", "edit", twoFiles)], "toolUse");
+	s.result("same", skipped);
+	const counts = [[1, 2, undefined], [1, 0, undefined]];
+	assert.deepEqual(read(s).index.turns.map(t => [t.steps, t.edits, t.unsure]), counts);
+	assert.deepEqual(await outlineCounts(s), counts);
+});
+
 test("a call that omp skipped edited nothing and did not fail", async () => {
 	const s = new Session();
 	s.user("go");
@@ -609,6 +623,8 @@ test("an entry appended off the leaf does not move the branch", () => {
 	let got = read(s);
 	assert.equal(got.index.leaf, a1);
 	assert.deepEqual(said(got.units), ["one", "first"]);
+	s.message({ role: "assistant", content: [text("x".repeat(5000))], stopReason: "stop" }, u1, { activeLeafId: a1, extra: "y".repeat(512) });
+	assert.deepEqual(said(read(s).units), ["one", "first"], "a leaf marker between two long fields still selects the original reply");
 	// An unknown id: the newest entry that names no leaf.
 	s.message({ role: "assistant", content: [text("stray")], stopReason: "stop" }, u1, { activeLeafId: "gone" });
 	got = read(s);
@@ -747,6 +763,27 @@ test("a long custom prompt before its type survives CRLF and an incremental read
 	assert.deepEqual(said(read(s).units), [content]);
 	s.assistant([text("done")]);
 	assert.deepEqual(said(read(s).units), [content, "done"]);
+});
+
+test("a long payload before a refusal's type still ends the turn", () => {
+	const s = new Session();
+	const first = s.user("first");
+	s.add(s.entry("custom", { data: { errorMessage: "x".repeat(4096) }, customType: "provider_refusal" }));
+	const next = s.user(envelope("m7", "new request"), { attribution: "agent" });
+	s.assistant([text("done")]);
+	assert.deepEqual(read(s).index.turns.map(t => t.id), [first, next]);
+});
+
+test("a long result before its tool name and call id still answers the form and settles the call", () => {
+	const s = new Session();
+	s.user("check");
+	s.assistant([call("run", "bash"), call("form", "ask")], "toolUse");
+	const content = [text("x".repeat(4096))];
+	s.message({ role: "toolResult", content, toolName: "bash", toolCallId: "run", isError: true });
+	s.message({ role: "toolResult", content, toolName: "ask", toolCallId: "form", details: { question: "Proceed?", selectedOptions: ["yes"] } });
+	const { units } = read(s);
+	assert.equal(units.find(u => u.k === "work")!.failed, 1);
+	assert.deepEqual(units.find(u => u.k === "answers")!.items, [{ q: "Proceed?", a: ["yes"] }]);
 });
 
 test("the answers to an ask: given, timed out, cancelled", () => {

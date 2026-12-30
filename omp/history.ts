@@ -61,7 +61,7 @@ import {
 } from "./turns.ts";
 
 const SCHEMA = 2; // index.json
-const STATE_VERSION = 8; // state.json: raise it when a fact or a page's shape changes
+const STATE_VERSION = 9; // state.json: raise it when a fact or a page's shape changes
 const PAGE_BYTES = 16384;
 // What a unit weighs on a page besides its text, so runs of steps fill pages too.
 const UNIT_BYTES = 64;
@@ -179,7 +179,7 @@ const PARENT_KEY = Buffer.from(',"parentId":');
 const STAMP_KEY = Buffer.from(',"timestamp":"');
 const ACTIVE_KEY = Buffer.from('"activeLeafId":');
 const ROLE_KEY = Buffer.from('"message":{"role":"');
-const ASK_RESULT = Buffer.from('"toolName":"ask"');
+const TOOL_KEY = Buffer.from('"toolName":"');
 const ASYNC_KEY = Buffer.from('"async":');
 const CALL_KEY = Buffer.from('"toolCallId":"');
 const ERROR_KEY = Buffer.from('"isError":');
@@ -533,8 +533,12 @@ function factOf(b: Buffer, type: string, stamp: string): Read | undefined {
 		const role = b.subarray(0, 600).indexOf(ROLE_KEY);
 		// "user", "assistant", "toolResult", "custom", "developer", …
 		const first = role < 0 ? "" : String.fromCharCode(b[role + ROLE_KEY.length]);
-		if (first === "t" && b.subarray(0, 2048).indexOf(ASK_RESULT) < 0 && !b.includes(ASYNC_KEY)) {
-			const key = short(headString(b, CALL_KEY) ?? "");
+		// Output can precede the tool name or call id. Only take the fast
+		// path when the head actually identifies a non-ask result.
+		const tool = first === "t" ? headString(b, TOOL_KEY) : undefined;
+		const call = tool !== undefined && tool !== "ask" ? headString(b, CALL_KEY) : undefined;
+		if (call !== undefined && !b.includes(ASYNC_KEY)) {
+			const key = short(call);
 			// The last one is the message's own: `details` comes before it.
 			const error = b.lastIndexOf(ERROR_KEY);
 			const failed = error >= 0 && b[error + ERROR_KEY.length] === 116; // "true"
@@ -547,8 +551,11 @@ function factOf(b: Buffer, type: string, stamp: string): Read | undefined {
 		else if (first === "f" || first === "b") return { fact: { k: "hidden" } };
 	} else if (type === "custom_message") custom = headString(b, CUSTOM_KEY) ?? "custom";
 	else if (type === "reset_boundary") return { fact: { k: "reset" } };
-	else if (type === "custom") return { fact: headString(b, CUSTOM_KEY) === PROVIDER_REFUSAL ? { k: "refusal" } : 0 };
-	else if (type !== "compaction") return { fact: 0 };
+	else if (type === "custom") {
+		// A refusal can follow a long payload. Decode candidates to check
+		// the top-level type, not a field of the payload.
+		if (!b.includes(PROVIDER_REFUSAL)) return { fact: 0 };
+	} else if (type !== "compaction") return { fact: 0 };
 	// Found anywhere on the line: a false hit only takes a button away.
 	// A custom message can put its output before the type, beyond headString.
 	if (custom !== undefined && custom !== "collab-prompt" && custom !== "irc:incoming" && custom !== "async-result"
@@ -609,16 +616,15 @@ function readAppended(fd: number, size: number, state: State, bodies: Map<number
 			}
 			return;
 		}
-		// The key sits near one end of the line; inside a string its quotes are escaped.
-		const named = b.length <= 4096 ? b.indexOf(ACTIVE_KEY) >= 0
-			: b.subarray(0, 1024).indexOf(ACTIVE_KEY) >= 0 || b.subarray(b.length - 256).indexOf(ACTIVE_KEY) >= 0;
+		// A large message and its metadata can straddle the leaf marker.
 		let active: unknown;
-		if (named) {
+		let read: Read | undefined;
+		if (b.includes(ACTIVE_KEY)) {
 			const whole = parse(b);
 			if (whole === undefined) return;
 			active = whole.activeLeafId;
-		}
-		const read = factOf(b, entry.type, entry.stamp);
+			read = decode(whole);
+		} else read = factOf(b, entry.type, entry.stamp);
 		if (read === undefined) return;
 		if (read.body !== undefined) bodies.set(state.nodes.length, read.body);
 		state.nodes.push([entry.id, entry.parent, offset, b.length, read.fact]);

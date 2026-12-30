@@ -56,11 +56,16 @@ import { kitReadCli } from "../spheres/src/kit/read-cli.ts";
 import { prepareBasedOn } from "../spheres/src/based-on.ts";
 
 const HOME = os.homedir();
-const F = files();
 
+/** Check the original order: taking flags out first can turn another argument into a missing value. */
+function requireValues(args: string[], ...options: string[]) {
+	for (const [i, option] of args.entries()) {
+		if (options.includes(option) && (!args[i + 1] || args[i + 1].startsWith("--"))) throw new Usage(`${option} needs a value`);
+	}
+}
 
-function loadSpheresFile(): SpheresFile {
-	const r = readSpheresFile(F.spheresFile, HOME);
+function loadSpheresFile(file: string): SpheresFile {
+	const r = readSpheresFile(file, HOME);
 	if (!r.present && r.reason !== "no file") console.error(`simul: spheres file: ${r.reason}`);
 	for (const { code, at } of r.problems) {
 		if (!r.present && code === r.reason && !at) continue;
@@ -68,7 +73,7 @@ function loadSpheresFile(): SpheresFile {
 	}
 	return r;
 }
-const regInfo = (r: SpheresFile) => (r.present ? { file: F.spheresFile, present: true, owner: r.owner } : { file: F.spheresFile, present: false, reason: r.reason });
+const regInfo = (r: SpheresFile, file: string) => (r.present ? { file, present: true, owner: r.owner } : { file, present: false, reason: r.reason });
 const words = (xs: string[]) => (xs.length ? xs.join(" ") : "-");
 
 function resolveArg(args: string[]): string {
@@ -81,12 +86,13 @@ function resolveArg(args: string[]): string {
 function cmdWhich(args: string[]): number {
 	const json = takeFlag(args, "--json");
 	const p = resolveArg(args);
-	const reg = loadSpheresFile();
+	const { spheresFile } = files();
+	const reg = loadSpheresFile(spheresFile);
 	const facts = projectFacts(p);
 	const { anchors } = facts;
 	const w = whichExplain(facts, canonicalSpheresFile(reg), HOME);
 	const bundles = w.projectBundles && [...new Set(Object.values(w.projectBundles).flat())];
-	const out = { path: p, anchors, spheres_file: regInfo(reg), spheres: w.spheres, allow: w.allow, deny: w.deny, project_deny: w.projectDeny,
+	const out = { path: p, anchors, spheres_file: regInfo(reg, spheresFile), spheres: w.spheres, allow: w.allow, deny: w.deny, project_deny: w.projectDeny,
 		project_bundles: bundles, in_sphere: w.in_sphere };
 	if (json) console.log(JSON.stringify(out, null, 2));
 	else
@@ -96,7 +102,8 @@ function cmdWhich(args: string[]): number {
 
 function cmdExplain(args: string[]): number {
 	const p = resolveArg(args);
-	const reg = loadSpheresFile();
+	const { spheresFile } = files();
+	const reg = loadSpheresFile(spheresFile);
 	const a = projectFacts(p);
 	const canon = canonicalSpheresFile(reg);
 	const w = whichExplain(a, canon, HOME);
@@ -108,7 +115,7 @@ function cmdExplain(args: string[]): number {
 		L.push(`anchor ${i + 1}  ${a.anchors[i]}  (${detail})`);
 	}
 	if (a.anchors.length === 1 && !a.worktree) L.push(`          no second anchor: not inside a linked git worktree`);
-	L.push(`spheres file  ${F.spheresFile}  ${reg.present ? `(owner ${reg.owner}, ${reg.spheres.length} spheres)` : `(${reg.reason}: no spheres)`}`);
+	L.push(`spheres file  ${spheresFile}  ${reg.present ? `(owner ${reg.owner}, ${reg.spheres.length} spheres)` : `(${reg.reason}: no spheres)`}`);
 	if (!w.hits.length) L.push("spheres   none");
 	for (const h of w.hits) {
 		const detail = h.rank === 4 ? `placement at ${h.anchor}` : h.rank === 3 ? `${h.anchor} is under ${h.path} (depth ${h.depth})` : h.rank === 2 ? `remote ${h.anchor} matches ${h.path}` : `marker ${h.path} in ${h.anchor}`;
@@ -132,11 +139,12 @@ function cmdExplain(args: string[]): number {
 function cmdList(args: string[]): number {
 	const json = takeFlag(args, "--json");
 	noMore(args);
-	const reg = loadSpheresFile();
+	const { spheresFile } = files();
+	const reg = loadSpheresFile(spheresFile);
 	const spheres = reg.present ? reg.spheres : [];
-	if (json) console.log(JSON.stringify({ spheres_file: regInfo(reg), spheres, ...(reg.present && Object.keys(reg.links).length && { based_on: reg.links }) }, null, 2));
+	if (json) console.log(JSON.stringify({ spheres_file: regInfo(reg, spheresFile), spheres, ...(reg.present && Object.keys(reg.links).length && { based_on: reg.links }) }, null, 2));
 	else {
-		if (!reg.present) console.log(`no spheres (${F.spheresFile}: ${reg.reason})`);
+		if (!reg.present) console.log(`no spheres (${spheresFile}: ${reg.reason})`);
 		for (const d of spheres) {
 			let line = [d.name, d.projects_folder, ...d.auto_adds.map(a => `${a.kind}:${a.value}`)].filter(Boolean).join("  ");
 			if (d.allow.length) line += `  allow: ${d.allow.join(" ")}`;
@@ -153,10 +161,12 @@ function cmdList(args: string[]): number {
 
 function cmdFocus(args: string[]): number {
 	const sub = args.shift();
+	requireValues(args, "--by", "--known", "--look");
+	const F = files();
 	if (sub === "get") {
 		const json = takeFlag(args, "--json");
 		noMore(args);
-		const reg = loadSpheresFile();
+		const reg = loadSpheresFile(F.spheresFile);
 		const file = readFocus(F.focus);
 		const view = focusView(file, reg);
 		const valid = validFocus(file);
@@ -193,16 +203,17 @@ function cmdFocus(args: string[]): number {
 		if (name?.startsWith("-")) throw new Usage(`unknown option: ${name}`);
 		noMore(args);
 		writeMode(F.focus, name, by, known.length ? known : undefined, given ? looks : undefined);
-		const view = focusView(readFocus(F.focus), loadSpheresFile());
+		const view = focusView(readFocus(F.focus), loadSpheresFile(F.spheresFile));
 		console.log(view ? view.join(" ") : "everything");
 		return 0;
 	}
 	if (sub === "set" || sub === "clear") {
 		const by = takeOpt(args, "--by") ?? "simul";
+		if (sub === "set" && !args.length) throw new Usage("focus set needs at least one NAME");
+		if (sub === "clear") noMore(args);
+		const reg = loadSpheresFile(F.spheresFile);
 		let names: string[] | null = null;
 		if (sub === "set") {
-			if (!args.length) throw new Usage("focus set needs at least one NAME");
-			const reg = loadSpheresFile();
 			const known = new Set(reg.present ? reg.spheres.map(d => d.name) : []);
 			const unknown = args.filter(n => !known.has(n));
 			if (unknown.length) {
@@ -210,9 +221,9 @@ function cmdFocus(args: string[]): number {
 				return 1;
 			}
 			names = [...new Set(args)];
-		} else noMore(args);
+		}
 		writeFocus(F.focus, names, by);
-		const view = focusView(readFocus(F.focus), loadSpheresFile());
+		const view = focusView(readFocus(F.focus), reg);
 		console.log(view ? view.join(" ") : "everything");
 		return 0;
 	}
@@ -230,10 +241,12 @@ function readImportYml(file: string): Entry[] {
 }
 
 function cmdImport(args: string[]): number {
+	requireValues(args, "--from");
 	const dry = takeFlag(args, "--dry-run");
 	const from = takeOpt(args, "--from") ?? path.join(ompProfile(), "domains.yml");
 	noMore(args);
 	const entries = readImportYml(from);
+	const F = files();
 	if (dry) {
 		const start = readForWrite(F.spheresFile);
 		const { raw } = seedMerge(start, "import", entries, HOME);
@@ -254,6 +267,7 @@ function cmdImport(args: string[]): number {
 
 function cmdEdit(args: string[]): number {
 	noMore(args);
+	const F = files();
 	return editSpheresFile({
 		file: F.spheresFile,
 		editsDir: path.join(path.dirname(F.focus), "edits"),
@@ -271,13 +285,14 @@ function diagnosticTimeout(args: string[], fallback: number): number {
 }
 
 async function cmdDoctor(args: string[]): Promise<number> {
+	requireValues(args, "--extension", "--timeout", "--tmp");
 	const extension = takeOpt(args, "--extension") ?? path.join(import.meta.dir, "..", "spheres", "extension", "simul-spheres.ts");
 	const timeout = diagnosticTimeout(args, 40);
 	const tmp = takeOpt(args, "--tmp") ?? os.tmpdir();
 	const keep = takeFlag(args, "--keep");
 	noMore(args);
 	fs.mkdirSync(tmp, { recursive: true });
-	loadSpheresFile();
+	loadSpheresFile(files().spheresFile);
 	if (!fs.existsSync(extension)) throw new Usage(`no extension file: ${extension}`);
 	const omp = Bun.which("omp");
 	if (!omp) throw new Usage("omp is not on PATH");
@@ -301,12 +316,14 @@ async function cmdDoctor(args: string[]): Promise<number> {
 }
 
 async function cmdWhy(args: string[]): Promise<number> {
+	requireValues(args, "--timeout", "--omp");
 	const json = takeFlag(args, "--json");
 	const models = takeFlag(args, "--models");
 	const timeout = diagnosticTimeout(args, 30);
 	const ompArg = takeOpt(args, "--omp");
 	const dirArg = args.shift();
 	noMore(args);
+	if (dirArg === "") throw new Usage("why needs a nonempty DIR when supplied");
 	if (dirArg?.startsWith("-")) throw new Usage(`unknown option: ${dirArg}`);
 	const omp = ompArg ? path.resolve(ompArg) : Bun.which("omp");
 	if (!omp || !fs.existsSync(omp)) throw new Usage(ompArg ? `no omp file: ${ompArg}` : "omp is not on PATH");

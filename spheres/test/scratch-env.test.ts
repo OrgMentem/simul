@@ -81,6 +81,16 @@ if [ -n "$BAD_OBSERVATION" ]; then
 	echo broken > "$SIMUL_SPHERES_OBSERVE"
 	exit 0
 fi
+if [ "$1" = --mode ]; then
+	NEW_OK='{"type":"response","id":"new","success":true}'
+	echo '{"type":"ready"}'
+	while read -r line; do
+		case "$line" in
+			*new_session*) echo "\${NEW_RESPONSE:-$NEW_OK}" ;;
+			*/observe*) break ;;
+		esac
+	done
+fi
 skills=$SIMUL_SPHERES_OBSERVE_SKILLS
 touch "\${SIMUL_SPHERES_OBSERVE%/*}/markers.txt" "\${SIMUL_SPHERES_OBSERVE%/*}/module-marker.txt"
 printf '{"event":"command","agent":{"kind":"main"},"skills":{"%s":true,"%s":true}}\\n' "\${skills%,*}" "\${skills#*,}" > "$SIMUL_SPHERES_OBSERVE"
@@ -97,6 +107,19 @@ test("doctor --tmp resolves a relative path before the launches change folders",
 		expect(path.isAbsolute(first)).toBe(true);
 		expect(fs.realpathSync(path.resolve(first, "../../.."))).toBe(fs.realpathSync(path.join(root, "scratch")));
 		expect(fs.readdirSync(path.join(root, "scratch"))).toEqual([]);
+	});
+}, 120_000);
+
+test.each([{ success: false }, { success: true, data: { cancelled: true } }])("doctor requires a completed /new: %j", reply => {
+	fixture((root, env) => {
+		fakeDoctor(root);
+		const result = Bun.spawnSync([...doctorCli, "--timeout", "5"], {
+			cwd: root, env: { ...env, NEW_RESPONSE: JSON.stringify({ type: "response", id: "new", ...reply }) },
+			timeout: 30_000, killSignal: "SIGKILL",
+		});
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout.toString()).toContain("new_session no");
+		expect(result.stdout.toString()).not.toContain("ok: the extension attached");
 	});
 }, 120_000);
 

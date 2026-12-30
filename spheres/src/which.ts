@@ -42,7 +42,7 @@ export const PROJECT_DENY = "@project";
 
 export function normalizeRemote(raw: string): string | null {
 	const url = raw.trim();
-	if (url.startsWith("/") || url.startsWith(".")) return null;
+	if (url.startsWith("/") || url.startsWith(".") || url.includes("\0")) return null;
 	const scheme = /^[a-z][a-z0-9+.-]*:\/\//i.exec(url);
 	let host: string, pathname: string;
 	if (scheme) {
@@ -52,7 +52,7 @@ export function normalizeRemote(raw: string): string | null {
 		host = rest.slice(0, slash).replace(/^.*@/, "").replace(/:\d+$/, "");
 		pathname = rest.slice(slash + 1);
 	} else {
-		const m = /^(?:[^/@:]+@)?(\[[^\]]+\]|[^/:]+):\/?(.+)$/.exec(url);
+		const m = /^(?:[^/@:]+@)?(\[[^\]]+\]|[^/:\s]+):\/?(.+)$/.exec(url);
 		if (!m || /^[a-z]:/i.test(url)) return null;
 		[, host, pathname] = m;
 	}

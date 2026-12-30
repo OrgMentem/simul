@@ -1,4 +1,4 @@
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -219,6 +219,28 @@ test("a real worker started before the first publish can read the new policy", (
 	expect(JSON.parse(child.stdout.toString())).toEqual([null, ["no-read"]]);
 }));
 
+test("a missing trace folder cannot undo the startup policy or interrupt /why", () => scratch(async (dir, file) => {
+	const prior = process.env.SIMUL_SPHERES_TRACE;
+	const trace = path.join(dir, "missing", "trace");
+	fs.writeFileSync(file, JSON.stringify({ version: 2, owner: "tools", spheres: [{ name: "work", projects_folder: dir, deny: ["no-grep"] }],
+		lists: { "no-grep": { items: ["tool:grep"] } } }));
+	const h = host(dir);
+	const warnings = spyOn(console, "warn").mockImplementation(() => {});
+	process.env.SIMUL_SPHERES_TRACE = trace;
+	try {
+		await h.bind();
+		await h.emit("session_start");
+		await checkState(h, "applied");
+		expect(await h.emit("tool_call", { toolName: "grep", input: {} })).toMatchObject({ block: true });
+		expect(warnings).toHaveBeenCalledWith(expect.stringContaining(trace));
+	} finally {
+		if (prior === undefined) delete process.env.SIMUL_SPHERES_TRACE;
+		else process.env.SIMUL_SPHERES_TRACE = prior;
+		warnings.mockRestore();
+		await h.emit("session_shutdown");
+	}
+}));
+
 test("publishes the start rule, filters and refuses tools, then replaces the bridge and narrows", () => scratch(async (dir, file) => {
 	const cwd = path.join(dir, "work"), other = path.join(dir, "client");
 	fs.mkdirSync(cwd); fs.mkdirSync(other);
@@ -353,6 +375,8 @@ test("a bundle module that failed to bind during a folder move keeps needs_resta
 		await h.emit("session_start");
 		await checkState(h, "degraded", "needs_restart");
 		expect(bindings[POLICY_BRIDGE]?.restart).toBeUndefined();
+		const worker = await startWorker(cwd);
+		expect(await worker.emit("tool_call", { toolName: "read", input: {} })).toBeUndefined();
 		await h.emit("session_switch", { reason: "new" });
 		await checkState(h, "degraded", "needs_restart");
 	} finally { await h.emit("session_shutdown"); }
@@ -393,6 +417,7 @@ for (const failure of ["import", "factory"]) for (const moving of [false, true])
 			expect(h.commands).toEqual(moving ? ["a-good"] : []);
 			expect(await h.emit("tool_call", { toolName: "read", input: {} })).toEqual(moving ? { from: "a-good" } : undefined);
 			expect(await h.emit("bundle_event")).toBe(moving ? "a-good" : undefined);
+			await h.emit("before_agent_start");
 			if (moving) await checkState(h, "degraded", "needs_restart");
 			else await checkState(h, "unavailable", "plan_failed");
 		} finally { await h.emit("session_shutdown"); }
@@ -1130,6 +1155,26 @@ test("shutdown before session start drops jobs and closes the old bridge", () =>
 		await next.emit("session_start");
 		expect(calls).toEqual([]);
 	} finally { await next.emit("session_shutdown"); }
+}));
+
+test("shutdown restores the worker environment before a later task starts", () => scratch(async (dir, file) => {
+	delete process.env.SIMUL_SPHERES_STARTUP;
+	delete process.env.SIMUL_SPHERES_MODULES;
+	fs.writeFileSync(file, '{"version":2,"spheres":[]}');
+	const parent = host(dir);
+	await parent.bind();
+	await parent.emit("session_shutdown");
+	expect(process.env.SIMUL_SPHERES_STARTUP).toBeUndefined();
+	expect(process.env.SIMUL_SPHERES_MODULES).toBeUndefined();
+
+	process.env.SIMUL_SPHERES_STARTUP = "applied";
+	process.env.SIMUL_SPHERES_MODULES = '["outer.ts"]';
+	fs.unlinkSync(file);
+	const next = host(dir);
+	await next.bind();
+	await next.emit("session_shutdown");
+	expect(process.env.SIMUL_SPHERES_STARTUP).toBe("applied");
+	expect(process.env.SIMUL_SPHERES_MODULES).toBe('["outer.ts"]');
 }));
 
 test("a non-array deny on the start sphere degrades the policy", () => scratch(async (dir, file) => {

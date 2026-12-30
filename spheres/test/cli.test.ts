@@ -16,6 +16,42 @@ async function scratch(run: (dir: string, file: string, env: Record<string, stri
 	finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
+test("help works without a readable policy origin and readers report a CLI error", () => scratch(async (_dir, _file, env) => {
+	const journal = path.join(env.XDG_STATE_HOME, "simul", "kit-journal");
+	fs.mkdirSync(journal, { recursive: true });
+	fs.writeFileSync(path.join(journal, ".policy-origin"), "{");
+	const help = Bun.spawnSync([cli, "help"], { env });
+	expect(help.exitCode).toBe(0);
+	expect(help.stdout.toString()).toContain("simul list");
+	const list = Bun.spawnSync([cli, "list", "--json"], { env });
+	expect(list.exitCode).toBe(2);
+	expect(list.stdout.toString()).toBe("");
+	expect(list.stderr.toString()).toStartWith("simul: ");
+}));
+
+test("a missing option value cannot consume the next flag or replace the focus file", () => scratch(async (dir, _file, env) => {
+	fs.writeFileSync(path.join(dir, "omp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+	env.PATH = `${dir}:${env.PATH}`;
+	const focus = path.join(env.XDG_STATE_HOME, "simul", "focus.json");
+	fs.mkdirSync(path.dirname(focus), { recursive: true });
+	const prior = '{"version":2,"spheres":["work"],"modes":["Work"]}';
+	fs.writeFileSync(focus, prior);
+	for (const args of [
+		["focus", "mode", "Home", "--known", "--clear"],
+		["focus", "clear", "--by", "--by"],
+		["focus", "mode", "Home", "--known", ""],
+		["why", "--omp", "--json", "other"],
+		["doctor", "--tmp", "--keep"],
+		["import", "--from", "--dry-run", "other"],
+	]) {
+		const result = Bun.spawnSync([cli, ...args], { env, cwd: dir });
+		expect(result.exitCode).toBe(2);
+		expect(result.stderr.toString()).toContain("needs a value");
+	}
+	expect(fs.readFileSync(focus, "utf8")).toBe(prior);
+	expect(fs.existsSync(path.join(dir, "--keep"))).toBe(false);
+}));
+
 test("a missing spheres file ignores the old Areas sources", () => scratch(async (dir, file, env) => {
 	const old = '{"version":1,"areas":[{"name":"old"}]}';
 	const sources = ["simul", "agent-areas"].map(folder => path.join(env.XDG_CONFIG_HOME, folder, "areas.json"));

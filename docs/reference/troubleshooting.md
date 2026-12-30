@@ -74,6 +74,30 @@ If omp saved the session, [resume it](../guide/find-sessions.md#resume-a-past-se
 from the project's past sessions in its card or the session explorer. If the
 project has no entry, use [Find closed sessions](../guide/find-sessions.md#find-closed-sessions).
 
+## A restart cut an agent off
+
+After a crash or a restart, Tern starts the panes you see, and lets most others
+sleep until you open them. An agent that was in the middle of a turn then
+stands still. Its card is in **Needs you** with the reason **cut off**, up to
+a minute after Tern starts.
+
+- **Continue** on the open card wakes the agent. omp goes on with the turn, and
+  with the subagents that ran. A command that ran when the Mac stopped has no
+  result, so the agent can run it again.
+- **Continue all**, at the top of **Needs you**, shows when a restart cut off
+  more than one agent. It wakes them two at a time. An agent you dismissed
+  stays asleep.
+- A reply also wakes the agent, and omp goes on with the turn too.
+
+Simul marks only panes that sleep in an open Tern window. An agent that
+starts with Tern, such as one that
+[**Keep Needs you awake**](../guide/settings.md#hibernation) kept awake, goes on
+by itself.
+
+If the agent opens an empty session, its omp ran with Simul's extension from
+0.509 or earlier and stopped in its first turn. Resume the old session from the
+[project's past sessions](../guide/find-sessions.md#resume-a-past-session).
+
 ## The pane is blank but omp still runs
 
 Simul can take about 30 seconds to detect that Tern has stopped drawing an omp

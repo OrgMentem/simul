@@ -18,6 +18,8 @@ members can add to the **Working** count.
 - **Needs you** includes agents that need input or have a finished turn you
   have not answered or dismissed. For **not drawn**, see
   [Troubleshooting](../reference/troubleshooting.md#the-pane-is-blank-but-omp-still-runs).
+  For **cut off**, see
+  [A restart cut an agent off](../reference/troubleshooting.md#a-restart-cut-an-agent-off).
 - **Working** includes agents at work and some that wait for another agent.
 - **Idle** includes agents with no active turn or request for you, and cards
   you dismiss or snooze. `J` and `K` move between Idle tiers.

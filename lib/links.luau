@@ -315,7 +315,7 @@ function L.place_all(agents: Agents, now: number, edges: { SavedEdge }): { [numb
 		if a == nil then res = { lane = "idle" }
 		elseif not live(a) then res = { lane = a.lane }
 		elseif a.dismissed and a.state ~= "working" then res = { lane = "idle" }
-		elseif a.state == "waiting_input" or a.undrawn then res = { lane = "needs" }
+		elseif a.state == "waiting_input" or a.undrawn or a.cut_off then res = { lane = "needs" }
 		-- A working agent that waits for you to act outside the chat (a
 		-- mid-turn request, simul.mid_turn) needs you while its turn goes on.
 		elseif a.state == "working" and a.reason ~= nil and a.reason.kind == "midturn" then res = { lane = "needs" }

@@ -2218,6 +2218,30 @@ do
 	check("a turn that did not fail shows none", Fake.by_key(open_card(function() end), "failed") == nil)
 end
 
+-- What a restart cut off (lib/cut_off.luau): the open card's row with its
+-- wake, and the lane's row once there is more than one, crew or not.
+do
+	local function cut(panes)
+		local ctx = ctx_of({ open = 101, cursor = { needs = 101 } })
+		for pane, what in panes do
+			local agent = by_pane(ctx.list, pane)
+			agent.sleep, agent.cut_off = "asleep", what
+			agent.reason = { kind = "cut_off", source = "signal" }
+		end
+		local root = app_of(ctx)
+		return Fake.by_key(card_of(root, by_pane(ctx.list, 101)), "cut"), Fake.by_key(root, "cut-all"), ctx
+	end
+	local row, all = cut({ [101] = { at = NOW - 720, turn = true, subs = 3 } })
+	check("a card that a restart cut off says when, with its wake", row ~= nil and string.find(text_of(row), "Cut off by a restart · 12m ago", 1, true) ~= nil
+		and Fake.act(Fake.by_key(row, "continue")) == "cut-continue=101", if row ~= nil then text_of(row) else "no row")
+	check("one alone has no row over the lane", all == nil)
+	row, all = cut({ [101] = { at = NOW - 60, turn = false, subs = 2 }, [102] = { at = NOW - 60, turn = true, subs = 0 } })
+	check("a turn that had ended names the subagents instead", string.find(text_of(row), "2 subagents cut off by a restart", 1, true) ~= nil, text_of(row))
+	check("two have the lane's row", all ~= nil and string.find(text_of(all), "A restart cut off 2 agents", 1, true) ~= nil
+		and Fake.act(Fake.by_key(all, "all")) == "cut-all")
+	check("an agent that is whole has neither", (cut({})) == nil)
+end
+
 -- An agent of another Tern window (`all_windows`) has a window tag in its
 -- header; one of this window has none.
 do

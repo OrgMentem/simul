@@ -125,7 +125,7 @@ end
 local LANES: { [string]: boolean } = { needs = true, working = true, idle = true }
 local STATES: { [string]: boolean } = { working = true, waiting_input = true, idle = true, exited = true, parked = true }
 local KINDS: { [string]: boolean } = {
-	undrawn = true, dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
+	undrawn = true, cut_off = true, dialog = true, waiting = true, failed = true, blocked = true, asks = true, offers = true,
 	done = true, unsure = true, finished = true, awaits = true, not_taken = true, unanswered = true,
 	midturn = true,
 }
@@ -654,6 +654,7 @@ local function read_agent(v: any): C.Agent?
 		undrawn = if bool(t.undrawn) == true then true else nil,
 		remote = C.read_remote(t.remote),
 		sleep = if t.sleep == "asleep" then "asleep" else nil,
+		cut_off = C.read_cut_off(t.cut_off),
 		interrupted = num(t.interrupted),
 		failed = num(t.failed),
 		failure = str(t.failure),
@@ -1550,6 +1551,7 @@ end
 -- 2026-11-16: "classifier states were best lowercase").
 Model.LABELS = {
 	undrawn = "not drawn",
+	cut_off = "cut off",
 	dialog = "dialog",
 	waiting = "waiting",
 	failed = "failed",

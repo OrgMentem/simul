@@ -2011,6 +2011,20 @@ html.tn-touch .ar-card.is-open {
 	gap: 6px;
 }
 
+/* What a restart cut off: a row over the reply area, and over the lane's cards. */
+.ar-cut {
+	display: flex;
+	flex: none;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 10px;
+	min-height: 48px;
+	padding: 8px var(--_c) 10px;
+	& > .ar-card-note { flex: auto; }
+	& > .ar-card-fail-h { flex: 1 0 100%; }
+	&.is-all { min-height: 38px; padding: 0 var(--_c) 8px; }
+}
+.ar-cut-t { flex: auto; font-size: 12px; color: var(--t2); }
 /* Agent Tern no longer draws: why, then restart. */
 .ar-undrawn {
 	align-items: flex-start;
@@ -2523,6 +2537,8 @@ html.tn-touch .ar-card.is-open {
 	.ar-card.is-open > .ar-card-scroll {
 		max-height: var(--_r);
 	}
+	/* Room for the row of a turn that a restart cut off, over that reply. */
+	.ar-card.is-open:has(> .ar-cut) > .ar-card-body { max-height: calc(var(--_r) - 24px); }
 	.ar-card.is-open > .ar-reply { position: sticky; bottom: 0; z-index: 3; padding-top: 4px; background: var(--_a); }
 	.ar-quicks {
 		gap: 6px;

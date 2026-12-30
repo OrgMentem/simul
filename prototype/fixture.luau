@@ -207,6 +207,7 @@ fixture.SCENARIOS = {
 	"cancelled", -- MAIL and DEPS: questions you cancelled (lib/v_cancelled.luau)
 	"askposts", -- askdrawer, EXPORT's and SHIP's asking text as posts (lib/v_ask_posts.luau), SITE's reply before your answers, TITLES's work around them
 	"interrupted", -- baseline; LEDGER's turn was interrupted before it replied (Esc): its card says so
+	"cutoff", -- busy3 after a restart that cut off four agents (lib/cut_off.luau): a press wakes each in 3 s, but RELAY, which does not wake
 	"midturn", -- pair and two working agents that wait for you to act outside the chat (mid-turn requests): NAS by its text, SIGN by its needs_you call
 	-- The README's captures (tools/shots.sh readme): four cards that need you,
 	-- a crew and three agents at work, five idle, over eight projects.
@@ -1411,6 +1412,8 @@ type Spec = {
 	-- guess at the next message (until a restart draws it again). Tern still
 	-- gives its last message, read from the session.
 	undrawn: boolean?,
+	-- What a restart cut off in it, `age` ago: it sleeps (lib/cut_off.luau).
+	cut_off: { turn: boolean, subs: number }?,
 	-- The ask card's HTML form (waiting_input only).
 	form_html: string?,
 	-- An omp 19.4 swipe deck (`<booldeck>` cards; waiting_input only).
@@ -1638,6 +1641,24 @@ local function interrupted(): { Spec }
 	local head = by_pane(specs)[9001]
 	head.text, head.turn_text, head.stop, head.reason, head.prediction = "", "", "aborted", nil, nil
 	head.prompt = "Should we fix the misleading proof hint too? And if safe, remove the extra passkey."
+	return specs
+end
+
+-- busy3's agents beside four that a restart cut off in the middle of their
+-- work, one of them after its own turn had ended while two subagents ran.
+local function cutoff(): { Spec }
+	local specs = busy3()
+	local function add(pane: number, title: string, project: string, age: number, text: string, cut: { turn: boolean, subs: number })
+		table.insert(specs, {
+			pane = pane, state = "idle", title = title, project = project, age = age, model = "Opus 5.5", from = "working",
+			session = 2, version = LATEST, text = text, turn_text = text, context = 0.31, cut_off = cut,
+			cache = { age = age, ttl = 3600 },
+		})
+	end
+	add(9261, "\u{f0237} INDEX: Rebuild the search index", "ledger-app", 700, "The old index is gone. The new one is at 40 of 96 shards.", { turn = true, subs = 0 })
+	add(9262, "\u{f0453} NOTES: Write the release notes", "papyrus", 720, "I have the merged changes and sort them into three groups now.", { turn = true, subs = 3 })
+	add(9263, "\u{eafe} AUDIT: Check the licence headers", "courier-kit", 760, "Two subagents read the vendored folders. I report when they are done.", { turn = false, subs = 2 })
+	add(9264, "\u{f0237} RELAY: Move the relay to port 8443", "pilot", 780, "The config is ready. The restart of the relay is next.", { turn = true, subs = 0 })
 	return specs
 end
 
@@ -3034,6 +3055,8 @@ local function specs_of(name: string): { Spec }
 		built = askposts()
 	elseif name == "interrupted" then
 		built = interrupted()
+	elseif name == "cutoff" then
+		built = cutoff()
 	elseif name == "midturn" then
 		built = midturn()
 	elseif name == "deck" then
@@ -3280,6 +3303,7 @@ local function agent_of(view: View, t0: number): simul.Agent
 	-- Tern lists an agent it no longer draws with no model, no context meter and
 	-- no guess at the next message; a restart draws it again.
 	local lost = spec.undrawn == true and not view.restarted
+	local cut = if same then spec.cut_off else nil
 	local cold = mutations().cold[tostring(spec.pane)]
 	local context = if cold ~= nil and cold.tokens ~= nil then cold.tokens / 1e6 else spec.context
 	-- The `idle-lapse` card's context meter drops to the summary when omp
@@ -3330,6 +3354,8 @@ local function agent_of(view: View, t0: number): simul.Agent
 		request_read = fixture.requests[tostring(spec.pane) .. ":request_read"],
 		prompt_from = spec.prompt_from,
 		undrawn = if lost then true else nil,
+		sleep = if cut ~= nil then "asleep" else nil,
+		cut_off = if cut ~= nil then { at = t0 - spec.age, turn = cut.turn, subs = cut.subs } else nil,
 	}
 end
 
@@ -5213,6 +5239,19 @@ function verbs.transcript(pane: number, opts: { last: number? }?): { Message }?
 		table.insert(out, messages[i])
 	end
 	return out
+end
+
+-- One look at the wake of a pane that a restart cut off: omp goes on with it
+-- after 3 s. RELAY does not wake.
+function verbs.wake_omp(pane: number, wake: { [string]: any }, now: number): (string?, string?)
+	local view = find(pane, now)
+	if view == nil or view.spec.cut_off == nil then return "failed", "no pane of the fixture sleeps" end
+	wake.at = wake.at or now
+	if now - wake.at < 3 then return nil, nil end
+	if pane == 9264 then return "failed", "the agent did not wake: open its pane" end
+	record("wake", pane)
+	change(pane, "working", "idle", nil, now)
+	return "ready", nil
 end
 
 -- `cx.agents:interrupt`: a working agent becomes idle, with a turn that ended.

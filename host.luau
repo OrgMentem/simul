@@ -2971,6 +2971,8 @@ function Proc.look_closed(info: any, started_s: number)
 		if primary.owns() then
 			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows, primary.owns)
 			if not ok then warn_once("hibernate", "cannot store sleeping panes", tostring(why)) end
+			ok, why = pcall(require("./lib/cut_off").look, tern, host_api, window, rows, primary.owns, warn_once)
+			if not ok then warn_once("cut-off-look", "cannot look for turns that a restart cut off", tostring(why)) end
 			Proc.keep_awake(window, rows, looked_at)
 		end
 		for _, p in rows do
@@ -5367,6 +5369,7 @@ local function elect_primary()
 		require("./lib/recent_closed").unload()
 		local ok_keep, why_keep = pcall(require("./lib/keep_awake").claim, host_api)
 		if not ok_keep then warn_once("keep-awake-claim", "cannot take over the panes kept awake", tostring(why_keep)) end
+		require("./lib/cut_off").reset()
 	end
 	was_primary = owns
 end

@@ -199,6 +199,27 @@ local function history_nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 	return out
 end
 
+-- Under the header of Needs you after a restart that cut off more than one
+-- agent, crew members too: how many, and the press that wakes them all, a few
+-- at a time (lib/cut_off.luau). One alone has the button on its card. It
+-- does not scroll with the cards: an open one would take it out of view.
+local function cut_row(ctx: C.ViewCtx, list: C.List): any?
+	local cut, wakes = require("./cut_off").count(ctx.ui_root or ctx.ui, list, ctx.now)
+	if #cut + wakes < 2 then return nil end
+	local kids: { any }
+	if wakes > 0 then
+		local words = "Waking " .. U.plural(wakes, "agent", "agents")
+		kids = { U.wait_spinner(words), U.text("ar-cut-t", words, "t") }
+	else
+		kids = { U.text("ar-cut-t", string.format("A restart cut off %d agents", #cut), "t") }
+	end
+	if #cut > 1 or (#cut > 0 and wakes > 0) then
+		table.insert(kids, U.button("all", if wakes > 0 then "Continue the rest" else "Continue all", "cut-all",
+			{ class = "ar-press", title = "Wake them, a few at a time, to go on where they stopped" }))
+	end
+	return U.div("ar-cut is-all", kids, "cut-all")
+end
+
 local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Agent }): any
 	-- A close in its undo time leaves its lane at once, so the neighbours
 	-- close up and take a tap; its Undo is in the one row (0.163.0; user,
@@ -349,6 +370,10 @@ local function lane_node(ctx: C.ViewCtx, list: C.List, lane: C.Lane): (any, bool
 		class ..= " is-gone"
 	end
 	local kids = { head(ctx, list, lane, Model.settled_count(ctx, list, lane, count)), lane_body(ctx, list, lane, agents) }
+	local cut = if lane == "needs" then cut_row(ctx, list) else nil
+	if cut ~= nil then
+		table.insert(kids, 2, cut)
+	end
 	-- The rail of the lane that holds the open card (lib/rail.luau); the idle
 	-- lane's is always shown (lib/snooze.luau). `has-rail` gives the rail its
 	-- column (rail.css); a class, as the phone did not apply `:has()` there

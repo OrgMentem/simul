@@ -5897,6 +5897,45 @@ function spawnLock(socket: string): { args: string[]; file: string } {
 	return { args: ["-c", `exec 9>>"$1" || exit 73; shift; ${take}; exec "$@"`, "sh", file], file };
 }
 
+// The name of the project a folder is in, by the rules of Simul's own window
+// (lib/simul.luau `repo`, lib/mount_fs.luau `repo`): the nearest folder with
+// `.git`, else the folder itself; a linked worktree is its main repository's,
+// an ovnfs checkout its source folder's. Null for the home folder, `/` and
+// temporary folders, which are no project.
+export function projectName(cwd: string): string | null {
+	const under = (at: string, dir: string) => at === dir || at.startsWith(dir === "/" ? dir : `${dir}/`);
+	const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return dir; } };
+	const home = os.homedir();
+	const at = real(cwd);
+	if (at === "/" || at === real(home) || ["/tmp", os.tmpdir()].some(dir => under(at, real(dir)))) return null;
+	let from = cwd;
+	const mount = path.resolve(process.env.OVNFS_MOUNT?.replace(/^~(?=\/|$)/, home) || path.join(home, "checkouts"));
+	const mounted = [mount, real(mount)].find(dir => cwd !== dir && under(cwd, dir));
+	if (mounted !== undefined) {
+		const [name, ...rest] = path.relative(mounted, cwd).split(path.sep);
+		const state = path.join(process.env.OVNFS_STATE || path.join(process.env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
+		try {
+			const known = obj(JSON.parse(fs.readFileSync(state, "utf8")));
+			const row = (list: unknown, key: string, value: unknown) => Array.isArray(list) ? list.map(obj).find(item => item?.[key] === value) : undefined;
+			const source = str(row(known?.bases, "id", row(known?.checkouts, "name", name)?.base)?.dir);
+			if (source !== null && fs.existsSync(source)) {
+				const same = path.join(source, ...rest);
+				from = fs.existsSync(same) ? same : source;
+			}
+		} catch {} // No ovnfs here: a plain folder.
+	}
+	for (let dir = from; ; dir = path.dirname(dir)) {
+		const git = path.join(dir, ".git");
+		if (fs.existsSync(git)) {
+			let text = "";
+			try { text = fs.readFileSync(git, "utf8"); } catch {} // A folder: the main checkout.
+			const main = /^gitdir:\s*(.+?)\/\.git\/worktrees\/[^/\r\n]+\s*$/.exec(text)?.[1];
+			return path.basename(main === undefined ? dir : path.resolve(dir, main)) || null;
+		}
+		if (dir === path.dirname(dir)) return path.basename(from);
+	}
+}
+
 const reported = new Set<string>();
 
 // A note Simul gives the model (FEED.md §9): omp sends a custom message as a
@@ -5920,7 +5959,7 @@ function report(pi: FeedApi, where: string, err: unknown): void {
 
 export default function simulFeed(pi: FeedApi) {
 	// Each binding owns a short cache; no state crosses child sessions.
-	let inspected: { until: number; panes: Obj[] } | undefined;
+	let inspected: { until: number; panes: Obj[]; sessions: Obj[] } | undefined;
 	const run = async (args: string[], signal?: AbortSignal) => {
 		if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
 		const result = await pi.exec("tern", args, { signal, timeout: 5000 });
@@ -5932,8 +5971,23 @@ export default function simulFeed(pi: FeedApi) {
 		const value = obj(JSON.parse(await run(["inspect", "--json"], signal)));
 		if (!Array.isArray(value?.panes)) throw new Error("Tern inspect returned no panes.");
 		const panes = value.panes.map(obj).filter((pane): pane is Obj => pane !== undefined);
-		inspected = { until: Date.now() + 3000, panes };
+		const sessions = Array.isArray(value.sessions) ? value.sessions.map(obj).filter((session): session is Obj => session !== undefined) : [];
+		inspected = { until: Date.now() + 3000, panes, sessions };
 		return panes;
+	};
+	// The id of the Tern session named like `project` (letter case ignored, the
+	// lowest id on a tie, as lib/project_session.luau `named`), as last inspected.
+	const sessionNamed = (project: string): string | null => {
+		const ids = (inspected?.sessions ?? []).filter(session => str(session.name)?.toLowerCase() === project.toLowerCase())
+			.map(session => num(session.id)).filter(id => id !== null);
+		return ids.length === 0 ? null : String(Math.min(...ids));
+	};
+	// The id of the session that holds `pane`, in a tab or parked, as last inspected.
+	const sessionOf = (pane: string): string | null => {
+		const rows = (value: unknown) => Array.isArray(value) ? value.map(obj) : [];
+		const id = num(inspected?.sessions.find(session => [...rows(session.tabs).flatMap(tab => rows(tab?.blocks)), ...rows(session.parked)]
+			.some(block => String(block?.id) === pane))?.id);
+		return id === null ? null : String(id);
 	};
 	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
@@ -6172,7 +6226,7 @@ export default function simulFeed(pi: FeedApi) {
 				+ "Use instead of tern new, tern split or tern run with omp. "
 				+ "resume: an omp session id or id prefix; cwd must be the session's folder; prompt is optional then. "
 				+ "reports_to \"me\": you coordinate it and collect its result (you become its lead). "
-				+ "reports_to \"user\": the user asked for an agent that works for them. place: a new tab (default) or a split of your pane. "
+				+ "reports_to \"user\": the user asked for an agent that works for them. place: a new tab in the Tern session of cwd's project (default; made when there is none) or a split of your pane. "
 				+ "keep_open: the pane stays after omp exits, to read its last screen.",
 			parameters: z.object({ prompt: z.string().optional(), resume: z.string().optional(), reports_to: z.enum(["me", "user"]), cwd: z.string().optional(),
 				place: z.enum(["tab", "right", "down"]).optional().default("tab"), model: z.string().optional(),
@@ -6221,25 +6275,43 @@ export default function simulFeed(pi: FeedApi) {
 				// A resume without a prompt has none.
 				const first = prompt === "" ? null : writeMessage(SPAWN_INBOX, `${id}.json`, { id, from_pane: Number(from), from_title: senderTitle(panes, from),
 					kind: "task", expects_reply: toParent, body: prompt } satisfies InboxMessage);
-				const where = params.place === "right" || params.place === "down" ? ["split", from, params.place] : ["new", "tab"];
+				// A tab goes to the session of the folder's project, made when there is
+				// none, as a start from Simul's form does; for a folder in no project,
+				// to this pane's own. A bare `tern new tab` opens in the session the
+				// user looks at.
+				const project = projectName(cwd);
+				const named = project === null ? sessionOf(from) : sessionNamed(project);
+				let where = params.place === "right" || params.place === "down" ? ["split", from, params.place]
+					: named !== null ? ["new", "tab", named] : project !== null ? ["new", "session", project] : ["new", "tab"];
 				// A test feed folder (a sandbox's) goes with the child, so its feed
 				// lands where the lead and that sandbox's Simul read. A model goes as
 				// SIMUL_START_MODEL, not `--model` (§9.1), so a restored child keeps
 				// the model it runs then and its own roles.
 				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
 				const lock = spawnLock(socket);
-				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
+				const exec = pi.exec?.bind(pi);
+				if (!exec) throw new Error("Tern CLI execution is unavailable.");
 				const mayExist = (what: string) => new Error(`${what}, so the pane may exist`
 					+ (first === null ? "" : ` and take its first prompt, message ${id}`)
 					+ `. Check the panes (tern inspect) before you call simul_spawn again.`);
 				let stdout: string;
 				let killed = false;
 				try {
-					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
+					const open = () => exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
 						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
 						...(params.model !== undefined ? [`${START_MODEL_ENV}=${params.model}`] : []), "omp",
 						...(params.resume !== undefined ? ["--resume", params.resume] : [])],
 						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
+					let result = await open();
+					if (where[1] === "session" && result.code !== 0 && result.code !== EX_TEMPFAIL && !result.killed) {
+						// Tern refuses a taken name: a parallel spawn made the session first.
+						await inspect(true, signal);
+						const made = sessionNamed(where[2]);
+						if (made !== null) {
+							where = ["new", "tab", made];
+							result = await open();
+						}
+					}
 					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`simul_spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
 					killed = result.killed === true;
 					if (result.code !== 0 && !killed) throw new Error(result.stderr || `tern ${where[0]} failed`);

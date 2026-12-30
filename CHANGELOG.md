@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.509.3
+
+- An agent that another agent starts in a new tab opens in the Tern session of its folder's project, and Simul makes that session when there is none. Before, the tab opened in the session you were looking at. An agent in a temporary folder opens in the session of the agent that started it. Restart an omp session that runs since before this version to get this there.
+
 ## Changes in 0.509.2
 
 - On an upright phone, the rail beside the cards ends above the navigation row. Before, its last bar ran down behind the row and faded out.

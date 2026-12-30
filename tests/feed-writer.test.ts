@@ -159,7 +159,7 @@ try {
 	// The fixture session is a spawned child: the module reads its lineage once.
 	const spawnedLineage = { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: "spawn01", at: 1000 };
 	process.env.SIMUL_SPAWN = JSON.stringify(spawnedLineage);
-	const { default: install } = await import("../omp/simul-feed.ts");
+	const { default: install, projectName } = await import("../omp/simul-feed.ts");
 	assert.equal(process.env.SIMUL_SPAWN, undefined, "the spawn variable leaves the environment at load");
 	const warnings: unknown[] = [];
 	const debugs: unknown[][] = [];
@@ -229,6 +229,10 @@ try {
 			if (session !== "receipt-queue") receiverFeed(session, msg.body.endsWith("as a steer") ? { steers: [{ id: msg.id }] } : { start_env: { id: msg.id } });
 		}
 	};
+	// Tern's sessions: the user looks at 70, and pane 7 is in 71. `rival`: a parallel spawn makes the wanted session first, with this id.
+	const ternSessions: object[] = [{ id: 70, name: "@life", shown: true, tabs: [{ blocks: [{ id: 11 }] }], parked: [] },
+		{ id: 71, name: "leads", tabs: [{ blocks: [{ id: 7 }] }], parked: [{ id: 9 }] }];
+	let rival: number | undefined;
 	const userMessages: string[] = [];
 	const userOptions: unknown[] = [];
 	// What omp's sendUserMessage returns for the next call.
@@ -304,6 +308,11 @@ try {
 			executed.push(args);
 			if (args[0] === "new" || args[0] === "split") {
 				if (spawnKilled) return { code: 0, stderr: "", stdout: "", killed: true };
+				if (args[1] === "session" && rival !== undefined) {
+					ternSessions.push({ id: rival, name: args[2], tabs: [], parked: [] });
+					rival = undefined;
+					return { code: 1, stderr: `tern: a session is already called \`${args[2]}\`\n`, stdout: "" };
+				}
 				childTakes();
 				return { code: 0, stderr: "", stdout: spawnStdout ?? JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			}
@@ -332,7 +341,7 @@ try {
 				if (inspectFails) { if (inspectHold) await inspectHold; throw new Error("inspect unavailable"); }
 				if (inspectHold) await inspectHold;
 				if (args.includes("--window")) return { code: 0, stderr: "", stdout: JSON.stringify({ sessions: [{ tabs: [{ blocks: [{ id: 33, hibernated: true }] }] }] }) };
-				return { code: 0, stderr: "", stdout: JSON.stringify({ clients: [{ window: "" }, { window: "2" }], panes: [
+				return { code: 0, stderr: "", stdout: JSON.stringify({ sessions: ternSessions, clients: [{ window: "" }, { window: "2" }], panes: [
 					{ pane: 31, title: "Asleep", hibernated: true, exited: null, omp_session_file: path.join(root, "2026-11-07T00-00-00-000Z_asleep-named.jsonl") },
 					{ pane: 32, title: "Stuck", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_asleep-stuck.jsonl" },
 					{ pane: 33, title: "Far", hibernated: true, exited: null, omp_session_file: "/s/2026-11-07T00-00-00-000Z_asleep-far.jsonl" },
@@ -2554,12 +2563,12 @@ try {
 	let start = executed.length;
 	const spawned = record(await spawnTool.execute("s1", { prompt: "Check the package", reports_to: "me" }, undefined, undefined, spawnCtx));
 	const argv = executed.slice(start).find(args => args[0] === "new")!;
-	assert.deepEqual(argv.slice(0, 7), ["new", "tab", "--json", "--cwd", dir, "--", "env"]);
-	const lineage = record(JSON.parse(argv[7].replace(/^SIMUL_SPAWN=/, "")));
+	assert.deepEqual(argv.slice(0, 8), ["new", "tab", "71", "--json", "--cwd", dir, "--", "env"], "a temporary folder is no project: the tab goes to the lead's session");
+	const lineage = record(JSON.parse(argv[8].replace(/^SIMUL_SPAWN=/, "")));
 	const spawnDetails = record(spawned.details);
 	assert.deepEqual(lineage, { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: spawnDetails.id, at: lineage.at });
-	assert.equal(argv[8], `SIMUL_FEED_DIR=${dir}`, "a test feed folder goes with the child");
-	assert.equal(argv.length, 10, "omp starts with no prompt: the first one waits in the inbox");
+	assert.equal(argv[9], `SIMUL_FEED_DIR=${dir}`, "a test feed folder goes with the child");
+	assert.equal(argv.length, 11, "omp starts with no prompt: the first one waits in the inbox");
 	assert.deepEqual(spawnTaken.at(-1), { id: spawnDetails.id, from_pane: 7, from_title: "Sender; [世界]",
 		kind: "task", expects_reply: true, body: "Check the package" });
 	assert.deepEqual({ ...spawnDetails, id: undefined }, { id: undefined, to: 21, expects_reply: true, spawn: true, reports_to: "parent", delivered: true });
@@ -2576,6 +2585,53 @@ try {
 	await assert.rejects(spawnTool.execute("s3", { prompt: " ", reports_to: "me" }, undefined, undefined, spawnCtx), /empty/);
 	await assert.rejects(spawnTool.execute("s4", { prompt: "x", reports_to: "lead" }, undefined, undefined, spawnCtx), /reports_to/);
 	await assert.rejects(spawnTool.execute("s5", { prompt: "x", reports_to: "me", cwd: "missing" }, undefined, undefined, spawnCtx), /not a folder/);
+	// A tab goes to the session of the folder's project, not to the one the user looks at.
+	const placed = async (more: object = {}) => {
+		const from = executed.length;
+		await spawnTool!.execute("sp", { prompt: "Go", reports_to: "me", cwd: "/usr/lib", ...more }, undefined, undefined, spawnCtx);
+		return executed.slice(from).filter(args => args[0] === "new" || args[0] === "split").map(args => args.slice(0, args.indexOf("--json")));
+	};
+	assert.deepEqual(await placed(), [["new", "session", "lib"]], "no session has the project's name: one is made");
+	rival = 73;
+	assert.deepEqual(await placed(), [["new", "session", "lib"], ["new", "tab", "73"]], "a parallel spawn made it first: the tab goes there");
+	ternSessions.push({ id: 72, name: "LIB", tabs: [], parked: [] });
+	assert.deepEqual(await placed(), [["new", "tab", "72"]], "letter case does not count, and the lowest id wins");
+	assert.deepEqual(await placed({ resume: "01a17610" }), [["new", "tab", "72"]], "a resume goes there too");
+	assert.deepEqual(await placed({ place: "down" }), [["split", "7", "down"]], "a split stays beside its lead");
+	assert.deepEqual(await placed({ cwd: "/" }), [["new", "tab", "71"]], "/ is no project");
+	ternSessions.length = 2;
+	console.log("ok   simul_spawn: a tab opens in the session of its folder's project, made when there is none");
+	{
+		// Folders outside the temporary one: TMPDIR points into it, unless /tmp holds the test.
+		const tmpdir = process.env.TMPDIR, mount = process.env.OVNFS_MOUNT, state = process.env.OVNFS_STATE;
+		const at = fs.realpathSync(root);
+		assert.equal(projectName(at), null, "a temporary folder is no project");
+		assert.equal(projectName(os.homedir()), null, "the home folder is no project");
+		assert.equal(projectName("/usr/lib"), "lib", "a folder outside a repository has its own name");
+		if (!at.startsWith(`${fs.realpathSync("/tmp")}/`)) {
+			for (const folder of ["none", "Repo/.git/worktrees/w1", "Repo/src", "wt/src", "rel", "sub", "co/fix/src", "co/fix/new", "co/other", "ovnfs"]) fs.mkdirSync(path.join(at, folder), { recursive: true });
+			fs.writeFileSync(path.join(at, "wt", ".git"), `gitdir: ${at}/Repo/.git/worktrees/w1\n`);
+			fs.writeFileSync(path.join(at, "rel", ".git"), "gitdir: ../Repo/.git/worktrees/w1\n");
+			fs.writeFileSync(path.join(at, "sub", ".git"), "gitdir: ../Repo/.git/modules/sub\n");
+			fs.writeFileSync(path.join(at, "co", "fix", ".git"), `gitdir: ${at}/ovnfs/git/fix\n`);
+			fs.writeFileSync(path.join(at, "ovnfs", "state.json"), JSON.stringify({ bases: [{ id: "b1", dir: path.join(at, "Repo") }], checkouts: [{ name: "fix", base: "b1" }] }));
+			try {
+				process.env.TMPDIR = path.join(at, "none");
+				process.env.OVNFS_MOUNT = path.join(at, "co");
+				process.env.OVNFS_STATE = path.join(at, "ovnfs");
+				for (const [folder, name] of [["Repo", "Repo"], ["Repo/src", "Repo"], ["wt/src", "Repo"], ["rel", "Repo"], ["sub", "sub"],
+					["co/fix", "Repo"], ["co/fix/src", "Repo"], ["co/fix/new", "Repo"], ["co/other", "other"], ["none", null]] as const) {
+					assert.equal(projectName(path.join(at, folder)), name, folder);
+				}
+			} finally {
+				for (const [key, value] of [["TMPDIR", tmpdir], ["OVNFS_MOUNT", mount], ["OVNFS_STATE", state]] as const) {
+					if (value === undefined) delete process.env[key];
+					else process.env[key] = value;
+				}
+			}
+		}
+		console.log("ok   project name: a repository, a linked worktree and an ovnfs checkout name their project; home, / and temporary folders none");
+	}
 	// A resume reopens a session: `omp --resume ID`, with the lineage, and a prompt only when one is given.
 	start = executed.length;
 	const reopened = record(await spawnTool.execute("s6", { resume: "01a17610", reports_to: "user" }, undefined, undefined, spawnCtx));

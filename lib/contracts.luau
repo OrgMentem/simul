@@ -2183,8 +2183,10 @@ export type Draft = {
 	outcome_at: number?,
 	-- A send gate's warning (code that runs, a send that may have arrived):
 	-- `text` goes on the next send, and the field's mark says `said` until
-	-- then; an edit drops it (not saved).
-	armed: { text: string, said: string }?,
+	-- then; an edit drops it (not saved). `id` and `at` (tern.now() ms) tell
+	-- a tap from before it (lib/shown.luau); a warning that holds no send has
+	-- none.
+	armed: { text: string, said: string, id: number?, at: number? }?,
 }
 -- One queued send (Draft.flights): its action id, the field text it had
 -- (image tokens, with their files), how the agent takes it, and its state:

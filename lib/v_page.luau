@@ -422,7 +422,7 @@ local function look_card(ctx: C.ViewCtx, page: C.PageUi): any
 	local name = page.name
 	local pinned = ctx.settings.pins ~= nil and ctx.settings.pins[name] == true
 	return block("look", "In Simul", {
-		setting("pin", "Pin to the top", "A pinned project's card comes first in Arena's Projects page", { U.node("switch", { key = "sw", on = pinned, aria = "Pin" }) }, "page-pin"),
+		setting("pin", "Pin to the top", "A pinned project's card comes first in Arena's Projects page", { U.node("switch", { key = "sw", on = pinned, aria = "Pin" }) }, "page-pin=" .. name),
 	})
 end
 
@@ -794,10 +794,10 @@ function Page.act(roster: any, act: string, value: string?, hooks: Hooks): boole
 	elseif act == "page-pass" then
 		page.passing = not page.passing
 	elseif act == "page-pin" then
-		-- A tap on the row flips the pin; the switch's `change` event names the
-		-- state it drew (`true` or `false`), taken only when it differs.
-		local was = settings.pins ~= nil and settings.pins[page.name] == true
-		if value == nil or (value == "true") ~= was then
+		-- A tap on the row flips the pin of the project it was drawn for: a
+		-- late one never pins the page that took its place.
+		if value == page.name then
+			local was = settings.pins ~= nil and settings.pins[page.name] == true
 			hooks.commit("pins", map_with(settings.pins, page.name, if was then nil else true))
 		end
 	elseif act == "page-primary" then

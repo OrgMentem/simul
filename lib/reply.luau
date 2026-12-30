@@ -1585,15 +1585,20 @@ function Reply.drop(draft: C.Draft, id: string)
 	end
 end
 
+local warnings = 0
+
 -- A send gate (code that runs, a send that may have arrived): the
 -- first send of `text` arms it, and the field's mark says `said`
 -- (lib/composer_mark.luau) until the next send, which goes; an edit
 -- disarms it (`touched`). Returns whether it armed, so this send holds.
-function Reply.arm(draft: C.Draft, text: string, said: string): boolean
+-- `now` (tern.now() ms): a tap from before the card showed the warning does
+-- not confirm it (lib/shown.luau `admit`, by the warning's `id`).
+function Reply.arm(draft: C.Draft, text: string, said: string, now: number?): boolean
 	if draft.armed ~= nil and draft.armed.text == text then
 		return false
 	end
-	draft.armed = { text = text, said = said }
+	warnings += 1
+	draft.armed = { text = text, said = said, id = warnings, at = now }
 	return true
 end
 

@@ -60,6 +60,12 @@ end
 function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: string?, ask: { open: number, act: string, label: string }?): any?
 	local actions = ctx.settings.actions or {}
 	local working = agent.state == "working"
+	-- Each button names the warning on screen: a tap from before it does not
+	-- confirm it (lib/shown.luau).
+	local draft = ctx.ui.drafts[tostring(agent.pane)]
+	local function act(name: string, value: string): string
+		return name .. "=" .. require("./shown").send(value, draft)
+	end
 	local items = Quick.items(actions, agent, Quick.no_plain(agent))
 	local keys = Quick.keys(agent, items)
 	local buttons: { any } = {}
@@ -106,7 +112,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 				title = "Sends: " .. o .. (if it.rec == k then " · the agent recommends it" else ""),
 				-- The pick it was drawn for: a tap that comes after the card
 				-- asks another sends nothing (roster.luau `quick-opt`).
-				actions = { click = string.format("quick-opt=%d:%d:%s", agent.pane, k, Asks.pick_key(it, k) or "") },
+				actions = { click = act("quick-opt", string.format("%d:%d:%s", agent.pane, k, Asks.pick_key(it, k) or "")) },
 			}, kids))
 		end
 	end
@@ -117,7 +123,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			key = "signed",
 			class = "ar-quick ar-ao-q",
 			title = "Sends: " .. Asks.SIGNED_IN,
-			actions = { click = string.format("quick-done=%d:%s", agent.pane, Asks.signin_key(agent, asked[1])) },
+			actions = { click = act("quick-done", string.format("%d:%s", agent.pane, Asks.signin_key(agent, asked[1]))) },
 		}, { U.text("ar-quick-l", "done", "l") })) -- c11-ok: sends a sign-in reply; this is the action label.
 	end
 	for _, it in items do
@@ -145,7 +151,7 @@ function VQuick.row(ctx: C.ViewCtx, agent: C.Agent, sending: number?, state: str
 			key = "q" .. it.n,
 			class = class,
 			title = (if chip ~= nil and chip.title ~= nil then chip.title .. " · " else "") .. how .. sends,
-			actions = { click = "quick=" .. VQuick.tap(agent, it.n, a) },
+			actions = { click = act("quick", VQuick.tap(agent, it.n, a)) },
 		}, kids))
 	end
 	if #buttons == 0 and ask == nil then

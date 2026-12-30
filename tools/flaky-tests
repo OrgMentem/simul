@@ -1,0 +1,35 @@
+#!/bin/bash
+# The list of tests that failed in the checks of a release and then passed when
+# they ran again. A second run also lets a real timing fault pass, so a test
+# that needs one again must be repaired.
+#
+# Usage: tools/flaky-tests LIST VERSION <NAMES
+#   Add the tests on stdin, one a line, to LIST: date, version and test, with
+#   tabs between. Then print every test that LIST has for VERSION, and how often
+#   it is there if that is more than once. tools/release-gate and
+#   tools/publish-release use one LIST, so the publish, the last step of a
+#   release, names the tests of the gate too.
+set -euo pipefail
+list=$1
+version=$2
+
+names=$(cat)
+if [[ -n $names ]]; then
+	mkdir -p -- "$(dirname -- "$list")"
+	day=$(date +%F)
+	while IFS= read -r name; do
+		printf '%s\t%s\t%s\n' "$day" "$version" "$name"
+	done <<< "$names" >>"$list"
+fi
+[[ -f $list ]] || exit 0
+FLAKY_LIST=$list FLAKY_VERSION=$version awk -F '\t' '
+	{ count[$3]++; versions[$3] = versions[$3] (count[$3] > 1 ? ", " : "") $2 }
+	$2 "" == ENVIRON["FLAKY_VERSION"] "" && !seen[$3]++ { tests[++n] = $3 }
+	END {
+		for (i = 1; i <= n; i++) {
+			print "FLAKY: failed, then passed alone: " tests[i]
+			if (count[tests[i]] > 1)
+				print "FLAKY AGAIN: " count[tests[i]] " times (" versions[tests[i]] "): " tests[i] \
+					". Repair it, then delete its lines from " ENVIRON["FLAKY_LIST"]
+		}
+	}' "$list"

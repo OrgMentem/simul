@@ -209,9 +209,9 @@ end
 -- composer"), so the header keeps only the ×. An open working card with no
 -- reply field keeps it at the top right; a folded card has none (open it,
 -- or `i`).
-local function stop_icon(ctx: C.ViewCtx, agent: C.Agent, class: string): any
+local function stop_icon(ctx: C.ViewCtx, agent: C.Agent, class: string, field: boolean?): any
 	local stopping = ctx.stopping ~= nil and ctx.stopping[agent.pane] == true
-	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", if stopping then nil else "interrupt=" .. agent.pane,
+	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", if stopping then nil else "interrupt=" .. require("./shown").stop(agent, field == true),
 		class .. (if stopping then " is-flying" else " ar-press"))
 end
 
@@ -1242,7 +1242,7 @@ local MODES: { { mode: C.Mode, label: string, icon: string, title: string } } = 
 	{ mode = "interrupt", label = "interrupt and send", icon = "stop", title = "Stops the turn now, then sends it" },
 }
 
-local function mode_row(agent: C.Agent): any
+local function mode_row(agent: C.Agent, draft: C.Draft): any
 	local kids: { any } = {}
 	for _, choice in MODES do
 		if choice.mode ~= "interrupt" and not Model.has_composer(agent) then continue end
@@ -1250,7 +1250,7 @@ local function mode_row(agent: C.Agent): any
 			key = choice.mode,
 			class = "ar-btn ar-press" .. (if choice.mode == "steer" then " is-on" elseif choice.mode == "interrupt" then " is-danger" else ""),
 			title = choice.title,
-			actions = { click = string.format("send=%d:%s", agent.pane, choice.mode) },
+			actions = { click = "send=" .. require("./shown").send(agent.pane .. ":" .. choice.mode, draft) },
 		}, { U.icon(choice.icon), U.text("ar-btn-l", choice.label, "l") }))
 	end
 	return U.div("ar-modes", kids, "modes")
@@ -1346,7 +1346,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 	-- edit, the arrow rewinds and sends; it has no send modes.
 	local resend = draft.resend
 	local choosing = filled and not busy and resend == nil and ctx.ui.choosing == agent.pane and Model.steers(agent)
-	local send_act = if busy then nil else "send=" .. agent.pane
+	local send_act = if busy then nil else "send=" .. require("./shown").send(tostring(agent.pane), draft)
 	local send_class = if busy then "is-off" else "is-on"
 	local kids: { any } = {}
 	local typed_send = draft.quick == nil
@@ -1442,7 +1442,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		}, true))
 	end
 	if choosing then
-		table.insert(kids, mode_row(agent))
+		table.insert(kids, mode_row(agent, draft))
 	elseif filled then
 		-- Inside the field at its bottom right, an icon as in Tern's composer
 		-- (user, 2026-11-04: "the send button under the input wastes vertical
@@ -1480,7 +1480,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		-- The empty field's slot holds stop while the agent works. It comes
 		-- before a sent arrow, so the arrow flies off over it.
 		if Model.steers(agent) then
-			table.insert(kids, stop_icon(ctx, agent, "ar-reply-stop"))
+			table.insert(kids, stop_icon(ctx, agent, "ar-reply-stop", true))
 		end
 		if draft.state == "sent" and typed_send and ComposerMark.quiet(draft) and U.fresh(ctx.now, draft.sent_at) then
 			-- The emptied field's arrow flies off once (same key, so the node

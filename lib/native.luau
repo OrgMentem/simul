@@ -149,10 +149,9 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		if sheet.kind == "new" then
 			if filtering and result == "changed" then
 				sheet.sel = 1
-				if extra.naming ~= true then
-					hooks.queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil)
-				end
+				extra.project_reveal = "first"
 			end
+			if filtering and extra.naming ~= true then return true end
 			local path = Sheets.field_path(sheet)
 			if path ~= nil then
 				hooks.queue_frame(roster, { path, "main.app.new.body.foot.send" }, nil, "nearest")

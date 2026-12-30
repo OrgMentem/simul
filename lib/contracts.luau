@@ -2407,6 +2407,7 @@ export type Ui = {
 	-- under it as it fades for C.TIME.open_ms (`is-new-opening`); then nil.
 	-- Not saved.
 	opening: Sheet?,
+	new_list_id: number?, -- a fresh scroll area for each opening, even during the previous exit
 	full: { pane: number, since: number, id: string, head: string?, text: string?, cut: boolean? }?, -- a pending or answered full-text request (`full_of`); since: the idle spell it asked in; head: the list's text then; cut: the window cut the text at LIMIT.full_text
 	notice: { text: string, expires: number }?, -- a short note in the dock ("busy, try again")
 	-- The dialogs' answers on their way, by pane. Not saved.
@@ -3622,6 +3623,7 @@ export type ViewCtx = {
 	-- (Tern 0.9.27: it fades a dropped keyed node itself; no ghost needed.)
 	-- The carousel's distances, roll and place (lib/carousel.luau).
 	carousel: CarouselView?,
+	new_project_path: string?, -- the project card to reveal with this draw (lib/v_new.luau)
 	-- The card's own answers to forms by pane (roster.forms,
 	-- lib/form_answers.luau), for the ✓ on the tabs of omp's drawer in the
 	-- open card (lib/v_drawer.luau).

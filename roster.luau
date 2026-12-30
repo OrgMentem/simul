@@ -612,8 +612,8 @@ end
 
 -- Frame ops: reveal and focus ---------------------------------------------------------------
 
--- A node must exist before its reveal. Carousel.drawn sends a selection
--- with its view; the timer keeps all other reveals in order.
+-- A node must exist before its reveal. Carousel and project selections go
+-- with their view; the timer keeps the other reveals in order.
 -- Reveals use DOT paths of keyed nodes; a slash path does
 -- nothing and still succeeds. `align` (default "nearest") applies to every
 -- path of this call. A path queued again moves to the end of the queue and
@@ -4507,6 +4507,8 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 		extra.row = C.narrow(ui.settings_cols, ui.settings_rows)
 		ui.sheet = sheet
 		extra.origin = origin
+		-- Esc then n can replace a list still sliding out. Never reuse its offset.
+		ui.new_list_id = (ui.new_list_id or 0) + 1
 		ui.leaving = nil
 		-- The roster stays drawn under the rising form until the rise is over
 		-- (lib/v_new.luau `has_form`), but not a project page, which the form
@@ -4533,20 +4535,12 @@ local function open_sheet(roster: Roster, kind: C.SheetKind, value: string?, bri
 			-- own field, so its tap raised the keyboard there (and `n` reaches
 			-- it too). On the Mac a letter goes to the search anyway, so it
 			-- has the typing from the start and shows it (0.159.2: the empty
-			-- search had no active edge or caret). The newest project (the
-			-- foot of the phone's list) is brought into view once the panel's
-			-- rise (260 ms) is over: a reveal during it did not scroll the
-			-- turned-round list.
+			-- search had no active edge or caret). On the phone the list
+			-- itself sticks to the first card until you scroll (NewView.form).
 			if extra.row or not ui.return_touch then
 				extra.searching = true
 			end
-			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, if extra.searching then Sheets.field_path(sheet) else "main.app")
-			tern.timer(320, function()
-				local open = roster.ui.sheet
-				if open == sheet and Route.extra(sheet).step == 1 and Route.extra(sheet).naming ~= true then
-					queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil, "end")
-				end
-			end)
+			queue_frame(roster, nil, if extra.searching then Sheets.field_path(sheet) else "main.app")
 		end
 	elseif kind == "restart" then
 		-- The review lists and sends the targets of this moment, however the
@@ -5034,7 +5028,8 @@ local function new_step(roster: Roster, cwd: string?)
 		-- `open_sheet` "new"). The project it came from is in sight.
 		extra.searching = not roster.ui.return_touch
 		extra.field = "prompt"
-		queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, if extra.searching then Sheets.field_path(sheet) else "main.app")
+		extra.project_reveal = "pick"
+		queue_frame(roster, nil, if extra.searching then Sheets.field_path(sheet) else "main.app")
 	end
 end
 
@@ -5172,10 +5167,9 @@ local function field_key(roster: Roster, key: any)
 		end
 		if filtering and (result == "changed" or result == "cut") then
 			sheet.sel = 1
-			if extra.naming ~= true then
-				queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil)
-			end
+			extra.project_reveal = "first"
 		end
+		if filtering and extra.naming ~= true then return end
 		local path = Sheets.field_path(sheet)
 		if path ~= nil then
 			queue_frame(roster, { path, "main.app.new.body.foot.send" }, nil, "nearest")
@@ -8491,7 +8485,8 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			require("./lib/project_setup").cancel(setup)
 		elseif sheet ~= nil and sheet.kind == "new" then
 			New.end_name(sheet)
-			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, "main.app")
+			Route.extra(sheet).project_reveal = "pick"
+			queue_frame(roster, nil, "main.app")
 		end
 	elseif act == "new-backspace" then
 		local sheet = ui.sheet
@@ -8533,7 +8528,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				local rows = New.rows(ctx_of(roster), extra.filter.text)
 				sheet.sel = New.move(New.sync(sheet, rows), n or 1, #rows)
 			end
-			queue_frame(roster, { "main.app.new.body.cols.rail.row" .. sheet.sel }, nil)
+			extra.project_reveal = if act == "new-move" then "pick" else "first"
 		end
 	elseif act == "choice" then
 		-- `choice=<name>:<value>`: a segment of a choice row in settings.
@@ -10293,7 +10288,7 @@ tern.block.define("roster", {
 		local move_open = move.owned_sheet(move.owner(roster)) ~= nil
 		local tour_card = if move_open then nil else require("./lib/tour").prepare(roster)
 		require("./lib/slow_render").mark("tour")
-		local ctx = ctx_of(roster)
+		local ctx: C.ViewCtx = ctx_of(roster)
 		require("./lib/slow_render").mark("ctx rest")
 		if tour_card ~= nil then
 			queue_frame(roster, { card_path(roster, tour_card, ctx) }, nil, "start")
@@ -10544,6 +10539,14 @@ tern.block.define("roster", {
 		local slow = require("./lib/slow_render").finish()
 		if slow ~= nil then tern.log.warn("simul roster: slow render", slow) end
 		Carousel.drawn(roster.carousel, ctx, cx, roster.frame)
+		-- Send the selection with its cards. A later reveal can undo a wheel
+		-- or swipe: the client scrolls without sending the block an event.
+		if ctx.new_project_path ~= nil then
+			-- Tern keeps just the last reveal. The hidden roster and the
+			-- previous form page must not replace this one. Keep the focus.
+			table.clear(roster.frame.reveals)
+			cx:frame({ { "reveal", ctx.new_project_path, "nearest" } })
+		end
 		return view
 	end,
 
@@ -10575,9 +10578,19 @@ tern.block.define("roster", {
 		-- The new-agent form's search sits in the one row on a narrow pane.
 		local narrow = C.narrow(cols, rows)
 		local new_sheet = roster.ui.sheet
-		if new_sheet ~= nil and new_sheet.kind == "new" and narrow ~= (Route.extra(new_sheet).row == true) then
-			Route.extra(new_sheet).row = narrow
-			queue_frame(roster, nil, Sheets.field_path(new_sheet))
+		if new_sheet ~= nil and new_sheet.kind == "new" then
+			local extra = Route.extra(new_sheet)
+			if narrow ~= (extra.row == true) then
+				extra.row = narrow
+				queue_frame(roster, nil, Sheets.field_path(new_sheet))
+			end
+			if extra.step == 1 and extra.naming ~= true then
+				-- Only an arrow or Back asks to keep the target of Return
+				-- in sight. The initial list scrolls freely on each client.
+				if extra.project_reveal == "follow" then extra.project_reveal = "pick" end
+				roster.settle = nil
+				return
+			end
 		end
 		local function place()
 			local ui = roster.ui
@@ -10585,13 +10598,6 @@ tern.block.define("roster", {
 				queue_frame(roster, { Search.REVEAL }, nil)
 			elseif ui.sheet ~= nil then
 				local path = Sheets.field_path(ui.sheet)
-				local extra = Route.extra(ui.sheet)
-				if ui.sheet.kind == "new" and extra.step == 1 and extra.naming ~= true then
-					-- The phone's list runs from the foot: the newest stays in
-					-- sight above the search, then the chosen project.
-					queue_frame(roster, { "main.app.new.body.cols.rail.row1" }, nil, "end")
-					queue_frame(roster, { "main.app.new.body.cols.rail.row" .. ui.sheet.sel }, nil)
-				end
 				if path ~= nil then
 					queue_frame(roster, { path }, nil, "nearest")
 				end

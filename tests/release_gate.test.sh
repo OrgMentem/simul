@@ -18,18 +18,24 @@ for name in $(compgen -e | grep -E '^(TERN_|SIMUL_|OMP_|PI_|XDG_)'); do unset "$
 state=$tmp/state
 export HOME=$tmp/home SIMUL_RELEASE_GATE_STATE=$state SIMUL_HEAVY_TESTS_LOCK=$tmp/heavy.lock
 mkdir "$HOME" "$tmp/bin"
-# `bun test` notes its folder and its options, then passes or fails as told.
+# `bun test` notes its folder and its options, then passes or fails as told. A
+# whole run also leaves the report $tmp/report, when there is one.
 cat >"$tmp/bin/bun" <<S
 #!/bin/sh
 [ "\$1" = test ] || exec '$real_bun' "\$@"
 echo "\${PWD##*/}: \$*" >>'$tmp/ran'
-exit "\$(cat '$tmp/result')"
+for last; do :; done
+case \$last in
+--reporter-outfile=*) [ ! -e '$tmp/report' ] || cp '$tmp/report' "\${last#*=}"; exit "\$(cat '$tmp/result')" ;;
+esac
+! grep -qxF "\$last" '$tmp/fails-alone'
 S
 printf '#!/bin/sh\ncat "%s"\n' "$tmp/omp-version" >"$tmp/bin/omp"
 printf '#!/bin/sh\n' >"$tmp/bin/luau"
 chmod +x "$tmp/bin"/*
 export PATH=$tmp/bin:$PATH
 echo omp/1 >"$tmp/omp-version"
+: >"$tmp/fails-alone"
 
 release=$tmp/release
 mkdir -p "$release"/{bin,tools,spheres/tools,spheres/probes,tests/fixtures/spheres}
@@ -58,9 +64,28 @@ gate() {
 
 export TERN_RELEASE_ID=simul
 tree one
-gate 'a gate whose Bun tests fail leaves no record' 1 1 1 ''
+gate 'Bun tests that fail with no report stop the gate' 1 1 1 ''
+echo '<testsuites><testcase name="a" file="test/a.test.ts"/></testsuites>' >"$tmp/report"
+gate 'a report with no failure stops the gate' 1 1 1 ''
+echo '<testsuites><testcase' >"$tmp/report"
+gate 'a broken report stops the gate' 1 1 1 ''
+cat >"$tmp/report" <<'S'
+<testsuites><testsuite><testcase name="slow &gt; one" file="test/a.test.ts"><failure/></testcase>
+<testcase name="two" file="test/a.test.ts"><failure/></testcase><testcase name="fine" file="test/b.test.ts"/>
+<testcase name="(worker crashed)" file="test/c.test.ts"><failure/></testcase></testsuite></testsuites>
+S
+echo ./test/c.test.ts >"$tmp/fails-alone"
+gate 'a file that fails twice stops the gate and leaves no record' 1 1 3 ''
+grep -qF 'test/c.test.ts failed twice' "$tmp/out" || fail "the gate does not name the file: $(<"$tmp/out")"
+: >"$tmp/fails-alone"
+gate 'files that pass alone pass the gate, each run once more' 1 0 3 'one omp/1 missing'
+[ "$(grep '^FLAKY' "$tmp/out")" = 'FLAKY: failed, then passed alone: test/a.test.ts: slow > one
+FLAKY: failed, then passed alone: test/a.test.ts: two
+FLAKY: failed, then passed alone: test/c.test.ts: (worker crashed)' ] || fail "the gate does not name the tests: $(<"$tmp/out")"
+grep -qxF 'spheres: test --parallel=6 --timeout=120000 --only-failures ./test/a.test.ts' "$tmp/ran" || fail "not alone: $(<"$tmp/ran")"
+rm "$state"
 gate 'a full gate records the tree, omp and the omp config' 0 0 1 'one omp/1 missing'
-grep -qxF "spheres: test --parallel=6 --timeout=120000 --only-failures --timings $state.timings.json --update-timings" "$tmp/ran" ||
+grep -qxF "spheres: test --parallel=6 --timeout=120000 --only-failures --timings $state.timings.json --update-timings --reporter=junit --reporter-outfile=" <(sed 's/\(outfile=\).*/\1/' "$tmp/ran") ||
 	fail "the Bun tests ran in another way: $(<"$tmp/ran")"
 gate 'the same tree is not tested again' 0 0 0 'one omp/1 missing'
 tree two

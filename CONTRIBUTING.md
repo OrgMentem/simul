@@ -212,7 +212,9 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   pass, and `tools/publish-release` then does not run the Bun tests again on
   the same files with the same omp version. The Bun tests run in 6 worker
   processes and give each test 120 seconds, so a full gate takes about 5
-  minutes. They take the heavy-test lock,
+  minutes. A test file that fails runs once more, alone, and only a second
+  failure stops the gate; a `FLAKY:` line in the output names each test that
+  needed the second run. They take the heavy-test lock,
   `~/.local/state/simul/heavy-tests.lock`
   (`SIMUL_HEAVY_TESTS_LOCK` overrides it), so only one such run uses the
   CPUs at a time; a waiting gate prints the lock file. The oracle always runs

@@ -14,6 +14,11 @@
 # durations from the last full gate, kept beside its state file): ~220 seconds
 # at a load average near 30, against 880 to 1010 seconds one file at a time
 # (2026-12-15, 1257 tests in 43 files).
+#
+# A test file that fails runs once more, alone: on a busy machine time limits
+# failed other tests on each run (2026-12-30: seven of eight releases). A second
+# failure stops the gate, as does a run that does not name its failed files. The
+# output names each test that needed the second run.
 set -euo pipefail
 
 fail() {
@@ -78,6 +83,30 @@ for test in tests/spheres.test.luau tests/focus_contract.test.luau; do
 	printf 'ok: %s\n' "$test"
 done
 
+# rerun_failed REPORT: run each test file with a failure in this JUnit report again.
+rerun_failed() {
+	local report=$1 failed file name files=()
+	[[ -s $report ]] || fail 'the Bun tests failed and left no report'
+	failed=$(python3 - "$report" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+for case in ET.parse(sys.argv[1]).iter("testcase"):
+    if case.find("failure") is not None or case.find("error") is not None:
+        print(case.attrib["file"], " ".join(case.attrib["name"].split()), sep="\t")
+PY
+	) || fail 'cannot read the report of the Bun tests'
+	[[ -n $failed ]] || fail 'the Bun tests failed, but their report names no failure'
+	while IFS= read -r file; do files+=("$file"); done < <(cut -f 1 <<< "$failed" | sort -u)
+	for file in "${files[@]}"; do
+		printf 'Running %s again, alone.\n' "$file"
+		bash tests/spheres.test.sh --only-failures "./$file" || fail "$file failed twice"
+	done
+	while IFS=$'\t' read -r file name; do
+		printf 'FLAKY: failed, then passed alone: %s: %s\n' "$file" "$name"
+	done <<< "$failed"
+}
+
 full=1
 if [[ -n $tree && -f $state && $(<"$state") == "$key" ]]; then
 	full=0
@@ -89,7 +118,9 @@ else
 	export SIMUL_SPHERES_PROBE_ROOT=$probe_root
 	printf 'Checking the spheres Bun tests.\n'
 	mkdir -p -- "$(dirname "$state")"
-	bash tests/spheres.test.sh --only-failures --timings "$state.timings.json" --update-timings
+	report=$lab_root/bun-tests.xml
+	bash tests/spheres.test.sh --only-failures --timings "$state.timings.json" --update-timings \
+		--reporter=junit --reporter-outfile="$report" || rerun_failed "$report"
 	bun spheres/probes/oracle.ts
 fi
 

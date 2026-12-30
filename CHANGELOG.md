@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.512.2
+
+- **Undo** of the close of a crew's last worker keeps your Find.
+- When the close of a crew's last worker fails, the crew comes back on time. The lead's card stays open if you opened it, and the tab that you picked stays picked.
+
 ## Changes in 0.512.1
 
 - When you close the last worker of a crew, the lead has its own card at once, in its own lane. Before, the crew card and its tab row stayed for several seconds, until the worker's pane had closed. **Undo** brings the crew back.

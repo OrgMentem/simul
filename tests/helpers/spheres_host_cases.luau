@@ -29,6 +29,30 @@ function Cases.run()
 	choose()
 	T.check("Turning off the last chosen sphere shows all of them", H.block.save(box).scope == nil)
 	do
+		local editor = H.block.init(H.cx, { "edit" }, {})
+		local st = Mode.get(editor.ui)
+		H.block.view(editor, H.cx)
+		H.block.event(editor, { ev = "action", act = "sph:edit", value = "a" }, H.cx)
+		local id = "layer.scrim.sheet.body.inner.field"
+		H.block.event(editor, { ev = "focus", id = id }, H.cx)
+		H.block.event(editor, { ev = "edit", id = id, from = 0, to = 1, text = "new", cursor = 3 }, H.cx)
+		-- Tern routes the chord to either a native undo event or the key handler.
+		local function undo()
+			if table.find(H.block.features, "undo") then
+				H.block.event(editor, { ev = "undo", id = id }, H.cx)
+			else H.block.key(editor, { name = "z", meta = true }, H.cx) end
+		end
+		T.check("The name field holds the replacement", st.sheet.field.text == "new")
+		undo()
+		T.check("Command-Z restores the name without renaming the sphere", st.sheet.field.text == "a" and not st.busy and #st.undo == 0)
+		H.block.key(editor, { name = "z", meta = true, shift = true }, H.cx)
+		T.check("Shift-Command-Z restores the replacement", st.sheet.field.text == "new")
+		undo()
+		H.block.key(editor, { name = "escape" }, H.cx)
+		T.check("Command-Z on the board remains unhandled", not st.sheet and not H.block.key(editor, { name = "z", meta = true }, H.cx))
+		H.block.unmount(editor, H.cx)
+	end
+	do
 		local scans, run = 0, H.tern.process.run
 		H.tern.process.run = function(argv, opts, cb)
 			if table.find(argv, "scan") then scans += 1 end

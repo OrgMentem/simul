@@ -283,7 +283,8 @@ end
 
 local block = {
 	title = function() return "Spheres" end,
-	features = { "edit", "undo" },
+	-- Keep ⌘Z as a key: the fields use Text's own history, as in Simul.
+	features = { "edit" },
 	font = "sans",
 	init = function(cx, args, saved)
 		saved = if type(saved) == "table" then saved else EMPTY

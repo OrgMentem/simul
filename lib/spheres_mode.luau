@@ -564,9 +564,9 @@ local function want(st)
 			if st.records[path] ~= r then updates[path] = r end
 			table.insert(requested, r)
 		end
-		-- The count of a New sphere sheet can wait for a path of this batch.
+		-- A folder preview can wait for a path of this batch, even if it did not move.
 		Store.refresh_paths(st.io, st.real, real, false, st.paths_changed, true, if #real > 0 then function()
-			if states[st.ui] == st and st.sheet and st.sheet.kind == "new" then st.render() end
+			if states[st.ui] == st and (st.sheet and st.sheet.kind == "new" or st.draft and st.draft.folder) then st.render() end
 		end else nil)
 		Store.refresh_paths(st.io, st.marker_paths, markers, true, st.paths_changed, true)
 		Signals.want(requested, st.signals_changed)
@@ -657,6 +657,12 @@ function Mode.sync(st, ctx)
 	elseif sheet and sheet.kind == "new" then
 		Mode.check_folder(st, sheet)
 	end
+	if st.draft and st.draft.folder then
+		if st.preview and st.preview.real ~= Mode.draft_folder(st, st.draft.folder) then
+			st.preview, st.target_cache = nil, nil
+		end
+		Mode.check_folder(st, nil)
+	end
 end
 
 function Mode.open(ctx, source, render, focus, cwd, name, current)
@@ -706,10 +712,11 @@ local function group_for(facts, reg, home)
 	return Spheres.which(facts, reg, home).display or Mode.OTHER
 end
 
--- The board's path answers, as its cards were grouped with them.
-local function snap_resolver(st)
+-- The board's path answers, except for a typed folder checked separately.
+local function snap_resolver(st, folder, real)
 	local snap = st.snap
 	return function(path)
+		if path == folder then return real end
 		local known = snap.paths and snap.paths[path]
 		if known ~= nil then return known or nil end
 		return st.real and st.real.values[path] or nil
@@ -718,8 +725,8 @@ end
 
 -- Whether an edit from the file `before` to `after` (both read) moves a
 -- card of the board that is not in `named`.
-local function moves_unnamed(st, before, after, named)
-	local resolve = snap_resolver(st)
+local function moves_unnamed(st, before, after, named, folder, real)
+	local resolve = snap_resolver(st, folder, real)
 	local from, to = Spheres.canonical(before, resolve), Spheres.canonical(after, resolve)
 	for _, card in st.snap.cards do
 		if not named[card.id] and group_for(card.facts, from, st.home) ~= group_for(card.facts, to, st.home) then return true end
@@ -731,7 +738,12 @@ local function preview_of(st, draft)
 	local snap = st.snap
 	local out = { draft = draft, snap = snap, count = 0, moves = {}, groups = {}, matches = {}, keys = {} }
 	if not draft then return out end
-	local resolve = snap_resolver(st)
+	if draft.folder then
+		out.real = Mode.draft_folder(st, draft.folder)
+		if out.real == nil then out.pending = true; return out end
+		if not out.real then out.error = "Cannot follow the links of this folder."; return out end
+	end
+	local resolve = snap_resolver(st, draft.folder, out.real)
 	local op = draft_op(draft)
 	local after
 	if op then
@@ -1046,6 +1058,12 @@ local function prepare(st, request, deadline, done)
 		end
 		refresh(sample.real, paths, false, function()
 			local derived, markers = {}, {}
+			if request.create_path then
+				-- The strict lookup tests existence. A file has a path but
+				-- no "/."; a folder that does not exist yet is allowed.
+				Store.lookup_path(sample.markers, request.create_path, now, markers)
+				Store.lookup_path(sample.markers, request.create_path .. "/.", now, markers)
+			end
 			scan({ real = function(path) return want(sample.real, derived, path) end,
 				marker = function(path) return want(sample.markers, markers, path) end }, function()
 				refresh(sample.real, derived, false, function()
@@ -1119,6 +1137,7 @@ local find_logos
 
 local function draft(st, d)
 	clear(st)
+	if d.add.kind == "folder" and not d.remove and not d.origin then d.folder = d.add.value end
 	st.draft = d
 end
 
@@ -1155,6 +1174,17 @@ local function apply(st, job, confirmed)
 		local held_now = guard and guard()
 		if held_now then return held_now end
 		if st.current then Mode.sync(st, st.current()) end
+		if job.step then
+			-- A folder move can end this step during approval or a retry.
+			-- A newer step above it does not prevent this Undo.
+			update_undo(nil)
+			if Undo.pending then return "Cannot read the Undo steps." end
+			local live = false
+			for _, step in st.undo do
+				if step.id == job.step then live = true; break end
+			end
+			if not live then return "This edit is no longer in the Undo list." end
+		end
 		local bytes = J.encode(tree)
 		local before = Spheres.read(bytes, st.home)
 		local invalid = before.problems[1]
@@ -1182,19 +1212,40 @@ local function apply(st, job, confirmed)
 			before, after = Spheres.read(link_result.result.before, st.home), Spheres.read(link_result.result.after, st.home)
 			inverse = Edits.published_undo(J.decode(next_bytes), after.tree, inverse, link_result.result.linked)
 		end
+		if inverse and sample and job.create_path then
+			local exists = cache_value(sample.markers, job.create_path, now)
+			local directory = cache_value(sample.markers, job.create_path .. "/.", now)
+			if exists == nil or directory == nil then return "The folder check did not finish. Try again." end
+			if exists and not directory then return "That is a file, not a folder." end
+		end
 		if inverse then edited = { before.tree, after.tree } end
 		-- An auto-add that applies without its draft rechecks, on every
 		-- attempt, that the file it changes moves only what was named.
-		if inverse and job.named and moves_unnamed(st, before, after, job.named) then
-			diverted = true
-			return "This auto-add moves other projects"
+		if inverse and job.named then
+			-- A folder typed on the sheet need not occur anywhere on the
+			-- board. Include it in the same fresh check as a projects folder.
+			local folder = job.folder
+			local real = folder and answer(folder)
+			if folder and sample and not real then
+				return if real == false then "Cannot follow the links of this folder." else "The folder check did not finish. Try again."
+			end
+			if (not folder or sample) and ((folder and not Mode.folder_board_known(st, now, folder))
+				or moves_unnamed(st, before, after, job.named, folder, real)) then
+				-- Let the draft use the fresh answer unless another check has started.
+				if folder and not st.real.pending[folder] and (st.real.until_at[folder] or 0) <= sample.real.until_at[folder] then
+					st.real.values[folder], st.real.until_at[folder] = real, sample.real.until_at[folder]
+					if st.snap.paths[folder] ~= nil or st.roots[folder] then st.next_probe = 0 end
+				end
+				diverted = true
+				return "This auto-add moves other projects"
+			end
 		end
 		local risky = inverse ~= nil and can_lift(st, before, after)
 		if (not sample and (risky or next(extra) ~= nil))
 			or (risky and sample and not sample.timed_out and sample.after_bytes ~= J.encode(after.tree)) then
 			-- With no result yet, only the edit's own paths: a risky result asks again for the access facts.
 			request = { bytes = bytes, known = st.roots, before = before, after = after, extra = extra, checkouts = risky,
-				placements = checks_placements(job.op) }
+				placements = checks_placements(job.op), create_path = job.create_path }
 			return "This change needs fresh project facts"
 		end
 		if not inverse then return why end
@@ -1256,6 +1307,18 @@ local function apply(st, job, confirmed)
 			-- Only now: a refused write or a closed question leaves no draft behind the sheet.
 			if job.draft then draft(st, job.draft) end
 			if typed_since then settle(st, job.back, job.op) end
+			-- Compare queued leaves with the value just written. The old
+			-- folder or logo typed again during the write is a new edit.
+			if edited and st.sheet and st.sheet.kind == "edit" then
+				local base
+				for _, step in if job.op.kind == "batch" then job.op.ops else { job.op } do
+					if step.kind == "folder" or step.kind == "logo" then
+						base = base or table.clone(st.sheet.base)
+						base[if step.kind == "folder" then "projects_folder" else "logo"] = step.path
+					end
+				end
+				if base then st.sheet.base = base end
+			end
 			-- The field takes text while the write runs: only what was sent goes.
 			if job.typed and job.typed.text == job.sent then Text.set(job.typed, "") end
 			if job.back and job.back.field and not st.sheet then st.focus("main.app") end
@@ -1379,24 +1442,60 @@ function Mode.new_folder(st, sheet)
 	return if folder then Spheres.norm(folder, st.home) else nil
 end
 
--- The folders that decide whether a sphere can have `path`: Create follows
--- the links of the home folder and of each other sphere's folder too.
+-- Create checks the home folder and other projects folders. A placement
+-- or a more specific folder auto-add can also keep a card out of the count.
 local function compared_folders(st, path)
-	local paths = { path, st.home }
-	for _, sphere in st.snap.reg.spheres do
-		local folder = Spheres.projects_folder(sphere, st.home)
-		if folder then table.insert(paths, folder) end
+	local paths = {}
+	if path then
+		table.insert(paths, path)
+		table.insert(paths, st.home)
+		for _, sphere in st.snap.reg.spheres do
+			local folder = Spheres.projects_folder(sphere, st.home)
+			if folder then table.insert(paths, folder) end
+			for _, add in sphere.auto_adds do
+				if add.kind == "folder" then table.insert(paths, add.value) end
+			end
+		end
 	end
+	for key in st.snap.reg.placements do table.insert(paths, key) end
 	return paths
+end
+
+-- A preview can resolve its own folder before the board follows a
+-- checkout link, or while the board still shows the previous target.
+function Mode.folder_board_known(st, now, draft)
+	if st.inventory and st.inventory.unread then return false end
+	if draft then
+		-- An auto-add counts changes from the groups on the board, so
+		-- even a fresh target needs the board to have caught up with it.
+		for _, path in compared_folders(st, draft) do
+			local target = st.snap.paths[path]
+			if target ~= nil and cache_value(st.real, path, now) ~= target then return false end
+		end
+	end
+	for _, card in st.snap.cards do
+		if card.path_unknown then return false end
+		for raw, target in card.paths do
+			if cache_value(st.real, raw, now) ~= target then return false end
+		end
+	end
+	return true
+end
+
+function Mode.draft_folder(st, folder)
+	local now = st.io.now()
+	local real = cache_value(st.real, folder, now)
+	if real and not Mode.folder_board_known(st, now, folder) then return nil end
+	return real
 end
 
 -- Follows the links of those folders in the background, for the count. One
 -- check runs at a time: the draw after its reply asks for newer text. The
 -- answers are kept by path, so a late one never counts for another folder.
 function Mode.check_folder(st, sheet)
-	if st.folder_check or not sheet.folder then return end
-	local path = Mode.new_folder(st, sheet)
-	if path == nil then return end
+	if st.folder_check or sheet and not sheet.folder then return end
+	local path = if sheet then Mode.new_folder(st, sheet) else st.draft.folder
+	if not path and (#st.picks == 0 or trim(sheet.folder.text) ~= "") then return end
 	local now, batch, retry = st.io.now(), {}, st.folder_retry
 	if retry and retry.path == path and now < retry.at then return end
 	for _, at in compared_folders(st, path) do Store.lookup_path(st.real, at, now, batch) end
@@ -1409,15 +1508,19 @@ function Mode.check_folder(st, sheet)
 			if states[st.ui] ~= st then return end
 			local at = st.io.now()
 			for _, asked in batch do
-				if cache_value(st.real, asked, at) == nil then
+				local value = cache_value(st.real, asked, at)
+				if value ~= nil and (st.snap.paths[asked] ~= nil or st.roots[asked]) then
+					-- This check can finish before the board asks for the same path.
+					st.next_probe = 0
+				end
+				if value == nil then
 					-- No answer: wait, or each draw would start the check again.
 					-- An answer that expired meanwhile is not in the batch: the
 					-- next draw asks for it at once.
 					st.folder_retry = { path = path, at = at + Store.RETRY_MS }
-					break
 				end
 			end
-			if st.sheet and st.sheet.kind == "new" then st.render() end
+			if st.sheet and st.sheet.kind == "new" or st.draft and st.draft.folder or st.next_probe == 0 then st.render() end
 		end)
 	end)
 end
@@ -1438,8 +1541,9 @@ end
 function Mode.joins(st, sheet)
 	local text, last = trim(sheet.folder.text) .. "\0" .. table.concat(st.picks, "\0"), sheet.joined
 	local path, real = Mode.new_folder(st, sheet), {}
-	if path then
+	if path or #st.picks > 0 and trim(sheet.folder.text) == "" then
 		local now = st.io.now()
+		if not Mode.folder_board_known(st, now) then return nil, nil end
 		for _, at in compared_folders(st, path) do
 			local value = cache_value(st.real, at, now)
 			if value == nil then return nil, nil end
@@ -1452,22 +1556,17 @@ function Mode.joins(st, sheet)
 	if text == "\0" then return 0, nil end
 	local tree = J.copy(st.snap.reg.tree) or Spheres.fresh()
 	-- A name no sphere has: the typed one can be half written.
-	local name = "new"
-	while st.snap.names[name] do name ..= "-1" end
+	local name = Spheres.free_name("new", st.snap.names)
 	local ops, why = new_ops(st, sheet, name)
 	local inverse
-	local board = snap_resolver(st)
+	-- Picks can add placements while the batch runs. Their new keys
+	-- already use the path on disk; the file's keys have answers above.
 	local function resolve(at)
-		local value = real[at]
-		if value ~= nil then return value end
-		return board(at)
+		return if real[at] == nil then at else real[at]
 	end
 	-- As the write does: a placement can name a project through a link.
 	if ops then
-		inverse, why = Edits.apply(tree, { kind = "batch", ops = place_picks(st, name, ops) }, st.home, function(at)
-			local found = resolve(at)
-			return if found == nil then at else found
-		end)
+		inverse, why = Edits.apply(tree, { kind = "batch", ops = place_picks(st, name, ops) }, st.home, resolve)
 	end
 	if not inverse then
 		out.why = why
@@ -1481,7 +1580,7 @@ function Mode.joins(st, sheet)
 end
 
 -- `with`: the edits that make a new sphere, before the picks move to it.
-local function move(st, to, create, with)
+local function move(st, to, create, with, create_path)
 	local ops = with or {}
 	if create and not with then table.insert(ops, { kind = "create", name = create }) end
 	place_picks(st, to, ops)
@@ -1489,7 +1588,7 @@ local function move(st, to, create, with)
 	local verb = if create then "Create" elseif to == Mode.AUTO then "Auto" else "Move"
 	write(st, {
 		op = { kind = "batch", ops = ops }, verb = verb, label = if to == Mode.AUTO then "Auto" else "Move to " .. Mode.label(to),
-		control = if create then "create" else "to:" .. to, back = st.sheet, clear = true,
+		control = if create then "create" else "to:" .. to, back = st.sheet, clear = true, create_path = create_path,
 	})
 end
 
@@ -1502,6 +1601,7 @@ end
 local function apply_draft(st, control, named)
 	local op = draft_op(st.draft)
 	if not op then return end
+	if st.draft.folder and not Mode.draft_folder(st, st.draft.folder) then return end
 	local verb = if st.draft.remove then "Remove" else "Auto-add"
 	-- A diverted write leaves the draft on the board, with its count.
 	write(st, { op = op, verb = verb, label = verb .. " " .. Mode.signal_text(st.draft.add, st.home), control = control, clear = true,
@@ -1562,7 +1662,7 @@ function Mode.typed_add(text, home)
 	if first == "/" or first == "~" then
 		local path, why = Store.valid_folder(typed, home)
 		if why then return nil, sentence(why) end
-		return { kind = "folder", value = path }, nil
+		return { kind = "folder", value = Spheres.norm(path, home) }, nil
 	end
 	if string.find(typed, "/", 1, true) and string.sub(typed, 1, 5) ~= "kata:" then
 		if string.match(typed, "^[^/]+/[^/]+$") then typed ..= "/*" end
@@ -1898,13 +1998,12 @@ local function close_edit(st, sheet, moving)
 	st.focus("main.app")
 	-- The keys left the sheet with the close, though sheet.focus still names a field.
 	sheet.typed, sheet.left = false, true
-	if not moving then
-		if add then draft(st, { add = add, target = sheet.name }) end
-	elseif #ops == 0 then
-		Text.set(sheet.auto, "")
-		draft(st, moving)
+	if not moving and add then moving = { add = add, target = sheet.name } end
+	if #ops == 0 then
+		if moving then draft(st, moving) end
+		st.sheet = nil
+		return
 	end
-	if #ops == 0 then st.sheet = nil; return end
 	local first = ops[1]
 	local label = if #ops == #typed.ops then select(2, typed_job(sheet, typed)) else "Edit " .. sheet.name
 	write(st, { op = if #ops == 1 then first else { kind = "batch", ops = ops }, verb = "Allow again", label = label,
@@ -1932,9 +2031,15 @@ end
 -- at once. The write checks that again against the file it changes, and
 -- goes to the draft when that file moves a project.
 local function sheet_auto(st, sheet, d, label, extra)
-	local preview = preview_of(st, d)
-	if preview.error then err(st, "auto", preview.error); return end
-	if not only_named(st, preview, nil) then sheet_draft(st, sheet, d); return end
+	if d.add.kind == "folder" and not d.remove then
+		-- The write checks the typed folder before deciding whether to
+		-- apply or show a draft. Its spelling alone cannot decide that.
+		extra.folder = d.add.value
+	else
+		local preview = preview_of(st, d)
+		if preview.error then err(st, "auto", preview.error); return end
+		if not only_named(st, preview, nil) then sheet_draft(st, sheet, d); return end
+	end
 	extra.named, extra.divert = named_cards(st, nil), function() sheet_draft(st, sheet, d) end
 	edit_write(st, sheet, draft_op(d), "auto", label, extra)
 end
@@ -2043,13 +2148,20 @@ end
 function Mode.empty_known(st, sphere)
 	if st.inventory and st.inventory.unread then return false end
 	local signals, markers = false, false
+	local folder = sphere and Spheres.projects_folder(sphere, st.home)
+	local paths = folder ~= nil
+	if folder and not st.snap.paths[folder] then return false end
 	for _, add in if sphere then sphere.auto_adds else {} do
 		if add.kind == "remote" or add.kind == "marker" then signals = true end
 		if add.kind == "marker" then markers = true end
+		if add.kind == "folder" then
+			if not st.snap.paths[add.value] then return false end
+			paths = true
+		end
 	end
-	if not signals then return true end
+	if not signals and not paths then return true end
 	for _, p in st.snap.cards do
-		if p.signals_unknown or markers and p.markers_pending then return false end
+		if paths and p.path_unknown or signals and p.signals_unknown or markers and p.markers_pending then return false end
 	end
 	return true
 end
@@ -2324,11 +2436,8 @@ function Mode.act(st, act, value, ev)
 		elseif sheet.folder then
 			local ops, refused = new_ops(st, sheet, name)
 			if not ops then err(st, "create", refused); return end
-			-- One that does not exist yet can be made later; a file never holds projects.
 			local path = if ops[2] then Spheres.norm(ops[2].path, st.home) else nil
-			local ok, is_file = pcall(function() return path ~= nil and st.io.fs.exists(path) and not st.io.fs.exists(path .. "/.") end)
-			if ok and is_file then err(st, "create", "That is a file, not a folder."); return end
-			move(st, name, name, ops)
+			move(st, name, name, ops, path)
 		else move(st, name, name) end
 	elseif act == "sph:to" then select_target(st, v)
 	elseif act == "sph:apply" then apply_draft(st, "apply")
@@ -2376,6 +2485,7 @@ function Mode.act(st, act, value, ev)
 	elseif act == "sph:undo" then
 		-- First end the steps that a move no pane has reported made stale.
 		update_undo(nil)
+		if Undo.pending then err(st, "undo", "Cannot read the Undo steps."); return end
 		local latest = st.undo[#st.undo]
 		if latest == nil then return end
 		if latest.dismiss then
@@ -2432,6 +2542,8 @@ function Mode.event(st, ev)
 	end
 	local buf, name = field(st, id)
 	if buf == nil then return false end
+	-- A native event can still arrive for a field the read-only sheet hid.
+	if st.reason and st.sheet and st.sheet.kind == "edit" and not st.save_draft then return true end
 	-- The sheet's fields keep taking text and focus while a write runs;
 	-- only their commits wait for it. A sphere being deleted takes no text.
 	if st.busy and (st.busy == "delete" or not (st.sheet and st.sheet.kind == "edit")) then return true end

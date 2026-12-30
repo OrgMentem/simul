@@ -55,11 +55,16 @@ function Route.note_sessions(roster: any, list: any)
 end
 
 -- The lane's cards that the keys can go to: not one that folds out after your
--- send or close, which is not seen.
+-- send or close, which is not seen. One that has moved to another lane since
+-- stands there, and a dismissed one stands again once it has a new need.
 function Route.standing(roster: any, lane: string): { number }
 	local out: { number } = {}
 	for _, pane in roster.order[lane] or {} do
-		if roster.leaving_at[pane] == nil then table.insert(out, pane) end
+		local fold = if roster.folds ~= nil then roster.folds[pane] else nil
+		if roster.leaving_at[pane] == nil or (roster.leaving_from[pane] or "needs") ~= lane
+			or (fold ~= nil and fold.same ~= nil and not fold.same(Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane))) then
+			table.insert(out, pane)
+		end
 	end
 	return out
 end
@@ -570,7 +575,7 @@ function Route.state(ctx: C.ViewCtx): State
 		snoozed = verbs ~= nil and #require("./snooze").snoozed_in(ctx.list, verbs) > 0,
 		idle_lane = ui.view == "agents" and ui.lane == "idle",
 		on_closed = C.on_closed(ui),
-		held = ctx.held ~= nil and next(ctx.held) ~= nil,
+		held = ctx.undo ~= nil,
 		can_send = verbs ~= nil and Model.can_send(verbs),
 		working = focus ~= nil and focus.state == "working",
 		composer = focus == nil or Model.has_composer(focus),
@@ -1457,8 +1462,8 @@ function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): str
 	return if head == true then "close" else "stay"
 end
 
--- Protect moving controls, but always allow a harmless copy.
-function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
+-- Protect moving controls, but allow a copy and the open card's turn list.
+function Route.second_tap(tap: Tap?, act: string, value: string?, now: number, open: number?): number?
 	if tap == nil or now - tap.at > Route.DOUBLE_MS or string.sub(act, 1, 5) == "copy-" then
 		return nil
 	end
@@ -1468,6 +1473,7 @@ function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): 
 		return tap.pane
 	end
 	if pane == tap.pane then
+		if act == "hist-list" and not tap.closed and pane == open then return nil end
 		return tap.pane
 	end
 	return nil

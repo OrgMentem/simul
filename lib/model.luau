@@ -1093,8 +1093,7 @@ end
 -- close waiting for its undo time) no longer counts in its lane: the rail,
 -- the lane's count and the open card's place drop it at once, not when the
 -- next list moves it on (user, 2026-11-12: "drop held cards from the counts
--- too"). The open card still counts while it folds (a dismissal hands the
--- open card on only when the list moves it).
+-- too"). A card still open while it folds keeps its place in the count.
 local function settling(ctx: C.ViewCtx, pane: number): boolean
 	return ctx.leaving ~= nil and ctx.leaving[pane] == true and pane ~= ctx.ui.open
 end
@@ -1301,12 +1300,9 @@ function Model.cache_line(cache: C.Cache?, now: number): CacheLine?
 	}
 end
 
--- The base.css width class for a fill 0..1 ("ar-w-0" .. "ar-w-100").
+-- The base.css width classes for a fill 0..1, in steps of 5 % (NaN: empty).
 function Model.width_class(fill: number): string
-	if not (fill > 0) then
-		return "ar-w-0"
-	end
-	return "ar-w-" .. tostring(math.floor(math.min(fill, 1) * 20 + 0.5) * 5)
+	return "ar-w" .. C.digits(if fill > 0 then math.floor(math.min(fill, 1) * 20 + 0.5) else 0)
 end
 
 -- Projects ----------------------------------------------------------------------

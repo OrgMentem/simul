@@ -263,7 +263,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
 	-- With its workers closing, the lead alone is left to close.
 	local close = U.ibutton("close-crew", "x", if #crew.members == 1 then "Close (ends its program)" else "Close all " .. #crew.members .. " crew members",
-		"crew-close=" .. root.pane, "ar-card-x is-close")
+		"crew-close=" .. root.pane, "ar-card-x is-close ar-press")
 	-- In the idle lane the header is the one-line row of every idle card
 	-- (v_card.luau idle_row), with the × only while open; a snoozed crew
 	-- keeps the needs-you header, as a snoozed card does.
@@ -378,7 +378,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				-- header's × closes them all.
 				local lead = pane == root.pane
 				if listing or pane == picked.pane then
-					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
+					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close ar-press"))
 				end
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
 				local title = name .. (if lead then " · lead" else "") .. (if gone then " · its folder is gone" elseif mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
@@ -562,7 +562,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 		local id = "crew-titles-" .. crew.root
 		local listing = ctx.ui.info == id
 		return U.el("button", {
-			key = "count", class = "ar-crew-count ar-crew-titles", title = if listing then "Show tabs" else "Show members",
+			key = "count", class = "ar-crew-count ar-crew-titles ar-press", title = if listing then "Show tabs" else "Show members",
 			attrs = { ["aria-expanded"] = tostring(listing) }, actions = { click = "info=" .. id },
 		}, out)
 	end
@@ -582,9 +582,54 @@ function Crew.star(list: C.List?, crew: C.Crew, names: { [number]: string }): { 
 	return { work = work, title = if work == nil then "" else (if work == "works" then "Working: " else "Waiting: ") .. table.concat(who[work], ", ") }
 end
 
--- A closed crew's line when nobody needs you: the lead's step while it
--- works, with what it waits for at the end, and that alone when it has no
--- open to-do or its turn is over.
+-- What a member at work does, as a card of its own says it: its open to-do
+-- and their count (the second value), else what it waits for or its last
+-- step, else its title.
+local function doing(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string }): (string, string?)
+	local Card, Steps = require("./v_card"), require("./steps")
+	local name = names[member.pane] or Crew.short(member)
+	local progress = member.progress
+	if progress ~= nil and progress.current ~= nil and progress.current ~= "" then
+		return name .. ": " .. progress.current, if progress.total > 0 and not progress.unavailable then progress.done .. "/" .. progress.total else nil
+	end
+	local waits = Steps.waiting(member.step, member.tool)
+	local from = if waits ~= nil then Card.owed(ctx, waits.from, names) else nil
+	local said: string? = nil
+	if waits == nil then
+		said = Steps.step(member.step, member.tool)
+	elseif from ~= nil or Steps.tells(waits) then
+		said = Steps.wait_text(waits, if from ~= nil then "Reply from " .. from else nil)
+	end
+	if said ~= nil then return name .. ": " .. said, nil end
+	-- A title starts with the name, unless two members share it (Crew.names).
+	if string.sub(member.title, 1, #name) == name then return member.title, nil end
+	return name .. ": " .. (string.match(member.title, "^[%w_-]+:%s*(.+)$") or member.title), nil
+end
+
+-- The members it waits for, a line each: a name alone says nothing of the
+-- work. Past MEMBER_LINES the last line counts the rest and its tooltip
+-- names them.
+Crew.MEMBER_LINES = 3
+local function member_lines(ctx: C.ViewCtx, panes: { number }, names: { [number]: string }): { any }
+	local out = {}
+	for i = 1, math.min(#panes, Crew.MEMBER_LINES) do
+		local member = Crew.agent(ctx.list, panes[i]) :: C.Agent
+		local text, count = doing(ctx, member, names)
+		local row = { dot(U.dot_state(member.lane, member), "dot", nil), U.text("ar-crew-ask", text, "ask") }
+		if count ~= nil then table.insert(row, U.text("ar-crew-more", count, "count")) end
+		if i == Crew.MEMBER_LINES and #panes > i then
+			local rest = U.text("ar-crew-more", "+" .. (#panes - i) .. " more", "more")
+			local _, all = require("./v_card").owed(ctx, table.move(panes, i + 1, #panes, 1, {}), names)
+			rest.p.title = all
+			table.insert(row, rest)
+		end
+		table.insert(out, U.el("span", { key = "m" .. member.pane, class = "ar-crew-line", title = member.title }, row))
+	end
+	return out
+end
+
+-- A closed crew's lines when nobody needs you: the lead's step while it
+-- works, with what it waits for at the end, then the workers it waits for.
 function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [number]: string }): any?
 	local Card, Steps = require("./v_card"), require("./steps")
 	local text: string? = nil
@@ -598,32 +643,43 @@ function Crew.lead_line(ctx: C.ViewCtx, crew: C.Crew, root: C.Agent, names: { [n
 			text = tool.name .. (if tool.target ~= nil then " " .. tool.target else "")
 		end
 	end
-	local owed: string?, all: string? = nil, nil
+	-- `busy`: awaited workers at work; `others`: awaited agents that have no line here.
+	local busy: { number }, others: { number } = {}, {}
+	local awaited: { [number]: boolean } = {}
 	if waits ~= nil then
-		owed, all = Card.owed(ctx, waits.from, names)
+		for _, pane in waits.from or {} do awaited[pane] = true end
 	elseif not works then
 		-- A working member is waited for only on an open message that awaits it
 		-- (CONTEXT.md: agent wait), the lead's or another member's.
-		local awaited: { [number]: boolean } = {}
 		for _, e in crew.edges do
 			if e.awaits then awaited[e.to] = true end
 		end
-		local busy = {}
-		for _, pane in Crew.order(crew) do
-			local member = if pane ~= crew.root and awaited[pane] then Crew.agent(ctx.list, pane) else nil
-			if member ~= nil and member.lane == "working" then table.insert(busy, pane) end
+	end
+	for _, pane in Crew.order(crew) do
+		local member = if pane ~= crew.root and awaited[pane] then Crew.agent(ctx.list, pane) else nil
+		if member ~= nil and member.lane == "working" then
+			table.insert(busy, pane)
+			awaited[pane] = nil
 		end
-		owed, all = Card.owed(ctx, busy, names)
 	end
 	local kids = {}
 	if text ~= nil then table.insert(kids, U.text("ar-crew-ask", (names[root.pane] or Crew.short(root)) .. ": " .. text, "ask")) end
 	if waits ~= nil then
+		for _, pane in waits.from or {} do
+			if awaited[pane] then table.insert(others, pane) end
+		end
+		local owed, all = Card.owed(ctx, others, names)
+		if owed ~= nil then owed, all = "Reply from " .. owed, "Reply from " .. all :: string end
 		local said, bad = Steps.wait_text(waits, owed)
-		table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, all), Steps.helped(waits)))
-	elseif owed ~= nil then
-		table.insert(kids, Card.wait_line(owed, false, "Waiting for " .. all :: string))
+		-- The workers' lines say the wait: a line of its own only for more than that.
+		if #busy == 0 or owed ~= nil or Steps.tells(waits) then
+			table.insert(kids, Card.wait_line(said, bad, Steps.wait_tip(waits, all), Steps.helped(waits)))
+		end
 	end
-	return if #kids > 0 then U.div("ar-crew-preview", kids, "preview") else nil
+	local lines = member_lines(ctx, busy, names)
+	if #lines == 0 then return if #kids > 0 then U.div("ar-crew-preview", kids, "preview") else nil end
+	if #kids > 0 then table.insert(lines, 1, U.div("ar-crew-line", kids, "lead")) end
+	return U.div("ar-crew-preview is-lines", lines, "preview")
 end
 
 -- The live agent a worker reports to (its parent's omp session, or one that
@@ -649,7 +705,7 @@ function Crew.land(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string })
 	if parent == nil then return nil end
 	local name = names[member.pane] or Crew.short(member)
 	return U.el("button", {
-		key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. member.pane },
+		key = "land", class = "ar-crew-act ar-press", actions = { click = "crew-land=" .. member.pane },
 		title = "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name,
 	}, { U.text("", "Land", "t") })
 end

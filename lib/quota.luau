@@ -326,7 +326,10 @@ function Quota.layer(ui: any, agent: any, path: string?): any?
 	local rings = known.rings
 	if rings ~= nil and #rings > 0 then
 		local row: { any }, mine = {}, Quota.provider(agent)
-		for _, r in rings do table.insert(row, ring(r, mine, at.pick, now)) end
+		-- A quota file has an order of its own; omp's rings start with the agent's.
+		for _, r in rings do
+			table.insert(row, if not known.filed and r.provider == mine then 1 else #row + 1, ring(r, mine, at.pick, now))
+		end
 		table.insert(kids, U.div("qr-row", row, "row"))
 		for _, r in rings do
 			if r.id == at.pick then table.insert(kids, U.text("qr-said", Quota.said(r, now), "said")) end

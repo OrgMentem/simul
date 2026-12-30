@@ -67,6 +67,10 @@ async function* frames(socket: Socket) {
 	}
 }
 
+// The daemon levels this knows the messages of. Tern only adds to them
+// (app/tern/proto/daemon.proto, read at level 104, Tern 1.0.7).
+const LEVELS = new Set<unknown>([98, 102, 103, 104]);
+
 // No pane: only check if the other window has a pending jump.
 async function clearReveal(path: string, window: string, pane?: string): Promise<string> {
 	const socket = createConnection(path);
@@ -82,9 +86,10 @@ async function clearReveal(path: string, window: string, pane?: string): Promise
 		}
 	}
 	try {
-		// Hello: level 98, CLI, exact window key. No screens.
+		// Hello: level 98, CLI, exact window key. No screens. The daemon
+		// names its own level, whichever the client sends.
 		const welcome = new Map(fields(await ask(request(1, [8, 98, 24, 2, 34], window), 1)));
-		if (welcome.get(7) !== 98 || welcome.get(9)?.toString() !== window) return "unsupported";
+		if (!LEVELS.has(welcome.get(7)) || welcome.get(9)?.toString() !== window) return "unsupported";
 		const layout = welcome.get(2);
 		if (!Buffer.isBuffer(layout)) return "absent";
 		const text = new TextDecoder("utf-8", { fatal: true }).decode(layout);

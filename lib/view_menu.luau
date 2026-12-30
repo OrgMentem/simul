@@ -83,7 +83,7 @@ function M.eye(ctx: any, open_find: boolean): any?
 		.. (if need > 0 then " · " .. tostring(need) .. " hidden " .. (if need == 1 then "agent needs" else "agents need") .. " you" else "")
 	return U.keep_tap(U.el("button", {
 		key = "scope",
-		class = "ar-fc-scope ar-vm-eye is-focus" .. (if shown then " is-on" else "") .. (if words ~= "All" then " is-some" else "")
+		class = "ar-fc-scope ar-vm-eye is-focus ar-press" .. (if shown then " is-on" else "") .. (if words ~= "All" then " is-some" else "")
 			.. (if need > 0 then " has-need" else ""),
 		title = title,
 		attrs = { ["aria-label"] = title, ["aria-expanded"] = tostring(shown) },
@@ -142,7 +142,7 @@ end
 local function line(ctx: any, layer: any): any
 	local title = (if layer.on then "Turn off " else "Turn on ") .. layer.label .. ": " .. layer.title
 	local kids: { any } = {
-		U.el("div", { key = "t", class = "ar-vm-row" .. (if layer.on then " is-on" else ""), title = title, attrs = { role = "button", ["aria-label"] = title }, actions = { click = "layer=" .. layer.name } }, {
+		U.el("div", { key = "t", class = "ar-vm-row ar-press" .. (if layer.on then " is-on" else ""), title = title, attrs = { role = "button", ["aria-label"] = title }, actions = { click = "layer=" .. layer.name } }, {
 			U.div("ar-fc-check", if layer.on then { U.icon("check") } else {}, "check"),
 			U.icon(layer.icon),
 			U.text("ar-vm-l", layer.label, "l"),
@@ -150,7 +150,7 @@ local function line(ctx: any, layer: any): any
 	}
 	-- No pen for a layer with no column yet (Run without a command): its sheet has nothing to show.
 	if layer.on and require("./v_projects").column(ctx, layer.name) ~= nil then
-		table.insert(kids, button("e", "ar-vm-b", layer.label .. " sheet", "layer-edit=" .. layer.name, { U.icon("pen") }))
+		table.insert(kids, button("e", "ar-vm-b ar-press", layer.label .. " sheet", "layer-edit=" .. layer.name, { U.icon("pen") }))
 	end
 	table.insert(kids, U.grip())
 	return U.div("ar-vm-line", kids, layer.name)
@@ -163,7 +163,7 @@ end
 -- side").
 local function pivot_seg(ctx: any): any
 	local kids, act, title = require("./v_top").pivot_toggle(ctx, true, "ar-vm-pv", "vm-pivot")
-	return U.el("button", U.slide({ key = "pivot", class = "ar-vm-pivot", title = title, attrs = { ["aria-label"] = title }, actions = { click = act } }), kids)
+	return U.el("button", U.slide({ key = "pivot", class = "ar-vm-pivot ar-press", title = title, attrs = { ["aria-label"] = title }, actions = { click = act } }), kids)
 end
 
 local function layers(ctx: any): any

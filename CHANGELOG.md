@@ -1,5 +1,53 @@
 # Simul and Spheres changelog
 
+## Changes in 0.509.4
+
+- When you reply to the open card in **Needs you**, the next card goes straight to its place, as after a dismissal. Before, it stopped one header too low and jumped up at the end.
+
+## Changes in 0.509.3
+
+- An agent that another agent starts in a new tab opens in the Tern session of its folder's project, and Simul makes that session when there is none. Before, the tab opened in the session you were looking at. An agent in a temporary folder opens in the session of the agent that started it. Restart an omp session that runs since before this version to get this there.
+
+## Changes in 0.509.2
+
+- On an upright phone, the rail beside the cards ends above the navigation row. Before, its last bar ran down behind the row and faded out.
+
+## Changes in 0.509.1
+
+- When a compaction or a restore runs before your message, the card leaves **Needs you** as soon as you send, as at any other reply. Before, it stayed until the step ended, which could take minutes. If the step or the message fails, the card comes back with the reason, and your message stays in the field.
+- When an agent gets a new session during such a step, the card says at once that your message did not go. Before, Simul could wait up to 5 minutes.
+- When the open card leaves its lane, Simul no longer opens a card that folded after a send.
+- When your reply to the last card in **Needs you** does not go, that card opens again. Before, no card was open.
+- The number on Simul's tab leaves out a card as soon as it folds, as the lane's number does.
+
+## Changes in 0.509.0
+
+- The open card says what its agent waits for, as the closed card does: `Waiting · Release build`, or `Waiting · Reply from` and the name of the other agent. Before, it said only "Waiting".
+- A closed crew card shows what each worker does that the lead waits for: its open to-do and the count, such as `NOTES: Check the links 2/9`, for at most three workers. Before, it showed only their names.
+- A `/tan` that failed no longer counts as done while other subagents work.
+- A subagent that fails before it starts no longer shows as running for up to two minutes.
+- A `/tan` or a subagent that starts counts once in the line of a waiting card, in the open card's counts and in the warning before you close a pane. Restart an omp session that runs since before this version to get this there.
+- Simul's styles are 7 KB smaller as Tern loads them, with no change on the screen. They were close to Tern's limit, which left no room for new parts.
+
+## Changes in 0.508.0
+
+This version makes Simul smoother on an iPhone.
+
+- A message, an answer, a stop or a dismissal from the phone reaches the agent at once. Before, it could wait up to a second.
+- A tap shows its result sooner: Simul draws once for each tap, not twice.
+- Buttons react while your finger is on them: quick replies, Send, Stop, New agent, the turn arrows, the choices in sheets and questions, and more.
+- When you step to another card, it lands in its place. Before, it showed one header too low or too high for a moment, and a second correction could undo your own scroll.
+- Two quick taps on a turn arrow move two turns.
+- Older messages load earlier while you scroll up, so a flick seldom stops at a false top.
+- When you dismiss or snooze a card in Needs you, the next card opens at once. If the dismissal fails, the card comes back open. If the agent asks something new in that moment, the card stays.
+- A sent message loses its pending mark sooner after omp takes it.
+- After a reconnect, the phone no longer goes back to a pane you left. This had stopped working after a Tern update.
+
+## Changes in 0.507.1
+
+- The box around the quota rings is only as wide as its rings.
+- With omp's own numbers, the ring of the agent's provider comes first.
+
 ## Changes in 0.507.0
 
 - An agent that works through its subagents counts as working: the star on its project mark moves, and its dot is filled. A still star and a ring now mean only that it waits for a job, a reply or another agent.

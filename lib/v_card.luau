@@ -212,15 +212,15 @@ end
 local function stop_icon(ctx: C.ViewCtx, agent: C.Agent, class: string): any
 	local stopping = ctx.stopping ~= nil and ctx.stopping[agent.pane] == true
 	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", if stopping then nil else "interrupt=" .. agent.pane,
-		class .. (if stopping then " is-flying" else ""))
+		class .. (if stopping then " is-flying" else " ar-press"))
 end
 
 local function close_icon(agent: C.Agent): any
-	return U.ibutton("close", "x", "Close (ends its program)", "sheet-close=" .. agent.pane, "ar-card-x is-close")
+	return U.ibutton("close", "x", "Close (ends its program)", "sheet-close=" .. agent.pane, "ar-card-x is-close ar-press")
 end
 
 local function unpark_icon(agent: C.Agent): any
-	return U.ibutton("unpark", "log-in", "Bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x")
+	return U.ibutton("unpark", "log-in", "Bring back (a new tab in this session)", "unpark=" .. agent.pane, "ar-card-x ar-press")
 end
 
 -- The muted check at the end of a dismissed agent's idle row, before its age:
@@ -471,7 +471,7 @@ local function pane_line(ctx: C.ViewCtx, agent: C.Agent): any
 	-- The list may not change by then: the roster's look draws the card again.
 	if loading then ctx.ui.loading_until = math.min(ctx.ui.loading_until or until_s, until_s) end
 	return if loading then U.div("ar-card-note", { U.wait_spinner("Loading the question") }, "answer")
-		else U.button("answer", "Answer in its pane", "jump=" .. agent.pane, { title = "Go to the agent's pane" })
+		else U.button("answer", "Answer in its pane", "jump=" .. agent.pane, { class = "ar-press", title = "Go to the agent's pane" })
 end
 
 -- An HTML ask can reach the host before the window can read its controls.
@@ -680,7 +680,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
 		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
-			class = (if quiet then "" else "is-primary") .. (if busy then " is-off" else ""),
+			class = (if quiet then "" else "is-primary") .. (if busy then " is-off" else " ar-press"),
 			caps = Card.key("send", "editor", ctx),
 		}))
 	end
@@ -692,7 +692,7 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 		if not active then
 			table.insert(kids, 1, U.el("span", { key = "pen", class = "ar-ask-pen" .. (if preview ~= nil then " is-noted" else ""), title = placeholder }, { U.icon("pen") }))
 		end
-		table.insert(outer, U.div("ar-note-target", kids, "target"))
+		table.insert(outer, U.div(if not active and option ~= nil and option.p.actions ~= nil then "ar-note-target ar-press" else "ar-note-target", kids, "target"))
 		return U.div("ar-ask-field ar-reply is-note is-" .. key .. (if active then " is-open" else " is-closed") .. (if editing then " is-active" else ""), outer, key)
 	end
 	return U.div("ar-ask-field ar-reply is-" .. key .. (if active then " is-open" else " is-closed") .. (if editing then " is-active" else ""), kids, key)
@@ -707,7 +707,7 @@ local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: 
 	local dialog, live = Model.live(agent)
 	local node = U.button("go", label, if answer ~= nil then nil
 		else "answer-go=" .. agent.pane .. ":" .. AskKeys.id(dialog :: C.Dialog, live :: C.Live), {
-		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go",
+		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go" .. (if answer == nil then " ar-press" else ""),
 		-- A field with the caret keeps ⏎ and drops ⌥⏎: no cap then.
 		caps = if ctx.ui.editing == agent.pane then nil elseif AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
 		title = if mine then "Sending your answer" else nil,
@@ -731,7 +731,7 @@ local function nav_row(ctx: C.ViewCtx, agent: C.Agent, live: C.Live, answer: C.A
 		return go
 	end
 	local prev = U.button("prev", "Back", if answer == nil then "answer-prev=" .. agent.pane else nil, {
-		class = if answer ~= nil then "is-off" else nil,
+		class = if answer ~= nil then "is-off" else "ar-press",
 		caps = if AskKeys.active(ctx.ui, agent) then ({ keys = { "h" } } :: any) else nil,
 		title = if live.step == "review" then "Back to the last question" else "Back to the previous question",
 	})
@@ -855,13 +855,13 @@ local function console_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, l
 		table.insert(head, U.text("ar-ask-screen", screen, "screen"))
 	end
 	local field = live.job == nil and live.input ~= nil
-	local jump = U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { class = if live.job == nil and not field then "is-primary" else nil, title = "Go to the agent's pane: the program takes its answer there" })
+	local jump = U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { class = if live.job == nil and not field then "is-primary ar-press" else "ar-press", title = "Go to the agent's pane: the program takes its answer there" })
 	if field then
 		table.insert(rows, dialog_field(ctx, agent, Model.answer_input_key(ctx.ui, agent), "Type to the program…", true))
 		table.insert(rows, jump)
 	elseif live.job ~= nil then
 		table.insert(rows, U.text("ar-card-note", "Minimized in its pane", "minimized"))
-		local show = U.button("show", "Show", "console-show=" .. agent.pane .. ":" .. live.job, { class = "is-primary", title = "Open the console in the pane again" })
+		local show = U.button("show", "Show", "console-show=" .. agent.pane .. ":" .. live.job, { class = "is-primary ar-press", title = "Open the console in the pane again" })
 		table.insert(rows, U.div("ar-ask-nav", { show, jump }, "nav"))
 	else
 		table.insert(rows, jump)
@@ -934,7 +934,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			local group = Model.answer_input_group(ctx.ui, agent)
 			table.insert(rows, if group ~= nil then U.div("ar-ask", { open }, "g" .. group) else open)
 			table.insert(rows, U.button("back", "Back to the options", if answer == nil then "answer-back=" .. agent.pane else nil, {
-				class = if answer ~= nil then "is-off" else nil,
+				class = if answer ~= nil then "is-off" else "ar-press",
 			}))
 		else
 			local picked = if live.multi then checks_of(ctx, agent, dialog, live) else live.picked
@@ -961,7 +961,7 @@ local function live_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			end
 			if live.key ~= nil and live.notice ~= nil then
 				table.insert(rows, U.text("ar-card-note", live.notice, "notice"))
-				table.insert(rows, U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { title = "Go to the agent's pane" }))
+				table.insert(rows, U.button("pane", "Answer in its pane", "jump=" .. agent.pane, { class = "ar-press", title = "Go to the agent's pane" }))
 			end
 			local go = if live.multi then go_button(ctx, agent, live.submit or "next", answer) else nil
 			local nav = nav_row(ctx, agent, live, answer, go)
@@ -1224,7 +1224,7 @@ function Card.tool_summary(tool: C.Tool): (string, string)
 end
 
 -- Builders shared with the working card's stream and plan hovercard.
-local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summary }
+local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summary, owed = function(ctx, panes) return Card.owed(ctx, panes) end }
 
 -- How a working agent takes the text (C.Mode), after its send (user,
 -- 2026-11-04: "after send present an option with omp's different injection
@@ -1248,7 +1248,7 @@ local function mode_row(agent: C.Agent): any
 		if choice.mode ~= "interrupt" and not Model.has_composer(agent) then continue end
 		table.insert(kids, U.el("button", {
 			key = choice.mode,
-			class = "ar-btn" .. (if choice.mode == "steer" then " is-on" elseif choice.mode == "interrupt" then " is-danger" else ""),
+			class = "ar-btn ar-press" .. (if choice.mode == "steer" then " is-on" elseif choice.mode == "interrupt" then " is-danger" else ""),
 			title = choice.title,
 			actions = { click = string.format("send=%d:%s", agent.pane, choice.mode) },
 		}, { U.icon(choice.icon), U.text("ar-btn-l", choice.label, "l") }))
@@ -1475,7 +1475,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 				send_class ..= " is-danger"
 			end
 		end
-		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class))
+		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class .. (if send_act ~= nil then " ar-press" else "")))
 	else
 		-- The empty field's slot holds stop while the agent works. It comes
 		-- before a sent arrow, so the arrow flies off over it.
@@ -1534,7 +1534,7 @@ end
 local function undrawn_area(agent: C.Agent): any
 	return U.div("ar-undrawn", {
 		U.text("ar-card-note", "Tern stopped drawing this agent, so its pane looks blank. A restart resumes its session in its pane.", "why"),
-		U.button("restart", "Restart", "restart=" .. agent.pane, { class = "is-primary", caps = Card.key("restart", "cards") }),
+		U.button("restart", "Restart", "restart=" .. agent.pane, { class = "is-primary ar-press", caps = Card.key("restart", "cards") }),
 	}, "undrawn")
 end
 
@@ -1581,7 +1581,7 @@ local function btw_box(ctx: C.ViewCtx, agent: C.Agent): any?
 			U.text("ar-btw-word", "No answer", "t"),
 		}))
 	end
-	table.insert(head, U.ibutton("close", "x", "Close this answer", "btw-dismiss=" .. record.id, "ar-btw-x"))
+	table.insert(head, U.ibutton("close", "x", "Close this answer", "btw-dismiss=" .. record.id, "ar-btw-x ar-press"))
 	local kids: { any } = { U.div("ar-btw-head", head, "head") }
 	local answer = record.answer
 	if record.error ~= nil and answer == "" then
@@ -1614,7 +1614,7 @@ local function rewind_row(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		if not Rewind.offer(ctx, agent) then return end
 		kids = {
 			U.text("ar-draft-text", "Rewound from the card", "t"),
-			U.ibutton("undo", "undo", "Undo the rewind", "rwp-undo=" .. agent.pane, "ar-after-drop"),
+			U.ibutton("undo", "undo", "Undo the rewind", "rwp-undo=" .. agent.pane, "ar-after-drop ar-press"),
 		}
 	else
 		kids = {
@@ -1622,7 +1622,7 @@ local function rewind_row(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 			U.text("ar-draft-text", U.sentence(rewind.words), "t"),
 		}
 		if rewind.bad then
-			table.insert(kids, U.ibutton("drop", "x", "Close", "rwp-undo-drop=" .. agent.pane, "ar-after-drop"))
+			table.insert(kids, U.ibutton("drop", "x", "Close", "rwp-undo-drop=" .. agent.pane, "ar-after-drop ar-press"))
 		end
 	end
 	table.insert(out, U.div("ar-queue ar-after-dialog", {
@@ -1655,7 +1655,7 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 				U.el("div", { class = "ar-draft-state is-pending", key = "after" }, {
 					U.wait_glyph("clock", label, "g"),
 					U.text("ar-draft-text", label, "t"),
-					U.ibutton("drop", "x", "Do not run it", "after-dialog-drop=" .. agent.pane, "ar-after-drop"),
+					U.ibutton("drop", "x", "Do not run it", "after-dialog-drop=" .. agent.pane, "ar-after-drop ar-press"),
 				}),
 			}, "afterdlg"))
 		end
@@ -2217,8 +2217,8 @@ local function parked_open(ctx: C.ViewCtx, agent: C.Agent): any
 		table.insert(lines, U.text("ar-fl-where", C.project_label(ctx.settings, agent.project) .. (if agent.project ~= "" and agent.cwd ~= "" then " · " else "") .. agent.cwd, "where"))
 	end
 	table.insert(lines, U.div("ar-fl-acts", {
-		U.button("bring", "Bring back", "unpark=" .. agent.pane, { class = "is-primary", caps = Card.key("unpark", "cards") }),
-		U.button("close", "Close", "sheet-close=" .. agent.pane, { caps = Card.key("sheet-close", "cards") }),
+		U.button("bring", "Bring back", "unpark=" .. agent.pane, { class = "is-primary ar-press", caps = Card.key("unpark", "cards") }),
+		U.button("close", "Close", "sheet-close=" .. agent.pane, { class = "ar-press", caps = Card.key("sheet-close", "cards") }),
 	}, "acts"))
 	return U.div("ar-fl-body", lines, "parked")
 end
@@ -2314,17 +2314,18 @@ end
 -- draws no text, or the box is where a new one opens (lib/v_history.luau
 -- `kept`).
 function Card.kept_box(ctx: C.ViewCtx, agent: C.Agent, detail: C.Detail, key: string): any?
+	local History = require("./v_history")
+	local whole = History.kept(ctx, agent, nil)
+	if whole == false then return nil end
 	local text_ctx, text = text_of(ctx, agent, detail)
 	if #text == 0 then return nil end
 	local child = body_area(agent, text)
 	child.p.key = key
 	local typing = ctx.ui.search_open == true or ctx.ui.editing ~= nil
 	if typing then keep_stream(child) end
-	local whole = require("./v_history").kept(ctx, agent, child)
-	if whole == false then return nil end
-	if whole == nil then Prompt.decorate(text_ctx, agent, child) end
+	if whole then History.kept(ctx, agent, child) else Prompt.decorate(text_ctx, agent, child) end
 	local box = text_box(child, typing, nil)
-	if whole then require("./v_history").boxed(ctx, agent, box) end
+	if whole then History.boxed(ctx, agent, box) end
 	box.p.hidden = true
 	-- Tern's copy takes hidden nodes too, but a node other than an `el` that
 	-- has a `text` as that text alone (view/acts.rs copy_text, Tern 1.0.2). A
@@ -2759,10 +2760,10 @@ function Card.background(ctx: C.ViewCtx, row: C.Background): any
 		table.insert(trail, U.text("ar-card-time", Model.age(math.max(0, ctx.now - row.since)), "time"))
 	end
 	if row.needs then
-		table.insert(trail, U.ibutton("done", "check", "Dismiss until its next turn", "bg-done=" .. pane, "ar-card-x"))
+		table.insert(trail, U.ibutton("done", "check", "Dismiss until its next turn", "bg-done=" .. pane, "ar-card-x ar-press"))
 	end
-	table.insert(trail, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x"))
-	table.insert(trail, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close"))
+	table.insert(trail, U.ibutton("bring", "log-in", "Bring here (closes it there, resumes it in a new tab here)", "bg-here=" .. pane, "ar-card-x ar-press"))
+	table.insert(trail, U.ibutton("close", "x", "Close (ends its program)", "bg-close=" .. pane, "ar-card-x is-close ar-press"))
 	local children: { any } = {
 		Card.head_row({ key = "main", class = "ar-card-main is-row", actions = { click = "bg-here=" .. pane } }, U.text("ar-card-title", row.title, "title"), if row.window == "" then "1" else row.window, {
 			U.lamp(if row.needs then "needs" elseif row.working then "working" else "idle"),

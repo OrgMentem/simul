@@ -89,11 +89,13 @@ export type St = {
 	-- sides as you come near them (`upto` nil: to the end). `waits`: some are on
 	-- their way; `room`: down to this one, with a line of room for them.
 	first: number, upto: number?, waits: boolean, room: number?, more: boolean?, joined: boolean?,
-	back: { first: number, height: number }?, -- the text before the last backward join
+	back: { first: number, height: number }?, -- the text before the last backward join; same first: trimmed back to it
 	opener: number?, -- estimated height of what the newest turn has over its place of rest: the original prompt above your answers, or the work above a question
 	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
+	older: boolean?, -- the last report showed a move toward older turns
 	dir: number, begun: number, quick: boolean?, stepped: number?, -- a step's motion
 	at: number?, -- the turn a step went to, until you scroll
+	arrow: { box: string, client: number, gen: number, up: boolean, first: number }?, -- the drawing still sending taps to this step
 	land: boolean?, -- one inner scroll: true pending, false sent, nil released
 	at_end: number?, rest: number?, from_end: number?, -- how far that turn, the place of rest and you are from the text's end
 	content: number?, grew: string?, -- its height, and what changed it, when not the newest turn: "over" or "under" what you read
@@ -644,24 +646,26 @@ end
 
 local function seg(key: string, icon: string?, words: string?, title: string, act: string?, class: string?): any
 	return U.el("button", {
-		key = key, class = "ar-s-seg ar-hist-seg" .. (class or "") .. (if act == nil then " is-off" else ""), title = title,
+		key = key, class = "ar-s-seg ar-hist-seg" .. (class or "") .. (if act == nil then " is-off" else " ar-press"), title = title,
 		attrs = { ["aria-label"] = title }, actions = if act ~= nil then { click = act } else nil,
 	}, { if icon ~= nil then U.icon(icon) else nil, if words ~= nil then U.text("ar-s-seg-n", words, "n") else nil })
 end
 
 -- The pill for turn `g`; `up` and `down`: where its arrows go. The stepper is
 -- last, in the corner, so it keeps its place when a rewind drops the other.
-local function pill(st: St, pane: number, g: number, up: number?, down: number?, newest: boolean?): any
+local function pill(st: St, pane: number, box: string?, g: number, up: number?, down: number?, newest: boolean?): any
 	local kids: { any } = {}
+	-- Cached turns take the box from the event path, so their pills survive a step.
+	local arrow = "hist-arrow=" .. pane .. ":" .. (box or "") .. ":"
 	if newest then table.insert(kids, seg("new", nil, "Newest", "Back to your newest turn", "hist-new=" .. pane)) end
-	table.insert(kids, seg("up", "chev-up", nil, "Your turn before", if up ~= nil and up >= 1 then "hist-to=" .. pane .. ":" .. up else nil, " is-step"))
+	table.insert(kids, seg("up", "chev-up", nil, "Your turn before", if up ~= nil and up >= 1 then arrow .. "up:" .. up else nil, " is-step"))
 	table.insert(kids, seg("num", nil, g .. "/" .. total_of(st), "All your turns", "hist-list=" .. pane .. ":" .. g, " is-num" .. (if st.list then " is-on" else "")))
-	table.insert(kids, seg("down", "chev", nil, "Your turn after", if down ~= nil then "hist-to=" .. pane .. ":" .. down else nil, " is-step"))
+	table.insert(kids, seg("down", "chev", nil, "Your turn after", if down ~= nil then arrow .. "down:" .. down else nil, " is-step"))
 	return U.div("ar-s-pill ar-hist-pill", kids, "pill")
 end
 -- The pill of an old turn, or of the newest one while it runs.
 local function turn_pill(st: St, pane: number, g: number, up: number): any
-	return pill(st, pane, g, up, if g < total_of(st) then g + 1 else nil, true)
+	return pill(st, pane, nil, g, up, if g < total_of(st) then g + 1 else nil, true)
 end
 
 -- A rewind ---------------------------------------------------------------------------------
@@ -784,6 +788,7 @@ end
 local KIT: any = {
 	todo_nodes = function(): any return nil end,
 	tool_summary = function(tool: any): (string, string) return (require("./v_card") :: any).tool_summary(tool) end,
+	owed = function(): any return nil end,
 }
 
 -- While you type, a press in the text keeps your field (lib/v_card.luau
@@ -1361,7 +1366,7 @@ local function since(ctx: C.ViewCtx, st: St, agent: C.Agent, nodes: { any }): (a
 		into = reply
 		table.insert(parts, U.div("ar-hist-since" .. (if i == #list then " is-end" else "") .. (if turn.live then " is-now" else ""), reply, "s" .. turn.n))
 	end
-	if st.cut == nil then table.insert(into, U.div("ar-hist-hold is-back", { U.div("ar-hist-dock", { pill(st, pane, g, g) }, "d") }, "hb")) end
+	if st.cut == nil then table.insert(into, U.div("ar-hist-hold is-back", { U.div("ar-hist-dock", { pill(st, pane, st.box :: string, g, g) }, "d") }, "hb")) end
 	return U.div("ar-hist-lead", lead, "lead"), parts
 end
 
@@ -2252,12 +2257,14 @@ local function has_place(st: St): boolean
 	if st.asks or st.last_text == nil or st.runs then return false end
 	return st.began or st.away or next(st.open) ~= nil or off_rest(st)
 end
--- Whether `child` is that box now. Nil: this view draws no such card.
+-- Without a child, check the box before building its text. Only a drawn
+-- box keeps a place. Nil: this view draws no such card.
 function V.kept(ctx: C.ViewCtx, agent: C.Agent, child: any): boolean?
 	if not V.can(agent) then return nil end
 	local all = store(owner(ctx))
 	local st = all.cards[agent.pane]
 	if st == nil or st.session ~= session_of(agent) or not has_place(st) then return false end
+	if child == nil then return true end
 	all.kept[agent.pane] = all.renders
 	local text = st.last_text :: any
 	child.p.key, child.p.class, child.c = text.key, text.class, text.c
@@ -2346,6 +2353,7 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		local memory = (ctx :: any).scroll_memory
 		if st ~= nil and here and not (memory ~= nil and memory.replaced) then
 			-- It comes back from its kept box, where you left it.
+			st.arrow = nil
 			st.waits, st.room, st.more, st.dir, st.list, st.listed = false, nil, nil, 0, false, nil
 		else
 			-- Another turn took over the kept box: that is a new one too.
@@ -2383,6 +2391,7 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 	end
 	if on and st.cut == nil then
 		-- It opens in the text as it stands; only an item that may be out of view comes to the top.
+		st.arrow = nil
 		local own = st.own
 		local cut = st.want or place_of(if own ~= nil then own.turn.n else st.n, 1)
 		st.cut, st.cut_id = cut, st.want_id or id_at(st, cut)
@@ -2471,7 +2480,7 @@ function V.card(ctx: C.ViewCtx, agent: C.Agent, kids: { any }): { any }
 			local high = if class_has(node, "has-pill") then " is-up" else ""
 			local at_start = cut ~= nil and cut == place_of((group_at(st, g) or { turn = { n = st.n } } :: any).turn.n, 1)
 			local up = if cut ~= nil then (if at_start then g - 1 else g) elseif st.listed or (st.at ~= nil and st.at > g) then g else g - 1
-			table.insert(out, U.div("ar-s-box ar-hist-over" .. high, { pill(st, pane, g, up, if g < total_of(st) then g + 1 else nil, cut == nil and not over) }, "histover"))
+			table.insert(out, U.div("ar-s-box ar-hist-over" .. high, { pill(st, pane, st.box or key, g, up, if g < total_of(st) then g + 1 else nil, cut == nil and not over) }, "histover"))
 			if st.list then table.insert(out, popover(ctx, st, agent, high)) end
 		end
 	end
@@ -2515,8 +2524,12 @@ local function read_unit(st: St, h: Hands, id: string, read: Read)
 	if src.units ~= nil then done(src.units[id]) else History.unit(src, id, h.reader, done) end
 end
 
+-- Tern reports only at rest. Leave room for another flick on a short screen.
 local function near_start(st: St): boolean
-	return st.first > 1 and st.top ~= nil and st.high ~= nil and st.top < 3 * st.high
+	if st.first <= 1 or st.top == nil or st.high == nil then return false end
+	local near = 3 * st.high
+	local trimmed = st.back ~= nil and st.back.first == st.first
+	return st.top < (if st.joined and st.older and not trimmed then math.max(near, 4096) else near)
 end
 
 local function near_end(st: St): boolean
@@ -2626,11 +2639,11 @@ function V.after(h: Hands, path: string?, body: any)
 		-- No report: a busy Mac lost it, or you still scroll.
 		tern.timer(900, function() if n < 20 and not over() and st.room ~= nil then ask(n + 1) end end)
 	end
-	-- (A step's motion ends first.)
-	tern.timer(if not st.joined and st.dir ~= 0 then 220 else 60, function()
+	-- Only the first join waits for the card to open or the step to finish.
+	tern.timer(if st.joined then 0 elseif st.dir ~= 0 then 220 else 60, function()
 		if over() then return end
 		st.more = nil
-		-- Reading on must not also add a page above the reader.
+		-- Another report may have changed the direction or the distance.
 		local above = if st.joined then near_start(st) else behind
 		local below = if st.joined then near_end(st) else st.upto ~= nil
 		if not above and not below then st.waits = false; return end
@@ -2761,6 +2774,13 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 		if st.grew == nil and st.rest ~= nil then st.rest += more end
 	end
 	local resized = height ~= st.content or reflow or st.grew ~= nil
+	-- A prepend or trim moves the offset and the end by the same amount.
+	-- On opening, the spacer measured the distance from rest to the end.
+	-- Tern rounds the two measurements separately.
+	local before = if st.content == nil and st.top ~= nil and not st.began and st.back == nil then st.rest
+		elseif st.grew == "over" and st.reported ~= st.first and height ~= st.content then st.from_end else nil
+	st.older = if not resized then st.top ~= nil and top < st.top
+		else not reflow and before ~= nil and height - top > before + 1
 	st.top, st.high, st.from_end, st.content, st.grew, st.reported = top, high, height - top, height, nil, st.first
 	st.counted, st.stays = layout_of(st), nil
 	-- The bottom of a partial page is not the end. Do not follow the
@@ -2788,11 +2808,11 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	end
 	-- As the styles show the pill.
 	st.away = if st.at ~= nil then away_at(st, st.at) else st.upto ~= nil or (st.from_end :: number) > (if st.pin then high else st.rest or high) + (if st.runs then 40 else 90)
-	-- The old prefix can go once we are well inside the measured text
-	-- below it. Keep the same box and turn keys so the reader stays put.
+	-- Leave four screens after trimming. Keep the boundary until the next
+	-- join so a short drag cannot reload a page we would trim again.
 	local back = st.back
-	if back ~= nil and top >= TRIM_AT and height - top + 4 * high < back.height and not st.waits and st.cut == nil then
-		st.first, st.back, st.grew, st.more = back.first, nil, "over", nil
+	if back ~= nil and st.first < back.first and top >= TRIM_AT and height - top + 4 * high < back.height and not st.waits and st.cut == nil then
+		st.first, st.grew, st.more = back.first, "over", nil
 		return true, true
 	end
 	local seeking = st.goal ~= nil
@@ -2845,6 +2865,11 @@ end
 local function leave_question(h: Hands)
 	local agent = h.agent
 	if agent ~= nil and h.ui.editing == agent.pane and Model.answer_field(h.ui, agent) then h.perform("leave-editor", "") end
+end
+
+local function next_turn(st: St, g: number, start: boolean, up: boolean): number
+	if up then return if start then math.ceil(g) - 1 else math.floor(g) end
+	return if g >= total_of(st) then g + 0.5 else math.floor(g) + 1
 end
 
 -- Goes to your turn `g` (a half more: to what agents sent after it), or moves the
@@ -2954,8 +2979,41 @@ end
 
 -- Acts ------------------------------------------------------------------------------------------------------
 
+local function source_box(id: string?): string?
+	return string.match(id or "", "^.*%.([^.]+)%.inner%.")
+end
+
+-- Each window knows which pill is in view. Take its first target literally.
+-- Until it shows the new box, count further taps from the last step instead.
+local function arrow(st: St, h: Hands, agent: C.Agent, rest: string, client: number?, id: string?)
+	local source, dir, text = string.match(rest, "^([^:]*):(%a+):(%d+)$")
+	local box = if source == "" then source_box(id) else source
+	local first = tonumber(text)
+	if box == nil or (dir ~= "up" and dir ~= "down") or first == nil then return end
+	local prev, up, g = st.arrow, dir == "up", first
+	if st.session ~= session_of(agent) then return end
+	if box ~= st.box then
+		if prev == nil or prev.box ~= box or prev.client ~= client or prev.gen ~= st.gen then return end
+		-- A placement report keeps `at`; a drag away releases it. A flick
+		-- to the very top can overtake even the first placement report.
+		if st.top ~= nil and (st.at == nil or (st.first < st.from and st.top <= 24)) then
+			st.arrow = nil
+			return
+		end
+		if prev.up == up and prev.first ~= first then return end
+		-- Reversing undoes one step, then starts a run in the other direction.
+		g = next_turn(st, st.from, true, up)
+		if g < 1 or g > total_of(st) + (if #st.side > 0 then 0.5 else 0) then return end
+	end
+	st.arrow = nil
+	go(st, h, g)
+	if client ~= nil and st.session ~= nil and st.cut == nil then
+		st.arrow = { box = box, client = client, gen = st.gen, up = up, first = first }
+	end
+end
+
 -- `hist-<what>=<pane>[:<rest>]`.
-function V.act(act: string, value: string?, n: number?, h: Hands)
+function V.act(act: string, value: string?, n: number?, h: Hands, client: number?, id: string?)
 	local agent = h.agent
 	if agent == nil then return end
 	-- Nothing acts behind a sheet or a page; the rewind is this card's own.
@@ -2965,9 +3023,12 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 	local pane, rest = string.match(value or tostring(agent.pane), "^(%d+):?(.*)$")
 	if pane == nil or rest == nil or tonumber(pane) ~= agent.pane then return end
 	local st = store(h.ui).cards[agent.pane]
-	if st ~= nil then give_up(st) end
+	if st ~= nil then
+		give_up(st)
+		if act ~= "hist-arrow" then st.arrow = nil end
+	end
 	-- The mark stays where it is while its rewind is on its way.
-	if st ~= nil and st.cut ~= nil and sheet ~= nil and sheet.going ~= nil and (act == "hist-rewind" or act == "hist-cut" or act == "hist-to" or act == "hist-prompt") then return end
+	if st ~= nil and st.cut ~= nil and sheet ~= nil and sheet.going ~= nil and (act == "hist-rewind" or act == "hist-cut" or act == "hist-to" or act == "hist-prompt" or act == "hist-arrow") then return end
 	-- (After one, what it took out is there to read only.)
 	if st ~= nil and st.held ~= nil and act ~= "hist-step" and act ~= "hist-new" then return end
 	if act == "hist-rewind" then
@@ -3000,8 +3061,16 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 		else
 			st.grew = if g >= st.from then "under" else "over"
 		end
+	elseif act == "hist-arrow" then
+		arrow(st, h, agent, rest, client, id)
 	elseif act == "hist-to" or act == "hist-prompt" then
 		local g = tonumber(rest) or 1
+		-- A list pick or a fresh tap can put the same turn back at the top
+		-- before the drag reports. Only discard a repeat from the old box.
+		if act == "hist-prompt" and st.at == g and st.strip ~= nil then
+			local source = source_box(id)
+			if source ~= nil and source ~= st.box then return end
+		end
 		local strip = if act == "hist-prompt" then keep_strip(st) else nil
 		-- A tap from the previous box can arrive after a step.
 		if strip ~= nil and (g < strip.first or g > strip.last) then return end
@@ -3009,8 +3078,7 @@ function V.act(act: string, value: string?, n: number?, h: Hands)
 	elseif act == "hist-step" then
 		if total_of(st) == 1 and #st.side == 0 then return end
 		local g, start = current(st)
-		if (n or 1) < 0 then go(st, h, if start then math.ceil(g) - 1 else math.floor(g))
-		else go(st, h, if g >= total_of(st) then g + 0.5 else math.floor(g) + 1) end
+		go(st, h, next_turn(st, g, start, (n or 1) < 0))
 	elseif act == "hist-since" then
 		go(st, h, total_of(st) + 0.5)
 	elseif act == "hist-new" then
@@ -3065,8 +3133,7 @@ local function reader(roster: any): History.Hands
 				if late then (st :: St).grew = if (st :: St).upto ~= nil then "under" else "over" end
 				draw_again(roster)
 			end,
-			-- As the roster's own acts do (lib/jump.luau).
-			wake = function() pcall(function() roster.cx:open(C.act_url(roster.pane)) end) end,
+			wake = function() require("./jump").wake_window(roster) end,
 		}
 		roster.history_reader = have_it
 	end

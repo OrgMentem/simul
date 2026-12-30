@@ -326,11 +326,11 @@ function RC.bar(sheet: any, agent: C.Agent): any
 	local again = data == nil and x.error ~= nil and x.req == nil
 	local ready = data ~= nil and x.to ~= nil and x.req == nil and not going
 	return U.div("ar-rwc-bar", {
-		U.button("cancel", "Cancel", "rwp-cancel", { class = "ar-rwc-quiet" }),
-		U.button("full", "Every step", if agent.sleep ~= "asleep" then "rwp-full" else nil, { class = "ar-rwc-quiet" }),
+		U.button("cancel", "Cancel", "rwp-cancel", { class = if going then "ar-rwc-quiet" else "ar-rwc-quiet ar-press" }),
+		U.button("full", "Every step", if agent.sleep ~= "asleep" then "rwp-full" else nil, { class = if agent.sleep ~= "asleep" then "ar-rwc-quiet ar-press" else "ar-rwc-quiet" }),
 		U.el("button", {
 			key = "go",
-			class = "ar-btn is-primary ar-rwc-go" .. (if going then " is-flying" elseif not ready and not again then " is-off" else ""),
+			class = "ar-btn is-primary ar-rwc-go" .. (if going then " is-flying" elseif not ready and not again then " is-off" else " ar-press"),
 			title = if again then "Read the session again" elseif going then "Rewinding" elseif not ready then "Reading the session" else "Rewind to before the marked message",
 			actions = if again then { click = "rwp-retry" } elseif ready then { click = "rwp-go" } else nil,
 		}, { U.icon("rewind"), U.text("ar-btn-l", if again then "Try again" else "Rewind here", "l") }),

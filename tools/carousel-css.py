@@ -36,11 +36,18 @@ the roll ends at the card's own static transform.
 # --_e    --cs-from-transform     roll start transform
 # --_h    --ar-head               card header fill
 # --_ip   --cs-idle-peek          idle scroll reveal inset
+# --_n1   --cs-nudge-1            a stack's nudge at each level: 1
+# --_n2   --cs-nudge-2            2
+# --_n3   --cs-nudge-3            3
+# --_nf   --cs-from-nudge         roll start nudge
+# --_no   --cs-nudge              a card's own nudge
 # --_o    --ar-scroll-fade        lane bottom fade mask
 # --_ps   --cs-position           header positioning mode
 # --_r    --ar-tall-h             short-layout card body cap
 # --_s    --cs-fade               lane fade mask
+# --_sf   --cs-from-scale         roll start scale
 # --_sm   --cs-scroll-max         card scroll height cap
+# --_so   --cs-scale              a card's own scale
 # --_t    --cs-first              first open card height
 # --_tf   --cs-text-flex          card text flex
 # --_tm   --cs-text-min           card text minimum height
@@ -80,19 +87,18 @@ SCALE = ["1", "0.955", "0.91", "0.87"]
 # it difficult to read the headers of cards far from the active card";
 # 72/50/35 % before).
 SIDE_OPACITY = "0.85"
-PLACES = ["o0", "a1", "a2", "a3", "b1", "b2", "b3"]
 MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
-# Each kind of stack and its nudge toward the open card by level (px). Cards of
+# Each kind of stack, its cards and their nudge toward the open card by level (px). Cards of
 # the needs-you and working lanes sit 8 px apart and are 36 px or taller; idle
 # rows (32 px, 36 on the phone) sit 2 px apart, and a 4 px nudge drew the row
 # next to the open card 1.3 px over it, so no scaled row reaches a neighbour
 # with 2/5/9 (n1: 2 - 0.72 < 2; n2: 5 - 1.44 < 2 + 2 + 0.72; n3: 9 - 2.08 <
 # 2 + 5 + 1.44). A project card's lines are 1/3/6.
 STACKS = [
-    ("card", ".ar-lane", ".ar-card", [0, 4, 10, 18]),
+    (".ar-lane", ".ar-card", [0, 4, 10, 18]),
     # Idle rows (one line each, 2 px apart).
-    ("idle", ".ar-lane.is-idle", ".ar-card", [0, 2, 5, 9]),
-    ("line", ".ar-pbox", "", [0, 1, 3, 6]),
+    (".ar-lane.is-idle", ".ar-card", [0, 2, 5, 9]),
+    (".ar-pbox", "", [0, 1, 3, 6]),
 ]
 # One class choice per :is() keeps the specificity of the expanded selectors
 # without repeating the full card path for every side and each layout.
@@ -344,27 +350,26 @@ def media(query, note, body):
     return f"/* {note} */\n@media ({query}) {{\n{body}\n}}"
 
 
-def transform(place, nudge):
-    lv = int(place[1])
-    t = nudge[lv] if place[0] == "a" else -nudge[lv]
-    return f"translateY({t}px) scale({SCALE[lv]})"
+def place(nudge, scale, above):
+    y = f"var({nudge})" if above else f"calc(var({nudge}) * -1)"
+    return f"translateY({y}) scale(var({scale}))"
 
 
 def distances():
-    out = []
-    for _, stack, item, nudge in STACKS:
-        scope = f"& {stack} {item}" if item else f"& {stack}"
-        anchor = "&" if item else "& "
-        level = f"{anchor}:is(.cs-n1,.cs-n2,.cs-n3)"
-        visible = f"{level}.cs-above,\n{level}.cs-below"
-        opacity = f"var(--_p, {SIDE_OPACITY})" if item else SIDE_OPACITY
-        levels = [rule(visible, f"opacity: {opacity};")]
-        for place in PLACES[1:]:
-            t = transform(place, nudge)
-            side = "above" if place[0] == "a" else "below"
-            levels.append(rule(f"{anchor}.cs-n{place[1]}.cs-{side}", f"transform: {t};"))
-        out.append(rule(scope, "\n".join(levels)))
-    return rule(R, "\n".join(out))
+    """Each stack names its nudges, each level takes its own, and one rule per
+    side draws them. The rules that draw keep a selector per stack: a lit card
+    (arrival.css) is as strong as a lane's rule and weaker than the idle lane's."""
+    out = [rule(stack, "\n".join(f"--_n{lv}: {px}px;" for lv, px in enumerate(nudge) if lv))
+           for stack, _, nudge in STACKS]
+    for lv in (1, 2, 3):
+        out.append(rule(f".cs-n{lv}", f"--_no: var(--_n{lv});\n--_so: {SCALE[lv]};"))
+    draw = []
+    for side in ("above", "below"):
+        sel = ",\n".join(f"& {stack} {item}.cs.cs-{side}" for stack, item, _ in STACKS)
+        draw.append(rule(sel, f"opacity: var(--_p, {SIDE_OPACITY});\n"
+                         f"transform: {place('--_no', '--_so', side == 'above')};"))
+    out.append(rule(R, "\n".join(draw)))
+    return "\n".join(out)
 
 
 # The slot of a header and its gap (px): what `translate` moves a card by
@@ -380,22 +385,20 @@ ROLL_FRAMES = {
 
 
 def rolls():
+    # Where a roll starts: its level's nudge and scale, on its side. The
+    # doubled `.cs` puts each animation over the ones a card has at rest.
     out, frames, speeds = [], [], []
     tags = ":is(.cs-roll-a,.cs-roll-b)"
-    side_places = ",".join(".cs-from-" + p for p in PLACES[1:])
-    places = f":is(.cs-from-o0,{side_places})"
-    for kind, stack, item, nudge in STACKS:
-        scope = f"& {stack} {item}.cs"
-        group = "line" if kind == "line" else "lane"
-        animations = [
-            rule(f"&.cs-from-o0{tags}", "--_d: 1;\n--_e: none;"),
-            rule(f"&:is({side_places}){tags}", f"--_d: {SIDE_OPACITY};"),
-        ]
-        for place in PLACES[1:]:
-            animations.append(rule(f"&.cs-from-{place}{tags}", f"--_e: {transform(place, nudge)};"))
-        for tag, frame in zip("ab", ROLL_FRAMES[group]):
-            animations.append(rule(f"&{places}.cs-roll-{tag}", f"animation: {frame} {EASE};"))
-        out.append(rule(scope, "\n".join(animations)))
+    starts = [rule(".cs-from-o0", "--_d: 1;\n--_e: none;")]
+    for lv in (1, 2, 3):
+        starts.append(rule(f":is(.cs-from-a{lv},.cs-from-b{lv})", f"--_nf: var(--_n{lv});\n--_sf: {SCALE[lv]};"))
+    for side in "ab":
+        starts.append(rule(":is(" + ",".join(f".cs-from-{side}{lv}" for lv in (1, 2, 3)) + ")",
+                           f"--_d: {SIDE_OPACITY};\n--_e: {place('--_nf', '--_sf', side == 'a')};"))
+    for group, scope in (("lane", "& .ar-lane .ar-card.cs"), ("line", "& .ar-pbox .cs")):
+        out.append(rule(scope, "\n".join(
+            rule(f"&.cs.cs-roll-{tag}", f"animation: {frame} {EASE};")
+            for tag, frame in zip("ab", ROLL_FRAMES[group]))))
         # Keep the speed overrides after all roll rules, at the same specificity.
         speeds.append(rule(scope, "\n".join(
             rule(f"&.cs-q{q}{tags}", f"animation-duration: {ms}ms;")
@@ -414,7 +417,7 @@ def rolls():
     # until the roll's classes go.
     reply = ",\n".join(f"& .ar-reply{sub}" for sub in ("", " .sf-editor", " button", " .sf-act"))
     no_taps = rule(f"& .ar-lane .ar-card.cs-n0{tags}", rule(reply, "pointer-events: none;"))
-    return "\n".join([rule(R, "\n".join(out)), *frames, rule(R, "\n".join([*speeds, no_taps]))])
+    return "\n".join([*starts, rule(R, "\n".join(out)), *frames, rule(R, "\n".join([*speeds, no_taps]))])
 
 
 def travel():

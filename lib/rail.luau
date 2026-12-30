@@ -132,7 +132,7 @@ local function pip_node(ctx: C.ViewCtx, pip: Pip, tiers: string): any
 	end
 	return U.el("button", {
 		key = "s" .. pip.pane,
-		class = class,
+		class = if pip.open then class else class .. " ar-press",
 		title = pip.title,
 		attrs = { ["aria-label"] = pip.title, ["aria-pressed"] = tostring(pip.open) },
 		actions = if pip.open then nil else { click = "head=" .. pip.pane },

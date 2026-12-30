@@ -87,6 +87,7 @@ function Jump.cli_pane(pane: number): string?
 	return string.format("%.0f%06.0f", block * 4294 + low // 1e6, low % 1e6)
 end
 
+local unsupported = false -- said once
 -- A successful `tern focus` has already sent the jump to every client.
 -- Clear just that request from future reconnects. A cleanup failure cannot
 -- undo the jump and must not cancel the way back after a message.
@@ -95,6 +96,9 @@ function Jump.clear_reveal(api: any, id: string, window: string)
 	local started = pcall(api.process.run, args, { timeout_ms = 5000 }, function(result: any)
 		if result.status ~= 0 then
 			api.log.warn("simul: Tern may repeat the pane jump on reconnect")
+		elseif not unsupported and string.match(result.stdout or "", "^unsupported") ~= nil then
+			unsupported = true
+			api.log.warn("simul: this Tern's version is new to the pane jump cleanup (tools/clear-reveal.ts); a reconnect may repeat the jump")
 		end
 	end)
 	if not started then
@@ -130,19 +134,36 @@ function Jump.follow(api: any, pane: number, window: string, failed: (why: strin
 	end
 end
 
--- A `tern.route.link` handler: it claims the jump links and calls `show`, and
--- the action links (`Contracts.act_url`) and calls `act` with the roster pane;
--- any other URL goes on to Tern. Without `act` (the phone, which handles no
--- outbox) an action link is claimed and dropped: the home window's action
--- loop handles that outbox. A `show` that raises toasts its message; an `act`
--- that raises is left to `act` (the loop tries again).
-function Jump.route(show: (cx: any, pane: number, session: number?) -> (), act: ((cx: any, roster: number) -> ())?): (link: any, cx: any) -> any
+local function open_act(cx: BlockCx, pane: number, window: string?, remote: boolean)
+	local url = C.act_url(pane, remote)
+	if window == nil then
+		cx:open(url)
+	else
+		cx:open(url, { window = C.window_arg(window) })
+	end
+end
+
+-- Unlike a jump, a wake must reach the owner, not the client that tapped.
+-- A record for another window wakes that owner too. Each window still
+-- checks its own records every second if the hint does not reach it.
+function Jump.wake_window(roster: { cx: BlockCx, pane: number, list: C.List? }, other: string?)
+	local home = if roster.list ~= nil then roster.list.window else nil
+	pcall(open_act, roster.cx, roster.pane, home, false)
+	if other ~= nil and other ~= home then
+		pcall(open_act, roster.cx, roster.pane, other, true)
+	end
+end
+
+-- A `tern.route.link` handler: claim the jumps and action hints. The phone
+-- has no `act` and drops the hint. A failed jump toasts its message; the
+-- action loop tries a failed act again.
+function Jump.route(show: (cx: any, pane: number, session: number?) -> (), act: ((cx: any, roster: number, remote: boolean) -> ())?): (link: any, cx: any) -> any
 	return function(link: any, cx: any): any
 		if require("./glimpse").open(link, cx) then return { handled = true } end
-		local roster = C.parse_act(link.url)
+		local roster, remote = C.parse_act(link.url)
 		if roster ~= nil then
 			if act ~= nil then
-				pcall(act, cx, roster)
+				pcall(act, cx, roster, remote)
 			end
 			return { handled = true }
 		end

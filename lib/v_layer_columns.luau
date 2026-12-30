@@ -11,9 +11,10 @@
 -- under the name; every line of the card has the same columns, so they
 -- all do.
 --
--- Tern's `el` has no inline style, so a width is a class (layers.css):
--- `ar-lc-w<n>` is n × 4 px, `ar-lc-m<n>` a flex basis of n × 8 px. The
--- widths come from character counts, not measured text.
+-- Widths are numbers for layers.css (Contracts.digits): `ar-lc-w` counts
+-- 4 px, a row's flex basis 8 px. They come from character counts, not
+-- measured text.
+local C = require("./contracts")
 local Facts = require("./facts")
 local LayerViews = require("./layer_views")
 local Shapes = require("./v_layer_shapes")
@@ -21,7 +22,7 @@ local U = require("./ui")
 
 local Columns = {}
 
--- `min`: the row's flex basis (`ar-lc-m<n>`): its fixed columns, FLEX_MIN
+-- `min`: the row's flex basis in 8 px: its fixed columns, FLEX_MIN
 -- for the text column, the trend and the gaps. Beside the name it needs
 -- that room; on a line of its own it may shrink (the text column first).
 export type Col = { id: string, w: number, right: boolean, flex: boolean }
@@ -29,12 +30,12 @@ export type Spec = { name_w: number, cols: { Col }, trend: boolean, min: number 
 
 local LANES: { [string]: boolean } = {}
 for _, id in LayerViews.LANES do LANES[id] = true end
-local MAX_W = 60 -- layers.css has ar-lc-w1 to ar-lc-w60 (240 px) and ar-lc-m1 to ar-lc-m60
+local MAX_W = 60 -- 240 px
 local FLEX_PX = 110
 local FLEX_MIN = 120
 local GAP = 10 -- layers.css `.ar-lc-row` gap
 local TREND_PX = 44 -- layers.css `.ar-lc-tr` width
-local NAME_MAX = 150 -- layers.css has ar-lc-x25 to ar-lc-x38 for the names over NAME_FIT
+local NAME_MAX = 150
 local NAME_FIT = 24 -- 96 px (layers.css `.ar-lc-n.is-fit` flex basis)
 local MAX_DOTS = 12 -- v_projects.luau dots_of
 
@@ -160,7 +161,7 @@ local function row(spec: Spec, col: Facts.Column, cell: Facts.Cell, bit_nodes: (
 				local part: Facts.Cell = { bits = g.bits, title = cell.title, tap = cell.tap, weight = 0, quiet = false, parts = cell.parts, vals = cell.vals }
 				nodes = bit_nodes(part)
 			end
-			local class = "ar-lc-s" .. (if c.flex then " is-flex" else " ar-lc-w" .. tostring(c.w)) .. (if c.right then " is-r" else "")
+			local class = "ar-lc-s" .. (if c.flex then " is-flex" else " ar-lc-w" .. C.digits(c.w)) .. (if c.right then " is-r" else "")
 			table.insert(kids, U.el("span", { class = class, key = "s" .. tostring(i) }, nodes))
 		end
 	end
@@ -169,7 +170,7 @@ local function row(spec: Spec, col: Facts.Column, cell: Facts.Cell, bit_nodes: (
 		local trend = if tc ~= nil and cell.vals ~= nil then Shapes.trend(cell.vals[tc.id], Shapes.max_of(col, tc.id), tc.label) else nil
 		table.insert(kids, U.el("span", { class = "ar-lc-tr", key = "tr" }, { trend }))
 	end
-	local node = U.div("ar-lbits ar-lc-row ar-lc-m" .. tostring(spec.min), kids, "bits")
+	local node = U.div("ar-lbits ar-lc-row" .. C.digits(spec.min), kids, "bits")
 	if cell.act ~= nil and cell.tap == nil then
 		node.p.actions = { click = cell.act }
 		node.p.class ..= " is-go" .. Shapes.mac(cell.act)
@@ -181,12 +182,12 @@ end
 -- wrapping box after the tile (node `body`), so a row that wraps starts
 -- under the name. A name column wider than NAME_FIT gives way first: it
 -- needs only NAME_FIT beside the row and grows to its width from the room
--- the row leaves (`is-fit`, `ar-lc-x<n>` a max width of n × 4 px), so a
+-- the row leaves (`is-fit`, its max width), so a
 -- line wraps only when NAME_FIT and the row do not fit (user, 2026-12-07:
 -- Forge's counts went under a long name on the phone).
 function Columns.body(spec: Spec, name: any, col: Facts.Column, cell: Facts.Cell, bit_nodes: (Facts.Cell) -> { any }): any
 	local fit = spec.name_w > NAME_FIT
-	name.p.class ..= " ar-lc-n " .. (if fit then "is-fit ar-lc-x" else "ar-lc-w") .. tostring(spec.name_w)
+	name.p.class ..= " ar-lc-n " .. (if fit then "is-fit" else "ar-lc-w") .. C.digits(spec.name_w)
 	return U.div("ar-lc-body", { name, row(spec, col, cell, bit_nodes) }, "body")
 end
 

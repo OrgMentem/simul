@@ -379,7 +379,7 @@ local function start_card(page: C.PageUi, probe: any, now: number): any
 				local look = PARTS[part.id] or PARTS.other
 				local weight = math.clamp(math.floor(part.tokens / total * 50 + 0.5), 1, 50)
 				table.insert(segs, U.el("span", {
-					key = part.id, class = "ar-pg-seg is-c" .. look.colour .. " ar-pg-g" .. weight, title = look.label .. " · " .. Probe.k(part.tokens),
+					key = part.id, class = "ar-pg-seg is-c" .. look.colour .. " ar-pg-g" .. C.digits(weight), title = look.label .. " · " .. Probe.k(part.tokens),
 				}))
 				table.insert(names, look.label .. " " .. Probe.k(part.tokens))
 			end

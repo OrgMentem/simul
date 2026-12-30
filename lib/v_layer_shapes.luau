@@ -346,7 +346,7 @@ end
 local function seg(key: string, class: string, n: number, hi: number): any?
 	local g = grow(n, hi)
 	if g == 0 then return nil end
-	return U.el("span", { key = key, class = "ar-lpart " .. class .. " ar-pg-g" .. tostring(g) })
+	return U.el("span", { key = key, class = "ar-lpart " .. class .. " ar-pg-g" .. C.digits(g) })
 end
 
 function Shapes.stacked(col: Facts.Column, c: C.LayerCol, vals: { [string]: any }, hi: number): any
@@ -518,8 +518,8 @@ local function bars_body(col: Facts.Column, lines: { Facts.Line }, by: { [string
 		if c.stack ~= nil then
 			table.insert(kids, Shapes.stacked(col, c, l.cell.vals or {}, hi))
 		else
-			local fill = if w > 0 then U.el("span", { class = "ar-bar-fill ar-pg-g" .. tostring(w) }) else nil
-			local rest = if w < 20 then U.el("span", { class = "ar-pg-g" .. tostring(20 - w) }) else nil
+			local fill = if w > 0 then U.el("span", { class = "ar-bar-fill ar-pg-g" .. C.digits(w) }) else nil
+			local rest = if w < 20 then U.el("span", { class = "ar-pg-g" .. C.digits(20 - w) }) else nil
 			table.insert(kids, U.el("span", { class = "ar-bar", key = "bar" }, if fill then { fill, rest } else { rest }))
 		end
 		table.insert(kids, U.text("ar-bar-v", if raw ~= nil then Shapes.text(c, v) else "", "v"))

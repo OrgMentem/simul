@@ -121,6 +121,8 @@ function Subagents.feed_rows(value: any): { C.Subagent }
 		local kind, name = Subagents.label(sub.path or sub.id or sub.name or sub.agent or "starting", agent)
 		table.insert(rows, {
 			name = name,
+			id = sub.id,
+			job = sub.job,
 			kind = kind,
 			path = sub.path,
 			state = if sub.state == "done" then "done" else "running",
@@ -131,6 +133,24 @@ function Subagents.feed_rows(value: any): { C.Subagent }
 		})
 	end
 	return rows
+end
+
+-- Whether `job` runs the subagent `sub` (a row of ours or of the feed). omp
+-- lists each `task` as a job too: the job's `agent`, else its own id, is the
+-- subagent's registry id, which names its file. A `/tan` job has an id of its
+-- own (`bg_2`), and a row with no session yet names its job.
+function Subagents.runs(job: C.Job, sub: any): boolean
+	if job.kind ~= "task" then return false end
+	local id = job.agent or job.id
+	return sub.id == id or sub.job == job.id or (sub.id == nil and sub.job == nil and sub.name == id)
+end
+
+-- The row of the subagent that `job` runs, if the list has it.
+function Subagents.of(subs: { any }?, job: C.Job): any?
+	for _, sub in subs or {} do
+		if Subagents.runs(job, sub) then return sub end
+	end
+	return nil
 end
 
 -- What the writer's lists leave out (omp/FEED.md §4.6, §4.7): its counts of
@@ -160,10 +180,8 @@ function Subagents.unlisted(subs: { C.Subagent }?, jobs: { C.Job }?, cut: C.SubC
 	if cut == nil then
 		return out
 	end
-	local names: { [string]: boolean } = {}
 	local live, orphans, other, running = 0, 0, 0, 0
 	for _, sub in subs or {} do
-		names[sub.name] = true
 		if sub.state == "running" then
 			live += 1
 		end
@@ -175,7 +193,7 @@ function Subagents.unlisted(subs: { C.Subagent }?, jobs: { C.Job }?, cut: C.SubC
 		running += 1
 		if job.kind ~= "task" then
 			other += 1
-		elseif not names[job.id] then
+		elseif Subagents.of(subs, job) == nil then
 			orphans += 1
 		end
 	end

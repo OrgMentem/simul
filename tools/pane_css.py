@@ -20,6 +20,7 @@ Where the condition goes in a selector (the roots carry the classes):
 - after a leading region (`.sf-region[data-surface=…]`, `.sf-region.sf-region`)
   it is the next ancestor: `.sf-region[…] :where(.pw-900) .ar-lane`;
 - anything else gets it as an ancestor: `:where(.pw-900) .ar-lane`.
+A run of rules that all start with that ancestor is nested in it.
 A rule none of these fit (Tern's own nodes outside the roots, a child
 combinator after the region, a nested `&` outside a region rule) has no copy.
 
@@ -218,6 +219,40 @@ def _depth(s, end):
     return depth
 
 
+def _nest(css, cond):
+    """The copy with each run of two or more rules under `cond ` written once,
+    the prefix over the run: the same selectors in the same order, fewer bytes."""
+    out, run, i, start = [], [], 0, 0
+
+    def flush():
+        if len(run) > 1:
+            body = "\n".join(", ".join("&" + s[len(cond):] for s in sels) + " " + block for sels, block in run)
+            out.append(f"{cond} {{\n{body}\n}}")
+        else:
+            out.extend(", ".join(sels) + " " + block for sels, block in run)
+        run.clear()
+
+    while i < len(css):
+        k = _skip(css, i)
+        if k != i:
+            i = k
+            continue
+        if css[i] == "{":
+            sels = [s.strip() for s in _split_top(css[start:i], ",")]
+            end = _close(css, i)
+            block = css[i : end + 1]
+            if all(s.startswith(cond + " ") for s in sels):
+                run.append((sels, block))
+            else:
+                flush()
+                out.append(", ".join(sels) + " " + block)
+            i = start = end + 1
+            continue
+        i += 1
+    flush()
+    return "\n".join(out)
+
+
 def _dedent(text):
     return re.sub(r"(?m)^\t", "", text)
 
@@ -243,13 +278,14 @@ def sync(css):
             continue
         end = _close(css, m.end() - 1)
         kept = []
-        moved = rules(css[m.end() : end], f":where(.pw-{w.group(1)})", kept)
+        cond = f":where(.pw-{w.group(1)})"
+        moved = rules(css[m.end() : end], cond, kept)
         if moved is None:
             missing.append(f"@media {q}: a nested at-rule")
             continue
         # Comments stay with the block; the copy is rules only.
         body = re.sub(r"/\*.*?\*/", "", _dedent(moved), flags=re.S)
-        body = "\n".join(line for line in body.split("\n") if line.strip())
+        body = _nest("\n".join(line for line in body.split("\n") if line.strip()), cond)
         out.append(css[i : end + 1])
         out.append("\n/* pane copy (tools/pane_css.py) */\n" + body + "\n/* end pane copy */\n\n")
         missing += [f"@media {q}: {k.strip()[:100]}" for k in kept]

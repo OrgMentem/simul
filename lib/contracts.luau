@@ -453,18 +453,22 @@ function Contracts.parse_jump(url: string): (number?, number?)
 	return tonumber(pane), if session ~= nil then tonumber(session) else nil
 end
 
--- The roster's wake-up after it stored a new outbox record: Tern hands this
--- link to the windows of the roster's pane (its home window), whose link route
--- handles the outbox at once (lib/jump.luau). The window's action loop still
--- looks every second, for a link a paused hook dropped.
-function Contracts.act_url(roster_pane: number): string
-	return "simul:act?roster=" .. tostring(roster_pane)
+-- A phone showing every window gets these hints too. Tern drops an
+-- unclaimed tern- link instead of asking the system to open it.
+function Contracts.act_url(roster_pane: number, remote: boolean?): string
+	local url = "tern-simul:act?roster=" .. tostring(roster_pane)
+	return if remote then url .. "&remote=1" else url
 end
 
--- The roster pane an action link names; nil for any other URL.
-function Contracts.parse_act(url: string): number?
-	local pane = string.match(url, "^simul:act%?roster=(%d+)$")
-	return if pane ~= nil then tonumber(pane) else nil
+-- The roster pane and whether this hint is for another window's agent.
+function Contracts.parse_act(url: string): (number?, boolean)
+	local pane = string.match(url, "^tern%-simul:act%?roster=(%d+)$")
+	if pane ~= nil then return tonumber(pane), false end
+	pane = string.match(url, "^tern%-simul:act%?roster=(%d+)&remote=1$")
+	if pane ~= nil then return tonumber(pane), true end
+	-- The window can reload before the block on a package change.
+	pane = string.match(url, "^simul:act%?roster=(%d+)$")
+	return if pane ~= nil then tonumber(pane) else nil, false
 end
 
 -- Limits ---------------------------------------------------------------------
@@ -609,6 +613,7 @@ Contracts.TIME = {
 	action_expiry_s = 600,
 	remote_making_s = 120, -- how long another window has to finish an action after its first `making` ack
 	receipt_poll_ms = 500,
+	receipt_early_ms = 350, -- one look after a send: the feed writer batches changes for 250 ms
 	settle_ms = 1000, -- a held text with no fresh feed waits this long at omp's prompt (roster.luau `send_stopped`)
 	feed_again_ms = 200, -- and reads a feed that says the turn still runs again after this
 	leave_ms = 200, -- the closed new-agent form slides down within this (new-agent.css `ar-a0`, 180 ms)
@@ -1187,9 +1192,10 @@ export type Task = { text: string, status: string, phase: string? }
 -- subagent's own, "tan": a `/tan` background agent), its file (relative to
 -- the session folder), what a `task` call asked of it (one line), "running"
 -- or "done", and while it runs its last tool call.
--- `started` and `ended` (epoch s) come with the feed; a transcript-only row
--- has none.
-export type Subagent = { name: string, kind: string?, path: string?, task: string?, state: string, tool: Tool?, started: number?, ended: number? }
+-- `id` (omp's registry id; before its session starts `job`, the id of the job
+-- that runs it), `started` and `ended` (epoch s) come with the feed; a
+-- transcript-only row has none.
+export type Subagent = { name: string, id: string?, job: string?, kind: string?, path: string?, task: string?, state: string, tool: Tool?, started: number?, ended: number? }
 
 -- One item of the open working card's stream, in the turn's order:
 --   text   omp's message (`text`, cut at LIMIT.stream_text; a reply of the
@@ -1257,10 +1263,11 @@ export type Answer = { question: string, answer: string }
 export type CancelledAsk = { said: string?, form: any?, dialog: Dialog?, at: number? }
 
 -- One of omp's background jobs (its async job manager, through the feed):
--- id (`bg_3`), kind (omp's job type: "bash", "task", …), label, command,
+-- id (`bg_3`), agent (the id of the subagent a `task` job runs, when it is
+-- not the job's own), kind (omp's job type: "bash", "task", …), label, command,
 -- status "running" | "completed" | "failed" | "cancelled", caption (omp's
 -- one-line summary of its progress), started and ended (epoch s).
-export type Job = { id: string, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
+export type Job = { id: string, agent: string?, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
 
 export type PromptEnv = { id: string, from_pane: number, from_title: string, expects_reply: boolean, reply_to: string? }
 -- Who spawned an omp session and whom it reports to (CONTEXT.md: spawn,
@@ -1880,6 +1887,11 @@ export type AnswerCheck = { pane: number, sig: string, at: number, since: number
 export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, resume_receipt: string?, rewind: any?, panes: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `panes`: the panes a restart left its agents in
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
+
+-- Progress can change twice in one second while a command stays confirming.
+function Contracts.ack_stamp(ack: Ack): string
+	return ack.status .. "@" .. tostring(ack.at) .. (if type(ack.detail) == "string" then ":" .. ack.detail else "")
+end
 
 -- Host facts per pane from the bounded transcript reader and the judge.
 export type TurnFacts = {
@@ -3730,6 +3742,12 @@ function Contracts.root_class(ui: Ui, list: List?): string
 	return table.concat(parts, " ")
 end
 
+
+-- An `el` has no inline style, so a number (0 to 100) reaches CSS as two
+-- classes, its tens and its ones (base.css): a rule multiplies their sum.
+function Contracts.digits(n: number): string
+	return " ar-t" .. tostring(n // 10) .. " ar-u" .. tostring(n % 10)
+end
 
 -- The pane's width classes, on the root of each region (`ar-app`, the dock's
 -- bar, the layer's scrim): `pw-1100` and `pw-900` while the pane is at most

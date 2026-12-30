@@ -98,6 +98,8 @@ local MODE_SET: { [string]: boolean } = { steer = true, follow_up = true, interr
 -- "start" (its top to the scroller's top, for a tapped card).
 type Frame = { reveals: { { path: string, align: string } }, focus: string?, restore: (() -> ())?, scroll: { path: string, edge: string, pane: number }? }
 
+type Handoff = { pane: number, at: number, hand_to: number?, picks: number, last: boolean, same: ((C.Agent?) -> boolean)?, step: boolean? }
+
 type Roster = {
 	cx: BlockCx,
 	pane: number,
@@ -148,12 +150,14 @@ type Roster = {
 	settings_source: any?, -- last successful shared read, before optimistic edits
 	pending_appearance: { { id: string, value: C.Appearance, done: boolean?, expires: number } },
 	page_hooks: any?, -- the project page's hooks, kept so a leave can save a typed name (lib/page_appearance.luau `flush`)
-	stamps: { [string]: string }, -- ack id -> "<status>@<at>"
+	stamps: { [string]: string }, -- ack id -> C.ack_stamp
 	receipt_windows: { [string]: number }?, -- remote window -> last look for an already claimed receipt
 	outbox: { C.Action },
 	out_dirty: boolean, -- the outbox in memory is not what the key holds: the timer writes it again
 	closing: { [string]: { pane: number, after: ((string) -> ())?, asked: boolean?, at: number? } }, -- one pending close per action id (`asked`: a close sheet that names its draft confirmed it)
-	sent_out: { [string]: { pane: number, at: number, hand_to: number?, picks: number } }, -- a send's action id -> its card folded at the send (`fold_sent`), the card it handed the open card on to, and `picks` then
+	sent_out: { [string]: Handoff }, -- action id -> the handoff at the tap, until the window answers
+	folds: { [number]: Handoff }, -- pane -> the handoff that owns the visible fold, nil for a close
+	dismissing: { [number]: Handoff }, -- pane -> a dismissal waiting for its slide, independent of a later close
 	picks: number, -- how many times `select_pane` ran: a failed send reopens its card only if no card was picked since it
 	minute: number,
 	frame: Frame,
@@ -608,16 +612,19 @@ end
 
 -- Frame ops: reveal and focus ---------------------------------------------------------------
 
--- Sent after the render that follows the handler, so the node exists (the
--- Desk lesson). Reveals use DOT paths of keyed nodes; a slash path does
+-- A node must exist before its reveal. Carousel.drawn sends a selection
+-- with its view; the timer keeps all other reveals in order.
+-- Reveals use DOT paths of keyed nodes; a slash path does
 -- nothing and still succeeds. `align` (default "nearest") applies to every
 -- path of this call. A path queued again moves to the end of the queue and
 -- keeps a "start" it had: a later "nearest" for the same card would undo the
 -- place a tap gave it. In the agents view the open card's own reveal is always
 -- "start" (the carousel, Carousel.align).
-local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?, restore: (() -> ())?)
+local function queue_frame(roster: Roster, reveals: { string }?, focus: string?, align: string?, restore: (() -> ())?, automatic: boolean?)
 	if reveals ~= nil then
 		for _, path in reveals do
+			local place = roster.carousel.placement
+			if automatic and place ~= nil and place.pending and place.reveal.path == path then continue end
 			local keep = Carousel.align(roster.ui, Search.current(roster, os.time()), path, align or "nearest")
 			for i = #roster.frame.reveals, 1, -1 do
 				local queued = roster.frame.reveals[i]
@@ -628,7 +635,9 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 					table.remove(roster.frame.reveals, i)
 				end
 			end
-			table.insert(roster.frame.reveals, { path = path, align = keep })
+			local reveal = { path = path, align = keep }
+			if automatic then Carousel.request(roster.carousel, roster.ui, roster.frame.reveals, reveal, false) end
+			table.insert(roster.frame.reveals, reveal)
 		end
 	end
 	if focus ~= nil then
@@ -637,6 +646,7 @@ local function queue_frame(roster: Roster, reveals: { string }?, focus: string?,
 		require("./lib/key_menu").close(roster.ui)
 	end
 	if restore ~= nil then roster.frame.restore = restore end
+	if automatic and #roster.frame.reveals == 0 then return end
 	if roster.frame_timer ~= nil then
 		return
 	end
@@ -1005,7 +1015,7 @@ local function place_open(roster: Roster)
 	local shown = Search.current(roster, os.time())
 	local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, ui.open)
 	if agent ~= nil then
-		queue_frame(roster, { C.path_card(agent.lane, agent.pane) }, nil, "start")
+		queue_frame(roster, { C.path_card(agent.lane, agent.pane) }, nil, "start", nil, true)
 	end
 end
 
@@ -1120,40 +1130,48 @@ local function select_pane(roster: Roster, pane: number, align: string?, own: ("
 	-- A card whose close waits for its undo time, selected on purpose, is
 	-- taken back first (lib/close_undo.luau claim).
 	require("./lib/close_undo").claim(roster, pane)
-	if ui.view == "agents" then
-		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
-		if agent ~= nil and agent.crew ~= nil and agent.crew ~= pane then
-			-- The open field ends with a frame, which frees Tern's focus.
-			leave_editor(roster, true)
-			Route.Crew.choose(ui, list, agent.crew, pane)
-			queue_frame(roster, reveal_paths(roster), nil, "start")
-			return
-		end
+	local agent = if ui.view == "agents" and list ~= nil then Model.by_pane(list.agents, pane) else nil
+	-- A tap on a header that just left must not cancel the current card's placement.
+	if ui.view == "agents" and agent == nil then return end
+	Carousel.cancel(roster.carousel, roster.frame.reveals)
+	if agent ~= nil and agent.crew ~= nil and agent.crew ~= pane then
+		-- The open field ends with a frame, which frees Tern's focus.
+		leave_editor(roster, true)
+		Route.Crew.choose(ui, list, agent.crew, pane)
+		queue_frame(roster, reveal_paths(roster), nil, "start")
+		return
 	end
-	if Carousel.step(roster.carousel, ui.open, pane, tern.now()) then
-		-- A render after the roll drops its classes, so the next step replays.
-		local roll = roster.carousel.roll
-		tern.timer((if roll ~= nil then roll.ms else Carousel.MS) + 20, function()
-			if roster.carousel.roll == roll then
-				pcall(function()
-					roster.cx:render()
-				end)
-				-- The reveal that came with the step ran while the old open card
-				-- was closing, and Tern's scroll then ended a few cards off in
-				-- the sandbox (2026-11-08; a card near the end of a long lane
-				-- most): place the open card again once the lane has settled.
-				if roster.ui.view == "agents" and roster.ui.open == pane then
-					place_open(roster)
-				end
+	local roll = if Carousel.step(roster.carousel, ui.open, pane, tern.now()) then roster.carousel.roll else nil
+	if agent ~= nil then
+		ui.lane, ui.cursor[agent.lane] = agent.lane, pane
+		ui.open, ui.open_in_projects = pane, nil
+		-- Tern can coalesce reveals. A row left over from closing Find
+		-- must not replace the new card's reveal.
+		if not ui.search_open then
+			for i, reveal in roster.frame.reveals do
+				if reveal.path == Search.REVEAL then table.remove(roster.frame.reveals, i); break end
 			end
-		end)
-	elseif ui.view == "agents" then
-		-- No roll (the first card opened, or a tap that is not a step): the
-		-- reveal can end off all the same (sandbox, 2026-11-08: a pip tap with
-		-- no card open ended 113 px above the lane): place it once more.
-		tern.timer(Carousel.MS + 20, function()
-			if roster.ui.view == "agents" and roster.ui.open == pane then
-				place_open(roster)
+		end
+		Carousel.request(roster.carousel, ui, roster.frame.reveals, { path = C.path_card(agent.lane, pane), align = "start" }, true)
+	end
+	local placement = roster.carousel.placement
+	if roll ~= nil or placement ~= nil then
+		local input = roster.input_rev
+		local correct = placement ~= nil and Carousel.correct(roster.order[ui.lane], pane, roll)
+		tern.timer((if roll ~= nil then roll.ms else Carousel.MS) + 20, function()
+			-- A first open could miss by 113 px, a long lane by several cards.
+			-- A later pick, even of this same pane, owns its own correction.
+			local repeat_place = correct and placement ~= nil and roster.carousel.placement == placement and not placement.pending
+				and roster.input_rev == input and ui.view == "agents" and ui.open == pane and ui.lane == placement.lane
+				and roster.carousel.seen["a" .. pane] == 0 and ui.editing == nil and ui.sheet == nil and not ui.search_open
+				and roster.frame.focus == nil and roster.frame.restore == nil and #roster.frame.reveals == 0
+			if roll ~= nil and roster.carousel.roll == roll then
+				-- The cleanup draw drops the roll classes even after a new pick.
+				if repeat_place and placement ~= nil then placement.pending = true end
+				pcall(function() roster.cx:render() end)
+			elseif repeat_place and placement ~= nil then
+				-- No cleanup draw: this card is already on screen.
+				pcall(function() roster.cx:frame({ { "reveal", placement.reveal.path, "start" } }) end)
 			end
 		end)
 	end
@@ -1182,16 +1200,7 @@ local function select_pane(roster: Roster, pane: number, align: string?, own: ("
 			leave_editor(roster)
 		end
 		return
-	else
-		local agent = Model.by_pane(if list ~= nil then list.agents else nil, pane)
-		if agent == nil then
-			return
-		end
-		ui.lane = agent.lane
-		ui.cursor[agent.lane] = pane
-		queue_frame(roster, { C.path_card(agent.lane, pane) }, nil, "start")
 	end
-	ui.open, ui.open_in_projects = pane, nil
 	local crew = if own ~= nil and ui.view == "agents" then Route.Crew.find(list, pane) else nil
 	if crew ~= nil then
 		local picks, follow = ui.crew_pick or {}, ui.crew_follow
@@ -1316,7 +1325,8 @@ local function repair(roster: Roster, prev: { [string]: { number } }, seen: numb
 		local pane = ui.cursor[lane]
 		if pane ~= nil and not contains(order, pane) then
 			if Search.Focus.hidden(roster, pane) then continue end
-			local target = nearest(prev[lane] or {}, pane, order)
+			-- Not a card that folded out at its send: it is not seen.
+			local target = nearest(prev[lane] or {}, pane, Route.standing(roster, lane))
 			set_cursor(ui, lane, target)
 			-- Once: a crew card that took the open card here can be the
 			-- cursor a later lane loses.
@@ -1823,31 +1833,29 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	require("./lib/fx").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
 	-- A card folded at its send stays folded while the record waits for the
-	-- window's ack (a form's Submit takes up to Actions.FORM_S); 30 s at most.
-	local now_s = os.time()
-	for id, out in roster.sent_out do
-		if now_s - out.at > 30 then
-			roster.sent_out[id] = nil
-		elseif roster.leaving_at[out.pane] ~= nil then
-			roster.leaving_at[out.pane] = now
-		end
-	end
-	-- A card being dismissed or closed stays collapsed until the list moves it
-	-- on; once it has left the lane it left from (a dismissal: needs you), or
-	-- the act was refused or LEAVING_MS went by, it shows again.
+	-- window's ack (a form's Submit takes up to Actions.FORM_S), or while a
+	-- step runs before the message.
+	require("./lib/send_fold").keep(roster, now)
+	-- A dismissal ends on a new need even if the pane never left Needs you.
+	-- A change of Focus can hide the card without changing its need.
 	for pane in roster.leaving_at do
 		if require("./lib/close_undo").closing(roster, pane, now) then roster.leaving_at[pane] = now end
+		local out = roster.folds[pane]
 		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-		if agent == nil or agent.lane ~= (roster.leaving_from[pane] or "needs") then
+		if agent == nil or agent.lane ~= (roster.leaving_from[pane] or "needs") or (out ~= nil and out.same ~= nil and not out.same(agent)) then
 			roster.leaving_at[pane] = nil
 		end
 	end
+	ctx.leaving = keep(roster.leaving_at, LEAVING_MS)
 	for pane in roster.leaving_from do
+		local out = roster.folds[pane]
 		if roster.leaving_at[pane] == nil then
-			roster.leaving_from[pane] = nil
+			require("./lib/fold").clear(roster, pane)
+		elseif out ~= nil and out.hand_to ~= nil and ctx.ui.view == "agents" and ctx.ui.open ~= pane then
+			-- (A card you opened again while its send waits still shows.)
+			require("./lib/fold").hide(ctx, pane)
 		end
 	end
-	ctx.leaving = keep(roster.leaving_at, LEAVING_MS)
 	-- A folded card that shows again above the open one pushes it down, as an
 	-- arrival there does (adopt): bring the open card back into place.
 	if require("./lib/carousel").returned(roster.ui.open, roster.order, (roster :: any).folded, ctx.leaving) then
@@ -1867,7 +1875,7 @@ end
 local function adopt(roster: Roster, list: C.List, now: number)
 	local ui = roster.ui
 	local prev = roster.order
-	local open_was, above_was = ui.open, Carousel.above(ui.open, prev)
+	local open_was = ui.open
 	-- Read now: the crews of the list before decide which agent its card showed.
 	local seen = Route.Crew.seen(ui, roster.focus_scope or roster.list)
 	local kept = open_was
@@ -2082,16 +2090,15 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- reveal goes out per tick), as the hand glide did up to 0.169.0.
 	local followed = ui.lane ~= lane_was
 	if moved_path ~= nil and not followed then
+		Carousel.cancel(roster.carousel, roster.frame.reveals)
 		queue_frame(roster, { moved_path }, nil)
 	elseif followed or ui.cursor[ui.lane] ~= before or ui.open ~= nil and before == nil then
-		queue_frame(roster, reveal_paths(roster), nil)
+		queue_frame(roster, reveal_paths(roster), nil, nil, nil, true)
 	end
-	-- Tern keeps the lane's scroll position when cards change above the open
-	-- card, except at the top. Reveal the open card again if it changes or
-	-- if a card above it comes, goes or moves (Carousel.above). The first
-	-- list after a plugin reload counts as a change because the redrawn lanes
-	-- start at the top. Tern also reloads the host half when it reloads settings.
-	if ui.open ~= nil and (followed or ui.open ~= open_was or Carousel.above(ui.open, roster.order) ~= above_was) then
+	-- A new path or changed slots need a placement. This includes the first
+	-- list after a reload, when every lane starts at the top.
+	if ui.view == "agents" and ui.open ~= nil and (followed or ui.open ~= open_was or moved_path ~= nil
+		or Carousel.shifted(ui.open, prev, roster.order, before_visible, shown, (roster :: any).folded, roster.leaving_at)) then
 		place_open(roster)
 	end
 	if refocus ~= nil then refocus() end
@@ -2114,16 +2121,6 @@ local function write_outbox(roster: Roster): boolean
 		warn_once("outbox", "cannot write the outbox", tostring(err))
 	end
 	return ok
-end
-
--- Wakes the roster's home window: Tern hands the action link to the windows
--- of this pane, whose link route handles the outbox at once (lib/jump.luau);
--- the window's action loop (every second) is the fallback for a link a paused
--- hook dropped.
-local function wake_window(roster: Roster)
-	pcall(function()
-		roster.cx:open(C.act_url(roster.pane))
-	end)
 end
 
 -- Writes the outbox; a failed write leaves `out_dirty` set, and the block timer
@@ -2211,7 +2208,7 @@ local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: 
 	if #moving > 0 then
 		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number)
 	end
-	wake_window(roster)
+	require("./lib/jump").wake_window(roster, record.window)
 	return true
 end
 
@@ -2509,7 +2506,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				notice(roster, if left == 1 then "1 agent was not restarted" else left .. " agents were not restarted")
 			end
 		end
-		-- A card folded at its send (`fold_sent`: a final answer or a reply):
+		-- A card folded at a send, dismissal or snooze (`fold_sent`):
 		-- `done` or `sent` keeps it folded until the list moves the agent on
 		-- (LEAVING_MS more); a refusal or a failed delivery brings it back,
 		-- with the notice or the draft's reason and text.
@@ -2522,29 +2519,17 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				OwnMoves.forget(roster.acted_at, moving, roster.list, Search.current(roster, os.time()))
 			end
 		end
+		-- The card of a step that ended stays folded until its message goes.
 		local out = roster.sent_out[id]
 		if out ~= nil then
-			roster.sent_out[id] = nil
-			if status == "done" or status == "sent" then
-				if roster.leaving_at[out.pane] ~= nil then
+			if status ~= "done" and status ~= "sent" then
+				roster.sent_out[id] = nil
+				require("./lib/fold").restore(roster, out, failed or out.step == true, select_pane)
+			elseif not out.step then
+				roster.sent_out[id] = nil
+				if roster.folds[out.pane] == out and roster.leaving_at[out.pane] ~= nil then
 					roster.leaving_at[out.pane] = tern.now() :: number
 					require("./lib/fx").render_later(roster, LEAVING_MS + 50)
-				end
-			else
-				roster.leaving_at[out.pane], roster.leaving_from[out.pane] = nil, nil
-				-- The send handed the open card on: a failure opens the card it
-				-- left again, with its reason and text, while you are still on
-				-- the card the send opened, typing nothing, with no find over
-				-- the lane, nothing over it, and no close of the failed card
-				-- waiting for its undo (user, 2026-11-26: "when such errors
-				-- sending occur, i don't know about it because i end on a
-				-- different card").
-				local here = if ui.open ~= nil then ui.drafts[tostring(ui.open)] else nil
-				if failed and out.hand_to ~= nil and ui.open == out.hand_to and roster.picks == out.picks and ui.view == "agents" and ui.page == nil and ui.sheet == nil
-					and ui.editing == nil and (here == nil or Reply.typed(here) == "") and not Search.active(ui)
-					and not require("./lib/close_undo").held(roster, out.pane)
-				then
-					select_pane(roster, out.pane, "start")
 				end
 			end
 		end
@@ -2845,7 +2830,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 			for id, ack in map do
 				if type(id) == "string" and type(ack) == "table" and type(ack.status) == "string" then
 					present[id] = ack
-					local stamp = ack.status .. "@" .. tostring(ack.at)
+					local stamp = C.ack_stamp(ack)
 					if roster.stamps[id] ~= stamp then
 						roster.stamps[id] = stamp
 						if ack.status == "unconfirmed" and type(ack.dispatch) == "table" and type(ack.dispatch.watch_until) == "number" then
@@ -3442,7 +3427,7 @@ local function look(roster: Roster): boolean
 	if roster.out_dirty then
 		flush_outbox(roster)
 		if not roster.out_dirty then
-			wake_window(roster)
+			require("./lib/jump").wake_window(roster)
 		end
 	end
 	local minute = now // 60
@@ -4148,13 +4133,14 @@ local function set_lane(roster: Roster, lane: string)
 	end
 end
 
-local function set_view(roster: Roster, view: C.View)
+local function set_view(roster: Roster, view: C.View, selecting: boolean?)
 	local ui = roster.ui
 	if ui.view == view then
 		-- A project page opened from Agents would cover the card you go to.
 		if view == "agents" then ui.page = nil end
 		return
 	end
+	Carousel.cancel(roster.carousel, roster.frame.reveals)
 	if view == "agents" and (ui :: any).arena_kit then require("./lib/kit_arena").leave(ui, true) end
 	leave_editor(roster)
 	ui.page = nil
@@ -4215,12 +4201,13 @@ local function set_view(roster: Roster, view: C.View)
 		local card = Model.by_pane(agents, ui.open)
 		if card ~= nil and contains(roster.order[card.lane], card.pane) then
 			ui.lane = card.lane
+			if not selecting then place_open(roster) end
+			return
 		end
 	end
-	queue_frame(roster, reveal_paths(roster), nil)
-	-- The lanes are drawn anew, scrolled to the top: the open card takes its
-	-- place (the carousel).
-	place_open(roster)
+	-- When Focus hides the open card, show the visible cursor instead.
+	-- A row opening another card supplies its own placement.
+	if not selecting then queue_frame(roster, reveal_paths(roster), nil, nil, nil, true) end
 end
 
 local function open_confirm(roster: Roster, kind: C.SheetKind, pane: number?)
@@ -5191,48 +5178,40 @@ end
 -- does) and stays folded until the list moves the agent on, LEAVING_MS
 -- passes, or the act is refused. Returns the card an open card hands on to:
 -- its lane's nearest card that is not leaving too (nil closes the card).
-local function fold_out(roster: Roster, agent: C.Agent): number?
+local function fold_out(roster: Roster, agent: C.Agent, target: number?): number?
 	local ui = roster.ui
 	local pane = agent.pane
+	-- A close takes over the slide, not a dismissal waiting to go.
+	roster.folds[pane] = nil
 	roster.leaving_at[pane] = tern.now() :: number
 	roster.leaving_from[pane] = agent.lane
 	-- The card shows again if the list still holds it when the mark ends.
 	require("./lib/fx").render_later(roster, LEAVING_MS + 50)
-	local order = roster.order[agent.lane]
-	if ui.open ~= pane or ui.view ~= "agents" or ui.open_in_projects == true or order == nil then
-		return nil
-	end
-	local rest: { number } = {}
-	for _, other in order do
-		if roster.leaving_at[other] == nil then
-			table.insert(rest, other)
-		end
-	end
-	local hand_to = nearest(order, pane, rest)
-	if hand_to == nil then
+	local hand_to = target or require("./lib/fold").target(roster, agent, nearest)
+	if hand_to == nil and ui.open == pane and ui.view == "agents" and not ui.open_in_projects then
 		ui.open = nil
 	end
 	return hand_to
 end
 
--- A send that ends the agent's wait is taken at once: the needs-you card
--- folds out and the open card hands on, as a close does, while the record
--- goes to omp. A final answer (a form's Submit, the Review's Submit, the only
--- question's pick or checks: user, 2026-11-14, "eagerly accept the final
--- send ... i want Simul to feel snappy"), and a plain reply or quick reply
--- (the same day: "are regular responses sent eagerly?" "yes do it"). It
--- stays folded until the ack (`sent_out`); a refusal or a failed delivery
--- brings it back with its reason (and a reply's text in its field).
-local function fold_sent(roster: Roster, agent: C.Agent, id: string)
+-- A final answer, reply or dismissal hands the open card on at the tap.
+-- A dismissal without a successor waits for its slide before it gets a record.
+-- `step`: the send runs before a message that waits for it, and the card
+-- stays folded until that message went (lib/send_fold.luau).
+local function fold_sent(roster: Roster, agent: C.Agent, id: string?, target: number?, step: boolean?): Handoff?
 	if agent.lane ~= "needs" or agent.crew ~= nil or roster.leaving_at[agent.pane] ~= nil then
-		return
+		return nil
 	end
 	Lanes.release(roster.ui)
-	local hand_to = fold_out(roster, agent)
+	local opened = roster.ui.open == agent.pane
+	local hand_to = fold_out(roster, agent, target)
 	if hand_to ~= nil then
 		select_pane(roster, hand_to, "start")
 	end
-	roster.sent_out[id] = { pane = agent.pane, at = os.time(), hand_to = hand_to, picks = roster.picks }
+	local out: Handoff = { pane = agent.pane, at = os.time(), hand_to = hand_to, picks = roster.picks, last = opened and roster.ui.open == nil, step = step }
+	roster.folds[agent.pane] = out
+	if id ~= nil then roster.sent_out[id] = out end
+	return out
 end
 
 -- The confirm button (⏎ on a confirmation, ⌘⏎ in the new-agent sheet): a
@@ -5561,7 +5540,10 @@ end
 -- another agent.
 -- `target`: the session a hold or a deferred pick began in, also across
 -- a second wait for a cold cache.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?, after_stop: boolean?, later: boolean?, target: string?)
+-- `step`: the command runs before a message that a cold cache holds, and the
+-- card folds with it as it would with that message; "now" within your own
+-- send, "later" once that send had to wait first (for the judge or a pick).
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?, after_stop: boolean?, later: boolean?, target: string?, step: ("now" | "later")?)
 	local ui = roster.ui
 	later = later or after_stop
 	-- A send leaves its own field, never one you type in for another agent.
@@ -5846,9 +5828,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Busy, try again")
 		return
 	end
+	local begins: ("now" | "later")? = if after_stop then nil elseif later then "later" else "now"
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
 		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source, after_stop, true, target) end,
-		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true) end, still, prompt == nil, later) then
+		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true, nil, begins) end, still, prompt == nil, later) then
+		if begins ~= nil then begins = "later" end
 		-- The cold cache holds the text now, for your pick: a hold for the
 		-- turn's end would send it again at the next look.
 		if prompt == nil then Reply.release(draft) end
@@ -5894,9 +5878,16 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local input_rev, editor, open = roster.input_rev, ui.editing, C.open_pane(ui)
 	local view, sheet, page, search = ui.view, ui.sheet, ui.page, ui.search_open
 	local waiting_for_note = false
+	-- A held message (`submitted`) that stays here after its step: the card
+	-- that folded at the step shows it.
+	local function kept()
+		local SendFold = require("./lib/send_fold")
+		if submitted ~= nil and SendFold.release(roster, pane, true) then SendFold.tell(roster, pane) end
+	end
 	local function dispatch()
 		if draft.id ~= record.id then
 			Reply.move_ack(record.id, "not_sent")
+			kept()
 			return
 		end
 		if not append(roster, record, nil, after_stop) then
@@ -5904,6 +5895,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			rollback()
 			-- Another draft may have sent while the note waited.
 			if not note_session then ui.counter = counter end
+			kept()
 			save_now(roster)
 			return
 		end
@@ -5911,6 +5903,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt == nil then
 			Reply.release(draft)
 		end
+		-- Only the held send goes on from its step, not a command of a menu.
+		if submitted ~= nil or step ~= nil then require("./lib/send_fold").take(roster, pane, record.id, step ~= nil) end
 		if answer ~= nil then Route.Field.answered(ui, pane, "edit:" .. tostring(tern.now())) end
 		if source ~= nil and answer == nil then
 			local kind, key = string.match(source, "^(action):(.+)$")
@@ -5946,12 +5940,13 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt == nil and leave() and mode ~= nil then
 			place_open(roster)
 		end
-		-- Only a plain reply ends the wait and folds the card; the text of
-		-- "interrupt and send" does not (the card stays with its agent). A
-		-- later one folds nothing under find, a sheet or a page.
-		if answer == nil and mode == nil and not after_stop and (literal or not C.is_command(wanted))
-			and not (later and (ui.search_open or ui.sheet ~= nil or ui.page ~= nil)) then
-			fold_sent(roster, agent, record.id)
+		-- Only a plain reply ends the wait and folds the card, or the step
+		-- that runs before it; the text of "interrupt and send" does not (the
+		-- card stays with its agent). A later one folds nothing under find, a
+		-- sheet or a page.
+		if answer == nil and mode == nil and not after_stop and (literal or step ~= nil or not C.is_command(wanted))
+			and not (later and step ~= "now" and (ui.search_open or ui.sheet ~= nil or ui.page ~= nil)) then
+			fold_sent(roster, agent, record.id, nil, step ~= nil)
 		end
 	end
 	waiting_for_note = Reply.hold_move(roster, record, note_session, dispatch)
@@ -7018,10 +7013,8 @@ end
 
 -- One act: a key's command, a click's act, or a dock tap. An act without a
 -- value works on the current selection.
--- A dismissed needs-you card slides out and folds first (cards.css
--- `is-leaving`, LEAVE_MS), then the dismiss goes: the list moves the card on
--- only once it takes no room, so the cards below do not jump. A card outside
--- the needs-you lane is dismissed at once.
+-- The open card hands on without a slide. Other cards wait for `is-leaving`
+-- (cards.css, 260 ms), so the list cannot cut the slide short.
 local LEAVE_MS = 270
 local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	-- A card's targets come from the list on screen: Focus can hide some of
@@ -7076,14 +7069,39 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 		end
 		return
 	end
-	if roster.leaving_at[pane] ~= nil then
+	-- A step's fold is no dismissal: its agent still shows in the projects view.
+	local SendFold = require("./lib/send_fold")
+	if (roster.leaving_at[pane] ~= nil and not SendFold.stepping(roster, pane)) or roster.dismissing[pane] ~= nil then return end
+	if stale_now(roster) then
+		notice(roster, "Not updating, try again later")
+		return
+	elseif #roster.outbox >= C.LIMIT.out_records then
+		notice(roster, "Busy, try again")
 		return
 	end
-	roster.leaving_at[pane] = tern.now() :: number
-	Lanes.release(roster.ui)
+	local Fold = require("./lib/fold")
+	SendFold.release(roster, pane, false)
+	local target = Fold.target(roster, agent, nearest)
+	local record = if target ~= nil then make_action(roster, "dismiss", pane, nil, payload) else nil
+	if target ~= nil and record == nil then return end
+	local out = fold_sent(roster, agent, if record ~= nil then record.id else nil, target)
+	if out == nil then return end
+	local same = Fold.guard(Model.by_pane((roster.list :: C.List).agents, pane))
+	out.same = same
+	if record ~= nil then return end
+	roster.dismissing[pane] = out
 	tern.timer(LEAVE_MS, function()
-		if make_action(roster, "dismiss", pane, nil, payload) == nil then
-			roster.leaving_at[pane] = nil
+		if roster.dismissing[pane] ~= out then return end
+		roster.dismissing[pane] = nil
+		if not same(Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)) then
+			if roster.folds[pane] == out then Fold.clear(roster, pane) end
+		else
+			local record = make_action(roster, "dismiss", pane, nil, payload)
+			if record == nil then
+				Fold.restore(roster, out, true, select_pane)
+			elseif roster.folds[pane] == out then
+				roster.sent_out[record.id] = out
+			end
 		end
 		pcall(function()
 			roster.cx:render()
@@ -7298,7 +7316,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	end
 	-- The open card's conversation (lib/v_history.luau).
 	if string.sub(act, 1, 5) == "hist-" then
-		require("./lib/v_history").act(act, value, n, require("./lib/v_history").hands(roster))
+		require("./lib/v_history").act(act, value, n, require("./lib/v_history").hands(roster), (roster :: any).client, if key ~= nil then key.id else nil)
 		return
 	end
 	-- The rewind page (lib/rewind_page.luau); roster.luau is at Luau's local
@@ -7923,7 +7941,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				end
 			end
 		end
-		queue_frame(roster, reveal_paths(roster), nil)
+		if ui.view == "projects" then queue_frame(roster, reveal_paths(roster), nil) end
 	elseif act == "search-edit" then
 		local result, cut = TextEdit.key(Search.buffer(ui), key, false)
 		if result == "cut" then copy_text(roster, cut) end
@@ -7936,7 +7954,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane ~= nil and not Search.Focus.hidden(roster, pane) and Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane) ~= nil then
 			local hidden = roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, pane) == nil
 			if ui.search_open or hidden then close_search(roster, hidden) end
-			set_view(roster, "agents")
+			set_view(roster, "agents", true)
 			select_pane(roster, pane, "start")
 		end
 	elseif act == "row-clear" then
@@ -9754,6 +9772,8 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 		out_dirty = false,
 		closing = {},
 		sent_out = {},
+		folds = {},
+		dismissing = {},
 		picks = 0,
 		input_rev = 0,
 		minute = os.time() // 60,
@@ -9952,6 +9972,9 @@ require("./lib/v_cold").calls = function(pane: number): number?
 	local work = if fixture.enabled then fixture.work(pane) else Transcript.work(pane)
 	return if work ~= nil then work.calls else nil
 end
+
+-- How a card that folded at a send that failed opens again.
+require("./lib/send_fold").select = select_pane
 
 -- What the open card's conversation asks of its roster (lib/v_history.luau).
 require("./lib/v_history").wire({
@@ -10161,13 +10184,14 @@ tern.block.define("roster", {
 		end
 		-- With `all_windows` on, a closed window's agent that needs you counts
 		-- here too (0.133.0), as it does in the lanes. A card or row whose close
-		-- waits for its undo time has left the lanes and counts in neither.
+		-- waits for its undo time has left the lanes and counts in neither, nor
+		-- does a card that folded out (Model.settled_count).
 		local needs = list.facts.counts.needs
 		local held = require("./lib/close_undo").view(roster)
-		if held ~= nil then
-			for _, agent in list.agents do
-				if held[agent.pane] ~= nil and agent.lane == "needs" and not agent.hidden_in_crew then needs -= 1 end
-			end
+		for _, agent in list.agents do
+			local pane = agent.pane
+			if agent.lane == "needs" and not agent.hidden_in_crew
+				and ((held ~= nil and held[pane] ~= nil) or (roster.leaving_at[pane] ~= nil and pane ~= roster.ui.open)) then needs -= 1 end
 		end
 		if roster.settings.all_windows then
 			for _, row in list.background or {} do
@@ -10451,6 +10475,7 @@ tern.block.define("roster", {
 		require("./lib/slow_render").mark("after")
 		local slow = require("./lib/slow_render").finish()
 		if slow ~= nil then tern.log.warn("simul roster: slow render", slow) end
+		Carousel.drawn(roster.carousel, ctx, cx, roster.frame)
 		return view
 	end,
 
@@ -10657,12 +10682,10 @@ tern.block.define("roster", {
 			return true
 		end
 		if not moving and type(key) == "table" and require("./lib/new_kit_waiting").key(roster, key, queue_frame) then
-			cx:render()
 			return true
 		end
 		-- The open list of a new project's bundles has its own keys; any other closes it.
 		if not moving and require("./lib/new_kit").key(roster, key, queue_frame) then
-			cx:render()
 			return true
 		end
 		if not moving and require("./lib/project_setup").editor_key(require("./lib/spheres_editor").setup(roster.ui), key) then
@@ -10714,7 +10737,7 @@ tern.block.define("roster", {
 			return false
 		end
 		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit and require("./lib/kit_arena").key(roster.ui, key) then
-			cx:render(); cx:save(); return true
+			return true
 		end
 		if paste_into(roster, key) then
 			return true
@@ -10823,7 +10846,6 @@ tern.block.define("roster", {
 				local ok, due = pcall(look, roster)
 				if ok and due then
 					pcall(require("./lib/drawer").after, roster)
-					cx:render()
 				end
 			end
 			return
@@ -10902,11 +10924,9 @@ tern.block.define("roster", {
 			return
 		end
 		if require("./lib/new_kit").event(roster, ev, queue_frame) then
-			cx:render()
 			return
 		end
 		if require("./lib/new_kit_waiting").event(roster, ev, queue_frame) then
-			cx:render()
 			return
 		end
 		local spheres = SphereView.mode.get(roster.ui)
@@ -10916,7 +10936,7 @@ tern.block.define("roster", {
 		end
 		if roster.ui.view == "projects" and (roster.ui :: any).arena_kit
 			and not require("./lib/v_move").owned_sheet(require("./lib/v_move").owner(roster)) and require("./lib/kit_arena").event(roster, ev) then
-			cx:render(); cx:save(); return
+			return
 		end
 		-- The tour card's buttons (lib/tour.luau), with the layout that drew them.
 		if ev.ev == "action" and type(ev.act) == "string" and require("./lib/tour").act(roster.ui, ev.act, ev.value) then
@@ -11050,10 +11070,11 @@ tern.block.define("roster", {
 			-- never a pane (lib/focus_controls.luau `list_control`). A tap on the
 			-- open card's text while you reply only leaves the field.
 			local tap = roster.tap
-			local second = if act == "layer-act" or act == "text-leave" or string.sub(act, 1, 6) == "focus-" then nil else Route.second_tap(tap, act, value, tern.now())
+			local second = if act == "layer-act" or act == "text-leave" or string.sub(act, 1, 6) == "focus-" then nil
+				else Route.second_tap(tap, act, value, tern.now(), if act == "hist-list" then C.open_pane(roster.ui) else nil)
 			roster.tap = nil
 			if second == nil then
-				perform(roster, act, value, nil, if string.sub(act, 1, 4) == "sph:" then ev else nil)
+				perform(roster, act, value, nil, if act == "hist-arrow" or act == "hist-prompt" or string.sub(act, 1, 4) == "sph:" then ev else nil)
 				if act == "info" and value ~= nil and roster.ui.info == value then
 					local path = require("./lib/info").settings_path(ev.id)
 					if path ~= nil then queue_frame(roster, { path }, nil, "nearest") end
@@ -11068,10 +11089,6 @@ tern.block.define("roster", {
 		end
 		-- omp's tab follows the tab the open card's drawer shows.
 		require("./lib/drawer").after(roster)
-		pcall(function()
-			cx:render()
-			cx:save()
-		end)
 	end,
 })
 

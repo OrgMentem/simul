@@ -347,8 +347,7 @@ local pending_text: { [string]: string } = {}
 -- The ack made for each record, so a record whose ack did not reach the key (a
 -- failed write) gets the same ack again, never a second effect.
 local memo: { [string]: C.Ack } = {}
--- Same scheduling as active receipts, without writing another ack on each
--- passive look. The watch itself lives in the ack, not the outbox.
+-- Receipt order stays in memory: a look with no new evidence needs no write.
 local probed: { [string]: number } = {}
 -- Dispatches no longer in either key. Any roster's pass can retire them,
 -- even if their own roster has since closed.
@@ -646,14 +645,30 @@ local function newest(list: { Feed.Receipt }?): number?
 	return at
 end
 
+-- Dispatch and receipt claims must agree on action order, including
+-- counters of different lengths (`.9` before `.10`).
+local function action_before(a: string, b: string): boolean
+	local pa, na = string.match(a, "^(.*)%.(%d+)$")
+	local pb, nb = string.match(b, "^(.*)%.(%d+)$")
+	if pa ~= nil and pa == pb then
+		return (tonumber(na) :: number) < (tonumber(nb) :: number)
+	end
+	return a < b
+end
+
+-- The ack time advances with the evidence. The send's own time does not.
+local function sent_at(d: C.Dispatch): number
+	return if d.command ~= nil then d.command.at else d.deadline - C.TIME.receipt_timeout_s
+end
+
 -- The feed belongs to the destination pane, not the roster that sent the
 -- text. Include the window's other rosters and recently consumed claims.
 -- The current pass may have advanced an ack since reading it from the key.
-local function other_dispatches(pane: number, id: string, acks: { [string]: C.Ack }, visit: (C.Dispatch, boolean) -> ())
+local function other_dispatches(pane: number, id: string, acks: { [string]: C.Ack }, visit: (C.Dispatch, boolean, string) -> ())
 	local function check(other_id: string, ack: C.Ack)
 		local other = ack.dispatch
 		if other_id ~= id and other ~= nil and other.pane == pane then
-			visit(other, not FINAL[ack.status])
+			visit(other, not FINAL[ack.status], other_id)
 		end
 	end
 	for other_id, ack in memo do
@@ -671,7 +686,7 @@ end
 -- oldest such one with its words (`loose_fp`) that no other send still waits
 -- for by its own fingerprint. Nil when there is none (yet), or the claimed
 -- one left omp's list.
-local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): Feed.Receipt?
+local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, source: string?): Feed.Receipt?
 	if #list == 0 then return nil end
 	local loose = d.loose_fp
 	if d.receipt ~= nil then
@@ -685,37 +700,64 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 	-- The sends that claimed a receipt of each time: two of omp's inputs can share
 	-- one millisecond, so a time alone takes no other text's receipt.
 	local claimed: { [number]: { C.Dispatch } } = {}
-	local function taken(receipt: Feed.Receipt): boolean
-		for _, other in claimed[stamp(receipt)] or {} do
-			if receipt.fp == other.text_fp or (other.loose_fp ~= nil and receipt.loose == other.loose_fp) then
-				return true
-			end
-		end
-		return false
-	end
+	local feed = d.told or d.omp_session
+	local reserved: { C.Dispatch }? = nil
 	local awaited: { [string]: boolean } = {}
-	other_dispatches(d.pane, id, acks, function(other, pending)
+	other_dispatches(d.pane, id, acks, function(other, pending, other_id)
 		if other.receipt ~= nil then
-			if not d.floor_here and d.floor ~= nil and other.receipt <= d.floor then return end
+			if other.text_fp ~= d.text_fp and not d.floor_here and d.floor ~= nil and other.receipt <= d.floor then return end
 			local at = claimed[other.receipt] or {}
 			table.insert(at, other)
 			claimed[other.receipt] = at
-		elseif pending then
+		elseif pending and not other.tern_holds then
+			-- A new session can carry an old receipt over. Its own sends
+			-- have first claim on matching receipts after their floors.
+			local theirs = other.told or other.omp_session
+			if theirs ~= feed and (source == nil or theirs ~= source) then return end
 			awaited[other.text_fp] = true
+			if other.text_fp == d.text_fp then
+				local first, mine = sent_at(other), sent_at(d)
+				if theirs ~= feed or first < mine or (first == mine and action_before(other_id, id)) then
+					local waiting = reserved or {}
+					table.insert(waiting, other)
+					reserved = waiting
+				end
+			end
 		end
 	end)
-	local floor = d.floor or -1
-	local function later(receipt: Feed.Receipt): boolean
-		return (if d.floor_here then receipt.at else stamp(receipt)) > floor
+	local function later(receipt: Feed.Receipt, send: C.Dispatch): boolean
+		return (if send.floor_here then receipt.at else stamp(receipt)) > (send.floor or -1)
+	end
+	local function available(receipt: Feed.Receipt): boolean
+		local key = stamp(receipt)
+		local at = claimed[key]
+		if at ~= nil then
+			for _, other in at do
+				if receipt.fp == other.text_fp or (other.loose_fp ~= nil and receipt.loose == other.loose_fp) then return false end
+			end
+		end
+		-- Rotation can check sends out of order. Count proof even below
+		-- our own floor when reserving a receipt for another send.
+		local waiting = reserved
+		if waiting ~= nil then
+			for i, other in waiting do
+				if later(receipt, other) then
+					table.remove(waiting, i)
+					claimed[key] = { other }
+					return false
+				end
+			end
+		end
+		return later(receipt, d)
 	end
 	for _, receipt in list do
-		if receipt.fp == d.text_fp and later(receipt) and not taken(receipt) then
+		if receipt.fp == d.text_fp and available(receipt) then
 			return receipt
 		end
 	end
 	if loose ~= nil then
 		for _, receipt in list do
-			if receipt.loose == loose and later(receipt) and not taken(receipt) and not awaited[receipt.fp] then
+			if receipt.loose == loose and not awaited[receipt.fp] and available(receipt) then
 				return receipt
 			end
 		end
@@ -3158,7 +3200,7 @@ local SWITCH_S = 3
 local function command_receipts(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): ({ Feed.Receipt }?, string?)
 	local list, source = receipts_for(cx, ctx, d.pane, d.told)
 	if ctx.verbs.newest_receipts == nil or not Commands.leaves_session((d.command :: any).text) then return list, source end
-	local found = if list ~= nil then claim(list, d, id, acks) else nil
+	local found = if list ~= nil then claim(list, d, id, acks, source) else nil
 	if found ~= nil and found.state ~= "held" then return list, source end
 	return ctx.verbs.newest_receipts(cx, d.pane) or list, nil
 end
@@ -3277,7 +3319,7 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 	local command = assert(d.command)
 	-- Refused for its session: omp never got it, so it has no run.
 	local list, source = command_receipts(cx, ctx, d, id, acks)
-	local receipt = if list ~= nil then claim(list, d, id, acks) else nil
+	local receipt = if list ~= nil then claim(list, d, id, acks, source) else nil
 	if receipt ~= nil and receipt.state == "refused" then
 		d.receipt = stamp(receipt)
 		Feed.refused(d.pane, receipt.at)
@@ -3404,7 +3446,7 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 			table.insert(ids, id)
 		end
 	end
-	table.sort(ids)
+	table.sort(ids, action_before)
 	for _, id in ids do
 		local ack = out.acks[id]
 		local d = copy_dispatch(ack.dispatch :: C.Dispatch)
@@ -3772,21 +3814,11 @@ Actions.ANSWER_CHECK_S = 5
 local function check_answers(cx: any, ctx: Ctx, out: C.Acks): boolean
 	local changed = false
 	local newest: { [number]: { id: string, at: number } } = {}
-	-- Action ids are `<roster pane>.<block gen>.<counter>`: within one second
-	-- the counter orders them (as a number: `.10` after `.9`).
-	local function after(a: string, b: string): boolean
-		local pa, na = string.match(a, "^(.*)%.(%d+)$")
-		local pb, nb = string.match(b, "^(.*)%.(%d+)$")
-		if pa ~= nil and pa == pb then
-			return (tonumber(na) :: number) > (tonumber(nb) :: number)
-		end
-		return a > b
-	end
 	for id, ack in out.acks do
 		local check = ack.check
 		if check ~= nil then
 			local seen = newest[check.pane]
-			if seen == nil or check.at > seen.at or (check.at == seen.at and after(id, seen.id)) then
+			if seen == nil or check.at > seen.at or (check.at == seen.at and action_before(seen.id, id)) then
 				newest[check.pane] = { id = id, at = check.at }
 			end
 		end
@@ -3933,14 +3965,18 @@ local function late_proof(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { 
 end
 
 -- One receipt step: checks at most one pending dispatch against omp's
--- feed; returns the acks to write and whether they differ.
--- The dispatch checked longest ago goes first, so one slow receipt never
--- starves the others.
-function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
+-- feed. Returns the acks, whether to store them and whether the roster
+-- has a new outcome. An early look checks only the sends that armed it.
+function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx, early: { [string]: boolean }?): (C.Acks, boolean, boolean)
 	local out = working(acks, ctx)
-	local changed = stale_header(acks, ctx)
-	changed = check_answers(cx, ctx, out) or changed
-	changed = check_rewinds(cx, ctx, out) or changed
+	local visible = false
+	if early == nil then
+		visible = check_answers(cx, ctx, out)
+		visible = check_rewinds(cx, ctx, out) or visible
+	end
+	local changed = visible or stale_header(acks, ctx)
+	-- Put the checked send last even when two looks share a clock second.
+	local last = ctx.now * 1000
 	local pick: string? = nil
 	for id, ack in out.acks do
 		local d = ack.dispatch
@@ -3951,22 +3987,31 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		local pending = d.state == "queued" or d.state == "confirming" or (d.state == "sending" and (d.gen ~= ctx.gen or asked[d.draft] == true))
 		local passive = d.state == "unconfirmed" and d.watch_until ~= nil and ctx.now < d.watch_until
 		if pending or passive then
-			local at = probed[id] or ack.at
-			local best = if pick ~= nil then probed[pick] or out.acks[pick].at else nil
-			if best == nil or at < best or (at == best and id < (pick :: string)) then
+			local at = probed[id] or ack.at * 1000
+			last = math.max(last, at)
+			if early ~= nil then
+				if not early[id] or d.gen ~= ctx.gen or (d.state ~= "queued" and d.state ~= "confirming") then continue end
+				-- A rolled-back key must not give up a claim or reopen a result.
+				-- The ordinary pass reconciles it in handle before ticking.
+				local known = memo[id].dispatch
+				if known == nil or known.state ~= d.state or known.receipt ~= d.receipt
+					or (known.command ~= nil and (d.command == nil or known.command.run ~= d.command.run)) then continue end
+			end
+			local best = if pick ~= nil then probed[pick] or out.acks[pick].at * 1000 else nil
+			if best == nil or at < best or (at == best and action_before(id, pick :: string)) then
 				pick = id
 			end
 		end
 	end
 	if pick == nil then
-		return out, changed
+		return out, changed, visible
 	end
 
+	probed[pick] = last + 1
 	local ack = out.acks[pick]
 	if ack.status == "unconfirmed" then
-		probed[pick] = ctx.now
 		local dispatch = assert(ack.dispatch)
-		if not late_proof(cx, ctx, dispatch, pick, out.acks) then return out, changed end
+		if not late_proof(cx, ctx, dispatch, pick, out.acks) then return out, changed, visible end
 		probed[pick] = nil
 		local proved = copy_dispatch(dispatch)
 		-- Leave the result long enough for the block to read it after
@@ -3975,9 +4020,24 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		local sent: C.Ack = { status = "sent", gen = ctx.gen, at = ctx.now, dispatch = proved }
 		out.acks[pick] = sent
 		if memo[pick] ~= nil then memo[pick] = sent end
-		return out, true
+		return out, true, true
 	end
-	local d = copy_dispatch(ack.dispatch :: C.Dispatch)
+	local id = pick
+	local previous = assert(ack.dispatch)
+	local d = copy_dispatch(previous)
+	local function finish(detail: string?): (C.Acks, boolean, boolean)
+		local outcome = ack.status ~= d.state or ack.detail ~= detail
+		-- Claims, missing evidence and extended deadlines survive a reload.
+		-- The command changes by replacement, never in place.
+		if not outcome and previous.state == d.state and previous.receipt == d.receipt and previous.lost == d.lost
+			and previous.deadline == d.deadline and previous.command == d.command and previous.watch_until == d.watch_until then
+			return out, changed, visible
+		end
+		local updated: C.Ack = { status = d.state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }
+		out.acks[id] = updated
+		if memo[id] ~= nil then memo[id] = updated end
+		return out, true, visible or outcome
+	end
 	if d.command ~= nil or d.tern_holds or (d.state == "sending" and not d.prompt) then
 		local status, said
 		if d.state == "sending" and not d.prompt and (d.gen ~= ctx.gen or d.command == nil) then
@@ -3992,12 +4052,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		end
 		d.state = status
 		if said ~= "its session changed" then watch_late(d, ctx.now) end
-		local updated: C.Ack = { status = status, gen = ctx.gen, at = ctx.now, detail = said, dispatch = d }
-		out.acks[pick] = updated
-		if memo[pick] ~= nil then
-			memo[pick] = updated
-		end
-		return out, true
+		return finish(said)
 	end
 	-- omp's receipt (FEED.md §4.11): `held` while omp queues the text (a
 	-- steer waits for the running tool, a follow-up for the turn's end, a
@@ -4007,7 +4062,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 	local detail: string? = nil
 	local err = ctx.verbs.delivery_error(cx, d.pane)
 	local list, source = receipts_for(cx, ctx, d.pane, d.told)
-	local receipt = if list ~= nil then claim(list, d, pick, out.acks) else nil
+	local receipt = if list ~= nil then claim(list, d, pick, out.acks, source) else nil
 	if type(err) == "string" then
 		d.state, detail = "not_delivered", err
 	elseif receipt ~= nil then
@@ -4043,12 +4098,7 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx): (C.Acks, boolean)
 		end
 	end
 	watch_late(d, ctx.now)
-	local updated: C.Ack = { status = d.state, gen = ctx.gen, at = ctx.now, detail = detail, dispatch = d }
-	out.acks[pick] = updated
-	if memo[pick] ~= nil then
-		memo[pick] = updated
-	end
-	return out, true
+	return finish(detail)
 end
 
 return Actions

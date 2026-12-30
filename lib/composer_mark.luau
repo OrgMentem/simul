@@ -304,7 +304,7 @@ function Mark.inset(key: string, class: string, act: string, label: string, face
 	if typing then table.insert(face, overlay()) end
 	return U.el("button", {
 		key = key,
-		class = "ar-ibtn " .. class,
+		class = "ar-ibtn ar-press " .. class,
 		actions = { click = act },
 		title = label,
 		attrs = { ["aria-label"] = label },
@@ -324,9 +324,9 @@ function Mark.note(mark: Mark, typing: boolean): any?
 	if drop == nil then
 		local kids: { any } = if lead ~= nil then { lead, words } else { words }
 		if typing then table.insert(kids, overlay()) end
-		body = U.el("button", { key = "b", class = class, actions = { click = mark.act } }, kids)
+		body = U.el("button", { key = "b", class = class .. " ar-press", actions = { click = mark.act } }, kids)
 	else
-		local button = U.button("drop", drop.label, drop.act)
+		local button = U.button("drop", drop.label, drop.act, { class = "ar-press" })
 		if typing then table.insert(button.c, overlay()) end
 		body = U.el("div", { key = "b", class = class }, { words, button })
 	end

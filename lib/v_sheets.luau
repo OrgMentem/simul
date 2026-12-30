@@ -310,7 +310,7 @@ end
 -- Cancel for one that the ⏎ of `m`'s menu opened).
 local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_confirm: boolean): any
 	local enter = row_for("sheet-confirm", "sheet:confirm")
-	local cancel = U.button("cancel", "Cancel", "sheet-cancel", { class = chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") })
+	local cancel = U.button("cancel", "Cancel", "sheet-cancel", { class = "ar-press" .. chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") })
 	if sheet.cancel and enter ~= nil then
 		-- Separate caps: Esc and Return are alternatives, not a chord.
 		table.insert(cancel.c, U.keycap(enter))
@@ -319,7 +319,7 @@ local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_
 	if can_confirm then
 		-- A tap confirms whatever the cursor chose (`sheet-do`; ⏎ is `sheet-confirm`).
 		table.insert(buttons, U.button("confirm", label, "sheet-do", {
-			class = (if danger then "is-danger" else "is-primary") .. (if sheet.cancel then "" else " is-cursor"),
+			class = (if danger then "is-danger" else "is-primary") .. " ar-press" .. (if sheet.cancel then "" else " is-cursor"),
 			caps = if sheet.cancel then nil else enter,
 		}))
 	end
@@ -362,7 +362,7 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 		table.insert(right, U.div("ar-choice-segments", segments, "segments"))
 		if field.name == "key_hints" then
 			-- Every hint again (roster.luau `hints-reset`).
-			table.insert(right, U.button("over", "Reset hints", "hints-reset", { title = "Show all key hints again" }))
+			table.insert(right, U.button("over", "Reset hints", "hints-reset", { class = "ar-press", title = "Show all key hints again" }))
 		end
 	else
 		-- The switch sits at the right edge; at its default a quiet marker
@@ -383,7 +383,7 @@ local function setting_row(ctx: C.ViewCtx, sheet: C.Sheet, i: number, field: Set
 	local kids: { any } = { U.div("ar-set-b", text, "b"), U.div("ar-set-r", right, "r") }
 	return U.el("div", {
 		key = "row-" .. i,
-		class = "ar-set" .. (if choice then " ar-choice-setting" else "") .. (if sheet.sel == i then " is-cur" else ""),
+		class = "ar-set" .. (if choice then " ar-choice-setting" else " ar-press") .. (if sheet.sel == i then " is-cur" else ""),
 		actions = if choice then nil else { click = "set=" .. field.name },
 	}, kids)
 end
@@ -474,7 +474,7 @@ local function settings_sheet(ctx: C.ViewCtx, sheet: C.Sheet): any
 		table.insert(children, U.text("ar-btn-l", title))
 		table.insert(tabs, U.el("button", {
 			key = "page-" .. i,
-			class = "ar-btn ar-pref-tab" .. (if page == i then " is-on" else ""),
+			class = "ar-btn ar-pref-tab ar-press" .. (if page == i then " is-on" else ""),
 			actions = { click = "settings-page=" .. i },
 		}, children))
 	end
@@ -524,7 +524,7 @@ local function keys_sheet(ctx: C.ViewCtx): any
 	local spheres = require("./v_spheres_edit").mode.get(ctx.ui)
 	local held = spheres ~= nil and (spheres.draft ~= nil or spheres.busy or #(spheres.picks or {}) > 0)
 	local foot = if ctx.ui.return_touch ~= true and not held
-		then Sheets.foot({ U.button("tour", "Show the tour", "show-tour", { title = "Restart the tour from the first step" }) }, nil)
+		then Sheets.foot({ U.button("tour", "Show the tour", "show-tour", { class = "ar-press", title = "Restart the tour from the first step" }) }, nil)
 		else nil
 	return Sheets.panel(ctx, "keys", "keyboard", "Keys", "Bright keys work now",
 		U.div("ar-sheet-b", body, "body"), foot)

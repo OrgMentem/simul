@@ -249,6 +249,8 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	.ar-app.ar-app:not(.has-page):not(.has-new-form):not(.is-kit) > .ar-body { mask-image: linear-gradient(180deg, #000 calc(100% - 58px), transparent calc(100% - 34px)); }
 	.sf-region.sf-region .ar-app.ar-app:not(.has-page):not(.has-new-form) {
 		& .ar-lane .ar-lane-body { padding-bottom: 58px; scroll-padding-bottom: 58px; }
+		/* The rail ends with the open card, above the row, clear of the fade. */
+		& .ar-rail { bottom: 58px; }
 		& .ar-body .ar-projects { padding-bottom: 82px; scroll-padding-bottom: 82px; }
 	}
 }
@@ -269,6 +271,7 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	.sf-region.sf-region .ar-app.ar-app:where(.is-replying, #panel.ph-typing .sf-region:not(.sf-unfocused) .is-ready):not(.has-page):not(.has-new-form),
 	.sf-region.sf-region .ar-app.ar-app:has(.ar-card .sf-editor.focused):not(.has-page):not(.has-new-form) {
 		& .ar-lane .ar-lane-body { padding-bottom: 0; scroll-padding-bottom: 0; }
+		& .ar-rail { bottom: 24px; }
 		& .ar-body .ar-projects { padding-bottom: 24px; scroll-padding-bottom: 24px; }
 	}
 }

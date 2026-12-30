@@ -1851,7 +1851,8 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 		local out = roster.folds[pane]
 		if roster.leaving_at[pane] == nil then
 			require("./lib/fold").clear(roster, pane)
-		elseif out ~= nil and out.same ~= nil and out.hand_to ~= nil and ctx.ui.view == "agents" then
+		elseif out ~= nil and out.hand_to ~= nil and ctx.ui.view == "agents" and ctx.ui.open ~= pane then
+			-- (A card you opened again while its send waits still shows.)
 			require("./lib/fold").hide(ctx, pane)
 		end
 	end

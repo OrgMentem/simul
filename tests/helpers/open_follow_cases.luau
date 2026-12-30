@@ -104,6 +104,45 @@ function Cases.run(R)
 	check("the card stays on the next needs-you card", where(roster) == "needs:104", where(roster))
 	check("the working lane's cursor lands on the folded card", roster.ui.cursor.working == 101, tostring(roster.ui.cursor.working))
 
+	-- The card you answered takes no slot while the next one rolls in: its
+	-- header would hold that card down, then let it jump.
+	do
+		local Fake = require("./fake_ui")
+		local function drawn(r, pane)
+			return Fake.by_key(H.block.view(r, H.cx).main, "a" .. pane) ~= nil
+		end
+		local function reply()
+			local r = fresh(R)
+			R.perform(r, "head", "101", nil, nil)
+			H.block.view(r, H.cx)
+			R.send(r, 101, "Yes, go ahead", nil)
+			return r, r.outbox[#r.outbox].id
+		end
+		local r, id = reply()
+		check("an answered card leaves the lane in the draw that opens the next", not drawn(r, 101) and drawn(r, 104), where(r))
+		R.absorb(r, id, { status = "sent" })
+		check("it stays out until the list moves it", not drawn(r, 101))
+		H.clock += 4100
+		check("a list that never moves it brings it back", drawn(r, 101))
+
+		r, id = reply()
+		H.block.view(r, H.cx)
+		R.absorb(r, id, { status = "failed", detail = "no pane" })
+		check("a failed reply draws and opens its card again", drawn(r, 101) and where(r) == "needs:101", where(r))
+
+		r, id = reply()
+		H.block.view(r, H.cx)
+		r.ui.editing = 104
+		R.absorb(r, id, { status = "failed", detail = "no pane" })
+		check("its card shows again beside the one you type in", drawn(r, 101) and where(r) == "needs:104", where(r))
+		r.ui.editing = nil
+
+		r = reply()
+		H.block.view(r, H.cx)
+		R.select(r, 101)
+		check("a card opened again while its reply waits shows", drawn(r, 101) and where(r) == "needs:101", where(r))
+	end
+
 	-- The last card in Needs you keeps a position, not a shortcut target.
 	do
 		local function fold()

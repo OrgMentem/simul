@@ -8,7 +8,9 @@
 # (tools/public_policy.py), installed in a scratch Tern, held to the style size
 # limit, and the public tests run in a copy of the commit, without the spheres
 # Bun tests if tools/release-gate passed them on the same tree with the same
-# omp. CHANGELOG.md holds public notes only and needs an entry for the version.
+# omp. A public test that fails runs once more at the end (tests/run.sh);
+# tools/flaky-tests keeps the list of those that then pass.
+# CHANGELOG.md holds public notes only and needs an entry for the version.
 #
 # A commit that public main does not have yet goes there through tools/push.
 # Then release and the tag go out in one atomic push, only if both are still
@@ -38,7 +40,8 @@
 # PATH        must hold tern, gitleaks, jq, python3 and git
 # SIMUL_RELEASE_GATE_STATE
 #             the record of tools/release-gate
-#             (default: ~/.local/state/simul/release-gate.last)
+#             (default: ~/.local/state/simul/release-gate.last);
+#             the list of tools/flaky-tests is beside it, NAME.flaky.tsv
 # SIMUL_PUBLIC_REMOTE, SIMUL_PRIVATE_DIR: see tools/public_policy.py
 #
 # Install from the public release branch:
@@ -296,10 +299,12 @@ PY
 			skip=(--skip tests/spheres.test.sh)
 			echo "not running the spheres Bun tests again: the release gate passed them on this tree"
 		fi
-		if ! (cd "$tmp/test-source" && bash tests/run.sh ${skip[@]+"${skip[@]}"}) >"$tmp/tests.log" 2>&1; then
+		: >"$tmp/flaky"
+		if ! (cd "$tmp/test-source" && bash tests/run.sh ${skip[@]+"${skip[@]}"} --flaky "$tmp/flaky") >"$tmp/tests.log" 2>&1; then
 			cat "$tmp/tests.log" >&2
 			fail "public tests failed"
 		fi
+		"$repo/tools/flaky-tests" "$gate_state.flaky.tsv" "$version" <"$tmp/flaky"
 	else
 		echo "skipping public tests (--no-tests)"
 	fi

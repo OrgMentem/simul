@@ -214,7 +214,11 @@ own shell, which skips the test's EXIT trap and leaves its temporary files.
   processes and give each test 120 seconds, so a full gate takes about 5
   minutes. A test file that fails runs once more, alone, and only a second
   failure stops the gate; a `FLAKY:` line in the output names each test that
-  needed the second run. They take the heavy-test lock,
+  needed the second run. If more than 5 files fail, the gate stops at once.
+  `tools/publish-release` does the same with the tests that it runs. Both
+  keep the names in `~/.local/state/simul/release-gate.last.flaky.tsv`
+  (`tools/flaky-tests`). `FLAKY AGAIN:` names a test that is there more than
+  once: repair it, then delete its lines. The Bun tests take the heavy-test lock,
   `~/.local/state/simul/heavy-tests.lock`
   (`SIMUL_HEAVY_TESTS_LOCK` overrides it), so only one such run uses the
   CPUs at a time; a waiting gate prints the lock file. The oracle always runs

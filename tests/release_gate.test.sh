@@ -39,10 +39,11 @@ echo omp/1 >"$tmp/omp-version"
 
 release=$tmp/release
 mkdir -p "$release"/{bin,tools,spheres/tools,spheres/probes,tests/fixtures/spheres}
-for file in tools/{release-gate,heavy-tests-lock,omp-agent-dir.sh} spheres/tools/release-version.py tests/spheres.test.sh; do
+for file in tools/{release-gate,flaky-tests,heavy-tests-lock,omp-agent-dir.sh} spheres/tools/release-version.py tests/spheres.test.sh; do
 	cp "$file" "$release/$file"
 done
-printf 'version = "1.0.0"\n' | tee "$release/plugin.toml" >"$release/spheres/plugin.toml"
+versions() { printf 'version = "%s"\n' "$1" | tee "$release/plugin.toml" >"$release/spheres/plugin.toml"; }
+versions 1.0.0
 echo pass >"$release/tools/spheres-copy"
 touch "$release"/tests/fixtures/spheres/{wrap.sh,fixtures.luau} "$release/spheres/probes/oracle.ts"
 printf '#!/bin/sh\necho \x27{"spheres_file":{"present":true}}\x27\n' >"$release/bin/simul"
@@ -77,12 +78,32 @@ S
 echo ./test/c.test.ts >"$tmp/fails-alone"
 gate 'a file that fails twice stops the gate and leaves no record' 1 1 3 ''
 grep -qF 'test/c.test.ts failed twice' "$tmp/out" || fail "the gate does not name the file: $(<"$tmp/out")"
+[ ! -e "$state.flaky.tsv" ] || fail "a real failure is on the list: $(<"$state.flaky.tsv")"
 : >"$tmp/fails-alone"
 gate 'files that pass alone pass the gate, each run once more' 1 0 3 'one omp/1 missing'
 [ "$(grep '^FLAKY' "$tmp/out")" = 'FLAKY: failed, then passed alone: test/a.test.ts: slow > one
 FLAKY: failed, then passed alone: test/a.test.ts: two
 FLAKY: failed, then passed alone: test/c.test.ts: (worker crashed)' ] || fail "the gate does not name the tests: $(<"$tmp/out")"
 grep -qxF 'spheres: test --parallel=6 --timeout=120000 --only-failures ./test/a.test.ts' "$tmp/ran" || fail "not alone: $(<"$tmp/ran")"
+rm "$state"
+versions 1.0.1
+echo '<testsuites><testcase name="two" file="test/a.test.ts"><error/></testcase></testsuites>' >"$tmp/report"
+gate 'a test that needs a second run in another release is told as such' 1 0 2 'one omp/1 missing'
+[ "$(grep '^FLAKY' "$tmp/out")" = "FLAKY: failed, then passed alone: test/a.test.ts: two
+FLAKY AGAIN: 2 times (1.0.0, 1.0.1): test/a.test.ts: two. Repair it, then delete its lines from $state.flaky.tsv" ] ||
+	fail "the gate does not tell the repeat: $(<"$tmp/out")"
+[ "$(cut -f 2- "$state.flaky.tsv")" = $'1.0.0\ttest/a.test.ts: slow > one
+1.0.0\ttest/a.test.ts: two
+1.0.0\ttest/c.test.ts: (worker crashed)
+1.0.1\ttest/a.test.ts: two' ] || fail "the list: $(<"$state.flaky.tsv")"
+rm "$state"
+# files N: a report with a failure in each of N files.
+files() { for ((i = 1; i <= $1; i++)); do printf '<testcase name="t" file="test/f%s.test.ts"><failure/></testcase>' "$i"; done; }
+printf '<testsuites>%s</testsuites>\n' "$(files 6)" >"$tmp/report"
+gate 'more than 5 failed files stop the gate at once' 1 1 1 ''
+grep -qF '6 test files failed' "$tmp/out" || fail "the gate does not say why: $(<"$tmp/out")"
+printf '<testsuites>%s</testsuites>\n' "$(files 5)" >"$tmp/report"
+gate '5 failed files run again' 1 0 6 'one omp/1 missing'
 rm "$state"
 gate 'a full gate records the tree, omp and the omp config' 0 0 1 'one omp/1 missing'
 grep -qxF "spheres: test --parallel=6 --timeout=120000 --only-failures --timings $state.timings.json --update-timings --reporter=junit --reporter-outfile=" <(sed 's/\(outfile=\).*/\1/' "$tmp/ran") ||
@@ -96,6 +117,10 @@ unset TERN_RELEASE_ID
 gate 'a run by hand does not use the record' 0 0 1 'two omp/2 missing'
 tree three
 gate 'a run by hand leaves no record' 0 0 1 'two omp/2 missing'
+listed=$(<"$state.flaky.tsv")
+gate 'a run by hand names the tests too' 1 0 6 'two omp/2 missing'
+[ "$(grep -c '^FLAKY: ' "$tmp/out")" = 5 ] || fail "no names: $(<"$tmp/out")"
+[ "$(<"$state.flaky.tsv")" = "$listed" ] || fail "a run by hand changed the list: $(<"$state.flaky.tsv")"
 export TERN_RELEASE_ID=simul
 echo '{}' >"$release/.tern-release.json"
 gate 'release data without a tree stops the gate' 0 1 0 'two omp/2 missing'

@@ -42,7 +42,7 @@ git init -q --bare -b main "$public"
 git init -q -b main "$work"
 mkdir -p "$work/tools" "$work/spheres/tools" "$work/tests" "$work/styles" "$work/dev/publish"
 cp "$src/tools/push" "$src/tools/publish-release" "$src/tools/release-publish" "$src/tools/commit-msg" \
-	"$src/tools/public_policy.py" "$src/tools/publish-gitleaks.toml" "$work/tools/"
+	"$src/tools/public_policy.py" "$src/tools/publish-gitleaks.toml" "$src/tools/flaky-tests" "$work/tools/"
 cp "$src/spheres/tools/release-version.py" "$work/spheres/tools/"
 # manifests VERSION
 manifests() {

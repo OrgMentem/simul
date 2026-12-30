@@ -73,7 +73,14 @@ echo guide >docs/guide.md
 cp "$src/tests/run.sh" tests/run.sh
 printf 'touch "%s"\n' "$tmp/ran-spheres" >tests/spheres.test.sh
 printf '[ -e tests/spheres.test.sh ] && touch "%s"\n' "$tmp/ran-other" >tests/other.test.sh
-printf '#!/bin/sh\n' >"$tmp/bin/luau"
+# Tests that fail as often as their file in $tmp/fails has lines: the Luau one
+# as a real one does, with a FAIL line and exit 0.
+mkdir "$tmp/fails"
+for n in 1 2 3 4 5; do
+	printf 'f="%s/fails/${0##*/}"\n[ -s "$f" ] || exit 0\nsed 1d "$f" >"$f.next"\nmv "$f.next" "$f"\necho "FAIL of $0"\nexit 1\n' "$tmp" >"tests/f$n.test.sh"
+done
+sed 's/^exit 1/exit 0/' tests/f1.test.sh >tests/f0.test.luau
+printf '#!/bin/sh\nexec sh "$@"\n' >"$tmp/bin/luau"
 chmod +x "$tmp/bin/luau"
 commit 'Release 1.0.1'
 next=$(git rev-parse HEAD)
@@ -130,6 +137,31 @@ bun_tests 'they run when the gate used another omp' run "$tree" omp/1 beta missi
 omp_says 'exit 1'
 bun_tests 'they run when omp does not answer' run "$tree" '' missing
 rm "$SIMUL_RELEASE_GATE_STATE"
+
+# A public test that fails: once more at the end, and the list of the gate.
+list=$SIMUL_RELEASE_GATE_STATE.flaky.tsv
+[ ! -e "$list" ] || fail "a publish with no failure wrote a list: $(<"$list")"
+printf '2026-01-01\t1.0.0\ttests/f2.test.sh\n2026-01-02\t1.0.1\ttest/a.test.ts: of the gate\n' >"$list"
+echo once | tee "$tmp/fails/f0.test.luau" >"$tmp/fails/f2.test.sh"
+publish
+[ "$rc" = 0 ] || fail "tests that fail once: exit $rc: $out"
+[ "$(grep '^FLAKY' <<< "$out")" = "FLAKY: failed, then passed alone: test/a.test.ts: of the gate
+FLAKY: failed, then passed alone: tests/f0.test.luau
+FLAKY: failed, then passed alone: tests/f2.test.sh
+FLAKY AGAIN: 2 times (1.0.0, 1.0.1): tests/f2.test.sh. Repair it, then delete its lines from $list" ] || fail "flaky tests: $out"
+[ "$(tail -n 2 "$list" | cut -f 2-)" = $'1.0.1\ttests/f0.test.luau\n1.0.1\ttests/f2.test.sh' ] || fail "the list: $(<"$list")"
+ok 'tests that fail once pass, and the publish names them and those of the gate'
+rm "$list"
+printf 'one\ntwo\n' >"$tmp/fails/f3.test.sh"
+rejected 'a test that fails twice stops both pushes' 'Running tests/f3.test.sh again.'
+[[ $out == *'public tests failed'* ]] && [ ! -e "$list" ] || fail "fails twice: $out"
+for test in f0.test.luau f{1,2,3,4,5}.test.sh; do echo once >"$tmp/fails/$test"; done
+rejected 'more than 5 failed tests stop both pushes at once' '6 tests failed'
+[[ $out != *Running* ]] || fail "they ran again: $out"
+echo once >"$tmp/fails/f1.test.sh"
+run bash tests/run.sh
+[ "$rc" = 1 ] && [[ $out == *'FAIL tests/f1.test.sh'* && $out != *Running* ]] || fail "run.sh alone: $rc: $out"
+ok 'without --flaky a failed test does not run again'
 
 : >"$tmp/tern-broken"
 rejected 'a failed catalog entry stops both pushes' 'does not list as ready'

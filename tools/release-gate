@@ -28,7 +28,7 @@ fail() {
 
 # Reject a mismatched pair before running any tests or reading the omp profile.
 release_dir=${TERN_RELEASE_DIR:-$(dirname "$0")/..}
-python3 "$release_dir/spheres/tools/release-version.py" "$release_dir" >/dev/null
+release_version=$(python3 "$release_dir/spheres/tools/release-version.py" "$release_dir")
 
 for tool in bun jq luau omp; do
 	command -v "$tool" >/dev/null || fail "$tool is not on PATH"
@@ -83,9 +83,12 @@ for test in tests/spheres.test.luau tests/focus_contract.test.luau; do
 	printf 'ok: %s\n' "$test"
 done
 
-# rerun_failed REPORT: run each test file with a failure in this JUnit report again.
+# rerun_failed REPORT: run each test file with a failure in this JUnit report
+# again, unless they are more than 5: that is no matter of load. The tests go
+# into the list of tools/flaky-tests; a gate by hand leaves that list alone.
 rerun_failed() {
-	local report=$1 failed file name files=()
+	local report=$1 failed file files=() list=$state.flaky.tsv
+	[[ -n $tree ]] || list=$lab_root/flaky.tsv
 	[[ -s $report ]] || fail 'the Bun tests failed and left no report'
 	failed=$(python3 - "$report" <<'PY'
 import sys
@@ -98,13 +101,12 @@ PY
 	) || fail 'cannot read the report of the Bun tests'
 	[[ -n $failed ]] || fail 'the Bun tests failed, but their report names no failure'
 	while IFS= read -r file; do files+=("$file"); done < <(cut -f 1 <<< "$failed" | sort -u)
+	(( ${#files[@]} <= 5 )) || fail "${#files[@]} test files failed; more than 5 do not run again"
 	for file in "${files[@]}"; do
 		printf 'Running %s again, alone.\n' "$file"
 		bash tests/spheres.test.sh --only-failures "./$file" || fail "$file failed twice"
 	done
-	while IFS=$'\t' read -r file name; do
-		printf 'FLAKY: failed, then passed alone: %s: %s\n' "$file" "$name"
-	done <<< "$failed"
+	sed $'s/\t/: /' <<< "$failed" | "$gate_tools/flaky-tests" "$list" "$release_version"
 }
 
 full=1

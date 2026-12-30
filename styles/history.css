@@ -209,8 +209,23 @@
 	& .ar-hist-e :is(.ar-hist-turn, .ar-hist-mine, .ar-hist-lead, .ar-hist-since, .ar-hist-x) > * { transition: opacity 180ms ease-out; }
 	& .is-goes, & .ar-hist-e.is-held .ar-hist-from > * { opacity: 0.4; &:not(.is-spot) { pointer-events: none; } }
 	&:has(.ar-hist-takes) .ar-card-lead { opacity: 0.4; }
-	& .is-spot { cursor: pointer; &:is(:hover, :where(html.tn-touch :active:not(:has(button:active)))) > .ar-prompt-b { outline: 1.5px dashed rgb(from var(--accent) r g b / 50%); outline-offset: 3px; } }
-	& .is-pick > .ar-prompt-b { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
+	& .is-spot { cursor: pointer; &:is(:hover, :where(html.tn-touch :active:not(:has(button:active)))) > .ar-prompt-b { --hl: 50%; } }
+	& .is-pick > .ar-prompt-b { --hl: 80%; }
+	/* The line is inside the bubble: a step puts the bubble at the text's upper edge, which cuts off what is outside it. */
+	& :is(.is-pick, .is-spot) > .ar-prompt-b {
+		position: relative;
+		&::after { content: ''; position: absolute; inset: 0; border-radius: inherit; outline: 1.5px dashed rgb(from var(--accent) r g b / var(--hl, 0%)); outline-offset: -1.5px; pointer-events: none; }
+	}
+	/* A cut prompt's mask (cards.css) would fade the line too. Here the card's colour fades the text, under the line. */
+	& .is-cut:is(.is-pick, .is-spot) > .ar-prompt-b {
+		mask-image: none;
+		&::after { background: linear-gradient(180deg, color-mix(in srgb, var(--_a) 0%, transparent) 60%, var(--_a)); }
+	}
+	/* The fade under the header (cards.css) would dim the line's upper side. */
+	&.is-open:has(.ar-hist-takes) {
+		& > .ar-card-main::after { content: none; }
+		& > :is(.ar-card-body, .ar-card-scroll) { mask-image: none; }
+	}
 	/* What it takes out, over the buttons: in the quick replies' row where the card has one. */
 	& .ar-hist-takes {
 		display: flex; flex-wrap: wrap; align-content: center; gap: 0 10px; flex: none; min-height: 45px; box-sizing: border-box; padding: 5px var(--_c); font: 12.5px/17px var(--sans); color: var(--t1); animation: ar-hist-in 160ms ease-out;

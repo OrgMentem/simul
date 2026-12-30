@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.509.5
+
+- In a rewind on the card, a long message that shows only its first lines has the dashed line around it too. Before, it had none.
+- When you step from message to message in a rewind, the dashed line shows whole at the top of the card. Before, its upper side was cut off.
+
 ## Changes in 0.509.4
 
 - When you reply to the open card in **Needs you**, the next card goes straight to its place, as after a dismissal. Before, it stopped one header too low and jumped up at the end.

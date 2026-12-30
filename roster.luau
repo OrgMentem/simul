@@ -5211,7 +5211,11 @@ local function fold_out(roster: Roster, agent: C.Agent, target: number?): number
 	roster.leaving_from[pane] = agent.lane
 	-- The card shows again if the list still holds it when the mark ends.
 	require("./lib/fx").render_later(roster, LEAVING_MS + 50)
-	local hand_to = target or require("./lib/fold").target(roster, agent, nearest)
+	-- By the lane it stands in on screen: a lead whose crew ends with a close
+	-- in its undo time has left its crew's lane (Links.without_ending).
+	local list = Search.current(roster, os.time())
+	local shown = Model.by_pane(if list ~= nil then list.agents else nil, pane) or agent
+	local hand_to = target or require("./lib/fold").target(roster, shown, nearest)
 	if hand_to == nil and ui.open == pane and ui.view == "agents" and not ui.open_in_projects then
 		ui.open = nil
 	end

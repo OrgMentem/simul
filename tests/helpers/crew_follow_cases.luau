@@ -397,6 +397,47 @@ return { run = function(R)
 		drawn(r, 108, "crew crew no tabs needs")
 		print("ok crew follow: a last worker that stays listed brings the crew back")
 
+		-- The lead closed in its own lane during the undo time: that lane's next
+		-- card opens, not one of the lane its crew stood in.
+		r = start(R, { [101] = 108 }, 108, "needs", false)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		R.perform(r, "head", "108", nil, nil)
+		assert(r.ui.lane == "idle" and r.ui.open == 108, `the lead opens in Idle: {state(r)}`)
+		R.perform(r, "sheet-close", "108", nil, nil)
+		if r.ui.sheet ~= nil then R.perform(r, "sheet-confirm", nil, nil, nil) end
+		assert(r.ui.lane == "idle" and r.ui.open ~= 108, `the close hands on in Idle: {state(r)}`)
+		print("ok crew follow: a lead left alone hands on in its own lane")
+
+		-- A refusal keeps the lead's field that you type in.
+		r = start(R, { [106] = 105 }, 105, "working", false, idle_worker)
+		R.perform(r, "crew-pick", "105:106", nil, nil)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "106", nil, nil)
+		R.perform(r, "reply", "105", nil, nil)
+		TextEdit.set(r.ui.drafts["105"].buf, "half")
+		commit()
+		R.absorb(r, last_out(r).id, { id = last_out(r).id, status = "refused", at = os.time() })
+		R.ctx(r)
+		check("a refused close keeps the lead's open field", r, "lane=working open=105 shows=105 editing=105 text=half@4")
+
+		-- Two closes on one clock: the crew whose close ended comes back while
+		-- the other close still waits for its answer.
+		r = start(R, { [101] = 108 }, 108, "needs", false)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		R.perform(r, "sheet-close", "104", nil, nil)
+		commit()
+		for _, record in table.clone(r.outbox) do
+			if record.pane == 101 then R.absorb(r, record.id, { status = "done", at = os.time() }) end
+		end
+		H.clock += Close.SENT_MS + 50
+		for _, timer in table.clone(H.timers) do
+			if timer.ms == Close.SENT_MS + 50 then timer.fn() end
+		end
+		assert(Close.view(r)[104] ~= nil and Close.view(r)[101] == nil, "only the unanswered close is hidden")
+		assert(Crew.find(R.ctx(r).list, 108) ~= nil, "the crew is back")
+		print("ok crew follow: a crew comes back while another close waits")
+
 		-- A held worker chosen on purpose is taken back, with its crew.
 		r = start(R, { [101] = 108 }, 108, "needs", false)
 		R.perform(r, "sheet-close", "101", nil, nil)

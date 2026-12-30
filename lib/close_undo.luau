@@ -162,18 +162,21 @@ local function mark_sent(roster: any, hooks: Hooks, panes: { number })
 	s.sent = marks
 	for _, pane in panes do marks[pane] = now + CloseUndo.SENT_MS end
 	mirror(roster, s)
+	local waiting = panes
 	local function shown_again()
 		CloseUndo.view(roster)
-		for _, pane in panes do
-			if s.sent ~= nil and s.sent[pane] ~= nil then
-				hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again)
-				return
-			end
+		-- Each one whose mark ended shows now; the others wait on.
+		local ended: { number }, still: { number } = {}, {}
+		for _, pane in waiting do
+			table.insert(if s.sent ~= nil and s.sent[pane] ~= nil then still else ended, pane)
 		end
+		waiting = still
+		if #still > 0 then hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again) end
+		if #ended == 0 then return end
 		local list = roster.list
 		local listed, worker = false, false
 		for _, agent in (if list ~= nil then list.agents else nil) or {} do
-			if table.find(panes, agent.pane) ~= nil then
+			if table.find(ended, agent.pane) ~= nil then
 				listed, worker = true, worker or agent.hidden_in_crew == true
 			end
 		end
@@ -246,14 +249,18 @@ local function restart(roster: any, hooks: Hooks)
 	end)
 end
 
--- The hold of a crew's last worker takes the lead's card to its own lane at
--- once, by your act: the open card hands on to its old lane's next card, as
--- after a sent close (roster.luau `append` notes that one). Only when the
--- lane changes, so the note never outlives the refresh that follows.
+-- The close of a crew's last worker takes the lead's card to its own lane at
+-- once, by your act: the open card hands on to its old lane's next card.
+-- Only when the lane changes, so the note never outlives the refresh that
+-- follows. The crew's picked tab goes: a crew that comes back stays on the
+-- lead you read or type to (an undo picks its worker itself).
 local function note_ending(roster: any, pane: number, now: number)
 	local shown: any = roster.focus_scope or roster.list
 	for _, crew in (if shown ~= nil then shown.crews else nil) or {} do
 		if table.find(crew.members, pane) == nil or not Links.ending(crew, roster.ui.close_held) then continue end
+		local ui = roster.ui
+		if ui.crew_pick ~= nil then ui.crew_pick[crew.root] = nil end
+		if ui.crew_follow ~= nil and ui.crew_follow.root == crew.root then ui.crew_follow = nil end
 		local lead = Model.by_pane(shown.agents, crew.root)
 		if lead ~= nil and lead.own_lane ~= nil and lead.own_lane ~= lead.lane then
 			OwnMoves.note(roster.acted_at, { lead.pane }, nil, shown, now)
@@ -303,6 +310,7 @@ end
 function CloseUndo.sent(roster: any, pane: number, hooks: Hooks)
 	state_of(roster).hooks = hooks
 	mark_sent(roster, hooks, { pane })
+	note_ending(roster, pane, hooks.api.now())
 	hooks.refresh(roster)
 end
 

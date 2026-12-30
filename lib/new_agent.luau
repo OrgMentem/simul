@@ -92,6 +92,8 @@ end
 local function held_folders(list: C.List, repos: { C.LayerRepo }?): { [string]: boolean }
 	local held: { [string]: boolean } = {}
 	for _, agent in list.agents do
+		-- The same path on another host is another folder.
+		if agent.remote ~= nil then continue end
 		if agent.cwd ~= "" then held[Spheres.place_key(agent.cwd)] = true end
 		if agent.home ~= nil then held[Spheres.place_key(agent.home)] = true end
 	end

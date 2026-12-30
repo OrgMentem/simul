@@ -17,6 +17,16 @@ local api = { getenv = function() return "/home/x" end, on = function(name) hook
 assert(require("./lib/remote_service").install(api, function() return true end) and hooked)
 LUA
 (cd "$dir/out" && luau check.luau)
+cat > "$dir/out/spheres.luau" <<'LUA'
+-- What answers for the spheres of its folders loads without the rest of Simul.
+local folder_move = require("./lib/folder_move")
+assert(folder_move.bun_args("x", {})[1] == "/bin/sh")
+local Service = require("./lib/remote_service")
+assert(type(Service.install) == "function" and require("./lib/remote_spheres").VERSION == 1)
+for _, name in { "membership", "spheres_file", "spheres", "mount_fs" } do assert(type(require("./lib/" .. name)) == "table") end
+LUA
+(cd "$dir/out" && luau spheres.luau)
+[ -x "$dir/out/tools/spheres-write.sh" ] || { echo 'FAIL the link reader is missing'; exit 1; }
 for module in $(sed -n 's|.*require("./\([a-z_]*\)").*|\1|p' "$dir"/out/lib/*.luau); do
 	[ -f "$dir/out/lib/$module.luau" ] || { echo "FAIL $module.luau is missing"; exit 1; }
 done

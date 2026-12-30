@@ -158,6 +158,17 @@ replaces the usual bottom bar.
   the destinations.
 - During a drag, it shows the spheres you can drop the card on.
 
+## Agents on another host
+
+When Tern shows [an agent on another host](../install.md#show-agents-on-another-host),
+that host says which sphere its folder is in, from its own spheres file. Simul
+puts the agent in the sphere of the same name here. In **Arena** the host's
+name stands beside the project, or on the agent's line if the project also has
+agents on another host.
+
+If your spheres file has no sphere of that name, the agent is in **Other**, and
+no sphere choice or Focus hides it.
+
 ## Choose spheres in this window
 
 **Choose** in **Find** filters only the current window. **All** shows every

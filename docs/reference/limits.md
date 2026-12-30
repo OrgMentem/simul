@@ -392,7 +392,7 @@ See [Simul keys](keys.md) for lane navigation and
 - Parking a pane does not clear its alert. **Bring back** opens the pane and
   clears the alert.
 - Reopening a Tern window clears alerts.
-- A pane of another machine loses its finished mark, dismissal and snooze if no
+- A pane of another host loses its finished mark, dismissal and snooze if no
   window lists it for two minutes. Without Tern's session daemon, every pane
   has this limit.
 - If you close a window for two minutes or more while another stays open, a
@@ -415,6 +415,8 @@ See [Simul keys](keys.md) for lane navigation and
 - The window brings that data. While no window that shows the host is open, those cards do not change. A part of an old turn that has not come yet says **Reading this turn**.
 - If the part of Simul on that host sends no conversations, or in another form than this version reads, its cards show the newest turn alone. [Update it there](../install.md#show-agents-on-another-host).
 - With [messages between hosts](../install.md#agents-that-message-another-host), an agent that asks another host does not show as waiting for the answer. Subagents, workers' reports and tasks do not go to another host, nor does a message over 256 KB. An agent there that resumed a renamed session file cannot be reached.
+- An agent on another host is in a sphere only if the part of Simul there is as new as the one here. A new agent there can show under **Other** for a few seconds. With only [the small part of Simul](../install.md#show-agents-on-another-host) there, a spheres file with linked spheres (`based_on`) names no sphere.
+- Projects with the same folder name on two hosts share one card.
 - An agent on another host joins no crew. The rewind on its card, a cold return with a summary and **Changed by** do not work there.
 - The card of an agent on another host offers no **Run** and shows no pictures. A link to a file opens the file of that path on this computer.
 - More than one window can announce the same remote pane.

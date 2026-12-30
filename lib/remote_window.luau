@@ -479,6 +479,13 @@ function Window.start(api: any, agents: () -> { any }, mails: () -> boolean)
 			warned = true
 			api.log.warn("simul: cannot relay a remote feed", tostring(err))
 		end
+		if asks then
+			local asked, why = pcall(require("./remote_spheres").step, api, cx, agents())
+			if not asked and not warned then
+				warned = true
+				api.log.warn("simul: cannot ask for the spheres of another host", tostring(why))
+			end
+		end
 	end
 	api.timer(Window.STEP_MS, loop)
 end

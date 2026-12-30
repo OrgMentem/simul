@@ -205,7 +205,8 @@ extension, then restart omp.
 ### Show agents on another host
 
 Tern shows another host's panes in your window. For the prompt, to-dos,
-tools and conversation of an omp there, that host needs a small part of Simul.
+tools and conversation of an omp there, and for the spheres of its agents,
+that host needs a small part of Simul.
 It adds nothing to Tern's window. When you open a card, it saves the
 conversation beside omp's feed on that host. If you turn on
 **Messages between hosts**, it also saves the

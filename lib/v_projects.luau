@@ -883,6 +883,17 @@ local function dots_node(agents: { C.Agent }, lanes: { [string]: boolean }): any
 	return dots_of(list)
 end
 
+-- The host of a project whose agents all run on one other host, by name.
+local function host_of(project: Model.Project): string?
+	local name: string? = nil
+	for _, agent in project.agents do
+		local host = if agent.remote ~= nil then agent.remote.host else nil
+		if host == nil or (name ~= nil and name ~= host) then return nil end
+		name = host
+	end
+	return name
+end
+
 -- The header folds the card to itself and unfolds it again: a tap anywhere
 -- on it but its buttons (the plus keeps its own act). It
 -- carries the card's right-click menu too (`menu`), so a right-click on it
@@ -915,6 +926,12 @@ local function header(box: Box, ctx: C.ViewCtx, menu: { any }?, new_here: string
 	-- name"): the mark and the name open the page.
 	local dot_row = if dots ~= nil then dots_node(box.rows, dots) else nil
 	table.insert(children, if dot_row ~= nil then U.div("ar-pnamecol", { name_node, dot_row }, "namecol") else name_node)
+	local host = host_of(project)
+	if host ~= nil then
+		local node = U.text("ar-phost", host, "host")
+		node.p.title = "Its agents run on " .. host
+		table.insert(children, node)
+	end
 	-- The widgets stand right-aligned (projects.css), then the plus at the
 	-- right end, under its tap field (`ar-pnew`).
 	if widgets ~= nil then table.insert(children, widgets) end
@@ -972,7 +989,8 @@ end
 
 -- `d`: the line's signed distance from the open card when its project card
 -- holds the open card (the carousel, lib/carousel.luau), else nil.
-local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
+-- `host`: the header names the one host of every agent, so the line does not.
+local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?, host: string?): any
 	local class = "ar-prow"
 	-- The cursor line shows only once a key moved it (lib/cursor_mark.luau).
 	if ctx.ui.cursor_keys == true and ctx.ui.cursor.projects == agent.pane then
@@ -993,6 +1011,7 @@ local function row(agent: C.Agent, ctx: C.ViewCtx, d: number?): any
 	local trail = { state_node(agent, ctx.now, ctx.settings.palette) }
 	local policy = Marks.policy(agent)
 	if policy ~= nil then table.insert(trail, 1, policy) end
+	if agent.remote ~= nil and host == nil then table.insert(trail, 1, U.text("ar-phost", agent.remote.host, "host")) end
 	-- A copy from this line's menu: a check pops on it (C11).
 	local copied = Card.copied(ctx, "a" .. tostring(agent.pane))
 	if copied ~= nil then
@@ -1156,7 +1175,7 @@ local function box_node_drawn(box: Box, ctx: C.ViewCtx): any
 					if ctx.ui.open == agent.pane and ctx.ui.open_in_projects == true then
 						table.insert(children, Card.render(ctx, agent, d))
 					else
-						table.insert(children, row(agent, ctx, d))
+						table.insert(children, row(agent, ctx, d, host_of(box.project)))
 					end
 				end
 				after_agents = true

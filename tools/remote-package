@@ -30,8 +30,15 @@ cat > "$out/host.luau" <<'LUA'
 -- This part of Simul has no settings: the one that shows this host decides.
 require("./lib/remote_service").install(tern, function() return true end)
 LUA
-for module in remote_service remote_mail inspect transcript_reader deadline history_run omp_binary; do cp "$root/lib/$module.luau" "$out/lib/"; done
+# lib/spheres_file.luau starts the resolver of linked spheres (`based_on`) with
+# this. The package has no resolver, so there a spheres file with links names
+# no sphere.
+cat > "$out/lib/folder_move.luau" <<'LUA'
+--!strict
+return { bun_args = function(_script: string, _args: { string }): { string } return { "/bin/sh", "-c", "exit 1" } end }
+LUA
+for module in remote_service remote_mail remote_spheres membership spheres_file spheres ojson trim once mount_fs inspect transcript_reader deadline history_run omp_binary; do cp "$root/lib/$module.luau" "$out/lib/"; done
 cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/history.ts" "$root/omp/install.sh" "$out/omp/"
-cp "$root/tools/omp-agent-dir.sh" "$out/tools/"
+cp "$root/tools/omp-agent-dir.sh" "$root/tools/spheres-write.sh" "$out/tools/"
 cp "$root/tools/remote-setup.sh" "$out/install.sh"
 echo "wrote $out (Simul $version)"

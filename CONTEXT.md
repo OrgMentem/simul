@@ -235,6 +235,12 @@ _Avoid_: settings (Simul's own sheet), config, menu
 
 ## Spheres
 
+**Host**:
+A computer account on which agents run: this computer, or another one whose
+panes your Tern window shows. A project is on one host. Each host has a spheres
+file of its own.
+_Avoid_: home, server, machine, node
+
 **Sphere**:
 A named group of projects for one part of your work or life, with what
 agents there get: bundles, and the lists that it denies or allows.

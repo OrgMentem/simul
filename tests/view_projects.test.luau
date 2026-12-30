@@ -1704,4 +1704,30 @@ do
 	check("sessions: a found reply is shown, not the notice", string.find(found_text, "Done", 1, true) ~= nil and string.find(found_text, "4 MB", 1, true) == nil, found_text)
 end
 
+-- Another host by name: on the card when all its agents run there, else on
+-- the lines of those that do.
+do
+	local nas = { host = "nas", state = "ready" }
+	local function hosts(agents: { C.Agent }): (string?, { string })
+		local root = tree(ctx_of(list_of(agents)))
+		local head = Fake.path(root, box_path(root, 1) .. ".head.host")
+		local lines: { string } = {}
+		local function walk(node: any, line: string?)
+			if type(node) ~= "table" then return end
+			local key = if node.p ~= nil then node.p.key else nil
+			if type(key) == "string" and string.match(key, "^a%d+$") ~= nil then line = key end
+			if key == "host" and line ~= nil then table.insert(lines, line .. " " .. tostring(node.p.text)) end
+			for _, child in node.c or {} do walk(child, line) end
+		end
+		walk(root, nil)
+		return if head ~= nil then (head :: any).p.text else nil, lines
+	end
+	local head, lines = hosts({ agent(1, "working", "plan", { remote = nas }), agent(2, "idle", "plan", { remote = nas }) })
+	check("a project on one other host names it once, on its card", head == "nas" and #lines == 0, tostring(head) .. " " .. table.concat(lines, ", "))
+	head, lines = hosts({ agent(1, "working", "plan", { remote = nas }), agent(2, "idle", "plan") })
+	check("a card with agents of two hosts names it on the remote line", head == nil and table.concat(lines, ", ") == "a1 nas", tostring(head) .. " " .. table.concat(lines, ", "))
+	head, lines = hosts({ agent(1, "working", "plan") })
+	check("a project of this machine names no host", head == nil and #lines == 0)
+end
+
 T.done()

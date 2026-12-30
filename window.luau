@@ -2687,7 +2687,9 @@ local function poll(cx: WindowCx)
 	if locals ~= nil then
 		for pane in parked_ids do locals[pane] = true end
 	end
-	Cross.Focus.poll(list, nil, locals, settings.follow_focus == false)
+	Cross.Focus.poll(list, nil, locals, settings.follow_focus == false, function(agent: Agent): { string }?
+		return require("./lib/remote_spheres").names(agent.pane, agent.cwd)
+	end)
 	agents = list
 	Cross.listed = true
 	turns_view = view

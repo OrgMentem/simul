@@ -33,17 +33,47 @@ scan = call('scan', '--reach', '--json')
 listing = call('source', 'list', '-', '--json')
 source = next(row for row in listing['sources'] if row['name'] == 'papertrail/agent-skills')
 assert any(item['bundle'] == source['bundle'] and item['name'] == 'pr-review' for item in scan['items'])
-update = call('source', 'review', '-', '--json', request={'id': source['id']})['draft']['source']
+remove = call('source', 'remove', '-', '--json', request={'id': source['id'], 'spheres': source['spheres']})['draft']
+assert 'Local changes in release-notes/SKILL.md' in remove['surprises']
+call('source', 'close', '-', '--json', request={'draft': remove['id']})
+
+
+def review(**changes):
+    return call('source', 'review', '-', '--json', request={'id': source['id'], **changes})['draft']
+
+
+update = review()['source']
 assert update['commit'] == source['pending']['commit'] and update['commit'] != source['commit']
+addition, = update['available']
+conflict, = [file for file in update['files'] if file.get('conflict')]
+chosen = review(additions=[addition['path']], choices={})['source']
+assert chosen['unresolved'] == 1 and addition in chosen['skills']
+resolved_draft = review(choices={conflict['key']: 'mine'})
+assert resolved_draft['source']['unresolved'] == 0 and addition in resolved_draft['source']['skills']
+call('source', 'close', '-', '--json', request={'draft': resolved_draft['id']})
+fresh = review()
+assert fresh['source']['unresolved'] == 1 and addition not in fresh['source']['skills']
+call('source', 'close', '-', '--json', request={'draft': fresh['id']})
 resolved = call('source', 'resolve', '-', '--json', request={'input': 'https://skills.sh/fieldwork/docs-skills/link-check'})
-add = call('source', 'add', '-', '--json', request={
-    'candidate': resolved['candidate'], 'skills': [resolved['selected']], 'spheres': ['docs']})['draft']['source']
+
+
+def add_skill(skill):
+    return call('source', 'add', '-', '--json', request={
+        'candidate': resolved['candidate'], 'skills': [skill], 'spheres': ['docs']})['draft']
+
+
+plain = next(skill for skill in resolved['skills'] if skill['name'] == 'docs-review')
+assert add_skill(plain['path'])['surprises'] == []
+scripted = add_skill(resolved['selected'])
+assert scripted['surprises'] == ['link-check has a script: scripts/check-links.py']
+add = scripted['source']
 assert [skill['name'] for skill in add['skills']] == ['link-check']
 assert any(file['path'] == 'scripts/check-links.py' and file['script'] for file in add['skills'][0]['files'])
 install = next(item for item in listing['imports'] if not item.get('problem'))
 adopt = call('source', 'adopt', '-', '--json', request={
     'lock': install['lock'], 'name': install['name'], 'spheres': ['docs']})['draft']['source']
-assert adopt['original'] == install['path'] and adopt['skills'][0]['name'] == install['name']
+assert adopt['original'] == str(home / '.agents/skills/link-check') and adopt['skills'][0]['name'] == install['name']
+assert install['lock'] == str(home / '.agents/.skill-lock.json')
 
 # A previous sheet and captures from another size or part are not compose inputs.
 out = root / 'comparison'

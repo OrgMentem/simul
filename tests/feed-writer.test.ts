@@ -2733,7 +2733,8 @@ echo '{"session":1,"tab":2,"block":21}'
 	ternSessions.push({ id: 78, name: "lib", tabs: [], parked: [] });
 	assert.deepEqual(await placed({ cwd: "/usr/bin" }), ["new tab bin", "new session bin"]);
 	fs.writeFileSync(path.join(ternStub, "names"), "@life\n71\n72\n74\n");
-	assert.deepEqual(await placed(), ["new tab 78", "new session lib"], "the project's session went meanwhile: one is made again");
+	assert.deepEqual(await placed(), ["new tab 78", "new tab lib", "new session lib"], "the project's session went meanwhile: one is made again");
+	assert.deepEqual(await placed(), ["new tab 78", "new tab lib"], "the lead's window has another session of that name by then: the tab goes there");
 	ternSessions.length = 1;
 	ternSessions.push(leads);
 	fs.writeFileSync(path.join(ternStub, "broken"), "");

@@ -5958,13 +5958,14 @@ function socketFolder(socket: string): string {
 }
 
 // Runs `tern new tab SESSION …`. When Tern has no such session (its message in
-// daemon/script.rs `session`), runs `tern new session NAME …` with the name in
-// $other, or with none a bare `tern new tab …`: the lookup and the start are
-// one step under the lock. Tern refuses an unknown session before it starts a
-// program: no omp ran by then.
-const TAB_IN_SESSION = `{ why=$("$@" 2>&1 >&3 3>&-); } 3>&1; s=$?; case $s:$why in 0:*) ;; `
-	+ `*"no session is called"*) shift 4; [ -n "$other" ] || exec tern new tab "$@"; exec tern new session "$other" "$@" ;; esac; `
-	+ `[ -z "$why" ] || printf '%s\\n' "$why" >&2; exit "$s"`;
+// daemon/script.rs `session`), tries the name in $other, then makes a session
+// of that name; with no $other, a bare `tern new tab …`: the lookup and the
+// start are one step under the lock. Tern refuses an unknown session before it
+// starts a program: no omp ran by then.
+const TAB_IN_SESSION = `while :; do { why=$("$@" 2>&1 >&3 3>&-); } 3>&1; s=$?; `
+	+ `case $s:$why in 0:*) break ;; *"no session is called"*) ;; *) break ;; esac; tried=$4; shift 4; `
+	+ `[ -n "$other" ] || exec tern new tab "$@"; [ "$tried" != "$other" ] || exec tern new session "$other" "$@"; `
+	+ `set -- tern new tab "$other" "$@"; done; [ -z "$why" ] || printf '%s\\n' "$why" >&2; exit "$s"`;
 
 // The `/bin/sh` arguments that run the command after them under the lock, and
 // the file. `other`: the command is `tern new tab SESSION …`, and this is
@@ -5995,24 +5996,27 @@ export function projectName(cwd: string): string | null {
 		// Another user folder's temp agents: lib/new_folder.luau `in_temp`.
 		|| /\/omp-scratch(-\d+)?\/[^/]/.test(cwd)) return null;
 	let from = cwd;
-	// ovnfs serves its mount over NFS, and a call into it can wait for minutes:
-	// links to it are followed only for a folder on another device than home.
 	const spelled = path.resolve(process.env.OVNFS_MOUNT?.replace(/^~(?=\/|$)/, home) || path.join(home, "checkouts"));
-	const mounts = stat(cwd)?.dev === stat(home)?.dev ? [spelled] : [spelled, real(spelled)];
-	const mount = mounts.find(dir => cwd !== dir && under(cwd, dir));
-	if (mount !== undefined) {
-		const [name, ...rest] = path.relative(mount, cwd).split(path.sep);
-		const state = path.join(process.env.OVNFS_STATE || path.join(process.env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
-		try {
-			const known = obj(JSON.parse(fs.readFileSync(state, "utf8")));
-			const row = (list: unknown, key: string, value: unknown) => Array.isArray(list) ? list.map(obj).find(item => item?.[key] === value) : undefined;
-			const source = str(row(known?.bases, "id", row(known?.checkouts, "name", name)?.base)?.dir);
-			if (source !== null && !mounts.some(dir => under(source, dir)) && stat(source) !== undefined) {
+	const state = path.join(process.env.OVNFS_STATE || path.join(process.env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
+	try {
+		const known = obj(JSON.parse(fs.readFileSync(state, "utf8")));
+		const rows = (list: unknown) => Array.isArray(list) ? list.map(obj) : [];
+		const checkouts = rows(known?.checkouts), parts = cwd.split(path.sep);
+		const inside = (dir: string) => cwd !== dir && under(cwd, dir);
+		// ovnfs serves its mount over NFS, and a call into it can wait for minutes: links to it
+		// are followed only for a folder on another device than home with a checkout's name in its path.
+		const linked = !inside(spelled) && stat(cwd)?.dev !== stat(home)?.dev && checkouts.some(row => parts.includes(str(row?.name) ?? ""));
+		const mount = linked ? real(spelled) : spelled;
+		if (inside(mount)) {
+			const [name, ...rest] = path.relative(mount, cwd).split(path.sep);
+			const base = checkouts.find(row => row?.name === name)?.base;
+			const source = str(rows(known?.bases).find(row => row?.id === base)?.dir);
+			if (source !== null && !under(source, spelled) && !under(source, mount) && stat(source) !== undefined) {
 				const same = path.join(source, ...rest);
 				from = stat(same)?.isDirectory() ? same : source;
 			}
-		} catch {} // No ovnfs here: a plain folder.
-	}
+		}
+	} catch {} // No ovnfs here: a plain folder.
 	for (let dir = from; ; dir = path.dirname(dir)) {
 		const git = path.join(dir, ".git");
 		const found = stat(git);

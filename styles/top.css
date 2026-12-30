@@ -395,12 +395,10 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
    narrow desk width: New agent drops its words, and keeps its icon and
    accessible name. */
 @media (max-width: 900px) {
-	.ar-app:where(:has(.ar-layers)) .ar-row .ar-row-new { width: 34px; padding: 0; }
-	.ar-app:where(:has(.ar-layers)) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk) { display: none; }
+	.ar-app:where(:has(.ar-layers)) .ar-row .ar-row-new { width: 34px; padding: 0; & :is(.ar-row-wl, .ar-row-wk) { display: none; } }
 }
 /* pane copy (tools/pane_css.py) */
-.ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row .ar-row-new { width: 34px; padding: 0; }
-.ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row :is(.ar-row-new .ar-row-wl, .ar-row-new .ar-row-wk) { display: none; }
+.ar-app:where(:has(.ar-layers)):where(.pw-900) .ar-row .ar-row-new { width: 34px; padding: 0; & :is(.ar-row-wl, .ar-row-wk) { display: none; } }
 /* end pane copy */
 
 /* Narrow: the phone's set at the foot. Kit's row keeps the Mac's set on a Mac of any size: only a touch
@@ -731,8 +729,10 @@ html.tn-touch:not(.tn-phone):has(.tn-pane:not(.off) .ar-app.is-barless) {
 	.ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
 }
 /* pane copy (tools/pane_css.py) */
-:where(.pw-900) .ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
-:where(.pw-900) .ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+:where(.pw-900) {
+& .ar-row .ar-arena-half:not(.is-on) .ar-arena-label { display: none; }
+& .ar-row .ar-arena-half:not(.is-on) .ar-arena-icon { display: flex; }
+}
 /* end pane copy */
 
 @media (max-height: 500px) {

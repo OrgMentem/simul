@@ -181,37 +181,41 @@ html:not(.tn-touch) .ar-lane .ar-lane-body .is-idle-go.is-idle-go { display: non
 	}
 }
 /* pane copy (tools/pane_css.py) */
-:where(.pw-1100) .ar-stack {
+:where(.pw-1100) {
+& .ar-stack {
 	display: flex;
 	flex-direction: column;
 	gap: 10px;
 	min-width: 0;
 	min-height: 0;
 }
-:where(.pw-1100) .ar-stack.is-a, :where(.pw-1100) .ar-stack.is-b {
+& .ar-stack.is-a, & .ar-stack.is-b {
 	flex: 1 1 0;
 }
-:where(.pw-1100) .ar-stack.is-clear {
+& .ar-stack.is-clear {
 	flex: 0 0 220px;
 }
-:where(.pw-1100) .ar-lane.is-needs {
+& .ar-lane.is-needs {
 	flex: 3 1 0;
 }
-:where(.pw-1100) .ar-lane.is-working {
+& .ar-lane.is-working {
 	flex: 2 1 0;
 }
-:where(.pw-1100) .ar-lane.is-idle {
+& .ar-lane.is-idle {
 	flex: 3 1 0;
+}
 }
 :where(.pw-1100) .ar-lane.is-empty, :where(.pw-1100) .ar-lane.is-empty-wide, .ar-app.is-all-clear:where(.pw-1100) .ar-lane.is-needs {
 	flex: none;
 }
-:where(.pw-1100) :where(.ar-lanes.n-2) .ar-stack.is-a, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-stack.is-b {
+:where(.pw-1100) {
+& :where(.ar-lanes.n-2) .ar-stack.is-a, & :where(.ar-lanes.n-2) .ar-stack.is-b {
 	display: contents;
 }
-:where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-needs, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-working, :where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-idle {
+& :where(.ar-lanes.n-2) .ar-lane.is-needs, & :where(.ar-lanes.n-2) .ar-lane.is-working, & :where(.ar-lanes.n-2) .ar-lane.is-idle {
 	flex: 1 1 0;
 	max-height: none;
+}
 }
 .ar-app.is-all-clear:where(.pw-1100) :where(.ar-lanes.n-2) .ar-lane.is-needs {
 	flex: 0 0 220px;

@@ -377,15 +377,17 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	}
 }
 /* pane copy (tools/pane_css.py) */
-:where(.pw-1100) .ar-projects {
+:where(.pw-1100) {
+& .ar-projects {
 	flex-flow: row wrap;
 }
-:where(.pw-1100) .ar-pcol {
+& .ar-pcol {
 	display: contents;
 }
-:where(.pw-1100) .ar-pbox {
+& .ar-pbox {
 	flex: 0 0 calc(50% - 5px);
 	width: auto;
+}
 }
 /* end pane copy */
 
@@ -527,7 +529,7 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	flex: 1 1 0;
 	align-items: center;
 	justify-content: flex-end;
-	gap: 6px;
+	gap: 8px;
 	font-size: 11.5px;
 	& .ar-hwidget, & .ar-lb { min-width: 0; }
 	& .ar-lbits { flex-wrap: nowrap; overflow: hidden; }
@@ -577,7 +579,6 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 /* A thin rule between the layers' widgets in the header, and a one-fact
    layer's icon above its number (lib/v_projects.luau header_widget; user,
    2026-11-30). */
-.ar-pfact-preview { gap: 8px; }
 .ar-hsep { flex: none; align-self: center; width: 1px; height: 20px; background: color-mix(in srgb, var(--t3) 55%, transparent); }
 .ar-hwidget.is-glyph-top {
 	flex-direction: column;
@@ -700,8 +701,10 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	.ar-pgcols .ar-pbox { flex: none; width: 100%; }
 }
 /* pane copy (tools/pane_css.py) */
-:where(.pw-1100) .ar-pgcols { flex-flow: column nowrap; align-items: stretch; }
-:where(.pw-1100) .ar-pgcols .ar-pbox { flex: none; width: 100%; }
+:where(.pw-1100) {
+& .ar-pgcols { flex-flow: column nowrap; align-items: stretch; }
+& .ar-pgcols .ar-pbox { flex: none; width: 100%; }
+}
 /* end pane copy */
 
 @media (max-width: 900px) {
@@ -710,9 +713,11 @@ html.tn-touch .ar-app.ar-app .ar-prow.is-cursor {
 	.ar-pgbody { flex: none; }
 }
 /* pane copy (tools/pane_css.py) */
-:where(.pw-900) .ar-pgroup { flex-direction: column; align-items: stretch; }
-:where(.pw-900) .ar-pghead { position: static; flex-direction: row; align-items: baseline; width: auto; gap: 8px; padding: 0 2px; }
-:where(.pw-900) .ar-pgbody { flex: none; }
+:where(.pw-900) {
+& .ar-pgroup { flex-direction: column; align-items: stretch; }
+& .ar-pghead { position: static; flex-direction: row; align-items: baseline; width: auto; gap: 8px; padding: 0 2px; }
+& .ar-pgbody { flex: none; }
+}
 /* end pane copy */
 
 @media (max-height: 500px) {

@@ -221,12 +221,14 @@
 	.sph-line:not(:has(.sph-wand)) { display: none; }
 }
 /* pane copy (tools/pane_css.py) */
-:where(.pw-900) .sph-fold { flex-direction: row; align-items: center; gap: 8px; }
-:where(.pw-900) .sph-head { align-items: center; justify-content: space-between; }
-:where(.pw-900) .sph-kit.is-compact { display: inline-flex; }
-:where(.pw-900) .sph-kit.is-wide, :where(.pw-900) .sph-line-fill { display: none; }
-:where(.pw-900) .sph-line { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-:where(.pw-900) .sph-line:not(:has(.sph-wand)) { display: none; }
+:where(.pw-900) {
+& .sph-fold { flex-direction: row; align-items: center; gap: 8px; }
+& .sph-head { align-items: center; justify-content: space-between; }
+& .sph-kit.is-compact { display: inline-flex; }
+& .sph-kit.is-wide, & .sph-line-fill { display: none; }
+& .sph-line { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+& .sph-line:not(:has(.sph-wand)) { display: none; }
+}
 /* end pane copy */
 
 @media (max-width: 640px) {

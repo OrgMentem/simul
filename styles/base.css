@@ -579,28 +579,28 @@ html.tn-touch {
 	background: var(--live);
 }
 
-/* Fill widths in 5 % steps (Tern's el takes no inline style). */
-.ar-w-0 { width: 0%; }
-.ar-w-5 { width: 5%; }
-.ar-w-10 { width: 10%; }
-.ar-w-15 { width: 15%; }
-.ar-w-20 { width: 20%; }
-.ar-w-25 { width: 25%; }
-.ar-w-30 { width: 30%; }
-.ar-w-35 { width: 35%; }
-.ar-w-40 { width: 40%; }
-.ar-w-45 { width: 45%; }
-.ar-w-50 { width: 50%; }
-.ar-w-55 { width: 55%; }
-.ar-w-60 { width: 60%; }
-.ar-w-65 { width: 65%; }
-.ar-w-70 { width: 70%; }
-.ar-w-75 { width: 75%; }
-.ar-w-80 { width: 80%; }
-.ar-w-85 { width: 85%; }
-.ar-w-90 { width: 90%; }
-.ar-w-95 { width: 95%; }
-.ar-w-100 { width: 100%; }
+/* A number from Luau (Contracts.digits): Tern's el takes no inline style, so
+   its tens and its ones are a class each, and a rule multiplies their sum. A
+   node always has both: they inherit. */
+.ar-t0 { --ut: 0; }
+.ar-t1 { --ut: 10; }
+.ar-t2 { --ut: 20; }
+.ar-t3 { --ut: 30; }
+.ar-t4 { --ut: 40; }
+.ar-t5 { --ut: 50; }
+.ar-t6 { --ut: 60; }
+.ar-u0 { --uu: 0; }
+.ar-u1 { --uu: 1; }
+.ar-u2 { --uu: 2; }
+.ar-u3 { --uu: 3; }
+.ar-u4 { --uu: 4; }
+.ar-u5 { --uu: 5; }
+.ar-u6 { --uu: 6; }
+.ar-u7 { --uu: 7; }
+.ar-u8 { --uu: 8; }
+.ar-u9 { --uu: 9; }
+/* A fill in steps of 5 %. */
+.ar-w { width: calc((var(--ut) + var(--uu)) * 5%); }
 
 /* ----------------------------------------------------------------- phone */
 

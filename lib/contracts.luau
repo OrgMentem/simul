@@ -3741,6 +3741,12 @@ function Contracts.root_class(ui: Ui, list: List?): string
 end
 
 
+-- An `el` has no inline style, so a number (0 to 100) reaches CSS as two
+-- classes, its tens and its ones (base.css): a rule multiplies their sum.
+function Contracts.digits(n: number): string
+	return " ar-t" .. tostring(n // 10) .. " ar-u" .. tostring(n % 10)
+end
+
 -- The pane's width classes, on the root of each region (`ar-app`, the dock's
 -- bar, the layer's scrim): `pw-1100` and `pw-900` while the pane is at most
 -- about that many px wide. The CSS copies its 1100 and 900 px `@media` blocks

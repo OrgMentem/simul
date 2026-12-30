@@ -1327,7 +1327,7 @@ do
 	local card = card_of(root, by_pane(ctx.list, 105))
 	check("a working card shows its step", Fake.by_key(card, "step").p.text == "Edit lanes.css")
 	check("a working card shows the phase and the to-do counts", Fake.by_key(card, "progress").p.text == "Phase 2 of 2 · 6/9")
-	check("a working card has a meter at 6 of 9", #Fake.by_class(card, "ar-meter") == 1 and #Fake.by_class(card, "ar-w-65") == 1)
+	check("a working card has a meter at 6 of 9", #Fake.by_class(card, "ar-meter") == 1 and Fake.by_class(card, "ar-meter-fill")[1].p.class == "ar-meter-fill ar-w ar-t1 ar-u3")
 	check("a working card has omp's spinner", Fake.find(Fake.by_key(Fake.by_key(card, "main"), "head"), function(n)
 		return n.k == "spinner" and n.p.style == "starburst" and n.p.tone == "pending"
 	end) ~= nil and #Fake.by_class(card, "ar-lamp") == 0)

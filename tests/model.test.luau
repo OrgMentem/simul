@@ -648,19 +648,15 @@ end
 -- width classes ----------------------------------------------------------------------
 
 do
-	check("width_class: empty and full", Model.width_class(0) == "ar-w-0" and Model.width_class(1) == "ar-w-100")
-	check("width_class: halves and quarters", Model.width_class(0.5) == "ar-w-50" and Model.width_class(0.25) == "ar-w-25" and Model.width_class(0.75) == "ar-w-75")
-	check("width_class: rounds to 5 %", Model.width_class(0.24) == "ar-w-25" and Model.width_class(0.26) == "ar-w-25" and Model.width_class(0.28) == "ar-w-30")
-	check("width_class: out of range and NaN clamp", Model.width_class(-1) == "ar-w-0" and Model.width_class(7) == "ar-w-100" and Model.width_class(0 / 0) == "ar-w-0")
-	local allowed: { [string]: boolean } = {}
-	for step = 0, 100, 5 do
-		allowed["ar-w-" .. step] = true
+	-- What base.css draws from the classes: (tens + ones) * 5 %.
+	local function width(fill: number): number
+		local tens, ones = string.match(Model.width_class(fill), "^ar%-w ar%-t(%d) ar%-u(%d)$")
+		return (tonumber(tens) :: number * 10 + tonumber(ones) :: number) * 5
 	end
-	local all = true
-	for i = 0, 1000 do
-		all = all and allowed[Model.width_class(i / 1000)] == true
-	end
-	check("width_class: only the 21 base.css classes", all)
+	check("width_class: empty and full", width(0) == 0 and width(1) == 100)
+	check("width_class: halves and quarters", width(0.5) == 50 and width(0.25) == 25 and width(0.75) == 75)
+	check("width_class: rounds to 5 %", width(0.24) == 25 and width(0.26) == 25 and width(0.28) == 30)
+	check("width_class: out of range and NaN clamp", width(-1) == 0 and width(7) == 100 and width(0 / 0) == 0)
 end
 
 -- projects and colours -----------------------------------------------------------------

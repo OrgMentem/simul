@@ -75,78 +75,45 @@ html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
 /* Distance from the open card: scale 1/0.955/0.91/0.87, opacity
    1/0.85/0.85/0.85, nudged toward it by the stack's own table (see
    tools/carousel-css.py). */
+.ar-lane {
+	--_n1: 4px;
+	--_n2: 10px;
+	--_n3: 18px;
+}
+.ar-lane.is-idle {
+	--_n1: 2px;
+	--_n2: 5px;
+	--_n3: 9px;
+}
+.ar-pbox {
+	--_n1: 1px;
+	--_n2: 3px;
+	--_n3: 6px;
+}
+.cs-n1 {
+	--_no: var(--_n1);
+	--_so: 0.955;
+}
+.cs-n2 {
+	--_no: var(--_n2);
+	--_so: 0.91;
+}
+.cs-n3 {
+	--_no: var(--_n3);
+	--_so: 0.87;
+}
 .sf-region.sf-region {
-	& .ar-lane .ar-card {
-		&:is(.cs-n1,.cs-n2,.cs-n3).cs-above,
-		&:is(.cs-n1,.cs-n2,.cs-n3).cs-below {
-			opacity: var(--_p, 0.85);
-		}
-		&.cs-n1.cs-above {
-			transform: translateY(4px) scale(0.955);
-		}
-		&.cs-n2.cs-above {
-			transform: translateY(10px) scale(0.91);
-		}
-		&.cs-n3.cs-above {
-			transform: translateY(18px) scale(0.87);
-		}
-		&.cs-n1.cs-below {
-			transform: translateY(-4px) scale(0.955);
-		}
-		&.cs-n2.cs-below {
-			transform: translateY(-10px) scale(0.91);
-		}
-		&.cs-n3.cs-below {
-			transform: translateY(-18px) scale(0.87);
-		}
+	& .ar-lane .ar-card.cs.cs-above,
+	& .ar-lane.is-idle .ar-card.cs.cs-above,
+	& .ar-pbox .cs.cs-above {
+		opacity: var(--_p, 0.85);
+		transform: translateY(var(--_no)) scale(var(--_so));
 	}
-	& .ar-lane.is-idle .ar-card {
-		&:is(.cs-n1,.cs-n2,.cs-n3).cs-above,
-		&:is(.cs-n1,.cs-n2,.cs-n3).cs-below {
-			opacity: var(--_p, 0.85);
-		}
-		&.cs-n1.cs-above {
-			transform: translateY(2px) scale(0.955);
-		}
-		&.cs-n2.cs-above {
-			transform: translateY(5px) scale(0.91);
-		}
-		&.cs-n3.cs-above {
-			transform: translateY(9px) scale(0.87);
-		}
-		&.cs-n1.cs-below {
-			transform: translateY(-2px) scale(0.955);
-		}
-		&.cs-n2.cs-below {
-			transform: translateY(-5px) scale(0.91);
-		}
-		&.cs-n3.cs-below {
-			transform: translateY(-9px) scale(0.87);
-		}
-	}
-	& .ar-pbox {
-		& :is(.cs-n1,.cs-n2,.cs-n3).cs-above,
-		& :is(.cs-n1,.cs-n2,.cs-n3).cs-below {
-			opacity: 0.85;
-		}
-		& .cs-n1.cs-above {
-			transform: translateY(1px) scale(0.955);
-		}
-		& .cs-n2.cs-above {
-			transform: translateY(3px) scale(0.91);
-		}
-		& .cs-n3.cs-above {
-			transform: translateY(6px) scale(0.87);
-		}
-		& .cs-n1.cs-below {
-			transform: translateY(-1px) scale(0.955);
-		}
-		& .cs-n2.cs-below {
-			transform: translateY(-3px) scale(0.91);
-		}
-		& .cs-n3.cs-below {
-			transform: translateY(-6px) scale(0.87);
-		}
+	& .ar-lane .ar-card.cs.cs-below,
+	& .ar-lane.is-idle .ar-card.cs.cs-below,
+	& .ar-pbox .cs.cs-below {
+		opacity: var(--_p, 0.85);
+		transform: translateY(calc(var(--_no) * -1)) scale(var(--_so));
 	}
 }
 
@@ -157,116 +124,45 @@ html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
    copy to `--j`; the two stacks between keep none, as they keep no slim
    headers), under the z order below, so the open card is over the cards
    that pass behind it. */
+.cs-from-o0 {
+	--_d: 1;
+	--_e: none;
+}
+:is(.cs-from-a1,.cs-from-b1) {
+	--_nf: var(--_n1);
+	--_sf: 0.955;
+}
+:is(.cs-from-a2,.cs-from-b2) {
+	--_nf: var(--_n2);
+	--_sf: 0.91;
+}
+:is(.cs-from-a3,.cs-from-b3) {
+	--_nf: var(--_n3);
+	--_sf: 0.87;
+}
+:is(.cs-from-a1,.cs-from-a2,.cs-from-a3) {
+	--_d: 0.85;
+	--_e: translateY(var(--_nf)) scale(var(--_sf));
+}
+:is(.cs-from-b1,.cs-from-b2,.cs-from-b3) {
+	--_d: 0.85;
+	--_e: translateY(calc(var(--_nf) * -1)) scale(var(--_sf));
+}
 .sf-region.sf-region {
 	& .ar-lane .ar-card.cs {
-		&:is(.cs-roll-a,.cs-roll-b) {
-			&.cs-from-o0 {
-				--_d: 1;
-				--_e: none;
-			}
-			&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
-				--_d: 0.85;
-			}
-			&.cs-from-a1 {
-				--_e: translateY(4px) scale(0.955);
-			}
-			&.cs-from-a2 {
-				--_e: translateY(10px) scale(0.91);
-			}
-			&.cs-from-a3 {
-				--_e: translateY(18px) scale(0.87);
-			}
-			&.cs-from-b1 {
-				--_e: translateY(-4px) scale(0.955);
-			}
-			&.cs-from-b2 {
-				--_e: translateY(-10px) scale(0.91);
-			}
-			&.cs-from-b3 {
-				--_e: translateY(-18px) scale(0.87);
-			}
+		&.cs.cs-roll-a {
+			animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
-			&.cs-roll-a {
-				animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-			}
-			&.cs-roll-b {
-				animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-			}
-		}
-	}
-	& .ar-lane.is-idle .ar-card.cs {
-		&:is(.cs-roll-a,.cs-roll-b) {
-			&.cs-from-o0 {
-				--_d: 1;
-				--_e: none;
-			}
-			&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
-				--_d: 0.85;
-			}
-			&.cs-from-a1 {
-				--_e: translateY(2px) scale(0.955);
-			}
-			&.cs-from-a2 {
-				--_e: translateY(5px) scale(0.91);
-			}
-			&.cs-from-a3 {
-				--_e: translateY(9px) scale(0.87);
-			}
-			&.cs-from-b1 {
-				--_e: translateY(-2px) scale(0.955);
-			}
-			&.cs-from-b2 {
-				--_e: translateY(-5px) scale(0.91);
-			}
-			&.cs-from-b3 {
-				--_e: translateY(-9px) scale(0.87);
-			}
-		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
-			&.cs-roll-a {
-				animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-			}
-			&.cs-roll-b {
-				animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-			}
+		&.cs.cs-roll-b {
+			animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 		}
 	}
 	& .ar-pbox .cs {
-		&:is(.cs-roll-a,.cs-roll-b) {
-			&.cs-from-o0 {
-				--_d: 1;
-				--_e: none;
-			}
-			&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
-				--_d: 0.85;
-			}
-			&.cs-from-a1 {
-				--_e: translateY(1px) scale(0.955);
-			}
-			&.cs-from-a2 {
-				--_e: translateY(3px) scale(0.91);
-			}
-			&.cs-from-a3 {
-				--_e: translateY(6px) scale(0.87);
-			}
-			&.cs-from-b1 {
-				--_e: translateY(-1px) scale(0.955);
-			}
-			&.cs-from-b2 {
-				--_e: translateY(-3px) scale(0.91);
-			}
-			&.cs-from-b3 {
-				--_e: translateY(-6px) scale(0.87);
-			}
+		&.cs.cs-roll-a {
+			animation: ar-e 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
-			&.cs-roll-a {
-				animation: ar-e 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-			}
-			&.cs-roll-b {
-				animation: ar-f 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-			}
+		&.cs.cs-roll-b {
+			animation: ar-f 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 		}
 	}
 }
@@ -284,14 +180,6 @@ html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
 }
 .sf-region.sf-region {
 	& .ar-lane .ar-card.cs {
-		&.cs-q1:is(.cs-roll-a,.cs-roll-b) {
-			animation-duration: 150ms;
-		}
-		&.cs-q2:is(.cs-roll-a,.cs-roll-b) {
-			animation-duration: 100ms;
-		}
-	}
-	& .ar-lane.is-idle .ar-card.cs {
 		&.cs-q1:is(.cs-roll-a,.cs-roll-b) {
 			animation-duration: 150ms;
 		}

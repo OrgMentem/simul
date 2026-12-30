@@ -646,11 +646,21 @@ run() {
 		undo=clone
 		status running install "" || fail install "Cannot record update progress"
 		plugins=$("$cli" plugin dir 2>/dev/null) && [ -n "$plugins" ] || fail install "Simul cannot ask Tern for its plugin folder"
-		[ ! -e "$plugins/simul.path" ] && [ ! -L "$plugins/simul" ] || fail install "Simul is linked now: update the linked folder"
-		[ -f "$plugins/simul/plugin.toml" ] && [ "$(top_field id <"$plugins/simul/plugin.toml")" = simul ] ||
-			fail install "Cannot find the installed Simul in $plugins"
-		installed=$(version_of "$plugins/simul/plugin.toml")
-		! above "$installed" "$want" || fail install "Simul $installed is newer than $want"
+		[ ! -e "$plugins/simul.path" ] && [ ! -L "$plugins/simul.path" ] && [ ! -L "$plugins/simul" ] ||
+			fail install "Simul is linked now: update the linked folder"
+		manifest=$plugins/simul/plugin.toml
+		if [ -e "$manifest" ] || [ -L "$manifest" ]; then
+			[ -f "$manifest" ] && [ "$(top_field id <"$manifest")" = simul ] ||
+				fail install "Cannot find the installed Simul in $plugins"
+			installed=$(version_of "$manifest")
+			! above "$installed" "$want" || fail install "Simul $installed is newer than $want"
+		else
+			# An interrupted install can leave the saved command's updater
+			# but no manifest. Only that copy can identify its own folder.
+			[ "$plugins/simul" -ef "$here/.." ] && [ "$0" -ef "$plugins/simul/tools/update.sh" ] &&
+				[ ! -e "$plugins/simul/.git" ] || fail install "Cannot find the installed Simul in $plugins"
+			installed=
+		fi
 		if [ "$fresh" = 0 ]; then
 			[ "$installed" = "$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)" ] || behind=1
 		fi
@@ -701,11 +711,12 @@ run() {
 	if ! loaded simul "$want"; then
 		reason=$(last "$err")
 		if [ "$kind" = install ]; then
-			was=$(version_of "$backup/plugin.toml")
+			was=$installed
 		else
 			was=$(git -C "$src" show "$old:plugin.toml" 2>/dev/null | top_field version)
 		fi
 		restore || fail verify "Simul $want did not start ($reason); $restore_error"
+		[ -n "$was" ] || fail verify "Simul $want did not start ($reason). The previous copy was incomplete: run the update again"
 		if loaded simul "$was"; then
 			fail verify "Simul $want did not start ($reason), so Simul $was is back"
 		fi

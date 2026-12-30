@@ -81,6 +81,11 @@ case "\$1 \$2" in
 		rm -f "$plugins/simul/local.txt"
 		[ "\$v" != "\${STUB_PARTIAL:-}" ] || rm -f "$plugins/simul/omp/simul-feed.ts"
 		[ "\$v" = "\${STUB_HALF:-}" ] || exit 0
+		if [ "\${STUB_HALF_BY:-}" = KILL ]; then
+			rm "$plugins/simul/plugin.toml" || exit 1
+			kill -KILL "\$PPID"
+			exit 1
+		fi
 		[ "\${STUB_HALF_BY:-}" != TERM ] || { kill -TERM "\$PPID"; exit 0; }
 		echo "stopped halfway" >&2; exit 1 ;;
 	"plugin reload") printf '%s\n' "\$3" >>"$tmp/reloads"; [ -z "\${STUB_LINK:-}" ] || sed -n 's/^version = "\(.*\)"/\1/p' "\$STUB_LINK/plugin.toml" >"$tmp/loaded"
@@ -416,6 +421,27 @@ check "a failed restore names the backup it keeps" test -n "$kept" -a -d "$kept"
 check "which holds the installed files" diff -r "$tmp/copy-before" "$kept"
 check "the next update ends done" ok_run install "$rel" "$data" "$cli" 1.3.11
 check "and removes the old backup" test -z "$(backups)"
+
+# A saved command can survive a copy that stopped before writing plugin.toml.
+retry_copy() { TMPDIR=$tmp sh "$copy/tools/update.sh" run install "$rel" "$data" "$cli" 1.3.11; }
+STUB_HALF=1.3.11 STUB_HALF_BY=KILL retry_copy >/dev/null 2>&1
+check "a killed installer leaves a partial copy with its updater" \
+	test $? -ne 0 -a ! -e "$copy/plugin.toml" -a -f "$copy/tools/update.sh"
+: >"$tmp/installs"
+sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null
+check "another updater cannot claim a folder without a manifest" test $? -eq 1 -a ! -s "$tmp/installs"
+touch "$plugins/simul.path"
+retry_copy >/dev/null
+check "a link prevents recovery of a partial copy" test $? -eq 1 -a ! -s "$tmp/installs"
+rm "$plugins/simul.path"
+printf 'id = "other"\nversion = "1.0.0"\n' >"$copy/plugin.toml"
+retry_copy >/dev/null
+check "a different plugin id prevents recovery even from the same folder" test $? -eq 1 -a ! -s "$tmp/installs"
+rm "$copy/plugin.toml"
+check "a saved command repairs its own unlinked copy" retry_copy
+check "the retry restores the manifest and finishes" \
+	test "$(field "$run" state):$(sed -n 's/^version = //p' "$copy/plugin.toml")" = 'done:"1.3.11"'
+check "the completed retry releases the backup" test -z "$(backups)"
 
 # The feed link of a named profile, of OMP_EXTENSIONS_DIR or into the
 # installed copy counts, through a relative link and an alias of the folder;

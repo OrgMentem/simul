@@ -326,8 +326,9 @@ covers how far to trust prices and fit estimates.
 
 ## Compact context
 
-**Compact context…** in a card's menu, or a tap on the context line of a warm
-card, opens the same sheet for what runs now. Its choices are **Summary**, the
+**Compact context…** in a card's menu, or the **ⓘ** in a warm card's
+[Context panel](../guide/agents-view.md#context-panel-size-cost-and-compaction),
+opens the same sheet for what runs now. Its choices are **Summary**, the
 two methods with no model call and **Leave as is**. Each cost runs through the
 next send, so you can weigh a method against doing nothing. On a warm cache
 the next send as is costs only a cache read, and the verdict says after how

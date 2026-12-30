@@ -1343,7 +1343,7 @@ do
 	local opened = ctx_of({ lane = "working", open = 106, cursor = { working = 106 } })
 	local open_holder = card_of(app_of(opened), by_pane(opened.list, 106))
 	local line = Fake.by_key(open_holder, "ctx")
-	check("the open card keeps share, percent and window with its own omp steps", line ~= nil and line.k == "meter" and line.p.role == "ar.context" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72%" and line.p.total == "1M" and line.p.thresholds.warn == 0.23 and line.p.thresholds.bad == 0.61)
+	check("the open card keeps share, percent and window with its own omp steps", line ~= nil and line.k == "meter" and line.p.role == "ar.context.bar" and line.p.style == "bar" and line.p.value == 0.72 and line.p.label == "72% of 1M" and line.p.thresholds.warn == 0.23 and line.p.thresholds.bad == 0.61)
 	check("an open working card ends with its reply area, after its context line and steer chips", open_holder.c[#open_holder.c].p.key == "reply" and open_holder.c[#open_holder.c - 1].p.key == "quick" and open_holder.c[#open_holder.c - 2] == line)
 	local plain = ctx_of({ lane = "working", open = 105, cursor = { working = 105 } })
 	local plain_line = Fake.by_key(card_of(app_of(plain), by_pane(plain.list, 105)), "ctx")
@@ -2862,6 +2862,9 @@ do
 		elseif name == "compact-more" then
 			-- The compaction sheet's other choices (lib/compact_sheet.luau).
 			ok = value ~= nil and string.match(value, "^%d+$") ~= nil
+		elseif name == "bar-open" then
+			-- The context line's tap areas (lib/ctx_bar.luau).
+			ok = string.match(value or "", "^%d+:ctx$") ~= nil or string.match(value or "", "^%d+:run$") ~= nil
 		elseif name == "compact-open" then
 			-- The open card's context line opens the compaction sheet (lib/compact_sheet.luau).
 			local mode = string.match(value or "", "^%d+:(%a+)$")
@@ -3280,7 +3283,7 @@ do
 		["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
 	} } }
 	local line = Fake.by_key(card_of(app_of(ctx), a), "ctx")
-	check("a working-lane card that waits says when omp compacts it", line ~= nil and string.find(line.p.total or "", "compacts in 8m", 1, true) ~= nil)
+	check("a working-lane card that waits says when omp compacts it", line ~= nil and string.find(line.p.label or "", "compacts in 8m", 1, true) ~= nil and string.find(line.p.total or "", "compacts", 1, true) == nil)
 end
 
 do

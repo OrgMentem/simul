@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.511.0
+
+- The two halves of the open card's context line open what they show:
+  - A tap on the left opens **Context**: the size, the cost of the next send, how long the cache stays warm, and each way to compact.
+  - A tap on the right opens **Model**: the quota rings, each role with its quota and the cost of the next send there, and the effort levels. A role or an effort now takes two taps.
+- **What fills it…** and **All models…** in these panels open omp's `/context` and `/model` in the agent's pane.
+- A note on the cache, such as `cold 410K`, shows on the left and no longer hides the model. The percentage stays at the left end, before the window's size.
+
 ## Changes in 0.510.2
 
 - A tap that arrives late, for example from the phone on a slow link, no longer does something else than the button showed:

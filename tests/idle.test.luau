@@ -293,9 +293,8 @@ local lapsed = note({ tone = "cold", ttl = 3600, deadline = now - 3600, compacts
 check("after the cache expired the note no longer says a compaction is due",
 	string.find(lapsed.total, "compact", 1, true) == nil and string.find(lapsed.total, "1M", 1, true) ~= nil, lapsed.total)
 local cached = note({ tone = "cold", ttl = 3600, undo_until = now + 300 }, { context = 0.037, context_tokens = 37000, compaction = summary })
-check("compacted, the full context still cached: a grey note with the summary and the time left, a tap opens the choices",
-	string.find(cached.total, "compacted 369K→37K · full context 5m", 1, true) ~= nil and string.sub(cached.role, 1, 16) == "ar.context.model"
-	and cached.actions.click == "compact-open=3:auto")
+check("compacted, the full context still cached: a grey note with the summary and the time left",
+	string.find(cached.total, "compacted 369K→37K · full context 5m", 1, true) ~= nil and string.sub(cached.role, 1, 16) == "ar.context.model")
 local paid = note({ tone = "cold", ttl = 3600 }, { context = 0.037, context_tokens = 37000, compaction = summary })
 check("once a send pays for the cache: the cold note, as before", paid.role == "ar.context.neutral" and paid.total == "summary 369K→37K")
 local manual = { id = "m1", method = "snapcompact", reason = "manual", at = now - 60, before = 74000, after = 36000, goals = {}, user_since = 0, undo = "none" }

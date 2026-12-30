@@ -98,11 +98,6 @@ local function drain(queue: { () -> () })
 	while #queue > 0 do (table.remove(queue, 1) :: any)() end
 end
 local AGENT = { pane = 4, model_key = "anthropic/claude-opus-5-5", program = "omp" }
-local function tap(agent: any): any?
-	local out: { any } = { Fake.ui.node("meter", { key = "ctx" }) }
-	Quota.decorate(agent, out)
-	return out[2]
-end
 local function classes(root: any): string
 	local out = {}
 	Fake.walk(root, function(node) if node.p.class ~= nil then table.insert(out, node.p.key .. ":" .. node.p.class) end end)
@@ -117,61 +112,56 @@ local USAGE = { reports = { { provider = "openai-codex", fetchedAt = NOW * 1000,
 
 do
 	fake(nil, nil)
-	check("no source: the context line has no tap", tap(AGENT) == nil)
+	check("no source: no rings and no read", not Quota.available() and #Quota.rows({}, AGENT) == 0)
 	fake(nil, "/omp", USAGE)
-	check("omp installed: the left end opens the row", (tap(AGENT) :: any).c[1].p.actions.click == "quota-open=4")
-	do
-		-- The history moves one anchor, "cold", under its pill: a second one would take the pill's taps.
-		local parts: { any } = { Fake.ui.node("meter", { key = "ctx" }), Fake.ui.el("div", { key = "cold" }, { Fake.ui.el("button", { key = "hit" }) }) }
-		Quota.decorate(AGENT, parts)
-		check("the tap area shares the compaction's anchor", #parts == 2 and #parts[2].c == 2 and parts[2].c[2].p.actions.click == "quota-open=4" and (tap(AGENT) :: any).p.key == "cold")
-	end
+	check("omp installed: there is a source", Quota.available())
 
 	local ui, draws = {}, 0
-	local function act(name: string, value: string?) return Quota.act(ui, name, value, function() draws += 1 end) end
+	local function act(name: string, value: string?) return Quota.act(ui, name, value) end
+	local function open() Quota.open(ui, function() draws += 1 end) end
+	local function rows(agent: any): any return Fake.ui.el("div", { key = "side" }, Quota.rows(ui, agent)) end
 	local _, ran, queue = fake(file(), "/omp", USAGE)
 	check("nothing runs before the tap", #ran == 0)
-	act("quota-open", "4")
-	check("the first tap shows a wait", string.find(classes(Quota.layer(ui, AGENT, "card")), "wait:qr-said", 1, true) ~= nil)
-	act("quota-open", "4")
+	open()
+	check("the first tap shows a wait", string.find(classes(rows(AGENT)), "wait:qr-said", 1, true) ~= nil)
+	open()
 	drain(queue)
 	check("a fresh file: omp does not run, and a second tap starts no second read", #ran == 1 and string.find(ran[1], "/h/.local/state/simul/quota.json", 1, true) ~= nil and draws == 1)
-	local layer: any = Quota.layer(ui, AGENT, "card")
-	check("the row sits above the context line with the agent's provider marked", layer.c[1].p.anchor.node == "card.ctx" and string.find(classes(layer), "claude:qr-ring is-warning is-mine", 1, true) ~= nil)
+	local layer: any = rows(AGENT)
+	check("the row has the agent's provider marked", string.find(classes(layer), "claude:qr-ring is-warning is-mine", 1, true) ~= nil)
 	Fake.walk(layer, function(node) if node.k == "meter" then check("the mark is the time left", #node.p.marks == 1) end end)
 	act("quota-pick", "claude")
-	check("a tap on a ring names its reset", string.find(classes(Quota.layer(ui, AGENT, "card")), "is-pick", 1, true) ~= nil and string.find(classes(Quota.layer(ui, AGENT, "card")), "said:qr-said", 1, true) ~= nil)
+	check("a tap on a ring names its reset", string.find(classes(rows(AGENT)), "is-pick", 1, true) ~= nil and string.find(classes(rows(AGENT)), "said:qr-said", 1, true) ~= nil)
 	act("quota-pick", "claude")
-	check("a second tap puts it away", string.find(classes(Quota.layer(ui, AGENT, "card")), "said:qr-said", 1, true) == nil)
-	check("Esc closes it, once", Quota.key(ui, { name = "escape" }) and not Quota.key(ui, { name = "escape" }) and Quota.layer(ui, AGENT, "card") == nil)
+	check("what a provider has left", Quota.left("anthropic") == 28 and select(2, Quota.left("anthropic")) == "warning" and Quota.left("zai") == nil and Quota.left(nil) == nil)
+	check("a second tap puts it away", string.find(classes(rows(AGENT)), "said:qr-said", 1, true) == nil)
 
-	act("quota-open", "4")
-	check("the last rings show while a new read runs", string.find(classes(Quota.layer(ui, AGENT, "card")), "claude:qr-ring", 1, true) ~= nil)
+	open()
+	check("the last rings show while a new read runs", string.find(classes(rows(AGENT)), "claude:qr-ring", 1, true) ~= nil)
 	drain(queue)
-	check("another card closes the row", Quota.layer(ui, { pane = 5 }, "other") == nil and Quota.layer(ui, AGENT, "card") == nil)
 	check("other acts are not the row's", not act("compact-open", "4"))
 
 	_, _, queue = fake(file(nil, { resets_at = NOW - 5 }), "/omp", USAGE)
-	act("quota-open", "4")
+	open()
 	drain(queue)
-	Fake.walk(Quota.layer(ui, AGENT, "card"), function(node) if node.k == "meter" then check("after its reset a ring has no mark", node.p.marks == nil) end end)
+	Fake.walk(rows(AGENT), function(node) if node.k == "meter" then check("after its reset a ring has no mark", node.p.marks == nil) end end)
 
 	_, ran, queue = fake(file({ at = NOW - 3600 }), "/omp", USAGE)
-	act("quota-open", "4")
+	open()
 	drain(queue)
-	local shown = classes(Quota.layer(ui, AGENT, "card"))
+	local shown = classes(rows(AGENT))
 	check("an old file: omp's rings alone", ran[2] == "/omp usage --json --redact --no-extensions" and string.find(shown, "openai-codex:qr-ring", 1, true) ~= nil and string.find(shown, "claude:", 1, true) == nil)
 
 	do
-		local function first(model: string): string return (Quota.layer(ui, { pane = 4, current_model = model }, "card") :: any).c[1].c[1].c[1].p.key end
+		local function first(model: string): string return rows({ pane = 4, current_model = model }).c[1].c[1].p.key end
 		local two = { { provider = "anthropic", fetchedAt = NOW * 1000, limits = { limit("7d", 0.5, 168, 153) } }, USAGE.reports[1] }
 		_, _, queue = fake(nil, "/omp", { reports = two })
-		act("quota-open", "4")
+		open()
 		drain(queue)
 		check("omp's rings start with the agent's provider", first("openai-codex/x") == "openai-codex" and first("anthropic/x") == "anthropic" and first("zai/x") == "anthropic")
 		local row = (file() :: any).providers[1]
 		_, _, queue = fake(file({ providers = { row, { id = "codex", name = "Codex", provider = "openai-codex", left = 5 } } }), "/omp", USAGE)
-		act("quota-open", "4")
+		open()
 		drain(queue)
 		check("a quota file keeps its order", first("openai-codex/x") == row.id)
 	end
@@ -181,35 +171,35 @@ do
 	local aging = file()
 	getfenv(Quota.use).os = setmetatable({ time = function() return clock end }, { __index = os })
 	_, _, queue = fake(aging, "/omp", nil)
-	act("quota-open", "4")
+	open()
 	drain(queue)
 	clock += 600
 	aging.simul_quota = 0
-	act("quota-open", "4")
+	open()
 	drain(queue)
-	shown = classes(Quota.layer(ui, AGENT, "card"))
-	check("a broken file and no omp: the last rings stay while they are fresh", string.find(shown, "claude:qr-ring", 1, true) ~= nil and has(Quota.layer(ui, AGENT, "card"), "omp gave no quota"))
+	shown = classes(rows(AGENT))
+	check("a broken file and no omp: the last rings stay while they are fresh", string.find(shown, "claude:qr-ring", 1, true) ~= nil and has(rows(AGENT), "omp gave no quota"))
 	clock += 600
-	act("quota-open", "4")
+	open()
 	drain(queue)
-	shown = classes(Quota.layer(ui, AGENT, "card"))
-	check("an expired file and no omp: its rings go", string.find(shown, "claude:qr-ring", 1, true) == nil and has(Quota.layer(ui, AGENT, "card"), "omp gave no quota"))
+	shown = classes(rows(AGENT))
+	check("an expired file and no omp: its rings go", string.find(shown, "claude:qr-ring", 1, true) == nil and has(rows(AGENT), "omp gave no quota"))
 	getfenv(Quota.use).os = nil
 	check("the clock is real again", math.abs(os.time() - real()) < 2)
 
 	_, ran, queue = fake(nil, "/omp", nil)
-	act("quota-open", "4")
+	open()
 	drain(queue)
-	check("a failed read says so", has(Quota.layer(ui, AGENT, "card"), "omp gave no quota"))
+	check("a failed read says so", has(rows(AGENT), "omp gave no quota"))
 	_, _, queue = fake(nil, "/omp", { reports = {} })
-	act("quota-open", "4")
+	open()
 	drain(queue)
-	check("no quota at all says so", has(Quota.layer(ui, AGENT, "card"), "No provider reports a quota"))
+	check("no quota at all says so", has(rows(AGENT), "No provider reports a quota"))
 
 	fake(nil, nil)
 	Quota.use(fake(nil, nil), function() return USAGE end)
-	act("quota-open", "4")
-	check("a fixture answers at once and never reads the user's file", string.find(classes(Quota.layer(ui, AGENT, "card")), "openai-codex:qr-ring", 1, true) ~= nil)
+	open()
+	check("a fixture answers at once and never reads the user's file", string.find(classes(rows(AGENT)), "openai-codex:qr-ring", 1, true) ~= nil)
 	check("other agents: the provider of their program", Quota.provider({ program = "claude" }) == "anthropic" and Quota.provider({ program = "codex" }) == "openai-codex" and Quota.provider({}) == nil)
 end
 

@@ -587,8 +587,8 @@ html.tn-phone .ar-app {
 	}
 }
 /* Context and cache lines, as omp's composer line. Tern's `meter` look is undone.
-   The context line's role is `ar.context`, or `ar.context.model…` when it names
-   the model (U.context_line); the shared rules match the prefix. One nest for
+   The context line's role is `ar.context`, or `ar.context.bar` on an open
+   card (lib/ctx_bar.luau); the shared rules match the prefix. One nest for
    the roster's prefix (Tern counts the styles' bytes). */
 [data-surface^='plugin.simul.'] {
 	& .sf-meter[data-role^='ar.context'],
@@ -720,34 +720,27 @@ html.tn-phone .ar-app {
 	& .ar-card-cache.is-full .sf-mt-total {
 		display: none;
 	}
-	/* Prefer the right until the rendered text cannot clear the percent.
-	   A zero-height spacer reserves the percent and its 8px gap. Flex wrapping
-	   moves the total to the left without moving it down: the empty first line
-	   has zero height. Cap it to the larger side only when neither side fits.
-	   Inner width I = W - 24px; percent starts at v × (I - 32px). */
-	& .sf-meter[data-role^='ar.context.model'] {
+	/* The open card's line (lib/ctx_bar.luau): what the agent holds on the left,
+	   what it runs on on the right; each gives way before they meet. */
+	& .sf-meter[data-role^='ar.context.bar'] {
 		display: flex;
-		flex-wrap: wrap;
 		justify-content: space-between;
-		align-content: flex-start;
 		align-items: flex-start;
+		gap: 12px;
 		box-sizing: border-box;
 		padding: 0 12px;
-		&::before {
-			content: '';
-			flex: 0 0 calc(40px + var(--sf-meter) * (100% - 32px));
-			height: 0;
-		}
-		& .sf-mt-total {
+		& :is(.sf-mt-lbl, .sf-mt-total) {
 			position: relative;
 			left: auto;
 			right: auto;
-			flex: none;
-			max-width: max(0px, calc(var(--sf-meter) * (100% - 32px) - 8px), calc(100% - 40px - var(--sf-meter) * (100% - 32px)));
+			flex: 0 1 auto;
+			width: auto;
+			min-width: 0;
 			white-space: nowrap;
 			overflow: hidden;
 			text-overflow: ellipsis;
 		}
+		& .sf-mt-total { max-width: 60%; }
 	}
 	/* Bar meets the band (user, 2026-11-06: "remove the gap"). */
 	& .ar-card-cache {
@@ -3617,6 +3610,7 @@ html.tn-touch .ar-card.is-open {
 	}
 	/* 9px keeps the top edge of the `btw` corners on the quick replies (0.132.1:
 	   7px cut it off). */
+	& > .sf-meter[data-role^='ar.context'] + .ar-cxr + .ar-quicks > .ar-qa-scroll,
 	& > .sf-meter[data-role^='ar.context'] + .ar-quicks > .ar-qa-scroll {
 		padding-top: 9px;
 	}

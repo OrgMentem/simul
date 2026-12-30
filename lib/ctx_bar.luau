@@ -1,0 +1,279 @@
+--!strict
+-- The open card's context line as two tap areas (user, 2026-12-30, design B of
+-- the context-bar prototype): a tap opens what the words under it are about.
+--   Context, the left half   what the agent holds: size, cache, compaction.
+--   Model, the right half    what it runs on: quota, role, effort.
+-- Each opens a panel over the line. A role or an effort keeps the panel open,
+-- so that you see it change; a compaction closes it. The compaction sheet
+-- (lib/compact_sheet.luau) explains the choices: from the panel's ⓘ, the card's
+-- menu and a send that Simul holds to ask. Its rows, prices and acts are the
+-- Context panel's too.
+local AfterDialog = require("./after_dialog")
+local Cold = require("./cold")
+local Estimate = require("./compact_estimate")
+local Menus = require("./menus")
+local ModelRole = require("./model_role")
+local OmpKeys = require("./omp_keys")
+local RoleSwitch = require("./role_switch")
+local U = require("./ui")
+local VCold = require("./v_cold")
+local require = require("./once")(function(path: string): any return (require(path)) end)
+
+local Bar = {}
+
+-- How long a pick waits for the feed to show it.
+Bar.WANT_S = 75
+
+-- `side`: ctx or run. `want`: the role or the level a tap asked for, by its
+-- button's key, and since when.
+type Open = { pane: number, side: string, want: { key: string, at: number }? }
+local open: { [any]: Open } = setmetatable({}, { __mode = "k" }) :: any
+
+local function sheet(): any return require("./compact_sheet") end
+local function quota(): any return require("./quota") end
+
+-- `node` (lib/v_cold.luau V.line, compact_sheet.luau M.line) with what the agent
+-- holds at the left end and what it runs on at the right. A note on the cache
+-- took the model's place there; here it goes to the left.
+function Bar.line(ctx: any, agent: any, node: any): any
+	local p = node.p
+	if p.label == nil then return node end
+	local model = ModelRole.identity(ctx.model_roles, agent.role_overrides, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, ctx.model_cycle)
+	local size = if agent.context_total ~= nil and agent.context_total ~= "" then agent.context_total else nil
+	local plain = if model ~= nil and size ~= nil then model .. " · " .. size else model or size
+	p.label = p.label .. (if size ~= nil then " of " .. size else "")
+		.. (if p.total ~= nil and p.total ~= "" and p.total ~= plain then " · " .. p.total else "")
+	-- The line says of the model only what the config does not; the tap area
+	-- still needs a word.
+	p.total = model or ModelRole.word(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle)
+		or (if Menus.takes_compact(agent) then "model" else nil)
+	p.role = "ar.context.bar" .. (if string.sub(p.role, -8) == ".neutral" then ".neutral" else "")
+	return node
+end
+
+-- The tap areas, in one anchor after the line, which the history puts under its
+-- pill (lib/v_history.luau V.card), and the Model panel's own anchor: Tern puts
+-- a panel at the left edge of the node it hangs from.
+function Bar.decorate(agent: any, out: { any })
+	local holds = Menus.takes_compact(agent)
+	local runs = holds or quota().available()
+	for i, node in out do
+		if type(node) == "table" and node.p ~= nil and node.p.key == "ctx" then
+			local hits: { any } = {}
+			local function hit(side: string, title: string)
+				table.insert(hits, U.el("button", { key = side, class = "ar-cold-hit is-" .. side, title = title, actions = { click = "bar-open=" .. agent.pane .. ":" .. side } }))
+			end
+			if holds then hit("ctx", "Context") end
+			if runs then hit("run", "Model") end
+			if #hits > 0 then
+				table.insert(out, i + 1, U.div("ar-cxr", nil, "ctxr"))
+				table.insert(out, i + 2, U.div("ar-cold-anchor", hits, "cold"))
+			end
+			return
+		end
+	end
+end
+
+local function span(s: number): string
+	return if s >= 3600 then string.format("%dh %dm", s // 3600, s % 3600 // 60) else string.format("%dm", math.max(1, s // 60))
+end
+
+-- A row that opens one of omp's own screens in the agent's pane. None while the
+-- agent asks: the command would go to its question.
+local function screen(agent: any, kids: { any }, name: string, label: string)
+	if AfterDialog.waits(agent, "cmd") then return end
+	table.insert(kids, U.el("button", { key = name, class = "cxp-row is-screen", title = "Opens /" .. name .. " in the agent's pane", actions = { click = "bar-screen=" .. agent.pane .. ":" .. name } },
+		{ U.text("cxp-name", label, "t"), U.text("cxp-sub", "omp's /" .. name, "s") }))
+end
+
+local function holds(ctx: any, agent: any): { any }
+	local ui = ctx.ui_root or ctx.ui
+	local v, f = sheet().view(ctx, agent, "auto")
+	if v == nil then return { U.text("cxp-sub", "No context to show", "none") } end
+	local send, rows = nil, {}
+	for _, r in v.rows do
+		if r.base then send = r.cost end
+		-- A tap outside leaves it as it is.
+		if v.mode == "send" or not r.base then table.insert(rows, r) end
+	end
+	v.rows = rows
+	local window = f.window or 1e6
+	local kids: { any } = {
+		U.div("cxp-top", { U.text("cxp-big", Cold.short(f.tokens) .. " of " .. Cold.short(window), "a"),
+			U.text("cxp-big", if send ~= nil then "next send " .. Cold.money(send) else "", "b") }, "top"),
+		U.meter(f.tokens, window),
+	}
+	if f.left ~= nil or f.cold then
+		table.insert(kids, U.text("cxp-sub", if f.left ~= nil then "Cache warm for " .. span(f.left) else "Cache cold: the next send pays for all of it", "cache"))
+	end
+	if v.mode == "send" then
+		-- The prices on the screen are those a pick runs at (V.drew).
+		VCold.drew(ui, agent.pane, v.rows, true)
+		local refused = VCold.refused(ui, agent.pane)
+		if refused ~= nil then table.insert(v.notes, 1, refused) end
+	end
+	for i, note in v.notes do table.insert(kids, U.text("cxp-sub is-note", note, "n" .. i)) end
+	local parts = sheet().rows(v)
+	-- The sheet explains the choices.
+	table.insert(parts[1].c, 1, U.el("button", { key = "info", class = "ar-info-b cxp-info", title = "About these choices", attrs = { ["aria-label"] = "About these choices" },
+		actions = { click = "compact-open=" .. agent.pane .. ":auto" } }, { U.icon("info") }))
+	for _, node in parts do table.insert(kids, node) end
+	if v.mode == "now" and not v.pick.base then
+		table.insert(kids, U.el("button", { key = "go", class = "cpx-go is-primary", actions = { click = v.pick.act } }, { U.text("cpx-go-t", "Compact with " .. v.pick.label, "t") }))
+	end
+	screen(agent, kids, "context", "What fills it…")
+	return kids
+end
+
+-- One line for each role of omp's cycle: its model, what its provider has left
+-- and what the next send costs there. The cache is one model's, so every other
+-- role reads the whole context again.
+local function roles(ctx: any, agent: any, want: string?): { any }
+	local own = ModelRole.session_roles(ctx.model_roles, agent.role_overrides)
+	local _, f = sheet().view(ctx, agent, "auto")
+	if own == nil or f == nil then return {} end
+	local pane = tostring(agent.pane)
+	local now_on = ModelRole.current(own, agent.current_model, agent.model_role, ctx.model_cycle)
+	local levels = OmpKeys.typeable(OmpKeys.read(agent.omp_keys or ctx.omp_keys).thinking) ~= nil
+	local models = if type(f.d.catalog) == "table" and type(f.d.catalog.models) == "table" then f.d.catalog.models else {}
+	local rows: { any } = {}
+	for _, role in (ModelRole.cycle(own, nil, nil, ctx.model_cycle)) do
+		local selector = own[role]
+		local key, on = Cold.model_key(selector) or "", role == now_on
+		local model = models[key]
+		local cost: number? = nil
+		if on and f.warm then
+			cost = Estimate.of("none", f.est).send
+		elseif f.sized and type(model) == "table" and type(model.cost) == "table" then
+			local rate = Estimate.miss(model, key, f.tokens, if string.match(key, "^anthropic/") then f.est.ttl else nil)
+			cost = if rate ~= nil then rate * f.tokens else nil
+		end
+		local small = not on and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
+		local gap = on and levels and RoleSwitch.level_gap(own, role, agent.effort_configured) ~= nil
+		local act: string? = if gap then "role-level=" elseif on or small or string.match(selector, "^[%w%._:/%-]+$") == nil then nil else "role-switch="
+		local left, tone = quota().left(string.match(key, "^[^/]+"))
+		local name, level = ModelRole.name(selector), select(2, ModelRole.split(selector))
+		local waits = want == "role-" .. role
+		table.insert(rows, U.el("button", { key = "role-" .. role, disabled = act == nil and not on,
+			class = "cxp-row" .. (if on then " is-on" else "") .. (if small then " is-off" else ""),
+			title = if gap then "Put back " .. role .. "'s effort" else name, attrs = { ["aria-pressed"] = tostring(on) },
+			actions = if act ~= nil then { click = act .. pane .. ":" .. role } else nil }, {
+			U.div("cxp-tick", if waits then { U.wait_spinner("Switches") } elseif on then { U.icon("check") } else {}, "i"),
+			U.text("cxp-name", role, "r"),
+			U.text("cxp-sub", string.gsub(name, "^claude%-", "") .. (if level ~= nil and string.find(name, ":", 1, true) == nil then ":" .. level else ""), "m"),
+			U.text("cxp-left is-" .. (tone or "none"), if left ~= nil and not small then left .. "%" else "", "q"),
+			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then Cold.money(cost) else "–", "c"),
+		}))
+	end
+	return rows
+end
+
+local function runs(ctx: any, agent: any, at: Open): { any }
+	local ui = ctx.ui_root or ctx.ui
+	local kids: { any } = quota().rows(ui, agent)
+	if not Menus.takes_compact(agent) then return kids end
+	-- A pick ends when the feed shows it, a switch stops, or it takes too long.
+	local want = at.want
+	if want ~= nil then
+		local own = ModelRole.session_roles(ctx.model_roles, agent.role_overrides)
+		local on = ModelRole.current(own, agent.current_model, agent.model_role, ctx.model_cycle)
+		local refused = ui.role_refused
+		if want.key == "role-" .. tostring(on) or want.key == "level-" .. tostring(agent.effort_configured)
+			or (refused ~= nil and refused.pane == agent.pane) or ctx.now - want.at > Bar.WANT_S then
+			at.want, want = nil, nil
+		end
+	end
+	local key = if want ~= nil then want.key else nil
+	local rows = roles(ctx, agent, key)
+	if #rows > 0 then
+		table.insert(kids, U.div("cxp-cols", { U.text("", "role", "r"), U.text("cxp-left", "left", "q"), U.text("cxp-cost", "next send", "c") }, "cols"))
+		table.insert(kids, U.div("cxp-rows", rows, "roles"))
+	end
+	screen(agent, kids, "model", "All models…")
+	if Menus.takes_effort(agent, OmpKeys.read(agent.omp_keys or ctx.omp_keys)) then
+		local set, levels = agent.effort_configured, {}
+		for _, level in Menus.EFFORTS do
+			table.insert(levels, U.el("button", { key = "level-" .. level, title = "Effort: " .. level,
+				class = "cxp-level" .. (if level == set then " is-on" else "") .. (if key == "level-" .. level then " is-want" else ""),
+				attrs = { ["aria-pressed"] = tostring(level == set) }, actions = if level ~= set then { click = "effort-set=" .. agent.pane .. ":" .. level } else nil },
+				{ U.text("", if level == "medium" then "med" else level, "t") }))
+		end
+		table.insert(kids, U.div("cxp-levels", levels, "levels"))
+	end
+	local refused, held = ui.role_refused, AfterDialog.of(ui, agent.pane)
+	if refused ~= nil and refused.pane == agent.pane then
+		table.insert(kids, U.text("cxp-sub is-note is-bad", refused.text, "refused"))
+	elseif held ~= nil then
+		table.insert(kids, U.text("cxp-sub is-note", held.label .. " after you answer", "held"))
+	elseif AfterDialog.waits(agent, "cmd") then
+		table.insert(kids, U.text("cxp-sub is-note", "A pick runs after you answer the question", "waits"))
+	end
+	return kids
+end
+
+function Bar.close(ui: any)
+	open[ui] = nil
+end
+
+-- The open panel. It closes with its card. `path`: the open card's node.
+function Bar.layer(ctx: any, agent: any, path: string?): any?
+	local ui = ctx.ui_root or ctx.ui
+	local at = open[ui]
+	if at == nil then return nil end
+	if agent == nil or agent.pane ~= at.pane or path == nil or (at.side == "ctx" and not Menus.takes_compact(agent)) then
+		open[ui] = nil
+		return nil
+	end
+	local ctx_side = at.side == "ctx"
+	return U.node("col", nil, { U.node("overlay", { key = "bar", role = "ar.bar", anchor = { node = path .. (if ctx_side then ".ctx" else ".ctxr"), side = "above" },
+		size = "sm", head = "", modal = true, actions = { outside = "bar-close" } }, {
+		U.div("cxp-side" .. (if ctx_side then " cpx-pop cpx-scroll" else if Menus.takes_compact(agent) then "" else " is-rings"),
+			if ctx_side then holds(ctx, agent) else runs(ctx, agent, at), at.side) }) })
+end
+
+-- `bar-open=<pane>:<ctx|run>`, `bar-close` and `bar-screen=<pane>:<command>`
+-- (through the roster's `run`). It sees a role's, a level's and a compaction's
+-- act too, and leaves them to the roster: true when the act was the bar's.
+function Bar.act(roster: any, act: string, value: string?, run: (string, string?) -> ()): boolean
+	local ui = roster.ui
+	local pane_text, rest = string.match(value or "", "^(%d+):(.+)$")
+	local pane = tonumber(pane_text)
+	if act == "bar-open" then
+		if pane ~= nil then
+			open[ui] = { pane = pane, side = rest :: string }
+			if rest == "run" then quota().open(ui, function() roster.cx:render() end) end
+		end
+	elseif act == "bar-close" then
+		open[ui] = nil
+	elseif act == "bar-screen" then
+		open[ui] = nil
+		if pane ~= nil and (rest == "context" or rest == "model") then
+			run("cmd", value)
+			run("jump", pane_text)
+		end
+	else
+		local at = open[ui]
+		if at ~= nil and at.pane == pane then
+			if act == "compact-go" or act == "compact-pick" or act == "compact-open" then
+				open[ui] = nil
+			elseif act == "role-switch" or act == "role-level" or act == "effort-set" then
+				local agent: any = nil
+				for _, a in if roster.list ~= nil then roster.list.agents else {} do if a.pane == pane then agent = a end end
+				if not AfterDialog.waits(agent, act) then
+					at.want = { key = (if act == "effort-set" then "level-" else "role-") .. rest :: string, at = os.time() }
+				end
+			end
+		end
+		return false
+	end
+	return true
+end
+
+-- Esc closes the panel. True when it did.
+function Bar.key(ui: any, key: any): boolean
+	if open[ui] == nil or type(key) ~= "table" or key.name ~= "escape" then return false end
+	open[ui] = nil
+	return true
+end
+
+return Bar

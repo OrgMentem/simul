@@ -1,7 +1,7 @@
 --!strict
--- The quota rings: how much of each provider's allowance is left. A tap on the
--- left end of the open card's context line opens the row above that line
--- (user, 2026-12-29, design A of the quota-rings prototype).
+-- The quota rings: how much of each provider's allowance is left, at the top of
+-- the Model panel that the context line opens (lib/ctx_bar.luau; user,
+-- 2026-12-29, design A of the quota-rings prototype).
 --
 -- One source at a time, read only on a tap: the quota file when another tool
 -- keeps it fresh (docs/reference/quota-file.md), else `omp usage`. Two sources
@@ -25,7 +25,7 @@ export type Ring = {
 	id: string, name: string, provider: string?, icon: string?, left: number, time_left: number?,
 	window: string?, resets_at: number?, tone: string, at: number, stale: boolean?,
 }
-type Open = { pane: number, pick: string?, rerender: () -> () }
+type Open = { pick: string?, rerender: () -> () }
 
 -- Tern's API (none in tests that do not set it) and the fixture's answer of
 -- `omp usage --json`, which stands in for omp.
@@ -229,8 +229,8 @@ local function read()
 	if not started then read_omp() end
 end
 
--- Without a source the context line has no tap.
-local function available(): boolean
+-- Whether there is a source to read.
+function Quota.available(): boolean
 	if api == nil then return false end
 	local now = os.time()
 	if math.abs(now - known.checked) >= AVAILABLE_S then
@@ -290,84 +290,55 @@ local function ring(r: Ring, mine: string?, pick: string?, now: number): any
 	})
 end
 
--- The tap area over the left end of the context line. Its right end is the
--- compaction sheet's (lib/compact_sheet.luau `decorate`, called first). Both
--- are in one anchor, which the history puts under its pill (V.card there).
-function Quota.decorate(agent: any, out: { any })
-	if not available() then return end
-	for i, node in out do
-		if type(node) == "table" and node.p ~= nil and node.p.key == "ctx" then
-			local hit = U.el("button", { key = "quota", class = "ar-cold-hit is-left", title = "Quota", actions = { click = "quota-open=" .. tostring(agent.pane) } })
-			local anchor = out[i + 1]
-			if type(anchor) == "table" and anchor.p ~= nil and anchor.p.key == "cold" then
-				table.insert(anchor.c, hit)
-			else
-				table.insert(out, i + 1, U.div("ar-cold-anchor", { hit }, "cold"))
-			end
-			return
-		end
-	end
+-- Starts a read for the panel that `ui` opens; the last rings show meanwhile.
+function Quota.open(ui: any, rerender: () -> ())
+	open[ui] = { rerender = rerender }
+	if Quota.available() then read() end
 end
 
-function Quota.close(ui: any)
-	open[ui] = nil
+-- The percent that `provider` has left, and its colour: of its ring with the
+-- least, when a quota file has more than one.
+function Quota.left(provider: string?): (number?, string?)
+	local least: Ring? = nil
+	for _, r in known.rings or {} do
+		if r.provider == provider and (least == nil or r.left < least.left) then least = r end
+	end
+	if least == nil then return nil, nil end
+	return math.floor(least.left + 0.5), least.tone
 end
 
--- The row, anchored to the context line of the card it opened from; it closes
--- when another card opens. `path`: the open card's node.
-function Quota.layer(ui: any, agent: any, path: string?): any?
-	local at = open[ui]
-	if at == nil then return nil end
-	if agent == nil or agent.pane ~= at.pane or path == nil then
-		open[ui] = nil
-		return nil
-	end
-	local now, kids = os.time(), {} :: { any }
+-- The rings, and under them the words of the one you tapped, a wait or what
+-- went wrong. None without a source.
+function Quota.rows(ui: any, agent: any): { any }
+	local kids = {} :: { any }
+	if not Quota.available() then return kids end
+	local at, now = open[ui], os.time()
+	local pick = if at ~= nil then at.pick else nil
 	local rings = known.rings
 	if rings ~= nil and #rings > 0 then
 		local row: { any }, mine = {}, Quota.provider(agent)
 		-- A quota file has an order of its own; omp's rings start with the agent's.
 		for _, r in rings do
-			table.insert(row, if not known.filed and r.provider == mine then 1 else #row + 1, ring(r, mine, at.pick, now))
+			table.insert(row, if not known.filed and r.provider == mine then 1 else #row + 1, ring(r, mine, pick, now))
 		end
-		table.insert(kids, U.div("qr-row", row, "row"))
+		table.insert(kids, U.div("qr-row", row, "rings"))
 		for _, r in rings do
-			if r.id == at.pick then table.insert(kids, U.text("qr-said", Quota.said(r, now), "said")) end
+			if r.id == pick then table.insert(kids, U.text("qr-said", Quota.said(r, now), "said")) end
 		end
 	elseif known.busy then
 		table.insert(kids, U.div("qr-said", { U.wait_spinner("Reads the quota") }, "wait"))
 	end
 	if known.failed ~= nil or #kids == 0 then
-		table.insert(kids, U.text("qr-said", known.failed or "No provider reports a quota", "none"))
+		table.insert(kids, U.text("qr-said", known.failed or "No provider reports a quota", "failed"))
 	end
-	return U.node("col", nil, { U.node("overlay", { key = "quota", role = "ar.quota", anchor = { node = path .. ".ctx", side = "above" },
-		size = "sm", head = "", modal = true, actions = { outside = "quota-close" } }, kids) })
+	return kids
 end
 
--- `quota-open=<pane>`, `quota-pick=<ring>` (again: puts it away) and
--- `quota-close`. True when the act was the row's.
-function Quota.act(ui: any, act: string, value: string?, rerender: () -> ()): boolean
-	if act == "quota-open" then
-		local pane = tonumber(value)
-		if pane ~= nil and available() then
-			open[ui] = { pane = pane, rerender = rerender }
-			read()
-		end
-	elseif act == "quota-pick" then
-		local at = open[ui]
-		if at ~= nil then at.pick = if at.pick == value then nil else value end
-	elseif act == "quota-close" then
-		open[ui] = nil
-	else
-		return false
-	end
-	return true
-end
-
--- Esc closes the row. True when it did.
-function Quota.key(ui: any, key: any): boolean
-	if open[ui] == nil or type(key) ~= "table" or key.name ~= "escape" then return false end
-	open[ui] = nil
+-- `quota-pick=<ring>` (again: puts it away). True when the act was the rings'.
+function Quota.act(ui: any, act: string, value: string?): boolean
+	if act ~= "quota-pick" then return false end
+	local at = open[ui]
+	if at ~= nil then at.pick = if at.pick == value then nil else value end
 	return true
 end
 

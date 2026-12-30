@@ -1,0 +1,139 @@
+--!strict
+-- Run with: luau tests/ctx_bar.test.luau
+-- The context line's two tap areas and their panels (lib/ctx_bar.luau): what
+-- each end says, what a tap opens, the prices and the limits of a role, what a
+-- pick shows until the feed has it, and what closes a panel.
+local Bar = require("../lib/ctx_bar")
+local Quota = require("../lib/quota")
+local VCold = require("../lib/v_cold")
+local Fake = require("./helpers/fake_ui")
+require("../lib/ui").use(Fake.ui)
+local T = require("./helpers/check")
+local check = T.check
+
+local NOW = os.time()
+local ROLES = { default = "anthropic/claude-sonnet-5-5", slow = "anthropic/claude-opus-5-5:max", smol = "openai-codex/gpt-6.1-terra:auto", plan = "openai/gpt-6-astra" }
+local CATALOG = { models = {
+	["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
+	["anthropic/claude-sonnet-5-5"] = { name = "Sonnet", window = 1000000, cost = { input = 2, output = 10, cacheRead = 0.1, cacheWrite = 2.5 } },
+	["openai-codex/gpt-6.1-terra"] = { name = "Terra", window = 500000, cost = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 } },
+	["openai/gpt-6-astra"] = { name = "Astra", window = 300000, cost = { input = 3, output = 15, cacheRead = 0.3, cacheWrite = 0 } },
+} }
+local function agent(extra: { [string]: any }?): any
+	local a: any = { pane = 4, lane = "idle", state = "idle", since = NOW - 600, title = "agent", project = "p", cwd = "/work/p", program = "omp",
+		omp = { version = "19.9.1" }, omp_session = "s4", model_key = "anthropic/claude-opus-5-5", current_model = "anthropic/claude-opus-5-5", model_role = "slow", role_overrides = {},
+		effort = "max", effort_configured = "max", context = 0.41, context_tokens = 410000, context_total = "1M",
+		cache = { tone = "warm", deadline = NOW + 1200, ttl = 3600 } }
+	-- `false` takes a field away.
+	for k, v in extra or {} do a[k] = if v == false then nil else v end
+	return a
+end
+local function ctx_of(ui: any, a: any): any
+	return { ui = ui, now = NOW, list = { agents = { a } }, model_roles = ROLES, model_cycle = { "smol", "default", "slow", "plan" },
+		compact = { settings = require("../lib/cold").settings(nil), catalog = CATALOG, roles = ROLES } }
+end
+local function line(a: any): any
+	local ctx = ctx_of({ drafts = {} }, a)
+	return Bar.line(ctx, a, VCold.line(ctx, a)).p
+end
+local function acts(root: any): { [string]: any }
+	local out = {}
+	Fake.walk(root, function(node) if node.p.actions ~= nil and node.p.actions.click ~= nil then out[node.p.actions.click] = node end end)
+	return out
+end
+local function texts(root: any): string
+	local out = {}
+	Fake.walk(root, function(node) if type(node.p.text) == "string" then table.insert(out, node.p.text) end end)
+	return table.concat(out, "|")
+end
+
+do
+	local p = line(agent())
+	check("the left end says what the agent holds, the right end what it runs on", p.label == "41% of 1M" and p.total == "slow" and p.role == "ar.context.bar.neutral", tostring(p.total) .. " " .. p.role)
+	check("a role on its configured model still has a word to tap", line(agent({ model_role = "default", current_model = ROLES.default, effort_configured = "auto", effort = "auto" })).total ~= nil)
+	local cold = line(agent({ cache = { tone = "cold", ttl = 3600, deadline = NOW - 60 }, compaction = { id = "m", method = "snapcompact", reason = "manual", at = NOW - 60, before = 900000, after = 410000, goals = {}, user_since = 0, undo = "none" } }))
+	check("a cache note goes left and leaves the model", string.find(cold.label, "41% of 1M · ", 1, true) ~= nil and cold.total == "slow", tostring(cold.total))
+	local bare = line(agent({ context = false }))
+	check("no share known: the line stays as it is", bare.label == nil and bare.role ~= "ar.context.bar")
+end
+
+local function decorated(a: any): { string }
+	local out: { any } = { Fake.ui.node("meter", { key = "ctx" }) }
+	Bar.decorate(a, out)
+	local found = {}
+	for _, node in if out[3] ~= nil then out[3].c else {} do table.insert(found, node.p.actions.click) end
+	return found
+end
+Quota.use(nil)
+check("omp: two tap areas, in the one anchor the history moves", table.concat(decorated(agent()), " ") == "bar-open=4:ctx bar-open=4:run")
+check("another program and no quota source: none", #decorated(agent({ omp = false, program = "claude" })) == 0)
+Quota.use({ json = {}, getenv = function() return nil end, runtime = { os = "macos" } }, function() return { reports = {
+	{ provider = "anthropic", fetchedAt = NOW * 1000, limits = { { id = "w", amount = { usedFraction = 0.72 }, window = { id = "w", durationMs = 604800000, resetsAt = (NOW + 9000) * 1000 } } } } } } end)
+check("another program with a quota source: the rings alone", table.concat(decorated(agent({ omp = false, program = "claude" })), " ") == "bar-open=4:run")
+
+-- A roster whose `run` notes the acts.
+local function roster_of(a: any): (any, { string }, (string, string?) -> boolean, () -> any)
+	local ui: any = { drafts = {} }
+	local roster: any = { ui = ui, list = { agents = { a } }, cx = { render = function() end } }
+	local ran: { string } = {}
+	return roster, ran, function(act, value) return Bar.act(roster, act, value, function(x, v) table.insert(ran, x .. "=" .. (v or "")) end) end,
+		function() return Bar.layer(ctx_of(ui, roster.list.agents[1]), roster.list.agents[1], "card") end
+end
+
+do
+	local roster, ran, act, layer = roster_of(agent())
+	check("nothing is open before a tap", layer() == nil)
+	check("a tap on the left opens Context over the line", act("bar-open", "4:ctx") and layer().c[1].p.anchor.node == "card.ctx")
+	local seen = acts(layer())
+	check("it offers each way to compact now, and omp's own screen", seen["compact-go=4:summary"] ~= nil and seen["compact-go=4:snapcompact"] ~= nil and seen["compact-go=4:shake"] ~= nil and seen["bar-screen=4:context"] ~= nil)
+	check("it says what the next send costs on the warm cache", string.find(texts(layer()), "410K of 1M|next send $0.08", 1, true) ~= nil, texts(layer()))
+	check("a compaction is the roster's to run, and closes the panel", act("compact-go", "4:shake") == false and layer() == nil)
+	act("bar-open", "4:ctx")
+	check("What fills it runs omp's /context and goes to the pane", act("bar-screen", "4:context") and table.concat(ran, " ") == "cmd=4:context jump=4" and layer() == nil)
+	act("bar-open", "4:ctx")
+	check("its ⓘ opens the sheet that explains the choices, in its place", acts(layer())["compact-open=4:auto"] ~= nil and act("compact-open", "4:auto") == false and layer() == nil)
+	act("bar-screen", "4:quit")
+	check("no other command goes that way", #ran == 2)
+	act("bar-open", "4:ctx")
+	check("Esc closes it, once", Bar.key(roster.ui, { name = "escape" }) and not Bar.key(roster.ui, { name = "escape" }) and layer() == nil)
+	act("bar-open", "4:ctx")
+	check("another card closes it", Bar.layer(ctx_of(roster.ui, agent({ pane = 5 })), agent({ pane = 5 }), "card") == nil and layer() == nil)
+end
+
+do
+	local roster, _, act, layer = roster_of(agent())
+	act("bar-open", "4:run")
+	local root = layer()
+	local seen = acts(root)
+	check("a tap on the right opens Model at the line's right end", root.c[1].p.anchor.node == "card.ctxr")
+	check("the rings are on top", #Fake.by_class(root, "qr-ring") == 1)
+	check("each other role of the cycle that fits is one tap", seen["role-switch=4:smol"] ~= nil and seen["role-switch=4:default"] ~= nil and seen["role-switch=4:slow"] == nil)
+	check("a model whose window is smaller than the context is off", seen["role-switch=4:plan"] == nil and Fake.by_key(root, "role-plan").p.disabled == true and string.find(texts(Fake.by_key(root, "role-plan")), "too small", 1, true) ~= nil)
+	check("the current role pays for a cache read, another for all of the context", string.find(texts(Fake.by_key(root, "role-slow")), "28%|$0.08", 1, true) ~= nil
+		and string.find(texts(Fake.by_key(root, "role-default")), "28%|$1.64", 1, true) ~= nil, texts(root))
+	check("the effort levels, the current one with no act", seen["effort-set=4:high"] ~= nil and seen["effort-set=4:max"] == nil)
+	check("a role is the roster's to switch, and the panel stays", act("role-switch", "4:default") == false and layer() ~= nil)
+	check("the pick shows until the feed has it", #Fake.by_class(Fake.by_key(layer(), "role-default"), "ar-wait") + #Fake.by_key(Fake.by_key(layer(), "role-default"), "i").c > 0)
+	roster.list.agents[1] = agent({ model_role = "default", current_model = ROLES.default, model_key = ROLES.default })
+	check("then the role has the tick", Fake.has_class(Fake.by_key(layer(), "role-default"), "is-on") and #Fake.by_key(Fake.by_key(layer(), "role-slow"), "i").c == 0)
+	act("effort-set", "4:high")
+	check("an effort too", Fake.has_class(Fake.by_key(layer(), "level-high"), "is-want"))
+	roster.ui.role_refused = { pane = 4, text = "omp did not switch", at = NOW, seen = "" }
+	check("a switch that stops says why and ends the wait", string.find(texts(layer()), "omp did not switch", 1, true) ~= nil and not Fake.has_class(Fake.by_key(layer(), "level-high"), "is-want"))
+end
+
+do
+	local _, _, act, layer = roster_of(agent({ effort_configured = "low", effort = "low" }))
+	act("bar-open", "4:run")
+	check("off its role's own level, the current role puts it back", acts(layer())["role-level=4:slow"] ~= nil)
+	local _, _, act2, layer2 = roster_of(agent({ state = "waiting_input" }))
+	act2("bar-open", "4:run")
+	act2("role-switch", "4:default")
+	check("while the agent asks: the pick waits, and no command goes to its question", acts(layer2())["bar-screen=4:model"] == nil
+		and #Fake.by_key(Fake.by_key(layer2(), "role-default"), "i").c == 0 and string.find(texts(layer2()), "after you answer", 1, true) ~= nil)
+	local _, _, act3, layer3 = roster_of(agent({ omp = false, program = "claude", omp_session = false, current_model = false, model_role = false, model_key = false }))
+	act3("bar-open", "4:run")
+	check("another program: the rings and nothing to switch", #Fake.by_class(layer3(), "qr-ring") == 1 and #Fake.by_class(layer3(), "cxp-row") == 0 and #Fake.by_class(layer3(), "cxp-level") == 0)
+end
+
+T.done()

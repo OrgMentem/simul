@@ -188,19 +188,48 @@ last quarter. A dashed stretch marks time after planned compaction; a line
 with only dashes means compaction is due or complete. See
 [The prompt cache and cold returns](../decides/prompt-cache.md) for the rules.
 
-### Context line: how much space the turn uses
+### Context line: what the agent holds and runs on
 
-With omp, the percentage below the message shows how much of the context
-window the session uses. Red marks omp's error threshold. See
-[context line examples](../reference/menus.md#read-the-context-line) and the
-[context and model commands](../reference/menus.md#change-omps-context-or-model).
+With omp, the line below the message shows two things. The left end shows how much of
+the context window the session uses, and any note on its cache. The right end shows its role,
+model or thinking level. Red marks omp's error threshold. See
+[context line examples](../reference/menus.md#read-the-context-line).
+
+Click or tap either half to open its panel. Click or tap outside the panel or press esc to close it.
+While you read an older turn, go back to the newest one first.
+
+### Context panel: size, cost and compaction
+
+The left half of the context line opens **Context**. It shows the size of the context, what the
+next send costs and how long the cache stays warm. Below that, each way to
+[compact the context](../decides/prompt-cache.md#compact-context) shows the size after it and its
+cost through the next reply. Click or tap one to run it. On a cold cache, your pick runs before your next message.
+The **ⓘ** explains the choices.
+
+**What fills it…** opens omp's `/context` in the agent's pane.
+
+### Model panel: quota, role and effort
+
+The right half opens **Model**. The [quota rings](#quota-rings-what-each-provider-has-left) are at the top.
+Below them:
+
+- Each role of your omp model cycle shows its model, what is left of that provider's quota and what the
+  next send costs. Click or tap a role to switch this session to it.
+- The prompt cache belongs to one model. After a switch, the next send reads the whole context
+  again, and the price includes that. **–** means that Simul knows no price.
+- **too small** means that the context does not fit the model's window.
+- **All models…** opens omp's `/model` in the agent's pane.
+- The last row sets the thinking level.
+
+A spinner or a coloured level shows a pick until the session has it. See
+[Change omp's context or model](../reference/menus.md#change-omps-context-or-model) for what each pick does
+and when it waits. For an agent that does not run omp, the panel shows only the quota rings.
 
 ### Quota rings: what each provider has left
 
-Click or tap the left end of the open card's context line to see how much of each
-provider's quota is left. This needs omp or a
-[quota file](../reference/quota-file.md). Without either, that end does nothing.
-While you read an older turn, go back to the newest one first.
+The rings at the top of the [Model panel](#model-panel-quota-role-and-effort) show how much of each
+provider's quota is left. They need omp or a
+[quota file](../reference/quota-file.md).
 
 - The arc and the number show the percent left. Green means 40 or more, amber 15 or more and red less.
 - The blue mark shows how much of the window's time is left. An arc that ends before the mark means
@@ -208,9 +237,9 @@ While you read an older turn, go back to the newest one first.
 - The highlighted ring is the provider of the card's agent. It comes first, unless a quota file sets the order.
 - A dimmed ring is an old reading.
 
-Tap a ring for its window and reset time. Tap outside the rings or press esc to close them.
+Tap a ring for its window and reset time.
 
-The numbers come from `omp usage`. Simul runs it only when you open the rings and shows the last
+The numbers come from `omp usage`. Simul runs it only when you open the panel and shows the last
 numbers until the new ones arrive. For each provider, the ring shows the window with the least left.
 It ignores limits for a single model when the provider has a general limit. With several accounts for
 one provider, the ring shows the average left, and a tap names the window of the account with the least.

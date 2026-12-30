@@ -187,9 +187,13 @@ do
 	Layers.set_have({ forge = true })
 	check("have: the same answer changes nothing", Layers.rev() == 1)
 	Layers.set_have("garbage")
+	Layers.set_have({})
+	Layers.set_have({ forge = 0 })
 	check("have: a malformed answer keeps the last", Layers.view().have.forge and Layers.rev() == 1)
 	Layers.merge(facts(), ALL)
 	check("have: a facts poll keeps it", Layers.view().have.forge)
+	Layers.set_have({ forge = false })
+	check("have: an explicit false removes the source", not Layers.view().have.forge)
 end
 
 -- The directory limit for a facts query must not hide repos from Settings. -----
@@ -331,6 +335,9 @@ do
 	local rev = Layers.rev()
 	Layers.provider_take("tracker", raw, true)
 	check("provider: the same answer changes nothing", Layers.rev() == rev)
+	check("provider: a malformed folder map is not an answer of no folders",
+		Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", dirs = false }, true, nil, true) ~= nil
+			and Layers.provider("tracker").dirs["/work/a"] ~= nil and Layers.rev() == rev)
 	Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", icon = "list-checks", title = "Open tickets", every = 120 }, false)
 	check("provider: a describe answer keeps the folders' facts", Layers.provider("tracker").dirs["/work/a"] ~= nil and Layers.rev() == rev)
 	Layers.provider_take("tracker", { simul_layer = 1, label = "Tracker", dirs = {} }, true)
@@ -422,6 +429,25 @@ do
 	check("forge: both counts reappear without a read; the departed folder stays absent",
 		cells[own] ~= nil and cells[own].bits[1].text == "3 PRs" and cells[fallback] ~= nil
 			and cells[fallback].bits[1].text == "2 PRs" and cells[departed] == nil)
+end
+
+do
+	Layers.reset()
+	local a, b, c = "/work/a", "/work/b", "/work/c"
+	local batch = { dirs = { a, b, c }, git = true, forge = true, repos = false }
+	Layers.want(1, { git = true, forge = true }, batch.dirs)
+	Layers.merge(facts(), ALL)
+	Layers.merge({
+		git = { [a] = { b = "incomplete" }, [b] = { b = "topic", def = false, d = 0, a = 0, t = 0 } },
+		forge = { [a] = { pr = 1 }, [b] = { pr = 0, is = 0 }, [c] = false },
+	}, batch)
+	local view = Layers.view()
+	check("batch: bad rows keep old counts, valid zero and false replace them",
+		view.git[a].d == 3 and view.forge[a].pr == 3 and view.git[b].d == 0 and view.git[b].def == false and view.forge[b].is == 0)
+	check("batch: a malformed first read is not a confirmed forge miss", #Layers.forge_missing({ c }) == 0)
+	Layers.merge({ git = {}, forge = {} }, batch)
+	check("batch: a confirmed empty read clears old facts and allows fallback",
+		view.git[a] == nil and view.forge[a] == nil and #Layers.forge_missing(batch.dirs) == 3)
 end
 
 -- A partial forge answer updates just its current batch. Both shown and
@@ -873,6 +899,11 @@ do
 	check("v2: a version 1 answer drops items, actions, stacks and the mark", old.actions == nil and old_cell.items == nil and old_cell.actions == nil and (old.cols :: { C.LayerCol })[1].stack == nil and (old.view :: C.LayerView).mark == nil)
 	local src = Sources.provider(old)
 	check("v2: a provider's refresh is asked for once", not Layers.kicked("rumen") and (function() (src.refresh :: any)({ "/work/a" }); return true end)() and Layers.kicked("rumen") and not Layers.kicked("rumen"))
+	local refresh = src.refresh :: any
+	refresh({ "/work/a" })
+	Layers.provider_drop("rumen")
+	Layers.provider_take("rumen", v2(2), false)
+	check("v2: a replacement program does not inherit a queued refresh", not Layers.kicked("rumen"))
 	local odd: any = v2(2)
 	local spaces = string.rep(" ", 200000)
 	odd.dirs["/work/a"].vals = { total = 10, own = -10, above = 20 }
@@ -899,6 +930,15 @@ do
 	check("v2: a prompt with a long run of spaces is cut, then trimmed", work < #spaces
 		and acts_odd[1] ~= nil and acts_odd[1].prompt == "a…", tostring(work) .. " bytes scanned")
 	check("v2: keys that differ only in spaces stay two actions", #acts_odd == 2 and acts_odd[1].key == " fix" and acts_odd[2].key == "fix")
+	local full_prompt = string.rep("界", Layers.MAX_PROMPT)
+	odd.actions = {
+		{ kind = "draft", cwd = "/work", prompt = full_prompt },
+		{ kind = "draft", cwd = "/work", prompt = full_prompt .. "x" },
+	}
+	Layers.provider_take("rumen", odd, true)
+	local drafts = (Layers.provider("rumen") :: C.LayerProvider).actions or {}
+	check("v2: only an overlong prompt gives its last character to the ellipsis",
+		drafts[1].prompt == full_prompt and drafts[2].prompt == string.rep("界", Layers.MAX_PROMPT - 1) .. "…")
 	check("v2: a stacked col whose part is below 0 shows no part and no total", (cell_odd.vals or {}).own == nil and (cell_odd.vals or {}).above == nil and (cell_odd.vals or {}).total == nil)
 	check("v2: a mark too large for the bars' scale is dropped", ((Layers.provider("rumen") :: C.LayerProvider).view :: C.LayerView).mark == nil)
 	local sums: any = v2(2)
@@ -967,7 +1007,12 @@ do
 	Layers.provider_take("tracker", { simul_layer = 3, label = "Tracker", forge = {} }, true, { "/work/b" }, false)
 	p = Layers.provider("tracker") :: any
 	check("v3: a forge-only run keeps the lines with their columns", p.cols[1].lines == true and p.dirs["/work/a"].lines.checks == lines)
+	Layers.ask_prompt("tracker", run)
+	Layers.run_started("tracker", { window = "7d" })
 	Layers.provider_take("tracker", raw, true, nil, true, true)
+	Layers.finish_prompt("tracker", run, { simul_layer = 3, prompt = "Late draft" })
+	check("v3: a pushed layer cannot inherit an old program's pending draft or options",
+		delivered == "Fix lint" and Layers.last_options("tracker") == nil)
 	lines = (Layers.provider("tracker") :: any).dirs["/work/a"].lines.checks
 	check("v3: pushed lines use the same runnable rules as pushed items",
 		lines[1].tap == nil and lines[1].actions == nil and lines[2].tap.path == "/work/a/log")
@@ -986,13 +1031,14 @@ do
 	local raw = {
 		simul_layer = 2, label = "CI", wants = { "lanes" }, forge = {},
 		options = { window = { values = { "1d", "7d" } } },
-		actions = { { kind = "refresh", label = "Run" }, { kind = "draft", label = "Triage", prompt = "x", cwd = "/work" } },
+		actions = { { kind = "refresh", key = "act", label = "Run" }, { kind = "draft", key = "act", label = "Triage", prompt = "x", cwd = "/work" } },
 		dirs = { ["/work/a"] = { bits = { { text = "red", tone = "bad" } } } },
 	}
 	check("pushed: a file's answer is taken", Layers.provider_take("ci", raw, true, nil, true, true) == nil)
 	local p = Layers.provider("ci") :: C.LayerProvider
 	check("pushed: it takes no context, options or forge", p.pushed == true and p.wants == nil and p.options == nil and p.forge == false)
-	check("pushed: its facts and actions stay", p.dirs["/work/a"] ~= nil and #(p.actions or {}) == 2)
+	check("pushed: an unavailable refresh does not displace a draft with the same key",
+		p.dirs["/work/a"] ~= nil and p.actions ~= nil and #p.actions == 1 and p.actions[1].prompt == "x")
 	check("pushed: its source cannot refresh", Sources.provider(p).refresh == nil)
 	Layers.provider_take("ci", { simul_layer = 1, label = "CI program" }, false)
 	local program = Layers.provider("ci") :: C.LayerProvider

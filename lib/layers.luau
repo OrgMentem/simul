@@ -379,7 +379,7 @@ local function prompt_of(v: any): string?
 		return nil
 	end
 	local cut = n > Layers.MAX_PROMPT
-	local s = if cut then string.sub(v, 1, (utf8.offset(v, Layers.MAX_PROMPT + 1) :: number) - 1) else v
+	local s = if cut then string.sub(v, 1, (utf8.offset(v, Layers.MAX_PROMPT) :: number) - 1) else v
 	s = string.gsub(s, "\r\n", "\n")
 	s = string.gsub(s, "[\0-\8\11-\31\127]", " ")
 	local first = string.find(s, "%S")
@@ -411,7 +411,7 @@ local function action_of(raw: any, header: boolean, runnable: boolean, tap: bool
 		return nil
 	end
 	local kind = raw.kind :: string
-	if tap and kind == "refresh" and not runnable then return nil end
+	if kind == "refresh" and not runnable then return nil end
 	local a: C.LayerAction = {
 		kind = kind,
 		label = text_of(raw.label, Layers.MAX_LABEL) or "",
@@ -773,6 +773,8 @@ local function merge_git(git: { [string]: C.LayerGit }, rows: any, dirs: { strin
 	for _, dir in dirs do
 		if rank[dir] ~= nil then
 			local g = git_of(rows[dir])
+			-- An absent row retires the old facts. A malformed one cannot.
+			if rows[dir] ~= nil and g == nil then continue end
 			if not same(git[dir], g) then
 				git[dir] = g
 				changed = true
@@ -808,10 +810,12 @@ function Layers.merge(raw: any, asked: C.LayersAsk)
 			Layers.wanted()
 			local rank = (query :: Query).rank
 			for _, dir in asked.dirs do
-				if rank[dir] ~= nil and not (failed[dir] and raw.forge[dir] == nil) then
+				if rank[dir] ~= nil then
+					local f = forge_of(raw.forge[dir], true)
+					if f == nil and (failed[dir] or raw.forge[dir] ~= nil) then continue end
 					own_forge_dirs[dir] = true
-					own_forge[dir] = forge_of(raw.forge[dir], true)
-					if own_forge[dir] ~= nil then
+					own_forge[dir] = f
+					if f ~= nil then
 						for _, counts in provider_forge do counts[dir] = nil end
 					end
 				end
@@ -957,6 +961,9 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 	if type(raw) ~= "table" or not VERSIONS[raw.simul_layer] then
 		return "expected simul_layer = 1, 2 or 3"
 	end
+	if full and raw.dirs ~= nil and type(raw.dirs) ~= "table" then
+		return "expected a folder map in dirs"
+	end
 	local version = raw.simul_layer :: number
 	local v2 = version >= 2
 	local label = text_of(raw.label, Layers.MAX_LABEL)
@@ -970,6 +977,8 @@ function Layers.provider_take(id: string, raw: any, full: boolean, forge_dirs: {
 	-- A program and a pushed file with one id are two layers: one never
 	-- inherits the other's facts, values or actions (its place stays).
 	if old ~= nil and (old.pushed == true) ~= (pushed == true) then
+		prompts[id], last_options[id] = nil, nil
+		Sources.kicked(id)
 		old = nil
 	end
 	-- Keep values (cols, totals, view) and header actions with the folder
@@ -1043,6 +1052,7 @@ end
 -- Forgets provider `id` (its file went, or it stopped answering).
 function Layers.provider_drop(id: string)
 	prompts[id] = nil
+	Sources.kicked(id) -- A pending refresh belongs to the old program.
 	local i = provider_index(id)
 	if i == nil then
 		return
@@ -1065,10 +1075,10 @@ end
 
 -- Takes `layers.sh have`'s answer: whether this machine can read a forge.
 function Layers.set_have(raw: any)
-	if type(raw) ~= "table" then
+	if type(raw) ~= "table" or type(raw.forge) ~= "boolean" then
 		return
 	end
-	own_have_forge = raw.forge == true
+	own_have_forge = raw.forge
 	if rebuild_forge() then
 		revision += 1
 	end

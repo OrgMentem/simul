@@ -78,6 +78,8 @@ do
 	local mine = table.clone(cmds)
 	table.insert(mine, 1, { key = "yours:docs", label = "docs", cmd = "zensical serve", yours = true })
 	check("your own command first, then Simul's pick", labels(RunLayer.shown(mine, nil)) == "docs,dev,preview")
+	check("a forgotten command's pin cannot leave a folder without command buttons",
+		labels(RunLayer.shown(cmds, { "yours:docs" })) == "dev,preview,test")
 end
 
 -- A folder's facts ------------------------------------------------------------------
@@ -111,8 +113,13 @@ do
 		-- The row's pick is dev, test, build; dev runs (its line has Stop),
 		-- and test failed, so its button stays.
 		check("the row: the picked commands not running, ⋯ the rest, +", table.concat(buttons, ",") == "test,build,⋯ 2 more,", table.concat(buttons, ","))
-		check("a line for the run that goes, and one for the failed run", #f.lines.running == 1 and f.lines.running[1].key == "npm:dev"
-			and #f.lines.failed == 1 and f.lines.failed[1].key == "npm:test")
+		check("the live and failed chips each resolve to their run's line", (function()
+			local LayerAct = require("../lib/layer_act")
+			local columns = { { id = "run", cells = { [cwd] = f } } }
+			local open = LayerAct.find(columns, string.sub(f.bits[2].act, #"layer-act=" + 1))
+			local log = LayerAct.find(columns, string.sub(f.bits[1].act, #"layer-act=" + 1))
+			return open == f.lines.running[1].actions[1] and log == f.lines.failed[1].actions[2]
+		end)())
 		check("each run's chip is its fact's", #f.many.running == 1 and f.many.running[1].text == "● dev:5173" and #f.many.failed == 1 and f.many.failed[1].text == "test ✗1")
 		local acts = {}
 		for _, a in f.lines.running[1].actions do table.insert(acts, a.kind) end
@@ -170,6 +177,11 @@ do
 			#sent == 4 and sent[1].op == "run" and sent[1].key == "npm:e2e" and sent[1].cmd == "npm run e2e" and sent[1].cwd == cwd
 				and sent[2].url ~= nil and string.find(sent[2].url, "^http") ~= nil and sent[3].op == "stop" and sent[3].run == "7-npm:dev"
 				and sent[4].op == "add" and sent[4].cwd == cwd, tostring(#sent))
+		RunLayer.set({ { id = "9-npm:dev", cwd = cwd, key = "npm:dev", label = "dev", cmd = "npm run dev", pane = 9,
+			started = now, status = "running", url = "http://localhost:5174/", window = "main" } :: any }, {}, {})
+		choose("Open dev")
+		choose("Stop dev")
+		check("Run menu: a stale menu cannot open or stop a second run with the same command", #sent == 4)
 	end
 	RunLayer.set({}, {}, {})
 	local quiet = RunLayer.fact(cwd, now, false, "main")
@@ -276,6 +288,8 @@ do
 	RunLayer.set({ next_run :: any }, own, {})
 	RunLayer.act(failed.actions[1], cwd, failed.key, hooks)
 	check("a stale retry cannot start a different run with the same name", #sent == 4)
+	RunLayer.act(failed.actions[3], cwd, failed.key, hooks)
+	check("a stale Close cannot close the replacement terminal", #sent == 4)
 	RunLayer.set({}, {}, {})
 end
 
@@ -849,6 +863,47 @@ do
 	check("a command with a tab is refused", Runs.parse("make\tx") == nil)
 end
 
+do
+	local cwd = "/w/live"
+	local run = { id = "1-docs", cwd = cwd, key = "docs", label = "docs", cmd = "mkdocs serve", pane = 1,
+		started = 10, status = "running", parked = false }
+	local store: { [string]: any } = {
+		["runs_v1:main"] = { rev = 1, at = 10, runs = { run } },
+		run_cmds_v1 = { [cwd] = "broken" }, run_pins_v1 = { [cwd] = 1 },
+	}
+	local unreadable = false
+	getfenv(RunLayer.look).tern = {
+		kv = { get = function(key: string): any
+			if key == "runs_v1:main" and unreadable then error("read failed") end
+			return store[key]
+		end },
+		json = { encode = function(): string return "stored" end },
+	}
+	RunLayer.fixture = function() return {} end
+	RunLayer.set({}, {}, {})
+	RunLayer.look()
+	unreadable = true
+	store["runs_v1:2"] = { rev = 1, at = 20, runs = {
+		{ cwd = cwd, key = "docs" },
+		{ id = "2-test", cwd = cwd, key = "test", label = "test", cmd = "make test", pane = 2,
+			started = 12, status = "failed", ended = 20, code = 0 },
+	} }
+	RunLayer.look()
+	local main = RunLayer.fact(cwd, 30, false, "main")
+	local other = RunLayer.fact(cwd, 30, false, "2")
+	check("runs: a failed window read retains its visible terminal while another window reports a failure",
+		main ~= nil and main.lines.running[1].actions[1].kind == "hide"
+		and other ~= nil and other.bits[1].text == "test ✗0" and #other.lines.failed == 1)
+	unreadable = false
+	store["runs_v1:main"] = { rev = 2, at = 30, runs = {} }
+	RunLayer.look()
+	check("runs: a confirmed empty window removes only its own runs",
+		RunLayer.fact(cwd, 30, false, "main") == nil and RunLayer.fact(cwd, 30, false, "2") ~= nil)
+	RunLayer.fixture = nil
+	getfenv(RunLayer.look).tern = nil
+	RunLayer.set({}, {}, {})
+end
+
 -- The folders' files, read outside the render -------------------------------------
 
 -- A render that makes a file call waits with the whole window when the mount
@@ -934,9 +989,17 @@ do
 	api.process.run = function() error("no process") end
 	clock += 61
 	RunLayer.commands("/w/b")
+	RunLayer.commands("/w/first")
 	RunLayer.look()
 	check("files: a process that does not start keeps the commands", buttons("/w/b") == "b")
 	api.process.run = run
+	clock += 61
+	RunLayer.look()
+	local retry = runs[#runs]
+	local reply = {}
+	for _, folder in retry.folders do table.insert(reply, if folder == "/w/first" then pkg("new") else "e\n") end
+	retry.done({ status = 0, stdout = table.concat(reply) })
+	check("files: the first read survives a failed launch even without a second render", buttons("/w/first") == "new")
 	-- A folder that stopped a read waits twice as long and goes last, until a
 	-- read of it is whole again.
 	RunLayer.set({}, {}, {})

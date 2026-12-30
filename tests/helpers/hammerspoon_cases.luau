@@ -258,6 +258,9 @@ return function(source: string)
 	S.files[STATE] = state(500, true, 0)
 	check("go: a stale empty file still activates Tern", M.go("test") == true and S.activated == 1)
 	reset()
+	S.files[STATE] = state(-500, true, 0)
+	check("go: after a clock rollback an old empty queue cannot suppress a jump", M.go("test") and S.activated == 1)
+	reset()
 	check("go: no file activates Tern", M.go("test") == true and S.activated == 1)
 	reset()
 	S.files[STATE] = "not json"
@@ -276,6 +279,20 @@ return function(source: string)
 	tick(#S.timers)
 	check("go: Tern not coming to the front alerts", #S.alerts == 1 and string.find(S.alerts[1], "front", 1, true) ~= nil, tostring(S.alerts[1]))
 	check("go: and posts nothing", #S.keys == 0)
+
+	reset()
+	M.on_message("agent:dismiss")
+	local pending = S.timers[1]
+	S.front = S.tern_app
+	M.on_message("agent:prev")
+	pending.fn()
+	check("send: a late dismissal cannot follow a newer jump", pending.stopped and #S.keys == 1 and S.keys[1] == "ctrl+alt+cmd+u")
+	reset()
+	M.on_message("agent:dismiss")
+	S.clock += 2
+	S.front = S.tern_app
+	tick(1)
+	check("send: a poll that wakes after its deadline cannot dismiss the front agent", #S.keys == 0 and S.timers[1].stopped)
 
 	-- A kanata message to a Tern that is not running says so too.
 	reset()

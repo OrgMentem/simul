@@ -14,6 +14,7 @@
 #   HS_STUB_TIMEOUT: a URL part that times out after writing a body.
 #   HS_STUB_SLOW, HS_STUB_SECONDS: simulate a minimum time for a matching URL.
 #   HS_STUB_PAGE_GATE: hold later pages until the split-tag read starts.
+#   HS_STUB_PAGE_LIMIT: the maximum number of tags or models per page.
 #   HS_STUB_DOCS_LIMIT: the maximum number of documents per page.
 #   HS_STUB_DOCS_IGNORE_OFFSET=1: return the first page for every offset.
 #   HS_STUB_DOCS_NO_TOTAL=1: omit the document total.
@@ -68,7 +69,8 @@ param() {
 num() { v=$(param "$1"); echo "${v:-$2}"; }
 case $method$path in
 GET/stats) jq -c '.stats' "$HS_STUB_DATA" ;;
-GET/tags) jq -c --argjson off "$(num offset 0)" '{ total: (.tags | length), items: .tags[$off:] }' "$HS_STUB_DATA" ;;
+GET/tags) jq -c --argjson off "$(num offset 0)" --argjson limit "${HS_STUB_PAGE_LIMIT:-1000}" \
+	'{ total: (.tags | length), items: .tags[$off:$off + $limit] }' "$HS_STUB_DATA" ;;
 GET/documents)
 	off=$(num offset 0)
 	if [ "$off" -gt 0 ] && [ -n "${HS_STUB_PAGE_GATE:-}" ]; then
@@ -94,7 +96,7 @@ GET/memories/list)
 	;;
 GET/mental-models)
 	[ "$(param detail)" = metadata ] || { echo "curl stub: mental models with content" >&2; exit 3; }
-	jq -c --argjson off "$(num offset 0)" --argjson limit "$(num limit 100)" \
+	jq -c --argjson off "$(num offset 0)" --argjson limit "${HS_STUB_PAGE_LIMIT:-$(num limit 100)}" \
 		'{ total: (.models | length), items: .models[$off:$off + $limit] }' "$HS_STUB_DATA"
 	;;
 GET/operations)

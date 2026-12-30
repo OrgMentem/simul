@@ -210,6 +210,7 @@ invalid_case "live false" "{\"schema\":3,\"live\":false,\"at\":$NOW,\"queue\":[$
 invalid_case "an empty queue" "{\"schema\":3,\"live\":true,\"at\":$NOW,\"queue\":[]}"
 invalid_case "a stale at" "{\"schema\":3,\"live\":true,\"at\":$(( NOW - 300 )),\"queue\":[$A]}"
 invalid_case "a missing at" "{\"schema\":3,\"live\":true,\"queue\":[$A]}"
+invalid_case "a clock rollback past the stale interval" "{\"schema\":3,\"live\":true,\"at\":$(( NOW + 300 )),\"queue\":[$A]}"
 invalid_case "malformed JSON" "{not json"
 invalid_case "two snapshots" "{\"schema\":3,\"live\":true,\"at\":$NOW,\"queue\":[$A]} {\"schema\":3,\"live\":false}"
 
@@ -338,6 +339,12 @@ new_case
 put_state "$(join "$(agent 1 '' 600)")"
 run_simul
 check "an empty project is named agent" "agent" "$(prop simul icon)"
+
+new_case
+put_state '[{"pane":"1 2","project":["bad"]},{"pane":3,"project":"ok"}]'
+run_simul
+check "a malformed project is not a label" "agent" "$(prop simul icon)"
+check "an invalid pane keeps one marker slot without shifting its neighbour" "$NOW - null 3" "$(cat "$SIMUL_STATE/bar-markers")"
 
 # ── wake timer: one case per arm ────────────────────────────────────
 wake_case() { # wake_case <name> <expected> <active> <at-offset> <agent>...

@@ -29,6 +29,16 @@ test("help works without a readable policy origin and readers report a CLI error
 	expect(list.stderr.toString()).toStartWith("simul: ");
 }));
 
+test("focus preserves option values starting with two hyphens", () => scratch(async (_dir, _file, env) => {
+	const mode = Bun.spawnSync([cli, "focus", "mode", "Work", "--known", "--Night", "--look", "--Night=moon.fill", "--by", "--json"], { env });
+	expect(mode.exitCode).toBe(0);
+	const get = Bun.spawnSync([cli, "focus", "get", "--json"], { env });
+	expect(get.exitCode).toBe(0);
+	expect(JSON.parse(get.stdout.toString())).toMatchObject({
+		mode: "Work", modes: ["--Night"], looks: { "--Night": { symbol: "moon.fill" } }, by: "--json",
+	});
+}));
+
 test("a missing option value cannot consume the next flag or replace the focus file", () => scratch(async (dir, _file, env) => {
 	fs.writeFileSync(path.join(dir, "omp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
 	env.PATH = `${dir}:${env.PATH}`;
@@ -38,6 +48,7 @@ test("a missing option value cannot consume the next flag or replace the focus f
 	fs.writeFileSync(focus, prior);
 	for (const args of [
 		["focus", "mode", "Home", "--known", "--clear"],
+		["focus", "mode", "Home", "--known", "--look", "Home=house"],
 		["focus", "clear", "--by", "--by"],
 		["focus", "mode", "Home", "--known", ""],
 		["why", "--omp", "--json", "other"],

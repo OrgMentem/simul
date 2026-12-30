@@ -58,9 +58,11 @@ import { prepareBasedOn } from "../spheres/src/based-on.ts";
 const HOME = os.homedir();
 
 /** Check the original order: taking flags out first can turn another argument into a missing value. */
-function requireValues(args: string[], ...options: string[]) {
+function requireValues(args: string[], options: string[], ...flags: string[]) {
 	for (const [i, option] of args.entries()) {
-		if (options.includes(option) && (!args[i + 1] || args[i + 1].startsWith("--"))) throw new Usage(`${option} needs a value`);
+		if (!options.includes(option)) continue;
+		const value = args[i + 1];
+		if (!value || options.includes(value) || flags.includes(value)) throw new Usage(`${option} needs a value`);
 	}
 }
 
@@ -161,7 +163,8 @@ function cmdList(args: string[]): number {
 
 function cmdFocus(args: string[]): number {
 	const sub = args.shift();
-	requireValues(args, "--by", "--known", "--look");
+	if (sub === "mode") requireValues(args, ["--by", "--known", "--look"], "--clear");
+	else if (sub === "set" || sub === "clear") requireValues(args, ["--by"]);
 	const F = files();
 	if (sub === "get") {
 		const json = takeFlag(args, "--json");
@@ -241,7 +244,7 @@ function readImportYml(file: string): Entry[] {
 }
 
 function cmdImport(args: string[]): number {
-	requireValues(args, "--from");
+	requireValues(args, ["--from"], "--dry-run");
 	const dry = takeFlag(args, "--dry-run");
 	const from = takeOpt(args, "--from") ?? path.join(ompProfile(), "domains.yml");
 	noMore(args);
@@ -285,7 +288,7 @@ function diagnosticTimeout(args: string[], fallback: number): number {
 }
 
 async function cmdDoctor(args: string[]): Promise<number> {
-	requireValues(args, "--extension", "--timeout", "--tmp");
+	requireValues(args, ["--extension", "--timeout", "--tmp"], "--keep");
 	const extension = takeOpt(args, "--extension") ?? path.join(import.meta.dir, "..", "spheres", "extension", "simul-spheres.ts");
 	const timeout = diagnosticTimeout(args, 40);
 	const tmp = takeOpt(args, "--tmp") ?? os.tmpdir();
@@ -316,7 +319,7 @@ async function cmdDoctor(args: string[]): Promise<number> {
 }
 
 async function cmdWhy(args: string[]): Promise<number> {
-	requireValues(args, "--timeout", "--omp");
+	requireValues(args, ["--timeout", "--omp"], "--json", "--models");
 	const json = takeFlag(args, "--json");
 	const models = takeFlag(args, "--models");
 	const timeout = diagnosticTimeout(args, 30);

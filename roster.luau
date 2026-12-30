@@ -8173,7 +8173,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local back = require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, refresh = refilter, order = derive_search })
 		if back ~= nil then
 			-- Back in its lane's order, and open; a filter that hides it goes,
-			-- as row-open's does. A closed window's row counts among the found.
+			-- as row-open's does. The filter runs again first: a last worker is
+			-- found with its crew, which only now is back. A closed window's row
+			-- counts among the found.
+			refilter(roster)
 			local found = roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, back) ~= nil
 			for _, row in (if roster.filtered ~= nil then roster.filtered.list.background else nil) or {} do
 				if row.pane == back then found = true end
@@ -8182,7 +8185,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if hidden then
 				close_search(roster, true)
 			end
-			refilter(roster)
 			if ui.view == "agents" then
 				select_pane(roster, back, "start")
 			elseif ui.view == "projects" then

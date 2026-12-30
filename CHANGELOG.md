@@ -3,7 +3,7 @@
 ## Changes in 0.512.1
 
 - When you close the last worker of a crew, the lead has its own card at once, in its own lane. Before, the crew card and its tab row stayed for several seconds, until the worker's pane had closed. **Undo** brings the crew back.
-- When you confirm the close of a worker that works, its tab goes at once.
+- When you confirm the close of a worker that works, its tab goes at once. That close has no **Undo**.
 
 ## Changes in 0.512.0
 

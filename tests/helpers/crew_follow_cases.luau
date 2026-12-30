@@ -315,6 +315,27 @@ return { run = function(R)
 				if timer.ms == Close.MS then timer.fn() end
 			end
 		end
+		-- Moves the clock on by `ms`, and runs each timer when it is due.
+		local function run(ms)
+			local target = H.clock + ms
+			while true do
+				local next_at = nil
+				for i, timer in H.timers do
+					timer.due = timer.due or H.clock + timer.ms
+					if timer.due <= target and (next_at == nil or timer.due < H.timers[next_at].due) then next_at = i end
+				end
+				if next_at == nil then break end
+				local timer = table.remove(H.timers, next_at)
+				H.clock = math.max(H.clock, timer.due)
+				timer.fn()
+			end
+			H.clock = target
+		end
+		local function answer(r, pane, status)
+			for _, record in table.clone(r.outbox) do
+				if record.pane == pane and record.act == "close" then R.absorb(r, record.id, { id = record.id, status = status, at = os.time() }) end
+			end
+		end
 		-- What the lead 105 or 108 shows now: a crew's card or its own, and its lane.
 		local function drawn(r, lead, want)
 			local main = H.block.view(r, H.cx).main
@@ -405,7 +426,7 @@ return { run = function(R)
 		assert(r.ui.lane == "idle" and r.ui.open == 108, `the lead opens in Idle: {state(r)}`)
 		R.perform(r, "sheet-close", "108", nil, nil)
 		if r.ui.sheet ~= nil then R.perform(r, "sheet-confirm", nil, nil, nil) end
-		assert(r.ui.lane == "idle" and r.ui.open ~= 108, `the close hands on in Idle: {state(r)}`)
+		assert(r.ui.lane == "idle" and r.ui.open ~= 108 and table.find(r.order.idle, r.ui.open) ~= nil, `the close hands on in Idle: {state(r)}`)
 		print("ok crew follow: a lead left alone hands on in its own lane")
 
 		-- A refusal keeps the lead's field that you type in.
@@ -426,17 +447,67 @@ return { run = function(R)
 		table.clear(H.timers)
 		R.perform(r, "sheet-close", "101", nil, nil)
 		R.perform(r, "sheet-close", "104", nil, nil)
-		commit()
-		for _, record in table.clone(r.outbox) do
-			if record.pane == 101 then R.absorb(r, record.id, { status = "done", at = os.time() }) end
-		end
-		H.clock += Close.SENT_MS + 50
-		for _, timer in table.clone(H.timers) do
-			if timer.ms == Close.SENT_MS + 50 then timer.fn() end
-		end
+		run(Close.MS)
+		answer(r, 101, "done")
+		run(Close.SENT_MS + 50)
 		assert(Close.view(r)[104] ~= nil and Close.view(r)[101] == nil, "only the unanswered close is hidden")
 		assert(Crew.find(R.ctx(r).list, 108) ~= nil, "the crew is back")
+		answer(r, 104, "done")
+		run(Close.SENT_MS + 50)
+		assert(table.find(r.order.needs, 104) ~= nil and Close.view(r) == nil, "the other card shows again in its turn")
 		print("ok crew follow: a crew comes back while another close waits")
+
+		-- A draw before a late answer moves the mark on: the crew is back when
+		-- that mark ends, not a whole wait later.
+		r = start(R, { [101] = 108 }, 108, "needs", false)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		run(Close.MS)
+		run(11000)
+		R.ctx(r)
+		answer(r, 101, "done")
+		local mark = r.close_undo.sent[101]
+		run(mark - 1 - H.clock)
+		assert(Crew.find(R.ctx(r).list, 108) == nil, "the crew is out while the mark holds")
+		run(51)
+		assert(Crew.find(R.ctx(r).list, 108) ~= nil, "the crew is back when the mark ends")
+		print("ok crew follow: a late answer brings the crew back on time")
+
+		-- The lead's tab that you picked stays picked when the close is refused.
+		local function lead_needs(list)
+			by(list, 108).lane = "needs"
+		end
+		r = start(R, { [101] = 108 }, 108, "needs", false, lead_needs)
+		R.perform(r, "crew-pick", "108:108", nil, nil)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "101", nil, nil)
+		run(Close.MS)
+		answer(r, 101, "refused")
+		R.ctx(r)
+		check("a refused close keeps the lead's picked tab", r, "lane=needs open=108 shows=108 editing=nil text=nil@nil")
+
+		-- Find that matches only the lead stays through an undo.
+		local Search = require("../../lib/search")
+		local function zebra(list)
+			by(list, 108).title = "zebra"
+		end
+		r = start(R, { [101] = 108 }, 108, "needs", false, zebra)
+		r.ui.search_open = true
+		TextEdit.set(Search.buffer(r.ui), "zebra")
+		step(R, r, { [101] = 108 }, zebra)
+		assert(r.filtered ~= nil and Model.by_pane(r.filtered.list.agents, 101) ~= nil, "Find shows the lead's whole crew")
+		R.perform(r, "sheet-close", "101", nil, nil)
+		R.perform(r, "close-undo", nil, nil, nil)
+		assert(Search.buffer(r.ui).text == "zebra", "the undo keeps Find")
+		check("an undo under Find opens the worker's tab", r, "lane=needs open=108 shows=101 editing=nil text=nil@nil")
+
+		-- A confirmed close that changes the lead's lane hands the open card on.
+		r = start(R, { [106] = 108 }, 108, "working", false)
+		R.perform(r, "sheet-close", "106", nil, nil)
+		R.perform(r, "sheet-confirm", nil, nil, nil)
+		drawn(r, 108, "own own no tabs idle")
+		assert(r.ui.lane == "working" and r.ui.open ~= 108 and table.find(r.order.working, r.ui.open) ~= nil, `a confirmed close hands on: {state(r)}`)
+		print("ok crew follow: a confirmed close hands on in its lane")
 
 		-- A held worker chosen on purpose is taken back, with its crew.
 		r = start(R, { [101] = 108 }, 108, "needs", false)

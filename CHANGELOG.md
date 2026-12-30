@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.512.3
+
+- **New agent** keeps your place if you scroll the project list as it opens or just after you resize the window.
+
 ## Changes in 0.512.2
 
 - **Undo** of the close of a crew's last worker keeps your Find.

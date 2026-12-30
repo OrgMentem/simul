@@ -489,6 +489,7 @@ html.tn-touch {
 .ar-ses-list,
 .ar-ses-pane,
 .ar-app .ar-naf-scroll,
+.ar-app .ar-naf-grid,
 .ar-app .ar-naf-work,
 .ar-app .ar-naf-field.is-message > .sf-editor,
 [data-surface^='plugin.simul.'] .ar-naf-field.is-message > .sf-editor.capped > .sf-ed-scroll,

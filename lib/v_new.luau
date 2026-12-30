@@ -566,16 +566,18 @@ function V.form(ctx: C.ViewCtx): any
 		if #rows == 0 then
 			table.insert(inner, U.text("ar-naf-quiet", "No project matches. Type a full folder path to open the new agent there.", "empty"))
 		end
+		-- Each client chooses the scroller (new-agent.css). Only the phone's
+		-- reversed list overflows the pinned box. The Mac scrolls the grid.
 		table.insert(inner, U.div("ar-naf-grid", cards, "rail"))
-		-- Tern's own scroller. Where the list is turned round (520 px or less:
-		-- about 66 columns at the Mac's 7.8 px, 62 at the phone's 8.3) it keeps
-		-- to its end until a finger scrolls up, so it opens on the first card
-		-- with no reveal: the iPhone's client showed the oldest cards when
-		-- the reveals were all it had (sandbox probe with them off,
-		-- 2026-11-24). Its key keeps the rows' reveal paths.
-		local cols: number? = ctx.ui.settings_cols
-		local turned = cols ~= nil and cols <= 66
-		table.insert(body, U.node("scroll", { key = "cols", role = "ar-naf-list", stick = if turned then "end" else nil }, inner))
+		local key = "cols" .. (ctx.ui.new_list_id or "")
+		table.insert(body, U.node("scroll", { key = key, role = "ar-naf-list", stick = "end" }, inner))
+		-- Opening needs no reveal. Even one sent with the first cards can
+		-- reach a remote viewer after it has started scrolling.
+		local reveal = extra.project_reveal
+		if active and #rows > 0 and (reveal == "first" or reveal == "pick") then
+			ctx.new_project_path = "main.app.new.body." .. key .. ".rail.row" .. math.max(1, cursor)
+			extra.project_reveal = if reveal == "pick" then "follow" else nil
+		end
 		if New.carrying(ctx, extra.filter.text) then
 			table.insert(body, carry(ctx, extra))
 		end

@@ -26,7 +26,6 @@ function Cases.run(R)
 	local r = R.init(H.cx, nil)
 	local list = copy(sample.list)
 	list.at = os.time()
-	R.adopt(r, list, os.time())
 	local ui = r.ui
 	local function tap(act, value) R.perform(r, act, value, nil, nil) end
 	-- The form's exit ends (the timers it set run) and the window renders.
@@ -45,6 +44,143 @@ function Cases.run(R)
 		ui.page = page
 		tap("new-here", "/work/papyrus")
 		return page
+	end
+
+	-- The list scrolls locally: no event cancels a late reveal. After each
+	-- draw a wheel or swipe can already have moved away from the cursor.
+	do
+		local fake = require("./fake_ui")
+		local function placements(since)
+			local rows = {}
+			for i = since + 1, #H.frames do
+				for _, op in H.frames[i] do
+					if op[1] == "reveal" then
+						local row = string.match(op[2], "^main%.app%.new%.body%.cols%d+%.rail%.row(%d+)$")
+						if row then
+							table.insert(rows, row)
+						elseif #rows > 0 or string.match(op[2], "^main%.app%.new%.") then
+							table.insert(rows, op[2])
+						end
+					end
+				end
+			end
+			return table.concat(rows, ",")
+		end
+		local function stays_put(when)
+			local drawn = #H.frames
+			settle() -- the animation or resize ends
+			H.block.view(r, r.cx)
+			settle() -- any frame it queued goes out
+			check("scrolling during " .. when .. " keeps your place", placements(drawn) == "")
+		end
+
+		local function first_selected()
+			local tree = H.block.view(r, H.cx).main
+			local grid = fake.by_class(tree, "ar-naf-grid")[1]
+			return fake.has_class(grid.c[1], "is-cursor")
+		end
+		local function scroll_path()
+			local tree = H.block.view(r, H.cx).main
+			return fake.event_id(tree, fake.by_class(tree, "ar-naf-grid")[1], "main")
+		end
+		local before = #H.frames
+		tap("sheet-new")
+		H.block.view(r, H.cx)
+		check("opening before the projects arrive sends no scroll command", placements(before) == "")
+		R.adopt(r, list, os.time())
+		check("the first projects arrive with the first selected and no scroll command", first_selected() and placements(before) == "")
+		stays_put("loading")
+		tap("sheet-cancel")
+		settle()
+
+		before = #H.frames
+		tap("sheet-new")
+		check("the list opens on the first project without a scroll command", first_selected() and placements(before) == "")
+		stays_put("opening")
+		local previous = scroll_path()
+		tap("sheet-cancel")
+		check("the exit keeps the list where you left it", scroll_path() == previous)
+		tap("sheet-new")
+		local reopened = scroll_path()
+		check("a quick reopen starts a fresh list without a scroll command",
+			reopened ~= previous and first_selected() and placements(before) == "")
+		stays_put("a quick reopen")
+		check("the old exit does not reset the new list", scroll_path() == reopened)
+		-- A roster refresh queued a reveal before the user pressed Down.
+		local card = list.agents[1]
+		R.frame(r, { require("../../lib/contracts").path_card(card.lane, card.pane) }, nil)
+		local arrow = #H.frames
+		H.block.key(r, { name = "down" }, H.cx)
+		H.block.view(r, H.cx)
+		check("an arrow brings the next project into view with the key",
+			placements(arrow) == "2" and H.frames[arrow + 1][1][2] == reopened .. ".row2")
+		-- Shorten the window before any timers from the key have run.
+		before = #H.frames
+		local short = table.clone(H.cx)
+		short.rows = 22
+		H.block.resize(r, short.cols, short.rows, short)
+		H.block.view(r, short)
+		check("a shorter window keeps the keyboard choice in sight", placements(before) == "2")
+		stays_put("a resize after an arrow")
+		check("the hidden roster does not replace either reveal", placements(arrow) == "2,2")
+
+		local phone = table.clone(H.cx)
+		phone.cols, phone.rows = 45, 48
+		before = #H.frames
+		H.block.resize(r, phone.cols, phone.rows, phone)
+		H.block.view(r, phone)
+		check("a reflow to portrait keeps the keyboard choice in sight", placements(before) == "2")
+		stays_put("a turn to portrait")
+		before = #H.frames
+		H.block.resize(r, short.cols, short.rows, short)
+		H.block.view(r, short)
+		check("a reflow to landscape also shows the keyboard choice", placements(before) == "2")
+		stays_put("a turn to landscape")
+		-- A project that moves to the front and back is still the user's
+		-- choice. Only its rank changed.
+		local sheet = ui.sheet
+		local picked = sheet.sel_mark.cwd
+		sheet.first = picked
+		before = #H.frames
+		H.block.resize(r, phone.cols, phone.rows, phone)
+		H.block.view(r, phone)
+		sheet.first = nil
+		H.block.resize(r, short.cols, short.rows, short)
+		H.block.view(r, short)
+		check("a choice keeps its place through a change of rank", placements(before) == "1,2" and sheet.sel_mark.cwd == picked)
+		before = #H.frames
+		H.block.key(r, { name = "p", text = "p" }, short)
+		H.block.view(r, short)
+		check("filtering shows the first match with the results", placements(before) == "1")
+		stays_put("filtering")
+		before = #H.frames
+		H.block.event(r, { ev = "edit", id = Sheets.field_path(ui.sheet), from = 0, to = 1, text = "", cursor = 0, len = 1 }, short)
+		H.block.view(r, short)
+		check("a native edit shows the first match with the results", placements(before) == "1")
+		stays_put("a native edit")
+		before = #H.frames
+		H.block.resize(r, phone.cols, phone.rows, phone)
+		H.block.view(r, phone)
+		H.block.resize(r, short.cols, short.rows, short)
+		H.block.view(r, short)
+		check("switching clients does not take a scrolled list back to the first project", placements(before) == "")
+		stays_put("a handoff")
+
+		-- The message has a field reveal waiting when Back replaces it
+		-- with the search. Tern keeps only the last reveal before layout.
+		tap("new-pick", "/work/papyrus")
+		H.block.view(r, short)
+		H.block.resize(r, H.cx.cols, H.cx.rows, H.cx)
+		H.block.view(r, H.cx)
+		before = #H.frames
+		H.block.event(r, { ev = "action", act = "new-back", id = "main.app.new.body.prompt.back" }, H.cx)
+		H.block.view(r, H.cx)
+		settle()
+		check("Back shows the picked project, not the old message field",
+			ui.sheet.step == 1 and placements(before) == tostring(ui.sheet.sel), placements(before))
+		stays_put("Back")
+		tap("sheet-cancel")
+		settle()
 	end
 
 	-- A project page's start: ‹ leaves the form and the page is back once

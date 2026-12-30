@@ -123,6 +123,9 @@ export type Extra = {
 	root: string?,
 	naming: boolean?,
 	searching: boolean?,
+	-- A filter shows its first result once. A pick (arrow or Back) follows
+	-- the chosen project on resize, regardless of its rank. Opening sends none.
+	project_reveal: ("first" | "pick" | "follow")?,
 	row: boolean?,
 	moved: string?,
 	-- What a close or Bring here stops, frozen when the sheet opens.

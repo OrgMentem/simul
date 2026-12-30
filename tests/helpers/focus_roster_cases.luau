@@ -1252,7 +1252,7 @@ function Cases.boundaries(R)
 		local form = require("../../lib/v_new").form(R.ctx(r))
 		local picked = assert(Fake.find(form,function(n) return n.p.title == "New agent in /work/ledger-app" end))
 		local field = Fake.by_class(picked,"ar-naf-tap")[1]
-		local event = "main.app.new.body.cols.rail."..picked.p.key.."."..field.p.key..".editor"
+		local event = Fake.event_id(form, Fake.by_key(field, "editor"), "main.app.new")
 		r.settings.display_names = {}
 		R.focus(r,event)
 		check("a tap on a removed search result does not open the folder now in its place",extra.step==1)

@@ -5957,8 +5957,20 @@ function socketFolder(socket: string): string {
 	return fs.realpathSync(path.dirname(target));
 }
 
-// The `/bin/sh` arguments that run the command after them under the lock, and the file.
-function spawnLock(socket: string): { args: string[]; file: string } {
+// Runs `tern new tab SESSION …`. When Tern has no such session (its message in
+// daemon/script.rs `session`), tries the name in $other, then makes a session
+// of that name; with no $other, a bare `tern new tab …`: the lookup and the
+// start are one step under the lock. Tern refuses an unknown session before it
+// starts a program: no omp ran by then.
+const TAB_IN_SESSION = `while :; do { why=$("$@" 2>&1 >&3 3>&-); } 3>&1; s=$?; `
+	+ `case $s:$why in 0:*) break ;; *"no session is called"*) ;; *) break ;; esac; tried=$4; shift 4; `
+	+ `[ -n "$other" ] || exec tern new tab "$@"; [ "$tried" != "$other" ] || exec tern new session "$other" "$@"; `
+	+ `set -- tern new tab "$other" "$@"; done; [ -z "$why" ] || printf '%s\\n' "$why" >&2; exit "$s"`;
+
+// The `/bin/sh` arguments that run the command after them under the lock, and
+// the file. `other`: the command is `tern new tab SESSION …`, and this is
+// TAB_IN_SESSION's $other.
+function spawnLock(socket: string, other?: string): { args: string[]; file: string } {
 	const dir = path.join(socketFolder(socket), "plugin-data", "simul");
 	fs.mkdirSync(dir, { recursive: true });
 	const file = path.join(dir, "spawn.lock");
@@ -5966,7 +5978,7 @@ function spawnLock(socket: string): { args: string[]; file: string } {
 		? `flock -E ${EX_TEMPFAIL} -w ${SPAWN_LOCK_WAIT_S} 9 || exit`
 		: `n=0; until lockf -s -t 0 9; do s=$?; [ "$s" -eq ${EX_TEMPFAIL} ] || exit "$s"; n=$((n + 1)); `
 			+ `[ "$n" -lt ${SPAWN_LOCK_WAIT_S * 20} ] || exit ${EX_TEMPFAIL}; sleep 0.05; done`;
-	return { args: ["-c", `exec 9>>"$1" || exit 73; shift; ${take}; exec "$@"`, "sh", file], file };
+	return { args: ["-c", `exec 9>>"$2" || exit 73; other=$1; shift 2; ${take}; ${other === undefined ? 'exec "$@"' : TAB_IN_SESSION}`, "sh", other ?? "", file], file };
 }
 
 // The name of the project a folder is in, by the rules of Simul's own window
@@ -5977,36 +5989,52 @@ function spawnLock(socket: string): { args: string[]; file: string } {
 export function projectName(cwd: string): string | null {
 	const under = (at: string, dir: string) => at === dir || at.startsWith(dir === "/" ? dir : `${dir}/`);
 	const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return dir; } };
+	const stat = (at: string) => { try { return fs.statSync(at); } catch { return undefined; } };
 	const home = os.homedir();
 	const at = real(cwd);
-	if (at === "/" || at === real(home) || ["/tmp", os.tmpdir()].some(dir => under(at, real(dir)))) return null;
+	if (at === "/" || at === real(home) || ["/tmp", os.tmpdir()].some(dir => under(at, real(dir)))
+		// Another user folder's temp agents: lib/new_folder.luau `in_temp`.
+		|| /\/omp-scratch(-\d+)?\/[^/]/.test(cwd)) return null;
 	let from = cwd;
-	const mount = path.resolve(process.env.OVNFS_MOUNT?.replace(/^~(?=\/|$)/, home) || path.join(home, "checkouts"));
-	const mounted = [mount, real(mount)].find(dir => cwd !== dir && under(cwd, dir));
-	if (mounted !== undefined) {
-		const [name, ...rest] = path.relative(mounted, cwd).split(path.sep);
-		const state = path.join(process.env.OVNFS_STATE || path.join(process.env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
-		try {
-			const known = obj(JSON.parse(fs.readFileSync(state, "utf8")));
-			const row = (list: unknown, key: string, value: unknown) => Array.isArray(list) ? list.map(obj).find(item => item?.[key] === value) : undefined;
-			const source = str(row(known?.bases, "id", row(known?.checkouts, "name", name)?.base)?.dir);
-			if (source !== null && fs.existsSync(source)) {
+	const spelled = path.resolve(process.env.OVNFS_MOUNT?.replace(/^~(?=\/|$)/, home) || path.join(home, "checkouts"));
+	const state = path.join(process.env.OVNFS_STATE || path.join(process.env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs"), "state.json");
+	const inside = (dir: string) => cwd !== dir && under(cwd, dir);
+	// Another device can be the mount behind a link. ovnfs's files are not read for any other folder.
+	if (inside(spelled) || stat(cwd)?.dev !== stat(home)?.dev) try {
+		const known = obj(JSON.parse(fs.readFileSync(state, "utf8")));
+		const rows = (list: unknown) => Array.isArray(list) ? list.map(obj) : [];
+		const checkouts = rows(known?.checkouts), parts = cwd.split(path.sep);
+		// ovnfs serves its mount over NFS, and a call into it can wait for minutes: links to it
+		// are followed only for a folder with a checkout's name in its path.
+		const linked = !inside(spelled) && checkouts.some(row => parts.includes(str(row?.name) ?? ""));
+		const mount = linked ? real(spelled) : spelled;
+		if (inside(mount)) {
+			const [name, ...rest] = path.relative(mount, cwd).split(path.sep);
+			const base = checkouts.find(row => row?.name === name)?.base;
+			const source = str(rows(known?.bases).find(row => row?.id === base)?.dir);
+			if (source !== null && !under(source, spelled) && !under(source, mount) && stat(source) !== undefined) {
 				const same = path.join(source, ...rest);
-				from = fs.existsSync(same) ? same : source;
+				from = stat(same)?.isDirectory() ? same : source;
 			}
-		} catch {} // No ovnfs here: a plain folder.
-	}
+		}
+	} catch {} // No ovnfs here: a plain folder.
 	for (let dir = from; ; dir = path.dirname(dir)) {
 		const git = path.join(dir, ".git");
-		if (fs.existsSync(git)) {
+		const found = stat(git);
+		if (found !== undefined) {
 			let text = "";
-			try { text = fs.readFileSync(git, "utf8"); } catch {} // A folder: the main checkout.
+			// A folder is the main checkout's.
+			try { if (found.isFile()) text = fs.readFileSync(git, "utf8"); } catch {}
 			const main = /^gitdir:\s*(.+?)\/\.git\/worktrees\/[^/\r\n]+\s*$/.exec(text)?.[1];
 			return path.basename(main === undefined ? dir : path.resolve(dir, main)) || null;
 		}
 		if (dir === path.dirname(dir)) return path.basename(from);
 	}
 }
+
+// A session name in lower case, letter by letter as lib/project_session.luau
+// `fold` (a whole word's `toLowerCase` ends a Greek one in another letter).
+const foldName = (name: string) => [...name.trim()].map(letter => letter.toLowerCase()).join("");
 
 const reported = new Set<string>();
 
@@ -6038,28 +6066,32 @@ export default function simulFeed(pi: FeedApi) {
 		if (result.code !== 0 || result.killed) throw new Error(result.stderr || `tern ${args[0]} failed`);
 		return result.stdout;
 	};
-	const inspect = async (fresh = false, signal?: AbortSignal) => {
-		if (!fresh && inspected && inspected.until > Date.now()) return inspected.panes;
+	const inspectAll = async (fresh = false, signal?: AbortSignal): Promise<{ panes: Obj[]; sessions: Obj[] }> => {
+		if (!fresh && inspected && inspected.until > Date.now()) return inspected;
 		const value = obj(JSON.parse(await run(["inspect", "--json"], signal)));
 		if (!Array.isArray(value?.panes)) throw new Error("Tern inspect returned no panes.");
 		const panes = value.panes.map(obj).filter((pane): pane is Obj => pane !== undefined);
 		const sessions = Array.isArray(value.sessions) ? value.sessions.map(obj).filter((session): session is Obj => session !== undefined) : [];
 		inspected = { until: Date.now() + 3000, panes, sessions };
-		return panes;
+		return { panes, sessions };
 	};
-	// The id of the Tern session named like `project` (letter case ignored, the
-	// lowest id on a tie, as lib/project_session.luau `named`), as last inspected.
-	const sessionNamed = (project: string): string | null => {
-		const ids = (inspected?.sessions ?? []).filter(session => str(session.name)?.toLowerCase() === project.toLowerCase())
-			.map(session => num(session.id)).filter(id => id !== null);
-		return ids.length === 0 ? null : String(Math.min(...ids));
-	};
-	// The id of the session that holds `pane`, in a tab or parked, as last inspected.
-	const sessionOf = (pane: string): string | null => {
+	const inspect = async (fresh = false, signal?: AbortSignal) => (await inspectAll(fresh, signal)).panes;
+	// Where `tern new tab` opens a tab for `cwd`: `session` is the id of its
+	// project's session, else the project's name, and `other` the name of the
+	// session to make when Tern has none. For a folder in no project, or a name
+	// that Tern's CLI reads as a flag or as another session's id, `session` is
+	// the one that holds `pane`, in a tab or parked, and `other` is empty.
+	const tabPlace = (cwd: string, pane: string, sessions: Obj[]): { session: string | null; other: string } => {
+		const project = projectName(cwd)?.trim();
+		if (project && !project.startsWith("-")) {
+			const ids = sessions.filter(session => foldName(str(session.name) ?? "") === foldName(project)).map(session => num(session.id)).filter(id => id !== null);
+			if (ids.length > 0) return { session: String(Math.min(...ids)), other: project };
+			if (!sessions.some(session => String(session.id) === project)) return { session: project, other: project };
+		}
 		const rows = (value: unknown) => Array.isArray(value) ? value.map(obj) : [];
-		const id = num(inspected?.sessions.find(session => [...rows(session.tabs).flatMap(tab => rows(tab?.blocks)), ...rows(session.parked)]
+		const id = num(sessions.find(session => [...rows(session.tabs).flatMap(tab => rows(tab?.blocks)), ...rows(session.parked)]
 			.some(block => String(block?.id) === pane))?.id);
-		return id === null ? null : String(id);
+		return { session: id === null ? null : String(id), other: "" };
 	};
 	const isOmp = (pane: Obj): pane is Obj & { omp_session_file: string } =>
 		typeof pane.omp_session_file === "string" && pane.omp_session_file !== "" && pane.exited == null;
@@ -6321,7 +6353,7 @@ export default function simulFeed(pi: FeedApi) {
 				const wanted = params.resume?.toLowerCase();
 				// A second resume of the session in the same batch of calls finds no pane for it yet.
 				using _held = wanted === undefined ? null : holdResume(wanted);
-				const panes = await inspect(true, signal);
+				const { panes, sessions } = await inspectAll(true, signal);
 				// One omp per session. omp's session file is `<time>_<session id>.jsonl`, and its `--resume`
 				// takes a prefix of that name or of the id, without case.
 				if (wanted !== undefined) {
@@ -6337,6 +6369,11 @@ export default function simulFeed(pi: FeedApi) {
 								+ (open.pane.hibernated === true ? ` Tern hibernated it: simul_message(to="${at}", text=...) wakes it.` : ""));
 					}
 				}
+				// A tab goes to the session of the folder's project, made when there is
+				// none, as a start from Simul's form does. A bare `tern new tab` opens
+				// in the session the user looks at.
+				const tab = params.place === "right" || params.place === "down" ? null : tabPlace(cwd, from, sessions);
+				const where = tab === null ? ["split", from, String(params.place)] : ["new", "tab", ...(tab.session === null ? [] : [tab.session])];
 				const id = randomBytes(8).toString("hex");
 				const toParent = params.reports_to === "me";
 				const lineage: Lineage = { parent_session: parentSession, parent_pane: Number(from),
@@ -6347,43 +6384,24 @@ export default function simulFeed(pi: FeedApi) {
 				// A resume without a prompt has none.
 				const first = prompt === "" ? null : writeMessage(SPAWN_INBOX, `${id}.json`, { id, from_pane: Number(from), from_title: senderTitle(panes, from),
 					kind: "task", expects_reply: toParent, body: prompt } satisfies InboxMessage);
-				// A tab goes to the session of the folder's project, made when there is
-				// none, as a start from Simul's form does; for a folder in no project,
-				// to this pane's own. A bare `tern new tab` opens in the session the
-				// user looks at.
-				const project = projectName(cwd);
-				const named = project === null ? sessionOf(from) : sessionNamed(project);
-				let where = params.place === "right" || params.place === "down" ? ["split", from, params.place]
-					: named !== null ? ["new", "tab", named] : project !== null ? ["new", "session", project] : ["new", "tab"];
 				// A test feed folder (a sandbox's) goes with the child, so its feed
 				// lands where the lead and that sandbox's Simul read. A model goes as
 				// SIMUL_START_MODEL, not `--model` (§9.1), so a restored child keeps
 				// the model it runs then and its own roles.
 				const feedDir = process.env.SIMUL_FEED_DIR ? [`SIMUL_FEED_DIR=${process.env.SIMUL_FEED_DIR}`] : [];
-				const lock = spawnLock(socket);
-				const exec = pi.exec?.bind(pi);
-				if (!exec) throw new Error("Tern CLI execution is unavailable.");
+				const lock = spawnLock(socket, tab === null || tab.session === null ? undefined : tab.other);
+				if (!pi.exec) throw new Error("Tern CLI execution is unavailable.");
 				const mayExist = (what: string) => new Error(`${what}, so the pane may exist`
 					+ (first === null ? "" : ` and take its first prompt, message ${id}`)
 					+ `. Check the panes (tern inspect) before you call simul_spawn again.`);
 				let stdout: string;
 				let killed = false;
 				try {
-					const open = () => exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
+					const result = await pi.exec("/bin/sh", [...lock.args, "tern", ...where, "--json", ...(params.keep_open === true ? ["--keep-open"] : []),
 						"--cwd", cwd, "--", "env", `${SPAWN_ENV}=${JSON.stringify(lineage)}`, ...feedDir,
 						...(params.model !== undefined ? [`${START_MODEL_ENV}=${params.model}`] : []), "omp",
 						...(params.resume !== undefined ? ["--resume", params.resume] : [])],
 						{ signal, timeout: SPAWN_LOCK_TIMEOUT_MS });
-					let result = await open();
-					if (where[1] === "session" && result.code !== 0 && result.code !== EX_TEMPFAIL && !result.killed) {
-						// Tern refuses a taken name: a parallel spawn made the session first.
-						await inspect(true, signal);
-						const made = sessionNamed(where[2]);
-						if (made !== null) {
-							where = ["new", "tab", made];
-							result = await open();
-						}
-					}
 					if (result.code === EX_TEMPFAIL && !result.killed) throw new Error(`simul_spawn: another spawn held ${lock.file} for ${SPAWN_LOCK_WAIT_S} s.`);
 					killed = result.killed === true;
 					if (result.code !== 0 && !killed) throw new Error(result.stderr || `tern ${where[0]} failed`);

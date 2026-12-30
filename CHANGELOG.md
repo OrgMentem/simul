@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.510.1
+
+- When several agents start agents of one project at the same moment, the tabs open in one Tern session, also when the folder names differ only in letter case, and a slow start no longer makes another one fail.
+- An agent that starts in a folder whose name begins with a dash opens again. It goes to the session of the agent that started it.
+- A split beside an agent no longer looks up the folder's project. Restart an omp session that runs since before this version to get these changes there.
+
 ## Changes in 0.510.0
 
 - After a crash or a restart, an agent that was in the middle of its work shows **cut off** in **Needs you**. **Continue** on its card wakes it, and omp goes on where it stopped, with its subagents. **Continue all** at the top of the lane wakes all of them, two at a time. Before, such an agent looked like one that had finished, and went on only when you opened its pane.

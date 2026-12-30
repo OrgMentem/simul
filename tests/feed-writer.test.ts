@@ -2697,15 +2697,15 @@ try {
 	await assert.rejects(spawnTool.execute("s4", { prompt: "x", reports_to: "lead" }, undefined, undefined, spawnCtx), /reports_to/);
 	await assert.rejects(spawnTool.execute("s5", { prompt: "x", reports_to: "me", cwd: "missing" }, undefined, undefined, spawnCtx), /not a folder/);
 	// A tab goes to the session of the folder's project, not to the one the user looks at.
-	// The stub keeps one session name a line, finds a name in any case, and refuses one it lacks, as Tern does.
+	// The stub keeps one session name or id a line, finds a name in any case, and refuses one it lacks, as Tern does.
 	ternStub = path.join(root, "stub");
 	fs.mkdirSync(ternStub);
-	fs.writeFileSync(path.join(ternStub, "names"), "@life\nleads\n");
+	fs.writeFileSync(path.join(ternStub, "names"), "@life\n71\n72\n74\n");
 	fs.writeFileSync(path.join(ternStub, "tern"), `#!/bin/sh
 echo "$1 $2 $3" >>"$STUB/calls"
 [ ! -e "$STUB/broken" ] || { echo "tern: the daemon does not answer" >&2; exit 1; }
 case "$1 $2" in
-"new tab") [ "$3" = 71 ] || grep -Fixq -- "$3" "$STUB/names" || { echo "tern: no session is called \\\`$3\\\` (sessions: x)" >&2; exit 1; } ;;
+"new tab") [ "$3" = --json ] || grep -Fixq -- "$3" "$STUB/names" || { echo "tern: no session is called \\\`$3\\\` (sessions: x)" >&2; exit 1; } ;;
 "new session") sleep 0.1; echo "$3" >>"$STUB/names" ;;
 esac
 echo '{"session":1,"tab":2,"block":21}'
@@ -2722,11 +2722,20 @@ echo '{"session":1,"tab":2,"block":21}'
 		["new session lib", "new tab lib", "new tab lib", "new tab lib"], "parallel spawns of a project with no session make one");
 	assert.equal(spawnTaken.length, taken0 + 3, "each took its first prompt");
 	ternSessions.push({ id: 73, name: "Lib", tabs: [], parked: [] }, { id: 72, name: "LIB", tabs: [], parked: [] });
-	assert.deepEqual(await placed(), ["new tab LIB"], "letter case does not count, and the lowest id wins");
-	assert.deepEqual(await placed({ resume: "01a17610" }), ["new tab LIB"], "a resume goes there too");
+	assert.deepEqual(await placed(), ["new tab 72"], "letter case does not count, and the lowest id wins");
+	assert.deepEqual(await placed({ resume: "01a17610" }), ["new tab 72"], "a resume goes there too");
 	assert.deepEqual(await placed({ place: "down" }), ["split 7 down"], "a split stays beside its lead");
 	assert.deepEqual(await placed({ cwd: "/" }), ["new tab 71"], "/ is no project");
 	ternSessions.length = 2;
+	const leads = ternSessions.pop()!;
+	ternSessions.push({ ...leads, id: 79 });
+	assert.deepEqual(await placed({ cwd: "/" }), ["new tab 79", "new tab --json"], "the lead's session went meanwhile: where a bare tab opens");
+	ternSessions.push({ id: 78, name: "lib", tabs: [], parked: [] });
+	assert.deepEqual(await placed({ cwd: "/usr/bin" }), ["new tab bin", "new session bin"]);
+	fs.writeFileSync(path.join(ternStub, "names"), "@life\n71\n72\n74\n");
+	assert.deepEqual(await placed(), ["new tab 78", "new session lib"], "the project's session went meanwhile: one is made again");
+	ternSessions.length = 1;
+	ternSessions.push(leads);
 	fs.writeFileSync(path.join(ternStub, "broken"), "");
 	assert.deepEqual(await callsOf(() => assert.rejects(spawnIn(), /the daemon does not answer/)), ["new tab lib"], "another failure makes no session");
 	assert.deepEqual(fs.readdirSync(path.join(dir, "inbox", ".spawn")).filter(name => name !== "spawn01.json"), [], "a failed spawn leaves no first prompt");
@@ -2740,7 +2749,7 @@ echo '{"session":1,"tab":2,"block":21}'
 		assert.equal(projectName(os.homedir()), null, "the home folder is no project");
 		assert.equal(projectName("/usr/lib"), "lib", "a folder outside a repository has its own name");
 		if (!at.startsWith(`${fs.realpathSync("/tmp")}/`)) {
-			for (const folder of ["none", "Repo/.git/worktrees/w1", "Repo/src", "wt/src", "rel", "sub", "co/fix/src", "co/fix/new", "co/other", "co/plain/sub", "Base", "omp-scratch-7/job", "-h", "ΟΣ", "ovnfs"]) fs.mkdirSync(path.join(at, folder), { recursive: true });
+			for (const folder of ["none", "Repo/.git/worktrees/w1", "Repo/src", "wt/src", "rel", "sub", "co/fix/src", "co/fix/new", "co/other", "co/plain/sub", "Base", "omp-scratch-7/job", "-h", "70", "ΟΣ", "ovnfs"]) fs.mkdirSync(path.join(at, folder), { recursive: true });
 			fs.writeFileSync(path.join(at, "wt", ".git"), `gitdir: ${at}/Repo/.git/worktrees/w1\n`);
 			fs.writeFileSync(path.join(at, "rel", ".git"), "gitdir: ../Repo/.git/worktrees/w1\n");
 			fs.writeFileSync(path.join(at, "sub", ".git"), "gitdir: ../Repo/.git/modules/sub\n");
@@ -2757,9 +2766,9 @@ echo '{"session":1,"tab":2,"block":21}'
 					assert.equal(projectName(path.join(at, folder)), name, folder);
 				}
 				assert.deepEqual(await placed({ cwd: path.join(at, "-h") }), ["new tab 71"], "a name that Tern reads as a flag goes to the lead's session");
+				assert.deepEqual(await placed({ cwd: path.join(at, "70") }), ["new tab 71"], "a name that is another session's id goes there too");
 				ternSessions.push({ id: 74, name: "οσ", tabs: [], parked: [] });
-				fs.appendFileSync(path.join(ternStub, "names"), "οσ\n");
-				assert.deepEqual(await placed({ cwd: path.join(at, "ΟΣ") }), ["new tab οσ"], "letters fold one by one, as in the window");
+				assert.deepEqual(await placed({ cwd: path.join(at, "ΟΣ") }), ["new tab 74"], "letters fold one by one, as in the window");
 				ternSessions.length = 2;
 			} finally {
 				for (const [key, value] of [["TMPDIR", tmpdir], ["OVNFS_MOUNT", mount], ["OVNFS_STATE", state]] as const) {

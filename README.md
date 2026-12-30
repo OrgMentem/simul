@@ -79,7 +79,7 @@ Away from your desk, read, answer and take the next card with your thumb. With o
 - Switch lanes at the bottom left. Tap the rail on the left to open a card.
 - Tap the title above or below an open card to move to it.
 - The reply field stays above the keyboard, and a deck takes the whole lane once you enter it.
-- Closed the wrong agent? **Undo** stays in the bar for six seconds.
+- If Simul closes an agent without asking first, **Undo** stays in the bar for six seconds.
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/OrgMentem/simul/main/docs/assets/readme/phone-queue.webp" alt="iPhone showing Needs you: four cards with a question to decide, a dialog with a Show button, a failed turn and a finished report, above the bottom bar." width="32%">
@@ -91,7 +91,7 @@ Away from your desk, read, answer and take the next card with your thumb. With o
 
 <p align="center">
   <img src="https://raw.githubusercontent.com/OrgMentem/simul/main/docs/assets/readme/phone-reply.webp" alt="iPhone screen at the height the keyboard leaves: the card Move exports to the new schema, with the draft Tonight works. Snapshot the old table first. and the send button in view." width="30%">
-  <img src="https://raw.githubusercontent.com/OrgMentem/simul/main/docs/assets/readme/phone-side.webp" alt="iPhone on its side with Cut the nightly build time open: the turn failed with 529: Overloaded, above the quick replies retry, unblock, go and recap and the reply field." width="66%">
+  <img src="https://raw.githubusercontent.com/OrgMentem/simul/main/docs/assets/readme/phone-side.webp" alt="iPhone on its side with Cut the nightly build time open: the turn failed with 529: Overloaded. The quick replies retry and go appear above the reply field." width="66%">
 </p>
 
 <p align="center"><em>Type with the question still in view, or turn the phone for more room.</em></p>

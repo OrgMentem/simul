@@ -102,7 +102,9 @@ When you change a file in a plain folder, Kit checks whether chezmoi manages it.
 
 Kit suggests skills when it finds a matching package in a project's manifest. The suggestion shows under the bundle of the sphere that the project belongs to. On the phone, it shows in **Needs you** of that sphere. Select **Add source** to add a known public source. Otherwise, select **Review skills** to see the local skill files. Kit does not run the package and does not copy its files. Select **Not now** to hide the suggestion in that sphere until the package's version changes. **Undo** in the foot brings it back.
 
-In a source's details, **Also use** shows a chip for each sphere. Select a sphere without a check to use the source there, or a sphere with a check to stop it there. The change applies at once, the details stay open, and **Undo** takes it back. A sphere that gets the source through another sphere has no tap. If you add a source that Kit already has, Kit opens its details instead, so that you can use it in another sphere.
+In a source's details, **Also use** shows a chip for each sphere. Select a sphere without a check to use the source there, or a sphere with a check to stop it there. A sphere that gets the source only through another sphere has no tap. If you add a source that Kit already has, Kit opens its details instead, so that you can use it in another sphere.
+
+A chip normally applies the change at once, keeps the details open and offers **Undo**. When you stop using a source, Kit shows a draft first if another sphere loses it too, the sphere keeps it through another sphere or another copy of a skill takes its place.
 
 If you already have the source, select **Use in** the named sphere. Kit adds the existing bundle to that sphere's **Also use** at once. The line beside **Undo** names the source, the sphere and the skills that agents get there. Select **Undo** to reverse the change.
 
@@ -110,13 +112,20 @@ If you already have the source, select **Use in** the named sphere. Kit adds the
 
 **Add** and **Use in** show a draft with **Apply** only when the change does more than you asked: a skill has a script or an executable file, a sphere that you did not tick gets the source through a linked sphere, another bundle in a sphere already loads a skill of the same name, or a list, an omp setting or an earlier deny keeps a skill off there. The draft names those effects first. If you pick rows or open another change while **Use in** prepares, its draft opens instead: close it, finish those, then select **Use in** again. **Move to Kit** from the skills CLI always shows its draft, because it moves the original install to the Trash. It starts with every sphere that gets the install now. The draft names each sphere that loses the skill and the source that the skill joins.
 
-**Updates** in a source's details says what Kit does with a new version. Kit asks the source's Git host once a day. **Text only**, the default, installs a version by itself when it changes only text files, does not conflict with your edits, and adds, renames or removes no skill. **Everything** also installs scripts and other files by itself, **Tell me** only shows the update, and **Off** stops the daily check. A skill's text gives your agents instructions: for a source that you do not trust that far, choose **Tell me**.
+**Updates** in a source's details says what Kit does with a new version. Kit checks daily unless you have a draft open for that source.
+
+- **Text only** is the default on the host where you added the source. Kit installs changes to plain text files (`.md`, `.markdown`, `.txt` and `.text`) by itself. It waits for you if a change affects a script, a link, file permissions or the front matter of `SKILL.md`, or removes a skill.
+- **Everything** also installs scripts and other files and can remove skills.
+- **Tell me** shows updates without installing them. This is the default on [another host](#use-the-kit-folder-on-another-host).
+- **Off** stops both the daily check and **Check now**.
+
+Even with **Everything**, Kit waits for you if an update offers new skills, moves a skill, conflicts with your edits or replaces the Git history. A skill's text gives your agents instructions: for a source that you do not trust that far, choose **Tell me**.
 
 **Remove** in a source's details takes the source out of every sphere and out of Kit at once, and **Undo** puts it back. The line beside **Undo** names the spheres that lose its skills. A sphere where a list or an omp setting already keeps the skills off loses nothing. Kit keeps the source's files, so **Undo** restores them as they were. **Remove** shows its draft first when it does more than the details showed: a sphere that they did not show loses the source or still gets it, another copy of one of its skills takes its place, or the installed skills have local changes, are missing, or cannot be compared with their Git commit.
 
 Kit removes an earlier version of a source once no session and no **Undo** needs it. It keeps a version whose files it cannot show to be the ones it installed, for example after an editor saved into it. The source's details name that folder. They say that it has local changes only when Kit found a difference. Kit cannot check a version that another host installed. Delete the folder when you no longer need it.
 
-In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow default branch** and **Pin commit** apply when you select them. A branch or tag that you type applies when you press Return, select **Back** or close the sheet. If Git cannot find the ref, the cause shows under the field.
+In a source's details, **Pin** or **Tracking** opens **Track a ref**. **Follow default branch** and **Pin commit** apply when you select them. A branch or tag that you type applies when you press Return, leave the field with Tab, select **Back** or close the sheet. If Git cannot find the ref, the cause shows under the field.
 
 **Not read in 30 days** means Kit found no reads of that skill in the sphere's checked omp session records. It does not count reads outside those records. Select **Deny in** the named sphere to deny it there. The deny applies at once, as from the skill's cell, and **Undo** takes it back. The skill file stays in its bundle.
 

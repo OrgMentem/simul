@@ -26,10 +26,10 @@ open card’s header to fold it and see the whole lane at normal brightness.
 - The Arena toggle on the right returns to the last page you used in [Arena](projects-view.md).
   In Arena, it switches between **Projects** and [**Kit**](kit.md).
 
-After you [close an agent](agents-view.md#open-a-card), the active half of the
-toggle becomes **Undo** for six seconds. The ring around it shows the time
-left, and a number shows how many closes wait. The other half still switches
-the view.
+When you [close an agent](agents-view.md#open-a-card) without a confirmation,
+the active half of the toggle becomes **Undo** for six seconds. The ring around
+it shows the time left, and a number shows how many closes wait. The other
+half still switches the view. A close that you confirm has no **Undo**.
 
 Hold the lane toggle for recent agents and **Idle**. When **Idle: warm** or
 **Idle: cold** appears, it opens the first card of that kind. The menu offers

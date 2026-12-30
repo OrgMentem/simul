@@ -555,6 +555,7 @@ local function read_agent(v: any): C.Agent?
 		lane = lane :: C.Lane,
 		state = state :: C.State,
 		since = since,
+		wait_since = num(t.wait_since),
 		title = title,
 		project = project,
 		home = str(t.home),

@@ -80,6 +80,10 @@ local function project_terms(name: string, names: { [string]: string }?): string
 	return if label then name .. "\n" .. label else name
 end
 
+local function same_folder(path: string, cwd: string?, place_key: ((string) -> string)?): boolean
+	return path == cwd or (cwd ~= nil and place_key ~= nil and place_key(path) == place_key(cwd))
+end
+
 -- `keep(cwd)`: whether a closed session's folder is in the spheres in view (nil:
 -- every folder).
 function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui: C.Ui, now: number, view: { string }?, keep: ((string) -> boolean)?, names: { [string]: string }?, repos: { C.LayerRepo }?): Result?
@@ -106,11 +110,15 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 		local terms = project_terms(project.name, names)
 		local whole = Search.matches(words, terms, nil, project.cwd)
 		local rows: { C.Agent } = {}
-		-- Projects can group agents from more than one host. A folder
-		-- used only on another host has no history on this machine.
-		local local_folder = #project.agents == 0
+		-- Projects can group agents from more than one host. Keep the
+		-- local spelling to look up history, and the card's to show it.
+		local cwd = project.cwd
+		local local_folder = if #project.agents == 0 then cwd else nil
 		for _, agent in project.agents do
-			if agent.remote == nil and (agent.home or agent.cwd) == project.cwd then local_folder = true end
+			if agent.remote == nil and local_folder ~= cwd then
+				local path = agent.home or agent.cwd
+				if same_folder(path, cwd, place_key) then local_folder = path end
+			end
 			local match = Search.matches(words, agent.title, terms, agent.cwd)
 			if match then
 				matched[agent.pane] = true
@@ -119,15 +127,25 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 			if whole or match then table.insert(rows, agent) end
 		end
 		if whole or #rows > 0 then projects[project.name] = rows end
-		local cwd = project.cwd
-		if cwd == nil or not local_folder then continue end
+		if cwd == nil then continue end
+		if local_folder == nil then
+			-- Model.projects folds a visible local place into the card of
+			-- the same name, even when every agent there is remote.
+			for _, place in list.places or {} do
+				if place.name == project.name and same_folder(place.cwd, cwd, place_key) then
+					local_folder = place.cwd
+					break
+				end
+			end
+			if local_folder == nil then continue end
+		end
 		if archive_labels then
 			local key = if place_key then place_key(cwd) else cwd
 			cards[key] = project
 			archive_labels[key] = string.lower(if names then names[project.name] or project.name else project.name)
 		end
 		local kept: { C.PastSession } = {}
-		for _, session in past[cwd] or {} do
+		for _, session in past[local_folder] or past[cwd] or {} do
 			if whole or Search.matches(words, session.title, terms, cwd) then
 				table.insert(kept, session)
 			end

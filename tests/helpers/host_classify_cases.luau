@@ -201,6 +201,15 @@ function Cases.run()
 	assert(recheck.cancelled and replacement ~= nil and replacement.model == "@other", "a model change replaces a running recheck")
 	recheck.done({ answer = { requests = {} } })
 	assert(host.links()[7].facts.reason == nil, "the old answer cannot settle the new call")
+	local get = H.tern.kv.get
+	local function unavailable(key)
+		if key == "settings" then error("settings busy") end
+		return get(key)
+	end
+	H.tern.kv.get = unavailable
+	host.tick()
+	H.tern.kv.get = get
+	assert(not replacement.cancelled and host.links()[7].facts.reason == nil, "an unreadable setting is not Off")
 	replacement.done({ answer = { requests = {} } })
 	assert(host.links()[7].facts.reason.source == "classifier", "the replacement still owns the call")
 	local function working(say)
@@ -224,6 +233,25 @@ function Cases.run()
 	end)
 	cleared_call.done(pick)
 	assert(cleared_call.cancelled and #calls == 7 and host.links()[7].facts.reason == nil, "/clear drops the pending answer")
+
+	local deferred = ask("defer", "All done.")
+	H.clock += 100
+	H.tern.kv.get = unavailable
+	deferred.done({ answer = { requests = {} } })
+	H.tern.kv.get = get
+	assert(host.links()[7].facts.reason == nil, "an answer waits for the setting before it counts")
+	H.clock += 2000
+	host.tick()
+	assert(#calls == 8 and host.links()[7].facts.reason.source == "classifier", "recovery applies the held answer without another call")
+	local stats_after = H.values[C.CLASSIFY_STATS_KEY].calls
+	assert(stats_after[#stats_after].ms == 100, "the time waiting for settings is not model latency")
+	local disabled = ask("defer-off", options)
+	H.tern.kv.get = unavailable
+	disabled.done(pick)
+	H.tern.kv.get = get
+	H.values.settings.classify_model = "off"
+	host.tick()
+	assert(#calls == 9 and host.links()[7].facts.reason.source == "rules", "Off rejects the held answer before a recheck")
 	H.values.settings.classify_model, Gateway.ask = "@smol", normal
 	print("ok   host: changes of text, model and conversation retire old classifier calls")
 
@@ -271,7 +299,7 @@ function Cases.run()
 	Gateway.ask = hold
 	local dropped = ask("removed", options)
 	local count = #calls
-	assert(count == 8, "setup: the last pane has a request in flight")
+	assert(count == 10, "setup: the last pane has a request in flight")
 	H.tern.pane.list = function() return {} end
 	-- Inspect still names the closed pane's exact file.
 	H.clock += 11000

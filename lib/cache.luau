@@ -16,8 +16,6 @@
 --     wrong "warm" sends the user back to a cache that died long ago.
 -- Nothing is shown before it is known: no clock or no lifetime is `unknown`.
 
-local Probe = require("./probe")
-
 local cache = {}
 
 -- Where a documented lifetime comes from. `retrieved` is the date somebody
@@ -656,16 +654,29 @@ function cache.basis(facts: Facts?): string
 	return from
 end
 
+-- The spelling omp uses for local session paths. Only macOS resolves
+-- /tmp, /var and /etc under /private. Use the same spelling for the folder
+-- slug, a header's cwd and the exact transcript reserved for a pane.
+function cache.session_path(platform: string?): (string) -> string
+	if platform ~= "macos" then return function(path: string): string return path end end
+	return function(path: string): string
+		for _, link in { "/tmp", "/var", "/etc" } do
+			if path == link or string.sub(path, 1, #link + 1) == link .. "/" then return "/private" .. path end
+		end
+		return path
+	end
+end
+
 -- Where omp keeps a session's transcript, relative to its sessions folder: the
 -- candidate folder names for a working directory. omp names the folder after the
 -- directory: `-` and the path below the home folder (`~/Projects/example`
 -- becomes `-Projects-example`), else `--` and the whole path between double dashes
--- (`--private-tmp-web--`; omp resolves `/tmp` to `/private/tmp` first). A `:`
+-- (`--private-tmp-web--` for `/tmp/web` on macOS). A `:`
 -- or `\` in the path is a `-` too, as each `/` (omp session-paths.ts
 -- encodeRelativeSessionDirName, encodeLegacyAbsoluteSessionDirName). omp also
 -- has a scheme for the temporary folder that this does not follow, so a working
 -- directory there finds no folder and its agent stays unknown.
-function cache.slugs(cwd: string, home: string?): { string }
+function cache.slugs(cwd: string, home: string?, canon: (string) -> string): { string }
 	local out: { string } = {}
 	if cwd == "" or string.sub(cwd, 1, 1) ~= "/" then
 		return out
@@ -677,13 +688,7 @@ function cache.slugs(cwd: string, home: string?): { string }
 			table.insert(out, "-" .. (string.gsub(string.sub(cwd, #home + 2), "[/\\:]", "-")))
 		end
 	end
-	local whole = cwd
-	for _, link in { "/tmp", "/var", "/etc" } do
-		if whole == link or string.sub(whole, 1, #link + 1) == link .. "/" then
-			whole = "/private" .. whole
-			break
-		end
-	end
+	local whole = canon(cwd)
 	table.insert(out, "--" .. (string.gsub(string.sub(whole, 2), "[/\\:]", "-")) .. "--")
 	return out
 end
@@ -749,7 +754,7 @@ function cache.listed(stdout: string): { [string]: { Listed } }
 end
 
 -- The newest transcript in `list` whose session header names `cwd`, by
--- `canon` (Probe.canon: `/tmp` is `/private/tmp`). omp gives `/a:b`, `/a/b`
+-- `canon` (cache.session_path). omp gives `/a:b`, `/a/b`
 -- and `/a-b` one session folder, so the folder alone does not say whose a
 -- transcript is, and one whose header names no folder is nobody's. A pane
 -- whose session is older than the folder's 20 newest stays unknown.
@@ -769,23 +774,24 @@ end
 -- that path ("cwd") only when it is the one unlinked pane of its directory and
 -- the path is not another pane's exact transcript; otherwise the match is
 -- "ambiguous" and its cache state is unknown. A directory is the folder, not
--- its spelling (Probe.canon: `/private/tmp/app` is `/tmp/app`, as
+-- its spelling (on macOS `/private/tmp/app` is `/tmp/app`, as
 -- `newest_for` matches it). A directory with no transcript gives no entry.
 function cache.fallback(
 	panes: { { pane: number, cwd: string } },
 	exact: { [number]: string },
-	newest: (cwd: string) -> string?
+	newest: (cwd: string) -> string?,
+	canon: (string) -> string
 ): { [number]: { via: string, path: string? } }
 	local unlinked: { [string]: number } = {}
 	-- Every exact path is some pane's: also one of a pane `panes` leaves out (a
 	-- parked omp, which no window reports, that Tern still links exactly).
 	local taken: { [string]: boolean } = {}
 	for _, path in exact do
-		taken[Probe.canon(path)] = true
+		taken[canon(path)] = true
 	end
 	for _, row in panes do
 		if exact[row.pane] == nil then
-			local dir = Probe.canon(row.cwd)
+			local dir = canon(row.cwd)
 			unlinked[dir] = (unlinked[dir] or 0) + 1
 		end
 	end
@@ -794,7 +800,7 @@ function cache.fallback(
 		if exact[row.pane] == nil then
 			local path = newest(row.cwd)
 			if path ~= nil then
-				if unlinked[Probe.canon(row.cwd)] == 1 and not taken[Probe.canon(path)] then
+				if unlinked[canon(row.cwd)] == 1 and not taken[canon(path)] then
 					out[row.pane] = { via = "cwd", path = path }
 				else
 					out[row.pane] = { via = "ambiguous" }

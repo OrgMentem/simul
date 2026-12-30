@@ -161,6 +161,19 @@ do
 	check("a change of the host's state is a new list", WModel.key(list) ~= WModel.key(away("ready")))
 end
 
+-- Two waits can have the same displayed age after a transcript correction.
+do
+	local function waiting(start: number): C.List
+		local shown = simul.state_began(start, nil, "waiting_input", NOW - 100)
+		return build({ mk(1, "waiting_input", shown, { wait_since = start }) })
+	end
+	local list = waiting(NOW - 10)
+	local read = assert(require("../lib/model").read(list))
+	local row = find(read, 1)
+	check("a corrected waiting age keeps the tracked wait on the roster", row.since == NOW - 100 and row.wait_since == NOW - 10)
+	check("a new wait with the same displayed age publishes a new list", WModel.key(list) ~= WModel.key(waiting(NOW - 5)))
+end
+
 -- What a restart stops: from the feed to the row the roster reads.
 do
 	local list = build({ mk(1, "idle", 100, { omp_session = "old", omp_session_file = "/s/1_new.jsonl" }), mk(2, "idle", 100) })
@@ -1397,6 +1410,25 @@ do
 	check("behind omp's idle summary the full context stays cached until the old deadline, the summary's time kept",
 		idle.tone == "cold" and idle.undo_until == NOW + 770 and idle.compacted_at == NOW - 1470)
 	check("after a manual compaction the card is cold, with no undo window", manual.tone == "cold" and manual.undo_until == nil and manual.compacted_at == nil)
+end
+
+-- A draft postponed the summary from 600 seconds before cold to just 100.
+do
+	local Snooze = require("../lib/snooze")
+	local deadline = NOW + 50
+	local function returns(left: number, changed: number?): boolean
+		local card = finished(1, deadline - 900, { program = "omp", dismissed = true, dismissed_at = deadline - left, dismissed_alert = "5",
+			cache = { last = deadline - 1800, ttl = 1800, source = "rule", reset = "compaction" } })
+		local feed = { updated_at = NOW, context = { tokens = 40000 }, idle_compaction = {
+			enabled = true, threshold = 200000, timeout_s = 300, changed_at = changed },
+			compaction = { id = "c1", method = "remote", reason = "idle", at = deadline - 100, before = 250000,
+				after = 40000, goals = {}, user_since = 0, undo = "ok" } }
+		local list = assert(require("../lib/model").read(build({ card }, { [1] = tf({ feed = feed }) })))
+		return #Snooze.to_wake({ list = list, now = NOW, settings = { snooze_return = "back" } } :: any, {}) == 1
+	end
+	check("a dismissal with 500 seconds left stays done after a delayed idle write", not returns(500))
+	check("Return still catches a dismissal before the planned wake, but not at it", returns(661) and not returns(660))
+	check("a later settings change cannot establish the timer at dismissal", not returns(700, deadline - 650))
 end
 
 -- A change in the fresh feed's role overrides creates a new list.

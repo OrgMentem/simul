@@ -430,23 +430,23 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 end
 
 -- Unlike the idle lane's alert (Snooze.due), a wake stays due if the roster
--- missed the whole alert interval. An idle summary keeps the old deadline
--- and when it compacted. Those tell us about past dismissals and snoozes,
--- but never make a cold card snoozable again.
+-- missed the whole alert interval. Use the planned timer, never the time
+-- the summary was written: a draft can delay that write.
 local function before_wake(agent: C.Agent, at: number, minutes: string): boolean
 	local cache = agent.cache
 	if cache == nil then return false end
 	if cache.deadline ~= nil then return at < cache.deadline - wake_s(minutes, agent) end
-	local deadline, compacted = cache.undo_until, cache.compacted_at
-	if deadline == nil or compacted == nil then return false end
-	return at < deadline - math.max((tonumber(minutes) or 5) * 60, Idle.wake_floor(compacted, deadline) or 0)
+	local deadline = cache.undo_until
+	local floor = Idle.wake_floor(cache.compacts_at, deadline)
+	if deadline == nil or floor == nil then return false end
+	return at < deadline - math.max((tonumber(minutes) or 5) * 60, floor)
 end
 
 local function wake_due(ctx: C.ViewCtx, agent: C.Agent): boolean
 	local cache = agent.cache
 	if cache == nil then return false end
 	if cache.deadline == nil then
-		return cache.tone == "cold" and (agent.snoozed == true or (cache.compacted_at ~= nil and cache.undo_until ~= nil))
+		return cache.tone == "cold" and (agent.snoozed == true or (cache.compacts_at ~= nil and cache.undo_until ~= nil))
 	end
 	return ctx.now >= cache.deadline - Snooze.alert_s(ctx, agent)
 end

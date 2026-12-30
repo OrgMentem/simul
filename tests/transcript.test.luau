@@ -701,6 +701,42 @@ do
 	check("a skipped prompt forgets the previous wake across reads", resumed.turn_started == 60 and recovered ~= nil and recovered.id == "later")
 end
 
+-- A Simul request arrived after an IRC wake, before the first model reply.
+-- Replay sees the request as the prompt. The sender's hand arrives later still.
+do
+	local Links = require("../lib/links")
+	local request = { id = "check", from_pane = 16, from_title = "Lead", expects_reply = true }
+	local replay = Transcript.parse(5525, {
+		{ type = "custom_message", customType = "irc:incoming", details = { id = "wake", from = "412" } },
+		{ type = "message", message = { role = "user", attribution = "agent", timestamp = 51000,
+			content = "[simul_message id: check; from: 16; title: Lead; reply: yes; re: -]\nCheck it." } },
+		{ type = "message", id = "question", message = { role = "assistant", timestamp = 55000,
+			content = "Which release?", stopReason = "stop" } },
+	}, nil, 56)
+	local function poll(saved, live, sender, hand)
+		local worker = { pane = 18, state = "idle", lane = "needs", omp_session = "worker", turn_id = Links.turn_id(replay),
+			turn_started = if live then 50 else replay.turn_started,
+			start_irc = if live then { id = "wake", from = "412" } else nil,
+			steers = if live then { request } else replay.steers, prompt_env = if live then nil else replay.prompt_env }
+		local lead = { pane = sender, state = "working", lane = "working", omp_session = "lead", turn_started = 40,
+			hands = if hand then { { id = hand, to = 18, at = 51, expects_reply = true } } else nil }
+		local agents = { [sender] = lead, [18] = worker }
+		local turns = Links.prepare(agents, saved)
+		local edges = Links.reconcile(agents, Links.read(saved), 120)
+		local placed = Links.place_all(agents, 120, edges)
+		return { schema = 1, turns = turns, panes = { [tostring(sender)] = edges } }, edges[1], placed[18]
+	end
+	local live = poll(nil, true, 16)
+	local reread = poll(live, false, 16)
+	local _, edge, worker = poll(reread, false, 16, "check")
+	check("a late hand finds the request the IRC turn took before its first reply", edge ~= nil and edge.to_turn == 50)
+	check("the request was a steer, not a reason to hide the worker's question", worker.lane == "needs" and worker.kind == "unanswered")
+	local _, moved = poll(Links.move(reread, { [16] = 17 }), false, 17, "check")
+	local _, other = poll(reread, false, 17, "check")
+	check("the steer follows a moved sender but not an unrelated pane", moved ~= nil and moved.to_turn == 50
+		and other ~= nil and other.to_turn == nil)
+end
+
 -- A transcript read keeps a hand's receipt (`delivered`): the lead's turn
 -- took it, so the report counts while the feed is away.
 do

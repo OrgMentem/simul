@@ -155,6 +155,12 @@ function Cases.run()
 		local original = inspected
 		inspected = '{"panes":[{"pane":6,"omp_session_file":"/private' .. alias .. '"}]}'
 		listing = { status = 1, stdout = "", stderr = "ls: busy" }
+		H.tern.runtime.os = "linux"
+		H.clock += 11000
+		host.tick()
+		check("a failed Linux listing keeps the distinct transcript beside the exact path",
+			host.links()[5] ~= nil and host.links()[5].path == alias and host.links()[6].path == "/private" .. alias)
+		H.tern.runtime.os = "macos"
 		H.clock += 11000
 		host.tick()
 		check("a failed listing cannot keep a short alias of another pane's exact transcript",

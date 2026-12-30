@@ -2331,9 +2331,15 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	local touched = false
 	for _, draft in Route.Field.all(ui) do
 		if Reply.owns(draft, id) then
-			-- A late receipt can settle an uncertain send, not a new edit
-			-- of the same words or a send already confirmed on the other key.
-			if record == nil and draft.id == id and (draft.state == "draft" or draft.state == "sent") then continue end
+			if record == nil then
+				-- A restored send can still leave the field for omp's queue
+				-- on its ack alone. Old progress must not revive a settled
+				-- send or a timed-out row beside a different send.
+				if not FINAL[status] and (draft.id ~= id or not Reply.in_flight(draft) or status == "sending") then continue end
+				-- Late proof can settle an uncertain send, not a new edit
+				-- of the same words or an already confirmed send.
+				if draft.id == id and (draft.state == "draft" or draft.state == "sent") then continue end
+			end
 			Reply.on_ack(draft, ack)
 			touched, changed = true, true
 			if status == "not_sent" and ack.detail == "its session changed" then
@@ -2884,9 +2890,6 @@ local function sync_acks(roster: Roster, now: number): boolean
 		local stamp = C.ack_stamp(ack)
 		if roster.stamps[id] == stamp then continue end
 		roster.stamps[id] = stamp
-		-- Another send can bring an old key back into view. Its pending
-		-- ack cannot put a timed-out draft back in flight. Late proof can land.
-		if not FINAL[ack.status] and record_of(roster, id) == nil then continue end
 		if ack.status == "unconfirmed" and type(ack.dispatch) == "table" and type(ack.dispatch.watch_until) == "number" then
 			local record = record_of(roster, id)
 			if record ~= nil and record.window ~= nil then

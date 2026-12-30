@@ -73,6 +73,7 @@ function Membership.of(agents: { any }, io: any?, locals: { [number]: boolean }?
 		which_cache, folder_cache = {}, {}
 	end
 	local spheres: { [number]: { string } } = {}
+	local uncertain: { [number]: boolean }? = nil
 	local used: { [string]: { string } } = {}
 	local awaiting: { string } = {}
 	local roots: { [string]: Spheres.RootFacts } = {}
@@ -111,6 +112,8 @@ function Membership.of(agents: { any }, io: any?, locals: { [number]: boolean }?
 				collect(reg, agent.cwd, now, awaiting)
 				collect(reg, agent.home, now, awaiting)
 			end
+			-- The checkout source can miss a mount read before display starts.
+			local misses = fs and fs.misses
 			local source = if #reg.spheres > 0 then Spheres.checkout_source(aliases.values[agent.cwd or ""] or agent.cwd or "", fs, reg.home, roots,
 				if runtime then folder_resolver(now, awaiting) else nil) else nil
 			local anchor = (agent.cwd or "") .. "\0" .. (agent.home or "") .. "\0" .. (source or "")
@@ -119,13 +122,17 @@ function Membership.of(agents: { any }, io: any?, locals: { [number]: boolean }?
 				hit = display(agent.cwd or "", agent.home, reg, fs, roots, marker_path,
 					if runtime then folder_resolver(now, awaiting) else nil)
 			end
+			if hit == UNKNOWN or (fs and fs.misses ~= misses) then
+				if uncertain == nil then uncertain = {} end
+				uncertain[agent.pane] = true
+			end
 			spheres[agent.pane] = hit
 			used[anchor] = hit
 		end
 	end
 	for anchor, hit in used do if hit == UNKNOWN then used[anchor] = nil end end
 	which_cache = used
-	return { spheres = spheres, local_panes = locals, spheres_file = key, home = home, reg = reg, fs = fs,
+	return { spheres = spheres, uncertain = uncertain, local_panes = locals, spheres_file = key, home = home, reg = reg, fs = fs,
 		roots = roots, real = runtime, dynamic = dynamic, now = now, paths = awaiting, markers = markers }, io, spheres_file_changed
 end
 

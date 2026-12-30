@@ -1013,7 +1013,9 @@ export type Reason = {
 -- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
 -- the open card draws again (lib/v_drawer.luau); nil without one.
 -- `ask`: just the root id when the card is too large to publish its tree.
-export type Dialog = { question: string, options: { string }, more: number?, live: Live?, tree: any?, ask: string?, form: string? } -- `more`: options of the `ask` call that `options` leaves out; `form`: the key of the form a card store answers
+-- `form` and `form_session`: the card store's form key and the session
+-- evidence it opened with, for stable editor paths as more evidence arrives.
+export type Dialog = { question: string, options: { string }, more: number?, live: Live?, tree: any?, ask: string?, form: string?, form_session: string? } -- `more`: options of the `ask` call that `options` leaves out
 
 function Contracts.ask_id(dialog: Dialog?): string?
 	if dialog == nil then return nil end
@@ -1363,6 +1365,7 @@ export type Agent = {
 	lane: Lane,
 	state: State,
 	since: number, -- epoch s the state began
+	wait_since: number?, -- the tracked wait start when `since` shows an earlier transcript time
 	title: string, -- the omp session title as omp names it (icon and tag included)
 	project: string, -- "" when unknown
 	cwd: string,

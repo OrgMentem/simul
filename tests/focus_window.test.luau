@@ -526,8 +526,17 @@ function T.run(api)
    settings()
    dispatch()
    assert(#jobs==1,"a later poll can retry the startup read, but a late timer gets the full read time")
+   local delayed=table.remove(jobs,1)
+   ms+=Fs.LOST_MS
+   settings()
+   dispatch()
+   assert(#jobs==1,"a lost key file callback gets one replacement")
+   other_wrote("omp_keys",{follow_up={"alt+h"}})
+   answer()
+   assert(T.store.omp_keys.follow_up[1]=="alt+h","the file result cannot overwrite another window's newer feed")
    feed.keys={follow_up={"alt+g"}}
    settings()
+   table.insert(jobs,delayed)
    answer()
    assert(T.store.omp_keys.follow_up[1]=="alt+g","a delayed key file cannot replace the feed's newer chords")
    T.store.omp_keys,T.store.model_cycle,T.store.model_roles=nil,nil,nil

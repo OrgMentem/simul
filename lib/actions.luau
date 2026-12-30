@@ -605,9 +605,7 @@ end
 -- its feed was written: nil, nil when it has no fresh feed; nil and the time
 -- when the feed's writer keeps no compaction runs. The third value is true
 -- for a 0.391.0 writer, which keeps only handoff runs.
-local function compactions_for(cx: any, ctx: Ctx, pane: number): ({ Feed.Compaction }?, number?, boolean?)
-	local agent = Model.by_pane(ctx.agents, pane)
-	local session = if agent ~= nil then agent.omp_session else nil
+local function compactions_for(cx: any, ctx: Ctx, pane: number, session: string?): ({ Feed.Compaction }?, number?, boolean?)
 	if type(session) ~= "string" or ctx.verbs.compactions == nil then
 		return nil, nil, nil
 	end
@@ -616,9 +614,7 @@ end
 
 -- omp's side-question runs for the agent in `pane` (FEED.md §4.13), with
 -- the returns of `compactions_for`.
-local function side_runs_for(cx: any, ctx: Ctx, pane: number): ({ Feed.SideRun }?, number?)
-	local agent = Model.by_pane(ctx.agents, pane)
-	local session = if agent ~= nil then agent.omp_session else nil
+local function side_runs_for(cx: any, ctx: Ctx, pane: number, session: string?): ({ Feed.SideRun }?, number?)
 	if type(session) ~= "string" or ctx.verbs.side_runs == nil then
 		return nil, nil
 	end
@@ -758,8 +754,8 @@ local function claim(list: { Feed.Receipt }, d: C.Dispatch, id: string, acks: { 
 		return (if send.floor_here then receipt.at else stamp(receipt)) > (send.floor or -1)
 	end
 	local function available(receipt: Feed.Receipt): boolean
-		-- A free composer after a switch can report a dropped queue,
-		-- never successful execution of an unclaimed submission.
+		-- A free composer after a switch can end the wait, but it
+		-- cannot identify an unclaimed input as delivered or dropped.
 		if foreign and receipt.state ~= "refused" and not (receipt.state == "taken" and receipt.via == "free") then return false end
 		local key = stamp(receipt)
 		local at = claimed[key]
@@ -1071,10 +1067,10 @@ local function prepare_command(cx: any, ctx: Ctx, d: C.Dispatch, agent: C.Agent,
 	local method = if compact then Commands.asked(wire) else nil
 	local runs: { any }?, written: number?, legacy: boolean? = nil, nil, nil
 	if compact then
-		runs, written, legacy = compactions_for(cx, ctx, d.pane)
+		runs, written, legacy = compactions_for(cx, ctx, d.pane, agent.omp_session)
 		if legacy and method ~= "handoff" then runs = nil end
 	elseif name == "btw" then
-		runs, written = side_runs_for(cx, ctx, d.pane)
+		runs, written = side_runs_for(cx, ctx, d.pane, agent.omp_session)
 	end
 	if runs == nil and written ~= nil then return wire end
 	local facts = if name == "continue" or (name == "switch" and args ~= "") then live_facts_for(cx, ctx, d.pane) else nil
@@ -3185,11 +3181,11 @@ end
 -- (`name` "handoff") or another /compact. omp applies a handoff it writes
 -- beside a turn once that turn ends, so the wait goes on while the agent
 -- works. No result in the wait is an unknown outcome, never a success (C11).
-local function compaction_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
+local function compaction_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, session: string?): (C.Status, string?)
 	local command = assert(d.command)
 	local handoff = command.name == "handoff"
 	local noun = if handoff then "handoff" else "compaction"
-	local list, written, legacy = compactions_for(cx, ctx, d.pane)
+	local list, written, legacy = compactions_for(cx, ctx, d.pane, session)
 	-- A 0.391.0 writer keeps only handoffs.
 	if legacy and not handoff then return "sent", nil end
 	local run: Feed.Compaction? = if list ~= nil then claim_run(list, written, d, id, acks, ctx.now) else nil
@@ -3222,13 +3218,14 @@ end
 -- started it (a new topic in its BTW history), or did not (another side
 -- question runs, or no model). A submit alone proves nothing: omp can give
 -- the question back to its composer.
-local function side_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
-	local list, written = side_runs_for(cx, ctx, d.pane)
+local function side_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }, session: string?, receipts: { Feed.Receipt }?): (C.Status, string?)
+	local list, written = side_runs_for(cx, ctx, d.pane, session)
 	local loose = d.loose_fp
 	-- A run's `fp` and `at` are those of its input's receipt, which carries
 	-- the words alone.
 	local worded = if loose == nil then nil else function(run: any): boolean
-		for _, receipt in receipts_for(cx, ctx, d.pane, d.told) or {} do
+		if receipts == nil then return false end
+		for _, receipt in receipts do
 			if receipt.at == run.at and receipt.fp == run.fp then
 				return receipt.loose == loose
 			end
@@ -3384,8 +3381,18 @@ end
 -- omp's turn for the continue shortcut, else by its receipt.
 local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { [string]: C.Ack }): (C.Status, string?)
 	local command = assert(d.command)
+	-- After the card's /new the live writer can lead the list. Dispatch
+	-- recorded the session it actually typed into. Read both the run and
+	-- its receipt there, never in the stale list's session.
+	local target = if command.feed and d.bypass and d.told == d.omp_session then d.told else nil
+	local list: { Feed.Receipt }?, source: string?
+	if target ~= nil then
+		source = target
+		if ctx.verbs.receipts ~= nil then list = ctx.verbs.receipts(cx, target, d.pane) end
+	else
+		list, source = command_receipts(cx, ctx, d, id, acks)
+	end
 	-- Refused for its session: omp never got it, so it has no run.
-	local list, source = command_receipts(cx, ctx, d, id, acks)
 	local receipt = if list ~= nil then claim(list, d, id, acks, source) else nil
 	if receipt ~= nil and receipt.state == "refused" then
 		d.receipt = stamp(receipt)
@@ -3393,16 +3400,18 @@ local function command_step(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: 
 		return "not_sent", "its session changed"
 	end
 	if command.feed then
-		local agent = Model.by_pane(ctx.agents, d.pane)
-		if command.run == nil and d.omp_session ~= nil and agent ~= nil and agent.omp_session ~= nil
-			and agent.omp_session ~= d.omp_session then
+		if target == nil then
+			local agent = Model.by_pane(ctx.agents, d.pane)
+			target = if agent ~= nil then agent.omp_session else nil
+		end
+		if command.run == nil and d.omp_session ~= nil and target ~= nil and target ~= d.omp_session then
 			-- A new session's run of the same command is not proof.
 			return "unconfirmed", "its session changed"
 		end
 		if command.name == "btw" then
-			return side_step(cx, ctx, d, id, acks)
+			return side_step(cx, ctx, d, id, acks, target, list)
 		end
-		return compaction_step(cx, ctx, d, id, acks)
+		return compaction_step(cx, ctx, d, id, acks, target)
 	end
 	-- A compaction that an older Simul sent and read on omp's screen: its
 	-- outcome cannot be told now, and silence is never a success (C11).
@@ -3584,6 +3593,13 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 					else
 						local sent = table.clone(command)
 						sent.beside, sent.at = busy, ctx.now
+						-- The old list's floor cannot exclude a run that
+						-- already existed in the writer's new session.
+						if sent.feed and d.bypass and d.told ~= nil then
+							local prior: { any }? = if sent.name == "btw" then side_runs_for(cx, ctx, d.pane, d.told)
+								else compactions_for(cx, ctx, d.pane, d.told)
+							sent.floor = newest(prior) or sent.floor
+						end
 						-- The transcript gives only the words to show on the card.
 						sent.after = Commands.baseline(ctx.verbs.surface(cx, d.pane, MAIN_ROWS))
 						d.command = sent
@@ -4013,9 +4029,9 @@ local function late_proof(cx: any, ctx: Ctx, d: C.Dispatch, id: string, acks: { 
 	if command ~= nil and command.feed then
 		key = command.run
 		if command.name == "btw" then
-			rows = side_runs_for(cx, ctx, d.pane)
+			rows = side_runs_for(cx, ctx, d.pane, session)
 		else
-			rows = compactions_for(cx, ctx, d.pane)
+			rows = compactions_for(cx, ctx, d.pane, session)
 		end
 	elseif ctx.verbs.receipts ~= nil then
 		key = d.receipt
@@ -4159,13 +4175,15 @@ function Actions.tick(cx: any, acks: C.Acks, ctx: Ctx, early: { [string]: boolea
 		-- /new and /resume drop omp's queue, and a free omp then counts what
 		-- it held as taken: that is no delivery. A held one stays queued (an
 		-- in-place /fork keeps omp's queue).
-		if receipt.state == "taken" and receipt.via == "free" and left_session(cx, ctx, Model.by_pane(ctx.agents, d.pane), d.omp_session, source) then
-			d.state, detail = "not_sent", "its session changed"
-		elseif receipt.state == "refused" then
+		if receipt.state == "refused" then
 			Feed.refused(d.pane, receipt.at)
 			d.state, detail = "not_sent", "its session changed"
 		elseif foreign then
+			-- An identical send may have reached omp before /new. Only
+			-- a pre-switch claim can identify which send the queue lost.
 			d.state, detail = "unconfirmed", "its session changed"
+		elseif receipt.state == "taken" and receipt.via == "free" and left_session(cx, ctx, Model.by_pane(ctx.agents, d.pane), d.omp_session, source) then
+			d.state, detail = "not_sent", "its session changed"
 		elseif receipt.state == "taken" then
 			d.state = "sent"
 		elseif receipt.state == "back" then

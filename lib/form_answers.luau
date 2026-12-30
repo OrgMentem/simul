@@ -86,6 +86,7 @@ export type State = {
 	feed: string?,
 	since: number?,
 	missed: boolean?,
+	path_session: string?, -- the session mark on this store's first draw
 	-- A Submit went out: the pane may hold what it sent before a list shows
 	-- it, so a change taken back is sent, not dropped.
 	sent: boolean?,
@@ -523,15 +524,25 @@ local function read_of(state: State): Ask.Read
 	return read
 end
 
+-- The two sources can name different sessions while one catches up. A
+-- second copy of the same name is not a new session.
+local function session_mark(session: string?, feed: string?): string
+	if feed ~= nil and feed ~= session then return (session or "") .. "\0" .. feed end
+	return session or ""
+end
+
 -- Whether a dialog is the card's own (`FormAnswers.dialog`).
 function FormAnswers.mine(dialog: C.Dialog?): boolean
-	return dialog ~= nil and (dialog :: any).answers == true
+	return dialog ~= nil and dialog.form_session ~= nil
 end
 
 -- The dialog the card shows for the store, marked as the card's own.
 function FormAnswers.dialog(state: State): C.Dialog
-	local dialog = Ask.dialog(read_of(state));
-	(dialog :: any).answers = true
+	local dialog = Ask.dialog(read_of(state))
+	-- `bind` checks later evidence and ends the store on a switch. Until
+	-- then, keep the path that native edits already in flight address.
+	state.path_session = state.path_session or session_mark(state.session, state.feed)
+	dialog.form_session = state.path_session
 	-- omp's drawer as the pane last drew it (lib/v_drawer.luau).
 	dialog.tree = if state.truth ~= nil then state.truth.tree else nil
 	dialog.ask = if state.truth ~= nil then state.truth.ask else nil
@@ -1078,10 +1089,9 @@ end
 
 -- A tap can arrive before the first edit starts a store. Include the form
 -- behind the pane's folded fields, not just the options that fit on screen.
-function FormAnswers.scope(agent: C.Agent, dialog: C.Dialog): (string, string, string)
-	local session, feed = session_of(agent)
+function FormAnswers.scope(agent: C.Agent, dialog: C.Dialog): (string, string)
 	local spec = if dialog.form == nil then FormAnswers.source_of(agent.pane, dialog) else nil
-	return session or "", feed or "", dialog.form or (if spec ~= nil then key_of(spec) else "")
+	return dialog.form_session or session_mark(session_of(agent)), dialog.form or (if spec ~= nil then key_of(spec) else "")
 end
 
 -- A new wait can reuse the same root and question. Tern and the feed can
@@ -1090,15 +1100,16 @@ end
 -- name filling in, or a lagging feed catching up, does not end an edit.
 function FormAnswers.bind(held: { since: number?, session: string?, feed: string? }, agent: C.Agent, restoring: boolean?): boolean
 	local session, feed = session_of(agent)
+	local since = agent.wait_since or agent.since
 	if held.feed ~= nil and feed ~= nil and held.feed ~= feed and feed ~= held.session then return false end
 	-- Across a reload there were no intervening looks. Require the saved
 	-- identity, and never write into the block's saved table.
-	if restoring then return held.since == agent.since and held.session == session end
-	if (held.since ~= nil and held.since ~= agent.since)
+	if restoring then return held.since == since and held.session == session end
+	if (held.since ~= nil and held.since ~= since)
 		or (held.session ~= nil and session ~= nil and held.session ~= session) then
 		return false
 	end
-	held.since, held.session, held.feed = agent.since, session or held.session, feed or held.feed
+	held.since, held.session, held.feed = since, session or held.session, feed or held.feed
 	return true
 end
 
@@ -1192,7 +1203,7 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
 		local session = if agent ~= nil then session_of(agent) else nil
-		local known = agent ~= nil and agent.since == state.since and session == state.session
+		local known = agent ~= nil and (agent.wait_since or agent.since) == state.since and session == state.session
 		local waiting = agent ~= nil and agent.state == "waiting_input" and (not state.missed or known) and FormAnswers.bind(state, agent)
 		-- A look without a readable question cannot end the same wait.
 		if live == nil and waiting then
@@ -1259,7 +1270,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		local agent = find(list, pane)
 		local answer = if sent ~= nil then sent[tostring(pane)] else nil
 		local session, since = state.session, state.since
-		if agent ~= nil then session, since = session or session_of(agent), since or agent.since end
+		if agent ~= nil then session, since = session or session_of(agent), since or agent.wait_since or agent.since end
 		if since == nil or (answer ~= nil and answer.done and (answer.ask == nil or answer.ask == C.ask_id(state.truth))) then continue end
 		local edits: { any } = {}
 		for fi, field in state.spec.fields do

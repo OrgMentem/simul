@@ -409,6 +409,40 @@ return { run = function(R)
 	local after = sent.ui.drafts[tostring(target)]
 	T.check("a send queued in another window settles after a reload", queued_row ~= nil and after.flights == nil, after.flights ~= nil and after.flights[1].state or "")
 
+	-- The saved field still says sending. Only the home receipt remains
+	-- when the block comes back, and omp already holds the steer.
+	do
+		local context = table.clone(H.cx)
+		context.pane = 908
+		local live = R.init(context, nil)
+		R.adopt(live, copy(list), now)
+		local agent = copy(worker)
+		agent.window = nil
+		local draft = Reply.draft(live.ui, agent, now)
+		Reply.replace(draft, "Check the notes.")
+		local first = assert(Reply.action(live.ui, draft, live.pane, now, nil, nil, "steer"))
+		local home, out = C.ack_key(live.pane), C.out_key(live.pane)
+		H.values[out] = nil
+		H.values[home] = { schema = C.SCHEMA, gen = "w", acks = {
+			[first.id] = { status = "queued", gen = "w", at = now, dispatch = { draft = first.id, state = "queued" } },
+		} }
+		live = R.init(context, copy(H.block.save(live)))
+		R.adopt_outbox(live)
+		R.adopt(live, copy(list), now)
+		R.acks(live, now)
+		draft = live.ui.drafts[tostring(agent.pane)]
+		local row = draft.flights and draft.flights[1]
+		T.check("a queued receipt alone frees the restored field and pins the steer",
+			row and row.id == first.id and row.state == "queued" and row.text == "Check the notes." and draft.buf.text == "")
+		Reply.insert(draft, "Check the examples too.")
+		R.send(live, agent.pane, nil, "steer")
+		local next_send = live.outbox[#live.outbox]
+		T.check("the restored field accepts a second reply without replaying the first",
+			next_send and next_send.act == "send" and next_send.id ~= first.id and next_send.payload.text == "Check the examples too."
+				and draft.flights[1] == row)
+		H.values[home], H.values[out] = nil, nil
+	end
+
 	-- A remote key can keep its last progress after the window closes.
 	do
 		local context = table.clone(H.cx)

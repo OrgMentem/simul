@@ -35,23 +35,28 @@ function Remote.answer(folders: any): any
 		if #rows >= Remote.FOLDERS then break end
 		table.insert(rows, { pane = i, cwd = if folder_ok(path) then path else "" })
 	end
-	local io = Store.io()
-	local view = Store.view(io, {}, home)
-	local misses = io.facts_fs.misses
+	local view = Store.view(Store.io(), {}, home)
 	local snapshot = Membership.of(rows, nil, nil, view, home)
-	local pending = view.link_pending == true or Membership.waiting() or io.facts_fs.misses ~= misses
+	-- A pending policy or link can affect the whole answer. Mount reads
+	-- identify individual folders. Keep the batch flag for older windows.
+	local shared = view.link_pending == true or Membership.waiting()
+	local pending_folders: { boolean }? = if not shared and snapshot.uncertain ~= nil then {} else nil
 	-- This also starts the look at the links that `paths` names.
 	Membership.folders(snapshot, {}, {}, function(): string? return nil end)
 	local spheres: { any } = {}
-	for i, row in rows do spheres[i] = tern.json.array(table.clone(snapshot.spheres[row.pane] or {})) end
-	return { v = Remote.VERSION, pending = pending, spheres = tern.json.array(spheres) }
+	for i, row in rows do
+		spheres[i] = tern.json.array(table.clone(snapshot.spheres[row.pane] or {}))
+		if pending_folders ~= nil then pending_folders[i] = snapshot.uncertain[row.pane] == true end
+	end
+	return { v = Remote.VERSION, pending = shared or pending_folders ~= nil, spheres = tern.json.array(spheres),
+		pending_folders = if pending_folders ~= nil then tern.json.array(pending_folders) else nil }
 end
 
 -- The window's side ---------------------------------------------------------------------
 
--- `from`: how many folders the last requests of this round asked for already;
+-- `after`: the last known path refreshed, independent of newly seen paths.
 -- `answers`: whether its last request got an answer.
-type Host = { id: any?, due: number, busy_until: number, generation: number, from: number, answers: boolean, folders: { [string]: { string } } }
+type Host = { id: any?, due: number, busy_until: number, generation: number, after: string?, answers: boolean, folders: { [string]: { string } } }
 -- Already asked, but no answer yet. Do not put it ahead of every new folder again.
 local UNKNOWN: { string } = {}
 local hosts: { [string]: Host } = {}
@@ -72,7 +77,7 @@ local function take(host: Host, asked: { string }, answer: any): boolean
 			if type(name) == "string" and name ~= "" and #name <= 200 then table.insert(names, name) end
 		end
 		-- An unfinished answer never takes a sphere away.
-		if answer.pending == true then
+		if answer.pending == true and not (type(answer.pending_folders) == "table" and answer.pending_folders[i] == false) then
 			local previous = host.folders[cwd]
 			if #names == 0 then
 				host.folders[cwd] = previous or UNKNOWN
@@ -111,7 +116,7 @@ function Remote.step(api: any, cx: any, agents: { any })
 		for _, agent in agents do
 			if not here[agent.pane] or not folder_ok(agent.cwd) then continue end
 			if host == nil then
-				host = { due = 0, busy_until = 0, generation = 0, from = 0, answers = false, folders = {} }
+				host = { due = 0, busy_until = 0, generation = 0, answers = false, folders = {} }
 				hosts[key] = host
 			end
 			panes[agent.pane] = host
@@ -125,7 +130,7 @@ function Remote.step(api: any, cx: any, agents: { any })
 		seen[key] = true
 		for cwd in host.folders do if not listed[cwd] then host.folders[cwd] = nil end end
 		local id = if row.state == "connected" then row.id else nil
-		if host.id ~= id then host.id, host.due, host.busy_until, host.from, host.answers = id, 0, 0, 0, false end
+		if host.id ~= id then host.id, host.due, host.busy_until, host.after, host.answers = id, 0, 0, nil, false end
 		if id == nil or now < host.busy_until then continue end
 		-- A folder that is new to a host that answers is asked for at once.
 		if now < host.due and not (new > 0 and host.answers) then continue end
@@ -137,17 +142,31 @@ function Remote.step(api: any, cx: any, agents: { any })
 			local na, nb = host.folders[a] == nil, host.folders[b] == nil
 			return if na ~= nb then na else a < b
 		end)
-		-- A batch of new folders changes the sort order. Never apply its
-		-- offset to the next, alphabetically sorted refresh.
-		local priority = new > 0 and #cwds > Remote.FOLDERS
-		if new > 0 or host.from >= #cwds then host.from = 0 end
-		local count = if priority then new else #cwds
-		local asked = table.move(cwds, host.from + 1, math.min(count, host.from + Remote.FOLDERS), 1, {})
-		local last = not priority and host.from + #asked >= #cwds
+		local asked = cwds
+		local after: string? = nil
+		local more = false
+		if #cwds > Remote.FOLDERS then
+			-- Split a full request between first looks and refreshes. Either
+			-- side may use space the other does not need. A path cursor
+			-- survives insertions and removals ahead of it in the sorted list.
+			local first = new + 1
+			local cursor = host.after
+			if cursor ~= nil then
+				while first <= #cwds and cwds[first] <= cursor do first += 1 end
+				if first > #cwds then first = new + 1 end
+			end
+			local reserve = math.min(new, math.floor(Remote.FOLDERS / 2))
+			local last = math.min(#cwds, first + Remote.FOLDERS - reserve - 1)
+			local fresh = math.min(new, Remote.FOLDERS - (last - first + 1))
+			asked = table.move(cwds, 1, fresh, 1, {})
+			table.move(cwds, first, last, fresh + 1, asked)
+			if last < #cwds then after = cwds[last] end
+			more = fresh < new or after ~= nil
+		end
 		local function done(ok: boolean, pending: boolean?)
 			host.busy_until, host.answers = 0, ok
-			host.from = if ok and not priority and not last then host.from + #asked else 0
-			host.due = api.now() + (if not ok then Remote.MISSING_MS elseif pending or not last then Remote.PENDING_MS else Remote.EVERY_MS)
+			if ok then host.after = after end
+			host.due = api.now() + (if not ok then Remote.MISSING_MS elseif pending or more then Remote.PENDING_MS else Remote.EVERY_MS)
 		end
 		local sent = pcall(function()
 			cx.hosts:send(id, { op = "remote_spheres", v = Remote.VERSION, folders = asked }, { timeout_ms = Remote.SEND_MS }):next(function(answer: any, err: any)

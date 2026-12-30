@@ -116,6 +116,18 @@ do
 	local reused = poll(early, 123, { omp_session = "beta", turn_at = 100 })
 	check("an exact session that arrives late rules out the parked read", not reused["7"].read)
 	check("a later guess cannot restore it", not poll(reused, 126, { guessed = true, omp_session = "alpha", turn_at = 100 })["7"].read)
+	local restored = simul.since(reused)
+	local beta = { since = 100, file = "/sessions/t_beta.jsonl" }
+	local reread = Background.mark_read(read, 7, beta.since, 127, beta.file)
+	check("rejecting the old session keeps a fresh read of the new session at the same quiet time",
+		Background.was_read(reread, 7, beta, restored["7"]))
+	local rows = { { pane = 7, state = "idle", omp_session = "beta", turn_at = 100 } }
+	local tracked = simul.track(restored, rows, 130)
+	local taken = Background.take_marks(tracked, rows, reread)
+	check("the new session keeps its own read when listed again", taken["7"].read == true)
+	local legacy = simul.since({ ["7"] = { state = "idle", at = 120, parked_read_turn = 100 } })
+	check("an older rejection still rules out its sessionless read",
+		not Background.was_read(Background.mark_read(nil, 7, 100, 104), 7, { since = 100 }, legacy["7"]))
 	check("a remote pane with the same id does not take the read", not poll(work, 120, { remote = true })["7"].read)
 end
 Background.reset()

@@ -805,31 +805,41 @@ do
 
 	-- Startup only. A lost timer or a stalled volume gets another chance
 	-- from a later poll. Never replace a feed's chords with an older read.
-	local keys_at, tries = -math.huge, 0
+	local keys = { at = -math.huge, tries = 0, stamped = false, before = nil :: any }
 	function Cross.load_omp_keys()
-		if keys_at == math.huge or tries >= 3 then return end
+		if keys.at == math.huge or keys.tries >= 3 then return end
 		local now = tern.now()
-		if now - keys_at < Fs.LOST_MS or now < (Cross.paused.timer or 0) or now < (Cross.paused.process or 0) then return end
+		if now - keys.at < Fs.LOST_MS or now < (Cross.paused.timer or 0) or now < (Cross.paused.process or 0) then return end
 		local OmpAgent = require("./lib/omp_agent")
 		local dir = OmpAgent.dir(tern.getenv)
 		if dir == nil then return end
-		keys_at, tries = now, tries + 1
-		local attempt = tries
+		keys.at, keys.tries = now, keys.tries + 1
+		local attempt = keys.tries
+		-- Another window's feed can publish while the timer or reader
+		-- waits. Keep the original stamp through retries and both files.
+		local Kv = require("./lib/kv")
+		local stamp_key = Kv.stamp_key("omp_keys")
+		if not keys.stamped then
+			keys.stamped, keys.before = pcall(tern.kv.get, stamp_key)
+			if not keys.stamped then return end
+		end
 		local function current(): boolean
-			return tries == attempt and Cross.feed_keys == nil and OmpAgent.dir(tern.getenv) == dir
+			return keys.tries == attempt and Cross.feed_keys == nil and OmpAgent.dir(tern.getenv) == dir
 		end
 		tern.timer(0, function()
 			if not current() then return end
 			local began = tern.now()
-			keys_at = began -- a late timer still gives the child its full turn
+			keys.at = began -- a late timer still gives the child its full turn
 			local function read(ext: string)
 				ask(began, { "65536:" .. dir .. "/keybindings" .. ext }, function(files)
 					local file = files[1]
 					if not current() or file == nil or file.kind == "?" then return end
 					local text = if file.kind == "f" and file.size == #file.text then file.text else nil
 					if text == nil and ext == ".yml" then return read(".json") end
-					Cross.read_omp_keys(text)
-					keys_at = math.huge
+					local ok, stamp = pcall(tern.kv.get, stamp_key)
+					if not ok then return end
+					keys.at = math.huge
+					if Kv.equal(keys.before, stamp) then Cross.read_omp_keys(text) end
 				end)
 			end
 			read(".yml")
@@ -1851,7 +1861,10 @@ local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 			if link ~= nil and locals ~= nil and not locals[agent.pane] and agent.state ~= "parked"
 				and not require("./lib/remote_window").reads(agent.pane, { omp_session = link.session }) then link = nil end
 			if link ~= nil then
-				agent.since = simul.state_began(agent.since, agent.from, agent.state, link.written)
+				local began = simul.state_began(agent.since, agent.from, agent.state, link.written)
+				-- A late transcript can correct the age without starting a new wait.
+				if agent.state == "waiting_input" and began ~= agent.since then agent.wait_since = agent.since end
+				agent.since = began
 			end
 			agent.cache = cache.facts({ program = agent.program, model = agent.model, since = agent.since }, link, ttl)
 		end

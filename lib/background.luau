@@ -207,7 +207,8 @@ function Background.was_read(done: any, pane: number, entry: any, spell: any?): 
 		local session = session_id(entry.file)
 		if session ~= nil and session ~= read.session then return false end
 	end
-	return not (spell ~= nil and not spell.read and spell.parked_read_turn ~= nil and read.turn <= spell.parked_read_turn)
+	return not (spell ~= nil and not spell.read and spell.parked_read_session == read.session
+		and spell.parked_read_turn ~= nil and read.turn <= spell.parked_read_turn)
 end
 
 -- The marks above are made while Tern does not list a parked pane. Once it is
@@ -251,7 +252,10 @@ function Background.take_marks(since: any, rows: { any }, done: any): (any, bool
 			end
 		end
 		if type(read) == "table" and type(read.turn) == "number" and type(read.at) == "number" then
+			-- Two sessions can share a quiet time. Compare against the read
+			-- we judged, even when the spell already belonged to its successor.
 			local prior = entry.parked_read_turn
+			local same_session = entry.parked_read_session == read.session
 			local session = if type(read.session) == "string" then session_id(row.omp_session_file)
 				or (if row.guessed then nil else row.omp_session) else nil
 			local other = (entry.program ~= nil and entry.program ~= "omp") or (session ~= nil and session ~= read.session)
@@ -260,11 +264,11 @@ function Background.take_marks(since: any, rows: { any }, done: any): (any, bool
 			local first = entry.from == nil and not entry.returned and session ~= nil and session == read.session
 				and (row.omp_session == nil or row.omp_session == session)
 				and turn_at ~= nil and math.abs(turn_at - read.turn) <= SLACK_S
-			local fresh = (read.at >= began or first) and (if prior ~= nil then read.turn > prior else not entry.read)
+			local fresh = (read.at >= began or first) and (if prior ~= nil then not same_session or read.turn > prior else not entry.read)
 			-- The identity, like the turn time, can arrive after the read.
-			if (fresh and (not other or not entry.read)) or (other and prior == read.turn and entry.read) then
+			if (fresh and (not other or not entry.read)) or (other and same_session and prior == read.turn and entry.read) then
 				marked = marked or table.clone(entry)
-				marked.parked_read_turn = read.turn
+				marked.parked_read_turn, marked.parked_read_session = read.turn, read.session
 				marked.read = if not other and not (turn_at ~= nil and Background.after(turn_at, read.turn)) then true else nil
 			end
 		end

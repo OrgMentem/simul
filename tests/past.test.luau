@@ -112,7 +112,8 @@ do
 		for _, s in list or {} do table.insert(out, s.title) end
 		return table.concat(out, ",")
 	end
-	local canon = require("../lib/probe").canon
+	local session_path = require("../lib/cache").session_path
+	local canon = session_path("macos")
 	local both = Past.assign(found2, cwds, { ["/s/-a-b"] = { "/u/a/b", "/u/a-b" }, ["/s/--private-tmp-t--"] = { "/tmp/t" }, ["/s/-c"] = { "/u/c" } }, canon, "/u")
 	check("assign: each directory gets the sessions its header names; one naming none stays with the first (a project)",
 		titles(both["/u/a-b"]) == "dash" and titles(both["/u/a/b"]) == "slash,old, no folder", titles(both["/u/a-b"]) .. " | " .. titles(both["/u/a/b"]))
@@ -144,6 +145,11 @@ do
 	local aliases = Past.assign(found2, cwds, { ["/s/--private-tmp-t--"] = { "/private/tmp/t", "/tmp/t" } }, canon, "/u")
 	check("assign: the card and its primary can spell one directory differently",
 		titles(aliases["/private/tmp/t"]) == "tmp" and titles(aliases["/tmp/t"]) == "tmp")
+	local linux = Past.assign(found2, cwds, { ["/s/--private-tmp-t--"] = { "/tmp/t", "/private/tmp/t" } }, session_path("linux"), "/u")
+	check("assign: Linux does not share history between /tmp and /private/tmp", titles(linux["/private/tmp/t"]) == "tmp" and #linux["/tmp/t"] == 0)
+	local collision = Past.assign({ ["/s/--tmp-a-b--"] = { { file = "s", at = 1, title = "Other" } } },
+		{ s = "/tmp/a-b" }, { ["/s/--tmp-a-b--"] = { "/tmp/a/b" } }, session_path("linux"), "/u")
+	check("assign: Linux checks colliding absolute slugs without /private", #collision["/tmp/a/b"] == 0)
 end
 
 -- The command line and stdin ------------------------------------------------------

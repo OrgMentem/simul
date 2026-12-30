@@ -148,10 +148,9 @@ end
 function AskKeys.field_id(agent: C.Agent, dialog: C.Dialog, live: C.Live): string
 	local parts = { C.ask_id(dialog) or "", live.step, tostring(live.at), live.tab or "", dialog.question }
 	if live.form then
-		local session, feed, form = require("./form_answers").scope(agent, dialog)
-		table.insert(parts, tostring(agent.since))
+		local session, form = require("./form_answers").scope(agent, dialog)
+		table.insert(parts, tostring(agent.wait_since or agent.since))
 		table.insert(parts, session)
-		table.insert(parts, feed)
 		table.insert(parts, form)
 		table.insert(parts, tostring(live.of))
 		for _, field in live.fields or {} do

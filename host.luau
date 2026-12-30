@@ -402,10 +402,10 @@ done
 ]==]
 
 -- The folder omp names after a working directory, when it exists.
-local function folder_of(cwd: string): string?
+local function folder_of(cwd: string, canon: (string) -> string): string?
 	local root = sessions_dir()
 	if root == nil then return nil end
-	for _, slug in cache.slugs(cwd, HOME) do
+	for _, slug in cache.slugs(cwd, HOME, canon) do
 		local dir = root .. "/" .. slug
 		if tern.fs.exists(dir) then
 			return dir
@@ -499,15 +499,15 @@ local function relink()
 		return
 	end
 	local panes = omp_panes(tern.kv.get(BACKGROUND_KEY))
-	-- Keyed by the folder (Probe.canon), as cache.fallback counts the panes
-	-- of one: `/private/tmp/app` and `/tmp/app` are one directory.
+	-- Use the same local folder keys here and in cache.fallback.
+	local canon = cache.session_path(tern.runtime.os)
 	local folders: { [string]: string } = {}
 	local list: { string } = {}
 	local listed_folder: { [string]: boolean } = {}
 	for _, row in panes do
-		local key = Probe.canon(row.cwd)
+		local key = canon(row.cwd)
 		if exact[row.pane] == nil and folders[key] == nil then
-			local dir = folder_of(row.cwd)
+			local dir = folder_of(row.cwd, canon)
 			if dir ~= nil then
 				folders[key] = dir
 				if not listed_folder[dir] then
@@ -549,10 +549,10 @@ local function relink()
 			put(pane, "exact", path)
 		end
 		local function newest(cwd: string): string?
-			local dir = folders[Probe.canon(cwd)]
-			return if dir ~= nil then cache.newest_for(found[dir], cwd, Probe.canon) else nil
+			local dir = folders[canon(cwd)]
+			return if dir ~= nil then cache.newest_for(found[dir], cwd, canon) else nil
 		end
-		for pane, match in cache.fallback(panes, exact, newest) do
+		for pane, match in cache.fallback(panes, exact, newest, canon) do
 			put(pane, match.via, match.path)
 		end
 		if not answered then
@@ -560,12 +560,12 @@ local function relink()
 			-- pane is that pane's, never a kept directory match.
 			local taken: { [string]: boolean } = {}
 			for _, path in exact do
-				taken[Probe.canon(path)] = true
+				taken[canon(path)] = true
 			end
 			for _, row in panes do
 				local old = links[row.pane]
-				if listed[row.pane] and out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[Probe.canon(row.cwd)] ~= nil
-					and (old.path == nil or not taken[Probe.canon(old.path)]) then
+				if listed[row.pane] and out[row.pane] == nil and old ~= nil and exact[row.pane] == nil and folders[canon(row.cwd)] ~= nil
+					and (old.path == nil or not taken[canon(old.path)]) then
 					out[row.pane] = old
 				end
 			end
@@ -1213,7 +1213,7 @@ local logged_turn: { [number]: string } = {}
 -- The panes whose turn the classifier reads now: one request each, at most
 -- lib/gateway.luau MAX_IN_FLIGHT in all. A pane's newer turn waits for its
 -- older one, so the newer can name the older's requests (Reasons.earlier).
-type ClassifierCall = { link: Link, model: string, turn: string?, key: string?, cancel: (() -> ())? }
+type ClassifierCall = { link: Link, model: string, turn: string?, key: string?, cancel: (() -> ())?, resume: (() -> ())? }
 local classifying: { [number]: ClassifierCall } = {}
 
 -- The reasons the last run stored in `turns_v2`, by pane: a reload reuses a
@@ -1540,13 +1540,14 @@ local omp_binary: () -> (string?, string?)
 
 -- The model or role the classifier asks (the `classify_model` setting, read
 -- again for each turn so a change counts at once); nil when the setting is
--- `off`: the phrase rules answer alone.
-local function classify_model(): string?
+-- `off`: the phrase rules answer alone. A false second result means the
+-- setting could not be read: neither start a call nor decide it was Off.
+local function classify_model(): (string?, boolean)
+	if not CLASSIFY then return nil, true end
 	local ok, raw = pcall(tern.kv.get, "settings")
-	-- Do not send to the default model when the setting could not be read.
-	if not ok then return nil end
+	if not ok then return nil, false end
 	local model = Contracts.read_model(if type(raw) == "table" then raw.classify_model else nil)
-	return if model == "off" then nil else model
+	return if model == "off" then nil else model, true
 end
 
 -- The classifier's calls, finished turns and mid-turn requests alike: the
@@ -1576,7 +1577,7 @@ local Classify = {
 -- classifier rests, for a call that did not start the rest: the failure
 -- that did stays on the settings sheet, with its end, until the rest ends.
 function Classify.note(model: string, kind: string?, why: string?, pause_until: number?, recheck: boolean?)
-	if classify_model() ~= model or (pause_until == nil and require("./lib/gateway").resting()) then
+	if pause_until == nil and require("./lib/gateway").resting() then
 		return
 	end
 	local ok, raw = pcall(tern.kv.get, Contracts.CLASSIFIER_KEY)
@@ -1594,15 +1595,34 @@ end
 -- A kv read can raise while another VM rewrites kv.json: the binary the
 -- version look found last stands in. No managed or usual omp: the first on
 -- the daemon's PATH. A raise in the gateway leaves the turn to the rules.
-function Classify.ask(body: { [string]: any }, done: (any) -> ()): (() -> ())?
+function Classify.ask(pane: number, call: ClassifierCall, body: { [string]: any }, done: (any, number) -> ()): (() -> ())?
+	local function receive(out: any)
+		if classifying[pane] ~= call then return end
+		if not primary.owns() then
+			Classify.cancel(pane)
+			return
+		end
+		-- Check once for the whole callback, including its note and stats.
+		-- If kv is busy, keep the answer in its existing slot. The next
+		-- kick checks the model and the pane again before using it.
+		local at = tern.now()
+		local model, known = classify_model()
+		if not known then
+			call.resume = function() done(out, at) end
+		elseif Classify.current(pane, call, model) then
+			done(out, at)
+		else
+			kick_classify()
+		end
+	end
 	local Gateway = require("./lib/gateway")
 	local found, bin = pcall(omp_binary)
 	local path = (if found then bin else Proc.bin) or Gateway.on_path()
-	local sent, cancel = pcall(Gateway.ask, body, path, Proc.latest, done)
+	local sent, cancel = pcall(Gateway.ask, body, path, Proc.latest, receive)
 	if sent then return cancel end
 	warn_once("classify-ask", "cannot ask the classifier", tostring(cancel))
 	tern.timer(0, function()
-		done({ error = "the classifier could not start: " .. string.sub(tostring(cancel), 1, 100), kind = "transport" })
+		receive({ error = "the classifier could not start: " .. string.sub(tostring(cancel), 1, 100), kind = "transport" })
 	end)
 	return nil
 end
@@ -1612,7 +1632,7 @@ end
 -- call skipped during a rest after a failure never asked omp, and a call of
 -- a model the setting no longer names is not counted for the new one.
 function Classify.stat(model: string, ms: number, out: any, ok: boolean)
-	if (type(out) == "table" and out.kind == "skipped") or classify_model() ~= model then
+	if type(out) == "table" and out.kind == "skipped" then
 		return
 	end
 	local usage = if type(out) == "table" and type(out.usage) == "table" then out.usage else nil
@@ -1692,17 +1712,6 @@ function Classify.current(pane: number, call: ClassifierCall, model: string?): b
 	return false
 end
 
-function Classify.accept(pane: number, call: ClassifierCall): boolean
-	if classifying[pane] ~= call then return false end
-	if not primary.owns() then
-		Classify.cancel(pane)
-		return false
-	end
-	if Classify.current(pane, call, classify_model()) then return true end
-	kick_classify()
-	return false
-end
-
 -- Starts the classifier for one finished turn. `input` is what it reads
 -- (Transcript.classify_input); `replies` (the turn's complete replies, oldest
 -- first) are for the phrase rules, which answer when it gives none. The
@@ -1776,18 +1785,16 @@ local function run_classify(pane: number, turn: string, facts: Contracts.TurnFac
 	local call: ClassifierCall = { link = sources()[pane], turn = turn, model = model }
 	classifying[pane] = call
 	local started_at = tern.now()
-	call.cancel = Classify.ask(Reasons.classify_body(input, model), function(out: any)
-		if not Classify.accept(pane, call) then return end
+	call.cancel = Classify.ask(pane, call, Reasons.classify_body(input, model), function(out: any, at: number)
 		local reason, via, raw = read(out)
-		pcall(Classify.stat, model, tern.now() - started_at, out, reason ~= nil)
+		pcall(Classify.stat, model, at - started_at, out, reason ~= nil)
 		-- Not when this VM lost the primary role meanwhile: answer drops it.
 		local checked, quote, labels = pcall(Reasons.merged_pick, raw, input)
 		if reason ~= nil and checked and quote ~= nil and labels ~= nil and attempted[pane] == turn and primary.owns() then
 			local first = reason :: Contracts.Reason
 			local encoded, json = pcall(tern.json.encode, raw)
 			if encoded then
-				call.cancel = Classify.ask(Reasons.recheck_body(input, model, json, quote, labels), function(second: any)
-					if not Classify.accept(pane, call) then return end
+				call.cancel = Classify.ask(pane, call, Reasons.recheck_body(input, model, json, quote, labels), function(second: any)
 					local better, better_via = read(second, true)
 					local more = better ~= nil and #((better :: Contracts.Reason).requests or {}) > #(first.requests or {})
 					warn_once("classify-recheck", "merged pick asked again; split:", more)
@@ -1835,7 +1842,12 @@ function Classify.settle_mid(pane: number, facts: Contracts.TurnFacts)
 	local key = Classify.mid_key(pane)
 	local call = classifying[pane]
 	if call ~= nil and call.key ~= nil and call.key ~= key then Classify.cancel(pane) end
-	local model = if CLASSIFY and key ~= nil then classify_model() else nil
+	local model: string? = nil
+	if key ~= nil then
+		local selected, known = classify_model()
+		if not known then return end
+		model = selected
+	end
 	-- A queued read of a text that is no longer the newest goes, and so does
 	-- every one while the classifier is off.
 	local job = mid.pending[pane]
@@ -1887,8 +1899,7 @@ function Classify.run_mid(pane: number, job: PendingText, model: string)
 	local call: ClassifierCall = { link = job.link, key = job.key, model = model }
 	classifying[pane] = call
 	local started_at = tern.now()
-	call.cancel = Classify.ask(Reasons.classify_body(job.input, model), function(out: any)
-		if not Classify.accept(pane, call) then return end
+	call.cancel = Classify.ask(pane, call, Reasons.classify_body(job.input, model), function(out: any, at: number)
 		classifying[pane] = nil
 		local applied, failure = pcall(function()
 			if not primary.owns() or type(out) ~= "table" then return end
@@ -1911,9 +1922,9 @@ function Classify.run_mid(pane: number, job: PendingText, model: string)
 					Classify.note(model, "output", "the classifier's answer is not the expected shape")
 				end
 			end
-			pcall(Classify.stat, model, tern.now() - started_at, out, usable)
+			pcall(Classify.stat, model, at - started_at, out, usable)
 			local link = sources()[pane]
-			if link == nil or link.facts == nil or Classify.mid_key(pane) ~= job.key or classify_model() ~= model then
+			if link == nil or link.facts == nil or Classify.mid_key(pane) ~= job.key then
 				return
 			end
 			local before = mid.judged[pane]
@@ -1982,9 +1993,18 @@ end
 kick_classify = function()
 	if not primary.owns() then return end
 	if next(pending) == nil and next(classifying) == nil and next(Classify.mid.pending) == nil then return end
-	local model = if CLASSIFY then classify_model() else nil
+	local model, known = classify_model()
+	for pane, call in classifying do
+		-- A clear or a relink still retires the call while kv is busy.
+		if Classify.current(pane, call, if known then model else call.model) and known and call.resume ~= nil then
+			local resume = call.resume
+			call.resume = nil
+			resume()
+			return -- the callback kicks the queue or starts a recheck
+		end
+	end
+	if not known then return end
 	local limit = require("./lib/gateway").MAX_IN_FLIGHT
-	for pane, call in classifying do Classify.current(pane, call, model) end
 	while true do
 		local running, mid = 0, 0
 		for _, call in classifying do
@@ -2185,7 +2205,9 @@ local function retry_missed(current: { [number]: Link })
 	if next(missed_turns) == nil then
 		return
 	end
-	local on = CLASSIFY and classify_model() ~= nil
+	local model, readable = classify_model()
+	if not readable then return end
+	local on = model ~= nil
 	local now = tern.now()
 	for pane, entry in missed_turns do
 		local link = current[pane]
@@ -2858,6 +2880,9 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 	local function retry(pane: number)
 		Proc.due[pane] = math.min(Proc.due[pane] or math.huge, tern.now() + 30000)
 	end
+	local function retry_all()
+		for _, pane in panes do retry(pane) end
+	end
 	versions_busy = true
 	local started, err = pcall(function()
 		require("./lib/deadline").run(tern, args, { timeout_ms = VERSIONS_TIMEOUT_MS }, function(result: ProcessResult, _cx: any)
@@ -2866,13 +2891,18 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 			if result.status ~= 0 or result.timed_out then
 				-- The panes' last looks stand; these are looked at again in 30 s.
 				warn_once("versions", "version look failed", result.status, result.timed_out, result.stderr)
-				for _, pane in panes do
-					retry(pane)
-				end
-				return
+				return retry_all()
+			end
+			local valid, current = pcall(function()
+				return Proc.version_members(version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY))))
+			end)
+			if not valid then
+				-- Proc.looked advanced when the process started. Do not wait
+				-- a full heartbeat for the next chance to validate its panes.
+				warn_once("versions-list", "cannot check the current omp panes", tostring(current))
+				return retry_all()
 			end
 			local ok, failure = pcall(function()
-				local current = Proc.version_members(version_panes(omp_panes(tern.kv.get(BACKGROUND_KEY))))
 				local missing: { [number]: boolean } = {}
 				if cli ~= nil then
 					for _, pane in panes do
@@ -2912,7 +2942,7 @@ local function run_versions(cli: string?, panes: { number }, bin: string?, asked
 	end)
 	if not started then
 		versions_busy = false
-		for _, pane in panes do retry(pane) end
+		retry_all()
 		warn_once("versions-spawn", "cannot run /bin/sh", tostring(err))
 	end
 end
@@ -3533,9 +3563,10 @@ local function run_past(now: number, bg: any)
 	-- `/a-b` and `/a/b` one folder) split its sessions by header (Past.assign).
 	local folders: { string } = {}
 	local dirs_of: { [string]: { string } } = {}
+	local canon = cache.session_path(tern.runtime.os)
 	local keep = Contracts.LIMIT.past
 	for _, cwd in dirs do
-		local folder = folder_of(cwd)
+		local folder = folder_of(cwd, canon)
 		if folder ~= nil then
 			if dirs_of[folder] == nil then
 				dirs_of[folder] = {}
@@ -3558,7 +3589,7 @@ local function run_past(now: number, bg: any)
 	end
 	local function finish(out: string)
 		local found, cwds = Past.parse(out, tern.json.decode, keep)
-		local by_dir = Past.assign(found, cwds, dirs_of, Probe.canon, HOME)
+		local by_dir = Past.assign(found, cwds, dirs_of, canon, HOME)
 		-- A missing marker or a failed read is not an empty folder. Keep
 		-- its last rows, but let the other folders publish and finish.
 		local failed: { [string]: boolean } = {}

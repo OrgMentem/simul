@@ -112,6 +112,8 @@ do
 	check("Return leaves a card dismissed while cold out", #Snooze.to_wake(missed, {}) == 0)
 	card.cache = { tone = "cold", ttl = 3600, undo_until = now + 300, compacted_at = now - 65 }
 	card.dismissed_at = now - 121
+	check("an idle write without the earlier timer cannot reverse a dismissal", #Snooze.to_wake(missed, {}) == 0)
+	card.cache.compacts_at = now - 65
 	check("Return catches a wake missed before idle compaction", Snooze.to_wake(missed, {})[1] == 2)
 	card.dismissed_at = now - 120
 	check("a dismissal at the compaction wake floor stays done", #Snooze.to_wake(missed, {}) == 0)
@@ -215,7 +217,7 @@ do
 	table.insert(staggered.crews[1].members, 13)
 	wctx.list = staggered
 	check("a need between two members' snoozes wakes the whole group", #Snooze.to_wake(wctx, {}) == 2)
-	local compacted = slept({ tone = "cold", ttl = 3600, undo_until = now + 300, compacted_at = now - 65 }, hot)
+	local compacted = slept({ tone = "cold", ttl = 3600, undo_until = now + 300, compacts_at = now - 65, compacted_at = now - 20 }, hot)
 	compacted.agents[2].snoozed_at, compacted.agents[3].snoozed_at = now - 600, now - 600
 	wctx.list = compacted
 	check("a crew does not miss a warm member's wake while omp compacts it", #Snooze.to_wake(wctx, {}) == 2)

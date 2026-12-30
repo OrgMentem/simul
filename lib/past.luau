@@ -294,7 +294,7 @@ function Past.assign(found: { [string]: { C.PastSession } }, cwds: { [string]: s
 					end
 					if match ~= nil then
 						dir = match
-					elseif slug ~= nil and table.find(Cache.slugs(named, home), slug) ~= nil then
+					elseif slug ~= nil and table.find(Cache.slugs(named, home, canon), slug) ~= nil then
 						dir = nil
 					end
 				end

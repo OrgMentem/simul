@@ -135,6 +135,22 @@ function Cases.run()
 	cut = false
 	for _ = 1, 3 do tick() end
 	check("a missing process line gets a retry without a window request", Store.get(H.tern, "versions").panes["7"].pid == 444)
+	-- A routine process look, without a window request to retry it.
+	hold, held, pid = true, nil, 456
+	events.command_started({ pane = 7 }, H.cx)
+	H.clock += 2000
+	host.tick()
+	local get = H.tern.kv.get
+	H.tern.kv.get = function(key)
+		if key == "background" then error("pane list busy") end
+		return get(key)
+	end
+	held()
+	H.tern.kv.get = get
+	check("an unreadable pane list cannot validate a new launch", Store.get(H.tern, "versions").panes["7"].pid == 444)
+	hold, pid = false, 457
+	for _ = 1, 3 do tick() end
+	check("the routine check retries after the pane list recovers", Store.get(H.tern, "versions").panes["7"].pid == 457)
 	hold, pid = true, 555
 	H.values.versions_request = H.clock
 	tick()

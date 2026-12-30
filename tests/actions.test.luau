@@ -2209,7 +2209,7 @@ do
 	-- After the card's /new, a send follows the pane, without a guard.
 	-- A second /new can drop that input before omp takes it.
 	for _, text in { "Check the plan", "/skill:review the plan" } do
-		for _, how in { "file first", "feed first", "no second switch" } do
+		for _, how in { "file first", "feed first", "no second switch", "file first, unclaimed", "feed first, unclaimed" } do
 			Actions.reset()
 			local sent = new_world()
 			local current = row(5, "working", 100, { omp_session_file = "/x/1_s5.jsonl", pid = 42 })
@@ -2220,7 +2220,7 @@ do
 			record.payload.mode = "steer"
 			local first, _, ids = Actions.handle(nil, box({ record }), nil, live)
 			-- The pane has switched to s15 since the dispatch was prepared.
-			if how == "file first" then
+			if string.find(how, "^file first") then
 				sent.fresh[5] = row(5, "working", 100, { omp_session_file = "/x/2_s15.jsonl", pid = 42 })
 			else
 				live.verbs.session_now = function(_, _, pid) return if pid == 42 then "s15" else nil end
@@ -2240,14 +2240,52 @@ do
 				local got = ack_of(tick(pending, live), record.id)
 				check(text .. ": Tern still names s5 but the receipt came from s15", got.status == "sent", show(got))
 			else
+				local unclaimed = string.find(how, "unclaimed") ~= nil
+				if not unclaimed then
+					sent.sends[15] = sent.sends[5]
+					pending = tick(pending, live)
+					check(text .. ", " .. how .. ": s15 held the input before /new",
+						ack_of(pending, record.id).dispatch.receipt == sent.sends[15][1].at, show(pending))
+				end
 				current.omp_session, current.omp_session_file = "s25", "/x/3_s25.jsonl"
 				sent.sends[25] = sent.sends[5]
 				settle(sent, 5, "taken", "free")
 				local got = ack_of(tick(pending, live), record.id)
+				if unclaimed then
+					check(text .. ", " .. how .. ": the free composer alone cannot prove a drop",
+						got.status == "unconfirmed" and got.dispatch.receipt == nil and count(sent, "steer") == 1, show(got))
+					continue
+				end
 				check(text .. ", " .. how .. ": a second /new is no delivery", got.status == (if text == "Check the plan" then "not_sent" else "unconfirmed")
 					and got.detail == "its session changed", show(got))
 			end
 		end
+	end
+
+	-- The writer has switched before Tern's list. Its old runs cannot
+	-- confirm the send, and neither can the previous session's next run.
+	for _, caught_up in { false, true } do
+		Actions.reset()
+		local world = new_world()
+		world.side_state, world.unreceipted = nil, true
+		local agent = row(5, "idle", 100, { omp_session_file = "/x/1_s5.jsonl", pid = 42 })
+		local ctx = make_ctx(world, { agent })
+		ctx.verbs.session_now = function(_, _, pid) return if pid == 42 then "s15" else nil end
+		local record = send_rec("900.b1.1", 5, "/btw why")
+		local fp, qfp = Actions.fingerprint("/btw why"), Actions.fingerprint("why")
+		world.side_runs[15] = { { fp = fp, qfp = qfp, at = NOW - 0.1, state = "started" } }
+		local acks = cycle(box({ record }), nil, ctx)
+		local first = ack_of(acks, record.id)
+		check("side: a new writer ahead of the list waits for its own run", first.status == "confirming"
+			and first.dispatch.omp_session == "s15" and first.dispatch.command.run == nil, show(first))
+		world.side_runs[5] = { { fp = fp, qfp = qfp, at = NOW + 0.1, state = "started" } }
+		acks = tick(acks, ctx)
+		check("side: the lagging list cannot supply the run", ack_of(acks, record.id).status == "confirming", show(acks))
+		if caught_up then agent.omp_session, agent.omp_session_file = "s15", "/x/2_s15.jsonl" end
+		table.insert(world.side_runs[15], { fp = fp, qfp = qfp, at = NOW + 0.2, state = "started" })
+		local got = ack_of(tick(acks, ctx), record.id)
+		check("side: the dispatch session proves the run, list caught up " .. tostring(caught_up),
+			got.status == "sent" and got.dispatch.command.run == NOW + 0.2 and count(world, "steer") == 1, show(got))
 	end
 
 	-- The card already shows the session omp is in, and Tern still names the old
@@ -2759,6 +2797,41 @@ for _, reverse in { false, true } do
 	local result = ack_of(tick(acks, ctx), record.id)
 	check("equal run keys never prove a handoff, reverse " .. tostring(reverse),
 		result.status == "unconfirmed" and result.dispatch.command.run == nil, show(result))
+end
+
+-- Both sends went before either roster saw a receipt. The next session
+-- carries one delivery and one dropped queue entry for the same text.
+for _, away_first in { false, true } do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local agent = row(5, "working", 100, { omp_session_file = "/x/1_s5.jsonl" })
+	local home, away = make_ctx(world, { agent }), make_ctx(world, { agent })
+	away.roster_pane = 901
+	local function submit(ctx)
+		local record = send_rec(tostring(ctx.roster_pane) .. ".b1.1", 5, "keep going", identity(5, "working"))
+		record.payload.mode, record.payload.omp_session = "follow_up", "s5"
+		local out = box({ record })
+		out.block = ctx.roster_pane
+		return cycle(out, nil, ctx)
+	end
+	local a, b = submit(home), submit(away)
+	local fp = Actions.fingerprint("keep going")
+	agent.omp_session, agent.omp_session_file = "s15", "/x/2_s15.jsonl"
+	world.sends[15] = {
+		{ fp = fp, at = NOW + 0.1, state = "taken", via = "message" },
+		{ fp = fp, at = NOW + 0.2, state = "taken", via = "free" },
+	}
+	if away_first then b = tick(b, away) end
+	a = tick(a, home)
+	b = tick(b, away)
+	home.now, away.now = NOW + C.TIME.receipt_timeout_s, NOW + C.TIME.receipt_timeout_s
+	local first = ack_of(tick(a, home), "900.b1.1")
+	local second = ack_of(tick(b, away), "901.b1.1")
+	check("two rosters cannot assign the same drop after /new, away first " .. tostring(away_first),
+		first.status == "unconfirmed" and second.status == "unconfirmed"
+		and first.dispatch.receipt == nil and second.dispatch.receipt == nil
+		and count(world, "follow_up") == 2, show(first) .. show(second))
 end
 
 -- The same pane now has a new session. Its one receipt proves the new

@@ -736,6 +736,7 @@ function WModel.build(input: Input): C.List?
 			lane = lane,
 			state = state_of(agent.state),
 			since = agent.since,
+			wait_since = agent.wait_since,
 			title = d.title,
 			project = d.project_cut,
 			cwd = agent.cwd,
@@ -840,6 +841,7 @@ function WModel.build(input: Input): C.List?
 				row.guess_turn = facts.turn
 			end
 		end
+		local settings: Idle.Settings? = nil
 		if Feed.fresh(feed, now) then
 			fed = fed or agent.remote == nil
 			row.sphere_policy = feed.sphere_policy
@@ -869,7 +871,7 @@ function WModel.build(input: Input): C.List?
 			-- for this model (FEED.md `idle_compaction`). Settings take the
 			-- first feed that carries omp's idle order.
 			local cached = row.cache
-			local settings = Idle.read(feed.idle_compaction)
+			settings = Idle.read(feed.idle_compaction)
 			local plan = if settings ~= nil then settings.plan else nil
 			row.compact_server = if plan ~= nil then plan.server else nil
 			-- What omp runs before this agent's next send once its cache is
@@ -931,6 +933,17 @@ function WModel.build(input: Input): C.List?
 			local until_at, ttl = kept.undo_until :: number, kept.ttl
 			if summary ~= nil and ttl ~= nil and summary.at < until_at and summary.at >= until_at - ttl then
 				kept.compacted_at = summary.at
+				-- A draft can postpone the write long past the idle timer.
+				-- Recover the original timer only with the settings in force at
+				-- dismissal and the context from before the summary.
+				local mark = agent.snoozed_at or agent.dismissed_at
+				local prior = agent.cache
+				if mark ~= nil and prior ~= nil and settings ~= nil and (settings.changed_at == nil or settings.changed_at <= mark) then
+					local due = Idle.at(settings, { last = prior.last, ttl = ttl, source = prior.source }, {
+						program = agent.program, state = simul.activity(agent), since = agent.since, tokens = summary.before, model_key = row.model_key,
+					})
+					if due ~= nil and due <= summary.at then kept.compacts_at = due end
+				end
 			else
 				kept.undo_until = nil
 			end
@@ -1084,7 +1097,7 @@ function WModel.key(list: C.List): string
 	for _, agent in list.agents do
 		local thresholds = agent.context_thresholds
 		local parts: { string } = {
-			field(agent.pane), agent.lane, agent.state, field(agent.sleep), if agent.cut_off ~= nil then agent.cut_off.at .. "\1" .. field(agent.cut_off.turn) .. "\1" .. agent.cut_off.subs else "", field(agent.since), agent.title,
+			field(agent.pane), agent.lane, agent.state, field(agent.sleep), if agent.cut_off ~= nil then agent.cut_off.at .. "\1" .. field(agent.cut_off.turn) .. "\1" .. agent.cut_off.subs else "", field(agent.since), field(agent.wait_since), agent.title,
 			agent.project, agent.cwd, field(agent.home), field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview), field(agent.markdown),
 			field(agent.queue), field(agent.parked), field(agent.parked_file), field(agent.parked_state), field(agent.unlisted), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",

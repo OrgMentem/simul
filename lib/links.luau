@@ -740,6 +740,10 @@ function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?):
 			-- What the read says of a prompt that began no turn goes with it.
 			if prev.irc ~= nil then
 				a.start_irc = prev.irc
+				-- Replay may take the first steer for the opener. Only the
+				-- live turn says which messages it actually took, including
+				-- requests whose senders have not published their hands yet.
+				a.steers = prev.steers
 				a.prompt_env, a.prompt_from, a.task, a.re_question = nil, nil, nil, nil
 			elseif a.turn_started == nil or math.abs(a.turn_started - prev.started) >= L.SAME_TURN
 				or (a.prompt_env ~= nil and type(prev.env) == "table" and prev.env.id ~= a.prompt_env.id) then
@@ -800,7 +804,8 @@ function L.prepare(agents: Agents, ledger: any, pruned: { [string]: boolean }?):
 			a.prompt_sender, a.user_prompt_at = nil, prior_cut
 			turn.started, turn.cut, turn.after, turn.prior_cut = started, prior_cut, after, prior_cut
 			if not busy(a) and a.turn_id ~= nil then
-				turn.irc, turn.session, turn.turn_id = a.start_irc, running(a), a.turn_id
+				turn.irc, turn.steers = a.start_irc, a.steers
+				turn.session, turn.turn_id = running(a), a.turn_id
 			end
 			continue
 		end
@@ -985,6 +990,12 @@ function L.move(ledger: any, moves: { [number]: number }): any
 	local function at(pane: any): any
 		return if type(pane) == "number" then moves[pane] or pane else pane
 	end
+	local function moved_env(env: any): any
+		if type(env) ~= "table" or at(env.from_pane) == env.from_pane then return env end
+		local copy = Kv.shallow(env)
+		copy.from_pane = at(env.from_pane)
+		return copy
+	end
 	local changed = false
 	local panes: { [string]: { any } } = {}
 	if type(ledger.panes) == "table" then
@@ -1011,16 +1022,19 @@ function L.move(ledger: any, moves: { [number]: number }): any
 			local pane = tonumber(key)
 			local entry = turn
 			if type(turn) == "table" then
-				local env = turn.env
-				local env_from = if type(env) == "table" then at(env.from_pane) else nil
-				if at(turn.from) ~= turn.from or (env_from ~= nil and env_from ~= env.from_pane) then
-					entry = Kv.shallow(turn)
-					entry.from = at(turn.from)
-					if env_from ~= nil and env_from ~= env.from_pane then
-						local copy = Kv.shallow(env)
-						copy.from_pane = env_from
-						entry.env = copy
+				local env, steers = moved_env(turn.env), turn.steers
+				if type(steers) == "table" then
+					for i, steer in steers do
+						local copy = moved_env(steer)
+						if copy ~= steer then
+							if steers == turn.steers then steers = Kv.shallow(steers) end
+							steers[i] = copy
+						end
 					end
+				end
+				if at(turn.from) ~= turn.from or env ~= turn.env or steers ~= turn.steers then
+					entry = Kv.shallow(turn)
+					entry.from, entry.env, entry.steers = at(turn.from), env, steers
 					changed = true
 				end
 			end

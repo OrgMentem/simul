@@ -126,6 +126,23 @@ table.insert(panes, MAC)
 step(16000)
 check("a pane number of two hosts names no agent there", Remote.names(MAC, asked[1]) == nil)
 
+-- Only the checkout has an outstanding mount read. The other folder's
+-- confirmed loss of its sphere must still reach Focus.
+do
+	local checkout = HOME .. "/checkouts/app"
+	agents, panes = { { pane = NAS, cwd = checkout }, { pane = NAS + 1, cwd = asked[1] } }, { NAS, NAS + 1 }
+	step(16000, { v = 1, spheres = { { "work" }, { "house" } } })
+	local Store = require("../lib/spheres_file")
+	files[FILE] = '{"version":2,"spheres":[{"name":"work","projects_folder":"~/work"}]}'
+	Store.forget()
+	local mixed = answer({ checkout, asked[1] })
+	step(16000, mixed)
+	check("a mount read keeps only its own previous sphere", mixed.pending and Remote.names(NAS, checkout)[1] == "work")
+	check("a healthy folder loses its sphere while a checkout is still pending", #Remote.names(NAS + 1, asked[1]) == 0)
+	files[FILE] = text
+	Store.forget()
+end
+
 -- More folders than one request holds, a folder that changes, a send that fails.
 do
 	agents, panes, id = {}, {}, 3
@@ -156,6 +173,23 @@ do
 	local stale = 0
 	for _, a in agents do if (Remote.names(a.pane, a.cwd) or {})[1] ~= "b" then stale += 1 end end
 	check("and a later round renews them all", stale == 0, tostring(stale))
+	-- Rotate one folder every poll, with a full request's worth of known
+	-- folders. Neither end of the refresh list can wait for churn to stop.
+	for i = #agents, Remote.FOLDERS + 2, -1 do agents[i], panes[i] = nil, nil end
+	local rotating = agents[#agents]
+	for i = 1, 3 do
+		rotating.cwd = "/new/" .. i
+		run(1000, "changed")
+		check("a new path still fits alongside known paths", #sent[#sent].folders <= Remote.FOLDERS
+			and (Remote.names(rotating.pane, rotating.cwd) or {})[1] == "changed")
+	end
+	local first, tail = agents[1], agents[Remote.FOLDERS]
+	check("new paths do not starve either end of the refresh list", Remote.names(first.pane, first.cwd)[1] == "changed"
+		and Remote.names(tail.pane, tail.cwd)[1] == "changed")
+	for i = 2, #agents do agents[i].cwd = string.format("/next/%03d", i) end
+	run(1000, "again")
+	check("a whole batch of new paths still leaves room for an existing folder", Remote.names(first.pane, first.cwd)[1] == "again"
+		and Remote.names(agents[2].pane, agents[2].cwd)[1] == "again" and #sent[#sent].folders == Remote.FOLDERS)
 	agents, panes = { { pane = NAS, cwd = "/one" } }, { NAS }
 	run(16000, "a")
 	agents = { { pane = NAS, cwd = "/two" } }

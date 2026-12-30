@@ -18,6 +18,7 @@ export type Agent = {
 	pane: number,
 	waits: { string }?, -- what it waits for (FEED.md `wait.ids`)
 	waits_at: number?, -- when omp's feed said so
+	wait_since: number?, -- tracked start when the transcript moves `since` earlier
 	state: string, -- "working", "waiting_input", "idle", "exited", "parked" or a newer value
 	name: string,
 	project: string,
@@ -248,6 +249,7 @@ export type Spell = {
 	looked: boolean?,
 	read: boolean?,
 	parked_read_turn: number?, -- last parked read taken or ruled out on this spell
+	parked_read_session: string?, -- the read's session, not necessarily the spell's
 	dismissed: boolean?,
 	dismissed_at: number?,
 	dismissed_alert: string?,
@@ -348,6 +350,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		looked = if entry.looked == true then true else nil,
 		read = if entry.read == true then true else nil,
 		parked_read_turn = if type(entry.parked_read_turn) == "number" then entry.parked_read_turn else nil,
+		parked_read_session = if type(entry.parked_read_session) == "string" then entry.parked_read_session else nil,
 		dismissed = if entry.dismissed == true then true else nil,
 		dismissed_at = if entry.dismissed == true and type(entry.dismissed_at) == "number" then entry.dismissed_at else nil,
 		dismissed_alert = if entry.dismissed == true and Contracts.read_choice("snooze_alert", entry.dismissed_alert) == entry.dismissed_alert then entry.dismissed_alert else nil,
@@ -880,7 +883,7 @@ function simul.mark_read(since: Since, pane: number, at: number, state: string?)
 	end
 	local marked = table.clone(target)
 	marked.read = true
-	marked.parked_read_turn = nil
+	marked.parked_read_turn, marked.parked_read_session = nil, nil
 	return put_acted(since, key, entry, marked), true
 end
 

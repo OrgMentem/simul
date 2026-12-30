@@ -217,6 +217,29 @@ do
 	TextEdit.set(Search.buffer(ui), "backup")
 	local linux = find("linux")
 	check("distinct Linux folders stay on Other folders", #linux.closed.orphans == 2 and #linux.past["/tmp/app"] == 1)
+
+	local place = { name = remote.project, cwd = remote.cwd }
+	list.places = { place }
+	local local_history = { { file = "g", title = "Postcode lookup", at = sample.now } }
+	past[place.cwd] = local_history
+	TextEdit.set(Search.buffer(ui), "postcode")
+	local shared = find("linux")
+	check("a visible place keeps its history on a card with only a remote agent",
+		shared.projects.server ~= nil and #shared.projects.server == 0 and shared.past[remote.cwd][1].file == "g")
+	list.folder_spheres = { [place.cwd] = { "personal" } }
+	local hidden = Search.derive(list, past, ui, sample.now, { "work" })
+	check("a hidden place cannot qualify a remote card for local history", hidden.projects.server == nil)
+	place.cwd = "/tmp/different"
+	check("the project name alone cannot qualify a remote folder", find("macos").projects.server == nil)
+	place.cwd = "/private/tmp/away"
+	past[remote.cwd], past[place.cwd] = nil, local_history
+	local alias = find("macos")
+	check("the local place's Mac alias supplies history under the card's spelling",
+		alias.projects.server ~= nil and alias.past[remote.cwd][1].file == "g")
+	check("Linux does not join these spellings", find("linux").projects.server == nil)
+	TextEdit.set(Search.buffer(ui), "server receipt")
+	check("the same local place qualifies closed matches on the card", #find("macos").past[remote.cwd] == 2)
+	check("a remote-only path leaves both closed matches in Other folders", #find("linux").closed.orphans == 2)
 end
 ui.closed_on = nil
 Archive.reset()

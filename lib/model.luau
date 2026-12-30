@@ -1551,7 +1551,7 @@ end
 -- 2026-11-16: "classifier states were best lowercase").
 Model.LABELS = {
 	undrawn = "not drawn",
-	cut_off = "cut off",
+	cut_off = "interrupted",
 	dialog = "dialog",
 	waiting = "waiting",
 	failed = "failed",

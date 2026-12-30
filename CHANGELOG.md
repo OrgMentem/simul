@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.511.1
+
+- An agent that a crash or a restart stopped in the middle of its work now shows **interrupted**, and its card says **Interrupted by a restart**. Before, it said **cut off**, which did not say what had happened.
+
 ## Changes in 0.511.0
 
 - The two halves of the open card's context line open what they show:

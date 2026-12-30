@@ -18,7 +18,7 @@ that wait for or report to another agent, see [Which lane?](queue.md#which-lane)
 | Order | Condition | What you see |
 | --- | --- | --- |
 | 1 | Tern no longer draws the omp agent's pane. | **not drawn**. See [Troubleshooting](../reference/troubleshooting.md#the-pane-is-blank-but-omp-still-runs). |
-| 2 | A restart of Tern or the Mac cut the agent's work off, and its pane sleeps. | **cut off**. See [Troubleshooting](../reference/troubleshooting.md#a-restart-cut-an-agent-off). |
+| 2 | A restart of Tern or the Mac interrupted the agent's work, and its pane sleeps. | **interrupted**. See [Troubleshooting](../reference/troubleshooting.md#a-restart-interrupted-an-agent). |
 | 2 | Tern says the agent needs input. | **dialog** for an open [omp question](../guide/dialogs.md), or **waiting** for other input. |
 | 2 | The agent works but waits for you to act outside the chat. | **waits for you**. See [Requests while an agent works](#requests-while-an-agent-works). |
 | 3 | The turn failed. | **failed**. The open card shows why, such as a provider error, a used-up quota or a refusal. |

@@ -211,7 +211,7 @@ local function cut_row(ctx: C.ViewCtx, list: C.List): any?
 		local words = "Waking " .. U.plural(wakes, "agent", "agents")
 		kids = { U.wait_spinner(words), U.text("ar-cut-t", words, "t") }
 	else
-		kids = { U.text("ar-cut-t", string.format("A restart cut off %d agents", #cut), "t") }
+		kids = { U.text("ar-cut-t", string.format("A restart interrupted %d agents", #cut), "t") }
 	end
 	if #cut > 1 or (#cut > 0 and wakes > 0) then
 		table.insert(kids, U.button("all", if wakes > 0 then "Continue the rest" else "Continue all", "cut-all",

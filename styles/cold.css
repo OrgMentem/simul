@@ -45,7 +45,8 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.is-left.is-left { 
 /* The quota rings (lib/quota.luau): the arc is what is left, the mark the time left. */
 .sf-overlay[data-role='ar.quota'] {
 	& > .sf-ov-dim { background: none; backdrop-filter: none; }
-	& .qr-row { display: flex; flex-wrap: wrap; justify-content: center; }
+	&.sf-overlay.sf-overlay > .sf-ov-card { width: auto; min-width: 0; }
+	& .qr-row { display: flex; flex-wrap: wrap; }
 	& .qr-ring { position: relative; display: flex; flex: 0 0 52px; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0; border-radius: 12px; cursor: pointer; }
 	& :is(.is-mine, .is-pick) { background: var(--fill-2); }
 	& .is-old { opacity: .5; }

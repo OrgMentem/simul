@@ -203,7 +203,7 @@ While you read an older turn, go back to the newest one first.
 - The arc and the number show the percent left. Green means 40 or more, amber 15 or more and red less.
 - The blue mark shows how much of the window's time is left. An arc that ends before the mark means
   that you use the quota faster than the window runs.
-- The highlighted ring is the provider of the card's agent.
+- The highlighted ring is the provider of the card's agent. It comes first, unless a quota file sets the order.
 - A dimmed ring is an old reading.
 
 Tap a ring for its window and reset time. Tap outside the rings or press esc to close them.

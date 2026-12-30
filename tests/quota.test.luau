@@ -162,6 +162,20 @@ do
 	local shown = classes(Quota.layer(ui, AGENT, "card"))
 	check("an old file: omp's rings alone", ran[2] == "/omp usage --json --redact --no-extensions" and string.find(shown, "openai-codex:qr-ring", 1, true) ~= nil and string.find(shown, "claude:", 1, true) == nil)
 
+	do
+		local function first(model: string): string return (Quota.layer(ui, { pane = 4, current_model = model }, "card") :: any).c[1].c[1].c[1].p.key end
+		local two = { { provider = "anthropic", fetchedAt = NOW * 1000, limits = { limit("7d", 0.5, 168, 153) } }, USAGE.reports[1] }
+		_, _, queue = fake(nil, "/omp", { reports = two })
+		act("quota-open", "4")
+		drain(queue)
+		check("omp's rings start with the agent's provider", first("openai-codex/x") == "openai-codex" and first("anthropic/x") == "anthropic" and first("zai/x") == "anthropic")
+		local row = (file() :: any).providers[1]
+		_, _, queue = fake(file({ providers = { row, { id = "codex", name = "Codex", provider = "openai-codex", left = 5 } } }), "/omp", USAGE)
+		act("quota-open", "4")
+		drain(queue)
+		check("a quota file keeps its order", first("openai-codex/x") == row.id)
+	end
+
 	-- The file is fresh at first, then too old, and omp fails.
 	local clock, real = os.time(), os.time
 	local aging = file()

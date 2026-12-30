@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.507.1
+
+- The box around the quota rings is only as wide as its rings.
+- With omp's own numbers, the ring of the agent's provider comes first.
+
 ## Changes in 0.507.0
 
 - An agent that works through its subagents counts as working: the star on its project mark moves, and its dot is filled. A still star and a ring now mean only that it waits for a job, a reply or another agent.

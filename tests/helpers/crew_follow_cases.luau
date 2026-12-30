@@ -506,6 +506,37 @@ return { run = function(R)
 		end)
 		check("a lead that starts by itself takes its open card along", r, "lane=working open=108 shows=108 editing=nil text=nil@nil")
 
+		-- Your act on the lead after the close still counts once the crew is
+		-- back: the crew that it moves leaves the open card in its old lane.
+		lead_open()
+		OwnMoves.note(r.acted_at, { 108 }, r.list, R.ctx(r).list, H.clock)
+		run(Close.SENT_MS + 50)
+		R.ctx(r)
+		assert(r.ui.lane == "needs" and r.ui.open == 108, `the crew is back: {state(r)}`)
+		step(R, r, { [101] = 108 }, function(list)
+			local lead, worker = by(list, 108), by(list, 101)
+			lead.lane, lead.state = "working", "working"
+			worker.lane, worker.state = "idle", "idle"
+		end)
+		assert(r.ui.lane == "needs" and r.ui.open ~= 108 and table.find(r.order.needs, r.ui.open) ~= nil, `your act hands the open card on: {state(r)}`)
+		print("ok crew follow: your act on the lead counts after its crew came back")
+
+		-- The worker's tab that you picked is back when its close is refused, or
+		-- when it starts to work before the undo time ends.
+		r = start(R, { [106] = 105 }, 105, "working", false, idle_worker)
+		R.perform(r, "crew-pick", "105:106", nil, nil)
+		table.clear(H.timers)
+		R.perform(r, "sheet-close", "106", nil, nil)
+		run(Close.MS)
+		answer(r, 106, "refused")
+		R.ctx(r)
+		check("a refused close brings the picked worker's tab back", r, "lane=working open=105 shows=106 editing=nil text=nil@nil")
+		R.perform(r, "sheet-close", "106", nil, nil)
+		step(R, r, { [106] = 105 })
+		run(Close.MS)
+		R.ctx(r)
+		check("a worker that starts in the undo time is back on its tab", r, "lane=working open=105 shows=106 editing=nil text=nil@nil")
+
 		-- The lead's tab that you picked stays picked when the close is refused.
 		local function lead_needs(list)
 			by(list, 108).lane = "needs"

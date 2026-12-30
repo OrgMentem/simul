@@ -436,7 +436,7 @@ for history outside the project's folder.
 - Tern 1.0.4 can repeat an old pane jump when the phone reconnects, even
   after you choose another tab. With several Mac windows, an earlier jump
   can also take the place of a new one. Simul uses Bun on the host to clear
-  its own jumps on Tern protocol 98. It leaves the layout alone if another
+  its own jumps on Tern protocols 98 and 102 to 104. It leaves the layout alone if another
   window also has a pending jump. To clear old jumps, switch tabs in each
   affected Mac window, then select the tab you want on the phone.
 - [**Return after a message**](../guide/phone.md#open-an-agents-pane) does not

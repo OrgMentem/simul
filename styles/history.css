@@ -209,7 +209,7 @@
 	& .ar-hist-e :is(.ar-hist-turn, .ar-hist-mine, .ar-hist-lead, .ar-hist-since, .ar-hist-x) > * { transition: opacity 180ms ease-out; }
 	& .is-goes, & .ar-hist-e.is-held .ar-hist-from > * { opacity: 0.4; &:not(.is-spot) { pointer-events: none; } }
 	&:has(.ar-hist-takes) .ar-card-lead { opacity: 0.4; }
-	& .is-spot { cursor: pointer; &:hover > .ar-prompt-b { outline: 1.5px dashed rgb(from var(--accent) r g b / 50%); outline-offset: 3px; } }
+	& .is-spot { cursor: pointer; &:is(:hover, :where(html.tn-touch :active:not(:has(button:active)))) > .ar-prompt-b { outline: 1.5px dashed rgb(from var(--accent) r g b / 50%); outline-offset: 3px; } }
 	& .is-pick > .ar-prompt-b { outline: 1.5px dashed rgb(from var(--accent) r g b / 80%); outline-offset: 3px; }
 	/* What it takes out, over the buttons: in the quick replies' row where the card has one. */
 	& .ar-hist-takes {

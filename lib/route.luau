@@ -570,7 +570,7 @@ function Route.state(ctx: C.ViewCtx): State
 		snoozed = verbs ~= nil and #require("./snooze").snoozed_in(ctx.list, verbs) > 0,
 		idle_lane = ui.view == "agents" and ui.lane == "idle",
 		on_closed = C.on_closed(ui),
-		held = ctx.held ~= nil and next(ctx.held) ~= nil,
+		held = ctx.undo ~= nil,
 		can_send = verbs ~= nil and Model.can_send(verbs),
 		working = focus ~= nil and focus.state == "working",
 		composer = focus == nil or Model.has_composer(focus),
@@ -1457,8 +1457,8 @@ function Route.tap(ui: C.Ui, pane: number, typing: number?, head: boolean?): str
 	return if head == true then "close" else "stay"
 end
 
--- Protect moving controls, but always allow a harmless copy.
-function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): number?
+-- Protect moving controls, but allow a copy and the open card's turn list.
+function Route.second_tap(tap: Tap?, act: string, value: string?, now: number, open: number?): number?
 	if tap == nil or now - tap.at > Route.DOUBLE_MS or string.sub(act, 1, 5) == "copy-" then
 		return nil
 	end
@@ -1468,6 +1468,7 @@ function Route.second_tap(tap: Tap?, act: string, value: string?, now: number): 
 		return tap.pane
 	end
 	if pane == tap.pane then
+		if act == "hist-list" and not tap.closed and pane == open then return nil end
 		return tap.pane
 	end
 	return nil

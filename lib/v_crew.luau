@@ -263,7 +263,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 	local lamps = Crew.lamps(ctx, crew, names, if open and picked ~= nil then picked.pane else nil)
 	-- With its workers closing, the lead alone is left to close.
 	local close = U.ibutton("close-crew", "x", if #crew.members == 1 then "Close (ends its program)" else "Close all " .. #crew.members .. " crew members",
-		"crew-close=" .. root.pane, "ar-card-x is-close")
+		"crew-close=" .. root.pane, "ar-card-x is-close ar-press")
 	-- In the idle lane the header is the one-line row of every idle card
 	-- (v_card.luau idle_row), with the × only while open; a snoozed crew
 	-- keeps the needs-you header, as a snoozed card does.
@@ -378,7 +378,7 @@ function Crew.card(ctx: C.ViewCtx, root: C.Agent, crew: C.Crew, place: any): any
 				-- header's × closes them all.
 				local lead = pane == root.pane
 				if listing or pane == picked.pane then
-					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close"))
+					table.insert(label, U.ibutton("close", "x", "Close " .. name .. " only", "sheet-close=" .. pane, "ar-ct-x is-close ar-press"))
 				end
 				local cache = if line ~= nil then " · cache " .. line.left .. " left" else ""
 				local title = name .. (if lead then " · lead" else "") .. (if gone then " · its folder is gone" elseif mixed then " · " .. C.project_label(ctx.settings, member.project) else "") .. cache
@@ -562,7 +562,7 @@ function Crew.lamps(ctx: C.ViewCtx, crew: C.Crew, names: { [number]: string }, p
 		local id = "crew-titles-" .. crew.root
 		local listing = ctx.ui.info == id
 		return U.el("button", {
-			key = "count", class = "ar-crew-count ar-crew-titles", title = if listing then "Show tabs" else "Show members",
+			key = "count", class = "ar-crew-count ar-crew-titles ar-press", title = if listing then "Show tabs" else "Show members",
 			attrs = { ["aria-expanded"] = tostring(listing) }, actions = { click = "info=" .. id },
 		}, out)
 	end
@@ -649,7 +649,7 @@ function Crew.land(ctx: C.ViewCtx, member: C.Agent, names: { [number]: string })
 	if parent == nil then return nil end
 	local name = names[member.pane] or Crew.short(member)
 	return U.el("button", {
-		key = "land", class = "ar-crew-act", actions = { click = "crew-land=" .. member.pane },
+		key = "land", class = "ar-crew-act ar-press", actions = { click = "crew-land=" .. member.pane },
 		title = "Ask " .. (names[parent.pane] or Crew.short(parent)) .. " to land " .. name,
 	}, { U.text("", "Land", "t") })
 end

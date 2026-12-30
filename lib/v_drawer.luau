@@ -742,7 +742,7 @@ local function button_node(node: any, m: Ctx): any?
 		if m.busy then
 			return U.node("button", p)
 		end
-		return U.div("ar-keep-control ar-dw-tapped", {
+		return U.div("ar-keep-control ar-dw-tapped ar-press", {
 			U.node("button", p),
 			U.tap_field("ar-keep-tap", "keep-" .. mapped .. "=" .. m.pane .. m.stamp),
 		}, key)

@@ -43,7 +43,12 @@ Carousel.MS = Carousel.SPEEDS[1] + LINGER
 export type Roll = C.CarouselRoll
 export type View = C.CarouselView
 
+type Reveal = { path: string, align: string }
+type Placement = { view: C.View, lane: C.Lane, pane: number?, reveal: Reveal, pending: boolean }
+
 export type State = {
+	-- The record itself identifies this selection, even on a return to the same pane.
+	placement: Placement?,
 	-- By line key (`a<pane>`, `p1`), the signed distance from the open card
 	-- in its stack as last drawn (negative above it).
 	seen: { [string]: number },
@@ -185,28 +190,112 @@ function Carousel.step(state: State, from: number?, to: number, now: number): bo
 	return true
 end
 
--- The panes above the open card in its lane, joined, by `orders` (lane ->
--- panes in display order), or nil when no lane holds it. roster.luau's adopt
--- compares it before and after a list and places the open card again when it
--- changed: Tern keeps a scrolled lane anchored while cards above come and go,
--- but not one at its top (sandbox, 2026-11-05: a card that came above pushed
--- the open card from 67 to 201 px below the lane's top).
-function Carousel.above(open: number?, orders: { [string]: { number } }): string?
-	if open == nil then
-		return nil
+-- Only automatic placements replace one another. A recovery (resize, list
+-- change) waits in the frame queue; a selection travels with its first draw.
+function Carousel.cancel(state: State, reveals: { Reveal })
+	local place = state.placement
+	if place == nil then return end
+	local at = table.find(reveals, place.reveal)
+	if at ~= nil then table.remove(reveals, at) end
+	state.placement = nil
+end
+
+function Carousel.request(state: State, ui: C.Ui, reveals: { Reveal }, reveal: Reveal, pending: boolean)
+	Carousel.cancel(state, reveals)
+	state.placement = { view = ui.view, lane = ui.lane, pane = ui.open, reveal = reveal, pending = pending }
+end
+
+-- The last operation of a successful view. Tern's worker puts the tree diff
+-- in its output before draining cx:frame, even for a view called by a queued
+-- render (the frame waits for the next round of the same flush).
+function Carousel.drawn(state: State, ctx: C.ViewCtx, cx: BlockCx, frame: { reveals: { Reveal }, focus: string?, restore: (() -> ())? })
+	local place = state.placement
+	if place == nil then return end
+	local ui = ctx.ui
+	if ui.view ~= place.view or ui.open ~= place.pane or ui.lane ~= place.lane then
+		Carousel.cancel(state, frame.reveals)
+		return
 	end
-	for _, order in orders do
-		local at = table.find(order, open)
-		if at ~= nil then
-			return table.concat(order, ",", 1, at - 1)
+	local view, pane = ctx.carousel, place.pane
+	if not place.pending or pane == nil or view == nil or view.lane ~= place.lane or view.seen["a" .. pane] ~= 0 then return end
+	cx:frame({ { "reveal", place.reveal.path, "start" } })
+	place.pending = false
+	-- A field, deck or other explicit reveal must still go last.
+	if frame.focus ~= nil or frame.restore ~= nil or #frame.reveals > 0 then state.placement = nil end
+end
+
+-- The lane is a CSS scroller, not a reporting scroll node. A second
+-- reveal can undo a drag. Keep the old correction only for opens without
+-- a roll and the final two slots of a long lane.
+function Carousel.correct(order: { number }, pane: number, roll: Roll?): boolean
+	return roll == nil or (#order >= 8 and (order[#order] == pane or order[#order - 1] == pane))
+end
+
+-- A parked row can sit among taller headers. In Idle a snoozed agent
+-- keeps a header rather than the usual one-line row.
+local function special_rows(list: C.List?, lane: string): { [number]: string }?
+	local rows: { [number]: string }? = nil
+	if list ~= nil then
+		for _, agent in list.agents do
+			if agent.lane == lane and (agent.state == "parked" or agent.snoozed) then
+				rows = rows or {}
+				rows[agent.pane] = if agent.state == "parked" then "parked" else "snoozed"
+			end
 		end
 	end
-	return nil
+	return rows
+end
+
+-- CloseUndo.order already leaves out held closes. A folded pane can
+-- still be listed until the window reports its move, but takes no slot.
+local function next_slot(order: { number }, i: number, folded: { [number]: any }?): number
+	if folded ~= nil then
+		while i <= #order and folded[order[i]] ~= nil do i += 1 end
+	end
+	return i
+end
+
+-- Tern anchors a scrolled lane, but not one at its top. Re-place the
+-- open card on a change above it or to its last edge, not when the same
+-- headers trade equal slots. Only a permutation needs a membership set.
+function Carousel.shifted(open: number, prev: { [string]: { number } }, orders: { [string]: { number } },
+	before: C.List?, after: C.List?, folded: { [number]: any }?, leaving: { [number]: any }?): boolean
+	for lane, order in orders do
+		local at = table.find(order, open)
+		if at == nil then continue end
+		local old = prev[lane]
+		local was_at = if old then table.find(old, open) else nil
+		if old == nil or was_at == nil then return true end
+		if (next_slot(old, was_at + 1, folded) > #old) ~= (next_slot(order, at + 1, leaving) > #order) then return true end
+		local was, now = special_rows(before, lane), special_rows(after, lane)
+		local members: { [number]: boolean }? = nil
+		local i, j = 1, 1
+		while true do
+			i, j = next_slot(old, i, folded), next_slot(order, j, leaving)
+			if i > was_at or j > at then return (i > was_at) ~= (j > at) end
+			local a, b = old[i], order[j]
+			if (if was then was[a] else nil) ~= (if now then now[b] else nil) then return true end
+			if a == open or b == open then return a ~= b end
+			if a ~= b then
+				local held = members
+				if held == nil then
+					held = {}
+					for k = i, was_at - 1 do
+						if folded == nil or folded[old[k]] == nil then held[old[k]] = true end
+					end
+					members = held
+				end
+				if not held[b] then return true end
+			end
+			i += 1
+			j += 1
+		end
+	end
+	return false
 end
 
 -- Whether a card folded at the last render (`folded`, by pane) shows again
--- above the open card in its lane: `Carousel.above` cannot see it, as the
--- list held that card all along.
+-- above the open card without a new list.
 function Carousel.returned(open: number?, orders: { [string]: { number } }, folded: { [number]: any }?, now: { [number]: any }?): boolean
 	if open == nil or folded == nil then
 		return false

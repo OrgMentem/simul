@@ -206,7 +206,7 @@ end
 function Snooze.corner(ctx: C.ViewCtx, agent: C.Agent, corner: { any }): { any }
 	if not agent.snoozed and own_lane(agent) == "needs" and Snooze.can(agent, ctx.now, ctx.list) then
 		local title = if agent.crew ~= nil then "Snooze the crew (s)" else "Snooze (s)"
-		table.insert(corner, 1, U.ibutton("snooze", "moon", title, "snooze=" .. agent.pane, "ar-card-x is-snooze"))
+		table.insert(corner, 1, U.ibutton("snooze", "moon", title, "snooze=" .. agent.pane, "ar-card-x is-snooze ar-press"))
 	end
 	return corner
 end
@@ -321,7 +321,7 @@ function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 		local before = if at ~= nil and deadline ~= nil then math.floor((deadline - at) / 60) else floor_min
 		table.insert(chips, U.el("button", {
 			key = "floor",
-			class = "ar-wake-chip is-floor" .. (if under then " is-on" else ""),
+			class = "ar-wake-chip ar-press is-floor" .. (if under then " is-on" else ""),
 			title = string.format("Wake %d min before the cache goes cold: omp compacts it while idle at %d min (its idle compaction setting)", floor_min, before),
 			actions = { click = "snooze-alert=" .. agent.pane .. ":" .. ALERTS[1] },
 		}, { U.icon("context.compaction"), U.text("ar-wake-chip-t", tostring(floor_min), "t") }))
@@ -332,7 +332,7 @@ function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 		if shown and (floor_min == nil or minutes > floor_min) then
 			table.insert(chips, U.el("button", {
 				key = "n" .. n,
-				class = "ar-wake-chip" .. (if n == m then " is-on" else "") .. (if n == default then " is-default" else ""),
+				class = "ar-wake-chip ar-press" .. (if n == m then " is-on" else "") .. (if n == default then " is-default" else ""),
 				title = "Wake " .. n .. " min before the cache goes cold" .. (if n == default then " (the default, in settings)" else ""),
 				actions = { click = "snooze-alert=" .. agent.pane .. ":" .. n },
 			}, { U.text("ar-wake-chip-t", n, "t") }))

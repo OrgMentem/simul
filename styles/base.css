@@ -408,6 +408,24 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 	transition: none;
 }
 
+/* Stop a finger on a control from pressing in its whole card. The tint
+   lasts only for contact, not until a reply or a choice goes through. */
+html.tn-touch {
+	/* A cold send leaves the quick replies in place without actions. */
+	& :is(.ar-press, .ar-quick.sf-act:not(.is-flying, .is-sent), .ar-choice.sf-act, .ar-ask-opt.sf-act, .ar-qbtn:not(.is-flying),
+		.ar-hist-row, .ar-hist-note, .ar-row-back, .ar-vm-eye.is-layers, .ar-dw-opts .sf-act .sf-item:not(.off),
+		.ar-row-lt:not(.sf-holds, .ar-row-pt) > .ar-row-half) {
+		-stencil-hold: none;
+		&:active { opacity: .6; }
+	}
+	/* These taps land on a separate hit area. Tint only its visible face. */
+	& .ar-row-find:has(> .ar-row-field:active) > .ar-row-look,
+	& .ar-ld-ban:has(+ .ar-armed:active) > .ar-ld-box,
+	& .ar-mk:active:not(:has(a:active)) > .ar-mk-n,
+	& .ar-dw-opts:has(> .ar-dw-other:active) .sf-item:last-child,
+	& .ar-earlier:active:not(:has(a:active, button:active)) > .ar-earlier-chev { opacity: .6; }
+}
+
 /* ------------------------------------------------------------------ root */
 
 /* Classes: is-view-agents | is-view-projects, is-lane-<lane>, is-all-clear,
@@ -626,13 +644,12 @@ div:where(.sf-region[data-surface='plugin.simul.roster']) button {
 .ar-app .ar-naf-tap,
 .ar-app .ar-tap { position: absolute; inset: 0; opacity: 0; }
 .ar-keep-tap { z-index: 2; }
-.sf-region.sf-region :is(.ar-keep-tap, .ar-keep-back) > .sf-editor,
-.sf-layer[data-surface='plugin.simul.roster'] :is(.ar-keep-tap, .ar-keep-back) > .sf-editor,
 .ar-app :is(.ar-naf-tap, .ar-tap) .sf-editor {
 	width: 100%; height: 100%; min-height: 0; padding: 0; border: none;
 }
 .sf-region.sf-region :is(.ar-keep-tap, .ar-keep-back) > .sf-editor,
 .sf-layer[data-surface='plugin.simul.roster'] :is(.ar-keep-tap, .ar-keep-back) > .sf-editor {
+	width: 100%; height: 100%; min-height: 0; padding: 0; border: none;
 	max-height: none; margin: 0; flex: none;
 }
 /* A touch and hold over selectable text selects it, and the iPhone then

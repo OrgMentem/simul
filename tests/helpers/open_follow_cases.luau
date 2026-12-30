@@ -303,16 +303,37 @@ function Cases.run(R)
 	-- Your dismissal: the idle lane's cursor does not land on the card.
 	roster, list = fresh(R)
 	R.perform(roster, "head", "101", nil, nil)
-	local timers = #H.timers
+	H.block.view(roster, H.cx)
 	R.perform(roster, "dismiss", nil, nil, nil)
-	-- The card leaves after its leave timer (roster.luau `dismiss_soon`).
-	for i = timers + 1, #H.timers do
-		H.timers[i].fn()
-	end
-	check("the dismissal is in the outbox", roster.outbox[#roster.outbox].act == "dismiss" and roster.outbox[#roster.outbox].pane == 101)
-	take(R, roster, gone, 2000)
+	check("dismissal hands the open card on before the list moves", where(roster) == "needs:104" and roster.leaving_at[101] ~= nil, where(roster))
+	check("the dismissal is in the outbox at the handoff", roster.outbox[#roster.outbox].act == "dismiss" and roster.outbox[#roster.outbox].pane == 101)
+	H.block.view(roster, H.cx)
+	take(R, roster, gone, 50)
+	H.block.view(roster, H.cx)
+	check("the list catching up with the dismissal does not pull the next card back", #roster.frame.reveals == 0)
 	check("a dismissed card does not take the idle cursor", roster.ui.cursor.idle ~= 101, tostring(roster.ui.cursor.idle))
-	check("and the needs-you lane keeps an open card", roster.ui.lane == "needs" and roster.ui.open ~= 101, where(roster))
+	check("and the next card stays open after the move", where(roster) == "needs:104", where(roster))
+
+	local only = copy(sample.list)
+	only.agents = { by_pane(only, 101) }
+	roster = fresh(R, only)
+	R.select(roster, 101)
+	local timers = #H.timers
+	R.perform(roster, "dismiss", "101")
+	check("the only card closes but keeps its slide", where(roster) == "needs:nil" and roster.leaving_at[101] ~= nil
+		and require("./fake_ui").by_key(H.block.view(roster, H.cx).main, "a101") ~= nil, where(roster))
+	local set = H.tern.kv.set
+	H.tern.kv.set = function(key, value)
+		if key == C.out_key(roster.pane) then error("no space left on device") end
+		set(key, value)
+	end
+	H.clock += 270
+	for i = timers + 1, #H.timers do
+		if H.timers[i].ms == 270 then H.timers[i].fn() end
+	end
+	H.tern.kv.set = set
+	check("a failed dismissal reopens the only card", where(roster) == "needs:101" and roster.leaving_at[101] == nil
+		and roster.ui.notice.text == "Could not store the action, try again", where(roster))
 end
 
 return Cases

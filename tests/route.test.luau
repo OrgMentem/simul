@@ -369,6 +369,8 @@ do
 	local u = { name = "u", text = "u" }
 	local holding = make({ cursor = {} })
 	holding.held = { [101] = { title = "t", gen = 1 } }
+	check("a hidden card alone offers no undo", route(holding, u) == nil)
+	holding.undo = { pane = 101, title = "t", gen = 1, count = 1, age = 0, dial = { age = 0 } }
 	check("u takes a held close back while one waits", act_of(route(holding, u)) == "close-undo")
 	check("u is not the block's with no held close", route(make({ cursor = {} }), u) == nil)
 	local r = { name = "r", text = "r" }
@@ -895,6 +897,12 @@ do
 	check("the opened card's own header or text soon after is ignored", Route.second_tap(tap, "head", "7", 1200) == 7 and Route.second_tap(tap, "card", "7", 1200) == 7)
 	check("another card's header or text soon after an open is a step, not a jump", Route.second_tap(tap, "head", "9", 1200) == nil and Route.second_tap(tap, "card", "9", 1200) == nil and Route.second_tap(tap, "head", "70", 1200) == nil)
 	check("copy works immediately after opening", Route.second_tap(tap, "copy-text", "7", 1200) == nil)
+	check("the turn list works immediately on the card that just opened", Route.second_tap(tap, "hist-list", "7:8", 1200, 7) == nil)
+	check("a switch or close keeps the turn list guard", Route.second_tap(tap, "hist-list", "7:8", 1200, 9) == 7
+		and Route.second_tap({ pane = 7, at = 1000, closed = true }, "hist-list", "7:8", 1200, 7) == 7)
+	for _, act in { "hist-arrow", "hist-fold", "hist-side", "send", "interrupt" } do
+		check(act .. " stays guarded on the open card", Route.second_tap(tap, act, "7:8", 1200, 7) == 7)
+	end
 	local sent = { pane = 7, at = 1000 }
 	check("a stop 300 ms after the send that put it in the send slot does nothing", Route.stop_ignored(sent, 7, 1300))
 	check("a stop once the guard is over interrupts", not Route.stop_ignored(sent, 7, 1000 + Route.STOP_GUARD_MS))

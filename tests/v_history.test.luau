@@ -24,6 +24,14 @@ getfenv(V.new).tern = {
 	now = function() return clock end,
 	timer = function(ms, fn) table.insert(timers, { at = clock + ms, fn = fn }) end,
 }
+local function pass(wait)
+	clock += wait
+	local due = timers
+	timers = {}
+	for _, one in due do
+		if one.at <= clock then one.fn() else table.insert(timers, one) end
+	end
+end
 -- A Friday noon, far from a change of the clocks.
 local NOW = os.time({ year = 2026, month = 6, day = 12, hour = 12, min = 0, sec = 0 })
 
@@ -82,19 +90,14 @@ local function card(title: string, live: any, given: any?): Card
 		return self.draw()
 	end
 	-- A report of Tern's: the text's start is `top` over the box's.
-	function self.scroll(top, height, width)
-		local _, again = V.scrolled(self.ui, self.agent, { top = top, content = { h = height or 2000 }, view = { h = HIGH, w = width or 500 } }, "x." .. self.path .. "." .. self.body.p.key .. ".inner")
+	function self.scroll(top, height, width, high)
+		local _, again = V.scrolled(self.ui, self.agent, { top = top, content = { h = height or 2000 }, view = { h = high or HIGH, w = width or 500 } }, "x." .. self.path .. "." .. self.body.p.key .. ".inner")
 		if again then self.draw() end
 	end
 	-- Time goes on: the timers run, and the scroll that a join asked for is told.
 	function self.settle()
 		for _ = 1, 6 do
-			clock += 300
-			local due = timers
-			timers = {}
-			for _, one in due do
-				if one.at <= clock then one.fn() else table.insert(timers, one) end
-			end
+			pass(300)
 			local asked = #self.scrolls
 			if asked > 0 and self.scrolls[asked][3] == "line-down" then
 				table.clear(self.scrolls)
@@ -715,6 +718,110 @@ end
 
 -- Steps, the list, esc ---------------------------------------------------------------------------
 
+-- Keep the action the viewer saw, even as the host draws the next box.
+do
+	local function tap(c, button)
+		local act, value = string.match(Fake.act(button), "^([^=]+)=(.+)$")
+		local id = Fake.event_id(c.box, button, "main." .. c.path .. "." .. c.box.p.key)
+		return function(client)
+			V.act(act, value, nil, c.hands(), client, id)
+			return c.draw()
+		end
+	end
+	local function arrow(c, key, mid)
+		local turn = turns(began(c.body)[1])[1]
+		local hold = Fake.by_key(turn, if mid then "hr" else "hs")
+		return tap(c, Fake.by_key(hold, key))
+	end
+	local c = card("LEDGER", ledger)
+	c.draw()
+	c.act("hist-to", "7:8")
+	local st = c.ui.history.cards[7]
+	local up = arrow(c, "up")
+	up(11)
+	check("the first Up takes the turn named on the pill", st.at == 7)
+	up(11)
+	check("two Ups from turn eight reach six", st.at == 6)
+	up(11)
+	check("three Ups from turn eight reach five", st.at == 5)
+	for _ = 1, 4 do up(11) end
+	local key = c.body.p.key
+	check("Up stops at the first turn without replacing the box", st.at == 1 and up(11).p.key == key)
+
+	c.act("hist-to", "7:25")
+	local down = arrow(c, "down")
+	down(11)
+	check("Down goes to the next turn", st.at == 26)
+	key = down(11).p.key
+	check("two Downs reach the newest turn and stop there", st.from == 27 and down(11).p.key == key)
+
+	c.act("hist-to", "7:8")
+	up, down = arrow(c, "up"), arrow(c, "down")
+	up(11)
+	down(11)
+	check("Down on the old pill reverses the Up without skipping a turn", st.at == 8)
+	local mid = arrow(c, "up", true)
+	mid(11)
+	check("Up mid-turn goes to its own start", st.at == 8)
+	mid(11)
+	check("a second Up from mid-turn moves to the previous turn", st.at == 7)
+
+	c.act("hist-to", "7:8")
+	up = arrow(c, "up")
+	up(11)
+	c.scroll(1800, 6400)
+	up(11)
+	check("the step's placement report does not lose a tap", st.at == 6)
+	c.scroll(1600, 6400)
+	c.scroll(2000, 6400)
+	key = c.body.p.key
+	check("a drag ends the run and a late tap cannot move the reader", up(11).p.key == key and st.at == nil)
+	c.act("hist-to", "7:8")
+	up = arrow(c, "up")
+	key = up(11).p.key
+	c.scroll(0, 6400)
+	check("a flick to the top can arrive before the step's own report", up(11).p.key == key and st.top == 0)
+
+	c.act("hist-to", "7:8")
+	up = arrow(c, "up")
+	key = up(11).p.key
+	check("another client cannot extend the run or rebuild the same box", up(12).p.key == key and st.at == 7)
+	up(11)
+	check("a late tap from another client leaves the first client's run intact", st.at == 6)
+	c.act("hist-to", "7:7")
+	up = arrow(c, "up")
+	key = up(nil).p.key
+	check("an unknown client cannot chain taps", up(nil).p.key == key and st.at == 6)
+	up = arrow(c, "up")
+	up(11)
+	down = arrow(c, "down")
+	key = down(11).p.key
+	check("a tap on the new drawing retires the old pill", up(11).p.key == key and st.at == 6)
+
+	key = c.act("hist-to", "7:8").p.key
+	c.scroll(0, 6400)
+	c.act("hist-list", "7:8")
+	check("picking the same turn from the list after an early drag places it again",
+		c.act("hist-to", "7:8").p.key ~= key and st.at == 8 and st.land == false and not st.list)
+	c.act("hist-to", "7:4")
+	c.act("hist-to", "7:4")
+	check("legacy jumps still name an absolute turn", st.at == 4)
+	local mark = tap(c, Fake.by_class(c.box, "ar-hist-jump")[3])
+	key = mark(11).p.key
+	check("two taps on one drawing of a mark go to three only once", mark(11).p.key == key and st.at == 3)
+	c.scroll(0, 6400)
+	check("a fresh tap on the same mark after an early drag places it again", press_mark(c, 3).p.key ~= key and st.at == 3)
+
+	local a = card("ATLAS", atlas)
+	a.draw()
+	a.act("hist-to", "7:2")
+	down = arrow(a, "down")
+	down(11)
+	down(11)
+	key = a.body.p.key
+	check("Down steps through the newest turn to what came since, then stops", a.ui.history.cards[7].at == 3.5 and down(11).p.key == key)
+end
+
 do
 	local c = card("LEDGER", ledger)
 	c.draw()
@@ -886,6 +993,39 @@ do
 	c.draw()
 	check("a long session draws the turns near its end", #turns(c.settle()) == V.JOIN
 		and Fake.has_class(c.body, "has-earlier") and not Fake.has_class(c.body, "is-partial"))
+
+	local flick = card("LONG", c.live, source)
+	flick.draw()
+	local key = flick.settle().p.key
+	local initial = numbers(flick.body)
+	flick.scroll(5000, 9000, 350, 400)
+	check("a stop 5000 px from the top leaves the page alone", numbers(flick.settle()) == initial)
+	flick.scroll(2000, 9000, 350, 400)
+	flick.scroll(2700, 9000, 350, 400)
+	check("turning toward newer text before the join cancels it", numbers(flick.settle()) == initial)
+	flick.scroll(5000, 9000, 350, 400)
+	local pending = #timers
+	flick.scroll(2700, 9000, 350, 400)
+	flick.draw()
+	check("another draw while the page is due leaves one request", #timers == pending + 1)
+	pass(0)
+	local extended = numbers(flick.body)
+	check("at rest 2700 px from the top, the next tick adds one page above in the same box",
+		#turns(flick.body) == 2 * V.JOIN and string.sub(extended, -#initial) == initial and flick.body.p.key == key and #flick.scrolls == 0)
+	flick.scroll(3100, 9300, 350, 400)
+	check("after a 300 px prepend, moving 100 px toward newer text adds nothing above", numbers(flick.settle()) == extended)
+
+	local opening = card("LONG", c.live, source)
+	opening.draw()
+	pass(60)
+	opening.scroll(20, 2000, 350, 400)
+	opening.scroll(2700, 8000, 350, 400)
+	pass(0)
+	check("the first flick from the opening position already gets the longer lead", numbers(opening.body) == extended)
+	opening.scroll(2900, 8300, 350, 400)
+	pass(0)
+	check("a 100 px move back after a 300 px prepend still brings older text", #turns(opening.body) == 3 * V.JOIN)
+
 	-- The first three turns are here. A page of the next few is on
 	-- its way from another host when the first mark is pressed.
 	local far = table.clone(source)
@@ -1011,11 +1151,19 @@ do
 	check("scrolling back still brings in the whole large turn", has(many.settle(), "Reply 1"))
 	many.scroll(31200, 37500)
 	check("within a screen of the old page it stays in place", has(many.settle(), "Reply 1"))
-	many.scroll(34500, 37500)
+	many.scroll(34500, 37500, 350, 400)
 	local back = many.settle()
 	check("reading on releases the distant page without another jump", numbers(back) == "2 3 4 5 6" and back.p.key == recent.p.key and #many.scrolls == 0)
-	many.scroll(500, 6500)
-	check("scrolling back again can restore that page", has(many.settle(), "Reply 1"))
+	many.scroll(3500, 6500, 350, 400)
+	check("a stop at the same line after trimming leaves the page out", numbers(many.settle()) == numbers(back))
+	many.scroll(3600, 6500, 350, 400)
+	check("reading on inside the longer lead still leaves the page out", numbers(many.settle()) == numbers(back))
+	for _, top in { 3400, 2000, 1900, 1800, 1200 } do
+		many.scroll(top, 6500, 350, 400)
+		check("a drag back to " .. top .. " px cannot reload the tall page just trimmed", numbers(many.settle()) == numbers(back))
+	end
+	many.scroll(1100, 6500, 350, 400)
+	check("scrolling back within three screens restores that page", has(many.settle(), "Reply 1"))
 	press_mark(many, 6)
 	check("jumping to a prompt leaves the heavy page out of the scroller", numbers(many.settle()) == "2 3 4 5 6")
 	check("the heavy prompt keeps its mark and loads when tapped", has(began(press_mark(many, 1))[1], "Reply 1"))
@@ -1780,15 +1928,6 @@ do
 	again.draw()
 	check("until one comes", #again.lines == 2 and goal(again) == nil)
 	timers = {}
-	-- A step of the clock, with the timers that are due.
-	local function pass(wait)
-		clock += wait
-		local due = timers
-		timers = {}
-		for _, one in due do
-			if one.at <= clock then one.fn() else table.insert(timers, one) end
-		end
-	end
 	local lost = counted(card("LEDGER", ledger))
 	V.restore(lost.ui, saved)
 	lost.draw()

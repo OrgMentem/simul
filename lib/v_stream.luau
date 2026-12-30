@@ -311,7 +311,7 @@ local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, 
 	end
 	local row = U.el("button", {
 		key = "r",
-		class = "ar-s-call" .. (if item.failed then " is-failed" else "") .. (if isopen then " is-open" else "") .. (if live then " is-live" else ""),
+		class = "ar-s-call ar-press" .. (if item.failed then " is-failed" else "") .. (if isopen then " is-open" else "") .. (if live then " is-live" else ""),
 		actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
 	}, kids)
 	if not isopen then
@@ -393,7 +393,7 @@ local function messages_node(ui: C.Ui, pane: number, items: { C.StreamItem }, id
 	end
 	local row = U.el("button", {
 		key = "r",
-		class = "ar-s-call" .. (if failed == #items then " is-failed" else "") .. (if isopen then " is-open" else ""),
+		class = "ar-s-call ar-press" .. (if failed == #items then " is-failed" else "") .. (if isopen then " is-open" else ""),
 		actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
 	}, kids)
 	if not isopen then
@@ -431,7 +431,7 @@ local function think_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem)
 	end
 	local row = U.el("button", {
 		key = "r",
-		class = "ar-s-think" .. (if isopen then " is-open" else ""),
+		class = "ar-s-think ar-press" .. (if isopen then " is-open" else ""),
 		actions = { click = "stream-toggle=" .. tostring(pane) .. ":" .. id },
 	}, { U.text("ar-s-think-t", line, "t"), chev(isopen) })
 	return U.div("ar-s-thinkw", { row }, "i" .. tostring(i))
@@ -492,7 +492,7 @@ function Stream.fold(act: string, words: string, failed: number, inner: { any }?
 	end
 	table.insert(row, chev(inner ~= nil))
 	local fold: { any } = {
-		U.el("button", { key = "r", class = "ar-s-fold" .. (if inner ~= nil then " is-open" else ""), actions = { click = act } }, row),
+		U.el("button", { key = "r", class = "ar-s-fold ar-press" .. (if inner ~= nil then " is-open" else ""), actions = { click = act } }, row),
 	}
 	if inner ~= nil and #inner > 0 then table.insert(fold, U.div("ar-s-fold-in", inner, "in")) end
 	return U.div("ar-s-foldw", fold, key)
@@ -658,7 +658,7 @@ local function hub_row(ctx: C.ViewCtx, pane: number, key: string, time: string, 
 	end
 	local row = U.el(if extra ~= nil then "button" else "div", {
 		key = "r",
-		class = "ar-s-hub-row is-" .. state .. (if opened then " is-open" else ""),
+		class = "ar-s-hub-row is-" .. state .. (if extra ~= nil then " ar-press" else "") .. (if opened then " is-open" else ""),
 		actions = if extra ~= nil then { click = "stream-toggle=" .. tostring(pane) .. ":" .. id } else nil,
 	}, kids)
 	return U.div("ar-s-hub-w", { row, if opened then U.text("ar-s-hub-out", extra :: string, "out") else nil }, key)
@@ -771,7 +771,7 @@ local function pill(ctx: C.ViewCtx, detail: C.Detail, segs: { Segment }): any
 		end
 		table.insert(kids, U.el("button", {
 			key = "s-" .. s.id,
-			class = "ar-s-seg" .. (if on then " is-on" else ""),
+			class = "ar-s-seg ar-press" .. (if on then " is-on" else ""),
 			title = s.label,
 			actions = { click = "stream-pick=" .. tostring(detail.pane) .. ":" .. s.id },
 		}, inner))
@@ -817,7 +817,7 @@ local function hovercard(ctx: C.ViewCtx, detail: C.Detail, agent: C.Agent, kit: 
 		U.text("ar-s-hc-meta", meta or "", "meta"),
 		U.el("button", {
 			key = "x",
-			class = "ar-s-hc-x",
+			class = "ar-s-hc-x ar-press",
 			title = "Close",
 			actions = { click = "stream-pick=" .. tostring(detail.pane) .. ":" .. (id :: string) },
 		}, { U.icon("x") }),

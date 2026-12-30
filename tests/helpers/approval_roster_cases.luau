@@ -62,6 +62,25 @@ function Cases.run(R)
 		return out
 	end
 
+	do
+		local r = start(first, true)
+		r.settings.all_windows = true
+		r.list.window = "2"
+		Model.by_pane(r.list.agents, 101).window = "main"
+		local cx, opened = table.clone(H.cx), {}
+		function cx:open(url, opts)
+			local pane, remote = C.parse_act(url)
+			-- The next card can also wake the roster to read its text.
+			local record = r.outbox[#r.outbox]
+			if pane == r.pane and record and record.act == "answer" then
+				table.insert(opened, { key = opts and opts.window, remote = remote })
+			end
+		end
+		H.block.event(r, { ev = "action", act = "answer", value = "101:1:" .. first.key, id = "x", window = "3" }, cx)
+		check("a tap wakes the roster and the agent's owner, not the input window", #opened == 2
+			and opened[1].key == "2" and not opened[1].remote and opened[2].key == "" and opened[2].remote)
+	end
+
 	local roster = start(first, true)
 	tap(roster, "101:1:" .. first.key)
 	local sent = answers(roster)

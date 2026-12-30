@@ -1082,6 +1082,12 @@ function Cases.boundaries(R)
 	r,u=fresh(); u.open=102; u.view="agents"; r.frame.reveals={}
 	R.frame(r,{C.path_card("needs",102)},nil,"nearest")
 	check("hidden reveal keeps requested alignment",r.frame.reveals[1].align=="nearest")
+	r,u=fresh(); u.open=102; u.cursor.needs=102
+	act(r,"view-projects")
+	u.cursor.projects=101
+	act(r,"view-agents")
+	check("back from Projects reveals the visible cursor when Focus hides the open card",
+		u.open==102 and u.cursor.needs==101 and #r.frame.reveals==1 and r.frame.reveals[1].path==C.path_card("needs",101))
 	r,u=fresh(); u.open=101
 	local opened=#H.opened
 	act(r,"jump","102")
@@ -1258,8 +1264,36 @@ function Cases.boundaries(R)
 	local mixed=scene("Work")
 	mixed.agents[1].project="ledger-app"
 	r,u=fresh(mixed)
-	act(r,"dismiss-all","p:101,102:ledger-app")
-	check("project dismiss leaves hidden member",r.leaving_at[102]==nil and r.leaving_at[101]~=nil)
+	do
+		local before=#H.timers
+		act(r,"dismiss-all","p:101,102:ledger-app")
+		check("project dismiss leaves hidden member",r.leaving_at[102]==nil and r.leaving_at[101]~=nil)
+		for i=before+1,#H.timers do
+			if H.timers[i].ms==270 then H.timers[i].fn() end
+		end
+		local targets={}
+		for _,record in r.outbox do
+			if record.act=="dismiss" then table.insert(targets,record.pane) end
+		end
+		check("project dismiss sends only the visible target",#targets==1 and targets[1]==101)
+	end
+	do
+		r,u=fresh(scene(nil))
+		R.select(r,101)
+		local before=#H.timers
+		act(r,"dismiss","102")
+		R.adopt(r,scene("Work"),os.time())
+		H.block.view(r,H.cx)
+		check("Focus hides the card during its slide",not contains(R.ctx(r).list,102))
+		for i=before+1,#H.timers do
+			if H.timers[i].ms==270 then H.timers[i].fn() end
+		end
+		local sent=false
+		for _,record in r.outbox do
+			if record.act=="dismiss" and record.pane==102 then sent=true end
+		end
+		check("a change of Focus does not cancel a dismissal",sent)
+	end
 	r,u=fresh()
 	u.lane="idle"; u.cursor.idle=nil; u.open=nil
 	act(r,"tier-next")

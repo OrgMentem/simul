@@ -308,7 +308,7 @@ local function rewind_mark(ctx: C.ViewCtx, agent: C.Agent): any?
 		}, "t"),
 	}
 	if agent.rewound_undo == true then
-		table.insert(kids, U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane) .. ":" .. Rewound.key(back, agent.rewound_in)))
+		table.insert(kids, U.button("undo", "Undo", "rewind-undo=" .. tostring(agent.pane) .. ":" .. Rewound.key(back, agent.rewound_in), { class = "ar-press" }))
 	end
 	return U.el("div", { class = "ar-rewind", key = "rewind", title = "Undo it in omp's pane, or find the first version on omp's rewind page (Esc Esc)" }, kids)
 end
@@ -454,7 +454,7 @@ function Prompt.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, over: boole
 			-- has none (`resend_undo`).
 			local badge: { any } = { U.icon("history"), U.text("", "edited", "t") }
 			if agent.state ~= "working" and agent.resend_undo == true then
-				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo", title = "Go back to the first version" }))
+				table.insert(badge, U.button("undo", "Undo", "resend-undo=" .. tostring(agent.pane), { class = "ar-prompt-undo ar-press", title = "Go back to the first version" }))
 			end
 			table.insert(foot, U.el("span", { key = "edited", class = "ar-prompt-edited", title = "You edited and resent this message; omp keeps the first version. Find it on omp's rewind page (Esc Esc)" }, badge))
 		end

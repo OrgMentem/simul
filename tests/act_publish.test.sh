@@ -19,7 +19,10 @@ end
 LUA
 cat window.luau >> "$file"
 cat >> "$file" <<'LUA'
-return { act = function(cx, pane, change)
+return { receipts = function(list, verbs)
+	agents, active_verbs, Cross.listed = list, verbs, true
+	return act_for
+end, act = function(cx, pane, change)
 	act_for = function() change(); dirty = true end
 	Cross.act_now(cx, pane)
 end, publish = publish_rosters, set = function(list, rosters) agents = list; home_rosters = function() return rosters end end, dirty = function() return dirty end, pause = function(till) Cross.paused.await = till end, action = function(cx)
@@ -36,6 +39,88 @@ local function agent(pane)
 end
 local cx = { window_key = function() return "" end, session = { pane = function() return { pane = 1 } end, panes = function() return {} end, sessions = function() return {} end },
 	open = function() end, agents = { list = function() return {} end } }
+-- Run the real action loop with a delayed feed and a fresh window per timer.
+do
+	local C, Actions = native_require("./lib/contracts"), native_require("./lib/actions")
+	Actions.sha256 = native_require("./tests/helpers/fake_sha256")
+	local half = entry(P.tern)
+	local roster, target = 90, agent(2)
+	target.omp_session = "s2"
+	local key, out = C.ack_key(roster), C.out_key(roster)
+	local timers, feed, events = {}, {}, {}
+	local asks, reads, stores = 0, 0, 0
+	local timer, set = P.tern.timer, P.tern.kv.set
+	P.tern.timer = function(ms, fn) table.insert(timers, { at = clock + ms, fn = fn }) end
+	P.tern.kv.set = function(k, value)
+		if k == key then stores += 1 end
+		set(k, value)
+	end
+	local function window()
+		return { window_key = cx.window_key, session = {
+			pane = function(_, pane) return if pane == roster then { pane = roster } else nil end,
+			event = function(self, pane, ev)
+				if pane == roster and ev.act == C.WAKE_ACT then table.insert(events, { cx = self, at = clock, acks = P.store[key].acks }) end
+			end,
+		} }
+	end
+	local act = half.receipts({ target }, {
+		agent = function() return target end,
+		ask = function() asks += 1; return true end,
+		seen = function() end, delivery_error = function() return nil end,
+		receipts = function() reads += 1; return feed end,
+	})
+	local records = {}
+	P.store[out] = { schema = C.SCHEMA, gen = "b", block = roster, records = records }
+	local function send(text)
+		local id = "90.b." .. (#records + 1)
+		table.insert(records, { id = id, at = os.time(), gen = "b", act = "send", pane = 2,
+			identity = { pane = 2, cwd = target.cwd, state = "idle", since = 100 }, payload = { draft = id, text = text } })
+		return id
+	end
+	local function fire(now)
+		local t = table.remove(timers, 1)
+		clock = t.at
+		t.fn(now)
+	end
+	local began, first = clock, send("first")
+	act(window(), roster)
+	assert(#events == 2 and events[1].acks[first].status == "queued" and events[2].acks[first].status == "confirming",
+		"dispatch wakes before the receipt read, then a new outcome wakes again")
+	clock += 300
+	table.insert(feed, { at = os.time() + 0.3, fp = Actions.fingerprint("first"), state = "taken", via = "message" })
+	local second, fresh = send("second"), window()
+	fire(fresh)
+	assert(#events == 3 and events[3].cx == fresh.session and events[3].acks[first].status == "sent"
+		and events[3].at == began + 350, "the early receipt wakes the roster with proof")
+	assert(asks == 1 and not P.store[key].acks[second] and #timers == 0, "a receipt check never drains the outbox")
+	clock = began + 1000
+	act(window(), roster)
+	local before, wakes = stores, #events
+	fire(window())
+	assert(stores == before and #events == wakes and #timers == 0, "a missing receipt needs no repeated write or wake")
+	table.insert(feed, { at = feed[1].at + 1, fp = Actions.fingerprint("second"), state = "taken", via = "message" })
+	clock = began + 1500
+	act(window(), roster)
+	assert(asks == 2 and #events == wakes + 1 and events[#events].acks[second].status == "sent", "the regular check still wakes on later proof")
+	send("third")
+	act(window(), roster)
+	send("fourth")
+	act(window(), roster)
+	assert(asks == 4 and #timers == 1, "nearby sends share a single timer")
+	local prior, gone = reads, window()
+	wakes = #events
+	gone.session.pane = function() return nil end
+	fire(gone)
+	assert(reads == prior and #events == wakes, "a moved roster stops the early check")
+	send("fifth")
+	act(window(), roster)
+	prior, wakes = reads, #events
+	P.store[key] = nil
+	fire(window())
+	assert(reads == prior and #events == wakes, "a missing ack stops the early check")
+	P.tern.timer, P.tern.kv.set = timer, set
+	P.store[out] = nil
+end
 w.set({ agent(2), agent(3) }, { 1 })
 local summary = native_require("./lib/contracts").win_key("")
 local set = P.tern.kv.set

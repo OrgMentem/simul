@@ -159,102 +159,114 @@ html.tn-touch .ar-lane .ar-card:is(.cs-n2,.cs-n3) {
    that pass behind it. */
 .sf-region.sf-region {
 	& .ar-lane .ar-card.cs {
-		&.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
-			--_d: 1;
-			--_e: none;
+		&:is(.cs-roll-a,.cs-roll-b) {
+			&.cs-from-o0 {
+				--_d: 1;
+				--_e: none;
+			}
+			&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
+				--_d: 0.85;
+			}
+			&.cs-from-a1 {
+				--_e: translateY(4px) scale(0.955);
+			}
+			&.cs-from-a2 {
+				--_e: translateY(10px) scale(0.91);
+			}
+			&.cs-from-a3 {
+				--_e: translateY(18px) scale(0.87);
+			}
+			&.cs-from-b1 {
+				--_e: translateY(-4px) scale(0.955);
+			}
+			&.cs-from-b2 {
+				--_e: translateY(-10px) scale(0.91);
+			}
+			&.cs-from-b3 {
+				--_e: translateY(-18px) scale(0.87);
+			}
 		}
-		&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
-			--_d: 0.85;
-		}
-		&.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(4px) scale(0.955);
-		}
-		&.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(10px) scale(0.91);
-		}
-		&.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(18px) scale(0.87);
-		}
-		&.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-4px) scale(0.955);
-		}
-		&.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-10px) scale(0.91);
-		}
-		&.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-18px) scale(0.87);
-		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
-			animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
-			animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
+			&.cs-roll-a {
+				animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			}
+			&.cs-roll-b {
+				animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			}
 		}
 	}
 	& .ar-lane.is-idle .ar-card.cs {
-		&.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
-			--_d: 1;
-			--_e: none;
+		&:is(.cs-roll-a,.cs-roll-b) {
+			&.cs-from-o0 {
+				--_d: 1;
+				--_e: none;
+			}
+			&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
+				--_d: 0.85;
+			}
+			&.cs-from-a1 {
+				--_e: translateY(2px) scale(0.955);
+			}
+			&.cs-from-a2 {
+				--_e: translateY(5px) scale(0.91);
+			}
+			&.cs-from-a3 {
+				--_e: translateY(9px) scale(0.87);
+			}
+			&.cs-from-b1 {
+				--_e: translateY(-2px) scale(0.955);
+			}
+			&.cs-from-b2 {
+				--_e: translateY(-5px) scale(0.91);
+			}
+			&.cs-from-b3 {
+				--_e: translateY(-9px) scale(0.87);
+			}
 		}
-		&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
-			--_d: 0.85;
-		}
-		&.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(2px) scale(0.955);
-		}
-		&.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(5px) scale(0.91);
-		}
-		&.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(9px) scale(0.87);
-		}
-		&.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-2px) scale(0.955);
-		}
-		&.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-5px) scale(0.91);
-		}
-		&.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-9px) scale(0.87);
-		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
-			animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
-			animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
+			&.cs-roll-a {
+				animation: ar-c 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			}
+			&.cs-roll-b {
+				animation: ar-d 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			}
 		}
 	}
 	& .ar-pbox .cs {
-		&.cs-from-o0:is(.cs-roll-a,.cs-roll-b) {
-			--_d: 1;
-			--_e: none;
+		&:is(.cs-roll-a,.cs-roll-b) {
+			&.cs-from-o0 {
+				--_d: 1;
+				--_e: none;
+			}
+			&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
+				--_d: 0.85;
+			}
+			&.cs-from-a1 {
+				--_e: translateY(1px) scale(0.955);
+			}
+			&.cs-from-a2 {
+				--_e: translateY(3px) scale(0.91);
+			}
+			&.cs-from-a3 {
+				--_e: translateY(6px) scale(0.87);
+			}
+			&.cs-from-b1 {
+				--_e: translateY(-1px) scale(0.955);
+			}
+			&.cs-from-b2 {
+				--_e: translateY(-3px) scale(0.91);
+			}
+			&.cs-from-b3 {
+				--_e: translateY(-6px) scale(0.87);
+			}
 		}
-		&:is(.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3):is(.cs-roll-a,.cs-roll-b) {
-			--_d: 0.85;
-		}
-		&.cs-from-a1:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(1px) scale(0.955);
-		}
-		&.cs-from-a2:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(3px) scale(0.91);
-		}
-		&.cs-from-a3:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(6px) scale(0.87);
-		}
-		&.cs-from-b1:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-1px) scale(0.955);
-		}
-		&.cs-from-b2:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-3px) scale(0.91);
-		}
-		&.cs-from-b3:is(.cs-roll-a,.cs-roll-b) {
-			--_e: translateY(-6px) scale(0.87);
-		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-a {
-			animation: ar-e 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-		}
-		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3).cs-roll-b {
-			animation: ar-f 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+		&:is(.cs-from-o0,.cs-from-a1,.cs-from-a2,.cs-from-a3,.cs-from-b1,.cs-from-b2,.cs-from-b3) {
+			&.cs-roll-a {
+				animation: ar-e 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			}
+			&.cs-roll-b {
+				animation: ar-f 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+			}
 		}
 	}
 }

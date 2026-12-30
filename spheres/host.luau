@@ -439,7 +439,7 @@ local block = {
 		end
 		if ctx.page == "edit" and Mode.event(st, ev) then cx:render(); return end
 		if ctx.page == "kit" and not MoveView.owned_sheet(MoveView.owner(cx)) and Kit.event(Kit.get(ctx.ui), ev) then
-			cx:render(); cx:save(); return
+			return
 		end
 		if ev.ev ~= "action" or type(ev.act) ~= "string" then return end
 		if ctx.page == "edit" and ev.act == "sph:kit" and not MoveView.owned_sheet(MoveView.owner(cx)) then
@@ -528,7 +528,7 @@ local block = {
 			return true
 		end
 		if ctx.page == "kit" and Kit.key(Kit.get(ctx.ui), key, KitKeys.command(key)) then
-			cx:render(); cx:save(); return true
+			return true
 		end
 		if type(key) == "table" and not (st.sheet or st.find or st.draft or #st.picks > 0 or st.tour_drawn) and not key.ctrl and not key.alt and not key.meta then
 			if key.name == "2" then switch(ctx, st, "projects"); cx:render(); cx:save(); return true end

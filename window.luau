@@ -503,6 +503,9 @@ local Cross: {
 	-- Checks a roster's rewind on the card every 100 ms while it waits
 	-- (lib/rewind_card.luau).
 	rewind_fast: (cx: WindowCx, pane: number) -> (),
+	-- New sends sharing one early receipt check per roster.
+	receipt_soon: (pane: number, id: string) -> (),
+	receipt_wait: { [number]: { [string]: boolean } },
 	-- After an answer: reads that pane's dialog again until it changed, and
 	-- stores the rosters then (`chase_dialog`). By pane, the latest chase:
 	-- when (`tern.now()`) it stored a dialog, and `done` once it stopped.
@@ -572,6 +575,7 @@ local Cross: {
 	-- poll saw (`simul.asking`); nil before the first poll.
 	asking: { [number]: number }?,
 } = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, background_refused = {}, placed = 0, chased = {}, waiting = {} } :: any
+Cross.receipt_wait = {}
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
 Cross.MoveWindow = require("./lib/folder_move_window")
@@ -5932,10 +5936,10 @@ local function jump_agent(cx: WindowCx, pane: number, session: number?)
 	reveal(cx, pane, session or (if agent ~= nil then agent.session else nil))
 end
 
--- The jumps from the roster, and its action links: a roster that stored a new
--- record wakes its home window at once (lib/jump.luau, `Cross.act_now`).
-tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number)
-	Perf.call(perf, "link", Cross.act_now, cx, roster)
+-- A hint for an agent of another window goes through that window's
+-- All windows and roster checks, just like the regular action loop.
+tern.route.link(Jump.route(jump_agent, function(cx: WindowCx, roster: number, remote: boolean)
+	Perf.call(perf, "link", if remote then Cross.act_remote else Cross.act_now, cx, roster)
 end))
 tern.route.link(require("./lib/notes").route(function(): { any } return agents end, tern))
 tern.route.link(function(link, cx)
@@ -6428,20 +6432,45 @@ end
 -- When (`tern.now()`) each roster's receipts were last checked.
 local receipt_at: { [string]: number } = {}
 
--- Checks one pending send of a roster against its transcript when the receipt
--- timer is due, and stores the acks when they changed. Returns the acks as
--- they are now.
-local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ctx: any): Contracts.Acks
-	local ms = tern.now()
-	if ms - (receipt_at[key] or -math.huge) >= TIME.receipt_poll_ms then
+-- An early look neither waits for nor postpones the ordinary receipt step.
+local function tick_receipts(cx: WindowCx, key: string, acks: Contracts.Acks, ctx: any, early: { [string]: boolean }?): (Contracts.Acks, boolean)
+	if early == nil then
+		local ms = tern.now()
+		if ms - (receipt_at[key] or -math.huge) < TIME.receipt_poll_ms then return acks, false end
 		receipt_at[key] = ms
-		local ticked, changed = require("./lib/actions").tick(cx, acks, ctx)
-		if changed then
-			require("./lib/kv").set(tern, key, ticked)
-		end
-		return ticked
 	end
-	return acks
+	local ticked, changed, visible = require("./lib/actions").tick(cx, acks, ctx, early)
+	if changed then require("./lib/kv").set(tern, key, ticked) end
+	return ticked, visible
+end
+
+-- The feed normally has proof before the next action step. Read the key
+-- afresh: another step may already have settled or retired these sends.
+function Cross.receipt_soon(pane: number, id: string)
+	if Cross.paused.timer ~= nil then return end
+	local waiting = Cross.receipt_wait[pane]
+	if waiting ~= nil then
+		waiting[id] = true
+		return
+	end
+	local mine = { [id] = true }
+	tern.timer(TIME.receipt_early_ms, function(cx: WindowCx?)
+		Cross.receipt_wait[pane] = nil
+		if cx == nil or cx.session:pane(pane) == nil then return end
+		local key = Contracts.ack_key(pane)
+		local ok, acks = read_acks_at(key)
+		if not ok or acks == nil or acks.gen ~= OWNER or acks.window ~= Contracts.window_name(cx:window_key()) then return end
+		for send in mine do
+			local ack = acks.acks[send]
+			if ack ~= nil and ack.dispatch ~= nil and (ack.status == "queued" or ack.status == "confirming") then
+				local ticked, visible = tick_receipts(cx, key, acks, make_ctx(cx, pane), mine)
+				require("./lib/handoffs").note(key, ticked)
+				if visible then Cross.wake_roster(cx, pane) end
+				return
+			end
+		end
+	end)
+	Cross.receipt_wait[pane] = mine
 end
 
 -- The resumed sessions' messages that waited for omp when the plugin last
@@ -6579,6 +6608,7 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 		require("./lib/kv").set(tern, key, acks)
 	end
 	Perf.step(perf, "act dispatch")
+	local before = acks
 	acks, changed = Actions.dispatch(cx, acks, ctx, outbox_ids)
 	if changed then
 		wrote = true
@@ -6591,13 +6621,21 @@ local function act_for(cx: WindowCx, pane: number, remote: boolean?)
 		wrote = true
 		require("./lib/kv").set(tern, key, acks)
 	end
-	-- The roster takes its acks now, not at its next look.
-	if wrote and remote ~= true then
-		Cross.wake_roster(cx, pane)
-	end
+	-- A slow receipt read can exhaust the link budget. Wake for the acks
+	-- already stored before reading, then only for a new visible outcome.
+	if remote ~= true and wrote then Cross.wake_roster(cx, pane) end
 	Perf.step(perf, "act receipts")
-	acks = tick_receipts(cx, key, acks, ctx)
+	local visible
+	acks, visible = tick_receipts(cx, key, acks, ctx)
 	require("./lib/handoffs").note(key, acks)
+	if remote ~= true and visible then Cross.wake_roster(cx, pane) end
+	if remote ~= true and changed then
+		for id, ack in acks.acks do
+			if ack.dispatch ~= nil and (ack.status == "queued" or ack.status == "confirming") and before.acks[id].status == "sending" then
+				Cross.receipt_soon(pane, id)
+			end
+		end
+	end
 	-- A rewind on the card waits: check it soon.
 	if remote ~= true and require("./lib/rewind_card").pending(acks) then Cross.rewind_fast(cx, pane) end
 end
@@ -6877,10 +6915,8 @@ function Cross.rewind_fast(_cx: WindowCx, pane: number)
 	tern.timer(100, step)
 end
 
--- The block's action link (`Contracts.act_url`): the roster's new records are
--- handled now, not at the next action step. Only the roster's home window acts
--- (Tern hands the link to the windows of the roster's pane). A failure goes to
--- the caller; the action loop tries again within ACTION_MS.
+-- A home hint can still name the old window after a move. Only act here
+-- if the roster is still here. The action loop retries within ACTION_MS.
 function Cross.act_now(cx: WindowCx, pane: number)
 	if cx.session:pane(pane) == nil then
 		-- A closed or moved roster's form follows omp's drawing here.
@@ -6914,9 +6950,8 @@ function Cross.publish_act(_: nil, _err: string?, cx: WindowCx?)
 	if not ok then error(err, 0) end
 end
 
--- Another window's roster: its records that name agents here, now (an
--- answer that waited for this window's pane), as the action loop does
--- (`act_step`, with the `all_windows` setting).
+-- Another window's roster: handle only its records for agents here.
+-- The roster itself may have moved here since the hint or a held answer.
 function Cross.act_remote(cx: WindowCx, pane: number)
 	if cx.session:pane(pane) ~= nil then
 		Cross.act_now(cx, pane)

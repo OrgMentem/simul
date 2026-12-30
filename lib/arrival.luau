@@ -772,7 +772,7 @@ local function banner_nodes(ctx: C.ViewCtx, L: any, b: any, sd: string, aw: { mo
 	if b.armed then
 		table.insert(out, U.el("button", {
 			key = "hit-" .. sd .. stamp,
-			class = "ar-ld-hit is-" .. (if aw ~= nil then "aw" else sd),
+			class = "ar-ld-hit ar-armed is-" .. (if aw ~= nil then "aw" else sd),
 			title = "Open " .. title,
 			attrs = { ["aria-label"] = "Open " .. title },
 			-- An away banner opens the card in Needs you, from any view

@@ -189,7 +189,7 @@ local function history_nodes(ctx: C.ViewCtx, lane: C.Lane): { any }
 		end
 		local project = string.match(entry.cwd, "([^/]+)/*$") or ""
 		table.insert(out, U.el("div", { key = "h" .. tostring(i), class = "ar-card is-row is-closed" .. place }, {
-			Card.head_row({ key = "main", class = "ar-card-main is-row", title = "Resume this session", actions = { click = "resume=" .. entry.file } },
+			Card.head_row({ key = "main", class = "ar-card-main is-row ar-press", title = "Resume this session", actions = { click = "resume=" .. entry.file } },
 				U.text("ar-card-title", entry.title, "title"), nil, { U.el("span", { class = "ar-hist-icon" }, { U.icon("history") }) }, {
 					U.text("ar-card-project", project, "project"),
 					U.text("ar-card-time", Model.age(math.max(0, ctx.now - entry.at)), "time"),
@@ -247,12 +247,12 @@ local function lane_body(ctx: C.ViewCtx, list: C.List, lane: C.Lane, all: { C.Ag
 			local idle = Top.counts(list, Top.background(ctx, list), Top.background_more(ctx, list)).idle
 			if #list.agents == 0 and #Top.background(ctx, list) == 0 and hidden == 0 then
 				empty.p.icon, empty.p.title = "users", "No agents running"
-				empty.c = { U.button("new", "New agent", "sheet-new", { class = "is-primary" }) }
+				empty.c = { U.button("new", "New agent", "sheet-new", { class = "is-primary ar-press" }) }
 				if RecentClosed.has(ctx, "idle") then
-					table.insert(empty.c, U.button("resume", "Resume a closed session", "rc-show"))
+					table.insert(empty.c, U.button("resume", "Resume a closed session", "rc-show", { class = "ar-press" }))
 				end
 			elseif idle > 0 then
-				empty.c = { U.button("idle", idle .. " idle", "lane=idle", { class = "is-hist-narrow is-idle-go" }) }
+				empty.c = { U.button("idle", idle .. " idle", "lane=idle", { class = "is-hist-narrow is-idle-go ar-press" }) }
 			end
 		end
 		-- An `empty` node takes no class: a box carries the narrow screen's hide.
@@ -442,7 +442,7 @@ function Lanes.render(ctx: C.ViewCtx): any
 			title = if filtered then "No matching agents" elseif hidden > 0 then "No agents in the shown spheres" else "No agents running",
 			text = if filtered then "Change or clear Find" elseif hidden > 0 then Top.hidden_note(hidden) else nil,
 			variant = "center", grow = 1,
-		}, if not filtered and hidden == 0 then { U.button("new", "New agent", "sheet-new", { class = "is-primary" }) } else nil) }, "lanes", ctx.ui.search_open == true)
+		}, if not filtered and hidden == 0 then { U.button("new", "New agent", "sheet-new", { class = "is-primary ar-press" }) } else nil) }, "lanes", ctx.ui.search_open == true)
 	end
 	local desk_cols, desk_rows = C.desk(ctx.ui)
 	if layouts[ctx.ui] == nil and ctx.ui.open ~= nil and ctx.ui.view == "agents"

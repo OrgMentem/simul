@@ -75,6 +75,7 @@ return { run = function(R)
 	T.check("an acknowledged reply does not come back", roster.ui.drafts["101"] == nil
 		and roster.ui.drafts["104"].buf.text == "Try the narrow layout first.")
 	H.block.event(roster, { ev = "action", act = "clear", value = "104" }, roster.cx)
+	roster.cx.save() -- Tern saves by itself after each event.
 	T.check("a cleared reply does not come back", open_roster().ui.drafts["104"] == nil)
 
 	local start = { act = "start", id = "start", gen = other.ui.gen, at = now }

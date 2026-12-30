@@ -609,7 +609,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 		window = agent.window or (if roster.list ~= nil then roster.list.window else "main"),
 		session_id = agent.omp_session, session_file = agent.session_file, compaction_id = f.summary.id,
 		compaction = f.summary, message = text })
-	pcall(function() roster.cx:open(C.act_url(roster.pane)) end)
+	require("./jump").wake_window(roster, agent.window)
 	local started = tern.now()
 	local function look()
 		if s.held[pane] ~= pending then return end

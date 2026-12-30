@@ -1614,6 +1614,114 @@ local function inbox_takes(R)
 	Offer.reset()
 end
 
+-- Like the worker, draw after each action, before any timers run.
+local function lane_placement(R)
+	local C = require("../../lib/contracts")
+	local Carousel = require("../../lib/carousel")
+	local timers, frames, clock = H.timers, H.frames, H.clock
+	H.timers, H.frames = {}, {}
+	local r = R.init(H.cx, nil)
+	local list = list_with(nil)
+	R.adopt(r, list, os.time())
+	local function draw() H.block.view(r, H.cx) end
+	local function action(act, pane)
+		H.block.event(r, { ev = "action", act = act, value = if pane then tostring(pane) else nil }, H.cx)
+		draw()
+	end
+	local function placements(all)
+		local paths = {}
+		for _, ops in H.frames do
+			for _, op in ops do
+				if op[1] == "reveal" and (all or op[3] == "start") then table.insert(paths, op[2]) end
+			end
+		end
+		return table.concat(paths, ",")
+	end
+	local function run(ms)
+		local due = H.timers
+		H.timers = {}
+		for _, timer in due do
+			if timer.ms == ms then timer.fn() else table.insert(H.timers, timer) end
+		end
+	end
+	draw()
+	run(30)
+	table.clear(H.frames)
+	local a, b = C.path_card("needs", 101), C.path_card("needs", 104)
+	action("head", 101)
+	check("a step places the open card in its own draw", placements() == a, placements())
+	run(Carousel.MS + 20)
+	run(30)
+	check("a short roll sends no second placement", placements() == a, placements())
+
+	action("close-card")
+	table.clear(H.frames)
+	action("row-open", 101)
+	-- Timer-driven picks do not advance the input revision.
+	H.clock += 100
+	R.select(r, 104, "start")
+	draw()
+	H.clock += 100
+	R.select(r, 101, "start")
+	draw()
+	run(Carousel.MS + 20)
+	run(30)
+	check("returning to A cannot revive its first correction", placements() == a .. "," .. b .. "," .. a, placements())
+
+	table.clear(H.frames)
+	R.select(r, 101, "start")
+	draw()
+	R.select(r, 101, "start")
+	draw()
+	run(Carousel.MS + 20)
+	run(30)
+	check("two picks without a roll share only the newest correction", placements() == a .. "," .. a .. "," .. a, placements())
+
+	action("view-projects")
+	table.clear(H.frames)
+	action("row-open", 104)
+	run(30)
+	run(30)
+	check("a recent card from Projects skips the old card", placements() == b, placements())
+	table.clear(H.frames)
+	local swapped = copy(list)
+	swapped.agents[1].queue, swapped.agents[2].queue = 2, 1
+	R.adopt(r, swapped, os.time())
+	draw()
+	run(30)
+	check("swapping the headers above does not pull the lane back", placements() == "", placements())
+	local inserted = copy(swapped)
+	inserted.agents[4].queue = 0
+	R.adopt(r, inserted, os.time())
+	draw()
+	run(30)
+	run(30)
+	check("inserting a header above places the open card once", placements() == b, placements())
+
+	table.clear(H.frames)
+	H.block.resize(r, H.cx.cols, H.cx.rows, H.cx)
+	action("close-card")
+	run(30)
+	run(Carousel.MS + 20)
+	run(30)
+	check("closing the card drops its queued resize and correction", placements() == "", placements())
+
+	R.select(r, 101, "start")
+	action("head", 999)
+	check("a stale header tap keeps the pending placement", r.ui.open == 101 and placements() == a, placements())
+
+	local Search = require("../../lib/search")
+	require("../../lib/textedit").set(Search.buffer(r.ui), "migration")
+	R.refilter(r)
+	assert(not r.ui.search_open and r.filtered and not table.find(r.order.needs, 104))
+	table.clear(H.frames)
+	action("row-open", 104)
+	run(30)
+	run(30)
+	check("a recent card behind a kept filter gets the last reveal", r.ui.open == 104 and placements(true) == b, placements(true))
+	H.timers, H.frames, H.clock = timers, frames, clock
+end
+
 function Cases.run(R)
 	compaction(R)
 	folded(R)
@@ -1642,6 +1750,7 @@ function Cases.run(R)
 	two_closes(R)
 	working_sends(R)
 	inbox_takes(R)
+	lane_placement(R)
 end
 
 return Cases

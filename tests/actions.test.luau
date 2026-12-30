@@ -1061,8 +1061,11 @@ do
 		and waiting.dispatch.command.floor == NOW - 50, show(waiting))
 	check("handoff: an earlier run of the same text is not this send's", ack_of(tick(acks, ctx), id).status == "confirming")
 	table.insert(world.compactions[6], { fp = fp, asked = "handoff", at = NOW + 0.2, state = "running", started_at = NOW + 0.2 })
-	acks = tick(acks, ctx)
+	local changed, visible
+	acks, changed, visible = Actions.tick(nil, acks, ctx, { [id] = true })
 	local running = ack_of(acks, id)
+	check("handoff: the roster sees new progress in the same second", changed and visible and waiting.at == running.at
+		and C.ack_stamp(waiting) ~= C.ack_stamp(running), show(running))
 	check("handoff: omp's start moves the card (lib/handoffs.luau)", running.status == "confirming" and running.detail == Commands.HANDOFF_PROGRESS
 		and running.dispatch.command.run == NOW + 0.2, show(running))
 	world.compactions[6][2].state, world.compactions[6][2].done_at = "done", NOW + 20
@@ -2603,6 +2606,73 @@ do
 	check("repeat: omp taking the first sends only the first", ack_of(acks, "900.b1.1").status == "sent" and ack_of(acks, "900.b1.2").status == "queued", show(acks.acks))
 end
 
+-- One outbox batch crosses a decimal counter boundary. The first receipt
+-- belongs to the first verb omp received, not the first id alphabetically.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, "working") })
+	local steer = send_rec("900.b1.9", 5, "keep going", identity(5, "working"))
+	local follow = send_rec("900.b1.10", 5, "keep going", identity(5, "working"))
+	steer.payload.mode, follow.payload.mode = "steer", "follow_up"
+	local acks = cycle(box({ steer, follow }), nil, ctx)
+	local sent = {}
+	for _, call in world.calls do
+		if call.verb == "steer" or call.verb == "follow_up" then table.insert(sent, call.verb) end
+	end
+	settle(world, 5, "taken", "message")
+	acks = Actions.tick(nil, acks, ctx, { [follow.id] = true })
+	acks = tick(acks, ctx)
+	check("batch: the steer goes before the follow-up and owns the first receipt", table.concat(sent, ",") == "steer,follow_up"
+		and ack_of(acks, steer.id).status == "sent" and ack_of(acks, follow.id).status == "queued"
+		and ack_of(acks, follow.id).dispatch.receipt == world.sends[5][2].at, show(acks))
+end
+
+-- The same pane now has a new session. Its one receipt proves the new
+-- send, even when the previous session still has a send without proof.
+for _, old_first in { false, true } do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local ctx = make_ctx(world)
+	local old = send_rec("900.b1.1", 5, "keep going")
+	local current = send_rec("900.b1.2", 5, "keep going")
+	local acks = cycle(box({ old }), nil, ctx)
+	ctx.agents[1].omp_session = "s15"
+	acks = cycle(box({ old, current }), acks, ctx)
+	world.sends[15] = { { fp = Actions.fingerprint("keep going"), at = NOW + 0.2, state = "taken", via = "message" } }
+	local first = if old_first then old.id else current.id
+	acks = Actions.tick(nil, acks, ctx, { [first] = true })
+	acks = tick(acks, ctx)
+	check("repeat: the new session owns its receipt, old first " .. tostring(old_first),
+		ack_of(acks, current.id).status == "sent" and ack_of(acks, old.id).status == "confirming"
+		and ack_of(acks, old.id).dispatch.receipt == nil, show(acks))
+end
+
+-- A quick follow-up can get the next look before a steer of the same text.
+-- Both went before the feed writer published the steer's receipt.
+for _, both in { false, true } do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local ctx = make_ctx(world, { row(5, "working") })
+	local steer = send_rec("900.b1.9", 5, "keep going", identity(5, "working"))
+	local follow = send_rec("900.b1.10", 5, "keep going", identity(5, "working"))
+	steer.payload.mode, follow.payload.mode = "steer", "follow_up"
+	local acks = tick(cycle(box({ steer }), nil, ctx), ctx)
+	acks = cycle(box({ steer, follow }), acks, ctx)
+	local fp = Actions.fingerprint("keep going")
+	world.sends[5] = { { fp = fp, at = NOW + 0.1, state = "taken", via = "message" } }
+	if both then table.insert(world.sends[5], { fp = fp, at = NOW + 0.2, state = "held" }) end
+	acks = Actions.tick(nil, acks, ctx, { [steer.id] = true, [follow.id] = true })
+	local second = ack_of(acks, follow.id)
+	check("repeat: the follow-up cannot take the steer's receipt", second.status == (if both then "queued" else "confirming")
+		and second.dispatch.receipt == (if both then NOW + 0.2 else nil), show(second))
+	acks = tick(acks, ctx)
+	check("repeat: only the steer was taken", ack_of(acks, steer.id).status == "sent" and ack_of(acks, steer.id).dispatch.receipt == NOW + 0.1
+		and count(world, "steer") == 1 and count(world, "follow_up") == 1, show(acks))
+end
+
 -- The evidence goes (omp quits and its feed with it, an extension reload
 -- drops the claimed receipt): nothing says sent; the send stays as it was,
 -- and is unconfirmed once the receipts stay missing for the receipt wait.
@@ -3009,6 +3079,26 @@ do
 	world.sends[5][1].via = "message"
 	acks = tick(acks, ctx)
 	check("late words: its delivered message does, without a second send", ack_of(acks, id).status == "sent" and count(world, "ask") == 1, show(acks))
+end
+
+-- The feed can hold two sends through several looks in one clock second.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local one, two = "900.b1.1", "900.b1.2"
+	local acks = cycle(box({ send_rec(one, 5, "one"), send_rec(two, 6, "two") }), nil, ctx)
+	local early = { [one] = true, [two] = true }
+	local changed, visible
+	acks, changed, visible = Actions.tick(nil, acks, ctx)
+	check("early: store a held claim without waking", changed and not visible and ack_of(acks, one).dispatch.receipt ~= nil)
+	acks, changed, visible = Actions.tick(nil, acks, ctx, early)
+	check("early: the second send gets the next look", changed and not visible and ack_of(acks, two).dispatch.receipt ~= nil)
+	acks, changed, visible = Actions.tick(nil, acks, ctx)
+	check("early: unchanged proof needs no write", not changed and not visible and last_receipt_pane(world) == 5)
+	settle(world, 6, "taken", "message")
+	acks, changed, visible = Actions.tick(nil, acks, ctx)
+	check("early: proof wakes without replay", changed and visible and ack_of(acks, two).status == "sent" and count(world, "ask") == 2)
 end
 
 -- At most one receipt check per tick, the longest-waiting first.

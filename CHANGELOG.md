@@ -1,5 +1,19 @@
 # Simul and Spheres changelog
 
+## Changes in 0.508.0
+
+This version makes Simul smoother on an iPhone.
+
+- A message, an answer, a stop or a dismissal from the phone reaches the agent at once. Before, it could wait up to a second.
+- A tap shows its result sooner: Simul draws once for each tap, not twice.
+- Buttons react while your finger is on them: quick replies, Send, Stop, New agent, the turn arrows, the choices in sheets and questions, and more.
+- When you step to another card, it lands in its place. Before, it showed one header too low or too high for a moment, and a second correction could undo your own scroll.
+- Two quick taps on a turn arrow move two turns.
+- Older messages load earlier while you scroll up, so a flick seldom stops at a false top.
+- When you dismiss or snooze a card in Needs you, the next card opens at once. If the dismissal fails, the card comes back open. If the agent asks something new in that moment, the card stays.
+- A sent message loses its pending mark sooner after omp takes it.
+- After a reconnect, the phone no longer goes back to a pane you left. This had stopped working after a Tern update.
+
 ## Changes in 0.507.1
 
 - The box around the quota rings is only as wide as its rings.

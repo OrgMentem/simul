@@ -453,18 +453,22 @@ function Contracts.parse_jump(url: string): (number?, number?)
 	return tonumber(pane), if session ~= nil then tonumber(session) else nil
 end
 
--- The roster's wake-up after it stored a new outbox record: Tern hands this
--- link to the windows of the roster's pane (its home window), whose link route
--- handles the outbox at once (lib/jump.luau). The window's action loop still
--- looks every second, for a link a paused hook dropped.
-function Contracts.act_url(roster_pane: number): string
-	return "simul:act?roster=" .. tostring(roster_pane)
+-- A phone showing every window gets these hints too. Tern drops an
+-- unclaimed tern- link instead of asking the system to open it.
+function Contracts.act_url(roster_pane: number, remote: boolean?): string
+	local url = "tern-simul:act?roster=" .. tostring(roster_pane)
+	return if remote then url .. "&remote=1" else url
 end
 
--- The roster pane an action link names; nil for any other URL.
-function Contracts.parse_act(url: string): number?
-	local pane = string.match(url, "^simul:act%?roster=(%d+)$")
-	return if pane ~= nil then tonumber(pane) else nil
+-- The roster pane and whether this hint is for another window's agent.
+function Contracts.parse_act(url: string): (number?, boolean)
+	local pane = string.match(url, "^tern%-simul:act%?roster=(%d+)$")
+	if pane ~= nil then return tonumber(pane), false end
+	pane = string.match(url, "^tern%-simul:act%?roster=(%d+)&remote=1$")
+	if pane ~= nil then return tonumber(pane), true end
+	-- The window can reload before the block on a package change.
+	pane = string.match(url, "^simul:act%?roster=(%d+)$")
+	return if pane ~= nil then tonumber(pane) else nil, false
 end
 
 -- Limits ---------------------------------------------------------------------
@@ -609,6 +613,7 @@ Contracts.TIME = {
 	action_expiry_s = 600,
 	remote_making_s = 120, -- how long another window has to finish an action after its first `making` ack
 	receipt_poll_ms = 500,
+	receipt_early_ms = 350, -- one look after a send: the feed writer batches changes for 250 ms
 	settle_ms = 1000, -- a held text with no fresh feed waits this long at omp's prompt (roster.luau `send_stopped`)
 	feed_again_ms = 200, -- and reads a feed that says the turn still runs again after this
 	leave_ms = 200, -- the closed new-agent form slides down within this (new-agent.css `ar-a0`, 180 ms)
@@ -1880,6 +1885,11 @@ export type AnswerCheck = { pane: number, sig: string, at: number, since: number
 export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, resume_receipt: string?, rewind: any?, panes: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `panes`: the panes a restart left its agents in
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
+
+-- Progress can change twice in one second while a command stays confirming.
+function Contracts.ack_stamp(ack: Ack): string
+	return ack.status .. "@" .. tostring(ack.at) .. (if type(ack.detail) == "string" then ":" .. ack.detail else "")
+end
 
 -- Host facts per pane from the bounded transcript reader and the judge.
 export type TurnFacts = {

@@ -1093,8 +1093,7 @@ end
 -- close waiting for its undo time) no longer counts in its lane: the rail,
 -- the lane's count and the open card's place drop it at once, not when the
 -- next list moves it on (user, 2026-11-12: "drop held cards from the counts
--- too"). The open card still counts while it folds (a dismissal hands the
--- open card on only when the list moves it).
+-- too"). A card still open while it folds keeps its place in the count.
 local function settling(ctx: C.ViewCtx, pane: number): boolean
 	return ctx.leaving ~= nil and ctx.leaving[pane] == true and pane ~= ctx.ui.open
 end

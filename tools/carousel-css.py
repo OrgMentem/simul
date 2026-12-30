@@ -387,15 +387,18 @@ def rolls():
     for kind, stack, item, nudge in STACKS:
         scope = f"& {stack} {item}.cs"
         group = "line" if kind == "line" else "lane"
-        animations = [
-            rule(f"&.cs-from-o0{tags}", "--_d: 1;\n--_e: none;"),
-            rule(f"&:is({side_places}){tags}", f"--_d: {SIDE_OPACITY};"),
+        starts = [
+            rule("&.cs-from-o0", "--_d: 1;\n--_e: none;"),
+            rule(f"&:is({side_places})", f"--_d: {SIDE_OPACITY};"),
         ]
         for place in PLACES[1:]:
-            animations.append(rule(f"&.cs-from-{place}{tags}", f"--_e: {transform(place, nudge)};"))
-        for tag, frame in zip("ab", ROLL_FRAMES[group]):
-            animations.append(rule(f"&{places}.cs-roll-{tag}", f"animation: {frame} {EASE};"))
-        out.append(rule(scope, "\n".join(animations)))
+            starts.append(rule(f"&.cs-from-{place}", f"--_e: {transform(place, nudge)};"))
+        animations = [
+            rule(f"&.cs-roll-{tag}", f"animation: {frame} {EASE};")
+            for tag, frame in zip("ab", ROLL_FRAMES[group])
+        ]
+        out.append(rule(scope, rule(f"&{tags}", "\n".join(starts)) + "\n"
+                        + rule(f"&{places}", "\n".join(animations))))
         # Keep the speed overrides after all roll rules, at the same specificity.
         speeds.append(rule(scope, "\n".join(
             rule(f"&.cs-q{q}{tags}", f"animation-duration: {ms}ms;")

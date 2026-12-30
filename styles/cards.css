@@ -598,6 +598,17 @@ html.tn-phone .ar-app {
 		flex: none;
 		height: 14px;
 		gap: 0;
+		& .sf-mt-track {
+			position: absolute;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			min-width: 0;
+			border-radius: 0;
+		}
+		& .sf-mt-fill {
+			border-radius: 0;
+		}
 	}
 	& .ar-card > .sf-meter[data-role^='ar.context'] {
 		margin-bottom: 10px;
@@ -608,15 +619,6 @@ html.tn-phone .ar-app {
 	& .sf-meter.unknown[data-role^='ar.context'] {
 		height: 6px;
 	}
-	& .sf-meter[data-role^='ar.context'] .sf-mt-track,
-	& .sf-meter[data-role='ar.cache'] .sf-mt-track {
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		min-width: 0;
-		border-radius: 0;
-	}
 	& .sf-meter[data-role='ar.cache'] {
 		& .sf-mt-track {
 			bottom: auto;
@@ -626,10 +628,6 @@ html.tn-phone .ar-app {
 		& .sf-mt-fill {
 			background-color: color-mix(in srgb, var(--t1) 42%, transparent);
 		}
-	}
-	& .sf-meter[data-role^='ar.context'] .sf-mt-fill,
-	& .sf-meter[data-role='ar.cache'] .sf-mt-fill {
-		border-radius: 0;
 	}
 	& .ar-card-cache.is-expiring .sf-mt-fill {
 		background-color: var(--bad);
@@ -679,29 +677,28 @@ html.tn-phone .ar-app {
 			}
 		}
 	}
-	& .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
-	& .sf-meter[data-role^='ar.context'] .sf-mt-total,
-	& .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-	& .sf-meter[data-role='ar.cache'] .sf-mt-total {
-		position: absolute;
-		top: 0;
-		font: 500 10px/11px var(--mono);
-		color: var(--t1);
-		opacity: 0.45;
+	& .sf-meter[data-role^='ar.context'],
+	& .sf-meter[data-role='ar.cache'] {
+		& .sf-mt-lbl, & .sf-mt-total {
+			position: absolute;
+			top: 0;
+			font: 500 10px/11px var(--mono);
+			color: var(--t1);
+			opacity: 0.45;
+		}
+		& .sf-mt-lbl {
+			left: calc(12px + var(--sf-meter) * (100% - 56px));
+			width: 32px;
+			text-align: center;
+		}
+		& .sf-mt-total {
+			right: 12px;
+		}
 	}
-	& .sf-meter[data-role='ar.cache'] .sf-mt-lbl,
-	& .sf-meter[data-role='ar.cache'] .sf-mt-total {
-		top: 6px;
-	}
-	& .sf-meter[data-role^='ar.context'] .sf-mt-lbl,
-	& .sf-meter[data-role='ar.cache'] .sf-mt-lbl {
-		left: calc(12px + var(--sf-meter) * (100% - 56px));
-		width: 32px;
-		text-align: center;
-	}
-	& .sf-meter[data-role^='ar.context'] .sf-mt-total,
-	& .sf-meter[data-role='ar.cache'] .sf-mt-total {
-		right: 12px;
+	& .sf-meter[data-role='ar.cache'] {
+		& .sf-mt-lbl, & .sf-mt-total {
+			top: 6px;
+		}
 	}
 	& .sf-meter[data-role^='ar.context'][data-level='bad'] .sf-mt-lbl,
 	& .ar-card-cache.is-expiring .sf-mt-lbl {

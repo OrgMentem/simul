@@ -54,7 +54,8 @@ for _, view in { "agents", "projects" } do
 	local past = context({ view = view, cursor = {}, cursor_file = "/s/one.jsonl" })
 	add(view .. "/past", past)
 	local held = context({ view = view })
-	held.held = { ["101"] = {} }
+	held.held = { [101] = { title = "t", gen = 1 } }
+	held.undo = { pane = 101, title = "t", gen = 1, count = 1, age = 0, dial = { age = 0 } }
 	add(view .. "/undo", held)
 	add(view .. "/focus-rest", context({ view = view }), "focus-rest")
 	for _, panel in { false, true } do

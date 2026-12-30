@@ -184,7 +184,7 @@ local function undo_half(ctx: C.ViewCtx, toggle: any, id: string): any
 			if u.count > 1 then
 				table.insert(parts, U.text("ar-un-c", tostring(u.count), "n"))
 			end
-			half.p.class ..= " is-undo"
+			half.p.class ..= " is-undo ar-press"
 			half.p.title, half.p.attrs = label, { role = "button", ["aria-label"] = label }
 			half.p.actions = { click = "close-undo=" .. u.pane }
 			-- After the lit pill, which slides under it.
@@ -380,7 +380,7 @@ local function closed_chip(ctx: C.ViewCtx): any?
 		else "Show " .. n .. " closed sessions that match"
 	return U.keep_tap(U.el("button", {
 		key = "closed",
-		class = "ar-row-closed" .. (if closed.on then " is-lit" else ""),
+		class = "ar-row-closed ar-press" .. (if closed.on then " is-lit" else ""),
 		title = title,
 		attrs = { ["aria-label"] = (if closed.on then "Hide " else "Show ") .. n .. " closed sessions", ["aria-pressed"] = tostring(closed.on) },
 	}, {
@@ -402,9 +402,9 @@ local function find_pill(ctx: C.ViewCtx, open: boolean): any
 	local active = Search.active(ui)
 	local clear
 	if open and buf.text ~= "" then
-		clear = U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x"), "row-clear")
+		clear = U.keep_tap(U.ibutton("x", "x", "Clear the text", "row-clear", "ar-row-x ar-press"), "row-clear")
 	elseif not open and active then
-		clear = U.ibutton("x", "x", "Clear Find", "search-clear", "ar-row-x")
+		clear = U.ibutton("x", "x", "Clear Find", "search-clear", "ar-row-x ar-press")
 	end
 	return Nav.find({
 		text = buf.text, cursor = TextEdit.cursor16(buf), open = open, active = active,
@@ -429,7 +429,7 @@ local function plus(): any
 	table.insert(kids, Nav.field("", 0, "", true))
 	return U.el("button", {
 		key = "new",
-		class = "ar-row-btn ar-row-new",
+		class = "ar-row-btn ar-row-new ar-press",
 		title = "New agent (n)",
 		attrs = { ["aria-label"] = "New agent" },
 	}, kids)
@@ -451,7 +451,7 @@ local function plus_box(ctx: C.ViewCtx): any
 	end
 	table.insert(pill, U.el("span", { key = "drain" .. u.gen, class = "ar-un-drain" }))
 	return U.div("ar-row-plus", {
-		U.el("button", { key = "undo", class = "ar-un-pill", title = label, attrs = { ["aria-label"] = label }, actions = { click = "close-undo=" .. u.pane } }, pill),
+		U.el("button", { key = "undo", class = "ar-un-pill ar-press", title = label, attrs = { ["aria-label"] = label }, actions = { click = "close-undo=" .. u.pane } }, pill),
 		plus(),
 	}, "plus")
 end
@@ -466,7 +466,7 @@ local function new_row(sheet: C.Sheet): { any }
 	local kids: { any } = {
 		U.el("button", {
 			key = "back",
-			class = "ar-row-btn",
+			class = "ar-row-btn ar-press",
 			title = if naming then "Back to the projects (esc)" else "Close (esc)",
 			attrs = { ["aria-label"] = if naming then "Back to the projects" else "Close" },
 			actions = { click = if naming then "new-name-off" else "sheet-cancel" },
@@ -474,14 +474,14 @@ local function new_row(sheet: C.Sheet): { any }
 	}
 	local inner: { any } = { Nav.field(buf.text, TextEdit.cursor16(buf), if naming then (require("./spheres_editor").placeholder(sheet) or "Name the new project") else "Find a project", false) }
 	if not naming and buf.text ~= "" then
-		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "Clear the text", "new-filter-clear", "ar-row-x"), "new-filter-clear"))
+		table.insert(inner, U.keep_tap(U.ibutton("x", "x", "Clear the text", "new-filter-clear", "ar-row-x ar-press"), "new-filter-clear"))
 	end
 	table.insert(kids, U.div("ar-row-plus", { U.div("ar-row-find is-open" .. (if buf.text ~= "" then " is-active" else ""), inner, "new") }, "plus"))
 	if naming then
 		local named = NewFolder.resolve(buf.text, extra.root or NewFolder.DEFAULT_ROOT) ~= nil
 		table.insert(kids, U.keep_tap(U.el("button", {
 			key = "next",
-			class = "ar-row-btn" .. (if named then " is-on" else ""),
+			class = "ar-row-btn" .. (if named then " is-on ar-press" else ""),
 			title = require("./spheres_editor").next_title(sheet),
 			attrs = { ["aria-label"] = "Next" },
 			actions = { click = "new-next" },

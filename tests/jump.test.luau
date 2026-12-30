@@ -58,10 +58,13 @@ end
 
 do
 	local url = C.act_url(ROSTER)
-	local roster = C.parse_act(url)
-	check("an action link uses the Simul scheme", string.sub(url, 1, 10) == "simul:act?", url)
-	check("an action link names its roster pane exactly", roster == ROSTER, tostring(roster))
-	check("jump links and others are not action links", C.parse_act(C.jump_url(AGENT, nil)) == nil and C.parse_act("simul:act?roster=3x") == nil and C.parse_act("simul:jump?pane=3") == nil)
+	local roster, remote = C.parse_act(url)
+	check("an action link stays inside Tern", url == "tern-simul:act?roster=" .. ROSTER, url)
+	check("an action link names its home roster exactly", roster == ROSTER and not remote, tostring(roster))
+	local old, other = C.parse_act("simul:act?roster=3")
+	check("an old block can wake its home window during a reload", old == 3 and not other)
+	check("jump links and malformed hints are not action links", C.parse_act(C.jump_url(AGENT, nil)) == nil
+		and C.parse_act("simul:act?roster=3x") == nil and C.parse_act(url .. "x") == nil and C.parse_act(url .. "&remote=10") == nil)
 	check("an action link is not a jump link", C.parse_jump(C.act_url(ROSTER)) == nil)
 end
 
@@ -69,12 +72,16 @@ do
 	local acted, shown = {}, {}
 	local route = Jump.route(function(_cx, pane)
 		table.insert(shown, pane)
-	end, function(_cx, roster)
-		table.insert(acted, roster)
+	end, function(_cx, roster, remote)
+		table.insert(acted, { pane = roster, remote = remote })
 	end)
 	local cx = window()
 	local answer = route({ url = C.act_url(ROSTER), pane = ROSTER }, cx)
-	check("the home window acts on the roster's outbox at once and claims the link", answer ~= nil and answer.handled == true and #acted == 1 and acted[1] == ROSTER and #shown == 0)
+	check("the home window acts on the roster's outbox at once and claims the link", answer ~= nil and answer.handled == true
+		and #acted == 1 and acted[1].pane == ROSTER and not acted[1].remote and #shown == 0)
+	local away = route({ url = C.act_url(ROSTER, true), pane = AGENT }, cx)
+	check("another owner gets the remote hint for the roster, not its focused pane", away ~= nil and away.handled
+		and #acted == 2 and acted[2].pane == ROSTER and acted[2].remote and #shown == 0)
 	local failing = Jump.route(function() end, function()
 		error("cannot read the actions", 0)
 	end)
@@ -83,7 +90,23 @@ do
 	check("an action that fails stays claimed and toasts nothing: the action loop tries again", claimed ~= nil and claimed.handled == true and #quiet.toasts == 0)
 	local phone = Jump.route(function() end)
 	local dropped = phone({ url = C.act_url(ROSTER), pane = ROSTER }, window())
-	check("a window that handles no outbox (the phone) claims an action link and drops it, so Tern opens nothing", dropped ~= nil and dropped.handled == true)
+	local other = phone({ url = C.act_url(ROSTER, true) }, window())
+	check("the phone claims both hints without opening anything", dropped ~= nil and dropped.handled and other ~= nil and other.handled)
+end
+
+do
+	local opened = {}
+	local cx = window()
+	function cx:open(url, opts) table.insert(opened, { url = url, opts = opts }) end
+	local roster = { pane = ROSTER, cx = cx }
+	Jump.wake_window(roster)
+	roster.list = {}
+	Jump.wake_window(roster)
+	check("without a list or a window the wake follows Tern's default route", #opened == 2
+		and opened[1].url == C.act_url(ROSTER) and opened[1].opts == nil and opened[2].opts == nil)
+	roster.list.window = "main"
+	Jump.wake_window(roster, "main")
+	check("the main window gets one explicit empty key even when the record names it", #opened == 3 and opened[3].opts.window == "")
 end
 
 do
@@ -126,6 +149,9 @@ do
 	check("only that window and pane lose the repeated jump", #a.runs == 2 and string.find(a.runs[2], "/tools/clear-reveal.ts 2 " .. tostring(AGENT) .. " ", 1, true) ~= nil)
 	a, said = follow({ cli = CLI, cleanup_failed = true })
 	check("cleanup failure warns but the pane opened", #a.warnings == 1 and #said == 0)
+	local old = { status = 0, stdout = "unsupported\n", stderr = "" }
+	local first, second = follow({ cli = CLI, result = old }), follow({ cli = CLI, result = old })
+	check("a Tern that the cleanup does not know is logged once", #first.warnings == 1 and #second.warnings == 0)
 	a, said = follow({ cli = CLI, result = { status = 1, stderr = "tern focus: block 5 is in no tab\nmore" } })
 	check("a refused jump leaves the layout alone", #a.runs == 1)
 	check("Tern's refusal is said, in its first line", #said == 1 and said[1] == "block 5 is in no tab")

@@ -183,15 +183,51 @@ end
 -- A list update: the cards above the open one ------------------------------------------------
 do
 	local orders = { needs = { 4, 7, 9 }, working = { 2, 3 } }
-	check("the cards above the open one, joined", Carousel.above(9, orders) == "4,7")
-	check("the first card has nothing above", Carousel.above(4, orders) == "" and Carousel.above(2, orders) == "")
-	check("no open card, or one no lane holds: nil", Carousel.above(nil, orders) == nil and Carousel.above(5, orders) == nil)
 	local came = { needs = { 1, 4, 7, 9 }, working = { 2, 3 } }
 	local moved = { needs = { 7, 4, 9 }, working = { 2, 3 } }
 	local below = { needs = { 4, 7, 9, 12 }, working = { 2, 3 } }
-	check("a card that came above changes it", Carousel.above(9, came) ~= Carousel.above(9, orders))
-	check("cards that swapped above change it", Carousel.above(9, moved) ~= Carousel.above(9, orders))
-	check("a card that came below does not", Carousel.above(9, below) == Carousel.above(9, orders))
+	check("a card came above", Carousel.shifted(9, orders, came))
+	check("a card left above", Carousel.shifted(9, came, orders))
+	check("a swap of equal headers keeps the open card in place", not Carousel.shifted(9, orders, moved))
+	check("a changed member at the same index counts", Carousel.shifted(9, orders, { needs = { 1, 7, 9 } }))
+	check("a new lane with the same slots counts", Carousel.shifted(9, orders, { working = { 4, 7, 9 } }))
+	check("a new last edge counts", Carousel.shifted(9, orders, below))
+	check("a change below with the same edge does not", not Carousel.shifted(7, orders, below))
+	check("a fold above counts", Carousel.shifted(9, orders, orders, nil, nil, nil, { [7] = true }))
+	check("a folded header leaving the list takes no second slot", not Carousel.shifted(9, came, orders, nil, nil, { [1] = true }))
+	check("a hidden header coming back needs its slot", Carousel.shifted(9, came, came, nil, nil, { [1] = true }))
+	check("only visible headers count in a swap", not Carousel.shifted(9, came, moved, nil, nil, { [1] = true }))
+	check("a different visible header counts even at the same slot", Carousel.shifted(9, orders, orders, nil, nil, { [4] = true }, { [7] = true }))
+	local rows = { agents = { { pane = 4, lane = "needs", state = "parked" } } }
+	check("a parked row swapped with a header changes the slots", Carousel.shifted(9, orders, moved, rows, rows))
+	check("a reload with no old lane places even the first card", Carousel.shifted(4, {}, orders))
+end
+
+do
+	local order = { 1, 2, 3, 4, 5, 6, 7, 8 }
+	check("a roll through the middle leaves a lane drag alone", not Carousel.correct(order, 4, {}))
+	check("a long lane still gets its end correction", Carousel.correct(order, 7, {}) and Carousel.correct(order, 8, {}))
+	check("an open without a roll gets its correction", Carousel.correct(order, 4, nil))
+end
+
+-- A page or a covered draw has no card. Only the roster that actually
+-- drew the card can send its placement, and only once.
+do
+	local state, other = Carousel.new(), Carousel.new()
+	local ctx, frame = context(101), { reveals = {} }
+	local path = C.path_card("needs", 101)
+	Carousel.request(state, ctx.ui, frame.reveals, { path = path, align = "start" }, true)
+	local sent = {}
+	local cx = { frame = function(_, ops) table.insert(sent, ops[1][2]) end }
+	Carousel.decorate(state, ctx, 0)
+	Carousel.drawn(state, ctx, cx, frame)
+	Lanes.render(ctx)
+	Carousel.drawn(other, ctx, cx, frame)
+	check("neither the covered render nor another roster sends it", #sent == 0)
+	local ok = pcall(Carousel.drawn, state, ctx, { frame = function() error("frame failed") end }, frame)
+	Carousel.drawn(state, ctx, cx, frame)
+	Carousel.drawn(state, ctx, cx, frame)
+	check("only a successful frame consumes the placement", not ok and #sent == 1 and sent[1] == path)
 end
 
 -- The reveal's alignment ---------------------------------------------------------------------

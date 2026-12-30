@@ -237,7 +237,13 @@ return { run = function(R)
 		local lead = start(R, crews, 108, "needs", false, worker_hidden)
 		assert(by(lead.list, 108).lane == "needs" and by(R.ctx(lead).list, 108).lane == "idle")
 		local path = C.path_card("idle", 108)
-		table.clear(lead.frame.reveals)
+		-- A resize before the first draw uses that draw's placement.
+		table.clear(H.frames)
+		H.block.resize(lead, H.cx.cols, H.cx.rows, H.cx)
+		H.block.view(lead, H.cx)
+		local paths = revealed()
+		assert(#paths == 1 and paths[1] == path, "resize keeps the pending Idle placement")
+		-- Once the card has drawn, a resize queues its own recovery.
 		H.block.resize(lead, H.cx.cols, H.cx.rows, H.cx)
 		local reveal = lead.frame.reveals[1]
 		assert(reveal and reveal.path == path and reveal.align == "start", "resize places the visible Idle card")

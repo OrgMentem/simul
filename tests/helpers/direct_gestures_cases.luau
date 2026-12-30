@@ -48,6 +48,195 @@ function Cases.run(R)
 		return n
 	end
 
+	-- The next card rolls into its final place without a departing header.
+	-- A card without a handoff still slides before the window moves it.
+	do
+		local C = require("../../lib/contracts")
+		local Fake = require("./fake_ui")
+		local function opened(change)
+			local r = fresh(function(list)
+				local a = Model.by_pane(list.agents, 101)
+				a.cache.deadline = os.time() + 900
+				if change then change(a, list) end
+			end)
+			r.ui.view = "agents"
+			R.select(r, 101)
+			return r
+		end
+		local function tap(r, act)
+			H.block.event(r, { ev = "action", act = act, value = "101" }, H.cx)
+		end
+		local function slide(r, act)
+			R.select(r, 104)
+			local before, pending = #H.timers, count(r, "dismiss")
+			tap(r, act)
+			tap(r, act)
+			check(act .. " on a closed card waits for its slide", r.ui.open == 104
+				and r.leaving_at[101] ~= nil and count(r, "dismiss") == pending)
+			return function()
+				H.clock += 270
+				for i = before + 1, #H.timers do
+					if H.timers[i].ms == 270 then H.timers[i].fn() end
+				end
+			end
+		end
+		for _, act in { "dismiss", "snooze" } do
+			local r = opened()
+			H.block.view(r, H.cx)
+			tap(r, act)
+			tap(r, act)
+			local record = last(r, "dismiss")
+			local main = H.block.view(r, H.cx).main
+			local lane = assert(Fake.by_key(Fake.by_key(main, "lanes"), "needs"))
+			check(act .. " hands on without drawing the old header", r.ui.open == 104
+				and Fake.by_key(lane, "a101") == nil and Fake.has_class(Fake.by_key(lane, "a104"), "is-open"))
+			check(act .. " drops the card from the count and rail without offering Undo",
+				Fake.text(Fake.by_key(lane, "n")) == "3" and Fake.by_key(lane, "s101") == nil
+				and Fake.by_key(lane, "s104") ~= nil and Fake.by_key(main, "undo") == nil)
+			check(act .. " twice sends just the original card", count(r, "dismiss") == 1 and record.pane == 101
+				and record.payload.mode == (if act == "snooze" then "snooze" else nil)
+				and record.payload.since == Model.by_pane(r.list.agents, 101).since)
+			R.absorb(r, record.id, { status = "refused", detail = "session changed" })
+			main = H.block.view(r, H.cx).main
+			check("refused " .. act .. " reopens a usable card with the reason", r.ui.open == 101 and r.leaving_at[101] == nil
+				and Fake.has_class(Fake.by_key(main, "a101"), "is-open")
+				and r.ui.notice.text == "Not done: session changed")
+			tap(r, act)
+			check("the restored card can be dismissed again", r.ui.open == 104 and r.leaving_at[101] ~= nil)
+		end
+		local r = opened()
+		R.select(r, 102)
+		H.block.view(r, H.cx)
+		H.block.event(r, { ev = "action", act = "dismiss", value = "102" }, H.cx)
+		local main = H.block.view(r, H.cx).main
+		check("the second card rolls straight into the first slot", r.ui.open == 101 and Fake.by_key(main, "a102") == nil
+			and Fake.has_class(Fake.by_key(main, "a101"), "is-first") and Fake.by_key(main, "lanes").p.transition == nil)
+		r = opened()
+		tap(r, "dismiss")
+		local draft = Reply.draft(r.ui, Model.by_pane(r.list.agents, 104), os.time())
+		TextEdit.set(draft.buf, "Keep typing")
+		R.absorb(r, last(r, "dismiss").id, { status = "failed", detail = "unavailable" })
+		check("a failed dismissal leaves typing on the next card alone", r.ui.open == 104
+			and r.leaving_at[101] == nil and Reply.typed(draft) == "Keep typing")
+
+		local function fill(r)
+			for i = #r.outbox + 1, C.LIMIT.out_records do
+				table.insert(r.outbox, { id = "busy" .. i, gen = r.ui.gen, act = "read", pane = 109, at = os.time() })
+			end
+		end
+		for _, cause in { "stale", "full" } do
+			r = opened()
+			if cause == "stale" then r.list.at = 0 else fill(r) end
+			tap(r, "dismiss")
+			check(cause .. " at the tap does not fold", r.ui.open == 101 and r.leaving_at[101] == nil and r.ui.notice ~= nil)
+		end
+		r = opened()
+		local finish = slide(r, "dismiss")
+		fill(r)
+		finish()
+		check("a full outbox after the tap restores the closed card", r.ui.open == 104 and r.leaving_at[101] == nil
+			and r.ui.notice.text == "Busy, try again" and count(r, "dismiss") == 0)
+
+		local function asking(a)
+			a.state, a.reason = "working", { kind = "midturn", source = "signal", at = os.time() - 5 }
+		end
+		r = opened(asking)
+		tap(r, "snooze")
+		check("a mid-turn request cannot be snoozed", r.ui.open == 101 and r.leaving_at[101] == nil and count(r, "dismiss") == 0)
+		finish = slide(r, "dismiss")
+		local newer = copy(r.list)
+		Model.by_pane(newer.agents, 101).reason.at += 1
+		R.adopt(r, newer, os.time())
+		finish()
+		check("the slide cannot dismiss a newer request", count(r, "dismiss") == 0 and r.leaving_at[101] == nil)
+		r = opened()
+		finish = slide(r, "dismiss")
+		newer = copy(r.list)
+		Model.by_pane(newer.agents, 101).session += 1
+		R.adopt(r, newer, os.time())
+		finish()
+		check("the slide cannot dismiss another session", count(r, "dismiss") == 0 and r.leaving_at[101] == nil)
+
+		r = opened(asking)
+		tap(r, "dismiss")
+		local sent = last(r, "dismiss")
+		check("a mid-turn dismissal names the request", sent.payload.mode == "request" and sent.payload.at == Model.by_pane(r.list.agents, 101).reason.at)
+		newer = copy(r.list)
+		Model.by_pane(newer.agents, 101).reason.at += 1
+		R.adopt(r, newer, os.time())
+		check("a later request shows before the first receipt",
+			Fake.by_key(H.block.view(r, H.cx).main, "a101") ~= nil and r.leaving_at[101] == nil)
+		R.select(r, 101)
+		tap(r, "dismiss")
+		R.absorb(r, sent.id, { status = "refused", detail = "old request" })
+		check("a late refusal does not undo the next dismissal", r.ui.open == 104 and r.leaving_at[101] ~= nil)
+
+		r = opened()
+		R.send(r, 101, "Check the migration")
+		local old = last(r, "send")
+		local working = copy(r.list)
+		local a = Model.by_pane(working.agents, 101)
+		a.lane, a.state = "working", "working"
+		local back = copy(r.list)
+		Model.by_pane(back.agents, 101).since += 1
+		R.adopt(r, working, os.time())
+		H.block.view(r, H.cx)
+		R.adopt(r, back, os.time())
+		R.select(r, 101)
+		finish = slide(r, "dismiss")
+		R.absorb(r, old.id, { status = "failed", detail = "old reply" })
+		finish()
+		check("an old send cannot cancel the new dismissal", r.ui.open == 104 and r.leaving_at[101] ~= nil and count(r, "dismiss") == 1)
+
+		r = opened()
+		R.perform(r, "view-projects")
+		r.ui.cursor.projects, r.ui.cursor_file = 101, nil
+		local before = #H.timers
+		R.perform(r, "dismiss", "101")
+		R.perform(r, "sheet-close", "101")
+		check("a project line can close during a dismissal", require("../../lib/close_undo").held(r, 101))
+		H.block.view(r, H.cx)
+		R.perform(r, "close-undo", "101")
+		H.block.view(r, H.cx)
+		H.clock += 270
+		for i = before + 1, #H.timers do
+			if H.timers[i].ms == 270 then H.timers[i].fn() end
+		end
+		check("undo takes back only the close, not the dismissal", count(r, "close") == 0
+			and not require("../../lib/close_undo").held(r, 101) and count(r, "dismiss") == 1 and last(r, "dismiss").pane == 101)
+
+		r = opened()
+		tap(r, "dismiss")
+		R.absorb(r, last(r, "dismiss").id, { status = "done" })
+		check("done keeps the card hidden until the list moves", Fake.by_key(H.block.view(r, H.cx).main, "a101") == nil)
+		H.clock += 4100
+		check("done without a move cannot hide a card forever",
+			Fake.by_key(H.block.view(r, H.cx).main, "a101") ~= nil and r.leaving_at[101] == nil)
+
+		r = opened()
+		R.select(r, 108)
+		R.perform(r, "dismiss", "108")
+		check("an idle card still sends without folding", last(r, "dismiss").pane == 108 and r.ui.open == 108 and r.leaving_at[108] == nil)
+
+		r = opened(function(lead, list)
+			local worker = Model.by_pane(list.agents, 103)
+			worker.cache.deadline = os.time() - 60
+			lead.crew, worker.crew, worker.hidden_in_crew = 101, 101, true
+			list.crews = { { root = 101, members = { 101, 103 }, needs = { 101, 103 }, lane = "needs", edges = {} } }
+		end)
+		tap(r, "snooze")
+		local snoozes = {}
+		for _, record in r.outbox do
+			if record.act == "dismiss" then table.insert(snoozes, record) end
+		end
+		check("a crew snooze keeps the card open", r.ui.open == 101 and r.leaving_at[101] == nil, tostring(r.ui.open))
+		check("a crew snooze takes the warm lead before the cold worker", #snoozes == 2
+			and snoozes[1].pane == 101 and snoozes[2].pane == 103)
+		local first, second = snoozes[1].payload, snoozes[2].payload
+		check("both snoozes name one group", first.mode == "crew-snooze" and second.mode == first.mode
+			and first.group ~= nil and first.group == second.group)
+	end
+
 	-- Deliver what the button actually drew, not a reconstructed list index.
 	do
 		local Fake = require("./fake_ui")

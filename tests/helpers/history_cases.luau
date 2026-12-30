@@ -95,7 +95,9 @@ function Cases.run(R)
 		return if card ~= nil then Fake.text(card) else ""
 	end
 	local function has(words) return string.find(text(), words, 1, true) ~= nil end
-	local function act(name, value, id) H.block.event(roster, { ev = "action", act = name, value = value, id = id or "main.app" }, H.cx) end
+	-- Tern draws once by itself after each event.
+	local function fire(ev) H.block.event(roster, ev, H.cx); draw() end
+	local function act(name, value, id) fire({ ev = "action", act = name, value = value, id = id or "main.app" }) end
 	local function glides()
 		return Fake.by_key(draw(), "lanes").p.transition == "layout"
 	end
@@ -111,7 +113,7 @@ function Cases.run(R)
 			-- Tern tells that the text moved by the line a join asked for.
 			local box = ui.history ~= nil and ui.history.cards[101] or nil
 			if box ~= nil and box.room ~= nil then
-				H.block.event(roster, { ev = "scroll", id = C.path_card("needs", 101) .. "." .. box.box .. ".inner", value = { top = 20, content = { h = 2000 }, view = { h = 300 } } }, H.cx)
+				fire({ ev = "scroll", id = C.path_card("needs", 101) .. "." .. box.box .. ".inner", value = { top = 20, content = { h = 2000 }, view = { h = 300 } } })
 				joined = not glides()
 			end
 		end

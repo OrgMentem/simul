@@ -266,6 +266,11 @@ applies it without asking. If the pick then costs more than 1.5 times what it
 did, the send asks again. A new summary or a reload clears it. If a restore
 fails, the send stops, the draft stays and the card says why.
 
+A step such as **Snapcompact** runs before your message goes. The card leaves
+**Needs you** when the step starts, as at any reply, and the next card opens.
+If the step or the message fails, the card comes back with the reason, and
+your message stays in the field.
+
 When a send waits on the choice, a button takes the verdict's choice and
 sends. `⏎` in the reply field does the same; a tap outside, `esc` or a draft
 edit cancels the send and keeps the draft. So does an image, a long paste or a
@@ -313,7 +318,8 @@ only when your own idle order puts it first.
 
 A pick other than omp's default holds your next send: Simul runs the pick's
 command, cancels omp's own compaction for that send, then sends the message.
-The pick serves one send in that session. If the command fails, the message
+The pick serves one send in that session. The card leaves **Needs you** when
+the command starts. If the command fails, the card comes back and the message
 stays in the field. A pick of omp's default clears the pick.
 [Known limits](../reference/limits.md#cache-compaction-and-cold-returns)
 covers how far to trust prices and fit estimates.

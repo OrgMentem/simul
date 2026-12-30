@@ -56,6 +56,9 @@ recommendations, compaction and when a cold-return plan clears.
 - Smolscan and Spotlight picked in **Before your message** run as `/compact`
   commands before your message is sent, so they may not use your message to
   choose what to keep.
+- When a step such as Snapcompact runs before your message, only the Simul
+  block that you sent from folds the card. The bar and Simul in another Tern
+  window count the agent in **Needs you** until the message goes.
 - **Send as is** and a pick other than omp's default cancel omp's own
   compaction for that send by its composer chip. An omp without the chip
   (before 19.5) compacts anyway. If the cancel fails, Simul shows **Not done**

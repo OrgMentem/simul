@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.509.1
+
+- When a compaction or a restore runs before your message, the card leaves **Needs you** as soon as you send, as at any other reply. Before, it stayed until the step ended, which could take minutes. If the step or the message fails, the card comes back with the reason, and your message stays in the field.
+- When an agent gets a new session during such a step, the card says at once that your message did not go. Before, Simul could wait up to 5 minutes.
+- When the open card leaves its lane, Simul no longer opens a card that folded after a send.
+- When your reply to the last card in **Needs you** does not go, that card opens again. Before, no card was open.
+- The number on Simul's tab leaves out a card as soon as it folds, as the lane's number does.
+
 ## Changes in 0.509.0
 
 - The open card says what its agent waits for, as the closed card does: `Waiting · Release build`, or `Waiting · Reply from` and the name of the other agent. Before, it said only "Waiting".

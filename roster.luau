@@ -98,7 +98,7 @@ local MODE_SET: { [string]: boolean } = { steer = true, follow_up = true, interr
 -- "start" (its top to the scroller's top, for a tapped card).
 type Frame = { reveals: { { path: string, align: string } }, focus: string?, restore: (() -> ())?, scroll: { path: string, edge: string, pane: number }? }
 
-type Handoff = { pane: number, at: number, hand_to: number?, picks: number, last: boolean, same: ((C.Agent?) -> boolean)? }
+type Handoff = { pane: number, at: number, hand_to: number?, picks: number, last: boolean, same: ((C.Agent?) -> boolean)?, step: boolean? }
 
 type Roster = {
 	cx: BlockCx,
@@ -1325,7 +1325,8 @@ local function repair(roster: Roster, prev: { [string]: { number } }, seen: numb
 		local pane = ui.cursor[lane]
 		if pane ~= nil and not contains(order, pane) then
 			if Search.Focus.hidden(roster, pane) then continue end
-			local target = nearest(prev[lane] or {}, pane, order)
+			-- Not a card that folded out at its send: it is not seen.
+			local target = nearest(prev[lane] or {}, pane, Route.standing(roster, lane))
 			set_cursor(ui, lane, target)
 			-- Once: a crew card that took the open card here can be the
 			-- cursor a later lane loses.
@@ -1832,15 +1833,9 @@ local function recent(roster: Roster, ctx: C.ViewCtx)
 	require("./lib/fx").view(roster, ctx)
 	ctx.bumped = keep(roster.bumped_at, BUMPED_MS)
 	-- A card folded at its send stays folded while the record waits for the
-	-- window's ack (a form's Submit takes up to Actions.FORM_S); 30 s at most.
-	local now_s = os.time()
-	for id, out in roster.sent_out do
-		if roster.folds[out.pane] ~= out or now_s - out.at > 30 then
-			roster.sent_out[id] = nil
-		elseif roster.leaving_at[out.pane] ~= nil then
-			roster.leaving_at[out.pane] = now
-		end
-	end
+	-- window's ack (a form's Submit takes up to Actions.FORM_S), or while a
+	-- step runs before the message.
+	require("./lib/send_fold").keep(roster, now)
 	-- A dismissal ends on a new need even if the pane never left Needs you.
 	-- A change of Focus can hide the card without changing its need.
 	for pane in roster.leaving_at do
@@ -2523,16 +2518,18 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				OwnMoves.forget(roster.acted_at, moving, roster.list, Search.current(roster, os.time()))
 			end
 		end
+		-- The card of a step that ended stays folded until its message goes.
 		local out = roster.sent_out[id]
 		if out ~= nil then
-			roster.sent_out[id] = nil
-			if status == "done" or status == "sent" then
+			if status ~= "done" and status ~= "sent" then
+				roster.sent_out[id] = nil
+				require("./lib/fold").restore(roster, out, failed or out.step == true, select_pane)
+			elseif not out.step then
+				roster.sent_out[id] = nil
 				if roster.folds[out.pane] == out and roster.leaving_at[out.pane] ~= nil then
 					roster.leaving_at[out.pane] = tern.now() :: number
 					require("./lib/fx").render_later(roster, LEAVING_MS + 50)
 				end
-			else
-				require("./lib/fold").restore(roster, out, failed, select_pane)
 			end
 		end
 		-- A reply that did not go while its card is not on screen: the notice
@@ -5198,17 +5195,19 @@ end
 
 -- A final answer, reply or dismissal hands the open card on at the tap.
 -- A dismissal without a successor waits for its slide before it gets a record.
-local function fold_sent(roster: Roster, agent: C.Agent, id: string?, target: number?): Handoff?
+-- `step`: the send runs before a message that waits for it, and the card
+-- stays folded until that message went (lib/send_fold.luau).
+local function fold_sent(roster: Roster, agent: C.Agent, id: string?, target: number?, step: boolean?): Handoff?
 	if agent.lane ~= "needs" or agent.crew ~= nil or roster.leaving_at[agent.pane] ~= nil then
 		return nil
 	end
 	Lanes.release(roster.ui)
-	local dismiss_open = id == nil and roster.ui.open == agent.pane
+	local opened = roster.ui.open == agent.pane
 	local hand_to = fold_out(roster, agent, target)
 	if hand_to ~= nil then
 		select_pane(roster, hand_to, "start")
 	end
-	local out: Handoff = { pane = agent.pane, at = os.time(), hand_to = hand_to, picks = roster.picks, last = dismiss_open and roster.ui.open == nil }
+	local out: Handoff = { pane = agent.pane, at = os.time(), hand_to = hand_to, picks = roster.picks, last = opened and roster.ui.open == nil, step = step }
 	roster.folds[agent.pane] = out
 	if id ~= nil then roster.sent_out[id] = out end
 	return out
@@ -5540,7 +5539,10 @@ end
 -- another agent.
 -- `target`: the session a hold or a deferred pick began in, also across
 -- a second wait for a cold cache.
-local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?, after_stop: boolean?, later: boolean?, target: string?)
+-- `step`: the command runs before a message that a cold cache holds, and the
+-- card folds with it as it would with that message; "now" within your own
+-- send, "later" once that send had to wait first (for the judge or a pick).
+local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mode?, submitted: string?, literal: boolean?, still: (() -> boolean)?, via: string?, after_stop: boolean?, later: boolean?, target: string?, step: ("now" | "later")?)
 	local ui = roster.ui
 	later = later or after_stop
 	-- A send leaves its own field, never one you type in for another agent.
@@ -5825,9 +5827,11 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		notice(roster, "Busy, try again")
 		return
 	end
+	local begins: ("now" | "later")? = if after_stop then nil elseif later then "later" else "now"
 	if answer == nil and not Reply.in_flight(draft) and require("./lib/v_cold").hold(roster, agent, wanted,
 		function(submitted_text) do_send(roster, pane, prompt, mode, submitted_text, literal, still, source, after_stop, true, target) end,
-		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true) end, still, prompt == nil, later) then
+		function(command) do_send(roster, pane, "/" .. command, nil, nil, nil, nil, nil, nil, true, nil, begins) end, still, prompt == nil, later) then
+		if begins ~= nil then begins = "later" end
 		-- The cold cache holds the text now, for your pick: a hold for the
 		-- turn's end would send it again at the next look.
 		if prompt == nil then Reply.release(draft) end
@@ -5873,9 +5877,16 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	local input_rev, editor, open = roster.input_rev, ui.editing, C.open_pane(ui)
 	local view, sheet, page, search = ui.view, ui.sheet, ui.page, ui.search_open
 	local waiting_for_note = false
+	-- A held message (`submitted`) that stays here after its step: the card
+	-- that folded at the step shows it.
+	local function kept()
+		local SendFold = require("./lib/send_fold")
+		if submitted ~= nil and SendFold.release(roster, pane, true) then SendFold.tell(roster, pane) end
+	end
 	local function dispatch()
 		if draft.id ~= record.id then
 			Reply.move_ack(record.id, "not_sent")
+			kept()
 			return
 		end
 		if not append(roster, record, nil, after_stop) then
@@ -5883,6 +5894,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			rollback()
 			-- Another draft may have sent while the note waited.
 			if not note_session then ui.counter = counter end
+			kept()
 			save_now(roster)
 			return
 		end
@@ -5890,6 +5902,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt == nil then
 			Reply.release(draft)
 		end
+		-- Only the held send goes on from its step, not a command of a menu.
+		if submitted ~= nil or step ~= nil then require("./lib/send_fold").take(roster, pane, record.id, step ~= nil) end
 		if answer ~= nil then Route.Field.answered(ui, pane, "edit:" .. tostring(tern.now())) end
 		if source ~= nil and answer == nil then
 			local kind, key = string.match(source, "^(action):(.+)$")
@@ -5925,12 +5939,13 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if prompt == nil and leave() and mode ~= nil then
 			place_open(roster)
 		end
-		-- Only a plain reply ends the wait and folds the card; the text of
-		-- "interrupt and send" does not (the card stays with its agent). A
-		-- later one folds nothing under find, a sheet or a page.
-		if answer == nil and mode == nil and not after_stop and (literal or not C.is_command(wanted))
-			and not (later and (ui.search_open or ui.sheet ~= nil or ui.page ~= nil)) then
-			fold_sent(roster, agent, record.id)
+		-- Only a plain reply ends the wait and folds the card, or the step
+		-- that runs before it; the text of "interrupt and send" does not (the
+		-- card stays with its agent). A later one folds nothing under find, a
+		-- sheet or a page.
+		if answer == nil and mode == nil and not after_stop and (literal or step ~= nil or not C.is_command(wanted))
+			and not (later and step ~= "now" and (ui.search_open or ui.sheet ~= nil or ui.page ~= nil)) then
+			fold_sent(roster, agent, record.id, nil, step ~= nil)
 		end
 	end
 	waiting_for_note = Reply.hold_move(roster, record, note_session, dispatch)
@@ -7053,7 +7068,9 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 		end
 		return
 	end
-	if roster.leaving_at[pane] ~= nil or roster.dismissing[pane] ~= nil then return end
+	-- A step's fold is no dismissal: its agent still shows in the projects view.
+	local SendFold = require("./lib/send_fold")
+	if (roster.leaving_at[pane] ~= nil and not SendFold.stepping(roster, pane)) or roster.dismissing[pane] ~= nil then return end
 	if stale_now(roster) then
 		notice(roster, "Not updating, try again later")
 		return
@@ -7062,6 +7079,7 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 		return
 	end
 	local Fold = require("./lib/fold")
+	SendFold.release(roster, pane, false)
 	local target = Fold.target(roster, agent, nearest)
 	local record = if target ~= nil then make_action(roster, "dismiss", pane, nil, payload) else nil
 	if target ~= nil and record == nil then return end
@@ -9954,6 +9972,9 @@ require("./lib/v_cold").calls = function(pane: number): number?
 	return if work ~= nil then work.calls else nil
 end
 
+-- How a card that folded at a send that failed opens again.
+require("./lib/send_fold").select = select_pane
+
 -- What the open card's conversation asks of its roster (lib/v_history.luau).
 require("./lib/v_history").wire({
 	perform = perform,
@@ -10162,13 +10183,14 @@ tern.block.define("roster", {
 		end
 		-- With `all_windows` on, a closed window's agent that needs you counts
 		-- here too (0.133.0), as it does in the lanes. A card or row whose close
-		-- waits for its undo time has left the lanes and counts in neither.
+		-- waits for its undo time has left the lanes and counts in neither, nor
+		-- does a card that folded out (Model.settled_count).
 		local needs = list.facts.counts.needs
 		local held = require("./lib/close_undo").view(roster)
-		if held ~= nil then
-			for _, agent in list.agents do
-				if held[agent.pane] ~= nil and agent.lane == "needs" and not agent.hidden_in_crew then needs -= 1 end
-			end
+		for _, agent in list.agents do
+			local pane = agent.pane
+			if agent.lane == "needs" and not agent.hidden_in_crew
+				and ((held ~= nil and held[pane] ~= nil) or (roster.leaving_at[pane] ~= nil and pane ~= roster.ui.open)) then needs -= 1 end
 		end
 		if roster.settings.all_windows then
 			for _, row in list.background or {} do

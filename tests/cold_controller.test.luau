@@ -32,7 +32,7 @@ local function make()
 		model_key = OPUS, current_model = OPUS, model = "claude-opus-5-5", context = 0.037, context_total = "1M", context_tokens = 37000,
 		cache = { tone = "cold", ttl = 3600 }, compaction = { id = "summary", method = "remote", reason = "idle", at = 1,
 			before = 369000, after = 37000, goals = {}, cover = 0.22, user_since = 0, undo = "ok" } }
-	local roster = { pane = 101, list = { agents = { agent }, window = "main" }, ui = { drafts = {}, gen = "fixture", counter = 0 }, cx = { render = function() end } }
+	local roster = { pane = 101, list = { agents = { agent }, window = "main" }, sent_out = {}, folds = {}, ui = { drafts = {}, gen = "fixture", counter = 0 }, cx = { render = function() end } }
 	local function advance(to)
 		while true do
 			local index, earliest = nil, math.huge

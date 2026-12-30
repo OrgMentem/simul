@@ -24,6 +24,7 @@ local Moves = require("./moves")
 local ReturnKey = require("./return_key")
 local C = require("./contracts")
 local ModelRole = require("./model_role")
+local SendFold = require("./send_fold")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 local V = {}
 local states: { [any]: any } = setmetatable({}, { __mode = "k" }) :: any
@@ -129,6 +130,7 @@ function V.cancel(roster: any, pane: number, why: string?)
 		if type(request) == "table" and request.id == pending.id then Kv.set(tern, Bridge.request_key(roster.pane), nil) end
 		-- The drawer that held the message closes with it.
 		if pending.stage == "offer" then s.pop[pane] = nil end
+		SendFold.release(roster, pane, false)
 	end
 	s.held[pane], s.bypass[pane] = nil, nil
 end
@@ -149,12 +151,8 @@ local function valid(roster: any, pane: number, pending: any): boolean
 		and agent.state == "idle" and Cold.cold(agent, os.time())
 end
 
--- Ends a held send that its agent's session no longer fits (or for `reason`),
--- and says so: on the field when it holds the message, else in a notice. Your
--- own edit of the field, or a turn that asks no more (`still`), ends it with
--- no word; the outcome of a step's command (another send than `last`) says its
--- own.
-local function stop(roster: any, pane: number, reason: string?)
+-- `stop` without the card's fold.
+local function ended(roster: any, pane: number, reason: string?)
 	local pending = state(roster.ui).held[pane]
 	local told = pending ~= nil and (pending.still == nil or pending.still()) and draft_text(roster.ui, pane) == pending.draft_text
 	V.cancel(roster, pane, if pending ~= nil and draft_text(roster.ui, pane) ~= pending.draft_text then "the draft changed" else nil)
@@ -179,6 +177,18 @@ local function stop(roster: any, pane: number, reason: string?)
 	else
 		roster.ui.notice = { text = Reply.lost(pending.text, why, roster.ui.drafts[tostring(pane)]), expires = os.time() + 4 }
 	end
+end
+
+-- Ends a held send that its agent's session no longer fits (or for `reason`),
+-- and says so: on the field when it holds the message, else in a notice. Your
+-- own edit of the field, or a turn that asks no more (`still`), ends it with
+-- no word; the outcome of a step's command (another send than `last`) says its
+-- own. A card that folded at its step shows again; when you are on another
+-- card by then, a notice says why.
+local function stop(roster: any, pane: number, reason: string?)
+	local unseen = SendFold.release(roster, pane, true)
+	ended(roster, pane, reason)
+	if unseen then SendFold.tell(roster, pane) end
 end
 
 -- The agent's last turn's calls (a lower bound of the work ahead), wired by
@@ -316,6 +326,11 @@ local function deliver(roster: any, pane: number, pending: any)
 	local own = roster.ui.drafts[tostring(pane)]
 	if pending.own and own ~= nil then own.doubt = nil end
 	pending.send(pending.text)
+	-- The roster kept the message (the agent works now, or its list is old):
+	-- the card that folded at the step shows it. A send that went, or that
+	-- still waits for its move note, has the fold.
+	local now_draft = roster.ui.drafts[tostring(pane)]
+	if (now_draft == nil or not Reply.in_flight(now_draft)) and SendFold.release(roster, pane, true) then SendFold.tell(roster, pane) end
 	redraw(roster)
 end
 
@@ -324,7 +339,8 @@ end
 -- ended (`live`), the wait ends too and says nothing: the command's own
 -- receipt settles the draft.
 local function command(roster: any, pane: number, text: string, run: (string) -> (), live: () -> boolean, ready: (any) -> boolean, done: () -> (), failed: () -> (), timeout_ms: number?, timeout_detail: string?)
-	local before = roster.ui.drafts[tostring(pane)]
+	local before, agent = roster.ui.drafts[tostring(pane)], agent_of(roster, pane)
+	local session = if agent ~= nil then agent.omp_session else nil
 	if before ~= nil and Reply.in_flight(before) then failed(); return end
 	run(text)
 	local draft = roster.ui.drafts[tostring(pane)]
@@ -347,7 +363,12 @@ local function command(roster: any, pane: number, text: string, run: (string) ->
 			failed()
 			return
 		end
-		if current.state == "sent" and current.last_sent == "/" .. text and ready(agent_of(roster, pane)) then done(); return end
+		if current.state == "sent" and current.last_sent == "/" .. text then
+			local now_agent = agent_of(roster, pane)
+			if ready(now_agent) then done(); return end
+			-- Another session never gets the message: no wait for the timeout.
+			if now_agent ~= nil and now_agent.omp_session ~= nil and now_agent.omp_session ~= session then failed(); return end
+		end
 		tern.timer(150, look)
 	end
 	tern.timer(150, look)

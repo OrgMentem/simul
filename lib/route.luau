@@ -55,11 +55,16 @@ function Route.note_sessions(roster: any, list: any)
 end
 
 -- The lane's cards that the keys can go to: not one that folds out after your
--- send or close, which is not seen.
+-- send or close, which is not seen. One that has moved to another lane since
+-- stands there, and a dismissed one stands again once it has a new need.
 function Route.standing(roster: any, lane: string): { number }
 	local out: { number } = {}
 	for _, pane in roster.order[lane] or {} do
-		if roster.leaving_at[pane] == nil then table.insert(out, pane) end
+		local fold = if roster.folds ~= nil then roster.folds[pane] else nil
+		if roster.leaving_at[pane] == nil or (roster.leaving_from[pane] or "needs") ~= lane
+			or (fold ~= nil and fold.same ~= nil and not fold.same(Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane))) then
+			table.insert(out, pane)
+		end
 	end
 	return out
 end

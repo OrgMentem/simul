@@ -192,6 +192,18 @@ function Search.derive(list: C.List?, past: { [string]: { C.PastSession } }, ui:
 	return { list = visible, projects = projects, past = sessions, closed = { all = all, on = on, auto = auto, orphans = orphans } }
 end
 
+-- `list` without the crews whose last worker is closing: they have ended here
+-- (Links.without_ending). `roster.crews_ended`: their leads, each with its
+-- crew's lane, until the crew is back or the list drops the worker.
+local function without_ending(roster: any, list: C.List?): C.List?
+	local was = roster.crews_ended
+	local out: C.List?, ended = list, nil
+	if list ~= nil then out, ended = Links.without_ending(list, roster.ui.close_held) end
+	roster.crews_ended = ended
+	if was ~= nil then require("./own_moves").back(roster.acted_at, was, out) end
+	return out
+end
+
 -- Data refreshes prepare directory spheres; a change of engagement only
 -- rebuilds the pure projection, keeping Spheres.which out of every render.
 function Search.refresh(roster: any, past: any, layers: any, now: number, prepare: boolean?)
@@ -211,8 +223,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	local repos = if cache then cache.named else nil
 	Search.Focus.resolve(roster)
 	if roster.focus_view == nil then
-		-- A crew whose last worker is closing has ended here (Links.without_ending).
-		local scope = if list ~= nil then Links.without_ending(list, ui.close_held) else nil
+		local scope = without_ending(roster, list)
 		roster.focus_scope = if scope ~= list then scope else nil
 		roster.focus_past, roster.focus_layers, roster.focus_folders = nil, nil, nil
 		roster.focus_others = nil
@@ -242,8 +253,7 @@ function Search.refresh(roster: any, past: any, layers: any, now: number, prepar
 	local view = Search.Focus.view(roster)
 	local folders = if roster.focus_folders ~= nil then roster.focus_folders.folders else list.folder_spheres
 	-- Focus rebuilds crews, so the card can move in this view alone.
-	local scope = Search.Focus.list(list, view, ui)
-	if scope ~= nil then scope = Links.without_ending(scope, ui.close_held) end
+	local scope = without_ending(roster, Search.Focus.list(list, view, ui))
 	local kept, pane = require("./rewind_card").keep_lane(ui, roster.focus_scope, scope, roster.acted_at)
 	roster.focus_scope = kept or scope
 	if kept ~= nil then roster.lane_kept = pane end

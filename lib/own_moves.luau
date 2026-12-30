@@ -76,7 +76,9 @@ end
 -- Notes your act at `now` (tern.now() ms) on each of `panes` and on the crew
 -- card each one sits on, with the lane the card is in now. `jump`: you went
 -- to the agent's pane: the act's part of a note stays. Expired notes go.
-function OwnMoves.note(acted: Notes, panes: { number }, raw: C.List?, shown: C.List?, now: number, jump: boolean?)
+-- `ended`: the leads whose crew a close has ended (Links.without_ending): an
+-- act on such a worker cannot move its lead.
+function OwnMoves.note(acted: Notes, panes: { number }, raw: C.List?, shown: C.List?, now: number, jump: boolean?, ended: { [number]: string }?)
 	for pane, note in acted do
 		if not live(note, now) then
 			acted[pane] = nil
@@ -84,6 +86,7 @@ function OwnMoves.note(acted: Notes, panes: { number }, raw: C.List?, shown: C.L
 	end
 	for _, pane in panes do
 		for _, card in cards(pane, raw, shown) do
+			if card ~= pane and ended ~= nil and ended[card] ~= nil then continue end
 			local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, card)
 				or Model.by_pane(if raw ~= nil then raw.agents else nil, card)
 			local was = acted[card]
@@ -94,6 +97,16 @@ function OwnMoves.note(acted: Notes, panes: { number }, raw: C.List?, shown: C.L
 				acted[card] = { lane = lane, till = now + C.TIME.own_move_ms, jump = if was ~= nil then was.jump else nil }
 			end
 		end
+	end
+end
+
+-- The crews of `ended` (each lead to its crew's lane) that `list` holds
+-- again: a close did not end them after all. That is no move of yours, so a
+-- note on the lead stands for the crew's lane.
+function OwnMoves.back(acted: Notes, ended: { [number]: string }, list: C.List?)
+	for _, crew in (if list ~= nil then list.crews else nil) or {} do
+		local note, lane = acted[crew.root], ended[crew.root]
+		if note ~= nil and lane ~= nil then note.lane = lane end
 	end
 end
 

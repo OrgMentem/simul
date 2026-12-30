@@ -1202,9 +1202,12 @@ local function select_pane(roster: Roster, pane: number, align: string?, own: ("
 		return
 	end
 	local crew = if own ~= nil and ui.view == "agents" then Route.Crew.find(list, pane) else nil
-	if crew ~= nil then
+	-- A crew that its last worker's close has ended can come back: on the lead,
+	-- when you opened its field meanwhile.
+	local ended = (roster :: any).crews_ended
+	if crew ~= nil or (own == "field" and ui.view == "agents" and ended ~= nil and ended[pane] ~= nil) then
 		local picks, follow = ui.crew_pick or {}, ui.crew_follow
-		local shows = if own == "ask" then Route.Crew.picked(ui, crew)
+		local shows = if own == "ask" and crew ~= nil then Route.Crew.picked(ui, crew)
 			elseif follow ~= nil and follow.root == pane then follow.pane
 			else picks[pane] or pane
 		if shows ~= pane then
@@ -2206,7 +2209,7 @@ local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: 
 	local OwnMoves = require("./lib/own_moves")
 	local moving = if stays then {} else OwnMoves.panes(record, roster.list)
 	if #moving > 0 then
-		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number)
+		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number, nil, (roster :: any).crews_ended)
 	end
 	require("./lib/jump").wake_window(roster, record.window)
 	return true
@@ -8173,7 +8176,10 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local back = require("./lib/close_undo").undo(roster, tonumber(value), { api = tern, confirm = sheet_confirm, refresh = refilter, order = derive_search })
 		if back ~= nil then
 			-- Back in its lane's order, and open; a filter that hides it goes,
-			-- as row-open's does. A closed window's row counts among the found.
+			-- as row-open's does. The filter runs again first: a last worker is
+			-- found with its crew, which only now is back. A closed window's row
+			-- counts among the found.
+			refilter(roster)
 			local found = roster.filtered ~= nil and Model.by_pane(roster.filtered.list.agents, back) ~= nil
 			for _, row in (if roster.filtered ~= nil then roster.filtered.list.background else nil) or {} do
 				if row.pane == back then found = true end
@@ -8182,7 +8188,6 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if hidden then
 				close_search(roster, true)
 			end
-			refilter(roster)
 			if ui.view == "agents" then
 				select_pane(roster, back, "start")
 			elseif ui.view == "projects" then

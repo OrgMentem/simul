@@ -163,7 +163,15 @@ local function mark_sent(roster: any, hooks: Hooks, panes: { number })
 	for _, pane in panes do marks[pane] = now + CloseUndo.SENT_MS end
 	mirror(roster, s)
 	local waiting = panes
-	local function shown_again()
+	local shown_again: () -> ()
+	-- Looks again when the first mark ends: each draw before the window's
+	-- answer moves a mark on (`view`), so its end is not known in advance.
+	local function look_again()
+		local first = math.huge
+		for _, pane in waiting do first = math.min(first, (s.sent :: any)[pane]) end
+		hooks.api.timer(math.ceil(first - hooks.api.now()) + 50, shown_again)
+	end
+	function shown_again()
 		CloseUndo.view(roster)
 		-- Each one whose mark ended shows now; the others wait on.
 		local ended: { number }, still: { number } = {}, {}
@@ -171,7 +179,7 @@ local function mark_sent(roster: any, hooks: Hooks, panes: { number })
 			table.insert(if s.sent ~= nil and s.sent[pane] ~= nil then still else ended, pane)
 		end
 		waiting = still
-		if #still > 0 then hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again) end
+		if #still > 0 then look_again() end
 		if #ended == 0 then return end
 		local list = roster.list
 		local listed, worker = false, false
@@ -189,7 +197,7 @@ local function mark_sent(roster: any, hooks: Hooks, panes: { number })
 		end
 		render(roster)
 	end
-	hooks.api.timer(CloseUndo.SENT_MS + 50, shown_again)
+	look_again()
 end
 
 -- The clock ran out with no newer close or undo: every held close goes, as
@@ -252,15 +260,11 @@ end
 -- The close of a crew's last worker takes the lead's card to its own lane at
 -- once, by your act: the open card hands on to its old lane's next card.
 -- Only when the lane changes, so the note never outlives the refresh that
--- follows. The crew's picked tab goes: a crew that comes back stays on the
--- lead you read or type to (an undo picks its worker itself).
+-- follows.
 local function note_ending(roster: any, pane: number, now: number)
 	local shown: any = roster.focus_scope or roster.list
 	for _, crew in (if shown ~= nil then shown.crews else nil) or {} do
 		if table.find(crew.members, pane) == nil or not Links.ending(crew, roster.ui.close_held) then continue end
-		local ui = roster.ui
-		if ui.crew_pick ~= nil then ui.crew_pick[crew.root] = nil end
-		if ui.crew_follow ~= nil and ui.crew_follow.root == crew.root then ui.crew_follow = nil end
 		local lead = Model.by_pane(shown.agents, crew.root)
 		if lead ~= nil and lead.own_lane ~= nil and lead.own_lane ~= lead.lane then
 			OwnMoves.note(roster.acted_at, { lead.pane }, nil, shown, now)

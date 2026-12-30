@@ -539,15 +539,16 @@ end
 -- The list without each crew whose workers are all closing: its lead has a
 -- card of its own at once, in its own lane, as when the list drops the last
 -- worker. The workers stay listed for an undo, and stand in no lane. The same
--- list when no crew ends; else a copy, so an undo brings the crew back.
-function L.without_ending(list: C.List, held: { [number]: boolean }?): C.List
-	if held == nil then return list end
-	local ended: { [number]: boolean } = {}
+-- list when no crew ends; else a copy, so an undo brings the crew back, and
+-- each ended crew's lead with that crew's lane.
+function L.without_ending(list: C.List, held: { [number]: boolean }?): (C.List, { [number]: string }?)
+	if held == nil then return list, nil end
+	local ended: { [number]: string } = {}
 	local crews = {}
 	for _, crew in list.crews or {} do
-		if L.ending(crew, held) then ended[crew.root] = true else table.insert(crews, crew) end
+		if L.ending(crew, held) then ended[crew.root] = crew.lane else table.insert(crews, crew) end
 	end
-	if next(ended) == nil then return list end
+	if next(ended) == nil then return list, nil end
 	local out = table.clone(list)
 	out.crews, out.agents, out.facts = crews, table.clone(list.agents), table.clone(list.facts)
 	for i, a in out.agents do
@@ -558,7 +559,7 @@ function L.without_ending(list: C.List, held: { [number]: boolean }?): C.List
 		out.agents[i] = own
 	end
 	out.facts.counts, out.facts.in_crews = C.lane_counts(out.agents), C.in_crews(out.agents)
-	return out
+	return out, ended
 end
 
 -- Whether the live parent `p` no longer waits on its idle worker `a`: it

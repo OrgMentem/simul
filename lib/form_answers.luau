@@ -587,6 +587,28 @@ local function same_field(field: Form.Field, shown: C.FormField): boolean
 	return true
 end
 
+-- Whether the form asks what the card shows, for an ask whose id can stand for
+-- two forms (lib/ask.luau `Ask.shared`). An open field may not show its question
+-- after another field: omp draws a legend only above its section's first field,
+-- and the text of a section with no field above the next one.
+local function same_questions(spec: Form.Spec, dialog: C.Dialog?): boolean
+	local live = if dialog ~= nil then dialog.live else nil
+	if not Ask.shared(C.ask_id(dialog)) or live == nil or live.all ~= true or live.fields == nil then
+		return true
+	end
+	for i, shown in live.fields do
+		local field, previous = spec.fields[i], spec.fields[i - 1]
+		local unsure = not shown.folded and field ~= nil and field.label == "" and previous ~= nil
+			and (previous.section == field.section or #previous.after > 0)
+		-- A field with no words at all goes by its control's name once folded.
+		local asks = shown.asks or shown.label
+		if field == nil or not (unsure or Ask.alike(field.question, asks) or (asks == "" and field.question == field.name)) then
+			return false
+		end
+	end
+	return true
+end
+
 -- The source's form for the ask that `dialog` shows. The form of a closing
 -- question names no call, so the last one's could stand in for the next: its
 -- legends and options must be those the pane shows. omp puts each question of
@@ -595,7 +617,10 @@ end
 function FormAnswers.source_of(pane: number, dialog: C.Dialog?): Form.Spec?
 	local spec = FormAnswers.source(pane, C.ask_id(dialog))
 	local live = if dialog ~= nil then dialog.live else nil
-	if spec == nil or spec.closing ~= true or live == nil or live.fields == nil then
+	-- The card's own dialog came from the form, with its own names.
+	if spec ~= nil and not FormAnswers.mine(dialog) and not same_questions(spec, dialog) then
+		return nil
+	elseif spec == nil or spec.closing ~= true or live == nil or live.fields == nil then
 		return spec
 	end
 	for i, shown in live.fields do
@@ -817,6 +842,17 @@ local function of_pane(dialog: C.Dialog?, live: C.Live?): Form.Spec?
 	return { tabs = { { label = "", fields = all, texts = { dialog.question } } :: Form.Tab }, fields = fields }
 end
 
+-- Whether a saved form (`FormAnswers.dump`) is of the ask `ask`. Simul 0.511.2
+-- and before (no `asks`) told two forms of one reply apart in another way,
+-- after the "#": the form's key tells those.
+local function same_ask(item: any, ask: string?): boolean
+	if item.ask == ask then
+		return true
+	end
+	return item.asks == nil and type(item.ask) == "string" and ask ~= nil and Ask.shared(ask)
+		and string.gsub(item.ask, "#[^#]*$", "") == string.gsub(ask, "#[^#]*$", "")
+end
+
 -- A store for the form that `pane` shows: from its `ask` call, else from the
 -- pane; nil when neither gives the whole form. `saved`: the answers a reload
 -- has not put back yet (`restore`). Those of a call's form wait for that form,
@@ -828,7 +864,7 @@ function FormAnswers.open(pane: number, dialog: C.Dialog, live: C.Live, saved: {
 		return FormAnswers.start(spec, dialog, live)
 	end
 	for _, item in saved or {} do
-		if item.pane == pane and item.edits ~= nil and not item.of_pane and (item.ask == ask or (item.ask == nil and dialog.tree == nil)) then
+		if item.pane == pane and item.edits ~= nil and not item.of_pane and (same_ask(item, ask) or (item.ask == nil and dialog.tree == nil)) then
 			return nil
 		end
 	end
@@ -1119,11 +1155,12 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		if live == nil and agent ~= nil and agent.state == "waiting_input" and agent.omp_session == state.session and agent.since == state.since then
 			continue
 		end
-		-- omp's own note step shows no fields: the ask's id tells it is the same.
-		local source = if not state.of_pane then FormAnswers.source_of(pane, truth)
-			elseif live ~= nil and live.step == "note" then state.spec
-			else of_pane(truth, live)
 		local was, now = C.ask_id(state.truth), C.ask_id(truth)
+		-- omp's own note step shows no fields, and a folded field not all of its
+		-- options: the ask's id tells it is the same.
+		local source = if not state.of_pane then FormAnswers.source_of(pane, truth)
+			elseif live ~= nil and (live.step == "note" or (was ~= nil and was == now and live.fields ~= nil and live.fields[1] ~= nil and live.fields[1].folded)) then state.spec
+			else of_pane(truth, live)
 		local same = live ~= nil
 			-- A session switch can reuse a drawer without a missing list.
 			and (state.session == nil or agent == nil or agent.omp_session == nil or agent.omp_session == state.session)
@@ -1202,7 +1239,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			-- still knows them.
 			local cancel = if cancels ~= nil and state.sent_id ~= nil then cancels[state.sent_id] else nil
 			table.insert(out, {
-				pane = pane, key = state.key, ask = C.ask_id(state.truth), session = session, since = since,
+				pane = pane, key = state.key, ask = C.ask_id(state.truth), asks = 2, session = session, since = since,
 				tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures, of_pane = state.of_pane,
 				unsure = if (state.sent_id ~= nil and cancel == nil) or state.unsure then true else nil,
 				cancel_id = if cancel ~= nil then cancel.id else nil,
@@ -1266,7 +1303,7 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 		end
 		-- Older saves of oversized cards have no root. Keep the previous
 		-- session, wait and form-key checks for those saves only.
-		if C.ask_id(dialog) ~= item.ask and not (item.ask == nil and dialog.tree == nil) then
+		if not same_ask(item, C.ask_id(dialog)) and not (item.ask == nil and dialog.tree == nil) then
 			over(item, agent)
 			continue
 		end

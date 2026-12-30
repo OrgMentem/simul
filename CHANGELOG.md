@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.511.3
+
+- Picks on a form that an agent's `eval` cell asks stay when omp moves the cell to the background. Before, Simul dropped them when the agent wrote its next reply, and **Submit** could send blank answers.
+- With omp 19.9, **Submit**, **Cancel** and notes no longer reach another form that the agent opened meanwhile with the same number of questions. Before it picks, Simul also checks the text of each option you changed.
+- A form's text shows characters such as `&ndash;` and `&hellip;` as omp does.
+- If a form from an `eval` cell is open during this update, pick its answers again.
+
 ## Changes in 0.511.2
 
 - The card of a turn that you stopped says **Stopped**, with its time. Before, it said **Interrupted**, which now names only work that a restart interrupted.

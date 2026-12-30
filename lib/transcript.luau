@@ -1634,7 +1634,8 @@ end
 -- the form from it (lib/form_answers.luau, which checks it against the form
 -- the pane shows). `ask`: the id of the ask the pane shows (lib/ask.luau
 -- `docked_ask`), when the caller has it: an ask of a call (`…@call/<id>`) has only
--- that call's form. omp's form of a closing question (FEED.md §4.10, `closing`
+-- that call's form. One while an `eval` cell runs (`…@cell/<id>#…`) has a cell's
+-- form or a closing question's, not that of an `ask` that waits. omp's form of a closing question (FEED.md §4.10, `closing`
 -- on the form) belongs to an ask that a reply opened (`…@reply/…`), whatever
 -- call the transcript still holds open.
 function Transcript.ask_form(pane: number, ask: string?): any?
@@ -1646,9 +1647,14 @@ function Transcript.ask_form(pane: number, ask: string?): any?
 	local closing = fed ~= nil and string.sub(fed.call, 1, 13) == "yield-to-ask:"
 	-- The first mark counts: a call id can hold any text.
 	local by, call = string.match(ask or "", "^[^@]*@(%a+)/(.*)$")
-	if by ~= "call" then call = nil end
-	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= held and (call == nil or fed.call == call) and not (closing and by ~= nil and by ~= "reply")
-		and ((closing and by == "reply") or seen == nil or seen.call == nil or seen.call == held) then
+	local cell = by == "cell"
+	if cell then
+		call = string.match(call :: string, "^(.*)#[^#]*$")
+	elseif by ~= "call" then
+		call = nil
+	end
+	if fed ~= nil and fed.html ~= nil and ended_asks[pane] ~= held and (if cell then fed.cell ~= nil or closing else call == nil or fed.call == call) and not (closing and by == "call")
+		and (cell or (closing and by == "reply") or seen == nil or seen.call == nil or seen.call == held) then
 		if fed.form == nil then
 			local ok, form = pcall(require("./form").parse, fed.html)
 			if ok and form ~= nil then form.closing = closing or nil end

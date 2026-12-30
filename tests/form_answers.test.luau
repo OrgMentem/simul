@@ -316,6 +316,41 @@ do
 	fields[1].label = "Which channel gets the build?"
 	named.question = "Which channel gets the build?"
 	check("sync: a field named another way keeps the edits", not after(named, "Delete the staging database?"))
+	-- omp 19.9's own card of a cell's form: each question is the one omp asks,
+	-- also the text above an open field.
+	do
+		local asks = require("./samples/asks_19_9")
+		local read = assert(Ask.read_pane(function(opts): any
+			return if opts.root == "dock/composer" then json.decode(asks.cell) elseif opts.root == "main" then json.decode(asks.cell_top) else nil
+		end))
+		local made = Ask.dialog(read)
+		for what, source in { same = asks.cell_html, question = (string.gsub(asks.cell_html, "go%?", "run?")), folded = (string.gsub(asks.cell_html, "Ticket", "Issue")) } do
+			FormAnswers.source = function() return Form.parse(source) end
+			check("a cell's form is the one on the card: " .. what, (FormAnswers.source_of(5, made) ~= nil) == (what == "same"))
+		end
+		FormAnswers.source = function() return Form.parse(asks.cell_html) end
+		local store = assert(FormAnswers.open(5, made, live_of(made)))
+		check("and the card's own look of it keeps the form", FormAnswers.source_of(5, FormAnswers.dialog(store)) ~= nil)
+		-- The names on the wire against forms that name the question elsewhere.
+		local id = C.ask_id(made)
+		local function fits(html: string, first: { [string]: any }): boolean
+			local spec = assert(Form.parse('<form>' .. html .. '<label>Ticket <input name="t"></label></form>'))
+			FormAnswers.source = function() return spec end
+			local look = Ask.dialog(read)
+			local radio = { label = "", kind = "one", options = { "Yes", "No" }, picked = { false, false }, other = true, open = false }
+			for key, value in first do radio[key] = value end
+			(look.live :: any).fields = { radio, { label = "Ticket", kind = "text", options = {}, picked = {}, other = false, open = false, folded = true, value = "" } }
+			return C.ask_id(look) == id and FormAnswers.source_of(5, look) ~= nil
+		end
+		local radios = '<label><input type="radio" name="g" value="y"> Yes</label><label><input type="radio" name="g" value="n"> No</label>'
+		local legend, text = "<fieldset><legend>Deploy&thinsp;now?</legend>" .. radios .. "</fieldset>", "<p>Deploy now?</p>" .. radios
+		check("a legend with a thin space is the plain one omp draws", fits(legend, { label = "Deploy now?" }))
+		check("a text above that replaces the legend is another form", not fits(legend, { asks = "Deploy where?" }))
+		check("so is a legend that replaces the text", not fits(text, { label = "Deploy where?" }))
+		check("a text above a field with no label is its question", fits(text, { asks = "Deploy now?" }) and not fits(text, {}))
+		local lone = '<label><input type="radio" name="g" value="y"> Yes</label><label><input type="radio" name="g" value="n"> No</label>'
+		check("a legend on a field that has none is another form", fits(lone, {}) and not fits(lone, { label = "Deploy where?" }))
+	end
 	local bare = shown("")
 	bare.tree = nil
 	check("sync: a card with no tree is told by its words", after(bare, "Delete the production database?"))
@@ -667,6 +702,19 @@ do
 	local back: { [number]: FormAnswers.State } = {}
 	local left = FormAnswers.restore(back, saved, list, find, function() return false end)
 	check("a reload keeps the pick", #left == 0 and back[PANE] ~= nil and FormAnswers.target(back[PANE]).changes[1].picks[1] == 2)
+	-- Simul 0.511.2 and before made these ids in another way.
+	local older = table.clone(saved[1])
+	older.ask, older.asks = string.gsub(older.ask, "#.*$", "#1-1-1"), nil
+	back = {}
+	left = FormAnswers.restore(back, { older }, list, find, function() return false end)
+	check("an update keeps the pick", #left == 0 and back[PANE] ~= nil)
+	older.ask, back = string.gsub(older.ask, "main/30", "main/29"), {}
+	FormAnswers.restore(back, { older }, list, find, function() return false end)
+	check("but not one of another reply", back[PANE] == nil)
+	older.ask = string.gsub(older.ask, "main/29", "main/30")
+	older.asks, back = 2, {}
+	FormAnswers.restore(back, { older }, list, find, function() return false end)
+	check("another ask's saved pick does not come back", back[PANE] == nil)
 	-- An answer made on an `ask` call's form waits for that form.
 	saved[1].of_pane = nil
 	back = {}

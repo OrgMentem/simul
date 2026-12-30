@@ -385,8 +385,8 @@ do
 	local second = Ask.read_pane(pane(sample("form"), replied)) :: Ask.Read
 	check("a form omp made of its reply goes by that reply", string.find(Ask.root_id(first) :: string, ROOT .. "@reply/main/30#", 1, true) == 1
 		and Ask.root_id(noticed) == Ask.root_id(first) and string.find(Ask.root_id(second) :: string, ROOT .. "@reply/main/33#", 1, true) == 1)
-	-- An extension can ask twice after one reply: a form of one question goes by
-	-- its question and options, one of several by their number.
+	-- An extension can ask twice after one reply: a form goes by its
+	-- questions.
 	local function one(name: string, change: ((field: any) -> ())?): string?
 		local slot = sample(name)
 		local body = slot.main.c[1].c[1].c[1]
@@ -396,16 +396,14 @@ do
 	end
 	local colour = one("form")
 	check("another question after the same reply is another ask", colour ~= one("form", function(group) group.c[1].p.spans = { { t = "Pick a size" } } end))
-	check("so are other options to the same question", colour ~= one("form", function(group) group.c[2].c[1].c[1].p.label = { { t = "Green" } } end))
 	check("a note on the question keeps the ask", colour == one("note") and colour == one("noted"))
 	check("one question is not the first of several", colour ~= Ask.root_id(second))
-	-- A field's name can change when it folds: the call, or the number of fields, holds.
 	local folded = Ask.read_pane(pane(sample("other"), replied)) :: Ask.Read
 	check("opening another field keeps the ask", Ask.root_id(open("other", "form_top")) == Ask.root_id(form) and Ask.root_id(folded) == Ask.root_id(second))
 	local renamed = sample("form")
-	renamed.main.c[1].c[1].c[1].c[1].c[1].p.spans = { { t = "Another name" } }
-	check("and so does a field that shows another name", Ask.root_id(Ask.read_pane(pane(renamed, sample("form_top"))) :: Ask.Read) == Ask.root_id(form)
-		and Ask.root_id(Ask.read_pane(pane(renamed, replied)) :: Ask.Read) == Ask.root_id(second))
+	renamed.main.c[1].c[1].c[1].c[1].c[1].p.spans = { { t = "Another question" } }
+	check("another first question of several is another ask, and a call's own id is enough", Ask.root_id(Ask.read_pane(pane(renamed, replied)) :: Ask.Read) ~= Ask.root_id(second)
+		and Ask.root_id(Ask.read_pane(pane(renamed, sample("form_top"))) :: Ask.Read) == Ask.root_id(form))
 	-- Two decks after one reply go by their size and the text around them.
 	local other_deck = sample("deck")
 	other_deck.main.c[1].c[1].c[1].c[1].c[1].p.spans = { { t = "Which tests should I drop?" } }
@@ -438,6 +436,134 @@ do
 		return if opts.root == "dock" then { main = { id = "dock", k = "col", c = { sample("form").main } } } elseif opts.root == "main" then sample("form_top") else nil
 	end
 	check("a caller's read of the whole dock is read there again", Ask.root_id(Ask.read_pane(dock_only, dock_only(Ask.DOCK_READ)) :: Ask.Read) == Ask.root_id(form))
+	-- An `ask` waits for a cell before it in its batch, so the card is the
+	-- cell's; a cell in the background holds nothing up.
+	local function behind(badges: { any }?, name: string?): string
+		local top = sample("form_top")
+		table.insert(top.main.c, #top.main.c, { id = "main/40", k = "tool", p = { role = "omp.tool.eval", status = "running", key = "cell_1", badges = badges } })
+		return Ask.root_id(Ask.read_pane(pane(sample(name or "form"), top)) :: Ask.Read) :: string
+	end
+	check("a card behind a running cell is the cell's, not the waiting ask's", string.find(behind(), ROOT .. "@cell/cell_1#", 1, true) == 1, behind())
+	check("a cell that asks twice asks two things", behind() ~= behind(nil, "deck"))
+	local background = { { text = "js" }, { text = "background" } }
+	check("a cell in the background does not own the ask's card", behind(background) == Ask.root_id(form))
+	-- omp moves a cell that waits to the background, and the agent goes on.
+	local function cell_asks(badges: { any }?, after: { any }): string
+		local top = sample("form_top")
+		top.main.c[#top.main.c] = { id = "main/40", k = "tool", p = { role = "omp.tool.eval", status = "running", key = "cell_1", badges = badges } }
+		for _, row in after do table.insert(top.main.c, row) end
+		return Ask.root_id(Ask.read_pane(pane(sample("form"), top)) :: Ask.Read) :: string
+	end
+	check("a cell's ask keeps its id in the background, after another reply and beside another cell", cell_asks(nil, {}) == cell_asks(background, {
+		{ id = "main/41", k = "col", p = { role = "omp.assistant" } },
+		{ id = "main/42", k = "tool", p = { role = "omp.tool.eval", status = "running", key = "cell_2" } },
+	}))
+	local noted = Ask.read_pane(pane(sample("note"), replied)) :: Ask.Read
+	check("omp's open note keeps the ask", noted.fields == nil and Ask.root_id(noted) == Ask.root_id(second))
+	local function note_on(label: string): string
+		local events, _, why = Ask.converge(noted, { tabs = { "" }, changes = { want(1, { labels = { label, "Blue" }, notes = { ["1"] = "mine" } }) } }, { submitted = false })
+		return why or show(events)
+	end
+	check("a note goes only on the option the card showed", note_on("Green") == "the form changed" and string.find(note_on("Red"), "save-note", 1, true) ~= nil, note_on("Red"))
+	local listed = sample("cell")
+	local function bullets(node: any)
+		for at, kid in node.c or {} do
+			if type(kid.p) == "table" and kid.p.motionKey == "c1.0" then
+				node.c[at] = { id = "l", k = "col", p = {}, c = { { id = "l0", k = "row", p = {}, c = { kid } } } }
+				return
+			end
+			bullets(kid)
+		end
+	end
+	bullets(listed.main)
+	check("a list above a field is not its question", (((Ask.read_pane(pane(listed, sample("cell_top"))) :: Ask.Read).fields :: { Ask.Field })[1]).asks == "Target")
+	-- A form of one question goes by the text above it too: a Cancel for the one
+	-- before does not reach it.
+	local function above(text: string): Ask.Read
+		local slot = sample("cell")
+		local function visit(node: any)
+			for at, kid in node.c or {} do
+				if type(kid.p) == "table" and kid.p.role == "omp.ask.text" and kid.p.motionKey == "c1.0" then
+					kid.p.spans = { { t = text } }
+					while #node.c > at + 1 do table.remove(node.c) end
+				elseif type(kid.p) == "table" and kid.p.role == "omp.ask.card.body" then
+					while #kid.c > 2 do table.remove(kid.c) end
+				end
+				visit(kid)
+			end
+		end
+		visit(slot.main)
+		return Ask.read_pane(pane(slot, sample("cell_top"))) :: Ask.Read
+	end
+	local long = string.rep("Is the release ready to go out ", 4)
+	check("a long question counts whole", Ask.root_id(above(long .. "to staging?")) ~= Ask.root_id(above(long .. "to production?")))
+	local staging, production = above("Deploy to staging?"), above("Deploy to production?")
+	check("one question's text above it is a part of the ask", #(staging.fields :: { Ask.Field }) == 1 and staging.question == production.question
+		and Ask.root_id(staging) == Ask.root_id(above("Deploy to staging?")) and Ask.root_id(staging) ~= Ask.root_id(production))
+	local boxes = sample("cell")
+	local function check_rows(node: any)
+		for _, kid in node.c or {} do
+			if type(kid.p) == "table" and kid.p.role == "omp.ask.option" then kid.p.role = "omp.ask.check" end
+			check_rows(kid)
+		end
+	end
+	check_rows(boxes.main)
+	local many = Ask.read_pane(pane(boxes, sample("cell_top"))) :: Ask.Read
+	local mixed, said, why_not = Ask.converge(many, { tabs = { "" }, changes = { want(1, { picks = { 2 }, multi = false, labels = { "Deploy the build to staging first", "Deploy the build to production now" } }) } }, { submitted = false })
+	check("a pick for one choice does not go to a field that takes many", (many.fields :: { Ask.Field })[1].multi and #mixed == 0 and said == "refused" and why_not == "the form changed", show(mixed))
+	local cancelled, late = plan(production, { question = Ask.dialog(staging).question, step = "question", cancel = true, ask = Ask.root_id(staging) })
+	check("a Cancel for another text above the question refuses", cancelled == "nil" and late == "the question changed", tostring(late))
+	local cell = Ask.read_pane(pane(sample("cell"), sample("cell_top"))) :: Ask.Read
+	local first_field = (cell.fields :: { Ask.Field })[1]
+	check("a real cell's ask in the background goes by the cell, and an open field has the text above it",
+		string.match(Ask.root_id(cell) :: string, "@cell/toolu_%w+#") ~= nil and first_field.label == "Target" and first_field.asks == "Where does make deploy go?", tostring(Ask.root_id(cell)))
+	-- A pick goes by its number: it needs the label the card showed for it.
+	local by_reply = Ask.read_pane(pane(sample("form"), replied)) :: Ask.Read
+	local wrong, refused, reason = Ask.converge(by_reply, { tabs = { "" }, changes = { want(1, { picks = { 2 }, labels = { "Red", "Green" } }) } }, { submitted = false })
+	check("a pick on an option with another label is refused", #wrong == 0 and refused == "refused" and reason == "the form changed", show(wrong))
+	-- A folded pill shows only the start of a long label: the open field tells.
+	local function folded_pick(shown: string, label: string, opened: string?): string
+		local item: any = { id = "p", kind = "option", n = 1, label = shown, picked = false, recommended = false, act = "pick:0:0" }
+		local field: any = { label = "Where", kind = "choice", items = { item }, multi = false, fold = "g", open_act = "open:0" }
+		local read: any = { step = "question", form = true, card = true, fields = { field }, buttons = { submit = "s" }, labels = {}, items = {}, root = { id = "v@reply/r#1" } }
+		local progress = { submitted = false }
+		local target = { tabs = { "" }, changes = { want(1, { picks = { 1 }, labels = { label } }) } }
+		local said = show((Ask.converge(read, target, progress)))
+		if opened ~= nil then
+			field.fold, field.open_act, field.list, item.label = nil, nil, "l", opened
+			local sent, _, why = Ask.converge(read, target, progress)
+			said ..= " | " .. (why or show(sent))
+		end
+		return said
+	end
+	-- What an earlier read showed proves nothing for a form that came since.
+	do
+		local read: any = { step = "question", form = true, card = true, buttons = { submit = "s" }, labels = {}, items = {}, root = { id = "v@reply/r#1" },
+			fields = { { label = "Where", kind = "choice", items = { { id = "p", kind = "option", n = 1, label = "Staging", picked = false, recommended = false, act = "pick:0:0" } }, multi = false, fold = "g", open_act = "open:0" } } }
+		local sent = show((Ask.converge(read, { tabs = { "" }, changes = { want(1, { picks = { 1 }, labels = { "Staging" } }) } }, { submitted = false, settled = { [1] = true } })))
+		check("a pill is not picked on the proof of an earlier read", sent == "action g open:0", sent)
+		local pill = read.fields[1].items[1]
+		pill.picked = true
+		local function submit(label: string): string
+			local events, _, why = Ask.converge(read, { tabs = { "" }, changes = { want(1, { picks = { 1 }, labels = { label } }) } }, { submitted = false, settled = { [1] = true } })
+			return why or show(events)
+		end
+		check("a ticked pill with another label is another form's", submit("Staging") == "action s submit" and submit("Production") == "the form changed", submit("Production"))
+		pill.label = "Stag…"
+		check("a cut pill that starts as the option does is it", submit("Staging") == "action s submit", submit("Staging"))
+	end
+	check("a pick opens its folded field first, then goes to the same option", folded_pick("Staging", "Staging", "Staging") == "action g open:0 | select l p", folded_pick("Staging", "Staging", "Staging"))
+	check("a cut pill opens its field, and another option there is refused",
+		folded_pick("Deploy the build to…", "Deploy the build to staging", "Deploy the build to production") == "action g open:0 | the form changed",
+		folded_pick("Deploy the build to…", "Deploy the build to staging", "Deploy the build to production"))
+	check("a label that ends as a cut pill does is no proof",
+		folded_pick("Use the cached file…", "Use the cached file…", "Use the cached file and delete the backup") == "action g open:0 | the form changed",
+		folded_pick("Use the cached file…", "Use the cached file…", "Use the cached file and delete the backup"))
+	check("a thin space in a label is a plain one", folded_pick("Deploy now", "Deploy\226\128\137now", "Deploy now") == "action g open:0 | select l p", folded_pick("Deploy now", "Deploy\226\128\137now", "Deploy now"))
+	check("a long label counts whole", folded_pick("Deploy the build to…", "Deploy the build to " .. string.rep("Deploy the build ", 6) .. "staging", "Deploy the build to " .. string.rep("Deploy the build ", 6) .. "production") == "action g open:0 | the form changed")
+	check("a line break in a label is no other option",
+		string.find(folded_pick("Deploy the build to…", "Deploy\nthe build to staging", "Deploy the build to staging"), "action g open:0 | select l", 1, true) == 1,
+		folded_pick("Deploy the build to…", "Deploy\nthe build to staging", "Deploy the build to staging"))
 	-- The poll hands a slot it read a moment before: another ask can be open now.
 	local now_deck = Ask.read_pane(pane(sample("deck"), sample("deck_top")), sample("form")) :: Ask.Read
 	check("an ask in the caller's older read is read again", now_deck.deck ~= nil and Ask.root_id(now_deck) == ask)

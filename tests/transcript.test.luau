@@ -3057,6 +3057,17 @@ do
 	check("feed ask: the form again once omp runs that call again", Transcript.ask_form(pane) == spec)
 	check("feed ask: the next call and the ask's end are due",
 		Transcript.feed_ask_due(pane, "c2", 200) and Transcript.feed_ask_due(pane, nil, 200))
+	-- A cell asks while a later `ask` of its batch waits for it: the card is
+	-- the cell's, not the ask's.
+	local both = 81
+	Transcript.parse(both, { { type = "message", message = { role = "assistant", content = { { type = "toolCall", id = "c9", name = "ask", arguments = { html = form } } } } } }, nil, 100)
+	Transcript.feed_ask(both, "c9", form, 100)
+	check("feed ask: a cell's card does not take a waiting ask's form", Transcript.ask_form(both, "x@cell/cell#1#5-a-b") == nil)
+	Transcript.feed_ask(both, "tool-1", form, 100, "cell#1")
+	check("feed ask: it takes the cell's", Transcript.ask_form(both, "x@cell/cell#1#5-a-b") ~= nil)
+	Transcript.feed_ask(both, "yield-to-ask:e1", form, 100)
+	check("feed ask: a closing question's form shows while a cell runs, not for a call", Transcript.ask_form(both, "x@cell/cell#1#5-a-b") ~= nil
+		and Transcript.ask_form(both, "x@call/c1") == nil)
 	-- The transcript already holds the next ask while the feed still names
 	-- the last one: the transcript's form.
 	local newer = '<form><fieldset><legend>Hold it?</legend><label><input type="radio" name="hold" value="yes"> Yes</label></fieldset></form>'

@@ -1098,6 +1098,10 @@ export type Live = {
 -- `error`: what omp found wrong with it at Submit ("Enter a number").
 export type FormField = {
 	label: string,
+	-- The question the field answers, when `label` is not it: omp names an open
+	-- field by its label or legend, and asks with the text above it if it has no
+	-- label. The same while the field is open and folded.
+	asks: string?,
 	kind: "one" | "many" | "text",
 	options: { string },
 	picked: { boolean },

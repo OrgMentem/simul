@@ -146,13 +146,23 @@ end
 
 -- Text ------------------------------------------------------------------
 
+-- omp's own table (its packages/utils/src/dom/parser.ts, omp 19.9.0): the card's
+-- text and names must be what omp draws.
 local NAMED_ENTITIES: { [string]: string } = {
-	amp = "&",
-	lt = "<",
-	gt = ">",
-	quot = "\"",
-	apos = "'",
-	nbsp = NBSP,
+	AElig = "Æ", Aacute = "Á", Acirc = "Â", Agrave = "À", Aring = "Å", Atilde = "Ã", Auml = "Ä", Ccedil = "Ç",
+	ETH = "Ð", Eacute = "É", Ecirc = "Ê", Egrave = "È", Euml = "Ë", Iacute = "Í", Icirc = "Î", Igrave = "Ì", Iuml = "Ï",
+	Ntilde = "Ñ", Oacute = "Ó", Ocirc = "Ô", Ograve = "Ò", Oslash = "Ø", Otilde = "Õ", Ouml = "Ö", THORN = "Þ",
+	Uacute = "Ú", Ucirc = "Û", Ugrave = "Ù", Uuml = "Ü", Yacute = "Ý", aacute = "á", acirc = "â", aelig = "æ",
+	agrave = "à", aring = "å", atilde = "ã", auml = "ä", amp = "&", apos = "'", bull = "•", brvbar = "¦", ccedil = "ç",
+	cedil = "¸", cent = "¢", copy = "©", deg = "°", curren = "¤", divide = "÷", emsp = "\226\128\131",
+	ensp = "\226\128\130", euro = "€", eacute = "é", ecirc = "ê", egrave = "è", eth = "ð", euml = "ë", frac12 = "½",
+	frac14 = "¼", frac34 = "¾", gt = ">", iacute = "í", icirc = "î", iexcl = "¡", igrave = "ì", iquest = "¿",
+	iuml = "ï", hellip = "…", laquo = "«", ldquo = "“", lsquo = "‘", lt = "<", mdash = "—", macr = "¯", micro = "µ",
+	middot = "·", nbsp = "\194\160", ndash = "–", ntilde = "ñ", oacute = "ó", ocirc = "ô", ograve = "ò", ordf = "ª",
+	ordm = "º", oslash = "ø", otilde = "õ", ouml = "ö", para = "¶", pound = "£", plusmn = "±", quot = "\"", raquo = "»",
+	rdquo = "”", reg = "®", rsquo = "’", sect = "§", shy = "\194\173", szlig = "ß", thorn = "þ", sup1 = "¹", sup2 = "²",
+	sup3 = "³", thinsp = "\226\128\137", times = "×", trade = "™", uacute = "ú", ucirc = "û", ugrave = "ù", uml = "¨",
+	uuml = "ü", yacute = "ý", yuml = "ÿ", yen = "¥",
 }
 
 local function decode_entities(s: string): string
@@ -196,7 +206,7 @@ local function decode_entities(s: string): string
 					decoded = "\239\191\189"
 				end
 			else
-				decoded = NAMED_ENTITIES[body]
+				decoded = NAMED_ENTITIES[body] or NAMED_ENTITIES[string.lower(body)]
 			end
 			if decoded ~= nil then
 				next_i = semi + 1

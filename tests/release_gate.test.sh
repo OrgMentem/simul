@@ -103,6 +103,11 @@ printf '<testsuites>%s</testsuites>\n' "$(files 6)" >"$tmp/report"
 gate 'more than 5 failed files stop the gate at once' 1 1 1 ''
 grep -qF '6 test files failed' "$tmp/out" || fail "the gate does not say why: $(<"$tmp/out")"
 printf '<testsuites>%s</testsuites>\n' "$(files 5)" >"$tmp/report"
+mv "$state.flaky.tsv" "$tmp/kept"
+mkdir "$state.flaky.tsv"
+gate 'a list that cannot be written stops the gate' 1 1 6 ''
+rmdir "$state.flaky.tsv"
+mv "$tmp/kept" "$state.flaky.tsv"
 gate '5 failed files run again' 1 0 6 'one omp/1 missing'
 rm "$state"
 gate 'a full gate records the tree, omp and the omp config' 0 0 1 'one omp/1 missing'

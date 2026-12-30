@@ -162,6 +162,11 @@ echo once >"$tmp/fails/f1.test.sh"
 run bash tests/run.sh
 [ "$rc" = 1 ] && [[ $out == *'FAIL tests/f1.test.sh'* && $out != *Running* ]] || fail "run.sh alone: $rc: $out"
 ok 'without --flaky a failed test does not run again'
+rm "$tmp"/fails/*
+mkdir "$list"
+echo once >"$tmp/fails/f1.test.sh"
+rejected 'a list that cannot be written stops both pushes' 'flaky-tests: '
+rmdir "$list"
 
 : >"$tmp/tern-broken"
 rejected 'a failed catalog entry stops both pushes' 'does not list as ready'

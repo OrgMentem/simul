@@ -6,8 +6,9 @@
 #   --skip tests/NAME.test.sh   leave out this test
 #   --flaky FILE                run the tests that failed once more at the end,
 #                               one at a time, and write to FILE those that then
-#                               pass. A second failure exits 1, and so do more
-#                               than 5 failed tests: that is no matter of load.
+#                               pass. A second failure exits 1 at once, and so
+#                               does a sixth failed test: that is no matter of
+#                               load.
 set -u
 skip=
 flaky=
@@ -19,18 +20,23 @@ while [ $# -gt 0 ]; do
 	esac
 	shift 2
 done
+if [ -n "$flaky" ]; then
+	[[ $flaky = /* ]] || flaky=$PWD/$flaky
+	: >"$flaky" || exit 1
+fi
 cd "$(dirname "$0")/.." || exit 1
 # Run each test with bash by its path: omp's agent shell runs a bare `bash`
 # itself, and that shell skips a script's EXIT trap when the script ends, so
 # every test that cleans up with a trap would leave its temporary files.
 bash_path=$(type -P bash)
 
-# check TEST: run it and print its result; fails when a check in it fails.
+# check TEST: run it and print its result; fails when a check in it fails. No
+# test gets this script's stdin: a second run would find it empty.
 check() {
 	local out began=$SECONDS
 	case $1 in
 	*.luau)
-		if ! out=$(luau "$1" 2>&1) || printf '%s\n' "$out" | grep -q '^FAIL'; then
+		if ! out=$(luau "$1" 2>&1 </dev/null) || grep -q '^FAIL' <<< "$out"; then
 			echo "FAIL $1"
 			printf '%s\n' "$out" | grep -E '^FAIL|error|Error' | head -n 20
 			return 1
@@ -38,7 +44,7 @@ check() {
 		echo "ok $1 ($(printf '%s\n' "$out" | grep -c '^ok') checks, $((SECONDS - began)) s)"
 		;;
 	*)
-		if ! out=$("$bash_path" "$1" 2>&1); then
+		if ! out=$("$bash_path" "$1" 2>&1 </dev/null); then
 			echo "FAIL $1"
 			printf '%s\n' "$out" | tail -n 20
 			return 1
@@ -50,19 +56,19 @@ check() {
 }
 
 failed=()
+# A pattern with no file stays as it is and fails: a whole suite is missing.
 for t in tests/*.test.luau tests/*.test.sh; do
-	[ -e "$t" ] || continue
 	[ "$t" != "$skip" ] || { echo "skipped $t"; continue; }
-	check "$t" || failed+=("$t")
+	check "$t" && continue
+	failed+=("$t")
+	if [ -n "$flaky" ] && [ ${#failed[@]} -gt 5 ]; then
+		echo "6 tests failed; more than 5 do not run again"
+		exit 1
+	fi
 done
 [ ${#failed[@]} -gt 0 ] || exit 0
 [ -n "$flaky" ] || exit 1
-if [ ${#failed[@]} -gt 5 ]; then
-	echo "${#failed[@]} tests failed; more than 5 do not run again"
-	exit 1
-fi
 for t in "${failed[@]}"; do
 	echo "Running $t again."
-	check "$t" || exit 1
+	check "$t" && printf '%s\n' "$t" >>"$flaky" || exit 1
 done
-printf '%s\n' "${failed[@]}" >"$flaky"

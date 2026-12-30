@@ -26,7 +26,7 @@ end
 function S.restore(st)
 	local s = st.sources
 	local id = s.lease
-	if not id or id == st.recover_id or s.form or s.busy or s.closing then return end
+	if not id or id == st.recover_id or s.form or s.busy or s.closing or Write.read_only(st) then return end
 	s.closing = true
 	call(st, "close", { draft = id }, function(raw)
 		s.closing = nil
@@ -58,11 +58,13 @@ function S.refresh(st, lazy)
 	if lazy and s.last_read and now - s.last_read < 30 then return end
 	s.last_read = now
 	S.restore(st)
-	s.loading = true
+	s.loading, s.reload = true, nil
 	local paths = if S.screen(st) == "import" then projects(st) else nil
 	call(st, "list", { projects = paths }, function(raw, why)
 		s.loading = nil
 		if not st.active then return end
+		-- A write or a change of project overtook this list. Do not offer actions from its old snapshot.
+		if s.reload then S.refresh(st); return end
 		if raw and not why and raw.sources and raw.notices and raw.imports and raw.spheres then
 			s.serial += 1
 			s.by_id, s.by_bundle, s.by_sphere, s.notices = {}, {}, {}, {}
@@ -110,13 +112,12 @@ function S.refresh(st, lazy)
 			if flipped and not s.busy and ((table.find(flipped.spheres, flip.sphere) ~= nil) == flip.on
 				or flip.id and not (st.undo and st.undo.id == flip.id)) then form.flip = nil end
 		else s.list_error = why or "Kit could not list the sources" end
-		if s.reload then s.reload = nil; S.refresh(st) end
 		repaint(st)
 	end)
 end
 
 local function refresh_after(st)
-	if st.sources.loading then st.sources.reload = true else S.refresh(st) end
+	if st.sources.loading or st.sources.busy then st.sources.reload = true else S.refresh(st) end
 end
 S.refresh_after = refresh_after
 
@@ -134,7 +135,9 @@ local function request(st, verb, input, done)
 		elseif raw and raw.draft and type(raw.draft.id) == "string" and raw.draft.id ~= st.recover_id then
 			remember(st, raw.draft.id)
 			S.restore(st)
-		end
+		elseif not s.form then S.restore(st) end
+		if why and input.generation then refresh_after(st)
+		elseif s.reload and not s.loading then S.refresh(st) end
 		repaint(st)
 	end)
 end
@@ -190,6 +193,8 @@ end
 function S.leave(st)
 	local s = st.sources
 	s.form = nil
+	-- A quick return can meet the old visit's list, or a command that prevented the new visit from listing.
+	if s.loading or s.busy then s.reload = true end
 	if s.busy ~= "apply" and s.busy ~= "undo" then S.restore(st) end
 end
 
@@ -197,8 +202,8 @@ local function detail(st, id)
 	local source = st.sources.by_id[id]
 	if not source then return end
 	show(st, { screen = "detail", id = id })
-	if source.log and source.log.unread then
-		request(st, "open", { id = id }, function(_, why)
+	if source.log and source.log.unread and not Write.read_only(st) then
+		request(st, "open", { id = id, generation = source.generation }, function(_, why)
 			if not why then refresh_after(st) end
 		end)
 	end
@@ -220,6 +225,12 @@ local function stage(st, form, raw, screen)
 	form.id = draft.source.id
 	form.files = {}
 	for _, file in draft.source.files or {} do form.files[file.key] = file end
+	if form.choices then
+		for key in form.choices do
+			if not form.files[key] or not form.files[key].conflict then form.choices[key] = nil end
+		end
+	end
+	form.reviewed_choices, form.choices_dirty = form.choices and table.clone(form.choices), nil
 	form.additions, form.additions_dirty = {}, nil
 	for _, path in draft.source.additions or {} do form.additions[path] = true end
 	remember(st, draft.id)
@@ -258,7 +269,11 @@ local function take_back(st, form, planned)
 	Write.undo_source(st, id, function(raw, why)
 		s.busy = nil
 		if raw and not why and st.local_undo and st.local_undo.older then st.local_undo = nil end
-		if why and raw and raw.id == id and not raw.retryable then planned(); return end
+		-- A refused Undo cannot start a replacement plan on a page that has since closed.
+		if why and raw and raw.id == id and not raw.retryable and s.form == form and st.active and not Write.read_only(st) then
+			planned()
+			return
+		end
 		if s.form == form then
 			if form.quiet then s.form = nil
 			elseif why then form.flip, form.use_error = nil, why
@@ -281,7 +296,8 @@ local function use_in(st, id, sphere, notice)
 	local form = { screen = "attach", id = id, sphere = sphere, stack_notice = notice, quiet = true }
 	s.form = form
 	local function planned()
-		request(st, "attach", { id = id, spheres = { sphere } }, function(raw, why)
+		local source = s.by_id[id]
+		request(st, "attach", { id = id, generation = source and source.generation, spheres = { sphere } }, function(raw, why)
 			if not why then stage(st, form, raw, "attach") end
 			if not why and form.draft and direct(form.draft) and available(st) then apply(st, form)
 			else
@@ -383,7 +399,7 @@ end
 
 function apply(st, form)
 	local s, draft = st.sources, form.draft
-	if not draft or form.additions_dirty or (draft.source.unresolved or 0) > 0 or type(draft.effect) ~= "string" then return end
+	if not draft or form.additions_dirty or form.choices_dirty or (draft.source.unresolved or 0) > 0 or type(draft.effect) ~= "string" then return end
 	s.busy, form.error = "apply", nil
 	Write.apply_source(st, draft, function(raw, why)
 		s.busy = nil
@@ -428,7 +444,7 @@ local function toggle_use(st, form, source, sphere)
 	if on and not table.find(source.attached or {}, sphere) then return end
 	form.flip, form.use_error, form.sphere, form.detach, form.stay = { sphere = sphere, on = not on }, nil, sphere, on, true
 	local function planned()
-		request(st, if on then "detach" else "attach", { id = source.id, spheres = { sphere } }, function(raw, why)
+		request(st, if on then "detach" else "attach", { id = source.id, generation = source.generation, spheres = { sphere } }, function(raw, why)
 			if why then form.flip, form.use_error, form.error = nil, why, nil; return end
 			stage(st, form, raw, "detail")
 			if form.draft and direct(form.draft) and available(st) then apply(st, form)
@@ -438,9 +454,14 @@ local function toggle_use(st, form, source, sphere)
 	if takes_back(st, source.id, sphere, not on) and available(st) then take_back(st, form, planned) else planned() end
 end
 
-local function review(st, form, verb, input)
+local function review_or_check(st, form, verb, input)
 	request(st, verb, input, function(raw, why)
-		if not why then stage(st, form, raw, "diff") end
+		if verb == "check" then
+			if raw and raw.skipped and table.find(raw.skipped, form.id) then
+				form.error = "Kit skipped this check. Close any open source draft and make sure updates are on."
+			end
+			refresh_after(st)
+		elseif not why then stage(st, form, raw, "diff") end
 	end)
 end
 
@@ -460,10 +481,8 @@ local function run_notice(st, key)
 	else
 		local form = { screen = "detail", id = source.id, notice = notice }
 		show(st, form)
-		if action.verb == "review" or action.verb == "follow" or action.verb == "clash" then
-			review(st, form, action.verb, action.request)
-		elseif action.verb == "check" then
-			request(st, "check", action.request, function() refresh_after(st) end)
+		if action.verb == "review" or action.verb == "follow" or action.verb == "clash" or action.verb == "check" then
+			review_or_check(st, form, action.verb, action.request)
 		end
 	end
 end
@@ -480,16 +499,22 @@ end
 -- show once it applied (nil closes the sheet). A refusal stays at the field it came from.
 -- `prev`: the choice a tapped one replaced, shown again if Kit refuses it.
 local function pin(st, form, ref, after, prev)
+	if Write.read_only(st) then return end
 	form.error_at = if ref and ref ~= "HEAD" then "ref" else nil
 	local typed = form.input.text
-	request(st, "pin", { id = form.id, ref = ref }, function(_, why)
+	request(st, "pin", { id = form.id, generation = form.generation, ref = ref }, function(_, why)
+		-- Return, Back or Close applied the earlier text, not a second edit since then.
+		if form.input.text ~= typed then
+			form.ref_dirty, form.error, form.error_at = true, nil, nil
+			if not why then refresh_after(st) end
+			return
+		end
 		if why then
 			form.ref_dirty = nil
 			if prev then form.tracking = prev end
 			return
 		end
-		-- A ref typed since this save started still waits.
-		form.ref_dirty, form.error_at = if form.input.text ~= typed then true else nil, nil
+		form.ref_dirty, form.error_at = nil, nil
 		if after then form.screen = after else show(st, nil) end
 		refresh_after(st)
 	end)
@@ -527,6 +552,11 @@ function S.act(st, act, value)
 	end
 	local verb = act:sub(7)
 	if s.busy then return true end
+	if Write.read_only(st) then
+		-- A changed owner also blocks closing a journal draft. Keep its lease for the next writable visit.
+		if form and verb == "close" then keep_paste(st, form); show(st, nil); return true end
+		if verb ~= "detail" and verb ~= "open-skill" then return true end
+	end
 	if not available(st) then
 		-- A Use in that met a pick, form or plan made while it planned shows its draft:
 		-- it closes, and its Apply says why it waits.
@@ -548,7 +578,7 @@ function S.act(st, act, value)
 	elseif (verb == "update" or verb == "follow") and s.by_id[value] then
 		form = { screen = "detail", id = value }
 		show(st, form)
-		review(st, form, if verb == "follow" then "follow" else "review", { id = value })
+		review_or_check(st, form, if verb == "follow" then "follow" else "review", { id = value })
 	elseif not form then return true
 	elseif verb == "close" and form.screen == "pin" then leave_pin(st, form, nil)
 	elseif verb == "close" and form.stay and form.screen == "attach" then release(st, form, "detail")
@@ -602,6 +632,13 @@ function S.act(st, act, value)
 	elseif (verb == "mine" or verb == "theirs") and form.draft and form.files[value] and form.files[value].conflict then
 		form.choices = form.choices or {}
 		form.choices[value] = if form.choices[value] == verb then nil else verb
+		form.choices_dirty = nil
+		for key, file in form.files do
+			if file.conflict and form.choices[key] ~= (form.reviewed_choices and form.reviewed_choices[key]) then
+				form.choices_dirty = true
+				break
+			end
+		end
 	elseif verb == "addition" and form.screen == "diff" and form.draft then
 		local source = form.draft.source
 		for _, skill in source.available or {} do
@@ -618,14 +655,14 @@ function S.act(st, act, value)
 	elseif verb == "resolve-conflicts" and form.screen == "diff" and (form.choices or form.additions_dirty) then
 		local paths = if form.additions_dirty then st.api.json.array(selected(form.additions, form.draft.source.available, "path")) else nil
 		local choices = if form.choices and next(form.choices) then form.choices else nil
-		review(st, form, "review", { id = form.id, choices = choices, additions = paths })
+		review_or_check(st, form, "review", { id = form.id, draft = form.draft.id, choices = choices, additions = paths })
 	elseif verb == "both" and form.draft and form.files[value] then
 		local file = form.files[value]
 		for _, path in { file.mine, file.theirs } do
 			if type(path) == "string" and path:sub(1, 1) == "/" then st.callbacks.open(path) end
 		end
-	elseif verb == "skip" and form.screen == "diff" and form.draft then
-		request(st, "skip", { id = form.id }, function(_, why)
+	elseif verb == "skip" and form.screen == "diff" and form.draft and value == form.draft.id then
+		request(st, "skip", { id = form.id, draft = form.draft.id }, function(_, why)
 			if not why then
 				if form.launch then show(st, nil) else form.draft, form.screen = nil, "detail" end
 				remember(st, nil)
@@ -657,7 +694,7 @@ function S.act(st, act, value)
 			local version, sphere = value:match("^(%d+)/(.*)$")
 			if version == tostring(source.version) then toggle_use(st, form, source, sphere) end
 		elseif verb == "check" and form.screen == "detail" then
-			request(st, "check", { id = source.id }, function() refresh_after(st) end)
+			review_or_check(st, form, "check", { id = source.id })
 		elseif verb == "undo" and form.screen == "detail" and source.undo and source.undo == value then
 			s.busy, form.error = "undo", nil
 			Write.undo_source(st, source.undo, function(raw, why)
@@ -670,6 +707,7 @@ function S.act(st, act, value)
 		elseif verb == "pin" and form.screen == "detail" then
 			-- The sheet opens on what the source tracks now: its commit, or its branch or tag in the field.
 			local pinned = source.ref.kind == "commit"
+			form.generation = source.generation
 			form.screen, form.input, form.tracking = "pin", buffer(if pinned then nil else source.ref.name), if pinned then "commit" else "ref"
 			form.ref_dirty, form.error_at = nil, nil
 		elseif verb == "track" and form.screen == "pin" and (value == "head" or value == "commit") and value ~= form.tracking then
@@ -679,7 +717,7 @@ function S.act(st, act, value)
 		elseif verb == "remove" and form.screen == "detail" and value == tostring(source.version) then
 			end_chip(form)
 			-- `spheres`: those these details show as using it, so a sphere linked since makes a draft.
-			request(st, "remove", { id = source.id, spheres = source.spheres }, function(raw, why)
+			request(st, "remove", { id = source.id, generation = source.generation, spheres = source.spheres }, function(raw, why)
 				if why then return end
 				-- With no surprise it applies from the details; a surprise shows the Remove source draft.
 				local now = raw and raw.draft and direct(raw.draft) and available(st)
@@ -718,7 +756,8 @@ function S.key(st, key)
 		if plain and key.name == "enter" then
 			if form.screen ~= "pin" then S.act(st, if form.screen == "paste" then "kit-s-resolve" else "kit-s-project")
 			elseif not st.sources.busy and form.ref_dirty and typed_ref(form) ~= "" then pin(st, form, typed_ref(form), "detail") end
-		elseif key.name ~= "enter" and not st.sources.busy and #(key.text or "") <= 2048 and Edit.key(form.input, key) == "changed" then
+		elseif key.name ~= "enter" and (not st.sources.busy or st.sources.busy == "pin")
+			and #(key.text or "") <= 2048 and Edit.key(form.input, key) == "changed" then
 			edited(form)
 		end
 	end

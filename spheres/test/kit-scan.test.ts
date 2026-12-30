@@ -748,6 +748,27 @@ test("the omp version and omp's own project sources are part of the fingerprint,
 	expect(kit("9.9.9", ["--refresh", added.fingerprint]).unchanged).toBe(true);
 });
 
+test("a light refresh notices when an unchanged Kit becomes read-only on this host", () => {
+	const f = fixture("kit-host-refresh");
+	const owner = { id: "kit-host", name: "studio" };
+	put(f.p("cfg/simul/spheres.json"), JSON.stringify({ ...f.raw, editors: { simul: { kit_owner: owner } } }));
+	const id = f.p("state/simul/kit-journal/.host-id");
+	put(id, owner.id, 0o600);
+	const refresh = (...args: string[]) => {
+		const run = Bun.spawnSync([process.execPath, path.join(repo, "bin/simul"), "kit", "scan", "--refresh", ...args, "--json"], { env: {
+			HOME: f.home, XDG_CONFIG_HOME: f.p("cfg"), XDG_STATE_HOME: f.p("state"), PI_CODING_AGENT_DIR: f.agentDir, PATH: "/usr/bin:/bin" } });
+		if (!run.success) throw new Error(run.stderr.toString());
+		return JSON.parse(run.stdout.toString());
+	};
+	const before = refresh();
+	expect(before.managedOn).toBeUndefined();
+	fs.rmSync(id);
+	const after = refresh(before.fingerprint);
+	expect(after.managedOn).toBe(owner.name);
+	expect(after.reach).not.toBe(before.reach);
+	expect(refresh(after.fingerprint).unchanged).toBe(true);
+});
+
 test("the fingerprint follows configured skill folders, and a source walk past its limit is unverified", () => {
 	const f = fixture("source-walk");
 	const kit = (args: string[]) => {
@@ -765,6 +786,10 @@ test("the fingerprint follows configured skill folders, and a source walk past i
 	expect(added.unchanged).toBeUndefined();
 	expect(added.fingerprint).not.toBe(before.fingerprint);
 	expect(kit(["--reach"]).fingerprint).toBe(added.fingerprint);
+	const loop = f.p("custom-skills", "loop");
+	fs.symlinkSync(loop, loop);
+	expect(kit(["--refresh", added.fingerprint]).sourcesUnverified).toBe(true);
+	fs.rmSync(loop);
 	const many = f.p("alpha", ".omp", "rules");
 	fs.mkdirSync(many, { recursive: true });
 	for (let i = 0; i < 4_000; i++) fs.writeFileSync(path.join(many, `r${i}.md`), "");

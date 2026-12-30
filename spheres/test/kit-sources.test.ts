@@ -204,6 +204,95 @@ test("Text only merges independent local and upstream Markdown edits", () => {
 	} finally { f.close(); }
 });
 
+test("Review shows the merged Markdown that Apply writes, including the local edit", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url);
+		f.source("configure", { id: before.id, setting: "tell" });
+		const local = remote.base.replace("Original final paragraph.", "Local final paragraph.");
+		write(skillFile(before), local);
+		remote.markdown();
+		f.check(before.id);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id: before.id });
+		const file = draft.source.files.find(file => file.path === "SKILL.md")!;
+		expect(read(file.mine!)).toBe(local);
+		const preview = read(file.theirs!);
+		expect(preview).toBe(local.replace("Original first paragraph.", "Published paragraph."));
+		f.apply(draft);
+		expect(read(skillFile(f.current(before.id)))).toBe(preview);
+	} finally { f.close(); }
+});
+
+test("A conflict choice cannot replace a later local edit or act on a replacement draft", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url), id = before.id;
+		write(skillFile(before), remote.base.replace("Original first paragraph.", "Mine."));
+		remote.markdown();
+		f.check(id);
+		const { draft } = f.source<{ draft: SourceDraft }>("review", { id });
+		const file = draft.source.files.find(file => file.conflict)!;
+		const later = remote.base.replace("Original first paragraph.", "Another edit.");
+		write(skillFile(before), later);
+		const choices = { [file.key]: "theirs" };
+		const changed = f.run(["source", "review", "-", "--json"], { id, draft: draft.id, choices });
+		expect(changed.status, changed.detail).toBe(1);
+		expect(JSON.parse(changed.stdout).refused).toContain("source files changed");
+		const { draft: fresh } = f.source<{ draft: SourceDraft }>("review", { id });
+		expect(read(fresh.source.files.find(row => row.key === file.key)!.mine!)).toBe(later);
+		for (const verb of ["review", "skip"]) {
+			const stale = f.run(["source", verb, "-", "--json"], { id, draft: draft.id, choices });
+			expect(stale.status, stale.detail).toBe(1);
+			expect(JSON.parse(stale.stdout).refused).toContain("update changed");
+		}
+		const { draft: mine } = f.source<{ draft: SourceDraft }>("review", { id, draft: fresh.id, choices: { [file.key]: "mine" } });
+		f.apply(mine);
+		expect(read(skillFile(f.current(id)))).toBe(later);
+	} finally { f.close(); }
+});
+
+test("Check now recounts conflicts after local edits without accepting a waiting commit", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url), id = before.id;
+		f.source("configure", { id, setting: "tell" });
+		const commit = remote.markdown();
+		expect(f.check(id).row.pending).toMatchObject({ commit, conflicts: 0 });
+		write(skillFile(before), remote.base.replace("Original first paragraph.", "Changed locally."));
+		const conflict = f.check(id);
+		expect(conflict.row.pending).toMatchObject({ commit, conflicts: 1 });
+		expect(conflict.notices.some(row => row.kind === "conflict")).toBe(true);
+		write(skillFile(before), remote.base);
+		f.source("configure", { id, setting: "text" });
+		const clean = f.check(id);
+		expect(clean.row.pending).toMatchObject({ commit, conflicts: 0 });
+		expect(clean.row.commit).toBe(before.commit);
+		expect(clean.notices.some(row => row.kind === "conflict")).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Check now restores the fetch of an update that still waits for review", () => {
+	const f = sourceFixture();
+	try {
+		const remote = f.remote(), before = f.install(remote.url), id = before.id;
+		f.source("configure", { id, setting: "tell" });
+		const commit = remote.markdown();
+		f.check(id);
+		const status = () => JSON.parse(read(f.rel("state/simul/kit-sources/status", `${id}.json`)));
+		const first = status().pending.candidate;
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches", first, "git"), { recursive: true });
+		f.check(id);
+		const second = status().pending.candidate;
+		expect(second).not.toBe(first);
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches", second), { recursive: true });
+		const { row } = f.check(id);
+		expect(row.pending?.commit).toBe(commit);
+		expect(row.commit).toBe(before.commit);
+		f.apply(f.source<{ draft: SourceDraft }>("review", { id }).draft);
+		expect(f.current(id).commit).toBe(commit);
+	} finally { f.close(); }
+});
+
 test("Conflict choices keep an earlier skill selection and publish the chosen versions", () => {
 	const f = sourceFixture();
 	try {
@@ -483,6 +572,11 @@ test("A warning from an earlier check goes when the waiting update is checked ag
 		f.check(before.id);
 		warn("check-refused");
 		f.source("skip", { id: before.id });
+		expect(f.current(before.id).health).toBeUndefined();
+		remote.markdown("A third update.");
+		f.check(before.id);
+		warn("renamed");
+		f.source("pin", { id: before.id });
 		expect(f.current(before.id).health).toBeUndefined();
 	} finally { f.close(); }
 });

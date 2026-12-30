@@ -283,8 +283,10 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 		for (const entry of [...extensions ?? [], ...startup.flatMap(source => source.setting === "extensions" ? [source.path] : [])]) {
 			const root = resolve(entry);
 			if (bundles.has(canonicalPath(root))) continue;
-			if (fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) for (const name of IN_EXTENSION_ROOT) sources.add(path.join(root, name));
-			else sources.add(root);
+			try {
+				if (fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) for (const name of IN_EXTENSION_ROOT) sources.add(path.join(root, name));
+				else sources.add(root);
+			} catch { stamps.push(`${root}\0?`); unverified = true; }
 		}
 	}
 	function* walked() {
@@ -305,20 +307,20 @@ export function projectSources(scan: KitScan, folders: Iterable<string>): Projec
 	const visit = (file: string): boolean => {
 		let stat: fs.Stats | undefined;
 		try { stat = fs.statSync(file, { throwIfNoEntry: false }); }
-		catch { stamps.push(`${file}\0?`); return true; }
+		catch { stamps.push(`${file}\0?`); unverified = true; return true; }
 		if (!stat) { stamps.push(`${file}\0-`); return true; }
 		if (!stat.isDirectory()) { stamps.push(`${file}\0${stat.isFile() ? "f" : "o"}\0${stat.size}\0${stat.mtimeMs}`); return true; }
 		stamps.push(`${file}\0d`);
 		const names: string[] = [];
 		let dir: fs.Dir;
 		try { dir = fs.opendirSync(file); }
-		catch { stamps.push(`${file}\0?`); return true; }
+		catch { stamps.push(`${file}\0?`); unverified = true; return true; }
 		try {
 			for (let entry = dir.readSync(); entry; entry = dir.readSync()) {
 				if (left-- <= 0) return false;
 				if (!entry.name.startsWith(".")) names.push(entry.name);
 			}
-		} catch { stamps.push(`${file}\0?`); return true; }
+		} catch { stamps.push(`${file}\0?`); unverified = true; return true; }
 		finally { dir.closeSync(); }
 		for (const name of names.sort()) if (!visit(path.join(file, name))) return false;
 		return true;

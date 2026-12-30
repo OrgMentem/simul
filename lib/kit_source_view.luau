@@ -400,7 +400,7 @@ local function diff(st, form, back)
 	end
 	for _, rename in source.renames or {} do group(rename.to) end
 	for _, skill in source.available or {} do group(skill.name) end
-	local unresolved = (source.unresolved or 0) > 0
+	local unresolved = (source.unresolved or 0) > 0 or form.choices_dirty
 	local selected = form.choices and next(form.choices) ~= nil
 	local busy = st.sources.busy
 	local clash = draft.op == "source-clash"
@@ -414,7 +414,7 @@ local function diff(st, form, back)
 		if source.health then U.text("kit-ro", source.health.message, "health") else nil,
 		if #rows > 0 then section("changes", U.plural(#rows, "skill change", "skill changes"), rows)
 			elseif not clash then U.text("kit-o", "No file changes", "empty") else nil,
-	}, { back, if not clash then button("skip", "Skip", if not busy then act("skip") else nil, "ks-skip") else nil,
+	}, { back, if not clash then button("skip", "Skip", if not busy then act("skip", draft.id) else nil, "ks-skip") else nil,
 		if unresolved or form.additions_dirty then
 			button("resolve", if unresolved then "Review choices" else "Review changes",
 				if not busy and (selected or form.additions_dirty) then act("resolve-conflicts") else nil, "is-primary")
@@ -587,8 +587,8 @@ function V.sheet(st, launch)
 		local body = { file_line(file, 1) }
 		if before and before == after then table.insert(body, field("Unchanged contents", before, "same", true))
 		else
-			if before then table.insert(body, field("Before", before, "before", true)) end
-			if after then table.insert(body, field("After", after, "after", true)) end
+			if before then table.insert(body, field(if file.conflict then "Mine" else "Before", before, "before", true)) end
+			if after then table.insert(body, field(if file.conflict then "Theirs" else "After", after, "after", true)) end
 		end
 		if file.conflict then table.insert(body, conflict_controls(form, file))
 		elseif file.mine or file.theirs then

@@ -3459,6 +3459,12 @@ do
 	Kit.act(page, "kit-s-new")
 	check("write verbs and keys start no draft on another host's Kit",
 		#requests == before and not page.write.form and not page.write.picked and not page.sources.form)
+	page.sources.by_id.docs = { id = "docs", log = { unread = true } }
+	Kit.act(page, "kit-s-detail", "docs")
+	check("reading another host's update log never marks it read", page.sources.form and page.sources.form.screen == "detail"
+		and #requests == before and page.sources.by_id.docs.log.unread)
+	Kit.act(page, "kit-s-close")
+	page.sources.by_id.docs = nil
 	local asked_git = false
 	for _, r in requests do if table.find(r.argv, "git") then asked_git = true end end
 	Kit.act(page, "kit-g-setup")
@@ -4516,6 +4522,26 @@ do
 	check("the conflict shows the file's value and keeps the text one tap away",
 		again.fields.buffers.description.text == "Changed in another window" and again.fields.mine.text == "Typed before leaving")
 	Kit.leave(again)
+end
+do
+	local page = Kit.init({}, api, nil, { render = function() end, focus = function() end, reveal = function() end,
+		save = function() return true end })
+	table.clear(requests)
+	table.clear(field_reads)
+	open_page(page)
+	finish(pattern_scan())
+	Kit.act(page, "kit-row", page.stamp .. ":1")
+	skill_fields("Before")
+	local key = page.selected
+	type_field(page, "description", "First")
+	Kit.act(page, "kit-w-field-leave")
+	finish(field_edit_reply("typed-back", {}))
+	type_field(page, "description", "Before")
+	finish({ version = 1, id = "typed-back", op = "edit", phase = "done" })
+	Kit.leave(page)
+	local draft = Kit.save(page).field_drafts[key].description
+	check("typing the old value back during Apply survives leaving and expects the saved text",
+		draft.text == "Before" and draft.value == "First")
 end
 do
 	-- The fields read again after a save stay shown and in use: keys typed in the next field go there,
@@ -5747,7 +5773,8 @@ do
 	end
 	local function listing(spheres, attached)
 		return { version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta", "gamma" }, sources = { {
-			id = id, bundle = bundle, name = "Router", remote = "https://example.org/router.git", ref = { kind = "branch", name = "main" },
+			id = id, bundle = bundle, generation = bundle .. "/generations/old", name = "Router",
+			remote = "https://example.org/router.git", ref = { kind = "branch", name = "main" },
 			commit = "a1b2c3d4", skills = { { name = "router", path = "skills/router", files = {} } }, spheres = spheres, attached = attached,
 			setting = "text", login = false } } }
 	end
@@ -5766,6 +5793,17 @@ do
 	end
 	open_page(page)
 	finish(raw_scan())
+	do
+		local old = table.remove(requests, 1)
+		Kit.leave(page)
+		open_page(page)
+		if scan_kind(requests[1]) == "--refresh" then finish({ version = 1, unchanged = true, sourceSupport = true })
+		else finish(raw_scan()) end
+		inputs.reply = listing({ "alpha", "beta" }, { "alpha", "beta" })
+		old.done({ status = 0, stdout = "reply" })
+		check("a late list from the last visit never supplies this visit's actions",
+			not page.sources.by_id[id] and #requests == 1 and table.find(requests[1].argv, "list"))
+	end
 	finish(listing({ "alpha", "gamma" }, { "alpha" }))
 	click("kit-s-detail=" .. id)
 	local use = titled("Use in beta")
@@ -5773,10 +5811,52 @@ do
 		use and use.actions.click:match("^kit%-s%-use=%d+/beta$") ~= nil and titled("Stop using in alpha") ~= nil)
 	local linked = titled("gamma gets it through another sphere")
 	check("a sphere that gets it through another sphere takes no tap", linked and linked.actions == nil)
+	do
+		local key = "router/SKILL.md"
+		local function update(did, count)
+			return draft("source-update", did, {}, { before = "a1b2c3d4", commit = "b1c2d3e4", unresolved = count,
+				files = { { key = key, skill = "router", path = "SKILL.md", conflict = true, status = "changed" } } })
+		end
+		click("kit-s-update=" .. id)
+		finish(update("first", 1))
+		tap("kit-s-mine")
+		click("kit-s-resolve-conflicts")
+		check("a choice reviews the draft it came from", inputs.request.draft == "first" and inputs.request.choices[key] == "mine")
+		finish(update("second", 0))
+		local stale, skip = drawn("kit-s-apply"), drawn("kit-s-skip")
+		tap("kit-s-theirs")
+		click(stale)
+		check("a changed choice blocks even a captured Apply and offers review again", #requests == 0 and not drawn("kit-s-apply")
+			and node(require("../lib/kit_source_view").sheet(page), function(p) return p.title == "Review choices" and p.actions end))
+		tap("kit-s-mine")
+		check("going back to the reviewed choice restores its Apply", drawn("kit-s-apply") == stale)
+		tap("kit-s-theirs")
+		click("kit-s-resolve-conflicts")
+		check("the replacement uses the new choice", inputs.request.draft == "second" and inputs.request.choices[key] == "theirs")
+		finish(update("third", 0))
+		click(skip)
+		check("an old Skip cannot discard the replacement", #requests == 0 and drawn("kit-s-apply") ~= stale)
+		click("kit-s-back")
+		finish({ version = 1, closed = true })
+	end
+	do
+		local Sources = require("../lib/kit_sources")
+		Sources.refresh(page)
+		click("kit-s-check")
+		local old = table.remove(requests, 1)
+		finish({ version = 1, skipped = { id } })
+		inputs.reply = listing({ "alpha", "beta" }, { "alpha", "beta" })
+		old.done({ status = 0, stdout = "reply" })
+		check("a list from before Check cannot change the active chips", titled("Use in beta") ~= nil and #requests == 1)
+		finish(listing({ "alpha", "gamma" }, { "alpha" }))
+		check("Check now says when an open draft prevents the check", page.sources.form.error
+			and page.sources.form.error:find("skipped", 1, true))
+	end
 	tap("kit-s-use", "beta")
 	check("the chip asks for Use in that one sphere and shows it on at once",
 		#requests == 1 and table.find(requests[1].argv, "attach") and inputs.request.id == id
-			and table.concat(inputs.request.spheres, ",") == "beta" and (titled("Stop using in beta").class or ""):find("is-pending", 1, true) ~= nil)
+			and inputs.request.generation == bundle .. "/generations/old" and table.concat(inputs.request.spheres, ",") == "beta"
+			and (titled("Stop using in beta").class or ""):find("is-pending", 1, true) ~= nil)
 	finish(draft("source-attach", "use-beta", {}, { attachSpheres = { "beta" } }))
 	check("Use in with no surprise applies at once", #requests == 1 and table.find(requests[1].argv, "apply"))
 	finish({ version = 1, id = "use-beta", op = "source-attach", phase = "done" })
@@ -5864,9 +5944,12 @@ do
 	finish({ version = 1, refused = "beta gets this source through another sphere" })
 	check("a refusal shows under the chips, and the chip shows its state again", page.sources.form.use_error == "beta gets this source through another sphere"
 		and page.sources.form.flip == nil and titled("Use in beta") ~= nil)
+	check("the refusal also reads the current source details", #requests == 1 and table.find(requests[1].argv, "list"))
+	finish(listing({ "alpha", "gamma" }, { "alpha" }))
 	-- Remove after a chip, in the same details: a refused Apply keeps the Remove source draft.
 	tap("kit-s-remove")
-	check("Remove names the spheres its details show", table.concat(inputs.request.spheres, ",") == "alpha,gamma")
+	check("Remove names the generation and spheres its details show", inputs.request.generation == bundle .. "/generations/old"
+		and table.concat(inputs.request.spheres, ",") == "alpha,gamma")
 	finish(draft("source-remove", "remove-router", {}, {}))
 	check("Remove source with no surprise applies from the details", #requests == 1 and table.find(requests[1].argv, "apply")
 		and page.sources.form.screen == "detail")
@@ -5926,7 +6009,15 @@ do
 		settle_lists({ "alpha", "gamma" }, { "alpha" })
 		page.local_undo = nil
 	end
+	tap("kit-s-use", "beta")
+	finish(draft("source-attach", "before-leave", {}, { attachSpheres = { "beta" } }))
+	finish({ version = 1, id = "before-leave", op = "source-attach", phase = "done", source = { id = id, attachSpheres = { "beta" } } })
+	settle_lists({ "alpha", "beta", "gamma" }, { "alpha", "beta" })
+	tap("kit-s-use", "beta")
+	assert(table.find(requests[1].argv, "undo"), "no exact Undo before leaving")
 	Kit.leave(page)
+	finish({ version = 1, id = "before-leave", phase = "done", refused = "Changed on disk", code = "undo-refused" })
+	check("a refused Undo after leaving never starts a replacement source change", #requests == 0 and not page.sources.busy)
 end
 do
 	-- Give for a Git source's item while picks wait: Use in cannot start, so the row says why instead of doing nothing.

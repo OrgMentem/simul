@@ -10,13 +10,20 @@
 #
 # tools/remote-install HOST writes and installs it over ssh in one step.
 set -eu
+unset CDPATH
 [ $# -eq 1 ] && [ -n "$1" ] || { echo "usage: tools/remote-package DIR" >&2; exit 2; }
 out=$1
-[ ! -e "$out" ] || { echo "$out exists" >&2; exit 1; }
-root=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
-version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' "$root/plugin.toml" | head -n 1)
-[ -n "$version" ] || { echo "no version in $root/plugin.toml" >&2; exit 1; }
-mkdir -p "$out/lib" "$out/omp" "$out/tools"
+case $out in -*) out=./$out ;; esac
+[ ! -e "$out" ] && [ ! -L "$out" ] || { echo "$out exists" >&2; exit 1; }
+root=$(cd "$(dirname "$0")/.." && pwd)
+version=$(sed -n '/^[[:space:]]*\[/q; s/^version = "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)"$/\1/p' "$root/plugin.toml")
+case $version in ''|*[!0-9.]*) echo "no version in $root/plugin.toml" >&2; exit 1 ;; esac
+# Claim just the output folder. Only its creator can remove a partial package.
+mkdir -p "$(dirname "$out")"
+mkdir "$out"
+trap 'rm -rf "$out"' EXIT
+trap 'exit 1' HUP INT TERM
+mkdir "$out/lib" "$out/omp" "$out/tools"
 cat > "$out/plugin.toml" <<TOML
 schema = 1
 id = "simul"
@@ -41,4 +48,13 @@ for module in remote_service remote_mail remote_spheres membership spheres_file 
 cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/history.ts" "$root/omp/install.sh" "$out/omp/"
 cp "$root/tools/omp-agent-dir.sh" "$root/tools/spheres-write.sh" "$out/tools/"
 cp "$root/tools/remote-setup.sh" "$out/install.sh"
+# Keep the file list with the installer. A folder copied by hand can lose
+# just one dependency or contain a mix of the previous and current versions.
+(
+	cd "$out"
+	export LC_ALL=C
+	files=$(cksum plugin.toml host.luau lib/* omp/* tools/*)
+	printf '\n%s\n' "$files" | sed '/^$/!s/^/# payload: /' >>install.sh
+)
+trap - EXIT
 echo "wrote $out (Simul $version)"

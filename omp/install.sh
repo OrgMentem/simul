@@ -11,6 +11,11 @@
 # Set OMP_EXTENSIONS_DIR to use a different folder.
 set -eu
 
+if [ "$#" -ne 0 ] && { [ "$#" -ne 1 ] || [ "$1" != --remove ]; }; then
+	echo "usage: $0 [--remove]" >&2
+	exit 2
+fi
+
 # Keep the release's `current` symlink so the link follows later releases.
 here=$(CDPATH= cd -L "$(dirname "$0")" && pwd -L)
 source="$here/simul-feed.ts"
@@ -18,18 +23,15 @@ source="$here/simul-feed.ts"
 dir=${OMP_EXTENSIONS_DIR:-$(omp_agent_dir)/extensions}
 link="$dir/simul-feed.ts"
 
-case ${1:-} in
-	--remove)
-		if [ -L "$link" ]; then
-			rm "$link"
-			echo "removed $link"
-		else
-			echo "no link at $link"
-		fi
-		exit 0 ;;
-	'') ;;
-	*) echo "usage: $0 [--remove]" >&2; exit 2 ;;
-esac
+if [ "$#" -eq 1 ]; then
+	if [ -L "$link" ]; then
+		rm "$link"
+		echo "removed $link"
+	else
+		echo "no link at $link"
+	fi
+	exit 0
+fi
 
 [ -f "$source" ] || { echo "missing $source" >&2; exit 1; }
 if [ -e "$link" ] && [ ! -L "$link" ]; then

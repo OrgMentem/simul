@@ -229,10 +229,11 @@ try {
 			if (session !== "receipt-queue") receiverFeed(session, msg.body.endsWith("as a steer") ? { steers: [{ id: msg.id }] } : { start_env: { id: msg.id } });
 		}
 	};
-	// Tern's sessions: the user looks at 70, and pane 7 is in 71. `rival`: a parallel spawn makes the wanted session first, with this id.
+	// Tern's sessions: the user looks at 70, and pane 7 is in 71.
 	const ternSessions: object[] = [{ id: 70, name: "@life", shown: true, tabs: [{ blocks: [{ id: 11 }] }], parked: [] },
 		{ id: 71, name: "leads", tabs: [{ blocks: [{ id: 7 }] }], parked: [{ id: 9 }] }];
-	let rival: number | undefined;
+	// With a folder, spawns run their real script with the `tern` in it.
+	let ternStub: string | undefined;
 	const userMessages: string[] = [];
 	const userOptions: unknown[] = [];
 	// What omp's sendUserMessage returns for the next call.
@@ -287,6 +288,15 @@ try {
 				// `sh -c <lock script> sh <lock file> tern …`
 				const tern = args.indexOf("tern");
 				locks.push(args.slice(0, tern));
+				if (ternStub !== undefined) {
+					const { promise, resolve } = Promise.withResolvers<{ code: number; stderr: string; stdout: string }>();
+					execFile(command, args, { env: { PATH: `${ternStub}:${process.env.PATH}`, STUB: ternStub } }, (err, stdout, stderr) => {
+						const code = err ? (typeof err.code === "number" ? err.code : 1) : 0;
+						if (code === 0) childTakes();
+						resolve({ code, stderr, stdout });
+					});
+					return promise;
+				}
 				if (underRealLock) {
 					// Asynchronous, so parallel spawns really overlap in time.
 					const held = Promise.withResolvers<{ code: number; stderr: string; stdout: string }>();
@@ -308,11 +318,6 @@ try {
 			executed.push(args);
 			if (args[0] === "new" || args[0] === "split") {
 				if (spawnKilled) return { code: 0, stderr: "", stdout: "", killed: true };
-				if (args[1] === "session" && rival !== undefined) {
-					ternSessions.push({ id: rival, name: args[2], tabs: [], parked: [] });
-					rival = undefined;
-					return { code: 1, stderr: `tern: a session is already called \`${args[2]}\`\n`, stdout: "" };
-				}
 				childTakes();
 				return { code: 0, stderr: "", stdout: spawnStdout ?? JSON.stringify({ session: 1, tab: 2, block: 21 }) };
 			}
@@ -2692,20 +2697,40 @@ try {
 	await assert.rejects(spawnTool.execute("s4", { prompt: "x", reports_to: "lead" }, undefined, undefined, spawnCtx), /reports_to/);
 	await assert.rejects(spawnTool.execute("s5", { prompt: "x", reports_to: "me", cwd: "missing" }, undefined, undefined, spawnCtx), /not a folder/);
 	// A tab goes to the session of the folder's project, not to the one the user looks at.
-	const placed = async (more: object = {}) => {
-		const from = executed.length;
-		await spawnTool!.execute("sp", { prompt: "Go", reports_to: "me", cwd: "/usr/lib", ...more }, undefined, undefined, spawnCtx);
-		return executed.slice(from).filter(args => args[0] === "new" || args[0] === "split").map(args => args.slice(0, args.indexOf("--json")));
+	// The stub keeps one session name a line, finds a name in any case, and refuses one it lacks, as Tern does.
+	ternStub = path.join(root, "stub");
+	fs.mkdirSync(ternStub);
+	fs.writeFileSync(path.join(ternStub, "names"), "@life\nleads\n");
+	fs.writeFileSync(path.join(ternStub, "tern"), `#!/bin/sh
+echo "$1 $2 $3" >>"$STUB/calls"
+[ ! -e "$STUB/broken" ] || { echo "tern: the daemon does not answer" >&2; exit 1; }
+case "$1 $2" in
+"new tab") [ "$3" = 71 ] || grep -Fixq -- "$3" "$STUB/names" || { echo "tern: no session is called \\\`$3\\\` (sessions: x)" >&2; exit 1; } ;;
+"new session") sleep 0.1; echo "$3" >>"$STUB/names" ;;
+esac
+echo '{"session":1,"tab":2,"block":21}'
+`, { mode: 0o755 });
+	const callsOf = async (run: () => Promise<unknown>) => {
+		fs.writeFileSync(path.join(ternStub!, "calls"), "");
+		await run();
+		return fs.readFileSync(path.join(ternStub!, "calls"), "utf8").trim().split("\n");
 	};
-	assert.deepEqual(await placed(), [["new", "session", "lib"]], "no session has the project's name: one is made");
-	rival = 73;
-	assert.deepEqual(await placed(), [["new", "session", "lib"], ["new", "tab", "73"]], "a parallel spawn made it first: the tab goes there");
-	ternSessions.push({ id: 72, name: "LIB", tabs: [], parked: [] });
-	assert.deepEqual(await placed(), [["new", "tab", "72"]], "letter case does not count, and the lowest id wins");
-	assert.deepEqual(await placed({ resume: "01a17610" }), [["new", "tab", "72"]], "a resume goes there too");
-	assert.deepEqual(await placed({ place: "down" }), [["split", "7", "down"]], "a split stays beside its lead");
-	assert.deepEqual(await placed({ cwd: "/" }), [["new", "tab", "71"]], "/ is no project");
+	const spawnIn = (more: object = {}) => spawnTool!.execute("sp", { prompt: "Go", reports_to: "me", cwd: "/usr/lib", ...more }, undefined, undefined, spawnCtx);
+	const placed = (more: object = {}) => callsOf(() => spawnIn(more));
+	const taken0 = spawnTaken.length;
+	assert.deepEqual((await callsOf(() => Promise.all([spawnIn(), spawnIn(), spawnIn()]))).sort(),
+		["new session lib", "new tab lib", "new tab lib", "new tab lib"], "parallel spawns of a project with no session make one");
+	assert.equal(spawnTaken.length, taken0 + 3, "each took its first prompt");
+	ternSessions.push({ id: 73, name: "Lib", tabs: [], parked: [] }, { id: 72, name: "LIB", tabs: [], parked: [] });
+	assert.deepEqual(await placed(), ["new tab LIB"], "letter case does not count, and the lowest id wins");
+	assert.deepEqual(await placed({ resume: "01a17610" }), ["new tab LIB"], "a resume goes there too");
+	assert.deepEqual(await placed({ place: "down" }), ["split 7 down"], "a split stays beside its lead");
+	assert.deepEqual(await placed({ cwd: "/" }), ["new tab 71"], "/ is no project");
 	ternSessions.length = 2;
+	fs.writeFileSync(path.join(ternStub, "broken"), "");
+	assert.deepEqual(await callsOf(() => assert.rejects(spawnIn(), /the daemon does not answer/)), ["new tab lib"], "another failure makes no session");
+	assert.deepEqual(fs.readdirSync(path.join(dir, "inbox", ".spawn")).filter(name => name !== "spawn01.json"), [], "a failed spawn leaves no first prompt");
+	fs.rmSync(path.join(ternStub, "broken"));
 	console.log("ok   simul_spawn: a tab opens in the session of its folder's project, made when there is none");
 	{
 		// Folders outside the temporary one: TMPDIR points into it, unless /tmp holds the test.
@@ -2715,20 +2740,27 @@ try {
 		assert.equal(projectName(os.homedir()), null, "the home folder is no project");
 		assert.equal(projectName("/usr/lib"), "lib", "a folder outside a repository has its own name");
 		if (!at.startsWith(`${fs.realpathSync("/tmp")}/`)) {
-			for (const folder of ["none", "Repo/.git/worktrees/w1", "Repo/src", "wt/src", "rel", "sub", "co/fix/src", "co/fix/new", "co/other", "ovnfs"]) fs.mkdirSync(path.join(at, folder), { recursive: true });
+			for (const folder of ["none", "Repo/.git/worktrees/w1", "Repo/src", "wt/src", "rel", "sub", "co/fix/src", "co/fix/new", "co/other", "co/plain/sub", "Base", "omp-scratch-7/job", "-h", "ΟΣ", "ovnfs"]) fs.mkdirSync(path.join(at, folder), { recursive: true });
 			fs.writeFileSync(path.join(at, "wt", ".git"), `gitdir: ${at}/Repo/.git/worktrees/w1\n`);
 			fs.writeFileSync(path.join(at, "rel", ".git"), "gitdir: ../Repo/.git/worktrees/w1\n");
 			fs.writeFileSync(path.join(at, "sub", ".git"), "gitdir: ../Repo/.git/modules/sub\n");
 			fs.writeFileSync(path.join(at, "co", "fix", ".git"), `gitdir: ${at}/ovnfs/git/fix\n`);
-			fs.writeFileSync(path.join(at, "ovnfs", "state.json"), JSON.stringify({ bases: [{ id: "b1", dir: path.join(at, "Repo") }], checkouts: [{ name: "fix", base: "b1" }] }));
+			fs.writeFileSync(path.join(at, "ovnfs", "state.json"), JSON.stringify({ bases: [{ id: "b1", dir: path.join(at, "Repo") }, { id: "b2", dir: path.join(at, "Base") }],
+				checkouts: [{ name: "fix", base: "b1" }, { name: "plain", base: "b2" }] }));
+			fs.writeFileSync(path.join(at, "Base", "sub"), "a file here, a folder in the checkout");
 			try {
 				process.env.TMPDIR = path.join(at, "none");
 				process.env.OVNFS_MOUNT = path.join(at, "co");
 				process.env.OVNFS_STATE = path.join(at, "ovnfs");
 				for (const [folder, name] of [["Repo", "Repo"], ["Repo/src", "Repo"], ["wt/src", "Repo"], ["rel", "Repo"], ["sub", "sub"],
-					["co/fix", "Repo"], ["co/fix/src", "Repo"], ["co/fix/new", "Repo"], ["co/other", "other"], ["none", null]] as const) {
+					["co/fix", "Repo"], ["co/fix/src", "Repo"], ["co/fix/new", "Repo"], ["co/other", "other"], ["co/plain/sub", "Base"], ["omp-scratch-7/job", null], ["none", null]] as const) {
 					assert.equal(projectName(path.join(at, folder)), name, folder);
 				}
+				assert.deepEqual(await placed({ cwd: path.join(at, "-h") }), ["new tab 71"], "a name that Tern reads as a flag goes to the lead's session");
+				ternSessions.push({ id: 74, name: "οσ", tabs: [], parked: [] });
+				fs.appendFileSync(path.join(ternStub, "names"), "οσ\n");
+				assert.deepEqual(await placed({ cwd: path.join(at, "ΟΣ") }), ["new tab οσ"], "letters fold one by one, as in the window");
+				ternSessions.length = 2;
 			} finally {
 				for (const [key, value] of [["TMPDIR", tmpdir], ["OVNFS_MOUNT", mount], ["OVNFS_STATE", state]] as const) {
 					if (value === undefined) delete process.env[key];
@@ -2738,6 +2770,7 @@ try {
 		}
 		console.log("ok   project name: a repository, a linked worktree and an ovnfs checkout name their project; home, / and temporary folders none");
 	}
+	ternStub = undefined;
 	// A resume reopens a session: `omp --resume ID`, with the lineage, and a prompt only when one is given.
 	start = executed.length;
 	const reopened = record(await spawnTool.execute("s6", { resume: "01a17610", reports_to: "user" }, undefined, undefined, spawnCtx));

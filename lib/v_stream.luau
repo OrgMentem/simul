@@ -48,6 +48,7 @@ local Stream = {}
 export type Kit = {
 	todo_nodes: ({ C.Task }) -> any,
 	tool_summary: (C.Tool) -> (string, string),
+	owed: (C.ViewCtx, { number }?) -> (string?, string?),
 }
 
 function Stream.toggle(ui: C.Ui, value: string?)
@@ -285,8 +286,16 @@ local function spinner(): any
 	return U.el("span", { class = "ar-s-spin" }, { U.busy_spinner("pending") })
 end
 
+-- The line of a running `wait` call: what the subagents do, as on the closed
+-- card, or "Waiting" and what for.
+local function wait_words(ctx: C.ViewCtx, waits: C.Waits, kit: Kit): string
+	local from = kit.owed(ctx, waits.from)
+	local text = Steps.wait_text(waits, if from ~= nil then "Reply from " .. from else nil)
+	return if Steps.helped(waits) or text == "Waiting" then text else "Waiting · " .. text
+end
+
 -- One call: its line, and open, its input and output. `words`: the line of a
--- `wait` call while subagents work (Steps.wait_text).
+-- running `wait` call (wait_words).
 local function call_node(ui: C.Ui, pane: number, i: number, item: C.StreamItem, kit: Kit, live: boolean, words: string?): any
 	local id = "c" .. tostring(i)
 	local isopen = is_open(ui, pane, id)
@@ -556,7 +565,7 @@ local function stream_nodes(ctx: C.ViewCtx, agent: C.Agent, stream: C.Stream, ki
 			table.insert(kids, Stream.fold("stream-toggle=" .. tostring(pane) .. ":" .. id, line, failed, inner, "g" .. tostring(head)))
 			-- The calls it runs now, after their fold, in the turn's order.
 			local waits = if live then Steps.waiting(agent.step, agent.tool) else nil
-			local words = if waits ~= nil and Steps.helped(waits) then (Steps.wait_text(waits)) else nil
+			local words = if waits ~= nil then wait_words(ctx, waits, kit) else nil
 			for k, item in g.items do
 				if runs[g.idx[k]] then
 					table.insert(kids, call_node(ui, pane, g.idx[k], item, kit, true, if item.name == "wait" then words else nil))
@@ -592,18 +601,13 @@ local function duration(now: number, started: number?, ended: number?, running: 
 	return clock((if running then now else ended :: number) - started)
 end
 
--- omp lists a subagent's async task as a background job too (type `task`,
--- its id the subagent's name), so the agents group already shows it; a task
--- job no subagent row matches stays.
+-- omp lists a subagent's async task as a background job too, so the agents
+-- group already shows it (Subagents.runs); a task job with no row stays.
 local function own_jobs(detail: C.Detail): { C.Job }
 	local hide = Subagents.unlisted(detail.subagents, detail.jobs, detail.subs_cut).hide
-	local names: { [string]: boolean } = {}
-	for _, sub in detail.subagents or {} do
-		names[sub.name] = true
-	end
 	local out: { C.Job } = {}
 	for _, job in detail.jobs or {} do
-		if job.kind ~= "task" or not (names[job.id] or (hide and job.status == "running")) then
+		if job.kind ~= "task" or not (Subagents.of(detail.subagents, job) ~= nil or (hide and job.status == "running")) then
 			table.insert(out, job)
 		end
 	end

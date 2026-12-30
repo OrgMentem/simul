@@ -230,6 +230,9 @@ With omp, the stream keeps up to 60 recent items. It can drop more to stay
 within the feed's size limit. Each dropped item adds one to the
 **Earlier: N items** count.
 
+While the agent waits, the last line of the stream says what for, as the
+closed card does: `Waiting · Reply from` and the name of the agent that owes it.
+
 - **Worked** and **Working** group tool calls and thoughts. Each call or
   thought expands on its own and shows only the details the feed kept, such
   as a call's input and output or a thought's text.

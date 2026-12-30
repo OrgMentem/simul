@@ -1400,6 +1400,9 @@ do
 		return Feed.stops(value, NOW)
 	end
 	check("stops: subagents the list cut are counted", stops({ subagents_live = 20 }) == "Its 20 subagents stop: A1, and 19 more", stops({ subagents_live = 20 }))
+	local tan = stops({ subagents = { { id = "Flaky", name = "Flaky", state = "running" }, { job = "Scan", name = "task", state = "starting" } },
+		jobs = { { id = "bg_2", agent = "Flaky", kind = "task", label = "/tan retries", status = "running" }, { id = "Scan", kind = "task", label = "Scan", status = "running" } } })
+	check("stops: a subagent and its task job under another name count once", tan == "Its 2 subagents stop: Flaky, task", tan)
 	check("stops: jobs the list cut are counted", stops({ jobs_other = 2 }) == "Its 2 background jobs and 1 subagent stop: A1, and 2 more", stops({ jobs_other = 2 }))
 end
 

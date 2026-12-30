@@ -1409,7 +1409,11 @@ do
 		local helped = waits_for({ subagents = { { name = "Scan", state = "running", doing = "Reading a.luau" } }, jobs = {} })
 		check("stream: a wait with subagents at work shows their step", string.find(helped, "Reading a.luau", 1, true) ~= nil and not string.find(helped, "Waiting", 1, true), helped)
 		local job = waits_for({ subagents = {}, jobs = { { name = "Build", status = "running" } } })
-		check("stream: a wait for a job says it waits", string.find(job, "Waiting", 1, true) ~= nil, job)
+		check("stream: a wait for a job says what it waits for", string.find(job, "Waiting · Build", 1, true) ~= nil, job)
+		local reply = waits_for({ subagents = {}, jobs = {}, reply = true, from = { 101 } })
+		check("stream: a wait for a reply names the agent", string.find(reply, "Waiting · Reply from " .. require("../lib/v_crew").short(by_pane(ctx_of({}).list, 101)), 1, true) ~= nil, reply)
+		local none = waits_for({ subagents = {}, jobs = {} })
+		check("stream: a wait for nothing known says only that", string.find(none, "Waiting", 1, true) ~= nil and not string.find(none, "Waiting ·", 1, true), none)
 	end
 	-- The band over a resend's turn (lib/resend.luau): it counts only calls
 	-- that changed a file, and claims no number when older items are missing.

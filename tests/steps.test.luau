@@ -119,13 +119,17 @@ check("wait: subagents with no step yet are counted", (Steps.wait_text({ subagen
 local function count(rows: any, tasks: any): string
 	return (Steps.wait_text(Steps.waits(rows, tasks, nil, 20)))
 end
-check("waits: a task and its row under another name count once", count({ { name = "Flaky", state = "running", started = 12 } }, { { id = "bg_2", kind = "task", label = "bg_2", status = "running", started = 12 } }) == "1\u{a0}subagent")
+check("waits: a task and its row under another name count once", count({ { id = "Flaky", name = "Flaky", state = "running", started = 12 } }, { { id = "bg_2", agent = "Flaky", kind = "task", label = "/tan retries", status = "running", started = 12 } }) == "1\u{a0}subagent")
+check("waits: a task and its row with no session yet count once", count({ { name = "task", job = "Review", state = "running", started = 12 } }, { { id = "Review", kind = "task", label = "Review", status = "running", started = 12 } }) == "1\u{a0}subagent")
+check("waits: a task's own id names no other subagent", count({ { id = "bg_2", name = "bg_2", state = "running", started = 12 } }, { { id = "bg_2", agent = "Flaky", kind = "task", label = "/tan retries", status = "running", started = 12 } }) == "2\u{a0}subagents")
 check("waits: a new run hides behind no row of an earlier one", count({ { name = "A", state = "done", started = 1, ended = 10 } }, { { id = "A", kind = "task", label = "A", status = "running", started = 23 } }) == "1\u{a0}subagent")
-check("waits: an ended task beside its row counts once", count({ { name = "Flaky", state = "done", ended = 25 }, { name = "B", state = "running" } },
-	{ { id = "bg_2", kind = "task", label = "bg_2", status = "failed", ended = 25 }, { id = "B", kind = "task", label = "B", status = "running", started = 5 } }) == "1/2\u{a0}subagents")
-local tan = { { name = "Flaky", state = "done", ended = 25 } }
-local tan_job = { { id = "bg_2", kind = "task", label = "/tan retries", status = "failed", ended = 25 } }
-check("waits: a failed task under another name than its row is told", count(tan, tan_job) == "Failed: /tan retries" and count(nil, tan_job) == "Failed: /tan retries", count(tan, tan_job))
+check("waits: an ended task beside its row counts once", count({ { id = "Flaky", name = "Flaky", state = "done", ended = 25 }, { name = "B", state = "running" } },
+	{ { id = "bg_2", agent = "Flaky", kind = "task", label = "/tan retries", status = "completed", ended = 25 }, { id = "B", kind = "task", label = "B", status = "running", started = 5 } }) == "1/2\u{a0}subagents")
+local tan = { { id = "Flaky", name = "Flaky", state = "done", ended = 25 } }
+local tan_job = { { id = "bg_2", agent = "Flaky", kind = "task", label = "/tan retries", status = "failed", ended = 25 } }
+check("waits: a failed task is told by its row, else by its job", count(tan, tan_job) == "1\u{a0}subagent failed" and count(nil, tan_job) == "Failed: /tan retries", count(tan, tan_job))
+local beside = { tan[1], { id = "B", name = "B", state = "running" } }
+check("waits: a failed task under another name does not count as done", count(beside, tan_job) == "2\u{a0}subagents", count(beside, tan_job))
 local worst = Steps.wait_tip({ subagents = { { name = "A", state = "running" } }, jobs = { { name = "Build", status = "running" }, { name = "Lint", status = "failed" } } })
 check("wait: what failed comes first in the tooltip", worst == "At work\nFailed: Lint\nBuild\nA", worst)
 local members = { { name = "A", state = "running", started = 1 }, { name = "B", state = "done", started = 11, ended = 15 }, { name = "C", state = "done", started = 1, ended = 9 } }

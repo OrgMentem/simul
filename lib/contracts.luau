@@ -1192,9 +1192,10 @@ export type Task = { text: string, status: string, phase: string? }
 -- subagent's own, "tan": a `/tan` background agent), its file (relative to
 -- the session folder), what a `task` call asked of it (one line), "running"
 -- or "done", and while it runs its last tool call.
--- `started` and `ended` (epoch s) come with the feed; a transcript-only row
--- has none.
-export type Subagent = { name: string, kind: string?, path: string?, task: string?, state: string, tool: Tool?, started: number?, ended: number? }
+-- `id` (omp's registry id; before its session starts `job`, the id of the job
+-- that runs it), `started` and `ended` (epoch s) come with the feed; a
+-- transcript-only row has none.
+export type Subagent = { name: string, id: string?, job: string?, kind: string?, path: string?, task: string?, state: string, tool: Tool?, started: number?, ended: number? }
 
 -- One item of the open working card's stream, in the turn's order:
 --   text   omp's message (`text`, cut at LIMIT.stream_text; a reply of the
@@ -1262,10 +1263,11 @@ export type Answer = { question: string, answer: string }
 export type CancelledAsk = { said: string?, form: any?, dialog: Dialog?, at: number? }
 
 -- One of omp's background jobs (its async job manager, through the feed):
--- id (`bg_3`), kind (omp's job type: "bash", "task", …), label, command,
+-- id (`bg_3`), agent (the id of the subagent a `task` job runs, when it is
+-- not the job's own), kind (omp's job type: "bash", "task", …), label, command,
 -- status "running" | "completed" | "failed" | "cancelled", caption (omp's
 -- one-line summary of its progress), started and ended (epoch s).
-export type Job = { id: string, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
+export type Job = { id: string, agent: string?, kind: string?, label: string, command: string?, status: string, caption: string?, started: number?, ended: number? }
 
 export type PromptEnv = { id: string, from_pane: number, from_title: string, expects_reply: boolean, reply_to: string? }
 -- Who spawned an omp session and whom it reports to (CONTEXT.md: spawn,

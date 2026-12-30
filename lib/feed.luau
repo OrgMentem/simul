@@ -149,7 +149,7 @@ end
 
 local function job(value: any): boolean
 	if type(value) ~= "table" or not text(value.id) or value.id == ""
-		or not bounded(value.label, C.LIMIT.tool) or not optional(value.kind, text)
+		or not bounded(value.label, C.LIMIT.tool) or not optional(value.kind, text) or not optional(value.agent, text)
 		or (value.command ~= nil and not bounded(value.command, C.LIMIT.tool_full))
 		or (value.caption ~= nil and not bounded(value.caption, C.LIMIT.call_out))
 		or not optional(value.started, number) or not optional(value.ended, number) then return false end
@@ -184,7 +184,7 @@ end
 local function subagent(value: any): boolean
 	if type(value) ~= "table" then return false end
 	if value.state ~= "starting" and value.state ~= "running" and value.state ~= "done" then return false end
-	if not (optional(value.id, text) and optional(value.name, text) and optional(value.path, text)
+	if not (optional(value.id, text) and optional(value.job, text) and optional(value.name, text) and optional(value.path, text)
 		and optional(value.file, text) and optional(value.agent, text) and optional(value.invocation, text)
 		and optional(value.parent_id, text) and optional(value.depth, integer) and optional(value.task, text)
 		and optional(value.spawned_at, number) and optional(value.started_at, number)
@@ -584,12 +584,11 @@ end
 function Feed.stops(value: any, now: number, pane: number?): string?
 	if not Feed.fresh(value, now) or (pane ~= nil and value.pane ~= nil and value.pane ~= pane) then return nil end
 	local jobs: { string }, subs: { string } = {}, {}
-	local rows: { [string]: boolean } = {}
+	local live = {}
 	for _, row in value.subagents or {} do
 		if row.state ~= "done" then
-			local name = row.name or "subagent"
-			rows[name] = true
-			table.insert(subs, name)
+			table.insert(live, row)
+			table.insert(subs, row.name or "subagent")
 		end
 	end
 	-- The writer cuts long lists (omp/FEED.md §4.6, §4.7): what it left out is
@@ -602,7 +601,7 @@ function Feed.stops(value: any, now: number, pane: number?): string?
 			running += 1
 			if row.kind ~= "task" then
 				table.insert(jobs, row.label)
-			elseif not rows[row.label] then
+			elseif Subagents.of(live, row) == nil then
 				table.insert(subs, row.label)
 			end
 		end

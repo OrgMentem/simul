@@ -553,7 +553,7 @@ end
 function Steps.sub_state(sub: C.Subagent, jobs: { C.Job }?): string
 	if sub.state ~= "running" then
 		for _, job in jobs or {} do
-			if job.kind == "task" and job.id == sub.name and (job.status == "failed" or job.status == "cancelled")
+			if (job.status == "failed" or job.status == "cancelled") and Subagents.runs(job, sub)
 				and (sub.ended == nil or job.ended == nil or sub.ended <= job.ended + 1) then
 				return job.status
 			end
@@ -608,31 +608,24 @@ end
 -- what ended after it counts as done, and so does a subagent that ended after
 -- the oldest one that runs began: `wait` returns at each end, and the next
 -- call still waits for the same group. omp lists a subagent's async task as a
--- job too (kind `task`, its id the subagent's name): the subagent row stays,
--- and a task with no row yet stands for one. A row can have another name than
--- its job (a `/tan`, one that starts), so each running row with no job answers
--- for one such task. The job says when a run began: a subagent's own `started`
--- is that of its first run.
+-- job too (Subagents.runs): the subagent row stays, and a task with no row
+-- stands for one. The job says when a run began: a subagent's own `started` is
+-- that of its first run.
 function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?, since: number?, cut: C.SubCut?): C.Waits
 	local out: C.Waits = { subagents = {}, jobs = {} }
-	local rows: { [string]: C.Subagent } = {}
-	for _, sub in subs or {} do rows[sub.name] = sub end
 	local group = since or math.huge
-	local unnamed: { string }, named: { [string]: boolean } = {}, {}
+	local early: { string } = {}
 	for _, job in jobs or {} do
 		if job.kind ~= "task" or job.status ~= "running" then continue end
 		if job.started ~= nil then group = math.min(group, job.started) end
-		local row = rows[job.id]
+		local row = Subagents.of(subs, job)
 		-- A row that ended before this run began is of an earlier run.
 		if row == nil or (row.state ~= "running" and row.ended ~= nil and job.started ~= nil and row.ended < job.started) then
-			table.insert(unnamed, job.label)
-		else
-			named[job.id] = true
+			table.insert(early, job.label)
 		end
 	end
 	for _, sub in subs or {} do
 		local live = sub.state == "running"
-		if live and not named[sub.name] then table.remove(unnamed) end
 		if live or (sub.ended ~= nil and sub.ended >= group) then
 			local tool = sub.tool
 			table.insert(out.subagents, { name = sub.name, state = Steps.sub_state(sub, jobs), doing = if live and tool ~= nil then plain_step(tool) else nil })
@@ -644,11 +637,11 @@ function Steps.waits(subs: { C.Subagent }?, jobs: { C.Job }?, hands: { C.Hand }?
 	if unlisted.agents_plus then out.agents_plus = true end
 	if unlisted.jobs_plus then out.jobs_plus = true end
 	if not unlisted.hide then
-		for _, name in unnamed do table.insert(out.subagents, { name = name, state = "running" }) end
+		for _, name in early do table.insert(out.subagents, { name = name, state = "running" }) end
 	end
 	for _, job in jobs or {} do
-		-- A failed task whose row has another name is told here: that row says only that it ended.
-		if job.kind == "task" and (job.status ~= "failed" or rows[job.id] ~= nil) then continue end
+		-- A task's row tells its end (Steps.sub_state); a failed one with no row is told here.
+		if job.kind == "task" and (job.status ~= "failed" or Subagents.of(subs, job) ~= nil) then continue end
 		if job.status == "running" or (since ~= nil and job.ended ~= nil and job.ended >= since) then
 			local caption = if job.caption ~= nil and string.find(job.caption, "%S") ~= nil then job.caption else nil
 			table.insert(out.jobs, { name = job_name(job, caption), status = job.status, caption = caption })

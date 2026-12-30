@@ -788,6 +788,7 @@ end
 local KIT: any = {
 	todo_nodes = function(): any return nil end,
 	tool_summary = function(tool: any): (string, string) return (require("./v_card") :: any).tool_summary(tool) end,
+	owed = function(): any return nil end,
 }
 
 -- While you type, a press in the text keeps your field (lib/v_card.luau

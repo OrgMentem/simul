@@ -165,7 +165,7 @@ do
 		return Feed.stops({ updated_at = at or NOW, jobs = jobs, subagents = subs or {} }, NOW)
 	end
 	local bash = { id = "bg_1", kind = "bash", label = "make test", status = "running" }
-	local task = { id = "bg_2", kind = "task", label = "Review", status = "running" }
+	local task = { id = "bg_2", agent = "Review", kind = "task", label = "Review", status = "running" }
 	local over = { id = "bg_3", kind = "bash", label = "old", status = "completed" }
 	check("stops: one running job is named, an ended one is not", stops({ over, bash }) == "Its background job stops: make test" and stops({ over }) == nil)
 	check("stops: a subagent and its task job count once", stops({ task }, { { state = "running", name = "Review" } }) == "Its subagent stops: Review")

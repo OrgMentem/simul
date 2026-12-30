@@ -2379,7 +2379,7 @@ type ToolRow = {
 };
 
 type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: number; thoughts: number };
-type Job = { id: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
+type Job = { id: string; agent?: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
 
 type LastTurn = {
 	id: string | null;
@@ -2422,7 +2422,7 @@ type SubRow = {
 	started_at: number | null;
 	ended_at: number | null;
 	updated_at: number;
-	// A starting row's `spawnKey`: the id of the job that runs it. Not written.
+	// A starting row's `spawnKey`: the id of the job that runs it (`job` in the feed).
 	key?: string | null;
 };
 
@@ -4099,6 +4099,8 @@ class Feed {
 				const row = obj(value);
 				const end = num(row?.endTime);
 				this.settleJob(row?.id, row?.status, end !== null ? end / 1000 : nowS());
+				// A spawn whose job ended has no session to come: the job tells its end.
+				if (end !== null) this.spawns = this.spawns.filter(spawn => spawn.key == null || spawn.key !== row?.id || end / 1000 < (spawn.spawned_at ?? 0));
 			}
 			const jobs: Job[] = [];
 			// A failed job is never the one the cap leaves out: the running ones make room.
@@ -4114,7 +4116,8 @@ class Feed {
 					if (!row || !id) continue;
 					const status = list === snapshot.running ? "running" : str(row.status);
 					if (!status || !["running", "completed", "failed", "cancelled"].includes(status)) continue;
-					jobs.push({ id, kind: bounded(str(row.type), 32) ?? undefined,
+					const agent = bounded(str(row.agentId));
+					jobs.push({ id, agent: agent !== null && agent !== id ? agent : undefined, kind: bounded(str(row.type), 32) ?? undefined,
 						label: line(str(row.label) ?? str(row.intent) ?? id, LIMIT.tool), status,
 						command: typeof row.command === "string" ? clip(row.command, FULL_CHARS) : undefined,
 						caption: typeof row.caption === "string" ? clip(row.caption, OUT_CHARS) : undefined,
@@ -5319,6 +5322,7 @@ class Feed {
 			const nested = rel !== null && rel.includes("/");
 			return {
 				id: bounded(row.id),
+				job: row.id === null ? bounded(row.key ?? null) ?? undefined : undefined,
 				name: bounded(name),
 				path: bounded(rel, PATH_BYTES),
 				file: bounded(row.file, PATH_BYTES),

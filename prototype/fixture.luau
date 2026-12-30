@@ -3800,7 +3800,7 @@ local function own_stream(pane: number): C.Stream?
 		stream_say("I will read the project notes and check the current change."),
 		stream_call("read", project_dir(view.spec.project) .. "/README.md", 2, "Project notes and test commands."),
 		stream_think("Checking the change", "The current change needs a focused test before I continue."),
-		stream_call("bash", "npm test", 3, ""),
+		if view.spec.waits ~= nil then stream_call("wait", "", 3, "") else stream_call("bash", "npm test", 3, ""),
 	}
 	local duration = 0
 	for _, item in script do duration += item.secs or 2 end

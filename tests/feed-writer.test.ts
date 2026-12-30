@@ -4225,7 +4225,9 @@ try {
 		const finish = bindChild("FlakyRetryTest", "sub", 0);
 		emit("before_subagent_spawn", { agent: "task", invocationKind: "task" });
 		const finishTask = bindChild("FlakyRetryTask", "task", 1);
-		const rows = flush().subagents;
+		const shown = flush();
+		const rows = shown.subagents;
+		assert.deepEqual(shown.jobs.map(job => [job.id, job.agent]), [["bg_2", "FlakyRetryTest"], ["FlakyRetryTask", undefined]], "a job names its subagent when its own id does not");
 		const tan = rows.find(row => row.id === "FlakyRetryTest");
 		assert.ok(tan);
 		assert.deepEqual([tan.agent, tan.name, tan.path, tan.invocation], ["tan", "FlakyRetryTest", "FlakyRetryTest.jsonl", null]);
@@ -4460,8 +4462,26 @@ try {
 		// Edit and Retry cancel their jobs before the tree event; `Waits` goes on.
 		snapshot.running = [{ id: "Waits", agentId: "Waits", type: "task", label: "Waits" }];
 		emit("session_tree");
-		assert.deepEqual(flush().subagents.filter(row => row.state === "starting").map(row => row.agent), ["task"]);
+		assert.deepEqual(flush().subagents.filter(row => row.state === "starting").map(row => [row.agent, row.job]), [["task", "Waits"]]);
 		snapshot.running = [];
+		emit("session_switch"); flush();
+	});
+	await regression("a spawn whose job failed before its session began leaves no starting row", async () => {
+		branch = [];
+		emit("session_switch"); flush();
+		emit("before_subagent_spawn", { agent: "task", invocationKind: "task", spawnKey: "Scan" });
+		// An earlier run under the same id says nothing of this spawn.
+		snapshot.running = [{ id: "Scan", agentId: "Scan", type: "task", label: "Scan" }];
+		snapshot.recent = [{ id: "Scan", agentId: "Scan", type: "task", label: "Scan", status: "failed", endTime: Date.now() - 60_000 }];
+		emit("tool_execution_end", { toolCallId: "scan", toolName: "task" });
+		assert.deepEqual(flush().subagents.map(row => [row.state, row.job]), [["starting", "Scan"]]);
+		snapshot.running = [];
+		snapshot.recent = [{ id: "Scan", agentId: "Scan", type: "task", label: "Scan", status: "failed", endTime: Date.now() + 1000 }];
+		emit("tool_execution_end", { toolCallId: "scan-2", toolName: "read" });
+		const shown = flush();
+		assert.deepEqual(shown.subagents, []);
+		assert.deepEqual(shown.jobs.map(job => [job.id, job.status]), [["Scan", "failed"]]);
+		snapshot.recent = [];
 		emit("session_switch"); flush();
 	});
 	await regression("a to-do result omp held back does not replace a newer /todo edit", async () => {

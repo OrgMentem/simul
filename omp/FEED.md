@@ -549,7 +549,7 @@ lists it again, if its file is in the folder of
 this session's file or of an earlier file of it.
 The optional `subagents_live` (integer) counts the rows that are not done,
 those past the cap included. An older writer omits it; the reader then takes a
-list of 8 or 16 rows, all of them not done, as maybe cut. A spawn with no session, or a session with no first turn, after
+list of 8 or 16 rows, all of them not done, as maybe cut. A spawn whose job ended goes at once. A spawn with no session, or a session with no first turn, after
 120 s is dropped. A session that binds with no spawn (omp opens a parked
 subagent, a `/tan` clone) is listed from its first turn; opening a listed one
 leaves its `state` and `ended_at`. A tree move and a fork of the whole session keep the rows,
@@ -560,6 +560,7 @@ branch and `/clear` empty them.
 | Key | Type | Meaning | Replaces |
 | --- | --- | --- | --- |
 | `id` | S? | omp agent registry id (`ctx.agent.id`, e.g. `"0-Explore"`); `null` before the session binds. | — |
+| `job` | S? | While `id` is `null`: the id of the job that runs it (`jobs[].id`, from `before_subagent_spawn`'s `spawnKey`). Older writers omit it. | — |
 | `name` | S? | The file's base name without `.jsonl` (`OmpFeed`, `Parent.Child`, `ReviewTangent`); the agent definition name before the session binds. | — |
 | `path` | S? | The subagent's session file relative to the session folder, e.g. `OmpFeed.jsonl` or `Parent/Parent.Child.jsonl`. Paths outside the folder use the base name. `null` before the session binds. | `Subagent.path` and the `find` listing |
 | `file` | S? | Absolute path of that file. | — |
@@ -591,6 +592,7 @@ Older omp versions without this method omit `jobs`.
 | Key | Type | Meaning |
 | --- | --- | --- |
 | `id` | S | Nonempty omp job id, such as `bg_3`. |
+| `agent` | S? | Snapshot `agentId`: the registry id of the subagent that a `task` job runs (`subagents[].id`), when it is not the job's own `id`, as for a `/tan`. Older writers omit it. |
 | `kind` | S? | Snapshot `type`, such as `bash` or `task`. |
 | `label` | S | Snapshot label, else intent, else id; line ≤ 120. |
 | `command` | S? | Snapshot command, clipped to 600. |

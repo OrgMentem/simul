@@ -1224,7 +1224,7 @@ function Card.tool_summary(tool: C.Tool): (string, string)
 end
 
 -- Builders shared with the working card's stream and plan hovercard.
-local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summary }
+local KIT: Stream.Kit = { todo_nodes = todo_nodes, tool_summary = Card.tool_summary, owed = function(ctx, panes) return Card.owed(ctx, panes) end }
 
 -- How a working agent takes the text (C.Mode), after its send (user,
 -- 2026-11-04: "after send present an option with omp's different injection

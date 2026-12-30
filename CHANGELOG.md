@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.511.2
+
+- The card of a turn that you stopped says **Stopped**, with its time. Before, it said **Interrupted**, which now names only work that a restart interrupted.
+
 ## Changes in 0.511.1
 
 - An agent that a crash or a restart stopped in the middle of its work now shows **interrupted**, and its card says **Interrupted by a restart**. Before, it said **cut off**, which did not say what had happened.

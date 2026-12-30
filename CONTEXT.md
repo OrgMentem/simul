@@ -156,8 +156,8 @@ _Avoid_: interruption, blocker
 **Interrupted by a restart**:
 What a restart of Tern or the Mac does to an agent in the middle of its work,
 when its pane then sleeps. Its card is in needs you until you continue it: omp
-goes on where it stopped. The reason's short label is `interrupted`; a turn
-that you stop is interrupted too, so elsewhere name the restart.
+goes on where it stopped. The reason's short label is `interrupted`; the card
+of a turn that you stop says Stopped.
 _Avoid_: cut off, hibernated (an idle pane sleeps too)
 
 **Dismiss**:

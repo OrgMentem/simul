@@ -5321,7 +5321,7 @@ echo '{"session":1,"tab":2,"block":21}'
 
 	// Independent extension modules share one session. Keep their clocks and
 	// timers under test control so no process scheduling decides ownership.
-	for (const exit of ["session_shutdown", "session_switch", "heartbeat", "newer_shutdown", "switch_contention", "switch_error"]) {
+	for (const exit of ["session_shutdown", "session_switch", "heartbeat", "newer_shutdown", "switch_contention", "switch_error", "form_race"]) {
 		const folder = path.join(root, `two-writers-${exit}`);
 		const clock = Date.now;
 		let now = clock();
@@ -5347,7 +5347,8 @@ echo '{"session":1,"tab":2,"block":21}'
 				for (let i = 0; i < 2; i++) for (const fn of [...pending]) { pending.delete(fn); fn(); }
 			};
 			events.get("session_start")!({}, live);
-			drain();
+			// A resumed writer can open an ask before its first debounced feed.
+			if (exit !== "form_race" || id !== "second") drain();
 			events.get("tool_execution_start")!({ toolName: "ask", toolCallId: id, args: { html: `<form>${id}</form>` } }, live);
 			drain();
 			return {
@@ -5424,11 +5425,34 @@ echo '{"session":1,"tab":2,"block":21}'
 				assert.deepEqual([after.seq, after.rev], [before.seq + 1, before.rev], "a deferred heartbeat still publishes exactly once");
 			}
 			now += 1000;
+			const shared = (ext: string) => JSON.parse(fs.readFileSync(path.join(folder, `shared.${ext}`), "utf8"));
+			if (exit === "form_race") {
+				// Give the older pane a heartbeat at the first unlock that
+				// exposes the newer form, before the newer writer does anything else.
+				const close = Database.prototype.close;
+				let owner: string | undefined;
+				try {
+					Database.prototype.close = function (...args) {
+						close.apply(this, args);
+						if (owner === undefined && shared("ask").call === "second") {
+							owner = shared("json").turn.prompt;
+							first.heartbeat();
+						}
+					};
+					const second = await writer("second");
+					assert.equal(owner, "second", "the first unlock after the form rename also exposes its feed");
+					assert.equal(shared("json").ask_file.call, "second");
+					assert.equal(shared("ask").call, "second", "the older heartbeat cannot replace the winning form");
+					assert.equal(shared("ask").html, "<form>second</form>");
+					first.close();
+					second.close();
+				} finally { Database.prototype.close = close; }
+				continue;
+			}
 			const second = await writer("second");
 			const history = path.join(folder, "history", "shared");
 			fs.mkdirSync(history, { recursive: true });
 			fs.writeFileSync(path.join(history, "index.json"), "second");
-			const shared = (ext: string) => JSON.parse(fs.readFileSync(path.join(folder, `shared.${ext}`), "utf8"));
 			assert.equal(shared("json").turn.prompt, "second");
 			if (exit === "newer_shutdown") {
 				second.close();

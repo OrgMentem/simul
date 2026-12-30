@@ -2388,6 +2388,8 @@ type ToolRow = {
 	ended_at: number | null;
 };
 
+type OpenAsk = { call: string; bytes: number; sessionId: string; cell: string | null; file?: Publication; text: string };
+
 type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: number; thoughts: number };
 type Job = { id: string; agent?: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
 
@@ -2935,7 +2937,7 @@ class Feed {
 	// for an ask from an `eval` cell the cell's call.
 	// Keep the form while it is open: another pane can take over publication
 	// and remove its own form on exit before this pane publishes again.
-	askFile: { call: string; bytes: number; sessionId: string; cell: string | null; file?: Publication; text: string } | null = null;
+	askFile: OpenAsk | null = null;
 	#busyFlushes = 0;
 	// The form of a closing question that can be open (`#noteClosing`): its
 	// `call` in the feed, its session, and its html once rendered.
@@ -3731,9 +3733,10 @@ class Feed {
 		const text = JSON.stringify({ schema: SCHEMA, session_id: sessionId, pid: process.pid, call, html });
 		const bytes = Buffer.byteLength(text);
 		if (bytes > ASK_FILE_BYTES) return;
-		this.askFile = { call, bytes, sessionId, cell, file: undefined, text };
+		// The next flush publishes the form and its feed under one ownership check.
+		this.askFile = { call, bytes, sessionId, cell, text };
 		this.#busyFlushes = 0;
-		this.#publishAsk();
+		this.dirty();
 	}
 
 	// omp 19.9 can make a form of a reply that ends with a question (its setting
@@ -3800,21 +3803,6 @@ class Feed {
 		if (this.#busyFlushes < 4) {
 			this.#busyFlushes++;
 			this.dirty();
-		}
-		return true;
-	}
-
-	#publishAsk(): boolean {
-		const ask = this.askFile;
-		if (!ask) return true;
-		try {
-			if (ask.file && current(ask.file)) return true;
-			const target = path.join(FEED_DIR, `${ask.sessionId}.ask`);
-			ask.file = writeAtomic(target, ask.text, () => this.#mayPublish(path.join(FEED_DIR, `${ask.sessionId}.json`)));
-		} catch (err) {
-			if (this.#deferBusy(err)) return false;
-			this.askFile = null;
-			report(this.pi, "ask", err);
 		}
 		return true;
 	}
@@ -4986,7 +4974,6 @@ class Feed {
 		const sessionId = str(sm?.getSessionId?.());
 		if (this.askFile && this.askFile.sessionId !== sessionId) this.dropAsk();
 		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
-		if (!this.#publishAsk()) return;
 		const sessionFile = str(sm?.getSessionFile?.());
 		if (this.#pendingIds) this.#resolvePendingIds();
 		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
@@ -4999,11 +4986,11 @@ class Feed {
 		const body = this.#body(sessionId, sessionFile);
 		const target = path.join(FEED_DIR, `${sessionId}.json`);
 		const changed = body !== this.#lastBody;
-		if (changed || this.#heartbeatDue || target !== this.#written?.path) {
+		if (changed || this.#heartbeatDue || target !== this.#written?.path || (this.askFile && !this.askFile.file)) {
 			const rev = this.#rev + (changed ? 1 : 0);
 			const changedAt = changed ? nowS() : this.#changedAt;
 			try {
-				const written = writeAtomic(target, this.#finish(body, rev, changedAt), () => this.#mayPublish(target), this.#written);
+				const written = writeAtomic(target, this.#finish(body, rev, changedAt), () => this.#mayPublish(target), this.#written, this.askFile);
 				this.#heartbeatDue = false;
 				this.#written = written;
 				if (!written) return;
@@ -5013,6 +5000,13 @@ class Feed {
 				this.#lastBody = body;
 			} catch (err) {
 				if (this.#deferBusy(err)) return;
+				if (err instanceof FormWriteError) {
+					// No readable form: publish without the reference, as for an oversized form.
+					this.askFile = null;
+					report(this.pi, "ask", err.cause);
+					this.dirty();
+					return;
+				}
 				report(this.pi, "write", err);
 			}
 		}
@@ -5578,7 +5572,7 @@ class Feed {
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
 			},
 			dialog: this.dialog,
-			ask_file: this.askFile?.file && this.askFile.sessionId === sessionId
+			ask_file: this.askFile?.sessionId === sessionId
 				? { call: this.askFile.call, bytes: this.askFile.bytes, ...(this.askFile.cell !== null ? { cell: this.askFile.cell } : {}) }
 				: null,
 			tool: this.tool
@@ -5820,9 +5814,12 @@ function removePublication(file: Publication): void {
 	} catch { /* A sweep can collect files left at shutdown. */ }
 }
 
-// temp file + rename in the same directory: a reader sees the old or the new
-// file whole, never a partial one. Mode 0600 in a 0700 directory.
-function writeAtomic(target: string, text: string, allowed?: () => boolean, previous?: Publication): Publication | undefined {
+// Prepare both files outside the lock. Only the final renames and ownership
+// checks belong inside it. Mode 0600 in a 0700 directory.
+type Staged = { target: string; temp: string };
+class FormWriteError extends Error {}
+
+function stageFile(target: string, text: string): Staged {
 	const temp = path.join(FEED_DIR, `.${path.basename(target)}.${process.pid}.tmp`);
 	try {
 		if (!dirReady) {
@@ -5836,24 +5833,60 @@ function writeAtomic(target: string, text: string, allowed?: () => boolean, prev
 		} finally {
 			fs.closeSync(fd);
 		}
-		const written = publicationLock(() => {
-			let next: Publication | undefined;
-			if (!allowed || allowed()) {
-				fs.renameSync(temp, target);
-				next = { path: target, stat: fs.statSync(target, { bigint: true }) };
-			}
-			// A switch also leaves the previous session when another pane owns
-			// the destination. Never release the lock between the two operations.
-			if (previous && previous.path !== target) removePublicationLocked(previous);
-			return next;
-		});
-		if (!written) removeQuietly(temp);
-		return written;
+		return { target, temp };
 	} catch (err) {
 		// The folder may be gone: make it again on the next write.
 		removeQuietly(temp);
 		dirReady = false;
 		throw err;
+	}
+}
+
+function publishLocked({ target, temp }: Staged): Publication {
+	fs.renameSync(temp, target);
+	return { path: target, stat: fs.statSync(target, { bigint: true }) };
+}
+
+function writeAtomic(target: string, text: string, allowed?: () => boolean, previous?: Publication, ask?: OpenAsk | null): Publication | undefined {
+	const feed = stageFile(target, text);
+	let form: Staged | undefined;
+	try {
+		for (;;) {
+			if (ask && !ask.file) {
+				try { form = stageFile(path.join(FEED_DIR, `${ask.sessionId}.ask`), ask.text); }
+				catch (cause) { throw new FormWriteError("stage form", { cause }); }
+			}
+			const written = publicationLock(() => {
+				let next: Publication | undefined;
+				if (!allowed || allowed()) {
+					// A returning writer can find that the other pane replaced
+					// or removed its form. Stage it once, then check ownership again.
+					if (ask?.file && !current(ask.file)) {
+						ask.file = undefined;
+						return "restage" as const;
+					}
+					if (ask && form) {
+						try { ask.file = publishLocked(form); }
+						catch (cause) { throw new FormWriteError("publish form", { cause }); }
+						form = undefined;
+					}
+					next = publishLocked(feed);
+				}
+				// A switch also leaves the previous session when another pane owns
+				// the destination. Never release the lock between the two operations.
+				if (previous && previous.path !== target) removePublicationLocked(previous);
+				return next;
+			});
+			if (written === "restage") continue;
+			if (!written) removeQuietly(feed.temp);
+			return written;
+		}
+	} catch (err) {
+		removeQuietly(feed.temp);
+		dirReady = false;
+		throw err;
+	} finally {
+		if (form) removeQuietly(form.temp);
 	}
 }
 

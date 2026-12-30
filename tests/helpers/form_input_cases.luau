@@ -238,10 +238,24 @@ function Cases.run(R)
 		check(name, roster.ui.answer_input ~= nil and roster.ui.answer_input.pane == second
 			and (Field.typed(roster.ui, 101) == "text of A" or (row() ~= nil and row().text == "text of A")), Field.typed(roster.ui, 101))
 	end
+	-- Only a known session tells that the wait is the same.
+	local function session(id: string?)
+		for _, agent in list.agents do
+			if agent.pane == 101 then agent.omp_session = id end
+		end
+	end
+	session("s101")
 	open("text of A")
 	FA.source = function(pane) return if pane == 101 then nil else Form.parse(HTML) end
 	R.adopt(roster, copy(list), os.time())
+	check("a form whose source is lost stays while its ask is open", roster.forms[101] ~= nil and Field.typed(roster.ui, 101) == "text of A", Field.typed(roster.ui, 101))
+	local replaced = copy(list)
+	for _, agent in replaced.agents do
+		if agent.pane == 101 then agent.dialog.tree.id = "another-ask" end
+	end
+	R.adopt(roster, replaced, os.time())
 	other_opens("a form that is gone does not hold another card back")
+	session(nil)
 	FA.source = function() return Form.parse(HTML) end
 	open("text of A")
 	FA.source = function(pane) return Form.parse(if pane == 101 then other else HTML) end

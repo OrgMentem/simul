@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.509.6
+
+- With omp 19.9, the card shows and answers omp's questions and decks again. omp 19.9 draws them above its composer, and the card said **Answer in its pane**.
+- omp 19.9 can turn an agent's closing question, such as "Do you want me to fix this?", into a question with options. You can answer it on the card. For several questions at once, restart an omp that ran before this update.
+
 ## Changes in 0.509.5
 
 - In a rewind on the card, a long message that shows only its first lines has the dashed line around it too. Before, it had none.

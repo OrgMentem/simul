@@ -691,11 +691,23 @@ in `parentToolCallId` (read in omp 19.2.0, 19.3.0 and 19.4.0). The writer
 puts the form beside the feed file. The transcript holds only the cell's
 code, which can build the form at run time.
 
+omp 19.9 can make a form of a reply that ends with a question (its setting
+`features.yieldToAsk`). No call makes it, so `call` is `yield-to-ask:` and the
+id of the `model_usage` entry with `purpose: "yield-to-ask:extract"`, whose
+`completion.reply` omp makes the form from (omp keeps no reply over 4 000
+characters there, and that form gets no file). The writer renders that reply
+with omp's own `session/yield-to-ask` module. It sees the entry at its 2-second
+watch, so the file can lag the form by that long. While an ask from an `eval`
+cell is open, its file stays, and this form's comes at that ask's end. The
+transcript knows no such call. A reader takes this form for an ask that no
+running `ask` call opened, whatever call the transcript still holds open, and
+never for the ask of a call.
+
 | Item | Value |
 | --- | --- |
 | File | `<session_id>.ask` (mode 0600, temp file and `rename` as §1), JSON `{ schema: 1, session_id: S, pid: N, call: S, html: S }`. At most 262 144 bytes: a larger form gets no file. |
 | Feed key | `ask_file`: `{ call: S, bytes: N, cell?: S }` while the file holds that call's form, else `null`. `call` is the ask's tool call id; `cell`, only for an ask from an `eval` cell, is that cell's call id (each at most 200 bytes, no control characters). A bad value reads as absent. A call id over that limit gets no file. |
-| Removed | At the end of the ask's call (`tool_execution_end`; for an `eval` cell's ask, `tool_result`), at the `tool_execution_end` of the cell that made it (when omp only moved the cell to the background, `details.async.state` is `running`: then once its job no longer runs), at the next ask's start, at `session_shutdown` and when an extension reload replaces the writer. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
+| Removed | At the end of the ask's call (`tool_execution_end`; for an `eval` cell's ask, `tool_result`), at the `tool_execution_end` of the cell that made it (when omp only moved the cell to the background, `details.async.state` is `running`: then once its job no longer runs), at the next ask's start, for a closing question's form at the next message, `/clear` or any `agent_end`, at `session_shutdown` and when an extension reload replaces the writer. The sweep (§1, Stale files) removes an `.ask` whose `pid` is dead or whose session has no `.json`. A reader checks `call` against the feed's `ask_file`, so a file left behind is never shown. |
 | Not written | An `eval` cell's ask whose `tool_call` names no `parentToolCallId`. The transcript path stays for it (lib/transcript.luau `eval_ask`). |
 
 The host reads the file when `ask_file.call` changes, and again every 5 s

@@ -318,6 +318,41 @@ do
 	check("without omp's nodes the card keeps its own rows", VDrawer.card(ctx_of(plain_list, FORM), Model.by_pane(plain_list.agents, FORM) :: C.Agent, stub_field) == nil)
 end
 
+-- Answers held for the form the pane shows are drawn on that form, also when
+-- another ask's form is still the source: a tap on Red must not send Blue.
+do
+	local FormAnswers = require("../lib/form_answers")
+	local Form = require("../lib/form")
+	local json = require("./helpers/json")
+	local PANE = 9302
+	local slot = json.decode((require("./samples/asks_19_9") :: any).form)
+	local body = slot.main.c[1].c[1].c[1]
+	body.c = { body.c[1] }
+	local dialog = Ask.dialog(assert(Ask.read(slot)))
+	local held = FormAnswers.source
+	FormAnswers.source = function() return nil end
+	local store = assert(FormAnswers.open(PANE, dialog, dialog.live :: C.Live))
+	FormAnswers.source = function()
+		return Form.parse('<form><fieldset><legend>Old</legend><label><input type="radio" name="o" value="b"> Blue</label><label><input type="radio" name="o" value="r"> Red</label></fieldset></form>')
+	end
+	local agent = clone(sample.list.agents[1])
+	agent.pane, agent.state, agent.dialog = PANE, "waiting_input", FormAnswers.dialog(store)
+	local ctx = ctx_of({ agents = { agent } } :: any, PANE)
+	ctx.forms = { [PANE] = store }
+	local drawn = VDrawer.card(ctx, agent :: any, stub_field)
+	local rows: { string } = {}
+	local function collect(node: any)
+		if type(node) ~= "table" then return end
+		if node.k == "item" and type(node.p.label) == "table" then
+			table.insert(rows, node.p.label[1].t)
+		end
+		for _, kid in node.c or {} do collect(kid) end
+	end
+	collect(drawn)
+	check("a held form draws its own options", table.concat(rows, "|") == "Red|Blue|Other…", table.concat(rows, "|"))
+	FormAnswers.source = held
+end
+
 -- Note goes on the row a tap touched last, in whichever field; a new ask
 -- starts again (its root's id is new).
 do

@@ -1020,7 +1020,8 @@ local function card_node(node: any, m: Ctx, path: string, key: string): any?
 		return nil
 	end
 	local groups, intro = card_groups(body)
-	local spec = require("./form_answers").source(m.pane)
+	-- Answers held for the form the pane shows go with that form alone.
+	local spec = if m.store ~= nil and m.store.of_pane then nil else require("./form_answers").source_of(m.pane, m.dialog)
 	-- The list keeps a form's first LIMIT.fields fields (Live.more).
 	if spec ~= nil and #fields ~= math.min(#spec.fields, C.LIMIT.fields) then
 		spec = nil

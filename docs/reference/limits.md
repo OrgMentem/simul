@@ -721,6 +721,11 @@ Use the dialog controls instead of the reply field.
 - omp's prompt for a pasted secret shows only in the pane. omp does not report
   it, so the agent's card does not change.
 - A form shows up to 40 questions. The rest need the pane.
+- omp 19.9 can turn an agent's closing question into a form (its setting
+  `features.yieldToAsk`, `auto` by default). The card can take a few seconds
+  before it accepts answers to a form of several questions. An omp that
+  started before you updated Simul needs the pane for such a form, until you
+  restart it.
 - If omp draws its whole screen again while a form is open (after an external
   editor or Ctrl+Z), the card can drop the answers that you did not submit.
 - Outside form submission, five seconds with no change can produce

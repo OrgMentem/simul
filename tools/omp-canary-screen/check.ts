@@ -61,18 +61,20 @@ const composer = (s: Snap | null) => {
 	for (const n of walk(s?.dock)) if (role(n) === "omp.composer.line") return n.c?.find(k => k.k === "editor");
 	return undefined;
 };
-// The newest ask card of a snapshot.
-const card = (s: Snap | null) => (s?.rows ?? []).filter(r => role(r) === "omp.ask.card").at(-1);
+// The open ask card of a snapshot: in the dock (omp 19.9), else the newest row.
+const card = (s: Snap | null) => [...(s?.rows ?? []), ...walk(s?.dock)].filter(n => role(n) === "omp.ask.card").at(-1);
 const q = (x: unknown) => JSON.stringify(x);
 
 // lib/omp_words.luau on a batch of inputs, through eval.luau.
 type Call = { fn: string; args?: unknown[] };
-// What eval.luau gives for {"fn":"Ask.read"}: lib/ask.luau's read of a card.
+// What eval.luau gives for {"fn":"Ask.read_pane"}: lib/ask.luau's read of the
+// pane, which finds the dialog where omp drew it, as the window does.
 type Read = {
 	deck?: { at: number; of: number; done: boolean }; step?: string; note_for?: string; field?: string;
 	save?: string; keep?: string; notes?: Record<string, string>; editors?: Record<string, boolean>;
 } | null;
-const askRead = (s: Snap | null) => (words([{ fn: "Ask.read", args: [card(s)] }]) as Read[])[0];
+const askRead = (s: Snap | null) =>
+	(words([{ fn: "Ask.read_pane", args: [{ dock: s?.dock, layer: s?.layer, last: s?.rows?.at(-1) }] }]) as Read[])[0];
 function words(calls: Call[]): unknown[] {
 	const out = Bun.spawnSync(["luau", path.join(HERE, "eval.luau"), "-a", JSON.stringify(calls)]);
 	if (out.exitCode !== 0) throw new Error(`eval.luau failed: ${out.stderr.toString().trim()}`);
@@ -128,7 +130,7 @@ function missing(entry: string, ...need: string[]): boolean {
 		// takes the note and the ids that Save and Keep go to.
 		const read = askRead(snap("note_open"));
 		const ok = read?.step === "note" && read.note_for === option && !!read.field && !!read.save && !!read.keep;
-		report(ok ? "PASS" : "FAIL", "note step (lib/ask.luau Ask.read reads omp's open note)", `Ask.read gives ${q(read)}`);
+		report(ok ? "PASS" : "FAIL", "note step (lib/ask.luau Ask.read_pane reads omp's open note)", `Ask.read_pane gives ${q(read)}`);
 	}
 	if (!missing("note_mark (saved note)", "note_saved")) {
 		const item = [...walk(card(snap("note_saved")))].find(n => n.k === "item"
@@ -139,12 +141,12 @@ function missing(entry: string, ...need: string[]): boolean {
 		// mark, or the whole detail when omp draws no mark).
 		const note = askRead(snap("note_saved"))?.notes?.["1.1"] ?? null;
 		report(note === values.NOTE_TEXT ? "PASS" : "FAIL", "note_mark (saved note)",
-			`option ${q(option)} detail ${q(detail)}; note_mark per span ${q(marks)}; Ask.read gives the note ${q(note)}, typed ${q(values.NOTE_TEXT)}`);
+			`option ${q(option)} detail ${q(detail)}; note_mark per span ${q(marks)}; Ask.read_pane gives the note ${q(note)}, typed ${q(values.NOTE_TEXT)}`);
 	}
-	if (!missing("Other's editor (lib/ask.luau Ask.read)", "other_input")) {
+	if (!missing("Other's editor (lib/ask.luau Ask.read_pane)", "other_input")) {
 		const read = askRead(snap("other_input"));
-		report(read?.editors?.["2"] ? "PASS" : "FAIL", "Other's editor (lib/ask.luau Ask.read)",
-			`the second field's Other is open; Ask.read gives editors ${q(read?.editors ?? null)}`);
+		report(read?.editors?.["2"] ? "PASS" : "FAIL", "Other's editor (lib/ask.luau Ask.read_pane)",
+			`the second field's Other is open; Ask.read_pane gives editors ${q(read?.editors ?? null)}`);
 	}
 	if (!missing("OTHER / other_typed", "other_done", "answered")) {
 		const pills = [...walk(card(snap("other_done")))].filter(n => role(n) === "omp.ask.pill");
@@ -184,14 +186,14 @@ function missing(entry: string, ...need: string[]): boolean {
 		const count = spans.filter(s => s?.t === pip).length;
 		report(count === values.DECK_CARDS ? "PASS" : "FAIL", "DECK_PIP (●)",
 			`${values.DECK_CARDS} cards; ${count} spans ${q(pip)} in ${nodes.length} omp.swipe.pips node(s)`);
-		// Simul's own deck reader (lib/ask.luau Ask.read) on the drawn card: it
+		// Simul's own deck reader (lib/ask.luau Ask.read_pane) on the pane: it
 		// must count every pip omp drew and put the card on top at the accent pip.
 		const pips = spans.filter(s => s?.t === pip);
 		const accent = pips.findIndex(s => String(s?.s ?? "").includes("accent")) + 1;
 		const deck = askRead(snap("deck"))?.deck ?? null;
 		const ok = deck !== null && deck.of === count && count === values.DECK_CARDS && !deck.done && accent > 0 && deck.at === accent;
-		report(ok ? "PASS" : "FAIL", "DECK_PIP layout (lib/ask.luau Ask.read reads the drawn deck)",
-			`omp drew ${count} pips in ${nodes.length} omp.swipe.pips node(s), accent pip ${accent || "none"} (styles ${q(pips.map(s => s?.s ?? null))}); Ask.read gives deck ${q(deck)}`);
+		report(ok ? "PASS" : "FAIL", "DECK_PIP layout (lib/ask.luau Ask.read_pane reads the drawn deck)",
+			`omp drew ${count} pips in ${nodes.length} omp.swipe.pips node(s), accent pip ${accent || "none"} (styles ${q(pips.map(s => s?.s ?? null))}); Ask.read_pane gives deck ${q(deck)}`);
 	}
 }
 

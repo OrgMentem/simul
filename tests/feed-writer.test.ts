@@ -1798,6 +1798,87 @@ try {
 		branch = [];
 		emit("session_tree"); flush();
 	}
+	// The form omp makes of a closing question (FEED.md §4.10): its usage entry names it, a message or the turn's end takes it.
+	{
+		const MODULE = "@oh-my-pi/pi-coding-agent/session/yield-to-ask";
+		Bun.plugin({
+			name: "omp's closing questions",
+			setup(build) {
+				build.module(MODULE, () => ({
+					loader: "object",
+					exports: {
+						parseExtractedAskSpec: (reply: string) => (reply.startsWith("{") ? JSON.parse(reply) : undefined),
+						renderExtractedAskHtml: (spec: { kind: string; q?: string }) => (spec.kind === "none" ? undefined : { html: `<form>${spec.q}</form>` }),
+					},
+				}));
+			},
+		});
+		const file = path.join(dir, "fixture.ask");
+		const held = async () => {
+			for (const each of [...intervals.values()].filter(interval => interval.ms === 2000)) each.callback();
+			await import(MODULE); // the writer's own import began first
+			flush();
+			const { ask_file } = record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));
+			assert.equal(fs.existsSync(file), ask_file !== null, "the feed names the file while it is there");
+			return ask_file === null ? null : [record(ask_file).call, record(JSON.parse(fs.readFileSync(file, "utf8"))).html];
+		};
+		const extract = (id: string, reply: string | null): Entry => ({
+			type: "model_usage", id, parentId: "reply", purpose: "yield-to-ask:extract", ...(reply === null ? {} : { completion: { reply } }),
+		});
+		branch = [{ type: "message", id: "reply", message: { role: "assistant", content: "Do you want both?" } }];
+		emit("session_tree"); flush();
+		emit("agent_start");
+		assert.equal(await held(), null);
+		branch.push(extract("x1", '{"kind":"form","q":"Both?"}'));
+		assert.deepEqual(await held(), ["yield-to-ask:x1", "<form>Both?</form>"]);
+		branch.push({ type: "message", id: "answer", message: { role: "user", content: "- Both? → Yes" } });
+		assert.equal(await held(), null, "your answer ends it");
+		branch.push(extract("x2", "no form"), extract("x3", '{"kind":"form","q":"Now?"}'));
+		assert.deepEqual(await held(), ["yield-to-ask:x3", "<form>Now?</form>"], "the reply of omp's next model counts");
+		emit("agent_end", {});
+		assert.equal(await held(), null, "a cancel ends the turn, and the form with it");
+		emit("agent_start");
+		branch.push(extract("x4", '{"kind":"none"}'));
+		assert.equal(await held(), null, "omp made no form");
+		branch.push(extract("x5", null));
+		assert.equal(await held(), null, "omp kept no reply");
+		// Seen only after the form closed.
+		branch.push(extract("x6", '{"kind":"form","q":"Late?"}'), { type: "message", id: "late", message: { role: "user", content: "Go." } });
+		assert.equal(await held(), null, "a form that a message follows is closed");
+		emit("agent_end", {});
+		branch.push(extract("x7", '{"kind":"form","q":"Over?"}'));
+		assert.equal(await held(), null, "and so is one seen after the turn's end");
+		// A run that goes on ends the form too, and a form nobody saw before the end stays closed in the next run.
+		emit("agent_start");
+		branch.push(extract("x8", '{"kind":"form","q":"On?"}'));
+		assert.deepEqual(await held(), ["yield-to-ask:x8", "<form>On?</form>"]);
+		emit("agent_end", { willContinue: true });
+		assert.equal(await held(), null, "a run that goes on ends it");
+		branch.push(extract("x9", '{"kind":"form","q":"Unseen?"}'));
+		emit("agent_end", {});
+		emit("agent_start");
+		assert.equal(await held(), null, "a form closed before the scan stays closed");
+		// An `eval` cell in the background asks too: its file stays, and the closing form's comes after it.
+		const cell = { toolName: "ask", toolCallId: "cell-ask", parentToolCallId: "cell-9", input: { html: "<form>Cell?</form>" } };
+		await handlers.get("tool_call")!(cell, ctx);
+		branch.push(extract("x10", '{"kind":"form","q":"After?"}'));
+		assert.deepEqual(await held(), ["cell-ask", "<form>Cell?</form>"], "the cell's ask keeps its file");
+		emit("tool_result", { toolName: "ask", toolCallId: "cell-ask", parentToolCallId: "cell-9" });
+		assert.deepEqual(await held(), ["yield-to-ask:x10", "<form>After?</form>"], "then the closing form has its own");
+		await handlers.get("tool_call")!(cell, ctx);
+		assert.deepEqual(await held(), ["cell-ask", "<form>Cell?</form>"], "a later ask takes its place");
+		emit("tool_result", { toolName: "ask", toolCallId: "cell-ask", parentToolCallId: "cell-9" });
+		assert.deepEqual(await held(), ["yield-to-ask:x10", "<form>After?</form>"]);
+		// The session moves while the form renders.
+		branch.push(extract("x11", '{"kind":"form","q":"Moved?"}'));
+		for (const each of [...intervals.values()].filter(interval => interval.ms === 2000)) each.callback();
+		emit("session_tree");
+		assert.equal(await held(), null, "a move during the render writes no form");
+		emit("agent_end", {});
+		branch = [];
+		emit("session_tree"); flush();
+		console.log("ok   writer: a closing question's form has a file until your answer or the turn's end");
+	}
 	// omp's guesses (FEED.md §4.15): the newest composer-prediction entry, parsed as omp parses it, until a message.
 	{
 		const feed = () => record(JSON.parse(fs.readFileSync(path.join(dir, "fixture.json"), "utf8")));

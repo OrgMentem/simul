@@ -304,6 +304,185 @@ do
 	events = step(other, { want(2, { own = "green tea", labels = { "Keep every nightly build for thirty days", "Short" } }) })
 	check("Other's typed answer goes into that editor", events == "edit main/9/body/g1/q1/f1/other/input 0-0/0 9 green tea", events)
 end
+
+-- omp 19.9's asks (tests/samples/asks_19_9.luau): the card sits in the
+-- composer's slot, not in the transcript, and every ask has the same node id.
+-- Before this reader every ask of omp 19.9 said "Answer in its pane".
+do
+	local samples = require("./samples/asks_19_9") :: any
+	-- A pane that shows `slot` over the transcript `top`.
+	local function pane(slot: any, top: any): (opts: { [string]: any }) -> any
+		return function(opts: { [string]: any }): any
+			if opts.root == "dock/composer" then
+				return slot
+			elseif opts.root == "main" then
+				return top
+			elseif opts.root == "dock" then
+				return { main = { id = "dock", k = "col", c = { slot.main } } }
+			end
+			return nil
+		end
+	end
+	local function sample(name: string): any
+		return json.decode(samples[name])
+	end
+	local function open(name: string, top: string): Ask.Read
+		local read, failed = Ask.read_pane(pane(sample(name), sample(top)))
+		assert(read ~= nil and failed == nil, "no ask in " .. name)
+		return read
+	end
+	local function want(j: number, extra: any): any
+		local f: any = { t = 1, j = j, f = j - 1, kind = "one", multi = false, picks = {}, off = {}, notes = {}, labels = {} }
+		for k, v in extra do
+			f[k] = v
+		end
+		return f
+	end
+	local ROOT = "dock/composer/ask/0"
+	local form = open("form", "form_top")
+	local dialog = Ask.dialog(form)
+	local fields = (dialog.live :: C.Live).fields or {}
+	check("omp 19.9's form is read from the composer's slot, every field",
+		form.card == true and #fields == 3 and fields[1].label == "Pick a colour" and table.concat(fields[1].options, "|") == "Red|Blue" and fields[3].kind == "text")
+	check("the card draws omp's nodes, and its answers name the surface",
+		dialog.tree ~= nil and dialog.tree.p.role == "omp.ask.card" and form.sf == "s:1")
+	local events, state = Ask.converge(form, { tabs = { "" }, changes = { want(1, { picks = { 2 }, labels = { "Red", "Blue" } }) } }, { submitted = false })
+	check("an answer goes to omp's own nodes", state == "wait" and #events == 1 and string.find(events[1].id, ROOT .. "/body/g0/q0/", 1, true) == 1 and string.find(events[1].id, "@", 1, true) == nil, show(events))
+	events = Ask.converge(form, { tabs = { "" }, changes = {} }, { submitted = false })
+	check("and so does Submit", show(events) == "action " .. ROOT .. "/actions/submit submit", show(events))
+	local note = open("note", "form_top")
+	check("omp's open note is the note step of the same ask", note.step == "note" and note.note_for == "Red" and Ask.root_id(note) == Ask.root_id(form))
+	check("a saved note is on its option", (open("noted", "form_top").fields :: { Ask.Field })[1].items[1].note == "check this")
+	check("Other's open editor is found", (open("other", "form_top").fields :: { Ask.Field })[2].editor ~= nil)
+
+	local deck = open("deck", "deck_top")
+	check("omp 19.9's deck is read from the slot too", deck.deck ~= nil and deck.deck.at == 1 and deck.deck.of == 3 and not deck.deck.done)
+	local shown = Ask.dialog(deck)
+	local ask = C.ask_id(shown)
+	local sent = plan(deck, { question = shown.question, step = "question", verdict = "yes", at = 1, ask = ask })
+	check("a verdict goes on the card's own node", sent == "action " .. ROOT .. "/body/deck/k0 yes", sent)
+	-- The same deck asked again: the node ids are equal, the `ask` call is not.
+	local later = sample("deck_top")
+	local row = later.main.c[#later.main.c]
+	row.p.status = "done"
+	table.insert(later.main.c, { id = "main/20", k = "tool", p = { role = "omp.tool.ask", status = "running", key = "toolu_next" } })
+	local again = Ask.read_pane(pane(sample("deck"), later)) :: Ask.Read
+	check("each ask has an id of its own", ask ~= nil and Ask.root_id(again) ~= ask and Ask.root_id(form) ~= ask, tostring(Ask.root_id(again)))
+	for what, payload in { verdict = { verdict = "yes" }, cancel = { cancel = true } } :: { [string]: any } do
+		payload.question, payload.step, payload.at, payload.ask = shown.question, "question", 1, ask
+		local none, why = plan(again, payload)
+		check("a " .. what .. " drawn for the ask before it refuses", none == "nil" and why == "the question changed", tostring(why))
+	end
+
+	-- features.yieldToAsk: omp made the form of a reply, so no `ask` runs.
+	local replied = sample("form_top")
+	table.remove(replied.main.c)
+	table.insert(replied.main.c, { id = "main/30", k = "col", p = { role = "omp.assistant" } })
+	local first = Ask.read_pane(pane(sample("form"), replied)) :: Ask.Read
+	table.insert(replied.main.c, { id = "main/31", k = "col", p = { role = "omp.notice.warning" } })
+	local noticed = Ask.read_pane(pane(sample("form"), replied)) :: Ask.Read
+	table.insert(replied.main.c, { id = "main/33", k = "col", p = { role = "omp.assistant" } })
+	local second = Ask.read_pane(pane(sample("form"), replied)) :: Ask.Read
+	check("a form omp made of its reply goes by that reply", string.find(Ask.root_id(first) :: string, ROOT .. "@reply/main/30#", 1, true) == 1
+		and Ask.root_id(noticed) == Ask.root_id(first) and string.find(Ask.root_id(second) :: string, ROOT .. "@reply/main/33#", 1, true) == 1)
+	-- An extension can ask twice after one reply: a form of one question goes by
+	-- its question and options, one of several by their number.
+	local function one(name: string, change: ((field: any) -> ())?): string?
+		local slot = sample(name)
+		local body = slot.main.c[1].c[1].c[1]
+		body.c = { body.c[1] }
+		if change ~= nil then change(body.c[1]) end
+		return Ask.root_id(Ask.read_pane(pane(slot, replied)) :: Ask.Read)
+	end
+	local colour = one("form")
+	check("another question after the same reply is another ask", colour ~= one("form", function(group) group.c[1].p.spans = { { t = "Pick a size" } } end))
+	check("so are other options to the same question", colour ~= one("form", function(group) group.c[2].c[1].c[1].p.label = { { t = "Green" } } end))
+	check("a note on the question keeps the ask", colour == one("note") and colour == one("noted"))
+	check("one question is not the first of several", colour ~= Ask.root_id(second))
+	-- A field's name can change when it folds: the call, or the number of fields, holds.
+	local folded = Ask.read_pane(pane(sample("other"), replied)) :: Ask.Read
+	check("opening another field keeps the ask", Ask.root_id(open("other", "form_top")) == Ask.root_id(form) and Ask.root_id(folded) == Ask.root_id(second))
+	local renamed = sample("form")
+	renamed.main.c[1].c[1].c[1].c[1].c[1].p.spans = { { t = "Another name" } }
+	check("and so does a field that shows another name", Ask.root_id(Ask.read_pane(pane(renamed, sample("form_top"))) :: Ask.Read) == Ask.root_id(form)
+		and Ask.root_id(Ask.read_pane(pane(renamed, replied)) :: Ask.Read) == Ask.root_id(second))
+	-- Two decks after one reply go by their size and the text around them.
+	local other_deck = sample("deck")
+	other_deck.main.c[1].c[1].c[1].c[1].c[1].p.spans = { { t = "Which tests should I drop?" } }
+	local deck_a, deck_b = Ask.read_pane(pane(sample("deck"), replied)) :: Ask.Read, Ask.read_pane(pane(other_deck, replied)) :: Ask.Read
+	check("another deck after the same reply is another ask", deck_b.deck ~= nil and Ask.root_id(deck_a) ~= Ask.root_id(deck_b))
+	-- Another ask can open while the card is read and named: a pane that gives
+	-- each of its reads in turn, the last one again after that.
+	local function turns(slots: { any }, tops: { any }): (Ask.Read?, boolean?)
+		local s, t = 0, 0
+		return Ask.read_pane(function(opts): any
+			if opts.root == "dock/composer" then
+				s += 1
+				return slots[math.min(s, #slots)]
+			elseif opts.root == "main" then
+				t += 1
+				return tops[math.min(t, #tops)]
+			end
+			return nil
+		end)
+	end
+	local moved, moved_failed = turns({ sample("form") }, { sample("form_top"), sample("deck_top") })
+	check("a card whose ask changed while it was read is not read, and is no proof", moved == nil and moved_failed == true)
+	moved = turns({ sample("form"), sample("deck") }, { sample("deck_top") })
+	check("a card that opened before it was named goes by its own ask", moved ~= nil and moved.deck ~= nil and Ask.root_id(moved) == ask)
+	moved = turns({ sample("note"), sample("noted") }, { sample("form_top") })
+	check("an editor that closed meanwhile takes no text", moved ~= nil and moved.step == "question" and moved.field == nil and Ask.root_id(moved) == Ask.root_id(form))
+	moved, moved_failed = turns({ sample("form"), sample("idle") }, { sample("form_top") })
+	check("a card that closed meanwhile is read again later", moved == nil and moved_failed == true)
+	local function dock_only(opts: { [string]: any }): any
+		return if opts.root == "dock" then { main = { id = "dock", k = "col", c = { sample("form").main } } } elseif opts.root == "main" then sample("form_top") else nil
+	end
+	check("a caller's read of the whole dock is read there again", Ask.root_id(Ask.read_pane(dock_only, dock_only(Ask.DOCK_READ)) :: Ask.Read) == Ask.root_id(form))
+	-- The poll hands a slot it read a moment before: another ask can be open now.
+	local now_deck = Ask.read_pane(pane(sample("deck"), sample("deck_top")), sample("form")) :: Ask.Read
+	check("an ask in the caller's older read is read again", now_deck.deck ~= nil and Ask.root_id(now_deck) == ask)
+	local since_idle = Ask.read_pane(pane(sample("deck"), sample("deck_top")), sample("idle")) :: Ask.Read
+	check("an ask that opened after the caller's read has its own id", since_idle ~= nil and Ask.root_id(since_idle) == ask)
+
+	-- Only a slot read whole and without a card proves the ask went away: a
+	-- Submit counts as taken then.
+	local read, failed = Ask.read_pane(pane(sample("idle"), sample("form_top")))
+	check("an idle slot has no ask", read == nil and not failed)
+	local whole = pane(sample("form"), sample("form_top"))
+	read, failed = Ask.read_pane(function(opts): any
+		if opts.root == "dock/composer" or opts.root == "dock" then error("no frame") end
+		return whole(opts)
+	end)
+	check("a failed dock read is no proof", read == nil and failed == true)
+	read, failed = Ask.read_pane(function(opts): any
+		if opts.root == "main" then error("no frame") end
+		return whole(opts)
+	end)
+	check("an ask that cannot be told from another is not read", read == nil and failed == true)
+	local cut = sample("form")
+	cut.main.c[1].c[1].c[1].more = 2
+	read, failed = Ask.read_pane(pane(cut, sample("form_top")))
+	check("a cut card is not read, and is no proof", read == nil and failed == true)
+	read = Ask.read_pane(function(opts): any
+		if opts.root == "dock/composer" then return nil end
+		return whole(opts)
+	end)
+	check("the dock's own read serves when the slot's fails", read ~= nil and Ask.root_id(read) == Ask.root_id(form))
+	-- An older omp's selector closes in a pane that has no dock.
+	read, failed = Ask.read_pane(function(opts): any
+		return if opts.root == "main" then sample("form_top") else nil
+	end)
+	check("a pane without a dock still proves that a dialog closed", read == nil and not failed)
+	-- Without the slot, the dock's own read must prove it.
+	for what, dock in { raised = function() error("no frame") end, cut = function() return { main = { id = "dock", k = "col", more = 3, c = {} } } end } :: { [string]: () -> any } do
+		read, failed = Ask.read_pane(function(opts): any
+			if opts.root == "main" then return sample("form_top") end
+			return if opts.root == "dock" then dock() else nil
+		end)
+		check("a dock that " .. what .. " proves nothing without the slot", read == nil and failed == true)
+	end
+end
+
 -- A form of 19 questions (2026-11-26, ARENA's): the card lists them all.
 do
 	local fields = {}

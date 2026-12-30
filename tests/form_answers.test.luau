@@ -623,4 +623,151 @@ do
 	check("past the card's options: a later tick is counted", beyond ~= nil and beyond[1] == 22)
 end
 
+-- omp 19.9 makes a form of a reply that ends with a question: no `ask` call holds
+-- it, so the card answers the form the pane shows (tests/samples/asks_19_9.luau).
+do
+	local asks = require("./samples/asks_19_9") :: any
+	local PANE = 5
+	-- The pane's dialog: the sample's first question alone, asked by reply `by`.
+	local function shown(name: string, by: string, whole: boolean?): C.Dialog
+		local slot = json.decode(asks[name])
+		if not whole then
+			local body = slot.main.c[1].c[1].c[1]
+			body.c = { body.c[1] }
+		end
+		local top = { main = { id = "main", k = "col", c = { { id = by, k = "col", p = { role = "omp.assistant" } } } } }
+		return Ask.dialog(assert((Ask.read_pane(function(opts: { [string]: any }): any
+			return if opts.root == "dock/composer" then slot elseif opts.root == "main" then top else nil
+		end))))
+	end
+	FormAnswers.source = function() return nil end
+	local pane = shown("form", "main/30")
+	local state = assert(FormAnswers.open(PANE, pane, live_of(pane)))
+	FormAnswers.apply(state, { field = 1, pick = 2 })
+	local target = FormAnswers.target(state)
+	check("a question with no `ask` call takes a pick", #target.changes == 1 and target.changes[1].picks[1] == 2 and target.ask == C.ask_id(pane))
+	check("the card shows the pick over the pane's question", field_at(FormAnswers.dialog(state), 1).picked[2] == true
+		and FormAnswers.dialog(state).question == pane.question)
+	local agent: any = { pane = PANE, state = "waiting_input", omp_session = "s", since = 7, dialog = pane }
+	local list: any = { agents = { agent } }
+	local function find(_list: any, _pane: any): any return agent end
+	local states: { [number]: FormAnswers.State } = { [PANE] = state }
+	local function sync(dialog: C.Dialog)
+		agent.dialog = dialog
+		FormAnswers.sync(states, list, find)
+	end
+	sync(shown("form", "main/30"))
+	check("the pick stays while the pane shows the same ask", states[PANE] == state)
+	sync(shown("note", "main/30"))
+	check("and while omp's note on it is open", states[PANE] == state)
+	sync(shown("form", "main/30"))
+	-- A reload: the pick is saved, and goes back on the pane's form.
+	local saved = FormAnswers.saved(json.decode(json.encode(FormAnswers.dump(states, {}, list, find))))
+	agent.dialog = shown("form", "main/30")
+	local back: { [number]: FormAnswers.State } = {}
+	local left = FormAnswers.restore(back, saved, list, find, function() return false end)
+	check("a reload keeps the pick", #left == 0 and back[PANE] ~= nil and FormAnswers.target(back[PANE]).changes[1].picks[1] == 2)
+	-- An answer made on an `ask` call's form waits for that form.
+	saved[1].of_pane = nil
+	back = {}
+	left = FormAnswers.restore(back, saved, list, find, function() return false end)
+	check("an answer from a call's form waits for the call's form", #left == 1 and back[PANE] == nil)
+	-- Until then a tap starts no store from the pane: it would take the place of
+	-- the saved answers.
+	check("a saved answer keeps the pane's form out", FormAnswers.open(PANE, agent.dialog, live_of(agent.dialog), saved) == nil
+		and FormAnswers.open(PANE, agent.dialog, live_of(agent.dialog), {}) ~= nil)
+	-- An older save of a card too large for its nodes names no ask.
+	local bare = table.clone(agent.dialog)
+	bare.tree, bare.ask = nil, "card"
+	local nameless = table.clone(saved[1])
+	nameless.ask = nil
+	check("a saved answer that names no ask keeps it out too", FormAnswers.open(PANE, bare, live_of(bare), { nameless }) == nil
+		and FormAnswers.open(PANE, agent.dialog, live_of(agent.dialog), { nameless }) ~= nil)
+	-- The next ask can open before a list shows the gap between them.
+	local next_ask = shown("form", "main/31")
+	agent.dialog = next_ask
+	check("but not the next ask's", FormAnswers.open(PANE, next_ask, live_of(next_ask), saved) ~= nil)
+	back = {}
+	left = FormAnswers.restore(back, saved, list, find, function() return false end)
+	check("which ends the saved answer, its form read or not", #left == 0 and back[PANE] == nil)
+	sync(shown("form", "main/33"))
+	check("the same question of a later reply takes no edits", states[PANE] == nil)
+	-- The context above the question stays on the card after an edit.
+	local intro = json.decode(cards.start)
+	local with_context = Ask.dialog(assert(Ask.read(intro)))
+	local live = table.clone(live_of(with_context))
+	live.fields = { (live.fields :: { C.FormField })[1] }
+	with_context.live = live
+	local kept = assert(FormAnswers.open(PANE, with_context, live))
+	FormAnswers.apply(kept, { field = 1, pick = 2 })
+	check("an edit keeps the question's context", FormAnswers.dialog(kept).question == with_context.question
+		and string.find(with_context.question, "Context line", 1, true) ~= nil, FormAnswers.dialog(kept).question)
+	-- The feed gives a closing question's form, and the host can lose the feed.
+	local COLOUR = '<form><fieldset><legend>Pick a colour</legend><label><input type="radio" name="colour" value="red"> Red</label><label><input type="radio" name="colour" value="blue"> Blue</label></fieldset></form>'
+	FormAnswers.source = function() return Form.parse(COLOUR) end
+	pane = shown("form", "main/40")
+	states[PANE] = assert(FormAnswers.open(PANE, pane, live_of(pane)))
+	FormAnswers.apply(states[PANE], { field = 1, pick = 2 })
+	sync(shown("form", "main/40"))
+	FormAnswers.source = function() return nil end
+	sync(shown("form", "main/40"))
+	check("a lost feed keeps the edits while the ask is open", states[PANE] ~= nil and FormAnswers.target(states[PANE]).changes[1].picks[1] == 2)
+	-- An omp that restarted numbers its asks again: another wait is another ask.
+	agent.since = 8
+	sync(shown("form", "main/40"))
+	check("a lost source keeps nothing for another wait", states[PANE] == nil)
+	agent.since = 7
+	FormAnswers.source = function() return Form.parse(COLOUR) end
+	states[PANE] = assert(FormAnswers.open(PANE, pane, live_of(pane)))
+	agent.omp_session = nil
+	FormAnswers.source = function() return nil end
+	sync(shown("form", "main/40"))
+	check("nor in a session it does not know", states[PANE] == nil)
+	agent.omp_session = "s"
+	FormAnswers.source = function() return Form.parse(COLOUR) end
+	states[PANE] = assert(FormAnswers.open(PANE, pane, live_of(pane)))
+	sync(shown("form", "main/40"))
+	FormAnswers.source = function() return nil end
+	sync(shown("form", "main/41"))
+	check("and the next ask takes none of them", states[PANE] == nil)
+	-- The last closing question's form is not the next one's, also with equal
+	-- options: its legend must be the question the pane shows.
+	local function closing(html: string)
+		FormAnswers.source = function()
+			local spec = assert(Form.parse(html))
+			spec.closing = true
+			return spec
+		end
+	end
+	closing(COLOUR)
+	check("a closing question's form is the one the pane asks", FormAnswers.source_of(PANE, pane) ~= nil)
+	closing((string.gsub(COLOUR, "Pick a colour", "<code>Pick</code> a colour")))
+	check("marks in its text are no difference", FormAnswers.source_of(PANE, pane) ~= nil)
+	for what, change in { ["another question"] = { "Pick a colour", "Drop a colour" }, ["other punctuation"] = { "Pick a colour", "Pick a-colour" }, ["another option"] = { "Red<", "Green<" } } do
+		closing((string.gsub(COLOUR, change[1], (string.gsub(change[2], "%%", "%%%%")))))
+		check("a form with " .. what .. " is not", FormAnswers.source_of(PANE, pane) == nil)
+	end
+	-- A store from the pane goes when the pane's form cannot be read whole: it
+	-- can be another form under an equal id.
+	FormAnswers.source = function() return nil end
+	pane = shown("form", "main/42")
+	states[PANE] = assert(FormAnswers.open(PANE, pane, live_of(pane)))
+	FormAnswers.apply(states[PANE], { field = 1, pick = 2 })
+	local wider = shown("form", "main/42", true)
+	wider.tree.id = (pane.tree :: any).id
+	sync(wider)
+	check("a pick made on the pane's form goes with it", states[PANE] == nil)
+	-- Another form's disabled options stay off a store of the pane's own form.
+	states[PANE] = assert(FormAnswers.open(PANE, pane, live_of(pane)))
+	FormAnswers.source = function() return Form.parse((string.gsub(COLOUR, 'value="red"', 'value="red" disabled'))) end
+	agent.dialog = shown("form", "main/42")
+	FormAnswers.kinds(list, states)
+	check("a store of the pane's form takes no disabled option from another", field_at(agent.dialog, 1).disabled == nil)
+	FormAnswers.kinds(list)
+	check("the source's form still gives them otherwise", field_at(agent.dialog, 1).disabled ~= nil)
+	-- A folded choice does not say whether it takes one answer or many.
+	local several = shown("form", "main/30", true)
+	check("a form the pane shows in part is not answered from the pane", FormAnswers.open(PANE, several, live_of(several)) == nil)
+end
+
 T.done()

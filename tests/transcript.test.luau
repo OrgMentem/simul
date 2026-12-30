@@ -3081,6 +3081,16 @@ do
 	local facts = Transcript.parse(pane, { { type = "message", message = { role = "assistant", stopReason = "toolUse", content = {
 		{ type = "toolCall", id = "e1", name = "eval", arguments = { language = "py", code = code } } } } } }, nil, 100)
 	check("eval feed ask: a form the cell builds is not in the transcript", Transcript.ask_form(pane) == nil)
+	-- A closing question's form has no call: one the transcript still holds open
+	-- (a cell in the background) does not hide it (omp/FEED.md §4.10).
+	Transcript.feed_ask(pane, "yield-to-ask:ab12", form, 99)
+	check("feed ask: a closing question's form passes an open call", Transcript.ask_form(pane, "dock/composer/ask/0@reply/main/9#1") ~= nil)
+	check("feed ask: but is never the form of a call's ask", Transcript.ask_form(pane, "dock/composer/ask/0@call/toolu_2") == nil and Transcript.ask_form(pane) == nil)
+	Transcript.parse(82, {}, nil, 100)
+	Transcript.feed_ask(82, "toolu_1", form, 99)
+	check("feed ask: a call's ask takes that call's form alone", Transcript.ask_form(82, "x@call/toolu_1") ~= nil and Transcript.ask_form(82, "x@call/toolu_2") == nil)
+	check("feed ask: the first mark of the id counts", Transcript.ask_form(82, "x@call/a@reply/b") == nil)
+	Transcript.forget(82)
 	Transcript.feed_ask(pane, "js-ask-1", form, 100, "e1")
 	local spec = Transcript.ask_form(pane)
 	check("eval feed ask: the form file of the cell's ask gives the form",

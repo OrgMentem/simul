@@ -15,7 +15,7 @@ import type { Health, SourceDraft, SourceRename } from "./source-plan";
 import type { LocalState } from "./owners/index";
 import { authorize } from "./owners/index";
 import { commitRemoved } from "./kit-git";
-import { absolute, equal, evidence, exists, hash, KitRefusal, matches, plainPath, readText, real, refuse, stat, sync, under } from "./engine/disk";
+import { absolute, equal, errno, evidence, exists, hash, KitRefusal, matches, plainPath, readText, real, refuse, stat, sync, under } from "./engine/disk";
 import { compare, get, parseKitJson, value, type Edit, type Key } from "./engine/fields";
 import { sourcePolicySteps, sphereStartup, trash, type Scan } from "./engine/plan";
 import { checkedPatch, checkSourceMarker, StepBuilder, type Plan, type Step } from "./engine/steps";
@@ -446,15 +446,18 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, sourceId: string, b
 	// refuse a later change, as for Use in.
 	const live = path.join(generationRoot(bundle, generation), "skills"), files = diskSkills(plainPath(live));
 	const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
-	// Loaded name to folder: omp matches names, the source's denies match folders.
-	const names = new Map<string, string>();
+	// A local copy can share a loaded name with a folder the sphere denies.
+	const names = new Map<string, string[]>();
 	// omp opens <folder>/SKILL.md, which a case-insensitive volume also finds as skill.md: ask the volume.
 	for (const [key, file] of files) {
 		const slash = key.indexOf("/");
 		const folder = key.slice(0, slash);
 		if (slash < 1 || key.slice(slash + 1).toLowerCase() !== "skill.md") continue;
 		const name = installedName(file, folder);
-		if (name && fs.existsSync(path.join(plainPath(live), folder, "SKILL.md"))) names.set(name, folder);
+		if (!name || !fs.existsSync(path.join(live, folder, "SKILL.md"))) continue;
+		const folders = names.get(name);
+		if (folders) folders.push(folder);
+		else names.set(name, [folder]);
 	}
 	const policy = attachments(ctx, scan, id, bundle, spheres, false);
 	const next = { ...scan, policy: policy.policy }, before = reachSpheres(scan, bundle), after = reachSpheres(next, bundle);
@@ -469,8 +472,7 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, sourceId: string, b
 		const plan = spherePlan(next, sphere), order = new Set(plan.bundles), denied = sourceDenies(scan.policy, sourceId, [sphere]);
 		for (const item of scan.items) {
 			if (item.kind !== "skill" || !item.bundle || item.disabled) continue;
-			const folder = names.get(item.name);
-			if (!folder || denied.has(folder) || skillOff(scan.policy, plan, item.name, scan.baseline)) continue;
+			if (!names.get(item.name)?.some(folder => !denied.has(folder)) || skillOff(scan.policy, plan, item.name, scan.baseline)) continue;
 			const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
 			if (other === bundle || kind === "shelf" || kind === "sphere" && !order.has(other)) continue;
 			surprises.push(`${sphere}: ${item.name} loads from ${path.basename(other)} instead`);
@@ -518,8 +520,10 @@ function removePlan(ctx: LocalState, scan: Scan, id: string, source: Managed, sh
 	}
 	// What each sphere that loses the source had of it: a skill that a list or omp setting keeps off there is no loss.
 	const loses = !scan.policy.present ? [] : detach.before.filter(sphere => !detach.after.includes(sphere)).flatMap(sphere => {
-		const plan = spherePlan(scan, sphere), denied = sourceDenies(scan.policy, id, [sphere]);
-		const items = [...detach.names].filter(([name, folder]) => !denied.has(folder) && !skillOff(scan.policy, plan, name, scan.baseline)).length;
+		const plan = spherePlan(scan, sphere), denied = sourceDenies(scan.policy, record.id, [sphere]);
+		let items = 0;
+		for (const [name, folders] of detach.names)
+			if (folders.some(folder => !denied.has(folder)) && !skillOff(scan.policy, plan, name, scan.baseline)) items++;
 		return items ? [{ sphere, items }] : [];
 	});
 	return { steps: [...detach.steps, mark], access: detach.access, warnings: detach.warnings, before: detach.before, surprises: [...new Set(surprises)], loses };
@@ -775,7 +779,15 @@ interface MergedUpdate {
 }
 
 function localUpdate({ bundle, record }: Managed) {
-	const before = path.join(generationRoot(bundle, record.generation), "skills"), local = diskSkills(plainPath(before));
+	const before = path.join(generationRoot(bundle, record.generation), "skills");
+	let local: Files;
+	try { local = diskSkills(plainPath(before)); }
+	catch (error) {
+		// A missing generation or a file lost during the walk stops this source, not the daily batch.
+		const code = errno(error);
+		if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EACCES" && code !== "EPERM") throw error;
+		refuse(`Kit cannot read the installed skills of ${record.name}: ${before}`);
+	}
 	return { before, local, digest: fingerprint(local) };
 }
 
@@ -935,6 +947,8 @@ function dropPendingHealth(status: Status) {
 
 function collect(ctx: LocalState, source: Managed) {
 	const { bundle, record: { id, generation, receipt } } = source;
+	const parent = path.join(bundle, "generations");
+	if (!stat(parent)?.isDirectory()) return;
 	const keep = new Set<string>([generation]);
 	const installed = new Map<string, Set<string>>();
 	for (const journal of entries(ctx)) {
@@ -951,7 +965,7 @@ function collect(ctx: LocalState, source: Managed) {
 		if (draft.generation) keep.add(draft.generation);
 		if (draft.previousGeneration) keep.add(draft.previousGeneration);
 	}
-	const parent = path.join(bundle, "generations"), removed: string[] = [], kept: string[] = [], changed: string[] = [];
+	const removed: string[] = [], kept: string[] = [], changed: string[] = [];
 	const status = statusOf(ctx, id), known = new Set(status.kept);
 	for (const name of fs.readdirSync(plainPath(parent))) {
 		if (keep.has(name) || !GENERATION_ID.test(name)) continue;

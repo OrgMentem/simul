@@ -488,6 +488,29 @@ test("Ordinary Kit writes leave source bundles and their running generations alo
 	} finally { f.close(); }
 });
 
+test("A daily check keeps a waiting update with missing installed skills and continues to the next source", () => {
+	const f = sourceFixture();
+	try {
+		const bad = f.remote("aaa-damaged"), good = f.remote("zzz-update");
+		const broken = f.install(bad.url), healthy = f.install(good.url);
+		f.source("configure", { id: broken.id, setting: "tell" });
+		const waiting = bad.markdown();
+		expect(f.check(broken.id).row.pending?.commit).toBe(waiting);
+		const status = f.rel("state/simul/kit-sources/status", `${broken.id}.json`);
+		write(status, JSON.stringify({ ...JSON.parse(read(status)), checkedAt: 0 }));
+		fs.rmSync(path.join(broken.generation, "skills"), { recursive: true });
+		const commit = good.markdown();
+		const daily = f.source<{ checked: string[]; notices: { kind: string; bundle: string; message: string }[] }>("check");
+		expect(daily.checked).toEqual([broken.id, healthy.id]);
+		expect(daily.notices).toContainEqual(expect.objectContaining({ kind: "check-refused", bundle: broken.bundle,
+			message: expect.stringContaining("cannot read the installed skills") }));
+		expect(f.current(broken.id)).toMatchObject({ commit: bad.initial, pending: { commit: waiting } });
+		expect(f.current(healthy.id).commit).toBe(commit);
+		fs.rmSync(path.dirname(broken.generation), { recursive: true });
+		expect(f.source<{ checked: string[] }>("check").checked).toEqual([]);
+	} finally { f.close(); }
+});
+
 test("A daily check records a refused source and continues to the next source", () => {
 	const f = sourceFixture();
 	try {

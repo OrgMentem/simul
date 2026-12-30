@@ -298,6 +298,21 @@ roundtrip({ kind = "delete", name = "dev" }, function(t)
 	check(order(t) == "notes" and #member(t, "notes", "also_use").items == 0, "Delete without editor settings still removes inbound references")
 end, "Delete without editor settings", [[{"version":2,"spheres":[{"name":"dev","also_use":["dev"]},{"name":"notes","also_use":["dev"]}]}]])
 
+do
+	local t = tree([[{"version":2,"spheres":[{"name":"dev","projects_folder":"~/src"}],"placements":{"~/pin":"dev"}}]])
+	local undo = run(t, { kind = "delete", name = "dev" })
+	local deleted = J.encode(t)
+	local answers: { [string]: string } = {}
+	local waiting, why = Edits.apply(t, undo, HOME, function(path: string): string?
+		answers[path] = path
+		return nil
+	end)
+	check(waiting == nil and why ~= nil and J.encode(t) == deleted, "Undo waits without partially restoring the sphere")
+	local restored = Edits.apply(t, undo, HOME, function(path: string): string? return answers[path] end)
+	check(restored ~= nil and member(t, "dev", "projects_folder") == "~/src" and placement(t, "~/pin") == "dev",
+		"One set of fresh answers restores both the deleted folder and pin")
+end
+
 for _, kind in { "folder", "saved", "delete" } do
 	local t = tree()
 	local before = J.copy(t)

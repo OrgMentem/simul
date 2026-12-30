@@ -222,7 +222,7 @@ end
 
 -- kit_model.seen_key keeps the item kind and name (one file can hold several
 -- servers). notice_key keeps the line. Stack suggestions have no path.
-local function fault_key(old, from, to)
+local function fault_key(old, path_fn, from, to)
 	if type(old) ~= "string" or old:sub(1, 6) == "stack\t" then return nil end
 	local prefix, path, suffix
 	if old:sub(1, 7) == "secret\t" then
@@ -230,22 +230,60 @@ local function fault_key(old, from, to)
 	else
 		prefix, path = old:match("^([^\t]+\t.-\t)(/.*)$")
 	end
-	local dest = Keys.path(path, from, to)
+	local dest = path_fn(path, from, to)
 	if dest then return prefix .. dest .. (suffix or ""), dest end
+end
+
+local function literal_path(path, from, to)
+	if type(path) == "string" and (path == from or path:sub(1, #from + 1) == from .. "/") then
+		return to .. path:sub(#from + 1)
+	end
+	return nil
+end
+
+local function kit_mover(fault, macos)
+	local path_fn = if macos then Keys.path else literal_path
+	if not fault then return path_fn end
+	return function(key, from, to) return fault_key(key, path_fn, from, to) end
+end
+
+local function alternate(path)
+	if type(path) ~= "string" then return nil end
+	local short = Keys.canon(path)
+	if short ~= path then return short end
+	if path:sub(1, 4) ~= "/tmp" and path:sub(1, 4) ~= "/var" then return nil end
+	local full = "/private" .. path
+	return if Keys.canon(full) == path then full else nil
+end
+
+-- A Mac scan keeps the first spelling of a bundle. Write a new stamp and its Undo
+-- to the existing key, even when the order of the bundles changed that spelling.
+function Keys.kit_stored(records, fault, key, macos)
+	if not macos or rawget(records, key) ~= nil then return key end
+	local other = if fault then fault_key(key, alternate) else alternate(key)
+	return if other and rawget(records, other) ~= nil then other else key
+end
+
+function Keys.kit_view(records, fault, macos)
+	if not macos or next(records) == nil then return records end
+	-- Only reads see the other spelling. Iteration, eviction and writes still see each choice once.
+	return setmetatable(Kv.shallow(records), { __index = function(t, key)
+		return rawget(t, Keys.kit_stored(t, fault, key, true))
+	end })
 end
 
 -- Only older saved Undo records lack a choice id. For those, follow the newest
 -- departure from each folder, stopping at a choice left behind by a conflict.
 -- The move view lists completed moves newest first, then there may be one
 -- more in progress that has already moved the keys.
-function Keys.kit_undo(view, fault, records, key, applied)
-	local move_key = if fault then fault_key else Keys.path
+function Keys.kit_undo(view, fault, records, key, applied, macos)
+	local move_key = kit_mover(fault, macos)
 	local moves = view.records or {}
 	local function follow(r)
 		if not (r and r.disk and r.disk.outcome == "success") then return false end
 		local dest = move_key(key, r.from, (r.plan and r.plan.to) or r.to)
 		if not dest then return false end
-		key = dest
+		key = Keys.kit_stored(records, fault, dest, macos)
 		return true
 	end
 	if not follow(view.active) then
@@ -264,13 +302,15 @@ end
 
 function Keys.kit(api, r)
 	local issues = {}
-	-- Kit scans items at the physical destination in the repaired spheres file.
+	-- Store the physical destination. The next scan may list its short Mac spelling first.
 	local to = (r.plan and r.plan.to) or r.to
+	local macos = api.runtime and api.runtime.os == "macos"
 	for _, key in { "kit_reviewed_v1", "kit_faults_left_v1" } do
 		local records = Packed.raw(api, key)
 		if type(records) ~= "table" then continue end
-		local move_key = if key == "kit_faults_left_v1" then fault_key else Keys.path
-		local moved = rekey(records, r.from, to, issues, "a Kit review choice", nil, move_key)
+		local fault = key == "kit_faults_left_v1"
+		local move_key = kit_mover(fault, macos)
+		local moved = rekey(Keys.kit_view(records, fault, macos), r.from, to, issues, "a Kit review choice", nil, move_key)
 		if moved then
 			-- Older records have only the stamp. Move any identity with it.
 			local ids = records["~ids"]

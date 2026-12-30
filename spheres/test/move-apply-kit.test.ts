@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { afterEach, expect, test } from "bun:test";
-import { fixture, put, type Fixture } from "./move-fixture.ts";
+import { cli, fixture, put, type Fixture } from "./move-fixture.ts";
 import { beginAdoption, kitCommand } from "./move-apply-fixture.ts";
 import type { Journal } from "../src/move/apply.ts";
 import { digest, type Plan } from "../src/move/common.ts";
@@ -759,6 +759,34 @@ test.each([true, false])("Undo of one Allow for two folders still works after on
 	expect(f.apply(f.plan())).toMatchObject({ outcome: "success", failed: [] });
 	expect(kit(["consent", "undo", operation ?? receipt, "--yes"])).toMatchObject({ undone: true });
 }, 120_000);
+
+test.each([false, true])("Finish after a failed Kit rename and a placement move (outside replacement: %j)", replaced => {
+	const d = f = fixture(), kit = kitCommand(d), bundle = path.join(d.root, "shared");
+	skill(bundle, "handbook");
+	put(d.spheres, { version: 2, owner: "tools", spheres: [{ name: "work", bundles: [bundle] }, { name: "other", bundles: [] }],
+		placements: { [d.from]: "work" } });
+	const draft = kit(["plan", "-"], { op: "attach-bundle", destination: bundle, spheres: ["other"] });
+	const hook = path.join(d.root, "fail-rename.ts");
+	put(hook, `const fs = require("node:fs"), rename = fs.renameSync;
+fs.renameSync = (source, target) => {
+	if (target === ${JSON.stringify(d.spheres)}) throw new Error("Interrupted policy rename");
+	return rename(source, target);
+};`);
+	const result = Bun.spawnSync([process.execPath, "--preload", hook, cli, "kit", "apply", draft.id, draft.effect, "--yes", "--json"], { env: d.env });
+	expect(result.success).toBe(false);
+	expect(result.stdout.toString() + result.stderr.toString()).toContain("Interrupted policy rename");
+	if (replaced) {
+		fs.renameSync(d.spheres, `${d.spheres}.old`);
+		fs.copyFileSync(`${d.spheres}.old`, d.spheres);
+	}
+	expect(d.apply(d.plan())).toMatchObject({ outcome: "success", failed: [] });
+	const finish = ["recover", draft.id, "finish", "--yes"];
+	if (replaced) expect(() => kit(finish)).toThrow(/disk does not match/);
+	else expect(kit(finish)).toMatchObject({ phase: "done" });
+	const policy = JSON.parse(fs.readFileSync(d.spheres, "utf8"));
+	expect(policy.placements).toEqual({ [d.to]: "work" });
+	expect(policy.spheres[1].bundles).toEqual(replaced ? [] : [bundle]);
+});
 
 test("a pending Kit removal follows only the policy that the move replaced", () => {
 	const d = f = fixture(), old = { [d.from]: "work" };

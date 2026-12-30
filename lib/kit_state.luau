@@ -358,6 +358,15 @@ function Kit.kept_text(st)
 	return out
 end
 
+function Kit.read_marks(st)
+	local keys = require("./move_keys")
+	local macos = st.api.runtime and st.api.runtime.os == "macos"
+	local ok, records = pcall(st.api.kv.get, SEEN)
+	if ok then st.seen = if type(records) == "table" then keys.kit_view(records, false, macos) else {} end
+	ok, records = pcall(st.api.kv.get, LEFT)
+	if ok then st.left = if type(records) == "table" then keys.kit_view(records, true, macos) else {} end
+end
+
 -- `mode`: "full" or "light" for a scan; "cache" for the last full reply from
 -- disk and "paint" for a light reply before the first full one. Those two only
 -- show rows: they start no other check and change no state of their own.
@@ -366,6 +375,8 @@ local function receive(st, data, mode)
 	local light, shown = mode == "light", mode == "cache" or mode == "paint"
 	-- A hidden page starts no reads of its own: the next open does.
 	local quiet = shown or not st.active
+	-- A folder move can rekey marks while this page stays open in another window.
+	if st.model and not quiet then Kit.read_marks(st) end
 	-- The rows before this reply and those of the last full scan, so the cursor and typed text can follow an item
 	-- that a change moved (`moved_to`).
 	st.prior_keys = st.model and st.model.by_key
@@ -828,10 +839,7 @@ function Kit.open(st, sphere)
 	if st.active then return end
 	st.active = true
 	st.reveal_column = true
-	local ok, records = pcall(st.api.kv.get, SEEN)
-	st.seen = if ok and type(records) == "table" then records else {}
-	ok, records = pcall(st.api.kv.get, LEFT)
-	st.left = if ok and type(records) == "table" then records else {}
+	Kit.read_marks(st)
 	st.visit += 1
 	st.opens += 1
 	st.close_tried = {}
@@ -1020,6 +1028,8 @@ function write_records(st, fault, changes, room)
 	records["~ids"] = nil
 	local next_ids = { serial = tonumber(ids.serial) or 0 }
 	local undo, ours, size = {}, {}, 0
+	local keys = require("./move_keys")
+	local macos = st.api.runtime and st.api.runtime.os == "macos"
 	local moves
 	local locations = {}
 	for key in records do
@@ -1031,7 +1041,7 @@ function write_records(st, fault, changes, room)
 		end
 	end
 	for _, change in changes do
-		local key, stamp = change.key, change.stamp
+		local key, stamp = keys.kit_stored(records, fault, change.key, macos), change.stamp
 		-- A conflict leaves the original choice in place. Only look for a
 		-- missing dismissal or Keep, never an entry evicted to make room.
 		if change.id then
@@ -1039,7 +1049,7 @@ function write_records(st, fault, changes, room)
 			if not key or records[key] ~= change.applied then continue end
 		elseif not room and records[key] == nil and (change.applied ~= nil or stamp == nil) then
 			moves = moves or st.api.kv.get(require("./folder_move").KEY) or {}
-			key = require("./move_keys").kit_undo(moves, fault, records, key, change.applied)
+			key = keys.kit_undo(moves, fault, records, key, change.applied, macos)
 			if not key then continue end
 		end
 		if not ours[key] then
@@ -1074,7 +1084,8 @@ function write_records(st, fault, changes, room)
 	end
 	records["~ids"] = next_ids
 	Kv.shared(st.api, name, records)
-	if fault then st.left = records else st.seen = records end
+	local view = keys.kit_view(records, fault, macos)
+	if fault then st.left = view else st.seen = view end
 	mark(st)
 	return undo
 end

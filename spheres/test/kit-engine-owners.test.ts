@@ -662,6 +662,26 @@ test.skipIf(!chez)("A new linked sphere discloses and deploys the exact enrolled
 	}
 });
 
+test.if(isolatedChez)("Put back closes a linked sphere Undo when chezmoi owns its staged policy copy", () => {
+	const { f, source, src, dest, request } = linkedSphere();
+	try {
+		const started = f.plan({ ...request, createFolder: true });
+		f.ok(["apply", started.id, started.effect, "--yes"]);
+		const bytes = read(source), inode = fs.statSync(request.destination).ino;
+		expect(f.cli(["undo", started.id, "--yes"], undefined, "staged:1").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", started.id]).undo!;
+		const temp = path.join(path.dirname(source), `.kit-write-${undo}-1`), copy = read(temp);
+		// The enrolled source is also the host's chezmoi source. Its other entries are not enrolled.
+		write(path.join(dest, "chezmoi/chezmoi.toml"), `sourceDir = ${JSON.stringify(src)}\ndestDir = ${JSON.stringify(dest)}\n`);
+		const done = f.ok(["recover", started.id, "put-back", "--yes"]);
+		expect(done).toMatchObject({ phase: "done", undo: null, kept: [temp], actions: [] });
+		expect(f.ok(["recover", undo])).toMatchObject({ phase: "done", kept: [temp], actions: [] });
+		expect(read(temp)).toBe(copy);
+		expect([read(source), read(f.policy)]).toEqual([bytes, bytes]);
+		expect(fs.statSync(request.destination).ino).toBe(inode);
+	} finally { f.close(); }
+});
+
 test.skipIf(!chez)("A new linked sphere with its own folder refuses Undo after a later write to the deployed policy", () => {
 	const { f, source, initial, request } = linkedSphere();
 	try {

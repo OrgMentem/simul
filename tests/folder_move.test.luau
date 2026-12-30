@@ -415,6 +415,7 @@ do
 	local old, new = source .. "/tools/mcp.json", dest .. "/tools/mcp.json"
 	local prefix = "mcp\tmail\t"
 	local api = fake_kv()
+	api.runtime = { os = "macos" }
 	api.kv.set("kit_reviewed_v1", { [source .. "/SKILL.md"] = 4, [source .. "-old/SKILL.md"] = 3 })
 	api.kv.set("kit_faults_left_v1", { [prefix .. old] = 5, ["~ids"] = { serial = 2, [prefix .. old] = 2 } })
 	local set = api.kv.set
@@ -429,7 +430,7 @@ do
 	local seen, left = api.kv.get("kit_reviewed_v1"), api.kv.get("kit_faults_left_v1")
 	assert(seen[dest .. "/SKILL.md"] == 4 and seen[source .. "/SKILL.md"] == nil and seen[source .. "-old/SKILL.md"] == 3)
 	assert(left[prefix .. new] == 5 and left["~ids"][prefix .. new] == 2 and left[prefix .. old] == nil and left["~ids"][prefix .. old] == nil)
-	assert(Keys.kit_undo(h.view, true, left, prefix .. old, 5) == prefix .. new)
+	assert(Keys.kit_undo(h.view, true, left, prefix .. old, 5, true) == prefix .. new)
 end
 
 -- The coordinator resumes at the verified path. A normal receipt never asks.

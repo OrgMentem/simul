@@ -436,9 +436,13 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 					if (step.nextDigest) step.nextDigest = digests.get(step.nextDigest) ?? step.nextDigest;
 					if (step.templateDigest) step.templateDigest = digests.get(step.templateDigest) ?? step.templateDigest;
 					if (movedPolicy && matches(step.staged ?? null, movedPolicy.before)) step.staged = movedPolicy.after;
-					if (movedPolicy && sameNode(step.removing, movedPolicy.before)) {
-						const { dev, ino, birth } = movedPolicy.after;
-						step.removing = { dev, ino, birth };
+					// Only a verified policy publication can carry a pending unlink or rename to a new inode.
+					if (movedPolicy && !sameNode(movedPolicy.after, movedPolicy.before)) {
+						for (const slot of ["removing", "replacing"] as const) {
+							if (!sameNode(step[slot], movedPolicy.before)) continue;
+							const { dev, ino, birth } = movedPolicy.after;
+							step[slot] = { dev, ino, birth };
+						}
 					}
 					if (collision) step.unsafe = `${collision}. Edit the spheres file by hand.`;
 				}

@@ -188,12 +188,22 @@ function removeEmpty(dir: string) {
 	if (stat(dir)?.isDirectory() && !fs.readdirSync(dir).length) { fs.rmdirSync(dir); sync(path.dirname(dir)); }
 }
 
-/** Put back replaces the Undo steps. Its interrupted policy write can still own a scratch file. */
-function returnScratch(j: Journal) {
+function clearLeftoverWrite(temp: string, step: Extract<Step, { type: "patch" | "file" | "source-marker" }>) {
+	if (exists(temp)) checkHostOwners(os.homedir(), [temp]);
+	clearWriteScratch(temp, step);
+}
+
+/** Put back replaces the Undo steps. Its interrupted policy write can still own a scratch file.
+ * Once the folder is back, an owner refusal or a changed scratch file must not strand either journal. */
+function clearReturnScratch(j: Journal) {
 	const previous = j.returnFrom;
 	if (previous?.intent === undefined) return;
 	const step = previous.steps[previous.intent];
-	if (step.type === "patch") return { temp: tempFor(j, step, previous.intent), step };
+	if (step.type !== "patch") return;
+	const temp = tempFor(j, step, previous.intent);
+	if (j.retained?.some(notice => notice.path === temp)) return temp;
+	try { clearLeftoverWrite(temp, step); }
+	catch { return temp; }
 }
 
 /** Remove the original that a move across volumes kept. The journal names each entry before the removal starts, so a
@@ -223,16 +233,15 @@ function cleanup(ctx: LocalState, j: Journal, persist: () => void) {
 		if (step.type === "retire") { removals.add(step.tomb); removals.add(step.stage); }
 		if (step.type === "drop-copy" || step.type === "stage-tree" || step.type === "restore-original") removals.add(step.stage);
 	}
-	const write = returnScratch(j);
-	if (write) removals.add(write.temp);
 	checkHostOwners(os.homedir(), [...removals].filter(exists));
 	let keptFolders: string[] | undefined;
 	const kept: string[] = [];
-	if (write) {
-		try { clearWriteScratch(write.temp, write.step); }
-		catch (error) {
-			if (!(error instanceof KitRefusal)) throw error;
-			kept.push(write.temp);
+	const leftover = clearReturnScratch(j);
+	if (leftover) {
+		kept.push(leftover);
+		if (!j.retained?.some(notice => notice.path === leftover)) {
+			retain(j, leftover, `Kit kept a hidden file: ${leftover}`);
+			persist();
 		}
 	}
 	for (const step of j.plan.steps) {
@@ -411,7 +420,8 @@ function execute(ctx: LocalState, j: Journal, fd: number, recheck?: () => void) 
 				persist();
 				const scratch = (next.type === "file" || next.type === "source-marker") && !next.created
 					|| next.type === "patch" && !next.staged && !next.removing || next.type === "link" && !next.staged;
-				checkpoint(`${scratch ? "scratch" : "prepared"}:${i}`);
+				const point = next.type === "patch" && next.discarding ? "scratch-discarding" : scratch ? "scratch" : "prepared";
+				checkpoint(`${point}:${i}`);
 			}, point => checkpoint(`${point ?? "staged"}:${i}`), j.plan.source ? undefined : checkSkillInstaller, !forward));
 			const next = j.plan.steps[i + 1];
 			const receipt = j.inverse[i];
@@ -483,9 +493,9 @@ function finishParent(ctx: LocalState, j: Journal, kept: string[] = []) {
 		if (j.phase === "kept") {
 			parent.phase = "kept";
 			parent.keptFolders = j.keptFolders;
-			// The reply to Keep by the change's own ID is this journal: it names what the inverse left.
-			for (const notice of j.retained ?? []) retain(parent, notice.path, notice.message);
 		}
+		// Keep and Put back can both reply by the change's own ID. Name what the inverse left there too.
+		for (const notice of j.retained ?? []) retain(parent, notice.path, notice.message);
 	} else {
 		parent.phase = "undone";
 		parent.undo = j.plan.id;
@@ -510,7 +520,7 @@ function recoverDone(ctx: LocalState, j: Journal) {
 
 function patchHasPublished(j: Journal, step: Extract<Step, { type: "patch" }>, index: number) {
 	if (j.cursor > index) return true;
-	if (j.intent !== index) return false;
+	if (j.intent !== index || step.discarding) return false;
 	if (step.remove && (!exists(step.path) || step.removing && !sameInode(step.path, step.removing))) return true;
 	if (!step.staged || matches(evidence(tempFor(j, step, index)), step.staged)) return false;
 	return !step.reverseText || !exists(step.path) || readText(step.path) !== step.reverseText.text;
@@ -924,7 +934,7 @@ function keepLeftovers(ctx: LocalState, j: Journal) {
 	for (const [i, step] of j.plan.steps.entries()) {
 		if (step.type === "patch" || step.type === "file" || step.type === "source-marker") {
 			const temp = tempFor(j, step, i, ctx.dir);
-			guard([temp], () => clearWriteScratch(temp, step));
+			guard([temp], () => clearLeftoverWrite(temp, step));
 		} else if (step.type === "secret-file" || step.type === "secret-ref") {
 			// A secret step's scratch can hold the restored plaintext of an interrupted Undo.
 			const temp = tempFor(j, step, i, ctx.dir);
@@ -938,8 +948,8 @@ function keepLeftovers(ctx: LocalState, j: Journal) {
 			if (sameInode(step.to, step.item)) left.add(step.to);
 		});
 	}
-	const write = returnScratch(j);
-	if (write) guard([write.temp], () => clearWriteScratch(write.temp, write.step));
+	const leftover = clearReturnScratch(j);
+	if (leftover) left.add(leftover);
 	for (const file of left) retain(j, file, `Kit kept a hidden file: ${file}`);
 }
 

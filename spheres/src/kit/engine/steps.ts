@@ -195,7 +195,9 @@ export type Step = FolderStep
 	| ({ type: "rmdir" } & CreatedFolder)
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
 	| { type: "return-folder"; from: string; to: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch;
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch & { digest?: string };
+		/** The verified stage will not be published. Keep its evidence until the unlink is durable. */
+		discarding?: true;
 		/** Undo of Create has already selected the sphere-specific choices it will restore. */
 		choicesRecorded?: true;
 		/** The original file a staged rename must replace. A failed rename can leave no scratch file. */
@@ -458,7 +460,7 @@ export function checkedPatch(step: Extract<Step, { type: "patch" }>, resumed: bo
 	const footprint = guard && policyFootprint(doc.data, guard);
 	const original = step.format === "policy" && hasBasedOnPolicy(doc.data) ? document(baseline!, "policy").data : undefined;
 	// Once the staged inode arrived, check the edits that actually reached disk. Never claim later choices.
-	const published = resumed && step.staged && info && sameNode(nodeId(info), step.staged);
+	const published = resumed && !step.discarding && step.staged && info && sameNode(nodeId(info), step.staged);
 	if (!published && !previous && step.format === "policy" && step.edits.some(e => e.sphere && e.before.present && !e.after.present))
 		refuse(`Undo cannot prove which sphere this Create added: ${step.path}`, "Keep the disk as it is", "Open in editor");
 	const owned = previous && !published ? ownRemovedSpheres(doc.data, ownedTemplateEdits(doc.data, step.edits, previous), previous, step) : step.edits;
@@ -539,9 +541,12 @@ export function clearWriteScratch(temp: string, step: Extract<Step, { type: "fil
 	if (!info.isFile() || info.nlink !== 1n || (owned ? !sameInode(temp, owned)
 		: info.size !== 0n || info.uid !== BigInt(process.getuid!()) || (info.mode & 0o077n) !== 0n)
 		|| (prepared && !matches(evidence(temp), prepared))) changed(temp);
+	// The writer can die with the contents in place before it records the full stage evidence.
+	if (!prepared && step.type === "patch" && info.size > 0n && step.scratch?.digest !== hash(readBytes(temp))) changed(temp);
 	dropAccessList(temp);
 	fs.unlinkSync(temp);
 	sync(path.dirname(temp));
+	return true;
 }
 
 function sameSourceRecord(before: string, approved: string) {
@@ -626,7 +631,7 @@ export function completedMove(step: Step): Step | undefined {
 }
 
 export function runStep(step: Step, resumed: boolean, temp: string, fds: number[], prepare: (next: Step) => void,
-	staged: (point?: "scratch-allocated" | "scratch-written") => void, beforeMove?: (source: string) => void, sibling = true): Step | null {
+	staged: (point?: "scratch-allocated" | "scratch-written" | "scratch-discarded") => void, beforeMove?: (source: string) => void, sibling = true): Step | null {
 	if (resumed) {
 		const receipt = completedMove(step);
 		if (receipt) return receipt;
@@ -713,22 +718,40 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			return null;
 		}
 		case "patch": {
+			const restart = (pending: Extract<Step, { type: "patch" }>, candidate?: string) => {
+				if (!resumed) return pending;
+				// Older journals only recorded the inode before staging. A newly rendered candidate can still
+				// prove the scratch bytes, but a changed file stays in place.
+				if (pending.scratch && !pending.staged && !pending.scratch.digest && candidate !== undefined)
+					pending = { ...pending, scratch: { ...pending.scratch, digest: hash(candidate) } };
+				if (pending.staged && !pending.discarding && exists(temp)) {
+					if (!matches(evidence(temp), pending.staged)) changed(temp);
+					// Save the decision while the verified stage still proves we did not publish it.
+					prepare({ ...pending, discarding: true });
+				}
+				// Recheck after saving. Recovery must never unlink a replacement in the same slot.
+				if (clearWriteScratch(temp, pending)) staged("scratch-discarded");
+				if (!pending.staged && !pending.scratch) return pending;
+				const next = { ...pending, discarding: undefined, staged: undefined, scratch: undefined, replacing: undefined };
+				prepare(next);
+				return next;
+			};
 			let original = step;
 			for (let attempt = 0; attempt < 3; attempt++) {
 				const current = checkedPatch(original, resumed);
 				if (current === null) return null;
-				const { step, info, baseline, doc, original: source, previous, owned, side } = current;
-				let { guard } = current;
+				const { info, baseline, doc, original: source, previous, owned, side } = current;
+				let { guard, step } = current;
 				let nextDigest = step.nextDigest;
 				let reverseText = step.reverseText;
 				if (side === "before") {
 					// A failed rename also removes the stage. Retry without it only if the original inode and all
 					// its bytes remain. A later save that restored just the old fields is not this proof.
-					if (resumed && !attempt && step.staged && !exists(temp) &&
+					if (resumed && !attempt && step.staged && !step.discarding && !exists(temp) &&
 						(!step.replacing || !info || !sameNode(nodeId(info), step.replacing) || baseline !== step.reverseText?.text)) changed(step.path);
 					if (current.removesFile) {
 						// After a crash between unlink and receipt, identical bytes can belong to a new file.
-						if (resumed) clearWriteScratch(temp, step);
+						step = restart(step);
 						const removing = step.removing ?? nodeId(info!);
 						if (!step.removing) prepare({ ...step, removing, staged: undefined, scratch: undefined });
 						if (readText(step.path) !== baseline || !sameInode(step.path, removing)) changed(step.path);
@@ -770,11 +793,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 								if (issue) refuse(issue);
 							}
 						}
-						if (resumed) {
-							clearWriteScratch(temp, step);
-							// Forget the old scratch first: a death before the new one is recorded then leaves an empty file.
-							if (step.staged || step.scratch) prepare({ ...step, staged: undefined, scratch: undefined });
-						}
+						step = restart(step, candidate);
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
 							staged("scratch-written");
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
@@ -784,7 +803,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 							staged();
 						}, fd => {
 							staged("scratch-allocated");
-							prepare({ ...step, edits: owned, staged: undefined, removing: undefined, scratch: scratchInode(fd) });
+							prepare({ ...step, edits: owned, staged: undefined, removing: undefined,
+								scratch: { ...scratchInode(fd), digest: reverseText?.digest ?? hash(candidate) } });
 						})) continue;
 					}
 				}

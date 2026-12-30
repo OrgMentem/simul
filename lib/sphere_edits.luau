@@ -726,6 +726,10 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 	return restore(function(latest, latest_home, current_resolve)
 		local post = references(latest, name)
 		if post == nil or next(post.placements) ~= nil or next(post.uses) ~= nil then return nil, changed end
+		-- The writer gathers paths on the first pass and retries once.
+		-- Neither the deleted pins nor the folder is in the file to probe.
+		local current = J.get(latest, "placements")
+		local pins_match = aliases_match(current, latest_home, current_resolve)
 		if expected_holders and type(folder) == "string" then
 			local holders, unknown = folder_holders(latest, folder, latest_home, current_resolve)
 			if unknown then return nil, changed end
@@ -740,8 +744,7 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 		for _, entry in keys do
 			if J.get(mine, entry.key) ~= nil or (entry.value ~= nil and not J.is_obj(mine)) then return nil, changed end
 		end
-		local current = J.get(latest, "placements")
-		if not aliases_match(current, latest_home, current_resolve) then return nil, changed end
+		if not pins_match then return nil, changed end
 		for _, target in dependencies do
 			if Spheres.find(latest, target) == nil then return nil, missing(target) end
 		end

@@ -293,10 +293,12 @@ local USE_IN_WAITS = "Kit has picks or a change open. Close this, finish them, t
 local function use_in(st, id, sphere, notice)
 	local s = st.sources
 	if not available(st) or s.busy or s.form then return end
-	local form = { screen = "attach", id = id, sphere = sphere, stack_notice = notice, quiet = true }
+	-- A refusal can refresh the source out of the list. Give has no stack notice to name it then.
+	local source = s.by_id[id]
+	local form = { screen = "attach", id = id, sphere = sphere, stack_notice = notice, quiet = true,
+		source_name = if source then source.name else notice.stack }
 	s.form = form
 	local function planned()
-		local source = s.by_id[id]
 		request(st, "attach", { id = id, generation = source and source.generation, spheres = { sphere } }, function(raw, why)
 			if not why then stage(st, form, raw, "attach") end
 			if not why and form.draft and direct(form.draft) and available(st) then apply(st, form)

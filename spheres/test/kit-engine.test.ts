@@ -368,6 +368,25 @@ test.each(["scratch-allocated", "scratch-written", "prepared"])("Put back after 
 	} finally { f.close(); }
 });
 
+test.each(["scratch-written", "staged"])("Put back retains a policy copy edited after %s and closes both journals", point => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const before = read(f.policy), inode = fs.statSync(folder).ino;
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, `${point}:1`).crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const temp = path.join(path.dirname(f.policy), `.kit-write-${undo}-1`);
+		write(temp, "changed before Put back");
+		expect(f.ok(["recover", draft.id, "put-back", "--yes"])).toMatchObject({ undo: null, kept: [temp], actions: [] });
+		expect(f.ok(["recover", undo, "finish", "--yes"])).toMatchObject({ phase: "done", kept: [temp] });
+		expect(read(temp)).toBe("changed before Put back");
+		expect(fs.statSync(folder).ino).toBe(inode);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
 test("Keep during Put back cleans the unpublished copy without touching the live policy", () => {
 	const f = fixture();
 	try {

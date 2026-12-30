@@ -224,6 +224,62 @@ do
 		return { kind = "rule-secret", path = root .. "/rules/review.md", line = 17, action = { label = "Review rule" } }
 	end
 	local function skill(root) return root .. "/learned/annotation/SKILL.md" end
+	for _, os_name in { "macos", "linux" } do
+		local mac = os_name == "macos"
+		local source, dest = "/private/tmp/before", "/private/tmp/after"
+		local short, shown = "/tmp/before", "/tmp/after"
+		local old, new = if mac then short else source, Model.seen_key(server(dest, "mail"))
+		local shown_key = Model.seen_key(server(shown, "mail"))
+		local stored = { kit_reviewed_v1 = { [skill(source)] = 2, [skill(short .. "-other")] = 9 },
+			kit_faults_left_v1 = { [Model.notice_key(notice(source))] = 7 } }
+		if not mac then stored.kit_reviewed_v1[skill(short)] = 8 end
+		local store = table.clone(api)
+		store.runtime = { os = os_name }
+		store.kv = { get = function(k) return stored[k] end, set = function(k, v) stored[k] = v end }
+		local before = scan(2)
+		table.insert(before.items, server(old, "mail"))
+		local page = Kit.init({}, store, nil, { render = function() end })
+		page.model, page.active, page.review = Model.load(before), true, "fault"
+		Kit.act(page, "kit-seen", "0:6")
+		local move = { from = source, to = dest, plan = { to = dest } }
+		local move_keys = require("../lib/move_keys")
+		assert(#move_keys.kit(store, move) == 0)
+		check(os_name .. " moves only the reviewed folder", stored.kit_faults_left_v1[new] == 5
+			and stored.kit_reviewed_v1[skill(dest)] == 2 and stored.kit_reviewed_v1[skill(short .. "-other")] == 9
+			and (mac or stored.kit_reviewed_v1[skill(short)] == 8))
+
+		-- A bundle already listed first at /tmp keeps that spelling on the next scan.
+		local again = scan(2)
+		again.bundles[3].path = shown .. "/learned"
+		again.items[4].bundle, again.items[4].path = again.bundles[3].path, skill(shown)
+		again.items[2].path, again.items[2].mtime = notice(shown).path, 7
+		again.notices = { notice(shown) }
+		table.insert(again.items, server(shown, "mail"))
+		Kit.act(page, "kit-refresh")
+		finish(again)
+		drain_secrets()
+		Model.review(page.model, page.seen, page.left)
+		local item = page.model.items[6]
+		check(os_name .. " matches Kit marks across /tmp spellings only on Mac",
+			Model.is_fault(page, item) == not mac and Model.is_new(page, page.model.items[4]) == not mac
+			and (page.model.row_notices[1].left == true) == mac)
+		page.review, item.mtime = "fault", 6
+		Kit.act(page, "kit-seen", page.stamp .. ":6")
+		local left = stored.kit_faults_left_v1
+		check(os_name .. " updates the existing dismissal only for an alias", not Model.is_fault(page, item)
+			and left[new] == (if mac then 6 else 5) and left[shown_key] == (if mac then nil else 6))
+		Kit.act(page, "kit-undo-local")
+		left = stored.kit_faults_left_v1
+		check(os_name .. " restores the original dismissal without a duplicate", left[new] == 5
+			and left[shown_key] == nil and Model.is_fault(page, item))
+
+		stored = { kit_faults_left_v1 = { [Model.seen_key(server(source, "mail"))] = 4, [shown_key] = 8 } }
+		store = { runtime = store.runtime, kv = store.kv }
+		local issues = move_keys.kit(store, move)
+		check(os_name .. " protects a destination dismissal under the other spelling",
+			#issues == (if mac then 1 else 0) and stored.kit_faults_left_v1[shown_key] == 8
+			and stored.kit_faults_left_v1[if mac then Model.seen_key(server(source, "mail")) else new] == 4)
+	end
 	for package, apply in { Simul = require("../lib/move_keys").apply, Spheres = require("../spheres/lib/move_keys").kit } do
 		local other = Model.seen_key(server(to, "other"))
 		local stack = "stack\talpha\tnext@15"
@@ -6049,7 +6105,8 @@ do
 	finish(source_scan())
 	while requests[1] do
 		inputs.reply = { version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta" }, sources = { {
-			id = "33333333-3333-4333-8333-333333333333", bundle = source_bundle, name = "router", remote = "https://example.org/r.git",
+			id = "33333333-3333-4333-8333-333333333333", bundle = source_bundle, generation = source_bundle .. "/generations/g",
+			name = "Router source", remote = "https://example.org/r.git",
 			ref = { kind = "branch", name = "main" }, commit = "abc1234", skills = {}, spheres = { "alpha" }, attached = { "alpha" },
 			setting = "text", login = false } } }
 		table.remove(requests, 1).done({ status = 0, stdout = "reply" })
@@ -6061,6 +6118,19 @@ do
 	check("Give opens its sheet: Also use says why it waits and takes no tap, and no source call starts",
 		rows and #rows == 1 and rows[1].act == nil and rows[1].hint == "Clear the picks first" and #requests == 0
 		and page.write.picked and #page.write.picked == 1)
+	Kit.act(page, "kit-w-close")
+	Kit.event(page, { ev = "action", act = "kit-w-pick=" .. page.stamp .. ":1" })
+	Kit.act(page, "kit-w-cell-row", page.stamp .. ":2:2")
+	check("Give starts Also use for the shown source", #requests == 1 and table.find(requests[1].argv, "attach")
+		and inputs.request.generation == source_bundle .. "/generations/g")
+	local why = "Kit cannot find the selected source"
+	finish({ version = 1, refused = why })
+	finish({ version = 1, notices = {}, imports = {}, spheres = { "alpha", "beta" }, sources = {} })
+	local sheet = View.sheet(page)
+	check("Give still names the source and explains the refusal after the source disappears",
+		visible(sheet, "Use in beta") and visible(sheet, "Router source") and visible(sheet, why) and not visible(sheet, "Apply"))
+	Kit.key(page, { name = "escape" })
+	check("the refusal closes without another source request", not page.sources.form and #requests == 0)
 	Kit.leave(page)
 end
 

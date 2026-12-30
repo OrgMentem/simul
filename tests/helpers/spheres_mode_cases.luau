@@ -1660,6 +1660,23 @@ function Cases.run(R)
 	check("a sphere being deleted takes no text", pending ~= nil and (st.sheet.items.free == nil or st.sheet.items.free.text == ""))
 	persist()
 
+	-- Neither path is on the board after deletion. Undo must ask for both
+	-- before it retries, even when the folder check has no cached answer.
+	held("", [=[,"projects_folder":"~/undo-folder"]=])
+	patch(function(tree) J.set(tree, "placements", J.decode('{"~/undo-pin":"held"}')) end)
+	draw()
+	flush_probes()
+	act("sph:delete")
+	persist()
+	H.clock += Store.PATH_MS
+	draw()
+	flush_probes()
+	check("deletion removes the sphere and its pin", not sphere_named("held") and not read().placements["/test/undo-pin"])
+	act("sph:undo")
+	persist()
+	check("Undo after expiry restores both the projects folder and the pin",
+		sphere_named("held").projects_folder == "~/undo-folder" and read().placements["/test/undo-pin"] == "held")
+
 	-- A x names its entry: another writer may have moved it since it was drawn.
 	local function tap(title)
 		local x = Fake.find(View.layer(st, R.ctx(roster)), function(n) return n.p.title == title end)

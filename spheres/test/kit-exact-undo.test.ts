@@ -110,6 +110,63 @@ test.each(["current", "legacy"])("A %s Undo keeps an empty MCP file that another
 	} finally { f.close(); }
 });
 
+test("Finish of an MCP move checks legacy scratch bytes before replacing the stage", () => {
+	const { f } = home();
+	try {
+		const entry = server(f.a), draft = f.plan({ op: "move", ...entry, destination: f.b });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "scratch-written:0").crash).toBe("SIGKILL");
+		const file = f.rel("state/simul/kit-journal", `${draft.id}.json`), journal = JSON.parse(read(file));
+		delete journal.plan.steps[0].scratch.digest;
+		write(file, JSON.stringify(journal));
+		const temp = path.join(f.b, `.kit-write-${draft.id}-0`), copy = read(temp);
+		write(temp, "other contents");
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(read(temp)).toBe("other contents");
+		expect(read(entry.path)).toBe(MCP);
+		write(temp, copy);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(read(path.join(f.b, "mcp.json"))).toBe(copy);
+	} finally { f.close(); }
+});
+
+test("Finish of an MCP move survives a second crash after discarding its verified stage", () => {
+	const { f } = home();
+	try {
+		const entry = server(f.a), draft = f.plan({ op: "move", ...entry, destination: f.b });
+		const dest = path.join(f.b, "mcp.json"), temp = path.join(f.b, `.kit-write-${draft.id}-0`);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		const copy = read(temp);
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, "scratch-discarded:0").crash).toBe("SIGKILL");
+		expect(fs.existsSync(temp)).toBe(false);
+		expect(fs.existsSync(dest)).toBe(false);
+		expect(read(entry.path)).toBe(MCP);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(read(dest)).toBe(copy);
+		expect(Bun.JSONC.parse(read(entry.path)).mcpServers.sentry).toBeUndefined();
+		f.undo(draft);
+		expect(fs.existsSync(dest)).toBe(false);
+		expect(read(entry.path)).toBe(MCP);
+	} finally { f.close(); }
+});
+
+test.each(["edited", "replaced"])("Finish preserves an MCP stage %s after the discard decision", change => {
+	const { f } = home();
+	try {
+		const entry = server(f.a), draft = f.plan({ op: "move", ...entry, destination: f.b });
+		const temp = path.join(f.b, `.kit-write-${draft.id}-0`);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, "scratch-discarding:0").crash).toBe("SIGKILL");
+		if (change === "edited") write(temp, "new contents");
+		else fs.renameSync(write(f.rel("other"), read(temp)), temp);
+		const saved = read(temp);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(f.ok(["recover", draft.id, "keep", "--yes"]).kept).toEqual([temp]);
+		expect(read(temp)).toBe(saved);
+		expect(read(entry.path)).toBe(MCP);
+		expect(fs.existsSync(path.join(f.b, "mcp.json"))).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Undo does not delete a later comment from an MCP file it created", () => {
 	const { f } = home();
 	try {

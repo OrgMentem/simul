@@ -520,9 +520,9 @@ function V.sheet(st, launch)
 	elseif screen == "attach" then
 		-- A Use in that applies at once draws no sheet (kit_view `sheet`); a surprise or a refusal does.
 		-- A sphere chip in the source's details can also stop the source there (`form.detach`).
-		local draft, notice = form.draft, form.stack_notice
-		local sphere = form.sphere or notice.sphere
-		local name = if draft then draft.source.name elseif source then source.name else notice.stack
+		local draft = form.draft
+		local sphere = form.sphere
+		local name = if draft then draft.source.name elseif source then source.name else form.source_name
 		local body = {}
 		if draft then surprise_lines(draft, body) end
 		table.insert(body, field("Source", name, "source"))

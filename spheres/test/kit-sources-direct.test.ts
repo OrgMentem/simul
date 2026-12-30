@@ -303,6 +303,30 @@ test("Stop using goes by the installed front-matter name: a regular copy under t
 	} finally { f.close(); }
 });
 
+test("Stop using warns when a second folder supplies the name of a denied source skill", () => {
+	const f = sourceFixture();
+	try {
+		const global = f.env.PI_CODING_AGENT_DIR;
+		skill(global, skillName, "Global copy.");
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const clash = f.list().notices.find(row => row.kind === "clash" && row.sphere === "a" && row.other === global)!;
+		f.apply(f.source<{ draft: Draft }>(clash.action.verb, clash.action.request).draft);
+		const input = { id: installed.id, spheres: ["a"] };
+		const remove = () => f.source<{ draft: Draft & { loses?: unknown } }>("remove", input).draft;
+		const denied = remove();
+		expect(denied.loses).toBeUndefined();
+		expect(denied.surprises).toEqual([]);
+		f.source("close", { draft: denied.id });
+		// The denied folder sorts last. It must not hide an earlier, enabled copy.
+		write(path.join(installed.generation, "skills", "aaa-local", "SKILL.md"),
+			`---\nname: ${skillName}\ndescription: Local copy\n---\nBody\n`);
+		const detach = f.source<{ draft: Draft }>("detach", input).draft;
+		expect(detach.surprises).toContain(`a: ${skillName} loads from ${path.basename(global)} instead`);
+		f.source("close", { draft: detach.id });
+		expect(remove().loses).toEqual([{ sphere: "a", items: 1 }]);
+	} finally { f.close(); }
+});
+
 test("Stop using finds an installed skill.md that a case-insensitive volume opens as SKILL.md", () => {
 	const f = sourceFixture();
 	try {

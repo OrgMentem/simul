@@ -309,7 +309,7 @@ function CutOff.look(rt: any, api: any, window: string, rows: { any }, owns: (nu
 		local answers = CutOff.read(result.stdout)
 		if result.status ~= 0 or result.timed_out then
 			retry_at = os.time() + CutOff.RETRY_S
-			warn("cut-off", "cannot look for turns that a restart cut off", result.status, result.stderr)
+			warn("cut-off", "cannot look for turns that a restart interrupted", result.status, result.stderr)
 			-- The run ended in the first session with no answer: the next run
 			-- goes on after it, and its mark stays as it is.
 			local stored = api.kv.get(name)

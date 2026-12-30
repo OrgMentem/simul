@@ -2972,7 +2972,7 @@ function Proc.look_closed(info: any, started_s: number)
 			local ok, why = pcall(require("./lib/hibernate").publish, host_api, window, rows, primary.owns)
 			if not ok then warn_once("hibernate", "cannot store sleeping panes", tostring(why)) end
 			ok, why = pcall(require("./lib/cut_off").look, tern, host_api, window, rows, primary.owns, warn_once)
-			if not ok then warn_once("cut-off-look", "cannot look for turns that a restart cut off", tostring(why)) end
+			if not ok then warn_once("cut-off-look", "cannot look for turns that a restart interrupted", tostring(why)) end
 			Proc.keep_awake(window, rows, looked_at)
 		end
 		for _, p in rows do

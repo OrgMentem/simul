@@ -153,11 +153,12 @@ pane) and let it go on. Its card is in needs you until the agent writes more,
 gets a message or ends its turn. An answer in the chat is an `ask`, not this.
 _Avoid_: interruption, blocker
 
-**Cut off**:
+**Interrupted by a restart**:
 What a restart of Tern or the Mac does to an agent in the middle of its work,
 when its pane then sleeps. Its card is in needs you until you continue it: omp
-goes on where it stopped.
-_Avoid_: interrupted (you interrupt a turn), hibernated (an idle pane sleeps too)
+goes on where it stopped. The reason's short label is `interrupted`; a turn
+that you stop is interrupted too, so elsewhere name the restart.
+_Avoid_: cut off, hibernated (an idle pane sleeps too)
 
 **Dismiss**:
 Take an agent out of needs you until it changes. Its pane stays open.

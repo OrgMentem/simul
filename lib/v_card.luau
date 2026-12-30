@@ -1550,7 +1550,7 @@ local function cut_area(ctx: C.ViewCtx, agent: C.Agent): any?
 		local words = if shown == "wakes" then "Waking the agent" else "Waits for others to wake"
 		return U.div("ar-cut", { U.wait_spinner(words), U.text("ar-card-note", words, "t") }, "cut")
 	end
-	local what = if cut.turn then "Cut off by a restart" else U.plural(cut.subs, "subagent", "subagents") .. " cut off by a restart"
+	local what = if cut.turn then "Interrupted by a restart" else U.plural(cut.subs, "subagent", "subagents") .. " interrupted by a restart"
 	local kids: { any } = {
 		U.text("ar-card-note", what .. " · " .. Model.age(math.max(0, ctx.now - cut.at), true), "t"),
 		U.button("continue", "Continue", "cut-continue=" .. agent.pane, { class = "is-primary ar-press", title = "Wake it and go on where it stopped" }),

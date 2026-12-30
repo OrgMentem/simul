@@ -300,11 +300,14 @@ PY
 			echo "not running the spheres Bun tests again: the release gate passed them on this tree"
 		fi
 		: >"$tmp/flaky"
+		passed=1 listed=1
 		if ! (cd "$tmp/test-source" && bash tests/run.sh ${skip[@]+"${skip[@]}"} --flaky "$tmp/flaky") >"$tmp/tests.log" 2>&1; then
 			cat "$tmp/tests.log" >&2
-			fail "public tests failed"
+			passed=0
 		fi
-		"$repo/tools/flaky-tests" "$gate_state.flaky.tsv" "$version" <"$tmp/flaky"
+		"$repo/tools/flaky-tests" "$gate_state.flaky.tsv" "$version" <"$tmp/flaky" || listed=0
+		[ "$passed" = 1 ] || fail "public tests failed"
+		[ "$listed" = 1 ] || fail "cannot keep the list of flaky tests"
 	else
 		echo "skipping public tests (--no-tests)"
 	fi

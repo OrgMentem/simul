@@ -1774,7 +1774,7 @@ local function needs_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	-- A cancelled ask's block says how that turn ended already.
 	if agent.interrupted ~= nil and agent.state ~= "waiting_input" and not VCancelled.shows(ctx.detail) then
 		local age = Model.age(math.max(0, ctx.now - agent.interrupted), true)
-		table.insert(body, U.text("ar-card-note", "Interrupted · " .. age, "interrupted"))
+		table.insert(body, U.text("ar-card-note", "Stopped · " .. age, "interrupted"))
 	end
 	-- The turn failed (omp's `error`: a provider error, a refusal, a quota
 	-- that ran out): the failed glyph and why, as such a turn often has no

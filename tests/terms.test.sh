@@ -211,7 +211,7 @@ CONTEXT_ONLY = {
     ("Shown spheres", "view"): "Agents and Projects are views; a sphere can be in view",
     ("Preset", "role"): "omp model roles",
     ("Preset", "profile"): "omp profiles",
-    ("Mid-turn request", "interruption"): "you can interrupt a turn, and an interrupted turn's card says so",
+    ("Mid-turn request", "interruption"): "you can interrupt a turn",
     ("Mid-turn request", "blocker"): "a blocked to-do's blocker, which the blocked reason shows",
     ("Interrupted by a restart", "cut off"): "Tern can cut off a long menu",
     ("Interrupted by a restart", "hibernated"): "Tern hibernates an idle pane",

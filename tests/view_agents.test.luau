@@ -2232,6 +2232,10 @@ do
 		return Fake.by_key(card_of(root, by_pane(ctx.list, 101)), "cut"), Fake.by_key(root, "cut-all"), ctx
 	end
 	local row, all = cut({ [101] = { at = NOW - 720, turn = true, subs = 3 } })
+	local stopped = ctx_of({ open = 101, cursor = { needs = 101 } })
+	by_pane(stopped.list, 101).interrupted = NOW - 180
+	local note = Fake.by_key(card_of(app_of(stopped), by_pane(stopped.list, 101)), "interrupted")
+	check("a turn that you stopped says so in other words", note ~= nil and text_of(note) == "Stopped · 3m ago", if note ~= nil then text_of(note) else "no note")
 	check("a card that a restart cut off says when, with its wake", row ~= nil and string.find(text_of(row), "Interrupted by a restart · 12m ago", 1, true) ~= nil
 		and Fake.act(Fake.by_key(row, "continue")) == "cut-continue=101", if row ~= nil then text_of(row) else "no row")
 	check("one alone has no row over the lane", all == nil)

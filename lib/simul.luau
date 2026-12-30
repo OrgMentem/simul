@@ -181,6 +181,9 @@ export type Agent = {
 	-- blank, so it is in the queue until a restart draws it again.
 	undrawn: boolean?,
 	sleep: "asleep"?,
+	-- A restart cut its work off, and it sleeps (lib/cut_off.luau): it is in
+	-- the queue until it goes on or you dismiss it.
+	cut_off: Contracts.CutOff?,
 	-- omp works on a /handoff sent from a roster (lib/handoffs.luau), sent at
 	-- this epoch s: the agent keeps its real state, but sits in the working
 	-- lane until it ends.
@@ -1353,7 +1356,8 @@ type Keyed = { agent: Agent, rank: number, deadline: number, weight: number }
 local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, cold = 4 }
 
 -- How much a reason weighs, most important first: an agent Tern no longer
--- draws (nothing else can be done with it before a restart) or a question open
+-- draws (nothing else can be done with it before a restart), one that a
+-- restart cut off (its work stands still) or a question open
 -- in the pane (the turn waits), a question in the message, an offer that waits
 -- for a go-ahead, work that cannot go on, a failed handoff,
 -- a wait on someone else, then a report. The kinds are the reasons' (Contracts.ReasonKind).
@@ -1362,6 +1366,7 @@ local QUEUE_RANK: { [string]: number } = { expiring = 1, warm = 2, unknown = 3, 
 -- (`simul.queue_kind`).
 local IMPORTANCE: { [string]: number } = {
 	undrawn = 1,
+	cut_off = 1,
 	dialog = 1,
 	waiting = 1,
 	midturn = 1,
@@ -1472,7 +1477,7 @@ function simul.needs_you(agent: Agent): boolean
 		return true
 	end
 	return agent.dismissed ~= true
-		and (agent.state == "waiting_input" or agent.undrawn == true or simul.finished(agent))
+		and (agent.state == "waiting_input" or agent.undrawn == true or agent.cut_off ~= nil or simul.finished(agent))
 end
 
 -- Which listed agents Tern no longer draws. `blank` holds, by pane, when each
@@ -1545,7 +1550,7 @@ function simul.place(agents: { Agent }, now: number, ledger: any?)
 		rows[a.pane] = {
 			pane = a.pane, title = a.name, project = a.project, cwd = a.cwd, state = a.state :: Contracts.State,
 			lane = lane, since = a.since, seen = a.looked == true, dismissed = a.dismissed == true, dismissed_at = a.dismissed_at, alert = a.alert,
-			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, handing_off = a.handing_off,
+			turn_started = a.turn_started, hands = a.hands, prompt_from = a.prompt_from, undrawn = a.undrawn, cut_off = a.cut_off, handing_off = a.handing_off,
 			prompt_env = a.prompt_env, start_irc = a.start_irc, steers = a.steers, task = a.task, re_question = a.re_question, turn_id = a.turn_id, from_read = a.from_read,
 			omp_session = a.omp_session, forked_from = a.forked_from, guessed = a.guessed, lineage = a.lineage, reports_to = a.reports_to, cancelled = a.cancelled,
 			remote = a.remote,

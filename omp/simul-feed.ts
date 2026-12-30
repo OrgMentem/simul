@@ -230,6 +230,8 @@ interface FeedCtx {
 		getEntry?(id: string): unknown;
 		getBranch?(): unknown;
 		appendModelChange?(model: string, role?: string): unknown;
+		setSessionName?(name: string, source?: unknown): Promise<unknown>;
+		readonly titleSource?: unknown;
 		getEntries?(): unknown;
 		getEntriesView?(): readonly unknown[];
 	};
@@ -6656,6 +6658,7 @@ export default function simulFeed(pi: FeedApi) {
 	pi.on("session_start", (_event, ctx) => {
 		try {
 			if (bind(ctx) === "main") {
+				nameAgain(ctx, true);
 				const start = startWith;
 				startWith = null;
 				if (start === null || feed === undefined || feed.closed || !canStart(ctx)) return;
@@ -6672,6 +6675,24 @@ export default function simulFeed(pi: FeedApi) {
 		}
 	});
 
+	// omp tells Tern the command that resumes its pane, and names the session in
+	// it once the session's file is on disk, which is from its first answer on.
+	// It tells that again only when the name or the session changes, or a turn
+	// ends. A session named before its first answer (most are) so stays a bare
+	// `omp` for its whole first turn, and after a crash in that turn its pane
+	// opens a new session (omp 19.9.0). The same name, set again once the file
+	// is there, makes omp tell it. `named`: the file that omp has told.
+	let named: string | null = null;
+	const nameAgain = (ctx: FeedCtx | undefined, told: boolean) => {
+		const manager = ctx?.sessionManager;
+		const file = str(manager?.getSessionFile?.());
+		if (file === null || file === named || !fs.existsSync(file)) return;
+		named = file;
+		const name = str(pi.getSessionName?.());
+		if (told || name === null || manager?.setSessionName === undefined) return;
+		manager.setSessionName(name, manager.titleSource).catch(err => report(pi, "session name", err));
+	};
+
 	// A switch of the session that began and did not end yet (FEED.md §4.17).
 	let switching: { at: number; over: Promise<void>; end: () => void } | undefined;
 	const switchBegins = () => {
@@ -6684,6 +6705,7 @@ export default function simulFeed(pi: FeedApi) {
 	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false) => {
 		switching?.end();
 		switching = undefined;
+		nameAgain(ctx, true);
 		f.resetSession(jobsKept);
 		f.agentActive = ctx?.isIdle?.() === false;
 		f.setState();
@@ -7558,6 +7580,7 @@ export default function simulFeed(pi: FeedApi) {
 			});
 			feed.streamCall(event.toolCallId, item => { item.started = at; });
 			feed.pollJobs();
+			nameAgain(ctx, false);
 			if (event.toolName === "ask") {
 				feed.writeAsk(event.toolCallId, event.args);
 				feed.addWait(`ask:${String(event.toolCallId ?? "")}`, {

@@ -9,7 +9,7 @@
 -- (`is-t-<tone>`) whose colour carbonfox-style tokens give in carousel.css's
 -- palette block; the palettes only decide which tone a reason gets:
 --
---   signal       stuck (failed, undrawn, blocked) is the failure tone; "your
+--   signal       stuck (failed, undrawn, cut off, blocked) is the failure tone; "your
 --                answer" (dialog, waiting, midturn, asks, offers, and the
 --                groups decide, tell and sign in) is the needs-you tone; the
 --                rest is muted. The rail shows each card's glyph.
@@ -41,6 +41,7 @@ Palette.NAMES = { "signal", "multicolour", "mono" }
 -- `waiting` is a raised hand, and so is `midturn`: both wait for you.
 Palette.ICON = {
 	undrawn = "eye-off",
+	cut_off = "power",
 	dialog = "diamond",
 	waiting = "hand",
 	failed = "x-circle",
@@ -111,7 +112,7 @@ function Palette.group(reason: C.Reason?): string?
 	return group
 end
 
-local STUCK: { [string]: boolean } = { failed = true, undrawn = true, blocked = true }
+local STUCK: { [string]: boolean } = { failed = true, undrawn = true, cut_off = true, blocked = true }
 local YOU: { [string]: boolean } = { dialog = true, waiting = true, midturn = true, asks = true, offers = true }
 local ANSWER: { [string]: boolean } = { decide = true, tell = true, sign_in = true }
 

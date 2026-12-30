@@ -474,7 +474,7 @@ local function open_todos(facts: C.TurnFacts?): number?
 end
 
 -- Why a needs-you agent needs the user. The first that applies: Tern no longer
--- draws it (only a restart brings it back), it waits for input (a dialog when
+-- draws it (only a restart brings it back), a restart cut its work off, it waits for input (a dialog when
 -- the pane or the transcript shows an open question), its turn failed, it
 -- handed work to a partner that never took it, the classified reason of this
 -- idle spell's turn, else a plain finished turn. A turn written long before the
@@ -482,6 +482,9 @@ end
 local function reason_of(agent: simul.Agent, facts: C.TurnFacts?, need: string?, live: C.Dialog?, unlinked: boolean?): C.Reason
 	if agent.undrawn == true then
 		return { kind = "undrawn", source = "signal", open_todos = open_todos(facts) }
+	end
+	if agent.cut_off ~= nil then
+		return { kind = "cut_off", source = "signal", open_todos = open_todos(facts) }
 	end
 	if agent.state == "waiting_input" then
 		local asked = live ~= nil or (facts ~= nil and facts.dialog ~= nil)
@@ -799,6 +802,7 @@ function WModel.build(input: Input): C.List?
 			undrawn = if agent.undrawn == true then true else nil,
 			remote = agent.remote,
 			sleep = agent.sleep,
+			cut_off = agent.cut_off,
 			interrupted = d.interrupted,
 			failed = d.failed,
 			failure = d.failure,
@@ -1078,7 +1082,7 @@ function WModel.key(list: C.List): string
 	for _, agent in list.agents do
 		local thresholds = agent.context_thresholds
 		local parts: { string } = {
-			field(agent.pane), agent.lane, agent.state, field(agent.sleep), field(agent.since), agent.title,
+			field(agent.pane), agent.lane, agent.state, field(agent.sleep), if agent.cut_off ~= nil then agent.cut_off.at .. "\1" .. field(agent.cut_off.turn) .. "\1" .. agent.cut_off.subs else "", field(agent.since), agent.title,
 			agent.project, agent.cwd, field(agent.home), field(agent.session), field(agent.program), field(agent.model), field(agent.text), field(agent.preview), field(agent.markdown),
 			field(agent.queue), field(agent.parked), field(agent.parked_file), field(agent.parked_state), field(agent.unlisted), field(agent.seen), field(agent.dismissed), field(agent.dismissed_at), field(agent.dismissed_alert), field(agent.auto_dismissed), field(agent.snoozed), field(agent.snooze_alert), field(agent.snoozed_at), field(agent.snooze_group), field(agent.woke_group), field(agent.alert), field(agent.undrawn), field(agent.interrupted), field(agent.failed), field(agent.failure),
 			if agent.context ~= nil then field(simul.percent(agent.context)) else "",

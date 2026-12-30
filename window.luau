@@ -2592,6 +2592,7 @@ local function poll(cx: WindowCx)
 	-- A dialog an answer's chase stores after this stays (`Cross.keep_chased`).
 	local docks_at = tern.now()
 	Cross.Hibernate.attach(tern, cx, list, locals)
+	require("./lib/cut_off").attach(tern, cx, list)
 	local docks = refresh_contexts(cx, list, view)
 	mark_undrawn(list, locals, now)
 	Perf.mark(perf, "contexts")
@@ -5696,8 +5697,8 @@ local fixture_verbs = {
 	unsure = function(_cx: any, _pane: number, _now_s: number): boolean
 		return false
 	end,
-	wake = function(_cx: any, _pane: number, _state: { [string]: any }, _now_s: number): (string?, string?)
-		return "failed", "no pane of the fixture sleeps"
+	wake = function(_cx: any, pane: number, state: { [string]: any }, now_s: number): (string?, string?)
+		return fixture.verbs.wake_omp(pane, state, now_s)
 	end,
 	-- The fixture rewinds at once and answers at the check (by nonce).
 	card_to = function(_cx: any, pane: number, ask: any, _session: string?): (boolean, string?, string?)

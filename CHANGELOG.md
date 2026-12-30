@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.510.0
+
+- After a crash or a restart, an agent that was in the middle of its work shows **cut off** in **Needs you**. **Continue** on its card wakes it, and omp goes on where it stopped, with its subagents. **Continue all** at the top of the lane wakes all of them, two at a time. Before, such an agent looked like one that had finished, and went on only when you opened its pane.
+- An agent that a crash stopped in its first turn comes back with its session. Before, its pane could open an empty one. Restart an omp session that runs since before this version to get this there.
+
 ## Changes in 0.509.6
 
 - With omp 19.9, the card shows and answers omp's questions and decks again. omp 19.9 draws them above its composer, and the card said **Answer in its pane**.

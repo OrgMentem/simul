@@ -1538,6 +1538,28 @@ local function undrawn_area(agent: C.Agent): any
 	}, "undrawn")
 end
 
+-- What a restart cut off in the agent's work, over its reply area: when, and
+-- the wake that makes omp go on with it (lib/cut_off.luau). A failed wake says
+-- why here.
+local function cut_area(ctx: C.ViewCtx, agent: C.Agent): any?
+	local cut = agent.cut_off
+	local shown, why = require("./cut_off").shown(ctx.ui_root or ctx.ui, agent, ctx.now)
+	if cut == nil or shown == nil then return nil end
+	if shown ~= "cut" then
+		local words = if shown == "wakes" then "Waking the agent" else "Waits for others to wake"
+		return U.div("ar-cut", { U.wait_spinner(words), U.text("ar-card-note", words, "t") }, "cut")
+	end
+	local what = if cut.turn then "Cut off by a restart" else U.plural(cut.subs, "subagent", "subagents") .. " cut off by a restart"
+	local kids: { any } = {
+		U.text("ar-card-note", what .. " · " .. Model.age(math.max(0, ctx.now - cut.at), true), "t"),
+		U.button("continue", "Continue", "cut-continue=" .. agent.pane, { class = "is-primary ar-press", title = "Wake it and go on where it stopped" }),
+	}
+	if why ~= nil then
+		table.insert(kids, U.text("ar-card-fail-h", U.sentence(why), "why"))
+	end
+	return U.div("ar-cut", kids, "cut")
+end
+
 -- The agent's side question (`/btw`, lib/btw.luau) over its reply area: the
 -- question, omp's answer as Markdown (it grows while omp writes it), and a ×
 -- that closes it for good (user, 2026-11-04: "I'd like to show the btw
@@ -1641,6 +1663,10 @@ local function answer_area(ctx: C.ViewCtx, agent: C.Agent, out: { any })
 		table.insert(out, undrawn_area(agent))
 		rewind_row(ctx, agent, out)
 		return
+	end
+	local cut = cut_area(ctx, agent)
+	if cut ~= nil then
+		table.insert(out, cut)
 	end
 	-- A card with no composer: a dialog waits, and live_nodes owns the
 	-- persistent editor for its tapped field.

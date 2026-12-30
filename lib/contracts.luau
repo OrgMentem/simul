@@ -955,8 +955,17 @@ export type State = "working" | "waiting_input" | "idle" | "exited" | "parked"
 -- Tern lists the agent but draws no surface for it (its pane looks blank).
 -- `midturn`: a mid-turn request (CONTEXT.md): a working agent waits for you
 -- to act outside the chat (TurnFacts.midturn); its turn has not finished.
-export type ReasonKind = "undrawn" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered" | "midturn"
+-- `cut_off`: a restart cut its work off (Agent.cut_off).
+export type ReasonKind = "undrawn" | "cut_off" | "dialog" | "waiting" | "failed" | "blocked" | "asks" | "offers" | "done" | "unsure" | "finished" | "awaits" | "not_taken" | "unanswered" | "midturn"
 export type ReasonSource = "signal" | "classifier" | "rules"
+-- What a restart cut off in a session (lib/cut_off.luau): when it last wrote
+-- something (epoch s), whether its own turn was cut off, and how many of its
+-- subagents were.
+export type CutOff = { at: number, turn: boolean, subs: number }
+function Contracts.read_cut_off(value: any): CutOff?
+	if type(value) ~= "table" or type(value.at) ~= "number" or type(value.turn) ~= "boolean" or type(value.subs) ~= "number" then return nil end
+	return { at = value.at, turn = value.turn, subs = value.subs }
+end
 export type Tone = "warm" | "expiring" | "cold" | "unknown"
 
 export type RequestKind = "decide" | "inform" | "check" | "sign_in" | "run" | "change" | "use" | "contact" | "wait"
@@ -1518,6 +1527,9 @@ export type Agent = {
 	remote: Remote?,
 	-- Tern hibernated this pane (not Simul's Snooze).
 	sleep: "asleep"?,
+	-- A restart cut its work off, and it sleeps: omp goes on with it once the
+	-- pane wakes (lib/cut_off.luau).
+	cut_off: CutOff?,
 	-- Its last turn was interrupted (omp's `aborted`): when that turn ended,
 	-- epoch s. The open card says so, as such a turn often has no text.
 	interrupted: number?,

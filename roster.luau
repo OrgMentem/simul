@@ -2238,6 +2238,26 @@ local function make_action(roster: Roster, act: C.ActKind, pane: number?, identi
 	return record
 end
 
+-- What lib/cut_off.luau needs to wake an agent that a restart cut off: the
+-- record that does it, and a timer.
+local function cut_off_deps(roster: Roster): any
+	return {
+		agent = function(pane: number): C.Agent?
+			return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+		end,
+		make = function(agent: C.Agent): string?
+			local record = make_action(roster, "wake-omp", agent.pane, Route.identity(agent))
+			return if record ~= nil then record.id else nil
+		end,
+		later = function(ms: number, fn: () -> ())
+			tern.timer(ms, function()
+				fn()
+				pcall(function() roster.cx:render() end)
+			end)
+		end,
+	}
+end
+
 -- Acks -------------------------------------------------------------------------------------------
 
 -- The open card's whole message from the host's own transcript read, when it
@@ -2422,7 +2442,9 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			require("./lib/read").settle(roster.read, record.pane, if record.payload ~= nil then record.payload.at else nil)
 		end
 		if record.act == "wake-omp" then
-			require("./lib/role_switch").answer(id, if status == "done" then nil else detail or status)
+			local why = if status == "done" then nil else detail or status
+			require("./lib/role_switch").answer(id, why)
+			require("./lib/cut_off").answer(ui, id, why, cut_off_deps(roster))
 		elseif record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" and record.act ~= "read" then
 			if status == "refused" or status == "failed" then
 				notice(roster, "Not done: " .. (detail or status))
@@ -7021,6 +7043,9 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 	-- a crew's members (Search.current).
 	local shown = Search.current(roster, os.time())
 	local agent = Model.by_pane(if shown ~= nil then shown.agents else nil, pane)
+	-- At once: the record can wait for the card's fold.
+	local CutOff = require("./lib/cut_off")
+	CutOff.drop(roster.ui, pane)
 	if agent ~= nil and agent.crew ~= nil then
 		-- A crew's card: a dismissal takes the member on it; a snooze takes
 		-- every member that needs you, the warmest first (lib/snooze.luau).
@@ -7035,6 +7060,7 @@ local function dismiss_soon(roster: Roster, pane: number, mode: string?)
 			local panes: { number } = {}
 			for _, member in targets do
 				table.insert(panes, member.pane)
+				CutOff.drop(roster.ui, member.pane)
 			end
 			for _, member in targets do
 				sent = make_action(roster, "dismiss", member.pane, nil, Model.on_card(member, { mode = "crew-snooze", alert = Snooze.start_alert(ctx, member), group = group, panes = panes })) ~= nil or sent
@@ -8761,6 +8787,18 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		if pane ~= nil then
 			jump_to(roster, pane)
 		end
+	elseif act == "cut-continue" or act == "cut-all" then
+		local CutOff = require("./lib/cut_off")
+		local panes: { number } = {}
+		if act == "cut-continue" then
+			local pane = target_pane(roster, value)
+			if pane ~= nil then panes = { pane } end
+		else
+			-- The list the lane draws: Find narrows the count and the press alike.
+			local shown = if roster.filtered ~= nil then roster.filtered.list else Search.current(roster, os.time())
+			if shown ~= nil then panes = CutOff.count(ui, shown, os.time()) end
+		end
+		CutOff.start(ui, panes, act == "cut-all", cut_off_deps(roster))
 	elseif act == "dismiss" or act == "unpark" or act == "snooze" or act == "wake" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then

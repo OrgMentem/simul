@@ -137,13 +137,20 @@ Never change a public commit.
 Release only from `main`: `tools/release-branch` names it, and `tern-release`
 refuses a commit that is not on it.
 
-1. Take the next version above both `main` and the live release.
+1. Before you take a version, have a reviewer who did not write the change,
+   such as a task subagent, review it against public `main`. Fix the real
+   findings, then have the fixes reviewed, until a review finds nothing to
+   fix. If the change differs after its last review, for example after a rebase
+   with conflicts, have the difference reviewed too. The version bump and the
+   release note need no review. A request to release does not skip this step,
+   unless the maintainer says so.
+2. Take the next version above both `main` and the live release.
    `tools/publish-release --bump VERSION --dry-run` previews the change to both
    manifests; without `--dry-run` it writes them.
-2. Commit both manifests and the release note together.
+3. Commit both manifests and the release note together.
    `tools/publish-release --preflight REV` builds and checks the package of
    that commit.
-3. Land and send the commit, then run `tern-release simul`.
+4. Land and send the commit, then run `tern-release simul`.
 
 Without a REF, `tern-release` releases HEAD of the recorded source checkout,
 which is the primary checkout of the repository. That checkout must be on

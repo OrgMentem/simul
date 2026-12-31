@@ -55,6 +55,10 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& .qr-ring { position: relative; display: flex; flex: 0 0 52px; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0; border-radius: 12px; cursor: pointer; }
 	& :is(.is-mine, .is-pick, .cxp-row:hover, .cxp-row.is-on, .cxp-level:hover, .cxp-level.is-on) { background: var(--fill-2); }
 	& .is-old { opacity: .5; }
+	/* When a mark moves, Tern draws the meter's empty label and total again
+	   without hiding them (1.0.8). Each took a gap: the ring went left, and its
+	   number and logo right. */
+	& .qr-ring .sf-meter { gap: 0; }
 	& .sf-meter .sf-mt-ring { width: 44px; height: 44px; }
 	& .sf-meter .sf-mt-ring :is(.track, .arc) { stroke-width: 2; }
 	& .qr-n { position: absolute; top: 7px; font: 650 13px/44px var(--sans); color: var(--t1); }

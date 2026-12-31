@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.515.2
+
+- In the **Model** panel, the number and the logo of a quota ring stay in the middle when a new reading moves the ring's time mark. Before, the ring went to the left, and its number and logo to the right.
+
 ## Changes in 0.515.1
 
 - When a turn ends and its open card moves to another lane, the card opens at your newest message. Before, a scroll up while the agent worked could leave the card at an older one. If you scrolled to an older turn in the last minute, the card still stays there.

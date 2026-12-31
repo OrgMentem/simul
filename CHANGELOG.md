@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.4
+
+- No change in use. A test that did not know the feed's faster look at the model stopped the public releases of 0.513.0 to 0.513.3; this version has all of their changes.
+
 ## Changes in 0.513.3
 
 - Your answers in an omp form stay while Simul and Tern catch up with a new session, and over a reload. A form that belongs to a new wait takes no answer from the one before.

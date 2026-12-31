@@ -120,7 +120,7 @@ export type St = {
 	placed: number?, -- when Simul last scrolled this box
 	greeted: { [number]: boolean }, -- the connections that came later and got a line down (`V.greet`)
 	settled: boolean?, -- older turns stand over the place that the text began at, and can give way to it
-	topped: boolean?, -- the box is back at the very top of its text, and no report told of it yet
+	topped: { [number]: boolean }?, -- the clients whose box is back at the very top of its text, until each scrolls (0: any)
 	off: boolean?, free: boolean?, -- the box is not at its end; it lets go of it
 	away: boolean, touched: boolean?,
 	scrolled: number?, -- when you last scrolled or stepped in the card
@@ -2535,7 +2535,15 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		local memory = (ctx :: any).scroll_memory
 		if st ~= nil and here and fresh(st.read) and not (memory ~= nil and memory.replaced) then
 			-- It comes back from its kept box, where you left it.
-			st.arrow, st.topped = nil, st.top ~= nil and st.top < 1
+			st.arrow, st.topped = nil, nil
+			-- (A client that left holds nothing open.)
+			local topped: { [number]: boolean } = {}
+			local function at_top(conn: number?, top: number?)
+				if top ~= nil and top < 1 and (conn == nil or all.conns == nil or all.conns[conn]) then topped[conn or 0] = true end
+			end
+			at_top(st.client, st.top)
+			for conn, view in st.views do at_top(conn, view.top) end
+			if next(topped) ~= nil then st.topped = topped end
 			st.waits, st.room, st.more, st.dir, st.list, st.listed = false, nil, nil, 0, false, nil
 		else
 			-- Another turn took over the kept box: that is a new one too.
@@ -2786,7 +2794,7 @@ function V.after(h: Hands, path: string?, body: any)
 				h.frame(table.create(math.abs(lines), { "scroll", path .. "." .. (st.box :: string) .. ".inner", if lines > 0 then "line-down" else "line-up" }))
 				if goal.asks ~= nil then goal.till = ms() + ask_wait(goal) end
 			else
-				st.goal, goal, st.joined, st.stays, st.topped = nil, nil, nil, table.clone(goal.spot), true
+				st.goal, goal, st.joined, st.stays, st.topped = nil, nil, nil, table.clone(goal.spot), { [0] = true }
 			end
 		end
 		-- (What it held back is drawn now.)
@@ -2859,7 +2867,11 @@ function V.after(h: Hands, path: string?, body: any)
 			if st.content ~= nil then grow(st, "under") end
 		elseif st.joined and st.content ~= nil and st.grew == nil then
 			local heights: { [number]: number? } = {}
-			for conn, view in st.views do heights[conn] = if view.grew == nil then view.content else nil end
+			for conn, view in st.views do
+				-- (Else about that, by the width: it leaves four screens.)
+				heights[conn] = if view.grew == nil and view.content ~= nil then view.content
+					elseif view.wide ~= nil and st.wide ~= nil then st.content * st.wide / math.max(1, view.wide) else nil
+			end
 			st.back = { first = st.first, height = st.content, heights = heights }
 		end
 		if not above then
@@ -2960,7 +2972,8 @@ end
 -- The Mac and the phone show one text, each at its own width and place, and a scroll
 -- that Simul asks for moves both. So the reports of each count from its own: `St` takes
 -- what `client` told before. False: this one is no scroll of yours, but where the text
--- put another client, or on the way to a place.
+-- put another client, or on the way to a place. (A drag of yours just after Simul's own
+-- scroll looks the same. It is no place then, but your next one is.)
 local function turn_to(st: St, client: number, value: any, conns: { [number]: boolean }?): boolean
 	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
 	local view = st.views[client]
@@ -2992,7 +3005,7 @@ local function turn_to(st: St, client: number, value: any, conns: { [number]: bo
 		back.heights[st.client :: number] = back.height
 		back.height = back.heights[client]
 	end
-	st.measured = nil
+	st.client, st.measured = client, nil
 	if st.strip ~= nil then st.strip.height = nil end
 	return true
 end
@@ -3012,9 +3025,13 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string, client: num
 	if goal ~= nil and goal.spot.wide == wide and goal.spot.content == height then st.rest = goal.spot.rest end
 	local landed = release(st)
 	if goal == nil and not landed and st.room == nil then st.scrolled = ms() end
-	if st.topped then
-		st.topped = nil
-		landed = true -- (The next draw has the older turns give way again.)
+	local topped = st.topped
+	if topped ~= nil then
+		topped[client or 0], topped[0] = nil, nil
+		if next(topped) == nil then
+			st.topped = nil
+			landed = true -- (The next draw has the older turns give way again.)
+		end
 	end
 	local reflow = high ~= st.high or wide ~= st.wide
 	if reflow then

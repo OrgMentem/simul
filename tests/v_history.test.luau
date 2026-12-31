@@ -1170,23 +1170,26 @@ do
 	check("the heavy prompt keeps its mark and loads when tapped", has(began(press_mark(many, 1))[1], "Reply 1"))
 	many.act("hist-to", "7:6")
 	check("a step also leaves the distant page out", numbers(many.settle()) == "2 3 4 5 6")
-	-- The Mac brings the large turn in, and the phone reads on past it.
-	local shared = card("MANY", { prompt = "Turn 7", started = NOW - 100, text = LONG },
-		{ session = "s1", index = heavy, pages = setmetatable({ tail = {} }, { __index = pages }), wanted = {}, ran = true })
-	shared.draw()
-	shared.settle()
-	local function told_by(client: number, top: number, height: number, width: number)
-		local _, again = V.scrolled(shared.ui, shared.agent, { top = top, content = { h = height }, view = { h = HIGH, w = width } }, "x.card7." .. shared.body.p.key .. ".inner", client)
-		if again then shared.draw() end
+	-- The Mac brings the large turn in, and the phone reads on past it. (It can have
+	-- told only of the line down, from before the older turns came.)
+	for _, phone in { { 7000, 8500 }, { 20, 1700 } } do
+		local shared = card("MANY", { prompt = "Turn 7", started = NOW - 100, text = LONG },
+			{ session = "s1", index = heavy, pages = setmetatable({ tail = {} }, { __index = pages }), wanted = {}, ran = true })
+		shared.draw()
+		shared.settle()
+		local function told_by(client: number, top: number, height: number, width: number)
+			local _, again = V.scrolled(shared.ui, shared.agent, { top = top, content = { h = height }, view = { h = HIGH, w = width } }, "x.card7." .. shared.body.p.key .. ".inner", client)
+			if again then shared.draw() end
+		end
+		told_by(1, 5000, 6500, 500)
+		told_by(5, phone[1], phone[2], 350)
+		told_by(1, 400, 6500, 500)
+		check("(the large turn came for both)", has(shared.settle(), "Reply 1"))
+		clock += 61000
+		told_by(5, 38500, 43500, 350)
+		check("reading on at the phone releases it too, by the phone's own height", numbers(shared.settle()) == "2 3 4 5 6")
+		check("and that drag counts as reading", shared.ui.history.cards[7].scrolled ~= nil and clock - shared.ui.history.cards[7].scrolled < 60000)
 	end
-	told_by(1, 5000, 6500, 500)
-	told_by(5, 7000, 8500, 350)
-	told_by(1, 400, 6500, 500)
-	check("(the large turn came for both)", has(shared.settle(), "Reply 1"))
-	clock += 61000
-	told_by(5, 38500, 43500, 350)
-	check("reading on at the phone releases it too, by the phone's own height", numbers(shared.settle()) == "2 3 4 5 6")
-	check("and that drag counts as reading", shared.ui.history.cards[7].scrolled ~= nil and clock - shared.ui.history.cards[7].scrolled < 60000)
 
 	-- The previous page is large in bytes but short on screen. Code need
 	-- not wrap, so loading it must not look like a swipe back through it.
@@ -3176,6 +3179,28 @@ do
 	check("a card that you left at the top of its text comes back there", first.body.p.key == kept_key and Fake.has_class(first.body, "is-aiming") and before(first.body) ~= nil)
 	tell(first, MAC, 40, 6000)
 	check("until you scroll", not Fake.has_class(first.body, "is-aiming") and Fake.by_key(first.body, "step") ~= nil)
+	local other = both()
+	tell(other, MAC, 0, 6000)
+	tell(other, PHONE, 6420, 7620)
+	away = other.hands()
+	away.agent = nil
+	V.kept({ now = NOW, ui = other.ui, history = other.source }, other.agent, U.el("div", { key = "body", class = "x" }, {}))
+	V.after(away)
+	other.draw()
+	tell(other, PHONE, 6300, 7620)
+	check("there, and not on the phone", Fake.has_class(other.body, "is-aiming"))
+	tell(other, MAC, 40, 6000)
+	check("(until you scroll there)", not Fake.has_class(other.body, "is-aiming"))
+	local left = both()
+	tell(left, PHONE, 0, 7620)
+	V.greet(left.ui, { MAC }, function() end, true)
+	tell(left, MAC, 4000, 6000)
+	away = left.hands()
+	away.agent = nil
+	V.kept({ now = NOW, ui = left.ui, history = left.source }, left.agent, U.el("div", { key = "body", class = "x" }, {}))
+	V.after(away)
+	left.draw()
+	check("a phone that left at the top holds nothing open", not Fake.has_class(left.body, "is-aiming") and left.ui.history.cards[7].topped == nil)
 	local plain = card("LEDGER", ledger, NONE)
 	plain.draw()
 	plain.settle()

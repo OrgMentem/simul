@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.1
+
+- The **Model** and **Context** panels are sheets on a phone only. A narrow window on the Mac shows the panel over the context line again, also while the phone shows the same agents.
+
 ## Changes in 0.513.0
 
 - When you pick a role or an effort level in the **Model** panel, the panel closes and the context line shows the pick at once. Before, the panel stayed open with a spinner until omp had changed.

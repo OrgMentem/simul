@@ -44,8 +44,8 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& > .sf-ov-card { width: auto; min-width: 0; max-width: calc(100% - 12px); font-family: var(--sans); }
 	& .cxp-side { display: flex; flex-direction: column; gap: 8px; width: 344px; max-width: 100%; min-width: 0; box-sizing: border-box; padding: 5px; overflow: visible; }
 	& .is-rings { width: auto; }
-	/* A small screen's sheet: Tern's bottom sheet on a phone (`.ph`). */
-	&:has(.is-sheet) > .sf-ov-dim { background: rgb(from var(--bg-2) r g b / 55%); backdrop-filter: blur(3px); }
+	/* The touch client's frame, the other one hidden: Tern's bottom sheet on a phone (`.ph`). */
+	&.at-center > .sf-ov-dim { background: rgb(from var(--bg-2) r g b / 55%); backdrop-filter: blur(3px); }
 	&.ph { & > .sf-ov-card { max-width: none; } & .cxp-side { width: auto; padding: 6px 10px 0; } }
 	& .qr-row { display: flex; flex-wrap: wrap; }
 	& .qr-ring { position: relative; display: flex; flex: 0 0 52px; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0; border-radius: 12px; cursor: pointer; }
@@ -88,4 +88,5 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& :is(.is-warning .qr-n, .cxp-left.is-warning) { color: var(--sf-c-warning); }
 	& :is(.is-error .qr-n, .cxp-left.is-error, .is-bad) { color: var(--sf-c-error); }
 }
+html.tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'].at-node, html:not(.tn-touch) .sf-overlay.sf-overlay[data-role='ar.bar'].at-center { display: none; }
 .tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'] button:is(.cxp-row, .cxp-level, .cpx-row).sf-el { height: 40px; min-height: 40px; }

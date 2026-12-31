@@ -9,7 +9,6 @@
 -- choices: from the panel's ⓘ, the card's menu and a send that Simul holds to
 -- ask. Its rows, prices and acts are the Context panel's too.
 local AfterDialog = require("./after_dialog")
-local C = require("./contracts")
 local Cold = require("./cold")
 local Estimate = require("./compact_estimate")
 local Menus = require("./menus")
@@ -227,14 +226,17 @@ function Bar.layer(ctx: any, agent: any, path: string?): any?
 		return nil
 	end
 	local ctx_side = at.side == "ctx"
+	local kids = if ctx_side then holds(ctx, agent) else runs(ctx, agent)
+	local class = "cxp-side" .. (if ctx_side then " cpx-pop cpx-scroll" else if Menus.takes_compact(agent) then "" else " is-rings")
+	local function frame(key: string, anchor: any): any
+		return U.node("overlay", { key = key, role = "ar.bar", anchor = anchor, size = "sm", head = "", modal = true, actions = { outside = "bar-close" } }, { U.div(class, kids, at.side) })
+	end
 	-- Over the line it nearly filled a phone, with no sign of how to close it
 	-- (user, 2026-12-31). There it is Tern's bottom sheet, as the compaction
-	-- sheet is: a grabber to pull, over a dimmed roster.
-	local small = C.narrow(ui.settings_cols, ui.settings_rows)
-	return U.node("col", nil, { U.node("overlay", { key = "bar", role = "ar.bar", anchor = if small then "center" else { node = path .. (if ctx_side then ".ctx" else ".ctxr"), side = "above" },
-		size = "sm", head = "", modal = true, actions = { outside = "bar-close" } }, {
-		U.div("cxp-side" .. (if small then " is-sheet" else "") .. (if ctx_side then " cpx-pop cpx-scroll" else if Menus.takes_compact(agent) then "" else " is-rings"),
-			if ctx_side then holds(ctx, agent) else runs(ctx, agent), at.side) }) })
+	-- sheet is: a grabber to pull, over a dimmed roster. The Mac and the phone
+	-- draw one tree, so it has both frames and each client's CSS hides one
+	-- (cold.css); Tern gives a hidden modal no input.
+	return U.node("col", nil, { frame("bar", { node = path .. (if ctx_side then ".ctx" else ".ctxr"), side = "above" }), frame("sheet", "center") })
 end
 
 -- `bar-open=<pane>:<ctx|run>`, `bar-close` and `bar-screen=<pane>:<command>`

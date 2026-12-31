@@ -104,9 +104,9 @@ do
 	act("bar-open", "4:ctx")
 	check("Esc closes it, once", Bar.key(roster.ui, { name = "escape" }) and not Bar.key(roster.ui, { name = "escape" }) and layer() == nil)
 	act("bar-open", "4:ctx")
-	roster.ui.settings_cols, roster.ui.settings_rows = 47, 50
-	check("on a phone's size it is a sheet, not hung from the line", layer().c[1].p.anchor == "center" and layer().c[1].p.actions.outside == "bar-close")
-	roster.ui.settings_cols, roster.ui.settings_rows = nil, nil
+	local frames = layer().c
+	check("one tree has the panel over the line and the phone's sheet, with one body", #frames == 2 and frames[2].p.anchor == "center" and frames[2].p.actions.outside == "bar-close"
+		and frames[1].p.key ~= frames[2].p.key and texts(frames[1]) == texts(frames[2]))
 	check("another card closes it", Bar.layer(ctx_of(roster.ui, agent({ pane = 5 })), agent({ pane = 5 }), "card") == nil and layer() == nil)
 end
 
@@ -116,7 +116,7 @@ do
 	local root = layer()
 	local seen = acts(root)
 	check("a tap on the right opens Model at the line's right end", root.c[1].p.anchor.node == "card.ctxr")
-	check("the rings are on top", #Fake.by_class(root, "qr-ring") == 1)
+	check("the rings are on top", #Fake.by_class(root.c[1], "qr-ring") == 1)
 	check("each other role of the cycle that fits is one tap", seen["role-switch=4:smol"] ~= nil and seen["role-switch=4:default"] ~= nil and seen["role-switch=4:slow"] == nil)
 	check("a model whose window is smaller than the context is off", seen["role-switch=4:plan"] == nil and Fake.by_key(root, "role-plan").p.disabled == true and string.find(texts(Fake.by_key(root, "role-plan")), "too small", 1, true) ~= nil)
 	check("the current role pays for a cache read, another for all of the context", string.find(texts(Fake.by_key(root, "role-slow")), "28%|$0.08", 1, true) ~= nil
@@ -175,7 +175,7 @@ do
 		and string.find(texts(layer2()), "after you answer", 1, true) ~= nil)
 	local _, _, act3, layer3 = roster_of(agent({ omp = false, program = "claude", omp_session = false, current_model = false, model_role = false, model_key = false }))
 	act3("bar-open", "4:run")
-	check("another program: the rings and nothing to switch", #Fake.by_class(layer3(), "qr-ring") == 1 and #Fake.by_class(layer3(), "cxp-row") == 0 and #Fake.by_class(layer3(), "cxp-level") == 0)
+	check("another program: the rings and nothing to switch", #Fake.by_class(layer3().c[1], "qr-ring") == 1 and #Fake.by_class(layer3(), "cxp-row") == 0 and #Fake.by_class(layer3(), "cxp-level") == 0)
 end
 
 T.done()

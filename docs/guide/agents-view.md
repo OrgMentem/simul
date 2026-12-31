@@ -223,8 +223,12 @@ Below them:
 - **All models…** opens omp's `/model` in the agent's pane.
 - The last row sets the thinking level.
 
-A spinner or a coloured level shows a pick until the session has it. See
-[Change omp's context or model](../reference/menus.md#change-omps-context-or-model) for what each pick does
+Your pick closes the panel, and the context line names it at once. omp needs some seconds to change.
+A message that you send in that time waits in the field, and goes to the model you picked. If omp does
+not change, the line shows the old model again, a red mark says why, and your message stays in the field.
+To keep what you have, press **Esc** or click outside the panel. On a phone, pull the sheet down or tap above it.
+
+See [Change omp's context or model](../reference/menus.md#change-omps-context-or-model) for what each pick does
 and when it waits. For an agent that does not run omp, the panel shows only the quota rings.
 
 ### Quota rings: what each provider has left

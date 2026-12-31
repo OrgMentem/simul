@@ -117,7 +117,7 @@ end
 -- you pressed Send for, as you edit it. A Send of the field, a send taken
 -- back into it, emptying it or a dialog's own text there ends it.
 function Reply.release(draft: C.Draft)
-	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn, draft.after_switch, draft.held_source = nil, nil, nil, nil, nil
 	draft.held_session, draft.held_before, draft.feed_working = nil, nil, nil
 	draft.settle_at, draft.waits_at, draft.missed = nil, nil, nil
 end
@@ -655,7 +655,7 @@ end
 -- for it (`from_rewind`).
 function Reply.clear(draft: C.Draft)
 	local passed = draft.predicted ~= nil and draft.guesses ~= nil and #draft.guesses > 1
-	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn, draft.after_switch = nil, nil, nil, nil
 	draft.from_rewind, draft.console, draft.asked = nil, nil, nil
 	local kept = split_tokens(draft.buf)
 	TextEdit.set(draft.buf, kept)

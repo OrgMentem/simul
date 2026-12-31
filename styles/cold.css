@@ -44,6 +44,9 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& > .sf-ov-card { width: auto; min-width: 0; max-width: calc(100% - 12px); font-family: var(--sans); }
 	& .cxp-side { display: flex; flex-direction: column; gap: 8px; width: 344px; max-width: 100%; min-width: 0; box-sizing: border-box; padding: 5px; overflow: visible; }
 	& .is-rings { width: auto; }
+	/* A small screen's sheet: Tern's bottom sheet on a phone (`.ph`). */
+	&:has(.is-sheet) > .sf-ov-dim { background: rgb(from var(--bg-2) r g b / 55%); backdrop-filter: blur(3px); }
+	&.ph { & > .sf-ov-card { max-width: none; } & .cxp-side { width: auto; padding: 6px 10px 0; } }
 	& .qr-row { display: flex; flex-wrap: wrap; }
 	& .qr-ring { position: relative; display: flex; flex: 0 0 52px; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0; border-radius: 12px; cursor: pointer; }
 	& :is(.is-mine, .is-pick, .cxp-row:hover, .cxp-row.is-on, .cxp-level:hover, .cxp-level.is-on) { background: var(--fill-2); }
@@ -70,7 +73,7 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& button:is(.cxp-row, .cxp-level).sf-el { display: flex; align-items: center; height: 36px; min-width: 0; border: 0; border-radius: 9px; box-shadow: none; cursor: pointer; }
 	& button.cxp-row.sf-el { gap: 8px; padding: 0 6px; text-align: left; }
 	& button.cxp-row.is-off { opacity: .5; cursor: default; }
-	& button.cxp-level.sf-el { flex: 1 1 0; justify-content: center; padding: 0; font: 500 12px/16px var(--sans); color: var(--t2); &.is-on { color: var(--t1); } &.is-want { color: var(--sf-c-accent); } }
+	& button.cxp-level.sf-el { flex: 1 1 0; justify-content: center; padding: 0; font: 500 12px/16px var(--sans); color: var(--t2); &.is-on { color: var(--t1); } }
 	& :is(.cxp-row, .cxp-level):not(:hover, .is-on) { background: none; }
 	& .cxp-tick { display: flex; flex: none; width: 14px; color: var(--sf-c-accent); & .sf-icon { width: 14px; height: 14px; } }
 	& .cxp-name { flex: none; font: 600 13px/17px var(--sans); color: var(--t1); }

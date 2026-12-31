@@ -2,7 +2,7 @@
 -- Run with: luau tests/ctx_bar.test.luau
 -- The context line's two tap areas and their panels (lib/ctx_bar.luau): what
 -- each end says, what a tap opens, the prices and the limits of a role, what a
--- pick shows until the feed has it, and what closes a panel.
+-- pick shows before omp has it, and what closes a panel.
 local Bar = require("../lib/ctx_bar")
 local Quota = require("../lib/quota")
 local VCold = require("../lib/v_cold")
@@ -104,6 +104,9 @@ do
 	act("bar-open", "4:ctx")
 	check("Esc closes it, once", Bar.key(roster.ui, { name = "escape" }) and not Bar.key(roster.ui, { name = "escape" }) and layer() == nil)
 	act("bar-open", "4:ctx")
+	roster.ui.settings_cols, roster.ui.settings_rows = 47, 50
+	check("on a phone's size it is a sheet, not hung from the line", layer().c[1].p.anchor == "center" and layer().c[1].p.actions.outside == "bar-close")
+	roster.ui.settings_cols, roster.ui.settings_rows = nil, nil
 	check("another card closes it", Bar.layer(ctx_of(roster.ui, agent({ pane = 5 })), agent({ pane = 5 }), "card") == nil and layer() == nil)
 end
 
@@ -119,14 +122,30 @@ do
 	check("the current role pays for a cache read, another for all of the context", string.find(texts(Fake.by_key(root, "role-slow")), "28%|$0.08", 1, true) ~= nil
 		and string.find(texts(Fake.by_key(root, "role-default")), "28%|$1.64", 1, true) ~= nil, texts(root))
 	check("the effort levels, the current one with no act", seen["effort-set=4:high"] ~= nil and seen["effort-set=4:max"] == nil)
-	check("a role is the roster's to switch, and the panel stays", act("role-switch", "4:default") == false and layer() ~= nil)
-	check("the pick shows until the feed has it", #Fake.by_class(Fake.by_key(layer(), "role-default"), "ar-wait") + #Fake.by_key(Fake.by_key(layer(), "role-default"), "i").c > 0)
-	roster.list.agents[1] = agent({ model_role = "default", current_model = ROLES.default, model_key = ROLES.default })
-	check("then the role has the tick", Fake.has_class(Fake.by_key(layer(), "role-default"), "is-on") and #Fake.by_key(Fake.by_key(layer(), "role-slow"), "i").c == 0)
-	act("effort-set", "4:high")
-	check("an effort too", Fake.has_class(Fake.by_key(layer(), "level-high"), "is-want"))
+	check("the current role and level close the panel, as a pick does", Fake.by_key(root, "role-slow").p.actions.click == "bar-close" and Fake.by_key(root, "level-max").p.actions.click == "bar-close")
+	for _, pick in { { "role-switch", "4:default" }, { "role-level", "4:slow" }, { "effort-set", "4:high" } } do
+		act("bar-open", "4:run")
+		check(pick[1] .. " is the roster's to run, and closes the panel", act(pick[1], pick[2]) == false and layer() == nil)
+	end
 	roster.ui.role_refused = { pane = 4, text = "omp did not switch", at = NOW, seen = "" }
-	check("a switch that stops says why and ends the wait", string.find(texts(layer()), "omp did not switch", 1, true) ~= nil and not Fake.has_class(Fake.by_key(layer(), "level-high"), "is-want"))
+	act("bar-open", "4:run")
+	check("a switch that stopped says why", string.find(texts(layer()), "omp did not switch", 1, true) ~= nil)
+end
+
+do
+	-- A switch on its way: omp has not taken the first press yet.
+	local RoleSwitch = require("../lib/role_switch")
+	local a = agent({ pane = 44, effort = "xhigh", effort_configured = "auto" })
+	local before = line(a)
+	local _, _, act, layer = roster_of(a)
+	RoleSwitch.start(44, "default", { roles = ROLES, order = { "smol", "default", "slow", "plan" }, keys = require("../lib/omp_keys").DEFAULTS,
+		agent = function() return a end, press = function() return true end, refuse = function() end, now = function() return 0 end, after = function() end } :: any)
+	check("the context line names the pick at once, with no level that the old model's auto chose", before.total == "slow · xhigh(auto)" and line(a).total == "auto", tostring(before.total) .. " | " .. tostring(line(a).total))
+	check("and what the agent holds stays as it was", line(a).label == before.label, line(a).label)
+	act("bar-open", "44:run")
+	local now_on = Fake.by_key(layer(), "role-default")
+	check("the panel has the tick on it, with the price of a new cache", Fake.has_class(now_on, "is-on") and not Fake.has_class(Fake.by_key(layer(), "role-slow"), "is-on")
+		and string.find(texts(now_on), "$1.64", 1, true) ~= nil, texts(now_on))
 end
 
 do
@@ -152,9 +171,8 @@ do
 	check("off its role's own level, the current role puts it back", acts(layer())["role-level=4:slow"] ~= nil)
 	local _, _, act2, layer2 = roster_of(agent({ state = "waiting_input" }))
 	act2("bar-open", "4:run")
-	act2("role-switch", "4:default")
 	check("while the agent asks: the pick waits, and no command goes to its question", acts(layer2())["bar-screen=4:model"] == nil
-		and #Fake.by_key(Fake.by_key(layer2(), "role-default"), "i").c == 0 and string.find(texts(layer2()), "after you answer", 1, true) ~= nil)
+		and string.find(texts(layer2()), "after you answer", 1, true) ~= nil)
 	local _, _, act3, layer3 = roster_of(agent({ omp = false, program = "claude", omp_session = false, current_model = false, model_role = false, model_key = false }))
 	act3("bar-open", "4:run")
 	check("another program: the rings and nothing to switch", #Fake.by_class(layer3(), "qr-ring") == 1 and #Fake.by_class(layer3(), "cxp-row") == 0 and #Fake.by_class(layer3(), "cxp-level") == 0)

@@ -5786,6 +5786,23 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 	end
+	-- The field's text waits in it, for the turn's end or for a switch.
+	local function hold()
+		-- The field's arrow carries it, not an earlier quick reply's chip.
+		-- The hold for the turn's end replaces one for a stop.
+		Reply.release(draft)
+		draft.after_turn, draft.held_source, draft.quick = true, source, nil
+		draft.held_session = held_session
+		draft.held_before = if agent.exact_session ~= held_session then agent.exact_session else nil
+		draft.feed_working = held_session ~= nil and require("./lib/feed").turn(tern, held_session, pane, os.time()) == "working"
+		Reply.keep_guess(draft)
+		if ui.choosing == pane then
+			ui.choosing = nil
+		end
+		save_now(roster)
+		leave()
+		back()
+	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
@@ -5802,20 +5819,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			notice(roster, why or "omp would not run this")
 			return
 		elseif verdict == "hold" and prompt == nil then
-			-- The field's arrow carries it, not an earlier quick reply's chip.
-			-- The hold for the turn's end replaces one for a stop.
-			Reply.release(draft)
-			draft.after_turn, draft.held_source, draft.quick = true, source, nil
-			draft.held_session = held_session
-			draft.held_before = if agent.exact_session ~= held_session then agent.exact_session else nil
-			draft.feed_working = held_session ~= nil and require("./lib/feed").turn(tern, held_session, pane, os.time()) == "working"
-			Reply.keep_guess(draft)
-			if ui.choosing == pane then
-				ui.choosing = nil
-			end
-			save_now(roster)
-			leave()
-			back()
+			hold()
 			return
 		elseif verdict == "hold" then
 			-- Nothing holds this one: the field keeps its own text.
@@ -5907,6 +5911,24 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if not Search.Focus.on_screen(roster, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
 		end
+		return
+	end
+	-- The card shows the role or the level you picked from the pick on. A
+	-- message that would start a turn before omp is on it, or whose cache this
+	-- roster still knows for the old model, waits. A command and code run beside
+	-- the model.
+	local to = if mode == nil and answer == nil and submitted == nil and code == nil and not later and not C.is_command(wanted)
+		then require("./lib/role_switch").pending(agent, pane) else nil
+	if to ~= nil then
+		if prompt ~= nil then
+			notice(roster, "Not sent: omp changes to the model you picked. Send it again in a moment")
+			return
+		end
+		-- This Send has answered the doubt above.
+		draft.doubt = nil
+		if draft.state == "unconfirmed" then draft.state, draft.detail = "draft", nil end
+		hold()
+		draft.after_switch, draft.settle_at = to, tern.now() + C.TIME.feed_again_ms
 		return
 	end
 	if #roster.outbox >= C.LIMIT.out_records then
@@ -6090,6 +6112,11 @@ send_stopped = function(roster: Roster): boolean
 			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+			local RoleSwitch = require("./lib/role_switch")
+			-- The pick that the list does not show yet: a later one takes a
+			-- message that waits for a switch with it.
+			local to = if agent ~= nil and draft.after_switch ~= nil then RoleSwitch.pending(agent, draft.pane) else nil
+			if to ~= nil then draft.after_switch = to end
 			-- The hold is for the omp session it began in (/new, /resume).
 			local held = draft.held_session
 			-- Only the file that already lagged at the pick may lag now.
@@ -6137,6 +6164,18 @@ send_stopped = function(roster: Roster): boolean
 				save_now(roster)
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
+				if draft.after_switch ~= nil then
+					if to ~= nil then
+						draft.settle_at = tern.now() + C.TIME.feed_again_ms
+						continue
+					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now), draft.after_switch) then
+						Reply.release(draft)
+						draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent is not on the model you picked", now
+						save_now(roster)
+						changed = true
+						continue
+					end
+				end
 				-- An image still being saved: the hold stays, "interrupt and
 				-- send" too.
 				if roster.pasting[draft.buf] ~= nil then continue end
@@ -6190,7 +6229,8 @@ send_stopped = function(roster: Roster): boolean
 				-- tried again at the next look.
 				-- The text of "interrupt and send", or a command you typed
 				-- while the agent worked: the card stays with its agent.
-				local after_stop = draft.stopping == true or draft.after_turn == true
+				-- A message that waited for a switch goes as any other.
+				local after_stop = draft.stopping == true or (draft.after_turn == true and draft.after_switch == nil)
 				draft.stopping, draft.stop_at = nil, nil
 				changed = true
 				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source, after_stop, true, held)
@@ -7256,7 +7296,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 		end
 		if pane ~= nil and role ~= nil and roles ~= nil then
 			local function current(): any
-				return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				return require("./lib/feed").live(tern, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane), os.time())
 			end
 			local RoleSwitch = require("./lib/role_switch")
 			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
@@ -7302,9 +7342,25 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					if toast or not on_card then notice(roster, text) end
 					pcall(function() roster.cx:render() end)
 				end,
+				-- A message that waited for the switch (`do_send`) stays in the
+				-- field when the switch failed.
+				ended = function(why: string?)
+					local draft = roster.ui.drafts[tostring(pane)]
+					if why ~= nil and draft ~= nil and draft.after_switch ~= nil then
+						Reply.release(draft)
+						draft.state, draft.detail, draft.failed_at = "failed", "Not sent. " .. why, os.time()
+						save_now(roster)
+					end
+					pcall(function() roster.cx:render() end)
+				end,
 				now = function(): number return tern.now() / 1000 end,
 				after = function(ms: number, fn: () -> ()) tern.timer(ms, fn) end,
 			})
+			-- A message that waits for an earlier pick goes with this one.
+			local agent, draft = current(), roster.ui.drafts[tostring(pane)]
+			if agent ~= nil and draft ~= nil and draft.after_switch ~= nil then
+				draft.after_switch = RoleSwitch.pending(agent, pane) or draft.after_switch
+			end
 		end
 	end
 end

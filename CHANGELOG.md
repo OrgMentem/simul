@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.0
+
+- When you pick a role or an effort level in the **Model** panel, the panel closes and the context line shows the pick at once. Before, the panel stayed open with a spinner until omp had changed.
+- On a phone, the **Model** and **Context** panels are sheets at the bottom of the screen. Pull a sheet down or tap above it to close it. A tap on the current role or level closes the panel too, on every screen.
+- A message that you send while omp still changes waits in the field, then goes to the model you picked. If omp does not change, the line shows the old model again, a red mark says why, and the message stays in the field.
+- A second pick replaces the first one. Before, Simul refused it while omp was still changing.
+- omp's feed reports a new model within about half a second. An omp that already runs does so after a restart.
+
 ## Changes in 0.512.6
 
 - The project list in **New agent** keeps its order while it is open. Before, an agent that started in another project could sort the list again and move the cards as you scrolled. A project that appears later goes last. A search, or going back to the list, sorts it again.

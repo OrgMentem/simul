@@ -2025,12 +2025,12 @@ try {
 	assert.equal(currentDocument().images, null, "a model without `input` leaves image input unknown");
 	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra", input: ["text"] };
 	usage = { tokens: 32000, contextWindow: 500000, percent: 6.4, thresholds: { warn: 0.12, bad: 0.34 } };
-	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	for (const interval of [...intervals.values()].filter(each => each.ms === 250)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, "openai-codex/gpt-6.1-terra");
 	assert.equal(currentDocument().images, false, "a text-only model takes no images");
 	ctx.model = { provider: "openai-codex", id: "gpt-6.1-terra", input: ["text", "image"] };
-	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	for (const interval of [...intervals.values()].filter(each => each.ms === 250)) interval.callback();
 	flush();
 	assert.equal(currentDocument().images, true, "the same model id with image input is written again");
 	assert.deepEqual(currentDocument().usage, previousUsage, "a switch does not rewrite the last request's model");
@@ -2043,7 +2043,7 @@ try {
 	assert.ok(request, "before_provider_request");
 	request({ payload: { prompt_cache_retention: "24h" } }, { ...ctx, model: { provider: "openai-codex", id: "gpt-6.1-terra" } });
 	ctx.model = { provider: "anthropic", id: "claude-opus-5-5" };
-	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	for (const interval of [...intervals.values()].filter(each => each.ms === 250)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, "anthropic/claude-opus-5-5", "a request's fixed context does not hide a later switch");
 	message("assistant", [{ type: "text", text: "Cached on terra." }], {
@@ -2053,7 +2053,7 @@ try {
 	assert.equal(record(flush() && currentDocument().cache).ttl_requested, 86400, "the request's own provider keeps its asked lifetime");
 	assert.equal(record(currentDocument().cache).reset, "model", "a late reply warmed the previous model, not the current pick");
 	ctx.model = { id: "provider-unknown" };
-	for (const interval of [...intervals.values()].filter(each => each.ms === 2000)) interval.callback();
+	for (const interval of [...intervals.values()].filter(each => each.ms === 250)) interval.callback();
 	flush();
 	assert.equal(currentDocument().model, null, "an incomplete current model is unknown");
 	assert.equal(currentDocument().images, null, "an unknown model's image input is unknown");

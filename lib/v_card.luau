@@ -625,7 +625,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		end
 		local kids: { any } = { U.wait_glyph(glyph, ComposerMark.label(draft), "g") }
 		if draft.after_turn then
-			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
+			table.insert(kids, U.text("ar-qwait", if draft.after_switch then "after the switch" else "after the turn", "mode"))
 		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not ComposerMark.commanding(draft) then
 			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
 		end

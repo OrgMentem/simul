@@ -550,9 +550,9 @@ end
 
 -- The live model and run start of session `session`'s fresh feed (gates as
 -- `Feed.receipts`); nil otherwise, and nil for another pane's omp on the
--- same session. `model` and `effort` (the feed's `effort_configured`) are
--- validated as `Feed.validate` does.
-function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string? }?
+-- same session. `model`, `role` and `effort` (the feed's `effort_configured`)
+-- are validated as `Feed.validate` does.
+function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string?, role: string?, cycle_role: string? }?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
 		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
 	if value.pane ~= nil and value.pane ~= pane then return nil end
@@ -560,8 +560,22 @@ function Feed.live_facts(value: any, session: string, now: number, pane: number)
 	if type(model) ~= "string" or string.match(model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then model = nil end
 	local effort = value.effort_configured
 	if type(effort) ~= "string" or string.match(effort, "^[%w_%-]+$") == nil or #effort > 20 then effort = nil end
+	local role = value.model_role
+	if type(role) ~= "string" or string.match(role, "^[%w_%-]+$") == nil or #role > 40 then role = nil end
 	local run = value.run
-	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort }
+	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort,
+		role = role, cycle_role = if value.cycle_role == "fallback" then "fallback" else nil }
+end
+
+-- `agent` of the list on the model, role and level of its omp's feed file now:
+-- the list has a change some seconds later. Itself when the file cannot tell.
+function Feed.live(api: any, agent: any, now: number): any
+	if agent == nil or agent.omp_session == nil or agent.current_model == nil or agent.sleep == "asleep" then return agent end
+	local live = Feed.live_facts(Feed.read_file(api, agent.omp_session), agent.omp_session, now, agent.pane)
+	if live == nil or live.model == nil then return agent end
+	local out = table.clone(agent)
+	out.current_model, out.model_role, out.cycle_role, out.effort_configured = live.model, live.role, live.cycle_role, live.effort
+	return out
 end
 
 -- Whether omp's composer is empty (FEED.md §4.14): true when it holds no

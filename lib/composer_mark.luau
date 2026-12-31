@@ -100,6 +100,8 @@ end
 function Mark.label(draft: C.Draft): string
 	if draft.stopping then
 		return "Stopping its turn, then sending"
+	elseif draft.after_switch then
+		return "It goes to the model you picked, once omp is on it"
 	elseif draft.after_turn then
 		return if C.is_command(draft.buf.text) then "omp refuses this while it works: it goes when this turn ends"
 			else "It goes when this turn ends"

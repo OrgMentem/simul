@@ -102,6 +102,20 @@ function Cases.run(R)
 	send(r)
 	check("and the next Send goes, on the model the card shows again", count(r, "send") == 1)
 
+	-- Two picks before the message goes: it goes with the last one.
+	r = start()
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	R.adopt(r, list(SONNET, "default", "working"), os.time())
+	later(300)
+	R.perform(r, "role-switch", PANE .. ":slow")
+	check("a later pick takes the waiting message with it", draft(r).after_switch.role == "slow", draft(r).after_switch.role)
+	R.adopt(r, list(OPUS, "slow", "working"), os.time())
+	later(300)
+	R.adopt(r, list(OPUS, "slow"), os.time())
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("and it goes to that model", count(r, "send") == 1, draft(r).detail)
+
 	-- Another Simul block holds a message for the same agent.
 	r = start()
 	local other = R.init(H.cx, nil)

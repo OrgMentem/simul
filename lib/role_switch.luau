@@ -148,7 +148,7 @@ end
 
 -- Whether `agent` is where the pick `to` leaves it.
 function RoleSwitch.on(agent: any, to: Ahead): boolean
-	return (to.model == nil or agent.current_model == to.model) and (agent.model_role == nil or agent.model_role == to.role)
+	return (to.model == nil or agent.current_model == to.model) and (to.role == nil or agent.model_role == nil or agent.model_role == to.role)
 		and (not to.level or agent.effort_configured == to.configured)
 end
 
@@ -170,7 +170,7 @@ function RoleSwitch.shown(agent: any, pane: number): any
 	local to = RoleSwitch.pending(agent, pane)
 	if to == nil then return agent end
 	local out = table.clone(agent)
-	out.current_model, out.model_role, out.cycle_role = to.model or agent.current_model, to.role, nil
+	out.current_model, out.model_role, out.cycle_role = to.model or agent.current_model, to.role or agent.model_role, nil
 	out.effort, out.effort_configured = to.effort, to.configured
 	return out
 end
@@ -397,6 +397,8 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 				give_up("its session changed")
 			elseif agent.sleep ~= "asleep" and agent.omp_session ~= nil and agent.current_model ~= nil then
 				waking[pane] = nil
+				-- The list had what the agent last ran on; a later pick shows its own.
+				if (running[pane] :: any).next == nil then ahead[pane] = goal(agent, target, deps) end
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				give_up("the agent woke, but its omp does not report to Simul. Change it in its pane")

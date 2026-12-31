@@ -185,6 +185,15 @@ do
 	tick()
 	check("an agent that wakes on the level needs no press", #sent == 0 and #notes == 0 and not busy(32))
 
+	-- A hibernated session can have no role in the list.
+	start(37, "low", { effort = "low" })
+	agent.model_role = nil
+	done(nil)
+	agent = { current_model = GLM, model_role = "smol", effort_configured = "high", omp_session = "a" }
+	tick()
+	local to = RoleSwitch.pending(agent, 37) :: any
+	check("the pick then stands on what the agent woke on", to.model == GLM and to.role == "smol" and to.configured == "low", tostring(to.role))
+
 	start(33, "slow")
 	done("the agent did not wake: Session file was moved or deleted")
 	check("a wake that fails ends the switch, with why", notes[1] == "Role not switched: the agent did not wake: Session file was moved or deleted" and #sent == 0

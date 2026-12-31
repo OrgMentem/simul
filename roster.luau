@@ -6057,6 +6057,11 @@ send_stopped = function(roster: Roster): boolean
 			draft.state, draft.detail, draft.failed_at = "failed", "omp did not rewind: try again", now
 		elseif draft.stopping or draft.after_turn then
 			local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, draft.pane)
+			local RoleSwitch = require("./lib/role_switch")
+			-- The pick that the list does not show yet: a later one takes a
+			-- message that waits for a switch with it.
+			local to = if agent ~= nil and draft.after_switch ~= nil then RoleSwitch.pending(agent, draft.pane) else nil
+			if to ~= nil then draft.after_switch = to end
 			-- The hold is for the omp session it began in (/new, /resume).
 			local held = draft.held_session
 			-- Only the file that already lagged at the pick may lag now.
@@ -6105,13 +6110,10 @@ send_stopped = function(roster: Roster): boolean
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				if draft.after_switch ~= nil then
-					local RoleSwitch = require("./lib/role_switch")
-					local to = RoleSwitch.pending(agent, draft.pane)
 					if to ~= nil then
-						-- A later pick takes the message with it.
-						draft.after_switch, draft.settle_at = to, tern.now() + C.TIME.feed_again_ms
+						draft.settle_at = tern.now() + C.TIME.feed_again_ms
 						continue
-					elseif not RoleSwitch.on(agent, draft.after_switch) then
+					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now), draft.after_switch) then
 						Reply.release(draft)
 						draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent is not on the model you picked", now
 						save_now(roster)
@@ -7234,17 +7236,8 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			roles = if effort ~= nil then {} else nil
 		end
 		if pane ~= nil and role ~= nil and roles ~= nil then
-			-- The agent of the list, on the model of its omp's feed file: the
-			-- list has a press some seconds later.
 			local function current(): any
-				local agent: any = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
-				if agent == nil or agent.omp_session == nil or agent.current_model == nil or agent.sleep == "asleep" then return agent end
-				local Feed = require("./lib/feed")
-				local live = Feed.live_facts(Feed.read_file(tern, agent.omp_session), agent.omp_session, os.time(), pane)
-				if live == nil or live.model == nil then return agent end
-				agent = table.clone(agent)
-				agent.current_model, agent.model_role, agent.cycle_role, agent.effort_configured = live.model, live.role, live.cycle_role, live.effort
-				return agent
+				return require("./lib/feed").live(tern, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane), os.time())
 			end
 			local RoleSwitch = require("./lib/role_switch")
 			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
@@ -7304,6 +7297,11 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 				now = function(): number return tern.now() / 1000 end,
 				after = function(ms: number, fn: () -> ()) tern.timer(ms, fn) end,
 			})
+			-- A message that waits for an earlier pick goes with this one.
+			local agent, draft = current(), roster.ui.drafts[tostring(pane)]
+			if agent ~= nil and draft ~= nil and draft.after_switch ~= nil then
+				draft.after_switch = RoleSwitch.pending(agent, pane) or draft.after_switch
+			end
 		end
 	end
 end

@@ -5724,7 +5724,10 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	if require("./lib/role_switch").waking(pane) then
 		-- A held cold choice ends too: its next send asks again.
 		require("./lib/v_cold").cancel(roster, pane)
-		local words = if prompt == nil and submitted == nil and not later and own ~= nil and own.resend == nil then C.reply_text(agent.program, Reply.text(own)) else nil
+		-- Read whole, as the check for code below does: a long paste shows as a token.
+		local text = if prompt == nil and submitted == nil and not later and own ~= nil and own.resend == nil
+			then require("./lib/pastes").expand(Reply.text(own), own.buf.pastes) else nil
+		local words = if text ~= nil then C.reply_text(agent.program, text) else nil
 		if words == nil or C.is_command(words) or C.runs_code(words) ~= nil then
 			notice(roster, "Not sent: the agent wakes for your role or level change. Send it after that")
 			return
@@ -7420,6 +7423,10 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
 					if toast or not on_card then notice(roster, text) end
 					pcall(function() roster.cx:render() end)
+				end,
+				free = function(): boolean
+					local draft = roster.ui.drafts[tostring(pane)]
+					return draft == nil or draft.state ~= "sending"
 				end,
 				-- A message that waited for the switch (`do_send`) stays in the
 				-- field when the switch failed.

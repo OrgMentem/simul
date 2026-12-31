@@ -206,8 +206,10 @@ local function runs(ctx: any, agent: any): { any }
 	local ui = ctx.ui_root or ctx.ui
 	local kids: { any } = quota().rows(ui, agent)
 	if not Menus.takes_compact(agent) then return kids end
-	local moves = RoleSwitch.pending(agent, agent.pane) ~= nil
+	-- A switch on its way to another model, whose cache is not this one's.
+	local before = agent.current_model
 	agent = RoleSwitch.shown(agent, agent.pane)
+	local moves = agent.current_model ~= before
 	local rows = roles(ctx, agent, moves)
 	if #rows > 0 then
 		table.insert(kids, U.div("cxp-cols", { U.text("", "role", "r"), U.text("cxp-left", "left", "q"), U.text("cxp-cost", "next send", "c") }, "cols"))

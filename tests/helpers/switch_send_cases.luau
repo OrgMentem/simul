@@ -5,6 +5,7 @@
 local H = require("./focus_runtime")
 local Model = require("../../lib/model")
 local Reply = require("../../lib/reply")
+local Pastes = require("../../lib/pastes")
 local TextEdit = require("../../lib/textedit")
 local sample = require("../samples/model")
 local Cases = {}
@@ -135,6 +136,16 @@ function Cases.run(R)
 	later(300)
 	send(r)
 	check("a message sent after that goes at once", count(r, "send") == 1)
+	live.model, live.model_role, live.compaction = OPUS, "slow", { reason = "idle" }
+	r = start()
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	live.model, live.model_role = SONNET, "default"
+	later(300)
+	check("a summary that only the feed has yet waits for the list too", count(r, "send") == 0 and draft(r).after_switch ~= nil)
+	R.adopt(r, list(SONNET, "default"), os.time())
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	live.model, live.model_role, live.compaction = OPUS, "slow", nil
 	H.files[FEED], H.tern.json.decode = nil, decode
 
 	-- Tern hibernated the agent: the pick wakes it, and the message waits for both.
@@ -174,6 +185,27 @@ function Cases.run(R)
 	send(r, "Yes")
 	check("a quick reply to it says that it did not go", count(r, "send") == 0 and string.find(r.ui.notice.text, "Not sent", 1, true) ~= nil)
 	woken("failed", "closed")
+
+	r = start()
+	R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+	R.perform(r, "role-switch", PANE .. ":default")
+	local pasted = Reply.draft(r.ui, Model.by_pane(r.list.agents, PANE), os.time())
+	TextEdit.set(pasted.buf, Pastes.ICON .. "#1 ")
+	H.files["/tmp/simul/paste.md"] = "!make clean"
+	pasted.buf.pastes = { { path = "/tmp/simul/paste.md", lines = 1, chars = 11, head = "!make", mode = "inline" } }
+	for _ = 1, 2 do R.send(r, PANE) end
+	check("a pasted shell command does not go to it, nor wait", count(r, "send") == 0 and draft(r).after_switch == nil and string.find(r.ui.notice.text, "Not sent", 1, true) ~= nil, r.ui.notice.text)
+	woken("failed", "closed")
+
+	-- A pick right after a message: the window would type the key first.
+	r = start()
+	send(r)
+	R.perform(r, "role-switch", PANE .. ":default")
+	check("a pick right after a message waits until the window has it", count(r, "send") == 1 and count(r, "model-cycle") == 0)
+	for _, rec in r.outbox do if rec.act == "send" then R.absorb(r, rec.id, { status = "confirming", gen = "window", at = os.time() }) end end
+	later(100)
+	check("then its key goes", count(r, "model-cycle") == 1, count(r, "model-cycle"))
+	later(16000)
 
 	-- Two picks before the message goes: it goes with the last one.
 	r = start()

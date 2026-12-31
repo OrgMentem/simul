@@ -135,7 +135,7 @@ else
 		repo=$(jq -er .repo .tern-release.json) && commit=$(jq -er .commit .tern-release.json) || fail '.tern-release.json names no repo and commit'
 		printf 'Running the quick public tests.\n'
 		mkdir "$lab_root/source"
-		git -C "$repo" archive "$commit" | tar -x -C "$lab_root/source" || fail "cannot export $commit"
+		python3 "$repo/tools/public_policy.py" export "$commit" "$lab_root/source" || fail "cannot export $commit"
 		: >"$lab_root/quick.flaky"
 		quick=0
 		(cd "$lab_root/source" && bash tests/run.sh --quick --flaky "$lab_root/quick.flaky") >"$lab_root/quick.log" 2>&1 || quick=$?

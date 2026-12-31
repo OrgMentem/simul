@@ -52,7 +52,9 @@ chmod +x "$release/bin/simul"
 # notes its run, and fails or names a flaky test as told.
 source=$tmp/source
 git init -q "$source"
-mkdir "$source/tests"
+mkdir "$source"/{tests,tools}
+cp tools/public_policy.py "$source/tools/"
+echo 'tests/run.sh export-ignore' >"$source/.git/info/attributes" # changes nothing: the gate exports the raw files
 cat >"$source/tests/run.sh" <<S
 #!/bin/sh
 echo "\$*" >>'$tmp/quick'

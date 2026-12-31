@@ -558,7 +558,7 @@ end
 -- `Feed.receipts`); nil otherwise, and nil for another pane's omp on the
 -- same session. `model`, `role` and `effort` (the feed's `effort_configured`)
 -- are validated as `Feed.validate` does.
-function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string?, role: string?, cycle_role: string? }?
+function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string?, role: string?, cycle_role: string?, idle_summary: boolean }?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
 		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
 	if value.pane ~= nil and value.pane ~= pane then return nil end
@@ -570,18 +570,20 @@ function Feed.live_facts(value: any, session: string, now: number, pane: number)
 	if type(role) ~= "string" or string.match(role, "^[%w_%-]+$") == nil or #role > 40 then role = nil end
 	local run = value.run
 	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort,
-		role = role, cycle_role = if value.cycle_role == "fallback" then "fallback" else nil }
+		role = role, cycle_role = if value.cycle_role == "fallback" then "fallback" else nil,
+		idle_summary = type(value.compaction) == "table" and value.compaction.reason == "idle" }
 end
 
 -- `agent` of the list on the model, role and level of its omp's feed file now:
 -- the list has a change some seconds later. Itself when the file cannot tell.
-function Feed.live(api: any, agent: any, now: number): any
-	if agent == nil or agent.omp_session == nil or agent.current_model == nil or agent.sleep == "asleep" then return agent end
+-- Then whether the file has a compaction that omp made while idle.
+function Feed.live(api: any, agent: any, now: number): (any, boolean)
+	if agent == nil or agent.omp_session == nil or agent.current_model == nil or agent.sleep == "asleep" then return agent, false end
 	local live = Feed.live_facts(Feed.read_file(api, agent.omp_session), agent.omp_session, now, agent.pane)
-	if live == nil or live.model == nil then return agent end
+	if live == nil or live.model == nil then return agent, false end
 	local out = table.clone(agent)
 	out.current_model, out.model_role, out.cycle_role, out.effort_configured = live.model, live.role, live.cycle_role, live.effort
-	return out
+	return out, live.idle_summary
 end
 
 -- Whether omp's composer is empty (FEED.md §4.14): true when it holds no

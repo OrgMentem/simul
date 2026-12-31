@@ -117,6 +117,9 @@ export type Deps = {
 	-- else in a short notice (PRODUCT.md, What to Show 9).
 	-- `toast` shows the notice too, for a line the running switch would hide.
 	refuse: (text: string, toast: boolean?) -> (),
+	-- Whether no message of yours is still on its way to the window, which
+	-- types a key before a message that it takes in the same pass.
+	free: (() -> boolean)?,
 	-- The switch ended: on its target (nil), or before it, and why.
 	ended: ((why: string?) -> ())?,
 	now: () -> number, -- seconds
@@ -256,7 +259,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		if agent ~= nil then ahead[pane] = goal(RoleSwitch.shown(agent, pane), target, deps) end
 		return
 	end
-	local pressed, leveled = 0, 0
+	local pressed, leveled, began = 0, 0, deps.now()
 	local visited: { [string]: boolean } = {}
 	-- The session and role the thinking presses began on: a Ctrl+P, a
 	-- /resume or another model meanwhile is yours, so the switch stops there.
@@ -289,6 +292,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		return true
 	end
 	local function step()
+		if deps.free ~= nil and not deps.free() and deps.now() - began <= RoleSwitch.STEP_S then return deps.after(100, step) end
 		local agent = deps.agent()
 		if agent == nil then return stop(what .. "the agent left the list", nil, true) end
 		if session ~= nil and agent.omp_session ~= session then

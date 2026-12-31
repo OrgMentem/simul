@@ -1189,6 +1189,8 @@ do
 		told_by(5, 38500, 43500, 350)
 		check("reading on at the phone releases it too, by the phone's own height", numbers(shared.settle()) == "2 3 4 5 6")
 		check("and that drag counts as reading", shared.ui.history.cards[7].scrolled ~= nil and clock - shared.ui.history.cards[7].scrolled < 60000)
+		-- (Without a height of its own the phone keeps what it can still show.)
+		if phone[1] == 20 then check("(with the Mac's height for it)", shared.ui.history.cards[7].back.height == 6500) end
 	end
 
 	-- The previous page is large in bytes but short on screen. Code need
@@ -3191,6 +3193,17 @@ do
 	check("there, and not on the phone", Fake.has_class(other.body, "is-aiming"))
 	tell(other, MAC, 40, 6000)
 	check("(until you scroll there)", not Fake.has_class(other.body, "is-aiming"))
+	-- Another window can come, scroll and close the card between two looks.
+	local late = both()
+	V.greet(late.ui, { MAC }, function() end, true)
+	tell(late, 9, 6000, 7620)
+	tell(late, 9, 0, 7620)
+	away = late.hands()
+	away.agent = nil
+	V.kept({ now = NOW, ui = late.ui, history = late.source }, late.agent, U.el("div", { key = "body", class = "x" }, {}))
+	V.after(away)
+	late.draw()
+	check("a client that came since the last look has its place too", Fake.has_class(late.body, "is-aiming"))
 	local left = both()
 	tell(left, PHONE, 0, 7620)
 	V.greet(left.ui, { MAC }, function() end, true)

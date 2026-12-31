@@ -2868,9 +2868,7 @@ function V.after(h: Hands, path: string?, body: any)
 		elseif st.joined and st.content ~= nil and st.grew == nil then
 			local heights: { [number]: number? } = {}
 			for conn, view in st.views do
-				-- (Else about that, by the width: it leaves four screens.)
-				heights[conn] = if view.grew == nil and view.content ~= nil then view.content
-					elseif view.wide ~= nil and st.wide ~= nil then st.content * st.wide / math.max(1, view.wide) else nil
+				heights[conn] = if view.grew == nil and view.content ~= nil then view.content else st.content
 			end
 			st.back = { first = st.first, height = st.content, heights = heights }
 		end
@@ -3018,7 +3016,10 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string, client: num
 	local own = if st ~= nil and st.box ~= nil and st.path ~= nil then st.path .. "." .. st.box .. ".inner" else nil
 	if st == nil or own == nil or string.sub(id, -#own) ~= own then return false, false end
 	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
-	if client ~= nil and st.client ~= nil and client ~= st.client and not turn_to(st, client, value, store(ui).conns) then return true, false end
+	local conns = store(ui).conns
+	local counts = client == nil or st.client == nil or client == st.client or turn_to(st, client, value, conns)
+	if client ~= nil and conns ~= nil then conns[client] = true end -- (It came since the last look.)
+	if not counts then return true, false end
 	-- You scrolled before the card could go back to its place.
 	local goal = st.goal
 	if goal ~= nil and goal.sent == nil then st.goal, goal = nil, nil end

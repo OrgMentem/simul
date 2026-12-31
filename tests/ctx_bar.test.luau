@@ -210,6 +210,37 @@ do
 end
 
 do
+	-- Tern pulls a sheet from its head, and never from a button there.
+	local function buttons(root: any): number
+		local n = 0
+		Fake.walk(root, function(node) if node.p.tag == "button" or (node.p.attrs ~= nil and node.p.attrs.role == "button") then n += 1 end end)
+		return n
+	end
+	local function keys(root: any): string
+		local out = {}
+		for key in acts(root) do table.insert(out, key) end
+		table.sort(out)
+		return table.concat(out, " ")
+	end
+	local roster, _, act, layer = roster_of(agent())
+	for _, side in { "ctx", "run" } do
+		act("bar-open", "4:" .. side)
+		local root = layer()
+		local mac, phone = root.c[1], root.c[2]
+		check(side .. ": the phone's panel is its sheet's head, with no button to stop a pull", phone.p["end"] == Fake.event_id(root, phone.c[1], "layer") and buttons(phone) == 0, phone.p["end"])
+		check(side .. ": the Mac's panel keeps its buttons, and both have the same acts", mac.p["end"] == nil and buttons(mac) > 0 and keys(mac) == keys(phone))
+	end
+	local ctx = ctx_of(roster.ui, agent())
+	ctx.model_roles, ctx.model_cycle = table.clone(ROLES), table.clone(ctx.model_cycle)
+	for i = 1, 4 do
+		ctx.model_roles["more" .. i] = ROLES.default
+		table.insert(ctx.model_cycle, "more" .. i)
+	end
+	local long = Bar.layer(ctx, agent(), "card").c[2]
+	check("a list too long for a small phone stays in the body, which scrolls", long.p["end"] == nil and buttons(long) > 0)
+end
+
+do
 	local _, _, act, layer = roster_of(agent({ effort_configured = "low", effort = "low" }))
 	act("bar-open", "4:run")
 	check("off its role's own level, the current role puts it back", acts(layer())["role-level=4:slow"] ~= nil)

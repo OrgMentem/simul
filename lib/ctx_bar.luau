@@ -237,6 +237,44 @@ local function runs(ctx: any, agent: any): { any }
 	return kids
 end
 
+-- Rows that fit a small phone. A longer panel must scroll.
+local PULL_ROWS = 7
+
+-- `kids` for the head of the phone's sheet, or nil when they are too long. Tern
+-- pulls a sheet only from its grabber and its head, where nothing scrolls, and
+-- never from a button there (Tern 1.0.8, phone_sheet.rs `on_button`): so the
+-- whole panel is the head, and each button another control.
+local function pullable(kids: { any }): { any }?
+	local rows, rings = 0, 0
+	local function copy(node: any): any
+		if type(node) ~= "table" or node.p == nil then return node end
+		local out = table.clone(node)
+		local p = node.p
+		local class, role = p.class or "", if p.attrs ~= nil then p.attrs.role else nil
+		if p.tag == "button" or role == "button" then
+			if string.find(class, "^%w+%-row") ~= nil or string.find(class, "^%w+%-go") ~= nil then rows += 1 end
+			if role == "button" then rings += 1 end
+			p = table.clone(p)
+			local attrs = if p.attrs ~= nil then table.clone(p.attrs) else {}
+			local pressed = attrs["aria-pressed"]
+			attrs.role = if pressed ~= nil then "option" else "menuitem"
+			attrs["aria-selected"], attrs["aria-pressed"] = pressed, nil
+			if p.disabled then attrs["aria-disabled"] = "true" end
+			p.tag, p.attrs, p.disabled = "div", attrs, nil
+			out.p = p
+		end
+		if node.c ~= nil then
+			out.c = table.create(#node.c)
+			for i, kid in node.c do out.c[i] = copy(kid) end
+		end
+		return out
+	end
+	local out = table.create(#kids)
+	for i, kid in kids do out[i] = copy(kid) end
+	-- A line holds five rings, and is as high as two rows.
+	return if rows + 2 * (math.max(0, rings - 1) // 5) <= PULL_ROWS then out else nil
+end
+
 function Bar.close(ui: any)
 	open[ui] = nil
 end
@@ -253,15 +291,16 @@ function Bar.layer(ctx: any, agent: any, path: string?): any?
 	local ctx_side = at.side == "ctx"
 	local kids = if ctx_side then holds(ctx, agent) else runs(ctx, agent)
 	local class = "cxp-side" .. (if ctx_side then " cpx-pop cpx-scroll" else if Menus.takes_compact(agent) then "" else " is-rings")
-	local function frame(key: string, anchor: any): any
-		return U.node("overlay", { key = key, role = "ar.bar", anchor = anchor, size = "sm", head = "", modal = true, actions = { outside = "bar-close" } }, { U.div(class, kids, at.side) })
+	local function frame(key: string, anchor: any, head: { any }?): any
+		return U.node("overlay", { key = key, role = "ar.bar", anchor = anchor, size = "sm", head = "", ["end"] = if head ~= nil then "layer." .. key .. "." .. at.side else nil,
+			modal = true, actions = { outside = "bar-close" } }, { U.div(class, head or kids, at.side) })
 	end
 	-- Over the line it nearly filled a phone, with no sign of how to close it
 	-- (user, 2026-12-31). There it is Tern's bottom sheet, as the compaction
-	-- sheet is: a grabber to pull, over a dimmed roster. The Mac and the phone
-	-- draw one tree, so it has both frames and each client's CSS hides one
-	-- (cold.css); Tern gives a hidden modal no input.
-	return U.node("col", nil, { frame("bar", { node = path .. (if ctx_side then ".ctx" else ".ctxr"), side = "above" }), frame("sheet", "center") })
+	-- sheet is, over a dimmed roster, and a pull from anywhere on it closes it.
+	-- The Mac and the phone draw one tree, so it has both frames and each
+	-- client's CSS hides one (cold.css); Tern gives a hidden modal no input.
+	return U.node("col", nil, { frame("bar", { node = path .. (if ctx_side then ".ctx" else ".ctxr"), side = "above" }), frame("sheet", "center", pullable(kids)) })
 end
 
 -- `bar-open=<pane>:<ctx|run>`, `bar-close` and `bar-screen=<pane>:<command>`

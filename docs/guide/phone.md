@@ -187,7 +187,9 @@ edge opens Tern's menu. Turn the phone upright first if it is on its side.
 Notices such as **Busy, try again** appear below the cards.
 
 Sheets have no **Close** button. Pull a sheet down by its top edge or tap
-outside it to close it. [Known limits](../reference/limits.md#phone-layout-and-motion)
+outside it to close it. You can pull the **Context** and **Model** sheets
+from anywhere on them, unless their list is long enough to scroll.
+[Known limits](../reference/limits.md#phone-layout-and-motion)
 covers when a tap outside a sheet closes it.
 
 **Settings › Alerts › Updates** shows the Mac's copy when you use it from

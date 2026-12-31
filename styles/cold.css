@@ -47,6 +47,13 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	/* The touch client's frame, the other one hidden: Tern's bottom sheet on a phone (`.ph`). */
 	&.at-center > .sf-ov-dim { background: rgb(from var(--bg-2) r g b / 55%); backdrop-filter: blur(3px); }
 	&.ph { & > .sf-ov-card { max-width: none; } & .cxp-side { width: auto; padding: 6px 10px 0; } }
+	/* The panel is the phone sheet's head (`pullable`): it keeps the body's look. */
+	& > .sf-ov-card:not(.nohead) {
+		& > .sf-ov-body, & .sf-ov-title { display: none; }
+		& > .sf-ov-head { display: block; flex: auto; min-height: 0; padding: 6px; overflow-x: hidden; overflow-y: auto; box-shadow: none; white-space: normal; letter-spacing: 0; }
+		& .sf-ov-end { display: block; margin: 0; }
+	}
+	&.ph > .sf-ov-card > .sf-ov-head { padding: 16px 18px; }
 	/* A phone on its side: the levels go beside the rings, so that all of it fits. */
 	@media (max-height: 500px) {
 		&.at-center .cxp-side:has(.cxp-levels) { flex-flow: row wrap; align-items: center; gap: 4px 12px; width: 640px; & > * { flex: 0 0 100%; } & > .qr-row { flex: 1 1 0; min-width: 0; } & > .cxp-levels { flex: 0 0 320px; } & > :not(.qr-row, .cxp-levels) { order: 1; } }
@@ -68,20 +75,20 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& .cxp-big { font: 600 13px/18px var(--sans); color: var(--t1); font-variant-numeric: tabular-nums; }
 	& .cxp-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px/16px var(--sans); color: var(--t3); }
 	& .is-note { white-space: normal; }
-	& .cxp-side button.cpx-go.cpx-go { justify-content: center; }
-	& .cxp-side button.cpx-row.cpx-row { gap: 6px; padding: 4px 6px; }
+	& .cxp-side .cpx-go.cpx-go { justify-content: center; }
+	& .cxp-side .cpx-row.cpx-row { gap: 6px; padding: 4px 6px; white-space: nowrap; }
 	& .cpx-bar { flex: 0 0 44px; }
 	& .cpx-after { width: 40px; }
 	& .cpx-cols { gap: 6px; padding: 0 6px; &.is-send { padding-right: 28px; } }
 	& .cpx-col.is-a { width: 90px; }
 	& .cpx-cols { align-items: center; }
-	& button.cxp-info.cxp-info { flex: none; margin: -14px auto -14px -12px; }
+	& .cxp-info.cxp-info { flex: none; margin: -14px auto -14px -12px; }
 	& .cpx-now, & .cpx-col.is-c { width: 88px; }
 	& .cxp-rows { display: flex; flex-direction: column; gap: 2px; }
-	& button:is(.cxp-row, .cxp-level).sf-el { display: flex; align-items: center; height: 36px; min-width: 0; border: 0; border-radius: 9px; box-shadow: none; cursor: pointer; }
-	& button.cxp-row.sf-el { gap: 8px; padding: 0 6px; text-align: left; }
-	& button.cxp-row.is-off { opacity: .5; cursor: default; }
-	& button.cxp-level.sf-el { flex: 1 1 0; justify-content: center; padding: 0; font: 500 12px/16px var(--sans); color: var(--t2); &.is-on { color: var(--t1); } }
+	& :is(.cxp-row, .cxp-level).sf-el { display: flex; box-sizing: border-box; align-items: center; height: 36px; min-width: 0; border: 0; border-radius: 9px; box-shadow: none; white-space: nowrap; cursor: pointer; }
+	& .cxp-row.sf-el { gap: 8px; padding: 0 6px; text-align: left; }
+	& .cxp-row.is-off { opacity: .5; cursor: default; }
+	& .cxp-level.sf-el { flex: 1 1 0; justify-content: center; padding: 0; font: 500 12px/16px var(--sans); color: var(--t2); &.is-on { color: var(--t1); } }
 	& :is(.cxp-row, .cxp-level):not(:hover, .is-on) { background: none; }
 	& .cxp-tick { display: flex; flex: none; width: 14px; color: var(--sf-c-accent); & .sf-icon { width: 14px; height: 14px; } }
 	& .cxp-name { flex: none; font: 600 13px/17px var(--sans); color: var(--t1); }
@@ -97,5 +104,11 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& :is(.is-error .qr-n, .cxp-left.is-error, .is-bad) { color: var(--sf-c-error); }
 }
 html.tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'].at-node, html:not(.tn-touch) .sf-overlay.sf-overlay[data-role='ar.bar'].at-center { display: none; }
-.tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'] button:is(.cxp-row, .cxp-level, .cpx-row).sf-el { height: 40px; min-height: 40px; }
-@media (max-height: 500px) { .tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'] { & button.cxp-row.sf-el { height: 36px; min-height: 36px; } & .cxp-rows { gap: 0; } } }
+.tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'] :is(.cxp-row, .cxp-level, .cpx-row).sf-el { height: 40px; min-height: 40px; }
+@media (max-height: 500px) { .tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'] { & .cxp-row.sf-el { height: 36px; min-height: 36px; } & .cxp-rows { gap: 0; } } }
+/* Over a phone sheet's head Tern takes a pull on the grabber alone (36 by 5px):
+   here, on the whole strip it stands in, and 8px more where there is no head. */
+.sf-layer[data-surface='plugin.simul.roster'] .sf-overlay.ph > .sf-ov-card {
+	& > .sf-ov-grab::before { content: ''; position: absolute; inset: -6px -140px -3px; }
+	&.nohead > .sf-ov-grab::before { bottom: -11px; }
+}

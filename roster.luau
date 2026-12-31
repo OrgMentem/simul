@@ -259,7 +259,7 @@ require("./lib/return_key").clients.seen = function(conns: { number })
 	for _, roster in rosters do
 		local function greet()
 			if rosters[roster.pane] ~= roster or roster.excess or roster.cx == nil then return false end
-			return require("./lib/v_history").greet(roster.ui, conns, function(ops: { any }) roster.cx:frame(ops) end)
+			return require("./lib/v_history").greet(roster.ui, conns, function(ops: { any }) roster.cx:frame(ops) end, true)
 		end
 		local ok, sent = pcall(greet)
 		if ok and sent then

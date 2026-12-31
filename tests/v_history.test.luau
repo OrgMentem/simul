@@ -1170,6 +1170,23 @@ do
 	check("the heavy prompt keeps its mark and loads when tapped", has(began(press_mark(many, 1))[1], "Reply 1"))
 	many.act("hist-to", "7:6")
 	check("a step also leaves the distant page out", numbers(many.settle()) == "2 3 4 5 6")
+	-- The Mac brings the large turn in, and the phone reads on past it.
+	local shared = card("MANY", { prompt = "Turn 7", started = NOW - 100, text = LONG },
+		{ session = "s1", index = heavy, pages = setmetatable({ tail = {} }, { __index = pages }), wanted = {}, ran = true })
+	shared.draw()
+	shared.settle()
+	local function told_by(client: number, top: number, height: number, width: number)
+		local _, again = V.scrolled(shared.ui, shared.agent, { top = top, content = { h = height }, view = { h = HIGH, w = width } }, "x.card7." .. shared.body.p.key .. ".inner", client)
+		if again then shared.draw() end
+	end
+	told_by(1, 5000, 6500, 500)
+	told_by(5, 7000, 8500, 350)
+	told_by(1, 400, 6500, 500)
+	check("(the large turn came for both)", has(shared.settle(), "Reply 1"))
+	clock += 61000
+	told_by(5, 38500, 43500, 350)
+	check("reading on at the phone releases it too, by the phone's own height", numbers(shared.settle()) == "2 3 4 5 6")
+	check("and that drag counts as reading", shared.ui.history.cards[7].scrolled ~= nil and clock - shared.ui.history.cards[7].scrolled < 60000)
 
 	-- The previous page is large in bytes but short on screen. Code need
 	-- not wrap, so loading it must not look like a swipe back through it.
@@ -3093,6 +3110,22 @@ do
 	check("also over older turns, some time after Simul's own", came.ui.history.spots[7] == nil and came.ui.history.cards[7].client == 9)
 	tell(came, 9, 4600, 6000, 500)
 	check("which rest there about where they do on the other one", came.ui.history.spots[7] ~= nil and came.ui.history.cards[7].rest == 1000, tostring(came.ui.history.cards[7].rest))
+	-- One that comes just after a scroll of Simul's own did not see that one.
+	local soon = both()
+	V.greet(soon.ui, { MAC, PHONE }, function() end, true)
+	clock += 700
+	tell(soon, 9, 6420, 7620, 350)
+	check("the first drag on a phone that just came is a place", soon.ui.history.spots[7] ~= nil and soon.ui.history.spots[7].top == 6420)
+	-- A fold opens under the turn that a step went to.
+	local folds = both()
+	folds.act("hist-to", "7:3")
+	tell(folds, MAC, 900, 5000)
+	tell(folds, PHONE, 1500, 8000)
+	folds.act("hist-fold", "7:3.2w")
+	tell(folds, PHONE, 1501, 8500)
+	check("what opens under a step's turn leaves you at it on the phone", folds.ui.history.cards[7].at == 3 and folds.ui.history.spots[7].turn ~= nil)
+	tell(folds, MAC, 901, 5300)
+	check("and on the Mac", folds.ui.history.cards[7].at == 3)
 	-- The newest turn grows under both.
 	local grows = both()
 	tell(grows, PHONE, 6420, 8120)
@@ -3123,6 +3156,26 @@ do
 	tell(fresh, MAC, 900, 5000)
 	check("a client that comes after that gets one", greet(11) == true)
 	check("on the way to a place in the text they stand on every client", Fake.has_class(aimed, "is-aiming") and before(aimed) ~= nil and Fake.by_key(aimed, "step") == nil)
+	-- The one that made a step left before it told of it.
+	local gone = both()
+	gone.act("hist-to", "7:4")
+	local lines = {}
+	local function to_all(...) return V.greet(gone.ui, { ... }, function(list) for _, op in list do table.insert(lines, op[3]) end end, true) end
+	check("a step's own scroll goes first", to_all(9) == false)
+	clock += 2000
+	check("then a new client gets its line, also when nobody told of the step", to_all(9) == true and lines[1] == "line-down")
+	-- The very top of the text is a place too.
+	local first = both()
+	tell(first, MAC, 0, 6000)
+	local kept_key = first.body.p.key
+	local away = first.hands()
+	away.agent = nil
+	V.kept({ now = NOW, ui = first.ui, history = first.source }, first.agent, U.el("div", { key = "body", class = "x" }, {}))
+	V.after(away)
+	first.draw()
+	check("a card that you left at the top of its text comes back there", first.body.p.key == kept_key and Fake.has_class(first.body, "is-aiming") and before(first.body) ~= nil)
+	tell(first, MAC, 40, 6000)
+	check("until you scroll", not Fake.has_class(first.body, "is-aiming") and Fake.by_key(first.body, "step") ~= nil)
 	local plain = card("LEDGER", ledger, NONE)
 	plain.draw()
 	plain.settle()

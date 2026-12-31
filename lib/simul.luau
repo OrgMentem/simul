@@ -452,6 +452,12 @@ local function unheld(entry: Spell): Spell
 			(back :: any)[field] = (entry :: any)[field]
 		end
 		back.dismissed_at = entry.dismissed_at
+	elseif entry.woke then
+		for _, field in DISMISSAL do
+			(back :: any)[field] = nil
+		end
+		back.dismissed_at = nil
+		back.woke, back.woke_group = true, entry.woke_group
 	end
 	return back
 end
@@ -541,7 +547,8 @@ end
 --     A window that opens after a boot can poll before the host half has
 --     published any session. A plain idle spell then starts and holds the
 --     finished or dismissed one until the session is known: the same one
---     brings it back, another one drops it. On the user's Tern, 2026-11-16 12:49,
+--     brings it back, unless `/clear` emptied it; another one drops it, and so
+--     does a turn or a restart meanwhile. On the user's Tern, 2026-11-16 12:49,
 --     the window listed idle panes as exited for 2 to 3 s while the old
 --     daemon stopped, then idle under the new one. An omp that quits at a
 --     shell prompt leaves the list instead (sandbox, Tern 0.9.22), so a pane
@@ -651,7 +658,7 @@ function simul.track(
 			changed = true
 		elseif entry ~= nil and entry.state == "idle" and row.state == "idle" and entry.held ~= nil and session ~= nil then
 			local back: Spell
-			if session == entry.held.session and not entry.restarted then
+			if session == entry.held.session and empty == nil then
 				back = unheld(entry)
 				back.returned = true
 			else
@@ -1059,7 +1066,7 @@ function simul.finish(since: Since, pane: number, result: string, now: number): 
 		marked.result = result
 		-- A quick turn may leave the idle spell unchanged. Keep the
 		-- finish across a reload until the host catches up.
-		if turn and entry.state == "idle" then marked.guess_after = now end
+		if turn and entry.state == "idle" then marked.guess_after, marked.held = now, nil end
 		out[key] = marked
 	end
 	return out
@@ -1175,7 +1182,7 @@ function simul.settle_restarts(since: Since, restarts: Restarts, now: number, ke
 				out = table.clone(since)
 			end
 			local marked = table.clone(entry)
-			marked.restarted = true
+			marked.restarted, marked.held = true, nil
 			if mark.turn then
 				marked.turn = true
 				if mark.looked then

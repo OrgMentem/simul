@@ -366,6 +366,20 @@ do
 	check("and passes to no other session", step(boot(snoozed, {}), 9612, { omp_session = "b", turn_at = 850 }).dismissed == nil)
 	local put_away = step(simul.dismiss({ ["1"] = early }, 1)["1"], 9612, { omp_session = "a", turn_at = 899 })
 	check("what you dismiss meanwhile stays dismissed", put_away.dismissed == true and put_away.dismissed_at ~= nil and put_away.at == 900)
+	local slept = simul.dismiss({ ["1"] = boot(snoozed, {}) }, 1, nil, nil, true)
+	local woken = simul.wake(slept, 1)["1"]
+	for what, spell in { ["at once"] = woken, ["after a second exit"] = step(step(woken, 9603, { state = "exited" }), 9605, {}) } do
+		local up = step(spell, 9612, { omp_session = "a", turn_at = 899 })
+		check("what you wake meanwhile stays awake " .. what, up.at == 900 and up.dismissed == nil and up.snoozed == nil and up.dismissed_at == nil and up.woke == true)
+	end
+	local cleared = step(early, 9612, { omp_session = "a", cleared_at = 9600 })
+	check("a turn that /clear took away does not come back", cleared.from ~= "working" and cleared.alerted == nil and cleared.held == nil)
+	local restarted = simul.settle_restarts({ ["1"] = early }, { ["1"] = { began = 9600 } }, 9601, 120, 30)["1"]
+	restarted = step(step(restarted, 9603, { state = "exited" }), 9605, {})
+	check("nor does one from before a restart", step(restarted, 9612, { omp_session = "a" }).from ~= "working")
+	local failed = simul.dismiss({ ["1"] = early }, 1)
+	failed = step(simul.finish(failed, 1, "failed", (failed["1"].dismissed_at :: number) + 1)["1"], 9612, { omp_session = "a" })
+	check("a result that comes meanwhile stays", failed.result == "failed" and failed.dismissed == true and failed.held == nil)
 	-- A turn that ends before the session is known is the newer one.
 	local ended = simul.finish({ ["1"] = early }, 1, "done", 9601)["1"]
 	check("a turn that ends meanwhile replaces it", ended.at == 9601 and ended.from == "working" and ended.held == nil)

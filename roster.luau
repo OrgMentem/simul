@@ -5806,20 +5806,6 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if not later or C.open_pane(ui) == pane then reveal_reply(roster, agent) end
 		return
 	end
-	-- The card shows the role or the level you picked from the pick on. A
-	-- message that would start a turn before omp is on it, or whose cache this
-	-- roster still knows for the old model, waits. A command and code run beside
-	-- the model.
-	if mode == nil and answer == nil and submitted == nil and code == nil and not later and not C.is_command(wanted)
-		and require("./lib/role_switch").lags(agent, pane) then
-		if prompt ~= nil then
-			notice(roster, "Not sent: omp changes to the model you picked. Send it again in a moment")
-			return
-		end
-		hold()
-		draft.after_switch, draft.settle_at = true, tern.now() + C.TIME.feed_again_ms
-		return
-	end
 	-- Another program has no omp composer: a working one takes only a stop and
 	-- send.
 	if answer == nil and mode ~= nil and mode ~= "interrupt" and not Model.has_composer(agent) then
@@ -5870,6 +5856,24 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		if not Search.Focus.on_screen(roster, pane) then
 			notice(roster, (draft.armed :: { text: string, said: string }).said)
 		end
+		return
+	end
+	-- The card shows the role or the level you picked from the pick on. A
+	-- message that would start a turn before omp is on it, or whose cache this
+	-- roster still knows for the old model, waits. A command and code run beside
+	-- the model.
+	local to = if mode == nil and answer == nil and submitted == nil and code == nil and not later and not C.is_command(wanted)
+		then require("./lib/role_switch").pending(agent, pane) else nil
+	if to ~= nil then
+		if prompt ~= nil then
+			notice(roster, "Not sent: omp changes to the model you picked. Send it again in a moment")
+			return
+		end
+		-- This Send has answered the doubt above.
+		draft.doubt = nil
+		if draft.state == "unconfirmed" then draft.state, draft.detail = "draft", nil end
+		hold()
+		draft.after_switch, draft.settle_at = to, tern.now() + C.TIME.feed_again_ms
 		return
 	end
 	if #roster.outbox >= C.LIMIT.out_records then
@@ -6100,9 +6104,20 @@ send_stopped = function(roster: Roster): boolean
 				save_now(roster)
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
-				if draft.after_switch and require("./lib/role_switch").lags(agent, draft.pane) then
-					draft.settle_at = tern.now() + C.TIME.feed_again_ms
-					continue
+				if draft.after_switch ~= nil then
+					local RoleSwitch = require("./lib/role_switch")
+					local to = RoleSwitch.pending(agent, draft.pane)
+					if to ~= nil then
+						-- A later pick takes the message with it.
+						draft.after_switch, draft.settle_at = to, tern.now() + C.TIME.feed_again_ms
+						continue
+					elseif not RoleSwitch.on(agent, draft.after_switch) then
+						Reply.release(draft)
+						draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent is not on the model you picked", now
+						save_now(roster)
+						changed = true
+						continue
+					end
 				end
 				-- An image still being saved: the hold stays, "interrupt and
 				-- send" too.
@@ -6158,7 +6173,7 @@ send_stopped = function(roster: Roster): boolean
 				-- The text of "interrupt and send", or a command you typed
 				-- while the agent worked: the card stays with its agent.
 				-- A message that waited for a switch goes as any other.
-				local after_stop = draft.stopping == true or (draft.after_turn == true and draft.after_switch ~= true)
+				local after_stop = draft.stopping == true or (draft.after_turn == true and draft.after_switch == nil)
 				draft.stopping, draft.stop_at = nil, nil
 				changed = true
 				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source, after_stop, true, held)
@@ -7279,7 +7294,7 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 				-- field when the switch failed.
 				ended = function(why: string?)
 					local draft = roster.ui.drafts[tostring(pane)]
-					if why ~= nil and draft ~= nil and draft.after_switch then
+					if why ~= nil and draft ~= nil and draft.after_switch ~= nil then
 						Reply.release(draft)
 						draft.state, draft.detail, draft.failed_at = "failed", "Not sent. " .. why, os.time()
 						save_now(roster)

@@ -35,12 +35,16 @@ local function quota(): any return require("./quota") end
 function Bar.line(ctx: any, agent: any, node: any): any
 	local p = node.p
 	if p.label == nil then return node end
-	agent = RoleSwitch.shown(agent, agent.pane)
-	local model = ModelRole.identity(ctx.model_roles, agent.role_overrides, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, ctx.model_cycle)
+	local function named(a: any): string?
+		return ModelRole.identity(ctx.model_roles, a.role_overrides, a.current_model, a.model_role, a.effort, a.effort_configured, ctx.model_cycle)
+	end
+	local model = named(agent)
 	local size = if agent.context_total ~= nil and agent.context_total ~= "" then agent.context_total else nil
 	local plain = if model ~= nil and size ~= nil then model .. " · " .. size else model or size
 	p.label = p.label .. (if size ~= nil then " of " .. size else "")
 		.. (if p.total ~= nil and p.total ~= "" and p.total ~= plain then " · " .. p.total else "")
+	local picked = RoleSwitch.shown(agent, agent.pane)
+	if picked ~= agent then agent, model = picked, named(picked) end
 	-- The line says of the model only what the config does not; the tap area
 	-- still needs a word.
 	p.total = model or ModelRole.word(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle)
@@ -180,7 +184,7 @@ local function runs(ctx: any, agent: any): { any }
 	local ui = ctx.ui_root or ctx.ui
 	local kids: { any } = quota().rows(ui, agent)
 	if not Menus.takes_compact(agent) then return kids end
-	local moves = RoleSwitch.lags(agent, agent.pane)
+	local moves = RoleSwitch.pending(agent, agent.pane) ~= nil
 	agent = RoleSwitch.shown(agent, agent.pane)
 	local rows = roles(ctx, agent, moves)
 	if #rows > 0 then

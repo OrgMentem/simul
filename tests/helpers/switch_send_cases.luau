@@ -73,7 +73,7 @@ function Cases.run(R)
 	R.perform(r, "role-switch", PANE .. ":default")
 	check("a pick types omp's model-cycle key", count(r, "model-cycle") == 1)
 	send(r)
-	check("a message then waits in the field", count(r, "send") == 0 and draft(r).after_switch == true and draft(r).buf.text == TEXT)
+	check("a message then waits in the field", count(r, "send") == 0 and draft(r).after_switch ~= nil and draft(r).buf.text == TEXT)
 	R.stopped(r)
 	check("it does not go to the old model", count(r, "send") == 0)
 	send(r, "Yes")
@@ -101,6 +101,34 @@ function Cases.run(R)
 		and string.find(d.detail, "Could not confirm the role switch", 1, true) ~= nil, d.detail)
 	send(r)
 	check("and the next Send goes, on the model the card shows again", count(r, "send") == 1)
+
+	-- Another Simul block holds a message for the same agent.
+	r = start()
+	local other = R.init(H.cx, nil)
+	R.adopt(other, list(OPUS, "slow"), os.time())
+	other.ui.view = "agents"
+	R.select(other, PANE)
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(other)
+	check("a pick in one block holds a message in another", count(other, "send") == 0 and draft(other).after_switch ~= nil)
+	later(16000)
+	for _ = 1, 3 do H.clock += 1100; R.stopped(other) end
+	check("and its failure keeps that message too", count(other, "send") == 0 and draft(other).after_switch == nil and draft(other).state == "failed" and draft(other).buf.text == TEXT, draft(other).detail)
+
+	-- omp may have the text already: one Send asks, the next one waits for the model.
+	r = start()
+	send(r)
+	for _, rec in r.outbox do if rec.act == "send" then R.absorb(r, rec.id, { status = "unconfirmed", detail = "Delivery not confirmed", gen = "window", at = os.time() }) end end
+	r.outbox = {}
+	R.perform(r, "role-switch", PANE .. ":default")
+	TextEdit.set(draft(r).buf, "Another text.")
+	draft(r).state, draft(r).sent_text = "unconfirmed", "Another text."
+	R.send(r, PANE)
+	check("a text that may have arrived asks first, and holds nothing", draft(r).after_switch == nil and draft(r).armed ~= nil)
+	R.adopt(r, list(SONNET, "default"), os.time())
+	later(300)
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("and does not go by itself", count(r, "send") == 0, count(r, "send"))
 
 	r = start("working")
 	R.perform(r, "role-switch", PANE .. ":default")

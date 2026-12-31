@@ -76,7 +76,7 @@ do
 		return a.model_role .. " " .. ModelRole.name(a.current_model) .. ":" .. tostring(a.effort_configured)
 	end
 	local pick = begin(29)
-	check("no switch: the agent itself, not a copy", RoleSwitch.shown(listed, 29) == listed and not RoleSwitch.lags(listed, 29))
+	check("no switch: the agent itself, not a copy", RoleSwitch.shown(listed, 29) == listed and RoleSwitch.pending(listed, 29) == nil)
 	pick("smol")
 	check("a pick shows before omp has it", shows(29) == "smol zai-glm-5-3:auto" and listed.model_role == "slow", shows(29))
 	pick("default")
@@ -88,15 +88,20 @@ do
 	omp = { current_model = OPUS, model_role = "slow", effort_configured = "max", omp_session = "s" }
 	tick()
 	check("it ends once, with nothing to say", table.concat(ended, " ") == "done" and #notes == 0 and not busy(29))
-	check("a list that shows the pick ends the wait", not RoleSwitch.lags(listed, 29))
+	check("a list that shows the pick ends the wait", RoleSwitch.pending(listed, 29) == nil)
 
 	pick = begin(28)
 	pick("smol")
 	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s" }
 	tick()
-	check("a list behind omp still shows the pick", not busy(28) and RoleSwitch.lags(listed, 28) and shows(28) == "smol zai-glm-5-3:auto", shows(28))
+	check("a list behind omp still shows the pick", not busy(28) and RoleSwitch.pending(listed, 28) ~= nil and shows(28) == "smol zai-glm-5-3:auto", shows(28))
 	listed = omp
-	check("until it has it", not RoleSwitch.lags(listed, 28) and RoleSwitch.shown(listed, 28) == listed)
+	check("until it has it", RoleSwitch.pending(listed, 28) == nil and RoleSwitch.shown(listed, 28) == listed)
+
+	pick = begin(26)
+	pick("smol")
+	listed.omp_session = "t"
+	check("another session in the pane shows no pick of the last one", RoleSwitch.shown(listed, 26) == listed)
 
 	pick = begin(27)
 	pick("low", "low")

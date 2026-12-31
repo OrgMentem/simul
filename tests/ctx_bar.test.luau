@@ -135,11 +135,13 @@ end
 do
 	-- A switch on its way: omp has not taken the first press yet.
 	local RoleSwitch = require("../lib/role_switch")
-	local a = agent({ pane = 44 })
+	local a = agent({ pane = 44, effort = "xhigh", effort_configured = "auto" })
+	local before = line(a)
 	local _, _, act, layer = roster_of(a)
 	RoleSwitch.start(44, "default", { roles = ROLES, order = { "smol", "default", "slow", "plan" }, keys = require("../lib/omp_keys").DEFAULTS,
 		agent = function() return a end, press = function() return true end, refuse = function() end, now = function() return 0 end, after = function() end } :: any)
-	check("the context line names the pick at once", line(a).total == nil or string.find(line(a).total, "slow", 1, true) == nil, tostring(line(a).total))
+	check("the context line names the pick at once, with no level that the old model's auto chose", before.total == "slow · xhigh(auto)" and line(a).total == "auto", tostring(before.total) .. " | " .. tostring(line(a).total))
+	check("and what the agent holds stays as it was", line(a).label == before.label, line(a).label)
 	act("bar-open", "44:run")
 	local now_on = Fake.by_key(layer(), "role-default")
 	check("the panel has the tick on it, with the price of a new cache", Fake.has_class(now_on, "is-on") and not Fake.has_class(Fake.by_key(layer(), "role-slow"), "is-on")

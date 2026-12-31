@@ -2154,8 +2154,8 @@ export type Draft = {
 	waits_at: number?, -- epoch s a hold began to wait for another send of this draft
 	after_turn: boolean?,
 	-- `after_turn` waits for a role or level you picked instead of the turn's
-	-- end (lib/role_switch.luau).
-	after_switch: boolean?,
+	-- end: that pick (lib/role_switch.luau `Ahead`; not saved).
+	after_switch: any,
 	-- Where a text held for the turn's end or for "interrupt and send" came
 	-- from, so it counts as that when it goes (lib/send_counts.luau; not saved).
 	held_source: string?,

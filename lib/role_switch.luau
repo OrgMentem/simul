@@ -33,7 +33,7 @@ RoleSwitch.WAKE_S = 60
 RoleSwitch.MAX_PRESSES = 6
 RoleSwitch.MAX_LEVEL_PRESSES = 9
 -- How long the pick still shows after the switch, for a list that lags.
-RoleSwitch.LAND_S = 10
+RoleSwitch.LAND_S = 15
 
 -- `step`: 1 when the chord goes forward through omp's cycle, -1 backward.
 export type Plan = { chord: string?, presses: number, why: string?, step: number? }
@@ -123,9 +123,10 @@ export type Deps = {
 	after: (ms: number, fn: () -> ()) -> (),
 }
 
--- What a pick leaves the session on. `level`: it was for the level alone.
+-- What a pick leaves the session on. `model`: nil when the role names none.
+-- `level`: the pick was for the level alone.
 -- `till`: the switch is done, and the list has until then (os.time) to show it.
-type Ahead = { model: string?, role: string?, effort: string?, configured: string?, level: boolean, session: string?, till: number? }
+export type Ahead = { model: string?, role: string?, effort: string?, configured: string?, level: boolean, session: string?, till: number? }
 
 -- The switch on its way in each pane, with the pick that runs after it.
 local running: { [number]: { next: (() -> ())? } } = {}
@@ -145,29 +146,31 @@ function RoleSwitch.busy(pane: number): boolean
 	return running[pane] ~= nil
 end
 
--- The pick that `agent`, as the list has it, does not show yet.
-local function pending(agent: any, pane: number): Ahead?
+-- Whether `agent` is where the pick `to` leaves it.
+function RoleSwitch.on(agent: any, to: Ahead): boolean
+	return (to.model == nil or agent.current_model == to.model) and (agent.model_role == nil or agent.model_role == to.role)
+		and (not to.level or agent.effort_configured == to.configured)
+end
+
+-- The pick that `agent`, as the list has it, does not show yet. Another
+-- session in the pane has none.
+function RoleSwitch.pending(agent: any, pane: number): Ahead?
 	local to = ahead[pane]
-	if to ~= nil and to.till ~= nil and (os.time() > to.till or agent.omp_session ~= to.session
-		or (agent.current_model == to.model and agent.model_role == to.role and (not to.level or agent.effort_configured == to.configured))) then
+	if to == nil or (to.session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= to.session) then return nil end
+	if to.till ~= nil and (os.time() > to.till or RoleSwitch.on(agent, to)) then
 		ahead[pane] = nil
 		return nil
 	end
 	return to
 end
 
--- Whether the list still has the model or the level from before a pick.
-function RoleSwitch.lags(agent: any, pane: number): boolean
-	return pending(agent, pane) ~= nil
-end
-
 -- `agent` as the card shows it: on the role and level you picked, from the
 -- pick on. A switch that ends before its target takes that back.
 function RoleSwitch.shown(agent: any, pane: number): any
-	local to = pending(agent, pane)
+	local to = RoleSwitch.pending(agent, pane)
 	if to == nil then return agent end
 	local out = table.clone(agent)
-	out.current_model, out.model_role, out.cycle_role = to.model, to.role, nil
+	out.current_model, out.model_role, out.cycle_role = to.model or agent.current_model, to.role, nil
 	out.effort, out.effort_configured = to.effort, to.configured
 	return out
 end
@@ -222,11 +225,15 @@ local function goal(agent: any, target: string, deps: Deps): Ahead
 		local selector = roles[target]
 		if type(selector) == "string" then
 			to.model, level = ModelRole.split(selector)
+		else
+			to.model = nil
 		end
 		to.role = target
 		level = level or RoleSwitch.passed(roles, agent.omp_keys or deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
 	end
-	if level ~= nil and level ~= to.configured then to.effort, to.configured = level, level end
+	level = level or to.configured
+	-- The level that auto chose is the old model's.
+	if level ~= to.configured or to.model ~= agent.current_model then to.effort, to.configured = level, level end
 	return to
 end
 

@@ -2457,6 +2457,13 @@ do
 		local slow = step(step(other, 9700, { omp_session = "b", turn_at = turn_at }), 9703, { omp_session = "b", turn_at = 9604.2 })
 		check("however late", slow.at == 9605 and slow.result == "failed")
 	end
+	-- The Mac slept between the reply and the event of the turn's end.
+	local asleep = simul.finish({ ["1"] = returned }, 1, "failed", 9900)["1"]
+	asleep = step(asleep, 9903, { omp_session = "b", turn_at = 9604.2 })
+	check("a turn's end recorded late keeps the turn", asleep.from == "working" and asleep.result == "failed" and asleep.session == "b")
+	local hidden = simul.dismiss({ ["1"] = step(short, 9606, { omp_session = "b", turn_at = 850 }) }, 1, nil, nil, true)["1"]
+	check("/clear from before a hidden turn keeps it", step(hidden, 9609, { omp_session = "b", cleared_at = 9600 }).held ~= nil)
+	check("/clear after it ends it", step(hidden, 9609, { omp_session = "b", cleared_at = 9608 }).held == nil)
 	-- A long exit before its reply is read.
 	local away = step(step(short, 9606, { omp_session = "b" }), 9610, { state = "exited" })
 	local home = step(away, 20000, { omp_session = "b", turn_at = 9604.2 })

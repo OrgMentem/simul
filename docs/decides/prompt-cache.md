@@ -160,12 +160,30 @@ misses.
 On a context that stands on an earlier summary, **Snapcompact** draws the
 summary's text and the turns since as images, and keeps about 32% (44% on
 omp's local summary). An OpenAI server summary has no text to draw, so Simul
-estimates 49% there. omp refuses a result that does not shrink the context,
-so it never grows it. At or under omp's 64K target, the row shows no size,
-because no run that small was measured, and **Shake** drops only output that
-omp marks as unused. **Snapcompact instead**, after omp's idle summary, is
+estimates 49% there. Only OpenAI's own models can read that summary: see
+[After a switch of model](#after-a-switch-of-model). omp refuses a result
+that does not shrink the context, so it never grows it. At or under omp's
+64K target, the row shows no size, because no run that small was measured,
+and **Shake** drops only output that omp marks as unused. **Snapcompact instead**, after omp's idle summary, is
 different: it restores the full context first, so it can be larger than the
 summary.
+
+### After a switch of model
+
+Only the provider that wrote an OpenAI server summary can read it. When you
+switch such a session to another provider's model, for example from GPT to
+Claude, omp sends that model the original turns instead. A context of 98K on
+GPT can be more than 600K on Claude.
+
+- Before the switch, the **Model** panel shows the price on the other model
+  with **≥**: the context there is at least as large as now, and Simul cannot
+  tell how much larger.
+- After the switch, the context line and the sheet show the real size. A note
+  in the sheet says that the model cannot read the summary.
+- A switch back uses the summary again. The **Model** panel then shows **≤**
+  for models of that provider, and does not mark them **too small**.
+- After Snapcompact on the other model, the conversation shows only the size
+  that it left. omp's count before it is the one on the first model.
 
 ### Which summary Simul runs
 

@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.512.5
+
+- Only OpenAI's models can read an OpenAI server summary. When you switch such a session to another provider, omp sends the original turns again, so the context can grow several times over. Simul now accounts for that:
+  - The **Model** panel shows the next send on such a model with **≥**, because the context there is at least as large as now. After the switch, the way back shows **≤** and is no longer marked **too small**.
+  - The compaction sheet says that the model cannot read the summary. It no longer shows the summary's sizes or offers to keep it.
+  - A Snapcompact after the switch shows only the size that it left, for example **Snapcompact · ≈187K after**. Before, it showed a size before it that did not count the original turns, so the context seemed to grow.
+- Restart omp in a running session to load this change there.
+
 ## Changes in 0.512.4
 
 - On a phone, a long reply uses more of the field's width. With an image from the inbox waiting, the image stands over the send arrow, and the text is up to 47% wider. The text also starts closer to the **×**.

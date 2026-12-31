@@ -546,7 +546,12 @@ type CompactionInfo = {
 	id: string; method: "remote" | "snapcompact" | "soft" | "handoff" | null;
 	reason: CompactionReason | null; at: number | null; before: number | null; after: number | null;
 	goals: string[]; cover: number | null; user_since: number; undo: "ok" | "none";
+	// The only provider that can read it: an OpenAI summary is an opaque payload.
+	// omp sends the models of any other provider the turns it replaced.
+	reader: string | null;
 };
+// The model APIs that can replay such a payload, as omp's own check has them.
+const PAYLOAD_APIS = { "openai-responses": true, "azure-openai-responses": true, "openai-codex-responses": true };
 const TOK_RE = /(?:[A-Za-z_][A-Za-z0-9_]*[_./-][A-Za-z0-9_./-]+|[A-Za-z]+[A-Z][a-z][A-Za-z0-9]*|\b[0-9a-f]{7,40}\b|\b\d{3,}\b|#\d+)/g;
 function reasonOf(value: unknown): CompactionReason | null {
 	return value === "idle" || value === "threshold" || value === "overflow" || value === "manual" ? value : null;
@@ -4759,7 +4764,8 @@ class Feed {
 			const method = entry.method;
 			cached = { id, method: method === "remote" || method === "snapcompact" || method === "soft" || method === "handoff" ? method : null,
 				reason, at, before: num(entry.tokensBefore),
-				goals: summaryGoals(summary), cover: summaryCover(branch, index, summary) };
+				goals: summaryGoals(summary), cover: summaryCover(branch, index, summary),
+				reader: bounded(str(obj(obj(entry.preserveData)?.openaiRemoteCompaction)?.provider)) };
 			this.compactionCache.set(key, cached);
 		}
 		let userSince = 0;
@@ -5079,6 +5085,15 @@ class Feed {
 		this.#contextBad = bad;
 		if (changed) this.#contextDirty = true;
 		return changed;
+	}
+
+	// FEED.md `compaction.unread`: the session's model cannot read it.
+	#unread(reader: string | null): boolean {
+		if (reader === null) return false;
+		try {
+			const model = obj(this.ctx.model), provider = str(model?.provider), api = str(model?.api);
+			return provider !== null && (provider !== reader || (api !== null && !Object.hasOwn(PAYLOAD_APIS, api)));
+		} catch { return false; }
 	}
 
 	// The live model, compared with the one seen last: a switch after the last
@@ -5585,7 +5600,7 @@ class Feed {
 				: null,
 			written_at: round3(this.writtenAt),
 			context: this.#context,
-			compaction: this.compacted,
+			compaction: this.compacted === null ? null : { ...this.compacted, unread: this.#unread(this.compacted.reader) },
 			idle_compaction: this.#idleCompaction(spotlight),
 			roles: ROLES,
 			role_overrides: OVERRIDES,

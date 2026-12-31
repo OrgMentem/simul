@@ -1483,6 +1483,15 @@ do
 	check("its compactions stand where they were, its lines keep their form", keys(body) == "p-prompt reply1 after c2.5 text c2.7" and has(Fake.by_key(body, "after"), "After a background job result"), keys(body))
 	check("the newest turn shows each method and projection only where known",
 		has(Fake.by_key(body, "c2.5"), "Snapcompact · 182K → ≈23K tokens") and has(Fake.by_key(body, "c2.7"), "Compacted · ≈900 after"))
+	local function sized(method: string, before: number, after: number): any
+		for _, unit in units do
+			if unit.id == "c1" then unit.method, unit.tokens, unit.after = method, before, after end
+		end
+		return Fake.by_key(c.draw(), "c2.5")
+	end
+	check("a Snapcompact larger than its count before shows no count before", has(sized("snapcompact", 97692, 186854), "Snapcompact · ≈187K after"))
+	check("a summary can grow a small context", has(sized("remote", 30000, 47000), "30K → ≈47K tokens"))
+	body = (sized("snapcompact", 182000, 23000) and c.draw())
 	check("each has its rewind", Fake.act(Fake.by_key(Fake.by_key(body, "after"), "rw")) == "hist-rewind=7:2:4" and Fake.act(Fake.by_key(Fake.by_key(body, "c2.5"), "rw")) == "hist-rewind=7:2:5")
 	body = c.act("hist-rewind", "7:2:5")
 	check("a cut there takes the reply after it, not the one before", c.ui.sheet.to == "x1" and c.ui.sheet.mine == false and Fake.has_class(Fake.by_key(body, "text"), "is-goes")

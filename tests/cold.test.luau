@@ -12,6 +12,15 @@ for _, change in { { "method", "soft" }, { "reason", "manual" }, { "undo", "none
 	check("summary excludes " .. change[1], Cold.summary(c) == nil)
 end
 check("bad goals fail closed", Cold.compaction({ id = "x", at = 1, user_since = 0, undo = "ok", goals = { string.rep("a", 161) } }) == nil)
+do
+	local c = table.clone(summary) :: any
+	c.reader, c.unread = "openai-codex", true
+	check("a summary that the model cannot read is none to keep or undo", Cold.summary(c) == nil and Cold.compaction(c).unread == true)
+	check("a switch of model alone changes the key", Cold.compaction_key(Cold.compaction(c)) ~= Cold.compaction_key((function() c.unread = false; return Cold.compaction(c) end)()))
+	check("read by its own provider it is one again", Cold.summary(c) ~= nil and (Cold.summary(c) :: any).reader == "openai-codex")
+	check("a Snapcompact larger than its count before has no count before", Cold.before("snapcompact", 97692, 186854) == nil
+		and Cold.before("snapcompact", 182000, 23000) == 182000 and Cold.before("remote", 30000, 47000) == 30000 and Cold.before("snapcompact", nil, 5) == nil)
+end
 local unknown = table.clone(summary); unknown.cover = nil; unknown.before = nil
 check("nullable signal and token count survive", Cold.compaction(unknown) ~= nil and Cold.compaction(unknown).cover == nil)
 check("all summary facts affect the change key", Cold.compaction_key(summary) ~= Cold.compaction_key(unknown))

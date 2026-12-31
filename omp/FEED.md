@@ -474,6 +474,8 @@ messages and `/collab` guest prompts. Heartbeats do not reparse the summary or r
 | `compaction.cover` | N? | Fraction of distinct identifiers, paths, numbers of at least three digits, hashes and `#N` tokens from the last 20 user/assistant messages before this entry that appear in the summary. Includes tool-call arguments and narration blocks (`narration: true`), but not tool results or other thinking. An empty token set gives `1`. |
 | `compaction.user_since` | N | Number of user messages after the entry on the active branch, including synthetic and agent-attributed user messages and `/collab` guest prompts. |
 | `compaction.undo` | S | `ok` only when `user_since` is zero and the compaction's parent entry still exists; otherwise `none`. |
+| `compaction.reader` | S? | The one provider whose models can read this compaction: an OpenAI summary is an opaque payload. `null` when every model can. |
+| `compaction.unread` | B | Whether the session's model cannot read it. omp then sends that model the turns the summary replaced, so `context.tokens` counts those and `before` and `after` do not describe the context. It changes with the model. |
 
 Coverage uses `TOK_RE` from `prototype/cold/bench5.py`. The writer caches goals
 and coverage by session and compaction id. A later user message changes only

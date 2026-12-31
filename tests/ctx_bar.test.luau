@@ -53,6 +53,13 @@ do
 	check("a role on its configured model still has a word to tap", line(agent({ model_role = "default", current_model = ROLES.default, effort_configured = "auto", effort = "auto" })).total ~= nil)
 	local cold = line(agent({ cache = { tone = "cold", ttl = 3600, deadline = NOW - 60 }, compaction = { id = "m", method = "snapcompact", reason = "manual", at = NOW - 60, before = 900000, after = 410000, goals = {}, user_since = 0, undo = "none" } }))
 	check("a cache note goes left and leaves the model", string.find(cold.label, "41% of 1M · ", 1, true) ~= nil and cold.total == "slow", tostring(cold.total))
+	local function ran(extra: { [string]: any }): string
+		local c: any = { id = "m", method = "snapcompact", reason = "manual", at = NOW - 60, before = 97692, after = 186854, goals = {}, user_since = 0, undo = "none" }
+		for k, v in extra do c[k] = v end
+		return line(agent({ compaction = c })).label
+	end
+	check("a Snapcompact of turns that its count before left out shows only what it left", string.find(ran({}), "snapcompact 187K", 1, true) ~= nil and string.find(ran({}), "→", 1, true) == nil, ran({}))
+	check("a summary that the model cannot read does not name its sizes", string.find(ran({ method = "remote", before = 232000, after = 46000, reader = "openai-codex", unread = true }), "46K", 1, true) == nil)
 	local bare = line(agent({ context = false }))
 	check("no share known: the line stays as it is", bare.label == nil and bare.role ~= "ar.context.bar")
 end
@@ -120,6 +127,23 @@ do
 	check("an effort too", Fake.has_class(Fake.by_key(layer(), "level-high"), "is-want"))
 	roster.ui.role_refused = { pane = 4, text = "omp did not switch", at = NOW, seen = "" }
 	check("a switch that stops says why and ends the wait", string.find(texts(layer()), "omp did not switch", 1, true) ~= nil and not Fake.has_class(Fake.by_key(layer(), "level-high"), "is-want"))
+end
+
+do
+	-- An OpenAI summary: another provider's model gets the original turns.
+	local gpt = "openai-codex/gpt-6.1-terra"
+	local c = { id = "r", method = "remote", reason = "threshold", at = NOW - 60, before = 232000, after = 46000, goals = {}, user_since = 2, undo = "none", reader = "openai-codex" }
+	local function cost(root: any, role: string): string return Fake.text(Fake.by_key(Fake.by_key(root, "role-" .. role), "c")) end
+	local _, _, act, layer = roster_of(agent({ context_tokens = 98000, context = 0.2, model_role = "smol", current_model = gpt, model_key = gpt, compaction = c }))
+	act("bar-open", "4:run")
+	check("a model that cannot read the summary costs at least the price on this size", cost(layer(), "slow") == "≥$0.78" and cost(layer(), "smol") == "$0", cost(layer(), "slow") .. " " .. cost(layer(), "smol"))
+	local back = table.clone(c) :: any
+	back.unread = true
+	local _, _, act2, layer2 = roster_of(agent({ context_tokens = 623000, context = 0.62, compaction = back }))
+	act2("bar-open", "4:run")
+	local root = layer2()
+	check("the summary's own provider is a way back, though the turns do not fit its window", acts(root)["role-switch=4:smol"] ~= nil and cost(root, "smol") == "≤$0.62", cost(root, "smol"))
+	check("another that cannot read it either pays for the size as it is", cost(root, "default") == "$2.49" and cost(root, "plan") == "too small", cost(root, "default") .. " " .. cost(root, "plan"))
 end
 
 do

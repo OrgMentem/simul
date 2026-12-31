@@ -730,9 +730,11 @@ function V.line(ctx: any, agent: any): any
 	-- A compaction that was not omp's idle one, before the next prompt.
 	local c = agent.compaction
 	local ran: string? = nil
-	if c ~= nil and c.reason ~= "idle" and c.user_since == 0 and c.before ~= nil and c.after ~= nil then
-		ran = COMPACT_GLYPH .. " " .. (if c.method ~= nil then METHODS[c.method] or c.method else "compaction") .. " "
-			.. Cold.short(c.before) .. "→" .. Cold.short(c.after)
+	local sizes = ""
+	if c ~= nil and c.reason ~= "idle" and c.user_since == 0 and c.after ~= nil and not c.unread then
+		local before = Cold.before(c.method, c.before, c.after)
+		sizes = (if before ~= nil then Cold.short(before) .. "→" else "") .. Cold.short(c.after)
+		ran = COMPACT_GLYPH .. " " .. (if c.method ~= nil then METHODS[c.method] or c.method else "compaction") .. " " .. sizes
 	end
 	local f = facts(ctx, agent)
 	if f ~= nil and warns(ctx, agent, f) then
@@ -763,7 +765,7 @@ function V.line(ctx: any, agent: any): any
 	if ran ~= nil then
 		node.p.role = "ar.context.model" .. neutral
 		node.p.total = ran
-		node.p.title = "Compacted " .. Cold.short(c.before) .. " → " .. Cold.short(c.after) .. " tokens; no prompt since"
+		node.p.title = "Compacted: " .. sizes .. " tokens; no prompt since"
 		return node
 	end
 	local cache = agent.cache

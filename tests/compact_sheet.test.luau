@@ -144,6 +144,16 @@ do
 end
 
 do
+	local lost = { id = "o1", method = "remote", reason = "threshold", at = NOW - 60, before = 232000, after = 46000, goals = {}, user_since = 0, undo = "ok", reader = "openai-codex", unread = true }
+	for _, mode in { "now", "send" } do
+		local shown = text(drawn(agent({ cache = { tone = "cold", ttl = 3600, deadline = NOW - 60 }, context_tokens = 623000, compaction = lost }), mode, true))
+		check(mode .. ": a summary that the model cannot read explains the size, and gives none of its own",
+			string.find(shown, "This model cannot read the last summary, so omp sends it the original turns", 1, true) ~= nil
+				and string.find(shown, "omp summarised it", 1, true) == nil and string.find(shown, "623K", 1, true) ~= nil, shown)
+	end
+end
+
+do
 	-- Compact context: the verdict, its button, and the rows a model can run.
 	local a = agent({ cache = COLD })
 	local closed, roster = drawn(a, "now")

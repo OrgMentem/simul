@@ -5045,6 +5045,24 @@ echo '{"session":1,"tab":2,"block":21}'
 	assert.equal(record(coldFeed().context).tokens, 23000);
 	assert.equal(appended.filter(e => e.customType !== "tern-radar-lineage" && e.customType !== "simul-answered").length, 0,
 		"metadata never writes a session entry");
+	// An OpenAI summary is an opaque payload: only its provider's models read it.
+	resetCold([...pre, remote]);
+	assert.deepEqual([record(coldFeed().compaction).reader, record(coldFeed().compaction).unread], [null, false], "every model reads a summary in text");
+	const readable = (model: unknown): unknown => {
+		Object.assign(coldCtx, { model });
+		for (const interval of [...intervals.values()].filter(t => t.ms === 60000)) interval.callback();
+		return record(coldFeed().compaction).unread;
+	};
+	const before = coldCtx.model;
+	resetCold([...pre, { ...remote, id: "opaque", preserveData: { openaiRemoteCompaction: { provider: "openai-codex", replacementHistory: [] } } }]);
+	assert.equal(record(coldFeed().compaction).reader, "openai-codex");
+	assert.equal(readable({ provider: "openai-codex", id: "gpt", api: "openai-codex-responses" }), false);
+	assert.equal(readable({ provider: "anthropic", id: "opus", api: "anthropic-messages" }), true, "a switch of model alone changes it");
+	assert.equal(readable({ provider: "openai-codex", id: "chat", api: "openai-completions" }), true, "the provider's other API cannot replay it");
+	assert.equal(readable({ provider: "openai-codex", id: "gpt", api: "openai-codex-responses" }), false, "and back");
+	assert.equal(readable(undefined), false, "no model known: no claim");
+	readable(before);
+	console.log("ok   writer: a compaction names the only provider that can read it, and whether the model can");
 	// Legacy reason inference, missing fields, empty token sets and recent-window bounds.
 	resetCold([{ type: "message", id: "plain", timestamp: new Date().toISOString(), message: { role: "user", content: "hello" } },
 		{ type: "compaction", id: "unknown", parentId: "plain", timestamp: new Date().toISOString(), summary: "## Goal\n- Not numbered.\n## Done\n1. Excluded." }]);

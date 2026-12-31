@@ -136,11 +136,18 @@ local function roles(ctx: any, agent: any, want: string?): { any }
 	local now_on = ModelRole.current(own, agent.current_model, agent.model_role, ctx.model_cycle)
 	local levels = OmpKeys.typeable(OmpKeys.read(agent.omp_keys or ctx.omp_keys).thinking) ~= nil
 	local models = if type(f.d.catalog) == "table" and type(f.d.catalog.models) == "table" then f.d.catalog.models else {}
+	-- An OpenAI summary only its own provider can read. A model of another one
+	-- gets the original turns, so a switch across that line changes the size:
+	-- the current one is then a floor, or a ceiling on the way back.
+	local c = Cold.compaction(agent.compaction)
+	local reader, unread = if c ~= nil then c.reader else nil, c ~= nil and c.unread == true
 	local rows: { any } = {}
 	for _, role in (ModelRole.cycle(own, nil, nil, ctx.model_cycle)) do
 		local selector = own[role]
 		local key, on = Cold.model_key(selector) or "", role == now_on
 		local model = models[key]
+		local reads = reader ~= nil and string.match(key, "^[^/]+") == reader
+		local bound = if on or reader == nil or reads ~= unread then "" elseif unread then "≤" else "≥"
 		local cost: number? = nil
 		if on and f.warm then
 			cost = Estimate.of("none", f.est).send
@@ -148,7 +155,7 @@ local function roles(ctx: any, agent: any, want: string?): { any }
 			local rate = Estimate.miss(model, key, f.tokens, if string.match(key, "^anthropic/") then f.est.ttl else nil)
 			cost = if rate ~= nil then rate * f.tokens else nil
 		end
-		local small = not on and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
+		local small = not on and bound ~= "≤" and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
 		local gap = on and levels and RoleSwitch.level_gap(own, role, agent.effort_configured) ~= nil
 		local act: string? = if gap then "role-level=" elseif on or small or string.match(selector, "^[%w%._:/%-]+$") == nil then nil else "role-switch="
 		local left, tone = quota().left(string.match(key, "^[^/]+"))
@@ -156,13 +163,16 @@ local function roles(ctx: any, agent: any, want: string?): { any }
 		local waits = want == "role-" .. role
 		table.insert(rows, U.el("button", { key = "role-" .. role, disabled = act == nil and not on,
 			class = "cxp-row" .. (if on then " is-on" else "") .. (if small then " is-off" else ""),
-			title = if gap then "Put back " .. role .. "'s effort" else name, attrs = { ["aria-pressed"] = tostring(on) },
+			title = if gap then "Put back " .. role .. "'s effort"
+				elseif bound == "≥" then name .. " · cannot read the last summary, so omp sends it the original turns"
+				elseif bound == "≤" then name .. " · reads the last summary, so its context is smaller"
+				else name, attrs = { ["aria-pressed"] = tostring(on) },
 			actions = if act ~= nil then { click = act .. pane .. ":" .. role } else nil }, {
 			U.div("cxp-tick", if waits then { U.wait_spinner("Switches") } elseif on then { U.icon("check") } else {}, "i"),
 			U.text("cxp-name", role, "r"),
 			U.text("cxp-sub", string.gsub(name, "^claude%-", "") .. (if level ~= nil and string.find(name, ":", 1, true) == nil then ":" .. level else ""), "m"),
 			U.text("cxp-left is-" .. (tone or "none"), if left ~= nil and not small then left .. "%" else "", "q"),
-			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then Cold.money(cost) else "–", "c"),
+			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then bound .. Cold.money(cost) else "–", "c"),
 		}))
 	end
 	return rows

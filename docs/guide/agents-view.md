@@ -217,6 +217,8 @@ Below them:
   next send costs. Click or tap a role to switch this session to it.
 - The prompt cache belongs to one model. After a switch, the next send reads the whole context
   again, and the price includes that. **–** means that Simul knows no price.
+- **≥** and **≤** mean that the switch also changes the size of the context, because only one of the two
+  models can read [the last summary](../decides/prompt-cache.md#after-a-switch-of-model).
 - **too small** means that the context does not fit the model's window.
 - **All models…** opens omp's `/model` in the agent's pane.
 - The last row sets the thinking level.

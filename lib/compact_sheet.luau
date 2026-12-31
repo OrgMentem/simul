@@ -211,7 +211,7 @@ local function facts(ctx: any, agent: any): Facts?
 		else provider == "anthropic" or provider == "openai" or codex
 	local ui = ctx.ui_root or ctx.ui
 	local c = Cold.compaction(agent.compaction)
-	local standing = if c ~= nil and c.method ~= nil and SUMMARISED[c.method] and c.before ~= nil and c.after ~= nil then c else nil
+	local standing = if c ~= nil and c.method ~= nil and SUMMARISED[c.method] and (c.unread or (c.before ~= nil and c.after ~= nil)) then c else nil
 	return {
 		agent = agent, tokens = tokens, sized = sized ~= nil, window = window, warm = warm, cold = cold,
 		left = if warm then (deadline :: number) - now else nil, key = key,
@@ -320,6 +320,7 @@ local function shake_row(f: Facts): Row
 end
 
 local function summarised(c: Cold.Compaction): string
+	if c.unread then return "This model cannot read the last summary, so omp sends it the original turns" end
 	return "omp summarised it: " .. Cold.short(c.before) .. " → " .. Cold.short(c.after)
 end
 

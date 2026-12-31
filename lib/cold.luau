@@ -17,6 +17,9 @@ Cold.UNCOMPACT_FULL = UNCOMPACT .. " full"
 export type Compaction = {
 	id: string, method: string?, reason: string?, at: number,
 	before: number?, after: number?, goals: { string }, cover: number?, user_since: number, undo: string,
+	-- The one provider that can read an OpenAI summary, and whether the
+	-- session's model cannot: omp sends it the original turns instead.
+	reader: string?, unread: boolean?,
 }
 -- The feed's `restore`: what the last context restore did to the summary `from`.
 -- `refused` means snapcompact did not run and the full context stays restored.
@@ -43,6 +46,14 @@ local function finite(n: any): boolean
 	return type(n) == "number" and n == n and n >= 0 and n < math.huge
 end
 
+-- omp's count before a compaction, where it counted what the method replaced.
+-- omp refuses a Snapcompact that is not smaller than its source. A larger
+-- `after` means that `before` is the last model's count on an OpenAI summary
+-- which the next model cannot read, so omp drew the original turns.
+function Cold.before(method: string?, before: number?, after: number?): number?
+	return if method == "snapcompact" and before ~= nil and after ~= nil and after > before then nil else before
+end
+
 function Cold.compaction(v: any): Compaction?
 	if type(v) ~= "table" or type(v.id) ~= "string" or v.id == "" or #v.id > 256
 		or not finite(v.at) or not finite(v.user_since) or v.user_since % 1 ~= 0
@@ -53,24 +64,28 @@ function Cold.compaction(v: any): Compaction?
 		if type(goal) ~= "string" or (utf8.len(goal) or math.huge) > 160 then return nil end
 		table.insert(goals, goal)
 	end
+	local method = if type(v.method) == "string" then v.method else nil
+	local after = if finite(v.after) then v.after else nil
 	return {
-		id = v.id, method = if type(v.method) == "string" then v.method else nil,
+		id = v.id, method = method,
 		reason = if type(v.reason) == "string" then v.reason else nil, at = v.at,
-		before = if finite(v.before) then v.before else nil, after = if finite(v.after) then v.after else nil,
+		before = Cold.before(method, if finite(v.before) then v.before else nil, after), after = after,
 		goals = goals, cover = if finite(v.cover) and v.cover <= 1 then v.cover else nil,
 		user_since = v.user_since, undo = v.undo,
+		reader = if type(v.reader) == "string" and v.reader ~= "" and #v.reader <= 256 then v.reader else nil,
+		unread = if v.unread == true then true else nil,
 	}
 end
 
 function Cold.summary(v: any): Compaction?
 	local c = Cold.compaction(v)
-	return if c ~= nil and c.method == "remote" and c.reason == "idle" and c.undo == "ok" and c.user_since == 0 then c else nil
+	return if c ~= nil and c.method == "remote" and c.reason == "idle" and c.undo == "ok" and c.user_since == 0 and not c.unread then c else nil
 end
 
 function Cold.compaction_key(v: Compaction?): string
 	if v == nil then return "" end
 	return table.concat({ v.id, v.method or "", v.reason or "", tostring(v.at), tostring(v.before), tostring(v.after),
-		tostring(v.cover), tostring(v.user_since), v.undo, table.concat(v.goals, "\n") }, "\1")
+		tostring(v.cover), tostring(v.user_since), v.undo, v.reader or "", tostring(v.unread), table.concat(v.goals, "\n") }, "\1")
 end
 
 function Cold.restore(v: any): Restore?

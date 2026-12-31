@@ -225,15 +225,19 @@ function Cases.run(R)
 	RoleSwitch.LEAVING_S = 60
 	later(16000)
 
-	r = start()
-	R.perform(r, "role-switch", PANE .. ":default")
-	send(r)
-	draft(r).buf.text = "/new"
-	R.adopt(r, list(SONNET, "default"), os.time())
-	later(300)
-	for _ = 1, 4 do H.clock += 1100; R.stopped(r) end
-	check("a waiting text that you change into a command waits for a new Send", count(r, "send") == 0 and draft(r).after_switch == nil and draft(r).buf.text == "/new"
-		and string.find(draft(r).detail, "command now", 1, true) ~= nil, draft(r).detail)
+	for name, text in { typed = "/new", pasted = Pastes.ICON .. "#1 " } do
+		H.files["/tmp/simul/paste.md"] = "/btw what is left?"
+		r = start()
+		R.perform(r, "role-switch", PANE .. ":default")
+		send(r)
+		draft(r).buf.text = text
+		if name == "pasted" then draft(r).buf.pastes = { { path = "/tmp/simul/paste.md", lines = 1, chars = 18, head = "/btw", mode = "inline" } } end
+		R.adopt(r, list(SONNET, "default"), os.time())
+		later(300)
+		for _ = 1, 4 do H.clock += 1100; R.stopped(r) end
+		check("a waiting text that you change into a " .. name .. " command waits for a new Send", count(r, "send") == 0 and draft(r).after_switch == nil and draft(r).buf.text == text
+			and string.find(draft(r).detail or "", "command now", 1, true) ~= nil, draft(r).detail)
+	end
 
 	-- The waiting text becomes a shell command: it needs a Send of its own.
 	r = start()

@@ -655,8 +655,9 @@ function simul.track(
 		-- before this spell began may miss the turn that just ended.
 		local empty = if row.state == "idle" and not row.guessed then row.cleared_at else nil
 		local emptied = empty ~= nil and (last == nil or (last.state == "idle" and not last.empty
-			and (if last.from ~= nil or last.alerted or last.turn then empty >= last.at + TURN_UNSEEN
-				else not last.dismissed or (last.held ~= nil and last.held.before ~= nil and empty >= last.held.at + TURN_UNSEEN))))
+			and (if last.held ~= nil and last.held.before ~= nil then empty >= last.held.at + TURN_UNSEEN
+				elseif last.from ~= nil or last.alerted or last.turn then empty >= last.at + TURN_UNSEEN
+				else not last.dismissed)))
 		-- The entry, when its working or waiting state can be another one than
 		-- the pane's now, and since when a window waits for the feed to tell.
 		local doubt: Spell?, unsure: number? = nil, nil

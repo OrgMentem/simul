@@ -2462,7 +2462,12 @@ do
 	asleep = step(asleep, 9903, { omp_session = "b", turn_at = 9604.2 })
 	check("a turn's end recorded late keeps the turn", asleep.from == "working" and asleep.result == "failed" and asleep.session == "b")
 	local hidden = simul.dismiss({ ["1"] = step(short, 9606, { omp_session = "b", turn_at = 850 }) }, 1, nil, nil, true)["1"]
-	check("/clear from before a hidden turn keeps it", step(hidden, 9609, { omp_session = "b", cleared_at = 9600 }).held ~= nil)
+	for what, spell in { ["a snoozed card"] = hidden, ["a plain card"] = step(short, 9606, { omp_session = "b", turn_at = 850 }) } do
+		local old = step(spell, 9609, { omp_session = "b", cleared_at = 9600 })
+		local real = step(old, 9612, { omp_session = "b", turn_at = 9604.2 })
+		check("/clear from before a turn hidden on " .. what .. " keeps it", old.held ~= nil and real.at == 9605 and real.result == "failed")
+		check("/clear after it ends it on " .. what, step(spell, 9609, { omp_session = "b", cleared_at = 9608 }).held == nil)
+	end
 	local cleared = step(hidden, 9609, { omp_session = "b", cleared_at = 9608 })
 	check("/clear after it ends it and the snooze", cleared.held == nil and cleared.dismissed == nil and cleared.snoozed == nil and cleared.session == "b")
 	-- A long exit before its reply is read.

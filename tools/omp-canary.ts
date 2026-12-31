@@ -60,7 +60,8 @@ Scenarios:
      cancel: Esc hands its keys to the composer, and a second Esc stops the
      turn, which ends the ask with "Ask input was cancelled". Only the
      card that omp draws in Tern has the Cancel that gives ASK_CANCELLED.
-  8  omp/simul-feed.ts has no session_before_compact handler (no omp run)
+  8  omp/simul-feed.ts and omp/questions.ts have no session_before_compact
+     handler (no omp run)
   9  omp/turns.ts's copies OMP_USER_INTERRUPT and ASK_CANCELLED equal
      lib/omp_words.luau USER_INTERRUPT and ASK_CANCELLED (no omp run)
 
@@ -441,16 +442,16 @@ async function build(prompt: string, what: string) {
 async function main() {
 	console.log(`omp canary: ${OMP}\nextension: ${EXTENSION}\nfolder: ${TMP}`);
 
-	await scenario(8, "speculation guard", { "8": "omp/simul-feed.ts registers no session_before_compact handler" }, async check => {
+	await scenario(8, "speculation guard", { "8": "omp/simul-feed.ts and omp/questions.ts register no session_before_compact handler" }, async check => {
 		// Any handler of that event turns off omp's speculative compaction for
 		// the whole session (omp 19.5.1 session-maintenance.ts). The transpiler
 		// drops comments, which name the event to warn against it.
-		const source = fs.readFileSync(EXTENSION, "utf8");
-		const code = new Bun.Transpiler({ loader: "ts" }).transformSync(source);
-		const hits = code.split("\n").filter(line => line.includes("session_before_compact"));
+		const transpiler = new Bun.Transpiler({ loader: "ts" });
+		const sources = [EXTENSION, path.join(ROOT, "omp", "questions.ts")].map(file => fs.readFileSync(file, "utf8"));
+		const hits = sources.flatMap(source => transpiler.transformSync(source).split("\n")).filter(line => line.includes("session_before_compact"));
 		check("8", hits.length === 0, hits.length
 			? `code names it:\n${hits.slice(0, 3).map(l => `| ${l.trim().slice(0, 150)}`).join("\n")}`
-			: `no code names it (comments name it ${source.split("session_before_compact").length - 1} times)`);
+			: `no code names it (comments name it ${sources.join("\n").split("session_before_compact").length - 1} times)`);
 	});
 
 	await scenario(9, "TypeScript copies of omp's words", {

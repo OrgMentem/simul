@@ -45,7 +45,7 @@ cat > "$out/lib/folder_move.luau" <<'LUA'
 return { bun_args = function(_script: string, _args: { string }): { string } return { "/bin/sh", "-c", "exit 1" } end }
 LUA
 for module in remote_service remote_mail remote_spheres membership spheres_file spheres ojson trim once mount_fs inspect transcript_reader deadline history_run omp_binary; do cp "$root/lib/$module.luau" "$out/lib/"; done
-cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/history.ts" "$root/omp/install.sh" "$out/omp/"
+cp "$root/omp/simul-feed.ts" "$root/omp/turns.ts" "$root/omp/questions.ts" "$root/omp/history.ts" "$root/omp/install.sh" "$out/omp/"
 cp "$root/tools/omp-agent-dir.sh" "$root/tools/spheres-write.sh" "$out/tools/"
 # Keep the file list with the installer. A folder copied by hand can lose
 # just one dependency or contain a mix of the previous and current versions.

@@ -5,7 +5,9 @@
 // Contract: omp/FEED.md (schema 1). Every field there is written here; change
 // both together and bump SCHEMA when a field changes meaning.
 //
-// Feed lifecycle handlers catch errors and defer disk IO to managed timers.
+// Feed lifecycle handlers catch errors and defer disk IO to managed timers. One
+// file does not wait: the record of omp's questions (questions.ts) must be there
+// before omp shows its dialog.
 // The `simul_message` tool and bash guard await Tern CLI calls; the guard fails open.
 // Messages travel through the receiver's inbox folder, never as keystrokes.
 //   * `message_update` is not observed: everything comes from `message_end`;
@@ -18,6 +20,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
 import { Database } from "bun:sqlite";
+import { Hub, load } from "./questions.ts";
 // What the history reader (history.ts) reads the same way.
 import {
 	addKind, answerRows, ASK_CANCELLED, callItem, clip, compactionMethod, compactionTitle, editOf, endsTurn, ENVELOPE, entryAt, FULL_CHARS, fullOf, guestOf,
@@ -41,6 +44,12 @@ const INBOX_VERSION = 2; // the feed's `inbox`: this writer takes messages from 
 const SPAWN_INBOX = path.join(INBOX_DIR, ".spawn"); // a spawned omp's first prompt waits here, named by its spawn id
 // What Simul keeps for messages between hosts (FEED.md §10.1, lib/remote_mail.luau).
 const REMOTE_DIR = path.join(FEED_DIR, "remote");
+// omp's questions as data (FEED.md §4.18): one record for each omp process, and
+// how a paste that holds an answer to one begins and ends.
+const QUESTIONS_DIR = path.join(FEED_DIR, "questions");
+const QUESTIONS_OWN = path.join(QUESTIONS_DIR, `${process.pid}.json`);
+const ANSWER_PASTE = "\x1b[200~simul-answer:";
+const PASTE_END = "\x1b[201~";
 const INBOX_POLL_MS = 250;
 const INBOX_MAX_BYTES = 1 << 20;
 // Submission receipts (FEED.md §4.11).
@@ -248,7 +257,11 @@ interface FeedCtx {
 		notify(message: string, type?: "info" | "warning" | "error"): void;
 		getEditorText?(): string;
 		setEditorText?(text: string): void;
+		// Raw input before omp's focused view: each key, and each paste with its brackets. Returns the listener's end.
+		onTerminalInput?(handler: (data: string) => { consume?: boolean } | undefined): () => void;
 	};
+	// omp 19.6: answers an open tool approval as its dialog would; false when the call does not take the answer.
+	resolveToolApproval?(approvalId: string, answer: unknown): boolean;
 	navigateTree?(targetId: string, options: { summarize: boolean }): Promise<{ cancelled: boolean }>;
 	compact?(options: { mode: "snapcompact" }): Promise<void>;
 	getAsyncJobSnapshot?(): unknown;
@@ -2476,6 +2489,8 @@ function subRuns(row: SubRow, at: number): void {
 
 let MAIN: Feed | undefined;
 let swept = false;
+// What omp asks (FEED.md §4.18): the main feed writes its record and passes the answers on.
+const hub = new Hub();
 
 // omp's settings and keys that Simul used to poll (FEED.md §4.9),
 // as this omp holds them. omp watches its config folders and reloads within
@@ -3035,6 +3050,107 @@ class Feed {
 		this.#startAbort = undefined;
 	}
 
+	// omp's questions (FEED.md §4.18). `#recorded`: this process has a record.
+	#recorded = false;
+	#recordLate = true; // the last write failed, or none was tried
+	#recordSession: string | null = null;
+	#recordListens = false;
+	#listening = false;
+	// The ids of the sessions in which omp keeps the listener: that of the last
+	// session event, and the one that omp left then, to which a resume that fails goes back.
+	#heardIn: (string | null)[] = [];
+	#unlisten: (() => void)[] = [];
+
+	// Puts this feed behind the hub: each change of a question goes into the
+	// record at once and into the feed. omp must wait for the promise, or a dialog
+	// of its first turn opens before the hub stands behind it. Without a TUI that
+	// lets an extension hear a paste, nobody could answer: no record then.
+	host(): Promise<void> | undefined {
+		hub.adopt();
+		hub.changed = () => {
+			if (this.closed) return;
+			this.writeQuestions();
+			this.setState();
+			this.dirty();
+		};
+		hub.resolver = () => {
+			const { ctx } = this;
+			return typeof ctx.resolveToolApproval === "function" ? (approvalId, answer) => ctx.resolveToolApproval?.(approvalId, answer) === true : undefined;
+		};
+		hub.folder = () => str(this.ctx.cwd) ?? undefined;
+		if (this.ctx.mode !== "tui" || typeof this.ctx.ui?.onTerminalInput !== "function") return undefined;
+		this.#recorded = true;
+		this.listenForAnswers();
+		this.heardHere();
+		this.writeQuestions();
+		return load(this.version).then(seams => {
+			if (this.closed) return;
+			hub.wrap(seams);
+			this.writeQuestions();
+		}).catch(err => report(this.pi, "questions", err));
+	}
+
+	// Hears the pastes that hold an answer. omp ends the listeners of a session
+	// that it leaves, just before `session_switch`, so that event adds one again.
+	// The older ones stay until `close`: omp takes them up again when a resume fails.
+	listenForAnswers(): void {
+		if (!this.#recorded) return;
+		this.#listening = false;
+		try {
+			const stop = this.ctx.ui?.onTerminalInput?.(data => {
+				// This runs for each key.
+				if (!data.startsWith(ANSWER_PASTE)) return undefined;
+				try {
+					hub.receive(data.slice(ANSWER_PASTE.length, data.endsWith(PASTE_END) ? -PASTE_END.length : undefined));
+				} catch (err) {
+					report(this.pi, "answer", err);
+				}
+				// Also a bad one: it must not land in the composer or in an open form.
+				return { consume: true };
+			});
+			if (stop === undefined) return;
+			this.#unlisten.push(stop);
+			this.#listening = true;
+		} catch (err) {
+			report(this.pi, "answer listener", err);
+		}
+	}
+
+	// A session event names the running session, and the file (`<time>_<id>.jsonl`)
+	// of the one that omp left. That one counts only when the listener was on there.
+	heardHere(left: string | null = null): void {
+		this.#heardIn = [str(this.ctx.sessionManager?.getSessionId?.()), ...this.#heardIn.filter(id => id !== null && left?.endsWith(`_${id}.jsonl`) === true)];
+	}
+
+	// Whether a paste into the pane reaches the listener now. `/new` ends the
+	// listeners long before its event, which never comes when a step between fails.
+	#hears(): boolean {
+		return this.#listening && !hub.away && this.#heardIn.includes(str(this.ctx.sessionManager?.getSessionId?.()));
+	}
+
+	// No lock, unlike the feed: this process alone writes its record.
+	writeQuestions(): void {
+		if (!this.#recorded) return;
+		const folderDue = this.#recordLate;
+		this.#recordLate = true;
+		this.#recordSession = str(this.ctx.sessionManager?.getSessionFile?.());
+		this.#recordListens = this.#hears();
+		let staged: Staged | undefined;
+		try {
+			// The folder can be gone since the last write.
+			if (folderDue) fs.mkdirSync(QUESTIONS_DIR, { recursive: true, mode: 0o700 });
+			staged = stageFile(QUESTIONS_OWN, hub.record({
+				v: 1, pid: process.pid, pane: ternPane(), session: this.#recordSession, seam: hub.seam, listening: this.#recordListens,
+				note: "The person answers these. Simul sends an answer when they press a button on its card. An agent sends none.",
+			}));
+			fs.renameSync(staged.temp, staged.target);
+			this.#recordLate = false;
+		} catch (err) {
+			if (staged) removeQuietly(staged.temp);
+			report(this.pi, "questions record", err);
+		}
+	}
+
 	// Whether Simul can say which session a text is for (FEED.md §4.17).
 	guarded = false;
 
@@ -3091,6 +3207,10 @@ class Feed {
 			} catch (err) {
 				report(this.pi, "compaction and side runs", err);
 			}
+			// A record that could not be written (a full disk) would keep a question that has ended.
+			// omp moves a session to another folder, and goes back to the old one when a resume
+			// fails, with no event: a sender compares the record's session.
+			if (this.#recordLate || str(this.ctx.sessionManager?.getSessionFile?.()) !== this.#recordSession || this.#hears() !== this.#recordListens) this.writeQuestions();
 			callback();
 		}, INBOX_POLL_MS);
 	}
@@ -3712,11 +3832,22 @@ class Feed {
 	// State -------------------------------------------------------------------
 
 	setState(): void {
-		const next = this.waits.size > 0 ? "waiting-for-input" : this.agentActive ? "working" : "idle";
+		const next = this.waits.size > 0 || hub.state.open.size > 0 ? "waiting-for-input" : this.agentActive ? "working" : "idle";
 		if (next !== this.stateName) {
 			this.stateName = next;
 			this.stateSince = nowS();
 		}
+	}
+
+	// What omp waits for, oldest first: this feed's own waits, whose keys can be
+	// long, and the hub's open questions under the ids of their record. The hub's
+	// are no part of `waits`: a dialog of another extension outlives a turn and a reload.
+	#openWaits(): (Wait & { id: string })[] {
+		const open = Array.from(this.waits, ([key, wait]) => ({ ...wait, id: createHash("sha256").update(key).digest("hex").slice(0, 12) }));
+		for (const { question } of hub.state.open.values()) {
+			open.push({ kind: question.kind === "approval" ? "approval" : "ask", label: line(question.title, LIMIT.question) || "waiting for user input", since: question.at, id: question.id });
+		}
+		return open.sort((a, b) => a.since - b.since);
 	}
 
 	addWait(key: string, wait: Wait): void {
@@ -5051,12 +5182,23 @@ class Feed {
 	retire(): Publication | undefined {
 		const written = this.#written;
 		this.#written = undefined;
-		this.close();
+		this.close(true);
 		return written;
 	}
 
-	close(): void {
+	// `reload`: another binding of this process follows.
+	close(reload = false): void {
 		this.closed = true;
+		// omp removes no listener at a reload (omp 19.9.1): the old one would answer for the old hub.
+		for (const stop of this.#unlisten.splice(0)) {
+			try {
+				stop();
+			} catch {}
+		}
+		this.#listening = false;
+		// The questions outlive a reload, and so does their record. Until the next binding hears pastes, it says that nobody does.
+		if (reload) this.writeQuestions();
+		else if (this.#recorded) removeQuietly(QUESTIONS_OWN);
 		this.#cancelStart();
 		for (const timer of [this.#timer, this.#outlineTimer, this.#heartbeat, this.#jobTimer, this.#watchTimer, this.#inboxTimer]) {
 			if (timer === undefined) continue;
@@ -5512,7 +5654,7 @@ class Feed {
 	// the heartbeat).
 	#body(sessionId: string, sessionFile: string | null): string {
 		const now = nowS();
-		const waits = [...this.waits.values()];
+		const waits = this.#openWaits();
 		const wait = waits.length > 0 ? waits[waits.length - 1] : null;
 		const lastTool = this.tools.length > 0 ? this.tools[this.tools.length - 1] : null;
 		const cache = this.cache;
@@ -5534,7 +5676,7 @@ class Feed {
 			forked_copy: forked.copy,
 			pid: process.pid,
 			// The Tern pane this omp runs in; null outside Tern (FEED.md `pane`).
-			pane: /^[0-9]+$/.test(process.env.TERN_PANE ?? "") ? Number(process.env.TERN_PANE) : null,
+			pane: ternPane(),
 			omp_version: bounded(this.version, 64),
 			bound_at: round3(this.boundAt),
 			reset_at: this.#resetAt,
@@ -5546,9 +5688,8 @@ class Feed {
 			state: this.stateName,
 			sphere_policy: spherePolicy,
 			state_since: round3(this.stateSince),
-			// `ids`: each open wait, oldest first (omp's own id can be long).
-			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since), ids: [...this.waits.keys()].slice(0, LIMIT.waits)
-				.map(key => createHash("sha256").update(key).digest("hex").slice(0, 12)) } : null,
+			// `ids`: each open wait, oldest first.
+			wait: wait ? { kind: wait.kind, label: wait.label, since: round3(wait.since), ids: waits.slice(0, LIMIT.waits).map(each => each.id) } : null,
 			compacting: this.compacting,
 			retrying: this.retrying,
 			sends: this.#retiredSends.size === 0 ? this.#sends : this.#sends.filter(send => !this.#retiredSends.has(send)),
@@ -5804,6 +5945,12 @@ type FeedDoc = {
 
 let dirReady = false;
 
+// The Tern pane this omp runs in; null outside Tern.
+function ternPane(): number | null {
+	const pane = process.env.TERN_PANE ?? "";
+	return /^[0-9]+$/.test(pane) ? Number(pane) : null;
+}
+
 // As in history.ts, SQLite holds a kernel lock, not a lease to reclaim on
 // crash. One empty file covers the folder; only final renames and ownership
 // checks run inside it, never the body write or recursive history removal.
@@ -6013,6 +6160,13 @@ async function sweep(): Promise<void> {
 		for (const name of await fs.promises.readdir(EXPECT_DIR)) {
 			const pid = num(Number(name));
 			if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(path.join(EXPECT_DIR, name), { recursive: true, force: true }).catch(() => {});
+		}
+	} catch {}
+	// The questions of an omp that is gone (FEED.md §4.18).
+	try {
+		for (const name of await fs.promises.readdir(QUESTIONS_DIR)) {
+			const pid = num(Number(/^(\d+)\.json$/.exec(name)?.[1]));
+			if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(path.join(QUESTIONS_DIR, name), { force: true }).catch(() => {});
 		}
 	} catch {}
 	// An inbox folder goes when its session has no feed file and nothing
@@ -6596,6 +6750,8 @@ export default function simulFeed(pi: FeedApi) {
 	// session of a process whose main session writes one, or neither.
 	let role: "main" | "sub" | "off" | undefined;
 	let feed: Feed | undefined;
+	// Ends when the hub stands behind omp's dialogs.
+	let hosted: Promise<void> | undefined;
 	let subRow: SubRow | undefined;
 	// The outer call that made this tool call, when a session tool runs it from
 	// inside another call: an eval cell (`tool.simul_spawn(…)`) or a `bash` tool
@@ -6684,6 +6840,7 @@ export default function simulFeed(pi: FeedApi) {
 				} catch (err) { if (obj(err)?.code !== "ENOENT") report(pi, "first prompt", err); }
 			}
 		}
+		hosted = feed.host();
 		feed.agentActive = ctx.isIdle?.() === false;
 		feed.setState();
 		feed.start();
@@ -6799,8 +6956,9 @@ export default function simulFeed(pi: FeedApi) {
 				nameAgain(ctx, true);
 				const start = startWith;
 				startWith = null;
-				if (start === null || feed === undefined || feed.closed || !canStart(ctx)) return;
-				return feed.chooseStart(start, spherePolicyBridge());
+				if (start === null || feed === undefined || feed.closed || !canStart(ctx)) return hosted;
+				const chosen = feed.chooseStart(start, spherePolicyBridge());
+				return hosted === undefined ? chosen : Promise.all([hosted, chosen]).then(() => {});
 			}
 			if (inSub(ctx)) return (async () => {
 				const active = await pi.getActiveTools?.();
@@ -6840,18 +6998,26 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	on("session_before_switch", switchBegins);
 	on("session_before_branch", switchBegins);
-	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false) => {
+	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false, left: unknown = undefined) => {
 		switching?.end();
 		switching = undefined;
 		nameAgain(ctx, true);
 		f.resetSession(jobsKept);
+		f.heardHere(str(left));
+		// omp can drop an approval without a report when it replaces the session (omp 19.9.1).
+		hub.closeApprovals();
+		f.writeQuestions();
 		f.agentActive = ctx?.isIdle?.() === false;
 		f.setState();
 		f.outlineDirty();
 	};
 	// A whole-session fork, and a resume of the file already open, cancel no job.
-	main("session_switch", (f, event, ctx) => resession(f, ctx, event.reason === "fork"
-		|| (event.reason === "resume" && event.previousSessionFile === ctx?.sessionManager?.getSessionFile?.())));
+	main("session_switch", (f, event, ctx) => {
+		// A fork keeps omp's listeners.
+		if (event.reason !== "fork") f.listenForAnswers();
+		resession(f, ctx, event.reason === "fork"
+			|| (event.reason === "resume" && event.previousSessionFile === ctx?.sessionManager?.getSessionFile?.()), event.previousSessionFile);
+	});
 	main("session_clear", (f, _event, ctx) => resession(f, ctx));
 	main("session_branch", (f, _event, ctx) => resession(f, ctx));
 	// The entry a tree move goes to (omp's `preparation.targetId`); the
@@ -7104,9 +7270,9 @@ export default function simulFeed(pi: FeedApi) {
 		if (event.success === false && event.finalError === "Retry cancelled") f.retryCancelled = true;
 	});
 
-	on("session_shutdown", () => {
+	on("session_shutdown", event => {
 		if (role === "main" && feed !== undefined) {
-			feed.close();
+			feed.close(event.reason === "reload");
 			if (MAIN === feed) MAIN = undefined;
 		} else if (role === "sub") {
 			sub((row, at) => {
@@ -7147,7 +7313,8 @@ export default function simulFeed(pi: FeedApi) {
 			if (!willContinue) {
 				feed.agentActive = false;
 				feed.dropWaits("ask");
-				feed.dropWaits("approval");
+				// An approval with omp's own id gets its report, also one from a cell that outlives the turn.
+				hub.closeApprovals(true);
 				void sendReport(feed, ctx);
 			}
 			feed.setState();
@@ -7725,7 +7892,11 @@ export default function simulFeed(pi: FeedApi) {
 			nameAgain(ctx, false);
 			if (event.toolName === "ask") {
 				feed.writeAsk(event.toolCallId, event.args);
-				feed.addWait(`ask:${String(event.toolCallId ?? "")}`, {
+				// Where the hub stands behind the ask's dialog, that question is the
+				// wait. A second one would end at another moment, and the end of one
+				// wait ends the dismissal of the card.
+				const html = typeof event.args === "string" || str(obj(event.args)?.html) !== null;
+				if (!hub.seam.includes(html ? "showFormDialog" : "showAskDialog")) feed.addWait(`ask:${String(event.toolCallId ?? "")}`, {
 					kind: "ask",
 					label: dialogOf(event.args)?.question ?? "waiting for user input",
 					since: at,
@@ -7784,16 +7955,8 @@ export default function simulFeed(pi: FeedApi) {
 		feed.dirty();
 	});
 
-	main("tool_approval_requested", (f, event) => {
-		f.addWait(`approval:${String(event.toolCallId ?? "")}`, {
-			kind: "approval",
-			label: line(str(event.reason) ?? `${str(event.toolName) ?? "Tool"} approval`, LIMIT.question),
-			since: nowS(),
-		});
-	});
-	main("tool_approval_resolved", (f, event) => {
-		f.dropWait(`approval:${String(event.toolCallId ?? "")}`);
-	});
+	main("tool_approval_requested", (_f, event) => hub.approval(event));
+	main("tool_approval_resolved", (_f, event) => hub.resolved(event));
 
 	main("plan_review_requested", (f, event) => {
 		f.addWait(`plan:${String(event.reviewId ?? "")}`, {

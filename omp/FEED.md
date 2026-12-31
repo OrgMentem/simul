@@ -13,7 +13,7 @@ a reader needs nothing from the TypeScript.
 | --- | --- |
 | Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
-| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). The folder `history/<session_id>/` holds the conversation that `omp/history.ts` writes for the open card. It goes with the other files of its session: when the writer removes them, and when an omp starts and finds it with no feed file. The folder `expect/` holds what Simul says before it types a text (§4.17). |
+| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). The folder `history/<session_id>/` holds the conversation that `omp/history.ts` writes for the open card. It goes with the other files of its session: when the writer removes them, and when an omp starts and finds it with no feed file. The folder `expect/` holds what Simul says before it types a text (§4.17). The folder `questions/` holds what omp asks at its pane, one file for each omp process (§4.18). |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and keep the facts already taken on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
 | Created | Within 250 ms after omp binds the session (`session_start`) or finishes a pending start-model choice (§9.1). omp writes no transcript at bind, so the feed closes the "fresh omp has no file" gap (O10). |
@@ -129,10 +129,10 @@ value it stands in for.
 
 | Key | Type | Meaning | Hook | Replaces |
 | --- | --- | --- | --- | --- |
-| `state` | S | `"working"`, `"idle"` or `"waiting-for-input"`. Waiting wins over working: an open `ask`, a tool approval prompt or a plan review. An ask from an `eval` cell sets no wait: `state` stays `working` and only `ask_file` shows it. Working: between `agent_start` and an `agent_end` without `willContinue`. | `agent_start`, `agent_end`, `tool_execution_start/end` (ask), `tool_approval_requested/resolved`, `plan_review_requested/resolved` | Tern's `agent_state` stays the card's source; this is a cross-check, the only state for panes Tern does not report, and it overrides a Tern `working` that omp never started (`Feed.settle`) |
+| `state` | S | `"working"`, `"idle"` or `"waiting-for-input"`. Waiting wins over working: an open `ask`, a tool approval prompt, a plan review, or any other open question of §4.18, also one from an `eval` cell. Without that record (an older writer or omp), an ask from an `eval` cell sets no wait: `state` stays `working` and only `ask_file` shows it. Working: between `agent_start` and an `agent_end` without `willContinue`. | `agent_start`, `agent_end`, `tool_execution_start/end` (ask), `tool_approval_requested/resolved`, `plan_review_requested/resolved`, omp's dialogs (§4.18) | Tern's `agent_state` stays the card's source; this is a cross-check, the only state for panes Tern does not report, and it overrides a Tern `working` that omp never started (`Feed.settle`) |
 | `sphere_policy` | object | `{ state: S, reason?: S, restart?: [{ item: S, spheres: [S] }] }`: the session's sphere policy. See below. | every write | — |
 | `state_since` | T | When `state` last changed. | same | — |
-| `wait` | object? | The newest open wait: `{ kind: "ask" \| "approval" \| "plan_review", label: S, since: T, ids?: S[] }`. `label`: the ask's first question (≤ 600), or `waiting for user input` for an ask with no `questions` list (an HTML form); the approval reason, else `<tool> approval`; the plan title, else `plan review`. `ids`: one short id for each open wait, oldest first, at most 8; an id stays the same until that wait ends (all questions of one ask have one). Older writers omit it. | same | A dismissal of the card ends when one of the waits it covered is over and another is open (`simul.waits_on`) |
+| `wait` | object? | The newest open wait: `{ kind: "ask" \| "approval" \| "plan_review", label: S, since: T, ids?: S[] }`. A question of §4.18 sets one of kind `approval` for an approval, else `ask`. `label`: the ask's first question (≤ 600), or `waiting for user input` for an ask with no `questions` list (an HTML form); the approval reason, else `<tool> approval`; the plan title, else `plan review`. `ids`: one short id for each open wait, oldest first, at most 8; an id stays the same until that wait ends (all questions of one ask have one). A question of §4.18 has the `id` of its record here. Older writers omit it. | same | A dismissal of the card ends when one of the waits it covered is over and another is open (`simul.waits_on`) |
 | `compacting` | B | An automatic compaction runs. | `auto_compaction_start/end`, `session_compact` | — |
 | `retrying` | B | omp waits to retry a failed request. | `auto_retry_start/end` | — |
 | `run` | object | The agent loop: `{ started_at: T?, ended_at: T?, will_continue: B }`. `will_continue`: the last `agent_end` had a continuation scheduled. | `agent_start`, `agent_end` | — |
@@ -723,6 +723,11 @@ knows an `eval` cell's ask by the cell's call (`cell`). The transcript is
 still read while an ask is open: the text the agent wrote before the form
 and the masked answers come only from there.
 
+A card of this machine takes the form from omp's record (§4.18), so this file
+is for the readers that have no such question: the card of an agent on another
+host, of an omp whose extension writes no record, and of a form that the
+record marks `pane_only` or that is larger than the card draws.
+
 ### 4.11 Receipts of submissions
 
 `sends` is an array of at most 16 receipts, oldest first. Each receipt has
@@ -1028,6 +1033,216 @@ tangent's composer). Two limits: omp runs its input events in order, so your nex
 Enter waits behind a held text; and a file for a text that omp took before the
 event stays until its `until`, so the same words typed in the pane in that
 time, after a change of the session, are refused with no card to tell.
+
+### 4.18 omp's questions (omp/questions.ts)
+
+omp owns a question. The extension gives it out as data with an id of its own,
+takes one whole answer for that id, and says what became of each answer. omp's
+own dialog stays open beside it: the first answer wins and closes the other
+side. Only the main session of a TUI omp does this.
+
+The extension stands behind the methods of omp's dialog controller, so a
+question from the `ask` tool, an `eval` cell, omp itself, an MCP server or
+another extension gets the same record. Tool approvals come from omp's event
+`tool_approval_requested`. Not recorded: a dialog that omp marks as opened by
+you, omp's console, a screen that another extension draws, and the plan
+review (§4.2 has its wait).
+
+On the card of an agent of this machine, a recorded `form` or `approval`
+without `pane_only` comes before what Simul reads from omp's drawing. For the
+other kinds, for a form larger than the card draws, for an omp without a
+record and for an agent on another host (§10 does not carry the record), Simul
+still reads the drawing.
+
+**The record.** All times are epoch seconds.
+
+| Item | Value |
+| --- | --- |
+| File | `<feed folder>/questions/<pid>.json` (mode 0600, temp file and `rename` as §1). The key is the process, because two omps can run one session. It is written before omp shows the dialog, and again at each change. A failed write is tried again. |
+| `v` | N: `1`. |
+| `pid`, `pane` | N, and N or `null`, as in §4.1. |
+| `session` | S or `null`: omp's session file. When omp changes it with no event (a moved session, a resume that fails), the record follows within 250 ms. |
+| `seam` | S[]: the methods of omp's dialog controller that the extension reached, such as `showFormDialog`. A dialog of a method that is missing here has no record. |
+| `listening` | B: a paste into the pane reaches the extension. `false` during a reload of the extension, until the new code listens; while omp lends its terminal to another program, such as your editor; and while omp runs a session whose start it did not report (below). |
+| `note` | S: tells an agent that reads the file that the questions are for the person. |
+| `questions` | object[]: the open questions, oldest first (below). |
+| `ended` | object[]: the last 64 questions that ended, oldest first: `{ id: S, by: "card" \| "pane" \| "omp", how: "answered" \| "cancelled" \| "declined" \| "timeout" \| "closed" \| "failed", msg?: S, pane?: S[], replaced?: S[], fault?: S, at: T }`. |
+| `refused` | object[]: the last 64 refused answers, oldest first: `{ msg?: S, id?: S, why: S, fields?: { "<index>": S }, at: T }`. `msg` is absent when the answer had no valid one, `id` when it had none. |
+
+**A question** has `id` (exactly 16 hex characters, new for each question,
+never used again, and the same string as in `wait.ids`, §4.2), `at` (T, when it
+opened), `kind`, `title` (S), `timeout` (N?, the length of omp's time limit in
+milliseconds, not the moment it ends) and `pane_only` (S?). With `pane_only`
+the extension takes no answer for it. The record is never over 1 MiB: before
+that, the newest questions lose their `rest` (`rest_chars` stays), and then
+become `pane_only: "size"`. The other fields depend on the kind:
+
+| `kind` | Its fields | Its answer |
+| --- | --- | --- |
+| `form` | `declinable: B`, `sections: [{ title: Span[], blocks: Block[] }]`, `fields: Field[]`, `cards: Card[]` (below) | the state of the whole form (below), `"cancel"`, or `"decline"` when `declinable` |
+| `select` | `options: [{ label: S, description?: S }]`, `initial?: N` (the index of the option omp starts on) | `{ on: N }` or `"cancel"` |
+| `confirm` | `message: S` | `true`, `false` or `"cancel"` |
+| `input` | `placeholder: S?` | `{ text: S }` or `"cancel"` |
+| `editor` | `text: S?`, what it starts with | `{ text: S }` or `"cancel"` |
+| `questions` | `questions`: the list of omp's `askDialog`, each with `id`, `question`, `options` and `multi` | `{ answers: [{ on: N[], other?: S, note?: { option?: N, text: S } }] }`, one for each question, `"chat"` or `"cancel"` |
+| `approval` | `tool: S`, `text: S`, `rest?: S`, `rest_chars?: N`, `masked?: true`, `session?: S`, `grants?: [{ scope: "folder" \| "target", label: S, alwaysLabel: S }]` (below) | `{ approve: "once", seen: S }`, `{ approve: "session", seen: S }`, `{ approve: "folder" \| "target", always: B, seen: S }` or `{ deny: true }`; no `"cancel"` |
+
+All indexes in the record and in an answer count from 0.
+
+| `pane_only` | Why the pane alone can answer |
+| --- | --- |
+| `"password"` | The form has a password field, or the input is secret. No field and no value of such a form is in the record. |
+| `"size"` | The question is over 64 KiB, or the whole record would pass 1 MiB. The record has its kind and title. |
+| `"search"` | omp's search list, which fetches its options as you type. |
+| `"unreadable"` | omp gave the dialog in a shape that the extension does not know, or omp's form reader is missing, or omp is older than 19.7, where a note on an option that is not chosen fails the whole answer. |
+| `"host"` | omp takes no extension's answer for this approval: a call with a provider's safety checks, one that `tools.restrictedFolders` stopped, or an omp that has no such answers. |
+
+**A form** is omp's own reading of the HTML (its `parseHtmlForm`), in document
+order:
+
+- `Span`: `{ text: S, style?: "code" | "strong" | "em" | "mark" }`. A `\n` in
+  `text` is a line break.
+- `Block`: `{ kind: "text", spans, heading: B }`, `{ kind: "list", items: Span[][], ordered: B }`,
+  `{ kind: "pre", text }`, `{ kind: "table", rows: Span[][][], headerRows: N }`,
+  `{ kind: "image", src, alt, path?: S }`, `{ kind: "svg", alt }`, `{ kind: "mermaid", source }`
+  or `{ kind: "field", field: N }`, the place of `fields[N]`. The markup of an
+  `svg` and the `src` of a `data:` image stay out. `path` is the absolute path of
+  a local picture, from the session's folder for a relative `src`; `~/` and
+  `file:` work too. A web address or a `data:` image has none.
+- `Field`, a choice: `{ kind: "choice", name: S, question: S, label: Span[], multi: B, select: B, other: B, required: B, options: [{ value: S, label: Span[], checked: B, disabled: B }] }`.
+  `other`: the form adds a text of your own.
+- `Field`, a text: `{ kind: "text", name: S, question: S, label: Span[], type: S, multiline: B, value: S, placeholder: S, required: B, rows: N, min?: N, max?: N, pattern?: S, minLength?: N, maxLength?: N }`.
+- `Card`, one card of a deck: `{ name: S, question: S, blocks: Block[], yes: S, no: S }`.
+  omp shows a deck alone, so `fields` is `[]` when `cards` is not.
+
+**An approval** holds what the person must see before an Approve:
+
+- `text` is omp's whole prompt, with the shell command after it when the prompt
+  does not hold that command whole.
+- omp's prompt is often not the whole call: it cuts each value at 2 000
+  characters, and for some tools it names only a part. `rest` holds the values
+  of the call's input that omp's prompt does not surely show, in the input's order,
+  each as `<path>: <value>` with a path like `edits[1].new`. A value of several
+  lines starts on the line after `<path>:`, with its line breaks as they are. A
+  value counts as shown when it is the shell command, or when the prompt has
+  lines of its own for it under its key, which no other text of the call holds.
+  In doubt it is in `rest`, so `rest` can repeat a part of `text`. When omp cut
+  the prompt, or took invisible characters out of it, each value but the
+  command is there. `rest` is absent when `text` shows all. When the question
+  would pass 64 KiB with it, or the record 1 MiB, `rest` is left out and
+  `rest_chars` gives its length.
+- `masked` says that the call runs with named secrets, which `text` and `rest`
+  show as placeholders.
+- `session` is the label of omp's choice for the whole session. `grants` are
+  the choices that omp can remember: `label` for this session, `alwaysLabel`
+  for later ones too. An approval without one of them takes no such answer.
+
+**The answer** is one bracketed paste into the pane:
+
+```text
+ESC[200~simul-answer:{ "msg": S, "id": S, "at": T, "answer": A }ESC[201~
+```
+
+It is at most 1 MiB. JSON escapes control characters, so no text in it can end
+the paste, and it holds no line feed. `msg` is the sender's own id for this
+answer, new for each try: 1 to 64 characters of `[A-Za-z0-9_.-]`. `at` is the
+time of the write. `A` is the answer from the table of kinds. An empty list
+must be `[]` (in Luau `tern.json.array({})`).
+
+For a form, `A` is:
+
+| Key | Type | Meaning |
+| --- | --- | --- |
+| `fields` | object[] | All fields by position: `{ name: S, on?: N[], other?: S, text?: S, set? }`. A choice has `on`, the options that are on, and `other`, its own text. A text field has `text`. `set` says what the person set on the card: `true` for a single choice or a text; for a checkbox group (`multi`) the list of the option indexes they turned on or off, and `"other"`. It is absent when they set nothing. |
+| `cards` | object[] | All cards by position: `{ name: S, to: true \| false \| null, set?: true }`. `set`: the person decided this card on the card, Skip too. `to: null` with `set` is that Skip, and it wins over a verdict in the pane. `to: null` without `set` leaves the pane's verdict. |
+| `notes` | object[]? | `{ field: N, option: N, text: S }` or `{ card: N, text: S }`. |
+| `flagged` | `true`? | The person saw the broken rules and sends the form as it is. |
+
+What the person set goes to omp. The rest stays as the pane's form has it. A
+missing field or card, or another name at its position, refuses the answer: a
+part that the card did not show cannot go out unseen.
+
+An answer that approves has `seen`: the SHA-256, in lower-case hex, of `text`,
+a zero byte, `rest` (empty when there is none), a zero byte and the label of the
+choice, from the question that the card drew. The label is `Approve` for `"once"`, else
+`session`, the grant's `label`, or its `alwaysLabel` when `always` is true. The
+extension makes the same sum from the question in its memory and refuses a
+difference, so a changed record cannot make a person approve another call. It
+also refuses an answer to an approval, an approving or a denying one, whose
+`at` is more than 10 s old: omp or Tern can hold a paste, and a late one must
+not approve.
+
+**Receipts.** The extension consumes every paste that starts with
+`simul-answer:`, also a bad one, so none reaches omp's composer or an open
+form. A paste whose JSON it cannot read leaves no entry. Readable JSON without
+a valid `msg` leaves a `refused` entry without `msg`. It takes each other
+answer whole or changes nothing in omp, and one entry with its `msg` says
+which (`how` is `declined` for a denied approval):
+
+- An `ended` entry with your `msg`: omp has the answer. `pane` names the form's
+  questions with a part that came from the pane, `replaced` those where the
+  card's answer replaced another one there. `fault` says that the pane's part
+  was lost.
+- An `ended` entry for the question without your `msg`: another answer won.
+  `by` is `card` (another message), `pane`, or `omp`, which ended it itself:
+  its time limit (`timeout`), an abort (`closed`) or an error (`failed`).
+- A `refused` entry: `why` is `gone` (the question is not open), `pane only`,
+  `check`, or a sentence. `check`: the form breaks its own rules (`required`,
+  `pattern`, `min` and the like), and `fields` gives the reason by the field's
+  index. The question stays open. As in omp's dialog, a broken rule does not
+  block: the next answer with `flagged: true` goes.
+
+**The listener at a change of session.** omp ends an extension's listeners just
+before `session_switch` for `/new` and `/resume`, so the extension listens again
+there. It leaves the old listener to omp, which puts it back when a resume
+fails. A fork, a branch, a move in the tree and `/clear` keep the listener. In
+the short gap a paste would become text in the composer, and a `/new` that fails
+late has no event at all. `listening` is therefore true only in the session of
+the last session event, or in the one that omp left then, to which a failed
+resume goes back. A sender compares `session` too. An open approval ends with a change of
+session.
+
+**Another program in the terminal.** omp lends its terminal to your editor
+(Ctrl+G), and to the shell after Ctrl-Z, through its `suspend`. The extension
+stands behind that method: the record says `listening: false` before the
+terminal goes, and the true state when omp has it back. An omp whose `suspend`
+the extension cannot reach says nothing of it.
+
+**Lifetime.** Open questions, `ended` and `refused` outlive a reload of the
+extension, and the file stays through it. A clean exit removes the file. The
+file of a dead `pid` counts as gone, and the sweep (§1, Stale files) removes it.
+A record that a reader cannot read ends no question.
+
+**Who sends, and when.** Only Simul's host half sends an answer, because only it
+has `tern.pane.write`. It writes once for a person's tap on a card, and nothing
+that it reads back from a file or from `kv` starts a write. The tap names the
+question's id, and another id at that moment refuses it. Right before the write:
+
+1. It asks `ps` for the `pid`. The process must live and be in the terminal's
+   foreground (`stat` has `+` and no `T`): after Ctrl-Z the shell would get the
+   text.
+2. It reads the record again: `v` is 1, `listening` is true, `session` is the
+   agent's session, `pane` is the agent's pane (or this is the only live record
+   of that session: `TERN_PANE` can be old), and the question is open, has an id
+   of exactly 16 hex characters and no `pane_only`.
+
+When one of these fails, it writes nothing.
+
+The card offers Approve, and each choice that approves more, only when it shows
+the whole `text`, at most 6 000 characters. For a longer one it has Deny and the
+way to the pane. It shows `rest` too when both fit in that limit; else it says
+that omp shows only a part of the call, and still offers Approve, as omp's own
+dialog does. With `masked` it says that named secrets show as placeholders. A
+closed card that shows only the start of a call takes no answer, and a call that
+just appeared takes none for 500 ms.
+
+**Trust.** A paste into the pane is what Tern's own `send` can do, so the
+channel gives no program a new power. The extension takes an answer only from
+its pane's input: no file that a tool writes can answer a question. A tool that
+can write files can change the record, and so what a card shows. `seen` keeps
+such a change from approving another call. The limit is that of §9: a program
+that runs as you can also type in your pane, or change omp's settings and
+extensions.
 
 ## 5. Mapping to Simul, by consumer
 

@@ -6,7 +6,8 @@
 -- answers stay on the card until Submit (lib/form_answers.luau), a plain ask's
 -- pick answers at once, Cancel is omp's own (lib/ask.luau `Ask.plan` payload
 -- `cancel`: the agent hears that the question was cancelled), and Hide folds
--- the drawer on the card only.
+-- the drawer on the card only. A deck of omp's record (lib/questions.luau)
+-- keeps its verdicts on the card too, until its Submit.
 
 local C = require("./contracts")
 local AskKeys = require("./ask_keys")
@@ -15,7 +16,7 @@ local VDrawer = require("./v_drawer")
 local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local Drawer = {}
-local STALE = "Not answered: the agent asks something else now"
+Drawer.STALE = "Not answered: the agent asks something else now"
 
 -- The roster's functions the drawer's controls call (roster.luau `wire`, after
 -- `perform`).
@@ -23,13 +24,16 @@ type Hooks = {
 	perform: (roster: any, act: string, value: string?, n: number?, key: any?) -> (),
 	form_change: (roster: any, agent: any, change: { [string]: any }) -> string?,
 	send_answer: (roster: any, agent: any, dialog: any, live: any, payload: { [string]: any }, pick: any?, note: number?) -> boolean,
-	make_action: (roster: any, act: string, pane: number?, identity: any, payload: any) -> any?,
+	make_action: (roster: any, act: string, pane: number?, identity: any, payload: any, quiet: boolean?) -> any?,
 	identity: (agent: any) -> any,
 	answer_form_field: (roster: any, agent: any, fi: number) -> (),
 	open_field: (roster: any, agent: any) -> (),
 	-- The card's open form field into the card's answers (roster.luau
 	-- `form_text`); false when no form field is open.
 	commit: (roster: any, agent: any) -> boolean,
+	-- A recorded deck's verdicts changed: the card draws them and the block
+	-- saves them.
+	verdict: (roster: any) -> (),
 	find_agent: (list: any, pane: number?) -> any?,
 	notice: (roster: any, text: string) -> (),
 	blocked: (roster: any, agent: any) -> (),
@@ -45,6 +49,49 @@ local function agent_of(roster: any, pane: number?): C.Agent?
 		return nil
 	end
 	return (hooks :: Hooks).find_agent(roster.list, pane)
+end
+
+-- The question of omp's record (lib/questions.luau) that the card of `agent`
+-- draws as `dialog`, or nil: the answer then goes the window's way. The one this
+-- roster last took in counts, not the newest of the record, so an answer is
+-- always for what the card showed.
+function Drawer.asked(roster: any, agent: C.Agent, dialog: C.Dialog?): any?
+	local asked = if roster.asked ~= nil then roster.asked[agent.pane] else nil
+	return if asked ~= nil and asked.id == C.ask_id(dialog) then asked else nil
+end
+
+-- The verdicts on the recorded deck `asked`, while they are the ones that the
+-- card shows: another roster can have moved the deck since.
+local function verdicts(asked: any, agent: C.Agent, live: C.Live): any?
+	local deck = require("./questions").shared():deck(agent.pane)
+	return if deck ~= nil and deck.id == asked.id and live.deck ~= nil and live.deck.at == #deck.to + 1 then deck else nil
+end
+
+-- What omp's extension takes for `payload`, an answer to the recorded question
+-- `asked` other than a form's Submit; nil when it is no answer to it.
+function Drawer.answer(asked: any, agent: C.Agent, live: C.Live, payload: { [string]: any }): any?
+	if asked.kind == "approval" then
+		return if type(payload.pick) == "number" then require("./question_view").approval(asked, payload.pick, tern.sha256) else nil
+	elseif payload.cancel == true then
+		return "cancel"
+	elseif payload.submit == true then
+		local deck = verdicts(asked, agent, live)
+		return if deck ~= nil then require("./deck_answers").answer(deck, tern.json) else nil
+	end
+	return nil
+end
+
+-- An answer that goes to omp from the host half: the window clears Tern's alert
+-- for this wait, as it does when it sends an answer itself. The card counts as
+-- read (lib/read.luau), and one that already does has no alert left.
+function Drawer.read(roster: any, agent: C.Agent)
+	local sent = roster.read.sent[agent.pane]
+	if agent.seen or (sent ~= nil and sent.since == agent.since and sent.state == agent.state) then
+		return
+	end
+	if (hooks :: Hooks).make_action(roster, "read", agent.pane, nil, { at = agent.since, state = agent.state }, true) ~= nil then
+		roster.read.sent[agent.pane] = { since = agent.since, state = agent.state }
+	end
 end
 
 -- A field can disappear between the touch and its focus event. Keep typing
@@ -85,7 +132,7 @@ end
 function Drawer.current_button(roster: any, agent: C.Agent, dialog: C.Dialog?, live: C.Live?, drawn: string): boolean
 	if dialog ~= nil and live ~= nil and (if live.form then same_field(roster, agent, dialog, live, drawn)
 		else drawn == AskKeys.id(dialog, live)) then return true end
-	(hooks :: Hooks).notice(roster, STALE)
+	(hooks :: Hooks).notice(roster, Drawer.STALE)
 	return false
 end
 
@@ -286,6 +333,11 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 	if deck_ask ~= nil and (live == nil or live.deck == nil or ask ~= deck_ask) then
 		return true
 	end
+	-- No window checks the place of a recorded deck's act.
+	local asked = Drawer.asked(roster, agent, dialog)
+	if asked ~= nil and live ~= nil and live.deck ~= nil and deck_at ~= nil and tonumber(deck_at) ~= live.deck.at then
+		return true
+	end
 	if deck_ask == nil and (act == "drawer-next" or act == "drawer-submit" or act == "drawer-cancel") then
 		local drawn = string.match(value or "", "^%d+:(.+)$")
 		if drawn ~= nil then
@@ -352,6 +404,21 @@ function Drawer.act(roster: any, act: string, value: string?): boolean
 		-- A tap in the open card's text or deck enters the deck (lib/deck_fill.luau).
 		if live.deck ~= nil then
 			require("./deck_fill").enter(roster, agent, dialog, live, false)
+		end
+	elseif asked ~= nil and live.deck ~= nil and (act == "drawer-yes" or act == "drawer-no" or act == "drawer-skip" or act == "drawer-undo" or act == "drawer-restart") then
+		-- A recorded deck: the card's own verdicts move, and its Submit sends them.
+		if Model.answering(roster.ui, agent) == nil and verdicts(asked, agent, live) ~= nil then
+			local reader = require("./questions").shared()
+			local moved = if act == "drawer-undo" then reader:undo(pane, asked.id)
+				elseif act == "drawer-restart" then reader:restart(pane, asked.id)
+				else reader:decide(pane, asked.id, string.sub(act, #"drawer-" + 1))
+			require("./deck_fill").enter(roster, agent, dialog, live, moved)
+			if moved then
+				-- You moved the deck yourself: its next card takes a key at once
+				-- (lib/model.luau `call_refusal`).
+				if roster.ui.calls ~= nil then roster.ui.calls[tostring(pane)] = nil end
+				h.verdict(roster)
+			end
 		end
 	elseif act == "drawer-yes" or act == "drawer-no" or act == "drawer-skip" then
 		-- A swipe deck's verdict on its card on top (a button, or the card
@@ -426,7 +493,7 @@ function Drawer.select(roster: any, ev: any): boolean
 				local was = tonumber(string.match(ev.id, "%.ask%-(%d+)%.") or string.match(ev.id, "%.a(%d+)%."))
 				if was ~= nil then Drawer.missed(roster, was) end
 			end
-			h.notice(roster, STALE)
+			h.notice(roster, Drawer.STALE)
 			return true
 		end
 		return false
@@ -443,7 +510,7 @@ function Drawer.select(roster: any, ev: any): boolean
 	end
 	if not Drawer.current_field(roster, pane, string.match(ev.id, "(%-q%x+%-%x+)$"), true) then
 		if row.other then Drawer.missed(roster, pane) end
-		h.notice(roster, STALE)
+		h.notice(roster, Drawer.STALE)
 		return true
 	end
 	local agent = agent_of(roster, pane)

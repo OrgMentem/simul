@@ -170,6 +170,11 @@ function Contracts.window_ack_key(roster_pane: number, window: string): string
 	return "roster_ack_v2:" .. tostring(roster_pane) .. ":" .. window
 end
 
+-- `Action.window` of an answer that the block itself gives to omp
+-- (lib/questions.luau): no window has this name, so none takes the record,
+-- and its ack comes from memory, not from a key.
+Contracts.HOST_WINDOW = "@host"
+
 -- A window's whole agent list, for the rosters of the other windows (the
 -- `all_windows` setting). Writer: that window, and only while the setting is on.
 function Contracts.win_list_key(window_key: string?): string
@@ -1901,8 +1906,9 @@ export type AnswerCheck = { pane: number, sig: string, at: number, since: number
 
 -- `inline`: the card itself shows this failure (omp's errors on a refused
 -- form's fields), so the roster adds no notice.
+-- `fields`: what omp found wrong with a recorded form's answers, by field number; the card still holds the answers.
 -- `resume_receipt`: SHA-256 of the complete intended edit, or "clipboard" for a claimed fallback.
-export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, resume_receipt: string?, rewind: any?, panes: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `panes`: the panes a restart left its agents in
+export type Ack = { status: Status, gen: string, at: number, detail: string?, dispatch: Dispatch?, text: string?, check: AnswerCheck?, inline: boolean?, fields: { [number]: string }?, resume_receipt: string?, rewind: any?, panes: { number }? } -- `rewind`: what a rewind page's pending ack waits for (lib/rewind_page.luau Check); `panes`: the panes a restart left its agents in
 
 export type Acks = { schema: number, window: string, gen: string, acks: { [string]: Ack } }
 
@@ -3561,6 +3567,7 @@ export type ViewCtx = {
 	closed_logos: { [string]: string }?, -- the logos found in closed sessions' folders, blob ids by folder
 	sphere_logos: { [string]: string }?,
 	logo_image: ((path: string) -> string?)?, -- reads an image file, gives its blob id (roster.luau `logo_ids`)
+	picture: ((path: string, ask: string?) -> { blob: string, size: string? }?)?, -- reads a picture of question `ask` of omp's record (lib/images.luau `Images.load`)
 	sphere_marks: { [string]: SphereMark }?,
 	-- Apple's Focus symbols as image blob ids by SF Symbol name, made by the
 	-- roster (lib/focus_symbols.luau) for the looks the focus file names.

@@ -670,15 +670,15 @@ run() {
 	# The clone's own feed changed: an omp started since the earlier pull
 	# loaded the clone's. A retry also compares the installed copy's feed
 	# below, as an omp started before that pull loaded that one.
-	# The feed is what omp loads: the extension and the rules it imports.
+	# The feed is what omp loads: the extension and the two files it imports.
 	feed_differs() {
-		for name in simul-feed.ts turns.ts; do
+		for name in simul-feed.ts turns.ts questions.ts; do
 			[ ! -e "$1/$name" ] && [ ! -e "$2/$name" ] || cmp -s "$1/$name" "$2/$name" || return 0
 		done
 		return 1
 	}
 	new_feed=0
-	if [ "$source_feed" = 1 ] && ! git -C "$src" diff --quiet "$old" "$new" -- omp/simul-feed.ts omp/turns.ts 2>/dev/null; then
+	if [ "$source_feed" = 1 ] && ! git -C "$src" diff --quiet "$old" "$new" -- omp/simul-feed.ts omp/turns.ts omp/questions.ts 2>/dev/null; then
 		new_feed=1
 	fi
 	if [ "$kind" = install ]; then

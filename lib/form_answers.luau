@@ -16,6 +16,12 @@
 -- the card shows omp's form, which then holds the card's answers. Any other
 -- refusal keeps the store for another Submit.
 --
+-- A question from omp's record (`recorded`) needs no such read: the record
+-- gives the form whole, and Submit sends every field as the card shows it
+-- (`answer`), with `set` on those the person touched. omp keeps the pane's own
+-- answer for the rest. As in omp's dialog, a broken rule stops only the first
+-- Submit: the pane may hold what the card misses.
+--
 -- Pure apart from `FormAnswers.source`, which the roster sets: the whole form
 -- of the pane's open ask (lib/transcript.luau `Transcript.ask_form`, or the
 -- fixture's). Without one, the form is the one the pane shows, when that is
@@ -100,6 +106,10 @@ export type State = {
 	flat: boolean?,
 	-- `spec` is the form as the pane shows it (`of_pane`).
 	of_pane: boolean?,
+	-- The question came from omp's record. `flagged`: its errors were shown and
+	-- nothing changed since, so the next Submit goes out with them.
+	recorded: boolean?,
+	flagged: boolean?,
 }
 
 -- One changed field of the Submit record (`FormAnswers.target`). `t`: its
@@ -128,6 +138,19 @@ export type Target = { ask: string?, tabs: { string }, changes: { TargetField } 
 -- of the ask the pane shows (C.ask_id), so another ask's form does not stand in.
 FormAnswers.source = function(_pane: number, _ask: string?): Form.Spec?
 	return nil
+end
+
+-- What a required field without an answer says on a recorded question's card.
+local EMPTY_HERE = "Empty here. If the pane has an answer, Submit again sends it."
+
+-- Only a record's id is 16 hex characters; the roots omp draws have names.
+local function from_record(dialog: C.Dialog?): boolean
+	local id = C.ask_id(dialog)
+	return id ~= nil and #id == 16 and string.find(id, "^%x+$") ~= nil
+end
+
+function FormAnswers.recorded(state: State): boolean
+	return state.recorded == true
 end
 
 local function clip_option(text: string): string
@@ -822,11 +845,13 @@ function FormAnswers.start(spec: Form.Spec?, dialog: C.Dialog, live: C.Live): St
 		end
 		spec = { tabs = { { label = "", fields = all, texts = spec.tabs[1].texts } }, fields = spec.fields }
 	end
-	local state: State = { spec = spec :: Form.Spec, key = key, flat = live.all == true or nil, tab = 1, fields = {}, truth = dialog }
+	local recorded = from_record(dialog)
+	local state: State = { spec = spec :: Form.Spec, key = key, flat = live.all == true or nil, tab = 1, fields = {}, truth = dialog, recorded = recorded or nil }
 	for fi, field in (spec :: Form.Spec).fields do
-		state.fields[fi] = { pane = new_value(field), known = false }
+		state.fields[fi] = { pane = new_value(field), known = recorded }
 	end
-	return if read_pane(state, dialog, live, true) then state else nil
+	-- The card's dialog came from this form and clips its texts: nothing to read.
+	return if recorded or read_pane(state, dialog, live, true) then state else nil
 end
 
 -- The form as the pane shows it, for an ask whose form nothing else gives: omp
@@ -884,6 +909,10 @@ function FormAnswers.open(pane: number, dialog: C.Dialog, live: C.Live, saved: {
 	if spec ~= nil then
 		return FormAnswers.start(spec, dialog, live)
 	end
+	-- An answer to a record names its fields, which the dialog does not.
+	if from_record(dialog) then
+		return nil
+	end
 	for _, item in saved or {} do
 		if item.pane == pane and item.edits ~= nil and not item.of_pane and (same_ask(item, ask) or (item.ask == nil and dialog.tree == nil)) then
 			return nil
@@ -896,18 +925,36 @@ function FormAnswers.open(pane: number, dialog: C.Dialog, live: C.Live, saved: {
 	return state
 end
 
+-- What a recorded field says for `said`, omp's or the card's own check. A text
+-- that you emptied yourself goes out empty, so the pane's cannot stand in.
+local function recorded_error(field: Form.Field, entry: FieldState, said: string?): string?
+	local emptied = entry.ch ~= nil and entry.ch.text ~= nil
+	if said ~= nil and field.required and not emptied and string.find(answer_text(field, view(field, entry), entry.disabled), "%S") == nil then
+		return EMPTY_HERE
+	end
+	return said
+end
+
 -- Submit, as omp's: every field is checked; with no error the form may go
 -- ("ready"), else each failing field says why and its tab shows ("errors").
+-- A flagged one goes as it is.
 local function submit(state: State): string
 	for fi, field in state.spec.fields do
 		local entry = state.fields[fi]
 		entry.pending_other = nil
-		entry.error = (check_entry(field, entry))
+		if not state.flagged then
+			local said = check_entry(field, entry)
+			entry.error = if state.recorded then recorded_error(field, entry, said) else said
+		end
+	end
+	if state.flagged then
+		return "ready"
 	end
 	for t, tab in state.spec.tabs do
 		for _, fi in tab.fields do
 			if state.fields[fi].error ~= nil then
 				state.tab = t
+				state.flagged = state.recorded
 				return "errors"
 			end
 		end
@@ -968,8 +1015,11 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 	local entry = state.fields[fi]
 	local before = view(field, entry)
 	local pane = entry.pane
+	-- A recorded store has no pane's read to compare with: what you give counts
+	-- also when it equals the form's default.
+	local read = entry.known and not state.recorded
 	-- Whether the pane's read can stand for a change (`State.sent`).
-	local known = entry.known and not state.sent
+	local known = read and not state.sent
 	if type(change.note) == "number" and type(change.text) == "string" then
 		if field.kind == "text" or not enabled(field, entry, change.note) then
 			return nil
@@ -982,7 +1032,7 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			-- The pane's own text is no change, unless it takes one of yours
 			-- back after a Submit (`State.sent`).
 			local mine = state.sent and entry.ch ~= nil and entry.ch.text ~= nil
-			local back = entry.known and not mine and not entry.summary and change.text == pane.text
+			local back = read and not mine and not entry.summary and change.text == pane.text
 			changes_of(entry).text = if back then nil else change.text
 		elseif field.other then
 			local other = string.find(change.text, "%S") ~= nil
@@ -993,11 +1043,17 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 			local mine = state.sent and entry.ch ~= nil and (entry.ch.own ~= nil or (field.kind == "one" and next(entry.ch.picks) ~= nil))
 			local ch = changes_of(entry)
 			local own = if other then change.text else ""
-			local same = entry.known and not mine and not entry.summary and own == pane.own
+			local same = read and not mine and not entry.summary and own == pane.own
 			if field.kind == "one" then
 				-- omp cannot clear a radio: a blank takes your change back.
 				table.clear(ch.picks)
 				ch.own = if other and not (same and pane.other) then own else nil
+				if state.recorded and not other then
+					-- The default shows again, now as your answer.
+					for i in pane.picks do
+						if enabled(field, entry, i) then ch.picks[i] = true end
+					end
+				end
 			else
 				ch.own = if same then nil else own
 			end
@@ -1017,7 +1073,8 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 		local pick = change.pick
 		entry.pending_other = nil
 		if field.kind == "one" then
-			if before.picks[pick] and not before.other and before.own == "" then
+			local given = not state.recorded or (entry.ch ~= nil and entry.ch.picks[pick] == true)
+			if given and before.picks[pick] and not before.other and before.own == "" then
 				return "unchanged"
 			end
 			local ch = changes_of(entry)
@@ -1035,8 +1092,65 @@ function FormAnswers.apply(state: State, change: { [string]: any }): string?
 	end
 	tidy(entry)
 	entry.error = nil
+	state.flagged = nil
 	update_review(state, fi)
 	return "changed"
+end
+
+-- omp refused a recorded store's answer for these fields (by the spec's index):
+-- each says why, the draft stays, and the next Submit sends it all the same.
+function FormAnswers.flag(state: State, errors: { [number]: string })
+	for fi, field in state.spec.fields do
+		local entry = state.fields[fi]
+		entry.error = recorded_error(field, entry, errors[fi])
+	end
+	state.flagged = true
+end
+
+-- The whole answer of a recorded store: every field as the card shows it, by
+-- position, counted from 0. `set` marks what you gave, in a checkbox group
+-- option by option; omp takes the rest from the pane. `json`: `tern.json`, whose
+-- `array` keeps an empty list a list.
+function FormAnswers.answer(state: State, json: any): any
+	local fields: { any } = {}
+	local notes: { any } = {}
+	for fi, field in state.spec.fields do
+		local entry = state.fields[fi]
+		local value, ch = view(field, entry), entry.ch
+		local out: { [string]: any } = { name = field.name }
+		if field.kind == "text" then
+			out.text = value.text
+			if ch ~= nil and ch.text ~= nil then out.set = true end
+		else
+			local many = field.kind == "many"
+			local own = trim(value.own)
+			local on: { number } = {}
+			local set: { any } = {}
+			for i in field.options do
+				-- Radios can come with two marked: omp takes the first.
+				if value.picks[i] and enabled(field, entry, i) and (many or (#on == 0 and own == "")) then
+					table.insert(on, i - 1)
+				end
+				if ch ~= nil and ch.picks[i] ~= nil then table.insert(set, i - 1) end
+				local note = if ch ~= nil then ch.notes[tostring(i)] else nil
+				-- A removed note is "": omp takes no blank one.
+				if note ~= nil and note ~= "" then
+					table.insert(notes, { field = fi - 1, option = i - 1, text = note })
+				end
+			end
+			if ch ~= nil and ch.own ~= nil then table.insert(set, "other") end
+			out.on = json.array(on)
+			if own ~= "" then out.other = own end
+			if #set > 0 then out.set = if many then set else true end
+		end
+		table.insert(fields, out)
+	end
+	return {
+		fields = json.array(fields),
+		cards = json.array({}),
+		notes = if #notes > 0 then notes else nil,
+		flagged = state.flagged,
+	}
 end
 
 -- What you changed, for the Submit record (lib/ask.luau `Ask.converge`), and
@@ -1211,13 +1325,18 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local live = if truth ~= nil then truth.live else nil
 		local session, feed = nil, nil
 		if agent ~= nil then session, feed = session_of(agent) end
+		local was, now = C.ask_id(state.truth), C.ask_id(truth)
+		-- A record's id never comes twice: the same one is the same question,
+		-- whatever the sources now say of the wait.
+		if state.recorded and agent ~= nil and was == now then
+			state.since, state.session, state.feed = agent.wait_since or agent.since, session or state.session, feed or state.feed
+		end
 		local known = agent ~= nil and (agent.wait_since or agent.since) == state.since and same_session(state, session, feed)
 		local waiting = agent ~= nil and agent.state == "waiting_input" and (not state.missed or known) and FormAnswers.bind(state, agent)
 		-- A look without a readable question cannot end the same wait.
 		if live == nil and waiting then
 			continue
 		end
-		local was, now = C.ask_id(state.truth), C.ask_id(truth)
 		-- omp's own note step shows no fields, and a folded field not all of its
 		-- options: the ask's id tells it is the same.
 		local source = if not state.of_pane then FormAnswers.source_of(pane, truth)
@@ -1234,7 +1353,9 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 				else not state.of_pane and was ~= nil and was == now and known and session ~= nil)
 		-- Two questions in one reply can share a root and a legend. A
 		-- different option list is not a lost feed: these picks no longer fit.
-		if same and truth ~= nil and live ~= nil and shown == truth and live.step ~= "note" then
+		if state.recorded then
+			same = waiting and was == now
+		elseif same and truth ~= nil and live ~= nil and shown == truth and live.step ~= "note" then
 			same = read_pane(state, truth, live, false)
 		end
 		if agent == nil or not same then
@@ -1279,7 +1400,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 		local answer = if sent ~= nil then sent[tostring(pane)] else nil
 		local session, since = state.session, state.since
 		if agent ~= nil then session, since = session or session_of(agent), since or agent.wait_since or agent.since end
-		if since == nil or (answer ~= nil and answer.done and (answer.ask == nil or answer.ask == C.ask_id(state.truth))) then continue end
+		if (since == nil and not state.recorded) or (answer ~= nil and answer.done and (answer.ask == nil or answer.ask == C.ask_id(state.truth))) then continue end
 		local edits: { any } = {}
 		for fi, field in state.spec.fields do
 			local ch = state.fields[fi].ch
@@ -1291,13 +1412,23 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			end
 			table.insert(edits, { f = fi, changes = { picks = picks, own = ch.own, text = ch.text, notes = table.clone(ch.notes) } })
 		end
-		if #edits > 0 then
+		if #edits > 0 or state.flagged then
+			-- What a flagged store says at its fields; string keys, as above.
+			local errors: { [string]: string }? = nil
+			if state.flagged then
+				local said: { [string]: string } = {}
+				for fi, entry in state.fields do
+					if entry.error ~= nil then said[tostring(fi)] = entry.error end
+				end
+				errors = said
+			end
 			-- `pictures`: the files its texts name, so a Submit after a reload
 			-- still knows them.
 			local cancel = if cancels ~= nil and state.sent_id ~= nil then cancels[state.sent_id] else nil
 			table.insert(out, {
 				pane = pane, key = state.key, ask = C.ask_id(state.truth), asks = 3, session = session, feed = state.feed, since = since,
 				tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures, of_pane = state.of_pane,
+				recorded = state.recorded, errors = errors,
 				unsure = if (state.sent_id ~= nil and cancel == nil) or state.unsure then true else nil,
 				cancel_id = if cancel ~= nil then cancel.id else nil,
 				cancel_window = if cancel ~= nil then cancel.window else nil,
@@ -1350,7 +1481,9 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 		end
 		-- A save before version 3 names the feed's session and the shown wait.
 		local older = item.asks ~= 3
-		if agent.state ~= "waiting_input" or not (if older then item.session == agent.omp_session and item.since == agent.since
+		-- A record's id, checked below, names one question for good (`sync`).
+		if agent.state ~= "waiting_input" or not (if item.recorded == true then true
+			elseif older then item.session == agent.omp_session and item.since == agent.since
 			else FormAnswers.bind(item, agent, true)) then
 			over(item, agent)
 			continue
@@ -1419,7 +1552,14 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			drop_disabled(field, entry)
 			update_review(state, edit.f)
 		end
-		if older then
+		if state.recorded and type(item.errors) == "table" then
+			state.flagged = true
+			for fi, entry in state.fields do
+				local said = item.errors[tostring(fi)]
+				entry.error = if type(said) == "string" then said else nil
+			end
+		end
+		if older or state.recorded then
 			FormAnswers.bind(state, agent)
 		else
 			state.session, state.feed, state.since = item.session, item.feed, item.since

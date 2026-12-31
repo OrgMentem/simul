@@ -655,8 +655,9 @@ local BUTTON_ACT: { [string]: string } = {
 }
 
 -- A swipe deck's buttons (lib/ask.luau `read_deck`): its verdicts, Undo,
--- Cancel and Submit, each at once in the pane (lib/drawer.luau), and the
--- card's own Start over (`restart_button`).
+-- Cancel and Submit, each at once in the pane, or for a deck of omp's record on
+-- the card until Submit (lib/drawer.luau), and the card's own Start over
+-- (`restart_button`).
 local DECK_ACT: { [string]: string } = {
 	yes = "drawer-yes",
 	no = "drawer-no",
@@ -857,6 +858,24 @@ local function card_groups(body: any): ({ CardGroup }, any?)
 	return groups, intro
 end
 
+-- A picture's alt text, as omp draws it while the picture is not there.
+local function alt_node(alt: string?, key: string): any
+	return U.node("text", { key = key, role = "omp.ask.text", truncate = "end", spans = { span("▣ " .. (if alt ~= nil and alt ~= "" then alt else "picture"), "muted") } })
+end
+
+-- A picture of omp's record (lib/question_view.luau `block_node`), which names
+-- its file where omp's own node has a blob. The roster reads the file
+-- (`ctx.picture`); without one the alt text shows.
+local function picture_node(node: any, m: Ctx, key: string): any
+	local p = node.p
+	local load = m.ctx.picture
+	local shown = if load ~= nil and p.path ~= nil then load(p.path, C.ask_id(m.dialog)) else nil
+	if shown == nil then
+		return alt_node(p.alt, key)
+	end
+	return U.node("image", { key = key, alt = p.alt, blob = shown.blob, max = p.max })
+end
+
 -- One block of a field's `lead` (lib/form.luau `Lead`) as omp 19.4 draws it
 -- in its card (html-form.tsx `Z`): text, bullets (or numbers), a code block,
 -- a Mermaid diagram through Markdown, a table with its header rows on top,
@@ -908,7 +927,7 @@ local function lead_node(entry: any, key: string): any?
 			}),
 		})
 	elseif kind == "picture" then
-		return U.node("text", { key = key, role = "omp.ask.text", truncate = "end", spans = { span("▣ " .. (if (entry.text or "") ~= "" then entry.text else "picture"), "muted") } })
+		return alt_node(entry.text, key)
 	end
 	return nil
 end
@@ -1208,6 +1227,8 @@ convert = function(node: any, m: Ctx, path: string, key: string?): any?
 		return review_node(node, m)
 	elseif node.k == "button" then
 		return button_node(node, m)
+	elseif node.k == "image" and type(node.p) == "table" and node.p.blob == nil then
+		return picture_node(node, m, key or V.key(node.id))
 	end
 	local own = key or V.key(node.id)
 	local p = table.clone(node.p or {})

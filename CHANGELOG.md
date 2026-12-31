@@ -5,6 +5,7 @@
 - On a phone, a long reply uses more of the field's width. With an image from the inbox waiting, the image stands over the send arrow, and the text is up to 47% wider. The text also starts closer to the **×**.
 - The field's scrollbar runs beside the text. Before, it covered the ends of the lines.
 - The image from the inbox no longer covers the end of a guess that the empty field offers. The number of waiting images is on the image's corner.
+- **Kit** works with chezmoi 2.75.1. If one entry in the chezmoi source cannot be built, such as a file where a folder is, that chezmoi reports an error, and Kit stopped every change that needed the chezmoi check. Kit now checks the path itself again and names the file that chezmoi manages.
 
 ## Changes in 0.512.3
 

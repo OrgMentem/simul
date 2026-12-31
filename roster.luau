@@ -5957,6 +5957,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	back()
+	if answer == nil and record.payload ~= nil then require("./lib/v_history").expect(ui, pane, record.payload.text) end
 	if literal and record.payload ~= nil then record.payload.literal = true end
 	-- The omp session the card showed: the window sends to no other. For some
 	-- seconds after `/new` Tern names the new session while the card still has

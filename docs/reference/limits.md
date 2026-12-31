@@ -298,7 +298,14 @@ See [Simul keys](keys.md) for lane navigation and
 - See [Run from a header menu](../guide/run-commands.md#run-from-a-header-menu)
   for the phone's menu height limit.
 - Reloading Simul can clear your selection outside fields. An omp conversation
-  goes back to where you stopped reading; other scroll positions start again.
+  goes back to where you stopped reading if its card is open or you left it in
+  the last 10 minutes; other scroll positions start again.
+- A card keeps your place in the conversation for 10 minutes after you leave
+  it. Then it opens at your newest message. A new message from you, an answer,
+  a question from the agent or a new reply ends the place earlier, also when
+  you write or answer in the agent's pane. An open card then goes to your
+  message too. It stays where you scrolled if the message is one that you sent
+  from Simul and that waited.
 - A card goes back to your place in the conversation to about half a line. If
   the card has another width than when you left it, the place is approximate.
   So is the first return after you install Simul or change the font size.
@@ -319,11 +326,9 @@ See [Simul keys](keys.md) for lane navigation and
   retries fail, the card reports that the message is unavailable. Until the
   whole message arrives, an idle card shows its start: about 600 characters,
   more when the message has long links or tables.
-- Simul remembers your place only in long omp replies, separately on each client and on each crew tab.
-- Working cards, dialogs and parked cards keep no reading position.
-- A new reply clears the position. So does a move to another lane or a change to the agent's crew.
-- Simul loses the position when Find hides the card, you open Projects or you close the agent.
-- Reloading Simul or restarting Tern clears saved positions. Simul forgets older positions as you read newer replies.
+- For a card that does not show the whole conversation, Simul remembers your place only in a finished reply, separately on each client and on each crew tab.
+- That place goes 10 minutes after you leave the card, with a new reply, when the card changes lanes or crews, when Find hides it, when you open Projects and when Simul reloads.
+- Dialogs and parked cards keep no reading position.
 - A finished long reply opens at the top without a saved position. A working stream opens at the end and follows new activity.
 - On the phone, Simul's fields have no autocorrect, suggestions, dictation, Space bar caret movement, selection handles or Speak.
 - On the phone, you can select text only in an open card's prompt and

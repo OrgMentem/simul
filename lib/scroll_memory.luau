@@ -29,9 +29,10 @@
 -- text, or, back on the card, a new prompt or reply. A card that a render
 -- does not draw (a search, the projects view, a project page, its close's
 -- undo time) loses its box, as Tern loses the node, and takes no part of
--- the limit. The memory lives with the roster: a reload or a restart starts
--- it empty. An omp's card without its box still goes back to its place, by
--- its turns and a scroll (lib/v_history.luau `Spot`).
+-- the limit. A box goes ten minutes after you left its card (`V.KEEP_S` in
+-- lib/v_history.luau). The memory lives with the roster: a reload or a
+-- restart starts it empty. An omp's card without its box still goes back to
+-- its place, by its turns and a scroll (lib/v_history.luau `Spot`).
 --
 -- A crew card (0.216.0; user, 2026-11-23: "simul doesnt remember my scroll
 -- position on the crew card") keeps one box per member, keyed by the member
@@ -54,12 +55,13 @@ local M = {}
 -- The kept boxes' text, in bytes: replies, earlier replies and prompts.
 M.BUDGET = 32 * 1024
 
-type Entry = { pane: number, crew: number?, crew_lane: string?, lane: string, since: number, said: string?, stream: string, detail: C.Detail, size: number, closed: boolean, left: number }
+type Entry = { pane: number, crew: number?, crew_lane: string?, lane: string, since: number, said: string?, stream: string, detail: C.Detail, size: number, closed: boolean, left: number, left_at: number? }
 type Entries = { [number]: Entry }
 -- A closed card that may keep its box this render, with what it draws.
 type Candidate = { entry: Entry, size: number }
 -- What a roster keeps between renders: the entries the last render drew,
--- and the count that orders the cards you left (`left`: newest highest).
+-- and the count that orders the cards you left (`left`: newest highest;
+-- `left_at`: when).
 type Memory = { entries: Entries, seq: number }
 -- One render: the boxes the last render drew, the ones this render draws,
 -- the closed cards that may draw theirs (`keep`), and whether the open
@@ -200,6 +202,10 @@ local function earlier_size(agent: C.Agent): number
 	return size
 end
 
+local function over(entry: Entry): boolean
+	return entry.closed and entry.left_at ~= nil and os.time() - entry.left_at >= require("./v_history").KEEP_S
+end
+
 -- Starts the roster's render; nil outside the agents view, which drops every
 -- kept box. The closed cards that keep their box this render: the cards and
 -- crew tabs you left that the lanes draw (not hidden by a search or held by
@@ -219,10 +225,10 @@ function M.begin(roster: any, ctx: C.ViewCtx): Frame?
 		local drawn = list ~= nil and not showing(ctx, list, entry) and held[pane] == nil
 			and (entry.crew == nil or held[entry.crew] == nil)
 		local agent = if drawn and list ~= nil then Crew.agent(list, pane) else nil
-		if agent ~= nil and eligible(agent, list) and same(entry, agent, list, nil) then
+		if agent ~= nil and eligible(agent, list) and same(entry, agent, list, nil) and not over(entry) then
 			if not entry.closed then
 				memory.seq += 1
-				entry.left = memory.seq
+				entry.left, entry.left_at = memory.seq, os.time()
 			end
 			table.insert(left, { entry = entry, size = entry.size + earlier_size(agent) })
 		end
@@ -272,7 +278,7 @@ function M.card(frame: Frame, ctx: C.ViewCtx, agent: C.Agent, open: boolean): C.
 	-- another card or crew card is another node.
 	if entry ~= nil and entry.closed and same_card(entry, agent, list)
 		and (eligible(agent, list) or (agent.lane == "working" and boxed(agent, list)))
-		and not (stream ~= nil and same(entry, agent, list, detail)) then
+		and (over(entry) or not (stream ~= nil and same(entry, agent, list, detail))) then
 		frame.replaced = true
 	end
 	if stream ~= nil and detail ~= nil then

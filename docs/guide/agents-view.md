@@ -301,6 +301,10 @@ that prompt. The marks stay in place as you jump and fade with the scrollbar.
 The longer mark shows the turn you are reading and follows the text as you
 scroll.
 
+If you leave a card and come back within 10 minutes, it opens where you stopped
+reading. After that, or when you or the agent wrote something new, it opens at
+your newest message.
+
 While you read an older turn, a small pill at the lower edge of the text shows
 which one it is, such as **12/27**. Its arrows go to your turn before and after
 (`⇧⌥↑` `⇧⌥↓`), its number lists all your turns with the time and the first line

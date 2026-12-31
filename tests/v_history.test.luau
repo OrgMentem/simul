@@ -24,6 +24,7 @@ getfenv(V.new).tern = {
 	now = function() return clock end,
 	timer = function(ms, fn) table.insert(timers, { at = clock + ms, fn = fn }) end,
 }
+getfenv(V.new).os = setmetatable({ time = function(at) return if at ~= nil then os.time(at) else 1700000000 + clock // 1000 end }, { __index = os }) :: any
 local function pass(wait)
 	clock += wait
 	local due = timers
@@ -2424,6 +2425,7 @@ do
 	end
 
 	-- What a save can hold.
+	saved.spots["7"].read = nil -- (As 0.513.4 saved it: its time starts at the load.)
 	local function restores(change)
 		local ui = {}
 		local raw = { line = PX, spots = { ["7"] = table.clone(saved.spots["7"]) } }
@@ -2576,6 +2578,296 @@ do
 	leave(sent)
 	sent.draw()
 	check("after a send the card opens at rest", goal(sent) == nil)
+
+	-- You write or answer in the agent's pane while its card stays open here.
+	local function told(one, live)
+		one.live, one.source = live, Turns.source("s1", "LEDGER", live, NOW)
+		one.lines = {}
+		one.draw()
+	end
+	local function newest(one) return goal(one) == nil and not one.ui.history.cards[7].began and not one.ui.history.cards[7].away and Fake.has_class(began(one.body)[1], "ar-hist-mine") and has(one.body, one.live.prompt) end
+	local next_live = { prompt = "And now the docs.", started = NOW - 20, text = "The docs are done." }
+	local up = counted(reading())
+	up.act("hist-to", "7:10")
+	up.scroll(1100, 4000)
+	up.scroll(1300, 4000)
+	told(up, next_live)
+	check("a message from the pane takes an open card back from an older turn", newest(up))
+	check("and leaves no place", up.ui.history.spots[7] == nil)
+	-- (The card came back to a place, in a width where its place of rest is not known.)
+	local function came_back()
+		local from = reading(nil, 0)
+		from.ui.history.cards[7].rest = 1200
+		from.scroll(3000, 4000)
+		local one = counted(card("LEDGER", ledger))
+		V.restore(one.ui, V.dump(from.ui, nil))
+		one.draw()
+		one.scroll((one.lines[1] or 0) * PX, 4100, 420)
+		return one
+	end
+	local back = came_back()
+	check("(it is at its place)", back.ui.history.cards[7].began and back.ui.history.spots[7] ~= nil)
+	told(back, next_live)
+	check("also in a card that had gone back to a place", newest(back) and back.ui.history.spots[7] == nil)
+	local rests = card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG })
+	rests.source = nil
+	running(rests, true)
+	rests.draw()
+	local rest_box = rests.body.p.key
+	rests.live = { prompt = "Go on again.", started = NOW - 10, text = "Yes." }
+	rests.draw()
+	check("a card at rest keeps its box then", rests.body.p.key == rest_box)
+	-- An edit in the pane takes your message out and puts another in: as many turns as before.
+	local edited = counted(reading(nil, 0))
+	edited.ui.history.cards[7].rest = 1200
+	edited.scroll(3000, 4000)
+	local old_box = edited.body.p.key
+	told(edited, { prompt = "Check the import.", started = NOW - 20, text = LONG })
+	check("so does an edit of your last message there", newest(edited) and edited.body.p.key ~= old_box and edited.ui.history.spots[7] == nil)
+	-- Your message from the card waited; you scrolled up since, so you know of it.
+	local queued = counted(reading())
+	V.sent(queued.ui, 7)
+	V.expect(queued.ui, 7, " And now the docs.\n")
+	V.expect(queued.ui, 7, "Never taken.")
+	V.expect(queued.ui, 7, "First this.")
+	V.expect(queued.ui, 7, "Then that.")
+	V.expect(queued.ui, 7, "One more.")
+	queued.draw()
+	queued.settle()
+	queued.act("hist-to", "7:10")
+	queued.scroll(1100, 4000)
+	queued.scroll(1300, 4000)
+	clock += 20 * 60000 -- (It waits for the end of a long turn.)
+	told(queued, next_live)
+	check("a message that you sent from the card leaves the older turn you read since", queued.ui.history.cards[7].away)
+	told(queued, { prompt = "First this.\n\nThen that.", started = NOW - 12, text = "Done." })
+	check("also two that omp joined", queued.ui.history.cards[7].away)
+	told(queued, { prompt = "One more.\n\nAnd this from the pane.", started = NOW - 5, text = "Done." })
+	check("but only that one", newest(queued))
+
+	-- Another message there within two seconds: the feed has no id for it at first.
+	local hasty = counted(reading({ prompt = "Go on.", prompt_id = "u1", started = NOW - 60, text = LONG }))
+	hasty.act("hist-to", "7:10")
+	hasty.scroll(1100, 4000)
+	hasty.scroll(1300, 4000)
+	told(hasty, { prompt = "Go on now.", started = NOW - 59, text = LONG })
+	told(hasty, { prompt = "Go on now.", prompt_id = "u2", started = NOW - 59, text = LONG })
+	check("so does one that got its id late", newest(hasty))
+
+	-- An answer in the pane, with the card scrolled away from the question.
+	local ask = counted(card("LEDGER", { prompt = "Compare the ways.", started = NOW - 60, text = "I found two ways." }))
+	ask.key, ask.kind, ask.agent.state, ask.agent.lane = "scroll", "ar-card-scroll", "waiting_input", "needs"
+	ask.draw()
+	ask.settle()
+	ask.act("hist-to", "7:10")
+	ask.scroll(1100, 4000)
+	ask.scroll(1300, 4000)
+	running(ask, true)
+	ask.key, ask.live = "body", table.clone(ask.live)
+	ask.live.answers, ask.live.answers_at = { { question = "Which?", answer = "The first" } }, NOW - 5
+	ask.draw()
+	check("an answer in the pane takes the open card back to the turn", goal(ask) == nil and not ask.ui.history.cards[7].away and ask.box.c[1].p.stick == "end")
+	ask.live = table.clone(ask.live)
+	ask.live.text = LONG
+	running(ask, false)
+	ask.draw()
+	local function starts(one) return goal(one) == nil and not one.ui.history.cards[7].began and not one.ui.history.cards[7].away and Fake.has_class(began(one.body)[1], "ar-hist-mine") and one.box.c[1].p.stick == nil end
+	check("whose reply opens at its start", starts(ask))
+
+	-- The question came and went between two draws.
+	local function answers_come(what, at)
+		local one = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG, answers = { { question = "Which?", answer = "The first" } }, answers_at = NOW - 30 }))
+		running(one, true)
+		one.draw()
+		one.settle()
+		one.scroll(1200, 4000)
+		one.live = table.clone(one.live)
+		one.live.answers, one.live.answers_at = { { question = "Which?", answer = what } }, at
+		one.draw()
+		return one.box.c[1].p.stick == "end" and not one.ui.history.cards[7].away
+	end
+	check("an answer whose question no draw had does so too", answers_come("The second", NOW - 5))
+	check("also the same answer to the same question again", answers_come("The first", NOW - 5))
+	check("the same answer with a finer time does not", not answers_come("The first", NOW - 29.6))
+	-- The first answer in a turn that another agent opened makes that turn yours.
+	local theirs = counted(reading())
+	theirs.live, theirs.source = irc, woken.source
+	running(theirs, true)
+	theirs.draw()
+	theirs.act("hist-to", "7:10")
+	theirs.scroll(1100, 4000)
+	theirs.scroll(1300, 4000)
+	theirs.live = table.clone(irc)
+	theirs.live.answers, theirs.live.answers_at = { { question = "Which?", answer = "The first" } }, NOW - 1
+	theirs.draw()
+	check("so does the first answer in another agent's turn", not theirs.ui.history.cards[7].away and not theirs.ui.history.cards[7].began)
+	-- The feed leaves the answers out for one draw.
+	local left_out = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG, answers = { { question = "Which?", answer = "The first" } }, answers_at = NOW - 30 }))
+	running(left_out, true)
+	left_out.draw()
+	left_out.settle()
+	left_out.act("hist-to", "7:10")
+	left_out.scroll(1100, 4000)
+	left_out.scroll(1300, 4000)
+	local whole_live = left_out.live
+	left_out.live = { prompt = "Go on.", started = NOW - 60, text = LONG }
+	left_out.draw()
+	left_out.live = whole_live
+	left_out.draw()
+	check("nor does one that was out of the feed for a while", left_out.ui.history.cards[7].away)
+	-- It comes while the card is on its way to your place in another lane.
+	local under_way = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG }))
+	running(under_way, true)
+	under_way.draw()
+	under_way.settle()
+	under_way.act("hist-to", "7:10")
+	under_way.scroll(1100, 4000)
+	under_way.scroll(1300, 4000)
+	under_way.path = "lane2.card7"
+	under_way.draw()
+	check("(it is on its way)", goal(under_way) ~= nil)
+	under_way.live = table.clone(under_way.live)
+	under_way.live.answers, under_way.live.answers_at = { { question = "Which?", answer = "The first" } }, NOW - 5
+	under_way.draw()
+	check("an answer ends the way to a place", goal(under_way) == nil and under_way.box.c[1].p.stick == "end")
+	timers = {}
+
+	-- You looked up in a running turn, then went back to its end.
+	local follow = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG }))
+	running(follow, true)
+	follow.draw()
+	follow.settle()
+	follow.scroll(1200, 4000)
+	follow.scroll(3700, 4000)
+	running(follow, false)
+	follow.draw()
+	check("a turn you follow to its end again opens at its start", starts(follow))
+	-- At the end of a short reply, after a look at an older turn, an agent writes.
+	local ended = counted(card("LEDGER", { prompt = ledger.prompt, started = ledger.started, text = "Done." }))
+	ended.draw()
+	ended.settle()
+	ended.act("hist-to", "7:10")
+	ended.scroll(1100, 4000)
+	ended.scroll(3700, 4000)
+	local end_box = ended.body.p.key
+	ended.live, ended.source = irc, woken.source
+	ended.draw()
+	check("(an agent wrote)", ended.ui.history.cards[7].own ~= nil)
+	check("an agent's message then leaves the box", ended.body.p.key == end_box)
+	local no_index = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG }))
+	no_index.source = nil
+	running(no_index, true)
+	no_index.draw()
+	press_mark(no_index, 1)
+	no_index.scroll(1200, 4000)
+	no_index.scroll(3700, 4000)
+	end_box = no_index.body.p.key
+	no_index.live = irc
+	running(no_index, false)
+	no_index.draw()
+	check("also before the session was read", no_index.body.p.key == end_box, tostring(no_index.ui.history.cards[7].pin))
+
+	-- A dialog that the transcript does not record: an approval, a pick of an extension.
+	local asked_since = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG }))
+	running(asked_since, true)
+	asked_since.draw()
+	asked_since.settle()
+	asked_since.scroll(1200, 4000)
+	leave(asked_since)
+	V.asked(asked_since.ui, { { pane = 7, state = "waiting_input" }, { pane = 8, state = "idle" } })
+	asked_since.lines = {}
+	asked_since.draw()
+	check("a question since then ends the place, however it was answered", goal(asked_since) == nil and #asked_since.lines == 0)
+	local covered = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG }))
+	running(covered, true)
+	covered.draw()
+	covered.settle()
+	covered.scroll(1200, 4000)
+	V.after(covered.hands(), covered.path, { p = {} })
+	V.asked(covered.ui, { { pane = 7, state = "waiting_input" } })
+	V.after(covered.hands(), covered.path, covered.last_body)
+	covered.lines = {}
+	covered.draw()
+	check("also under another page", goal(covered) == nil and #covered.lines == 0 and covered.box.c[1].p.stick == "end")
+	timers = {}
+
+	-- A place stays for ten minutes after you left it.
+	local TEN = 10 * 60000
+	local function later(wait, change)
+		local one = counted(reading())
+		leave(one)
+		clock += wait
+		one.lines = {}
+		if change then change(one) end
+		one.draw()
+		return one
+	end
+	check("nine minutes later the card is at your place", goal(later(TEN - 90000)) ~= nil)
+	check("after ten it opens at your message", at_rest(later(TEN)))
+	-- The same for a kept box, also when nothing drew since.
+	local function box_kept(wait)
+		local one = counted(reading())
+		one.act("hist-to", "7:4")
+		one.settle()
+		local hands = one.hands()
+		hands.agent = nil
+		local function closed()
+			return V.kept({ now = NOW, ui = one.ui, history = one.source }, one.agent, U.el("div", { key = "body", class = "x" }, {}))
+		end
+		closed()
+		V.after(hands)
+		local key = one.body.p.key
+		clock += wait
+		return one, key, closed
+	end
+	local _, _, soon_closed = box_kept(TEN - 1000)
+	check("a box you left is kept as long", soon_closed() == true)
+	local soon, soon_key = box_kept(TEN - 1000)
+	check("and you come back to it", soon.draw().p.key == soon_key)
+	local _, _, late_closed = box_kept(TEN)
+	check("then it goes", late_closed() == false)
+	local gone, gone_key = box_kept(TEN)
+	gone.draw()
+	check("one that nothing drew since is not used either", gone.body.p.key ~= gone_key and starts(gone))
+	-- The time runs from when you left it, not from your last scroll.
+	local slow_reader = counted(reading())
+	clock += 2 * TEN
+	leave(slow_reader)
+	slow_reader.lines = {}
+	slow_reader.draw()
+	check("a long read does not lose its place", #slow_reader.lines == 1)
+	-- Another page over the open card, and a load of the plugin.
+	local paged = counted(reading())
+	V.after(paged.hands(), nil, { p = {} })
+	clock += TEN
+	paged.lines = {}
+	paged.draw()
+	check("after ten minutes on another page the card opens at your message", newest(paged) and #paged.lines == 0)
+	local function reloaded(wait)
+		local one = reading()
+		local raw = V.dump(one.ui, nil)
+		clock += wait
+		local two = counted(card("LEDGER", ledger))
+		V.restore(two.ui, raw)
+		return two
+	end
+	local quick = reloaded(1000)
+	quick.draw()
+	check("a load keeps a place from just now", #quick.lines == 1)
+	local old = reloaded(TEN)
+	check("and drops one from ten minutes ago", next(old.ui.history.spots) == nil)
+	-- (Loads in a row do not make a place younger.)
+	local first_load = reloaded(TEN - 2000)
+	local raw = V.dump(first_load.ui, nil)
+	clock += 3000
+	local second = card("LEDGER", ledger)
+	V.restore(second.ui, raw)
+	check("however often it loads", next(second.ui.history.spots) == nil)
+	-- The card that stays open is not one you left.
+	local stays_open = reading()
+	clock += 2 * TEN
+	check("a card that is open keeps its place through a load", V.dump(stays_open.ui, nil) ~= nil)
+	timers = {}
 end
 
 -- A question's fields ------------------------------------------------------------------------------

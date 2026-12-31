@@ -15,7 +15,7 @@ import type { Health, SourceDraft, SourceRename } from "./source-plan";
 import type { LocalState } from "./owners/index";
 import { authorize } from "./owners/index";
 import { commitRemoved } from "./kit-git";
-import { absolute, equal, evidence, exists, hash, KitRefusal, matches, plainPath, readText, real, refuse, stat, sync, under } from "./engine/disk";
+import { absolute, equal, errno, evidence, exists, hash, KitRefusal, matches, plainPath, readText, real, refuse, stat, sync, under } from "./engine/disk";
 import { compare, get, parseKitJson, value, type Edit, type Key } from "./engine/fields";
 import { sourcePolicySteps, sphereStartup, trash, type Scan } from "./engine/plan";
 import { checkedPatch, checkSourceMarker, StepBuilder, type Plan, type Step } from "./engine/steps";
@@ -34,6 +34,8 @@ interface Pending {
 	/** The record's commit when Check made this: another host can move the record, and the state of this one stays. */
 	base: string;
 	candidate: string; skills: string[]; changes: number; conflicts: number; rename: boolean; commit: string;
+	/** The installed files used to count conflicts, which can change without either commit moving. */
+	localDigest?: string;
 	force?: true;
 	renames?: SourceRename[];
 	available?: string[];
@@ -65,7 +67,7 @@ function token(input: unknown) {
 	return input;
 }
 
-/** A direct Add or Use in that something changed since Kit checked it: its draft now names a surprise. */
+/** The change now differs from the source draft the reader saw. */
 export class SourceReview extends KitRefusal {
 	constructor(readonly replacement: Journal) { super("Something changed since Kit checked this source: review it, then Apply"); }
 }
@@ -396,9 +398,10 @@ function attachments(ctx: LocalState, scan: Scan, id: string, bundle: string, sp
  * `fresh`: the skill paths this write adds to a bundle that spheres already use (all of them for a new bundle).
  * `leaving`: the folder of an install that Move to Kit takes away, so it is no other copy.
  */
-function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder: string, skills: Skill[], fresh: Set<string>,
+function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder: string, chosen: Skill[], files: Files, fresh: Set<string>,
 	ticked: string[], policySteps: { warnings: string[]; routine: string[] }, leaving?: string) {
 	const out = policySteps.warnings.filter(warning => !policySteps.routine.includes(warning));
+	const skills = liveSkills(chosen, files);
 	const bundle = canonicalPath(folder);
 	const after = { ...scan, policy }, before = new Set(reachSpheres(scan, bundle)), reach = reachSpheres(after, bundle);
 	const widened = reach.some(sphere => !before.has(sphere));
@@ -408,15 +411,17 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
 	}
 	if (!policy.present) return out;
 	const kinds = new Map(scan.bundles.map(row => [row.path, row.kind]));
+	const loaded = new Map(skills.map(skill => [skill.name, installedName(files.get(`${skill.name}/SKILL.md`), skill.name)]));
 	for (const sphere of reach) {
 		if (!before.has(sphere) && !ticked.includes(sphere)) out.push(`${sphere} gets this source too`);
 		const plan = spherePlan(after, sphere), order = new Set(plan.bundles), denied = sourceDenies(policy, id, [sphere]);
 		for (const skill of skills) {
 			if (before.has(sphere) && !fresh.has(skill.path)) continue;
-			const name = skill.name;
-			if (denied.has(name)) out.push(`${sphere}: ${name} stays off for this source`);
+			const name = loaded.get(skill.name);
+			if (!name) { out.push(`${sphere}: ${skill.name} is off in its file`); continue; }
+			if (denied.has(skill.name)) { out.push(`${sphere}: ${name} stays off for this source`); continue; }
 			const off = skillOff(policy, plan, name, scan.baseline);
-			if (off) out.push(`${sphere}: ${off}`);
+			if (off) { out.push(`${sphere}: ${off}`); continue; }
 			const others = new Set<string>();
 			for (const item of scan.items) {
 				if (item.kind !== "skill" || item.name !== name || !item.bundle || item.disabled || leaving && under(item.path, leaving)) continue;
@@ -435,20 +440,24 @@ function sourceSurprises(scan: Scan, policy: Scan["policy"], id: string, folder:
  * that keeps the source (through another sphere), a sphere outside `shown` that loses it with them, and in a sphere
  * that loses it another copy of one of its skills that agents get in its place (its name and bundle change).
  */
-function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, generation: string, spheres: string[], shown = spheres) {
+function detachPlan(ctx: LocalState, scan: Scan, id: string, sourceId: string, bundle: string, generation: string, spheres: string[], shown = spheres) {
 	// The installed generation as it is on disk, local additions included: one of them can hide another copy too.
 	// Its skills go by the names agents load them under (front matter, else the folder). Its proof makes Apply
 	// refuse a later change, as for Use in.
 	const live = path.join(generationRoot(bundle, generation), "skills"), files = diskSkills(plainPath(live));
 	const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
-	// Loaded name to folder: omp matches names, the source's denies match folders.
-	const names = new Map<string, string>();
+	// A local copy can share a loaded name with a folder the sphere denies.
+	const names = new Map<string, string[]>();
 	// omp opens <folder>/SKILL.md, which a case-insensitive volume also finds as skill.md: ask the volume.
 	for (const [key, file] of files) {
 		const slash = key.indexOf("/");
 		const folder = key.slice(0, slash);
 		if (slash < 1 || key.slice(slash + 1).toLowerCase() !== "skill.md") continue;
-		if (fs.existsSync(path.join(plainPath(live), folder, "SKILL.md"))) names.set(installedName(file, folder), folder);
+		const name = installedName(file, folder);
+		if (!name || !fs.existsSync(path.join(live, folder, "SKILL.md"))) continue;
+		const folders = names.get(name);
+		if (folders) folders.push(folder);
+		else names.set(name, [folder]);
 	}
 	const policy = attachments(ctx, scan, id, bundle, spheres, false);
 	const next = { ...scan, policy: policy.policy }, before = reachSpheres(scan, bundle), after = reachSpheres(next, bundle);
@@ -460,12 +469,13 @@ function detachPlan(ctx: LocalState, scan: Scan, id: string, bundle: string, gen
 	const kinds = new Map(scan.bundles.map(row => [row.path, row.kind]));
 	for (const sphere of before) {
 		if (after.includes(sphere) || !policy.policy.present) continue;
-		const order = new Set(spherePlan(next, sphere).bundles);
-		for (const name of names.keys()) for (const item of scan.items) {
-			if (item.kind !== "skill" || item.name !== name || !item.bundle || item.disabled) continue;
+		const plan = spherePlan(next, sphere), order = new Set(plan.bundles), denied = sourceDenies(scan.policy, sourceId, [sphere]);
+		for (const item of scan.items) {
+			if (item.kind !== "skill" || !item.bundle || item.disabled) continue;
+			if (!names.get(item.name)?.some(folder => !denied.has(folder)) || skillOff(scan.policy, plan, item.name, scan.baseline)) continue;
 			const other = canonicalPath(item.bundle), kind = kinds.get(item.bundle);
 			if (other === bundle || kind === "shelf" || kind === "sphere" && !order.has(other)) continue;
-			surprises.push(`${sphere}: ${name} loads from ${path.basename(other)} instead`);
+			surprises.push(`${sphere}: ${item.name} loads from ${path.basename(other)} instead`);
 		}
 	}
 	return { steps: [proof, ...policy.steps], access: policy.access, warnings: policy.warnings, before, after, files, names, surprises: [...new Set(surprises)] };
@@ -497,7 +507,7 @@ function removePlan(ctx: LocalState, scan: Scan, id: string, source: Managed, sh
 		return { steps: [...policy.steps, mark], access: policy.access, warnings: policy.warnings, before: reachSpheres(scan, bundle),
 			surprises: ["The installed files are missing"], loses: [] };
 	}
-	const detach = detachPlan(ctx, scan, id, bundle, record.generation, direct, shown ?? direct);
+	const detach = detachPlan(ctx, scan, id, record.id, bundle, record.generation, direct, shown ?? direct);
 	const surprises = [...detach.surprises];
 	for (const name of detach.after) if (!direct.includes(name)) surprises.push(`${name} still gets this source through another sphere`);
 	// Offline, or with the commit gone upstream, the files still prove what goes; only local changes stay unknown.
@@ -505,13 +515,15 @@ function removePlan(ctx: LocalState, scan: Scan, id: string, source: Managed, sh
 		const changed = localChanges(ctx, source, detach.files);
 		if (changed.length) surprises.push(`Local changes in ${changed.slice(0, 3).join(", ")}${changed.length > 3 ? ` and ${changed.length - 3} more` : ""}`);
 	} catch (error) {
-		if (!(error instanceof KitRefusal)) throw error;
+		if (!(error instanceof KitRefusal || error instanceof FetchFailure)) throw error;
 		surprises.push("Kit cannot compare the installed files with their Git commit");
 	}
 	// What each sphere that loses the source had of it: a skill that a list or omp setting keeps off there is no loss.
 	const loses = !scan.policy.present ? [] : detach.before.filter(sphere => !detach.after.includes(sphere)).flatMap(sphere => {
-		const plan = spherePlan(scan, sphere), denied = sourceDenies(scan.policy, id, [sphere]);
-		const items = [...detach.names].filter(([name, folder]) => !denied.has(folder) && !skillOff(scan.policy, plan, name, scan.baseline)).length;
+		const plan = spherePlan(scan, sphere), denied = sourceDenies(scan.policy, record.id, [sphere]);
+		let items = 0;
+		for (const [name, folders] of detach.names)
+			if (folders.some(folder => !denied.has(folder)) && !skillOff(scan.policy, plan, name, scan.baseline)) items++;
 		return items ? [{ sphere, items }] : [];
 	});
 	return { steps: [...detach.steps, mark], access: detach.access, warnings: detach.warnings, before: detach.before, surprises: [...new Set(surprises)], loses };
@@ -662,7 +674,7 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 	// Move to Kit always drafts: it moves the original install to the Trash. The check reads the files this
 	// generation holds, the local ones of an installed source included.
 	const fresh = paths.filter(file => !oldPaths.includes(file));
-	const surprises = sourceSurprises(scan, policy.policy, id, bundle, liveSkills(source.skills, files), new Set(fresh), spheres, policy, from?.path);
+	const surprises = sourceSurprises(scan, policy.policy, id, bundle, source.skills, files, new Set(fresh), spheres, policy, from?.path);
 	if (from) {
 		// Move to Kit always drafts. Its draft names an existing source it joins, and each sphere that loses the skill or
 		// gets it without being ticked.
@@ -673,7 +685,7 @@ function startAdd(ctx: LocalState, scan: Scan, resolved: Resolved, paths: string
 		surprises.unshift(...previous ? [`Joins the ${previous.record.name} source`] : [],
 			...lose.length ? [`${lose.join(", ")} ${lose.length === 1 ? "loses" : "lose"} ${name}`] : [],
 			...gain.length ? [`${gain.join(", ")} ${gain.length === 1 ? "gets" : "get"} ${name} too`] : []);
-	} else if (!surprises.length) source.direct = { spheres, fresh };
+	} else source.direct = { spheres, fresh };
 	// Only a gesture whose own input passed replaces the drafts before it.
 	closeDrafts(ctx, older);
 	return store(ctx, from ? "adopt" : "add", receipt, source, [...proofs, proof, ...steps.steps, publish, ...policy.steps], [...storeAccess, ...policy.access],
@@ -761,23 +773,44 @@ function inspectUpdate(ctx: LocalState, source: Managed, next: Resolved) {
 	return { paths: [...replacements.values()], renames, missing, available };
 }
 
-function mergeUpdate(ctx: LocalState, source: Managed, next: Resolved, paths: string[], receipt: string, choices: Raw, showSides: boolean) {
+interface MergedUpdate {
+	files: Files; changes: SourceDraft["files"]; textOnly: boolean; unresolved: number;
+	skills: Skill[]; before: string; digest: string;
+}
+
+function localUpdate({ bundle, record }: Managed) {
+	const before = path.join(generationRoot(bundle, record.generation), "skills");
+	let local: Files;
+	try { local = diskSkills(plainPath(before)); }
+	catch (error) {
+		// A missing generation or a file lost during the walk stops this source, not the daily batch.
+		const code = errno(error);
+		if (code !== "ENOENT" && code !== "ENOTDIR" && code !== "EACCES" && code !== "EPERM") throw error;
+		refuse(`Kit cannot read the installed skills of ${record.name}: ${before}`);
+	}
+	return { before, local, digest: fingerprint(local) };
+}
+
+function mergeUpdate(ctx: LocalState, source: Managed, next: Resolved, paths: string[], receipt: string, choices: Raw,
+	showSides: boolean, { before, local, digest } = localUpdate(source), reviewed?: Journal): MergedUpdate {
+	// A choice such as Take theirs must not discard an edit made after the reader saw Mine.
+	if (reviewed && !reviewed.plan.steps.some(step => step.type === "source-proof" && step.path === before && step.digest === digest))
+		refuse("The source files changed; close the draft and review the update again");
 	const installed = accepted(ctx, source), old = selectedSkills(installed, source.record.skills);
 	const base = contents(ctx, installed, old), skills = selectedSkills(next, paths);
-	const before = path.join(generationRoot(source.bundle, source.record.generation), "skills"), local = diskSkills(plainPath(before));
 	const scratch = path.join(candidateRoot(ctx, next.candidate), "review", receipt);
 	const merge = combine(base, local, contents(ctx, next, skills), scratch, choices, showSides);
-	return { ...merge, skills, before, local };
+	return { ...merge, skills, before, digest };
 }
 
 function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolved, choices: Raw, additions: string[],
-	prepared?: { receipt: string; merge: ReturnType<typeof mergeUpdate> }) {
+	{ prepared, reviewed }: { prepared?: { receipt: string; merge: MergedUpdate }; reviewed?: Journal }) {
 	const { record, bundle, status } = source;
 	const receipt = prepared?.receipt ?? randomUUID();
 	// Move to Kit can add a skill while an update waits, so the waiting update's own skill list can be short.
 	const current = inspectUpdate(ctx, source, next);
 	const paths = [...current.paths, ...additions];
-	const update = prepared?.merge ?? mergeUpdate(ctx, source, next, paths, receipt, choices, true);
+	const update = prepared?.merge ?? mergeUpdate(ctx, source, next, paths, receipt, choices, true, localUpdate(source), reviewed);
 	const view = sourceLabel(record.id, bundle, next, reachSpheres(scan, bundle), update.skills);
 	view.renames = current.renames.length ? current.renames : undefined;
 	view.available = current.available.length ? selectedSkills(next, current.available) : undefined;
@@ -792,10 +825,9 @@ function draftUpdate(ctx: LocalState, scan: Scan, source: Managed, next: Resolve
 		const keys = [key], before = get(record as unknown as Raw, keys), next = value(after);
 		return compare(before, next) ? [] : [{ keys, before, after: next }];
 	});
-	const steps: Step[] = update.unresolved ? [] : [
-		{ type: "source-proof", path: update.before, digest: fingerprint(update.local) }, stage(bundle, generation, update.files),
-		{ type: "patch", path: marker(bundle), format: "json", edits },
-	];
+	// Even an unresolved draft records the local files its conflict choices will replace.
+	const steps: Step[] = [{ type: "source-proof", path: update.before, digest: update.digest }];
+	if (!update.unresolved) steps.push(stage(bundle, generation, update.files), { type: "patch", path: marker(bundle), format: "json", edits });
 	return store(ctx, "update", receipt, view, steps);
 }
 
@@ -843,7 +875,7 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		if (journal.plan.op === "source-detach") {
 			const direct = new Set(directSpheres(scan, draft.bundle)), chosen = draft.detachSpheres ?? [];
 			if (chosen.some(name => !direct.has(name))) refuse("A chosen sphere no longer uses this source");
-			const detach = detachPlan(ctx, scan, journal.plan.id, draft.bundle, draft.applyGeneration, chosen);
+			const detach = detachPlan(ctx, scan, journal.plan.id, draft.id, draft.bundle, draft.applyGeneration, chosen);
 			fresh = { ...detach, spheres: detach.after };
 		} else {
 			const source = managed(ctx, scan).find(source => source.record.id === draft.id);
@@ -853,6 +885,7 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 		}
 		// A write or a proof that differs (a file edited, a list changed) makes the new draft too, though it reads the same.
 		if (!equal(fresh.spheres, draft.spheres) || !equal(fresh.surprises, journal.plan.surprises ?? [])
+			|| "loses" in fresh && !equal(fresh.loses, journal.plan.loses ?? [])
 			|| !equal(JSON.parse(JSON.stringify(fresh.steps)), journal.plan.steps)) {
 			// The new draft writes what its review shows: its own policy steps, access and warnings.
 			draft.spheres = fresh.spheres;
@@ -863,9 +896,13 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 			throw new SourceReview(journal);
 		}
 	}
+	let installed: Files | undefined;
 	for (const step of journal.plan.steps) {
-		if (step.type === "source-proof" && fingerprint(diskSkills(plainPath(step.path))) !== step.digest)
-			refuse("The source files changed; make a new draft");
+		if (step.type === "source-proof") {
+			const files = diskSkills(plainPath(step.path));
+			if (fingerprint(files) !== step.digest) refuse("The source files changed; make a new draft");
+			if (draft.direct) installed = files;
+		}
 		if (step.type === "patch") checkedPatch(step, false);
 		if (journal.plan.op === "source-adopt" && (step.type === "move" || step.type === "copy") && !matches(evidence(step.from), step.item))
 			refuse("The installed skill changed; make a new adoption draft");
@@ -873,17 +910,15 @@ export function checkSourcePlan(ctx: LocalState, journal: Journal, scan: Scan) {
 			refuse("An installed skill link changed; make a new adoption draft");
 	}
 	if (journal.plan.op === "source-adopt") checkInstallLinks(journal, scan.home);
-	// A draft with no surprise applies at once. Under the lock, check it again against the spheres file as it is now:
-	// a sphere linked since (Also use) or a setting that now keeps a skill off makes it a draft to review.
+	// A linked sphere or an ignored skill can change again after the first review.
 	const direct = draft.direct;
-	if (direct && journal.plan.surprises?.length === 0) {
-		const generation = draft.generation ?? draft.applyGeneration;
-		if (!generation) refuse("The source changed; make a new draft");
-		const files = diskSkills(plainPath(path.join(generationRoot(draft.bundle, generation), "skills")));
+	if (direct) {
+		if (!installed) refuse("The source changed; make a new draft");
 		const policy = attachments(ctx, scan, journal.plan.id, draft.bundle, direct.spheres, true);
-		const surprises = sourceSurprises(scan, policy.policy, draft.id, draft.bundle, liveSkills(draft.skills, files), new Set(direct.fresh),
+		const surprises = sourceSurprises(scan, policy.policy, draft.id, draft.bundle, draft.skills, installed, new Set(direct.fresh),
 			direct.spheres, policy);
-		if (surprises.length) {
+		// Git and the installed tree can list a folder and a similarly named file in different orders.
+		if (!equal(surprises, journal.plan.surprises) && !equal(surprises.toSorted(), journal.plan.surprises?.toSorted())) {
 			journal.plan.surprises = surprises;
 			journal.effect = hash(JSON.stringify(journal.plan));
 			save(journalPath(ctx, journal.plan.id), journal);
@@ -912,6 +947,8 @@ function dropPendingHealth(status: Status) {
 
 function collect(ctx: LocalState, source: Managed) {
 	const { bundle, record: { id, generation, receipt } } = source;
+	const parent = path.join(bundle, "generations");
+	if (!stat(parent)?.isDirectory()) return;
 	const keep = new Set<string>([generation]);
 	const installed = new Map<string, Set<string>>();
 	for (const journal of entries(ctx)) {
@@ -928,7 +965,7 @@ function collect(ctx: LocalState, source: Managed) {
 		if (draft.generation) keep.add(draft.generation);
 		if (draft.previousGeneration) keep.add(draft.previousGeneration);
 	}
-	const parent = path.join(bundle, "generations"), removed: string[] = [], kept: string[] = [], changed: string[] = [];
+	const removed: string[] = [], kept: string[] = [], changed: string[] = [];
 	const status = statusOf(ctx, id), known = new Set(status.kept);
 	for (const name of fs.readdirSync(plainPath(parent))) {
 		if (keep.has(name) || !GENERATION_ID.test(name)) continue;
@@ -1019,8 +1056,10 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 	let keep = false;
 	try {
 		status.health = next.archived ? { kind: "archived", message: "GitHub archived this repository" } : undefined;
+		const waiting = status.pending?.commit === next.commit ? status.pending : undefined;
+		const snapshot = waiting && localUpdate(source);
 		if (next.commit === record.commit) delete status.pending;
-		else if (status.pending?.commit !== next.commit) {
+		else if (!waiting || waiting.localDigest !== snapshot!.digest) {
 			// Upstream moved on from the waiting commit: never offer what it withdrew, also when it went back to a skipped one.
 			// The old one goes only once the new commit is read: a refusal of the new commit keeps it on offer.
 			if (status.skipped === next.commit) delete status.pending;
@@ -1030,24 +1069,29 @@ function check(ctx: LocalState, scan: Scan, source: Managed, bridge: Bridge, man
 				const force = !descends(path.join(root, "git"), record.commit, next.commit);
 				if (force) status.health = { kind: "ref-moved", message: "The tracked ref no longer descends from the accepted commit" };
 				if (renamed) status.health = { kind: "renamed", message: "A chosen skill moved upstream" };
-				const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false);
+				const receipt = randomUUID(), merge = mergeUpdate(ctx, source, next, paths, receipt, {}, false, snapshot);
 				if (merge.changes.length || renamed || missing || force || available.length) {
 					status.pending = { base: record.commit, candidate: next.candidate, commit: next.commit, skills: paths, rename: renamed,
 						force: force ? true : undefined,
 						renames: renamed ? renames : undefined, available: available.length ? available : undefined,
-						changes: merge.changes.length, conflicts: merge.unresolved };
+						changes: merge.changes.length, conflicts: merge.unresolved, localDigest: merge.digest };
 					putStatus(ctx, record.id, status);
 					keep = true;
-					if (!renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || merge.textOnly && !missing && settingOf(ctx, scan, record.id, status) === "text")) {
-						const draft = draftUpdate(ctx, scan, source, next, {}, [], { receipt, merge });
+					// Recounting conflicts on a waiting commit never approves it.
+					if (!waiting && !renamed && !force && !available.length && !merge.unresolved && (status.setting === "everything" || merge.textOnly && !missing && settingOf(ctx, scan, record.id, status) === "text")) {
+						const draft = draftUpdate(ctx, scan, source, next, {}, [], { prepared: { receipt, merge } });
 						bridge.apply(draft);
 						delete status.pending;
 					}
 				} else delete status.pending;
 			}
-		} else if (priorHealth?.kind === "ref-moved" || priorHealth?.kind === "renamed") {
-			// Only these two describe the waiting commit; any other warning of an earlier check is over.
-			status.health = priorHealth;
+		} else {
+			// Restore a lost fetch without applying a commit that already waits for review.
+			if (!fetched(ctx, waiting.candidate) || !stat(path.join(candidateRoot(ctx, waiting.candidate), "git"))?.isDirectory()) {
+				waiting.candidate = next.candidate;
+				keep = true;
+			}
+			if (priorHealth?.kind === "ref-moved" || priorHealth?.kind === "renamed") status.health = priorHealth;
 		}
 		putStatus(ctx, record.id, status);
 		return true;
@@ -1117,6 +1161,8 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		return { checked, skipped, sources: refreshed.map(source => sourceInfo(ctx, scan, source)), notices: notices(ctx, scan, refreshed) };
 	}
 	const source = chosen!, { record, status, bundle } = source;
+	if (request.generation !== undefined && request.generation !== generationRoot(bundle, record.generation))
+		refuse("The source changed; check its details again");
 	const active = openDrafts(ctx, record.id);
 	if (verb === "helpers") return loginConsent(parseSource(record.remote).remote);
 	const saveInfo = () => { putStatus(ctx, record.id, status); return { source: sourceInfo(ctx, scan, source) }; };
@@ -1147,10 +1193,16 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		if (ref) fs.rmSync(candidateRoot(ctx, ref.candidate), { recursive: true, force: true });
 		closeDrafts(ctx, active);
 		delete status.pending;
+		dropPendingHealth(status);
 		delete status.skipped;
 		delete status.checkedAt;
 		return saveInfo();
 	}
+	let previous: Journal | undefined;
+	for (const j of active) if (j.plan.op === "source-update" && (!previous || (j.createdAt ?? 0) > (previous.createdAt ?? 0))) previous = j;
+	if (request.draft !== undefined && (!previous || previous.plan.id !== request.draft
+		|| previous.plan.source?.previousGeneration !== record.generation || previous.plan.source?.candidate !== status.pending?.candidate))
+		refuse("This update changed; close the draft and review the update again");
 	if (verb === "skip") {
 		if (status.pending) status.skipped = status.pending.commit;
 		delete status.pending;
@@ -1163,10 +1215,10 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		if (!pending || verb === "follow" && !pending.rename) refuse("This source has no matching update");
 		if (request.choices !== undefined && (!isMap(request.choices) || Object.values(request.choices).some(choice => choice !== "mine" && choice !== "theirs")))
 			refuse("Choose Keep mine or Take theirs for each conflict");
-		const previous = active.filter(j => j.plan.op === "source-update").sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0))[0];
 		const additions = request.additions === undefined ? previous?.plan.source?.additions ?? [] : names(request.additions, "new skills");
 		if (additions.some(file => !pending.available?.includes(file))) refuse("Choose from the new skills in this update");
-		const draft = draftUpdate(ctx, scan, source, candidate(ctx, pending.candidate), request.choices as Raw ?? {}, additions);
+		const reviewed = request.draft !== undefined || request.choices !== undefined ? previous : undefined;
+		const draft = draftUpdate(ctx, scan, source, candidate(ctx, pending.candidate), request.choices as Raw ?? {}, additions, { reviewed });
 		closeDrafts(ctx, active);
 		return { draft: bridge.draft(draft) };
 	}
@@ -1181,8 +1233,8 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		// The installed generation as it is on disk, local edits included; its proof makes Apply refuse a later change.
 		const live = path.join(generationRoot(bundle, record.generation), "skills"), files = diskSkills(plainPath(live));
 		const proof: Step = { type: "source-proof", path: live, digest: fingerprint(files) };
-		const surprises = sourceSurprises(scan, policy.policy, record.id, bundle, liveSkills(view.skills, files), new Set(), spheres, policy);
-		if (!surprises.length) view.direct = { spheres, fresh: [] };
+		const surprises = sourceSurprises(scan, policy.policy, record.id, bundle, view.skills, files, new Set(), spheres, policy);
+		view.direct = { spheres, fresh: [] };
 		closeDrafts(ctx, active);
 		return { draft: bridge.draft(store(ctx, "attach", receipt, view, [proof, ...policy.steps], policy.access, policy.warnings, surprises)) };
 	}
@@ -1191,7 +1243,7 @@ export function sourceCommand(ctx: LocalState, scan: Scan, verb: string, request
 		const spheres = approvedSpheres(scan, request.spheres), direct = directSpheres(scan, bundle);
 		for (const name of spheres) if (!direct.includes(name))
 			refuse(view.spheres.includes(name) ? `${name} gets this source through another sphere` : `${name} does not use this source`);
-		const detach = detachPlan(ctx, scan, receipt, bundle, record.generation, spheres);
+		const detach = detachPlan(ctx, scan, receipt, record.id, bundle, record.generation, spheres);
 		view.detachSpheres = spheres;
 		view.spheres = detach.after;
 		view.applyGeneration = record.generation;

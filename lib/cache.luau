@@ -16,8 +16,6 @@
 --     wrong "warm" sends the user back to a cache that died long ago.
 -- Nothing is shown before it is known: no clock or no lifetime is `unknown`.
 
-local Probe = require("./probe")
-
 local cache = {}
 
 -- Where a documented lifetime comes from. `retrieved` is the date somebody
@@ -130,11 +128,12 @@ end
 -- 30-minute lifetime. A name that does not parse is not guessed into it.
 local function openai_modern(model: string): boolean
 	local id = string.lower(string.match(model, "([^/]*)$") or model)
-	local major, minor = string.match(id, "gpt%-(%d+)%.(%d+)")
+	local major, minor, suffix = string.match(id, "^gpt%-(%d+)%.(%d+)(.*)$")
 	if major == nil then
-		major = string.match(id, "gpt%-(%d+)")
+		major, suffix = string.match(id, "^gpt%-(%d+)(.*)$")
 		minor = "0"
 	end
+	if suffix ~= nil and suffix ~= "" and not string.match(suffix, "^[-:]") then return false end
 	local maj, min = tonumber(major), tonumber(minor)
 	if maj == nil or min == nil then
 		return false
@@ -172,12 +171,14 @@ function cache.iso(text: any): number?
 		return nil
 	end
 	local y, mo, d, h, mi, s, frac = string.match(text, "^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)(%.?%d*)Z$")
-	if y == nil then
-		return nil
-	end
-	local seconds = days_from_civil(tonumber(y) :: number, tonumber(mo) :: number, tonumber(d) :: number) * 86400
-		+ (tonumber(h) :: number) * 3600 + (tonumber(mi) :: number) * 60 + (tonumber(s) :: number)
-	return seconds + (if #(frac :: string) > 1 then tonumber("0" .. (frac :: string)) :: number else 0)
+	if y == nil or (frac ~= "" and not string.match(frac :: string, "^%.%d+$")) then return nil end
+	local year, month, day = tonumber(y) :: number, tonumber(mo) :: number, tonumber(d) :: number
+	local hour, minute, second = tonumber(h) :: number, tonumber(mi) :: number, tonumber(s) :: number
+	if month < 1 or month > 12 or day < 1 or day > 31 or hour > 23 or minute > 59 or second > 59 then return nil end
+	local days = days_from_civil(year, month, day)
+	if day > 28 and days >= days_from_civil(year, month + 1, 1) then return nil end
+	local seconds = days * 86400 + hour * 3600 + minute * 60 + second
+	return seconds + (if frac ~= "" then tonumber(frac) :: number else 0)
 end
 
 -- The measured lifetime in a `usage.cttl` table (`{ ephemeral1h = tokens,
@@ -210,7 +211,7 @@ export type Obs = {
 }
 
 local function number_or_nil(value: any): number?
-	return if type(value) == "number" and value == value then value else nil
+	return if type(value) == "number" and math.abs(value) < math.huge then value else nil
 end
 
 local function text_or_nil(value: any): string?
@@ -259,25 +260,27 @@ function cache.observe(entries: { any }): Obs?
 			if kind == "message" and cache_reply(entry.message) then
 				local message = entry.message
 				local at = request_time(entry, message)
-				if at ~= nil then
-					local provider = text_or_nil(message.provider)
-					local model = text_or_nil(message.model)
-					local refresh = if latest and latest.provider == provider and latest.model == model and latest.sent >= at then latest else nil
-					latest = refresh
+				local provider = text_or_nil(message.provider)
+				local model = text_or_nil(message.model)
+				local refresh = if at ~= nil and latest and latest.provider == provider and latest.model == model and latest.sent >= at then latest else nil
+				latest = refresh
+				local ttl = (if refresh then refresh.ttl else nil) or cache.measured(message.usage.cttl)
+				if ttl ~= nil then ttls[provider or ""] = ttl end
+				switched, cleared = false, false
+				if at == nil then
+					-- Keep the measurement but not an older request's clock.
+					last, reset, last_outcome = nil, nil, 0
+				else
 					last = { at = math.max(at, if refresh then refresh.touched or 0 else 0), provider = provider, model = model }
 					last_outcome = if refresh then refresh.sent else at
 					reset = if refresh and refresh.missed then "miss" else nil
-					switched = false
-					cleared = false
-					local ttl = (if refresh then refresh.ttl else nil) or cache.measured(message.usage.cttl)
-					if ttl ~= nil then ttls[provider or ""] = ttl end
 				end
 			elseif kind == "model_usage" and type(entry.usage) == "table"
 				and (not last or switched or (entry.provider == last.provider and entry.model == last.model)) then
 				local outcome = entry.cacheRefresh
 				local ms = if type(outcome) == "table" then number_or_nil(outcome.sentAt) else nil
 				local provider, model = text_or_nil(entry.provider), text_or_nil(entry.model)
-				if ms and ms > 0 and ms < math.huge and ms / 1000 >= last_outcome and type(outcome.hit) == "boolean" and provider and model then
+				if ms and ms > 0 and ms / 1000 >= last_outcome and type(outcome.hit) == "boolean" and provider and model then
 					local sent = ms / 1000
 					local prior = if latest and latest.provider == provider and latest.model == model then latest else nil
 					if prior and prior.sent > sent then continue end
@@ -373,7 +376,10 @@ function cache.entries(text: string, truncated: boolean, decode: (string) -> any
 			if not have_leaf then
 				have_leaf = true
 				leaf = entry.activeLeafId or entry.id
-				if entry.activeLeafId == nil and string.match(line, '"activeLeafId"%s*:%s*null%s*}%s*$') then leaf = nil end
+				-- Tern drops null object members. An off-leaf append can
+				-- name an empty branch, in any field order.
+				if entry.activeLeafId == nil and (string.find(line, '"activeLeafId"%s*:%s*null%s*}%s*$')
+					or (entry.type == "model_usage" and string.find(line, '"activeLeafId"%s*:%s*null%s*,'))) then break end
 			end
 			if entry.id == leaf then
 				selected(entry.id, entry.parentId, entry.type, i)
@@ -648,16 +654,29 @@ function cache.basis(facts: Facts?): string
 	return from
 end
 
+-- The spelling omp uses for local session paths. Only macOS resolves
+-- /tmp, /var and /etc under /private. Use the same spelling for the folder
+-- slug, a header's cwd and the exact transcript reserved for a pane.
+function cache.session_path(platform: string?): (string) -> string
+	if platform ~= "macos" then return function(path: string): string return path end end
+	return function(path: string): string
+		for _, link in { "/tmp", "/var", "/etc" } do
+			if path == link or string.sub(path, 1, #link + 1) == link .. "/" then return "/private" .. path end
+		end
+		return path
+	end
+end
+
 -- Where omp keeps a session's transcript, relative to its sessions folder: the
 -- candidate folder names for a working directory. omp names the folder after the
 -- directory: `-` and the path below the home folder (`~/Projects/example`
 -- becomes `-Projects-example`), else `--` and the whole path between double dashes
--- (`--private-tmp-web--`; omp resolves `/tmp` to `/private/tmp` first). A `:`
+-- (`--private-tmp-web--` for `/tmp/web` on macOS). A `:`
 -- or `\` in the path is a `-` too, as each `/` (omp session-paths.ts
 -- encodeRelativeSessionDirName, encodeLegacyAbsoluteSessionDirName). omp also
 -- has a scheme for the temporary folder that this does not follow, so a working
 -- directory there finds no folder and its agent stays unknown.
-function cache.slugs(cwd: string, home: string?): { string }
+function cache.slugs(cwd: string, home: string?, canon: (string) -> string): { string }
 	local out: { string } = {}
 	if cwd == "" or string.sub(cwd, 1, 1) ~= "/" then
 		return out
@@ -669,13 +688,7 @@ function cache.slugs(cwd: string, home: string?): { string }
 			table.insert(out, "-" .. (string.gsub(string.sub(cwd, #home + 2), "[/\\:]", "-")))
 		end
 	end
-	local whole = cwd
-	for _, link in { "/tmp", "/var", "/etc" } do
-		if whole == link or string.sub(whole, 1, #link + 1) == link .. "/" then
-			whole = "/private" .. whole
-			break
-		end
-	end
+	local whole = canon(cwd)
 	table.insert(out, "--" .. (string.gsub(string.sub(whole, 2), "[/\\:]", "-")) .. "--")
 	return out
 end
@@ -741,7 +754,7 @@ function cache.listed(stdout: string): { [string]: { Listed } }
 end
 
 -- The newest transcript in `list` whose session header names `cwd`, by
--- `canon` (Probe.canon: `/tmp` is `/private/tmp`). omp gives `/a:b`, `/a/b`
+-- `canon` (cache.session_path). omp gives `/a:b`, `/a/b`
 -- and `/a-b` one session folder, so the folder alone does not say whose a
 -- transcript is, and one whose header names no folder is nobody's. A pane
 -- whose session is older than the folder's 20 newest stays unknown.
@@ -761,23 +774,24 @@ end
 -- that path ("cwd") only when it is the one unlinked pane of its directory and
 -- the path is not another pane's exact transcript; otherwise the match is
 -- "ambiguous" and its cache state is unknown. A directory is the folder, not
--- its spelling (Probe.canon: `/private/tmp/app` is `/tmp/app`, as
+-- its spelling (on macOS `/private/tmp/app` is `/tmp/app`, as
 -- `newest_for` matches it). A directory with no transcript gives no entry.
 function cache.fallback(
 	panes: { { pane: number, cwd: string } },
 	exact: { [number]: string },
-	newest: (cwd: string) -> string?
+	newest: (cwd: string) -> string?,
+	canon: (string) -> string
 ): { [number]: { via: string, path: string? } }
 	local unlinked: { [string]: number } = {}
 	-- Every exact path is some pane's: also one of a pane `panes` leaves out (a
 	-- parked omp, which no window reports, that Tern still links exactly).
 	local taken: { [string]: boolean } = {}
 	for _, path in exact do
-		taken[path] = true
+		taken[canon(path)] = true
 	end
 	for _, row in panes do
 		if exact[row.pane] == nil then
-			local dir = Probe.canon(row.cwd)
+			local dir = canon(row.cwd)
 			unlinked[dir] = (unlinked[dir] or 0) + 1
 		end
 	end
@@ -786,7 +800,7 @@ function cache.fallback(
 		if exact[row.pane] == nil then
 			local path = newest(row.cwd)
 			if path ~= nil then
-				if unlinked[Probe.canon(row.cwd)] == 1 and not taken[path] then
+				if unlinked[canon(row.cwd)] == 1 and not taken[canon(path)] then
 					out[row.pane] = { via = "cwd", path = path }
 				else
 					out[row.pane] = { via = "ambiguous" }

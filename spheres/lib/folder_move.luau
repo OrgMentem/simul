@@ -391,6 +391,7 @@ local function compact(r)
 		disk = r.disk, failed = r.failed, done = r.done, marked = r.marked or {},
 		manual = r.manual, shells = if r.shells and #r.shells > 0 then r.shells else nil,
 		plan = if plan then { id = plan.id, changes = changes, providers = providers,
+			to = if plan.to ~= r.to then plan.to else nil,
 			manual = plan.manual, found = plan.found, inside = plan.inside, searched = plan.searched } else nil }
 end
 
@@ -961,7 +962,8 @@ function Move.new(io)
 			checkpoint(r, function()
 				save()
 				job("status", function(status, err)
-					local verdict = Move.resume_verdict(status, r.id, r.from, r.to, moved, r.dispatched, err)
+					-- The journal uses the plan's physical paths, not the sheet's /tmp or /var spelling.
+					local verdict = Move.resume_verdict(status, r.id, r.plan.from, r.plan.to, moved, r.dispatched, err)
 					if verdict.state ~= "allowed" then return park(verdict) end
 					job("resume_agent", function(result, why, _, owner_token)
 						-- The owner's reply can arrive after a native receipt, or never arrive.

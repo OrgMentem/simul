@@ -3,7 +3,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen, ptr } from "bun:ffi";
 import { canonicalPath } from "../anchors.ts";
-import { files, isUnder, linkTarget } from "../paths.ts";
+import { files, isUnder, linkTarget, normalize } from "../paths.ts";
 import { type Identity, type LinkChange, type Plan, type SpheresChange, digest, dirIdentity, endpoints, envPath, equal, home, lstat, markerAt, markerName, ompPaths, plannedSessions, rebase, requireParent, run, sameIdentity, sameParent, syncFile, text, markerRefusal } from "./common.ts";
 import { applyRemote, applyWorktree } from "./git.ts";
 import { executionOrder } from "./plan.ts";
@@ -17,7 +17,7 @@ import { localState, type LocalState } from "../kit/owners/index";
 import { evidence, KitRefusal, matches, mode, publishText, readText, type NodeEvidence } from "../kit/engine/disk";
 import { sameInode } from "../kit/engine/folder-steps";
 import { abortIntent, dropImage, recordIntent, recordLanded, withImageQueue } from "../kit/policy-image";
-import { kitMoveReceipts, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
+import { kitMoveReceipts, kitReceiptPaths, moveParents, rebaseKitReceipts, relocatedFolderPath, relocatedPath } from "../kit/relocate";
 import { finishKitBridge, finishPolicyEntry, FULL_KIT_COPY, KitBridgeLinkConflict, planKitBridge, planPolicyEntry, stageKitBridge, stagePolicyEntry, subtreeCopyRefusal, type MoveBridge } from "../kit/move-bridge";
 import { sessionRecovery, snapshotSessions, type RecoveryPosition, type SessionRecovery, type SessionSnapshot } from "./session_recovery.ts";
 import { requireDestination, resumePermission, type Resume } from "./resume.ts";
@@ -238,7 +238,8 @@ function effect(id: string, fn: () => void) {
 const why = (e: unknown) => e instanceof Error ? e.message : String(e);
 
 function kitRoute(plan: Plan, change: SpheresChange) {
-	const { folderPaths, aliasPaths } = change.kit!, h = home();
+	// Recover can run with a different HOME. The policy and its Undo records share the plan's ~/ paths.
+	const { folderPaths, aliasPaths } = change.kit!, h = plan.omp_env?.HOME ?? home();
 	const mapped = (map: Record<string, string>) => (file: string) => Object.hasOwn(map, file) ? map[file] : relocatedPath(file, plan.from, plan.to, h);
 	return { from: plan.from, to: plan.to, parents: change.kit!.parents, home: h, policy: change.target.path, drops: change.drops,
 		folderPath: folderPaths && mapped(folderPaths), bundlePath: aliasPaths && mapped(aliasPaths),
@@ -265,7 +266,7 @@ function proveKitMove(plan: Plan, change: SpheresChange, ctx: LocalState, target
 }
 
 function publishKitFence(plan: Plan, change: SpheresChange, file: string, dir: string, policyPath: string, root?: string) {
-	const views = kitStartupViews(JSON.parse(readText(policyPath)), change, plan.from, plan.to, home(), root);
+	const views = kitStartupViews(JSON.parse(readText(policyPath)), change, plan.from, plan.to, plan.omp_env?.HOME ?? home(), root);
 	saveKitState(path.join(dir, ".folder-move"), { file, policy: { ...views, configured: files().spheresFile, source: plan.source } });
 }
 
@@ -314,7 +315,7 @@ function settleKitBridge(plan: Plan, journal: Journal, file: string, moved: bool
 	if ((!bridge || bridge.done && !bridge.relayBlocked) && moved && !journal.done.includes("spheres")) return true;
 	const change = plan.changes.find((row): row is SpheresChange => row.kind === "spheres_file" && Boolean(row.kit));
 	if (!change) return true;
-	const ctx = localState(plan.omp_profile), fence = path.join(ctx.dir, ".folder-move");
+	const ctx = localState(plan.omp_profile, undefined, plan.omp_env?.HOME), fence = path.join(ctx.dir, ".folder-move");
 	// A release from a completed move does not need another move's Kit lease.
 	if ((!bridge || bridge.done && !bridge.relayBlocked) && !ownsKitFence(fence, file)) return true;
 	return withJournal(ctx, () => {
@@ -586,7 +587,11 @@ function loadJournalPlan(journal: Journal) {
 /** Classify the recorded move, not a Kit the user set up after the native receipt. */
 function requireSupportedMove(plan: Plan, journal: Journal) {
 	if (plan.refuse && !journal.intent && !journal.kit_bridge && !journal.provider_calls?.length) return;
-	const moves = (file?: string) => !!file && (isUnder(envPath(file), plan.from) || isUnder(envPath(file), plan.to));
+	const moves = (file?: string) => {
+		if (!file) return false;
+		const local = normalize(file, plan.omp_env?.HOME ?? home()) ?? envPath(file);
+		return isUnder(local, plan.from) || isUnder(local, plan.to);
+	};
 	const change = plan.changes.find((c): c is SpheresChange => c.kind === "spheres_file");
 	const bridge = journal.kit_bridge;
 	const reason = bridge?.policy || moves(change?.file) || moves(change?.target.path)
@@ -655,7 +660,9 @@ export function unfinishedMove(from: string, to: string, except?: string): `Fini
 }
 
 function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journal, at: (p: string) => string) {
-	const kit = change.kit!, ctx = localState(plan.omp_profile), route = kitRoute(plan, change);
+	const kit = change.kit!, route = kitRoute(plan, change), ctx = localState(plan.omp_profile, undefined, route.home);
+	if (kit.receipts.length && !equal(kitReceiptPaths(ctx, kit.receipts), kit.files))
+		throw new Error("The Kit journal location changed since the move plan");
 	// A worktree still names the old checkout until its repair; the fence keeps the moved denies at both paths.
 	if (change.expected.projects || kit.rules) for (const row of plan.changes)
 		if (row.kind === "worktree" && !j.done.includes(row.id)) throw new Error(`Repair the worktree first: ${row.path}`);
@@ -733,7 +740,7 @@ function repairKitMove(plan: Plan, change: SpheresChange, file: string, j: Journ
 				const entry = j.kit_bridge?.policy;
 				if (entry) finishPolicyEntry(entry, true, { save: () => save(file, j), hook, publishRoot() {} });
 			},
-		});
+		}, route.home);
 		hook("after:spheres");
 		j.done.push(change.id);
 		save(file, j);
@@ -769,11 +776,12 @@ function repair(plan: Plan, file: string, j: Journal, only: ReadonlySet<string>,
 				if (change.kind === "worktree") applyWorktree(change, at, effect);
 				else if (change.kind === "link") applyLink(change, at);
 				else if (change.kind === "remote") applyRemote(change, at, j.exec_id, effect);
-				else applySpheres(change, from, to, at);
+				else applySpheres(change, from, to, at, undefined, plan.omp_env?.HOME);
 			});
 			j.done.push(change.id);
 		} catch (e) {
-			if (request && lockBusy(e)) throw e;
+			// A failed receipt sync or fence removal needs recovery, not a second, contradictory step result.
+			if (j.done.includes(change.id) || request && lockBusy(e)) throw e;
 			j.failed.push({ id: change.id, why: why(e) });
 		}
 		save(file, j);

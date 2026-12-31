@@ -148,7 +148,7 @@ function Native.event(roster: any, ev: any, hooks: Hooks): boolean
 		end
 		if sheet.kind == "new" then
 			if filtering and result == "changed" then
-				sheet.sel = 1
+				sheet.sel, extra.sel_mark = 1, nil
 				extra.project_reveal = "first"
 			end
 			if filtering and extra.naming ~= true then return true end

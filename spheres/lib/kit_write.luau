@@ -2330,7 +2330,8 @@ local function note_draft(st, sheet, name)
 	local key = if name == "condition" or name:match("^regex%-") then "condition" else name
 	local dirty = if key == "condition" then Write.conditions_changed(sheet)
 		else sheet.buffers[key] ~= nil and sheet.buffers[key].text ~= sheet.original[key]
-	if dirty then
+	-- Typing the original back while a save runs is an edit against what that save will write.
+	if dirty or sheet.saving == key then
 		item_drafts(st, sheet.item, true)[key] = { text = if key ~= "condition" then sheet.buffers[key].text else nil,
 			texts = if key == "condition" then condition_texts(sheet) else nil, value = sheet.values[key], present = sheet.presence[key] }
 	else drop_draft(st, sheet.item, key) end

@@ -17,6 +17,11 @@ Cold.UNCOMPACT_FULL = UNCOMPACT .. " full"
 export type Compaction = {
 	id: string, method: string?, reason: string?, at: number,
 	before: number?, after: number?, goals: { string }, cover: number?, user_since: number, undo: string,
+	-- The one provider that can read an OpenAI summary, and whether the
+	-- session's model cannot: omp sends it what the summary replaced instead.
+	reader: string?, unread: boolean?,
+	-- An older summary is another provider's: a switch can go either way in size.
+	mixed: boolean?,
 }
 -- The feed's `restore`: what the last context restore did to the summary `from`.
 -- `refused` means snapcompact did not run and the full context stays restored.
@@ -43,6 +48,15 @@ local function finite(n: any): boolean
 	return type(n) == "number" and n == n and n >= 0 and n < math.huge
 end
 
+-- omp's count before a compaction, where it counted what the method replaced.
+-- omp refuses a Snapcompact that is not smaller than its source. A larger
+-- `after` means that `before` is the last model's count on an OpenAI summary
+-- which the next model cannot read, so omp drew what it replaced. (Such a
+-- count can also be larger than `after`; nothing in the entry tells then.)
+function Cold.before(method: string?, before: number?, after: number?): number?
+	return if method == "snapcompact" and before ~= nil and after ~= nil and after > before then nil else before
+end
+
 function Cold.compaction(v: any): Compaction?
 	if type(v) ~= "table" or type(v.id) ~= "string" or v.id == "" or #v.id > 256
 		or not finite(v.at) or not finite(v.user_since) or v.user_since % 1 ~= 0
@@ -53,24 +67,29 @@ function Cold.compaction(v: any): Compaction?
 		if type(goal) ~= "string" or (utf8.len(goal) or math.huge) > 160 then return nil end
 		table.insert(goals, goal)
 	end
+	local method = if type(v.method) == "string" then v.method else nil
+	local after = if finite(v.after) then v.after else nil
 	return {
-		id = v.id, method = if type(v.method) == "string" then v.method else nil,
+		id = v.id, method = method,
 		reason = if type(v.reason) == "string" then v.reason else nil, at = v.at,
-		before = if finite(v.before) then v.before else nil, after = if finite(v.after) then v.after else nil,
+		before = Cold.before(method, if finite(v.before) then v.before else nil, after), after = after,
 		goals = goals, cover = if finite(v.cover) and v.cover <= 1 then v.cover else nil,
 		user_since = v.user_since, undo = v.undo,
+		reader = if type(v.reader) == "string" and v.reader ~= "" and #v.reader <= 256 then v.reader else nil,
+		unread = if v.unread == true then true else nil,
+		mixed = if v.mixed == true then true else nil,
 	}
 end
 
 function Cold.summary(v: any): Compaction?
 	local c = Cold.compaction(v)
-	return if c ~= nil and c.method == "remote" and c.reason == "idle" and c.undo == "ok" and c.user_since == 0 then c else nil
+	return if c ~= nil and c.method == "remote" and c.reason == "idle" and c.undo == "ok" and c.user_since == 0 and not c.unread then c else nil
 end
 
 function Cold.compaction_key(v: Compaction?): string
 	if v == nil then return "" end
 	return table.concat({ v.id, v.method or "", v.reason or "", tostring(v.at), tostring(v.before), tostring(v.after),
-		tostring(v.cover), tostring(v.user_since), v.undo, table.concat(v.goals, "\n") }, "\1")
+		tostring(v.cover), tostring(v.user_since), v.undo, v.reader or "", tostring(v.unread), tostring(v.mixed), table.concat(v.goals, "\n") }, "\1")
 end
 
 function Cold.restore(v: any): Restore?
@@ -114,30 +133,25 @@ end
 -- `cached`: the context from before the summary is still in the prompt cache
 -- (Facts.undo), so restoring it reads `before` at the cache-read rate.
 -- `standing`: the method of the compaction the context stands on.
-function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, cached: boolean?, standing: string?): Prices
+function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, cached: boolean?, standing: string?, images: boolean?): Prices
 	local ways: { Way } = {}
 	local function add(id: string, label: string, icon: string, command: string, method: string, on: number, keep: boolean?)
-		local c: Estimate.Context = { tokens = on, key = key, model = model, ttl = ttl, standing = if before == nil then standing else nil }
+		local warm = if id == "full" and cached then true else nil
+		local c: Estimate.Context = { tokens = on, key = key, model = model, ttl = ttl, warm = warm, standing = if before == nil then standing else nil }
 		local e = Estimate.of(method, c)
 		local bound = e.after == nil and keep == true
 		if bound then e = Estimate.of("none", c) end
 		local after = e.after
 		if after == nil then return end
 		table.insert(ways, { id = id, label = label, icon = icon, cmd = command, after = after, price = e.send,
-			estimate = id ~= "full", off = if after > model.window then true else nil, bound = if bound then true else nil })
+			estimate = id ~= "full", cached = warm, off = if after > model.window then true else nil, bound = if bound then true else nil })
 	end
 	if before ~= nil then
 		add("snap", "snapcompact instead", "shrink", Cold.UNCOMPACT_SNAP, "snapcompact", before, true)
 		add("full", "full context", "revert", Cold.UNCOMPACT_FULL, "none", before)
-		if cached == true then
-			local full = ways[#ways]
-			local read = Estimate.rates(model, before).cacheRead
-			full.price = if read > 0 then before * read / 1e6 else full.price
-			full.cached = true
-		end
 	else
 		add("shake", "shake", "eraser", "shake", "shake", tokens)
-		add("snapcompact", "snapcompact", "shrink", "compact snapcompact", "snapcompact", tokens)
+		if images ~= false then add("snapcompact", "snapcompact", "shrink", "compact snapcompact", "snapcompact", tokens) end
 	end
 	return { key = key, model = model, ttl = ttl, price = Estimate.of("none", { tokens = tokens, key = key, model = model, ttl = ttl }).send,
 		ways = ways, fits = tokens <= model.window }
@@ -182,7 +196,7 @@ function Cold.facts(agent: any, now: number, catalog: any): Facts?
 	local undo = if until_at ~= nil and until_at - now >= Cold.UNDO_MARGIN then until_at else nil
 	local standing = Cold.compaction(agent.compaction)
 	return { tokens = tokens, summary = summary, undo = undo,
-		here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil, if standing ~= nil then standing.method else nil) }
+		here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil, if standing ~= nil then standing.method else nil, agent.model_images) }
 end
 
 -- A card with omp's idle summary always has its choices. One without warns
@@ -190,20 +204,22 @@ end
 -- at least the setting.
 function Cold.warns(f: Facts, settings: Settings): boolean
 	if f.summary ~= nil then return true end
-	local base = f.here.price or f.tokens
-	local best = base
-	for _, way in f.here.ways do if not way.off then best = math.min(best, way.price or way.after) end end
-	if base <= 0 or 1 - best / base < 0.2 then return false end
 	if settings.cost <= 0 then return false end
-	if f.here.price == nil then return f.tokens >= Cold.UNPRICED end
-	return (f.here.price :: number) >= settings.cost
+	local price = f.here.price
+	local base = price or f.tokens
+	if base < (if price ~= nil then settings.cost else Cold.UNPRICED) then return false end
+	for _, way in f.here.ways do
+		local cost = if price ~= nil then way.price else way.after
+		if not way.off and cost ~= nil and cost <= 0.8 * base then return true end
+	end
+	return false
 end
 
 -- Lua frontier patterns implement bench5.py's ASCII word boundaries, not substrings.
 function Cold.cues(message: string): (boolean, boolean)
 	local text = string.lower(message)
-	local status = false
-	for _, phrase in { "status", "where are we", "what remains", "progress", "summar", "recap", "done%?", "what's left", "whats left", "update me" } do
+	local status = string.find(text, "%f[%w_]done%?") ~= nil
+	for _, phrase in { "status", "where are we", "what remains", "progress", "summary", "summarise", "summarize", "recap", "what's left", "whats left", "update me" } do
 		if string.find(text, "%f[%w_]" .. phrase .. "%f[^%w_]") ~= nil then status = true; break end
 	end
 	local start = string.match(text, "^%s*(.*)$") or text

@@ -181,6 +181,10 @@ async function runDoctor(o: DoctorOptions, root: string, script: string, termina
 	const commandLine = () =>
 		(fs.existsSync(d("observe.jsonl")) ? fs.readFileSync(d("observe.jsonl"), "utf8") : "").split("\n").filter(Boolean).map(l => JSON.parse(l)).find(x => x.event === "command");
 	const rpcEnv = daemonEnv("rpc");
+	const newSession = (response: unknown) => {
+		const result = response as { success?: boolean; data?: { cancelled?: boolean } } | undefined;
+		return result?.success === true && result.data?.cancelled !== true;
+	};
 	let r: RpcResult;
 	try {
 		r = await rpcSession({
@@ -189,8 +193,8 @@ async function runDoctor(o: DoctorOptions, root: string, script: string, termina
 			env: rpcEnv,
 			args: ["--no-session"],
 			commands: [{ id: "new", type: "new_session" }],
-			stages: [{ after: seen => "new" in seen.responses, commands: [{ id: "observe", type: "prompt", message: "/observe" }] }],
-			done: () => signal.aborted || commandLine() !== undefined,
+			stages: [{ after: seen => newSession(seen.responses.new), commands: [{ id: "observe", type: "prompt", message: "/observe" }] }],
+			done: seen => signal.aborted || ("new" in seen.responses && (!newSession(seen.responses.new) || commandLine() !== undefined)),
 			timeoutMs: o.timeout * 1000,
 			settleMs: 0,
 		});
@@ -198,8 +202,10 @@ async function runDoctor(o: DoctorOptions, root: string, script: string, termina
 		await stopDaemon(o.omp, rpcEnv, d("domain", "work"));
 	}
 	signal.throwIfAborted();
-	const ruleAfterNew = commandLine()?.skills?.[rule] === true;
-	const why = ruleAfterNew ? "" : ` (ready ${r.ready ? "yes" : "no"}, closed ${r.eof ? "yes" : "no"}, timed out ${r.timedOut ? "yes" : "no"}, observed ${commandLine() ? "yes" : "no"}; ${r.stderr.trim().split("\n").slice(-2).join(" | ")})`;
+	const switched = newSession(r.responses.new);
+	const observation = switched && commandLine();
+	const ruleAfterNew = observation?.skills?.[rule] === true;
+	const why = ruleAfterNew ? "" : ` (ready ${r.ready ? "yes" : "no"}, closed ${r.eof ? "yes" : "no"}, timed out ${r.timedOut ? "yes" : "no"}, new_session ${switched ? "yes" : "no"}, observed ${observation ? "yes" : "no"}; ${r.stderr.trim().split("\n").slice(-2).join(" | ")})`;
 	o.log(`after /new: rule ${ruleAfterNew ? "yes" : "no"}${why}`);
 	const ok = launches.every(l => l.skill && l.rule && l.mcp && l.module) && ruleAfterNew;
 	// omp exits on the hangup of its terminal; give it time to close agent.db before the folder goes.

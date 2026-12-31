@@ -753,8 +753,9 @@ if [ "$want_forge" = 1 ]; then
 			  code=$(curl -sS -m 10 -H @"$hdr" -o "$tmp/fj.body.$i" -w '%{http_code}' "$api" 2>/dev/null) || code=0
 			  case $code in
 			  2??)
-				repo=$(jq -c --arg u "$site/$o/$r" '
-					select(.open_pr_counter != null and .open_issues_count != null)
+				repo=$(jq -cs --arg u "$site/$o/$r" '
+					select(length == 1) | .[0] | objects
+					| select(.open_pr_counter != null and .open_issues_count != null)
 					| {pr: (.open_pr_counter | tonumber), is: (.open_issues_count | tonumber), u: $u}
 					| select(all(.pr, .is; . >= 0 and . < 1e9))
 				' "$tmp/fj.body.$i" 2>/dev/null) || { printf '%s\n' "$d" >"$tmp/faildir.fj.$i"; exit; }
@@ -786,18 +787,19 @@ if [ "$want_forge" = 1 ]; then
 		# counts that are not numbers (a rate limit, a timeout, a permission) is a
 		# failure for that folder.
 		limited "$CALL_S" gh api graphql -f query="{$q }" >"$tmp/gh.out" 2>/dev/null
-		if jq -e '.data | type == "object"' "$tmp/gh.out" >/dev/null 2>&1 &&
-			jq -r --rawfile map "$tmp/gh.map" '
+		if jq -sr --rawfile map "$tmp/gh.map" '
 				def list:
 					if type == "array" then .[:8] | map(objects | {n: .number, t: .title, u: .url}) else [] end;
-				(.errors // []) as $errs
+				if length == 1 and (.[0].data | type == "object") then .[0] else error("no data") end
+				| (.errors | if type == "array" then . else [] end) as $errs
 				| (.data) as $data
 				| $map | split("\n") | map(select(length > 0) | split("\t"))[]
 				| . as [$alias, $d, $u]
 				| $data[$alias] as $v
 				| if $v == null then
-					(if ($data | has($alias)) and ($errs | any(.[]; ((.path // [])[0] == $alias) and .type == "NOT_FOUND")) then empty else ["fail", $d] end)
-				  elif all($v.pullRequests.totalCount, $v.issues.totalCount; type == "number" and . >= 0 and . < 1e9) then
+					(if ($data | has($alias)) and ($errs | any(.[] | objects; .type == "NOT_FOUND" and (.path | type == "array") and .path[0] == $alias)) then empty else ["fail", $d] end)
+				  elif ($v | type == "object") and all($v.pullRequests, $v.issues;
+					type == "object" and (.totalCount | type == "number" and . >= 0 and . < 1e9)) then
 					["ok", ({key: $d, value: ({pr: $v.pullRequests.totalCount, is: $v.issues.totalCount, u: $u,
 						prs: ($v.pullRequests.nodes | list), iss: ($v.issues.nodes | list)} | with_entries(select(.value != [])))} | tojson)]
 				  else ["fail", $d] end

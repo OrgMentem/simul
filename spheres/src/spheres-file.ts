@@ -131,7 +131,7 @@ export function kitFolderOf(file: SpheresFile, home: string): KitFolder | undefi
 }
 
 function autoAdd(entry: unknown, home: string): AutoAdd | null {
-	if (!isMap(entry) || typeof entry.value !== "string" || !entry.value) return null;
+	if (!isMap(entry) || typeof entry.value !== "string" || !entry.value || entry.value.includes("\0")) return null;
 	const { kind, value } = entry;
 	if (kind === "folder") {
 		const p = folderPath(value, home);
@@ -144,13 +144,9 @@ function autoAdd(entry: unknown, home: string): AutoAdd | null {
 	}
 	if (kind !== "marker") return null;
 	if (value.startsWith("kata:")) return value.length > 5 ? { kind, value } : null;
-	if (value.startsWith("/") || value.startsWith("~/") || value.includes("\0")) return null;
-	let depth = 0;
-	for (const part of value.split("/")) {
-		if (part === "..") { if (--depth < 0) return null; }
-		else if (part !== "" && part !== ".") depth++;
-	}
-	return depth ? { kind, value } : null;
+	if (value.startsWith("/") || value.startsWith("~/")) return null;
+	const marker = path.posix.normalize(value).replace(/\/$/, "");
+	return marker === "." || marker === ".." || marker.startsWith("../") ? null : { kind, value: marker };
 }
 
 function union(first: string[], next: string[]): string[] {
@@ -298,7 +294,7 @@ export function spheresFileFrom(raw: unknown, home: string): SpheresFile {
 			const bundles = new Set<string>();
 			for (const [i, value] of array(entry.bundles).entries()) {
 				const folder = folderPath(value, home);
-				if (folder === null || folder.includes("\0")) report("invalid_bundle", `${at}/bundles/${i}`);
+				if (folder === null) report("invalid_bundle", `${at}/bundles/${i}`);
 				else bundles.add(folder);
 			}
 			if (bundles.size) project.bundles = [...bundles];

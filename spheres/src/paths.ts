@@ -4,7 +4,7 @@ import * as path from "node:path";
 
 /** CONTRACT §3 normal form. Returns null for a path that is not valid. */
 export function normalize(p: unknown, home: string): string | null {
-	if (typeof p !== "string" || p === "") return null;
+	if (typeof p !== "string" || p === "" || p.includes("\0")) return null;
 	let s = p;
 	if (s === "~") s = home;
 	else if (s.startsWith("~/")) s = home + s.slice(1);

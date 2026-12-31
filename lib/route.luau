@@ -126,6 +126,9 @@ export type Extra = {
 	-- A filter shows its first result once. A pick (arrow or Back) follows
 	-- the chosen project on resize, regardless of its rank. Opening sends none.
 	project_reveal: ("first" | "pick" | "follow")?,
+	-- The projects in the order the list shows them, for this search
+	-- (lib/new_agent.luau `keep_order`).
+	shown: { query: string, ids: { string } }?,
 	row: boolean?,
 	moved: string?,
 	-- What a close or Bring here stops, frozen when the sheet opens.
@@ -505,6 +508,11 @@ function Route.state(ctx: C.ViewCtx): State
 	local sheet = ui.sheet
 	local agent = Route.selected(ctx)
 	local open = C.open_pane(ui)
+	-- A folded cursor is only a place for navigation. Do not turn its
+	-- single-card restart into a review of every outdated agent.
+	local cursor = if agent == nil and ui.view == "agents" then Route.selected_pane(ui) else nil
+	local leaving = cursor ~= nil and ((ctx.leaving_at ~= nil and ctx.leaving_at[cursor] ~= nil)
+		or (ctx.leaving ~= nil and ctx.leaving[cursor]) or (ctx.held ~= nil and ctx.held[cursor] ~= nil))
 	-- An editor takes keys only while it is rendered: its agent takes a reply
 	-- (or an answer of your own to its dialog) and its card is open in the
 	-- view on screen.
@@ -584,7 +592,7 @@ function Route.state(ctx: C.ViewCtx): State
 		composer = focus == nil or Model.has_composer(focus),
 		choosing = editing and focus ~= nil and ui.choosing == focus.pane and Model.steers(focus) and draft ~= nil and draft.resend == nil and not blank(draft.buf.text) and not IN_FLIGHT[draft.state],
 		parked = verbs ~= nil and verbs.state == "parked",
-		outdated = ctx.list ~= nil and ctx.list.facts.outdated > 0,
+		outdated = not leaving and ctx.list ~= nil and ctx.list.facts.outdated > 0,
 		restartable = verbs ~= nil and verbs.undrawn ~= true and verbs.state == "idle" and verbs.omp ~= nil and verbs.omp.outdated == true,
 		undrawn = verbs ~= nil and undrawn_restart(verbs),
 		sending = not ui.search_open and draft ~= nil and not blank(draft.buf.text) and IN_FLIGHT[draft.state] == true,

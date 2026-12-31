@@ -117,7 +117,7 @@ end
 -- you pressed Send for, as you edit it. A Send of the field, a send taken
 -- back into it, emptying it or a dialog's own text there ends it.
 function Reply.release(draft: C.Draft)
-	draft.stopping, draft.stop_at, draft.after_turn, draft.held_source = nil, nil, nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn, draft.after_switch, draft.held_source = nil, nil, nil, nil, nil
 	draft.held_session, draft.held_before, draft.feed_working = nil, nil, nil
 	draft.settle_at, draft.waits_at, draft.missed = nil, nil, nil
 end
@@ -655,7 +655,7 @@ end
 -- for it (`from_rewind`).
 function Reply.clear(draft: C.Draft)
 	local passed = draft.predicted ~= nil and draft.guesses ~= nil and #draft.guesses > 1
-	draft.stopping, draft.stop_at, draft.after_turn = nil, nil, nil
+	draft.stopping, draft.stop_at, draft.after_turn, draft.after_switch = nil, nil, nil, nil
 	draft.from_rewind, draft.console, draft.asked = nil, nil, nil
 	local kept = split_tokens(draft.buf)
 	TextEdit.set(draft.buf, kept)
@@ -1036,12 +1036,12 @@ end
 -- still begins with the sent text (`ok` typed over as `okay now`).
 local function release(draft: C.Draft)
 	-- A quick reply went beside your own text, which stays whole.
-	if draft.beside then return end
+	if draft.beside or draft.sent_edited then return end
 	local sent = draft.sent_text or draft.buf.text
 	if draft.buf.text == sent then
 		TextEdit.set(draft.buf, "")
 		draft.buf.images, draft.buf.pastes = nil, nil
-	elseif not draft.sent_edited and string.sub(draft.buf.text, 1, #sent) == sent then
+	elseif string.sub(draft.buf.text, 1, #sent) == sent then
 		-- Typed on after the send: only the new text stays.
 		local rest = string.gsub(string.sub(draft.buf.text, #sent + 1), "^%s+", "")
 		TextEdit.set(draft.buf, rest)
@@ -1187,7 +1187,7 @@ function Reply.on_ack(draft: C.Draft, ack: C.Ack)
 			Reply.lapse(draft)
 		end
 	elseif released and (status == "not_delivered" or status == "not_sent" or status == "unconfirmed") and draft.sent_text ~= nil
-		and not blank(draft.buf.text) and (draft.buf.text ~= draft.sent_text or draft.sent_images ~= nil or draft.sent_pastes ~= nil) then
+		and not blank(draft.buf.text) and (draft.sent_edited or draft.buf.text ~= draft.sent_text or draft.sent_images ~= nil or draft.sent_pastes ~= nil) then
 		-- The field took your next text meanwhile, or held your own beside a
 		-- quick action: the command, which may not have reached omp, waits in
 		-- a row above it with its own warning. (The same words can name another

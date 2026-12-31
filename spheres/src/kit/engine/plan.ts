@@ -17,7 +17,7 @@ import { checkStowLinks, type StowLink } from "../owners/stow";
 import { absolute, equal, evidence, exists, FieldRefusal, hash, KitRefusal, nodeId, plainPath, readBytes, readText, real, refuse, stat, tree, under, type NodeEvidence } from "./disk";
 import { checkRuleEdit, compare, document, get, patch, validField, value, type Edit, type Format, type Value } from "./fields";
 import { folderReferences } from "./folders";
-import { policyFootprint, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SphereReach, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
+import { policyFootprint, policySphereIds, stepPaths, StepBuilder, type Access, type PatternChange, type Plan, type PolicyGuard, type RuntimeScope, type SphereReach, type SourceChange, type SourceOrder, type SourceScope, type StartupFilters, type Step } from "./steps";
 import { load } from "../journal";
 import type { WorkerResult, WorkerRow } from "../discovery-worker";
 import { adoptFolder, claimOwner, linkExisting, setupFolder } from "./folder-plan";
@@ -501,6 +501,7 @@ class Planner {
 		const doc = document(create ? EMPTY_SPHERES_FILE : readText(owner.physical), "policy");
 		const original = doc.data;
 		const linked = hasBasedOnPolicy(original);
+		if (guard.kind !== "kit") guard.sphereIds = policySphereIds(original, edits);
 		if (linked) guard.locals = [...new Set(edits.flatMap(e => typeof e.keys[1] === "object" ? [e.keys[1].sphere] : []))];
 		const before = policyFootprint(original, guard);
 		const requested = linked ? document(JSON.stringify(resolveBasedOn(original, this.scan.home).raw), "policy").data : original;

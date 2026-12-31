@@ -455,10 +455,10 @@ function V.bar(st)
 	if d then
 		if d.suggestion then table.insert(kids, U.ibutton("dismiss", "eye-off", "Dismiss this suggestion", if st.busy then nil else "sph:dismiss", "sph-dismiss")) end
 		local preview = Mode.preview(st)
-		local label = (if d.remove then "Remove" else "Auto-add") .. " · " .. preview.count
-		local enabled = (d.remove or d.target) and not st.busy and not preview.error
+		local label = (if d.remove then "Remove" else "Auto-add") .. " · " .. (if preview.pending or preview.error then "…" else preview.count)
+		local enabled = (d.remove or d.target) and not st.reason and not st.busy and not preview.pending and not preview.error
 		local apply = U.button("apply", label, if enabled then "sph:apply" else nil, { class = if enabled then "is-primary" else "is-off",
-			title = preview.error or (if d.remove or d.target then label .. " (⏎)" else "Choose a sphere first") })
+			title = preview.error or (if preview.pending then "Checking this folder…" elseif d.remove or d.target then label .. " (⏎)" else "Choose a sphere first") })
 		local wait = checking(st, "apply")
 		if wait then table.insert(apply.c, 1, wait) end
 		table.insert(kids, apply)

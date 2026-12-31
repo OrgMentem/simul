@@ -52,20 +52,31 @@ end
 -- A table row's menu entry for its project page, and the folder a table
 -- row's id names (`<length>:<stop><act>`, table_body).
 Shapes.PAGE_MENU = "Open the project page"
-function Shapes.row_folder(item: string): string?
+function Shapes.row_folder(item: string, expected: string?): string?
 	local size, first = string.match(item, "^(%d+):()")
 	if size == nil then return nil end
 	local last = (first :: number) + (tonumber(size) :: number) - 1
 	if last > #item then return nil end
-	return string.match(string.sub(item, first :: number, last), "^layer:[^:]+:(/.*)$")
+	local stop = string.sub(item, first :: number, last)
+	if expected ~= nil and stop ~= expected then return nil end
+	return string.match(stop, "^layer:[^:]+:(/.*)$")
 end
 
--- A native row's menu sends its label and row id separately. The keyboard
--- menu needs the same folder in the action itself, not the table's first row.
-function Shapes.row_menu(item: string): { any }?
-	local cwd = Shapes.row_folder(item)
+-- A native row sends its menu label and id separately. Every stop in the
+-- table shares a path, and a pivot can still be showing the previous draw.
+-- Only offer the drawn row's action when its stop still owns the cursor.
+function Shapes.row_menu(props: any, stop: string): { any }?
+	local item = props.selected
+	if type(item) ~= "string" then return nil end
+	local cwd = Shapes.row_folder(item, stop)
 	if cwd == nil then return nil end
-	return { { id = "page-at=top:" .. cwd, label = Shapes.PAGE_MENU } }
+	for _, row in props.rows do
+		if row.id == item then
+			if row.disabled or row.menu == nil or not table.find(row.menu, Shapes.PAGE_MENU) then return nil end
+			return { { id = "page-at=top:" .. cwd, label = Shapes.PAGE_MENU } }
+		end
+	end
+	return nil
 end
 
 -- The class of a node whose tap shows only on the Mac (LayerAct.mac_only):

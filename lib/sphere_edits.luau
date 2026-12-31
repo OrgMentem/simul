@@ -147,14 +147,14 @@ end
 -- A field change is local to a sphere or editor. Refuse to overwrite a
 -- newer value in that field, but keep other fields from the latest file.
 type Locate = (tree: any) -> any
-type Check = (tree: any, obj: any, slots: { Slot }) -> boolean
+type Check = (tree: any, obj: any, slots: { Slot }, resolve: ResolvePath?) -> boolean
 type Fields = { locate: Locate, before: { Slot }, after: { Slot }, check: Check?, sphere: string? }
 local function field_undo(groups: { Fields }): Op
-	local op = restore(function(tree)
+	local op = restore(function(tree, _, resolve)
 		local objects = {}
 		for i, group in groups do
 			local obj = group.locate(tree)
-			if not J.is_obj(obj) or (group.check and not group.check(tree, obj, group.before)) then return nil, changed end
+			if not J.is_obj(obj) or (group.check and not group.check(tree, obj, group.before, resolve)) then return nil, changed end
 			for _, entry in group.after do
 				if not same(J.get(obj, entry.key), entry.value) then return nil, changed end
 			end
@@ -626,17 +626,23 @@ local function rename(tree: any, from: string, to: string, maintain_last: boolea
 	end), nil
 end
 
-local function folder_holders(tree: any, folder: string, home: string): { [string]: boolean }
+-- When restoring a folder, count new aliases as holders too. Ask about
+-- every folder even if one answer is missing: the writer batches them.
+local function folder_holders(tree: any, folder: string, home: string, resolve: ResolvePath?): ({ [string]: boolean }, boolean)
 	local holders: { [string]: boolean } = {}
 	local path = Spheres.norm(folder, home)
-	if path == nil then return holders end
+	if path == nil then return holders, false end
+	local target = if resolve then resolve(path) else path
+	local unknown = target == nil
 	for _, node in members(tree, "spheres") do
 		local name, raw = J.get(node, "name"), J.get(node, "projects_folder")
-		if Spheres.valid_name(name) and raw ~= "~" and Spheres.norm(raw, home) == path then
-			holders[name] = true
-		end
+		local other = if raw ~= "~" then Spheres.norm(raw, home) else nil
+		if not other or not Spheres.valid_name(name) then continue end
+		local real = if resolve then resolve(other) else other
+		if real == nil then unknown = true end
+		if other == path or (target and real == target) then holders[name] = true end
 	end
-	return holders
+	return holders, unknown
 end
 
 -- Why an item cannot join a list here. Kit keeps rule items apart
@@ -720,8 +726,13 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 	return restore(function(latest, latest_home, current_resolve)
 		local post = references(latest, name)
 		if post == nil or next(post.placements) ~= nil or next(post.uses) ~= nil then return nil, changed end
+		-- The writer gathers paths on the first pass and retries once.
+		-- Neither the deleted pins nor the folder is in the file to probe.
+		local current = J.get(latest, "placements")
+		local pins_match = aliases_match(current, latest_home, current_resolve)
 		if expected_holders and type(folder) == "string" then
-			local holders = folder_holders(latest, folder, latest_home)
+			local holders, unknown = folder_holders(latest, folder, latest_home, current_resolve)
+			if unknown then return nil, changed end
 			for holder in holders do
 				if not expected_holders[holder] then return nil, changed end
 			end
@@ -733,8 +744,7 @@ local function delete(tree: any, name: string, home: string, resolve: ResolvePat
 		for _, entry in keys do
 			if J.get(mine, entry.key) ~= nil or (entry.value ~= nil and not J.is_obj(mine)) then return nil, changed end
 		end
-		local current = J.get(latest, "placements")
-		if not aliases_match(current, latest_home, current_resolve) then return nil, changed end
+		if not pins_match then return nil, changed end
 		for _, target in dependencies do
 			if Spheres.find(latest, target) == nil then return nil, missing(target) end
 		end
@@ -1065,11 +1075,14 @@ local function apply(tree: any, op: Op, home: string, resolve: ResolvePath?, mai
 		end
 		local groups: { Fields } = { {
 			locate = locate, before = { before }, after = { slot(node, before.key) },
-			check = function(latest, current, previous)
+			check = function(latest, current, previous, resolve_now)
 				local path = previous[1].value
 				if type(path) ~= "string" then return true end
-				local holder = Spheres.find_projects_folder(latest, path, home)
-				return holder == nil or holder == current
+				local holders, unknown = folder_holders(latest, path, home, resolve_now)
+				for holder in holders do
+					if holder ~= J.get(current, "name") then return false end
+				end
+				return not unknown
 			end,
 		} }
 		if kept.value ~= J.get(mine, kept.key) then
@@ -1346,7 +1359,7 @@ local function uses(link: any, current: any): any
 end
 
 function Edits.revert(changes: { Change }): Op
-	return restore(function(tree, home)
+	return restore(function(tree, home, resolve)
 		-- Removals first; then the old indices place the keys that return.
 		local order = table.clone(changes)
 		table.sort(order, function(x: Change, y: Change)
@@ -1432,7 +1445,9 @@ function Edits.revert(changes: { Change }): Op
 			local node = J.get(work, "spheres").items[at]
 			local folder = J.get(node, "projects_folder")
 			if type(folder) == "string" and not same(folder, was or nil) then
-				for holder in folder_holders(work, folder, home) do
+				local holders, unknown = folder_holders(work, folder, home, resolve)
+				if unknown then return nil, changed end
+				for holder in holders do
 					if holder ~= J.get(node, "name") then return nil, changed end
 				end
 			end

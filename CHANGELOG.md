@@ -1,5 +1,56 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.4
+
+- No change in use. A test that did not know the feed's faster look at the model stopped the public releases of 0.513.0 to 0.513.3; this version has all of their changes.
+
+## Changes in 0.513.3
+
+- Your answers in an omp form stay while Simul and Tern catch up with a new session, and over a reload. A form that belongs to a new wait takes no answer from the one before.
+- A message keeps its real delivery state when omp's feed goes away during the send. If Tern holds the message until the agent is ready, Simul says when it was delivered or that the agent has exited.
+- Cards, replies and pending work stay with the right session when an agent changes session, a host reconnects or an answer arrives late.
+- Layers keep correct facts when a read fails, and a failed update or install leaves the version that works in place.
+- After a reload, **Closed sessions** stays selected in Find.
+- The installers for the omp feed and Spheres use the omp profile of the shell where you run them. See [Install](https://orgmentem.github.io/simul/install/).
+- Spheres: **Finish**, **Put back** and **Keep** work after Kit stopped in the middle of a write, and Kit keeps edits that you made in the meantime.
+- Spheres: `simul focus mode` accepts names that start with a dash in `--known` and `--look`, and an option without its value gives an error.
+- Restart omp in a running session to load the changes there.
+
+## Changes in 0.513.2
+
+- After a switch of model, the context line no longer names a plan for an idle summary that the new model cannot read. A send already ignored that plan.
+- The **Model** panel shows **≤** only for a model that can read the summary. A model of the same provider on another API gets the full size, and is **too small** when that does not fit. It shows **–** when omp has not said which API a model uses.
+- The panel shows **–** when it cannot tell, for example in a session with OpenAI server summaries from two providers.
+- After `/clear`, Simul no longer uses a summary from before it.
+- A new pick for the next send always replaces the one before it, also when you switch the model in between.
+- Correction to 0.512.5: after a switch of model, a Snapcompact shows only the size that it left when omp's count before it is smaller than that. A larger count still shows, and is too low.
+- The notes on such a summary now say that omp sends what the summary replaced. That is not always every original turn: omp starts from an older summary if the model can read one.
+
+## Changes in 0.513.1
+
+- The **Model** and **Context** panels are sheets on a phone only. A narrow window on the Mac shows the panel over the context line again, also while the phone shows the same agents.
+
+## Changes in 0.513.0
+
+- When you pick a role or an effort level in the **Model** panel, the panel closes and the context line shows the pick at once. Before, the panel stayed open with a spinner until omp had changed.
+- On a phone, the **Model** and **Context** panels are sheets at the bottom of the screen. Pull a sheet down or tap above it to close it. A tap on the current role or level closes the panel too, on every screen.
+- A message that you send while omp still changes waits in the field, then goes to the model you picked. If omp does not change, the line shows the old model again, a red mark says why, and the message stays in the field.
+- A second pick replaces the first one. Before, Simul refused it while omp was still changing.
+- omp's feed reports a new model within about half a second. An omp that already runs does so after a restart.
+
+## Changes in 0.512.6
+
+- The project list in **New agent** keeps its order while it is open. Before, an agent that started in another project could sort the list again and move the cards as you scrolled. A project that appears later goes last. A search, or going back to the list, sorts it again.
+- When you clear a search in **New agent**, the list shows the first project.
+
+## Changes in 0.512.5
+
+- Only OpenAI's models can read an OpenAI server summary. When you switch such a session to another provider, omp sends the original turns again, so the context can grow several times over. Simul now accounts for that:
+  - The **Model** panel shows the next send on such a model with **≥**, because the context there is at least as large as now. After the switch, the way back shows **≤** and is no longer marked **too small**.
+  - The compaction sheet says that the model cannot read the summary. It no longer shows the summary's sizes or offers to keep it.
+  - A Snapcompact after the switch shows only the size that it left, for example **Snapcompact · ≈187K after**. Before, it showed a size before it that did not count the original turns, so the context seemed to grow.
+- Restart omp in a running session to load this change there.
+
 ## Changes in 0.512.4
 
 - On a phone, a long reply uses more of the field's width. With an image from the inbox waiting, the image stands over the send arrow, and the text is up to 47% wider. The text also starts closer to the **×**.

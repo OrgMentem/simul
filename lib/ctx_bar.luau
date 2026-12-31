@@ -3,11 +3,11 @@
 -- the context-bar prototype): a tap opens what the words under it are about.
 --   Context, the left half   what the agent holds: size, cache, compaction.
 --   Model, the right half    what it runs on: quota, role, effort.
--- Each opens a panel over the line. A role or an effort keeps the panel open,
--- so that you see it change; a compaction closes it. The compaction sheet
--- (lib/compact_sheet.luau) explains the choices: from the panel's ⓘ, the card's
--- menu and a send that Simul holds to ask. Its rows, prices and acts are the
--- Context panel's too.
+-- Each opens a panel over the line, on a phone a bottom sheet. Every pick closes
+-- it, the current role and level too, and the line shows the pick at once
+-- (RoleSwitch.shown). The compaction sheet (lib/compact_sheet.luau) explains the
+-- choices: from the panel's ⓘ, the card's menu and a send that Simul holds to
+-- ask. Its rows, prices and acts are the Context panel's too.
 local AfterDialog = require("./after_dialog")
 local Cold = require("./cold")
 local Estimate = require("./compact_estimate")
@@ -21,12 +21,8 @@ local require = require("./once")(function(path: string): any return (require(pa
 
 local Bar = {}
 
--- How long a pick waits for the feed to show it.
-Bar.WANT_S = 75
-
--- `side`: ctx or run. `want`: the role or the level a tap asked for, by its
--- button's key, and since when.
-type Open = { pane: number, side: string, want: { key: string, at: number }? }
+-- `side`: ctx or run.
+type Open = { pane: number, side: string }
 local open: { [any]: Open } = setmetatable({}, { __mode = "k" }) :: any
 
 local function sheet(): any return require("./compact_sheet") end
@@ -38,11 +34,16 @@ local function quota(): any return require("./quota") end
 function Bar.line(ctx: any, agent: any, node: any): any
 	local p = node.p
 	if p.label == nil then return node end
-	local model = ModelRole.identity(ctx.model_roles, agent.role_overrides, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, ctx.model_cycle)
+	local function named(a: any): string?
+		return ModelRole.identity(ctx.model_roles, a.role_overrides, a.current_model, a.model_role, a.effort, a.effort_configured, ctx.model_cycle)
+	end
+	local model = named(agent)
 	local size = if agent.context_total ~= nil and agent.context_total ~= "" then agent.context_total else nil
 	local plain = if model ~= nil and size ~= nil then model .. " · " .. size else model or size
 	p.label = p.label .. (if size ~= nil then " of " .. size else "")
 		.. (if p.total ~= nil and p.total ~= "" and p.total ~= plain then " · " .. p.total else "")
+	local picked = RoleSwitch.shown(agent, agent.pane)
+	if picked ~= agent then agent, model = picked, named(picked) end
 	-- The line says of the model only what the config does not; the tap area
 	-- still needs a word.
 	p.total = model or ModelRole.word(ctx.model_roles, agent.current_model, agent.model_role, ctx.model_cycle)
@@ -128,7 +129,7 @@ end
 -- One line for each role of omp's cycle: its model, what its provider has left
 -- and what the next send costs there. The cache is one model's, so every other
 -- role reads the whole context again.
-local function roles(ctx: any, agent: any, want: string?): { any }
+local function roles(ctx: any, agent: any, moves: boolean): { any }
 	local own = ModelRole.session_roles(ctx.model_roles, agent.role_overrides)
 	local _, f = sheet().view(ctx, agent, "auto")
 	if own == nil or f == nil then return {} end
@@ -136,55 +137,73 @@ local function roles(ctx: any, agent: any, want: string?): { any }
 	local now_on = ModelRole.current(own, agent.current_model, agent.model_role, ctx.model_cycle)
 	local levels = OmpKeys.typeable(OmpKeys.read(agent.omp_keys or ctx.omp_keys).thinking) ~= nil
 	local models = if type(f.d.catalog) == "table" and type(f.d.catalog.models) == "table" then f.d.catalog.models else {}
+	-- An OpenAI summary only its own provider's models can read, and not on
+	-- every API (the catalogue's `native`). Another model gets what it
+	-- replaced, so a switch across that line changes the size: the current one
+	-- is then a floor, or a ceiling on the way back.
+	local c = Cold.compaction(agent.compaction)
+	local reader, unread = if c ~= nil then c.reader else nil, c ~= nil and c.unread == true
+	local now_key = Cold.model_key(agent.current_model) or f.key
+	local now_model = models[now_key]
+	-- The sign of `model`'s size against the current one: "" is the same size,
+	-- nil is not known. With summaries of two providers (`mixed`) a model can
+	-- read an older one, so only one that reads what the current does is known.
+	local function sign(key: string, model: any): string?
+		if reader == nil or (key == now_key and not moves) then return "" end
+		local provider = string.match(key, "^[^/]+")
+		if (c :: Cold.Compaction).mixed then
+			if moves or type(now_model) ~= "table" or model.native == nil or model.native ~= now_model.native then return nil end
+			return if model.native == false or provider == string.match(now_key, "^[^/]+") then "" else nil
+		end
+		local reads: boolean? = if provider == reader then model.native else false
+		if reads == nil then return nil end
+		return if reads ~= unread then "" elseif unread then "≤" else "≥"
+	end
 	local rows: { any } = {}
 	for _, role in (ModelRole.cycle(own, nil, nil, ctx.model_cycle)) do
 		local selector = own[role]
 		local key, on = Cold.model_key(selector) or "", role == now_on
 		local model = models[key]
+		local bound: string? = if (on and not moves) or type(model) ~= "table" then "" else sign(key, model)
 		local cost: number? = nil
-		if on and f.warm then
+		if on and f.warm and not moves then
 			cost = Estimate.of("none", f.est).send
-		elseif f.sized and type(model) == "table" and type(model.cost) == "table" then
+		elseif f.sized and bound ~= nil and type(model) == "table" and type(model.cost) == "table" then
 			local rate = Estimate.miss(model, key, f.tokens, if string.match(key, "^anthropic/") then f.est.ttl else nil)
 			cost = if rate ~= nil then rate * f.tokens else nil
 		end
-		local small = not on and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
+		-- A context that is smaller there, or of a size not known, can still fit.
+		local small = not on and bound ~= nil and bound ~= "≤" and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
 		local gap = on and levels and RoleSwitch.level_gap(own, role, agent.effort_configured) ~= nil
-		local act: string? = if gap then "role-level=" elseif on or small or string.match(selector, "^[%w%._:/%-]+$") == nil then nil else "role-switch="
+		local act: string? = if gap then "role-level=" .. pane .. ":" .. role elseif on then "bar-close"
+			elseif small or string.match(selector, "^[%w%._:/%-]+$") == nil then nil else "role-switch=" .. pane .. ":" .. role
 		local left, tone = quota().left(string.match(key, "^[^/]+"))
 		local name, level = ModelRole.name(selector), select(2, ModelRole.split(selector))
-		local waits = want == "role-" .. role
-		table.insert(rows, U.el("button", { key = "role-" .. role, disabled = act == nil and not on,
+		table.insert(rows, U.el("button", { key = "role-" .. role, disabled = act == nil,
 			class = "cxp-row" .. (if on then " is-on" else "") .. (if small then " is-off" else ""),
-			title = if gap then "Put back " .. role .. "'s effort" else name, attrs = { ["aria-pressed"] = tostring(on) },
-			actions = if act ~= nil then { click = act .. pane .. ":" .. role } else nil }, {
-			U.div("cxp-tick", if waits then { U.wait_spinner("Switches") } elseif on then { U.icon("check") } else {}, "i"),
+			title = if gap then "Put back " .. role .. "'s effort" elseif on then "Keep " .. name
+				elseif bound == "≥" then name .. " · cannot read the last summary, so omp sends what it replaced"
+				elseif bound == "≤" then name .. " · reads the last summary, so its context is smaller"
+				elseif bound == nil then name .. " · the size of its context is not known"
+				else name, attrs = { ["aria-pressed"] = tostring(on) },
+			actions = if act ~= nil then { click = act } else nil }, {
+			U.div("cxp-tick", if on then { U.icon("check") } else {}, "i"),
 			U.text("cxp-name", role, "r"),
 			U.text("cxp-sub", string.gsub(name, "^claude%-", "") .. (if level ~= nil and string.find(name, ":", 1, true) == nil then ":" .. level else ""), "m"),
 			U.text("cxp-left is-" .. (tone or "none"), if left ~= nil and not small then left .. "%" else "", "q"),
-			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then Cold.money(cost) else "–", "c"),
+			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then (bound or "") .. Cold.money(cost) else "–", "c"),
 		}))
 	end
 	return rows
 end
 
-local function runs(ctx: any, agent: any, at: Open): { any }
+local function runs(ctx: any, agent: any): { any }
 	local ui = ctx.ui_root or ctx.ui
 	local kids: { any } = quota().rows(ui, agent)
 	if not Menus.takes_compact(agent) then return kids end
-	-- A pick ends when the feed shows it, a switch stops, or it takes too long.
-	local want = at.want
-	if want ~= nil then
-		local own = ModelRole.session_roles(ctx.model_roles, agent.role_overrides)
-		local on = ModelRole.current(own, agent.current_model, agent.model_role, ctx.model_cycle)
-		local refused = ui.role_refused
-		if want.key == "role-" .. tostring(on) or want.key == "level-" .. tostring(agent.effort_configured)
-			or (refused ~= nil and refused.pane == agent.pane) or ctx.now - want.at > Bar.WANT_S then
-			at.want, want = nil, nil
-		end
-	end
-	local key = if want ~= nil then want.key else nil
-	local rows = roles(ctx, agent, key)
+	local moves = RoleSwitch.pending(agent, agent.pane) ~= nil
+	agent = RoleSwitch.shown(agent, agent.pane)
+	local rows = roles(ctx, agent, moves)
 	if #rows > 0 then
 		table.insert(kids, U.div("cxp-cols", { U.text("", "role", "r"), U.text("cxp-left", "left", "q"), U.text("cxp-cost", "next send", "c") }, "cols"))
 		table.insert(kids, U.div("cxp-rows", rows, "roles"))
@@ -194,8 +213,8 @@ local function runs(ctx: any, agent: any, at: Open): { any }
 		local set, levels = agent.effort_configured, {}
 		for _, level in Menus.EFFORTS do
 			table.insert(levels, U.el("button", { key = "level-" .. level, title = "Effort: " .. level,
-				class = "cxp-level" .. (if level == set then " is-on" else "") .. (if key == "level-" .. level then " is-want" else ""),
-				attrs = { ["aria-pressed"] = tostring(level == set) }, actions = if level ~= set then { click = "effort-set=" .. agent.pane .. ":" .. level } else nil },
+				class = "cxp-level" .. (if level == set then " is-on" else ""),
+				attrs = { ["aria-pressed"] = tostring(level == set) }, actions = { click = if level ~= set then "effort-set=" .. agent.pane .. ":" .. level else "bar-close" } },
 				{ U.text("", if level == "medium" then "med" else level, "t") }))
 		end
 		table.insert(kids, U.div("cxp-levels", levels, "levels"))
@@ -225,10 +244,17 @@ function Bar.layer(ctx: any, agent: any, path: string?): any?
 		return nil
 	end
 	local ctx_side = at.side == "ctx"
-	return U.node("col", nil, { U.node("overlay", { key = "bar", role = "ar.bar", anchor = { node = path .. (if ctx_side then ".ctx" else ".ctxr"), side = "above" },
-		size = "sm", head = "", modal = true, actions = { outside = "bar-close" } }, {
-		U.div("cxp-side" .. (if ctx_side then " cpx-pop cpx-scroll" else if Menus.takes_compact(agent) then "" else " is-rings"),
-			if ctx_side then holds(ctx, agent) else runs(ctx, agent, at), at.side) }) })
+	local kids = if ctx_side then holds(ctx, agent) else runs(ctx, agent)
+	local class = "cxp-side" .. (if ctx_side then " cpx-pop cpx-scroll" else if Menus.takes_compact(agent) then "" else " is-rings")
+	local function frame(key: string, anchor: any): any
+		return U.node("overlay", { key = key, role = "ar.bar", anchor = anchor, size = "sm", head = "", modal = true, actions = { outside = "bar-close" } }, { U.div(class, kids, at.side) })
+	end
+	-- Over the line it nearly filled a phone, with no sign of how to close it
+	-- (user, 2026-12-31). There it is Tern's bottom sheet, as the compaction
+	-- sheet is: a grabber to pull, over a dimmed roster. The Mac and the phone
+	-- draw one tree, so it has both frames and each client's CSS hides one
+	-- (cold.css); Tern gives a hidden modal no input.
+	return U.node("col", nil, { frame("bar", { node = path .. (if ctx_side then ".ctx" else ".ctxr"), side = "above" }), frame("sheet", "center") })
 end
 
 -- `bar-open=<pane>:<ctx|run>`, `bar-close` and `bar-screen=<pane>:<command>`
@@ -254,14 +280,8 @@ function Bar.act(roster: any, act: string, value: string?, run: (string, string?
 	else
 		local at = open[ui]
 		if at ~= nil and at.pane == pane then
-			if act == "compact-go" or act == "compact-pick" or act == "compact-open" then
+			if act == "compact-go" or act == "compact-pick" or act == "compact-open" or act == "role-switch" or act == "role-level" or act == "effort-set" then
 				open[ui] = nil
-			elseif act == "role-switch" or act == "role-level" or act == "effort-set" then
-				local agent: any = nil
-				for _, a in if roster.list ~= nil then roster.list.agents else {} do if a.pane == pane then agent = a end end
-				if not AfterDialog.waits(agent, act) then
-					at.want = { key = (if act == "effort-set" then "level-" else "role-") .. rest :: string, at = os.time() }
-				end
 			end
 		end
 		return false

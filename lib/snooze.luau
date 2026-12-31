@@ -239,7 +239,7 @@ export type Tier = { n: number, agents: { C.Agent } }
 -- The idle lane's agents by tier, in lane order (Model.lane sorts by tier).
 function Snooze.tiers(list: C.List, now: number): { Tier }
 	local out: { Tier } = {}
-	for _, agent in Model.lane(list, "idle") do
+	for _, agent in Model.lane(list, "idle", now) do
 		local n = Model.idle_tier(Model.idle_face(list, agent, now), now)
 		local last = out[#out]
 		if last == nil or last.n ~= n then
@@ -312,7 +312,8 @@ function Snooze.row(ctx: C.ViewCtx, agent: C.Agent): any
 	local default = ctx.settings.snooze_alert or "5"
 	local left = Snooze.left(agent, ctx.now)
 	local floor = Snooze.floor_s(agent)
-	local floor_min = if floor ~= nil then math.floor(floor / 60) else nil
+	-- A floor below the shortest chip replaces no wake time.
+	local floor_min = if floor ~= nil and floor >= (tonumber(ALERTS[1]) :: number) * 60 then math.floor(floor / 60) else nil
 	local under = floor_min ~= nil and (tonumber(m) or 5) <= floor_min
 	local chips: { any } = {}
 	if floor_min ~= nil then
@@ -429,11 +430,24 @@ function Snooze.idle_rail(ctx: C.ViewCtx, list: C.List): any?
 end
 
 -- Unlike the idle lane's alert (Snooze.due), a wake stays due if the roster
--- missed the whole alert interval. A reset leaves no deadline to compare.
+-- missed the whole alert interval. Use the planned timer, never the time
+-- the summary was written: a draft can delay that write.
+local function before_wake(agent: C.Agent, at: number, minutes: string): boolean
+	local cache = agent.cache
+	if cache == nil then return false end
+	if cache.deadline ~= nil then return at < cache.deadline - wake_s(minutes, agent) end
+	local deadline = cache.undo_until
+	local floor = Idle.wake_floor(cache.compacts_at, deadline)
+	if deadline == nil or floor == nil then return false end
+	return at < deadline - math.max((tonumber(minutes) or 5) * 60, floor)
+end
+
 local function wake_due(ctx: C.ViewCtx, agent: C.Agent): boolean
 	local cache = agent.cache
 	if cache == nil then return false end
-	if cache.deadline == nil then return agent.snoozed == true and cache.tone == "cold" end
+	if cache.deadline == nil then
+		return cache.tone == "cold" and (agent.snoozed == true or (cache.compacts_at ~= nil and cache.undo_until ~= nil))
+	end
 	return ctx.now >= cache.deadline - Snooze.alert_s(ctx, agent)
 end
 
@@ -447,12 +461,8 @@ end
 -- the verdict. A dismissal stored without its time (before 0.378.3) counts as
 -- before.
 local function dismissed_before_wake(ctx: C.ViewCtx, agent: C.Agent): boolean
-	local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
 	local at = agent.dismissed_at
-	if at == nil or deadline == nil then
-		return true
-	end
-	return at < deadline - wake_s(agent.dismissed_alert or alert_min(ctx, agent), agent)
+	return at == nil or before_wake(agent, at, agent.dismissed_alert or alert_min(ctx, agent))
 end
 
 -- The cards to wake into the queue: a snoozed card whose cache reached its
@@ -512,7 +522,7 @@ function Snooze.group_key(agent: C.Agent): string
 	return tostring(agent.crew) .. "/" .. (agent.snooze_group or "")
 end
 
-type Group = { warm: boolean, due: boolean, latest: number, earliest: number, targets: { [number]: boolean } }
+type Group = { warm: boolean, due: boolean, earliest: number, targets: { [number]: boolean } }
 
 -- Whether each snooze group of a crew's snoozed members wakes now, by group
 -- id ("" for snoozes without one); empty when no member is snoozed. A group
@@ -542,19 +552,19 @@ function Snooze.crew_wakes(ctx: C.ViewCtx, list: C.List, crew: C.Crew, marks: an
 			local key = member.snooze_group or ""
 			local g = groups[key]
 			if g == nil then
-				g = { warm = false, due = false, latest = 0, earliest = math.huge, targets = {} }
+				g = { warm = false, due = false, earliest = math.huge, targets = {} }
 				groups[key] = g
 			end
 			local at = member.snoozed_at
 			if at ~= nil then
-				g.latest, g.earliest = math.max(g.latest, at), math.min(g.earliest, at)
+				g.earliest = math.min(g.earliest, at)
 			end
 			for _, target in member.snooze_panes or {} do
 				g.targets[target] = true
 			end
 			-- Only a member warm enough at snooze can trigger a missed wake.
 			-- For older snoozes with no timestamp, count only a still-warm cache.
-			local eligible = if at ~= nil then warm_enough(member, at) else Snooze.left(member, ctx.now) ~= nil
+			local eligible = if at ~= nil then before_wake(member, at, ALERTS[1]) else Snooze.left(member, ctx.now) ~= nil
 			if eligible then
 				g.warm = true
 				g.due = g.due or wake_due(ctx, member)
@@ -576,7 +586,8 @@ function Snooze.crew_wakes(ctx: C.ViewCtx, list: C.List, crew: C.Crew, marks: an
 			if key ~= "" and member.woke_group == key then
 				wakes = true
 			elseif not member.dismissed and own_lane(member) == "needs" then
-				if member.since > g.latest then
+				-- A later member's snooze may land after this new need.
+				if g.earliest == math.huge or member.since > g.earliest then
 					wakes = true
 				end
 				landing = landing or (fresh and g.targets[pane] == true)

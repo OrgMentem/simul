@@ -141,7 +141,7 @@ async function talk(proc: Bun.Subprocess<"pipe", "pipe", "pipe">, o: RpcOptions)
 			} catch {
 				continue;
 			}
-			if (msg.type === "rpc_chunk") {
+			if (msg?.type === "rpc_chunk") {
 				// Protocol 2 splits a large frame (get_available_models) into base64 chunks.
 				const id = String(msg.chunkId);
 				chunks[id] = (chunks[id] ?? "") + Buffer.from(String(msg.data), "base64").toString("latin1");
@@ -149,6 +149,8 @@ async function talk(proc: Bun.Subprocess<"pipe", "pipe", "pipe">, o: RpcOptions)
 				msg = JSON.parse(Buffer.from(chunks[id], "latin1").toString("utf8"));
 				delete chunks[id];
 			}
+			// Startup output can be valid JSON without being an RPC frame.
+			if (typeof msg?.type !== "string") continue;
 			if (msg.type === "ready" && !ready) {
 				ready = true;
 				send([{ id: "negotiate", type: "negotiate_protocol", protocolVersion: 2 }, ...o.commands]);

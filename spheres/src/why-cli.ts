@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { stop, track } from "./procs.ts";
+import { awaitProcessSignals, ProcessSignalTimeout, stop, withTrackedChild } from "./procs.ts";
 import { type RpcResult, rpcSession } from "./rpc.ts";
 import { WHY_VERSION, type WhyReport, whyText } from "./why.ts";
 
@@ -29,6 +29,9 @@ const isRec = (x: unknown): x is Record<string, any> => typeof x === "object" &&
 const strs = (x: unknown) => Array.isArray(x) && x.every(y => typeof y === "string");
 const recs = (x: unknown) => Array.isArray(x) && x.every(isRec);
 const span = (x: unknown) => isRec(x) && strs(x.start) && strs(x.now);
+const counts = (x: unknown) => isRec(x) && typeof x.count === "number" && typeof x.allowed === "number"
+	&& isRec(x.byProvider) && (x.models === undefined || strs(x.models));
+const verdict = (x: unknown): x is boolean | null => x === null || typeof x === "boolean";
 
 /** Validate the fields that the CLI reads from a version 2 report. */
 export function isReport(x: unknown): x is WhyReport {
@@ -38,28 +41,36 @@ export function isReport(x: unknown): x is WhyReport {
 	if (od !== null && !(isRec(od) && typeof od.text === "string" && strs(od.added) && strs(od.dropped) && strs(od.warnings))) return false;
 	const a = x.attach;
 	if (a !== null && !(isRec(a) && recs(a.bundles) && recs(a.remove) && recs(a.settings) && recs(a.writes) && strs(a.warnings))) return false;
+	if (a && !a.bundles.every((b: Record<string, unknown>) => typeof b.path === "string"
+		&& (typeof b.project === "string" || typeof b.sphere === "string"))) return false;
 	const p = x.policy;
 	const policyOk =
 		p === null || (isRec(p) && p.modelPolicy === false && !Object.hasOwn(p, "touches")) ||
 		(isRec(p) && typeof p.modelPolicy === "boolean" && (p.broken === null || typeof p.broken === "string") && span(p.allow) && span(p.deny) &&
-			recs(p.restricted) && p.restricted.every((q: Record<string, any>) => strs(q.lists) && isRec(q.models) && isRec(q.models.byProvider)) &&
-			recs(p.denyInForce) && p.denyInForce.every((l: Record<string, any>) => strs(l.spheres) && recs(l.patterns) && l.patterns.every((q: Record<string, any>) => isRec(q.models) && isRec(q.models.byProvider))) &&
-			recs(p.touches) && p.touches.every((t: Record<string, any>) => strs(t.spheres) && strs(t.dropped) && strs(t.added)) && recs(p.writes));
+			recs(p.restricted) && p.restricted.every((q: Record<string, any>) => typeof q.allowedHere === "boolean" && strs(q.lists) && counts(q.models)) &&
+			recs(p.denyInForce) && p.denyInForce.every((l: Record<string, any>) => strs(l.spheres) && recs(l.patterns) && l.patterns.every((q: Record<string, any>) => counts(q.models))) &&
+			recs(p.touches) && p.touches.every((t: Record<string, any>) => typeof t.path === "string" && (t.via === null || typeof t.via === "string")
+				&& strs(t.spheres) && strs(t.dropped) && strs(t.added)) && recs(p.writes));
 	if (!policyOk) return false;
 	const se = x.session;
-	return isRec(se) && (se.model === null || (isRec(se.model) && typeof se.model.name === "string")) && recs(se.children);
+	return isRec(se) && (se.model === null || (isRec(se.model) && typeof se.model.name === "string" && verdict(se.model.allowed)))
+		&& recs(se.children) && se.children.every((child: Record<string, unknown>) => verdict(child.allowed));
 }
 
 /** `omp --version`, tracked and stopped like the session; at most `ms`. */
 async function ompVersion(omp: string, env: Record<string, string>, ms: number): Promise<string> {
 	const p = Bun.spawn([omp, "--version"], { env, stdout: "pipe", stderr: "ignore", stdin: "ignore" });
-	track(p.pid);
-	try {
-		const text = await Promise.race([new Response(p.stdout).text(), Bun.sleep(ms).then(() => "")]);
-		return text.trim() || "omp version unknown";
-	} finally {
-		await stop(p.pid);
-	}
+	return withTrackedChild(p, async () => {
+		try {
+			const { exit, text } = await awaitProcessSignals(`${omp} --version`, { exit: p.exited, text: new Response(p.stdout).text() }, ms);
+			if (exit === 0 && text.trim()) return text.trim();
+		} catch (error) {
+			if (!(error instanceof ProcessSignalTimeout)) throw error;
+		} finally {
+			await stop(p.pid, 0);
+		}
+		return "omp version unknown";
+	});
 }
 
 export interface WhyCliOptions {
@@ -109,8 +120,9 @@ export async function whyCli(o: WhyCliOptions): Promise<number> {
 			{ after: s => listed(s.responses.cmds), commands: [{ id: "models", type: "get_available_models" }] },
 			{ after: s => isRec(s.responses.models) && s.responses.models.success === true && ((pos = s.frames.length), true), commands: [{ id: "why", type: "prompt", message }] },
 		],
-		// Stop on a failed prerequisite or the prompt_result of `/why`, not its initial response.
-		done: s => (isRec(s.responses.models) && s.responses.models.success !== true) ||
+		// After omp accepts `/why`, wait for the prompt_result. A rejected prompt has none.
+		done: s => (isRec(s.responses.why) && s.responses.why.success === false) ||
+			(isRec(s.responses.models) && s.responses.models.success !== true) ||
 			(s.responses.cmds !== undefined && !listed(s.responses.cmds)) || s.frames.some(f => f.type === "prompt_result" && f.id === "why"),
 		timeoutMs: o.timeoutMs,
 	});
@@ -132,6 +144,8 @@ export async function whyCli(o: WhyCliOptions): Promise<number> {
 	if (!r.responses.models) return fail(`no response to get_available_models (omp's model refresh did not end): ${early}`);
 	const models = r.responses.models;
 	if (!isRec(models) || models.success !== true) return fail(`get_available_models failed: ${JSON.stringify(isRec(models) ? models.error ?? models : models)}`);
+	const prompt = r.responses.why;
+	if (isRec(prompt) && prompt.success === false) return fail(`/why failed: ${JSON.stringify(prompt.error ?? prompt)}`);
 	const result = r.frames.find(f => f.type === "prompt_result" && f.id === "why") as Record<string, any> | undefined;
 	if (!result) return fail(`no prompt_result for /why: ${early}`);
 	if (result.agentInvoked !== false || result.status !== "completed") return fail(`/why did not complete as a local command: ${JSON.stringify({ agentInvoked: result.agentInvoked, status: result.status, error: result.error })}`);

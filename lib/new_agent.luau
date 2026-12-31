@@ -337,6 +337,60 @@ local function expand(ctx: C.ViewCtx, query: string): string
 	return home .. string.sub(query, 2)
 end
 
+-- One project of the list. Not the folder alone: an agent on another host
+-- can have the same path in a project of another name.
+local function card_id(project: Project): string
+	return #project.cwd .. ":" .. project.cwd .. project.name
+end
+
+-- `rows` in the order the open list already shows (`keep_order`): another
+-- agent's start must not move the cards under a scroll or a finger. A
+-- project that comes later goes after them, but the one a message names
+-- still leads: ⏎ takes it.
+local function held(ctx: C.ViewCtx, query: string, rows: { Project }, named: Project?): { Project }
+	local sheet = form_sheet(ctx)
+	local shown = if sheet ~= nil then sheet.shown else nil
+	if shown == nil or shown.query ~= query then return rows end
+	local at: { [string]: number } = {}
+	for i, id in shown.ids do at[id] = i end
+	local count = #shown.ids
+	for _, project in rows do
+		local id = card_id(project)
+		if at[id] == nil then
+			count += 1
+			at[id] = count
+		end
+	end
+	if named ~= nil then at[card_id(named)] = 0 end
+	table.sort(rows, function(a: Project, b: Project): boolean return at[card_id(a)] < at[card_id(b)] end)
+	return rows
+end
+
+-- The list drew `rows`: they keep these places until the search changes or
+-- the list opens again. A project that leaves keeps its place too, for a
+-- refresh that brings it back. Returns each row's place: the card's key, so
+-- Tern's scroll anchor stays on its project when another one leaves.
+function NewAgent.keep_order(sheet: C.Sheet, rows: { Project }): { number }
+	local extra = sheet :: any
+	local query = extra.filter.text
+	if extra.shown == nil or extra.shown.query ~= query then
+		extra.shown = { query = query, ids = {} }
+	end
+	local ids = extra.shown.ids
+	local at: { [string]: number } = {}
+	for i, id in ids do at[id] = i end
+	local places: { number } = {}
+	for i, project in rows do
+		local id = card_id(project)
+		if at[id] == nil then
+			table.insert(ids, id)
+			at[id] = #ids
+		end
+		places[i] = at[id]
+	end
+	return places
+end
+
 function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 	local rows: { Project } = {}
 	local path = NewFolder.is_path(query)
@@ -385,7 +439,7 @@ function NewAgent.rows(ctx: C.ViewCtx, query: string): { Project }
 		named = named_in({ all, others }, query)
 		if named ~= nil and table.find(rows, named) == nil then table.insert(rows, named) end
 	end
-	return ordered(ctx, rows, named, hidden, fits)
+	return held(ctx, query, ordered(ctx, rows, named, hidden, fits), named)
 end
 
 function NewAgent.project(ctx: C.ViewCtx, cwd: string): Project?
@@ -420,8 +474,8 @@ function NewAgent.clamp(cursor: number, count: number): number
 end
 
 -- Puts the cursor (`sheet.sel`) back on its project's card in `rows`, the
--- list as it is now: a project's place changes while the sheet is open (its
--- sessions and agents sort it), and ⏎ takes the project you see under the
+-- list as it is now: a project's place can change while the sheet is open
+-- (one before it leaves), and ⏎ takes the project you see under the
 -- cursor, as a tap takes its card's folder. `sel_mark` is where the cursor
 -- was last seen: a cursor moved since then (an arrow, a search, `back`)
 -- stays where it was put; a project gone from the list leaves it on its
@@ -581,7 +635,7 @@ function NewAgent.back(sheet: C.Sheet, ctx: C.ViewCtx)
 	extra.direct = nil
 	extra.moved = nil
 	TextEdit.set(extra.filter, "")
-	sheet.sel, extra.sel_mark = 1, nil
+	sheet.sel, extra.sel_mark, extra.shown = 1, nil, nil
 	for i, project in NewAgent.rows(ctx, "") do
 		if project.cwd == extra.form.cwd then sheet.sel = i; break end
 	end
@@ -677,6 +731,7 @@ function NewAgent.end_name(sheet: C.Sheet)
 	-- The bundles you chose (lib/new_kit.luau) go with the project.
 	extra.bx_folder, extra.bx_base, extra.bundles = nil, nil, nil
 	extra.searching = false
+	extra.shown = nil
 	TextEdit.set(extra.filter, "")
 end
 

@@ -170,7 +170,7 @@ local function nothing_to_do(state)
   if not state then
     return false
   end
-  if type(state.at) ~= "number" or os.time() - state.at > M.config.stale_after then
+  if type(state.at) ~= "number" or math.abs(os.time() - state.at) > M.config.stale_after then
     return false
   end
   return state.live == false or (type(state.queue) == "table" and next(state.queue) == nil)
@@ -230,6 +230,9 @@ end
 -- Posts `chord` to Tern, bringing Tern forward first when another app is in
 -- front. The plugin decides what the chord means from its live state.
 function M.send(chord, source)
+  -- A second command supersedes a pending one even if Tern came to
+  -- the front between the two commands, before the next timer tick.
+  stop_poll()
   if tern_is_frontmost() then
     post(chord)
     return true
@@ -239,18 +242,20 @@ function M.send(chord, source)
     failed(source, "Tern is not running")
     return false
   end
-  stop_poll()
   app:activate()
   local deadline = hs.timer.secondsSinceEpoch() + M.config.poll_timeout
-  M.poll = hs.timer.doEvery(M.config.poll_interval, function()
-    if tern_is_frontmost() then
-      stop_poll()
-      post(chord)
-    elseif hs.timer.secondsSinceEpoch() >= deadline then
+  local poll
+  poll = hs.timer.doEvery(M.config.poll_interval, function()
+    if M.poll ~= poll then return end
+    if hs.timer.secondsSinceEpoch() >= deadline then
       stop_poll()
       failed(source, "Tern did not come to the front")
+    elseif tern_is_frontmost() then
+      stop_poll()
+      post(chord)
     end
   end)
+  M.poll = poll
   return true
 end
 

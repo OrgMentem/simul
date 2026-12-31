@@ -15,11 +15,11 @@ import type { LocalState } from "../owners/index";
 import { installedOmpVersion } from "../omp-host";
 import { projectFolders, projectSources } from "../project-sources";
 import type { KitScan } from "../scan";
-import { checkHeldFolders, checkReturnedFolder, checkSourceMarker, checkedPatch, folderMode, located, policyFootprint, stepPaths, type Plan, type Step } from "./steps";
+import { checkHeldFolders, checkReturnedFolder, checkSourceMarker, checkedPatch, folderMode, located, policyFootprint, policySphereIds, stepPaths, type Plan, type Step } from "./steps";
 import { isLink, sameInode } from "./folder-steps";
 import { diskSkills, fingerprint } from "../source-files";
 import { equal, evidence, exists, hash, KitRefusal, matches, nodeId, readBytes, readText, real, sameNode, stat, under } from "./disk";
-import { document, get, patch, value, type Edit, type Key } from "./fields";
+import { document, get, patch, sphereRow, value, type Edit, type Key } from "./fields";
 import { ignored, policyMembershipEdits } from "./plan";
 import { canonicalSpheresFile } from "../../anchors";
 import { reachSpheres } from "../source-cli";
@@ -186,8 +186,13 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 		/** The override entries that the change wrote for a sphere based on a template. */
 		const overridden = new Set<string>();
 		for (const edit of step.edits) {
-			const [root, , key, sphere, , field] = edit.keys;
-			if (root === "editors" && key === "based_on" && typeof sphere === "string") overridden.add(`${sphere}\0${String(field)}\0${edit.member}`);
+			const [root, row, key, sphere, , field] = edit.keys;
+			// Say which sphere went away before a changed set of list holders hides the reason.
+			if (root === "spheres" && typeof row === "object") sphereRow(now.spheres, row.sphere);
+			if (root === "editors" && key === "based_on" && typeof sphere === "string") {
+				sphereRow(now.spheres, sphere);
+				overridden.add(`${sphere}\0${String(field)}\0${edit.member}`);
+			}
 			// An attachment is part of the change too, also when the list held the item already.
 			if ((root === "spheres" || root === "projects") && edit.member !== undefined && !made.has(edit.member)) made.set(edit.member, new Set());
 			const at = editedList(edit);
@@ -203,7 +208,7 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 			return { entry, restricted: entry?.restricted === true, items: strings(entry?.items), rules: strings(overlay) };
 		};
 		// The exact Undo can run while the lists and what decides the item are as the change left them.
-		if ([...made.keys()].every(list => equal(view(now, list), view(left, list))) && policyFootprint(now, guard) === guard.after) return step;
+		if ([...made.keys()].every(list => equal(view(now, list), view(left, list))) && policyFootprint(now, guard) === guard.before) return step;
 		const changed = (): never => { throw new ChangedSince(`The lists that decide ${item.id} changed since Kit's change with ${guard.key}`); };
 		/** The lists that stay, with their attachments: they hold what the change did not write. */
 		const kept = new Set<string>();
@@ -288,7 +293,8 @@ export function rebaseListUndo(steps: Step[], home: string): Step[] {
 		}
 		const written = structuredClone(now);
 		if (patch(written, edits, step.path) !== "before") changed();
-		return { ...step, edits, exact: undefined, policyGuard: { ...guard, before: policyFootprint(now, guard), after: policyFootprint(written, guard) } };
+		const sphereIds = guard.sphereIds ?? policySphereIds(prior, step.edits);
+		return { ...step, edits, exact: undefined, policyGuard: { ...guard, sphereIds, before: policyFootprint(now, guard), after: policyFootprint(written, guard) } };
 	});
 }
 
@@ -348,9 +354,10 @@ export function proveSteps(steps: Step[], newest: boolean, strict: boolean, lock
 				// checks that file as it runs.
 				if (!exists(now) && restored.some(source => under(step.path, source))) break;
 				if (strict && step.format !== "policy" && step.exact && (!exists(now) || hash(readBytes(now)) !== step.exact.digest)) changed(step.path);
-				try { checkedPatch(now === step.path ? step : { ...step, path: now }, false); }
-				catch (error) { if (error instanceof KitRefusal) throw new ChangedSince(error.message); throw error; }
-				if (step.remove) drop(step.path); else add(step.path);
+				try {
+					const checked = checkedPatch(now === step.path ? step : { ...step, path: now }, false);
+					if (checked?.removesFile) drop(step.path); else add(step.path);
+				} catch (error) { if (error instanceof KitRefusal) throw new ChangedSince(error.message); throw error; }
 				break;
 			}
 			case "move": case "copy": {

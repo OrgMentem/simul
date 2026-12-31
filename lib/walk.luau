@@ -68,7 +68,8 @@ function Walk.run(fs: Fs, home: string): Result
 end
 
 -- Count each folder's session files once before adding the counts to its parents.
-function Walk.sessions(fs: Fs, result: Result, sessions_dir: string)
+function Walk.sessions(fs: Fs, result: Result, sessions_dir: string, platform: string?)
+	local canon = Cache.session_path(platform)
 	local ok, names = pcall(fs.list, sessions_dir)
 	local have: { [string]: boolean } = {}
 	if ok then
@@ -77,7 +78,7 @@ function Walk.sessions(fs: Fs, result: Result, sessions_dir: string)
 		end
 	end
 	local function count(path: string): number
-		for _, slug in Cache.slugs(path, result.home) do
+		for _, slug in Cache.slugs(path, result.home, canon) do
 			if have[slug] then
 				local listed, files = pcall(fs.list, sessions_dir .. "/" .. slug)
 				if listed then

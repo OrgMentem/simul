@@ -47,7 +47,7 @@ export type State = {
 	-- `at` names it here and in `sent`, so a second request in the same
 	-- working spell is read again.
 	request: number?,
-	sent: { [number]: number }, -- pane -> the spell (or mid-turn request) marked read: never sent again
+	sent: { [number]: { since: number, state: string, request: number?, listed: boolean? } },
 	pending: { [number]: number }, -- pane -> the spell the rail dims until the list says
 	due: number?, -- the render asked for at the clock's end
 }
@@ -91,12 +91,15 @@ function Read.step(s: State, subject: C.Agent?, now: number): (number?, number?,
 	local fresh = s.input_at > s.used
 	s.used = s.input_at
 	local request = if subject ~= nil then Model.mid_turn(subject) else nil
-	local key = if subject == nil then nil elseif request ~= nil and request.at ~= nil then request.at else subject.since
-	if subject == nil or subject.seen or s.sent[subject.pane] == key then
+	local at = if request ~= nil then request.at else nil
+	local sent = if subject ~= nil then s.sent[subject.pane] else nil
+	-- Two states can begin in the same second. Within a working spell,
+	-- each request has its own read, even if the spell's start moves.
+	if subject == nil or subject.seen or (sent ~= nil and sent.state == subject.state
+		and sent.request == at and (at ~= nil or sent.since == subject.since)) then
 		s.pane, s.since, s.state, s.start, s.request = nil, nil, nil, nil, nil
 		return nil, nil, nil
 	end
-	local at = if request ~= nil then request.at else nil
 	if subject.pane ~= s.pane or subject.state ~= s.state or at ~= s.request then
 		s.pane, s.state, s.request = subject.pane, subject.state, at
 		s.start = if fresh then s.input_at else nil
@@ -112,17 +115,19 @@ function Read.step(s: State, subject: C.Agent?, now: number): (number?, number?,
 	if now < due then
 		return nil, nil, due
 	end
-	s.sent[subject.pane] = key :: number
+	s.sent[subject.pane] = { since = subject.since, state = subject.state, request = at }
+	s.pending[subject.pane] = nil
 	return subject.pane, subject.since, nil
 end
 
--- The window refused or failed the read of `pane`'s spell `at` (roster.luau
--- `absorb`): the rail shows the list's word again. It is not sent again for
--- that spell. A dim for a later spell of the pane stays.
-function Read.settle(s: State, pane: number?, at: any)
-	if pane ~= nil and s.pending[pane] == at then
-		s.pending[pane] = nil
-	end
+-- The window refused or failed a read (roster.luau `absorb`). Keep a dim
+-- for a later spell or request. Older actions name only the start.
+function Read.settle(s: State, pane: number?, payload: any)
+	if pane == nil or payload == nil or s.pending[pane] ~= payload.at then return end
+	local sent = s.sent[pane]
+	if sent ~= nil and ((payload.state ~= nil and sent.state ~= payload.state)
+		or (payload.request ~= nil and sent.request ~= payload.request)) then return end
+	s.pending[pane] = nil
 end
 
 -- roster.luau `view`: one step, a render at the clock's end, and the action
@@ -159,17 +164,21 @@ function Read.view(roster: any, ctx: C.ViewCtx, send: (number, number, string, n
 	-- list now says itself, or that names a spell the card no longer shows,
 	-- has done its work.
 	local list = ctx.raw_list or ctx.list
-	if list ~= nil then
-		for sent_pane in s.sent do
-			if Model.by_pane(list.agents, sent_pane) == nil then
-				s.sent[sent_pane] = nil
+	if list ~= nil and next(s.sent) ~= nil then
+		for _, agent in list.agents do
+			local sent = s.sent[agent.pane]
+			if sent == nil then continue end
+			sent.listed = true
+			if s.pending[agent.pane] == nil then continue end
+			local request = Model.mid_turn(agent)
+			if agent.seen or agent.since ~= sent.since or agent.state ~= sent.state
+				or (if request ~= nil then request.at else nil) ~= sent.request then
+				s.pending[agent.pane] = nil
 			end
 		end
-		for dim_pane, dim_since in s.pending do
-			local agent = Model.by_pane(list.agents, dim_pane)
-			if agent == nil or agent.seen or agent.since ~= dim_since then
-				s.pending[dim_pane] = nil
-			end
+		for id, sent in s.sent do
+			if not sent.listed then s.sent[id], s.pending[id] = nil, nil end
+			sent.listed = nil
 		end
 	end
 	(ctx :: any).read_pending = s.pending

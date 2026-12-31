@@ -938,7 +938,8 @@ end
 
 -- Both numbers belong to this entry. Later usage includes new messages.
 local function compaction_line(unit: Unit): string
-	local method, before, after = unit.method, unit.tokens, unit.after
+	local method, after = unit.method, unit.after
+	local before = Cold.before(method, unit.tokens, after)
 	local name = if method ~= nil then Commands.method_label(method) else "Compacted"
 	if name == method then name = "Compacted" end
 	if before ~= nil and before > 0 then

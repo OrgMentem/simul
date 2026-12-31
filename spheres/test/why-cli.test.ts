@@ -48,6 +48,12 @@ describe("simul why against a fake omp", () => {
 		expect(r.procs.length).toBe(2);
 		expect(r.procs.some(alive)).toBe(false);
 	});
+	test("JSON values before the ready frame do not interrupt /why", async () => {
+		const r = await run("startup-output", { json: true });
+		expect(r.code).toBe(0);
+		expect(JSON.parse(r.out).status).toBe("applied");
+		expect(r.procs.some(alive)).toBe(false);
+	});
 	test("omp ends before ready: exit 2", async () => {
 		const r = await run("early-before-ready");
 		expect(r.code).toBe(2);
@@ -87,6 +93,22 @@ describe("simul why against a fake omp", () => {
 			expect(JSON.parse(r.prompts[0]).message).toBe("/why --json");
 			if (code === 1) expect(r.err).toContain("unavailable (plan_failed)");
 		});
+	test("a rejected prompt reports the RPC error instead of waiting for a prompt_result", async () => {
+		const r = await run("prompt-error", { timeoutMs: 1500 });
+		expect(r.code).toBe(2);
+		expect(r.err).toContain('/why failed: "session stopped"');
+		expect(r.out).toBe("");
+		expect(r.procs.some(alive)).toBe(false);
+	});
+	test("a failed version probe cannot replace the version with an error or keep signal handlers", async () => {
+		const counts = () => ["SIGINT", "SIGTERM", "exit"].map(name => process.listenerCount(name));
+		const before = counts();
+		const r = await run("version-error");
+		expect(r.code).toBe(0);
+		expect(r.out).toContain("(omp version unknown)");
+		expect(r.out).not.toContain("could not load omp");
+		expect(counts()).toEqual(before);
+	});
 	test("a failed model refresh stops before the prompt", async () => {
 		const r = await run("failedmodels");
 		expect(r.code).toBe(2);
@@ -146,6 +168,14 @@ describe("simul why against a fake omp", () => {
 			expect(r.out).toBe("");
 		}
 	});
+	test.each(["badbundle", "noverdict"])("a report without a bundle path or model verdict is incomplete: %s", async mode => {
+		for (const json of [false, true]) {
+			const r = await run(mode, { json });
+			expect(r.code).toBe(2);
+			expect(r.err).toContain("not one valid report");
+			expect(r.out).toBe("");
+		}
+	});
 	test("a notify that is not JSON: exit 2", async () => {
 		const r = await run("badjson");
 		expect(r.code).toBe(2);
@@ -183,6 +213,7 @@ describe("bin/simul why: arguments", () => {
 		expect(cli(["--timeout", "0"]).code).toBe(2);
 		expect(cli(["--timeout"]).code).toBe(2);
 		expect(cli(["--bogus"]).code).toBe(2);
+		expect(cli(["--omp", FAKE, ""], { FAKE_MODE: "report-applied" }).code).toBe(2);
 		expect(cli(["a", "b"]).code).toBe(2);
 		expect(cli(["--omp", path.join(tmp, "no-such-omp")]).err).toContain("no omp file");
 		expect(cli(["--omp", FAKE, path.join(tmp, "no-such-dir")], { FAKE_MODE: "report-applied" }).code).toBe(2);

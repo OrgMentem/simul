@@ -23,7 +23,7 @@ local Reply = require("./reply")
 
 local AfterDialog = {}
 
-export type Entry = { act: string, value: string, label: string, session: string?, at: number }
+export type Entry = { act: string, value: string, label: string, session: string?, before: string?, at: number }
 
 -- The acts that wait: omp's commands (`cmd`) and its role switch.
 local ACTS: { [string]: boolean } = { cmd = true, ["role-switch"] = true, ["role-level"] = true, ["effort-set"] = true }
@@ -57,7 +57,9 @@ end
 -- Keeps `act=value` for `agent`'s pane, in place of an earlier pick.
 function AfterDialog.put(ui: C.Ui, agent: C.Agent, act: string, value: string, now: number)
 	local held = ui.after_dialog or {}
-	held[tostring(agent.pane)] = { act = act, value = value, label = AfterDialog.label(act, value), session = agent.omp_session, at = now }
+	local entry: Entry = { act = act, value = value, label = AfterDialog.label(act, value), session = agent.omp_session, at = now }
+	if agent.exact_session ~= entry.session then entry.before = agent.exact_session end
+	held[tostring(agent.pane)] = entry
 	ui.after_dialog = held
 end
 
@@ -87,15 +89,22 @@ function AfterDialog.due(ui: C.Ui, agents: { C.Agent }?, room: (C.Agent) -> bool
 		return nil
 	end
 	local found: Entry? = nil
-	for key, entry in table.clone(held) do
+	for key, pick in table.clone(held) do
+		local entry: Entry = pick
 		local agent = Model.by_pane(agents, tonumber(key))
 		local draft = ui.drafts[key]
 		if agent == nil and not gone(tonumber(key) :: number) then
 			continue
 		end
+		-- The feed can lead Tern at the pick. Once the file catches up,
+		-- a change back to the old file is a real switch, even when the
+		-- command is still waiting for room or for the turn to end.
+		local file = if agent ~= nil then agent.exact_session else nil
+		if file == entry.session then entry.before = nil end
 		local why = if agent == nil then "the agent left the list"
 			elseif agent.state == "exited" or agent.state == "parked" or agent.undrawn == true then "the agent stopped"
-			elseif agent.omp_session ~= nil and agent.omp_session ~= entry.session then "its session changed"
+			elseif (agent.omp_session ~= nil and agent.omp_session ~= entry.session)
+				or (file ~= nil and file ~= entry.session and file ~= entry.before) then "its session changed"
 			else nil
 		if agent == nil or why ~= nil then
 			held[key] = nil

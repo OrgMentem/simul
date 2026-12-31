@@ -303,8 +303,9 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	const bundleInfo = bundles.map(bundleFacts);
 	const projects = projectFolders(scan), sources = check?.sources ?? projectSources(scan, projects);
 	const choices = spheres.map(sphere => projectChoices(sphere.projects_folder));
-	// `reach`: what omp loads depends on these. The fingerprint adds the start context, which a probe changes alone.
-	let reach = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, [...projects],
+	const manager = managedOn(policy, home), delivered = scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false;
+	// A change of host or delivered copy changes the rows' actions even with an identical spheres file.
+	let reach = createHash("sha256").update(JSON.stringify([policy.present && policy.raw, manager, delivered, [...projects],
 		// Both scans read the skills CLI locks. A lock-only change must update the available actions.
 		items.map(({ owner, ...item }, index) => owner?.kind === "skills-cli" ? items[index] : item), scan.baseline,
 		[...adoptions.closed], adoptions.kept,
@@ -377,8 +378,7 @@ async function reach(scan: KitScan, adoptions: AdoptionSnapshot, { startBudget, 
 	}
 	const ownerSources = ownerSourceStamps([...items, ...bundleInfo].flatMap(({ owner }) => owner?.source ? [owner.source] : []), refreshedSources);
 	const reply = { version: KIT_VERSION, sourceSupport: true, home, bundles: bundleInfo, items, notices, contextCosts: costs, startBudget, fingerprint, reach, ...unverified, ownerSources, closedAdoptions: [...adoptions.closed],
-		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: managedOn(policy, home),
-		deliveredCopy: scan.kitFolder ? deliveredCopy(scan.kitFolder, home) : false,
+		kitFolder: scan.kitFolder, defaultKitFolder: scan.defaultKitFolder, managedOn: manager, deliveredCopy: delivered,
 		policyFile: scan.policyFile,
 		lists: otherListChoices(policy), omp: omp === undefined ? undefined : absent ??
 			// The version ran outside the sandbox; only a check shows that omp cannot run in it.

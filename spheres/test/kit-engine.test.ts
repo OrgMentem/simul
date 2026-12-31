@@ -334,6 +334,103 @@ test("field edits preserve atomic saves of unrelated fields before Apply and Und
 	} finally { f.close(); }
 });
 
+test.each(["in place", "by replacement"])("Finish does not repeat a published edit after someone restores the old field %s", how => {
+	const f = fixture();
+	try {
+		f.grant(f.a);
+		const file = skill(f.a, "item", "Original"), prior = read(file);
+		const draft = f.plan({ op: "edit", path: file, fields: { description: "Kit text" } });
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		expect(read(file)).toContain("Kit text");
+		const edited = prior.replace("other: one", "other: later");
+		if (how === "in place") write(file, edited);
+		else fs.renameSync(write(`${file}.editor`, edited), file);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(read(file)).toBe(edited);
+	} finally { f.close(); }
+});
+
+test.each(["scratch-allocated", "scratch-written", "prepared"])("Put back after %s restores the projects folder without leaving a policy copy", point => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const before = read(f.policy), inode = fs.statSync(folder).ino;
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, `${point}:1`).crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const temp = path.join(path.dirname(f.policy), `.kit-write-${undo}-1`);
+		expect(exists(temp)).toBe(true);
+		f.ok(["recover", draft.id, "put-back", "--yes"]);
+		expect(read(f.policy)).toBe(before);
+		expect(fs.statSync(folder).ino).toBe(inode);
+		expect(exists(temp)).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Put back retains a policy copy edited after staging and closes both journals", () => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const before = read(f.policy), inode = fs.statSync(folder).ino;
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "staged:1").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const temp = path.join(path.dirname(f.policy), `.kit-write-${undo}-1`);
+		write(temp, "changed before Put back");
+		expect(f.ok(["recover", draft.id, "put-back", "--yes"])).toMatchObject({ undo: null, kept: [temp], actions: [] });
+		expect(f.ok(["recover", undo, "finish", "--yes"])).toMatchObject({ phase: "done", kept: [temp] });
+		expect(read(temp)).toBe("changed before Put back");
+		expect(fs.statSync(folder).ino).toBe(inode);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+// Until the stage is recorded, the inode in the journal is the proof that the file is Kit's: a death inside
+// the write leaves only the start of its text.
+test.each(["finish", "put-back", "keep"])("%s clears a scratch file that Kit wrote only in part", choice => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const before = read(f.policy);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "scratch-written:1").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const temp = path.join(path.dirname(f.policy), `.kit-write-${undo}-1`);
+		fs.truncateSync(temp, Math.floor(fs.statSync(temp).size / 2));
+		// The text that Finish renders now differs from the one that was cut short.
+		const live = JSON.parse(before);
+		live.later = "another writer's";
+		if (choice === "finish") write(f.policy, `${JSON.stringify(live, null, 2)}\n`);
+		f.ok(["recover", choice === "put-back" ? draft.id : undo, choice, "--yes"]);
+		expect(exists(temp)).toBe(false);
+		if (choice === "finish") {
+			const after = JSON.parse(read(f.policy));
+			expect(after.later).toBe("another writer's");
+			expect(after.spheres.some((row: { name: string }) => row.name === "clients")).toBe(false);
+		} else expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+test("Keep during Put back cleans the unpublished copy without touching the live policy", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients"), createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const before = read(f.policy);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "scratch-written:1").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		expect(f.cli(["recover", undo, "put-back", "--yes"], undefined, "pending").crash).toBe("SIGKILL");
+		const temp = path.join(path.dirname(f.policy), `.kit-write-${undo}-1`);
+		expect(exists(temp)).toBe(true);
+		f.ok(["recover", undo, "keep", "--yes"]);
+		expect(exists(temp)).toBe(false);
+		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
 test("an edit picks the item it names when another bundle links to the same skill", () => {
 	const f = fixture();
 	try {

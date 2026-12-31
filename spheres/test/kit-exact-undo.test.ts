@@ -32,6 +32,10 @@ function fullSkill(bundle: string, name: string) {
 	return file;
 }
 
+function server(bundle: string) {
+	return { path: write(path.join(bundle, "mcp.json"), MCP), name: "sentry", kind: "mcp" };
+}
+
 function home() {
 	const f = fixture();
 	f.grant(f.a);
@@ -42,7 +46,7 @@ function home() {
 		{ path: fullSkill(f.a, "nested"), name: "nested", kind: "skill" },
 		{ path: write(path.join(f.a, "rules/quiet.md"), "---\ndescription: Quiet\n---\nBe quiet.\n"), name: "quiet", kind: "rule" },
 		{ path: write(path.join(f.a, "agents/helper.md"), "---\nname: helper\ndescription: Helps\n---\nHelp.\n"), name: "helper", kind: "agent" },
-		{ path: write(path.join(f.a, "mcp.json"), MCP), name: "sentry", kind: "mcp" },
+		server(f.a),
 	];
 	return { f, learned, roots, items };
 }
@@ -85,6 +89,126 @@ test("a mixed batch Move has no surprise, and Undo restores every file exactly, 
 			expect(manifest(roots)).toEqual(before);
 		} finally { f.close(); }
 	}
+});
+
+test.each(["current", "legacy"])("A %s Undo keeps an empty MCP file that another writer created before Finish", version => {
+	const { f } = home();
+	try {
+		const draft = f.plan({ op: "move", ...server(f.a), destination: f.b });
+		const dest = path.join(f.b, "mcp.json"), original = '{"mcpServers":{}}';
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "intent:0").crash).toBe("SIGKILL");
+		write(dest, original);
+		f.ok(["recover", draft.id, "finish", "--yes"]);
+		expect(read(dest)).toContain("sentry");
+		if (version === "legacy") {
+			const file = f.rel("state/simul/kit-journal", `${draft.id}.json`), receipt = JSON.parse(read(file));
+			receipt.inverse[0].remove = true;
+			write(file, JSON.stringify(receipt));
+		}
+		f.undo(draft);
+		expect(read(dest)).toBe(original);
+	} finally { f.close(); }
+});
+
+test("Finish of an MCP move survives a second crash after discarding its verified stage", () => {
+	const { f } = home();
+	try {
+		const entry = server(f.a), draft = f.plan({ op: "move", ...entry, destination: f.b });
+		const dest = path.join(f.b, "mcp.json"), temp = path.join(f.b, `.kit-write-${draft.id}-0`);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		const copy = read(temp);
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, "scratch-discarded:0").crash).toBe("SIGKILL");
+		expect(fs.existsSync(temp)).toBe(false);
+		expect(fs.existsSync(dest)).toBe(false);
+		expect(read(entry.path)).toBe(MCP);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(read(dest)).toBe(copy);
+		expect(Bun.JSONC.parse(read(entry.path)).mcpServers.sentry).toBeUndefined();
+		f.undo(draft);
+		expect(fs.existsSync(dest)).toBe(false);
+		expect(read(entry.path)).toBe(MCP);
+	} finally { f.close(); }
+});
+
+test.each(["edited", "replaced"])("Finish preserves an MCP stage %s after the discard decision", change => {
+	const { f } = home();
+	try {
+		const entry = server(f.a), draft = f.plan({ op: "move", ...entry, destination: f.b });
+		const temp = path.join(f.b, `.kit-write-${draft.id}-0`);
+		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "staged:0").crash).toBe("SIGKILL");
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, "scratch-discarding:0").crash).toBe("SIGKILL");
+		if (change === "edited") write(temp, "new contents");
+		else fs.renameSync(write(f.rel("other"), read(temp)), temp);
+		const saved = read(temp);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(f.ok(["recover", draft.id, "keep", "--yes"]).kept).toEqual([temp]);
+		expect(read(temp)).toBe(saved);
+		expect(read(entry.path)).toBe(MCP);
+		expect(fs.existsSync(path.join(f.b, "mcp.json"))).toBe(false);
+	} finally { f.close(); }
+});
+
+test("Undo does not delete a later comment from an MCP file it created", () => {
+	const { f } = home();
+	try {
+		const draft = f.plan({ op: "move", ...server(f.a), destination: f.b });
+		f.apply(draft);
+		const dest = path.join(f.b, "mcp.json");
+		write(dest, `// kept by the owner\n${read(dest)}`);
+		f.undo(draft);
+		expect(read(dest)).toContain("// kept by the owner");
+		expect(Bun.JSONC.parse(read(dest))).toEqual({ mcpServers: {} });
+	} finally { f.close(); }
+});
+
+test("Undo refuses the whole move when a later server still needs the Shelf folder", () => {
+	const { f, roots } = home();
+	try {
+		const draft = f.plan({ op: "remove", ...server(f.a) });
+		f.apply(draft);
+		const shelved = path.join(f.shelf, "mcp.json");
+		const config = JSON.parse(read(shelved));
+		config.mcpServers.other = { command: "other" };
+		write(shelved, JSON.stringify(config));
+		const saved = manifest(roots);
+		f.refuse(["undo", draft.id, "--yes"], /Changed on disk/);
+		expect(manifest(roots)).toEqual(saved);
+		expect(f.ok(["recover", draft.id]).undo).toBeNull();
+	} finally { f.close(); }
+});
+
+test("Undo checks that the second MCP file can be edited before restoring the first", () => {
+	const { f } = home();
+	try {
+		const dest = write(path.join(f.b, "mcp.json"), '{"mcpServers":{"other":{"command":"kept"}}}');
+		const entry = server(f.a), draft = f.plan({ op: "move", ...entry, destination: f.b });
+		f.apply(draft);
+		const source = read(entry.path), moved = read(dest);
+		write(dest, "{");
+		expect(f.ok(["history"]).entries?.find(row => row.id === draft.id)?.blocked).toBe("changed");
+		const duplicate = moved.replace('"other":', '"other":{"command":"also kept"},"other":');
+		write(dest, duplicate);
+		f.refuse(["undo", draft.id, "--yes"], /More than one MCP field is named other/);
+		expect(read(entry.path)).toBe(source);
+		expect(read(dest)).toBe(duplicate);
+		expect(f.ok(["recover", draft.id]).undo).toBeNull();
+	} finally { f.close(); }
+});
+
+test("Finish of Undo leaves an identical MCP file recreated after unlink", () => {
+	const { f } = home();
+	try {
+		const draft = f.plan({ op: "move", ...server(f.a), destination: f.b });
+		f.apply(draft);
+		const dest = path.join(f.b, "mcp.json"), contents = read(dest);
+		// Reserve the replacement inode before Undo unlinks the file.
+		const replacement = write(f.rel("another.json"), contents);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "effect:1").crash).toBe("SIGKILL");
+		expect(fs.existsSync(dest)).toBe(false);
+		fs.renameSync(replacement, dest);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(read(dest)).toBe(contents);
+	} finally { f.close(); }
 });
 
 test("a learned skill filed to a sphere has no surprise, names who loses it, and Undo restores it exactly", () => {

@@ -48,6 +48,7 @@ function Field.of(ui: C.Ui, agent: C.Agent, now: number): (C.Draft, boolean)
 	local draft, made = fields[key], false
 	if draft == nil then
 		draft, made = Reply.blank(agent, now), true
+		if asked.form ~= nil then require("./form_answers").bind(asked, agent) end
 		draft.asked_by = asked
 		fields[key] = draft
 	end
@@ -131,7 +132,9 @@ function Field.sync(ui: C.Ui, find: (pane: number) -> C.Agent?): { [number]: boo
 		local agent = find(draft.pane)
 		if draft.ended or agent == nil then continue end
 		local dialog = Model.live(agent)
-		if agent.state == "waiting_input" and (dialog == nil or Model.holds(draft.asked_by :: C.Asked, dialog)) then continue end
+		local asked = draft.asked_by :: C.Asked
+		if agent.state == "waiting_input" and (dialog == nil or Model.holds(asked, dialog))
+			and (asked.form == nil or require("./form_answers").bind(asked, agent)) then continue end
 		local typed: boolean
 		if Reply.in_flight(draft) then
 			local fields = ui.fields :: { [string]: C.Draft }
@@ -195,6 +198,11 @@ end
 -- `sync`, `restore` with the saved `words`), or its agent closed. Unsent text becomes a row; a Submit on its way
 -- tells first (`form_ack`). Whether a row was made.
 function Field.form_ended(roster: any, pane: number, state: any, agent: any): boolean
+	-- A later wait can show the same question under the same root. The
+	-- receipt still settles the old text, but must not lock the new form.
+	local answers = roster.ui.answers
+	local key = tostring(pane)
+	if state.sent_id ~= nil and answers ~= nil and answers[key] ~= nil and answers[key].id == state.sent_id then answers[key] = nil end
 	local words = if state.went then nil else state.words or require("./form_answers").words(state)
 	if words == nil then return false end
 	if state.sent_id ~= nil then
@@ -243,6 +251,9 @@ function Field.restore(ui: C.Ui, raw: any)
 				question = asked.question,
 				form = if type(asked.form) == "string" then asked.form else nil,
 				card = if type(asked.card) == "string" then asked.card else nil,
+				since = if type(asked.since) == "number" then asked.since else nil,
+				session = if type(asked.session) == "string" then asked.session else nil,
+				feed = if type(asked.feed) == "string" then asked.feed else nil,
 			}
 			draft.seed = if type(saved.seed) == "string" then saved.seed else nil
 			draft.ended = if saved.ended == true then true else nil

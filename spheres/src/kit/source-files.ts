@@ -31,12 +31,13 @@ function front(file?: File) {
 	return /^(?:\uFEFF)?---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text(file) ?? "")?.[1];
 }
 
-/** The name a skill's SKILL.md gives in its front matter, else its folder's: the name agents load it under. */
+/** The name agents load, or none for a skill its own file turns off. */
 export function installedName(file: File | undefined, folder: string) {
 	const text = front(file);
 	if (text) {
 		try {
 			const parsed = Bun.YAML.parse(text);
+			if (parsed && typeof parsed === "object" && "enabled" in parsed && parsed.enabled === false) return;
 			if (parsed && typeof parsed === "object" && "name" in parsed && typeof parsed.name === "string" && parsed.name.trim()) return parsed.name.trim();
 		} catch { /* The folder name is the fallback for invalid metadata. */ }
 	}
@@ -261,7 +262,8 @@ export function combine(base: Files, local: Files, next: Files, scratch: string,
 			if (showSides) {
 				const compare = path.join(scratch, createHash("sha256").update(key).digest("hex"));
 				fs.mkdirSync(compare, { mode: 0o700 });
-				for (const [side, file] of [["mine", b], ["theirs", c]] as const) {
+				// Conflicts show the two alternatives. A clean merge shows what Apply will actually write.
+				for (const [side, file] of [["mine", b], ["theirs", conflict ? c : proposed]] as const) {
 					if (!file) continue;
 					const location = path.join(compare, `${side}${path.extname(name).slice(0, 15)}`);
 					fs.writeFileSync(location, file.bytes, { mode: 0o600 });

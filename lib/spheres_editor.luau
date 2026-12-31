@@ -240,7 +240,10 @@ function B.walk(force: boolean?): Walk.Result
 	end
 	local result = Walk.run(walk_fs(), home)
 	local sessions = sessions_dir()
-	if sessions ~= nil then Walk.sessions(walk_fs(), result, sessions) end
+	if sessions ~= nil then
+		local api = t()
+		Walk.sessions(walk_fs(), result, sessions, if api and api.runtime then api.runtime.os else nil)
+	end
 	walk_cache = { at = now, home = home, result = result }
 	return result
 end

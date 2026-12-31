@@ -433,7 +433,7 @@ local refresh_segments: () -> ()
 
 -- The state and the functions of the other windows' agents, in one table (a
 -- Luau chunk holds at most 200 locals, and this one is full); and, for the
--- same reason, the poll's pacing and this window's pause record.
+-- same reason, the poll's pacing and this window's paused hooks.
 local Cross: {
 	-- The window that holds each agent of another window the last merge listed,
 	-- by pane: where a jump goes.
@@ -454,14 +454,12 @@ local Cross: {
 	read: (window: string, now: number) -> { Contracts.List },
 	merge: (list: Contracts.List, window: string, now: number, needed: boolean) -> Contracts.List,
 	merged: any?,
+	parked_in_tab: boolean?, -- a listed tab also appears in the host's parked list
 	jump: (cx: WindowCx, pane: number, window: string) -> (),
 	-- When (`tern.now()`) a poll last read the settings and the other windows'
 	-- summaries (each at most every few seconds).
 	settings_at: number,
 	others_at: number,
-	-- The end (`os.time()`) of the longest pause this window half stored in
-	-- its pause key (`Contracts.pause_key`).
-	paused_until: number,
 	-- The hooks of this window half that Tern has paused (`budget` events):
 	-- when (`tern.now()`) each one resumes, by hook name, until its resume.
 	paused: { [string]: number },
@@ -531,7 +529,9 @@ local Cross: {
 	feed_keys: string?,
 	feed_cycle: string?,
 	overlay_ready: { [string]: boolean },
-	refresh_model_roles: (now: number) -> (),
+	refresh_model_roles: (now: number, view: Contracts.Turns?) -> (),
+	load_model_roles: (bin: string) -> (),
+	load_omp_keys: () -> (),
 	read_omp_keys: (text: string?) -> (),
 	no_extension: (agent: Agent) -> boolean?,
 	loads_feed: (done: (loads: boolean, cx: WindowCx?) -> ()) -> (),
@@ -574,7 +574,7 @@ local Cross: {
 	-- By pane, the time of each working agent's mid-turn request the last
 	-- poll saw (`simul.asking`); nil before the first poll.
 	asking: { [number]: number }?,
-} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused_until = 0, paused = {}, published = 0, background_refused = {}, placed = 0, chased = {}, waiting = {} } :: any
+} = { owner = {}, written = nil, serving = {}, gone_at = {}, settings_at = -math.huge, others_at = -math.huge, paused = {}, published = 0, background_refused = {}, placed = 0, chased = {}, waiting = {} } :: any
 Cross.receipt_wait = {}
 Cross.Restart = require("./lib/restart")
 Cross.FolderMove = require("./lib/folder_move")
@@ -675,10 +675,10 @@ end
 -- config get modelRoles` and `cycleOrder` (the host's versions scan finds
 -- omp; wait for it rather than spawn a second discovery) and the keybindings
 -- file.
-function Cross.refresh_model_roles(now: number)
+function Cross.refresh_model_roles(now: number, view: Contracts.Turns?)
 	local Kv = require("./lib/kv")
 	local Feed = require("./lib/feed")
-	local roles, keys, cycle = Feed.machine_settings(if turns_view ~= nil then turns_view.panes else {}, now)
+	local roles, keys, cycle = Feed.machine_settings(if view ~= nil then view.panes else {}, now)
 	local function store(key: string, value: any, last: string?): string?
 		local encoded, text = pcall(tern.json.encode, value)
 		if not encoded or text == last then return last end
@@ -692,6 +692,9 @@ function Cross.refresh_model_roles(now: number)
 	if roles ~= nil then Cross.feed_roles = store("model_roles", roles, Cross.feed_roles) end
 	if keys ~= nil then Cross.feed_keys = store("omp_keys", keys, Cross.feed_keys) end
 	if cycle ~= nil then Cross.feed_cycle = store("model_cycle", cycle, Cross.feed_cycle) end
+	if not fixture.enabled and tern.runtime.os == "macos" and versions_bin ~= nil and keys == nil and Cross.feed_keys == nil then
+		Cross.load_omp_keys()
+	end
 	if Cross.model_roles_at ~= nil then
 		return
 	end
@@ -710,21 +713,18 @@ function Cross.refresh_model_roles(now: number)
 		return
 	end
 	Cross.model_roles_at = now
-	local agent_dir = if keys == nil then require("./lib/omp_agent").dir(tern.getenv) else nil
-	if agent_dir ~= nil then
-		local dir = agent_dir .. "/keybindings"
-		local text: string? = nil
-		for _, ext in { ".yml", ".json" } do
-			local ok, body = pcall(tern.fs.read, dir .. ext, 65536)
-			if ok and type(body) == "string" then
-				text = body
-				break
-			end
-		end
-		Cross.read_omp_keys(text)
+	if roles == nil or cycle == nil then
+		-- Tern starts each process on the calling thread. Keep that out of the poll.
+		local bin = versions_bin
+		tern.timer(0, function() Cross.load_model_roles(bin) end)
 	end
-	if roles == nil then
-		local started, err = pcall(tern.process.run, { versions_bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
+end
+
+function Cross.load_model_roles(bin: string)
+	local Kv = require("./lib/kv")
+	local Feed = require("./lib/feed")
+	if Cross.feed_roles == nil then
+		local started, err = pcall(tern.process.run, { bin, "config", "get", "modelRoles", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
 			if result.status ~= 0 then
 				tern.log.warn("simul: cannot read omp model roles", if result.timed_out then "timed out" else simul.clip(result.stderr, 160))
 				return
@@ -748,13 +748,13 @@ function Cross.refresh_model_roles(now: number)
 			tern.log.warn("simul: cannot read omp model roles", tostring(err))
 		end
 	end
-	if cycle ~= nil then
+	if Cross.feed_cycle ~= nil then
 		return
 	end
 	-- omp's Ctrl+P role order (`cycleOrder`), for role switches and the role
 	-- a session runs on (lib/model_role.luau): the user's own, not omp's
 	-- default.
-	local cycle_started, cycle_err = pcall(tern.process.run, { versions_bin, "config", "get", "cycleOrder", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
+	local cycle_started, cycle_err = pcall(tern.process.run, { bin, "config", "get", "cycleOrder", "--json" }, { timeout_ms = 10000 }, function(result: ProcessResult)
 		local decoded, raw = pcall(tern.json.decode, result.stdout)
 		if result.status ~= 0 or not decoded or type(raw) ~= "table" or raw.key ~= "cycleOrder" or type(raw.value) ~= "table" then
 			tern.log.warn("simul: cannot read omp cycle order")
@@ -788,27 +788,75 @@ do
 		return Cross.StartOptions.disabled(config.text, tern.json.decode)
 	end
 
+	-- A held callback can outlive even a replacement read. Keep a complete
+	-- answer, but do not start another child after the original deadline.
+	local function ask(began: number, files: { string }, got: (answers: { any }, cx: WindowCx?) -> ())
+		local left = math.floor(Fs.READ_MS - (tern.now() - began))
+		if left <= 0 then return got({}, nil) end
+		local windows = tern.runtime.os == "windows"
+		local argv = { if windows then "perl" else "/usr/bin/perl", "-e", Fs.READER, "--" }
+		table.move(files, 1, #files, #argv + 1, argv)
+		local opts = { timeout_ms = left, cwd = if windows then nil else "/", env = { PERL5LIB = "", PERL5OPT = "", PERL_UNICODE = "0" } }
+		local ok = pcall(require("./lib/deadline").run, tern, argv, opts, function(result: ProcessResult, cx: WindowCx?)
+			got(if result.timed_out or result.status ~= 0 then {} else Fs.answers(result.stdout), cx)
+		end)
+		if not ok then got({}, nil) end
+	end
+
+	-- Startup only. A lost timer or a stalled volume gets another chance
+	-- from a later poll. Never replace a feed's chords with an older read.
+	local keys = { at = -math.huge, tries = 0, stamped = false, before = nil :: any }
+	function Cross.load_omp_keys()
+		if keys.at == math.huge or keys.tries >= 3 then return end
+		local now = tern.now()
+		if now - keys.at < Fs.LOST_MS or now < (Cross.paused.timer or 0) or now < (Cross.paused.process or 0) then return end
+		local OmpAgent = require("./lib/omp_agent")
+		local dir = OmpAgent.dir(tern.getenv)
+		if dir == nil then return end
+		keys.at, keys.tries = now, keys.tries + 1
+		local attempt = keys.tries
+		-- Another window's feed can publish while the timer or reader
+		-- waits. Keep the original stamp through retries and both files.
+		local Kv = require("./lib/kv")
+		local stamp_key = Kv.stamp_key("omp_keys")
+		if not keys.stamped then
+			keys.stamped, keys.before = pcall(tern.kv.get, stamp_key)
+			if not keys.stamped then return end
+		end
+		local function current(): boolean
+			return keys.tries == attempt and Cross.feed_keys == nil and OmpAgent.dir(tern.getenv) == dir
+		end
+		tern.timer(0, function()
+			if not current() then return end
+			local began = tern.now()
+			keys.at = began -- a late timer still gives the child its full turn
+			local function read(ext: string)
+				ask(began, { "65536:" .. dir .. "/keybindings" .. ext }, function(files)
+					local file = files[1]
+					if not current() or file == nil or file.kind == "?" then return end
+					local text = if file.kind == "f" and file.size == #file.text then file.text else nil
+					if text == nil and ext == ".yml" then return read(".json") end
+					local ok, stamp = pcall(tern.kv.get, stamp_key)
+					if not ok then return end
+					keys.at = math.huge
+					if Kv.equal(keys.before, stamp) then Cross.read_omp_keys(text) end
+				end)
+			end
+			read(".yml")
+		end)
+	end
+
 	-- `done` gets whether an omp of the profile runs without the extension;
 	-- nil when that is not known within READ_MS. omp reads `config.yaml` only
 	-- with no `config.yml`, so a slow one it does not use is not asked.
 	local function read_profile(dir: string, done: (missing: boolean?, cx: WindowCx?) -> ())
 		local began = tern.now()
-		local function ask(files: { string }, got: (answers: { any }, cx: WindowCx?) -> ())
-			local argv = { if tern.runtime.os == "windows" then "perl" else "/usr/bin/perl", "-e", Fs.READER, "--" }
-			table.move(files, 1, #files, #argv + 1, argv)
-			local left = math.max(1, math.floor(Fs.READ_MS - (tern.now() - began)))
-			local opts = { timeout_ms = left, env = { PERL5LIB = "", PERL5OPT = "", PERL_UNICODE = "0" } }
-			local ok = pcall(require("./lib/deadline").run, tern, argv, opts, function(result: ProcessResult, cx: WindowCx?)
-				got(if result.timed_out or result.status ~= 0 then {} else Fs.answers(result.stdout), cx)
-			end)
-			if not ok then got({}, nil) end
-		end
-		ask({ "0:" .. dir .. "/extensions/simul-feed.ts", "262144:" .. dir .. "/config.yml" }, function(files, cx)
+		ask(began, { "0:" .. dir .. "/extensions/simul-feed.ts", "262144:" .. dir .. "/config.yml" }, function(files, cx)
 			local link, config = files[1], files[2]
 			if link == nil or link.kind == "?" then return done(nil, cx) end
 			if link.kind ~= "f" then return done(true, cx) end
 			if config == nil or config.kind ~= "-" then return done(disabled(config), cx) end
-			ask({ "262144:" .. dir .. "/config.yaml" }, function(other, later)
+			ask(began, { "262144:" .. dir .. "/config.yaml" }, function(other, later)
 				local fallback = other[1]
 				done(if fallback ~= nil and fallback.kind == "-" then false else disabled(fallback), later)
 			end)
@@ -817,13 +865,17 @@ do
 
 	-- For a start: whether an omp opened now loads the extension, read now.
 	function Cross.loads_feed(done: (loads: boolean, cx: WindowCx?) -> ())
-		local dir = require("./lib/omp_agent").dir(tern.getenv)
+		local OmpAgent = require("./lib/omp_agent")
+		local dir = OmpAgent.dir(tern.getenv)
 		if dir == nil then return done(false, nil) end
-		read_profile(dir, function(missing, cx) done(missing == false, cx) end)
+		read_profile(dir, function(missing, cx)
+			done(missing == false and OmpAgent.dir(tern.getenv) == dir, cx)
+		end)
 	end
 
 	local function read_next()
 		local now = tern.now()
+		if now < (Cross.paused.process or 0) then scheduled = nil; return end
 		local dir: string? = nil
 		local look: Look? = nil
 		for path, entry in profiles do
@@ -836,8 +888,14 @@ do
 		if dir == nil or look == nil then scheduled = nil; return end
 		local entry = look
 		entry.at, entry.wanted, scheduled = now, false, now
-		read_profile(dir, function(missing)
+		read_profile(dir, function(missing, cx)
 			if scheduled ~= now then return end
+			-- Several polls can ask again while Tern holds this callback.
+			-- The answer serves them all; the next refresh waits its turn.
+			entry.at, entry.wanted = tern.now(), false
+			-- A failed spawn answers inline. Leave other profiles for the
+			-- next poll rather than recurse through all of them in one hook.
+			if missing == nil and cx == nil then scheduled = nil; return end
 			if missing ~= nil and missing ~= entry.missing then
 				entry.missing = missing
 				Cross.poll_soon(0)
@@ -851,14 +909,14 @@ do
 		if dir == nil then return nil end
 		local now = tern.now()
 		local look = profiles[dir]
-		if look == nil then
+		if look == nil or now - look.used > Fs.KEEP_MS then
 			look = { at = -math.huge, used = now, wanted = true }
 			profiles[dir] = look
 		end
 		look.used = now
 		if now < look.at or now - look.at >= Fs.FRESH_MS then
 			look.wanted = true
-			if scheduled == nil or now - scheduled >= Fs.LOST_MS then
+			if (scheduled == nil or now - scheduled >= Fs.LOST_MS) and now >= (Cross.paused.process or 0) and now >= (Cross.paused.timer or 0) then
 				scheduled = now
 				tern.timer(0, function() if scheduled == now then read_next() end end)
 			end
@@ -1121,7 +1179,7 @@ local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHo
 	-- skills and prompt templates: the feeds' union (lib/commands.luau), for
 	-- the settings' warning about an action omp cannot run.
 	list.facts.commands = require("./lib/commands").union(list.agents, turns_view)
-	local summary, visible = WModel.summary(list)
+	local summary, visible = WModel.summary(list, Cross.parked_in_tab)
 	lanes = { needs = visible.needs, working = visible.working, idle = visible.idle }
 	refresh_segments()
 	-- The widget's view (lib/widget.luau): the queue's head and its cache clock,
@@ -1644,12 +1702,15 @@ end
 -- tab (the user's Mac, 2026-12-01), so a new agent showed as parked and Bring
 -- back could not move it. They are this machine's panes: the host half sees
 -- only those.
-local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { [number]: boolean })
+-- The third result asks the summary to name panes when another window can
+-- have a parked copy of an agent we show in a tab.
+local function parked_agents(cx: WindowCx, rows: { AgentBlock }, times: simul.Since?, locals: { [number]: boolean }?): ({ Agent }, { [number]: boolean }, boolean)
 	local out: { Agent } = {}
 	local ids: { [number]: boolean } = {}
+	local in_tab = false
 	local ok, raw = pcall(tern.kv.get, PARKED_KEY)
 	if not ok or type(raw) ~= "table" or type(raw.panes) ~= "table" then
-		return out, ids
+		return out, ids, false
 	end
 	local listed: { [number]: boolean } = {}
 	for _, item in rows do
@@ -1673,7 +1734,10 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 	end
 	for key, entry in raw.panes do
 		local pane = tonumber(key)
-		if pane ~= nil and type(entry) == "table" and unparked[pane] == nil and not (listed[pane] and held(pane)) then
+		if pane == nil or type(entry) ~= "table" then continue end
+		if listed[pane] and (unparked[pane] ~= nil or held(pane)) then
+			if locals == nil or locals[pane] then in_tab = true end
+		elseif unparked[pane] == nil then
 			ids[pane] = true
 			if not listed[pane] then
 				local cwd = if type(entry.cwd) == "string" then entry.cwd else ""
@@ -1685,7 +1749,8 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 				-- alert setting is not stored: the current one counts. A
 				-- snooze keeps its own.
 				local snooze = if ok_done then Background.snoozed(done, pane, entry) else nil
-				local done_at = if snooze ~= nil then snooze.at elseif ok_done then Background.done_at(done, pane, entry.seen) else nil
+				local done_at = if snooze ~= nil then snooze.at
+					elseif ok_done and entry.working ~= true then Background.done_at(done, pane, entry.seen, entry.since) else nil
 				table.insert(out, {
 					pane = pane,
 					state = "parked",
@@ -1707,7 +1772,7 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 					snoozed_at = if snooze ~= nil then snooze.at else nil,
 					snooze_group = if snooze ~= nil then snooze.group else nil,
 					snooze_panes = if snooze ~= nil then snooze.panes else nil,
-					read = if ok_done and Background.was_read(done, pane, entry) then true else nil,
+					read = if ok_done and Background.was_read(done, pane, entry, if times ~= nil then times[key] else nil) then true else nil,
 					parked = true,
 					unlisted = true,
 					parked_state = if entry.working == true then "working" else "idle",
@@ -1715,7 +1780,7 @@ local function parked_agents(cx: WindowCx, rows: { AgentBlock }): ({ Agent }, { 
 			end
 		end
 	end
-	return out, ids
+	return out, ids, in_tab
 end
 
 -- The agents in the sessions of closed windows (Contracts.Background), from
@@ -1796,7 +1861,10 @@ local function attach_cache(list: { Agent }, locals: { [number]: boolean }?)
 			if link ~= nil and locals ~= nil and not locals[agent.pane] and agent.state ~= "parked"
 				and not require("./lib/remote_window").reads(agent.pane, { omp_session = link.session }) then link = nil end
 			if link ~= nil then
-				agent.since = simul.state_began(agent.since, agent.from, agent.state, link.written)
+				local began = simul.state_began(agent.since, agent.from, agent.state, link.written)
+				-- A late transcript can correct the age without starting a new wait.
+				if agent.state == "waiting_input" and began ~= agent.since then agent.wait_since = agent.since end
+				agent.since = began
 			end
 			agent.cache = cache.facts({ program = agent.program, model = agent.model, since = agent.since }, link, ttl)
 		end
@@ -1810,7 +1878,6 @@ local function attach_versions(list: { Agent }, locals: { [number]: boolean }?)
 	local ok, raw = pcall(require("./lib/store").get, tern, VERSIONS_KEY)
 	local found = simul.versions(if ok then raw else nil)
 	versions_bin = found.bin
-	Cross.refresh_model_roles(os.time())
 	versions_latest = found.latest
 	for _, agent in list do
 		if agent.state ~= "exited" and (locals == nil or locals[agent.pane] == true or agent.state == "parked") then
@@ -2337,7 +2404,6 @@ local function poll_fixture(cx: WindowCx)
 	busy()
 	load_shared()
 	local now = os.time()
-	Cross.refresh_model_roles(now)
 	-- As a real poll: an exited agent is history (0.133.0).
 	local list: { Agent } = {}
 	for _, agent in fixture.agents(now) do
@@ -2345,6 +2411,7 @@ local function poll_fixture(cx: WindowCx)
 	end
 	listed = #list
 	turns_view = fixture_turns(now)
+	Cross.refresh_model_roles(now, turns_view)
 	dialogs = read_dialogs(cx, list)
 	-- The machine's sessions, as a real poll keeps them, so a worker whose
 	-- parent is no session reads as leaderless.
@@ -2435,7 +2502,7 @@ local function poll(cx: WindowCx)
 	local since_read, raw_since = require("./lib/kv").fresh(tern, SINCE_KEY)
 	local stored = if since_read then simul.since(raw_since) else Cross.since_good or simul.since(nil)
 	local Feed = require("./lib/feed")
-	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number?, waits: { string }?, waits_at: number? } } = {}
+	local states: { { pane: number, state: string, focused: boolean, alert: boolean, turn_at: number?, omp_session: string?, omp_session_file: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number?, waits: { string }?, waits_at: number? } } = {}
 	for i, item in rows do
 		local facts = if turns ~= nil then turns.panes[tostring(item.pane)] else nil
 		if locals ~= nil and not locals[item.pane] then facts = require("./lib/remote_window").facts(item.pane, facts) end
@@ -2460,7 +2527,7 @@ local function poll(cx: WindowCx)
 			end
 		end
 		table.insert(states, { pane = item.pane, state = str(item.state) or "unknown", focused = extra.focused == true, alert = extra.alert == true, turn_at = if facts ~= nil then facts.turn_at else nil,
-			omp_session = session, forked_from = if facts ~= nil then facts.forked_from else nil,
+			omp_session = session, omp_session_file = str(extra.omp_session_file), forked_from = if facts ~= nil then facts.forked_from else nil,
 			guessed = if facts ~= nil then facts.guessed else nil,
 			cleared_at = if facts ~= nil then Feed.cleared_at(facts) else nil,
 			remote = locals ~= nil and not locals[item.pane],
@@ -2522,7 +2589,7 @@ local function poll(cx: WindowCx)
 	local waited = part()
 
 	local list: { Agent } = {}
-	local parked, parked_ids = parked_agents(cx, rows)
+	local parked, parked_ids, parked_in_tab = parked_agents(cx, rows, times, locals)
 	for i, item in rows do
 		local entry = times[tostring(item.pane)]
 		local agent = make_agent(cx, item, locals, entry.at, entry.from, entry.looked, hosts)
@@ -2601,6 +2668,7 @@ local function poll(cx: WindowCx)
 	end
 	attach_cache(list, locals)
 	attach_versions(list, locals)
+	Cross.refresh_model_roles(os.time(), view)
 	Perf.mark(perf, "cache")
 	if part() then
 		waited = true
@@ -2629,7 +2697,8 @@ local function poll(cx: WindowCx)
 			end
 			if entry ~= nil and (not agent.unlisted or (entry.dismissed == true and (entry.dismissed_at or 0) >= (agent.dismissed_at or 0)
 				and not (agent.from == "working" and agent.since > (entry.dismissed_at or 0) + 2))) then
-				agent.read = entry.read
+				-- A parked read already checked the host's turn and session.
+				if not agent.unlisted or (entry.read and entry.parked_read_turn == nil) then agent.read = entry.read end
 				agent.dismissed = entry.dismissed
 				agent.dismissed_at = entry.dismissed_at
 				agent.dismissed_alert = entry.dismissed_alert
@@ -2691,6 +2760,7 @@ local function poll(cx: WindowCx)
 		return require("./lib/remote_spheres").names(agent.pane, agent.cwd)
 	end)
 	agents = list
+	Cross.parked_in_tab = parked_in_tab
 	Cross.listed = true
 	turns_view = view
 	dialogs = Cross.keep_chased(found, docks_at, list)
@@ -2741,6 +2811,7 @@ local function poll(cx: WindowCx)
 	for pane in away or {} do
 		alive[pane] = true
 	end
+	require("./lib/bare_omp").keep(alive)
 	if #rows > 0 then
 		recent = simul.remember(recent, focused_agent, alive, RECENT_KEEP)
 	end
@@ -2870,7 +2941,7 @@ local WATCH_OPTS = { timeout_ms = (WATCH_S + 5) * 1000 }
 local SLEEP_MS = 1000
 -- No poll for this long: no driver polls.
 local STALLED_MS = 3 * POLL_MS
-local watch_warned = false
+local watch = { after = if tern.runtime.os == "windows" then math.huge else 0, warned = false }
 
 local DRIVERS = { "the timer", "the sleep loop", "the watch loop" }
 -- A gap this long in a driver's beats breaks its run.
@@ -2950,11 +3021,22 @@ local function poll_step(cx: WindowCx?)
 	drive(1, cx)
 end
 
-local function watch_loop(_result: ProcessResult?, cx: WindowCx?)
-	local started, err = pcall(tern.process.run, WATCH_ARGV, WATCH_OPTS, watch_loop)
-	if not started and not watch_warned then
-		watch_warned = true
-		tern.log.warn("simul: cannot run the watch loop", tostring(err))
+local function watch_loop(result: ProcessResult?, cx: WindowCx?)
+	-- A live child owns the next beat. If it could not start, the sleep
+	-- loop tries again at the normal pace, not on every one-second beat.
+	watch.after = math.huge
+	local started, err
+	if result ~= nil and result.status ~= 0 and not result.timed_out then
+		started, err = false, result.stderr
+	else
+		started, err = pcall(tern.process.run, WATCH_ARGV, WATCH_OPTS, watch_loop)
+	end
+	if not started then
+		watch.after = tern.now() + WATCH_S * 1000
+		if not watch.warned then
+			watch.warned = true
+			tern.log.warn("simul: cannot run the watch loop", tostring(err))
+		end
 	end
 	Perf.call(perf, "watch", drive, 3, cx)
 	check_chains()
@@ -2978,7 +3060,6 @@ end
 
 -- The sleep loop also starts the watch loop, at its first call: a process
 -- spawn at load counts against the 500 ms a window load gets.
-local watch_started = tern.runtime.os == "windows"
 local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 	require("./lib/step").next(tern.sleep(SLEEP_MS), sleep_loop)
 	-- The move tick gets an `await` call of its own: at p90 30 ms beside a
@@ -2992,10 +3073,7 @@ local function sleep_loop(_: nil, _err: string?, cx: WindowCx?)
 		Perf.call(perf, "sleep", drive, 2, cx)
 		check_chains()
 	end
-	if not watch_started then
-		watch_started = true
-		watch_loop(nil, nil)
-	end
+	if tern.now() >= watch.after then watch_loop(nil, nil) end
 	-- A kv write that the other process's write undid goes out again (lib/kv.luau).
 	local ok_kv, wrote = pcall(require("./lib/kv").check, tern)
 	if ok_kv and #wrote > 0 then
@@ -6348,7 +6426,7 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 			elseif agent.unlisted then
 				-- No `since` spell, as for its dismissal (`dismiss_pane`).
 				local Background = require("./lib/background")
-				if not pcall(Cross.change, Background.DONE_KEY, function(raw) return Background.mark_read(raw, read_pane, at, os.time()) end) then
+				if not pcall(Cross.change, Background.DONE_KEY, function(raw) return Background.mark_read(raw, read_pane, at, os.time(), agent.omp_session_file) end) then
 					return false
 				end
 			else
@@ -7016,29 +7094,18 @@ end
 -- pass to the sleep loop, and a paused driver's hook hands the poll to the
 -- next driver at once (`simul.may_poll`). Let held timers run on resume:
 -- an unrelated hook's resume must not reset the poll and action clocks.
--- A pause that ends later than the one stored goes to this window's pause key
--- (`Contracts.pause_key`, one writer: this window), where the roster block,
--- which hears no `budget` event, reads it: a list that stops during a pause is
--- no reason to reload the plugin (`Model.revive_hold`). A resume writes
+-- The block hears no `budget` events. Keep the pause that holds off its
+-- reload longest, even across a reload of this window half. A resume writes
 -- nothing: the stored end passes by itself.
 tern.on("budget", function(ev: BudgetEvent, cx: WindowCx)
 	Cross.paused[ev.hook] = if ev.state == "paused" then tern.now() + (ev.paused_ms or math.huge) else nil
-	if ev.state == "paused" then
-		local now = os.time()
-		local ends = now + math.ceil((ev.paused_ms or 0) / 1000)
-		if ends > Cross.paused_until or ev.hook == "load" then
-			Cross.paused_until = math.max(ends, Cross.paused_until)
-			pcall(function()
-				require("./lib/kv").set(tern, Contracts.pause_key(cx:window_key()), {
-					schema = Contracts.SCHEMA,
-					gen = OWNER,
-					hook = ev.hook,
-					paused_until = Cross.paused_until,
-					at = now,
-				})
-			end)
-		end
-	end
+	if ev.state ~= "paused" then return end
+	local Kv = require("./lib/kv")
+	local key = Contracts.pause_key(cx:window_key())
+	local ok, raw = Kv.fresh(tern, key)
+	if not ok then return end
+	local pause = Model.pause_after(raw, OWNER, ev.hook, os.time(), ev.paused_ms or 0)
+	if pause ~= nil then pcall(Kv.set, tern, key, pause) end
 end)
 
 -- A reload need not emit window_start, so the drivers start at load; the

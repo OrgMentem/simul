@@ -16,8 +16,14 @@ Bare.GUIDE = "https://github.com/OrgMentem/simul/blob/main/docs/install.md#add-t
 -- reads it after that. A busy Mac takes longer.
 Bare.AFTER_S = 60
 
--- The process each pane was first seen to run without a feed, and when.
-local since: { [number]: { pid: number, at: number } } = {}
+-- A pane can change sessions without changing its process.
+local since: { [number]: { pid: number, file: string, at: number } } = {}
+
+function Bare.keep(live: { [number]: boolean })
+	for pane in since do
+		if not live[pane] then since[pane] = nil end
+	end
+end
 
 -- `last`: this session had a feed that ended, so its omp has the extension.
 -- An omp started with `--no-extensions` is the user's choice, and a restart
@@ -29,9 +35,10 @@ function Bare.look(agent: any, facts: C.TurnFacts?, now: number): boolean
 		since[agent.pane] = nil
 		return false
 	end
+	local file = agent.omp_session_file or launch.file
 	local seen = since[agent.pane]
-	if seen == nil or seen.pid ~= launch.pid or now < seen.at then
-		seen = { pid = launch.pid, at = now }
+	if seen == nil or seen.pid ~= launch.pid or seen.file ~= file or now < seen.at then
+		seen = { pid = launch.pid, file = file, at = now }
 		since[agent.pane] = seen
 	end
 	return now - seen.at >= Bare.AFTER_S

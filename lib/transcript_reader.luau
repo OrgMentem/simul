@@ -105,7 +105,7 @@ index($0, "{\"type\":\"custom\",\"customType\":\"tool_execution_start\"") == 1 &
 # The opening id and sender come from details, never the entry or body.
 # Keep at most 64 escaped Unicode code points each (12 JSON bytes apiece).
 function irc_stub(line, prefix, suffix, tail, i, opening, sender, stub) {
-  if (!match(line, /,"details":\{/)) return prefix suffix
+  if (!match(line, /[,{]"details":\{/)) return prefix suffix
   tail = substr(line, RSTART + RLENGTH)
   for (i = 0; i < 8 && match(tail, /^"([^"\\]|\\.)*":("([^"\\]|\\.)*"|true|false|null|[-+0-9.eE]+)[,}]/); i++) {
     if (index(tail, "\"id\":\"") == 1 && RLENGTH <= 776) opening = substr(tail, 1, RLENGTH - 1)

@@ -212,8 +212,10 @@ end
 -- or `i`).
 local function stop_icon(ctx: C.ViewCtx, agent: C.Agent, class: string, field: boolean?): any
 	local stopping = ctx.stopping ~= nil and ctx.stopping[agent.pane] == true
-	return U.ibutton("interrupt", "stop", "Stop (ends the turn, the pane stays)", if stopping then nil else "interrupt=" .. require("./shown").stop(agent, field == true),
-		class .. (if stopping then " is-flying" else " ar-press"))
+	local button = U.ibutton("interrupt", "stop", if stopping then "Stopping the turn" else "Stop (ends the turn, the pane stays)",
+		if stopping then nil else "interrupt=" .. require("./shown").stop(agent, field == true), class .. (if stopping then " is-flying" else " ar-press"))
+	if stopping then button.p.attrs["aria-disabled"] = "true" end
+	return button
 end
 
 local function close_icon(agent: C.Agent): any
@@ -564,7 +566,7 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 		class ..= " is-off"
 	end
 	local act: string? = nil
-	if answer == nil then
+	if answer == nil and not live.form then
 		act = string.format(if live.multi then "answer-check=%d:%d" else "answer=%d:%d", agent.pane, n)
 		-- The row names its question (an approval's: its call), so a tap never
 		-- goes to the next one.
@@ -579,11 +581,19 @@ local function option_row(agent: C.Agent, n: number, label: string, live: C.Live
 	if live.recommended == n then
 		table.insert(kids, U.text("ar-ask-rec", "Recommended", "rec"))
 	end
-	table.insert(kids, U.keycap({ scope = "cards", keys = { "⌃", tostring(n) }, label = "Option " .. n }))
+	-- ⌃n answers a dialog's options, not a form's.
+	if not live.form then
+		table.insert(kids, U.keycap({ scope = "cards", keys = { "⌃", tostring(n) }, label = "Option " .. n }))
+	end
+	local selectable = live.multi or live.form
 	return U.el("button", {
 		key = "o" .. n,
 		class = class,
 		title = if live.multi then "Check: " .. label else "Answer: " .. label,
+		attrs = if selectable or answer ~= nil then {
+			["aria-pressed"] = if selectable then tostring(picked) else nil,
+			["aria-disabled"] = if answer ~= nil then "true" else nil,
+		} else nil,
 		actions = if act ~= nil then { click = act } else nil,
 	}, kids)
 end
@@ -615,7 +625,7 @@ local function state_node(draft: C.Draft, shown: boolean, now: number): any?
 		end
 		local kids: { any } = { U.wait_glyph(glyph, ComposerMark.label(draft), "g") }
 		if draft.after_turn then
-			table.insert(kids, U.text("ar-qwait", "after the turn", "mode"))
+			table.insert(kids, U.text("ar-qwait", if draft.after_switch then "after the switch" else "after the turn", "mode"))
 		elseif draft.mode ~= nil and QUEUE_WAIT[draft.mode] ~= nil and (state == "queued" or state == "confirming") and not ComposerMark.commanding(draft) then
 			table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[draft.mode], "mode"))
 		end
@@ -680,10 +690,15 @@ local function dialog_field(ctx: C.ViewCtx, agent: C.Agent, key: string, placeho
 		if editing then Images.decor(text, draft.buf) else nil))
 	if active and has_text(text) then
 		local busy = draft.state == "sending" or draft.state == "queued" or draft.state == "confirming"
-		table.insert(kids, U.button("send", if Model.note_for(ctx.ui, agent) ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
+		local note_for = Model.note_for(ctx.ui, agent)
+		local send = U.button("send", if note_for ~= nil then "Add note" else "Answer", if busy then nil else "send=" .. agent.pane, {
 			class = (if quiet then "" else "is-primary") .. (if busy then " is-off" else " ar-press"),
 			caps = Card.key("send", "editor", ctx),
-		}))
+		})
+		if busy then
+			send.p.attrs = { ["aria-disabled"] = "true", ["aria-label"] = if note_for ~= nil then "Sending your note" else "Sending your answer" }
+		end
+		table.insert(kids, send)
 	end
 	if note then
 		local outer: { any } = {}
@@ -703,18 +718,20 @@ end
 -- or shows a hidden question. While its own answer is on its way it keeps its
 -- label and an arrow in it breathes (user, 2026-11-09, C11). Its caps show
 -- ⌥⏎, or the Return key setting's send key while the dialog has the keys.
-local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?): any
+local function go_button(ctx: C.ViewCtx, agent: C.Agent, label: string, answer: C.Answering?, stamp: string?): any
 	local mine = answer ~= nil and answer.pick == nil and not answer.done
 	local dialog, live = Model.live(agent)
 	local node = U.button("go", label, if answer ~= nil then nil
-		else "answer-go=" .. agent.pane .. ":" .. AskKeys.id(dialog :: C.Dialog, live :: C.Live), {
+		else "answer-go=" .. agent.pane .. ":" .. AskKeys.button_id(agent, dialog :: C.Dialog, live :: C.Live, stamp), {
 		class = if mine then "is-primary ar-ask-go is-waiting" elseif answer ~= nil and answer.pick ~= "back" then "is-primary ar-ask-go is-off" else "is-primary ar-ask-go" .. (if answer == nil then " ar-press" else ""),
 		-- A field with the caret keeps ⏎ and drops ⌥⏎: no cap then.
 		caps = if ctx.ui.editing == agent.pane then nil elseif AskKeys.active(ctx.ui, agent) then Card.key("dialog-send", "answer", ctx) else Card.key("answer-go", "cards"),
 		title = if mine then "Sending your answer" else nil,
 	})
+	if answer ~= nil then
+		node.p.attrs = { ["aria-disabled"] = "true", ["aria-label"] = if mine then "Sending your answer" else nil }
+	end
 	if mine then
-		node.p.attrs = { ["aria-label"] = "Sending your answer" }
 		-- At the end, so the label and the key caps keep their places.
 		table.insert(node.c, U.wait_glyph("send", "Sending your answer", "wait"))
 	end
@@ -773,7 +790,7 @@ end
 -- Submit sends them.
 local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live: C.Live, answer: C.Answering?): { any }
 	local rows: { any } = {}
-	local stamp = AskKeys.field_id(dialog, live)
+	local stamp = AskKeys.field_id(agent, dialog, live)
 	local fields = live.fields or {}
 	local editing = ctx.ui.editing == agent.pane and Model.answer_field(ctx.ui, agent)
 	local open_key = if editing then Model.answer_input_key(ctx.ui, agent) else nil
@@ -788,15 +805,14 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 			local n = if field.at ~= nil then field.at[i] else i
 			-- The option's note shows under its label, as a plain ask's does.
 			local note = if field.notes ~= nil then field.notes[tostring(n)] else nil
-			local one = { multi = field.kind == "many", note = if note ~= nil then { n = n, text = note } else nil } :: any
+			local one = { form = true, multi = field.kind == "many", note = if note ~= nil then { n = n, text = note } else nil } :: any
 			local chosen = answer ~= nil and answer.pick == "f" .. fi .. ":" .. n
 			local row = option_row(agent, n, label, one, field.picked[i] == true, answer)
 			row.p.actions = if answer == nil then { click = string.format("answer-field=%d:%d:%d", agent.pane, fi, n) .. stamp } else nil
 			row.c[1] = mark(field.picked[i] == true, answer, chosen)
-			-- ⌃n answers a dialog's options, not a form's.
-			table.remove(row.c)
 			if field.disabled ~= nil and field.disabled[n] then
 				row.p.disabled, row.p.actions, row.p.title = true, nil, nil
+				row.p.attrs["aria-disabled"] = "true"
 				row.p.class ..= " is-off"
 				table.insert(group, row)
 				continue
@@ -832,7 +848,7 @@ local function form_nodes(ctx: C.ViewCtx, agent: C.Agent, dialog: C.Dialog, live
 	if live.more ~= nil and live.more > 0 then
 		table.insert(rows, U.text("ar-card-note", string.format("%d more field%s in its pane", live.more, if live.more == 1 then "" else "s"), "more"))
 	end
-	table.insert(rows, nav_row(ctx, agent, live, answer, go_button(ctx, agent, live.submit or "next", answer)))
+	table.insert(rows, nav_row(ctx, agent, live, answer, go_button(ctx, agent, live.submit or "next", answer, stamp)))
 	return rows
 end
 
@@ -1296,24 +1312,25 @@ local function queue_rows(agent: C.Agent, draft: C.Draft, now: number, off: bool
 			lead = U.fail_glyph(U.fresh(now, flight.failed_at), flight.failed_at)
 		end
 		local kids: { any } = { lead, U.text("ar-qtext", line, "text") }
-		local taking = draft.recalling == flight.id
-		local pencil_class = if taking then "ar-qbtn is-flying" else "ar-qbtn"
 		if held then
 			if flight.refusal ~= nil then
 				table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.refusal), "wait"))
 			elseif flight.mode ~= nil and QUEUE_WAIT[flight.mode] ~= nil then
 				table.insert(kids, U.text("ar-qwait", QUEUE_WAIT[flight.mode], "wait"))
 			end
-			if newest ~= nil and newest.id == flight.id then
-				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Take it back to edit", "recall=" .. value, pencil_class))
-			end
 		else
 			table.insert(kids, U.text("ar-qwait is-bad", U.sentence(flight.detail or (if Reply.held(flight) then "Delivery not confirmed" else "Not sent")), "wait"))
-			if off then
-				table.insert(kids, U.ibutton("copy", "copy", "Copy the message", "copy-row=" .. value, "ar-qbtn"))
-			else
-				table.insert(kids, U.ibutton("edit", "pen", if taking then "Taking it back" else "Back to the field", "recall=" .. value, pencil_class))
-			end
+		end
+		if off then
+			table.insert(kids, U.ibutton("copy", "copy", "Copy the message", "copy-row=" .. value, "ar-qbtn"))
+		elseif not held or (newest ~= nil and newest.id == flight.id) then
+			local taking = draft.recalling == flight.id
+			local title = if taking then "Taking it back" elseif held then "Take it back to edit" else "Back to the field"
+			local pencil = U.ibutton("edit", "pen", title, if taking then nil else "recall=" .. value, if taking then "ar-qbtn is-flying" else "ar-qbtn")
+			if taking then pencil.p.attrs["aria-disabled"] = "true" end
+			table.insert(kids, pencil)
+		end
+		if not held then
 			table.insert(kids, U.ibutton("drop", "x", "Drop it", "unqueue=" .. value, "ar-qbtn"))
 		end
 		-- Keyed by its send, so a row omp just took is the node that drops in,
@@ -1476,7 +1493,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 				send_class ..= " is-danger"
 			end
 		end
-		table.insert(kids, U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class .. (if send_act ~= nil then " ar-press" else "")))
+		local send = U.ibutton("send", glyph, label, send_act, "ar-reply-send " .. send_class .. (if send_act ~= nil then " ar-press" else ""))
+		if send_act == nil then send.p.attrs["aria-disabled"] = "true" end
+		table.insert(kids, send)
 	else
 		-- The empty field's slot holds stop while the agent works. It comes
 		-- before a sent arrow, so the arrow flies off over it.
@@ -1488,7 +1507,9 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 			-- that pulsed is the one that leaves) and stays gone until you type.
 			-- Only while the send is new: stepping between cards draws the
 			-- reply area again, which would replay the flight.
-			table.insert(kids, U.ibutton("send", "send", "Sent", nil, "ar-reply-send is-sent"))
+			local sent = U.ibutton("send", "send", "Sent", nil, "ar-reply-send is-sent")
+			sent.p.attrs["aria-disabled"] = "true"
+			table.insert(kids, sent)
 		end
 	end
 	local class = "ar-reply"

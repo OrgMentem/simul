@@ -48,7 +48,23 @@ echo pass >"$release/tools/spheres-copy"
 touch "$release"/tests/fixtures/spheres/{wrap.sh,fixtures.luau} "$release/spheres/probes/oracle.ts"
 printf '#!/bin/sh\necho \x27{"spheres_file":{"present":true}}\x27\n' >"$release/bin/simul"
 chmod +x "$release/bin/simul"
-tree() { printf '{"tree":"%s"}\n' "$1" >"$release/.tern-release.json"; }
+# The commit whose quick public tests the gate runs: a stand-in runner that
+# notes its run, and fails or names a flaky test as told.
+source=$tmp/source
+git init -q "$source"
+mkdir "$source/tests"
+cat >"$source/tests/run.sh" <<S
+#!/bin/sh
+echo "\$*" >>'$tmp/quick'
+echo 'ok tests/fine.test.sh (0 s)'
+[ ! -s '$tmp/quick-flaky' ] || cat '$tmp/quick-flaky' >>"\$3"
+[ ! -e '$tmp/quick-fails' ] || { echo 'FAIL tests/client_size.test.sh'; exit 1; }
+S
+git -C "$source" add tests/run.sh
+git -C "$source" -c user.name=t -c user.email=t@example.com commit -qm one
+commit=$(git -C "$source" rev-parse HEAD)
+rm -r "$source/tests" # the gate reads the commit, not the checkout
+tree() { printf '{"tree":"%s","repo":"%s","commit":"%s"}\n' "$1" "$source" "$commit" >"$release/.tern-release.json"; }
 
 # gate NAME RESULT EXIT RUNS RECORD: the Bun tests give RESULT; the gate exits
 # with EXIT, ran them RUNS times and leaves RECORD (its lines joined by spaces).
@@ -65,6 +81,10 @@ gate() {
 
 export TERN_RELEASE_ID=simul
 tree one
+touch "$tmp/quick-fails"
+gate 'quick public tests that fail stop the gate before the Bun tests' 0 1 0 ''
+grep -qxF 'FAIL tests/client_size.test.sh' "$tmp/out" && ! grep -q '^ok tests/' "$tmp/out" || fail "the gate does not name the test alone: $(<"$tmp/out")"
+rm "$tmp/quick-fails"
 gate 'Bun tests that fail with no report stop the gate' 1 1 1 ''
 echo '<testsuites><testcase name="a" file="test/a.test.ts"/></testsuites>' >"$tmp/report"
 gate 'a report with no failure stops the gate' 1 1 1 ''
@@ -120,11 +140,18 @@ rm "$state"
 gate 'a full gate records the tree, omp and the omp config' 0 0 1 'one omp/1 missing'
 grep -qxF "spheres: test --parallel=6 --timeout=120000 --only-failures --timings $state.timings.json --update-timings --reporter=junit --reporter-outfile=" <(sed 's/\(outfile=\).*/\1/' "$tmp/ran") ||
 	fail "the Bun tests ran in another way: $(<"$tmp/ran")"
+grep -q '^--quick --flaky ' "$tmp/quick" || fail "the quick tests ran in another way: $(<"$tmp/quick")"
+: >"$tmp/quick"
 gate 'the same tree is not tested again' 0 0 0 'one omp/1 missing'
+[ ! -s "$tmp/quick" ] || fail 'the quick tests ran again on the same tree'
 tree two
 gate 'another tree is tested' 0 0 1 'two omp/1 missing'
 echo omp/2 >"$tmp/omp-version"
+echo tests/slowly.test.sh >"$tmp/quick-flaky"
 gate 'another omp is tested' 0 0 1 'two omp/2 missing'
+grep -qxF 'FLAKY: failed, then passed alone: tests/slowly.test.sh' "$tmp/out" || fail "the gate does not name the public test: $(<"$tmp/out")"
+sed -i.bak '/slowly/d' "$state.flaky.tsv"
+rm "$tmp/quick-flaky" "$state.flaky.tsv.bak"
 unset TERN_RELEASE_ID
 gate 'a run by hand does not use the record' 0 0 1 'two omp/2 missing'
 tree three

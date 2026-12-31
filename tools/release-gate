@@ -2,8 +2,9 @@
 # Check the release before Tern links it. Do not write to the release folder.
 # Every run: the shared fixtures (fixtures.luau matches the JSON files, and the
 # two Luau tests read them; under a second), doctor (~6 seconds) and the
-# spheres-file reads. The full gate adds the Bun tests and the oracle (~33
-# seconds), without model calls. It skips both when the Git tree of the
+# spheres-file reads. The full gate adds the quick public tests (tests/run.sh
+# --quick, 3 to 4 minutes), the Bun tests and the oracle (~33 seconds), without
+# model calls. It skips them when the Git tree of the
 # release, the omp version and the omp config (including its absence) match
 # the last full gate that passed. tools/publish-release reads that record too,
 # to leave the Bun tests out of a publish of the same tree. A gate that
@@ -125,8 +126,27 @@ else
 	# omp reports physical paths, even if TMPDIR goes through a symlink.
 	probe_root=$(CDPATH= cd -P -- "$lab_root" && pwd -P)
 	export SIMUL_SPHERES_PROBE_ROOT=$probe_root
-	printf 'Checking the spheres Bun tests.\n'
 	mkdir -p -- "$(dirname "$state")"
+	# The publish step runs all public tests, but only after the release is live:
+	# four versions in a row went live and could not be published (2026-12-31).
+	# They run in a copy of the commit, as there: the staged styles are stripped,
+	# and the tests write in their folder.
+	if [[ -n $tree ]]; then
+		repo=$(jq -er .repo .tern-release.json) && commit=$(jq -er .commit .tern-release.json) || fail '.tern-release.json names no repo and commit'
+		printf 'Running the quick public tests.\n'
+		mkdir "$lab_root/source"
+		git -C "$repo" archive "$commit" | tar -x -C "$lab_root/source" || fail "cannot export $commit"
+		: >"$lab_root/quick.flaky"
+		quick=0
+		(cd "$lab_root/source" && bash tests/run.sh --quick --flaky "$lab_root/quick.flaky") >"$lab_root/quick.log" 2>&1 || quick=$?
+		[[ ! -s $lab_root/quick.flaky ]] || "$gate_tools/flaky-tests" "$state.flaky.tsv" "$release_version" <"$lab_root/quick.flaky" ||
+			fail 'cannot keep the list of flaky tests'
+		if (( quick )); then
+			grep -v '^ok ' "$lab_root/quick.log" >&2 || true
+			fail 'the quick public tests failed'
+		fi
+	fi
+	printf 'Checking the spheres Bun tests.\n'
 	report=$lab_root/bun-tests.xml
 	bash tests/spheres.test.sh --only-failures --timings "$state.timings.json" --update-timings \
 		--reporter=junit --reporter-outfile="$report" || rerun_failed "$report"

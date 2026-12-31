@@ -87,6 +87,12 @@ local function roster_of(a: any): (any, { string }, (string, string?) -> boolean
 		function() return Bar.layer(ctx_of(ui, roster.list.agents[1]), roster.list.agents[1], "card") end
 end
 
+local function roster_layer(): any
+	local _, _, act, layer = roster_of(agent())
+	act("bar-open", "4:run")
+	return layer()
+end
+
 do
 	local roster, ran, act, layer = roster_of(agent())
 	check("nothing is open before a tap", layer() == nil)
@@ -130,6 +136,17 @@ do
 	roster.ui.role_refused = { pane = 4, text = "omp did not switch", at = NOW, seen = "" }
 	act("bar-open", "4:run")
 	check("a switch that stopped says why", string.find(texts(layer()), "omp did not switch", 1, true) ~= nil)
+end
+
+do
+	-- A model that no role of the cycle has: `/model`, or a role outside it.
+	local _, _, act, layer = roster_of(agent({ current_model = "openai/gpt-6-astra", model_key = "openai/gpt-6-astra", model_role = "temporary", effort = "high", effort_configured = "auto", context_tokens = 100000, context = 0.33 }))
+	act("bar-open", "4:run")
+	local body = layer().c[1]
+	local own = Fake.by_key(body, "now")
+	check("a session on a model of no role has its own line, first and ticked", own ~= nil and Fake.has_class(own, "is-on") and #Fake.by_class(body, "is-on") == 2
+		and Fake.by_key(body, "roles").c[1] == own and string.find(texts(own), "now|gpt-6-astra:high(auto)", 1, true) ~= nil and own.p.actions.click == "bar-close", if own ~= nil then texts(own) else nil)
+	check("a session on a role has none", Fake.by_key(roster_layer(), "now") == nil)
 end
 
 do

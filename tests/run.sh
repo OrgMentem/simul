@@ -4,6 +4,9 @@
 # Each line gives the seconds that the test took.
 #
 #   --skip tests/NAME.test.sh   leave out this test
+#   --quick                     leave out the tests in `slow` below: about 280
+#                               of 307 are left, in 3 to 4 minutes. The release
+#                               gate runs these before a release goes live
 #   --flaky FILE                run the tests that failed once more at the end,
 #                               one at a time, and write to FILE those that then
 #                               pass. A second failure exits 1 at once, and so
@@ -11,12 +14,23 @@
 #                               load.
 set -u
 skip=
+quick=
 flaky=
+# The tests that took 4 s or more (2026-12-31: about 460 of 650 s), but for those that
+# read the feed writer, the history and the folder moves.
+slow=' bar bar-render deadline flaky_tests hindsight_layer history-reader host_remote kata_layer keep_awake kv_sweep layers
+	probe_clone_work probe_ovnfs project_inventory_worker publish_release push reader release_gate remote_install restart
+	run_layer_reader spheres spheres_lock_interop spheres_write tones update '
 while [ $# -gt 0 ]; do
 	case $1 in
+	--quick)
+		quick=1
+		shift
+		continue
+		;;
 	--skip) skip=$2 ;;
 	--flaky) flaky=$2 ;;
-	*) echo "usage: tests/run.sh [--skip TEST] [--flaky FILE]" >&2; exit 2 ;;
+	*) echo "usage: tests/run.sh [--quick] [--skip TEST] [--flaky FILE]" >&2; exit 2 ;;
 	esac
 	shift 2
 done
@@ -59,6 +73,8 @@ failed=()
 # A pattern with no file stays as it is and fails: a whole suite is missing.
 for t in tests/*.test.luau tests/*.test.sh; do
 	[ "$t" != "$skip" ] || { echo "skipped $t"; continue; }
+	name=${t#tests/}
+	[[ -z $quick || $t != *.test.sh || ! $slow =~ [[:space:]]${name%.test.sh}[[:space:]] ]] || continue
 	check "$t" && continue
 	failed+=("$t")
 	if [ -n "$flaky" ] && [ ${#failed[@]} -gt 5 ]; then

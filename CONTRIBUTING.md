@@ -181,6 +181,9 @@ From the repository root:
 bash tests/run.sh
 ```
 
+`tests/run.sh --quick` leaves out the slow tests and takes 3 to 4 minutes.
+The release gate runs these before a release goes live.
+
 The runner runs `tests/*.test.luau` with Luau and `tests/*.test.sh` with
 bash. It exits with status 1 if a test fails.
 

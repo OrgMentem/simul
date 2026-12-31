@@ -47,6 +47,10 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	/* The touch client's frame, the other one hidden: Tern's bottom sheet on a phone (`.ph`). */
 	&.at-center > .sf-ov-dim { background: rgb(from var(--bg-2) r g b / 55%); backdrop-filter: blur(3px); }
 	&.ph { & > .sf-ov-card { max-width: none; } & .cxp-side { width: auto; padding: 6px 10px 0; } }
+	/* A phone on its side: the levels go beside the rings, so that all of it fits. */
+	@media (max-height: 500px) {
+		&.at-center .cxp-side:has(.cxp-levels) { flex-flow: row wrap; align-items: center; gap: 4px 12px; width: 640px; & > * { flex: 0 0 100%; } & > .qr-row { flex: 1 1 0; min-width: 0; } & > .cxp-levels { flex: 0 0 320px; } & > :not(.qr-row, .cxp-levels) { order: 1; } }
+	}
 	& .qr-row { display: flex; flex-wrap: wrap; }
 	& .qr-ring { position: relative; display: flex; flex: 0 0 52px; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0; border-radius: 12px; cursor: pointer; }
 	& :is(.is-mine, .is-pick, .cxp-row:hover, .cxp-row.is-on, .cxp-level:hover, .cxp-level.is-on) { background: var(--fill-2); }
@@ -90,3 +94,4 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 }
 html.tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'].at-node, html:not(.tn-touch) .sf-overlay.sf-overlay[data-role='ar.bar'].at-center { display: none; }
 .tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'] button:is(.cxp-row, .cxp-level, .cpx-row).sf-el { height: 40px; min-height: 40px; }
+@media (max-height: 500px) { .tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'] { & button.cxp-row.sf-el { height: 36px; min-height: 36px; } & .cxp-rows { gap: 0; } } }

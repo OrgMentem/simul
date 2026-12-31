@@ -215,6 +215,7 @@ Below them:
 
 - Each role of your omp model cycle shows its model, what is left of that provider's quota and what the
   next send costs. Click or tap a role to switch this session to it.
+- If the session runs a model that no role of the cycle has, that model is first in the list as **now**.
 - The prompt cache belongs to one model. After a switch, the next send reads the whole context
   again, and the price includes that. **–** means that Simul knows no price or no size.
 - **≥** and **≤** mean that the switch also changes the size of the context, because only one of the two

@@ -5719,11 +5719,16 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	-- The window would deliver it with the wake, before the switch's first key.
+	-- The field's message waits for the switch (below); what has no field, a
+	-- command, code or an edit of a sent message does not.
 	if require("./lib/role_switch").waking(pane) then
 		-- A held cold choice ends too: its next send asks again.
 		require("./lib/v_cold").cancel(roster, pane)
-		notice(roster, "Not sent: the agent wakes for your role or level change. Send it after that")
-		return
+		local words = if prompt == nil and submitted == nil and not later and own ~= nil and own.resend == nil then C.reply_text(agent.program, Reply.text(own)) else nil
+		if words == nil or C.is_command(words) or C.runs_code(words) ~= nil then
+			notice(roster, "Not sent: the agent wakes for your role or level change. Send it after that")
+			return
+		end
 	end
 	-- Text typed for a console goes to that console only (Reply.console_refusal).
 	local refused = if prompt == nil then Reply.console_refusal(own, Model.console_input(agent)) else nil
@@ -5970,7 +5975,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- roster still knows for the old model, waits. A command and code run beside
 	-- the model.
 	local to = if mode == nil and answer == nil and submitted == nil and code == nil and not later and not C.is_command(wanted)
-		then require("./lib/role_switch").pending(agent, pane) else nil
+		then require("./lib/v_cold").switching(tern, ui, agent, os.time()) else nil
 	if to ~= nil then
 		if prompt ~= nil then
 			notice(roster, "Not sent: omp changes to the model you picked. Send it again in a moment")
@@ -6220,7 +6225,7 @@ send_stopped = function(roster: Roster): boolean
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				if draft.after_switch ~= nil then
-					if to ~= nil then
+					if to ~= nil and require("./lib/v_cold").switching(tern, roster.ui, agent, now) ~= nil then
 						draft.settle_at = tern.now() + C.TIME.feed_again_ms
 						continue
 					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now), draft.after_switch) then
@@ -7424,6 +7429,8 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 						Reply.release(draft)
 						draft.state, draft.detail, draft.failed_at = "failed", "Not sent. " .. why, os.time()
 						save_now(roster)
+					elseif why == nil then
+						send_stopped(roster)
 					end
 					pcall(function() roster.cx:render() end)
 				end,

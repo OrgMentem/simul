@@ -197,7 +197,8 @@ change to another session.
 | **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
 
 On an agent that Tern hibernated, a pick wakes the agent first. The role or the
-effort then changes from what the running session reports.
+effort then changes from what the running session reports. A message that you
+send meanwhile waits in the reply field and goes after the change.
 
 When **Now on** appears, it names the current role, model and thinking level.
 It shows `temporary` for a model you chose for this session alone. With

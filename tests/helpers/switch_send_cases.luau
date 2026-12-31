@@ -102,6 +102,79 @@ function Cases.run(R)
 	send(r)
 	check("and the next Send goes, on the model the card shows again", count(r, "send") == 1)
 
+	-- omp's feed file shows the new model before the list does.
+	local FEED = "/test/.omp/run/simul/s101.json"
+	local decode = H.tern.json.decode
+	local live = { schema = 1, writer = "tern-radar-feed", session_id = "s101", pane = PANE, updated_at = os.time(), state = "idle",
+		model = OPUS, model_role = "slow", effort_configured = "max" }
+	H.tern.json.decode = function(text) return if text == "feed" then live else decode(text) end
+	H.files[FEED] = "feed"
+	local function idle_summary(l)
+		Model.by_pane(l.agents, PANE).compaction = { id = "c1", method = "remote", reason = "idle", at = os.time() - 90, before = 400000, after = 40000, goals = {}, user_since = 0, undo = "ok" }
+		return l
+	end
+	for _, summary in { false, true } do
+		live.model, live.model_role = OPUS, "slow"
+		r = start()
+		if summary then R.adopt(r, idle_summary(list(OPUS, "slow")), os.time()) end
+		R.perform(r, "role-switch", PANE .. ":default")
+		send(r)
+		check("before omp is on the model the message waits", count(r, "send") == 0)
+		live.model, live.model_role = SONNET, "default"
+		later(300)
+		if summary then
+			check("with an idle summary it waits for the list, which has the cache of the new model", count(r, "send") == 0 and draft(r).after_switch ~= nil)
+		else
+			check("it goes as soon as omp is, with a list that still shows the old model", count(r, "send") == 1 and draft(r).after_switch == nil, count(r, "send"))
+		end
+	end
+	live.model, live.model_role = OPUS, "slow"
+	r = start()
+	R.perform(r, "role-switch", PANE .. ":default")
+	live.model, live.model_role = SONNET, "default"
+	later(300)
+	send(r)
+	check("a message sent after that goes at once", count(r, "send") == 1)
+	H.files[FEED], H.tern.json.decode = nil, decode
+
+	-- Tern hibernated the agent: the pick wakes it, and the message waits for both.
+	local function asleep(l)
+		local a = Model.by_pane(l.agents, PANE)
+		a.sleep, a.session_file, a.state = "asleep", nil, "idle"
+		return l
+	end
+	local function woken(status, detail)
+		for _, rec in r.outbox do if rec.act == "wake-omp" then R.absorb(r, rec.id, { status = status, detail = detail, gen = "window", at = os.time() }) end end
+	end
+	r = start()
+	R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	check("a message to an agent that wakes for a pick waits", count(r, "wake-omp") == 1 and count(r, "send") == 0 and draft(r).after_switch ~= nil and draft(r).buf.text == TEXT)
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("and does not go before the first key", count(r, "send") == 0 and count(r, "model-cycle") == 0)
+	R.adopt(r, list(OPUS, "slow"), os.time())
+	woken("done")
+	later(300)
+	check("the agent is awake: the key goes, the message still waits", count(r, "model-cycle") == 1 and count(r, "send") == 0)
+	R.adopt(r, list(SONNET, "default"), os.time())
+	later(300)
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("then it goes, once", count(r, "send") == 1, count(r, "send"))
+	r = start()
+	R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	woken("failed", "the session file is gone")
+	check("an agent that does not wake keeps the message in the field, with why", count(r, "send") == 0 and draft(r).after_switch == nil and draft(r).state == "failed" and draft(r).buf.text == TEXT
+		and string.find(draft(r).detail, "session file is gone", 1, true) ~= nil, draft(r).detail)
+	r = start()
+	R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r, "Yes")
+	check("a quick reply to it says that it did not go", count(r, "send") == 0 and string.find(r.ui.notice.text, "Not sent", 1, true) ~= nil)
+	woken("failed", "closed")
+
 	-- Two picks before the message goes: it goes with the last one.
 	r = start()
 	R.perform(r, "role-switch", PANE .. ":default")

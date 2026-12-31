@@ -525,6 +525,18 @@ local function pick_held(roster: any, pane: number, way: string)
 	run_plan(roster, pane, pending, plan_for(f, way))
 end
 
+-- The picked role or level (lib/role_switch.luau) that a message to `agent`
+-- waits for, or nil when it can go. Once the switch is done, omp's feed says
+-- where the session is some seconds before the list does. Only an idle summary
+-- or a pick for the cold cache needs the list: the hold below asks by the cache of
+-- the model there.
+function V.switching(api: any, ui: any, agent: any, now: number): any?
+	local RoleSwitch = require("./role_switch")
+	local to, c = RoleSwitch.pending(agent, agent.pane), Cold.compaction(agent.compaction)
+	if to == nil or to.till == nil or agent.sleep == "asleep" or (c ~= nil and c.reason == "idle") or V.choice(ui, agent) ~= nil then return to end
+	return if RoleSwitch.on(require("./feed").live(api, agent, now), to) then nil else to
+end
+
 -- Called before Reply.action creates a send record. The recommender runs in
 -- the window, not the block that the phone shares with the Mac.
 -- `still`: the send was drawn for one turn (roster.luau do_send); it is

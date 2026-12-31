@@ -17,7 +17,7 @@
 -- default. A card whose cache is cold or unknown cannot be snoozed.
 --
 -- The idle lane is in tiers: warm cache first (snoozed cards and warm idle
--- cards, the soonest to go cold first), then cold (Model.lane). A parked
+-- cards), then cold, each with the card put down last first (Model.lane). A parked
 -- agent that is idle sits here too (0.133.0). There are no caption rows and
 -- no tier tags (0.106.0;
 -- user, 2026-11-13: "remove the warm/cold badges from Simul card headers"):
@@ -273,11 +273,34 @@ function Snooze.open_tag(ctx: C.ViewCtx, list: C.List): string?
 	return if ti ~= nil then Snooze.TAG[tiers[ti].n] else nil
 end
 
--- `J`: the next tier's first card; `K`: the first card of this tier, or, on
--- it, of the tier before. From `pane` (the open card, else the cursor); nil
--- at the end.
-function Snooze.jump(list: C.List, now: number, pane: number?, down: boolean): number?
+-- The tiers without the cards in `held` (closes that wait for their undo
+-- time). The whole list sorts first: a held crew member still sets its
+-- card's place on screen.
+local function open_tiers(list: C.List, now: number, held: { [number]: any }?): { Tier }
 	local tiers = Snooze.tiers(list, now)
+	if held == nil then
+		return tiers
+	end
+	local out: { Tier } = {}
+	for _, tier in tiers do
+		local kept: { C.Agent } = {}
+		for _, agent in tier.agents do
+			if held[agent.pane] == nil then
+				table.insert(kept, agent)
+			end
+		end
+		if #kept > 0 then
+			table.insert(out, { n = tier.n, agents = kept })
+		end
+	end
+	return out
+end
+
+-- `J`: the next tier's first card; `K`: the first card of this tier, or, on
+-- it, of the tier before. From `pane` (the open card, else the cursor),
+-- never to a card in `held`; nil at the end.
+function Snooze.jump(list: C.List, now: number, pane: number?, down: boolean, held: { [number]: any }?): number?
+	local tiers = open_tiers(list, now, held)
 	local ti, i = find(tiers, pane)
 	if ti == nil or i == nil then
 		return if #tiers > 0 then tiers[1].agents[1].pane else nil
@@ -293,9 +316,9 @@ function Snooze.jump(list: C.List, now: number, pane: number?, down: boolean): n
 	return if target ~= nil then target.pane else nil
 end
 
--- The last tier's first card: `K` from the line under the tiers.
-function Snooze.last(list: C.List, now: number): number?
-	local tiers = Snooze.tiers(list, now)
+-- The last tier's first card not in `held`: `K` from the line under the tiers.
+function Snooze.last(list: C.List, now: number, held: { [number]: any }?): number?
+	local tiers = open_tiers(list, now, held)
 	return if #tiers > 0 then tiers[#tiers].agents[1].pane else nil
 end
 

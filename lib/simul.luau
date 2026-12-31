@@ -435,6 +435,17 @@ local function replaced(spell: Spell, program: string?, session: string?, forked
 	return not (ran ~= nil and turn_at ~= nil and turn_at >= ran)
 end
 
+-- Whether the pane runs the omp session of `spell`: by `session`, else by the
+-- session file Tern lists for the pane. When a window opens after a boot, Tern
+-- can list the file before the host half has published any session. A file can
+-- outlive its omp in a pane that another program took.
+local function same_session(spell: Spell, session: string?, program: string?, file: string?): boolean
+	if session == nil and file ~= nil and (program == nil or program == "omp") then
+		session = Pane.session_id(file)
+	end
+	return session ~= nil and session == spell.session
+end
+
 -- The fields of a dismissal or snooze (`simul.dismiss`).
 local DISMISSAL = { "dismissed", "dismissed_alert", "dismissed_waits", "dismissed_waits_at", "auto", "snoozed", "snooze_alert", "snoozed_at", "snooze_group", "snooze_panes" }
 
@@ -519,7 +530,8 @@ end
 --   * An idle spell that goes `exited` is held on the exited spell, and comes
 --     back whole (start, `from`, `looked`, dismissal) when the pane is idle
 --     again within `KEEP_UNSEEN` seconds, or later with the same omp
---     session (a daemon that stood still for minutes). On the user's Tern, 2026-11-16 12:49,
+--     session (`same_session`: a daemon that stood still for minutes, a Mac
+--     that was off). On the user's Tern, 2026-11-16 12:49,
 --     the window listed idle panes as exited for 2 to 3 s while the old
 --     daemon stopped, then idle under the new one. An omp that quits at a
 --     shell prompt leaves the list instead (sandbox, Tern 0.9.22), so a pane
@@ -531,7 +543,7 @@ end
 function simul.track(
 	since: Since,
 	panes: { { pane: number, state: string, focused: boolean?, alert: boolean?, turn_at: number?,
-		omp_session: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number?, waits: { string }?, waits_at: number? } },
+		omp_session: string?, omp_session_file: string?, forked_from: { string }?, program: string?, guessed: boolean?, remote: boolean?, cleared_at: number?, unstarted: boolean?, state_since: number?, waits: { string }?, waits_at: number? } },
 	now: number,
 	watching: number?,
 	daemon: { [number]: boolean }?,
@@ -697,7 +709,7 @@ function simul.track(
 				out[key] = entry
 			end
 		elseif entry and entry.state == "exited" and row.state == "idle" and entry.held ~= nil
-			and (now - entry.at < KEEP_UNSEEN or (session ~= nil and session == entry.held.session)) then
+			and (now - entry.at < KEEP_UNSEEN or same_session(entry.held, session, program, row.omp_session_file)) then
 			local back = table.clone(entry.held :: Spell)
 			back.seen = now
 			back.looked = if back.looked or row.focused == true then true else nil

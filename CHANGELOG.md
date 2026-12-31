@@ -1,5 +1,17 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.3
+
+- Your answers in an omp form stay while Simul and Tern catch up with a new session, and over a reload. A form that belongs to a new wait takes no answer from the one before.
+- A message keeps its real delivery state when omp's feed goes away during the send. If Tern holds the message until the agent is ready, Simul says when it was delivered or that the agent has exited.
+- Cards, replies and pending work stay with the right session when an agent changes session, a host reconnects or an answer arrives late.
+- Layers keep correct facts when a read fails, and a failed update or install leaves the version that works in place.
+- After a reload, **Closed sessions** stays selected in Find.
+- The installers for the omp feed and Spheres use the omp profile of the shell where you run them. See [Install](https://orgmentem.github.io/simul/install/).
+- Spheres: **Finish**, **Put back** and **Keep** work after Kit stopped in the middle of a write, and Kit keeps edits that you made in the meantime.
+- Spheres: `simul focus mode` accepts names that start with a dash in `--known` and `--look`, and an option without its value gives an error.
+- Restart omp in a running session to load the changes there.
+
 ## Changes in 0.513.2
 
 - After a switch of model, the context line no longer names a plan for an idle summary that the new model cannot read. A send already ignored that plan.

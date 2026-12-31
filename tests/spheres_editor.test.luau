@@ -215,6 +215,17 @@ local listed = table.concat(names, " ")
 check("the walk leaves out hidden folders, ~/Library and node_modules", string.find(listed, ".ssh", 1, true) == nil and string.find(listed, "Library", 1, true) == nil and string.find(listed, "node_modules", 1, true) == nil and string.find(listed, ".omp", 1, true) == nil, listed)
 check("the walk does not go into a git repository", string.find(listed, "~/@dev/alpha", 1, true) ~= nil and string.find(listed, "alpha/src", 1, true) == nil, listed)
 check("the walk counts omp sessions by folder and below each sphere", walk.by_path["/Users/u/@dev/alpha"].sessions == 2 and walk.by_path["/Users/u/@dev"].all_sessions == 2)
+do
+	local Walk = require("../lib/walk")
+	mkdir("/tmp/u/work/.git")
+	mkdir(SESSIONS .. "/--tmp-u-work--")
+	files[SESSIONS .. "/--tmp-u-work--/one.jsonl"] = ""
+	local paths = Walk.run(io.fs, "/tmp/u")
+	Walk.sessions(io.fs, paths, SESSIONS, "linux")
+	check("the Linux walk counts the absolute /tmp folder", paths.by_path["/tmp/u/work"].sessions == 1)
+	Walk.sessions(io.fs, paths, SESSIONS, "macos")
+	check("the macOS walk does not count a different absolute slug", paths.by_path["/tmp/u/work"].sessions == 0)
+end
 local c = B.check(ctx, "~/@[^/]+", walk)
 check("a pattern matches folders, never a repository", c.ok and table.concat(c.matches, ",") == "~/@dev,~/@pim,~/@research", table.concat(c.matches, ","))
 check("a pattern that matches only repositories is refused", not B.check(ctx, "~/@dev/[^/]+", walk).ok)

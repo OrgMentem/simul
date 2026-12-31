@@ -4,7 +4,7 @@ import fs from 'node:fs';
 type FixtureFile = [string, string, string?];
 type Skill = { id: string; name: string; path: string; files: FixtureFile[] };
 type Repo = { id: string; name: string; remote: string; branch: string; tag: string; generations: { commit: string; skills: Skill[] }[] };
-type Lock = { source: string; sourceUrl?: string; commit?: string; skillPath: string };
+type Lock = { source: string; sourceUrl?: string; commit?: string };
 type Fixture = {
     spheres: string[];
     sources: Repo[];
@@ -22,11 +22,13 @@ const skillRows = (skills: Skill[]) => skills.map((skill) => ({ ...skill,
     files: skill.files.map((file) => ({ path: file[0], mode: mode(file), script: script(file) })),
 }));
 const stateFile = `${home}/source-shot-state.json`;
-const edits: { kilnRead?: boolean } = fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : {};
+const edits: { kilnRead?: boolean; review?: { id: string; additions: string[] } } =
+    fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')) : {};
+const save = () => fs.writeFileSync(stateFile, JSON.stringify(edits));
 const sources = data.attached.map((seed) => {
     const row = repo(seed.source), gen = row.generations[seed.generation - 1];
     return { id: row.id, bundle: path(row.id), generation: path(row.id), name: row.name, remote: row.remote,
-        spheres: seed.spheres, commit: gen.commit, skills: skillRows(gen.skills.filter((s) => seed.skills.includes(s.id))),
+        spheres: seed.spheres, attached: seed.spheres, commit: gen.commit, skills: skillRows(gen.skills.filter((s) => seed.skills.includes(s.id))),
         ref: { kind: seed.tracking === 'tag' ? 'tag' : 'branch', name: seed.tracking === 'tag' ? row.tag : row.branch },
         setting: 'text', login: false, ...(seed.pending ? { pending: { commit: row.generations[1].commit, changes: 5, conflicts: 1 } } : {}),
         ...(row.id === 'kiln' ? { log: { at: Date.now() - (2 * 24 + 1) * 3600000, files: 3, unread: !edits.kilnRead } } : {}),
@@ -42,8 +44,11 @@ const notices = [clash, { kind: 'archived', bundle: path('kiln'), sphere: null, 
         message: 'pr-review renamed to diff-review upstream', action: { verb: 'follow', request: { id: 'papertrail' }, label: 'Follow rename' } }];
 const installs = data.installs.flatMap((scan) => scan.onDisk.map((name) => {
     const lock = scan.lock.skills[name];
-    return { lock: scan.file, name, scope: scan.scope.toLowerCase(), remote: lock.sourceUrl || lock.source,
-        commit: lock.commit, path: lock.skillPath, problem: lock.commit ? undefined : 'Commit unknown' };
+    const file = scan.file.replace(/^~\//, `${home}/`);
+    const scope = scan.scope.toLowerCase();
+    const root = scope === 'global' ? home : file.slice(0, file.lastIndexOf('/'));
+    return { lock: file, name, scope, remote: lock.sourceUrl || lock.source, spheres: [],
+        commit: lock.commit, path: `${root}/.agents/skills/${name}`, problem: lock.commit ? undefined : 'Commit unknown' };
 }));
 
 function scan() {
@@ -84,17 +89,21 @@ function resolve(input: string) {
         commit: gen.commit, skills: skillRows(gen.skills), selected: page && gen.skills.find((s) => s.name === page[2])?.path };
 }
 
-function draft(op: string, source: object) {
-    return { draft: { id: op, op, phase: 'planned', effect: op, source } };
+function draft(op: string, source: object, surprises?: string[]) {
+    return { draft: { id: op, op, phase: 'planned', effect: op, source, surprises } };
 }
 
 function update(req: { id: string; choices?: Record<string, string>; additions?: string[] }, from: typeof sources[number]) {
     const next = repo(req.id).generations[1];
-    const additions = req.additions ?? [];
+    const additions = req.additions ?? (edits.review?.id === req.id ? edits.review.additions : []);
+    edits.review = { id: req.id, additions };
+    save();
+    const conflict = 'release-notes/SKILL.md';
+    const choice = req.choices?.[conflict];
     const available = skillRows(next.skills.filter((s) => s.name === 'changelog-lint'));
     const renames = [{ from: 'pr-review', to: 'diff-review', fromPath: 'skills/pr-review', toPath: 'skills/diff-review' }];
     const files = [
-        { skill: 'release-notes', path: 'SKILL.md', key: 'release/skill', status: 'changed', conflict: !req.choices, script: false,
+        { skill: 'release-notes', path: 'SKILL.md', key: conflict, status: 'changed', conflict: true, script: false,
             mine: `${home}/review/before/SKILL.md`, theirs: `${home}/review/after/SKILL.md` },
         { skill: 'release-notes', path: 'scripts/collect.sh', key: 'release/collect', status: 'changed', script: true,
             beforeMode: '100644', mode: '100755', mine: `${home}/review/before/collect.sh`, theirs: `${home}/review/after/collect.sh` },
@@ -105,7 +114,7 @@ function update(req: { id: string; choices?: Record<string, string>; additions?:
     if (additions.includes('skills/changelog-lint')) files.push({ skill: 'changelog-lint', path: 'SKILL.md', key: 'triage/skill', status: 'added', script: false });
     const skills = skillRows(next.skills.filter((s) => s.name !== 'changelog-lint' || additions.includes(s.path)));
     return draft('source-update', { ...from, before: from.commit, commit: next.commit, files, skills, renames,
-        available, additions, unresolved: req.choices ? 0 : 1 });
+        available, additions, unresolved: choice === 'mine' || choice === 'theirs' ? 0 : 1 });
 }
 
 function run(args: string[]) {
@@ -116,26 +125,29 @@ function run(args: string[]) {
     switch (args[1]) {
         case 'list': return { sources, notices, imports: installs, spheres: data.spheres };
         case 'resolve': return resolve(req.input);
-        case 'add': {
-            const row = repo(req.candidate);
-            const r = resolve(row.name);
-            return draft('source-add', { ...r, id: row.id, bundle: path(row.id), spheres: req.spheres,
-                skills: r.skills.filter((s) => req.skills.includes(s.path)), files: [], unresolved: 0 });
-        }
+        case 'add':
         case 'adopt': {
-            const item = installs.find((r) => r.lock === req.lock && r.name === req.name)!;
-            const r = resolve(item.remote);
-            return draft('source-adopt', { ...r, id: r.candidate, bundle: path(r.candidate), spheres: req.spheres,
-                skills: r.skills.filter((s) => s.name === req.name), files: [], unresolved: 0, original: item.path });
+            const item = args[1] === 'adopt' ? installs.find((r) => r.lock === req.lock && r.name === req.name) : undefined;
+            const r = resolve(item ? item.remote : repo(req.candidate).name);
+            const skills = r.skills.filter((s) => item ? s.name === item.name : req.skills.includes(s.path));
+            const surprises: string[] = [];
+            for (const skill of skills) for (const file of skill.files) {
+                if (file.script) surprises.push(`${skill.name} has a script: ${file.path}`);
+            }
+            return draft(`source-${args[1]}`, { ...r, id: r.candidate, bundle: path(r.candidate), spheres: req.spheres,
+                skills, files: [], unresolved: 0, original: item?.path }, surprises);
         }
-        case 'remove': return draft('source-remove', { ...source, files: [], unresolved: 0 });
+        case 'remove': return draft('source-remove', { ...source, files: [], unresolved: 0 },
+            source.bundle === clash.bundle ? [`${clash.sphere}: ${clash.name} loads from global instead`, 'Local changes in release-notes/SKILL.md'] : []);
         case 'follow':
         case 'review': return update(req, source);
         case 'clash': return draft('source-clash', { ...source, spheres: [req.sphere], files: [], unresolved: 0 });
-        case 'open': if (req.id === 'kiln') { edits.kilnRead = true; fs.writeFileSync(stateFile, JSON.stringify(edits)); } return { source };
+        case 'open': if (req.id === 'kiln') { edits.kilnRead = true; save(); } return { source };
         case 'helpers': return { helpers: ['osxkeychain', '!gh auth git-credential'], approve: 'fixture' };
         case 'configure': return { source };
-        case 'close': return { closed: true };
+        case 'close':
+            if (req.draft === 'source-update') { delete edits.review; save(); }
+            return { closed: true };
         default: throw new Error(`Unexpected screenshot request: ${args.join(' ')}`);
     }
 }

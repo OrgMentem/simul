@@ -215,14 +215,17 @@ do
 	local good2 = '{"type":"message","id":"b","message":{"role":"assistant","content":[{"type":"text","text":"two"}],"stopReason":"stop"}}'
 
 	-- A partial last line is not a line: only complete ones come back.
-	local lines, after, restart = Transcript.advance("@@ 1500 1:2 1400 0 0\n" .. good1 .. "\n" .. good2 .. "\n" .. '{"type":"mess', 1500, state)
+	local lines, after, restart, complete = Transcript.advance("@@ 1500 1:2 1400 0 0\n" .. good1 .. "\n" .. good2 .. "\n" .. '{"type":"mess', 1500, state)
+	check("advance: a partial reader answer cannot commit its advertised offset", not complete)
 	check("advance: complete lines only, a partial tail is dropped", #lines == 2 and lines[1] == good1 and lines[2] == good2, show(lines))
 	check("advance: the next offset is the reader's, past the last newline", after.offset == 1400 and after.id == "1:2" and after.size == 1500 and after.path == "/tmp/s.jsonl", show(after))
 	check("advance: a continuing read is not a restart", restart == false)
 
 	-- Nothing new: the offset stays.
-	local none, same = Transcript.advance("@@ 1000 1:2 1000 0 0\n", 1000, state)
-	check("advance: no new lines keeps the offset", #none == 0 and same.offset == 1000)
+	local none, same, _, whole = Transcript.advance("@@ 1000 1:2 1000 0 0\n", 1000, state)
+	check("advance: no new lines keeps the offset", #none == 0 and same.offset == 1000 and whole)
+	local _, empty, _, read = Transcript.advance("@@ 0 1:2 0 1 0\n", 0, state)
+	check("advance: an empty transcript is a successful read", read and empty.offset == 0)
 
 	-- The file shrank: the reader started again from the end region and says so.
 	local shrunk_lines, shrunk, shrunk_restart = Transcript.advance("@@ 400 1:2 400 1 0\n" .. good1 .. "\n", 400, state)
@@ -238,13 +241,13 @@ do
 	check("advance: after a first read the state holds the identity and the offset", gapped_state.id == "1:2" and gapped_state.offset == 9000000)
 
 	-- A file that cannot be read.
-	local _, gone = Transcript.advance("@@ gone\n", 0, state)
-	check("advance: a missing file starts over next time", gone.offset == -1 and gone.id == nil)
+	local _, gone, _, found = Transcript.advance("@@ gone\n", 0, state)
+	check("advance: a missing file starts over next time", not found and gone.offset == -1 and gone.id == nil)
 
 	-- Output without a usable header leaves the state alone (size aside).
 	for name, text in { empty = "", garbled = "oops\nmore", short_header = "@@ 10 1:2\n" .. good1 .. "\n", no_newline = "@@ 10 1:2 5 0 0" } do
-		local out, kept, kept_restart = Transcript.advance(text, 777, state)
-		check("advance: no usable header (" .. name .. ")", #out == 0 and kept.offset == 1000 and kept.id == "1:2" and kept.size == 777 and kept_restart == false, show(kept))
+		local out, kept, kept_restart, usable = Transcript.advance(text, 777, state)
+		check("advance: no usable header (" .. name .. ")", not usable and #out == 0 and kept.offset == 1000 and kept.id == "1:2" and kept.size == 777 and kept_restart == false, show(kept))
 	end
 end
 
@@ -599,6 +602,139 @@ do
 	check("report entry: its hand", #facts.handoffs == 1 and facts.handoffs[1].to == 16 and facts.handoffs[1].at == 1798200009 and facts.handoffs[1].expects_reply == false)
 	facts = Transcript.parse(n, { told({ id = "r1", reply_to = "t1" }) }, facts, 101)
 	check("report entry: read twice, it is one hand", #facts.handoffs == 1)
+end
+
+-- A worker hibernates while its lead still works. Run the placement that
+-- consumes the read, first with the report queued, then after the lead took it.
+do
+	local Links = require("../lib/links")
+	local env = { id = "build", from_pane = 16, from_title = "Lead", expects_reply = true }
+	local prompt = { type = "message", id = "p", message = { role = "user", attribution = "agent", timestamp = 50000,
+		content = "[simul_message id: build; from: 16; title: Lead; reply: yes; re: -]\nBuild." } }
+	local function reply(id, text, at)
+		return { type = "message", id = id, message = { role = "assistant", content = text, timestamp = at * 1000, stopReason = "stop" } }
+	end
+	local first = reply("one", "Built.", 55)
+	local turn = { env = env, started_at = 50, task = "build" }
+	local report = { type = "custom", customType = "simul-answered", timestamp = 56000,
+		data = { id = "done", to = 16, reply_to = "build", turn = turn } }
+	local hand = { id = "done", to = 16, at = 56, reply_to = "build", expects_reply = false }
+	local function place(facts, saved, took, lead_start)
+		local pane = facts.pane or 18
+		local worker = { pane = pane, state = "idle", lane = "needs", omp_session = facts.omp_session or "worker",
+			turn_started = facts.turn_started, turn_id = Links.turn_id(facts), prompt_env = facts.prompt_env, task = facts.task,
+			hands = facts.handoffs, from_read = facts.feed == nil, start_irc = facts.start_irc }
+		local lead = { pane = 16, state = "working", lane = "working", omp_session = "lead", turn_started = lead_start or 40,
+			steers = if took then { { id = "done", from_pane = pane, expects_reply = false, reply_to = "build" } } else nil }
+		local agents = { [16] = lead, [pane] = worker }
+		local turns = Links.prepare(agents, saved)
+		local edges = Links.reconcile(agents, Links.read(saved), 70)
+		local lane = Links.place_all(agents, 70, edges)[pane].lane
+		return { schema = 1, turns = turns, panes = { [tostring(pane)] = edges } }, lane, worker.reported
+	end
+	local live = { turn_started = 50, turn = "one", turn_at = 55, prompt_env = env, task = "build", handoffs = { hand }, feed = {} }
+	local queued = place(live)
+	local taken = place(live, queued, true)
+	local function notice(from)
+		return { type = "custom_message", customType = "irc:incoming", details = { id = "note", from = from } }
+	end
+	for i, entries in {
+		{ prompt, first, report, notice("Reviewer") },
+		{ prompt, first, notice("Build.Test"), reply("two", "Checked.", 55.5), report },
+	} do
+		local facts = Transcript.parse(5500 + i, entries, nil, 60)
+		local before = table.clone(live)
+		before.turn, before.turn_at = facts.turn, facts.turn_at
+		local pending = place(before)
+		local saved, lane = place(facts, pending)
+		check("a local report keeps the worker idle while its lead is busy " .. i, lane == "idle" and #Links.read(saved) == 1)
+		local later, read, id = place(facts, saved, true)
+		check("the lead can take the report after hibernation " .. i, read == "idle" and id == "done" and #Links.read(later) == 0)
+		check("the worker stays idle after the lead moves on " .. i, select(2, place(facts, later, false, 65)) == "idle")
+	end
+	for i, from in { "412", "412/Helper-2", "", "not/a/sender", string.rep("x", 65), 412, false } do
+		local pane = 5510 + i
+		local prior = Transcript.parse(pane, { prompt, first, report }, nil, 57)
+		local woke = Transcript.parse(pane, { notice(from or nil) }, prior, 58)
+		local facts = Transcript.parse(pane, { reply("question", "Which release?", 59) }, woke, 60)
+		local saved, lane = place(facts, queued)
+		local _, later, id = place(facts, saved, true)
+		check("a queued report cannot hide a later question from " .. tostring(from), lane == "needs" and later == "needs" and id == nil)
+		check("nor can a taken report from the earlier turn " .. i, select(2, place(facts, taken)) == "needs")
+	end
+	local explicit = { type = "message", message = { role = "toolResult", toolName = "simul_message", toolCallId = "c",
+		timestamp = 54000, details = { id = "done", to = 16, expects_reply = false, reply_to = "build", delivered = true } } }
+	local question = reply("question", "Which release?", 59)
+	local facts = Transcript.parse(5520, { prompt, explicit, first, notice("412"), question }, nil, 60)
+	facts.lineage = { parent_session = "lead", parent_pane = 16, reports_to = "parent", spawn_id = "sp", at = 1 }
+	check("an explicit receipt cannot skip the new question", Links.answered_lead(facts) == nil and select(2, place(facts, taken)) == "needs")
+	-- The live writer named this native opener. Its replay after a restart
+	-- folds that reply back into the earlier assignment without an opener.
+	local native = place({ turn_started = 58, turn = "question", turn_at = 59, feed = {},
+		start_irc = { id = "note", from = "412" } }, queued)
+	local moved = Links.move(native, { [18] = 19 })
+	local replay = { pane = 19, turn_started = 50, prompt_env = env, task = "build", turn = "question", turn_at = 59, feed = {} }
+	check("the same native reply stays visible after a move and replay", select(2, place(replay, moved)) == "needs")
+	local other = { omp_session = "another", turn_started = 50, turn = "question", turn_at = 59, feed = {} }
+	check("another session with the same clock does not inherit a taken report", select(2, place(other, taken)) == "needs")
+	-- The turn answered a later steer. Its last reply is still in reach,
+	-- but the read can miss the report or take an aside for its prompt.
+	local steered = table.clone(live)
+	steered.task, steered.handoffs = "next", { { id = "done", to = 16, at = 56, reply_to = "next", expects_reply = false } }
+	local waiting = place(steered)
+	local aside = { type = "message", message = { role = "user", attribution = "agent", timestamp = 50200,
+		content = "[simul_message id: note; from: 17; title: Peer; reply: no; re: -]\nNote." } }
+	for i, opening in { prompt, aside } do
+		local short = Transcript.parse(5521 + i, { opening, first }, nil, 60)
+		check("the same reply keeps the request it answered after a short read " .. i, select(2, place(short, waiting)) == "idle")
+	end
+	local invalid = Transcript.parse(5521, { { gap = "read" },
+		{ type = "custom", customType = "simul-answered", data = { id = "bad id", turn = turn } }, question }, nil, 60)
+	check("an invalid report cannot restore a missing prompt", invalid.prompt_env == nil and invalid.turn_started == nil)
+	local old = Transcript.parse(5524, { prompt, first, notice("412") }, nil, 56)
+	local resumed = Transcript.parse(5524, { { gap = "read" }, reply("last", "Done.", 65),
+		{ type = "custom", customType = "simul-answered", timestamp = 66000,
+			data = { id = "later", to = 16, reply_to = "new", turn = { started_at = 60,
+				env = { id = "new", from_pane = 16, from_title = "Lead", expects_reply = true } } } } }, old, 67)
+	resumed.lineage = facts.lineage
+	local recovered = Links.answered_lead(resumed)
+	check("a skipped prompt forgets the previous wake across reads", resumed.turn_started == 60 and recovered ~= nil and recovered.id == "later")
+end
+
+-- A Simul request arrived after an IRC wake, before the first model reply.
+-- Replay sees the request as the prompt. The sender's hand arrives later still.
+do
+	local Links = require("../lib/links")
+	local request = { id = "check", from_pane = 16, from_title = "Lead", expects_reply = true }
+	local replay = Transcript.parse(5525, {
+		{ type = "custom_message", customType = "irc:incoming", details = { id = "wake", from = "412" } },
+		{ type = "message", message = { role = "user", attribution = "agent", timestamp = 51000,
+			content = "[simul_message id: check; from: 16; title: Lead; reply: yes; re: -]\nCheck it." } },
+		{ type = "message", id = "question", message = { role = "assistant", timestamp = 55000,
+			content = "Which release?", stopReason = "stop" } },
+	}, nil, 56)
+	local function poll(saved, live, sender, hand)
+		local worker = { pane = 18, state = "idle", lane = "needs", omp_session = "worker", turn_id = Links.turn_id(replay),
+			turn_started = if live then 50 else replay.turn_started,
+			start_irc = if live then { id = "wake", from = "412" } else nil,
+			steers = if live then { request } else replay.steers, prompt_env = if live then nil else replay.prompt_env }
+		local lead = { pane = sender, state = "working", lane = "working", omp_session = "lead", turn_started = 40,
+			hands = if hand then { { id = hand, to = 18, at = 51, expects_reply = true } } else nil }
+		local agents = { [sender] = lead, [18] = worker }
+		local turns = Links.prepare(agents, saved)
+		local edges = Links.reconcile(agents, Links.read(saved), 120)
+		local placed = Links.place_all(agents, 120, edges)
+		return { schema = 1, turns = turns, panes = { [tostring(sender)] = edges } }, edges[1], placed[18]
+	end
+	local live = poll(nil, true, 16)
+	local reread = poll(live, false, 16)
+	local _, edge, worker = poll(reread, false, 16, "check")
+	check("a late hand finds the request the IRC turn took before its first reply", edge ~= nil and edge.to_turn == 50)
+	check("the request was a steer, not a reason to hide the worker's question", worker.lane == "needs" and worker.kind == "unanswered")
+	local _, moved = poll(Links.move(reread, { [16] = 17 }), false, 17, "check")
+	local _, other = poll(reread, false, 17, "check")
+	check("the steer follows a moved sender but not an unrelated pane", moved ~= nil and moved.to_turn == 50
+		and other ~= nil and other.to_turn == nil)
 end
 
 -- A transcript read keeps a hand's receipt (`delivered`): the lead's turn

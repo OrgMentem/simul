@@ -228,16 +228,16 @@ function KeyMenu.event(ui: any, ev: any): boolean
 	return own ~= nil and ev.ev == "toggle"
 end
 
-local function menu_in(node: any, prefer: string?): { any }?
+local function menu_in(node: any, prefer: string?, file: string?): { any }?
 	if type(node) ~= "table" then return nil end
 	local p = node.p
 	if p ~= nil and p.hidden == true then return nil end
-	if prefer == nil and node.k == "table" and p ~= nil and type(p.selected) == "string" then
-		return require("./v_layer_shapes").row_menu(p.selected)
+	if prefer == nil and file ~= nil and node.k == "table" and p ~= nil then
+		return require("./v_layer_shapes").row_menu(p, file)
 	end
 	if p ~= nil and p.actions ~= nil and p.actions.menu ~= nil and (prefer == nil or p.key == prefer) then return p.actions.menu end
 	for _, child in node.c or {} do
-		local found = menu_in(child, prefer)
+		local found = menu_in(child, prefer, file)
 		if found ~= nil then return found end
 	end
 	return nil
@@ -259,9 +259,10 @@ local function at_path(node: any, keys: { string }, at: number): any?
 	return nil
 end
 
-local function found_at(main: any, state: Open, path: string): (any?, { any }?)
+local function found_at(main: any, state: Open, path: string, file: string?): (any?, { any }?)
+	if state.up then path ..= ".head" end
 	local node = at_path(main, string.split((string.gsub(path, "^main%.", "")), "."), 1)
-	local items = if node ~= nil then menu_in(node, state.prefer) else nil
+	local items = if node ~= nil then menu_in(node, state.prefer, file) else nil
 	return node, if items ~= nil then without_copy(items) else nil
 end
 
@@ -276,13 +277,13 @@ function KeyMenu.layer(ui: any, main: any): any?
 		return nil
 	end
 	if state.up then path = string.gsub(path, "%.[^.]+$", "") end
-	local node, items = found_at(main, state, path)
-	-- A layer's line on a project card has no menu of its own: the card's
-	-- opens. Only as it opens, so its rows never change under your hand.
-	if node ~= nil and items == nil and #state.items == 0 and string.find(path, ".projects.", 1, true) ~= nil then
+	local node, items = found_at(main, state, path, ui.cursor_file)
+	-- Only a layer line on a project card can borrow its header's menu.
+	-- In particular, never search another table or agent on the same card.
+	if node ~= nil and items == nil and #state.items == 0 and string.match(path, "%.projects%..+%.lr%-[^.]+$") then
 		state.up = true
 		path = string.gsub(path, "%.[^.]+$", "")
-		node, items = found_at(main, state, path)
+		node, items = found_at(main, state, path, ui.cursor_file)
 	end
 	if items == nil or #rows(items) == 0 then
 		open[ui] = nil

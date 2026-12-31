@@ -169,6 +169,39 @@ for name, spell in asleep do
 	since = window(1, since, row, {}, 1309)
 	unchanged("so does a daemon silent for five minutes: " .. name, spell, since[key])
 end
+-- The daemon restarts while this window sleeps. The first poll sees no
+-- panes on either side, and even the latest spell predates the usual grace.
+do
+	local function slept()
+		Daemon.publish(api, { [A] = true, [B] = true })
+		looks[1] = { raw = nil }
+		return window(1, start, mine, {}, 1000)
+	end
+	local before = slept()
+	Daemon.publish(api, {})
+	local blank = window(1, before, {}, {}, 1600)
+	Daemon.publish(api, { [A] = true, [B] = true })
+	local back = window(1, blank, { { pane = A, state = "idle" }, { pane = B, state = "idle" } }, {}, 1603)
+	check("a restart keeps the unread turn and the dismissal", back[key].from == "working" and back[key].at == 900
+		and back[tostring(B)].dismissed and back[tostring(B)].at == 800)
+
+	before = slept()
+	Daemon.publish(api, {})
+	blank = window(1, before, {}, {}, 1600)
+	local still = window(1, blank, {}, {}, 1719)
+	check("the first empty poll after sleep gives old spells time to return", still[key] ~= nil and still[tostring(B)] ~= nil)
+	local gone = window(1, still, {}, {}, 1720)
+	check("repeated empty polls do not renew that grace", gone[key] == nil and gone[tostring(B)] == nil)
+
+	before = slept()
+	Daemon.publish(api, { [A] = true })
+	local closed = window(1, before, mine, {}, 1600)
+	check("a closed pane goes when the daemon still lists its neighbour", closed[tostring(B)] == nil)
+	Daemon.publish(api, {})
+	local ended = window(1, closed, {}, { A }, 1720)
+	check("a tab that now shows a shell gets no restart grace", ended[key] == nil)
+	Daemon.publish(api, { [A] = true, [B] = true })
+end
 -- The app relaunches: the first window polls well before the second one.
 local spell = asleep["question"]
 looks[1], looks[2] = { raw = nil }, { raw = nil }

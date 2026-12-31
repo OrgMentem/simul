@@ -162,7 +162,14 @@ function Cases.run(R)
 				and r.leaving_at[101] ~= nil and r.ui.open == nil and r.ui.cursor.needs == 101, where(r))
 			return r, sent.id, scene
 		end
+		local function restart_hint(r)
+			for _, row in require("../../lib/v_dock").valid(R.ctx(r)) do
+				if row.act == "restart" or row.act == "sheet-restart" then return true end
+			end
+			return false
+		end
 		local r = fold()
+		check("the dock offers neither restart on a folded cursor", not restart_hint(r))
 		H.block.key(r, { name = "x", text = "x" }, H.cx)
 		check("x cannot close a folded card", not require("../../lib/close_undo").held(r, 101) and r.ui.sheet == nil)
 		H.block.key(r, { name = "r", text = "r" }, H.cx)
@@ -170,12 +177,17 @@ function Cases.run(R)
 		for _, out in r.outbox do
 			if out.act == "restart" then restarted = true end
 		end
-		check("r cannot restart a folded agent on an older omp", not restarted)
+		check("r cannot restart a folded agent or open the global review", not restarted and r.ui.sheet == nil)
+		R.perform(r, "lane", "working")
+		H.clock += 1000
+		check("with no cursor the dock still offers the global review", restart_hint(r))
+		H.block.key(r, { name = "r", text = "r" }, H.cx)
+		check("r with no cursor still reviews older agents", r.ui.sheet ~= nil and r.ui.sheet.kind == "restart" and r.ui.sheet.pane == nil)
 
 		local again, id, scene = fold()
-		R.perform(again, "lane", "idle")
+		H.block.event(again, { ev = "action", act = "lane", value = "idle" }, H.cx)
 		check("another lane opens its card", where(again) == "idle:108", where(again))
-		R.perform(again, "lane", "needs")
+		H.block.event(again, { ev = "action", act = "lane", value = "needs" }, H.cx)
 		check("a lane with only a folded card closes the previous card", where(again) == "needs:nil", where(again))
 		R.absorb(again, id, { status = "failed", detail = "no pane" })
 		take(R, again, copy(scene), 1000)
@@ -184,6 +196,81 @@ function Cases.run(R)
 		local retried = again.ui.drafts["101"]
 		check("the restored cursor takes the current second reply", retried.id ~= id and retried.sent_text == "Second reply"
 			and retried.state == "sending")
+	end
+
+	-- Find and the project's Agents line both pick the first visible match.
+	do
+		local function answered()
+			local r = fresh(R)
+			R.select(r, 101)
+			R.send(r, 101, "Go ahead")
+			return r
+		end
+		local r = answered()
+		R.perform(r, "search")
+		TextEdit.set(require("../../lib/search").buffer(r.ui), "ledger-app")
+		R.refilter(r)
+		H.block.key(r, { name = "enter" }, H.cx)
+		check("Find skips the folded first match", where(r) == "needs:103" and r.ui.cursor.needs == 103, where(r))
+		H.block.event(r, { ev = "action", act = "head", value = "104" }, H.cx)
+		check("a late header tap cannot select a card outside Find", where(r) == "needs:103", where(r))
+		H.block.event(r, { ev = "action", act = "sheet-close", value = "104" }, H.cx)
+		H.block.event(r, { ev = "action", act = "restart", value = "108" }, H.cx)
+		check("late menu taps cannot close or restart agents outside Find", not require("../../lib/close_undo").held(r, 104)
+			and r.ui.sheet == nil and where(r) == "needs:103")
+		for _, out in r.outbox do assert(out.act ~= "restart", "a filtered-out agent restarted") end
+
+		r = answered()
+		R.perform(r, "view-projects")
+		R.perform(r, "agent-needs", by_pane(r.list, 101).cwd)
+		check("the project skips the folded first match", where(r) == "needs:103" and r.ui.cursor.needs == 103, where(r))
+	end
+
+	-- Two workers in one project. Its Agents line must neither take back a
+	-- close nor keep showing a worker when the lead's project was chosen.
+	do
+		local Close = require("../../lib/close_undo")
+		local scene = copy(sample.list)
+		local lead, first, next_worker = by_pane(scene, 104), by_pane(scene, 101), by_pane(scene, 103)
+		lead.crew, first.crew, next_worker.crew = 104, 104, 104
+		first.hidden_in_crew, next_worker.hidden_in_crew = true, true
+		first.omp = by_pane(scene, 108).omp
+		scene.crews = { { root = 104, members = { 104, 101, 103 }, needs = { 104, 101, 103 }, lane = "needs", edges = {} } }
+		local r = fresh(R, scene)
+		R.select(r, 101)
+		H.block.key(r, { name = "x", text = "x" }, H.cx)
+		check("x holds only the selected tab", Close.held(r, 101) and r.ui.sheet == nil)
+		R.perform(r, "view-projects")
+		H.block.event(r, { ev = "action", act = "restart", value = "101" }, H.cx)
+		for _, out in r.outbox do assert(out.act ~= "restart", "a worker waiting for undo restarted") end
+		R.perform(r, "agent-needs", first.cwd)
+		check("the project opens the other worker without undoing the close", Close.held(r, 101) and C.open_pane(r.ui) == 103)
+		H.block.event(r, { ev = "action", act = "crew-pick", value = "104:101" }, H.cx)
+		check("a late tap on a tab waiting for undo leaves the other worker selected", C.open_pane(r.ui) == 103)
+		R.perform(r, "view-projects")
+		R.perform(r, "agent-needs", lead.cwd)
+		check("the lead's project opens the lead's tab", C.open_pane(r.ui) == 104)
+		H.block.key(r, { name = "u", text = "u" }, H.cx)
+		check("undo restores the closed tab and its selection", not Close.held(r, 101) and C.open_pane(r.ui) == 101 and r.ui.cursor.needs == 104)
+	end
+
+	-- A recent card can take a close back only during the undo time.
+	do
+		local Close = require("../../lib/close_undo")
+		local r = fresh(R)
+		R.select(r, 101)
+		local timers = H.timers
+		H.timers = {}
+		R.perform(r, "sheet-close", "104")
+		H.clock += Close.MS
+		for _, timer in table.clone(H.timers) do
+			if timer.ms == Close.MS then timer.fn() end
+		end
+		H.timers = timers
+		local last = r.outbox[#r.outbox]
+		assert(last ~= nil and last.act == "close" and last.pane == 104, "the close did not go")
+		R.perform(r, "row-open", "104")
+		check("a recent card whose close went cannot replace the open card", where(r) == "needs:101" and r.ui.cursor.needs == 101)
 	end
 
 	-- Your own send to an idle card starts the agent's turn: the open card

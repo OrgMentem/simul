@@ -159,6 +159,13 @@ do
 	check("a message just sent holds its sender in working", lane(first) == "working", lane(first))
 	local held, held_changed = step(first, 95 + Links.GRACE - 1)
 	check("the second before GRACE ends reuses the view", held == first and not held_changed)
+	local function accepts(view: M.Snapshot, now: number): boolean
+		local beat = table.clone(lease)
+		beat.at, beat.merged_at, beat.merged_until, beat.rev = now, now, now + 30, view.rev
+		return M.select(view, beat, lists(now)[1], now) ~= nil
+	end
+	check("a fresh heartbeat cannot extend a pending message past GRACE",
+		accepts(first, 95 + Links.GRACE - 1) and not accepts(first, 95 + Links.GRACE))
 	local late, late_changed = step(first, 95 + Links.GRACE)
 	check("GRACE ended: the sender needs you", late_changed and late.rev == first.rev + 1 and lane(late) == "needs", lane(late))
 	local same, same_changed = step(late, 95 + Links.GRACE + 600)
@@ -167,6 +174,8 @@ do
 	check("a clock set back before GRACE rebuilds", back_changed and lane(back) == "working", lane(back))
 	local last, last_changed = step(late, 95 + Links.KEEP)
 	check("at KEEP the message is still open", last == late and not last_changed)
+	check("a reader drops the old failure only after KEEP",
+		accepts(late, 95 + Links.KEEP) and not accepts(late, 95 + Links.KEEP + 1))
 	local closed, closed_changed = step(late, 95 + Links.KEEP + 1)
 	check("past KEEP it closes", closed_changed and lane(closed) == "idle", lane(closed))
 end

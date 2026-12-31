@@ -2,6 +2,11 @@
 # Link the policy extension and CLI. Use --remove to remove both links.
 set -eu
 
+if [ "$#" -ne 0 ] && { [ "$#" -ne 1 ] || [ "$1" != --remove ]; }; then
+	echo "usage: $0 [--remove]" >&2
+	exit 2
+fi
+
 # Keep the release's current symlink so the links follow later releases.
 here=$(CDPATH= cd -L "$(dirname "$0")" && pwd -L)
 . "$here/../tools/omp-agent-dir.sh"
@@ -12,20 +17,17 @@ bin_link="$bin_dir/simul"
 # Links from the v1 installer.
 legacy_ext="$ext_dir/agent-areas.ts"
 legacy_bin="$bin_dir/agent-areas"
-case ${1:-} in
-	--remove)
-		for link in "$ext_link" "$bin_link"; do
-			if [ -L "$link" ]; then
-				rm "$link"
-				echo "removed $link"
-			else
-				echo "no link at $link"
-			fi
-		done
-		exit 0 ;;
-	'') ;;
-	*) echo "usage: $0 [--remove]" >&2; exit 2 ;;
-esac
+if [ "$#" -eq 1 ]; then
+	for link in "$ext_link" "$bin_link"; do
+		if [ -L "$link" ]; then
+			rm "$link"
+			echo "removed $link"
+		else
+			echo "no link at $link"
+		fi
+	done
+	exit 0
+fi
 
 ext_source="$here/extension/simul-spheres.ts"
 bin_source="$here/../bin/simul"

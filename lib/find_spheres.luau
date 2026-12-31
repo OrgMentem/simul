@@ -14,7 +14,7 @@
 -- opens find with them shown (FindSpheres.reveal), over a kept filter too.
 --
 -- State, `ui.find_spheres` (never saved: lib/view_state.luau keeps a list of
--- fields): the text the last render saw, whether the spheres showed, the
+-- fields): the text the last render or tap saw, whether the spheres showed, the
 -- eye's pick (nil: the text decides), when they began to fold
 -- (tern.now() ms) and whether this render draws that fold. Nil while find
 -- is closed; `{ pick = true }` alone is a reveal that find's opening takes.
@@ -76,13 +76,12 @@ end
 -- ⇥'s cursor held them up, so they show whatever the text says, and the
 -- tap folds them.
 function FindSpheres.toggle(ui: any, text: string, keys: boolean?)
-	local st: State? = ui.find_spheres
-	if st == nil or st.text == nil then
-		ui.find_spheres = { pick = not keys and active(text) }
-		return
-	end
-	local s = st :: State
-	s.pick = not keys and s.shown ~= true
+	-- Taps and edits can share a render. The tap applies to the text it
+	-- saw, and a second tap reverses the first even before the next sync.
+	local s: State = ui.find_spheres or {}
+	local shown = if s.pick ~= nil then s.pick elseif s.shown ~= nil then s.shown else not active(text)
+	s.text, s.pick = text, not keys and not shown
+	ui.find_spheres = s
 end
 
 -- The eye's tap with find closed: find opens with the spheres shown.

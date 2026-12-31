@@ -333,7 +333,7 @@ fi
 
 # --- A run.
 get /stats "$tmp/stats" || fail "reading the bank $bank at $url failed: $(why "$tmp/stats")"
-jq -e 'type == "object" and (.total_nodes | type == "number")' "$tmp/stats" >/dev/null 2>&1 \
+jq -se 'length == 1 and (.[0].total_nodes | type == "number" and . >= 0 and floor == .)' "$tmp/stats" >/dev/null 2>&1 \
 	|| fail "the stats of the bank $bank are out of shape"
 # After the bank accepts the request, overlap the independent first pages.
 # Reap every curl before reporting an error or removing the header file.
@@ -380,20 +380,26 @@ await_page "$pending_pid" "the queued operations" pending
 [ -z "$bank_error" ] || fail "$bank_error"
 
 # The bank's last write: its newest document (the stats' own time is cached).
-jq -e '.items | type == "array"' "$tmp/newest" >/dev/null 2>&1 || fail "the documents answer is out of shape"
+jq -se 'length == 1 and (.[0].items | type == "array")' "$tmp/newest" >/dev/null 2>&1 || fail "the documents answer is out of shape"
 
 # Every project tag with its memory count, 1,000 a page.
+# A server can cap a page below the requested limit. Stop at its total,
+# not at the first short page. Never publish a stalled page as the end.
+page_shape='def count: type == "number" and . >= 0 and floor == .;
+	def page: (.items | length) as $n | (.items | type == "array") and
+		(.total == null or ((.total | count) and $off + $n <= .total and ($n > 0 or $off == .total)));
+	select(length == 1) | .[0] | '
 off=0 page=0
 : >"$tmp/tags"
 while :; do
 	[ "$off" -eq 0 ] || get "/tags?q=project%3A%2A&limit=1000&offset=$off" "$tmp/page" || fail "reading the tags failed: $(why "$tmp/page")"
-	jq -e '(.items | type == "array") and all(.items[]; (.tag | type == "string") and (.count | type == "number"))' "$tmp/page" >/dev/null 2>&1 \
+	jq -se --argjson off "$off" "$page_shape"'page and all(.items[]; (.tag | type == "string") and (.count | count))' "$tmp/page" >/dev/null 2>&1 \
 		|| fail "the tags answer is out of shape"
 	n=$(jq '.items | length' "$tmp/page")
 	jq -c '.items[] | select(.tag | startswith("project:")) | { tag, count }' "$tmp/page" >>"$tmp/tags"
 	off=$((off + n)) page=$((page + 1))
-	[ "$n" -eq 1000 ] && [ "$off" -lt "$(jq '.total // 0' "$tmp/page")" ] || break
-	[ "$page" -lt 20 ] || fail "the bank has over 20,000 project tags"
+	[ "$off" -lt "$(jq '.total // 0' "$tmp/page")" ] || break
+	[ "$page" -lt 20 ] || fail "the bank has over 20 pages of project tags"
 done
 
 # The mental models (omp's context models), 100 a page, without content.
@@ -401,12 +407,16 @@ off=0 page=0
 : >"$tmp/models"
 while :; do
 	[ "$off" -eq 0 ] || get "/mental-models?detail=metadata&limit=100&offset=$off" "$tmp/model_page" || fail "reading the mental models failed: $(why "$tmp/model_page")"
-	jq -e '.items | type == "array"' "$tmp/model_page" >/dev/null 2>&1 || fail "the mental models answer is out of shape"
+	jq -se --argjson off "$off" "$page_shape"'page and all(.items[];
+		(.id | type == "string") and (.name | type == "string")
+		and (.is_stale == null or (.is_stale | type == "boolean"))
+		and (.tags == null or ((.tags | type == "array") and all(.tags[]; type == "string"))))' \
+		"$tmp/model_page" >/dev/null 2>&1 || fail "the mental models answer is out of shape"
 	n=$(jq '.items | length' "$tmp/model_page")
 	jq -c '.items[] | { id, name, tags: (.tags // []), last_refreshed_at, last_refresh_failed_at, is_stale }' "$tmp/model_page" >>"$tmp/models"
 	off=$((off + n)) page=$((page + 1))
-	[ "$n" -eq 100 ] && [ "$off" -lt "$(jq '.total // 0' "$tmp/model_page")" ] || break
-	[ "$page" -lt 20 ] || fail "the bank has over 2,000 mental models"
+	[ "$off" -lt "$(jq '.total // 0' "$tmp/model_page")" ] || break
+	[ "$page" -lt 20 ] || fail "the bank has over 20 pages of mental models"
 done
 
 # The newest 100 failed operations (more are read at the end, while time
@@ -416,7 +426,7 @@ failed_page_def="$epoch_def"'
 		(.created_at | epoch | type == "number") and ((.operation_type // .task_type // "other") | type == "string"));'
 jq -se "$failed_page_def"' .[0] | failed_page' "$tmp/page0" >/dev/null 2>&1 \
 	|| fail "the operations answer is out of shape"
-jq -e '.total | type == "number"' "$tmp/pending" >/dev/null 2>&1 || fail "the operations answer is out of shape"
+jq -se 'length == 1 and (.[0].total | type == "number" and . >= 0 and floor == .)' "$tmp/pending" >/dev/null 2>&1 || fail "the operations answer is out of shape"
 
 
 # Keep three seconds for the answer after optional reads.
@@ -585,8 +595,10 @@ fetch exact '.total | select(type == "number" and . >= 0 and floor == .)' more_d
 jq -R 'split("\t") | select(length == 3)' "$tmp/req_tags" | jq -s . >"$tmp/req_tags.json"
 jq -R 'split("\t") | select(length == 5) | { dir: .[0], id: .[1], at: (.[2] | tonumber), title: .[4] }' "$tmp/due" | jq -s . >"$tmp/due.json"
 jq -R 'split("\t") | select(length == 2) | { dir: .[0], tag: .[1] }' "$tmp/gone_tags" | jq -s . >"$tmp/gone.json"
-jq -s . "$tmp/tags" >"$tmp/tags.json"
-jq -s . "$tmp/models" >"$tmp/models.json"
+jq -s 'if length == (unique_by(.tag) | length) then . else error("repeated tag") end' "$tmp/tags" >"$tmp/tags.json" \
+	|| fail "the tags answer has repeated tags"
+jq -s 'if length == (unique_by(.id) | length) then . else error("repeated model") end' "$tmp/models" >"$tmp/models.json" \
+	|| fail "the mental models answer has repeated models"
 
 # More failed operations when the window reaches past the first page, as
 # late as possible so they never hold up a needed read: pages of 100 that
@@ -643,7 +655,8 @@ jq -n --argjson now "$now" --argjson cut "$cut" --argjson more "$more" \
 		now: $now,
 		total: $stats[0].total_nodes,
 		lower: $lower[0],
-		bank_last: ($newest[0].items[0].updated_at | epoch),
+		bank_last: (try ($newest[0].items[0].updated_at | epoch) catch null),
+		bank_empty: ($newest[0].items == []),
 		unchecked: [$tags[0][] | select(.count > 0 and ($is_live[.tag] | not) and $exact[0][.tag] == null) | .tag],
 		lost: ([$tags[0][] | select($is_live[.tag] | not) | { tag, count, alone: $exact[0][.tag], was: ($was[.tag] // []) }
 			| select(.alone > 0)] | sort_by(-.alone, .tag)),
@@ -741,7 +754,7 @@ jq -c --argjson chip "$chip" --arg window "$window" '
 				title: "Draft a first message for an agent that moves the lost tags to their folders" }] else [] end)),
 		totals: [
 			{ label: "Memories", value: (.total | big) },
-			{ label: "Last write", value: (if .bank_last != null then ago(.bank_last) else "never" end) },
+			{ label: "Last write", value: (if .bank_last != null then ago(.bank_last) elif .bank_empty then "never" else "unknown" end) },
 			({ label: "Failed, \($window)", value: "\(.failed | length)\(if .failed_full then "+" else "" end)" }
 				+ (if (.failed | length) > 0 then { tone: (if $failed_retains > 0 then "bad" else "warn" end),
 					sub: (.failed | group_by(.) | map("\(length) \(.[0] | gsub("_"; " "))") | join(" · ")) } else {} end)),

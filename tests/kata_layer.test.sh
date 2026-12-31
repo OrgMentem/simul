@@ -364,6 +364,16 @@ run changed_only -- "$(req "$w/changed")"
 refused changed_only "$w/changed" "missing from the open list"
 echo "ok   Ready issues missing from Open take only their own folder out of the results"
 
+jq '(.issues[] | select(.priority == 0)) |= (.priority = 2 | .title = "Revised" | .owner = "bob")' \
+	"$fixtures/cases/demo/list.json" >"$gen/changed/list.json"
+run revised -- "$(req "$w/changed")"
+jq -e --arg d "$w/changed" '.dirs[$d] | .weight == 2 and (.lines.ready[1] |
+	.text == "Revised" and .sub == "demo#d001 · P2 · bob" and (.tap.prompt | startswith("Work on kata issue demo#d001: Revised\n")))' \
+	"$tmp/run/revised.out" >/dev/null || fail "Ready still shows the old issue after its edit"
+jq '.complete = "false"' "$fixtures/cases/demo/list.json" >"$gen/changed/list.json"
+run malformed_complete -- "$(req "$w/changed")"
+refused malformed_complete "$w/changed" "list is incomplete"
+
 for list in ready list; do
 	cp "$fixtures"/cases/demo/{ready,list}.json "$gen/changed/"
 	jq '.issues += [.issues[0]]' "$fixtures/cases/demo/$list.json" >"$gen/changed/$list.json"

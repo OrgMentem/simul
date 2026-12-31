@@ -136,7 +136,7 @@ function RunLayer.merge(own: { any }?, found: { Cmd }): { Cmd }
 		kept.also = also
 		out[i] = kept
 	end
-	for _, c in own or {} do
+	for _, c in if type(own) == "table" then own else {} do
 		if type(c) == "table" and type(c.label) == "string" and type(c.cmd) == "string" then
 			put({ key = "yours:" .. c.label, label = c.label, cmd = c.cmd, yours = true })
 		end
@@ -159,8 +159,11 @@ function RunLayer.shown(cmds: { Cmd }, pins: { string }?): { Cmd }
 		end
 	end
 	for _, k in pins or {} do take(by[k]) end
+	-- A forgotten command can leave a pin behind. Only a pin that
+	-- still names a command can replace the row's automatic picks.
+	local pinned = #out > 0
 	for _, c in cmds do if c.yours then take(c) end end
-	if pins ~= nil and #pins > 0 then return out end
+	if pinned then return out end
 	local order: { [Cmd]: number } = {}
 	for i, c in cmds do order[c] = i end
 	local sorted = table.clone(cmds)
@@ -177,7 +180,7 @@ end
 
 local state = {
 	runs = {} :: { Run },
-	seen = "", -- the windows' revisions, as read last
+	reports = {} :: { [string]: any }, -- the last successful read of each window
 	own_text = "" :: string, -- your commands, as JSON, as read last
 	own = {} :: { [string]: any },
 	pins = nil :: { [string]: { string } }?,
@@ -291,7 +294,12 @@ function RunLayer.refresh(api: any, now: number)
 			hits[i].asked = true
 		end
 	end)
-	if not started then state.reading = false end
+	if not started then
+		-- No callback will re-arm these requests. Keep the original due
+		-- times: the next regular read does not need another render.
+		state.reading = false
+		for _, hit in hits do hit.asked = true end
+	end
 end
 
 -- Your pins (kv `run_pins_v1`) as read last. Only the windows write them:
@@ -308,33 +316,42 @@ local function read_pins(): boolean
 	return true
 end
 
-local function pins(): { [string]: { string } }
+local function pins(cwd: string): { string }?
 	if state.pins == nil then read_pins() end
-	return state.pins or {}
+	local list = if state.pins ~= nil then state.pins[cwd] else nil
+	return if type(list) == "table" then list else nil
 end
 
 -- The roster's tick: the windows' runs, your commands and your pins. True
 -- when any of them changed.
 function RunLayer.look(): boolean
-	local parts: { string } = {}
-	local runs: { Run } = {}
+	local changed = false
 	for _, name in C.WINDOW_NAMES do
 		local ok, raw = pcall(tern.kv.get, C.runs_key(name))
-		if ok and type(raw) == "table" and type(raw.runs) == "table" then
-			table.insert(parts, name .. "=" .. tostring(raw.rev) .. "@" .. tostring(raw.at))
-			for _, r in raw.runs do
-				if type(r) == "table" and type(r.cwd) == "string" and type(r.key) == "string" then
-					local copy = table.clone(r) :: any
-					copy.window = name
-					table.insert(runs, copy)
-				end
-			end
+		-- Only a successful read can retire a window's runs. Other windows
+		-- can still report starts and exits while this one is unreadable.
+		if not ok or (raw ~= nil and (type(raw) ~= "table" or type(raw.runs) ~= "table")) then continue end
+		local old = state.reports[name]
+		if raw ~= nil and old ~= nil and raw.rev == old.rev and raw.at == old.at then continue end
+		if raw ~= nil or old ~= nil then
+			state.reports[name], changed = raw, true
 		end
 	end
-	local changed = false
-	local seen = table.concat(parts, ",")
-	if seen ~= state.seen then
-		state.seen, state.runs, changed = seen, runs, true
+	if changed then
+		local Kv = require("./kv")
+		local runs: { Run } = {}
+		for name, report in state.reports do
+			for _, r in report.runs do
+				if type(r) ~= "table" or type(r.cwd) ~= "string" or type(r.key) ~= "string" or type(r.id) ~= "string"
+					or type(r.label) ~= "string" or type(r.cmd) ~= "string" or type(r.started) ~= "number"
+					or (r.ended ~= nil and type(r.ended) ~= "number") or (r.url ~= nil and type(r.url) ~= "string")
+					or (r.status ~= "running" and r.status ~= "starting" and r.status ~= "failed" and r.status ~= "done" and r.status ~= "stopped") then continue end
+				local copy = Kv.shallow(r)
+				copy.window = name
+				table.insert(runs, copy)
+			end
+		end
+		state.runs = runs
 	end
 	-- Your commands by value, not by their stamp: a `Kv.check` repair puts
 	-- an older value back under the same stamp.
@@ -355,7 +372,9 @@ end
 
 -- Test seam: the runs and your commands as the windows would report them.
 function RunLayer.set(runs: { Run }, own: { [string]: any }?, pin: { [string]: { string } }?)
-	state.runs, state.own, state.pins, state.pins_text = runs, own or {}, pin or {}, ""
+	table.clear(state.reports)
+	state.runs, state.own, state.pins = runs, own or {}, pin or {}
+	state.own_text, state.pins_text = "", ""
 	state.detected = {}
 end
 
@@ -425,7 +444,7 @@ local function run_actions(r: Run): { C.LayerAction }
 			else a("log", "Log", "terminal", "log", "Show its terminal beside Simul"))
 		table.insert(out, a("stop", "", "stop", "stop", "Stop it (⌃C)"))
 	else
-		table.insert(out, a("run", "", "refresh", "retry:" .. r.id, "Run `" .. r.cmd .. "` again in a new terminal (this one closes if you never opened it from Simul)"))
+		table.insert(out, a("run", "", "refresh", "retry", "Run `" .. r.cmd .. "` again in a new terminal (this one closes if you never opened it from Simul)"))
 		table.insert(out, if r.parked == false then a("hide", "Hide", "eye-off", "log", "Put its terminal back in the deck")
 			else a("log", "Log", "terminal", "log", "Show its terminal and what it printed"))
 		table.insert(out, a("close", "", "x", "close", "Close its terminal"))
@@ -463,18 +482,18 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?,
 		if live(r) then
 			going += 1
 			local bit = { text = "● " .. r.label .. port(r.url), tone = "live",
-				act = LayerAct.id(RunLayer.ID, cwd, r.key, 0, if r.url ~= nil then "open" else "log") }
+				act = LayerAct.id(RunLayer.ID, cwd, r.id, 0, if r.url ~= nil then "open" else "log") }
 			table.insert(bits, bit)
 			table.insert(going_bits, bit)
 		elseif r.status == "failed" then
 			failed += 1
 			local bit = { text = r.label .. " ✗" .. (if r.code ~= nil then tostring(r.code) else ""), tone = "bad",
-				act = LayerAct.id(RunLayer.ID, cwd, r.key, 0, "log") }
+				act = LayerAct.id(RunLayer.ID, cwd, r.id, 0, "log") }
 			table.insert(bits, bit)
 			table.insert(failed_bits, bit)
 		end
 	end
-	local p = pins()[cwd]
+	local p = pins(cwd)
 	local shown = RunLayer.shown(cmds, p)
 	local actions: { C.LayerAction } = {}
 	local on_row: { [string]: boolean } = {}
@@ -497,7 +516,7 @@ function RunLayer.fact(cwd: string, now: number, open: boolean, window: string?,
 	for _, r in runs do
 		local sub, tone, mark = RunLayer.state_line(r, now)
 		table.insert(if r.status == "failed" and not live(r) then failed_lines else going_lines, {
-			key = r.key, text = r.label, sub = if sub ~= nil then sub .. "  ·  " .. r.cmd else r.cmd, tone = tone, mark = mark,
+			key = r.id, text = r.label, sub = if sub ~= nil then sub .. "  ·  " .. r.cmd else r.cmd, tone = tone, mark = mark,
 			actions = run_actions(r),
 			tap = a("log", "", "terminal", "tap", "Show its terminal"),
 		})
@@ -558,7 +577,7 @@ function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolea
 		if r.cwd == cwd and r.window == window and live(r) then table.insert(going, r) end
 	end
 	if #cmds == 0 and #going == 0 then return nil end
-	local order = table.clone(RunLayer.shown(cmds, pins()[cwd]))
+	local order = table.clone(RunLayer.shown(cmds, pins(cwd)))
 	if not narrow then
 		for _, c in cmds do
 			if table.find(order, c) == nil then table.insert(order, c) end
@@ -581,9 +600,9 @@ function RunLayer.menu(cwd: string, now: number, window: string?, narrow: boolea
 		-- A run's Open never shows without its Stop; the page row takes one.
 		if cut and #out + (if r.url ~= nil then 2 else 1) >= RunLayer.MENU_ROWS then break end
 		if r.url ~= nil then
-			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "open"), label = "Open " .. clip(r.label), icon = "globe", detail = r.url })
+			table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.id, "open"), label = "Open " .. clip(r.label), icon = "globe", detail = r.url })
 		end
-		table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.key, "stop"), label = "Stop " .. clip(r.label), icon = "stop", detail = r.cmd })
+		table.insert(out, { id = LayerAct.menu_id(RunLayer.ID, cwd, r.id, "stop"), label = "Stop " .. clip(r.label), icon = "stop", detail = r.cmd })
 	end
 	if cut then
 		table.insert(out, { id = "page-runs=" .. project, label = "All runs…", icon = "chev" })
@@ -667,7 +686,7 @@ local function pin_op(op: string, cwd: string, key: string, on: boolean?, hooks:
 	if require("./folder_move").fenced(cwd) then return end
 	local before: string? = nil
 	if op == "up" then
-		local list = pins()[cwd] or {}
+		local list = pins(cwd) or {}
 		local i = table.find(list, key)
 		if i == nil or i == 1 then return end
 		before = list[i - 1]
@@ -683,9 +702,8 @@ local function command(cwd: string, key: string): Cmd?
 	return nil
 end
 
--- A Run action (lib/layer_act.luau): `item` is the line's key (a run's or
--- `more:` and a command's), `a.key` names a folder button's command
--- (`run:<key>`).
+-- A Run action names either a command (the row, menu or expanded list)
+-- or one run by id. A stale Stop or Close must never hit its replacement.
 function RunLayer.act(a: C.LayerAction, cwd: string?, item: string?, hooks: Hooks)
 	local kind = a.kind
 	if kind == "stop-all" then
@@ -709,26 +727,20 @@ function RunLayer.act(a: C.LayerAction, cwd: string?, item: string?, hooks: Hook
 		pin_op("pin", cwd, key, kind == "pin", hooks)
 		return
 	end
-	if kind == "run" then
-		-- Only a run line promises the old command. The row, menu and
-		-- expanded list all name the current command, even with the same key.
-		local c: (Run | Cmd)?
-		if a.key ~= nil and string.sub(a.key, 1, 6) == "retry:" then
-			local r = run_of(cwd, key, hooks.window)
-			if r == nil or r.id ~= string.sub(a.key, 7) then return end
-			c = r
-		else
-			c = command(cwd, key)
-			if c == nil then return end
+	local r: Run? = nil
+	if kind ~= "run" or a.key == "retry" then
+		for _, run in state.runs do
+			if run.id == key and run.cwd == cwd and run.window == hooks.window then r = run; break end
 		end
-		hooks.send({ op = "run", cwd = cwd, key = c.key, label = c.label, cmd = c.cmd })
-		return
+		if r == nil then return end
 	end
-	local r = run_of(cwd, key, hooks.window)
-	if r ~= nil and kind == "open" then
-		if r.url ~= nil then hooks.open(r.url) end
+	if kind == "run" then
+		local c = r or command(cwd, key)
+		if c ~= nil then hooks.send({ op = "run", cwd = cwd, key = c.key, label = c.label, cmd = c.cmd }) end
+	elseif r ~= nil and kind == "open" then
+		if live(r) and r.url ~= nil then hooks.open(r.url) end
 	elseif r ~= nil and (kind == "stop" or kind == "log" or kind == "hide" or kind == "close") then
-		hooks.send({ op = kind, run = r.id })
+		if kind ~= "stop" or live(r) then hooks.send({ op = kind, run = r.id }) end
 	end
 end
 
@@ -754,7 +766,7 @@ function RunLayer.page_card(cwd: string, h: any): any
 	local LayerAct = require("./layer_act")
 	local canon = require("./probe").canon
 	local cmds, known = RunLayer.commands(cwd)
-	local mine = pins()[cwd] or {}
+	local mine = pins(cwd) or {}
 	local shown = RunLayer.shown(cmds, mine)
 	local order: { Cmd } = table.clone(shown)
 	for _, c in cmds do
@@ -774,8 +786,8 @@ function RunLayer.page_card(cwd: string, h: any): any
 		if canon(r.cwd) ~= canon(cwd) then hint ..= "  ·  in " .. r.cwd end
 		local right: { any } = {}
 		-- The menu's own acts, so a tap here and a pick there do the same.
-		if r.url ~= nil then table.insert(right, h.button("open", "Open", LayerAct.menu_id(RunLayer.ID, r.cwd, r.key, "open"), nil, "globe")) end
-		table.insert(right, h.button("stop", "Stop", LayerAct.menu_id(RunLayer.ID, r.cwd, r.key, "stop"), nil, "stop"))
+		if r.url ~= nil then table.insert(right, h.button("open", "Open", LayerAct.menu_id(RunLayer.ID, r.cwd, r.id, "open"), nil, "globe")) end
+		table.insert(right, h.button("stop", "Stop", LayerAct.menu_id(RunLayer.ID, r.cwd, r.id, "stop"), nil, "stop"))
 		-- Keyed by the run: a press on Stop never lands on the run that takes
 		-- the row of one that just ended.
 		table.insert(rows, h.setting("run-" .. string.gsub(r.id, "%W", "_"), r.label, hint, right))

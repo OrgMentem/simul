@@ -146,6 +146,10 @@ function Remote.new(api: any): any
 		return now - skew(host) + RemoteClock.MOVE_S
 	end
 
+	local function live(held: Session?): boolean
+		return held ~= nil and held.live == true and os.time() - held.live_at < Feed.LIVE_S
+	end
+
 	local function new_host(): Host
 		local host = { windows = {}, sessions = {}, observed = {}, retired = {}, clock = RemoteClock.new(), read = nil } :: any
 		host.reader = Feed.new({
@@ -171,11 +175,9 @@ function Remote.new(api: any): any
 				local out: { string } = {}
 				for _, held in host.sessions do
 					local pid = string.match(held.cursor, "^(%d+):")
-					if pid ~= nil and wanted[pid] then
-						if held.live == nil or os.time() - held.live_at >= Feed.LIVE_S then
-							return done({ status = 2, stdout = "", stderr = "" })
-						end
-						if held.live then table.insert(out, pid) end
+					if pid ~= nil and wanted[pid] and live(held) then
+						table.insert(out, pid)
+						wanted[pid] = nil
 					end
 				end
 				done({ status = if #out > 0 then 0 else 1, stdout = table.concat(out, "\n"), stderr = "" })
@@ -238,7 +240,9 @@ function Remote.new(api: any): any
 		for key, host in hosts do
 			host.reader:poll(paths[key] or {}, host_now(host, now), function(path: string): boolean
 				local held = host.sessions[Feed.session_id(path) or ""]
-				return held ~= nil and held.live ~= nil and os.time() - held.live_at < Feed.LIVE_S
+				-- A negative result gates read directly. Do not cache it for
+				-- another minute when the service can answer sooner.
+				return live(held)
 			end)
 			local read = host.read
 			if read ~= nil and api.now() >= read.deadline then
@@ -254,7 +258,10 @@ function Remote.new(api: any): any
 	-- host's transcript.
 	function self.read(row: Row, now: number): (any, string?)
 		local host = hosts[row.host]
-		if host == nil or host.sessions[row.session] == nil or math.abs(skew(host)) > Remote.SKEW_S then return nil, nil end
+		if host == nil or math.abs(skew(host)) > Remote.SKEW_S then return nil, nil end
+		-- The reader checks once a minute. A newer negative process check
+		-- from the service supersedes its cached positive one immediately.
+		if not live(host.sessions[row.session]) then return nil, nil end
 		local value, key = host.reader:read(row.path, host_now(host, now))
 		if value == nil then return nil, nil end
 		Far.compacted[row.pane] = value.compacted
@@ -269,6 +276,17 @@ function Remote.new(api: any): any
 		end
 		if by ~= 0 then
 			if type(value.written_at) == "number" then out.written_at = value.written_at + by end
+			-- Feed.settle compares the run with a receipt; Idle.at compares
+			-- a settings change with the start of the local idle spell.
+			if value.run.started_at ~= nil or value.run.ended_at ~= nil then
+				out.run = Kv.shallow(value.run)
+				if value.run.started_at ~= nil then out.run.started_at += by end
+				if value.run.ended_at ~= nil then out.run.ended_at += by end
+			end
+			if value.idle_compaction ~= nil and value.idle_compaction.changed_at ~= nil then
+				out.idle_compaction = Kv.shallow(value.idle_compaction)
+				out.idle_compaction.changed_at += by
+			end
 			if type(value.cache) == "table" then
 				out.cache = Kv.shallow(value.cache)
 				out.cache.at = value.cache.at + by
@@ -416,7 +434,7 @@ function Remote.new(api: any): any
 		end
 		if data.op == "remote_read_done" then
 			local read = if host ~= nil then host.read else nil
-			if host ~= nil and read ~= nil and read.token == data.token then
+			if host ~= nil and read ~= nil and read.token == data.token and read.window == window then
 				host.read = nil
 				local result = data.result
 				local good = type(result) == "table" and type(result.stdout) == "string" and #result.stdout <= Service.READ_BYTES and type(result.status) == "number"
@@ -435,7 +453,14 @@ function Remote.new(api: any): any
 			if pane ~= nil and type(file) == "string" and #file <= 4096 and Feed.session_id(file) ~= nil then panes[pane] = file end
 		end
 		local name = window
-		if data.up == false then Far.refuse(name, owns) end
+		if data.up == false then
+			Far.refuse(name, owns)
+		elseif Far.waits(name, owns) then
+			Far.refuse(name, function(pane: number, session: string): boolean
+				local file = panes[pane]
+				return owns(pane, session) and (file == nil or Feed.session_id(file) ~= session)
+			end)
+		end
 		host.windows[name] = if next(panes) ~= nil then { at = api.now(), panes = panes } else nil
 		local wanted = wanted_of(host)
 		take(host, wanted, data.answer, now)

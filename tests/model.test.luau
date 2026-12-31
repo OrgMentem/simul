@@ -452,6 +452,18 @@ do
 	local load = Model.read_pause({ schema = C.SCHEMA, gen = "g1", hook = "load", paused_until = late + 5, at = late })
 	check("revive: a load pause holds revive_gap_s from when it was stored", load ~= nil and Model.revive_hold(load) == late + T.revive_gap_s)
 	check("revive: no pause holds nothing", Model.revive_hold(nil) == 0)
+	local first = assert(Model.pause_after(nil, "g1", "load", late, 5000))
+	local timer = Model.pause_after(first, "g2", "timer", late + 10, 300000)
+	check("revive: a longer timer pause in a new window half cannot shorten the load hold",
+		timer == nil and Model.revive_next(list, watched, nil, late + 341, Model.revive_hold(Model.read_pause(first))) == nil)
+	local later = late + T.revive_gap_s - T.pause_grace_s - 1
+	local extended = Model.pause_after(first, "g2", "await", later, 1001)
+	check("revive: a pause can extend the load hold by its grace alone",
+		extended ~= nil and Model.revive_hold(Model.read_pause(extended)) == late + T.revive_gap_s + 1)
+	local shorter = assert(Model.pause_after(nil, "g1", "timer", late, 300000))
+	local longer = Model.pause_after(shorter, "g1", "load", late + 1, 5000)
+	check("revive: a short load pause after a longer timer pause still holds off the reload",
+		longer ~= nil and Model.revive_hold(longer) == late + 1 + T.revive_gap_s)
 	check(
 		"revive: pause values are checked",
 		Model.read_pause({ schema = C.SCHEMA, hook = "timer", paused_until = "5", at = 1 }) == nil

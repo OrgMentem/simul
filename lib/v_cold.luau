@@ -210,12 +210,17 @@ local function full_fits(f: Cold.Facts): boolean
 	return false
 end
 
+-- A fork can keep the same summary id in a different session on this pane.
+local function same_summary(saved: any, session: string?, id: string?): boolean
+	return saved ~= nil and id ~= nil and saved.session == session and saved.summary == id
+end
+
 -- What a send held to ask recommends at these facts: by cost and room while
 -- the full context is cached (Cold.decide_warm; not once a restore of this
 -- summary went unconfirmed), else the judge's verdict or the plain rule.
 local function recommend(s: any, pane: number, f: Cold.Facts, pending: any): Cold.Decision
 	local summary = f.summary :: Cold.Compaction
-	local warm = if s.full_failed[pane] ~= summary.id then Cold.decide_warm(f, pending.text, V.calls(pane)) else nil
+	local warm = if not same_summary(s.full_failed[pane], pending.session, summary.id) then Cold.decide_warm(f, pending.text, V.calls(pane)) else nil
 	local decision = warm or pending.judged or Cold.decide(summary, pending.text, nil)
 	if pending.lapsed then
 		decision = table.clone(decision)
@@ -400,9 +405,12 @@ end
 
 -- The plan picked in the drawer for the next send on this summary, or nil
 -- (a plan for another summary goes).
-local function plan_of(s: any, pane: number, f: Cold.Facts): any?
-	local pl = s.plan[pane]
-	if pl ~= nil and (f.summary == nil or pl.summary ~= (f.summary :: Cold.Compaction).id) then s.plan[pane] = nil; return nil end
+local function plan_of(s: any, agent: any, f: Cold.Facts): any?
+	local pl = s.plan[agent.pane]
+	if pl ~= nil and not same_summary(pl, agent.omp_session, if f.summary then f.summary.id else nil) then
+		s.plan[agent.pane] = nil
+		return nil
+	end
 	return pl
 end
 -- Runs a plan for a held message, in order: the step, then the message. A
@@ -430,7 +438,7 @@ local function run_plan(roster: any, pane: number, pending: any, plan: any)
 			command(roster, pane, Cold.UNCOMPACT_FULL, pending.command, live, function(a: any): boolean
 				return restored(a, pending.session, pending.compaction) ~= nil
 			end, function() deliver(roster, pane, pending) end, function()
-				s.full_failed[pane] = pending.compaction
+				s.full_failed[pane] = { session = pending.session, summary = pending.compaction }
 				fail()
 			end, nil, "Full context not confirmed; the message stays in the field")
 		elseif plan.cmd ~= nil then
@@ -554,7 +562,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	end
 	if f == nil or f.summary == nil or agent.omp_session == nil or agent.session_file == nil then return false end
 	-- A plan picked in the drawer runs now, with no question.
-	local plan = plan_of(s, pane, f)
+	local plan = plan_of(s, agent, f)
 	-- Ask again if the model cannot fit the full context or the price rose.
 	local lapsed: string? = nil
 	if plan ~= nil and plan.way == "full" and not full_fits(f) then
@@ -580,7 +588,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 	-- "Never" follows it. Once a restore of this summary went unconfirmed, a
 	-- retry takes the ordinary path: the restore's own resend would wait on a
 	-- confirmation.
-	local warm = if s.full_failed[pane] ~= (f.summary :: Cold.Compaction).id then Cold.decide_warm(f, text, V.calls(pane)) else nil
+	local warm = if not same_summary(s.full_failed[pane], agent.omp_session, f.summary.id) then Cold.decide_warm(f, text, V.calls(pane)) else nil
 	if lapsed or warm ~= nil then
 		local summary = f.summary :: Cold.Compaction
 		pending = { text = text, session = agent.omp_session, compaction = summary.id, send = send, command = run,
@@ -610,7 +618,7 @@ function V.hold(roster: any, agent: any, text: string, send: (string) -> (), run
 			end, function()
 				deliver(roster, pane, pending)
 			end, function()
-				s.full_failed[pane] = summary.id
+				s.full_failed[pane] = { session = pending.session, summary = summary.id }
 				if s.held[pane] == pending then
 					stop(roster, pane)
 					redraw(roster)
@@ -751,7 +759,7 @@ function V.line(ctx: any, agent: any): any
 		end
 		-- The plan picked in the sheet takes the note's words (the side and
 		-- colour stay): "on send: snapcompact".
-		local plan = if ctx.ui ~= nil then plan_of(view_state(ctx), agent.pane, f) else nil
+		local plan = if ctx.ui ~= nil then plan_of(view_state(ctx), agent, f) else nil
 		if plan ~= nil then
 			node.p.total = "on send: " .. (if plan.way == "keep" then "keep summary" elseif plan.way == "snap" then "snapcompact" elseif plan.way == "full" then "full context" else plan.way)
 		end
@@ -876,6 +884,7 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		if f.summary == nil then
 			-- A cold card without the summary: the pick waits for the send
 			-- (V.hold); `default` is omp's own step, which needs no pick.
+			s.plan[pane] = nil
 			s.choice[pane] = if way ~= "default" and CHOICE[way] ~= nil then { way = way, session = agent.omp_session } else nil
 			return true
 		end
@@ -883,7 +892,10 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		-- A send still waiting for the judge gives way to the plan: its message
 		-- goes back to the field, to be sent with the plan.
 		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane, "you picked a step") end
-		s.plan[pane] = plan_for(f, way, (s.prices[pane] or {})[way])
+		s.choice[pane] = nil
+		local plan = plan_for(f, way, (s.prices[pane] or {})[way])
+		plan.session = agent.omp_session
+		s.plan[pane] = plan
 		s.pop[pane] = nil
 	elseif act == "cold-set" then
 		local name, choice = string.match(value or "", "^(%a+):(.+)$")
@@ -904,7 +916,7 @@ end
 function V.choice(ui: any, agent: any): string?
 	local s = state(ui)
 	local plan = s.plan[agent.pane]
-	if plan ~= nil and (agent.compaction == nil or agent.compaction.id ~= plan.summary) then plan = nil end
+	if not same_summary(plan, agent.omp_session, if agent.compaction then agent.compaction.id else nil) then plan = nil end
 	if plan == nil then
 		local pick = s.choice[agent.pane]
 		if pick ~= nil and pick.session == agent.omp_session then plan = pick end
@@ -925,8 +937,8 @@ end
 
 -- Whether a restore of this summary went unconfirmed: then neither the send
 -- nor the sheet weighs the full context again.
-function V.restore_failed(ui: any, pane: number, summary: string?): boolean
-	return summary ~= nil and state(ui).full_failed[pane] == summary
+function V.restore_failed(ui: any, agent: any, summary: string): boolean
+	return same_summary(state(ui).full_failed[agent.pane], agent.omp_session, summary)
 end
 
 -- The recommendation for a send Simul holds to ask (Cold.offer's

@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, test } from "bun:test";
 import { fixture, json, read, skill, write } from "./kit-engine-fixture";
-import { layout } from "./kit-folder-fixture";
+import { adopt, layout } from "./kit-folder-fixture";
 import { sourceFixture, type SourceDraft } from "./kit-source-fixture";
 import { fileURLToPath } from "node:url";
 
@@ -177,6 +177,107 @@ test("Undo distinguishes a renamed sphere from two spheres with the same name", 
 	} finally { f.close(); }
 });
 
+test("Undo of Create checks the whole row and its ID before moving the projects folder", () => {
+	const f = fixture();
+	try {
+		const destination = f.rel("clients");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination, createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const applied = read(f.policy), inode = fs.statSync(destination).ino;
+		const check = (bytes: string, reason: RegExp) => {
+			write(f.policy, bytes);
+			f.refuse(["undo", draft.id, "--yes"], reason);
+			expect(read(f.policy)).toBe(bytes);
+			expect(fs.statSync(destination).ino).toBe(inode);
+			expect(f.ok(["recover", draft.id]).undo).toBeNull();
+		};
+		const raw = JSON.parse(applied), created = raw.spheres.at(-1);
+		created.name = "renamed";
+		check(JSON.stringify(raw), /sphere is missing or has a new name: clients/);
+		created.name = raw.spheres[0].name = "clients";
+		check(JSON.stringify(raw), /sphere is not unique: clients/);
+		raw.spheres[0].name = "a";
+		raw.spheres[0].template_id = created.template_id;
+		check(JSON.stringify(raw), /does not match this Create/);
+		check(applied.replace("{", '{ "note": 1, "note": 2,'), /is there twice/);
+	} finally { f.close(); }
+});
+
+test.each(["current", "legacy"])("A %s Undo cannot take a bundle from a replacement sphere with the same name", version => {
+	const f = fixture();
+	try {
+		skill(f.a, "shared-notes");
+		const create = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients") });
+		f.ok(["apply", create.id, create.effect, "--yes"]);
+		const attach = f.plan({ op: "attach-bundle", destination: f.a, spheres: ["clients"] });
+		f.apply(attach);
+		if (version === "legacy") {
+			const file = f.rel("state/simul/kit-journal", `${attach.id}.json`), receipt = JSON.parse(read(file));
+			delete receipt.inverse[0].policyGuard.sphereIds;
+			json(file, receipt);
+		}
+		const raw = JSON.parse(read(f.policy));
+		delete raw.spheres.at(-1).template_id;
+		json(f.policy, raw);
+		const saved = read(f.policy);
+		expect(history(f).find(row => row.id === attach.id)?.blocked).toBe("changed");
+		f.refuse(["undo", attach.id, "--yes"], /sphere clients.*ID/);
+		expect(read(f.policy)).toBe(saved);
+	} finally { f.close(); }
+});
+
+test.each(["intent:0", "prepared:0"])("Undo of Create keeps earlier choices and never claims a new choice after %s", point => {
+	const f = fixture();
+	try {
+		const initial = JSON.parse(read(f.policy));
+		initial.editors = { simul: { last: "b", source_skill_denies: { shared: { a: ["kept"], clients: ["old"] } } } };
+		json(f.policy, initial);
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients") });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const raw = JSON.parse(read(f.policy)), editor = raw.editors.simul;
+		editor.last = "clients";
+		editor.source_skill_denies.shared.clients = ["new"];
+		editor.source_skill_denies.own = { clients: ["one"] };
+		json(f.policy, raw);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, point).crash).toBe("SIGKILL");
+		editor["pattern-kept:clients"] = true;
+		editor.source_skill_denies.shared.a.push("later");
+		json(f.policy, raw);
+		const saved = read(f.policy);
+		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
+		expect(read(f.policy)).toBe(saved);
+		delete editor["pattern-kept:clients"];
+		editor["pattern-kept:a"] = true;
+		json(f.policy, raw);
+		expect(f.cli(["recover", draft.id, "finish", "--yes"], undefined, "effect:0").crash).toBe("SIGKILL");
+		const restored = JSON.parse(read(f.policy));
+		expect(restored.editors.simul).toEqual({ last: "b", "pattern-kept:a": true,
+			source_skill_denies: { shared: { a: ["kept", "later"], clients: ["old"] } } });
+		restored.editors.simul.source_skill_denies.other = { clients: ["after publication"] };
+		json(f.policy, restored);
+		const later = read(f.policy);
+		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
+		expect(read(f.policy)).toBe(later);
+	} finally { f.close(); }
+});
+
+test("Undo of Move to Kit accepts a rename that left the old pattern note in place", () => {
+	const f = layout();
+	try {
+		const raw = JSON.parse(read(f.policy));
+		raw.editors = { simul: { "pattern-kept:a": true, "pattern-kept:b": true } };
+		json(f.policy, raw);
+		const draft = adopt(f), before = JSON.parse(read(f.policy));
+		f.applyPlan(draft);
+		const renamed = JSON.parse(read(f.policy));
+		before.spheres[0].name = renamed.spheres[0].name = renamed.editors.simul.adopted_bundles.a.sphere = "renamed";
+		json(f.policy, renamed);
+		f.undo(draft);
+		expect(JSON.parse(read(f.policy))).toEqual(before);
+		expect(fs.realpathSync(f.file)).toBe(f.file);
+	} finally { f.close(); }
+});
+
 test("A later change to the same file blocks the older Undo and nothing changes", () => {
 	const f = fixture();
 	try {
@@ -195,6 +296,64 @@ test("A later change to the same file blocks the older Undo and nothing changes"
 		expect(history(f)[0].blocked).toBeUndefined();
 		f.undo(older);
 		expect(read(file)).toContain("A short description");
+	} finally { f.close(); }
+});
+
+test("A renamed or duplicated holder of a deny is a sphere conflict, not a change to the list", () => {
+	const f = fixture();
+	try {
+		const draft = deny(f, skill(f.a, "first"), "a");
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[0].name = "renamed";
+		json(f.policy, raw);
+		f.refuse(["undo", draft.id, "--yes"], /sphere is missing or has a new name: a/);
+		raw.spheres[0].name = raw.spheres[1].name = "a";
+		json(f.policy, raw);
+		const edited = read(f.policy);
+		f.refuse(["undo", draft.id, "--yes"], /sphere is not unique: a/);
+		expect(read(f.policy)).toBe(edited);
+	} finally { f.close(); }
+});
+
+test("Undo of Create leaves an ambiguous parent ID and both spheres alone", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "new-sphere", template: "a", name: "clients", destination: f.rel("clients") });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const raw = JSON.parse(read(f.policy));
+		raw.spheres[1].template_id = raw.spheres[0].template_id;
+		json(f.policy, raw);
+		const edited = read(f.policy);
+		f.refuse(["undo", draft.id, "--yes"], /sphere a.*unique ID/);
+		expect(read(f.policy)).toBe(edited);
+	} finally { f.close(); }
+});
+
+test("An old receipt without the pre-Create file cannot prove which choices to remove", () => {
+	const f = fixture();
+	try {
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: f.rel("clients") });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const journal = f.rel("state/simul/kit-journal", `${draft.id}.json`), saved = JSON.parse(read(journal));
+		delete saved.inverse.find((step: { type: string }) => step.type === "patch").exact;
+		json(journal, saved);
+		const raw = JSON.parse(read(f.policy));
+		raw.editors.simul["pattern-kept:clients"] = true;
+		json(f.policy, raw);
+		const edited = read(f.policy);
+		f.refuse(["undo", draft.id, "--yes"], /cannot prove which sphere/);
+		expect(read(f.policy)).toBe(edited);
+	} finally { f.close(); }
+});
+
+test("Undo of a deny gives back the original spheres file bytes when nothing else changed", () => {
+	const f = fixture();
+	try {
+		const compact = JSON.stringify(JSON.parse(read(f.policy)));
+		write(f.policy, compact);
+		const draft = deny(f, skill(f.a, "first"), "a");
+		f.undo(draft);
+		expect(read(f.policy)).toBe(compact);
 	} finally { f.close(); }
 });
 

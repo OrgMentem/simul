@@ -26,7 +26,9 @@ export function document(text: string, format: Format): { data: Raw; render: () 
 		return format === "policy" ? doc : { data: doc.data, render: () => `\uFEFF${doc.render()}` };
 	}
 	if (format === "mcp") {
-		const original: unknown = Bun.JSONC.parse(text);
+		let original: unknown;
+		try { original = Bun.JSONC.parse(text); }
+		catch { refuse("The MCP configuration is not valid JSONC", "Open in editor"); }
 		if (!isMap(original)) refuse("Expected a JSON object");
 		const data = structuredClone(original);
 		return { data, render: () => renderMcp(text, original, data) };
@@ -34,9 +36,9 @@ export function document(text: string, format: Format): { data: Raw; render: () 
 	if (format !== "markdown" && format !== "rule") {
 		let data: unknown;
 		try { data = parseWriterJson(text); }
-		catch (error) {
+		catch {
 			if (format === "json") refuse("The source record or skills CLI lock is not valid JSON");
-			throw error;
+			refuse("The spheres file is not valid JSON", "Open in editor");
 		}
 		if (!isMap(data)) refuse("Expected a JSON object");
 		return { data, render: () => `${JSON.stringify(data, null, 2)}\n` };
@@ -81,10 +83,8 @@ function location(data: Raw, keys: Key[], make?: number[]): [Raw | undefined, st
 			}
 			current = current[part];
 		} else {
-			const hits: unknown[] = Array.isArray(current) ? current.filter(entry => isMap(entry) && entry.name === part.sphere) : [];
-			if (!hits.length) refuse(`The sphere is missing or has a new name: ${part.sphere}`);
-			if (hits.length > 1) refuse(`The sphere is not unique: ${part.sphere}`);
-			current = hits[0];
+			const { rows, index } = sphereRow(current, part.sphere);
+			current = rows[index];
 		}
 	}
 	if (!isMap(current)) refuse("The field location is invalid");
@@ -114,12 +114,17 @@ export function compare(a: Value, b: Value) {
 	return a.present === b.present && (!a.present || JSON.stringify(a.value) === JSON.stringify(b.value) || equal(a.value, b.value));
 }
 export const showKey = (keys: Key[]) => keys.map(key => typeof key === "string" ? key : key.sphere).join(" / ");
-function sphereRow(field: Value, name: string) {
-	if (!Array.isArray(field.value)) refuse("Expected an array of spheres");
-	const rows = field.value;
-	const index = rows.findIndex(row => isMap(row) && row.name === name);
-	if (index >= 0 && rows.findIndex((row, i) => i > index && isMap(row) && row.name === name) >= 0)
-		refuse(`The sphere is not unique: ${name}`);
+/** Only an insertion or the published side of a removal can match an absent row. */
+export function sphereRow(rows: unknown, name: string, optional = false) {
+	if (!Array.isArray(rows)) refuse("Expected an array of spheres");
+	let index = -1;
+	for (let i = 0; i < rows.length; i++) {
+		const row = rows[i];
+		if (!isMap(row) || row.name !== name) continue;
+		if (index >= 0) refuse(`The sphere is not unique: ${name}`);
+		index = i;
+	}
+	if (index < 0 && !optional) refuse(`The sphere is missing or has a new name: ${name}`);
 	return { rows, index };
 }
 export function patch(data: Raw, edits: Edit[], file: string): "before" | "after" {
@@ -127,7 +132,7 @@ export function patch(data: Raw, edits: Edit[], file: string): "before" | "after
 	for (const edit of edits) {
 		const field = get(data, edit.keys);
 		if (edit.member !== undefined && field.present && !Array.isArray(field.value)) refuse(`Expected a list in ${showKey(edit.keys)}`);
-		const row = edit.sphere === undefined ? undefined : sphereRow(field, edit.sphere);
+		const row = edit.sphere === undefined ? undefined : sphereRow(field.value, edit.sphere, true);
 		const current = row ? row.index >= 0 ? value(row.rows[row.index]) : { present: false }
 			: edit.member === undefined ? field : value(Array.isArray(field.value) && field.value.includes(edit.member));
 		if (compare(current, edit.before)) before++;
@@ -138,7 +143,7 @@ export function patch(data: Raw, edits: Edit[], file: string): "before" | "after
 	if (after) return "after";
 	for (const edit of edits) {
 		if (edit.sphere !== undefined) {
-			const { rows, index } = sphereRow(get(data, edit.keys), edit.sphere);
+			const { rows, index } = sphereRow(get(data, edit.keys).value, edit.sphere, true);
 			if (index >= 0) rows.splice(index, 1);
 			if (edit.after.present) rows.splice(edit.position ?? rows.length, 0, edit.after.value);
 			continue;

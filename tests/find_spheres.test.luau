@@ -52,4 +52,17 @@ look(true, "", 0)
 FindSpheres.toggle(ui, "", true)
 check("a tap that ends the cursor over an empty field folds them", look(true, "", 10) == true and drawn() == "folding")
 
+ui = {}
+look(true, "one", 0)
+FindSpheres.toggle(ui, "two")
+look(true, "two", 10)
+check("an edit before a tap does not cancel the tap when both share a render", drawn() == "shown")
+FindSpheres.toggle(ui, "two")
+FindSpheres.toggle(ui, "two")
+check("two taps before the next render cancel each other", not look(true, "two", 20) and drawn() == "shown")
+ui = {}
+FindSpheres.toggle(ui, "one")
+look(true, "two", 30)
+check("an edit after a tap wins even before the first render", drawn() == "none")
+
 T.done()

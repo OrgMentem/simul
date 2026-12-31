@@ -6,6 +6,15 @@ cd "$(dirname "$0")/.."
 dir=$(mktemp -d)
 trap 'rm -rf "$dir"' EXIT
 tools/remote-package "$dir/out" >/dev/null
+# A read-only release still produces an executable installer with its file list.
+mkdir -p "$dir/release/tools"
+ln -s "$PWD"/{lib,omp,plugin.toml} "$dir/release/"
+ln -s "$PWD"/tools/{remote-package,omp-agent-dir.sh,spheres-write.sh} "$dir/release/tools/"
+cp tools/remote-setup.sh "$dir/release/tools/"
+chmod 0555 "$dir/release/tools/remote-setup.sh"
+"$dir/release/tools/remote-package" "$dir/readonly" >/dev/null
+[ -x "$dir/readonly/install.sh" ] && cmp "$dir/out/install.sh" "$dir/readonly/install.sh" ||
+	{ echo 'FAIL read-only release did not produce the same executable installer'; exit 1; }
 if tools/remote-package "$dir/out" >/dev/null 2>&1; then echo 'FAIL it replaced a folder'; exit 1; fi
 version=$(grep '^version = ' plugin.toml)
 grep -qx "$version" "$dir/out/plugin.toml" || { echo 'FAIL another version'; exit 1; }

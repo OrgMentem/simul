@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { randomUUID } from "node:crypto";
 import { dlopen } from "bun:ffi";
 import { executionId, processStart, stateDir, statusMove } from "./apply";
+import { canonicalPath } from "../anchors";
 import { home, lstat, syncFile } from "./common";
 
 const kernel = dlopen(process.platform === "darwin" ? "/usr/lib/libSystem.B.dylib" : "libc.so.6", {
@@ -38,6 +39,7 @@ interface Record {
 	from?: string;
 	to?: string;
 	dispatched?: boolean;
+	plan?: { id: string; from: string; to: string };
 	disk?: { outcome: string };
 	agents?: Agent[];
 	failed?: { id: string; kind?: string; why?: string }[];
@@ -86,8 +88,14 @@ function allowed(active: Record, { journal, resume, live } = statusMove(active.i
 	const outcome = active.disk?.outcome;
 	if (live || resume.state !== "allowed" || (outcome !== "success" && outcome !== "refused")) return false;
 	if (!journal) return outcome === "refused" && !active.dispatched;
-	return journal.outcome === outcome && ((outcome === "refused" && journal.refused === "never_launched")
-		|| active.from === journal.from && active.to === journal.to);
+	if (journal.outcome !== outcome) return false;
+	if (outcome === "refused" && journal.refused === "never_launched") return true;
+	// A sheet can spell /private/tmp as /tmp. Only the approved plan can vouch for a different spelling.
+	const plan = active.plan;
+	if (plan && (plan.id !== journal.id || plan.from !== journal.from || plan.to !== journal.to)) return false;
+	const matches = (shown: string | undefined, physical: string | null) =>
+		shown === physical || Boolean(plan && shown && canonicalPath(shown) === physical);
+	return matches(active.from, journal.from) && matches(active.to, journal.to);
 }
 
 function retryResume(active: Record | null, file: string, terminal: string, id: string, input: string) {

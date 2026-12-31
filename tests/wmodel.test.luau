@@ -119,6 +119,15 @@ do
 	check("publishing an earlier idle feed again is not confirmation", after_work(NOW + 2, "omp", { state = "idle", updated_at = NOW - 1 }).guess_turn == nil)
 	check("a new idle read can confirm the same answer after compaction", after_work(NOW + 2, "omp", { state = "idle", updated_at = NOW + 2 }).guess_turn == "old")
 	check("another program in the pane ends omp's hints", after_work(NOW + 2, "codex").guess_turn == "")
+	for _, skew in { -20, 20 } do
+		local function hint(updated: number): string?
+			local a = finished(1, NOW, { omp_session = "s", from_at = NOW - 2, remote = { host = "server", state = "ready" } })
+			local facts = tf({ turn = "old", turn_at = NOW - 100, omp_session = "s", remote = { skew = skew },
+				feed = { state = "idle", updated_at = updated, remote = true } })
+			return find(build({ a }, { facts }, nil, NOW + 3), 1).guess_turn
+		end
+		check("a remote feed confirms the hint only after the finish (" .. skew .. ")", hint(NOW) == nil and hint(NOW + 1) == "old")
+	end
 	local before = { ["1"] = { state = "idle", at = NOW - 100, seen = NOW - 1 } }
 	local reloaded = simul.since(simul.finish(before, 1, "done", NOW))["1"]
 	local missed = mk(1, "idle", reloaded.at, { omp_session = "s", guess_after = reloaded.guess_after })
@@ -150,6 +159,19 @@ do
 	check("a remote agent's row names its host", row ~= nil and row.remote ~= nil and row.remote.host == "server" and row.remote.state == "offline")
 	check("a local one's does not", find(list, 2).remote == nil)
 	check("a change of the host's state is a new list", WModel.key(list) ~= WModel.key(away("ready")))
+end
+
+-- Two waits can have the same displayed age after a transcript correction.
+do
+	local function waiting(start: number): C.List
+		local shown = simul.state_began(start, nil, "waiting_input", NOW - 100)
+		return build({ mk(1, "waiting_input", shown, { wait_since = start }) })
+	end
+	local list = waiting(NOW - 10)
+	local read = assert(require("../lib/model").read(list))
+	local row = find(read, 1)
+	check("a corrected waiting age keeps the tracked wait on the roster", row.since == NOW - 100 and row.wait_since == NOW - 10)
+	check("a new wait with the same displayed age publishes a new list", WModel.key(list) ~= WModel.key(waiting(NOW - 5)))
 end
 
 -- What a restart stops: from the feed to the row the roster reads.
@@ -358,6 +380,23 @@ do
 		and asleep.effort_configured == "auto" and asleep.context_tokens == 12000 and asleep.context_window == 200000 and asleep.compact_server == true)
 	check("a hibernated agent keeps its context meter from what it last ran on", asleep.context == 0.06 and asleep.context_total == "200K")
 	check("an awake one without its feed shows none", awake.current_model == nil and awake.effort_configured == nil and awake.context_tokens == nil)
+end
+
+-- An agent that will not compact on a cold send must not borrow another
+-- agent's step just because the feed lacks the count or plan.
+do
+	local function cold(enabled: boolean, plan: any, tokens: number?): { string }?
+		local feed = { updated_at = NOW, turn = {}, model = "a/m",
+			context = if tokens ~= nil then { tokens = tokens, window = 1000000 } else nil,
+			idle_compaction = { enabled = enabled, threshold = 200000, timeout_s = 60, plan = plan } }
+		return find(build({ mk(8, "idle", NOW - 100, { program = "omp" }) }, { [8] = tf({ feed = feed }) }), 8).cold_plan
+	end
+	local plan = { timer = {}, cold = { "shake" }, persistent = true }
+	check("no cold step survives a missing token count", #assert(cold(false, nil)) == 0 and #assert(cold(true, plan)) == 0)
+	check("a known count below threshold rules out a missing step", #assert(cold(true, nil, 199999)) == 0)
+	plan.persistent = false
+	check("the sheet can still estimate an unknown count, and the threshold is inclusive",
+		cold(true, plan) == nil and assert(cold(true, plan, 200000))[1] == "shake")
 end
 
 -- The window's idle-compaction setting comes from an omp of this machine.
@@ -753,6 +792,12 @@ do
 	end
 	check("auto dismiss: a classified report goes (no confidence is read)", due(ended(), done()) and due(ended(), { kind = "done", source = "classifier", confidence = 0.1 }))
 	check("auto dismiss: nothing goes with the setting off", not due(ended(), done(), nil, false))
+	local newer = ended()
+	local old = tf({ turn_at = since - 10, turn_started = since - 5, reason = done() })
+	local turns: C.Turns = { schema = C.SCHEMA, at = NOW, panes = { ["1"] = old } }
+	local waiting = build({ newer }, { [1] = old })
+	check("a new prompt in the same working spell outranks the old report", reason_of(waiting, 1).kind == "finished"
+		and newer.queue_kind == "finished" and #WModel.auto_dismissals({ newer }, turns, true) == 0)
 	check("auto dismiss: a request, an offer, a block or a wait on someone else stays",
 		not due(ended(), { kind = "asks", source = "classifier", requests = { { quote = "Which?", kind = "decide" } } })
 			and not due(ended(), { kind = "offers", source = "classifier" })
@@ -1277,6 +1322,12 @@ do
 	local idle = build({ mk(2, "idle", NOW - 500) }, nil, { window = "2", gen = "g-2" })
 	local failed = find(WModel.merge(sender, { idle }, NOW), 1)
 	check("merge: failed stays over not taken", (failed.reason :: C.Reason).kind == "failed", (failed.reason :: C.Reason).kind)
+	local pending = build({ finished(1, NOW - 30, { result = "failed" }), mk(2, "idle", NOW - 500) },
+		{ [1] = tf({ turn_started = NOW - 100, turn_at = NOW - 30, stop = "error",
+			handoffs = { { to = 2, at = NOW - 50, id = "m", expects_reply = true } } }) })
+	local late = find(WModel.merge(pending, { build({}, nil, { window = "2", gen = "g-2" }) }, NOW + 10), 1)
+	check("merge: a failure hidden while its message was pending wins at the end of grace",
+		find(pending, 1).lane == "working" and late.lane == "needs" and late.reason ~= nil and late.reason.kind == "failed")
 	-- A guessed session stays marked: the merge does not compare it.
 	local marked = find(build({ mk(1, "idle", NOW - 90, { omp_session = "g", guessed = true }) }), 1)
 	local read = require("../lib/model").read(build({ mk(1, "idle", NOW - 90, { omp_session = "g", guessed = true }) }))
@@ -1359,6 +1410,25 @@ do
 	check("behind omp's idle summary the full context stays cached until the old deadline, the summary's time kept",
 		idle.tone == "cold" and idle.undo_until == NOW + 770 and idle.compacted_at == NOW - 1470)
 	check("after a manual compaction the card is cold, with no undo window", manual.tone == "cold" and manual.undo_until == nil and manual.compacted_at == nil)
+end
+
+-- A draft postponed the summary from 600 seconds before cold to just 100.
+do
+	local Snooze = require("../lib/snooze")
+	local deadline = NOW + 50
+	local function returns(left: number, changed: number?): boolean
+		local card = finished(1, deadline - 900, { program = "omp", dismissed = true, dismissed_at = deadline - left, dismissed_alert = "5",
+			cache = { last = deadline - 1800, ttl = 1800, source = "rule", reset = "compaction" } })
+		local feed = { updated_at = NOW, context = { tokens = 40000 }, idle_compaction = {
+			enabled = true, threshold = 200000, timeout_s = 300, changed_at = changed },
+			compaction = { id = "c1", method = "remote", reason = "idle", at = deadline - 100, before = 250000,
+				after = 40000, goals = {}, user_since = 0, undo = "ok" } }
+		local list = assert(require("../lib/model").read(build({ card }, { [1] = tf({ feed = feed }) })))
+		return #Snooze.to_wake({ list = list, now = NOW, settings = { snooze_return = "back" } } :: any, {}) == 1
+	end
+	check("a dismissal with 500 seconds left stays done after a delayed idle write", not returns(500))
+	check("Return still catches a dismissal before the planned wake, but not at it", returns(661) and not returns(660))
+	check("a later settings change cannot establish the timer at dismissal", not returns(700, deadline - 650))
 end
 
 -- A change in the fresh feed's role overrides creates a new list.

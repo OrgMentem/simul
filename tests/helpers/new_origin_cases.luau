@@ -894,10 +894,29 @@ function Cases.run(R)
 	R.absorb(restored, slow, { status = "refused", gen = "window", at = os.time(), detail = "it waited too long" })
 	check("a late refusal after a reload does not restore the cleared draft", restored.ui.sheet == nil and restored.ui.new_kept == nil)
 
-	-- A reload while the window still puts the message in: the wait goes on
-	-- from the send, and its end gives the form back.
+	-- The app put back the outbox from before the timeout. Reload before
+	-- the host repairs it, after the empty form has gone too.
 	tap("sheet-cancel")
 	settle()
+	slow = resume("already returned")
+	local older = copy(H.values[key])
+	R.resumes(r, os.time() + 3600)
+	tap("new-clear")
+	tap("sheet-cancel")
+	settle()
+	H.values[key] = older
+	H.clock += 1
+	restored = R.init(H.cx, copy(H.block.save(r)))
+	R.adopt_outbox(restored)
+	local was_copy, recovered = H.cx.copy, nil
+	H.cx.copy = function(_, text) recovered = text end
+	R.acks(restored, older.records[1].at + 3600)
+	H.cx.copy = was_copy
+	check("an older outbox cannot restore a cleared message to New agent or the clipboard",
+		#restored.outbox == 0 and restored.ui.new_kept == nil and recovered == nil)
+
+	-- A reload while the window still puts the message in: the wait goes on
+	-- from the send, and its end gives the form back.
 	ui.new_kept = nil
 	slow = resume("still on its way")
 	local sent_at = r.outbox[1].at

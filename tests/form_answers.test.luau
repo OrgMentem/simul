@@ -550,6 +550,10 @@ do
 	;(long_other.fields :: any)[1].editor = "ed"
 	;(long_other.fields :: any)[1].text = row.detail
 	check("changes: a long Other set in the pane stays", after(r4, long_other) == "c/f0/o1", after(r4, long_other))
+	local literal = changed(cut, { field = 1, text = "a long answ…" })
+	local replace = Ask.converge(long_other, FormAnswers.target(literal), { submitted = false })
+	check("changes: explicitly saving the cut pill replaces the full Other", after(literal, cut) == "open:0"
+		and replace[1].ev == "edit" and replace[1].text == "a long answ…")
 	-- A change that the pane already has, and one you take back.
 	local had = changed(open({}), { field = 1, pick = 3 })
 	check("changes: a tick the pane already has is not toggled", after(had, open({ 3 })) == "submit", after(had, open({ 3 })))
@@ -778,6 +782,18 @@ do
 	FormAnswers.source = function() return nil end
 	sync(shown("form", "main/41"))
 	check("and the next ask takes none of them", states[PANE] == nil)
+	for _, lost in { false, true } do
+		FormAnswers.source = function() return Form.parse(COLOUR) end
+		states[PANE] = assert(FormAnswers.open(PANE, pane, live_of(pane)))
+		FormAnswers.apply(states[PANE], { field = 1, pick = 2 })
+		sync(shown("form", "main/40"))
+		if lost then FormAnswers.source = function() return nil end end
+		local changed = shown("form", "main/40")
+		field_at(changed, 1).options[2] = "Green"
+		sync(changed)
+		check("another option on the same question takes no pick" .. (if lost then " without a feed" else ""),
+			states[PANE] == nil and agent.dialog == changed and not field_at(changed, 1).picked[2])
+	end
 	-- The last closing question's form is not the next one's, also with equal
 	-- options: its legend must be the question the pane shows.
 	local function closing(html: string)

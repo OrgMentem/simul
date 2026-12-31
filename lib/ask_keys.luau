@@ -6,6 +6,7 @@
 -- option under it, and the Return key setting's send key sends. Pure: the
 -- roster keeps `ui.ask_keys` and turns a stop into its answer act.
 local C = require("./contracts")
+local require = require("./once")(function(path: string): any return (require(path)) end)
 
 local AskKeys = {}
 
@@ -70,16 +71,21 @@ end
 
 -- A question that is no form, with the call an approval is for.
 local function asked(dialog: C.Dialog, live: C.Live): string
-	return if live.key ~= nil then dialog.question .. "\n" .. live.key else dialog.question
+	if live.key ~= nil then return dialog.question .. "\n" .. live.key end
+	if live.bare and live.step == "question" then return dialog.question .. "\0" .. table.concat(dialog.options, "\0") end
+	return dialog.question
 end
 
--- What the cursor's stop belongs to: a form's tab by its number, or a form
--- without tabs by its card in omp (the card's copy of a form may word its
--- question otherwise than omp, and a note on it swaps the copy for omp's
--- dialog, whose note step has no fields), else the question, with the call an approval is for.
+-- A form's own copy can word the question differently. Its tabs and notes
+-- still belong to the same ask, as do successive cards in one deck.
+local function owner(dialog: C.Dialog, live: C.Live): string
+	return (if live.deck ~= nil then "deck " else "form ") .. (C.ask_id(dialog) or "") .. "\0"
+end
 local function place(dialog: C.Dialog, live: C.Live): string
 	if live.form or live.step == "note" then
-		return if live.at ~= nil then "tab " .. live.at else "form " .. (if type(dialog.tree) == "table" then tostring((dialog.tree :: any).id) else "")
+		return owner(dialog, live) .. tostring(live.at or "")
+	elseif live.deck ~= nil then
+		return owner(dialog, live) .. dialog.question
 	end
 	return asked(dialog, live)
 end
@@ -126,21 +132,33 @@ local function fingerprint(text: string): string
 	return string.format("%x-%x", a, b)
 end
 
--- Which question an option or button was drawn for: an approval's call key,
--- else a fingerprint of the question and its options.
+-- The question the list shows, or the call an approval names. Form buttons
+-- use the stronger field stamp below, also when there is no drawer.
 function AskKeys.id(dialog: C.Dialog, live: C.Live): string
-	return live.key or fingerprint(dialog.question .. "\0" .. table.concat(dialog.options, "\0"))
+	if live.key ~= nil then return live.key end
+	if live.form and dialog.ask ~= nil then
+		return fingerprint(owner(dialog, live) .. live.step .. ":" .. tostring(live.at))
+	end
+	local question = if live.deck ~= nil then place(dialog, live) else dialog.question
+	return fingerprint(question .. "\0" .. table.concat(dialog.options, "\0"))
 end
 
--- The field numbers in a tap belong to this ask, tab and ordered set of
--- fields. Before the card starts its store there is no `dialog.form` yet.
--- Never put the answers in a node key: the path must hold as you type.
-function AskKeys.field_id(dialog: C.Dialog, live: C.Live): string
-	local parts = { C.ask_id(dialog) or "", dialog.form or "", live.step, tostring(live.at), live.tab or "", dialog.question }
+-- Field numbers and form buttons belong to one wait, tab and ordered set
+-- of fields. Never put the answers in a node key: the path must hold as you type.
+function AskKeys.field_id(agent: C.Agent, dialog: C.Dialog, live: C.Live): string
+	local parts = { C.ask_id(dialog) or "", live.step, tostring(live.at), live.tab or "", dialog.question }
 	if live.form then
+		local session, form = require("./form_answers").scope(agent, dialog)
+		table.insert(parts, tostring(agent.wait_since or agent.since))
+		table.insert(parts, session)
+		table.insert(parts, form)
+		table.insert(parts, tostring(live.of))
 		for _, field in live.fields or {} do
-			table.insert(parts, field.kind)
+			-- A folded choice has no kind until FormAnswers.kinds draws it.
+			-- The source key already distinguishes radios from checkboxes.
+			table.insert(parts, if field.folded and field.kind ~= "text" then "choice" else field.kind)
 			table.insert(parts, field.label)
+			table.insert(parts, field.asks or "")
 			table.insert(parts, if field.other then "other" else "")
 			table.insert(parts, table.concat(field.options, "\0"))
 			if field.at ~= nil then table.insert(parts, table.concat(field.at, ",")) end
@@ -151,6 +169,12 @@ function AskKeys.field_id(dialog: C.Dialog, live: C.Live): string
 	return "-q" .. fingerprint(table.concat(parts, "\1"))
 end
 
+-- Reuse the stamp the rows already carry on a form's question step.
+function AskKeys.button_id(agent: C.Agent, dialog: C.Dialog, live: C.Live, stamp: string?): string
+	if live.form then return stamp or AskKeys.field_id(agent, dialog, live) end
+	return AskKeys.id(dialog, live)
+end
+
 -- Whether the keys were given to a card that now asks something else: another
 -- call to approve (or more or less of the same one), or a question that no
 -- answer of the card's (`answered`: one is on its way) led to. The caller takes
@@ -159,8 +183,14 @@ end
 -- is a form, so it keeps keys given to either.
 function AskKeys.stale(ui: C.Ui, dialog: C.Dialog, answered: boolean): boolean
 	local held, live = ui.ask_keys, dialog.live
-	return held ~= nil and live ~= nil and (live.key ~= nil or (not live.form and not answered))
-		and held.question ~= place(dialog, live) and not (live.step == "note" and held.question == asked(dialog, live))
+	if held == nil or live == nil then return false end
+	if live.form or live.deck ~= nil then
+		local prefix = owner(dialog, live)
+		if string.sub(held.question, 1, #prefix) ~= prefix then return true end
+		if live.form then return false end
+	end
+	return (live.key ~= nil or not answered) and held.question ~= place(dialog, live)
+		and not (live.step == "note" and held.question == asked(dialog, live))
 end
 
 -- The cursor moved by `delta` stops (it stops at the ends), kept for the

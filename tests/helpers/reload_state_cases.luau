@@ -342,6 +342,23 @@ return { run = function(R)
 	R.absorb(queued, "902.g.2", { status = "done", gen = queued.ui.gen, at = now })
 	local back = queued.ui.drafts[tostring(d.pane)]
 	T.check("a take-back answered after a reload returns the message", back.flights == nil and back.buf.text == "Also run the linter.")
+	back = open().ui.drafts[tostring(d.pane)]
+	T.check("a second reload keeps the message in the field, not the queue", back.flights == nil and back.buf.text == "Also run the linter.")
+
+	-- A close can also finish on a timer with no event to save the result.
+	do
+		local reopen = pane(906)
+		local closing = reopen()
+		local draft = Reply.draft(closing.ui, list.agents[2], now)
+		Reply.replace(draft, "Discard on close.")
+		local id = "906.g.1"
+		table.insert(closing.outbox, { id = id, gen = closing.ui.gen, act = "close", pane = draft.pane, at = now })
+		closing.closing[id] = { pane = draft.pane, asked = true }
+		closing.cx.save()
+		R.absorb(closing, id, { status = "done", gen = "w", at = now })
+		T.check("a reload after a confirmed close does not restore the discarded draft",
+			Reply.draft(reopen().ui, list.agents[2], now).buf.text == "")
+	end
 
 	-- One nobody answers is given up: the pencil works again.
 	local lost = pane(903)
@@ -391,6 +408,127 @@ return { run = function(R)
 	R.acks(sent, now + 1)
 	local after = sent.ui.drafts[tostring(target)]
 	T.check("a send queued in another window settles after a reload", queued_row ~= nil and after.flights == nil, after.flights ~= nil and after.flights[1].state or "")
+
+	-- The saved field still says sending. Only the home receipt remains
+	-- when the block comes back, and omp already holds the steer.
+	do
+		local context = table.clone(H.cx)
+		context.pane = 908
+		local live = R.init(context, nil)
+		R.adopt(live, copy(list), now)
+		local agent = copy(worker)
+		agent.window = nil
+		local draft = Reply.draft(live.ui, agent, now)
+		Reply.replace(draft, "Check the notes.")
+		local first = assert(Reply.action(live.ui, draft, live.pane, now, nil, nil, "steer"))
+		local home, out = C.ack_key(live.pane), C.out_key(live.pane)
+		H.values[out] = nil
+		H.values[home] = { schema = C.SCHEMA, gen = "w", acks = {
+			[first.id] = { status = "queued", gen = "w", at = now, dispatch = { draft = first.id, state = "queued" } },
+		} }
+		live = R.init(context, copy(H.block.save(live)))
+		R.adopt_outbox(live)
+		R.adopt(live, copy(list), now)
+		R.acks(live, now)
+		draft = live.ui.drafts[tostring(agent.pane)]
+		local row = draft.flights and draft.flights[1]
+		T.check("a queued receipt alone frees the restored field and pins the steer",
+			row and row.id == first.id and row.state == "queued" and row.text == "Check the notes." and draft.buf.text == "")
+		Reply.insert(draft, "Check the examples too.")
+		R.send(live, agent.pane, nil, "steer")
+		local next_send = live.outbox[#live.outbox]
+		T.check("the restored field accepts a second reply without replaying the first",
+			next_send and next_send.act == "send" and next_send.id ~= first.id and next_send.payload.text == "Check the examples too."
+				and draft.flights[1] == row)
+		H.values[home], H.values[out] = nil, nil
+	end
+
+	-- A remote key can keep its last progress after the window closes.
+	do
+		local context = table.clone(H.cx)
+		context.pane = 907
+		local home, remote = C.ack_key(context.pane), C.window_ack_key(context.pane, "W2")
+		local beat = C.win_key("W2")
+		local function sending(state, text)
+			H.values[home], H.values[remote], H.values[beat] = nil, nil, nil
+			local live = R.init(context, nil)
+			R.adopt(live, copy(away), now)
+			local draft = Reply.draft(live.ui, worker, now)
+			Reply.replace(draft, text)
+			local record = assert(Reply.action(live.ui, draft, live.pane, now, nil, nil, if state == "queued" then "steer" else nil))
+			record.window = "W2"
+			live.outbox = { record }
+			R.flush(live)
+			local dispatch = { draft = record.id, state = state, deadline = now + C.TIME.receipt_timeout_s }
+			local progress = { status = state, at = now, gen = "w", dispatch = dispatch }
+			H.values[remote] = { schema = C.SCHEMA, gen = "w", window = "W2", acks = { [record.id] = progress } }
+			return live, draft, record, progress
+		end
+		local stale = now + C.TIME.remote_making_s + 1
+		local live, draft, action, progress = sending("queued", "Check the last change.")
+		progress.dispatch.receipt = now
+		H.values[beat] = { schema = C.SCHEMA, gen = "w", window = "W2", at = stale }
+		R.acks(live, stale)
+		local row = draft.flights[1]
+		T.check("a live window can hold a steer past the receipt deadline", row.state == "queued" and #live.outbox == 1)
+		local wake = stale + C.TIME.summary_stale_s + 1
+		R.acks(live, wake)
+		T.check("one stale beat after sleep does not retire a held receipt", #live.outbox == 1 and row.state == "queued")
+		local gone = wake + C.TIME.heartbeat_s
+		R.acks(live, gone)
+		T.check("a stopped window releases the slot and keeps the uncertain steer",
+			#live.outbox == 0 and #H.values[C.out_key(live.pane)].records == 0
+				and row.state == "unconfirmed" and row.text == "Check the last change.")
+		R.acks(live, gone + 1)
+		table.insert(live.outbox, { id = "907.g.next", gen = live.ui.gen, act = "read", pane = target, window = "W2", at = gone })
+		R.acks(live, gone + 2)
+		T.check("reading that window again cannot put the steer back in flight", row.state == "unconfirmed")
+		H.values[remote].acks[action.id] = { status = "sent", gen = "w", at = gone + 3, dispatch = { draft = action.id, state = "sent" } }
+		R.acks(live, gone + 3)
+		T.check("the window's late receipt still settles the uncertain steer", draft.flights == nil and draft.last_sent == row.text)
+
+		live, draft, action = sending("sending", "Review it.")
+		R.acks(live, stale)
+		T.check("an abandoned dispatch does not hold the field", #live.outbox == 0 and draft.state == "unconfirmed" and draft.buf.text == "Review it.")
+		Reply.replace(draft, "")
+		Reply.replace(draft, "Review it.")
+		H.values[home] = { schema = C.SCHEMA, gen = "w", acks = {
+			[action.id] = { status = "sent", gen = "w", at = stale + 1, dispatch = { draft = action.id, state = "sent" } },
+		} }
+		R.acks(live, stale + 1)
+		T.check("a late answer after a move leaves a new draft of the same words", draft.state == "draft" and draft.buf.text == "Review it.")
+
+		live, draft, action, progress = sending("confirming", "/compact")
+		progress.dispatch.command = { name = "compact", text = "/compact", at = now }
+		progress.dispatch.deadline = stale + 60
+		R.acks(live, stale)
+		T.check("an accepted command has its own wait", #live.outbox == 1 and draft.state == "confirming")
+		Reply.insert(draft, "Next question.")
+		progress.at = stale + 30
+		R.acks(live, stale + 100)
+		T.check("command progress renews the wait", #live.outbox == 1)
+		R.acks(live, progress.at + C.TIME.remote_making_s + 1)
+		T.check("a stalled command leaves newer typing and keeps the uncertain command above it",
+			#live.outbox == 0 and draft.buf.text == "Next question." and draft.flights[1].text == "/compact"
+				and draft.flights[1].state == "unconfirmed")
+
+		live, draft, action = sending("sending", "Read this first.")
+		local get = H.tern.kv.get
+		H.tern.kv.get = function(k)
+			if k == remote then error("input/output error") end
+			return get(k)
+		end
+		R.acks(live, stale)
+		H.tern.kv.get = get
+		T.check("an unreadable key does not end a send", #live.outbox == 1 and draft.state == "sending")
+		H.values[home] = { schema = C.SCHEMA, gen = "w", acks = {
+			[action.id] = { status = "sent", gen = "w", at = now, dispatch = { draft = action.id, state = "sent" } },
+		} }
+		R.acks(live, stale + 1)
+		T.check("a final answer after a move wins over old progress in the other key",
+			#live.outbox == 0 and draft.state == "sent" and draft.buf.text == "")
+		H.values[home], H.values[remote], H.values[beat] = nil, nil, nil
+	end
 
 	-- Cancel can finish on either side of a move into the agent's window.
 	do

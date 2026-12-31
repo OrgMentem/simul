@@ -36,6 +36,7 @@ src=$tmp/src
 q init "$src"
 q -C "$src" checkout -b release
 mkdir -p "$src/omp" "$src/tools"
+cp "$script" tools/spheres-links.sh tools/omp-agent-dir.sh "$src/tools/"
 publish() { # version [id] [feed text] [block id]
 	printf 'schema = 1\nid = "%s"\nname = "Simul"\nversion = "%s"\n' "${2:-simul}" "$1" >"$src/plugin.toml"
 	[ -z "${4:-}" ] || printf '\n[[blocks]]\nid = "%s"\n' "$4" >>"$src/plugin.toml"
@@ -48,8 +49,8 @@ publish 1.2.3
 q -C "$src" checkout -b main && q -C "$src" push -q "$remote" main && q -C "$src" checkout release
 
 # The stub tern: `plugin dir`, `plugin install DIR --force` (recorded; a
-# Simul's plugin.toml and omp/ go into the installed copy, whose local.txt
-# goes), `plugin reload` (loads STUB_LINK's version) and `plugin list`, which
+# package replaces the installed copy, except for local.txt, which tests
+# the fallback restore), `plugin reload` (loads STUB_LINK's version) and `plugin list`, which
 # shows the loaded version, failed when it is STUB_BROKEN. An install of
 # version STUB_HALF replaces the files, then fails or, with
 # STUB_HALF_BY=TERM, sends the update that signal. Spheres is refused with
@@ -68,18 +69,30 @@ case "\$1 \$2" in
 		if grep -qx 'id = "spheres"' "\$3/plugin.toml"; then
 			[ "\${STUB_SPHERES_FAIL:-}" != 1 ] || { echo "refused: no room" >&2; exit 1; }
 			echo "\$v" >"$tmp/loaded-spheres"
+			rm -rf "$plugins/spheres" && cp -Rp "\$3" "$plugins/spheres" || exit 1
+			if [ "\$v" = "\${STUB_SPHERES_HALF:-}" ]; then
+				rm "$plugins/spheres/plugin.toml"
+				[ "\${STUB_HALF_BY:-}" != TERM ] || kill -TERM "\$PPID"
+			fi
 			exit 0
 		fi
 		echo "\$v" >"$tmp/loaded"
-		cp "\$3/plugin.toml" "$plugins/simul/"
-		rm -rf "$plugins/simul/omp" "$plugins/simul/local.txt"
-		[ ! -d "\$3/omp" ] || cp -R "\$3/omp" "$plugins/simul/"
+		rm -rf "$plugins/simul" && cp -Rp "\$3" "$plugins/simul" || exit 1
+		rm -f "$plugins/simul/local.txt"
+		[ "\$v" != "\${STUB_PARTIAL:-}" ] || rm -f "$plugins/simul/omp/simul-feed.ts"
 		[ "\$v" = "\${STUB_HALF:-}" ] || exit 0
+		if [ "\${STUB_HALF_BY:-}" = KILL ]; then
+			rm "$plugins/simul/plugin.toml" || exit 1
+			kill -KILL "\$PPID"
+			exit 1
+		fi
 		[ "\${STUB_HALF_BY:-}" != TERM ] || { kill -TERM "\$PPID"; exit 0; }
 		echo "stopped halfway" >&2; exit 1 ;;
-	"plugin reload") printf '%s\n' "\$3" >>"$tmp/reloads"; [ -z "\${STUB_LINK:-}" ] || sed -n 's/^version = "\(.*\)"/\1/p' "\$STUB_LINK/plugin.toml" >"$tmp/loaded"; exit 0 ;;
+	"plugin reload") printf '%s\n' "\$3" >>"$tmp/reloads"; [ -z "\${STUB_LINK:-}" ] || sed -n 's/^version = "\(.*\)"/\1/p' "\$STUB_LINK/plugin.toml" >"$tmp/loaded"
+		[ "\$(cat "$tmp/loaded")" != "\${STUB_RELOAD_ERROR:-}" ] ;;
 	"plugin list") v=\$(cat "$tmp/loaded" 2>/dev/null); case " \${STUB_BROKEN:-} " in *" \$v "*) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  failed: boom" ;; *) echo "simul \$v Simul — 1 blocks, 0 lenses, host window  ready" ;; esac
-		[ ! -e "$tmp/loaded-spheres" ] || echo "spheres \$(cat "$tmp/loaded-spheres") Spheres — 2 blocks, 0 lenses, host window  \$([ "\${STUB_SPHERES_BROKEN:-}" = 1 ] && echo "failed: boom" || echo ready)" ;;
+		[ ! -e "$tmp/loaded-spheres" ] || echo "spheres \$(cat "$tmp/loaded-spheres") Spheres — 2 blocks, 0 lenses, host window  \$([ "\${STUB_SPHERES_BROKEN:-}" = 1 ] && echo "failed: boom" || echo ready)"
+		[ "\$v" != "\${STUB_LIST_ERROR:-}" ] ;;
 	*) exit 2 ;;
 esac
 EOF
@@ -168,13 +181,29 @@ check "clear accepts the matching ID when the lock is free" sh "$script" clear "
 check "clear removes the completed run and its feed" test ! -e "$run" -a ! -e "$data/update-feed" -a ! -e "$data/update.lock"
 publish 1.3.1
 : >"$tmp/installs"
+# A copied command can outlive the version it was meant to replace.
+cp "$copy/plugin.toml" "$tmp/old-manifest"
+sed 's/^version = .*/version = "2.0.0"/' "$tmp/old-manifest" >"$copy/plugin.toml"
+sh "$script" run install "$rel" "$data" "$cli" 1.3.1
+check "a stale command cannot replace a newer copy" test $? -eq 1 -a ! -s "$tmp/installs"
+check "the newer copy stays in place" grep -qx 'version = "2.0.0"' "$copy/plugin.toml"
+mv "$tmp/old-manifest" "$copy/plugin.toml"
+
 # Publish a busy report while the update process downloads the tag.
 mkdir "$tmp/bin"
 cat >"$tmp/bin/git" <<EOF
 #!/bin/sh
+case " \$* " in
+	*" status "*) [ "\${STUB_GIT_ERROR:-}" != status ] || exit 1 ;;
+	*" archive "*) if [ "\${STUB_GIT_ERROR:-}" = archive ]; then
+		"$(command -v git)" "\$@" plugin.toml
+		exit 1
+	fi ;;
+esac
 "$(command -v git)" "\$@" || exit \$?
 for arg do
 	[ "\$arg" = --no-write-fetch-head ] || continue
+	[ -z "\${STUB_GIT_ERROR:-}" ] || continue
 	if [ -n "\${STUB_SWITCH_FETCH:-}" ]; then
 		"$(command -v git)" -C "\$STUB_SWITCH_FETCH" checkout -q -b local || exit 1
 	else
@@ -183,6 +212,11 @@ for arg do
 done
 EOF
 chmod +x "$tmp/bin/git"
+for stage in status archive; do
+	PATH="$tmp/bin:$PATH" STUB_GIT_ERROR=$stage sh "$script" run install "$rel" "$data" "$cli" 1.3.1
+	check "a failed git $stage stops before install, even with readable output" test $? -eq 1 -a ! -s "$tmp/installs"
+	check "a failed git $stage leaves the old release checked out" grep -qx 'version = "1.3.0"' "$rel/plugin.toml"
+done
 scratch=$tmp/switch-fetch
 q clone --branch release "$remote" "$scratch"
 q -C "$scratch" reset --hard v1.3.0
@@ -237,6 +271,8 @@ sh "$script" run install "$rel" "$data" "$cli" 9.9.9
 check "a version with no tag fails at the download" test "$(field "$run" state):$(field "$run" step)" = failed:fetch
 sh "$script" run install "$rel" "$data" "$cli" '1.0.0^{tree}'
 check "a value that is no version fails at once" test "$(field "$run" state):$(field "$run" step)" = failed:start
+SIMUL_UPDATE_AUTO=1 sh "$script" run install "$rel" "$data" "$cli" 1.3
+check "an incomplete version fails before an automatic claim" test "$(field "$run" step):$(tail -n 1 "$data/update-auto")" = start:1.3.1
 
 # A second run while one holds the lock writes nothing.
 mkdir "$data/update.lock"
@@ -311,6 +347,9 @@ check "an absent Spheres stays absent" test "$(cat "$tmp/installs")" = '--force 
 # A Spheres that does not update or start leaves Simul updated, and is the
 # message of the finished run.
 mkdir "$plugins/spheres"
+printf 'schema = 1\nid = "spheres"\nversion = "0.0.0"\n' >"$plugins/spheres/plugin.toml"
+echo old >"$plugins/spheres/old.txt"
+cp -Rp "$plugins/spheres" "$tmp/old-spheres"
 publish 1.3.9
 STUB_SPHERES_FAIL=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.9 >/dev/null
 check "a refused Spheres still ends done, with Tern's words" \
@@ -321,6 +360,14 @@ STUB_SPHERES_BROKEN=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.10 >/de
 check "a Spheres that does not start still ends done" test "$(field "$run" state)" = done
 check "and the message says so" grep -q '^message=Spheres 0.0.1 did not start: spheres 0.0.1 .* failed: boom$' "$run"
 check "and Simul stays updated there too" grep -qx 'version = "1.3.10"' "$copy/plugin.toml"
+check "Spheres that did not start gives way to its previous files" diff -r "$tmp/old-spheres" "$plugins/spheres"
+for by in partial TERM; do
+	STUB_SPHERES_HALF=0.0.1 STUB_HALF_BY=$by sh "$script" run install "$rel" "$data" "$cli" 1.3.10 >/dev/null
+	check "a partial Spheres update ($by) keeps Simul and reports a warning" \
+		test "$(field "$run" state)" = done -a -n "$(field "$run" message)"
+	check "a partial Spheres update ($by) restores the previous files" diff -r "$tmp/old-spheres" "$plugins/spheres"
+	check "a partial Spheres update ($by) leaves no temporary backup" test -z "$(find "$data" -name 'spheres-backup.*')"
+done
 rm -r "$plugins/spheres"
 
 # An install that stops after Tern replaced the files, or a version that does
@@ -330,6 +377,24 @@ echo "only in the copy" >"$copy/local.txt"
 cp -Rp "$copy" "$tmp/copy-before"
 before=$(git -C "$rel" rev-parse HEAD)
 backups() { find "$data" -name 'simul-backup.*'; }
+for failure in STUB_PARTIAL STUB_LIST_ERROR; do
+	env "$failure=1.3.11" SIMUL_UPDATE_WAIT=1 sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null
+	check "a ready line cannot hide $failure" test $? -eq 1
+	check "$failure restores the exact old files" diff -r "$tmp/copy-before" "$copy"
+	check "$failure restores the old commit" test "$(git -C "$rel" rev-parse HEAD)" = "$before"
+done
+# A failed write of the verification step happens after Tern changed the files.
+mkdir "$tmp/no-progress"
+cat >"$tmp/no-progress/mv" <<EOF
+#!/bin/sh
+if [ "\${2:-}" = "$run.tmp" ] && grep -qx state=running "$run.tmp" && grep -qx step=verify "$run.tmp"; then exit 1; fi
+exec "$(command -v mv)" "\$@"
+EOF
+chmod +x "$tmp/no-progress/mv"
+PATH="$tmp/no-progress:$PATH" sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null
+check "a verification step that cannot record progress fails" test $? -eq 1 -a "$(field "$run" state)" = failed
+check "a failed progress write restores the installed files" diff -r "$tmp/copy-before" "$copy"
+check "a failed progress write restores the old commit" test "$(git -C "$rel" rev-parse HEAD)" = "$before"
 for by in error TERM; do
 	STUB_HALF=1.3.11 STUB_HALF_BY=$by sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null 2>&1
 	check "an install stopped halfway ($by) exits 1" test $? -eq 1
@@ -356,6 +421,27 @@ check "a failed restore names the backup it keeps" test -n "$kept" -a -d "$kept"
 check "which holds the installed files" diff -r "$tmp/copy-before" "$kept"
 check "the next update ends done" ok_run install "$rel" "$data" "$cli" 1.3.11
 check "and removes the old backup" test -z "$(backups)"
+
+# A saved command can survive a copy that stopped before writing plugin.toml.
+retry_copy() { TMPDIR=$tmp sh "$copy/tools/update.sh" run install "$rel" "$data" "$cli" 1.3.11; }
+STUB_HALF=1.3.11 STUB_HALF_BY=KILL retry_copy >/dev/null 2>&1
+check "a killed installer leaves a partial copy with its updater" \
+	test $? -ne 0 -a ! -e "$copy/plugin.toml" -a -f "$copy/tools/update.sh"
+: >"$tmp/installs"
+sh "$script" run install "$rel" "$data" "$cli" 1.3.11 >/dev/null
+check "another updater cannot claim a folder without a manifest" test $? -eq 1 -a ! -s "$tmp/installs"
+touch "$plugins/simul.path"
+retry_copy >/dev/null
+check "a link prevents recovery of a partial copy" test $? -eq 1 -a ! -s "$tmp/installs"
+rm "$plugins/simul.path"
+printf 'id = "other"\nversion = "1.0.0"\n' >"$copy/plugin.toml"
+retry_copy >/dev/null
+check "a different plugin id prevents recovery even from the same folder" test $? -eq 1 -a ! -s "$tmp/installs"
+rm "$copy/plugin.toml"
+check "a saved command repairs its own unlinked copy" retry_copy
+check "the retry restores the manifest and finishes" \
+	test "$(field "$run" state):$(sed -n 's/^version = //p' "$copy/plugin.toml")" = 'done:"1.3.11"'
+check "the completed retry releases the backup" test -z "$(backups)"
 
 # The feed link of a named profile, of OMP_EXTENSIONS_DIR or into the
 # installed copy counts, through a relative link and an alias of the folder;
@@ -450,6 +536,9 @@ check "the pull ends done" test "$(field "$run" state)" = done
 check "the linked clone moved" grep -q '^version = "1.6.0"' "$linked/plugin.toml"
 check "a pull installs nothing" test ! -s "$tmp/installs"
 publish 1.6.1
+STUB_LINK=$linked STUB_RELOAD_ERROR=1.6.1 sh "$script" run pull "$linked" "$data" "$cli" 1.6.1
+check "a failed reload cannot succeed on the catalog version alone" test $? -eq 1
+check "a failed reload restores the linked clone" grep -qx 'version = "1.6.0"' "$linked/plugin.toml"
 STUB_LINK=$linked STUB_BROKEN=1.6.1 sh "$script" run pull "$linked" "$data" "$cli" 1.6.1
 check "a pulled version that does not start goes back" grep -q '^message=Simul 1.6.1 did not start (.*), so Simul 1.6.0 is back$' "$run"
 check "the linked clone is back on the old commit" grep -q '^version = "1.6.0"' "$linked/plugin.toml"
@@ -633,7 +722,7 @@ cat >"$tmp/instance-cli" <<'EOF'
 #!/bin/sh
 case "$1 $2" in
 	"plugin dir") echo "$TERN_CONFIG_DIR/plugins" ;;
-	"plugin install") cp "$3/plugin.toml" "$TERN_CONFIG_DIR/plugins/simul/" ;;
+	"plugin install") rm -rf "$TERN_CONFIG_DIR/plugins/simul" && cp -Rp "$3" "$TERN_CONFIG_DIR/plugins/simul" ;;
 	"plugin list") [ "$TERN_DAEMON_SOCKET" = "$EXPECTED_SOCKET" ] && echo "simul 1.6.1 Simul ready" ;;
 esac
 EOF
@@ -664,9 +753,12 @@ check "Linux Copy verifies with the original XDG runtime socket" test "$(field "
 check "Copy leaves the terminal's instance alone" cmp -s "$tmp/terminal-manifest" "$copy/plugin.toml"
 
 # A copy of a tern-release folder from another Mac: its source folder is not
-# here, and neither is a release clone.
-git -C "$src" show v1.2.3:plugin.toml >"$copy/plugin.toml"
-printf '{\n  "id": "simul",\n  "source": "%s",\n  "branch": "main"\n}\n' "$tmp/other-mac/simul" >"$copy/.tern-release.json"
+# here, and neither is a release clone. Each successful install replaces the
+# whole package, so start each first-download case with the original copy.
+git -C "$src" archive v1.2.3 | tar -xf - -C "$tr_dir" || exit 1
+printf '{\n  "id": "simul",\n  "source": "%s",\n  "branch": "main"\n}\n' "$tmp/other-mac/simul" >"$tr_dir/.tern-release.json"
+other_mac_copy() { rm -rf "$copy" && cp -Rp "$tr_dir" "$copy" || exit 1; }
+other_mac_copy
 fresh_rel=$tmp/fresh/simul-release
 out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$data")
 check "a tern-release copy from another Mac is an install" has "$out" "kind=install"
@@ -677,6 +769,7 @@ fdata=$tmp/fresh-data
 STUB_BROKEN=1.6.1 SIMUL_UPDATE_AUTO=1 sh "$script" run install "$fresh_rel" "$fdata" "$cli" 1.6.1
 check "a fresh install that does not start puts the copy back" grep -q '^message=Simul 1.6.1 did not start (.*), so Simul 1.2.3 is back$' "$fdata/update-run.txt"
 check "the copy goes back with its tern-release record" test "$(tail -n 1 "$tmp/installs" | cut -d' ' -f2)" = '"1.2.3"'
+check "the failed fresh install restores the whole package" diff -r "$tr_dir" "$copy"
 check "a failed fresh run leaves no release clone" test ! -e "$fresh_rel"
 check "the failed version stays claimed" grep -qx 1.6.1 "$fdata/update-auto"
 rm "$fdata/update-auto"
@@ -687,13 +780,13 @@ check "the new release clone is on the release branch" test "$(git -C "$fresh_re
 check "the new release clone pulls from the remote" test "$(git -C "$fresh_rel" config remote.origin.url)" = "$remote"
 check "the installed export is clean" test "$(tail -n 1 "$tmp/installs")" = '--force "1.6.1" clean nogit'
 check "the release folder is recorded" test "$(cat "$fdata/update-source")" = "$fresh_rel"
-rm "$copy/.tern-release.json"
+check "the new copy has no stale release record" test ! -e "$copy/.tern-release.json"
 out=$(SIMUL_RELEASE_DIR=$fresh_rel sh "$script" check "$copy" "$cli" "$fdata")
 check "after it, the copy updates from its new clone" has "$out" "kind=install"
 
 # The first download is killed, so no trap runs: no half-made release folder
 # stays, and the next run clears the temporary one and finishes.
-printf '{\n  "id": "simul",\n  "source": "%s",\n  "branch": "main"\n}\n' "$tmp/other-mac/simul" >"$copy/.tern-release.json"
+other_mac_copy
 mkdir -p "$tmp/killer"
 # A git that stops at $KILL_AT: it marks the spot and waits, and the test kills
 # the process group of the run it started.
@@ -738,7 +831,8 @@ arel=$tmp/appear/simul-release
 APPEAR=$arel KILL_AT=checkout killed_run "$arel" "$tmp/appear-data"
 check "a release folder that appeared meanwhile stops the run" test "$(field "$tmp/appear-data/update-run.txt" state):$(field "$tmp/appear-data/update-run.txt" step)" = failed:start
 check "and stays as it was, with no temporary folder" test "$(ls -A "$arel"):$(ls "$tmp/appear")" = "mine:simul-release"
-# The half-made folder an earlier version left.
+# The half-made folder an earlier version left on the other Mac's copy.
+other_mac_copy
 hrel=$tmp/half/simul-release
 q init "$hrel"
 # age: nothing in the folder changed lately. kind: what check says of it.
@@ -771,15 +865,16 @@ q -C "$hrel" update-ref -d refs/keep/one
 age
 sh "$script" run install "$hrel" "$tmp/half-data" "$cli" 1.6.1 >/dev/null
 check "a run replaces the half-made folder" test "$(field "$tmp/half-data/update-run.txt" state):$(git -C "$hrel" symbolic-ref --short HEAD)" = done:release
-rm "$copy/.tern-release.json"
+check "the recovered release installs over the other Mac's copy" grep -qx 'version = "1.6.1"' "$copy/plugin.toml"
+check "the recovered install drops the old release record" test ! -e "$copy/.tern-release.json"
 
 # Spheres links into another Mac's tern-release folder never move with an
 # update: a finished install points them at the installed copy.
 store=$HOME/.local/share/tern-plugins/simul/current
 ext_link=$PI_CODING_AGENT_DIR/extensions/simul-spheres.ts
 bin_link=$HOME/.local/bin/simul
-mkdir -p "$HOME/.local/bin" "$copy/spheres/extension" "$copy/bin"
-touch "$copy/spheres/extension/simul-spheres.ts" "$copy/bin/simul"
+mkdir -p "$HOME/.local/bin" "$src/spheres/extension" "$src/bin"
+touch "$src/spheres/extension/simul-spheres.ts" "$src/bin/simul"
 ln -s "$store/spheres/extension/simul-spheres.ts" "$ext_link"
 ln -s "$store/spheres/../bin/simul" "$bin_link"
 publish 1.6.2
@@ -923,6 +1018,16 @@ publish 1.8.1
 sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.1 >/dev/null
 check "a release that changes the feed's rules installs" test "$(field "$hdata/update-run.txt" state)" = done
 check "and asks for omp restarts" test "$(field "$hdata/update-run.txt" feed)" = 1
+
+# An invalid companion must never become the source of a forced Simul install.
+cp -Rp "$tmp/old-spheres" "$plugins/spheres"
+printf 'schema = 1\nid = "simul"\nversion = "1.8.1"\n' >"$src/spheres/plugin.toml"
+publish 1.8.2
+: >"$tmp/installs"
+sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.2 >/dev/null
+check "the wrong companion id leaves only the Simul install" test "$(cat "$tmp/installs")" = '--force "1.8.2" clean nogit'
+check "the wrong companion id gives a warning" grep -q '^message=.*invalid Spheres manifest' "$hdata/update-run.txt"
+check "the previous Spheres stays in place" diff -r "$tmp/old-spheres" "$plugins/spheres"
 
 notes_file=$tmp/CHANGELOG.md
 printf '## Changes in 1.6.1\n\n- **A change.** More detail.\n' >"$notes_file"

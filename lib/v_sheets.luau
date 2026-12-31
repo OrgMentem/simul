@@ -301,17 +301,13 @@ local function agent_line(ctx: C.ViewCtx, agent: C.Agent?, fallback: string): an
 	return U.div("ar-sheet-agent", children, "agent")
 end
 
-local function chosen(sheet: C.Sheet): string
-	return if sheet.cancel then " is-cursor" else ""
-end
-
--- Cancel, then the confirm button; `cancel` (the sheet's) says which one
--- has the cursor, so what ⏎ does (the confirm button when the sheet opens, but
--- Cancel for one that the ⏎ of `m`'s menu opened).
+-- A question opened by ⏎ in a menu starts on Cancel. With nothing to
+-- confirm, ⏎ closes the sheet whichever way the cursor last moved.
 local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_confirm: boolean): any
 	local enter = row_for("sheet-confirm", "sheet:confirm")
-	local cancel = U.button("cancel", "Cancel", "sheet-cancel", { class = "ar-press" .. chosen(sheet), caps = row_for("sheet-cancel", "sheet:confirm") })
-	if sheet.cancel and enter ~= nil then
+	local cancelling = sheet.cancel or not can_confirm
+	local cancel = U.button("cancel", "Cancel", "sheet-cancel", { class = "ar-press" .. (if cancelling then " is-cursor" else ""), caps = row_for("sheet-cancel", "sheet:confirm") })
+	if cancelling and enter ~= nil then
 		-- Separate caps: Esc and Return are alternatives, not a chord.
 		table.insert(cancel.c, U.keycap(enter))
 	end
@@ -319,8 +315,8 @@ local function confirm_foot(sheet: C.Sheet, label: string, danger: boolean, can_
 	if can_confirm then
 		-- A tap confirms whatever the cursor chose (`sheet-do`; ⏎ is `sheet-confirm`).
 		table.insert(buttons, U.button("confirm", label, "sheet-do", {
-			class = (if danger then "is-danger" else "is-primary") .. " ar-press" .. (if sheet.cancel then "" else " is-cursor"),
-			caps = if sheet.cancel then nil else enter,
+			class = (if danger then "is-danger" else "is-primary") .. " ar-press" .. (if cancelling then "" else " is-cursor"),
+			caps = if cancelling then nil else enter,
 		}))
 	end
 	return Sheets.foot(buttons, nil)

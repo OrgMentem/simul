@@ -32,6 +32,12 @@ do
 	again.launch = table.clone(a.launch)
 	again.launch.pid = 99
 	check("a restarted one has its minute again", not Bare.look(again, facts, 170))
+	again.omp_session_file = "/home/.omp/profiles/other/agent/sessions/p/new.jsonl"
+	check("a new session in the same process gets its own minute", not Bare.look(again, facts, 231) and Bare.look(again, facts, 291))
+	local gone = omp(11, "idle")
+	Bare.look(gone, facts, 231)
+	Bare.keep({ [again.pane] = true })
+	check("only a pane still on the list keeps its missing feed", Bare.look(again, facts, 292) and not Bare.look(gone, facts, 292))
 	check("a feed ends it", Bare.look(a, facts, 100) == false and not Bare.look(a, { at = 1, feed = {} }, 300) and not Bare.look(a, facts, 301))
 	local function never(name, agent, f)
 		Bare.look(agent, f, 100)

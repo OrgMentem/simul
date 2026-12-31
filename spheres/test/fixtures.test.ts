@@ -51,6 +51,23 @@ for (const c of registry.cases) test(`spheres file: ${c.name}`, () => {
 	});
 });
 
+test("membership normalises relative marker names and ignores invalid paths before matching", () => {
+	const home = "/home";
+	const file = parse({ version: 2, spheres: [
+		{ name: "docs", auto_adds: [{ kind: "marker", value: "./src/../docs//index.md" }] },
+		{ name: "bad", projects_folder: "/work/\0/..", auto_adds: [
+			{ kind: "folder", value: "/work/bad\0/.." }, { kind: "marker", value: "kata:a\0" },
+			{ kind: "remote", value: "host/path\0" }, { kind: "marker", value: "outside/../../docs/index.md" },
+		] },
+		{ name: "remote", auto_adds: [{ kind: "remote", value: "*/*" }] },
+	], placements: { "/work/x\0/..": "bad" } }, home);
+	const w = whichExplain({ anchors: ["/work"], project_keys: ["/work"], root_entries: ["docs/index.md"],
+		remotes: ["bad host:path", "host:path\0"], kata_project: null }, file, home);
+	expect(w.spheres).toEqual(["docs"]);
+	expect(file.problems.map(p => p.code)).toEqual(["invalid_projects_folder", "invalid_auto_add", "invalid_auto_add",
+		"invalid_auto_add", "invalid_auto_add", "invalid_placement_path"]);
+});
+
 for (const c of membership.cases) for (const q of c.queries) test(`membership: ${q.name}`, () => {
 	const w = whichExplain(q.project, parse(c.file, c.home), c.home);
 	expect({ holding: w.hits.map(({ name, rank }) => ({ sphere: name, rank })), display: w.in_sphere }).toEqual(q.expect);

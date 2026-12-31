@@ -93,26 +93,25 @@ end
 -- `{"gap":"read"}` entry, so `parse` never keeps a todo list it cannot vouch
 -- for. Text after the last newline is not a line and is dropped. An answer
 -- without a usable header (a killed process, garbled output) leaves the state
--- as it was except `size`, the file size the caller saw.
-function Transcript.advance(stdout: string, size: number, state: ReadState): ({ string }, ReadState, boolean)
+-- as it was except `size`, the file size the caller saw. The fourth result
+-- says the whole answer arrived: only then can the host commit the offset.
+function Transcript.advance(stdout: string, size: number, state: ReadState): ({ string }, ReadState, boolean, boolean)
 	local unchanged: ReadState = { path = state.path, offset = state.offset, id = state.id, size = size }
 	local eol = string.find(stdout, "\n", 1, true)
 	if eol == nil or string.sub(stdout, 1, 3) ~= "@@ " then
-		return {}, unchanged, false
+		return {}, unchanged, false, false
 	end
 	local header = string.sub(stdout, 4, eol - 1)
 	if header == "gone" then
-		return {}, { path = state.path, offset = -1, id = nil, size = 0 }, false
+		return {}, { path = state.path, offset = -1, id = nil, size = 0 }, false, false
 	end
-	local fields = string.split(header, " ")
-	local reported = tonumber(fields[1])
-	local id = fields[2]
-	local next_offset = tonumber(fields[3])
-	if #fields ~= 5 or reported == nil or id == nil or next_offset == nil then
-		return {}, unchanged, false
+	local count, id, offset, restart, gap = string.match(header, "^(%d+) (%S+) (%-?%d+) ([01]) ([01])$")
+	local reported, next_offset = tonumber(count), tonumber(offset)
+	if reported == nil or next_offset == nil or next_offset < -1 or next_offset > reported then
+		return {}, unchanged, false, false
 	end
 	local lines: { string } = {}
-	if fields[5] == "1" then
+	if gap == "1" then
 		table.insert(lines, '{"gap":"read"}')
 	end
 	local at = eol + 1
@@ -135,7 +134,7 @@ function Transcript.advance(stdout: string, size: number, state: ReadState): ({ 
 			table.insert(lines, line)
 		end
 	end
-	return lines, { path = state.path, offset = next_offset, id = id, size = reported }, fields[4] == "1"
+	return lines, { path = state.path, offset = next_offset, id = id, size = reported }, restart == "1", string.byte(stdout, -1) == 10
 end
 
 -- Time -----------------------------------------------------------------------
@@ -882,7 +881,8 @@ type Memo = {
 	-- The newest reply ended as your stop, and no turn began since
 	-- (simul-feed.ts `userStopped`).
 	user_stopped: boolean?,
-	-- A native message woke omp after a finished turn, and no prompt began since.
+	-- A native message may have begun a new run after a complete reply.
+	-- Until the next prompt, no earlier report can name this turn.
 	woken: boolean?,
 	say: string?, -- omp's newest text of the current turn, while it works
 	say_at: number?, -- when omp wrote `say` (epoch s)
@@ -2380,18 +2380,19 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	-- reply already has a hand from its tool result.
 	local function reported(data: any, at: number, explicit: C.Hand?)
 		if type(data) ~= "table" or memo.woken then return end
-		local turn, to = data.turn, data.to
-		if type(turn) == "table" then
-			if not Feed.prompt_env(turn.env) or type(turn.started_at) ~= "number" then return end
-			if facts.prompt_env == nil and facts.turn_started == nil and facts.cleared == nil then
-				facts.prompt_env, facts.turn_started = turn.env, turn.started_at
-			end
+		local turn, env = data.turn, facts.prompt_env
+		if turn ~= nil then
+			if type(turn) ~= "table" or not Feed.prompt_env(turn.env) or type(turn.started_at) ~= "number" then return end
+			if env == nil and facts.turn_started == nil and facts.cleared == nil then env = turn.env end
+			if env == nil or turn.env.id ~= env.id then return end
 		end
-		local env = facts.prompt_env
-		if env == nil or (type(turn) == "table" and turn.env.id ~= env.id) then return end
-		local hand = explicit or { id = data.id, to = to or env.from_pane, at = at, expects_reply = false, reply_to = data.reply_to, recalled = true }
+		if env == nil then return end
+		local hand = explicit or { id = data.id, to = if data.to == nil then env.from_pane else data.to,
+			at = at, expects_reply = false, reply_to = data.reply_to, recalled = true }
 		if hand.id == nil or not Feed.hand(hand) then return end
-		if type(turn) == "table" then
+		if turn ~= nil then
+			-- Validate the whole report before using it to recover a missing prompt.
+			if facts.prompt_env == nil then facts.prompt_env, facts.turn_started = env, turn.started_at end
 			-- The request the report answered, which can be a later one than
 			-- the turn began on (an older writer's `task` names the first).
 			facts.task = hand.reply_to or (if Feed.message_id(turn.task) then turn.task else nil)
@@ -2402,8 +2403,18 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		if explicit == nil then handed(hand) end
 	end
 
-	-- A new prompt starts a turn: what the last turn handed over and asked ends.
-	-- Neither an omp message nor a guest's prompt is read as an envelope.
+	-- Only the turn's own prompt can supply the sender. Its hands and
+	-- requests, unlike the reply history, never span an uncertain boundary.
+	local function route(at: number?, text: string?)
+		facts.turn_started = at
+		facts.prompt_from = if text ~= nil then Transcript.prefix(text) else nil
+		facts.prompt_env = if text ~= nil then Transcript.envelope(text) else nil
+		facts.task, facts.re_question = nil, nil
+		facts.steers, facts.handoffs = nil, nil
+		table.clear(hand_seen)
+		table.clear(memo.pending_hands)
+	end
+
 	-- What waited goes to the model with the current turn.
 	local function join_owed()
 		memo.user_stopped = false
@@ -2419,10 +2430,8 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 	local function prompted(text: string?, at: number?, irc: C.IrcStart?, guest: string?, id: string?)
 		memo.started = at
 		memo.woken = nil
-		facts.handoffs = nil
-		table.clear(hand_seen)
-		table.clear(memo.pending_hands)
-		facts.turn_started = at
+		-- Neither an omp message nor a guest's prompt is an envelope.
+		route(at, if irc == nil and guest == nil then text else nil)
 		-- The ended turn's stop is not this turn's (a prompt the reader cut
 		-- has no time, so `turn_started` alone cannot tell them apart).
 		facts.stop = nil
@@ -2449,14 +2458,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		fold.start_irc = if irc ~= nil then irc.id else nil
 		memo.prompt = if text ~= nil then Progress.clip(text, C.LIMIT.prompt) else nil
 		memo.prompt_whole = if text ~= nil and (utf8.len(text) or #text) > C.LIMIT.prompt then Progress.clip(text, C.LIMIT.rewound) else nil
-		local own = irc == nil and guest == nil
-		facts.prompt_from = if text ~= nil and own then Transcript.prefix(text) else nil
-		facts.prompt_env = if text ~= nil and own then Transcript.envelope(text) else nil
-		facts.steers = nil
 		join_owed()
-		facts.task = nil
-		-- The feed or a report can name the request this turn works on.
-		facts.re_question = nil
 		-- The last turn's finished list is not this turn's progress.
 		if Progress.closed(facts.progress) then
 			facts.progress = nil
@@ -2476,15 +2478,7 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 		facts.text = nil
 		facts.stop = nil
 		facts.error = nil
-		facts.handoffs = nil
-		table.clear(hand_seen)
-		facts.turn_started = nil
-		facts.prompt_from = nil
-		facts.prompt_env = nil
-		facts.steers = nil
-		facts.task = nil
-		facts.re_question = nil
-		table.clear(memo.pending_hands)
+		route(nil, nil)
 		facts.dialog = nil
 		memo.ask = nil
 		facts.tool = nil
@@ -2637,18 +2631,18 @@ function Transcript.parse(pane: number, entries: { any }, prev: C.TurnFacts?, no
 			-- request to you (simul-feed.ts #heard).
 			if message.customType == "irc:incoming" then
 				memo.say, memo.say_at, memo.needs_you = nil, nil, nil
-				-- A local subagent continues the turn that started it. Only a
-				-- peer can wake a new one (omp/turns.ts `PEER`). Older stubs
-				-- without a sender still rule out a possibly stale report.
+				-- A bare agent id continues the turn that started it. A pid
+				-- or pid/agent can open another run (omp/turns.ts `PEER`).
+				-- A missing or unreadable sender proves no continuation.
 				local from = if details then details.from else nil
-				if not memo.working and (from == nil or (type(from) == "string" and #from <= 64
-					and (string.match(from, "^%d+$") or string.match(from, "^%d+/[%w_.%-]+$")))) then
+				local local_agent = type(from) == "string" and #from <= 64
+					and string.match(from, "^[%w_.%-]+$") ~= nil and string.match(from, "^%d+$") == nil
+				if not memo.working and not local_agent then
 					memo.woken = true
-					local kept: { C.Hand } = {}
-					for _, hand in facts.handoffs or {} do
-						if not hand.recalled then table.insert(kept, hand) end
-					end
-					facts.handoffs = if #kept > 0 then kept else nil
+					-- Keep the hidden message in the reply history. The earlier
+					-- assignment no longer identifies the reply for placement:
+					-- even without a hand, Links can find its report in the ledger.
+					if facts.prompt_env ~= nil or facts.prompt_from ~= nil then route(nil, nil) end
 				end
 			end
 			if message.customType == "async-result" and details and type(details.jobs) == "table" then

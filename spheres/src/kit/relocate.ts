@@ -6,7 +6,7 @@ import { isMap, type Raw } from "../spheres-file";
 import { normalize } from "../paths";
 import type { LinkChange } from "../move/common";
 import { document } from "./engine/fields";
-import { hash, matches, readText, refuse, stat, under, type NodeEvidence } from "./engine/disk";
+import { hash, matches, readText, refuse, sameNode, stat, under, type NodeEvidence } from "./engine/disk";
 import type { Step } from "./engine/steps";
 import { entries, journalPath, load, save, type Journal } from "./journal";
 import type { LocalState } from "./owners/index";
@@ -436,6 +436,14 @@ export function relocation(route: Route, movedPolicy?: { before: NodeEvidence; a
 					if (step.nextDigest) step.nextDigest = digests.get(step.nextDigest) ?? step.nextDigest;
 					if (step.templateDigest) step.templateDigest = digests.get(step.templateDigest) ?? step.templateDigest;
 					if (movedPolicy && matches(step.staged ?? null, movedPolicy.before)) step.staged = movedPolicy.after;
+					// Only a verified policy publication can carry a pending unlink or rename to a new inode.
+					if (movedPolicy && !sameNode(movedPolicy.after, movedPolicy.before)) {
+						for (const slot of ["removing", "replacing"] as const) {
+							if (!sameNode(step[slot], movedPolicy.before)) continue;
+							const { dev, ino, birth } = movedPolicy.after;
+							step[slot] = { dev, ino, birth };
+						}
+					}
 					if (collision) step.unsafe = `${collision}. Edit the spheres file by hand.`;
 				}
 				for (const deploy of [step.deploy, step.sourceRollback]) if (deploy) {

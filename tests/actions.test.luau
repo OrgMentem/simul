@@ -703,6 +703,48 @@ do
 	goes("a resend keeps its own guard", "a", "/x/1_b.jsonl", { rewound = "key", resend = true })
 end
 
+-- /new can beat both Tern's file and the window list. A fresh writer
+-- for that very process is evidence even when both still agree.
+for _, case in { { "send", "ask", "hello" }, { "send", "steer", "." }, { "send", "steer", "/compact" },
+	{ "interrupt", "interrupt" }, { "recall", "recall", "same words" } } do
+	Actions.reset()
+	local world = new_world()
+	local state = if case[1] == "send" then "idle" else "working"
+	local ctx = make_ctx(world, { row(5, state, 100, { omp_session_file = "/x/1_s5.jsonl", pid = 42 }) })
+	ctx.verbs.session_now = function(_, _, pid) return if pid == 42 then "s50" else nil end
+	local record = send_rec("900.b1.1", 5, case[3], identity(5, state))
+	record.act, record.identity.omp_session, record.payload.omp_session = case[1], "s5", "s5"
+	local result = ack_of(cycle(box({ record }), nil, ctx), record.id)
+	check("the live writer moved to s50 before " .. case[1] .. " " .. tostring(case[3]),
+		result.detail == "its session changed" and count(world, case[2]) == 0 and count(world, "seen") == 0, show(result))
+end
+
+-- A picked command still waits for room when Tern catches up with the
+-- feed, then goes back to the previous file. The feed still shows s5.
+do
+	local AfterDialog = require("../lib/after_dialog")
+	local ui, said = { drafts = {} }, {}
+	local agent = row(5, "waiting_input", 100, { exact_session = "s50" })
+	local function due(room)
+		return AfterDialog.due(ui, { agent }, function() return room end, function() return false end, said)
+	end
+	AfterDialog.put(ui, agent, "cmd", "5:compact", NOW)
+	due(false)
+	check("the original file may still lag during a dialog", AfterDialog.of(ui, 5) ~= nil and #said == 0)
+	agent.exact_session = "s5"
+	due(false)
+	agent.exact_session = "s50"
+	due(false)
+	agent.state, agent.exact_session = "idle", "s5"
+	check("a deferred command never runs after a switch away and back", due(true) == nil and #said == 1
+		and string.find(said[1], "its session changed", 1, true) ~= nil, show(said))
+	agent.state, agent.exact_session = "waiting_input", "s50"
+	AfterDialog.put(ui, agent, "cmd", "5:compact", NOW)
+	agent.state, agent.exact_session = "idle", "s5"
+	local ready = due(true)
+	check("catching up alone still runs the command in s5", ready ~= nil and ready.session == "s5", show(ready))
+end
+
 -- The dialog in s5 ended. Only the fresh read sees a subsequent /resume;
 -- neither idle nor the enclosing Tern session changed.
 do
@@ -966,6 +1008,25 @@ do
 	world.recall_fails = true
 	local refused = cycle(box({ rec("900.b1.4", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = "900.b1.9", text = "x" } }) }), acks, ctx)
 	check("recall: omp's refusal fails the recall", ack_of(refused, "900.b1.4").status == "failed" and ack_of(refused, "900.b1.4").detail == "it is not omp's newest queued message", show(ack_of(refused, "900.b1.4")))
+end
+
+do
+	-- A recall uses the original dispatch, even after the draft follows
+	-- a new session. The same message can be newest in both queues.
+	for _, reload in { false, true } do
+		Actions.reset()
+		local world = new_world()
+		local ctx = make_ctx(world, { row(5, "working") })
+		local first = send_rec("900.b1.1", 5, "same words", identity(5, "working"))
+		first.payload.mode = "follow_up"
+		local acks = cycle(box({ first }), nil, ctx)
+		if reload then Actions.reset(); ctx.gen = "g2" end
+		ctx.agents[1].omp_session = "s50"
+		local recall = rec("900.b1.2", "recall", { pane = 5, identity = identity(5, "working"), payload = { draft = first.id, text = "same words" } })
+		acks = cycle(box({ first, recall }), acks, ctx)
+		check("a recall never pulls equal text from s50, reload " .. tostring(reload),
+			ack_of(acks, recall.id).status == "refused" and ack_of(acks, first.id).status == "queued" and count(world, "recall") == 0, show(acks))
+	end
 end
 
 do
@@ -1689,9 +1750,10 @@ end
 -- its text's receipt (FEED.md §4.11), never by
 -- omp's words, which give only the card's words.
 do
-	local function setup(text: string, state: string?)
+	local function setup(text: string, state: string?, delayed: boolean?)
 		Actions.reset()
 		local world = new_world()
+		world.unreceipted = delayed == true
 		world.messages[5] = { user("start") }
 		local ctx = make_ctx(world, { row(5, state or "idle") })
 		local record = send_rec("900.b1.1", 5, text, identity(5, state or "idle"))
@@ -1710,7 +1772,9 @@ do
 
 	-- An omp on another host: its receipts come in this machine's time, and the
 	-- clocks' difference can move while a send waits (lib/remote_window.luau).
-	world, ctx, acks, id = setup("go on", "working")
+	world, ctx, acks, id = setup("go on", "working", true)
+	world.unreceipted = false
+	got(world, 5, "go on")
 	local receipt = world.sends[5][1]
 	receipt.key, receipt.at = receipt.at - 5, receipt.at
 	acks = tick(acks, ctx)
@@ -1965,6 +2029,16 @@ do
 	local unknown = ack_of(tick(acks, ctx), id)
 	check("switch: a level unknown at the send decides nothing", unknown.status == "failed", show(unknown))
 
+	for _, missing in { "model", "effort" } do
+		world, ctx, acks, id = setup_level("/switch x/y", "low")
+		settle(world, 5, "taken", "free")
+		world.live_facts[5][missing] = nil
+		acks = tick(acks, ctx)
+		check("switch: losing the " .. missing .. " is no model change", ack_of(acks, id).status == "confirming", show(acks))
+		ctx.now = ack_of(acks, id).dispatch.deadline
+		check("switch: a missing " .. missing .. " leaves the outcome unknown", ack_of(tick(acks, ctx), id).status == "unconfirmed", show(acks))
+	end
+
 	-- omp splits /switch at a colon: `/switch:x/y` is a switch to x/y.
 	world, ctx, acks, id = setup_level("/switch:x/y", "low")
 	check("switch: the colon form goes by the feed's model", ack_of(acks, id).dispatch.command.live == true
@@ -2135,7 +2209,7 @@ do
 	-- After the card's /new, a send follows the pane, without a guard.
 	-- A second /new can drop that input before omp takes it.
 	for _, text in { "Check the plan", "/skill:review the plan" } do
-		for _, how in { "file first", "feed first", "no second switch" } do
+		for _, how in { "file first", "feed first", "no second switch", "file first, unclaimed", "feed first, unclaimed" } do
 			Actions.reset()
 			local sent = new_world()
 			local current = row(5, "working", 100, { omp_session_file = "/x/1_s5.jsonl", pid = 42 })
@@ -2146,7 +2220,7 @@ do
 			record.payload.mode = "steer"
 			local first, _, ids = Actions.handle(nil, box({ record }), nil, live)
 			-- The pane has switched to s15 since the dispatch was prepared.
-			if how == "file first" then
+			if string.find(how, "^file first") then
 				sent.fresh[5] = row(5, "working", 100, { omp_session_file = "/x/2_s15.jsonl", pid = 42 })
 			else
 				live.verbs.session_now = function(_, _, pid) return if pid == 42 then "s15" else nil end
@@ -2166,14 +2240,52 @@ do
 				local got = ack_of(tick(pending, live), record.id)
 				check(text .. ": Tern still names s5 but the receipt came from s15", got.status == "sent", show(got))
 			else
+				local unclaimed = string.find(how, "unclaimed") ~= nil
+				if not unclaimed then
+					sent.sends[15] = sent.sends[5]
+					pending = tick(pending, live)
+					check(text .. ", " .. how .. ": s15 held the input before /new",
+						ack_of(pending, record.id).dispatch.receipt == sent.sends[15][1].at, show(pending))
+				end
 				current.omp_session, current.omp_session_file = "s25", "/x/3_s25.jsonl"
 				sent.sends[25] = sent.sends[5]
 				settle(sent, 5, "taken", "free")
 				local got = ack_of(tick(pending, live), record.id)
+				if unclaimed then
+					check(text .. ", " .. how .. ": the free composer alone cannot prove a drop",
+						got.status == "unconfirmed" and got.dispatch.receipt == nil and count(sent, "steer") == 1, show(got))
+					continue
+				end
 				check(text .. ", " .. how .. ": a second /new is no delivery", got.status == (if text == "Check the plan" then "not_sent" else "unconfirmed")
 					and got.detail == "its session changed", show(got))
 			end
 		end
+	end
+
+	-- The writer has switched before Tern's list. Its old runs cannot
+	-- confirm the send, and neither can the previous session's next run.
+	for _, caught_up in { false, true } do
+		Actions.reset()
+		local world = new_world()
+		world.side_state, world.unreceipted = nil, true
+		local agent = row(5, "idle", 100, { omp_session_file = "/x/1_s5.jsonl", pid = 42 })
+		local ctx = make_ctx(world, { agent })
+		ctx.verbs.session_now = function(_, _, pid) return if pid == 42 then "s15" else nil end
+		local record = send_rec("900.b1.1", 5, "/btw why")
+		local fp, qfp = Actions.fingerprint("/btw why"), Actions.fingerprint("why")
+		world.side_runs[15] = { { fp = fp, qfp = qfp, at = NOW - 0.1, state = "started" } }
+		local acks = cycle(box({ record }), nil, ctx)
+		local first = ack_of(acks, record.id)
+		check("side: a new writer ahead of the list waits for its own run", first.status == "confirming"
+			and first.dispatch.omp_session == "s15" and first.dispatch.command.run == nil, show(first))
+		world.side_runs[5] = { { fp = fp, qfp = qfp, at = NOW + 0.1, state = "started" } }
+		acks = tick(acks, ctx)
+		check("side: the lagging list cannot supply the run", ack_of(acks, record.id).status == "confirming", show(acks))
+		if caught_up then agent.omp_session, agent.omp_session_file = "s15", "/x/2_s15.jsonl" end
+		table.insert(world.side_runs[15], { fp = fp, qfp = qfp, at = NOW + 0.2, state = "started" })
+		local got = ack_of(tick(acks, ctx), record.id)
+		check("side: the dispatch session proves the run, list caught up " .. tostring(caught_up),
+			got.status == "sent" and got.dispatch.command.run == NOW + 0.2 and count(world, "steer") == 1, show(got))
 	end
 
 	-- The card already shows the session omp is in, and Tern still names the old
@@ -2628,6 +2740,100 @@ do
 		and ack_of(acks, follow.id).dispatch.receipt == world.sends[5][2].at, show(acks))
 end
 
+-- No other roster send needs to exist. A command or prompt typed in
+-- the new session cannot give an old send its first proof.
+for _, text in { "keep going", "/model", "/skill:review", "/handoff", "/btw why" } do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted, world.side_state = true, nil
+	local ctx = make_ctx(world, { row(5, "idle", 100, { omp_session_file = "/x/1_s5.jsonl" }) })
+	local record = send_rec("900.b1.1", 5, text)
+	record.payload.omp_session = "s5"
+	local acks = cycle(box({ record }), nil, ctx)
+	ctx.agents[1].omp_session, ctx.agents[1].omp_session_file = "s50", "/x/2_s50.jsonl"
+	local fp = Actions.fingerprint(text)
+	world.sends[50] = { { fp = fp, at = NOW + 0.2, state = "taken", via = if text == "/model" then "free" else "message" } }
+	world.compactions[50] = { { fp = fp, at = NOW + 0.2, asked = "handoff", state = "done" } }
+	world.side_runs[50] = { { fp = fp, at = NOW + 0.2, qfp = Actions.fingerprint("why"), state = "started" } }
+	ctx.now = ack_of(acks, record.id).dispatch.deadline
+	local result = ack_of(tick(acks, ctx), record.id)
+	check("an equal input in s50 does not confirm " .. text .. " sent to s5",
+		result.status == "unconfirmed" and result.dispatch.receipt == nil, show(result))
+end
+
+-- Ambiguous inputs can arrive in the same write or collide with a
+-- previous claim. The order in the feed does not identify a success.
+for _, claimed in { false, true } do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local ctx = make_ctx(world)
+	local record = send_rec("900.b1.1", 5, "keep going")
+	local acks = cycle(box({ record }), nil, ctx)
+	local r = { fp = Actions.fingerprint("keep going"), at = NOW + 0.1, state = "held" }
+	world.sends[5] = { r }
+	if claimed then acks = tick(acks, ctx) end
+	r.state, r.via = "taken", "message"
+	world.sends[5][2] = { fp = r.fp, at = r.at, state = "back", via = "composer" }
+	acks = tick(acks, ctx)
+	ctx.now += C.TIME.receipt_timeout_s
+	check("a colliding receipt proves neither result, claimed " .. tostring(claimed),
+		ack_of(tick(acks, ctx), record.id).status == "unconfirmed", show(acks))
+end
+
+-- A refusal and a completion of the same command in one millisecond
+-- have no distinct run key. Neither order proves that our command ran.
+for _, reverse in { false, true } do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local record = send_rec("900.b1.1", 5, "/handoff")
+	local acks = cycle(box({ record }), nil, ctx)
+	local run = { fp = Actions.fingerprint("/handoff"), asked = "handoff", at = NOW + 0.1, state = "done" }
+	local refused = table.clone(run)
+	refused.state = "not_started"
+	world.compactions[5] = if reverse then { refused, run } else { run, refused }
+	ctx.now = ack_of(acks, record.id).dispatch.deadline
+	local result = ack_of(tick(acks, ctx), record.id)
+	check("equal run keys never prove a handoff, reverse " .. tostring(reverse),
+		result.status == "unconfirmed" and result.dispatch.command.run == nil, show(result))
+end
+
+-- Both sends went before either roster saw a receipt. The next session
+-- carries one delivery and one dropped queue entry for the same text.
+for _, away_first in { false, true } do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local agent = row(5, "working", 100, { omp_session_file = "/x/1_s5.jsonl" })
+	local home, away = make_ctx(world, { agent }), make_ctx(world, { agent })
+	away.roster_pane = 901
+	local function submit(ctx)
+		local record = send_rec(tostring(ctx.roster_pane) .. ".b1.1", 5, "keep going", identity(5, "working"))
+		record.payload.mode, record.payload.omp_session = "follow_up", "s5"
+		local out = box({ record })
+		out.block = ctx.roster_pane
+		return cycle(out, nil, ctx)
+	end
+	local a, b = submit(home), submit(away)
+	local fp = Actions.fingerprint("keep going")
+	agent.omp_session, agent.omp_session_file = "s15", "/x/2_s15.jsonl"
+	world.sends[15] = {
+		{ fp = fp, at = NOW + 0.1, state = "taken", via = "message" },
+		{ fp = fp, at = NOW + 0.2, state = "taken", via = "free" },
+	}
+	if away_first then b = tick(b, away) end
+	a = tick(a, home)
+	b = tick(b, away)
+	home.now, away.now = NOW + C.TIME.receipt_timeout_s, NOW + C.TIME.receipt_timeout_s
+	local first = ack_of(tick(a, home), "900.b1.1")
+	local second = ack_of(tick(b, away), "901.b1.1")
+	check("two rosters cannot assign the same drop after /new, away first " .. tostring(away_first),
+		first.status == "unconfirmed" and second.status == "unconfirmed"
+		and first.dispatch.receipt == nil and second.dispatch.receipt == nil
+		and count(world, "follow_up") == 2, show(first) .. show(second))
+end
+
 -- The same pane now has a new session. Its one receipt proves the new
 -- send, even when the previous session still has a send without proof.
 for _, old_first in { false, true } do
@@ -2889,6 +3095,23 @@ do
 	check("no feed: and unconfirmed after the wait", ack_of(acks, "900.b1.1").status == "unconfirmed", show(ack_of(acks, "900.b1.1")))
 end
 
+-- The feed exists when the window accepts the send but disappears
+-- while Tern types. This is not a pane that never kept receipts.
+do
+	Actions.reset()
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local record = send_rec("900.b1.1", 5, "keep going")
+	local acks = Actions.handle(nil, box({ record }), nil, ctx)
+	world.feed = false
+	acks = Actions.dispatch(nil, acks, ctx)
+	check("losing the feed at dispatch is not delivery", ack_of(acks, record.id).status == "queued", show(acks))
+	world.feed = true
+	settle(world, 5, "back", "composer")
+	local result = ack_of(tick(acks, ctx), record.id)
+	check("the returned receipt can still report a refusal", result.status == "refused" and count(world, "ask") == 1, show(result))
+end
+
 -- An explicit delivery_error gives not_delivered with the reason.
 do
 	Actions.reset()
@@ -2909,7 +3132,8 @@ end
 -- A prompt Tern holds for a pane that is not ready (`try_ask`'s "queued") can
 -- still fail there: for an agent without receipts its send is sent only once
 -- Tern typed it.
-for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name = "an omp without a feed", row = { program = "omp" }, feed = false } } do
+for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name = "an omp without a feed", row = { program = "omp" }, feed = false },
+	{ name = "an omp whose feed goes before the send", row = { program = "omp" }, goes = true } } do
 	local function held()
 		Actions.reset()
 		local world = new_world()
@@ -2917,7 +3141,10 @@ for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name
 		world.feed = agent.feed ~= false
 		world.messages[5] = { user("first") }
 		local ctx = make_ctx(world, { row(5, "idle", 100, agent.row) })
-		local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+		if agent.goes then got(world, 5, "earlier"); world.sends[5] = { { fp = Actions.fingerprint("earlier"), at = NOW - 60, state = "taken" } } end
+		local acks = roundtrip(Actions.handle(nil, roundtrip(box({ send_rec("900.b1.1", 5, "hello there") })), nil, ctx))
+		if agent.goes then world.feed = false end
+		acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
 		local function look(after: number?)
 			ctx.now = NOW + (after or 1)
 			acks = tick(acks, ctx)
@@ -2988,6 +3215,45 @@ do
 	ctx.now = NOW + C.TIME.receipt_timeout_s + 5
 	acks = tick(acks, ctx)
 	check("deadline: a receipt seen at the deadline is sent", ack_of(acks, "900.b1.1").status == "sent")
+end
+
+-- The replacement happens before the first ack. Text equality cannot
+-- tell the sent message from a new edit of the field.
+for _, mode in { "plain", "steer" } do
+	Actions.reset()
+	local Reply = require("../lib/reply")
+	local world = new_world()
+	local ctx = make_ctx(world, { row(5, if mode == "plain" then "idle" else "working") })
+	local draft = Reply.blank(ctx.agents[1], NOW)
+	Reply.insert(draft, "keep going")
+	local record = Reply.action({ gen = "b1", counter = 1 }, draft, 900, NOW, nil, nil, if mode == "steer" then "steer" else nil)
+	local acks = cycle(box({ record }), nil, ctx)
+	Reply.replace(draft, "")
+	Reply.insert(draft, "keep going")
+	Reply.on_ack(draft, ack_of(acks, record.id))
+	settle(world, 5, "taken", "message")
+	Reply.on_ack(draft, ack_of(tick(acks, ctx), record.id))
+	check(mode .. ": the new edit with the same words stays after delivery", draft.buf.text == "keep going" and draft.flights == nil, show(draft))
+end
+
+-- A command's field is already free. Re-entering the same command there
+-- creates a second draft, not part of the earlier, unconfirmed submission.
+do
+	Actions.reset()
+	local Reply = require("../lib/reply")
+	local world = new_world()
+	local ctx = make_ctx(world)
+	local draft = Reply.blank(ctx.agents[1], NOW)
+	Reply.insert(draft, "/model")
+	local record = Reply.action({ gen = "b1", counter = 1 }, draft, 900, NOW)
+	local acks = cycle(box({ record }), nil, ctx)
+	Reply.on_ack(draft, ack_of(acks, record.id))
+	Reply.insert(draft, "/model")
+	ctx.now = ack_of(acks, record.id).dispatch.deadline
+	Reply.on_ack(draft, ack_of(tick(acks, ctx), record.id))
+	local flight = (draft.flights or {})[1]
+	check("the warning stays with the first command, not the new draft", draft.buf.text == "/model" and draft.state == "draft"
+		and flight ~= nil and flight.id == record.id and flight.state == "unconfirmed", show(draft))
 end
 
 -- A vanished receipt can return after the block has removed the send.
@@ -3081,13 +3347,38 @@ do
 	check("late words: its delivered message does, without a second send", ack_of(acks, id).status == "sent" and count(world, "ask") == 1, show(acks))
 end
 
+-- A loose match identifies the actual input once. A different input
+-- with the same words and timestamp is not the receipt we saw.
+do
+	Actions.reset()
+	local world = new_world()
+	world.unreceipted = true
+	local ctx = make_ctx(world)
+	local record = send_rec("900.b1.1", 5, "ship it :)")
+	local acks = cycle(box({ record }), nil, ctx)
+	local receipt = { fp = "11:0000000000000001", loose = Actions.fingerprint("ship"), at = NOW + 0.1, state = "held" }
+	world.sends[5] = { receipt }
+	acks = tick(acks, ctx)
+	receipt.fp, receipt.state, receipt.via = "11:0000000000000002", "taken", "message"
+	acks = tick(acks, ctx)
+	ctx.now += C.TIME.receipt_timeout_s
+	acks = tick(acks, ctx)
+	check("the same loose words never replace a claimed receipt", ack_of(acks, record.id).status == "unconfirmed", show(acks))
+	receipt.fp = "11:0000000000000001"
+	check("the original receipt can still prove delivery", ack_of(tick(acks, ctx), record.id).status == "sent", show(acks))
+end
+
 -- The feed can hold two sends through several looks in one clock second.
 do
 	Actions.reset()
 	local world = new_world()
 	local ctx = make_ctx(world)
 	local one, two = "900.b1.1", "900.b1.2"
+	world.unreceipted = true
 	local acks = cycle(box({ send_rec(one, 5, "one"), send_rec(two, 6, "two") }), nil, ctx)
+	world.unreceipted = false
+	got(world, 5, "one")
+	got(world, 6, "two")
 	local early = { [one] = true, [two] = true }
 	local changed, visible
 	acks, changed, visible = Actions.tick(nil, acks, ctx)
@@ -3488,6 +3779,30 @@ do
 	ctx = make_ctx(world, { row(5, "waiting_input") })
 	acks = cycle(box({ answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 1, label = "Always for this session" }) }), nil, ctx)
 	check("answer: no dialog in the pane refuses", ack_of(acks, "900.b1.1").status == "refused" and ack_of(acks, "900.b1.1").detail == "the question is gone" and count(world, "event") == 0)
+
+	for _, cause in { "fresh file", "current writer", "next turn", "field target" } do
+		Actions.reset()
+		world = new_world()
+		world.dialogs[5] = read("card")
+		ctx = make_ctx(world, { row(5, "waiting_input", 100, { omp_session_file = "/x/1_s5.jsonl", pid = 42 }) })
+		local record = answer_rec("900.b1.1", 5, { question = QUESTION, step = "question", pick = 2, label = "Allow once" })
+		if cause == "field target" then
+			record.payload.omp_session = "s50"
+		else
+			record.identity.omp_session = "s5"
+			if cause == "fresh file" then
+				world.fresh[5] = row(5, "waiting_input", 100, { omp_session_file = "/x/2_s50.jsonl" })
+			elseif cause == "current writer" then
+				ctx.verbs.session_now = function(_, _, pid) return if pid == 42 then "s50" else nil end
+			else
+				record.identity.turn_started = NOW - 2
+				world.live_facts[5] = { turn_started = NOW - 1 }
+			end
+		end
+		local result = ack_of(cycle(box({ record }), nil, ctx), record.id)
+		check("an identical question cannot redirect an answer: " .. cause,
+			result.status == "refused" and count(world, "event") == 0 and count(world, "seen") == 0, show(result))
+	end
 
 	-- omp's approval of a tool call: an answer goes only to the call it names.
 	local approvals = require("./samples/approvals")

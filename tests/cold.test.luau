@@ -62,6 +62,11 @@ do
 		context_tokens = 37000, compaction = summary, cache = { deadline = now - 1, ttl = 3600, undo_until = now + 600 } }
 	local f = assert(Cold.facts(agent, now, { models = { ["anthropic/opus"] = model } }))
 	check("the full context still cached costs a cache read", f.here.ways[2].cached == true and near(f.here.ways[2].price, 369000 * 0.2 / 1e6))
+	local free_read = { name = "Free read", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0, cacheWrite = 5 } }
+	local free = assert(Cold.facts(agent, now, { models = { ["anthropic/opus"] = free_read } }))
+	check("a zero-cost cached read is not a miss", free.here.ways[2].price == 0 and Cold.decide_warm(free, "", 1).rule == "full")
+	local unpriced = assert(Cold.facts(agent, now, nil))
+	check("an unpriced model still has no price for the cached read", unpriced.here.ways[2].price == nil)
 	local manual = table.clone(summary); manual.reason, manual.user_since = "manual", 2
 	local standing = assert(Cold.facts({ state = "idle", model_key = "anthropic/opus", context_tokens = 300000, compaction = manual,
 		cache = { deadline = now - 1, ttl = 3600 } }, now, { models = { ["anthropic/opus"] = model } }))
@@ -144,6 +149,14 @@ check("no way that saves 20%: no warning", not Cold.warns(flat, settings))
 check("under omp's target no method takes a fifth off: no warning",
 	not Cold.warns({ tokens = 60000, here = Cold.prices(60000, model, "anthropic/opus", 3600, nil) }, Cold.settings({ cost = 0.5 }))
 		and Cold.warns({ tokens = 100000, here = Cold.prices(100000, model, "anthropic/opus", 3600, nil) }, Cold.settings({ cost = 0.5 })))
+do
+	local function warn(tokens: number): boolean
+		local card = { state = "idle", model_key = "anthropic/opus", model_images = false, context_tokens = tokens, cache = { tone = "cold", ttl = 3600 } }
+		return Cold.warns(assert(Cold.facts(card, 1000, { models = { ["anthropic/opus"] = model } })), Cold.settings({ cost = 0.5 }))
+	end
+	check("a model without images cannot save a fifth with Snapcompact", not warn(79999))
+	check("Shake taking exactly a fifth off qualifies", warn(80000))
+end
 local status, go = Cold.cues("What is the status?")
 check("status cue", status and not go)
 status, go = Cold.cues("  Please do the changes")
@@ -152,6 +165,11 @@ status, go = Cold.cues("I want to go ahead after a decision")
 check("embedded go does not count", not go)
 status, go = Cold.cues("progressive and status_code")
 check("message cues have word boundaries", not status and not go)
+for _, cue in { "A summary", "Summarise", "Summarize", "Are we done?" } do
+	local decision = Cold.decide(summary, cue .. " for the open changes in the layout and the tests.", nil)
+	check(cue .. " asks for status even in a long message", decision.signals.status_or_go and decision.rule == "keep")
+end
+check("partial words do not request a summary", not Cold.cues("Inspect the summarizer. What was undone?"))
 local long = "Use the earlier decision and preserve all the field names in this plan."
 check("coverage rule recommends snap", Cold.decide(summary, long, nil).rule == "snap")
 check("coverage reason names the signal", Cold.decide(summary, long, nil).reason == "The summary leaves out recent names and paths")

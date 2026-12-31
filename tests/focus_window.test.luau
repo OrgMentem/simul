@@ -318,7 +318,7 @@ function T.run(api)
   T.tern.timer = function(_,fn) table.insert(timers,fn); return {cancel=noop} end
   T.tern.getenv = function(key) return env[key] end
   local function direct(path)
-   if path:find("config.y",1,true) or path:find("/extensions/",1,true) then sync+=1 end
+   if path:find("config.y",1,true) or path:find("/extensions/",1,true) or path:find("/keybindings.",1,true) then sync+=1 end
    return path=="/work/."
   end
   T.tern.fs = { exists=direct, read=direct }
@@ -431,6 +431,49 @@ function T.run(api)
   assert(published().no_extension==nil,"no answer crosses profiles")
   answer()
   assert(published().no_extension==false and start()==flags,"a different pane profile does not change starts")
+  do
+   local Fs = require("../lib/mount_fs")
+   ms+=Fs.FRESH_MS
+   published()
+   dispatch()
+   local delayed=table.remove(jobs,1)
+   ms+=Fs.FRESH_MS
+   assert(published().no_extension==false,"keep the last answer while the callback waits")
+   dispatch()
+   assert(#jobs==0,"a poll does not duplicate a pending read")
+   delayed.done({status=0,stdout="- 0 0\n- 0 0\n"},lcx)
+   dispatch()
+   assert(published().no_extension==true and #jobs==0,"one held answer serves all the polls")
+   ms+=Fs.FRESH_MS
+   published()
+   dispatch()
+   local lost=table.remove(jobs,1)
+   ms+=Fs.LOST_MS
+   published()
+   answer()
+   assert(published().no_extension==false,"a lost read does not block a later answer")
+   lost.done({status=0,stdout="f 0 0\n- 0 0\n"},lcx)
+   dispatch()
+   assert(#jobs==0 and published().no_extension==false,"a superseded read cannot start a late config.yaml lookup")
+   ms+=Fs.KEEP_MS+1
+   assert(published().no_extension==nil,"a long unused profile no longer vouches for a restart")
+   answer()
+   ms+=Fs.FRESH_MS
+   T.events.budget({hook="process",state="paused",paused_ms=300000},lcx)
+   published()
+   dispatch()
+   assert(#jobs==0,"a held process hook cannot collect duplicate probes")
+   T.events.budget({hook="process",state="resumed"},lcx)
+   assert(published().no_extension==false,"a pause keeps the known answer")
+   answer()
+   files[yml]="{}"
+   local loads
+   api.verbs.loads_feed(lcx,"/work",function(ok) loads=ok end)
+   env.OMP_PROFILE="changed"
+   answer()
+   assert(loads==false,"a start cannot rely on the previous profile's extension")
+   env.OMP_PROFILE=nil
+  end
   -- The whole start: its tab waits for its own look, not an earlier answer.
   -- Tern opens no tab here, so each start ends at its command.
   do
@@ -460,7 +503,45 @@ function T.run(api)
    api.actions.reset()
    api.unread_fills()
   end
-  assert(sync==0,"no link or config lookup on the hook")
+  do
+   local Fs = require("../lib/mount_fs")
+   local keyfile=dir.."/keybindings.yml"
+   local feed={updated_at=100,bound_at=99,roles={slow="slow-model"},cycle={"slow"}}
+   local function settings() api.refresh_settings(100,{panes={p={feed=feed}}}) end
+   files[keyfile]=STALL
+   api.refresh_settings(100,{panes={}})
+   assert(#jobs==0,"the poll defers startup reads")
+   settings() -- the feed supplies the roles and cycle before the timers run
+   answer()
+   assert(T.store.model_roles.slow=="slow-model" and T.store.model_cycle[1]=="slow","the current feed wins without another config read")
+   settings()
+   dispatch()
+   assert(#jobs==0,"a slow key file does not spawn a reader each poll")
+   ms+=Fs.LOST_MS
+   files[keyfile]="app.message.followUp: alt+f"
+   settings()
+   ms+=Fs.LOST_MS-1
+   dispatch()
+   ms+=1
+   settings()
+   dispatch()
+   assert(#jobs==1,"a later poll can retry the startup read, but a late timer gets the full read time")
+   local delayed=table.remove(jobs,1)
+   ms+=Fs.LOST_MS
+   settings()
+   dispatch()
+   assert(#jobs==1,"a lost key file callback gets one replacement")
+   other_wrote("omp_keys",{follow_up={"alt+h"}})
+   answer()
+   assert(T.store.omp_keys.follow_up[1]=="alt+h","the file result cannot overwrite another window's newer feed")
+   feed.keys={follow_up={"alt+g"}}
+   settings()
+   table.insert(jobs,delayed)
+   answer()
+   assert(T.store.omp_keys.follow_up[1]=="alt+g","a delayed key file cannot replace the feed's newer chords")
+   T.store.omp_keys,T.store.model_cycle,T.store.model_roles=nil,nil,nil
+  end
+  assert(sync==0,"no link, config or keybinding lookup on the hook")
   row.launch, Bare.look = launch, look
   T.tern.now, T.tern.timer, T.tern.process.run = now, timer, run
   T.tern.getenv, T.tern.fs, T.tern.plugin.data = getenv, fs, data
@@ -1431,6 +1512,39 @@ function T.run(api)
   T.tern.fs,T.tern.json,T.tern.plugin.data=fs,json,data
   api.unread_fills()
   print("ok production: waiting messages are written whole or set aside")
+ end
+ do
+  local Model=require("../lib/model")
+  local key=C.pause_key("main")
+  local function budget(hook,ms)
+   T.events.budget({hook=hook,state=if ms then "paused" else "resumed",paused_ms=ms},cx)
+   return Model.revive_hold(Model.read_pause(T.store[key]))
+  end
+  local hold=budget("load",5000)
+  assert(hold>0 and budget("timer",300000)==hold,"the later timer cannot shorten the load hold")
+  assert(budget("load")==hold and budget("timer")==hold,"resumes keep the reload hold")
+ end
+ do
+  local now,run=T.tern.now,T.tern.process.run
+  local ms,attempts,child=now(),0,nil
+  T.tern.now=function() return ms end
+  T.tern.process.run=function(argv,_,done)
+   assert(argv[1]=="/bin/sleep")
+   attempts+=1
+   if attempts==1 then error("temporarily unavailable") end
+   child=done
+  end
+  local function beat(elapsed) ms+=elapsed; api.sleep_loop(nil,nil,nil) end
+  beat(0); beat(1000)
+  assert(attempts==1,"the sleep loop does not spin after a failed watch spawn")
+  beat(59000); beat(60000)
+  assert(attempts==2 and child,"the next watch beat repairs a failed spawn without duplicating a live child")
+  child({status=1,stderr="failed"},nil)
+  beat(1000)
+  assert(attempts==2,"an early child failure does not spin either")
+  beat(59000)
+  assert(attempts==3,"the watch recovers at its normal pace")
+  T.tern.now,T.tern.process.run=now,run
  end
  print("focus production window callers passed")
 end

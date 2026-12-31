@@ -1507,6 +1507,46 @@ do
 	check("Find matches no project", Fake.text(Fake.by_key(tree(ctx), "empty")) == "No matching projects")
 end
 
+-- During a pivot the old table can still be on screen after j changes
+-- the cursor. Both stops share one reveal path, but not one menu.
+do
+	local KeyMenu = require("../lib/key_menu")
+	local Shapes = require("../lib/v_layer_shapes")
+	local ctx = ctx_of(list_of({ agent(1, "idle", "a"), agent(2, "idle", "a.b") }))
+	ctx.ui.pivot, ctx.ui.layers, ctx.ui.layers_off = "layer", { tracker = true }, { agents = true }
+	ctx.ui.layer_views = { tracker = { shape = "table" } }
+	ctx.layers = { git = {}, forge = {}, repos = {}, have = {}, providers = {
+		{ id = "tracker", label = "Tracker", icon = "list-checks", title = "Open tickets", every = 180, forge = false,
+			cols = { { id = "n", label = "Count" } }, dirs = {
+				["/work/a"] = { bits = {}, vals = { n = 2 } }, ["/work/a.b"] = { bits = {}, vals = { n = 1 } },
+			} },
+	} } :: any
+	local env = getfenv(Shapes.body)
+	local previous = env.tern
+	env.tern = { ui = { table = function(_, rows, opts)
+		return Fake.ui.node("table", { rows = rows, selected = opts.selected })
+	end } }
+	local order = Projects.order(ctx)
+	local function path(): string return order[2].path end
+	ctx.ui.cursor_keys, ctx.ui.cursor_file = true, order[1].file
+	local old = tree(ctx)
+	ctx.ui.cursor_file = order[2].file
+	local current = tree(ctx)
+	env.tern = previous
+	old.p.key, current.p.key = nil, nil -- The region supplies "main".
+	KeyMenu.toggle(ctx.ui, path)
+	check("a held table cannot offer the previous folder's menu after a step",
+		order[1].path == order[2].path and KeyMenu.layer(ctx.ui, old) == nil and not KeyMenu.is_open(ctx.ui))
+	KeyMenu.toggle(ctx.ui, path)
+	local menu = Fake.by_key(KeyMenu.layer(ctx.ui, current), "menu")
+	local native = assert(Fake.find(current, function(n) return n.k == "table" end))
+	local cwd = Shapes.row_folder(native.p.rows[2].id)
+	local _, act = KeyMenu.key(ctx.ui, { name = "enter" })
+	check("a row without a tap still opens its own project by mouse and keyboard",
+		order[2].act == nil and cwd ~= nil and order[2].file == Shapes.stop_id("tracker", cwd)
+			and menu ~= nil and menu.p.items[1].label == native.p.rows[2].menu[1] and act == "page-at=top:" .. cwd)
+end
+
 -- Cards by layer follow the Mac's size: three columns, two in a pane of
 -- 1100 px or less, where they stay columns. A phone in landscape that holds
 -- the pane while the Mac has three gets its own two, and j/k follow them.

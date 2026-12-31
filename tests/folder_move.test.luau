@@ -405,6 +405,34 @@ do
 	assert(h.count("apply") == 1 and h.count("resume") == 1)
 end
 
+-- The sheet has the short macOS spelling. The CLI and the next Kit scan have the physical spelling.
+do
+	local h = harness()
+	local source, dest = "/private" .. FROM, "/private" .. TO
+	h.plan_extra = { from = source, to = dest }
+	h.open(); h.confirm(); h.tick(10)
+	assert(h.count("resume") == 1 and h.path("resume") == TO .. "/sub")
+	local old, new = source .. "/tools/mcp.json", dest .. "/tools/mcp.json"
+	local prefix = "mcp\tmail\t"
+	local api = fake_kv()
+	api.runtime = { os = "macos" }
+	api.kv.set("kit_reviewed_v1", { [source .. "/SKILL.md"] = 4, [source .. "-old/SKILL.md"] = 3 })
+	api.kv.set("kit_faults_left_v1", { [prefix .. old] = 5, ["~ids"] = { serial = 2, [prefix .. old] = 2 } })
+	local set = api.kv.set
+	api.kv.set = function(key, value)
+		if key == "kit_faults_left_v1" then error("interrupted write") end
+		set(key, value)
+	end
+	assert(not pcall(Keys.kit, api, h.archived))
+	assert(api.kv.get("kit_reviewed_v1")[dest .. "/SKILL.md"] == 4 and api.kv.get("kit_faults_left_v1")[prefix .. old] == 5)
+	api.kv.set = set
+	for _ = 1, 2 do assert(#Keys.kit(api, h.archived) == 0) end
+	local seen, left = api.kv.get("kit_reviewed_v1"), api.kv.get("kit_faults_left_v1")
+	assert(seen[dest .. "/SKILL.md"] == 4 and seen[source .. "/SKILL.md"] == nil and seen[source .. "-old/SKILL.md"] == 3)
+	assert(left[prefix .. new] == 5 and left["~ids"][prefix .. new] == 2 and left[prefix .. old] == nil and left["~ids"][prefix .. old] == nil)
+	assert(Keys.kit_undo(h.view, true, left, prefix .. old, 5, true) == prefix .. new)
+end
+
 -- The coordinator resumes at the verified path. A normal receipt never asks.
 for _, scenario in { "receipt", "complete", "mixed", "missing", "keep-old" } do
 	local h = harness()

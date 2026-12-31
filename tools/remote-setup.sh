@@ -35,11 +35,25 @@ is_simul() {
 # What Tern says of its plugin `simul`: "VERSION STATUS". Six spaces: a
 # plugin's own fields, not those of its blocks and lenses.
 state() {
-	tern plugin list --json | awk '
+	catalog=$(tern plugin list --json) || return 1
+	printf '%s\n' "$catalog" | awk '
 		/^      "id": / { mine = $0 ~ /"simul"/ }
 		mine && /^      "version": / { split($0, v, "\""); version = v[4] }
 		mine && /^      "status": / { split($0, s, "\""); print version, s[4] }'
 }
+
+version=$(version_of "$here")
+ours "$here" && is_simul "$here" && printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
+	fail "The remote Simul package has an invalid manifest."
+# tools/remote-package records the files in this script, in C sort order.
+complete() (
+	cd "$here" || exit 1
+	export LC_ALL=C
+	expected=$(sed -n 's/^# payload: //p' install.sh) &&
+		actual=$(cksum plugin.toml host.luau lib/* omp/* tools/*) &&
+		[ "$actual" = "$expected" ]
+)
+complete || fail "The remote Simul package is incomplete. Copy the whole folder again."
 
 plugins=$(tern plugin dir)
 mkdir -p "$plugins"
@@ -61,7 +75,7 @@ end() {
 				say "The files of Simul $before are back on $host."
 				if ! tern ls >/dev/null 2>&1; then
 					say "Tern does not run there now, and loads them when it starts."
-				elif [ "$(state)" = "$before ready" ]; then
+				elif restored=$(state) && [ "$restored" = "$before ready" ]; then
 					say "Tern there has loaded them."
 				else
 					say "Tern there has NOT loaded them: see tern plugin list."
@@ -99,8 +113,9 @@ done
 [ ! -L "$plugins/simul" ] || fail "$plugins/simul on $host is a symbolic link. Update the folder it names instead."
 if [ -e "$plugins/simul" ]; then
 	ours "$plugins/simul" || fail "The full Simul is installed on $host. Update that instead: it needs only the omp feed."
-elif [ -n "$(state)" ]; then
-	fail "Tern on $host has a Simul that is not in $plugins. Remove that one first."
+else
+	current=$(state) || fail "Cannot check Tern's plugins on $host."
+	[ -z "$current" ] || fail "Tern on $host has a Simul that is not in $plugins. Remove that one first."
 fi
 
 . "$here/tools/omp-agent-dir.sh"
@@ -116,7 +131,6 @@ fi
 
 old=$(mktemp -d "$(dirname "$plugins")/.simul-old.XXXXXX")
 [ ! -e "$plugins/simul" ] || cp -R "$plugins/simul" "$old/simul"
-version=$(version_of "$here")
 # Tern's daemon has a PATH of its own, so its copy names the tern that this
 # found (lib/inspect.luau). The package's folder stays as it came.
 mkdir "$old/new"
@@ -124,8 +138,10 @@ cp -R "$here/." "$old/new"
 printf %s "$tern" >"$old/new/tern-cli"
 changed=1
 tern plugin install "$old/new" --force >/dev/null || fail "Tern on $host did not install Simul $version."
-[ "$(state)" = "$version ready" ] || { tern plugin list >&2 || :; fail "Tern on $host did not load Simul $version."; }
+diff -r "$old/new" "$plugins/simul" >/dev/null 2>&1 || fail "Tern on $host did not install all files of Simul $version."
+current=$(state) && [ "$current" = "$version ready" ] || { tern plugin list >&2 || :; fail "Tern on $host did not load Simul $version."; }
 sh "$plugins/simul/omp/install.sh" >/dev/null
+[ "$link" -ef "$plugins/simul/omp/simul-feed.ts" ] || fail "The omp feed on $host does not point to Simul $version."
 finished=1
 
 if tern ls >/dev/null 2>&1; then

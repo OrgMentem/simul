@@ -21,6 +21,7 @@ case "$1 $2" in
 		sep=
 		printf '{"plugins":['
 		while read -r id version; do
+			if [[ $id = simul && -e $tmp/lose-simul ]] && grep -q '^spheres ' "$TERN_CONFIG_DIR/installed"; then continue; fi
 			printf '%s{"id":"%s","version":"%s","status":"%s"}' "$sep" "$id" "$version" "$status"
 			sep=,
 		done <"$TERN_CONFIG_DIR/installed"
@@ -108,6 +109,20 @@ rejected() {
 
 folder "$next" 1.0.1
 before=$(refs)
+run tools/publish-release "" --push
+[ "$rc" = 2 ] && [ "$(refs)" = "$before" ] || fail "empty release folder: $rc: $out"
+run tools/publish-release --preflight HEAD --preflight "$base"
+[ "$rc" = 2 ] || fail "two preflight revisions: $rc: $out"
+run tools/publish-release --preflight --push
+[ "$rc" = 2 ] || fail "missing preflight revision: $rc: $out"
+run tools/publish-release --bump 1.0.2 --bump 1.0.3
+[ "$rc" = 2 ] && git diff --quiet -- plugin.toml spheres/plugin.toml || fail "two bump versions: $rc: $out"
+ok 'ambiguous commands do not change manifests or publish another release'
+folder "$next" 1.0.2
+publish --push
+[ "$rc" = 2 ] && [[ $out == *'does not match source version'* ]] && [ "$(refs)" = "$before" ] ||
+	fail "release metadata with a different version: $rc: $out"
+folder "$next" 1.0.1
 publish
 [ "$rc" = 0 ] && [[ $out == *'--push'* ]] || fail "check without --push: $out"
 [ "$(refs)" = "$before" ] || fail 'a run without --push changed a public ref'
@@ -178,6 +193,9 @@ rmdir "$list"
 : >"$tmp/tern-broken"
 rejected 'a failed catalog entry stops both pushes' 'does not list as ready'
 rm "$tmp/tern-broken"
+: >"$tmp/lose-simul"
+rejected 'installing Spheres must leave Simul ready too' 'simul does not list as ready'
+rm "$tmp/lose-simul"
 
 echo host >"$tmp/load-simul"
 rejected 'a host failure on stderr with status zero stops both pushes' 'simul load test failed: WARN tern_plugins:'

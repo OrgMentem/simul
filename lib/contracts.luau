@@ -418,10 +418,9 @@ Contracts.LAYER_CHOICES_KEY = "layer_choices_v1"
 
 -- A window half's paused hooks, as Tern's `budget` events told it (a block
 -- hears no such event): `{ schema, gen, hook, paused_until, at }`, the hook
--- of the pause written last and when (`os.time()`) the longest pause ends. The roster
--- reloads no plugin while its home window's hooks are paused
--- (`Model.revive_hold`). Written on a pause that ends later than those
--- this window half saw and on every `load` pause, never on a resume. Writer: that window.
+-- that holds off a reload longest (`Model.revive_hold`) and when its pause
+-- began and ends (`os.time()`). The window writes only when the hold grows,
+-- never on a resume.
 function Contracts.pause_key(window_key: string?): string
 	return "roster_pause_v1:" .. Contracts.window_name(window_key)
 end
@@ -1014,7 +1013,9 @@ export type Reason = {
 -- `tree`: omp's drawer as the pane drew it (lib/ask.luau `Ask.tree`), which
 -- the open card draws again (lib/v_drawer.luau); nil without one.
 -- `ask`: just the root id when the card is too large to publish its tree.
-export type Dialog = { question: string, options: { string }, more: number?, live: Live?, tree: any?, ask: string?, form: string? } -- `more`: options of the `ask` call that `options` leaves out; `form`: the key of the form a card store answers
+-- `form` and `form_session`: the card store's form key and the session
+-- evidence it opened with, for stable editor paths as more evidence arrives.
+export type Dialog = { question: string, options: { string }, more: number?, live: Live?, tree: any?, ask: string?, form: string?, form_session: string? } -- `more`: options of the `ask` call that `options` leaves out
 
 function Contracts.ask_id(dialog: Dialog?): string?
 	if dialog == nil then return nil end
@@ -1364,6 +1365,7 @@ export type Agent = {
 	lane: Lane,
 	state: State,
 	since: number, -- epoch s the state began
+	wait_since: number?, -- the tracked wait start when `since` shows an earlier transcript time
 	title: string, -- the omp session title as omp names it (icon and tag included)
 	project: string, -- "" when unknown
 	cwd: string,
@@ -2030,8 +2032,8 @@ export type Resend = {
 	key: string?,
 }
 -- The question a field of the card is for (Model.holds): its words, and for a
--- form the form and its card.
-export type Asked = { question: string, form: string?, card: string? }
+-- form the form, its card and the wait it opened on (FormAnswers.bind).
+export type Asked = { question: string, form: string?, card: string?, since: number?, session: string?, feed: string? }
 export type Draft = {
 	pane: number,
 	-- A question's field (lib/field.luau): the question, and the text the field

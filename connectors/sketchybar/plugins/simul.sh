@@ -167,7 +167,7 @@ drawing_state() {
 read -r -d '' PROGRAM <<'JQ' || true
 # Private-use characters (omp's Nerd Font title icons) are dropped: SF Pro has
 # no glyph for them.
-def clean: tostring | explode
+def clean: (if type == "string" then . else "" end) | explode
   | map(select(. >= 32 and . != 127 and (. < 57344 or . > 63743) and . < 983040))
   | implode | gsub("^ +| +$"; "");
 def clamp01: if . < 0 then 0 elif . > 1 then 1 else . end;
@@ -186,9 +186,9 @@ def until_drop($left; $ttl):
   then "invalid"
   elif .live == false
   then "off"   # a window that stops exporting writes `queue: null`, the host half no queue
-  elif ((.at | type) != "number") or ((.queue | type) != "array")
+  elif (.at | type != "number" or . < 0 or floor != .) or ((.queue | type) != "array")
   then "invalid"
-  elif $now - .at > $stale_after
+  elif $now - .at > $stale_after or .at - $now > $stale_after
   then "off"
   else
     .at as $at | (.active | num) as $active |
@@ -198,9 +198,11 @@ def until_drop($left; $ttl):
       | (.ttl | num | if . != null and . > 0 then . else null end) as $ttl
       | (if $deadline == null then null else $deadline - $now end) as $left
       | {
-          pane: .pane,
-          project: ((.project // "") | clean | if . == "" then "agent" else . end),
-          title: ((.title // "") | clean),
+          # Keep one slot for a missing pane. Never let a bad id shift
+          # the keyboard shortcuts for the markers that follow it.
+          pane: (.pane | if type == "number" and . >= 0 and floor == . then . else null end),
+          project: (.project | clean | if . == "" then "agent" else . end),
+          title: (.title | clean),
           cold: (if $left == null then .state == "cold" else $left <= 0 end),
           red: ($left != null and $ttl != null and $left > 0 and $left <= $ttl / 4),
           left: $left,

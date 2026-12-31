@@ -138,11 +138,13 @@ paint_roster() (
 	t size "$w" "$h" || exit
 	t ctl tree "[data-surface^='plugin.simul.']" | jq -e 'any(.nodes[]?; (.text // "") != "")' >/dev/null
 )
-# A fresh Tern can open its permissions sheet over the roster. Give the
-# roster the keys again; dismissing the sheet alone does not focus it.
+# Dismiss Tern's first-run sheets before giving the roster the keys.
 start() {
 	"$SB" --plugin "$here" "$@" "$NAME" start || paint_roster
-	if t ctl tree '.tn-perm-card' | jq -e '.count > 0' >/dev/null; then t key escape; fi
+	local sheet
+	for sheet in .tn-signin-card .tn-perm-card; do
+		if t ctl tree "$sheet" | jq -e '.count > 0' >/dev/null; then t key escape; fi
+	done
 	# The sphere editor and the live move reached from it need the companion
 	# stylesheet. Older checkouts still carry it in Simul.
 	if [[ $MODE = spheres || $MODE = moves ]] && [ -f "$here/spheres/plugin.toml" ]; then

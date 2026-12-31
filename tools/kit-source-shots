@@ -42,6 +42,15 @@ class Capture:
         subprocess.run([SANDBOX, '--plugin', self.plugin, '--open', self.command, self.name, *args],
                        env=self.env, check=True)
 
+    def start(self):
+        self.sandbox('start')
+        self.sandbox('pump', 'start')
+        self.ctl('reduce-motion', 'on')
+        for sheet in ('.tn-signin-card', '.tn-perm-card'):
+            if self.tree(sheet):
+                self.sandbox('key', 'escape')
+                self.node(sheet, missing=True)
+
     def ctl(self, *args):
         return self.tern('ctl', '--control', self.base / 'control.sock', *args)
 
@@ -174,7 +183,7 @@ class Capture:
         self.shot('tracking', '.ks-screen-pin')
         self.back('detail')
         self.click('.ks-remove:not(.is-off)')
-        self.shot('remove', '.ks-screen-remove')
+        self.shot('remove', '.ks-screen-remove .ks-notice')
         self.back('detail')
         self.click('.ks-screen-detail [title="Use my Git login"]')
         self.shot('source-login', '.ks-screen-login .ks-section')
@@ -214,13 +223,13 @@ class Capture:
         self.click('.ks-next[title="Find skills"]:not(.is-off)')
         self.node('.ks-screen-skills [title="link-check"] .ks-check.is-on')
         self.click('.ks-screen-skills [title="docs-review"]')
-        # The skills and the spheres share one screen; Add drafts here because the fixture's draft has no surprise list.
+        # The script in link-check makes Add stop for review instead of applying at once.
         self.click('.ks-screen-skills [title="acme"]')
         self.click('.ks-screen-skills [title="docs"]')
         self.shot('choose-skills', '.ks-screen-skills')
         self.click('.ks-next[title="Add"]:not(.is-off)')
         self.node('.ks-screen-add .ks-path', 'scripts/check-links.py')
-        self.shot('add-draft', '.ks-screen-add')
+        self.shot('add-draft', '.ks-screen-add .ks-notice')
         self.back('skills')
         self.back('paste')
         self.close()
@@ -325,9 +334,7 @@ def main():
             shutil.copyfile(ROOT / 'tools/kit-source-shot-fixture.ts', plugin / 'src/kit/read-cli.ts')
             capture = Capture(args.out, plugin, home)
             try:
-                capture.sandbox('start')
-                capture.sandbox('pump', 'start')
-                capture.ctl('reduce-motion', 'on')
+                capture.start()
                 for size in sizes:
                     for theme in themes:
                         capture.context(size, theme)

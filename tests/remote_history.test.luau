@@ -46,7 +46,7 @@ local function world(script)
 	net.here.log.warn = function() end -- (A read that fails says so.)
 	Service.install(net.there, function() return false end)
 	local remote = Remote.new(net.here)
-	Window.step(net.here, net.cx, {})
+	Window.step(net.here, net.cx, {}, false)
 	net.put(Net.feed(os.time()))
 	local w = { net = net, remote = remote, src = History.new(), changes = 0, now = 1000 }
 	w.hands = {
@@ -117,6 +117,34 @@ do
 end
 
 do
+	-- Either leg of an exchange may finish after the host reconnects.
+	for _, op in { "remote_pull", "remote_history" } do
+		local w = world(function(net) net.files[DIR .. "/index.json"] = index({ turn(1, "a") }, { page("a", 1, 1) }) end)
+		local net, held = w.net, nil
+		local send = net.cx.hosts.send
+		function net.cx.hosts:send(to, data, opts)
+			local sent = send(self, to, data, opts)
+			if data.op ~= op or held ~= nil then return sent end
+			return { next = function(_, fn)
+				sent:next(function(value, err, cx) held = function() fn(value, err, cx) end end)
+			end }
+		end
+		w.follow()
+		net.down = true
+		w.step(1000)
+		net.down = false
+		w.step(1000); w.step(1000)
+		w.follow(200)
+		check("the new connection can read without waiting for an old " .. op, held ~= nil and w.src.index ~= nil)
+		local sent = #net.sent
+		held()
+		net.pump()
+		check("an old " .. op .. " does not restart the exchange on the new connection", #net.sent == sent)
+		History.leave(w.src)
+	end
+end
+
+do
 	-- The turn you read grows: its old text stays until the new one is here.
 	local id = "a"
 	local w = world(function(net)
@@ -172,6 +200,19 @@ do
 	check("it reads at once when the host is back", w.src.index ~= nil and w.src.fails == 0)
 	History.leave(w.src)
 	w.net.pump()
+end
+
+do
+	-- The window still shows the host, but the pane changed sessions while
+	-- a conversation was on its way.
+	local w = world()
+	History.follow(w.src, { omp_session = S, turn_started = 100, state = "idle", remote = {}, pane = PANE }, w.hands)
+	table.remove(w.net.queue, 1)()
+	w.remote.message({ window = "main", data = { op = "remote_sync", host = "dev@server",
+		panes = { [tostring(PANE)] = "/x/1_other.jsonl" } } })
+	check("a job for a session the window left ends without the timeout", not w.src.running and w.src.failed_at ~= nil)
+	w.net.pump()
+	History.leave(w.src)
 end
 
 do
@@ -374,7 +415,7 @@ do
 			return out
 		end
 		Remote.new(net.here)
-		Window.step(net.here, net.cx, {})
+		Window.step(net.here, net.cx, {}, false)
 		net.put(Net.feed(os.time()))
 		for _ = 1, 3 do net.clock += 60000; Window.step(net.here, net.cx, agents); net.pump() end
 		local status = Window.status(PANE)
@@ -383,6 +424,16 @@ do
 		check("a Simul there with no conversation, or in another schema: its card stays", status.state == "ready" and status.history == nil and brought(net) == 0)
 	end
 	check("the schema that a host names is the script's", Service.HISTORY == History.SCHEMA)
+end
+
+do
+	local w = world()
+	w.net.missing = true
+	w.step(3000)
+	w.follow()
+	check("a host that no longer runs the service receives no history requests",
+		Window.status(PANE).history == nil and brought(w.net) == 0)
+	History.leave(w.src)
 end
 
 do

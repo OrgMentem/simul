@@ -142,9 +142,9 @@ To keep a specific release, clone with `--branch v<version>` instead of
 copy, replace the old release folder in Tern's Plugins folder in Files.
 
 To remove Simul, first set `release_dir` to the folder you installed or
-linked it from. For a named omp profile, also
-`export OMP_EXTENSIONS_DIR=` its `agent/extensions` folder, and do steps 1
-and 2 once for each profile.
+linked it from. Repeat steps 1 and 2 for each omp profile you used, with
+the same [extension folder](#add-the-omp-feed) as at installation.
+If you set `SIMUL_BIN_DIR` for Spheres, use the same value again.
 
 1. If omp has the Spheres links, run
    `sh "$release_dir/spheres/install.sh" --remove`. To keep Spheres, run
@@ -190,8 +190,15 @@ These folders stay:
 
 ### Add the omp feed
 
-For a named omp profile, set `OMP_EXTENSIONS_DIR` to its `agent/extensions`
-folder first.
+The feed and Spheres installers use the omp profile of the shell where you
+run them. To select an extension folder directly, set `OMP_EXTENSIONS_DIR`.
+Otherwise, these rules apply:
+
+- `OMP_PROFILE` selects the profile, or `PI_PROFILE` if `OMP_PROFILE` is unset.
+- A named profile uses `~/.omp/profiles/NAME/agent/extensions`.
+- The default profile uses `~/.omp/agent/extensions` or the `extensions`
+  folder under `PI_CODING_AGENT_DIR` if you set it.
+- `PI_CONFIG_DIR` replaces `.omp` in these paths.
 
 1. Run `sh "$release_dir/omp/install.sh"` in the shell where you set
    `release_dir`. This links the feed extension.
@@ -229,9 +236,9 @@ omp feed.
 
 This needs Tern 1.0.3 or later on the computer that shows the cards.
 
-The command links the feed for omp's default profile. For a named omp profile
-on that host, run this there once, with the profile's `agent/extensions`
-folder:
+The command links the feed for the [omp profile](#add-the-omp-feed) of the
+shell on that host. For each other profile, run this there once, with the
+profile's `agent/extensions` folder:
 
 ```sh
 OMP_EXTENSIONS_DIR=FOLDER sh "$(tern plugin dir)/simul/omp/install.sh"
@@ -242,9 +249,10 @@ the new folder `remote-simul` to that host and run
 `sh remote-simul/install.sh` there, also for an update. You can delete the
 folder afterwards.
 
-omp's feed link on that host points into Tern's copy of the plugin. Before you
-remove the plugin from Tern there, delete that link:
-`sh "$(tern plugin dir)/simul/omp/install.sh" --remove`, then restart omp.
+Each feed link on that host points into Tern's copy of the plugin. Before you
+remove the plugin from Tern there, run
+`sh "$(tern plugin dir)/simul/omp/install.sh" --remove` for each profile with
+the same extension folder as at installation. Then restart omp.
 
 ### Agents that message another host
 

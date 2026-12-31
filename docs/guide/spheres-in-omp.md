@@ -10,11 +10,11 @@ another sphere can tighten the session's restrictions.
 
 The installer needs Bun and omp on `PATH` and the `release_dir` from
 [Install a packaged release](../install.md#install-a-packaged-release).
-The extension goes in `~/.omp/agent/extensions` (or `extensions` under
-`PI_CODING_AGENT_DIR`). The `simul` link goes in `~/.local/bin`. The installer
-replaces recognised `agent-areas.ts` and `agent-areas` links, not regular files.
+The installer uses the same [extension folder as the omp feed](../install.md#add-the-omp-feed).
+The `simul` link goes in `~/.local/bin`. The installer replaces recognised
+`agent-areas.ts` and `agent-areas` links, not regular files.
 
-- `OMP_EXTENSIONS_DIR` selects the extension folder for a named omp profile.
+- `OMP_EXTENSIONS_DIR` overrides the extension folder.
 - `SIMUL_BIN_DIR` selects a different folder for `simul`.
 
 1. Run `sh "$release_dir/spheres/install.sh"`.

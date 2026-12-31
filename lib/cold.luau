@@ -129,30 +129,25 @@ end
 -- `cached`: the context from before the summary is still in the prompt cache
 -- (Facts.undo), so restoring it reads `before` at the cache-read rate.
 -- `standing`: the method of the compaction the context stands on.
-function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, cached: boolean?, standing: string?): Prices
+function Cold.prices(tokens: number, model: Model, key: string, ttl: number?, before: number?, cached: boolean?, standing: string?, images: boolean?): Prices
 	local ways: { Way } = {}
 	local function add(id: string, label: string, icon: string, command: string, method: string, on: number, keep: boolean?)
-		local c: Estimate.Context = { tokens = on, key = key, model = model, ttl = ttl, standing = if before == nil then standing else nil }
+		local warm = if id == "full" and cached then true else nil
+		local c: Estimate.Context = { tokens = on, key = key, model = model, ttl = ttl, warm = warm, standing = if before == nil then standing else nil }
 		local e = Estimate.of(method, c)
 		local bound = e.after == nil and keep == true
 		if bound then e = Estimate.of("none", c) end
 		local after = e.after
 		if after == nil then return end
 		table.insert(ways, { id = id, label = label, icon = icon, cmd = command, after = after, price = e.send,
-			estimate = id ~= "full", off = if after > model.window then true else nil, bound = if bound then true else nil })
+			estimate = id ~= "full", cached = warm, off = if after > model.window then true else nil, bound = if bound then true else nil })
 	end
 	if before ~= nil then
 		add("snap", "snapcompact instead", "shrink", Cold.UNCOMPACT_SNAP, "snapcompact", before, true)
 		add("full", "full context", "revert", Cold.UNCOMPACT_FULL, "none", before)
-		if cached == true then
-			local full = ways[#ways]
-			local read = Estimate.rates(model, before).cacheRead
-			full.price = if read > 0 then before * read / 1e6 else full.price
-			full.cached = true
-		end
 	else
 		add("shake", "shake", "eraser", "shake", "shake", tokens)
-		add("snapcompact", "snapcompact", "shrink", "compact snapcompact", "snapcompact", tokens)
+		if images ~= false then add("snapcompact", "snapcompact", "shrink", "compact snapcompact", "snapcompact", tokens) end
 	end
 	return { key = key, model = model, ttl = ttl, price = Estimate.of("none", { tokens = tokens, key = key, model = model, ttl = ttl }).send,
 		ways = ways, fits = tokens <= model.window }
@@ -197,7 +192,7 @@ function Cold.facts(agent: any, now: number, catalog: any): Facts?
 	local undo = if until_at ~= nil and until_at - now >= Cold.UNDO_MARGIN then until_at else nil
 	local standing = Cold.compaction(agent.compaction)
 	return { tokens = tokens, summary = summary, undo = undo,
-		here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil, if standing ~= nil then standing.method else nil) }
+		here = Cold.prices(tokens, model, key, ttl, before, undo ~= nil, if standing ~= nil then standing.method else nil, agent.model_images) }
 end
 
 -- A card with omp's idle summary always has its choices. One without warns
@@ -205,20 +200,22 @@ end
 -- at least the setting.
 function Cold.warns(f: Facts, settings: Settings): boolean
 	if f.summary ~= nil then return true end
-	local base = f.here.price or f.tokens
-	local best = base
-	for _, way in f.here.ways do if not way.off then best = math.min(best, way.price or way.after) end end
-	if base <= 0 or 1 - best / base < 0.2 then return false end
 	if settings.cost <= 0 then return false end
-	if f.here.price == nil then return f.tokens >= Cold.UNPRICED end
-	return (f.here.price :: number) >= settings.cost
+	local price = f.here.price
+	local base = price or f.tokens
+	if base < (if price ~= nil then settings.cost else Cold.UNPRICED) then return false end
+	for _, way in f.here.ways do
+		local cost = if price ~= nil then way.price else way.after
+		if not way.off and cost ~= nil and cost <= 0.8 * base then return true end
+	end
+	return false
 end
 
 -- Lua frontier patterns implement bench5.py's ASCII word boundaries, not substrings.
 function Cold.cues(message: string): (boolean, boolean)
 	local text = string.lower(message)
-	local status = false
-	for _, phrase in { "status", "where are we", "what remains", "progress", "summar", "recap", "done%?", "what's left", "whats left", "update me" } do
+	local status = string.find(text, "%f[%w_]done%?") ~= nil
+	for _, phrase in { "status", "where are we", "what remains", "progress", "summary", "summarise", "summarize", "recap", "what's left", "whats left", "update me" } do
 		if string.find(text, "%f[%w_]" .. phrase .. "%f[^%w_]") ~= nil then status = true; break end
 	end
 	local start = string.match(text, "^%s*(.*)$") or text

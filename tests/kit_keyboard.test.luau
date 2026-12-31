@@ -1676,6 +1676,22 @@ do
 	Kit.event(st, { ev = "edit", id = ref, from = 0, to = 5, text = "mainxy", cursor = 6, len = 5 })
 	reply(first, { version = 1, source = {} })
 	check("the ref typed since the save started still waits", st.sources.form.ref_dirty == true)
+	Kit.act(st, "kit-s-close")
+	local closing = assert(take("pin"), "no pin on close")
+	Kit.event(st, { ev = "edit", id = ref, from = 0, to = 6, text = "next", cursor = 4, len = 6 })
+	reply(closing, { version = 1, source = {} })
+	check("an edit during Close keeps its field open", st.sources.form and st.sources.form.screen == "pin"
+		and st.sources.form.ref_dirty and st.sources.form.input.text == "next")
+	Kit.act(st, "kit-s-back")
+	local back = assert(take("pin"), "Back lost the next ref")
+	Kit.event(st, { ev = "edit", id = ref, from = 0, to = 4, text = "latest", cursor = 6, len = 4 })
+	reply(back, { version = 1, refused = "Not a ref" })
+	check("a refusal belongs to the ref it tried", st.sources.form.ref_dirty and st.sources.form.error == nil)
+	Kit.act(st, "kit-s-close")
+	local latest = assert(take("pin"), "the newest ref did not save")
+	check("Close saves the newest ref", latest.input.ref == "latest")
+	reply(latest, { version = 1, source = {} })
+	check("Close with no further edit closes", st.sources.form == nil)
 	Kit.leave(st)
 end
 

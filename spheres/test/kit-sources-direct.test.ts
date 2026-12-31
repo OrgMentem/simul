@@ -102,6 +102,44 @@ test("A direct Add rechecks reach under the Apply lock: a sphere linked since tu
 	} finally { f.close(); }
 });
 
+test("An Add with a script rechecks each change to the spheres even after review", () => {
+	const f = sourceFixture();
+	try {
+		const draft = f.prepare(f.remote().url, ["a"]) as Draft;
+		editPolicy(f.policy, raw => { raw.spheres[1].also_use = ["a"]; });
+		const retry = (plan: Draft) => {
+			const refused = f.run(["apply", plan.id, plan.effect, "--yes", "--json"]);
+			expect(refused.status, refused.detail).toBe(1);
+			return JSON.parse(refused.stdout).draft as Draft;
+		};
+		const linked = retry(draft);
+		expect(linked.surprises).toContain("b gets this source too");
+		editPolicy(f.policy, raw => { raw.spheres[1].settings = { "skills.ignoredSkills": [skillName] }; });
+		const ignored = retry(linked);
+		expect(ignored.surprises).toContain(`b: omp settings turn ${skillName} off`);
+		f.apply(ignored);
+		expect(f.current(draft.source.id).spheres.slice().sort()).toEqual(["a", "b"]);
+	} finally { f.close(); }
+});
+
+test("Use in checks the locally edited skill name and Remove skips a disabled copy", () => {
+	const f = sourceFixture();
+	try {
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const file = path.join(installed.generation, "skills", skillName, "SKILL.md");
+		write(file, read(file).replace(`name: ${skillName}`, "name: retitled"));
+		skill(f.b, "retitled");
+		const { draft } = f.source<{ draft: Draft }>("attach", { id: installed.id, spheres: ["b"] });
+		expect(draft.surprises).toContain(`b: retitled also loads from ${path.basename(f.b)}`);
+		f.source("close", { draft: draft.id });
+		write(file, read(file).replace("description:", "enabled: false\ndescription:"));
+		skill(f.a, "retitled");
+		const { draft: remove } = f.source<{ draft: Draft & { loses?: unknown } }>("remove", { id: installed.id, spheres: ["a"] });
+		expect(remove.loses).toBeUndefined();
+		expect(remove.surprises).toEqual([`Local changes in ${skillName}/SKILL.md`]);
+	} finally { f.close(); }
+});
+
 test("A sphere's own skills.ignoredSkills setting is a surprise for Add, and Apply checks it again", () => {
 	const f = sourceFixture();
 	try {
@@ -265,6 +303,30 @@ test("Stop using goes by the installed front-matter name: a regular copy under t
 	} finally { f.close(); }
 });
 
+test("Stop using warns when a second folder supplies the name of a denied source skill", () => {
+	const f = sourceFixture();
+	try {
+		const global = f.env.PI_CODING_AGENT_DIR;
+		skill(global, skillName, "Global copy.");
+		const installed = f.install(plain(f.remote()).url, ["a"]);
+		const clash = f.list().notices.find(row => row.kind === "clash" && row.sphere === "a" && row.other === global)!;
+		f.apply(f.source<{ draft: Draft }>(clash.action.verb, clash.action.request).draft);
+		const input = { id: installed.id, spheres: ["a"] };
+		const remove = () => f.source<{ draft: Draft & { loses?: unknown } }>("remove", input).draft;
+		const denied = remove();
+		expect(denied.loses).toBeUndefined();
+		expect(denied.surprises).toEqual([]);
+		f.source("close", { draft: denied.id });
+		// The denied folder sorts last. It must not hide an earlier, enabled copy.
+		write(path.join(installed.generation, "skills", "aaa-local", "SKILL.md"),
+			`---\nname: ${skillName}\ndescription: Local copy\n---\nBody\n`);
+		const detach = f.source<{ draft: Draft }>("detach", input).draft;
+		expect(detach.surprises).toContain(`a: ${skillName} loads from ${path.basename(global)} instead`);
+		f.source("close", { draft: detach.id });
+		expect(remove().loses).toEqual([{ sphere: "a", items: 1 }]);
+	} finally { f.close(); }
+});
+
 test("Stop using finds an installed skill.md that a case-insensitive volume opens as SKILL.md", () => {
 	const f = sourceFixture();
 	try {
@@ -351,6 +413,25 @@ test("Remove source names a package skill that takes its skill's name back", () 
 	} finally { f.close(); }
 });
 
+test("Remove source refuses details from before an update and still offers review without the cached Git tree", () => {
+	const f = sourceFixture();
+	try {
+		const remote = plain(f.remote()), before = f.install(remote.url, ["a"]);
+		const commit = remote.markdown();
+		const { row } = f.check(before.id);
+		expect(row.commit).toBe(commit);
+		const stale = f.run(["source", "remove", "-", "--json"], { id: before.id, generation: before.generation, spheres: ["a"] });
+		expect(stale.status, stale.detail).toBe(1);
+		expect(JSON.parse(stale.stdout).refused).toContain("source changed");
+		const marker = JSON.parse(read(path.join(row.bundle, "kit-source.json")));
+		fs.rmSync(f.rel("state/simul/kit-sources/fetches", marker.cache, "git"), { recursive: true });
+		const { draft } = f.source<{ draft: Draft }>("remove", { id: row.id, generation: row.generation, spheres: ["a"] });
+		expect(draft.surprises).toContain("Kit cannot compare the installed files with their Git commit");
+		f.apply(draft);
+		expect(f.list().sources.some(source => source.id === row.id)).toBe(false);
+	} finally { f.close(); }
+});
+
 test("Remove source counts a loss only where a sphere had the skill", () => {
 	const f = sourceFixture();
 	try {
@@ -358,9 +439,13 @@ test("Remove source counts a loss only where a sphere had the skill", () => {
 		editPolicy(f.policy, raw => { raw.spheres[1].settings = { "skills.ignoredSkills": [skillName] }; });
 		const { draft } = f.source<{ draft: Draft & { loses?: unknown } }>("remove", { id: installed.id, spheres: ["a", "b"] });
 		expect(draft.loses).toEqual([{ sphere: "a", items: 1 }]);
-		f.source("close", { draft: draft.id });
 		write(path.join(f.env.PI_CODING_AGENT_DIR, "config.yml"), `skills:\n  ignoredSkills: [${skillName}]\n`);
-		expect(f.source<{ draft: Draft & { loses?: unknown } }>("remove", { id: installed.id, spheres: ["a", "b"] }).draft.loses).toBeUndefined();
+		const refused = f.run(["apply", draft.id, draft.effect, "--yes", "--json"]);
+		expect(refused.status, refused.detail).toBe(1);
+		const fresh = JSON.parse(refused.stdout).draft;
+		expect(fresh.loses).toBeUndefined();
+		f.apply(fresh);
+		expect(f.list().sources.some(row => row.id === installed.id)).toBe(false);
 	} finally { f.close(); }
 });
 

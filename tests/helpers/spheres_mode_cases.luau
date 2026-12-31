@@ -653,6 +653,12 @@ function Cases.run(R)
 	key("u", "u")
 	check("Undo after a reload refuses a projects folder another sphere holds now",
 		pending == nil and st.error and st.error.control == "undo" and sphere_named("lab").projects_folder == "~/lab-two")
+	path_aliases["/test/ops-link"] = "/test/lab-one"
+	patch(function(tree) J.set((node_named(tree, "ops")), "projects_folder", "~/ops-link") end)
+	key("u", "u")
+	check("a saved Undo also refuses an alias of the folder", pending == nil and st.error and st.error.control == "undo"
+		and sphere_named("lab").projects_folder == "~/lab-two")
+	path_aliases["/test/ops-link"] = nil
 	patch(function(tree) J.del((node_named(tree, "ops")), "projects_folder") end)
 	key("u", "u")
 	persist()
@@ -714,13 +720,22 @@ function Cases.run(R)
 	act("sph:discover", "git")
 	persist()
 	check("a failed read keeps the stored Undo steps", H.values.spheres_undo_v1 == kept_steps)
+	act("sph:undo")
+	check("Undo cannot use stale steps when the shared list is unreadable",
+		pending == nil and st.error and st.error.control == "undo" and sphere_named("lab").discover == "git")
 	H.tern.kv.get = kv_get
 	draw()
 	check("the step made meanwhile goes in once kv reads again", #stored_steps() == 4 and #st.undo == 4)
 	act("sph:cancel")
-	patch(function(tree) J.del((node_named(tree, "lab")), "discover") end)
+	act("sph:undo")
+	check("Undo can start before a folder move ends", pending ~= nil)
 	finished_move("move-2")
 	check("the next folder move clears those steps", #st.undo == 0)
+	pending(true)
+	flush_probes()
+	check("a retry cannot apply the expired step", pending == nil and st.error and st.error.control == "undo"
+		and sphere_named("lab").discover == "git")
+	patch(function(tree) J.del((node_named(tree, "lab")), "discover") end)
 
 	-- An auto-add that moves no project writes at once, but each attempt
 	-- checks the file it changes: one that moves a project goes to the draft.
@@ -1151,6 +1166,11 @@ function Cases.run(R)
 	InventoryHost.read = function() return none, no_paths, unread end
 	scene(by_remote, { { name = "one", cwd = cloned } })
 	check("no sphere shows a project count before the first scan", count_of("client") == "…" and count_of("destination") == "…")
+	act("sph:new")
+	type_in("folder", "~/new")
+	check("New sphere also waits for the first scan",
+		Fake.text(Fake.by_key(View.layer(st, R.ctx(roster)), "joins")) == "Checking this folder…")
+	key("escape")
 	InventoryHost.read = read_rows
 	delay.signals = true
 	draw()
@@ -1160,6 +1180,30 @@ function Cases.run(R)
 	finish_paths()
 	check("the count follows the remotes", count_of("client") == "1 project" and count_of("destination") == "0 projects")
 	leave()
+
+	do
+		local function count() return Fake.text(Fake.by_key(View.layer(st, R.ctx(roster)), "joins")) end
+		local checkout, link = "/test/linked-checkout", "/tmp/source"
+		path_aliases[checkout], path_aliases[link] = "/private/tmp/source/app", "/private/tmp/source"
+		delay.path = checkout
+		scene('"projects_folder":"~/elsewhere"', { { name = "app", cwd = checkout } })
+		check("a folder sphere cannot claim zero before the checkout link resolves", count_of("client") == "…")
+		act("sph:new")
+		type_in("folder", link)
+		check("a resolved folder waits for the checkout link", count() == "Checking this folder…")
+		finish_paths()
+		check("the count uses the physical folder on both sides", count() == "1 project joins this sphere")
+		path_aliases[checkout] = "/test/elsewhere/app"
+		H.clock += Store.PATH_MS
+		delay.path = checkout
+		draw()
+		flush_probes()
+		check("a count never uses the previous checkout while its link is checked", count() == "Checking this folder…")
+		finish_paths()
+		check("a retargeted checkout leaves the preview", count() == "No project joins yet")
+		leave()
+		path_aliases[checkout], path_aliases[link] = nil, nil
+	end
 
 	local from_archive, from_past = "/test/other/archive", "/test/other/past"
 	Archive.set({ { file = "/tmp/archive-only.jsonl", at = now, cwd = from_archive, title = "Archive only" } })
@@ -1404,6 +1448,75 @@ function Cases.run(R)
 	end
 	local function items() return table.concat(read().lists.free.items, " ") end
 
+	-- The typed rule is not yet among the board's known paths.
+	do
+		local link = "/test/typed-link"
+		path_aliases[link] = "/test/two"
+		held("")
+		type_over("auto", "~/typed-link")
+		delay.path = link
+		key("enter")
+		check("a folder auto-add waits for its link before it can move a project", st.busy == "auto" and pending == nil)
+		finish_paths()
+		check("a linked folder that moves a project opens the draft without writing",
+			st.sheet == nil and st.draft and Mode.preview(st).count == 1 and pending == nil and adds() == "")
+		key("escape")
+
+		local pin = "/test/other-pin"
+		path_aliases[pin] = "/test/two"
+		held("")
+		patch(function(tree) J.set(tree, "placements", J.decode('{"~/other-pin":null}')) end)
+		draw()
+		flush_probes()
+		path_aliases[pin], st.real.until_at[pin], delay.path = "/test/unrelated", 0, pin
+		type_over("auto", "~/typed-link")
+		key("enter")
+		check("an old pin cannot let a moving auto-add skip its draft", pending == nil and st.draft and Mode.preview(st).pending)
+		finish_paths()
+		check("the draft counts the project once the pin moves away", Mode.preview(st).count == 1 and adds() == "")
+		key("escape")
+		path_aliases[pin] = nil
+
+		held("")
+		type_over("auto", "~/typed-link")
+		type_over("field", "renamed")
+		delay.path = link
+		act("sph:cancel")
+		check("a typed auto-add waits for the rename", pending ~= nil and st.draft == nil)
+		persist()
+		flush_probes()
+		local apply = Fake.by_key(draw(), "apply")
+		check("a draft on a renamed sphere offers no zero or Apply while its path is unknown",
+			st.draft.target == "renamed" and Fake.text(apply) == "Auto-add · …" and not Fake.act(apply))
+		key("enter")
+		check("Return cannot apply the pending rule", pending == nil and adds() == "")
+		finish_paths()
+		check("the link moves the project to the renamed sphere",
+			Mode.preview(st).count == 1 and Mode.preview(st).groups.renamed)
+		path_aliases[link] = "/test/elsewhere"
+		H.clock += Store.PATH_MS
+		delay.path = link
+		draw()
+		flush_probes()
+		check("an expired draft waits for a new answer", Mode.preview(st).pending)
+		finish_paths()
+		check("the draft loses the project after the link moves", Mode.preview(st).count == 0 and not Mode.preview(st).pending)
+		key("escape")
+		path_aliases[link] = nil
+	end
+
+	held("", [=[,"projects_folder":"~/before"]=])
+	type_over("folder", "~/after")
+	key("enter")
+	type_over("folder", "~/before")
+	type_over("auto", "")
+	persist()
+	flush_probes()
+	check("leaving a folder retyped during its write queues that new edit",
+		pending ~= nil and read().spheres[1].projects_folder == "~/after" and st.sheet.folder.text == "~/before")
+	persist()
+	check("the second write restores the retyped folder", read().spheres[1].projects_folder == "~/before")
+
 	held(folders("~/two"))
 	type_over("add", "mcp:typed")
 	type_over("folder", "~/newf")
@@ -1433,6 +1546,14 @@ function Cases.run(R)
 		and st.sheet.folder.text == "~/taken" and pending == nil)
 
 	check("a refused write leaves no draft behind the sheet", st.draft == nil)
+	held("", [[},{"name":"other","projects_folder":"~/taken"]])
+	type_over("auto", "~/two")
+	type_over("folder", "~/taken")
+	act("sph:cancel")
+	check("a refused close keeps the auto-add in its field, not on the board",
+		st.sheet and st.sheet.auto.text == "~/two" and st.draft == nil and pending == nil)
+	act("sph:cancel")
+	check("dropping the refused close leaves no auto-add draft", not st.sheet and not st.draft and adds() == "")
 
 	-- The links of a typed projects folder are followed before the write.
 	path_aliases["/test/taken-link"], path_aliases["/test/home-link"] = "/test/taken", "/test"
@@ -1539,6 +1660,23 @@ function Cases.run(R)
 	check("a sphere being deleted takes no text", pending ~= nil and (st.sheet.items.free == nil or st.sheet.items.free.text == ""))
 	persist()
 
+	-- Neither path is on the board after deletion. Undo must ask for both
+	-- before it retries, even when the folder check has no cached answer.
+	held("", [=[,"projects_folder":"~/undo-folder"]=])
+	patch(function(tree) J.set(tree, "placements", J.decode('{"~/undo-pin":"held"}')) end)
+	draw()
+	flush_probes()
+	act("sph:delete")
+	persist()
+	H.clock += Store.PATH_MS
+	draw()
+	flush_probes()
+	check("deletion removes the sphere and its pin", not sphere_named("held") and not read().placements["/test/undo-pin"])
+	act("sph:undo")
+	persist()
+	check("Undo after expiry restores both the projects folder and the pin",
+		sphere_named("held").projects_folder == "~/undo-folder" and read().placements["/test/undo-pin"] == "held")
+
 	-- A x names its entry: another writer may have moved it since it was drawn.
 	local function tap(title)
 		local x = Fake.find(View.layer(st, R.ctx(roster)), function(n) return n.p.title == title end)
@@ -1633,9 +1771,10 @@ function Cases.run(R)
 	draw()
 	act("sph:cancel")
 	key("x", "x")
+	H.block.event(roster, { ev = "edit", id = "layer.scrim.sheet.body.inner.field", from = 0, to = 4, text = "late", cursor = 4 }, H.cx)
 	patch(function(tree) J.set(tree, "owner", "tools") end)
 	draw()
-	check("a key on the read-only sheet changes no field: the name is as before", st.sheet and st.sheet.field.text == "held"
+	check("a key or late edit on the read-only sheet changes no field", st.sheet and st.sheet.field.text == "held"
 		and st.sheet.folder.text == "~/typed-notes")
 	patch(function(tree) J.set(tree, "owner", "hand") end)
 	draw()
@@ -1731,6 +1870,18 @@ function Cases.run(R)
 	type_over("field", "studio")
 	key("enter")
 	check("and is not saved", pending == nil and st.sheet ~= nil and st.error and st.error.control == "create")
+	do
+		local file = "/test/ordinary-file"
+		path_aliases[file .. "/."] = false
+		type_over("folder", file)
+		delay.path = file .. "/."
+		key("enter")
+		check("Create waits for the directory check", pending == nil and st.busy == "create")
+		finish_paths()
+		check("a file cannot be the projects folder", pending == nil and st.sheet and st.sheet.folder.text == file
+			and st.error and st.error.text == "That is a file, not a folder.")
+		path_aliases[file .. "/."] = nil
+	end
 	type_over("folder", "~/work")
 	key("tab")
 	check("⇥ goes between the two fields", st.sheet.focus == "field")
@@ -1794,6 +1945,69 @@ function Cases.run(R)
 	path_aliases["/test/other-link"] = nil
 	draw()
 	flush_probes()
+	-- An aliased pin wins over the folder. Its previous target is not a fresh answer.
+	do
+		local link = "/test/new-pin"
+		path_aliases[link] = "/test/more/b"
+		patch(function(tree) J.set(tree, "placements", J.decode('{"~/new-pin":null}')) end)
+		draw()
+		flush_probes()
+		act("sph:new")
+		type_over("folder", "~/more")
+		check("an aliased pin keeps one card out of the count", joins() == "1 project joins this sphere")
+		path_aliases[link], st.real.until_at[link], delay.path = "/test/unrelated", 0, link
+		draw()
+		flush_probes()
+		check("the count waits for an expired placement", joins() == "Checking this folder…")
+		finish_paths()
+		check("the count releases the old target of the pin", joins() == "2 projects join this sphere")
+		key("escape")
+		path_aliases[link] = nil
+		patch(function(tree) J.set(tree, "placements", J.decode("{}")) end)
+	end
+	do
+		local link = "/test/narrow"
+		path_aliases[link] = "/test/more/c"
+		patch(function(tree)
+			J.set(tree, "spheres", J.decode('[{"name":"other","auto_adds":[{"kind":"folder","value":"~/narrow"}]}]'))
+		end)
+		draw()
+		flush_probes()
+		act("sph:new")
+		type_over("folder", "~/more")
+		check("a more specific folder auto-add wins through a link", joins() == "1 project joins this sphere")
+		path_aliases[link], st.real.until_at[link], delay.path = "/test/unrelated", 0, link
+		draw()
+		flush_probes()
+		check("the count waits for a competing folder auto-add", joins() == "Checking this folder…")
+		finish_paths()
+		check("the old target no longer wins", joins() == "2 projects join this sphere")
+		key("escape")
+		path_aliases[link] = nil
+		patch(function(tree) J.set(tree, "spheres", J.arr()) end)
+		draw()
+		flush_probes()
+	end
+	do
+		-- Every name here fits, but appending another "-1" would not.
+		patch(function(tree)
+			local rows = J.get(tree, "spheres").items
+			for i = 0, 14 do
+				local row = J.obj()
+				J.set(row, "name", "new" .. string.rep("-1", i))
+				table.insert(rows, row)
+			end
+		end)
+		draw()
+		flush_probes()
+		act("sph:new")
+		type_over("folder", "~/more")
+		check("existing names cannot make the preview's temporary name too long", joins() == "2 projects join this sphere")
+		key("escape")
+		patch(function(tree) J.set(tree, "spheres", J.arr()) end)
+		draw()
+		flush_probes()
+	end
 	-- Kit shows no sphere while the file has none, also with a projects folder
 	-- in Settings that Edit spheres proposes as one.
 	patch(function(tree) J.set(tree, "editors", J.decode("{}")) end)

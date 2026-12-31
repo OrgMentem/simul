@@ -73,6 +73,12 @@ describe("attach", () => {
 		expect(p.spheres).toEqual([]);
 	});
 
+	test("a bundle does not pin unrelated unset settings to empty lists", () => {
+		const p = plan("/w/dev/x", { over: { extensions: undefined, disabledExtensions: undefined,
+			"skills.ignoredSkills": undefined, "task.disabledAgents": undefined, "skills.customDirectories": undefined } });
+		expect(written(p)).toEqual({ extensions: ["/w/dev/.agents"] });
+	});
+
 	test("a folder gets its sphere's bundle, and only that one", () => {
 		expect(written(plan("/w/dev/x")).extensions).toEqual(["/w/dev/.agents"]);
 		expect(written(plan("/w/research/x")).extensions).toEqual(["/w/research/.agents"]);
@@ -291,6 +297,14 @@ describe("restricted models (brief 3C1)", () => {
 		modelRoles: { default: "anthropic/opus", smol: "mistral/zai-glm-5-3:auto", advisor: "mistral/zai-glm-5-3:medium" },
 		"retry.fallbackChains": { task: ["openai-codex/astra", "commandcode/meta/muse-spark-1.3-contributor", "cursor/composer", "anthropic/opus"] },
 	};
+
+	test("a blocked model outside every role leaves unset roles and chains alone", () => {
+		const config = { modelRoles: undefined, "retry.fallbackChains": undefined };
+		expect(policy(config, []).p.writes).toEqual([]);
+		const rewritten = policy(config, [], [], { task: ["mistral/zai-glm-5-3", "anthropic/haiku"] });
+		expect(rewritten.roles).toEqual({ task: "anthropic/haiku" });
+		expect(rewritten.chains).toEqual({ task: [] });
+	});
 
 	test("a role whose chain reaches a blocked model gets its first allowed candidate and the rest as an explicit chain", () => {
 		const { roles, chains } = policy({ ...OWNER, modelRoles: { ...OWNER.modelRoles, task: "commandcode/meta/muse-spark-1.3-contributor" } }, []);

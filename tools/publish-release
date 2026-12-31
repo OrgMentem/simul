@@ -55,6 +55,10 @@ unset CDPATH
 trap 'exit 1' ERR
 repo=$(cd "$(dirname "$0")/.." && pwd)
 if [ "${1:-}" = --bump ]; then
+	if [ "$#" -gt 2 ] && { [ "$#" -ne 3 ] || [ "$3" != --dry-run ]; }; then
+		echo "usage: tools/publish-release --bump VERSION [--dry-run]" >&2
+		exit 2
+	fi
 	exec python3 "$repo/spheres/tools/release-version.py" "$repo" "$@"
 fi
 push=0
@@ -68,11 +72,13 @@ while [ "$#" -gt 0 ]; do
 		--push) push=1 ;;
 		--no-tests) run_tests=0 ;;
 		--preflight)
-			[ "$#" -gt 1 ] && [ -n "$2" ] || usage_error "--preflight needs a source revision"
+			[ -z "$preflight" ] || usage_error "one --preflight only"
+			[ "$#" -gt 1 ] && [ -n "$2" ] && [[ $2 != -* ]] || usage_error "--preflight needs a source revision"
 			preflight=$2
 			shift ;;
 		-h|--help) sed -n '1d; /^#/!q; s/^# \{0,1\}//p' "$0"; exit 0 ;;
 		-*) usage_error "unknown option: $1" ;;
+		'') usage_error "RELEASE_DIR must not be empty" ;;
 		*) [ -z "$src" ] || usage_error "one RELEASE_DIR only"; src=$1 ;;
 	esac
 	shift
@@ -250,14 +256,19 @@ def run(home, *args):
 
 catalog = package.parent / "catalog"
 catalog.mkdir()
+installed = []
 for plugin, root in plugins.items():
     code, out, err = run(catalog, "install", root)
     if code:
         sys.exit(f"{plugin} install failed: {out}{err}")
     code, out, err = run(catalog, "list", "--json")
-    if code or not any(p.get("id") == plugin and p.get("version") == version and p.get("status") == "ready"
-                       for p in json.loads(out)["plugins"]):
-        sys.exit(f"{plugin} does not list as ready in a scratch Tern: {out}{err}")
+    ready = {p.get("id") for p in json.loads(out)["plugins"]
+             if p.get("version") == version and p.get("status") == "ready"} if not code else set()
+    # Installing the companion reloads the first plugin too.
+    installed.append(plugin)
+    for name in installed:
+        if name not in ready:
+            sys.exit(f"{name} does not list as ready in a scratch Tern: {out}{err}")
 
 for plugin, root in plugins.items():
     # Give each plugin its own writable copy of the stripped public files.

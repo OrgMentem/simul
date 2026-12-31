@@ -5,6 +5,10 @@
 import * as fs from "node:fs";
 
 if (process.argv.includes("--version")) {
+	if (process.env.FAKE_MODE === "version-error") {
+		console.log("could not load omp");
+		process.exit(1);
+	}
 	console.log("fake-omp 0.0.1");
 	process.exit(0);
 }
@@ -24,6 +28,10 @@ const notify = (message: string) => out({ type: "extension_ui_request", id: "n1"
 
 if (mode === "noready") await new Promise(() => {});
 if (mode === "early-before-ready") process.exit(3);
+if (mode === "startup-output") {
+	out(null);
+	out("starting");
+}
 out({ type: "ready", protocolVersion: 1, supportedProtocolVersions: [1, 2] });
 if (mode === "early") process.exit(4);
 if (mode === "stale") notify(JSON.stringify(report("applied")));
@@ -52,12 +60,19 @@ for await (const chunk of process.stdin) {
 			if (mode === "failedmodels") out({ type: "response", id: c.id, command: c.type, success: false, error: "refresh failed" });
 			else if (mode !== "nomodels") out({ type: "response", id: c.id, command: c.type, success: true, data: { models: [] } });
 		} else if (c.type === "prompt") {
+			if (mode === "prompt-error") {
+				out({ type: "response", id: c.id, command: "prompt", success: false, error: "session stopped" });
+				continue;
+			}
 			// The response comes before the handler ends; then the notify, then the prompt_result.
 			out({ type: "response", id: c.id, command: "prompt", success: true });
 			if (mode === "noresult") continue;
 			await Bun.sleep(100);
 			if (mode.startsWith("report-")) notify(JSON.stringify(report(mode.slice(7).replace("_", " "))));
 			else if (mode === "badattach") notify(JSON.stringify({ ...report("applied"), attach: {} }));
+			else if (mode === "badbundle") notify(JSON.stringify({ ...report("applied"), attach: { bundles: [{ sphere: "work" }], remove: [], settings: [], writes: [], warnings: [] } }));
+			else if (mode === "noverdict") notify(JSON.stringify({ ...report("applied"), session: { model: { name: "studio/open" }, children: [] } }));
+			else if (mode === "version-error" || mode === "startup-output") notify(JSON.stringify(report("applied")));
 			else if (mode === "badjson") notify("{not json");
 			else if (mode === "badversion") notify(JSON.stringify({ ...report("applied"), version: 52 }));
 			else if (mode === "two") (notify(JSON.stringify(report("applied"))), notify(JSON.stringify(report("failed"))));

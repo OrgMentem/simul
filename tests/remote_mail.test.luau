@@ -175,7 +175,7 @@ local function world()
 		{ pane = MAC, state = "idle", omp_session = MAC_S, name = "MAC: Local", cwd = "/Users/me", omp_session_file = MAC_FILE },
 		{ pane = NAS, state = "working", name = "NAS: Remote", cwd = "/srv", omp_session_file = Net.FILE },
 	}
-	Window.step(mac.api, net.cx, {})
+	Window.step(mac.api, net.cx, {}, false)
 	function net.peers(m, host)
 		local text = m.files[ROOT .. "/remote/peers/" .. (if m == nas then mac.files[ROOT .. "/remote/id"] or "none" else "dev@server") .. "~w1.json"]
 		return if text ~= nil then json.decode(text) else nil
@@ -185,9 +185,9 @@ local function world()
 		local path = ROOT .. "/remote/wake/" .. NAS_S
 		m.files[path] = Net.encode({ at = os.time() - s })
 	end
-	function net.step(n, mails)
+	function net.step(n, mails, ms)
 		for _ = 1, n or 1 do
-			net.clock += 61000
+			net.clock += ms or 61000
 			Window.step(mac.api, net.cx, net.agents, true, function() return mails ~= false end)
 			local turns = 0
 			while #net.queue > 0 do
@@ -401,6 +401,32 @@ do
 	local path = mac.send("dev@server", NAS_S)
 	net.step(3)
 	check("a reconnect waits for mail support before claiming a message", mails(net) == 0 and mac.files[path] ~= nil)
+end
+
+do
+	for _, leg in { "local", 1 } do
+		local peer, here, there = world()
+		peer.step(3)
+		local path = here.send("dev@server", NAS_S)
+		local send, held = peer.cx.hosts.send, nil
+		function peer.cx.hosts:send(to, data)
+			local sent = send(self, to, data)
+			if data.op ~= "remote_mail" or to ~= leg or held ~= nil then return sent end
+			return { next = function(_, fn)
+				sent:next(function(value, err, cx) held = function() fn(value, err, cx) end end)
+			end }
+		end
+		peer.step()
+		peer.down = true
+		peer.step(1, true, 1000)
+		peer.down = false
+		peer.step(3, true, 1000)
+		check("a pending mail exchange does not delay a rejoined host", held ~= nil and here.done(path) ~= nil and here.done(path).ok)
+		local before = mails(peer)
+		held()
+		while #peer.queue > 0 do table.remove(peer.queue, 1)() end
+		check("neither late mail reply starts another exchange", mails(peer) == before and #there.inbox(NAS_S) == 1)
+	end
 end
 
 do

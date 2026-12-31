@@ -24,8 +24,24 @@ local HTML = '<form><p>Context line before the questions.</p><fieldset><legend>P
 -- The fallback rows also work without the drawer, including before a draw.
 local function field_path(roster, pane, group, key)
 	local agent = Model.by_pane(roster.list.agents, pane or 101)
-	local stamp = require("../../lib/ask_keys").field_id(agent.dialog, agent.dialog.live)
+	local stamp = require("../../lib/ask_keys").field_id(agent, agent.dialog, agent.dialog.live)
 	return C.path_card(agent.lane, agent.pane) .. ".scroll.inner.ask.g" .. (group or 3) .. stamp .. "." .. (key or "f3") .. ".editor"
+end
+
+local function form_button(roster, act)
+	local Fake = require("./fake_ui")
+	local main = H.block.view(roster, H.cx).main
+	local prefix = act .. "=101:"
+	local button = assert(Fake.find(main, function(node)
+		return string.sub(Fake.act(node) or "", 1, #prefix) == prefix
+	end), act)
+	return { ev = "action", act = Fake.act(button), id = Fake.event_id(main, button, "main") }
+end
+
+local function cancel_form(roster)
+	local click = form_button(roster, "drawer-cancel")
+	H.clock += 1000
+	H.block.event(roster, click, H.cx)
 end
 
 local function check(name, ok, detail)
@@ -145,7 +161,7 @@ function Cases.run(R)
 		for _, status in { "refused", "failed", "lost", "done" } do
 			open("keep until cancelled")
 			local root = card().dialog.tree.id
-			R.perform(roster, "drawer-cancel", "101:ask:" .. root)
+			cancel_form(roster)
 			local cancel = assert(record())
 			check("Cancel names its form and keeps the pending edit", cancel.payload.cancel and cancel.payload.ask == root
 				and stored() == "keep until cancelled" and #H.block.save(roster).forms == 1)
@@ -406,6 +422,76 @@ function Cases.run(R)
 			end
 		end
 
+		do
+			r = block(HTML)
+			local dialog = Model.by_pane(r.list.agents, 101).dialog
+			dialog.ask, dialog.tree = dialog.tree.id, nil
+			local old = form_button(r, "answer-go")
+			dialog.ask ..= "-next"
+			send(r, old)
+			check("a late Go cannot submit another large form with the same heading", answer(r) == nil and r.forms[101] == nil)
+			local current = form_button(r, "answer-go")
+			R.perform(r, "answer-field", "101:1:2")
+			send(r, current)
+			local sent = answer(r)
+			check("a Go drawn before a local pick includes it on that same form", sent ~= nil and sent.form.ask == dialog.ask
+				and sent.form.changes[1].picks[1] == 2)
+		end
+
+		-- A replacement can reuse the drawer id, heading and option numbers.
+		-- Deliver the actual old button after the list has changed.
+		for _, act in { "drawer-submit", "drawer-cancel", "answer-go" } do
+			for _, change in { "same", "since", "exact_session", "omp_session", "field", "source" } do
+				r = block(HTML)
+				local scene = copy(asked)
+				local agent = Model.by_pane(scene.agents, 101)
+				agent.exact_session, agent.omp_session, agent.guessed = "first", "first", nil
+				if act == "answer-go" then agent.dialog.ask, agent.dialog.tree = agent.dialog.tree.id, nil end
+				R.adopt(r, copy(scene), os.time())
+				local early = form_button(r, act)
+				R.perform(r, "answer-field", "101:1:2")
+				if change == "field" then
+					agent.dialog.live.fields[1].options[2] = "Nightly"
+				elseif change == "source" then
+					FA.source = function() return Form.parse(other) end
+				elseif change ~= "same" then
+					agent[change] = if change == "since" then agent.since + 1 else "second"
+				end
+				R.adopt(r, scene, os.time())
+				send(r, early)
+				local sent = answer(r)
+				if change == "same" then
+					check("a fresh list of the same form still takes the earlier " .. act,
+						sent ~= nil and (if act == "drawer-cancel" then sent.cancel else sent.form.changes[1].picks[1] == 2))
+				else
+					check("a late " .. act .. " misses the same root after a change of " .. change,
+						sent == nil and r.forms[101] == nil)
+				end
+			end
+		end
+
+		for _, change in { "none", "root", "tab" } do
+			r = block(HTML)
+			local dialog = Model.by_pane(r.list.agents, 101).dialog
+			dialog.ask, dialog.tree = dialog.tree.id, nil
+			local main = H.block.view(r, H.cx).main
+			local function pick(n)
+				local row = assert(Fake.find(main, function(node)
+					return string.find(Fake.act(node) or "", "^answer%-field=101:2:" .. n .. "%-q") ~= nil
+				end))
+				return { ev = "action", act = Fake.act(row), id = Fake.event_id(main, row, "main") }
+			end
+			local first, second = pick(1), pick(2)
+			send(r, first)
+			local current = Model.by_pane(r.list.agents, 101).dialog
+			if change == "root" then current.ask ..= "-next" end
+			if change == "tab" then current.live.at = 2 end
+			send(r, second)
+			local picks = r.forms[101].fields[2].ch.picks
+			check("two picks in the first draw stay on the same form and tab: " .. change,
+				picks[1] == true and (picks[2] == true) == (change == "none"))
+		end
+
 		r = block(HTML)
 		local old = drawn(r)
 		head(r, 103)
@@ -499,6 +585,109 @@ function Cases.run(R)
 		local after = reload()
 		R.adopt(after, changed, os.time())
 		check("answers do not come back over another " .. field, after.forms[101] == nil)
+	end
+
+	-- A late transcript dates the prompt, not the start of another wait.
+	-- Matching session evidence must not strand a native edit from the last draw.
+	for _, change in { "age", "feed", "first session", "Tern catches up" } do
+		local r, keep, restart = block(HTML)
+		local scene = copy(asked)
+		local agent = Model.by_pane(scene.agents, 101)
+		agent.omp_session, agent.guessed = nil, nil
+		agent.exact_session = if change == "first session" then nil else "first"
+		if change == "Tern catches up" then agent.omp_session = "second" end
+		R.adopt(r, copy(scene), os.time())
+		R.perform(r, "answer-field", "101:1:2")
+		open_field(r, "typed")
+		local path = field_path(r)
+		if change == "age" then
+			agent.wait_since = agent.since
+			agent.since -= 60
+		elseif change == "Tern catches up" then
+			local kept = keep()
+			local again = restart()
+			agent.exact_session = "second"
+			R.adopt(again, copy(scene), os.time())
+			check("a reload while Tern catches up keeps the pick", again.forms[101] ~= nil and again.forms[101].fields[1].ch.picks[2])
+			-- The two sources swap their names: neither caught up.
+			local swapped = copy(scene)
+			Model.by_pane(swapped.agents, 101).omp_session = "first"
+			local other = block(HTML)
+			agent.exact_session = "first"
+			R.adopt(other, copy(scene), os.time())
+			agent.exact_session = "second"
+			R.perform(other, "answer-field", "101:1:2")
+			local reloaded = restart()
+			R.adopt(reloaded, copy(swapped), os.time())
+			R.adopt(other, copy(swapped), os.time())
+			check("two sources that swap their sessions end the edit, also over a reload", other.forms[101] == nil and reloaded.forms[101] == nil)
+			-- An older save holds only the feed's session.
+			for _, item in kept.forms do item.asks, item.session, item.feed, item.since = 2, "second", nil, agent.since end
+			local lagging = copy(scene)
+			Model.by_pane(lagging.agents, 101).exact_session = "first"
+			local upgraded = restart()
+			R.adopt(upgraded, copy(lagging), os.time())
+			R.adopt(upgraded, copy(scene), os.time())
+			check("an older save comes back while Tern still names the old session, and stays when it catches up",
+				upgraded.forms[101] ~= nil and upgraded.forms[101].fields[1].ch.picks[2])
+			for _, item in kept.forms do item.session = "first" end
+			local stale = restart()
+			R.adopt(stale, copy(lagging), os.time())
+			check("an older save of another session does not come back", stale.forms[101] == nil)
+		else
+			agent.omp_session = "first"
+		end
+		R.adopt(r, copy(scene), os.time())
+		H.block.event(r, { ev = "edit", id = path, from = 0, to = 5, len = 5, text = "revised", cursor = 7 }, H.cx)
+		check("an update in the same wait keeps the pick and the pending native edit: " .. change,
+			r.forms[101] ~= nil and r.forms[101].fields[1].ch.picks[2] and r.ui.editing == 101 and Field.typed(r.ui, 101) == "revised")
+		agent.wait_since = (agent.wait_since or agent.since) + 1
+		R.adopt(r, scene, os.time())
+		check("a new tracked wait with the same displayed age takes neither edit: " .. change,
+			r.forms[101] == nil and r.ui.editing == nil and Field.typed(r.ui, 101) == "")
+	end
+
+	-- An older save knows only the shown wait, and its open editor none.
+	do
+		local r, keep, restart = block(HTML)
+		R.perform(r, "answer-field", "101:1:2")
+		open_field(r, "still typing")
+		local kept, scene = keep(), copy(asked)
+		local agent = Model.by_pane(scene.agents, 101)
+		agent.wait_since = agent.since + 30
+		for _, item in kept.forms do item.asks, item.session, item.feed, item.since = 2, agent.omp_session, nil, agent.since end
+		for _, item in kept.fields do item.asked_by.since, item.asked_by.session, item.asked_by.feed = nil, nil, nil end
+		local again = restart()
+		R.adopt(again, copy(scene), os.time())
+		R.look(again)
+		local draft = again.ui.drafts["101"]
+		check("the pick and the open editor of an older save both come back", again.forms[101] ~= nil and again.forms[101].fields[1].ch.picks[2]
+			and #kept.fields == 1 and Field.typed(again.ui, 101) == "still typing" and (draft == nil or draft.flights == nil))
+		agent.wait_since += 1
+		R.adopt(again, scene, os.time())
+		check("and the next wait ends both", again.forms[101] == nil and Field.typed(again.ui, 101) == "")
+	end
+
+	-- No list between two asks need show the agent working. Neither a
+	-- checked row nor the still-open input belongs to the next wait.
+	for _, change in { "since", "exact_session", "omp_session" } do
+		local r = block(HTML)
+		local scene = copy(asked)
+		local agent = Model.by_pane(scene.agents, 101)
+		agent.omp_session, agent.exact_session, agent.guessed = nil, nil, nil
+		R.adopt(r, copy(scene), os.time())
+		R.perform(r, "answer-field", "101:1:2")
+		open_field(r, "still editing")
+		agent.omp_session, agent.exact_session = "first", "first"
+		R.adopt(r, copy(scene), os.time())
+		check("a missing session filling in keeps the pick and editor: " .. change,
+			r.forms[101] ~= nil and r.forms[101].fields[1].ch.picks[2] and r.ui.editing == 101 and Field.typed(r.ui, 101) == "still editing")
+		agent[change] = if change == "since" then agent.since + 1 else "second"
+		R.adopt(r, scene, os.time())
+		local draft = r.ui.drafts["101"]
+		check("a new " .. change .. " takes no edits and keeps the typed words for recovery",
+			r.forms[101] == nil and r.ui.editing == nil and r.ui.answer_input == nil and Field.typed(r.ui, 101) == ""
+				and draft ~= nil and draft.flights ~= nil and draft.flights[1].text == "still editing")
 	end
 
 	-- The form's text can come after the last new list.
@@ -1093,7 +1282,7 @@ function Cases.run(R)
 		end
 		do
 			local r = answered()
-			R.perform(r, "drawer-cancel", "101:ask:" .. C.ask_id(Model.by_pane(r.list.agents, 101).dialog))
+			cancel_form(r)
 			local cancel
 			for _, action in r.outbox do if action.act == "answer" then cancel = action end end
 			assert(cancel and cancel.payload.cancel)
@@ -1106,6 +1295,33 @@ function Cases.run(R)
 			check("a late Cancel clears only its own form", row(r) == nil and r.forms[101].fields[3].ch.text == "new answer"
 				and #H.block.save(r).forms == 1)
 		end
+		for _, change in { "same", "root", "wait" } do
+			local r = answered()
+			local id = submitted(r)
+			local record
+			for _, action in r.outbox do if action.id == id then record = action end end
+			assert(record)
+			local next_ask = copy(asked)
+			local agent = Model.by_pane(next_ask.agents, 101)
+			if change == "root" then agent.dialog.tree.id ..= "-next" end
+			if change == "wait" then agent.since += 1 end
+			R.adopt(r, next_ask, os.time())
+			r.ui.open, r.ui.lane, r.ui.cursor.needs = 101, "needs", 101
+			if change ~= "same" then
+				check("the old Submit does not lock a new " .. change, Model.answering(r.ui, Model.by_pane(r.list.agents, 101)) == nil)
+				open_field(r, "next answer")
+				R.perform(r, "answer-field", "101:1:2")
+			else
+				check("Submit still locks the same form", Model.answering(r.ui, Model.by_pane(r.list.agents, 101)) ~= nil)
+			end
+			R.absorb(r, id, { status = "refused", inline = true, detail = "Required", gen = record.gen, at = os.time() })
+			if change ~= "same" then
+				check("a late inline refusal leaves the new answers alone: " .. change, r.forms[101] ~= nil
+					and r.forms[101].fields[3].ch.text == "next answer" and #H.block.save(r).forms == 1)
+			else
+				check("an inline refusal returns the matching form to omp's fields", r.forms[101] == nil)
+			end
+		end
 		for _, done in { true, false } do
 			for _, ended in { true, false } do
 				local r = answered()
@@ -1114,7 +1330,7 @@ function Cases.run(R)
 					r.settings.all_windows = true
 					agent.window = "other"
 				end
-				R.perform(r, "drawer-cancel", "101:ask:" .. C.ask_id(agent.dialog))
+				cancel_form(r)
 				local cancel
 				for _, action in r.outbox do if action.act == "answer" then cancel = action end end
 				assert(cancel and cancel.payload.cancel)

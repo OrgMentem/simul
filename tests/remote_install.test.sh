@@ -47,7 +47,8 @@ case "$*" in
 		fi
 		case " ${REFUSE:-} " in *" $version "*) exit 1 ;; esac
 		[ ! -e "$dir/simul" ] || [ "${4:-}" = --force ] || exit 1
-		rm -rf "$dir/simul"; mkdir -p "$dir"; cp -R "$3" "$dir/simul" ;;
+		rm -rf "$dir/simul"; mkdir -p "$dir"; cp -R "$3" "$dir/simul" || exit 1
+		[ "${PARTIAL:-}" != "$version" ] || rm "$dir/simul/omp/turns.ts" ;;
 	"plugin remove simul") rm -rf "$dir/simul" ;;
 	"plugin list"*)
 		printf '{\n  "plugins": [\n    {\n      "id": "other",\n      "version": "9.9.9",\n      "lenses": [\n        {\n          "id": "simul"\n        }\n      ],\n      "status": "ready"\n    }'
@@ -60,7 +61,8 @@ case "$*" in
       }'
 			printf ',\n    {\n      "id": "simul",\n      "version": "%s",\n      "status": %s\n    }' "$version" "$status"
 		fi
-		printf '\n  ]\n}\n' ;;
+		printf '\n  ]\n}\n'
+		[ "${LIST_ERROR:-none}" != "$version" ] ;;
 	*) echo "tern got: $*" >&2; exit 1 ;;
 esac
 SH
@@ -115,13 +117,14 @@ echo '// newer' >>"$tmp/1.0.0/omp/turns.ts"
 install 1.0.0
 check "a changed feed asks for a restart" says "Restart the omp sessions"
 
-for how in REFUSE BREAK; do
+for how in REFUSE BREAK PARTIAL LIST_ERROR; do
 	export "$how=2.0.0"
 	install 2.0.0
 	unset "$how"
 	check "$how: the update fails" [ "$code" = 1 ]
 	check "$how: the older version is back" at 1.0.0
 	check "$how: omp still loads it" linked
+	check "$how: the rules of the old feed are back" cmp -s "$plugins/simul/omp/turns.ts" "$tmp/1.0.0/omp/turns.ts"
 	check "$how: it says so" says "The files of Simul 1.0.0 are back"
 	check "$how: it says that Tern loaded them" says "Tern there has loaded them."
 	check "$how: it leaves no lock and no backup" clean
@@ -270,6 +273,32 @@ for shell in csh fish zsh; do
 	unset LOGIN
 	check "it works from the login shell $shell" at 2.0.0
 done
+
+new_host
+mkdir "$FAR/quoted \"temp\""
+TMPDIR="$FAR/quoted \"temp\"" install 2.0.0
+check "a quoted temporary path does not prevent the install" at 2.0.0
+check "both sides remove their temporary folders" test -z "$(ls -A "$FAR/quoted \"temp\"")"
+
+# A failed package build leaves room for the next try at the same path.
+mv "$tmp/2.0.0/omp/turns.ts" "$tmp/turns.ts"
+out=$("$tmp/2.0.0/tools/remote-package" "$tmp/retry" 2>&1)
+check "a missing feed dependency fails without leaving a package" test $? -ne 0 -a ! -e "$tmp/retry"
+mv "$tmp/turns.ts" "$tmp/2.0.0/omp/"
+check "a second attempt can use the same folder" "$tmp/2.0.0/tools/remote-package" "$tmp/retry"
+new_host
+install 1.0.0
+cp "$tmp/1.0.0/omp/turns.ts" "$tmp/retry/omp/turns.ts"
+out=$(HOME=$FAR sh "$tmp/retry/install.sh" 2>&1)
+check "a mixed package fails before replacing the installed package" test $? -ne 0
+check "a mixed package leaves the old version" at 1.0.0
+cp "$tmp/2.0.0/omp/turns.ts" "$tmp/retry/omp/turns.ts"
+rm "$tmp/retry/lib/remote_mail.luau"
+out=$(HOME=$FAR sh "$tmp/retry/install.sh" 2>&1)
+check "a partial hand copy fails before replacing the installed package" test $? -ne 0
+check "a partial hand copy leaves the old version" at 1.0.0
+check "a partial hand copy leaves the old feed" linked
+check "a partial hand copy leaves no lock and no backup" clean
 
 # By hand: the folder is copied, its own install.sh runs, and the folder goes.
 new_host

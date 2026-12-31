@@ -109,6 +109,22 @@ do
 end
 
 do
+	-- A fork can carry the same summary back onto the same pane.
+	local roster, agent, calls, _, _, _, store = make()
+	V.act(roster, "cold-pick", "7:full", function() end)
+	agent.compaction = table.clone(agent.compaction)
+	check("the same session and summary keep a plan across polls", V.choice(roster.ui, agent) == "full")
+	agent.omp_session = "fork"
+	check("the fork does not show its source's plan", V.choice(roster.ui, agent) == nil)
+	V.hold(roster, agent, "Go on.", function() end, receipts(roster, agent, calls))
+	check("the fork asks the judge instead of running a restore", #calls == 0 and store[Bridge.request_key(roster.pane)] ~= nil)
+	local other, copy = make()
+	V.act(other, "cold-pick", "7:snap", function() end)
+	copy.omp_session = "fork"
+	check("the context line drops the old plan too", V.line({ ui = other.ui, now = 1 }, copy).p.total ~= "on send: snapcompact")
+end
+
+do
 	-- With the summary a choice is the plan: it runs nothing, the line names
 	-- it, and the next send runs it with no judge and no question.
 	local roster, agent, calls, advance, writes, encoded, store = make()
@@ -485,6 +501,11 @@ do
 	local refused = sheet(roster2, agent2)
 	check("after a restore that went unconfirmed the sheet leaves the full context out, as a send does",
 		refused ~= nil and string.find(Fake.text(refused), "the last task took 2 turns", 1, true) == nil)
+	agent2.omp_session = "fork"
+	local fresh = sheet(roster2, agent2)
+	check("a fork of the same summary has no failed restore", fresh ~= nil and string.find(Fake.text(fresh), "the last task took 2 turns", 1, true) ~= nil)
+	V.hold(roster2, agent2, "Continue.", function() end, receipts(roster2, agent2, calls2))
+	check("the fork also gets the cached restore on send", calls2[2] == UNCOMPACT .. " full")
 	-- The sheet opened by hand counts the same calls as the send.
 	local roster3, agent3 = make()
 	agent3.cache.undo_until = os.time() + 3000

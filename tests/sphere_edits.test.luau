@@ -299,6 +299,43 @@ roundtrip({ kind = "delete", name = "dev" }, function(t)
 end, "Delete without editor settings", [[{"version":2,"spheres":[{"name":"dev","also_use":["dev"]},{"name":"notes","also_use":["dev"]}]}]])
 
 do
+	local t = tree([[{"version":2,"spheres":[{"name":"dev","projects_folder":"~/src"}],"placements":{"~/pin":"dev"}}]])
+	local undo = run(t, { kind = "delete", name = "dev" })
+	local deleted = J.encode(t)
+	local answers: { [string]: string } = {}
+	local waiting, why = Edits.apply(t, undo, HOME, function(path: string): string?
+		answers[path] = path
+		return nil
+	end)
+	check(waiting == nil and why ~= nil and J.encode(t) == deleted, "Undo waits without partially restoring the sphere")
+	local restored = Edits.apply(t, undo, HOME, function(path: string): string? return answers[path] end)
+	check(restored ~= nil and member(t, "dev", "projects_folder") == "~/src" and placement(t, "~/pin") == "dev",
+		"One set of fresh answers restores both the deleted folder and pin")
+end
+
+for _, kind in { "folder", "saved", "delete" } do
+	local t = tree()
+	local before = J.copy(t)
+	local undo = if kind == "delete" then run(t, { kind = "delete", name = "dev" })
+		else run(t, { kind = "folder", sphere = "dev", path = "~/new" })
+	if kind == "saved" then undo = Edits.revert(Edits.diff(before, t)) end
+	J.set(sphere(t, "papers"), "projects_folder", "~/alias")
+	local text = J.encode(t)
+	local function resolve(path: string): string
+		return if path == HOME .. "/alias" then HOME .. "/dev" else path
+	end
+	local waiting, reason = Edits.apply(t, undo, HOME, function(path: string): string?
+		return if path == HOME .. "/alias" then nil else path
+	end)
+	check(waiting == nil and reason ~= nil and J.encode(t) == text, kind .. ": Undo waits for the other folder's target")
+	local restored, why = Edits.apply(t, undo, HOME, resolve)
+	check(not restored and why ~= nil and J.encode(t) == text, kind .. ": Undo refuses a folder another sphere holds through a link")
+	local retry = Edits.apply(t, undo, HOME, function(path: string): string return path end)
+	check(retry ~= nil and member(t, "dev", "projects_folder") == "~/dev" and member(t, "papers", "projects_folder") == "~/alias",
+		kind .. ": Undo restores the folder after the other link moves away")
+end
+
+do
 	local t = tree()
 	local undo = run(t, { kind = "folder", sphere = "dev", path = "~/src" })
 	run(t, { kind = "folder", sphere = "papers", path = "~/dev" })

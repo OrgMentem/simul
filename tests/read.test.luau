@@ -91,10 +91,19 @@ do
 	check("and is not read later", step(s, ctx_of(list_of({ agent(5, 101) }), 5), HOLD * 3) == nil)
 	-- A refused read clears only its own spell's dim.
 	s.pending[5] = 101
-	Read.settle(s, 5, 100)
+	Read.settle(s, 5, { at = 100 })
 	check("a refused read of an older spell keeps the newer dim", s.pending[5] == 101)
-	Read.settle(s, 5, 101)
+	Read.settle(s, 5, { at = 101 })
 	check("a refused read clears its own dim", s.pending[5] == nil)
+end
+
+do
+	local s = Read.new()
+	Read.touch(s, 0)
+	local waiting = ctx_of(list_of({ agent(5, 100, { state = "waiting_input" }) }), 5)
+	check("a question is read", step(s, waiting, HOLD) == 5)
+	Read.touch(s, HOLD + 1)
+	check("an idle spell that began in the same second gets its own read", step(s, ctx_of(list, 5), 2 * HOLD + 1) == 5)
 end
 
 -- (b) Rolling past: open 1 s, then the next card: the first is not read.
@@ -254,6 +263,30 @@ do
 	env.tern = real_tern
 	check("midturn: the read names the request it showed", sent[1] ~= nil and sent[1][1] == 9 and sent[1][4] == 510.5)
 	check("a finished turn's read names no request", sent[2] ~= nil and sent[2][1] == 5 and sent[2][4] == nil)
+end
+
+do
+	local env = getfenv(Read.view)
+	local real_tern = env.tern
+	local now = 0
+	env.tern = { now = function() return now end, timer = function() end }
+	local roster = { read = Read.new(), cx = { render = function() end } }
+	local function show(at)
+		local ctx = ctx_of(list_of({ agent(9, 500, { state = "working", reason = { kind = "midturn", source = "signal", at = at } }) }), 9)
+		Read.view(roster, ctx, function() return true end)
+		return ctx.read_pending[9]
+	end
+	Read.touch(roster.read, -HOLD)
+	check("the first pending read dims its own request", show(510) == 500)
+	check("the next request in that spell starts undimmed", show(520) == nil)
+	Read.touch(roster.read, now)
+	now += HOLD
+	check("reading the second request dims it", show(520) == 500)
+	Read.settle(roster.read, 9, { at = 500, state = "working", request = 510 })
+	check("a late refusal of the first request keeps the second dim", show(520) == 500)
+	Read.settle(roster.read, 9, { at = 500, state = "working", request = 520 })
+	check("a refusal of the second request clears the dim without sending again", show(520) == nil)
+	env.tern = real_tern
 end
 
 T.done()

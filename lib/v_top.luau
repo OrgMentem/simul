@@ -182,7 +182,7 @@ function Top.note_windows(ctx: C.ViewCtx): { NoteWindow }
 	if not ctx.settings.all_windows then
 		local by: { [string]: NoteWindow } = {}
 		for _, row in list.background or {} do
-			if row.needs then
+			if row.needs and (ctx.held == nil or ctx.held[row.pane] == nil) then
 				local found = by[row.window]
 				if found == nil then
 					found = { window = row.window, needs = 0, bar = false, closed = true }

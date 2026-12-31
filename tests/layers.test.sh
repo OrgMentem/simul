@@ -1187,6 +1187,8 @@ absent) printf '{"data":{}}\n' ;;
 invalid) printf '{"data":{"r0":{"pullRequests":{"totalCount":-1},"issues":{"totalCount":2}}}}\n' ;;
 partial) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":null}},"errors":[{"type":"INTERNAL","path":["r0","issues"]}]}\n'; exit 1 ;;
 mixed) printf '{"data":{"r0":{"pullRequests":{"totalCount":3},"issues":{"totalCount":5}},"r1":null,"r2":null},"errors":[{"type":"NOT_FOUND","path":["r1"]},{"type":"FORBIDDEN","path":["r2"]}]}\n'; exit 1 ;;
+malformed) printf '{"data":{"r0":{"pullRequests":{"totalCount":0},"issues":{"totalCount":2}},"r1":{"pullRequests":false,"issues":{}},"r2":null},"errors":[false,{"type":"NOT_FOUND","path":"r2"}]}\n'; exit 1 ;;
+double) printf '{"data":{"r0":null}} {"data":{"r0":{"pullRequests":{"totalCount":1},"issues":{"totalCount":2}}}}\n' ;;
 errors) printf '{"errors":[{"message":"Bad credentials"}]}\n' ;;
 hang)
 	printf '%s\n' "$$" >"$DEADLINE_READY"
@@ -1289,6 +1291,12 @@ out=$(GH_MODE=other forge_run "$gh_repo" "$gh_repo2")
 forge_is 'gh: a NOT_FOUND error for another repo does not excuse this one' ".forge == {} and .forge_failed == [\"$gh_repo\"]"
 out=$(GH_MODE=mixed forge_run "$gh_repo" "$gh_repo2" "$gh_repo3")
 forge_is 'gh, three repos: one answered, one NOT_FOUND (an answer), one FORBIDDEN (named failed)' ".forge[\"$gh_repo\"].pr == 3 and (.forge | length) == 1 and .forge_failed == [\"$gh_repo3\"]"
+out=$(GH_MODE=malformed forge_run "$gh_repo" "$gh_repo2" "$gh_repo3")
+forge_is 'gh: a malformed count or error path fails only that repository' '
+	.forge[$a].pr == 0 and .forge[$a].is == 2 and .forge_failed == ([$b, $c] | sort)
+' --arg a "$gh_repo" --arg b "$gh_repo2" --arg c "$gh_repo3"
+out=$(GH_MODE=double forge_run "$gh_repo")
+forge_is 'gh: two snapshots are not a single answer' '.forge == {} and .forge_failed == [$d]' --arg d "$gh_repo"
 # A folder name with a backslash reaches the host as it is: jq's @tsv would double
 # it, and the host's merge would then never match the folder.
 # Git's insteadOf applies only to an origin that names no forge as written.
@@ -1346,6 +1354,9 @@ for case_ in "400:{}" "408:" "410:" "200:" "200:{}" "204:" '200:{"open_pr_counte
 	out=$(CURL_CODE=${case_%%:*} CURL_BODY=${case_#*:} forge_run "$fj_repo")
 	forge_is "Forgejo ${case_%%:*} with no counts (${case_#*:}): the folder is named failed" ".forge == {} and .forge_failed == [\"$fj_repo\"]"
 done
+
+out=$(CURL_CODE=200 CURL_BODY='{"open_pr_counter":1,"open_issues_count":0} {"open_pr_counter":2,"open_issues_count":0}' forge_run "$fj_repo")
+forge_is 'Forgejo: two snapshots are a failed read, not an absent repository' '.forge == {} and .forge_failed == [$d]' --arg d "$fj_repo"
 
 out=$(CURL_LISTS=1 forge_run "$fj_repo")
 forge_is 'Forgejo asks for recent updates and returns issue and PR lists with page links, alongside counts' '

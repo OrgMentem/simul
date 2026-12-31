@@ -127,7 +127,7 @@ export function rawForWrite(file: string, text: string, duplicates: "refuse" | "
 	}
 	if (!isMap(raw) || numericValue(raw.version) !== 2 || !Array.isArray(raw.spheres))
 		throw new Refused("unreadable", `${file} is not a version 2 spheres file; not writing`);
-	if (raw.owner !== "tools") throw new Refused("owner-hand", `${file} has owner "${raw.owner ?? "hand"}"; programs do not write it`);
+	if (raw.owner !== "tools") throw new Refused("owner-hand", `${file} has owner ${JSON.stringify(raw.owner ?? "hand")}; programs do not write it`);
 	const twice = duplicates === "refuse" && duplicateKey(text);
 	if (twice) throw new Refused("unreadable", `${file}: ${twice}; not writing`);
 	if (isMap(raw.editors) && isMap(raw.editors.simul) && typeof raw.editors.simul.kit_folder === "string") {

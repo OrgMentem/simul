@@ -194,6 +194,43 @@ local function host_snapshot(api)
 	api.Cross.publish, T.store = published, {}
 end
 
+-- The host sees a detached pane while its owner still has it in a tab.
+-- Another window shows a parked copy and the owner's note side by side.
+local function overlapping_windows(half)
+	local C = require("../../lib/contracts")
+	local cached = entry(31)
+	cached.needs = true
+	T.store = { parked = { panes = { ["31"] = cached } } }
+	other_wrote("since", {})
+	other_wrote("background_done", {})
+	local owner, viewer = half(), half()
+	local here = full_cx({
+		[31] = { pane = 31, kind = "agent", tab = 1 },
+		[32] = { pane = 32, kind = "agent", tab = 2 },
+	}, {
+		{ pane = 31, program = "omp", state = "waiting_input" },
+		{ pane = 32, program = "omp", state = "waiting_input" },
+	})
+	here.window_key = function() return "2" end
+	local there, shown = full_cx({}, {}), nil
+	viewer.Cross.publish = function(list) shown = list end
+	local function poll()
+		T.ms = (T.ms or 10000) + 6000
+		owner.poll(here)
+		viewer.poll(there)
+		return T.store[C.win_key("2")], shown.facts.others[1]
+	end
+	local summary, note = poll()
+	check("both live tabs count for their owner", summary.needs == 2 and not owner.agents()[1].parked)
+	check("the other window counts one parked card here and only the distinct tab in the note",
+		shown.facts.counts.needs == 1 and shown.agents[1].pane == 31 and note.needs == 1)
+	T.store.parked.panes = {}
+	summary, note = poll()
+	check("without overlap both tabs count in the note and need no per-pane summary",
+		shown.facts.counts.needs == 0 and note.needs == 2 and summary.focus_agents == nil)
+	T.store = {}
+end
+
 -- Snoozes and dismissals of a parked pane Tern does not list, across polls.
 function polls(api)
 	local Background = require("../../lib/background")
@@ -249,6 +286,15 @@ function polls(api)
 	check("a dismissed unlisted card stays dismissed", poll().dismissed == true)
 	T.store.since = { ["10"] = { state = "idle", at = t - 30, seen = t, from = "working" } }
 	check("also at a poll that waits at a safe point", sliced().dismissed == true)
+	-- The host published a new quiet time before applying the done mark.
+	other_wrote("background_done", { ["10"] = t - 20 })
+	needs.since = t - 18
+	check("a dismissal still covers the same quiet spell", poll().dismissed == true)
+	needs.since = t - 17
+	local later = poll()
+	check("a later quiet turn needs you even before the host applies the dismissal",
+		later.dismissed == nil and later.placed_lane == "needs")
+	needs.since = t - 30
 	-- That window's snooze counts here, at every poll.
 	T.store.background_done = nil
 	T.store.since = { ["10"] = { state = "idle", at = t - 30, seen = os.time(), from = "working", dismissed = true, dismissed_at = os.time(), snoozed = true } }
@@ -359,16 +405,33 @@ local function relisted(api)
 		later.read == nil and later.since == early.since and later.placed_lane == "needs")
 	T.turns = nil
 	other_wrote("background_done", saved)
+	check("a window still showing the old parked row cannot revive a rejected read", poll(hidden).read == nil)
 	check("a missing transcript cannot bring back the old read", poll(shown).read == nil)
 	assert(api.ctx(shown, 1).mark_read(shown, 10, later.since, "idle"))
 	T.turns = { panes = { ["10"] = facts } }
 	check("reading the listed card survives those same facts", poll(shown).read == true)
 
+	-- Tern first lists this pane after the read, then reuses its id.
+	parked.file = "/s/t_alpha.jsonl"
+	other_wrote("since", {})
+	other_wrote("background_done", {})
+	T.turns = nil
+	local unlisted = poll(hidden)
+	assert(api.ctx(hidden, 1).mark_read(hidden, 10, unlisted.since, "parked"))
+	row.omp_session_file = parked.file
+	T.turns = { panes = { ["10"] = { at = t, turn_at = parked.since, turn = "r" } } }
+	check("an exact file and turn restore a read made before the first listing", poll(shown).read == true)
+	parked.file = "/s/t_beta.jsonl"
+	check("the next session in that parked pane is unread", poll(hidden).read == nil)
+	row.omp_session_file, parked.file = nil, "/s/10.jsonl"
+
 	local newer = park(nil, os.time() + 10)
 	check("a turn that ended after the dismissal needs you", newer.dismissed == nil and newer.placed_lane == "needs")
+	T.turns = nil
+	local still = poll(shown)
+	check("a missing transcript cannot revive the earlier dismissal", still.dismissed == nil and still.placed_lane == "needs")
 
 	-- A dismissal from before the work a window saw is not of this turn.
-	T.turns = nil
 	T.store = {}
 	other_wrote("since", { ["10"] = { state = "working", at = t - 90, seen = t } })
 	other_wrote("background_done", { ["10"] = t - 100 })
@@ -615,6 +678,7 @@ function T.run(api, half)
 	polls(api)
 	emptied(api)
 	relisted(api)
+	overlapping_windows(half)
 	continuations(half)
 	host_snapshot(api)
 	reads(api)

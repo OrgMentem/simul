@@ -120,7 +120,10 @@ local function head(ctx: C.ViewCtx, list: C.List, lane: C.Lane, count: number): 
 		local tag = if lane == "idle" then Snooze.open_tag(ctx, list) else nil
 		table.insert(text, U.text("ar-lhead-pos" .. Carousel.tick(ctx, lane), tostring(Model.settled_place(ctx, list, lane, at)) .. " of " .. tostring(#Model.settled(ctx, list, lane)) .. (if tag ~= nil then " · " .. tag else ""), "pos"))
 	end
-	local node = U.el("button", { key = "head", class = class, actions = { click = "lane=" .. lane } }, {
+	local node = U.el("button", {
+		key = "head", class = class, actions = { click = "lane=" .. lane },
+		attrs = { ["aria-pressed"] = tostring(ctx.ui.lane == lane) },
+	}, {
 		U.text("ar-lhead-n", tostring(count), "n"),
 		U.div("ar-lhead-t", text, "t"),
 	})

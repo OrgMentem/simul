@@ -318,6 +318,13 @@ describe("spheres file writer", () => {
 		expect(fs.readFileSync(file, "utf8")).toBe(text);
 		expect(fs.existsSync(`${file}.lock`)).toBe(false);
 	});
+	test("an unrecognised owner object counts as hand, even without a string representation", () => {
+		const file = path.join(dir, "spheres.json");
+		const text = '{"version":2,"owner":{"toString":false},"spheres":[]}';
+		fs.writeFileSync(file, text);
+		expect(() => updateSpheresFile(file, r => r!)).toThrow(Refused);
+		expect(fs.readFileSync(file, "utf8")).toBe(text);
+	});
 	test("no owner key is hand: refused", () => {
 		const file = path.join(dir, "spheres.json");
 		fs.writeFileSync(file, '{"version":2,"spheres":[]}');
@@ -613,6 +620,13 @@ describe("cli", () => {
 	test("list: a sphere with folder auto-adds can have no projects folder", () => {
 		writeReg({ version: 2, owner: "tools", spheres: [{ name: "oss", projects_folder: null, auto_adds: [{ kind: "folder", value: "~/x" }, { kind: "folder", value: "~/y" }]}] });
 		expect(JSON.parse(cli(["list", "--json"]).out).spheres[0].projects_folder).toBe(null);
+	});
+	test("focus set reports each spheres file problem once", () => {
+		writeReg({ version: 2, owner: "tools", spheres: [{ name: "a" }, { name: "b", projects_folder: "relative" }] });
+		const r = cli(["focus", "set", "a"]);
+		expect(r.code).toBe(0);
+		expect(r.out).toBe("a\n");
+		expect(r.err.match(/invalid_projects_folder/g)).toEqual(["invalid_projects_folder"]);
 	});
 	test("focus set / get / clear", () => {
 		writeReg({ version: 2, owner: "tools", spheres: [{ name: "a", projects_folder: "~/a" }, { name: "b", projects_folder: "~/b" }] });

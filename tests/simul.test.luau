@@ -1175,6 +1175,13 @@ do
 	local dated = cache.observe({ turn(nil, "anthropic", "m", 10, 0, nil, "2000-01-01T00:00:00.302Z") })
 	check("without a message time the entry's own time is used", dated ~= nil and math.abs(dated.at - 946684800.302) < 0.001)
 	check("iso reads UTC times", cache.iso("1970-01-01T00:00:01Z") == 1 and cache.iso("2000-02-29T12:00:00Z") == 951825600 and cache.iso("soon") == nil and cache.iso(5) == nil)
+	check("an invalid clock cannot roll over into another cache deadline", cache.iso("2001-02-29T12:00:00Z") == nil
+		and cache.iso("2000-01-01T24:00:00Z") == nil and cache.iso("2000-01-01T00:00:00302Z") == nil)
+	local undated = turn(nil, "anthropic", "m", 0, 5, { ephemeral5m = 5 })
+	local older = turn(1e12, "anthropic", "m", 10, 5, { ephemeral1h = 5 })
+	check("a cache use with no clock cannot show the preceding hour-long deadline", cache.observe({ older, undated }) == nil)
+	local next_dated = cache.observe({ older, undated, turn(1e12 + 10000, "anthropic", "m", 5, 0, nil) })
+	check("the next request uses the latest measurement even without its clock", next_dated ~= nil and next_dated.ttl == 300)
 
 	-- A reset after the last turn drops the cache.
 	local base = turn(1e12, "anthropic", "claude-opus-5-5", 100, 20, { ephemeral1h = 20 })
@@ -1281,6 +1288,12 @@ do
 	local row: { [string]: any } = { [input] = { type = "message", id = "input", message = { role = "user" } }, [warmed] = early, [answer] = finished }
 	local overlapping = cache.observe(cache.entries(table.concat({ input, warmed, answer }, "\n"), false, function(line) return row[line] end, 1))
 	check("the bounded tail keeps a refresh that completed before its one retained reply", overlapping ~= nil and state(overlapping).left == 260)
+	local empty_tip = '{"type":"model_usage","id":"early","parentId":"a","activeLeafId":null,"cacheRefresh":{"hit":true}}'
+	local detached = table.clone(early)
+	detached.parentId = "a"
+	by_line[empty_tip] = detached
+	check("an off-leaf hit on an empty branch cannot revive its old parent", cache.observe(cache.entries(
+		lines[1] .. "\n" .. empty_tip, false, function(line) return by_line[line] end, 1)) == nil)
 end
 
 -- cache.rule: sourced lifetimes by provider and model.
@@ -1290,6 +1303,8 @@ do
 	check("OpenAI GPT-5.6 and later have 30 minutes", cache.rule("openai-codex", "gpt-5.6-sol").ttl == 1800 and cache.rule("openai", "gpt-6.1-sol").ttl == 1800 and cache.rule("openai-codex", "gpt-6-astra").ttl == 1800)
 	check("older OpenAI models have five minutes", cache.rule("openai", "gpt-5.5").ttl == 300 and cache.rule("openai", "gpt-4o").ttl == 300)
 	check("an OpenAI name that does not parse takes the shorter lifetime", cache.rule("openai", "codex-mini").ttl == 300 and cache.rule("openai", "o3").ttl == 300)
+	check("a fragment of a GPT version does not buy a longer lifetime", cache.rule("openai", "other-gpt-6").ttl == 300
+		and cache.rule("openai", "gpt-5.6x").ttl == 300 and cache.rule("openai", "gpt-6:high").ttl == 1800)
 	check("Google has a reported three minutes", cache.rule("google", "gemini-3").ttl == 180 and cache.rule("google-vertex", "gemini-3").confidence == "reported")
 	check("OpenRouter is the vendor in the model id", cache.rule("openrouter", "anthropic/claude-opus-5").ttl == 300 and cache.rule("openrouter", "openai/gpt-5.6-sol").ttl == 1800 and cache.rule("openrouter", "x-ai/grok-4") == nil and cache.rule("openrouter", "mystery") == nil)
 	check("a provider with no documented lifetime has no rule", cache.rule("muse-code", "muse-spark-1.3") == nil and cache.rule("commandcode", "meta/x") == nil and cache.rule(nil, nil) == nil)
@@ -1388,42 +1403,49 @@ do
 		end
 		return nil
 	end
-	local alone = cache.fallback({ { pane = 1, cwd = "/a" } }, {}, newest)
+	local mac, linux = cache.session_path("macos"), cache.session_path("linux")
+	local alone = cache.fallback({ { pane = 1, cwd = "/a" } }, {}, newest, mac)
 	check("the only agent of a directory gets its newest transcript", alone[1] ~= nil and alone[1].via == "cwd" and alone[1].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
-	local pair = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" }, { pane = 3, cwd = "/b" } }, {}, newest)
+	local pair = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" }, { pane = 3, cwd = "/b" } }, {}, newest, mac)
 	check("two agents in one directory are ambiguous", pair[1].via == "ambiguous" and pair[2].via == "ambiguous" and pair[1].path == nil and pair[3].via == "cwd")
-	local taken = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" } }, { [1] = "/s/a/2026-10-15T00-00-00-000Z_x.jsonl" }, newest)
+	local taken = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" } }, { [1] = "/s/a/2026-10-15T00-00-00-000Z_x.jsonl" }, newest, mac)
 	check("an unlinked agent is ambiguous when the newest transcript is another agent's", taken[1] == nil and taken[2].via == "ambiguous")
-	local older = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" } }, { [1] = "/s/a/older.jsonl" }, newest)
+	local older = cache.fallback({ { pane = 1, cwd = "/a" }, { pane = 2, cwd = "/a" } }, { [1] = "/s/a/older.jsonl" }, newest, mac)
 	check("an unlinked agent whose directory's newest transcript is free gets it", older[2].via == "cwd" and older[2].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
 	-- A parked omp that no window reports (`window.luau` report_omp leaves it out) and that Tern
 	-- still links exactly: its transcript is not the unlinked agent's.
-	local parked = cache.fallback({ { pane = 1, cwd = "/a" } }, { [9] = "/s/a/2026-10-15T00-00-00-000Z_x.jsonl" }, newest)
+	local parked = cache.fallback({ { pane = 1, cwd = "/a" } }, { [9] = "/s/a/2026-10-15T00-00-00-000Z_x.jsonl" }, newest, mac)
 	check("an unlinked agent is ambiguous when the newest transcript is a pane's the windows did not report", parked[1].via == "ambiguous" and parked[1].path == nil)
-	local parked_older = cache.fallback({ { pane = 1, cwd = "/a" } }, { [9] = "/s/a/older.jsonl" }, newest)
+	local parked_older = cache.fallback({ { pane = 1, cwd = "/a" } }, { [9] = "/s/a/older.jsonl" }, newest, mac)
 	check("an exact link of a pane not reported, to another transcript, leaves the match alone", parked_older[1].via == "cwd" and parked_older[1].path == "/s/a/2026-10-15T00-00-00-000Z_x.jsonl")
 	check("an exact link of a pane not reported does not count as an unlinked agent", parked_older[9] == nil)
-	check("a directory with no transcript gives no entry", next(cache.fallback({ { pane = 1, cwd = "/nowhere" } }, {}, newest)) == nil)
-	-- One folder under two spellings (Probe.canon) is one directory: its two
-	-- agents are ambiguous, not each the one of its spelling.
-	local spelled = cache.fallback({ { pane = 1, cwd = "/tmp/app" }, { pane = 2, cwd = "/private/tmp/app" } }, {}, function(cwd: string): string?
-		return if cwd == "/tmp/app" or cwd == "/private/tmp/app" then "/s/app.jsonl" else nil
-	end)
-	check("two spellings of one folder are ambiguous", spelled[1].via == "ambiguous" and spelled[2].via == "ambiguous" and spelled[1].path == nil)
+	check("a directory with no transcript gives no entry", next(cache.fallback({ { pane = 1, cwd = "/nowhere" } }, {}, newest, mac)) == nil)
+	local dirs = { { pane = 1, cwd = "/tmp/app" }, { pane = 2, cwd = "/private/tmp/app" } }
+	local function file(cwd: string): string return cwd .. "/a.jsonl" end
+	local spelled = cache.fallback(dirs, {}, file, mac)
+	check("two spellings of one macOS folder are ambiguous", spelled[1].via == "ambiguous" and spelled[2].via == "ambiguous" and spelled[1].path == nil)
+	local separate = cache.fallback(dirs, {}, file, linux)
+	check("Linux keeps separate folders", separate[1].path == "/tmp/app/a.jsonl" and separate[2].path == "/private/tmp/app/a.jsonl")
+	local exact = { [2] = "/private/tmp/app/a.jsonl" }
+	local alias = cache.fallback(dirs, exact, file, mac)
+	check("an exact link owns the transcript under either macOS spelling", alias[1].via == "ambiguous" and alias[1].path == nil)
+	check("Linux keeps a distinct transcript despite the other pane's exact path", cache.fallback(dirs, exact, file, linux)[1].path == "/tmp/app/a.jsonl")
 	-- What the window does with such a match: unknown, so amber and never red.
 	local omp = { program = "omp", model = "claude-opus-5-5", since = 5000 }
 	local links = cache.links({ panes = { ["1"] = { via = "ambiguous", checked = 6000 } } })
 	check("an ambiguous match is an unknown cache state", cache.state(cache.facts(omp, links[1], nil), 5100).state == "unknown")
-	check("slugs follow omp's folder names", table.concat(cache.slugs("/Users/fixture/Projects/example", "/Users/fixture"), ",") == "-Projects-example,--Users-fixture-Projects-example--" and cache.slugs("/Users/fixture", "/Users/fixture")[1] == "-" and table.concat(cache.slugs("/tmp/ompask", "/Users/fixture"), ",") == "--private-tmp-ompask--" and #cache.slugs("rel/path", "/Users/fixture") == 0)
-	check("slugs keep @ in folder names", table.concat(cache.slugs("/Users/fixture/@work/demo", "/Users/fixture"), ",") == "-@work-demo,--Users-fixture-@work-demo--")
+	check("slugs follow omp's folder names", table.concat(cache.slugs("/Users/fixture/Projects/example", "/Users/fixture", mac), ",") == "-Projects-example,--Users-fixture-Projects-example--" and cache.slugs("/Users/fixture", "/Users/fixture", mac)[1] == "-" and #cache.slugs("rel/path", "/Users/fixture", mac) == 0)
+	check("only macOS resolves /tmp for absolute slugs", cache.slugs("/tmp/ompask", nil, mac)[1] == "--private-tmp-ompask--" and cache.slugs("/tmp/ompask", nil, linux)[1] == "--tmp-ompask--")
+	check("slugs keep @ in folder names", table.concat(cache.slugs("/Users/fixture/@work/demo", "/Users/fixture", mac), ",") == "-@work-demo,--Users-fixture-@work-demo--")
 	local transcript = "/Users/fixture/.omp/agent/sessions/-@work-demo/2000-01-01T00-00-00-000Z_00000001.jsonl"
 	check("slugs: a colon or backslash is a dash, as omp writes it (simul-04bfd6d3a409ffb2)",
-		table.concat(cache.slugs("/Users/me/a:b\\c", "/Users/me"), ",") == "-a-b-c,--Users-me-a-b-c--" and cache.slugs("/opt/x:y", nil)[1] == "--opt-x-y--")
+		table.concat(cache.slugs("/Users/me/a:b\\c", "/Users/me", mac), ",") == "-a-b-c,--Users-me-a-b-c--" and cache.slugs("/opt/x:y", nil, mac)[1] == "--opt-x-y--")
 	do
 		-- One session folder for /w/a:b and /w/a-b (simul-498a39643bab5378).
 		local listed = cache.listed("/s/-w-a-b\t/s/-w-a-b/3.jsonl\t/w/q\\\"uo\\\\te\n/s/-w-a-b\t/s/-w-a-b/2.jsonl\t/w/a-b\n/s/-w-a-b\t/s/-w-a-b/1.jsonl\t/private/tmp/a:b\n/s/-w-a-b\t/s/-w-a-b/0.jsonl\t\n")
 		local list = listed["/s/-w-a-b"]
-		local function canon(p: string): string return if string.sub(p, 1, 5) == "/tmp/" then "/private" .. p else p end
+		local canon = mac
+		check("Linux does not match a different /private/tmp header", cache.newest_for(list, "/tmp/a:b", linux) == nil)
 		check("transcripts: newest first, the header's folder unescaped", #list == 4 and list[1].cwd == "/w/q\"uo\\te" and list[4].cwd == nil)
 		local u = cache.listed("/s\t/s/u.jsonl\t/w/\\u00e9t\\u00e9\\u0001\\ud83d\\ude00\\\\u0041\n")["/s"][1]
 		check("transcripts: \\u escapes and surrogate pairs decode; an escaped backslash stays one", u.cwd == "/w/été\1😀\\u0041", u.cwd)

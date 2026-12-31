@@ -275,7 +275,8 @@ FOLDER_JQ='
 		if length != 1 or (.[0] | type) != "object" then error("\($what): the answer is not one JSON object") else .[0] end
 		| if .kata_api_version != 1 then error("\($what): unsupported kata_api_version \(.kata_api_version | tojson)")
 		elif (.issues | type) != "array" then error("\($what): the answer has no issues list")
-		elif .truncated == true or .complete == false then error("\($what): the list is incomplete")
+		elif (has("truncated") and .truncated != false) or (has("complete") and .complete != true)
+			then error("\($what): the list is incomplete")
 		else .issues end
 		| if all(.[]; type == "object"
 			and (.uid | type == "string" and length > 0 and length <= 200 and (test("[[:cntrl:]]") | not))
@@ -299,17 +300,18 @@ FOLDER_JQ='
 		+ (if .priority == 0 then { tone: "bad" } elif .priority == 1 then { tone: "warn" } else {} end)
 		+ { tap: $draft, actions: [$draft] };
 	def list($dir): to_entries | sort_by([(.value | rank), .key]) | map(.value) | .[0:64] | map(item($dir));
-	($r | issues("kata ready")) as $ready
+	($r | issues("kata ready") | map(.uid)) as $ready_uids
 	| ($o | issues("kata list")) as $open
-	| ($ready | map(.uid)) as $ready_uids
 	| ($open | map(.uid)) as $open_uids
-	# An issue can close between the two reads. Never offer its draft.
-	| (reduce $open_uids[] as $uid ({};
-			if has($uid) then error("kata list: duplicate issue UID") else .[$uid] = false end)
-		| reduce $ready_uids[] as $uid (.;
-			if has($uid) | not then error("kata ready: an issue is missing from the open list")
-			elif .[$uid] then error("kata ready: duplicate issue UID")
+	# Keep Ready order, but use the newer list for the title, priority,
+	# owner and draft. An issue can change or close between the reads.
+	| (reduce $open[] as $issue ({};
+			if has($issue.uid) then error("kata list: duplicate issue UID") else .[$issue.uid] = $issue end)) as $by_uid
+	| (reduce $ready_uids[] as $uid ({};
+			if $by_uid[$uid] == null then error("kata ready: an issue is missing from the open list")
+			elif has($uid) then error("kata ready: duplicate issue UID")
 			else .[$uid] = true end)) as $ready_set
+	| ($ready_uids | map($by_uid[.])) as $ready
 	| ($open | map(select($ready_set[.uid] | not))) as $blocked
 	| ($ready | map(.priority) | if any(. == 0) then 3 elif any(. == 1) then 2 elif length > 0 then 1 else 0 end) as $weight
 	| (($ready[0].qualified_id // $open[0].qualified_id // "") | split("#")[0] // "") as $project

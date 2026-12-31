@@ -90,6 +90,19 @@ local hot = { tone = "warm", deadline = now + 1800, ttl = 3600 }
 local half = { tone = "warm", deadline = now + 900, ttl = 3600 }
 local gone = { tone = "cold", deadline = now - 10, ttl = 3600 }
 do
+	local idle = { agents = {
+		{ pane = 1, lane = "idle", since = 3, cache = hot },
+		{ pane = 2, lane = "idle", since = 2, cache = gone },
+		{ pane = 3, lane = "idle", since = 1, cache = half },
+	} } :: any
+	local before = Snooze.tiers(idle, half.deadline - 1)
+	local at = Snooze.tiers(idle, half.deadline)
+	check("the idle order and tiers use the same second before expiry", #before == 2 and before[1].n == 0
+		and before[1].agents[1].pane == 3 and before[1].agents[2].pane == 1 and before[2].agents[1].pane == 2)
+	check("at expiry a member joins the cold tier in idle order", #at == 2 and at[1].agents[1].pane == 1
+		and at[2].n == 1 and at[2].agents[1].pane == 2 and at[2].agents[2].pane == 3)
+end
+do
 	local card = { pane = 2, lane = "idle", dismissed = true, dismissed_at = now - 600, since = 1, cache = gone }
 	local missed = { settings = { snooze_alert = "5", snooze_return = "back" }, now = now, list = { agents = { card } } } :: any
 	check("Return catches a dismissal whose whole alert interval passed between polls", Snooze.to_wake(missed, {})[1] == 2)
@@ -97,6 +110,13 @@ do
 	check("Return leaves a card dismissed at its alert out after expiry", #Snooze.to_wake(missed, {}) == 0)
 	card.dismissed_at = now
 	check("Return leaves a card dismissed while cold out", #Snooze.to_wake(missed, {}) == 0)
+	card.cache = { tone = "cold", ttl = 3600, undo_until = now + 300, compacted_at = now - 65 }
+	card.dismissed_at = now - 121
+	check("an idle write without the earlier timer cannot reverse a dismissal", #Snooze.to_wake(missed, {}) == 0)
+	card.cache.compacts_at = now - 65
+	check("Return catches a wake missed before idle compaction", Snooze.to_wake(missed, {})[1] == 2)
+	card.dismissed_at = now - 120
+	check("a dismissal at the compaction wake floor stays done", #Snooze.to_wake(missed, {}) == 0)
 end
 local mixed = crew_list({
 	{ pane = 10, lane = "idle", cache = hot },
@@ -189,6 +209,21 @@ local four = slept({ tone = "warm", deadline = now + 240, ttl = 3600 }, hot)
 four.agents[2].snoozed_at, four.agents[3].snoozed_at = now, now
 wctx.list = four
 check("a member warm at its snooze wakes the crew under a longer alert set later", #Snooze.to_wake(wctx, {}) == 2)
+do
+	local staggered = slept(hot, half)
+	staggered.agents[2].snooze_group, staggered.agents[3].snooze_group = "g", "g"
+	staggered.agents[2].snoozed_at, staggered.agents[3].snoozed_at = now - 20, now - 5
+	table.insert(staggered.agents, { pane = 13, crew = 10, lane = "needs", since = now - 10 })
+	table.insert(staggered.crews[1].members, 13)
+	wctx.list = staggered
+	check("a need between two members' snoozes wakes the whole group", #Snooze.to_wake(wctx, {}) == 2)
+	local compacted = slept({ tone = "cold", ttl = 3600, undo_until = now + 300, compacts_at = now - 65, compacted_at = now - 20 }, hot)
+	compacted.agents[2].snoozed_at, compacted.agents[3].snoozed_at = now - 600, now - 600
+	wctx.list = compacted
+	check("a crew does not miss a warm member's wake while omp compacts it", #Snooze.to_wake(wctx, {}) == 2)
+	compacted.agents[2].snoozed_at = now - 100
+	check("a rider already past its floor does not wake the crew on compaction", #Snooze.to_wake(wctx, {}) == 0)
+end
 local both = slept(hot, half)
 check("a snoozed crew's idle face is the member that goes cold first", Model.idle_face(both, both.agents[1], now).pane == 12)
 
@@ -251,6 +286,12 @@ U.use({
 	node = function(k: string, p: any, c: any?) return { k = k, p = p, c = c } end,
 	el = function(tag: string, p: any, c: any?) return { tag = tag, p = p, c = c } end,
 })
+do
+	local card = { pane = 2, snoozed = true, snooze_alert = "2", cache = { tone = "warm", ttl = 300, deadline = now + 260, compacts_at = now + 240 } } :: any
+	local chips = Snooze.row(ctx, card).c[3].c
+	check("a compaction 20 seconds before cold offers no unusable one-minute wake",
+		#chips == 1 and chips[1].p.key == "n2" and chips[1].p.actions.click == "snooze-alert=2:2")
+end
 local function meter(node: any): any
 	for _, kid in node.c do if kid.k == "meter" then return kid.p end end
 	return nil

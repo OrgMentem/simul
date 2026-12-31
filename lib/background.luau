@@ -183,20 +183,32 @@ function Background.snoozed(done: any, pane: number, entry: any): Snooze?
 	return snooze
 end
 
+-- Only the file Tern named for the pane identifies a parked session.
+local function session_id(file: any): string?
+	return if type(file) == "string" then require("./move_panes").session_id(file) else nil
+end
+
 -- kv `background_done` with the card of `pane` read: `turn` is when the turn
 -- it showed ended.
-function Background.mark_read(raw: any, pane: number, turn: number, now: number): { [string]: any }
+function Background.mark_read(raw: any, pane: number, turn: number, now: number, file: string?): { [string]: any }
 	local done = kept(raw, now)
-	done[tostring(pane) .. ":read"] = { at = now, turn = turn }
+	done[tostring(pane) .. ":read"] = { at = now, turn = turn, session = session_id(file) }
 	return done
 end
 
--- Whether the read of the parked `entry` the host half stored still holds: not
--- once the pane works again or a later turn ended.
-function Background.was_read(done: any, pane: number, entry: any): boolean
+-- The parked list can lag a window that already ruled this read out.
+function Background.was_read(done: any, pane: number, entry: any, spell: any?): boolean
 	local read = if type(done) == "table" then done[tostring(pane) .. ":read"] else nil
-	return type(read) == "table" and type(read.turn) == "number" and entry.working ~= true
-		and not (type(entry.since) == "number" and Background.after(entry.since, read.turn))
+	if type(read) ~= "table" or type(read.turn) ~= "number" or entry.working == true
+		or (type(entry.since) == "number" and Background.after(entry.since, read.turn)) then
+		return false
+	end
+	if type(read.session) == "string" then
+		local session = session_id(entry.file)
+		if session ~= nil and session ~= read.session then return false end
+	end
+	return not (spell ~= nil and not spell.read and spell.parked_read_session == read.session
+		and spell.parked_read_turn ~= nil and read.turn <= spell.parked_read_turn)
 end
 
 -- The marks above are made while Tern does not list a parked pane. Once it is
@@ -204,8 +216,9 @@ end
 -- shows: not before that turn's work (`from_at`), nor before a turn that ended
 -- at `turn_at`. `rows` are the states `simul.track` read. Returns the new map,
 -- whether it changed, and by pane the time of each dismissal or snooze mark
--- the spell covers now: the caller removes those (`unmark_done`), so that a
--- later Return stays. A read stays on the parked card. Keep its turn on the
+-- the spell took or a newer reply ruled out. The caller removes those
+-- (`unmark_done`), so a Return or a later poll without the transcript cannot
+-- revive them. A read stays on the parked card. Keep its turn on the
 -- spell too, so late facts can retire it without a later guess reviving it.
 function Background.take_marks(since: any, rows: { any }, done: any): (any, boolean, { [number]: number })
 	local out, changed = since, false
@@ -221,16 +234,13 @@ function Background.take_marks(since: any, rows: { any }, done: any): (any, bool
 		end
 		local began = entry.from_at or entry.at
 		local turn_at = if row.guessed then nil else row.turn_at
-		local function holds(made: number, turn: number): boolean
-			return made >= began and not (turn_at ~= nil and Background.after(turn_at, turn))
-		end
 		local snooze = Background.snooze_of(done, row.pane)
 		local at: number? = if snooze ~= nil then snooze.at else Background.done_at(done, row.pane, nil)
 		local read = done[key .. ":read"]
 		local marked: any = nil
-		if at ~= nil and holds(at, at) then
+		if at ~= nil and at >= began then
 			taken[row.pane] = at
-			if at > (entry.dismissed_at or 0) then
+			if at > (entry.dismissed_at or 0) and not (turn_at ~= nil and Background.after(turn_at, at)) then
 				marked = table.clone(entry)
 				marked.dismissed, marked.dismissed_at, marked.auto = true, at, nil
 				marked.dismissed_alert = if snooze ~= nil then snooze.setting else nil
@@ -241,11 +251,26 @@ function Background.take_marks(since: any, rows: { any }, done: any): (any, bool
 				marked.snooze_panes = if snooze ~= nil then snooze.panes else nil
 			end
 		end
-		if type(read) == "table" and type(read.turn) == "number" and type(read.at) == "number" and read.at >= began
-			and (if entry.parked_read_turn ~= nil then read.turn > entry.parked_read_turn else entry.read ~= true) then
-			marked = marked or table.clone(entry)
-			marked.parked_read_turn = read.turn
-			marked.read = if holds(read.at, read.turn) then true else nil
+		if type(read) == "table" and type(read.turn) == "number" and type(read.at) == "number" then
+			-- Two sessions can share a quiet time. Compare against the read
+			-- we judged, even when the spell already belonged to its successor.
+			local prior = entry.parked_read_turn
+			local same_session = entry.parked_read_session == read.session
+			local session = if type(read.session) == "string" then session_id(row.omp_session_file)
+				or (if row.guessed then nil else row.omp_session) else nil
+			local other = (entry.program ~= nil and entry.program ~= "omp") or (session ~= nil and session ~= read.session)
+			-- With no earlier spell, `at` only dates the first listing. An
+			-- exact session and matching turn can still identify the card.
+			local first = entry.from == nil and not entry.returned and session ~= nil and session == read.session
+				and (row.omp_session == nil or row.omp_session == session)
+				and turn_at ~= nil and math.abs(turn_at - read.turn) <= SLACK_S
+			local fresh = (read.at >= began or first) and (if prior ~= nil then not same_session or read.turn > prior else not entry.read)
+			-- The identity, like the turn time, can arrive after the read.
+			if (fresh and (not other or not entry.read)) or (other and same_session and prior == read.turn and entry.read) then
+				marked = marked or table.clone(entry)
+				marked.parked_read_turn, marked.parked_read_session = read.turn, read.session
+				marked.read = if not other and not (turn_at ~= nil and Background.after(turn_at, read.turn)) then true else nil
+			end
 		end
 		if marked ~= nil then
 			if not changed then
@@ -279,13 +304,16 @@ end
 
 -- When a pane marked done after `seen_at` (`done`: kv `background_done`) was
 -- marked, or nil when it is not done for now: a roster drops it from needs
--- you before the host half's next look stores it.
-function Background.done_at(done: any, pane: number, seen_at: number?): number?
+-- you before the host half's next look stores it. The host might already
+-- have seen a later quiet turn without applying the mark to `seen` yet.
+function Background.done_at(done: any, pane: number, seen_at: number?, quiet_since: number?): number?
 	if type(done) ~= "table" then
 		return nil
 	end
 	local at = done[tostring(pane)]
-	return if type(at) == "number" and (seen_at == nil or at > seen_at) then at else nil
+	if type(at) ~= "number" or (seen_at ~= nil and at <= seen_at)
+		or (type(quiet_since) == "number" and Background.after(quiet_since, at)) then return nil end
+	return at
 end
 
 -- A host half that stops being the primary starts clean when it is again:

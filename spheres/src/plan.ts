@@ -163,6 +163,8 @@ function slots(read: (id: string) => SettingView | undefined) {
 		const out: Write[] = [];
 		for (const id of ids) {
 			const s = next.get(id)!;
+			// An empty merge must not pin an unset list or role map to an empty override.
+			if (s.base === undefined && s.kind !== "other" && !Object.keys(s.value as object).length) continue;
 			if (Bun.deepEquals(s.value, s.base)) continue;
 			out.push({ id, value: s.keep.length ? unite(s.value as unknown[], s.keep, x => JSON.stringify(x)) : s.value, before: s.base });
 		}
@@ -260,8 +262,9 @@ export function planStartup(input: PlanInput): Plan {
 
 	const { next, order, slot, writes } = slots(input.read);
 	const addAll = (id: string, entries: unknown[], explicit = false) => {
+		if (!entries.length) return;
 		const s = slot(id);
-		if (!s || !entries.length) return;
+		if (!s) return;
 		s.value = unite(s.value as unknown[], entries, keyOf(id), explicit && pathSetting(id) ? (entry, key) => {
 			if (typeof entry === "string" && entry) startupSources.push({ setting: id, path: key });
 		} : undefined);

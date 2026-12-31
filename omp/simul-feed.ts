@@ -662,11 +662,30 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	// Every user-role message starts a turn; `users` counts only yours.
 	let starts = 0;
 	let users = 0;
+	// A later turn can reuse a call id. Pair each result with its own call,
+	// as history.ts does. Only the newest reply's calls can still run.
+	const waiting = new Map<string, Obj>();
+	const results = new Map<Obj, boolean | Halt>();
+	let newest: Obj | undefined;
 	for (const item of branch) {
 		const entry = obj(item);
-		if (!isUserEntry(entry)) continue;
-		starts += 1;
-		if (otherSender(obj(entry?.message)) === undefined) users += 1;
+		const message = entry?.type === "message" ? obj(entry.message) : undefined;
+		if (message?.role === "user") {
+			starts += 1;
+			if (otherSender(message) === undefined) users += 1;
+		} else if (message?.role === "assistant") {
+			newest = entry;
+			if (!Array.isArray(message.content)) continue;
+			for (const block of message.content) {
+				const part = obj(block);
+				if (part?.type === "toolCall" && typeof part.id === "string") waiting.set(part.id, part);
+			}
+		} else if (message?.role === "toolResult" && typeof message.toolCallId === "string") {
+			const call = waiting.get(message.toolCallId);
+			if (!call) continue;
+			waiting.delete(message.toolCallId);
+			results.set(call, message.isError === true ? haltOf(message.details, message.content) ?? true : false);
+		}
 	}
 	const earlier = Math.max(0, starts - OUTLINE_TURNS);
 	// Each turn's rows and their JSON bytes (a comma each), for the size cap.
@@ -681,15 +700,6 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 	// before the last assistant entry's: a rewind to that row drops the rest.
 	let before = { steps: 0, edits: 0, unsure: 0 };
 	let beforeLast = { steps: 0, edits: 0, unsure: 0 };
-	// Each call's result, and the newest reply: only its calls can still run.
-	const results = new Map<string, boolean | Halt>();
-	let newest: Obj | undefined;
-	for (const item of branch) {
-		const message = obj(obj(item)?.message);
-		if (message?.role === "assistant") newest = obj(item);
-		const id = message?.role === "toolResult" ? str(message.toolCallId) : null;
-		if (id !== null) results.set(id, message?.isError === true ? haltOf(message.details, message.content) ?? true : false);
-	}
 	// The answer row of the turn's part so far (its id, or null for none),
 	// and a fresh count for the next part.
 	const endPart = (): string | null => {
@@ -783,8 +793,7 @@ export function outlineOf(branch: readonly unknown[], sessionId: string): Outlin
 				const part = obj(item);
 				if (part?.type !== "toolCall") continue;
 				steps += 1;
-				const id = str(part.id);
-				const edit = editOf(part, id === null ? undefined : results.get(id), entry === newest);
+				const edit = editOf(part, results.get(part), entry === newest);
 				// One call can edit several files: each is a file edit.
 				const files = edit === "none" ? 0 : Math.max(1, inputPaths(part.arguments).length);
 				edits += files;
@@ -1383,13 +1392,12 @@ async function postToHost(agent: RemoteAgent, message: Omit<InboxMessage, "from_
 	}
 }
 
-// Receiver side: the message this process gave omp last, while it is on its
-// way (0: none; FEED.md §9). Module state, so an extension reload that
-// rebinds the main session keeps it.
-let inboxTaking = 0;
-let inboxSends = 0;
-// The id of the task message whose prompt names this unnamed session when it lands (§9).
-let namingTask: string | null = null;
+// Receiver side: keep the pending prompt across an extension reload, but
+// never let a send in the previous session hold up this session's inbox.
+type InboxSend = { session: string; id: string };
+let inboxTaking: InboxSend | undefined;
+// The task message whose prompt names this unnamed session when it lands (§9).
+let namingTask: InboxSend | undefined;
 
 // A spawned omp's name (FEED.md §9). omp names a session only from the user's
 // messages, and a task comes from an agent, so the child asks its own model
@@ -2385,12 +2393,15 @@ type ToolRow = {
 	ended_at: number | null;
 };
 
+type OpenAsk = { call: string; bytes: number; sessionId: string; cell: string | null; file?: Publication; text: string };
+
 type Work = { kinds: Array<{ name: string; n: number }>; calls: number; failed: number; thoughts: number };
 type Job = { id: string; agent?: string; kind?: string; label: string; command?: string; status: string; caption?: string; started?: number; ended?: number };
 
 type LastTurn = {
 	id: string | null;
 	ts: number | null; // the assistant message's own timestamp (ms), to find its entry id
+	previous: string | null; // a previous end is not this one, even at the same timestamp
 	at: number;
 	stop: string;
 	error: string | null; // omp's error text of a turn that stopped with "error"
@@ -2756,6 +2767,7 @@ class Feed {
 	#outlineBody: string | undefined;
 	#outlinePending = true;
 	#heartbeat: unknown = undefined;
+	#heartbeatDue = false;
 	#jobTimer: unknown = undefined;
 	#watchTimer: unknown = undefined;
 	#inboxTimer: unknown = undefined;
@@ -2837,8 +2849,8 @@ class Feed {
 
 	// Live state from lifecycle hooks.
 	agentActive = false;
-	// A Simul message can open a live run until its first model message or
-	// an IRC message opens the turn. Null in replay, where we have no run hooks.
+	// A Simul message can open a live run until a prompt opens its turn
+	// or the model replies. Null in replay, where we have no run hooks.
 	runFresh: boolean | null = null;
 	firstRunMessage = false;
 	stateName = "idle";
@@ -2928,10 +2940,9 @@ class Feed {
 	askId: string | null = null;
 	// The open ask's form file (FEED.md §4.10): its call, size and path, and
 	// for an ask from an `eval` cell the cell's call.
-	// Keep the serialized form only until the publication lock is available.
-	askFile: ({ call: string; bytes: number; sessionId: string; cell: string | null } & (
-		{ file: Publication } | { file: undefined; text: string }
-	)) | null = null;
+	// Keep the form while it is open: another pane can take over publication
+	// and remove its own form on exit before this pane publishes again.
+	askFile: OpenAsk | null = null;
 	#busyFlushes = 0;
 	// The form of a closing question that can be open (`#noteClosing`): its
 	// `call` in the feed, its session, and its html once rendered.
@@ -2944,6 +2955,8 @@ class Feed {
 	work: Work | null = null; // omitted until a prompt proves the whole turn is known
 	workKinds = new Map<string, { name: string; n: number }>();
 	workCalls = new Map<string, boolean>(); // false: counted; true: failure already counted
+	// A job can outlive its call's place in both the stream and the tool tail.
+	#backgroundCalls = new Map<string, string>();
 	last: LastTurn | null = null;
 	// The turn's replies (transcript.luau's memo): the complete ones before
 	// `last`, whether one ended this turn, and the kinds of hidden message
@@ -3023,7 +3036,10 @@ class Feed {
 			// window): read the context again each heartbeat, so the file is at
 			// most one heartbeat behind omp's own meter.
 			this.#contextDirty = true;
-			if (this.#timer === undefined) this.flush(true);
+			// A pending write or a lock retry must still publish a heartbeat
+			// even when the content did not change.
+			this.#heartbeatDue = true;
+			if (this.#timer === undefined) this.flush();
 		}, HEARTBEAT_S * 1000);
 		if (!swept) {
 			swept = true;
@@ -3498,7 +3514,7 @@ class Feed {
 		if (this.closed || this.#timer !== undefined) return;
 		this.#timer = this.ctx.setTimeout?.(() => {
 			this.#timer = undefined;
-			this.flush(false);
+			this.flush();
 		}, FLUSH_MS);
 	}
 
@@ -3554,13 +3570,19 @@ class Feed {
 		this.#busyFlushes = 0;
 		if (!jobsKept || this.askFile?.sessionId !== this.ctx.sessionManager?.getSessionId?.()) this.dropAsk();
 		this.#needsReplay = true;
-		this.#lastBody = undefined;
+		this.lineage = null;
+		this.#composer = null;
+		this.run = { started_at: null, ended_at: null, will_continue: false };
+		this.step = { index: null, started_at: null, ended_at: null };
 		// The outline too, also when it says the same: its `at` tells a reader
 		// (history.ts) that the move is newer than what the session file holds.
 		this.#outlineBody = undefined;
 		this.#compactionDirty = true;
 		this.#contextDirty = true;
+		this.#context = null;
 		this.#modelKey = undefined;
+		this.#models = undefined;
+		this.#idleKey = null;
 		this.#role = { leaf: null, role: null };
 		this.#effort = null;
 		this.#thinking = { leaf: null, configured: null };
@@ -3576,6 +3598,10 @@ class Feed {
 		this.runFresh = null;
 		this.firstRunMessage = false;
 		if (!jobsKept) {
+			this.cellJobs.clear();
+			this.jobs = undefined;
+			this.jobsOther = undefined;
+			this.#jobsSignature = undefined;
 			this.subs.clear();
 			this.#sessionFiles.clear();
 		}
@@ -3639,6 +3665,7 @@ class Feed {
 		this.work = null;
 		this.workKinds.clear();
 		this.workCalls.clear();
+		this.#backgroundCalls.clear();
 		this.last = null;
 		this.#newReplies();
 		this.todo = null;
@@ -3711,9 +3738,10 @@ class Feed {
 		const text = JSON.stringify({ schema: SCHEMA, session_id: sessionId, pid: process.pid, call, html });
 		const bytes = Buffer.byteLength(text);
 		if (bytes > ASK_FILE_BYTES) return;
-		this.askFile = { call, bytes, sessionId, cell, file: undefined, text };
+		// The next flush publishes the form and its feed under one ownership check.
+		this.askFile = { call, bytes, sessionId, cell, text };
 		this.#busyFlushes = 0;
-		this.#publishAsk();
+		this.dirty();
 	}
 
 	// omp 19.9 can make a form of a reply that ends with a question (its setting
@@ -3784,22 +3812,6 @@ class Feed {
 		return true;
 	}
 
-	#publishAsk(): boolean {
-		const ask = this.askFile;
-		if (!ask || !("text" in ask)) return true;
-		const { sessionId, text, call, bytes, cell } = ask;
-		try {
-			const target = path.join(FEED_DIR, `${sessionId}.ask`);
-			const file = writeAtomic(target, text, () => this.#mayPublish(path.join(FEED_DIR, `${sessionId}.json`)));
-			this.askFile = file ? { call, bytes, sessionId, file, cell } : null;
-		} catch (err) {
-			if (this.#deferBusy(err)) return false;
-			this.askFile = null;
-			report(this.pi, "ask", err);
-		}
-		return true;
-	}
-
 	// Removes the ask's form file: any, or only the one call `callId` made
 	// (the ask's own call, or the `eval` cell that asked).
 	dropAsk(callId?: unknown): void {
@@ -3830,7 +3842,6 @@ class Feed {
 		if (opening !== undefined) {
 			this.#refresh = null;
 			this.#startTurn(opening.body, at, null, undefined, opening.origin);
-			this.runFresh = false; // a Simul aside already has a turn to join
 		} else this.foldMessage(this.#outdatedTodo(message) ? { ...message, details: undefined } : message, at, null);
 	}
 
@@ -3957,6 +3968,7 @@ class Feed {
 	}
 
 	#startTurn(text: string, at: number, entryId: string | null, env?: PromptEnv, irc?: IrcStart, guest?: string): void {
+		if (this.runFresh !== null) this.runFresh = false;
 		this.#newReplies();
 		this.retryCancelled = false;
 		this.turnStarted = at;
@@ -3992,6 +4004,7 @@ class Feed {
 		this.work = { kinds: [], calls: 0, failed: 0, thoughts: 0 };
 		this.workKinds.clear();
 		this.workCalls.clear();
+		this.#backgroundCalls.clear();
 		this.say = null;
 		this.sayAt = null;
 		this.needsYou = null;
@@ -4113,40 +4126,63 @@ class Feed {
 		}
 	}
 
-	streamCall(id: unknown, change: (item: StreamItem) => void): void {
+	streamCall(id: unknown): StreamItem | undefined {
 		if (typeof id !== "string") return;
-		const item = this.items.findLast(item => item.k === "call" && item.id === id);
-		if (item) change(item);
+		return this.items.findLast(item => item.k === "call" && item.id === id);
 	}
 
-	// A command omp moved to the background: its result says nothing about how
-	// it ends.
-	markBackground(callId: unknown, details: unknown): void {
-		const job = obj(obj(details)?.async);
-		if (job?.state !== "running") return;
-		this.streamCall(callId, item => {
-			const name = item.name?.toLowerCase();
-			if (name === "bash" || name === "eval") item.bg = str(job.jobId) ?? "";
+	// A live execution and the result message (also on replay) describe
+	// the same call. Only the execution supplies its end time.
+	callResult(callId: unknown, toolName: unknown, result: Obj | undefined, error: boolean, ended?: number): void {
+		if (typeof callId !== "string") return;
+		const halt = error ? haltOf(result?.details, result?.content) : undefined;
+		const failed = error && halt === undefined;
+		if (failed) this.countFailure(callId);
+		if (ended !== undefined || failed) this.toolTimes(callId, row => {
+			if (ended !== undefined) row.ended_at = ended;
+			if (failed) row.failed = true;
 		});
+		const item = this.streamCall(callId);
+		if (item) {
+			if (ended !== undefined) item.ended = ended;
+			const out = outputTail(result?.content);
+			if (out !== undefined) item.out = out;
+			// `failed` too: a reader that knows no `halt` still claims no pass.
+			if (halt !== undefined) item.halt = halt;
+			if (error) item.failed = true;
+		}
+		const job = obj(obj(result?.details)?.async);
+		if (error || job?.state !== "running") return;
+		// The snapshot can settle the job between tool_execution_end and
+		// the same result's message_end. Do not reopen it.
+		if (item?.job_end !== undefined) return;
+		const name = (item?.name ?? str(toolName))?.toLowerCase();
+		if (name !== "bash" && name !== "eval") return;
+		const id = str(job.jobId) ?? "";
+		if (item) item.bg = id;
+		if (id && (item || this.workCalls.has(callId))) this.#backgroundCalls.set(id, callId);
 	}
 
 	// How a background job ended (`async-result`, or its row in omp's job
 	// list): its result is known now. A cancelled job has no result, so its call
 	// stays unknown.
 	settleJob(id: unknown, status: unknown, at: number): void {
-		if (status !== "completed" && status !== "failed") return;
-		for (const item of this.items) {
-			if (item.bg === undefined || item.bg !== id) continue;
+		if (typeof id !== "string" || (status !== "completed" && status !== "failed")) return;
+		const call = this.#backgroundCalls.get(id);
+		if (call === undefined) return;
+		this.#backgroundCalls.delete(id);
+		const item = this.items.find(item => item.bg === id);
+		if (item) {
 			delete item.bg;
 			item.job_end = at;
-			if (status === "failed") {
-				item.failed = true;
-				this.countFailure(item.id);
-				const row = this.tools.find(tool => tool.id === item.id);
-				if (row) row.failed = true;
-			}
-			this.dirty();
+			if (status === "failed") item.failed = true;
 		}
+		if (status === "failed") {
+			this.countFailure(call);
+			const row = this.tools.find(tool => tool.id === call);
+			if (row) row.failed = true;
+		}
+		if (item || status === "failed") this.dirty();
 	}
 
 	pollJobs(): void {
@@ -4331,7 +4367,7 @@ class Feed {
 		// since the reply before say what came between, as the transcript fold
 		// reads them. Replay folds those entries itself.
 		if (complete && this.replied && entryId === null) {
-			const kinds = this.#hiddenSinceReply(num(message.timestamp));
+			const kinds = this.#hiddenSinceReply(message);
 			if (kinds !== null) {
 				this.pending = [];
 				for (const kind of kinds) this.#wentOn(kind);
@@ -4346,6 +4382,7 @@ class Feed {
 		this.last = {
 			id: entryId,
 			ts: num(message.timestamp),
+			previous: this.last?.id ?? null,
 			at,
 			stop: stopped,
 			error: stopped === "error" ? str(message.errorMessage) : null,
@@ -4362,11 +4399,14 @@ class Feed {
 	// first, from the session's entries (transcript.luau went_on): walked back
 	// from the leaf at most AFTER_WALK entries to an assistant message that
 	// ended with "stop" or "length". The message that ends the turn now is not
-	// persisted yet at `message_end`; one with its timestamp is passed over.
+	// usually persisted yet at `message_end`. Pass over at most one copy of
+	// it: the previous reply can have the same millisecond timestamp.
 	// Null when the walk does not reach that reply.
-	#hiddenSinceReply(ts: number | null): unknown[] | null {
+	#hiddenSinceReply(current: Obj): unknown[] | null {
+		const ts = num(current.timestamp);
 		const sm = this.ctx.sessionManager;
 		const kinds: unknown[] = [];
+		let passed = false;
 		try {
 			let entry = obj(sm?.getLeafEntry?.());
 			for (let hops = 0; entry && hops < AFTER_WALK; hops += 1) {
@@ -4377,8 +4417,9 @@ class Feed {
 				} else if (entry.type === "message" && message) {
 					if (message.role === "assistant") {
 						const stop = message.stopReason;
-						if ((stop === "stop" || stop === "length") && !(ts !== null && message.timestamp === ts)) {
-							return kinds.reverse();
+						if (stop === "stop" || stop === "length") {
+							if (message !== current && (passed || ts === null || message.timestamp !== ts || entry.id === this.last?.id)) return kinds.reverse();
+							passed = true;
 						}
 					} else if (message.role === "developer") kinds.push("developer");
 					else if (message.role === "custom") kinds.push(message.customType);
@@ -4402,25 +4443,10 @@ class Feed {
 		// A cell omp moved to the background still waits for it.
 		if (message.toolName === "ask" || (typeof message.toolCallId === "string" && this.askCalls.has(message.toolCallId)
 			&& backgroundJob(message.details) === null)) this.heard();
-		const halt = message.isError === true ? haltOf(message.details, message.content) : undefined;
-		this.streamCall(message.toolCallId, item => {
-			const out = outputTail(message.content);
-			if (out !== undefined) item.out = out;
-			// `failed` too: a reader that knows no `halt` still claims no pass.
-			if (halt !== undefined) item.halt = halt;
-			if (message.isError === true) item.failed = true;
-		});
-		this.markBackground(message.toolCallId, message.details);
+		this.callResult(message.toolCallId, message.toolName, message, message.isError === true);
 		if (message.isError === true && typeof message.toolCallId === "string") {
 			const attempted = this.bashHands.get(message.toolCallId);
 			if (attempted) this.hands = this.hands.filter(hand => !attempted.includes(hand));
-			if (halt === undefined) this.countFailure(message.toolCallId);
-			for (let i = this.tools.length - 1; i >= 0; i -= 1) {
-				if (halt === undefined && this.tools[i].id === message.toolCallId) {
-					this.tools[i].failed = true;
-					break;
-				}
-			}
 		}
 		if (Object.hasOwn(SIMUL_TOOLS, String(message.toolName)) && message.isError !== true) this.recordHand(message.details, at);
 		if (message.toolName === "todo") {
@@ -4941,7 +4967,7 @@ class Feed {
 			|| updated > now + 1 || now - updated >= 90 || pid === null || !pidAlive(pid);
 	}
 
-	flush(heartbeat: boolean): void {
+	flush(): void {
 		if (this.closed || this.starting) return;
 		const ctx = this.ctx;
 		const sm = ctx.sessionManager;
@@ -4954,7 +4980,6 @@ class Feed {
 		const sessionId = str(sm?.getSessionId?.());
 		if (this.askFile && this.askFile.sessionId !== sessionId) this.dropAsk();
 		if (sessionId === null || !/^[A-Za-z0-9._-]+$/.test(sessionId)) return;
-		if (!this.#publishAsk()) return;
 		const sessionFile = str(sm?.getSessionFile?.());
 		if (this.#pendingIds) this.#resolvePendingIds();
 		if (this.last !== null && this.last.id === null) this.#resolveTurnId();
@@ -4966,19 +4991,28 @@ class Feed {
 		}
 		const body = this.#body(sessionId, sessionFile);
 		const target = path.join(FEED_DIR, `${sessionId}.json`);
-		if (body !== this.#lastBody || heartbeat || target !== this.#written?.path) {
-			this.#seq += 1;
-			if (body !== this.#lastBody) {
-				this.#rev += 1;
-				this.#changedAt = nowS();
-			}
+		const changed = body !== this.#lastBody;
+		if (changed || this.#heartbeatDue || target !== this.#written?.path || (this.askFile && !this.askFile.file)) {
+			const rev = this.#rev + (changed ? 1 : 0);
+			const changedAt = changed ? nowS() : this.#changedAt;
 			try {
-				const written = writeAtomic(target, this.#finish(body), () => this.#mayPublish(target), this.#written);
+				const written = writeAtomic(target, this.#finish(body, rev, changedAt), () => this.#mayPublish(target), this.#written, this.askFile);
+				this.#heartbeatDue = false;
 				this.#written = written;
 				if (!written) return;
+				this.#seq += 1;
+				this.#rev = rev;
+				this.#changedAt = changedAt;
 				this.#lastBody = body;
 			} catch (err) {
 				if (this.#deferBusy(err)) return;
+				if (err instanceof FormWriteError) {
+					// No readable form: publish without the reference, as for an oversized form.
+					this.askFile = null;
+					report(this.pi, "ask", err.cause);
+					this.dirty();
+					return;
+				}
 				report(this.pi, "write", err);
 			}
 		}
@@ -5116,7 +5150,9 @@ class Feed {
 		const role = this.#watchRole();
 		const configured = this.#watchConfigured();
 		const picked = this.#watchEffort() || role || configured || imagesChanged;
-		if (previous === undefined || previous === key) return picked;
+		// A resumed session or a reply that landed after a switch can have
+		// a cache on another model even when the live pick did not change.
+		if (previous === undefined || previous === key) return this.#resetCacheModel(key) || picked;
 		this.modelChange(key, nowS());
 		return true;
 	}
@@ -5254,8 +5290,12 @@ class Feed {
 			let entry = obj(sm?.getLeafEntry?.());
 			for (let hops = 0; entry && hops < 40; hops += 1) {
 				const message = obj(entry.message);
-				if (entry.type === "message" && message?.role === "assistant" && last.ts !== null && message.timestamp === last.ts) {
-					last.id = str(entry.id);
+				if (last.previous !== null && entry.id === last.previous) break;
+				if (entry.type === "message" && message?.role === "assistant" && last.ts !== null && message.timestamp === last.ts
+					&& (message.stopReason ?? "stop") === last.stop) {
+					const id = str(entry.id);
+					if (!id) break;
+					last.id = id;
 					last.at = isoToS(entry.timestamp) ?? last.at;
 					return;
 				}
@@ -5318,7 +5358,8 @@ class Feed {
 		for (let i = branch.length === 0 ? entries.length : Math.max(0, start); i < entries.length; i += 1) {
 			const entry = obj(entries[i]);
 			if (!entry) continue;
-			if (entry !== branch[next]) {
+			// The manager can return separate copies of the same entry.
+			if (entry !== branch[next] && (typeof entry.id !== "string" || entry.id !== obj(branch[next])?.id)) {
 				// A delayed prediction names the active leaf. Ordinary usage
 				// from an unselected branch is never a prediction for this one.
 				if (entry.type === "model_usage" && entry.activeLeafId !== undefined) this.#notePrediction(entry);
@@ -5546,7 +5587,7 @@ class Feed {
 				...(this.replies.length > 0 ? { replies: this.replies.map(r => ({ ...r })) } : {}),
 			},
 			dialog: this.dialog,
-			ask_file: this.askFile?.file && this.askFile.sessionId === sessionId
+			ask_file: this.askFile?.sessionId === sessionId
 				? { call: this.askFile.call, bytes: this.askFile.bytes, ...(this.askFile.cell !== null ? { cell: this.askFile.cell } : {}) }
 				: null,
 			tool: this.tool
@@ -5619,12 +5660,12 @@ class Feed {
 
 	// Adds write metadata, then sheds stream detail before the legacy fields.
 	// Whole-turn work counts are never shed (see FEED.md).
-	#finish(body: string): string {
+	#finish(body: string, rev: number, changedAt: number | null): string {
 		const doc = JSON.parse(body) as FeedDoc;
 		doc.updated_at = round3(nowS());
-		doc.seq = this.#seq;
-		doc.rev = this.#rev;
-		doc.changed_at = round3(this.#changedAt);
+		doc.seq = this.#seq + 1;
+		doc.rev = rev;
+		doc.changed_at = round3(changedAt);
 		let text = JSON.stringify(doc);
 		const cutPrompt = doc.turn.start_irc === undefined && doc.turn.guest === undefined ? clipPrompt : clip;
 		const steps: Array<() => void> = [
@@ -5788,9 +5829,12 @@ function removePublication(file: Publication): void {
 	} catch { /* A sweep can collect files left at shutdown. */ }
 }
 
-// temp file + rename in the same directory: a reader sees the old or the new
-// file whole, never a partial one. Mode 0600 in a 0700 directory.
-function writeAtomic(target: string, text: string, allowed?: () => boolean, previous?: Publication): Publication | undefined {
+// Prepare both files outside the lock. Only the final renames and ownership
+// checks belong inside it. Mode 0600 in a 0700 directory.
+type Staged = { target: string; temp: string };
+class FormWriteError extends Error {}
+
+function stageFile(target: string, text: string): Staged {
 	const temp = path.join(FEED_DIR, `.${path.basename(target)}.${process.pid}.tmp`);
 	try {
 		if (!dirReady) {
@@ -5804,24 +5848,60 @@ function writeAtomic(target: string, text: string, allowed?: () => boolean, prev
 		} finally {
 			fs.closeSync(fd);
 		}
-		const written = publicationLock(() => {
-			let next: Publication | undefined;
-			if (!allowed || allowed()) {
-				fs.renameSync(temp, target);
-				next = { path: target, stat: fs.statSync(target, { bigint: true }) };
-			}
-			// A switch also leaves the previous session when another pane owns
-			// the destination. Never release the lock between the two operations.
-			if (previous && previous.path !== target) removePublicationLocked(previous);
-			return next;
-		});
-		if (!written) removeQuietly(temp);
-		return written;
+		return { target, temp };
 	} catch (err) {
 		// The folder may be gone: make it again on the next write.
 		removeQuietly(temp);
 		dirReady = false;
 		throw err;
+	}
+}
+
+function publishLocked({ target, temp }: Staged): Publication {
+	fs.renameSync(temp, target);
+	return { path: target, stat: fs.statSync(target, { bigint: true }) };
+}
+
+function writeAtomic(target: string, text: string, allowed?: () => boolean, previous?: Publication, ask?: OpenAsk | null): Publication | undefined {
+	const feed = stageFile(target, text);
+	let form: Staged | undefined;
+	try {
+		for (;;) {
+			if (ask && !ask.file) {
+				try { form = stageFile(path.join(FEED_DIR, `${ask.sessionId}.ask`), ask.text); }
+				catch (cause) { throw new FormWriteError("stage form", { cause }); }
+			}
+			const written = publicationLock(() => {
+				let next: Publication | undefined;
+				if (!allowed || allowed()) {
+					// A returning writer can find that the other pane replaced
+					// or removed its form. Stage it once, then check ownership again.
+					if (ask?.file && !current(ask.file)) {
+						ask.file = undefined;
+						return "restage" as const;
+					}
+					if (ask && form) {
+						try { ask.file = publishLocked(form); }
+						catch (cause) { throw new FormWriteError("publish form", { cause }); }
+						form = undefined;
+					}
+					next = publishLocked(feed);
+				}
+				// A switch also leaves the previous session when another pane owns
+				// the destination. Never release the lock between the two operations.
+				if (previous && previous.path !== target) removePublicationLocked(previous);
+				return next;
+			});
+			if (written === "restage") continue;
+			if (!written) removeQuietly(feed.temp);
+			return written;
+		}
+	} catch (err) {
+		removeQuietly(feed.temp);
+		dirReady = false;
+		throw err;
+	} finally {
+		if (form) removeQuietly(form.temp);
 	}
 }
 
@@ -6609,9 +6689,11 @@ export default function simulFeed(pi: FeedApi) {
 	};
 	const readInbox = (f: Feed) => {
 		// A spawned omp's first prompt waits until its start model is set (§9.1).
-		if (f.closed || inboxTaking !== 0 || startWith !== null || f.starting || pi.sendUserMessage === undefined) return;
+		if (f.closed || startWith !== null || f.starting || pi.sendUserMessage === undefined) return;
+		// A cancelled switch has no end event. Use the input guard's bound.
+		if (switching && Date.now() - switching.at < GUARD_SWITCH_MS) return;
 		const session = str(f.ctx.sessionManager?.getSessionId?.());
-		if (session === null || !/^[A-Za-z0-9._-]+$/.test(session)) return;
+		if (session === null || inboxTaking?.session === session || !/^[A-Za-z0-9._-]+$/.test(session)) return;
 		const folder = path.join(INBOX_DIR, session);
 		let names: string[];
 		try { names = fs.readdirSync(folder).filter(name => name.endsWith(".json") && !name.startsWith(".")).sort(); } catch { return; }
@@ -6646,16 +6728,17 @@ export default function simulFeed(pi: FeedApi) {
 			}
 			if (typeof message === "string") return;
 			const text = messageText(message);
-			if (message.kind === "task" && !pi.getSessionName?.()) namingTask = message.id;
-			const token = ++inboxSends;
+			const token = { session, id: message.id };
+			if (message.kind === "task" && !pi.getSessionName?.()) namingTask = token;
 			inboxTaking = token;
 			void (async () => {
 				try { await pi.sendUserMessage!(text, { deliverAs: "aside", attribution: "agent" }); }
 				catch (err) {
+					if (namingTask === token) namingTask = undefined;
 					report(pi, "inbox delivery", err);
 					// omp puts a prompt it drops back in its editor when the editor was empty.
 					refuse(file, `omp did not start it (${err instanceof Error ? err.message : String(err)}); it may wait in that omp's editor`);
-				} finally { if (inboxTaking === token) inboxTaking = 0; }
+				} finally { if (inboxTaking === token) inboxTaking = undefined; }
 			})();
 			return;
 		}
@@ -6796,7 +6879,7 @@ export default function simulFeed(pi: FeedApi) {
 				if (feed && bind(ctx) === "main") {
 					resession(feed, ctx, true);
 					feed.restore = { from: str(entry.id) ?? "", outcome: mode === "full" ? "done" : "running", at: nowS() };
-					feed.flush(false);
+					feed.flush();
 				}
 			} catch (err) {
 				notify(`Simul: cannot restore context: ${err instanceof Error ? err.message : String(err)}`, "error");
@@ -7020,7 +7103,7 @@ export default function simulFeed(pi: FeedApi) {
 		if (r === "main" && feed !== undefined && !feed.closed) {
 			feed.agentActive = true;
 			// A prompt from the inbox started its turn: the next message may go (a steer now).
-			inboxTaking = 0;
+			inboxTaking = undefined;
 			feed.run = { started_at: nowS(), ended_at: null, will_continue: false };
 			feed.beginRun();
 			feed.setState();
@@ -7086,8 +7169,10 @@ export default function simulFeed(pi: FeedApi) {
 			};
 			if (lineage === null || env === undefined) return;
 			if (sendMessage === undefined) return skip("no simul_message tool");
-			if (last === null) return skip("no ended turn");
+			// `last` stays on the card while the next prompt is still unanswered.
+			if (last === null || f.working) return skip("no ended turn");
 			if (session === null) return skip("no session id");
+			const sameSession = () => !f.closed && f.ctx.sessionManager?.getSessionId?.() === session;
 			const forked = f.continues(session);
 			const failed = last.stop === "error";
 			const key = failed ? `${env.id}:failed` : env.id;
@@ -7114,10 +7199,13 @@ export default function simulFeed(pi: FeedApi) {
 			// since the parent's newest steer. Returns why the report is stale, else undefined.
 			const stale = (task: string | null | undefined): string | undefined => {
 				if (f.closed) return "feed closed";
+				if (!sameSession()) return "session changed";
 				if (f.agentActive) return "agent active";
 				if (ctx?.hasPendingMessages?.() === true) return "messages pending";
-				if (f.promptEnv?.id !== env.id) return "turn changed";
+				if (f.promptEnv !== env || f.working) return "turn changed";
 				if (f.last !== last) return "last message changed";
+				if (failed && f.retrying) return "retrying";
+				if (failed && f.retryCancelled) return "retry cancelled";
 				if (reportedTurns.has(key)) return "already reported";
 				if (choice.to !== "parent") return "reports to the user";
 				if (task === null) return "request cancelled";
@@ -7137,15 +7225,13 @@ export default function simulFeed(pi: FeedApi) {
 				if (ctx?.setTimeout) ctx.setTimeout(resolve, FAILED_SETTLE_MS);
 				else setTimeout(resolve, FAILED_SETTLE_MS);
 				await promise;
-				if (f.retrying) return skip("retrying");
-				if (f.retryCancelled) return skip("retry cancelled");
 				choice = reportsTo(lineage, session, forked);
 				const later = stale(reportTask());
 				if (later !== undefined) return skip(later);
 			}
 			// Say here that the lead did not get it.
 			const lost = (err: unknown) => {
-				pi.sendMessage?.({ customType: "simul-report", display: true,
+				if (sameSession()) pi.sendMessage?.({ customType: "simul-report", display: true,
 					content: simulNote(`Your report to pane ${lead} was not sent: ${err instanceof Error ? err.message : String(err)}`) }, { triggerTurn: false });
 				throw err;
 			};
@@ -7160,7 +7246,6 @@ export default function simulFeed(pi: FeedApi) {
 			const task = reportTask();
 			const checked = stale(task);
 			if (checked !== undefined) return skip(checked);
-			if (failed && f.retryCancelled) return skip("retry cancelled");
 			const pane = process.env.TERN_PANE;
 			const cut = clip(last.raw, LIMIT.report);
 			const said = cut === last.raw ? cut : `${cut}\n[the report is cut here; the whole text is in pane ${pane}]`;
@@ -7180,7 +7265,7 @@ export default function simulFeed(pi: FeedApi) {
 			let answered: { at: number; ask: (typeof f.asks)[number]; task: string | undefined } | undefined;
 			let entry: Obj | undefined; // the `REPORTED` entry not written yet
 			const writeReported = () => {
-				if (entry !== undefined && str(ctx?.sessionManager?.getSessionId?.()) === session) pi.appendEntry?.(REPORTED, entry);
+				if (entry !== undefined && sameSession()) pi.appendEntry?.(REPORTED, entry);
 				entry = undefined;
 			};
 			const refusal = (receiver: string): string | undefined => {
@@ -7190,7 +7275,6 @@ export default function simulFeed(pi: FeedApi) {
 				const why = stale(current);
 				if (why !== undefined) return why;
 				if (current !== task) return "request changed";
-				if (failed && f.retryCancelled) return "retry cancelled";
 				return undefined;
 			};
 			const ready: Ready = (receiver, id, woken) => {
@@ -7230,9 +7314,9 @@ export default function simulFeed(pi: FeedApi) {
 				reportedTurns.add(key);
 				if (!(err instanceof NotSent)) writeReported();
 				// The lead's request is open again.
-				else if (answered !== undefined && !f.closed && str(ctx?.sessionManager?.getSessionId?.()) === session) {
+				else if (answered !== undefined && sameSession()) {
 					f.asks = f.asks.toSpliced(answered.at, 0, answered.ask);
-					if (f.promptEnv?.id === env.id) f.turnTask = answered.task;
+					if (f.promptEnv === env) f.turnTask = answered.task;
 					f.dirty();
 				}
 				lost(err);
@@ -7242,7 +7326,7 @@ export default function simulFeed(pi: FeedApi) {
 			const id = str(obj(sent.details)?.id);
 			if (failed && id !== null) failureReports.add(id);
 			// The turn it reports on, not one that began while it was delivered.
-			if (!f.closed && f.promptEnv?.id === env.id) {
+			if (!f.closed && f.promptEnv === env) {
 				f.recordHand(sent.details, nowS());
 				f.dirty();
 			}
@@ -7565,7 +7649,8 @@ export default function simulFeed(pi: FeedApi) {
 		try {
 			const { replyText } = await ctx.runEphemeralTurn({ promptText: TITLE_REQUEST, purpose: "title-fork", signal: AbortSignal.timeout(TITLE_TIMEOUT_MS) });
 			const name = taskTitle(replyText);
-			if (name !== null && !pi.getSessionName?.() && ctx.sessionManager?.getSessionId?.() === session) await pi.setSessionName(name);
+			if (name !== null && feed && !feed.closed && !pi.getSessionName?.() && feed.ctx.sessionManager?.getSessionId?.() === session)
+				await pi.setSessionName(name);
 		} catch (err) { report(pi, "task title", err); }
 	};
 	on("message_start", (event, ctx) => {
@@ -7591,8 +7676,9 @@ export default function simulFeed(pi: FeedApi) {
 			if (message?.role === "user" || guestOf(message) !== undefined) feed.compactionChanged();
 			if (message?.role === "user") {
 				// The task's prompt is in the history now: the side turn that names the session sees it.
-				if (namingTask !== null && textOf(message.content).startsWith(`[simul_message id: ${namingTask};`)) {
-					namingTask = null;
+				if (namingTask !== undefined && namingTask.session === ctx?.sessionManager?.getSessionId?.()
+					&& textOf(message.content).startsWith(`[simul_message id: ${namingTask.id};`)) {
+					namingTask = undefined;
 					void nameFromTask(ctx);
 				}
 			}
@@ -7611,7 +7697,8 @@ export default function simulFeed(pi: FeedApi) {
 			feed.toolTimes(event.toolCallId, row => {
 				row.started_at = at;
 			});
-			feed.streamCall(event.toolCallId, item => { item.started = at; });
+			const item = feed.streamCall(event.toolCallId);
+			if (item) item.started = at;
 			feed.pollJobs();
 			nameAgain(ctx, false);
 			if (event.toolName === "ask") {
@@ -7640,26 +7727,12 @@ export default function simulFeed(pi: FeedApi) {
 		if (r !== "main" || feed === undefined || feed.closed) return;
 		const f = feed;
 		const at = nowS();
-		const halt = event.isError === true ? haltOf(obj(event.result)?.details, obj(event.result)?.content) : undefined;
-		const failed = event.isError === true && halt === undefined;
-		if (failed) f.countFailure(event.toolCallId);
-		f.toolTimes(event.toolCallId, row => {
-			row.ended_at = at;
-			if (failed) row.failed = true;
-		});
-		f.streamCall(event.toolCallId, item => {
-			item.ended = at;
-			const out = outputTail(obj(event.result)?.content);
-			if (out !== undefined) item.out = out;
-			if (halt !== undefined) item.halt = halt;
-			if (event.isError === true) item.failed = true;
-		});
+		f.callResult(event.toolCallId, event.toolName, obj(event.result), event.isError === true, at);
 		// omp gives a cell it moves to the background a result while the cell
 		// runs on: its ask stays open until its own `tool_result` or the job's end.
 		const cell = event.toolName === "eval" ? str(event.toolCallId) : null;
 		const job = cell !== null ? backgroundJob(obj(event.result)?.details) : null;
 		if (cell !== null && job !== null) f.cellJobs.set(cell, job);
-		f.markBackground(event.toolCallId, obj(event.result)?.details);
 		f.pollJobs();
 		if (Object.hasOwn(SIMUL_TOOLS, String(event.toolName)) && event.isError !== true) f.recordHand(obj(event.result)?.details, at);
 		if (event.toolName === "todo") {

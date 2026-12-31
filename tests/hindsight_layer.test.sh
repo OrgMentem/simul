@@ -228,6 +228,16 @@ jq -e --arg w "$w" '.dirs as $d |
 	|| fail "models: $(jq -c '.dirs | map_values(.lines.models)' "$out")"
 echo "ok   context models: fresh, stale for over a day (warn) and failed (bad); a stale model refreshed in the last day stays plain"
 
+run capped_inventory HS_STUB_PAGE_LIMIT=2 -- "$req"
+ok capped_inventory
+jq -e --arg w "$w" '.dirs["\($w)/a/app"].tones.models == "bad" and .dirs["\($w)/Big"].vals.split == 1 and .totals[4].value == "2"' \
+	"$tmp/run/capped_inventory.out" >/dev/null || fail "short tag and model pages lost the remaining inventory"
+run stalled_inventory HS_STUB_PAGE_LIMIT=0 -- "$req"
+refused stalled_inventory "the tags answer is out of shape"
+jq '.models += [.models[0]]' "$data" >"$tmp/duplicate-model.json"
+run duplicate_model HS_STUB_DATA="$tmp/duplicate-model.json" HS_STUB_PAGE_LIMIT=2 -- "$req"
+refused duplicate_model "the mental models answer has repeated models"
+
 jq -e --arg w "$w" '.dirs["\($w)/Big"] |
 	.vals.units == 50 and .vals.split == 1 and .tones.split == "warn" and .weight == 2
 	and (.lines.split | length == 1) and (.lines.split[0] | .key == "project:Big"
@@ -445,6 +455,7 @@ jq -e '.totals[3].value == "3"' "$tmp/run/serial.out" >/dev/null || fail "a queu
 jq '.docs[0].updated_at = "unknown"' "$data" >"$tmp/badtime.json"
 run badtime HS_STUB_DATA="$tmp/badtime.json" -- "$(jq -nc --arg d "$w/simul" '{simul_layer:3, dirs:[$d]}')"
 ok badtime
+jq -e '.totals[1].value == "unknown"' "$tmp/run/badtime.out" >/dev/null || fail "a malformed last write is not an empty bank"
 jq -e --arg d "$w/simul" '.dirs[$d] | (.lines.missed | map(.key)) == ["s-missed"]
 	and .vals.last == null and (.title | contains("last write unknown"))' "$tmp/run/badtime.out" >/dev/null \
 	|| fail "a bad timestamp hid a valid session check"
@@ -661,6 +672,15 @@ run mergefail HS_STUB_BAD='tags=project%3ABig&tags_match' -- "$(act merge "$w/Bi
 refused mergefail "cannot confirm the split tag"
 run modelsbad HS_STUB_BAD='/mental-models' -- "$req"
 refused modelsbad "the mental models answer is out of shape"
+jq '.tags[0].count = -1' "$data" >"$tmp/badcount.json"
+run badcount HS_STUB_DATA="$tmp/badcount.json" -- "$req"
+refused badcount "the tags answer is out of shape"
+jq '.models[1].is_stale = "true"' "$data" >"$tmp/bad-stale.json"
+run bad_stale HS_STUB_DATA="$tmp/bad-stale.json" -- "$req"
+refused bad_stale "the mental models answer is out of shape"
+jq '., (.stats.total_nodes = 0)' "$data" >"$tmp/double-bank.json"
+run double_bank HS_STUB_DATA="$tmp/double-bank.json" -- "$req"
+refused double_bank "out of shape"
 jq '.failed = [{ operation_type: "retain", created_at: "unknown" }]' "$data" >"$tmp/bad-first.json"
 run bad_first HS_STUB_DATA="$tmp/bad-first.json" -- "$req"
 refused bad_first "the operations answer is out of shape"

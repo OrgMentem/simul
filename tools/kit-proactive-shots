@@ -225,9 +225,7 @@ def capture(args, sizes, themes):
         new = Capture(args.out, plugin, home, 'simul', 'plugin.simul.open') if args.part == 1 else None
         for app in ((kit, new) if new else (kit,)):
             try:
-                app.sandbox('start')
-                app.sandbox('pump', 'start')
-                app.ctl('reduce-motion', 'on')
+                app.start()
                 if app is new:
                     app.tern('plugin', 'link', spheres)
                 for size in sizes:

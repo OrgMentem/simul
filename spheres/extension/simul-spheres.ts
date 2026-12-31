@@ -56,7 +56,13 @@ const HOME = os.homedir();
 function trace(record: Record<string, unknown>): void {
 	const file = process.env.SIMUL_SPHERES_TRACE;
 	if (!file) return;
-	fs.appendFileSync(file, `${JSON.stringify({ pid: process.pid, thread: threadId, at: Date.now(), ...record })}\n`);
+	const line = `${JSON.stringify({ pid: process.pid, thread: threadId, at: Date.now(), ...record })}\n`;
+	try {
+		fs.appendFileSync(file, line);
+	} catch (error) {
+		// A missing trace folder must not roll back settings or interrupt a session.
+		console.warn(`simul-spheres: cannot append to ${file}: ${(error as Error).message}`);
+	}
 }
 
 function gitTop(dir: string): string | null {
@@ -443,7 +449,8 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	};
 	process.once("exit", clearSnapshot);
 	const publish = (tree?: Tree) => {
-		if (g[STATE] !== state) return;
+		// A bundle can report a warning during bind. The final module list and worker snapshot do not exist yet.
+		if (g[STATE] !== state || state.status === "pending") return;
 		const rule = tree?.rule;
 		const live = state.policyState.state !== "unavailable";
 		const file = tree?.classContext.spheresFile;
@@ -477,8 +484,10 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 	let unbind: (() => void) | undefined;
 	// Set once the tree exists: re-checks the restart items before each prompt, after a skill loaded mid-session.
 	let refreshPolicy: (() => void) | undefined;
+	const priorStartup = process.env.SIMUL_SPHERES_STARTUP;
+	const priorModules = process.env.SIMUL_SPHERES_MODULES;
 	pi.on("before_agent_start", (_event, ctx) => {
-		if (ctx.agent.kind === "main" && g[STATE] === state) refreshPolicy?.();
+		if (ctx.agent.kind === "main" && g[STATE] === state && state.status === "applied") refreshPolicy?.();
 	});
 	pi.on("session_shutdown", (_event, ctx) => {
 		if (ctx.agent.kind !== "main" || g[STATE] !== state) return;
@@ -489,6 +498,10 @@ export default async function simulSpheres(pi: ExtensionAPI): Promise<void> {
 		delete g[STATE];
 		process.off("exit", clearSnapshot);
 		clearSnapshot();
+		if (priorStartup === undefined) delete process.env.SIMUL_SPHERES_STARTUP;
+		else process.env.SIMUL_SPHERES_STARTUP = priorStartup;
+		if (priorModules === undefined) delete process.env.SIMUL_SPHERES_MODULES;
+		else process.env.SIMUL_SPHERES_MODULES = priorModules;
 		try { undo(); } catch (error) { pi.logger.warn(`simul-spheres: ${String(error)}`); }
 	});
 	try {

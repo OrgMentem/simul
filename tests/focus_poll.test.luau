@@ -114,6 +114,16 @@ assert(calls == 30, "render model: zero which calls")
 locals[2] = nil
 F.poll(agents, io, locals)
 assert(#F.current.spheres[2] == 0, "remote path cannot match this Mac's spheres file")
+do
+	local Membership = require("../lib/membership")
+	local function remote(names)
+		local view = { reg=F.current.reg, text=spheres_file }
+		local answer = Membership.of({agents[2]}, io, locals, view, home, function() return names end)
+		return answer.spheres[2]
+	end
+	assert(#remote({"away","oss"}) == 0, "a known secondary sphere cannot replace an unknown remote display sphere")
+	assert(table.concat(remote({"oss","away","dev"}), ",") == "oss,dev", "a known remote display sphere stays first")
+end
 clock += 3000
 spheres_file = '{"version":2,"spheres":[]}'
 F.poll(agents, io, locals)

@@ -5731,6 +5731,23 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 	end
+	-- The field's text waits in it, for the turn's end or for a switch.
+	local function hold()
+		-- The field's arrow carries it, not an earlier quick reply's chip.
+		-- The hold for the turn's end replaces one for a stop.
+		Reply.release(draft)
+		draft.after_turn, draft.held_source, draft.quick = true, source, nil
+		draft.held_session = held_session
+		draft.held_before = if agent.exact_session ~= held_session then agent.exact_session else nil
+		draft.feed_working = held_session ~= nil and require("./lib/feed").turn(tern, held_session, pane, os.time()) == "working"
+		Reply.keep_guess(draft)
+		if ui.choosing == pane then
+			ui.choosing = nil
+		end
+		save_now(roster)
+		leave()
+		back()
+	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
@@ -5747,20 +5764,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			notice(roster, why or "omp would not run this")
 			return
 		elseif verdict == "hold" and prompt == nil then
-			-- The field's arrow carries it, not an earlier quick reply's chip.
-			-- The hold for the turn's end replaces one for a stop.
-			Reply.release(draft)
-			draft.after_turn, draft.held_source, draft.quick = true, source, nil
-			draft.held_session = held_session
-			draft.held_before = if agent.exact_session ~= held_session then agent.exact_session else nil
-			draft.feed_working = held_session ~= nil and require("./lib/feed").turn(tern, held_session, pane, os.time()) == "working"
-			Reply.keep_guess(draft)
-			if ui.choosing == pane then
-				ui.choosing = nil
-			end
-			save_now(roster)
-			leave()
-			back()
+			hold()
 			return
 		elseif verdict == "hold" then
 			-- Nothing holds this one: the field keeps its own text.
@@ -5800,6 +5804,20 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	elseif mode == nil then
 		ui.choosing = pane
 		if not later or C.open_pane(ui) == pane then reveal_reply(roster, agent) end
+		return
+	end
+	-- The card shows the role or the level you picked from the pick on. A
+	-- message that would start a turn before omp is on it, or whose cache this
+	-- roster still knows for the old model, waits. A command and code run beside
+	-- the model.
+	if mode == nil and answer == nil and submitted == nil and code == nil and not later and not C.is_command(wanted)
+		and require("./lib/role_switch").lags(agent, pane) then
+		if prompt ~= nil then
+			notice(roster, "Not sent: omp changes to the model you picked. Send it again in a moment")
+			return
+		end
+		hold()
+		draft.after_switch, draft.settle_at = true, tern.now() + C.TIME.feed_again_ms
 		return
 	end
 	-- Another program has no omp composer: a working one takes only a stop and
@@ -6082,6 +6100,10 @@ send_stopped = function(roster: Roster): boolean
 				save_now(roster)
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
+				if draft.after_switch and require("./lib/role_switch").lags(agent, draft.pane) then
+					draft.settle_at = tern.now() + C.TIME.feed_again_ms
+					continue
+				end
 				-- An image still being saved: the hold stays, "interrupt and
 				-- send" too.
 				if roster.pasting[draft.buf] ~= nil then continue end
@@ -6135,7 +6157,8 @@ send_stopped = function(roster: Roster): boolean
 				-- tried again at the next look.
 				-- The text of "interrupt and send", or a command you typed
 				-- while the agent worked: the card stays with its agent.
-				local after_stop = draft.stopping == true or draft.after_turn == true
+				-- A message that waited for a switch goes as any other.
+				local after_stop = draft.stopping == true or (draft.after_turn == true and draft.after_switch ~= true)
 				draft.stopping, draft.stop_at = nil, nil
 				changed = true
 				do_send(roster, draft.pane, nil, nil, nil, nil, nil, draft.held_source, after_stop, true, held)
@@ -7196,8 +7219,17 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			roles = if effort ~= nil then {} else nil
 		end
 		if pane ~= nil and role ~= nil and roles ~= nil then
+			-- The agent of the list, on the model of its omp's feed file: the
+			-- list has a press some seconds later.
 			local function current(): any
-				return Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				local agent: any = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				if agent == nil or agent.omp_session == nil or agent.current_model == nil or agent.sleep == "asleep" then return agent end
+				local Feed = require("./lib/feed")
+				local live = Feed.live_facts(Feed.read_file(tern, agent.omp_session), agent.omp_session, os.time(), pane)
+				if live == nil or live.model == nil then return agent end
+				agent = table.clone(agent)
+				agent.current_model, agent.model_role, agent.cycle_role, agent.effort_configured = live.model, live.role, live.cycle_role, live.effort
+				return agent
 			end
 			local RoleSwitch = require("./lib/role_switch")
 			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
@@ -7241,6 +7273,17 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					local on_card = same and Search.Focus.on_screen(roster, pane) and agent.undrawn ~= true
 						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
 					if toast or not on_card then notice(roster, text) end
+					pcall(function() roster.cx:render() end)
+				end,
+				-- A message that waited for the switch (`do_send`) stays in the
+				-- field when the switch failed.
+				ended = function(why: string?)
+					local draft = roster.ui.drafts[tostring(pane)]
+					if why ~= nil and draft ~= nil and draft.after_switch then
+						Reply.release(draft)
+						draft.state, draft.detail, draft.failed_at = "failed", "Not sent. " .. why, os.time()
+						save_now(roster)
+					end
 					pcall(function() roster.cx:render() end)
 				end,
 				now = function(): number return tern.now() / 1000 end,

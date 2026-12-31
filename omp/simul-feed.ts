@@ -3035,20 +3035,24 @@ class Feed {
 	// A repeating check that stops with this feed.
 	watch(callback: () => void, ms: number): void {
 		this.#watchTimer = this.ctx.setInterval?.(() => {
-			const modelChanged = this.#watchModel();
 			const contextChanged = this.#watchContextMetadata();
 			const cacheChanged = this.#watchCacheRefresh();
-			if (modelChanged || contextChanged || cacheChanged) this.dirty();
+			if (contextChanged || cacheChanged) this.dirty();
 			callback();
 		}, ms);
 	}
 
-	// Poll the inbox (FEED.md §9), the composer, the submission receipts and
-	// the runs on the same timer.
+	// Poll the inbox (FEED.md §9), the composer, the model, the submission
+	// receipts and the runs on the same timer.
 	listen(callback: () => void): void {
 		this.#inboxTimer = this.ctx.setInterval?.(() => {
 			const now = nowS();
 			const editor = this.#readComposer(now);
+			// A role switch waits for each of its presses to show here.
+			if (this.#watchModel()) {
+				this.#watchContextMetadata();
+				this.dirty();
+			}
 			try {
 				this.#pollSends(now, editor);
 			} catch (err) {
@@ -5168,7 +5172,7 @@ class Feed {
 	// The thinking level the session runs at now (`pi.getThinkingLevel()`;
 	// under "auto", the level auto resolved to), for display only (FEED.md
 	// `effort`): the role never comes from it. A cheap call, so it is read at
-	// each write and 2 s watch.
+	// each write and each look at the model.
 	#watchEffort(): boolean {
 		let effort: string | null = null;
 		try { effort = str(this.pi.getThinkingLevel?.()); } catch { return false; }

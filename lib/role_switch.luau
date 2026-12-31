@@ -13,6 +13,10 @@
 -- session back to a state it had in this switch ends it: Simul's roles do
 -- not match omp's cycle (2026-11-27, IDEAS on an older feed writer: slow,
 -- fable, slow, … until six presses).
+-- The presses take seconds, so a pick shows at once: the card's context line
+-- says where the session goes (RoleSwitch.shown) until the list says it too, a
+-- later pick takes the place of an earlier one, and a message you send
+-- meanwhile waits for the new model (roster.luau `do_send`).
 
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
@@ -28,6 +32,8 @@ RoleSwitch.STEP_S = 15
 RoleSwitch.WAKE_S = 60
 RoleSwitch.MAX_PRESSES = 6
 RoleSwitch.MAX_LEVEL_PRESSES = 9
+-- How long the pick still shows after the switch, for a list that lags.
+RoleSwitch.LAND_S = 10
 
 -- `step`: 1 when the chord goes forward through omp's cycle, -1 backward.
 export type Plan = { chord: string?, presses: number, why: string?, step: number? }
@@ -111,11 +117,19 @@ export type Deps = {
 	-- else in a short notice (PRODUCT.md, What to Show 9).
 	-- `toast` shows the notice too, for a line the running switch would hide.
 	refuse: (text: string, toast: boolean?) -> (),
+	-- The switch ended: on its target (nil), or before it, and why.
+	ended: ((why: string?) -> ())?,
 	now: () -> number, -- seconds
 	after: (ms: number, fn: () -> ()) -> (),
 }
 
-local running: { [number]: boolean } = {}
+-- What a pick leaves the session on. `level`: it was for the level alone.
+-- `till`: the switch is done, and the list has until then (os.time) to show it.
+type Ahead = { model: string?, role: string?, effort: string?, configured: string?, level: boolean, session: string?, till: number? }
+
+-- The switch on its way in each pane, with the pick that runs after it.
+local running: { [number]: { next: (() -> ())? } } = {}
+local ahead: { [number]: Ahead } = {}
 -- The panes whose switch waits for its omp to come back, and what the
 -- answers to their `wake-omp` records run, by record id.
 local waking: { [number]: boolean } = {}
@@ -124,6 +138,38 @@ local answers: { [string]: (why: string?) -> () } = {}
 -- Whether a switch of `pane` waits for the agent to wake (the card says so).
 function RoleSwitch.waking(pane: number): boolean
 	return waking[pane] == true
+end
+
+-- Whether a switch of `pane` is on its way.
+function RoleSwitch.busy(pane: number): boolean
+	return running[pane] ~= nil
+end
+
+-- The pick that `agent`, as the list has it, does not show yet.
+local function pending(agent: any, pane: number): Ahead?
+	local to = ahead[pane]
+	if to ~= nil and to.till ~= nil and (os.time() > to.till or agent.omp_session ~= to.session
+		or (agent.current_model == to.model and agent.model_role == to.role and (not to.level or agent.effort_configured == to.configured))) then
+		ahead[pane] = nil
+		return nil
+	end
+	return to
+end
+
+-- Whether the list still has the model or the level from before a pick.
+function RoleSwitch.lags(agent: any, pane: number): boolean
+	return pending(agent, pane) ~= nil
+end
+
+-- `agent` as the card shows it: on the role and level you picked, from the
+-- pick on. A switch that ends before its target takes that back.
+function RoleSwitch.shown(agent: any, pane: number): any
+	local to = pending(agent, pane)
+	if to == nil then return agent end
+	local out = table.clone(agent)
+	out.current_model, out.model_role, out.cycle_role = to.model, to.role, nil
+	out.effort, out.effort_configured = to.effort, to.configured
+	return out
 end
 
 -- The final answer to `wake-omp` record `id`: nil, or why the pane did not wake.
@@ -166,8 +212,26 @@ local function level_seen(agent: any): string
 	return seen(agent) .. "\1" .. tostring(agent.effort_configured) .. "\1" .. tostring(agent.session_file)
 end
 
--- Starts a switch of `pane` to role `target`; a second switch of the same
--- pane while one runs is refused. Model-cycle presses until the session
+-- Where a pick of `target` (Deps) leaves `agent`.
+local function goal(agent: any, target: string, deps: Deps): Ahead
+	local to: Ahead = { model = agent.current_model, role = agent.model_role, effort = agent.effort, configured = agent.effort_configured,
+		level = deps.effort ~= nil or deps.level == true, session = agent.omp_session }
+	local level = deps.effort
+	if level == nil then
+		local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
+		local selector = roles[target]
+		if type(selector) == "string" then
+			to.model, level = ModelRole.split(selector)
+		end
+		to.role = target
+		level = level or RoleSwitch.passed(roles, agent.omp_keys or deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
+	end
+	if level ~= nil and level ~= to.configured then to.effort, to.configured = level, level end
+	return to
+end
+
+-- Starts a switch of `pane` to role `target`; a pick made while another
+-- switch of the pane runs goes after it, the last one only. Model-cycle presses until the session
 -- is on the role, with the agent's own chords when its feed names them. With
 -- `deps.level`, a switch to the role the session is already on presses
 -- omp's thinking chord instead, until it runs the role's own level
@@ -178,9 +242,11 @@ end
 -- omp that came back is in: what the list showed until then is what the
 -- session last ran on.
 function RoleSwitch.start(pane: number, target: string, deps: Deps)
-	if running[pane] then
-		deps.refuse((if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: ")
-			.. "another change is still running", true)
+	local other = running[pane]
+	if other ~= nil then
+		other.next = function() RoleSwitch.start(pane, target, deps) end
+		local agent = deps.agent()
+		if agent ~= nil then ahead[pane] = goal(RoleSwitch.shown(agent, pane), target, deps) end
 		return
 	end
 	local pressed, leveled = 0, 0
@@ -191,28 +257,38 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	-- The omp session the pick was for: no key goes to another one.
 	local session: string? = nil
 	local what = if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: "
+	-- Ends the switch: on its target, or before it with `why`, which `quiet`
+	-- keeps off the card (what ended it shows by itself).
+	local function stop(why: string?, toast: boolean?, quiet: boolean?)
+		local after: any = (running[pane] :: any).next
+		running[pane], waking[pane] = nil, nil
+		if why == nil and after ~= nil then
+			after()
+			return
+		end
+		if why == nil then
+			if ahead[pane] ~= nil then ahead[pane].till = os.time() + RoleSwitch.LAND_S end
+		else
+			ahead[pane] = nil
+			if not quiet then deps.refuse(why, toast) end
+		end
+		if deps.ended ~= nil then deps.ended(why) end
+	end
 	-- A list without the pane proves nothing (a window's first list can be
 	-- partial): the change waits for it, STEP_S from `since`, then says so.
 	local function lost(since: number): boolean
 		if deps.now() - since <= RoleSwitch.STEP_S then return false end
-		running[pane], waking[pane] = nil, nil
-		deps.refuse(what .. "the agent left the list", true)
+		stop(what .. "the agent left the list", true)
 		return true
 	end
 	local function step()
 		local agent = deps.agent()
-		if agent == nil then
-			running[pane] = nil
-			return
-		end
+		if agent == nil then return stop(what .. "the agent left the list", nil, true) end
 		if session ~= nil and agent.omp_session ~= session then
-			running[pane] = nil
-			deps.refuse((if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: ") .. "its session changed")
-			return
+			return stop(what .. "its session changed")
 		end
 		if level_from ~= nil and seen(agent) .. "\1" .. tostring(agent.session_file) ~= level_from then
-			running[pane] = nil
-			return
+			return stop(what .. "the model changed in its pane", nil, true)
 		end
 		local keys: OmpKeys.Bindings = agent.omp_keys or deps.keys
 		local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
@@ -222,52 +298,39 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		if deps.level == true and plan.presses > 0 then
 			-- The menu's entry for the role the session was on: it moved since
 			-- the menu opened (a move during the presses stopped above).
-			running[pane] = nil
-			deps.refuse("Level not set: the session is no longer on " .. target)
-			return
+			return stop("Level not set: the session is no longer on " .. target)
 		elseif plan.presses > 0 then
 			local state = seen(agent)
 			if visited[state] then
-				running[pane] = nil
-				deps.refuse("Role not switched: the session came back to a role it had; omp's Ctrl+P cycle may differ from the roles Simul knows for this agent")
-				return
+				return stop("Role not switched: the session came back to a role it had; omp's Ctrl+P cycle may differ from the roles Simul knows for this agent")
 			end
 			visited[state] = true
 			if pressed >= RoleSwitch.MAX_PRESSES then
-				running[pane] = nil
-				deps.refuse("Role not switched: omp did not take the model-cycle key")
-				return
+				return stop("Role not switched: omp did not take the model-cycle key")
 			end
 			pressed += 1
 			chord = plan.chord :: string
 		elseif plan.why ~= nil then
-			running[pane] = nil
-			deps.refuse("Role not switched: " .. plan.why)
-			return
+			return stop("Role not switched: " .. plan.why)
 		else
 			local want = if deps.effort ~= nil then (if agent.effort_configured ~= deps.effort then deps.effort else nil)
 				elseif pressed == 0 and deps.level == true then RoleSwitch.level_gap(roles, target, agent.effort_configured) else nil
 			if want == nil then
-				running[pane] = nil
-				return
+				return stop()
 			end
 			local key = OmpKeys.typeable(keys.thinking)
 			local state = "level\1" .. tostring(agent.effort_configured)
 			level_from = seen(agent) .. "\1" .. tostring(agent.session_file)
 			if key == nil or visited[state] or leveled >= RoleSwitch.MAX_LEVEL_PRESSES then
-				running[pane] = nil
-				deps.refuse(if key == nil then "Level not set: omp's thinking key cannot be typed into its pane"
+				return stop(if key == nil then "Level not set: omp's thinking key cannot be typed into its pane"
 					else "Level not set: omp's thinking cycle did not reach " .. want .. " for this model")
-				return
 			end
 			visited[state] = true
 			leveled += 1
 			chord = key
 		end
 		if not deps.press(chord) then
-			running[pane] = nil
-			deps.refuse(if plan.presses > 0 then "Role not switched: omp did not take the model-cycle key" else "Level not set: omp did not take the thinking key")
-			return
+			return stop(if plan.presses > 0 then "Role not switched: omp did not take the model-cycle key" else "Level not set: omp did not take the thinking key")
 		end
 		local look = if plan.presses > 0 then seen else level_seen
 		local before = look(agent)
@@ -277,8 +340,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			if now_agent == nil then
 				-- With no session named, nothing tells who comes back.
 				if session == nil then
-					running[pane] = nil
-					deps.refuse(what .. "the agent left the list", true)
+					stop(what .. "the agent left the list", true)
 				elseif not lost(since) then
 					deps.after(300, wait)
 				end
@@ -287,34 +349,28 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 				-- still be the old one until the pane's new file is known.
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
-				running[pane] = nil
-				deps.refuse(if plan.presses > 0 then "Could not confirm the role switch" else "Could not confirm the thinking level")
+				stop(if plan.presses > 0 then "Could not confirm the role switch" else "Could not confirm the thinking level")
 			else
 				deps.after(300, wait)
 			end
 		end
 		deps.after(300, wait)
 	end
-	running[pane] = true
+	running[pane] = {}
 	local first = deps.agent()
+	ahead[pane] = if first ~= nil then goal(first, target, deps) else nil :: any
 	session = if first ~= nil then first.omp_session else nil
 	if first == nil or first.sleep ~= "asleep" or deps.wake == nil then
 		return step()
 	end
 	if session == nil then
-		running[pane] = nil
-		deps.refuse("Simul does not know this agent's session yet: try again")
-		return
+		return stop("Simul does not know this agent's session yet: try again")
 	end
 	local id = deps.wake()
-	if id == nil then
-		running[pane] = nil
-		return
-	end
+	if id == nil then return stop(what .. "the agent did not wake", nil, true) end
 	waking[pane] = true
 	local function give_up(why: string)
-		running[pane], waking[pane] = nil, nil
-		deps.refuse((if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: ") .. why)
+		stop(what .. why)
 	end
 	deps.after(RoleSwitch.WAKE_S * 1000, function()
 		if answers[id] ~= nil then

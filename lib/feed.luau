@@ -550,9 +550,9 @@ end
 
 -- The live model and run start of session `session`'s fresh feed (gates as
 -- `Feed.receipts`); nil otherwise, and nil for another pane's omp on the
--- same session. `model` and `effort` (the feed's `effort_configured`) are
--- validated as `Feed.validate` does.
-function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string? }?
+-- same session. `model`, `role` and `effort` (the feed's `effort_configured`)
+-- are validated as `Feed.validate` does.
+function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string?, role: string?, cycle_role: string? }?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
 		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
 	if value.pane ~= nil and value.pane ~= pane then return nil end
@@ -560,8 +560,11 @@ function Feed.live_facts(value: any, session: string, now: number, pane: number)
 	if type(model) ~= "string" or string.match(model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then model = nil end
 	local effort = value.effort_configured
 	if type(effort) ~= "string" or string.match(effort, "^[%w_%-]+$") == nil or #effort > 20 then effort = nil end
+	local role = value.model_role
+	if type(role) ~= "string" or string.match(role, "^[%w_%-]+$") == nil or #role > 40 then role = nil end
 	local run = value.run
-	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort }
+	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort,
+		role = role, cycle_role = if value.cycle_role == "fallback" then "fallback" else nil }
 end
 
 -- Whether omp's composer is empty (FEED.md §4.14): true when it holds no

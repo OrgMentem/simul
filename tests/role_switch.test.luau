@@ -47,26 +47,64 @@ do
 		and ModelRole.target(roles, "default", "max", "max", nil) == "default · d:max")
 end
 
--- Whether a switch of `pane` still runs: a second one is then refused, and
--- else ends at once, as its agent is gone.
-local function busy(pane: number): boolean
-	local refused = false
-	RoleSwitch.start(pane, "slow", { agent = function() return nil end, refuse = function() refused = true end } :: any)
-	return refused
-end
+local busy = RoleSwitch.busy
 
+-- The card shows a pick at once, the last of several picks wins, and a switch
+-- that fails takes it back.
 do
-	local sent, notes, toasts = {}, {}, {}
-	local deps: any = {
-		roles = user, keys = keys, press = function(chord: string) table.insert(sent, chord); return true end,
-		agent = function() return { current_model = OPUS, model_role = "default", effort_configured = "low", omp_session = "s" } end,
-		refuse = function(text: string, toast: boolean?) table.insert(notes, text); table.insert(toasts, toast == true) end,
-		now = function() return 0 end, after = function() end, effort = "high",
-	}
-	RoleSwitch.start(29, "high", deps)
-	deps.effort = "max"
-	RoleSwitch.start(29, "max", deps)
-	check("a second pick while a change runs is refused out loud", #sent == 1 and notes[1] == "Level not set: another change is still running" and toasts[1], notes[1])
+	local listed: any, omp: any, sent, notes, ended, queue, clock = nil, nil, {}, {}, {}, {}, 0
+	local function begin(pane: number)
+		listed = { current_model = OPUS, model_role = "slow", effort = "max", effort_configured = "max", omp_session = "s" }
+		omp, sent, notes, ended, queue, clock = table.clone(listed), {}, {}, {}, {}, 0
+		return function(target: string, effort: string?)
+			RoleSwitch.start(pane, target, {
+				roles = user, keys = keys, effort = effort, agent = function() return omp end,
+				press = function(chord: string) table.insert(sent, chord); return true end,
+				refuse = function(text: string) table.insert(notes, text) end,
+				ended = function(why: string?) table.insert(ended, why or "done") end,
+				now = function() return clock end, after = function(_, fn: () -> ()) table.insert(queue, fn) end,
+			})
+		end
+	end
+	local function tick(s: number?)
+		clock += s or 0.3
+		local fn = table.remove(queue, 1)
+		if fn ~= nil then fn() end
+	end
+	local function shows(pane: number): string
+		local a = RoleSwitch.shown(listed, pane)
+		return a.model_role .. " " .. ModelRole.name(a.current_model) .. ":" .. tostring(a.effort_configured)
+	end
+	local pick = begin(29)
+	check("no switch: the agent itself, not a copy", RoleSwitch.shown(listed, 29) == listed and not RoleSwitch.lags(listed, 29))
+	pick("smol")
+	check("a pick shows before omp has it", shows(29) == "smol zai-glm-5-3:auto" and listed.model_role == "slow", shows(29))
+	pick("default")
+	check("a second pick shows at once and presses nothing yet", shows(29) == "default claude-opus-5-5:auto" and #sent == 1, shows(29))
+	pick("slow")
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s" }
+	tick()
+	check("the last pick goes next, from where the first one ended", table.concat(sent, " ") == "ctrl+p alt+p" and #ended == 0 and busy(29), table.concat(sent, " "))
+	omp = { current_model = OPUS, model_role = "slow", effort_configured = "max", omp_session = "s" }
+	tick()
+	check("it ends once, with nothing to say", table.concat(ended, " ") == "done" and #notes == 0 and not busy(29))
+	check("a list that shows the pick ends the wait", not RoleSwitch.lags(listed, 29))
+
+	pick = begin(28)
+	pick("smol")
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s" }
+	tick()
+	check("a list behind omp still shows the pick", not busy(28) and RoleSwitch.lags(listed, 28) and shows(28) == "smol zai-glm-5-3:auto", shows(28))
+	listed = omp
+	check("until it has it", not RoleSwitch.lags(listed, 28) and RoleSwitch.shown(listed, 28) == listed)
+
+	pick = begin(27)
+	pick("low", "low")
+	check("a level shows at once too, on the same model", shows(27) == "slow claude-opus-5-5:low", shows(27))
+	pick("smol")
+	tick(RoleSwitch.STEP_S + 1)
+	check("a switch that fails takes the pick back, with the one after it", shows(27) == "slow claude-opus-5-5:max" and #notes == 1 and not busy(27) and #sent == 1
+		and ended[1] == notes[1], shows(27))
 end
 
 -- One list without the pane does not end a change on its way; a pane that

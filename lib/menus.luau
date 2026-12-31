@@ -634,6 +634,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- above the entries, where it also stands for a pick with no role.
 		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
 		local bindings = OmpKeys.read(agent.omp_keys or keys)
+		agent = RoleSwitch.shown(agent, agent.pane)
 		add_effort(out, agent, bindings)
 		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil

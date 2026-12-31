@@ -120,9 +120,16 @@ Offer.poll(ui, 1000)
 finish(1, "1\ta.png\n2\tb.png\n3\tc.png\n")
 local ctx = { ui = ui, images = { [DIR .. "/c.png"] = { blob = "b1" } } }
 local chip = Offer.chip(ctx, "r7")
-check("c: one chip with the count for three", chip ~= nil and string.find(chip.p.class, "has-n", 1, true) ~= nil)
+check("c: one chip with the count for three", chip ~= nil and Fake.text(Fake.by_key(chip, "n")) == "3")
 check("c: no chip on another field", Offer.chip(ctx, "r8") == nil and Offer.chip(ctx, "f") == nil)
 check("c: no chip before its thumbnail is read", Offer.chip({ ui = ui }, "r7") == nil)
+
+-- The chip stands over send from three lines of a phone's field on.
+check("c: one line, two lines and an empty field keep the chip beside send",
+	not Offer.tall("") and not Offer.tall("Ship it") and not Offer.tall(string.rep("a", 80)) and not Offer.tall("one\ntwo"))
+check("c: three lines, wrapped, typed or both, put it over send",
+	Offer.tall(string.rep("a", 81)) and Offer.tall("one\ntwo\nthree") and Offer.tall("one\n\n") and Offer.tall(string.rep("a", 41) .. "\nb"))
+check("c: lines count characters, not bytes", not Offer.tall(string.rep("é", 80)))
 
 -- (d) A tap takes every file, oldest first, and attaches the new paths.
 local function value_of(node): string?

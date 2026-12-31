@@ -121,8 +121,8 @@ Memory.forget(roster, 2)
 check("a card whose box scroll had not gone out keeps no box", draw(7)[2] == nil)
 -- Ten minutes after you left a card its box goes, also when nothing drew since.
 do
-	local wait = 0
-	getfenv(Memory.begin).os = setmetatable({ time = function() return os.time() + wait end }, { __index = os }) :: any
+	local wait, start = 0, os.time()
+	getfenv(Memory.begin).os = setmetatable({ time = function() return start + wait end }, { __index = os }) :: any
 	draw(2)
 	draw(7)
 	wait = 590

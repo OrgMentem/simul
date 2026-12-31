@@ -2627,11 +2627,9 @@ do
 	-- Your message from the card waited; you scrolled up since, so you know of it.
 	local queued = counted(reading())
 	V.sent(queued.ui, 7)
-	V.expect(queued.ui, 7, " And now the docs.\n")
-	V.expect(queued.ui, 7, "Never taken.")
-	V.expect(queued.ui, 7, "First this.")
-	V.expect(queued.ui, 7, "Then that.")
-	V.expect(queued.ui, 7, "One more.")
+	for n, text in { " And now the docs.\n", "Never taken.", "First this.", "Then that.", "One more.", "Continue.", "Continue.", string.rep("long ", 900) } do
+		V.expect(queued.ui, 7, "s" .. n, text)
+	end
 	queued.draw()
 	queued.settle()
 	queued.act("hist-to", "7:10")
@@ -2642,8 +2640,36 @@ do
 	check("a message that you sent from the card leaves the older turn you read since", queued.ui.history.cards[7].away)
 	told(queued, { prompt = "First this.\n\nThen that.", started = NOW - 12, text = "Done." })
 	check("also two that omp joined", queued.ui.history.cards[7].away)
-	told(queued, { prompt = "One more.\n\nAnd this from the pane.", started = NOW - 5, text = "Done." })
+	told(queued, { prompt = "Continue.\n\nContinue.", started = NOW - 9, text = "Done." })
+	check("also the same one twice", queued.ui.history.cards[7].away)
+	V.expect(queued.ui, 7, "s9", "Short.")
+	told(queued, { prompt = string.sub("Short.\n\n" .. string.rep("long ", 900), 1, 1990) .. "…", started = NOW - 7, text = "Done." })
+	check("also when the card has the start of a long one", queued.ui.history.cards[7].away)
+	told(queued, { prompt = "One more.\n\nAnd this from the pane.", started = NOW - 1, text = "Done." })
 	check("but only that one", newest(queued))
+	-- What became of a send. (`between`: before the card opens at an older turn.)
+	local function send_then(between, prompt)
+		local one = counted(reading())
+		V.expect(one.ui, 7, "a1", "And now the docs.")
+		one = between(one) or one
+		one.draw()
+		one.settle()
+		one.act("hist-to", "7:10")
+		one.scroll(1100, 4000)
+		one.scroll(1300, 4000)
+		told(one, if prompt ~= nil then { prompt = prompt, started = NOW - 20, text = "Done." } else next_live)
+		return one.ui.history.cards[7].away
+	end
+	check("a card closed and opened meanwhile still knows its send", send_then(function(one) leave(one); one.draw() end))
+	check("so does one after a load", send_then(function(one)
+		local two = counted(card("LEDGER", ledger))
+		V.restore(two.ui, V.dump(one.ui, nil))
+		return two
+	end))
+	check("a send that failed is none", not send_then(function(one) V.acked(one.ui, "a1", "failed") end))
+	check("one that only waits is", send_then(function(one) V.acked(one.ui, "a1", "queued") end))
+	check("one that just arrived is", send_then(function(one) V.acked(one.ui, "a1", "sent") end))
+	check("one that arrived long ago is none", not send_then(function(one) V.acked(one.ui, "a1", "sent"); clock += 90000 end))
 
 	-- Another message there within two seconds: the feed has no id for it at first.
 	local hasty = counted(reading({ prompt = "Go on.", prompt_id = "u1", started = NOW - 60, text = LONG }))
@@ -2843,8 +2869,9 @@ do
 	paged.lines = {}
 	paged.draw()
 	check("after ten minutes on another page the card opens at your message", newest(paged) and #paged.lines == 0)
-	local function reloaded(wait)
+	local function reloaded(wait, open)
 		local one = reading()
+		if not open then leave(one); clock -= 60000 end
 		local raw = V.dump(one.ui, nil)
 		clock += wait
 		local two = counted(card("LEDGER", ledger))
@@ -2863,10 +2890,10 @@ do
 	local second = card("LEDGER", ledger)
 	V.restore(second.ui, raw)
 	check("however often it loads", next(second.ui.history.spots) == nil)
-	-- The card that stays open is not one you left.
-	local stays_open = reading()
-	clock += 2 * TEN
-	check("a card that is open keeps its place through a load", V.dump(stays_open.ui, nil) ~= nil)
+	-- The card that stays open is not one you left, however old its save is.
+	local stays_open = reloaded(2 * TEN, true)
+	stays_open.draw()
+	check("a card that was open keeps its place through a load", #stays_open.lines == 1)
 	timers = {}
 end
 

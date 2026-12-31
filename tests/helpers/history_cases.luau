@@ -208,6 +208,8 @@ function Cases.run(R)
 	require("../../lib/textedit").set(draft.buf, "Go on.")
 	act("send", "101")
 	check("a message that you send goes back to the newest one", box().at == nil and not box().began and roster.outbox[#roster.outbox].act == "send")
+	local sends = ui.history.sends[101]
+	check("the card knows that message as its own", sends ~= nil and #sends == 1 and sends[1].text == "Go on." and sends[1].id == roster.outbox[#roster.outbox].id)
 end
 
 return Cases

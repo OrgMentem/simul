@@ -1061,7 +1061,8 @@ end
 -- collapsed section here actually occurred prior to the response to the ask
 -- shown in the bubble"). Each "After …" line stays with the reply it leads:
 -- the card does not know whether its event came before your answer.
-local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
+-- `held`: the earlier replies that the work over the text holds, by place.
+local function open_text(ctx: C.ViewCtx, agent: C.Agent, held: { [number]: boolean }?): { any }
 	local detail = ctx.detail
 	local blank = agent.undrawn == true
 	if detail == nil or detail.pane ~= agent.pane then
@@ -1078,6 +1079,7 @@ local function open_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 		local answered = if detail.stream ~= nil then detail.stream.answers_at else nil
 		local pre = false
 		for i, reply in detail.earlier or {} do
+			if held ~= nil and held[i] then continue end
 			if reply.after ~= nil then
 				table.insert(out, after_line(reply.after, "after" .. i))
 			end
@@ -1132,7 +1134,8 @@ local function said_text(ctx: C.ViewCtx, agent: C.Agent): { any }
 	if detail == nil or detail.pane ~= agent.pane or detail.text == nil or detail.text == "" then
 		return {}
 	end
-	return require("./v_ask_posts").nodes(ctx, agent, detail) or open_text(ctx, agent)
+	local asked = require("./v_ask_posts")
+	return asked.nodes(ctx, agent, detail) or open_text(ctx, agent, asked.held(agent, detail))
 end
 
 -- The to-do marks of the open working card: Tern's icons, as the stream's

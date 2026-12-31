@@ -395,8 +395,14 @@ function Feed.validate(value: any, path: string): Value?
 	-- A halted call also says `failed`, for a reader that knows no `halt`.
 	for _, item in turn.items or {} do
 		if item.halt ~= nil then item.failed = nil end
-		if item.k == "text" and (not entry_id(item.message) or not integer(item.block) or item.block < 1) then
-			item.message, item.block = nil, nil
+		-- omp can save a copy of a message, whose entry the writer cannot name:
+		-- the block's number is then still right.
+		if item.k == "text" then
+			if not integer(item.block) or item.block < 1 then
+				item.message, item.block = nil, nil
+			elseif not entry_id(item.message) then
+				item.message = nil
+			end
 		end
 	end
 	return value

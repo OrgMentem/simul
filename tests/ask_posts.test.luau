@@ -129,6 +129,14 @@ do
 	table.insert(cell, { k = "call", id = "e", name = "eval", started = 3 })
 	work, rest = draw(omp, false, said, cell)
 	check("work: also when a cell asked", has(rest, "One P2 remains.") and not has(work, "One P2 remains."))
+	-- omp's feed can leave out the entry ids.
+	local bare = {}
+	for i, one in items do
+		bare[i] = table.clone(one)
+		bare[i].message = nil
+	end
+	work, rest = draw(omp, false, said, bare)
+	check("work: the message that asks shows once when the feed names no entries", has(rest, "One P2 remains.") and not has(work, "One P2 remains."))
 	work, rest = draw(omp, true, { said[1], out_post, said[3] }, { call, item(3) }, 31)
 	check("work: a message older than the stream folds at its start", work.c[1].p.key == "earlier" and Fake.has_class(work.c[2], "ar-aposts") and has(work.c[2], "1 message"))
 	check("work: an out:// post stays with the question", #Fake.by_class(rest, "ar-aposts") == 1 and has(rest, "The findings.") and not has(work, "The findings."))
@@ -139,6 +147,57 @@ do
 	end
 	work, rest = draw(omp, true, said, {})
 	check("work: none before the stream is read", #work.c == 0 and has(rest, "3 messages"))
+end
+
+-- A question omp asks from a finished turn's reply: the card draws the reply
+-- whole under the work, so the work leaves it out.
+do
+	local C = require("../lib/contracts")
+	local Progress = require("../lib/progress")
+	local call = { k = "call", id = "a", name = "read", started = 1, ended = 2 }
+	local function say(text, message) return { k = "text", text = text, message = message, block = 1 } end
+	local function work_of(text, items, earlier)
+		local ctx: any = { now = NOW, ui = {}, detail = { pane = 7, text = text, earlier = earlier, stream = { items = items, omitted = 0, whole = true } } }
+		return U.div("work", VAskPosts.work(ctx, omp, KIT), "work")
+	end
+	local function said(node) return #Fake.by_class(node, "ar-s-msg") end
+	local reply = "Four issues wait.\n\n| Issue | Decision |\n|---|---|\n| a | b |"
+	for name, id in { ["with entry ids"] = "m2", ["without"] = false } :: any do
+		local work = work_of(reply, { say("I read them.", id and "m1" or nil), call, say(reply, id or nil) })
+		check("closing question: the reply leaves the work, the text before it stays, " .. name, said(work) == 1 and has(work, "I read them.") and not has(work, "Four issues"))
+	end
+	local long = string.rep("Détail. ", 400) .. "The end."
+	check("closing question: a reply the stream cut leaves the work", said(work_of(long, { say("Before."), call, say(Progress.clip(long, C.LIMIT.stream_text)) })) == 1)
+	check("closing question: every block of the reply leaves the work", said(work_of("One.\nTwo.", { say("Before."), call, say("One."), { k = "text", text = "Two.", block = 2 } })) == 1)
+	check("closing question: equal words in the step before stay", said(work_of("Done.", { say("Done."), call, say("Done.") })) == 1)
+	check("closing question: a newest message that is not the reply stays", said(work_of(reply, { say(reply), call, say("Newer.") })) == 2)
+	check("closing question: the work keeps the reply until the card has its text", said(work_of(nil, { say(reply) })) == 1)
+	local work
+	local function held(text, items, earlier, omitted)
+		return VAskPosts.held(omp, { pane = 7, text = text, earlier = earlier, stream = { items = items, omitted = omitted or 0, whole = true } } :: any)
+	end
+	local steps = { say("Step."), call, say("First reply."), call, say("Step two."), say("Second reply.") }
+	work = work_of("Second reply.", steps, { { text = "First reply." } })
+	check("closing question: an earlier reply keeps its place in the work", said(work) == 3 and has(work, "First reply.") and not has(work, "Second reply."))
+	check("closing question: the text under the work leaves that reply out", held("Second reply.", steps, { { text = "First reply." } })[1] == true)
+	check("closing question: a reply the stream no longer has stays in the text", held("Second reply.", { steps[6] }, { { text = "First reply." } }, 5)[1] == nil)
+	check("closing question: a cut reply stays in the text", held("Last.", { say("End."), say("Last.") }, { { text = "End.", cut = true } })[1] == nil)
+	check("closing question: so does one that the stream cut", held("Last.", { say(Progress.clip(long, C.LIMIT.stream_text)), say("Last.") }, { { text = long } })[1] == nil)
+	local dots = string.rep("x", C.LIMIT.stream_text - 1) .. "…"
+	check("closing question: so does one that only looks cut", held("Last.", { say(dots), say("Last.") }, { { text = dots } })[1] == nil)
+	check("closing question: so does one of several blocks", held("Last.", { say("[a][b]"), { k = "text", text = "[b]: https://example.com", block = 2 }, say("Last.") }, { { text = "[a][b]\n[b]: https://example.com" } })[1] == nil)
+	check("closing question: the reply itself is no earlier one", held("Same.", { say("Step."), say("Same.") }, { { text = "Same." } })[1] == nil)
+	check("no work over the question: the text keeps every reply",
+		next(VAskPosts.held({ pane = 7, cwd = "/repo", state = "waiting_input", program = "claude" } :: any, { pane = 7, text = "Second reply.", earlier = { { text = "First reply." } }, stream = { items = steps, omitted = 0, whole = true } } :: any)) == nil)
+	local head = string.rep("x", C.LIMIT.stream_text)
+	local twins = { say(Progress.clip(head .. " A", C.LIMIT.stream_text)), say(Progress.clip(head .. " B", C.LIMIT.stream_text)) }
+	twins[1].block, twins[2].block = nil, nil
+	check("closing question: two cut blocks with one head both leave the work", said(work_of(head .. " A\n" .. head .. " B", twins)) == 0)
+	twins[1].block, twins[2].block = 1, 2
+	check("closing question: also when the feed numbers them", said(work_of(head .. " A\n" .. head .. " B", twins)) == 0)
+	local one = string.sub(head, 2) .. "\nChecking again.\n" .. string.sub(head, 2) .. " more"
+	work = work_of(one, { say("Checking again."), call, say(Progress.clip(one, C.LIMIT.stream_text)) })
+	check("closing question: a first block that repeats a step's words leaves that step", said(work) == 1 and has(work, "Checking again."))
 end
 
 do

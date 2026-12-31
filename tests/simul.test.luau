@@ -333,33 +333,49 @@ do
 end
 
 -- track: the Mac was off for hours. The window's first poll comes before the
--- host half has published any session, or knows only a folder match; Tern
--- lists the pane with its session file.
+-- host half has published any session, or knows only a folder match.
 do
-	local function file(session: string): string
-		return `/s/2026-01-01T00-00-00-000Z_{session}.jsonl`
+	local function step(spell: simul.Spell, now: number, row: any): simul.Spell
+		row.pane, row.state, row.program = 1, row.state or "idle", row.program or "omp"
+		return simul.track(simul.since({ ["1"] = spell }), { row }, now, 9600)["1"]
 	end
 	local function boot(spell: simul.Spell, row: any): simul.Spell
-		local out = simul.track({ ["1"] = spell }, { { pane = 1, state = "exited", program = spell.program, omp_session = spell.session } }, 1010, 100)
-		row.pane, row.state = 1, "idle"
-		return simul.track(simul.since(out), { row }, 9600, 9600)["1"]
+		return step(step(spell, 1010, { state = "exited", omp_session = "a" }), 9600, row)
 	end
 	local done: simul.Spell = { state = "idle", at = 900, seen = 1000, from = "working", from_at = 800, alerted = true, session = "a", program = "omp" }
-	local back = boot(done, { program = "omp", omp_session_file = file("a") })
-	check("a finished turn comes back after a boot before its session is published", back.from == "working" and back.at == 900 and back.session == "a", tostring(back.from))
-	local named = simul.track({ ["1"] = back }, { { pane = 1, state = "idle", program = "omp", omp_session = "a", omp_session_file = file("a"), turn_at = 899 } }, 9612, 9600)["1"]
-	check("and stays once it is", named.from == "working" and named.at == 900)
-	local guessed = boot(done, { program = "omp", omp_session = "b", guessed = true, omp_session_file = file("a") })
-	check("a folder match does not count against the file", guessed.from == "working" and guessed.at == 900, tostring(guessed.from))
+	for what, row in { ["no session"] = {}, ["a folder match"] = { omp_session = "b", guessed = true } } :: { [string]: any } do
+		local early = boot(done, table.clone(row))
+		check("with " .. what .. " a turn is not back before its session is known", early.from == "exited" and early.at == 9600 and early.alerted == nil)
+		early = step(early, 9670, table.clone(row))
+		local back = step(early, 9680, { omp_session = "a", turn_at = 899 })
+		check("and is back whole once it is, after " .. what,
+			back.from == "working" and back.at == 900 and back.from_at == 800 and back.alerted == true and back.returned == true and back.held == nil, tostring(back.from))
+		-- Its last reply can be from before or during the held turn's work.
+		for _, turn_at in { 0, 850, 950 } do
+			local other = step(early, 9680, { omp_session = "b", turn_at = if turn_at > 0 then turn_at else nil })
+			other = step(other, 9684, { omp_session = "b", turn_at = if turn_at > 0 then turn_at else nil })
+			check(`another session drops it after {what} ({turn_at})`, other.from == nil and other.alerted == nil and other.held == nil and other.session == "b", tostring(other.from))
+		end
+	end
+	local early = boot(done, {})
+	check("another program drops it", step(early, 9612, { program = "claude" }).held == nil)
 	local snoozed = table.clone(done)
 	snoozed.dismissed, snoozed.dismissed_at, snoozed.snoozed = true, 950, true
-	local kept = boot(snoozed, { program = "omp", omp_session_file = file("a") })
-	check("a snooze comes back too", kept.dismissed == true and kept.snoozed == true and kept.at == 900)
-	check("the file of another session does not bring it back", boot(done, { program = "omp", omp_session_file = file("b") }).from ~= "working")
-	check("nor does a published session beside an old file", boot(done, { program = "omp", omp_session = "b", omp_session_file = file("a") }).from ~= "working")
-	local unknown = table.clone(done)
-	unknown.program = nil
-	check("nor does the old file of a pane that another program took", boot(unknown, { program = "claude", omp_session_file = file("a") }).from ~= "working")
+	local kept = step(boot(snoozed, {}), 9612, { omp_session = "a", turn_at = 899 })
+	check("a snooze comes back too", kept.dismissed == true and kept.snoozed == true and kept.dismissed_at == 950 and kept.at == 900)
+	check("and passes to no other session", step(boot(snoozed, {}), 9612, { omp_session = "b", turn_at = 850 }).dismissed == nil)
+	local put_away = step(simul.dismiss({ ["1"] = early }, 1)["1"], 9612, { omp_session = "a", turn_at = 899 })
+	check("what you dismiss meanwhile stays dismissed", put_away.dismissed == true and put_away.dismissed_at ~= nil and put_away.at == 900)
+	-- A turn that ends before the session is known is the newer one.
+	local ended = simul.finish({ ["1"] = early }, 1, "done", 9601)["1"]
+	check("a turn that ends meanwhile replaces it", ended.at == 9601 and ended.from == "working" and ended.held == nil)
+	check("and passes to no other session", step(ended, 9612, { omp_session = "b" }).from == nil)
+	-- The daemon restarts once more before the session is known.
+	local again = step(step(early, 9603, { state = "exited" }), 9605, {})
+	check("a second exit neither brings it back unproven nor loses it", again.from == "exited" and step(again, 9612, { omp_session = "a" }).at == 900)
+	local plain: simul.Spell = { state = "idle", at = 900, seen = 1000, session = "a", program = "omp" }
+	local alerted = boot(plain, { alert = true })
+	check("a spell with no turn is not held, and an alert shows", alerted.held == nil and simul.spell_alert(alerted, true))
 end
 
 -- Track through a Tern update: the app starts again,

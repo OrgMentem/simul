@@ -306,6 +306,14 @@ See [Simul keys](keys.md) for lane navigation and
   you write or answer in the agent's pane. An open card then goes to your
   message too. It stays where you scrolled if the message is one that you sent
   from Simul and that waited.
+- When a turn ends and its open card moves to another lane, the card goes to
+  your newest message. It stays at an older turn only if you scrolled there in
+  the last minute.
+- The Mac and the phone each keep their own scroll position while both show a
+  card. A phone that comes back, or another client that connects later, shows
+  the card at your newest message, or at the turn that you went to with the
+  arrows or marks. It can take up to about 10 seconds before you can scroll up
+  to the older turns there. A small scroll down brings them at once.
 - A card goes back to your place in the conversation to about half a line. If
   the card has another width than when you left it, the place is approximate.
   So is the first return after you install Simul or change the font size.

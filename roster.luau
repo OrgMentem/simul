@@ -252,6 +252,21 @@ require("./lib/return_key").clients.changed = function()
 		end
 	end
 end
+-- A client that came since the open card's text was drawn, an iPhone that comes back,
+-- gets its older turns (lib/v_history.luau `greet`). It can draw the text some time
+-- after the look that finds it.
+require("./lib/return_key").clients.seen = function(conns: { number })
+	for _, roster in rosters do
+		local function greet()
+			if rosters[roster.pane] ~= roster or roster.excess or roster.cx == nil then return false end
+			return require("./lib/v_history").greet(roster.ui, conns, function(ops: { any }) roster.cx:frame(ops) end)
+		end
+		local ok, sent = pcall(greet)
+		if ok and sent then
+			for _, wait in { 1000, 3000 } do tern.timer(wait, function() pcall(greet) end) end
+		end
+	end
+end
 local next_seq = 0
 -- The `roster_blocks` value this VM last wrote, as `publish_blocks` signs it.
 -- It starts as the empty set's signature, so a VM that never held a roster
@@ -11195,6 +11210,9 @@ tern.block.define("roster", {
 		C.note_input(roster.ui, cx.cols, cx.rows, tern.now());
 		(roster :: any).client = (ev :: any).client -- whose tap it is (jump_to)
 		require("./lib/return_key").tapped(roster.ui, (ev :: any).client, tern.now())
+		if (ev :: any).client ~= nil then
+			require("./lib/v_history").greet(roster.ui, { (ev :: any).client }, function(ops: { any }) cx:frame(ops) end)
+		end
 		require("./lib/arrival").touch(roster) -- input for the tap guard
 		-- Input for a card's read, and a prompt in a pane you jumped to is no
 		-- longer yours (lib/own_moves.luau), but not Spheres' move link, which

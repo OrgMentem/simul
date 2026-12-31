@@ -304,7 +304,8 @@ scroll.
 
 If you leave a card and come back within 10 minutes, it opens where you stopped
 reading. After that, or when you or the agent wrote something new, it opens at
-your newest message.
+your newest message. An open card goes there too when its turn ends and it moves
+to another lane, unless you scrolled in it in the last minute.
 
 While you read an older turn, a small pill at the lower edge of the text shows
 which one it is, such as **12/27**. Its arrows go to your turn before and after

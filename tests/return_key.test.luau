@@ -65,6 +65,8 @@ do
 	check("a phone that just came back, with a new connection, is away", ReturnKey.away(12, small))
 	check("a Mac window that just opened is not", not ReturnKey.away(12, wide))
 	check("input nobody can place is the Mac's, also with a phone attached", not ReturnKey.away(nil, small))
+	check("each of them but the CLI can show a card, a web client too", table.concat(ReturnKey.conns({ clients = { phone, mac, other, cli, { kind = "window", window = "", conn = 3 } } }), " ") == "7 1 2 3"
+		and #ReturnKey.conns(nil) == 0 and #ReturnKey.conns({ panes = {} }) == 0)
 	look(nil, 20)
 	check("a failed look keeps the known windows", not ReturnKey.away(1, small) and ReturnKey.away(7, small))
 	look({ mac, { kind = "window", window = "", conn = 3 }, other }, 30)

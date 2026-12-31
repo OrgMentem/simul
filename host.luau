@@ -861,6 +861,7 @@ local function run_inspect(clients_only: boolean)
 		-- Whether a phone is attached: the roster's Return key (lib/return_key.luau).
 		local ReturnKey = require("./lib/return_key")
 		ReturnKey.note(ReturnKey.phone_attached(info), started, ReturnKey.kinds(info))
+		if ReturnKey.clients.seen ~= nil then pcall(ReturnKey.clients.seen, ReturnKey.conns(info)) end
 		if not panes then return end
 		-- A look that failed is no proof that a transcript changed (as for the
 		-- watchdog below): the last answer stands, so no link is reset and no

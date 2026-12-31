@@ -2931,6 +2931,178 @@ do
 	timers = {}
 end
 
+-- A turn that ends while you are up in its text ----------------------------------------------------
+
+do
+	-- A turn that runs in the working lane, open since it was `early` px high.
+	local function running(early: number)
+		local c = card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = "I look." })
+		c.path, c.agent.state, c.agent.lane, c.kind = "working.a7", "working", "working", "ar-card-body ar-s-body"
+		c.draw()
+		for _ = 1, 4 do
+			pass(300)
+			local asked = c.scrolls[#c.scrolls]
+			if asked ~= nil and asked[3] == "line-down" then
+				table.clear(c.scrolls)
+				c.scroll(20, math.max(early, HIGH + 1) + 20)
+			end
+		end
+		return c, c.ui.history.cards[7]
+	end
+	-- `up` px over the end of a turn that is `newest` px high by now, under 6000 px of older ones.
+	local function up(c, newest: number, px: number) c.scroll(6000 + newest - HIGH - px, 6000 + newest) end
+	-- It ends, and the card goes to the needs-you lane: Tern makes a new box there.
+	local function ends(c)
+		c.path, c.agent.state, c.agent.lane, c.kind, c.agent.since = "needs.a7", "idle", "needs", "ar-card-body", NOW - 1
+		c.live.text = LONG
+		return c.draw()
+	end
+	local function rests(c)
+		local st = c.ui.history.cards[7]
+		return st.goal == nil and not st.began and not st.away and Fake.has_class(began(c.body)[1], "ar-hist-mine") and has(Fake.by_key(c.body, "mine"), "Go on.")
+	end
+	for _, px in { 0, 200, 2700 } do
+		local c = running(3000)
+		if px > 0 then up(c, 3000, px) end
+		ends(c)
+		check("a turn that ends opens at your newest message, from " .. px .. " px up in it", rests(c), numbers(c.body))
+	end
+	local c = running(100)
+	local plain = c.detail
+	c.detail = function()
+		local detail = plain()
+		detail.stream.items = { { k = "text", n = 1, id = "t1", text = string.rep("What I found so far. ", 1200), full = true } }
+		return detail
+	end
+	c.draw()
+	up(c, 6000, 2000)
+	c.detail = plain
+	ends(c)
+	check("also when it grew after the card opened", rests(c), numbers(c.body))
+	local older, st = running(3000)
+	older.act("hist-to", "7:6")
+	older.settle()
+	ends(older)
+	check("at an older turn that you went to you stay", st.at == 6 and st.from == 6)
+	older = running(3000)
+	up(older, 3000, 5000)
+	ends(older)
+	check("and at one that you scrolled to", older.ui.history.cards[7].goal ~= nil and older.ui.history.cards[7].goal.here == true)
+	-- For as long as you read there.
+	for _, wait in { 58000, 60000 } do
+		local reads, idles = running(3000), running(3000)
+		reads.act("hist-to", "7:6")
+		reads.settle()
+		up(idles, 3000, 5000)
+		clock += wait - (if wait < 60000 then 1800 else 0)
+		ends(reads)
+		ends(idles)
+		if wait < 60000 then
+			check("less than a minute after your last scroll it stays there", not rests(reads) and not rests(idles))
+		else
+			check("a minute after it the turn's end takes you to your newest message", rests(reads) and rests(idles), numbers(reads.body) .. " | " .. numbers(idles.body))
+			check("and the old place is gone", reads.ui.history.spots[7] == nil and idles.ui.history.spots[7] == nil)
+		end
+	end
+	local crewed = running(3000)
+	crewed.act("hist-to", "7:6")
+	crewed.settle()
+	clock += 60000
+	crewed.path = "crew.card9"
+	crewed.draw()
+	check("a card that changes lanes while the turn still runs keeps you there", crewed.ui.history.cards[7].at == 6)
+	-- A step up from there goes to the start of the turn you are in.
+	local stepped, at = running(3000)
+	up(stepped, 3000, 1000)
+	stepped.act("hist-step", nil, -1)
+	check("a step up in it goes to its start first", at.at == #at.old + 1, tostring(at.at))
+	timers = {}
+end
+
+-- Two clients ----------------------------------------------------------------------------------------
+
+do
+	local MAC, PHONE = 1, 5
+	local function tell(c, client: number, top: number, height: number, width: number?)
+		local _, again = V.scrolled(c.ui, c.agent, { top = top, content = { h = height }, view = { h = HIGH, w = width or (if client == MAC then 500 else 350) } },
+			"x." .. c.path .. "." .. c.body.p.key .. ".inner", client)
+		if again then c.draw() end
+	end
+	-- A long reply at rest, its older turns over it: 1000 px on the Mac, 1600 on the
+	-- phone, which tells of it after the Mac.
+	local function both()
+		local c = card("LEDGER", ledger)
+		c.live = table.clone(ledger)
+		c.live.text = LONG
+		c.draw()
+		pass(300)
+		table.clear(c.scrolls)
+		tell(c, MAC, 20, 1020)
+		tell(c, PHONE, 6020, 7620)
+		return c, c.ui.history.cards[7]
+	end
+	local c, st = both()
+	check("a phone at rest beside the Mac has no place of its own", st.rest == 1000 and not st.away and not st.touched and c.ui.history.spots[7] == nil,
+		tostring(st.rest) .. " " .. tostring(st.away))
+	c.path = "lane2.card7"
+	c.draw()
+	check("so in another lane the card opens at your message", st.goal == nil and not st.began and Fake.has_class(began(c.body)[1], "ar-hist-mine"))
+	c, st = both()
+	tell(c, PHONE, 6420, 7620)
+	check("a scroll of yours on the phone is a place", st.client == PHONE and st.away == false and c.ui.history.spots[7] ~= nil and c.ui.history.spots[7].top == 6420)
+	tell(c, PHONE, 6021, 7620)
+	check("back at your message on the phone it is none", c.ui.history.spots[7] == nil and st.rest == 1600, tostring(st.rest))
+	tell(c, MAC, 5000, 6000)
+	check("and the Mac still rests where it did", st.client == MAC and st.rest == 1000 and c.ui.history.spots[7] == nil, tostring(st.rest))
+	tell(c, MAC, 4000, 6000)
+	check("a scroll there counts from that", c.ui.history.spots[7] ~= nil and c.ui.history.spots[7].top == 4000)
+	c.act("hist-to", "7:4")
+	table.clear(c.scrolls)
+	tell(c, MAC, 900, 5000)
+	tell(c, PHONE, 1500, 8000)
+	check("a step puts both at its turn", st.at == 4 and c.ui.history.spots[7].turn ~= nil)
+	tell(c, PHONE, 1700, 8000)
+	check("until you scroll on one of them", st.at == nil and st.client == PHONE)
+	-- On the way to a place only the client that told of it first says where that is.
+	local two = both()
+	tell(two, MAC, 5400, 6000)
+	two.path = "lane2.card7"
+	two.draw()
+	st = two.ui.history.cards[7]
+	check("a place in the text goes along to another lane", st.goal ~= nil)
+	tell(two, MAC, 100, 6000)
+	local lines = if st.goal ~= nil then st.goal.lines else nil
+	tell(two, PHONE, 3000, 8000)
+	check("and the other client does not change the way there", (if st.goal ~= nil then st.goal.lines else nil) == lines and st.client == MAC)
+
+	-- A client that shows the card later draws its text at the top.
+	local function before(body) return Fake.by_class(body, "is-before")[1] end
+	local fresh = both()
+	local body = fresh.body
+	local where = {}
+	for i, node in body.c do where[node.p.key] = i end
+	check("the older turns can give way there", Fake.has_class(body, "is-settled") and before(body) == body.c[1]
+		and where.step == 2 and where.from > where.step and #turns(before(body)) > 5)
+	local ops = {}
+	local function greet(...)
+		table.clear(ops)
+		return V.greet(fresh.ui, { ... }, function(list) for _, op in list do table.insert(ops, op) end end)
+	end
+	check("a client that told of the text needs nothing", greet(MAC, PHONE) == false and #ops == 0)
+	check("a new one gets one line down, past the gate", greet(MAC, PHONE, 9) == true and #ops == 1 and ops[1][1] == "scroll"
+		and ops[1][2] == "card7." .. fresh.body.p.key .. ".inner.gate" and ops[1][3] == "line-down")
+	tell(fresh, 9, 6020, 7620)
+	check("until it told of it", greet(MAC, PHONE, 9) == false and fresh.ui.history.spots[7] == nil)
+	fresh.act("hist-to", "7:4")
+	check("on the way to a step the older turns stand as they are", not Fake.has_class(fresh.body, "is-settled") and before(fresh.body) == nil and greet(11) == false)
+	tell(fresh, MAC, 900, 5000)
+	check("and give way again once it came", Fake.has_class(fresh.body, "is-settled") and before(fresh.body) ~= nil and greet(11) == true)
+	local plain = card("LEDGER", ledger, Turns.source("s1", "Nothing", ledger, NOW))
+	plain.draw()
+	check("a text with nothing over it has no part that gives way", not Fake.has_class(plain.body, "is-settled"))
+	timers = {}
+end
+
 -- A question's fields ------------------------------------------------------------------------------
 
 do

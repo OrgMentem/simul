@@ -25,6 +25,7 @@ local ReturnKey = {}
 -- ReturnKey.watch last started a look;
 -- `kinds`: what the connections are, by the last look that listed any
 -- (ReturnKey.kinds);
+-- `seen`: runs after each look, with the connections it listed;
 -- `small`: the rosters' `ui` tables whose pane has a phone's size
 -- (Contracts.note_size); `changed`: runs when a look changes the Return key
 -- of such a pane, so its roster draws the new hints before the next key.
@@ -36,6 +37,7 @@ local clients: {
 	asked: number,
 	small: { [any]: boolean },
 	changed: (() -> ())?,
+	seen: ((conns: { number }) -> ())?,
 } = {
 	phone = nil,
 	kinds = nil,
@@ -44,6 +46,7 @@ local clients: {
 	asked = -math.huge,
 	small = setmetatable({}, { __mode = "k" }) :: any,
 	changed = nil,
+	seen = nil,
 }
 ReturnKey.clients = clients
 
@@ -107,6 +110,15 @@ function ReturnKey.kinds(info: any): { [number]: string }?
 				out[other] = nil
 			end
 		end
+	end
+	return out
+end
+
+-- The connections of a `tern inspect --json` answer that can show a block.
+function ReturnKey.conns(info: any): { number }
+	local out: { number } = {}
+	for _, client in if type(info) == "table" and type(info.clients) == "table" then info.clients else {} do
+		if type(client) == "table" and type(client.conn) == "number" and client.kind ~= "cli" then table.insert(out, client.conn) end
 	end
 	return out
 end

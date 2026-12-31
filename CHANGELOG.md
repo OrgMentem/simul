@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.515.3
+
+- On the phone, you can pull the **Context** and **Model** sheets down from anywhere on them, also from a row. Before, only the small bar at the top took the pull. A list that is long enough to scroll still scrolls.
+- In Simul's other sheets on the phone, the whole strip around the bar takes the pull.
+
 ## Changes in 0.515.2
 
 - In the **Model** panel, the number and the logo of a quota ring stay in the middle when a new reading moves the ring's time mark. Before, the ring went to the left, and its number and logo to the right.

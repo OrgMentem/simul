@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.514.2
+
+- Agents in **Needs you** stay there when you start your computer again. Before, Simul could look at them before it knew which session each one runs. If the computer was off for more than two minutes, it then moved them all to **Idle**, and a snoozed or dismissed agent lost its mark. Agents that an earlier start moved to **Idle** stay there until their next turn.
+
 ## Changes in 0.514.1
 
 - A message that you send right after you pick a model goes as soon as omp is on that model. Before, it waited some seconds more for Simul's list. After omp compacted the context while idle, the message still waits for the list, so that Simul can ask about the cold cache.

@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.512.6
+
+- The project list in **New agent** keeps its order while it is open. Before, an agent that started in another project could sort the list again and move the cards as you scrolled. A project that appears later goes last. A search, or going back to the list, sorts it again.
+- When you clear a search in **New agent**, the list shows the first project.
+
 ## Changes in 0.512.5
 
 - Only OpenAI's models can read an OpenAI server summary. When you switch such a session to another provider, omp sends the original turns again, so the context can grow several times over. Simul now accounts for that:

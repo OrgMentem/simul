@@ -431,6 +431,54 @@ do
 	check("re-sort: a project gone from the list leaves the cursor on a neighbour", NewAgent.sync(open, gone) == 1 and #gone == 1)
 end
 
+-- The open list keeps the order it drew: a start elsewhere moves no card,
+-- and a project that comes later goes last. A new search or Back sorts again.
+do
+	local function at(ui: any, folders: { [string]: number })
+		local places, past = {}, {}
+		for name, when in folders do
+			table.insert(places, { name = name, cwd = "/work/" .. name })
+			past["/work/" .. name] = { { file = "/sessions/" .. name, title = name, at = when } }
+		end
+		return { list = { agents = {}, places = places }, now = 1000, past = past, ui = ui }
+	end
+	local function names(ctx: any, query: string): string
+		local out = {}
+		for _, project in NewAgent.rows(ctx, query) do table.insert(out, project.name) end
+		return table.concat(out, " ")
+	end
+	local ui: any = {}
+	local ctx: any = at(ui, { alpha = 800, beta = 700 })
+	ui.sheet = NewAgent.create(ctx)
+	NewAgent.keep_order(ui.sheet, NewAgent.rows(ctx, ""))
+	ctx = at(ui, { alpha = 800, beta = 950, gamma = 990 })
+	check("open list: a start moves no card and a new project goes last", names(ctx, "") == "alpha beta gamma", names(ctx, ""))
+	NewAgent.keep_order(ui.sheet, NewAgent.rows(ctx, ""))
+	NewAgent.keep_order(ui.sheet, NewAgent.rows(at(ui, { beta = 950 }), ""))
+	check("open list: a project that comes back has its place", names(ctx, "") == "alpha beta gamma", names(ctx, ""))
+	check("open list: a search sorts by today's starts", names(ctx, "a") == "alpha gamma beta", names(ctx, "a"))
+	local places = NewAgent.keep_order(ui.sheet, NewAgent.rows(at(ui, { beta = 950, gamma = 990 }), ""))
+	check("open list: a card keeps its key when the one before it leaves", table.concat(places, " ") == "2 3", table.concat(places, " "))
+	local twins = at(ui, { alpha = 800 })
+	table.insert(twins.list.places, { name = "alpha-far", cwd = "/work/alpha" })
+	places = NewAgent.keep_order(ui.sheet, NewAgent.rows(twins, ""))
+	check("open list: two projects of one path (another host's) have two keys", #places == 2 and places[1] ~= places[2], table.concat(places, " "))
+	local TextEdit = require("../lib/textedit")
+	local message = "fix the delta tests"
+	TextEdit.set(ui.sheet.filter, message)
+	NewAgent.keep_order(ui.sheet, NewAgent.rows(ctx, message))
+	local more = at(ui, { alpha = 800, beta = 950, gamma = 990, delta = 100 })
+	check("open list: a project the message names leads as soon as it is there", NewAgent.rows(more, message)[1].name == "delta", names(more, message))
+	TextEdit.set(ui.sheet.filter, "")
+	NewAgent.keep_order(ui.sheet, NewAgent.rows(at(ui, { alpha = 990, beta = 950, gamma = 800 }), ""))
+	NewAgent.begin_name(ui.sheet, ctx)
+	NewAgent.end_name(ui.sheet)
+	check("open list: Back from a new project's name sorts again", names(ctx, "") == "gamma beta alpha", names(ctx, ""))
+	NewAgent.select(ui.sheet, ctx, "/work/beta")
+	NewAgent.back(ui.sheet, ctx)
+	check("open list: Back sorts again, on the project", names(ctx, "") == "gamma beta alpha" and ui.sheet.sel == 2, names(ctx, ""))
+end
+
 -- A refresh that shows no projects leaves the cursor and its mark alone:
 -- when the same list comes back, ⏎ still takes the project you chose.
 do

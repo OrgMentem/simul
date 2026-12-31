@@ -126,7 +126,8 @@ end
 -- A project: its tile, its name with the lamps of its agents, what needs you
 -- and its age, then what it was last about. The card's own field keeps the
 -- phone's keyboard (and does the pick: roster.luau `on_focus`).
-local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, inert: boolean): any
+-- `place` is its key (New.keep_order).
+local function card(ctx: C.ViewCtx, p: New.Project, place: number, chosen: boolean, inert: boolean): any
 	local top: { any } = { U.text("ar-naf-card-name", if p.custom then p.cwd else p.label or p.name, "name") }
 	if not p.custom and #p.agents > 0 then
 		table.insert(top, lamps(ctx, p))
@@ -154,8 +155,8 @@ local function card(ctx: C.ViewCtx, p: New.Project, i: number, cursor: number, i
 		table.insert(kids, U.action_field("ar-naf-tap", pick))
 	end
 	return U.el("button", {
-		key = "row" .. i,
-		class = "ar-naf-card" .. (if i == cursor then " is-cursor" else "") .. (if p.custom then " is-custom" else ""),
+		key = "row" .. place,
+		class = "ar-naf-card" .. (if chosen then " is-cursor" else "") .. (if p.custom then " is-custom" else ""),
 		title = "New agent in " .. p.cwd,
 		actions = if inert then nil else { click = pick },
 	}, kids)
@@ -557,10 +558,11 @@ function V.form(ctx: C.ViewCtx): any
 		end
 	elseif step == 1 then
 		local rows = New.rows(ctx, extra.filter.text)
+		local places = New.keep_order(sheet, rows)
 		local cursor = New.cursor(sheet, ctx, rows)
 		local cards: { any } = {}
 		for i, p in rows do
-			table.insert(cards, card(ctx, p, i, cursor, inert))
+			table.insert(cards, card(ctx, p, places[i], i == cursor, inert))
 		end
 		local inner: { any } = {}
 		if #rows == 0 then
@@ -575,7 +577,7 @@ function V.form(ctx: C.ViewCtx): any
 		-- reach a remote viewer after it has started scrolling.
 		local reveal = extra.project_reveal
 		if active and #rows > 0 and (reveal == "first" or reveal == "pick") then
-			ctx.new_project_path = "main.app.new.body." .. key .. ".rail.row" .. math.max(1, cursor)
+			ctx.new_project_path = "main.app.new.body." .. key .. ".rail.row" .. places[math.max(1, cursor)]
 			extra.project_reveal = if reveal == "pick" then "follow" else nil
 		end
 		if New.carrying(ctx, extra.filter.text) then

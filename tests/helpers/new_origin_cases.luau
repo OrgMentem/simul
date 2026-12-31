@@ -136,18 +136,38 @@ function Cases.run(R)
 		H.block.view(r, short)
 		check("a reflow to landscape also shows the keyboard choice", placements(before) == "2")
 		stays_put("a turn to landscape")
-		-- A project that moves to the front and back is still the user's
-		-- choice. Only its rank changed.
+		-- The project would sort first now: the open list moves no card.
 		local sheet = ui.sheet
 		local picked = sheet.sel_mark.cwd
+		local function order()
+			local cwds = {}
+			for _, p in require("../../lib/new_agent").rows(R.ctx(r), sheet.filter.text) do table.insert(cwds, p.cwd) end
+			return table.concat(cwds, " ")
+		end
+		local shown = order()
 		sheet.first = picked
 		before = #H.frames
 		H.block.resize(r, phone.cols, phone.rows, phone)
 		H.block.view(r, phone)
+		check("a new rank moves no card of the open list", order() == shown and placements(before) == "2" and sheet.sel_mark.cwd == picked)
 		sheet.first = nil
 		H.block.resize(r, short.cols, short.rows, short)
 		H.block.view(r, short)
-		check("a choice keeps its place through a change of rank", placements(before) == "1,2" and sheet.sel_mark.cwd == picked)
+		-- A search ends the hold. Its end shows the first card of the new
+		-- order, not the project that was first before.
+		H.block.key(r, { name = "up" }, short)
+		H.block.view(r, short)
+		H.block.key(r, { name = "z", text = "z" }, short)
+		H.block.key(r, { name = "z", text = "z" }, short)
+		H.block.view(r, short)
+		sheet.first = picked
+		before = #H.frames
+		H.block.key(r, { name = "escape" }, short)
+		H.block.view(r, short)
+		check("clearing a search shows the first card", ui.sheet == sheet and placements(before) == "1"
+			and sheet.sel == 1 and sheet.sel_mark.cwd == picked and order() ~= shown)
+		stays_put("clearing a search")
+		sheet.first = nil
 		before = #H.frames
 		H.block.key(r, { name = "p", text = "p" }, short)
 		H.block.view(r, short)

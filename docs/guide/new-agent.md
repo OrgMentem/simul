@@ -32,6 +32,8 @@ project's last activity.
   past start adds to its project's weight. A start counts for about 37% of a
   new start after 2 days and 14% after 4 days. Newer activity breaks a tie,
   then the project name.
+- While the list is open, its projects keep their places. A project that
+  appears later goes last. A search sorts them again.
 
 An absolute path or a path starting with `~` can open an agent in that folder.
 If projects in the shown spheres match the path, the folder comes after them,

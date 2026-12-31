@@ -126,6 +126,9 @@ export type Extra = {
 	-- A filter shows its first result once. A pick (arrow or Back) follows
 	-- the chosen project on resize, regardless of its rank. Opening sends none.
 	project_reveal: ("first" | "pick" | "follow")?,
+	-- The projects in the order the list shows them, for this search
+	-- (lib/new_agent.luau `keep_order`).
+	shown: { query: string, ids: { string } }?,
 	row: boolean?,
 	moved: string?,
 	-- What a close or Bring here stops, frozen when the sheet opens.

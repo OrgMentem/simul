@@ -5166,7 +5166,7 @@ local function field_key(roster: Roster, key: any)
 			extra.searching = true
 		end
 		if filtering and (result == "changed" or result == "cut") then
-			sheet.sel = 1
+			sheet.sel, extra.sel_mark = 1, nil
 			extra.project_reveal = "first"
 		end
 		if filtering and extra.naming ~= true then return end
@@ -8523,7 +8523,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 				return
 			elseif act == "new-filter-clear" then
 				TextEdit.set(extra.filter, "")
-				sheet.sel = 1
+				sheet.sel, extra.sel_mark = 1, nil
 			elseif not New.first_arrow(sheet, ctx_of(roster)) then
 				local rows = New.rows(ctx_of(roster), extra.filter.text)
 				sheet.sel = New.move(New.sync(sheet, rows), n or 1, #rows)

@@ -332,6 +332,36 @@ do
 	check("nor does one that is not known", unnamed["1"].from ~= "working")
 end
 
+-- track: the Mac was off for hours. The window's first poll comes before the
+-- host half has published any session, or knows only a folder match; Tern
+-- lists the pane with its session file.
+do
+	local function file(session: string): string
+		return `/s/2026-01-01T00-00-00-000Z_{session}.jsonl`
+	end
+	local function boot(spell: simul.Spell, row: any): simul.Spell
+		local out = simul.track({ ["1"] = spell }, { { pane = 1, state = "exited", program = spell.program, omp_session = spell.session } }, 1010, 100)
+		row.pane, row.state = 1, "idle"
+		return simul.track(simul.since(out), { row }, 9600, 9600)["1"]
+	end
+	local done: simul.Spell = { state = "idle", at = 900, seen = 1000, from = "working", from_at = 800, alerted = true, session = "a", program = "omp" }
+	local back = boot(done, { program = "omp", omp_session_file = file("a") })
+	check("a finished turn comes back after a boot before its session is published", back.from == "working" and back.at == 900 and back.session == "a", tostring(back.from))
+	local named = simul.track({ ["1"] = back }, { { pane = 1, state = "idle", program = "omp", omp_session = "a", omp_session_file = file("a"), turn_at = 899 } }, 9612, 9600)["1"]
+	check("and stays once it is", named.from == "working" and named.at == 900)
+	local guessed = boot(done, { program = "omp", omp_session = "b", guessed = true, omp_session_file = file("a") })
+	check("a folder match does not count against the file", guessed.from == "working" and guessed.at == 900, tostring(guessed.from))
+	local snoozed = table.clone(done)
+	snoozed.dismissed, snoozed.dismissed_at, snoozed.snoozed = true, 950, true
+	local kept = boot(snoozed, { program = "omp", omp_session_file = file("a") })
+	check("a snooze comes back too", kept.dismissed == true and kept.snoozed == true and kept.at == 900)
+	check("the file of another session does not bring it back", boot(done, { program = "omp", omp_session_file = file("b") }).from ~= "working")
+	check("nor does a published session beside an old file", boot(done, { program = "omp", omp_session = "b", omp_session_file = file("a") }).from ~= "working")
+	local unknown = table.clone(done)
+	unknown.program = nil
+	check("nor does the old file of a pane that another program took", boot(unknown, { program = "claude", omp_session_file = file("a") }).from ~= "working")
+end
+
 -- Track through a Tern update: the app starts again,
 -- which clears every Tern alert, and the session daemon starts again, which
 -- runs each omp again in its pane. The window listed idle panes as exited

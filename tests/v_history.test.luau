@@ -1717,7 +1717,7 @@ do
 	check("above it, an older prompt's mark lights", not Fake.has_class(Fake.by_class(c.box, "ar-hist-tick")[#Fake.by_class(c.box, "ar-hist-tick")], "is-cur"))
 	body = press_mark(c, #ticks)
 	check("the last mark targets the prompt above the work, not the question, and keeps the field path",
-		body.c[2].p.key == "start" and has(body.c[3], "Compare the ways.") and body.c[#body.c].p.key == "ask")
+		body.c[4].p.key == "start" and has(body.c[5], "Compare the ways.") and body.c[#body.c].p.key == "ask")
 	c = asking({ prompt = "Compare the ways.", started = NOW - 60, nodes = nodes }, { session = "s1", pages = {}, wanted = {}, ran = false })
 	c.draw()
 	body = c.settle()
@@ -3067,7 +3067,7 @@ do
 	local two = both()
 	tell(two, MAC, 5400, 6000)
 	two.path = "lane2.card7"
-	two.draw()
+	local aimed = two.draw()
 	st = two.ui.history.cards[7]
 	check("a place in the text goes along to another lane", st.goal ~= nil)
 	tell(two, MAC, 100, 6000)
@@ -3075,14 +3075,38 @@ do
 	tell(two, PHONE, 3000, 8000)
 	check("and the other client does not change the way there", (if st.goal ~= nil then st.goal.lines else nil) == lines and st.client == MAC)
 
+	-- A scroll of yours on a client that Simul moved nothing on counts at once.
+	local NONE = { session = "s1", pages = {}, wanted = {}, ran = false }
+	local alone = card("LEDGER", ledger, NONE)
+	alone.live = table.clone(ledger)
+	alone.live.text = LONG
+	alone.draw()
+	pass(300)
+	tell(alone, MAC, 300, 1000)
+	tell(alone, MAC, 0, 1000)
+	check("(a card of one turn at rest)", alone.ui.history.spots[7] == nil)
+	tell(alone, PHONE, 400, 1600)
+	check("the first scroll on the phone is a place there", alone.ui.history.spots[7] ~= nil and alone.ui.history.spots[7].top == 400)
+	local came = both()
+	clock += 6000
+	tell(came, 9, 5000, 6000, 500)
+	check("also over older turns, some time after Simul's own", came.ui.history.spots[7] == nil and came.ui.history.cards[7].client == 9)
+	tell(came, 9, 4600, 6000, 500)
+	check("which rest there about where they do on the other one", came.ui.history.spots[7] ~= nil and came.ui.history.cards[7].rest == 1000, tostring(came.ui.history.cards[7].rest))
+	-- The newest turn grows under both.
+	local grows = both()
+	tell(grows, PHONE, 6420, 8120)
+	tell(grows, PHONE, 6020, 8120)
+	check("what the newest turn grew by moves no place on the phone", grows.ui.history.spots[7] == nil and grows.ui.history.cards[7].rest == 2100, tostring(grows.ui.history.cards[7].rest))
+
 	-- A client that shows the card later draws its text at the top.
 	local function before(body) return Fake.by_class(body, "is-before")[1] end
 	local fresh = both()
 	local body = fresh.body
 	local where = {}
 	for i, node in body.c do where[node.p.key] = i end
-	check("the older turns can give way there", Fake.has_class(body, "is-settled") and before(body) == body.c[1]
-		and where.step == 2 and where.from > where.step and #turns(before(body)) > 5)
+	check("the older turns can give way there", before(body) == body.c[1] and where.step == 2 and where.from > where.step and #turns(before(body)) > 5
+		and not Fake.has_class(body, "is-aiming"))
 	local ops = {}
 	local function greet(...)
 		table.clear(ops)
@@ -3094,12 +3118,15 @@ do
 	tell(fresh, 9, 6020, 7620)
 	check("until it told of it", greet(MAC, PHONE, 9) == false and fresh.ui.history.spots[7] == nil)
 	fresh.act("hist-to", "7:4")
-	check("on the way to a step the older turns stand as they are", not Fake.has_class(fresh.body, "is-settled") and before(fresh.body) == nil and greet(11) == false)
+	check("a step's box has them give way from its first draw", before(fresh.body) ~= nil and Fake.by_key(fresh.body, "step") ~= nil and not Fake.has_class(fresh.body, "is-aiming"))
+	check("and its own scroll is the line down", greet(11) == false)
 	tell(fresh, MAC, 900, 5000)
-	check("and give way again once it came", Fake.has_class(fresh.body, "is-settled") and before(fresh.body) ~= nil and greet(11) == true)
-	local plain = card("LEDGER", ledger, Turns.source("s1", "Nothing", ledger, NOW))
+	check("a client that comes after that gets one", greet(11) == true)
+	check("on the way to a place in the text they stand on every client", Fake.has_class(aimed, "is-aiming") and before(aimed) ~= nil and Fake.by_key(aimed, "step") == nil)
+	local plain = card("LEDGER", ledger, NONE)
 	plain.draw()
-	check("a text with nothing over it has no part that gives way", not Fake.has_class(plain.body, "is-settled"))
+	plain.settle()
+	check("a text with nothing over it has no part that gives way", before(plain.body) == nil and Fake.by_key(plain.body, "gate") == nil)
 	timers = {}
 end
 

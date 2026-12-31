@@ -58,9 +58,11 @@ type Shown = { at: number?, msg: string?, id: string?, agent: C.Agent, detail: C
 -- A tap keeps this page of targets. The new snap point measures the text
 -- for tracking the reader, not for moving buttons under the pointer.
 type Strip = { first: number, last: number, heights: { [number]: number }, height: number?, padded: boolean }
--- How far a turn's place is from the text's end on one client: the place of rest, or
--- the turn that a step went to.
-type View = { rest: number?, at_end: number? }
+-- What the last report of one client told, as `St` holds it for the client you scroll.
+type View = {
+	rest: number?, at_end: number?, content: number?, wide: number?, high: number?,
+	top: number?, from_end: number?, reported: number?,
+}
 
 export type St = {
 	-- What the last render knew: your turns before the newest one; the newest one,
@@ -114,6 +116,7 @@ export type St = {
 	strip: Strip?, -- positions held across taps on this page
 	padded: boolean?, -- the newest reply keeps its old viewport of space for this box
 	client: number?, views: { [number]: View }, -- the connection whose reports these are; what the other ones told of this box
+	placed: number?, -- when Simul last scrolled this box
 	settled: boolean?, -- older turns stand over the place that the text began at, and nothing moves it
 	off: boolean?, free: boolean?, -- the box is not at its end; it lets go of it
 	away: boolean, touched: boolean?,
@@ -221,6 +224,8 @@ local function fresh(read: number?): boolean return read ~= nil and os.time() - 
 -- A turn that ends in the open card leaves you where you read only when you scrolled
 -- this short a time ago.
 local READING_MS = 60000
+-- How long a client can take to tell of a scroll that Simul asked for.
+local PLACED_MS = 5000
 
 -- The state of a roster's cards. A crew member draws from a copy of the ctx,
 -- whose `ui_root` is the roster's own.
@@ -560,7 +565,7 @@ local function renew(st: St, at: number?, prompt: boolean?)
 	st.first, st.upto = math.ceil(st.from), if at == nil or at >= total then nil else math.floor(at) + SOON + 0.5
 	st.waits, st.room, st.more, st.joined, st.top, st.at_end, st.content, st.grew, st.off, st.free = false, nil, nil, nil, nil, nil, nil, nil, nil, nil
 	st.list, st.listed, st.touched, st.held, st.land = false, nil, nil, nil, nil
-	st.client, st.views = nil, {}
+	st.client, st.views, st.placed = nil, {}, nil
 	st.over, st.stays = {}, nil
 	-- (The new box starts at its top again.)
 	local goal = st.goal
@@ -1903,6 +1908,10 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- (Without its whole reply it is drawn from the session.)
 	st.last = { at = st.own_at, msg = st.own_msg, id = st.own_id, agent = agent, detail = detail, over = agent.state == "idle" and detail ~= nil and detail.text ~= nil }
 	st.works = agent.state == "working"
+	if st.grew ~= nil then
+		-- (What another client told of the height says nothing of the newest turn now.)
+		for _, view in st.views do view.content = nil end
+	end
 	-- At rest a long reply and a question open at their start, and so does a turn
 	-- that others wrote after; a turn that runs, and a short one, keep to their end.
 	st.wants_pin = not asks and not sides and (st.runs or not (long or top))
@@ -2038,16 +2047,20 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	-- The turns over the place that the text begins at. A client that shows this box
 	-- later (an iPhone that comes back) draws it at its top, and no scroll that went
 	-- out before reaches it. So there they take no room until the text has moved
-	-- (history.css `is-settled`): it shows that place too. `V.greet` moves it, by the
-	-- line under them. (On the way to a place the scroll counts lines from the top.)
+	-- (history.css `is-before`): it shows that place too. `V.greet` moves it, by the
+	-- line under them. (On the way to a place they do: the scroll counts lines from
+	-- the top.)
 	st.settled = false
 	local function join(b: number)
 		local drawn = #out
 		part(out, st.first, b, "join")
-		if #out == drawn or st.land ~= nil or st.goal ~= nil then return end
-		st.settled = true
-		child.p.class ..= " is-settled"
+		if #out == drawn then return end
 		out[#out].p.class ..= " is-before"
+		if st.goal ~= nil then
+			child.p.class ..= " is-aiming"
+			return
+		end
+		st.settled = st.land == nil
 		table.insert(out, U.div("ar-hist-room", nil, "step"))
 		table.insert(out, U.div("ar-hist-gate", { U.div("", nil, "i") }, "gate"))
 	end
@@ -2732,7 +2745,7 @@ function V.after(h: Hands, path: string?, body: any)
 		end
 	end
 	if st.land then
-		st.land = false
+		st.land, st.placed = false, ms()
 		-- Only this box scrolls. Its sole snap point is the start of the
 		-- chosen turn. A reveal would also snap the lane around it.
 		h.frame({ { "scroll", path .. "." .. (st.box :: string) .. ".inner", "start" } })
@@ -2755,6 +2768,7 @@ function V.after(h: Hands, path: string?, body: any)
 		elseif goal.lines ~= nil and goal.drawn and not reading then
 			local lines = math.clamp(goal.lines, -MOST, MOST)
 			goal.lines, goal.sent, goal.till = nil, lines, ms() + REPORT_MS
+			st.placed = ms()
 			if lines ~= 0 then
 				-- Tern has no op for an offset. Lines in one frame add up to one scroll.
 				h.frame(table.create(math.abs(lines), { "scroll", path .. "." .. (st.box :: string) .. ".inner", if lines > 0 then "line-down" else "line-up" }))
@@ -2805,6 +2819,7 @@ function V.after(h: Hands, path: string?, body: any)
 	local gen = st.gen
 	local function over(): boolean return st.gen ~= gen or all.cards[agent.pane] ~= st end
 	local function ask(n: number)
+		st.placed = ms()
 		pcall(h.frame, { { "scroll", (st.path or "") .. "." .. (st.box or "body") .. ".inner", "line-down" } })
 		-- No report: a busy Mac lost it, or you still scroll.
 		tern.timer(900, function() if n < 20 and not over() and st.room ~= nil then ask(n + 1) end end)
@@ -2909,10 +2924,46 @@ function V.greet(ui: any, conns: { number }, frame: (ops: { any }) -> ()): boole
 	if st == nil or not st.settled or st.room ~= nil or st.path == nil or st.box == nil then return false end
 	for _, conn in conns do
 		if conn == st.client or st.views[conn] ~= nil then continue end
+		st.placed = ms()
 		frame({ { "scroll", st.path .. "." .. st.box .. ".inner.gate", "line-down" } })
 		return true
 	end
 	return false
+end
+
+-- The Mac and the phone show one text, each at its own width and place, and a scroll
+-- that Simul asks for moves both. So the reports of each count from its own: `St` takes
+-- what `client` told before. False: this one is no scroll of yours, but where the text
+-- put another client, or on the way to a place.
+local function turn_to(st: St, client: number, value: any): boolean
+	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
+	local view = st.views[client]
+	if st.goal ~= nil or (view == nil and st.placed ~= nil and ms() - st.placed < PLACED_MS) then
+		local left = height - top
+		st.views[client] = view or {
+			rest = if st.began then nil else left, at_end = if st.at ~= nil then left else nil,
+			-- (One line down, it can tell of the text from before the older turns joined.)
+			content = if top > 2 * LINE then height else nil,
+			wide = wide, high = high, top = top, from_end = left, reported = st.first,
+		}
+		return false
+	end
+	if view == nil then
+		-- You scrolled there first. It rests about where the other one does, by the width.
+		local rest, was = st.rest, st.wide
+		view = { rest = if rest ~= nil and was ~= nil and st.first < math.ceil(st.from) then rest * was / math.max(1, wide) else nil }
+		st.at = nil
+	end
+	st.views[st.client :: number] = {
+		rest = st.rest, at_end = st.at_end, content = if st.grew == nil then st.content else nil,
+		wide = st.wide, high = st.high, top = st.top, from_end = st.from_end, reported = st.reported,
+	}
+	local now = view :: View
+	st.rest, st.at_end, st.content, st.wide, st.high = now.rest, now.at_end, now.content, now.wide, now.high
+	st.top, st.from_end, st.reported = now.top, now.from_end, now.reported
+	st.back, st.measured = nil, nil
+	if st.strip ~= nil then st.strip.height = nil end
+	return true
 end
 
 -- The text of box `id` came to rest on connection `client`. Whether it is this view's,
@@ -2923,19 +2974,7 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string, client: num
 	local own = if st ~= nil and st.box ~= nil and st.path ~= nil then st.path .. "." .. st.box .. ".inner" else nil
 	if st == nil or own == nil or string.sub(id, -#own) ~= own then return false, false end
 	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
-	-- The Mac and the phone show one text, each at its own width and place, and a scroll
-	-- that Simul asks for moves both. So the first report of another client is where the
-	-- text put it, not a scroll of yours, and so is all of them on the way to a place.
-	if client ~= nil and st.client ~= nil and client ~= st.client then
-		local view = st.views[client]
-		if view == nil or st.goal ~= nil then
-			st.views[client] = view or { rest = if st.began then nil else height - top, at_end = if st.at ~= nil then height - top else nil }
-			return true, false
-		end
-		-- (Its next one is measured anew: `reflow`.)
-		st.views[st.client] = { rest = st.rest, at_end = st.at_end }
-		st.rest, st.at_end, st.wide, st.top, st.content, st.back = view.rest, view.at_end, nil, nil, nil, nil
-	end
+	if client ~= nil and st.client ~= nil and client ~= st.client and not turn_to(st, client, value) then return true, false end
 	-- You scrolled before the card could go back to its place.
 	local goal = st.goal
 	if goal ~= nil and goal.sent == nil then st.goal, goal = nil, nil end

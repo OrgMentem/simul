@@ -173,23 +173,30 @@
 	}
 	& .ar-hist-reach { position: absolute; top: 0; width: 1px; height: calc(var(--hv, 96px) + 32px); }
 	& .ar-hist-room { flex: none; height: var(--sf-lh); margin-bottom: calc(-1 * var(--hg)); overflow-anchor: none; & + .ar-hist-old { overflow-anchor: none; } }
+	/* The gate has something to scroll once the older turns are there. So it
+	   takes the line that is for the clients without them (`V.greet`). */
+	& .ar-hist-gate {
+		position: absolute; top: 0; left: 0; width: 1px; height: 1px; display: flex; flex-direction: column;
+		overflow-y: auto; visibility: hidden; pointer-events: none;
+		& > div { flex: none; height: 9px; min-height: 0; }
+	}
 	/* A client that shows this text later draws it at its top. Until it
 	   moves there (Tern's .up), the older turns shrink to nothing, up over
 	   the edge, and a line of room stands in for them. The delay keeps
 	   them once they came, also at the very top. (Not a height: reduced
 	   motion has no transition of one.) */
-	& .ar-hist-e.is-settled > [data-role=ar-card-text] > .sf-scroll-view {
+	& .ar-hist-e > [data-role=ar-card-text] > .sf-scroll-view {
 		& > .is-before { min-height: 0; flex-shrink: 0; justify-content: flex-end; }
 		& > .is-before + .ar-hist-room { min-height: 0; flex-shrink: 1; }
 		&:not(.up) {
 			& > .is-before { flex-shrink: 1; margin-bottom: calc(-1 * var(--hg)); }
 			& > .is-before + .ar-hist-room { flex-shrink: 0; }
-			& > .is-before, & > .is-before + .ar-hist-room { transition: flex-shrink 0s 1000000s, margin-bottom 0s 1000000s; }
-			& > .ar-hist-gate { overflow-y: visible; }
+			& > .ar-hist-gate > div { flex-shrink: 1; }
+			& > .is-before, & > .is-before + .ar-hist-room, & > .ar-hist-gate > div { transition: flex-shrink 0s 1000000s, margin-bottom 0s 1000000s; }
 		}
 	}
-	/* It takes the line that is for the other clients (`V.greet`). */
-	& .ar-hist-gate { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow-y: auto; visibility: hidden; pointer-events: none; & > div { height: 9px; } }
+	/* On the way to a place in them they stand on every client. */
+	& .ar-hist-e.is-aiming > [data-role=ar-card-text] > .sf-scroll-view > .is-before { min-height: auto; margin-bottom: 0; }
 	& .ar-hist-mine { display: flex; flex-direction: column; flex: none; gap: var(--hg); min-width: 0; &.is-part { padding-bottom: 18px; } }
 
 	/* What other agents sent: a line in its turn, which opens to small turns. What

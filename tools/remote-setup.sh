@@ -122,11 +122,12 @@ fi
 link=${OMP_EXTENSIONS_DIR:-$(omp_agent_dir)/extensions}/simul-feed.ts
 [ ! -e "$link" ] || [ -L "$link" ] || fail "$link on $host is not a link. Move it away first."
 old_link=$(readlink "$link") || old_link=
-# omp loads these two when it starts.
+# omp loads these three when it starts.
 same=
 if [ -e "$link" ]; then
 	feed=$(cd -P "$(dirname "$link")" && cd -P "$(dirname "$old_link")" && pwd -P)
-	if cmp -s "$link" "$here/omp/simul-feed.ts" && cmp -s "$feed/turns.ts" "$here/omp/turns.ts"; then same=1; fi
+	if cmp -s "$link" "$here/omp/simul-feed.ts" && cmp -s "$feed/turns.ts" "$here/omp/turns.ts" &&
+		cmp -s "$feed/questions.ts" "$here/omp/questions.ts"; then same=1; fi
 fi
 
 old=$(mktemp -d "$(dirname "$plugins")/.simul-old.XXXXXX")

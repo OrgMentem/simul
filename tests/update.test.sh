@@ -1018,14 +1018,21 @@ publish 1.8.1
 sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.1 >/dev/null
 check "a release that changes the feed's rules installs" test "$(field "$hdata/update-run.txt" state)" = done
 check "and asks for omp restarts" test "$(field "$hdata/update-run.txt" feed)" = 1
+# Without its mark, or the run before would answer for this one.
+rm -f "$hdata/update-feed"
+echo 'questions 1.8.2' >"$src/omp/questions.ts"
+publish 1.8.2
+sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.2 >/dev/null
+check "a release that changes only the question hub installs" test "$(field "$hdata/update-run.txt" state)" = done
+check "and asks for omp restarts too" test "$(field "$hdata/update-run.txt" feed)" = 1
 
 # An invalid companion must never become the source of a forced Simul install.
 cp -Rp "$tmp/old-spheres" "$plugins/spheres"
 printf 'schema = 1\nid = "simul"\nversion = "1.8.1"\n' >"$src/spheres/plugin.toml"
-publish 1.8.2
+publish 1.8.3
 : >"$tmp/installs"
-sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.2 >/dev/null
-check "the wrong companion id leaves only the Simul install" test "$(cat "$tmp/installs")" = '--force "1.8.2" clean nogit'
+sh "$script" run install "$hrel" "$hdata" "$cli" 1.8.3 >/dev/null
+check "the wrong companion id leaves only the Simul install" test "$(cat "$tmp/installs")" = '--force "1.8.3" clean nogit'
 check "the wrong companion id gives a warning" grep -q '^message=.*invalid Spheres manifest' "$hdata/update-run.txt"
 check "the previous Spheres stays in place" diff -r "$tmp/old-spheres" "$plugins/spheres"
 

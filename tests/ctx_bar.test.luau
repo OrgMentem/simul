@@ -14,10 +14,10 @@ local check = T.check
 local NOW = os.time()
 local ROLES = { default = "anthropic/claude-sonnet-5-5", slow = "anthropic/claude-opus-5-5:max", smol = "openai-codex/gpt-6.1-terra:auto", plan = "openai/gpt-6-astra" }
 local CATALOG = { models = {
-	["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
-	["anthropic/claude-sonnet-5-5"] = { name = "Sonnet", window = 1000000, cost = { input = 2, output = 10, cacheRead = 0.1, cacheWrite = 2.5 } },
-	["openai-codex/gpt-6.1-terra"] = { name = "Terra", window = 500000, cost = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 } },
-	["openai/gpt-6-astra"] = { name = "Astra", window = 300000, cost = { input = 3, output = 15, cacheRead = 0.3, cacheWrite = 0 } },
+	["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, native = false, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
+	["anthropic/claude-sonnet-5-5"] = { name = "Sonnet", window = 1000000, native = false, cost = { input = 2, output = 10, cacheRead = 0.1, cacheWrite = 2.5 } },
+	["openai-codex/gpt-6.1-terra"] = { name = "Terra", window = 500000, native = true, cost = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 } },
+	["openai/gpt-6-astra"] = { name = "Astra", window = 300000, native = true, cost = { input = 3, output = 15, cacheRead = 0.3, cacheWrite = 0 } },
 } }
 local function agent(extra: { [string]: any }?): any
 	local a: any = { pane = 4, lane = "idle", state = "idle", since = NOW - 600, title = "agent", project = "p", cwd = "/work/p", program = "omp",
@@ -104,9 +104,9 @@ do
 	act("bar-open", "4:ctx")
 	check("Esc closes it, once", Bar.key(roster.ui, { name = "escape" }) and not Bar.key(roster.ui, { name = "escape" }) and layer() == nil)
 	act("bar-open", "4:ctx")
-	roster.ui.settings_cols, roster.ui.settings_rows = 47, 50
-	check("on a phone's size it is a sheet, not hung from the line", layer().c[1].p.anchor == "center" and layer().c[1].p.actions.outside == "bar-close")
-	roster.ui.settings_cols, roster.ui.settings_rows = nil, nil
+	local frames = layer().c
+	check("one tree has the panel over the line and the phone's sheet, with one body", #frames == 2 and frames[2].p.anchor == "center" and frames[2].p.actions.outside == "bar-close"
+		and frames[1].p.key ~= frames[2].p.key and texts(frames[1]) == texts(frames[2]))
 	check("another card closes it", Bar.layer(ctx_of(roster.ui, agent({ pane = 5 })), agent({ pane = 5 }), "card") == nil and layer() == nil)
 end
 
@@ -116,7 +116,7 @@ do
 	local root = layer()
 	local seen = acts(root)
 	check("a tap on the right opens Model at the line's right end", root.c[1].p.anchor.node == "card.ctxr")
-	check("the rings are on top", #Fake.by_class(root, "qr-ring") == 1)
+	check("the rings are on top", #Fake.by_class(root.c[1], "qr-ring") == 1)
 	check("each other role of the cycle that fits is one tap", seen["role-switch=4:smol"] ~= nil and seen["role-switch=4:default"] ~= nil and seen["role-switch=4:slow"] == nil)
 	check("a model whose window is smaller than the context is off", seen["role-switch=4:plan"] == nil and Fake.by_key(root, "role-plan").p.disabled == true and string.find(texts(Fake.by_key(root, "role-plan")), "too small", 1, true) ~= nil)
 	check("the current role pays for a cache read, another for all of the context", string.find(texts(Fake.by_key(root, "role-slow")), "28%|$0.08", 1, true) ~= nil
@@ -149,7 +149,7 @@ do
 end
 
 do
-	-- An OpenAI summary: another provider's model gets the original turns.
+	-- An OpenAI summary: another provider's model gets what it replaced.
 	local gpt = "openai-codex/gpt-6.1-terra"
 	local c = { id = "r", method = "remote", reason = "threshold", at = NOW - 60, before = 232000, after = 46000, goals = {}, user_since = 2, undo = "none", reader = "openai-codex" }
 	local function cost(root: any, role: string): string return Fake.text(Fake.by_key(Fake.by_key(root, "role-" .. role), "c")) end
@@ -162,6 +162,33 @@ do
 	act2("bar-open", "4:run")
 	local root = layer2()
 	check("the summary's own provider is a way back, though the turns do not fit its window", acts(root)["role-switch=4:smol"] ~= nil and cost(root, "smol") == "≤$0.62", cost(root, "smol"))
+	local terra = CATALOG.models[gpt] :: any
+	terra.native = false
+	root = layer2()
+	check("on an API that cannot read it, the same provider is no way back", acts(root)["role-switch=4:smol"] == nil and cost(root, "smol") == "too small", cost(root, "smol"))
+	terra.native = nil
+	root = layer2()
+	check("an API that no feed names makes no claim and blocks nothing", acts(root)["role-switch=4:smol"] ~= nil and cost(root, "smol") == "–", cost(root, "smol"))
+	terra.native = true
+	back.mixed = true
+	root = layer2()
+	check("with summaries of two providers no price, and still a way back", cost(root, "smol") == "–" and cost(root, "default") == "$2.49" and acts(root)["role-switch=4:smol"] ~= nil, cost(root, "smol"))
+	check("nor for a model that can read the older one", cost(root, "plan") == "–" and acts(root)["role-switch=4:plan"] ~= nil, cost(root, "plan"))
+	local opus, astra = CATALOG.models["anthropic/claude-opus-5-5"] :: any, CATALOG.models["openai/gpt-6-astra"] :: any
+	astra.native = false
+	root = layer2()
+	check("two models that read neither have one size", cost(root, "plan") == "too small", cost(root, "plan"))
+	opus.native, astra.native = nil, nil
+	root = layer2()
+	check("nor is an unknown API taken for the same one", cost(root, "plan") == "–" and cost(root, "default") == "–" and cost(root, "slow") == "$0.12", cost(root, "plan") .. " " .. cost(root, "default") .. " " .. cost(root, "slow"))
+	opus.native, astra.native = false, true
+	back.mixed = nil
+	local plan = ROLES.plan
+	ROLES.plan = "gpt-6.1-terra"
+	c.unread = nil
+	check("a selector that the catalogue does not resolve makes no claim", string.find(Fake.by_key(layer(), "role-plan").p.title, "cannot read", 1, true) == nil, Fake.by_key(layer(), "role-plan").p.title)
+	ROLES.plan = plan
+	root = layer2()
 	check("another that cannot read it either pays for the size as it is", cost(root, "default") == "$2.49" and cost(root, "plan") == "too small", cost(root, "default") .. " " .. cost(root, "plan"))
 end
 
@@ -175,7 +202,7 @@ do
 		and string.find(texts(layer2()), "after you answer", 1, true) ~= nil)
 	local _, _, act3, layer3 = roster_of(agent({ omp = false, program = "claude", omp_session = false, current_model = false, model_role = false, model_key = false }))
 	act3("bar-open", "4:run")
-	check("another program: the rings and nothing to switch", #Fake.by_class(layer3(), "qr-ring") == 1 and #Fake.by_class(layer3(), "cxp-row") == 0 and #Fake.by_class(layer3(), "cxp-level") == 0)
+	check("another program: the rings and nothing to switch", #Fake.by_class(layer3().c[1], "qr-ring") == 1 and #Fake.by_class(layer3(), "cxp-row") == 0 and #Fake.by_class(layer3(), "cxp-level") == 0)
 end
 
 T.done()

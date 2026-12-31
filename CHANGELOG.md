@@ -1,5 +1,19 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.2
+
+- After a switch of model, the context line no longer names a plan for an idle summary that the new model cannot read. A send already ignored that plan.
+- The **Model** panel shows **≤** only for a model that can read the summary. A model of the same provider on another API gets the full size, and is **too small** when that does not fit. It shows **–** when omp has not said which API a model uses.
+- The panel shows **–** when it cannot tell, for example in a session with OpenAI server summaries from two providers.
+- After `/clear`, Simul no longer uses a summary from before it.
+- A new pick for the next send always replaces the one before it, also when you switch the model in between.
+- Correction to 0.512.5: after a switch of model, a Snapcompact shows only the size that it left when omp's count before it is smaller than that. A larger count still shows, and is too low.
+- The notes on such a summary now say that omp sends what the summary replaced. That is not always every original turn: omp starts from an older summary if the model can read one.
+
+## Changes in 0.513.1
+
+- The **Model** and **Context** panels are sheets on a phone only. A narrow window on the Mac shows the panel over the context line again, also while the phone shows the same agents.
+
 ## Changes in 0.513.0
 
 - When you pick a role or an effort level in the **Model** panel, the panel closes and the context line shows the pick at once. Before, the panel stayed open with a spinner until omp had changed.

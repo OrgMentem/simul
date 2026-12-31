@@ -18,8 +18,10 @@ export type Compaction = {
 	id: string, method: string?, reason: string?, at: number,
 	before: number?, after: number?, goals: { string }, cover: number?, user_since: number, undo: string,
 	-- The one provider that can read an OpenAI summary, and whether the
-	-- session's model cannot: omp sends it the original turns instead.
+	-- session's model cannot: omp sends it what the summary replaced instead.
 	reader: string?, unread: boolean?,
+	-- An older summary is another provider's: a switch can go either way in size.
+	mixed: boolean?,
 }
 -- The feed's `restore`: what the last context restore did to the summary `from`.
 -- `refused` means snapcompact did not run and the full context stays restored.
@@ -49,7 +51,8 @@ end
 -- omp's count before a compaction, where it counted what the method replaced.
 -- omp refuses a Snapcompact that is not smaller than its source. A larger
 -- `after` means that `before` is the last model's count on an OpenAI summary
--- which the next model cannot read, so omp drew the original turns.
+-- which the next model cannot read, so omp drew what it replaced. (Such a
+-- count can also be larger than `after`; nothing in the entry tells then.)
 function Cold.before(method: string?, before: number?, after: number?): number?
 	return if method == "snapcompact" and before ~= nil and after ~= nil and after > before then nil else before
 end
@@ -74,6 +77,7 @@ function Cold.compaction(v: any): Compaction?
 		user_since = v.user_since, undo = v.undo,
 		reader = if type(v.reader) == "string" and v.reader ~= "" and #v.reader <= 256 then v.reader else nil,
 		unread = if v.unread == true then true else nil,
+		mixed = if v.mixed == true then true else nil,
 	}
 end
 
@@ -85,7 +89,7 @@ end
 function Cold.compaction_key(v: Compaction?): string
 	if v == nil then return "" end
 	return table.concat({ v.id, v.method or "", v.reason or "", tostring(v.at), tostring(v.before), tostring(v.after),
-		tostring(v.cover), tostring(v.user_since), v.undo, v.reader or "", tostring(v.unread), table.concat(v.goals, "\n") }, "\1")
+		tostring(v.cover), tostring(v.user_since), v.undo, v.reader or "", tostring(v.unread), tostring(v.mixed), table.concat(v.goals, "\n") }, "\1")
 end
 
 function Cold.restore(v: any): Restore?

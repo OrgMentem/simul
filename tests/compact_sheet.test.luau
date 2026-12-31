@@ -148,7 +148,7 @@ do
 	for _, mode in { "now", "send" } do
 		local shown = text(drawn(agent({ cache = { tone = "cold", ttl = 3600, deadline = NOW - 60 }, context_tokens = 623000, compaction = lost }), mode, true))
 		check(mode .. ": a summary that the model cannot read explains the size, and gives none of its own",
-			string.find(shown, "This model cannot read the last summary, so omp sends it the original turns", 1, true) ~= nil
+			string.find(shown, "This model cannot read the last summary, so omp sends what it replaced", 1, true) ~= nil
 				and string.find(shown, "omp summarised it", 1, true) == nil and string.find(shown, "623K", 1, true) ~= nil, shown)
 	end
 end

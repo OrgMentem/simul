@@ -881,10 +881,12 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local agent = if pane ~= nil then agent_of(roster, pane) else nil
 		local f = if agent ~= nil then facts(context(roster), agent) else nil
 		if pane == nil or way == nil or f == nil then return true end
+		-- The newest pick stands alone: a switch of model can make a summary
+		-- unread or read again, and must not bring an older one back.
+		s.plan[pane], s.choice[pane] = nil, nil
 		if f.summary == nil then
 			-- A cold card without the summary: the pick waits for the send
 			-- (V.hold); `default` is omp's own step, which needs no pick.
-			s.plan[pane] = nil
 			s.choice[pane] = if way ~= "default" and CHOICE[way] ~= nil then { way = way, session = agent.omp_session } else nil
 			return true
 		end
@@ -892,7 +894,6 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		-- A send still waiting for the judge gives way to the plan: its message
 		-- goes back to the field, to be sent with the plan.
 		if s.held[pane] ~= nil and s.held[pane].stage == "waiting" then V.cancel(roster, pane, "you picked a step") end
-		s.choice[pane] = nil
 		local plan = plan_for(f, way, (s.prices[pane] or {})[way])
 		plan.session = agent.omp_session
 		s.plan[pane] = plan
@@ -912,11 +913,13 @@ end
 -- The pick for the next send of the agent: a plan's way after the idle
 -- summary, else the way picked for a cold card without it (`none`, a method),
 -- else nil (omp's own step, or the recommendation). A plan for a summary the
--- card no longer has, or a pick made in another session, is not one.
+-- card no longer has or its model cannot read, or a pick made in another
+-- session, is not one.
 function V.choice(ui: any, agent: any): string?
 	local s = state(ui)
 	local plan = s.plan[agent.pane]
-	if not same_summary(plan, agent.omp_session, if agent.compaction then agent.compaction.id else nil) then plan = nil end
+	local summary = Cold.summary(agent.compaction)
+	if not same_summary(plan, agent.omp_session, if summary ~= nil then summary.id else nil) then plan = nil end
 	if plan == nil then
 		local pick = s.choice[agent.pane]
 		if pick ~= nil and pick.session == agent.omp_session then plan = pick end

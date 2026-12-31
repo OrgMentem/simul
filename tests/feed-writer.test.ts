@@ -5043,13 +5043,13 @@ echo '{"session":1,"tab":2,"block":21}'
 			emit("session_switch"); flush();
 			assert.equal(shownFeed().models["anthropic/small"].name, "A different catalog", "a new session can resolve the same id differently");
 			// The catalog goes before the last prompt cut when the document is over by less than it holds.
-			current = row("third", "N".repeat(200), prices);
+			current = { ...row("third", "N".repeat(200), prices), api: "openai-completions" };
 			ctx.model = { provider: "anthropic", id: "third" };
 			message("user", "Models prompt three");
 			watch();
 			flush();
 			const commandBytes = Buffer.byteLength(JSON.stringify(record(JSON.parse(read())).commands)) - 4;
-			assert.notEqual(record(JSON.parse(read())).models, null);
+			assert.equal(record(record(record(JSON.parse(read())).models)["anthropic/third"]).native, false, "a row says whether its API can read an OpenAI summary");
 			ctx.cwd = "x".repeat(61440 - Buffer.byteLength(read()) + commandBytes + 100);
 			emit("tool_execution_end");
 			flush();
@@ -5255,6 +5255,14 @@ echo '{"session":1,"tab":2,"block":21}'
 	assert.equal(readable({ provider: "openai-codex", id: "gpt", api: "openai-codex-responses" }), false, "and back");
 	assert.equal(readable(undefined), false, "no model known: no claim");
 	readable(before);
+	const opaque = (id: string, provider: string) => ({ ...remote, id, preserveData: { openaiRemoteCompaction: { provider, replacementHistory: [] } } });
+	const mixed = (...entries: Entry[]) => { resetCold([...pre, ...entries]); return record(coldFeed().compaction).mixed; };
+	assert.equal(mixed(opaque("m1", "openai-codex"), opaque("m2", "openai-codex")), false);
+	assert.equal(mixed(opaque("m3", "openai-codex"), opaque("m4", "openai")), true, "an older one of another provider");
+	assert.equal(mixed(opaque("m5", "openai-codex"), { ...remote, id: "m6" }, opaque("m7", "openai")), false, "a summary in text between them ends the older one");
+	resetCold([...pre, opaque("c1", "openai-codex"), { type: "reset_boundary", id: "cleared", parentId: "c1" }]);
+	assert.equal(coldFeed().compaction, null, "a /clear leaves no compaction behind");
+	assert.equal(mixed(opaque("c2", "openai-codex"), { type: "reset_boundary", id: "cleared2", parentId: "c2" }, opaque("c3", "openai")), false, "nor an older one");
 	console.log("ok   writer: a compaction names the only provider that can read it, and whether the model can");
 	// Legacy reason inference, missing fields, empty token sets and recent-window bounds.
 	resetCold([{ type: "message", id: "plain", timestamp: new Date().toISOString(), message: { role: "user", content: "hello" } },

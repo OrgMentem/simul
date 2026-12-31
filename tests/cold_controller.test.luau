@@ -101,6 +101,16 @@ do
 	V.act(roster7, "cold-pick", "7:snap", function() end)
 	agent7.omp_session, agent7.compaction = "another", nil
 	check("nor is a plan for another session's summary", V.choice(roster7.ui, agent7) == nil, V.choice(roster7.ui, agent7))
+	local roster8, agent8 = make()
+	V.act(roster8, "cold-pick", "7:full", function() end)
+	local planned = V.choice(roster8.ui, agent8)
+	agent8.compaction = table.clone(agent8.compaction)
+	agent8.compaction.unread = true
+	check("nor is a plan for a summary that the model cannot read", planned == "full" and V.choice(roster8.ui, agent8) == nil, V.choice(roster8.ui, agent8))
+	V.act(roster8, "cold-pick", "7:none", function() end)
+	agent8.compaction = table.clone(agent8.compaction)
+	agent8.compaction.unread = nil
+	check("a newer pick replaces the plan for good, also when the summary is read again", V.choice(roster8.ui, agent8) ~= "full", V.choice(roster8.ui, agent8))
 	local _, _, calls5, roster5, agent5, advance5 = picked("snapcompact")
 	local sent5 = {}
 	V.hold(roster5, agent5, "Go on.", function(text) table.insert(sent5, text) end, function(text) table.insert(calls5, text) end)

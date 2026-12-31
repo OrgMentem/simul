@@ -42,11 +42,26 @@
 }
 
 /* The mark is the S of the logo, so the theme's own "Simul" beside it says
-   the name twice. The header shows the logo from this width up; the title of
-   the page still slides into the place of the name as you scroll. */
+   the name twice. The theme shows its logo from this width up: hide the name.
+   Below it, the theme shows the name alone: draw the logo in its place, and
+   keep the text for screen readers. In both, the title of the page still
+   slides into that place as you scroll. */
 @media screen and (min-width: 76.25em) {
   .md-header__title .md-header__topic:first-child {
     visibility: hidden;
+  }
+}
+
+@media screen and (max-width: 76.2344em) {
+  .md-header__title .md-header__topic:first-child .md-ellipsis {
+    width: 3.96rem;
+    background: url("../assets/logo/lockup.svg") left center / auto 1.2rem no-repeat;
+    text-indent: 100%;
+    text-overflow: clip;
+  }
+
+  [data-md-color-scheme="slate"] .md-header__title .md-header__topic:first-child .md-ellipsis {
+    background-image: url("../assets/logo/lockup-dark.svg");
   }
 }
 

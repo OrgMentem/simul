@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.515.1
+
+- When a turn ends and its open card moves to another lane, the card opens at your newest message. Before, a scroll up while the agent worked could leave the card at an older one. If you scrolled to an older turn in the last minute, the card still stays there.
+- A phone that comes back shows the open card at your newest message. Before, it showed one of the oldest turns that the card had loaded. The older turns stand above, as always.
+- With the card open on the Mac and the phone, a different width no longer makes Simul save a place that you did not scroll to. Each device keeps its own scroll position.
+- In a turn that runs, the key for your turn before goes to the start of that turn first.
+
 ## Changes in 0.515.0
 
 - **Idle** now shows the card you put down last first. Cards with a warm cache still come before the others. Within each group, the later of two times counts: when the agent went idle, and when you dismissed or snoozed it. A crew uses the latest time of its members.

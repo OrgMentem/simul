@@ -334,8 +334,8 @@ function simul.count(agents: { Agent }): Counts
 end
 
 -- One stored spell: known keys of the right type, else nil. `held` is read
--- one level deep only.
-local function read_spell(entry: any, nested: boolean): Spell?
+-- `depth` levels deep: an exit holds an idle spell, which can hold another.
+local function read_spell(entry: any, depth: number): Spell?
 	if type(entry) ~= "table" or type(entry.state) ~= "string" or type(entry.at) ~= "number" then
 		return nil
 	end
@@ -375,7 +375,7 @@ local function read_spell(entry: any, nested: boolean): Spell?
 		session = if type(entry.session) == "string" then entry.session else nil,
 		guess = if type(entry.guess) == "string" then entry.guess else nil,
 		program = if type(entry.program) == "string" then entry.program else nil,
-		held = if nested then nil else read_spell(entry.held, true),
+		held = if depth == 0 then nil else read_spell(entry.held, depth - 1),
 		request_dismissed = if type(entry.request_dismissed) == "number" then entry.request_dismissed else nil,
 		request_read = if type(entry.request_read) == "number" then entry.request_read else nil,
 	}
@@ -389,7 +389,7 @@ function simul.since(raw: any): Since
 		return out
 	end
 	for key, entry in raw do
-		local spell = if type(key) == "string" then read_spell(entry, false) else nil
+		local spell = if type(key) == "string" then read_spell(entry, 2) else nil
 		if spell ~= nil then
 			out[key] = spell
 		end
@@ -752,17 +752,10 @@ function simul.track(
 			local held: Spell? = nil
 			local at = now
 			if row.state == "exited" and entry ~= nil and entry.state == "idle" then
-				if entry.held ~= nil then
-					-- Still not known to be this pane's: the first exit counts,
-					-- so a short second one does not bring it back unproven.
-					held = unheld(entry)
-					at = entry.from_at or now
-				else
-					held = table.clone(entry)
-				end
+				held = table.clone(entry)
 			elseif row.state == "idle" and entry ~= nil and entry.state == "exited" and entry.held ~= nil
 				and session == nil and entry.held.session ~= nil then
-				local spell = entry.held :: Spell
+				local spell = if entry.held.held ~= nil then unheld(entry.held) else entry.held :: Spell
 				if spell.from == "working" or spell.from == "waiting_input" or spell.alerted or spell.turn or spell.dismissed then
 					held = spell
 				end

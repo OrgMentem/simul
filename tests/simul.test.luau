@@ -387,6 +387,16 @@ do
 	-- The daemon restarts once more before the session is known.
 	local again = step(step(early, 9603, { state = "exited" }), 9605, {})
 	check("a second exit neither brings it back unproven nor loses it", again.from == "exited" and step(again, 9612, { omp_session = "a" }).at == 900)
+	local far = step(step(early, 9603, { state = "exited" }), 9900, {})
+	check("nor does a long second exit", far.from == "exited" and far.at == 9900 and step(far, 9912, { omp_session = "a" }).at == 900)
+	-- What you did on the card before a second exit is the card's, whichever
+	-- session the pane then turns out to run.
+	local marked = simul.mark_read(simul.dismiss({ ["1"] = early }, 1, nil, nil, true), 1, early.at)["1"]
+	marked = step(step(marked, 9603, { state = "exited" }), 9605, {})
+	check("a second exit keeps the snooze and the read", marked.snoozed == true and marked.read == true and marked.at == early.at)
+	check("also for another session", step(marked, 9612, { omp_session = "b", turn_at = 850 }).snoozed == true)
+	local own = step(marked, 9612, { omp_session = "a", turn_at = 899 })
+	check("and for its own", own.snoozed == true and own.read == true and own.at == 900)
 	local plain: simul.Spell = { state = "idle", at = 900, seen = 1000, session = "a", program = "omp" }
 	local alerted = boot(plain, { alert = true })
 	check("a spell with no turn is not held, and an alert shows", alerted.held == nil and simul.spell_alert(alerted, true))
@@ -494,7 +504,8 @@ do
 	check("a wake during the exit comes back too", woke["10"].dismissed == nil and woke["10"].snoozed == nil and simul.needs_you(card(10, woke["10"])))
 	local snoozed = simul.since(simul.dismiss(held, 10, nil, nil, true))["10"]
 	check("a poll that reads the stored state again sees the held spell's snooze", simul.acted(snoozed).snoozed == true and simul.acted(snoozed).at == 900 and simul.acted(back10["10"]) == back10["10"])
-	check("since reads alerted and held back", simul.since({ ["1"] = { state = "exited", at = 1, alerted = true, held = { state = "idle", at = 0, held = { state = "idle", at = 0 } } } })["1"].held.held == nil)
+	local deep = simul.since({ ["1"] = { state = "exited", at = 1, held = { state = "idle", at = 0, held = { state = "idle", at = 0, held = { state = "idle", at = 0 } } } } })["1"] :: any
+	check("since reads held back, two levels at most", deep.held.held ~= nil and deep.held.held.held == nil)
 	-- A cancelled ask aborts omp's turn: the wait ends in idle with no work
 	-- between. The card stays in the queue at once, not after Tern's alert.
 	local waiting = simul.track({}, { { pane = 11, state = "waiting_input" } }, 1000)

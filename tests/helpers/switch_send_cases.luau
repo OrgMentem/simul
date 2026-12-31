@@ -217,6 +217,24 @@ function Cases.run(R)
 	later(16000)
 	check("a message that stays on its way refuses the pick, with no key", count(second, "model-cycle") == 0 and string.find(second.ui.role_refused.text, "still on its way", 1, true) ~= nil)
 
+	r = start()
+	send(r)
+	RoleSwitch.LEAVING_S = 0
+	R.perform(second, "role-switch", PANE .. ":default")
+	check("a block that closed holds no later pick up", count(second, "model-cycle") == 1)
+	RoleSwitch.LEAVING_S = 60
+	later(16000)
+
+	r = start()
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	draft(r).buf.text = "/new"
+	R.adopt(r, list(SONNET, "default"), os.time())
+	later(300)
+	for _ = 1, 4 do H.clock += 1100; R.stopped(r) end
+	check("a waiting text that you change into a command waits for a new Send", count(r, "send") == 0 and draft(r).after_switch == nil and draft(r).buf.text == "/new"
+		and string.find(draft(r).detail, "command now", 1, true) ~= nil, draft(r).detail)
+
 	-- The waiting text becomes a shell command: it needs a Send of its own.
 	r = start()
 	R.perform(r, "role-switch", PANE .. ":default")

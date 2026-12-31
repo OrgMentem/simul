@@ -133,8 +133,10 @@ local running: { [number]: { next: (() -> ())? } } = {}
 local ahead: { [number]: Ahead } = {}
 -- The draft of the last message to each pane, from any Simul block. While it is
 -- `sending`, no key goes: the window types a key before a message that it takes
--- in the same pass, and the message would go to another model.
-local leaving: { [number]: any } = {}
+-- in the same pass, and the message would go to another model. For
+-- LEAVING_S: a block that closed never reads what became of its message.
+RoleSwitch.LEAVING_S = 60
+local leaving: { [number]: { draft: any, at: number } } = {}
 -- The panes whose switch waits for its omp to come back, and what the
 -- answers to their `wake-omp` records run, by record id.
 local waking: { [number]: boolean } = {}
@@ -146,7 +148,12 @@ function RoleSwitch.waking(pane: number): boolean
 end
 
 function RoleSwitch.sent(pane: number, draft: any)
-	leaving[pane] = draft
+	leaving[pane] = if draft ~= nil then { draft = draft, at = os.time() } else nil :: any
+end
+
+local function on_its_way(pane: number): boolean
+	local last = leaving[pane]
+	return last ~= nil and last.draft.state == "sending" and os.time() - last.at < RoleSwitch.LEAVING_S
 end
 
 -- Whether a switch of `pane` is on its way.
@@ -297,7 +304,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		return true
 	end
 	local function step()
-		if pressed + leveled == 0 and leaving[pane] ~= nil and leaving[pane].state == "sending" then
+		if pressed + leveled == 0 and on_its_way(pane) then
 			if deps.now() - began > RoleSwitch.STEP_S then return stop(what .. "your last message is still on its way") end
 			return deps.after(100, step)
 		end

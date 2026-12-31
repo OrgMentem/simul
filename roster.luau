@@ -5870,6 +5870,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
 	if composer and C.is_command(wanted) then
+		-- You pressed Send for a message, and changed it while it waited for a
+		-- switch: a command needs a Send of its own.
+		if waited and draft.after_switch ~= nil then
+			Reply.release(draft)
+			draft.state, draft.detail, draft.failed_at = "failed", "Not sent: it is a command now. Send it again", os.time()
+			save_now(roster)
+			return
+		end
 		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent) and Model.has_composer(agent))
 		if verdict == "refuse" then
 			-- A held command edited into one omp refuses: its wait ends.

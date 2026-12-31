@@ -135,7 +135,7 @@ else
 		repo=$(jq -er .repo .tern-release.json) && commit=$(jq -er .commit .tern-release.json) || fail '.tern-release.json names no repo and commit'
 		printf 'Running the quick public tests.\n'
 		# A clone reads the commit alone: no export-ignore of the source checkout, no file of its working tree.
-		git clone -q --shared --no-checkout -- "$repo" "$lab_root/source" && git -C "$lab_root/source" checkout -q --detach "$commit" ||
+		git clone -q --shared --no-checkout -c core.autocrlf=false -c core.attributesFile=/dev/null -- "$repo" "$lab_root/source" && git -C "$lab_root/source" checkout -q --detach "$commit" ||
 			fail "cannot export $commit"
 		rm -rf -- "$lab_root/source/.git"
 		: >"$lab_root/quick.flaky"

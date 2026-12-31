@@ -34,6 +34,7 @@ printf '#!/bin/sh\ncat "%s"\n' "$tmp/omp-version" >"$tmp/bin/omp"
 printf '#!/bin/sh\n' >"$tmp/bin/luau"
 chmod +x "$tmp/bin"/*
 export PATH=$tmp/bin:$PATH
+git config --global core.autocrlf true # HOME is the test's: the gate reads the bytes of the commit
 echo omp/1 >"$tmp/omp-version"
 : >"$tmp/fails-alone"
 
@@ -57,6 +58,7 @@ echo 'tests/run.sh export-ignore' >"$source/.git/info/attributes" # changes noth
 cat >"$source/tests/run.sh" <<S
 #!/bin/sh
 echo "\$*" >>'$tmp/quick'
+! grep -q "\$(printf '\\r')" tests/run.sh || exit 1
 echo 'ok tests/fine.test.sh (0 s)'
 [ ! -s '$tmp/quick-flaky' ] || cat '$tmp/quick-flaky' >>"\$3"
 [ ! -e '$tmp/quick-fails' ] || { echo 'FAIL tests/client_size.test.sh'; exit 1; }

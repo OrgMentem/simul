@@ -6000,6 +6000,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			kept()
 			return
 		end
+		-- (What omp gets, with a note of a move; a long one leaves the record for a file.)
+		local goes = if answer == nil and code == nil and (literal or not C.is_command(wanted)) and record.payload ~= nil then record.payload.text else nil
 		if not append(roster, record, nil, after_stop) then
 			Reply.move_ack(record.id, "not_sent")
 			rollback()
@@ -6009,10 +6011,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			save_now(roster)
 			return
 		end
-		-- (What omp gets, with a note of a move.)
-		if answer == nil and code == nil and (literal or not C.is_command(wanted)) and record.payload ~= nil then
-			require("./lib/v_history").expect(ui, pane, record.id, record.payload.text)
-		end
+		require("./lib/v_history").expect(ui, agent, record.id, goes)
 		-- A menu's command sent beside a hold leaves that hold in place.
 		if prompt == nil then
 			Reply.release(draft)

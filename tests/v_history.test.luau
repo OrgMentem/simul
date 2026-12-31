@@ -2628,7 +2628,7 @@ do
 	local queued = counted(reading())
 	V.sent(queued.ui, 7)
 	for n, text in { " And now the docs.\n", "Never taken.", "First this.", "Then that.", "One more.", "Continue.", "Continue.", string.rep("long ", 900) } do
-		V.expect(queued.ui, 7, "s" .. n, text)
+		V.expect(queued.ui, queued.agent, "s" .. n, text)
 	end
 	queued.draw()
 	queued.settle()
@@ -2642,7 +2642,7 @@ do
 	check("also two that omp joined", queued.ui.history.cards[7].away)
 	told(queued, { prompt = "Continue.\n\nContinue.", started = NOW - 9, text = "Done." })
 	check("also the same one twice", queued.ui.history.cards[7].away)
-	V.expect(queued.ui, 7, "s9", "Short.")
+	V.expect(queued.ui, queued.agent, "s9", "Short.")
 	told(queued, { prompt = string.sub("Short.\n\n" .. string.rep("long ", 900), 1, 1990) .. "…", started = NOW - 7, text = "Done." })
 	check("also when the card has the start of a long one", queued.ui.history.cards[7].away)
 	told(queued, { prompt = "One more.\n\nAnd this from the pane.", started = NOW - 1, text = "Done." })
@@ -2650,7 +2650,7 @@ do
 	-- What became of a send. (`between`: before the card opens at an older turn.)
 	local function send_then(between, prompt)
 		local one = counted(reading())
-		V.expect(one.ui, 7, "a1", "And now the docs.")
+		V.expect(one.ui, one.agent, "a1", "And now the docs.")
 		one = between(one) or one
 		one.draw()
 		one.settle()
@@ -2667,6 +2667,11 @@ do
 		return two
 	end))
 	check("a send that failed is none", not send_then(function(one) V.acked(one.ui, "a1", "failed") end))
+	check("nor one to another session", not send_then(function(one)
+		one.ui.history.sends[1].session = "s0"
+	end))
+	check("one that may have arrived is", send_then(function(one) V.acked(one.ui, "a1", "unconfirmed") end))
+	check("for ten minutes", not send_then(function(one) V.acked(one.ui, "a1", "unconfirmed"); clock += 601000 end))
 	check("one that only waits is", send_then(function(one) V.acked(one.ui, "a1", "queued") end))
 	check("one that just arrived is", send_then(function(one) V.acked(one.ui, "a1", "sent") end))
 	check("one that arrived long ago is none", not send_then(function(one) V.acked(one.ui, "a1", "sent"); clock += 90000 end))
@@ -2727,6 +2732,16 @@ do
 	theirs.live.answers, theirs.live.answers_at = { { question = "Which?", answer = "The first" } }, NOW - 1
 	theirs.draw()
 	check("so does the first answer in another agent's turn", not theirs.ui.history.cards[7].away and not theirs.ui.history.cards[7].began)
+	-- The card sees that turn only with the answer in it.
+	local at_once = counted(reading())
+	at_once.act("hist-to", "7:10")
+	at_once.scroll(1100, 4000)
+	at_once.scroll(1300, 4000)
+	at_once.live, at_once.source = table.clone(irc), woken.source
+	at_once.live.answers, at_once.live.answers_at = { { question = "Which?", answer = "The first" } }, NOW - 1
+	running(at_once, true)
+	at_once.draw()
+	check("also when the card never had that turn without it", not at_once.ui.history.cards[7].away and not at_once.ui.history.cards[7].began)
 	-- The feed leaves the answers out for one draw.
 	local left_out = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG, answers = { { question = "Which?", answer = "The first" } }, answers_at = NOW - 30 }))
 	running(left_out, true)

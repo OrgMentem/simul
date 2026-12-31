@@ -30,6 +30,9 @@ function Cases.run(R)
 	list.at = os.time()
 	R.adopt(roster, list, os.time())
 	local pane = 101
+	for _, agent in roster.list.agents do
+		if agent.pane == pane then agent.omp_session = "s1" end
+	end
 	roster.ui.view, roster.ui.open, roster.ui.editing = "agents", pane, pane
 
 	local lines = {}
@@ -55,6 +58,8 @@ function Cases.run(R)
 	check("its text is beside the outbox", note ~= nil and record.payload.text == nil and note.field == "text")
 	local full = H.files[note.path]
 	check("the file holds the whole message", full == "<attachment>\n" .. prompt .. "\n</attachment>", string.sub(full or "", 1, 40))
+	local sends = roster.ui.history.sends
+	check("the card knows its message by the start", #sends == 1 and sends[1].id == record.id and string.sub(sends[1].text, 1, 20) == string.sub(full, 1, 20) and #sends[1].text < 2100, #sends)
 	check("the stored outbox stays small", #H.tern.json.encode(H.values[C.out_key(H.cx.pane)]) <= C.LIMIT.out_bytes)
 	local loaded = Spill.load(record, function(path, max) return H.tern.fs.read(path, max) end, H.tern.plugin.data)
 	check("the window reads it back", loaded ~= nil and loaded.payload.text == full)
@@ -62,6 +67,7 @@ function Cases.run(R)
 	-- The same paste sent again goes at once, as the same typed text does.
 	R.absorb(roster, record.id, { status = "sent", gen = "window", at = os.time(), dispatch = { draft = record.id } })
 	check("the field empties once omp has it", draft.buf.text == "", draft.buf.text)
+	check("and the card forgets that message soon after", sends[1].till ~= nil)
 	roster.ui.open, roster.ui.editing = pane, pane
 	H.block.key(roster, { name = "paste", text = prompt }, H.cx)
 	H.block.event(roster, { ev = "action", act = "paste-mode", value = "r" .. pane .. "|p1:wrapped" }, H.cx)

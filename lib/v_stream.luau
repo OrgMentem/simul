@@ -65,7 +65,7 @@ function Stream.toggle(ui: C.Ui, value: string?)
 	local history = (ui :: any).history
 	local st = if history ~= nil then history.cards[tonumber(pane)] else nil
 	if st ~= nil and st.asks and st.opener ~= nil and string.sub(id, 1, 1) ~= "q" then
-		st.grew = if st.began then "under" else "over"
+		require("./v_history").grow(st, if st.began then "under" else "over")
 		st.back = nil
 	end
 end

@@ -58,6 +58,11 @@ type Shown = { at: number?, msg: string?, id: string?, agent: C.Agent, detail: C
 -- A tap keeps this page of targets. The new snap point measures the text
 -- for tracking the reader, not for moving buttons under the pointer.
 type Strip = { first: number, last: number, heights: { [number]: number }, height: number?, padded: boolean }
+-- What the last report of one client told, as `St` holds it for the client you scroll.
+type View = {
+	rest: number?, at_end: number?, content: number?, wide: number?, high: number?,
+	top: number?, from_end: number?, reported: number?, grew: string?,
+}
 
 export type St = {
 	-- What the last render knew: your turns before the newest one; the newest one,
@@ -90,7 +95,8 @@ export type St = {
 	-- sides as you come near them (`upto` nil: to the end). `waits`: some are on
 	-- their way; `room`: down to this one, with a line of room for them.
 	first: number, upto: number?, waits: boolean, room: number?, more: boolean?, joined: boolean?,
-	back: { first: number, height: number }?, -- the text before the last backward join; same first: trimmed back to it
+	-- The text before the last backward join; same first: trimmed back to it. `heights`: on the other clients.
+	back: { first: number, height: number?, heights: { [number]: number? } }?,
 	opener: number?, -- estimated height of what the newest turn has over its place of rest: the original prompt above your answers, or the work above a question
 	top: number?, high: number?, -- how far the text's start is over its box, as it last came to rest, and how high that is
 	older: boolean?, -- the last report showed a move toward older turns
@@ -110,8 +116,15 @@ export type St = {
 	marked: { turn: number, top: number, bottom: number }?, -- the reading mark and its interval in the text
 	strip: Strip?, -- positions held across taps on this page
 	padded: boolean?, -- the newest reply keeps its old viewport of space for this box
+	client: number?, views: { [number]: View }, -- the connection whose reports these are; what the other ones told of this box
+	placed: number?, -- when Simul last scrolled this box
+	greeted: { [number]: boolean }, -- the connections that came later and got a line down (`V.greet`)
+	settled: boolean?, -- older turns stand over the place that the text began at, and can give way to it
+	topped: { [number]: boolean }?, -- the clients whose box is back at the very top of its text, until each scrolls (0: any)
 	off: boolean?, free: boolean?, -- the box is not at its end; it lets go of it
 	away: boolean, touched: boolean?,
+	scrolled: number?, -- when you last scrolled or stepped in the card
+	works: boolean?, -- its agent worked, at the last draw
 	list: boolean, opened: boolean?, listed: boolean?, closed: number?, around: number?, -- the list; it just came; it told `at`; when a press beside it closed it; the turn it is drawn around
 	-- A rewind: the place of its cut; where it opens, and whether that may be out
 	-- of view; it was opened at rest; its cut went to another turn; it was made.
@@ -211,6 +224,11 @@ V.ROWS = 60
 -- How long a card keeps your place after you left it; then it opens at rest.
 V.KEEP_S = 600
 local function fresh(read: number?): boolean return read ~= nil and os.time() - read < V.KEEP_S end
+-- A turn that ends in the open card leaves you where you read only when you scrolled
+-- this short a time ago.
+local READING_MS = 60000
+-- How long a client can take to tell of a scroll that Simul asked for.
+local PLACED_MS = 5000
 
 -- The state of a roster's cards. A crew member draws from a copy of the ctx,
 -- whose `ui_root` is the roster's own.
@@ -222,7 +240,8 @@ local function fresh(read: number?): boolean return read ~= nil and os.time() - 
 -- `doubt`: that was another height than `line`; `loaded`: they came from a save,
 -- and no card was drawn since; `sends`: `V.expect`, oldest first.
 type Send = { id: string, session: string, text: string, till: number? }
-type Store = { sends: { Send }, cards: { [number]: St }, shown: number?, renders: number, kept: { [number]: number }, drew: boolean?, body: any, out: boolean?, spots: { [number]: Spot }, line: number?, near: number?, doubt: boolean?, loaded: boolean? }
+-- `conns`: the connections of the last look (lib/return_key.luau `seen`).
+type Store = { conns: { [number]: boolean }?, sends: { Send }, cards: { [number]: St }, shown: number?, renders: number, kept: { [number]: number }, drew: boolean?, body: any, out: boolean?, spots: { [number]: Spot }, line: number?, near: number?, doubt: boolean?, loaded: boolean? }
 local function store(ui: any): Store
 	local all = ui.history
 	if all == nil then
@@ -442,7 +461,7 @@ function V.new(): St
 	return {
 		known = false, n = 1, opened_at = ms(), old = {}, side = {}, over = {}, open = {}, reads = {}, wants = {}, folded = 0,
 		gen = 0, asks = false, runs = false, pin = false, wants_pin = false, began = false, from = 0, first = 0,
-		waits = false, dir = 0, begun = 0, away = false, list = false, sizes = {}, size = 0, read = os.time(),
+		waits = false, dir = 0, begun = 0, away = false, list = false, sizes = {}, size = 0, read = os.time(), views = {}, greeted = {},
 	} :: any
 end
 
@@ -533,6 +552,18 @@ local function away_at(st: St, at: number): boolean
 	return at < total or (at == total and (st.runs or st.opener ~= nil))
 end
 
+-- What the next report of each client tells of its height: a change over or under
+-- what you read.
+local function grow(st: St, how: string)
+	st.grew = how
+	for _, view in st.views do
+		-- (After both, its height tells nothing.)
+		if view.grew ~= nil and view.grew ~= how then view.content = nil end
+		view.grew = how
+	end
+end
+V.grow = grow
+
 -- A new box, whose text begins at turn `at` (nil: at rest).
 local function renew(st: St, at: number?, prompt: boolean?)
 	local total = total_of(st)
@@ -550,6 +581,7 @@ local function renew(st: St, at: number?, prompt: boolean?)
 	st.first, st.upto = math.ceil(st.from), if at == nil or at >= total then nil else math.floor(at) + SOON + 0.5
 	st.waits, st.room, st.more, st.joined, st.top, st.at_end, st.content, st.grew, st.off, st.free = false, nil, nil, nil, nil, nil, nil, nil, nil, nil
 	st.list, st.listed, st.touched, st.held, st.land = false, nil, nil, nil, nil
+	st.client, st.views, st.greeted, st.placed, st.topped = nil, {}, {}, nil, nil
 	st.over, st.stays = {}, nil
 	-- (The new box starts at its top again.)
 	local goal = st.goal
@@ -562,7 +594,13 @@ local function anew(st: St)
 	local prompt = st.at_prompt and st.from == total_of(st)
 	if st.cut ~= nil then renew(st, number_of(st, (split(st.cut))), prompt)
 	elseif not st.began and not st.away then renew(st, nil)
-	else renew(st, if st.at ~= nil and not st.listed then st.at else math.floor((current(st))), prompt) end
+	elseif st.at ~= nil and not st.listed then renew(st, st.at, prompt)
+	else
+		-- You scrolled by hand. In the newest turn that is no turn to begin at: it
+		-- rests, or goes back to the place that still counts (`move`).
+		local g = math.floor((current(st)))
+		renew(st, if g < total_of(st) then g else nil, prompt)
+	end
 end
 
 -- Reading ----------------------------------------------------------------------------------
@@ -871,6 +909,15 @@ end
 -- visible lines take up space on the scrollbar.
 local function turn_height(count: number, bytes: number): number
 	return 40 + count * 40 + bytes / 52 * LINE
+end
+
+-- What omp wrote between its steps so far, in bytes.
+local function item_bytes(stream: C.Stream?): number
+	local bytes = 0
+	for _, item in if stream ~= nil then stream.items else {} do
+		if item.k == "text" then bytes += #(item.text or "") end
+	end
+	return bytes
 end
 
 type Draw = { ctx: C.ViewCtx, st: St, agent: C.Agent, turn: Turn, words: (number?) -> string, size: number, hidden: number }
@@ -1566,7 +1613,7 @@ local function turned(st: St, total: number, prompt: string?, all: Store)
 		if st.first == had or total < had then
 			st.first, st.joined = total, nil
 		else
-			st.grew = "over"
+			grow(st, "over")
 		end
 	elseif comes then
 		-- The turns before join over what the card shows, which stays.
@@ -1581,6 +1628,7 @@ local function turned(st: St, total: number, prompt: string?, all: Store)
 		renew(st, nil)
 	elseif total > had then
 		st.rest = nil -- you read an old turn: your place stays
+		for _, view in st.views do view.rest = nil end
 	end
 end
 
@@ -1875,6 +1923,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	if was ~= nil and was.over and sides and not History.same(was.at, was.msg, st.own_at, st.own_msg, was.id, st.own_id) then table.insert(st.over, was) end
 	-- (Without its whole reply it is drawn from the session.)
 	st.last = { at = st.own_at, msg = st.own_msg, id = st.own_id, agent = agent, detail = detail, over = agent.state == "idle" and detail ~= nil and detail.text ~= nil }
+	st.works = agent.state == "working"
 	-- At rest a long reply and a question open at their start, and so does a turn
 	-- that others wrote after; a turn that runs, and a short one, keep to their end.
 	st.wants_pin = not asks and not sides and (st.runs or not (long or top))
@@ -1955,11 +2004,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 			local kids: { any } = if opener ~= nil then opener.c else {}
 			local before = own_nodes(ctx, st, agent, table.move(nodes, 1, last, 1, {}), st.n, false)
 			table.move(before, 1, #before, #kids + 1, kids)
-			local bytes = 0
-			for _, item in ((detail :: C.Detail).stream :: C.Stream).items do
-				if item.k == "text" then bytes += #(item.text or "") end
-			end
-			st.opener = turn_height(#kids, bytes)
+			st.opener = turn_height(#kids, item_bytes((detail :: C.Detail).stream))
 			if st.cut == nil then
 				local hold = U.div("ar-hist-hold is-rest", { U.div("ar-hist-dock", { turn_pill(st, pane, total, total - 1) }, "d") }, "hr")
 				if typing(ctx) then keep({ hold }) end
@@ -2011,12 +2056,32 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 		end
 		table.insert(list, U.div("ar-hist-old" .. (if b < ends then " is-mid" else ""), turns, key))
 	end
+	-- The turns over the place that the text begins at. A client that shows this box
+	-- later (an iPhone that comes back) draws it at its top, and no scroll that went
+	-- out before reaches it. So there they take no room until the text has moved
+	-- (history.css `is-before`): it shows that place too. `V.greet` moves it, by the
+	-- line under them. (On the way to a place they do: the scroll counts lines from
+	-- the top. So they do for a box that is back at the very top.)
+	st.settled = false
+	local function join(b: number)
+		local drawn = #out
+		part(out, st.first, b, "join")
+		if #out == drawn then return end
+		out[#out].p.class ..= " is-before"
+		if st.goal ~= nil or st.topped then
+			child.p.class ..= " is-aiming"
+			return
+		end
+		st.settled = true
+		table.insert(out, U.div("ar-hist-room", nil, "step"))
+		table.insert(out, U.div("ar-hist-gate", { U.div("", nil, "i") }, "gate"))
+	end
 	-- Your newest turn, with the note of what came since. The messages of that
 	-- are in it, up to omp's newest reply: there the note ends.
 	local lead: any, replies: { any } = nil, {}
 	if sides then lead, replies = since(ctx, st, agent, nodes) end
 	local function mine(list: { any }, whole: boolean)
-		local height = turn_height(#nodes, if detail ~= nil then #(detail.text or "") else 0)
+		local height = turn_height(#nodes, if detail == nil then 0 elseif st.runs then item_bytes(detail.stream) else #(detail.text or ""))
 		if from == total or padded then height = math.max(height, st.high or 0) end
 		st.sizes[total] = height + (if opener ~= nil then st.opener or 0 else 0)
 		if asks then
@@ -2043,13 +2108,13 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	if from > total then
 		-- It began at what came since.
 		if joined then
-			part(out, st.first, ends, "join")
+			join(ends)
 			mine(out, false)
 		end
 		start()
 		table.insert(began, lead)
 	elseif from == total then
-		if joined or opener ~= nil then part(out, st.first, ends, "join") end
+		if joined or opener ~= nil then join(ends) end
 		start()
 		if at_prompt and opener ~= nil then
 			table.insert(began, U.div("ar-hist-old", { opener }, "opener"))
@@ -2057,7 +2122,7 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 		end
 		mine(began, true)
 	else
-		if joined then part(out, st.first, from - 0.5, "join") end
+		if joined then join(from - 0.5) end
 		start()
 		part(began, from, to, "old")
 		if to == ends then mine(if padded then out else began, true) end
@@ -2470,7 +2535,15 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		local memory = (ctx :: any).scroll_memory
 		if st ~= nil and here and fresh(st.read) and not (memory ~= nil and memory.replaced) then
 			-- It comes back from its kept box, where you left it.
-			st.arrow = nil
+			st.arrow, st.topped = nil, nil
+			-- (A client that left holds nothing open.)
+			local topped: { [number]: boolean } = {}
+			local function at_top(conn: number?, top: number?)
+				if top ~= nil and top < 1 and (conn == nil or all.conns == nil or all.conns[conn]) then topped[conn or 0] = true end
+			end
+			at_top(st.client, st.top)
+			for conn, view in st.views do at_top(conn, view.top) end
+			if next(topped) ~= nil then st.topped = topped end
 			st.waits, st.room, st.more, st.dir, st.list, st.listed = false, nil, nil, 0, false, nil
 		else
 			-- Another turn took over the kept box: that is a new one too.
@@ -2488,6 +2561,11 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 			renew(st, nil)
 			if held.all then st.held, held.still = held, false end
 		elseif all.out and st.cut == nil and not fresh(st.read) then
+			st.goal, all.spots[agent.pane] = nil, nil
+			renew(st, nil)
+		elseif st.cut == nil and st.path ~= path and st.works and agent.state ~= "working"
+			and (st.scrolled == nil or ms() - st.scrolled >= READING_MS) then
+			-- The turn ended, and its card went to another lane.
 			st.goal, all.spots[agent.pane] = nil, nil
 			renew(st, nil)
 		else
@@ -2687,7 +2765,7 @@ function V.after(h: Hands, path: string?, body: any)
 		end
 	end
 	if st.land then
-		st.land = false
+		st.land, st.placed = false, ms()
 		-- Only this box scrolls. Its sole snap point is the start of the
 		-- chosen turn. A reveal would also snap the lane around it.
 		h.frame({ { "scroll", path .. "." .. (st.box :: string) .. ".inner", "start" } })
@@ -2710,12 +2788,13 @@ function V.after(h: Hands, path: string?, body: any)
 		elseif goal.lines ~= nil and goal.drawn and not reading then
 			local lines = math.clamp(goal.lines, -MOST, MOST)
 			goal.lines, goal.sent, goal.till = nil, lines, ms() + REPORT_MS
+			st.placed = ms()
 			if lines ~= 0 then
 				-- Tern has no op for an offset. Lines in one frame add up to one scroll.
 				h.frame(table.create(math.abs(lines), { "scroll", path .. "." .. (st.box :: string) .. ".inner", if lines > 0 then "line-down" else "line-up" }))
 				if goal.asks ~= nil then goal.till = ms() + ask_wait(goal) end
 			else
-				st.goal, goal, st.joined, st.stays = nil, nil, nil, table.clone(goal.spot)
+				st.goal, goal, st.joined, st.stays, st.topped = nil, nil, nil, table.clone(goal.spot), { [0] = true }
 			end
 		end
 		-- (What it held back is drawn now.)
@@ -2760,6 +2839,7 @@ function V.after(h: Hands, path: string?, body: any)
 	local gen = st.gen
 	local function over(): boolean return st.gen ~= gen or all.cards[agent.pane] ~= st end
 	local function ask(n: number)
+		st.placed = ms()
 		pcall(h.frame, { { "scroll", (st.path or "") .. "." .. (st.box or "body") .. ".inner", "line-down" } })
 		-- No report: a busy Mac lost it, or you still scroll.
 		tern.timer(900, function() if n < 20 and not over() and st.room ~= nil then ask(n + 1) end end)
@@ -2784,9 +2864,13 @@ function V.after(h: Hands, path: string?, body: any)
 		end
 		if below then
 			st.upto, st.back = last + 0.5, nil
-			if st.content ~= nil then st.grew = "under" end
+			if st.content ~= nil then grow(st, "under") end
 		elseif st.joined and st.content ~= nil and st.grew == nil then
-			st.back = { first = st.first, height = st.content }
+			local heights: { [number]: number? } = {}
+			for conn, view in st.views do
+				heights[conn] = if view.grew == nil and view.content ~= nil then view.content else st.content
+			end
+			st.back = { first = st.first, height = st.content, heights = heights }
 		end
 		if not above then
 			st.joined, st.waits = true, false
@@ -2797,7 +2881,8 @@ function V.after(h: Hands, path: string?, body: any)
 			ask(1)
 		else
 			-- It is not at its top, so it holds its place itself.
-			st.first, st.joined, st.waits, st.grew = first, true, false, st.grew or "over"
+			st.first, st.joined, st.waits = first, true, false
+			grow(st, st.grew or "over")
 			h.render()
 		end
 	end)
@@ -2855,26 +2940,109 @@ local function arrive(all: Store, st: St, goal: Goal)
 	st.goal = nil
 end
 
--- The text of box `id` came to rest. Whether it is this view's, and whether to draw again.
-function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, boolean)
+-- The connections `conns` show the open card. One that came after its text was drawn
+-- gets a line down, which brings the older turns in over the place it shows (`join` in
+-- `V.decorate`). On a client that has them, the gate takes the line and nothing moves.
+-- `looked`: they are all there are.
+function V.greet(ui: any, conns: { number }, frame: (ops: { any }) -> (), looked: boolean?): boolean
+	local all = store(ui)
+	if looked then
+		local now: { [number]: boolean } = {}
+		for _, conn in conns do now[conn] = true end
+		all.conns = now
+	end
+	local st = if all.shown ~= nil and not all.out then all.cards[all.shown] else nil
+	if st == nil or not st.settled or st.room ~= nil or st.path == nil or st.box == nil then return false end
+	-- (A step's own scroll goes first. No client may tell of that one: they left.)
+	if st.land or (st.land == false and st.placed ~= nil and ms() - st.placed < REPORT_MS) then return false end
+	local new = false
+	for _, conn in conns do
+		if conn == st.client or st.views[conn] ~= nil then continue end
+		st.greeted[conn], new = true, true
+	end
+	if new then
+		st.placed = ms()
+		frame({ { "scroll", st.path .. "." .. st.box .. ".inner.gate", "line-down" } })
+	end
+	return new
+end
+
+-- The Mac and the phone show one text, each at its own width and place, and a scroll
+-- that Simul asks for moves both. So the reports of each count from its own: `St` takes
+-- what `client` told before. False: this one is no scroll of yours, but where the text
+-- put another client, or on the way to a place. (A drag of yours just after Simul's own
+-- scroll looks the same. It is no place then, but your next one is.)
+local function turn_to(st: St, client: number, value: any, conns: { [number]: boolean }?): boolean
+	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
+	local view = st.views[client]
+	-- (One that no look has listed was not there for that scroll.)
+	if st.goal ~= nil or (view == nil and st.placed ~= nil and ms() - st.placed < PLACED_MS and (conns == nil or conns[client] or st.greeted[client])) then
+		local left = height - top
+		st.views[client] = view or {
+			rest = if st.began then nil else left, at_end = if st.at ~= nil then left else nil,
+			-- (One line down, it can tell of the text from before the older turns joined.)
+			content = if top > 2 * LINE then height else nil,
+			wide = wide, high = high, top = top, from_end = left, reported = st.first,
+		}
+		return false
+	end
+	if view == nil then
+		-- You scrolled there first. It rests about where the other one does, by the width.
+		local rest, was = st.rest, st.wide
+		view = { rest = if rest ~= nil and was ~= nil and st.first < math.ceil(st.from) then rest * was / math.max(1, wide) else nil }
+		st.at = nil
+	end
+	st.views[st.client :: number] = {
+		rest = st.rest, at_end = st.at_end, content = st.content, wide = st.wide, high = st.high,
+		top = st.top, from_end = st.from_end, reported = st.reported, grew = st.grew,
+	}
+	local now, back = view :: View, st.back
+	st.rest, st.at_end, st.content, st.wide, st.high = now.rest, now.at_end, now.content, now.wide, now.high
+	st.top, st.from_end, st.reported, st.grew = now.top, now.from_end, now.reported, now.grew
+	if back ~= nil then
+		back.heights[st.client :: number] = back.height
+		back.height = back.heights[client]
+	end
+	st.client, st.measured = client, nil
+	if st.strip ~= nil then st.strip.height = nil end
+	return true
+end
+
+-- The text of box `id` came to rest on connection `client`. Whether it is this view's,
+-- and whether to draw again.
+function V.scrolled(ui: any, agent: C.Agent, value: any, id: string, client: number?): (boolean, boolean)
 	local st = store(ui).cards[agent.pane]
 	-- (The report of a card you left can come after the next one opened.)
 	local own = if st ~= nil and st.box ~= nil and st.path ~= nil then st.path .. "." .. st.box .. ".inner" else nil
 	if st == nil or own == nil or string.sub(id, -#own) ~= own then return false, false end
 	local top, height, high, wide = value.top, value.content.h, value.view.h, value.view.w
+	local conns = store(ui).conns
+	local counts = client == nil or st.client == nil or client == st.client or turn_to(st, client, value, conns)
+	if client ~= nil and conns ~= nil then conns[client] = true end -- (It came since the last look.)
+	if not counts then return true, false end
 	-- You scrolled before the card could go back to its place.
 	local goal = st.goal
 	if goal ~= nil and goal.sent == nil then st.goal, goal = nil, nil end
 	if goal ~= nil and goal.spot.wide == wide and goal.spot.content == height then st.rest = goal.spot.rest end
 	local landed = release(st)
+	if goal == nil and not landed and st.room == nil then st.scrolled = ms() end
+	local topped = st.topped
+	if topped ~= nil then
+		topped[client or 0], topped[0] = nil, nil
+		if next(topped) == nil then
+			st.topped = nil
+			landed = true -- (The next draw has the older turns give way again.)
+		end
+	end
 	local reflow = high ~= st.high or wide ~= st.wide
 	if reflow then
 		st.measured = nil
 		if st.strip ~= nil then st.strip.height = nil end
 	end
 	st.wide = wide
+	if st.room ~= nil and top <= 0 then return true, false end
+	st.client = client or st.client
 	if st.room ~= nil then
-		if top <= 0 then return true, false end
 		if st.top == nil and st.upto == nil then
 			local to_end = height - math.min(top, LINE)
 			if st.began then st.at_end = to_end else st.rest = to_end end
@@ -2892,7 +3060,13 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 		st.measured = true
 	end
 	-- What grew since is the newest turn, but for a fold of an old one and turns that joined.
-	if st.content ~= nil then
+	if st.content == nil and st.runs and not st.began then
+		-- Nothing told how much a turn that runs grew before this scroll: about its
+		-- share of the text.
+		local all = 0
+		for _, one in st.sizes do all += one end
+		if all > 0 then st.rest = math.max(st.rest or 0, (st.sizes[total_of(st)] or 0) / all * height) end
+	elseif st.content ~= nil then
 		local more = height - st.content
 		-- A live reply grows below the step, just like a forward join.
 		if st.grew ~= "over" and st.at_end ~= nil then st.at_end += more end
@@ -2936,8 +3110,9 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 	-- Leave four screens after trimming. Keep the boundary until the next
 	-- join so a short drag cannot reload a page we would trim again.
 	local back = st.back
-	if back ~= nil and st.first < back.first and top >= TRIM_AT and height - top + 4 * high < back.height and not st.waits and st.cut == nil then
-		st.first, st.grew, st.more = back.first, "over", nil
+	if back ~= nil and back.height ~= nil and st.first < back.first and top >= TRIM_AT and height - top + 4 * high < back.height and not st.waits and st.cut == nil then
+		st.first, st.more = back.first, nil
+		grow(st, "over")
 		return true, true
 	end
 	local seeking = st.goal ~= nil
@@ -2945,7 +3120,7 @@ function V.scrolled(ui: any, agent: C.Agent, value: any, id: string): (boolean, 
 		goal.asks = nil
 		arrive(store(ui), st, goal)
 		-- What it held back comes over the place now.
-		if st.goal == nil and (goal.spot.pending ~= nil or st.hid) then st.grew = "over" end
+		if st.goal == nil and (goal.spot.pending ~= nil or st.hid) then grow(st, "over") end
 	end
 	note_spot(store(ui), agent.pane, st)
 	-- Near an end of what is drawn, more turns come before you are there.
@@ -2969,8 +3144,10 @@ function current(st: St): (number, boolean)
 	local last = math.min(#st.old, math.floor(st.upto or #st.old))
 	local newest = if st.upto ~= nil then 0 else st.rest or 0
 	local opener = if st.upto == nil and (st.joined or st.from < total) then st.opener or 0 else 0
+	local left = st.from_end - newest
+	if st.upto == nil and st.rest ~= nil and left <= 20 then return total, left > -64 end
 	local scale = turn_scale(st, st.first, last, st.content - newest, opener)
-	local left = st.from_end - newest - opener * scale
+	left -= opener * scale
 	-- In the newest turn's own part over its place of rest, up is the turn before.
 	if opener > 0 and left <= 20 then return total, true end
 	for g = last, st.first, -1 do
@@ -3017,6 +3194,7 @@ local function go(st: St, h: Hands, g: number, strip: Strip?)
 	local here, start = current(st)
 	if strip == nil and g == total and not st.away and st.at == nil and start then unlist(st); return end -- it rests there
 	leave_question(h)
+	st.scrolled = ms()
 	-- A line of the list opens what it goes to.
 	if g < total and g % 1 ~= 0 then st.open[math.floor(g) .. "-s"] = true end
 	begin(st, g, if g > here then 1 else -1, strip)
@@ -3221,9 +3399,9 @@ function V.act(act: string, value: string?, n: number?, h: Hands, client: number
 		-- away from it, not a fresh measurement of where the step landed.
 		st.free, st.touched, st.back, st.strip = true, true, nil, nil
 		if g == total_of(st) then
-			st.grew = if not st.asks then nil elseif st.began then "under" else "over"
+			if st.asks then grow(st, if st.began then "under" else "over") else st.grew = nil end
 		else
-			st.grew = if g >= st.from then "under" else "over"
+			grow(st, if g >= st.from then "under" else "over")
 		end
 	elseif act == "hist-arrow" then
 		arrow(st, h, agent, rest, client, id)
@@ -3294,7 +3472,7 @@ local function reader(roster: any): History.Hands
 				-- What came late grows a text that is on the screen already.
 				local late = st ~= nil and st.content ~= nil and not have(st, drawn_of(st, st.first, if st.upto ~= nil then math.floor(st.upto) else total_of(st)))
 				ready(roster)
-				if late then (st :: St).grew = if (st :: St).upto ~= nil then "under" else "over" end
+				if late then grow(st :: St, if (st :: St).upto ~= nil then "under" else "over") end
 				draw_again(roster)
 			end,
 			wake = function() require("./jump").wake_window(roster) end,
@@ -3471,7 +3649,7 @@ function V.event(roster: any, ev: any): boolean
 	if wired == nil or ev.ev ~= "scroll" or type(ev.value) ~= "table" or type(ev.id) ~= "string" then return false end
 	local agent = (wired :: Wired).agent(roster)
 	if agent == nil then return false end
-	local ours, again = V.scrolled(roster.ui, agent, ev.value, ev.id)
+	local ours, again = V.scrolled(roster.ui, agent, ev.value, ev.id, ev.client)
 	if again then draw_again(roster) end
 	return ours
 end

@@ -1520,7 +1520,7 @@ local function reply_area(ctx: C.ViewCtx, agent: C.Agent, draft: C.Draft, chips:
 		class ..= " has-next"
 	end
 	if inbox_chip ~= nil then
-		class ..= " has-inbox"
+		class ..= " has-inbox" .. (if require("./inbox_offer").tall(text) then " is-tall" else "")
 	end
 	return U.div(class, kids, "reply"), if mark ~= nil then ComposerMark.note(mark, editing) else nil
 end

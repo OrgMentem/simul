@@ -1068,6 +1068,16 @@ test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("scan ca
 	expect(fs.existsSync(f.ownerMarker)).toBe(false);
 });
 
+test.if(process.platform === "darwin" && Boolean(Bun.which("chezmoi")))("an entry chezmoi cannot build does not fail the scan's owner check", () => {
+	const f = fixture("owner-bad-entry");
+	fs.mkdirSync(f.p("0-bad-entry"));
+	put(f.p(".local", "share", "chezmoi", "create_0-bad-entry"), "Cannot create this over a directory.\n");
+	skill(f.p(".agents"), "plain", "Plain skill.");
+	const kit = scanKit({ home: f.home, agentDir: f.agentDir, policy: spheresFileFrom(f.raw, f.home) });
+	expect(kit.notices.filter(notice => notice.ownerCheckFailed)).toEqual([]);
+	expect(kit.items.find(i => i.name === "plain")?.owner?.kind).toBe("unmanaged");
+});
+
 test.if(hasOmp)("hosted workers return a large reply, and a provider with a live interval still ends", async () => {
 	const f = fixture("worker-exit");
 	const names = Array.from({ length: 150 }, (_, i) => `timer-${i}`);

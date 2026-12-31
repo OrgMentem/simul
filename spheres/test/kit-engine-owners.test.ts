@@ -175,7 +175,7 @@ test.if(isolatedChez)("an incomplete chezmoi listing cannot authorize an edit", 
 	const f = fixture();
 	try {
 		const file = skill(f.a, "item"), old = read(file);
-		// chezmoi managed can exit zero after it stops on this unrelated entry.
+		// chezmoi managed stops on this unrelated entry: it exits zero before 2.75.1, and fails since.
 		fs.mkdirSync(f.rel("0-bad-entry"));
 		write(f.rel("data/chezmoi/create_0-bad-entry"), "Cannot create this over a directory.\n");
 		const source = write(f.rel("data/chezmoi/a/skills/item/SKILL.md"), old);
@@ -184,6 +184,24 @@ test.if(isolatedChez)("an incomplete chezmoi listing cannot authorize an edit", 
 		expect(stopped.status).toBe(1);
 		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "managed", path: file, source });
 		expect(stopped.reply?.refused).not.toContain("bad-entry");
+		expect(read(file)).toBe(old);
+	} finally { f.close(); }
+});
+
+test.if(isolatedChez)("an entry chezmoi cannot build does not block an unmanaged edit, but a source it cannot read does", () => {
+	const f = fixture();
+	try {
+		fs.mkdirSync(f.rel("0-bad-entry"));
+		write(f.rel("data/chezmoi/create_0-bad-entry"), "Cannot create this over a directory.\n");
+		const file = skill(f.a, "plain");
+		f.grant(f.a);
+		f.apply(f.plan({ op: "edit", path: file, fields: { description: "Kit value" } }));
+		expect(read(file)).toContain("Kit value");
+		const old = read(file);
+		write(f.rel("data/chezmoi/.chezmoiignore"), "{{ unknownFunction }}\n");
+		const stopped = f.cli(["plan", "-"], { op: "edit", path: file, fields: { description: "Other value" } });
+		expect(stopped.status).toBe(1);
+		expect(stopped.reply?.chezmoiOwner).toEqual({ status: "unknown", path: file, cause: "error" });
 		expect(read(file)).toBe(old);
 	} finally { f.close(); }
 });

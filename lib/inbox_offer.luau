@@ -162,8 +162,23 @@ function O.chip(ctx: any, field: string): any?
 	if n > 1 then
 		table.insert(kids, U.text("ar-inbox-n", tostring(n), "n"))
 	end
-	return U.keep_tap(U.el("div", { key = "inbox", class = "ar-inbox-chip" .. (if n > 1 then " has-n" else ""), title = label,
+	return U.keep_tap(U.el("div", { key = "inbox", class = "ar-inbox-chip", title = label,
 		attrs = { ["aria-label"] = label } }, kids), "inbox-add=" .. field .. "|" .. state.rev)
+end
+
+-- Whether a reply's text takes three lines or more in a phone's field, where
+-- the chip then stands over send (inbox.css `is-tall`). An estimate from the
+-- text alone: the Mac and the phone draw the same tree, so no width is known.
+local PHONE_LINE = 40
+function O.tall(text: string): boolean
+	local lines = 0
+	for line in string.gmatch(text .. "\n", "([^\n]*)\n") do
+		lines += math.max(1, math.ceil((utf8.len(line) or #line) / PHONE_LINE))
+		if lines >= 3 then
+			return true
+		end
+	end
+	return false
 end
 
 -- The field `field` names now: its buffer, and for a card's its draft and

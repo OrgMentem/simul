@@ -71,22 +71,33 @@ function isolatedRun(home: string, executable: string, env: NodeJS.ProcessEnv, a
 type Roots = { source: string; dest: string };
 type Setup = Roots & { encryption: string[]; interpreters: string[] };
 type Query = (args: string[]) => string | null;
-function readManaged(query: Query, roots?: Roots): Map<string, Managed> | null {
-	const text = query(["managed", "--path-style=all", "--format=json", "--include=all", "--exclude=none"]);
-	if (text === null) return null;
+/**
+ * One entry that chezmoi cannot build stops `managed`, such as a `create_` file
+ * over a folder. Before 2.75.1 it then exited zero with a short list; since then
+ * it fails. `ignored` reads the same source state and builds no entry, so its
+ * answer proves that only the list is incomplete. chezmoi can still manage a
+ * path that is not listed: `checkHostOwners` proves each one before a write.
+ */
+function readManaged(ask: (args: string[]) => Answer, roots?: Roots): Map<string, Managed> | UnknownCause {
+	const answer = ask(["managed", "--path-style=all", "--format=json", "--include=all", "--exclude=none"]);
+	if (!("text" in answer)) {
+		if (answer.cause !== "error") return answer.cause;
+		const state = ask(["ignored"]);
+		return "text" in state ? new Map() : state.cause;
+	}
 	try {
-		const raw: unknown = JSON.parse(text);
-		if (!isMap(raw)) return null;
+		const raw: unknown = JSON.parse(answer.text);
+		if (!isMap(raw)) return "error";
 		const rows = new Map<string, Managed>();
 		for (const [key, value] of Object.entries(raw)) {
 			if (!relativePath(key) || !isMap(value) || !absolutePath(value.absolute) ||
-				!absolutePath(value.sourceAbsolute) || !relativePath(value.sourceRelative)) return null;
+				!absolutePath(value.sourceAbsolute) || !relativePath(value.sourceRelative)) return "error";
 			if (roots && (path.join(roots.dest, key) !== value.absolute ||
-				path.join(roots.source, value.sourceRelative) !== value.sourceAbsolute)) return null;
+				path.join(roots.source, value.sourceRelative) !== value.sourceAbsolute)) return "error";
 			rows.set(value.absolute, { absolute: value.absolute, sourceAbsolute: value.sourceAbsolute, sourceRelative: value.sourceRelative });
 		}
 		return rows;
-	} catch { return null; }
+	} catch { return "error"; }
 }
 
 function managedPaths(home: string, executable: string) {
@@ -95,11 +106,8 @@ function managedPaths(home: string, executable: string) {
 	const key = JSON.stringify([executable, home, env.XDG_CONFIG_HOME, env.XDG_DATA_HOME]);
 	const cached = ownerMaps.get(key);
 	if (cached && cached.until > Date.now()) return cached.rows;
-	const managed = readManaged(args => {
-		const answer = isolatedRun(home, executable, env, args, discoveryLimit(900));
-		return "text" in answer ? answer.text : null;
-	});
-	const rows = managed && new Map([...managed].map(([target, row]) => [resolvedAddress(target, linkEntry(row.sourceRelative)), row]));
+	const managed = readManaged(args => isolatedRun(home, executable, env, args, discoveryLimit(900)));
+	const rows = typeof managed === "string" ? null : new Map([...managed].map(([target, row]) => [resolvedAddress(target, linkEntry(row.sourceRelative)), row]));
 	if (ownerMaps.size >= 8) ownerMaps.clear();
 	ownerMaps.set(key, { until: Date.now() + 15_000, rows });
 	return rows;
@@ -413,15 +421,17 @@ export function checkHostOwners(home: string, files: readonly string[], through:
 	if (!executable) return unknown(all[0], "no-chezmoi");
 	if (Object.keys(env).some(key => /^(DYLD_|LD_)/.test(key) && env[key])) return unknown(all[0], "no-sandbox");
 	const deadline = performance.now() + discoveryLimit(3000);
+	const ask = (args: string[]) => isolatedRun(home, executable, env, args, Math.floor(deadline - performance.now()));
 	const query = (args: string[]) => {
-		const answer = isolatedRun(home, executable, env, args, Math.floor(deadline - performance.now()));
+		const answer = ask(args);
 		if ("text" in answer) return answer.text;
 		failure ??= answer.cause;
 		return null;
 	};
 	const setup = readSetup(query);
-	const rows = setup && readManaged(query, setup);
-	if (!setup || !rows) return unknown(all[0]);
+	if (!setup) return unknown(all[0]);
+	const rows = readManaged(ask, setup);
+	if (typeof rows === "string") return unknown(all[0], rows);
 
 	const destinations = new Map<string, Managed>(), descendants = new Map<string, Managed>();
 	const key = ownershipKey;
@@ -496,7 +506,7 @@ export function checkHostOwners(home: string, files: readonly string[], through:
 	}
 	if (!candidates.length) return;
 
-	// `managed` can silently stop when an entry cannot be built. For existing
+	// `managed` stops when an entry cannot be built (`readManaged`). For existing
 	// files, `unmanaged` proves absence with chezmoi's own ignore rules.
 	// Prove every unlisted ancestor as well, since it could be an exact directory.
 	const unlisted = new Set<string>();

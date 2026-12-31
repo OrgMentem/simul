@@ -589,12 +589,13 @@ function Cases.run(R)
 
 	-- A late transcript dates the prompt, not the start of another wait.
 	-- Matching session evidence must not strand a native edit from the last draw.
-	for _, change in { "age", "feed", "first session" } do
-		local r = block(HTML)
+	for _, change in { "age", "feed", "first session", "Tern catches up" } do
+		local r, keep, restart = block(HTML)
 		local scene = copy(asked)
 		local agent = Model.by_pane(scene.agents, 101)
 		agent.omp_session, agent.guessed = nil, nil
 		agent.exact_session = if change == "first session" then nil else "first"
+		if change == "Tern catches up" then agent.omp_session = "second" end
 		R.adopt(r, copy(scene), os.time())
 		R.perform(r, "answer-field", "101:1:2")
 		open_field(r, "typed")
@@ -602,6 +603,37 @@ function Cases.run(R)
 		if change == "age" then
 			agent.wait_since = agent.since
 			agent.since -= 60
+		elseif change == "Tern catches up" then
+			local kept = keep()
+			local again = restart()
+			agent.exact_session = "second"
+			R.adopt(again, copy(scene), os.time())
+			check("a reload while Tern catches up keeps the pick", again.forms[101] ~= nil and again.forms[101].fields[1].ch.picks[2])
+			-- The two sources swap their names: neither caught up.
+			local swapped = copy(scene)
+			Model.by_pane(swapped.agents, 101).omp_session = "first"
+			local other = block(HTML)
+			agent.exact_session = "first"
+			R.adopt(other, copy(scene), os.time())
+			agent.exact_session = "second"
+			R.perform(other, "answer-field", "101:1:2")
+			local reloaded = restart()
+			R.adopt(reloaded, copy(swapped), os.time())
+			R.adopt(other, copy(swapped), os.time())
+			check("two sources that swap their sessions end the edit, also over a reload", other.forms[101] == nil and reloaded.forms[101] == nil)
+			-- An older save holds only the feed's session.
+			for _, item in kept.forms do item.asks, item.session, item.feed, item.since = 2, "second", nil, agent.since end
+			local lagging = copy(scene)
+			Model.by_pane(lagging.agents, 101).exact_session = "first"
+			local upgraded = restart()
+			R.adopt(upgraded, copy(lagging), os.time())
+			R.adopt(upgraded, copy(scene), os.time())
+			check("an older save comes back while Tern still names the old session, and stays when it catches up",
+				upgraded.forms[101] ~= nil and upgraded.forms[101].fields[1].ch.picks[2])
+			for _, item in kept.forms do item.session = "first" end
+			local stale = restart()
+			R.adopt(stale, copy(lagging), os.time())
+			check("an older save of another session does not come back", stale.forms[101] == nil)
 		else
 			agent.omp_session = "first"
 		end
@@ -613,6 +645,27 @@ function Cases.run(R)
 		R.adopt(r, scene, os.time())
 		check("a new tracked wait with the same displayed age takes neither edit: " .. change,
 			r.forms[101] == nil and r.ui.editing == nil and Field.typed(r.ui, 101) == "")
+	end
+
+	-- An older save knows only the shown wait, and its open editor none.
+	do
+		local r, keep, restart = block(HTML)
+		R.perform(r, "answer-field", "101:1:2")
+		open_field(r, "still typing")
+		local kept, scene = keep(), copy(asked)
+		local agent = Model.by_pane(scene.agents, 101)
+		agent.wait_since = agent.since + 30
+		for _, item in kept.forms do item.asks, item.session, item.feed, item.since = 2, agent.omp_session, nil, agent.since end
+		for _, item in kept.fields do item.asked_by.since, item.asked_by.session, item.asked_by.feed = nil, nil, nil end
+		local again = restart()
+		R.adopt(again, copy(scene), os.time())
+		R.look(again)
+		local draft = again.ui.drafts["101"]
+		check("the pick and the open editor of an older save both come back", again.forms[101] ~= nil and again.forms[101].fields[1].ch.picks[2]
+			and #kept.fields == 1 and Field.typed(again.ui, 101) == "still typing" and (draft == nil or draft.flights == nil))
+		agent.wait_since += 1
+		R.adopt(again, scene, os.time())
+		check("and the next wait ends both", again.forms[101] == nil and Field.typed(again.ui, 101) == "")
 	end
 
 	-- No list between two asks need show the agent working. Neither a

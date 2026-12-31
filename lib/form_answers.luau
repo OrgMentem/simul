@@ -1094,19 +1094,26 @@ function FormAnswers.scope(agent: C.Agent, dialog: C.Dialog): (string, string)
 	return dialog.form_session or session_mark(session_of(agent)), dialog.form or (if spec ~= nil then key_of(spec) else "")
 end
 
+-- Whether `session` is the one `held` began in. While Tern still named the
+-- old session, the feed could already name this one. Tern then catches up
+-- with a feed that stays: when the two swap their names, neither did.
+local function same_session(held: { session: string?, feed: string? }, session: string?, feed: string?): boolean
+	return held.session == session or (session ~= nil and held.feed == session and (feed == nil or feed == session))
+end
+
 -- A new wait can reuse the same root and question. Tern and the feed can
 -- report a session switch in either order. Remember the feed too, so its
 -- first change counts even while Tern still names the old session. A missing
--- name filling in, or a lagging feed catching up, does not end an edit.
+-- name filling in, or either source catching up, does not end an edit.
 function FormAnswers.bind(held: { since: number?, session: string?, feed: string? }, agent: C.Agent, restoring: boolean?): boolean
 	local session, feed = session_of(agent)
 	local since = agent.wait_since or agent.since
 	if held.feed ~= nil and feed ~= nil and held.feed ~= feed and feed ~= held.session then return false end
 	-- Across a reload there were no intervening looks. Require the saved
 	-- identity, and never write into the block's saved table.
-	if restoring then return held.since == since and held.session == session end
+	if restoring then return held.since == since and same_session(held, session, feed) end
 	if (held.since ~= nil and held.since ~= since)
-		or (held.session ~= nil and session ~= nil and held.session ~= session) then
+		or (held.session ~= nil and session ~= nil and not same_session(held, session, feed)) then
 		return false
 	end
 	held.since, held.session, held.feed = since, session or held.session, feed or held.feed
@@ -1202,8 +1209,9 @@ function FormAnswers.sync(states: { [number]: State }, list: C.List?, find: (C.L
 		local shown = if agent ~= nil then agent.dialog else nil
 		local truth = if FormAnswers.mine(shown) then state.truth else shown
 		local live = if truth ~= nil then truth.live else nil
-		local session = if agent ~= nil then session_of(agent) else nil
-		local known = agent ~= nil and (agent.wait_since or agent.since) == state.since and session == state.session
+		local session, feed = nil, nil
+		if agent ~= nil then session, feed = session_of(agent) end
+		local known = agent ~= nil and (agent.wait_since or agent.since) == state.since and same_session(state, session, feed)
 		local waiting = agent ~= nil and agent.state == "waiting_input" and (not state.missed or known) and FormAnswers.bind(state, agent)
 		-- A look without a readable question cannot end the same wait.
 		if live == nil and waiting then
@@ -1288,7 +1296,7 @@ function FormAnswers.dump(states: { [number]: State }, waiting: { any }, list: C
 			-- still knows them.
 			local cancel = if cancels ~= nil and state.sent_id ~= nil then cancels[state.sent_id] else nil
 			table.insert(out, {
-				pane = pane, key = state.key, ask = C.ask_id(state.truth), asks = 2, session = session, feed = state.feed, since = since,
+				pane = pane, key = state.key, ask = C.ask_id(state.truth), asks = 3, session = session, feed = state.feed, since = since,
 				tab = state.tab, sent = state.sent, edits = edits, pictures = (state :: any).pictures, of_pane = state.of_pane,
 				unsure = if (state.sent_id ~= nil and cancel == nil) or state.unsure then true else nil,
 				cancel_id = if cancel ~= nil then cancel.id else nil,
@@ -1340,7 +1348,10 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			if gone(item.pane) then over(item, nil) else table.insert(left, item) end
 			continue
 		end
-		if agent.state ~= "waiting_input" or not FormAnswers.bind(item, agent, true) then
+		-- A save before version 3 names the feed's session and the shown wait.
+		local older = item.asks ~= 3
+		if agent.state ~= "waiting_input" or not (if older then item.session == agent.omp_session and item.since == agent.since
+			else FormAnswers.bind(item, agent, true)) then
 			over(item, agent)
 			continue
 		end
@@ -1408,7 +1419,12 @@ function FormAnswers.restore(states: { [number]: State }, waiting: { any }, list
 			drop_disabled(field, entry)
 			update_review(state, edit.f)
 		end
-		state.session, state.feed, state.since, state.sent = item.session, item.feed, item.since, item.sent == true or nil
+		if older then
+			FormAnswers.bind(state, agent)
+		else
+			state.session, state.feed, state.since = item.session, item.feed, item.since
+		end
+		state.sent = item.sent == true or nil
 		state.unsure = item.unsure == true or nil
 		state.of_pane = item.of_pane == true or nil
 		if type(item.pictures) == "table" then (state :: any).pictures = item.pictures end

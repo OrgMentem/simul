@@ -3132,7 +3132,8 @@ end
 -- A prompt Tern holds for a pane that is not ready (`try_ask`'s "queued") can
 -- still fail there: for an agent without receipts its send is sent only once
 -- Tern typed it.
-for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name = "an omp without a feed", row = { program = "omp" }, feed = false } } do
+for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name = "an omp without a feed", row = { program = "omp" }, feed = false },
+	{ name = "an omp whose feed goes before the send", row = { program = "omp" }, goes = true } } do
 	local function held()
 		Actions.reset()
 		local world = new_world()
@@ -3140,7 +3141,10 @@ for _, agent in { { name = "Claude Code", row = { program = "claude" } }, { name
 		world.feed = agent.feed ~= false
 		world.messages[5] = { user("first") }
 		local ctx = make_ctx(world, { row(5, "idle", 100, agent.row) })
-		local acks = cycle(box({ send_rec("900.b1.1", 5, "hello there") }), nil, ctx)
+		if agent.goes then got(world, 5, "earlier"); world.sends[5] = { { fp = Actions.fingerprint("earlier"), at = NOW - 60, state = "taken" } } end
+		local acks = roundtrip(Actions.handle(nil, roundtrip(box({ send_rec("900.b1.1", 5, "hello there") })), nil, ctx))
+		if agent.goes then world.feed = false end
+		acks = roundtrip((Actions.dispatch(nil, acks, ctx)))
 		local function look(after: number?)
 			ctx.now = NOW + (after or 1)
 			acks = tick(acks, ctx)

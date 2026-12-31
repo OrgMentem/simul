@@ -251,7 +251,7 @@ function Field.restore(ui: C.Ui, raw: any)
 				question = asked.question,
 				form = if type(asked.form) == "string" then asked.form else nil,
 				card = if type(asked.card) == "string" then asked.card else nil,
-				since = if type(asked.since) == "number" then asked.since else draft.identity.since,
+				since = if type(asked.since) == "number" then asked.since else nil,
 				session = if type(asked.session) == "string" then asked.session else nil,
 				feed = if type(asked.feed) == "string" then asked.feed else nil,
 			}

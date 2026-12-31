@@ -3634,14 +3634,14 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 								if receipt ~= nil then d.receipt, d.text_fp, d.loose_fp = stamp(receipt), receipt.fp, nil end
 							end
 							state = "queued"
-						elseif omp and not d.floor_here then
-							-- It kept receipts before Tern typed. Losing that
-							-- feed during the send is not an acknowledgement.
-							state = "queued"
 						elseif holds then
 							-- Without receipts only Tern knows whether it
 							-- typed a held prompt (`held_step`).
 							state, d.tern_holds = "queued", true
+						elseif omp and not d.floor_here then
+							-- It kept receipts before Tern typed. Losing that
+							-- feed during the send is not an acknowledgement.
+							state = "queued"
 						else
 							state = "sent"
 						end

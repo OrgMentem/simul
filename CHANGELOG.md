@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.7
+
+- If you read an older turn while your message from the card waits, the card stays there when the message goes out. Now this also works if you close and open the card meanwhile, after a reload of Simul, for a very long message, and for the same message sent twice.
+- A message that Simul could not send no longer counts as sent. If you type the same text in the agent's pane later, the open card goes to it.
+- An open card keeps its place over a reload, however long ago you opened it.
+- If you answer in the pane before Simul shows a turn that another agent started, the open card goes to that turn too.
+
 ## Changes in 0.513.6
 
 - When omp turns the end of a reply into a question, the open card shows that reply once. Before, it stood in the work above the question and again right over the question. The same is fixed for a question in the middle of a turn whose form says little of its own.

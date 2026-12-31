@@ -2326,6 +2326,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 	local ui = roster.ui
 	local status: string = ack.status
 	Reply.move_ack(id, status, ack.detail)
+	require("./lib/v_history").acked(ui, id, if ack.detail == "recalled" then "not_sent" else status)
 	local record = record_of(roster, id)
 	local changed = false
 	local touched = false
@@ -2482,6 +2483,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 				draft.recalling = nil
 			end
 			if status == "done" then
+				if type(fid) == "string" then require("./lib/v_history").acked(ui, fid, "not_sent") end
 				if draft ~= nil and type(fid) == "string" then
 					if Reply.take(draft, fid) then save_now(roster) end
 					if agent ~= nil and agent.state == "waiting_input" then
@@ -2994,6 +2996,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 			else
 				for _, draft in Route.Field.all(roster.ui) do
 					if Reply.owns(draft, record.id) then
+						require("./lib/v_history").acked(roster.ui, record.id, ack.status)
 						Reply.on_ack(draft, { status = ack.status, gen = ack.gen, at = ack.at, detail = ack.detail, dispatch = { draft = record.id } :: any })
 					end
 				end
@@ -5957,7 +5960,6 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	back()
-	if answer == nil and record.payload ~= nil then require("./lib/v_history").expect(ui, pane, record.payload.text) end
 	if literal and record.payload ~= nil then record.payload.literal = true end
 	-- The omp session the card showed: the window sends to no other. For some
 	-- seconds after `/new` Tern names the new session while the card still has
@@ -5998,6 +6000,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			kept()
 			return
 		end
+		-- (What omp gets, with a note of a move; a long one leaves the record for a file.)
+		local goes = if answer == nil and code == nil and (literal or not C.is_command(wanted)) and record.payload ~= nil then record.payload.text else nil
 		if not append(roster, record, nil, after_stop) then
 			Reply.move_ack(record.id, "not_sent")
 			rollback()
@@ -6007,6 +6011,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			save_now(roster)
 			return
 		end
+		require("./lib/v_history").expect(ui, agent, record.id, goes)
 		-- A menu's command sent beside a hold leaves that hold in place.
 		if prompt == nil then
 			Reply.release(draft)
@@ -9898,6 +9903,7 @@ local function adopt_outbox(roster: Roster)
 	for _, draft in Route.Field.all(roster.ui) do
 		if ack_ok and draft.id ~= nil and Route.lost(draft.state, record_of(roster, draft.id) ~= nil, map[draft.id] ~= nil) then
 			Reply.move_ack(draft.id, "not_sent")
+			require("./lib/v_history").acked(roster.ui, draft.id, "not_sent")
 			local ack: C.Ack = { status = "failed", gen = roster.ui.gen, at = os.time(), detail = "not sent: Simul reloaded" }
 			Reply.on_ack(draft, ack)
 		end

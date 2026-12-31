@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.514.3
+
+- After a long break, for example when your computer was off, a finished turn comes back to **Needs you** only when Simul knows that its agent runs the same session. Until then the agent can be in **Idle** for some seconds. In 0.514.2 Simul could use an old session file, so an agent could show the finished turn of an earlier session in its pane, and the alert of a new turn could stay hidden.
+- When you resume another session in a pane, it no longer takes the finished turn of the session before it, or the result of a short turn that ended just before.
+- What you snooze, dismiss, wake or read while Simul does not know the session yet stays as you set it.
+
 ## Changes in 0.514.2
 
 - Agents in **Needs you** stay there when you start your computer again. Before, Simul could look at them before it knew which session each one runs. If the computer was off for more than two minutes, it then moved them all to **Idle**, and a snoozed or dismissed agent lost its mark. Agents that an earlier start moved to **Idle** stay there until their next turn.

@@ -172,8 +172,9 @@ summary.
 
 Only the provider that wrote an OpenAI server summary can read it. When you
 switch such a session to another provider's model, for example from GPT to
-Claude, omp sends that model the original turns instead. A context of 98K on
-GPT can be more than 600K on Claude.
+Claude, omp sends that model what the summary replaced: an older summary that
+it can read and the turns since, or all the turns. A context of 98K on GPT can
+be more than 600K on Claude.
 
 - Before the switch, the **Model** panel shows the price on the other model
   with **≥**: the context there is at least as large as now, and Simul cannot
@@ -182,8 +183,14 @@ GPT can be more than 600K on Claude.
   in the sheet says that the model cannot read the summary.
 - A switch back uses the summary again. The **Model** panel then shows **≤**
   for models of that provider, and does not mark them **too small**.
-- After Snapcompact on the other model, the conversation shows only the size
-  that it left. omp's count before it is the one on the first model.
+- The panel shows **–** when it cannot tell. That is so for a model that Simul
+  has no price for, and when omp has not said which of the summaries a model
+  can read. In a session with OpenAI server summaries from two providers, it is
+  also so for a model that may read another one than the current model.
+- After Snapcompact on the other model, omp still gives the first model's size
+  as the one before it. When that is smaller than the result, the conversation
+  shows only the size that Snapcompact left. When it is larger, both show, and
+  the first one is too low.
 
 ### Which summary Simul runs
 

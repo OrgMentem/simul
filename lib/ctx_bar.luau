@@ -137,26 +137,43 @@ local function roles(ctx: any, agent: any, moves: boolean): { any }
 	local now_on = ModelRole.current(own, agent.current_model, agent.model_role, ctx.model_cycle)
 	local levels = OmpKeys.typeable(OmpKeys.read(agent.omp_keys or ctx.omp_keys).thinking) ~= nil
 	local models = if type(f.d.catalog) == "table" and type(f.d.catalog.models) == "table" then f.d.catalog.models else {}
-	-- An OpenAI summary only its own provider can read. A model of another one
-	-- gets the original turns, so a switch across that line changes the size:
-	-- the current one is then a floor, or a ceiling on the way back.
+	-- An OpenAI summary only its own provider's models can read, and not on
+	-- every API (the catalogue's `native`). Another model gets what it
+	-- replaced, so a switch across that line changes the size: the current one
+	-- is then a floor, or a ceiling on the way back.
 	local c = Cold.compaction(agent.compaction)
 	local reader, unread = if c ~= nil then c.reader else nil, c ~= nil and c.unread == true
+	local now_key = Cold.model_key(agent.current_model) or f.key
+	local now_model = models[now_key]
+	-- The sign of `model`'s size against the current one: "" is the same size,
+	-- nil is not known. With summaries of two providers (`mixed`) a model can
+	-- read an older one, so only one that reads what the current does is known.
+	local function sign(key: string, model: any): string?
+		if reader == nil or (key == now_key and not moves) then return "" end
+		local provider = string.match(key, "^[^/]+")
+		if (c :: Cold.Compaction).mixed then
+			if moves or type(now_model) ~= "table" or model.native == nil or model.native ~= now_model.native then return nil end
+			return if model.native == false or provider == string.match(now_key, "^[^/]+") then "" else nil
+		end
+		local reads: boolean? = if provider == reader then model.native else false
+		if reads == nil then return nil end
+		return if reads ~= unread then "" elseif unread then "≤" else "≥"
+	end
 	local rows: { any } = {}
 	for _, role in (ModelRole.cycle(own, nil, nil, ctx.model_cycle)) do
 		local selector = own[role]
 		local key, on = Cold.model_key(selector) or "", role == now_on
 		local model = models[key]
-		local reads = reader ~= nil and string.match(key, "^[^/]+") == reader
-		local bound = if (on and not moves) or reader == nil or reads ~= unread then "" elseif unread then "≤" else "≥"
+		local bound: string? = if (on and not moves) or type(model) ~= "table" then "" else sign(key, model)
 		local cost: number? = nil
 		if on and f.warm and not moves then
 			cost = Estimate.of("none", f.est).send
-		elseif f.sized and type(model) == "table" and type(model.cost) == "table" then
+		elseif f.sized and bound ~= nil and type(model) == "table" and type(model.cost) == "table" then
 			local rate = Estimate.miss(model, key, f.tokens, if string.match(key, "^anthropic/") then f.est.ttl else nil)
 			cost = if rate ~= nil then rate * f.tokens else nil
 		end
-		local small = not on and bound ~= "≤" and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
+		-- A context that is smaller there, or of a size not known, can still fit.
+		local small = not on and bound ~= nil and bound ~= "≤" and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
 		local gap = on and levels and RoleSwitch.level_gap(own, role, agent.effort_configured) ~= nil
 		local act: string? = if gap then "role-level=" .. pane .. ":" .. role elseif on then "bar-close"
 			elseif small or string.match(selector, "^[%w%._:/%-]+$") == nil then nil else "role-switch=" .. pane .. ":" .. role
@@ -165,15 +182,16 @@ local function roles(ctx: any, agent: any, moves: boolean): { any }
 		table.insert(rows, U.el("button", { key = "role-" .. role, disabled = act == nil,
 			class = "cxp-row" .. (if on then " is-on" else "") .. (if small then " is-off" else ""),
 			title = if gap then "Put back " .. role .. "'s effort" elseif on then "Keep " .. name
-				elseif bound == "≥" then name .. " · cannot read the last summary, so omp sends it the original turns"
+				elseif bound == "≥" then name .. " · cannot read the last summary, so omp sends what it replaced"
 				elseif bound == "≤" then name .. " · reads the last summary, so its context is smaller"
+				elseif bound == nil then name .. " · the size of its context is not known"
 				else name, attrs = { ["aria-pressed"] = tostring(on) },
 			actions = if act ~= nil then { click = act } else nil }, {
 			U.div("cxp-tick", if on then { U.icon("check") } else {}, "i"),
 			U.text("cxp-name", role, "r"),
 			U.text("cxp-sub", string.gsub(name, "^claude%-", "") .. (if level ~= nil and string.find(name, ":", 1, true) == nil then ":" .. level else ""), "m"),
 			U.text("cxp-left is-" .. (tone or "none"), if left ~= nil and not small then left .. "%" else "", "q"),
-			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then bound .. Cold.money(cost) else "–", "c"),
+			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then (bound or "") .. Cold.money(cost) else "–", "c"),
 		}))
 	end
 	return rows

@@ -873,6 +873,9 @@ function V.act(roster: any, act: string, value: string?, run: (string, string?) 
 		local agent = if pane ~= nil then agent_of(roster, pane) else nil
 		local f = if agent ~= nil then facts(context(roster), agent) else nil
 		if pane == nil or way == nil or f == nil then return true end
+		-- The newest pick stands alone: a switch of model can make a summary
+		-- unread or read again, and must not bring an older one back.
+		s.plan[pane], s.choice[pane] = nil, nil
 		if f.summary == nil then
 			-- A cold card without the summary: the pick waits for the send
 			-- (V.hold); `default` is omp's own step, which needs no pick.
@@ -900,11 +903,13 @@ end
 -- The pick for the next send of the agent: a plan's way after the idle
 -- summary, else the way picked for a cold card without it (`none`, a method),
 -- else nil (omp's own step, or the recommendation). A plan for a summary the
--- card no longer has, or a pick made in another session, is not one.
+-- card no longer has or its model cannot read, or a pick made in another
+-- session, is not one.
 function V.choice(ui: any, agent: any): string?
 	local s = state(ui)
 	local plan = s.plan[agent.pane]
-	if plan ~= nil and (agent.compaction == nil or agent.compaction.id ~= plan.summary) then plan = nil end
+	local summary = Cold.summary(agent.compaction)
+	if plan ~= nil and (summary == nil or summary.id ~= plan.summary) then plan = nil end
 	if plan == nil then
 		local pick = s.choice[agent.pane]
 		if pick ~= nil and pick.session == agent.omp_session then plan = pick end

@@ -14,10 +14,10 @@ local check = T.check
 local NOW = os.time()
 local ROLES = { default = "anthropic/claude-sonnet-5-5", slow = "anthropic/claude-opus-5-5:max", smol = "openai-codex/gpt-6.1-terra:auto", plan = "openai/gpt-6-astra" }
 local CATALOG = { models = {
-	["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
-	["anthropic/claude-sonnet-5-5"] = { name = "Sonnet", window = 1000000, cost = { input = 2, output = 10, cacheRead = 0.1, cacheWrite = 2.5 } },
-	["openai-codex/gpt-6.1-terra"] = { name = "Terra", window = 500000, cost = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 } },
-	["openai/gpt-6-astra"] = { name = "Astra", window = 300000, cost = { input = 3, output = 15, cacheRead = 0.3, cacheWrite = 0 } },
+	["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, native = false, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
+	["anthropic/claude-sonnet-5-5"] = { name = "Sonnet", window = 1000000, native = false, cost = { input = 2, output = 10, cacheRead = 0.1, cacheWrite = 2.5 } },
+	["openai-codex/gpt-6.1-terra"] = { name = "Terra", window = 500000, native = true, cost = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 } },
+	["openai/gpt-6-astra"] = { name = "Astra", window = 300000, native = true, cost = { input = 3, output = 15, cacheRead = 0.3, cacheWrite = 0 } },
 } }
 local function agent(extra: { [string]: any }?): any
 	local a: any = { pane = 4, lane = "idle", state = "idle", since = NOW - 600, title = "agent", project = "p", cwd = "/work/p", program = "omp",
@@ -149,7 +149,7 @@ do
 end
 
 do
-	-- An OpenAI summary: another provider's model gets the original turns.
+	-- An OpenAI summary: another provider's model gets what it replaced.
 	local gpt = "openai-codex/gpt-6.1-terra"
 	local c = { id = "r", method = "remote", reason = "threshold", at = NOW - 60, before = 232000, after = 46000, goals = {}, user_since = 2, undo = "none", reader = "openai-codex" }
 	local function cost(root: any, role: string): string return Fake.text(Fake.by_key(Fake.by_key(root, "role-" .. role), "c")) end
@@ -162,6 +162,33 @@ do
 	act2("bar-open", "4:run")
 	local root = layer2()
 	check("the summary's own provider is a way back, though the turns do not fit its window", acts(root)["role-switch=4:smol"] ~= nil and cost(root, "smol") == "≤$0.62", cost(root, "smol"))
+	local terra = CATALOG.models[gpt] :: any
+	terra.native = false
+	root = layer2()
+	check("on an API that cannot read it, the same provider is no way back", acts(root)["role-switch=4:smol"] == nil and cost(root, "smol") == "too small", cost(root, "smol"))
+	terra.native = nil
+	root = layer2()
+	check("an API that no feed names makes no claim and blocks nothing", acts(root)["role-switch=4:smol"] ~= nil and cost(root, "smol") == "–", cost(root, "smol"))
+	terra.native = true
+	back.mixed = true
+	root = layer2()
+	check("with summaries of two providers no price, and still a way back", cost(root, "smol") == "–" and cost(root, "default") == "$2.49" and acts(root)["role-switch=4:smol"] ~= nil, cost(root, "smol"))
+	check("nor for a model that can read the older one", cost(root, "plan") == "–" and acts(root)["role-switch=4:plan"] ~= nil, cost(root, "plan"))
+	local opus, astra = CATALOG.models["anthropic/claude-opus-5-5"] :: any, CATALOG.models["openai/gpt-6-astra"] :: any
+	astra.native = false
+	root = layer2()
+	check("two models that read neither have one size", cost(root, "plan") == "too small", cost(root, "plan"))
+	opus.native, astra.native = nil, nil
+	root = layer2()
+	check("nor is an unknown API taken for the same one", cost(root, "plan") == "–" and cost(root, "default") == "–" and cost(root, "slow") == "$0.12", cost(root, "plan") .. " " .. cost(root, "default") .. " " .. cost(root, "slow"))
+	opus.native, astra.native = false, true
+	back.mixed = nil
+	local plan = ROLES.plan
+	ROLES.plan = "gpt-6.1-terra"
+	c.unread = nil
+	check("a selector that the catalogue does not resolve makes no claim", string.find(Fake.by_key(layer(), "role-plan").p.title, "cannot read", 1, true) == nil, Fake.by_key(layer(), "role-plan").p.title)
+	ROLES.plan = plan
+	root = layer2()
 	check("another that cannot read it either pays for the size as it is", cost(root, "default") == "$2.49" and cost(root, "plan") == "too small", cost(root, "default") .. " " .. cost(root, "plan"))
 end
 

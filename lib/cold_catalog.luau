@@ -10,7 +10,9 @@ local ModelRole = require("./model_role")
 local Catalog = { KEY = "cold_catalog_v1", MAX_MODELS = 32, MAX_BYTES = 12 * 1024 }
 
 export type Cost = { input: number, output: number, cacheRead: number, cacheWrite: number }
-export type Model = { name: string, window: number, cost: Cost, long: any? }
+-- `native`: whether its API can read an OpenAI summary of its own provider
+-- (FEED.md `models`); nil when no feed says.
+export type Model = { name: string, window: number, cost: Cost, long: any?, native: boolean? }
 export type Parsed = { models: { [string]: Model }, aliases: { [string]: string } }
 type State = {
 	catalog: Parsed?, at: number?,
@@ -49,7 +51,7 @@ local function model(raw: any, window: any, long: any, key: string): Model?
 		tier.inputThreshold = long.inputThreshold
 	end
 	local name = if type(raw.name) == "string" and #raw.name > 0 and #raw.name <= 256 then raw.name else key
-	return { name = name, window = window, cost = prices, long = tier }
+	return { name = name, window = window, cost = prices, long = tier, native = if type(raw.native) == "boolean" then raw.native else nil }
 end
 
 -- Parse the command's decoded object. Retain no credentials, descriptions or
@@ -188,18 +190,24 @@ end
 
 -- The rows of the feeds' `models` (selector -> { name, window, cost }) as
 -- one catalogue, through the same parser `omp models --json` output took.
+-- The first row of a model counts, with `native` from any row that has it (an
+-- omp with an older writer leaves it out), and none where rows disagree: two
+-- omp profiles can put one id on different APIs.
 function Catalog.from_feeds(feeds: { any }): Parsed?
 	local rows: { any } = {}
+	local native: { [string]: boolean | "both" } = {}
 	for _, feed in feeds do
 		if type(feed) == "table" and type(feed.models) == "table" then
 			for key, row in feed.models do
 				if type(key) == "string" and type(row) == "table" then
 					local provider, id = string.match(key, "^([^/]+)/(.+)$")
+					if type(row.native) == "boolean" then native[key] = if native[key] == nil or native[key] == row.native then row.native else "both" end
 					table.insert(rows, { selector = key, provider = provider, id = id, name = row.name, contextWindow = row.window, cost = row.cost })
 				end
 			end
 		end
 	end
+	for _, row in rows do row.native = native[row.selector] end
 	return Catalog.parse({ models = rows })
 end
 

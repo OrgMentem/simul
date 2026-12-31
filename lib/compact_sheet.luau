@@ -320,7 +320,7 @@ local function shake_row(f: Facts): Row
 end
 
 local function summarised(c: Cold.Compaction): string
-	if c.unread then return "This model cannot read the last summary, so omp sends it the original turns" end
+	if c.unread then return "This model cannot read the last summary, so omp sends what it replaced" end
 	return "omp summarised it: " .. Cold.short(c.before) .. " → " .. Cold.short(c.after)
 end
 

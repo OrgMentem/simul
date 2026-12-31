@@ -40,7 +40,7 @@ E.SHAKE = 0.42
 -- draws that text and the turns since, and omp refuses a result that is not
 -- smaller: 32% on the provider's summary (87 runs), 44% on omp's local one
 -- (18). OpenAI's is an opaque payload, where it kept 50% (14). For a model
--- that cannot read the payload omp draws the original turns: 25%-65% (6),
+-- that cannot read the payload omp draws what it replaced: 25%-65% (6),
 -- too few to give that case its own share.
 E.SNAP = 0.49
 E.SNAP_ON = { remote = 0.32, handoff = 0.32, soft = 0.44 } :: { [string]: number }

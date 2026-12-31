@@ -75,6 +75,20 @@ long.cost.longContext.inputThreshold = -1
 check("invalid long-context prices reject the entry", Catalog.parse({ models = { long } }) == nil)
 local alias = row("actual-id")
 alias.selector = "p/catalog-name"
+do
+	local prices = { input = 1, output = 5, cacheRead = 0.05, cacheWrite = 0 }
+	local fed = assert(Catalog.from_feeds({ { models = { ["openai/chat"] = { name = "Chat", window = 500000, cost = prices, native = false },
+		["openai/gpt"] = { name = "GPT", window = 500000, cost = prices, native = true }, ["openai/old"] = { name = "Old", window = 500000, cost = prices } } } }))
+	local shown = assert(Catalog.select(fed, { "openai/chat", "openai/gpt", "openai/old" }, 1, function() return "{}" end)).models
+	local older = { models = { ["openai/chat"] = { name = "Chat", window = 500000, cost = prices } } }
+	local newer = { models = { ["openai/chat"] = { name = "Chat", window = 500000, cost = prices, native = false } } }
+	check("an older writer's row does not hide it, in either order", (Catalog.from_feeds({ older, newer }) :: any).models["openai/chat"].native == false
+		and (Catalog.from_feeds({ newer, older }) :: any).models["openai/chat"].native == false)
+	local other = { models = { ["openai/chat"] = { name = "Chat", window = 500000, cost = prices, native = true } } }
+	check("rows that disagree give no answer", (Catalog.from_feeds({ newer, other, newer }) :: any).models["openai/chat"].native == nil
+		and (Catalog.from_feeds({ other, newer, older }) :: any).models["openai/chat"].native == nil)
+	check("a feed's model keeps whether its API reads an OpenAI summary", shown["openai/chat"].native == false and shown["openai/gpt"].native == true and shown["openai/old"].native == nil)
+end
 local alias_parsed = assert(Catalog.parse({ models = { alias } }))
 check("feed provider/id resolves to the canonical selector", Catalog.keys(alias_parsed, { feed("actual-id") }, {})[1] == "p/catalog-name")
 check("current model wins over the last request", Catalog.keys(parsed, { { model = "p/default", usage = { provider = "p", model = "slow" } } }, ROLES)[1] == "p/default")

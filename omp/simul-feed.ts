@@ -549,7 +549,12 @@ type CompactionInfo = {
 	// The only provider that can read it: an OpenAI summary is an opaque payload.
 	// omp sends the models of any other provider the turns it replaced.
 	reader: string | null;
+	// Another provider's opaque summary stands behind it, for that provider's models.
+	mixed: boolean;
 };
+function payloadProvider(entry: Obj): string | null {
+	return bounded(str(obj(obj(entry.preserveData)?.openaiRemoteCompaction)?.provider));
+}
 // The model APIs that can replay such a payload, as omp's own check has them.
 const PAYLOAD_APIS = { "openai-responses": true, "azure-openai-responses": true, "openai-codex-responses": true };
 const TOK_RE = /(?:[A-Za-z_][A-Za-z0-9_]*[_./-][A-Za-z0-9_./-]+|[A-Za-z]+[A-Z][a-z][A-Za-z0-9]*|\b[0-9a-f]{7,40}\b|\b\d{3,}\b|#\d+)/g;
@@ -576,12 +581,15 @@ function treeMove(event: Obj, target: string | null, ctx: FeedCtx | undefined): 
 	};
 }
 
+// The compaction that the context stands on: none from before a `/clear`, which
+// keeps the entries before its boundary on the branch.
 function activeCompaction(ctx: FeedCtx): { branch: Obj[]; index: number; entry: Obj } | undefined {
 	const got = ctx.sessionManager?.getBranch?.();
 	if (!Array.isArray(got)) return undefined;
 	const branch = got as Obj[];
 	for (let index = branch.length - 1; index >= 0; index -= 1) {
 		const entry = obj(branch[index]);
+		if (entry?.type === "reset_boundary") return undefined;
 		if (entry?.type === "compaction" && str(entry.id) !== null) return { branch, index, entry };
 	}
 	return undefined;
@@ -2692,14 +2700,16 @@ function catalogCost(raw: Obj): Obj {
 
 // A catalog row as `omp models --json` gives it, for the prices of a cold
 // return: the session's model and every role's (FEED.md `models`).
-type CatalogModel = { name: string; window: number; cost: Obj };
+type CatalogModel = { name: string; window: number; cost: Obj; native?: boolean };
 function catalogRow(value: unknown): [string, CatalogModel] | undefined {
 	const model = obj(value);
 	const provider = str(model?.provider), id = str(model?.id), window = num(model?.contextWindow), cost = obj(model?.cost);
 	if (provider === null || id === null || window === null || cost === undefined) return undefined;
 	const key = bounded(`${provider}/${id}`);
 	if (key === null) return undefined;
-	return [key, { name: bounded(str(model?.name), MODEL_NAME_BYTES) ?? id, window, cost: catalogCost(cost) }];
+	const api = str(model?.api);
+	return [key, { name: bounded(str(model?.name), MODEL_NAME_BYTES) ?? id, window, cost: catalogCost(cost),
+		...(api !== null ? { native: Object.hasOwn(PAYLOAD_APIS, api) } : {}) }];
 }
 
 // FEED.md `idle_compaction.plan`: omp's own idle plan for `model`, as its
@@ -4765,11 +4775,19 @@ class Feed {
 					if (window !== null && (num(entry.tokensBefore) ?? 0) >= window * 0.85) reason = "threshold";
 				}
 			}
+			const reader = payloadProvider(entry);
+			let mixed = false;
+			for (let i = index - 1; reader !== null && !mixed && i >= 0 && branch[i]?.type !== "reset_boundary"; i -= 1) {
+				if (branch[i]?.type !== "compaction") continue;
+				const older = payloadProvider(branch[i]);
+				if (older === null) break; // every model reads this one: none goes further back
+				mixed = older !== reader;
+			}
 			const method = entry.method;
 			cached = { id, method: method === "remote" || method === "snapcompact" || method === "soft" || method === "handoff" ? method : null,
 				reason, at, before: num(entry.tokensBefore),
 				goals: summaryGoals(summary), cover: summaryCover(branch, index, summary),
-				reader: bounded(str(obj(obj(entry.preserveData)?.openaiRemoteCompaction)?.provider)) };
+				reader, mixed };
 			this.compactionCache.set(key, cached);
 		}
 		let userSince = 0;

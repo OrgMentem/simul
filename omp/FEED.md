@@ -458,7 +458,8 @@ alone does not update the installed omp.
 
 #### Cold-return compaction
 
-`compaction` is `null` when the active branch has no compaction. Otherwise it
+`compaction` is `null` when the active branch has no compaction since its last
+`/clear`. Otherwise it
 names that branch's newest compaction, not the newest one in the session file.
 It refreshes at bind, tree/branch/session moves, compaction events, user
 messages and `/collab` guest prompts. Heartbeats do not reparse the summary or recompute coverage.
@@ -475,7 +476,8 @@ messages and `/collab` guest prompts. Heartbeats do not reparse the summary or r
 | `compaction.user_since` | N | Number of user messages after the entry on the active branch, including synthetic and agent-attributed user messages and `/collab` guest prompts. |
 | `compaction.undo` | S | `ok` only when `user_since` is zero and the compaction's parent entry still exists; otherwise `none`. |
 | `compaction.reader` | S? | The one provider whose models can read this compaction: an OpenAI summary is an opaque payload. `null` when every model can. |
-| `compaction.unread` | B | Whether the session's model cannot read it. omp then sends that model the turns the summary replaced, so `context.tokens` counts those and `before` and `after` do not describe the context. It changes with the model. |
+| `compaction.mixed` | B | Whether an older OpenAI summary of another provider still counts for that provider's models. A switch of model can then make the context larger or smaller. |
+| `compaction.unread` | B | Whether the session's model cannot read it. omp then sends that model what the summary replaced (an older compaction that it can read and the turns since, else all the turns), so `context.tokens` counts those and `before` and `after` do not describe the context. It changes with the model. |
 
 Coverage uses `TOK_RE` from `prototype/cold/bench5.py`. The writer caches goals
 and coverage by session and compaction id. A later user message changes only
@@ -662,7 +664,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's starts with the feed pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads. |
 | `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
 | `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`), `thinking` (`app.thinking.cycle`) and `follow_up` (`app.message.followUp`; older writers omit it): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
-| `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve(selector)`), `role_overrides` before `roles`: `provider/id` -> `{ name, window, cost }`, `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`; no other field), at most 8 rows. A `provider/id` over 160 bytes is no row, and a `name` over 256 bytes is written as the id. Resolved again when the model or the roles change. |
+| `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve(selector)`), `role_overrides` before `roles`: `provider/id` -> `{ name, window, cost, native? }`, `native` whether the model's API can read an OpenAI summary of its own provider (`compaction.reader`; absent when omp names no API), `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`; no other field), at most 8 rows. A `provider/id` over 160 bytes is no row, and a `name` over 256 bytes is written as the id. Resolved again when the model or the roles change. |
 
 `idle_compaction` is the main session's view: the global file, the project
 file of omp's folder and runtime overrides. Simul marks omp's idle

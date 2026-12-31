@@ -32,13 +32,33 @@
   --md-typeset-a-color: #78a9ff;
 }
 
-/* The header and drawer mark: overrides/partials/logo.html holds both inks,
+/* The header and drawer logo: overrides/partials/logo.html holds both inks,
    and the scheme picks one. The theme's own logo rules (up to
    `.md-nav .md-nav__title[for=__drawer] .md-logo img` in the phone drawer)
    set its display, so hiding the other ink must win over all of them. */
 [data-md-color-scheme="default"] .simul-logo--dark,
 [data-md-color-scheme="slate"] .simul-logo--light {
   display: none !important;
+}
+
+/* The mark is the S of the logo, so the theme's own "Simul" beside it says
+   the name twice. The header shows the logo from this width up; the title of
+   the page still slides into the place of the name as you scroll. */
+@media screen and (min-width: 76.25em) {
+  .md-header__title .md-header__topic:first-child {
+    visibility: hidden;
+  }
+}
+
+/* The phone drawer holds the name as bare text after the logo, and a square
+   for a mark. Drop the text and give the logo the size it has in the header. */
+.md-nav .md-nav__title[for="__drawer"] {
+  font-size: 0;
+}
+
+.md-nav .md-nav__title[for="__drawer"] .md-logo {
+  width: auto;
+  height: 1.2rem;
 }
 
 /* The surfaces under the mark take the page colours, as Zensical's modern

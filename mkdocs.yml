@@ -22,10 +22,10 @@ edit_uri: edit/main/docs/
 theme:
   name: material
   custom_dir: overrides
-  # The brand mark: overrides/partials/logo.html shows it in the scheme's
+  # The logo: overrides/partials/logo.html shows it in the scheme's
   # inks; "custom" takes the brand colours (Carbon) from
   # docs/stylesheets/extra.css.
-  logo: assets/logo/mark.svg
+  logo: assets/logo/lockup.svg
   favicon: assets/logo/favicon.svg
   palette:
     - media: "(prefers-color-scheme: light)"

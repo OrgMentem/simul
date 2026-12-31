@@ -5,6 +5,7 @@
 local H = require("./focus_runtime")
 local Model = require("../../lib/model")
 local Reply = require("../../lib/reply")
+local RoleSwitch = require("../../lib/role_switch")
 local Pastes = require("../../lib/pastes")
 local TextEdit = require("../../lib/textedit")
 local sample = require("../samples/model")
@@ -41,6 +42,7 @@ function Cases.run(R)
 	end
 	local function start(state)
 		H.timers = {}
+		RoleSwitch.sent(PANE, nil)
 		local r = R.init(H.cx, nil)
 		R.adopt(r, list(OPUS, "slow", state), os.time())
 		r.ui.view = "agents"
@@ -206,6 +208,24 @@ function Cases.run(R)
 	later(100)
 	check("then its key goes", count(r, "model-cycle") == 1, count(r, "model-cycle"))
 	later(16000)
+	r = start()
+	send(r)
+	local second = R.init(H.cx, nil)
+	R.adopt(second, list(OPUS, "slow"), os.time())
+	R.perform(second, "role-switch", PANE .. ":default")
+	check("nor does a pick in another Simul block type one", count(second, "model-cycle") == 0)
+	later(16000)
+	check("a message that stays on its way refuses the pick, with no key", count(second, "model-cycle") == 0 and string.find(second.ui.role_refused.text, "still on its way", 1, true) ~= nil)
+
+	-- The waiting text becomes a shell command: it needs a Send of its own.
+	r = start()
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	draft(r).buf.text = "!make clean"
+	R.adopt(r, list(SONNET, "default"), os.time())
+	later(300)
+	for _ = 1, 4 do H.clock += 1100; R.stopped(r) end
+	check("a waiting text that you change into a shell command does not run by itself", count(r, "send") == 0 and draft(r).after_switch == nil and draft(r).armed ~= nil, count(r, "send"))
 
 	-- Two picks before the message goes: it goes with the last one.
 	r = start()

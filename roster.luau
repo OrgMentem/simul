@@ -5824,6 +5824,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- (a change of its way, Inline to File, is another text to confirm).
 	local Pastes = require("./lib/pastes")
 	local pasted = if prompt == nil and composer and #Pastes.tokens(text) > 0 then Pastes.expand(text, draft.buf.pastes) else nil
+	-- This is the held text's own go (`send_stopped`): for the turn's end, or a
+	-- message that waited for a switch.
+	local waited = later and draft.after_turn == true and (after_stop or draft.after_switch ~= nil)
 	local gate = if pasted ~= nil then C.reply_text(agent.program, pasted) else wanted
 	local code = if composer then C.runs_code(gate) else nil
 	local quoted = if prompt ~= nil then "“" .. simul.clip(wanted, 40) .. "”" else nil
@@ -5833,7 +5836,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		-- A held command edited into code since: the hold ends, and the code
 		-- runs only on a send of yours (`after_stop` with `after_turn`: the
 		-- held text's own go, `send_stopped`).
-		local held = after_stop and draft.after_turn
+		local held = waited
 		if held then
 			Reply.release(draft)
 			draft.armed = nil
@@ -5870,7 +5873,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent) and Model.has_composer(agent))
 		if verdict == "refuse" then
 			-- A held command edited into one omp refuses: its wait ends.
-			if after_stop and draft.after_turn then
+			if waited then
 				Reply.release(draft)
 				draft.state, draft.detail, draft.failed_at = "failed", why or "omp would not run this", os.time()
 				save_now(roster)
@@ -6069,6 +6072,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 		require("./lib/v_history").expect(ui, agent, record.id, goes)
+		require("./lib/role_switch").sent(pane, draft)
 		-- A menu's command sent beside a hold leaves that hold in place.
 		if prompt == nil then
 			Reply.release(draft)
@@ -7423,10 +7427,6 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 						and not Model.answer_field(roster.ui, agent) and Model.can_send(agent)
 					if toast or not on_card then notice(roster, text) end
 					pcall(function() roster.cx:render() end)
-				end,
-				free = function(): boolean
-					local draft = roster.ui.drafts[tostring(pane)]
-					return draft == nil or draft.state ~= "sending"
 				end,
 				-- A message that waited for the switch (`do_send`) stays in the
 				-- field when the switch failed.

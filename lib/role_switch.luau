@@ -117,9 +117,6 @@ export type Deps = {
 	-- else in a short notice (PRODUCT.md, What to Show 9).
 	-- `toast` shows the notice too, for a line the running switch would hide.
 	refuse: (text: string, toast: boolean?) -> (),
-	-- Whether no message of yours is still on its way to the window, which
-	-- types a key before a message that it takes in the same pass.
-	free: (() -> boolean)?,
 	-- The switch ended: on its target (nil), or before it, and why.
 	ended: ((why: string?) -> ())?,
 	now: () -> number, -- seconds
@@ -134,6 +131,10 @@ export type Ahead = { model: string?, role: string?, effort: string?, configured
 -- The switch on its way in each pane, with the pick that runs after it.
 local running: { [number]: { next: (() -> ())? } } = {}
 local ahead: { [number]: Ahead } = {}
+-- The draft of the last message to each pane, from any Simul block. While it is
+-- `sending`, no key goes: the window types a key before a message that it takes
+-- in the same pass, and the message would go to another model.
+local leaving: { [number]: any } = {}
 -- The panes whose switch waits for its omp to come back, and what the
 -- answers to their `wake-omp` records run, by record id.
 local waking: { [number]: boolean } = {}
@@ -142,6 +143,10 @@ local answers: { [string]: (why: string?) -> () } = {}
 -- Whether a switch of `pane` waits for the agent to wake (the card says so).
 function RoleSwitch.waking(pane: number): boolean
 	return waking[pane] == true
+end
+
+function RoleSwitch.sent(pane: number, draft: any)
+	leaving[pane] = draft
 end
 
 -- Whether a switch of `pane` is on its way.
@@ -292,7 +297,10 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		return true
 	end
 	local function step()
-		if deps.free ~= nil and not deps.free() and deps.now() - began <= RoleSwitch.STEP_S then return deps.after(100, step) end
+		if pressed + leveled == 0 and leaving[pane] ~= nil and leaving[pane].state == "sending" then
+			if deps.now() - began > RoleSwitch.STEP_S then return stop(what .. "your last message is still on its way") end
+			return deps.after(100, step)
+		end
 		local agent = deps.agent()
 		if agent == nil then return stop(what .. "the agent left the list", nil, true) end
 		if session ~= nil and agent.omp_session ~= session then

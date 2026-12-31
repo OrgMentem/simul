@@ -126,6 +126,10 @@ export type St = {
 	last_text: any?, -- the text as the last render drew it, for the box a card keeps when you leave it
 	goal: Goal?, -- the place this box still has to go back to
 	stays: Spot?, -- the place it came back to with no scroll, so no report measured it; until you scroll
+	read: number, -- when you last opened the card or left it (`V.KEEP_S`)
+	newest: Own?, -- the card's own turn at the last draw that knew it
+	answers: { turn: Own, at: number }?, -- when you last answered in it then (0 for never)
+	sent: { [string]: true }?, -- what you sent from the card, until its turn comes
 	nest: string?, -- where in it the card's own nodes are
 }
 -- The card's own turn when a rewind was made (`at`, `msg`), whether that turn is
@@ -146,13 +150,14 @@ type Held = { at: number?, msg: string?, whole: boolean, all: boolean, index: Hi
 -- A px place needs the text it was measured in: `from`: the turn it began at
 -- (`half`: what others sent after it); `over`: `first` is past your newest turn;
 -- `alone`: no turns had joined; `headed`: `St.headed`; `prompted`: `St.at_prompt`;
--- `pending`: what was open but not read yet.
+-- `pending`: what was open but not read yet. `read`: `St.read`.
 export type Spot = {
 	session: string, at: number?, msg: string?, id: string?, said: string?, more: string?, runs: boolean?,
 	answered: number?, answer: string?, omitted: number?,
 	turn: string?, part: ("side" | "prompt")?, first: string?, last: string?, side: string?, open: { string }?,
 	top: number?, content: number?, wide: number?, rest: number?,
 	padded: boolean?, -- `St.padded`
+	read: number?,
 	live: Own?, from: string?, half: boolean?, over: boolean?, alone: boolean?, headed: boolean?, prompted: boolean?, pending: { string }?,
 }
 -- A turn by its entry, or your newest one then: a number can change.
@@ -203,6 +208,9 @@ V.JOIN, V.JOIN_BYTES = 24, 24 * 1024
 local TRIM_AT = 24 * 1024 -- px, leaving room for another flick
 -- The list draws this many turns before and after the one it opens at.
 V.ROWS = 60
+-- How long a card keeps your place after you left it; then it opens at rest.
+V.KEEP_S = 600
+local function fresh(read: number?): boolean return read ~= nil and os.time() - read < V.KEEP_S end
 
 -- The state of a roster's cards. A crew member draws from a copy of the ctx,
 -- whose `ui_root` is the roster's own.
@@ -433,7 +441,7 @@ function V.new(): St
 	return {
 		known = false, n = 1, opened_at = ms(), old = {}, side = {}, over = {}, open = {}, reads = {}, wants = {}, folded = 0,
 		gen = 0, asks = false, runs = false, pin = false, wants_pin = false, began = false, from = 0, first = 0,
-		waits = false, dir = 0, begun = 0, away = false, list = false, sizes = {}, size = 0,
+		waits = false, dir = 0, begun = 0, away = false, list = false, sizes = {}, size = 0, read = os.time(),
 	} :: any
 end
 
@@ -486,10 +494,24 @@ local function start_of(all: Store, pane: number, session: string?, had: string?
 	local st = V.new()
 	st.session = session
 	local spot = all.spots[pane]
-	if spot ~= nil and spot.session == session then st.goal = goal_of(spot) end
+	if spot ~= nil and not fresh(spot.read) then
+		all.spots[pane] = nil
+	elseif spot ~= nil and spot.session == session then
+		st.goal, st.read = goal_of(spot), spot.read :: number
+	end
 	st.box, st.seen = had, had
 	all.cards[pane] = st
 	return st
+end
+-- You open the card now, or leave it.
+local function touch(all: Store, pane: number)
+	local st, spot, now = all.cards[pane], all.spots[pane], os.time()
+	if st ~= nil then st.read = now end
+	if spot ~= nil then spot.read = now end
+end
+-- Before another card, a page or nothing takes the open card's place.
+local function left(all: Store)
+	if all.shown ~= nil and not all.out then touch(all, all.shown) end
 end
 local function state(ctx: C.ViewCtx, agent: C.Agent, look: boolean?): St
 	local all = store(owner(ctx))
@@ -1454,11 +1476,46 @@ end
 
 -- The card's text ---------------------------------------------------------------------------------
 
+-- Whether Simul sent this message from the card, also as several that waited and that
+-- omp joined. Then that is done.
+local function trim(text: string): string return string.match(text, "^%s*(.-)%s*$") :: string end
+local function took(st: St, prompt: string): boolean
+	local sent = st.sent
+	if sent == nil then return false end
+	prompt = trim(prompt)
+	local rest, found = "\n\n" .. prompt .. "\n\n", {}
+	for text in sent do
+		if History.agrees(prompt, text) then
+			sent[text] = nil
+			return true
+		end
+		local a, b = string.find(rest, "\n\n" .. text .. "\n\n", 1, true)
+		if a ~= nil and b ~= nil then
+			rest = string.sub(rest, 1, a + 1) .. string.sub(rest, b - 1)
+			table.insert(found, text)
+		end
+	end
+	-- (With words of another place in it, it is one from there.)
+	if #found == 0 or string.find(rest, "%S") ~= nil then return false end
+	for _, text in found do sent[text] = nil end
+	return true
+end
+-- Whether you are, or are on the way, somewhere else than where the text rests.
+local function moved_off(st: St): boolean
+	return st.goal ~= nil or st.began or st.away or st.touched == true or st.at ~= nil
+end
 -- What a draw finds changed since the last one: the index came, or a turn of yours.
-local function turned(st: St, total: number)
+-- `prompt`: your message that opened the card's own turn; nil when another's did.
+local function turned(st: St, total: number, prompt: string?)
 	local had, comes = st.total, st.indexed == false and st.index ~= nil
 	if had ~= total then st.strip = nil end
+	local newest = st.newest
+	local now: Own? = if st.own_at ~= nil or st.own_msg ~= nil or st.own_id ~= nil then { at = st.own_at, msg = st.own_msg, id = st.own_id } else nil
+	local fresh_turn = now ~= nil and newest ~= nil and not History.same(newest.at, newest.msg, now.at, now.msg, newest.id, now.id)
+	-- (One without its id yet can be a message that came right after this one.)
+	if now ~= nil and newest ~= nil and not fresh_turn then now.id = now.id or newest.id end
 	if st.held ~= nil then
+		st.newest = now or newest
 		st.from, st.first, st.total = total, total, total -- (It is at rest, with no old turns.)
 		return
 	end
@@ -1469,8 +1526,18 @@ local function turned(st: St, total: number)
 	local renumbered = st.at_prompt and st.from == had and had ~= total and #st.side == 0
 		and last ~= nil and last.at == st.own_at and last.msg == st.own_msg
 	if st.cut ~= nil and not comes and not renumbered then return end -- (Nothing moves in a rewind.)
-	st.total, st.indexed = total, st.index ~= nil
+	st.total, st.indexed, st.newest = total, st.index ~= nil, now or newest
 	if had == nil then return end
+	if prompt ~= nil and fresh_turn then
+		-- A new message of yours, also one from the pane, or an edit there that leaves
+		-- as many turns. One you sent from here took you to rest then: at an older turn
+		-- where you went since, you stay.
+		if not took(st, prompt) and moved_off(st) then
+			st.goal = nil
+			renew(st, nil)
+			return
+		end
+	end
 	if renumbered then
 		if st.at ~= nil then st.at = total end
 		st.from = total
@@ -1539,6 +1606,18 @@ local function answer_of(stream: C.Stream): string?
 	local words: { string } = {}
 	for _, one in stream.answers do table.insert(words, one.question .. "\n" .. one.answer) end
 	return mark_of(table.concat(words, "\n"))
+end
+-- Whether you answered omp in the card's own turn since the last draw, which can miss
+-- the question when you answer in the pane at once. (A time gets finer by up to 1 s,
+-- and a feed that is too large leaves the answers out for a while.)
+local function answered(st: St, stream: C.Stream?): boolean
+	if stream == nil then return false end
+	-- (The card's own turn: one that another agent opened counts as yours from now on.)
+	local had, turn, at = st.answers, { at = st.own_at, msg = st.own_msg, id = st.own_id }, stream.answers_at or 0
+	local same = had ~= nil and same_own(had.turn, turn)
+	local before = if had ~= nil and same then had.at else at
+	st.answers = { turn = turn, at = math.max(at, before) }
+	return at - before > 1
 end
 -- Whether the place is over your newest turn, whose text can change.
 local function in_old(spot: Spot): boolean
@@ -1672,7 +1751,7 @@ local function spot_of(st: St): Spot?
 		table.insert(open :: { string }, id)
 	end
 	if st.stays ~= nil then
-		st.stays.open = open
+		st.stays.open, st.stays.read = open, st.read
 		return st.stays
 	end
 	if st.session == nil or st.box == nil or st.asks or st.held ~= nil then return nil end
@@ -1686,7 +1765,7 @@ local function spot_of(st: St): Spot?
 		if st.pin and st.off ~= true then return nil end
 		if not st.began and not off_rest(st) then return nil end
 	end
-	local spot: Spot = { session = st.session, runs = busy(st) or nil, open = open, at = own.at, msg = own.msg, id = own.id }
+	local spot: Spot = { session = st.session, read = st.read, runs = busy(st) or nil, open = open, at = own.at, msg = own.msg, id = own.id }
 	local stream = stream_of(st)
 	if stream ~= nil then
 		spot.answered, spot.answer, spot.omitted = stream.answers_at or 0, answer_of(stream), if (stream.omitted or 0) > 0 then stream.omitted else nil
@@ -1758,7 +1837,12 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	local sides = #st.side > 0
 	local asks = base == "scroll" and st.own == nil
 	st.runs = st.own == nil and not sides and string.find(class, "ar-s-body", 1, true) ~= nil
-	turned(st, total)
+	local stream = own_stream(ctx, agent)
+	turned(st, total, if stream ~= nil and by_you(stream) then stream.prompt or "" else nil)
+	if answered(st, stream) and not asks and st.cut == nil and st.held == nil and moved_off(st) then
+		st.goal = nil
+		renew(st, nil)
+	end
 	local drafts = ctx.ui.drafts
 	st.can = require("./rewind_page").can(agent, if drafts ~= nil then drafts[tostring(agent.pane)] else nil)
 	-- The turn that was the card's own keeps its form when another comes.
@@ -1771,7 +1855,11 @@ function V.decorate(ctx: C.ViewCtx, agent: C.Agent, child: any, long: boolean, t
 	st.wants_pin = not asks and not sides and (st.runs or not (long or top))
 	-- (A crew takes the card, or lets it go: the text is the same.)
 	local moved = st.base ~= nil and st.base ~= base and st.asks == asks
-	if st.base ~= base or st.asks ~= asks or (st.pin ~= st.wants_pin and not st.began and not st.away and not st.touched) then
+	-- (At the end of a turn that ran you followed it, also after a way there through older
+	-- text. An agent's message moves nothing then.)
+	local follows = st.pin and st.off == false and st.at == nil and not st.free and not sides
+		and was ~= nil and History.same(was.at, was.msg, st.own_at, st.own_msg, was.id, st.own_id)
+	if st.base ~= base or st.asks ~= asks or (st.pin ~= st.wants_pin and not st.away and (follows or not (st.began or st.touched))) then
 		-- Another box (a question came, the turn ended) opens anew.
 		local had = st.box
 		st.asks, st.rest = asks, nil
@@ -2265,6 +2353,8 @@ function V.kept(ctx: C.ViewCtx, agent: C.Agent, child: any): boolean?
 	local all = store(owner(ctx))
 	local st = all.cards[agent.pane]
 	if st == nil or st.session ~= session_of(agent) or not has_place(st) then return false end
+	-- (The open card of the last draw: you leave it only now.)
+	if all.shown ~= agent.pane and not fresh(st.read) then return false end
 	if child == nil then return true end
 	all.kept[agent.pane] = all.renders
 	local text = st.last_text :: any
@@ -2340,8 +2430,9 @@ end
 -- last render, and which entry omp goes to for its cut.
 function V.before(ctx: C.ViewCtx, agent: C.Agent)
 	local all = store(owner(ctx))
-	if not V.can(agent) then all.shown = nil; return end
+	if not V.can(agent) then left(all); all.shown = nil; return end
 	if all.shown ~= agent.pane then
+		left(all)
 		-- (What a card you left keeps no box for goes, but for the last one: it can come later in this draw.)
 		for pane in all.cards do
 			if pane ~= agent.pane and pane ~= all.shown and (all.kept[pane] or 0) < all.renders - 1 then all.cards[pane], all.kept[pane] = nil, nil end
@@ -2352,7 +2443,7 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		local st = all.cards[agent.pane]
 		local here = st ~= nil and all.kept[agent.pane] == all.renders - 1
 		local memory = (ctx :: any).scroll_memory
-		if st ~= nil and here and not (memory ~= nil and memory.replaced) then
+		if st ~= nil and here and fresh(st.read) and not (memory ~= nil and memory.replaced) then
 			-- It comes back from its kept box, where you left it.
 			st.arrow = nil
 			st.waits, st.room, st.more, st.dir, st.list, st.listed = false, nil, nil, 0, false, nil
@@ -2362,6 +2453,7 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 			local goal = all.cards[agent.pane].goal
 			if goal ~= nil and loaded then goal.asks = ASKS end
 		end
+		touch(all, agent.pane)
 	end
 	local st, path = state(ctx, agent, true), ctx.open_path
 	local placed = false
@@ -2370,10 +2462,14 @@ function V.before(ctx: C.ViewCtx, agent: C.Agent)
 		if held ~= nil then
 			renew(st, nil)
 			if held.all then st.held, held.still = held, false end
+		elseif all.out and st.cut == nil and not fresh(st.read) then
+			st.goal, all.spots[agent.pane] = nil, nil
+			renew(st, nil)
 		else
 			move(st, all.spots[agent.pane])
 			placed = true
 		end
+		if all.out then touch(all, agent.pane) end
 	end
 	st.path, all.out, all.drew = path or st.path, nil, true
 	local Rewind = require("./rewind_card") :: any
@@ -2546,10 +2642,13 @@ end
 function V.after(h: Hands, path: string?, body: any)
 	local all = store(h.ui)
 	all.renders += 1
-	if body ~= all.body and not all.drew then all.out = true end
+	if body ~= all.body and not all.drew then
+		left(all)
+		all.out = true
+	end
 	all.body, all.drew = body, nil
 	local agent = h.agent
-	if agent == nil then all.shown = nil; return end
+	if agent == nil then left(all); all.shown = nil; return end
 	local st = all.cards[agent.pane]
 	if st == nil or path == nil or not V.can(agent) then return end
 	if st.path ~= path then
@@ -2967,6 +3066,29 @@ function V.sent(ui: any, pane: number)
 	st.goal = nil
 	if st.cut == nil and st.held == nil and (st.began or st.away) then begin(st, nil, 1) end
 end
+-- Simul sends this text to the agent of the card: when it comes back as your
+-- message, it is not one from the pane.
+function V.expect(ui: any, pane: number, text: string?)
+	local st = store(ui).cards[pane]
+	if st == nil or text == nil or string.find(text, "%S") == nil then return end
+	local sent: { [string]: true } = st.sent or {}
+	sent[trim(text)] = true
+	st.sent = sent
+end
+
+-- An agent that asks something ends your place in its card: you answer that, and
+-- the transcript does not tell of every answer (an approval, an extension's pick).
+function V.asked(ui: any, agents: { any })
+	local all: Store? = ui.history
+	if all == nil then return end
+	for _, agent in agents do
+		if agent.state ~= "waiting_input" then continue end
+		all.spots[agent.pane] = nil
+		-- Its box too, unless the card is on the screen: that draws the question.
+		local st = all.cards[agent.pane]
+		if st ~= nil and (all.shown ~= agent.pane or all.out) then st.read = 0 end
+	end
+end
 
 -- Esc closes the list, then goes back to your newest turn.
 function V.escape(ui: any, pane: number): boolean
@@ -3199,6 +3321,7 @@ end
 function V.tick(roster: any)
 	local w = wired
 	if w == nil or roster.excess then return end
+	if roster.list ~= nil then V.asked(roster.ui, roster.list.agents) end
 	local agent = w.agent(roster)
 	if w.fixture ~= nil then
 		local source = if agent ~= nil and V.can(agent) then w.fixture(agent.pane) else nil
@@ -3232,8 +3355,16 @@ function V.dump(ui: any, agents: { any }?): any
 	local there: { [number]: boolean } = {}
 	for _, agent in agents or {} do there[agent.pane] = true end
 	local out: { [string]: Spot }, gone = {}, 0
+	-- (The open card is not one you left.)
+	left(all)
 	for pane, spot in all.spots do
-		if agents ~= nil and not there[pane] then gone += 1 else out[tostring(pane)] = table.clone(spot) end
+		if not fresh(spot.read) then
+			all.spots[pane] = nil
+		elseif agents ~= nil and not there[pane] then
+			gone += 1
+		else
+			out[tostring(pane)] = table.clone(spot)
+		end
 	end
 	-- (An agent of another host can be back soon, so a few stay.)
 	if gone > 40 then
@@ -3264,7 +3395,7 @@ local function read_spot(raw: any): Spot?
 		end
 	end
 	if raw.live ~= nil and not (all_are(raw.live, { "msg", "id" }, "string") and all_are(raw.live, { "at" }, "number")) then return nil end
-	for _, name in { "at", "answered", "omitted", "top", "content", "wide", "rest" } do
+	for _, name in { "at", "answered", "omitted", "top", "content", "wide", "rest", "read" } do
 		if raw[name] ~= nil and number_in(raw[name], 0, 1e12) == nil then return nil end
 	end
 	if raw.turn == nil and (raw.first == nil or raw.top == nil) then return nil end
@@ -3276,7 +3407,11 @@ function V.restore(ui: any, raw: any)
 	all.line, all.near, all.loaded = number_in(raw.line, 8, 80), number_in(raw.near, 8, 80), true
 	for key, value in raw.spots do
 		local pane, spot = tonumber(key), read_spot(value)
-		if pane ~= nil and pane > 0 and pane % 1 == 0 and spot ~= nil then all.spots[pane] = spot end
+		if pane ~= nil and pane > 0 and pane % 1 == 0 and spot ~= nil then
+			-- (0.513.4 and before saved no time.)
+			spot.read = spot.read or os.time()
+			if fresh(spot.read) then all.spots[pane] = spot end
+		end
 	end
 end
 

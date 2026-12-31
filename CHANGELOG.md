@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.5
+
+- A card keeps the place where you stopped reading for 10 minutes. After that, it opens at your newest message again. Before, it kept the place until something new came.
+- A message that you write in the agent's pane takes its open card to that message. Before, the card could stay at an older place, and open there the next time, if you had scrolled up, if it had gone back to a place before, or if you had edited your last message.
+- An answer that you give in the pane ends the place too, also to a question that omp does not record, such as an approval.
+- If you scroll up while an agent works and then back to the end, its finished reply opens at the start, as for a card that you did not scroll.
+
 ## Changes in 0.513.4
 
 - No change in use. A test that did not know the feed's faster look at the model stopped the public releases of 0.513.0 to 0.513.3; this version has all of their changes.

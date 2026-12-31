@@ -1,5 +1,15 @@
 # Simul and Spheres changelog
 
+## Changes in 0.514.0
+
+- Simul now gets omp's forms, decks and tool approvals from omp itself and sends each answer in one step. Before, it read what omp draws in its pane and worked the controls there one by one, so a new look in omp could stop the cards.
+- **Submit** sends the whole form or deck at once. Swipes, **Undo** and **Start over** stay on the card until then. omp takes the answer whole or refuses it with a reason, and the card tells you which.
+- What you set on the card goes to omp, and the rest stays as the pane has it. The card says which answers came from the pane and which it replaced.
+- If a required field is empty or a value breaks a rule, the first **Submit** shows it, and a second one sends the form as it is, as in omp.
+- The card shows what omp's own approval prompt leaves out or cuts, up to 6,000 characters in all. Past that, it says that a part is missing. An approval goes only to the call that the card showed.
+- Each choice of an approval that omp remembers has its own row, for this session and for later ones.
+- Restart your omp sessions to use this. Until then, and with omp earlier than 19.7 for forms, the cards work as before. So do selectors, confirmations and agents on another host.
+
 ## Changes in 0.513.7
 
 - If you read an older turn while your message from the card waits, the card stays there when the message goes out. Now this also works if you close and open the card meanwhile, after a reload of Simul, for a very long message, and for the same message sent twice.

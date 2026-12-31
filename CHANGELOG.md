@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.513.6
+
+- When omp turns the end of a reply into a question, the open card shows that reply once. Before, it stood in the work above the question and again right over the question. The same is fixed for a question in the middle of a turn whose form says little of its own.
+- A reply from earlier in the same turn also shows once there, in its place before or after your answers, unless Simul has only a part of it.
+
 ## Changes in 0.513.5
 
 - A card keeps the place where you stopped reading for 10 minutes. After that, it opens at your newest message again. Before, it kept the place until something new came.

@@ -27,6 +27,7 @@ local PANE, TEXT = 101, "Go on with the release."
 local OPUS, SONNET = "anthropic/claude-opus-5-5", "anthropic/claude-sonnet-5-5"
 
 function Cases.run(R)
+	Pastes.set_dir("/tmp/simul")
 	H.values.model_roles = { default = SONNET, slow = OPUS .. ":max" }
 	H.values.model_cycle = { "default", "slow" }
 	local function list(model, role, state)
@@ -193,8 +194,8 @@ function Cases.run(R)
 	R.perform(r, "role-switch", PANE .. ":default")
 	local pasted = Reply.draft(r.ui, Model.by_pane(r.list.agents, PANE), os.time())
 	TextEdit.set(pasted.buf, Pastes.ICON .. "#1 ")
-	H.files["/tmp/simul/paste.md"] = "!make clean"
-	pasted.buf.pastes = { { path = "/tmp/simul/paste.md", lines = 1, chars = 11, head = "!make", mode = "inline" } }
+	H.files["/tmp/simul/paste-1231-101010-g1ab-1.md"] = "!make clean"
+	pasted.buf.pastes = { { path = "/tmp/simul/paste-1231-101010-g1ab-1.md", lines = 1, chars = 11, head = "!make", mode = "inline" } }
 	for _ = 1, 2 do R.send(r, PANE) end
 	check("a pasted shell command does not go to it, nor wait", count(r, "send") == 0 and draft(r).after_switch == nil and string.find(r.ui.notice.text, "Not sent", 1, true) ~= nil, r.ui.notice.text)
 	woken("failed", "closed")
@@ -226,12 +227,12 @@ function Cases.run(R)
 	later(16000)
 
 	for name, text in { typed = "/new", pasted = Pastes.ICON .. "#1 " } do
-		H.files["/tmp/simul/paste.md"] = "/btw what is left?"
+		H.files["/tmp/simul/paste-1231-101010-g1ab-1.md"] = "/btw what is left?"
 		r = start()
 		R.perform(r, "role-switch", PANE .. ":default")
 		send(r)
 		draft(r).buf.text = text
-		if name == "pasted" then draft(r).buf.pastes = { { path = "/tmp/simul/paste.md", lines = 1, chars = 18, head = "/btw", mode = "inline" } } end
+		if name == "pasted" then draft(r).buf.pastes = { { path = "/tmp/simul/paste-1231-101010-g1ab-1.md", lines = 1, chars = 18, head = "/btw", mode = "inline" } } end
 		R.adopt(r, list(SONNET, "default"), os.time())
 		later(300)
 		for _ = 1, 4 do H.clock += 1100; R.stopped(r) end

@@ -98,7 +98,7 @@ const change = (id: string) => {
 	for (const fn of callbacks) fn();
 };
 const tick = () => {
-	for (const interval of intervals.values()) if (interval.ms === 2000) interval.fn();
+	for (const interval of intervals.values()) if (interval.ms === 2000 || interval.ms === 250) interval.fn(); // the settings, then the model
 };
 try {
 	// The extension captures its feed folder at import, after test env and mocks.

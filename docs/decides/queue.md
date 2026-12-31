@@ -16,7 +16,7 @@ that order on the Mac, Linux and Windows. So do the Mac's
 | --- | --- | --- |
 | **Needs you** | The agent needs input, Tern no longer draws its pane, its turn has finished, or it works but waits for you to act outside the chat (a [mid-turn request](index.md#requests-while-an-agent-works)). | Cache state first. See [Order within Needs you](#order-within-needs-you). |
 | **Working** | The agent is working or can still get a reply from another agent at work. | Simul sorts by when the current state began, earliest first. For a context handoff, it uses when the handoff began. |
-| **Idle** | Other agents, including agents you dismiss or snooze. | Warm and expiring caches come first, by earliest deadline. Snoozed cards with cold or unknown caches come next. Of the rest, the most recently idle agent comes first. |
+| **Idle** | Other agents, including agents you dismiss or snooze. | Warm and expiring caches come first, then snoozed cards with cold or unknown caches, then the rest. See [Order within Idle](#order-within-idle). |
 
 A [crew](../guide/crews.md) shares one card. If any member is in **Needs you**,
 the card appears there at the place of its first member in the queue.
@@ -89,3 +89,16 @@ step in the same turn. If the agent only asks you to wait, see
 [**All windows**](../guide/settings.md#display) includes agents from other
 windows in the same queue. [Follow the Focus](../guide/spheres-and-focus.md#follow-the-focus)
 can hide cards without changing their order.
+
+## Order within Idle
+
+Within each of the three groups, the card you put down last comes first.
+Simul uses the later of two times: when the agent's current state began, and
+when you dismissed or snoozed it. A report from this morning that you dismiss
+now therefore comes before an agent that went idle an hour ago, if both
+caches are cold. A crew uses the latest time of any member in view, so its
+card can move when Follow the Focus hides a member.
+
+The time left on a cache does not change the order within a group. The
+[rail](../guide/agents-view.md#read-the-rail) marks the caches that expire
+soon in red.

@@ -1327,6 +1327,38 @@ function Cases.boundaries(R)
 	act(r,"close-undo","102")
 	check("undo retains hidden target without selecting it",u.open==101 and not Close.held(r,102))
 
+	-- A closing worker still sets its crew's place on screen: K goes there.
+	do
+		local now=os.time()
+		local crewed=scene(nil)
+		local function set(pane,values)
+			local a=Model.by_pane(crewed.agents,pane)
+			for _,key in {"cache","snoozed","dismissed","dismissed_at","reports_to","own_lane"} do a[key]=nil end
+			a.lane,a.state="idle","idle"
+			for key,value in values do a[key]=value end
+		end
+		local lineage={parent_session="lead-108",parent_pane=108,reports_to="parent",spawn_id="w",at=now-6000}
+		set(106,{since=now-4000,crew=108,hidden_in_crew=true,reports_to="parent",lineage=lineage})
+		set(107,{since=now-10,crew=108,hidden_in_crew=true,reports_to="parent",lineage=lineage})
+		set(108,{since=now-5000,crew=108,omp_session="lead-108",cache={deadline=now+1800,ttl=3600}})
+		set(110,{since=now-100,cache={deadline=now+1800,ttl=3600}})
+		set(109,{since=now-9000})
+		crewed.crews={{root=108,members={108,106,107},lane="idle",needs={},
+			edges={{from=108,to=106,at=now-6000,awaits=true},{from=108,to=107,at=now-6000,awaits=true}}}}
+		r,u=fresh(crewed); u.lane="idle"; u.open=109; u.cursor.idle=109
+		check("a worker's close waits for its undo time",Close.hold(r,{kind="close",pane=107,title="worker"},107,hooks))
+		local drawn=Model.lane(R.ctx(r).list,"idle")
+		check("the crew keeps its place while its worker closes",drawn[1].pane==108 and drawn[2].pane==110)
+		act(r,"tier-prev")
+		check("K opens the first card drawn, not another order's",u.open==108,tostring(u.open))
+		set(110,{since=now-1,cache={deadline=now+1800,ttl=3600}})
+		r,u=fresh(crewed); u.lane="idle"; u.open=109; u.cursor.idle=109
+		check("the first card's close waits for its undo time",Close.hold(r,{kind="close",pane=110,title="first"},110,hooks))
+		u.open=109; u.cursor.idle=109
+		act(r,"tier-prev")
+		check("K skips a card that closes",u.open==108,tostring(u.open))
+	end
+
 	local before=scene("Work")
 	before.agents[1].lane="working"
 	r,u=fresh(before); r.arrived_at={}

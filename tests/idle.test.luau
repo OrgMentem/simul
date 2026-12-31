@@ -98,7 +98,7 @@ do
 	local before = Snooze.tiers(idle, half.deadline - 1)
 	local at = Snooze.tiers(idle, half.deadline)
 	check("the idle order and tiers use the same second before expiry", #before == 2 and before[1].n == 0
-		and before[1].agents[1].pane == 3 and before[1].agents[2].pane == 1 and before[2].agents[1].pane == 2)
+		and before[1].agents[1].pane == 1 and before[1].agents[2].pane == 3 and before[2].agents[1].pane == 2)
 	check("at expiry a member joins the cold tier in idle order", #at == 2 and at[1].agents[1].pane == 1
 		and at[2].n == 1 and at[2].agents[1].pane == 2 and at[2].agents[2].pane == 3)
 end

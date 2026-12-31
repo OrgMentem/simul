@@ -1011,7 +1011,7 @@ function Model.idle_tier(agent: C.Agent, now: number): number
 	return if agent.snoozed or (deadline ~= nil and deadline > now) then 0 else 1
 end
 
--- The agent that sets an idle card's tier, place and rail pip: a crew whose
+-- The agent that sets an idle card's tier and rail pip: a crew whose
 -- members are snoozed by the member with the least cache left (it wakes the
 -- crew: lib/snooze.luau), else the card's own agent.
 function Model.idle_face(list: C.List?, agent: C.Agent, now: number): C.Agent
@@ -1052,9 +1052,10 @@ function Model.face(list: C.List?, agent: C.Agent): C.Agent
 end
 
 -- Card order: queue order (a crew's card at its crew's place, C.Crew
--- `queue`), longest working; the idle lane in tiers: warm first, the soonest
--- to go cold first (a cold snoozed card last of them), then cold, newest
--- first.
+-- `queue`), longest working; the idle lane in tiers: warm first (a cold
+-- snoozed card last of them), then cold, each with the card put down last
+-- first: when its state began or you dismissed or snoozed it, for a crew the
+-- newest of its members.
 function Model.lane(list: C.List, lane: C.Lane, at: number?): { C.Agent }
 	local members = in_lane(list, lane)
 	if lane == "needs" then
@@ -1080,24 +1081,25 @@ function Model.lane(list: C.List, lane: C.Lane, at: number?): { C.Agent }
 	end
 	-- A caller that groups this order into tiers uses the same instant.
 	local now = at or os.time()
-	local function left(agent: C.Agent): number
-		local deadline = if agent.cache ~= nil then agent.cache.deadline else nil
-		return if deadline ~= nil and deadline > now then deadline - now else math.huge
-	end
-	local faces: { [number]: C.Agent } = {}
+	-- 0 warm, 1 snoozed without a warm cache, 2 cold: the rail's sleeve needs
+	-- the warm cards in one run.
+	local group: { [number]: number } = {}
 	for _, agent in members do
-		faces[agent.pane] = Model.idle_face(list, agent, now)
+		local face = Model.idle_face(list, agent, now)
+		local deadline = if face.cache ~= nil then face.cache.deadline else nil
+		group[agent.pane] = if deadline ~= nil and deadline > now then 0 elseif face.snoozed then 1 else 2
+	end
+	local put_down: { [number]: number } = {}
+	for _, agent in list.agents do
+		local card = agent.crew or agent.pane
+		put_down[card] = math.max(put_down[card] or 0, agent.since, agent.dismissed_at or 0)
 	end
 	return sort_stable(members, function(a: C.Agent, b: C.Agent): boolean
-		local fa, fb = faces[a.pane], faces[b.pane]
-		local ta, tb = Model.idle_tier(fa, now), Model.idle_tier(fb, now)
-		if ta ~= tb then
-			return ta < tb
+		local ga, gb = group[a.pane], group[b.pane]
+		if ga ~= gb then
+			return ga < gb
 		end
-		if ta == 0 then
-			return left(fa) < left(fb)
-		end
-		return a.since > b.since
+		return put_down[a.crew or a.pane] > put_down[b.crew or b.pane]
 	end)
 end
 

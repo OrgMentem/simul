@@ -9107,22 +9107,11 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local list = roster.filtered and roster.filtered.list or Search.current(roster, os.time())
 		-- A close waiting for its undo time is no tier's card (lib/close_undo.luau).
 		local held = require("./lib/close_undo").view(roster)
-		if list ~= nil and held ~= nil then
-			local kept: { C.Agent } = {}
-			for _, agent in list.agents do
-				if held[agent.pane] == nil then
-					table.insert(kept, agent)
-				end
-			end
-			local copy = table.clone(list)
-			copy.agents = kept
-			list = copy
-		end
 		local Snooze = require("./lib/snooze")
 		-- The line of closed sessions is below every tier.
 		local target = if list == nil then nil
-			elseif C.on_closed(ui) then (if act == "tier-prev" then Snooze.last(list, os.time()) else nil)
-			else Snooze.jump(list, os.time(), ui.open or ui.cursor.idle, act == "tier-next")
+			elseif C.on_closed(ui) then (if act == "tier-prev" then Snooze.last(list, os.time(), held) else nil)
+			else Snooze.jump(list, os.time(), ui.open or ui.cursor.idle, act == "tier-next", held)
 		if target ~= nil then
 			select_pane(roster, target, "start")
 		end

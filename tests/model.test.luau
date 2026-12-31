@@ -549,19 +549,22 @@ do
 end
 
 
--- The warm tier: warm and snoozed cards first, the soonest to go cold first,
--- a cold snoozed card last of them; then cold, including parked agents.
+-- The warm tier: warm and snoozed cards first, a cold snoozed card last of
+-- them; then cold, including parked agents. In each, the card put down last
+-- comes first, whatever its cache has left.
 do
 	local now = os.time()
 	local list = list_of({
 		agent(1, "idle", "idle", NOW - 10, {}),
-		agent(2, "idle", "idle", NOW - 900, { cache = { deadline = now + 1800, ttl = 3600 } }),
+		agent(2, "idle", "idle", NOW - 800, { cache = { deadline = now + 1800, ttl = 3600 } }),
 		agent(3, "idle", "parked", NOW - 5, { parked = true }),
-		agent(4, "idle", "idle", NOW - 900, { snoozed = true, dismissed = true }),
+		agent(4, "idle", "idle", NOW - 900, { snoozed = true, dismissed = true, dismissed_at = NOW - 1 }),
 		agent(5, "idle", "idle", NOW - 900, { cache = { deadline = now + 120, ttl = 3600 } }),
 		agent(6, "idle", "idle", NOW - 900, { cache = { deadline = now - 60, ttl = 3600 } }),
+		agent(7, "idle", "idle", NOW - 5000, { dismissed = true, dismissed_at = NOW - 7 }),
+		agent(8, "idle", "idle", NOW - 5000, { dismissed = true, dismissed_at = NOW - 850, cache = { deadline = now + 3000, ttl = 3600 } }),
 	})
-	check("lane: warm first by time left, a cold snoozed card last of them, then cold", panes(Model.lane(list, "idle")) == "5,2,4,3,1,6", panes(Model.lane(list, "idle")))
+	check("lane: warm, then a cold snoozed card, then cold, each by when it was put down", panes(Model.lane(list, "idle")) == "2,8,5,4,3,7,1,6", panes(Model.lane(list, "idle")))
 	check("idle_tier: warm or snoozed 0, cold 1", Model.idle_tier(list.agents[2], now) == 0 and Model.idle_tier(list.agents[4], now) == 0 and Model.idle_tier(list.agents[6], now) == 1)
 	-- J / K (0.82.0, lib/snooze.luau): the next tier's first card; this tier's
 	-- first card, or on it, the tier before's.
@@ -575,6 +578,17 @@ do
 		check("J on the last tier stays", Snooze.jump(list, now, tiers[#tiers].agents[1].pane, true) == nil)
 	end
 	check("the tiers hold the idle lane in its order", #idle > 0 and tiers[1].agents[1] == idle[1])
+end
+
+-- A crew's card is as new as its newest member: the lead went idle long ago.
+do
+	local list = list_of({
+		agent(1, "idle", "idle", NOW - 5000, { crew = 1 }),
+		agent(2, "idle", "idle", NOW - 4000, { crew = 1, hidden_in_crew = true, dismissed = true, dismissed_at = NOW - 10 }),
+		agent(3, "idle", "idle", NOW - 100, {}),
+	})
+	list.crews = { { root = 1, members = { 1, 2 }, edges = {}, lane = "idle", needs = {} } }
+	check("lane: an idle crew sorts by the member put down last", panes(Model.lane(list, "idle")) == "1,3", panes(Model.lane(list, "idle")))
 end
 
 -- dismissed_note: only a report auto_dismiss took out of the queue gets a note.

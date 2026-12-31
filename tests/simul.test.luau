@@ -2410,6 +2410,52 @@ do
 		and simul.track(moved, { { pane = 2, state = "idle", program = "omp", omp_session = "a" } }, t + 2)["2"].dismissed == true)
 end
 
+-- A session you resume in the pane takes no turn that the one before it ran.
+do
+	local function step(spell: simul.Spell?, now: number, row: any): simul.Spell
+		row.pane, row.state, row.program = 1, row.state or "idle", "omp"
+		return simul.track(if spell ~= nil then simul.since({ ["1"] = spell }) else {}, { row }, now, 9600)["1"]
+	end
+	local ran = step(step(nil, 800, { state = "working", omp_session = "a" }), 900, { omp_session = "a", turn_at = 899 })
+	ran = step(simul.finish({ ["1"] = ran }, 1, "failed", 900)["1"], 960, { omp_session = "a", turn_at = 899 })
+	local returned = step(step(ran, 1010, { state = "exited", omp_session = "a" }), 9600, { omp_session = "a", turn_at = 899 })
+	for what, spell in { ["a finished turn"] = ran, ["one that came back"] = returned } do
+		check(what .. " is the session's own", spell.at == 900 and spell.from == "working" and spell.result == "failed" and spell.replied == 899)
+		for _, turn_at in { 700, 850, 901, 950 } do
+			local other = step(spell, 9610, { omp_session = "b", turn_at = turn_at })
+			other = step(other, 9614, { omp_session = "b", turn_at = turn_at })
+			-- 901 is the turn's own end, named late.
+			local own = turn_at == 901
+			check(`{what} and another session that replied at {turn_at}`,
+				(other.from == "working") == own and (other.result == "failed") == own, `{other.from} {other.result}`)
+		end
+		check(what .. " stays with a fork", step(spell, 9610, { omp_session = "b", forked_from = { "a" }, turn_at = 850 }).result == "failed")
+		local copy = step(spell, 9610, { omp_session = "b", turn_at = 899 })
+		check(what .. " stays with a copy that ends in the same reply", copy.result == "failed")
+		-- `/new` and a turn that no poll saw work.
+		local quick = simul.finish({ ["1"] = spell }, 1, "done", 9605)["1"]
+		quick = step(quick, 9606, { omp_session = "a", turn_at = 899 })
+		quick = step(quick, 9670, { omp_session = "b", turn_at = 9603.5 })
+		check("a new session's own quick turn after " .. what .. " counts", quick.from == "working" and quick.at >= 9603, `{quick.from} {quick.at}`)
+		local unseen = step(spell, 9700, { omp_session = "b", turn_at = 9690 })
+		check("so does one that ended with no window open after " .. what, unseen.from == "working" and unseen.at == 9690, `{unseen.from} {unseen.at}`)
+		-- A short turn, then a resume before the poll has read its reply.
+		local short = simul.finish({ ["1"] = spell }, 1, "done", 9605)["1"]
+		for _, turn_at in { 850, 950 } do
+			local other = step(short, 9606, { omp_session = "b", turn_at = turn_at })
+			check(`a short turn after {what} passes to no session that replied at {turn_at}`, other.from == nil and other.result == nil, `{other.from}`)
+		end
+	end
+	-- The host still names the session before `/new` when the work ends.
+	local late = step(step(nil, 800, { state = "working", omp_session = "a" }), 861, { state = "working", omp_session = "a" })
+	late = step(late, 900, { omp_session = "a", turn_at = 820 })
+	late = step(late, 904, { omp_session = "b", turn_at = 899 })
+	check("the session with the later reply ran the work", late.from == "working" and late.session == "b" and late.replied == 899)
+	local put_away = simul.dismiss({ ["1"] = ran }, 1)["1"]
+	local ended = simul.finish({ ["1"] = put_away }, 1, "done", (put_away.dismissed_at :: number) + 5)["1"]
+	check("a turn after a dismissal keeps its session", ended.dismissed == nil and ended.session == "a" and ended.program == "omp")
+end
+
 -- A turn that ended with no window open, or between two polls.
 do
 	local t = os.time()

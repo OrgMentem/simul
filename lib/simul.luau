@@ -228,7 +228,8 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- idle spell that Tern still lists as working: omp never began that prompt
 -- (lib/feed.luau `Feed.settle`). `session` is the
 -- omp session and `program` the agent program the spell belongs to, when known
--- (`replaced`). `guess` is the session a folder match last named for it
+-- (`replaced`). `replied`, on a finished turn's idle spell, is when that
+-- session last replied. `guess` is the session a folder match last named for it
 -- (`row.guessed`), which only says whether a dismissal's turn went on. `result` is how the last finished turn ended
 -- (`simul.finish`). `held`, on an `exited` spell, is the idle spell the
 -- exit cut short, which comes back when the pane is idle again
@@ -274,6 +275,7 @@ export type Spell = {
 	unstarted: boolean?,
 	result: string?,
 	session: string?,
+	replied: number?,
 	guess: string?,
 	program: string?,
 	held: Spell?,
@@ -373,6 +375,7 @@ local function read_spell(entry: any, depth: number): Spell?
 		unstarted = if entry.unstarted == true then true else nil,
 		result = if type(entry.result) == "string" then entry.result else nil,
 		session = if type(entry.session) == "string" then entry.session else nil,
+		replied = if type(entry.replied) == "number" then entry.replied else nil,
 		guess = if type(entry.guess) == "string" then entry.guess else nil,
 		program = if type(entry.program) == "string" then entry.program else nil,
 		held = if depth == 0 then nil else read_spell(entry.held, depth - 1),
@@ -406,12 +409,23 @@ function simul.acted(entry: Spell): Spell
 end
 local acted = simul.acted
 
+-- When the work of a finished turn's idle spell began; nil for another spell.
+-- A turn that no poll saw work begins and ends its spell in one second
+-- (`simul.finish`), and its last message can be a little older.
+local function work_began(spell: Spell): number?
+	if spell.state ~= "idle" or (spell.from ~= "working" and spell.from ~= "waiting_input") then
+		return nil
+	end
+	return if spell.from_at == spell.at then spell.at - TURN_LATE else spell.from_at
+end
+
 -- Whether a pane's row is another agent than the one `spell` belongs to:
 -- another agent program, or an omp session that does not continue the spell's
 -- (`forked_from`). What either side does not know says nothing. A session
 -- that wrote its last message after the spell's work began ran that work (omp
 -- names a new session at its first reply, often after the turn ended): the
--- spell and its finished turn stay.
+-- spell and its finished turn stay. Not when the spell's own session replied
+-- later (`replied`): that one ran it, and you resumed the other.
 local function replaced(spell: Spell, program: string?, session: string?, forked_from: { string }?, turn_at: number?): boolean
 	if spell.program ~= nil and program ~= nil and program ~= spell.program then
 		return true
@@ -430,10 +444,24 @@ local function replaced(spell: Spell, program: string?, session: string?, forked
 	local ran: number? = nil
 	if spell.state == "working" or spell.state == "waiting_input" then
 		ran = spell.at
-	elseif spell.state == "idle" and spell.dismissed ~= true and (spell.from == "working" or spell.from == "waiting_input") then
-		ran = spell.from_at
+	elseif spell.state == "idle" and spell.dismissed ~= true then
+		ran = work_began(spell)
 	end
-	return not (ran ~= nil and turn_at ~= nil and turn_at >= ran)
+	if ran == nil or turn_at == nil or turn_at < ran then
+		return true
+	end
+	local replied = spell.replied
+	if replied == nil or turn_at == replied then
+		return false
+	elseif turn_at < spell.at + TURN_UNSEEN then
+		return turn_at < replied
+	end
+	-- A reply after the finished turn is a new turn's when no poll has looked
+	-- since, or when a turn's end came with it (`simul.finish`). Else the
+	-- session wrote it before you resumed it here.
+	local ended = spell.guess_after
+	return turn_at < spell.seen
+		and not (ended ~= nil and ended >= turn_at - TURN_UNSEEN and ended <= turn_at + TURN_LATE)
 end
 
 -- The fields of a dismissal or snooze (`simul.dismiss`).
@@ -781,9 +809,19 @@ function simul.track(
 			}
 			changed = true
 		end
+		local tracked = out[key]
+		local began = work_began(tracked)
+		if began ~= nil and session ~= nil and session == tracked.session and turn_at ~= nil and turn_at >= began
+			and (tracked.replied == nil or turn_at > tracked.replied) then
+			if tracked == entry then
+				tracked = table.clone(tracked)
+				out[key] = tracked
+			end
+			tracked.replied = turn_at
+			changed = true
+		end
 		-- The pane can return before its transcript, with a turn that ended
 		-- before this idle spell began. Only a read from the parked card expires.
-		local tracked = out[key]
 		if tracked.parked_read_turn ~= nil and tracked.read and not row.remote and not row.guessed
 			and row.turn_at ~= nil and require("./background").after(row.turn_at, tracked.parked_read_turn) then
 			if tracked == entry then
@@ -1053,7 +1091,12 @@ function simul.finish(since: Since, pane: number, result: string, now: number): 
 		out[key] = { state = "working", at = now, seen = now, from = entry.state, from_at = entry.at, result = result }
 	elseif turn and (entry.returned == true or (entry.state == "idle" and entry.restarted ~= true
 		and entry.dismissed_at ~= nil and now - entry.dismissed_at >= TURN_UNSEEN)) then
-		out[key] = { state = entry.state, at = now, seen = now, from = "working", from_at = now, result = result }
+		-- The session can be the one before a `/new` that no poll saw yet:
+		-- the turn's own reply then tells (`replaced`).
+		out[key] = {
+			state = entry.state, at = now, seen = now, from = "working", from_at = now, result = result,
+			session = entry.session, guess = entry.guess, program = entry.program,
+		}
 	else
 		local marked = table.clone(entry)
 		marked.result = result

@@ -556,13 +556,6 @@ See [Check delivery](../guide/replying.md#check-delivery) for what Simul can con
   extension, and agents other than omp: Tern can confirm acceptance but not
   receipt by the agent. Simul sends code to other agents as plain text;
   commands need the pane.
-- A card shows 8 options of a question, and 20 options of each form field.
-  It says how many more are in the pane.
-- Submit on a form's card applies only what you changed on the card. All else
-  stays as the pane has it then. A change that you take back on the card is
-  dropped. A radio's **Other** cannot be cleared from the card.
-- omp shows 4 of a folded field's picks at most. With 4 ticked, the card
-  cannot see the rest and says that more may be ticked.
 - For those agents, a reply to a pane that is not ready (one that wakes, for
   example) stays queued until Tern types it. It then reads as sent when the
   agent reports that it works, or is idle again. An agent that reports no
@@ -720,39 +713,61 @@ Use the dialog controls instead of the reply field.
 
 - An unreadable dialog needs an answer in the pane. A large dialog can use
   simpler rows than omp's controls.
-- The card approves a tool call only while what omp shows of it has at most
-  6000 characters, some details, and no part that Simul does not know. Else
-  approve it in the pane. It shows a bash command in omp's Pseudo view, as the pane does
-  by default. A character that hides or reorders text shows as its code, such
-  as `‹U+202E›`.
-- Two tool calls or confirmations in a row can look the same. If the card
-  says that omp still asks, check the pane before you answer again.
+- A form's card shows the preset answers, not what you entered in the pane.
+  Simul names the pane's part only after **Submit**.
+- An answer that you change back to the preset one on the card still goes as
+  yours. You cannot give a question back to the pane.
+- A note that you wrote in the pane does not show on the card. It goes with
+  the answer unless you wrote one for the same option on the card.
+- A card of a deck that you did not reach keeps a yes or no that you gave in
+  the pane. A skip on the card replaces it.
+- The card approves a tool call only while omp's text for it has at most 6,000
+  characters. An option with a label over 80 characters is only in the pane.
+- omp's own text for a tool call can leave out a part of it. The card and the
+  pane can then both show less than the call.
+- A character that hides or reorders text in a tool call shows as its code,
+  such as `‹U+202E›`.
+- omp refuses an answer to a tool call that reaches it over 10 seconds late.
 - omp's prompt for a pasted secret shows only in the pane. omp does not report
   it, so the agent's card does not change.
-- A form shows up to 40 questions. The rest need the pane.
-- omp 19.9 can turn an agent's closing question into a form (its setting
-  `features.yieldToAsk`, `auto` by default). The card can take a few seconds
-  before it accepts answers to a form of several questions. An omp that
-  started before you updated Simul needs the pane for such a form, until you
-  restart it.
-- If omp draws its whole screen again while a form is open (after an external
-  editor or Ctrl+Z), the card can drop the answers that you did not submit.
-- Outside form submission, five seconds with no change can produce
-  `Not answered: omp did not take the answer`. See
-  [Review and submit](../guide/dialogs.md#review-and-submit) for form submission.
-- You cannot add a note while you type in omp's composer.
+- The card shows a picture from a local PNG, JPEG, GIF or WebP file of at most
+  8 MB, in a deck or in a form's introduction when a group of questions follows
+  it. Any other local file shows as its description. A picture from a web
+  address or embedded in the form shows as its description, as does each
+  picture beside a question. The pane shows the picture.
+- A deck with an embedded SVG drawing, or a form with one in such an
+  introduction, is
+  [answered through the pane](../guide/dialogs.md#questions-answered-through-the-pane).
 - On the phone, the note menu may leave the keyboard closed. Dragging from
   an option can also close the keyboard.
 - **Note** acts on the last row you touched. A row's own **Add a note** targets that row.
-- A picture in a form's question group shows as its description. The pane
-  shows the picture.
-- A dialog from `eval` that does not appear in Simul needs the pane.
 - A command in omp's console shows its last 12 lines on the card, each cut
   at 160 characters. The card's field needs an omp that takes text for one
   console (omp PR #23156); with an older omp the answer needs the pane,
   because keys typed into the pane go to what omp shows when they arrive.
   The field sends text and Return; a prompt that takes only Return needs
   the pane.
+
+These limits apply to
+[questions answered through the pane](../guide/dialogs.md#questions-answered-through-the-pane):
+
+- A form goes through the pane if it has a password field, more than 40
+  questions, a question with more than 20 options or more than 64 KB of data.
+- The card shows 8 options of a selector, 40 questions of a form and 20 options
+  of each. It says how many more are in the pane.
+- omp shows 4 of a folded field's picks at most. With 4 ticked, the card
+  cannot see the rest and says that more may be ticked.
+- A change that you take back on a form's card is dropped. A radio's
+  **Other** cannot be cleared from the card.
+- If omp draws its whole screen again while a form is open (after an external
+  editor or Ctrl+Z), the card can drop the answers that you did not submit.
+- You cannot add a note while you type in omp's composer.
+- Two tool calls or confirmations in a row can look the same. If the card
+  says that omp still asks, check the pane before you answer again.
+- The card approves a tool call only if it knows every part of what omp draws.
+- omp 19.9 can turn an agent's closing question into a form (its setting
+  `features.yieldToAsk`, `auto` by default). An omp that started before you
+  updated Simul needs the pane for such a form, until you restart it.
 
 ## Classifier and progress
 

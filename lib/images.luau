@@ -13,6 +13,7 @@
 -- tile with an ×.
 
 local C = require("./contracts")
+local LogoImage = require("./logo_image")
 local Pastes = require("./pastes")
 local U = require("./ui")
 
@@ -34,6 +35,37 @@ local MIME: { [string]: string } = {
 function Images.mime(path: string): string?
 	local ext = string.match(path, "%.([%w]+)$")
 	return if ext ~= nil then MIME[string.lower(ext)] else nil
+end
+
+export type Shown = { blob: string, size: string? }
+
+-- The blob of block `cx` for an image file, read once (`blobs` keeps it, false
+-- when it does not read). `ask`: the question of omp's record that shows it. An
+-- agent can write the file again for its next question, so each question reads
+-- its pictures once, as omp's own form does.
+function Images.load(blobs: { [string]: Shown | false }, cx: any, path: string, ask: string?): Shown?
+	local key = if ask ~= nil then ask .. "\0" .. path else path
+	local shown = blobs[key]
+	if shown == nil then
+		if not LogoImage.ready(cx, path) then
+			return nil
+		end
+		shown = false
+		local mime = Images.mime(path)
+		if mime ~= nil then
+			local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)
+			if ok and type(bytes) == "string" and bytes ~= "" then
+				local made, blob = pcall(function()
+					return cx:blob(bytes, mime)
+				end)
+				if made and type(blob) == "string" then
+					shown = { blob = blob, size = Images.size(bytes) }
+				end
+			end
+		end
+		blobs[key] = shown
+	end
+	return if shown then shown else nil
 end
 
 -- The image file a pasted text names: one absolute path with an image

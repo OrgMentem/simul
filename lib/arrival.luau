@@ -156,17 +156,12 @@ function Arrival.note(roster: any, pane: number, at: number)
 	render_at(roster, s, at + HOLD_MS + OUT_MS + 60)
 end
 
--- The id of the drawer omp draws for `dialog`'s ask, or nil.
-local function ask_id(dialog: C.Dialog?): any?
-	return if dialog ~= nil and type(dialog.tree) == "table" then dialog.tree.id else nil
-end
-
 -- What the needs-you card of `agent` stands for in `list`, into `seen`.
 local function mark(seen: Seen, list: C.List, agent: C.Agent)
 	local face = Model.face(list, agent)
 	seen.face, seen.since, seen.turn = face.pane, face.since, face.turn_started
 	seen.ask = if face.dialog ~= nil then face.dialog.question else nil
-	seen.ask_id = ask_id(face.dialog)
+	seen.ask_id = C.ask_id(face.dialog)
 end
 
 -- roster.luau note_arrivals: whether `agent`, now in the needs-you lane of
@@ -181,7 +176,7 @@ function Arrival.returned(roster: any, view: C.List, agent: C.Agent, at: number)
 		return false
 	end
 	local face = Model.face(view, agent)
-	local id = ask_id(face.dialog)
+	local id = C.ask_id(face.dialog)
 	return seen.face == face.pane and seen.since == face.since and seen.turn == face.turn_started
 		and seen.ask == (if face.dialog ~= nil then face.dialog.question else nil)
 		and (seen.ask_id == nil or id == nil or seen.ask_id == id)

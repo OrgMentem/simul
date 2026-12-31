@@ -834,4 +834,155 @@ do
 	check("a form the pane shows in part is not answered from the pane", FormAnswers.open(PANE, several, live_of(several)) == nil)
 end
 
+-- A question from omp's record: Submit sends the whole form by position.
+do
+	local previous = FormAnswers.source
+	local ID, NEXT_ID = "0123456789abcdef", "fedcba9876543210"
+	local RECORD = '<form><fieldset><legend>Channel</legend><label><input type="radio" name="channel" value="stable" checked> Stable</label><label><input type="radio" name="channel" value="beta"> Beta</label><label><input type="radio" name="channel" value="old" disabled> Old</label></fieldset><fieldset><legend>Checks</legend><label><input type="checkbox" name="checks" value="lint"> Lint</label><label><input type="checkbox" name="checks" value="tests" checked> Tests</label><label><input type="checkbox" name="checks" value="docs" checked disabled> Docs</label></fieldset><label>Comment <input name="comment" value="old"></label><label>Tier <select name="tier"><option value="free">Free</option><option value="pro">Pro</option></select></label></form>'
+	-- As Tern's: only a list marked as one encodes empty as `[]`.
+	local empty = newproxy(true)
+	getmetatable(empty).__tostring = function() return "[]" end
+	local tern_json = { null = json.null, array = function(list: { any }): any return if #list > 0 then list else empty end }
+
+	local function recorded(id: string): C.Dialog
+		return { question = "Channel", options = {}, tree = { id = id }, live = { step = "question", multi = false, picked = {}, other = false, form = true, all = true, fields = {} } } :: any
+	end
+	local function store(html: string): FormAnswers.State
+		local dialog = recorded(ID)
+		return assert(FormAnswers.start(assert(Form.parse(html)), dialog, live_of(dialog)))
+	end
+	local function sent(state: FormAnswers.State): string
+		return json.encode(FormAnswers.answer(state, tern_json))
+	end
+	local function is(name: string, state: FormAnswers.State, want: string)
+		local got = sent(state)
+		check("record: " .. name, got == want, got)
+	end
+	local CHANNEL, CHECKS = '{"name":"channel","on":[0]}', '{"name":"checks","on":[1]}'
+	local COMMENT, TIER = '{"name":"comment","text":"old"}', '{"name":"tier","on":[0]}'
+	local function form(channel: string, checks: string, comment: string, tier: string, more: string?): string
+		return '{"cards":[],"fields":[' .. table.concat({ channel, checks, comment, tier }, ",") .. "]" .. (more or "") .. "}"
+	end
+
+	local state = store(RECORD)
+	check("record: its id tells the store", FormAnswers.recorded(state))
+	local pane = truth("start")
+	check("record: a drawn form's store is none", not FormAnswers.recorded(assert(FormAnswers.start(Form.parse(HTML), pane, live_of(pane)))))
+	is("an untouched form names every field and sets none", state, form(CHANNEL, CHECKS, COMMENT, TIER))
+
+	check("record: a disabled option takes no pick and no note", FormAnswers.apply(state, { field = 1, pick = 3 }) == nil
+		and FormAnswers.apply(state, { field = 2, pick = 3 }) == nil and FormAnswers.apply(state, { field = 2, note = 3, text = "x" }) == nil)
+	FormAnswers.apply(state, { field = 1, text = " canary " })
+	FormAnswers.apply(state, { field = 2, pick = 1 })
+	FormAnswers.apply(state, { field = 2, pick = 2 })
+	FormAnswers.apply(state, { field = 2, text = "types" })
+	FormAnswers.apply(state, { field = 3, text = "new" })
+	FormAnswers.apply(state, { field = 4, pick = 2 })
+	is("every changed field, with Other for one and many", state, form('{"name":"channel","on":[],"other":"canary","set":true}',
+		'{"name":"checks","on":[0],"other":"types","set":[0,1,"other"]}', '{"name":"comment","set":true,"text":"new"}', '{"name":"tier","on":[1],"set":true}'))
+
+	state = store(RECORD)
+	check("record: a pick of the default is a change once", FormAnswers.apply(state, { field = 1, pick = 1 }) == "changed"
+		and FormAnswers.apply(state, { field = 1, pick = 1 }) == "unchanged")
+	FormAnswers.apply(state, { field = 3, text = "old" })
+	is("an answer equal to the default is set", state, form('{"name":"channel","on":[0],"set":true}', CHECKS, '{"name":"comment","set":true,"text":"old"}', TIER))
+
+	state = store(RECORD)
+	FormAnswers.apply(state, { field = 1, pick = 2 })
+	FormAnswers.apply(state, { field = 1, pick = 1 })
+	FormAnswers.apply(state, { field = 2, pick = 1 })
+	FormAnswers.apply(state, { field = 2, pick = 1 })
+	is("a pick taken back stays set", state, form('{"name":"channel","on":[0],"set":true}', '{"name":"checks","on":[1],"set":[0]}', COMMENT, TIER))
+
+	state = store(RECORD)
+	for field = 1, 2 do
+		FormAnswers.apply(state, { field = field, text = "typed" })
+		FormAnswers.apply(state, { field = field, text = "" })
+	end
+	is("an erased Other stays set and sends no blank text", state, form('{"name":"channel","on":[0],"set":true}', '{"name":"checks","on":[1],"set":["other"]}', COMMENT, TIER))
+
+	state = store(RECORD)
+	FormAnswers.apply(state, { field = 1, note = 2, text = "too new" })
+	FormAnswers.apply(state, { field = 2, note = 1, text = "slow" })
+	is("notes name their field and option, and set neither", state, form(CHANNEL, CHECKS, COMMENT, TIER,
+		',"notes":[{"field":0,"option":1,"text":"too new"},{"field":1,"option":0,"text":"slow"}]'))
+	FormAnswers.apply(state, { submit = true })
+	FormAnswers.apply(state, { field = 1, note = 2, text = "" })
+	FormAnswers.apply(state, { field = 2, note = 1, text = " " })
+	is("removed notes are left out, also after a Submit", state, form(CHANNEL, CHECKS, COMMENT, TIER))
+
+	-- A broken rule stops the first Submit only.
+	local RULES = '<label>Name <input name="name" required></label><label>Count <input type="number" name="count" min="3" value="1"></label>'
+	local EMPTY = "Empty here. If the pane has an answer, Submit again sends it."
+	local function said(current: FormAnswers.State, i: number): string?
+		return field_at(FormAnswers.dialog(current), i).error
+	end
+	local function submit(current: FormAnswers.State): string?
+		return FormAnswers.apply(current, { go = true })
+	end
+	state = store(RULES)
+	check("record: the first Submit shows the errors", submit(state) == "errors" and said(state, 1) == EMPTY and said(state, 2) == "Must be at least 3",
+		tostring(said(state, 1)) .. " / " .. tostring(said(state, 2)))
+	check("record: the second one sends", submit(state) == "ready")
+	is("the second Submit is flagged", state, '{"cards":[],"fields":[{"name":"name","text":""},{"name":"count","text":"1"}],"flagged":true}')
+	FormAnswers.apply(state, { field = 2, text = "5" })
+	check("record: a change takes the flag away", FormAnswers.answer(state, tern_json).flagged == nil and submit(state) == "errors" and said(state, 2) == nil)
+	FormAnswers.apply(state, { field = 1, text = "Ada" })
+	check("record: a mended form goes without a flag", submit(state) == "ready" and FormAnswers.answer(state, tern_json).flagged == nil)
+	FormAnswers.apply(state, { field = 1, text = "" })
+	check("record: a text you emptied promises no answer from the pane", submit(state) == "errors" and said(state, 1) == "Required", said(state, 1))
+
+	-- omp's own check can refuse what the card cannot judge.
+	state = store('<label>Tag <input name="tag" pattern="v[0-9]+" value="x"></label><label>Name <input name="name" required></label>')
+	FormAnswers.apply(state, { field = 1, text = "y" })
+	FormAnswers.flag(state, { [1] = "Must match v[0-9]+", [2] = "Required" })
+	check("record: a refusal shows at its fields and keeps the draft", said(state, 1) == "Must match v[0-9]+" and said(state, 2) == EMPTY
+		and field_at(FormAnswers.dialog(state), 1).value == "y")
+	check("record: the next Submit sends it flagged", submit(state) == "ready" and FormAnswers.answer(state, tern_json).flagged == true)
+	FormAnswers.apply(state, { field = 1, text = "z" })
+	check("record: a change after a refusal is checked again", submit(state) == "errors")
+
+	-- A reload keeps the draft and its flag for the same id only.
+	local agent: any = { pane = 5, state = "waiting_input", since = 1, dialog = recorded(ID) }
+	local list: any = { agents = { agent } }
+	local function find() return agent end
+	local SECRET = RULES .. '<label>Token <input name="token" type="password"></label>'
+	FormAnswers.source = function() return Form.parse(SECRET) end
+	local held = store(SECRET)
+	FormAnswers.apply(held, { field = 2, text = "2" })
+	FormAnswers.apply(held, { field = 3, text = "secret-value" })
+	submit(held)
+	local text = json.encode(FormAnswers.dump({ [5] = held }, {}, list, find))
+	check("record: a password is never saved", string.find(text, "secret-value", 1, true) == nil)
+	local ended = 0
+	local function reload(id: string): FormAnswers.State?
+		agent.dialog, agent.since = recorded(id), 2
+		local states: { [number]: FormAnswers.State } = {}
+		FormAnswers.restore(states, FormAnswers.saved(json.decode(text)), list, find, function() return false end, function() ended += 1 end)
+		return states[5]
+	end
+	local back = assert(reload(ID))
+	check("record: a reload keeps the draft and what it said", FormAnswers.recorded(back) and field_at(FormAnswers.dialog(back), 2).value == "2"
+		and said(back, 1) == EMPTY and said(back, 2) == "Must be at least 3" and ended == 0)
+	check("record: and its flag", submit(back) == "ready" and FormAnswers.answer(back, tern_json).flagged == true)
+	check("record: another question takes no saved draft", reload(NEXT_ID) == nil and ended == 1)
+	local flag_only = store(RULES)
+	submit(flag_only)
+	text = json.encode(FormAnswers.dump({ [5] = flag_only }, {}, list, find))
+	FormAnswers.source = function() return Form.parse(RULES) end
+	check("record: a flag with no edit survives too", submit(assert(reload(ID))) == "ready")
+
+	-- After each list: the id alone tells the question.
+	local states: { [number]: FormAnswers.State } = { [5] = back }
+	agent.dialog, agent.since = recorded(ID), 3
+	FormAnswers.source = function() return nil end
+	FormAnswers.sync(states, list, find)
+	check("record: the same id keeps the draft", states[5] == back and field_at(agent.dialog, 2).value == "2")
+	agent.dialog = recorded(NEXT_ID)
+	FormAnswers.sync(states, list, find)
+	check("record: another id ends it", states[5] == nil and C.ask_id(agent.dialog) == NEXT_ID)
+	check("record: no store starts without the record's form", FormAnswers.open(5, agent.dialog, live_of(agent.dialog)) == nil)
+	FormAnswers.source = previous
+end
+
 T.done()

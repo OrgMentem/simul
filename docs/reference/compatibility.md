@@ -11,6 +11,8 @@ To show [agents on another host](../install.md#show-agents-on-another-host) with
 Use omp 19 or later for background `/handoff`, `?` side questions,
 named `/tan` workers, cache refresh records and [ask dialogs](../guide/dialogs.md).
 You can update Simul during a turn. Restart the omp session to load the updated feed.
+Until then, its questions are
+[answered through the pane](../guide/dialogs.md#questions-answered-through-the-pane).
 
 ## Platforms
 

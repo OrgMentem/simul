@@ -125,14 +125,21 @@ end
 -- the panes, each once and with whether typed text is left: the caller takes
 -- the keys away at once. A draft whose send is on its way waits for the
 -- outcome under a key that no field has (`settle`), so that the next question
--- never opens with it.
-function Field.sync(ui: C.Ui, find: (pane: number) -> C.Agent?): { [number]: boolean }
+-- never opens with it. `recorded`: the questions of omp's record on the cards,
+-- by pane.
+function Field.sync(ui: C.Ui, find: (pane: number) -> C.Agent?, recorded: { [number]: any }?): { [number]: boolean }
 	local ended: { [number]: boolean } = {}
 	for key, draft in table.clone(ui.fields or {}) do
 		local agent = find(draft.pane)
 		if draft.ended or agent == nil then continue end
 		local dialog = Model.live(agent)
 		local asked = draft.asked_by :: C.Asked
+		local open = if recorded ~= nil then recorded[draft.pane] else nil
+		if open ~= nil and open.id == asked.card and C.ask_id(dialog) == open.id then
+			-- A record's id never comes twice: whatever the sources now say of the
+			-- wait, `bind` takes it as this question's.
+			asked.since, asked.session, asked.feed = nil, nil, nil
+		end
 		if agent.state == "waiting_input" and (dialog == nil or Model.holds(asked, dialog))
 			and (asked.form == nil or require("./form_answers").bind(asked, agent)) then continue end
 		local typed: boolean

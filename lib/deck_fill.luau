@@ -37,11 +37,6 @@ local entered: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 -- back to its place in the carousel.
 local ended: { [any]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
-local function ask_of(dialog: C.Dialog?): string?
-	local tree = if dialog ~= nil then dialog.tree else nil
-	return if tree ~= nil then tostring(tree.id) else nil
-end
-
 local function place(agent: C.Agent, deck: C.Deck): string
 	return string.format("%d:%d:%s", agent.pane, deck.at, tostring(deck.done))
 end
@@ -59,14 +54,14 @@ local function open_deck(ui: C.Ui, list: C.List?): (C.Agent?, C.Deck?, string?)
 	if live == nil or live.deck == nil then
 		return agent, nil, nil
 	end
-	return agent, live.deck, ask_of(dialog)
+	return agent, live.deck, C.ask_id(dialog)
 end
 
 -- You entered the deck of `agent`'s card. `moves`: the act moves the deck
 -- (an answer, Undo, Start over), so its reveal waits until the list shows
 -- the deck moved.
 function DeckFill.enter(roster: any, agent: C.Agent, dialog: C.Dialog, live: C.Live, moves: boolean)
-	local ask = ask_of(dialog)
+	local ask = C.ask_id(dialog)
 	if live.deck == nil or ask == nil then
 		return
 	end

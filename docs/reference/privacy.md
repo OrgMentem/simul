@@ -101,6 +101,16 @@ Check these files to see what Simul keeps or reads on your device.
   another host, that folder is on that host.
   The feed removes a session's files when omp closes it.
   After a crash, the next omp that starts removes the files.
+- For each running omp, the feed keeps a file in `questions/` in the same
+  folder, with the same permissions. It holds omp's open questions, including
+  the preset answers of a form and the text of a tool call that waits for your
+  approval, with named secrets as placeholders. It also holds what became of
+  the last 64 questions, without your answers. A form with a password field
+  leaves only its kind and title. omp removes the file when it closes; after a
+  crash, the next omp that starts removes it.
+- Tern keeps answers that you have not sent, except passwords, in the saved
+  state of the Simul pane. **Submit** types the answers to a recorded question
+  into omp's pane, and no Simul file holds them.
 - Messages between agents, and the first prompt of a spawned agent, wait in
   `inbox/` in the feed folder. The receiving omp removes a message when it takes it.
   If nobody takes a message, omp can remove it after 24 hours, when it next starts.

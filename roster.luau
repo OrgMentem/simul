@@ -142,6 +142,10 @@ type Roster = {
 	focus_counts: any?, -- lib/focus_counts panel data, absent while off
 	focus_view: C.RosterFocus?,
 	list_key: string?, -- "<gen>:<rev>" of the list last read
+	-- omp's own questions (lib/questions.luau): the one that each card of `list`
+	-- draws, by pane, and what the reader's `changed` said at that read.
+	asked: { [number]: any }?,
+	asked_rev: number?,
 	started: boolean, -- the first list was handled
 	order: { [string]: { number } }, -- lane -> panes in display order
 	settings: C.Settings,
@@ -214,7 +218,7 @@ type Roster = {
 	scroll_flash: { pane: number, until_ms: number }?, -- the card whose scrollbar a key just showed
 	composer_scroll: any, -- lib/composer_scroll.luau's State for the active editor
 	stream_clock: boolean?,
-	image_blobs: { [string]: { blob: string, size: string? } | false }, -- image path a field holds -> its blob id and size; false: it could not be read
+	image_blobs: { [string]: { blob: string, size: string? } | false }, -- an image's path, or a question's id and its picture's path (lib/images.luau `Images.load`) -> its blob id and size; false: it could not be read
 	pastes: number, -- long texts pasted in this run, for their file names
 	pasting: { [any]: number }, -- field buffer -> clipboard images still being saved for it (each a spinning tile)
 	past_rev: number, -- the Past revision last rendered
@@ -922,27 +926,6 @@ local function logo_ids(roster: Roster, cx: BlockCx, ctx: C.ViewCtx)
 	ctx.sphere_logos, ctx.sphere_marks = roster.sphere_logo_ids, if state then state.projects else nil
 end
 
--- The blob for an image file, read once (false when it does not read).
-local function image_of(roster: Roster, cx: BlockCx, path: string): { blob: string, size: string?, fresh: boolean? }?
-	local shown = roster.image_blobs[path]
-	if shown == nil then
-		if not LogoImage.ready(cx, path) then return nil end
-		shown = false
-		local mime = Images.mime(path)
-		local ok, bytes = pcall(tern.fs.read, path, Images.MAX_BYTES)
-		if ok and type(bytes) == "string" and bytes ~= "" and mime ~= nil then
-			local made, blob = pcall(function()
-				return cx:blob(bytes, mime)
-			end)
-			if made and type(blob) == "string" then
-				shown = { blob = blob, size = Images.size(bytes) }
-			end
-		end
-		roster.image_blobs[path] = shown
-	end
-	return if shown then shown else nil
-end
-
 -- Blob ids for the images the reply drafts and new-agent prompt mention.
 local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: string, size: string?, fresh: boolean? } }?
 	local ui = roster.ui
@@ -970,7 +953,7 @@ local function image_ids(roster: Roster, cx: BlockCx): { [string]: { blob: strin
 	end
 	for _, paths in lists do
 		for _, path in paths do
-			local shown = image_of(roster, cx, path)
+			local shown = Images.load(roster.image_blobs, cx, path)
 			if shown ~= nil then
 				local found = out or {}
 				found[path] = shown
@@ -2083,7 +2066,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- A question that ended takes its fields along: the next key goes neither to
 	-- the agent nor to the next question.
 	Route.Field.adopt_old(ui, function(pane: number): C.Agent? return find_agent(list, pane) end)
-	for pane, typed in Route.Field.sync(ui, function(pane: number): C.Agent? return find_agent(list, pane) end) do
+	for pane, typed in Route.Field.sync(ui, function(pane: number): C.Agent? return find_agent(list, pane) end, roster.asked) do
 		if ui.answer_input ~= nil and ui.answer_input.pane == pane then ui.answer_input = nil end
 		if ui.editing == pane then
 			leave_editor(roster)
@@ -2174,8 +2157,10 @@ end
 
 -- Appends a record within LIMIT.out_records and out_bytes. A full outbox
 -- refuses (the notice says so); it never drops a record. A long text goes
--- beside the outbox (lib/spill.luau).
-local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: boolean?): boolean
+-- beside the outbox (lib/spill.luau). `direct`: the answer to a question of
+-- omp's record, which goes to omp from here, once. The record is only its stub:
+-- the answer never reaches kv, and no later write of the outbox sends it.
+local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: boolean?, direct: { id: string, answer: any }?): boolean
 	if #roster.outbox >= C.LIMIT.out_records then
 		if not quiet then notice(roster, "Busy, try again") end
 		return false
@@ -2183,7 +2168,9 @@ local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: 
 	-- An agent of another window is served by that window, not by this roster's
 	-- home window (the `all_windows` setting): every record that names a pane
 	-- carries its window, whoever made it.
-	if record.window == nil and record.pane ~= nil then
+	if direct ~= nil then
+		record.window = C.HOST_WINDOW
+	elseif record.window == nil and record.pane ~= nil then
 		record.window = window_of(roster, record.pane)
 	end
 	table.insert(roster.outbox, record)
@@ -2211,6 +2198,15 @@ local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: 
 		return false
 	end
 	roster.out_dirty = false
+	if direct ~= nil then
+		local agent = find_agent(roster.list, record.pane) :: C.Agent
+		local went, why = require("./lib/questions").shared():send(agent, record.id, direct.id, direct.answer)
+		if not went then
+			remove_record(roster, record.id)
+			notice(roster, "Not answered: " .. (why or "omp cannot take it"))
+			return false
+		end
+	end
 	-- An act that can move its agent to another lane: when the list shows
 	-- the open card's agent moved out of its lane, `repair` hands the card on
 	-- (lib/own_moves.luau). `stays`: the card stays with its agent (the stop
@@ -2220,14 +2216,17 @@ local function append(roster: Roster, record: C.Action, quiet: boolean?, stays: 
 	if #moving > 0 then
 		OwnMoves.note(roster.acted_at, moving, roster.list, Search.current(roster, os.time()), tern.now() :: number, nil, (roster :: any).crews_ended)
 	end
-	require("./lib/jump").wake_window(roster, record.window)
+	if direct == nil then
+		require("./lib/jump").wake_window(roster, record.window)
+	end
 	return true
 end
 
 -- One action for the window: an id `<pane>.<gen>.<counter>`. Nothing acts
 -- while the list is stale. `quiet`: an action you did not ask for (a read,
--- lib/read.luau) shows no notice when it cannot be stored.
-local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?, stays: boolean?, window: string?): C.Action?
+-- lib/read.luau) shows no notice when it cannot be stored. `direct`: as in
+-- `append`.
+local function make_action(roster: Roster, act: C.ActKind, pane: number?, identity: C.Identity?, payload: { [string]: any }?, quiet: boolean?, stays: boolean?, window: string?, direct: { id: string, answer: any }?): C.Action?
 	if stale_now(roster) then
 		if not quiet then notice(roster, "Not updating, try again later") end
 		return nil
@@ -2243,7 +2242,7 @@ local function make_action(roster: Roster, act: C.ActKind, pane: number?, identi
 		at = os.time(),
 		window = window,
 	}
-	if not append(roster, record, quiet, stays) then
+	if not append(roster, record, quiet, stays, direct) then
 		return nil
 	end
 	ui.counter += 1
@@ -2625,6 +2624,14 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 					local store = roster.forms[record.pane]
 					local current = store ~= nil and store.sent_id == id
 					Route.Field.form_ack(roster, record.pane, id, status)
+					-- omp's check of a recorded form: the card alone holds the
+					-- answers, so they stay, each reason at its field.
+					if current and store ~= nil and ack.fields ~= nil then
+						local FormAnswers = require("./lib/form_answers")
+						FormAnswers.flag(store, ack.fields)
+						local asking = find_agent(roster.list, record.pane)
+						if asking ~= nil and Model.live(asking) ~= nil then FormAnswers.show(store, asking) end
+					end
 					-- A refused Submit with inline errors left the edits in omp.
 					if current and ((cancel and status == "done") or (submit and ack.inline == true)) then
 						require("./lib/form_answers").drop(roster.forms, record.pane, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane))
@@ -2635,16 +2642,19 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 			-- The drawer's quiet tab move (lib/drawer.luau `after`) goes again
 			-- by itself: its refusal says nothing. A refusal the card on screen
 			-- shows itself needs no notice: omp's errors on a form's fields
-			-- (`ack.inline`; not while a Hide folds the drawer), or the open
+			-- (`ack.inline`, `ack.fields`; not while a Hide folds the drawer), or the open
 			-- field's own answer, whose line is above that field
 			-- (lib/v_card.luau `dialog_field`).
 			local agent = if record.pane ~= nil then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, record.pane) else nil
 			local open = if agent ~= nil and C.card_on_screen(ui, agent.pane) and Model.answer_field(ui, agent) then Route.Field.get(ui, agent) else nil
 			local in_field = touched and open ~= nil and Reply.owns(open, id)
-			local on_form = ack.inline == true and agent ~= nil and C.card_on_screen(ui, agent.pane)
+			local on_form = (ack.inline == true or ack.fields ~= nil) and agent ~= nil and C.card_on_screen(ui, agent.pane)
 				and not require("./lib/v_drawer").folded_by_hide(ui, agent.pane)
 			if status ~= "done" and not (record.payload ~= nil and record.payload.tab_to ~= nil) and not on_form and not in_field then
 				notice(roster, if status == "unconfirmed" then detail or "Answer not confirmed" else "Not answered: " .. (detail or status))
+			elseif status == "done" and record.window == C.HOST_WINDOW and detail ~= nil then
+				-- What the pane held had a part in the answer, or lost it.
+				notice(roster, detail)
 			end
 		end
 		local closing = roster.closing[id]
@@ -2861,7 +2871,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 		if next(windows) == nil then roster.receipt_windows = nil end
 	end
 	for _, record in roster.outbox do
-		if record.window ~= nil and not asked[record.window] then
+		if record.window ~= nil and record.window ~= C.HOST_WINDOW and not asked[record.window] then
 			asked[record.window] = true
 			table.insert(keys, C.window_ack_key(roster.pane, record.window))
 		end
@@ -2886,6 +2896,13 @@ local function sync_acks(roster: Roster, now: number): boolean
 			end
 		end
 	end
+	-- The answers that this block gave to omp itself.
+	local direct = require("./lib/questions").shared():acks()
+	for _, record in roster.outbox do
+		if record.window == C.HOST_WINDOW and direct[record.id] ~= nil then
+			present[record.id] = { schema = C.SCHEMA, window = C.HOST_WINDOW, gen = roster.ui.gen, acks = { [record.id] = direct[record.id] } }
+		end
+	end
 	local changed = false
 	for id, source in present do
 		local ack = source.acks[id]
@@ -2901,6 +2918,7 @@ local function sync_acks(roster: Roster, now: number): boolean
 			end
 		end
 		if absorb(roster, id, ack) then changed = true end
+		if source.window == C.HOST_WINDOW and FINAL[ack.status] then require("./lib/questions").shared():forget(id) end
 	end
 	if unread == nil then
 		for id in roster.stamps do
@@ -3296,18 +3314,30 @@ local function look(roster: Roster): boolean
 	if kept_for ~= nil and require("./lib/rewind_card").lane_owner(roster.ui, roster.acted_at) ~= kept_for then
 		roster.list_key, current = nil, false
 	end
+	-- omp's record and a deck's verdicts change with no new list.
+	local questions = require("./lib/questions").shared()
+	local asked_rev = questions:changed(roster.pane)
+	if asked_rev ~= roster.asked_rev then
+		roster.asked_rev = asked_rev
+		roster.list_key, current = nil, false
+	end
 	if not current then
 		local ok, raw = pcall(require("./lib/store").get, tern, C.list_key(roster.pane))
 		if ok and type(raw) == "table" then
 			local key = tostring(raw.gen) .. ":" .. tostring(raw.rev)
 			if roster.list == nil or key ~= roster.list_key then
 				local list = Model.read(raw)
+				if list ~= nil then
+					questions:fill(list, roster.pane)
+					roster.asked_rev = questions:changed(roster.pane)
+				end
 				-- While the thumb moves, a card that would come into the needs-you
 				-- lane keeps its last place (lib/arrival.luau `hold`); the list is
-				-- read again at each look until it comes in.
+				-- read again at each look until it comes in. A question that moved
+				-- comes in at once, so it counts as another list.
 				local take, again = list, false
 				if list ~= nil then
-					take, again = require("./lib/arrival").hold(roster, list, key)
+					take, again = require("./lib/arrival").hold(roster, list, key .. ":" .. tostring(roster.asked_rev))
 				end
 				if take ~= nil then
 					local kept, pane = require("./lib/rewind_card").keep_lane(roster.ui, roster.list, take, roster.acted_at)
@@ -3315,6 +3345,11 @@ local function look(roster: Roster): boolean
 					(roster :: any).lane_kept = pane
 				end
 				if take ~= nil then
+					local asked: { [number]: any } = {}
+					for _, agent in take.agents do
+						asked[agent.pane] = questions:question(agent.pane)
+					end
+					roster.asked = asked
 					adopt(roster, take, now)
 					-- A rejected list can become readable at the same revision.
 					roster.list_key = if again then nil else key
@@ -5475,15 +5510,29 @@ end
 -- one `answer` record (`payload.form`), which the window brings into omp's
 -- form before it presses Submit (lib/actions.luau `act_form`). The card shows
 -- them on their way until omp's form goes; a refusal with errors on omp's
--- fields drops the store.
+-- fields drops the store. The answers to a form of omp's record go to omp from
+-- here, whole, and the record names only the form (`append`).
 local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	local dialog, live = Model.live(agent)
 	if dialog == nil or live == nil then
 		return
 	end
-	local target = require("./lib/form_answers").target(state)
+	local FormAnswers = require("./lib/form_answers")
+	local target: any = FormAnswers.target(state)
 	local images: boolean? = nil
-	for path in state.pictures or {} do
+	local direct: { id: string, answer: any }? = nil
+	if FormAnswers.recorded(state) then
+		local Drawer = require("./lib/drawer")
+		local asked = Drawer.asked(roster, agent, dialog)
+		if asked == nil then
+			notice(roster, Drawer.STALE)
+			return
+		end
+		target = { ask = target.ask }
+		direct = { id = asked.id, answer = FormAnswers.answer(state, tern.json) }
+		Drawer.read(roster, agent)
+	end
+	for path in if direct == nil then state.pictures or {} else {} do
 		for _, field in target.changes do
 			local words = (field.text or "") .. "\n" .. (field.own or "")
 			for _, note in field.notes do words ..= "\n" .. note end
@@ -5494,7 +5543,7 @@ local function form_submit(roster: Roster, agent: C.Agent, state: any)
 	-- on the record so a moved roster still reads that window's answer.
 	local window = agent.window or (if roster.list ~= nil then roster.list.window else nil)
 	local record = make_action(roster, "answer", agent.pane, Route.identity(agent),
-		{ form = target, question = dialog.question, step = live.step, images = images }, nil, nil, window)
+		{ form = target, question = dialog.question, step = live.step, images = images }, nil, nil, window, direct)
 	if record == nil then
 		return
 	end
@@ -6291,7 +6340,20 @@ local function send_answer(roster: Roster, agent: C.Agent, dialog: C.Dialog, liv
 	-- `deck_plan`). The drawer's acts name the card they were drawn for.
 	if live.deck ~= nil then payload.at = payload.at or live.deck.at end
 	if live.deck ~= nil or payload.cancel == true then payload.ask = payload.ask or C.ask_id(dialog) end
-	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), payload)
+	-- A question of omp's record takes its answer from here (`append`).
+	local Drawer = require("./lib/drawer")
+	local asked = Drawer.asked(roster, agent, dialog)
+	local direct: { id: string, answer: any }? = nil
+	if asked ~= nil then
+		local answer = Drawer.answer(asked, agent, live, payload)
+		if answer == nil then
+			notice(roster, Drawer.STALE)
+			return false
+		end
+		direct = { id = asked.id, answer = answer }
+		Drawer.read(roster, agent)
+	end
+	local record = make_action(roster, "answer", agent.pane, Route.identity(agent), payload, nil, nil, nil, direct)
 	if record == nil then
 		return false
 	end
@@ -6356,6 +6418,12 @@ local function answer_option(roster: Roster, value: string?, n: number?)
 	local refused = Model.call_refusal(roster.ui, agent, live, drawn, tern.now() :: number)
 	if refused ~= nil then
 		notice(roster, refused)
+		return
+	end
+	if live.deck ~= nil and require("./lib/drawer").asked(roster, agent, dialog) ~= nil then
+		-- A recorded deck keeps its verdicts on the card, so none goes as a pick.
+		local act = ({ "drawer-yes", "drawer-no", "drawer-skip" })[at]
+		if act ~= nil then require("./lib/drawer").act(roster, act, tostring(agent.pane)) end
 		return
 	end
 	if live.multi then
@@ -9781,6 +9849,8 @@ local function dump(roster: Roster): any
 		returned_resumes = returned,
 		fields = tern.json.array(Route.Field.dump(ui)),
 		forms = tern.json.array(require("./lib/form_answers").dump(roster.forms, roster.forms_saved, roster.list, find_agent, ui.answers, roster.outbox, (roster :: any).forms_out)),
+		-- The verdicts on omp's recorded decks, which no pane holds.
+		questions = require("./lib/questions").shared():dump(),
 		folded = folded,
 		layers = layers,
 		layers_off = layers_off,
@@ -9950,6 +10020,7 @@ local function new_roster(cx: BlockCx, saved: any): Roster
 	-- Focus view, and a kept Choose needs the real follow_focus (FocusView.load).
 	local ok_settings, raw_settings = pcall(tern.kv.get, SETTINGS_KEY)
 	local settings = read_settings(if ok_settings then raw_settings else nil)
+	if type(saved) == "table" then require("./lib/questions").shared():restore(saved.questions) end
 	return {
 		cx = cx,
 		pane = cx.pane,
@@ -10159,13 +10230,13 @@ local function render_main(roster: Roster, ctx: C.ViewCtx): any
 end
 
 -- The whole form of a pane's open ask, which the cards' own answers to it
--- start from (lib/form_answers.luau): the transcript's ask call, or the
--- fixture's.
+-- start from (lib/form_answers.luau): omp's record, else the transcript's ask
+-- call, or the fixture's.
 require("./lib/form_answers").source = function(pane: number, ask: string?): any
 	if fixture.enabled then
 		return fixture.ask_form(pane)
 	end
-	return Transcript.ask_form(pane, ask)
+	return require("./lib/questions").shared():source(pane, ask) or Transcript.ask_form(pane, ask)
 end
 
 -- The agent's last turn's calls, for the cold choices' cost and room
@@ -10206,6 +10277,10 @@ require("./lib/drawer").wire({
 	answer_form_field = answer_form_field,
 	open_field = open_field,
 	commit = function(roster, agent) return form_text(roster, agent, true) end,
+	verdict = function(roster)
+		look(roster)
+		save_now(roster)
+	end,
 	find_agent = find_agent,
 	notice = notice,
 })
@@ -10454,6 +10529,10 @@ tern.block.define("roster", {
 		local focus_list = ctx.raw_list or ctx.list
 		ctx.focus_symbols = require("./lib/focus_symbols").ids(roster.focus_symbol_blobs, cx, if focus_list then focus_list.focus else nil)
 		ctx.images = image_ids(roster, cx)
+		-- A picture of question `ask` of omp's record, read when the drawer draws it.
+		extra.picture = function(path: string, ask: string): any
+			return Images.load(roster.image_blobs, cx, path, ask)
+		end
 		ctx.pasting = if next(roster.pasting) ~= nil then roster.pasting else nil
 		require("./lib/slow_render").mark("blobs")
 		recent(roster, ctx)
@@ -10509,7 +10588,7 @@ tern.block.define("roster", {
 		local shows = if ctx.detail ~= nil then Model.by_pane(if ctx.list ~= nil then ctx.list.agents else nil, ctx.detail.pane) else nil
 		if stream ~= nil and stream.start_irc == nil and stream.guest == nil and stream.prompt ~= nil and not (shows ~= nil and shows.remote ~= nil) then
 			for _, path in Images.mentioned(stream.prompt) do
-				local shown = image_of(roster, cx, path)
+				local shown = Images.load(roster.image_blobs, cx, path)
 				if shown ~= nil then
 					local found = ctx.images or {}
 					if found[path] == nil then

@@ -129,7 +129,7 @@ export type St = {
 	stays: Spot?, -- the place it came back to with no scroll, so no report measured it; until you scroll
 	read: number, -- when you last opened the card or left it (`V.KEEP_S`)
 	newest: Own?, -- the card's own turn at the last draw that knew it
-	answers: { turn: Own, at: number }?, -- when you last answered in it then (0 for never)
+	answers: { turn: Own, at: number }?, -- when you last answered in the card then (0 for never)
 	nest: string?, -- where in it the card's own nodes are
 }
 -- The card's own turn when a rewind was made (`at`, `msg`), whether that turn is
@@ -1482,11 +1482,15 @@ end
 local function trim(text: string): string return string.match(text, "^%s*(.-)%s*$") :: string end
 -- How many Simul remembers (more than an outbox holds), and how long after they arrived.
 local SENDS, SENT_S = 32, 60
-local function took(all: Store, session: string?, prompt: string): boolean
-	local sends, mine = all.sends, {}
+local function live_sends(all: Store): { Send }
+	local sends = all.sends
 	for i = #sends, 1, -1 do
 		if (sends[i].till or math.huge) < os.time() then table.remove(sends, i) end
 	end
+	return sends
+end
+local function took(all: Store, session: string?, prompt: string): boolean
+	local sends, mine = live_sends(all), {}
 	for _, send in sends do
 		if send.session == session then table.insert(mine, send) end
 	end
@@ -1633,10 +1637,11 @@ local function answered(st: St, stream: C.Stream?): boolean
 	-- (The card's own turn: one that another agent opened counts as yours from now on.)
 	local had, turn, at = st.answers, { at = st.own_at, msg = st.own_msg, id = st.own_id }, stream.answers_at or 0
 	local same = had ~= nil and same_own(had.turn, turn)
-	-- (Another agent's turn can come with your answer in it already.)
+	-- (Another agent's turn can come with your answer in it already. One that an undone
+	-- rewind brings back has none that is newer than what the card had.)
 	local later = had ~= nil and not same and turn.at ~= nil and had.turn.at ~= nil and turn.at > had.turn.at
-	local before = if had ~= nil and same then had.at elseif later then 0 else at
-	st.answers = { turn = turn, at = math.max(at, before) }
+	local before = if had ~= nil and (same or later) then had.at else at
+	st.answers = { turn = turn, at = math.max(at, if had ~= nil then had.at else 0) }
 	return at - before > 1
 end
 -- Whether the place is over your newest turn, whose text can change.
@@ -3091,7 +3096,7 @@ end
 function V.expect(ui: any, agent: C.Agent, id: string, text: string?)
 	local session = session_of(agent)
 	if session == nil or text == nil or string.find(text, "%S") == nil then return end
-	local sends = store(ui).sends
+	local sends = live_sends(store(ui))
 	-- (As long as the card has it.)
 	table.insert(sends, { id = id, session = session, text = Progress.clip(trim(text), C.LIMIT.prompt) })
 	if #sends > SENDS then table.remove(sends, 1) end
@@ -3405,9 +3410,7 @@ function V.dump(ui: any, agents: { any }?): any
 		end
 	end
 	local sends = {}
-	for _, send in all.sends do
-		if (send.till or math.huge) >= os.time() then table.insert(sends, table.clone(send)) end
-	end
+	for _, send in live_sends(all) do table.insert(sends, table.clone(send)) end
 	-- (An agent of another host can be back soon, so a few stay.)
 	if gone > 40 then
 		for pane in all.spots do

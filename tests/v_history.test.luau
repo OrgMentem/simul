@@ -2672,6 +2672,13 @@ do
 	end))
 	check("one that may have arrived is", send_then(function(one) V.acked(one.ui, "a1", "unconfirmed") end))
 	check("for ten minutes", not send_then(function(one) V.acked(one.ui, "a1", "unconfirmed"); clock += 601000 end))
+	check("those that arrived take no room from one that waits", send_then(function(one)
+		for n = 1, 40 do
+			V.expect(one.ui, one.agent, "b" .. n, "Other " .. n)
+			V.acked(one.ui, "b" .. n, "sent")
+			clock += 10000
+		end
+	end))
 	check("one that only waits is", send_then(function(one) V.acked(one.ui, "a1", "queued") end))
 	check("one that just arrived is", send_then(function(one) V.acked(one.ui, "a1", "sent") end))
 	check("one that arrived long ago is none", not send_then(function(one) V.acked(one.ui, "a1", "sent"); clock += 90000 end))
@@ -2742,6 +2749,18 @@ do
 	running(at_once, true)
 	at_once.draw()
 	check("also when the card never had that turn without it", not at_once.ui.history.cards[7].away and not at_once.ui.history.cards[7].began)
+	-- A rewind in the pane takes that turn out, and its undo brings it back.
+	local with_answer = at_once.live
+	at_once.live = ledger
+	running(at_once, false)
+	at_once.draw()
+	at_once.settle()
+	at_once.act("hist-to", "7:10")
+	at_once.scroll(1100, 4000)
+	at_once.scroll(1300, 4000)
+	at_once.live = with_answer
+	at_once.draw()
+	check("but not an answer that an undone rewind brings back", at_once.ui.history.cards[7].away)
 	-- The feed leaves the answers out for one draw.
 	local left_out = counted(card("LEDGER", { prompt = "Go on.", started = NOW - 60, text = LONG, answers = { { question = "Which?", answer = "The first" } }, answers_at = NOW - 30 }))
 	running(left_out, true)

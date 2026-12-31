@@ -655,7 +655,8 @@ function simul.track(
 		-- before this spell began may miss the turn that just ended.
 		local empty = if row.state == "idle" and not row.guessed then row.cleared_at else nil
 		local emptied = empty ~= nil and (last == nil or (last.state == "idle" and not last.empty
-			and (if last.from ~= nil or last.alerted or last.turn then empty >= last.at + TURN_UNSEEN else not last.dismissed)))
+			and (if last.from ~= nil or last.alerted or last.turn then empty >= last.at + TURN_UNSEEN
+				else not last.dismissed or (last.held ~= nil and last.held.before ~= nil and empty >= last.held.at + TURN_UNSEEN))))
 		-- The entry, when its working or waiting state can be another one than
 		-- the pane's now, and since when a window waits for the feed to tell.
 		local doubt: Spell?, unsure: number? = nil, nil
@@ -713,12 +714,12 @@ function simul.track(
 			}
 			changed = true
 		elseif entry ~= nil and entry.state == "idle" and row.state == "idle" and entry.held ~= nil and session ~= nil
-			and (entry.held.before == nil or owns(entry.held, session, turn_at) or (empty ~= nil and empty >= entry.held.at + TURN_UNSEEN)) then
+			and (entry.held.before == nil or owns(entry.held, session, turn_at)) then
 			local back: Spell
 			if owns(entry.held, session, turn_at) and empty == nil then
 				back = unheld(entry)
 				back.returned = true
-				back.session, back.before = session, nil
+				back.session, back.before, back.before_seen = session, nil, nil
 			else
 				back = table.clone(entry)
 				back.held = nil
@@ -789,7 +790,7 @@ function simul.track(
 				renewed.unsure = nil
 				if renamed then
 					renewed.session = session or entry.session
-					if session ~= nil then renewed.before = nil end
+					if session ~= nil then renewed.before, renewed.before_seen = nil, nil end
 					renewed.program = program or entry.program
 					renewed.guess = if entry.dismissed then entry.guess else guess or entry.guess
 				end
@@ -802,7 +803,7 @@ function simul.track(
 			and (now - entry.at < KEEP_UNSEEN or owns(entry.held, session, turn_at)) then
 			local back = table.clone(entry.held :: Spell)
 			if back.before ~= nil and session ~= nil then
-				back.session, back.before = session, nil
+				back.session, back.before, back.before_seen = session, nil, nil
 			end
 			back.seen = now
 			back.looked = if back.looked or row.focused == true then true else nil

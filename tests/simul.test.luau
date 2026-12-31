@@ -2463,7 +2463,8 @@ do
 	check("a turn's end recorded late keeps the turn", asleep.from == "working" and asleep.result == "failed" and asleep.session == "b")
 	local hidden = simul.dismiss({ ["1"] = step(short, 9606, { omp_session = "b", turn_at = 850 }) }, 1, nil, nil, true)["1"]
 	check("/clear from before a hidden turn keeps it", step(hidden, 9609, { omp_session = "b", cleared_at = 9600 }).held ~= nil)
-	check("/clear after it ends it", step(hidden, 9609, { omp_session = "b", cleared_at = 9608 }).held == nil)
+	local cleared = step(hidden, 9609, { omp_session = "b", cleared_at = 9608 })
+	check("/clear after it ends it and the snooze", cleared.held == nil and cleared.dismissed == nil and cleared.snoozed == nil and cleared.session == "b")
 	-- A long exit before its reply is read.
 	local away = step(step(short, 9606, { omp_session = "b" }), 9610, { state = "exited" })
 	local home = step(away, 20000, { omp_session = "b", turn_at = 9604.2 })

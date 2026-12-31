@@ -1,5 +1,14 @@
 # Simul and Spheres changelog
 
+## Changes in 0.514.1
+
+- A message that you send right after you pick a model goes as soon as omp is on that model. Before, it waited some seconds more for Simul's list. After omp compacted the context while idle, the message still waits for the list, so that Simul can ask about the cold cache.
+- When you pick a model for an agent that Tern hibernated, a message waits in the field until the agent is awake and on the model. Before, Simul refused the message.
+- If you change a waiting message into a command, it needs a new **Send**.
+- A pick right after a message waits until the message has left Simul, so the message goes to the model from before the pick.
+- The **Model** panel starts with **now**, the current model, when no role of your model cycle has it.
+- On a phone on its side, the effort levels are beside the quota rings, so the whole panel fits.
+
 ## Changes in 0.514.0
 
 - Simul now gets omp's forms, decks and tool approvals from omp itself and sends each answer in one step. Before, it read what omp draws in its pane and worked the controls there one by one, so a new look in omp could stop the cards.

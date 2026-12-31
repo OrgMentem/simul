@@ -128,7 +128,8 @@ end
 
 -- One line for each role of omp's cycle: its model, what its provider has left
 -- and what the next send costs there. The cache is one model's, so every other
--- role reads the whole context again.
+-- role reads the whole context again. A session on a model that no role of the
+-- cycle has (`/model`, `/switch`) leads the list with a line of its own.
 local function roles(ctx: any, agent: any, moves: boolean): { any }
 	local own = ModelRole.session_roles(ctx.model_roles, agent.role_overrides)
 	local _, f = sheet().view(ctx, agent, "auto")
@@ -160,9 +161,12 @@ local function roles(ctx: any, agent: any, moves: boolean): { any }
 		return if reads ~= unread then "" elseif unread then "≤" else "≥"
 	end
 	local rows: { any } = {}
-	for _, role in (ModelRole.cycle(own, nil, nil, ctx.model_cycle)) do
-		local selector = own[role]
-		local key, on = Cold.model_key(selector) or "", role == now_on
+	local cycle = ModelRole.cycle(own, nil, nil, ctx.model_cycle)
+	local NOW = ""
+	if agent.current_model ~= nil and (now_on == nil or table.find(cycle, now_on) == nil) then table.insert(cycle, 1, NOW) end
+	for _, role in cycle do
+		local selector = if role == NOW then agent.current_model else own[role]
+		local key, on = Cold.model_key(selector) or "", role == NOW or role == now_on
 		local model = models[key]
 		local bound: string? = if (on and not moves) or type(model) ~= "table" then "" else sign(key, model)
 		local cost: number? = nil
@@ -174,12 +178,13 @@ local function roles(ctx: any, agent: any, moves: boolean): { any }
 		end
 		-- A context that is smaller there, or of a size not known, can still fit.
 		local small = not on and bound ~= nil and bound ~= "≤" and type(model) == "table" and type(model.window) == "number" and f.tokens > model.window
-		local gap = on and levels and RoleSwitch.level_gap(own, role, agent.effort_configured) ~= nil
+		local gap = on and role ~= NOW and levels and RoleSwitch.level_gap(own, role, agent.effort_configured) ~= nil
 		local act: string? = if gap then "role-level=" .. pane .. ":" .. role elseif on then "bar-close"
 			elseif small or string.match(selector, "^[%w%._:/%-]+$") == nil then nil else "role-switch=" .. pane .. ":" .. role
 		local left, tone = quota().left(string.match(key, "^[^/]+"))
-		local name, level = ModelRole.name(selector), select(2, ModelRole.split(selector))
-		table.insert(rows, U.el("button", { key = "role-" .. role, disabled = act == nil,
+		local name = ModelRole.name(selector)
+		local level = if role == NOW then ModelRole.level(agent.effort, agent.effort_configured) else select(2, ModelRole.split(selector))
+		table.insert(rows, U.el("button", { key = if role == NOW then "now" else "role-" .. role, disabled = act == nil,
 			class = "cxp-row" .. (if on then " is-on" else "") .. (if small then " is-off" else ""),
 			title = if gap then "Put back " .. role .. "'s effort" elseif on then "Keep " .. name
 				elseif bound == "≥" then name .. " · cannot read the last summary, so omp sends what it replaced"
@@ -188,7 +193,7 @@ local function roles(ctx: any, agent: any, moves: boolean): { any }
 				else name, attrs = { ["aria-pressed"] = tostring(on) },
 			actions = if act ~= nil then { click = act } else nil }, {
 			U.div("cxp-tick", if on then { U.icon("check") } else {}, "i"),
-			U.text("cxp-name", role, "r"),
+			U.text("cxp-name", if role == NOW then now_on or "now" else role, "r"),
 			U.text("cxp-sub", string.gsub(name, "^claude%-", "") .. (if level ~= nil and string.find(name, ":", 1, true) == nil then ":" .. level else ""), "m"),
 			U.text("cxp-left is-" .. (tone or "none"), if left ~= nil and not small then left .. "%" else "", "q"),
 			U.text("cxp-cost" .. (if small then " is-word" else ""), if small then "too small" elseif cost ~= nil then (bound or "") .. Cold.money(cost) else "–", "c"),
@@ -201,8 +206,10 @@ local function runs(ctx: any, agent: any): { any }
 	local ui = ctx.ui_root or ctx.ui
 	local kids: { any } = quota().rows(ui, agent)
 	if not Menus.takes_compact(agent) then return kids end
-	local moves = RoleSwitch.pending(agent, agent.pane) ~= nil
+	-- A switch on its way to another model, whose cache is not this one's.
+	local before = agent.current_model
 	agent = RoleSwitch.shown(agent, agent.pane)
+	local moves = agent.current_model ~= before
 	local rows = roles(ctx, agent, moves)
 	if #rows > 0 then
 		table.insert(kids, U.div("cxp-cols", { U.text("", "role", "r"), U.text("cxp-left", "left", "q"), U.text("cxp-cost", "next send", "c") }, "cols"))

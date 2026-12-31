@@ -5719,11 +5719,19 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		return
 	end
 	-- The window would deliver it with the wake, before the switch's first key.
+	-- The field's message waits for the switch (below); what has no field, a
+	-- command, code or an edit of a sent message does not.
 	if require("./lib/role_switch").waking(pane) then
 		-- A held cold choice ends too: its next send asks again.
 		require("./lib/v_cold").cancel(roster, pane)
-		notice(roster, "Not sent: the agent wakes for your role or level change. Send it after that")
-		return
+		-- Read whole, as the check for code below does: a long paste shows as a token.
+		local text = if prompt == nil and submitted == nil and not later and own ~= nil and own.resend == nil
+			then require("./lib/pastes").expand(Reply.text(own), own.buf.pastes) else nil
+		local words = if text ~= nil then C.reply_text(agent.program, text) else nil
+		if words == nil or C.is_command(words) or C.runs_code(words) ~= nil then
+			notice(roster, "Not sent: the agent wakes for your role or level change. Send it after that")
+			return
+		end
 	end
 	-- Text typed for a console goes to that console only (Reply.console_refusal).
 	local refused = if prompt == nil then Reply.console_refusal(own, Model.console_input(agent)) else nil
@@ -5816,6 +5824,9 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- (a change of its way, Inline to File, is another text to confirm).
 	local Pastes = require("./lib/pastes")
 	local pasted = if prompt == nil and composer and #Pastes.tokens(text) > 0 then Pastes.expand(text, draft.buf.pastes) else nil
+	-- This is the held text's own go (`send_stopped`): for the turn's end, or a
+	-- message that waited for a switch.
+	local waited = later and draft.after_turn == true and (after_stop or draft.after_switch ~= nil)
 	local gate = if pasted ~= nil then C.reply_text(agent.program, pasted) else wanted
 	local code = if composer then C.runs_code(gate) else nil
 	local quoted = if prompt ~= nil then "“" .. simul.clip(wanted, 40) .. "”" else nil
@@ -5825,7 +5836,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		-- A held command edited into code since: the hold ends, and the code
 		-- runs only on a send of yours (`after_stop` with `after_turn`: the
 		-- held text's own go, `send_stopped`).
-		local held = after_stop and draft.after_turn
+		local held = waited
 		if held then
 			Reply.release(draft)
 			draft.armed = nil
@@ -5855,6 +5866,14 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		leave()
 		back()
 	end
+	-- You pressed Send for a message, and changed it while it waited for a
+	-- switch: a command, also a pasted one, needs a Send of its own.
+	if waited and draft.after_switch ~= nil and composer and C.is_command(gate) then
+		Reply.release(draft)
+		draft.state, draft.detail, draft.failed_at = "failed", "Not sent: it is a command now. Send it again", os.time()
+		save_now(roster)
+		return
+	end
 	-- A slash command: omp refuses some while it works (lib/commands.luau
 	-- `check`), which then wait in the field for the turn to end, and some
 	-- would go to the model as a message, which never go.
@@ -5862,7 +5881,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		local verdict, why = require("./lib/commands").check(wanted, Model.steers(agent) and Model.has_composer(agent))
 		if verdict == "refuse" then
 			-- A held command edited into one omp refuses: its wait ends.
-			if after_stop and draft.after_turn then
+			if waited then
 				Reply.release(draft)
 				draft.state, draft.detail, draft.failed_at = "failed", why or "omp would not run this", os.time()
 				save_now(roster)
@@ -5970,7 +5989,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 	-- roster still knows for the old model, waits. A command and code run beside
 	-- the model.
 	local to = if mode == nil and answer == nil and submitted == nil and code == nil and not later and not C.is_command(wanted)
-		then require("./lib/role_switch").pending(agent, pane) else nil
+		then require("./lib/v_cold").switching(tern, ui, agent, os.time()) else nil
 	if to ~= nil then
 		if prompt ~= nil then
 			notice(roster, "Not sent: omp changes to the model you picked. Send it again in a moment")
@@ -6061,6 +6080,7 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 			return
 		end
 		require("./lib/v_history").expect(ui, agent, record.id, goes)
+		require("./lib/role_switch").sent(pane, draft)
 		-- A menu's command sent beside a hold leaves that hold in place.
 		if prompt == nil then
 			Reply.release(draft)
@@ -6220,7 +6240,7 @@ send_stopped = function(roster: Roster): boolean
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				if draft.after_switch ~= nil then
-					if to ~= nil then
+					if to ~= nil and require("./lib/v_cold").switching(tern, roster.ui, agent, now) ~= nil then
 						draft.settle_at = tern.now() + C.TIME.feed_again_ms
 						continue
 					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now), draft.after_switch) then
@@ -7424,6 +7444,8 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 						Reply.release(draft)
 						draft.state, draft.detail, draft.failed_at = "failed", "Not sent. " .. why, os.time()
 						save_now(roster)
+					elseif why == nil then
+						send_stopped(roster)
 					end
 					pcall(function() roster.cx:render() end)
 				end,

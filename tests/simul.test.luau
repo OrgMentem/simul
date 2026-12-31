@@ -2448,8 +2448,23 @@ do
 	local short = simul.finish({ ["1"] = returned }, 1, "failed", 9605)["1"]
 	for _, turn_at in { 850, 950 } do
 		local other = step(step(short, 9606, { omp_session = "b" }), 9609, { omp_session = "b", turn_at = turn_at })
-		check(`a short turn passes to no session that replied at {turn_at}`, other.from == nil and other.result == nil, `{other.from}`)
+		-- Its reply to the short turn can still be on the way.
+		local claimed = step(other, 9612, { omp_session = "b", turn_at = 9604.2 })
+		check(`a short turn waits for a newer reply than {turn_at}`, other.result == "failed" and claimed.result == "failed" and claimed.session == "b")
+		other = step(other, 9640, { omp_session = "b", turn_at = turn_at })
+		check(`a short turn passes to no session that replied at {turn_at}`, other.from == nil and other.result == nil and other.session == "b", `{other.from}`)
 	end
+	-- A long exit before its reply is read.
+	local away = step(step(short, 9606, { omp_session = "b" }), 9610, { state = "exited" })
+	local home = step(away, 20000, { omp_session = "b", turn_at = 9604.2 })
+	check("a reply from its time brings a short turn back after a long exit", home.at == 9605 and home.result == "failed" and home.session == "b" and home.before == nil)
+	home = step(step(step(away, 20000, {}), 20003, { omp_session = "b" }), 20006, { omp_session = "b", turn_at = 9604.2 })
+	check("also when the reply is read later", home.at == 9605 and home.result == "failed" and home.session == "b" and home.before == nil)
+	local lost = step(step(away, 20000, {}), 20003, { omp_session = "c", turn_at = 850 })
+	check("and no other session does", lost.from ~= "working" and lost.held == nil
+		and step(away, 20000, { omp_session = "c", turn_at = 850 }).from ~= "working")
+	local emptied = step(short, 9608, { omp_session = "a", cleared_at = 9608 })
+	check("/clear after it keeps the session", emptied.from == nil and emptied.empty == true and emptied.session == "a")
 	local kept = step(step(short, 9606, { omp_session = "a", turn_at = 899 }), 9609, { omp_session = "a", turn_at = 9604.2 })
 	check("a short turn is its own session's once its reply is read", kept.at == 9605 and kept.result == "failed" and kept.session == "a" and kept.before == nil)
 	check("and then passes to no other", step(kept, 9612, { omp_session = "b", turn_at = 9590 }).result == nil)
@@ -2465,7 +2480,7 @@ do
 	local put_away = simul.dismiss({ ["1"] = ran }, 1)["1"]
 	local ended = simul.finish({ ["1"] = put_away }, 1, "done", (put_away.dismissed_at :: number) + 5)["1"]
 	check("a turn after a dismissal passes to no session you resume", ended.dismissed == nil
-		and step(ended, ended.at + 1, { omp_session = "b", turn_at = 850 }).from == nil)
+		and step(ended, ended.at + 31, { omp_session = "b", turn_at = 850 }).from == nil)
 	-- An old reply of the session before can start the spell early.
 	local early = step(step(nil, 800, { state = "working", omp_session = "a" }), 861, { omp_session = "a", turn_at = 800.5 })
 	early = step(early, 864, { omp_session = "b", turn_at = 860.2 })

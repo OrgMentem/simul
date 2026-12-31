@@ -236,7 +236,8 @@ export type Context = { value: number, label: string?, total: string?, title: st
 -- (`simul.finish`). `held`, on an `exited` spell, is the idle spell the
 -- exit cut short, which comes back when the pane is idle again
 -- (`simul.track`). On an `idle` spell after a long exit it is that spell
--- still, until the pane's session is known.
+-- still, until the pane's session is known; or a turn with `before` that
+-- another session took the card of, which that session's reply can still claim.
 export type Spell = {
 	state: string,
 	at: number,
@@ -419,24 +420,23 @@ local function work_began(spell: Spell): number?
 end
 
 -- Whether a pane's session says nothing yet of whose turn `spell` is
--- (`before`): its reply is not read, or it has an older one and is the
--- session before the turn, a fork of that, or one whose newest reply the
--- host may still have to read.
-local function unclaimed(spell: Spell, session: string, forked_from: { string }?, turn_at: number?, now: number): boolean
+-- (`before`): its reply is not read, or it is the session before the turn,
+-- or a fork of it, with an older reply.
+local function unclaimed(spell: Spell, session: string, forked_from: { string }?, turn_at: number?): boolean
 	local prior = spell.before
 	if prior == nil or turn_at == nil then
 		return prior ~= nil
 	end
 	return turn_at < spell.at - TURN_LATE
-		and (session == prior or now - spell.at < FEED_LATE or (forked_from ~= nil and table.find(forked_from, prior) ~= nil))
+		and (session == prior or (forked_from ~= nil and table.find(forked_from, prior) ~= nil))
 end
 
--- Whether the idle spell `spell`, held through a long exit, is that of the
--- pane's `session`: by its name, or for a turn with no owner yet (`before`)
--- by a reply from the turn's time.
+-- Whether the held idle spell `spell` is that of the pane's `session`: by its
+-- name, or for a turn with no owner yet (`before`) by a reply from the turn's
+-- time or later (a later one then begins its own spell).
 local function owns(spell: Spell, session: string?, turn_at: number?): boolean
 	if spell.before ~= nil then
-		return session ~= nil and turn_at ~= nil and turn_at >= spell.at - TURN_LATE and turn_at < spell.at + TURN_UNSEEN
+		return session ~= nil and turn_at ~= nil and turn_at >= spell.at - TURN_LATE
 	end
 	return session ~= nil and session == spell.session
 end
@@ -448,7 +448,7 @@ end
 -- names a new session at its first reply, often after the turn ended): the
 -- spell and its finished turn stay. Not when the spell's own session replied
 -- later (`replied`): that one ran it, and you resumed the other.
-local function replaced(spell: Spell, program: string?, session: string?, forked_from: { string }?, turn_at: number?, now: number): boolean
+local function replaced(spell: Spell, program: string?, session: string?, forked_from: { string }?, turn_at: number?): boolean
 	if spell.program ~= nil and program ~= nil and program ~= spell.program then
 		return true
 	end
@@ -459,9 +459,10 @@ local function replaced(spell: Spell, program: string?, session: string?, forked
 		and turn_at ~= nil and turn_at >= spell.at + TURN_UNSEEN then
 		return true
 	end
-	-- A session you resumed after a turn that no poll saw work.
+	-- A session you resumed after a turn that no poll saw work, or one whose
+	-- reply to it the host has still to read: `simul.track` holds the turn.
 	if spell.before ~= nil and session ~= nil and turn_at ~= nil and turn_at < spell.at - TURN_LATE
-		and not unclaimed(spell, session, forked_from, turn_at, now) then
+		and not unclaimed(spell, session, forked_from, turn_at) then
 		return true
 	end
 	if spell.session == nil or session == nil or session == spell.session
@@ -638,7 +639,7 @@ function simul.track(
 		end
 		local last = if entry ~= nil then acted(entry) else nil
 		local current = session
-		if last ~= nil and row.state == "idle" and session ~= nil and unclaimed(last.held or last, session, row.forked_from, turn_at, now) then
+		if last ~= nil and row.state == "idle" and session ~= nil and unclaimed(last, session, row.forked_from, turn_at) then
 			session = nil
 		end
 		-- `/clear` keeps the session and ends its finished turn. Facts read
@@ -656,7 +657,7 @@ function simul.track(
 			local other = if row.state_since ~= nil then math.floor(row.state_since) > entry.seen else kept > entry.seen
 			if other then doubt = entry end
 		end
-		if emptied or (last ~= nil and row.state ~= "exited" and replaced(last, program, session, row.forked_from, turn_at, now)) then
+		if emptied or (last ~= nil and row.state ~= "exited" and replaced(last, program, session, row.forked_from, turn_at)) then
 			local fresh: Spell = {
 				state = row.state,
 				at = now,
@@ -668,6 +669,7 @@ function simul.track(
 				session = current,
 				guess = guess,
 				program = program,
+				held = if last ~= nil and last.before ~= nil and row.state == "idle" and not emptied and (program == nil or program == "omp") then last else nil,
 			}
 			-- A first alert together with a reply written since the last
 			-- idle observation belongs to this session, not its predecessor.
@@ -701,7 +703,8 @@ function simul.track(
 				program = program or entry.program,
 			}
 			changed = true
-		elseif entry ~= nil and entry.state == "idle" and row.state == "idle" and entry.held ~= nil and session ~= nil then
+		elseif entry ~= nil and entry.state == "idle" and row.state == "idle" and entry.held ~= nil and session ~= nil
+			and (entry.held.before == nil or owns(entry.held, session, turn_at)) then
 			local back: Spell
 			if owns(entry.held, session, turn_at) and empty == nil then
 				back = unheld(entry)

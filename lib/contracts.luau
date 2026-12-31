@@ -1226,7 +1226,7 @@ export type Subagent = { name: string, id: string?, job: string?, kind: string?,
 export type StreamItem = {
 	k: string,
 	text: string?,
-	-- The assistant entry and its one-based text/narration block, when known.
+	-- The assistant entry and its one-based text/narration block, when known (the block can be known alone).
 	message: string?,
 	block: number?,
 	title: string?,

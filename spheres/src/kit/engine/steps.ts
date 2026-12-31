@@ -195,7 +195,7 @@ export type Step = FolderStep
 	| ({ type: "rmdir" } & CreatedFolder)
 	| { type: "hold-folders"; from: string; to: string; folders: CreatedFolder[] }
 	| { type: "return-folder"; from: string; to: string; created: NodeEvidence }
-	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch & { digest?: string };
+	| { type: "patch"; path: string; format: Format; edits: Edit[]; create?: boolean; remove?: boolean; deploy?: Deploy; nextDigest?: string; policyGuard?: PolicyGuard; templateDigest?: string; sourceRollback?: Deploy; staged?: NodeEvidence; exact?: PatchText; reverseText?: PatchText; scratch?: Scratch;
 		/** The verified stage will not be published. Keep its evidence until the unlink is durable. */
 		discarding?: true;
 		/** Undo of Create has already selected the sphere-specific choices it will restore. */
@@ -541,8 +541,6 @@ export function clearWriteScratch(temp: string, step: Extract<Step, { type: "fil
 	if (!info.isFile() || info.nlink !== 1n || (owned ? !sameInode(temp, owned)
 		: info.size !== 0n || info.uid !== BigInt(process.getuid!()) || (info.mode & 0o077n) !== 0n)
 		|| (prepared && !matches(evidence(temp), prepared))) changed(temp);
-	// The writer can die with the contents in place before it records the full stage evidence.
-	if (!prepared && step.type === "patch" && info.size > 0n && step.scratch?.digest !== hash(readBytes(temp))) changed(temp);
 	dropAccessList(temp);
 	fs.unlinkSync(temp);
 	sync(path.dirname(temp));
@@ -718,12 +716,8 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 			return null;
 		}
 		case "patch": {
-			const restart = (pending: Extract<Step, { type: "patch" }>, candidate?: string) => {
+			const restart = (pending: Extract<Step, { type: "patch" }>) => {
 				if (!resumed) return pending;
-				// Older journals only recorded the inode before staging. A newly rendered candidate can still
-				// prove the scratch bytes, but a changed file stays in place.
-				if (pending.scratch && !pending.staged && !pending.scratch.digest && candidate !== undefined)
-					pending = { ...pending, scratch: { ...pending.scratch, digest: hash(candidate) } };
 				if (pending.staged && !pending.discarding && exists(temp)) {
 					if (!matches(evidence(temp), pending.staged)) changed(temp);
 					// Save the decision while the verified stage still proves we did not publish it.
@@ -793,7 +787,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 								if (issue) refuse(issue);
 							}
 						}
-						step = restart(step, candidate);
+						step = restart(step);
 						if (!publishText(step.path, temp, candidate, baseline, info ? mode(info) : 0o600, stagedFile => {
 							staged("scratch-written");
 							if (step.deploy) nextDigest = reverseText?.digest ?? hash(candidate);
@@ -803,8 +797,7 @@ export function runStep(step: Step, resumed: boolean, temp: string, fds: number[
 							staged();
 						}, fd => {
 							staged("scratch-allocated");
-							prepare({ ...step, edits: owned, staged: undefined, removing: undefined,
-								scratch: { ...scratchInode(fd), digest: reverseText?.digest ?? hash(candidate) } });
+							prepare({ ...step, edits: owned, staged: undefined, removing: undefined, scratch: scratchInode(fd) });
 						})) continue;
 					}
 				}

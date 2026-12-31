@@ -110,25 +110,6 @@ test.each(["current", "legacy"])("A %s Undo keeps an empty MCP file that another
 	} finally { f.close(); }
 });
 
-test("Finish of an MCP move checks legacy scratch bytes before replacing the stage", () => {
-	const { f } = home();
-	try {
-		const entry = server(f.a), draft = f.plan({ op: "move", ...entry, destination: f.b });
-		expect(f.cli(["apply", draft.id, draft.effect, "--yes"], undefined, "scratch-written:0").crash).toBe("SIGKILL");
-		const file = f.rel("state/simul/kit-journal", `${draft.id}.json`), journal = JSON.parse(read(file));
-		delete journal.plan.steps[0].scratch.digest;
-		write(file, JSON.stringify(journal));
-		const temp = path.join(f.b, `.kit-write-${draft.id}-0`), copy = read(temp);
-		write(temp, "other contents");
-		f.refuse(["recover", draft.id, "finish", "--yes"], /disk does not match/);
-		expect(read(temp)).toBe("other contents");
-		expect(read(entry.path)).toBe(MCP);
-		write(temp, copy);
-		expect(f.ok(["recover", draft.id, "finish", "--yes"]).phase).toBe("done");
-		expect(read(path.join(f.b, "mcp.json"))).toBe(copy);
-	} finally { f.close(); }
-});
-
 test("Finish of an MCP move survives a second crash after discarding its verified stage", () => {
 	const { f } = home();
 	try {

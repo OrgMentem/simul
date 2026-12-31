@@ -368,14 +368,14 @@ test.each(["scratch-allocated", "scratch-written", "prepared"])("Put back after 
 	} finally { f.close(); }
 });
 
-test.each(["scratch-written", "staged"])("Put back retains a policy copy edited after %s and closes both journals", point => {
+test("Put back retains a policy copy edited after staging and closes both journals", () => {
 	const f = fixture();
 	try {
 		const folder = f.rel("clients");
 		const draft = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
 		f.ok(["apply", draft.id, draft.effect, "--yes"]);
 		const before = read(f.policy), inode = fs.statSync(folder).ino;
-		expect(f.cli(["undo", draft.id, "--yes"], undefined, `${point}:1`).crash).toBe("SIGKILL");
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "staged:1").crash).toBe("SIGKILL");
 		const undo = f.ok(["recover", draft.id]).undo!;
 		const temp = path.join(path.dirname(f.policy), `.kit-write-${undo}-1`);
 		write(temp, "changed before Put back");
@@ -384,6 +384,33 @@ test.each(["scratch-written", "staged"])("Put back retains a policy copy edited 
 		expect(read(temp)).toBe("changed before Put back");
 		expect(fs.statSync(folder).ino).toBe(inode);
 		expect(read(f.policy)).toBe(before);
+	} finally { f.close(); }
+});
+
+// Until the stage is recorded, the inode in the journal is the proof that the file is Kit's: a death inside
+// the write leaves only the start of its text.
+test.each(["finish", "put-back", "keep"])("%s clears a scratch file that Kit wrote only in part", choice => {
+	const f = fixture();
+	try {
+		const folder = f.rel("clients");
+		const draft = f.plan({ op: "new-sphere", name: "clients", destination: folder, createFolder: true });
+		f.ok(["apply", draft.id, draft.effect, "--yes"]);
+		const before = read(f.policy);
+		expect(f.cli(["undo", draft.id, "--yes"], undefined, "scratch-written:1").crash).toBe("SIGKILL");
+		const undo = f.ok(["recover", draft.id]).undo!;
+		const temp = path.join(path.dirname(f.policy), `.kit-write-${undo}-1`);
+		fs.truncateSync(temp, Math.floor(fs.statSync(temp).size / 2));
+		// The text that Finish renders now differs from the one that was cut short.
+		const live = JSON.parse(before);
+		live.later = "another writer's";
+		if (choice === "finish") write(f.policy, `${JSON.stringify(live, null, 2)}\n`);
+		f.ok(["recover", choice === "put-back" ? draft.id : undo, choice, "--yes"]);
+		expect(exists(temp)).toBe(false);
+		if (choice === "finish") {
+			const after = JSON.parse(read(f.policy));
+			expect(after.later).toBe("another writer's");
+			expect(after.spheres.some((row: { name: string }) => row.name === "clients")).toBe(false);
+		} else expect(read(f.policy)).toBe(before);
 	} finally { f.close(); }
 });
 

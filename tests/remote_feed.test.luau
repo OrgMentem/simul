@@ -984,7 +984,7 @@ do
 	net.put(Net.feed(os.time(), function(v)
 		v.extra, v.turn.extra = "x", "y"
 		v.turn.prompt_id = "saved"
-		v.sends, v.compactions = {}, {}
+		v.sends, v.compactions, v.picks = {}, {}, {}
 		v.cache = { at = os.time(), provider = string.rep("p", 60000), model = "m" }
 		v.tree = { from = "a", to = "b", at = os.time() - 1 }
 		v.turn.start_env = { id = "aaaaaaaaaaaaaaaa", from_pane = 7, from_title = title, expects_reply = false }
@@ -993,6 +993,7 @@ do
 	step(); step()
 	local value = read()
 	check("only known fields come over", value ~= nil and value.extra == nil and value.turn.extra == nil and value.sends == nil)
+	check("an omp on another host takes no pick as a file: its card waits for an answer, and sends keys", value ~= nil and value.picks == nil)
 	check("the prompt keeps its session entry on another host", value ~= nil and value.turn.prompt_id == "saved")
 	check("a name longer than any provider's does not", value ~= nil and value.cache == nil)
 	check("a sender's name is cut at a character", value ~= nil and utf8.len(value.turn.prompt_from) ~= nil and utf8.len(value.turn.prompt_from) <= 40)

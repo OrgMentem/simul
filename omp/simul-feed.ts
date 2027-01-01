@@ -513,8 +513,9 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: StartRequest, si
 
 // Runs the session on the first of `selectors` that the sphere policy allows
 // and that has a key, and records it as `role`. `level`: that selector's own.
-// `denied`: the policy left none. Undefined once `wanted` says no.
-async function runModel(pi: FeedApi, ctx: FeedCtx, selectors: string, role: string, wanted: () => boolean): Promise<{ started: boolean; denied: boolean; level: string | null } | undefined> {
+// `denied`: the policy left none. Undefined once `wanted` says no; it gets the
+// model that omp just took.
+async function runModel(pi: FeedApi, ctx: FeedCtx, selectors: string, role: string, wanted: (taken?: string) => boolean): Promise<{ started: boolean; denied: boolean; level: string | null } | undefined> {
 	const sm = ctx.sessionManager;
 	const policy = spherePolicyBridge();
 	// This omp-only module is absent when standalone Bun loads the feed without the policy.
@@ -547,7 +548,7 @@ async function runModel(pi: FeedApi, ctx: FeedCtx, selectors: string, role: stri
 		const from = Array.isArray(before) ? before.length : 0;
 		if (!pi.setModel) break;
 		const applied = await pi.setModel(model);
-		if (!wanted()) return undefined;
+		if (!wanted(applied ? plain : undefined)) return undefined;
 		if (!applied) continue;
 		// The model as omp's own entry for setModel names it (a thinking change
 		// for the new model may follow that entry).
@@ -568,8 +569,10 @@ export async function applyPick(pi: FeedApi, ctx: FeedCtx, pick: { role: string 
 		const own = str((pi.pi?.settings as SettingsScope | undefined)?.getModelRole?.(pick.role));
 		if (own === null) return `omp has no ${pick.role} role`;
 		const session = str(sm?.getSessionId?.());
-		const ran = await runModel(pi, ctx, own, pick.role, () => str(sm?.getSessionId?.()) === session);
-		if (ran === undefined) return "its session changed";
+		const here = () => str(sm?.getSessionId?.()) === session;
+		// You can take another model in the pane while omp looks up a key for this one.
+		const ran = await runModel(pi, ctx, own, pick.role, taken => here() && (taken === undefined || taken === `${str(ctx.model?.provider)}/${str(ctx.model?.id)}`));
+		if (ran === undefined) return here() ? "the model changed in its pane" : "its session changed";
 		if (!ran.started) return ran.denied ? `the sphere policy allows no model of ${pick.role}` : `omp can run no model of ${pick.role}`;
 		if (ran.level !== null) pi.setThinkingLevel?.(ran.level);
 		return null;
@@ -905,6 +908,9 @@ const EXPECT_OWN = path.join(EXPECT_DIR, String(process.pid));
 const PICKS_DIR = path.join(FEED_DIR, "picks");
 const PICKS_OWN = path.join(PICKS_DIR, String(process.pid));
 const PICKS_KEPT = 4; // results in the feed
+// The results of this process: a card can still wait for one when omp loads the extension again.
+const PICKED = Symbol.for("simul-feed.picked");
+const pickResults = globalThis as typeof globalThis & { [PICKED]?: Obj[] };
 const PICK_HOLDS_MS = 5000; // how long a change of the session waits for a pick under way
 const PICK_CANCELS_MS = 30_000; // an older pick than this stops no change of the session
 const PICK_TORN_MS = 5000; // a file that is no JSON for so long is no write under way
@@ -3204,7 +3210,7 @@ class Feed {
 
 	start(): void {
 		this.guarded = openOwn(EXPECT_OWN);
-		this.picks = typeof this.pi.setModel === "function" && typeof this.pi.setThinkingLevel === "function" && openOwn(PICKS_OWN) ? [] : null;
+		this.picks = typeof this.pi.setModel === "function" && typeof this.pi.setThinkingLevel === "function" && openOwn(PICKS_OWN) ? pickResults[PICKED] ?? [] : null;
 		this.#heartbeat = this.ctx.setInterval?.(() => {
 			// omp rewrites the history with no event an extension sees (the
 			// per-turn read and useless-result pruning, a model switch's new
@@ -5290,7 +5296,7 @@ class Feed {
 		const row = error === null
 			? { model: this.#modelKey ?? null, model_role: this.#role.role, effort_configured: this.#thinking.configured ?? DEFAULT_THINKING }
 			: { error: clip(error, 200) };
-		this.picks = [...this.picks, { id, at: round3(nowS()), ...row }].slice(-PICKS_KEPT);
+		this.picks = pickResults[PICKED] = [...this.picks, { id, at: round3(nowS()), ...row }].slice(-PICKS_KEPT);
 		this.dirty();
 	}
 

@@ -380,7 +380,7 @@ try {
 		};
 		install(omp as Parameters<typeof install>[0]);
 		const live = {
-			...ctx, mode: "tui", agent: { kind: "main" }, cwd: dir,
+			...ctx, get model() { return ctx.model; }, mode: "tui", agent: { kind: "main" }, cwd: dir,
 			sessionManager: {
 				...ctx.sessionManager, getSessionId: () => "picks", getLeafId: () => String(branch.length),
 				getLeafEntry: () => entryAt(branch.length), getEntry: (id: string) => entryAt(Number(id)),
@@ -460,6 +460,19 @@ try {
 		assert.deepEqual(calls.splice(0), ["model fixture/sol", "entry fixture/sol smol", "level auto"], "which ends in its own session");
 		assert.equal(await handlers.get("session_before_switch")!({}, live), undefined, "with no pick under way nothing holds it");
 		handlers.get("session_switch")!({}, live);
+		// You take another model in the pane while omp looks up the key.
+		put("8c0", { role: "smol" });
+		await poll();
+		omp.setModel = async model => { const done = await setModel(model); await setModel(catalog["fixture/fable"]!); return done; };
+		found();
+		await poll();
+		assert.equal(results().at(-1), "8c0: done", "with no other model it is done");
+		calls.splice(0);
+		put("8c1", { role: "smol" });
+		await poll();
+		assert.deepEqual(calls.splice(0), ["model fixture/sol", "model fixture/fable"], "the other model keeps its own role and level");
+		assert.equal(results().at(-1), "8c1: the model changed in its pane");
+		omp.setModel = async model => { await new Promise<void>(resolve => { found = resolve; }); return setModel(model); };
 		// One that takes too long cancels the change: omp would set the next session's model.
 		put("8c", { role: "slow" });
 		await poll();
@@ -474,8 +487,14 @@ try {
 		handlers.get("session_before_switch")!({}, live);
 		await poll();
 		assert.deepEqual(calls, [], "no pick runs while omp changes the session");
+		const told = results();
 		handlers.get("session_shutdown")!({}, live);
 		assert.equal(fs.existsSync(folder), false, "the folder goes with the feed");
+		handlers.clear();
+		install(omp as Parameters<typeof install>[0]);
+		await handlers.get("session_start")!({}, live);
+		assert.deepEqual(results(), told, "a reload of the extension keeps the results");
+		handlers.get("session_shutdown")!({}, live);
 		console.log("ok   picks: a role or an effort from a card, once, with its result in the feed");
 	}
 

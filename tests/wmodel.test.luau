@@ -1447,7 +1447,7 @@ do
 	end
 	check("the change key holds the overrides", keyed({ default = "a/b" }) ~= keyed({ default = "a/c" }) and keyed({}) ~= keyed(nil))
 	local auto = row({ effort = "high", effort_configured = "auto" })
-	check("and that its omp takes picks", row({ picks = true }).picks == true and auto.picks == nil)
+	check("and that its omp takes picks", row({ picks = true, pane = 1 }).picks == true and auto.picks == nil and row({ picks = true, pane = 2 }).picks == nil)
 	check("effort_configured passes through beside effort", auto.effort_configured == "auto" and auto.effort == "high")
 	local function by_setting(configured: string?): string
 		return WModel.key(build({ mk(1, "idle", NOW - 100) }, { [1] = tf({ feed = { updated_at = NOW, effort = "high", effort_configured = configured } }) }))

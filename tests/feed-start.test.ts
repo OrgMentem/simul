@@ -423,6 +423,15 @@ try {
 		put("6", { role: "slow", session: "other" });
 		await poll();
 		assert.deepEqual(results(), ["3b: this model has no medium effort", "4: omp has no nothing role", "5: omp has no such effort", "6: its session changed"]);
+		put("6b", { effort: "low", from_model: "fixture/sol" });
+		await poll();
+		put("6c", { effort: "low", from_model: "fixture/opus", from_role: "smol" });
+		await poll();
+		assert.deepEqual(calls, [], "an effort for another model or role than the session's does nothing");
+		assert.deepEqual(results().slice(-2), ["6b: the model changed in its pane", "6c: the model changed in its pane"]);
+		put("6d", { effort: "low", from_model: "fixture/opus", from_role: "slow" });
+		await poll();
+		assert.deepEqual(calls.splice(0), ["level low"]);
 		put("7", { role: "slow", until: Date.now() / 1000 - 1 });
 		await poll();
 		assert.equal(results().length, 4, "a pick that came too late gets no result");
@@ -449,6 +458,17 @@ try {
 		found();
 		await leaves;
 		assert.deepEqual(calls.splice(0), ["model fixture/sol", "entry fixture/sol smol", "level auto"], "which ends in its own session");
+		assert.equal(await handlers.get("session_before_switch")!({}, live), undefined, "with no pick under way nothing holds it");
+		handlers.get("session_switch")!({}, live);
+		// One that takes too long cancels the change: omp would set the next session's model.
+		put("8c", { role: "slow" });
+		await poll();
+		const sleep = Bun.sleep;
+		Bun.sleep = (async () => {}) as typeof Bun.sleep;
+		try { assert.deepEqual(await handlers.get("session_before_switch")!({}, live), { cancel: true }); } finally { Bun.sleep = sleep; }
+		found();
+		await poll();
+		assert.deepEqual(calls.splice(0), ["model fixture/opus", "entry fixture/opus slow", "level max"]);
 		omp.setModel = setModel;
 		put("9", { role: "smol" });
 		handlers.get("session_before_switch")!({}, live);

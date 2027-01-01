@@ -860,7 +860,8 @@ function WModel.build(input: Input): C.List?
 			row.role_overrides = feed.role_overrides
 			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.effort_configured = if type(feed.effort_configured) == "string" then feed.effort_configured else nil
-			row.omp_keys, row.picks = feed.keys, feed.picks
+			row.omp_keys = feed.keys
+			row.picks = if feed.pane == agent.pane then feed.picks else nil
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
 			-- The window in tokens (lib/cold.luau prices by it), not the label.

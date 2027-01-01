@@ -573,7 +573,7 @@ function Feed.live_facts(value: any, session: string, now: number, pane: number)
 	local run = value.run
 	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort,
 		role = role, cycle_role = if value.cycle_role == "fallback" then "fallback" else nil,
-		idle_summary = type(value.compaction) == "table" and value.compaction.reason == "idle", picks = type(value.picks) == "table" }
+		idle_summary = type(value.compaction) == "table" and value.compaction.reason == "idle", picks = value.pane == pane and type(value.picks) == "table" }
 end
 
 -- `agent` of the list on the model, role and level of its omp's feed file now:

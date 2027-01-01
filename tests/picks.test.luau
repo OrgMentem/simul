@@ -42,7 +42,16 @@ id = Picks.ask(api, 7, "s1", { role = "slow" }) :: string
 check("a file under way is no failure", Picks.result(api, 7, "s1", id) == nil)
 failed(nil, "disk full")
 check("one that Tern could not write is, at once", (Picks.result(api, 7, "s1", id) :: any).error == "Simul could not write its request")
+local first = Picks.ask(api, 7, "s1", { role = "slow" }) :: string
+local fail_first = failed
+local second = Picks.ask(api, 7, "s1", { role = "smol" }) :: string
+fail_first(nil, "disk full")
+failed(nil, "disk full")
+check("two failures are both told", Picks.result(api, 7, "s1", first) ~= nil and Picks.result(api, 7, "s1", second) ~= nil)
 api.fs.write = write
+fresh({ picks = { { id = id, at = now, error = string.rep("é", 200) } } })
+result = Picks.result(api, 7, "s1", id)
+check("a long error stays an error, in whole characters", result.error == string.rep("é", 150))
 
 for name, extra in {
 	["an older extension"] = { picks = false }, ["a feed that is not fresh"] = { updated_at = now - 200 },

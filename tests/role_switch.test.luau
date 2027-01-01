@@ -116,6 +116,7 @@ end
 -- and no key.
 do
 	local omp: any, listed: any, asked, sent, notes, ended, queue, clock, answer = nil, nil, {}, {}, {}, {}, {}, 0, nil :: any
+	local last: any = nil
 	local roles = { smol = GLM .. ":auto", default = OPUS, slow = OPUS .. ":max", plan = "x/first,x/second" }
 	local function begin(extra: { [string]: any }?)
 		omp = { current_model = OPUS, model_role = "slow", effort_configured = "max", omp_session = "s", picks = true }
@@ -126,7 +127,7 @@ do
 	local function pick(pane: number, target: string, extra: { [string]: any }?)
 		local deps: any = {
 			roles = roles, keys = keys, order = { "smol", "default", "slow" }, agent = function() return omp end,
-			pick = function(want: any) table.insert(asked, (want.role or "-") .. "/" .. (want.effort or "-")); return "p" .. #asked end,
+			pick = function(want: any) last = want; table.insert(asked, (want.role or "-") .. "/" .. (want.effort or "-")); return "p" .. #asked end,
 			picked = function(id: string) return if answer ~= nil and id == "p" .. #asked then { error = answer.why, model = omp.current_model, role = omp.model_role, effort = omp.effort_configured } else nil end,
 			press = function(chord: string) table.insert(sent, chord); return true end,
 			refuse = function(text: string) table.insert(notes, text) end,
@@ -175,13 +176,13 @@ do
 
 	begin()
 	pick(43, "xhigh", { effort = "xhigh" })
-	check("an effort goes as one pick", asked[1] == "-/xhigh")
+	check("an effort goes as one pick, for the model that the card shows", asked[1] == "-/xhigh" and last.from_model == OPUS and last.from_role == nil)
 	tick(RoleSwitch.STEP_S + 1)
 	check("no word from omp: it says so, and types nothing", notes[1] == "Could not confirm the thinking level" and #sent == 0 and not busy(43), notes[1])
 
 	begin({ effort_configured = "off" })
 	pick(44, "slow", { level = true })
-	check("the role's own level back is an effort", asked[1] == "-/max")
+	check("the role's own level back is an effort, for that role", asked[1] == "-/max" and last.from_model == OPUS and last.from_role == "slow")
 	begin({ effort_configured = "off", model_role = "default" })
 	pick(45, "slow", { level = true })
 	check("not once the session left the role", #asked == 0 and notes[1] == "Level not set: the session is no longer on slow", notes[1])

@@ -906,6 +906,7 @@ const PICKS_DIR = path.join(FEED_DIR, "picks");
 const PICKS_OWN = path.join(PICKS_DIR, String(process.pid));
 const PICKS_KEPT = 4; // results in the feed
 const PICK_HOLDS_MS = 5000; // how long a change of the session waits for a pick under way
+const PICK_CANCELS_MS = 30_000; // an older pick than this stops no change of the session
 const PICK_TORN_MS = 5000; // a file that is no JSON for so long is no write under way
 
 // Makes a folder of this process, without what an older process of its pid left.
@@ -5275,6 +5276,12 @@ class Feed {
 		}
 	}
 
+	// Whether the session is on this model and role now; null: any.
+	runsOn(model: string | null, role: string | null): boolean {
+		if (this.#watchModel()) this.dirty();
+		return (model === null || model === this.#modelKey) && (role === null || role === this.#role.role);
+	}
+
 	// What became of a pick, and what it left the session on: you can change
 	// that in the pane before a card reads it.
 	picked(id: string, error: string | null): void {
@@ -6997,6 +7004,7 @@ export default function simulFeed(pi: FeedApi) {
 	// pick waits for no turn and no form. Its file goes first: whoever removes
 	// it decides, so a pick that Simul took back never runs, and none runs twice.
 	let picking: Promise<void> | undefined;
+	let pickingSince = 0;
 	const readPicks = (f: Feed) => {
 		if (f.closed || f.picks === null || picking !== undefined || startWith !== null || f.starting) return;
 		if (switching && Date.now() - switching.at < GUARD_SWITCH_MS) return;
@@ -7019,6 +7027,13 @@ export default function simulFeed(pi: FeedApi) {
 				f.picked(id, "its session changed");
 				continue;
 			}
+			// An effort is for the model, and a role's own level for the role, that the card showed.
+			const model = str(row?.from_model), role = str(row?.from_role);
+			if (!f.runsOn(model, role)) {
+				f.picked(id, "the model changed in its pane");
+				continue;
+			}
+			pickingSince = Date.now();
 			picking = applyPick(pi, f.ctx, { role: str(row?.role), effort: str(row?.effort) })
 				.catch(err => {
 					report(pi, "pick", err);
@@ -7106,11 +7121,19 @@ export default function simulFeed(pi: FeedApi) {
 		switching = { at: Date.now(), over: promise, end: resolve };
 	};
 	// omp waits for these: a pick under way (omp can look up a key for it) ends
-	// in the session that it was for.
+	// in the session that it was for. One that takes longer cancels the change,
+	// as omp would set the model of the next session; but not for ever.
 	for (const name of ["session_before_switch", "session_before_branch"]) {
-		pi.on(name, () => {
+		pi.on(name, async (_event, ctx) => {
 			switchBegins();
-			return picking === undefined ? undefined : Promise.race([picking, Bun.sleep(PICK_HOLDS_MS)]).then(() => undefined);
+			const pick = picking;
+			if (pick === undefined) return undefined;
+			await Promise.race([pick, Bun.sleep(PICK_HOLDS_MS)]);
+			if (picking !== pick || Date.now() - pickingSince > PICK_CANCELS_MS) return undefined;
+			switching?.end();
+			switching = undefined;
+			ctx.ui?.notify("Simul: omp still changes to the role that you picked. Try again in a moment.", "warning");
+			return { cancel: true };
 		});
 	}
 	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false, left: unknown = undefined) => {

@@ -113,7 +113,7 @@ export type Deps = {
 	agent: () -> any,
 	-- Gives the pick to omp's extension: its id, or nil when this omp takes
 	-- none. `picked`: what it did with it, nil until it answered.
-	pick: ((want: { role: string?, effort: string? }) -> string?)?,
+	pick: ((want: { role: string?, effort: string?, from_model: string?, from_role: string? }) -> string?)?,
 	picked: ((id: string) -> { error: string?, model: string?, role: string?, effort: string? }?)?,
 	-- Sends one chord to the agent's pane; false when the action could not go.
 	press: (chord: string) -> boolean,
@@ -338,9 +338,9 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	-- Whether the extension takes the pick (or there is nothing to do): no key.
 	local function direct(agent: any): boolean
 		if deps.pick == nil or agent.picks ~= true or pressed + leveled > 0 then return false end
-		local want: { role: string?, effort: string? }
+		local want: { role: string?, effort: string?, from_model: string?, from_role: string? }
 		if deps.effort ~= nil then
-			want = { effort = deps.effort }
+			want = { effort = deps.effort, from_model = agent.current_model }
 		else
 			local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
 			local there = ModelRole.current(roles, agent.current_model, agent.model_role, deps.order) == target
@@ -350,7 +350,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 				stop("Level not set: the session is no longer on " .. target)
 				return true
 			else
-				want = { effort = RoleSwitch.level_gap(roles, target, agent.effort_configured) }
+				want = { effort = RoleSwitch.level_gap(roles, target, agent.effort_configured), from_model = agent.current_model, from_role = agent.model_role }
 			end
 			if (there and want.role ~= nil) or (want.role == nil and want.effort == nil) then
 				stop()

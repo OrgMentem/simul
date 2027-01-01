@@ -39,7 +39,9 @@ the roll ends at the card's own static transform.
 # --_n1   --cs-nudge-1            a stack's nudge at each level: 1
 # --_n2   --cs-nudge-2            2
 # --_n3   --cs-nudge-3            3
+# --_n4   --cs-step               the nudge's step past level 3
 # --_nf   --cs-from-nudge         roll start nudge
+# --_ng   --cs-slot-cut           what a roll past level 3 takes off a slot
 # --_no   --cs-nudge              a card's own nudge
 # --_o    --ar-scroll-fade        lane bottom fade mask
 # --_ps   --cs-position           header positioning mode
@@ -93,12 +95,14 @@ MAX_SLOTS = 8  # lib/carousel.luau Carousel.MAX_SLOTS
 # rows (32 px, 36 on the phone) sit 2 px apart, and a 4 px nudge drew the row
 # next to the open card 1.3 px over it, so no scaled row reaches a neighbour
 # with 2/5/9 (n1: 2 - 0.72 < 2; n2: 5 - 1.44 < 2 + 2 + 0.72; n3: 9 - 2.08 <
-# 2 + 5 + 1.44). A project card's lines are 1/3/6.
+# 2 + 5 + 1.44). A project card's lines are 1/3/6. The last number is the
+# step past level 3: every card there has the same nudge, so a margin takes
+# that many px out of the layout between two of them (see distances).
 STACKS = [
-    (".ar-lane", ".ar-card", [0, 4, 10, 18]),
+    (".ar-lane", ".ar-card", [0, 4, 10, 18, 9]),
     # Idle rows (one line each, 2 px apart).
-    (".ar-lane.is-idle", ".ar-card", [0, 2, 5, 9]),
-    (".ar-pbox", "", [0, 1, 3, 6]),
+    (".ar-lane.is-idle", ".ar-card", [0, 2, 5, 9, 5]),
+    (".ar-pbox", "", [0, 1, 3, 6, 3]),
 ]
 # One class choice per :is() keeps the specificity of the expanded selectors
 # without repeating the full card path for every side and each layout.
@@ -368,6 +372,13 @@ def distances():
         sel = ",\n".join(f"& {stack} {item}.cs.cs-{side}" for stack, item, _ in STACKS)
         draw.append(rule(sel, f"opacity: var(--_p, {SIDE_OPACITY});\n"
                          f"transform: {place('--_no', '--_so', side == 'above')};"))
+    # Two neighbours at level 3 are shrunk alike and nudged alike, so the
+    # room that the shrink leaves stays open between them. It goes from the
+    # layout, not into a longer nudge: Tern's scroll snap reads the layout
+    # boxes without transforms, and a nudge that grows with the distance would
+    # leave the lane's ends empty.
+    pair = ",\n".join(f"& .cs-n3.cs-{side} + .cs-n3.cs.cs-{side}" for side in ("above", "below"))
+    draw.append(rule(pair, "margin-top: calc(var(--_n4) * -1);"))
     out.append(rule(R, "\n".join(draw)))
     return "\n".join(out)
 
@@ -395,6 +406,8 @@ def rolls():
     for side in "ab":
         starts.append(rule(":is(" + ",".join(f".cs-from-{side}{lv}" for lv in (1, 2, 3)) + ")",
                            f"--_d: {SIDE_OPACITY};\n--_e: {place('--_nf', '--_sf', side == 'a')};"))
+    # Past level 3 the slots are shorter by the step (distances).
+    starts.append(rule(":is(.cs-n3.cs-above.cs-from-a3,.cs-n3.cs-below.cs-from-b3)", "--_ng: var(--_n4);"))
     for group, scope in (("lane", "& .ar-lane .ar-card.cs"), ("line", "& .ar-pbox .cs")):
         out.append(rule(scope, "\n".join(
             rule(f"&.cs.cs-roll-{tag}", f"animation: {frame} {EASE};")
@@ -405,7 +418,7 @@ def rolls():
             for q, ms in enumerate(SPEEDS[1:], 1))))
     for group in ("lane", "line"):
         # A project card's lines zoom and fade but do not travel.
-        move = " translate: 0 calc(var(--j) * var(--h));" if group == "lane" else ""
+        move = " translate: 0 calc(var(--j) * (var(--h) - var(--_ng, 0px)));" if group == "lane" else ""
         for frame in ROLL_FRAMES[group]:
             frames.append(f"@keyframes {frame} {{\n"
                           f"\tfrom {{ opacity: var(--_d); transform: var(--_e);{move} }}\n}}")

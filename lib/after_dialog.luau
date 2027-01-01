@@ -50,7 +50,7 @@ function AfterDialog.label(act: string, value: string): string
 		return "Put back " .. rest .. "'s level"
 	end
 	if act == "effort-set" then
-		return "Set effort to " .. rest
+		return "Set effort to " .. (string.match(rest, "^[^:]+") or "")
 	end
 	return "Switch to " .. rest
 end

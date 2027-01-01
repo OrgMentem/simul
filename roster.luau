@@ -7392,9 +7392,11 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 		-- choice's): omp's own model-cycle chord, one press at a time. The
 		-- menu's `role-level` for the role the session is on puts its own
 		-- level back with omp's thinking chord (lib/role_switch.luau), and its
-		-- Effort entries (`effort-set=<pane>:<level>`) press that chord until
+		-- Effort entries (`effort-set=<pane>:<level>:<model>`) press that chord until
 		-- the session is set to the level; they need no roles.
 		local pane_text, role = string.match(value or "", "^(%d+):([%w_%-]+)$")
+		local from: string? = nil
+		if act == "effort-set" then pane_text, role, from = string.match(value or "", "^(%d+):([%w_%-]+):?(.*)$") end
 		local pane = tonumber(pane_text)
 		local ok_roles, roles = pcall(tern.kv.get, "model_roles")
 		local ok_keys, keys = pcall(tern.kv.get, "omp_keys")
@@ -7418,15 +7420,18 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			end
 			local session = picked or session_of(current())
 			RoleSwitch.start(pane, role, {
+				drawn = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane),
 				roles = roles,
 				order = require("./lib/model_role").order(if ok_cycle then cycle else nil),
 				keys = require("./lib/omp_keys").read(if ok_keys then keys else nil),
 				level = act == "role-level",
 				effort = effort,
+				from = if from ~= "" then from else nil,
 				agent = current,
-				pick = function(want): string?
+				pick = function(want): (string?, string?)
 					local agent = current()
-					if agent == nil or session == nil or agent.omp_session ~= session or require("./lib/folder_move").fenced(agent.cwd, pane) then return nil end
+					if agent == nil or session == nil or agent.omp_session ~= session then return nil, "its session changed" end
+					if require("./lib/folder_move").fenced(agent.cwd, pane) then return nil, "its folder is moving" end
 					return require("./lib/picks").ask(tern, pane, session, want)
 				end,
 				picked = function(id: string): any
@@ -8920,7 +8925,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 		local session, cwd = past_session(file)
 		local live = if session == nil and origin ~= nil and string.sub(origin, 1, 1) == "a"
 			then Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.sub(origin, 2))) else nil
-		if live ~= nil and live.session_file == file and live.cwd ~= "" then
+		if live ~= nil and (live.session_file or live.tern_file) == file and live.cwd ~= "" then
 			session, cwd = { file = file, title = live.title, at = live.since }, live.cwd
 		end
 		if session ~= nil and cwd ~= nil then

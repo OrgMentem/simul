@@ -16,7 +16,7 @@ export type Model = { name: string, window: number, cost: Cost, long: any?, nati
 export type Parsed = { models: { [string]: Model }, aliases: { [string]: string } }
 type State = {
 	catalog: Parsed?, at: number?,
-	feeds: { any }, fixture: any?, selection: string?, good: any?,
+	feeds: { any }, asleep: { any }?, fixture: any?, selection: string?, good: any?,
 }
 local states: { [any]: State } = setmetatable({}, { __mode = "k" }) :: any
 local LEVELS = { auto = true, off = true, low = true, medium = true, high = true, xhigh = true, max = true }
@@ -100,7 +100,9 @@ end
 -- calls (lib/compact_sheet.luau); none while no feed names a model. A feed whose omp
 -- runs roles on its own selectors (ModelRole.session_roles: `--model` moves
 -- its `default`) adds its own roles' models too.
-function Catalog.keys(parsed: Parsed, feeds: { any }, roles: any, order: { string }?): { string }
+-- `asleep`: what the sessions of ended feeds last ran on (C.LastRun): the card
+-- of a hibernated agent shows its prices too. They come last.
+function Catalog.keys(parsed: Parsed, feeds: { any }, roles: any, order: { string }?, asleep: { any }?): { string }
 	local global = if type(roles) == "table" then roles else nil
 	local used: { [string]: boolean } = {}
 	local targets: { string } = {}
@@ -134,6 +136,16 @@ function Catalog.keys(parsed: Parsed, feeds: { any }, roles: any, order: { strin
 	end
 	table.sort(extra)
 	for _, key in extra do table.insert(out, key) end
+	local rest: { string } = {}
+	for _, last in asleep or {} do
+		local key = resolve(parsed, last.model)
+		if key ~= nil and not used[key] and not added[key] then
+			added[key] = true
+			table.insert(rest, key)
+		end
+	end
+	table.sort(rest)
+	table.move(rest, 1, #rest, #out + 1, out)
 	return out
 end
 
@@ -176,7 +188,7 @@ local function publish(api: any, host_api: any, primary: any, state: State)
 	local ok, roles = pcall(host_api.kv.get, "model_roles")
 	local ok_cycle, cycle = pcall(host_api.kv.get, "model_cycle")
 	if not ok then return end
-	local keys = Catalog.keys(parsed, state.feeds, roles, ModelRole.order(if ok_cycle then cycle else nil))
+	local keys = Catalog.keys(parsed, state.feeds, roles, ModelRole.order(if ok_cycle then cycle else nil), state.asleep)
 	local signature = table.concat(keys, "\0")
 	if signature == state.selection then return end
 	local value = Catalog.select(parsed, keys, at, api.json.encode)
@@ -227,14 +239,14 @@ end
 -- the model of an omp with an older writer (no `models`) keeps the price it
 -- had; published when the used models or their prices change. Any non-nil
 -- fixture value selects fixture mode, even a missing-data sentinel.
-function Catalog.tick(api: any, host_api: any, primary: any, now: number, feeds: { any }, fixture_catalog: any?)
+function Catalog.tick(api: any, host_api: any, primary: any, now: number, feeds: { any }, fixture_catalog: any?, asleep: { any }?)
 	if not primary.owns() then return end
 	local state = states[host_api]
 	if state == nil then
 		state = { feeds = feeds, good = seed(host_api) }
 		states[host_api] = state
 	end
-	state.feeds = feeds
+	state.feeds, state.asleep = feeds, asleep
 	local parsed: Parsed? = nil
 	if fixture_catalog ~= nil then
 		if state.fixture ~= fixture_catalog then

@@ -592,6 +592,7 @@ local function read_agent(v: any): C.Agent?
 		omp_keys = if type(t.omp_keys) == "table" then require("./omp_keys").read(t.omp_keys) else nil,
 		session_file = str(t.session_file),
 		exact_session = str(t.exact_session),
+		tern_file = str(t.tern_file),
 		context_tokens = num(t.context_tokens),
 		-- The model's context window from the feed (lib/wmodel.luau); lib/cold.luau
 		-- `Cold.facts` needs it on the roster's side too.

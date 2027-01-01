@@ -25,13 +25,15 @@ function Bare.keep(live: { [number]: boolean })
 	end
 end
 
--- `last`: this session had a feed that ended, so its omp has the extension.
+-- `last`: this session had a feed that ended, so the omp that wrote it has the
+-- extension. One that resumed the session since can run without.
 -- An omp started with `--no-extensions` is the user's choice, and a restart
 -- with the same arguments changes nothing.
 function Bare.look(agent: any, facts: C.TurnFacts?, now: number): boolean
 	local launch = agent.launch
 	if launch == nil or launch.file == nil or agent.sleep == "asleep" or agent.remote ~= nil
-		or facts == nil or facts.feed ~= nil or facts.last ~= nil or table.find(launch.argv, "--no-extensions") ~= nil then
+		or facts == nil or facts.feed ~= nil or (facts.last ~= nil and (facts.last.pid == nil or facts.last.pid == launch.pid))
+		or table.find(launch.argv, "--no-extensions") ~= nil then
 		since[agent.pane] = nil
 		return false
 	end

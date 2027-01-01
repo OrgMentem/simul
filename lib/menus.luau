@@ -392,6 +392,14 @@ function Menus.takes_effort(agent: C.Agent, bindings: OmpKeys.Bindings): boolean
 	return (agent.effort_configured ~= nil or agent.sleep == "asleep") and (agent.picks == true or OmpKeys.typeable(bindings.thinking) ~= nil) and Menus.takes_compact(agent)
 end
 
+-- The act of an Effort entry. It names the model it was drawn for, as a menu
+-- stays open and a pick waits for a dialog while the agent's model can change.
+-- None while a picked role with a fallback (`a/b,c/d`) is not on a model yet.
+function Menus.effort_act(agent: C.Agent, level: string): string
+	local model = agent.current_model
+	return "effort-set=" .. agent.pane .. ":" .. level .. (if model ~= nil and string.find(model, ",", 1, true) == nil then ":" .. model else "")
+end
+
 -- The session's thinking level (user, 2026-12-16): an Effort submenu at
 -- every pane size, as Run and Copy are, its level now a dim line on top. Each
 -- entry types omp's thinking chord until the feed shows the level
@@ -400,13 +408,12 @@ local function add_effort(out: { Entry }, agent: C.Agent, bindings: OmpKeys.Bind
 	if not Menus.takes_effort(agent, bindings) then
 		return
 	end
-	local pane = tostring(agent.pane)
 	-- Unknown for an agent hibernated before Simul kept it (C.LastRun).
 	local configured = agent.effort_configured
 	local levels: { Entry } = if configured ~= nil then { { header = "Now " .. configured } } else {}
 	for _, level in Menus.EFFORTS do
 		if level ~= configured then
-			table.insert(levels, { id = "effort-set=" .. pane .. ":" .. level, label = level })
+			table.insert(levels, { id = Menus.effort_act(agent, level), label = level })
 		end
 	end
 	table.insert(out, item(GROUP, "Effort", nil, { items = levels }))
@@ -450,7 +457,7 @@ local function add_turn(out: { Entry }, agent: C.Agent, session: boolean?)
 	if prompt and response then
 		table.insert(out, item("copy-turn=" .. pane, "Copy turn"))
 	end
-	local file = agent.session_file
+	local file = agent.session_file or agent.tern_file
 	if session ~= false and file ~= nil and file ~= "" then
 		table.insert(out, item("copy-path=a" .. pane .. "|" .. file, "Copy session file path"))
 		if agent.cwd ~= "" then

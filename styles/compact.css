@@ -119,7 +119,7 @@
 .cpx-rows { display: flex; flex: none; flex-direction: column; gap: 3px; }
 /* A badge that does not fit beside the name goes under it, never cuts it. */
 .cpx-top { flex: 1 1 0; flex-wrap: wrap; gap: 2px 8px; min-width: 0; }
-.cpx-l { font: 600 13px/17px var(--sans); color: var(--t1); }
+.cpx-l { font: 600 13px/17px var(--sans); color: var(--t1); white-space: normal; }
 .cpx-badge {
 	flex: none; padding: 0 7px; border-radius: 999px; font: 600 10.5px/17px var(--sans);
 	color: var(--sf-c-accent); background: var(--accent-tint-strong);
@@ -170,10 +170,10 @@
 	}
 	.cpx-pop .cpx-go.cpx-go, .cpx-pop .cpx-more.cpx-more, .cpx-on { min-height: 44px; }
 	.cpx-pop .cpx-row.cpx-row { min-height: 44px; gap: 6px; padding: 5px 8px; }
-	.cpx-bar { flex-basis: 44px; }
-	.cpx-after { width: 40px; }
+	.cpx-bar { flex-basis: 40px; }
+	.cpx-after { width: 36px; }
 	.cpx-cols { gap: 6px; padding: 0 8px; &.is-send { padding-right: 30px; } }
-	.cpx-col.is-a { width: 90px; }
+	.cpx-col.is-a { width: 82px; }
 	.cpx-now, .cpx-col.is-c { width: 84px; }
 	.cpx-plot .sf-chart { --ph: 128px; }
 }

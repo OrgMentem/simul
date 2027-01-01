@@ -46,7 +46,7 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& .is-rings { width: auto; }
 	/* The touch client's frame, the other one hidden: Tern's bottom sheet on a phone (`.ph`). */
 	&.at-center > .sf-ov-dim { background: rgb(from var(--bg-2) r g b / 55%); backdrop-filter: blur(3px); }
-	&.ph { & > .sf-ov-card { max-width: none; } & .cxp-side { width: auto; padding: 6px 10px 0; } }
+	&.ph { & > .sf-ov-card { max-width: none; } & .cxp-side { width: auto; padding: 6px 0 0; } }
 	/* The panel is the phone sheet's head (`pullable`): it keeps the body's look. */
 	& > .sf-ov-card:not(.nohead) {
 		& > .sf-ov-body, & .sf-ov-title { display: none; }
@@ -77,10 +77,10 @@ html:not(.tn-touch) .sf-region button.ar-cold-hit.ar-cold-hit.ar-cold-hit { heig
 	& .is-note { white-space: normal; }
 	& .cxp-side .cpx-go.cpx-go { justify-content: center; }
 	& .cxp-side .cpx-row.cpx-row { gap: 6px; padding: 4px 6px; white-space: nowrap; }
-	& .cpx-bar { flex: 0 0 44px; }
-	& .cpx-after { width: 40px; }
+	& .cpx-bar { flex: 0 0 40px; }
+	& .cpx-after { width: 36px; }
 	& .cpx-cols { gap: 6px; padding: 0 6px; &.is-send { padding-right: 28px; } }
-	& .cpx-col.is-a { width: 90px; }
+	& .cpx-col.is-a { width: 82px; }
 	& .cpx-cols { align-items: center; }
 	& .cxp-info.cxp-info { flex: none; margin: -14px auto -14px -12px; }
 	& .cpx-now, & .cpx-col.is-c { width: 88px; }
@@ -111,4 +111,25 @@ html.tn-touch .sf-overlay.sf-overlay[data-role='ar.bar'].at-node, html:not(.tn-t
 .sf-layer[data-surface='plugin.simul.roster'] .sf-overlay.ph > .sf-ov-card {
 	& > .sf-ov-grab::before { content: ''; position: absolute; inset: -6px -140px -3px; }
 	&.nohead > .sf-ov-grab::before { bottom: -11px; }
+}
+/* On a release Tern 1.0.8 puts the sheet back at once, also when it asks the
+   plugin to close it: it went up, and then was gone. So a pull that closes
+   (over 96px) is in `translate`, which waits for the answer; a shorter one
+   stays in `transform`, and waits less: it can be a flick, which closes too.
+   Then the sheet leaves from where it is (`--sf-exit`: Tern keeps it). */
+.sf-layer[data-surface='plugin.simul.roster'] {
+	& .sf-overlay.ph {
+		& > .sf-ov-card {
+			--pulled: clamp(0px, calc((var(--ph-dy, 0px) - 96px) * 999), max(0px, var(--ph-dy, 0px)));
+			transform: translateY(calc(var(--ph-dy, 0px) - var(--pulled)));
+			translate: 0 var(--pulled);
+			transition: transform .5s var(--ph-spring) .2s, translate .5s var(--ph-spring) .8s, border-radius .5s var(--ph-spring);
+		}
+		&.ph-held > .sf-ov-card { transition: none; }
+	}
+	& > :is(.sf-overlay.ph, :has(> .sf-overlay.ph)) { --sf-exit: 300ms; & > * { --sf-exit: 0s; } }
+	& .sf-overlay.ph:is(.sf-ghost, .sf-ghost > *) {
+		& > .sf-ov-card { translate: 0 calc(100% + 16px); transition: transform .5s var(--ph-spring), translate .3s var(--ease); animation: none; }
+		& > .sf-ov-dim { opacity: 0; transition: opacity .25s var(--ease); animation: none; }
+	}
 }

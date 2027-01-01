@@ -7424,6 +7424,14 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 				level = act == "role-level",
 				effort = effort,
 				agent = current,
+				pick = function(want): string?
+					local agent = current()
+					if agent == nil or session == nil or agent.omp_session ~= session or require("./lib/folder_move").fenced(agent.cwd, pane) then return nil end
+					return require("./lib/picks").ask(tern, pane, session, want)
+				end,
+				picked = function(id: string): any
+					return require("./lib/picks").result(tern, pane, session :: string, id)
+				end,
 				press = function(chord: string): boolean
 					local agent = current()
 					if agent == nil then return false end
@@ -9014,7 +9022,7 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			end
 		end
 	elseif (act == "cmd" or act == "role-switch" or act == "role-level" or act == "effort-set") and value ~= nil
-		and require("./lib/after_dialog").waits(Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value, "^(%d+):"))), act) then
+		and require("./lib/after_dialog").waits(require("./lib/feed").live(tern, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(string.match(value, "^(%d+):"))), os.time()), act) then
 		-- Picked while the agent waits on a dialog: what it would type now goes
 		-- to the dialog, so it runs once the dialog is answered
 		-- (lib/after_dialog.luau). The open card shows it, with a way to drop
@@ -9033,7 +9041,12 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 			if draft ~= nil then draft.mark_tap = tern.now() end
 		end
 	elseif act == "cmd" or act == "role-switch" or act == "role-level" or act == "effort-set" then
-		require("./lib/after_dialog").perform(roster, act, value or "")
+		local AfterDialog = require("./lib/after_dialog")
+		-- This role or effort is the newer one: one that waits for an answer goes.
+		local pane = tonumber(string.match(value or "", "^(%d+):"))
+		local waits = if act ~= "cmd" and pane ~= nil then AfterDialog.of(ui, pane) else nil
+		if waits ~= nil and waits.act ~= "cmd" then AfterDialog.drop(ui, pane :: number) end
+		AfterDialog.perform(roster, act, value or "")
 	elseif act == "jump" then
 		local pane = target_pane(roster, value)
 		if pane ~= nil then

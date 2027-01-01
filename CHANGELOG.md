@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.516.0
+
+- A role or an effort that you pick on a card goes to Simul's omp extension in one step. Simul no longer types omp's model and thinking keys into the agent's pane.
+- The pick no longer passes the roles between. A role with no thinking level of its own keeps the level of the session.
+- A role or an effort changes at once while omp waits for your answer to a question. Before, it waited for the answer.
+- Simul says why omp did not take a pick, for example when the model does not have the effort.
+- Restart each omp to get this. An omp with an older extension, and one on another host, still get the keys.
+
 ## Changes in 0.515.6
 
 - The closed cards around the open one keep the same small gap at every distance. Before, the gap became almost three times as wide from the third card on.

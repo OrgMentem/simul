@@ -13,7 +13,7 @@ a reader needs nothing from the TypeScript.
 | --- | --- |
 | Folder | `~/.omp/run/simul/` (mode 0700). The omp side honours `SIMUL_FEED_DIR` (tests and canaries only). |
 | File | `<session_id>.json` (mode 0600), one per live interactive omp session. |
-| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). The folder `history/<session_id>/` holds the conversation that `omp/history.ts` writes for the open card. It goes with the other files of its session: when the writer removes them, and when an omp starts and finds it with no feed file. The folder `expect/` holds what Simul says before it types a text (§4.17). The folder `questions/` holds what omp asks at its pane, one file for each omp process (§4.18). |
+| Other names | `.<session_id>.json.<pid>.tmp` are temp files of a write in progress. Ignore every name that does not end in `.json` or starts with `.`. The folder `inbox/` holds messages (§9); `<session_id>.ask` holds the open ask's form (§4.10); `<session_id>.outline`, `.rewind` and `.rewound` serve the rewind on the card (§4.16). The folder `history/<session_id>/` holds the conversation that `omp/history.ts` writes for the open card. It goes with the other files of its session: when the writer removes them, and when an omp starts and finds it with no feed file. The folder `expect/` holds what Simul says before it types a text (§4.17). The folder `picks/` holds the roles and efforts that you pick on a card (§9.2). The folder `questions/` holds what omp asks at its pane, one file for each omp process (§4.18). |
 | Atomicity | The writer uses a temp file and same-directory `rename`. Readers must still guard reads and decode, validate nested fields and keep the facts already taken on failure. Tern's own `tern.fs.write` is not atomic (0.9.12 overlap probe); do not reuse that API as an atomic replacement. |
 | Size | At most 61 440 bytes (see §6). Read with `tern.fs.read(path, 65536)` inside `pcall`: that call raises on a larger file and on a missing file. Typical size: 2–8 KB. |
 | Created | Within 250 ms after omp binds the session (`session_start`) or finishes a pending start-model choice (§9.1). omp writes no transcript at bind, so the feed closes the "fresh omp has no file" gap (O10). |
@@ -664,6 +664,7 @@ omp 18.22.0: a rename-over write of `config.yml` fired the listener after
 | `role_overrides` | object? | The roles whose selector in this omp differs from `roles` (omp's `getModelRole` against `getGlobalModelRole`): role -> the selector this omp runs that role on, at most 16; `{}` when none. omp 19.2.1 sets `default` from `--model` (`overrideModelRoles`), also for a role's name: `omp --model slow` runs `default` on slow's selector (`anthropic/claude-opus-5-5:max`), and Ctrl+P then cycles smol → default (opus:max) → slow. Simul's starts with the feed pass no `--model` (§9.1). `--smol`, `--slow`, `--plan` with a value, `PI_SMOL_MODEL`, `PI_SLOW_MODEL`, `PI_PLAN_MODEL` and the project's `.omp/config.yml` set theirs. `null` for an omp without these reads. |
 | `cycle` | S[] | omp's Ctrl+P role order, `cycleOrder` of omp's global config, else the value omp runs with (its default `smol`, `default`, `slow`): role names (`[A-Za-z0-9_-]+`), at most 16. |
 | `keys` | object | omp's live keybindings for `model_next` (`app.model.cycleForward`), `model_prev` (`app.model.cycleBackward`), `thinking` (`app.thinking.cycle`) and `follow_up` (`app.message.followUp`; older writers omit it): arrays of chords (`alt+p`). omp reads its keybindings once, when the TUI starts, so these are the keys this omp answers to. |
+| `picks` | object[]? | This omp takes a role or an effort without keys, and what became of the last ones (§9.2). Absent: it takes none. |
 | `models` | object | The prices of the session's model and of every role's model, from omp's catalog (`ctx.models.current()`, `ctx.models.resolve(selector)`), `role_overrides` before `roles`: `provider/id` -> `{ name, window, cost, native? }`, `native` whether the model's API can read an OpenAI summary of its own provider (`compaction.reader`; absent when omp names no API), `cost` as `omp models --json` gives it (`input`, `output`, `cacheRead`, `cacheWrite`, optional `longContext`; no other field), at most 8 rows. A `provider/id` over 160 bytes is no row, and a `name` over 256 bytes is written as the id. Resolved again when the model or the roles change. |
 
 `idle_compaction` is the main session's view: the global file, the project
@@ -1456,6 +1457,24 @@ find the feed link in the active agent folder or that folder's config
 disables the feed. It checks `config.yml` first, then `config.yaml`.
 The `simul_spawn` tool needs the extension in the child anyway: its first
 prompt waits in the inbox.
+
+### 9.2 A role or an effort from a card (lib/picks.luau)
+
+`picks` in the feed says that this omp takes a role or an effort that you pick
+on a card as a file, in one step. Without the field (an older extension, a
+folder that could not be made, an omp on another host), or when `pane` is not the card's pane, Simul types omp's Ctrl+P and
+Shift+Tab into the pane (lib/role_switch.luau). A key goes to whatever has the
+focus there, records each role on the way, leaves the level of a role that it
+passed, and cannot go while a question is open.
+
+| Item | Value |
+| --- | --- |
+| Folder | `<feed folder>/picks/<pid>/` (mode 0700). The extension makes, removes and sweeps it as the folder of §4.17. It is no part of the inbox: a message there can wait for a turn. |
+| File | `<epoch ms, 15 digits>-<count>-<id>.json`: `{ schema: 1, id: S, session: S, role?: S, effort?: S, from_model?: S, from_role?: S, at: T, until: T }`, with a `role` or an `effort`. An effort names the model that the card showed, and a role's own level the role too: on another one the extension refuses it. `until` is 10 s after `at`, before the card gives up (15 s). Tern writes the file in place, so the reader leaves one that does not parse for its next look, and removes it after 5 s. |
+| Reader | The main binding, every 250 ms, also in a turn and with a question open: the oldest file first, one pick at a time, none before the start model is set or while omp changes the session (at most 10 s). A change of the session waits 5 s for a pick under way, and is then cancelled with a warning in the pane, unless the pick began over 30 s ago. (One gap: omp has no event for a change that was cancelled, so 10 s after its start picks go on. If another extension holds it open for longer, a role whose key lookup outlasts the change can reach the next session.) It removes the file before it acts, so no pick runs twice. One past its `until` is dropped with no result. |
+| Role | The role's selectors in order, by the sphere policy and the keys as at a start (§9.1), then the role's `model_change` and the selector's level. A role with no level keeps the session's. In a turn, omp's next request goes to the new model. |
+| Effort | `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. omp runs another level without a word when the model lacks the one asked for. The extension reads what omp recorded, puts the level before it back, and refuses. |
+| Result | `picks` in the feed: the last 4 as `{ id: S, at: T, error?: S }`, oldest first. `error` (at most 200 code points) says why the session is not on the pick. Without it, `model`, `model_role` and `effort_configured` say what the pick left the session on; the feed's own fields can show a later change of yours. `[]` before the first. They outlast a reload of the extension. |
 
 ## 10. The feed of an omp on another host
 

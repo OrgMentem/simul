@@ -1418,6 +1418,7 @@ export type Agent = {
 	-- fixed level; under "auto", `effort` is the level auto chose last and can
 	-- change at the next prompt. nil when unknown.
 	effort_configured: string?,
+	picks: boolean?, -- its omp takes a role or an effort without keys (lib/picks.luau)
 	-- The fresh feed's keys: the model-cycle and thinking chords this agent's
 	-- omp answers to (FEED.md `keys`, read when its TUI started), which a
 	-- role switch types (lib/role_switch.luau). nil without a feed.

@@ -318,6 +318,8 @@ function Feed.validate(value: any, path: string): Value?
 	-- This omp's own selectors where they differ from `roles`.
 	value.role_overrides = Feed.roles(value.role_overrides)
 	value.cycle = Feed.cycle(value.cycle)
+	-- Whether omp takes a pick of a role or an effort without keys (lib/picks.luau).
+	value.picks = if type(value.picks) == "table" or value.picks == true then true else nil
 	value.keys = if type(value.keys) == "table" then require("./omp_keys").read(value.keys) else nil
 	if type(value.models) ~= "table" then value.models = nil end
 	if type(value.model) ~= "string" or string.match(value.model, "^[%w%._~/%-]+/[^%s%c]+$") == nil then value.model = nil end
@@ -558,7 +560,7 @@ end
 -- `Feed.receipts`); nil otherwise, and nil for another pane's omp on the
 -- same session. `model`, `role` and `effort` (the feed's `effort_configured`)
 -- are validated as `Feed.validate` does.
-function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string?, role: string?, cycle_role: string?, idle_summary: boolean }?
+function Feed.live_facts(value: any, session: string, now: number, pane: number): { model: string?, run_started: number?, effort: string?, role: string?, cycle_role: string?, idle_summary: boolean, picks: boolean }?
 	if type(value) ~= "table" or value.schema ~= 1 or value.writer ~= "tern-radar-feed"
 		or value.session_id ~= session or not Feed.fresh(value, now) then return nil end
 	if value.pane ~= nil and value.pane ~= pane then return nil end
@@ -571,7 +573,7 @@ function Feed.live_facts(value: any, session: string, now: number, pane: number)
 	local run = value.run
 	return { model = model, run_started = if type(run) == "table" and number(run.started_at) then run.started_at else nil, effort = effort,
 		role = role, cycle_role = if value.cycle_role == "fallback" then "fallback" else nil,
-		idle_summary = type(value.compaction) == "table" and value.compaction.reason == "idle" }
+		idle_summary = type(value.compaction) == "table" and value.compaction.reason == "idle", picks = value.pane == pane and type(value.picks) == "table" }
 end
 
 -- `agent` of the list on the model, role and level of its omp's feed file now:
@@ -583,6 +585,7 @@ function Feed.live(api: any, agent: any, now: number): (any, boolean)
 	if live == nil or live.model == nil then return agent, false end
 	local out = table.clone(agent)
 	out.current_model, out.model_role, out.cycle_role, out.effort_configured = live.model, live.role, live.cycle_role, live.effort
+	out.picks = if live.picks then true else nil
 	return out, live.idle_summary
 end
 

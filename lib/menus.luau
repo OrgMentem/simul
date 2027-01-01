@@ -384,12 +384,12 @@ end
 Menus.EFFORTS = table.freeze({ "auto", "off", "low", "medium", "high", "xhigh", "max" })
 
 -- Whether the agent's menu offers Effort: omp's commands (takes_compact), a
--- feed that says what the session is set to (`effort_configured`), and a
--- thinking chord a terminal can type (`bindings`: the agent's own chords or
--- omp's, OmpKeys.read). A pane Tern hibernated wakes first and then presses
+-- feed that says what the session is set to (`effort_configured`), and an omp
+-- that takes picks (lib/picks.luau) or a thinking chord a terminal can type
+-- (`bindings`: the agent's own chords or omp's, OmpKeys.read). A pane Tern hibernated wakes first and then presses
 -- from what its feed says (lib/role_switch.luau), so it needs no set level.
 function Menus.takes_effort(agent: C.Agent, bindings: OmpKeys.Bindings): boolean
-	return (agent.effort_configured ~= nil or agent.sleep == "asleep") and OmpKeys.typeable(bindings.thinking) ~= nil and Menus.takes_compact(agent)
+	return (agent.effort_configured ~= nil or agent.sleep == "asleep") and (agent.picks == true or OmpKeys.typeable(bindings.thinking) ~= nil) and Menus.takes_compact(agent)
 end
 
 -- The session's thinking level (user, 2026-12-16): an Effort submenu at
@@ -643,17 +643,19 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 		-- The agent's own chords when its feed names them (C.Agent.omp_keys).
 		local bindings = OmpKeys.read(agent.omp_keys or keys)
 		agent = RoleSwitch.shown(agent, agent.pane)
+		-- These wait for no answer when omp takes them without keys.
+		if after and agent.picks then table.insert(out, "-") end
 		add_effort(out, agent, bindings)
 		local own = ModelRole.session_roles(roles, agent.role_overrides)
 		local cycle = if own ~= nil then ModelRole.cycle(own, nil, nil, order) else nil
 		local now_on = if own ~= nil then ModelRole.current(own, agent.current_model, agent.model_role, order) else nil
-		local gap = if now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil and OmpKeys.typeable(bindings.thinking) ~= nil
+		local gap = if now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil and (agent.picks == true or OmpKeys.typeable(bindings.thinking) ~= nil)
 			then RoleSwitch.level_gap(own, now_on, agent.effort_configured) else nil
 		-- One role is enough to put its level back or to show the role the
 		-- session is on; switching needs two.
 		local on_cycle = now_on ~= nil and cycle ~= nil and table.find(cycle, now_on) ~= nil
 		if own ~= nil and cycle ~= nil and (#cycle > 1 or on_cycle) then
-			if not after then
+			if not after or agent.picks then
 				table.insert(out, "-")
 			end
 			local whole = ModelRole.whole(own, agent.current_model, agent.model_role, agent.effort, agent.effort_configured, order)
@@ -671,7 +673,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 					-- Its own level back (`role-level`, omp's thinking chord).
 					table.insert(out, item("role-level=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(own, role, agent.effort, agent.effort_configured, nil), "Role")))
 				elseif type(model) == "string" and string.match(model, "^[%w%._:/%-]+$") ~= nil then
-					local passed = RoleSwitch.passed(own, bindings, agent.current_model, agent.model_role, role, order, agent.cycle_role)
+					local passed = if agent.picks then nil else RoleSwitch.passed(own, bindings, agent.current_model, agent.model_role, role, order, agent.cycle_role)
 					table.insert(out, item("role-switch=" .. pane .. ":" .. role, "Switch to " .. Menus.clip(ModelRole.target(own, role, agent.effort, agent.effort_configured, passed), "Role")))
 				end
 			end

@@ -17,6 +17,10 @@
 -- says where the session goes (RoleSwitch.shown) until the list says it too, a
 -- later pick takes the place of an earlier one, and a message you send
 -- meanwhile waits for the new model (roster.luau `do_send`).
+--
+-- All that is for an omp without Simul's current extension. One that has it
+-- takes the pick itself, in one step and with no key (`Deps.pick`,
+-- lib/picks.luau).
 
 local ModelRole = require("./model_role")
 local OmpKeys = require("./omp_keys")
@@ -107,6 +111,10 @@ export type Deps = {
 	-- The agent as the roster's list shows it now (nil: gone); its
 	-- `role_overrides` lay its omp's own selectors over `roles`.
 	agent: () -> any,
+	-- Gives the pick to omp's extension: its id, or nil when this omp takes
+	-- none. `picked`: what it did with it, nil until it answered.
+	pick: ((want: { role: string?, effort: string?, from_model: string?, from_role: string? }) -> string?)?,
+	picked: ((id: string) -> { error: string?, model: string?, role: string?, effort: string? }?)?,
 	-- Sends one chord to the agent's pane; false when the action could not go.
 	press: (chord: string) -> boolean,
 	-- Wakes the agent's pane when Tern hibernated it: the id of its `wake-omp`
@@ -244,7 +252,7 @@ local function goal(agent: any, target: string, deps: Deps): Ahead
 			to.model = nil
 		end
 		to.role = target
-		level = level or RoleSwitch.passed(roles, agent.omp_keys or deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
+		level = level or if agent.picks then nil else RoleSwitch.passed(roles, agent.omp_keys or deps.keys, agent.current_model, agent.model_role, target, deps.order, agent.cycle_role)
 	end
 	level = level or to.configured
 	-- The level that auto chose is the old model's.
@@ -303,6 +311,61 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		stop(what .. "the agent left the list", true)
 		return true
 	end
+	-- Waits for the extension's word on the pick `id`.
+	local function await(id: string)
+		local since = deps.now()
+		local function look()
+			local agent = deps.agent()
+			if agent ~= nil and agent.omp_session ~= nil and agent.omp_session ~= session then
+				return stop(what .. "its session changed")
+			end
+			local result = (deps.picked :: any)(id)
+			if result ~= nil then
+				-- The role's first model can be one that omp has no key for. Not what
+				-- the feed shows now: you can have changed it in the pane since.
+				local to = ahead[pane]
+				if result.error == nil and to ~= nil and (running[pane] :: any).next == nil then
+					to.model, to.role, to.configured = result.model, result.role, result.effort
+				end
+				return stop(if result.error ~= nil then what .. result.error else nil)
+			elseif deps.now() - since > RoleSwitch.STEP_S then
+				return stop(if deps.effort ~= nil or deps.level == true then "Could not confirm the thinking level" else "Could not confirm the role switch")
+			end
+			deps.after(100, look)
+		end
+		deps.after(100, look)
+	end
+	-- Whether the extension takes the pick (or there is nothing to do): no key.
+	local function direct(agent: any): boolean
+		if deps.pick == nil or agent.picks ~= true or pressed + leveled > 0 then return false end
+		local want: { role: string?, effort: string?, from_model: string?, from_role: string? }
+		if deps.effort ~= nil then
+			want = { effort = deps.effort, from_model = agent.current_model }
+		else
+			local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
+			local there = ModelRole.current(roles, agent.current_model, agent.model_role, deps.order) == target
+			if deps.level ~= true then
+				want = { role = target }
+			elseif not there then
+				stop("Level not set: the session is no longer on " .. target)
+				return true
+			else
+				want = { effort = RoleSwitch.level_gap(roles, target, agent.effort_configured), from_model = agent.current_model, from_role = agent.model_role }
+			end
+			if (there and want.role ~= nil) or (want.role == nil and want.effort == nil) then
+				stop()
+				return true
+			end
+		end
+		if want.effort ~= nil and want.effort == agent.effort_configured then
+			stop()
+			return true
+		end
+		local id = deps.pick(want)
+		if id == nil then return false end
+		await(id)
+		return true
+	end
 	local function step()
 		if pressed + leveled == 0 and on_its_way(pane) then
 			if deps.now() - began > RoleSwitch.STEP_S then return stop(what .. "your last message is still on its way") end
@@ -313,6 +376,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		if session ~= nil and agent.omp_session ~= session then
 			return stop(what .. "its session changed")
 		end
+		if direct(agent) then return end
 		if level_from ~= nil and seen(agent) .. "\1" .. tostring(agent.session_file) ~= level_from then
 			return stop(what .. "the model changed in its pane", nil, true)
 		end

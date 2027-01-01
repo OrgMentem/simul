@@ -1,5 +1,10 @@
 # Simul and Spheres changelog
 
+## Changes in 0.515.5
+
+- On the phone, a sheet that you pull down or flick away goes down and leaves. Before, it first went back up, and then was gone. It also goes down when you tap outside it.
+- In the phone's **Context** sheet, the name **Snapcompact** no longer runs into its bar.
+
 ## Changes in 0.515.4
 
 - After a hibernated agent wakes, its card menu and the **Model** panel keep all their entries: **Compact context…**, **Effort** and the roles. Before, they could be missing for up to five minutes, and the **Model** panel showed only the quota rings.

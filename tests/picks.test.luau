@@ -1,0 +1,49 @@
+-- Run with: luau tests/picks.test.luau
+-- A role or an effort that goes to omp's extension as a file (lib/picks.luau).
+local Picks = require("../lib/picks")
+local Feed = require("../lib/feed")
+local T = require("./helpers/check")
+local check = T.check
+
+local now = os.time()
+local feed: any, wrote: { any }
+local function fresh(extra: { [string]: any }?)
+	feed = { schema = 1, writer = "tern-radar-feed", session_id = "s1", pid = 42, pane = 7, updated_at = now, model = "a/b", picks = {} }
+	for k, v in extra or {} do feed[k] = v end
+	wrote = {}
+end
+local api: any = {
+	getenv = function(name: string): string? return if name == "HOME" then "/h" else nil end,
+	fs = { read = function() return "feed" end, write = function(path: string, value: any) table.insert(wrote, { path = path, value = value }) end },
+	json = { decode = function() return feed end, encode = function(value: any) return value end },
+}
+
+fresh()
+local id = Picks.ask(api, 7, "s1", { role = "slow" }) :: string
+local row = wrote[1]
+check("a pick is one file in the folder of the omp that takes it", #wrote == 1 and string.find(row.path, Feed.dir(api) .. "/picks/42/", 1, true) == 1
+	and string.match(row.path, "/%d+%-%d+%-" .. string.gsub(id, "%-", "%%-") .. "%.json$") ~= nil, row.path)
+check("it names the session, the role and its end, which comes before the card gives up", row.value.session == "s1" and row.value.role == "slow" and row.value.effort == nil
+	and row.value["until"] - row.value.at == Picks.UNTIL_S and Picks.UNTIL_S < require("../lib/role_switch").STEP_S)
+check("the extension takes its id", #id <= 64 and string.match(id, "^[%w_-]+$") ~= nil, id)
+check("the next one has another id", Picks.ask(api, 7, "s1", { effort = "low" }) ~= id and wrote[2].value.effort == "low")
+
+check("no result yet", Picks.result(api, 7, "s1", id) == false)
+fresh({ picks = { { id = "other", at = now, error = "no" }, { id = id, at = now } } })
+local done, why = Picks.result(api, 7, "s1", id)
+check("the result of this pick, not of another", done and why == nil)
+fresh({ picks = { { id = id, at = now, error = "omp has no slow role" } } })
+done, why = Picks.result(api, 7, "s1", id)
+check("or why omp did not do it", done and why == "omp has no slow role")
+
+for name, extra in {
+	["an older extension"] = { picks = false }, ["a feed that is not fresh"] = { updated_at = now - 200 },
+	["an omp in another pane on the same session"] = { pane = 8 }, ["a feed with no process"] = { pid = 0 },
+} :: { [string]: any } do
+	fresh(extra)
+	check(name .. " takes none", Picks.ask(api, 7, "s1", { role = "slow" }) == nil and #wrote == 0)
+end
+fresh()
+api.fs.write = function() error("disk full") end
+check("nor does a full disk", Picks.ask(api, 7, "s1", { role = "slow" }) == nil)
+T.done()

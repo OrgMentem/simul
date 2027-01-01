@@ -491,7 +491,6 @@ function canStart(ctx: FeedCtx): boolean {
 
 export async function startOn(pi: FeedApi, ctx: FeedCtx, start: StartRequest, signal?: AbortSignal): Promise<void> {
 	if (signal?.aborted || !canStart(ctx)) return;
-	const sm = ctx.sessionManager;
 	let level = start.thinking;
 	if (start.model !== null) {
 		const scope = pi.pi?.settings as SettingsScope | undefined;
@@ -500,56 +499,94 @@ export async function startOn(pi: FeedApi, ctx: FeedCtx, start: StartRequest, si
 		const ownNamed = own === null && named !== undefined ? str(scope?.getModelRole?.(name)) : null;
 		const role = own !== null ? start.model : ownNamed !== null ? name : "temporary";
 		if (level === null && ownNamed !== null && named !== "inherit") level = named ?? null;
-		const policy = spherePolicyBridge();
-		// This omp-only module is absent when standalone Bun loads the feed without the policy.
-		const format = policy
-			? (await import("@oh-my-pi/pi-coding-agent/config/model-resolver")).formatModelStringWithRouting
-			: undefined;
-		if (signal?.aborted) return;
-		let denied = false;
-		let eligible = false;
-		let started = false;
-		for (const part of (own ?? ownNamed ?? start.model).split(",")) {
-			const selector = part.trim();
-			if (!selector) continue;
-			// omp matches a literal id with the suffix (`glm-4.7:max`) before it reads
-			// the suffix as a thinking level; another suffix is part of the id.
-			const [head, tail, raw] = levelOf(selector);
-			const whole = obj(ctx.models?.resolve?.(selector));
-			const literal = tail !== undefined && whole !== undefined && (str(whole.id) ?? "").endsWith(`:${raw}`);
-			const model = literal || tail === undefined ? whole : obj(ctx.models?.resolve?.(head)) ?? whole;
-			const suffix = literal ? undefined : tail;
-			const provider = str(model?.provider), modelId = str(model?.id);
-			if (!model || provider === null || modelId === null) continue;
-			const plain = `${provider}/${modelId}`;
-			const routed = format ? format(model as Parameters<typeof format>[0]) : plain;
-			if (policy && !(routed === plain ? policy.modelAllowed(plain) : policy.modelAllowed(plain, routed))) {
-				denied = true;
-				continue;
-			}
-			eligible = true;
-			const before = sm?.getBranch?.();
-			const from = Array.isArray(before) ? before.length : 0;
-			if (!pi.setModel) break;
-			const applied = await pi.setModel(model);
-			if (signal?.aborted) return;
-			if (!applied) continue;
-			// The model as omp's own entry for setModel names it (a thinking change
-			// for the new model may follow that entry).
-			const after = sm?.getBranch?.();
-			const written = Array.isArray(after) ? after.slice(from).map(obj).findLast(entry => entry?.type === "model_change") : undefined;
-			sm?.appendModelChange?.(str(written?.model) ?? routed, role);
-			if (level === null && suffix !== undefined && suffix !== "inherit") level = suffix;
-			started = true;
-			break;
-		}
-		if (!started) {
-			const reason = denied && !eligible ? " The sphere policy denies all resolved candidates." : "";
+		const ran = await runModel(pi, ctx, own ?? ownNamed ?? start.model, role, () => signal?.aborted !== true);
+		if (ran === undefined) return;
+		if (ran.started) level ??= ran.level;
+		else {
+			const reason = ran.denied ? " The sphere policy denies all resolved candidates." : "";
 			ctx.ui?.notify(`Simul: omp could not start on ${start.model}; it runs its default model.${reason}`, "warning");
 		}
 	}
 	if (level !== null) pi.setThinkingLevel?.(level);
 	pi.appendEntry?.(STARTED, start);
+}
+
+// Runs the session on the first of `selectors` that the sphere policy allows
+// and that has a key, and records it as `role`. `level`: that selector's own.
+// `denied`: the policy left none. Undefined once `wanted` says no.
+async function runModel(pi: FeedApi, ctx: FeedCtx, selectors: string, role: string, wanted: () => boolean): Promise<{ started: boolean; denied: boolean; level: string | null } | undefined> {
+	const sm = ctx.sessionManager;
+	const policy = spherePolicyBridge();
+	// This omp-only module is absent when standalone Bun loads the feed without the policy.
+	const format = policy
+		? (await import("@oh-my-pi/pi-coding-agent/config/model-resolver")).formatModelStringWithRouting
+		: undefined;
+	if (!wanted()) return undefined;
+	let denied = false;
+	let eligible = false;
+	for (const part of selectors.split(",")) {
+		const selector = part.trim();
+		if (!selector) continue;
+		// omp matches a literal id with the suffix (`glm-4.7:max`) before it reads
+		// the suffix as a thinking level; another suffix is part of the id.
+		const [head, tail, raw] = levelOf(selector);
+		const whole = obj(ctx.models?.resolve?.(selector));
+		const literal = tail !== undefined && whole !== undefined && (str(whole.id) ?? "").endsWith(`:${raw}`);
+		const model = literal || tail === undefined ? whole : obj(ctx.models?.resolve?.(head)) ?? whole;
+		const suffix = literal ? undefined : tail;
+		const provider = str(model?.provider), modelId = str(model?.id);
+		if (!model || provider === null || modelId === null) continue;
+		const plain = `${provider}/${modelId}`;
+		const routed = format ? format(model as Parameters<typeof format>[0]) : plain;
+		if (policy && !(routed === plain ? policy.modelAllowed(plain) : policy.modelAllowed(plain, routed))) {
+			denied = true;
+			continue;
+		}
+		eligible = true;
+		const before = sm?.getBranch?.();
+		const from = Array.isArray(before) ? before.length : 0;
+		if (!pi.setModel) break;
+		const applied = await pi.setModel(model);
+		if (!wanted()) return undefined;
+		if (!applied) continue;
+		// The model as omp's own entry for setModel names it (a thinking change
+		// for the new model may follow that entry).
+		const after = sm?.getBranch?.();
+		const written = Array.isArray(after) ? after.slice(from).map(obj).findLast(entry => entry?.type === "model_change") : undefined;
+		sm?.appendModelChange?.(str(written?.model) ?? routed, role);
+		return { started: true, denied: false, level: suffix !== undefined && suffix !== "inherit" ? suffix : null };
+	}
+	return { started: false, denied: denied && !eligible, level: null };
+}
+
+// A role or an effort that you picked on a card (FEED.md §9.2), run as omp's
+// Ctrl+P and Shift+Tab would, but in one step: no role on the way is recorded
+// or leaves its level. Null when the session is on it, else why it is not.
+export async function applyPick(pi: FeedApi, ctx: FeedCtx, pick: { role: string | null; effort: string | null }): Promise<string | null> {
+	const sm = ctx.sessionManager;
+	if (pick.role !== null) {
+		const own = str((pi.pi?.settings as SettingsScope | undefined)?.getModelRole?.(pick.role));
+		if (own === null) return `omp has no ${pick.role} role`;
+		const session = str(sm?.getSessionId?.());
+		const ran = await runModel(pi, ctx, own, pick.role, () => str(sm?.getSessionId?.()) === session);
+		if (ran === undefined) return "its session changed";
+		if (!ran.started) return ran.denied ? `the sphere policy allows no model of ${pick.role}` : `omp can run no model of ${pick.role}`;
+		if (ran.level !== null) pi.setThinkingLevel?.(ran.level);
+		return null;
+	}
+	if (pick.effort === null || !LEVELS[pick.effort]) return "omp has no such effort";
+	// omp takes a level that the model lacks as another one, and says nothing.
+	const configured = () => {
+		const branch = sm?.getBranch?.();
+		const entry = Array.isArray(branch) ? branch.map(obj).findLast(each => each?.type === "thinking_level_change") : undefined;
+		return str(entry?.configured) ?? str(entry?.thinkingLevel) ?? DEFAULT_THINKING;
+	};
+	const before = configured();
+	pi.setThinkingLevel?.(pick.effort);
+	const after = configured();
+	if (after === pick.effort || after === null) return null;
+	if (before !== null && before !== after) pi.setThinkingLevel?.(before);
+	return `this model has no ${pick.effort} effort`;
 }
 
 // Cold-return metadata comes from the active branch, not the latest entry in
@@ -863,12 +900,17 @@ const SIDE_FILES = [".outline", ".rewind", ".rewound"] as const;
 // file for each text, in a folder of this process.
 const EXPECT_DIR = path.join(FEED_DIR, "expect");
 const EXPECT_OWN = path.join(EXPECT_DIR, String(process.pid));
+// The roles and efforts that you pick on a card (FEED.md §9.2), in the same way.
+const PICKS_DIR = path.join(FEED_DIR, "picks");
+const PICKS_OWN = path.join(PICKS_DIR, String(process.pid));
+const PICKS_KEPT = 4; // results in the feed
+const PICK_TORN_MS = 5000; // a file that is no JSON for so long is no write under way
 
-// Makes the folder, without what an older process of this pid left.
-function openExpect(): boolean {
+// Makes a folder of this process, without what an older process of its pid left.
+function openOwn(folder: string): boolean {
 	try {
-		fs.rmSync(EXPECT_OWN, { recursive: true, force: true });
-		fs.mkdirSync(EXPECT_OWN, { recursive: true, mode: 0o700 });
+		fs.rmSync(folder, { recursive: true, force: true });
+		fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
 		return true;
 	} catch { return false; }
 }
@@ -3022,6 +3064,9 @@ class Feed {
 		this.#written = written;
 	}
 
+	// The results of the last picks (FEED.md §9.2); null when this omp takes none.
+	picks: Obj[] | null = null;
+
 	get starting(): boolean {
 		return this.#startAbort !== undefined;
 	}
@@ -3155,7 +3200,8 @@ class Feed {
 	guarded = false;
 
 	start(): void {
-		this.guarded = openExpect();
+		this.guarded = openOwn(EXPECT_OWN);
+		this.picks = typeof this.pi.setModel === "function" && typeof this.pi.setThinkingLevel === "function" && openOwn(PICKS_OWN) ? [] : null;
 		this.#heartbeat = this.ctx.setInterval?.(() => {
 			// omp rewrites the history with no event an extension sees (the
 			// per-turn read and useless-result pruning, a model switch's new
@@ -5221,6 +5267,18 @@ class Feed {
 			this.guarded = false;
 			fs.rmSync(EXPECT_OWN, { recursive: true, force: true });
 		}
+		if (this.picks !== null) {
+			this.picks = null;
+			fs.rmSync(PICKS_OWN, { recursive: true, force: true });
+		}
+	}
+
+	// What became of a pick. The model goes into the same write as the result.
+	picked(id: string, error: string | null): void {
+		if (this.closed || this.picks === null) return;
+		this.picks = [...this.picks, { id, at: round3(nowS()), ...(error === null ? {} : { error: clip(error, 200) }) }].slice(-PICKS_KEPT);
+		if (this.#watchModel()) this.#watchContextMetadata();
+		this.dirty();
 	}
 
 	// The prices of this session's model and of each role's model, as omp's
@@ -5694,6 +5752,7 @@ class Feed {
 			retrying: this.retrying,
 			sends: this.#retiredSends.size === 0 ? this.#sends : this.#sends.filter(send => !this.#retiredSends.has(send)),
 			guard: this.guarded ? GUARD_VERSION : undefined,
+			picks: this.picks ?? undefined,
 			compactions: this.#compactions,
 			// null: no session file, so no topics to watch (FEED.md §4.13).
 			side_runs: sessionFile === null ? null : this.#sideRuns,
@@ -6155,13 +6214,15 @@ async function sweep(): Promise<void> {
 			if (!fs.existsSync(feed)) publicationLock(() => { if (!fs.existsSync(feed)) removeHistory(path.join(root, session)); });
 		}
 	} catch {}
-	// What Simul said to an omp that is gone (FEED.md §4.17).
-	try {
-		for (const name of await fs.promises.readdir(EXPECT_DIR)) {
-			const pid = num(Number(name));
-			if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(path.join(EXPECT_DIR, name), { recursive: true, force: true }).catch(() => {});
-		}
-	} catch {}
+	// What Simul said to an omp that is gone (FEED.md §4.17, §9.2).
+	for (const folder of [EXPECT_DIR, PICKS_DIR]) {
+		try {
+			for (const name of await fs.promises.readdir(folder)) {
+				const pid = num(Number(name));
+				if (pid !== null && pid !== process.pid && !pidAlive(pid)) await fs.promises.rm(path.join(folder, name), { recursive: true, force: true }).catch(() => {});
+			}
+		} catch {}
+	}
 	// The questions of an omp that is gone (FEED.md §4.18).
 	try {
 		for (const name of await fs.promises.readdir(QUESTIONS_DIR)) {
@@ -6846,7 +6907,10 @@ export default function simulFeed(pi: FeedApi) {
 		feed.start();
 		const watched = feed;
 		feed.watch(() => void crewNotices(watched), CREW_POLL_MS);
-		feed.listen(() => readInbox(watched));
+		feed.listen(() => {
+			readPicks(watched);
+			readInbox(watched);
+		});
 		return role;
 	};
 
@@ -6919,6 +6983,46 @@ export default function simulFeed(pi: FeedApi) {
 					refuse(file, `omp did not start it (${err instanceof Error ? err.message : String(err)}); it may wait in that omp's editor`);
 				} finally { if (inboxTaking === token) inboxTaking = undefined; }
 			})();
+			return;
+		}
+	};
+
+	// The picks (FEED.md §9.2), oldest first, one at a time. Unlike a message, a
+	// pick waits for no turn and no form. Its file goes first: whoever removes
+	// it decides, so a pick that Simul took back never runs, and none runs twice.
+	let picking = false;
+	const readPicks = (f: Feed) => {
+		if (f.closed || f.picks === null || picking || startWith !== null || f.starting) return;
+		if (switching && Date.now() - switching.at < GUARD_SWITCH_MS) return;
+		let names: string[];
+		try { names = fs.readdirSync(PICKS_OWN).filter(name => name.endsWith(".json")).sort(); } catch { return; }
+		for (const name of names) {
+			const file = path.join(PICKS_OWN, name);
+			let row: Obj | undefined;
+			try { row = obj(JSON.parse(fs.readFileSync(file, "utf8"))); }
+			catch {
+				// Tern writes the file in place, so a read can find half of it.
+				try { if (Date.now() - fs.statSync(file).mtimeMs > PICK_TORN_MS) fs.rmSync(file); } catch {}
+				continue;
+			}
+			try { fs.rmSync(file); } catch { continue; }
+			const id = str(row?.id), until = num(row?.until);
+			if (id === null || !ENVELOPE_ID.test(id) || until === null || nowS() >= until) continue;
+			const session = str(row?.session);
+			if (session === null || !inSession(f.ctx, session)) {
+				f.picked(id, "its session changed");
+				continue;
+			}
+			picking = true;
+			void applyPick(pi, f.ctx, { role: str(row?.role), effort: str(row?.effort) })
+				.catch(err => {
+					report(pi, "pick", err);
+					return `omp failed (${err instanceof Error ? err.message : String(err)})`;
+				})
+				.then(error => {
+					picking = false;
+					f.picked(id, error);
+				});
 			return;
 		}
 	};

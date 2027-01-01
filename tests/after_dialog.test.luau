@@ -39,6 +39,12 @@ end
 check("a command on a dialog waits; one at the prompt does not",
 	AfterDialog.waits(agent(5, "waiting_input", "s1"), "cmd") and not AfterDialog.waits(agent(5, "idle", "s1"), "cmd")
 		and not AfterDialog.waits(agent(5, "waiting_input", "s1"), "dismiss"))
+do
+	local takes = agent(5, "waiting_input", "s1")
+	takes.picks = true
+	check("a role waits for the answer only when it goes as keys", AfterDialog.waits(agent(5, "waiting_input", "s1"), "role-switch")
+		and not AfterDialog.waits(takes, "role-switch") and not AfterDialog.waits(takes, "effort-set") and AfterDialog.waits(takes, "cmd"))
+end
 check("a dialog whose session the list does not name takes no pick", not AfterDialog.waits(agent(5, "waiting_input", nil), "cmd"))
 
 do

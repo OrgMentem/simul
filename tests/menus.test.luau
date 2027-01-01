@@ -368,6 +368,13 @@ do
 	end
 	check("an omp agent on a dialog offers its commands under 'After you answer'",
 		at ~= nil and type(menu[at + 1]) == "table" and menu[at + 1].id == "compact-open=22:now" and menu[at + 1].label == "Compact context…")
+	-- An omp that takes picks without keys: its role and effort wait for nothing.
+	local free = Menus.agent(agent(22, "needs", "waiting_input", { omp = current, omp_session = "s22", program = "omp", current_model = "x/y", effort_configured = "high", picks = true }), "agents", NOW, roles) or {}
+	local compact, effort = nil, nil
+	for i, e in free do
+		if type(e) == "table" and e.id == "compact-open=22:now" then compact = i elseif type(e) == "table" and e.label == "Effort" then effort = i end
+	end
+	check("only the commands stand under it when omp takes a role without keys", compact ~= nil and effort == compact + 2 and free[effort - 1] == "-")
 	-- The pick keeps to the session it was made in: none before the list names it.
 	local unnamed = Menus.agent(agent(22, "needs", "waiting_input", { omp = current }), "agents", NOW, roles) or {}
 	check("an omp agent on a dialog whose session is not known yet offers none", not has(unnamed, "compact-open=22:now"))

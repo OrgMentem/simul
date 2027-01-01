@@ -188,13 +188,14 @@ yet. Simul runs your pick once the question closes and the agent is back at
 its prompt in the same session. A cancelled question also runs it: the pick
 asked for the command. Until then the foot of the open card shows the pick
 with a × that cancels it. A reload of Simul also cancels it, and so does a
-change to another session.
+change to another session. A role or an effort does not wait for your answer
+when omp runs Simul's current extension: it changes at once.
 
 | Command | Does |
 | --- | --- |
 | **Compact context…** | Opens the compaction sheet. It says what the next send costs as is and gives one button for the recommended method. **Other choices** lists **Summary** (Simul picks `/compact remote` or `/handoff`; see [Which summary Simul runs](../decides/prompt-cache.md#which-summary-simul-runs)), **Snapcompact**, **Shake** and **Leave as is**, each with the context after it and its cost through the next send. A tap on a choice runs it; a tap outside only closes the sheet. A handoff runs beside the current turn. While the agent works, **Snapcompact** and **Shake** wait for the turn to end, and Simul refuses them if the reply field holds your text. |
 | **Effort** | Sets the session's thinking level: `auto`, `off`, `low`, `medium`, `high`, `xhigh` or `max`. **Now** names the current level. |
-| **Switch to** *role* | Changes the role for this session using omp's model cycle, or puts back the thinking level of the role it is on. |
+| **Switch to** *role* | Changes the role for this session, or puts back the thinking level of the role it is on. |
 
 On an agent that Tern hibernated, a pick wakes the agent first. The role or the
 effort then changes from what the running session reports. A message that you
@@ -206,19 +207,24 @@ It shows `temporary` for a model you chose for this session alone. With
 
 **Switch to** entries follow the order of your omp model cycle. Each shows
 the target role and what it will run. A role with no thinking level of its
-own keeps the level from the session or from a role the switch passes through.
+own keeps the level of the session.
 
 Switching to a different role needs at least two roles in the cycle. If the
 current role offers **Switch to**, that entry restores its usual thinking
 level. For example, **Switch to** `slow · claude-opus-5-5:max` can restore
 `max` after you change `slow` to `off`.
 
-**Effort** presses omp's thinking key until the session shows the level. It
-needs omp to report the level the session is set to, and a thinking key that
-Simul can type. If the model's cycle does not include the level, Simul stops.
+Simul's omp extension changes the role or the effort in one step. Nothing is
+typed into the agent's pane. While the agent works, its next request goes to
+the new model. If the model does not have the effort, or omp has no key for
+the role's models, nothing changes.
 
-If omp's cycle cannot reach the role or its thinking level, Simul stops the
-switch. A red [mark](../guide/replying.md#what-the-reply-field-shows) in the
+An omp that started with an older extension, and one on another host, get omp's
+own model and thinking keys instead. Simul presses them until the session shows
+the role or the level. A role with no level of its own can then keep the level
+of a role on the way. Restart an older omp to change that.
+
+If the role or the effort does not change, Simul says why. A red [mark](../guide/replying.md#what-the-reply-field-shows) in the
 reply field gives the reason until you tap it, or the role, model or thinking
 level changes. If Simul cannot show the field, it gives a short notice.
 

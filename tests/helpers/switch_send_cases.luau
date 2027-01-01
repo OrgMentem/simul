@@ -139,6 +139,46 @@ function Cases.run(R)
 	later(300)
 	send(r)
 	check("a message sent after that goes at once", count(r, "send") == 1)
+
+	-- An omp whose extension takes the pick itself: a file, and no key.
+	local function asked()
+		for path in H.files do
+			local id = string.match(path, "/picks/42/%d+%-%d+%-(.+)%.json$")
+			if id ~= nil then return id, path end
+		end
+		return nil
+	end
+	live.model, live.model_role, live.pid, live.picks = OPUS, "slow", 42, {}
+	r = start()
+	R.perform(r, "role-switch", PANE .. ":default")
+	local id, path = asked()
+	check("a pick goes to omp's extension as a file, with no key", id ~= nil and count(r, "model-cycle") == 0)
+	send(r)
+	later(300)
+	check("a message waits for its word", count(r, "send") == 0 and draft(r).after_switch ~= nil)
+	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time() } }
+	later(300)
+	check("and goes once omp took the pick", count(r, "send") == 1 and count(r, "model-cycle") == 0, count(r, "send"))
+	H.files[path] = nil
+	live.model, live.model_role, live.picks = OPUS, "slow", {}
+	r = start()
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	id, path = asked()
+	live.picks = { { id = id, at = os.time(), error = "omp can run no model of default" } }
+	later(300)
+	check("omp's refusal keeps the message, with why", count(r, "send") == 0 and draft(r).after_switch == nil and draft(r).buf.text == TEXT
+		and string.find(draft(r).detail, "omp can run no model of default", 1, true) ~= nil, draft(r).detail)
+	H.files[path], live.picks = nil, {}
+	r = start("waiting_input")
+	Model.by_pane(r.list.agents, PANE).picks = true
+	R.perform(r, "role-switch", PANE .. ":default")
+	id, path = asked()
+	check("a pick goes while a question is open", id ~= nil and count(r, "model-cycle") == 0)
+	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time() } }
+	later(300)
+	H.files[path], live.pid, live.picks = nil, nil, nil
+
 	live.model, live.model_role, live.compaction = OPUS, "slow", { reason = "idle" }
 	r = start()
 	R.perform(r, "role-switch", PANE .. ":default")

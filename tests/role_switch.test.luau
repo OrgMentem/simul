@@ -112,6 +112,98 @@ do
 		and ended[1] == notes[1], shows(27))
 end
 
+-- An omp whose extension takes picks gets the role or the effort in one step,
+-- and no key.
+do
+	local omp: any, listed: any, asked, sent, notes, ended, queue, clock, answer = nil, nil, {}, {}, {}, {}, {}, 0, nil :: any
+	local roles = { smol = GLM .. ":auto", default = OPUS, slow = OPUS .. ":max", plan = "x/first,x/second" }
+	local function begin(extra: { [string]: any }?)
+		omp = { current_model = OPUS, model_role = "slow", effort_configured = "max", omp_session = "s", picks = true }
+		for k, v in extra or {} do omp[k] = v end
+		listed = table.clone(omp)
+		asked, sent, notes, ended, queue, clock, answer = {}, {}, {}, {}, {}, 0, nil
+	end
+	local function pick(pane: number, target: string, extra: { [string]: any }?)
+		local deps: any = {
+			roles = roles, keys = keys, order = { "smol", "default", "slow" }, agent = function() return omp end,
+			pick = function(want: any) table.insert(asked, (want.role or "-") .. "/" .. (want.effort or "-")); return "p" .. #asked end,
+			picked = function(id: string) if answer ~= nil and id == "p" .. #asked then return true, answer.why end return false, nil end,
+			press = function(chord: string) table.insert(sent, chord); return true end,
+			refuse = function(text: string) table.insert(notes, text) end,
+			ended = function(why: string?) table.insert(ended, why or "done") end,
+			now = function() return clock end, after = function(_, fn: () -> ()) table.insert(queue, fn) end,
+		}
+		for k, v in extra or {} do deps[k] = v end
+		RoleSwitch.start(pane, target, deps)
+	end
+	local function tick(s: number?)
+		clock += s or 0.1
+		local fn = table.remove(queue, 1)
+		if fn ~= nil then fn() end
+	end
+
+	begin({ model_role = "smol", current_model = GLM, effort_configured = "low" })
+	pick(40, "default")
+	check("a role goes as one pick", table.concat(asked, " ") == "default/-" and #sent == 0 and busy(40))
+	check("the card shows it with the session's own effort: it passes no role", RoleSwitch.shown(listed, 40).effort_configured == "low" and RoleSwitch.shown(listed, 40).model_role == "default")
+	tick()
+	check("it waits for omp's word", busy(40) and #ended == 0)
+	omp = { current_model = OPUS, model_role = "default", effort_configured = "low", omp_session = "s", picks = true }
+	answer = {}
+	tick()
+	check("and ends with it", not busy(40) and ended[1] == "done" and #notes == 0 and RoleSwitch.pending(listed, 40) ~= nil and RoleSwitch.pending(omp, 40) == nil)
+
+	begin()
+	pick(41, "plan")
+	omp = { current_model = "x/second", model_role = "plan", effort_configured = "max", omp_session = "s", picks = true }
+	answer = {}
+	tick()
+	check("a role outside the cycle goes too, and its second model counts as the pick", ended[1] == "done" and RoleSwitch.pending(listed, 41).model == "x/second")
+
+	begin()
+	pick(42, "smol")
+	answer = { why = "omp can run no model of smol" }
+	tick()
+	check("omp's reason goes to the card, and the pick comes back", notes[1] == "Role not switched: omp can run no model of smol" and ended[1] == notes[1]
+		and RoleSwitch.shown(listed, 42) == listed and #sent == 0, notes[1])
+
+	begin()
+	pick(43, "xhigh", { effort = "xhigh" })
+	check("an effort goes as one pick", asked[1] == "-/xhigh")
+	tick(RoleSwitch.STEP_S + 1)
+	check("no word from omp: it says so, and types nothing", notes[1] == "Could not confirm the thinking level" and #sent == 0 and not busy(43), notes[1])
+
+	begin({ effort_configured = "off" })
+	pick(44, "slow", { level = true })
+	check("the role's own level back is an effort", asked[1] == "-/max")
+	begin({ effort_configured = "off", model_role = "default" })
+	pick(45, "slow", { level = true })
+	check("not once the session left the role", #asked == 0 and notes[1] == "Level not set: the session is no longer on slow", notes[1])
+	begin()
+	pick(46, "slow")
+	pick(46, "max", { effort = "max" })
+	check("a pick of what the session has asks nothing", #asked == 0 and #sent == 0 and table.concat(ended, " ") == "done done")
+
+	begin()
+	pick(47, "smol")
+	pick(47, "low", { effort = "low" })
+	check("a second pick waits for the first", #asked == 1)
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s", picks = true }
+	answer = {}
+	tick()
+	check("then goes", table.concat(asked, " ") == "smol/- -/low", table.concat(asked, " "))
+	omp.omp_session, answer = "t", nil
+	tick()
+	check("another session in the pane ends the wait", notes[1] == "Level not set: its session changed" and not busy(47), notes[1])
+
+	begin({ picks = false })
+	pick(48, "default")
+	check("an older extension gets the keys", #asked == 0 and sent[1] == "alt+p")
+	begin()
+	pick(49, "default", { pick = function() return nil end })
+	check("as does one that takes the pick no more", sent[1] == "alt+p")
+end
+
 -- One list without the pane does not end a change on its way; a pane that
 -- stays away ends it with a word.
 for _, back in { true, false } do

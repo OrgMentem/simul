@@ -25,7 +25,8 @@ local AfterDialog = {}
 
 export type Entry = { act: string, value: string, label: string, session: string?, before: string?, at: number }
 
--- The acts that wait: omp's commands (`cmd`) and its role switch.
+-- The acts that wait: omp's commands (`cmd`) and, for an omp that takes it only
+-- as keys (lib/picks.luau), a role switch.
 local ACTS: { [string]: boolean } = { cmd = true, ["role-switch"] = true, ["role-level"] = true, ["effort-set"] = true }
 
 local CMD_LABEL: { [string]: string } = { handoff = "Hand off context", compact = "Compact context" }
@@ -35,7 +36,7 @@ local CMD_LABEL: { [string]: string } = { handoff = "Hand off context", compact 
 -- for one it does not).
 function AfterDialog.waits(agent: C.Agent?, act: string): boolean
 	return agent ~= nil and ACTS[act] == true and agent.state == "waiting_input" and agent.undrawn ~= true
-		and agent.omp_session ~= nil
+		and agent.omp_session ~= nil and (act == "cmd" or agent.picks ~= true)
 end
 
 -- What the card says the pick does: the menu entry's verb and object.

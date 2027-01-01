@@ -73,7 +73,7 @@ recommendations, compaction and when a cold-return plan clears.
 - Simul can lack prices for some models or show stale prices when no omp runs.
 - Changes to omp's keys take effect after an omp restart.
 - Model role changes may not appear until an omp session runs.
-- An omp session opened with `--model` can refuse a role switch.
+- An omp session opened with `--model` can refuse a role switch until you restart it with Simul's current extension.
 - For a role with no thinking level of its own, the context line can show a fixed level even when it matches your default.
 
 ## Find and project history

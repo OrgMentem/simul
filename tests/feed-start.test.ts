@@ -360,6 +360,80 @@ try {
 		timeouts.get(250)!();
 		return { read, heartbeat: intervals.get(60000)! };
 	};
+
+	// A role or an effort that you pick on a card (FEED.md §9.2).
+	{
+		const { api, ctx, calls } = harness([{ type: "model_change" }, { type: "message" }]);
+		const branch = ctx.sessionManager.getBranch() as Array<Entry & { configured?: string }>;
+		api.setThinkingLevel = (level: string) => {
+			calls.push(`level ${level}`);
+			// omp runs another level, without a word, when the model lacks this one.
+			branch.push({ type: "thinking_level_change", configured: level === "xhigh" ? "off" : level });
+		};
+		const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
+		const timeouts = new Map<number, () => void>();
+		const intervals = new Map<number, () => void>();
+		install({
+			...api,
+			on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { if (!handlers.has(name)) handlers.set(name, handler); },
+		} as Parameters<typeof install>[0]);
+		const live = {
+			...ctx, mode: "tui", agent: { kind: "main" }, cwd: dir,
+			sessionManager: { ...ctx.sessionManager, getSessionId: () => "picks" },
+			setTimeout(fn: () => void, ms: number) { timeouts.set(ms, fn); return ms; },
+			setInterval(fn: () => void, ms: number) { intervals.set(ms, fn); return ms; },
+			clearTimer() {},
+		};
+		await handlers.get("session_start")!({}, live);
+		const folder = path.join(dir, "picks", String(process.pid));
+		const put = (name: string, row: object) => fs.writeFileSync(path.join(folder, `${name}.json`), JSON.stringify({ schema: 1, id: name, session: "picks", at: Date.now() / 1000, until: Date.now() / 1000 + 10, ...row }));
+		const poll = async () => { intervals.get(250)!(); for (let i = 0; i < 5; i += 1) await new Promise(resolve => setImmediate(resolve)); };
+		const results = () => {
+			timeouts.get(250)!();
+			return (JSON.parse(fs.readFileSync(path.join(dir, "picks.json"), "utf8")).picks as Array<{ id: string; error?: string }>).map(each => `${each.id}: ${each.error ?? "done"}`);
+		};
+		assert.deepEqual(results(), [], "the feed says that this omp takes picks");
+
+		put("1", { role: "slow" });
+		put("2", { effort: "low" });
+		await poll();
+		assert.deepEqual(calls, ["model fixture/opus", "entry fixture/opus slow", "level max"], "one pick at a time, the oldest first, in a session with messages");
+		await poll();
+		assert.deepEqual(calls.splice(0), ["model fixture/opus", "entry fixture/opus slow", "level max", "level low"]);
+		assert.deepEqual(results(), ["1: done", "2: done"]);
+		assert.deepEqual(fs.readdirSync(folder), [], "a pick runs once");
+
+		put("3", { effort: "xhigh" });
+		await poll();
+		assert.deepEqual(calls.splice(0), ["level xhigh", "level low"], "an effort that the model lacks goes back to the one before");
+		put("4", { role: "nothing" });
+		await poll();
+		put("5", { effort: "bogus" });
+		await poll();
+		put("6", { role: "slow", session: "other" });
+		await poll();
+		assert.deepEqual(results(), ["3: this model has no xhigh effort", "4: omp has no nothing role", "5: omp has no such effort", "6: its session changed"]);
+		put("7", { role: "slow", until: Date.now() / 1000 - 1 });
+		await poll();
+		assert.equal(results().length, 4, "a pick that came too late gets no result");
+		roles.broken = "fixture/nokey,fixture/missing";
+		put("8", { role: "broken" });
+		await poll();
+		assert.deepEqual(calls.splice(0), ["model fixture/nokey"], "nothing but what has no key was tried");
+		assert.equal(results().at(-1), "8: omp can run no model of broken");
+
+		fs.writeFileSync(path.join(folder, "9.json"), '{"id":"9","ro');
+		await poll();
+		assert.deepEqual(fs.readdirSync(folder), ["9.json"], "a file half written stays for the next look");
+		put("9", { role: "smol" });
+		handlers.get("session_before_switch")!({}, live);
+		await poll();
+		assert.deepEqual(calls, [], "no pick runs while omp changes the session");
+		handlers.get("session_shutdown")!({}, live);
+		assert.equal(fs.existsSync(folder), false, "the folder goes with the feed");
+		console.log("ok   picks: a role or an effort from a card, once, with its result in the feed");
+	}
+
 	const fallback = { state: "unavailable", reason: "extension_unavailable" };
 	const absent = { state: "not_configured" };
 	const feed = await startFeed();

@@ -161,6 +161,8 @@ do
 	auto.effort, auto.effort_configured = "high", "auto"
 	local both = Feed.validate(auto, PATH)
 	check("effort_configured passes beside effort", both ~= nil and both.effort_configured == "auto" and both.effort == "high")
+	auto.picks = { { id = "p1", at = NOW } }
+	check("an omp that takes picks says so, an older one does not", (Feed.validate(auto, PATH) :: any).picks == true and (Feed.validate(sample(), PATH) :: any).picks == nil)
 	local odd = sample()
 	odd.effort_configured = "max; rm"
 	local kept_feed = Feed.validate(odd, PATH)

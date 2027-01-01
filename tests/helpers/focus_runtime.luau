@@ -30,7 +30,7 @@ H.tern = {
 			return text
 		end,
 		write=function(path, text)
-			if string.find(path, "^/tmp/simul/") or string.find(path, "/outbox/", 1, true) then H.files[path] = text end
+			if string.find(path, "^/tmp/simul/") or string.find(path, "/outbox/", 1, true) or string.find(path, "/picks/", 1, true) then H.files[path] = text end
 		end,
 		mkdir=function() end,
 		list=function(dir)

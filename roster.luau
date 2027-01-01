@@ -7424,6 +7424,14 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 				level = act == "role-level",
 				effort = effort,
 				agent = current,
+				pick = function(want): string?
+					local agent = current()
+					if agent == nil or session == nil or agent.omp_session ~= session or require("./lib/folder_move").fenced(agent.cwd, pane) then return nil end
+					return require("./lib/picks").ask(tern, pane, session, want)
+				end,
+				picked = function(id: string): (boolean, string?)
+					return require("./lib/picks").result(tern, pane, session :: string, id)
+				end,
 				press = function(chord: string): boolean
 					local agent = current()
 					if agent == nil then return false end

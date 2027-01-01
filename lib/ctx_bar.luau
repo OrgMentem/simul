@@ -136,7 +136,7 @@ local function roles(ctx: any, agent: any, moves: boolean): { any }
 	if own == nil or f == nil then return {} end
 	local pane = tostring(agent.pane)
 	local now_on = ModelRole.current(own, agent.current_model, agent.model_role, ctx.model_cycle)
-	local levels = OmpKeys.typeable(OmpKeys.read(agent.omp_keys or ctx.omp_keys).thinking) ~= nil
+	local levels = agent.picks == true or OmpKeys.typeable(OmpKeys.read(agent.omp_keys or ctx.omp_keys).thinking) ~= nil
 	local models = if type(f.d.catalog) == "table" and type(f.d.catalog.models) == "table" then f.d.catalog.models else {}
 	-- An OpenAI summary only its own provider's models can read, and not on
 	-- every API (the catalogue's `native`). Another model gets what it

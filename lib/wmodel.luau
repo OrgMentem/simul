@@ -860,7 +860,7 @@ function WModel.build(input: Input): C.List?
 			row.role_overrides = feed.role_overrides
 			row.effort = if type(feed.effort) == "string" then feed.effort else nil
 			row.effort_configured = if type(feed.effort_configured) == "string" then feed.effort_configured else nil
-			row.omp_keys = feed.keys
+			row.omp_keys, row.picks = feed.keys, feed.picks
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
 			-- The window in tokens (lib/cold.luau prices by it), not the label.
@@ -1108,7 +1108,7 @@ function WModel.key(list: C.List): string
 		table.insert(parts, (if agent.guess_turn == nil then "" else ":" .. agent.guess_turn) .. "\1" .. field(agent.guess_blocked))
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
-		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens), field(agent.context_window) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.picks), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens), field(agent.context_window) }, "\1"))
 		if agent.omp_keys ~= nil then
 			local keys = agent.omp_keys
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))

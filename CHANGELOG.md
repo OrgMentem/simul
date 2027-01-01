@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.515.6
+
+- The closed cards around the open one keep the same small gap at every distance. Before, the gap became almost three times as wide from the third card on.
+
 ## Changes in 0.515.5
 
 - On the phone, a sheet that you pull down or flick away goes down and leaves. Before, it first went back up, and then was gone. It also goes down when you tap outside it.

@@ -48,6 +48,7 @@ do
 	check("long: the feed's whole length beats the card's cut message", Quick.holds("long", agent({ text = "short", turn_chars = Quick.LONG })) and not Quick.holds("long", agent({ text = string.rep("x", 700), turn_chars = 80 })))
 	check("long: without a feed the card's message decides", Quick.holds("long", agent({ text = string.rep("é", Quick.LONG) })) and not Quick.holds("long", agent({ text = string.rep("é", Quick.LONG - 1) })))
 	check("context: idle or working at 60 % or more", Quick.holds("context", agent({ context = 0.6 })) and Quick.holds("context", agent({ state = "working", context = 0.9 })) and not Quick.holds("context", agent({ context = 0.59 })))
+	check("context: what the card shows as 60 % counts", Quick.holds("context", agent({ context = 0.599 })) and not Quick.holds("context", agent({ context = 0.594 })))
 	check("failed and stuck read the reason", Quick.holds("failed", agent({ reason = { kind = "failed", source = "signal" } })) and Quick.holds("blocked", agent({ reason = { kind = "blocked", source = "signal" } })))
 end
 

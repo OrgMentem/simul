@@ -165,7 +165,10 @@ do
 	pick(50, "smol", { picked = function() return { model = GLM, role = "smol", effort = "auto" } end })
 	omp = { current_model = "x/mine", model_role = "temporary", effort_configured = "high", omp_session = "s", picks = true }
 	tick()
-	check("a model that you take in the pane right after is not the pick", not busy(50) and RoleSwitch.pending(omp, 50).model == GLM and not RoleSwitch.on(omp, RoleSwitch.pending(omp, 50)))
+	local held = RoleSwitch.pending(listed, 50)
+	check("a model that you take in the pane right after is not the pick: a message that waits for the pick does not go to it", not busy(50) and held.model == GLM and not RoleSwitch.on(omp, held))
+	check("and the card shows that model, also when you go back to the first one", RoleSwitch.shown(listed, 50).current_model == GLM and RoleSwitch.shown(omp, 50) == omp
+		and RoleSwitch.shown(listed, 50) == listed and RoleSwitch.pending(omp, 50) == held)
 
 	begin()
 	pick(42, "smol")
@@ -203,12 +206,82 @@ do
 	tick()
 	check("another session in the pane ends the wait", notes[1] == "Level not set: its session changed" and not busy(47), notes[1])
 
+	-- Two picks in a row: the list still shows what each of them left behind.
+	begin()
+	pick(52, "smol", { drawn = listed })
+	pick(52, "low", { effort = "low", drawn = listed })
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s", picks = true }
+	answer = {}
+	tick()
+	local first = omp
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "low", omp_session = "s", picks = true }
+	tick()
+	check("the card keeps both picks while the list is behind", ended[#ended] == "done" and RoleSwitch.shown(listed, 52).effort_configured == "low"
+		and RoleSwitch.shown(first, 52).effort_configured == "low" and RoleSwitch.pending(omp, 52) == nil)
+
+	-- An effort goes to no model that the card did not show.
+	begin()
+	omp = { current_model = "x/mine", model_role = "temporary", effort_configured = "high", omp_session = "s", picks = true }
+	pick(53, "low", { effort = "low", drawn = listed })
+	check("an effort does not go to a model that the card does not show", #asked == 0 and #sent == 0 and notes[1] == "Level not set: the model changed in its pane", notes[1])
+	begin()
+	omp = { current_model = "x/mine", model_role = "temporary", effort_configured = "high", omp_session = "s", picks = true }
+	pick(60, "low", { effort = "low", drawn = omp, from = OPUS })
+	check("nor when the list changed while its menu was open", #asked == 0 and notes[1] == "Level not set: the model changed in its pane", notes[1])
+	begin({ picks = false })
+	omp = { current_model = "x/mine", model_role = "temporary", effort_configured = "high", omp_session = "s" }
+	pick(54, "low", { effort = "low", drawn = listed })
+	check("nor does a key", #sent == 0 and #notes == 1)
+	begin()
+	pick(55, "plan", { drawn = listed, picked = function() return { model = "x/second", role = "plan", effort = "max" } end })
+	pick(55, "low", { effort = "low", drawn = listed })
+	omp = { current_model = "x/second", model_role = "plan", effort_configured = "max", omp_session = "s", picks = true }
+	tick()
+	check("one that waited goes to the model that the pick before it left", asked[2] == "-/low" and last.from_model == "x/second", asked[2])
+	begin()
+	pick(61, "smol", { drawn = listed, picked = function() return { model = GLM, role = "smol", effort = "auto" } end })
+	pick(61, "low", { effort = "low", drawn = listed, from = GLM })
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s", picks = true }
+	tick()
+	check("also when its entry names the picked model", asked[2] == "-/low" and last.from_model == GLM, asked[2])
+	begin()
+	pick(62, "smol", { drawn = listed, picked = function() return { model = GLM, role = "smol", effort = "auto" } end })
+	pick(62, "low", { effort = "low", drawn = listed, from = OPUS })
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s", picks = true }
+	tick()
+	check("but one whose entry was drawn before that pick does not", #asked == 1 and notes[1] == "Level not set: the model changed in its pane", notes[1])
+	begin()
+	pick(63, "smol", { drawn = listed, picked = function() return { model = GLM, role = "smol", effort = "auto" } end })
+	pick(63, "default", { drawn = listed })
+	pick(63, "low", { effort = "low", drawn = listed, from = OPUS })
+	omp = { current_model = GLM, model_role = "smol", effort_configured = "auto", omp_session = "s", picks = true }
+	tick()
+	check("nor does one for a pick that waited and that it replaced", #asked == 1 and #notes == 1)
+	begin()
+	pick(56, "smol", { drawn = listed, picked = function() return { model = GLM, role = "smol", effort = "auto" } end })
+	pick(56, "low", { effort = "low", drawn = listed })
+	omp = { current_model = "x/mine", model_role = "temporary", effort_configured = "high", omp_session = "s", picks = true }
+	tick()
+	check("and not to one that you took meanwhile", #asked == 1 and #sent == 0 and notes[1] == "Level not set: the model changed in its pane", notes[1])
+
+	begin()
+	omp = { model_role = "slow", effort_configured = "max", omp_session = "s", picks = true }
+	pick(57, "low", { effort = "low", drawn = listed })
+	check("with no model known now, omp still checks the one that the card showed", asked[1] == "-/low" and last.from_model == OPUS)
+	begin({ picks = false })
+	omp = { model_role = "slow", effort_configured = "max", omp_session = "s" }
+	pick(58, "low", { effort = "low", drawn = listed })
+	check("and no key goes", #sent == 0 and notes[1] == "Level not set: Simul does not know its model now: try again", notes[1])
+
 	begin({ picks = false })
 	pick(48, "default")
 	check("an older extension gets the keys", #asked == 0 and sent[1] == "alt+p")
 	begin()
 	pick(49, "default", { pick = function() return nil end })
-	check("as does one that takes the pick no more", sent[1] == "alt+p")
+	check("one that takes picks gets no key when the pick cannot go", #sent == 0 and not busy(49) and RoleSwitch.shown(listed, 49) == listed
+		and notes[1] == "Role not switched: Simul could not reach its omp: try again", notes[1])
+	pick(49, "default", { pick = function() return nil, "its folder is moving" end })
+	check("and the card says why", notes[2] == "Role not switched: its folder is moving", notes[2])
 end
 
 -- One list without the pane does not end a change on its way; a pane that

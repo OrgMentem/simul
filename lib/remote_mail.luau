@@ -350,14 +350,16 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 	end
 
 	-- The command that wakes the hibernated pane of `session`, nil when it has
-	-- none. A Tern command sees one window's panes, so it looks in each.
-	local function sleeping(session: string, done: ({ string }?) -> ())
+	-- none; then also whether every window answered. A Tern command sees one
+	-- window's panes, so it looks in each.
+	local function sleeping(session: string, done: ({ string }?, boolean) -> ())
 		local cli = tern()
-		if cli == nil then return done(nil) end
+		if cli == nil then return done(nil, true) end
 		local windows: { string | false } = { false }
+		local complete = true
 		local function look(i: number)
 			local key = windows[i]
-			if key == nil then return done(nil) end
+			if key == nil then return done(nil, complete) end
 			local function argv(command: string): { string }
 				local out = { cli, command }
 				if key ~= false then
@@ -370,19 +372,22 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 			table.insert(inspect, "--json")
 			run(inspect, nil, function(status, out)
 				local decoded, info = pcall(api.json.decode, if status == 0 then out else "")
-				if not decoded or type(info) ~= "table" then return look(i + 1) end
+				if not decoded or type(info) ~= "table" or type(info.panes) ~= "table" then
+					complete = false
+					return look(i + 1)
+				end
 				if i == 1 then
 					for _, client in if type(info.clients) == "table" then info.clients else {} do
 						local other = if type(client) == "table" then client.window else nil
 						if type(other) == "string" and table.find(windows, other) == nil then table.insert(windows, other) end
 					end
 				end
-				for _, row in if type(info.panes) == "table" then info.panes else {} do
+				for _, row in info.panes do
 					if type(row) == "table" and row.hibernated == true and type(row.pane) == "number" and type(row.omp_session_file) == "string"
 						and string.sub(row.omp_session_file, -(#session + 7)) == "_" .. session .. ".jsonl" then
 						local command = argv("wake")
 						table.insert(command, string.format("%d", row.pane))
-						return done(command)
+						return done(command, true)
 					end
 				end
 				look(i + 1)
@@ -456,9 +461,11 @@ function Mail.install(api: any, tern: () -> string?, allowed: () -> boolean): bo
 				if since < Mail.WAKE_S or started() then return done(nil) end
 				return refuse("Tern hibernated it, and its omp did not start again")
 			end
-			sleeping(session, function(command)
+			sleeping(session, function(command, complete)
 				if not allowed() then return done(nil) end
 				if command == nil then
+					-- The next copy of the message looks again.
+					if not complete then return done(nil) end
 					-- Another window can have begun the wake during the look: then its
 					-- pane sleeps no more, and its omp has no feed yet. The claim goes
 					-- only after that feed came, so it is read first.

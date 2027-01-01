@@ -342,6 +342,18 @@ do
 	local blank = Menus.agent(agent(23, "idle", "idle", { sleep = "asleep", omp_session = "s1" }), "agents", NOW, roles) or {}
 	check("an effort not known gets no Now line, and every level", labels_of(blank, "Effort") == "auto off low medium high xhigh max", labels_of(blank, "Effort"))
 end
+do
+	local copies = Menus.agent(agent(23, "idle", "idle", { sleep = "asleep", omp_session = "s1", cwd = "/w", tern_file = "/s/1_s1.jsonl" }), "agents", NOW, roles) or {}
+	local function offered(list: { any }, id: string): boolean
+		for _, entry in list do
+			if type(entry) == "table" and (entry.id == id or (entry.items ~= nil and offered(entry.items, id))) then return true end
+		end
+		return false
+	end
+	check("an omp Tern hibernated keeps the copies of its session", offered(copies, "copy-path=a23|/s/1_s1.jsonl") and offered(copies, "copy-resume=a23|/s/1_s1.jsonl"))
+end
+check("an effort names the model that it was drawn for, but no list of them", Menus.effort_act(agent(23, "idle", "idle", { current_model = "x/y:free" }), "low") == "effort-set=23:low:x/y:free"
+	and Menus.effort_act(agent(23, "idle", "idle", { current_model = "x/a,x/b" }), "low") == "effort-set=23:low" and Menus.effort_act(agent(23, "idle", "idle"), "low") == "effort-set=23:low")
 check("another agent Tern hibernated offers none", not has(Menus.agent(agent(24, "idle", "idle", { sleep = "asleep", program = "claude" }), "agents", NOW, roles) or {}, "compact-open=24:now"))
 do
 	-- Awake again, with omp's feed, before the host looked at its new process.

@@ -92,7 +92,7 @@ local function machine(net, name)
 			end
 			-- `m.hold`: the commands whose answer waits in `m.held`.
 			local queue = if m.hold ~= nil and m.hold(argv) then m.held else net.queue
-			table.insert(queue, function() done({ status = status, stdout = if argv[1] == "/bin/ps" then " 42\n" elseif argv[2] == "inspect" then Net.encode({ clients = { { window = "" }, { window = "w2" }, { window = "w2" } }, panes = (m.panes or {})[window] or {} }) else "", stderr = "" }) end)
+			table.insert(queue, function() done({ status = if argv[2] == "inspect" and m.deaf ~= nil and window == m.deaf then 1 else status, stdout = if argv[1] == "/bin/ps" then " 42\n" elseif argv[2] == "inspect" and window == m.deaf then "" elseif argv[2] == "inspect" and m.bare ~= nil and window == m.bare then "{}" elseif argv[2] == "inspect" then Net.encode({ clients = { { window = "" }, { window = "w2" }, { window = "w2" } }, panes = (m.panes or {})[window] or {} }) else "", stderr = "" }) end)
 		end },
 		on = function(event, fn) if event == "message" then table.insert(m.hooks, fn) end end,
 		timer = function() end,
@@ -511,6 +511,26 @@ do
 	local woke = false
 	for _, argv in nas.ran do woke = woke or argv[2] == "wake" end
 	check("nor does the switch, turned off in time, let an omp wake", not woke)
+end
+
+do
+	local net, mac, nas = world()
+	net.step(3)
+	nas.live["42"], nas.wake = nil, 0
+	nas.panes = { [""] = {}, w2 = { { pane = NAS, hibernated = true, omp_session_file = Net.FILE } } }
+	nas.deaf = "w2"
+	local path = mac.send("dev@server", NAS_S)
+	net.step(2)
+	check("a window that gives no answer does not end a message: its omp can sleep there", mac.done(path) == nil)
+	nas.deaf, nas.bare = nil, "w2"
+	net.step(2)
+	check("nor does an answer without a list of panes", mac.done(path) == nil)
+	nas.bare = nil
+	nas.deaf = nil
+	net.step(2)
+	local woke = false
+	for _, argv in nas.ran do woke = woke or argv[2] == "wake" end
+	check("and the next copy wakes it", woke)
 end
 
 do

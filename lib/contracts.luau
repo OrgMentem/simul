@@ -1428,6 +1428,9 @@ export type Agent = {
 	-- Unlike `omp_session` it is never guessed from the folder and is as new as
 	-- `state`: what a send and a hold are checked against.
 	exact_session: string?,
+	-- The session file Tern names, while no feed gives `session_file`: only for
+	-- the menu's copies.
+	tern_file: string?,
 	context_tokens: number?,
 	-- The fresh feed's context window in tokens (`context.window`): set by
 	-- lib/wmodel.luau, read by lib/cold.luau when the model table has none.
@@ -1997,6 +2000,9 @@ export type LastRun = {
 	effort: string?, effort_configured: string?, keys: any?,
 	tokens: number?, window: number?, images: boolean?, spotlight: boolean?,
 	compaction: any?, compact_server: boolean?,
+	thresholds: any?,
+	picks: number?, -- the pane whose omp takes picks (lib/picks.luau)
+	pid: number?, -- the omp that wrote it; nil from an older Simul
 }
 
 -- `sessions`: a window's view of `turns_v2` adds every omp session it names,

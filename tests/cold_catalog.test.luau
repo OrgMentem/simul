@@ -98,6 +98,8 @@ check("the user's own cycle order adds only its roles", table.concat(Catalog.key
 check("a model no role names adds the cycle's models too", table.concat(Catalog.keys(parsed, { feed("other") }, ROLES), ",") == "p/other,p/default,p/slow,p/smol")
 check("used models precede role models and duplicates disappear", table.concat(Catalog.keys(parsed, { feed("slow"), feed("default"), feed("slow") }, ROLES), ",") == "p/default,p/slow,p/smol")
 check("no used model adds no role model", #Catalog.keys(parsed, {}, ROLES) == 0)
+check("a hibernated agent's model comes last, and alone when no omp runs", table.concat(Catalog.keys(parsed, { feed("slow") }, {}, nil, { { model = "p/other" }, { model = "p/slow" } }), ",") == "p/slow,p/other"
+	and table.concat(Catalog.keys(parsed, {}, ROLES, nil, { { model = "p/other" } }), ",") == "p/other")
 check("cache supplies a model when usage lacks a pair", Catalog.keys(parsed, { { usage = { total = 10 }, cache = { provider = "p", model = "slow" } } }, {})[1] == "p/slow")
 check("usage wins over an older cache model", table.concat(Catalog.keys(parsed, { { usage = { provider = "p", model = "smol" }, cache = { provider = "p", model = "slow" } } }, {}), ",") == "p/smol")
 check("an unknown current model does not revive an older cache model", #Catalog.keys(parsed, { { usage = { provider = "p", model = "missing" }, cache = { provider = "p", model = "slow" } } }, {}) == 0)

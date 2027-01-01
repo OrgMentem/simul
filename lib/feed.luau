@@ -822,6 +822,8 @@ function Feed.last(value: any): C.LastRun
 		tokens = if number(context.tokens) then context.tokens else nil, window = if number(context.window) then context.window else nil,
 		images = value.images, spotlight = value.spotlight,
 		compaction = value.compaction, compact_server = if plan ~= nil then plan.server else nil,
+		thresholds = C.read_context_thresholds(context.thresholds),
+		picks = if value.picks == true then value.pane else nil, pid = value.pid,
 	}
 end
 

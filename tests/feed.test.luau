@@ -163,6 +163,9 @@ do
 	check("effort_configured passes beside effort", both ~= nil and both.effort_configured == "auto" and both.effort == "high")
 	auto.picks = { { id = "p1", at = NOW } }
 	check("an omp that takes picks says so, an older one does not", (Feed.validate(auto, PATH) :: any).picks == true and (Feed.validate(sample(), PATH) :: any).picks == nil)
+	auto.pane, auto.context = 7, { tokens = 1, window = 10, thresholds = { warn = 0.2, bad = 0.5 } }
+	local ended = Feed.ended(Feed.facts(Feed.validate(auto, PATH) :: any, NOW), "alpha", false).last :: any
+	check("and that stays known when its feed ends, with its pane, its pid and the context's steps", ended.picks == 7 and ended.pid == 42 and ended.thresholds.bad == 0.5)
 	local odd = sample()
 	odd.effort_configured = "max; rm"
 	local kept_feed = Feed.validate(odd, PATH)

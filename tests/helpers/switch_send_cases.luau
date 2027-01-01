@@ -182,6 +182,18 @@ function Cases.run(R)
 	check("a pick goes while a question is open", id ~= nil and count(r, "model-cycle") == 0)
 	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
 	later(300)
+	H.files[path], live.picks = nil, {}
+	-- The menu was drawn for a model that the pane, and the list, left since.
+	live.model, live.model_role = SONNET, "default"
+	r = start()
+	R.adopt(r, list(SONNET, "default"), os.time())
+	R.perform(r, "effort-set", PANE .. ":low:" .. OPUS)
+	check("an effort does not go to another model than its entry was drawn for", asked() == nil and count(r, "model-cycle") == 0 and string.find(r.ui.role_refused.text, "the model changed in its pane", 1, true) ~= nil)
+	R.perform(r, "effort-set", PANE .. ":low:" .. SONNET)
+	id, path = asked()
+	check("and goes to that one", id ~= nil)
+	live.picks = { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "low" } }
+	later(300)
 	H.files[path], live.pid, live.picks = nil, nil, nil
 
 	live.model, live.model_role, live.compaction = OPUS, "slow", { reason = "idle" }

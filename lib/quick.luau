@@ -109,7 +109,8 @@ function Quick.holds(when: C.When, agent: C.Agent): boolean
 	if when == "working" then
 		return agent.state == "working"
 	elseif when == "context" then
-		return (agent.context or 0) >= Quick.CONTEXT and (idle or agent.state == "working")
+		-- By the percentage that the card shows: a list changes only with that.
+		return math.floor((agent.context or 0) * 100 + 0.5) >= Quick.CONTEXT * 100 and (idle or agent.state == "working")
 	elseif not idle then
 		return false
 	elseif when == "asks" then

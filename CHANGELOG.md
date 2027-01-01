@@ -1,5 +1,21 @@
 # Simul and Spheres changelog
 
+## Changes in 0.516.1
+
+This version fixes places where Simul used an old or a missing fact after an agent slept, woke or changed:
+
+- An effort that you pick goes only to the model that the card showed. Before, it could go to another model when you changed the model in the pane just before.
+- When Simul cannot reach omp with a pick, the card says so. Before, Simul could type omp's model key instead, which can pass through other roles.
+- When you take another model in the pane right after a pick, the card shows it at once. Before, it could show the pick for up to 15 seconds.
+- A hibernated agent keeps more on its card: **Copy session file path**, **Copy resume command**, the warning color of a full context, the prices of its model, and **Effort** also when Simul cannot type omp's thinking key.
+- When an agent sleeps and wakes within some seconds, Simul finds its new omp at once. Before, its restart entry could be missing or wrong for up to five minutes.
+- A session that comes back without Simul's extension now says so, also when it had the extension before.
+- A message from another host to a hibernated agent waits when one Tern window gives no answer. Before, the sender could read that the agent had ended.
+- When a closed window does not answer, Simul asks it again after 30 seconds, up to three times. Before, it waited five minutes.
+- When an agent moved between two windows, a window that gives no answer no longer brings back its old session.
+- A crew card stops naming a wait that ended, and an agent in a closed window shows the time of its last turn.
+- The quick action for a full context comes at the 60% that the card shows.
+
 ## Changes in 0.516.0
 
 - A role or an effort that you pick on a card goes to Simul's omp extension in one step. Simul no longer types omp's model and thinking keys into the agent's pane.

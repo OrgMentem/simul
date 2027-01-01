@@ -108,12 +108,18 @@ export type Deps = {
 	-- `effort-set`): only omp's thinking chord, until the feed's
 	-- `effort_configured` shows it; `target` is then the level, no role.
 	effort: string?,
+	-- The agent as the card drew it when you picked. An effort goes to no
+	-- other model: you can change the model in the pane before the card shows it.
+	drawn: any,
+	-- The model that an effort is for; nil: any. What the entry was drawn for
+	-- (`drawn` when it does not say), or what the pick before this one left.
+	from: string?,
 	-- The agent as the roster's list shows it now (nil: gone); its
 	-- `role_overrides` lay its omp's own selectors over `roles`.
 	agent: () -> any,
-	-- Gives the pick to omp's extension: its id, or nil when this omp takes
-	-- none. `picked`: what it did with it, nil until it answered.
-	pick: ((want: { role: string?, effort: string?, from_model: string?, from_role: string? }) -> string?)?,
+	-- Gives the pick to omp's extension: its id, or nil and why it could not
+	-- go. `picked`: what it did with it, nil until it answered.
+	pick: ((want: { role: string?, effort: string?, from_model: string?, from_role: string? }) -> (string?, string?))?,
 	picked: ((id: string) -> { error: string?, model: string?, role: string?, effort: string? }?)?,
 	-- Sends one chord to the agent's pane; false when the action could not go.
 	press: (chord: string) -> boolean,
@@ -134,10 +140,14 @@ export type Deps = {
 -- What a pick leaves the session on. `model`: nil when the role names none.
 -- `level`: the pick was for the level alone.
 -- `till`: the switch is done, and the list has until then (os.time) to show it.
-export type Ahead = { model: string?, role: string?, effort: string?, configured: string?, level: boolean, session: string?, till: number? }
+-- `past`: what the list can still show until then, once omp's extension took
+-- the pick: anything else is a change you made after it. `left`: the card
+-- showed such a change, so it draws the pick no more.
+export type Ahead = { model: string?, role: string?, effort: string?, configured: string?, level: boolean, session: string?, till: number?, past: { [string]: boolean }?, left: boolean? }
 
 -- The switch on its way in each pane, with the pick that runs after it.
-local running: { [number]: { next: (() -> ())? } } = {}
+-- `to`: the model that the switch itself goes to.
+local running: { [number]: { next: ((left: string?) -> ())?, to: string? } } = {}
 local ahead: { [number]: Ahead } = {}
 -- The draft of the last message to each pane, from any Simul block. While it is
 -- `sending`, no key goes: the window types a key before a message that it takes
@@ -175,6 +185,17 @@ function RoleSwitch.on(agent: any, to: Ahead): boolean
 		and (not to.level or agent.effort_configured == to.configured)
 end
 
+local function state_of(model: any, role: any, configured: any): string
+	return tostring(model) .. "\1" .. tostring(role) .. "\1" .. tostring(configured)
+end
+
+-- Whether `agent` shows a change that you made after the done switch `to`. Only
+-- for what the card draws: a message that waits for the switch goes by `on`.
+local function changed(agent: any, to: Ahead): boolean
+	return to.till ~= nil and to.past ~= nil and agent.current_model ~= nil
+		and not to.past[state_of(agent.current_model, agent.model_role, agent.effort_configured)]
+end
+
 -- The pick that `agent`, as the list has it, does not show yet. Another
 -- session in the pane has none.
 function RoleSwitch.pending(agent: any, pane: number): Ahead?
@@ -188,10 +209,15 @@ function RoleSwitch.pending(agent: any, pane: number): Ahead?
 end
 
 -- `agent` as the card shows it: on the role and level you picked, from the
--- pick on. A switch that ends before its target takes that back.
+-- pick on. A switch that ends before its target takes that back, and so does
+-- another model, role or level that you take in the pane after it.
 function RoleSwitch.shown(agent: any, pane: number): any
 	local to = RoleSwitch.pending(agent, pane)
 	if to == nil then return agent end
+	if to.left or changed(agent, to) then
+		to.left = true
+		return agent
+	end
 	local out = table.clone(agent)
 	out.current_model, out.model_role, out.cycle_role = to.model or agent.current_model, to.role or agent.model_role, nil
 	out.effort, out.effort_configured = to.effort, to.configured
@@ -274,11 +300,26 @@ end
 function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	local other = running[pane]
 	if other ~= nil then
-		other.next = function() RoleSwitch.start(pane, target, deps) end
+		-- An effort for the model that the switch before it goes to takes the
+		-- one it lands on, which can be the role's second. One for another
+		-- model (its entry was drawn before that switch) stays for that one.
+		local follows = deps.from == nil or deps.from == other.to
+		other.next = function(left: string?)
+			local after = table.clone(deps)
+			after.drawn, after.from = nil, if follows then left else deps.from
+			RoleSwitch.start(pane, target, after)
+		end
 		local agent = deps.agent()
-		if agent ~= nil then ahead[pane] = goal(RoleSwitch.shown(agent, pane), target, deps) end
+		if agent ~= nil then
+			local past = if ahead[pane] ~= nil then ahead[pane].past else nil
+			ahead[pane] = goal(RoleSwitch.shown(agent, pane), target, deps)
+			ahead[pane].past = past
+		end
 		return
 	end
+	local from = if deps.effort == nil then nil elseif deps.from ~= nil then deps.from elseif deps.drawn ~= nil then RoleSwitch.shown(deps.drawn, pane).current_model else nil
+	-- The model the session is on when this switch ends.
+	local left: string? = nil
 	local pressed, leveled, began = 0, 0, deps.now()
 	local visited: { [string]: boolean } = {}
 	-- The session and role the thinking presses began on: a Ctrl+P, a
@@ -293,7 +334,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		local after: any = (running[pane] :: any).next
 		running[pane], waking[pane] = nil, nil
 		if why == nil and after ~= nil then
-			after()
+			after(left)
 			return
 		end
 		if why == nil then
@@ -324,8 +365,12 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 				-- The role's first model can be one that omp has no key for. Not what
 				-- the feed shows now: you can have changed it in the pane since.
 				local to = ahead[pane]
-				if result.error == nil and to ~= nil and (running[pane] :: any).next == nil then
-					to.model, to.role, to.configured = result.model, result.role, result.effort
+				if result.error == nil then
+					left = result.model
+					if to ~= nil and to.past ~= nil then to.past[state_of(result.model, result.role, result.effort)] = true end
+					if to ~= nil and (running[pane] :: any).next == nil then
+						to.model, to.role, to.configured = result.model, result.role, result.effort
+					end
 				end
 				return stop(if result.error ~= nil then what .. result.error else nil)
 			elseif deps.now() - since > RoleSwitch.STEP_S then
@@ -340,7 +385,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		if deps.pick == nil or agent.picks ~= true or pressed + leveled > 0 then return false end
 		local want: { role: string?, effort: string?, from_model: string?, from_role: string? }
 		if deps.effort ~= nil then
-			want = { effort = deps.effort, from_model = agent.current_model }
+			want = { effort = deps.effort, from_model = from or agent.current_model }
 		else
 			local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
 			local there = ModelRole.current(roles, agent.current_model, agent.model_role, deps.order) == target
@@ -361,8 +406,20 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			stop()
 			return true
 		end
-		local id = deps.pick(want)
-		if id == nil then return false end
+		-- No key instead: the card offered a pick in one step, and a key can
+		-- pass through other roles or meet a question.
+		local id, why = deps.pick(want)
+		if id == nil then
+			stop(what .. (why or "Simul could not reach its omp: try again"))
+			return true
+		end
+		local to = ahead[pane]
+		if to ~= nil then
+			local past = to.past or {}
+			past[state_of(agent.current_model, agent.model_role, agent.effort_configured)] = true
+			if deps.drawn ~= nil then past[state_of(deps.drawn.current_model, deps.drawn.model_role, deps.drawn.effort_configured)] = true end
+			to.past = past
+		end
 		await(id)
 		return true
 	end
@@ -376,6 +433,11 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		if session ~= nil and agent.omp_session ~= session then
 			return stop(what .. "its session changed")
 		end
+		-- The extension checks the model too; a key cannot.
+		if from ~= nil and pressed + leveled == 0 and agent.current_model ~= from and (agent.current_model ~= nil or agent.picks ~= true) then
+			return stop(what .. (if agent.current_model ~= nil then "the model changed in its pane" else "Simul does not know its model now: try again"))
+		end
+		left = agent.current_model
 		if direct(agent) then return end
 		if level_from ~= nil and seen(agent) .. "\1" .. tostring(agent.session_file) ~= level_from then
 			return stop(what .. "the model changed in its pane", nil, true)
@@ -448,7 +510,11 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	end
 	running[pane] = {}
 	local first = deps.agent()
+	local before = ahead[pane]
 	ahead[pane] = if first ~= nil then goal(first, target, deps) else nil :: any
+	-- The list can still show what an earlier pick left behind.
+	if first ~= nil and before ~= nil and before.session == first.omp_session then ahead[pane].past = before.past end
+	running[pane].to = if first ~= nil then ahead[pane].model else nil
 	session = if first ~= nil then first.omp_session else nil
 	if first == nil or first.sleep ~= "asleep" or deps.wake == nil then
 		return step()
@@ -481,7 +547,9 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			elseif agent.sleep ~= "asleep" and agent.omp_session ~= nil and agent.current_model ~= nil then
 				waking[pane] = nil
 				-- The list had what the agent last ran on; a later pick shows its own.
-				if (running[pane] :: any).next == nil then ahead[pane] = goal(agent, target, deps) end
+				local to = goal(agent, target, deps)
+				running[pane].to = to.model
+				if (running[pane] :: any).next == nil then ahead[pane] = to end
 				step()
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				give_up("the agent woke, but its omp does not report to Simul. Change it in its pane")

@@ -127,9 +127,9 @@ do
 	check("a model whose window is smaller than the context is off", seen["role-switch=4:plan"] == nil and Fake.by_key(root, "role-plan").p.disabled == true and string.find(texts(Fake.by_key(root, "role-plan")), "too small", 1, true) ~= nil)
 	check("the current role pays for a cache read, another for all of the context", string.find(texts(Fake.by_key(root, "role-slow")), "28%|$0.08", 1, true) ~= nil
 		and string.find(texts(Fake.by_key(root, "role-default")), "28%|$1.64", 1, true) ~= nil, texts(root))
-	check("the effort levels, the current one with no act", seen["effort-set=4:high"] ~= nil and seen["effort-set=4:max"] == nil)
+	check("the effort levels, for the model that the panel shows, the current one with no act", seen["effort-set=4:high:anthropic/claude-opus-5-5"] ~= nil and seen["effort-set=4:max:anthropic/claude-opus-5-5"] == nil)
 	check("the current role and level close the panel, as a pick does", Fake.by_key(root, "role-slow").p.actions.click == "bar-close" and Fake.by_key(root, "level-max").p.actions.click == "bar-close")
-	for _, pick in { { "role-switch", "4:default" }, { "role-level", "4:slow" }, { "effort-set", "4:high" } } do
+	for _, pick in { { "role-switch", "4:default" }, { "role-level", "4:slow" }, { "effort-set", "4:high:anthropic/claude-opus-5-5" } } do
 		act("bar-open", "4:run")
 		check(pick[1] .. " is the roster's to run, and closes the panel", act(pick[1], pick[2]) == false and layer() == nil)
 	end

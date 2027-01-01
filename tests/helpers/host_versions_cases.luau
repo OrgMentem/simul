@@ -47,7 +47,9 @@ function Cases.run()
 	local pid = 111
 	H.tern.process.run = function(argv, _opts, callback)
 		local out, status = "", 0
-		if argv[2] == "inspect" then
+		if argv[1] == "/bin/ps" then
+			out = string.gsub(argv[3], ",", "\n") .. "\n"
+		elseif argv[2] == "inspect" then
 			if inspected == nil then status = 1 else out = inspected end
 		elseif argv[1] == "/bin/sh" and string.find(argv[3], "@@ latest", 1, true) then
 			if broken then status = 1 end
@@ -164,6 +166,37 @@ function Cases.run()
 	tick()
 	local woken = Store.get(H.tern, "versions").panes["7"]
 	check("the omp of a pane that woke is found at the next look", woken ~= nil and woken.pid == 458)
+	-- It sleeps and wakes between two looks: only omp's feed says so.
+	local feed = H.tern.getenv("HOME") .. "/.omp/run/simul/a.json"
+	local function fed(omp: number)
+		local now = H.time()
+		H.files[feed] = encode({ schema = 1, writer = "tern-radar-feed", session_id = "a", session_file = session, pid = omp, bound_at = now, updated_at = now,
+			heartbeat_s = 60, seq = 1, rev = 1, state = "idle", state_since = now, compacting = false, retrying = false, run = { will_continue = false }, step = { index = 0 },
+			tools = {}, tools_full_omitted = true, subagents = {}, turn = { working = false, steers = {} } })
+	end
+	fed(458)
+	tick()
+	tick()
+	check("setup: the host reads its feed", host.links()[7].feed_value ~= nil)
+	pid = 459
+	fed(459)
+	for _ = 1, 3 do tick() end
+	check("an omp that came back between two looks is found by its feed", Store.get(H.tern, "versions").panes["7"].pid == 459)
+	H.files[feed] = nil
+	-- The lookup of Tern's CLI can fail once.
+	pid = 460
+	events.command_started({ pane = 7 }, H.cx)
+	H.clock += 2000
+	local read = H.tern.kv.get
+	H.tern.kv.get = function(key)
+		if key == "tern" then error("kv.json: read failed") end
+		return read(key)
+	end
+	host.tick()
+	H.tern.kv.get = read
+	H.clock += 2000
+	host.tick()
+	check("a look whose CLI lookup failed is still due", Store.get(H.tern, "versions").panes["7"].pid == 460)
 	hold, pid = true, 555
 	H.values.versions_request = H.clock
 	tick()

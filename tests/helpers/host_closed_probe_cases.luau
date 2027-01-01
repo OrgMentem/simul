@@ -62,12 +62,12 @@ function Cases.run()
 
 	run(44000)
 	open, probe = false, "fails"
-	run(88000)
+	run(44000)
 	check("a window that closed and gives no answer proves no session closed", closed_rows() == 0, closed_rows())
 
 	probe = "panes"
-	run(330000)
-	check("its agent has its row once it answers", kept() ~= nil and kept().window == "2" and kept().stale == nil)
+	run(44000)
+	check("its agent has its row soon after it answers", kept() ~= nil and kept().window == "2" and kept().stale == nil)
 
 	local answered = H.time()
 	probe = "incomplete"

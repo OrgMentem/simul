@@ -45,6 +45,7 @@ do
 	check("a role waits for the answer only when it goes as keys", AfterDialog.waits(agent(5, "waiting_input", "s1"), "role-switch")
 		and not AfterDialog.waits(takes, "role-switch") and not AfterDialog.waits(takes, "effort-set") and AfterDialog.waits(takes, "cmd"))
 end
+check("an effort that waits is named without the model it is for", AfterDialog.label("effort-set", "5:low:anthropic/claude-opus-5-5") == "Set effort to low" and AfterDialog.label("effort-set", "5:low") == "Set effort to low")
 check("a dialog whose session the list does not name takes no pick", not AfterDialog.waits(agent(5, "waiting_input", nil), "cmd"))
 
 do

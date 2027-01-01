@@ -44,6 +44,10 @@ do
 		check(name, not Bare.look(agent, f, 1000))
 	end
 	never("a session whose feed lapsed has the extension", omp(2, "idle"), { at = 1, last = {} })
+	local resumed, held = omp(12, "idle"), { at = 1, last = { pid = 12 } }
+	never("nor does a lapse say it of the omp that wrote the feed", resumed, held)
+	resumed.launch.pid = 13
+	check("another omp that resumed the session can run without it", not Bare.look(resumed, held, 2000) and Bare.look(resumed, held, 2060))
 	never("facts that did not come yet say nothing", omp(3, "idle"), nil)
 	never("a Claude Code or Codex pane has no omp", omp(4, "idle", { launch = false }) and { pane = 4, state = "idle", program = "claude" }, facts)
 	never("an omp on another host is not this host's", omp(5, "idle", { remote = {} }), facts)

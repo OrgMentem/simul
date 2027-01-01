@@ -903,7 +903,10 @@ function WModel.build(input: Input): C.List?
 			row.current_model, row.model_role, row.cycle_role, row.role_overrides = last.model, last.model_role, last.cycle_role, last.role_overrides
 			row.effort, row.effort_configured, row.omp_keys = last.effort, last.effort_configured, last.keys
 			row.model_images, row.spotlight = last.images, last.spotlight
+			-- A pick wakes it first, and then reads the live feed.
+			row.picks = if last.picks == agent.pane then true else nil
 			row.context_tokens, row.context_window = last.tokens, last.window
+			row.context_thresholds = C.read_context_thresholds(last.thresholds)
 			-- The meter too, when this window read none before it slept
 			-- (after a reload): a value it holds replaces this below.
 			if last.tokens ~= nil and last.window ~= nil and last.window > 0 then
@@ -921,6 +924,8 @@ function WModel.build(input: Input): C.List?
 			row.parked_file = agent.omp_session_file
 			row.session_file = row.session_file or row.parked_file
 		end
+		-- The menu's copies need no feed: a hibernated omp has none.
+		if agent.remote == nil and row.session_file == nil then row.tern_file = agent.omp_session_file end
 		-- The context from before any compaction stays cached until its own
 		-- deadline (cache.State `undo_until`), but Simul restores it only behind
 		-- omp's idle summary (Cold.summary): only then does the line run on
@@ -1109,7 +1114,7 @@ function WModel.key(list: C.List): string
 		table.insert(parts, (if agent.guess_turn == nil then "" else ":" .. agent.guess_turn) .. "\1" .. field(agent.guess_blocked))
 		table.insert(parts, Cold.compaction_key(agent.compaction))
 		table.insert(parts, Cold.restore_key(agent.restore))
-		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.picks), field(agent.session_file), field(agent.exact_session), field(agent.context_tokens), field(agent.context_window) }, "\1"))
+		table.insert(parts, table.concat({ field(agent.model_key), field(agent.current_model), field(agent.model_role), field(agent.cycle_role), overrides_key(agent.role_overrides), field(agent.effort), field(agent.effort_configured), field(agent.picks), field(agent.session_file), field(agent.exact_session), field(agent.tern_file), field(agent.context_tokens), field(agent.context_window) }, "\1"))
 		if agent.omp_keys ~= nil then
 			local keys = agent.omp_keys
 			table.insert(parts, "keys:" .. table.concat(keys.model_next, ",") .. "|" .. table.concat(keys.model_prev, ",") .. "|" .. table.concat(keys.thinking, ","))
@@ -1255,16 +1260,21 @@ function WModel.key(list: C.List): string
 		table.insert(places, table.concat({ place.name, place.cwd, field(place.session) }, "\1"))
 	end
 	table.insert(lines, table.concat(places, "\t"))
-	-- Background rows: no `since`, which moves only when a row changes anyway.
+	-- Background rows: `since` too, as a whole turn can run between two looks.
 	local background: { string } = {}
 	for _, row in list.background or {} do
-		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs), field(row.stale) }, "\1"))
+		table.insert(background, table.concat({ field(row.pane), row.window, row.title, row.project, row.cwd, row.file, field(row.working), field(row.needs), field(row.stale), field(row.since) }, "\1"))
 	end
 	local rest = list.background_more
 	if rest ~= nil then table.insert(background, table.concat({ "more", rest.needs, rest.working, rest.idle }, "\1")) end
 	table.insert(lines, table.concat(background, "\t"))
 	for _, crew in list.crews or {} do
-		table.insert(lines, crew.root .. ":" .. table.concat(crew.members, ",") .. ":" .. table.concat(crew.needs, ","))
+		-- An open wait between members can end with no change of theirs.
+		local edges: { string } = {}
+		for _, e in crew.edges do
+			table.insert(edges, table.concat({ field(e.from), field(e.to), field(e.at), field(e.awaits), field(e.id) }, "\1"))
+		end
+		table.insert(lines, crew.root .. ":" .. table.concat(crew.members, ",") .. ":" .. table.concat(crew.needs, ",") .. ":" .. table.concat(edges, ","))
 	end
 	return table.concat(lines, "\n")
 end

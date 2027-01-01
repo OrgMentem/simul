@@ -380,6 +380,15 @@ do
 		and asleep.effort_configured == "auto" and asleep.context_tokens == 12000 and asleep.context_window == 200000 and asleep.compact_server == true)
 	check("a hibernated agent keeps its context meter from what it last ran on", asleep.context == 0.06 and asleep.context_total == "200K")
 	check("an awake one without its feed shows none", awake.current_model == nil and awake.effort_configured == nil and awake.context_tokens == nil)
+	value.picks, value.pane, value.context.thresholds = true, 8, { warn = 0.02, bad = 0.05 }
+	local file = "/s/1_held.jsonl"
+	local slept = find(build({ mk(8, "idle", NOW - 100, { sleep = "asleep", omp_session_file = file }) }, { [8] = tf({ last = require("../lib/feed").last(value) }) }), 8)
+	check("nor does it lose the pick in one step, or the warning of a full context", slept.picks == true and slept.context_thresholds ~= nil and slept.context_thresholds.bad == 0.05)
+	check("its session file is there for the menu's copies only", slept.tern_file == file and slept.session_file == nil)
+	value.pane = 9
+	check("another pane's omp says nothing of this one's picks", find(build({ mk(8, "idle", NOW - 100, { sleep = "asleep" }) }, { [8] = tf({ last = require("../lib/feed").last(value) }) }), 8).picks == nil)
+	local away = find(build({ mk(8, "idle", NOW - 100, { remote = { state = "up", host = "box" }, omp_session_file = file }) }), 8)
+	check("a file on another host is not", away.tern_file == nil)
 end
 
 -- An agent that will not compact on a cold send must not borrow another
@@ -511,7 +520,7 @@ do
 	local none = WModel.key(build({ mk(1, "idle", NOW - 100) }))
 	check("a background row that starts working changes the key", base ~= working)
 	check("a background row that comes or goes changes the key", base ~= none)
-	check("a background row's time alone does not change the key", base == later)
+	check("a turn that ran between two looks moves the time, and the key", base ~= later)
 	local silent = row(7, false, NOW - 60)
 	silent.stale = NOW - 720
 	local marked = build({ mk(1, "idle", NOW - 100) }, nil, { background = { silent } })
@@ -1058,6 +1067,13 @@ do
 	local worker = mk(2, "working", NOW - 29, { turn_started = NOW - 29, omp_session = "w2", lineage = lineage, reports_to = "parent" })
 	local list = build({ lead, worker, mk(3, "working", NOW - 600) })
 	check("a spawned worker that reports to its lead forms one crew", #list.crews == 1 and list.crews[1].root == 1 and #list.crews[1].members == 2)
+	do
+		local key, edge = WModel.key(list), { from = 1, to = 2, at = NOW - 30, awaits = true }
+		local had = list.crews[1].edges
+		list.crews[1].edges = if #had > 0 then {} else { edge }
+		check("a wait inside the crew that ends changes the key", WModel.key(list) ~= key)
+		list.crews[1].edges = had
+	end
 	check("only the non-root hides", not find(list, 1).hidden_in_crew and find(list, 2).hidden_in_crew == true)
 	check("counts still count agents", list.facts.counts.working == 3)
 	check("an independent agent has no crew", find(list, 3).crew == nil)

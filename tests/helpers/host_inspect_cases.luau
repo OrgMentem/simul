@@ -540,6 +540,43 @@ function Cases.run()
 		check("a quiet primary tick reads the pane report and CLI once", reads.omp == 1 and reads.tern == 1,
 			tostring(reads.omp) .. "/" .. tostring(reads.tern))
 	end
+
+	-- A pane goes from window 2 to window 3, while window 2 gives
+	-- no answer any more: the newer answer counts.
+	do
+		local third = nil
+		local deaf = false
+		H.tern.process.run = function(argv, opts, callback)
+			if script(argv, "inspect --window") then
+				local out = if deaf then "" else '@@ [2] {"panes":[{"pane":7,"omp_session_file":"' .. two .. '"}]}\n'
+				if third ~= nil then out ..= "@@ [3] " .. third .. "\n" end
+				callback({ status = 0, stdout = out, stderr = "" }, H.cx)
+			else
+				run_now(argv, opts, callback)
+			end
+		end
+		inspected = '{"clients":[{"kind":"window","window":""},{"kind":"window","window":"2"},{"kind":"window","window":"3"}],"panes":[]}'
+		local function look()
+			H.clock += 11000
+			host.tick()
+		end
+		look()
+		look()
+		deaf = true
+		local moved = dir .. "/2026-12-06T00-00-00-000Z_moved.jsonl"
+		third = '{"panes":[{"pane":7,"omp_session_file":"' .. moved .. '"}]}'
+		for _ = 1, 4 do
+			look()
+			check("a pane that moved between two other windows follows the newer answer", host.links()[7] ~= nil and host.links()[7].path == moved, host.links()[7] and host.links()[7].path)
+		end
+		deaf = false
+		local later = dir .. "/2026-12-07T00-00-00-000Z_later.jsonl"
+		third = '{"panes":[{"pane":7,"omp_session_file":"' .. later .. '"}]}'
+		look()
+		look()
+		check("of two answers in one look, the later one counts", host.links()[7].path == later, host.links()[7].path)
+		H.tern.process.run = run_now
+	end
 end
 
 return Cases

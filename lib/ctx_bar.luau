@@ -221,7 +221,7 @@ local function runs(ctx: any, agent: any): { any }
 		for _, level in Menus.EFFORTS do
 			table.insert(levels, U.el("button", { key = "level-" .. level, title = "Effort: " .. level,
 				class = "cxp-level" .. (if level == set then " is-on" else ""),
-				attrs = { ["aria-pressed"] = tostring(level == set) }, actions = { click = if level ~= set then "effort-set=" .. agent.pane .. ":" .. level else "bar-close" } },
+				attrs = { ["aria-pressed"] = tostring(level == set) }, actions = { click = if level ~= set then Menus.effort_act(agent, level) else "bar-close" } },
 				{ U.text("", if level == "medium" then "med" else level, "t") }))
 		end
 		table.insert(kids, U.div("cxp-levels", levels, "levels"))

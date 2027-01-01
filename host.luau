@@ -251,6 +251,7 @@ local Proc = {
 	read_order = 0,
 	info = {} :: { [number]: any },
 	due = {} :: { [number]: number },
+	fed = {} :: { [number]: number }, -- by pane: the pid of the omp whose feed came last
 	unanswered = {} :: { [number]: number }, -- by pane: the looks in a row that gave no answer
 	looked = {} :: { [number]: number },
 	program = {} :: { [number]: string },
@@ -292,9 +293,11 @@ local Proc = {
 	look_closed = function(_info: any, _started: number) end,
 	keep_awake = function(_window: string, _rows: { any }, _started: number) end,
 	closed_busy = false,
+	silent_looks = {} :: { [string]: number }, -- by window key: the background looks in a row that it did not answer
 	window_keys = function(): { string } return {} end,
 	-- The panes of the other open windows' last answers, by window key.
-	others = {} :: { [string]: { panes: { any }, started: number } },
+	others = {} :: { [string]: { panes: { any }, started: number, turn: number } },
+	answers = 0, -- of the other windows, counted: a later one is newer
 	-- The first window's newest answer: what a late one of theirs joins.
 	first = nil :: any,
 	first_at = -math.huge,
@@ -755,7 +758,8 @@ function Proc.confirm_unlinked(rows: { any }, asked: number)
 end
 
 -- The first window's inspect answer with the other open windows' panes: its
--- own word wins for a pane that moved to it since their answers.
+-- own word wins for a pane that moved to it since their answers, and between
+-- two of them the newer answer does.
 function Proc.every_pane(info: any): any
 	table.clear(Proc.other_started)
 	if next(Proc.others) == nil or type(info.panes) ~= "table" then
@@ -770,10 +774,19 @@ function Proc.every_pane(info: any): any
 			first[row.pane] = true
 		end
 	end
+	local holder: { [number]: any } = {}
 	for _, other in Proc.others do
 		for _, row in other.panes do
-			if type(row) == "table" and not first[row.pane] then
-				if type(row.pane) == "number" and type(row.omp_session_file) == "string" and row.omp_session_file ~= "" then
+			if type(row) == "table" and type(row.pane) == "number" and not first[row.pane] then
+				local held = holder[row.pane]
+				if held == nil or other.turn > held.turn then holder[row.pane] = other end
+			end
+		end
+	end
+	for _, other in Proc.others do
+		for _, row in other.panes do
+			if type(row) == "table" and type(row.pane) == "number" and holder[row.pane] == other then
+				if type(row.omp_session_file) == "string" and row.omp_session_file ~= "" then
 					Proc.other_started[row.pane] = other.started
 				end
 				table.insert(rows, row)
@@ -3029,9 +3042,13 @@ local function check_versions(rows: { { pane: number, cwd: string } })
 			or (outdated and clock - (looked :: number) >= OUTDATED_MS)
 		then
 			table.insert(ask, pane)
-			Proc.looked[pane] = clock
-			Proc.due[pane] = nil
 		end
+	end
+	-- The lookup of the CLI can raise: then these stay due.
+	local cli = if #ask > 0 then tern_cli() else nil
+	for _, pane in ask do
+		Proc.looked[pane] = clock
+		Proc.due[pane] = nil
 	end
 	-- A pane no longer listed as an omp pane is forgotten.
 	for pane in Proc.due do
@@ -3044,10 +3061,9 @@ local function check_versions(rows: { { pane: number, cwd: string } })
 	end
 	for pane in Proc.looked do
 		if not current[pane] then
-			Proc.looked[pane] = nil
+			Proc.looked[pane], Proc.fed[pane] = nil, nil
 		end
 	end
-	local cli = if #ask > 0 then tern_cli() else nil
 	if cli ~= nil or ask_bin ~= nil then
 		run_versions(cli, ask, ask_bin, requested)
 	elseif Proc.dirty or requested then
@@ -3217,7 +3233,8 @@ function Proc.look_closed(info: any, started_s: number)
 					ok, other = pcall(tern.json.decode, rest)
 				end
 				if ok and type(other) == "table" and type(other.panes) == "table" then
-					Proc.others[window :: string] = { panes = other.panes, started = asked }
+					Proc.answers += 1
+					Proc.others[window :: string] = { panes = other.panes, started = asked, turn = Proc.answers }
 					Proc.confirm_unlinked(other.panes, asked)
 					add(other.panes, window :: string, others_at)
 					got += 1
@@ -3300,6 +3317,18 @@ local function run_background(asked: boolean)
 		end
 	end
 	background_busy = true
+	-- A window that gave no answer is asked again soon, three times in a row;
+	-- then each BACKGROUND_MS until it answers. `silent`: those windows.
+	local function again(silent: { [string]: boolean })
+		local counts: { [string]: number } = {}
+		for key in silent do
+			counts[key] = (Proc.silent_looks[key] or 0) + 1
+			if counts[key] <= 3 and background_at > -math.huge then
+				background_at = tern.now() - BACKGROUND_MS + 30000
+			end
+		end
+		Proc.silent_looks = counts
+	end
 	-- The closed sessions trust a look only for the open windows it started
 	-- under: one that started before they changed leaves the next look due.
 	local launched, launched_s = tern.now(), os.time()
@@ -3309,6 +3338,14 @@ local function run_background(asked: boolean)
 			background_at = if Proc.closed_layout_at > launched then -math.huge else tern.now()
 			if result.status ~= 0 or result.timed_out then
 				Proc.background_live, Proc.live = nil, nil
+				local silent: { [string]: boolean } = {}
+				for i = 6, #args do silent[args[i]] = true end
+				-- Those with a whole line before the look broke off did answer.
+				for line in string.gmatch(result.stdout or "", "([^\n]*)\n") do
+					local key = string.match(line, "^@@%-? %[([^%]]*)%]")
+					if key ~= nil then silent[key] = nil end
+				end
+				again(silent)
 				warn_once("background", "background look failed", result.status, result.stderr)
 				return
 			end
@@ -3413,6 +3450,7 @@ local function run_background(asked: boolean)
 			Background.last = { found = found, closed = closed, gone = gone }
 			-- Every closed window's key answered: its running sessions are known.
 			local complete = next(silent) == nil
+			again(silent)
 			local files: { string } = {}
 			for _, row in found do
 				if type(row.file) == "string" and row.file ~= "" then
@@ -4519,6 +4557,12 @@ local function poll_feeds(now: number)
 				if ask_file ~= nil then ask_file.cell else nil)
 		end
 		if value ~= nil and key ~= nil then
+			-- Another omp in the pane. A pane can sleep and wake between two
+			-- looks at the panes, which then show no change.
+			if row == nil and Proc.fed[pane] ~= value.pid then
+				if Proc.fed[pane] ~= nil then Proc.due[pane] = tern.now() end
+				Proc.fed[pane] = value.pid
+			end
 			if link.previous_path ~= nil then
 				Proc.adopt(pane, link.previous_path, value.session_file, now, link.previous_look)
 				link.previous_path, link.previous_look = nil, nil
@@ -5636,10 +5680,16 @@ local function step()
 	local since: { [string]: any } = if ok_since and type(raw_since) == "table" then raw_since else {}
 	poll_feeds(now)
 	local catalog_feeds: { any } = {}
+	local catalog_asleep: { any } = {}
 	for _, link in links do
-		if link.feed_fresh and link.feed_value ~= nil and link.via ~= "remote" then table.insert(catalog_feeds, link.feed_value) end
+		if link.via == "remote" then continue end
+		if link.feed_fresh and link.feed_value ~= nil then
+			table.insert(catalog_feeds, link.feed_value)
+		elseif link.facts ~= nil and link.facts.last ~= nil then
+			table.insert(catalog_asleep, link.facts.last)
+		end
 	end
-	ColdCatalog.tick(tern, host_api, primary, now, catalog_feeds)
+	ColdCatalog.tick(tern, host_api, primary, now, catalog_feeds, nil, catalog_asleep)
 	if not tail_busy then
 		run_tails(now, since)
 	end

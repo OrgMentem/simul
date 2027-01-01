@@ -349,9 +349,17 @@ local function add_run(out: { Entry }, run: { Entry }?, place: Place?)
 end
 
 -- Whether the pane's agent is omp. A pane Tern hibernated runs none, so the
--- list has no `omp` for it; the session it resumes names it.
+-- list has no `omp` for it; the session it resumes names it. Nor has it one
+-- in the seconds after the wake, until the host looks at the new process:
+-- then the live feed says so, which alone gives an awake agent its model
+-- (lib/wmodel.luau). An agent on another host never has one.
 function Menus.runs_omp(agent: C.Agent): boolean
-	return agent.omp ~= nil or (agent.sleep == "asleep" and (agent.omp_session ~= nil or agent.program == "omp"))
+	if agent.omp ~= nil then
+		return true
+	elseif agent.sleep == "asleep" then
+		return agent.omp_session ~= nil or agent.program == "omp"
+	end
+	return agent.current_model ~= nil and agent.remote == nil and (agent.program == nil or agent.program == "omp")
 end
 
 -- Whether the agent's menu offers omp's commands: an omp at its prompt,

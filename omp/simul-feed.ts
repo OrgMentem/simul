@@ -579,7 +579,8 @@ export async function applyPick(pi: FeedApi, ctx: FeedCtx, pick: { role: string 
 	const configured = () => {
 		const branch = sm?.getBranch?.();
 		const entry = Array.isArray(branch) ? branch.map(obj).findLast(each => each?.type === "thinking_level_change") : undefined;
-		return str(entry?.configured) ?? str(entry?.thinkingLevel) ?? DEFAULT_THINKING;
+		// An entry with no level: a model that does not think.
+		return entry === undefined ? DEFAULT_THINKING : str(entry.configured) ?? str(entry.thinkingLevel) ?? "off";
 	};
 	const before = configured();
 	pi.setThinkingLevel?.(pick.effort);
@@ -904,6 +905,7 @@ const EXPECT_OWN = path.join(EXPECT_DIR, String(process.pid));
 const PICKS_DIR = path.join(FEED_DIR, "picks");
 const PICKS_OWN = path.join(PICKS_DIR, String(process.pid));
 const PICKS_KEPT = 4; // results in the feed
+const PICK_HOLDS_MS = 5000; // how long a change of the session waits for a pick under way
 const PICK_TORN_MS = 5000; // a file that is no JSON for so long is no write under way
 
 // Makes a folder of this process, without what an older process of its pid left.
@@ -5273,11 +5275,15 @@ class Feed {
 		}
 	}
 
-	// What became of a pick. The model goes into the same write as the result.
+	// What became of a pick, and what it left the session on: you can change
+	// that in the pane before a card reads it.
 	picked(id: string, error: string | null): void {
 		if (this.closed || this.picks === null) return;
-		this.picks = [...this.picks, { id, at: round3(nowS()), ...(error === null ? {} : { error: clip(error, 200) }) }].slice(-PICKS_KEPT);
 		if (this.#watchModel()) this.#watchContextMetadata();
+		const row = error === null
+			? { model: this.#modelKey ?? null, model_role: this.#role.role, effort_configured: this.#thinking.configured ?? DEFAULT_THINKING }
+			: { error: clip(error, 200) };
+		this.picks = [...this.picks, { id, at: round3(nowS()), ...row }].slice(-PICKS_KEPT);
 		this.dirty();
 	}
 
@@ -6990,9 +6996,9 @@ export default function simulFeed(pi: FeedApi) {
 	// The picks (FEED.md §9.2), oldest first, one at a time. Unlike a message, a
 	// pick waits for no turn and no form. Its file goes first: whoever removes
 	// it decides, so a pick that Simul took back never runs, and none runs twice.
-	let picking = false;
+	let picking: Promise<void> | undefined;
 	const readPicks = (f: Feed) => {
-		if (f.closed || f.picks === null || picking || startWith !== null || f.starting) return;
+		if (f.closed || f.picks === null || picking !== undefined || startWith !== null || f.starting) return;
 		if (switching && Date.now() - switching.at < GUARD_SWITCH_MS) return;
 		let names: string[];
 		try { names = fs.readdirSync(PICKS_OWN).filter(name => name.endsWith(".json")).sort(); } catch { return; }
@@ -7013,14 +7019,13 @@ export default function simulFeed(pi: FeedApi) {
 				f.picked(id, "its session changed");
 				continue;
 			}
-			picking = true;
-			void applyPick(pi, f.ctx, { role: str(row?.role), effort: str(row?.effort) })
+			picking = applyPick(pi, f.ctx, { role: str(row?.role), effort: str(row?.effort) })
 				.catch(err => {
 					report(pi, "pick", err);
 					return `omp failed (${err instanceof Error ? err.message : String(err)})`;
 				})
 				.then(error => {
-					picking = false;
+					picking = undefined;
 					f.picked(id, error);
 				});
 			return;
@@ -7100,8 +7105,14 @@ export default function simulFeed(pi: FeedApi) {
 		const { promise, resolve } = Promise.withResolvers<void>();
 		switching = { at: Date.now(), over: promise, end: resolve };
 	};
-	on("session_before_switch", switchBegins);
-	on("session_before_branch", switchBegins);
+	// omp waits for these: a pick under way (omp can look up a key for it) ends
+	// in the session that it was for.
+	for (const name of ["session_before_switch", "session_before_branch"]) {
+		pi.on(name, () => {
+			switchBegins();
+			return picking === undefined ? undefined : Promise.race([picking, Bun.sleep(PICK_HOLDS_MS)]).then(() => undefined);
+		});
+	}
 	const resession = (f: Feed, ctx: FeedCtx | undefined, jobsKept = false, left: unknown = undefined) => {
 		switching?.end();
 		switching = undefined;

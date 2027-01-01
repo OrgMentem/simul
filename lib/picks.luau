@@ -17,12 +17,18 @@ Picks.UNTIL_S = 10
 
 export type Want = { role: string?, effort: string? }
 
-local count = 0
+-- What omp did with a pick: why not, or what it left the session on.
+export type Result = { error: string?, model: string?, role: string?, effort: string? }
 
--- The decoded feed of `session` when its omp, in pane `pane`, takes picks.
+local count = 0
+-- The last pick whose file could not be written.
+local unwritten: string? = nil
+
+-- The decoded feed of `session` when its omp, in pane `pane`, takes picks. One
+-- that names no pane can be another omp on the same session.
 local function taker(api: any, session: string, pane: number, now: number): any?
 	local value = Feed.read_file(api, session)
-	return if value ~= nil and type(value.picks) == "table" and type(value.pid) == "number" and value.pid > 0 and value.pid % 1 == 0
+	return if value ~= nil and value.pane == pane and type(value.picks) == "table" and type(value.pid) == "number" and value.pid > 0 and value.pid % 1 == 0
 		and Feed.live_facts(value, session, now, pane) ~= nil then value else nil
 end
 
@@ -35,21 +41,30 @@ function Picks.ask(api: any, pane: number, session: string, want: Want): string?
 	count += 1
 	-- Other VMs of this machine write here too.
 	local id = string.format("%d-%d-%d-%06x", pane, now, count, math.random(0, 0xffffff))
-	local wrote = pcall(api.fs.write, string.format("%s/picks/%d/%015d-%06d-%s.json", Feed.dir(api), value.pid, now * 1000, count, id), api.json.encode({
+	local wrote, written = pcall(api.fs.write, string.format("%s/picks/%d/%015d-%06d-%s.json", Feed.dir(api), value.pid, now * 1000, count, id), api.json.encode({
 		schema = 1, id = id, session = session, role = want.role, effort = want.effort, at = now, ["until"] = now + Picks.UNTIL_S,
 	}))
-	return if wrote then id else nil
+	if not wrote then return nil end
+	-- Tern writes off-thread, and a failure comes later.
+	if written ~= nil then
+		written:next(function(_, err: any)
+			if err ~= nil then unwritten = id end
+		end)
+	end
+	return id
 end
 
--- Whether omp answered the pick `id`, and why it did not do it (nil: it did).
-function Picks.result(api: any, pane: number, session: string, id: string): (boolean, string?)
+-- What omp did with the pick `id`; nil until it answered.
+function Picks.result(api: any, pane: number, session: string, id: string): Result?
+	if id == unwritten then return { error = "Simul could not write its request" } end
 	local value = taker(api, session, pane, os.time())
 	for _, row in if value ~= nil then value.picks else {} do
 		if type(row) == "table" and row.id == id then
-			return true, if type(row.error) == "string" then string.sub(row.error, 1, 300) else nil
+			local function word(v: any): string? return if type(v) == "string" and #v <= 300 then v else nil end
+			return { error = word(row.error), model = word(row.model), role = word(row.model_role), effort = word(row.effort_configured) }
 		end
 	end
-	return false, nil
+	return nil
 end
 
 return Picks

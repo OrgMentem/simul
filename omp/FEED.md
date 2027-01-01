@@ -1462,7 +1462,7 @@ prompt waits in the inbox.
 
 `picks` in the feed says that this omp takes a role or an effort that you pick
 on a card as a file, in one step. Without the field (an older extension, a
-folder that could not be made, an omp on another host) Simul types omp's Ctrl+P and
+folder that could not be made, an omp on another host), or when `pane` is not the card's pane, Simul types omp's Ctrl+P and
 Shift+Tab into the pane (lib/role_switch.luau). A key goes to whatever has the
 focus there, records each role on the way, leaves the level of a role that it
 passed, and cannot go while a question is open.
@@ -1471,10 +1471,10 @@ passed, and cannot go while a question is open.
 | --- | --- |
 | Folder | `<feed folder>/picks/<pid>/` (mode 0700). The extension makes, removes and sweeps it as the folder of §4.17. It is no part of the inbox: a message there can wait for a turn. |
 | File | `<epoch ms, 15 digits>-<count>-<id>.json`: `{ schema: 1, id: S, session: S, role?: S, effort?: S, at: T, until: T }`, with a `role` or an `effort`. `until` is 10 s after `at`, before the card gives up (15 s). Tern writes the file in place, so the reader leaves one that does not parse for its next look, and removes it after 5 s. |
-| Reader | The main binding, every 250 ms, also in a turn and with a question open: the oldest file first, one pick at a time, none before the start model is set or while omp changes the session (at most 10 s). It removes the file before it acts, so no pick runs twice. One past its `until` is dropped with no result. |
+| Reader | The main binding, every 250 ms, also in a turn and with a question open: the oldest file first, one pick at a time, none before the start model is set or while omp changes the session (at most 10 s). A change of the session waits for a pick under way, at most 5 s. It removes the file before it acts, so no pick runs twice. One past its `until` is dropped with no result. |
 | Role | The role's selectors in order, by the sphere policy and the keys as at a start (§9.1), then the role's `model_change` and the selector's level. A role with no level keeps the session's. In a turn, omp's next request goes to the new model. |
 | Effort | `auto`, `off`, `minimal`, `low`, `medium`, `high`, `xhigh` or `max`. omp runs another level without a word when the model lacks the one asked for. The extension reads what omp recorded, puts the level before it back, and refuses. |
-| Result | `picks` in the feed: the last 4 as `{ id: S, at: T, error?: S }`, oldest first, in the same write as the new `model`, `model_role` and `effort_configured`. `error` (at most 200 code points) says why the session is not on the pick. `[]` before the first. |
+| Result | `picks` in the feed: the last 4 as `{ id: S, at: T, error?: S }`, oldest first. `error` (at most 200 code points) says why the session is not on the pick. Without it, `model`, `model_role` and `effort_configured` say what the pick left the session on; the feed's own fields can show a later change of yours. `[]` before the first. |
 
 ## 10. The feed of an omp on another host
 

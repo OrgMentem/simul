@@ -112,9 +112,9 @@ export type Deps = {
 	-- `role_overrides` lay its omp's own selectors over `roles`.
 	agent: () -> any,
 	-- Gives the pick to omp's extension: its id, or nil when this omp takes
-	-- none. `picked`: whether it answered, and why it did not do it.
+	-- none. `picked`: what it did with it, nil until it answered.
 	pick: ((want: { role: string?, effort: string? }) -> string?)?,
-	picked: ((id: string) -> (boolean, string?))?,
+	picked: ((id: string) -> { error: string?, model: string?, role: string?, effort: string? }?)?,
 	-- Sends one chord to the agent's pane; false when the action could not go.
 	press: (chord: string) -> boolean,
 	-- Wakes the agent's pane when Tern hibernated it: the id of its `wake-omp`
@@ -319,14 +319,15 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			if agent ~= nil and agent.omp_session ~= nil and agent.omp_session ~= session then
 				return stop(what .. "its session changed")
 			end
-			local done, why = (deps.picked :: any)(id)
-			if done then
-				-- The role's first model can be one that omp has no key for.
+			local result = (deps.picked :: any)(id)
+			if result ~= nil then
+				-- The role's first model can be one that omp has no key for. Not what
+				-- the feed shows now: you can have changed it in the pane since.
 				local to = ahead[pane]
-				if why == nil and agent ~= nil and to ~= nil and (running[pane] :: any).next == nil then
-					to.model, to.role, to.configured = agent.current_model, agent.model_role, agent.effort_configured
+				if result.error == nil and to ~= nil and (running[pane] :: any).next == nil then
+					to.model, to.role, to.configured = result.model, result.role, result.effort
 				end
-				return stop(if why ~= nil then what .. why else nil)
+				return stop(if result.error ~= nil then what .. result.error else nil)
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				return stop(if deps.effort ~= nil or deps.level == true then "Could not confirm the thinking level" else "Could not confirm the role switch")
 			end

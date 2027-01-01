@@ -365,21 +365,26 @@ try {
 	{
 		const { api, ctx, calls } = harness([{ type: "model_change" }, { type: "message" }]);
 		const branch = ctx.sessionManager.getBranch() as Array<Entry & { configured?: string }>;
+		const entryAt = (n: number) => n > 0 ? { ...branch[n - 1], id: String(n), parentId: n > 1 ? String(n - 1) : null } : undefined;
 		api.setThinkingLevel = (level: string) => {
 			calls.push(`level ${level}`);
 			// omp runs another level, without a word, when the model lacks this one.
-			branch.push({ type: "thinking_level_change", configured: level === "xhigh" ? "off" : level });
+			branch.push({ type: "thinking_level_change", configured: level === "xhigh" ? "off" : level === "medium" ? undefined : level });
 		};
 		const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
 		const timeouts = new Map<number, () => void>();
 		const intervals = new Map<number, () => void>();
-		install({
+		const omp = {
 			...api,
 			on(name: string, handler: (event: unknown, ctx: unknown) => unknown) { if (!handlers.has(name)) handlers.set(name, handler); },
-		} as Parameters<typeof install>[0]);
+		};
+		install(omp as Parameters<typeof install>[0]);
 		const live = {
 			...ctx, mode: "tui", agent: { kind: "main" }, cwd: dir,
-			sessionManager: { ...ctx.sessionManager, getSessionId: () => "picks" },
+			sessionManager: {
+				...ctx.sessionManager, getSessionId: () => "picks", getLeafId: () => String(branch.length),
+				getLeafEntry: () => entryAt(branch.length), getEntry: (id: string) => entryAt(Number(id)),
+			},
 			setTimeout(fn: () => void, ms: number) { timeouts.set(ms, fn); return ms; },
 			setInterval(fn: () => void, ms: number) { intervals.set(ms, fn); return ms; },
 			clearTimer() {},
@@ -401,18 +406,23 @@ try {
 		await poll();
 		assert.deepEqual(calls.splice(0), ["model fixture/opus", "entry fixture/opus slow", "level max", "level low"]);
 		assert.deepEqual(results(), ["1: done", "2: done"]);
+		const kept = JSON.parse(fs.readFileSync(path.join(dir, "picks.json"), "utf8")).picks[1];
+		assert.deepEqual([kept.model, kept.model_role, kept.effort_configured], ["fixture/opus", "slow", "low"], "a result says what it left");
 		assert.deepEqual(fs.readdirSync(folder), [], "a pick runs once");
 
 		put("3", { effort: "xhigh" });
 		await poll();
 		assert.deepEqual(calls.splice(0), ["level xhigh", "level low"], "an effort that the model lacks goes back to the one before");
+		put("3b", { effort: "medium" });
+		await poll();
+		assert.deepEqual(calls.splice(0), ["level medium", "level low"], "so does one on a model that does not think");
 		put("4", { role: "nothing" });
 		await poll();
 		put("5", { effort: "bogus" });
 		await poll();
 		put("6", { role: "slow", session: "other" });
 		await poll();
-		assert.deepEqual(results(), ["3: this model has no xhigh effort", "4: omp has no nothing role", "5: omp has no such effort", "6: its session changed"]);
+		assert.deepEqual(results(), ["3b: this model has no medium effort", "4: omp has no nothing role", "5: omp has no such effort", "6: its session changed"]);
 		put("7", { role: "slow", until: Date.now() / 1000 - 1 });
 		await poll();
 		assert.equal(results().length, 4, "a pick that came too late gets no result");
@@ -425,6 +435,21 @@ try {
 		fs.writeFileSync(path.join(folder, "9.json"), '{"id":"9","ro');
 		await poll();
 		assert.deepEqual(fs.readdirSync(folder), ["9.json"], "a file half written stays for the next look");
+		fs.rmSync(path.join(folder, "9.json"));
+		// omp changes the session while it looks up the key for a pick.
+		const setModel = omp.setModel;
+		let found = () => {};
+		omp.setModel = async model => { await new Promise<void>(resolve => { found = resolve; }); return setModel(model); };
+		put("8b", { role: "smol" });
+		await poll();
+		let left = false;
+		const leaves = Promise.resolve(handlers.get("session_before_switch")!({}, live)).then(() => { left = true; });
+		await poll();
+		assert.equal(left, false, "the change waits for the pick");
+		found();
+		await leaves;
+		assert.deepEqual(calls.splice(0), ["model fixture/sol", "entry fixture/sol smol", "level auto"], "which ends in its own session");
+		omp.setModel = setModel;
 		put("9", { role: "smol" });
 		handlers.get("session_before_switch")!({}, live);
 		await poll();

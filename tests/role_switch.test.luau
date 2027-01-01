@@ -127,7 +127,7 @@ do
 		local deps: any = {
 			roles = roles, keys = keys, order = { "smol", "default", "slow" }, agent = function() return omp end,
 			pick = function(want: any) table.insert(asked, (want.role or "-") .. "/" .. (want.effort or "-")); return "p" .. #asked end,
-			picked = function(id: string) if answer ~= nil and id == "p" .. #asked then return true, answer.why end return false, nil end,
+			picked = function(id: string) return if answer ~= nil and id == "p" .. #asked then { error = answer.why, model = omp.current_model, role = omp.model_role, effort = omp.effort_configured } else nil end,
 			press = function(chord: string) table.insert(sent, chord); return true end,
 			refuse = function(text: string) table.insert(notes, text) end,
 			ended = function(why: string?) table.insert(ended, why or "done") end,
@@ -159,6 +159,12 @@ do
 	answer = {}
 	tick()
 	check("a role outside the cycle goes too, and its second model counts as the pick", ended[1] == "done" and RoleSwitch.pending(listed, 41).model == "x/second")
+
+	begin()
+	pick(50, "smol", { picked = function() return { model = GLM, role = "smol", effort = "auto" } end })
+	omp = { current_model = "x/mine", model_role = "temporary", effort_configured = "high", omp_session = "s", picks = true }
+	tick()
+	check("a model that you take in the pane right after is not the pick", not busy(50) and RoleSwitch.pending(omp, 50).model == GLM and not RoleSwitch.on(omp, RoleSwitch.pending(omp, 50)))
 
 	begin()
 	pick(42, "smol")

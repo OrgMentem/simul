@@ -156,7 +156,7 @@ function Cases.run(R)
 	send(r)
 	later(300)
 	check("a message waits for its word", count(r, "send") == 0 and draft(r).after_switch ~= nil)
-	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time() } }
+	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
 	later(300)
 	check("and goes once omp took the pick", count(r, "send") == 1 and count(r, "model-cycle") == 0, count(r, "send"))
 	H.files[path] = nil
@@ -171,11 +171,16 @@ function Cases.run(R)
 		and string.find(draft(r).detail, "omp can run no model of default", 1, true) ~= nil, draft(r).detail)
 	H.files[path], live.picks = nil, {}
 	r = start("waiting_input")
-	Model.by_pane(r.list.agents, PANE).picks = true
+	-- The effort was picked before the feed said that omp takes one without keys.
+	live.picks = nil
+	R.perform(r, "effort-set", PANE .. ":low")
+	check("an older extension's pick waits for the answer", r.ui.after_dialog[tostring(PANE)] ~= nil and asked() == nil)
+	live.picks = {}
 	R.perform(r, "role-switch", PANE .. ":default")
+	check("and goes when a newer one runs at once", r.ui.after_dialog[tostring(PANE)] == nil)
 	id, path = asked()
 	check("a pick goes while a question is open", id ~= nil and count(r, "model-cycle") == 0)
-	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time() } }
+	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
 	later(300)
 	H.files[path], live.pid, live.picks = nil, nil, nil
 

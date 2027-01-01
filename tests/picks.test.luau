@@ -28,17 +28,26 @@ check("it names the session, the role and its end, which comes before the card g
 check("the extension takes its id", #id <= 64 and string.match(id, "^[%w_-]+$") ~= nil, id)
 check("the next one has another id", Picks.ask(api, 7, "s1", { effort = "low" }) ~= id and wrote[2].value.effort == "low")
 
-check("no result yet", Picks.result(api, 7, "s1", id) == false)
-fresh({ picks = { { id = "other", at = now, error = "no" }, { id = id, at = now } } })
-local done, why = Picks.result(api, 7, "s1", id)
-check("the result of this pick, not of another", done and why == nil)
+check("no result yet", Picks.result(api, 7, "s1", id) == nil)
+fresh({ picks = { { id = "other", at = now, error = "no" }, { id = id, at = now, model = "a/c", model_role = "slow", effort_configured = "max" } } })
+local result: any = Picks.result(api, 7, "s1", id)
+check("the result of this pick, not of another, with what it left", result.error == nil and result.model == "a/c" and result.role == "slow" and result.effort == "max")
 fresh({ picks = { { id = id, at = now, error = "omp has no slow role" } } })
-done, why = Picks.result(api, 7, "s1", id)
-check("or why omp did not do it", done and why == "omp has no slow role")
+result = Picks.result(api, 7, "s1", id)
+check("or why omp did not do it", result.error == "omp has no slow role")
+fresh()
+local write, failed = api.fs.write, nil :: any
+api.fs.write = function() return { next = function(_, fn: any) failed = fn end } end
+id = Picks.ask(api, 7, "s1", { role = "slow" }) :: string
+check("a file under way is no failure", Picks.result(api, 7, "s1", id) == nil)
+failed(nil, "disk full")
+check("one that Tern could not write is, at once", (Picks.result(api, 7, "s1", id) :: any).error == "Simul could not write its request")
+api.fs.write = write
 
 for name, extra in {
 	["an older extension"] = { picks = false }, ["a feed that is not fresh"] = { updated_at = now - 200 },
 	["an omp in another pane on the same session"] = { pane = 8 }, ["a feed with no process"] = { pid = 0 },
+	["an omp outside Tern"] = { pane = false },
 } :: { [string]: any } do
 	fresh(extra)
 	check(name .. " takes none", Picks.ask(api, 7, "s1", { role = "slow" }) == nil and #wrote == 0)

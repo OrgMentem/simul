@@ -718,6 +718,8 @@ end
 -- Notes what each pane runs by an inspect answer: a pane whose program,
 -- session file or exit changed has its process looked at again (an omp that
 -- is its pane's own program has no shell to report a command start or end).
+-- So has one that Tern hibernated or woke: that stops its omp or starts
+-- another one, and tells plugins of neither.
 local function note_programs(info: any)
 	if type(info) ~= "table" or type(info.panes) ~= "table" then
 		return
@@ -725,7 +727,7 @@ local function note_programs(info: any)
 	local seen: { [number]: string } = {}
 	for _, row in info.panes do
 		if type(row) == "table" and type(row.pane) == "number" then
-			local what = tostring(row.program) .. "\1" .. tostring(row.exited) .. "\1" .. tostring(row.omp_session_file)
+			local what = tostring(row.program) .. "\1" .. tostring(row.exited) .. "\1" .. tostring(row.omp_session_file) .. "\1" .. tostring(row.hibernated == true)
 			local before = Proc.program[row.pane]
 			if before ~= nil and before ~= what then
 				Proc.due[row.pane] = tern.now()

@@ -3331,7 +3331,8 @@ do
 	;(ctx :: any).cold = { settings = Cold.settings(nil), catalog = { models = {
 		["anthropic/claude-opus-5-5"] = { name = "Opus", window = 1000000, cost = { input = 4, output = 20, cacheRead = 0.2, cacheWrite = 5 } },
 	} } }
-	local line = Fake.by_key(card_of(app_of(ctx), a), "ctx")
+	-- The Context tap area on the line has the line's key too.
+	local line = Fake.find(card_of(app_of(ctx), a), function(node) return node.k == "meter" and node.p.key == "ctx" end)
 	check("a working-lane card that waits says when omp compacts it", line ~= nil and string.find(line.p.label or "", "compacts in 8m", 1, true) ~= nil and string.find(line.p.total or "", "compacts", 1, true) == nil)
 end
 

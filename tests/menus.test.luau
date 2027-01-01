@@ -343,6 +343,20 @@ do
 	check("an effort not known gets no Now line, and every level", labels_of(blank, "Effort") == "auto off low medium high xhigh max", labels_of(blank, "Effort"))
 end
 check("another agent Tern hibernated offers none", not has(Menus.agent(agent(24, "idle", "idle", { sleep = "asleep", program = "claude" }), "agents", NOW, roles) or {}, "compact-open=24:now"))
+do
+	-- Awake again, with omp's feed, before the host looked at its new process.
+	local function woken(extra: { [string]: any }): { any }
+		local facts: { [string]: any } = { program = "omp", omp_session = "s1", current_model = "x/y", effort_configured = "high" }
+		for k, v in extra do facts[k] = v end
+		return Menus.agent(agent(23, "idle", "idle", facts), "agents", NOW, roles) or {}
+	end
+	local menu = woken({})
+	check("an omp that just woke keeps the compaction, the effort and the roles", has(menu, "compact-open=23:now")
+		and labels_of(menu, "Effort") == "Now high auto off low medium xhigh max"
+		and string.find(table.concat(ids(menu), " "), "role-switch=23:", 1, true) ~= nil, table.concat(ids(menu), " "))
+	check("an omp on another host offers none", not has(woken({ remote = "box" }), "compact-open=23:now"))
+	check("another agent in a pane that omp's feed still names offers none", not has(woken({ program = "claude" }), "compact-open=23:now"))
+end
 check("an agent that is not omp, or not at its prompt, working or on a dialog, has none", not has(agent_menu(agent(21, "working", "working"), "agents"), "compact-open=21:now")
 	and not has(Menus.agent(agent(22, "idle", "exited", { omp = current }), "agents", NOW, roles) or {}, "compact-open=22:now"))
 do

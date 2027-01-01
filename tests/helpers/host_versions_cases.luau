@@ -42,6 +42,8 @@ function Cases.run()
 	-- The version look: it can fail, or give a pane no `tern process` answer.
 	local broken, silent, cut = false, false, false
 	local hold, held = false, nil
+	-- Tern stopped the pane's program: `tern process` answers with none.
+	local stopped = false
 	local pid = 111
 	H.tern.process.run = function(argv, _opts, callback)
 		local out, status = "", 0
@@ -52,7 +54,7 @@ function Cases.run()
 			out = "@@ latest omp/19.9.0\n"
 			for i = 7, #argv do
 				if cut then break end
-				out ..= "@@ " .. argv[i] .. if silent then " \n" else ' {"foreground":{"pid":' .. pid .. ',"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
+				out ..= "@@ " .. argv[i] .. if silent then " \n" elseif stopped then ' {"foreground":null,"child":null}\n' else ' {"foreground":{"pid":' .. pid .. ',"name":"19.8.0","argv":["omp"],"cwd":"/w/app"},"child":{"pid":50,"cwd":"/w/app"}}\n'
 			end
 			if hold then
 				held = function() callback({ status = status, stdout = out, stderr = "" }, H.cx) end
@@ -151,6 +153,17 @@ function Cases.run()
 	hold, pid = false, 457
 	for _ = 1, 3 do tick() end
 	check("the routine check retries after the pane list recovers", Store.get(H.tern, "versions").panes["7"].pid == 457)
+	-- Tern hibernates the pane and wakes it. Its program and session file stay,
+	-- and no event comes: the next look at the panes must find both, not the
+	-- routine look at every process minutes later.
+	local awake = inspected
+	inspected, stopped = string.gsub(awake, '"pane":7', '"pane":7,"hibernated":true'), true
+	tick()
+	check("a pane Tern hibernated has no omp", Store.get(H.tern, "versions").panes["7"] == nil)
+	inspected, stopped, pid = awake, false, 458
+	tick()
+	local woken = Store.get(H.tern, "versions").panes["7"]
+	check("the omp of a pane that woke is found at the next look", woken ~= nil and woken.pid == 458)
 	hold, pid = true, 555
 	H.values.versions_request = H.clock
 	tick()

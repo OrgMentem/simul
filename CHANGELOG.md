@@ -1,5 +1,9 @@
 # Simul and Spheres changelog
 
+## Changes in 0.515.4
+
+- After a hibernated agent wakes, its card menu and the **Model** panel keep all their entries: **Compact context…**, **Effort** and the roles. Before, they could be missing for up to five minutes, and the **Model** panel showed only the quota rings.
+
 ## Changes in 0.515.3
 
 - On the phone, you can pull the **Context** and **Model** sheets down from anywhere on them, also from a row. Before, only the small bar at the top took the pull. A list that is long enough to scroll still scrolls.

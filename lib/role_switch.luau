@@ -127,6 +127,8 @@ export type Deps = {
 	-- record, whose answer comes through RoleSwitch.answer; nil when the
 	-- action could not go.
 	wake: (() -> string?)?,
+	-- When the omp of the session's fresh feed bound it, if it takes picks.
+	bound: (() -> number?)?,
 	-- Says why the switch ended before the role: on the agent's open card,
 	-- else in a short notice (PRODUCT.md, What to Show 9).
 	-- `toast` shows the notice too, for a line the running switch would hide.
@@ -161,10 +163,22 @@ local leaving: { [number]: { draft: any, at: number } } = {}
 -- The panes whose switch waits for its omp to come back, and what the
 -- answers to their `wake-omp` records run, by record id.
 local waking: { [number]: boolean } = {}
-local answers: { [string]: (why: string?) -> () } = {}
--- When a switch last asked Tern to wake each pane (os.time), until the list
--- shows the agent awake on a model.
+local answers: { [string]: (why: string?, woke: boolean?) -> () } = {}
+-- When a switch last asked Tern to wake each pane (epoch s), for WAKE_S +
+-- LAND_S. Each Simul block has its own list, which shows the wake in its own
+-- time (RoleSwitch.behind).
 local asked: { [number]: number } = {}
+-- The done pick after a wake, for a block whose list does not show the wake
+-- yet, once another block's list has it.
+local landed: { [number]: Ahead } = {}
+-- The wake that some block's list already showed, by pane, and the time of the
+-- first such row (`listed_at`).
+local spotted: { [number]: { woken: number, at: number } } = {}
+-- The newest omp that a list showed while a switch waits for one, as `spotted`.
+local met: { [number]: { woken: number, at: number } } = {}
+-- How old (s) a window's look at which panes sleep can be when it builds a row.
+-- A row asleep after that is a new sleep: Tern waits a minute of idle time.
+local LAG_S = 10
 
 -- Whether a switch of `pane` waits for the agent to wake (the card says so).
 function RoleSwitch.waking(pane: number): boolean
@@ -173,9 +187,17 @@ end
 
 -- When a switch asked for the wake that the list may not show yet, for
 -- `Feed.live`; nil when there is none.
+local function forget(pane: number)
+	asked[pane], landed[pane], spotted[pane], met[pane] = nil, nil, nil, nil
+end
+
+local function recent(at: number): boolean
+	return os.time() - at <= RoleSwitch.WAKE_S + RoleSwitch.LAND_S
+end
+
 function RoleSwitch.woken(pane: number): number?
 	local at = asked[pane]
-	return if at ~= nil and os.time() - at <= RoleSwitch.WAKE_S + RoleSwitch.LAND_S then at else nil
+	return if at ~= nil and recent(at) then at else nil
 end
 
 function RoleSwitch.sent(pane: number, draft: any)
@@ -209,27 +231,54 @@ local function changed(agent: any, to: Ahead): boolean
 		and not to.past[state_of(agent.current_model, agent.model_role, agent.effort_configured)]
 end
 
--- Whether a list does not show the wake asked for at `woken` yet: it has the
--- agent asleep, then awake with no model. It says nothing of a switch until then.
-function RoleSwitch.behind(agent: any, woken: number?): boolean
-	return (agent.sleep == "asleep" or agent.current_model == nil) and woken ~= nil and os.time() - woken <= RoleSwitch.WAKE_S + RoleSwitch.LAND_S
+-- Whether `agent`, as a list has it, is the one that the wake at `woken` gave:
+-- on a model, from an omp that bound the session since.
+local function shows(agent: any, woken: number): boolean
+	return agent.sleep ~= "asleep" and agent.current_model ~= nil and (agent.bound_at == nil or agent.bound_at >= woken)
 end
 
--- Ends the wakes that `agents`, a new list, show: a later sleep is another one.
-function RoleSwitch.listed(agents: { any })
-	if next(asked) == nil then return end
+-- Whether a list does not show the wake asked for at `woken` yet: it can have
+-- the agent awake from before the sleep, then asleep, then awake with no model.
+-- It says nothing of a switch until then. A sleep after that wake is another one.
+function RoleSwitch.behind(agent: any, woken: number?): boolean
+	if woken == nil or not recent(woken) or shows(agent, woken) then return false end
+	local first = spotted[agent.pane]
+	return first == nil or first.woken ~= woken or agent.listed_at == nil or agent.listed_at <= first.at + LAG_S
+end
+
+-- `woken` while `agent`'s row does not show that wake, for `Feed.live`.
+function RoleSwitch.since(agent: any, woken: number?): number?
+	return if agent ~= nil and RoleSwitch.behind(agent, woken) then woken else nil
+end
+
+-- Takes the wakes that `agents`, a block's new list, show. `at`: the time of the
+-- list, for rows of a window that does not say when it built them.
+function RoleSwitch.listed(agents: { any }, at: number)
+	for pane, woken in asked do
+		if not recent(woken) then forget(pane) end
+	end
 	for _, agent in agents do
-		if agent.sleep ~= "asleep" and agent.current_model ~= nil and not waking[agent.pane] then asked[agent.pane] = nil end
+		local pane = agent.pane
+		agent.listed_at = agent.listed_at or at
+		local woken, first = asked[pane], spotted[pane]
+		if waking[pane] and agent.bound_at ~= nil and agent.sleep ~= "asleep" and agent.current_model ~= nil
+			and (met[pane] == nil or met[pane].woken < agent.bound_at) then met[pane] = { woken = agent.bound_at, at = agent.listed_at } end
+		-- During the wait, only a row that names its omp: one without can be from
+		-- before the sleep.
+		if woken ~= nil and (not waking[pane] or agent.bound_at ~= nil) and (first == nil or first.woken ~= woken) and shows(agent, woken) then spotted[pane] = { woken = woken, at = agent.listed_at } end
 	end
 end
 
 -- The pick that `agent`, as the list has it, does not show yet. Another
 -- session in the pane has none.
 function RoleSwitch.pending(agent: any, pane: number): Ahead?
-	local to, behind = ahead[pane], RoleSwitch.behind(agent, asked[pane])
-	if to == nil or (to.session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= to.session) then return nil end
+	local to = ahead[pane] or landed[pane]
+	if to == nil then return nil end
+	local behind = RoleSwitch.behind(agent, to.woken)
+	if (ahead[pane] == nil and not behind) or (to.session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= to.session) then return nil end
 	if to.till ~= nil and not behind and (os.time() > to.till or RoleSwitch.on(agent, to)) then
 		ahead[pane] = nil
+		if to.woken ~= nil and recent(to.woken) then landed[pane] = to end
 		return nil
 	end
 	return to
@@ -241,7 +290,7 @@ end
 function RoleSwitch.shown(agent: any, pane: number): any
 	local to = RoleSwitch.pending(agent, pane)
 	if to == nil then return agent end
-	local behind = RoleSwitch.behind(agent, asked[pane])
+	local behind = RoleSwitch.behind(agent, to.woken)
 	if to.left or (not behind and changed(agent, to)) then
 		to.left = true
 		return agent
@@ -254,10 +303,11 @@ function RoleSwitch.shown(agent: any, pane: number): any
 end
 
 -- The final answer to `wake-omp` record `id`: nil, or why the pane did not wake.
-function RoleSwitch.answer(id: string, why: string?)
+-- `woke`: it slept; else it was awake.
+function RoleSwitch.answer(id: string, why: string?, woke: boolean?)
 	local done = answers[id]
 	answers[id] = nil
-	if done ~= nil then done(why) end
+	if done ~= nil then done(why, woke) end
 end
 
 -- The session's model and role as the feed shows them: a press changes it.
@@ -358,6 +408,13 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	-- The omp session the pick was for: no key goes to another one.
 	local session: string? = nil
 	local what = if deps.effort ~= nil or deps.level == true then "Level not set: " else "Role not switched: "
+	-- Wakes the pane, then goes on; once per switch. `first_awake`: the list
+	-- had the agent awake when the switch began.
+	local rouse: () -> ()
+	local roused, first_awake = false, false
+	-- When an omp that takes picks was back (deps.now).
+	local back_at: number? = nil
+	local step: () -> ()
 	local function aim(agent: any): Ahead
 		local to = goal(agent, target, deps)
 		to.woken = RoleSwitch.woken(pane)
@@ -445,6 +502,15 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		-- pass through other roles or meet a question.
 		local id, why = deps.pick(want)
 		if id == nil then
+			-- The agent can sleep while the list still shows it awake.
+			if why == nil and not roused and deps.wake ~= nil and session ~= nil and agent.state == "idle" then
+				rouse()
+				return true
+			elseif why == nil and back_at ~= nil and deps.now() - back_at <= RoleSwitch.STEP_S then
+				-- Its feed was in a moment ago.
+				deps.after(300, step)
+				return true
+			end
 			stop(what .. (why or "Simul could not reach its omp: try again"))
 			return true
 		end
@@ -458,13 +524,19 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		await(id)
 		return true
 	end
-	local function step()
+	function step()
 		if pressed + leveled == 0 and on_its_way(pane) then
 			if deps.now() - began > RoleSwitch.STEP_S then return stop(what .. "your last message is still on its way") end
 			return deps.after(100, step)
 		end
 		local agent = deps.agent()
 		if agent == nil then return stop(what .. "the agent left the list", nil, true) end
+		if back_at ~= nil and (agent.sleep == "asleep" or agent.picks ~= true) and (agent.omp_session == nil or agent.omp_session == session) then
+			-- The feed that showed it is gone (an extension reload): no key, and
+			-- what the list has is from before.
+			if deps.now() - back_at <= RoleSwitch.STEP_S then return deps.after(300, step) end
+			return stop(what .. "Simul could not reach its omp: try again")
+		end
 		if session ~= nil and agent.omp_session ~= session then
 			return stop(what .. "its session changed")
 		end
@@ -543,7 +615,98 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 		end
 		deps.after(300, wait)
 	end
-	running[pane] = {}
+	function rouse()
+		roused = true
+		-- An omp from before the wake does not count, also one of this second, and
+		-- no two wakes have the same time.
+		local held = if deps.bound ~= nil then deps.bound() else nil
+		local wanted: number = math.max(os.time(), (held or 0) + 0.0005, (asked[pane] or 0) + 0.0005)
+		local id = (deps.wake :: any)()
+		if id == nil then return stop(what .. "the agent did not wake", nil, true) end
+		waking[pane], asked[pane] = true, wanted
+		if ahead[pane] ~= nil then ahead[pane].woken = wanted end
+		local function give_up(why: string)
+			stop(what .. why)
+		end
+		local function asleep_still(why: string)
+			forget(pane)
+			give_up(why)
+		end
+		deps.after(RoleSwitch.WAKE_S * 1000, function()
+			if answers[id] ~= nil then
+				answers[id] = nil
+				asleep_still("the agent did not wake in time")
+			end
+		end)
+		local function awake(agent: any)
+			waking[pane], back_at = nil, if agent.picks == true then deps.now() else nil
+			-- It can have bound the session just before the tap, and a list can
+			-- have shown it since.
+			local bound = agent.bound_at
+			if asked[pane] ~= nil and bound ~= nil and bound < wanted then
+				asked[pane] = bound
+				if met[pane] ~= nil and met[pane].woken == bound then spotted[pane] = met[pane] end
+				if ahead[pane] ~= nil then ahead[pane].woken = bound end
+			end
+			-- The list had what the agent last ran on; a later pick shows its own.
+			local to = aim(agent)
+			running[pane].to = to.model
+			if (running[pane] :: any).next == nil then ahead[pane] = to end
+			step()
+		end
+		-- omp's extension takes a pick as soon as it runs, some seconds before the
+		-- window and the list know of the wake: its feed then ends the wait. The
+		-- list can also still show the agent awake from before the sleep.
+		local function early()
+			if answers[id] == nil then return end
+			local agent = deps.agent()
+			if agent ~= nil and agent.bound_at ~= nil and agent.bound_at >= wanted and agent.sleep ~= "asleep" and agent.omp_session == session
+				and agent.current_model ~= nil and agent.picks == true then
+				answers[id] = nil
+				return awake(agent)
+			end
+			deps.after(200, early)
+		end
+		if deps.pick ~= nil then deps.after(200, early) end
+		answers[id] = function(why: string?, woke: boolean?)
+			if why ~= nil then return asleep_still(why) end
+			if woke ~= true then
+				-- No wake for a list to show, and the omp from before counts.
+				forget(pane)
+				if ahead[pane] ~= nil then ahead[pane].woken = nil end
+			end
+			-- Whether `agent` has the facts of its feed now: after a sleep, one of
+			-- another omp than before.
+			local function back(agent: any): boolean
+				local bound = if deps.bound ~= nil then deps.bound() else nil
+				return deps.bound == nil or (bound ~= nil and bound == agent.bound_at and (woke ~= true or bound ~= held))
+			end
+			local since = deps.now()
+			local function live()
+				local agent = deps.agent()
+				if agent == nil then
+					if not lost(since) then deps.after(300, live) end
+				elseif agent.omp_session ~= nil and agent.omp_session ~= session then
+					-- You opened another session in the pane meanwhile.
+					give_up("its session changed")
+				elseif agent.sleep ~= "asleep" and agent.omp_session ~= nil and agent.current_model ~= nil
+					and (agent.picks ~= true or back(agent)) then
+					awake(agent)
+				elseif first_awake and agent.sleep ~= "asleep" and (deps.bound == nil or deps.bound() == nil)
+					and (woke ~= true or deps.now() - since > RoleSwitch.STEP_S) then
+					-- An awake omp with no feed to say its model.
+					waking[pane] = nil
+					return step()
+				elseif deps.now() - since > RoleSwitch.STEP_S then
+					give_up("the agent woke, but its omp does not report to Simul. Change it in its pane")
+				else
+					deps.after(300, live)
+				end
+			end
+			live()
+		end
+	end
+	running[pane], landed[pane] = {}, nil
 	local first = deps.agent()
 	local before = ahead[pane]
 	ahead[pane] = if first ~= nil then aim(first) else nil :: any
@@ -551,76 +714,20 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	if first ~= nil and before ~= nil and before.session == first.omp_session then ahead[pane].past = before.past end
 	running[pane].to = if first ~= nil then ahead[pane].model else nil
 	session = if first ~= nil then first.omp_session else nil
+	first_awake = first ~= nil and first.sleep ~= "asleep"
 	-- The list shows a sleep some seconds late: until then the agent has a
 	-- session and no model. The wake looks for itself, and is done at once when
-	-- the pane is awake. Tern by itself hibernates only an idle agent, and an omp
-	-- without Simul's extension never has a model.
-	local unsure = first ~= nil and first.sleep ~= "asleep" and first.state == "idle" and session ~= nil and first.current_model == nil and not (first.omp ~= nil and first.omp.bare)
-	if first == nil or deps.wake == nil or (first.sleep ~= "asleep" and not unsure) then
+	-- the pane is awake. Tern by itself hibernates only an idle agent. One that
+	-- never reported to Simul has no model when it is awake either.
+	local unsure = first_awake and first.state == "idle" and session ~= nil and first.current_model == nil
+		and not (first.omp ~= nil and first.omp.unfed)
+	if first == nil or deps.wake == nil or (first_awake and not unsure) then
 		return step()
 	end
 	if session == nil then
 		return stop("Simul does not know this agent's session yet: try again")
 	end
-	local wanted = os.time()
-	local id = deps.wake()
-	if id == nil then return stop(what .. "the agent did not wake", nil, true) end
-	waking[pane], asked[pane] = true, wanted
-	if ahead[pane] ~= nil then ahead[pane].woken = wanted end
-	local function give_up(why: string)
-		stop(what .. why)
-	end
-	deps.after(RoleSwitch.WAKE_S * 1000, function()
-		if answers[id] ~= nil then
-			answers[id] = nil
-			give_up("the agent did not wake in time")
-		end
-	end)
-	local function awake(agent: any)
-		waking[pane] = nil
-		-- The list had what the agent last ran on; a later pick shows its own.
-		local to = aim(agent)
-		running[pane].to = to.model
-		if (running[pane] :: any).next == nil then ahead[pane] = to end
-		step()
-	end
-	-- omp's extension takes a pick as soon as it runs, some seconds before the
-	-- window and the list know of the wake: its feed then ends the wait.
-	local function early()
-		if answers[id] == nil then return end
-		local agent = deps.agent()
-		if agent ~= nil and agent.sleep ~= "asleep" and agent.omp_session == session and agent.current_model ~= nil and agent.picks == true then
-			answers[id] = nil
-			return awake(agent)
-		end
-		deps.after(200, early)
-	end
-	if deps.pick ~= nil then deps.after(200, early) end
-	answers[id] = function(why: string?)
-		if why ~= nil then return give_up(why) end
-		local since = deps.now()
-		local function live()
-			local agent = deps.agent()
-			if agent == nil then
-				if not lost(since) then deps.after(300, live) end
-			elseif agent.omp_session ~= nil and agent.omp_session ~= session then
-				-- You opened another session in the pane meanwhile.
-				give_up("its session changed")
-			elseif agent.sleep ~= "asleep" and agent.omp_session ~= nil and agent.current_model ~= nil then
-				awake(agent)
-			elseif deps.now() - since > RoleSwitch.STEP_S then
-				-- It may have been awake, with no feed to say its model.
-				if unsure and agent.sleep ~= "asleep" then
-					waking[pane] = nil
-					return step()
-				end
-				give_up("the agent woke, but its omp does not report to Simul. Change it in its pane")
-			else
-				deps.after(300, live)
-			end
-		end
-		live()
-	end
+	rouse()
 end
 
 return RoleSwitch

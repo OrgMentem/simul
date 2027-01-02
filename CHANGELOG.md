@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.516.4
+
+- A role or an effort that you pick in the first seconds after an agent fell asleep wakes the agent. Before, the card said that Simul could not reach omp, and your next message went to the old model. After a sleep that you start yourself, in the first minute of idle time, the card can still say so.
+- With two Simul blocks open, a message right after such a pick waits until the block that you send from shows the agent awake. Before, it could skip the question about a cold cache.
+- For an omp that never reported to Simul, such as one that runs with `--no-extensions`, a pick goes at once again. In 0.516.2 it could wait 15 seconds.
+
 ## Changes in 0.516.3
 
 - When Simul and omp reload together, the card keeps your choices and the text you are still typing.
@@ -9,8 +15,8 @@
 
 ## Changes in 0.516.2
 
-- A role or an effort that you pick for a hibernated agent changes about 1.5 seconds after the tap. Before, it took 5 to 9 seconds: Simul waited until its own list showed the agent awake. Now it goes by omp's own report.
-- A message that you send right after the pick goes some 2 to 3 seconds after the tap, to the model that you picked.
+- A role or an effort that you pick for a hibernated agent changes sooner: about 1.5 seconds after the tap in our tests on one Mac, where it took 5 to 9 seconds before. Simul waited until its own list showed the agent awake. Now it goes by omp's own report.
+- A message that you send right after the pick goes to the model that you picked, as soon as Simul's list shows the agent awake. In those tests that was 2 to 3 seconds after the tap. It can wait longer when the cache is cold.
 - A pick in the seconds before Simul knows that an agent sleeps wakes the agent first. Before, Simul could type omp's model key into the sleeping pane, and the message after it could stay in the field.
 
 ## Changes in 0.516.1

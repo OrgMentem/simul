@@ -578,7 +578,8 @@ end
 
 -- `agent` of the list on the model, role and level of its omp's feed file now:
 -- the list has a change some seconds later. Itself when the file cannot tell.
--- Then whether the file has a compaction that omp made while idle.
+-- `bound_at` says which omp that is. Then whether the file has a compaction
+-- that omp made while idle.
 -- `woken`: when Simul asked Tern to wake the pane (epoch s). The list shows
 -- the agent asleep, or with no model, for some seconds after its omp is back.
 -- That omp counts once it bound the session since then: a file that the omp
@@ -594,7 +595,8 @@ function Feed.live(api: any, agent: any, now: number, woken: number?): (any, boo
 	if live == nil or live.model == nil then return agent, false end
 	if behind and not (live.picks and number(value.bound_at) and value.bound_at >= (woken :: number)) then return agent, false end
 	local out = table.clone(agent)
-	if behind then out.sleep, out.omp_session, out.role_overrides = nil, session, Feed.roles(value.role_overrides) end
+	if behind then out.sleep, out.omp_session = nil, session end
+	out.role_overrides, out.bound_at = Feed.roles(value.role_overrides), value.bound_at
 	out.current_model, out.model_role, out.cycle_role, out.effort_configured = live.model, live.role, live.cycle_role, live.effort
 	out.picks = if live.picks then true else nil
 	return out, live.idle_summary

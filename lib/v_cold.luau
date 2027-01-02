@@ -533,19 +533,27 @@ end
 function V.switching(api: any, ui: any, agent: any, now: number): any?
 	local RoleSwitch = require("./role_switch")
 	local to, c = RoleSwitch.pending(agent, agent.pane), Cold.compaction(agent.compaction)
-	if to == nil or to.till == nil or agent.sleep == "asleep" or (c ~= nil and c.reason == "idle") or V.choice(ui, agent) ~= nil then return to end
-	local live, idle = require("./feed").live(api, agent, now, to.woken)
+	if to == nil then
+		-- No pick stands (omp refused it), but the list does not show its wake
+		-- yet: nothing to be on, only the list to wait for.
+		local woke = { level = false, session = agent.omp_session, woken = RoleSwitch.woken(agent.pane) }
+		return if V.waking(api, ui, agent, woke, now) then woke else nil
+	end
+	if to.till == nil or agent.sleep == "asleep" or V.waking(api, ui, agent, to, now) or (c ~= nil and c.reason == "idle") or V.choice(ui, agent) ~= nil then return to end
+	local live, idle = require("./feed").live(api, agent, now, RoleSwitch.since(agent, to.woken))
 	return if RoleSwitch.on(live, to) and not idle then nil else to
 end
 
 -- Whether a message that waited for the switch `to` waits for this block's list
 -- after the switch's wake, also when another Simul block already saw the pick
--- land. The send needs the awake row, and the hold below the row's model when
--- there is an idle summary or a pick for the cold cache.
+-- land. The send needs the awake row, not one from before the sleep (which can
+-- lack the model too: its feed had ended), and the hold below the row's model
+-- when there is an idle summary or a pick for the cold cache.
 function V.waking(api: any, ui: any, agent: any, to: any, now: number): boolean
 	if not require("./role_switch").behind(agent, to.woken) then return false end
-	local _, idle = require("./feed").live(api, agent, now, to.woken)
-	return agent.sleep == "asleep" or idle or V.choice(ui, agent) ~= nil
+	-- The first awake row can lack the session too, which the choice is for.
+	local live, idle = require("./feed").live(api, agent, now, to.woken)
+	return agent.sleep == "asleep" or agent.current_model ~= nil or (agent.listed_at ~= nil and agent.listed_at <= to.woken) or idle or V.choice(ui, live) ~= nil
 end
 
 -- Called before Reply.action creates a send record. The recommender runs in

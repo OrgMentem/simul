@@ -534,7 +534,8 @@ local function read_omp(v: any): C.Omp?
 		return nil
 	end
 	return { version = str(t.version), latest = str(t.latest), outdated = outdated, restartable = bool(t.restartable), stops = str(t.stops),
-		pid = num(t.pid), session = str(t.session), bare = if t.bare == true then true else nil, no_extension = bool(t.no_extension) }
+		pid = num(t.pid), session = str(t.session), bare = if t.bare == true then true else nil,
+		unfed = if t.unfed == true then true else nil, no_extension = bool(t.no_extension) }
 end
 
 local function read_agent(v: any): C.Agent?
@@ -592,6 +593,8 @@ local function read_agent(v: any): C.Agent?
 		omp_keys = if type(t.omp_keys) == "table" then require("./omp_keys").read(t.omp_keys) else nil,
 		session_file = str(t.session_file),
 		exact_session = str(t.exact_session),
+		bound_at = num(t.bound_at),
+		listed_at = num(t.listed_at),
 		tern_file = str(t.tern_file),
 		context_tokens = num(t.context_tokens),
 		-- The model's context window from the feed (lib/wmodel.luau); lib/cold.luau

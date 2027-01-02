@@ -765,6 +765,7 @@ function WModel.build(input: Input): C.List?
 			turn_id = agent.turn_id,
 			from_read = agent.from_read,
 			omp_session = agent.omp_session,
+			listed_at = now,
 			exact_session = if agent.omp_session_file ~= nil then require("./move_panes").session_id(agent.omp_session_file) else nil,
 			forked_from = agent.forked_from,
 			guessed = agent.guessed,
@@ -862,6 +863,7 @@ function WModel.build(input: Input): C.List?
 			row.effort_configured = if type(feed.effort_configured) == "string" then feed.effort_configured else nil
 			row.omp_keys = feed.keys
 			row.picks = if feed.pane == agent.pane then feed.picks else nil
+			row.bound_at = if feed.pane == agent.pane then feed.bound_at else nil
 			row.model_key = row.current_model or row.model_key
 			if type(feed.context) == "table" and type(feed.context.tokens) == "number" then row.context_tokens = feed.context.tokens end
 			-- The window in tokens (lib/cold.luau prices by it), not the label.
@@ -997,7 +999,8 @@ function WModel.build(input: Input): C.List?
 			row.omp = { version = launch.version, latest = agent.latest, outdated = is_outdated, restartable = if can_restart then true else nil,
 				pid = launch.pid, session = if launch.file then Feed.session_id(launch.file) or launch.file else nil,
 				stops = if row.state == "idle" or agent.undrawn == true then agent.stops else nil,
-				bare = if input.bare ~= nil and input.bare(agent, facts, now) then true else nil }
+				bare = if input.bare ~= nil and input.bare(agent, facts, now) then true else nil,
+				unfed = if facts == nil or (facts.feed == nil and (facts.last == nil or (facts.last.pid ~= nil and facts.last.pid ~= launch.pid))) then true else nil }
 			if row.omp.bare then
 				no_feed = true
 				if input.no_extension ~= nil then row.omp.no_extension = input.no_extension(agent) end
@@ -1224,12 +1227,12 @@ function WModel.key(list: C.List): string
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
-		table.insert(parts, field(agent.released) .. "\1" .. field(agent.unreported) .. "\1" .. field(agent.cwd_gone))
+		table.insert(parts, field(agent.released) .. "\1" .. field(agent.bound_at) .. "\1" .. field(agent.unreported) .. "\1" .. field(agent.cwd_gone))
 		table.insert(parts, field(agent.omp_session) .. "\1" .. field(agent.guessed) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp
 		if omp ~= nil then
-			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable), field(omp.stops), field(omp.bare), field(omp.no_extension), field(omp.pid), field(omp.session) }, "\1"))
+			table.insert(parts, table.concat({ field(omp.version), field(omp.latest), field(omp.outdated), field(omp.restartable), field(omp.stops), field(omp.bare), field(omp.unfed), field(omp.no_extension), field(omp.pid), field(omp.session) }, "\1"))
 		else
 			table.insert(parts, "")
 		end

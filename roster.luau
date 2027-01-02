@@ -1894,6 +1894,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- would read as one that moved.
 	local previous_scope = roster.focus_scope
 	roster.list = list
+	require("./lib/role_switch").listed(list.agents, list.at)
 	Search.refresh(roster, Past.view(now), Layers.view(), now, true)
 	local view = Search.Focus.view(roster)
 	local before_visible = if previous_scope ~= nil and Search.Focus.same(previous_view, view)
@@ -1936,7 +1937,6 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
 	require("./lib/gone").seen(roster.absent, list)
-	require("./lib/role_switch").listed(list.agents)
 	local function gone(pane: number): boolean
 		return require("./lib/gone").is(roster.absent, list, pane, now, tern)
 	end
@@ -2479,7 +2479,7 @@ local function absorb(roster: Roster, id: string, ack: any): boolean
 		end
 		if record.act == "wake-omp" then
 			local why = if status == "done" then nil else detail or status
-			require("./lib/role_switch").answer(id, why)
+			require("./lib/role_switch").answer(id, why, detail == "woke")
 			require("./lib/cut_off").answer(ui, id, why, cut_off_deps(roster))
 		elseif record.act ~= "send" and record.act ~= "start" and record.act ~= "resume" and record.act ~= "answer" and record.act ~= "recall" and record.act ~= "edit-turn" and record.act ~= "read" then
 			if status == "refused" or status == "failed" then
@@ -6008,7 +6008,8 @@ local function do_send(roster: Roster, pane: number, prompt: string?, mode: C.Mo
 		then require("./lib/v_cold").switching(tern, ui, agent, os.time()) else nil
 	if to ~= nil then
 		if prompt ~= nil then
-			notice(roster, "Not sent: omp changes to the model you picked. Send it again in a moment")
+			notice(roster, if to.till == nil and to.model == nil and to.role == nil then "Not sent: the agent still wakes. Send it again in a moment"
+				else "Not sent: omp changes to the model you picked. Send it again in a moment")
 			return
 		end
 		-- This Send has answered the doubt above.
@@ -6260,7 +6261,7 @@ send_stopped = function(roster: Roster): boolean
 					if (to ~= nil and ViewCold.switching(tern, roster.ui, agent, now) ~= nil) or ViewCold.waking(tern, roster.ui, agent, draft.after_switch, now) then
 						draft.settle_at = tern.now() + C.TIME.feed_again_ms
 						continue
-					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now, draft.after_switch.woken), draft.after_switch) then
+					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now, RoleSwitch.since(agent, draft.after_switch.woken)), draft.after_switch) then
 						Reply.release(draft)
 						draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent is not on the model you picked", now
 						save_now(roster)
@@ -7410,7 +7411,8 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 		if pane ~= nil and role ~= nil and roles ~= nil then
 			local RoleSwitch = require("./lib/role_switch")
 			local function current(): any
-				return require("./lib/feed").live(tern, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane), os.time(), RoleSwitch.woken(pane))
+				local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane)
+				return require("./lib/feed").live(tern, agent, os.time(), RoleSwitch.since(agent, RoleSwitch.woken(pane)))
 			end
 			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
 				roster.ui.role_refused = nil
@@ -7435,6 +7437,9 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 					if agent == nil or session == nil or agent.omp_session ~= session then return nil, "its session changed" end
 					if require("./lib/folder_move").fenced(agent.cwd, pane) then return nil, "its folder is moving" end
 					return require("./lib/picks").ask(tern, pane, session, want)
+				end,
+				bound = function(): number?
+					return if session ~= nil then require("./lib/picks").bound(tern, pane, session) else nil
 				end,
 				picked = function(id: string): any
 					return require("./lib/picks").result(tern, pane, session :: string, id)

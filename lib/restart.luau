@@ -86,7 +86,8 @@ function Restart.check(api, agent, fresh, named, listed)
 	local launch, pane = agent.launch, agent.pane
 	if not fresh or not launch or not launch.file then return "unknown" end
 	if fresh.cwd ~= agent.cwd or fresh.session ~= agent.session
-		or (fresh.pid ~= nil and fresh.pid ~= launch.pid)
+		-- Tern's row has the pane's own program: the shell, for an omp started in one.
+		or (fresh.pid ~= nil and fresh.pid ~= (launch.shell or launch.pid))
 		or (agent.omp_session_file ~= nil and agent.omp_session_file ~= launch.file)
 		or ((agent.omp_session_file or fresh.omp_session_file or fresh.pid) and fresh.omp_session_file ~= launch.file) then return "changed" end
 	local now = os.time()

@@ -681,7 +681,8 @@ function T.run(api)
   live.omp_session_file=file
   check_lock(T.commands["restart-agent"],function() live.pid=99 end,"changed")
   live.pid=98
-  two.launch.shell=97
+  -- Tern's row has the process of the pane's own program: now the shell.
+  two.launch.shell,live.pid=97,97
   local feed={schema=1,writer="tern-radar-feed",session_id="s2",session_file=file,pid=98,pane=2,state="idle",
    state_since=os.time()-100,turn={working=false,started_at=50},run={started_at=50,ended_at=60,will_continue=false}}
   two.turn_started=50

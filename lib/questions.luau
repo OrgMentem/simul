@@ -81,6 +81,7 @@ end
 
 -- What the pane's own changes did to an answer that omp took.
 local function taken(ended: QuestionView.Ended): string?
+	if ended.fault ~= nil then return "Sent the card's answer only: " .. ended.fault end
 	local parts: { string } = {}
 	if #ended.pane > 0 then
 		table.insert(parts, "Sent with the pane's answer to: " .. table.concat(ended.pane, ", "))
@@ -356,7 +357,7 @@ function Questions.new(api: Api)
 
 	-- Puts the recorded questions on the cards of `list`, which roster
 	-- `roster_pane` just read: sets or removes `agent.dialog`.
-	function reader:fill(list: C.List, roster_pane: number)
+	function reader:fill(list: C.List, roster_pane: number, saved: { any }?, fields: { [string]: C.Draft }?)
 		lists[roster_pane] = { list = list, seen = api.now() }
 		if next(waiting(true)) == nil then
 			compare()
@@ -367,14 +368,36 @@ function Questions.new(api: Api)
 			if not waits(agent) then continue end
 			local pane = agent.pane
 			local before = shown[pane]
+			local previous = if before ~= nil then before.id else nil
+			-- Simul can restart while omp reloads. A saved draft also identifies
+			-- the question we showed, even before this reader's first look.
+			if previous == nil and saved ~= nil then
+				for _, draft in saved do
+					if draft.pane == pane and draft.recorded then
+						previous = draft.ask
+						break
+					end
+				end
+			end
+			-- Text still in the editor has no entry in the form's answers yet.
+			if previous == nil and fields ~= nil then
+				for _, draft in fields do
+					if draft.pane == pane and not draft.ended and draft.asked_by ~= nil then
+						previous = draft.asked_by.card
+						if previous ~= nil then break end
+					end
+				end
+			end
 			shown[pane] = nil
 			local record = owner(agent)
 			if record == nil then
 				-- The drawn dialog has another id: shown for the moment until `ps`
 				-- answers, it would end the draft that a reload just brought back.
 				local early = owner(agent, true)
-				local first = if early ~= nil and early.listening then early.questions[1] else nil
-				if first ~= nil and QuestionView.supported(first) then agent.dialog = nil end
+				if early ~= nil then
+					local first = early.questions[1]
+					if first ~= nil and (early.listening or previous == first.id) and QuestionView.supported(first) then agent.dialog = nil end
+				end
 				continue
 			end
 			-- omp shows its dialogs one after the other.
@@ -382,7 +405,7 @@ function Questions.new(api: Api)
 			-- A question outlives a reload of omp's extension, which does not listen
 			-- for a moment: the drawn dialog's other id would end the draft. `taker`
 			-- refuses an answer until it listens again.
-			if not record.listening and (q == nil or before == nil or before.id ~= q.id) then continue end
+			if not record.listening and (q == nil or previous ~= q.id) then continue end
 			if q == nil then
 				-- The window's list is up to one poll older than the record.
 				if agent.dialog ~= nil and recorded(agent.dialog, record) then agent.dialog = nil end

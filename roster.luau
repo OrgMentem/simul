@@ -3344,7 +3344,7 @@ local function look(roster: Roster): boolean
 			if roster.list == nil or key ~= roster.list_key then
 				local list = Model.read(raw)
 				if list ~= nil then
-					questions:fill(list, roster.pane)
+					questions:fill(list, roster.pane, roster.forms_saved, roster.ui.fields)
 					roster.asked_rev = questions:changed(roster.pane)
 				end
 				-- While the thumb moves, a card that would come into the needs-you

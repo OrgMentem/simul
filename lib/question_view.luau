@@ -29,7 +29,7 @@ QuestionView.MAX_BYTES = 1048576
 -- `partial`: a part of the form that this Simul does not know or cannot place,
 -- so the card would not show all of it.
 export type Question = { id: string, at: number, kind: string, title: string, pane_only: string?, [string]: any }
-export type Ended = { id: string, by: string, how: string, msg: string?, pane: { string }, replaced: { string }, at: number }
+export type Ended = { id: string, by: string, how: string, msg: string?, pane: { string }, replaced: { string }, fault: string?, at: number }
 export type Refused = { msg: string, id: string?, why: string, fields: { [number]: string }, at: number }
 export type Record = {
 	pid: number,
@@ -200,6 +200,33 @@ local function read_card(value: any): any
 	}
 end
 
+-- Spans as one line of plain text.
+local function line_of(spans: { Span }): string
+	local parts: { string } = {}
+	for _, span in spans do
+		table.insert(parts, span.text)
+	end
+	return trim((string.gsub(string.gsub(table.concat(parts), "\194\160", " "), "%s+", " ")))
+end
+
+-- omp reports pane edits by name, picks by value and notes by label, without
+-- their indexes. Keep the pane's indexed controls when these keys collide.
+local function ambiguous(fields: { any }): boolean
+	local names = {}
+	for _, field in fields do
+		if names[field.name] then return true end
+		names[field.name] = true
+		if field.kind ~= "choice" then continue end
+		local values, labels = {}, {}
+		for _, option in field.options do
+			local label = line_of(option.label)
+			if values[option.value] or labels[label] then return true end
+			values[option.value], labels[label] = true, true
+		end
+	end
+	return false
+end
+
 local function read_form(value: any, q: Question)
 	q.declinable = bool(J.get(value, "declinable"))
 	q.sections = list(J.get(value, "sections"), read_section)
@@ -218,7 +245,7 @@ local function read_form(value: any, q: Question)
 			end
 		end
 	end
-	if count < #q.fields then
+	if count < #q.fields or ambiguous(q.fields) then
 		q.partial = true
 	end
 	for _, card in q.cards do
@@ -275,6 +302,7 @@ local function read_ended(value: any): Ended
 		msg = opt_str(J.get(value, "msg")),
 		pane = opt_list(J.get(value, "pane"), str),
 		replaced = opt_list(J.get(value, "replaced"), str),
+		fault = opt_str(J.get(value, "fault")),
 		at = num(J.get(value, "at")),
 	}
 end
@@ -339,15 +367,6 @@ function QuestionView.read(json: string): Record?
 end
 
 -- Text ---------------------------------------------------------------------------
-
--- Spans as one line of plain text.
-local function line_of(spans: { Span }): string
-	local parts: { string } = {}
-	for _, span in spans do
-		table.insert(parts, span.text)
-	end
-	return trim((string.gsub(string.gsub(table.concat(parts), "\194\160", " "), "%s+", " ")))
-end
 
 local function tsp(spans: { Span }): { any }
 	local out: { any } = {}

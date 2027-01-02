@@ -159,7 +159,60 @@ const CASES: Record<string, Case> = {
 			await Bun.sleep(400);
 			const o = await outcome(send(q.id, card(q, { checks: { on: [1], set: [1] } })));
 			const [r] = await results("MIXED", 1);
-			check("a tick on the card keeps the tick made in the pane", o.ok && /"checks": \[\s*"lint",\s*"tests"\s*\]/.test(r) && o.pane?.[0] === "Checks", { pane: o.pane, r });
+			check("a tick on the card keeps the tick made in the pane", o.ok && /"checks": \[\s*"lint",\s*"tests"\s*\]/.test(r) && o.pane?.[0] === "Checks" && !o.replaced, { pane: o.pane, replaced: o.replaced, r });
+		},
+	},
+	group_clear: {
+		about: "clearing a box ticked in the pane reports the replacement",
+		async run(check) {
+			await say("CASE MIXED");
+			const q = await question("form");
+			await Bun.sleep(DIALOG_READY_MS);
+			key("\t");
+			await Bun.sleep(200);
+			key(" ");
+			await Bun.sleep(400);
+			const o = await outcome(send(q.id, card(q, { checks: { on: [], set: [0] } })));
+			const [r] = await results("MIXED", 1);
+			check("Lint is off and the receipt names Checks", o.ok && /"checks": \[\s*\]/.test(r) && Bun.deepEquals(o.replaced, ["Checks"]), { replaced: o.replaced, r });
+		},
+	},
+	group_other: {
+		about: "Other text equal to an option value is not an extra tick",
+		async run(check) {
+			const q = await paneOther();
+			const o = await outcome(send(q.id, card(q, { checks: { on: [], other: "docs", set: ["other"] } })));
+			const [r] = await results("MIXED", 1);
+			check("only docs goes and the receipt names Checks", o.ok && /"checks": \[\s*"docs"\s*\]/.test(r) && Bun.deepEquals(o.replaced, ["Checks"]), { o, r });
+		},
+	},
+	group_match: {
+		about: "a lone pane value matching the card's tick counts as one pick",
+		async run(check) {
+			const q = await paneOther();
+			const o = await outcome(send(q.id, card(q, { checks: { on: [0], set: [0] } })));
+			const [r] = await results("MIXED", 1);
+			check("Lint goes once", o.ok && /"checks": \[\s*"lint"\s*\]/.test(r) && !o.replaced && !o.pane, { o, r });
+		},
+	},
+	group_repeat: {
+		about: "a pane tick and matching Other text both survive an unrelated card tick",
+		async run(check) {
+			const q = await paneOther("lint");
+			const o = await outcome(send(q.id, card(q, { checks: { on: [1], set: [1] } })));
+			const [r] = await results("MIXED", 1);
+			check("the two lint values survive", o.ok && /"checks": \[\s*"lint",\s*"tests",\s*"lint"\s*\]/.test(r)
+				&& !o.replaced && o.pane?.[0] === "Checks", { o, r });
+		},
+	},
+	group_order: {
+		about: "Other matching an earlier checkbox stays text when the card edits Other",
+		async run(check) {
+			const q = await paneOther("tests");
+			const o = await outcome(send(q.id, card(q, { checks: { on: [], other: "docs", set: ["other"] } })));
+			const [r] = await results("MIXED", 1);
+			check("Tests stays on and docs replaces lint", o.ok && /"checks": \[\s*"tests",\s*"docs"\s*\]/.test(r)
+				&& o.replaced?.[0] === "Checks" && o.pane?.[0] === "Checks", { o, r });
 		},
 	},
 	note_only: {
@@ -999,6 +1052,18 @@ async function radio(): Promise<Question> {
 	const known = record().questions.map(q => q.id);
 	await say("CASE RADIO");
 	return question("form", known);
+}
+
+async function paneOther(tick?: "lint" | "tests"): Promise<Question> {
+	await say("CASE MIXED");
+	const q = await question("form");
+	await Bun.sleep(DIALOG_READY_MS);
+	for (const k of ["\t", tick === "lint" && " ", "\x1b[B", tick === "tests" && " ", "\x1b[B", " ", "lint"]) {
+		if (!k) continue;
+		key(k);
+		await Bun.sleep(200);
+	}
+	return q;
 }
 
 // The MIXED form with its second option picked in the pane.

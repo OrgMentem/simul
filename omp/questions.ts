@@ -83,7 +83,7 @@ function partsOf(value: unknown, own: { name: string }[]): Obj[] | null {
 // Forms -----------------------------------------------------------------------
 
 // omp's reading of a form, as far as the hub needs it (`tools/html-form`, omp 19.9.1).
-type ChoiceField = { kind: "choice"; name: string; type?: undefined; multi: boolean; other: boolean; options: { value: string; label: unknown }[] };
+type ChoiceField = { kind: "choice"; name: string; type?: undefined; multi: boolean; other: boolean; options: { value: string; label: unknown; checked: boolean }[] };
 type TextField = { kind: "text"; name: string; type: string; multiline: boolean };
 type FormField = ChoiceField | TextField;
 type FormBlock = { kind: string; field?: FormField; src?: string; alt?: string };
@@ -215,17 +215,35 @@ function readForm(html: unknown, declinable: boolean, folder: string | undefined
 					if (!field.name || value === undefined) return mine;
 					const question = questionOf(field), options = field.kind === "choice" ? field.options : [];
 					const values: unknown[] = Array.isArray(value) ? value : [value];
-					const typed = values.find(each => !options.some(option => option.value === each));
-					const theirs: Filled = { on: new Set(options.flatMap((option, k) => (values.includes(option.value) ? [k] : []))), other: typeof typed === "string" ? typed : undefined, value };
+					// omp lists ticks once each in form order, then appends Other.
+					// A repeated or out-of-order value is therefore text too.
+					const picked = new Set<number>();
+					let next = 0, typed: string | undefined;
+					for (const each of values) {
+						const k = options.findIndex((option, index) => index >= next && option.value === each);
+						if (k < 0) {
+							if (typeof each === "string") typed = each;
+							break;
+						}
+						picked.add(k);
+						next = k + 1;
+					}
+					const theirs: Filled = { on: picked, other: typed, value };
 					const turned: unknown[] | null = field.kind === "choice" && field.multi ? (Array.isArray(mine.set) ? mine.set : []) : null;
 					let state: Filled, over: boolean, keepsImages: boolean;
-					// Options with equal values cannot be told apart in the pane's data, so such a group goes as a whole.
-					if (field.kind === "choice" && turned !== null && new Set(options.map(option => option.value)).size === options.length) {
+					// omp appends Other as a plain value. If the card edits Other
+					// and the pane's values all look like picks, one could be the
+					// old text. Take the card's group rather than invent a tick.
+					const ambiguousOther = turned?.includes("other") && theirs.other === undefined && values.length > 0;
+					if (field.kind === "choice" && turned !== null && !ambiguousOther && new Set(options.map(option => option.value)).size === options.length) {
 						const other = turned.includes("other") ? mine.other : theirs.other;
 						const on = new Set(options.flatMap((_, k) => ((turned.includes(k) ? mine : theirs).on.has(k) ? [k] : [])));
 						state = { on, other, value: choiceValue(field, on, other) };
 						keepsImages = other === theirs.other;
-						over = !keepsImages && theirs.other !== undefined;
+						// A changed group contains untouched defaults too. Only report
+						// a replacement when the pane changed that particular box.
+						over = (!keepsImages && theirs.other !== undefined) || options.some((option, k) =>
+							turned.includes(k) && theirs.on.has(k) !== option.checked && on.has(k) !== theirs.on.has(k));
 					} else {
 						const whole = turned !== null ? turned.length > 0 : mine.set === true;
 						state = whole ? mine : theirs;

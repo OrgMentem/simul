@@ -641,14 +641,16 @@ do
 	agent = { pane = 942, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
 	tick()
 	check("a wake that failed sends no pick later", #wants == 0 and #notes == 1 and not RoleSwitch.busy(942))
-	start(944, { pane = 944, omp_session = "s" })
+	start(944, { pane = 944, state = "idle", omp_session = "s" })
 	check("an agent that sleeps before the list shows it wakes first, with no key", RoleSwitch.waking(944) and #sent == 0)
 	agent = { pane = 944, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
 	tick()
 	check("and then gets the pick", #wants == 1 and #sent == 0)
-	start(945, { pane = 945, omp_session = "s", omp = { bare = true } })
+	start(945, { pane = 945, state = "idle", omp_session = "s", omp = { bare = true } })
 	check("an omp without Simul's extension gets the key at once", #sent == 1 and not RoleSwitch.waking(945))
-	start(946, { pane = 946, omp_session = "s" })
+	start(947, { pane = 947, state = "working", omp_session = "s" })
+	check("a working agent does not sleep: the key goes at once", #sent == 1 and not RoleSwitch.waking(947))
+	start(946, { pane = 946, state = "idle", omp_session = "s" })
 	RoleSwitch.answer("e946", nil)
 	clock = RoleSwitch.STEP_S + 1
 	tick()

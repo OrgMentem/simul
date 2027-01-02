@@ -553,8 +553,8 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	session = if first ~= nil then first.omp_session else nil
 	-- The list shows a sleep some seconds late: until then the agent has a
 	-- session and no model. The wake looks for itself, and is done at once when
-	-- the pane is awake. Tern hibernates only an idle agent, and an omp without
-	-- Simul's extension never has a model.
+	-- the pane is awake. Tern by itself hibernates only an idle agent, and an omp
+	-- without Simul's extension never has a model.
 	local unsure = first ~= nil and first.sleep ~= "asleep" and first.state == "idle" and session ~= nil and first.current_model == nil and not (first.omp ~= nil and first.omp.bare)
 	if first == nil or deps.wake == nil or (first.sleep ~= "asleep" and not unsure) then
 		return step()

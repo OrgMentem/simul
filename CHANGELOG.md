@@ -1,5 +1,11 @@
 # Simul and Spheres changelog
 
+## Changes in 0.516.2
+
+- A role or an effort that you pick for a hibernated agent changes about 1.5 seconds after the tap. Before, it took 5 to 9 seconds: Simul waited until its own list showed the agent awake. Now it goes by omp's own report.
+- A message that you send right after the pick goes some 2 to 3 seconds after the tap, to the model that you picked.
+- A pick in the seconds before Simul knows that an agent sleeps wakes the agent first. Before, Simul could type omp's model key into the sleeping pane, and the message after it could stay in the field.
+
 ## Changes in 0.516.1
 
 This version fixes places where Simul used an old or a missing fact after an agent slept, woke or changed:

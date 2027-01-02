@@ -1207,6 +1207,30 @@ do
 		and bad.effort == nil)
 end
 
+-- The omp that came back after a wake, before the list shows it.
+do
+	local value: any
+	local api: any = { getenv = function() return nil end, fs = { read = function() return "{}" end }, json = { decode = function() return value end } }
+	local function read(row: any, woken: number?, change: { [string]: any }?): any
+		value = sample()
+		value.model, value.model_role, value.effort_configured, value.pane, value.picks, value.bound_at = "a/new", "slow", "high", 7, {}, 995
+		for k, v in change or {} do value[k] = v end
+		return (Feed.live(api, row, NOW, woken))
+	end
+	local asleep = { pane = 7, omp_session = "alpha", sleep = "asleep", current_model = "a/old", model_role = "default" }
+	local out = read(asleep, 994)
+	check("live: an omp that bound the session after the wake is awake", out.sleep == nil and out.current_model == "a/new" and out.model_role == "slow" and out.picks == true and asleep.sleep == "asleep")
+	check("live: a file from before the wake is not", read(asleep, 996) == asleep)
+	check("live: nor is one with no wake asked for", read(asleep, nil) == asleep)
+	check("live: nor an omp that takes no picks", read(asleep, 994, { picks = false }) == asleep)
+	check("live: nor one in another pane", read(asleep, 994, { pane = 8 }) == asleep)
+	check("live: nor one of an unknown age", read(asleep, 994, { bound_at = false }) == asleep)
+	local bare = { pane = 7, exact_session = "alpha" }
+	out = read(bare, 994, { role_overrides = { slow = "a/new:high" } })
+	check("live: an awake row with no feed yet takes it too", out.current_model == "a/new" and out.omp_session == "alpha" and out.role_overrides.slow == "a/new:high")
+	check("live: but not with no wake asked for", read(bare, nil) == bare)
+end
+
 -- omp's side-question runs (FEED.md §4.13): the same return rules.
 do
 	local value = sample()

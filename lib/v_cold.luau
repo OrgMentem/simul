@@ -533,9 +533,9 @@ end
 function V.switching(api: any, ui: any, agent: any, now: number): any?
 	local RoleSwitch = require("./role_switch")
 	local to, c = RoleSwitch.pending(agent, agent.pane), Cold.compaction(agent.compaction)
-	if to == nil or to.till == nil or agent.sleep == "asleep" or (c ~= nil and c.reason == "idle") or V.choice(ui, agent) ~= nil then return to end
-	local live, idle = require("./feed").live(api, agent, now)
-	return if RoleSwitch.on(live, to) and not idle then nil else to
+	if to == nil or to.till == nil or (c ~= nil and c.reason == "idle") or V.choice(ui, agent) ~= nil then return to end
+	local live, idle = require("./feed").live(api, agent, now, RoleSwitch.woken(agent.pane))
+	return if live.sleep ~= "asleep" and RoleSwitch.on(live, to) and not idle then nil else to
 end
 
 -- Called before Reply.action creates a send record. The recommender runs in

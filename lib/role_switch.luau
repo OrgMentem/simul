@@ -142,8 +142,9 @@ export type Deps = {
 -- `till`: the switch is done, and the list has until then (os.time) to show it.
 -- `past`: what the list can still show until then, once omp's extension took
 -- the pick: anything else is a change you made after it. `left`: the card
--- showed such a change, so it draws the pick no more.
-export type Ahead = { model: string?, role: string?, effort: string?, configured: string?, level: boolean, session: string?, till: number?, past: { [string]: boolean }?, left: boolean? }
+-- showed such a change, so it draws the pick no more. `overrides`: the
+-- session's `role_overrides`, which the list lacks right after a wake.
+export type Ahead = { model: string?, role: string?, effort: string?, configured: string?, level: boolean, session: string?, till: number?, past: { [string]: boolean }?, left: boolean?, overrides: { [string]: string }? }
 
 -- The switch on its way in each pane, with the pick that runs after it.
 -- `to`: the model that the switch itself goes to.
@@ -159,10 +160,19 @@ local leaving: { [number]: { draft: any, at: number } } = {}
 -- answers to their `wake-omp` records run, by record id.
 local waking: { [number]: boolean } = {}
 local answers: { [string]: (why: string?) -> () } = {}
+-- When a switch last asked Tern to wake each pane (os.time).
+local asked: { [number]: number } = {}
 
 -- Whether a switch of `pane` waits for the agent to wake (the card says so).
 function RoleSwitch.waking(pane: number): boolean
 	return waking[pane] == true
+end
+
+-- When a switch asked for the wake that the list may not show yet, for
+-- `Feed.live`; nil when there is none.
+function RoleSwitch.woken(pane: number): number?
+	local at = asked[pane]
+	return if at ~= nil and os.time() - at <= RoleSwitch.WAKE_S + RoleSwitch.LAND_S then at else nil
 end
 
 function RoleSwitch.sent(pane: number, draft: any)
@@ -196,12 +206,18 @@ local function changed(agent: any, to: Ahead): boolean
 		and not to.past[state_of(agent.current_model, agent.model_role, agent.effort_configured)]
 end
 
+-- The list shows a wake late, and then the model before the role: until it
+-- has both, it says nothing of the switch `to` after the wake.
+local function behind(agent: any, to: Ahead, pane: number): boolean
+	return (agent.sleep == "asleep" or (to.role ~= nil and agent.model_role == nil)) and RoleSwitch.woken(pane) ~= nil
+end
+
 -- The pick that `agent`, as the list has it, does not show yet. Another
 -- session in the pane has none.
 function RoleSwitch.pending(agent: any, pane: number): Ahead?
 	local to = ahead[pane]
 	if to == nil or (to.session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= to.session) then return nil end
-	if to.till ~= nil and (os.time() > to.till or RoleSwitch.on(agent, to)) then
+	if to.till ~= nil and not behind(agent, to, pane) and (os.time() > to.till or RoleSwitch.on(agent, to)) then
 		ahead[pane] = nil
 		return nil
 	end
@@ -214,13 +230,14 @@ end
 function RoleSwitch.shown(agent: any, pane: number): any
 	local to = RoleSwitch.pending(agent, pane)
 	if to == nil then return agent end
-	if to.left or changed(agent, to) then
+	if to.left or (not behind(agent, to, pane) and changed(agent, to)) then
 		to.left = true
 		return agent
 	end
 	local out = table.clone(agent)
 	out.current_model, out.model_role, out.cycle_role = to.model or agent.current_model, to.role or agent.model_role, nil
 	out.effort, out.effort_configured = to.effort, to.configured
+	out.role_overrides = agent.role_overrides or to.overrides
 	return out
 end
 
@@ -267,7 +284,7 @@ end
 -- Where a pick of `target` (Deps) leaves `agent`.
 local function goal(agent: any, target: string, deps: Deps): Ahead
 	local to: Ahead = { model = agent.current_model, role = agent.model_role, effort = agent.effort, configured = agent.effort_configured,
-		level = deps.effort ~= nil or deps.level == true, session = agent.omp_session }
+		level = deps.effort ~= nil or deps.level == true, session = agent.omp_session, overrides = agent.role_overrides }
 	local level = deps.effort
 	if level == nil then
 		local roles = ModelRole.session_roles(deps.roles, agent.role_overrides) :: { [string]: string }
@@ -522,9 +539,10 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	if session == nil then
 		return stop("Simul does not know this agent's session yet: try again")
 	end
+	local wanted = os.time()
 	local id = deps.wake()
 	if id == nil then return stop(what .. "the agent did not wake", nil, true) end
-	waking[pane] = true
+	waking[pane], asked[pane] = true, wanted
 	local function give_up(why: string)
 		stop(what .. why)
 	end
@@ -534,6 +552,26 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 			give_up("the agent did not wake in time")
 		end
 	end)
+	local function awake(agent: any)
+		waking[pane] = nil
+		-- The list had what the agent last ran on; a later pick shows its own.
+		local to = goal(agent, target, deps)
+		running[pane].to = to.model
+		if (running[pane] :: any).next == nil then ahead[pane] = to end
+		step()
+	end
+	-- omp's extension takes a pick as soon as it runs, some seconds before the
+	-- window and the list know of the wake: its feed then ends the wait.
+	local function early()
+		if answers[id] == nil then return end
+		local agent = deps.agent()
+		if agent ~= nil and agent.sleep ~= "asleep" and agent.omp_session == session and agent.current_model ~= nil and agent.picks == true then
+			answers[id] = nil
+			return awake(agent)
+		end
+		deps.after(200, early)
+	end
+	if deps.pick ~= nil then deps.after(200, early) end
 	answers[id] = function(why: string?)
 		if why ~= nil then return give_up(why) end
 		local since = deps.now()
@@ -545,12 +583,7 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 				-- You opened another session in the pane meanwhile.
 				give_up("its session changed")
 			elseif agent.sleep ~= "asleep" and agent.omp_session ~= nil and agent.current_model ~= nil then
-				waking[pane] = nil
-				-- The list had what the agent last ran on; a later pick shows its own.
-				local to = goal(agent, target, deps)
-				running[pane].to = to.model
-				if (running[pane] :: any).next == nil then ahead[pane] = to end
-				step()
+				awake(agent)
 			elseif deps.now() - since > RoleSwitch.STEP_S then
 				give_up("the agent woke, but its omp does not report to Simul. Change it in its pane")
 			else

@@ -257,6 +257,30 @@ function Cases.run(R)
 	check("a pasted shell command does not go to it, nor wait", count(r, "send") == 0 and draft(r).after_switch == nil and string.find(r.ui.notice.text, "Not sent", 1, true) ~= nil, r.ui.notice.text)
 	woken("failed", "closed")
 
+	-- omp is back before the window's answer and the list: the pick and the
+	-- message both go by its feed.
+	H.files[FEED], H.tern.json.decode = "{}", function() return live end
+	live.model, live.model_role, live.pid, live.picks, live.compaction, live.bound_at, live.updated_at = OPUS, "slow", 42, {}, nil, os.time() - 60, os.time()
+	r = start()
+	R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+	R.perform(r, "role-switch", PANE .. ":default")
+	send(r)
+	later(200)
+	check("a feed from before the sleep starts nothing", asked() == nil and count(r, "send") == 0)
+	live.bound_at = os.time() + 1
+	later(200)
+	id, path = asked()
+	check("a pick goes as soon as omp reports after the wake, with no key", id ~= nil and count(r, "model-cycle") == 0 and count(r, "send") == 0)
+	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
+	later(300)
+	check("and the message with it, while the list still shows the sleep", count(r, "send") == 1, count(r, "send"))
+	woken("done")
+	later(300)
+	check("the window's late answer sends neither again", count(r, "send") == 1 and count(r, "model-cycle") == 0)
+	check("a list that shows the wake ends the pick", RoleSwitch.pending(Model.by_pane(list(SONNET, "default").agents, PANE), PANE) == nil)
+	H.files[path], H.files[FEED], H.tern.json.decode = nil, nil, decode
+	live.pid, live.picks, live.bound_at = nil, nil, nil
+
 	-- A pick right after a message: the window would type the key first.
 	r = start()
 	send(r)

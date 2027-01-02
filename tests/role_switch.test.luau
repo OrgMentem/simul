@@ -582,4 +582,66 @@ do
 	check("a list without the pane while it wakes leaves the change going", #sent == 1, tostring(#sent))
 end
 
+-- omp's own feed shows the wake before the window's answer and the list do.
+do
+	local agent: any
+	local sent, notes, wants, queue, result = {}, {}, {}, {}, nil :: any
+	local function start(pane: number)
+		agent = { pane = pane, sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true, role_overrides = { slow = GLM } }
+		sent, notes, wants, queue, result = {}, {}, {}, {}, nil
+		RoleSwitch.start(pane, "low", {
+			roles = user, keys = keys, effort = "low", agent = function() return agent end,
+			press = function(chord: string) table.insert(sent, chord); return true end,
+			pick = function(want: any) table.insert(wants, want); return "p" end, picked = function() return result end,
+			wake = function() return "e" .. pane end, refuse = function(text: string) table.insert(notes, text) end,
+			now = function() return 0 end, after = function(ms: number, fn: () -> ()) if ms <= 1000 then table.insert(queue, fn) end end,
+		} :: any)
+	end
+	local function tick()
+		local due = queue
+		queue = {}
+		for _, fn in due do fn() end
+	end
+	check("no wake is asked for at first", RoleSwitch.woken(940) == nil)
+	start(940)
+	tick()
+	check("a pick waits while the agent sleeps", #wants == 0 and RoleSwitch.waking(940) and RoleSwitch.woken(940) ~= nil)
+	local asleep = agent
+	agent = { pane = 940, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true, role_overrides = { slow = GLM } }
+	tick()
+	check("and goes as soon as omp is back, before the window's answer", #wants == 1 and not RoleSwitch.waking(940))
+	RoleSwitch.answer("e940", "the agent did not wake")
+	check("that answer then changes nothing", #wants == 1 and #notes == 0 and RoleSwitch.busy(940))
+	result = { model = OPUS, role = "default", effort = "low" }
+	tick()
+	check("it ends on omp's word", not RoleSwitch.busy(940) and #notes == 0 and #sent == 0)
+	check("a list that still shows the sleep keeps the pick", RoleSwitch.shown(asleep, 940).effort_configured == "low")
+	local clock = os.time
+	;(RoleSwitch.pending(asleep, 940) :: any).till = clock() - 1
+	check("also when it takes longer than a list of an awake agent", RoleSwitch.pending(asleep, 940) ~= nil)
+	local partial = { pane = 940, omp_session = "s" }
+	local drawn = RoleSwitch.shown(partial, 940)
+	check("the first list after it lacks the model, the role and the session's own roles", drawn.current_model == OPUS and drawn.model_role == "default" and drawn.role_overrides.slow == GLM)
+	check("one with them ends the pick", RoleSwitch.pending(agent, 940) == nil and RoleSwitch.shown(partial, 940) == partial)
+
+	start(941)
+	agent = { pane = 941, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s" }
+	tick()
+	check("an omp that takes no picks waits for the window's answer", #wants == 0 and #sent == 0 and RoleSwitch.waking(941))
+	RoleSwitch.answer("e941", nil)
+	tick()
+	check("and then gets the keys", #sent == 1 and #wants == 0)
+
+	start(942)
+	RoleSwitch.answer("e942", "Session file was moved")
+	agent = { pane = 942, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
+	tick()
+	check("a wake that failed sends no pick later", #wants == 0 and #notes == 1 and not RoleSwitch.busy(942))
+	start(943)
+	agent = { pane = 943, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "other", picks = true }
+	tick()
+	check("nor does another session in the pane get it", #wants == 0)
+	RoleSwitch.answer("e943", "closed")
+end
+
 T.done()

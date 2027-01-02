@@ -290,7 +290,8 @@ function Cases.run(R)
 	live.compaction = nil
 	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
 	check("else it goes then, once", count(r, "send") == 1, count(r, "send"))
-	check("a list that shows the model ends the pick", RoleSwitch.pending(Model.by_pane(list(SONNET, "default").agents, PANE), PANE) == nil and RoleSwitch.woken(PANE) == nil)
+	R.adopt(r, list(SONNET, "default"), os.time())
+	check("a list that shows the model ends the pick and its wake", RoleSwitch.pending(Model.by_pane(r.list.agents, PANE), PANE) == nil and RoleSwitch.woken(PANE) == nil)
 	H.files[path], live.model, live.model_role, live.picks = nil, OPUS, "slow", {}
 
 	-- Another Simul block sees the pick land first.
@@ -302,10 +303,14 @@ function Cases.run(R)
 	id, path = asked()
 	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
 	later(300)
+	RoleSwitch.listed(list(SONNET, "default").agents)
 	RoleSwitch.pending(Model.by_pane(list(SONNET, "default").agents, PANE), PANE)
 	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
-	check("a block whose list still shows the sleep does not send by the other's", count(r, "send") == 0)
+	check("a block whose list still shows the sleep keeps the message waiting", count(r, "send") == 0 and draft(r).after_switch ~= nil)
 	woken("done")
+	R.adopt(r, bare(list(SONNET, "default")), os.time())
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("until its own list shows the wake", count(r, "send") == 1, count(r, "send"))
 	H.files[path], H.files[FEED], H.tern.json.decode = nil, nil, decode
 	live.pid, live.picks, live.bound_at = nil, nil, nil
 

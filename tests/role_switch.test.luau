@@ -585,16 +585,16 @@ end
 -- omp's own feed shows the wake before the window's answer and the list do.
 do
 	local agent: any
-	local sent, notes, wants, queue, result = {}, {}, {}, {}, nil :: any
+	local sent, notes, wants, queue, result, clock = {}, {}, {}, {}, nil :: any, 0
 	local function start(pane: number, row: any?)
 		agent = row or { pane = pane, sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true, role_overrides = { slow = GLM } }
-		sent, notes, wants, queue, result = {}, {}, {}, {}, nil
+		sent, notes, wants, queue, result, clock = {}, {}, {}, {}, nil, 0
 		RoleSwitch.start(pane, "low", {
 			roles = user, keys = keys, effort = "low", agent = function() return agent end,
 			press = function(chord: string) table.insert(sent, chord); return true end,
 			pick = function(want: any) table.insert(wants, want); return "p" end, picked = function() return result end,
 			wake = function() return "e" .. pane end, refuse = function(text: string) table.insert(notes, text) end,
-			now = function() return 0 end, after = function(ms: number, fn: () -> ()) if ms <= 1000 then table.insert(queue, fn) end end,
+			now = function() return clock end, after = function(ms: number, fn: () -> ()) if ms <= 1000 then table.insert(queue, fn) end end,
 		} :: any)
 	end
 	local function tick()
@@ -616,14 +616,17 @@ do
 	tick()
 	check("it ends on omp's word", not RoleSwitch.busy(940) and #notes == 0 and #sent == 0)
 	check("a list that still shows the sleep keeps the pick", RoleSwitch.shown(asleep, 940).effort_configured == "low")
-	local clock = os.time
-	;(RoleSwitch.pending(asleep, 940) :: any).till = clock() - 1
+	;(RoleSwitch.pending(asleep, 940) :: any).till = os.time() - 1
 	check("also when it takes longer than a list of an awake agent", RoleSwitch.pending(asleep, 940) ~= nil)
 	local partial = { pane = 940, omp_session = "s" }
 	local drawn = RoleSwitch.shown(partial, 940)
 	check("the first list after it lacks the model, the role and the session's own roles", drawn.current_model == OPUS and drawn.model_role == "default" and drawn.role_overrides.slow == GLM)
-	check("one with them ends the pick", RoleSwitch.pending(agent, 940) == nil and RoleSwitch.shown(partial, 940) == partial)
-	check("and the wake: a later sleep is another one", RoleSwitch.woken(940) == nil)
+	asleep.role_overrides = { slow = OPUS }
+	check("the card takes the roles that omp woke with", RoleSwitch.shown(asleep, 940).role_overrides.slow == GLM)
+	RoleSwitch.listed({ asleep, partial })
+	check("neither list ends the wake", RoleSwitch.woken(940) ~= nil)
+	RoleSwitch.listed({ agent })
+	check("one with a model does: a later sleep is another one", RoleSwitch.woken(940) == nil and RoleSwitch.pending(asleep, 940) == nil)
 
 	start(941)
 	agent = { pane = 941, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s" }
@@ -643,6 +646,13 @@ do
 	agent = { pane = 944, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
 	tick()
 	check("and then gets the pick", #wants == 1 and #sent == 0)
+	start(945, { pane = 945, omp_session = "s", omp = { bare = true } })
+	check("an omp without Simul's extension gets the key at once", #sent == 1 and not RoleSwitch.waking(945))
+	start(946, { pane = 946, omp_session = "s" })
+	RoleSwitch.answer("e946", nil)
+	clock = RoleSwitch.STEP_S + 1
+	tick()
+	check("one that was awake, with no feed, gets it after the wait", #sent == 1 and #notes == 0 and not RoleSwitch.waking(946), notes[1])
 	start(943)
 	agent = { pane = 943, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "other", picks = true }
 	tick()

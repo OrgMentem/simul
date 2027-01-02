@@ -33,9 +33,15 @@ local function taker(api: any, session: string, pane: number, now: number): any?
 		and Feed.live_facts(value, session, now, pane) ~= nil then value else nil
 end
 
+-- When the omp of `session` in pane `pane` bound it, if it takes picks now.
+function Picks.bound(api: any, pane: number, session: string): number?
+	local value = taker(api, session, pane, os.time())
+	return if value ~= nil and type(value.bound_at) == "number" then value.bound_at else nil
+end
+
 -- Asks the omp of `session` in pane `pane` for `want`. The pick's id; nil when
--- that omp takes none.
-function Picks.ask(api: any, pane: number, session: string, want: Want): string?
+-- that omp takes none, and why when the request could not be written.
+function Picks.ask(api: any, pane: number, session: string, want: Want): (string?, string?)
 	local now = os.time()
 	local value = taker(api, session, pane, now)
 	if value == nil then return nil end
@@ -45,7 +51,7 @@ function Picks.ask(api: any, pane: number, session: string, want: Want): string?
 	local wrote, written = pcall(api.fs.write, string.format("%s/picks/%d/%015d-%06d-%s.json", Feed.dir(api), value.pid, now * 1000, count, id), api.json.encode({
 		schema = 1, id = id, session = session, role = want.role, effort = want.effort, from_model = want.from_model, from_role = want.from_role, at = now, ["until"] = now + Picks.UNTIL_S,
 	}))
-	if not wrote then return nil end
+	if not wrote then return nil, "Simul could not write its request" end
 	-- Tern writes off-thread, and a failure comes later.
 	if written ~= nil then
 		written:next(function(_, err: any)

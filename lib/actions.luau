@@ -2500,7 +2500,7 @@ local function act(cx: any, record: C.Action, ctx: Ctx, acks: { [string]: C.Ack 
 		local agent = Model.by_pane(ctx.agents, pane)
 		if record.identity ~= nil then ok, reason = Actions.identity_ok(agent, record.identity) end
 		if ok and agent.sleep == "asleep" then ok, reason = false, "it waited too long" end
-		return make_ack(ctx, if ok then "done" else "refused", if ok then nil else reason)
+		return make_ack(ctx, if ok then "done" else "refused", if not ok then reason elseif record.payload ~= nil and record.payload.woke == true then "woke" else nil)
 	elseif kind == "undo-rewind" then
 		return act_undo_rewind(cx, record, ctx)
 	elseif kind == "text" then
@@ -2703,6 +2703,11 @@ local function act_awake(cx: any, record: C.Action, ctx: Ctx, run: (record: C.Ac
 		return nil
 	end
 	wakes[record.id] = nil
+	-- Its omp did not run before, so the wake gave the pane another one.
+	if record.act == "wake-omp" and held.state.awake ~= true and held.state.omp == nil then
+		record = table.clone(record)
+		record.payload = { woke = true }
+	end
 	if status ~= "ready" then
 		return make_ack(ctx, if record.act == "send" then "not_sent" else "refused", why)
 	end

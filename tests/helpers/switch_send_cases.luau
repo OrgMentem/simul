@@ -281,36 +281,155 @@ function Cases.run(R)
 	local function bare(l)
 		local a = Model.by_pane(l.agents, PANE)
 		a.current_model, a.model_role, a.effort_configured = nil, nil, nil
+		l.at = os.time() + 2
 		return l
 	end
+	local before = bare(list(SONNET, "default"))
+	before.at = os.time() - 1
+	R.adopt(r, before, os.time())
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("such a list from before the wake does not count", count(r, "send") == 0 and draft(r).after_switch ~= nil)
 	live.compaction = { reason = "idle" }
 	R.adopt(r, bare(list(SONNET, "default")), os.time())
 	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
 	check("with an idle summary also for one with the model", count(r, "send") == 0 and draft(r).after_switch ~= nil)
 	live.compaction = nil
+	-- A way picked for the cold cache is for a session, which the first awake
+	-- row can lack.
+	local ViewCold = require("../../lib/v_cold")
+	local cold = list(OPUS, "slow")
+	do
+		local a = Model.by_pane(cold.agents, PANE)
+		a.cache, a.bound_at = { deadline = os.time() - 10, ttl = 3600, tone = "cold" }, os.time() - 60
+		a.context_tokens, a.context_window = 40000, 200000
+	end
+	R.adopt(r, cold, os.time())
+	local function pick_way(way) ViewCold.act(r, "cold-pick", PANE .. ":" .. way, function() end) end
+	pick_way("shake")
+	local row = Model.by_pane(cold.agents, PANE)
+	check("a way is picked for the cold cache", ViewCold.choice(r.ui, row) == "shake")
+	local unnamed = bare(list(SONNET, "default"))
+	Model.by_pane(unnamed.agents, PANE).omp_session = nil
+	R.adopt(r, unnamed, os.time())
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("the message waits with it for a row with the model", count(r, "send") == 0 and ViewCold.choice(r.ui, row) == "shake" and draft(r).after_switch ~= nil)
+	R.adopt(r, cold, os.time())
+	pick_way("default")
+	R.adopt(r, bare(list(SONNET, "default")), os.time())
 	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
 	check("else it goes then, once", count(r, "send") == 1, count(r, "send"))
 	R.adopt(r, list(SONNET, "default"), os.time())
-	check("a list that shows the model ends the pick and its wake", RoleSwitch.pending(Model.by_pane(r.list.agents, PANE), PANE) == nil and RoleSwitch.woken(PANE) == nil)
+	check("a list that shows the model ends the pick and its wake", RoleSwitch.pending(Model.by_pane(r.list.agents, PANE), PANE) == nil)
+	local again = asleep(list(SONNET, "default"))
+	again.at = os.time() + 30
+	R.adopt(r, again, os.time())
+	check("a later sleep is another one", RoleSwitch.pending(Model.by_pane(r.list.agents, PANE), PANE) == nil)
+	-- A block opened since has seen no wake.
+	r = start()
+	R.adopt(r, again, os.time())
+	send(r)
+	check("and a message to it goes at once: Tern wakes it", count(r, "send") == 1, count(r, "send"))
 	H.files[path], live.model, live.model_role, live.picks = nil, OPUS, "slow", {}
 
 	-- Another Simul block sees the pick land first.
 	r = start()
 	R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+	live.bound_at = os.time() - 60
 	R.perform(r, "role-switch", PANE .. ":default")
 	send(r)
+	live.bound_at = os.time() + 1
 	later(200)
 	id, path = asked()
 	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
 	later(300)
-	RoleSwitch.listed(list(SONNET, "default").agents)
-	RoleSwitch.pending(Model.by_pane(list(SONNET, "default").agents, PANE), PANE)
+	local function other_block()
+		local seen = list(SONNET, "default").agents
+		RoleSwitch.listed(seen, os.time())
+		RoleSwitch.pending(Model.by_pane(seen, PANE), PANE)
+	end
+	other_block()
 	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
 	check("a block whose list still shows the sleep keeps the message waiting", count(r, "send") == 0 and draft(r).after_switch ~= nil)
 	woken("done")
 	R.adopt(r, bare(list(SONNET, "default")), os.time())
 	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
 	check("until its own list shows the wake", count(r, "send") == 1, count(r, "send"))
+
+	-- A second pick from a block that still shows the sleep.
+	H.files[path], live.model, live.model_role, live.picks, live.bound_at = nil, OPUS, "slow", {}, os.time() - 60
+	r = start()
+	R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+	R.perform(r, "role-switch", PANE .. ":default")
+	live.bound_at = os.time() + 1
+	later(200)
+	id, path = asked()
+	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
+	later(300)
+	other_block()
+	H.files[path] = nil
+	R.perform(r, "role-switch", PANE .. ":slow")
+	id, path = asked()
+	check("a second pick goes to the awake omp, with no second wake", id ~= nil and count(r, "wake-omp") == 1 and count(r, "model-cycle") == 0, count(r, "wake-omp"))
+	live.model, live.model_role, live.picks = OPUS, "slow", { { id = id, at = os.time(), model = OPUS, model_role = "slow", effort_configured = "max" } }
+	later(300)
+
+	-- The same, with the message sent only after the other block saw it; then
+	-- with a pick that omp refused. The send asks about the cold cache by the
+	-- row, and a sleeping one says nothing of it.
+	for _, refused in { false, true } do
+		H.files[path], live.model, live.model_role, live.picks = nil, OPUS, "slow", {}
+		r = start()
+		R.adopt(r, asleep(list(OPUS, "slow")), os.time())
+		live.bound_at = os.time() - 60
+		R.perform(r, "role-switch", PANE .. ":default")
+		live.bound_at = os.time() + 1
+		later(200)
+		id, path = asked()
+		live.picks = { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max", error = if refused then "no" else nil } }
+		if not refused then live.model, live.model_role = SONNET, "default" end
+		later(300)
+		if not refused then other_block() end
+		send(r)
+		local case = if refused then " after a refused pick" else " after another block saw the wake"
+		check("a message waits for the block's own list" .. case, count(r, "send") == 0 and draft(r).after_switch ~= nil)
+		R.adopt(r, if refused then list(OPUS, "slow") else list(SONNET, "default"), os.time())
+		for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+		check("and then goes, once" .. case, count(r, "send") == 1, count(r, "send"))
+	end
+	-- The list still shows the agent awake from before the sleep, and the new
+	-- omp has an idle summary that this list does not know.
+	H.files[path], live.model, live.model_role, live.picks = nil, OPUS, "slow", {}
+	local function row(model, role, bound, state)
+		local l = list(model, role, state or "idle")
+		local a = Model.by_pane(l.agents, PANE)
+		a.picks, a.bound_at = true, bound
+		return l
+	end
+	local old = os.time() - 60
+	r = start()
+	R.adopt(r, row(OPUS, "slow", old), os.time())
+	H.files[FEED] = nil
+	R.perform(r, "role-switch", PANE .. ":default")
+	check("a pick that finds no omp behind an awake row wakes the pane", count(r, "wake-omp") == 1 and count(r, "model-cycle") == 0)
+	H.files[FEED], live.bound_at, live.compaction = "{}", os.time() + 1, { reason = "idle" }
+	later(200)
+	id, path = asked()
+	check("and goes to the new omp", id ~= nil)
+	live.model, live.model_role, live.picks = SONNET, "default", { { id = id, at = os.time(), model = SONNET, model_role = "default", effort_configured = "max" } }
+	later(300)
+	local theirs = row(SONNET, "default", live.bound_at).agents
+	RoleSwitch.listed(theirs, os.time())
+	RoleSwitch.pending(Model.by_pane(theirs, PANE), PANE)
+	R.adopt(r, row(OPUS, "slow", old), os.time())
+	send(r)
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("the message waits for a row of the new omp, which knows the summary", count(r, "send") == 0 and draft(r).after_switch ~= nil)
+	live.compaction = nil
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("also with no summary: the window would refuse the old state", count(r, "send") == 0 and draft(r).after_switch ~= nil)
+	R.adopt(r, row(SONNET, "default", live.bound_at), os.time())
+	for _ = 1, 3 do H.clock += 1100; R.stopped(r) end
+	check("then it goes, once, after a stale row", count(r, "send") == 1, count(r, "send"))
 	H.files[path], H.files[FEED], H.tern.json.decode = nil, nil, decode
 	live.pid, live.picks, live.bound_at = nil, nil, nil
 

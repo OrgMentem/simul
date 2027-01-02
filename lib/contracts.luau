@@ -1311,9 +1311,10 @@ export type Crew = { root: number, members: { number }, edges: { Edge }, lane: L
 
 -- `stops`: what a restart stops in an idle or undrawn agent (Feed.stops).
 -- `bare`: it runs without Simul's extension (lib/bare_omp.luau).
+-- `unfed`: this process wrote no feed that Simul knows, live or ended.
 -- `no_extension`: this bare omp's profile lacks or disables the extension;
 -- false means it can load it, nil means the window cannot tell yet.
-export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean?, stops: string?, bare: boolean?, no_extension: boolean?, pid: number?, session: string? }
+export type Omp = { version: string?, latest: string?, outdated: boolean, restartable: boolean?, stops: string?, bare: boolean?, unfed: boolean?, no_extension: boolean?, pid: number?, session: string? }
 
 -- What the block saw; the window checks it again right before an action.
 export type CloseReview = {
@@ -1542,6 +1543,8 @@ export type Agent = {
 	remote: Remote?,
 	-- Tern hibernated this pane (not Simul's Snooze).
 	sleep: "asleep"?,
+	bound_at: number?, -- when the omp of its live feed bound the session
+	listed_at: number?, -- when its own window built this row; a merged or held list is newer
 	-- A restart cut its work off, and it sleeps: omp goes on with it once the
 	-- pane wakes (lib/cut_off.luau).
 	cut_off: CutOff?,

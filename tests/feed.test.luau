@@ -1229,6 +1229,8 @@ do
 	out = read(bare, 994, { role_overrides = { slow = "a/new:high" } })
 	check("live: an awake row with no feed yet takes it too", out.current_model == "a/new" and out.omp_session == "alpha" and out.role_overrides.slow == "a/new:high")
 	check("live: but not with no wake asked for", read(bare, nil) == bare)
+	local stale = { pane = 7, omp_session = "alpha", current_model = "a/old", model_role = "default", role_overrides = { slow = "a/new:max" } }
+	check("live: the model, the role and the session's own roles are of one omp", read(stale, nil, { role_overrides = { slow = "a/new:low" } }).role_overrides.slow == "a/new:low")
 end
 
 -- omp's side-question runs (FEED.md §4.13): the same return rules.

@@ -33,6 +33,13 @@ if selected ~= nil then
 end
 check("action routes stay relative to the receiving window", routed and local_agent)
 check("places stay in the receiving window's session", selected ~= nil and selected.places ~= nil and selected.places[1].session == 2)
+local merged = M.build(nil, "holder", { a, b }, 101)
+local late = M.select(merged, lease, WModel.build({ window = "2", gen = "gen-2", now = 101,
+	agents = {{ pane = 2, state = "idle", name = "agent", project = "2", cwd = "/2", since = 90, focused = false, alert = false }},
+	queue = {}, others = {}, places = {{ name = "place-2", cwd = "/place-2", session = 2 }} }), 101)
+local times = late ~= nil and late.at == 101
+for _, agent in if late ~= nil then late.agents else {} do times = times and agent.listed_at == 100 end
+check("a merged list is as new as its window, and its rows as old as their source", times)
 check("selection does not change the shared source timestamp", snapshot.windows["2"].list.at == 100)
 
 local same, same_changed = M.build(snapshot, "holder", { a, b }, 110)

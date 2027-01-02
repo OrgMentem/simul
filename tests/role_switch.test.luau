@@ -586,14 +586,28 @@ end
 do
 	local agent: any
 	local sent, notes, wants, queue, result, clock = {}, {}, {}, {}, nil :: any, 0
-	local function start(pane: number, row: any?)
+	local bound: number? = nil
+	local refusals, asked = 0, 0
+	local torn = false
+	local function start(pane: number, row: any?, held: number?)
 		agent = row or { pane = pane, sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true, role_overrides = { slow = GLM } }
 		sent, notes, wants, queue, result, clock = {}, {}, {}, {}, nil, 0
+		bound, asked = held, 0
 		RoleSwitch.start(pane, "low", {
-			roles = user, keys = keys, effort = "low", agent = function() return agent end,
+			roles = user, keys = keys, effort = "low", agent = function()
+				-- As Feed.live has it: the facts and the binding of one read.
+				if agent == nil or agent.sleep == "asleep" or agent.picks ~= true or torn then return agent end
+				local out = table.clone(agent)
+				out.bound_at = bound or agent.bound_at
+				return out
+			end,
 			press = function(chord: string) table.insert(sent, chord); return true end,
-			pick = function(want: any) table.insert(wants, want); return "p" end, picked = function() return result end,
-			wake = function() return "e" .. pane end, refuse = function(text: string) table.insert(notes, text) end,
+			pick = function(want: any): string?
+				if refusals > 0 then refusals -= 1; return nil end
+				table.insert(wants, want)
+				return "p"
+			end, picked = function() return result end, bound = function() return bound end,
+			wake = function() asked += 1; return "e" .. pane end, refuse = function(text: string) table.insert(notes, text) end,
 			now = function() return clock end, after = function(ms: number, fn: () -> ()) if ms <= 1000 then table.insert(queue, fn) end end,
 		} :: any)
 	end
@@ -607,6 +621,7 @@ do
 	tick()
 	check("a pick waits while the agent sleeps", #wants == 0 and RoleSwitch.waking(940) and RoleSwitch.woken(940) ~= nil)
 	local asleep = agent
+	bound = os.time() + 1
 	agent = { pane = 940, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true, role_overrides = { slow = GLM } }
 	tick()
 	check("and goes as soon as omp is back, before the window's answer", #wants == 1 and not RoleSwitch.waking(940))
@@ -623,10 +638,15 @@ do
 	check("the first list after it lacks the model, the role and the session's own roles", drawn.current_model == OPUS and drawn.model_role == "default" and drawn.role_overrides.slow == GLM)
 	asleep.role_overrides = { slow = OPUS }
 	check("the card takes the roles that omp woke with", RoleSwitch.shown(asleep, 940).role_overrides.slow == GLM)
-	RoleSwitch.listed({ asleep, partial })
-	check("neither list ends the wake", RoleSwitch.woken(940) ~= nil)
-	RoleSwitch.listed({ agent })
-	check("one with a model does: a later sleep is another one", RoleSwitch.woken(940) == nil and RoleSwitch.pending(asleep, 940) == nil)
+	local at, later = os.time(), table.clone(asleep)
+	RoleSwitch.listed({ asleep, partial }, at)
+	RoleSwitch.listed({ later }, at + 30)
+	check("neither list shows the wake", RoleSwitch.pending(later, 940) ~= nil)
+	RoleSwitch.listed({ agent }, at + 2)
+	check("one with a model does: a sleep some time after it is another one", RoleSwitch.pending(later, 940) == nil)
+	check("but a block whose list is from before it still waits", RoleSwitch.pending(asleep, 940) ~= nil and RoleSwitch.shown(asleep, 940).role_overrides.slow == GLM)
+	RoleSwitch.listed({ asleep }, at + 5)
+	check("also one of another window, some seconds behind", RoleSwitch.pending(asleep, 940) ~= nil)
 
 	start(941)
 	agent = { pane = 941, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s" }
@@ -636,6 +656,179 @@ do
 	tick()
 	check("and then gets the keys", #sent == 1 and #wants == 0)
 
+	-- The list still shows the agent awake, and its omp is gone.
+	local awake = { pane = 950, state = "idle", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
+	refusals = 1
+	start(950, awake)
+	check("a pick that finds no omp wakes the pane", asked == 1 and RoleSwitch.waking(950) and #notes == 0)
+	tick()
+	check("and does not go by the old list", #wants == 0)
+	bound = os.time() + 1
+	tick()
+	check("it goes once omp is back", #wants == 1 and not RoleSwitch.waking(950))
+	refusals = 2
+	start(951, awake)
+	RoleSwitch.answer("e951", nil)
+	clock = RoleSwitch.STEP_S + 1
+	tick()
+	check("an omp that stays away refuses it after one wake", asked == 1 and #wants == 0 and string.find(notes[1] or "", "could not reach its omp", 1, true) ~= nil and not RoleSwitch.busy(951), notes[1])
+	refusals = 1
+	start(952, { pane = 952, state = "working", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true })
+	check("a working agent does not sleep: refused at once", asked == 0 and #notes == 1 and not RoleSwitch.busy(952))
+	refusals = 0
+
+	-- The omp before the sleep can have bound the session in the same second.
+	start(953, nil, os.time() + 0.5)
+	agent = table.clone(awake)
+	agent.pane = 953
+	tick()
+	check("that one gets no pick", #wants == 0 and RoleSwitch.waking(953))
+	bound = os.time() + 1.2
+	tick()
+	check("the next one does", #wants == 1)
+	start(955, { pane = 955, sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true })
+	RoleSwitch.answer("e955", "closed")
+	check("a wake that failed leaves nothing", RoleSwitch.woken(955) == nil)
+
+	-- The window's answer can come before the new omp's feed.
+	local slept = table.clone(awake)
+	slept.sleep = "asleep"
+	start(956, slept, os.time() - 60)
+	agent = awake
+	RoleSwitch.answer("e956", nil, true)
+	check("the omp from before the sleep gets no pick after the answer either", #wants == 0 and RoleSwitch.waking(956))
+	bound = os.time() + 1
+	tick()
+	check("the new one does", #wants == 1)
+	start(957, slept, os.time() - 60)
+	agent = awake
+	RoleSwitch.answer("e957", nil)
+	check("a pane that was awake has its omp from before", #wants == 1 and RoleSwitch.woken(957) == nil)
+	start(959, slept)
+	agent = awake
+	bound = os.time() - 1
+	tick()
+	check("an omp that came back just before the tap waits for the window", #wants == 0)
+	RoleSwitch.answer("e959", nil, true)
+	check("and then gets the pick", #wants == 1 and #notes == 0)
+	local since = table.clone(awake)
+	since.bound_at = bound
+	check("its row is the wake's", not RoleSwitch.behind(since, RoleSwitch.woken(959)))
+
+	-- omp's feed comes in between the read of the agent and a later one.
+	start(961, slept)
+	agent, torn, bound = awake, true, os.time() + 1
+	tick()
+	RoleSwitch.answer("e961", nil, true)
+	check("the old facts do not pass for the new omp's", #wants == 0 and RoleSwitch.waking(961))
+	torn = false
+	tick()
+	check("its own do", #wants == 1)
+	start(962, slept)
+	local early = table.clone(awake)
+	early.pane, early.bound_at = 962, os.time() + 1
+	RoleSwitch.listed({ early }, os.time() - 30)
+	local later_sleep = table.clone(slept)
+	later_sleep.pane, later_sleep.listed_at = 962, os.time()
+	check("a list with the new omp counts also before the switch went on", RoleSwitch.since(later_sleep, RoleSwitch.woken(962)) == nil)
+	RoleSwitch.answer("e962", "closed")
+
+	-- It bound the session just before the tap, and only a list during the wait
+	-- showed it.
+	start(963, slept)
+	early = table.clone(awake)
+	early.pane, early.bound_at = 963, os.time() - 1
+	RoleSwitch.listed({ early }, os.time() - 30)
+	agent, bound = awake, early.bound_at
+	RoleSwitch.answer("e963", nil, true)
+	later_sleep = table.clone(slept)
+	later_sleep.pane, later_sleep.listed_at = 963, os.time()
+	check("that list counts once the window answered", #wants == 1 and RoleSwitch.since(later_sleep, RoleSwitch.woken(963)) == nil)
+
+	-- omp's feed goes for a moment right after it came.
+	start(964, slept)
+	agent, bound, refusals = awake, os.time() + 1, 1
+	tick()
+	check("the pick waits for it", #wants == 0 and #notes == 0 and asked == 1 and RoleSwitch.busy(964))
+	tick()
+	check("and goes then", #wants == 1 and #notes == 0)
+	-- The list then shows it awake, with no model yet.
+	do
+		start(966, slept)
+		agent, bound, refusals = awake, os.time() + 1, 1
+		tick()
+		agent = { pane = 966, state = "idle" }
+		tick()
+		tick()
+		check("also behind a row with no model, with no key", #wants == 0 and #sent == 0 and #notes == 0 and RoleSwitch.busy(966), notes[1])
+		agent = awake
+		tick()
+		check("until its feed is back", #wants == 1 and #sent == 0 and #notes == 0)
+		result = { model = OPUS, role = "default", effort = "low" }
+		tick()
+	end
+	start(967, slept)
+	agent, bound, refusals = awake, os.time() + 1, 1
+	tick()
+	agent, clock = { pane = 967, state = "idle" }, RoleSwitch.STEP_S + 1
+	tick()
+	check("and then says so, with no key", #sent == 0 and #notes == 1 and not RoleSwitch.busy(967), notes[1])
+	refusals = 100
+	start(965, slept)
+	agent, bound = awake, os.time() + 1
+	tick()
+	clock = RoleSwitch.STEP_S + 1
+	tick()
+	refusals = 0
+	check("but not without end", #wants == 0 and #notes == 1 and not RoleSwitch.busy(965))
+
+	-- It sleeps again, one block's list had it awake between, and its dead
+	-- omp left a fresh feed: this block's row still says asleep.
+	start(960, slept)
+	bound = os.time() + 1
+	agent = awake
+	tick()
+	result = { model = OPUS, role = "default", effort = "low" }
+	tick()
+	local up = table.clone(awake)
+	up.pane, up.bound_at = 960, bound
+	RoleSwitch.listed({ up }, os.time() - 30)
+	slept.pane, slept.listed_at = 960, os.time() - 25
+	check("a list from before it still does", RoleSwitch.since(slept, RoleSwitch.woken(960)) ~= nil)
+	slept.listed_at = os.time()
+	check("a later sleep takes no feed of the wake before it", RoleSwitch.since(slept, RoleSwitch.woken(960)) == nil)
+	wants = {}
+	local first = asked
+	RoleSwitch.start(960, "high", {
+		roles = user, keys = keys, effort = "high", drawn = slept, agent = function() return slept end,
+		press = function() return true end, pick = function(want: any): string? table.insert(wants, want); return "p" end,
+		picked = function() return nil end, bound = function() return bound end,
+		wake = function() asked += 1; return "again" end, refuse = function() end,
+		now = function() return 0 end, after = function(ms: number, fn: () -> ()) if ms <= 1000 then table.insert(queue, fn) end end,
+	} :: any)
+	tick()
+	check("a pick on a second sleep wakes it again", asked == first + 1 and #wants == 0)
+	RoleSwitch.answer("again", "closed")
+
+	-- A list from before the sleep still shows the agent awake.
+	refusals = 1
+	start(958, awake)
+	local at = RoleSwitch.woken(958) :: number
+	local stale, new = table.clone(awake), table.clone(awake)
+	stale.bound_at, new.bound_at = at - 60, at + 1
+	bound = at + 1
+	tick()
+	result = { model = GLM, role = "slow", effort = "low" }
+	tick()
+	stale.pane, new.pane = 958, 958
+	RoleSwitch.listed({ stale }, os.time() + 30)
+	check("such a row is not the wake", RoleSwitch.behind(stale, at) and not RoleSwitch.behind(new, at))
+	RoleSwitch.listed({ new }, os.time())
+	check("one from the new omp is", not RoleSwitch.behind(stale, at))
+	stale.listed_at = os.time()
+	;(RoleSwitch.pending(stale, 958) :: any).till = os.time() - 1
+	check("a block that saw it lets the pick go, another one keeps it", RoleSwitch.pending(new, 958) == nil and RoleSwitch.pending(stale, 958) ~= nil)
+
 	start(942)
 	RoleSwitch.answer("e942", "Session file was moved")
 	agent = { pane = 942, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
@@ -643,18 +836,24 @@ do
 	check("a wake that failed sends no pick later", #wants == 0 and #notes == 1 and not RoleSwitch.busy(942))
 	start(944, { pane = 944, state = "idle", omp_session = "s" })
 	check("an agent that sleeps before the list shows it wakes first, with no key", RoleSwitch.waking(944) and #sent == 0)
+	bound = os.time() + 1
 	agent = { pane = 944, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
 	tick()
 	check("and then gets the pick", #wants == 1 and #sent == 0)
-	start(945, { pane = 945, state = "idle", omp_session = "s", omp = { bare = true } })
-	check("an omp without Simul's extension gets the key at once", #sent == 1 and not RoleSwitch.waking(945))
+	start(948, { pane = 948, state = "idle", omp_session = "s", omp = { unfed = true } })
+	check("nor does one that never reported to Simul wait", #sent == 1 and not RoleSwitch.waking(948))
 	start(947, { pane = 947, state = "working", omp_session = "s" })
 	check("a working agent does not sleep: the key goes at once", #sent == 1 and not RoleSwitch.waking(947))
 	start(946, { pane = 946, state = "idle", omp_session = "s" })
+	check("one that can sleep does not", #sent == 0 and RoleSwitch.waking(946))
 	RoleSwitch.answer("e946", nil)
+	check("and gets it once the window says that it was awake", #sent == 1 and #notes == 0 and not RoleSwitch.waking(946), notes[1])
+	start(949, { pane = 949, state = "idle", omp_session = "s" })
+	RoleSwitch.answer("e949", nil, true)
+	check("one that slept has some time to report", #sent == 0 and RoleSwitch.waking(949))
 	clock = RoleSwitch.STEP_S + 1
 	tick()
-	check("one that was awake, with no feed, gets it after the wait", #sent == 1 and #notes == 0 and not RoleSwitch.waking(946), notes[1])
+	check("then it gets the key too", #sent == 1 and #notes == 0, notes[1])
 	start(943)
 	agent = { pane = 943, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "other", picks = true }
 	tick()

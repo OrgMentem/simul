@@ -378,6 +378,13 @@ do
 	local asleep, awake = find(list, 8), find(list, 9)
 	check("a hibernated agent keeps its model, role, level and context size", asleep.current_model == "a/m" and asleep.model_role == "slow"
 		and asleep.effort_configured == "auto" and asleep.context_tokens == 12000 and asleep.context_window == 200000 and asleep.compact_server == true)
+	local began = { pid = 1, file = "/s.jsonl", cwd = "/work", args = {}, argv = {}, version = "1.0.0" }
+	local rows = build({ mk(8, "idle", NOW - 100, { launch = began }), mk(9, "idle", NOW - 100, { launch = began }) }, { [8] = facts[8] })
+	check("an omp whose feed ended did report to Simul, one with none did not", find(rows, 8).omp.unfed == nil and find(rows, 9).omp.unfed == true)
+	local ended = table.clone(facts[8].last)
+	ended.pid = 2
+	rows = build({ mk(8, "idle", NOW - 100, { launch = began }) }, { [8] = tf({ last = ended }) })
+	check("nor did one that took the session over without a feed", find(rows, 8).omp.unfed == true)
 	check("a hibernated agent keeps its context meter from what it last ran on", asleep.context == 0.06 and asleep.context_total == "200K")
 	check("an awake one without its feed shows none", awake.current_model == nil and awake.effort_configured == nil and awake.context_tokens == nil)
 	value.picks, value.pane, value.context.thresholds = true, 8, { warn = 0.02, bad = 0.05 }

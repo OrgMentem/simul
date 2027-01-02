@@ -881,6 +881,7 @@ do
 		bare.wake = "ready"
 		got = cycle(records, got, there)
 		check("wake-omp is done once omp is back", ack_of(got, "900.w3.1").status == "done", show(got))
+		check("and says which pane slept", ack_of(got, "900.w3.1").detail == "woke" and ack_of(got, "900.w3.2").detail == nil, show(got))
 		local other = make_ctx(bare, { row(81, "idle", 300, { sleep = "asleep", program = "omp" }) })
 		got = cycle(box({ rec("900.w3.3", "wake-omp", { pane = 81, identity = identity(81) }) }), nil, other)
 		local old = rec("900.w3.4", "wake-omp", { pane = 81, identity = identity(81) })

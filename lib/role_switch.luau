@@ -160,7 +160,8 @@ local leaving: { [number]: { draft: any, at: number } } = {}
 -- answers to their `wake-omp` records run, by record id.
 local waking: { [number]: boolean } = {}
 local answers: { [string]: (why: string?) -> () } = {}
--- When a switch last asked Tern to wake each pane (os.time).
+-- When a switch last asked Tern to wake each pane (os.time), until the list
+-- shows the agent awake on a model.
 local asked: { [number]: number } = {}
 
 -- Whether a switch of `pane` waits for the agent to wake (the card says so).
@@ -206,18 +207,23 @@ local function changed(agent: any, to: Ahead): boolean
 		and not to.past[state_of(agent.current_model, agent.model_role, agent.effort_configured)]
 end
 
--- The list shows a wake late, and then the model before the role: until it
--- has both, it says nothing of the switch `to` after the wake.
-local function behind(agent: any, to: Ahead, pane: number): boolean
-	return (agent.sleep == "asleep" or (to.role ~= nil and agent.model_role == nil)) and RoleSwitch.woken(pane) ~= nil
+-- Whether the list does not show the wake of a switch yet: it has the agent
+-- asleep, then awake with no model. It says nothing of that switch until then.
+function RoleSwitch.behind(agent: any, pane: number): boolean
+	if agent.sleep ~= "asleep" and agent.current_model ~= nil then
+		-- A later sleep is another one.
+		if not waking[pane] then asked[pane] = nil end
+		return false
+	end
+	return RoleSwitch.woken(pane) ~= nil
 end
 
 -- The pick that `agent`, as the list has it, does not show yet. Another
 -- session in the pane has none.
 function RoleSwitch.pending(agent: any, pane: number): Ahead?
-	local to = ahead[pane]
+	local to, behind = ahead[pane], RoleSwitch.behind(agent, pane)
 	if to == nil or (to.session ~= nil and agent.omp_session ~= nil and agent.omp_session ~= to.session) then return nil end
-	if to.till ~= nil and not behind(agent, to, pane) and (os.time() > to.till or RoleSwitch.on(agent, to)) then
+	if to.till ~= nil and not behind and (os.time() > to.till or RoleSwitch.on(agent, to)) then
 		ahead[pane] = nil
 		return nil
 	end
@@ -230,7 +236,7 @@ end
 function RoleSwitch.shown(agent: any, pane: number): any
 	local to = RoleSwitch.pending(agent, pane)
 	if to == nil then return agent end
-	if to.left or (not behind(agent, to, pane) and changed(agent, to)) then
+	if to.left or (not RoleSwitch.behind(agent, pane) and changed(agent, to)) then
 		to.left = true
 		return agent
 	end
@@ -533,7 +539,10 @@ function RoleSwitch.start(pane: number, target: string, deps: Deps)
 	if first ~= nil and before ~= nil and before.session == first.omp_session then ahead[pane].past = before.past end
 	running[pane].to = if first ~= nil then ahead[pane].model else nil
 	session = if first ~= nil then first.omp_session else nil
-	if first == nil or first.sleep ~= "asleep" or deps.wake == nil then
+	-- The list shows a sleep some seconds late: until then the agent has a
+	-- session and no model. The wake looks for itself, and is done at once when
+	-- the pane is awake.
+	if first == nil or deps.wake == nil or (first.sleep ~= "asleep" and (session == nil or first.current_model ~= nil)) then
 		return step()
 	end
 	if session == nil then

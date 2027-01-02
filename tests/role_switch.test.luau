@@ -586,8 +586,8 @@ end
 do
 	local agent: any
 	local sent, notes, wants, queue, result = {}, {}, {}, {}, nil :: any
-	local function start(pane: number)
-		agent = { pane = pane, sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true, role_overrides = { slow = GLM } }
+	local function start(pane: number, row: any?)
+		agent = row or { pane = pane, sleep = "asleep", current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true, role_overrides = { slow = GLM } }
 		sent, notes, wants, queue, result = {}, {}, {}, {}, nil
 		RoleSwitch.start(pane, "low", {
 			roles = user, keys = keys, effort = "low", agent = function() return agent end,
@@ -623,6 +623,7 @@ do
 	local drawn = RoleSwitch.shown(partial, 940)
 	check("the first list after it lacks the model, the role and the session's own roles", drawn.current_model == OPUS and drawn.model_role == "default" and drawn.role_overrides.slow == GLM)
 	check("one with them ends the pick", RoleSwitch.pending(agent, 940) == nil and RoleSwitch.shown(partial, 940) == partial)
+	check("and the wake: a later sleep is another one", RoleSwitch.woken(940) == nil)
 
 	start(941)
 	agent = { pane = 941, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s" }
@@ -637,6 +638,11 @@ do
 	agent = { pane = 942, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
 	tick()
 	check("a wake that failed sends no pick later", #wants == 0 and #notes == 1 and not RoleSwitch.busy(942))
+	start(944, { pane = 944, omp_session = "s" })
+	check("an agent that sleeps before the list shows it wakes first, with no key", RoleSwitch.waking(944) and #sent == 0)
+	agent = { pane = 944, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "s", picks = true }
+	tick()
+	check("and then gets the pick", #wants == 1 and #sent == 0)
 	start(943)
 	agent = { pane = 943, current_model = OPUS, model_role = "default", effort_configured = "high", omp_session = "other", picks = true }
 	tick()

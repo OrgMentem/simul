@@ -6255,7 +6255,8 @@ send_stopped = function(roster: Roster): boolean
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				if draft.after_switch ~= nil then
-					if to ~= nil and require("./lib/v_cold").switching(tern, roster.ui, agent, now) ~= nil then
+					local ViewCold = require("./lib/v_cold")
+					if (to ~= nil and ViewCold.switching(tern, roster.ui, agent, now) ~= nil) or ViewCold.waking(tern, roster.ui, agent, now) then
 						draft.settle_at = tern.now() + C.TIME.feed_again_ms
 						continue
 					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now, RoleSwitch.woken(agent.pane)), draft.after_switch) then

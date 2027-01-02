@@ -1,5 +1,13 @@
 # Simul and Spheres changelog
 
+## Changes in 0.517.0
+
+- **Move to project…** in an agent's menu moves its session to another project. No files move. omp moves the session, restarts and reloads, so the agent follows the instructions of the new project, and its tab goes to that project's Tern session. The agent must be idle, without background work.
+- When an agent's tab is in the Tern session of another project, **Only its tab** in the same list moves the tab alone. Nothing restarts, and a hibernated agent sleeps on.
+- After omp's `/move` to another project, also one that you type yourself, Simul tells the agent that its earlier files are still in the old folder. omp's own note says that they moved.
+- An idle omp that you started in a shell restarts at one press. Before, Simul refused, because it compared omp's process with the shell's.
+- If Simul reloads during a move, the move stops there, and a notice says how to finish it.
+
 ## Changes in 0.516.4
 
 - A role or an effort that you pick in the first seconds after an agent fell asleep wakes the agent. Before, the card said that Simul could not reach omp, and your next message went to the old model. After a sleep that you start yourself, in the first minute of idle time, the card can still say so.

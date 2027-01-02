@@ -534,8 +534,18 @@ function V.switching(api: any, ui: any, agent: any, now: number): any?
 	local RoleSwitch = require("./role_switch")
 	local to, c = RoleSwitch.pending(agent, agent.pane), Cold.compaction(agent.compaction)
 	if to == nil or to.till == nil or agent.sleep == "asleep" or (c ~= nil and c.reason == "idle") or V.choice(ui, agent) ~= nil then return to end
-	local live, idle = require("./feed").live(api, agent, now)
+	local live, idle = require("./feed").live(api, agent, now, to.woken)
 	return if RoleSwitch.on(live, to) and not idle then nil else to
+end
+
+-- Whether a message that waited for the switch `to` waits for this block's list
+-- after the switch's wake, also when another Simul block already saw the pick
+-- land. The send needs the awake row, and the hold below the row's model when
+-- there is an idle summary or a pick for the cold cache.
+function V.waking(api: any, ui: any, agent: any, to: any, now: number): boolean
+	if not require("./role_switch").behind(agent, to.woken) then return false end
+	local _, idle = require("./feed").live(api, agent, now, to.woken)
+	return agent.sleep == "asleep" or idle or V.choice(ui, agent) ~= nil
 end
 
 -- Called before Reply.action creates a send record. The recommender runs in

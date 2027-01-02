@@ -1936,6 +1936,7 @@ local function adopt(roster: Roster, list: C.List, now: number)
 	-- dialogs before anything reads them (`check_editing` below keeps a field
 	-- open on them).
 	require("./lib/gone").seen(roster.absent, list)
+	require("./lib/role_switch").listed(list.agents)
 	local function gone(pane: number): boolean
 		return require("./lib/gone").is(roster.absent, list, pane, now, tern)
 	end
@@ -6255,10 +6256,11 @@ send_stopped = function(roster: Roster): boolean
 				changed = true
 			elseif not Model.steers(agent) and Model.can_send(agent) then
 				if draft.after_switch ~= nil then
-					if to ~= nil and require("./lib/v_cold").switching(tern, roster.ui, agent, now) ~= nil then
+					local ViewCold = require("./lib/v_cold")
+					if (to ~= nil and ViewCold.switching(tern, roster.ui, agent, now) ~= nil) or ViewCold.waking(tern, roster.ui, agent, draft.after_switch, now) then
 						draft.settle_at = tern.now() + C.TIME.feed_again_ms
 						continue
-					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now), draft.after_switch) then
+					elseif not RoleSwitch.on(require("./lib/feed").live(tern, agent, now, draft.after_switch.woken), draft.after_switch) then
 						Reply.release(draft)
 						draft.state, draft.detail, draft.failed_at = "failed", "Not sent: the agent is not on the model you picked", now
 						save_now(roster)
@@ -7406,10 +7408,10 @@ require("./lib/after_dialog").perform = function(roster: Roster, act: string, va
 			roles = if effort ~= nil then {} else nil
 		end
 		if pane ~= nil and role ~= nil and roles ~= nil then
-			local function current(): any
-				return require("./lib/feed").live(tern, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane), os.time())
-			end
 			local RoleSwitch = require("./lib/role_switch")
+			local function current(): any
+				return require("./lib/feed").live(tern, Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, pane), os.time(), RoleSwitch.woken(pane))
+			end
 			if roster.ui.role_refused ~= nil and roster.ui.role_refused.pane == pane then
 				roster.ui.role_refused = nil
 			end

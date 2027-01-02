@@ -1,5 +1,12 @@
 # Simul and Spheres changelog
 
+## Changes in 0.516.3
+
+- When Simul and omp reload together, the card keeps your choices and the text you are still typing.
+- Simul uses the pane for forms where two fields share a name or two options in one field share a label or value. This keeps picks and notes with the right options.
+- The card tells you when it replaces a checkbox choice from the pane or sends an answer without the pane's edits.
+- If omp reports the same value for a checkbox and **Other**, Simul keeps both copies. If it reports only one copy, Simul counts it as a tick. If you edit **Other** on the card in that case, check the whole group there before you submit.
+
 ## Changes in 0.516.2
 
 - A role or an effort that you pick for a hibernated agent changes about 1.5 seconds after the tap. Before, it took 5 to 9 seconds: Simul waited until its own list showed the agent awake. Now it goes by omp's own report.

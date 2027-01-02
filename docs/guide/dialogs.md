@@ -49,6 +49,11 @@ the pane. **Submit** joins the two sides:
 
 - What you set on the card goes to omp, also when it equals the preset answer.
   In a group of checkboxes, this holds for each checkbox.
+- omp sends checkbox values and **Other** text in one list. Sometimes the
+  same list can mean either a tick or matching text in **Other**. Simul
+  counts it as a tick. If you also edit **Other** on the card, Simul sends
+  the whole group from the card instead. To send both a tick and matching
+  text, enter both on the same side.
 - Everything else stays as the pane has it.
 - When the pane had a part in the answer, Simul says
   `Sent with the pane's answer to:` and names the questions.

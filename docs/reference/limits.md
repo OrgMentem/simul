@@ -761,6 +761,9 @@ These limits apply to
 
 - A form goes through the pane if it has a password field, more than 40
   questions, a question with more than 20 options or more than 64 KB of data.
+- Simul also uses the pane if two fields share a name or two options in one
+  field share a label or value. Otherwise it cannot tell which option you
+  picked or added a note to in the pane.
 - The card shows 8 options of a selector, 40 questions of a form and 20 options
   of each. It says how many more are in the pane.
 - omp shows 4 of a folded field's picks at most. With 4 ticked, the card

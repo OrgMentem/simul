@@ -333,6 +333,22 @@ function Cases.run(R)
 	end
 	check("and the next one brings it back", drafted())
 
+	-- Both sides reload together. The drawn form must not take the draft's
+	-- place before or after the process check.
+	record(FORM, nil, nil, true)
+	held = {}
+	load_host()
+	roster = start(copy(saved))
+	check("two reloads: the draft waits for ps", card(roster).dialog == nil and row(roster) == nil)
+	for _, answer in held do answer() end
+	held = nil
+	look(roster)
+	look(roster)
+	check("two reloads: the draft is back before omp listens", drafted())
+	record(FORM)
+	look(roster)
+	check("two reloads: the selection and text survive", drafted())
+
 	-- The record is out of reach for a moment.
 	record(FORM, nil, nil, true)
 	look(roster)
@@ -353,6 +369,16 @@ function Cases.run(R)
 	look(roster)
 	check("an open text field stays with its recorded question", Model.form_field_open(roster.ui, card(roster))
 		and Field.of(roster.ui, card(roster), os.time()).buf.text == "still open" and row(roster) == nil, roster.ui.notice and roster.ui.notice.text)
+
+	saved = copy(H.block.save(roster))
+	record(FORM, nil, nil, true)
+	load_host()
+	roster = start(saved)
+	look(roster)
+	record(FORM)
+	look(roster)
+	check("two reloads keep uncommitted text in its field", Model.form_field_open(roster.ui, card(roster))
+		and Field.of(roster.ui, card(roster), os.time()).buf.text == "still open" and row(roster) == nil)
 
 	-- An approval. The card counts as unread, so its alert goes with the answer.
 	local function unread(agent: any) agent.seen = false end

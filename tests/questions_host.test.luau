@@ -534,6 +534,9 @@ do
 	local ack = result({ ended = { ended(A, "card", own .. ',"pane":["Size?","Color?"],"replaced":["Name?"]') } })
 	check("done says what the pane's part was", ack.status == "done"
 		and ack.detail == "Sent with the pane's answer to: Size?, Color?. Replaced the pane's answer to: Name?", ack.detail)
+	ack = result({ ended = { ended(A, "card", own .. ',"fault":"the pane\\u0027s part is lost"') } })
+	check("a failed merge reports that only the card went", ack.status == "done"
+		and ack.detail == "Sent the card's answer only: the pane's part is lost", ack.detail)
 	ack = result({ questions = { form(A) }, refused = { '{"msg":"' .. MSG .. '","id":"' .. A .. '","why":"check","fields":{"0":"Enter a number"},"at":101}' } })
 	check("a failed check names its fields", ack.status == "refused" and ack.fields ~= nil and ack.fields[1] == "Enter a number")
 	local refused = { '{"msg":"' .. MSG .. '","id":"' .. A .. '","why":"gone","at":101}' }

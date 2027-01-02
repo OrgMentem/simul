@@ -170,6 +170,15 @@ do
 	FormAnswers.source = was
 end
 
+for what, change in {
+	["two checkboxes with the same value"] = { '"value":"o"', '"value":"n"' },
+	["two radio notes with the same label"] = { '"text":"Disk"', '"text":"Memory"' },
+	["two fields with the same name"] = { '"name":"notes"', '"name":"retries"' },
+} do
+	local q = read((string.gsub(samples.form, change[1], change[2])))
+	check(what .. " use the pane's controls", not QuestionView.supported(q) and QuestionView.dialog(q) == nil)
+end
+
 -- A form past what the card draws keeps today's path.
 do
 	local function option(i: number): string

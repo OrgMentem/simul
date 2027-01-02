@@ -149,7 +149,8 @@ function Restart.normal(cx, targets, opts)
 		pcall(Kv.shared, api, opts.versions_key, os.time())
 		local text, detail = Simul.restart_notice(done, failed, latest, opts.toast)
 		if #failed > 0 then api.log.warn("simul restart", text, detail or "") end
-		if text and next_cx then next_cx:toast(if #failed == 0 then "success" else "error", text, detail) end
+		-- `quiet`: the caller says how it ended.
+		if text and next_cx and not opts.quiet then next_cx:toast(if #failed == 0 then "success" else "error", text, detail) end
 		if opts.done then opts.done(#done > 0, if detail then Simul.clip(detail, 200) else nil, next_cx, panes) end
 	end
 	for _, agent in targets do

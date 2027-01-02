@@ -197,8 +197,9 @@ export type Verbs = {
 	-- Optional: moves a pane just opened for `cwd` into its project's session
 	-- (lib/project_session.luau), made when none is named like the project,
 	-- without a switch of the view. False and why when it is certain at once
-	-- that nothing moves; a later failure goes to the log.
-	to_project: ((cx: any, pane: number, cwd: string) -> (boolean, string?))?,
+	-- that nothing moves; a later failure goes to the log. Also for a pane that
+	-- sits in another project's session. `done` gets the end, also a late one.
+	to_project: ((cx: any, pane: number, cwd: string, done: ((ok: boolean, why: string?) -> ())?) -> (boolean, string?))?,
 	delivery_error: (cx: any, pane: number) -> string?,
 	-- What became of a prompt Tern holds: "failed" (and its delivery error),
 	-- "gone" (the agent exited, and Tern dropped it), "lost" (the window lost
@@ -282,6 +283,10 @@ export type Ctx = {
 	-- `idle`: one tap's restart, which stops no turn (as a feed update). Raises
 	-- when none can start; else `done` gets the end of them all.
 	restart: (cx: any, targets: { { pane: number, identity: C.Identity, stops: string? } }, reason: "feed"?, idle: boolean?, done: ActDone) -> (),
+	-- Moves an idle agent's omp session to the folder `to`, and restarts it
+	-- there (lib/session_move_window.luau); `done` gets the end and its pane.
+	-- Optional: a fixture moves none.
+	session_move: ((cx: any, pane: number, session: string, to: string, done: ActDone) -> (boolean, string?))?,
 	unpark: (cx: any, pane: number, file: string?) -> boolean,
 	close_review: ((file: string, pane: number) -> C.CloseReview?)?,
 	settings: (cx: any, name: string, value: any, base: string?, change: C.ActionChange?) -> (),
@@ -390,8 +395,12 @@ local CUT_S = 10
 -- and how long one may take before its end counts as unknown (longer than each
 -- process's own limit).
 type LateResult = { ok: boolean, why: string?, panes: { number }? }
-local late_acts: { [string]: { pane: number?, result: LateResult? } } = {}
+local late_acts: { [string]: { pane: number?, result: LateResult?, wait_s: number? } } = {}
 local LATE_WAIT_S = 90
+-- A move to another project restarts omp, and takes steps before and after it
+-- (lib/session_move_window.luau TOTAL_MS); under the 120 s after which a roster
+-- of another window stops waiting.
+local MOVE_WAIT_S = 115
 -- When (`ctx.now`) each answer's text that waits for omp's field first waited.
 local waits: { [string]: number } = {}
 type FormFocus = { original: number, expected: number, previous: number? }
@@ -1679,14 +1688,14 @@ end
 -- An act that a process does (`start` begins it): `done` only once the process
 -- has ended well. Until then the ack is `making`, which `dispatch` ends, so
 -- the roster changes nothing. A second close or bring of its pane waits for none.
-local function late_act(ctx: Ctx, record: C.Action, start: (done: ActDone) -> (boolean, string?)): C.Ack
+local function late_act(ctx: Ctx, record: C.Action, start: (done: ActDone) -> (boolean, string?), wait_s: number?): C.Ack
 	local pane = record.pane
 	for _, other in late_acts do
 		if pane ~= nil and other.pane == pane and other.result == nil then
-			return make_ack(ctx, "refused", "it is being closed")
+			return make_ack(ctx, "refused", if other.wait_s == MOVE_WAIT_S then "it is moving to another project" else "it is being closed")
 		end
 	end
-	local wait: { pane: number?, result: LateResult? } = { pane = pane }
+	local wait: { pane: number?, result: LateResult?, wait_s: number? } = { pane = pane, wait_s = wait_s }
 	local worked, err = start(function(ok: boolean, why: string?, done_cx: any?, panes: { number }?)
 		wait.result = { ok = ok, why = why, panes = panes }
 		-- An end before `start` returns is this call's own answer: a wake now
@@ -1703,7 +1712,7 @@ local function late_act(ctx: Ctx, record: C.Action, start: (done: ActDone) -> (b
 		return late_ack(ctx, result)
 	end
 	late_acts[record.id] = wait
-	return make_ack(ctx, "making", "late")
+	return make_ack(ctx, "making", if wait_s == MOVE_WAIT_S then "late:move" else "late")
 end
 
 -- A sheet freezes the prompt, not turn.last (the previous answer). Keep
@@ -2139,6 +2148,40 @@ local function act_restart(cx: any, record: C.Action, ctx: Ctx): C.Ack
 	end)
 end
 
+-- An agent to another project: its session, with a restart (payload.to), or
+-- only its tab, to the Tern session of the project it is in. Only the agent
+-- the block saw; its omp at its prompt and with no work that the restart
+-- would stop (`needs_wake` woke it).
+local function act_session_move(cx: any, record: C.Action, ctx: Ctx): C.Ack
+	local identity, pane = record.identity, record.pane
+	if identity == nil or pane == nil then return make_ack(ctx, "failed", "no agent named") end
+	local agent = Model.by_pane(ctx.agents, pane)
+	local ok, why = Actions.identity_ok(agent, identity)
+	local to = if record.payload ~= nil then record.payload.to else nil
+	if to == nil then
+		if ok then ok, why = fresh_ok(cx, ctx, pane, identity, false) end
+		if not ok then return make_ack(ctx, "refused", why) end
+		local place = ctx.verbs.to_project
+		if place == nil then return make_ack(ctx, "failed", "this window cannot move it") end
+		return late_act(ctx, record, function(done: ActDone)
+			return place(cx, pane, identity.cwd, function(placed: boolean, unplaced: string?) done(placed, unplaced, cx) end)
+		end)
+	end
+	local session = (record.payload :: any).session
+	local move = ctx.session_move
+	if type(to) ~= "string" or type(session) ~= "string" then return make_ack(ctx, "failed", "no project named") end
+	local now: any = nil
+	if ok then ok, why, _, now = fresh_ok(cx, ctx, pane, identity, true) end
+	if ok and (identity.state ~= "idle" or now.state ~= "idle") then ok, why = false, "it is busy" end
+	if ok and (agent.omp_session ~= session or elsewhere(cx, ctx, pane, now, session)) then ok, why = false, "its session changed" end
+	if ok and agent.stops ~= nil then ok, why = false, "it has background work" end
+	if not ok then return make_ack(ctx, "refused", why) end
+	if move == nil then return make_ack(ctx, "failed", "this window cannot move it") end
+	return late_act(ctx, record, function(done: ActDone)
+		return move(cx, pane, session, to, done)
+	end, MOVE_WAIT_S)
+end
+
 -- Takes a queued send back out of a working omp (payload.text, as it was
 -- sent): only the agent the block saw, still working.
 local function act_recall(cx: any, record: C.Action, ctx: Ctx, acks: { [string]: C.Ack }): C.Ack
@@ -2554,6 +2597,8 @@ local function act(cx: any, record: C.Action, ctx: Ctx, acks: { [string]: C.Ack 
 		end)
 	elseif kind == "restart" then
 		return act_restart(cx, record, ctx)
+	elseif kind == "session-move" then
+		return act_session_move(cx, record, ctx)
 	elseif pane == nil then
 		return make_ack(ctx, "failed", "no pane named")
 	elseif kind == "dismiss" then
@@ -2664,6 +2709,9 @@ local function needs_wake(cx: any, record: C.Action, ctx: Ctx): boolean
 		if type(text) ~= "string" or not omp_runs(ctx, agent.pane, C.reply_text(agent.program, text), nil) then
 			return false
 		end
+	elseif record.act == "session-move" then
+		-- Its tab alone moves while it sleeps.
+		if payload == nil or payload.to == nil then return false end
 	elseif record.act == "wake-omp" then
 		-- The switch that asked gave up by then: no wake for nothing.
 		if ctx.now - record.at > require("./role_switch").WAKE_S then return false end
@@ -3457,13 +3505,14 @@ function Actions.dispatch(cx: any, acks: C.Acks, ctx: Ctx, held: { [string]: boo
 		local wait = making[id]
 		local ack = out.acks[id]
 		local final: C.Ack? = nil
-		if ack.detail == "late" then
+		if ack.detail == "late" or ack.detail == "late:move" then
 			local act_wait = late_acts[id]
 			local result = if act_wait ~= nil then act_wait.result else nil
 			if result ~= nil then
 				final = late_ack(ctx, result)
-			elseif act_wait == nil or ack.gen ~= ctx.gen or ctx.now - ack.at > LATE_WAIT_S then
-				final = make_ack(ctx, "failed", "its end is not confirmed. Look at the agent")
+			elseif act_wait == nil or ack.gen ~= ctx.gen or ctx.now - ack.at > (act_wait.wait_s or LATE_WAIT_S) then
+				final = make_ack(ctx, "failed", if ack.detail == "late:move" then "the move stopped before its end. If the agent is in its new folder, restart it, then type /reload in its pane"
+					else "its end is not confirmed. Look at the agent")
 			end
 		elseif wait ~= nil and wait.final ~= nil then
 			final = wait.final

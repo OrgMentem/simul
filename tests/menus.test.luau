@@ -32,6 +32,7 @@ local ACTS: { [string]: boolean } = {
 	["crew-join"] = true,
 	["cmd"] = true,
 	["compact-open"] = true,
+	["move-open"] = true,
 	["role-switch"] = true,
 	["role-level"] = true,
 	["effort-set"] = true,
@@ -207,6 +208,15 @@ check("an undrawn agent whose omp the window has not found has no restart entry"
 check("no folder and nothing to close: no menu at all", Menus.agent(agent(12, "idle", "idle", { cwd = "", project = "" }), "agents", NOW) == nil)
 check("no folder but a needs-you card with a cold cache: only mark as done and copy message (no snooze)", table.concat(ids(agent_menu(agent(12, "needs", "idle", { cwd = "", project = "", text = "hi" }), "agents")), " ") == "dismiss=12 copy-text=12 copy")
 check("a snoozed card's menu wakes it", has(agent_menu(agent(13, "idle", "idle", { snoozed = true, dismissed = true }), "agents"), "wake=13"))
+
+do
+	local movable = agent(14, "idle", "idle", { omp = current, omp_session = "s14" })
+	local got = ids(agent_menu(movable, "agents"))
+	check("an idle omp can move to another project: after what opens somewhere, before the copies",
+		string.find(table.concat(got, " "), "files-agent=14 move-open=14 copy-path=a14|/work/ledger", 1, true) ~= nil, table.concat(got, " "))
+	check("a working one in its project's session cannot", not has(agent_menu(agent(14, "working", "working", { omp = current, omp_session = "s14" }), "agents"), "move-open=14"))
+	check("a crew's header has no move: it acts on one member", not has(Menus.crew(movable, "agents", NOW) or {}, "move-open=14"))
+end
 
 -- omp's own commands: an omp at its prompt or working; a role switch only
 -- for a role omp names a model for.

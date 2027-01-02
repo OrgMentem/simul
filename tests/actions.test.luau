@@ -387,8 +387,9 @@ local function make_verbs(world)
 			log("move", pane, { session = session })
 			return true, nil
 		end,
-		to_project = function(_cx, pane, cwd)
+		to_project = function(_cx, pane, cwd, done)
 			log("project", pane, { cwd = cwd })
+			if world.hold_place then world.placed = done elseif done then done(true) end
 			return true, nil
 		end,
 		agent = function(_cx, pane)
@@ -5651,6 +5652,66 @@ do
 	local call = last_call(world, "restart")
 	check("restart idle: the window gets the idle condition", ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.idle == true
 		and call.reason == nil, show(call))
+end
+
+-- A move to another project: the whole session, or only the tab.
+do
+	local function go(rows, ident, payload, setup, id)
+		Actions.reset()
+		local world = new_world()
+		local ctx = make_ctx(world, rows)
+		ctx.session_move = function(_cx, pane, session, to, done)
+			table.insert(world.calls, { verb = "session_move", pane = pane, session = session, to = to })
+			world.move_done = done
+			return true
+		end
+		if setup then setup(world, ctx) end
+		local record = rec(id or "900.b1.1", "session-move", { pane = 5, identity = ident, payload = payload })
+		return world, ctx, record, cycle(box({ record }), nil, ctx)
+	end
+	local to = { to = "/work/atlas", session = "s5" }
+	local world, ctx, record, acks = go({ row(5) }, identity(5), to)
+	local call = last_call(world, "session_move")
+	check("session move: the window gets the session and the folder, and the ack waits for the end",
+		call ~= nil and call.session == "s5" and call.to == "/work/atlas" and ack_of(acks, "900.b1.1").status == "making" and count(world, "project") == 0, show(acks))
+	ctx.now += 100
+	acks = cycle(box({ record }), acks, ctx)
+	check("session move: it may take longer than a restart alone", ack_of(acks, "900.b1.1").status == "making", show(ack_of(acks, "900.b1.1")))
+	world.move_done(false, "it moved, but did not restart: x", nil)
+	acks = cycle(box({ record }), acks, ctx)
+	check("session move: its end and reason reach the roster, once", ack_of(acks, "900.b1.1").status == "failed"
+		and ack_of(acks, "900.b1.1").detail == "it moved, but did not restart: x" and count(world, "session_move") == 1, show(ack_of(acks, "900.b1.1")))
+
+	for _, case in {
+		{ "working", { row(5, "working") }, identity(5, "working") },
+		{ "another spell", { row(5, "idle", 300) }, identity(5) },
+		{ "another omp session", { row(5, "idle", 100, { omp_session = "s9" }) }, identity(5) },
+		{ "background work", { row(5, "idle", 100, { stops = "1 job" }) }, identity(5) },
+		{ "a turn that just began", { row(5) }, identity(5), function(w) w.fresh[5] = row(5, "working") end },
+	} do
+		local w, _, _, got = go(case[2], case[3], to, case[4])
+		check("session move, " .. case[1] .. ": refused, and omp is left alone", ack_of(got, "900.b1.1").status == "refused" and count(w, "session_move") == 0, show(ack_of(got, "900.b1.1")))
+	end
+
+	world, _, _, acks = go({ row(5, "working") }, identity(5, "working"), nil)
+	call = last_call(world, "project")
+	check("session move, no folder: only the tab goes to its own project's session, while it works too",
+		ack_of(acks, "900.b1.1").status == "done" and call ~= nil and call.cwd == CWD and count(world, "session_move") == 0, show(acks))
+	world, ctx, record, acks = go({ row(5) }, identity(5), nil, function(w) w.hold_place = true end)
+	check("session move, no folder: a tab that waits for its project is not done yet", ack_of(acks, "900.b1.1").status == "making", show(acks))
+	world.placed(false, "you are in it")
+	acks = cycle(box({ record }), acks, ctx)
+	check("session move, no folder: a late refusal reaches the roster", ack_of(acks, "900.b1.1").status == "failed" and ack_of(acks, "900.b1.1").detail == "you are in it", show(acks))
+	world, ctx, record, acks = go({ row(5) }, identity(5), to)
+	ctx.gen = "g2"
+	acks = cycle(box({ record }), acks, ctx)
+	check("session move: after a reload of the window the roster says how to finish it", ack_of(acks, "900.b1.1").status == "failed"
+		and string.find(ack_of(acks, "900.b1.1").detail, "type /reload", 1, true) ~= nil and count(world, "session_move") == 1, show(acks))
+	world, _, _, acks = go({ row(5, "idle", 100, { sleep = "asleep" }) }, identity(5), nil)
+	check("session move, no folder: a hibernated agent sleeps on", ack_of(acks, "900.b1.1").status == "done" and count(world, "wake") == 0 and count(world, "project") == 1, show(acks))
+	-- Its own id: a wake under way outlives a reset.
+	world, _, _, acks = go({ row(5, "idle", 100, { sleep = "asleep" }) }, identity(5), to, nil, "900.b1.77")
+	check("session move: a hibernated agent wakes first", count(world, "wake") == 1 and count(world, "session_move") == 0, show(acks))
 end
 
 -- A KV rollback can leave a valid, nonempty outbox that predates a send.

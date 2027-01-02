@@ -6338,6 +6338,11 @@ function spawnLock(socket: string, other?: string): { args: string[]; file: stri
 // an ovnfs checkout its source folder's. Null for the home folder, `/` and
 // temporary folders, which are no project.
 export function projectName(cwd: string): string | null {
+	const dir = projectFolder(cwd);
+	return dir === null ? null : path.basename(dir) || null;
+}
+// The project's own folder, by the same rules.
+function projectFolder(cwd: string): string | null {
 	const under = (at: string, dir: string) => at === dir || at.startsWith(dir === "/" ? dir : `${dir}/`);
 	const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return dir; } };
 	const stat = (at: string) => { try { return fs.statSync(at); } catch { return undefined; } };
@@ -6377,9 +6382,9 @@ export function projectName(cwd: string): string | null {
 			// A folder is the main checkout's.
 			try { if (found.isFile()) text = fs.readFileSync(git, "utf8"); } catch {}
 			const main = /^gitdir:\s*(.+?)\/\.git\/worktrees\/[^/\r\n]+\s*$/.exec(text)?.[1];
-			return path.basename(main === undefined ? dir : path.resolve(dir, main)) || null;
+			return main === undefined ? dir : path.resolve(dir, main);
 		}
-		if (dir === path.dirname(dir)) return path.basename(from);
+		if (dir === path.dirname(dir)) return from;
 	}
 }
 
@@ -6395,6 +6400,55 @@ const reported = new Set<string>();
 // says who wrote it in both cases.
 function simulNote(text: string): string {
 	return `<simul-note>\nAn automatic note from Simul, the agent manager, not typed by the user.\n${text}\n</simul-note>`;
+}
+
+// The source folder of the ovnfs checkout that holds `dir`, by ovnfs's own list: no look at the
+// checkout, as a call into its mount can wait for minutes. Null for any other folder.
+function checkoutSource(dir: string): string | null {
+	const home = os.homedir(), state = process.env.OVNFS_STATE || path.join(process.env.XDG_STATE_HOME || path.join(home, ".local", "state"), "ovnfs");
+	const [name, ...rest] = path.relative(path.resolve(process.env.OVNFS_MOUNT?.replace(/^~(?=\/|$)/, home) || path.join(home, "checkouts")), dir).split(path.sep);
+	if (name === "" || name === "..") return null;
+	try {
+		const known = obj(JSON.parse(fs.readFileSync(path.join(state, "state.json"), "utf8")));
+		const row = (list: unknown, test: (row: Obj | undefined) => boolean) => Array.isArray(list) ? list.map(obj).find(test) : undefined;
+		const base = row(known?.checkouts, item => item?.name === name)?.base;
+		const source = str(row(known?.bases, item => item?.id === base)?.dir);
+		return source === null ? null : path.join(source, ...rest);
+	} catch { return null; }
+}
+
+// omp's note after `/move` says that the paths of earlier turns "now live under" the new
+// folder. That is so for a worktree of the same project, which has the same files. After a move
+// to another project the files are still where they were: what to tell the agent then, before
+// the first turn after the move. Null when nothing is wrong. `branch`: the session's entries.
+const MOVE_FIX = "simul-moved";
+export function moveFix(branch: unknown): string | null {
+	const moves: Array<{ from: string; to: string }> = [];
+	for (const raw of Array.isArray(branch) ? branch.slice().reverse() : []) {
+		const entry = obj(raw);
+		// An answer since the move, or this note, ends the search.
+		if (entry?.type === "message" && obj(entry.message)?.role === "assistant") break;
+		if (entry?.type !== "custom_message") continue;
+		if (entry.customType === MOVE_FIX) break;
+		if (entry.customType !== "session-move") continue;
+		const move = obj(entry.details), from = str(move?.fromCwd), to = str(move?.cwd);
+		if (from !== null && to !== null) moves.unshift({ from, to });
+	}
+	const here = moves.at(-1)?.to;
+	if (here === undefined) return null;
+	const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return null; } };
+	// Two projects can have one name, and a folder two spellings: what counts is the project's own folder.
+	const project = (dir: string) => { const own = checkoutSource(dir) ?? dir; return real(projectFolder(own) ?? own); };
+	const now = project(here), left = new Set<string>();
+	for (const { from } of moves) {
+		const was = project(from);
+		// A folder that is gone moved itself (`omp mv`).
+		if (was !== null && was !== now && (checkoutSource(from) !== null || real(from) !== null)) left.add(from);
+	}
+	if (left.size === 0) return null;
+	const from = [...left].map(dir => `\`${dir}\``).join(" and ");
+	return `This session moved to another project, \`${here}\`, but no files moved. Paths from earlier turns under ${from} are still there, `
+		+ `not under \`${here}\`. Work in \`${here}\` from now on, by its instructions.`;
 }
 
 // Logs a failure once per place, never throws.
@@ -7907,6 +7961,14 @@ export default function simulFeed(pi: FeedApi) {
 			report(pi, "input", err);
 			return undefined;
 		}
+	});
+	pi.on("before_agent_start", (_event, ctx) => {
+		try {
+			if (bind(ctx) !== "main") return undefined;
+			const fix = moveFix(ctx?.sessionManager?.getBranch?.());
+			return fix === null ? undefined : { message: { customType: MOVE_FIX, display: true, content: simulNote(fix) } };
+		} catch (err) { report(pi, "move note", err); }
+		return undefined;
 	});
 	pi.on("before_agent_start", async (event, ctx) => {
 		try {

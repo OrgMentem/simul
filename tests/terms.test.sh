@@ -114,6 +114,8 @@ CONTEXT_ONLY = {
     ("Released worker", "loose"): "loose content in a form, a loose indent; the rule checks loose workers",
     ("Unreported worker", "unfinished"): "a common word",
     ("Unreported worker", "pending worker"): "no such phrase in Simul; nothing to check",
+    ("Move to project", "move"): "a common verb; the entry and the docs name the project",
+    ("Move to project", "move folder"): "the folder move's own button",
     ("Leave crew", "claim"): "a tracker's claim on an issue",
     ("Join crew", "attach"): "attaching an image",
     ("Join crew", "assign"): "a common verb",

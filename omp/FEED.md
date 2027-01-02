@@ -44,6 +44,10 @@ session's `subagents`.
 - Readers ignore unknown object keys. Schema 1 additions do not change existing field meanings.
 
 The writer tag `tern-radar-feed` keeps its old name so readers accept existing feeds.
+The custom type `simul-moved` is the note before the first turn after omp's
+`/move` to another project, typed or through Simul: omp says that the paths of
+earlier turns moved too, and this note says that they did not. A move between
+checkouts of one project brings none.
 The custom types `tern-radar-crew`, `tern-radar-workers` and
 `tern-radar-lineage` keep their old names because omp session files hold them.
 

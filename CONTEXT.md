@@ -307,6 +307,12 @@ folder when it finishes"). The review names both folders, and its button
 starts the move. Undo cannot take it back.
 _Avoid_: move (alone), relocate, rename
 
+**Move to project**:
+Moving one agent's omp session to another project, with a restart, and its
+tab to that project's Tern session. The files stay. The same list can move
+only the tab, to the Tern session of the project that the agent is in.
+_Avoid_: move (alone), move folder (that is the disk)
+
 **Bundle**:
 A folder of agent items (skills, subagents, rules, commands, MCP servers, extensions) that sessions
 load. Every sphere that holds a project gives its own bundle and the

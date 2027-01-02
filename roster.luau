@@ -7897,6 +7897,16 @@ local function perform(roster: Roster, act: string, value: string?, n: number?, 
 	-- The compaction sheet (lib/compact_sheet.luau) and the cold choices' plans.
 	if require("./lib/compact_sheet").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
 	if require("./lib/v_cold").act(roster, act, value, function(a, v) perform(roster, a, v, nil, nil) end) then return end
+	-- The list of projects an agent can move to (lib/session_move.luau), and its pick.
+	if require("./lib/session_move").act(ui, roster.list, act, value) then return end
+	if act == "move-go" and value ~= nil then
+		local at, to = string.match(value, "^(%d+):(.*)$")
+		local agent = Model.by_pane(if roster.list ~= nil then roster.list.agents else nil, tonumber(at))
+		if agent ~= nil then
+			make_action(roster, "session-move", agent.pane, Route.identity(agent), if to ~= "" then { to = to, session = agent.omp_session } else nil)
+		end
+		return
+	end
 	if require("./lib/quota").act(roster.ui, act, value) then return end
 	if act == "bare-guide" then
 		perform(roster, "open-url", require("./lib/bare_omp").GUIDE, nil, nil)
@@ -10536,7 +10546,7 @@ tern.block.define("roster", {
 		-- The pane whose compaction sheet this draw shows: only a sheet on the
 		-- screen takes keys (lib/modal.luau). Every other draw clears it.
 		local drawn: any = roster
-		drawn.compact_drawn, drawn.compact_asks = nil, nil
+		drawn.compact_drawn, drawn.compact_asks, drawn.session_move_drawn = nil, nil, nil
 		require("./lib/pop").prepare(ui, SphereView.mode.get(ui) ~= nil)
 		C.note_size(roster.ui, cx.cols, cx.rows, tern.now())
 		if roster.excess then
@@ -10562,7 +10572,7 @@ tern.block.define("roster", {
 		local extra: any = ctx
 		extra.move_open = move_open
 		-- The row's hints are drawn before the layer is chosen.
-		extra.modal = extra.modal or (ui.sheet == nil and require("./lib/compact_sheet").up(ui, ctx.list))
+		extra.modal = extra.modal or (ui.sheet == nil and (require("./lib/compact_sheet").up(ui, ctx.list) or require("./lib/session_move").up(ui, ctx.list)))
 		extra.card_scroll_box = scroll_box
 		extra.card_scroll_flash = roster.scroll_flash
 		-- A crew member can draw the reply from a shallow copy of ctx.
@@ -10755,6 +10765,10 @@ tern.block.define("roster", {
 		-- The compaction sheet (lib/compact_sheet.luau) when no sheet or pop-out is up.
 		if layer == nil and ui.sheet == nil then
 			layer, drawn.compact_drawn, drawn.compact_asks = require("./lib/compact_sheet").layer(ctx, open_agent)
+		end
+		-- The projects an agent can move to (lib/session_move.luau).
+		if layer == nil and ui.sheet == nil then
+			layer, drawn.session_move_drawn = require("./lib/session_move").layer(ctx)
 		end
 		-- The open card's Context or Model panel (lib/ctx_bar.luau), above its context line.
 		if layer == nil and ui.sheet == nil and not covered then
@@ -11016,6 +11030,12 @@ tern.block.define("roster", {
 		end
 		-- Esc closes the compaction sheet (lib/compact_sheet.luau).
 		if require("./lib/compact_sheet").key(roster, key, function(a, v) perform(roster, a, v, nil, nil) end) then
+			cx:render()
+			return true
+		end
+		-- The list of projects has every key while it is up.
+		if (roster :: any).session_move_drawn ~= nil
+			and require("./lib/session_move").key(ctx_of(roster), key, (roster :: any).session_move_drawn, function(a, v) perform(roster, a, v, nil, nil) end) then
 			cx:render()
 			return true
 		end
@@ -11314,6 +11334,11 @@ tern.block.define("roster", {
 		-- A tap past the appearance menu closed it and goes on: the title
 		-- field lets go, so the next tap on the title focuses it again.
 		if was == "palette" and not require("./lib/pop").open_kind(roster.ui) then queue_frame(roster, nil, "main.app") end
+		if (roster :: any).session_move_drawn ~= nil
+			and require("./lib/session_move").event(ctx_of(roster), ev, function(a, v) perform(roster, a, v, nil, nil) end) then
+			cx:render()
+			return
+		end
 		if require("./lib/new_model_pick").event(roster, ev, function(p: string) queue_frame(roster, nil, p) end, (roster :: any).mp_api) then
 			cx:render()
 			return

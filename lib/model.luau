@@ -593,6 +593,7 @@ local function read_agent(v: any): C.Agent?
 		omp_keys = if type(t.omp_keys) == "table" then require("./omp_keys").read(t.omp_keys) else nil,
 		session_file = str(t.session_file),
 		exact_session = str(t.exact_session),
+		other_session = str(t.other_session),
 		bound_at = num(t.bound_at),
 		listed_at = num(t.listed_at),
 		tern_file = str(t.tern_file),

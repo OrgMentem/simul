@@ -502,7 +502,9 @@ end
 
 -- What opens somewhere else for the agent's folder (new agent, Run,
 -- terminal, git block, Files pane), then its path, first in the copy group.
-local function add_folder(out: { Entry }, agent: C.Agent, view: string, run: { Entry }?, place: Place?)
+-- `move`: the row that moves the agent itself to another project, after them
+-- (lib/session_move.luau); a crew's header has none.
+local function add_folder(out: { Entry }, agent: C.Agent, view: string, run: { Entry }?, place: Place?, move: boolean?)
 	local pane = tostring(agent.pane)
 	table.insert(out, "-")
 	if agent.cwd ~= "" and view ~= "projects" then
@@ -524,6 +526,9 @@ local function add_folder(out: { Entry }, agent: C.Agent, view: string, run: { E
 				table.insert(out, item("files-agent=" .. pane, "Show in Files pane", "files-agent"))
 			end
 		end
+	end
+	if move == true and require("./session_move").offers(agent) then
+		table.insert(out, item("move-open=" .. pane, "Move to project…"))
 	end
 	table.insert(out, "-")
 	if agent.cwd ~= "" then
@@ -619,7 +624,7 @@ function Menus.agent(agent: C.Agent, view: string, now: number, roles: { [string
 	end
 	-- What opens somewhere else, then what copies (user, 2026-11-18: group
 	-- the copy entries).
-	add_folder(out, agent, view, run, place)
+	add_folder(out, agent, view, run, place, true)
 	add_turn(out, agent)
 	table.insert(out, COPY)
 	-- omp's own commands, sent as typed in the card's field: what they did

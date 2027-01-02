@@ -159,7 +159,7 @@ try {
 	// The fixture session is a spawned child: the module reads its lineage once.
 	const spawnedLineage = { parent_session: "lead-session", parent_pane: 7, reports_to: "parent", spawn_id: "spawn01", at: 1000 };
 	process.env.SIMUL_SPAWN = JSON.stringify(spawnedLineage);
-	const { default: install, projectName } = await import("../omp/simul-feed.ts");
+	const { default: install, moveFix, projectName } = await import("../omp/simul-feed.ts");
 	assert.equal(process.env.SIMUL_SPAWN, undefined, "the spawn variable leaves the environment at load");
 	const warnings: unknown[] = [];
 	const debugs: unknown[][] = [];
@@ -2804,6 +2804,27 @@ echo '{"session":1,"tab":2,"block":21}'
 					["co/fix", "Repo"], ["co/fix/src", "Repo"], ["co/fix/new", "Repo"], ["co/other", "other"], ["co/plain/sub", "Base"], ["omp-scratch-7/job", null], ["none", null]] as const) {
 					assert.equal(projectName(path.join(at, folder)), name, folder);
 				}
+				// omp's note after /move holds for a worktree of the same project only.
+				const went = (from: string, to: string) => ({ type: "custom_message", customType: "session-move", details: { fromCwd: path.join(at, from), cwd: path.join(at, to) } });
+				const answer = { type: "message", message: { role: "assistant" } };
+				const fix = moveFix([answer, went("Repo", "Base")]);
+				assert.ok(fix?.includes(`under \`${at}/Repo\` are still there`) && fix.includes(`moved to another project, \`${at}/Base\``), String(fix));
+				assert.equal(moveFix([went("Repo", "wt/src")]), null, "a worktree has the same files");
+				assert.equal(moveFix([went("gone", "Base")]), null, "the folder itself moved");
+				assert.equal(moveFix([went("Repo", "Base"), answer]), null, "the agent has answered since");
+				assert.equal(moveFix([went("Repo", "Base"), { type: "custom_message", customType: "simul-moved" }]), null, "it was told");
+				assert.equal(moveFix([went("Repo", "Base"), went("Base", "Repo")])?.includes(`under \`${at}/Base\` are`), true, "back again: only the folder between");
+				assert.ok(moveFix([went("Repo", "Base"), went("Base", "sub")])?.includes(`\`${at}/Repo\` and \`${at}/Base\``), "two moves before one prompt");
+				assert.equal(moveFix(undefined), null);
+				assert.equal(moveFix([went("co/fix/src", "Repo")]), null, "a checkout has its source's files");
+				assert.ok(moveFix([went("co/fix", "Base")])?.includes(`\`${at}/co/fix\` are`), "a checkout left for another project");
+				fs.renameSync(path.join(at, "co", "fix"), path.join(at, "co", "away"));
+				assert.ok(moveFix([went("co/fix", "Base")])?.includes(`\`${at}/co/fix\` are`), "without a look at the checkout");
+				fs.renameSync(path.join(at, "co", "away"), path.join(at, "co", "fix"));
+				fs.mkdirSync(path.join(at, "none2", "Repo", ".git"), { recursive: true });
+				assert.ok(moveFix([went("Repo", "none2/Repo")]), "two projects of one name");
+				fs.symlinkSync(path.join(at, "Repo"), path.join(at, "repo-alias"));
+				assert.equal(moveFix([went("Repo", "Base"), went("Base", "repo-alias")])?.includes(`\`${at}/Repo\` are`), false, "back by another spelling");
 				assert.deepEqual(await placed({ cwd: path.join(at, "-h") }), ["new tab 71"], "a name that Tern reads as a flag goes to the lead's session");
 				assert.deepEqual(await placed({ cwd: path.join(at, "70") }), ["new tab 71"], "a name that is another session's id goes there too");
 				ternSessions.push({ id: 74, name: "οσ", tabs: [], parked: [] });

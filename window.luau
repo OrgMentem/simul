@@ -634,8 +634,9 @@ function Cross.folders()
 		return home
 	end)
 end
--- Moves pane `pane`, just opened for `cwd`, to its project's session; a failure is logged.
-function Cross.to_session(cx: any, pane: number, cwd: string, what: string): (boolean, string?)
+-- Moves pane `pane`, whose agent runs in `cwd`, to its project's session; a failure is logged.
+-- `done` gets the end, also a late one.
+function Cross.to_session(cx: any, pane: number, cwd: string, what: string, done: ((ok: boolean, why: string?) -> ())?): (boolean, string?)
 	-- A session can come of it, so not from an answer that is older than the agent.
 	mount_fs.forget_checkout(cwd)
 	return require("./lib/project_session").move_known(tern.timer, cx, pane, function(now_cx: any): string?
@@ -643,7 +644,8 @@ function Cross.to_session(cx: any, pane: number, cwd: string, what: string): (bo
 		return if known then project else nil
 	end, cwd, tern.getenv("HOME"), function(why: string)
 		tern.log.warn("simul: cannot move " .. what .. " to its project's session", tostring(pane), plain_error(why))
-	end)
+		if done ~= nil then done(false, plain_error(why)) end
+	end, nil, if done ~= nil then function() done(true) end else nil)
 end
 Cross.Focus = require("./lib/focus")
 Cross.Slice = require("./lib/slice")
@@ -1129,6 +1131,8 @@ local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHo
 	local ms = tern.now()
 	local window = cx:window_key()
 	local queue = simul.attention(agents, now)
+	-- The names of the window's Tern sessions, read once by the first agent.
+	local tab_names: { [number]: string }? = nil
 	local built = WModel.build({
 		window = Contracts.window_name(window),
 		gen = OWNER,
@@ -1160,6 +1164,14 @@ local function publish_rosters(cx: WindowCx, opened: number?, hosts: { ManagedHo
 			local misses = mount_fs.misses
 			local ok, found = pcall(mount_fs.exists, cwd .. "/.")
 			return ok and found == false and mount_fs.misses == misses
+		end,
+		other_session = function(agent: Agent): string?
+			if tab_names == nil then
+				tab_names = {}
+				local ok, rows = pcall(function() return if fixture.enabled then fixture.sessions() else cx.session:sessions() end)
+				for _, info in if ok then rows else {} do tab_names[info.id] = info.name end
+			end
+			return require("./lib/session_move").other_session(agent.project, agent.cwd, if agent.session ~= nil then tab_names[agent.session] else nil, tern.getenv("HOME"))
 		end,
 		bare = if fixture.enabled then fixture.bare else require("./lib/bare_omp").look,
 		no_extension = if fixture.enabled then fixture.no_extension else Cross.no_extension,
@@ -5516,8 +5528,8 @@ local real_verbs = {
 	-- Moves a pane just opened for `cwd` into its project's session, made when
 	-- none is named like the project (lib/project_session.luau), without
 	-- switching your view. A failure is logged; the agent runs on where it opened.
-	to_project = function(cx: any, pane: number, cwd: string): (boolean, string?)
-		return Cross.to_session(cx, pane, cwd, "a new agent")
+	to_project = function(cx: any, pane: number, cwd: string, done: ((ok: boolean, why: string?) -> ())?): (boolean, string?)
+		return Cross.to_session(cx, pane, cwd, if done ~= nil then "an agent" else "a new agent", done)
 	end,
 	-- `cx.agents:get` gives only a handle (`pane`, `tocarly`; Tern 0.9.12), so
 	-- the listing is the one place that carries `delivery_error`.
@@ -5930,12 +5942,13 @@ local fixture_verbs = {
 	end,
 	-- The fixture's Tern sessions are canned: an agent goes to the one named
 	-- like its project, and none is made.
-	to_project = function(_cx: any, pane: number, cwd: string): (boolean, string?)
+	to_project = function(_cx: any, pane: number, cwd: string, done: ((ok: boolean, why: string?) -> ())?): (boolean, string?)
 		local session = require("./lib/project_session").named(fixture.sessions(), fixture.PLACE_IO.project(cwd))
 		if session == nil then
 			return false, "the fixture makes no sessions"
 		end
 		local tab, err = fixture.verbs.move_to_new_tab(pane, session, { focus = false })
+		if done ~= nil then done(tab ~= nil, err) end
 		return tab ~= nil, err
 	end,
 	delivery_error = function(_cx: any, pane: number): string?
@@ -6195,6 +6208,62 @@ local function restart_agents(cx: WindowCx, targets: { { pane: number, identity:
 	dirty = true
 end
 
+-- Moves the idle omp of `pane`, on `session`, to another project's folder
+-- (lib/session_move_window.luau). False and why when it does not start.
+function Cross.session_move(cx: WindowCx, pane: number, session: string, to: string, done: (boolean, string?, any?, { number }?) -> ()): (boolean, string?)
+	local agent = Model.by_pane(agents, pane)
+	if agent == nil then return false, "the agent is gone" end
+	local away = Jump.away(cx)
+	if away ~= nil then return false, away end
+	local left = agent.cwd
+	local function fenced(): boolean return Cross.FolderMove.fenced(left, pane) or Cross.FolderMove.fenced(to) end
+	if fenced() then return false, "This folder is moving" end
+	local found, is_dir = pcall(tern.fs.exists, to .. "/.")
+	if not found or is_dir ~= true then return false, "no such folder: " .. to end
+	local Feed = require("./lib/feed")
+	-- On the agent as the move left it: the last poll can name the old folder.
+	local function check(check_cx: any, target: any): string
+		if fenced() then return "changed" end
+		return Cross.Restart.check(tern, target, active_verbs.agent(check_cx, target.pane), nil, target)
+	end
+	require("./lib/session_move_window").run(cx, pane, session, to, {
+		timer = tern.timer,
+		now = tern.now,
+		agent = function(at: number): any? return Model.by_pane(agents, at) end,
+		blocker = function(target: any): string?
+			return simul.restart_blocker(target) or (if fenced() then "This folder is moving" elseif tern_cli() == nil then "the host half has not found the Tern CLI" else nil)
+		end,
+		check = check,
+		look = function() pcall(require("./lib/kv").shared, tern, VERSIONS_REQUEST_KEY, os.time()) end,
+		row = function(now_cx: any, at: number): any?
+			local row = active_verbs.agent(now_cx, at)
+			return if row ~= nil then { cwd = row.cwd, file = row.omp_session_file, state = row.state } else nil
+		end,
+		feed = function(id: string, at: number): any?
+			local value = Feed.read_file(tern, id)
+			if not Feed.fresh(value, os.time()) or value.session_id ~= id or value.pane ~= at or type(value.pid) ~= "number"
+				or type(value.cwd) ~= "string" or type(value.session_file) ~= "string" then return nil end
+			return { cwd = value.cwd, file = value.session_file, pid = value.pid, state = value.state }
+		end,
+		-- Through the composer: Tern lists an agent as working from an `ask` until
+		-- its next turn, and these commands start none.
+		ask = active_verbs.steer,
+		restart = function(now_cx: any, target: any, ended: any)
+			Cross.Restart.normal(now_cx, { target }, {
+				api = tern, cli = tern_cli(), bin = versions_bin, locals = local_panes(now_cx), toast = false, quiet = true,
+				read_agent = function(check_cx: any, _at: number, seen: any): string return check(check_cx, seen) end,
+				done = ended, restarting = restarting, key = RESTARTS_KEY, since_key = SINCE_KEY,
+				versions_key = VERSIONS_REQUEST_KEY, fence = Cross.FolderMove.fenced,
+			})
+		end,
+		ready = function(now_cx: any, at: number): boolean return (read_composer(now_cx, at)) ~= nil end,
+		place = function(now_cx: any, at: number, cwd: string, ended: (ok: boolean, why: string?) -> ())
+			Cross.to_session(now_cx, at, cwd, "a moved agent", ended)
+		end,
+	}, done)
+	return true, nil
+end
+
 -- Brings a parked agent back as the last tab of the current session. A
 -- refusal raises, and the roster's notice says why (`bring_back`). A pane
 -- that no window call reaches can still hold an omp: Tern 0.9.30 leaves a
@@ -6449,6 +6518,7 @@ local function make_ctx(cx: WindowCx, pane: number, remote: boolean?)
 			return true
 		end,
 		restart = restart_agents,
+		session_move = if fixture.enabled then nil else Cross.session_move,
 		unpark = unpark_agent,
 		close_review = function(file: string, target: number)
 			return require("./lib/actions").close_review(tern, file, target, os.time())

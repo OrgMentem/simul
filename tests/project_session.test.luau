@@ -167,6 +167,12 @@ do
 	project = "side"
 	tick(w.cx)
 	check("then it moves to its project's session", table.concat(w.calls, "|") == "move 300 20 false" and #timers == 0 and #failed == 0, table.concat(w.calls, "|"))
+	-- An agent in another project's session, while you are in its own: its tab still moves.
+	w = window({ { id = 10, name = "tern-plugins", host = 1 }, { id = 20, name = "side", host = 1 } })
+	opened(w)
+	w.shown = 20
+	PS.move_known(timer, w.cx, 300, look, "/u/side", "/u", fail)
+	check("the session that holds the pane counts, not the one you are in", table.concat(w.calls, "|") == "move 300 20 false", table.concat(w.calls, "|"))
 	-- What you do while it waits: go to the project's session; or close the pane, move it, go into it, or show another host.
 	for what, act in {
 		target = function() w.shown = 20 end,

@@ -51,6 +51,8 @@ export type Input = {
 	folder_spheres: { [string]: { string } }?,
 	-- Whether the folder of an agent's pane is gone (Agent.cwd_gone).
 	gone: ((pane: number, cwd: string) -> boolean)?,
+	-- The name of the Tern session its tab is in, when that is not its project's.
+	other_session: ((agent: simul.Agent) -> string?)?,
 	-- Whether a local omp runs without Simul's extension, and whether this
 	-- omp profile lacks it (lib/bare_omp.luau).
 	bare: ((agent: simul.Agent, facts: C.TurnFacts?, now: number) -> boolean)?,
@@ -775,6 +777,7 @@ function WModel.build(input: Input): C.List?
 			prompt_sender = agent.prompt_sender,
 			user_prompt_at = agent.user_prompt_at,
 			cwd_gone = if input.gone ~= nil and agent.state ~= "exited" and input.gone(agent.pane, agent.cwd) then true else nil,
+			other_session = if input.other_session ~= nil and agent.remote == nil and agent.state ~= "parked" then input.other_session(agent) else nil,
 			reported = agent.reported,
 			reported_to = agent.reported_to,
 			queue = queue_index[agent.pane],
@@ -1227,7 +1230,7 @@ function WModel.key(list: C.List): string
 		local irc = agent.start_irc
 		if irc ~= nil then table.insert(parts, table.concat({ "irc", irc.id, irc.from, field(irc.label) }, "\1")) end
 		local lineage = agent.lineage
-		table.insert(parts, field(agent.released) .. "\1" .. field(agent.bound_at) .. "\1" .. field(agent.unreported) .. "\1" .. field(agent.cwd_gone))
+		table.insert(parts, field(agent.released) .. "\1" .. field(agent.bound_at) .. "\1" .. field(agent.unreported) .. "\1" .. field(agent.cwd_gone) .. "\1" .. field(agent.other_session))
 		table.insert(parts, field(agent.omp_session) .. "\1" .. field(agent.guessed) .. "\1" .. table.concat(agent.forked_from or {}, ",") .. "\1" .. (if lineage then table.concat({ lineage.parent_session, field(lineage.parent_pane), lineage.reports_to, field(lineage.at), field(agent.reports_to), table.concat(agent.cancelled or {}, ",") }, "\1") else ""))
 		for _, hand in agent.hands or {} do table.insert(parts, hand.to .. ":" .. hand.at) end
 		local omp = agent.omp

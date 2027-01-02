@@ -1429,6 +1429,7 @@ export type Agent = {
 	-- Unlike `omp_session` it is never guessed from the folder and is as new as
 	-- `state`: what a send and a hold are checked against.
 	exact_session: string?,
+	other_session: string?, -- the name of the Tern session its tab is in, when that is not its project's (lib/session_move.luau)
 	-- The session file Tern names, while no feed gives `session_file`: only for
 	-- the menu's copies.
 	tern_file: string?,
@@ -1762,6 +1763,7 @@ export type ActKind =
 	| "start" -- omp in payload.cwd, opened without moving the focus, with payload.prompt as its first message (the new-agent sheet; a project card's line, on the send)
 	| "unpark"
 	| "restart" -- payload { targets, reason? = "feed", idle? }: with `idle` (all were idle) or "feed", a target that started working is left out; so is one whose running work is not its `stops` (what the review named)
+	| "session-move" -- the agent's session to another project, payload { to = its folder, session = the omp session }; with no payload, only its tab, to its own project's Tern session (lib/session_move_window.luau)
 	| "text" -- ask for the open card's full text
 	| "consumed" -- the block has read an ack's full text
 	| "settings"
@@ -1792,7 +1794,7 @@ export type ActKind =
 -- `consumed` and the rest never move an agent.
 Contracts.MOVING_ACTS = {
 	dismiss = true, send = true, answer = true, interrupt = true, close = true, unpark = true,
-	restart = true, ["edit-turn"] = true, ["undo-rewind"] = true, ["rewind-to"] = true,
+	restart = true, ["session-move"] = true, ["edit-turn"] = true, ["undo-rewind"] = true, ["rewind-to"] = true,
 } :: { [string]: boolean }
 
 -- One action. `id` = "<roster pane>.<block gen>.<counter>" (the counter is kept

@@ -137,6 +137,39 @@ pane actions.
 **Show in Files pane** focuses the agent's pane first. A pinned folder in the file tree stays pinned.
 The menu of an agent in another window does not have it.
 
+## Move an agent to another project
+
+**Move to project…** opens a list of your projects. Type to search it on the
+Mac, or scroll it on the phone. Choose a project, then select **Move to**
+*project*. The files of the project that the agent leaves stay in their
+folder.
+
+1. omp moves the session to the folder of the project.
+2. omp restarts there, so the agent gets the bundles and lists of the
+   project's [sphere](../guide/spheres-and-focus.md).
+3. omp reloads, so the agent follows the instructions of the new project.
+4. The agent's tab goes to the Tern session named like the project. Simul
+   makes the session if there is none. Your view stays where it is.
+
+The next turn reads the whole context again without the prompt cache. The
+line over the projects shows its size. Before that turn, Simul tells the agent
+that its earlier files are still in the old folder. To go back, move the agent
+again.
+
+The entry is there for an idle omp on this computer, also a hibernated one,
+which wakes first. Simul does not move an agent that has background jobs or
+subagents, because the restart would stop them. A crew's header does not have
+the entry: open the crew and use the menu of one member. The other members
+stay in their project.
+
+**Only its tab** is the first row when the agent's tab is in the Tern session
+of another project. It moves the tab to the session of the agent's own
+project. omp does not restart, a hibernated agent sleeps on, and a working
+agent works on.
+
+If a step fails, the move stops there, and a notice says what was done and
+what you can do.
+
 ## Edit quick actions
 
 The quick replies on an open card offer **Edit quick actions**, which opens

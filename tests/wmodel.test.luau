@@ -90,6 +90,17 @@ do
 		WModel.key(first) ~= WModel.key(later) and find(later, 1).home == "/work/app/src")
 end
 
+-- A tab in another project's Tern session: the roster's menu offers its move.
+do
+	local function tab(name: string?, extra: { [string]: any }?): C.List
+		return build({ mk(1, "idle", NOW, extra) }, nil, { other_session = function() return name end })
+	end
+	local read = require("../lib/model").read(tab("atlas"))
+	check("the roster knows the session that holds the tab", read ~= nil and find(read, 1).other_session == "atlas")
+	check("a moved tab changes the list", WModel.key(tab("atlas")) ~= WModel.key(tab(nil)))
+	check("another host's tab has none", find(tab("atlas", { remote = { state = "ok", host = "box" } }), 1).other_session == nil)
+end
+
 -- A ghost can be missing for several turns in a row. A changed answer
 -- must reach the roster even when the card otherwise looks the same.
 do

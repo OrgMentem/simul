@@ -523,6 +523,8 @@ See [Troubleshooting](troubleshooting.md) if an omp agent needs a restart or Ter
 - Simul needs a local pane and a session file to restart omp. If omp has no session file, quit it in its pane.
 - A restart stops background jobs and subagents. It loses scrollback and variables set only for the original command. omp keeps the text of an unsent draft.
 - When omp runs directly in a pane, Simul restarts it without shell setup. The new pane takes the old one's place and keeps the card.
+- [**Move to project…**](menus.md#move-an-agent-to-another-project) restarts omp, with the same limits. It needs Simul's omp extension in that omp. Other panes that share the agent's tab stay where they are.
+- If Simul reloads during a move to another project, the move stops after the step that runs. If the agent is in its new folder, restart it, then type `/reload` in its pane. **Only its tab** then moves its tab.
 - If Simul reloads during a restart, a card can appear as a new idle agent. A worker that reported can appear in **Needs you** until its next turn.
 - **Bring back** or resuming a session yourself in another pane does not move the old card to the new pane.
 - To check which `omp` your shell finds, see [An agent still uses an older omp](troubleshooting.md#an-agent-still-uses-an-older-omp).
